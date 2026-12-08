@@ -3141,6 +3141,39 @@ export class Projectiles {
     return count;
   }
 
+  /** The player's own thrown frags (not rockets, not a friend's copy), for enemies that answer them. No allocation. */
+  listPlayerGrenades(out: readonly { position: THREE.Vector3; fuse: number; speed: number }[]): number {
+    let count = 0;
+    for (let i = 0; i < this.live.length && count < out.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.kind !== 'grenade' || p.team !== 'player' || p.source !== 'grenade' || p.fuse <= 0 || p.cosmetic) continue;
+      const dst = out[count++]!;
+      dst.position.copy(p.position);
+      dst.fuse = p.fuse;
+      dst.speed = p.velocity.length();
+    }
+    return count;
+  }
+
+  /** An enemy picks up the player's frag nearest `at`: it leaves the world. Returns the fuse it had, or -1. */
+  takePlayerGrenade(at: THREE.Vector3, reach: number): number {
+    let best = -1;
+    let bestD = reach * reach;
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.kind !== 'grenade' || p.team !== 'player' || p.source !== 'grenade' || p.fuse <= 0 || p.cosmetic) continue;
+      const d = p.position.distanceToSquared(at);
+      if (d <= bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best < 0) return -1;
+    const fuse = this.live[best]!.fuse;
+    this.retire(best);
+    return fuse;
+  }
+
   private canReturnFlashCopy(p: Projectile): boolean {
     return p.kind === 'grenade' && p.netId > 0 && isFlashSource(p.source);
   }

@@ -8,7 +8,7 @@ import { CONTRACTS, type ContractId } from '../contracts/data';
 import { ON_RANGE, type ReactSwitch } from '../core/devflags';
 import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { ENEMIES } from '../enemies/data';
-import { ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteTeamId } from '../enemies/outpost/elite/plan';
+import { ADAPTATIONS, ELITE_ADAPTATIONS, ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteTeamId } from '../enemies/outpost/elite/plan';
 import { SURVIVAL_TESTS, type SurvivalTest } from '../enemies/outpost/elite/survivalLab';
 import { CALLIN_ORDER, CALLINS, EFFECTS, POWERUPS, implantLabel } from '../progression/data';
 import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
@@ -104,6 +104,8 @@ export interface PanelActions {
   optic(): void;
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
+  /** Switches one of the Elites' learned habits on or off; returns whether it is now on. */
+  eliteAdapt(id: EliteAdaptationId): boolean;
   /** One Elite survival behaviour set up on demand (enemies/outpost/elite/survivalLab.ts). */
   eliteSurvival(test: SurvivalTest): void;
   /** Spawns an Overtime Flame Trooper at the crosshair. */
@@ -383,9 +385,14 @@ export class LabPanel {
     }
     const teams = el('div', 'lab-grid wide');
     for (const id of ELITE_TEAM_IDS) this.button(teams, ELITE_TEAMS[id].lab, () => this.on.eliteTeam(id), `${ELITE_TEAMS[id].name}: ${ELITE_TEAMS[id].does}.`);
+    // What they would have learnt from the way you fought, switched on by hand. Say it with an Elite on the field.
+    const learnt = el('div', 'lab-grid wide');
+    for (const id of ELITE_ADAPTATIONS) {
+      const b: HTMLButtonElement = this.button(learnt, `Learnt: ${id}`, () => b.classList.toggle('on', this.on.eliteAdapt(id) === true), `${ADAPTATIONS[id].answer}.`);
+    }
     const survival = el('div', 'lab-grid wide');
     for (const t of SURVIVAL_TESTS) this.button(survival, t.label, () => this.on.eliteSurvival(t.id), t.tip);
-    this.el.append(units, teams, el('h2', '', 'ELITE SURVIVAL TESTS'), survival);
+    this.el.append(units, teams, learnt, el('h2', '', 'ELITE SURVIVAL TESTS'), survival);
   }
 
   private playerSection(): void {

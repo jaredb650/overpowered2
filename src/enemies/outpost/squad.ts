@@ -1807,9 +1807,12 @@ export class OutpostSquad implements Squad {
     return this.drill === 'breach' ? this.door : null;
   }
 
+  /** Set by an Elite team's own brain (elite/tac/): its grenade is in, or it has broken out close, and it may go in. */
+  eliteEntry = false;
+
   /** True only after a breach squad has released its grenade and opened the entry phase (`stage === 2`). */
   get breachEntryOpen(): boolean {
-    return this.drill === 'breach' && this.stage === 2;
+    return this.eliteEntry || (this.drill === 'breach' && this.stage === 2);
   }
 
   // -------------------------------------------------------------------------------------------

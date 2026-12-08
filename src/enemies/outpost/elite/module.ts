@@ -78,6 +78,8 @@ export interface EliteModule {
   removed?(s: EliteSoldier): void;
   /** A hit he lived through. */
   hit?(s: EliteSoldier, d: DamageInfo, res: DamageResult): void;
+  /** Before a hit lands: the share of it he takes (1 all of it). For a shield between a man and a blast. Keep it cheap. */
+  damageShare?(s: EliteSoldier, d: DamageInfo): number;
   /** He was killed. */
   killed?(s: EliteSoldier, kill: KillEvent): void;
   /** A squad is about to plan. Return true to say "I have given its orders", and its own planner stays quiet this tick. */

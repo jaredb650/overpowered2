@@ -206,6 +206,19 @@ describe('Grenade Throwback & Deflection', () => {
     expect(threats[0]!.distance).toBeLessThan(THROWBACK.grabReach);
   });
 
+  it('shows an enemy the player\'s own frags and lets him take one out of the world (Elite Troops)', () => {
+    const { combat } = makeThrowbackCtx();
+    const at = new THREE.Vector3(0, 0.2, -6);
+    combat.spawnProjectile({ origin: at, velocity: new THREE.Vector3(), kind: 'grenade', team: 'player', damage: 100, source: 'grenade', fuse: 1.8 });
+    combat.spawnProjectile({ origin: at, velocity: new THREE.Vector3(), kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', fuse: 1.8 });
+    const out = Array.from({ length: 4 }, () => ({ position: new THREE.Vector3(), fuse: 0, speed: 0 }));
+    expect(combat.listPlayerGrenades(out)).toBe(1);
+    expect(out[0]!.fuse).toBeCloseTo(1.8);
+    expect(combat.takePlayerGrenade(new THREE.Vector3(10, 0, 0), 0.6)).toBe(-1);
+    expect(combat.takePlayerGrenade(at, 0.6)).toBeCloseTo(1.8);
+    expect(combat.listPlayerGrenades(out)).toBe(0);
+  });
+
   it('snatches and hurls back live enemy frag grenades with safe fuse floor >= 0.95s', () => {
     const { combat } = makeThrowbackCtx();
 
