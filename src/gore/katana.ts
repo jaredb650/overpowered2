@@ -676,6 +676,11 @@ export class KatanaGore {
     return hit ? _ray.point.y : at.y - 1.45;
   }
 
+  /** A pumping throat stopped (the Y-split takes the neck it pumps from). */
+  quiet(char: CharacterInstance): void {
+    this.forgetSprays(char);
+  }
+
   /** Every spray on `char` stops, its rope too. */
   private forgetSprays(char: CharacterInstance): void {
     for (let i = this.sprays.length - 1; i >= 0; i--) if (this.sprays[i]!.char === char) this.stopSpray(i);

@@ -21,7 +21,7 @@
  * into a history and worked out per cut in `readMetrics` (cutMetrics.ts).
  */
 import * as THREE from 'three';
-import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type RayHit, type SlashKind } from '../../../core/contracts';
+import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
@@ -2735,6 +2735,10 @@ class Api implements SceneApi {
   }
   silence(): void {
     cut(this.x.o, this.r.s);
+  }
+  headSplit(): HeadSplit | null {
+    const run = this.r;
+    return this.x.w.ctx.gore.prepareHeadSplit?.(run.char, { seared: run.energy }) ?? null;
   }
   halfSever(intact: V3): void {
     const run = this.r;

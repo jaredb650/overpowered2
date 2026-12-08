@@ -101,7 +101,7 @@ describe('smooth katana scenes', () => {
   it('every katana scene is smooth, the disarm aside (being rebuilt on its own branch)', () => {
     const katana = SCENES.filter(s => s.id.startsWith('katana') && s.id !== 'katanaDisarm');
     expect(katana.map(s => s.id).sort()).toEqual(
-      ['katanaBehead', 'katanaCuts', 'katanaDraw', 'katanaFace', 'katanaRise', 'katanaSkewer', 'katanaSpin', 'katanaStab'],
+      ['katanaBehead', 'katanaCuts', 'katanaDraw', 'katanaFace', 'katanaRise', 'katanaSkewer', 'katanaSpin', 'katanaStab', 'katanaYSplit'],
     );
     for (const s of katana) expect(s.smooth, s.id).toBe(true);
   });

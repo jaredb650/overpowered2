@@ -413,7 +413,7 @@ describe('4. priority rules & prompt / tap-F trigger', () => {
 
 describe('5. scene contract, katana override & strict alternation (pick.ts)', () => {
   it('separates KATANA_IDS (9) and TAKEDOWN_IDS (3), and validates ragdollAt in checkScene', () => {
-    expect(KATANA_IDS).toHaveLength(9);
+    expect(KATANA_IDS).toHaveLength(10);
     expect(KATANA_IDS).not.toContain('takedownStab');
     expect(KATANA_IDS).not.toContain('takedownSlit');
     expect(KATANA_IDS).not.toContain('takedownBrute');

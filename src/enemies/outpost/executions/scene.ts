@@ -7,7 +7,7 @@
  * victim, the framing ranges and the reach limit the scenes are checked against.
  */
 import * as THREE from 'three';
-import type { CharacterInstance, CorpseHit, Ctx, DamageType, SlashKind } from '../../../core/contracts';
+import type { CharacterInstance, CorpseHit, Ctx, DamageType, HeadSplit, SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyId, EnemyInstance, WeaponId } from '../../../core/gameplay';
 import type { PostureShape } from '../../../characters/animation/postures';
@@ -20,7 +20,7 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
-  | 'katanaFace'
+  | 'katanaFace' | 'katanaYSplit'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent'
   // Rear knife takedowns: offered from behind with any weapon in hand.
@@ -33,12 +33,12 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'katanaFace',
+  'katanaFace', 'katanaYSplit',
   'boneSpear', 'spearHand', 'faceDent',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
-/** The katana's nine, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 16);
+/** The katana's ten, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 17);
 /** The rear knife takedowns, in the registry's order. */
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
@@ -312,6 +312,11 @@ export interface SceneApi {
   silence?(): void;
   /** Optional: his head cut half off, still on by the side of his neck toward `intact` (his body axes), hanging there. */
   halfSever?(intact: V3): void;
+  /**
+   * Optional: his head built to split in a Y from the throat up (gore/ysplit.ts), as he is now; the scene mounts it and
+   * opens it. Null where it cannot be (a machine, a head already gone). Seared with the energy blade.
+   */
+  headSplit?(): HeadSplit | null;
 
   // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
   /** The energy blade is fitted. */
