@@ -17,8 +17,8 @@ export const HOLD_THRESHOLD = 0.16;
 /** Seconds to ramp katana Heavy Load charge from 0 to 1 (scaled faster by `ENERGY.speed` when the energy blade is fitted). */
 export const HEAVY_CHARGE_SECONDS = 0.50;
 /** Katana RMB hold threshold (seconds): release under this stays a Quick Perfect Parry; holding at/above enters Guard + Instinct. */
-export const GUARD_HOLD_THRESHOLD = 0.16;
-/** Duration (seconds) of the katana's whiffed quick-parry viewmodel animation (`parryWhiff`). */
+export const GUARD_HOLD_THRESHOLD = 0.14;
+/** Duration (seconds) of the katana's quick-parry check viewmodel animation (`parryWhiff`). */
 export const PARRY_WHIFF_SECONDS = 0.22;
 
 /**

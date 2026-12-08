@@ -194,7 +194,7 @@ export class KatanaParry {
   private cooldownLeft = 0;
   private parriedInWindow = 0;
   private feedbackPending = false;
-  /** True when the current parry window was opened by a quick-tap RMB outside guard (whiff plays `parryWhiff`). */
+  /** True when the current parry window was opened by a quick-tap RMB outside guard (`parryWhiff` plays immediately on press when no lookahead hit occurs). */
   private quickMode = false;
 
   /** True while a parry window is open (either quick-tap RMB or click-in-guard LMB). */
@@ -214,7 +214,8 @@ export class KatanaParry {
 
   /**
    * Advances the active parry window or whiff cooldown. Runs every frame on `playerDt`.
-   * Returns true on the exact frame a quick-tap RMB parry window expires with zero parried shots (caller plays `parryWhiff`).
+   * Returns true on the exact frame a quick-tap RMB parry window expires with zero parried shots and enters
+   * `whiffCooldown` (`parryWhiff` is played immediately on RMB press when lookahead finds no shot).
    */
   update(dt: number, holdingAim = false): boolean {
     let quickWhiffed = false;
@@ -237,7 +238,8 @@ export class KatanaParry {
 
   /**
    * Handles a fresh RMB press outside guard: immediately runs projectile lookahead and opens the tight quick-parry window
-   * with zero input lag. Never triggers Instinct. Chain-parries with zero whiff cooldown whenever >= 1 shot is parried.
+   * with zero input lag. Never triggers Instinct. When lookahead finds no hit (`parriedCount === 0`), the caller immediately
+   * plays `parryWhiff` on frame 0; chain-parries with zero whiff cooldown whenever >= 1 shot is parried.
    */
   tryQuickParry(ctx: Ctx, runner: ParryLookaheadRunner, energy: boolean): boolean {
     const canOpen = this.cooldownLeft <= 0 && !(this.windowLeft > 0 && this.parriedInWindow === 0);
@@ -259,7 +261,7 @@ export class KatanaParry {
 
   /**
    * Called when a held RMB crosses `GUARD_HOLD_THRESHOLD` and transitions smoothly into full Guard + Instinct.
-   * Closes any pending quick-parry window WITHOUT applying a whiff cooldown or whiff animation.
+   * Closes any pending quick-parry window WITHOUT applying a whiff cooldown.
    */
   endQuickParryToGuard(): void {
     if (!this.quickMode) return;

@@ -9,8 +9,10 @@
  *    `126->192`, `129->198`), `heavyThrust` stabSink burial, and clean cancellation on RMB, kick (F), holster, weapon
  *    switch, dash, execution lock, sheath, and death.
  *  - Katana Defense & Instinct (RMB): NO tap-RMB stab; quick-tap RMB (`< GUARD_HOLD_THRESHOLD`) opens zero-lag perfect
- *    parry (`guarding === false`), chain-parries on hit, plays `parryWhiff` + whiffCooldown on miss; hold RMB
- *    (`>= GUARD_HOLD_THRESHOLD`) enters Guard + Instinct (`guarding === true`, `parrying === false`, zero whiff cooldown).
+ *    parry (`guarding === false`) and immediately snaps into `parryWhiff` on frame 0 when no lookahead hit occurs
+ *    (skipping `parryWhiff` on an immediate lookahead parry), chain-parries on hit, and applies `whiffCooldown` on miss
+ *    without replaying `parryWhiff`; hold RMB (`>= GUARD_HOLD_THRESHOLD`) cancels cleanly into Guard + Instinct
+ *    (`guarding === true`, `parrying === false`, zero whiff cooldown).
  *  - Grounded Kicks (F): standing grounded F fires instant heavy `kick` (neutral/W), `roundhouseL` (A), or
  *    `roundhouseR` (D) immediately on press.
  */
@@ -28,6 +30,7 @@ import {
   KATANA,
   KATANA_PARRY,
   MELEE,
+  PARRY_WHIFF_SECONDS,
 } from './data';
 import { STAB_SINK } from './stabSink';
 import {
@@ -40,18 +43,20 @@ const FPS = 60;
 
 interface Recorded {
   swings: { move: string; seconds: number; impact: number }[];
+  deflects: { x: number; y: number; z: number; parry: boolean }[];
   loads: (SwordLoad | null)[];
   charges: number[];
   sinks: number[];
   kicks: { move: KickMove; seconds: number }[];
 }
 
-const rec: Recorded = { swings: [], loads: [], charges: [], sinks: [], kicks: [] };
+const rec: Recorded = { swings: [], deflects: [], loads: [], charges: [], sinks: [], kicks: [] };
 
 beforeAll(async () => {
   r = await makeRange();
   const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
   vm.swing = (move: string, seconds: number, impact = 0) => rec.swings.push({ move, seconds, impact });
+  vm.deflect = (x: number, y: number, z: number, parry: boolean) => rec.deflects.push({ x, y, z, parry });
   vm.load = (dir: SwordLoad | null) => rec.loads.push(dir);
   vm.setCharge = (v: number) => rec.charges.push(v);
   vm.setSink = (m: number) => rec.sinks.push(m);
@@ -66,6 +71,7 @@ beforeAll(async () => {
 
 function clearRec(): void {
   rec.swings.length = 0;
+  rec.deflects.length = 0;
   rec.loads.length = 0;
   rec.charges.length = 0;
   rec.sinks.length = 0;
@@ -496,54 +502,97 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
 // B. Katana Defense & Instinct (RMB — Pure Defense & Instinct, NO Stabs)
 // =================================================================================================
 
-describe('Katana Defense & Instinct (RMB): quick-tap perfect parry vs hold guard + Instinct, zero stabs', () => {
+describe('Katana Defense & Instinct (RMB): instant quick-parry check vs hold guard + Instinct, zero stabs', () => {
   const incoming = new THREE.Vector3(0, 0, 1); // bullet travelling +Z into player facing -Z
 
-  it('tapping RMB NEVER stabs and opens zero-lag quick perfect parry without entering Guard/Instinct', () => {
+  it('on frame 0 of RMB press with no lookahead hit: plays parryWhiff immediately, never stabs, keeps guarding=false, and opens parry window', () => {
     setupWeapon('sword');
     const d = ahead(2.0);
     r.input.simulate('aim', true);
     r.run(1 / FPS);
-    // Zero-lag reactive parry is active immediately on press while guarding stays false!
+    // Frame 0: blade snaps immediately into CHECK (`parryWhiff`), reactive parry is open, guarding/Instinct is false.
+    expect(rec.swings).toEqual([{ move: 'parryWhiff', seconds: PARRY_WHIFF_SECONDS, impact: 0 }]);
     expect(r.weapons.guarding).toBe(false);
     expect(r.weapons.guard(incoming)).toBe('parry');
     r.input.simulate('aim', false);
     r.run(0.04);
     expect(r.weapons.guarding).toBe(false);
     expect(r.weapons.guard(incoming)).toBe('parry');
-    // Never stabs or damages enemies.
+    // Never stabs or damages enemies, and never replays a second parryWhiff after window expiry.
     r.run(0.4);
     expect(d.hits).toHaveLength(0);
     expect(rec.swings.some(s => s.move.startsWith('stab'))).toBe(false);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
   });
 
-  it('quick-tap RMB whiff plays parryWhiff and applies whiffCooldown, while a successful parry returns a golden sword_parry shot and chains with zero whiff penalty', () => {
-    // 1. Whiff: release < GUARD_HOLD_THRESHOLD with 0 parries -> parryWhiff + whiffCooldown.
+  it('on frame 0 of RMB press with an enemy shot in lookahead: golden parry returns the shot and parryWhiff is NOT played', () => {
     setupWeapon('sword');
+    const shooter = r.enemies.add(0, -14, 10000);
+    const from = shooter.center.clone();
+    const dir = r.player.eye.clone().sub(from).normalize();
+    // Spawn an enemy projectile ~0.10 s from reaching the player (well inside KATANA_PARRY.parryLookahead = 0.25 s).
+    r.combat.spawnProjectile({
+      origin: r.player.eye.clone().addScaledVector(dir, -6),
+      velocity: dir.clone().multiplyScalar(60),
+      kind: 'bullet',
+      team: 'enemy',
+      damage: 20,
+      source: 'enemy_rifle',
+      shooter,
+    });
+
     r.input.simulate('aim', true);
     r.run(1 / FPS);
     r.input.simulate('aim', false);
+
+    // Golden parry returned the shot on frame 0 and skipped parryWhiff completely.
+    expect(shooter.hits.some(h => h.source === 'sword_parry')).toBe(true);
+    expect(rec.deflects.some(df => df.parry)).toBe(true);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(0);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+
+    // No delayed parryWhiff after window expiry, and zero whiffCooldown (immediately chainable).
     r.run(KATANA_PARRY.parryWindow + 0.03);
-    expect(rec.swings.some(s => s.move === 'parryWhiff')).toBe(true);
-    expect(r.weapons.guard(incoming)).toBe('none');
-    // During whiffCooldown, another RMB tap cannot open parry.
-    r.input.simulate('aim', true);
-    r.run(1 / FPS);
-    r.input.simulate('aim', false);
-    expect(r.weapons.guard(incoming)).toBe('none');
-    // After whiffCooldown expires, quick-tap parry works again.
-    r.run(KATANA_PARRY.whiffCooldown + 0.05);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(0);
     r.input.simulate('aim', true);
     r.run(1 / FPS);
     expect(r.weapons.guard(incoming)).toBe('parry');
     r.input.simulate('aim', false);
+  });
 
-    // 2. Successful deflection during quick-tap parry: returns aimed sword_parry shot, NO parryWhiff, NO whiffCooldown, chainable immediately!
+  it('quick-tap RMB whiff plays parryWhiff ONCE (on press, not on expiry) and applies whiffCooldown, while a mid-window parry returns sword_parry with zero cooldown and no second parryWhiff', () => {
+    // 1. Whiff: release < GUARD_HOLD_THRESHOLD with 0 parries -> parryWhiff played once on press, whiffCooldown on expiry.
+    setupWeapon('sword');
+    r.input.simulate('aim', true);
+    r.run(1 / FPS);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
+    r.input.simulate('aim', false);
+    r.run(KATANA_PARRY.parryWindow + 0.03);
+    // Still only the single press-frame parryWhiff — never replayed 200 ms later on expiry.
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
+    expect(r.weapons.guard(incoming)).toBe('none');
+    // During whiffCooldown, another RMB tap cannot open parry or play parryWhiff.
+    r.input.simulate('aim', true);
+    r.run(1 / FPS);
+    r.input.simulate('aim', false);
+    expect(r.weapons.guard(incoming)).toBe('none');
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
+    // After whiffCooldown expires, quick-tap parry works again and plays parryWhiff immediately on press.
+    r.run(KATANA_PARRY.whiffCooldown + 0.05);
+    r.input.simulate('aim', true);
+    r.run(1 / FPS);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(2);
+    r.input.simulate('aim', false);
+
+    // 2. Shot arriving mid-window during parryWhiff: returns aimed sword_parry shot, zero whiffCooldown, immediately chainable, NO delayed second parryWhiff.
     setupWeapon('sword');
     const shooter = r.enemies.add(0, -14, 10000);
     r.input.simulate('aim', true);
     r.run(1 / FPS);
     r.input.simulate('aim', false);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
     expect(r.weapons.guarding).toBe(false);
     expect(r.weapons.guard(incoming)).toBe('parry');
     const from = shooter.center.clone();
@@ -552,8 +601,9 @@ describe('Katana Defense & Instinct (RMB): quick-tap perfect parry vs hold guard
       damage: 20, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy', shooter,
     });
     expect(shooter.hits.some(h => h.source === 'sword_parry')).toBe(true);
+    expect(rec.deflects.some(df => df.parry)).toBe(true);
     r.run(KATANA_PARRY.parryWindow + 0.03);
-    expect(rec.swings.some(s => s.move === 'parryWhiff')).toBe(false);
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
     // Immediately chain another quick-tap parry with zero cooldown!
     r.input.simulate('aim', true);
     r.run(1 / FPS);
@@ -561,20 +611,26 @@ describe('Katana Defense & Instinct (RMB): quick-tap perfect parry vs hold guard
     r.input.simulate('aim', false);
   });
 
-  it('holding RMB >= GUARD_HOLD_THRESHOLD transitions smoothly into Guard + Instinct with zero parryWhiff and ordinary block + LMB parry', () => {
+  it('holding RMB >= GUARD_HOLD_THRESHOLD cancels cleanly out of initial parryWhiff into Guard + Instinct (windup, guarding=true, parrying=false, zero whiffCooldown)', () => {
     setupWeapon('sword');
     const d = ahead(1.6);
     r.input.simulate('aim', true);
-    // Before threshold: quick parry active, guard/Instinct NOT active yet.
+    // Frame 0 starts parryWhiff immediately while guard/Instinct is not active yet.
+    r.run(1 / FPS);
+    expect(rec.swings).toEqual([{ move: 'parryWhiff', seconds: PARRY_WHIFF_SECONDS, impact: 0 }]);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.parrying).toBe(true);
+    // Still below threshold: guarding stays false.
     r.run(GUARD_HOLD_THRESHOLD * 0.5);
     expect(r.weapons.guarding).toBe(false);
-    // Cross GUARD_HOLD_THRESHOLD: enters Guard + Instinct cleanly with zero parryWhiff!
+    // Cross GUARD_HOLD_THRESHOLD: cancels parryWhiff cleanly into windup (Guard + Instinct), zero whiffCooldown!
     r.run(GUARD_HOLD_THRESHOLD);
     expect(r.weapons.guarding).toBe(true);
+    expect(r.weapons.parrying).toBe(false);
     expect(r.weapons.guard(incoming)).toBe('block');
-    expect(rec.swings.some(s => s.move === 'parryWhiff')).toBe(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['parryWhiff', 'windup']);
 
-    // Tapping LMB inside Guard opens the parry window without slashing enemies.
+    // Tapping LMB inside Guard opens the parry window immediately (zero whiffCooldown) without slashing enemies.
     r.input.simulate('fire', true);
     r.run(1 / FPS);
     r.input.simulate('fire', false);
@@ -584,11 +640,26 @@ describe('Katana Defense & Instinct (RMB): quick-tap perfect parry vs hold guard
     expect(d.hits).toHaveLength(0);
     expect(r.weapons.guard(incoming)).toBe('block');
 
-    // Release RMB drops Guard cleanly.
+    // Release RMB drops Guard cleanly without triggering any extra parryWhiff.
     r.input.simulate('aim', false);
     r.run(2 / FPS);
     expect(r.weapons.guarding).toBe(false);
     expect(r.weapons.guard(incoming)).toBe('none');
+    expect(rec.swings.filter(s => s.move === 'parryWhiff')).toHaveLength(1);
+  });
+
+  it('pressing RMB near the end of a swing enters quick-parry immediately on recovery instead of dropping the press', () => {
+    setupWeapon('sword');
+    tapLmb(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['light1']);
+    // Advance near the end of light1, then press RMB (< GUARD_HOLD_THRESHOLD before swing ends).
+    r.run(MELEE.sword.chain[0]!.seconds - 0.06);
+    r.input.simulate('aim', true);
+    r.run(0.08);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+    expect(rec.swings.map(s => s.move)).toEqual(['light1', 'parryWhiff']);
+    r.input.simulate('aim', false);
   });
 });
 

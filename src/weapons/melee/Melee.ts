@@ -464,10 +464,7 @@ export class Melee {
   tick(dt: number): void {
     this.clock += dt;
     const holdingAim = this.katana && this.aimHeld && this.ctx.input.isDown('aim');
-    const quickWhiffed = this.parry.update(dt, holdingAim);
-    if (quickWhiffed && this.katana && this.isKatanaDrawn && this.state === 'idle') {
-      this.ctx.viewmodel.swing('parryWhiff', PARRY_WHIFF_SECONDS, 0);
-    }
+    this.parry.update(dt, holdingAim);
     this.holdLunge(dt);
     this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
@@ -518,6 +515,14 @@ export class Melee {
   /** Left click while guarding: runs lookahead parry -> Instinct execution -> open parry window. */
   private tryParryClick(): boolean {
     return this.parry.tryClick(this.ctx, this.combat, this.energy);
+  }
+
+  /** Fresh RMB press outside guard: opens quick-parry window and snaps into CHECK immediately when lookahead finds no hit. */
+  private startQuickParry(): void {
+    const opened = this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
+    if (opened && this.parry.parriedCount === 0) {
+      this.ctx.viewmodel.swing('parryWhiff', PARRY_WHIFF_SECONDS, 0);
+    }
   }
 
   /** The blow lands at `impact` into the swing (the frame of the click for most), and cuts for as long as it is live. */
@@ -598,7 +603,7 @@ export class Melee {
    *   Holding LMB NEVER auto-chains light slashes.
    * - Held LMB (>= HOLD_THRESHOLD): enters directional Heavy Load Stance (direction locked at press/charge start, charge 0..1),
    *   releasing into heavyUp / heavyOverhead / heavyLeft / heavyRight / heavyThrust.
-   * - Quick-tap RMB (< GUARD_HOLD_THRESHOLD): zero-lag quick perfect parry (no Instinct, no passive guard, `parryWhiff` on miss).
+   * - Quick-tap RMB (< GUARD_HOLD_THRESHOLD): zero-lag quick perfect parry (no Instinct, no passive guard, immediate `parryWhiff` check pose when lookahead finds no hit).
    * - Held RMB (>= GUARD_HOLD_THRESHOLD): Guard + Instinct mode (ordinary block + ricochet, LMB click-in-guard parry / Instinct).
    */
   private updateKatana(dt: number, firePressed: boolean, aimPressed: boolean): void {
@@ -663,13 +668,13 @@ export class Melee {
           else this.startLight();
           break;
         }
-        // RMB: quick-tap perfect parry (zero lag) vs held Guard + Instinct (never stabs).
+        // RMB: quick-tap perfect parry (zero lag, immediate CHECK pose) vs held Guard + Instinct (never stabs).
         if (aimPressed) {
           this.fireHeld = false;
           this.fireHoldTime = 0;
           this.fireHoldBack = false;
           this.fireHoldDir = 'up';
-          this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
+          this.startQuickParry();
           this.aimHeld = aimDown;
           this.aimHoldTime = 0;
           break;
@@ -739,7 +744,7 @@ export class Melee {
         // RMB cancels Heavy Load cleanly and opens quick-parry / starts guard hold.
         if (aimPressed) {
           this.cancelLoad();
-          this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
+          this.startQuickParry();
           this.aimHeld = aimDown;
           this.aimHoldTime = 0;
           break;
@@ -819,6 +824,9 @@ export class Melee {
             this.aimHeld = false;
             this.aimHoldTime = 0;
             this.startGuard();
+          } else if (this.aimHeld && aimDown) {
+            this.state = 'idle';
+            this.startQuickParry();
           } else {
             this.state = 'idle';
           }
