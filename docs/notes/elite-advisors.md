@@ -76,13 +76,19 @@ Tests: `src/enemies/outpost/elite/advisors.test.ts`.
 
 ## Known weak spots
 
-- **Co-op guests do not see the moves** (positions only). `elite:advisorMove` is emitted with the kind and side for the co-op
-  builder. The dive's rounds and the canister are not sent either.
+- **Co-op is not part of this side:** nothing here sends the moves, the dive's rounds or the canister to guests.
+  `elite:advisorMove` carries the kind and side for the co-op side. Once that side's Advisor work is in, its note is the
+  word on what guests see.
+- Walking men, ordinary Elites too, sometimes stand 5 to 15 cm inside a wall face. It is the stock walk: the hunt probe
+  traces the frame it happens and none has come from a move.
 - A move does not blend with the gore "on his muscles" body: he is taken back from it for the length of the move.
 - Vaults are rare: the route finder walks round cover, so a vault happens only when cover is straight between him and where he
   is going. On the Kill House most jumps are gap leaps on the raised walks.
 - During a vault his root passes through the cover at floor level while the body goes over it.
 - The swagger is hard to see from the side (the free arm is behind him).
+- The half cape is baked rigid to his chest (`tools/bake/archetypes/elites.ts`, `elite-looks.md`), so in the kick's spin,
+  the dive and the roll it sticks out flat like a blade instead of trailing, and when he kneels or rolls its tip goes
+  into the floor. Fixing it means making the cape its own swinging piece and re-baking the model.
 
 ## Poses (written first, then built)
 

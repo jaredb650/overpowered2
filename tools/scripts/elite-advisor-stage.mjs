@@ -42,6 +42,15 @@ async function stage(page, { sleep }) {
     const V = ctx.player.position.constructor;
     const nav = ctx.world.nav;
     const clear = (a, b) => { const d = b.clone().sub(a); const len = d.length(); return !ctx.physics.raycast(a, d.normalize(), len, 1); };
+    const pov = view !== 'side';
+    const dist = out || (pov ? { kick: 5.6, dive: 7, smoke: 8, roll: 11, slip: 6, patch: 5, swagger: 11, vault: 8, leap: 8 }
+      : { kick: 5.6, dive: 10, smoke: 9, roll: 11, slip: 7, patch: 6.5, swagger: 12, vault: 8, leap: 8 })[move] || 8;
+    // Lateral moves: from the side camera they go to the player's right, in the player's own view to his left (the gun
+    // covers the right), starting a little right of centre so they cross the middle of the screen.
+    const travel = { dive: 4.2, roll: 2.4, slip: 1.3 }[move] ?? 0;
+    const lateralMove = travel > 0;
+    const start = pov && lateralMove ? (move === 'dive' ? 1.8 : move === 'roll' ? 1.1 : 0.6) : 0;
+    const goes = pov && lateralMove ? -1 : 1;
     // The most open stretch of yard: somewhere to stand and a bearing with room ahead and to both sides.
     let best = null;
     for (let x = -18; x <= 18; x += 2) for (let z = -33; z <= 33; z += 2) {
@@ -63,18 +72,19 @@ async function stage(page, { sleep }) {
           const c = p.clone().addScaledVector(f, o);
           if (clear(new V(c.x, 0.45, c.z), new V(c.x - r.x * 5, 0.45, c.z - r.z * 5)) && clear(new V(c.x, 0.45, c.z), new V(c.x + r.x * 5, 0.45, c.z + r.z * 5))) score++;
         }
-        const rank = score * 100 - Math.hypot(x - 2, z - 20) - (f.z < 0.9 ? 20 : 0);
+        // A lateral move must stay in the player's sight all the way: rounds fired from behind a pillar bury it in dust.
+        let hidden = 0;
+        if (lateralMove) {
+          for (let n = 0; n <= 4; n++) {
+            const q = p.clone().addScaledVector(f, dist).addScaledVector(r, start + goes * travel * (n / 4));
+            for (const h of [0.5, 1.3]) if (!clear(new V(p.x, 1.6, p.z), new V(q.x, h, q.z))) hidden++;
+          }
+        }
+        const rank = score * 100 - hidden * 400 - Math.hypot(x - 2, z - 20) - (f.z < 0.9 ? 20 : 0);
         if (!best || rank > best.rank) best = { rank, score, p, yaw, f, r };
       }
     }
     let { p, f, r } = best;
-    const pov = view !== 'side';
-    const dist = out || (pov ? { kick: 5.6, dive: 8.5, smoke: 8, roll: 11, slip: 6, patch: 5, swagger: 11, vault: 8, leap: 8 }
-      : { kick: 5.6, dive: 10, smoke: 9, roll: 11, slip: 7, patch: 6.5, swagger: 12, vault: 8, leap: 8 })[move] || 8;
-    // Lateral moves: from the side camera they go to the player's right, in the player's own view to his left (the gun
-    // covers the right), starting a little right of centre so they cross the middle of the screen.
-    const lateralMove = move === 'dive' || move === 'roll' || move === 'slip';
-    const start = pov && lateralMove ? (move === 'dive' ? 1.8 : move === 'roll' ? 1.1 : 0.6) : 0;
     const at = (o, s) => {
       const q = p.clone().addScaledVector(f, o).addScaledVector(r, s);
       const gy = nav.groundHeight(q.x, 2, q.z);
@@ -82,7 +92,7 @@ async function stage(page, { sleep }) {
       return q;
     };
     let places = move === 'patch' ? [at(dist, -0.55), at(dist, 0.45)] : [at(dist, start)];
-    window.__side = pov && lateralMove ? -1 : 1;
+    window.__side = goes;
     if (move === 'vault') {
       // Waist cover with room both sides of it: stand him on one side and the player on the other.
       const pw = moves.pathWorld(ctx);
@@ -174,8 +184,8 @@ async function stage(page, { sleep }) {
     window.__adv = { men, soldiers, debug, p, f, r };
     if (view === 'side') {
       // What the camera looks at (the middle of the move's travel). Lateral moves (dive, roll, slip) go to the player's right.
-      const lateral = move === 'dive' || move === 'roll' || move === 'slip';
-      const target = lateral ? places[0].clone().addScaledVector(r, move === 'dive' ? 2 : move === 'roll' ? 1.2 : 0.65)
+      const lateral = lateralMove;
+      const target = lateral ? places[0].clone().addScaledVector(r, travel * 0.5)
         : move === 'patch' ? places[0].clone().lerp(places[1], 0.5) : move === 'swagger' ? at(dist - 2, 0)
         : move === 'kick' ? at(dist * 0.45, 0) : move === 'vault' ? places[0].clone().lerp(p, 0.25) : places[0].clone();
       // Over the cover, not inside it.
@@ -183,10 +193,12 @@ async function stage(page, { sleep }) {
       // Every part of the way must be in view, not only the middle.
       if (move === 'leap') target.copy(places[0]).lerp(window.__leapTo, 0.5).y += 1.1;
       const along = move === 'leap' ? [places[0], window.__leapTo]
-        : lateral ? [places[0], places[0].clone().addScaledVector(r, move === 'dive' ? 4.2 : move === 'roll' ? 2.4 : 1.3)]
+        : lateral ? [places[0], places[0].clone().addScaledVector(r, travel)]
         : move === 'kick' ? [places[0], at(1.5, 0)] : move === 'vault' ? [places[0], p.clone().lerp(places[0], 0.4)]
         : move === 'patch' ? places : [places[0]];
-      const points = along.flatMap(q => [new V(q.x, (q.y || 0) + (move === 'vault' ? 1.5 : 0.5), q.z), new V(q.x, (q.y || 0) + 1.7, q.z)]);
+      // The patch is done on the knees, so the camera has to see their feet too.
+      const low = move === 'vault' ? 1.5 : move === 'patch' ? 0.1 : 0.5;
+      const points = along.flatMap(q => [new V(q.x, (q.y || 0) + low, q.z), new V(q.x, (q.y || 0) + 1.7, q.z)]);
       // The angle wanted, from the way he came: broadside for most, from the player's side for the lateral ones.
       const base = Math.atan2(-f.x, -f.z);
       const wanted = lateral || move === 'patch' || move === 'smoke' ? base - 0.35 * side : Math.atan2(r.x * side, r.z * side);
