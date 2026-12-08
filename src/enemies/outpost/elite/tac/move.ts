@@ -84,6 +84,8 @@ function reloading(e: Enemy, w: AiWorld, s: Soldier): boolean {
 
 export function formationBehaviour(tac: Tac): Behaviour {
   const avoid = new Avoid(tac);
+  /** When the next long search may be made (one man's at a time). */
+  let longAt = 0;
 
   /** Sets `e.moveTarget` on the way to `t.goal`: straight when he can walk it, else along his own route. */
   const steer = (e: Enemy, w: AiWorld, s: Soldier, t: TacticsState): void => {
@@ -108,9 +110,14 @@ export function formationBehaviour(tac: Tac): Behaviour {
       avoid.hidden = t.kind === 'flank' || t.kind === 'hunt' || t.kind === 'perch';
       const climb = Math.abs(t.goal.y - e.position.y) > 1.5;
       const routes = tac.o.routes;
-      const found = climb
+      let found = climb
         ? routes.find(e.position, t.goal, r, null, FORM.climbBudget)
         : routes.find(e.position, t.goal, r, avoid, FORM.routeBudget) || routes.find(e.position, t.goal, r, null, FORM.routeBudget);
+      // With no route he walks straight at his goal, into whatever wall is between: so the long way is looked for too.
+      if (!found && (now >= longAt || longAt - now > FORM.longGap) && tac.o.takeRoute()) {
+        longAt = now + FORM.longGap;
+        found = routes.find(e.position, t.goal, r, null, FORM.longBudget);
+      }
       t.noRoute = !found;
       if (!found) t.routeAt = now + FORM.routeBackoff;
       // A route starts at the nearest node, which can be on the far side of a ledge from him: skip what he can walk past.
@@ -177,9 +184,10 @@ export function formationBehaviour(tac: Tac): Behaviour {
         t.stalls = 0;
         const dx = t.goal.x - e.position.x, dz = t.goal.z - e.position.z;
         const d = Math.hypot(dx, dz) || 1;
-        const side = e.uid % 2 === 0 ? 1 : -1;
-        _n.set(e.position.x + (-dz / d) * side * 1.4, e.position.y, e.position.z + (dx / d) * side * 1.4);
-        if (tac.snap(_n, 1.5)) {
+        // The other side each time, or whichever side has floor: the same step again would meet the same thing.
+        let side = (e.uid + t.jams++) % 2 === 0 ? 1 : -1;
+        const aside = (): boolean => tac.snap(_n.set(e.position.x + (-dz / d) * side * 1.4, e.position.y, e.position.z + (dx / d) * side * 1.4), 1.5);
+        if (aside() || ((side = -side), aside())) {
           t.route.push(_n.x, _n.y, _n.z);
           t.routeTo.copy(t.goal);
           t.routeAt = now + 0.9;

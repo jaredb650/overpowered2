@@ -59,6 +59,8 @@ export interface TacticsState {
   stallAt: number;
   readonly stallFrom: THREE.Vector3;
   stalls: number;
+  /** Times he has been jammed hard enough to step aside: each turn he tries the other side. */
+  jams: number;
   /** Lane: since when blocked (-1 clear). */
   blockedSince: number;
   laneClear: boolean;
@@ -81,7 +83,7 @@ export interface TacticsState {
 export const freshTactics = (): TacticsState => ({
   kind: 'none', index: 0, side: 1, goal: new THREE.Vector3(), hasGoal: false, urgency: 1, speed: 0, fire: 'free', face: 'threat',
   watch: new THREE.Vector3(), posture: 'stand', worn: null, route: new Route(), routeTo: new THREE.Vector3(), routeAt: 0,
-  walkAt: 0, direct: false, noRoute: false, stallAt: 0, stallFrom: new THREE.Vector3(), stalls: 0, blockedSince: -1, laneClear: true,
+  walkAt: 0, direct: false, noRoute: false, stallAt: 0, stallFrom: new THREE.Vector3(), stalls: 0, jams: 0, blockedSince: -1, laneClear: true,
   planAt: 0, saidFlank: false, rushUntil: 0, threwBackAt: -99, detoured: false, weave: 0, flared: false,
 });
 

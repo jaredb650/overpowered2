@@ -67,6 +67,9 @@ export const FORM = {
   routeBudget: 3500,
   /** Another floor is a long way round the grid; a search that still fails is not tried again for this long. */
   climbBudget: 11000,
+  /** A way round the whole of a big building (the Office needs up to 70,000): tried when the short search finds none, at most one such search a second for all of them. */
+  longBudget: 90000,
+  longGap: 1,
   routeBackoff: 2.5,
   /** With no route, a man whose place is this near the player follows the way to him instead (it knows the stairs). */
   flowNear: 14,
