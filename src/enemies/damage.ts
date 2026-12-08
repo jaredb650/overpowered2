@@ -1029,6 +1029,8 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
+    // A fire coating sheds most of a flame until it gives (outpost/elite/survivalFire.ts).
+    else if (d.type === 'fire' && e.burnRules && FLAME_SOURCES.has(d.source)) amount *= e.burnRules.contact;
     if (!told && !e.isBoss && bodyTypeOf(e.def.id) === 'brute' && d.source === 'flyingKnee' && e.maxHealth > 0) {
       // Relative to Brute's maxHealth across all rounds so full-health Brutes survive knee + first hard impact
       // with ~5–15% HP left (~9% standing, ~6.3% dashing), while Brutes already below ~85–90% HP die on impact.
@@ -1894,6 +1896,7 @@ export class DamageModel {
       const plate = e.plates[d.surface.part];
       return plate && plate.hp > 0 && plate.spec.bone === d.bone ? plate : null;
     }
+    let first: Plate | null = null;
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
       if (p.hp <= 0 || !p.spec.regions.includes(region)) continue;
@@ -1901,9 +1904,11 @@ export class DamageModel {
         const behind = Math.sin(e.yaw) * d.dir.x + Math.cos(e.yaw) * d.dir.z > 0;
         if (behind !== (p.spec.facing === 'back')) continue;
       }
-      return p;
+      // One worn over the others (a bolt-on visor, outpost/elite) is met first.
+      if (p.spec.over) return p;
+      first ??= p;
     }
-    return null;
+    return first;
   }
 
   /** An armour-piercing round or a shaped charge on the body: the armour in its way is gone, and the round lands in full. */

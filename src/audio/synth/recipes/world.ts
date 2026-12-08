@@ -59,6 +59,13 @@ export const world = [
     s.noise('white', 1.4).bp([[0, 3000], [1.3, 6500]], 0.8).env(perc(1.3, 1, 0.012)).out(0.8);
     s.noise('pink', 1.3).bp(1200, 1).env(perc(1, 0.42, 0.02)).out();
   }),
+  // A fire extinguisher (the Elite carriers): the valve's cough, then a second of pressurised hiss running down.
+  r('elite_extinguisher', { dur: 1.2, n: 2, mix: 'enemyFx', over: { volume: 0.55, near: 9, far: 65, send: 0.14, priority: 4 } }, s => {
+    s.noise('white', 0.07).bp(900, 1.1).env(perc(0.05, 1, 0.003)).out(0.9);
+    s.noise('white', 1.15).bp([[0, 4200], [0.2, 3600], [1.1, 2400]], 0.7).env(swell(0.03, 1.15, 0.55, 1)).out(0.85);
+    s.noise('pink', 1.1).bp(1500, 0.9).env(swell(0.05, 1.1, 0.5, 0.5)).out(0.8);
+    s.noise('white', 0.9).hp(6500).am(s.wander(24, 0.3)).env(swell(0.05, 0.9, 0.5, 0.4)).out(0.5);
+  }),
   r('metal_groan', { dur: 3, n: 3, mix: 'enemyFx', over: { volume: 0.42, near: 20, far: 260, send: 0.42, priority: 2, pitchJitter: 0.1 } }, s => {
     const f = s.r(70, 115);
     s.osc('sawtooth', [[0, f], [1.4, f * s.r(1.1, 1.5)], [2.9, f * s.r(0.8, 1.1)]], 3).detune(s.wander(4, 90))

@@ -182,7 +182,8 @@ export class AlwaysOn {
     if (!e.alive || e.downed || e.isBoss || e.def.machine || e.scriptedNpc || e.carried || e.pinned) return false;
     if (e.airborne || e.frozen > 0 || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2) return false;
     const anim = e.char.anim as { prone?: boolean; dazed?: number };
-    if (!e.char.anim.getUp || anim.prone === true) return false;
+    // Nor an Elite posed by a survival job (a roll, a drag: outpost/elite/survivalCore.ts): muscles take him and drop him.
+    if (!e.char.anim.getUp || anim.prone === true || e.eliteBody?.scripted) return false;
     // Taken only out of a stagger (a daze after getting up is one), so it is taken where it looks as its animation does.
     if (!held && e.stagger > 0 && !((anim.dazed ?? 0) > 0.3)) return false;
     // A body gore has otherwise (down, dying, a 4a stagger it is still catching) is not taken: it may be kept, below.

@@ -20,6 +20,7 @@ import { soldierOf, type Soldier } from '../soldier';
 import { atFoe, backup, buttStroke, canAim, canAimFoe, canFire, faceFoe, grenade, nerveOf, withinFootRange } from '../weapons';
 import { quietEliteBody } from './body';
 import { ELITE_GUNS, ELITE_RANK, type EliteId } from './plan';
+import { SURVIVAL_ATTACKS } from './survivalShots';
 
 const RED = 0xff2414;
 /** How fast an ordinary Elite gun follows its target while firing, rad/s. */
@@ -491,5 +492,10 @@ const LOADOUT: Readonly<Record<EliteId, readonly AttackDef[]>> = {
   elite_advisor: [advisor, buttStroke, grenade, backup],
 };
 
-/** One shared list a unit: attacks hold no per-enemy state of their own. */
-export const eliteAttacks = (id: EliteId): readonly AttackDef[] => LOADOUT[id];
+const WHOLE = Object.fromEntries(Object.entries(LOADOUT).map(([id, list]) => [id, [...list, ...SURVIVAL_ATTACKS]])) as unknown as Record<EliteId, readonly AttackDef[]>;
+
+/**
+ * One shared list a unit: attacks hold no per-enemy state of their own. The survival side's mercy shot and execution are on
+ * every list so a co-op guest can show them; the AI never picks them (survivalShots.ts).
+ */
+export const eliteAttacks = (id: EliteId): readonly AttackDef[] => WHOLE[id];

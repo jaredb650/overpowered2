@@ -279,8 +279,10 @@ export class MattockFire {
       const n = c.enemies.query(res.end, FLASH.radius, this.found);
       for (let k = 0; k < n; k++) {
         const e = this.found[k]!;
-        if (e.alive) c.enemies.afflict(e, 'daze', FLASH.daze);
+        // Shuttered visors (an Elite adaptation) take most of it.
+        if (e.alive) c.enemies.afflict(e, 'daze', FLASH.daze * ((e as { flashScale?: number }).flashScale ?? 1));
       }
+      c.events?.emit('weapon:flash', { position: res.end, radius: FLASH.radius });
     }
   }
 

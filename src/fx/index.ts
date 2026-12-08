@@ -29,6 +29,7 @@ import { kickBurst } from './recipes/kickBurst';
 import { KneeTrailPool, type KneeTrailStats } from './recipes/kneeTrail';
 import { augerImpact } from './recipes/augerImpact';
 import * as misc from './recipes/misc';
+import { foam } from './recipes/foam';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
@@ -122,6 +123,10 @@ class Fx implements FxSystem {
 
   kneeBoom(position: THREE.Vector3): void {
     kneeBoom(this.core, position);
+  }
+
+  foam(from: THREE.Vector3, to: THREE.Vector3): void {
+    foam(this.core, from, to);
   }
 
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {

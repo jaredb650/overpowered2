@@ -80,7 +80,8 @@ export function soldierDaze(s: { e: { position: THREE.Vector3; yaw: number } }, 
   const facing = d > 1e-3 ? (Math.sin(s.e.yaw) * _to.x + Math.cos(s.e.yaw) * _to.z) / d : 1;
   const strength = flashStrength(d, facing);
   if (strength < FLASH_FLOOR || !clearLine(at, _head)) return 0;
-  return flashSeconds(strength);
+  // Shuttered visors (an Elite adaptation) take most of it.
+  return flashSeconds(strength) * ((s.e as { flashScale?: number }).flashScale ?? 1);
 }
 
 /** What the player wears against a bang: Glare Shutters set these (progression/hardware.ts). 1 is bare eyes. */
