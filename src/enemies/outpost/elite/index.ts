@@ -15,6 +15,8 @@ import type { AttackDef, Behaviour } from '../../brain';
 import type { Enemy } from '../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../behaviours';
 import type { Outpost } from '../index';
+import { eliteLineRows } from '../chatter/elite';
+import { VOICES } from '../chatter/voices';
 import { soldierOf, type Soldier } from '../soldier';
 import { OutpostSquad } from '../squad';
 import { advisors, freshAdvisor } from './advisors';
@@ -95,7 +97,8 @@ export class EliteSystem implements EliteHost {
   // -------------------------------------------------------------------------------------------
 
   say(s: Soldier | null, key: EliteLine, force = false): number {
-    const who = s ?? this.soldiers.find(m => m.fighting) ?? null;
+    // With no man named, the first one on his feet whose voice has such a line (an Advisor has no rally or wiped-team words).
+    const who = s ?? this.soldiers.find(m => m.fighting && eliteLineRows(key, VOICES[m.voice] ?? '').length > 0) ?? null;
     return who?.elite ? this.outpost.comms.sayElite(key, who, force) : -1;
   }
 
