@@ -423,68 +423,68 @@
   },
   "elite_trooper": {
    "file": "elite_trooper.bin",
-   "bytes": 749296,
-   "triangles": 13000,
+   "bytes": 754092,
+   "triangles": 12832,
    "kind": "character"
   },
   "elite_gunner": {
    "file": "elite_gunner.bin",
-   "bytes": 784124,
-   "triangles": 13450,
+   "bytes": 787712,
+   "triangles": 13442,
    "kind": "character"
   },
   "elite_smg": {
    "file": "elite_smg.bin",
-   "bytes": 706076,
-   "triangles": 12486,
+   "bytes": 715676,
+   "triangles": 12494,
    "kind": "character"
   },
   "elite_lmg": {
    "file": "elite_lmg.bin",
-   "bytes": 768640,
-   "triangles": 13490,
+   "bytes": 788924,
+   "triangles": 13498,
    "kind": "character"
   },
   "elite_brute": {
    "file": "elite_brute.bin",
-   "bytes": 869672,
-   "triangles": 15458,
+   "bytes": 885992,
+   "triangles": 15468,
    "kind": "character"
   },
   "elite_rocketeer": {
    "file": "elite_rocketeer.bin",
-   "bytes": 767868,
-   "triangles": 13454,
+   "bytes": 785180,
+   "triangles": 13334,
    "kind": "character"
   },
   "elite_sniper": {
    "file": "elite_sniper.bin",
-   "bytes": 693804,
-   "triangles": 12498,
+   "bytes": 708780,
+   "triangles": 12484,
    "kind": "character"
   },
   "elite_riot": {
    "file": "elite_riot.bin",
-   "bytes": 781000,
-   "triangles": 13390,
+   "bytes": 792804,
+   "triangles": 13472,
    "kind": "character"
   },
   "elite_warden": {
    "file": "elite_warden.bin",
-   "bytes": 766756,
-   "triangles": 13496,
+   "bytes": 782236,
+   "triangles": 13336,
    "kind": "character"
   },
   "elite_flamer": {
    "file": "elite_flamer.bin",
-   "bytes": 769508,
-   "triangles": 13460,
+   "bytes": 779000,
+   "triangles": 13446,
    "kind": "character"
   },
   "elite_advisor": {
    "file": "elite_advisor.bin",
-   "bytes": 810868,
-   "triangles": 14476,
+   "bytes": 830400,
+   "triangles": 14352,
    "kind": "character"
   },
   "eliteCarbine": {
@@ -573,20 +573,20 @@
   },
   "eliteRocketPack": {
    "file": "eliteRocketPack.bin",
-   "bytes": 72412,
+   "bytes": 73308,
    "triangles": 2800,
    "kind": "prop"
   },
   "eliteTanks": {
    "file": "eliteTanks.bin",
-   "bytes": 76416,
-   "triangles": 2800,
+   "bytes": 82928,
+   "triangles": 2780,
    "kind": "prop"
   },
   "eliteHelmetTrooper": {
    "file": "eliteHelmetTrooper.bin",
-   "bytes": 88036,
-   "triangles": 3182,
+   "bytes": 88492,
+   "triangles": 3200,
    "kind": "prop"
   },
   "eliteHelmetSmg": {
@@ -633,8 +633,8 @@
   },
   "eliteHelmetAdvisor": {
    "file": "eliteHelmetAdvisor.bin",
-   "bytes": 78384,
-   "triangles": 3200,
+   "bytes": 78676,
+   "triangles": 3198,
    "kind": "prop"
   }
  }

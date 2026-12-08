@@ -325,8 +325,9 @@ export async function bakeAtlas(id: string, fine: Field, _coarse: Field, o: Bake
   const idx = o.indices;
   const uvs = o.uvf;
   const P = o.positions, VN = o.normals, R = o.remap;
-  const mat: MatSample = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0 };
+  const mat: MatSample = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0, soft: 0 };
   const g: [number, number, number] = [0, 0, 0];
+  const wide: [number, number, number] = [0, 0, 0];
   const texelMeters = 0.0022;
   let surfaced = 0;
 
@@ -354,11 +355,16 @@ export async function bakeAtlas(id: string, fine: Field, _coarse: Field, o: Bake
     if (mat.wear > 0) {
       // Convex edges get scuffed down to bare steel. Curvature is the SDF Laplacian, already in hand.
       const n = fbm(x * 55, y * 55, z * 55, 3);
-      const e = sstep(60, 170, curv + n * 90) * mat.wear * 0.8;
+      // Broken and speckled on bare steel. A soft edge is an unbroken line, or it reads as stitching: its crease is
+      // measured across two texels, so no texel along it can fall between the samples.
+      const e = (mat.soft > 0.5
+        ? sstep(40, 118, fine.gradient(x, y, z, texelMeters * 2.5, wide) + n * 12)
+        : sstep(60, 170, curv + n * 90)) * mat.wear * 0.8;
       if (e > 0) {
-        r += (0.44 - r) * e; gg += (0.45 - gg) * e; b += (0.47 - b) * e;
-        metal += (1 - metal) * e;
-        rough += (0.38 - rough) * e;
+        const to = mat.soft;
+        r += (0.44 - 0.13 * to - r) * e; gg += (0.45 - 0.115 * to - gg) * e; b += (0.47 - 0.09 * to - b) * e;
+        metal += (1 - 0.55 * to - metal) * e;
+        rough += (0.38 + 0.24 * to - rough) * e;
       }
     }
     // Grime settles in the lower half of anything facing up less than sideways, and water streaks run down.

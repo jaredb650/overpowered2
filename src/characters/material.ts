@@ -166,6 +166,8 @@ uniform sampler2D tDetail;
 uniform float uEmissive;
 uniform float uRim;
 uniform float uFill;
+uniform float uSpec;
+uniform float uMost;
 #ifdef OP2_ATLAS
 varying vec2 vAtlasUv;
 uniform sampler2D tAtlasA;
@@ -999,8 +1001,24 @@ const FRAG_EMISSIVE = /* glsl */ `
 }
 `;
 
+/**
+ * A ceiling on the light a matte black body takes from lamps (the Elites; `most` 0, none, for everyone else): a weapon
+ * light at a few metres otherwise lifts near-black plate to mid grey. It is a ceiling on the light, not on what comes
+ * back, so dim light passes as it is and the pale bevels stay as far above the faces as they were.
+ */
+export const lampCeiling = (most: string): string => /* glsl */ `
+  if (${most} > 0.0) {
+    float op2Lamp = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / max(dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722)), 0.002);
+    float op2Hold = op2Lamp > 1e-4 ? ${most} * (1.0 - exp(-op2Lamp / ${most})) / op2Lamp : 1.0;
+    reflectedLight.directDiffuse *= op2Hold;
+    reflectedLight.directSpecular *= op2Hold;
+  }
+`;
+
 const FRAG_AO = /* glsl */ `
 {
+  // 1 for every body but the matte black ones (the Elites): a weapon light beside the eye otherwise glazes them white.
+  reflectedLight.directSpecular *= uSpec;
   float op2Ao = vColorAO.a;
   op2Ao = mix(1.0, op2Ao, 0.85);
   reflectedLight.indirectDiffuse *= op2Ao;
@@ -1030,6 +1048,7 @@ const FRAG_AO = /* glsl */ `
     float op2Lum = min(dot(op2Lit, vec3(0.2126, 0.7152, 0.0722)), OP2_BARE_MOST);
     reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sBare * OP2_BARE_GAIN);
   }
+  ${lampCeiling('uMost')}
 }
 `;
 
@@ -1100,6 +1119,11 @@ export interface SurfaceOptions {
   /** First texel after the bone matrices. */
   extraBase: number;
   emissive?: number;
+  /** How much of a direct light's shine comes back (default 1), and the strength of the blue edge light (default 0.3). */
+  spec?: number;
+  rim?: number;
+  /** The most light a lamp can put on this surface (default 0, no ceiling). */
+  most?: number;
   /** Distant variant: vertex colours only, no micro detail. */
   far?: boolean;
   /** For bodies with wounds: cut-outs, craters and torn edges. Skinned meshes only. */
@@ -1173,7 +1197,9 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
     shader.uniforms.tDetail = { value: o.detail };
     shader.uniforms.uExtraBase = { value: o.extraBase };
     shader.uniforms.uEmissive = { value: o.emissive ?? 7 };
-    shader.uniforms.uRim = { value: 0.3 };
+    shader.uniforms.uRim = { value: o.rim ?? 0.3 };
+    shader.uniforms.uSpec = { value: o.spec ?? 1 };
+    shader.uniforms.uMost = { value: o.most ?? 0 };
     shader.uniforms.uFill = { value: 0.75 };
     if (atlas) {
       shader.uniforms.tAtlasA = { value: o.atlasA };
