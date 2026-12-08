@@ -154,33 +154,36 @@ export default async function (host, { outDir, sleep }) {
       check(live.length >= 5 && live.every(u => g[u]?.id === h[u].id && g[u].archetype === h[u].archetype && g[u].shield === h[u].shield),
         'The guest has the same Elites, in their own bodies, the shield bearer with his shield', { host: h, guest: g });
       check(Object.values(g).some(m => m.id === 'elite_riot' && m.shield && m.wings), 'The guest\'s Bulwark carries the wide shield with its wings', g);
-      // Walk both players up to the team for the picture.
+      // A camera that sees the most of the team as it stands now: walls everywhere, so it is searched for.
       await Promise.all(pages.map(p => p.evaluate(() => window.__op2.ctx.hud.commander?.skip?.())));
+      await sleep(900);
       const view = await host.evaluate(() => {
         const { ctx } = window.__op2;
         const o = ctx.enemies.outpost;
         const team = o.elite.teams[0];
         const V = ctx.player.position.constructor;
-        const c = new V();
-        for (const s of team.members) c.add(s.e.position);
-        c.multiplyScalar(1 / team.members.length);
+        const men = team.members.filter(s => s.e.alive).map(s => s.e.center.clone());
         let best = null;
-        for (const d of [7, 9, 12]) for (let k = 0; k < 16; k++) {
+        for (const man of men) for (const d of [4.5, 6, 8]) for (let k = 0; k < 16; k++) {
           const a = (k / 16) * Math.PI * 2;
-          const p = new V(c.x + Math.sin(a) * d, c.y, c.z + Math.cos(a) * d);
-          if (!ctx.world.nav.nearest(p, 1.5, p) || Math.abs(p.y - c.y) > 0.6) continue;
-          const eye = p.clone(); eye.y += 1.6;
-          const to = c.clone(); to.y += 1.2;
-          const dir = to.clone().sub(eye);
-          const len = dir.length();
-          if (!ctx.physics.raycast(eye, dir.normalize(), len - 0.5, 1)) { best = best ?? { p: p.toArray(), c: c.toArray() }; }
+          const eye = new V(man.x + Math.sin(a) * d, man.y + 1.1, man.z + Math.cos(a) * d);
+          const look = man.clone();
+          const forward = look.clone().sub(eye).normalize();
+          let seen = 0;
+          for (const other of men) {
+            const to = other.clone().sub(eye);
+            const far = to.length();
+            to.divideScalar(far);
+            // In the picture (about 35 degrees either side) and not behind a wall.
+            if (far < 18 && to.dot(forward) > 0.82 && !ctx.physics.raycast(eye, to, far - 0.3, 1)) seen++;
+          }
+          const score = seen * 10 - d;
+          if (!best || score > best.score) best = { score, seen, from: eye.toArray(), to: look.toArray() };
         }
-        return best ?? { p: [c.x, c.y, c.z + 9], c: c.toArray() };
+        return best;
       });
-      const face = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
-      // The players stay where they are; the camera looks from the found spot.
-      await sleep(900);
-      await pair('arrival', { from: [view.p[0], view.p[1] + 2.1, view.p[2]], to: [view.c[0], view.c[1] + 0.9, view.c[2]] });
+      await pair('arrival', view ? { from: view.from, to: view.to } : null);
+      out.facts.arrivalInView = view?.seen ?? 0;
       const heard = await guest.evaluate(() => window.__seen.lines);
       const hostHeard = await host.evaluate(() => window.__seen.lines);
       out.facts.radio = { host: hostHeard.slice(0, 6), guest: heard.slice(0, 6) };
@@ -948,7 +951,8 @@ export default async function (host, { outDir, sleep }) {
       const events = Object.fromEntries(Object.entries(stats.events).filter(([k]) => mine.includes(k)).map(([k, v]) => [k, v.out.bytes]));
       return { seconds: stats.seconds, events, perGuest: Object.values(events).reduce((a, b) => a + b, 0) / stats.seconds };
     });
-    check(out.facts.wire.perGuest < 300, 'The Elites\' own events add under 300 bytes a second for a guest', { ...out.facts.wire, played: seconds });
+    // (Nothing to measure when only the arrival was asked for: the counters are reset after it.)
+    if (out.facts.wire.seconds > 2) check(out.facts.wire.perGuest < 300, 'The Elites\' own events add under 300 bytes a second for a guest', { ...out.facts.wire, played: seconds });
     const failed = await guest.evaluate(() => window.__op2.ctx.coop.world.attacks.seen.failed);
     check(failed === 0, 'No Elite attack failed to play on the guest\'s copy', failed);
     check(out.errors.length === 0, 'No page errors', out.errors);
