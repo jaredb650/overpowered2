@@ -140,6 +140,11 @@ for (const run of runs) {
       for (const f of fr) if (f.ct >= 0.5) maxTremTip = Math.max(maxTremTip, px(f.tip, [50, 50]));
       console.log(`   load thrust tremor: max tip to crosshair (T>=0.5s) ${maxTremTip.toFixed(2)} px`);
     }
+    if (run.load === 'overhead') {
+      let maxAbsX = 0;
+      for (const f of fr) if (f.ct >= 0.16) maxAbsX = Math.max(maxAbsX, Math.abs(f.h[0]), Math.abs(f.g3[0]), Math.abs(f.t3[0]));
+      console.log(`   load overhead centred: max abs(x) (T>=0.16s) ${maxAbsX.toFixed(4)} m`);
+    }
     // Check cancel if followed by rest ('-').
     const afterIdx = run.startIdx + run.frames.length;
     if (frames[afterIdx] && frames[afterIdx].move === '-') {
@@ -241,7 +246,19 @@ for (const run of runs) {
           break;
         }
       }
-      console.log(`   heavyUp: tip crosses crosshair height at ${crossMs !== null ? `+${crossMs.toFixed(1)} ms` : 'never'} after blow`);
+      const guardRisePct = a.guard[1] - z.guard[1];
+      const bladeIn = f => {
+        for (let k = 0; k <= 20; k++) {
+          const p = add(f.g3, sub(f.t3, f.g3), k / 20);
+          if (p[2] < -0.01) {
+            const s = scr(p);
+            if (s[0] >= 0 && s[0] <= 100 && s[1] >= 0 && s[1] <= 100) return true;
+          }
+        }
+        return false;
+      };
+      const missSteel = fr.filter(f => f.ct <= B.set && !bladeIn(f)).length;
+      console.log(`   heavyUp: guard rise ${guardRisePct.toFixed(1)} % H; tip crosses crosshair height at ${crossMs !== null ? `+${crossMs.toFixed(1)} ms` : 'never'} after blow; steel-missing frames (0..set) ${missSteel}`);
     }
     if (run.move === 'heavyOverhead' && B.pivot) {
       const p0 = B.pivot;
@@ -249,7 +266,7 @@ for (const run of runs) {
       const uAxis = norm(sub(c.h, p0));
       const vAxis = norm(cross(n, uAxis));
       const ang2 = v => Math.atan2(dot(v, vAxis), dot(v, uAxis));
-      let armTurn = 0, wristTurn = 0, bladeTurn = 0, maxBladeArm = 0;
+      let armTurn = 0, wristTurn = 0, bladeTurn = 0;
       const wrap = d => Math.atan2(Math.sin(d), Math.cos(d));
       let prevPhi = null, prevW = null;
       for (let i = iLoad; i <= iStop; i++) {
@@ -257,7 +274,6 @@ for (const run of runs) {
         const phi = ang2(av);
         const theta = ang2(fr[i].b);
         const w = wrap(theta - phi);
-        if (i <= iHit) maxBladeArm = Math.max(maxBladeArm, Math.abs(deg(w)));
         if (prevPhi !== null) {
           const dPhi = wrap(phi - prevPhi);
           const dW = wrap(w - prevW);
@@ -268,7 +284,12 @@ for (const run of runs) {
         prevPhi = phi;
         prevW = w;
       }
-      console.log(`   heavyOverhead: arm ${deg(armTurn).toFixed(1)} deg, wrist ${deg(wristTurn).toFixed(1)} deg, wrist share ${(wristTurn / Math.max(1e-6, bladeTurn) * 100).toFixed(1)} %, max blade-to-arm (TOP..CONTACT) ${maxBladeArm.toFixed(1)} deg`);
+      const guardDropPct = z.guard[1] - a.guard[1];
+      let maxAbsX = 0;
+      for (const f of fr) {
+        if (f.ct <= B.set) maxAbsX = Math.max(maxAbsX, Math.abs(f.h[0]), Math.abs(f.g3[0]), Math.abs(f.t3[0]));
+      }
+      console.log(`   heavyOverhead: guard drop ${guardDropPct.toFixed(1)} % H; arm ${deg(armTurn).toFixed(1)} deg, wrist ${deg(wristTurn).toFixed(1)} deg, wrist share ${(wristTurn / Math.max(1e-6, bladeTurn) * 100).toFixed(1)} %; max abs(x) (0..set) ${maxAbsX.toFixed(4)} m`);
     }
     if (run.move === 'cleave') {
       const fAt = ms => fr.reduce((b, x) => (Math.abs((x.t - fr[0].t) * 1000 - ms) < Math.abs((b.t - fr[0].t) * 1000 - ms) ? x : b), fr[0]);
@@ -360,6 +381,26 @@ for (const run of runs) {
       }
     }
     console.log(`   thrust: tip STILL..arrive max ${tipLunge.toFixed(1)} px; driven..hold max ${tipHold.toFixed(1)} px; roll ${twist.toFixed(1)} deg; hilt speed peak frame ${hiltPeakIdx} (hit ${hitIdx}, dt ${hitF && fr[hiltPeakIdx] ? ((fr[hiltPeakIdx].t - hitF.t) * 1000).toFixed(0) : '?'} ms)`);
+    if (run.move === 'heavyThrust' && S) {
+      const fBack = fr.reduce((b, x) => (Math.abs(x.ct - S.load) < Math.abs(b.ct - S.load) ? x : b), fr[0]);
+      const fDrive = fr.reduce((b, x) => (Math.abs(x.ct - S.in) < Math.abs(b.ct - S.in) ? x : b), fr[0]);
+      const pullBack = len(sub(fBack.h, S.hilt));
+      const stroke = len(sub(fDrive.h, fBack.h));
+      let maxAhead = 0;
+      for (const f of fr) if (f.ct >= S.hit && f.ct <= S.hold) maxAhead = Math.max(maxAhead, -f.h[2]);
+      const bladeIn = f => {
+        for (let k = 0; k <= 20; k++) {
+          const p = add(f.g3, sub(f.t3, f.g3), k / 20);
+          if (p[2] < -0.01) {
+            const s = scr(p);
+            if (s[0] >= 0 && s[0] <= 100 && s[1] >= 0 && s[1] <= 100) return true;
+          }
+        }
+        return false;
+      };
+      const missSteel = fr.filter(f => f.ct <= S.out && !bladeIn(f)).length;
+      console.log(`   heavyThrust: pull-back ${pullBack.toFixed(3)} m; stroke ${stroke.toFixed(3)} m; max hilt ahead ${maxAhead.toFixed(3)} m; steel-missing frames (0..out) ${missSteel}`);
+    }
     console.log('   ms   own    guard     shown-end  buried  hilt z');
     for (const f of fr) {
       const end = scr(add(f.h, f.b, 0.98 - f.sink));

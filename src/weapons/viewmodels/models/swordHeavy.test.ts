@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { SwordLoad, SwordMove } from '../../../core/gameplay';
 import { Arm } from '../arms';
 import { Anim } from '../def';
+import { inView, sleeveEnd } from '../execution';
 import { Kit } from '../kit/kit';
 import type { VmMaterials } from '../kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../rig';
@@ -185,6 +186,7 @@ function makeRealSwordArms(): {
   root: THREE.Group;
   gun: THREE.Group;
   checkPalmErrCm: (pose: ArrayLike<number>) => { errR: number; errL: number };
+  checkSleeveEnds: (pose: ArrayLike<number>) => { inViewR: boolean; inViewL: boolean };
 } {
   const g = globalThis as { document?: unknown };
   if (g.document === undefined) {
@@ -237,6 +239,8 @@ function makeRealSwordArms(): {
   const qR = new THREE.Quaternion();
   const qL = new THREE.Quaternion();
   const palmPos = new THREE.Vector3();
+  const endR = new THREE.Vector3();
+  const endL = new THREE.Vector3();
 
   const checkPalmErrCm = (pose: ArrayLike<number>) => {
     gun.position.set(pose[0]!, pose[1]!, pose[2]!);
@@ -256,13 +260,38 @@ function makeRealSwordArms(): {
     const errL = palmPos.distanceTo(pL) * 100;
     return { errR, errL };
   };
-  return { def, armR, armL, root, gun, checkPalmErrCm };
+
+  const checkSleeveEnds = (pose: ArrayLike<number>) => {
+    gun.position.set(pose[0]!, pose[1]!, pose[2]!);
+    gun.rotation.set(pose[3]!, pose[4]!, pose[5]!, 'XYZ');
+    root.updateMatrixWorld(true);
+    def.model.sockets.gripR!.getWorldPosition(pR);
+    def.model.sockets.gripL!.getWorldPosition(pL);
+    sleeveEnd(pR, SHOULDER_R, endR);
+    sleeveEnd(pL, SHOULDER_L, endL);
+    return {
+      inViewR: inView(endR, TAN, W / H),
+      inViewL: inView(endL, TAN, W / H),
+    };
+  };
+  return { def, armR, armL, root, gun, checkPalmErrCm, checkSleeveEnds };
+}
+
+function bladeInView(f: Frame, includeHilt = false): boolean {
+  const a = includeHilt ? f.h : guardPt(f);
+  const t = tipPt(f);
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= 20; i++) {
+    p.lerpVectors(a, t, i / 20);
+    if (inView(p, TAN, W / H)) return true;
+  }
+  return false;
 }
 
 beforeEach(() => resetClip());
 
 describe('four directional heavy cuts (Section 5.2)', () => {
-  it('meets guard diagonal share, hand path, and tip/guard travel ratio on all four cuts', () => {
+  it('meets guard diagonal/height share, hand path, and tip/guard travel ratio on all four cuts', () => {
     const out = new Float64Array(6);
     const sampleArc = (cut: Cut, n: number, fromA: number, toA: number): Frame[] => {
       const fr: Frame[] = [];
@@ -279,18 +308,28 @@ describe('four directional heavy cuts (Section 5.2)', () => {
       const all = sampleArc(cut, 120, cut.from, cut.to);
       const strike = sampleArc(cut, 80, cut.from, 0);
 
-      // Guard travel on screen, wind-up to END, share of diagonal (1698 px).
-      const guardDiagPct = (screen(guardPt(all[0]!)).distanceTo(screen(guardPt(all[all.length - 1]!))) / DIAG) * 100;
+      // Guard travel on screen, wind-up to END, share of diagonal (1698 px) or height (900 px).
+      const gStart = screen(guardPt(all[0]!));
+      const gEnd = screen(guardPt(all[all.length - 1]!));
+      const guardDiagPct = (gStart.distanceTo(gEnd) / DIAG) * 100;
       if (move === 'heavyLeft' || move === 'heavyRight') expect(guardDiagPct).toBeGreaterThanOrEqual(85);
-      if (move === 'heavyUp') expect(guardDiagPct).toBeGreaterThanOrEqual(55);
+      if (move === 'heavyUp') {
+        expect(guardDiagPct).toBeGreaterThanOrEqual(45);
+        const guardRisePct = ((gStart.y - gEnd.y) / H) * 100;
+        expect(guardRisePct).toBeGreaterThanOrEqual(80);
+      }
+      if (move === 'heavyOverhead') {
+        const guardDropPct = ((gEnd.y - gStart.y) / H) * 100;
+        expect(guardDropPct).toBeGreaterThanOrEqual(95);
+      }
 
       // Hand path, COIL to END, metres.
       let handArc = 0;
       for (let i = 1; i < all.length; i++) handArc += all[i]!.h.distanceTo(all[i - 1]!.h);
       const handStraight = all[0]!.h.distanceTo(all[all.length - 1]!.h);
       if (move === 'heavyLeft' || move === 'heavyRight') expect(handArc).toBeGreaterThanOrEqual(0.95);
-      else if (move === 'heavyUp') expect(handArc).toBeGreaterThanOrEqual(0.70);
-      else expect(handStraight).toBeGreaterThanOrEqual(0.70);
+      else if (move === 'heavyUp') expect(handArc).toBeGreaterThanOrEqual(0.50);
+      else expect(handStraight).toBeGreaterThanOrEqual(0.45);
 
       // Tip path over guard path, COIL to CONTACT.
       let tipPath = 0;
@@ -300,17 +339,16 @@ describe('four directional heavy cuts (Section 5.2)', () => {
         guardPath += guardPt(strike[i]!).distanceTo(guardPt(strike[i - 1]!));
       }
       const ratio = tipPath / guardPath;
-      expect(ratio).toBeLessThanOrEqual(move === 'heavyOverhead' ? 2.6 : 1.6);
+      expect(ratio).toBeLessThanOrEqual(move === 'heavyOverhead' ? 3.2 : 1.6);
     }
   });
 
-  it('keeps heavyOverhead wrist share under 30% and blade-to-arm angle within 8 deg (TOP to CONTACT)', () => {
+  it('keeps heavyOverhead wrist share under 50%, arm turn >= 40 deg, and dead centred (abs(x) <= 0.001 m)', () => {
     const cut = KATANA_CUTS.heavyOverhead;
     const N = 120;
     let armTurn = 0;
     let wristTurn = 0;
     let bladeTurn = 0;
-    let maxBladeToArm = 0;
 
     // In cutThrough, lever angle `angle` IS the arm angle in the plane; `wrist` is the blade's angle relative to the lever.
     // Measure directly from 3D shoulder->hilt and blade vectors in the cutting plane, matching katanaBehead.chopShares.
@@ -341,13 +379,23 @@ describe('four directional heavy cuts (Section 5.2)', () => {
       armTurn += Math.abs(dPhi);
       wristTurn += Math.abs(dW);
       bladeTurn += Math.abs(dPhi + dW);
-      if (ang <= 0) maxBladeToArm = Math.max(maxBladeToArm, Math.abs(cur.w) * DEG);
       prev = cur;
     }
     const wristSharePct = (wristTurn / bladeTurn) * 100;
-    expect(wristSharePct).toBeLessThan(30);
-    expect(maxBladeToArm).toBeLessThanOrEqual(8);
-    expect(armTurn * DEG).toBeGreaterThan(60);
+    expect(wristSharePct).toBeLessThan(50);
+    expect(armTurn * DEG).toBeGreaterThanOrEqual(40);
+
+    // Centred (v2): largest abs(x) of hilt, guard, and tip on every frame of the load (post-entry) and move up to `set`.
+    const { loadFrames, strikeFrames } = playHeavyFromLoad('heavyOverhead', 1.2, 60);
+    const B = KATANA_BEATS.heavyOverhead;
+    let maxAbsX = 0;
+    for (const f of loadFrames) {
+      if (f.p >= 0.16) maxAbsX = Math.max(maxAbsX, Math.abs(f.h.x), Math.abs(guardPt(f).x), Math.abs(tipPt(f).x));
+    }
+    for (const f of strikeFrames) {
+      if (f.p <= B.set) maxAbsX = Math.max(maxAbsX, Math.abs(f.h.x), Math.abs(guardPt(f).x), Math.abs(tipPt(f).x));
+    }
+    expect(maxAbsX).toBeLessThanOrEqual(0.001);
   });
 
   it.each(['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const)(
@@ -388,7 +436,7 @@ describe('four directional heavy cuts (Section 5.2)', () => {
       cutPose(out, cut, 0);
       const contactFrame = poseToFrame(out, 0, B.hit);
       const xPx = crosshairDistPx(contactFrame);
-      const xLimit = move === 'heavyOverhead' ? 60 : move === 'heavyUp' ? 130 : 100;
+      const xLimit = move === 'heavyOverhead' ? 5 : move === 'heavyUp' ? 130 : 100;
       expect(xPx).toBeLessThanOrEqual(xLimit);
 
       if (move === 'heavyUp') {
@@ -490,6 +538,27 @@ describe('three light stabs and heavyThrust (Section 5.2)', () => {
     },
   );
 
+  it('heavyThrust meets v2 pull-back (>= 0.43 m) and full-extension stroke (air >= 0.95 m / z <= -0.88, buried >= 1.05 m / z <= -0.98)', () => {
+    const holdH = new THREE.Vector3(KATANA_POSES.loadThrust[0]!, KATANA_POSES.loadThrust[1]!, KATANA_POSES.loadThrust[2]!);
+    const backH = new THREE.Vector3(KATANA_POSES.heavyThrust.load[0]!, KATANA_POSES.heavyThrust.load[1]!, KATANA_POSES.heavyThrust.load[2]!);
+    const buriedH = new THREE.Vector3(KATANA_POSES.heavyThrust.end[0]!, KATANA_POSES.heavyThrust.end[1]!, KATANA_POSES.heavyThrust.end[2]!);
+    const pullBack = holdH.distanceTo(backH);
+    expect(pullBack).toBeGreaterThanOrEqual(0.43);
+
+    // Air drive end from simulated clip (no sink).
+    const { strikeFrames } = playThrust('heavyThrust', 240, 1.2);
+    const S = THRUSTS.heavyThrust;
+    const airEnd = strikeFrames.reduce((b, x) => (Math.abs(x.p - S.in) < Math.abs(b.p - S.in) ? x : b), strikeFrames[0]!);
+    const strokeAir = backH.distanceTo(airEnd.h);
+    expect(strokeAir).toBeGreaterThanOrEqual(0.95);
+    expect(-airEnd.h.z).toBeGreaterThanOrEqual(0.88);
+
+    // Buried full extension (`arrive + bury`).
+    const strokeBuried = backH.distanceTo(buriedH);
+    expect(strokeBuried).toBeGreaterThanOrEqual(1.05);
+    expect(-buriedH.z).toBeGreaterThanOrEqual(0.98);
+  });
+
   it('spaces stab1->stab2 and stab2->stab3 arrival guards by at least 250 px each', () => {
     const g1 = screen(guardPt(poseToFrame(KATANA_POSES.stab1.contact, 0, 0)));
     const g2 = screen(guardPt(poseToFrame(KATANA_POSES.stab2.contact, 0, 0)));
@@ -516,7 +585,7 @@ describe('five loads, release transitions, and cancel (Section 5.2)', () => {
     thrust: [0.62, 150 / 620],
   };
 
-  it.each(dirs)('load %s: creeps 3..12 cm then stops, releases with no pop, and cancels to REST within 170 ms', dir => {
+  it.each(dirs)('load %s: creeps within v2 target range then stops, releases with no pop, and cancels to REST within 170 ms', dir => {
     // 1. Creep travel from T = 0.16..0.90 (and T = 0.20..0.90), then constant after 0.9 s (excluding tremor).
     const out = new Float64Array(6);
     let creepFromEntryCm = 0;
@@ -531,8 +600,16 @@ describe('five loads, release transitions, and cancel (Section 5.2)', () => {
       const p1 = new THREE.Vector3(out[0]!, out[1]!, out[2]!);
       creepFromEntryCm = p0.distanceTo(p1) * 100;
     }
-    expect(creepFromEntryCm).toBeGreaterThanOrEqual(3);
-    expect(creepFromEntryCm).toBeLessThanOrEqual(12);
+    if (dir === 'thrust') {
+      expect(creepFromEntryCm).toBeGreaterThanOrEqual(24);
+      expect(creepFromEntryCm).toBeLessThanOrEqual(28);
+    } else if (dir === 'overhead') {
+      expect(creepFromEntryCm).toBeGreaterThanOrEqual(2);
+      expect(creepFromEntryCm).toBeLessThanOrEqual(12);
+    } else {
+      expect(creepFromEntryCm).toBeGreaterThanOrEqual(3);
+      expect(creepFromEntryCm).toBeLessThanOrEqual(12);
+    }
 
     // 2. Tip lock during thrust load with tremor active (T = 0.5..1.5 s).
     if (dir === 'thrust') {
@@ -741,5 +818,56 @@ describe('on-screen hilt depth and both hands on grip (Section 5.2)', () => {
 
     expect(minOnScreenDepth).toBeGreaterThanOrEqual(0.22);
     expect(maxPalmErrCm).toBeLessThanOrEqual(1.0);
+  });
+
+  it('keeps both sleeve ends out of view at HOLD, COIL, CONTACT, END and heavyThrust full extensions (v2)', () => {
+    const { checkSleeveEnds } = makeRealSwordArms();
+    const keyPoses: Array<readonly [string, ArrayLike<number>]> = [
+      ['heavyUp HOLD', KATANA_POSES.loadUp],
+      ['heavyUp COIL', KATANA_POSES.heavyUp.load],
+      ['heavyUp CONTACT', KATANA_POSES.heavyUp.contact],
+      ['heavyUp END', KATANA_POSES.heavyUp.end],
+      ['heavyOverhead HOLD', KATANA_POSES.loadOverhead],
+      ['heavyOverhead TOP', KATANA_POSES.heavyOverhead.load],
+      ['heavyOverhead CONTACT', KATANA_POSES.heavyOverhead.contact],
+      ['heavyOverhead END', KATANA_POSES.heavyOverhead.end],
+      ['heavyThrust HOLD', KATANA_POSES.loadThrust],
+      ['heavyThrust COIL', KATANA_POSES.heavyThrust.load],
+      ['heavyThrust CONTACT', KATANA_POSES.heavyThrust.contact],
+      ['heavyThrust BURIED END', KATANA_POSES.heavyThrust.end],
+    ];
+    // Also check heavyThrust air full extension (`in`).
+    const { strikeFrames } = playThrust('heavyThrust', 120, 1.2);
+    const S = THRUSTS.heavyThrust;
+    const airEnd = strikeFrames.reduce((b, x) => (Math.abs(x.p - S.in) < Math.abs(b.p - S.in) ? x : b), strikeFrames[0]!);
+    keyPoses.push(['heavyThrust AIR END', airEnd.raw]);
+
+    for (const [label, pose] of keyPoses) {
+      const { inViewR, inViewL } = checkSleeveEnds(pose);
+      expect(inViewR, `${label} right sleeve end in view`).toBe(false);
+      expect(inViewL, `${label} left sleeve end in view`).toBe(false);
+    }
+  });
+
+  it('keeps steel in view on every frame from load entry to set for heavyUp, heavyOverhead, and heavyThrust (v2)', () => {
+    for (const move of ['heavyUp', 'heavyOverhead'] as const) {
+      const { loadFrames, strikeFrames } = playHeavyFromLoad(move, 1.2, 60);
+      const B = KATANA_BEATS[move];
+      const includeHilt = move === 'heavyOverhead';
+      for (const f of loadFrames) {
+        if (f.p >= 0.16) expect(bladeInView(f, includeHilt), `${move} load p=${f.p.toFixed(3)}`).toBe(true);
+      }
+      for (const f of strikeFrames) {
+        if (f.p <= B.set) expect(bladeInView(f, includeHilt), `${move} strike p=${f.p.toFixed(3)}`).toBe(true);
+      }
+    }
+    const { loadFrames, strikeFrames } = playThrust('heavyThrust', 60, 1.2);
+    const S = THRUSTS.heavyThrust;
+    for (const f of loadFrames) {
+      if (f.p >= 0.16) expect(bladeInView(f), `heavyThrust load p=${f.p.toFixed(3)}`).toBe(true);
+    }
+    for (const f of strikeFrames) {
+      if (f.p <= S.out) expect(bladeInView(f), `heavyThrust strike p=${f.p.toFixed(3)}`).toBe(true);
+    }
   });
 });

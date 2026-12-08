@@ -89,31 +89,20 @@ const HEAVY_LEFT = cutThrough({
   side: 180, off: -0.24, aim: 1.65, pivot: [-0.4, 0],
   hilt: [[0.42, 0.50], [0.72, -0.33], [0.62, -0.47]], blade: [72, 52, -52], whip: 1,
 });
-/**
- * Heavy rising cut: upright plane right of the eye. Pass 0 tuning (within guide Section 5.5 limits):
- * off -0.26 -> -0.30, hilt[2] [0.60, -0.26] -> [0.56, -0.22], blade[2] -46 -> -54 so the right upper-arm
- * sleeve cut end moves off the mid-right of the screen down to the bottom-right corner.
- */
-const HEAVY_UP = cutThrough({
-  side: 270, off: -0.30, aim: 1.25, pivot: [-0.3, 0.5],
-  hilt: [[0.44, 0.40], [0.68, -0.06], [0.56, -0.22]], blade: [18, 40, -54], whip: 1,
-});
-/**
- * Heavy overhead cleave: upright plane right of the eye, shoulder pivot. Pass 0 tuning (within guide Section 5.5 limits):
- * off 0.30 -> 0.36, hilt[0] [0.064, 0.229] -> [0.024, 0.269] so the left elbow clears the middle-right of the screen at COIL.
- */
-const HEAVY_OVERHEAD = cutThrough({
-  side: 90, off: 0.36, aim: 1.25, pivot: [-0.04, -0.26],
-  hilt: [[0.024, 0.269], [0.64, -0.14], [0.60, -0.26]], blade: [84, 12, -14], whip: 1,
-});
+// v2 (was: off -0.30, aim 1.25, hilt [[0.44, 0.40], [0.68, -0.06], [0.56, -0.22]], blade [18, 40, -54] as built)
+const HEAVY_UP = cutThrough({ side: 270, off: -0.52, aim: 0.80, pivot: [-0.3, 0.5],
+  hilt: [[0.43, 0.31], [0.74, 0.07], [0.72, -0.07]], blade: [8, 12, -58], whip: 1 });
+// v2 (was: off 0.36, hilt [[0.024, 0.269], [0.64, -0.14], [0.60, -0.26]], blade [84, 12, -14] as built)
+const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0, aim: 1.25, pivot: [-0.04, -0.26],
+  hilt: [[0.46, 0.20], [0.60, -0.16], [0.50, -0.28]], blade: [84, 14, 0], whip: 1 });
 
 /** Load stance shares and creep amounts per direction (Section 4.2). For `thrust`, `creep` is metres back along TH. */
 export const LOAD = {
-  up: { share: 0.60, creep: 0.08 },
-  overhead: { share: 0.42, creep: 0.08 },
+  up: { share: 0.55, creep: 0.10 },
+  overhead: { share: 0.83, creep: 0.07 },
   left: { share: 0.62, creep: 0.08 },
   right: { share: 0.62, creep: 0.08 },
-  thrust: { share: 0, creep: 0.03 },
+  thrust: { share: 0, creep: 0.26 },
 } as const;
 
 const LOAD_CUTS = {
@@ -384,7 +373,9 @@ export interface Thrust {
   readonly hilt: Vec3;
   readonly aim: Vec3;
   readonly line: Vec3;
-  /** Metres along `line` from `hilt` where the tip arrives (0 for stabs; +0.22 for heavyThrust where `hilt` is HOLD). */
+  /** The way the hilt travels, when it is not down the blade's own line: the blade keeps its direction and slides. */
+  readonly slide: Vec3 | null;
+  /** Metres along `line` (or `slide`) from `hilt` where the tip arrives (0 for stabs; +0.42 for heavyThrust where `hilt` is HOLD). */
   readonly arrive: number;
   readonly back: number;
   readonly cock: number;
@@ -414,7 +405,7 @@ function unitLine(hilt: Vec3, aim: Vec3): Vec3 {
 function thrustSpec(
   ms: number,
   p: {
-    hilt: Vec3; aim: Vec3; arrive?: number; back: number;
+    hilt: Vec3; aim: Vec3; slide?: Vec3 | null; arrive?: number; back: number;
     cock: number; load: number; hit: number; in: number; hold: number; out: number;
     air: number; bury: number; full: number; rip: number; shudder: number;
     wrench?: readonly [number, number] | null; lever?: readonly [number, number];
@@ -422,7 +413,7 @@ function thrustSpec(
   },
 ): Thrust {
   return {
-    hilt: p.hilt, aim: p.aim, line: unitLine(p.hilt, p.aim), arrive: p.arrive ?? 0, back: p.back,
+    hilt: p.hilt, aim: p.aim, line: unitLine(p.hilt, p.aim), slide: p.slide ?? null, arrive: p.arrive ?? 0, back: p.back,
     cock: p.cock / ms, load: p.load / ms, hit: p.hit / ms, in: p.in / ms, hold: p.hold / ms, out: p.out / ms,
     air: p.air, bury: p.bury, full: p.full, rip: p.rip, shudder: p.shudder,
     wrench: p.wrench ? [p.wrench[0] / ms, p.wrench[1] / ms] as const : null,
@@ -432,7 +423,7 @@ function thrustSpec(
 }
 
 const STAB_SPEC: Thrust = {
-  hilt: STAB_HILT, aim: STAB_AIM, line: STAB_LINE, arrive: 0, back: STAB.back,
+  hilt: STAB_HILT, aim: STAB_AIM, line: STAB_LINE, slide: null, arrive: 0, back: STAB.back,
   cock: STAB.cock, load: STAB.load, hit: STAB.hit, in: STAB.in, hold: STAB.hold, out: STAB.out,
   air: STAB.air, bury: STAB.bury, full: STAB.full, rip: STAB.rip, shudder: 0.008,
   wrench: STAB.wrench, lever: STAB.lever, next: null,
@@ -461,10 +452,11 @@ const T3 = thrustSpec(300, {
   air: 0.14, bury: 0.26, full: 0.50, rip: 0.32, shudder: 0.008,
   wrench: [140, 175], lever: [0.012, -0.018], next: 'rest',
 });
+// v2 (was: arrive 0.22, back 0.10, bury 0.30, rip 0.48, no slide)
 const TH = thrustSpec(620, {
-  hilt: [0.17, -0.17, -0.36], aim: [0, 0, -1.325], arrive: 0.22, back: 0.10,
+  hilt: [0.17, -0.17, -0.36], aim: [0, 0, -1.325], slide: [0, 0, -1], arrive: 0.42, back: 0.45,
   cock: 60, load: 75, hit: 150, in: 205, hold: 400, out: 480,
-  air: 0.12, bury: 0.30, full: 0.70, rip: 0.48, shudder: 0.012,
+  air: 0.12, bury: 0.22, full: 0.70, rip: 0.60, shudder: 0.012,
   wrench: [250, 330], lever: [0.035, -0.050], next: 'rest',
 });
 
@@ -504,6 +496,21 @@ function stabAlong(S: Thrust, t: number, sink: number): number {
 /** The thrust's pose with the hilt `s` metres along its line; `sink` metres of blade are in a body and `wrench` (0..1) levers it. */
 function stabPose(out: Float64Array, S: Thrust, s: number, sink: number, wrench: number): void {
   const L = S.line;
+  if (S.slide) {
+    // The hilt slides along `slide`; the blade keeps the direction `line` (so with `slide` down the line of sight and
+    // `aim` on it, the tip never leaves the crosshair, however far the hilt is drawn back or driven on).
+    const M = S.slide;
+    const x = S.hilt[0] + M[0] * s;
+    const y = S.hilt[1] + M[1] * s;
+    const z = S.hilt[2] + M[2] * s;
+    if (wrench > 0) {
+      const e = 0.98 - sink;
+      thrustPose(out, x + S.lever[0] * wrench, y + S.lever[1] * wrench, z, x + L[0] * e, y + L[1] * e, z + L[2] * e);
+      return;
+    }
+    thrustPose(out, x, y, z, x + L[0], y + L[1], z + L[2]);
+    return;
+  }
   const x = S.hilt[0] + L[0] * s;
   const y = S.hilt[1] + L[1] * s;
   const z = S.hilt[2] + L[2] * s;
@@ -914,7 +921,9 @@ export function clip(a: Anim): void {
         _load.tremorX = tx;
         _load.tremorY = ty;
         const L = TH.line;
-        thrustPose(cur, TH.hilt[0] + L[0] * s + tx, TH.hilt[1] + L[1] * s + ty, TH.hilt[2] + L[2] * s, TH.aim[0], TH.aim[1], TH.aim[2]);
+        const M = TH.slide ?? L;
+        const hx = TH.hilt[0] + M[0] * s, hy = TH.hilt[1] + M[1] * s, hz = TH.hilt[2] + M[2] * s;
+        thrustPose(cur, hx + tx, hy + ty, hz, hx + L[0] * 0.98, hy + L[1] * 0.98, hz + L[2] * 0.98);
       }
     } else {
       const cut = LOAD_CUTS[dir];
@@ -965,7 +974,9 @@ export function clip(a: Anim): void {
         const tx = _fromLoad.tremorX * (1 - u);
         const ty = _fromLoad.tremorY * (1 - u);
         const L = S.line;
-        thrustPose(cur, S.hilt[0] + L[0] * along + tx, S.hilt[1] + L[1] * along + ty, S.hilt[2] + L[2] * along, S.aim[0], S.aim[1], S.aim[2]);
+        const M = S.slide ?? L;
+        const hx = S.hilt[0] + M[0] * along, hy = S.hilt[1] + M[1] * along, hz = S.hilt[2] + M[2] * along;
+        thrustPose(cur, hx + tx, hy + ty, hz, hx + L[0] * 0.98, hy + L[1] * 0.98, hz + L[2] * 0.98);
       } else {
         stabPose(tmp, S, -S.back, 0, 0);
         slerpPose(cur, from, tmp, isHeavy && _fromLoad.dir === 'thrust' ? inOut(t / S.cock) : outCubic(t / S.cock));
