@@ -9,6 +9,7 @@ import { ON_RANGE, type ReactSwitch } from '../core/devflags';
 import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { ENEMIES } from '../enemies/data';
 import { ADAPTATIONS, ELITE_ADAPTATIONS, ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteTeamId } from '../enemies/outpost/elite/plan';
+import { ADVISOR_TESTS, type AdvisorTest } from '../enemies/outpost/elite/adv/lab';
 import { CALLIN_ORDER, CALLINS, EFFECTS, POWERUPS, implantLabel } from '../progression/data';
 import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
 import { inPlay } from '../weapons/families';
@@ -119,6 +120,8 @@ export interface PanelActions {
   capturedFrame(): void;
   /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair. */
   provostMarshal(): void;
+  /** One Advisor move, or a hunting team, set up on demand (enemies/outpost/elite/adv/lab.ts). */
+  advisorTest(test: AdvisorTest): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -367,6 +370,14 @@ export class LabPanel {
     this.button(clear, 'Clear bodies', () => this.on.clearBodies());
     this.el.append(grid, modes, go, size, empRow, clear);
     this.eliteSection();
+    this.advisorSection();
+  }
+
+  /** The Advisors' moves, one button each. */
+  private advisorSection(): void {
+    const grid = el('div', 'lab-grid wide');
+    for (const t of ADVISOR_TESTS) this.button(grid, t.label, () => this.on.advisorTest(t.id), t.tip);
+    this.el.append(el('h2', '', 'ADVISOR MOVES'), grid);
   }
 
   /** Elite Troops: a unit button picks him for the spawn buttons above; a team button brings the whole team. */

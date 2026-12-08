@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { rand, TAU } from '../../core/math';
 import type { Commander } from './index';
 
-const MAX_CLOUDS = 3;
+/** Five: the Overtime platoon's, and the Advisors' own on top of them (outpost/elite/advisors.ts). */
+const MAX_CLOUDS = 5;
 const SECONDS = 13;
 const RADIUS = 6;
 /** Seconds between new puffs. A cloud is a slow leak, not one big ball. */
@@ -145,7 +146,7 @@ export class Smoke {
     this.c.radio('radio.smoke.out', best);
   }
 
-  /** True when a cloud lies across this line. Three cylinders at most, so this is cheap enough to ask for every man. */
+  /** True when a cloud lies across this line. Five cylinders at most, so this is cheap enough to ask for every man. */
   blocks(a: THREE.Vector3, b: THREE.Vector3): boolean {
     const now = this.c.w.now;
     const r2 = RADIUS * RADIUS;

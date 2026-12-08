@@ -275,6 +275,28 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private readonly propCache = new Map<string, Loaded>();
 
+  /**
+   * A second thing in a hand for a moment (an Advisor's sidearm in a dive): on the hand's socket, hidden, and not one of his
+   * props, so nothing drops or chars it. The caller shows it and hides it again. Null until the prop's model is loaded.
+   */
+  handProp(char: CharacterInstance, model: string, socket: 'handL' | 'handR'): { mesh: THREE.Mesh; rot: THREE.Quaternion; muzzle: THREE.Object3D } | null {
+    const c = char as Character;
+    const e = this.entries.get(c.archetype);
+    const sock = e?.model.meta.sockets[socket];
+    const mesh = sock ? this.makeProp(model, model) : null;
+    if (!e || !sock || !mesh) return null;
+    mesh.position.set(sock.pos[0], sock.pos[1], sock.pos[2]);
+    mesh.quaternion.set(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]);
+    mesh.scale.setScalar(e.def.proportions.scale);
+    const muzzle = new THREE.Object3D();
+    const at = this.propCache.get(model)?.model.meta.sockets.muzzle;
+    if (at) muzzle.position.set(at.pos[0], at.pos[1], at.pos[2]);
+    mesh.add(muzzle);
+    mesh.visible = false;
+    c.bones[sock.bone]!.add(mesh);
+    return { mesh, rot: mesh.quaternion.clone(), muzzle };
+  }
+
   /** A new mesh of a baked prop, for props that live outside a character such as dropped weapons. */
   async prop(id: string): Promise<THREE.Mesh> {
     const loaded = await this.loadModel(id);
