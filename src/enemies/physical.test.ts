@@ -17,6 +17,7 @@ import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
+import { SLASH_STAND_COST, SLASH_STAND_FORCE } from './damage';
 import type { ReactionLevel } from './reactions';
 import { AlwaysOnTuning, pickNearest, type Candidate } from './alwaysOn';
 
@@ -59,7 +60,7 @@ function character(id: EnemyId): CharacterInstance {
 /** Gore's side of one body it has: on its feet and led, off its feet, or not gore's at all. */
 interface Body { center: THREE.Vector3; standing: boolean; led: boolean; strength: number; gap: number }
 
-interface Call { stumble: KnockdownOptions['stumble']; cost: number | undefined; react: boolean; impulses: number; topple: boolean }
+interface Call { stumble: KnockdownOptions['stumble']; cost: number | undefined; react: boolean; impulses: number; impulseForce: number; topple: boolean }
 
 function world() {
   const player = { position: new THREE.Vector3(0, 0, 0), eye: new THREE.Vector3(0, 1.6, 0), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
@@ -78,7 +79,14 @@ function world() {
   // As gore does it: a stumble with a budget and `led` is a body its owner goes on running; on one it already has led, a
   // stumble with no budget or a plain knockdown takes it off its feet, and anything else is a further hit.
   const knockdown = vi.fn((c: CharacterInstance, o?: KnockdownOptions) => {
-    calls.push({ stumble: o?.stumble ? { ...o.stumble } : undefined, cost: o?.cost, react: o?.react !== undefined, impulses: o?.impulses?.length ?? 0, topple: o?.topple !== undefined });
+    calls.push({
+      stumble: o?.stumble ? { ...o.stumble } : undefined,
+      cost: o?.cost,
+      react: o?.react !== undefined,
+      impulses: o?.impulses?.length ?? 0,
+      impulseForce: o?.impulses?.[0]?.impulse.length() ?? 0,
+      topple: o?.topple !== undefined,
+    });
     const has = bodies.get(c);
     if (has) {
       if (has.led && ((o?.stumble && o.stumble.budget === undefined) || (!o?.stumble && o?.cost === undefined))) {
@@ -312,6 +320,26 @@ describe('hit again while it is on its muscles', () => {
     expect(e.physical).toBe(true);
     expect(e.downed).toBe(false);
     expect(e.stagger).toBe(stagger);
+  });
+
+  it('a non-lethal blade slash on a standing physical body scales impulse and balance cost so it stays on its feet', () => {
+    const { manager, spawn, calls } = world();
+    const e = spawn('gunner');
+    manager.applyDamage(e, round());
+    told.level = 'stagger';
+    told.strength = 0.45;
+    e.reactAt = 0;
+    const slash: DamageInfo = {
+      amount: 40, type: 'slash', point: new THREE.Vector3(0.1, 1.2, -11.8), dir: new THREE.Vector3(0, 0, -1),
+      force: 60, source: 'sword', region: 'chest', bone: B.chest,
+    };
+    manager.applyDamage(e, slash);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.stumble?.led).toBe(true);
+    expect(calls[1]!.cost).toBeCloseTo((40 / e.maxHealth) * SLASH_STAND_COST, 5);
+    expect(calls[1]!.impulseForce).toBeCloseTo(60 * SLASH_STAND_FORCE, 5);
+    expect(e.physical).toBe(true);
+    expect(e.downed).toBe(false);
   });
 
   it('a further hard stagger: it reels again where it stands, with no more to catch it with than a fresh body', () => {

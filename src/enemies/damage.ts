@@ -247,6 +247,13 @@ const STUMBLE_RANGE = 35;
  * and comes back standing or goes over. Weaker, refused, or with `?stand=0`, the stagger is the animation's, as before.
  */
 const STAND_FROM = 0.35;
+/**
+ * Non-lethal blade cuts (`type: 'slash'`) against a standing physical body (`AlwaysOn` / `standFrom` / `hitLed`) carry a
+ * fraction of their nominal force and balance cost so light sword/knife slashes flinch and stagger on their feet instead of
+ * draining `Stand.budget` to zero on the first cut. Falls, throws, kills, blunt melee, kicks and guns keep full force.
+ */
+export const SLASH_STAND_FORCE = 0.35;
+export const SLASH_STAND_COST = 0.35;
 /** What a head hit costs a body catching its balance, as a share of its health: at `StandTuning.hitCost`, any budget. */
 const HEAD_COST = 2;
 /**
@@ -2883,7 +2890,8 @@ export class DamageModel {
     }
     // Getting up runs on keys from the root. Moved under it, the feet would slide.
     // Normalize horizontal shot direction so elevated shots still knock back along the true shot heading.
-    const shove = e.rising > 0 ? 0 : clamp((pushForce / e.def.hp) * SHOVE_GAIN, 0, SHOVE_MAX) * (e.isBoss ? 0.1 : 1);
+    const slashScale = d.type === 'slash' ? SLASH_STAND_FORCE : 1;
+    const shove = e.rising > 0 ? 0 : clamp((pushForce / e.def.hp) * SHOVE_GAIN, 0, SHOVE_MAX) * slashScale * (e.isBoss ? 0.1 : 1);
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     const hx = hLen > 1e-4 ? d.dir.x / hLen : 0;
     const hz = hLen > 1e-4 ? d.dir.z / hLen : 0;
@@ -3014,6 +3022,7 @@ export class DamageModel {
     }
     const felt = profile.pain > 0;
     const blast = d.type === 'explosive';
+    const slash = d.type === 'slash';
     const hasWounds = Boolean(this.m.outpost?.wounds.bodyOf(e));
     if (r.level === 'flinch' && e.physical) {
       // On its muscles and still fighting (stage 4a): the round lands on the body, costs it what it took of its health, and
@@ -3026,7 +3035,9 @@ export class DamageModel {
         if (blast || region === 'head') guard = CLUTCH.guard + share;
         else if (!hasWounds) hold = Math.min(CLUTCH.most, CLUTCH.seconds + share * CLUTCH.perShare);
       }
-      this.hitLed(e, d, bone, force, clamp(amount / e.maxHealth), reactOf(bone, d.dir, d.point, flinch, hold, guard));
+      const ledForce = slash ? force * SLASH_STAND_FORCE : force;
+      const ledCost = clamp(amount / e.maxHealth) * (slash ? SLASH_STAND_COST : 1);
+      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d.dir, d.point, flinch, hold, guard));
       if (!armoured) this.cryOut(e);
       return;
     }
@@ -3106,6 +3117,7 @@ export class DamageModel {
     }
     const seconds = lerp(STAGGER_MIN, STAGGER_MAX, r.strength);
     const entryForce = AREA_TYPES.has(d.type) ? undefined : force;
+    const standForce = entryForce !== undefined && slash ? entryForce * SLASH_STAND_FORCE : entryForce;
     // A hard stagger, or a fall, where the player can see it: the body goes onto its muscles on this frame.
     const onFeet = this.seenStanding(e) && (r.level === 'fall' || r.strength >= STAND_FROM);
     const guard = felt && (blast || region === 'head') ? 0.5 + r.strength * 0.5 : 0;
@@ -3123,10 +3135,12 @@ export class DamageModel {
       e.shock *= SHOCK_AFTER_STAGGER;
       const react = reactOf(bone, d.dir, d.point, flinch, hold, guard);
       const share = clamp(amount / e.maxHealth);
+      const ledForce = slash ? force * SLASH_STAND_FORCE : force;
+      const ledCost = share * (slash ? SLASH_STAND_COST : 1);
       if (r.level === 'fall') {
         // Onto the floor from here: the stand becomes a stumble that can only end there, or the timer if nobody sees it.
-        if (!this.fallFrom(e, r.tripped ? e.reel : this.towardWeakLeg(e, d.dir), r.strength, bone, profile, undefined, d.point, entryForce, react)) this.hitLed(e, d, bone, force, share, react);
-      } else this.hitLed(e, d, bone, force, share, react, r.strength >= STAND_FROM ? standBudget(r.strength) : undefined);
+        if (!this.fallFrom(e, r.tripped ? e.reel : this.towardWeakLeg(e, d.dir), r.strength, bone, profile, undefined, d.point, entryForce, react)) this.hitLed(e, d, bone, ledForce, ledCost, react);
+      } else this.hitLed(e, d, bone, ledForce, ledCost, react, r.strength >= STAND_FROM ? standBudget(r.strength) : undefined);
       return;
     }
     // Under the balancer (`?balancer=1`), enter active ragdoll directly BEFORE firing animator flinch/sway/stumble so
@@ -3155,7 +3169,7 @@ export class DamageModel {
         if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
         took = this.knockDown(e, _fall.normalize(), r.strength, bone, profile, false, knockAs(null, undefined, false, d.point, fallLead + STUMBLE_EXTRA, undefined, undefined, entryForce));
       } else {
-        took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce);
+        took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce);
       }
       if (took) {
         e.shock *= SHOCK_AFTER_STAGGER;
@@ -3195,7 +3209,7 @@ export class DamageModel {
     const react = follow ? reactOf(bone, d.dir, d.point, flinch, hold, guard) : undefined;
     let took = false;
     if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
-    else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, entryForce, react);
+    else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce, react);
     // Gore had no room: the reaction is the animation's after all.
     if (follow && !took) this.reactOnAnimation(e, d, region, bone, flinch, guard, hold);
   }
@@ -3290,15 +3304,15 @@ export class DamageModel {
   }
 
   /**
-   * The player ran into it (`contact.ts`). Fast enough, it goes off its feet along the run with some of the player's speed
-   * in it, and gets up again; a slide takes its legs from under it, so they go with the player and it goes over backwards.
-   * False when it did not go down: then contact staggers it as it always did. Bosses and machines, which have no
-   * reaction profile, never go down here.
+   * High-impact player body collision (`contact.ts`): dashing into an enemy, landing on them from above (`fallSpeed`), or
+   * sliding into their legs (`sliding`) knocks them off their feet on gore's ragdolls, and they get up again. Ordinary
+   * walking/running stays below `CHECK_MIN` and never enters here. False when it did not go down: then contact staggers it
+   * on its feet. Bosses and machines, which have no reaction profile, never go down here.
    */
-  bodyCheck(e: Enemy, dir: THREE.Vector3, closing: number, sliding: boolean): boolean {
+  bodyCheck(e: Enemy, dir: THREE.Vector3, closing: number, sliding: boolean, fallSpeed = 0): boolean {
     const profile = profileOf(e);
     if (!KNOCK_PASS || !profile || e.downed || e.frozen > 0 || e.entrance !== 'none') return false;
-    const s = checkStrength(closing, e.def.mass, sliding);
+    const s = checkStrength(closing, e.def.mass, sliding, fallSpeed);
     if (s < CHECK_MIN) return false;
     // The shove contact just gave it is most of the player's speed, which on a corpse-to-be would be a throw.
     const px = e.push.x;

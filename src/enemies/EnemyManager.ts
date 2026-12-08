@@ -2112,8 +2112,8 @@ export class EnemyManager implements EnemySystem {
   }
 
   /** For the sandbox and contact: staggers by the same rule as a hit. `dir` sends it stepping that way. */
-  stagger(e: Enemy, seconds: number, dir?: THREE.Vector3, strength = 0.5): void {
-    this.model.stagger(e, seconds, dir, strength);
+  stagger(e: Enemy, seconds: number, dir?: THREE.Vector3, strength = 0.5, reel?: number): void {
+    this.model.stagger(e, seconds, dir, strength, undefined, reel);
   }
 
   describe(e: Enemy): string {

@@ -174,6 +174,40 @@ describe('reactions', () => {
     expect(profileOf(body('skitter'))).toBeNull();
     expect(profileOf(body('drone'))).toBeNull();
   });
+
+  it('light blade slashes and stabs flinch or stagger standing enemies instead of dumping them onto the floor', () => {
+    // Even with an unlucky fall roll (0.01), a single katana light slash or stab stays below the fall ramp.
+    vi.spyOn(Math, 'random').mockReturnValue(0.01);
+    const gunner = body('gunner');
+    expect(hits(gunner, 1, 'chest', 75, 60, 'slash').level).toBe('stagger');
+    const riot = body('riot');
+    expect(hits(riot, 1, 'chest', 75, 60, 'slash').level).toBe('stagger');
+    const trooper = body('trooper');
+    expect(hits(trooper, 1, 'chest', 39, 65, 'slash').level).toBe('stagger');
+    expect(hits(body('trooper'), 1, 'chest', 32, 25, 'slash').level).toBe('flinch');
+    // A light slash or knife tap clipping the head/helmet rattles them on their feet instead of auto-felling.
+    expect(hits(body('riot'), 1, 'head', 75, 60, 'slash').level).toBe('stagger');
+    expect(hits(body('brute'), 1, 'head', 32, 25, 'slash').level).toBe('stagger');
+  });
+
+  it('light blade cuts do not trip a healthy running leg, while a crippled leg still gives way', () => {
+    const running = body('gunner');
+    running.velocity.set(0, 0, 4.5);
+    expect(hits(running, 1, 'legL', 39, 65, 'slash').level).not.toBe('fall');
+    const crippled = body('gunner');
+    crippled.limbHp.set('legL', 2);
+    expect(hits(crippled, 1, 'legL', 39, 65, 'slash').level).toBe('fall');
+  });
+
+  it('heavy blade cleaves and blunt melee still knock enemies down', () => {
+    // Heavy katana overhead (force 185) / shovel heavy (force 140) to the head still fells; heavy chest cleave still knocks down.
+    expect(hits(body('brute'), 1, 'head', 140, 185, 'slash').level).toBe('felled');
+    expect(hits(body('brute'), 1, 'head', 100, 140, 'slash').level).toBe('felled');
+    expect(hits(body('warden'), 1, 'chest', 195, 170, 'slash').level).toBe('fall');
+    // Blunt baton (type: 'melee') still puts a body down on a head hit or two body blows.
+    expect(hits(body('riot'), 1, 'head', 18, 90, 'melee').level).toBe('felled');
+    expect(hits(body('trooper'), 2, 'chest', 18, 90, 'melee').level).toBe('fall');
+  });
 });
 
 describe('momentum at death', () => {

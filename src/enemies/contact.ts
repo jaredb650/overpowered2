@@ -31,17 +31,24 @@ import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
 
 /**
- * The body check: how hard a run lands on a body, 0..1, from how fast the player was closing on it in m/s. Nothing below
- * `CHECK_FROM`, all of it at `CHECK_FULL`, so a run at 12.5 knocks a light body down head on, within about 0.43 m of its
- * middle, and anything short of a sprint, or further out, only staggers it. A slide adds up to `CHECK_SLIDE` under the legs,
- * all of it from `CHECK_FROM` closing down, so it takes a light body from about 0.65 m off its middle at 10 m/s, and a slide
- * past one, or one it walks into from the side, does not. All of it comes down with `mass`: a Riot (0.35) goes over at a
- * sprint and a Brute (0.8) never does, running or sliding.
+ * The body check: how hard a high-impact collision lands on a body, 0..1, from horizontal closing speed (`closing`, m/s),
+ * whether the player is sliding (`sliding`), and downward landing speed onto the enemy from above (`fallSpeed`, m/s).
+ *
+ * Ordinary walking and running (`MOVE.runSpeed = 12.5` m/s, even with speed buffs) stays below `CHECK_FROM` and never
+ * ragdolls a standing enemy: they absorb a brief shoulder-bump stumble and catch themselves on their feet. High-impact
+ * body contact — dashing (`MOVE.dashSpeed = 26`), fast air/dash-jump momentum, sliding into their legs (`CHECK_SLIDE`),
+ * or landing on them from above (`LAND_FROM`..`LAND_FULL`) — still knocks light and medium bodies down. All of it scales
+ * down with `mass`: a Riot (0.35) goes over on a dash or jump-landing, and a Brute (0.8) never does.
  */
-export const CHECK_FROM = 9.5;
-export const CHECK_FULL = 13;
-export const CHECK_SLIDE = 0.4;
-/** At this strength a body goes off its feet. Below it, it staggers as it always did. */
+export const CHECK_FROM = 16;
+export const CHECK_FULL = 24;
+export const CHECK_SLIDE = 0.45;
+export const CHECK_SLIDE_FROM = 3;
+export const CHECK_SLIDE_FULL = 9.5;
+/** Downward speed (m/s) when dropping onto an enemy from above that starts and maxes out a landing knockdown. A plain jump lands at 9.5. */
+export const LAND_FROM = 6.5;
+export const LAND_FULL = 12;
+/** At this strength a body goes off its feet. Below it, it staggers and catches itself on its feet. */
 export const CHECK_MIN = 0.3;
 /** Metres per second of the player's run a body knocked down keeps, at most, on top of its own stride. */
 export const CHECK_CARRY = 3.5;
@@ -54,19 +61,28 @@ export const SLIDE_KICK = 0.8;
 /** Camera trauma a knockdown adds to the bump's own. */
 const CHECK_TRAUMA = 0.06;
 
-export function checkStrength(closing: number, mass: number, sliding: boolean): number {
-  const slide = sliding ? CHECK_SLIDE * smoothstep(0, CHECK_FROM, closing) : 0;
-  return clamp((smoothstep(CHECK_FROM, CHECK_FULL, closing) + slide) * (1 - mass));
+export function checkStrength(closing: number, mass: number, sliding: boolean, fallSpeed = 0): number {
+  const run = smoothstep(CHECK_FROM, CHECK_FULL, closing);
+  const slide = sliding ? CHECK_SLIDE * smoothstep(CHECK_SLIDE_FROM, CHECK_SLIDE_FULL, closing) : 0;
+  const land = fallSpeed > 0 ? smoothstep(LAND_FROM, LAND_FULL, fallSpeed) : 0;
+  return clamp((Math.max(run, land) + slide) * (1 - mass));
 }
 
 const PLAYER_RADIUS = 0.45;
-/** Speed at which the player counts as hitting a body rather than leaning on it. */
+/** Speed at which the player counts as bumping a body rather than leaning on it. */
 const SHOVE_SPEED = 9;
 /** Seconds between shoves on one body, so a slow pass does not rattle it every frame. */
 const SHOVE_COOLDOWN = 0.7;
-const SHOVE_STAGGER = 0.4;
-/** Knockback per metre per second of the player's speed. */
-const SHOVE_FORCE = 0.55;
+const SHOVE_STAGGER = 0.32;
+const SHOVE_STRENGTH = 0.3;
+const SHOVE_REEL = 0.9;
+/** Controlled shoulder-bump knockback per m/s of player speed, capped so AlwaysOn physical bodies catch themselves instead of ripping off their hips. */
+const SHOVE_FORCE = 0.24;
+const SHOVE_MAX = 3.0;
+const BUMP_FLINCH = 0.55;
+/** Vertical band (relative to enemy height) where a descending airborne player counts as landing on an enemy from above. */
+const LAND_DY_MIN = 0.35;
+const LAND_DY_OVER = 0.35;
 /** Metres per second of the bump out of a body, at full overlap. That clears about half a metre. */
 const EASE_OUT = 3.5;
 /** Seconds between bumps, shared by every body, so a crowd cannot stack them. */
@@ -164,10 +180,13 @@ export function updateContact(e: Enemy, w: AiWorld): void {
   const outer = solid ? reach + p.speed * step : reach;
   const d2 = dx * dx + dz * dz;
   if (d2 >= outer * outer) return;
-  // A body crawling on the floor is walked over, and a head passing overhead is not a collision. A boss is still a
-  // wall of torso with its legs gone.
+  // A body crawling on the floor is walked over, and a head passing overhead is not a collision unless the player is
+  // descending onto the enemy from above (`landing`). A boss is still a wall of torso with its legs gone.
   const dy = p.position.y - e.position.y;
-  if (dy > e.char.rig.height * 0.8 || dy < -1.9 || (e.maim.legs === 0 && !e.isBoss)) return;
+  const h = e.char.rig.height;
+  const landing = !p.grounded && p.velocity.y <= -LAND_FROM && d2 < reach * reach && dy > h * LAND_DY_MIN && dy <= h + LAND_DY_OVER;
+  if (!landing && (dy > h * 0.8 || dy < -1.9)) return;
+  if (e.maim.legs === 0 && !e.isBoss) return;
 
   const d = Math.sqrt(d2) || 0.01;
   const nx = dx / d;
@@ -176,11 +195,14 @@ export function updateContact(e: Enemy, w: AiWorld): void {
   const vz = p.velocity.z;
   const speed = Math.hypot(vx, vz);
   const closing = -(vx * nx + vz * nz);
+  const sliding = w.ctx.player.sliding === true;
+  const dashing = w.ctx.player.dashing === true;
+  const fallSpeed = landing ? -p.velocity.y : 0;
 
   if (solid) {
-    holdOff(e, w, nx, nz, d - reach, step);
+    if (!landing) holdOff(e, w, nx, nz, d - reach, step);
     // Held off a frame early, a run never quite touches. Head-on it still lands.
-    if (closing < SHOVE_SPEED) return;
+    if (!landing && closing < SHOVE_SPEED) return;
   } else {
     if (d >= reach) return;
     if ((e.def.mass > 0 || (speed < SHOVE_SPEED && p.grounded)) && w.now >= p.nudgeAt && canNudge(w)) {
@@ -191,19 +213,43 @@ export function updateContact(e: Enemy, w: AiWorld): void {
     }
   }
 
-  if (speed < SHOVE_SPEED || w.now < e.lastBumpAt + SHOVE_COOLDOWN || e.isBoss) return;
+  if ((!landing && speed < SHOVE_SPEED) || w.now < e.lastBumpAt + SHOVE_COOLDOWN || e.isBoss) return;
   // A kick flying in whose boot has not landed: the boot throws him, not the body ahead of it (Kick.ts `kickingIn`).
   if (w.ctx.weapons?.kickingIn === true) return;
   e.lastBumpAt = w.now;
-  // Thrown along the run and out to the side it was already on, so the path clears ahead of the player.
-  const shove = speed * SHOVE_FORCE * (1 - e.def.mass * 0.7);
-  e.push.x += (vx / speed) * shove * 0.6 - nx * shove;
-  e.push.z += (vz / speed) * shove * 0.6 - nz * shove;
-  // Fast enough, it goes over along the run (`DamageModel.bodyCheck`). The fall is then the whole reaction: a flinch on top
-  // of it would be read into the speed the body goes down at, as nothing a hit does to the animation may land in one frame.
-  const down = w.enemies.model.bodyCheck(e, _v.set(vx / speed, 0, vz / speed), closing, w.ctx.player.sliding);
-  if (!down) e.char.anim.flinch(0, _v, 1);
+
+  let dirX: number;
+  let dirZ: number;
+  if (speed > 0.5) {
+    dirX = vx / speed;
+    dirZ = vz / speed;
+  } else if (d2 > 1e-6) {
+    dirX = -nx;
+    dirZ = -nz;
+  } else {
+    dirX = -Math.sin(e.yaw);
+    dirZ = -Math.cos(e.yaw);
+  }
+
+  // Gentle shoulder-bump shove along the run and out to the side so the path clears without ripping a physical body off its feet.
+  const shoveSpeed = landing ? Math.max(speed, fallSpeed * 0.5) : speed;
+  const shove = Math.min(SHOVE_MAX, shoveSpeed * SHOVE_FORCE) * (1 - e.def.mass * 0.7);
+  e.push.x += dirX * shove * 0.35 - nx * shove * 0.85;
+  e.push.z += dirZ * shove * 0.35 - nz * shove * 0.85;
+
+  // Ordinary grounded walking/running never ragdolls an enemy (even with speed buffs); only high-impact body contact
+  // (dashing, sliding, landing from above, or high-speed airborne/overspeed momentum) can knock them off their feet.
+  const runCap = MOVE.runSpeed * (w.ctx.player.modifiers?.speed ?? 1);
+  const plainRun = p.grounded && !sliding && !dashing && !landing && speed <= runCap + 0.5;
+  const down = plainRun
+    ? false
+    : w.enemies.model.bodyCheck(e, _v.set(dirX, 0, dirZ), closing, sliding, fallSpeed);
+  if (!down) {
+    const led = e.physical && w.ctx.gore?.present?.(e.char) === true;
+    e.char.anim.flinch(0, _v.set(dirX, 0, dirZ), BUMP_FLINCH);
+    if (led) w.ctx.gore.unpresent?.(e.char);
+  }
   w.ctx.audio.play('body_thud', { position: e.center, pitchJitter: 0.1 });
   w.ctx.camera.addTrauma(0.06 + e.def.mass * 0.1 + (down ? CHECK_TRAUMA : 0));
-  if (!down && e.def.mass < 0.5) w.enemies.stagger(e, SHOVE_STAGGER, _v, 0.6);
+  if (!down && e.def.mass < SOLID_MASS) w.enemies.stagger(e, SHOVE_STAGGER, _v.set(dirX, 0, dirZ), SHOVE_STRENGTH, SHOVE_REEL);
 }

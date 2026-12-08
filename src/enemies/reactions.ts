@@ -122,6 +122,13 @@ const HEAD_KNOCK_LIGHT = 0.5;
  * leaves the SMG out again, and at Infinity only a shotgun or a heavy round floors a body, as with `?knock=0`.
  */
 export const HEAD_KNOCK_FORCE = KNOCK_PASS ? 15 : Infinity;
+/**
+ * Blade cuts (`type: 'slash'`) slice flesh rather than delivering blunt/ballistic knockdown momentum: scale their shock
+ * contribution so ordinary non-lethal katana/knife swings flinch and stagger standing enemies instead of constantly dumping
+ * them into ragdolls, while heavy charged cleaves/overheads (`force >= SLASH_HEAD_KNOCK_FORCE`) still knock them down.
+ */
+export const SLASH_SHOCK_SCALE = 0.52;
+export const SLASH_HEAD_KNOCK_FORCE = KNOCK_PASS ? 140 : Infinity;
 /** At least how hard a body knocked down on its way up goes over, from the pose the clip had it in. */
 const RISE_KNOCK = 0.4;
 
@@ -133,11 +140,14 @@ export function mustFall(r: Reaction, d: DamageInfo): void {
 
 /**
  * A head hit it lives through that puts it on the floor: a shotgun, a heavy round, or anything else that pushes with
- * `HEAD_KNOCK_FORCE`. A helmet stops the metal and none of the rest. In the Campaign a clean head hit always kills, so
- * this only ever meets glances and helmets there.
+ * `HEAD_KNOCK_FORCE` (blunt melee and guns). Light blade cuts (`slash` below `SLASH_HEAD_KNOCK_FORCE`) stagger on their
+ * feet rather than auto-felling; heavy cleaves/overheads still floor. A helmet stops the metal and none of the rest. In
+ * the Campaign a clean head hit always kills, so this only ever meets glances and helmets there.
  */
 function knocksOut(d: DamageInfo, region: GoreRegion, force: number): boolean {
-  return region === 'head' && d.type !== 'explosive' && (knocksCold(d) || force >= HEAD_KNOCK_FORCE);
+  if (region !== 'head' || d.type === 'explosive') return false;
+  if (d.type === 'slash') return force >= SLASH_HEAD_KNOCK_FORCE;
+  return knocksCold(d) || force >= HEAD_KNOCK_FORCE;
 }
 
 /** The ones that knock it cold. */
@@ -183,7 +193,8 @@ export function chooseReaction(e: Enemy, d: DamageInfo, profile: ReactionProfile
   const area = d.type === 'explosive';
   const speed = force / rigInfo(e.char.rig).mass;
   const share = amount / e.maxHealth;
-  const power = (speed * SHOCK_PER_SPEED + share * SHOCK_PER_HEALTH) * (area ? 1 : REGION_SHOCK[region]);
+  const typeScale = d.type === 'slash' ? SLASH_SHOCK_SCALE : 1;
+  const power = (speed * SHOCK_PER_SPEED + share * SHOCK_PER_HEALTH) * (area ? 1 : REGION_SHOCK[region]) * typeScale;
   e.shock += power;
   const out = _out;
   out.level = 'flinch';
@@ -219,7 +230,7 @@ export function chooseReaction(e: Enemy, d: DamageInfo, profile: ReactionProfile
   if (now < e.reactAt) return out;
   if (isLeg(region)) {
     const running = Math.hypot(e.velocity.x, e.velocity.z);
-    const trip = running >= TRIP_SPEED ? profile.trip : 0;
+    const trip = running >= TRIP_SPEED && d.type !== 'slash' ? profile.trip : 0;
     if (dice(seed, 0) < Math.max(trip, legGone(e, region) * profile.trip)) {
       out.level = 'fall';
       out.tripped = running >= TRIP_SPEED;
