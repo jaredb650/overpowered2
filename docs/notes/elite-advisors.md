@@ -76,8 +76,10 @@ Tests: `src/enemies/outpost/elite/advisors.test.ts`.
 
 ## Known weak spots
 
-- **Co-op guests do not see the moves** (positions only). `elite:advisorMove` is emitted with the kind and side for the co-op
-  builder. The dive's rounds and the canister are not sent either.
+- **Co-op guests do not see the moves** (positions only). `elite:advisorMove` is emitted with the kind and side, and the
+  co-op side (landed 2026-12-08) does not listen to it yet. The dive's rounds and the canister are not sent either.
+- Walking men, ordinary Elites too, sometimes stand 5 to 15 cm inside a wall face. It is the stock walk: the hunt probe
+  traces the frame it happens and none has come from a move.
 - A move does not blend with the gore "on his muscles" body: he is taken back from it for the length of the move.
 - Vaults are rare: the route finder walks round cover, so a vault happens only when cover is straight between him and where he
   is going. On the Kill House most jumps are gap leaps on the raised walks.
