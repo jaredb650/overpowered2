@@ -372,6 +372,19 @@ describe('a guest\'s flash shell', () => {
   });
 });
 
+describe('a friend put down', () => {
+  it('is remarked on once, not every look', () => {
+    const t = match(soldier(man(7)));
+    const life = t.hw.team.life(t.guestLobbies[0]!.you);
+    t.settle();
+    life.state = 'down';
+    t.settle();
+    t.settle();
+    expect(t.elite.playerDown).toHaveBeenCalledTimes(1);
+    t.dispose();
+  });
+});
+
 describe('a frag an Elite picks up', () => {
   it('is taken out of the thrower\'s hands: their own on their screen, a copy on the others', () => {
     const t = match();

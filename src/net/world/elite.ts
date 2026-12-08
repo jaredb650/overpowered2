@@ -265,7 +265,8 @@ export class EliteNet implements WorldModule {
   private watchDowns(outpost: Outpost): void {
     for (const player of this.w.session.lobby.players as readonly Lobbyist[]) {
       if (player.host) continue;
-      const down = !!this.w.team?.life?.(player.id)?.down;
+      // Read, never `life()`: that makes a record, and a record for a player not yet in counts as someone still standing.
+      const down = !!this.w.team?.lives.get(player.id)?.down;
       if (down && this.downs.get(player.id) === false) {
         const body = this.w.session.remotes.get(player.id)?.char.root.position;
         if (body) outpost.elite.playerDown(body);
