@@ -91,6 +91,15 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   joke: ['noticeAsk', 'noticeAnswer', 'noticeAfter', 'gearBackReply', 'gearCountReply', 'coopSameReply', 'hazardJoke', 'hazardReply', 'officeReply'],
   /** Small talk while nothing is happening (stage 5): only between men who are Fine. */
   idle: ['smallTalk', 'smallTalkReply', 'smallTalkMore', 'smallTalkEnd'],
+  /** The Elite Troops' own calls: cybernetic men who keep talking in any state a living, unburnt body can. */
+  elite: [
+    'elSpot', 'elOrder', 'elFormationHold', 'elFanOut', 'elGapFire', 'elFlank', 'elCutOff', 'elShieldDown', 'elComradeDown',
+    'elRescueGo', 'elRescueHopeless', 'elRescueUp', 'elPainSelf', 'elBurnSelf', 'elBurnBreach', 'elBurnScream', 'elExtinguish',
+    'elMercyShot', 'elRallyRegular', 'elDeserterWarn', 'elDeserterComply', 'elDeserterShot', 'elVipEscort', 'elLastAlive',
+    'elQuestioned', 'elKillPlayer', 'elReload', 'elGrenadeOut', 'elGrenadeIn', 'elAdaptFire', 'elAdaptFlash', 'elAdaptExplosive',
+    'elAdaptSniper', 'elAdaptMelee', 'elAdaptVertical', 'elAdaptCamp', 'elAdaptAir', 'elAdaptShield', 'elAdvisorKick',
+    'elAdvisorDive', 'elAdvisorSmoke', 'elAdvisorLast', 'elAdvisorTeamWiped',
+  ],
 };
 
 const ABLE = B.fine | B.hurt | B.armless;
@@ -114,6 +123,7 @@ const MASK_OF_CLASS: Readonly<Record<string, number>> = {
   recover: ABLE | B.dazed,
   joke: B.fine,
   idle: B.fine,
+  elite: ABLE | B.dazed | B.down | B.dying | B.broken | B.captive,
   talk: ABLE,
 };
 

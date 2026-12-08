@@ -20,7 +20,7 @@ import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
 import { listener } from './chatter/radio';
 import { reactToCall, setReactedInSay } from './chatter/listeners';
-import { VOICED, VOICE_COUNT, clipFor } from './chatter/voices';
+import { VOICED, VOICE_COUNT, VOICES, clipFor } from './chatter/voices';
 import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
 import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
@@ -32,7 +32,8 @@ import { CONDITION_FLAGS, conceptOpen, conditionOf, type SpeakerCondition } from
 import { CAST, personalityOf, type Personality } from './chatter/personality';
 import { Conversations } from './chatter/conversations';
 import { heardRows } from './chatter/heard';
-import { ELITE_FOR, eliteRows } from './elite/chatter';
+import { eliteLineRows } from './chatter/elite';
+import { ELITE_FOR } from './elite/chatter';
 import { ELITE_LINE_GAPS, type EliteLine } from './elite/plan';
 
 /** Seconds before the same kind of line can come again. */
@@ -779,21 +780,26 @@ export class Comms {
     this.refusal = '';
     if (this.deaf) return this.refuse('deaf');
     if (!s.e.alive) return this.refuse('dead');
-    const rows = eliteRows(key);
+    // His own voice's lines for the key (chatter/elite.ts): none, and he never says it (an Advisor and a deserter).
+    const rows = eliteLineRows(key, VOICES[s.voice] ?? '');
     if (rows.length === 0) return this.refuse('noRow');
     if (s.injuries.mute || (s.silent && !force)) return this.refuse('mute');
     if (!force && now < (this.eliteAt.get(key) ?? 0)) return this.refuse('kindGap');
-    // The row said longest ago, with a roll between those never said.
+    // The row said longest ago, with a roll between those never said; one still on its cooldown stays unsaid.
     let row = -1;
     let oldest = Infinity;
     for (const i of rows) {
-      const said = this.eliteRowAt.get(i) ?? -1000 + Math.random();
-      if (said < oldest) {
-        oldest = said;
+      const said = this.eliteRowAt.get(i);
+      if (said !== undefined && !force && now - said < RULES[i]!.cooldown) continue;
+      const rank = said ?? -1000 + Math.random();
+      if (rank < oldest) {
+        oldest = rank;
         row = i;
       }
     }
+    if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
+    if (!conceptOpen(rule.concept, conditionOf(s, now))) return this.refuse('condition');
     const squad = s.squad;
     const talk = this.talks.get(squad);
     let cut = false;
@@ -822,7 +828,8 @@ export class Comms {
     line.ally = false;
     line.position.copy(s.e.center);
     line.why = `${rule.id}  elite ${key}`;
-    const until = now + airtime(line.text);
+    // His recording may run past the words' reading time (`hold`).
+    const until = now + Math.max(airtime(line.text), rule.hold ?? 0);
     if (rule.radio) this.noteRadio(until);
     this.talks.set(squad, { kind: rule.concept, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: key === 'painSelf' || key === 'burnScream', radio: rule.radio, light: false });
     w.ctx.events.emit('comms:line', line);

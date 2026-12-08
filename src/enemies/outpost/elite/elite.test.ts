@@ -13,6 +13,11 @@ import { ENEMIES, waveScale } from '../../data';
 import { Enemy } from '../../Enemy';
 import { profileOf } from '../../reactions';
 import { WoundSystem } from '../../wounds';
+import type { AiWorld } from '../../aiWorld';
+import { RULES } from '../chatter/lines';
+import { VOICES } from '../chatter/voices';
+import { Comms } from '../comms';
+import type { CommsLine } from '../events';
 import { ROLE_OF } from '../doctrine';
 import { Outpost } from '../index';
 import { Dread } from '../morale';
@@ -294,7 +299,8 @@ describe('what every Elite does', () => {
     expect(rifle.bounty).toBe(650);
     expect(rifle.mag).toBe(36);
     expect(shield.role).toBe('shield');
-    expect(rifle.voice).toBeLessThan(0);
+    expect(VOICES[rifle.voice]).toBe('el1');
+    expect(VOICES[shield.voice]).toBe('el3');
     expect(rifle.e.attacks.map(a => a.name)).toContain('eliteCarbine');
   });
 
@@ -402,5 +408,44 @@ describe('what every Elite does', () => {
 
   it('speaks only keys that exist', () => {
     for (const key of Object.values(ELITE_FOR)) expect(ELITE_LINES).toContain(key);
+  });
+
+  it('says his own voice\'s line for the moment, and never a garrison one', () => {
+    const events = new EventBus<GameEvents>();
+    const heard: CommsLine[] = [];
+    events.on('comms:line', l => heard.push({ ...l }));
+    const soldiers: Soldier[] = [];
+    const w = {
+      now: 100, player: { position: new THREE.Vector3(0, 0, -10), velocity: new THREE.Vector3(), speed: 0 },
+      enemies: { outpost: { doctrine: { radioSilence: false }, soldiers } },
+      ctx: { events, player: { health: 100, maxHealth: 100 }, audio: { play: () => {} } },
+    } as unknown as AiWorld;
+    const comms = new Comms(w);
+    const { system, o } = world([]);
+    const q = new OutpostSquad(4, 'Delta', o);
+    const [rifle, advisor] = (['elite_trooper', 'elite_advisor'] as const).map((id, i) => {
+      const s = new Soldier();
+      s.e = body(300 + i, id);
+      s.e.center.copy(s.e.position);
+      const squad = id === 'elite_advisor' ? new OutpostSquad(5, 'Echo', o) : q;
+      system.prepare(s, id);
+      squad.join(s);
+      system.enlist(s, squad);
+      soldiers.push(s);
+      return s;
+    }) as [Soldier, Soldier];
+    comms.say('contact', rifle);
+    expect(heard).toHaveLength(1);
+    expect(RULES[heard[0]!.row!]!.id).toMatch(/^ch\.elite\.spot\.el1\./);
+    expect(VOICES[heard[0]!.voice!]).toBe('el1');
+    // A garrison call with no Elite meaning is dropped.
+    w.now += 60;
+    comms.say('fear', rifle);
+    expect(heard).toHaveLength(1);
+    // The Advisor has no line for a deserter, and his own for the rest.
+    expect(comms.sayElite('deserterWarn', advisor, true)).toBe(-1);
+    w.now += 60;
+    comms.sayElite('advisorKick', advisor, true);
+    expect(RULES[heard.at(-1)!.row!]!.id).toMatch(/^ch\.elite\.advisorKick\.el4\./);
   });
 });

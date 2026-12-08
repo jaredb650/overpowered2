@@ -10,7 +10,8 @@ export default async function (page, { sleep, shot }) {
   await page.waitForFunction(() => window.__op2?.game?.state === 'playing' && window.__op2.ctx.enemies?.outpost, null, { timeout: 150000 });
   await page.evaluate(() => {
     const { ctx } = window.__op2;
-    const log = window.__arr = { teams: [], arrivals: [], rounds: [], spawned: {}, wiped: [], peakElites: 0, peakAlive: 0, minigun: 0, fired: {} };
+    const log = window.__arr = { teams: [], arrivals: [], rounds: [], spawned: {}, wiped: [], peakElites: 0, peakAlive: 0, minigun: 0, fired: {}, said: [], recorded: 0 };
+    ctx.events.on('comms:line', l => { if (!l.enemy?.id?.startsWith('elite_')) return; if (l.clip) log.recorded++; if (log.said.length < 12) log.said.push(`${l.enemy.id.slice(6)}: ${l.text}`); });
     ctx.events.on('elite:team', t => log.teams.push({ ...t, at: Math.round(ctx.time.elapsed) }));
     ctx.events.on('elite:teamWiped', t => log.wiped.push(t.team));
     ctx.events.on('elite:spawned', s => { log.spawned[s.unit] = (log.spawned[s.unit] ?? 0) + 1; });

@@ -49,6 +49,17 @@ Currently saved voices:
 | `trooper3` | Garrison Trooper 3, the Rookie (designed from a text prompt, no sample; 2026-12-02) | `public/audio/chatter/<key>.t4.mp3` |
 | `trooper4` | Garrison Trooper 4, the Wiseguy (designed from a text prompt, no sample; 2026-12-02) | `public/audio/chatter/<key>.t5.mp3` |
 
+#### Elite Troops (Endless Humans Overtime)
+
+| Voice ID (`voice_id`) | Chatter suffix | Who | Sound | How it was made |
+|---|---|---|---|---|
+| `elite_preacher` | `.el1` | Squad leaders, riflemen, rocketeers | Very deep, rough, booming zealot commander | Designed from a text prompt (no sample) |
+| `elite_assault` | `.el2` | Shotgun, SMG, LMG, marksman, medic | Raspy, snarling, quick | Audition take 1, designed from a prompt |
+| `elite_heavy` | `.el3` | Minigun, shield, flamer | Ultra-low, slow brute | Audition take 1, designed from a prompt |
+| `elite_advisor` | `.el4` | The Advisors (always male) | Low, loose, unhurried, cocky | Designed from a text prompt (no sample) |
+
+Their clips, measurements and generator: "Elite Troops (2026-12-08)" below.
+
 #### RESERVED — Survival Mode Enemy Ace Pilot Mini-Bosses
 > **Do NOT use these voices for friendly wingmen, allied radio, or generic chatter.** They are reserved strictly as unique boss voices when enemy **F-22 Raptor Ace** mini-bosses spawn in Survival / Dogfight / Badlands (`ROLE_VOICE_POOLS.raptor` in `src/enemies/outpost/chatter/airRadio.ts`).
 
@@ -593,3 +604,47 @@ cut takes heard as "Yeah", "No!" and "Bye." were replaced; all 80 now read as in
 
 **For the owner:** the listening reels are `tools/out/review/pain-grunts/` in the main checkout (`reel-t2-veteran.mp3` and the other
 three voices, `reel-all-four.mp3`, `index.md` with the start time of every take).
+
+---
+
+## Elite Troops (2026-12-08)
+
+488 lines for the new Overtime faction, one line one clip, in four voices (the table above). The script is
+`tools/voice/elite-lines.json` (43 keys, each with a delivery note; the lines per voice), the generator `tools/voice/elite-voice.py`
+(its header has the commands), the rows `ch.elite.<key>.<voice>.<n>` appended at the end of `lines.json`, and how the game says
+them is `docs/notes/chatter.md`, "The Elite Troops' lines". The owner approved generating them with Breeze. **Nobody has listened
+yet:** everything below is by measurement and speech-to-text.
+
+**Choosing the voices.**
+- **Leader (`el1`).** The owner's audition take measured about 215 to 228 Hz median pitch. 48 new takes were designed (four
+  descriptions of the same character, 12 seeds). The one saved ("warlord", seed 22) reads its reference at 94 Hz, and on 14 real
+  Elite lines measured 88 Hz median against the audition voice's 104 on the same lines, 6 dB more projected, and no word errors.
+  It is also the candidate nearest the audition character's timbre.
+- **Assault and heavy (`el2`, `el3`).** Audition take 1 of each; neither was faulty on the test lines.
+- **Advisor (`el4`).** 70 new takes from five descriptions (full voice, loose, cocky, no western accent). Eight were tested on the
+  same 14 lines. Saved: "commando", seed 37 (119 Hz median on lines), the one farthest from all of `el1`, `el2`, `el3` and
+  `trooper4` at once (distance 7.7 at the least, in units of one voice's own spread; the Garrison's Veteran and Stickler are 5.1
+  apart). Candidates 2 and 3 are seeds 31 and 44 of the same description.
+
+Reference clips, transcripts' text and the `.breeze` files are in `tools/voice/refs/elite_*`.
+
+**Making the clips.** One Breeze server, two directed streams. `instruction` = the voice's manner plus the key's note (the leader
+has a second, "barking" manner for urgent keys: his preaching manner spoke about 2 words a second, too slow for a warning;
+screams are directed on their own, since "flat" or "unhurried" talks a man out of screaming), `cfg_scale` cycling 2.0 to 2.7. A take
+is kept when speech-to-text hears the line, nothing clips, no silence is over 0.95 s (1.25 s for the heavy and the slow moments)
+and its length fits the words; then it gets the voice's **helmet filter** (the audition's chains: heaviest on `el3`, lightest on
+`el4`), is levelled to -18 LUFS like the rest of the chatter (screams -16), and the written MP3 is read back. Screams keep the
+highest, brightest, loudest of seven takes. Mono 24 kHz 32 kbit/s. Four lines the check kept mishearing were reworded.
+
+**Result** (every written file read back, 0 problems: none missing, silent, clipped or off level):
+
+| Voice | Clips | MB | Median pitch | Words a second (median) |
+|---|---|---|---|---|
+| `el1` | 125 | 1.69 | 95 Hz | 2.2 |
+| `el2` | 125 | 1.11 | 194 Hz | 3.3 |
+| `el3` | 125 | 1.50 | 106 Hz | 1.5 |
+| `el4` | 113 | 1.14 | 135 Hz | 3.0 |
+| All | 488 | 5.44 MiB | | |
+
+(Pitch is without the screams, which run 300 to 440 Hz.) Peaks at or under -1.0 dBFS, loudness within 0.6 LU of the target.
+Listening files for the owner: `tools/out/review/elite-build/voices/` in the main checkout.

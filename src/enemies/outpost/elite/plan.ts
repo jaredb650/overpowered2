@@ -10,6 +10,7 @@
  */
 import type { EnemyId, EliteEnemyId } from '../../../core/gameplay';
 import type { Role, RoleDef } from '../doctrine';
+import type { EliteKey } from '../events';
 import type { RankDef } from '../rank';
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -284,8 +285,10 @@ export const ADAPTATIONS: Readonly<Record<EliteAdaptationId, { line: EliteLine; 
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// Radio (chatter.ts). The rows are chatter/lines.json ids `ch.elite.<key>.<anything>`; with no rows a key is silent.
+// Radio (chatter.ts). The keys are events.ts `EliteKey`; each voice's lines for them are chatter/elite.ts's.
 // ---------------------------------------------------------------------------------------------------------------------------
+
+export type EliteLine = EliteKey;
 
 export const ELITE_LINES = [
   'spot', 'order', 'formationHold', 'fanOut', 'gapFire', 'flank', 'cutOff', 'shieldDown', 'comradeDown', 'rescueGo', 'rescueHopeless',
@@ -293,10 +296,7 @@ export const ELITE_LINES = [
   'deserterComply', 'deserterShot', 'vipEscort', 'lastAlive', 'questioned', 'killPlayer', 'reload', 'grenadeOut', 'grenadeIn',
   'adaptFire', 'adaptFlash', 'adaptExplosive', 'adaptSniper', 'adaptMelee', 'adaptVertical', 'adaptCamp', 'adaptAir', 'adaptShield',
   'advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast', 'advisorTeamWiped',
-] as const;
-export type EliteLine = (typeof ELITE_LINES)[number];
-
-export const eliteRowPrefix = (key: EliteLine): string => `ch.elite.${key}.`;
+] as const satisfies readonly EliteKey[];
 
 /** Seconds before the same key again, anywhere on the map (default 3). */
 export const ELITE_LINE_GAPS: Readonly<Partial<Record<EliteLine, number>>> = {
