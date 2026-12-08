@@ -105,7 +105,7 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_wave` | stack (`katana_wave_air` 1 take + `katana_whoosh_low` 1.05 @ 0.90) | 0.115 | The flying slash leaving the blade |
 | `katana_shing` | 1 take (Pass 3) | 0.09 | The ringing steel accent under a combo move's name, under the move's own swing |
 | `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, Instinct homing lunge, and a chained stab's lock |
-| `katana_dash_slash` | 1 take, the owner's own (`katana_dash_slash_1.mp3`, `ninja_dash_raw.mp3`, 2026-12-07, 1.05 s, mono 44.1 kHz 160 kbit/s, +4.5 dB to peak 0.754 / meter loudness 0.2089, `trimFor` 1.436, start untouched, `keepStart: true`), pitch jitter 0.04 | 0.135 | Triggering the sheathed katana Dash Slash (replaces `katana_dash` for Dash Slash only; routed in co-op via `melee:fx` `sound`) |
+| `katana_dash_slash` | 1 take, the owner's own (`katana_dash_slash_1.mp3`, `ninja_dash_raw.mp3`, 2026-12-07, 1.05 s, mono 44.1 kHz 160 kbit/s, +4.5 dB to peak 0.754 / meter loudness 0.2089, `trimFor` 1.436, start untouched, `keepStart: true`), pitch jitter 0.04 | 0.19 | Triggering the sheathed katana Dash Slash (replaces `katana_dash` for Dash Slash only; routed in co-op via `melee:fx` `sound`) |
 | `katana_flesh_hit` | 4 takes (Pass 3) | 0.23 | The blade biting a body that lives (~0.60 s) |
 | `katana_slice_kill` | 3 takes (Pass 3) | 0.28 | A plain katana kill (stab, flurry, non-slicing kill) |
 | `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
