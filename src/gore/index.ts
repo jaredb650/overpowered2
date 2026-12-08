@@ -36,6 +36,7 @@ import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
+import type { CleaveHold } from './cleave';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
@@ -4879,7 +4880,12 @@ export class Gore implements GoreSystem {
     const beheads = !machine && isKatanaSource(damage.source) && !damage.vaporize && this.cutsHeadOff(char, point, normal);
     const halves = this.sliced.cut(char, point, normal, damage, burn, machine);
     // Attach staged armour plates / worn helmets BEFORE `char.release()` recycles the enemy's meshes.
-    if (queuedPlates && halves.length > 0) this.sliced.attachPlates(halves, queuedPlates);
+    if (queuedPlates && halves.length > 0) {
+      // A cleave splits the plates its plane crosses instead of bursting them off him.
+      if (damage.sliceOpts?.cleave) this.sliced.attachCleavePlates(halves, queuedPlates);
+      else this.sliced.attachPlates(halves, queuedPlates);
+    }
+    if (damage.sliceOpts?.cleave && halves.length === 2) this.cleaved = { char, halves, point: point.clone(), normal: normal.clone(), damage, burn, machine };
     if (burn > 0 && !machine) for (const half of halves) this.fire.pieceOf(char, half, 0.6);
     this.fire.forget(char);
     if (!machine && !damage.vaporize && burn < FireTuning.sootFrom && halves.length > 0) {
@@ -4909,6 +4915,29 @@ export class Gore implements GoreSystem {
     }
     if (body) this.dropBody(body);
     char.release();
+  }
+
+  /** The cleave's kill (`sliceOpts.cleave`), kept for the burst out of him when he is let go. */
+  private cleaved: {
+    char: CharacterInstance; halves: readonly Half[]; point: THREE.Vector3; normal: THREE.Vector3; damage: DamageInfo; burn: number; machine: boolean;
+  } | null = null;
+
+  /** The halves a cleave left hanging (gore/cleave.ts), for its scene to open; null when there is none. */
+  cleaveHold(): CleaveHold | null {
+    return this.sliced.cleave && !this.sliced.cleave.parted ? this.sliced.cleave : null;
+  }
+
+  /**
+   * Lets a hanging cleave go (`scale` of its tip outward), and bursts its middle open: the fountain, organs and gut out of
+   * the opening (`revealCut`), the spray along the line. The energy blade's: sparks, and the halves burn away.
+   */
+  partCleave(scale = 1): void {
+    const hold = this.cleaveHold();
+    const c = this.cleaved;
+    if (!hold) return;
+    hold.part(scale);
+    this.cleaved = null;
+    if (c) this.reveal(c.char, c.halves, c.point, c.normal, c.damage, c.burn, c.machine);
   }
 
   /** Extends nearby pre-spray held slices while the player is actively swinging or queuing a katana follow-up. */

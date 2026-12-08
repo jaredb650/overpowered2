@@ -48,6 +48,7 @@ const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickF
   katanaSpin: { bodies: ['stand', 'kneel'] },
   katanaFace: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
   katanaBash: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
+  katanaBisect: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
   katanaYSplit: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
 };
 

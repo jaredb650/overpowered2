@@ -28,6 +28,7 @@ import { flareCut, lineCavity, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type PeelFrame, type PeelInsides } from './peelBuild';
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { SliceSeamBleed, type SliceBloodGroup } from './sliceSeamBleed';
+import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
 
 const HB = HumanoidBone;
 
@@ -601,6 +602,8 @@ interface AttachedPlate {
   readonly bone: number;
   readonly searMats: THREE.Material[] | null;
   limbBind: PlateLimbBind | null;
+  /** Its geometry was made for it (a plate a cleave split): disposed with it. */
+  ownGeometry?: boolean;
 }
 interface PendingPlateBurst {
   readonly mesh: THREE.Mesh;
@@ -3503,6 +3506,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    */
   precut(char: CharacterInstance, planes: readonly CutPlane[], machine = MACHINES.has(char.archetype), opts?: DamageInfo['sliceOpts'], vaporize = false): void {
     this.dropJob(char);
+    // So is a cleave (gore/cleave.ts).
+    if (opts?.cleave && planes.length > 0) {
+      if (!machine) this.cleaveJob = this.newCleave(char, planes[0]!, vaporize);
+      return;
+    }
     // A peel is its own cut (`PeelBuild`): the kill's plane and the hinge, not the planes one after another.
     if (opts?.hinge && planes.length > 0) {
       this.precutPeel(char, planes[0]!, opts, machine, !vaporize);
@@ -3517,6 +3525,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
   /** His precut goes: he has been given back to the pool, burnt away or cut up some other way. */
   dropJob(char: CharacterInstance): void {
+    if (this.cleaveJob?.char === char) {
+      this.cleaveJob.dispose();
+      this.cleaveJob = null;
+    }
     for (let i = this.jobs.length - 1; i >= 0; i--) {
       if (this.jobs[i]!.char !== char) continue;
       this.jobs[i]!.dispose();
@@ -3531,6 +3543,16 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
   /** One plane a frame for every precut, and none kept for a body that has gone or was never sliced. */
   private stepJobs(now: number): void {
+    const c = this.cleaveJob;
+    if (c) {
+      if (!c.char.root.parent || epochOf(c.char) !== c.epoch || now - c.born > KatanaSlice.jobSeconds) {
+        c.dispose();
+        this.cleaveJob = null;
+      } else if (now > c.born && !c.finished) {
+        c.step();
+        if (c.finished) this.warmCleave(c);
+      }
+    }
     for (let i = this.jobs.length - 1; i >= 0; i--) {
       const job = this.jobs[i]!;
       if (!job.char.root.parent || epochOf(job.char) !== job.epoch || now - job.born > KatanaSlice.jobSeconds) {
@@ -3848,6 +3870,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   ): Half[] {
     const { fx } = this.ctx;
     this.lastPeel = null;
+    if (opts.cleave && !machine) {
+      const cleaved = this.cutCleave(char, point, normal, damage, burn);
+      if (cleaved) return cleaved;
+    }
     if (opts.hinge) {
       const peeled = this.cutPeel(char, point, normal, damage, opts, burn, machine);
       if (peeled) return peeled;
@@ -4098,6 +4124,195 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   /** Hinged cuts whose joints are still in the world. For checks. */
   get hinges(): number {
     return this.peels.length;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The cleave (`sliceOpts.cleave`, gore/cleave.ts): two halves held where he stood until the scene lets them go
+  // -------------------------------------------------------------------------------------------
+
+  /** The cut worked out ahead (`precut`), and the pair that hangs (or last hung). */
+  private cleaveJob: CleaveBuild | null = null;
+  /** The plates the used cut split ahead, until they are hung on its halves (`attachCleavePlates`). */
+  private readonly cleaveSplits: PlateSplits = new Map();
+  cleave: CleaveHold | null = null;
+  /** How the last cleave was made, for checks. */
+  lastCleaveFrom: 'precut' | 'fresh' | '' = '';
+
+  private readonly cleaveDeps: CleaveDeps = {
+    weldFor: (char, geometry) => this.weldFor(char, geometry),
+    insides: (char, vaporize) => (vaporize || !SliceTuning.insides || !DevFlags.underSkin || !char.bakeInteriorPose ? null : buildCavityOptions(char)),
+    boneWeights: computeBoneWeights,
+  };
+
+  private newCleave(char: CharacterInstance, plane: CutPlane, vaporize: boolean): CleaveBuild {
+    const own = { point: plane.point.clone(), normal: plane.normal.clone().normalize() };
+    const job = new CleaveBuild(char, own, vaporize, poseOf(char), epochOf(char), this.cleaveDeps);
+    job.born = this.ctx.time.elapsed;
+    return job;
+  }
+
+  /**
+   * The halves hide the arms' blade where it is inside them (`katanaBisect` makes them the view occluder), and that pass
+   * draws their materials with no lights: new programs, 45 ms to link if they first meet it on the kill frame. Compiled
+   * ahead in the background from stand-ins of the same make, once the cut is worked out.
+   */
+  private warmCleave(job: CleaveBuild): void {
+    const parts = job.preview();
+    const warm = this.ctx.render.warmViewOccluder;
+    if (!parts || !warm) return;
+    // Stand-ins of what the kill will draw: the halves and their insides as `spawn` makes them, and his plates and helmet as
+    // the split will hang them (plain meshes: on him they are batched).
+    const standIns = (): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      parts.sides.forEach((side, i) => {
+        out.push(this.meshFor(side, job.char.skinMaterial, 0));
+        const inside = parts.interiors[i];
+        if (!inside) return;
+        const im = new THREE.InstancedMesh(inside, this.interiorMaterialsFor(inside), 1);
+        im.setMatrixAt(0, IDENTITY);
+        im.setColorAt(0, burnTint(_tint, 0, 0, 0));
+        out.push(im);
+      });
+      job.char.root.traverse(o => {
+        const m = o as THREE.Mesh & { isSkinnedMesh?: boolean };
+        if (m.isMesh && !m.isSkinnedMesh) out.push(new THREE.Mesh(m.geometry, m.material));
+      });
+      return out;
+    };
+    // The plates and helmet the plane crosses, split now too: the helmet alone is 9 ms of the kill frame otherwise.
+    const { point, normal } = job.plane;
+    const origins = [parts.sides[0]!.origin, parts.sides[1]!.origin] as const;
+    job.char.root.updateMatrixWorld(true);
+    job.char.root.traverse(o => {
+      const m = o as THREE.Mesh & { isSkinnedMesh?: boolean };
+      if (!m.isMesh || m.isSkinnedMesh) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const box = _cleaveBox.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+      if (!box.intersectsPlane(_cleavePlane.setFromNormalAndCoplanarPoint(normal, point))) return;
+      const mat = m.material;
+      job.splits.set(m, splitGeometry(m.geometry, m.matrixWorld, point, normal, origins, !Array.isArray(mat) && mat.side === THREE.FrontSide));
+    });
+    // The occluder's pass.
+    const stand = new THREE.Group();
+    stand.add(...standIns());
+    warm.call(this.ctx.render, stand);
+    for (const m of stand.children) (m as Partial<THREE.InstancedMesh>).dispose?.();
+    // And the world's: drawn once far under the floor, which links their programs, and gone.
+    for (const mesh of standIns()) {
+      mesh.position.y = -500;
+      mesh.frustumCulled = false;
+      mesh.onAfterRender = () => {
+        mesh.onAfterRender = () => {};
+        queueMicrotask(() => {
+          mesh.removeFromParent();
+          (mesh as Partial<THREE.InstancedMesh>).dispose?.();
+        });
+      };
+      this.ctx.render.scene.add(mesh);
+    }
+  }
+
+  /** His two halves, held exactly where he stood. Null when it cannot be made (a cut that misses him): cut as before. */
+  private cutCleave(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn: number): Half[] | null {
+    const asked = { point: point.clone(), normal: normal.clone().normalize() };
+    const vaporize = damage.vaporize === true;
+    let job = this.cleaveJob;
+    this.cleaveJob = null;
+    if (job && (job.char !== char || job.failed || job.epoch !== epochOf(char) || job.vaporize !== vaporize
+      || job.plane.normal.dot(asked.normal) < KatanaSlice.planeCos
+      || Math.abs(_v.copy(asked.point).sub(job.plane.point).dot(job.plane.normal)) > CleaveTuning.planeSlack
+      || poseMoved(char, job.pose) > CleaveTuning.poseSlack)) {
+      job.dispose();
+      job = null;
+    }
+    this.lastCleaveFrom = job ? 'precut' : 'fresh';
+    const started = performance.now();
+    job ??= this.newCleave(char, asked, vaporize);
+    // The plane it was cut on, prepared or not: the halves and their frame go by it.
+    const plane = job.plane;
+    while (!job.finished) job.step();
+    const parts = job.take();
+    disposeSplits(this.cleaveSplits);
+    for (const [mesh, split] of job.splits) this.cleaveSplits.set(mesh, split);
+    job.splits.clear();
+    job.dispose();
+    this.lastCutMs = performance.now() - started;
+    if (!parts) return null;
+    const snap = snapshotRig(char);
+    const skin = char.skinMaterial;
+    const scale = char.rig.height / 1.85;
+    const floor = char.root.position.y;
+    const front = new THREE.Vector3().setFromMatrixColumn(char.root.matrixWorld, 2);
+    front.addScaledVector(plane.normal, -front.dot(plane.normal)).setY(0).normalize();
+    const head = new THREE.Vector3().setFromMatrixPosition((char.bones[HumanoidBone.head] ?? char.root).matrixWorld);
+    const frame: CleaveFrame = {
+      origin: new THREE.Vector3(plane.point.x, floor, plane.point.z),
+      normal: plane.normal.clone(),
+      front,
+      top: head.y + 0.3 * scale,
+      foot: new THREE.Vector3(plane.point.x, floor, plane.point.z),
+      back: 0.12 * scale,
+    };
+    // A pair still hanging from before (never in play: one scene at a time) goes on its own way.
+    this.cleave?.part();
+    // Pinned until `CleaveHold.part` lets them go.
+    const parting: Parting = { hold: 1e6, part: 0, slide: 0, pin: true };
+    this.roomFor(2);
+    const make = (i: 0 | 1): Half => {
+      const half = this.spawn(parts.sides[i], skin, _v2.set(0, 0, 0), plane.normal, i === 0 ? 1 : -1, damage, false, burn, false, parting, parts.interiors[i], null);
+      half.markSplit(this.ctx.time.elapsed);
+      // The energy blade's halves burn away once they are let go, not while he hangs.
+      if (half.sear) half.vapor = -1;
+      return half;
+    };
+    const halves: [Half, Half] = [make(0), make(1)];
+    const seed = this.spillSerial++;
+    this.cleave = new CleaveHold(halves, frame, {
+      scene: this.ctx.render.scene,
+      now: () => this.ctx.time.elapsed,
+      rag: (h, i) => {
+        if (!SliceTuning.ragdoll || h.sear || this.ragCount >= SliceTuning.maxRagHalves) return;
+        h.ragPrep = prepareRagSliceFromSnapshot(
+          snap, h.side, h.interior?.geometry ?? null, parts.weights, plane.point, plane.normal, false, skin, seed * 7 + i,
+          parts.headCenter, parts.headRadius,
+        );
+        h.anchorBone = h.ragPrep?.anchorBone ?? 0;
+      },
+    });
+    this.enforce();
+    return halves.filter(h => this.halves.includes(h));
+  }
+
+  /** A cleave's plates: those its plane crosses are split with him, one part on each half; the rest stay on whole. */
+  attachCleavePlates(halves: readonly Half[], plates: readonly SlicePlate[]): void {
+    const c = this.cleave;
+    if (!c || c.halves[0] !== halves[0]) {
+      this.attachPlates(halves, plates);
+      return;
+    }
+    const { split, whole } = cleavedPlates(plates);
+    this.attachPlates(halves, whole);
+    for (const sp of split) {
+      sp.mesh.updateWorldMatrix(true, false);
+      const mat = sp.mesh.material;
+      const parts = this.cleaveSplits.get(sp.mesh) ?? splitGeometry(
+        sp.mesh.geometry, sp.mesh.matrixWorld, c.frame.origin, c.frame.normal, [c.halves[0].side.origin, c.halves[1].side.origin],
+        !Array.isArray(mat) && mat.side === THREE.FrontSide,
+      );
+      this.cleaveSplits.delete(sp.mesh);
+      for (const i of [0, 1] as const) {
+        const geometry = parts[i];
+        if (!geometry) continue;
+        const half = c.halves[i];
+        const clone = new THREE.Mesh(geometry, mat);
+        clone.castShadow = true;
+        half.mesh.add(clone);
+        (half.plates ??= []).push({ mesh: clone, bone: sp.bone, searMats: null, limbBind: null, ownGeometry: true });
+        c.add(i, geometry);
+      }
+    }
+    // Split ahead and not wanted (a plate shot off since, or one the damage model left whole).
+    disposeSplits(this.cleaveSplits);
   }
 
   private readonly peelJobs: PeelBuild[] = [];
@@ -4959,7 +5174,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   update(dt: number): void {
     const now = this.ctx.time.elapsed;
     if (this.halves.length > 0) tickCutBleed(now);
-    if (this.jobs.length > 0 || this.peelJobs.length > 0) this.stepJobs(now);
+    if (this.jobs.length > 0 || this.peelJobs.length > 0 || this.cleaveJob) this.stepJobs(now);
+    this.cleave?.tick();
     // Drive HeldSlice 3-beat anime timing (Beat 2 pre-separation spray+hiss -> Beat 3 release -> brief follow-through).
     for (let i = this.held.length - 1; i >= 0; i--) {
       const held = this.held[i]!;
@@ -5307,6 +5523,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       for (const ap of h.plates) {
         ap.mesh.removeFromParent();
         if (ap.searMats) for (const m of ap.searMats) m.dispose();
+        if (ap.ownGeometry) ap.mesh.geometry.dispose();
       }
       h.plates = null;
     }
@@ -5678,6 +5895,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.jobs.length = 0;
     for (const j of this.peelJobs) j.dispose();
     this.peelJobs.length = 0;
+    this.cleaveJob?.dispose();
+    this.cleaveJob = null;
+    disposeSplits(this.cleaveSplits);
+    this.cleave?.dispose();
+    this.cleave = null;
     this.sliceFrame = -1;
     this.slicesThisFrame = 0;
     this.seamBleed.clear();
@@ -5692,6 +5914,8 @@ function poseOf(char: CharacterInstance): Float32Array {
   return out;
 }
 
+const _cleaveBox = new THREE.Box3();
+const _cleavePlane = new THREE.Plane();
 const _m0 = new THREE.Matrix4();
 const _p0 = new THREE.Vector3();
 const _p1 = new THREE.Vector3();
