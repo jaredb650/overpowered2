@@ -23,6 +23,13 @@ Restarting your Vite while a run is on reloads its page and loses the run.
   rounds were cleared by force). Rounds 11 to 13 take 2.5 to 4 minutes with 0 to 4 deaths; 21 to 27 take 4 to 8 minutes
   with 0 to 14. No console errors.
 - All of it happens unprompted: teams, rescue, smoke, fire and rolling, extinguishers, mercy shot, deserters, Advisors,
-  specialists, and the habits explosive, sniper, melee, camp, shield, fire and flash. Height and air support were not
-  provoked in a run.
-- Executions and takedowns on Elite bodies behave as on the ordinary ones.
+  specialists, and all nine habits (explosive, sniper, melee, height, camping, air, shield, fire, flash).
+- Executions and takedowns on Elite bodies behave as on the ordinary ones. A Pyrotech's or Ordnance man's pack can
+  blow mid-execution, by the same chance as the Garrison's.
+- Frame cost (1440x900 at dpr 2, 18 Elites and 14 Garrison against 32 Garrison): processor time per frame 6.5 to 10 ms
+  against 6.5 at full speed, about 11.7 ms for both with the processor slowed 2x; 50 to 120 more draw calls; the
+  faction's own code 0.05 ms a frame.
+- Memory over 18 and more identical rounds: GPU memory and the heap level off; object counts creep only while the body
+  pools fill.
+- A player who holds one spot or a perch is not rushed by everyone: Garrison men on hold orders (and an escort with its
+  officer) wait, and the round waits with them.

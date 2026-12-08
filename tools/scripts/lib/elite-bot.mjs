@@ -368,8 +368,9 @@ async function driver(cfg) {
     }
     return null;
   };
-  let callAt = 0;
-  on('wave:start', () => { callAt = now() + 25; });
+  // A round already under way gets its call too, so two rounds are enough to read the habit.
+  let callAt = now() + 15;
+  on('wave:start', () => { callAt = now() + 15; });
 
   // The bot's own stalls.
   let lastPos = player.position.clone(), lastPosAt = 0, unstickUntil = 0, unstickDir = 1;
