@@ -75,7 +75,8 @@ ring and flare, the Director's beam and lock ring, the crew's load and the armou
 it, the Panoptic's red point, the Twins' beat and frenzy. Radio lines and attacks cross as every Elite's do.
 
 Limits, as the Garrison specialists': the Director locks the host's own player; the Panoptic's grenade is aimed at the host's
-fix. Not proven in a two-browser run.
+fix. Proven with two pages on loopback (`tools/scripts/coop-elite-specialists.mjs`, in `coop-all.mjs`); not over real WebRTC,
+and a guest manning the Elite gun was not tried.
 
 ## Lab and tests
 
@@ -83,7 +84,7 @@ Dev panel, "ELITE SPECIALISTS": five buttons. On the Test Range they wear their 
 
 - `elite/specialists.test.ts`, `chatter/elite.test.ts`.
 - `tools/scripts/elite-specialists.mjs` (all five in the game), `-arrival.mjs` (a real round and its caps), `-look.mjs`
-  (close-ups), `-clip.mjs` (a film with sound for each).
+  (close-ups), `-clip.mjs` (a film with sound for each), `coop-elite-specialists.mjs` (a guest's screen).
 
 ## Not done, or weak
 

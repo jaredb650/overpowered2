@@ -30,12 +30,17 @@ export default async function (page, helpers) {
       window.__view([0.75 * wide, 9 - 3.1 * wide, 1.75], [0, 9, 1.3]);
     }, kind);
     await sleep(1800);
+    // The men cleared before him drop kits and ammo, which would stand in front of the picture.
+    await page.evaluate(() => window.__op2.ctx.progression.pickupsManager?.clear());
+    await sleep(100);
     await shot(`${kind}-front`);
     await page.evaluate(() => {
       const wide = window.__men.length > 1 ? 1.35 : 1;
       window.__view([-0.9 * wide, 9 + 3.0 * wide, 1.9], [0, 9, 1.3]);
     });
     await sleep(500);
+    await page.evaluate(() => window.__op2.ctx.progression.pickupsManager?.clear());
+    await sleep(100);
     await shot(`${kind}-back`);
   }
   return only;
