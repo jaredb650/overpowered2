@@ -923,9 +923,9 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 **The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
 Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
 `harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
-- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
-  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
-  on the weapon row.
+- `auger_shot` (`guns/auger_shot.mp3`, updated 2026-12-10, dur 5.069 s, peak 0.8683, loudness 0.4030): crisp heavy cannon report
+  with a long natural outdoor mountain echo tail. Catalog: `gunHeavy`, level 0.46 over loudness 0.4030, `send` 0.26,
+  `duck` [0.28, 0.4], `pitchJitter` 0.02 on the weapon row.
 - `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
   each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
   0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.

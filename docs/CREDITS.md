@@ -62,8 +62,8 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
-`auger_shot.mp3`, `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot, bolt ka-chunk, and
-ringing 20 mm brass shell ejection, 2026-12-05, replacing the 2026-12-04 `auger_shot.mp3`) in `public/audio/sfx/guns`, and
+`auger_shot.mp3` (updated 2026-12-10), `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot,
+bolt ka-chunk, and ringing 20 mm brass shell ejection, 2026-12-05) in `public/audio/sfx/guns`, and
 `auger_impact_{concrete,metal,armor,dirt,flesh,glass}_{1,2,3}.mp3` (the AUGER's 20 mm small-explosion surface impact packs,
 2026-12-10) in `public/audio/sfx/auger` were generated via ElevenLabs Sound Generation under the owner's account, curated and
 encoded to mono 44.1 kHz 160 kbit/s MP3.
