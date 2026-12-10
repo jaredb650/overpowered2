@@ -25,7 +25,7 @@ import { SWORD, WEAPONS } from '../data';
 import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import {
-  BLADE_OLD, BODY_RADIUS, CLAYMORE, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA,
+  BLADE_OLD, BODY_RADIUS, CLAYMORE, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA,
   KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
   MELEE, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
@@ -1436,7 +1436,8 @@ export class Melee {
     // The energy blade's thrusts reach further: a copy a click, as a thrust is a click.
     if (energy && swing.thrust) swing = { ...swing, reach: swing.reach + ENERGY.thrust };
     this.swing = swing;
-    const seconds = this.seconds(swing.seconds);
+    // A fully charged heavy plays quicker as a whole, so the hit, sounds, trail and recovery all stay on the visible blade.
+    const seconds = this.seconds(swing.seconds) / (charge >= FULL_CHARGE_EPS ? FULL_CHARGE_SWING_SPEED : 1);
     this.beginAttack('swing', seconds);
     this.aimAt = lock;
     if (swing.move === 'spin') {
