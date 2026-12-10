@@ -1902,8 +1902,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head, `ledge` a leap off a ledge hang, `pipe` a kick-off from a pipe/column. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

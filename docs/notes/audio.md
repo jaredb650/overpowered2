@@ -2027,4 +2027,30 @@ each about three and a half times louder at the player. With the owner's heavy s
 slam 5 to 7 times and a bone break 3 to 5 times; each throw 2 or 3 slams and 1 to 3 breaks. TIAMAT's flung bodies go through gore's ordinary ragdoll path (the kill hands
 the launch velocity to `EnemyDamage.deathVelocity`), so nothing in TIAMAT needed changing.
 
+## Parkour sounds
 
+Dedicated first-person foley and seamless friction loops for the parkour expansion (`public/audio/sfx/parkour/`, 2026-12-10,
+generated via ElevenLabs Sound Generation under the owner's account, mono 44.1 kHz 160 kbit/s MP3). One-shots are levelled
+against existing player foley by `level / loud` (`analyze.ts` `loudness()`) in the footsteps-to-landing range (well under
+gunfire), loops are levelled by sustained 400 ms RMS beside `wallrun_loop` and `slide_loop`, and the air-assassination finishers
+sit loud beside `katana_behead` and `exec_knife_stab`. Body-layer cues respect `?moveanim=0` (`MovementFeedback.body`); both
+seamless loops stop on move end, death, `game:state` to `menu` or `gameover`, and `reset()`.
+
+| Id | Variants / Kind | Mix / Level | When |
+|---|---|---|---|
+| `parkour_wall_climb` | Rotating group (`parkour_wall_climb_1`, `parkour_wall_climb_2`, `parkour_wall_climb_3`) | `foley` / 0.125 (0.100 via `body`) | Each of the 3 hand/boot slaps during a wall climb (`climbing`, ascending pitch per pull) |
+| `parkour_wall_cling_loop` | Seamless loop (`wall_cling_loop.mp3`) | `loop2d` / 0.090 sustained | Continuous gloves/boots concrete drag during wall cling slide (`clinging`, vol & pitch follow speed) |
+| `parkour_ledge_grab` | Sample (`ledge_grab.mp3`) | `foley` / 0.150 (0.120 via `body`) | Both gloved hands catching a concrete lip (`hanging` starts; replaces `hand_plant`) |
+| `parkour_ledge_shimmy` | Rotating group (`parkour_ledge_shimmy_1`, `parkour_ledge_shimmy_2`, `parkour_ledge_shimmy_3`) | `foley` / 0.105 (0.084 via `body`) | Hand-over-hand shimmy steps every 0.55 m along a ledge (replaces `boot_scuff`) |
+| `parkour_ledge_peek` | Sample (`ledge_peek.mp3`) | `foley` / 0.075 (0.060 via `body`) | Quiet cloth/shoulder shift peeking up over a lip (pitch 1.06) and ducking back down (pitch 0.86) |
+| `parkour_ledge_release` | Sample (`ledge_release.mp3`) | `foley` / 0.095 (0.076 via `body`) | Gloves letting go of a ledge on a plain drop (not on leap, mantle, dash, or dive) |
+| `parkour_ledge_leap` | Sample (`ledge_leap.mp3`) | `player` / 0.140 | Athletic push-off leaping from a ledge: dyne up (1.06), sideways (1.00), kick out (0.94; replaces `wall_kick` + `boot_scuff`) |
+| `parkour_pipe_grab` | Sample (`pipe_grab.mp3`) | `foley` / 0.135 (0.108 via `body`) | Dry non-ringing two-hand grab around a pipe or column (`pipeClimbing` starts; replaces `hand_plant`) |
+| `parkour_pipe_climb` | Rotating group (`parkour_pipe_climb_1`, `parkour_pipe_climb_2`, `parkour_pipe_climb_3`) | `foley` / 0.115 (0.092 via `body`) | Hand-over-hand pulls climbing a column every 0.55 m, and quieter grip shifts while orbiting (replaces `boot_scuff`) |
+| `parkour_pipe_slide_loop` | Seamless loop (`pipe_slide_loop.mp3`) | `loop2d` / 0.100 sustained | Continuous friction loop sliding down a pipe (S at 4.5 m/s to Crouch fireman's slide at 11.5 m/s; replaces single `gear_rustle`) |
+| `parkour_pipe_slide_stop` | Sample (`pipe_slide_stop.mp3`) | `player` / 0.130 | Gloves clamping to brake or boots planting at the bottom of a pipe slide |
+| `parkour_pipe_kickoff` | Sample (`pipe_kickoff.mp3`) | `player` / 0.140 | Boot kick-off jumping away from a pipe or column (replaces `wall_kick` + `boot_scuff`) |
+| `parkour_springboard` | Sample (`springboard.mp3`) | `player` / 0.165 | Combat boot driving hard off an enemy's shoulders (`player:jumped { spring: true }`; replaces `player_jump` + `boot_scuff`) |
+| `parkour_drop_dive` | Sample (`drop_dive.mp3`) | `player` / 0.150 | Heavy cloth snap and air rush tipping into an air-assassination dive (replaces `slam_start` + `gear_rustle`) |
+| `parkour_drop_blade` | Sample (`drop_blade.mp3`, 3D) | `gore` / 0.42 | Violent downward blade plunge air-assassination finisher (replaces `sword_hit2` + `wet_squelch` + `land_hard` + `hand_plant`) |
+| `parkour_drop_slam` | Sample (`drop_slam.mp3`, 3D) | `blastSmall` / 0.46 | Heavy grab-and-slam air-assassination finisher (replaces `slam_impact` + `land_hard` + `hand_plant`) |

@@ -1441,6 +1441,64 @@ const claymoreSamples: SoundDef[] = [
   claymore('claymore_parry', 0.30, 0.1577, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
 ];
 
+/**
+ * Parkour expansion foley (`public/audio/sfx/parkour/`, 2026-12-10, ElevenLabs Sound Generation).
+ * One-shots are calibrated by `level / loud` (loudest 50 ms on `analyze.ts` `loudness()`); seamless loops
+ * (`wall_cling_loop`, `pipe_slide_loop`) are calibrated by sustained median 400 ms RMS so continuous drag sits
+ * right beside `wallrun_loop` and `slide_loop` (~0.09–0.10), while air-assassination finishers sit loud beside
+ * `katana_behead` / `exec_knife_stab`.
+ */
+function parkour(
+  id: string,
+  file: string,
+  level: number,
+  loud: number,
+  fallback: string,
+  mix: MixClass,
+  over: Partial<MixProfile> = {},
+  loop = false,
+): SoundDef {
+  return {
+    ...MIX[mix], ...over, volume: level / loud, id, kind: 'sample', loop, fallback,
+    file: `parkour/${file}`,
+  };
+}
+
+const parkourSamples: SoundDef[] = [
+  // Wall climb (3 rotating variants, played via MovementFeedback.body at 0.8 -> 0.100 effective).
+  parkour('parkour_wall_climb_1', 'wall_climb_1.mp3', 0.125, 0.1135, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_wall_climb_2', 'wall_climb_2.mp3', 0.125, 0.1334, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_wall_climb_3', 'wall_climb_3.mp3', 0.125, 0.2456, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  // Wall cling slide (seamless friction loop, levelled by sustained 400 ms RMS 0.0868).
+  parkour('parkour_wall_cling_loop', 'wall_cling_loop.mp3', 0.090, 0.0868, 'wallrun_loop', 'loop2d', { priority: 5, maxVoices: 1 }, true),
+  // Ledge hang: grab, 3 rotating shimmy steps, quiet peek/duck cloth shift, plain release, and leaps off the ledge.
+  parkour('parkour_ledge_grab', 'ledge_grab.mp3', 0.150, 0.1495, 'hand_plant', 'foley', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_1', 'ledge_shimmy_1.mp3', 0.105, 0.0932, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_2', 'ledge_shimmy_2.mp3', 0.105, 0.0843, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_3', 'ledge_shimmy_3.mp3', 0.105, 0.1106, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_peek', 'ledge_peek.mp3', 0.075, 0.2428, 'gear_rustle', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_release', 'ledge_release.mp3', 0.095, 0.2724, 'gear_rustle', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_leap', 'ledge_leap.mp3', 0.140, 0.1160, 'wall_kick', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Pipe / column: dry non-ringing grab, 3 rotating climb/orbit pulls, seamless slide loop (sustained RMS 0.1845), slide stop, kick-off.
+  parkour('parkour_pipe_grab', 'pipe_grab.mp3', 0.135, 0.1197, 'hand_plant', 'foley', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_1', 'pipe_climb_1.mp3', 0.115, 0.2031, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_2', 'pipe_climb_2.mp3', 0.115, 0.2401, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_3', 'pipe_climb_3.mp3', 0.115, 0.2385, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_slide_loop', 'pipe_slide_loop.mp3', 0.100, 0.1845, 'slide_loop', 'loop2d', { priority: 5, maxVoices: 1 }, true),
+  parkour('parkour_pipe_slide_stop', 'pipe_slide_stop.mp3', 0.130, 0.1534, 'player_land', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_kickoff', 'pipe_kickoff.mp3', 0.140, 0.1609, 'wall_kick', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Enemy springboard off shoulders.
+  parkour('parkour_springboard', 'springboard.mp3', 0.165, 0.1439, 'player_jump', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Air assassination: dive tip-in, loud blade plunge finisher, loud grab-and-slam finisher.
+  parkour('parkour_drop_dive', 'drop_dive.mp3', 0.150, 0.3238, 'slam_start', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_drop_blade', 'drop_blade.mp3', 0.42, 0.2341, 'limb_sever', 'gore', {
+    critical: true, priority: 8, maxVoices: 2, perFrame: 1, family: undefined, near: 8, far: 75, send: 0.12, duck: [0.2, 0.25],
+  }),
+  parkour('parkour_drop_slam', 'drop_slam.mp3', 0.46, 0.2505, 'slam_impact', 'blastSmall', {
+    critical: true, priority: 8, maxVoices: 2, perFrame: 1, airDelay: false, near: 10, far: 90, send: 0.16, duck: [0.25, 0.35],
+  }),
+];
+
 function group(id: string, members: readonly string[], over: Partial<Pick<SoundDef, 'rotate'>> = {}): SoundDef {
   return { ...MIX.impact, ...over, id, kind: 'group', loop: false, members };
 }
@@ -1453,6 +1511,9 @@ const groups: SoundDef[] = [
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
   group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
   group('grenade_clink', ['grenade_clink_1', 'grenade_clink_2']),
+  group('parkour_wall_climb', ['parkour_wall_climb_1', 'parkour_wall_climb_2', 'parkour_wall_climb_3'], { rotate: true }),
+  group('parkour_ledge_shimmy', ['parkour_ledge_shimmy_1', 'parkour_ledge_shimmy_2', 'parkour_ledge_shimmy_3'], { rotate: true }),
+  group('parkour_pipe_climb', ['parkour_pipe_climb_1', 'parkour_pipe_climb_2', 'parkour_pipe_climb_3'], { rotate: true }),
 ];
 
 /**
@@ -1715,7 +1776,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].ma
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1729,7 +1790,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|parkour_|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

@@ -49,12 +49,21 @@ export class MovementFeedback {
   private wasMantling = false;
   private wasVaulting = false;
   private wasHanging = false;
+  private wasPeeking = false;
   private wasPiping = false;
-  private wasFastSlide = false;
+  private wasPipeSliding = false;
   private wasDropping = false;
+  private jumpedFrame = false;
+  /** Last wall-climb pull index fired (`0..climbSteps-1`), or `-1` when not climbing. */
+  private climbStep = -1;
   /** Metres shimmied, and climbed up a pipe, since the last scuff. */
   private shimmyDist = 0;
   private pipeDist = 0;
+  private pipeOrbitRad = 0;
+  private lastPipeNx = 0;
+  private lastPipeNz = 0;
+  /** Seconds spent sliding down a pipe continuously, so micro-taps do not fire a stop thud. */
+  private pipeSlideTime = 0;
   private sinceJump = 9;
   private unsub: (() => void)[] = [];
   private readonly feet = new THREE.Vector3();
@@ -71,6 +80,12 @@ export class MovementFeedback {
   private slideHandT = -1;
   /** A slide ended on the ground: the skid is judged next frame, once a jump or a dash has had its say. */
   private slideStopPending = false;
+  private clingLoop: LoopHandle | null = null;
+  private clingVol = -1;
+  private clingPitch = -1;
+  private pipeSlideLoop: LoopHandle | null = null;
+  private pipeSlideVol = -1;
+  private pipeSlidePitch = -1;
   private jetPuffT = 0;
   private readonly jetAt = new THREE.Vector3();
   private readonly jetDir = new THREE.Vector3();
@@ -88,11 +103,15 @@ export class MovementFeedback {
     this.unsub.push(
       events.on('player:jumped', e => {
         this.sinceJump = 0;
+        this.jumpedFrame = true;
         if (e.bounce) audio.play('slam_bounce');
         else if (e.spring) {
-          // Off a man's shoulders: a jump, and a boot on him.
-          audio.play('player_jump', { volume: FEEDBACK.jumpVolume, pitch: 1.08, pitchJitter: 0.05 });
-          this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 0.85, pitchJitter: 0.08 });
+          audio.play('parkour_springboard', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
+        } else if (e.ledge) {
+          const pitch = e.ledge === 'up' ? 1.06 : e.ledge === 'side' ? 1 : 0.94;
+          audio.play('parkour_ledge_leap', { volume: FEEDBACK.jumpVolume, pitch, pitchJitter: 0.05 });
+        } else if (e.pipe) {
+          audio.play('parkour_pipe_kickoff', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
         } else if (e.wall) {
           audio.play('wall_kick');
           this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 1.15, pitchJitter: 0.08 });
@@ -149,7 +168,10 @@ export class MovementFeedback {
         audio.play('vault_over', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.05 });
         this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.92, pitchJitter: 0.08 });
       }),
-      events.on('player:slamstart', () => audio.play('slam_start')),
+      events.on('player:slamstart', () => {
+        // Air assassination plays its own dive tip-in (`parkour_drop_dive`) instead of the ground-slam start whoosh.
+        if (!p.dropAssassinating) audio.play('slam_start');
+      }),
       events.on('player:slam', e => {
         const k = clamp(e.impact / FEEDBACK.slamFullAt, 0.3, 1);
         audio.play('slam_impact', { volume: 0.6 + 0.4 * k, pitch: e.big ? 0.72 : 1 });
@@ -174,7 +196,11 @@ export class MovementFeedback {
       }),
       events.on('player:died', () => {
         this.silenceSlide();
+        this.stopLoops();
         audio.play('player_death', { unaffectedByTime: true });
+      }),
+      events.on('game:state', e => {
+        if (e.to === 'menu' || e.to === 'gameover') this.stopLoops();
       }),
       events.on('enemy:killed', e => {
         if (!e.gibbed || e.enemy.machine) return;
@@ -317,30 +343,159 @@ export class MovementFeedback {
     this.ledgeAndPipe(dt);
   }
 
-  /** A hand on a ledge or a pipe as it is caught, boots along a shimmy and up a pipe, kit rattling into a fast slide. */
+  /** Wall climb pulls, cling slide loop, ledge grab/peek/shimmy/release, pipe grab/climb/orbit/slide/stop, and dive tip-in. */
   private ledgeAndPipe(dt: number): void {
+    const { audio } = this.ctx;
     const p = this.player;
     const v = FEEDBACK.bodyVolume;
-    if (p.hanging && !this.wasHanging) this.body('hand_plant', { volume: v, pitch: 1.05, pitchJitter: 0.08 });
-    if (p.pipeClimbing && !this.wasPiping) this.body('hand_plant', { volume: v * 0.8, pitch: 1.25, pitchJitter: 0.08 });
+
+    // 1. Wall climb: 3 hand/boot slaps across climbProgress 0..1.
+    if (p.climbing && p.alive) {
+      const step = Math.min(MOVE.climbSteps - 1, Math.floor(p.climbProgress * MOVE.climbSteps));
+      if (step !== this.climbStep) {
+        this.climbStep = step;
+        this.body('parkour_wall_climb', { volume: v, pitch: 0.96 + step * 0.05, pitchJitter: 0.06 });
+      }
+    } else {
+      this.climbStep = -1;
+    }
+
+    // 2. Wall cling slide: seamless friction loop following downward slide speed.
+    if (p.clinging && p.alive) {
+      const sp = clamp((-p.velocity.y - MOVE.clingSlideStart) / Math.max(0.1, MOVE.clingSlideMax - MOVE.clingSlideStart), 0, 1);
+      const vol = 0.72 + 0.28 * sp;
+      const pitch = 0.92 + 0.2 * sp;
+      if (!this.clingLoop || !this.clingLoop.alive) {
+        this.clingLoop = audio.startLoop('parkour_wall_cling_loop', { fadeIn: 0.05, volume: vol, pitch });
+        this.clingVol = vol;
+        this.clingPitch = pitch;
+      } else {
+        if (Math.abs(vol - this.clingVol) > 0.01) {
+          this.clingVol = vol;
+          this.clingLoop.setVolume(vol, 0.05);
+        }
+        if (Math.abs(pitch - this.clingPitch) > 0.008) {
+          this.clingPitch = pitch;
+          this.clingLoop.setPitch(pitch, 0.05);
+        }
+      }
+    } else if (this.clingLoop) {
+      this.clingLoop.stop(0.08);
+      this.clingLoop = null;
+      this.clingVol = this.clingPitch = -1;
+    }
+
+    // 3. Ledge grab, shimmy, peek up/duck, and plain release.
+    if (p.hanging && !this.wasHanging) this.body('parkour_ledge_grab', { volume: v, pitchJitter: 0.05 });
+    if (this.wasHanging && !p.hanging && p.alive && !p.mantling && !p.dashing && !p.dropAssassinating && !this.jumpedFrame) {
+      this.body('parkour_ledge_release', { volume: v, pitchJitter: 0.06 });
+    }
     this.shimmyDist = p.hanging ? this.shimmyDist + Math.abs(p.hangShimmy) * dt : 0;
     if (this.shimmyDist > 0.55) {
       this.shimmyDist = 0;
-      this.body('boot_scuff', { volume: v * 0.5, pitch: 1.2, pitchJitter: 0.1 });
+      this.body('parkour_ledge_shimmy', { volume: v, pitchJitter: 0.08 });
+    }
+    if (p.hanging && p.alive) {
+      if (!this.wasPeeking && p.peekAmount > 0.35) {
+        this.wasPeeking = true;
+        this.body('parkour_ledge_peek', { volume: v, pitch: 1.06, pitchJitter: 0.05 });
+      } else if (this.wasPeeking && p.peekAmount < 0.25) {
+        this.wasPeeking = false;
+        this.body('parkour_ledge_peek', { volume: v * 0.85, pitch: 0.86, pitchJitter: 0.05 });
+      }
+    } else {
+      this.wasPeeking = false;
+    }
+
+    // 4. Pipe/column grab, climb pulls, orbit shifts, and downward slide loop + stop.
+    if (p.pipeClimbing && !this.wasPiping) {
+      this.body('parkour_pipe_grab', { volume: v, pitchJitter: 0.05 });
+      this.lastPipeNx = p.pipeNormal.x;
+      this.lastPipeNz = p.pipeNormal.z;
+      this.pipeOrbitRad = 0;
+    } else if (p.pipeClimbing) {
+      const nx = p.pipeNormal.x;
+      const nz = p.pipeNormal.z;
+      const dAng = Math.abs(Math.atan2(this.lastPipeNx * nz - this.lastPipeNz * nx, this.lastPipeNx * nx + this.lastPipeNz * nz));
+      this.lastPipeNx = nx;
+      this.lastPipeNz = nz;
+      if (Math.abs(p.pipeVy) < 0.5) {
+        this.pipeOrbitRad += dAng;
+        if (this.pipeOrbitRad > 1.25) {
+          this.pipeOrbitRad = 0;
+          this.body('parkour_pipe_climb', { volume: v * 0.65, pitch: 0.94, pitchJitter: 0.08 });
+        }
+      } else {
+        this.pipeOrbitRad = 0;
+      }
+    } else {
+      this.pipeOrbitRad = 0;
     }
     this.pipeDist = p.pipeClimbing && p.pipeVy > 0 ? this.pipeDist + p.pipeVy * dt : 0;
     if (this.pipeDist > 0.55) {
       this.pipeDist = 0;
-      this.body('boot_scuff', { volume: v * 0.6, pitch: 1.3, pitchJitter: 0.1 });
+      this.body('parkour_pipe_climb', { volume: v, pitchJitter: 0.08 });
     }
-    const fast = p.pipeClimbing && p.pipeVy < -MOVE.pipeSlideSpeed - 1;
-    if (fast && !this.wasFastSlide) this.body('gear_rustle', { volume: v, pitch: 1.1, pitchJitter: 0.1 });
-    // Kit rattling as the body tips into an air assassination's dive.
-    if (p.dropAssassinating && !this.wasDropping) this.body('gear_rustle', { volume: v, pitch: 0.95, pitchJitter: 0.1 });
+    const pipeSliding = p.pipeClimbing && p.pipeVy < -0.5 && p.alive;
+    if (pipeSliding) {
+      this.pipeSlideTime += dt;
+      const sp = clamp((-p.pipeVy - MOVE.pipeSlideSpeed) / Math.max(0.1, MOVE.pipeFastSlide - MOVE.pipeSlideSpeed), 0, 1);
+      const vol = 0.58 + 0.42 * sp;
+      const pitch = 0.84 + 0.4 * sp;
+      if (!this.pipeSlideLoop || !this.pipeSlideLoop.alive) {
+        this.pipeSlideLoop = audio.startLoop('parkour_pipe_slide_loop', { fadeIn: 0.04, volume: vol, pitch });
+        this.pipeSlideVol = vol;
+        this.pipeSlidePitch = pitch;
+      } else {
+        if (Math.abs(vol - this.pipeSlideVol) > 0.01) {
+          this.pipeSlideVol = vol;
+          this.pipeSlideLoop.setVolume(vol, 0.04);
+        }
+        if (Math.abs(pitch - this.pipeSlidePitch) > 0.008) {
+          this.pipeSlidePitch = pitch;
+          this.pipeSlideLoop.setPitch(pitch, 0.04);
+        }
+      }
+    } else {
+      if (this.pipeSlideLoop) {
+        this.pipeSlideLoop.stop(0.06);
+        this.pipeSlideLoop = null;
+        this.pipeSlideVol = this.pipeSlidePitch = -1;
+      }
+      if (this.wasPipeSliding && this.pipeSlideTime >= 0.08 && p.alive && !p.dashing && !this.jumpedFrame) {
+        audio.play('parkour_pipe_slide_stop', { volume: 1, pitchJitter: 0.05 });
+      }
+      this.pipeSlideTime = 0;
+    }
+
+    // 5. Air assassination dive tip-in.
+    if (p.dropAssassinating && !this.wasDropping) {
+      audio.play('parkour_drop_dive', { volume: 1, pitchJitter: 0.05 });
+    }
+
     this.wasDropping = p.dropAssassinating;
     this.wasHanging = p.hanging;
     this.wasPiping = p.pipeClimbing;
-    this.wasFastSlide = fast;
+    this.wasPipeSliding = pipeSliding;
+    this.jumpedFrame = false;
+  }
+
+  /** Stops every continuous movement loop owned by MovementFeedback (death, menu, gameover, reset). */
+  private stopLoops(): void {
+    if (this.jetLoop) {
+      this.jetLoop.stop(0.1);
+      this.jetLoop = null;
+    }
+    if (this.clingLoop) {
+      this.clingLoop.stop(0.08);
+      this.clingLoop = null;
+      this.clingVol = this.clingPitch = -1;
+    }
+    if (this.pipeSlideLoop) {
+      this.pipeSlideLoop.stop(0.06);
+      this.pipeSlideLoop = null;
+      this.pipeSlideVol = this.pipeSlidePitch = -1;
+    }
   }
 
   /** Dust under a slide and sparks along a wall, spaced by distance so they stay even at any speed. */
@@ -386,24 +541,19 @@ export class MovementFeedback {
   }
 
   /**
-   * An air assassination's finisher. The blade: a heavy wet hit and a puff of dust, the blood is the body's own. The grab and
-   * slam: the deep thud of a body driven into the floor, the hand on it, a ring of dust, chips and a crack. The damage was the
-   * Player's; this is what is seen and heard.
+   * An air assassination's finisher. The blade: a violent downward plunge and a puff of dust, the blood is the body's own.
+   * The grab and slam: a body driven into the floor, a ring of dust, chips and a crack. The damage was the Player's; this
+   * is what is seen and heard.
    */
   private dropKill(kind: 'blade' | 'slam', at: THREE.Vector3): void {
     const { audio, fx, render } = this.ctx;
     if (kind === 'blade') {
-      audio.play('sword_hit2', { position: at, volume: 1, pitch: 0.82, pitchJitter: 0.04 });
-      audio.play('wet_squelch', { position: at, volume: 0.9, pitch: 0.85, pitchJitter: 0.08 });
-      audio.play('land_hard', { volume: 0.6, pitch: 0.9, pitchJitter: 0.05 });
-      this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 0.9, delay: 0.04 });
+      audio.play('parkour_drop_blade', { position: at, volume: 1, pitchJitter: 0.04 });
       fx.dust(at, UP, 0.8);
       render.post.chromatic(0.3, 0.16);
       return;
     }
-    audio.play('slam_impact', { position: at, volume: 1, pitch: 0.78 });
-    audio.play('land_hard', { volume: 1, pitch: 0.62 });
-    this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.72, delay: 0.03 });
+    audio.play('parkour_drop_slam', { position: at, volume: 1, pitchJitter: 0.04 });
     const [ring, count, scale] = DROP_RING;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
@@ -469,10 +619,14 @@ export class MovementFeedback {
 
   reset(): void {
     this.silenceSlide();
+    this.stopLoops();
     this.lastStride = Math.floor(this.player.stridePhase);
     this.wasGrounded = true;
-    this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPiping = this.wasFastSlide = this.wasDropping = false;
-    this.shimmyDist = this.pipeDist = 0;
+    this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPeeking = this.wasPiping = this.wasPipeSliding = this.wasDropping = false;
+    this.jumpedFrame = false;
+    this.climbStep = -1;
+    this.shimmyDist = this.pipeDist = this.pipeOrbitRad = this.pipeSlideTime = 0;
+    this.lastPipeNx = this.lastPipeNz = 0;
     for (const g of this.gibs) g.until = -1;
   }
 }

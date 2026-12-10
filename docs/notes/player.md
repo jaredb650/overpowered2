@@ -289,8 +289,9 @@ ledge) it always was. On a pipe Crouch stays the fireman's slide.
   height runs out, capped at `dropKillHoming` (18 m/s). The body moves and collides as any fall (no tunnelling); a wall brushed on
   the way is slid along, never run, climbed, hung from or climbed as a pipe. The weapon in hand at the start picks the finisher:
   a melee weapon (`isMelee`: sword, knife, crowbar, shovel, baton) is the blade plunge, anything else the grab-and-slam. The hands
-  are off the gun through the dive (`occupy` 0.15 s refreshed each tick). Space does nothing in it. It sends `player:slamstart`,
-  so it has the slam's whoosh and fall whistle, and `gear_rustle` on the way in.
+  are off the gun through the dive (`occupy` 0.15 s refreshed each tick). Space does nothing in it. It sends `player:slamstart`
+  for the fall whistle (`slam_fall_loop`, cleared on `player:dropkill` as well as landing), while `MovementFeedback` plays
+  `parkour_drop_dive` on entry instead of `slam_start` / `gear_rustle`.
 - **Ways out.** Shift dashes out at any moment, hands back at once. He dies first (a teammate, a burn) or he is gone: the dive
   ends and the body falls on as air, nothing hit, no lock. Landing on the floor more than `dropKillImpactRadius` (2 m) across or
   `dropKillImpactHeight` (2.2 m) up or down from him is the plain landing it was. 1.6 s (`dropKillMaxTime`) gives up. Death, a
@@ -299,16 +300,25 @@ ledge) it always was. On a pipe Crouch stays the fireman's slide.
   floor within 2 m of him: all velocity stops and he takes `bossHit(isBoss, 9999)` to the head, `headshotMult` 1 (so a boss takes
   900, never 1800), armour-piercing, through `ctx.enemies.applyDamage` (a co-op guest's goes to the host as a claim). Blade:
   `source: 'air_assassinate_blade'`, `slash` for sword and knife, `melee` for the clubs, force 260 down and a touch forward,
-  `sword_hit2`, `wet_squelch`, a quieter `land_hard`, `hand_plant`, a puff of dust. Slam: `source: 'air_assassinate_slam'`, `crush`
-  straight down at force 480, `slam_impact` low, `land_hard` at 0.62, `hand_plant`, a ring of dust, chips, a 3.6 m `crack` decal,
-  a ragdoll push; and every other man within `dropKillShockRadius` (3.8 m) of him takes 40 falling to 25 at the rim, pushed out
-  at 220. Hit-stop `dropKillHitStop` 0.065 s through `ctx.time.hitStop`, which does nothing in co-op. `player:dropkill` carries
-  `kind`, `position`, `fall` and `targetUid`; the camera takes a thump (trauma 0.55 / 0.85, a dip, an FOV punch).
+  `parkour_drop_blade`, a puff of dust. Slam: `source: 'air_assassinate_slam'`, `crush` straight down at force 480,
+  `parkour_drop_slam`, a ring of dust, chips, a 3.6 m `crack` decal, a ragdoll push; and every other man within
+  `dropKillShockRadius` (3.8 m) of him takes 40 falling to 25 at the rim, pushed out at 220. Hit-stop `dropKillHitStop` 0.065 s
+  through `ctx.time.hitStop`, which does nothing in co-op. `player:dropkill` carries `kind`, `position`, `fall` and `targetUid`;
+  the camera takes a thump (trauma 0.55 / 0.85, a dip, an FOV punch).
 - **After.** `dropKillRecover` 0.28 s on the floor in the big slam's recovery state (no moving, jumping or shooting, the eye down to
   `dropKillEye` 1.05 m for its first two thirds), from any height: a drop kill from over 6 m never gets the big slam's 0.5 s. Shift
   gets up at once. The double jump comes back and `sprung` is set, so the kick gives back its free air kick.
 - **Co-op.** The host's claim check classes the two sources as `other` (cap 20000, so a 9999 is not cut) and applies `bossHit`
   itself; `net/world/credit.ts` counts them as player-made. The pose during the dive is `airborne`; no new `MOVES` entry.
+- **Sounds (`feedback.ts`, `public/audio/sfx/parkour/`).** Every new parkour move plays its own first-person foley instead of
+  borrowed generic synths (`docs/notes/audio.md`, "Parkour sounds"): wall climb pulls (`parkour_wall_climb`, 3 rotating takes),
+  wall cling friction loop (`parkour_wall_cling_loop`), ledge grab (`parkour_ledge_grab`), shimmy (`parkour_ledge_shimmy`, 3
+  takes), peek up/duck (`parkour_ledge_peek`), plain release (`parkour_ledge_release`), ledge leaps (`parkour_ledge_leap`, tagged
+  via `player:jumped` `ledge`), pipe grab (`parkour_pipe_grab`), pipe climb/orbit (`parkour_pipe_climb`, 3 takes), pipe slide
+  friction loop and stop (`parkour_pipe_slide_loop`, `parkour_pipe_slide_stop`), pipe kick-off (`parkour_pipe_kickoff`, tagged via
+  `player:jumped` `pipe`), springboard (`parkour_springboard`), dive (`parkour_drop_dive`), and both finishers
+  (`parkour_drop_blade`, `parkour_drop_slam`). Both friction loops stop on move end, death, `game:state` (`menu`/`gameover`), and
+  `reset()`.
 
 **Walls.** Two bugs here cost more than any tuning, and both showed up as "stuck on things":
 
