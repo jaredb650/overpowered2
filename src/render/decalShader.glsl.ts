@@ -100,8 +100,21 @@ vec3 opDetailGrad(vec2 m, vec2 dmx, vec2 dmy) {
 export const DECAL_FRAG_MAIN = /* glsl */ `
 float opKind = mod(floor(vOpDecal.z), 8.0);
 float opZ = opProj.y / (texelFetch(opDepth, ivec2(gl_FragCoord.xy), 0).r * 2.0 - 1.0 + opProj.x);
-// A blast's mark is metres across and lies over ground that is not quite flat: it takes more of a step before it stops.
-if (abs(opZ - vViewPosition.z) > 0.03 + vViewPosition.z * 0.0025 + (opKind > 5.5 ? vOpSize.x * 0.012 : 0.0)) discard;
+// Compare perpendicular distance from the decal plane to the opaque surface rather than raw view-ray Z delta:
+// a floor decal offset by a few millimetres keeps a constant plane distance at every camera height and distance,
+// so floor blood stays put at shallow angles, while crouching, and across medium-to-far range.
+vec3 opN = normalize(vNormal);
+float opDz = vViewPosition.z - opZ;
+float opCos = max(dot(vViewPosition, opN) / max(vViewPosition.z, 1e-4), 0.02);
+float opPlaneD = opDz * opCos;
+// Large individual stains and blast marks span metres over slightly uneven ground/terrain;
+// floor map tiles (kinds 4 and 5) are 15.9 m wide and keep zero size allowance so they still clip cleanly at steps/ledges.
+float opSizeTol = opKind > 5.5
+  ? vOpSize.x * 0.012
+  : (opKind > 0.5 && opKind < 3.5 ? min(max(vOpSize.x, vOpSize.y), 3.0) * 0.012 : 0.0);
+float opFrontTol = 0.03 + vViewPosition.z * 0.0005 + (opKind > 5.5 ? vOpSize.x * 0.006 : 0.0);
+float opBackTol = 0.04 + vViewPosition.z * 0.0008 + opSizeTol;
+if (opPlaneD > opFrontTol || -opPlaneD > opBackTol || opDz > 0.15 + vViewPosition.z * 0.04) discard;
 vec2 opP = vOpUv;
 float opAge = max(opWorldTime - vOpDecal.y, 0.0);
 float opSeed = fract(vOpDecal.z);
@@ -190,20 +203,30 @@ if (opKind > 5.5) {
   opA = vec4(col, clamp(cover * 0.92, 0.0, 0.94));
 } else if (opKind > 3.5) {
   // A floor tile: every stain that dried on this floor, as one outline field. Drawn dry, under the fresh ones.
-  float field = texture2D(opBloodMap, vOpRect.xy + opP * vOpRect.zw).r;
+  vec2 uvB = vOpRect.xy + opP * vOpRect.zw;
+  vec2 bTexSz = vec2(textureSize(opBloodMap, 0));
+  vec2 bDx = dFdx(uvB) * bTexSz;
+  vec2 bDy = dFdy(uvB) * bTexSz;
+  float bLx = length(bDx);
+  float bLy = length(bDy);
+  float bMipPx = max(min(bLx, bLy), max(bLx, bLy) * 0.125);
+  float bFar = smoothstep(0.8, 2.8, max(0.0, log2(max(bMipPx, 1.0))));
+  float field = texture2D(opBloodMap, uvB).r;
   float aa = max(fwidth(field) * 0.75, 0.003);
   vec2 m = opP * vOpSize * 5.0;
   vec2 dmx = dFdx(m);
   vec2 dmy = dFdy(m);
-  if (field + 0.5 * aa <= 0.45) discard;
+  if (field + 0.5 * aa <= 0.45 && (bFar <= 0.0 || field <= 0.04)) discard;
   vec2 mFw = abs(dmx) + abs(dmy);
   float near = 1.0 - smoothstep(0.08, 0.3, max(mFw.x, mFw.y));
   vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
   float th = 0.5 + (det.g - 0.5) * 0.1 * near;
-  float cover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
+  float hardCover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
+  float softCover = smoothstep(0.04, 0.68, field);
+  float cover = mix(hardCover, softCover, bFar);
   if (cover < 0.004) discard;
-  opThick = 0.3 + 0.45 * smoothstep(0.55, 0.95, field);
-  opRim = 1.0 - smoothstep(0.0, 0.2, field - th);
+  opThick = mix(0.3 + 0.45 * smoothstep(0.55, 0.95, field), 0.45 + 0.3 * smoothstep(0.2, 0.85, field), bFar);
+  opRim = mix(1.0 - smoothstep(0.0, 0.2, field - th), 0.35, bFar);
   opCrack = det.r * near;
   opA = vec4(1.0, 1.0, 1.0, cover * 0.94);
 } else if (opBlood) {
@@ -318,16 +341,24 @@ if (opKind > 5.5) {
     float alpha = cover * mix(opDeathPool ? 0.84 : 0.52, 0.996, opPourEdge);
     opA = vec4(1.0, 1.0, 1.0, alpha);
   } else {
+    vec2 opCellDx = dFdx(vOpUv);
+    vec2 opCellDy = dFdy(vOpUv);
+    float opCLx = length(opCellDx);
+    float opCLy = length(opCellDy);
+    float opCellStep = max(min(opCLx, opCLy), max(opCLx, opCLy) * 0.125);
+    // Growing pools (Flag.Grow) use a low-gain smooth field (gain = 1.5) that spreads from the centre; keep their exact threshold.
+    float opFar = opKind > 2.5 ? 0.0 : smoothstep(0.025, 0.14, opCellStep);
     vec2 q = opP * 2.0 - 1.0;
-    // No two stains quite match: each is pulled a little out of shape its own way.
+    // No two stains quite match: each is pulled a little out of shape its own way (tamed at distance to avoid shimmer).
     q += vec2(
       sin(q.y * 7.0 + seed) + 0.5 * sin(q.y * 17.0 - seed * 1.7),
       sin(q.x * 8.0 - seed * 0.7) + 0.5 * sin(q.x * 19.0 + seed * 1.3)
-    ) * 0.012;
+    ) * (0.012 * (1.0 - opFar * 0.85));
     opP = q * 0.5 + 0.5;
     vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
-    vec2 uvADx = dFdx(uvA);
-    vec2 uvADy = dFdy(uvA);
+    // Cap max mip footprint within the cell so tiny distant drops never bleed from neighbouring atlas cells.
+    vec2 uvADx = opCellDx * min(1.0, 0.22 / max(opCLx, 1e-5)) * vOpRect.zw;
+    vec2 uvADy = opCellDy * min(1.0, 0.22 / max(opCLy, 1e-5)) * vOpRect.zw;
     if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
     vec4 a = textureGrad(opDecalA, uvA, uvADx, uvADy);
     float field = a.a;
@@ -335,15 +366,22 @@ if (opKind > 5.5) {
     float th = 0.32 + 0.4 * fract(vOpDecal.x);
     // A pool spreads from where it started to its outline, fast and then slowly, and keeps creeping.
     if (opKind > 2.5) th = mix(0.97, th, 1.0 - exp(-opAge * 0.55)) - min(opAge * 0.0006, 0.03);
-    if (near <= 0.0 && field + 0.5 * aa <= th && a.g * 0.42 < 0.004) discard;
+    float softLo = max(0.04, th - 0.46);
+    float softHi = max(softLo + 0.14, min(th + 0.18, 0.98));
+    if (near <= 0.0 && field + 0.5 * aa <= th && (opFar <= 0.0 || field <= softLo) && a.g * 0.42 < 0.004) discard;
     // Detail at real size, whatever the stain's: one tile is 20 cm.
     vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
     // The floor's grain breaks the outline.
     th += (det.g - 0.5) * 0.09 * near;
-    float cover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
+    float hardCover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
+    float softCover = smoothstep(softLo, softHi, field);
+    float cover = mix(hardCover, softCover, opFar);
     float inside = field - th;
     float lipW = vOpDecal.w;
-    opThick = max(a.r * smoothstep(0.0, lipW * 1.6, inside), 0.04) * cover;
+    float nearThick = max(a.r * smoothstep(0.0, lipW * 1.6, inside), 0.04) * cover;
+    // Recover true un-diluted thickness from mip-averaged (a.r / field) so distant blood keeps consistent hue and drying time.
+    float farThick = clamp(a.r / max(field, 0.08), 0.08, 1.0) * smoothstep(0.0, 0.08, cover);
+    opThick = mix(nearThick, farThick, opFar);
     // The mist round it: specks at real size, more of them where the haze is dense, a faint film far away.
     float haze = a.g * (1.0 - cover);
     float speck = near > 0.0 ? smoothstep(-0.05, 0.08, det.b - (1.0 - haze * 0.92)) : 0.0;
@@ -351,8 +389,8 @@ if (opKind > 5.5) {
     float alpha = max(cover * mix(0.8, 0.985, smoothstep(0.0, 0.5, opThick)), hazeA);
     if (alpha < 0.004) discard;
     opThick = max(opThick, 0.1 * step(cover, 0.5));
-    opLip = cover * (1.0 - smoothstep(0.0, lipW, inside));
-    opRim = cover * (1.0 - smoothstep(0.0, min(lipW * 5.0, 0.45), inside));
+    opLip = cover * (1.0 - smoothstep(0.0, lipW, inside)) * (1.0 - opFar);
+    opRim = cover * mix(1.0 - smoothstep(0.0, min(lipW * 5.0, 0.45), inside), 0.35, opFar);
     opCrack = det.r * near;
     if (opLip > 0.0) {
       vec2 n2 = (textureGrad(opDecalS, uvA, uvADx, uvADy).xy * 2.0 - 1.0) / vOpSize;

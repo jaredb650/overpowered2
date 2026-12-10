@@ -255,6 +255,13 @@ describe('the decal sheet baked again at another size (a quality change)', () =>
     expect(shader.fragmentShader).toContain('opPourEdge');
     expect(shader.fragmentShader).toContain('opPourSheen');
     expect(shader.fragmentShader).toContain('opPourSpec');
+    expect(shader.fragmentShader).toContain('opPlaneD');
+    expect(shader.fragmentShader).toContain('opFrontTol');
+    expect(shader.fragmentShader).toContain('opBackTol');
+    expect(shader.fragmentShader).toContain('opFar');
+    expect(shader.fragmentShader).toContain('bFar');
+    expect(shader.fragmentShader).toContain('softCover');
+    expect(shader.fragmentShader).toContain('farThick');
   });
 });
 
