@@ -298,7 +298,7 @@ describe('the stab', () => {
     r.run(0.4, FPS);
     expect(bat).toHaveBeenCalled();
     expect(r.record.sounds).toContain('grenade_punt');
-    expect(r.record.sounds).not.toContain('kick_hit');
+    expect(r.record.sounds).toContain('kick_hit');
     bat.mockRestore();
   });
 

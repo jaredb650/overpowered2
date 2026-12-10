@@ -1012,23 +1012,36 @@ export class Defense {
   private panel(): void {
     const host = document.querySelector('.lab-panel');
     if (!host || host.querySelector('.lab-defense')) return;
-    const section = document.createElement('div');
-    section.className = 'lab-defense';
-    const h = document.createElement('h2');
-    h.textContent = 'DEFENSE';
-    const row = document.createElement('div');
-    row.className = 'lab-row';
+    const section = document.createElement('details');
+    section.className = 'lab-sec lab-defense';
+    const summary = document.createElement('summary');
+    summary.className = 'lab-sec-head';
+    const chev = document.createElement('span');
+    chev.className = 'lab-chev';
+    chev.textContent = '▸';
+    chev.setAttribute('aria-hidden', 'true');
+    const title = document.createElement('span');
+    title.className = 'lab-sec-title';
+    title.textContent = 'DEFENSE';
+    const badge = document.createElement('span');
+    badge.className = 'lab-badge';
+    summary.append(chev, title, badge);
+    const body = document.createElement('div');
+    body.className = 'lab-sec-body';
+    const grid = document.createElement('div');
+    grid.className = 'lab-grid wide';
     const button = (label: string, run: () => void): void => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
       b.addEventListener('click', run);
-      row.appendChild(b);
+      grid.appendChild(b);
     };
     button('+1000 credits', () => this.earn(1000));
     button('Skip break', () => this.skipBreak());
     for (const id of SHOP_ORDER) button(`Hit ${SHOPS[id].name} 500`, () => this.damageShop(id, 500));
-    section.append(h, row);
+    body.appendChild(grid);
+    section.append(summary, body);
     for (const type of ['mousedown', 'wheel', 'keydown'] as const) section.addEventListener(type, e => e.stopPropagation());
     host.insertBefore(section, host.querySelector('.lab-keys'));
   }

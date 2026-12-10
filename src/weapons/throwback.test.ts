@@ -781,3 +781,34 @@ describe('Grenade bounce clink and punt audio', () => {
   });
 });
 
+
+describe('A batted grenade keeps its old impact sound under grenade_punt (owner)', () => {
+  const spawn = (r: Awaited<ReturnType<typeof makeRange>>, at = new THREE.Vector3(0, 1.3, -1.6)) =>
+    r.combat.spawnProjectile({
+      origin: at, velocity: new THREE.Vector3(), kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', fuse: 3,
+      explosion: { radius: 5, damage: 80, kind: 'grenade' },
+    });
+
+  it('a kick bat plays kick_hit and grenade_punt', async () => {
+    const r = await makeRange();
+    r.player.eye.y = 1.65;
+    spawn(r);
+    r.tap('melee');
+    r.run(0.45);
+    expect(r.record.sounds).toContain('grenade_punt');
+    expect(r.record.sounds).toContain('kick_hit');
+  });
+
+  it('a melee swing bat plays metal_clang and grenade_punt', async () => {
+    const r = await makeRange();
+    r.player.eye.y = 1.65;
+    r.weapons.give('sword');
+    r.weapons.switchTo('sword');
+    r.run(0.5);
+    spawn(r);
+    r.tap('fire');
+    r.run(0.6);
+    expect(r.record.sounds).toContain('grenade_punt');
+    expect(r.record.sounds).toContain('metal_clang');
+  });
+});

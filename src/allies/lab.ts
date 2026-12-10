@@ -124,14 +124,27 @@ export class AllyLab {
   private panel(): void {
     const host = document.querySelector('.lab-panel');
     if (!host || host.querySelector('.lab-allies')) return;
-    const section = document.createElement('div');
-    section.className = 'lab-allies';
-    const h = document.createElement('h2');
-    h.textContent = 'ALLIES';
+    const section = document.createElement('details');
+    section.className = 'lab-sec lab-allies';
+    const summary = document.createElement('summary');
+    summary.className = 'lab-sec-head';
+    const chev = document.createElement('span');
+    chev.className = 'lab-chev';
+    chev.textContent = '▸';
+    chev.setAttribute('aria-hidden', 'true');
+    const title = document.createElement('span');
+    title.className = 'lab-sec-title';
+    title.textContent = 'ALLIES';
+    const badge = document.createElement('span');
+    badge.className = 'lab-badge';
+    badge.textContent = String(ALLY_ORDER.length);
+    summary.append(chev, title, badge);
+    const body = document.createElement('div');
+    body.className = 'lab-sec-body';
     const row = (): HTMLDivElement => {
       const r = document.createElement('div');
       r.className = 'lab-row';
-      section.appendChild(r);
+      body.appendChild(r);
       return r;
     };
     const button = (parent: HTMLElement, label: string, run: () => void): void => {
@@ -141,19 +154,21 @@ export class AllyLab {
       b.addEventListener('click', run);
       parent.appendChild(b);
     };
-    section.appendChild(h);
     const top = row();
     button(top, 'Squad of 6 ahead', () => this.squad(6));
     button(top, 'Squad of 8', () => this.squad(8));
     button(top, 'Enemy squad 32 m', () => this.foes(5));
     const grid = document.createElement('div');
     grid.className = 'lab-grid';
+    grid.style.marginTop = '4px';
     for (const t of ALLY_ORDER) button(grid, ALLY_TYPES[t].label.split(' ')[0]!, () => this.spawn(t));
-    section.appendChild(grid);
+    body.appendChild(grid);
     const more = row();
+    more.style.marginTop = '4px';
     button(more, 'Breach at crosshair', () => this.breachAtCrosshair());
     button(more, 'Down nearest', () => this.downNearest());
     button(more, 'Clear allies', () => this.clear());
+    section.append(summary, body);
     for (const type of ['mousedown', 'wheel', 'keydown'] as const) section.addEventListener(type, e => e.stopPropagation());
     host.insertBefore(section, host.querySelector('.lab-keys'));
   }

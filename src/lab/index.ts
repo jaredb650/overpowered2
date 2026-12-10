@@ -211,6 +211,7 @@ export class Lab {
   /** Every weapon in play, straight into the set: `give` would raise an unlock banner for each one, on every boot. */
   giveAll(): void {
     for (const id of WEAPON_ORDER) if (inPlay(id)) (this.ctx.weapons.owned as Set<WeaponId>).add(id);
+    this.panel?.syncWeapons(this.ctx.weapons.current, this.ctx.weapons.owned);
   }
 
   /** Adds credits to the active shop or defense wallet (or dogfight carrier) and refreshes any open shop menu. */
@@ -258,6 +259,7 @@ export class Lab {
     const { weapons } = this.ctx;
     (weapons.owned as Set<WeaponId>).add(id);
     weapons.switchTo(id);
+    this.panel?.syncWeapons(weapons.current, weapons.owned);
   }
 
   /**
@@ -357,6 +359,7 @@ export class Lab {
     const { input } = this.ctx;
     if (open) {
       this.armed = true;
+      this.statusClock = 0;
       if (this.game.state === 'playing') this.tookMouse = true;
       input.releaseLock();
     } else {
@@ -451,8 +454,9 @@ export class Lab {
     if (this.statusClock > 0) return;
     this.statusClock = STATUS_REFRESH;
     // A restart or the shop changes them too.
+    this.panel.syncWeapons(this.ctx.weapons.current, this.ctx.weapons.owned);
     this.panel.syncMods(this.modHands.mods, this.modHands.fitted);
-    this.panel.syncImplants(this.loadout.owned, this.loadout.fitted);
+    this.panel.syncImplants(this.loadout.owned, this.loadout.fitted, this.loadout.tiers);
     this.panel.syncChips(this.chips.owned, this.chips.fitted, this.chips.slots);
     this.panel.syncShop(this.ctx.contracts?.wallet?.wavesUnlocked ?? false);
     const { enemies, time } = this.ctx;

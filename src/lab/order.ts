@@ -18,3 +18,24 @@ export function byLabel<T>(items: readonly T[], label: (item: T) => string | rea
   });
   return keyed.map(x => x.item);
 }
+
+/** Groups an already-ordered list into contiguous runs with the same key, preserving order. */
+export function groupRuns<T, K>(items: readonly T[], key: (item: T) => K): { key: K; items: T[] }[] {
+  const out: { key: K; items: T[] }[] = [];
+  for (const item of items) {
+    const k = key(item);
+    const last = out[out.length - 1];
+    if (last && last.key === k) last.items.push(item);
+    else out.push({ key: k, items: [item] });
+  }
+  return out;
+}
+
+/** True when every whitespace-separated word of `query` appears in `haystack` (case-insensitive). */
+export function matchesFilter(haystack: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const h = haystack.toLowerCase();
+  for (const part of q.split(/\s+/)) if (!h.includes(part)) return false;
+  return true;
+}

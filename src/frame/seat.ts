@@ -1750,6 +1750,7 @@ export class Frame {
       const ahead = _at.clone().addScaledVector(_v, 3.2);
       const punted = this.ctx.combat.puntEnemyGrenades?.(ahead, FRAME.backhand.reach + 1.5, w.feet, 40) ?? 0;
       if (punted > 0) {
+        audio.play('metal_clang', { pitch: 1.15, volume: 0.9 });
         this.ctx.hud.callout?.('GRENADE PUNTED');
       }
       world.objects?.damageExplosivesInRadius?.(ahead, FRAME.backhand.reach, 110, 'frame_backhand');
