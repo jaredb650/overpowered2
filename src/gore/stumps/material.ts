@@ -25,6 +25,11 @@ export interface StumpLook {
    * through it. The head and neck stumps are cut across the grain and keep the plain look.
    */
   limb?: boolean;
+  /**
+   * A stump whose vertices move (the head canyon's soft halves, headCanyon.ts): the grain, folds and pitting are drawn
+   * from an `aRest` attribute, the vertices' places as built, so they do not swim over it.
+   */
+  rest?: boolean;
 }
 
 export type StumpPatch = <T extends THREE.MeshStandardMaterial>(m: T) => T;
@@ -35,6 +40,7 @@ export interface StumpMaterialMeta {
   look: 'fresh' | 'dead';
   charred: boolean;
   limb: boolean;
+  rest: boolean;
   patch?: StumpPatch;
 }
 
@@ -177,7 +183,7 @@ export function stumpMaterialInfo(material: THREE.Material): StumpMaterialMeta |
 registerCharredResolver(material => {
   const meta = materialMeta.get(material);
   if (!meta || meta.charred) return null;
-  return stumpMaterial({ neck: meta.neck, head: meta.head, look: meta.look, charred: true, limb: meta.limb }, meta.patch);
+  return stumpMaterial({ neck: meta.neck, head: meta.head, look: meta.look, charred: true, limb: meta.limb, rest: meta.rest }, meta.patch);
 });
 
 /**
@@ -191,7 +197,8 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   const dead = look.look === 'dead' ? 1 : 0;
   const charred = look.charred ? 1 : 0;
   const limb = look.limb ? 1 : 0;
-  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${charred}|${limb}`;
+  const rest = look.rest === true;
+  const key = `${neck.getHexString()}|${head.getHexString()}|${dead}|${charred}|${limb}|${rest ? 1 : 0}`;
   let bucket = unpatchedCache;
   if (patch) {
     let foundBucket = patchedCaches.get(patch);
@@ -217,8 +224,8 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStumpTis = aTis;\nvStumpCoat = aCoat;\nvStumpAt = position;');
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}${rest ? 'attribute vec3 aRest;\n' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStumpTis = aTis;\nvStumpCoat = aCoat;\nvStumpAt = ${rest ? 'aRest' : 'position'};`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}`)
@@ -228,9 +235,9 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${FRAG_COAT}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${FRAG_GLOW}`);
   };
-  m.customProgramCacheKey = () => 'op2-stump';
+  m.customProgramCacheKey = () => (rest ? 'op2-stump-rest' : 'op2-stump');
   const out = patch ? (patch(m) ?? m) : m;
-  materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), limb: Boolean(look.limb), patch });
+  materialMeta.set(out, { neck, head, look: look.look ?? 'fresh', charred: Boolean(look.charred), limb: Boolean(look.limb), rest, patch });
   bucket.set(key, out);
   return out;
 }

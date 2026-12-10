@@ -22,7 +22,7 @@ export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' 
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
-  | 'boneSpear' | 'spearHand' | 'faceDent'
+  | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
@@ -34,7 +34,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit',
-  'boneSpear', 'spearHand', 'faceDent',
+  'boneSpear', 'spearHand', 'faceDent', 'headChop',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
 /** The katana's twelve, in the registry's order. */
@@ -260,7 +260,7 @@ export interface ExecScene {
   weapons?: readonly WeaponId[];
   /** The wider distances of FRAMING_RANGE_BLADE and up to MAX_LENGTH_BLADE. */
   blade?: boolean;
-  /** A bare-hand scene of several blows: up to MAX_LENGTH_LONG (the bone spear's three). */
+  /** A bare-hand scene of several blows, or with a long aftermath (the head chop): up to MAX_LENGTH_LONG. */
   long?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
   takedown?: boolean;

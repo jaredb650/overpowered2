@@ -2388,3 +2388,65 @@ the split is seen from 1.07 s as they clear. On a Brute or Warden the hands cove
 behind a riot shield stands still for 0.19 s as the scene begins (every katana scene's does: the face thrust 0.22). The kneeling
 body ends soaked red all over, as the disarm's does. He falls forward and to his side more than purely sideways, and ends
 partly behind the player's sheathed katana. Tests: `scenes/katanaYSplit.test.ts`, `gore/ysplit.test.ts`.
+
+## The head chop (`scenes/headChop.ts`, 2026-12-08)
+
+The owner: a vicious karate chop straight down the middle of his head; not a clean slice, a jagged U-shaped canyon burrowed
+from the crown to about the tongue; the two halves banana-peel outward from the jaw, flopping like cloth; blood shoots out,
+brains fall out, he falls over; a steady camera on the action. (An earlier draft by another builder was rejected as "like an
+autopsy saw cut, with stiff hinges"; this one was built from the owner's words alone.) The head is gore's
+(`gore/headCanyon.ts`, docs/notes/gore.md "The head canyon"); the scene file is the hands, the camera and his body.
+
+Bare hands, any weapon but the katana, standing and kneeling men (so cowering and panicked too), every soldier type with
+his head on, Brutes included. 2.28 s (`long`), `smooth`, field of view 60. Framing: 0.55 m standing and kneeling (eye lowered
+0.26 m kneeling). One kill: fatal at 0.54, handed to the ragdoll at 1.40. No slow motion or hit-stop. Single player only.
+
+| t (s) | Player | Him | Gore, sound |
+|---|---|---|---|
+| 0.00 - 0.16 | the left hand takes his collar; the right comes up flat | hands up, head back | `exec_spear_grab`, his line |
+| 0.22 | | | the head is baked, then cut a piece a frame (`canyon.prepare`) |
+| 0.16 - 0.475 | the knife hand goes up, 56 cm over the eye line and out of the top of the picture (only the forearm shows); the eye tilts up with it and rises to his head's height | hauled in, bows a little | |
+| 0.475 - 0.54 | the chop: one stroke from there down to his crown in 0.065 s, 47 cm, hitting at about 13.6 m/s | | `exec_spear_chop1_woosh` |
+| 0.54 | the edge lands on his crown | fatal; arms drop | `canyon.split`: the helmet comes apart in two; impact, `metal_clang`, `exec_chop_break` |
+| 0.54 - 0.66 | down through his head, slowed by it; the player steps 6 cm in | knees give | `canyon.carve` follows the palm; `exec_skull_through`, `bone_snap` |
+| 0.66 - 0.78 | stopped dead in him | | |
+| 0.78 - 0.94 | torn back out, away to the right | | `canyon.open` at 0.80: halves peel, fountain, brain; `flesh_tear`, `exec_spear_face_burst`, `exec_bleed_gush` |
+| 0.94 - 1.40 | | on his knees, head jerking twice (the halves flap) | `flesh_slosh`, `blood_spill` |
+| 1.40 | a 0.76 m step back, the eye going down after him | goes over forward and to his left | |
+| 2.12 / 2.28 | the gun comes up / free | | |
+
+How it is made:
+- **The gore follows the drawn hand, not a clock:** `hooks.frame` takes this frame's palm (`palmOf`) between "on the crown"
+  (`OVER`) and "at the tongue" (`SUNK`), both read off his head, and carves that deep. The hand is the same on any height.
+- **The eye's height is his head's** for the whole scene (`CamKey.level`), so one set of keys chops a man standing, kneeling
+  or taller than the player, and the eye sinks with him, keeping the same look into the canyon. `follow: 0.035`.
+- **The topple** is the kill's own light push down and forward (a push back whips the head over and hides it), a small
+  fling, and in `hooks.killed` two thrusts: chest and head. He lands on his front with the open head toward the player.
+- No new sounds: the knife-hand's, the face dent's and the gore's own.
+
+Measured (`exec-measure` numbers from the sandbox, Trooper standing / kneeling, Brute, step up, wall): one kill, nearest part
+of him to the camera 0.36 to 0.45 m, right wrist at most 21 degrees, left 25, no sleeve end, no player damage, nothing
+through a wall. Needs 0.76 m clear behind the player (`steps`), else it is not offered.
+
+**The chop, second version (owner, 2026-12-10: "raise its hand way higher and bring down more forcefully, it does not feel
+violent enough").** Measured in view space (what the picture shows; `armCheck` at 240 a second, standing; kneeling within 1 m/s):
+
+| | first version | now |
+|---|---|---|
+| top of the wind-up: palm over the eye line | 0.17 m (22 degrees up, 70 % of the way to the top of the picture) | **0.56 m (59.5 degrees, 2.9 half-screens: out of the top)** |
+| fall from the top to the crown | 0.038 m (it was a swipe in from the side) | **0.47 m, nearly straight down** |
+| time and path of the stroke | 0.032 s, 0.16 m | 0.065 s, 0.48 m |
+| fastest in the stroke | 6.5 m/s | **15.4 m/s** |
+| speed at the hit (last 12 ms) | 3.5 m/s | **13.7 m/s** |
+
+Why it was weak: the track slows a key to suit its slower neighbours, and the way through his head after the hit is slow,
+so the hit could never be faster than about 4 m/s whatever the keys said. The stroke from the top of the wind-up to the crown
+is now drawn by the scene's hook (`strike`: the palm covers `u ** 2.4` of the way in `u` of the time, the hand turning from
+held up to pointing away over his head by the same share), with the keys only at its two ends. After the hit the track has
+the hand again, as before: the hit slows it like bone. The look stays tilted up through the stroke and goes down after the
+hit; shake, kick and field-of-view punch at the hit are about a third bigger. Everything after the hit is as it was. Test:
+`scenes/headChop.test.ts`, "the chop is higher and harder than it was" (the first version's numbers are in it).
+
+Known: the forearm covers half his face for about 0.1 s as the hand lands. The thin red line to one side after the opening
+is gore's own artery rope. With a step up, the handoff jump reads 8 cm (about 4 elsewhere). A Warden's tall hood splits into
+two long tatters. Tests: `scenes/headChop.test.ts`, `gore/headCanyon.test.ts`.
