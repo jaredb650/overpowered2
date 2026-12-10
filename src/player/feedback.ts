@@ -6,7 +6,7 @@
  * wall-run scrape and the slam fall whistle.
  */
 import * as THREE from 'three';
-import type { Ctx, DamageInfo, LoopHandle, PlayOptions } from '../core/contracts';
+import type { AudioPlayHandle, Ctx, DamageInfo, LoopHandle, PlayOptions } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { ANIM } from './moveAnim';
@@ -35,6 +35,13 @@ const GIB_WET_HEIGHT = 2;
 const GIB_SPOTS = 4;
 const GIB_STEP_VOLUME = 0.7;
 
+/** The slide's scrape sounds only on the ground: seconds off it before it fades (bumps and stairs lose it for a frame or two). */
+const SLIDE_AIR_GRACE = 0.07;
+/** Its fade-out when the body leaves the floor. */
+const SLIDE_FADE = 0.07;
+/** The bracing hand reaches the floor this long into a slide. */
+const SLIDE_HAND_DELAY = 0.1;
+
 export class MovementFeedback {
   private lastStride = 0;
   private trailDistance = 0;
@@ -57,6 +64,13 @@ export class MovementFeedback {
   private readonly gibs = Array.from({ length: GIB_SPOTS }, () => ({ at: new THREE.Vector3(), until: -1 }));
   private nextGib = 0;
   private jetLoop: LoopHandle | null = null;
+  /** The slide scrape, while it plays; `slideOn` is a slide in progress (it can be in the air, then the scrape is stopped). */
+  private slideVoice: AudioPlayHandle | null = null;
+  private slideOn = false;
+  private slideAirT = 0;
+  private slideHandT = -1;
+  /** A slide ended on the ground: the skid is judged next frame, once a jump or a dash has had its say. */
+  private slideStopPending = false;
   private jetPuffT = 0;
   private readonly jetAt = new THREE.Vector3();
   private readonly jetDir = new THREE.Vector3();
@@ -103,12 +117,21 @@ export class MovementFeedback {
       events.on('player:slide', e => {
         if (e.active) {
           audio.play('slide_start');
-          audio.play('slide_ground', { volume: clamp(p.velocity.length() / 30, 0.4, 1), pitch: 1.05 });
-          // The bracing hand reaches the floor a tenth of a second into the slide.
-          this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.6, pitch: 0.86, pitchJitter: 0.08, delay: 0.1 });
-        } else if (p.grounded) {
-          audio.play('slide_stop');
+          this.slideOn = true;
+          this.slideStopPending = false;
+          this.slideAirT = 0;
+          this.slideHandT = SLIDE_HAND_DELAY;
+          if (p.grounded) this.startSlideScrape();
+        } else {
+          this.slideOn = false;
+          this.slideHandT = -1;
+          // A jump or a dash ends the slide while the feet are still down for this call: wait for the frame to say which.
+          this.slideStopPending = p.grounded;
+          if (!p.grounded) this.stopSlideScrape();
         }
+      }),
+      events.on('game:state', e => {
+        if (e.to === 'menu' || e.to === 'gameover') this.silenceSlide();
       }),
       events.on('player:wallrun', e => {
         if (!e.active) return;
@@ -148,7 +171,10 @@ export class MovementFeedback {
           render.post.damageDirection(Math.atan2(dx, -dz) + p.yaw, clamp(e.amount / 40, 0.3, 1));
         }
       }),
-      events.on('player:died', () => audio.play('player_death', { unaffectedByTime: true })),
+      events.on('player:died', () => {
+        this.silenceSlide();
+        audio.play('player_death', { unaffectedByTime: true });
+      }),
       events.on('enemy:killed', e => {
         if (!e.gibbed || e.enemy.machine) return;
         const spot = this.gibs[this.nextGib]!;
@@ -169,6 +195,7 @@ export class MovementFeedback {
       if (p.grounded || p.wallRunning) this.footstep();
     }
 
+    this.slideSounds(dt);
     this.bodySounds(dt);
     this.jet(dt);
     render.post.setSpeed(smoothstep(FEEDBACK.speedLinesFrom, FEEDBACK.speedLinesFull, p.velocity.length()));
@@ -177,6 +204,49 @@ export class MovementFeedback {
     render.post.setLowHealth(Math.max(p.alive ? 1 - clamp(p.health / 35) : 1, focus * 0.75));
     if (p.sliding || p.wallRunning) this.trail(dt);
     else this.trailDistance = 0;
+  }
+
+  private startSlideScrape(): void {
+    const { audio } = this.ctx;
+    const o: PlayOptions = { volume: clamp(this.player.velocity.length() / 30, 0.4, 1), pitch: 1.05 };
+    this.slideVoice = audio.playTracked ? audio.playTracked('slide_ground', o) : (audio.play('slide_ground', o), null);
+  }
+
+  private stopSlideScrape(): void {
+    this.slideVoice?.stop(SLIDE_FADE);
+    this.slideVoice = null;
+  }
+
+  private silenceSlide(): void {
+    this.slideOn = false;
+    this.slideStopPending = false;
+    this.slideHandT = -1;
+    this.stopSlideScrape();
+  }
+
+  /** The slide's sounds belong to the floor: the scrape fades when the feet leave it and returns if the same slide lands again. */
+  private slideSounds(dt: number): void {
+    const p = this.player;
+    if (this.slideStopPending) {
+      this.slideStopPending = false;
+      if (p.grounded && !p.dashing) this.ctx.audio.play('slide_stop');
+      else this.stopSlideScrape();
+    }
+    if (!this.slideOn) return;
+    if (!p.alive || !p.sliding) { this.silenceSlide(); return; }
+    if (p.grounded) {
+      this.slideAirT = 0;
+      if (!this.slideVoice) this.startSlideScrape();
+    } else {
+      this.slideAirT += dt;
+      if (this.slideAirT > SLIDE_AIR_GRACE) this.stopSlideScrape();
+    }
+    if (this.slideHandT >= 0) {
+      this.slideHandT -= dt;
+      if (this.slideHandT < 0 && p.grounded) {
+        this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.6, pitch: 0.86, pitchJitter: 0.08 });
+      }
+    }
   }
 
   /** Jump Jet: the thruster loop, a short flame from each nozzle, and a buzz through the view while it burns. */
@@ -397,6 +467,7 @@ export class MovementFeedback {
   }
 
   reset(): void {
+    this.silenceSlide();
     this.lastStride = Math.floor(this.player.stridePhase);
     this.wasGrounded = true;
     this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPiping = this.wasFastSlide = this.wasDropping = false;
