@@ -10,7 +10,7 @@ import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
 import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
-  AmmoState, EnemyInstance, FireKind, FireNote, InstinctExec, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
+  AmmoState, EnemyInstance, FireKind, FireNote, InstinctExec, KataResult, KatanaSlashIndicator, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
 import type { MeleeHold } from '../core/gameplay';
@@ -670,6 +670,10 @@ export class Weapons implements WeaponSystem, Guard {
 
   get katanaDrawn(): boolean {
     return this.current === 'sword' && this.sword.isKatanaDrawn;
+  }
+
+  get katanaSlashIndicator(): KatanaSlashIndicator | null {
+    return this.current === 'sword' ? this.sword.slashAim : null;
   }
 
   /** Katana Iaido sheath state machine (read by window.__op2.katanaIai for dev/test inspection). */

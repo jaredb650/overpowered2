@@ -525,6 +525,19 @@
 .xh-reticle.hostile .xh-svg * { fill: var(--blood); }
 /* An ally under the crosshair (src/allies). Green is the HUD's only: nothing on a friendly body is green. */
 .xh-reticle.friendly .xh-svg * { fill: var(--friend); }
+/* Katana directional slash/thrust crosshair overlay: crisp center dot + rotated cut arrow or converging pierce chevrons. */
+.xh-slash { position: absolute; left: -5rem; top: -5rem; width: 10rem; height: 10rem; pointer-events: none; display: none; }
+.xh-slash-dot, .xh-slash-arrow, .xh-slash-thrust { position: absolute; inset: 0; }
+.xh-slash .xh-svg * { fill: #fff; stroke: #000; stroke-width: 1.1; paint-order: stroke; }
+.xh-slash .xh-svg g { stroke: none; }
+.xh-reticle.slash-active .xh-arms, .xh-reticle.slash-active .xh-core { opacity: 0; }
+.xh-reticle.slash-active .xh-slash { display: block; }
+.xh-reticle.slash-active .xh-slash-thrust { display: none; }
+.xh-reticle.slash-active.slash-thrust .xh-slash-arrow { display: none; }
+.xh-reticle.slash-active.slash-thrust .xh-slash-thrust { display: block; }
+.xh-reticle.slash-heavy .xh-slash-arrow .xh-svg, .xh-reticle.slash-heavy .xh-slash-thrust .xh-svg { transform: scale(1.08); }
+.xh-reticle.slash-charged .xh-slash .xh-slash-accent { fill: #ffcb6b; }
+.xh-reticle.hostile.slash-charged .xh-slash .xh-slash-accent { fill: #ff6e42; }
 .hm .xh-svg * { stroke: #000; stroke-width: 1.2; paint-order: stroke; }
 /* The Autoraffica's smart aim (crosshair.ts): the circle a head must be inside, sized in px; locked, it and the reticle go red. */
 .xh-smart { position: absolute; pointer-events: none; }

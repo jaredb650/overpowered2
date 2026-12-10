@@ -1,13 +1,12 @@
 /**
  * Katana Instinct HUD layer (single-player only):
- * - Slight dark-blue/slate radial screen dim while Instinct is held.
  * - Pooled 2D skull-and-crossbones SVG icons projected above every highlighted executable soldier's head.
  * - Bottom-center `[LMB] Execute` prompt when a target within 8 m with clear LOS is locked.
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import type { InstinctHudMarker, InstinctHudState } from '../../core/gameplay';
-import { clamp, damp } from '../../core/math';
+import { clamp } from '../../core/math';
 import { div } from '../dom';
 
 const MAX_SKULLS = 24;
@@ -35,14 +34,12 @@ interface SkullSlot {
 
 export class InstinctHud {
   readonly el: HTMLElement;
-  private readonly dimEl: HTMLElement;
   private readonly skullsLayer: HTMLElement;
   private readonly promptEl: HTMLElement;
   private readonly pool: SkullSlot[] = [];
 
   private width = 1280;
   private height = 720;
-  private dimAlpha = 0;
   private active = false;
   private hasTarget = false;
   private markerCount = 0;
@@ -57,15 +54,6 @@ export class InstinctHud {
       pointerEvents: 'none',
       zIndex: '12',
       overflow: 'hidden',
-    });
-
-    this.dimEl = div('instinct-dim');
-    Object.assign(this.dimEl.style, {
-      position: 'absolute',
-      inset: '0',
-      background: 'radial-gradient(circle at 50% 50%, rgba(6, 10, 18, 0.16) 24%, rgba(4, 6, 14, 0.48) 100%)',
-      opacity: '0',
-      transition: 'none',
     });
 
     this.skullsLayer = div('instinct-skulls');
@@ -113,7 +101,7 @@ export class InstinctHud {
       display: 'none',
     });
 
-    this.el.append(this.dimEl, this.skullsLayer, this.promptEl);
+    this.el.append(this.skullsLayer, this.promptEl);
     this.measure();
   }
 
@@ -141,8 +129,6 @@ export class InstinctHud {
     this.hasTarget = false;
     this.markerCount = 0;
     this.markers = [];
-    this.dimAlpha = 0;
-    this.dimEl.style.opacity = '0';
     this.hidePrompt();
     this.hideSkulls(0);
   }
@@ -163,12 +149,7 @@ export class InstinctHud {
     }
   }
 
-  update(dt: number): void {
-    const targetDim = this.active ? 1 : 0;
-    this.dimAlpha = damp(this.dimAlpha, targetDim, 18, dt);
-    if (this.dimAlpha < 0.005) this.dimAlpha = 0;
-    this.dimEl.style.opacity = this.dimAlpha > 0 ? this.dimAlpha.toFixed(3) : '0';
-
+  update(_dt: number): void {
     const showPrompt = this.active && this.hasTarget;
     if (showPrompt !== this.promptShown) {
       this.promptShown = showPrompt;

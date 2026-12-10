@@ -167,12 +167,13 @@ interface SlashFx {
 }
 
 const SLASHES: Record<SlashKind, SlashFx> = {
-  light: { color: hot(0x33ccff, 1), width: 0.42, life: 0.2, sheet: 0.7, wipe: 0.42, edge: 6 },
-  heavy: { color: hot(0xff3a00, 1.1), width: 0.6, life: 0.28, sheet: 0.85, wipe: 0.36, edge: 7 },
-  sweep: { color: hot(0x88ccff, 0.9), width: 0.5, life: 0.26, sheet: 0.7, wipe: 0.4, edge: 6 },
-  finisher: { color: hot(0xdfeeff, 0.85), width: 0.7, life: 0.34, sheet: 0.85, wipe: 0.32, edge: 9 },
+  light: { color: hot(0xd8e6f4, 0.70), width: 0.22, life: 0.14, sheet: 0.42, wipe: 0.46, edge: 3.0 },
+  heavy: { color: hot(0xf0dfc4, 0.88), width: 0.36, life: 0.22, sheet: 0.58, wipe: 0.36, edge: 4.5 },
+  heavyCharged: { color: hot(0xffcc7a, 1.12), width: 0.50, life: 0.29, sheet: 0.76, wipe: 0.30, edge: 6.4 },
+  sweep: { color: hot(0xc8ddf2, 0.80), width: 0.34, life: 0.22, sheet: 0.52, wipe: 0.40, edge: 4.0 },
+  finisher: { color: hot(0xeaf4ff, 0.92), width: 0.46, life: 0.28, sheet: 0.64, wipe: 0.32, edge: 5.2 },
   // The katana's flying slash, drawn whole at once and again every meter or so of its flight.
-  wave: { color: hot(0x66e0ff, 1.2), width: 0.5, life: 0.13, sheet: 0.9, wipe: 0.06, edge: 9 },
+  wave: { color: hot(0x6ee2ff, 1.12), width: 0.44, life: 0.13, sheet: 0.78, wipe: 0.08, edge: 6.8 },
 };
 
 /** Crescent on the swing plane: `normal` is the plane, `startDir` the blade at the start of the swing. */

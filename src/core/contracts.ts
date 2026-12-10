@@ -1025,7 +1025,7 @@ export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirs
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
-export type SlashKind = 'light' | 'heavy' | 'sweep' | 'finisher' | 'wave';
+export type SlashKind = 'light' | 'heavy' | 'heavyCharged' | 'sweep' | 'finisher' | 'wave';
 export type EmitterPreset =
   | 'stumpSpray' | 'bloodTrail' | 'flurryBloodTrail' | 'rocketTrail' | 'smokeTrail' | 'fireTrail' | 'sparkTrail'
   | 'shellTrail' | 'howitzerTrail' | 'hellfireTrail' | 'airstrikeTrail' | 'burning';

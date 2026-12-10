@@ -20,7 +20,7 @@ import { inOut, outCubic, outQuad, seg } from '../curves';
 import type { Anim } from '../def';
 import { bladeGlintRun, blockOverlay, COCK, guardClip, whiffClip } from './swordGuard';
 import { cutPose, cutReach, cutThrough, leverPose, thrustPose, type Cut, type Vec3 } from './swordCut';
-import { setSteelSmear } from './swordSmear';
+import { setSteelSmearStyle, type SteelSmearStyle } from './swordSmear';
 
 /** Pose of the sword in view space: position (metres), then Euler X, Y, Z (radians). */
 export type Pose = readonly [number, number, number, number, number, number];
@@ -792,6 +792,9 @@ function bite(a: Anim, hit: number): number {
 /** For the proof scripts: a pose (position, Euler X, Y, Z) to show in place of the clip's own. Null in the game. */
 export const clipProbe: { pose: ArrayLike<number> | null } = { pose: null };
 
+/** 2-stage release glint counter (0 -> 1 -> 2) fired once per fully-charged heavy strike as the cut accelerates out of load. */
+let _heavyReleaseGlint = 0;
+
 /** Puts the sword at rest: when the model is built. */
 export function resetClip(): void {
   set(cur, REST);
@@ -806,7 +809,8 @@ export function resetClip(): void {
   _fromLoad.dir = null;
   _fromLoad.onArc = false;
   _restSince = 1;
-  setSteelSmear(0);
+  _heavyReleaseGlint = 0;
+  setSteelSmearStyle('light', 0);
 }
 
 /** The whole katana clip for one frame: the move, the block reaction over it, the blade's heat, the draw. */
@@ -829,6 +833,7 @@ export function clip(a: Anim): void {
     from.set(cur);
     _hold.move = move;
     _stab.peak = 0;
+    _heavyReleaseGlint = 0;
     if (move === 'load') {
       _load.dir = a.load;
       _load.onArc = false;
@@ -848,6 +853,7 @@ export function clip(a: Anim): void {
   const back = move && move !== 'windup' && move !== 'load' && p > 1 ? clamp((p - 1) / (a.recover / a.swingSeconds)) : 0;
   let heat = 0;
   let smear = 0;
+  let smearStyle: SteelSmearStyle = 'light';
 
   if (
     move === 'light1' || move === 'light2' || move === 'light3' || move === 'wave' || move === 'cleave'
@@ -855,14 +861,31 @@ export function clip(a: Anim): void {
   ) {
     const sw = SWINGS[move];
     const isHeavy = move === 'heavyUp' || move === 'heavyOverhead' || move === 'heavyLeft' || move === 'heavyRight';
+    const isLight = move === 'light1' || move === 'light2' || move === 'light3';
+    const charged = isHeavy && a.heavyCharge >= 0.85;
+    smearStyle = isHeavy ? (charged ? 'heavyCharged' : 'heavy') : isLight ? 'light' : 'special';
     const fromOwnLoad = isHeavy && _fromLoad.dir === HEAVY_DIR[move];
     const startAngle = fromOwnLoad && _fromLoad.onArc ? _fromLoad.angle : undefined;
     const t = sampleSwing(cur, sw, from, p - bite(a, sw.hit), a.impact, startAngle, fromOwnLoad);
     clipTime.t = t;
     // The steel smear: from the strike's start to the far end of the follow-through.
-    if (p <= 1 && t >= sw.load && t <= sw.stop) smear = isHeavy ? 0.85 : 0.62;
-    if (isHeavy) {
-      if (t >= sw.load && t <= sw.hit) heat = 0.5;
+    if (p <= 1 && t >= sw.load && t <= sw.stop) {
+      smear = isHeavy ? (charged ? 0.92 : 0.72) : isLight ? 0.55 : 0.62;
+    }
+    if (isLight) {
+      if (p <= 1 && t >= sw.load && t <= sw.stop) heat = 0.10;
+    } else if (isHeavy) {
+      if (t >= sw.load && t <= sw.hit) heat = charged ? 0.95 : 0.48;
+      if (charged && p <= 1 && t >= sw.load && _heavyReleaseGlint < 2) {
+        if (_heavyReleaseGlint < 1) {
+          bladeGlintRun(a, cur, 0.55);
+          _heavyReleaseGlint = 1;
+        }
+        if (_heavyReleaseGlint < 2 && t >= sw.load + (sw.hit - sw.load) * 0.45) {
+          bladeGlintRun(a, cur, 0.95);
+          _heavyReleaseGlint = 2;
+        }
+      }
       if (move === 'heavyOverhead' && t > sw.stop && t < 300 / 600 && back <= 0) {
         // Section 4.3: 182..300 ms stop shudder (exp(-18 t) * 1.4 cm, dying out by 300 ms), then dead still 300..330 ms.
         const since = (t - sw.stop) * a.swingSeconds;
@@ -961,6 +984,8 @@ export function clip(a: Anim): void {
   } else if (move === 'stab' || move === 'stab1' || move === 'stab2' || move === 'stab3' || move === 'heavyThrust') {
     const S = move === 'stab' ? STAB_SPEC : THRUSTS[move];
     const isHeavy = move === 'heavyThrust';
+    const charged = isHeavy && a.heavyCharge >= 0.85;
+    smearStyle = isHeavy ? (charged ? 'heavyCharged' : 'heavy') : 'stab';
     const c = clamp(p);
     const skip = !isHeavy && a.impact <= 0;
     // On the click (non-heavy): no draw back, the lunge starts on frame one. Otherwise the hit is moved to `a.impact`.
@@ -990,9 +1015,19 @@ export function clip(a: Anim): void {
         slerpPose(cur, cur, THRUST_NEXT[S.next], inOut((t - S.out) / (1 - S.out)));
       }
     }
-    // A faint streak down the thrust, once the blade is on its line.
-    if (p <= 1 && t >= S.load && t <= S.in) smear = isHeavy ? 0.5 : 0.35;
-    if (isHeavy && t >= S.load && t <= S.hit) heat = 0.5;
+    // A crisp streak down the thrust, once the blade is on its line.
+    if (p <= 1 && t >= S.load && t <= S.in) smear = isHeavy ? (charged ? 0.65 : 0.46) : 0.38;
+    if (isHeavy && t >= S.load && t <= S.hit) heat = charged ? 0.95 : 0.48;
+    if (charged && p <= 1 && t >= S.load && _heavyReleaseGlint < 2) {
+      if (_heavyReleaseGlint < 1) {
+        bladeGlintRun(a, cur, 0.55);
+        _heavyReleaseGlint = 1;
+      }
+      if (_heavyReleaseGlint < 2 && t >= S.load + (S.hit - S.load) * 0.45) {
+        bladeGlintRun(a, cur, 0.95);
+        _heavyReleaseGlint = 2;
+      }
+    }
     // Stopped: a shudder that dies away, in a body or in the air.
     if (t >= S.in && t < S.hold && back <= 0) {
       const since = (t - S.in) * a.swingSeconds;
@@ -1002,6 +1037,7 @@ export function clip(a: Anim): void {
     }
     if (back > 0) slerpPose(cur, cur, REST, inOut(back));
   } else if (move === 'flurry') {
+    smearStyle = 'special';
     // Six alternating stabs: stab 1 from wherever the sword is; stabs 2..6 thrust 30 ms, stick 14 ms, cross to next back.
     const F = FLURRY;
     const c = clamp(p);
@@ -1046,6 +1082,7 @@ export function clip(a: Anim): void {
     }
     if (back > 0.55) slerpPose(cur, cur, REST, inOut((back - 0.55) / 0.45));
   } else if (move === 'spin') {
+    smearStyle = 'special';
     const c = clamp(p);
     const skip = a.impact <= 0;
     const load = SPIN_TURN[2]![0] / SPIN_MS;
@@ -1080,7 +1117,7 @@ export function clip(a: Anim): void {
     set(cur, clipProbe.pose);
     smear = 0;
   }
-  setSteelSmear(smear);
+  setSteelSmearStyle(smearStyle, smear);
   blockOverlay(a, cur);
 
   a.bladeHeat = Math.max(heat, damp(a.bladeHeat, 0, 2.6, a.dt));

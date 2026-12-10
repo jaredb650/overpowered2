@@ -27,15 +27,35 @@ export interface SmearLook {
 
 /** The energy blade's trail, as it always was. */
 export const ENERGY_TRAIL: SmearLook = { color: [0.18, 0.7, 2.0], life: 0.11, width: 1, bright: 1 };
+/** Distinct steel blade motion-blur looks per slash weight/charge. */
+export type SteelSmearStyle = 'light' | 'stab' | 'heavy' | 'heavyCharged' | 'special';
+
+const STEEL_SMEAR_STYLES: Readonly<Record<SteelSmearStyle, Omit<SmearLook, 'bright'>>> = {
+  light: { color: [1.12, 1.20, 1.32], life: 0.036, width: 0.30, minSpeed: 7 },
+  stab: { color: [1.20, 1.28, 1.40], life: 0.034, width: 0.22, minSpeed: 4 },
+  heavy: { color: [1.48, 1.34, 1.12], life: 0.062, width: 0.50, minSpeed: 4.5 },
+  heavyCharged: { color: [1.98, 1.56, 0.96], life: 0.088, width: 0.68, minSpeed: 3.5 },
+  special: { color: [1.22, 1.45, 1.70], life: 0.058, width: 0.48, minSpeed: 5 },
+};
+
 /**
- * The steel blade's ribbon: warm white, 50 ms life, gated by tip speed (> 6 m/s) and active cut phase. It hangs off the
- * outer half of the blade only: the cuts carry the whole sword across the screen, and a ribbon as wide as the blade filled
- * the view with white.
+ * The steel blade's ribbon: tuned dynamically per slash type via `setSteelSmearStyle`, gated by tip speed and active cut
+ * phase. Kept narrow toward the tip so fast cuts read as metallic motion blur instead of a white wash across the screen.
  */
-export const STEEL_TRAIL: SmearLook = { color: [1.6, 1.5, 1.3], life: 0.05, width: 0.5, bright: 0, minSpeed: 6 };
+export const STEEL_TRAIL: SmearLook = { ...STEEL_SMEAR_STYLES.light, bright: 0 };
 
 /** Turns the steel blade's smear on during fast cutting strokes and off during load, hold, set and rest. */
 export function setSteelSmear(bright: number): void {
+  STEEL_TRAIL.bright = bright;
+}
+
+/** Configures the steel blade's smear style (colour, life, width, speed gate) and active brightness in one zero-alloc call. */
+export function setSteelSmearStyle(style: SteelSmearStyle, bright: number): void {
+  const preset = STEEL_SMEAR_STYLES[style];
+  STEEL_TRAIL.color = preset.color;
+  STEEL_TRAIL.life = preset.life;
+  STEEL_TRAIL.width = preset.width;
+  STEEL_TRAIL.minSpeed = preset.minSpeed;
   STEEL_TRAIL.bright = bright;
 }
 
@@ -104,6 +124,7 @@ export class SwordSmear {
   private readonly ribbon: THREE.Mesh;
   private readonly rPos = new Float32Array(MAX * 2 * 3);
   private readonly rFade = new Float32Array(MAX * 2);
+  private readonly rAcross = new Float32Array(MAX * 2);
   private readonly rColor: THREE.Vector3;
   private readonly rPosAttr: THREE.BufferAttribute;
   private readonly rFadeAttr: THREE.BufferAttribute;
@@ -142,6 +163,10 @@ export class SwordSmear {
   constructor(private readonly blades: readonly SmearBlade[], private readonly clock: { t: number }) {
     // The ribbon.
     const idx: number[] = [];
+    for (let i = 0; i < MAX; i++) {
+      this.rAcross[i * 2] = 0;
+      this.rAcross[i * 2 + 1] = 1;
+    }
     for (let i = 0; i < MAX - 1; i++) {
       const a = i * 2;
       idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
@@ -153,19 +178,33 @@ export class SwordSmear {
     this.rFadeAttr = fAttr;
     g.setAttribute('position', pAttr);
     g.setAttribute('aFade', fAttr);
+    g.setAttribute('aAcross', new THREE.BufferAttribute(this.rAcross, 1));
     g.setIndex(idx);
     g.setDrawRange(0, 0);
     this.rColor = new THREE.Vector3();
     const mat = additive(/* glsl */ `
       attribute float aFade;
+      attribute float aAcross;
       varying float vFade;
+      varying float vAcross;
       void main() {
         vFade = aFade;
+        vAcross = aAcross;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`, /* glsl */ `
       uniform vec3 uColor;
       varying float vFade;
-      void main() { gl_FragColor = vec4(uColor * vFade * vFade, 1.0); }`, { uColor: { value: this.rColor } });
+      varying float vAcross;
+      void main() {
+        float t = vFade * vFade;
+        float across = clamp(vAcross, 0.0, 1.0);
+        float edgeCore = pow(across, 2.2);
+        float feather = smoothstep(0.0, 0.85, across);
+        float streak = 0.86 + 0.14 * sin(across * 28.0 + vFade * 16.0);
+        float blade = (0.28 * feather + 0.72 * edgeCore) * streak;
+        vec3 glint = mix(uColor, vec3(1.0), 0.35) * (pow(across, 6.0) * 0.55);
+        gl_FragColor = vec4((uColor * blade + glint) * t, 1.0);
+      }`, { uColor: { value: this.rColor } });
     this.ribbon = eyeMesh(g, mat, 'bladeTrail');
     this.ribbon.onBeforeRender = (_r, scene, camera) => {
       this.hookScene(scene);

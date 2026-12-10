@@ -301,6 +301,18 @@ export interface InstinctExec {
   trigger(): boolean;
 }
 
+export interface KatanaSlashIndicator {
+  active: boolean;
+  /** 'slash' shows a rotated directional cut arrow; 'thrust' shows tight converging piercing chevrons around the center dot. */
+  mode: 'slash' | 'thrust';
+  /** Screen-space clockwise degrees (0 = right, 90 = down, -90 = up, 180 = left). */
+  angleDeg: number;
+  /** Visual tier matching slash weight/charge. */
+  tier: 'light' | 'heavy' | 'charged';
+  /** 0..1 heavy charge while loading (0 during active swings). */
+  charge: number;
+}
+
 export interface WeaponSystem extends GameSystem {
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
@@ -335,6 +347,8 @@ export interface WeaponSystem extends GameSystem {
   readonly instinctHoming?: boolean;
   /** True when the katana is drawn out of its sheath (normal katana controls and Instinct active). */
   readonly katanaDrawn?: boolean;
+  /** Directional slash/thrust crosshair indicator state while loading or swinging the katana. */
+  readonly katanaSlashIndicator?: KatanaSlashIndicator | null;
   /** Active Knee Flurry sword/viewmodel timestep (realDt * FLURRY_SPEED), or undefined when not in Knee Flurry. */
   readonly kneeFlurryDt?: number;
   /** Katana Instinct execution hook set by Executions (single-player only). */
@@ -567,8 +581,8 @@ export interface ViewmodelRig extends GameSystem {
   cancelReload?(fadeSeconds?: number): void;
   /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
   cancelGrenade?(): void;
-  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. */
-  swing(move: SwordMove, seconds: number, impact?: number): void;
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. `charge`: 0..1 heavy release charge. */
+  swing(move: SwordMove, seconds: number, impact?: number, charge?: number): void;
   /** Holds the katana in the load stance of a heavy (`dir`), or lets go of it (`null`: back to rest). Optional for stand-in rigs. */
   load?(dir: SwordLoad | null): void;
   /** The blade met a body, a body it killed, or something hard, once a swing: the move drags. Optional for stand-in rigs. */
@@ -1381,7 +1395,7 @@ export interface HudSystem extends GameSystem {
   seat(panel: SeatPanel | null): void;
   /** 0 clear to 1 gone: the eyes have stopped working, and a readable minimap would say otherwise. */
   dazzle?(amount: number): void;
-  /** Katana Instinct overlay state (dimming, skull markers, and bottom-center `[LMB] Execute` prompt). */
+  /** Katana Instinct overlay state (skull markers and bottom-center `[LMB] Execute` prompt). */
   setInstinct?(state: InstinctHudState | null): void;
 }
 

@@ -23,7 +23,7 @@ attribute vec4 aC;
 attribute vec4 aS;
 varying vec3 vColor;
 varying vec2 vUv;
-varying vec2 vSheet;
+varying vec3 vSheet;
 ${COMMON_VERT}
 
 void main() {
@@ -41,28 +41,38 @@ void main() {
 
   // position.y spans the visible part of the arc, so every station is used at every moment.
   float t = mix(tail, head, position.y);
-  float env = sin(position.y * 3.14159265);
-  env = pow(max(env, 0.0), 0.6);
+  float env = pow(max(sin(position.y * 3.14159265), 0.0), 0.85);
   float a = t * aV.w;
   float radial = 1.0 - position.x * aC.w * env * (1.0 - k * 0.4);
   vec3 world = aP.xyz + (aU.xyz * cos(a) + aV.xyz * sin(a)) * radial;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   vColor = aC.rgb;
   vUv = vec2(position.x, position.y);
-  vSheet = vec2(aS.x * (1.0 - k), aS.z);
+  vSheet = vec3(aS.x * (1.0 - k), aS.z, k);
 }
 `;
 
 const FRAG = /* glsl */ `
 varying vec3 vColor;
 varying vec2 vUv;
-varying vec2 vSheet;
+varying vec3 vSheet;
 void main() {
-  float aa = fwidth(vUv.x) * 1.5;
-  float edge = 1.0 - smoothstep(0.05, 0.05 + aa + 0.03, vUv.x);
-  float sheet = pow(1.0 - vUv.x, 2.0) * vSheet.x;
-  vec3 col = vColor * sheet + vec3(vSheet.y) * edge;
-  gl_FragColor = vec4(col, 0.0);
+  float k = vSheet.z;
+  float arcEnv = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+  float aa = fwidth(vUv.x) * 1.35;
+  float fade = (1.0 - k * 0.75) * arcEnv;
+
+  // Razor-sharp leading steel-glint edge that tapers to points at both ends.
+  float edge = (1.0 - smoothstep(0.0, 0.045 + aa, vUv.x)) * fade;
+  // Secondary fine air-shear filament trailing closely behind the leading edge.
+  float filament = exp(-pow((vUv.x - 0.14) / 0.045, 2.0)) * fade;
+  // Delicate anisotropic velocity striations across a steep feathery wake.
+  float stria = 0.72 + 0.28 * sin(vUv.x * 42.0 + vUv.y * 6.0) * sin(vUv.x * 19.0 - vUv.y * 3.0);
+  float sheet = pow(1.0 - vUv.x, 3.2) * stria * arcEnv * vSheet.x;
+
+  vec3 glint = mix(vColor, vec3(1.0), 0.72) * (vSheet.y * edge);
+  vec3 shear = vColor * (sheet + filament * (0.38 * vSheet.x + 0.16 * vSheet.y));
+  gl_FragColor = vec4(shear + glint, 0.0);
   ${OUTPUT_FRAG}
 }
 `;

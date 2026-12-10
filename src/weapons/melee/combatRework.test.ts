@@ -7,7 +7,7 @@
  *    `thrust`), direction locked at press/charge start so the player can move freely while charging, linear charge
  *    scaling (`0 -> 1`, faster with `swordEnergy`), exact authored timings & damage ranges (`117->168`, `120->177`,
  *    `126->192`, `129->198`), `heavyThrust` stabSink burial, and clean cancellation on RMB, kick (F), holster, weapon
- *    switch, dash, execution lock, sheath, and death.
+ *    switch, execution lock, sheath, and death (dashing does NOT cancel heavy load).
  *  - Katana Defense & Instinct (RMB): NO tap-RMB stab; quick-tap RMB (`< GUARD_HOLD_THRESHOLD`) opens zero-lag perfect
  *    parry (`guarding === false`) and immediately snaps into `parryWhiff` on frame 0 when no lookahead hit occurs
  *    (skipping `parryWhiff` on an immediate lookahead parry), chain-parries on hit, and applies `whiffCooldown` on miss
@@ -51,6 +51,7 @@ let carryHook: ((target: unknown, pull: (p: THREE.Vector3, v: THREE.Vector3) => 
 
 interface Recorded {
   swings: { move: string; seconds: number; impact: number }[];
+  swingCharges: number[];
   deflects: { x: number; y: number; z: number; parry: boolean }[];
   loads: (SwordLoad | null)[];
   charges: number[];
@@ -58,12 +59,15 @@ interface Recorded {
   kicks: { move: KickMove; seconds: number }[];
 }
 
-const rec: Recorded = { swings: [], deflects: [], loads: [], charges: [], sinks: [], kicks: [] };
+const rec: Recorded = { swings: [], swingCharges: [], deflects: [], loads: [], charges: [], sinks: [], kicks: [] };
 
 beforeAll(async () => {
   r = await makeRange();
   const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
-  vm.swing = (move: string, seconds: number, impact = 0) => rec.swings.push({ move, seconds, impact });
+  vm.swing = (move: string, seconds: number, impact = 0, charge = 0) => {
+    rec.swings.push({ move, seconds, impact });
+    rec.swingCharges.push(charge);
+  };
   vm.deflect = (x: number, y: number, z: number, parry: boolean) => rec.deflects.push({ x, y, z, parry });
   vm.load = (dir: SwordLoad | null) => rec.loads.push(dir);
   vm.setCharge = (v: number) => rec.charges.push(v);
@@ -79,6 +83,7 @@ beforeAll(async () => {
 
 function clearRec(): void {
   rec.swings.length = 0;
+  rec.swingCharges.length = 0;
   rec.deflects.length = 0;
   rec.loads.length = 0;
   rec.charges.length = 0;
@@ -452,7 +457,7 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
     expect(energyTarget.hits[0]!.source).toBe('sword_stab');
   });
 
-  it('cancels Heavy Load cleanly (rig.load(null), rig.setCharge(0), no swing) on RMB, kick, holster, weapon switch, dash, execution, and death', () => {
+  it('cancels Heavy Load cleanly (rig.load(null), rig.setCharge(0), no swing) on RMB, kick, holster, weapon switch, execution, and death', () => {
     const enterLoad = (): void => {
       setupWeapon('sword');
       r.weapons.give('smg');
@@ -494,26 +499,65 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
     r.weapons.switchTo('smg');
     verifyCanceled();
 
-    // 5. Player dash
-    enterLoad();
-    (r.player as unknown as { dashing: boolean }).dashing = true;
-    r.run(1 / FPS);
-    (r.player as unknown as { dashing: boolean }).dashing = false;
-    verifyCanceled();
-
-    // 6. Execution lock
+    // 5. Execution lock
     enterLoad();
     r.weapons.meleeHold = { offer: () => false, begin: vi.fn(), locked: () => true };
     r.run(1 / FPS);
     r.weapons.meleeHold = null;
     verifyCanceled();
 
-    // 7. Player death
+    // 6. Player death
     enterLoad();
     r.player.alive = false;
     r.run(1 / FPS);
     r.player.alive = true;
     verifyCanceled();
+  });
+
+  it('does NOT allow a dash to cancel Heavy Load or pre-threshold hold anticipation; charge advances and releases cleanly', () => {
+    // 1. Dashing while already in Heavy Load keeps loading=true, continues charging, and fires heavy on release.
+    setupWeapon('sword');
+    r.input.simulate('forward', true);
+    r.input.simulate('fire', true);
+    r.run(HOLD_THRESHOLD + 0.10, FPS);
+    expect(r.weapons.loading).toBe(true);
+    const chargeBeforeDash = rec.charges.at(-1)!;
+    expect(chargeBeforeDash).toBeGreaterThan(0);
+
+    (r.player as unknown as { dashing: boolean }).dashing = true;
+    r.run(0.14, FPS);
+    expect(r.weapons.loading).toBe(true);
+    const chargeDuringDash = rec.charges.at(-1)!;
+    expect(chargeDuringDash).toBeGreaterThan(chargeBeforeDash);
+    expect(rec.loads.at(-1)).toBe('overhead');
+
+    // Release mid-dash still fires the charged heavyOverhead cleanly.
+    r.input.simulate('fire', false);
+    r.input.simulate('forward', false);
+    r.run(1 / FPS, FPS);
+    (r.player as unknown as { dashing: boolean }).dashing = false;
+    expect(r.weapons.loading).toBe(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    expect(rec.swingCharges[0]!).toBeGreaterThan(chargeBeforeDash);
+
+    // 2. Dashing during pre-threshold LMB hold preview transitions seamlessly into Heavy Load without canceling.
+    setupWeapon('sword');
+    r.input.simulate('left', true);
+    r.input.simulate('fire', true);
+    r.run(2 / FPS, FPS);
+    expect(r.weapons.loading).toBe(false);
+    expect(rec.loads).toEqual(['left']);
+
+    (r.player as unknown as { dashing: boolean }).dashing = true;
+    r.run(HOLD_THRESHOLD + 0.08, FPS);
+    (r.player as unknown as { dashing: boolean }).dashing = false;
+    expect(r.weapons.loading).toBe(true);
+    expect(rec.charges.at(-1)!).toBeGreaterThan(0);
+
+    r.input.simulate('fire', false);
+    r.input.simulate('left', false);
+    r.run(1 / FPS, FPS);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyLeft']);
   });
 });
 
@@ -1062,5 +1106,181 @@ describe('Katana Feel v2: Armor-Piercing Impales, Carotid/Head Vitals, Zero Push
     verifyHang('heavyThrust');
   });
 });
+
+// =================================================================================================
+// E. Katana Polish v3: Directional Slash Indicator, Realistic World Slash FX & Blade Motion Charge
+// =================================================================================================
+
+describe('Katana Polish v3: Directional Slash Indicator, World Slash FX & Heavy Charge Propagation', () => {
+  it('katanaSlashIndicator reports exact mode, angleDeg, and tier across all 5 heavy loads, full charge, lights, stabs, and inactive states', () => {
+    setupWeapon('sword');
+    // Idle katana -> inactive
+    expect(r.weapons.katanaSlashIndicator?.active).toBe(false);
+
+    // 1. All 5 heavy loads: left (0°), right (180°), overhead (90°), up (-90°), thrust ('thrust')
+    const cases: {
+      key: 'left' | 'right' | 'forward' | 'back' | null;
+      mode: 'slash' | 'thrust';
+      angleDeg: number;
+    }[] = [
+      { key: 'left', mode: 'slash', angleDeg: 0 },
+      { key: 'right', mode: 'slash', angleDeg: 180 },
+      { key: 'forward', mode: 'slash', angleDeg: 90 },
+      { key: null, mode: 'slash', angleDeg: -90 },
+      { key: 'back', mode: 'thrust', angleDeg: 0 },
+    ];
+
+    for (const c of cases) {
+      setupWeapon('sword');
+      if (c.key) r.input.simulate(c.key, true);
+      r.input.simulate('fire', true);
+      const thresholdFrames = Math.ceil(HOLD_THRESHOLD * FPS) + 1;
+      for (let i = 0; i < thresholdFrames; i++) r.run(1 / FPS, FPS);
+
+      // Early load -> tier === 'heavy'
+      const early = r.weapons.katanaSlashIndicator;
+      expect(early).not.toBeNull();
+      expect(early!.active).toBe(true);
+      expect(early!.mode).toBe(c.mode);
+      expect(early!.tier).toBe('heavy');
+      if (c.mode === 'slash') expect(early!.angleDeg).toBeCloseTo(c.angleDeg, 2);
+
+      // Charge past 0.85 -> tier === 'charged'
+      r.run(HEAVY_CHARGE_SECONDS, FPS);
+      const full = r.weapons.katanaSlashIndicator;
+      expect(full!.active).toBe(true);
+      expect(full!.mode).toBe(c.mode);
+      expect(full!.tier).toBe('charged');
+      if (c.mode === 'slash') expect(full!.angleDeg).toBeCloseTo(c.angleDeg, 2);
+
+      // Release -> stays active with same angle/mode & 'charged' tier during the swing
+      r.input.simulate('fire', false);
+      r.run(2 / FPS, FPS);
+      if (c.key) r.input.simulate(c.key, false);
+      const swinging = r.weapons.katanaSlashIndicator;
+      expect(swinging!.active).toBe(true);
+      expect(swinging!.mode).toBe(c.mode);
+      expect(swinging!.tier).toBe('charged');
+      if (c.mode === 'slash') expect(swinging!.angleDeg).toBeCloseTo(c.angleDeg, 2);
+
+      // Settle back to idle -> inactive
+      r.run(1.0, FPS);
+      expect(r.weapons.katanaSlashIndicator?.active).toBe(false);
+    }
+
+    // 2. Light slashes (light1..light3) report mode='slash', tier='light', and exact sweep angles
+    setupWeapon('sword');
+    const expectedLightAngles = MELEE.sword.chain.map(l => {
+      const [sx, sy] = l.sweep;
+      return Math.atan2(sy === 0 ? 0 : -sy, sx) * (180 / Math.PI);
+    });
+    for (let i = 0; i < 3; i++) {
+      tapLmb(false);
+      const ind = r.weapons.katanaSlashIndicator;
+      expect(ind!.active).toBe(true);
+      expect(ind!.mode).toBe('slash');
+      expect(ind!.tier).toBe('light');
+      expect(ind!.angleDeg).toBeCloseTo(expectedLightAngles[i]!, 2);
+      // Wait just long enough to chain the next light step
+      r.run(0.22, FPS);
+    }
+    r.run(0.6, FPS);
+    expect(r.weapons.katanaSlashIndicator?.active).toBe(false);
+
+    // 3. Light stabs report mode='thrust', tier='light'
+    setupWeapon('sword');
+    tapLmb(true);
+    const stabInd = r.weapons.katanaSlashIndicator;
+    expect(stabInd!.active).toBe(true);
+    expect(stabInd!.mode).toBe('thrust');
+    expect(stabInd!.tier).toBe('light');
+    r.run(0.5, FPS);
+
+    // 4. Guarding & sheathed katana -> inactive; non-katana weapon -> null
+    r.input.simulate('aim', true);
+    r.run(GUARD_HOLD_THRESHOLD + 0.05, FPS);
+    expect(r.weapons.guarding).toBe(true);
+    expect(r.weapons.katanaSlashIndicator?.active).toBe(false);
+    r.input.simulate('aim', false);
+    r.run(0.2, FPS);
+
+    r.weapons.katanaSheath.state = 'sheathed';
+    expect(r.weapons.katanaSlashIndicator?.active).toBe(false);
+
+    setupWeapon('knife');
+    expect(r.weapons.katanaSlashIndicator).toBeNull();
+  });
+
+  it('world slash FX uses light for light3, heavy for uncharged heavy, and heavyCharged + warm sparks + charge>=0.85 for fully charged heavy', () => {
+    const slashes: { kind: string; radius: number; arc: number }[] = [];
+    const sparks: { count: number; color: number }[] = [];
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, {
+      get: (t, k) => {
+        if (k === 'slash') {
+          return (
+            _origin: THREE.Vector3,
+            _n: THREE.Vector3,
+            _start: THREE.Vector3,
+            arc: number,
+            radius: number,
+            kind: string,
+          ) => {
+            slashes.push({ kind, radius, arc });
+          };
+        }
+        if (k === 'sparks') {
+          return (_at: THREE.Vector3, _dir: THREE.Vector3, count: number, color: number) => {
+            sparks.push({ count, color });
+          };
+        }
+        return Reflect.get(t, k);
+      },
+    });
+
+    try {
+      // 1. Light chain light1..light3 ALWAYS emits 'light' (never 'heavy' on light3) with charge === 0
+      setupWeapon('sword');
+      for (let i = 0; i < 3; i++) {
+        tapLmb(false);
+        r.run(0.24, FPS);
+      }
+      r.run(0.4, FPS);
+      expect(rec.swings.map(s => s.move)).toEqual(['light1', 'light2', 'light3']);
+      expect(rec.swingCharges).toEqual([0, 0, 0]);
+      expect(slashes.map(s => s.kind)).toEqual(['light', 'light', 'light']);
+      expect(slashes[2]!.radius).toBeCloseTo(2.95, 2);
+
+      // 2. Uncharged heavy emits 'heavy' (no warm edge sparks) and low charge
+      slashes.length = 0;
+      sparks.length = 0;
+      setupWeapon('sword');
+      holdAndReleaseHeavy('left', 0);
+      r.run(0.8, FPS);
+      expect(rec.swings.map(s => s.move)).toEqual(['heavyLeft']);
+      expect(rec.swingCharges[0]!).toBeLessThan(0.85);
+      expect(slashes.map(s => s.kind)).toEqual(['heavy']);
+      expect(slashes[0]!.radius).toBeCloseTo(2.9, 2);
+      expect(slashes[0]!.arc).toBeCloseTo(2.4, 2);
+      expect(sparks.some(s => s.color === 0xffd28a)).toBe(false);
+
+      // 3. Fully charged heavy emits 'heavyCharged' + warm edge sparks (0xffd28a) and passes charge >= 0.85 to viewmodel.swing
+      slashes.length = 0;
+      sparks.length = 0;
+      setupWeapon('sword');
+      holdAndReleaseHeavy('left', HEAVY_CHARGE_SECONDS + 0.05);
+      r.run(0.8, FPS);
+      expect(rec.swings.map(s => s.move)).toEqual(['heavyLeft']);
+      expect(rec.swingCharges[0]!).toBeGreaterThanOrEqual(0.85);
+      expect(slashes.map(s => s.kind)).toEqual(['heavyCharged']);
+      expect(slashes[0]!.radius).toBeCloseTo(3.15, 2);
+      expect(slashes[0]!.arc).toBeCloseTo(2.65, 2);
+      expect(sparks.some(s => s.count === 6 && s.color === 0xffd28a)).toBe(true);
+    } finally {
+      r.ctx.fx = fx;
+    }
+  });
+});
+
 
 

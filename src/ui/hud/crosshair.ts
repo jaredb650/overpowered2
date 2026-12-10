@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import type { ModId, OicwView, RocketAirburstView, SmartAimView, WeaponId } from '../../core/gameplay';
+import type { KatanaSlashIndicator, ModId, OicwView, RocketAirburstView, SmartAimView, WeaponId } from '../../core/gameplay';
 import { clamp, damp, wrapAngle } from '../../core/math';
 import { Flag, Label, Meter, Shown, div, markup, span } from '../dom';
 import type { HudState } from '../state';
@@ -357,6 +357,19 @@ const SMART_RING = '<svg class="xh-smart-svg" viewBox="-50 -50 100 100" aria-hid
 /** The SPRIG's Auto Sear: full auto's cone as a plain thin amber circle, a dark rim under it, no ticks (weapons/sprig.ts). */
 const SEAR_RING = '<svg class="xh-sear-svg" viewBox="-50 -50 100 100" aria-hidden="true"><circle class="rim" r="49"/><circle r="49"/></svg>';
 
+/** Katana directional slash crosshair: fixed center aiming dot, rotatable +X cut arrow, and converging pierce chevrons. */
+const SLASH_DOT = svgWrap('<circle cx="0" cy="0" r="2.1"/>');
+const SLASH_ARROW = svgWrap(
+  poly('-22,-1.15 -6.5,-1.15 -6.5,1.15 -22,1.15') +
+  poly('6.5,-1.25 18,-1.25 18,1.25 6.5,1.25') +
+  '<polygon class="xh-slash-accent" points="14,-7.5 31,0 14,7.5 18.8,0"/>',
+);
+const SLASH_THRUST = svgWrap(
+  [45, 135, 225, 315]
+    .map(deg => turned('<polygon class="xh-slash-accent" points="0,-9.5 3.6,-18.5 0,-15.5 -3.6,-18.5"/>', deg))
+    .join(''),
+);
+
 /**
  * The radius in px of a circle drawn on the screen's centre that holds every direction within `cone` radians of the view's
  * axis, for a camera of vertical FOV `fovDeg` on a screen `halfH` px from centre to top: what the sear's circle is sized by.
@@ -391,6 +404,13 @@ export class Crosshair {
   private armsHost: HTMLElement;
   private arms: HTMLElement[] = [];
   private core: HTMLElement;
+  private slash: HTMLElement;
+  private slashArrow: HTMLElement;
+  private slashActive: Flag;
+  private slashThrust: Flag;
+  private slashHeavy: Flag;
+  private slashCharged: Flag;
+  private slashAngleQ = NaN;
   private hits: Record<HitKind, HitMarker>;
   private arcs: DamageArc[] = [];
   private nextArc = 0;
@@ -474,6 +494,10 @@ export class Crosshair {
       this.armsHost.append(arm);
     }
     this.core = div('xh-core');
+    const slashDot = div('xh-slash-dot', markup(SLASH_DOT));
+    this.slashArrow = div('xh-slash-arrow', markup(SLASH_ARROW));
+    const slashThrust = div('xh-slash-thrust', markup(SLASH_THRUST));
+    this.slash = div('xh-slash', slashDot, this.slashArrow, slashThrust);
     const comboFill = div('xh-tick-fill');
     this.comboHost = div('xh-tick xh-tick-combo', comboFill);
     const magFill = div('xh-tick-fill');
@@ -515,7 +539,7 @@ export class Crosshair {
       head: new HitMarker('head'),
       kill: new HitMarker('kill'),
     };
-    const reticle = div('xh-reticle', this.armsHost, this.core);
+    const reticle = div('xh-reticle', this.armsHost, this.core, this.slash);
     this.reticle = reticle;
     this.smartRing = div('xh-smart', markup(SMART_RING));
     this.el = div('xh',
@@ -539,6 +563,10 @@ export class Crosshair {
     this.hide = new Flag(reticle, 'hidden');
     this.hostile = new Flag(reticle, 'hostile');
     this.friendly = new Flag(reticle, 'friendly');
+    this.slashActive = new Flag(reticle, 'slash-active');
+    this.slashThrust = new Flag(reticle, 'slash-thrust');
+    this.slashHeavy = new Flag(reticle, 'slash-heavy');
+    this.slashCharged = new Flag(reticle, 'slash-charged');
     this.comboTick = new Meter(comboFill, 'Y');
     this.comboShown = new Shown(this.comboHost);
     this.magTick = new Meter(magFill, 'Y');
@@ -661,6 +689,7 @@ export class Crosshair {
     // Aimed down sights, the gun's own sight is the crosshair. Hip-zoom weapons (Kiln) and smart aim keep the reticle.
     const keepReticle = smartOn || WEAPONS[s.weapon].ads?.hipZoom === true;
     this.hide.set(hidden || (s.aim > 0.5 && !keepReticle));
+    this.updateSlash(hidden ? null : (this.ctx.weapons as { katanaSlashIndicator?: KatanaSlashIndicator | null } | undefined)?.katanaSlashIndicator ?? null);
     this.updateSmart(smartOn ? smart! : null, dt);
     this.updateSear(hidden ? 0 : (this.ctx.weapons as { searCone?: number } | undefined)?.searCone ?? 0);
     const twin = (this.ctx.weapons as { smartAimLeft?: SmartAimView } | undefined)?.smartAimLeft;
@@ -925,6 +954,23 @@ export class Crosshair {
     }
   }
 
+  /** Updates the katana directional slash/thrust crosshair overlay without per-frame DOM thrash. */
+  private updateSlash(slash: KatanaSlashIndicator | null): void {
+    const active = slash?.active === true;
+    this.slashActive.set(active);
+    this.slashThrust.set(active && slash!.mode === 'thrust');
+    this.slashHeavy.set(active && (slash!.tier === 'heavy' || slash!.tier === 'charged'));
+    this.slashCharged.set(active && slash!.tier === 'charged');
+    if (active && slash!.mode === 'slash') {
+      const deg = Math.round(slash!.angleDeg);
+      const q = Object.is(deg, -0) ? 0 : deg;
+      if (q !== this.slashAngleQ) {
+        this.slashAngleQ = q;
+        this.slashArrow.style.transform = `rotate(${q}deg)`;
+      }
+    }
+  }
+
   reset(): void {
     this.activeArcs = 0;
     for (const arc of this.arcs) {
@@ -933,6 +979,14 @@ export class Crosshair {
       arc.opQ = -1;
       arc.el.style.opacity = '0';
       arc.el.style.display = 'none';
+    }
+    this.slashActive.set(false);
+    this.slashThrust.set(false);
+    this.slashHeavy.set(false);
+    this.slashCharged.set(false);
+    if (!Number.isNaN(this.slashAngleQ)) {
+      this.slashAngleQ = NaN;
+      this.slashArrow.style.transform = '';
     }
     this.bloom = 0;
     this.locks.reset();

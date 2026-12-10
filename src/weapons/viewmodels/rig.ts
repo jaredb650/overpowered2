@@ -436,6 +436,7 @@ export class Rig implements ViewmodelRig {
     this.a.spinRate = 0;
     this.a.swing = null;
     this.a.load = null;
+    this.a.heavyCharge = 0;
     this.a2.sinceFire = 99;
     this.a2.heat = 0;
     this.holstered = false;
@@ -502,6 +503,7 @@ export class Rig implements ViewmodelRig {
     a.load = null;
     a.parry = -1;
     a.bladeHeat = 0;
+    a.heavyCharge = 0;
     a.contact = -1;
     a.sink = 0;
     this.swingLag = 0;
@@ -537,6 +539,7 @@ export class Rig implements ViewmodelRig {
     this.a.reloadFromEmpty = false;
     this.a.swing = null;
     this.a.load = null;
+    this.a.heavyCharge = 0;
     this.legs.cancelKick();
   }
 
@@ -600,8 +603,8 @@ export class Rig implements ViewmodelRig {
     this.reloadLeft = 0;
   }
 
-  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands (`Anim.impact`), 0 on the click. */
-  swing(move: SwordMove, seconds: number, impact = 0): void {
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands (`Anim.impact`), 0 on the click. `charge`: 0..1 heavy release charge. */
+  swing(move: SwordMove, seconds: number, impact = 0, charge = 0): void {
     const a = this.a;
     if (move === 'block') {
       // A parry lands on top of the guard, so it plays as an overlay and the held pose survives it.
@@ -614,6 +617,7 @@ export class Rig implements ViewmodelRig {
     a.swingP = 0;
     a.swingSeconds = Math.max(seconds, 0.05);
     a.impact = clamp(impact);
+    a.heavyCharge = clamp(charge);
     a.contact = -1;
     this.swingClock = 0;
     this.swingLag = 0;
@@ -626,11 +630,13 @@ export class Rig implements ViewmodelRig {
     if (dir === null) {
       if (a.swing === 'load') a.swing = null;
       a.load = null;
+      a.heavyCharge = 0;
       return;
     }
     if (a.swing === 'load' && a.load === dir) return;
     a.swing = 'load';
     a.load = dir;
+    a.heavyCharge = 0;
     a.swingSeconds = 1;
     a.swingP = 0;
     a.impact = 0;
@@ -673,6 +679,7 @@ export class Rig implements ViewmodelRig {
   kick(move: KickMove, seconds: number, variant?: number): void {
     this.a.swing = null;
     this.a.load = null;
+    this.a.heavyCharge = 0;
     this.legs.kick(move, seconds, variant);
   }
 

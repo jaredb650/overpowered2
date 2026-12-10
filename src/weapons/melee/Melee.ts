@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { CG, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
-import { toldKill, type EnemyInstance, type FireNote, type SwordLoad, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
+import { toldKill, type EnemyInstance, type FireNote, type KatanaSlashIndicator, type SwordLoad, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
 import { HumanoidBone as HB, type GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
 import { rigInfo } from '../../gore/rigInfo';
@@ -292,6 +292,12 @@ export class Melee {
   private readonly dashNormal = new THREE.Vector3();
   private readonly dashStruck = new Set<EnemyInstance>();
   private readonly dashCandidates: DashSlashCandidate<EnemyInstance>[] = [];
+  /** Charge (0..1) of the currently executing katana directional heavy swing; 0 for all other attacks. */
+  private heavyReleaseCharge = 0;
+  /** Reusable directional slash crosshair state (zero per-frame heap allocations). */
+  private readonly slashIndicator: KatanaSlashIndicator = {
+    active: false, mode: 'slash', angleDeg: 0, tier: 'light', charge: 0,
+  };
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat, private readonly modifiers: WeaponModifiers) {
     this.show = new MeleeShow(ctx);
@@ -339,6 +345,52 @@ export class Melee {
   /** True when the katana is drawn out of its sheath (or holding another melee weapon). */
   get isKatanaDrawn(): boolean {
     return !this.katana || this.sheath.isDrawn;
+  }
+
+  /** Directional slash/thrust indicator for the crosshair while loading or swinging the drawn katana. */
+  get slashAim(): KatanaSlashIndicator {
+    const ind = this.slashIndicator;
+    if (!this.katana || !this.isKatanaDrawn) {
+      ind.active = false;
+      ind.charge = 0;
+      return ind;
+    }
+    if (this.state === 'load' || (this.state === 'idle' && this.fireHoldPreview)) {
+      const dir = this.state === 'load' ? this.loadDir : this.fireHoldDir;
+      const charge = this.state === 'load' ? this.loadCharge : 0;
+      ind.active = true;
+      ind.charge = charge;
+      ind.tier = charge >= 0.85 ? 'charged' : 'heavy';
+      switch (dir) {
+        case 'left': ind.mode = 'slash'; ind.angleDeg = 0; break;
+        case 'right': ind.mode = 'slash'; ind.angleDeg = 180; break;
+        case 'overhead': ind.mode = 'slash'; ind.angleDeg = 90; break;
+        case 'up': ind.mode = 'slash'; ind.angleDeg = -90; break;
+        case 'thrust': ind.mode = 'thrust'; ind.angleDeg = 0; break;
+      }
+      return ind;
+    }
+    if (this.state === 'swing') {
+      ind.active = true;
+      ind.charge = 0;
+      ind.tier = (this.special === 'heavy' || this.swing.move === 'heavyThrust')
+        ? (this.heavyReleaseCharge >= 0.85 ? 'charged' : 'heavy')
+        : (this.special === 'cleave' || this.special === 'tornado' || this.special === 'wave')
+          ? 'heavy'
+          : 'light';
+      if (this.swing.thrust) {
+        ind.mode = 'thrust';
+        ind.angleDeg = 0;
+      } else {
+        ind.mode = 'slash';
+        const sy = this.swing.sweep[1] === 0 ? 0 : -this.swing.sweep[1];
+        ind.angleDeg = Math.atan2(sy, this.swing.sweep[0]) * (180 / Math.PI);
+      }
+      return ind;
+    }
+    ind.active = false;
+    ind.charge = 0;
+    return ind;
   }
 
   /** Called when switching onto the katana: starts sheathed at the left hip. */
@@ -430,6 +482,7 @@ export class Melee {
     this.stabNext = 0;
     this.bufferedTap = null;
     this.loadCharge = 0;
+    this.heavyReleaseCharge = 0;
     this.aimHeld = false;
     this.aimHoldTime = 0;
     this.combo = '';
@@ -456,6 +509,7 @@ export class Melee {
 
   reset(): void {
     this.cancel();
+    this.heavyReleaseCharge = 0;
     this.sheath.reset();
     this.parry.reset();
     this.hum?.stop(0.1);
@@ -736,7 +790,7 @@ export class Melee {
         break;
 
       case 'load':
-        if (!this.ctx.player.alive || (this.ctx.player as { dashing?: boolean }).dashing === true) {
+        if (!this.ctx.player.alive) {
           this.cancelLoad();
           break;
         }
@@ -1221,6 +1275,7 @@ export class Melee {
     this.swingIndex = this.next % d.chain.length;
     this.next = (this.swingIndex + 1) % d.chain.length;
     this.special = null;
+    this.heavyReleaseCharge = 0;
     this.beginSwing(d.chain[this.swingIndex]!);
   }
 
@@ -1239,6 +1294,7 @@ export class Melee {
     const idx = this.stabNext % stabs.length;
     this.stabNext = (idx + 1) % stabs.length;
     this.special = 'stab';
+    this.heavyReleaseCharge = 0;
     this.beginSwing(stabs[idx]!, lock);
   }
 
@@ -1249,6 +1305,7 @@ export class Melee {
     this.stabNext = 0;
     this.special = move;
     this.jab = 0;
+    this.heavyReleaseCharge = 0;
     this.beginSwing(m.swing, lock);
     this.ctx.hud.callout?.(m.name);
     const flurry = this.flurryOn;
@@ -1312,12 +1369,13 @@ export class Melee {
     this.ctx.viewmodel.load?.(null);
     this.ctx.viewmodel.setCharge(0);
     this.loadCharge = 0;
+    this.heavyReleaseCharge = c;
     this.next = 0;
     this.stabNext = 0;
     this.combo = '';
     this.lastAttackAt = this.clock;
     this.special = swing.thrust ? 'stab' : 'heavy';
-    this.beginSwing(swing);
+    this.beginSwing(swing, null, c);
   }
 
   private startHeavy(swing: MeleeSwing): void {
@@ -1325,10 +1383,11 @@ export class Melee {
     this.next = 0;
     this.lastAttackAt = this.clock;
     this.special = null;
+    this.heavyReleaseCharge = 0;
     this.beginSwing(swing);
   }
 
-  private beginSwing(swing: MeleeSwing, lock: EnemyInstance | null = null): void {
+  private beginSwing(swing: MeleeSwing, lock: EnemyInstance | null = null, charge = 0): void {
     const c = this.ctx;
     const energy = this.energy;
     // The energy blade's thrusts reach further: a copy a click, as a thrust is a click.
@@ -1346,7 +1405,7 @@ export class Melee {
     } else this.setPlane(swing.sweep[0], swing.sweep[1]);
     const impact = swing.impact ?? 0;
     const flurry = this.flurryOn;
-    c.viewmodel.swing(swing.move, seconds, impact);
+    c.viewmodel.swing(swing.move, seconds, impact, charge);
     // The katana's swing is heard to peak as its blade arrives (SOUND_PEAK). Its swing 3 no longer adds a clank on a miss.
     const impactReal = flurry ? (seconds * impact) / Math.max(KneeFlurryTuning.speed, 0.1) : seconds * impact;
     const delay = this.katana ? Math.max(0, impactReal - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
@@ -1386,11 +1445,14 @@ export class Melee {
     }
     switch (this.special) {
       case null:
-        this.crescent(LIGHT_ARC, 2.2, 2.5 + this.swingIndex * 0.25, LIGHT_TILT, this.swingIndex === 2 ? 'heavy' : 'light');
+        this.crescent(LIGHT_ARC, 2.2, this.swingIndex === 2 ? 2.95 : 2.5 + this.swingIndex * 0.25, LIGHT_TILT, 'light');
         break;
-      case 'heavy':
-        this.crescent(2.4, 2.35, 2.9, LIGHT_TILT, 'heavy');
+      case 'heavy': {
+        const charged = this.heavyReleaseCharge >= 0.85;
+        this.crescent(charged ? 2.65 : 2.4, 2.35, charged ? 3.15 : 2.9, LIGHT_TILT, charged ? 'heavyCharged' : 'heavy');
+        if (charged) c.fx.sparks(this.tip, this.sweepDir, 6, 0xffd28a);
         break;
+      }
       case 'stab':
       case 'flurry':
         // The stab's full ring and speed lines; each of the flurry's six, the last too, a small ring.
