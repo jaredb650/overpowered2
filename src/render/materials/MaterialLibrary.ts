@@ -132,11 +132,10 @@ export class WorldMaterials implements MaterialLibrary {
    */
   async bakeSheet(scale: number): Promise<BakedSet> {
     this.sheetScale = scale;
-    const baker = new TextureBaker(this.renderer, Math.min(this.renderer.capabilities.getMaxAnisotropy(), 8));
     try {
-      return await this.sheet(baker);
+      return await this.sheet(this.baker);
     } finally {
-      baker.dispose();
+      this.baker.releaseScratch();
     }
   }
 

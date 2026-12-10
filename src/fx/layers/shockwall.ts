@@ -110,6 +110,7 @@ void main() {
   vec3 V = normalize(vV);
   // 0 seen face on, 1 at the limb. A thin shell is only seen where the eye looks along it: at the limb.
   float f = 1.0 - abs(dot(N, V));
+  if (f < 0.25 && vH.x > 0.22) discard;
   float limb = smoothstep(0.5, 1.0, f);
   limb *= limb;
   // The leading front: a hairline at the very edge.

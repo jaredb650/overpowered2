@@ -20,20 +20,85 @@ export class EmissiveLines {
     return m;
   }
 
-  /** Call once the map is built. Lines are children, so anything that moves takes them along. */
+  /** Call once the map is built. Static emissives merge into one draw call; moving meshes keep child wireframes. */
   attach(scene: THREE.Scene, visible: boolean): void {
     const found: THREE.Mesh[] = [];
+    const worldStatic = scene.getObjectByName('world-static') ?? null;
     scene.traverse(o => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && (mesh.material as THREE.Material).name?.startsWith('world:emissive')) found.push(mesh);
     });
+    const staticMeshes: THREE.Mesh[] = [];
     for (const mesh of found) {
+      let underStatic = false;
+      for (let p = mesh.parent; p; p = p.parent) {
+        if (p === worldStatic) { underStatic = true; break; }
+      }
+      if (underStatic && worldStatic && !(mesh as THREE.InstancedMesh).isInstancedMesh) {
+        staticMeshes.push(mesh);
+        continue;
+      }
       const line = new THREE.Mesh(mesh.geometry, this.materialFor(mesh.material as THREE.MeshStandardMaterial));
       line.matrixAutoUpdate = false;
       line.updateMatrix();
       line.visible = visible;
       mesh.add(line);
       this.lines.push(line);
+    }
+    if (staticMeshes.length > 0 && worldStatic) {
+      let totalVerts = 0;
+      let totalIdx = 0;
+      for (const m of staticMeshes) {
+        const pos = m.geometry.getAttribute('position');
+        if (!pos) continue;
+        totalVerts += pos.count;
+        totalIdx += m.geometry.index ? m.geometry.index.count : pos.count;
+      }
+      if (totalVerts > 0 && totalIdx > 0) {
+        const positions = new Float32Array(totalVerts * 3);
+        const colors = new Float32Array(totalVerts * 3);
+        const indices = totalVerts <= 65535 ? new Uint16Array(totalIdx) : new Uint32Array(totalIdx);
+        const col = new THREE.Color();
+        let vOff = 0;
+        let iOff = 0;
+        for (const m of staticMeshes) {
+          const pos = m.geometry.getAttribute('position');
+          if (!pos) continue;
+          const src = m.material as THREE.MeshStandardMaterial;
+          col.copy(src.emissive).multiplyScalar(src.emissiveIntensity);
+          const count = pos.count;
+          positions.set(pos.array as Float32Array, vOff * 3);
+          for (let i = 0; i < count; i++) {
+            const k = (vOff + i) * 3;
+            colors[k] = col.r;
+            colors[k + 1] = col.g;
+            colors[k + 2] = col.b;
+          }
+          const idx = m.geometry.index;
+          if (idx) {
+            const arr = idx.array;
+            for (let i = 0; i < arr.length; i++) indices[iOff + i] = arr[i]! + vOff;
+            iOff += arr.length;
+          } else {
+            for (let i = 0; i < count; i++) indices[iOff + i] = vOff + i;
+            iOff += count;
+          }
+          vOff += count;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setIndex(new THREE.BufferAttribute(indices, 1));
+        geo.computeBoundingSphere();
+        const mat = new THREE.MeshBasicMaterial({ wireframe: true, vertexColors: true, toneMapped: false });
+        const merged = new THREE.Mesh(geo, mat);
+        merged.name = 'emissive-lines:static';
+        merged.matrixAutoUpdate = false;
+        merged.updateMatrix();
+        merged.visible = visible;
+        worldStatic.add(merged);
+        this.lines.push(merged);
+      }
     }
   }
 

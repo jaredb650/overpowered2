@@ -23,10 +23,59 @@ interface TargetProps {
  * blitting is unavailable (e.g. default canvas or mock test renderers), and returns `null` if the copy
  * ever fails so callers discard cleanly instead of painting a solid black disc over the scene.
  */
+interface SharedBlitState {
+  target: THREE.WebGLRenderTarget | null;
+  targetVerified: boolean;
+  targetFailed: boolean;
+  lastFrame: number;
+  lastRt: THREE.WebGLRenderTarget | null;
+  lastVw: number;
+  lastVh: number;
+  refCount: number;
+  readonly out: FrameGrabResult;
+}
+
+const sharedBlits = new WeakMap<THREE.WebGLRenderer, SharedBlitState>();
+
+function getSharedBlit(renderer: THREE.WebGLRenderer): SharedBlitState {
+  let state = sharedBlits.get(renderer);
+  if (!state) {
+    state = {
+      target: null,
+      targetVerified: false,
+      targetFailed: false,
+      lastFrame: -1,
+      lastRt: null,
+      lastVw: 0,
+      lastVh: 0,
+      refCount: 0,
+      out: {
+        texture: null as unknown as THREE.Texture,
+        width: 1,
+        height: 1,
+        viewWidth: 1,
+        viewHeight: 1,
+      },
+    };
+    sharedBlits.set(renderer, state);
+  }
+  return state;
+}
+
+/** Pre-allocates and verifies the shared FrameGrab target at boot so the first combat distortion never stalls. */
+export function warmFrameGrab(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget): void {
+  const keep = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(rt);
+    const tmp = new FrameGrab();
+    tmp.capture(renderer);
+  } finally {
+    renderer.setRenderTarget(keep);
+  }
+}
+
 export class FrameGrab {
-  private target: THREE.WebGLRenderTarget | null = null;
-  private targetVerified = false;
-  private targetFailed = false;
+  private sharedRenderer: THREE.WebGLRenderer | null = null;
   private fallbackTex: THREE.FramebufferTexture | null = null;
   private fallbackVerified = false;
   private fallbackFailed = false;
@@ -54,7 +103,7 @@ export class FrameGrab {
     const format = rt ? rt.texture.format : THREE.RGBAFormat;
     const type = rt ? rt.texture.type : THREE.UnsignedByteType;
 
-    // Primary WebGL2 path: direct FBO-to-FBO blit into a format-matched WebGLRenderTarget.
+    // Primary WebGL2 path: direct FBO-to-FBO blit into one shared format-matched WebGLRenderTarget per renderer.
     const gl = typeof renderer.getContext === 'function'
       ? (renderer.getContext() as WebGL2RenderingContext | null)
       : null;
@@ -84,15 +133,42 @@ export class FrameGrab {
     format: THREE.AnyPixelFormat,
     type: THREE.TextureDataType,
   ): FrameGrabResult | null {
+    const state = getSharedBlit(renderer);
+    if (this.sharedRenderer !== renderer) {
+      if (this.sharedRenderer) {
+        const prev = sharedBlits.get(this.sharedRenderer);
+        if (prev) prev.refCount = Math.max(0, prev.refCount - 1);
+      }
+      this.sharedRenderer = renderer;
+      state.refCount++;
+    }
+
+    const frame = renderer.info?.render?.frame;
     if (
-      !this.target ||
-      this.target.width !== w ||
-      this.target.height !== h ||
-      this.target.texture.format !== format ||
-      this.target.texture.type !== type
+      typeof frame === 'number' &&
+      state.target &&
+      !state.targetFailed &&
+      state.lastFrame === frame &&
+      state.lastRt === rt &&
+      state.lastVw === vw &&
+      state.lastVh === vh &&
+      state.target.width === w &&
+      state.target.height === h &&
+      state.target.texture.format === format &&
+      state.target.texture.type === type
     ) {
-      this.target?.dispose();
-      this.target = new THREE.WebGLRenderTarget(w, h, {
+      return state.out;
+    }
+
+    if (
+      !state.target ||
+      state.target.width !== w ||
+      state.target.height !== h ||
+      state.target.texture.format !== format ||
+      state.target.texture.type !== type
+    ) {
+      state.target?.dispose();
+      state.target = new THREE.WebGLRenderTarget(w, h, {
         format: format as THREE.PixelFormat,
         type,
         minFilter: THREE.LinearFilter,
@@ -101,16 +177,17 @@ export class FrameGrab {
         depthBuffer: false,
         stencilBuffer: false,
       });
-      renderer.initRenderTarget(this.target);
+      renderer.initRenderTarget(state.target);
       // initRenderTarget binds/unbinds the new FBO internally; restore the active pass target.
       renderer.setRenderTarget(rt);
-      this.targetVerified = false;
-      this.targetFailed = false;
+      state.targetVerified = false;
+      state.targetFailed = false;
+      state.lastFrame = -1;
     }
-    if (this.targetFailed) return null;
+    if (state.targetFailed) return null;
 
     const srcProps = renderer.properties.get(rt) as TargetProps | undefined;
-    const dstProps = renderer.properties.get(this.target) as TargetProps | undefined;
+    const dstProps = renderer.properties.get(state.target) as TargetProps | undefined;
     const srcFbo = srcProps?.__webglFramebuffer;
     const dstFbo = dstProps?.__webglFramebuffer;
     if (!srcFbo || !dstFbo || Array.isArray(srcFbo) || Array.isArray(dstFbo)) return null;
@@ -118,7 +195,7 @@ export class FrameGrab {
     const disableScissor = rt.scissorTest;
     if (disableScissor) gl.disable(gl.SCISSOR_TEST);
 
-    if (!this.targetVerified) {
+    if (!state.targetVerified) {
       // Drain pre-existing errors once per target allocation before checking this blit's health.
       for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* drain */ }
     }
@@ -127,7 +204,7 @@ export class FrameGrab {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFbo);
 
     let ok = true;
-    if (!this.targetVerified) {
+    if (!state.targetVerified) {
       const drawStatus = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER);
       const readStatus = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER);
       if (drawStatus !== gl.FRAMEBUFFER_COMPLETE || readStatus !== gl.FRAMEBUFFER_COMPLETE) {
@@ -137,14 +214,14 @@ export class FrameGrab {
 
     if (ok) {
       gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      if (!this.targetVerified) {
+      if (!state.targetVerified) {
         ok = gl.getError() === gl.NO_ERROR;
-        this.targetVerified = true;
-        this.targetFailed = !ok;
+        state.targetVerified = true;
+        state.targetFailed = !ok;
       }
     } else {
-      this.targetVerified = true;
-      this.targetFailed = true;
+      state.targetVerified = true;
+      state.targetFailed = true;
     }
 
     // Restore both READ_FRAMEBUFFER and DRAW_FRAMEBUFFER to the active pass target so WebGLState stays in sync.
@@ -152,13 +229,17 @@ export class FrameGrab {
     if (disableScissor) gl.enable(gl.SCISSOR_TEST);
 
     if (!ok) return null;
-    const out = this.out as { texture: THREE.Texture; width: number; height: number; viewWidth: number; viewHeight: number };
-    out.texture = this.target.texture;
+    const out = state.out as { texture: THREE.Texture; width: number; height: number; viewWidth: number; viewHeight: number };
+    out.texture = state.target.texture;
     out.width = w;
     out.height = h;
     out.viewWidth = vw;
     out.viewHeight = vh;
-    return this.out;
+    state.lastFrame = typeof frame === 'number' ? frame : -1;
+    state.lastRt = rt;
+    state.lastVw = vw;
+    state.lastVh = vh;
+    return state.out;
   }
 
   private captureCopyTex(
@@ -211,10 +292,21 @@ export class FrameGrab {
   }
 
   dispose(): void {
-    this.target?.dispose();
-    this.target = null;
-    this.targetVerified = false;
-    this.targetFailed = false;
+    if (this.sharedRenderer) {
+      const state = sharedBlits.get(this.sharedRenderer);
+      if (state) {
+        state.refCount = Math.max(0, state.refCount - 1);
+        if (state.refCount === 0) {
+          state.target?.dispose();
+          state.target = null;
+          state.targetVerified = false;
+          state.targetFailed = false;
+          state.lastFrame = -1;
+          state.lastRt = null;
+        }
+      }
+      this.sharedRenderer = null;
+    }
     this.fallbackTex?.dispose();
     this.fallbackTex = null;
     this.fallbackVerified = false;

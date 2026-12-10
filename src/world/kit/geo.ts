@@ -22,8 +22,9 @@ export const MATERIALS: readonly Mat[] = [
 
 /** Chunks across the map per material. */
 const CHUNKS_ACROSS: Partial<Record<Mat, number>> = {
-  concrete: 5, concreteDark: 5, steel: 5, steelDark: 5, panel: 4, plywood: 4, asphalt: 3, rust: 3, tile: 3, dirt: 3, grate: 3,
-  paintWhite: 3, paintRed: 3, paintYellow: 3, hazard: 2, glass: 2, rubber: 2, plaster: 3, carpet: 2,
+  concrete: 2, concreteDark: 2, steelDark: 2, panel: 2, asphalt: 2, rust: 2, plaster: 2,
+  steel: 1, plywood: 1, tile: 1, dirt: 1, grate: 1, paintWhite: 1, paintRed: 1, paintYellow: 1,
+  hazard: 1, glass: 1, rubber: 1, carpet: 1,
 };
 const MAP_MIN = -180;
 const MAP_SIZE = 360;
@@ -638,34 +639,72 @@ export class Geo {
   finish(material: (mat: Mat) => THREE.Material): THREE.Group {
     const group = new THREE.Group();
     group.name = 'world-static';
+    const byMat = new Map<Mat, Bucket[]>();
     for (const b of this.buckets.values()) {
       if (b.ni === 0) continue;
+      let list = byMat.get(b.mat);
+      if (!list) byMat.set(b.mat, (list = []));
+      list.push(b);
+    }
+    const emit = (mat: Mat, chunkLabel: number, nv: number, p: Float32Array, n: Float32Array, uv: Float32Array, c: Uint8Array, idx: Uint32Array) => {
       const g = new THREE.BufferGeometry();
-      const uv = b.uv.slice(0, b.nv * 2);
-      if (b.mat === 'signs') finalizeSignUVs(uv, b.nv);
-      else if (b.mat === 'neon') finalizeNeonUVs(uv, b.nv);
-      else if (b.mat === 'stencil') finalizeStencilUVs(uv, b.nv);
-      g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, b.nv * 3), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 3), 3));
+      if (mat === 'signs') finalizeSignUVs(uv, nv);
+      else if (mat === 'neon') finalizeNeonUVs(uv, nv);
+      else if (mat === 'stencil') finalizeStencilUVs(uv, nv);
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
-      g.setIndex(
-        new THREE.BufferAttribute(
-          b.nv <= 65535 ? new Uint16Array(b.idx.subarray(0, b.ni)) : b.idx.slice(0, b.ni),
-          1,
-        ),
-      );
+      g.setAttribute('color', new THREE.BufferAttribute(c, 4, true));
+      g.setIndex(new THREE.BufferAttribute(nv <= 65535 ? new Uint16Array(idx) : idx, 1));
       g.computeBoundingSphere();
       g.computeBoundingBox();
-      const mesh = new THREE.Mesh(g, material(b.mat));
-      mesh.name = `${b.mat}:${b.chunk}`;
+      const mesh = new THREE.Mesh(g, material(mat));
+      mesh.name = `${mat}:${chunkLabel}`;
       mesh.matrixAutoUpdate = false;
-      const emissive = isEmissive(b.mat);
+      const emissive = isEmissive(mat);
       const skyHigh = g.boundingBox !== null && g.boundingBox.min.y > 160;
       // Stencils lie on a surface that already casts, and the shadow pass ignores their cut-out alpha.
-      mesh.castShadow = !emissive && !skyHigh && b.mat !== 'glass' && b.mat !== 'stencil';
+      mesh.castShadow = !emissive && !skyHigh && mat !== 'glass' && mat !== 'stencil';
       mesh.receiveShadow = !emissive && !skyHigh;
       group.add(mesh);
+    };
+    for (const [mat, list] of byMat) {
+      let totalV = 0;
+      let totalI = 0;
+      for (const b of list) { totalV += b.nv; totalI += b.ni; }
+      if (list.length > 1 && totalI <= 600000) {
+        const p = new Float32Array(totalV * 3);
+        const n = new Float32Array(totalV * 3);
+        const uv = new Float32Array(totalV * 2);
+        const c = new Uint8Array(totalV * 4);
+        const idx = new Uint32Array(totalI);
+        let vOff = 0;
+        let iOff = 0;
+        for (const b of list) {
+          p.set(b.p.subarray(0, b.nv * 3), vOff * 3);
+          n.set(b.n.subarray(0, b.nv * 3), vOff * 3);
+          uv.set(b.uv.subarray(0, b.nv * 2), vOff * 2);
+          c.set(b.c.subarray(0, b.nv * 4), vOff * 4);
+          const bIdx = b.idx;
+          for (let i = 0; i < b.ni; i++) idx[iOff + i] = bIdx[i]! + vOff;
+          vOff += b.nv;
+          iOff += b.ni;
+        }
+        emit(mat, 0, totalV, p, n, uv, c, idx);
+        continue;
+      }
+      for (const b of list) {
+        emit(
+          b.mat,
+          b.chunk,
+          b.nv,
+          b.p.slice(0, b.nv * 3),
+          b.n.slice(0, b.nv * 3),
+          b.uv.slice(0, b.nv * 2),
+          b.c.slice(0, b.nv * 4),
+          b.idx.slice(0, b.ni),
+        );
+      }
     }
     return group;
   }

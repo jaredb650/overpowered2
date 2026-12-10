@@ -69,14 +69,15 @@ export class DynamicLightPool implements DynamicLights {
   private readonly viewGroup: THREE.Group | null;
   private worldLights: THREE.PointLight[] = [];
   private viewLights: THREE.PointLight[] = [];
+  private maxLive = MAX_LIVE_LIGHTS;
 
   /** World position and radius of each live light. Read by the fog pass. */
   readonly fogPosition = Array.from({ length: MAX_LIVE_LIGHTS }, () => new THREE.Vector4(0, 0, 0, 1));
   readonly fogColor = Array.from({ length: MAX_LIVE_LIGHTS }, () => new THREE.Vector3());
   /** Number of active packed lights (0..MAX_LIVE_LIGHTS), shared with lit shaders and fog. */
   readonly opActiveLights: THREE.IUniform<number> = { value: 0 };
-  /** Total pool slots currently in the scene (0..MAX_LIVE_LIGHTS). */
-  readonly opPoolLights: THREE.IUniform<number> = { value: 0 };
+  /** Total pool slots currently in the scene (always MAX_LIVE_LIGHTS so shaders never recompile). */
+  readonly opPoolLights: THREE.IUniform<number> = { value: MAX_LIVE_LIGHTS };
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -96,20 +97,9 @@ export class DynamicLightPool implements DynamicLights {
     } else {
       this.viewGroup = null;
     }
-    this.setCount(initialCount);
-  }
-
-  /** Rebuilds the pool. Only called from setQuality, because it recompiles every lit shader. */
-  setCount(count: number): void {
-    const clamped = Math.max(0, Math.min(count, MAX_LIVE_LIGHTS));
-    if (this.worldLights.length === clamped && (!this.viewGroup || this.viewLights.length === clamped)) return;
-    for (const l of this.worldLights) this.worldGroup.remove(l);
-    if (this.viewGroup) {
-      for (const l of this.viewLights) this.viewGroup.remove(l);
-    }
     const make = (target: THREE.Group, enableDecalLayer: boolean) => {
       const list: THREE.PointLight[] = [];
-      for (let i = 0; i < clamped; i++) {
+      for (let i = 0; i < MAX_LIVE_LIGHTS; i++) {
         const light = new THREE.PointLight(0x000000, 0, 1, 2);
         if (enableDecalLayer) light.layers.enable(1);
         target.add(light);
@@ -119,13 +109,25 @@ export class DynamicLightPool implements DynamicLights {
     };
     this.worldLights = make(this.worldGroup, true);
     this.viewLights = this.viewGroup ? make(this.viewGroup, false) : [];
-    this.opPoolLights.value = clamped;
+    this.opPoolLights.value = MAX_LIVE_LIGHTS;
+    this.setCount(initialCount);
+  }
+
+  /** Caps the number of active lights without changing scene light count, so shaders never recompile. */
+  setCount(count: number): void {
+    const clamped = Math.max(0, Math.min(count, MAX_LIVE_LIGHTS));
+    this.maxLive = clamped;
+    for (let i = clamped; i < MAX_LIVE_LIGHTS; i++) {
+      this.worldLights[i]!.intensity = 0;
+      if (this.viewLights.length > i) this.viewLights[i]!.intensity = 0;
+      this.fogColor[i]!.set(0, 0, 0);
+    }
     if (this.opActiveLights.value > clamped) this.opActiveLights.value = clamped;
   }
 
   /** Read-only access to the real GPU point lights managed by this pool. */
   getLiveLights(): readonly THREE.PointLight[] {
-    return this.worldLights;
+    return this.maxLive === MAX_LIVE_LIGHTS ? this.worldLights : this.worldLights.slice(0, this.maxLive);
   }
 
   flash(position: THREE.Vector3, color: THREE.ColorRepresentation, intensity: number, radius: number, seconds: number): void {
@@ -319,8 +321,8 @@ export class DynamicLightPool implements DynamicLights {
       this.fscore[i] = ((p * r) / (1 + distSq * 0.02)) * visMul;
     }
 
-    const count = this.worldLights.length;
-    const hasViewMirror = this.viewLights.length === count && count > 0;
+    const count = this.maxLive;
+    const hasViewMirror = this.viewLights.length === MAX_LIVE_LIGHTS && count > 0;
     let active = 0;
     for (let slot = 0; slot < MAX_LIVE_LIGHTS; slot++) {
       let bestIsFixture = false;
@@ -350,10 +352,8 @@ export class DynamicLightPool implements DynamicLights {
       const fogC = this.fogColor[slot]!;
       if (bestIdx < 0) {
         fogC.set(0, 0, 0);
-        if (slot < count) {
-          this.worldLights[slot]!.intensity = 0;
-          if (hasViewMirror) this.viewLights[slot]!.intensity = 0;
-        }
+        this.worldLights[slot]!.intensity = 0;
+        if (this.viewLights.length > slot) this.viewLights[slot]!.intensity = 0;
         continue;
       }
       active++;

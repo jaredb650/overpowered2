@@ -15,6 +15,7 @@ import {
   type RadialBand, type SlicePlate, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { enqueueIdle } from '../core/idleBudget';
 import { isLimbRound, limbCut } from './limbDamage';
 import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
@@ -4458,28 +4459,52 @@ export class Gore implements GoreSystem {
     const begin = () => {
       if (started) return;
       started = true;
-      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-      const schedule = (fn: () => void) => {
-        if (typeof ric === 'function') ric(fn, { timeout: 600 });
-        else setTimeout(fn, 60);
-      };
-      let jointCursor = warmStumps ? 0 : LIMB_JOINTS.length;
-      let cursor = 0;
-      const step = () => {
-        if (jointCursor < LIMB_JOINTS.length) {
-          warmLimbStumpsForJoint(LIMB_JOINTS[jointCursor++]!);
-        } else {
-          while (cursor < queue.length) {
-            const id = queue[cursor++]!;
-            if (!this.kits.has(id)) {
-              this.warmArchetype(id, false, false);
-              break;
-            }
-          }
+      if (warmStumps) {
+        for (const joint of LIMB_JOINTS) {
+          enqueueIdle(() => warmLimbStumpsForJoint(joint));
         }
-        if (jointCursor < LIMB_JOINTS.length || cursor < queue.length) schedule(step);
-      };
-      schedule(step);
+      }
+      for (const id of queue) {
+        enqueueIdle(() => {
+          if (this.kits.has(id)) return;
+          const library = this.ctx.characters;
+          if (!library) return;
+          let char: CharacterInstance;
+          try {
+            char = library.spawn(id);
+          } catch {
+            return;
+          }
+          const flesh = canCrawl(char);
+          let kit: TorsoKit | null = null;
+          let fit: ReturnType<Gore['fitForChar']> | null = null;
+          if (flesh) {
+            kit = this.kitFor(char);
+            if (canStump(char)) fit = this.fitForChar(char);
+          } else if (isMachine(char)) {
+            char.rig.bones.forEach((def, bone) => { if (bone > 0 && def.severable) char.hideLimb(bone); });
+            this.wreckFor(char);
+          }
+          char.release();
+          if (fit) {
+            const stumpFit = fit;
+            const patch = this.stumpPatch();
+            for (const stumpKind of STUMP_KINDS) {
+              enqueueIdle(() => {
+                stumpGeometry(stumpKind, stumpFit);
+                stumpFarGeometry(stumpKind, stumpFit);
+              });
+            }
+            enqueueIdle(() => {
+              stumpMaterial({ neck: stumpFit.neckColor, head: stumpFit.headColor, look: stumpFit.look }, patch);
+            });
+          }
+          // Defer limb cutting to one limb per idle slice so no single callback spikes a frame.
+          if (kit && kit.limbs.length === 0) {
+            this.enqueueIdleCutLimbs(id, kit);
+          }
+        });
+      }
     };
     if (this.ctx.game?.state !== 'boot') {
       begin();
@@ -4490,6 +4515,53 @@ export class Gore implements GoreSystem {
         off();
         begin();
       }
+    });
+  }
+
+  private enqueueIdleCutLimbs(id: string, kit: TorsoKit): void {
+    const library = this.ctx.characters;
+    if (!library) return;
+    let trunk: Set<number> | null = null;
+    const limbsOut: TorsoKit['limbs'] = [];
+    enqueueIdle(() => {
+      if (kit.limbs.length > 0) return;
+      const started = performance.now();
+      try {
+        const bare = library.spawn(id);
+        for (const b of TRUNK_EXITS) bare.hideLimb(b);
+        const g = bare.bakePose(true);
+        trunk = triangleSet(g);
+        g.dispose();
+        bare.release();
+      } catch {
+        trunk = null;
+      }
+      this.limbMs += performance.now() - started;
+      KIT_LIMBS.forEach((bones, li) => {
+        enqueueIdle(() => {
+          if (kit.limbs.length > 0) return;
+          const t0 = performance.now();
+          let parts: TorsoKit['limbs'][number] = [];
+          try {
+            if (!trunk) throw new Error('no trunk');
+            const char = library.spawn(id);
+            for (const b of TRUNK_EXITS) if (b !== bones[0]) char.hideLimb(b);
+            parts = buildLimb(char, bones, trunk);
+            parts.forEach((part, k) => this.chunks.register(
+              `part:${id}:${li}:${k}`, part.side.geometry, [char.skinMaterial, this.sliced.flesh],
+              _v.copy(part.side.max).sub(part.side.min).multiplyScalar(0.5), PARTS_PER_SHAPE,
+            ));
+            char.release();
+          } catch {
+            // Stub library or unavailable body: bursts into meat as before.
+          }
+          limbsOut[li] = parts;
+          this.limbMs += performance.now() - t0;
+          if (li === KIT_LIMBS.length - 1 && kit.limbs.length === 0) {
+            for (let j = 0; j < KIT_LIMBS.length; j++) kit.limbs.push(limbsOut[j] ?? []);
+          }
+        });
+      });
     });
   }
 

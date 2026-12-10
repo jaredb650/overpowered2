@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
+import { enqueueIdle } from '../../core/idleBudget';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
 import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
@@ -441,7 +442,7 @@ export class Rig implements ViewmodelRig {
       on('enemy:hit', e => this.onStrike(e.enemy, e.damage, e.result.dealt)),
       on('run:start', () => this.cleanBlood()),
       on('game:state', e => {
-        if (e.to !== 'boot') this.startIdleWarm();
+        if (e.to !== 'boot' && e.to !== 'playing') this.startIdleWarm();
       }),
     );
     this.reset();
@@ -453,11 +454,11 @@ export class Rig implements ViewmodelRig {
     const def = buildDef(this.kit, id, this.defCache);
     if (!def) return undefined;
     // Finalize every newly populated entry (e.g. smgDefs creates both smg and smgLeft together).
+    // Keep inactive weapons detached from gun/gunL so updateMatrixWorld() never traverses hidden rigs.
     for (const key of Object.keys(this.defCache)) {
       if (this.readyDefs.has(key)) continue;
       const entry = this.defCache[key]!;
       entry.model.root.visible = false;
-      (entry.id.endsWith('Left') ? this.gunL : this.gun).add(entry.model.root);
       bakeReach(entry, this.mats.hard);
       this.readyDefs.add(key);
     }
@@ -465,14 +466,15 @@ export class Rig implements ViewmodelRig {
   }
 
   private startIdleWarm(): void {
-    if (this.idleWarmStarted) return;
+    if (this.idleWarmStarted || this.idleWarmCursor >= VIEW_DEF_IDS.length) return;
+    if (this.ctx.game?.state === 'playing') return;
     this.idleWarmStarted = true;
-    const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    const schedule = (fn: () => void) => {
-      if (typeof ric === 'function') ric(fn, { timeout: 600 });
-      else setTimeout(fn, 60);
-    };
     const step = () => {
+      // Procedural weapon meshing + vertex AO baking can take 40–120 ms per gun; never run it during active combat.
+      if (this.ctx.game?.state === 'playing') {
+        this.idleWarmStarted = false;
+        return;
+      }
       while (this.idleWarmCursor < VIEW_DEF_IDS.length) {
         const id = VIEW_DEF_IDS[this.idleWarmCursor++]!;
         if (!this.readyDefs.has(id)) {
@@ -480,9 +482,10 @@ export class Rig implements ViewmodelRig {
           break;
         }
       }
-      if (this.idleWarmCursor < VIEW_DEF_IDS.length) schedule(step);
+      if (this.idleWarmCursor < VIEW_DEF_IDS.length) enqueueIdle(step);
+      else this.idleWarmStarted = false;
     };
-    schedule(step);
+    enqueueIdle(step);
   }
 
   private anchor(name: string, pos: readonly [number, number, number], rot: readonly [number, number, number]): void {
@@ -558,14 +561,22 @@ export class Rig implements ViewmodelRig {
     if (id !== 'sword') this.setKatanaIaido(null);
     const same = this.def === def;
     if (!same) resetKatanaIaido();
-    if (this.def && !same) this.def.model.root.visible = false;
+    if (this.def && !same) {
+      this.def.model.root.visible = false;
+      this.gun.remove(this.def.model.root);
+    }
     // A new gun's twin comes up from below with its draw: after a quick melee's blade too, which has none and takes the hand.
     if (!same) this.akimboW = 0;
     this.def = def;
+    if (def.model.root.parent !== this.gun) this.gun.add(def.model.root);
     // The gun's akimbo twin (models/index.ts `leftOf`), if it has one: shown while akimbo is on.
-    if (this.defLeft && !same) this.defLeft.model.root.visible = false;
+    if (this.defLeft && !same) {
+      this.defLeft.model.root.visible = false;
+      this.gunL.remove(this.defLeft.model.root);
+    }
     this.defLeft = this.defs[`${id}Left`] ?? null;
     if (this.defLeft) {
+      if (this.defLeft.model.root.parent !== this.gunL) this.gunL.add(this.defLeft.model.root);
       this.recoilLP.tune(this.defLeft.recoil.omega, this.defLeft.recoil.zeta);
       this.recoilLR.tune(this.defLeft.recoil.omega, this.defLeft.recoil.zeta);
     }

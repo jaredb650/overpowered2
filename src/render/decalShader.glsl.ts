@@ -256,9 +256,9 @@ if (opKind > 5.5) {
       ) * 0.070;
     }
     float opR = length(opWarpC);
+    if (opR > (opDeathPool ? 0.94 : 0.84)) discard;
     float ang = atan(opWarpC.y, opWarpC.x);
     float wobble;
-    float dWobble;
     float edgeR;
     if (opDeathPool) {
       wobble = 0.135 * sin(ang * 2.0 + s0)
@@ -267,22 +267,12 @@ if (opKind > 5.5) {
              + 0.048 * cos(ang * 5.0 - s0 * 0.71)
              + 0.028 * sin(ang * 6.0 + s0 * 1.91)
              + 0.016 * cos(ang * 7.0 - s0 * 2.53);
-      dWobble = 0.270 * cos(ang * 2.0 + s0)
-              - 0.345 * sin(ang * 3.0 - s0 * 1.37)
-              + 0.312 * cos(ang * 4.0 + s0 * 2.13)
-              - 0.240 * sin(ang * 5.0 - s0 * 0.71)
-              + 0.168 * cos(ang * 6.0 + s0 * 1.91)
-              - 0.112 * sin(ang * 7.0 - s0 * 2.53);
       edgeR = clamp(0.62 + wobble + (det.y - 0.5) * 0.042 * near, 0.24, 0.90);
     } else {
       wobble = 0.042 * sin(ang * 2.0 + s0)
              + 0.030 * cos(ang * 3.0 - s0 * 1.37)
              + 0.018 * sin(ang * 4.0 + s0 * 2.13)
              + 0.009 * cos(ang * 5.0 - s0 * 0.71);
-      dWobble = 0.084 * cos(ang * 2.0 + s0)
-              - 0.090 * sin(ang * 3.0 - s0 * 1.37)
-              + 0.072 * cos(ang * 4.0 + s0 * 2.13)
-              - 0.045 * sin(ang * 5.0 - s0 * 0.71);
       edgeR = 0.70 + wobble + (det.y - 0.5) * 0.016 * near;
     }
     float field = edgeR - opR;
@@ -308,6 +298,17 @@ if (opKind > 5.5) {
     vec2 radDir = opR > 1e-4 ? opWarpC / opR : vec2(1.0, 0.0);
     float poolMinDim = min(vOpSize.x, vOpSize.y);
     if (opLip > 0.0) {
+      float dWobble = opDeathPool
+        ? (0.270 * cos(ang * 2.0 + s0)
+         - 0.345 * sin(ang * 3.0 - s0 * 1.37)
+         + 0.312 * cos(ang * 4.0 + s0 * 2.13)
+         - 0.240 * sin(ang * 5.0 - s0 * 0.71)
+         + 0.168 * cos(ang * 6.0 + s0 * 1.91)
+         - 0.112 * sin(ang * 7.0 - s0 * 2.53))
+        : (0.084 * cos(ang * 2.0 + s0)
+         - 0.090 * sin(ang * 3.0 - s0 * 1.37)
+         + 0.072 * cos(ang * 4.0 + s0 * 2.13)
+         - 0.045 * sin(ang * 5.0 - s0 * 0.71));
       vec2 tanDir = vec2(-radDir.y, radDir.x);
       vec2 outN = normalize(radDir - tanDir * (dWobble / max(opR, 0.18)));
       float lipScale = clamp(poolMinDim * 4.5, 0.45, 1.0);

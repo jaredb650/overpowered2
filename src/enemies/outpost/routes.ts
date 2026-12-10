@@ -108,6 +108,7 @@ export class RouteFinder {
   private stamp = new Int32Array(0);
   private heapNode = new Int32Array(0);
   private heapKey = new Float32Array(0);
+  private heapG = new Float32Array(0);
   private heapSize = 0;
   private trail = new Int32Array(0);
   private pass = 0;
@@ -170,6 +171,7 @@ export class RouteFinder {
     this.stamp = new Int32Array(n);
     this.heapNode = new Int32Array(to.length + 2);
     this.heapKey = new Float32Array(to.length + 2);
+    this.heapG = new Float32Array(to.length + 2);
     this.trail = new Int32Array(n);
     this.closed = new Uint8Array(n);
     this.pass = 0;
@@ -200,35 +202,41 @@ export class RouteFinder {
     return Math.abs(nav.slopeX[i]!) + Math.abs(nav.slopeZ[i]!) > 0.05;
   }
 
-  private push(node: number, key: number): void {
+  private push(node: number, key: number, gVal: number): void {
     let i = this.heapSize++;
     if (i >= this.heapNode.length) {
       const nextCap = Math.max(64, this.heapNode.length * 2);
       const nextNode = new Int32Array(nextCap);
       const nextKey = new Float32Array(nextCap);
+      const nextG = new Float32Array(nextCap);
       nextNode.set(this.heapNode);
       nextKey.set(this.heapKey);
+      nextG.set(this.heapG);
       this.heapNode = nextNode;
       this.heapKey = nextKey;
+      this.heapG = nextG;
     }
-    const { heapNode, heapKey } = this;
+    const { heapNode, heapKey, heapG } = this;
     while (i > 0) {
       const p = (i - 1) >> 1;
       if (heapKey[p]! <= key) break;
       heapNode[i] = heapNode[p]!;
       heapKey[i] = heapKey[p]!;
+      heapG[i] = heapG[p]!;
       i = p;
     }
     heapNode[i] = node;
     heapKey[i] = key;
+    heapG[i] = gVal;
   }
 
   private pop(): number {
-    const { heapNode, heapKey } = this;
+    const { heapNode, heapKey, heapG } = this;
     const top = heapNode[0]!;
     const n = --this.heapSize;
     const node = heapNode[n]!;
     const key = heapKey[n]!;
+    const gVal = heapG[n]!;
     let i = 0;
     for (;;) {
       let c = 2 * i + 1;
@@ -237,10 +245,12 @@ export class RouteFinder {
       if (heapKey[c]! >= key) break;
       heapNode[i] = heapNode[c]!;
       heapKey[i] = heapKey[c]!;
+      heapG[i] = heapG[c]!;
       i = c;
     }
     heapNode[i] = node;
     heapKey[i] = key;
+    heapG[i] = gVal;
     return top;
   }
 
@@ -263,11 +273,14 @@ export class RouteFinder {
     g[a] = 0;
     cameFrom[a] = -1;
     stamp[a] = pass;
-    this.push(a, 0);
+    this.push(a, 0, 0);
     let found = false;
     let expansions = 0;
-    while (this.heapSize > 0 && expansions++ < budget) {
+    while (this.heapSize > 0 && expansions < budget) {
+      const popG = this.heapG[0]!;
       const u = this.pop();
+      if (popG > g[u]!) continue;
+      expansions++;
       if (u === b) {
         found = true;
         break;
@@ -284,7 +297,7 @@ export class RouteFinder {
         g[v] = gv;
         cameFrom[v] = u;
         const dx = Math.abs(px[v]! - bx), dz = Math.abs(pz[v]! - bz);
-        this.push(v, gv + Math.max(dx, dz) + 0.41 * Math.min(dx, dz) + Math.abs(py[v]! - by));
+        this.push(v, gv + Math.max(dx, dz) + 0.41 * Math.min(dx, dz) + Math.abs(py[v]! - by), gv);
       }
     }
     if (!found) return false;

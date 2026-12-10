@@ -18,26 +18,33 @@ uniform vec2 uScale;
 uniform vec2 uEdge;
 uniform vec2 uPrevScale;
 uniform vec2 uPrevEdge;
+uniform vec2 uLast;
+uniform int uSteps;
+uniform float uInvSteps;
 in vec2 vUv;
 out vec4 outColor;
 
 vec3 viewPos(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * uTanHalf * z, -z); }
-float depthAt(vec2 uv) { return textureLod(tDepth, min(uv * uScale, uEdge), 0.0).r; }
-vec3 posAt(vec2 uv) { return viewPos(uv, depthAt(uv)); }
 vec2 project(vec3 p) { return vec2(p.x / (-p.z * uTanHalf.x), p.y / (-p.z * uTanHalf.y)) * 0.5 + 0.5; }
 
 void main() {
   outColor = vec4(0.0);
   float refl = 1.0 - textureLod(tScene, vUv * uScale, 0.0).a;
   if (refl < 0.02) return;
-  float z = depthAt(vUv);
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float z = texelFetch(tDepth, p, 0).r;
   if (z > 2e4 || z < uViewCut) return;
   vec3 P = viewPos(vUv, z);
-  vec3 l = posAt(vUv - vec2(uTexel.x, 0.0)), r = posAt(vUv + vec2(uTexel.x, 0.0));
-  vec3 d = posAt(vUv - vec2(0.0, uTexel.y)), u = posAt(vUv + vec2(0.0, uTexel.y));
+  ivec2 last = ivec2(uLast);
+  float zl = texelFetch(tDepth, max(p - ivec2(1, 0), ivec2(0)), 0).r;
+  float zr = texelFetch(tDepth, min(p + ivec2(1, 0), last), 0).r;
+  float zd = texelFetch(tDepth, max(p - ivec2(0, 1), ivec2(0)), 0).r;
+  float zu = texelFetch(tDepth, min(p + ivec2(0, 1), last), 0).r;
   // Gratings and silhouettes have no usable normal. Tracing them only scatters noise.
-  float spread = max(abs(l.z - r.z), abs(d.z - u.z));
+  float spread = max(abs(zl - zr), abs(zd - zu));
   if (spread > z * 0.06 + 0.02) return;
+  vec3 l = viewPos(vUv - vec2(uTexel.x, 0.0), zl), r = viewPos(vUv + vec2(uTexel.x, 0.0), zr);
+  vec3 d = viewPos(vUv - vec2(0.0, uTexel.y), zd), u = viewPos(vUv + vec2(0.0, uTexel.y), zu);
   vec3 dx = abs(P.z - l.z) < abs(r.z - P.z) ? P - l : r - P;
   vec3 dy = abs(P.z - d.z) < abs(u.z - P.z) ? P - d : u - P;
   vec3 N = normalize(cross(dx, dy));
@@ -59,27 +66,31 @@ void main() {
   vec2 lim = vec2(span.x > 0.0 ? (1.0 - uv0.x) / span.x : span.x < 0.0 ? -uv0.x / span.x : 1e3,
                   span.y > 0.0 ? (1.0 - uv0.y) / span.y : span.y < 0.0 ? -uv0.y / span.y : 1e3);
   float tMax = min(1.0, min(lim.x, lim.y));
+  if (tMax <= 0.001) return;
 
-  ivec2 c = ivec2(gl_FragCoord.xy) & 3;
-  float jitter = float((c.x + c.y * 4) * 7 % 16) / 16.0;
+  vec2 uv0S = uv0 * uScale;
+  vec2 spanS = span * uScale;
+  ivec2 c = p & 3;
+  float jitter = float(((c.x + c.y * 4) * 7) & 15) * 0.0625;
+  float invSteps = uInvSteps;
+  float fBase = (0.5 + jitter * 0.8) * invSteps;
   float tLast = 0.0;
   float hit = -1.0;
   float zHit = 0.0;
-  for (int i = 0; i < STEPS; i++) {
-    float f = (float(i) + 0.5 + jitter * 0.8) / float(STEPS);
+  for (int i = 0; i < 40; i++) {
+    if (i >= uSteps) break;
+    float f = float(i) * invSteps + fBase;
     float t = f * f * tMax;
-    vec2 uv = uv0 + span * t;
     float rayZ = 1.0 / mix(iz0, iz1, t);
-    float sceneZ = depthAt(uv);
+    float sceneZ = textureLod(tDepth, min(uv0S + spanS * t, uEdge), 0.0).r;
     float thickness = 0.25 + rayZ * 0.05;
     if (rayZ > sceneZ && rayZ - sceneZ < thickness && sceneZ > uViewCut) {
       float lo = tLast, hi = t;
       zHit = sceneZ;
       for (int b = 0; b < 4; b++) {
         float m = (lo + hi) * 0.5;
-        vec2 um = uv0 + span * m;
         float rz = 1.0 / mix(iz0, iz1, m);
-        float zm = depthAt(um);
+        float zm = textureLod(tDepth, min(uv0S + spanS * m, uEdge), 0.0).r;
         if (rz > zm) { hi = m; zHit = zm; } else lo = m;
       }
       hit = hi;
@@ -109,22 +120,30 @@ export class Ssr {
   private readonly prevViewProj = new THREE.Matrix4();
   private readonly scale = new THREE.Vector2(1, 1);
   private readonly edge = new THREE.Vector2(1, 1);
+  private readonly last = new THREE.Vector2(1, 1);
   /** The area of last frame's image, which a resolution step leaves different from this frame's. */
   private readonly prevScale = new THREE.Vector2(1, 1);
   private readonly prevEdge = new THREE.Vector2(1, 1);
+  private readonly uSteps = { value: 24 };
+  private readonly uInvSteps = { value: 1 / 24 };
 
   get texture(): THREE.Texture {
     return this.target.texture;
   }
 
   configure(steps: number): void {
-    this.pass?.dispose();
-    this.pass = new FullscreenPass(FRAG, {
-      tDepth: { value: null }, tScene: { value: null }, tPrev: { value: null },
-      uTexel: { value: new THREE.Vector2() }, uTanHalf: { value: new THREE.Vector2() },
-      uCurToPrev: { value: new THREE.Matrix4() }, uViewCut: { value: 0.16 },
-      uScale: { value: this.scale }, uEdge: { value: this.edge }, uPrevScale: { value: this.prevScale }, uPrevEdge: { value: this.prevEdge },
-    }, { STEPS: steps });
+    const s = Math.max(1, Math.min(40, Math.round(steps)));
+    this.uSteps.value = s;
+    this.uInvSteps.value = 1 / s;
+    if (!this.pass) {
+      this.pass = new FullscreenPass(FRAG, {
+        tDepth: { value: null }, tScene: { value: null }, tPrev: { value: null },
+        uTexel: { value: new THREE.Vector2() }, uTanHalf: { value: new THREE.Vector2() },
+        uCurToPrev: { value: new THREE.Matrix4() }, uViewCut: { value: 0.16 },
+        uScale: { value: this.scale }, uEdge: { value: this.edge }, uPrevScale: { value: this.prevScale }, uPrevEdge: { value: this.prevEdge },
+        uLast: { value: this.last }, uSteps: this.uSteps, uInvSteps: this.uInvSteps,
+      });
+    }
   }
 
   resize(fullWidth: number, fullHeight: number): void {
@@ -141,6 +160,7 @@ export class Ssr {
     this.height = height / 2;
     this.target.viewport.set(0, 0, this.width, this.height);
     readArea(this.target, this.scale, this.edge);
+    this.last.set(this.width - 1, this.height - 1);
   }
 
   render(renderer: THREE.WebGLRenderer, depth: THREE.Texture, scene: THREE.Texture, previous: THREE.Texture, camera: THREE.PerspectiveCamera, tanHalf: THREE.Vector2): void {

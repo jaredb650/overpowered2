@@ -18,6 +18,7 @@ import { ACTIVE } from '../contracts/select';
 import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
+import { enqueueIdle } from '../core/idleBudget';
 import { prepareSkinRay } from '../gore/surface';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
 import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
@@ -60,6 +61,7 @@ interface Entry extends ArchetypeData {
   activeLimbs: SeveredPart[];
   warmedAnatomy: boolean;
   warmAnatomy(): void;
+  warmAnatomyStep(): boolean;
   disposeAnatomy(): void;
 }
 
@@ -106,12 +108,18 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const file = MILITIA.has(id) ? `militia/${id}.bin` : (manifest.models[id]?.file ?? `${id}.bin`);
         if (!file) throw new Error(`Model "${id}" is not baked. Run tools/bake/bake.ts ${id}`);
         const model = parseModel(await fetchAsset(`${BASE}${file}${VERSION_QS}`, r => r.arrayBuffer()));
-        this.detail ??= createDetailTexture();
+        const glRenderer = this.ctx?.render?.renderer;
+        if (!this.detail) {
+          this.detail = createDetailTexture();
+          glRenderer?.initTexture(this.detail);
+        }
         const atlas = model.meta.atlas;
         const dir = BASE + file.slice(0, file.lastIndexOf('/') + 1);
         const [atlasA, atlasB] = atlas
           ? await Promise.all([loadTexture(dir + atlas.albedo + VERSION_QS, true), loadTexture(dir + atlas.normal + VERSION_QS, false)])
           : [null, null];
+        if (atlasA) glRenderer?.initTexture(atlasA);
+        if (atlasB) glRenderer?.initTexture(atlasB);
         const character = model.meta.kind === 'character';
         const surface: SurfaceOptions = {
           detail: this.detail, atlasA, atlasB,
@@ -222,34 +230,32 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     this.idleWarmQueue.push(id);
     if (this.idleWarmScheduled) return;
     this.idleWarmScheduled = true;
-    const begin = () => {
-      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-      const schedule = (fn: () => void) => {
-        if (typeof ric === 'function') ric(fn, { timeout: 600 });
-        else setTimeout(fn, 60);
-      };
+    const drain = () => {
       const step = () => {
         while (this.idleWarmQueue.length > 0) {
-          const nextId = this.idleWarmQueue.shift()!;
+          const nextId = this.idleWarmQueue[0]!;
           const entry = this.entries.get(nextId);
-          if (entry && !entry.warmedAnatomy) {
-            entry.warmAnatomy();
-            break;
+          if (!entry || entry.warmedAnatomy) {
+            this.idleWarmQueue.shift();
+            continue;
           }
+          // Run one small anatomy stage per idle slice so no single callback spikes a frame.
+          if (entry.warmAnatomyStep()) this.idleWarmQueue.shift();
+          break;
         }
-        if (this.idleWarmQueue.length > 0) schedule(step);
+        if (this.idleWarmQueue.length > 0) enqueueIdle(step);
         else this.idleWarmScheduled = false;
       };
-      schedule(step);
+      enqueueIdle(step);
     };
     if (this.ctx.game?.state !== 'boot') {
-      begin();
+      drain();
       return;
     }
     const off = this.ctx.events.on('game:state', e => {
       if (e.to !== 'boot') {
         off();
-        begin();
+        drain();
       }
     });
   }
@@ -319,6 +325,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       return walkMeshCache;
     };
     let skinRayDone = false;
+    let warmStage = 0;
 
     const entry: Entry = {
       id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial,
@@ -333,6 +340,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       warmAnatomy() {
         if (this.warmedAnatomy) return;
         this.warmedAnatomy = true;
+        warmStage = 4;
         if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
           skinRayDone = true;
           for (const g of model.lods) prepareSkinRay(g);
@@ -344,6 +352,36 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           getWalkMesh();
         }
       },
+      warmAnatomyStep(): boolean {
+        if (this.warmedAnatomy) return true;
+        if (warmStage === 0) {
+          warmStage = 1;
+          if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
+            skinRayDone = true;
+            for (const g of model.lods) prepareSkinRay(g);
+            for (const g of model.lodsWithCaps) prepareSkinRay(g);
+            if (fleshy) return false;
+          }
+        }
+        if (!fleshy) {
+          this.warmedAnatomy = true;
+          return true;
+        }
+        if (warmStage === 1) {
+          warmStage = 2;
+          getInterior();
+          return false;
+        }
+        if (warmStage === 2) {
+          warmStage = 3;
+          getInteriorFar();
+          return false;
+        }
+        warmStage = 4;
+        getWalkMesh();
+        this.warmedAnatomy = true;
+        return true;
+      },
       disposeAnatomy() {
         if (interiorBuilt) interiorCache?.dispose();
         if (interiorFarBuilt) interiorFarCache?.dispose();
@@ -351,11 +389,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       acquireLimb: () => this.acquireLimb(entry),
     };
     this.entries.set(id, entry);
-    if (this.ctx.game?.state === 'boot') {
-      this.scheduleIdleWarm(id);
-    } else {
-      entry.warmAnatomy();
-    }
+    // Always trickle anatomy builds through the frame-budgeted idle queue so post-boot async loads never hitch combat.
+    this.scheduleIdleWarm(id);
   }
 
   private acquireLimb(e: Entry): SeveredPart {

@@ -583,11 +583,81 @@ export class MessField {
     }
   }
 
+  /** Zero-allocation 2D spatial hash grid rebuilt per frame in `pushers()` when multiple pushers test many chains. */
+  private readonly pushGridHead = new Int32Array(256);
+  private pushGridNext = new Int32Array(256);
+  private pushGridPass = new Uint8Array(256);
+  private pushGridIdx = new Int32Array(256);
+  private pushGridMinX = new Int16Array(256);
+  private pushGridMaxX = new Int16Array(256);
+  private pushGridMinZ = new Int16Array(256);
+  private pushGridMaxZ = new Int16Array(256);
+
+  private ensurePushGrid(cap: number): void {
+    if (cap <= this.pushGridNext.length) return;
+    const n = Math.max(cap, this.pushGridNext.length * 2);
+    this.pushGridNext = new Int32Array(n);
+    this.pushGridPass = new Uint8Array(n);
+    this.pushGridIdx = new Int32Array(n);
+    this.pushGridMinX = new Int16Array(n);
+    this.pushGridMaxX = new Int16Array(n);
+    this.pushGridMinZ = new Int16Array(n);
+    this.pushGridMaxZ = new Int16Array(n);
+  }
+
+  private buildPushGrid(includeFar: boolean): boolean {
+    const bodies = this.host.bodies;
+    const limbs = this.host.limbs;
+    const far = includeFar ? this.host.far : null;
+    const total = bodies.length + limbs.length + (far ? far.length : 0);
+    if (total === 0) return false;
+    this.pushGridHead.fill(-1);
+    const CELL = 4;
+    let nodeCount = 0;
+    const insert = (pass: number, list: readonly MessChain[]): void => {
+      for (let i = 0; i < list.length; i++) {
+        const target = list[i]!;
+        const rag = target.rag;
+        if (!rag || target.sinking >= 0) continue;
+        if (pass === 0 && ((target as MessBody).down || (target as MessBody).vapor >= 0)) continue;
+        const c = rag.center;
+        const reach = rag.info.reach[rag.build.chainRoot]! + 2.0;
+        const x0 = Math.floor((c.x - reach) / CELL);
+        const x1 = Math.floor((c.x + reach) / CELL);
+        const z0 = Math.floor((c.z - reach) / CELL);
+        const z1 = Math.floor((c.z + reach) / CELL);
+        for (let gz = z0; gz <= z1; gz++) {
+          for (let gx = x0; gx <= x1; gx++) {
+            const h = ((gx * 73856093) ^ (gz * 19349663)) & 255;
+            this.ensurePushGrid(nodeCount + 1);
+            this.pushGridPass[nodeCount] = pass;
+            this.pushGridIdx[nodeCount] = i;
+            this.pushGridMinX[nodeCount] = x0;
+            this.pushGridMaxX[nodeCount] = x1;
+            this.pushGridMinZ[nodeCount] = z0;
+            this.pushGridMaxZ[nodeCount] = z1;
+            this.pushGridNext[nodeCount] = this.pushGridHead[h]!;
+            this.pushGridHead[h] = nodeCount;
+            nodeCount++;
+          }
+        }
+      }
+    };
+    insert(0, bodies);
+    insert(1, limbs);
+    if (far) insert(2, far);
+    return nodeCount > 0;
+  }
+
   /** The player, and the living near the player, shove what they walk into. */
   private pushers(): void {
     const { player, enemies } = this.ctx;
     const t = MessTuning;
-    const hasChains = this.host.bodies.length > 0 || this.host.limbs.length > 0 || this.host.far.length > 0;
+    const bodiesLen = this.host.bodies.length;
+    const limbsLen = this.host.limbs.length;
+    const farLen = this.host.far.length;
+    const totalChains = bodiesLen + limbsLen + farLen;
+    const hasChains = totalChains > 0;
     if (player?.alive === true && player.position?.isVector3 === true) {
       if (hasChains) this.pushFrom(player.position, player.velocity, 0.45 + t.reach, 1.8, 1, t.playerOver);
       // What is small enough to kick is kicked by the player alone: an enemy's feet are not watched that closely.
@@ -596,9 +666,12 @@ export class MessField {
     }
     if (!hasChains) return;
     const alive = enemies?.alive;
-    if (!Array.isArray(alive) || player?.position?.isVector3 !== true) return;
+    if (!Array.isArray(alive) || alive.length === 0 || player?.position?.isVector3 !== true) return;
     const range2 = t.enemyRange * t.enemyRange;
     const px = player.position.x, py = player.position.y, pz = player.position.z;
+    const useGrid = totalChains >= 16 && alive.length >= 3;
+    let gridBuilt = false;
+    let gridHasFar = false;
     for (let i = 0; i < alive.length; i++) {
       const e = alive[i]! as unknown as { position: THREE.Vector3; velocity: THREE.Vector3; def?: { radius?: number }; char?: CharacterInstance };
       const pos = e.position;
@@ -609,7 +682,75 @@ export class MessField {
       const dx = pos.x - px, dy = pos.y - py, dz = pos.z - pz;
       if (dx * dx + dy * dy + dz * dz > range2) continue;
       if (e.char && this.ctx.gore.downed?.(e.char)) continue;
-      this.pushFrom(pos, vel, (e.def?.radius ?? 0.45) + t.reach, 1.7, t.enemyPush, -t.othersUnder, true);
+      if (useGrid) {
+        if (!gridBuilt) {
+          gridHasFar = this.ctx.time.elapsed >= this.enemyWakeAt && this.room(-t.othersUnder);
+          gridBuilt = true;
+          if (!this.buildPushGrid(gridHasFar)) return;
+        }
+        this.pushFromGrid(pos, vel, (e.def?.radius ?? 0.45) + t.reach, 1.7, t.enemyPush, -t.othersUnder, true, gridHasFar);
+      } else {
+        this.pushFrom(pos, vel, (e.def?.radius ?? 0.45) + t.reach, 1.7, t.enemyPush, -t.othersUnder, true);
+      }
+    }
+  }
+
+  /** Spatial-grid accelerated version of `pushFrom` for enemies pushing into large corpse/limb heaps. */
+  private pushFromGrid(
+    at: THREE.Vector3, vel: THREE.Vector3, radius: number, height: number,
+    strength: number, over: number, enemy: boolean, gridHasFar: boolean,
+  ): void {
+    const t = MessTuning;
+    const speed = Math.hypot(vel.x, vel.z);
+    const bodies = this.host.bodies as readonly MessChain[];
+    const limbs = this.host.limbs;
+    const far = this.host.far;
+    let canWake = speed >= 0.5 && (!enemy || this.ctx.time.elapsed >= this.enemyWakeAt) && this.room(over);
+    const radiusSq = radius * radius;
+    const yLo = at.y - 2.5;
+    const yHi = at.y + height + 2.5;
+    const CELL = 4;
+    const gx = Math.floor(at.x / CELL);
+    const gz = Math.floor(at.z / CELL);
+    const h = ((gx * 73856093) ^ (gz * 19349663)) & 255;
+    for (let node = this.pushGridHead[h]!; node >= 0; node = this.pushGridNext[node]!) {
+      if (gx < this.pushGridMinX[node]! || gx > this.pushGridMaxX[node]! || gz < this.pushGridMinZ[node]! || gz > this.pushGridMaxZ[node]!) continue;
+      const pass = this.pushGridPass[node]!;
+      if (pass === 2 && (!canWake || !gridHasFar)) continue;
+      const idx = this.pushGridIdx[node]!;
+      const list = pass === 0 ? bodies : pass === 1 ? limbs : far;
+      if (idx >= list.length) continue;
+      const target = list[idx]!;
+      const rag = target.rag;
+      if (!rag || target.sinking >= 0) continue;
+      if (!rag.active && !canWake) continue;
+      if (pass === 0 && ((target as MessBody).down || (target as MessBody).vapor >= 0)) continue;
+      const c = rag.center;
+      if (c.y < yLo || c.y > yHi) continue;
+      const reach = rag.info.reach[rag.build.chainRoot]! + radius;
+      const dx = c.x - at.x;
+      const dz = c.z - at.z;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      let shoveTarget = target;
+      if (!rag.active) {
+        if (target.stakes.length > 0 || !rag.resting) continue;
+        const lo = rag.restMin;
+        const hi = rag.restMax;
+        if (hi.y < at.y - 0.05 || lo.y > at.y + height) continue;
+        const nx = Math.max(lo.x, Math.min(at.x, hi.x)) - at.x;
+        const nz = Math.max(lo.z, Math.min(at.z, hi.z)) - at.z;
+        if (nx * nx + nz * nz > radiusSq) continue;
+        if (!this.touches(rag, at, radius, height) || !this.room(over)) continue;
+        if (enemy) this.enemyWakeAt = this.ctx.time.elapsed + t.enemyWakeEvery;
+        this.count.pushWakes++;
+        this.wake(target);
+        canWake = (!enemy || this.ctx.time.elapsed >= this.enemyWakeAt) && this.room(over);
+        if (!rag.active) continue;
+        if (pass === 2) {
+          shoveTarget = (bodies[0]?.rag === rag ? bodies[0] : bodies.find(b => b.rag === rag)) ?? target;
+        }
+      }
+      this.shove(shoveTarget, rag, at, vel, speed, radius, height, strength);
     }
   }
 

@@ -24,6 +24,7 @@ import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
 import { ViewOccluderBatch } from './viewOccluder';
+import { warmFrameGrab } from '../fx/layers/frameGrab';
 
 type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
 
@@ -69,6 +70,8 @@ const DECAL_LAYER = 1;
 const XRAY_LAYER = 4;
 const OCCLUDER_LAYER = 5;
 const NOOP_MATRIX_WORLD = (): void => {};
+const PROTO_UPDATE_MATRIX_WORLD = THREE.Object3D.prototype.updateMatrixWorld;
+const EMPTY_OBJECTS: readonly THREE.Object3D[] = [];
 /**
  * Restores world depth on uncovered victim pixels after rendering world -> victim depth -> viewmodel inside the
  * single MSAA sceneTarget: anywhere the viewmodel beat the prepass depth keeps its [0, VIEW_DEPTH_MAX] depth,
@@ -152,6 +155,13 @@ export class Renderer implements RenderSystem {
   private readonly depthRegion = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2());
   private quality: QualityPreset = QUALITY[DEFAULT_QUALITY]!;
   private listMode: ListMode = 'all';
+  private readonly visibleWorldLights: THREE.Object3D[] = [];
+  private readonly visibleViewLights: THREE.Object3D[] = [];
+  private readonly visibleDynamicShadowCasters: THREE.Object3D[] = [];
+  private readonly cachedWorldTrans: THREE.Object3D[] = [];
+  private readonly cachedViewTrans: THREE.Object3D[] = [];
+  private readonly passChildren: THREE.Object3D[] = [];
+  private transCapture: THREE.Object3D[] | null = null;
   private frames = 0;
   private lastCalls = 0;
   private lastTriangles = 0;
@@ -397,13 +407,33 @@ export class Renderer implements RenderSystem {
   }
 
   private filterList(list: RenderList): void {
+    const emptyDraw = (o: THREE.Object3D): boolean => {
+      if ((o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).count === 0) return true;
+      const g = (o as THREE.Mesh).geometry;
+      if (g === undefined) return false;
+      if (g.drawRange.count === 0) return true;
+      return g.index !== null ? g.index.count === 0 : (g.attributes.position?.count ?? 0) === 0;
+    };
     switch (this.listMode) {
       case 'opaque': {
+        const cap = this.transCapture;
+        if (cap !== null) {
+          const decalMesh = this.decalSystem?.mesh;
+          for (let i = 0, l = list.transparent.length; i < l; i++) {
+            const o = list.transparent[i]!.object;
+            if (o !== decalMesh && !emptyDraw(o) && !cap.includes(o)) cap.push(o);
+          }
+          for (let i = 0, l = list.transmissive.length; i < l; i++) {
+            const o = list.transmissive[i]!.object;
+            if (o !== decalMesh && !emptyDraw(o) && !cap.includes(o)) cap.push(o);
+          }
+        }
         list.transparent.length = 0;
         list.transmissive.length = 0;
         let n = 0;
         for (const item of list.opaque) {
-          if (item.object.userData.shadowOnly !== true) list.opaque[n++] = item;
+          const o = item.object;
+          if (o.userData.shadowOnly !== true && !emptyDraw(o)) list.opaque[n++] = item;
         }
         list.opaque.length = n;
         break;
@@ -424,16 +454,19 @@ export class Renderer implements RenderSystem {
         list.transmissive.length = 0;
         const mesh = this.decalSystem.mesh;
         let n = 0;
-        for (const item of list.transparent) if (item.object !== mesh) list.transparent[n++] = item;
+        for (const item of list.transparent) {
+          const o = item.object;
+          if (o !== mesh && !emptyDraw(o)) list.transparent[n++] = item;
+        }
         list.transparent.length = n;
         break;
       }
       case 'xray': {
         const lit = this.xray.current!;
         let n = 0;
-        for (const item of list.opaque) if (lit.has(item.object)) list.opaque[n++] = item;
+        for (const item of list.opaque) if (lit.has(item.object) && !emptyDraw(item.object)) list.opaque[n++] = item;
         list.opaque.length = n;
-        for (const item of list.transparent) if (lit.has(item.object)) list.opaque.push(item);
+        for (const item of list.transparent) if (lit.has(item.object) && !emptyDraw(item.object)) list.opaque.push(item);
         list.transparent.length = 0;
         list.transmissive.length = 0;
         break;
@@ -441,7 +474,7 @@ export class Renderer implements RenderSystem {
       case 'occluder': {
         const set = this.occluderBatch.meshSet;
         let n = 0;
-        for (const item of list.opaque) if (set.has(item.object)) list.opaque[n++] = item;
+        for (const item of list.opaque) if (set.has(item.object) && !emptyDraw(item.object)) list.opaque[n++] = item;
         list.opaque.length = n;
         list.transparent.length = 0;
         list.transmissive.length = 0;
@@ -455,7 +488,7 @@ export class Renderer implements RenderSystem {
         let n = 0;
         for (const item of list.opaque) {
           const o = item.object;
-          if (o.castShadow && (o.userData.staticShadow === true) === wantStatic) list.opaque[n++] = item;
+          if (o.castShadow && (o.userData.staticShadow === true) === wantStatic && !emptyDraw(o)) list.opaque[n++] = item;
         }
         list.opaque.length = n;
         break;
@@ -584,7 +617,7 @@ export class Renderer implements RenderSystem {
         o.traverse(c => {
           c.matrixAutoUpdate = false;
           c.updateMatrix();
-          if (c.userData.dynamicShadow || c.layers.isEnabled(DECAL_LAYER) || c.layers.isEnabled(XRAY_LAYER)) {
+          if (c.userData.dynamicShadow || c.layers.isEnabled(DECAL_LAYER) || c.layers.isEnabled(XRAY_LAYER) || (c as THREE.Light).isLight) {
             purelyStatic = false;
           }
         });
@@ -597,6 +630,7 @@ export class Renderer implements RenderSystem {
     });
     this.worldMaterials.releaseScratch();
     this.propBatcher.sync(this.scene, this.camera);
+    warmFrameGrab(this.renderer, this.hdrTarget);
     const keepTarget = this.renderer.getRenderTarget();
     try {
       await Promise.all([
@@ -712,7 +746,6 @@ export class Renderer implements RenderSystem {
     const next = QUALITY[Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1)]!;
     if (next === this.quality) return;
     const lightsChanged = next.dynamicLights !== this.quality.dynamicLights;
-    if (lightsChanged || next.shadowTaps !== this.quality.shadowTaps) this.permutationsWarmed = false;
     this.quality = next;
     this.patcher.setShadowTaps(next.shadowTaps);
     this.shadows.setSizes(next.shadowStatic, next.shadowDynamic);
@@ -729,6 +762,12 @@ export class Renderer implements RenderSystem {
       if (next.craterFull !== this.craterFull) void this.loadCraterAtlas(next.craterFull);
     }
     this.resize();
+    // Kick off parallel shader pre-compilation for any newly selected GTAO/post variant.
+    void Promise.all([
+      this.gtao.warm(this.renderer),
+      this.combine.warm(this.renderer, this.hdrTarget),
+      this.composite.warm(this.renderer),
+    ]).catch(() => {});
   }
 
   private sheetJob = 0;
@@ -989,10 +1028,13 @@ export class Renderer implements RenderSystem {
   private drawShadow = (kind: ShadowPassKind, camera: THREE.Camera): void => {
     const dynamic = kind === 'dynamic';
     this.listMode = dynamic ? 'shadowDynamic' : 'shadowStatic';
-    const ws = dynamic ? this.worldStatic : null;
-    if (ws) ws.visible = false;
-    this.renderer.render(this.scene, camera);
-    if (ws) ws.visible = true;
+    if (dynamic) {
+      if (this.visibleDynamicShadowCasters.length > 0) {
+        this.renderSubset(this.scene, camera, EMPTY_OBJECTS, this.visibleDynamicShadowCasters, this.worldStatic);
+      }
+    } else {
+      this.renderer.render(this.scene, camera);
+    }
     this.listMode = 'all';
   };
 
@@ -1043,6 +1085,126 @@ export class Renderer implements RenderSystem {
     this.xray.clear();
   }
 
+  /** Collects visible lights and dynamic shadow casters under a node with a custom `updateMatrixWorld` override. */
+  private collectSubtreeDynamic(obj: THREE.Object3D, lightsOut: THREE.Object3D[], castersOut: THREE.Object3D[] | null): void {
+    if (!obj.visible) return;
+    if ((obj as THREE.Light).isLight) lightsOut.push(obj);
+    if (castersOut !== null && obj.castShadow && obj.userData.staticShadow !== true && (obj as THREE.Mesh).isMesh) {
+      castersOut.push(obj);
+    }
+    const children = obj.children;
+    for (let i = 0, l = children.length; i < l; i++) {
+      this.collectSubtreeDynamic(children[i]!, lightsOut, castersOut);
+    }
+  }
+
+  /**
+   * Updates world matrices only for visible subtrees (skipping frozen `worldStatic` and hidden pools/rigs),
+   * propagating `matrixWorldNeedsUpdate` to skipped hidden nodes so they stay exact when later shown,
+   * while collecting visible lights and dynamic shadow casters in the same single pass.
+   */
+  private updateVisibleMatrices(
+    obj: THREE.Object3D,
+    force: boolean,
+    lightsOut: THREE.Object3D[],
+    castersOut: THREE.Object3D[] | null,
+  ): void {
+    if (!obj.visible) {
+      if (force) obj.matrixWorldNeedsUpdate = true;
+      return;
+    }
+    if (obj === this.worldStatic) return;
+    if (obj.updateMatrixWorld !== PROTO_UPDATE_MATRIX_WORLD) {
+      obj.updateMatrixWorld(force);
+      this.collectSubtreeDynamic(obj, lightsOut, castersOut);
+      return;
+    }
+    if ((obj as THREE.Light).isLight) lightsOut.push(obj);
+    if (castersOut !== null && obj.castShadow && obj.userData.staticShadow !== true && (obj as THREE.Mesh).isMesh) {
+      castersOut.push(obj);
+    }
+    if (obj.matrixAutoUpdate) obj.updateMatrix();
+    if (obj.matrixWorldNeedsUpdate || force) {
+      if (obj.matrixWorldAutoUpdate) {
+        if (obj.parent === null) obj.matrixWorld.copy(obj.matrix);
+        else obj.matrixWorld.multiplyMatrices(obj.parent.matrixWorld, obj.matrix);
+      }
+      obj.matrixWorldNeedsUpdate = false;
+      force = true;
+    }
+    const children = obj.children;
+    for (let i = 0, l = children.length; i < l; i++) {
+      const child = children[i]!;
+      if (child.matrixWorldAutoUpdate || force) {
+        this.updateVisibleMatrices(child, force, lightsOut, castersOut);
+      } else if (child.visible) {
+        this.collectSubtreeDynamic(child, lightsOut, castersOut);
+      }
+    }
+  }
+
+  /** Iterates root children directly so external wrappers on `scene.updateMatrixWorld` never bypass light collection. */
+  private updateSceneMatrices(
+    root: THREE.Scene,
+    lightsOut: THREE.Object3D[],
+    castersOut: THREE.Object3D[] | null,
+  ): void {
+    lightsOut.length = 0;
+    if (castersOut !== null) castersOut.length = 0;
+    const children = root.children;
+    for (let i = 0, l = children.length; i < l; i++) {
+      this.updateVisibleMatrices(children[i]!, false, lightsOut, castersOut);
+    }
+  }
+
+  /**
+   * Renders only `objects` lit by `lights` by temporarily substituting `targetScene.children` when every
+   * entry is a leaf node, avoiding a full scene-graph `projectObject` traversal in sparse passes.
+   */
+  private renderSubset(
+    targetScene: THREE.Scene,
+    cam: THREE.Camera,
+    lights: readonly THREE.Object3D[],
+    objects: readonly THREE.Object3D[],
+    hideOnFallback: THREE.Object3D | null = null,
+  ): void {
+    const tmp = this.passChildren;
+    tmp.length = 0;
+    let flat = true;
+    for (let i = 0, l = lights.length; i < l; i++) {
+      const o = lights[i]!;
+      if (o.children.length > 0) { flat = false; break; }
+      tmp.push(o);
+    }
+    if (flat) {
+      for (let i = 0, l = objects.length; i < l; i++) {
+        const o = objects[i]!;
+        if (o.children.length > 0) { flat = false; break; }
+        tmp.push(o);
+      }
+    }
+    if (!flat) {
+      tmp.length = 0;
+      if (hideOnFallback) hideOnFallback.visible = false;
+      try {
+        this.renderer.render(targetScene, cam);
+      } finally {
+        if (hideOnFallback) hideOnFallback.visible = true;
+      }
+      return;
+    }
+    const saved = targetScene.children;
+    targetScene.children = tmp;
+    try {
+      this.renderer.render(targetScene, cam);
+    } finally {
+      targetScene.children = saved;
+      tmp.length = 0;
+    }
+  }
+
+  private readonly decalOnly: THREE.Object3D[] = [];
+
   render(): void {
     if (this.backdrop && this.frames >= BACKDROP_AFTER) {
       this.renderBackdrop(this.backdrop);
@@ -1061,11 +1223,17 @@ export class Renderer implements RenderSystem {
     renderer.info.reset();
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
-    scene.updateMatrixWorld();
+    this.updateSceneMatrices(scene, this.visibleWorldLights, this.visibleDynamicShadowCasters);
     // What must sit exactly on something that moved this frame (a charge on a body or a vehicle) is put there now.
     for (const settle of this.beforeDraw) settle();
     this.propBatcher.sync(scene, camera);
-    viewScene.updateMatrixWorld();
+    for (let i = 0, l = this.propBatcher.group.children.length; i < l; i++) {
+      const batch = this.propBatcher.group.children[i]!;
+      if (batch.visible && batch.castShadow && batch.userData.staticShadow !== true && !this.visibleDynamicShadowCasters.includes(batch)) {
+        this.visibleDynamicShadowCasters.push(batch);
+      }
+    }
+    this.updateSceneMatrices(viewScene, this.visibleViewLights, null);
     engine.opCamToWorld.value.copy(camera.matrixWorld);
     engine.opTime.value = time;
     this.sky.update(time);
@@ -1097,11 +1265,14 @@ export class Renderer implements RenderSystem {
     renderer.setRenderTarget(target);
     renderer.clear(true, true, false);
     this.listMode = 'opaque';
+    this.cachedWorldTrans.length = 0;
+    this.cachedViewTrans.length = 0;
     let viewFrame: number;
     if (occlude) {
       const samples = target.samples;
       target.samples = 0;
       try {
+        this.transCapture = this.cachedWorldTrans;
         if (shadowRan) {
           const saved = renderer.info.render.frame;
           renderer.info.render.frame = worldFrame - 1;
@@ -1111,17 +1282,21 @@ export class Renderer implements RenderSystem {
           renderer.render(scene, camera);
           worldFrame = renderer.info.render.frame;
         }
+        this.transCapture = null;
         this.blitSceneDepthTo(this.occWorldDepth!);
         renderer.state.buffers.depth.setMask(true);
         renderer.clear(false, true, false);
         this.drawViewOccluderDepth(worldFrame);
         this.blitSceneDepthTo(this.occPreDepth!);
       } finally {
+        this.transCapture = null;
         target.samples = samples;
       }
       gl.depthRange(0, VIEW_DEPTH_MAX);
       engine.opViewPass.value = 1;
+      this.transCapture = this.cachedViewTrans;
       renderer.render(viewScene, viewCamera);
+      this.transCapture = null;
       viewFrame = renderer.info.render.frame;
       engine.opViewPass.value = 0;
       gl.depthRange(0, 1);
@@ -1134,11 +1309,14 @@ export class Renderer implements RenderSystem {
       target.samples = 0;
       gl.depthRange(0, VIEW_DEPTH_MAX);
       engine.opViewPass.value = 1;
+      this.transCapture = this.cachedViewTrans;
       renderer.render(viewScene, viewCamera);
+      this.transCapture = null;
       viewFrame = renderer.info.render.frame;
       engine.opViewPass.value = 0;
       gl.depthRange(0, 1);
       target.samples = samples;
+      this.transCapture = this.cachedWorldTrans;
       if (shadowRan) {
         // Reuse the dynamic shadow pass's frame counter so WebGLObjects skips re-updating skeletons and buffers.
         const saved = renderer.info.render.frame;
@@ -1149,6 +1327,7 @@ export class Renderer implements RenderSystem {
         renderer.render(scene, camera);
         worldFrame = renderer.info.render.frame;
       }
+      this.transCapture = null;
       renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
     }
 
@@ -1161,9 +1340,8 @@ export class Renderer implements RenderSystem {
       this.listMode = 'decals';
       const prevMask = camera.layers.mask;
       camera.layers.set(DECAL_LAYER);
-      if (this.worldStatic) this.worldStatic.visible = false;
-      renderer.render(scene, camera);
-      if (this.worldStatic) this.worldStatic.visible = true;
+      this.decalOnly[0] = this.decalSystem.mesh;
+      this.renderSubset(scene, camera, this.visibleWorldLights, this.decalOnly);
       camera.layers.mask = prevMask;
     }
 
@@ -1172,12 +1350,12 @@ export class Renderer implements RenderSystem {
     const depth = this.depthCopy.depthTexture!;
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     this.tanHalf.set(t * camera.aspect, t);
-    this.gtao.renderDepth(renderer, depth, camera);
     const aoOn = q.ao && this.passes.ao;
     const fogOn = q.fog && this.passes.fog;
+    const ssrOn = q.ssrSteps > 0 && this.passes.ssr && this.frames > 0;
+    if (aoOn || fogOn || ssrOn) this.gtao.renderDepth(renderer, depth, camera);
     if (aoOn) this.gtao.renderAo(renderer, this.tanHalf);
     if (fogOn) this.fogPass.render(renderer, this.gtao.depth.texture, camera, this.tanHalf, time);
-    const ssrOn = q.ssrSteps > 0 && this.passes.ssr && this.frames > 0;
     if (ssrOn) this.ssr.render(renderer, this.gtao.depth.texture, this.sceneTarget.texture, this.hdrTarget.texture, camera, this.tanHalf);
     // Render Combine directly into hdrTarget (which shares sceneTarget's depth attachment while Combine reads depthCopy),
     // so Combine + Transparent stay in one TBDR tile pass without storing and reloading hdrTarget's RGBA16F buffer.
@@ -1188,15 +1366,19 @@ export class Renderer implements RenderSystem {
     renderer.setRenderTarget(this.hdrTarget);
     this.listMode = 'transparent';
     const savedTransparent = renderer.info.render.frame;
-    renderer.info.render.frame = worldFrame - 1;
-    renderer.render(scene, camera);
+    if (this.cachedWorldTrans.length > 0) {
+      renderer.info.render.frame = worldFrame - 1;
+      this.renderSubset(scene, camera, this.visibleWorldLights, this.cachedWorldTrans);
+    }
     if (occlude) this.drawViewOccluderDepth(worldFrame);
-    renderer.info.render.frame = viewFrame - 1;
-    gl.depthRange(0, VIEW_DEPTH_MAX);
-    engine.opViewPass.value = 1;
-    renderer.render(viewScene, viewCamera);
-    engine.opViewPass.value = 0;
-    gl.depthRange(0, 1);
+    if (this.cachedViewTrans.length > 0) {
+      renderer.info.render.frame = viewFrame - 1;
+      gl.depthRange(0, VIEW_DEPTH_MAX);
+      engine.opViewPass.value = 1;
+      this.renderSubset(viewScene, viewCamera, this.visibleViewLights, this.cachedViewTrans);
+      engine.opViewPass.value = 0;
+      gl.depthRange(0, 1);
+    }
     renderer.info.render.frame = savedTransparent;
     this.listMode = 'all';
     // Nothing reads hdrTarget's hardware depth attachment after transparents; discard it to save a TBDR depth store.
@@ -1207,7 +1389,7 @@ export class Renderer implements RenderSystem {
     if (this.passes.bloom) this.bloom.render(renderer, this.hdrTarget);
     this.composite.render(renderer, this.hdrTarget.texture, this.bloom.output, this.width, this.height, time, this.postState);
 
-    this.ssr.endFrame(camera, this.hdrTarget);
+    if (q.ssrSteps > 0) this.ssr.endFrame(camera, this.hdrTarget);
     this.frames++;
     this.lastCalls = renderer.info.render.calls;
     this.lastTriangles = renderer.info.render.triangles;

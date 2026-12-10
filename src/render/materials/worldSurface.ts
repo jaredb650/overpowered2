@@ -33,8 +33,9 @@ uniform float opTime;
  * branches skip the other two projections and it costs one lookup per texture.
  */
 const SURFACE = /* glsl */ `
+mat3 opCamRot = mat3(opCamToWorld);
 vec3 opPos = (opCamToWorld * vec4(-vViewPosition, 1.0)).xyz;
-vec3 opGeoN = normalize(mat3(opCamToWorld) * vNormal);
+vec3 opGeoN = normalize(opCamRot * vNormal);
 #ifdef DOUBLE_SIDED
   opGeoN *= gl_FrontFacing ? 1.0 : -1.0;
 #endif
@@ -114,19 +115,24 @@ opRough = clamp(opRough * (1.0 - opVar * 0.55), 0.04, 1.0);
   if (up > 0.0) {
     float wide = textureGrad(opNoise, opPos.xz * 0.0067 + 0.17, opPosDx.xz * 0.0067, opPosDy.xz * 0.0067).r;
     float mid = textureGrad(opNoise, opPos.xz * 0.029, opPosDx.xz * 0.029, opPosDy.xz * 0.029).r;
-    float fine = textureGrad(opNoise, opPos.xz * 0.13 + 0.3, opPosDx.xz * 0.13, opPosDy.xz * 0.13).g;
-    float depth = mid * 0.5 + wide * 0.32 + fine * 0.18 + (0.5 - opHeight) * 0.07 + (opSurf.z - 0.5) * 0.16;
-    float puddle = up * smoothstep(0.545, 0.6, depth);
-    float damp = up * smoothstep(0.42, 0.56, depth);
-    opAlbedo *= mix(1.0, 0.6, damp);
-    opRough = mix(opRough, opRough * 0.5, damp);
-    opRough = mix(opRough, 0.05, puddle);
-    opMetal *= 1.0 - puddle;
-    if (puddle > 0.0) {
-      // A faint, slow ripple keeps a puddle from being a perfect mirror of the sky.
-      vec2 ripple = (textureGrad(opNoise, opPos.xz * 0.9 + opTime * 0.013, opPosDx.xz * 0.9, opPosDy.xz * 0.9).gb - 0.5) * 0.03;
-      vec3 still = normalize(opGeoN + vec3(ripple.x, 0.0, ripple.y));
-      opNrm = normalize(mix(opNrm, still, puddle * 0.95));
+    float baseDepth = mid * 0.5 + wide * 0.32 + (0.5 - opHeight) * 0.07 + (opSurf.z - 0.5) * 0.16;
+    if (baseDepth > 0.24) {
+      float fine = textureGrad(opNoise, opPos.xz * 0.13 + 0.3, opPosDx.xz * 0.13, opPosDy.xz * 0.13).g;
+      float depth = baseDepth + fine * 0.18;
+      if (depth > 0.42) {
+        float puddle = up * smoothstep(0.545, 0.6, depth);
+        float damp = up * smoothstep(0.42, 0.56, depth);
+        opAlbedo *= mix(1.0, 0.6, damp);
+        opRough = mix(opRough, opRough * 0.5, damp);
+        opRough = mix(opRough, 0.05, puddle);
+        opMetal *= 1.0 - puddle;
+        if (puddle > 0.0) {
+          // A faint, slow ripple keeps a puddle from being a perfect mirror of the sky.
+          vec2 ripple = (textureGrad(opNoise, opPos.xz * 0.9 + opTime * 0.013, opPosDx.xz * 0.9, opPosDy.xz * 0.9).gb - 0.5) * 0.03;
+          vec3 still = normalize(opGeoN + vec3(ripple.x, 0.0, ripple.y));
+          opNrm = normalize(mix(opNrm, still, puddle * 0.95));
+        }
+      }
     }
   }
 }
@@ -142,8 +148,8 @@ diffuseColor.rgb *= opAlbedo;
 `;
 
 const NORMAL = /* glsl */ `
-// Eye-space normal. opCamToWorld is a pure rotation here, so transposing it inverts it.
-normal = opViewPass > 0.5 ? normalize(opNrm) : normalize(opNrm * mat3(opCamToWorld));
+// Eye-space normal. opCamRot is a pure rotation here, so transposing it inverts it, and opNrm is already unit-length.
+normal = opViewPass > 0.5 ? opNrm : (opNrm * opCamRot);
 `;
 
 const LAVA = /* glsl */ `
@@ -167,7 +173,7 @@ export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE
   return shader => {
     Object.assign(shader.uniforms, own, shared);
     let f = shader.fragmentShader;
-    const defines = `${p.wetness > 0 ? '#define OP_WET\n' : ''}${p.masked ? '#define OP_MASKED\n' : ''}`;
+    const defines = `#define OP_WORLD_SURF\n${p.wetness > 0 ? '#define OP_WET\n' : ''}${p.masked ? '#define OP_MASKED\n' : ''}`;
     f = f.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${defines}${PARS}`);
     f = f.replace('#include <map_fragment>', SURFACE);
     f = f.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * opRough;');

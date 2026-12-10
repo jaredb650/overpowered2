@@ -43,16 +43,16 @@ const RENDER_THREADS = 2;
 const DECODE_THREADS = 4;
 /** Longest wait for an idle gap. Long while the world builds, because every job then delays the boot. */
 const BOOT_PATIENCE_MS = 250;
-const PLAY_PATIENCE_MS = 60;
-const URGENT_PATIENCE_MS = 16;
+const PLAY_PATIENCE_MS = 240;
+const URGENT_PATIENCE_MS = 64;
 /** Run another job in the same gap only if the browser promises this much of it is left. */
-const GAP_MS = 3;
+const GAP_MS = 4;
 
 type Idle = (run: (deadline?: IdleDeadline) => void, timeoutMs: number) => void;
 
 const whenIdle: Idle = typeof requestIdleCallback === 'function'
   ? (run, timeout) => requestIdleCallback(run, { timeout })
-  : (run, timeout) => setTimeout(run, Math.min(timeout, 32));
+  : (run, timeout) => setTimeout(run, Math.min(timeout, 48));
 
 export interface BankStats {
   /** Wall time from start to the last sound. */
@@ -187,10 +187,14 @@ export class SoundBank {
     this.stats.samples++;
   }
 
-  private schedule(patience = this.patience): void {
+  private schedule(patience = this.patience, afterFrame = false): void {
     if (this.scheduled && patience >= this.patience) return;
     this.scheduled = true;
-    whenIdle(this.pump, patience);
+    if (afterFrame && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => whenIdle(this.pump, patience));
+    } else {
+      whenIdle(this.pump, patience);
+    }
   }
 
   private readonly pump = (deadline?: IdleDeadline): void => {
@@ -198,11 +202,13 @@ export class SoundBank {
     const forced = !deadline || deadline.didTimeout;
     const began = performance.now();
     while (this.step()) {
-      if (forced || deadline.timeRemaining() < GAP_MS) break;
+      if (forced || deadline.timeRemaining() < GAP_MS || performance.now() - began >= 2.5) break;
     }
     if (forced && this.patience === BOOT_PATIENCE_MS) this.stats.forcedBootMs += performance.now() - began;
     if (this.pending === 0) this.finish();
-    else if (this.jobs.length > 0 || (this.renders.length > 0 && this.inFlight < RENDER_THREADS)) this.schedule();
+    else if (this.jobs.length > 0 || (this.renders.length > 0 && this.inFlight < RENDER_THREADS)) {
+      this.schedule(this.patience, forced && this.patience !== BOOT_PATIENCE_MS);
+    }
   };
 
   /** One job. Ready results go first, so finished work reaches the mix before new work starts. */

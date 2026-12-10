@@ -36,6 +36,8 @@ export interface WalkMesh {
   readonly triAdj: Int32Array;
   /** Triangle indices grouped by dominant rig bone. */
   readonly boneTris: readonly Int32Array[];
+  /** Per-bone bind-space bounding sphere (cx, cy, cz, radius) of triangle centroids for fast nearest-tri culling. */
+  readonly boneSphere?: Float32Array;
 }
 
 function nextPow2(n: number): number {
@@ -214,7 +216,37 @@ export function buildWalkMesh(model: LoadedModel): WalkMesh | null {
     cursor[b] = cursor[b]! + 1;
   }
 
-  return { triCount, triBone, triPos, triUv, triCenter, triNormal, triAdj, boneTris };
+  const boneSphere = new Float32Array(rigCount * 4);
+  for (let b = 0; b < rigCount; b++) {
+    const tris = boneTris[b]!;
+    const len = tris.length;
+    if (len === 0) {
+      boneSphere[b * 4 + 3] = -1;
+      continue;
+    }
+    let sx = 0, sy = 0, sz = 0;
+    for (let i = 0; i < len; i++) {
+      const o = tris[i]! * 3;
+      sx += triCenter[o]!;
+      sy += triCenter[o + 1]!;
+      sz += triCenter[o + 2]!;
+    }
+    const cx = sx / len, cy = sy / len, cz = sz / len;
+    let maxR2 = 0;
+    for (let i = 0; i < len; i++) {
+      const o = tris[i]! * 3;
+      const dx = triCenter[o]! - cx, dy = triCenter[o + 1]! - cy, dz = triCenter[o + 2]! - cz;
+      const r2 = dx * dx + dy * dy + dz * dz;
+      if (r2 > maxR2) maxR2 = r2;
+    }
+    const bo = b * 4;
+    boneSphere[bo] = cx;
+    boneSphere[bo + 1] = cy;
+    boneSphere[bo + 2] = cz;
+    boneSphere[bo + 3] = Math.sqrt(maxR2);
+  }
+
+  return { triCount, triBone, triPos, triUv, triCenter, triNormal, triAdj, boneTris, boneSphere };
 }
 
 /** Computes barycentric coordinates of point (px, py, pz) projected onto triangle `tri` in bind space. */
@@ -273,7 +305,8 @@ export function findNearestTri(mesh: WalkMesh, bone: number, bx: number, by: num
   if (list && list.length > 0) {
     for (let i = 0; i < list.length; i++) {
       const t = list[i]!;
-      const dx = c[t * 3]! - bx, dy = c[t * 3 + 1]! - by, dz = c[t * 3 + 2]! - bz;
+      const o = t * 3;
+      const dx = c[o]! - bx, dy = c[o + 1]! - by, dz = c[o + 2]! - bz;
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 < bestD2) {
         bestD2 = d2;
@@ -284,12 +317,42 @@ export function findNearestTri(mesh: WalkMesh, bone: number, bx: number, by: num
 
   // Fallback across the full mesh if the bone list was empty or the hit sits on a neighboring bone's joint.
   if (bestTri < 0 || bestD2 > 0.0225) {
-    for (let t = 0; t < mesh.triCount; t++) {
-      const dx = c[t * 3]! - bx, dy = c[t * 3 + 1]! - by, dz = c[t * 3 + 2]! - bz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        bestTri = t;
+    const spheres = mesh.boneSphere;
+    if (spheres) {
+      let bestD = bestTri >= 0 ? Math.sqrt(bestD2) : Infinity;
+      const boneTris = mesh.boneTris;
+      for (let b = 0; b < boneTris.length; b++) {
+        if (b === bone) continue;
+        const bo = b * 4;
+        const r = spheres[bo + 3]!;
+        if (r < 0) continue;
+        if (bestTri >= 0) {
+          const sx = spheres[bo]! - bx, sy = spheres[bo + 1]! - by, sz = spheres[bo + 2]! - bz;
+          const lim = bestD + r;
+          if (sx * sx + sy * sy + sz * sz >= lim * lim) continue;
+        }
+        const blist = boneTris[b]!;
+        for (let i = 0; i < blist.length; i++) {
+          const t = blist[i]!;
+          const o = t * 3;
+          const dx = c[o]! - bx, dy = c[o + 1]! - by, dz = c[o + 2]! - bz;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestD = Math.sqrt(d2);
+            bestTri = t;
+          }
+        }
+      }
+    } else {
+      for (let t = 0; t < mesh.triCount; t++) {
+        const o = t * 3;
+        const dx = c[o]! - bx, dy = c[o + 1]! - by, dz = c[o + 2]! - bz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestTri = t;
+        }
       }
     }
   }

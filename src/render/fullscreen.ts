@@ -3,6 +3,8 @@ import * as THREE from 'three';
 const triangle = new THREE.BufferGeometry();
 triangle.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 const dummyCamera = new THREE.Camera();
+dummyCamera.matrixAutoUpdate = false;
+dummyCamera.matrixWorldAutoUpdate = false;
 
 export const FULLSCREEN_VERT = /* glsl */ `
 precision highp float;
@@ -46,7 +48,9 @@ export class FullscreenPass {
     });
     this.mesh = new THREE.Mesh(triangle, this.material);
     this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
     this.scene.add(this.mesh);
+    this.scene.matrixAutoUpdate = false;
     this.scene.matrixWorldAutoUpdate = false;
   }
 
