@@ -127,7 +127,8 @@ export class MovementFeedback {
           this.slideHandT = -1;
           // A jump or a dash ends the slide while the feet are still down for this call: wait for the frame to say which.
           this.slideStopPending = p.grounded;
-          if (!p.grounded) this.stopSlideScrape();
+          // Over is over, standing up included: the recording is longer than most slides.
+          this.stopSlideScrape();
         }
       }),
       events.on('game:state', e => {
@@ -208,8 +209,9 @@ export class MovementFeedback {
 
   private startSlideScrape(): void {
     const { audio } = this.ctx;
+    this.slideVoice?.stop(SLIDE_FADE);
     const o: PlayOptions = { volume: clamp(this.player.velocity.length() / 30, 0.4, 1), pitch: 1.05 };
-    this.slideVoice = audio.playTracked ? audio.playTracked('slide_ground', o) : (audio.play('slide_ground', o), null);
+    this.slideVoice = audio.playTracked ? audio.playTracked('slide_ground', o) : null;
   }
 
   private stopSlideScrape(): void {
@@ -230,7 +232,6 @@ export class MovementFeedback {
     if (this.slideStopPending) {
       this.slideStopPending = false;
       if (p.grounded && !p.dashing) this.ctx.audio.play('slide_stop');
-      else this.stopSlideScrape();
     }
     if (!this.slideOn) return;
     if (!p.alive || !p.sliding) { this.silenceSlide(); return; }

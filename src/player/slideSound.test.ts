@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('slide sound', () => {
-  it('a slide that stays on the ground plays once and is never cut', () => {
+  it('a slide that stays on the ground plays once, and ends with the slide', () => {
     startSlide();
     frames(120);
     expect(voices).toHaveLength(1);
@@ -50,7 +50,7 @@ describe('slide sound', () => {
     events.emit('player:slide', { active: false });
     frames(2);
     expect(played).toContain('slide_stop');
-    expect(live()).toBe(1);
+    expect(live()).toBe(0); // standing up ends it: the recording outlasts the slide
   });
 
   it('a jump out of a slide fades the scrape and plays no skid', () => {

@@ -39,7 +39,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
   track plays, and where the tracks come from, is under "Music". How the game's own tracks are made is under "Original soundtrack".
 - Zone reverb and ambience beds, slow-mo pitch and filter (follows `ctx.time.slowmo`), low-health filter and heartbeat.
 - Speed wind, slide loop, wall-run scrape, slam fall whistle: these follow the player's state each frame.
-- The slide's `slide_ground` one-shot (`player/feedback.ts`) is tracked: it fades over 0.07 s once the feet have been off the floor for 0.07 s (a jump, dash or edge; bumps and stairs are tolerated), comes back if the same slide lands again, and stops on death, reset and menu. The skid `slide_stop` and the `hand_plant` at 0.1 s sound only with the feet down. Test: `player/slideSound.test.ts`.
+- The slide's `slide_ground` one-shot (`player/feedback.ts`) is tracked: it fades over 0.07 s once the feet have been off the floor for 0.07 s (a jump, dash or edge; bumps and stairs are tolerated), comes back if the same slide lands again, and stops when the slide ends and on death, reset and menu. The skid `slide_stop` and the `hand_plant` at 0.1 s sound only with the feet down. Test: `player/slideSound.test.ts`.
 - Ducking: big ids carry their own duck. Calling `duck()` is only for moments with no big sound.
 - When a run ends, every loop in the world fades out, whoever started it. The owner's handle goes dead, which is safe.
 - `src/audio/reactions.ts` plays what follows from an event and has no other owner:
