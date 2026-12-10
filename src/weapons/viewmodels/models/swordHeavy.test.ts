@@ -14,7 +14,8 @@ import type { VmMaterials } from '../kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../rig';
 import { swordDef } from './sword';
 import {
-  clip, clipPose, clipTime, KATANA_BEATS, KATANA_CUTS, KATANA_POSES, LOAD, REST, resetClip, THRUSTS,
+  CHARGED_THRUSTS, clip, clipPose, clipTime, HEAVY_CHARGED_THRESHOLD, KATANA_BEATS, KATANA_CHARGED_BEATS,
+  KATANA_CHARGED_CUTS, KATANA_CHARGED_POSES, KATANA_CUTS, KATANA_POSES, LOAD, REST, resetClip, THRUSTS,
 } from './swordClip';
 import { cutPose, type Cut } from './swordCut';
 import { CHECK, getActiveGuardId, isGuardHolding, PARRY } from './swordGuard';
@@ -111,7 +112,12 @@ function rollStepDeg(a: Frame, b: Frame): number {
   return 2 * Math.atan2(new THREE.Vector3(rel.x, rel.y, rel.z).dot(bm), rel.w) * DEG;
 }
 
-function playHeavyFromLoad(move: HeavyCut, holdSec = 1.2, hz = HZ): { loadFrames: Frame[]; strikeFrames: Frame[] } {
+function playHeavyFromLoad(
+  move: HeavyCut,
+  holdSec = 1.2,
+  hz = HZ,
+  heavyCharge = 0,
+): { loadFrames: Frame[]; strikeFrames: Frame[] } {
   resetClip();
   const a = new Anim();
   a.dt = 1 / hz;
@@ -132,6 +138,7 @@ function playHeavyFromLoad(move: HeavyCut, holdSec = 1.2, hz = HZ): { loadFrames
   a.load = null;
   a.swingSeconds = spec.len;
   a.impact = spec.impact;
+  a.heavyCharge = heavyCharge;
   a.contact = -1;
   const strikeFrames: Frame[] = [];
   const strikeSteps = Math.ceil(spec.len * hz);
@@ -143,7 +150,12 @@ function playHeavyFromLoad(move: HeavyCut, holdSec = 1.2, hz = HZ): { loadFrames
   return { loadFrames, strikeFrames };
 }
 
-function playThrust(move: ThrustMove, hz = HZ, fromLoadSec = 0): { loadFrames: Frame[]; strikeFrames: Frame[] } {
+function playThrust(
+  move: ThrustMove,
+  hz = HZ,
+  fromLoadSec = 0,
+  heavyCharge = 0,
+): { loadFrames: Frame[]; strikeFrames: Frame[] } {
   resetClip();
   const a = new Anim();
   a.dt = 1 / hz;
@@ -166,6 +178,7 @@ function playThrust(move: ThrustMove, hz = HZ, fromLoadSec = 0): { loadFrames: F
   a.load = null;
   a.swingSeconds = spec.len;
   a.impact = spec.impact;
+  a.heavyCharge = heavyCharge;
   a.contact = -1;
   a.sink = 0;
   const strikeFrames: Frame[] = [];
@@ -906,3 +919,271 @@ describe('on-screen hilt depth and both hands on grip (Section 5.2)', () => {
     }
   });
 });
+
+describe('fully charged katana heavy animations', () => {
+  it('switches to charged animations at HEAVY_CHARGED_THRESHOLD and leaves uncharged heavies unchanged below it', () => {
+    for (const move of ['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const) {
+      const base = playHeavyFromLoad(move, 1.0, 60, 0).strikeFrames;
+      const below = playHeavyFromLoad(move, 1.0, 60, HEAVY_CHARGED_THRESHOLD - 0.01).strikeFrames;
+      const at = playHeavyFromLoad(move, 1.0, 60, HEAVY_CHARGED_THRESHOLD).strikeFrames;
+      const full = playHeavyFromLoad(move, 1.0, 60, 1).strikeFrames;
+
+      for (let i = 0; i < base.length; i++) {
+        expect(below[i]!.h.distanceTo(base[i]!.h)).toBeLessThan(1e-6);
+        expect(at[i]!.h.distanceTo(full[i]!.h)).toBeLessThan(1e-6);
+      }
+      // At follow-through stop, charged and uncharged differ markedly.
+      const stopIdx = Math.round(KATANA_CHARGED_BEATS[move].stop * full.length);
+      expect(full[stopIdx]!.h.distanceTo(base[stopIdx]!.h)).toBeGreaterThan(0.15);
+    }
+
+    const thBase = playThrust('heavyThrust', 60, 1.0, 0).strikeFrames;
+    const thBelow = playThrust('heavyThrust', 60, 1.0, HEAVY_CHARGED_THRESHOLD - 0.01).strikeFrames;
+    const thAt = playThrust('heavyThrust', 60, 1.0, HEAVY_CHARGED_THRESHOLD).strikeFrames;
+    const thFull = playThrust('heavyThrust', 60, 1.0, 1).strikeFrames;
+    for (let i = 0; i < thBase.length; i++) {
+      expect(thBelow[i]!.h.distanceTo(thBase[i]!.h)).toBeLessThan(1e-6);
+      expect(thAt[i]!.h.distanceTo(thFull[i]!.h)).toBeLessThan(1e-6);
+    }
+    const coilIdx = Math.round(CHARGED_THRUSTS.heavyThrust.load * thFull.length);
+    expect(thFull[coilIdx]!.h.distanceTo(thBase[coilIdx]!.h)).toBeGreaterThan(0.12);
+  });
+
+  it.each(['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const)(
+    '%s (charged): swings way harder and slashes all the way through vs uncharged',
+    move => {
+      const unchargedCut = KATANA_CUTS[move];
+      const chargedCut = KATANA_CHARGED_CUTS[move];
+      const out = new Float64Array(6);
+
+      const measureArc = (cut: Cut) => {
+        const N = 120;
+        let handArc = 0;
+        let bladeSweepDeg = 0;
+        let followBladeDeg = 0;
+        let prev: Frame | null = null;
+        for (let i = 0; i <= N; i++) {
+          const ang = cut.from + (cut.to - cut.from) * (i / N);
+          cutPose(out, cut, ang);
+          const f = poseToFrame(out, i / N, i / N);
+          if (prev) {
+            handArc += f.h.distanceTo(prev.h);
+            const dDeg = Math.acos(THREE.MathUtils.clamp(prev.b.dot(f.b), -1, 1)) * DEG;
+            bladeSweepDeg += dDeg;
+            if (ang > 0) followBladeDeg += dDeg;
+          }
+          prev = f;
+        }
+        cutPose(out, cut, cut.to);
+        const endF = poseToFrame(out, 1, 1);
+        return { handArc, bladeSweepDeg, followBladeDeg, endF };
+      };
+
+      const u = measureArc(unchargedCut);
+      const c = measureArc(chargedCut);
+
+      // Dramatically bigger blade sweep, follow-through past contact, and hand travel.
+      expect(c.bladeSweepDeg - u.bladeSweepDeg).toBeGreaterThanOrEqual(55);
+      expect(c.bladeSweepDeg).toBeGreaterThanOrEqual(140);
+      expect(c.followBladeDeg - u.followBladeDeg).toBeGreaterThanOrEqual(40);
+      expect(c.handArc).toBeGreaterThan(u.handArc * 1.25);
+
+      // Peak tip speed during the strike is noticeably higher when fully charged.
+      const uFrames = playHeavyFromLoad(move, 1.2, 240, 0).strikeFrames;
+      const cFrames = playHeavyFromLoad(move, 1.2, 240, 1).strikeFrames;
+      const peakTipSpeed = (fr: Frame[], loadT: number, stopT: number) => {
+        let peak = 0;
+        for (let i = 1; i < fr.length; i++) {
+          if (fr[i]!.p < loadT || fr[i]!.p > stopT) continue;
+          peak = Math.max(peak, tipPt(fr[i]!).distanceTo(tipPt(fr[i - 1]!)) / (fr[i]!.t - fr[i - 1]!.t));
+        }
+        return peak;
+      };
+      const uPeak = peakTipSpeed(uFrames, KATANA_BEATS[move].load, KATANA_BEATS[move].stop);
+      const cPeak = peakTipSpeed(cFrames, KATANA_CHARGED_BEATS[move].load, KATANA_CHARGED_BEATS[move].stop);
+      expect(cPeak).toBeGreaterThan(uPeak * 1.2);
+
+      // Follow-through drives all the way through the viewport instead of stopping halfway.
+      const endHilt = screen(c.endF.h);
+      if (move === 'heavyRight') expect(endHilt.x).toBeLessThan(0);
+      if (move === 'heavyLeft') expect(endHilt.x).toBeGreaterThan(W);
+      if (move === 'heavyUp') expect(endHilt.y / H).toBeLessThanOrEqual(0.05);
+      if (move === 'heavyOverhead') {
+        expect(endHilt.y).toBeGreaterThan(H);
+        const endPitchDeg = Math.atan2(c.endF.b.y, -c.endF.b.z) * DEG;
+        expect(endPitchDeg).toBeLessThanOrEqual(-85);
+      }
+    },
+  );
+
+  it.each(['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const)(
+    '%s (charged): zero flat leading, zero roll, in cutting plane, accurate contact, smooth load release and REST recovery',
+    move => {
+      const { loadFrames, strikeFrames } = playHeavyFromLoad(move, 1.2, 240, 1);
+      const B = KATANA_CHARGED_BEATS[move];
+      const cut = KATANA_CHARGED_CUTS[move];
+      const n = new THREE.Vector3(...cut.n);
+
+      // Smooth release from load (no frame-0 pop).
+      const lastLoad = loadFrames[loadFrames.length - 1]!;
+      const jump0 = strikeFrames[0]!.h.distanceTo(lastLoad.h);
+      const jump1 = strikeFrames[1]!.h.distanceTo(strikeFrames[0]!.h);
+      expect(jump0).toBeLessThanOrEqual(jump1 + 1e-3);
+
+      const loadIdx = strikeFrames.findIndex(f => f.ct >= B.load);
+      const hitIdx = strikeFrames.findIndex(f => f.ct >= B.hit);
+      const stopIdx = strikeFrames.findIndex(f => f.ct >= B.stop);
+      expect(loadIdx).toBeGreaterThan(0);
+      expect(hitIdx).toBeGreaterThan(loadIdx);
+      expect(stopIdx).toBeGreaterThan(hitIdx);
+
+      let maxFlatDeg = 0;
+      let maxPlaneDeg = 0;
+      let maxRollDeg = 0;
+      let minEdgeDot = Infinity;
+      let peakSpeed = 0;
+      let peakCt = 0;
+
+      for (let i = loadIdx + 1; i <= stopIdx; i++) {
+        const f = strikeFrames[i]!;
+        const prev = strikeFrames[i - 1]!;
+        const planeDeg = Math.asin(THREE.MathUtils.clamp(Math.abs(f.b.dot(n)), 0, 1)) * DEG;
+        maxPlaneDeg = Math.max(maxPlaneDeg, planeDeg);
+        maxRollDeg = Math.max(maxRollDeg, Math.abs(rollStepDeg(prev, f)));
+
+        const dMid = midPt(f).sub(midPt(prev));
+        const speed = dMid.length() / (f.t - prev.t);
+        if (speed > peakSpeed) {
+          peakSpeed = speed;
+          peakCt = f.ct;
+        }
+        if (dMid.length() > 1e-4) {
+          const dir = dMid.clone().normalize();
+          const flatN = new THREE.Vector3().crossVectors(f.b, f.e).normalize();
+          maxFlatDeg = Math.max(maxFlatDeg, Math.abs(Math.asin(THREE.MathUtils.clamp(dir.dot(flatN), -1, 1))) * DEG);
+          if (i <= hitIdx) minEdgeDot = Math.min(minEdgeDot, f.e.dot(dir));
+        }
+      }
+
+      expect(maxFlatDeg).toBeLessThanOrEqual(3.0);
+      expect(maxPlaneDeg).toBeLessThanOrEqual(1.0);
+      expect(maxRollDeg).toBeLessThanOrEqual(2.0);
+      expect(minEdgeDot).toBeGreaterThan(0);
+
+      // Peak speed near contact.
+      expect(Math.abs(peakCt - B.hit)).toBeLessThanOrEqual(0.06);
+
+      // Blade passes through crosshair at exact CONTACT pose (matching uncharged Section 5.2 limits).
+      const out = new Float64Array(6);
+      cutPose(out, cut, 0);
+      const contactFrame = poseToFrame(out, 0, B.hit);
+      const xLimit = move === 'heavyOverhead' ? 5 : move === 'heavyUp' ? 130 : 100;
+      expect(crosshairDistPx(contactFrame)).toBeLessThanOrEqual(xLimit);
+
+      // Dead-still hold before `set` (after overhead shudder dies out at 305/600).
+      const stillStart = move === 'heavyOverhead' ? 308 / 600 : B.settle + 0.01;
+      const stillEnd = B.set - 0.005;
+      const stillFrames = strikeFrames.filter(f => f.p >= stillStart && f.p <= stillEnd);
+      expect(stillFrames.length).toBeGreaterThan(2);
+      for (let i = 1; i < stillFrames.length; i++) {
+        expect(stillFrames[i]!.h.distanceTo(stillFrames[i - 1]!.h)).toBeLessThan(1e-3);
+      }
+
+      // Clean recovery to REST with no NaNs and no sudden orientation flips.
+      for (let i = 0; i < strikeFrames.length; i++) {
+        for (const v of strikeFrames[i]!.raw) expect(Number.isFinite(v)).toBe(true);
+      }
+      const restPos = new THREE.Vector3(REST[0], REST[1], REST[2]);
+      expect(strikeFrames[strikeFrames.length - 1]!.h.distanceTo(restPos)).toBeLessThan(1e-3);
+
+      // Charged heavyOverhead remains dead centered through `set`.
+      if (move === 'heavyOverhead') {
+        let maxAbsX = 0;
+        for (const f of strikeFrames) {
+          if (f.p <= B.set) maxAbsX = Math.max(maxAbsX, Math.abs(f.h.x), Math.abs(guardPt(f).x), Math.abs(tipPt(f).x));
+        }
+        expect(maxAbsX).toBeLessThanOrEqual(0.001);
+      }
+    },
+  );
+
+  it('heavyThrust (charged): deeper coil, longer air/buried lunge, locked crosshair, and smooth load release', () => {
+    const S0 = THRUSTS.heavyThrust;
+    const S1 = CHARGED_THRUSTS.heavyThrust;
+    expect(S1.back).toBeGreaterThan(S0.back + 0.12);
+    expect(S1.back + S1.arrive + S1.air).toBeGreaterThan(S0.back + S0.arrive + S0.air + 0.22);
+    expect(S1.back + S1.arrive + S1.bury).toBeGreaterThanOrEqual(S0.back + S0.arrive + S0.bury + 0.20);
+
+    const uncharged = playThrust('heavyThrust', 120, 1.2, 0);
+    const charged = playThrust('heavyThrust', 120, 1.2, 1);
+
+    // Smooth release from load('thrust') with no pop.
+    const lastLoad = charged.loadFrames[charged.loadFrames.length - 1]!;
+    const jump0 = charged.strikeFrames[0]!.h.distanceTo(lastLoad.h);
+    const jump1 = charged.strikeFrames[1]!.h.distanceTo(charged.strikeFrames[0]!.h);
+    expect(jump0).toBeLessThanOrEqual(jump1 + 1e-3);
+
+    // Peak lunge speed is higher than uncharged, and tip stays locked on crosshair during lunge.
+    const peakZSpeed = (fr: Frame[], lo: number, hi: number) => {
+      let peak = 0;
+      for (let i = 1; i < fr.length; i++) {
+        if (fr[i]!.p < lo || fr[i]!.p > hi) continue;
+        peak = Math.max(peak, Math.abs(fr[i]!.h.z - fr[i - 1]!.h.z) / (fr[i]!.t - fr[i - 1]!.t));
+      }
+      return peak;
+    };
+    expect(peakZSpeed(charged.strikeFrames, S1.load, S1.hit)).toBeGreaterThan(
+      peakZSpeed(uncharged.strikeFrames, S0.load, S0.hit) * 1.4,
+    );
+
+    const center = new THREE.Vector2(W / 2, H / 2);
+    for (const f of charged.strikeFrames) {
+      if (f.p >= S1.load && f.p <= S1.hit) {
+        expect(screen(tipPt(f)).distanceTo(center)).toBeLessThanOrEqual(5);
+      }
+    }
+
+    const restPos = new THREE.Vector3(REST[0], REST[1], REST[2]);
+    expect(charged.strikeFrames[charged.strikeFrames.length - 1]!.h.distanceTo(restPos)).toBeLessThan(1e-3);
+  });
+
+  it('keeps both palms within 1 cm of grips, on-screen hilt depth >= 0.22 m, and both sleeve ends out of view on all 5 charged heavies', () => {
+    const { checkPalmErrCm, checkSleeveEnds } = makeRealSwordArms();
+    let minOnScreenDepth = Infinity;
+    let maxPalmErrCm = 0;
+
+    const inspect = (label: string, fr: Frame[]) => {
+      for (const f of fr) {
+        const s = screen(f.h);
+        const onScreen = s.x >= 0 && s.x <= W && s.y >= 0 && s.y <= H;
+        if (onScreen && f.h.z < 0) minOnScreenDepth = Math.min(minOnScreenDepth, -f.h.z);
+        const { errR, errL } = checkPalmErrCm(f.raw);
+        maxPalmErrCm = Math.max(maxPalmErrCm, errR, errL);
+        const { inViewR, inViewL } = checkSleeveEnds(f.raw);
+        expect(inViewR, `${label} p=${f.p.toFixed(3)} right sleeve end in view`).toBe(false);
+        expect(inViewL, `${label} p=${f.p.toFixed(3)} left sleeve end in view`).toBe(false);
+      }
+    };
+
+    for (const move of ['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const) {
+      const { loadFrames, strikeFrames } = playHeavyFromLoad(move, 1.0, 60, 1);
+      inspect(`${move} load`, loadFrames);
+      inspect(`${move} charged`, strikeFrames);
+    }
+    const { loadFrames, strikeFrames } = playThrust('heavyThrust', 60, 1.0, 1);
+    inspect('heavyThrust load', loadFrames);
+    inspect('heavyThrust charged', strikeFrames);
+
+    // Also check buried full extension pose of charged heavyThrust.
+    const buried = KATANA_CHARGED_POSES.heavyThrust.end;
+    const { errR, errL } = checkPalmErrCm(buried);
+    maxPalmErrCm = Math.max(maxPalmErrCm, errR, errL);
+    const { inViewR, inViewL } = checkSleeveEnds(buried);
+    expect(inViewR, 'heavyThrust charged buried right sleeve end in view').toBe(false);
+    expect(inViewL, 'heavyThrust charged buried left sleeve end in view').toBe(false);
+
+    expect(minOnScreenDepth).toBeGreaterThanOrEqual(0.22);
+    expect(maxPalmErrCm).toBeLessThanOrEqual(1.0);
+  });
+});
+

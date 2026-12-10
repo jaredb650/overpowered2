@@ -32,6 +32,8 @@ const ENERGY = KAT === 'energy' || process.env.KAT_ENERGY === '1';
 //   one every 48 ms (--every 48 --frames <count>), through the clip's `clipProbe`: for judging a pose before it is in a move.
 const POSES = KAT === 'poses' ? JSON.parse((await import('node:fs')).readFileSync(process.env.KAT_POSES, 'utf8')) : null;
 const BURY = process.env.KAT_BURY ? { hit: 0.6, kill: 0.7 }[process.env.KAT_BURY] ?? 0 : 0;
+const HEAVY_CHARGE = process.env.KAT_CHARGE !== undefined ? Number(process.env.KAT_CHARGE) : 0;
+const LOAD_LEN = process.env.KAT_LOAD_LEN !== undefined ? Number(process.env.KAT_LOAD_LEN) : 1.2;
 
 /** Move lengths at normal speed (seconds) and the plan's hit share of each (section 3, "Contact times"). */
 const MOVES = {
@@ -65,10 +67,10 @@ const HEAVY_LOAD = {
 /** One entry: [seconds after the trigger, what, ...args]. */
 function schedule() {
   const q = [];
-  const move = (t, m) => {
+  const move = (t, m, charge = HEAVY_CHARGE) => {
     const [len, hit] = MOVES[m];
     const impact = IMPACT === undefined ? hit : Number(IMPACT);
-    q.push([t, 'swing', m, len, impact]);
+    q.push([t, 'swing', m, len, impact, charge]);
     if (CONTACT !== 'none') q.push([t + len * impact, 'contact', CONTACT]);
   };
   const deflect = (t, x, y, parry) => q.push([t, 'deflect', x, y, -0.6, parry]);
@@ -83,10 +85,11 @@ function schedule() {
     move(0.90, 'stab1');
     move(1.12, 'stab2');
   } else if (HEAVY_LOAD[KAT]) {
+    const release = 0.10 + LOAD_LEN;
     q.push([0.10, 'load', HEAVY_LOAD[KAT]]);
-    q.push([0.80, 'charge', 1]);
-    q.push([1.30, 'charge', 0]);
-    move(1.30, KAT);
+    q.push([0.10 + LOAD_LEN * 0.58, 'charge', 1]);
+    q.push([release, 'charge', 0]);
+    move(release, KAT);
   } else if (KAT === 'heavy-quick') {
     q.push([0.10, 'load', 'right']);
     move(0.18, 'heavyRight');
@@ -193,7 +196,7 @@ export default async function katanaSheets(page) {
             kat.stab = { move: args[0], t, len: args[1] };
           }
           if (args[0] === 'windup' || args[0] === 'block') r.swing(args[0], args[1]);
-          else r.swing(args[0], args[1], args[2]);
+          else r.swing(args[0], args[1], args[2], args[3] ?? 0);
         } else if (what === 'load') {
           r.load?.(args[0]);
         } else if (what === 'charge') r.setCharge(args[0]);
@@ -225,7 +228,8 @@ export default async function katanaSheets(page) {
             r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
           }
         } else if (clipMod?.THRUSTS?.[kat.stab.move]) {
-          const S = clipMod.THRUSTS[kat.stab.move];
+          const thr = a.heavyCharge >= (clipMod.HEAVY_CHARGED_THRESHOLD ?? 0.85) && clipMod.CHARGED_THRUSTS?.[kat.stab.move];
+          const S = thr || clipMod.THRUSTS[kat.stab.move];
           const depth = buryKind === 'kill' ? Math.min(0.75, S.full + 0.1) : S.full;
           if (s < at || s > 1) r.setSink(0);
           else {
