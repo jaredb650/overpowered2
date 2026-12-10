@@ -219,6 +219,8 @@ export class Kick {
   private kickSide = 0;
   private stompTarget: EnemyInstance | null = null;
   private magnetTarget: EnemyInstance | null = null;
+  /** The grounded side kick is pacing a homing lunge toward `magnetTarget` until `impactAt`. */
+  private groundHoming = false;
   /** The flying side kick or the boost kick is driving the player: gravity is held off while the leg is out. */
   private driving = false;
   /** The flying side kick's free launch brakes toward this flat speed after its burst (m/s); 0 for none (a homing launch). */
@@ -448,6 +450,7 @@ export class Kick {
     }
     this.ledgeWait = false;
     this.driving = false;
+    this.groundHoming = false;
   }
 
   reset(): void {
@@ -498,6 +501,7 @@ export class Kick {
     this.kickSide = 0;
     this.stompTarget = null;
     this.magnetTarget = null;
+    this.groundHoming = false;
     this.hopTarget = null;
     this.driving = false;
     this.ledgeWait = false;
@@ -669,9 +673,14 @@ export class Kick {
     if (this.mode === 'boostKick' && this.driving && !this.bounced) this.driveBoost();
     // The dash kick never runs into the man it homes on before the boot lands (owner, 2026-12-05: it zipped through him).
     if (this.mode === 'dashKick' && !this.bounced && this.magnetTarget?.alive) this.holdShort(this.magnetTarget, DASH_KICK.holdShort, dt);
-    // The grounded side kick steps in while chambering and never bumps into its target before `impactAt`.
-    if (this.mode === 'groundSideKick' && this.hitCount === 0 && this.magnetTarget?.alive) {
-      this.holdShort(this.magnetTarget, GROUND_SIDE_KICK.stopShort, dt);
+    // The grounded side kick paces steadily toward its homing target to arrive at `stopShort` right at `impactAt`.
+    if (this.mode === 'groundSideKick' && this.groundHoming && this.hitCount === 0) {
+      if (!this.magnetTarget?.alive) {
+        this.releaseGroundHoming();
+      } else if (this.timer < GROUND_SIDE_KICK.impactAt) {
+        if (this.ctx.player.grounded) this.paceGroundSideKick(this.magnetTarget, GROUND_SIDE_KICK.impactAt - this.timer, dt);
+        else this.holdShort(this.magnetTarget, GROUND_SIDE_KICK.stopShort, Math.max(dt, GROUND_SIDE_KICK.impactAt - this.timer));
+      }
     }
 
     // A sweeping kick: each man when the boot reaches him, from the boot's own path (kickArc.ts), every frame of its window.
@@ -703,6 +712,12 @@ export class Kick {
       }
     }
 
+    // Grounded side kick missed at `impactAt`: release the homing lunge without leaving the player slower than the press speed.
+    if (this.mode === 'groundSideKick' && this.groundHoming && this.timer >= GROUND_SIDE_KICK.impactAt) {
+      if (this.hitCount > 0) this.groundHoming = false;
+      else this.releaseGroundHoming();
+    }
+
     // The live window closed with no hit.
     if (!this.missCued && this.hitCount === 0 && this.timer > spec.liveEnd) {
       this.missCued = true;
@@ -712,6 +727,7 @@ export class Kick {
     if (this.timer >= this.duration) {
       this.mode = null;
       this.magnetTarget = null;
+      this.groundHoming = false;
       this.driving = false;
       this.struck.length = 0;
       this.cooldownLeft = spec.cooldown;
@@ -1328,36 +1344,59 @@ export class Kick {
   }
 
   /**
-   * The grounded side kick (W + F on the ground): steps forward up to ~0.5 m during LOAD/COIL along the look, or homes
-   * toward a live man in reach (stopping `stopShort` from him so the extended boot lands at `impactAt` with no bump).
+   * The grounded side kick (W + F on the ground): with no man in its homing reach, no lunge at all so normal running
+   * continues untouched. With a live man in `max(homeReach, pressSpeed * impactAt + homeLeadPad)`, paces one steady
+   * approach toward him (at press speed, or up to `homeSpeed` when needed, never closer than `stopShort` before
+   * `impactAt`); hit or miss never leaves you slower than the press speed.
    */
   private beginGroundSideKick(flat: THREE.Vector3): KickMove {
     const c = this.ctx;
-    const p = c.player;
     const K = GROUND_SIDE_KICK;
     this.mode = 'groundSideKick';
     this.duration = K.duration;
-    let dx = flat.x;
-    let dz = flat.z;
-    let speed: number = K.stepSpeed;
-    const target = this.findLaneTarget(flat, K.homeReach, K.homeDot);
+    this.aimDir.copy(flat);
+    const reach = Math.max(K.homeReach, this.carry * K.impactAt + K.homeLeadPad);
+    const target = this.findLaneTarget(flat, reach, K.homeDot);
     if (target) {
       this.magnetTarget = target;
-      const tx = target.position.x - p.position.x;
-      const tz = target.position.z - p.position.z;
-      const d = Math.hypot(tx, tz);
-      if (d > 1e-3) {
-        dx = tx / d;
-        dz = tz / d;
-        speed = clamp((d - K.stopShort) / K.stepTime, 0, K.homeSpeed);
-      }
+      this.groundHoming = true;
+      this.paceGroundSideKick(target, K.impactAt, 1 / 60);
     }
-    this.aimDir.set(dx, 0, dz);
-    this.lunge(dx, dz, speed, K.stepTime, K.stepExit);
     c.viewmodel.kick?.('groundSideKick', K.duration);
     this.aimLegs(target);
     this.cue('groundSideKick', 'start');
     return 'groundSideKick';
+  }
+
+  /** Paces the grounded side kick's homing approach so it reaches `stopShort` right at `impactAt` with no dead stop. */
+  private paceGroundSideKick(target: EnemyInstance, timeLeft: number, dt: number): void {
+    const p = this.ctx.player;
+    const K = GROUND_SIDE_KICK;
+    const tx = target.position.x - p.position.x;
+    const tz = target.position.z - p.position.z;
+    const d = Math.hypot(tx, tz);
+    let dx = this.aimDir.x;
+    let dz = this.aimDir.z;
+    if (d > 1e-3) {
+      dx = tx / d;
+      dz = tz / d;
+      this.aimDir.set(dx, 0, dz);
+    }
+    const horizon = Math.max(dt, timeLeft);
+    const maxSpeed = Math.max(this.carry, K.homeSpeed);
+    const speed = d > 1e-3 ? clamp((d - K.stopShort) / horizon, 0, maxSpeed) : 0;
+    this.lunge(dx, dz, speed, horizon + 0.02, this.carry);
+  }
+
+  /** Releases the grounded side kick's homing lunge on a miss or lost target, never slower than the press speed. */
+  private releaseGroundHoming(): void {
+    this.groundHoming = false;
+    const p = this.ctx.player;
+    const s = Math.hypot(p.velocity.x, p.velocity.z);
+    const want = Math.max(s, this.carry);
+    const dx = s > 0.5 ? p.velocity.x / s : this.aimDir.x;
+    const dz = s > 0.5 ? p.velocity.z / s : this.aimDir.z;
+    this.setFlat(dx, dz, want);
   }
 
   /** A lunge on the player's dash state (`kickLunge`), or, on a stand-in player, the velocity set once. */
@@ -2309,6 +2348,8 @@ export class Kick {
   private onFirstEnemyContact(move: KickMove, flat: THREE.Vector3): void {
     this.bounced = true;
     this.driving = false;
+    const hadGroundHome = this.groundHoming;
+    this.groundHoming = false;
     const p = this.ctx.player;
     const R = KICK_RULES.keepSpeed;
     let tx = p.velocity.x;
@@ -2321,7 +2362,12 @@ export class Kick {
       tx = flat.x;
       tz = flat.z;
     }
-    const keep = Math.min(R.cap, Math.max(this.carry, ts * R.contactShare));
+    // A homed flying side kick brakes before `impactAt` to avoid early bumps, so on contact it keeps the unbraked
+    // homing launch speed (27.2 m/s from a standing jump), matching the live game before the chamber delay.
+    const contactSpeed = move === 'flyingSideKick' && this.magnetTarget !== null
+      ? Math.max(this.carry + 5, FLYING_SIDE_KICK.magnetSpeed)
+      : ts;
+    const keep = Math.min(R.cap, Math.max(this.carry, contactSpeed * R.contactShare));
 
     const up = AIR_UP[move];
     if (up !== undefined) {
@@ -2354,8 +2400,8 @@ export class Kick {
       case 'groundKnee': case 'vaultKick': case 'ledgeKick': case 'hopOver': case 'stomp': case 'springOff':
         return;
       default:
-        // The ground kicks: Sparta, roundhouse, sweep.
-        if (keep > 0.01) this.setFlat(tx, tz, keep);
+        // The ground kicks: Sparta, roundhouse, sweep, grounded side kick.
+        if (keep > 0.01 || hadGroundHome) this.setFlat(tx, tz, keep);
     }
   }
 

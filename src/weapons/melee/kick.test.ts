@@ -41,6 +41,7 @@ import {
   WALL_KICK,
   DASH_KICK,
   GROUND_KNEE,
+  GROUND_SIDE_KICK,
   KICK_CONTACT,
   KICK_RULES,
   LEG_REACH,
@@ -2666,5 +2667,113 @@ describe('chambered side kicks: timing, homing arrival, and key choice', () => {
     expect(pick(true, ['forward'], { dash: true })).toBe('dashKick');
     expect(pick(false, ['forward'])).toBe('flyingSideKick');
   });
+
+  it('A: grounded side kick with no man in homing reach triggers no lunge and keeps running speed on every frame', () => {
+    const dt = 1 / 60;
+    const f = fresh();
+    const lunges: number[][] = [];
+    f.p.kickLunge = (dx, dz, s, t, e) => { lunges.push([dx, dz, s, t, e ?? -1]); };
+    const pressSpeed = MOVE.runSpeed; // 12.5 m/s
+    r.player.velocity.set(0, 0, -pressSpeed);
+    const t0 = r.ctx.time.elapsed;
+    r.input.simulate('forward', true);
+    press('melee');
+    expect(f.moves[0]).toBe('groundSideKick');
+    expect(lunges).toHaveLength(0);
+
+    while (r.ctx.time.elapsed - t0 < GROUND_SIDE_KICK.duration + 0.05) {
+      r.run(dt);
+      r.player.position.addScaledVector(r.player.velocity, dt);
+      r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+      const spd = Math.hypot(r.player.velocity.x, r.player.velocity.z);
+      expect(Math.abs(spd - pressSpeed), `speed drifted at ${(r.ctx.time.elapsed - t0).toFixed(3)}s`).toBeLessThanOrEqual(0.5);
+    }
+    expect(lunges).toHaveLength(0);
+    r.input.simulate('forward', false);
+  });
+
+  it('B: grounded side kick running at 12.5 m/s into a man at 3 m, 4 m, and 5 m stays >= 1.1 m before impactAt, hits at impactAt, and restores 12.5 m/s (hit or miss)', () => {
+    const dt = 1 / 60;
+    const pressSpeed = MOVE.runSpeed; // 12.5 m/s
+    for (const dist of [3, 4, 5]) {
+      const f = fresh();
+      r.player.velocity.set(0, 0, -pressSpeed);
+      const man = r.enemies.add(0, -dist, 1e6);
+      const t0 = r.ctx.time.elapsed;
+      pressWith(['forward']);
+      expect(f.moves[0], `run ${dist}m`).toBe('groundSideKick');
+      let hitAt = -1;
+      let speedAfterHit = -1;
+      while (r.ctx.time.elapsed - t0 < 0.55) {
+        r.run(dt);
+        r.player.position.addScaledVector(r.player.velocity, dt);
+        r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+        const elapsed = r.ctx.time.elapsed - t0;
+        if (elapsed < GROUND_SIDE_KICK.impactAt - 1e-4) {
+          expect(man.hits.length, `run ${dist}m early hit at ${elapsed.toFixed(3)}s`).toBe(0);
+          const sep = Math.hypot(man.position.x - r.player.position.x, man.position.z - r.player.position.z);
+          expect(sep, `run ${dist}m early bump at ${elapsed.toFixed(3)}s`).toBeGreaterThanOrEqual(1.1);
+        }
+        if (hitAt < 0 && man.hits.length > 0) {
+          hitAt = elapsed;
+          speedAfterHit = Math.hypot(r.player.velocity.x, r.player.velocity.z);
+        }
+      }
+      expect(hitAt, `run ${dist}m must hit at impactAt`).toBeGreaterThanOrEqual(GROUND_SIDE_KICK.impactAt - 1e-4);
+      expect(hitAt, `run ${dist}m hits promptly at impactAt`).toBeLessThanOrEqual(GROUND_SIDE_KICK.impactAt + dt + 0.01);
+      expect(speedAfterHit, `run ${dist}m restores 12.5 m/s after hit`).toBeCloseTo(pressSpeed, 1);
+      expect(man.hits[0]!.source).toBe('kickSide');
+    }
+
+    // Running homing miss (target vanishes before impactAt): never left slower than press speed.
+    {
+      const f = fresh();
+      r.player.velocity.set(0, 0, -pressSpeed);
+      const man = r.enemies.add(0, -3.0, 1e6);
+      pressWith(['forward']);
+      expect(f.moves[0]).toBe('groundSideKick');
+      r.run(0.10);
+      man.alive = false;
+      r.run(dt);
+      const spd = Math.hypot(r.player.velocity.x, r.player.velocity.z);
+      expect(spd).toBeGreaterThanOrEqual(pressSpeed - 0.1);
+    }
+  });
+
+  it('C: flying side kick keeps 27.2 +/- 1 m/s after a homing hit from both a standing jump and a running jump', () => {
+    const dt = 1 / 60;
+    for (const [label, pressSpeed] of [['standing', 0], ['running', MOVE.runSpeed]] as const) {
+      const f = fresh();
+      air(1.2);
+      r.player.velocity.set(0, 2.0, -pressSpeed);
+      const man = r.enemies.add(0, -6, 1e6);
+      const t0 = r.ctx.time.elapsed;
+      pressWith(['forward']);
+      expect(f.moves[0], label).toBe('flyingSideKick');
+      let hitAt = -1;
+      let speedAfterHit = -1;
+      let vyAfterHit = 0;
+      while (r.ctx.time.elapsed - t0 < 0.55) {
+        r.run(dt);
+        r.player.position.addScaledVector(r.player.velocity, dt);
+        r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+        const elapsed = r.ctx.time.elapsed - t0;
+        if (elapsed < FLYING_SIDE_KICK.impactAt - 1e-4) {
+          expect(man.hits.length, `${label} early hit`).toBe(0);
+        }
+        if (hitAt < 0 && man.hits.length > 0) {
+          hitAt = elapsed;
+          speedAfterHit = Math.hypot(r.player.velocity.x, r.player.velocity.z);
+          vyAfterHit = r.player.velocity.y;
+        }
+      }
+      expect(hitAt, `${label} must land`).toBeGreaterThanOrEqual(FLYING_SIDE_KICK.impactAt - 1e-4);
+      expect(speedAfterHit, `${label} keeps ~27.2 m/s`).toBeGreaterThanOrEqual(26.2);
+      expect(speedAfterHit, `${label} keeps ~27.2 m/s`).toBeLessThanOrEqual(28.2);
+      expect(vyAfterHit, `${label} keeps bounceUp`).toBeCloseTo(FLYING_SIDE_KICK.bounceUp, 2);
+      expect(r.player.velocity.z, `${label} goes along kick`).toBeLessThan(-25);
+    }
+  });
 });
+
 

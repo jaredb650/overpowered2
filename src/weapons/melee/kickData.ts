@@ -596,14 +596,15 @@ export const GROUND_KNEE = {
   earlyUntil: 0.45,
 } as const;
 
-/** On the ground, W: a chambered, powerful standing side kick that steps in and drives flat. Source `kickSide`. */
+/** On the ground, W: a chambered, powerful side kick that keeps run speed when open and paces into a homing target. Source `kickSide`. */
 export const GROUND_SIDE_KICK = {
-  /** The step during LOAD and COIL: up to ~0.5 m forward along the flat look, ending at rest. */
+  /** Legacy step numbers (no lunge runs without a homing target; homing paces across `impactAt`). */
   stepSpeed: 2.5,
   stepTime: 0.20,
   stepExit: 0,
-  /** Toward a live man within `homeReach` and the cone `homeDot`, at up to `homeSpeed`, stopping `stopShort` from him. */
+  /** Toward a live man within `max(homeReach, pressSpeed * impactAt + homeLeadPad)` and `homeDot`, up to `max(pressSpeed, homeSpeed)`, stopping `stopShort` from him. */
   homeReach: 3.2,
+  homeLeadPad: 1.5,
   homeDot: 0.4,
   homeSpeed: 8.5,
   stopShort: 1.25,
