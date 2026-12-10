@@ -716,7 +716,7 @@ describe('Riot shield gameplay rules (cases a–l)', () => {
       expect(p.fuse).toBeCloseTo(1.96, 2);
       expect(explodeCalls.length).toBe(0);
       expect(playCalls).toContain('riot_shield_hit');
-      expect(playCalls).toContain('grenade_bounce');
+      expect(playCalls).toContain('grenade_clink');
     }
 
     // 2. Unshielded bare body -> detonates immediately on contact.

@@ -647,3 +647,137 @@ describe('Co-op: a guest sending an enemy grenade back', () => {
     expect(projectilesOf(sides[0]!.combat).live.filter(p => p.live)).toHaveLength(0);
   });
 });
+
+describe('Grenade bounce clink and punt audio', () => {
+  const eye = new THREE.Vector3(0, 1.65, 0);
+  const ahead = new THREE.Vector3(0, 0, -1);
+
+  const playsOf = (ctx: Ctx, id: string) =>
+    (ctx.audio.play as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(c => c[0] === id);
+
+  it('wall/floor bounce plays grenade_clink with pitch in [0.8, 1.25] and audible volume floor >= 0.35', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    const time = ctx.time as unknown as { dt: number; elapsed: number };
+    time.dt = 0.02;
+    time.elapsed = 1;
+
+    // Gentle drop just above the 1.5 m/s gate: previously ~0.16 volume, now floored at 0.35.
+    combat.spawnProjectile({
+      kind: 'grenade',
+      team: 'player',
+      origin: new THREE.Vector3(0, 0.14, -4),
+      velocity: new THREE.Vector3(0, -1.9, 0),
+      gravity: 9.8,
+      fuse: 3,
+      damage: 170,
+      explosion: { radius: 5.5, damage: 170, kind: 'grenade' },
+      source: 'grenade',
+    });
+    combat.update();
+
+    const clinks = playsOf(ctx, 'grenade_clink');
+    expect(clinks).toHaveLength(1);
+    const opts = clinks[0]![1] as { volume: number; pitch: number; pitchJitter: number; position: THREE.Vector3 };
+    expect(opts.volume).toBeGreaterThanOrEqual(0.35);
+    expect(opts.volume).toBeLessThanOrEqual(1);
+    expect(opts.pitch).toBeGreaterThanOrEqual(0.8);
+    expect(opts.pitch).toBeLessThanOrEqual(1.25);
+    expect(opts.pitchJitter).toBe(0);
+    expect(playsOf(ctx, 'grenade_bounce')).toHaveLength(0);
+  });
+
+  it('suppresses double clink inside the 0.06 s per-grenade gap, then clinks again once the gap passes', () => {
+    const { ctx, combat } = makeThrowbackCtx();
+    const time = ctx.time as unknown as { dt: number; elapsed: number };
+    time.dt = 0.02;
+    time.elapsed = 5;
+
+    combat.spawnProjectile({
+      kind: 'grenade',
+      team: 'enemy',
+      origin: new THREE.Vector3(0, 0.14, -4),
+      velocity: new THREE.Vector3(0, -3.5, 0),
+      gravity: 9.8,
+      fuse: 3,
+      damage: 100,
+      explosion: { radius: 5, damage: 100, kind: 'grenade' },
+      source: 'frag',
+    });
+    combat.update();
+    expect(playsOf(ctx, 'grenade_clink')).toHaveLength(1);
+
+    // Force a second bounce only 0.03 s later on the same grenade -> suppressed by the 0.06 s gap.
+    const g = liveGrenade(combat) as unknown as { position: THREE.Vector3; velocity: THREE.Vector3; resting: boolean };
+    g.resting = false;
+    g.position.set(0, 0.14, -4);
+    g.velocity.set(0, -3.5, 0);
+    time.elapsed = 5.03;
+    combat.update();
+    expect(playsOf(ctx, 'grenade_clink')).toHaveLength(1);
+
+    // Force another bounce after 0.07 s from the first clink -> allowed.
+    g.resting = false;
+    g.position.set(0, 0.14, -4);
+    g.velocity.set(0, -3.5, 0);
+    time.elapsed = 5.07;
+    combat.update();
+    expect(playsOf(ctx, 'grenade_clink')).toHaveLength(2);
+  });
+
+  it('kick and slice of a frag and of a flash each play grenade_punt exactly once', () => {
+    for (const source of ['frag', 'flashbang'] as const) {
+      for (const how of ['kick', 'slice'] as const) {
+        const { ctx, combat } = makeThrowbackCtx();
+        enemyGrenade(combat, source, new THREE.Vector3(0, 1.2, -1.6), 1.5);
+        expect(combat.batGrenade(eye, ahead, 3.4, undefined, undefined, how)).not.toBeNull();
+        expect(playsOf(ctx, 'grenade_punt')).toHaveLength(1);
+      }
+    }
+  });
+
+  it('throw and shot do NOT play grenade_punt', () => {
+    // Grabbed and thrown back ('throw')
+    {
+      const { ctx, combat } = makeThrowbackCtx();
+      enemyGrenade(combat, 'frag', new THREE.Vector3(0, 1.2, -1.5), 1.5);
+      expect(combat.throwBackGrenade(eye, ahead, new THREE.Vector3(), 1)).not.toBeNull();
+      expect(playsOf(ctx, 'grenade_punt')).toHaveLength(0);
+    }
+    // Shot out of the air ('shot')
+    {
+      const { ctx, combat } = makeThrowbackCtx();
+      enemyGrenade(combat, 'flashbang', new THREE.Vector3(0, 1.2, -4), 1.5);
+      projectilesOf(combat).detonate(liveGrenade(combat));
+      expect(playsOf(ctx, 'grenade_punt')).toHaveLength(0);
+    }
+  });
+
+  it('co-op: guest punting plays grenade_punt locally once; host plays once on accepted kick/slice projret and never on throw', () => {
+    const guest = makeThrowbackCtx();
+    const guestWorld = { projectileReturned: vi.fn(), projectileShot: vi.fn(), projectileGone: vi.fn(), landed: vi.fn(), launched: () => 0, projectile: () => 0, blast: vi.fn() };
+    (guest.ctx as unknown as { coop: unknown }).coop = { hosting: false, world: guestWorld };
+    enemyGrenade(guest.combat, 'frag', new THREE.Vector3(0, 1.2, -1.5), 1.5);
+    const copy = liveGrenade(guest.combat);
+    copy.cosmetic = true;
+    copy.netId = 12;
+    expect(guest.combat.batGrenade(eye, ahead, 3.4, undefined, undefined, 'kick')).not.toBeNull();
+    expect(playsOf(guest.ctx, 'grenade_punt')).toHaveLength(1);
+    expect(guestWorld.projectileReturned).toHaveBeenCalledWith(12, 'kick');
+
+    const host = makeThrowbackCtx();
+    const hostWorld = { projectile: () => 12, projectileGone: vi.fn(), landed: vi.fn(), launched: () => 0, blast: vi.fn() };
+    (host.ctx as unknown as { coop: unknown }).coop = { hosting: true, world: hostWorld };
+    enemyGrenade(host.combat, 'frag', new THREE.Vector3(0, 1.2, -1.5), 1.5);
+    expect(host.combat.returnProjectile(12, 'kick')).not.toBeNull();
+    expect(playsOf(host.ctx, 'grenade_punt')).toHaveLength(1);
+
+    // Accepted 'throw' on host must NOT play grenade_punt.
+    const hostThrow = makeThrowbackCtx();
+    const hostThrowWorld = { projectile: () => 13, projectileGone: vi.fn(), landed: vi.fn(), launched: () => 0, blast: vi.fn() };
+    (hostThrow.ctx as unknown as { coop: unknown }).coop = { hosting: true, world: hostThrowWorld };
+    enemyGrenade(hostThrow.combat, 'flashbang', new THREE.Vector3(0, 1.2, -1.5), 1.5);
+    expect(hostThrow.combat.returnProjectile(13, 'throw')).not.toBeNull();
+    expect(playsOf(hostThrow.ctx, 'grenade_punt')).toHaveLength(0);
+  });
+});
+

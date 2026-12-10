@@ -98,6 +98,10 @@ The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/gu
 set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
 tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to
 mono, normalised and encoded to 44.1 kHz MP3 at 160 kbit/s.
+`grenade_clink_1.mp3`, `grenade_clink_2.mp3` and `grenade_punt.mp3` (grenade surface/shield bounce clinks and player grenade/flashbang
+punt and deflect impact; 2026-12-10, the owner's `metal_ball_bounce_off_cocnrete__2_.mp3`, `metal_ball_bounce_off_cocnrete__3_.mp3`
+and `grenadePuntedOrDeflectedEtc.mp3`) in `public/audio/sfx` are owner-supplied sounds, folded to mono, normalised to ~-1 dBFS peak
+with only pure dead-air lead/tail silence removed, and encoded to 44.1 kHz MP3 at 160 kbit/s. Nothing in them is third-party material.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,

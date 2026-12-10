@@ -129,9 +129,12 @@ export class EnemyFire {
     });
     w.router.host('projret', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how)) return;
-      const combat = w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null };
+      const combat = w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): { flash: boolean; thrower: number; position?: THREE.Vector3 } | null };
       const result = w.life(from).down ? null : combat.returnProjectile?.(value.id, value.how);
       if (result?.flash) this.grant(value.id, from, result.thrower);
+      if (result && (value.how === 'kick' || value.how === 'slice') && result.position) {
+        this.soundExcept('grenade_punt', result.position, from);
+      }
       this.w.send({ t: 'projok', id: value.id, ok: result ? 1 : 0 }, from);
     });
     w.router.guest('projok', value => {
@@ -352,6 +355,12 @@ export class EnemyFire {
   sound(id: string, position: THREE.Vector3, volume = 1, pitch = 1): void {
     if (!this.w.hosting || !this.w.ready || this.depth > 0 || !this.spend('efx')) return;
     this.w.send({ t: 'efx', at: pack(position), snd: id, ...(volume !== 1 ? { vol: round(volume) } : {}), ...(pitch !== 1 ? { pitch: round(pitch) } : {}) });
+  }
+
+  /** Host: a sound at a place for every guest except `except` (who already played it locally). */
+  private soundExcept(id: string, position: THREE.Vector3, except: string, volume = 1, pitch = 1): void {
+    if (!this.w.hosting || !this.w.ready || !this.spend('efx')) return;
+    this.w.relay({ t: 'efx', at: pack(position), snd: id, ...(volume !== 1 ? { vol: round(volume) } : {}), ...(pitch !== 1 ? { pitch: round(pitch) } : {}) }, except);
   }
 
   private spend(kind: 'ray' | 'proj' | 'efx'): boolean {

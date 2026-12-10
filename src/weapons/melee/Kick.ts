@@ -2224,7 +2224,6 @@ export class Kick {
       const batted = this.combat.batGrenade?.(eye, p.forward, KICK.grenadeReach, undefined, undefined, 'kick');
       if (batted) {
         this.grenadePunted = true;
-        c.audio.play('kick_hit', { pitch: 1.18, volume: 0.95 });
         c.fx.sparks(batted, p.forward, 14);
         c.camera.kick(0.036, 0.015, 0.024);
         c.camera.fovPunch?.(4.5, 0.14);

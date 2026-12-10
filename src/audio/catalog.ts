@@ -94,6 +94,34 @@ const samples: SoundDef[] = [
   // far opens up beyond 18 m with wider near knee (28 m) so distant blasts carry across courtyards and streets.
   { ...shot('grenade_explode_close', 'grenade_explode_close.mp3', 'blast', 0.34, 0.2581, { pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
   { ...shot('grenade_explode_far', 'grenade_explode_far.mp3', 'blast', 0.32, 0.1020, { near: 28, far: 340, pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
+  // Owner-supplied grenade bounce clinks (group `grenade_clink`) and deflect/punt impact (2026-12-10): mono 44.1 kHz
+  // 160 kbit/s MP3s normalized to ~-1 dBFS peak with only pure dead-air lead cuts (none / 0.120 s / 0.115 s) and
+  // `keepStart: true` so the loader trims nothing further. Each clink take carries its own measured loudness
+  // (0.3357 vs 0.1211 at 48 kHz) targeting equal 0.24 level in game; shared `grenadeClink` family caps piles of grenades.
+  {
+    ...shot('grenade_clink_1', 'grenade_clink_1.mp3', 'enemyFx', 0.24, 0.3357, {
+      priority: 6, maxVoices: 3, perFrame: 1, family: 'grenadeClink', familyMax: 4,
+      near: 7, far: 50, send: 0.14, hrtf: true, pitchJitter: 0.2,
+    }),
+    keepStart: true,
+    fallback: 'grenade_bounce',
+  },
+  {
+    ...shot('grenade_clink_2', 'grenade_clink_2.mp3', 'enemyFx', 0.24, 0.1211, {
+      priority: 6, maxVoices: 3, perFrame: 1, family: 'grenadeClink', familyMax: 4,
+      near: 7, far: 50, send: 0.14, hrtf: true, pitchJitter: 0.2,
+    }),
+    keepStart: true,
+    fallback: 'grenade_bounce',
+  },
+  {
+    ...shot('grenade_punt', 'grenade_punt.mp3', 'impact', 0.44, 0.3828, {
+      priority: 8, maxVoices: 3, perFrame: 1, family: undefined, familyMax: undefined,
+      near: 10, far: 90, send: 0.16, hrtf: true, pitchJitter: 0.04,
+    }),
+    keepStart: true,
+    fallback: 'metal_clang',
+  },
   sample('hellfirebullet_explode.mp3', 'blastSmall', 0.25, { maxVoices: 4, perFrame: 2 }),
   sample('hellfirerocket_explode.mp3', 'blast', 0.7, { priority: 10, maxVoices: 3, duck: [0.55, 1.5] }),
   // Doc 05: the shell cascade's BRRRT is voices being cut at 20 Hz. Four voices, oldest out.
@@ -1390,6 +1418,7 @@ const groups: SoundDef[] = [
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
   group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
+  group('grenade_clink', ['grenade_clink_1', 'grenade_clink_2']),
 ];
 
 /**
