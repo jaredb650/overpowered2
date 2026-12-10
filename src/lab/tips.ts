@@ -35,11 +35,13 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Air Liaison': 'Overtime observer (round 12+): carries a radio pack, 2 m whip aerial with red pennant, and laser designator; kill him to make incoming strikes scatter wide and cancel every third.',
   'Item 9': 'Spawns Item 9, the Overtime cyborg: five independent parts with body-mounted status lights, frontal pulse shield, arm cannon, 12 m leap, and armoured back core.',
   'Captured Frame': 'Spawns an Overtime Captured Frame boss (6.2 m army-grey Distraint Frame with Warrant Officer Rook inside, 6 breakable parts, and on-foot pilot phase) at the crosshair.',
+  'Provost Marshal': 'Spawns Overtime Boss 2, the Provost Marshal, with his MP shield detail at the crosshair.',
   'Mounted gun': 'Puts a mounted gun at the crosshair. Press it on a gun that is already there to level it up.',
   'Wall segment': 'Builds a wall you can break, across the crosshair.',
   'Kill all': 'Kills every enemy alive right now (same as key K).',
   'Break nerve': 'Endless Humans only: drains every soldier\'s morale so they panic and run on the next check.',
   'Clear bodies': 'Removes every corpse and loose body part from the level (same as key L).',
+  'Fold all': 'Collapses every open section in the cheat panel.',
   // Player
   'Every weapon, infinite ammo': 'Gives you every gun and never runs the magazine dry.',
   'Infinite reserves, mags still reload': 'Spare ammo never runs out. You still have to reload each magazine.',
