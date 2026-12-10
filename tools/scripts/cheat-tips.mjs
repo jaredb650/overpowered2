@@ -9,6 +9,9 @@ export default async function (page, { sleep, shot }) {
   await sleep(500);
   const hover = async (selector, name) => {
     const box = await page.locator(selector).first();
+    await box.evaluate(el => {
+      for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+    });
     await box.scrollIntoViewIfNeeded();
     await sleep(400);
     const b = await box.boundingBox();
