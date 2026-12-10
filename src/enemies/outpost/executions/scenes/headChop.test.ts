@@ -12,9 +12,9 @@ import { armCheck, stageStandIn } from '../armCheck';
 import { isSound } from '../index';
 import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
-import { EXEC_IDS, MAX_LENGTH_LONG, checkScene, smoothAt, victimPoint, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
+import { EXEC_IDS, MAX_LENGTH_LONG, bodyDir, checkScene, smoothAt, victimPoint, type Body, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
 import headChop, {
-  BOTTOM, CONTACT, DRAW, FALL, GO, LENGTH, OPEN, OVER, PREPARE, PULL, SUNK, headChopMetrics,
+  APEX, BOTTOM, CONTACT, DRAW, FALL, GO, LENGTH, OPEN, OVER, PREPARE, PULL, STRIKE_POWER, SUNK, headChopMetrics,
 } from './headChop';
 
 const facts = (o: Partial<PickFacts>): PickFacts => ({
@@ -87,15 +87,98 @@ describe('the chop', () => {
     for (const p of palms) expect(p.x).toBeLessThan(-0.9);
   });
 
-  it('moves the hand, not just the wrist: over 25 cm of travel in view from the wind-up to the crown', () => {
-    const y = (k: HandKey) => k.at as { view: V3 };
-    const from = new THREE.Vector3(...y(key(GO)).view);
-    const mid = headChop.right.find(k => k.t > GO && k.t < CONTACT)!;
-    const to = new THREE.Vector3(...y(mid).view);
-    expect(from.distanceTo(to)).toBeGreaterThan(0.1);
+  it('is the scene\'s own stroke from the top of the wind-up to the crown, with the track\'s keys only at its two ends', () => {
+    expect(key(GO).at).toEqual({ view: [...APEX] });
+    expect(headChop.right.filter(k => k.t > GO && k.t < CONTACT)).toEqual([]);
+    expect(STRIKE_POWER).toBeGreaterThan(2);
     // And the eye comes down with it.
     const drop = (t: number) => smoothAt(headChop.camera, t, k => k.drop ?? 0);
     expect(drop(0.74)).toBeLessThan(drop(CONTACT));
+  });
+});
+
+/** The palm in view space (metres: x right, y up, -z ahead) from an arm-check row: what the picture shows. */
+function palmTrack(body: Body): { t: number; v: THREE.Vector3; screenY: number }[] {
+  const tan = Math.tan(THREE.MathUtils.degToRad(headChop.fov! / 2));
+  return armCheck(headChop, body, { dt: 1 / 240, posed: true }).rows.map(r => ({
+    t: r.t, screenY: r.R.y, v: new THREE.Vector3(r.R.x * r.R.depth * tan * 1.6, r.R.y * r.R.depth * tan, -r.R.depth),
+  }));
+}
+
+/**
+ * The first chop (commit a92b2e177), measured with `palmTrack` before the owner's note of 2026-12-10, "raise its hand way
+ * higher and bring down more forcefully, it does not feel violent enough": the palm topped out 17 cm over the eye line (22
+ * degrees up, 70 % of the way to the top of the picture), then moved in from the side: 4 cm down to the crown in 0.032 s, 16
+ * cm of path, and hit at 3.5 m/s.
+ */
+const BEFORE = {
+  stand: { aboveEye: 0.17, elevation: 22.1, screenY: 0.7, drop: 0.038, seconds: 0.032, path: 0.156, peak: 6.45, hit: 3.51 },
+  kneel: { aboveEye: 0.17, elevation: 22.1, screenY: 0.7, drop: 0.042, seconds: 0.032, path: 0.17, peak: 7.1, hit: 3.79 },
+} as const;
+
+describe('the chop is higher and harder than it was (owner, 2026-12-10)', () => {
+  for (const body of ['stand', 'kneel'] as const) {
+    const was = BEFORE[body];
+    const track = palmTrack(body);
+    const at = (t: number) => track.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    const speed = (t0: number, t1: number) => at(t0).v.distanceTo(at(t1).v) / (at(t1).t - at(t0).t);
+    let top = track[0]!;
+    for (const q of track) if (q.t <= CONTACT && q.v.y > top.v.y) top = q;
+    const hit = at(CONTACT);
+
+    it(`${body}: the hand goes up three times as high, out of the top of the picture`, () => {
+      expect(top.v.y).toBeGreaterThanOrEqual(0.5);
+      expect(top.v.y).toBeGreaterThanOrEqual(3 * was.aboveEye);
+      expect(THREE.MathUtils.radToDeg(Math.atan2(top.v.y, -top.v.z))).toBeGreaterThanOrEqual(55);
+      expect(top.screenY).toBeGreaterThan(1.5);
+      expect(top.screenY).toBeGreaterThan(2 * was.screenY);
+      // Held a moment at the top before it comes down.
+      expect(Math.abs(at(GO).v.y - top.v.y)).toBeLessThan(0.03);
+    });
+
+    it(`${body}: it falls from there to his crown, 10 times as far as it did, nearly straight down`, () => {
+      const drop = top.v.y - hit.v.y;
+      expect(drop).toBeGreaterThanOrEqual(0.4);
+      expect(drop).toBeGreaterThanOrEqual(10 * was.drop);
+      let path = 0;
+      for (let i = track.indexOf(top) + 1; i <= track.indexOf(hit); i++) path += track[i]!.v.distanceTo(track[i - 1]!.v);
+      expect(path).toBeGreaterThanOrEqual(2.5 * was.path);
+      expect(drop / path).toBeGreaterThan(0.9);
+      // It never rises on the way down.
+      let y = top.v.y;
+      for (const q of track) if (q.t >= top.t && q.t <= CONTACT) {
+        expect(q.v.y).toBeLessThanOrEqual(y + 1e-3);
+        y = q.v.y;
+      }
+    });
+
+    it(`${body}: it hits at least 3 times as fast (over 11 m/s, was ${was.hit}), and is fastest at the hit`, () => {
+      const atHit = speed(CONTACT - 0.0125, CONTACT);
+      expect(atHit).toBeGreaterThanOrEqual(11);
+      expect(atHit).toBeGreaterThanOrEqual(3 * was.hit);
+      let peak = 0;
+      for (let t = GO; t <= CONTACT; t += 1 / 240) peak = Math.max(peak, speed(t - 1 / 120, t));
+      expect(peak).toBeGreaterThanOrEqual(12);
+      expect(peak).toBeGreaterThanOrEqual(1.8 * was.peak);
+      // Each stretch of the last 60 ms is faster than the one before it.
+      expect(speed(CONTACT - 0.025, CONTACT - 0.0125)).toBeGreaterThan(speed(CONTACT - 0.05, CONTACT - 0.0375));
+      expect(atHit).toBeGreaterThan(speed(CONTACT - 0.025, CONTACT - 0.0125));
+      // And it is not a slower stroke made higher: the stroke is no longer than 0.07 s.
+      expect(CONTACT - GO).toBeLessThanOrEqual(0.07);
+    });
+  }
+
+  it('the blow lands harder too: more shake, kick and field-of-view punch at the contact than the 0.22, -0.032 and -3 before', () => {
+    const at = headChop.cues.filter(c => c.t === CONTACT);
+    const find = <K extends string>(k: K) => at.find(c => k in c) as unknown as Record<K, number & readonly number[]>;
+    expect(find('shake').shake).toBeGreaterThanOrEqual(0.22 * 1.3);
+    expect(find('kick').kick[0]).toBeLessThanOrEqual(-0.032 * 1.3);
+    expect(find('fov').fov[0]).toBeLessThanOrEqual(-3);
+  });
+
+  it('keeps what it had: the way through his head, the opening and the fall are where they were', () => {
+    expect([CONTACT, BOTTOM, PULL, OPEN, FALL]).toEqual([0.54, 0.66, 0.78, 0.8, 1.4]);
+    expect(onCrown(key(BOTTOM))).toEqual([...SUNK]);
   });
 });
 
@@ -112,11 +195,15 @@ function drive(): { calls: [string, number][]; run: (t: number, depth: number) =
   };
   const hand = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   const palm = new THREE.Vector3(-1, 0, 0), fingers = new THREE.Vector3(0, 0.2, -1).normalize();
+  const camera = new THREE.PerspectiveCamera(60, 1.6), viewCamera = new THREE.PerspectiveCamera(60, 1.6);
+  camera.updateMatrixWorld(true);
+  viewCamera.updateMatrixWorld(true);
   const api = {
     char,
     enemy: { plates: [] },
-    ctx: { gore: { canyon } },
+    ctx: { gore: { canyon }, render: { camera, viewCamera } },
     toView: (w: THREE.Vector3, out: THREE.Vector3) => out.copy(w),
+    bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(char.root.rotation.y, d, out),
     hand: () => hand,
   } as unknown as SceneApi;
   headChop.hooks!.begin!(api);

@@ -2405,8 +2405,8 @@ his head on, Brutes included. 2.28 s (`long`), `smooth`, field of view 60. Frami
 |---|---|---|---|
 | 0.00 - 0.16 | the left hand takes his collar; the right comes up flat | hands up, head back | `exec_spear_grab`, his line |
 | 0.22 | | | the head is baked, then cut a piece a frame (`canyon.prepare`) |
-| 0.16 - 0.48 | the knife hand goes up over him; the eye rises to his head's height | hauled in, bows a little | |
-| 0.48 - 0.54 | the chop, one stroke | | `exec_spear_chop1_woosh` |
+| 0.16 - 0.475 | the knife hand goes up, 56 cm over the eye line and out of the top of the picture (only the forearm shows); the eye tilts up with it and rises to his head's height | hauled in, bows a little | |
+| 0.475 - 0.54 | the chop: one stroke from there down to his crown in 0.065 s, 47 cm, hitting at about 13.6 m/s | | `exec_spear_chop1_woosh` |
 | 0.54 | the edge lands on his crown | fatal; arms drop | `canyon.split`: the helmet comes apart in two; impact, `metal_clang`, `exec_chop_break` |
 | 0.54 - 0.66 | down through his head, slowed by it; the player steps 6 cm in | knees give | `canyon.carve` follows the palm; `exec_skull_through`, `bone_snap` |
 | 0.66 - 0.78 | stopped dead in him | | |
@@ -2427,6 +2427,25 @@ How it is made:
 Measured (`exec-measure` numbers from the sandbox, Trooper standing / kneeling, Brute, step up, wall): one kill, nearest part
 of him to the camera 0.36 to 0.45 m, right wrist at most 21 degrees, left 25, no sleeve end, no player damage, nothing
 through a wall. Needs 0.76 m clear behind the player (`steps`), else it is not offered.
+
+**The chop, second version (owner, 2026-12-10: "raise its hand way higher and bring down more forcefully, it does not feel
+violent enough").** Measured in view space (what the picture shows; `armCheck` at 240 a second, standing; kneeling within 1 m/s):
+
+| | first version | now |
+|---|---|---|
+| top of the wind-up: palm over the eye line | 0.17 m (22 degrees up, 70 % of the way to the top of the picture) | **0.56 m (59.5 degrees, 2.9 half-screens: out of the top)** |
+| fall from the top to the crown | 0.038 m (it was a swipe in from the side) | **0.47 m, nearly straight down** |
+| time and path of the stroke | 0.032 s, 0.16 m | 0.065 s, 0.48 m |
+| fastest in the stroke | 6.5 m/s | **15.4 m/s** |
+| speed at the hit (last 12 ms) | 3.5 m/s | **13.7 m/s** |
+
+Why it was weak: the track slows a key to suit its slower neighbours, and the way through his head after the hit is slow,
+so the hit could never be faster than about 4 m/s whatever the keys said. The stroke from the top of the wind-up to the crown
+is now drawn by the scene's hook (`strike`: the palm covers `u ** 2.4` of the way in `u` of the time, the hand turning from
+held up to pointing away over his head by the same share), with the keys only at its two ends. After the hit the track has
+the hand again, as before: the hit slows it like bone. The look stays tilted up through the stroke and goes down after the
+hit; shake, kick and field-of-view punch at the hit are about a third bigger. Everything after the hit is as it was. Test:
+`scenes/headChop.test.ts`, "the chop is higher and harder than it was" (the first version's numbers are in it).
 
 Known: the forearm covers half his face for about 0.1 s as the hand lands. The thin red line to one side after the opening
 is gore's own artery rope. With a step up, the handoff jump reads 8 cm (about 4 elsewhere). A Warden's tall hood splits into

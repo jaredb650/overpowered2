@@ -5,9 +5,11 @@
  * The head itself is gore's (`ctx.gore.canyon`, gore/headCanyon.ts); this file is the hands, the camera and his body.
  *
  *   0.00 - 0.16  the left hand takes his collar; the right comes up, flat
- *   0.16 - 0.40  the knife hand goes up over him, the eye rising with it; he is hauled in and bows his head under it
- *   0.40 - 0.48  the top of the wind-up: the last of the lift, a beat
- *   0.48 - 0.54  the chop, one stroke, to the crown (the helmet comes apart in two)
+ *   0.16 - 0.40  the knife hand goes up, high over him and out of the top of the picture, the eye tilting up with it; he is
+ *                hauled in and bows his head under it
+ *   0.40 - 0.475 the top of the wind-up (56 cm over the eye line, out of the top of the picture): the last of the lift, a beat
+ *   0.475 - 0.54 the chop: one stroke down from there to the crown, faster each frame, hitting at about 14 m/s (the helmet
+ *                comes apart in two)
  *   0.54 - 0.66  down through his head to the tongue, slowed by it; his knees go; the left hand lets him fall
  *   0.66 - 0.78  stopped dead in him
  *   0.78 - 0.94  torn back out; at 0.80 the halves are let go
@@ -19,13 +21,14 @@
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { packPose } from '../../../../weapons/viewmodels/arms';
-import { palmOf } from '../../../../weapons/viewmodels/execution';
+import { palmOf, wristFrame } from '../../../../weapons/viewmodels/execution';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { type Cue, type ExecScene, type HandKey, type KillSpec, type SceneApi, type V3, victimPoint } from '../scene';
 
 export const GRAB = 0.16;
 export const RAISED = 0.4;
-export const GO = 0.48;
+/** The top of the wind-up, and the start of the stroke (`APEX` to his crown in `CONTACT - GO`, 0.065 s). */
+export const GO = 0.475;
 export const CONTACT = 0.54;
 export const BOTTOM = 0.66;
 export const PULL = 0.78;
@@ -43,6 +46,23 @@ export const PREPARE = 0.22;
  */
 export const OVER: V3 = [0, 0.055, 0.034];
 export const SUNK: V3 = [0.004, -0.128, 0.046];
+
+/**
+ * The top of the wind-up: the middle of the palm in view space (metres: x right, y up, -z ahead), half a metre over the eye
+ * line and a little right of straight above his head, so the stroke comes down nearly straight. (The first version: 0.17 m over
+ * the eye line, off to the side, so the hand fell 4 cm in the stroke and hit at 3.5 m/s.) The hand is held with the fingers up
+ * along the forearm and the edge of the hand to the front. The picture's top edge is 0.19 m over the eye line at this
+ * distance: the palm is well out of it, the forearm in it.
+ */
+export const APEX: V3 = [0.09, 0.56, -0.33];
+const APEX_PALM: V3 = [-0.99, -0.05, -0.1];
+const APEX_FINGERS: V3 = [-0.08, 0.94, -0.33];
+/**
+ * The stroke from `APEX` to the crown is its own curve (`strike`), not the track's: the track slows a key to suit its slower
+ * neighbours (the way through his head), which held the old hit to 3.5 m/s. The palm covers `u ** STRIKE_POWER` of the way in
+ * `u` of the time, so it is slowest at the top and fastest as it lands: 13.6 m/s at 2.4 over 0.065 s, 0.47 m down.
+ */
+export const STRIKE_POWER = 2.4;
 
 /** The knife hand: four fingers straight and pressed together, the thumb folded flat. */
 const K = packPose({
@@ -93,9 +113,10 @@ const victim = [
 const camera = [
   { t: 0, yaw: 0, pitch: 0, drop: 0, free: 0, level: 0 },
   { t: GRAB, yaw: 0.012, pitch: 0.02, drop: -0.04, level: 0.45 },
-  { t: RAISED, yaw: -0.02, pitch: 0.085, drop: -0.07, level: 1 },
-  { t: GO, yaw: -0.022, pitch: 0.095, drop: -0.085, level: 1, hold: true },
-  { t: CONTACT, yaw: 0, pitch: 0.01, drop: -0.085, level: 1 },
+  { t: RAISED, yaw: -0.02, pitch: 0.16, drop: -0.07, level: 1 },
+  { t: GO, yaw: -0.022, pitch: 0.18, drop: -0.085, level: 1, hold: true },
+  // The look stays up through the stroke (so the hand's fall shows at its full speed) and goes down after it into his head.
+  { t: CONTACT, yaw: 0, pitch: 0.11, drop: -0.085, level: 1 },
   // Down after the hand as it goes: his head stays in the middle of the picture, not under it.
   { t: 0.62, yaw: 0.004, pitch: -0.05, drop: -0.15, level: 1 },
   { t: 0.74, yaw: 0.004, pitch: -0.012, drop: -0.215, level: 1 },
@@ -139,15 +160,16 @@ const left: readonly HandKey[] = [
 
 /** The knife hand edge-down: its palm to the player's left, its fingers pointing away over his head. */
 const CHOP_PALM: V3 = [-0.99, 0.1, -0.06];
+const CHOP_FINGERS: V3 = [0.02, 0.3, -0.95];
 
 const right: readonly HandKey[] = [
   { t: 0, at: { view: [0.24, -0.42, -0.36] }, palm: [-0.7, 0.2, -0.69], fingers: [-0.2, 0.7, -0.69], pose: HANDS.relaxed },
   { t: GRAB, at: { view: [0.26, -0.16, -0.38] }, palm: [-0.92, 0.1, -0.38], fingers: [-0.1, 0.83, -0.55], pose: K },
-  { t: RAISED, at: { view: [0.19, 0.125, -0.36] }, palm: [-0.97, -0.2, -0.12], fingers: [-0.12, 0.8, -0.59], pose: K },
-  // The last of the lift, and the beat at the top.
-  { t: GO, at: { view: [0.2, 0.16, -0.34] }, palm: [-0.96, -0.24, -0.13], fingers: [-0.1, 0.87, -0.48], pose: K, hold: true },
-  { t: 0.51, at: { view: [0.1, 0.17, -0.42] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.62, -0.78], pose: K },
-  { t: CONTACT, at: { on: 'crown', off: OVER }, palm: CHOP_PALM, fingers: [0.02, 0.3, -0.95], pose: K },
+  // Up, nearly to the top; the last of the lift, and the beat at the top.
+  { t: RAISED, at: { view: [0.13, 0.48, -0.33] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.93, -0.36], pose: K },
+  { t: GO, at: { view: APEX }, palm: APEX_PALM, fingers: APEX_FINGERS, pose: K, hold: true },
+  // GO to CONTACT is the stroke: `hooks.frame` draws it (`strike`); this key is where it lands.
+  { t: CONTACT, at: { on: 'crown', off: OVER }, palm: CHOP_PALM, fingers: CHOP_FINGERS, pose: K },
   { t: BOTTOM, at: { on: 'crown', off: SUNK }, palm: CHOP_PALM, fingers: [0.02, 0.2, -0.98], pose: K, hold: 'dead' },
   { t: PULL, at: { on: 'crown', off: SUNK }, palm: CHOP_PALM, fingers: [0.02, 0.2, -0.98], pose: K, hold: true },
   // Torn back out the way it went in, up and toward the player, then away to the side so nothing stands in front of him.
@@ -168,9 +190,10 @@ const cues: readonly Cue[] = [
   { t: CONTACT, sound: 'exec_spear_chop1_impact', at: 'crown' },
   { t: CONTACT, sound: 'metal_clang', at: 'crown', volume: 0.8, pitch: 0.82 },
   { t: CONTACT, sound: 'exec_chop_break', at: 'head' },
-  { t: CONTACT, shake: 0.22 },
-  { t: CONTACT, kick: [-0.032, 0.004] },
-  { t: CONTACT, fov: [-3, 0.22] },
+  // The harder blow lands harder: a third more shake, kick and field-of-view punch than before.
+  { t: CONTACT, shake: 0.3 },
+  { t: CONTACT, kick: [-0.045, 0.005] },
+  { t: CONTACT, fov: [-4, 0.22] },
   { t: CONTACT + 0.04, sound: 'exec_skull_through', at: 'head' },
   { t: BOTTOM - 0.01, sound: 'bone_snap', at: 'head', pitch: 0.85 },
   { t: BOTTOM, shake: 0.1 },
@@ -210,6 +233,40 @@ const _sunk = new THREE.Vector3();
 const _hand = new THREE.Vector3();
 const _line = new THREE.Vector3();
 const _plates: THREE.Object3D[] = [];
+const _palmA = new THREE.Vector3();
+const _fingA = new THREE.Vector3();
+const _palmC = new THREE.Vector3();
+const _fingC = new THREE.Vector3();
+const _at = new THREE.Vector3();
+const _apex = new THREE.Vector3(...APEX);
+
+/** A direction in his head's own axes as the arms' view has it (the core's `dirToView`), into `out`. */
+function dirInView(api: SceneApi, d: V3, out: THREE.Vector3): THREE.Vector3 {
+  const { camera, viewCamera } = api.ctx.render;
+  api.bodyDir(d, out).transformDirection(camera.matrixWorldInverse);
+  return out.transformDirection(viewCamera.matrixWorld);
+}
+
+/**
+ * The stroke, from the top of the wind-up to the crown (`GO` to `CONTACT`): the palm falls from `APEX` to the crown point as
+ * it is now (his head moves), a share `u ** STRIKE_POWER` of the way in `u` of the time, and the hand turns from held up to
+ * pointing away over his head by the same share, so it is nearly still at the top and at its fastest as it lands. Written
+ * over the track's hand (the keys still say where it lands and where it goes after).
+ */
+function strike(api: SceneApi, t: number): void {
+  const u = (t - GO) / (CONTACT - GO);
+  const s = u <= 0 ? 0 : u >= 1 ? 1 : u ** STRIKE_POWER;
+  victimPoint(api.char, 'crown', OVER, _crown);
+  api.toView(_crown, _at);
+  _palmA.set(...APEX_PALM);
+  _fingA.set(...APEX_FINGERS);
+  dirInView(api, CHOP_PALM, _palmC);
+  dirInView(api, CHOP_FINGERS, _fingC);
+  _palmA.lerp(_palmC, s).normalize();
+  _fingA.lerp(_fingC, s).normalize();
+  const h = api.hand('R');
+  wristFrame(_over.copy(_apex).lerp(_at, s), _palmA, _fingA, h.position, h.quaternion);
+}
 
 /** The armour plates fitted on his head (a helmet), which the chop takes in two with it. */
 function headPlates(api: SceneApi): readonly THREE.Object3D[] {
@@ -266,6 +323,7 @@ const headChop: ExecScene = {
     },
     frame(api, t) {
       const m = headChopMetrics;
+      if (t >= GO && t < CONTACT) strike(api, t);
       if (t < CONTACT || m.opened) return;
       const canyon = api.ctx.gore.canyon;
       if (!canyon) return;
