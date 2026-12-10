@@ -62,20 +62,23 @@ export const POSES = {
     toeThrust: [0, 0.92, -0.39],
   },
   /**
-   * 7.10 Flying side kick (with owner override): right knee chambers high across the body, then drives out long and nearly
-   * straight to full reach (~1.55 m from the hip point `[0, -0.7, 0]` to the blade/sole of the boot) from lower right
-   * toward centre screen, blade of the foot leading. Left leg tucked at bottom left.
+   * 7.10 Flying side kick (with owner chamber/coil update): right knee rises into the lower middle-right with the shin
+   * folded tight under it (LOAD 0..0.14), holds & loads the spring (COIL 0.14..0.20), then drives dead straight to full
+   * reach (~1.55 m from the hip point `[0, -0.7, 0]` to the blade/sole of the boot) at `impactAt` (0.245 s). Left leg
+   * tucked at bottom left.
    */
   sideKick: {
     hipRest: [0.16, -0.48, 0.14],
-    hipChamber: [0.10, -0.34, -0.04],
+    hipCoilStart: [0.20, -0.578, -0.44],
+    hipChamber: [0.20, -0.560, -0.44],
     hipDrive: [0.34, -0.54, -0.10],
     rest: [0.22, -0.92, 0.10],
-    // Chamber: right knee crosses cleanly into lower-right-middle (kneeSeen true); hip-to-ankle ~0.43 m <= 0.55.
-    chamber: [0.15, -0.45, -0.45],
-    // Full extension: ankle at [0.04, -0.09, -1.30] -> ~1.43 m from [0, -0.7, 0] + 0.115 m sole = ~1.55 m!
+    loadMid: [0.18, -0.56, -0.32],
+    // Folded chamber at end of COIL (0.200 s): knee ~73% across / 66% down, folded boot cleanly exposed (~42–56% across / 79–80% down), blade/sole forward.
+    chamber: [0.08, -0.40, -0.70],
+    // Full extension (unchanged): ankle at [0.04, -0.09, -1.30] -> ~1.43 m from [0, -0.7, 0] + 0.115 m sole = ~1.55 m!
     thrust: [0.04, -0.09, -1.30],
-    poleChamber: [0.26, 0.90, -0.34],
+    poleChamber: [0.22, 0.85, -0.25],
     poleThrust: [0.58, 0.80, 0.12],
     tuckHip: [-0.18, -0.48, 0.04],
     tuckRest: [-0.24, -0.92, 0.08],
@@ -336,52 +339,146 @@ const diveAnim: KickAnim = (f, out) => {
 };
 
 /**
- * 7.10 Flying side kick (with owner override): right knee chambers across the body, then drives out long and nearly
- * straight to full reach (~1.55 m from hip point), blade of the foot leading, holds briefly while the body flies, then
- * snaps back. Left leg tucked under at bottom left.
+ * 7.10 Flying side kick (owner chamber/coil update):
+ *  - LOAD  (0.000..0.140 s): right knee rises on a short upward arc, shin folds tight under thigh, foot turns blade/sole forward.
+ *  - COIL  (0.140..0.200 s): held folded chamber; knee keeps rising ~1.8 cm and ankle draws back ~2.5 cm along the thrust line.
+ *  - THRUST(0.200..0.245 s): dead-straight line, ease-in fastest at impactAt, zero foot roll.
+ *  - HOLD  (hit: out to ~0.37 s; miss: ~0.06 s) -> RE-CHAMBER (~0.08 s) -> DROP off bottom by duration (0.62 s).
  */
-const SIDE_TIMES = timesOf('flyingSideKick');
-const SIDE_SPEC: ThrustSpec = {
-  chArrive: SIDE_TIMES.chamberEnd - 0.008, // 0.052
-  holdEnd: SIDE_TIMES.chamberEnd + 0.010, // 0.070 -> hold ~0.022 s straddling 0.06
-  extEnd: SIDE_TIMES.impactAt - 0.002, // 0.098 -> ext 0.028 s, full at impactAt (0.10)
-  impactAt: SIDE_TIMES.impactAt, // 0.100
-  liveEnd: SIDE_TIMES.liveEnd, // 0.380
-  duration: SIDE_TIMES.duration, // 0.480
-  loadDist: 0.075,
-  loadTime: 0.030,
-  holdAfterLoad: 0.032,
-  pushBack: 0,
-  recoilEnd: 0.130,
-  dropEnd: 0.250,
-  missFoldEnd: 0.422,
-  missSettleBy: 0.465,
+export const SIDE_TIMES = {
+  ...timesOf('flyingSideKick'),
+  loadEnd: 0.140,
+  coilBack: 0.025,
+  hitLoadDist: 0.072,
+  hitLoadTime: 0.030,
+  hitHoldEnd: 0.125,
+  hitRecoilSpan: 0.100,
+  hitDropSpan: 0.145,
+  missHoldSpan: 0.060,
+  missRecoilSpan: 0.090,
+  missDropEnd: 0.605,
   accelPow: 1.85,
-  shudderAmp: 0.007,
-  shudderFreq: 88,
-};
+} as const;
+
+const _coilStart = new THREE.Vector3();
 
 const sideKickAnim: KickAnim = (f, out) => {
   const P = POSES.sideKick;
-  const state = evalThrustAnkle(f, P.rest, P.chamber, P.thrust, SIDE_SPEC, 0, _a, _line);
-  if (state.lineT > 0) lerp3(P.hipChamber, P.hipDrive, state.lineT, _h);
-  else lerp3(P.hipRest, P.hipChamber, state.chamberT, _h);
-  const poleK = state.lineT > 0 ? Math.pow(state.lineT, 0.35) : 0;
-  lerp3(P.poleChamber, P.poleThrust, poleK, _pole);
-  if (state.lineT > 0) {
-    lerp3(TOE.bladeChamber, TOE.blade, Math.min(1, state.lineT * 1.2), _toe);
+  const S = SIDE_TIMES;
+  const t = f.t;
+  _ch.set(P.chamber[0], P.chamber[1], P.chamber[2]);
+  _th.set(P.thrust[0], P.thrust[1] + f.aim, P.thrust[2]);
+  _line.subVectors(_th, _ch);
+  const fullLen = _line.length();
+  if (fullLen > 1e-6) _line.divideScalar(fullLen);
+  else _line.set(0, 0, -1);
+  // Start of COIL sits `coilBack` forward along the thrust line so the ankle draws back toward the body during COIL.
+  _coilStart.copy(_ch).addScaledVector(_line, S.coilBack);
+
+  let lineT = 0;
+  let poleK = 0;
+  let dropT = 0;
+
+  if (t < S.loadEnd) {
+    const e = easeOutCubic(t / S.loadEnd);
+    _v0.set(_coilStart.x, _coilStart.y, _coilStart.z);
+    // Short upward arc into the folded chamber.
+    const u = 1 - e;
+    const mx = 2 * P.loadMid[0] - 0.5 * (P.rest[0] + _v0.x);
+    const my = 2 * P.loadMid[1] - 0.5 * (P.rest[1] + _v0.y);
+    const mz = 2 * P.loadMid[2] - 0.5 * (P.rest[2] + _v0.z);
+    _a.set(
+      u * u * P.rest[0] + 2 * u * e * mx + e * e * _v0.x,
+      u * u * P.rest[1] + 2 * u * e * my + e * e * _v0.y,
+      u * u * P.rest[2] + 2 * u * e * mz + e * e * _v0.z,
+    );
+    lerp3(P.hipRest, P.hipCoilStart, e, _h);
+    _pole.set(P.poleChamber[0], P.poleChamber[1], P.poleChamber[2]);
+    lerp3(TOE.fwd, TOE.blade, smooth(t / (S.loadEnd - 0.01)), _toe);
+  } else if (t < S.chamberEnd) {
+    const c = clamp01((t - S.loadEnd) / (S.chamberEnd - S.loadEnd));
+    const ce = 0.45 * c + 0.55 * smooth(c);
+    _a.copy(_coilStart).lerp(_ch, ce);
+    lerp3(P.hipCoilStart, P.hipChamber, ce, _h);
+    _pole.set(P.poleChamber[0], P.poleChamber[1], P.poleChamber[2]);
+    _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+  } else if (t < S.impactAt) {
+    const u = clamp01((t - S.chamberEnd) / (S.impactAt - S.chamberEnd));
+    lineT = Math.pow(u, S.accelPow);
+    poleK = smooth(lineT);
+    _a.copy(_ch).lerp(_th, lineT);
+    lerp3(P.hipChamber, P.hipDrive, lineT, _h);
+    lerp3(P.poleChamber, P.poleThrust, poleK, _pole);
+    _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+  } else if (f.hitT >= 0) {
+    const ht = f.hitT;
+    const hitAt = t - ht;
+    const avail = Math.max(0.14, f.duration - hitAt);
+    const loadFrac = S.hitLoadDist / Math.max(fullLen, 1e-4);
+    const loadedT = Math.max(0, 1 - loadFrac);
+    const holdEnd = Math.min(S.hitHoldEnd, avail * 0.35);
+    const recoilEnd = holdEnd + Math.min(S.hitRecoilSpan, (avail - holdEnd) * 0.36);
+    const dropEnd = Math.min(recoilEnd + S.hitDropSpan, avail - 0.008);
+
+    if (ht < S.hitLoadTime) {
+      const e = smooth(ht / S.hitLoadTime);
+      lineT = mix(1, loadedT, e);
+      _a.copy(_ch).lerp(_th, lineT);
+      lerp3(P.hipChamber, P.hipDrive, lineT, _h);
+      lerp3(P.poleChamber, P.poleThrust, smooth(lineT), _pole);
+      _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+    } else if (ht < holdEnd) {
+      const u = clamp01((ht - S.hitLoadTime) / Math.max(holdEnd - S.hitLoadTime, 1e-4));
+      const push = Math.sin(u * Math.PI) * (0.014 / Math.max(fullLen, 1e-4));
+      lineT = loadedT + push;
+      _a.copy(_ch).lerp(_th, lineT);
+      lerp3(P.hipChamber, P.hipDrive, lineT, _h);
+      lerp3(P.poleChamber, P.poleThrust, smooth(lineT), _pole);
+      _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+    } else if (ht < recoilEnd) {
+      const e = smooth((ht - holdEnd) / Math.max(recoilEnd - holdEnd, 1e-4));
+      lineT = mix(loadedT, 0, e);
+      _a.copy(_ch).lerp(_th, lineT);
+      lerp3(P.hipChamber, P.hipDrive, lineT, _h);
+      lerp3(P.poleChamber, P.poleThrust, smooth(lineT), _pole);
+      _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+    } else {
+      dropT = smooth((ht - recoilEnd) / Math.max(dropEnd - recoilEnd, 0.04));
+      _a.set(mix(_ch.x, P.rest[0], dropT), mix(_ch.y, P.rest[1], dropT), mix(_ch.z, P.rest[2], dropT));
+      lerp3(P.hipChamber, P.hipRest, dropT, _h);
+      _pole.set(P.poleChamber[0], P.poleChamber[1], P.poleChamber[2]);
+      lerp3(TOE.blade, TOE.fwd, dropT, _toe);
+    }
   } else {
-    lerp3(TOE.fwd, TOE.bladeChamber, state.chamberT, _toe);
+    const missHoldEnd = S.impactAt + S.missHoldSpan;
+    const missRecoilEnd = missHoldEnd + S.missRecoilSpan;
+    if (t < missHoldEnd) {
+      const u = clamp01((t - S.impactAt) / S.missHoldSpan);
+      // Slight forward carry during brief miss hold (zero backward load so Law 5 missLoad stays 0).
+      _a.copy(_th).addScaledVector(_line, 0.005 * u);
+      _h.set(P.hipDrive[0], P.hipDrive[1], P.hipDrive[2]);
+      _pole.set(P.poleThrust[0], P.poleThrust[1], P.poleThrust[2]);
+      _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+    } else if (t < missRecoilEnd) {
+      const e = smooth((t - missHoldEnd) / S.missRecoilSpan);
+      lineT = 1 - e;
+      _a.copy(_ch).lerp(_th, lineT);
+      lerp3(P.hipChamber, P.hipDrive, lineT, _h);
+      lerp3(P.poleChamber, P.poleThrust, smooth(lineT), _pole);
+      _toe.set(TOE.blade[0], TOE.blade[1], TOE.blade[2]);
+    } else {
+      dropT = smooth((t - missRecoilEnd) / Math.max(S.missDropEnd - missRecoilEnd, 0.04));
+      _a.set(mix(_ch.x, P.rest[0], dropT), mix(_ch.y, P.rest[1], dropT), mix(_ch.z, P.rest[2], dropT));
+      lerp3(P.hipChamber, P.hipRest, dropT, _h);
+      _pole.set(P.poleChamber[0], P.poleChamber[1], P.poleChamber[2]);
+      lerp3(TOE.blade, TOE.fwd, dropT, _toe);
+    }
   }
   setLeg(out.R, _h, _a, _pole, _toe);
 
-  const tuckIn = smooth((f.t - 0.02) / 0.06);
-  const tuckOut = f.hitT >= 0
-    ? 1 - smooth((f.hitT - 0.10) / 0.12)
-    : f.t > SIDE_TIMES.liveEnd
-      ? 1 - smooth((f.t - SIDE_TIMES.liveEnd) / (SIDE_SPEC.missSettleBy - SIDE_TIMES.liveEnd))
-      : 1;
-  const tuck = tuckIn * tuckOut;
+  // Left leg tucks up during LOAD and releases cleanly during the drop.
+  const tuckIn = smooth((t - 0.02) / 0.11);
+  const tuck = tuckIn * (1 - dropT);
   if (tuck > 0.01) {
     _h.set(P.tuckHip[0], P.tuckHip[1], P.tuckHip[2]);
     lerp3(P.tuckRest, P.tuckFoot, tuck, _a);
@@ -390,7 +487,11 @@ const sideKickAnim: KickAnim = (f, out) => {
   } else {
     out.L.visible = false;
   }
-  out.dip = airDip(f, SIDE_TIMES.liveEnd, 0.16, 0.14);
+
+  // Gun lowers cleanly before the knee enters the middle box and stays clear until the leg drops out of it.
+  if (t < 0.035) out.dip = smooth(t / 0.035);
+  else if (dropT > 0.45) out.dip = 1 - smooth((dropT - 0.45) / 0.55);
+  else out.dip = 1;
 };
 
 interface KneeKey {
@@ -947,10 +1048,16 @@ export const DEFS: KickDefs<AirMove> = {
   ], { kind: 'thrust', leg: 'R', face: 'sole' }),
 
   flyingSideKick: def(sideKickAnim, [
-    { at: 0, sound: ['kick_swing', 1.15, 0.8, 0.04], cam: [0.010, -0.015, 0.030] },
-    { at: SIDE_SPEC.holdEnd, cam: [-0.026, 0.020, -0.100], fov: [5.0, 0.22] },
-    { at: 'hit', cam: [0.044, 0, 0.040], fov: [4.0, 0.16], shake: FLYING_SIDE_KICK.shake },
-  ], { kind: 'thrust', leg: 'R', face: 'blade' }),
+    // LOAD & COIL: soft cloth rustle; view sinks ~2 degrees down as the leg folds up (no roll).
+    { at: 0, sound: ['gear_rustle', 0.45, 0.92, 0.05], camTurn: [-0.034, 0, 0.64], camY: [-0.03, 0.64] },
+    // THRUST (0.200 s): whoosh fires on extension, view returns with a short forward push (no roll).
+    { at: FLYING_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.15, 0.80, 0.04], cam: [0.005, 0.015, 0], fov: [4.8, 0.20] },
+    // IMPACT: impact jolt, zero roll.
+    { at: 'hit', cam: [0.040, 0, 0], fov: [4.0, 0.16], shake: FLYING_SIDE_KICK.shake },
+  ], {
+    kind: 'thrust', leg: 'R', face: 'blade',
+    slow: { holdMax: 0.12, extendMax: 0.06, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 },
+  }),
 
   flyingKnee: def(kneeAnim, [
     // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 144 ms (a turn, not a

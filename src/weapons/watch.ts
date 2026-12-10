@@ -386,7 +386,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * resend stall on a lossy link. Their own word that it stopped ends it at once.
  */
 const HOSE_HOLD = 0.75;
-const SLASHES: readonly SlashKind[] = ['light', 'heavy', 'heavyCharged', 'sweep', 'finisher', 'wave'];
+const SLASHES: readonly SlashKind[] = ['light', 'heavy', 'heavyCharged', 'sweep', 'finisher', 'wave', 'boost'];
 /** The weapon light of a friend's gun: the viewmodel's own beam (viewmodels/rig.ts TORCH_BEAM). */
 export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30, cone: 0.4, soft: 0.6 } as const;
 /** A friend's Headlamp brain chip: wide head-mounted headlight flood regardless of weapon in hand. */

@@ -242,6 +242,16 @@ const SCENES = [
       ok(r.sources.includes('kickKnee') && r.sources.includes('kick'), `the host applied the knee and the Sparta kick (${r.sources.join(', ')})`);
       ok(r.down[0].host && r.down[0].guest, `the man went down on both screens (host ${r.down[0].host}, guest ${r.down[0].guest})`);
     } },
+  { id: 'groundSide', men: [[4.4, 0]], from: 2, wait: 2500, shot: 480, shotRound: 'host',
+    async play(p, tap, sleep) {
+      await p.evaluate(sim, ['forward', true]); await sleep(120);
+      await tap('melee'); await sleep(40);
+      await p.evaluate(sim, ['forward', false]);
+    },
+    want: (r, ok) => {
+      ok(r.sources.includes('kickSide'), `the host applied the grounded side kick (${r.sources.join(', ')})`);
+      ok(r.down[0].host && r.down[0].guest, `the man went down on both screens (host ${r.down[0].host}, guest ${r.down[0].guest})`);
+    } },
 ];
 
 export default async function (host, { sleep, outDir }) {
@@ -301,14 +311,18 @@ export default async function (host, { sleep, outDir }) {
         const from = P(L, scene.from);
         await round.kicker.evaluate(stand, [from[0], from[1], L.yaw, L.origin[1]]);
         const side = P(L, along(L, scene.from) + 2, -4);
-        await round.watcher.evaluate(stand, [side[0], side[1], L.yaw + Math.PI / 2, L.origin[1]]);
+        const mid = P(L, along(L, scene.from) + 1.5, 0);
+        const watchYaw = scene.id === 'groundSide'
+          ? Math.atan2(-(mid[0] - side[0]), -(mid[1] - side[1]))
+          : L.yaw + Math.PI / 2;
+        await round.watcher.evaluate(stand, [side[0], side[1], watchYaw, L.origin[1]]);
         // Poses cross 20 times a second: the host must have the kicker where they stand before a claim.
         await sleep(900);
         for (const page of party.pages) await page.evaluate(mark, [uids, page === round.kicker ? scene.steps : [], page === round.kicker && !!process.env.KICKS_TRACE]);
         const tap = async a => { await round.kicker.evaluate(sim, [a, true]); await sleep(32); await round.kicker.evaluate(sim, [a, false]); };
         const started = Date.now();
         await scene.play(round.kicker, tap, sleep);
-        if (scene.shot && round.name === 'guest') {
+        if (scene.shot && round.name === (scene.shotRound ?? 'guest')) {
           await sleep(Math.max(0, scene.shot - (Date.now() - started)));
           const a = `${outDir}/kicks-${scene.id}-host.png`, b = `${outDir}/kicks-${scene.id}-guest.png`;
           await Promise.all([host.screenshot({ path: a }), guest.screenshot({ path: b })]);

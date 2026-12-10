@@ -98,6 +98,19 @@ export interface CombatShotResult extends ShotResult {
   worldPoint: THREE.Vector3;
 }
 
+/** AUGER 20 mm small-explosion surface impact sound per surface kind (catalog.ts). */
+const AUGER_IMPACT_SOUND: Record<SurfaceKind, string> = {
+  concrete: 'auger_impact_concrete',
+  metal: 'auger_impact_metal',
+  grate: 'auger_impact_metal',
+  dirt: 'auger_impact_dirt',
+  glass: 'auger_impact_glass',
+  flesh: 'auger_impact_flesh',
+  armor: 'auger_impact_armor',
+  energy: 'auger_impact_armor',
+  lava: 'auger_impact_concrete',
+};
+
 /** Per-depth scratch, so a listener calling fireRay mid-shot cannot corrupt the shot in progress. */
 interface RayState {
   origin: THREE.Vector3;
@@ -504,10 +517,11 @@ export class Combat implements CombatSystem {
     // A co-op guest's round into a body it has already been told it killed: a round into a corpse, which says nothing.
     const quiet = wasQuiet || result.doomed === true;
 
+    const augerRound = d.source === 'auger' && d.type === 'bullet';
     if (result.blocked) {
       if (!quiet) {
         c.fx.impact(point, normal, 'armor');
-        this.play('impact_armor', point, 0.9, 0.05);
+        this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
         // A pellet the plate turned: it glances off where it can be seen, with a whine.
         if (d.type === 'pellet' && result.armour === 'stopped') {
           c.fx.sparks(point, normal, 8, 0xffd9a0);
@@ -551,12 +565,15 @@ export class Combat implements CombatSystem {
           this.play('headshot_crack');
           if (!enemy.machine) this.playFleshHit(point, heavyFlesh, false);
         }
+        if (augerRound) this.play(enemy.machine ? 'auger_impact_armor' : 'auger_impact_flesh', point, 0.85, 0.05);
         c.hud.hitMarker(killed ? 'kill' : armour ?? 'head');
         this.feel.stop(killed ? HIT_STOP.headshotKill : HIT_STOP.headshot);
       } else {
         if (!kit) c.fx.bloodHit(point, dir, isDart(d.load) && !shredOf(d.source) ? 0.35 : 1);
         // The material of the hit, played strictly 3D from the body itself.
-        if (enemy.machine) {
+        if (augerRound) {
+          this.play(enemy.machine || kit ? 'auger_impact_armor' : 'auger_impact_flesh', point, 0.9, 0.05);
+        } else if (enemy.machine) {
           this.play('machine_hit', point, 1, 0.06);
         } else {
           this.playFleshHit(point, heavyFlesh, true);
@@ -590,16 +607,17 @@ export class Combat implements CombatSystem {
       c.fx.smoke(point, 0xb9b3a8, 0.22, 0.45);
       return;
     }
+    const augerRound = d.source === 'auger' && d.type === 'bullet';
     const normal = this.vRemote.copy(d.dir).negate();
     kitImpactNormal(enemy.char, d.bone, d.surface, normal);
     if (d.surface && d.surface.part !== -1 && !result.blocked) {
       c.fx.impact(point, normal, 'armor');
-      this.play('impact_armor', point, 0.9, 0.05);
+      this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
       return;
     }
     if (result.blocked) {
       c.fx.impact(point, normal, 'armor');
-      this.play('impact_armor', point, 0.9, 0.05);
+      this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
       if (d.type === 'pellet' && result.armour === 'stopped') {
         c.fx.sparks(point, normal, 8, 0xffd9a0);
         this.play('ricochet', point, 0.8, 0.1);
@@ -614,7 +632,9 @@ export class Combat implements CombatSystem {
     }
     if (result.headshot) return;
     c.fx.bloodHit(point, d.dir, isDart(d.load) && !shredOf(d.source) ? 0.35 : 1);
-    if (enemy.machine) {
+    if (augerRound) {
+      this.play(enemy.machine ? 'auger_impact_armor' : 'auger_impact_flesh', point, 0.9, 0.05);
+    } else if (enemy.machine) {
       this.play('machine_hit', point, 1, 0.06);
     } else {
       const heavyFlesh = d.type === 'pellet' || d.amount >= 55 || d.force >= 25;
@@ -915,8 +935,11 @@ export class Combat implements CombatSystem {
         if (spec.struck) spec.struck.walls++;
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
         burstFirst = false;
-        // Through: the ordinary entry mark at the round's size; its burst is only where the world stops it.
-        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+        // Through: the ordinary entry mark at the round's size plus the Auger's surface impact; its burst is only where the world stops it.
+        if (spec.impactFx === 'auger') {
+          c.fx.impact(wall.point, wall.normal, wall.surface, scale);
+          this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.78, 0.05);
+        }
         this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
@@ -928,7 +951,10 @@ export class Combat implements CombatSystem {
       }
 
       if (bounces > 0 && left > 1) {
-        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+        if (spec.impactFx === 'auger') {
+          c.fx.impact(wall.point, wall.normal, wall.surface, scale);
+          this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.85, 0.05);
+        }
         bounces--;
         damage *= 0.8;
         this.reflect(st, wall.normal);
@@ -953,14 +979,13 @@ export class Combat implements CombatSystem {
   }
 
   /**
-   * The AUGER's 20 mm shot stopped by the world (fx/recipes/augerImpact.ts): its own burst, the surface's sound low, a
-   * cannon's crack under it, and a shake for whoever is near (burst.ts `Bursts.at`'s rule, stronger). Only where it stops.
+   * The AUGER's 20 mm shot stopped by the world (fx/recipes/augerImpact.ts): its own burst, its surface-specific
+   * small-explosion impact sound (`auger_impact_*`), and a shake for whoever is near. Only where it stops.
    */
   private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
     const c = this.ctx;
     c.fx.augerImpact(point, normal, surface);
-    this.play(SURFACE_SOUND[surface], point, 0.9, 0.06, 0.75);
-    this.play('cannon_burst', point, 0.6, 0.05, 0.6);
+    this.play(AUGER_IMPACT_SOUND[surface], point, 1, 0.05);
     const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
     if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
@@ -1508,7 +1533,7 @@ export class Combat implements CombatSystem {
   }
 
   /** Co-op host: a guest sent enemy grenade `netId` back on their screen (net/world/enemyFire.ts `projret`). Null when refused. */
-  returnProjectile(netId: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null {
+  returnProjectile(netId: number, how: GrenadeReturn): { flash: boolean; thrower: number; position?: THREE.Vector3 } | null {
     return this.projectiles.returnedByGuest(netId, how);
   }
 

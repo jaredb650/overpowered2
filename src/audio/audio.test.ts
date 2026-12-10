@@ -1123,4 +1123,3 @@ describe('head stomp impact rotation', () => {
     ]);
   });
 });
-

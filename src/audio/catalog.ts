@@ -94,6 +94,34 @@ const samples: SoundDef[] = [
   // far opens up beyond 18 m with wider near knee (28 m) so distant blasts carry across courtyards and streets.
   { ...shot('grenade_explode_close', 'grenade_explode_close.mp3', 'blast', 0.34, 0.2581, { pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
   { ...shot('grenade_explode_far', 'grenade_explode_far.mp3', 'blast', 0.32, 0.1020, { near: 28, far: 340, pitchJitter: 0.05 }), fallback: 'grenade_explode_synth' },
+  // Owner-supplied grenade bounce clinks (group `grenade_clink`) and deflect/punt impact (2026-12-10): mono 44.1 kHz
+  // 160 kbit/s MP3s normalized to ~-1 dBFS peak with only pure dead-air lead cuts (none / 0.120 s / 0.115 s) and
+  // `keepStart: true` so the loader trims nothing further. Each clink take carries its own measured loudness
+  // (0.3357 vs 0.1211 at 48 kHz) targeting equal 0.24 level in game; shared `grenadeClink` family caps piles of grenades.
+  {
+    ...shot('grenade_clink_1', 'grenade_clink_1.mp3', 'enemyFx', 0.24, 0.3357, {
+      priority: 6, maxVoices: 3, perFrame: 1, family: 'grenadeClink', familyMax: 4,
+      near: 7, far: 50, send: 0.14, hrtf: true, pitchJitter: 0.2,
+    }),
+    keepStart: true,
+    fallback: 'grenade_bounce',
+  },
+  {
+    ...shot('grenade_clink_2', 'grenade_clink_2.mp3', 'enemyFx', 0.24, 0.1211, {
+      priority: 6, maxVoices: 3, perFrame: 1, family: 'grenadeClink', familyMax: 4,
+      near: 7, far: 50, send: 0.14, hrtf: true, pitchJitter: 0.2,
+    }),
+    keepStart: true,
+    fallback: 'grenade_bounce',
+  },
+  {
+    ...shot('grenade_punt', 'grenade_punt.mp3', 'impact', 0.44, 0.3828, {
+      priority: 8, maxVoices: 3, perFrame: 1, family: undefined, familyMax: undefined,
+      near: 10, far: 90, send: 0.16, hrtf: true, pitchJitter: 0.04,
+    }),
+    keepStart: true,
+    fallback: 'metal_clang',
+  },
   sample('hellfirebullet_explode.mp3', 'blastSmall', 0.25, { maxVoices: 4, perFrame: 2 }),
   sample('hellfirerocket_explode.mp3', 'blast', 0.7, { priority: 10, maxVoices: 3, duck: [0.55, 1.5] }),
   // Doc 05: the shell cascade's BRRRT is voices being cut at 20 Hz. Four voices, oldest out.
@@ -923,13 +951,30 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
-  // The AUGER, the 20 mm anti-tank rifle (owner's Preview 3 combo, ElevenLabs Sound Generation, 2026-12-05): mono 44.1 kHz
-  // 160 kbit/s MP3s. Flagship crack + booming tail (`auger_shot`, dur 1.731 s, loud 0.3002), followed by the heavy industrial
-  // steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass shell ejection
-  // (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
-  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
+  // The AUGER, the 20 mm anti-tank rifle (ElevenLabs Sound Generation, mono 44.1 kHz 160 kbit/s MP3s):
+  // Shot (`auger_shot`, 2026-12-10, dur 5.069 s, loud 0.4030 — heavy cannon bark + 5 s outdoor echo tail), followed by the
+  // heavy industrial steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass
+  // shell ejection (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.4030, { send: 0.26, duck: [0.28, 0.4] }),
   shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
   shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
+  // AUGER 20 mm small-explosion surface impacts (6 surfaces x 3 takes in public/audio/sfx/auger/, ElevenLabs Sound Generation,
+  // owner-approved 2026-12-10). Matched at load to 0.3 loudness; 0.38 / 0.3 sits right beside armour_crunch and close grenade blasts.
+  ...(['concrete', 'metal', 'armor', 'dirt', 'flesh', 'glass'] as const).map(
+    (surf): SoundDef => ({
+      ...MIX.blastSmall,
+      id: `auger_impact_${surf}`,
+      kind: 'sample',
+      loop: false,
+      volume: 0.38 / 0.3,
+      near: 12,
+      far: 220,
+      send: 0.24,
+      pitchJitter: 0.05,
+      fallback: `impact_${surf}`,
+      files: [`auger/auger_impact_${surf}_1.mp3`, `auger/auger_impact_${surf}_2.mp3`, `auger/auger_impact_${surf}_3.mp3`],
+    }),
+  ),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
@@ -1297,6 +1342,17 @@ const katanaSamples: SoundDef[] = [
     ...katana('katana_dash_slash', ['katana_dash_slash_1'], 0.19, 'sword_sweep', 'player', { ...KATANA_SWING, pitchJitter: 0.04 }),
     keepStart: true,
   },
+  // The owner's Jump-Jet Boost Slash sound (2026-12-10, `supersonic_speed_blast__3_.mp3`: mono 44.1 kHz 160 kbit/s,
+  // 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, `keepStart: true` preserves the sharp blast onset;
+  // level 0.36 sits +5.5 dB above regular `katana_dash_slash` 0.19 so the supersonic boom and tail read cleanly over kills).
+  {
+    ...katana('katana_boost_slash', ['katana_boost_slash_1'], 0.36, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, pitchJitter: 0.03 }),
+    keepStart: true,
+  },
+  // Directional heavy charge cues: glove grip on load start, keen steel glint at 100% charge, and explosive air-whip layered ON TOP of fully charged release swings.
+  katana('katana_heavy_charge', takesOf('katana_heavy_charge', 3), 0.13, 'sword_block', 'foley', { ...KATANA_HANDS, priority: 6, maxVoices: 2, perFrame: 1, pitchJitter: 0.06 }),
+  katana('katana_heavy_ready', takesOf('katana_heavy_ready', 3), 0.16, 'sword_deflect', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 2, perFrame: 1, pitchJitter: 0.02 }),
+  katana('katana_heavy_release_charged', takesOf('katana_heavy_release_charged', 3), 0.16, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 3, perFrame: 2, pitchJitter: 0.05 }),
   // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
   katana('katana_cleave_land', takesOf('katana_cleave_land', 2), 0.29, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
   // On a body (Pass 3: chest thump + meaty bite/tear + wet tail baked into each mix; kills sit above plain hits).
@@ -1352,9 +1408,9 @@ const katanaSamples: SoundDef[] = [
 ];
 
 /**
- * The Scottish Highland Claymore greatsword's sound set (`public/audio/sfx/claymore/`, ElevenLabs Sound Generation v2,
- * 2026-12-10). Levelled by each file's measured `loud` (loudest 50 ms on the game's meter) so swings carry heavier low-end
- * air displacement than the katana and instant chop-apart bisections hit right beside `katana_behead`.
+ * The Scottish Highland Claymore greatsword's sound set (`public/audio/sfx/claymore/`, 2026-12-10). Levelled by each file's
+ * measured `loud` (loudest 50 ms on the game's meter) so swings carry heavier low-end air displacement than the katana and
+ * instant chop-apart bisections hit right beside `katana_behead`.
  */
 function claymore(
   id: string,
@@ -1385,6 +1441,64 @@ const claymoreSamples: SoundDef[] = [
   claymore('claymore_parry', 0.30, 0.1577, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
 ];
 
+/**
+ * Parkour expansion foley (`public/audio/sfx/parkour/`, 2026-12-10, ElevenLabs Sound Generation).
+ * One-shots are calibrated by `level / loud` (loudest 50 ms on `analyze.ts` `loudness()`); seamless loops
+ * (`wall_cling_loop`, `pipe_slide_loop`) are calibrated by sustained median 400 ms RMS so continuous drag sits
+ * right beside `wallrun_loop` and `slide_loop` (~0.09–0.10), while air-assassination finishers sit loud beside
+ * `katana_behead` / `exec_knife_stab`.
+ */
+function parkour(
+  id: string,
+  file: string,
+  level: number,
+  loud: number,
+  fallback: string,
+  mix: MixClass,
+  over: Partial<MixProfile> = {},
+  loop = false,
+): SoundDef {
+  return {
+    ...MIX[mix], ...over, volume: level / loud, id, kind: 'sample', loop, fallback,
+    file: `parkour/${file}`,
+  };
+}
+
+const parkourSamples: SoundDef[] = [
+  // Wall climb (3 rotating variants, played via MovementFeedback.body at 0.8 -> 0.100 effective).
+  parkour('parkour_wall_climb_1', 'wall_climb_1.mp3', 0.125, 0.1135, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_wall_climb_2', 'wall_climb_2.mp3', 0.125, 0.1334, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_wall_climb_3', 'wall_climb_3.mp3', 0.125, 0.2456, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  // Wall cling slide (seamless friction loop, levelled by sustained 400 ms RMS 0.0868).
+  parkour('parkour_wall_cling_loop', 'wall_cling_loop.mp3', 0.090, 0.0868, 'wallrun_loop', 'loop2d', { priority: 5, maxVoices: 1 }, true),
+  // Ledge hang: grab, 3 rotating shimmy steps, quiet peek/duck cloth shift, plain release, and leaps off the ledge.
+  parkour('parkour_ledge_grab', 'ledge_grab.mp3', 0.150, 0.1495, 'hand_plant', 'foley', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_1', 'ledge_shimmy_1.mp3', 0.105, 0.0932, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_2', 'ledge_shimmy_2.mp3', 0.105, 0.0843, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_shimmy_3', 'ledge_shimmy_3.mp3', 0.105, 0.1106, 'boot_scuff', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_peek', 'ledge_peek.mp3', 0.075, 0.2428, 'gear_rustle', 'foley', { priority: 4, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_release', 'ledge_release.mp3', 0.095, 0.2724, 'gear_rustle', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_ledge_leap', 'ledge_leap.mp3', 0.140, 0.1160, 'wall_kick', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Pipe / column: dry non-ringing grab, 3 rotating climb/orbit pulls, seamless slide loop (sustained RMS 0.1845), slide stop, kick-off.
+  parkour('parkour_pipe_grab', 'pipe_grab.mp3', 0.135, 0.1197, 'hand_plant', 'foley', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_1', 'pipe_climb_1.mp3', 0.115, 0.2031, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_2', 'pipe_climb_2.mp3', 0.115, 0.2401, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_climb_3', 'pipe_climb_3.mp3', 0.115, 0.2385, 'boot_scuff', 'foley', { priority: 5, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_slide_loop', 'pipe_slide_loop.mp3', 0.100, 0.1845, 'slide_loop', 'loop2d', { priority: 5, maxVoices: 1 }, true),
+  parkour('parkour_pipe_slide_stop', 'pipe_slide_stop.mp3', 0.130, 0.1534, 'player_land', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_pipe_kickoff', 'pipe_kickoff.mp3', 0.140, 0.1609, 'wall_kick', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Enemy springboard off shoulders.
+  parkour('parkour_springboard', 'springboard.mp3', 0.165, 0.1439, 'player_jump', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  // Air assassination: dive tip-in, loud blade plunge finisher, loud grab-and-slam finisher.
+  parkour('parkour_drop_dive', 'drop_dive.mp3', 0.150, 0.3238, 'slam_start', 'player', { priority: 6, maxVoices: 2, perFrame: 1 }),
+  parkour('parkour_drop_blade', 'drop_blade.mp3', 0.42, 0.2341, 'limb_sever', 'gore', {
+    critical: true, priority: 8, maxVoices: 2, perFrame: 1, family: undefined, near: 8, far: 75, send: 0.12, duck: [0.2, 0.25],
+  }),
+  parkour('parkour_drop_slam', 'drop_slam.mp3', 0.46, 0.2505, 'slam_impact', 'blastSmall', {
+    critical: true, priority: 8, maxVoices: 2, perFrame: 1, airDelay: false, near: 10, far: 90, send: 0.16, duck: [0.25, 0.35],
+  }),
+];
+
 function group(id: string, members: readonly string[], over: Partial<Pick<SoundDef, 'rotate'>> = {}): SoundDef {
   return { ...MIX.impact, ...over, id, kind: 'group', loop: false, members };
 }
@@ -1396,6 +1510,10 @@ const groups: SoundDef[] = [
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
   group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
+  group('grenade_clink', ['grenade_clink_1', 'grenade_clink_2']),
+  group('parkour_wall_climb', ['parkour_wall_climb_1', 'parkour_wall_climb_2', 'parkour_wall_climb_3'], { rotate: true }),
+  group('parkour_ledge_shimmy', ['parkour_ledge_shimmy_1', 'parkour_ledge_shimmy_2', 'parkour_ledge_shimmy_3'], { rotate: true }),
+  group('parkour_pipe_climb', ['parkour_pipe_climb_1', 'parkour_pipe_climb_2', 'parkour_pipe_climb_3'], { rotate: true }),
 ];
 
 /**
@@ -1658,7 +1776,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].ma
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1672,7 +1790,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|parkour_|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

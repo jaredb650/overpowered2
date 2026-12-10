@@ -256,7 +256,7 @@ export type ResolvedShieldOutcome =
 
 const KICK_SHIELD_SOURCES = new Set([
   'kick', 'diveKick', 'sideKick', 'flyingKnee', 'legSweep', 'roundhouse', 'tornado', 'wallKick', 'backKick', 'groundKnee',
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickSide',
 ]);
 
 const HEAVY_KICK_SOURCES = new Set([

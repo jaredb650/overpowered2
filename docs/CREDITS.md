@@ -62,9 +62,11 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
-`auger_shot.mp3`, `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot, bolt ka-chunk, and
-ringing 20 mm brass shell ejection, 2026-12-05, replacing the 2026-12-04 `auger_shot.mp3`) in `public/audio/sfx/guns` were
-generated via ElevenLabs Sound Generation under the owner's account, curated and encoded to mono 44.1 kHz 160 kbit/s MP3.
+`auger_shot.mp3` (updated 2026-12-10), `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot,
+bolt ka-chunk, and ringing 20 mm brass shell ejection, 2026-12-05) in `public/audio/sfx/guns`, and
+`auger_impact_{concrete,metal,armor,dirt,flesh,glass}_{1,2,3}.mp3` (the AUGER's 20 mm small-explosion surface impact packs,
+2026-12-10) in `public/audio/sfx/auger` were generated via ElevenLabs Sound Generation under the owner's account, curated and
+encoded to mono 44.1 kHz 160 kbit/s MP3.
 `awl50_shot.mp3` (the .50 Cal Awl conversion, `Awl50MoreHi.mp3`, 2026-12-03, replacing `awl50NewShot.mp3` of the same day and `50_cal_shot__3_.mp3` of 2026-11-23), `awl50_suppressed_shot.mp3` (the .50 Cal Awl conversion through its suppressor, `awl50SuppressedNewShot.mp3`, 2026-12-03, replacing `awl50silence.mp3` of 2026-11-23), `pump_shotgun_suppressed_shot.mp3` (the Breacher pump shotgun through its suppressor, `suppressorPump.mp3`, 2026-11-23), `billhook_shot.mp3` (the Billhook SPAS-12, `billhookShot.mp3`, 2026-11-23), `gaff_shot.mp3` (the Gaff harpoon cannon, `gaffShot.mp3`, 2026-11-23), `billhook_bolt_release.mp3` (`billHookBoltRelease.mp3`, 2026-11-23), `gimlet_bolt_release.mp3` (`gimletBoltRelease.mp3`, 2026-11-23), `deuce_open.mp3` (`deuceOpen.mp3`, 2026-11-23), `deuce_shell_in.mp3` (`deuceInsertShell.mp3`, 2026-11-23), `deuce_close.mp3` (`deuceClose.mp3`, 2026-11-23), and `mgl_shot.mp3` (the Milkor MGL 40 mm
 revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed and encoded to 44.1 kHz MP3.
 `autoraffica_shot.mp3` (the Autoraffica machine pistol, always suppressed) in `public/audio/sfx/guns` is the owner's own sound too
@@ -104,6 +106,19 @@ are the owner's own supplied files, trimmed, mixed down to mono, and encoded to 
 (`claymore_draw.mp3`, `claymore_swing_light.mp3`, `claymore_swing_heavy.mp3`, `claymore_thrust.mp3`, `claymore_cleave_land.mp3`,
 `claymore_hit_armor.mp3`, `claymore_hit_wall.mp3`, `claymore_guard_raise.mp3`, `claymore_parry.mp3`) were generated via ElevenLabs
 Sound Generation v2 under the owner's account, curated by audition, mixed down to mono, and encoded to 44.1 kHz MP3 at 160 kbit/s.
+
+`grenade_clink_1.mp3`, `grenade_clink_2.mp3` and `grenade_punt.mp3` (grenade surface/shield bounce clinks and player grenade/flashbang
+punt and deflect impact; 2026-12-10, the owner's `metal_ball_bounce_off_cocnrete__2_.mp3`, `metal_ball_bounce_off_cocnrete__3_.mp3`
+and `grenadePuntedOrDeflectedEtc.mp3`) in `public/audio/sfx` are owner-supplied sounds, folded to mono, normalised to ~-1 dBFS peak
+with only pure dead-air lead/tail silence removed, and encoded to 44.1 kHz MP3 at 160 kbit/s. Nothing in them is third-party material.
+
+The parkour foley sound set (2026-12-10) in `public/audio/sfx/parkour` (`wall_climb_1.mp3`, `wall_climb_2.mp3`, `wall_climb_3.mp3`,
+`wall_cling_loop.mp3`, `ledge_grab.mp3`, `ledge_shimmy_1.mp3`, `ledge_shimmy_2.mp3`, `ledge_shimmy_3.mp3`, `ledge_peek.mp3`,
+`ledge_release.mp3`, `ledge_leap.mp3`, `pipe_grab.mp3`, `pipe_climb_1.mp3`, `pipe_climb_2.mp3`, `pipe_climb_3.mp3`,
+`pipe_slide_loop.mp3`, `pipe_slide_stop.mp3`, `pipe_kickoff.mp3`, `springboard.mp3`, `drop_dive.mp3`, `drop_blade.mp3`,
+`drop_slam.mp3`) was generated via ElevenLabs Sound Generation under the owner's account, curated by Earshot scoring and direct
+audition, trimmed (or equal-power crossfaded into seamless 1.8 s loops for `wall_cling_loop.mp3` and `pipe_slide_loop.mp3`), folded
+to mono, peak-normalized, and encoded to 44.1 kHz MP3 at 160 kbit/s. Nothing in them is third-party material.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,
@@ -497,14 +512,15 @@ Supplied by the owner on 2026-12-06, made by the owner in Ableton, for the bone 
 
 ## Katana audio
 
-The 71 katana sound files in `public/audio/sfx/katana/` were generated on 2026-12-05 via the owner's ElevenLabs Sound
-Generation account (Pass 1/2 swings + Pass 3 reference-styled layered moment overhaul, `docs/proposals/katana-sound.md`): mono
+The 99 katana sound files in `public/audio/sfx/katana/` were generated via the owner's ElevenLabs Sound
+Generation account (Pass 1/2 swings + Pass 3 reference-styled layered moment overhaul, `docs/proposals/katana-sound.md`, plus owner-supplied sounds and directional heavy-charge cues): mono
 44.1 kHz 160 kbit/s MP3, nothing cut from the start, level-matched within multi-take packs. `katana_energy_hum.mp3` is the hum
 take with its last 150 ms crossfaded into its head, so it loops. No third-party reference recordings are shipped.
 
 | File | Source | Licence |
 |---|---|---|
 | `katana_behead_owner_2.mp3` | The owner's own sound (`beheadKatana.mp3`), supplied 2026-12-06 for every katana beheading (replaced their earlier pick, `katana_behead_owner.mp3`, the same day); mixed to mono, 4 dB lower so the mono mix does not peak over full scale, encoded at 44.1 kHz 160 kbit/s, nothing trimmed, filtered or faded | The owner's own |
+| `katana_boost_slash_1.mp3` | The owner's own sound (`supersonic_speed_blast__3_.mp3`), supplied 2026-12-10 for the sheathed katana Jump-Jet Boost Slash; mixed to mono, 95 ms dead leading silence trimmed, trailing silence faded at 2.50 s, encoded at 44.1 kHz 160 kbit/s | The owner's own |
 | `katana_cleave_land_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_cleave_land_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_cleave_swing_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
@@ -536,6 +552,15 @@ take with its last 150 ms crossfaded into its head, so it loops. No third-party 
 | `katana_flesh_hit_4.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_guard_raise_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_guard_raise_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_heavy_charge_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_charge_2.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_charge_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_ready_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_ready_2.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_ready_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_release_charged_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_release_charged_2.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_heavy_release_charged_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
 | `katana_hit_armor_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_hit_armor_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
 | `katana_hit_armor_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
@@ -587,3 +612,16 @@ take with its last 150 ms crossfaded into its head, so it loops. No third-party 
 | `katana_whoosh_low_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
 | `katana_whoosh_low_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
 | `katana_whoosh_low_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+
+## AUGER 20 mm surface impact sounds (`public/audio/sfx/auger`)
+
+Generated via ElevenLabs Sound Generation under the owner's account (2026-12-10), mixed to mono 44.1 kHz 160 kbit/s MP3:
+
+| File | Source | Licence |
+|---|---|---|
+| `auger_impact_concrete_1.mp3`, `auger_impact_concrete_2.mp3`, `auger_impact_concrete_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `auger_impact_metal_1.mp3`, `auger_impact_metal_2.mp3`, `auger_impact_metal_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `auger_impact_armor_1.mp3`, `auger_impact_armor_2.mp3`, `auger_impact_armor_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `auger_impact_dirt_1.mp3`, `auger_impact_dirt_2.mp3`, `auger_impact_dirt_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `auger_impact_flesh_1.mp3`, `auger_impact_flesh_2.mp3`, `auger_impact_flesh_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `auger_impact_glass_1.mp3`, `auger_impact_glass_2.mp3`, `auger_impact_glass_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |

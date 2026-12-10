@@ -180,4 +180,52 @@ describe('Jump Jet', () => {
     expect(seen.walls).toBe(1);
     expect(seen.doubles).toBe(0);
   });
+
+  it('boostLunge launches upward off the ground along 3D aim and damps exit speed cleanly', () => {
+    place(0, 0, true);
+    const p = game.player;
+    expect(p.grounded).toBe(true);
+    const startY = p.position.y;
+    const startZ = p.position.z;
+
+    // Aim 45 deg upward along -Z at 104 m/s for 0.25 s (Boost Slash parameters).
+    p.boostLunge(0, Math.SQRT1_2, -Math.SQRT1_2, 104, 0.25, 12);
+    expect(p.dashing).toBe(true);
+    stepFor(0.05);
+    expect(p.grounded).toBe(false);
+    expect(p.position.y).toBeGreaterThan(startY + 2);
+    expect(p.position.z).toBeLessThan(startZ - 2);
+
+    expect(stepUntil(() => !p.dashing, 0.5)).toBe(true);
+    // Climbed substantially along both Y and -Z (well past horizontal Dash Slash) and exited cleanly damped.
+    expect(p.position.y - startY).toBeGreaterThan(14);
+    expect(startZ - p.position.z).toBeGreaterThan(14);
+    expect(p.velocity.length()).toBeLessThanOrEqual(14);
+    expect(p.velocity.y).toBeLessThanOrEqual(12.1);
+  });
+
+  it('boostLunge dives downward from midair along 3D cursor aim and glides cleanly onto the floor', () => {
+    place(0, 0, true);
+    const p = game.player;
+    // Hover up in the air with Jump Jet first.
+    jumpAndLight();
+    stepFor(1.2);
+    const airY = p.position.y;
+    expect(airY).toBeGreaterThan(4);
+    const airZ = p.position.z;
+
+    // Trigger downward diagonal Boost Slash while Jump Jet is still held.
+    p.boostLunge(0, -Math.SQRT1_2, -Math.SQRT1_2, 104, 0.25, 12);
+    expect(p.dashing).toBe(true);
+    expect(p.jetting).toBe(false);
+    stepFor(0.05);
+    expect(p.position.y).toBeLessThan(airY - 2);
+    expect(p.position.z).toBeLessThan(airZ - 2);
+
+    game.input.simulate('jump', false);
+    expect(stepUntil(() => !p.dashing, 0.5)).toBe(true);
+    expect(p.position.y).toBeLessThan(1.0);
+    expect(airZ - p.position.z).toBeGreaterThan(12);
+    expect(p.velocity.length()).toBeLessThanOrEqual(14);
+  });
 });

@@ -13,7 +13,7 @@ import type { EnemyId } from '../core/gameplay';
 import { rigInfo } from '../gore/rigInfo';
 import { makeCtx } from '../sandbox/harness';
 import { FLYING_KILL_SOURCES, packKickWire, unpackKickGore, unpackSplatFromWire, wallSplatterSize } from '../weapons/melee/kickGore';
-import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
+import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 import { enlist, Soldier } from './outpost/soldier';
@@ -824,3 +824,28 @@ describe('a flying kick that kills tears him apart (owner, 2026-12-06; weapons/m
     expect(gw.bigDecals.some(d => d.kind === 'sheet' && Math.abs(d.size - 2.5) < 1e-4)).toBe(true);
   });
 });
+
+describe('grounded side kick (kickSide) throw power and kill path', () => {
+  it('throws a standing trooper harder than Sparta (~1.3x distance => ~1.14x speed) and less than flying side kick', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn('trooper', -2), hit('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -2.5), hit('kickSide', new THREE.Vector3(0, 0, -1), GROUND_SIDE_KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -3), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
+    expect(w.knocks).toHaveLength(3);
+    const vSparta = flat(w.knocks[0]!.velocity);
+    const vGroundSide = flat(w.knocks[1]!.velocity);
+    const vFlyingSide = flat(w.knocks[2]!.velocity);
+    // Sliding distance scales ~ v^2, so speed ratio ~ sqrt(1.3) = 1.14 gives ~1.3x distance.
+    const ratio = vGroundSide / vSparta;
+    expect(ratio).toBeGreaterThanOrEqual(1.10);
+    expect(ratio).toBeLessThanOrEqual(1.22);
+    expect(vGroundSide).toBeLessThan(vFlyingSide);
+  });
+
+  it('follows the Sparta kick kill path (not flying kick kill gore)', () => {
+    expect(FLYING_KILL_SOURCES.has('kickSide')).toBe(false);
+    expect(FLYING_KILL_SOURCES.has('kick')).toBe(false);
+    expect(FLYING_KILL_SOURCES.has('sideKick')).toBe(true);
+  });
+});
+

@@ -16,6 +16,10 @@ import type { KatanaMove } from './combo';
 export const HOLD_THRESHOLD = 0.12;
 /** Seconds to ramp katana Heavy Load charge from 0 to 1 (scaled faster by `ENERGY.speed` when the energy blade is fitted). */
 export const HEAVY_CHARGE_SECONDS = 0.50;
+/** A heavy released at FULL charge plays this many times faster (1.75 = katana sideways 0.56 -> 0.32 s, claymore 0.80 -> 0.457 s), so it reads as a much harder swing. Partial charges are unchanged. */
+export const FULL_CHARGE_SWING_SPEED = 1.75;
+/** Charge at or above this counts as full (float slack on the 0..1 ramp). */
+export const FULL_CHARGE_EPS = 0.999;
 /** Katana RMB hold threshold (seconds): release under this stays a Quick Perfect Parry; holding at/above enters Guard + Instinct. */
 export const GUARD_HOLD_THRESHOLD = 0.14;
 /** Duration (seconds) of the katana's quick-parry check viewmodel animation (`parryWhiff`). */

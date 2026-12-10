@@ -68,7 +68,7 @@ import {
   unpackKickGore, unpackSplatFromWire, type KickGore, type KickSplatGore,
 } from '../weapons/melee/kickGore';
 import { applyWallSplatDamage, KickKills, paintWallSplatter, readSplatBodyState } from './kickKills';
-import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
@@ -81,12 +81,12 @@ const STAGGER_MAX = 1.05;
 const SHIELD_BREAK_SECONDS = 2.4;
 /**
  * Every melee kick move source (standard Sparta, dive kick, flying side kick, flying knee, slide tackle, crouched leg sweep,
- * roundhouse, tornado, wall kick; and the kicks-and-parkour plan's dash, vault, ledge, boost kicks and ground knee). The
- * hop's plant (`kickHop`) is not one: it throws nobody and has its own branch (`hop`).
+ * roundhouse, tornado, wall kick; and the kicks-and-parkour plan's dash, vault, ledge, boost kicks, ground knee and ground
+ * side kick). The hop's plant (`kickHop`) is not one: it throws nobody and has its own branch (`hop`).
  */
 const KICK_SOURCES: ReadonlySet<string> = new Set([
   'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickSide',
 ]);
 /** The hop's plant (plan 3.8), a body meeting a wall (3.12) and a flying body meeting a man (3.11). */
 export const HOP_SOURCE = 'kickHop';
@@ -98,6 +98,7 @@ export const isKickSource = (source: string): boolean => KICK_SOURCES.has(source
 const KICK_SCALE: Readonly<Record<string, number>> = {
   sideKick: 1.75, tornado: 1.52, diveKick: 1.48, flyingKnee: 1.4, wallKick: 1.35, slideTackle: 1.25, roundhouse: 1.18,
   kickDash: DASH_KICK.kickScale, kickVault: VAULT_KICK.kickScale, kickBoost: BOOST_KICK.kickScale, kickKnee: GROUND_KNEE.kickScale,
+  kickSide: GROUND_SIDE_KICK.kickScale,
 };
 const kickScale = (source: string): number => KICK_SCALE[source] ?? 1;
 /**
@@ -116,6 +117,7 @@ const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: nu
   kickVault: VAULT_KICK.throw,
   kickBoost: BOOST_KICK.throw,
   kickKnee: GROUND_KNEE.throw,
+  kickSide: GROUND_SIDE_KICK.throw,
   // Pushed off the ledge's top (1.4 to 2.6 m in): the Sparta throw, harder. Hooked at the lip: `LEDGE_HOOK`.
   kickLedge: { away: LEDGE_KICK.pushThrow.away * LEDGE_KICK.pushScale, up: LEDGE_KICK.pushThrow.up * LEDGE_KICK.pushScale, topple: 2.8 * LEDGE_KICK.pushScale },
 };
@@ -190,6 +192,7 @@ function floorThrow(source: string): readonly [number, number] | null {
 /** Kicks that send a man in the air across the room (plan 3.13). The ground knee pops him again instead. */
 const JUGGLE_SOURCES: ReadonlySet<string> = new Set([
   'kick', 'roundhouse', 'tornado', 'diveKick', 'sideKick', 'wallKick', 'kickDash', 'kickVault', 'kickBoost', 'flyingKnee',
+  'kickSide',
 ]);
 /** Grounded kicks whose hit on a man in the air is the launch of owner item 14 (plan 3.14), not a juggle. */
 const LAUNCH_SOURCES: ReadonlySet<string> = new Set(['kick', 'roundhouse']);
@@ -2772,7 +2775,8 @@ export class DamageModel {
       const lift = KICK_SOURCES.has(d.source)
         ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'legSweep' ? 0.34
           : d.source === 'sideKick' || d.source === 'kickBoost' ? 0.12 : d.source === 'kickDash' ? 0.15
-            : d.source === 'kickKnee' ? 0.1 : d.source === 'flyingKnee' ? FLYING_KNEE.lift : 0.24)
+            : d.source === 'kickSide' ? 0.18
+              : d.source === 'kickKnee' ? 0.1 : d.source === 'flyingKnee' ? FLYING_KNEE.lift : 0.24)
         : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
       this.m.ragdollOptions.impulses![0]!.bone = bone;

@@ -287,9 +287,33 @@ describe('the AUGER fragments', () => {
     r.combat.fireRay(r.player.eye, DOWN, round());
     expect(bursts.length).toBe(1);
     expect(bursts[0]!.z).toBeCloseTo(-15, 1);
-    // The thin wall's entry and exit marks are the ordinary impact.
+    // The thin wall's entry and exit marks are the ordinary impact; both concrete impacts play auger_impact_concrete.
     expect(r.record.impacts.some(m => Math.abs(m.at.z + 5) < 0.05)).toBe(true);
-    expect(r.record.sounds.filter(id => id === 'cannon_burst').length).toBe(1);
+    expect(r.record.sounds.filter(id => id === 'auger_impact_concrete').length).toBe(2);
+  });
+
+  it('plays surface-specific explosive auger_impact_* sounds on world surfaces and body/armour hits', () => {
+    const cases = [
+      ['concrete', 'auger_impact_concrete'],
+      ['metal', 'auger_impact_metal'],
+      ['grate', 'auger_impact_metal'],
+      ['armor', 'auger_impact_armor'],
+      ['dirt', 'auger_impact_dirt'],
+      ['glass', 'auger_impact_glass'],
+    ] as const;
+    for (let i = 0; i < cases.length; i++) {
+      const [surface, sound] = cases[i]!;
+      const x = 40 + i * 6;
+      r.reset();
+      r.wall(-10, 2, surface, x, 1);
+      r.combat.fireRay(new THREE.Vector3(x, r.player.eye.y, 0), DOWN, round());
+      expect(r.record.sounds, surface).toContain(sound);
+    }
+
+    r.reset();
+    r.enemies.add(80, -10);
+    r.combat.fireRay(new THREE.Vector3(80, r.player.eye.y, 0), DOWN, round());
+    expect(r.record.sounds).toContain('auger_impact_flesh');
   });
 
   it('throws no more than 3 cones and 30 fragments a round, and fragments never throw cones of their own', () => {

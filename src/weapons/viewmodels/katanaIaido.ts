@@ -19,7 +19,7 @@ import { HANDS } from './poses';
 import type { ExecHands } from './execution';
 import type { KatanaSheathState } from '../melee/katanaSheath';
 import {
-  DASH_SLASH_DURATION, DRAW_SLASH_DURATION, FLICK_CAST_AT, SHEATH_CLICK_AT, SHEATH_DURATION,
+  BOOST_SLASH_DURATION, DASH_SLASH_DURATION, DRAW_SLASH_DURATION, FLICK_CAST_AT, SHEATH_CLICK_AT, SHEATH_DURATION,
 } from '../melee/katanaSheath';
 import {
   BEAM_GONE, CLEAR, DASH, HIP, HOME, LAID, LIFT, MOUTH_KEYS, NOTO, PLAIN, POINT_IN, READY, REST, SHING, SHOW, SLANT,
@@ -39,6 +39,8 @@ export interface KatanaIaidoView {
   bobTime: number;
   /** Current blade blood coverage (0..1) from the weapon BloodCoat or bloody flag. */
   bloodAmount: number;
+  /** True while the active `dashSlashing` state is a Jump-Jet Boost Slash. */
+  boost?: boolean;
 }
 
 /**
@@ -447,8 +449,10 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
 
     case 'drawing':
     case 'dashSlashing': {
-      const dur = v.state === 'dashSlashing' ? DASH_SLASH_DURATION : DRAW_SLASH_DURATION;
-      const endT = v.state === 'dashSlashing' ? 0.62 : 0.56;
+      const isDash = v.state === 'dashSlashing';
+      const isBoost = isDash && v.boost === true;
+      const dur = isBoost ? BOOST_SLASH_DURATION : isDash ? DASH_SLASH_DURATION : DRAW_SLASH_DURATION;
+      const endT = isBoost ? 0.64 : isDash ? 0.62 : 0.56;
       const t = THUMB + (endT - THUMB) * clamp(v.timer / dur, 0, 1);
       if (t < CLEAR) {
         drawLine(_line, t, _contact);
@@ -469,8 +473,8 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
       } else {
         hands.beam(1);
       }
-      const trailOn = t >= CLEAR && t <= (v.state === 'dashSlashing' ? 0.58 : STOP + 0.04);
-      hands.trail(trailOn, v.state === 'dashSlashing' ? 0.14 : 0.08);
+      const trailOn = t >= CLEAR && t <= (isBoost ? 0.61 : isDash ? 0.58 : STOP + 0.04);
+      hands.trail(trailOn, isBoost ? 0.22 : isDash ? 0.14 : 0.08);
       break;
     }
 

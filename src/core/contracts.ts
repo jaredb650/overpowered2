@@ -1039,7 +1039,7 @@ export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirs
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
-export type SlashKind = 'light' | 'heavy' | 'heavyCharged' | 'sweep' | 'finisher' | 'wave';
+export type SlashKind = 'light' | 'heavy' | 'heavyCharged' | 'sweep' | 'finisher' | 'wave' | 'boost';
 export type EmitterPreset =
   | 'stumpSpray' | 'bloodTrail' | 'flurryBloodTrail' | 'rocketTrail' | 'smokeTrail' | 'fireTrail' | 'sparkTrail'
   | 'shellTrail' | 'howitzerTrail' | 'hellfireTrail' | 'airstrikeTrail' | 'burning';
@@ -1603,6 +1603,11 @@ export interface PlayerSystem extends GameSystem {
    * `exit` is the flat speed left when it ends (a dash's own when not given).
    */
   kickLunge?(dirX: number, dirZ: number, speed: number, seconds: number, exit?: number): void;
+  /**
+   * A 3D dash-like lunge along (`dirX`, `dirY`, `dirZ`) at `speed` for `seconds`, spending no charge and sending no
+   * `player:dashed`. Used by the Jump-Jet Boost Slash to accelerate along the full 3D cursor aim (upward, downward, or level).
+   */
+  boostLunge?(dirX: number, dirY: number, dirZ: number, speed: number, seconds: number, exit?: number): void;
   /** A scripted arc over a man whose centre is `over`, clearing `topY`. False when there is no room. */
   hopOver?(over: THREE.Vector3, topY: number): boolean;
   /** Burns `seconds` of jet fuel at once for the boost kick. False when there is under 0.5 s. */
@@ -1909,8 +1914,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head, `ledge` a leap off a ledge hang, `pipe` a kick-off from a pipe/column. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

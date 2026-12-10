@@ -110,7 +110,7 @@ their saves reload the page mid-capture. These are scripted stills, not a human 
 | `arms.ts` | One skinned mesh per arm: sleeve, bracer, glove, 19 bones, two-bone IK |
 | `offhand.ts` | Left hand's own life: grenade, walkie, designator, sonar tap, stim injection |
 | `legs.ts` | First-person legs: three rigid pieces a leg (meshes, `place()`), the slide and vault poses, and the kick driver (builds each kick's `KickFrame`, calls its pose, places the legs, takes the gun's `dip`) |
-| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
+| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground side kick, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
 | `poses.ts`, `curves.ts`, `spring.ts` | Finger poses, timing curves, exact closed-form springs |
 | `kit/mesher.ts` | Procedural hard-surface builder. A part's whole surface is one buffer. Normals go through the inverse transpose, so `sheared(zPerY)` (a leaning prism with a straight Z bore) shades true |
 | `kit/materials.ts` | The one shader for every opaque surface, the decal atlas, perk looks, light band |
@@ -1052,16 +1052,24 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
 `impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
-`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 21 moves are in `DONE` with 0
 breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
 
-- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
-  hold, snap out and take a hit load. The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
+- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle, hop, and grounded
+  side kick (`groundSideKick`, W + F) chamber, hold, snap out and take a hit load. `groundSideKick` shares the chambered side-kick
+  animation (`sideKickAnim` in `air.ts`) with the support leg hidden and a slightly lower thrust target (`[0.00, -0.16, -1.24]`,
+  50.0% across / 56.5% down). The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
   shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
   skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
   (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
 - **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
-  and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
+  and spring-off. **Chambered side kick (2026-12-10):** `flyingSideKick` (and `groundSideKick` in `ground.ts`) now run a 0.62 s
+  timeline via `sideKickAnim`: LOAD 0.000–0.140 s (ease-out rise into a tight folded chamber: fold <= 0.40 m, knee angle <= 60°,
+  sole/blade turned forward), COIL 0.140–0.200 s (knee rises ~1.8 cm while foot draws back ~2.5 cm), THRUST 0.200–0.245 s
+  (dead-straight ease-in drive to full extension at `impactAt = 0.245 s` with zero foot roll and `kick_swing` at 0.200 s;
+  `POSES.sideKick.thrust` `[0.04, -0.09, -1.30]` unchanged), hit recoil/hold (~0.37 s) or miss hold (~0.06 s), then re-chamber
+  and drop out by 0.62 s; zero camera roll with a ~2° sink during load/coil. Uses `LawSpec.slow` marks and passes all 9 laws and
+  60/144 fps smoothness (`air.test.ts`, `smooth.test.ts`, `laws.test.ts`). The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
   Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
   **Slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture").** The live knee was 0.38 s

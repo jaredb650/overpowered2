@@ -39,6 +39,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
   track plays, and where the tracks come from, is under "Music". How the game's own tracks are made is under "Original soundtrack".
 - Zone reverb and ambience beds, slow-mo pitch and filter (follows `ctx.time.slowmo`), low-health filter and heartbeat.
 - Speed wind, slide loop, wall-run scrape, slam fall whistle: these follow the player's state each frame.
+- The slide's `slide_ground` one-shot (`player/feedback.ts`) is tracked: it fades over 0.07 s once the feet have been off the floor for 0.07 s (a jump, dash or edge; bumps and stairs are tolerated), comes back if the same slide lands again, and stops when the slide ends and on death, reset and menu. The skid `slide_stop` and the `hand_plant` at 0.1 s sound only with the feet down. Test: `player/slideSound.test.ts`.
 - Ducking: big ids carry their own duck. Calling `duck()` is only for moments with no big sound.
 - When a run ends, every loop in the world fades out, whoever started it. The owner's handle goes dead, which is safe.
 - `src/audio/reactions.ts` plays what follows from an event and has no other owner:
@@ -106,6 +107,10 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_shing` | 1 take (Pass 3) | 0.09 | The ringing steel accent under a combo move's name, under the move's own swing |
 | `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, Instinct homing lunge, and a chained stab's lock |
 | `katana_dash_slash` | 1 take, the owner's own (`katana_dash_slash_1.mp3`, `ninja_dash_raw.mp3`, 2026-12-07, 1.05 s, mono 44.1 kHz 160 kbit/s, +4.5 dB to peak 0.754 / meter loudness 0.2089, `trimFor` 1.436, start untouched, `keepStart: true`), pitch jitter 0.04 | 0.19 | Triggering the sheathed katana Dash Slash (replaces `katana_dash` for Dash Slash only; routed in co-op via `melee:fx` `sound`) |
+| `katana_boost_slash` | 1 take, the owner's own (`katana_boost_slash_1.mp3`, `supersonic_speed_blast__3_.mp3`, 2026-12-10, 2.53 s, mono 44.1 kHz 160 kbit/s, 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, peak -2.9 dBFS, mean -18.8 dB, `keepStart: true`), pitch jitter 0.03 | 0.36 | Triggering the Jump-Jet Boost Slash from the sheath (replaces `katana_dash_slash` when Jump Jet is equipped; routed in co-op via `melee:fx` `sound`) |
+| `katana_heavy_charge` | 3 takes | 0.13 | Gloves gripping/tightening on the katana hilt upon entering directional Heavy Load Stance (`Melee.startLoad`) |
+| `katana_heavy_ready` | 3 takes | 0.16 | Crisp steel-glint indicator fired once when directional Heavy Load reaches 100% charge (`loadCharge >= 1`) |
+| `katana_heavy_release_charged` | 3 takes | 0.16 | Explosive razor air-whip layered ON TOP of the existing swing sound (`katana_swing_heavy` / `katana_stab`) when releasing a fully charged heavy (`charge >= 0.85`) |
 | `katana_flesh_hit` | 4 takes (Pass 3) | 0.23 | The blade biting a body that lives (~0.60 s) |
 | `katana_slice_kill` | 3 takes (Pass 3) | 0.28 | A plain katana kill (stab, flurry, non-slicing kill) |
 | `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
@@ -938,9 +943,9 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 **The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
 Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
 `harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
-- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
-  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
-  on the weapon row.
+- `auger_shot` (`guns/auger_shot.mp3`, updated 2026-12-10, dur 5.069 s, peak 0.8683, loudness 0.4030): crisp heavy cannon report
+  with a long natural outdoor mountain echo tail. Catalog: `gunHeavy`, level 0.46 over loudness 0.4030, `send` 0.26,
+  `duck` [0.28, 0.4], `pitchJitter` 0.02 on the weapon row.
 - `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
   each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
   0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.
@@ -954,9 +959,12 @@ Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 40
 limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
 within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
 -1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
-`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
-`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
-plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
+`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world or a target stops its round (2026-12-10, owner-approved ElevenLabs
+Sound Generation small-explosion packs, 3 takes per surface in `public/audio/sfx/auger/`, `blastSmall` at 0.38 over 0.3 load-matched
+loudness, `near` 12 m, `far` 220 m, `send` 0.24, `pitchJitter` 0.05): `auger_impact_concrete`, `auger_impact_metal` (also `grate`),
+`auger_impact_armor` (also `energy`, armour plates, and machines), `auger_impact_dirt`, `auger_impact_flesh`, and `auger_impact_glass`.
+Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds` plus `auger_action` at 0.17 s and
+`auger_shell_eject` at 0.25 s).
 
 ## Sample packs
 
@@ -1009,7 +1017,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Piledriver (the heavy machine gun on key 8):** `piledriver_fire` x3 (a crack over a 56 Hz blow that takes 0.2 s to go, the bolt running home after it), `piledriver_charge` (the charging handle hauled back and let go, in its reload)
 - **Kiln:** `flame_ignite`, `flame_hose_loop` (the napalm hose: a pressurised hiss, a low roar and the fuel sputtering; synthesized stand-in), `flame_splash` (a glob landing: a wet slap and a sizzle, 3D, 3 voices, at most one per 0.13 s; stand-in), `flame_stop`, `flame_burn_loop` (a burning body, 3D). `flame_loop`, the old puff stream's, is kept but no longer played
 - **Stakegun:** `stake_fire` (replaced by the owner's `stakegun_shot`), `stake_reload`, `stake_hit_wall`, `stake_hit_flesh`, `stake_twang`
-- **Grenades:** `grenade_pin`, `grenade_throw`, `grenade_bounce` x3, `grenade_explode_synth` x2 (synthesized fallback for `grenade_explode`). `grenade_explode` is a distance-blended entry (`kind: 'distance'`) crossfading between the owner's close and far recordings: `grenade_explode_close` (`grenade_explode_close.mp3`, 44.1 kHz stereo MP3 at 192 kbit/s, 3.0 s, measured loudness 0.2581, `blast` level 0.34, near 16 m / far 340 m, fallback `grenade_explode_synth`) inside 18 m, an equal-power crossfade across 18–45 m, and `grenade_explode_far` (`grenade_explode_far.mp3`, 44.1 kHz mono MP3 at 160 kbit/s, 3.0 s, measured loudness 0.1020, `blast` level 0.32, near 28 m / far 340 m, fallback `grenade_explode_synth`) from 45 m out
+- **Grenades:** `grenade_pin`, `grenade_throw`, `grenade_bounce` x3 (kept for the Commander's mortar tell and Overtime strike cues), `grenade_explode_synth` x2 (synthesized fallback for `grenade_explode`). `grenade_explode` is a distance-blended entry (`kind: 'distance'`) crossfading between the owner's close and far recordings: `grenade_explode_close` (`grenade_explode_close.mp3`, 44.1 kHz stereo MP3 at 192 kbit/s, 3.0 s, measured loudness 0.2581, `blast` level 0.34, near 16 m / far 340 m, fallback `grenade_explode_synth`) inside 18 m, an equal-power crossfade across 18–45 m, and `grenade_explode_far` (`grenade_explode_far.mp3`, 44.1 kHz mono MP3 at 160 kbit/s, 3.0 s, measured loudness 0.1020, `blast` level 0.32, near 28 m / far 340 m, fallback `grenade_explode_synth`) from 45 m out. Thrown grenade/flashbang surface and riot-shield bounces play `grenade_clink` (`kind: 'group'`, random pick between owner-supplied `grenade_clink_1` and `grenade_clink_2`, both mono 44.1 kHz 160 kbit/s MP3s at ~-1 dBFS peak with `keepStart: true`, fallback `grenade_bounce`, `enemyFx` level 0.24, priority 6, maxVoices 3, perFrame 1, family `grenadeClink` / familyMax 4, near 7 m / far 50 m, send 0.14, HRTF on, explicit uniform random pitch 0.8–1.25 per bounce, audible volume floor 0.35–1.0, 0.06 s minimum per-grenade gap): `grenade_clink_1` (`grenade_clink_1.mp3`, 0.900 s, no start trim, measured loudness 0.3357 at 48 kHz) and `grenade_clink_2` (`grenade_clink_2.mp3`, 0.780 s, 0.120 s dead-air lead cut, measured loudness 0.1211 at 48 kHz) are loudness-matched to the same 0.24 target so both takes land equally loud. Player grenade/flashbang punts and deflections (kick, melee/bayonet bat, katana guard deflect, Distraint Frame punts — not grab-and-throw or shoot-down) play `grenade_punt` on top of their old impact sound, which still plays as before (`kick_hit` for the kick and the bayonet, `metal_clang` for the melee bat and the Frame backhand) (`grenade_punt.mp3`, owner-supplied mono 44.1 kHz 160 kbit/s MP3, 2.785 s, 0.115 s dead-air lead cut, ~-1 dBFS peak, `keepStart: true`, measured loudness 0.3828 at 48 kHz, `impact` level 0.44, priority 8, maxVoices 3, perFrame 1, near 10 m / far 90 m, send 0.16, HRTF on, pitchJitter 0.04, fallback `metal_clang`)
 - **Reload foley:** `reload_mag_out`, `reload_mag_in`, `reload_bolt`, `reload_shell_in` x3, `reload_pump`, `reload_rocket`, `reload_cell`
 - **Handling:** `weapon_dry`, `weapon_draw`, `weapon_draw_heavy`, `weapon_draw_blade`, `weapon_holster`
 - **Casings:** `casing_brass` x4, `casing_shotgun` x3, `casing_heavy` x3
@@ -2017,4 +2025,30 @@ each about three and a half times louder at the player. With the owner's heavy s
 slam 5 to 7 times and a bone break 3 to 5 times; each throw 2 or 3 slams and 1 to 3 breaks. TIAMAT's flung bodies go through gore's ordinary ragdoll path (the kill hands
 the launch velocity to `EnemyDamage.deathVelocity`), so nothing in TIAMAT needed changing.
 
+## Parkour sounds
 
+Dedicated first-person foley and seamless friction loops for the parkour expansion (`public/audio/sfx/parkour/`, 2026-12-10,
+generated via ElevenLabs Sound Generation under the owner's account, mono 44.1 kHz 160 kbit/s MP3). One-shots are levelled
+against existing player foley by `level / loud` (`analyze.ts` `loudness()`) in the footsteps-to-landing range (well under
+gunfire), loops are levelled by sustained 400 ms RMS beside `wallrun_loop` and `slide_loop`, and the air-assassination finishers
+sit loud beside `katana_behead` and `exec_knife_stab`. Body-layer cues respect `?moveanim=0` (`MovementFeedback.body`); both
+seamless loops stop on move end, death, `game:state` to `menu` or `gameover`, and `reset()`.
+
+| Id | Variants / Kind | Mix / Level | When |
+|---|---|---|---|
+| `parkour_wall_climb` | Rotating group (`parkour_wall_climb_1`, `parkour_wall_climb_2`, `parkour_wall_climb_3`) | `foley` / 0.125 (0.100 via `body`) | Each of the 3 hand/boot slaps during a wall climb (`climbing`, ascending pitch per pull) |
+| `parkour_wall_cling_loop` | Seamless loop (`wall_cling_loop.mp3`) | `loop2d` / 0.090 sustained | Continuous gloves/boots concrete drag during wall cling slide (`clinging`, vol & pitch follow speed) |
+| `parkour_ledge_grab` | Sample (`ledge_grab.mp3`) | `foley` / 0.150 (0.120 via `body`) | Both gloved hands catching a concrete lip (`hanging` starts; replaces `hand_plant`) |
+| `parkour_ledge_shimmy` | Rotating group (`parkour_ledge_shimmy_1`, `parkour_ledge_shimmy_2`, `parkour_ledge_shimmy_3`) | `foley` / 0.105 (0.084 via `body`) | Hand-over-hand shimmy steps every 0.55 m along a ledge (replaces `boot_scuff`) |
+| `parkour_ledge_peek` | Sample (`ledge_peek.mp3`) | `foley` / 0.075 (0.060 via `body`) | Quiet cloth/shoulder shift peeking up over a lip (pitch 1.06) and ducking back down (pitch 0.86) |
+| `parkour_ledge_release` | Sample (`ledge_release.mp3`) | `foley` / 0.095 (0.076 via `body`) | Gloves letting go of a ledge on a plain drop (not on leap, mantle, dash, or dive) |
+| `parkour_ledge_leap` | Sample (`ledge_leap.mp3`) | `player` / 0.140 | Athletic push-off leaping from a ledge: dyne up (1.06), sideways (1.00), kick out (0.94; replaces `wall_kick` + `boot_scuff`) |
+| `parkour_pipe_grab` | Sample (`pipe_grab.mp3`) | `foley` / 0.135 (0.108 via `body`) | Dry non-ringing two-hand grab around a pipe or column (`pipeClimbing` starts; replaces `hand_plant`) |
+| `parkour_pipe_climb` | Rotating group (`parkour_pipe_climb_1`, `parkour_pipe_climb_2`, `parkour_pipe_climb_3`) | `foley` / 0.115 (0.092 via `body`) | Hand-over-hand pulls climbing a column every 0.55 m, and quieter grip shifts while orbiting (replaces `boot_scuff`) |
+| `parkour_pipe_slide_loop` | Seamless loop (`pipe_slide_loop.mp3`) | `loop2d` / 0.100 sustained | Continuous friction loop sliding down a pipe (S at 4.5 m/s to Crouch fireman's slide at 11.5 m/s; replaces single `gear_rustle`) |
+| `parkour_pipe_slide_stop` | Sample (`pipe_slide_stop.mp3`) | `player` / 0.130 | Gloves clamping to brake or boots planting at the bottom of a pipe slide |
+| `parkour_pipe_kickoff` | Sample (`pipe_kickoff.mp3`) | `player` / 0.140 | Boot kick-off jumping away from a pipe or column (replaces `wall_kick` + `boot_scuff`) |
+| `parkour_springboard` | Sample (`springboard.mp3`) | `player` / 0.165 | Combat boot driving hard off an enemy's shoulders (`player:jumped { spring: true }`; replaces `player_jump` + `boot_scuff`) |
+| `parkour_drop_dive` | Sample (`drop_dive.mp3`) | `player` / 0.150 | Heavy cloth snap and air rush tipping into an air-assassination dive (replaces `slam_start` + `gear_rustle`) |
+| `parkour_drop_blade` | Sample (`drop_blade.mp3`, 3D) | `gore` / 0.42 | Violent downward blade plunge air-assassination finisher (replaces `sword_hit2` + `wet_squelch` + `land_hard` + `hand_plant`) |
+| `parkour_drop_slam` | Sample (`drop_slam.mp3`, 3D) | `blastSmall` / 0.46 | Heavy grab-and-slam air-assassination finisher (replaces `slam_impact` + `land_hard` + `hand_plant`) |

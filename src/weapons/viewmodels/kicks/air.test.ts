@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { lookup } from '../../../audio/catalog';
 import { FLYING_KNEE, KICK_CONTACT, reachOf, timesOf } from '../../melee/kickData';
-import { DEFS, DONE, KNEE_TIMES, airFootReach, type AirMove } from './air';
+import { DEFS, DONE, KNEE_TIMES, SIDE_TIMES, airFootReach, type AirMove } from './air';
+import { DEFS as GROUND_DEFS, GROUND_SIDE_TIMES } from './ground';
 import { PIC_X, PIC_Y, RATE, inPicture, lawFailures, measure } from './metrics';
 import { hipOf, kneeOf } from './solve';
 import type { KickFrame, KickOut, LegPose } from './types';
@@ -530,7 +531,120 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(lawFailures(m)).toEqual([]);
   });
 
-  it('check 14: only the flying knee has the slow law marks', () => {
-    for (const move of AIR_MOVES) expect(DEFS[move].law.slow === undefined, move).toBe(move !== 'flyingKnee');
+  it('check 14: only the flying knee and chambered flying side kick have the slow law marks', () => {
+    for (const move of AIR_MOVES) {
+      const isSlow = move === 'flyingKnee' || move === 'flyingSideKick';
+      expect(DEFS[move].law.slow !== undefined, move).toBe(isSlow);
+    }
   });
 });
+
+describe('chambered side kicks (flyingSideKick and groundSideKick)', () => {
+  const aspect = 1440 / 900;
+  const proj1440 = (v: THREE.Vector3): { x: number; y: number } => {
+    const z = -v.z;
+    return {
+      x: 0.5 + (v.x / (z * aspect)) * 0.5,
+      y: 0.5 - (v.y / z) * 0.5,
+    };
+  };
+
+  for (const [move, def, st] of [
+    ['flyingSideKick', DEFS.flyingSideKick, SIDE_TIMES],
+    ['groundSideKick', GROUND_DEFS.groundSideKick, GROUND_SIDE_TIMES],
+  ] as const) {
+    const T = timesOf(move);
+    const evalAt = (t: number, hitAt = -1) => {
+      const out = newOut();
+      def.anim({ t, u: t / T.duration, duration: T.duration, hitT: hitAt >= 0 && t >= hitAt ? t - hitAt : -1, time: t, variant: 0, aim: 0 }, out);
+      const knee = kneeOf(out.R.hip, out.R.ankle, out.R.pole, new THREE.Vector3());
+      return { out, knee };
+    };
+
+    it(`${move}: COIL (0.140–0.200 s) keeps leg tightly folded (<=0.40 m, <=60 deg), knee above ankle in picture, rising 1–2 cm & foot drawing back 2–3 cm`, () => {
+      const s0 = evalAt(st.loadEnd);
+      const s1 = evalAt(st.chamberEnd);
+      for (let t = st.loadEnd; t <= st.chamberEnd + 1e-6; t += 0.005) {
+        const { out, knee } = evalAt(Math.min(t, st.chamberEnd));
+        const fold = out.R.hip.distanceTo(out.R.ankle);
+        expect(fold, `fold at ${t}`).toBeLessThanOrEqual(0.40);
+        const tDir = out.R.hip.clone().sub(knee).normalize();
+        const sDir = out.R.ankle.clone().sub(knee).normalize();
+        const angleDeg = Math.acos(Math.max(-1, Math.min(1, tDir.dot(sDir)))) * (180 / Math.PI);
+        expect(angleDeg, `angle at ${t}`).toBeLessThanOrEqual(60);
+        const kp = proj1440(knee);
+        const ap = proj1440(out.R.ankle);
+        expect(kp.x).toBeGreaterThan(0.05);
+        expect(kp.x).toBeLessThan(0.95);
+        expect(kp.y).toBeGreaterThan(0.05);
+        expect(kp.y).toBeLessThan(0.95);
+        expect(kp.y, `knee above ankle at ${t}`).toBeLessThan(ap.y);
+      }
+      const kneeRiseCm = (s1.knee.y - s0.knee.y) * 100;
+      const ankPullCm = s0.out.R.ankle.distanceTo(s1.out.R.ankle) * 100;
+      expect(kneeRiseCm).toBeGreaterThanOrEqual(1.0);
+      expect(kneeRiseCm).toBeLessThanOrEqual(2.2);
+      expect(ankPullCm).toBeGreaterThanOrEqual(2.0);
+      expect(ankPullCm).toBeLessThanOrEqual(3.0);
+    });
+
+    it(`${move}: THRUST (0.200–0.245 s) is straight (<=3 cm off line), speeds up to peak in last 20%, hits full extension at impactAt with zero foot roll`, () => {
+      const start = evalAt(T.chamberEnd).out.R.ankle.clone();
+      const end = evalAt(T.impactAt).out.R.ankle.clone();
+      const line = end.clone().sub(start).normalize();
+      const toe0 = evalAt(T.chamberEnd).out.R.toe.clone().normalize();
+
+      let maxOff = 0;
+      let peakSpeed = 0;
+      let peakU = 0;
+      const dt = 0.001;
+      for (let t = T.chamberEnd + dt; t <= T.impactAt + 1e-6; t += dt) {
+        const tc = Math.min(t, T.impactAt);
+        const aPrev = evalAt(tc - dt).out.R.ankle;
+        const aCur = evalAt(tc).out.R.ankle;
+        const diff = aCur.clone().sub(start);
+        const perp = diff.clone().addScaledVector(line, -diff.dot(line)).length();
+        if (perp > maxOff) maxOff = perp;
+        const spd = aCur.distanceTo(aPrev) / dt;
+        const u = (tc - T.chamberEnd) / (T.impactAt - T.chamberEnd);
+        if (spd >= peakSpeed) {
+          peakSpeed = spd;
+          peakU = u;
+        }
+        const toeCur = evalAt(tc).out.R.toe.clone().normalize();
+        expect(toeCur.angleTo(toe0)).toBeLessThan(1e-4);
+      }
+      expect(maxOff).toBeLessThanOrEqual(0.03);
+      expect(peakU).toBeGreaterThanOrEqual(0.8);
+      // Full extension is reached right at impactAt (reach peaks at impactAt).
+      const beforeReach = evalAt(T.impactAt - 0.005).out.R.ankle.distanceTo(start);
+      const atReach = end.distanceTo(start);
+      expect(atReach).toBeGreaterThan(beforeReach);
+      expect(lawFailures(measure(move))).toEqual([]);
+    });
+
+    it(`${move}: zero camera roll and kick_swing whoosh fires at THRUST (0.200 s), not press`, () => {
+      const whoosh = def.cues.find(c => c.sound?.[0] === 'kick_swing');
+      expect(whoosh).toBeDefined();
+      expect(whoosh!.at).toBeCloseTo(T.chamberEnd, 5);
+      for (const c of def.cues) {
+        if (c.cam) expect(c.cam[2]).toBe(0);
+      }
+    });
+  }
+
+  it('groundSideKick hides support leg and lands its extended boot on vertical centre, 55–62% down', () => {
+    const T = timesOf('groundSideKick');
+    const out = newOut();
+    GROUND_DEFS.groundSideKick.anim(
+      { t: T.impactAt, u: T.impactAt / T.duration, duration: T.duration, hitT: -1, time: T.impactAt, variant: 0, aim: 0 },
+      out,
+    );
+    expect(out.L.visible).toBe(false);
+    const p = proj1440(out.R.ankle);
+    expect(p.x).toBeCloseTo(0.5, 2);
+    expect(p.y).toBeGreaterThanOrEqual(0.55);
+    expect(p.y).toBeLessThanOrEqual(0.62);
+  });
+});
+

@@ -282,10 +282,22 @@ describe('the stab', () => {
 
   it('a live grenade in reach is batted away', () => {
     setup();
-    const bat = vi.spyOn(r.combat, 'batGrenade').mockReturnValue(new THREE.Vector3(0, 1.2, -2));
+    r.combat.spawnProjectile({
+      kind: 'grenade',
+      team: 'enemy',
+      origin: new THREE.Vector3(0, 1.2, -2),
+      velocity: new THREE.Vector3(0, 0, 0),
+      gravity: 0,
+      fuse: 2,
+      damage: 100,
+      explosion: { radius: 5, damage: 100, kind: 'grenade' },
+      source: 'frag',
+    });
+    const bat = vi.spyOn(r.combat, 'batGrenade');
     hold(0.05);
     r.run(0.4, FPS);
     expect(bat).toHaveBeenCalled();
+    expect(r.record.sounds).toContain('grenade_punt');
     expect(r.record.sounds).toContain('kick_hit');
     bat.mockRestore();
   });
