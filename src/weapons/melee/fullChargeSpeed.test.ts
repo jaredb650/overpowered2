@@ -1,4 +1,4 @@
-/** A heavy released at full charge plays a little faster (FULL_CHARGE_SWING_SPEED); a partial charge is unchanged. */
+/** A heavy released at full charge plays much faster (FULL_CHARGE_SWING_SPEED); a partial charge is unchanged. */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SwordLoad } from '../../core/gameplay';
 import { CLAYMORE, FULL_CHARGE_SWING_SPEED, KATANA } from './data';
