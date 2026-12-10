@@ -276,6 +276,9 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   sprigLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   tackerLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   flailStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
+  gimletCarry: { look: 'none', sees: 'a carry handle, front sight post and faster aim: nothing a watcher sees' },
+  gimletHeatShield: { look: 'none', sees: 'a perforated heat shield and steadier recoil: nothing a watcher sees' },
+  gimletStock: { look: 'none', sees: 'a fixed polymer stock with steadier recoil and longer held-breath zoom: nothing a watcher sees' },
   billhookLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   gimletLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   harrowLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
@@ -379,7 +382,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * resend stall on a lossy link. Their own word that it stopped ends it at once.
  */
 const HOSE_HOLD = 0.75;
-const SLASHES: readonly SlashKind[] = ['light', 'heavy', 'heavyCharged', 'sweep', 'finisher', 'wave'];
+const SLASHES: readonly SlashKind[] = ['light', 'heavy', 'heavyCharged', 'sweep', 'finisher', 'wave', 'boost'];
 /** The weapon light of a friend's gun: the viewmodel's own beam (viewmodels/rig.ts TORCH_BEAM). */
 export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30, cone: 0.4, soft: 0.6 } as const;
 

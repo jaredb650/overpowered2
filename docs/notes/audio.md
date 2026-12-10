@@ -106,6 +106,10 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_shing` | 1 take (Pass 3) | 0.09 | The ringing steel accent under a combo move's name, under the move's own swing |
 | `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, Instinct homing lunge, and a chained stab's lock |
 | `katana_dash_slash` | 1 take, the owner's own (`katana_dash_slash_1.mp3`, `ninja_dash_raw.mp3`, 2026-12-07, 1.05 s, mono 44.1 kHz 160 kbit/s, +4.5 dB to peak 0.754 / meter loudness 0.2089, `trimFor` 1.436, start untouched, `keepStart: true`), pitch jitter 0.04 | 0.19 | Triggering the sheathed katana Dash Slash (replaces `katana_dash` for Dash Slash only; routed in co-op via `melee:fx` `sound`) |
+| `katana_boost_slash` | 1 take, the owner's own (`katana_boost_slash_1.mp3`, `supersonic_speed_blast__3_.mp3`, 2026-12-10, 2.53 s, mono 44.1 kHz 160 kbit/s, 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, peak -2.9 dBFS, mean -18.8 dB, `keepStart: true`), pitch jitter 0.03 | 0.36 | Triggering the Jump-Jet Boost Slash from the sheath (replaces `katana_dash_slash` when Jump Jet is equipped; routed in co-op via `melee:fx` `sound`) |
+| `katana_heavy_charge` | 3 takes | 0.13 | Gloves gripping/tightening on the katana hilt upon entering directional Heavy Load Stance (`Melee.startLoad`) |
+| `katana_heavy_ready` | 3 takes | 0.16 | Crisp steel-glint indicator fired once when directional Heavy Load reaches 100% charge (`loadCharge >= 1`) |
+| `katana_heavy_release_charged` | 3 takes | 0.16 | Explosive razor air-whip layered ON TOP of the existing swing sound (`katana_swing_heavy` / `katana_stab`) when releasing a fully charged heavy (`charge >= 0.85`) |
 | `katana_flesh_hit` | 4 takes (Pass 3) | 0.23 | The blade biting a body that lives (~0.60 s) |
 | `katana_slice_kill` | 3 takes (Pass 3) | 0.28 | A plain katana kill (stab, flurry, non-slicing kill) |
 | `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
@@ -181,7 +185,7 @@ One call, all layers start on the same audio frame.
 | `knee_first_hit` | Owner sample `knee_first_hit.mp3` (`firstHit.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.637 s, peak -1.69 dBFS, loudness 0.4622, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on flying-knee contact as world + player time snap to 0.01x (also aliased as `knee_land` for positional co-op playback via `kickBurst` `y=1`). See "Flying knee beat" |
 | `knee_slowmo_undo` | Owner sample `knee_slowmo_undo.mp3` (`slowmoUndo.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 4.421 s, peak -1.64 dBFS, loudness 0.3093, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Sweep-in starts at `1.5 - UNDO_TRANSIENT_S` (~1.149 s); hard attack onset measured at sample 15483 (`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`), where slow-mo snaps back to 1.0x. See "Flying knee beat" |
 | `ninja_teleport` | Owner sample `ninja_teleport.mp3` (2026-12-07; trimmed 0.66 s from the original with a 5 ms fade-in, mono 44.1 kHz 160 kbit/s, 2.38 s, peak -12.3 dBFS, hit at 0.10 s, loudness 0.0877, level 0.85 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on the Katana Knee Flurry blink (F press), levelled right beside `knee_first_hit` (0.90) without exceeding the hits. See "Flying knee beat" |
-| `stomp_hit` | Stack anchored by owner sample `stomp_impact.mp3` (loudness 0.2800, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent (+1.1..1.5 dB peak over bare `stomp_impact`) |
+| `stomp_hit` | Stack anchored by rotating 4-take group `stomp_impact` (`stomp_impact_1`, `stomp_impact_2`, `stomp_impact_3`, `stomp_impact_4`: owner recordings 2026-12-10, 44.1 kHz stereo 192 kbit/s MP3, loudnesses 0.4921 / 0.4296 / 0.4173 / 0.4732, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent |
 | `stomp_crunch` | 2-take pack `exec/stomp_crunch_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.540/0.580 s, loud48 0.2340/0.2127, RMS 0.1086/0.0673, level 0.42, fallback `bone_crack`). Hollow skull & polycarbonate helmet shatter on concrete |
 | `stomp_sub` | 2-take pack `exec/stomp_sub_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.420/0.530 s, 97–99% energy < 120 Hz, loud48 0.0952/0.0954, RMS 0.1341/0.2017, vol 0.52 -> net 1.30, fallback `body_thud`). Heavy combat boot heel sub-bass slam on concrete |
 | `stomp_splat` | 2-take pack `exec/stomp_splat_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.460/0.470 s, loud48 0.2370/0.3068, RMS 0.0846/0.1400, level 0.40, fallback `head_pop`). Pressurized wet gore burst on concrete |
@@ -922,9 +926,9 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 **The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
 Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
 `harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
-- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
-  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
-  on the weapon row.
+- `auger_shot` (`guns/auger_shot.mp3`, updated 2026-12-10, dur 5.069 s, peak 0.8683, loudness 0.4030): crisp heavy cannon report
+  with a long natural outdoor mountain echo tail. Catalog: `gunHeavy`, level 0.46 over loudness 0.4030, `send` 0.26,
+  `duck` [0.28, 0.4], `pitchJitter` 0.02 on the weapon row.
 - `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
   each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
   0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.
@@ -938,9 +942,12 @@ Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 40
 limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
 within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
 -1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
-`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
-`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
-plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
+`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world or a target stops its round (2026-12-10, owner-approved ElevenLabs
+Sound Generation small-explosion packs, 3 takes per surface in `public/audio/sfx/auger/`, `blastSmall` at 0.38 over 0.3 load-matched
+loudness, `near` 12 m, `far` 220 m, `send` 0.24, `pitchJitter` 0.05): `auger_impact_concrete`, `auger_impact_metal` (also `grate`),
+`auger_impact_armor` (also `energy`, armour plates, and machines), `auger_impact_dirt`, `auger_impact_flesh`, and `auger_impact_glass`.
+Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds` plus `auger_action` at 0.17 s and
+`auger_shell_eject` at 0.25 s).
 
 ## Sample packs
 

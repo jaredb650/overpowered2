@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { DamageResult, EnemyInstance, PerkId, PickupKind, PowerupId } from '../core/gameplay';
 import type { AudioSystem, Ctx, DamageInfo, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
+import { AudioEngine } from './AudioEngine';
 import { arbitrate, type VoiceSlot } from './allocator';
 import { analyze, checkStats, loudness, type AudioStats } from './analyze';
 import { audibleSpan } from './bank';
@@ -1070,5 +1071,55 @@ describe.skipIf(!report)('real renders', () => {
       if (CATALOG.get(line.id)!.loop || line.id === 'vox_radio') continue;
       for (const s of line.stats) if (s.attackMs < 30) expect(s.tail, line.id).toBeLessThan(0.5);
     }
+  });
+});
+
+describe('head stomp impact rotation', () => {
+  it('defines stomp_impact as a rotating group of four critical samples on disk', () => {
+    const def = lookup('stomp_impact')!;
+    expect(def.kind).toBe('group');
+    expect(def.rotate).toBe(true);
+    expect(def.members).toEqual(['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4']);
+    for (const id of def.members!) {
+      const m = lookup(id)!;
+      expect(m.kind, id).toBe('sample');
+      expect(m.critical, id).toBe(true);
+      expect(statSync(join(__dirname, '../../public/audio/sfx', m.file!)).size, m.file).toBeGreaterThan(1000);
+    }
+    expect(lookup('stomp_hit')!.layers!.map(l => l.id)).toEqual(['stomp_impact', 'stomp_sub', 'stomp_crunch', 'stomp_splat']);
+  });
+
+  it('cycles stomp_impact_1..4 in order on each stomp_hit alongside its other stack layers', () => {
+    const engine = new AudioEngine(makeCtx());
+    // Seed a lightweight AudioContext stub and pretend every sound has a decoded buffer so layer() reaches startVoice.
+    const internal = engine as unknown as {
+      ac: { currentTime: number; state: string };
+      sounds: Map<string, { def: SoundDef; buffers: unknown[] | null; trim: number; loudSum: number; lastPick: number; lastFrame: number; frameCount: number; wanted: boolean }>;
+      startVoice: (sound: { def: SoundDef }) => null;
+    };
+    internal.ac = { currentTime: 1, state: 'running' };
+    for (const def of CATALOG.values()) {
+      internal.sounds.set(def.id, { def, buffers: [{}], trim: 1, loudSum: 0, lastPick: -1, lastFrame: -1, frameCount: 0, wanted: false });
+    }
+    const started: string[] = [];
+    internal.startVoice = (sound) => {
+      started.push(sound.def.id);
+      return null;
+    };
+
+    const hits: string[][] = [];
+    for (let i = 0; i < 5; i++) {
+      started.length = 0;
+      engine.play('stomp_hit');
+      hits.push([...started]);
+    }
+
+    expect(hits).toEqual([
+      ['stomp_impact_1', 'stomp_sub', 'stomp_crunch', 'stomp_splat'],
+      ['stomp_impact_2', 'stomp_sub', 'stomp_crunch', 'stomp_splat'],
+      ['stomp_impact_3', 'stomp_sub', 'stomp_crunch', 'stomp_splat'],
+      ['stomp_impact_4', 'stomp_sub', 'stomp_crunch', 'stomp_splat'],
+      ['stomp_impact_1', 'stomp_sub', 'stomp_crunch', 'stomp_splat'],
+    ]);
   });
 });

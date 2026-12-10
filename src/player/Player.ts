@@ -244,7 +244,9 @@ export class Player implements PlayerSystem {
   /** Seconds jump has been held since it was pressed, off the ground. */
   private jumpHeldT = 0;
   private dashDirX = 0;
+  private dashDirY = 0;
   private dashDirZ = 0;
+  private dash3D = false;
   private dashEntrySpeed = 0;
   private dashGrounded = false;
   private dashStartSpeed = 0;
@@ -464,6 +466,8 @@ export class Player implements PlayerSystem {
     if (len < 1e-6) return;
     const dx = dirX / len;
     const dz = dirZ / len;
+    this.dash3D = false;
+    this.dashDirY = 0;
     if (seconds <= 0) {
       this.dashT = 0;
       this.lungeExit = -1;
@@ -482,6 +486,49 @@ export class Player implements PlayerSystem {
     this.dashGrounded = this.grounded;
     this.lungeExit = exit ?? -1;
     if (this.v.y < 0 && !this.grounded) this.v.y = 0;
+  }
+
+  /**
+   * A 3D lunge on the dash state along (`dirX`, `dirY`, `dirZ`) at `speed` for `seconds`, used by the Jump-Jet
+   * Boost Slash. Upward angles detach from the ground cleanly; downward angles rocket along the cursor and glide
+   * across the floor if aimed diagonally, or stop cleanly on impact when diving nearly straight down.
+   */
+  boostLunge(dirX: number, dirY: number, dirZ: number, speed: number, seconds: number, exit?: number): void {
+    if (this.parked || !this.alive) return;
+    const len = Math.hypot(dirX, dirY, dirZ);
+    if (len < 1e-6) return;
+    const dx = dirX / len;
+    const dy = dirY / len;
+    const dz = dirZ / len;
+    if (seconds <= 0) {
+      this.dashT = 0;
+      this.dash3D = false;
+      this.dashDirY = 0;
+      this.lungeExit = -1;
+      const keep = exit ?? speed;
+      this.v.set(dx * keep, Math.min(12, dy * keep), dz * keep);
+      return;
+    }
+    if (this.wallRunning) this.endWallRun();
+    if (this.sliding) this.endSlide();
+    if (this.climbing || this.clinging) this.leaveWall();
+    if (this.slamming) this.slamming = false;
+    if (this.dropAssassinating) this.endDrop();
+    this.jetLit = false;
+    this.jetting = false;
+    if (dy > 0.05) {
+      if (this.grounded) this.leaveGround();
+      this.noGroundT = Math.max(this.noGroundT, 0.08);
+    }
+    this.dashDirX = dx;
+    this.dashDirY = dy;
+    this.dashDirZ = dz;
+    this.dash3D = true;
+    this.dashEntrySpeed = 0;
+    this.dashStartSpeed = Math.max(0, speed);
+    this.dashT = seconds;
+    this.dashGrounded = this.grounded;
+    this.lungeExit = exit ?? -1;
   }
 
   /** Burns `seconds` of jet at once for the boost kick and starts its drive. False without the jet or under 0.5 s of fuel. */
@@ -1216,7 +1263,7 @@ export class Player implements PlayerSystem {
 
   /** Ground check and snap. Runs after every move. */
   private categorize(): void {
-    if (this.noGroundT > 0 || (this.wallRunning && this.v.y > 0)) {
+    if (this.noGroundT > 0 || (this.wallRunning && this.v.y > 0) || (this.dashT > 0 && this.dash3D && this.dashDirY > 0.05)) {
       if (this.grounded) this.dropFromGround(false);
       return;
     }
@@ -1594,7 +1641,9 @@ export class Player implements PlayerSystem {
       if (this.slamming) this.slamming = false;
       if (this.dropAssassinating) this.endDrop();
       this.dashDirX = dx;
+      this.dashDirY = 0;
       this.dashDirZ = dz;
+      this.dash3D = false;
       this.dashEntrySpeed = this.speed;
       this.dashStartSpeed = Math.max(22 * this.modifiers.speed, this.dashEntrySpeed + 3);
       // Max sustained burn is 0.75 s scaled by remaining fuel
@@ -1643,7 +1692,9 @@ export class Player implements PlayerSystem {
 
     const entry = this.speed;
     this.dashDirX = dx;
+    this.dashDirY = 0;
     this.dashDirZ = dz;
+    this.dash3D = false;
     this.dashEntrySpeed = entry;
     this.dashStartSpeed = Math.max(T.dashSpeed * this.modifiers.speed, entry + T.dashMinGain);
     this.dashT = T.dashTime;
@@ -1656,6 +1707,18 @@ export class Player implements PlayerSystem {
 
   private dashForces(): void {
     const v = this.v;
+    const s = this.dashStartSpeed;
+    if (this.dash3D) {
+      v.set(this.dashDirX * s, this.dashDirY * s, this.dashDirZ * s);
+      if (this.grounded && this.dashDirY <= 0.05) {
+        redirectOntoPlane(v, this.groundN);
+        const ml = v.length();
+        if (ml > 1e-3 && Math.hypot(this.dashDirX, this.dashDirZ) > 0.15) {
+          v.multiplyScalar(s / ml);
+        }
+      }
+      return;
+    }
     if (this.longDash && this.lungeExit < 0) {
       // Smoothly steerable Surge Thruster along look or WASD wish at 4.5 rad/s
       const tx = this.hasWish ? this.wishX : -Math.sin(this.simYaw);
@@ -1668,7 +1731,6 @@ export class Player implements PlayerSystem {
       this.dashDirX = Math.sin(nextAngle);
       this.dashDirZ = Math.cos(nextAngle);
     }
-    const s = this.dashStartSpeed;
     v.x = this.dashDirX * s;
     v.z = this.dashDirZ * s;
     if (this.grounded) {
@@ -1678,10 +1740,13 @@ export class Player implements PlayerSystem {
   }
 
   private dashAfterMove(h: number): void {
-    const along = this.v.x * this.dashDirX + this.v.z * this.dashDirZ;
-    // A wall took the dash head-on: nothing left to carry.
+    const along = this.dash3D
+      ? this.v.x * this.dashDirX + this.v.y * this.dashDirY + this.v.z * this.dashDirZ
+      : this.v.x * this.dashDirX + this.v.z * this.dashDirZ;
+    // A wall (or steep floor impact on a 3D dive) took the dash head-on: nothing left to carry.
     if (along < this.dashStartSpeed * 0.3) {
-      this.dashT = 0;
+      if (this.dash3D) this.endDash(false);
+      else this.dashT = 0;
       return;
     }
     if (this.longDash && this.lungeExit < 0) {
@@ -1701,6 +1766,19 @@ export class Player implements PlayerSystem {
    */
   private endDash(keep: boolean): void {
     this.dashT = 0;
+    const is3D = this.dash3D;
+    this.dash3D = false;
+    this.dashDirY = 0;
+    if (is3D) {
+      const s3 = this.v.length();
+      const exit = this.lungeExit >= 0 ? this.lungeExit : T.dashExit;
+      this.lungeExit = -1;
+      if (s3 < 1e-3) return;
+      const k = (exit * Math.min(1, s3 / Math.max(this.dashStartSpeed, 1e-3))) / s3;
+      this.v.multiplyScalar(k);
+      if (this.v.y > 12) this.v.y = 12;
+      return;
+    }
     const s = this.speed;
     if (s < 1e-3) {
       this.lungeExit = -1;
@@ -3589,6 +3667,8 @@ export class Player implements PlayerSystem {
     this.slamming = false;
     this.endDrop();
     this.dashT = 0;
+    this.dash3D = false;
+    this.dashDirY = 0;
     this.lungeExit = -1;
     this.boostT = 0;
     this.flung = true;
@@ -3638,6 +3718,8 @@ export class Player implements PlayerSystem {
     this.dyneT = this.hangCoolT = this.pipeCoolT = this.crouchHoldT = 0;
     this.recoverT = this.turnTotal = this.turnDone = 0;
     this.dashT = 0;
+    this.dash3D = false;
+    this.dashDirY = 0;
     this.coyoteT = this.jumpBufferT = this.dashBufferT = this.noGroundT = this.landGraceT = this.landWeightT = 0;
     this.slideQueued = this.flung = this.wallPressed = false;
     this.hasDoubleJump = true;
@@ -3728,6 +3810,8 @@ export class Player implements PlayerSystem {
     this.slideCooldownT = 0;
     this.enemyBounceT = this.boostT = 0;
     this.lungeExit = -1;
+    this.dash3D = false;
+    this.dashDirY = 0;
     this.peakSpeed = 0;
     Object.assign(this.modifiers, NEUTRAL_MODIFIERS);
     this.crouched = false;

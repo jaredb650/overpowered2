@@ -41,8 +41,10 @@ export interface SoundDef extends MixProfile {
   /** Played instead if the samples are missing or have not landed. */
   fallback?: string;
   recipe?: Recipe;
-  /** Group: one of these at random. */
+  /** Group: one of these at random, or in order when `rotate` is true. */
   members?: readonly string[];
+  /** Group: cycle through `members` in order instead of picking at random. */
+  rotate?: boolean;
   /** Stack: all of these on the same audio frame. */
   layers?: readonly SoundLayer[];
   /** Distance: crossfades between a close and a far sound based on distance to the listener. */
@@ -771,6 +773,11 @@ function enemySpin(id: 'minigun_spinup' | 'minigun_spin_loop' | 'minigun_spindow
   };
 }
 
+const STOMP_IMPACT_MIX: Partial<MixProfile> = {
+  critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9,
+  pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35],
+};
+
 /**
  * The gun sound update (sfx/guns, the owner's own generated recordings), the Sabot and autocannon shots among them.
  * One ladder, about 6 dB from bottom to top: light guns at the old SMG's level (0.14), shotguns at the old shotgun's
@@ -916,13 +923,30 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
-  // The AUGER, the 20 mm anti-tank rifle (owner's Preview 3 combo, ElevenLabs Sound Generation, 2026-12-05): mono 44.1 kHz
-  // 160 kbit/s MP3s. Flagship crack + booming tail (`auger_shot`, dur 1.731 s, loud 0.3002), followed by the heavy industrial
-  // steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass shell ejection
-  // (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
-  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
+  // The AUGER, the 20 mm anti-tank rifle (ElevenLabs Sound Generation, mono 44.1 kHz 160 kbit/s MP3s):
+  // Shot (`auger_shot`, 2026-12-10, dur 5.069 s, loud 0.4030 — heavy cannon bark + 5 s outdoor echo tail), followed by the
+  // heavy industrial steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass
+  // shell ejection (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.4030, { send: 0.26, duck: [0.28, 0.4] }),
   shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
   shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
+  // AUGER 20 mm small-explosion surface impacts (6 surfaces x 3 takes in public/audio/sfx/auger/, ElevenLabs Sound Generation,
+  // owner-approved 2026-12-10). Matched at load to 0.3 loudness; 0.38 / 0.3 sits right beside armour_crunch and close grenade blasts.
+  ...(['concrete', 'metal', 'armor', 'dirt', 'flesh', 'glass'] as const).map(
+    (surf): SoundDef => ({
+      ...MIX.blastSmall,
+      id: `auger_impact_${surf}`,
+      kind: 'sample',
+      loop: false,
+      volume: 0.38 / 0.3,
+      near: 12,
+      far: 220,
+      send: 0.24,
+      pitchJitter: 0.05,
+      fallback: `impact_${surf}`,
+      files: [`auger/auger_impact_${surf}_1.mp3`, `auger/auger_impact_${surf}_2.mp3`, `auger/auger_impact_${surf}_3.mp3`],
+    }),
+  ),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
@@ -951,7 +975,13 @@ const gunShots: SoundDef[] = [
     // Two takes, each listed twice: a pack has at least three entries, and this keeps the two at even odds.
     fallback: 'vox_pain', files: ['kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3', 'kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3'],
   },
-  shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
+  // Head stomp main impact takes (owner, 2026-12-10; rotated in order by the `stomp_impact` group):
+  // punch_with_bones_cracking_in_slowmo__4_.mp3, powerful_bone_cracking_punch_followed_by_____1_.mp3,
+  // powerful_hard_bone_cracking_flesh_rippin_____4_.mp3, powerful_bone_cracking_punch_followed_by_____4_.mp3.
+  shot('stomp_impact_1', 'stomp_impact_1.mp3', 'gore', 0.56, 0.4921, STOMP_IMPACT_MIX),
+  shot('stomp_impact_2', 'stomp_impact_2.mp3', 'gore', 0.56, 0.4296, STOMP_IMPACT_MIX),
+  shot('stomp_impact_3', 'stomp_impact_3.mp3', 'gore', 0.56, 0.4173, STOMP_IMPACT_MIX),
+  shot('stomp_impact_4', 'stomp_impact_4.mp3', 'gore', 0.56, 0.4732, STOMP_IMPACT_MIX),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
   // The Trommel (the owner's minigun recordings, 2026-12-04; weapons/trommelSound.ts). One dry round a round fired, at the
@@ -1284,6 +1314,17 @@ const katanaSamples: SoundDef[] = [
     ...katana('katana_dash_slash', ['katana_dash_slash_1'], 0.19, 'sword_sweep', 'player', { ...KATANA_SWING, pitchJitter: 0.04 }),
     keepStart: true,
   },
+  // The owner's Jump-Jet Boost Slash sound (2026-12-10, `supersonic_speed_blast__3_.mp3`: mono 44.1 kHz 160 kbit/s,
+  // 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, `keepStart: true` preserves the sharp blast onset;
+  // level 0.36 sits +5.5 dB above regular `katana_dash_slash` 0.19 so the supersonic boom and tail read cleanly over kills).
+  {
+    ...katana('katana_boost_slash', ['katana_boost_slash_1'], 0.36, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, pitchJitter: 0.03 }),
+    keepStart: true,
+  },
+  // Directional heavy charge cues: glove grip on load start, keen steel glint at 100% charge, and explosive air-whip layered ON TOP of fully charged release swings.
+  katana('katana_heavy_charge', takesOf('katana_heavy_charge', 3), 0.13, 'sword_block', 'foley', { ...KATANA_HANDS, priority: 6, maxVoices: 2, perFrame: 1, pitchJitter: 0.06 }),
+  katana('katana_heavy_ready', takesOf('katana_heavy_ready', 3), 0.16, 'sword_deflect', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 2, perFrame: 1, pitchJitter: 0.02 }),
+  katana('katana_heavy_release_charged', takesOf('katana_heavy_release_charged', 3), 0.16, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 3, perFrame: 2, pitchJitter: 0.05 }),
   // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
   katana('katana_cleave_land', takesOf('katana_cleave_land', 2), 0.29, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
   // On a body (Pass 3: chest thump + meaty bite/tear + wet tail baked into each mix; kills sit above plain hits).
@@ -1338,8 +1379,8 @@ const katanaSamples: SoundDef[] = [
   katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
 ];
 
-function group(id: string, members: readonly string[]): SoundDef {
-  return { ...MIX.impact, id, kind: 'group', loop: false, members };
+function group(id: string, members: readonly string[], over: Partial<Pick<SoundDef, 'rotate'>> = {}): SoundDef {
+  return { ...MIX.impact, ...over, id, kind: 'group', loop: false, members };
 }
 
 const groups: SoundDef[] = [
@@ -1348,6 +1389,7 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+  group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
 ];
 
 /**
@@ -1606,7 +1648,7 @@ const aliases: Record<string, string> = {
   knee_land: 'knee_first_hit',
 };
 
-const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id));
+const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
