@@ -2,6 +2,14 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Gimlet Retro Upgrades (`gimletCarry`, `gimletHeatShield`, `gimletStock`)
+
+Three stackable furniture upgrades for the Gimlet (`src/weapons/mods.ts`, `src/contracts/shop/data.ts`, `src/weapons/watch.ts`, `src/ui/screens/catalogue.ts`; 7 tests in `src/weapons/gimletUpgrades.test.ts`):
+
+- **Carry handle (`gimletCarry`, `300 cr`, wave 1):** Detachable AR-15/M16A2 carry handle with rear peep aperture and A2 triangular front sight post. Cuts `drawTime` ×0.75 and `ads.time` ×0.82 across iron sights and every Gimlet optic (`gimletAcog`, `gimletDot`, `gimletHolo`, which mount onto the carry handle's top rail).
+- **Heat Shield (`gimletHeatShield`, `450 cr`, wave 2):** Perforated barrel-shroud handguard with dedicated lengths for the Short (`gimletShort`), Regular, and Long (`gimletLong`) barrels, supporting the carry handle's A2 front sight post and clearing the M203 launcher. Cuts kick and climb ×0.65 and recoil and camera shake ×0.75.
+- **Polymer stock (`gimletStock`, `350 cr`, wave 1):** Plain fixed M16A2 matte black polymer stock replacing the collapsible stock. Boosts ADS breath hold ×1.6, cuts breath cooldown ×0.7, cuts kick and climb ×0.85, and cuts recoil ×0.88.
+
 ## Katana Knee Flurry (2026-12-06)
 
 Single-player katana follow-up on the flying-knee slow-motion beat (`src/weapons/melee/kneeBeat.ts`). Core state, constants and torso draw-slash logic live in `src/weapons/melee/kneeFlurry.ts`; wired in `Weapons.ts`, `melee/Kick.ts`, `melee/kneeBeat.ts`, `melee/katanaSheath.ts`, `melee/Melee.ts`, `viewmodels/rig.ts`, `gore/sliced.ts`, `gore/index.ts`, `enemies/damage.ts`, and `lab/settings.ts` + `lab/panel.ts`.

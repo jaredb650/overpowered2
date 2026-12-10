@@ -638,6 +638,18 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 900, wave: 5,
     lore: 'A longer barrel and full-length rail handguard for the Gimlet. Slightly slower, noticeably harder, and with AP rounds fitted it treats body armour as a filing error.',
   },
+  gimletCarry: {
+    price: 300, wave: 1,
+    lore: 'A forged carry handle with fixed aperture irons and a pinned front sight post. Optics mount atop the arch for an upright sightline, faster draw and quicker aim.',
+  },
+  gimletHeatShield: {
+    price: 450, wave: 2,
+    lore: 'A perforated barrel shroud tailored to every Gimlet barrel length. Keeps the fore-end planted under sustained automatic fire while leaving full clearance for the launcher.',
+  },
+  gimletStock: {
+    price: 350, wave: 1,
+    lore: 'A plain fixed polymer rifle stock for the Gimlet. Holds focus zoom sixty percent longer, recovers sooner and tames recoil; the Council appreciates a solid cheek weld.',
+  },
   harrowShort: {
     price: 850, wave: 4,
     lore: 'A cut-down barrel for the Harrow that brings the cycle up fifteen percent. Still goes through walls; it now does so before the wall has finished introducing itself.',

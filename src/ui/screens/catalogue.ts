@@ -513,6 +513,9 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   trommelPack: 'Feeds directly from one combined reserve pool (up to 480) with no reloading; 8% slower movement while the Trommel is held.',
   trommelMotor: 'Spins the barrels faster: 32 rounds/s (up from 25) and 0.45 s spin-up (down from 0.7 s).',
   trommelSight: 'Wire-ring anti-aircraft sight that adds ADS to the Trommel; right click raises the sight and spins the barrels.',
+  gimletCarry: 'Adds a carry handle and front sight post; mounts optics on top for faster draw and aim.',
+  gimletHeatShield: 'Perforated heat shield fitted to any barrel length; cuts recoil and muzzle climb.',
+  gimletStock: 'Fixed polymer rifle stock; holds focus zoom 60% longer, cools 30% faster, and steadies recoil.',
 };
 
 /** Target turntable angles (`yaw` offset from side-on, `pitch` tilt toward viewer; roll is always 0) for each slot. */
