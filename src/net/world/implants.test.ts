@@ -28,6 +28,7 @@ interface PeerRig {
   chipCharges: Array<{ share: number }>;
   feeds: string[];
   rings: Array<{ color: string; radius: number }>;
+  remotes: Map<string, { watcher: { headlamp: boolean } }>;
   deliver: (ev: ImplantEvent, from: string, now?: number) => void;
   mod: SharedImplants;
 }
@@ -79,11 +80,18 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
     },
   } as unknown as Ctx;
 
+  const remotes = new Map<string, { watcher: { headlamp: boolean } }>([
+    ['host', { watcher: { headlamp: false } }],
+    ['g1', { watcher: { headlamp: false } }],
+    ['g2', { watcher: { headlamp: false } }],
+  ]);
+
   const w = {
     ctx,
     session: {
       hosting,
       lobby: { you: id, me: players.find(p => p.id === id) },
+      remotes,
     },
     listen: (ev: string, fn: (arg: never) => void) => events.on(ev as never, fn),
     send: (ev: ImplantEvent) => { sent.push(ev); },
@@ -97,15 +105,15 @@ function makePeer(id: string, slot: number, name: string, hosting: boolean, pos 
   const mod = new SharedImplants(w);
 
   return {
-    id, slot, name, hosting, events, sent, relayed, tagged, scrambled, chipCharges, feeds, rings,
+    id, slot, name, hosting, events, sent, relayed, tagged, scrambled, chipCharges, feeds, rings, remotes,
     deliver: (ev, from, now = 1000) => handler?.(ev, from, now),
     mod,
   };
 }
 
 describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
-  it('declares REMOTE_CHIPS visibility & authority rows for all 15 Brain Chips and IMPLANT_WIRE as fact', () => {
-    expect(CHIP_ORDER).toHaveLength(15);
+  it('declares REMOTE_CHIPS visibility & authority rows for all 16 Brain Chips and IMPLANT_WIRE as fact', () => {
+    expect(CHIP_ORDER).toHaveLength(16);
     for (const id of CHIP_ORDER) {
       const spec = REMOTE_CHIPS[id];
       expect(spec, id).toBeDefined();
@@ -217,5 +225,27 @@ describe('Implants v2 Co-op Wire (src/net/world/implants.ts)', () => {
     host.deliver(validBlink, 'g1', 2200); // past 120 ms -> accepted
     expect(host.relayed).toHaveLength(2);
     expect(host.rings).toHaveLength(4); // 2 rings per valid blink
+  });
+
+  it('replicates Headlamp toggles from Guest -> Host -> Other Guest onto remote Watcher.headlamp', () => {
+    const host = makePeer('host', 0, 'HostAlpha', true);
+    const g1 = makePeer('g1', 1, 'GuestBravo', false);
+    const g2 = makePeer('g2', 2, 'GuestCharlie', false);
+
+    g1.events.emit('headlamp:tap', { on: true });
+    expect(g1.sent).toEqual([{ t: 'implant', kind: 'headlamp', on: true, slot: 1 }]);
+
+    host.deliver(g1.sent[0]!, 'g1', 4000);
+    expect(host.remotes.get('g1')!.watcher.headlamp).toBe(true);
+    expect(host.relayed).toHaveLength(1);
+
+    g2.deliver(host.relayed[0]!.ev, 'host', 4005);
+    expect(g2.remotes.get('g1')!.watcher.headlamp).toBe(true);
+
+    g1.events.emit('headlamp:tap', { on: false });
+    host.deliver(g1.sent[1]!, 'g1', 4200);
+    expect(host.remotes.get('g1')!.watcher.headlamp).toBe(false);
+    g2.deliver(host.relayed[1]!.ev, 'host', 4205);
+    expect(g2.remotes.get('g1')!.watcher.headlamp).toBe(false);
   });
 });

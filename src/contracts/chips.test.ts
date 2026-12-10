@@ -162,9 +162,10 @@ describe('the rack (v2: 2 -> 4 slots)', () => {
     expect([rack.fitted, rack.slots, [...rack.owned]]).toEqual([['sonar'], 2, ['sonar']]);
   });
 
-  it('has 15 v2 chips (including redesigned thermal), all unlocked by wave 9 in Endless Humans', () => {
-    expect(CHIP_ORDER).toHaveLength(15);
+  it('has 16 v2 chips (including redesigned thermal and headlamp), all unlocked by wave 9 in Endless Humans', () => {
+    expect(CHIP_ORDER).toHaveLength(16);
     expect(CHIP_ORDER).toContain('thermal');
+    expect(CHIP_ORDER).toContain('headlamp');
     for (const id of CHIP_ORDER) {
       expect(lockWave('outpost', CHIPS[id].wave), id).toBeLessThanOrEqual(FINAL_WAVE - 1);
       expect(CHIPS[id].lore.length, id).toBeGreaterThan(20);
