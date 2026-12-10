@@ -1285,9 +1285,10 @@ const katanaSamples: SoundDef[] = [
     keepStart: true,
   },
   // The owner's Jump-Jet Boost Slash sound (2026-12-10, `supersonic_speed_blast__3_.mp3`: mono 44.1 kHz 160 kbit/s,
-  // 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, `keepStart: true` preserves the sharp blast onset).
+  // 95 ms leading dead silence trimmed, trailing silence faded at 2.50 s, `keepStart: true` preserves the sharp blast onset;
+  // level 0.36 sits +5.5 dB above regular `katana_dash_slash` 0.19 so the supersonic boom and tail read cleanly over kills).
   {
-    ...katana('katana_boost_slash', ['katana_boost_slash_1'], 0.22, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, pitchJitter: 0.03 }),
+    ...katana('katana_boost_slash', ['katana_boost_slash_1'], 0.36, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, pitchJitter: 0.03 }),
     keepStart: true,
   },
   // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
