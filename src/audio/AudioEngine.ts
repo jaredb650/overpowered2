@@ -183,6 +183,7 @@ export class AudioEngine implements AudioSystem {
   /** Requests made before the context exists, which are applied when it does. */
   private wanted: { music: MusicState | null; volumes: readonly [number, number, number] | null } = { music: null, volumes: null };
   private booted = false;
+  private releaseBank: (() => void) | null = null;
   private counts = {
     played: 0, stolen: 0, droppedBudget: 0, droppedFamily: 0, culled: 0, collapsed: 0, thinnedQuiet: 0, thinnedRepeat: 0,
     notRunning: 0, invalid: 0, reclaimed: 0, missed: 0,
@@ -224,7 +225,12 @@ export class AudioEngine implements AudioSystem {
     const patience = new Promise(resolve => { setTimeout(resolve, DEVICE_PATIENCE_MS); });
     const open = () => this.open();
     this.opened = Promise.race([this.deviceWarm, patience]).then(open, open);
-    this.ready = this.opened.then(() => this.bank?.start()).then(() => { this.loaded = true; });
+    // Defer SoundBank decoding & offline synth renders until boot exits so they do not contend with
+    // world construction, light-volume workers, or character loading on the main thread.
+    const bankGate = this.ctx.game?.state === 'boot'
+      ? new Promise<void>(resolve => { this.releaseBank = resolve; })
+      : Promise.resolve();
+    this.ready = Promise.all([this.opened, bankGate]).then(() => this.bank?.start()).then(() => { this.loaded = true; });
     this.initMs = performance.now() - started;
   }
 
@@ -289,8 +295,12 @@ export class AudioEngine implements AudioSystem {
   private wireEvents(): void {
     const { events } = this.ctx;
     events.on('game:state', ({ from, to }) => {
-      this.booted = true;
-      this.bank?.bootDone();
+      if (to !== 'boot') {
+        this.booted = true;
+        this.bank?.bootDone();
+        this.releaseBank?.();
+        this.releaseBank = null;
+      }
       const paused = to === 'paused';
       this.mixer?.setPaused(paused);
       if (paused) this.musicPlayer?.pause();

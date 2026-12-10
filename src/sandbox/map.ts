@@ -22,7 +22,7 @@ export default async function map(params: URLSearchParams): Promise<void> {
   const render: RenderSystem = await createRenderSystem(canvas);
   const physics = await Physics.create();
   const ctx = makeCtx({ physics, render });
-  const world = createWorld(ctx) as World;
+  const world = (await createWorld(ctx)) as World;
   ctx.world = world;
   const progress = document.createElement('div');
   progress.style.cssText = 'position:fixed;left:16px;bottom:16px;font:13px ui-monospace,monospace;color:#9fe;z-index:5';

@@ -619,6 +619,8 @@ export class Renderer implements RenderSystem {
 
   private readonly warmPinMats: THREE.Material[] = [];
   private warmPinTex: THREE.DataTexture | null = null;
+  private permutationsWarmed = false;
+  private shadowsWarmed = false;
 
   /**
    * Pre-compiles scene, viewmodel, shadow depth, and runtime combat/vehicle/debris shader permutations
@@ -632,7 +634,8 @@ export class Renderer implements RenderSystem {
     let warmGeo: THREE.BufferGeometry | null = null;
     let warmSkinned: THREE.SkinnedMesh | null = null;
     const warmInsts: THREE.InstancedMesh[] = [];
-    if (includePermutations) {
+    const doPerms = includePermutations && !this.permutationsWarmed;
+    if (doPerms) {
       warmGeo = new THREE.BufferGeometry();
       warmGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
       warmGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
@@ -688,11 +691,14 @@ export class Renderer implements RenderSystem {
       const pScene = this.renderer.compileAsync(this.scene, this.camera);
       const pView = this.renderer.compileAsync(this.viewScene, this.viewCamera);
       this.renderer.setRenderTarget(keepTarget);
+      const doShadows = !this.shadowsWarmed;
       await Promise.all([
         pScene,
         pView,
-        this.shadows.warm(this.renderer, this.scene),
+        doShadows ? this.shadows.warm(this.renderer, this.scene) : Promise.resolve(),
       ]);
+      if (doPerms) this.permutationsWarmed = true;
+      if (doShadows) this.shadowsWarmed = true;
     } finally {
       this.renderer.setRenderTarget(keepTarget);
       if (warmGroup) this.scene.remove(warmGroup);
@@ -706,6 +712,7 @@ export class Renderer implements RenderSystem {
     const next = QUALITY[Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1)]!;
     if (next === this.quality) return;
     const lightsChanged = next.dynamicLights !== this.quality.dynamicLights;
+    if (lightsChanged || next.shadowTaps !== this.quality.shadowTaps) this.permutationsWarmed = false;
     this.quality = next;
     this.patcher.setShadowTaps(next.shadowTaps);
     this.shadows.setSizes(next.shadowStatic, next.shadowDynamic);

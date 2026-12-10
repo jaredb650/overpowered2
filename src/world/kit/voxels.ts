@@ -25,6 +25,11 @@ export class Voxels {
     this.data[(iz * NY + iy) * NX + ix] = 1;
   }
 
+  /** Direct descriptor of this 1 m occupancy grid for fast LightVolume resampling. */
+  grid(): { data: Uint8Array; origin: readonly [number, number, number]; dims: readonly [number, number, number] } {
+    return { data: this.data, origin: [X0, Y0, Z0], dims: [NX, NY, NZ] };
+  }
+
   isSolid(x: number, y: number, z: number): boolean {
     const ix = Math.floor(x - X0), iy = Math.floor(y - Y0), iz = Math.floor(z - Z0);
     if (ix < 0 || iy < 0 || iz < 0 || ix >= NX || iy >= NY || iz >= NZ) return false;
@@ -104,13 +109,18 @@ export class Voxels {
       const nx = src.nx >> 1, ny = src.ny >> 1, nz = src.nz >> 1;
       const out = new Uint8Array(nx * ny * nz);
       const sd = src.data, snx = src.nx, sny = src.ny;
+      const plane = sny * snx;
       const scale = level === 0 ? 255 / 8 : 1 / 8;
-      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
-        const r0 = ((z * 2) * sny + y * 2) * snx, r1 = r0 + snx, r2 = r0 + sny * snx, r3 = r2 + snx;
-        const o = (z * ny + y) * nx;
-        for (let x = 0; x < nx; x++) {
-          const i = x * 2;
-          out[o + x] = (sd[r0 + i]! + sd[r0 + i + 1]! + sd[r1 + i]! + sd[r1 + i + 1]! + sd[r2 + i]! + sd[r2 + i + 1]! + sd[r3 + i]! + sd[r3 + i + 1]!) * scale;
+      for (let z = 0; z < nz; z++) {
+        const zBase = (z << 1) * plane;
+        const ozBase = z * ny;
+        for (let y = 0; y < ny; y++) {
+          const r0 = zBase + (y << 1) * snx, r1 = r0 + snx, r2 = r0 + plane, r3 = r2 + snx;
+          const o = (ozBase + y) * nx;
+          for (let x = 0; x < nx; x++) {
+            const i = x << 1;
+            out[o + x] = (sd[r0 + i]! + sd[r0 + i + 1]! + sd[r1 + i]! + sd[r1 + i + 1]! + sd[r2 + i]! + sd[r2 + i + 1]! + sd[r3 + i]! + sd[r3 + i + 1]!) * scale;
+          }
         }
       }
       src = { size: src.size * 2, nx, ny, nz, data: out };
@@ -118,36 +128,40 @@ export class Voxels {
     }
   }
 
-  /** Trilinear occupancy 0..1 at mip `level` (0 is the 2 m level). */
-  private sample(level: number, x: number, y: number, z: number): number {
-    const m = this.mips[level]!;
-    const fx = (x - X0) / m.size - 0.5, fy = (y - Y0) / m.size - 0.5, fz = (z - Z0) / m.size - 0.5;
-    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz);
-    if (ix < 0 || iy < 0 || iz < 0 || ix >= m.nx - 1 || iy >= m.ny - 1 || iz >= m.nz - 1) return 0;
+  /** Trilinear occupancy 0..1 at mip `m`. */
+  private sampleMip(m: Mip, invSize: number, x: number, y: number, z: number): number {
+    const fx = (x - X0) * invSize - 0.5, fy = (y - Y0) * invSize - 0.5, fz = (z - Z0) * invSize - 0.5;
+    if (fx < 0 || fy < 0 || fz < 0) return 0;
+    const ix = fx | 0, iy = fy | 0, iz = fz | 0;
+    const nx = m.nx, ny = m.ny;
+    if (ix >= nx - 1 || iy >= ny - 1 || iz >= m.nz - 1) return 0;
     const tx = fx - ix, ty = fy - iy, tz = fz - iz;
-    const d = m.data, nx = m.nx, plane = m.nx * m.ny;
-    const i = (iz * m.ny + iy) * nx + ix;
-    const c00 = d[i]! + (d[i + 1]! - d[i]!) * tx;
-    const c10 = d[i + nx]! + (d[i + nx + 1]! - d[i + nx]!) * tx;
-    const c01 = d[i + plane]! + (d[i + plane + 1]! - d[i + plane]!) * tx;
-    const c11 = d[i + plane + nx]! + (d[i + plane + nx + 1]! - d[i + plane + nx]!) * tx;
+    const d = m.data, plane = nx * ny;
+    const i = (iz * ny + iy) * nx + ix;
+    const d00 = d[i]!, d10 = d[i + nx]!, d01 = d[i + plane]!, d11 = d[i + plane + nx]!;
+    const c00 = d00 + (d[i + 1]! - d00) * tx;
+    const c10 = d10 + (d[i + nx + 1]! - d10) * tx;
+    const c01 = d01 + (d[i + plane + 1]! - d01) * tx;
+    const c11 = d11 + (d[i + plane + nx + 1]! - d11) * tx;
     const c0 = c00 + (c10 - c00) * ty, c1 = c01 + (c11 - c01) * ty;
-    return (c0 + (c1 - c0) * tz) / 255;
+    return (c0 + (c1 - c0) * tz) * (1 / 255);
   }
 
   /** Multiplies baked AO and grime into a bucket's vertex colours. */
   bakeBucket(b: Bucket): void {
     const { p, n, c, nv } = b;
     const floorMat = b.mat === 'asphalt' || b.mat === 'dirt' || b.mat === 'tile';
+    const m0 = this.mips[0]!, m1 = this.mips[1]!, m2 = this.mips[2]!, m3 = this.mips[3]!;
+    const inv0 = 1 / m0.size, inv1 = 1 / m1.size, inv2 = 1 / m2.size, inv3 = 1 / m3.size;
     for (let i = 0; i < nv; i++) {
       const i3 = i * 3, i4 = i * 4;
       const x = p[i3]!, y = p[i3 + 1]!, z = p[i3 + 2]!;
       const nx = n[i3]!, ny = n[i3 + 1]!, nz = n[i3 + 2]!;
-      let occ = this.sample(0, x + nx * 1.9, y + ny * 1.9, z + nz * 1.9) * 0.9;
-      occ += (1 - occ) * this.sample(1, x + nx * 3.6, y + ny * 3.6, z + nz * 3.6) * 0.8;
-      occ += (1 - occ) * this.sample(2, x + nx * 7, y + ny * 7, z + nz * 7) * 0.55;
+      let occ = this.sampleMip(m0, inv0, x + nx * 1.9, y + ny * 1.9, z + nz * 1.9) * 0.9;
+      occ += (1 - occ) * this.sampleMip(m1, inv1, x + nx * 3.6, y + ny * 3.6, z + nz * 3.6) * 0.8;
+      occ += (1 - occ) * this.sampleMip(m2, inv2, x + nx * 7, y + ny * 7, z + nz * 7) * 0.55;
       // Sky term: what sits above, so interiors and undersides read darker than open yards.
-      const sky = this.sample(2, x, y + 11, z) * 0.6 + this.sample(3, x, y + 24, z) * 0.7;
+      const sky = this.sampleMip(m2, inv2, x, y + 11, z) * 0.6 + this.sampleMip(m3, inv3, x, y + 24, z) * 0.7;
       let ao = (1 - clamp(occ * 1.15)) * (1 - clamp(sky) * 0.45);
       ao = 0.22 + ao * 0.78;
 
@@ -157,7 +171,7 @@ export class Voxels {
       const streak = vnoise(x * 0.9 + z * 0.9, y * 0.07, z * 0.13);
       let grime = smoothstep(0.42, 0.78, blotch) * 0.55 + wall * smoothstep(0.5, 0.82, streak) * 0.5;
       // Walls collect dirt at the foot, floors at the wall line.
-      const foot = this.sample(0, x + nx * 1.1, y - 1.4, z + nz * 1.1);
+      const foot = this.sampleMip(m0, inv0, x + nx * 1.1, y - 1.4, z + nz * 1.1);
       grime += wall * foot * 0.45;
       if (floorMat) grime *= 1.2;
       grime = clamp(grime);
@@ -183,10 +197,11 @@ export class Voxels {
   }
 }
 
+const INV_U32 = 1 / 4294967296;
 const hash = (x: number, y: number, z: number) => {
-  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647 - 1274126177);
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 873357470)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  return ((h ^ (h >>> 16)) >>> 0) * INV_U32;
 };
 
 /** Value noise, 0..1. */

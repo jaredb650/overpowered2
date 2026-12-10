@@ -323,9 +323,14 @@ export function limbStumpAutoLod(mesh: THREE.Mesh, near = 6, far = 24): void {
   };
 }
 
-/** Builds every model at every level of detail, so that no cut waits for one. A few hundred milliseconds: call it at load. */
-export function warmLimbStumps(): void {
-  for (const joint of LIMB_JOINTS) for (const tear of LIMB_TEARS) for (const side of ['body', 'limb'] as const) {
+/** Builds one joint's limb stump meshes across tears, sides, and LODs into the geometry cache. */
+export function warmLimbStumpsForJoint(joint: LimbJoint): void {
+  for (const tear of LIMB_TEARS) for (const side of ['body', 'limb'] as const) {
     for (let lod = 0; lod < LIMB_LODS; lod++) limbStumpGeometry(joint, tear, side, lod);
   }
+}
+
+/** Builds every model at every level of detail, so that no cut waits for one. A few hundred milliseconds: call it at load. */
+export function warmLimbStumps(): void {
+  for (const joint of LIMB_JOINTS) warmLimbStumpsForJoint(joint);
 }

@@ -174,6 +174,7 @@ export class NavGraph implements NavQuery {
     let col = new Int32Array(capX);
     let count = 0;
     const hitY: number[] = [], hitNx: number[] = [], hitNy: number[] = [], hitNz: number[] = [];
+    const colY: number[] = [], colSlx: number[] = [], colSlz: number[] = [];
     const collect = (hit: { timeOfImpact: number; normal: { x: number; y: number; z: number } }): boolean => {
       hitY.push(TOP_Y - hit.timeOfImpact);
       hitNx.push(hit.normal.x); hitNy.push(hit.normal.y); hitNz.push(hit.normal.z);
@@ -187,12 +188,39 @@ export class NavGraph implements NavQuery {
         ray.origin.x = x; ray.origin.z = z; ray.origin.y = TOP_Y;
         hitY.length = 0; hitNx.length = 0; hitNy.length = 0; hitNz.length = 0;
         world.intersectionsWithRay(ray, TOP_Y - BOTTOM_Y, true, collect, undefined, groups);
+        colY.length = 0; colSlx.length = 0; colSlz.length = 0;
         for (let h = 0; h < hitY.length; h++) {
-          if (hitNy[h]! < MIN_NORMAL_Y) continue;
+          const ny = hitNy[h]!;
+          if (ny < MIN_NORMAL_Y) continue;
           const y = hitY[h]!;
-          if (hitNy[h]! > 0.999 && !this.onLevel(y)) continue;
+          if (ny > 0.999 && !this.onLevel(y)) continue;
           pos.x = x; pos.y = y + BODY_LIFT; pos.z = z;
           if (world.intersectionWithShape(pos, rot, capsule, undefined, groups)) continue;
+          // Stable insertion sort by ascending height within this column (usually 1..4 hits).
+          const slxV = -hitNx[h]! / ny;
+          const slzV = -hitNz[h]! / ny;
+          let ins = colY.length;
+          while (ins > 0 && colY[ins - 1]! > y) {
+            colY[ins] = colY[ins - 1]!;
+            colSlx[ins] = colSlx[ins - 1]!;
+            colSlz[ins] = colSlz[ins - 1]!;
+            ins--;
+          }
+          colY[ins] = y;
+          colSlx[ins] = slxV;
+          colSlz[ins] = slzV;
+        }
+        const colId = iz * nx + ix;
+        const colBegin = count;
+        for (let h = 0; h < colY.length; h++) {
+          const y = colY[h]!;
+          // Merge stacked coplanar colliders (< 0.35 m apart), keeping the higher one.
+          if (count > colBegin && y - sy[count - 1]! < 0.35) {
+            const prev = count - 1;
+            sx[prev] = x; sy[prev] = y; sz[prev] = z;
+            ssx[prev] = colSlx[h]!; ssz[prev] = colSlz[h]!;
+            continue;
+          }
           if (count === capX) {
             capX *= 2;
             const grow = (a: Float32Array) => { const b = new Float32Array(capX); b.set(a); return b; };
@@ -200,34 +228,20 @@ export class NavGraph implements NavQuery {
             const c = new Int32Array(capX); c.set(col); col = c;
           }
           sx[count] = x; sy[count] = y; sz[count] = z;
-          ssx[count] = -hitNx[h]! / hitNy[h]!;
-          ssz[count] = -hitNz[h]! / hitNy[h]!;
-          col[count] = iz * nx + ix;
+          ssx[count] = colSlx[h]!;
+          ssz[count] = colSlz[h]!;
+          col[count] = colId;
           count++;
         }
       }
       if ((iz & 15) === 0) await onProgress((iz / nz) * 0.6);
     }
 
-    // Columns in CSR form, ascending height, duplicates (stacked coplanar colliders) merged.
-    const order = new Int32Array(count);
-    for (let i = 0; i < count; i++) order[i] = i;
-    order.sort((a, b) => (col[a]! - col[b]!) || (sy[a]! - sy[b]!));
-    const keep: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const n = order[i]!;
-      const prev = keep.length ? keep[keep.length - 1]! : -1;
-      if (prev >= 0 && col[prev] === col[n] && sy[n]! - sy[prev]! < 0.35) { keep[keep.length - 1] = n; continue; }
-      keep.push(n);
-    }
-    const n0 = keep.length;
-    const px = new Float32Array(n0), py = new Float32Array(n0), pz = new Float32Array(n0);
-    const slx = new Float32Array(n0), slz = new Float32Array(n0);
-    const colOf = new Int32Array(n0);
-    for (let i = 0; i < n0; i++) {
-      const s = keep[i]!;
-      px[i] = sx[s]!; py[i] = sy[s]!; pz[i] = sz[s]!; slx[i] = ssx[s]!; slz[i] = ssz[s]!; colOf[i] = col[s]!;
-    }
+    // Columns are already strictly ascending in (col, y) with coplanar duplicates merged.
+    const n0 = count;
+    const px = sx.slice(0, n0), py = sy.slice(0, n0), pz = sz.slice(0, n0);
+    const slx = ssx.slice(0, n0), slz = ssz.slice(0, n0);
+    const colOf = col.slice(0, n0);
     let colStart = new Int32Array(nx * nz + 1);
     for (let i = 0; i < n0; i++) colStart[colOf[i]! + 1]!++;
     for (let i = 0; i < nx * nz; i++) colStart[i + 1]! += colStart[i]!;
@@ -273,9 +287,16 @@ export class NavGraph implements NavQuery {
     const diagCost = Math.round(14 * cell);
     const DX = [1, 0, -1, 0, 1, -1, -1, 1], DZ = [0, 1, 0, -1, 1, 1, -1, -1];
     const nbr = new Int32Array(8);
+    const walkMask = new Uint8Array(n0);
     for (let a = 0; a < n0; a++) {
       const cx = colOf[a]! % nx, cz = (colOf[a]! / nx) | 0;
-      for (let d = 0; d < 4; d++) nbr[d] = hasWalk(a, cx + DX[d]!, cz + DZ[d]!);
+      let mask = 0;
+      for (let d = 0; d < 4; d++) {
+        const b = hasWalk(a, cx + DX[d]!, cz + DZ[d]!);
+        nbr[d] = b;
+        if (b >= 0) mask |= 1 << d;
+      }
+      walkMask[a] = mask;
       for (let d = 0; d < 8; d++) {
         let b: number;
         if (d < 4) b = nbr[d]!;
@@ -291,9 +312,14 @@ export class NavGraph implements NavQuery {
 
     // Drops off ledges. Walkers just run off the edge, so these are one-way and need no action.
     for (let a = 0; a < n0; a++) {
+      const mask = walkMask[a]!;
+      if (mask === 15) {
+        if ((a & 8191) === 0) await onProgress(0.68 + (a / n0) * 0.12);
+        continue;
+      }
       const cx = colOf[a]! % nx, cz = (colOf[a]! / nx) | 0;
       for (let d = 0; d < 4; d++) {
-        if (hasWalk(a, cx + DX[d]!, cz + DZ[d]!) >= 0) continue;
+        if ((mask & (1 << d)) !== 0) continue;
         for (let reach = 1; reach <= 2; reach++) {
           const tx = cx + DX[d]! * reach, tz = cz + DZ[d]! * reach;
           if (tx < 0 || tz < 0 || tx >= nx || tz >= nz) break;

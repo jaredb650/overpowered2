@@ -20,7 +20,7 @@ import { Physics } from '../../physics/Physics';
 import { Kit } from '../kit/kit';
 import { activeNeonCount, resetNeonAtlas } from '../kit/neonSign';
 import { NavGraph } from '../nav';
-import { MAPS } from './maps';
+import { loadMap } from './maps';
 import { MapSpec } from './spec';
 import {
   AIRFIELD_SPEC,
@@ -77,8 +77,8 @@ beforeAll(async () => {
 }, 120000);
 
 describe('The Sandbox (proving_ground) registration & contract', () => {
-  it('registers the map, contract, open access, unranked flag, shop anytime, and solo-only co-op exclusion', () => {
-    const mapDef = MAPS.proving_ground;
+  it('registers the map, contract, open access, unranked flag, shop anytime, and solo-only co-op exclusion', async () => {
+    const mapDef = await loadMap('proving_ground');
     expect(mapDef).toBeDefined();
     expect(mapDef.id).toBe('proving_ground');
     expect(mapDef.atmosphere).toBe('night');

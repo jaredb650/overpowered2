@@ -29,8 +29,8 @@ const FALLBACK_EMISSIVE: Partial<Record<Mat, number>> = {
 };
 
 export class World implements WorldSystem {
-  readonly def: MapDef = selectMap();
-  readonly bounds = this.def.bounds;
+  private _def: MapDef | null;
+  readonly bounds = new THREE.Box3();
   zones: MapZone[] = [];
   playerSpawns: { position: THREE.Vector3; yaw: number }[] = [];
   spawnPoints: SpawnPoint[] = [];
@@ -45,8 +45,15 @@ export class World implements WorldSystem {
   private fragile: THREE.Group | null = null;
   private readonly materials = new Map<Mat, THREE.Material>();
 
-  constructor(private readonly ctx: Ctx) {
+  constructor(private readonly ctx: Ctx, def?: MapDef) {
+    this._def = def ?? null;
+    if (def) this.bounds.copy(def.bounds);
     this.navGraph = new NavGraph(ctx.physics);
+  }
+
+  get def(): MapDef {
+    if (!this._def) throw new Error('World.def read before map loaded; use createWorld() or await world.build()');
+    return this._def;
   }
 
   get nav(): NavQuery {
@@ -104,7 +111,11 @@ export class World implements WorldSystem {
     const kit = new Kit(ctx.physics);
     const spec = this.spec;
     await report(0.01, 'Pouring concrete');
-    const { def } = this;
+    if (!this._def) {
+      this._def = await selectMap();
+      this.bounds.copy(this._def.bounds);
+    }
+    const def = this._def;
     for (let i = 0; i < def.stages.length; i++) {
       const stage = def.stages[i]!;
       await report(0.02 + (i / def.stages.length) * 0.25, stage.label);
@@ -156,6 +167,7 @@ export class World implements WorldSystem {
       bounds: def.lightBounds,
       lights: kit.lights,
       isSolid: (x, y, z) => kit.vox.isSolid(x, y, z),
+      voxelGrid: kit.vox.grid(),
       voxelSize: def.lightCell,
     });
 
