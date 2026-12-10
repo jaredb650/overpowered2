@@ -31,7 +31,7 @@ const BLASTS: readonly (BlastOutcome | null)[] = [null, 'gib', 'waist', 'head', 
 const SOURCES: readonly string[] = [
   ...Object.keys(WEAPONS), ...ENEMY_IDS, 'bleed', 'burn', 'hazard', 'trample', 'fell', 'crash', 'grenade', 'coop',
   // Kicks and parkour (docs/proposals/kick-parkour.md 4.1): the new kicks, the hop's plant, a body in a wall, a body bowling.
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl', 'kickSide',
 ];
 
 const BIT = { gib: 1, pierces: 2, armorPiercing: 4, vaporize: 8, spill: 16, torso: 32 /* two bits */, slice: 128 } as const;

@@ -47,7 +47,7 @@ describe('a hit on the wire', () => {
   });
 
   it('knows the kicks-and-parkour sources by number, after every older one (they were appended at the end)', () => {
-    for (const source of ['kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl']) {
+    for (const source of ['kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl', 'kickSide']) {
       const wire = packHit(round({ type: 'melee', source }));
       expect(typeof wire[9], source).toBe('number');
       expect(unpackHit(JSON.parse(JSON.stringify(wire)))!.source).toBe(source);
@@ -57,6 +57,7 @@ describe('a hit on the wire', () => {
     expect(packHit(round({ source: 'kickDash' }))[9]).toBe(coop + 1);
     expect(packHit(round({ source: 'wallSplat' }))[9]).toBe(coop + 7);
     expect(packHit(round({ source: 'bodyBowl' }))[9]).toBe(coop + 8);
+    expect(packHit(round({ source: 'kickSide' }))[9]).toBe(coop + 9);
     // wallSplat encodes impact speed in tenths of m/s inside `force` (e.g. 43 m/s -> 430).
     const splat = unpackHit(JSON.parse(JSON.stringify(packHit(round({ type: 'crush', source: 'wallSplat', force: 430 })))))!;
     expect(splat.source).toBe('wallSplat');

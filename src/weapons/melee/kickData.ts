@@ -109,13 +109,13 @@ export const DIVE_KICK = {
   shake: 0.50,
 } as const;
 
-/** Airborne + W: one-legged flying side kick that launches the player far and flat. */
+/** Airborne + W: one-legged flying side kick that chambers, coils, and drives out long and flat. */
 export const FLYING_SIDE_KICK = {
-  duration: 0.48,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.06,
-  impactAt: 0.10,
-  liveEnd: 0.38,
+  duration: 0.62,
+  /** Chamber LOAD (0..0.14) and held COIL (0.14..0.20) finish here; the straight THRUST fires into `impactAt`. */
+  chamberEnd: 0.20,
+  impactAt: 0.245,
+  liveEnd: 0.40,
   cooldown: 0.1,
   /** Homing reach (longer than the dive kick's 7.2 m) and cone (narrower than its 0.48 dot, about 52 degrees each side). */
   magnetReach: 9.5,
@@ -596,6 +596,34 @@ export const GROUND_KNEE = {
   earlyUntil: 0.45,
 } as const;
 
+/** On the ground, W: a chambered, powerful standing side kick that steps in and drives flat. Source `kickSide`. */
+export const GROUND_SIDE_KICK = {
+  /** The step during LOAD and COIL: up to ~0.5 m forward along the flat look, ending at rest. */
+  stepSpeed: 2.5,
+  stepTime: 0.20,
+  stepExit: 0,
+  /** Toward a live man within `homeReach` and the cone `homeDot`, at up to `homeSpeed`, stopping `stopShort` from him. */
+  homeReach: 3.2,
+  homeDot: 0.4,
+  homeSpeed: 8.5,
+  stopShort: 1.25,
+  duration: 0.62,
+  chamberEnd: 0.20,
+  impactAt: 0.245,
+  liveEnd: 0.36,
+  cooldown: KICK.cooldown,
+  reach: 2.7,
+  minDot: 0.32,
+  damage: 55,
+  force: 260,
+  hitStop: 0.07,
+  killStop: 0.095,
+  shake: 0.44,
+  /** Standing throw tuned to ~1.3x the Sparta kick's trooper throw distance and clearly below flying side kick. */
+  kickScale: 1.18,
+  throw: { away: 7.75, up: 2.15, topple: 3.0 } as KickThrow,
+} as const;
+
 /** Animation only: the spring off a body after a landed kick (plan 3.4, 7.14). */
 export const SPRING_OFF = {
   duration: 0.22,
@@ -628,6 +656,7 @@ export const KICK_SOURCE_OF: Readonly<Record<KickMove, string>> = {
   boostKick: 'kickBoost',
   hopOver: 'kickHop',
   groundKnee: 'kickKnee',
+  groundSideKick: 'kickSide',
   springOff: '',
 };
 
@@ -651,6 +680,7 @@ export const KICK_BASE_FORCE: Readonly<Record<string, number>> = {
   kickLedge: LEDGE_KICK.force,
   kickBoost: BOOST_KICK.force,
   kickKnee: GROUND_KNEE.force,
+  kickSide: GROUND_SIDE_KICK.force,
 };
 
 /** The numbers of the plan's calls C6 to C16 (section 1.2) and the mechanics that hold them (3.1 to 3.13). */
@@ -709,7 +739,7 @@ export const KICK_RULES = {
       slideTackle: [12, 0.3], legSweepL: [6, 0.6], legSweepR: [6, 0.6],
       diveKick: [12, 0.25], tornadoL: [11, 0.25], tornadoR: [11, 0.25], wallKickL: [11, 0.25], wallKickR: [11, 0.25],
       vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [32, 0.12], boostKick: [17, 0.12],
-      groundKnee: [4, 0.9],
+      groundKnee: [4, 0.9], groundSideKick: [11, 0.20],
     } as Readonly<Partial<Record<KickMove, readonly [number, number]>>>,
   },
 } as const;
@@ -757,6 +787,7 @@ const TIMES: Readonly<Record<KickMove, KickTimes>> = {
   boostKick: times(BOOST_KICK.duration, BOOST_KICK.chamberEnd, BOOST_KICK.impactAt, BOOST_KICK.liveEnd),
   hopOver: times(HOP_OVER.duration, 0, HOP_OVER.impactAt, HOP_OVER.impactAt),
   groundKnee: times(GROUND_KNEE.duration, GROUND_KNEE.chamberEnd, GROUND_KNEE.impactAt, GROUND_KNEE.liveEnd),
+  groundSideKick: times(GROUND_SIDE_KICK.duration, GROUND_SIDE_KICK.chamberEnd, GROUND_SIDE_KICK.impactAt, GROUND_SIDE_KICK.liveEnd),
   springOff: times(SPRING_OFF.duration, 0, 0, 0),
 };
 
@@ -806,6 +837,7 @@ export const LEG_REACH: Readonly<Record<KickMove, number>> = {
   kick: 1.0,
   backKick: 1.0,
   groundKnee: 0.55,
+  groundSideKick: 1.0,
   roundhouseL: 1.0,
   roundhouseR: 1.0,
   stomp: 0.9,

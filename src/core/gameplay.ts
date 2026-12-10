@@ -550,6 +550,8 @@ export type KickMove =
   | 'hopOver'
   /** On the ground with S: a knee that pops him up. */
   | 'groundKnee'
+  /** On the ground with W: a chambered standing side kick. */
+  | 'groundSideKick'
   /** Animation only: the spring off a body after a landed kick. */
   | 'springOff';
 

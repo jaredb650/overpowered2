@@ -94,3 +94,36 @@ describe('the flying knee moves smoothly, frame by frame', () => {
     });
   }
 });
+
+describe('chambered side kicks move smoothly, frame by frame', () => {
+  for (const move of ['flyingSideKick', 'groundSideKick'] as const) {
+    const M = timesOf(move);
+    for (const fps of [60, 144]) {
+      for (const hit of [true, false]) {
+        const steps = frameSteps(move, fps, hit ? M.impactAt : null);
+        const tag = `${move} ${fps} fps, ${hit ? 'hit' : 'miss'}`;
+        // The thrust itself (chamberEnd..impactAt) and the first frame of hit load.
+        const strike: [number, number] = [M.chamberEnd, M.impactAt + 1 / fps];
+
+        it(`${tag}: no still frame next to one that jumps more than 5% of the picture`, () => {
+          expect(smoothness(steps, 5).stillNextToJump).toBe(0);
+        });
+
+        it(`${tag}: eases smoothly across load, coil, and retract (no stop-motion pops)`, () => {
+          const s = smoothness(steps, 5, strike);
+          // Re-chamber retract is fast (~80 ms); verify it stays well below a pop and has eased in-betweens every frame.
+          expect(s.maxStep, `at ${(s.maxAt * 1000).toFixed(0)} ms`).toBeLessThan(24);
+          const minMove = STILL * (60 / fps);
+          for (let i = 1; i < steps.length; i++) {
+            const prev = steps[i - 1]!;
+            const x = steps[i]!;
+            if (prev.seen && x.seen && x.t <= M.impactAt) {
+              expect(x.step, `still at ${(x.t * 1000).toFixed(1)} ms`).toBeGreaterThanOrEqual(minMove);
+            }
+          }
+        });
+      }
+    }
+  }
+});
+

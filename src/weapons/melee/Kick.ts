@@ -15,7 +15,7 @@
  *  12. On the ground looking down at a floored man: **Head Stomp**.
  *  13. Crouched + A/D: **Leg Sweep**.
  *  14. Running at 9 m/s or more with W at a stunned or kneeling man: **Hop Over**.
- *  15. A/D: **Roundhouse**. 16. S: **Ground Knee** (`groundKnee`), steps in and pops him up. 17. W or none: **Sparta Kick**.
+ *  15. A/D: **Roundhouse**. 16. S: **Ground Knee** (`groundKnee`), steps in and pops him up. 17. W: **Ground Side Kick** (`groundSideKick`). 18. No keys: **Sparta Kick**.
  *
  * Every kick: damage and force grow with the speed at the press (`kickSpeedScale`); a landed kick never slows you (the
  * flat speed is kept), refills the dash, the double jump and the jet (`PlayerSystem.refillMoves`), and opens a short window
@@ -43,9 +43,9 @@ import { kickThrowSpeed } from '../../enemies/damage';
 
 export * from './kickData';
 import {
-  BACK_KICK, BOOST_KICK, DASH_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK, KICK_CONTACT,
-  KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, SPRING_OFF,
-  STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin, kickSpeedScale,
+  BACK_KICK, BOOST_KICK, DASH_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, HOP_OVER,
+  KICK, KICK_CONTACT, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE,
+  SLIDE_TACKLE, SPRING_OFF, STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin, kickSpeedScale,
 } from './kickData';
 import { arcCross, bootArcOf, type BootArc } from './kickArc';
 
@@ -585,9 +585,10 @@ export class Kick {
       const hop = this.findHopTarget(flat, HOP_OVER.reach);
       if (hop && this.beginHop(hop)) return 'hopOver';
     }
-    // 15. A/D: the roundhouse. 16. S: the ground knee. 17. W or none: the Sparta kick.
+    // 15. A/D: the roundhouse. 16. S: the ground knee. 17. W: the grounded side kick. 18. No keys: the Sparta kick.
     if (wantRoundhouse) return this.beginRoundhouse(sideIn > 0 ? 1 : -1, flat, right);
     if (fwdIn < 0 && sideIn === 0) return this.beginGroundKnee(flat);
+    if (fwdIn > 0) return this.beginGroundSideKick(flat);
     return this.beginSpartaKick(flat);
   }
 
@@ -638,11 +639,12 @@ export class Kick {
       // At the move's homing speed, or faster when the body already is (a kick never slows you, C7).
       const v = this.ctx.player.velocity;
       this.steerMagnet(this.magnetTarget, Math.max(this.magnetSpeedOf(this.mode), Math.hypot(v.x, v.z)));
-      // The slowed flying knee lands at 0.304 s (owner, 2026-12-06), long after the homing gets there: it glides in to
-      // striking distance by `impactAt` and waits beside him until the knee lands, instead of flying on into him.
-      if (this.mode === 'flyingKnee' && this.hitCount === 0) {
-        const stop = Math.max(0.5, LEG_REACH.flyingKnee * KICK_CONTACT.arrive);
-        this.holdShort(this.magnetTarget, stop, Math.max(dt, FLYING_KNEE.impactAt - this.timer));
+      // Chambered air kicks (flying knee & flying side kick) land after their coil/switch: glide in to striking
+      // distance by `impactAt` and wait beside him until the strike lands, instead of flying into him while chambered.
+      if ((this.mode === 'flyingKnee' || this.mode === 'flyingSideKick') && this.hitCount === 0) {
+        const stop = Math.max(0.5, LEG_REACH[this.mode] * KICK_CONTACT.arrive);
+        const impact = this.mode === 'flyingKnee' ? FLYING_KNEE.impactAt : FLYING_SIDE_KICK.impactAt;
+        this.holdShort(this.magnetTarget, stop, Math.max(dt, impact - this.timer));
       }
     }
 
@@ -667,6 +669,10 @@ export class Kick {
     if (this.mode === 'boostKick' && this.driving && !this.bounced) this.driveBoost();
     // The dash kick never runs into the man it homes on before the boot lands (owner, 2026-12-05: it zipped through him).
     if (this.mode === 'dashKick' && !this.bounced && this.magnetTarget?.alive) this.holdShort(this.magnetTarget, DASH_KICK.holdShort, dt);
+    // The grounded side kick steps in while chambering and never bumps into its target before `impactAt`.
+    if (this.mode === 'groundSideKick' && this.hitCount === 0 && this.magnetTarget?.alive) {
+      this.holdShort(this.magnetTarget, GROUND_SIDE_KICK.stopShort, dt);
+    }
 
     // A sweeping kick: each man when the boot reaches him, from the boot's own path (kickArc.ts), every frame of its window.
     const arc = this.arc ?? (this.arc = bootArcOf(this.mode));
@@ -1014,6 +1020,9 @@ export class Kick {
       this.driving = true;
       const speed = Math.max(Math.hypot(p.velocity.x, p.velocity.z) + 5, K.magnetSpeed);
       this.steerMagnet(target, speed);
+      const stop = Math.max(0.5, LEG_REACH.flyingSideKick * KICK_CONTACT.arrive);
+      const horiz = Math.hypot(target.center.x - p.position.x, target.center.z - p.position.z);
+      if (horiz < 6) this.holdShort(target, stop, K.impactAt);
     } else if (!this.airKickUsed) {
       this.airKickUsed = true;
       this.driving = true;
@@ -1316,6 +1325,39 @@ export class Kick {
     this.aimLegs(target);
     this.cue('groundKnee', 'start');
     return 'groundKnee';
+  }
+
+  /**
+   * The grounded side kick (W + F on the ground): steps forward up to ~0.5 m during LOAD/COIL along the look, or homes
+   * toward a live man in reach (stopping `stopShort` from him so the extended boot lands at `impactAt` with no bump).
+   */
+  private beginGroundSideKick(flat: THREE.Vector3): KickMove {
+    const c = this.ctx;
+    const p = c.player;
+    const K = GROUND_SIDE_KICK;
+    this.mode = 'groundSideKick';
+    this.duration = K.duration;
+    let dx = flat.x;
+    let dz = flat.z;
+    let speed: number = K.stepSpeed;
+    const target = this.findLaneTarget(flat, K.homeReach, K.homeDot);
+    if (target) {
+      this.magnetTarget = target;
+      const tx = target.position.x - p.position.x;
+      const tz = target.position.z - p.position.z;
+      const d = Math.hypot(tx, tz);
+      if (d > 1e-3) {
+        dx = tx / d;
+        dz = tz / d;
+        speed = clamp((d - K.stopShort) / K.stepTime, 0, K.homeSpeed);
+      }
+    }
+    this.aimDir.set(dx, 0, dz);
+    this.lunge(dx, dz, speed, K.stepTime, K.stepExit);
+    c.viewmodel.kick?.('groundSideKick', K.duration);
+    this.aimLegs(target);
+    this.cue('groundSideKick', 'start');
+    return 'groundSideKick';
   }
 
   /** A lunge on the player's dash state (`kickLunge`), or, on a stand-in player, the velocity set once. */
@@ -1778,6 +1820,7 @@ export class Kick {
         s.shake = FLYING_SIDE_KICK.shake;
         break;
       case 'groundKnee': set(GROUND_KNEE, 'KNEE'); s.vTol = 2.1; break;
+      case 'groundSideKick': set(GROUND_SIDE_KICK, null); break;
       default: set(KICK, null);
     }
     return s;
@@ -2123,7 +2166,7 @@ export class Kick {
       } else if (sweep) {
         // Across, the way the boot is sweeping (owner, 2026-12-06): his feet go out from under him along it (damage.ts `feetOut`).
         this.moveAxis(move, this.strikeDir);
-      } else if ((move === 'flyingSideKick' || move === 'dashKick' || move === 'vaultKick') && horiz > 1e-4) {
+      } else if ((move === 'flyingSideKick' || move === 'groundSideKick' || move === 'dashKick' || move === 'vaultKick') && horiz > 1e-4) {
         // Straight away along the kick, flat.
         this.toTarget.set(dx / horiz, 0, dz / horiz);
         this.strikeDir.set(flat.x * 0.8 + this.toTarget.x * 0.2, 0, flat.z * 0.8 + this.toTarget.z * 0.2);
@@ -2206,12 +2249,15 @@ export class Kick {
         } else {
           const big = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR'
             || move === 'boostKick' || move === 'dashKick' || move === 'vaultKick';
-          const pitch = move === 'diveKick' || move === 'vaultKick' ? 0.86 : move === 'flyingSideKick' || move === 'boostKick' ? 0.8
-            : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
-          c.audio.play('kick_hit', { volume: big ? 1.15 : 1, pitch, pitchJitter: 0.04 });
+          const pitch = move === 'diveKick' || move === 'vaultKick' ? 0.86
+            : move === 'flyingSideKick' || move === 'boostKick' ? 0.8
+              : move === 'groundSideKick' ? 0.88
+                : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
+          c.audio.play('kick_hit', { volume: big ? 1.15 : move === 'groundSideKick' ? 1.08 : 1, pitch, pitchJitter: 0.04 });
           // A low body thump under the kick: the side kick's heavier, the knee's a short punch into the ribs.
-          if (move === 'flyingSideKick' || move === 'boostKick') {
-            c.audio.play('stomp_impact', { position: this.contact, volume: move === 'boostKick' ? 0.7 : 0.5, pitch: 0.9, pitchJitter: 0.04 });
+          if (move === 'flyingSideKick' || move === 'boostKick' || move === 'groundSideKick') {
+            const thump = move === 'boostKick' ? 0.7 : move === 'flyingSideKick' ? 0.5 : 0.35;
+            c.audio.play('stomp_impact', { position: this.contact, volume: thump, pitch: 0.9, pitchJitter: 0.04 });
           } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
           c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
         }
