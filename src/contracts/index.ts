@@ -9,6 +9,7 @@ import { createShop, type CrucibleShop } from './shop';
 import { ACTIVE } from './select';
 import { Sonar } from './sonar';
 import { Chips } from './chips';
+import { HeadlampChip } from './headlamp';
 import { TagChip } from './tag';
 import { ScrambleChip } from './scramble';
 import { applyConcordatSonar, BlinkChip, BulwarkChip, DecoyChip, PhaseChip, UplinkChip } from './chipsTactical';
@@ -17,8 +18,9 @@ import { BloodhoundChip, CookOffChip, DreadChip, StrafingRunChip } from './chips
 class Contracts implements ContractSystem {
   readonly def: ContractDef = ACTIVE.def;
   readonly sonar: Sonar;
-  /** Key T's brain chips (chips.ts): Sonar and 13 purchasable v2 Brain Chips. */
+  /** Key T's brain chips (chips.ts): Sonar and 15 purchasable v2 Brain Chips. */
   readonly chips: Chips;
+  readonly headlamp: HeadlampChip;
   readonly tag: TagChip;
   readonly scramble: ScrambleChip;
   readonly decoy: DecoyChip;
@@ -41,6 +43,7 @@ class Contracts implements ContractSystem {
   constructor(private readonly ctx: Ctx) {
     this.sonar = new Sonar(ctx);
     this.chips = new Chips(ctx, this.sonar);
+    this.headlamp = new HeadlampChip(ctx, this.chips);
     this.tag = new TagChip(ctx, this.chips);
     this.scramble = new ScrambleChip(ctx, this.chips, this.tag);
     this.decoy = new DecoyChip(ctx, this.chips);
@@ -82,6 +85,7 @@ class Contracts implements ContractSystem {
       applyConcordatSonar(this.ctx, this.chips, this.sonar);
     }
     this.chips.update();
+    this.headlamp.update();
     // Tags and scrambles outlive the chip that made them, and show a teammate's on a screen without it: stepped fitted or not.
     this.tag.update(this.ctx.time.playerDt);
     this.scramble.update(this.ctx.time.dt);
@@ -95,6 +99,7 @@ class Contracts implements ContractSystem {
 
   reset(): void {
     this.chips.reset();
+    this.headlamp.reset();
     this.defense?.reset();
     this.radio?.reset();
     this.shop?.reset();

@@ -26,7 +26,7 @@ export interface RemoteAbilitySpec {
 }
 
 /**
- * Every Brain Chip's co-op visibility and authority contract (all 15 chips).
+ * Every Brain Chip's co-op visibility and authority contract (all 16 chips).
  * Checked by `src/net/world/implants.test.ts` so no new chip can ship without a co-op row.
  */
 export const REMOTE_CHIPS: Readonly<Record<ChipId, RemoteAbilitySpec>> = {
@@ -35,6 +35,12 @@ export const REMOTE_CHIPS: Readonly<Record<ChipId, RemoteAbilitySpec>> = {
     audio: 'sonar_ping + feed line',
     hostAuthoritative: false,
     wire: 'sonar',
+  },
+  headlamp: {
+    visual: 'Wide headlight flood cast ahead from remote contractor helmet regardless of weapon',
+    audio: 'ui_toggle (local)',
+    hostAuthoritative: false,
+    wire: 'implant',
   },
   thermal: {
     visual: 'Private visor overlay (continuous through-wall outlines, VehicleVision target brackets & red-alive / grey-dead readout); remote helmet-tap gesture',
@@ -200,7 +206,8 @@ export type ImplantEvent =
   | { t: 'implant'; kind: 'prop'; id: number; what: 'decoy' | 'wall'; at: Vec; yaw: number; left: number; off?: 1; slot?: number }
   | { t: 'implant'; kind: 'blink'; from: Vec; to: Vec; slot?: number }
   | { t: 'implant'; kind: 'uplink'; at: Vec; radius: number; share: number; slot?: number }
-  | { t: 'implant'; kind: 'squadLeader'; at: Vec; radius: number; share: number; slot?: number };
+  | { t: 'implant'; kind: 'squadLeader'; at: Vec; radius: number; share: number; slot?: number }
+  | { t: 'implant'; kind: 'headlamp'; on: boolean; slot?: number };
 
 const RATE_LIMIT_MS = 120;
 /** A guest's Decoy, Bulwark or Dread: no chip is ready again sooner than this (their cooldowns are 16 to 22 s; charge trims, never to nothing). */
@@ -222,7 +229,7 @@ interface ContractsCoopAccess {
   decoy?: Pick<DecoyChip, 'clones' | 'applyRemote'>;
   bulwark?: Pick<BulwarkChip, 'walls' | 'applyRemote'>;
   dread?: Pick<DreadChip, 'applyRemote'>;
-  chips?: { chargeAllFitted?(fraction: number): void };
+  chips?: { chargeAllFitted?(fraction: number): void; headlamp?: boolean };
   tag?: { shareTag(kind: 'enemy' | 'vehicle', uid: number): boolean };
   scramble?: { applyRemote(uid: number, vehicle: boolean, outcome: string, line: string, from: string | null): boolean };
 }
@@ -298,6 +305,10 @@ export class SharedImplants implements WorldModule {
       });
     });
 
+    w.listen('headlamp:tap', e => {
+      w.send({ t: 'implant', kind: 'headlamp', on: e.on, slot: mySlot() });
+    });
+
     // Inbound router (both host and guest).
     w.router.both('implant', (value, from, now) => {
       const player = w.playerOf(from, value.slot);
@@ -346,6 +357,8 @@ export class SharedImplants implements WorldModule {
       case 'uplink':
       case 'squadLeader':
         return validVec(v.at) && Number.isFinite(v.radius) && v.radius > 0 && v.radius <= 50 && Number.isFinite(v.share) && v.share > 0 && v.share <= 0.5;
+      case 'headlamp':
+        return typeof v.on === 'boolean';
     }
   }
 
@@ -419,6 +432,11 @@ export class SharedImplants implements WorldModule {
           contracts.chips.chargeAllFitted(v.share);
           ctx.hud.feed(`${name} synced ${v.kind === 'uplink' ? 'Uplink' : 'Squad Leader'} (+${Math.round(v.share * 100)}% brain chip charge)`, '#4cffb0');
         }
+        break;
+      }
+      case 'headlamp': {
+        const remote = this.w.session.remotes?.get(from);
+        if (remote) remote.watcher.headlamp = v.on;
         break;
       }
     }
@@ -506,6 +524,13 @@ export class SharedImplants implements WorldModule {
       m.geometry?.dispose();
       (m.material as THREE.Material | undefined)?.dispose();
     });
+  }
+
+  resay(): void {
+    const contracts = this.w.ctx.contracts as ContractsCoopAccess | undefined;
+    if (contracts?.chips?.headlamp) {
+      this.w.send({ t: 'implant', kind: 'headlamp', on: true, slot: this.w.session.lobby.me?.slot });
+    }
   }
 
   dispose(): void {

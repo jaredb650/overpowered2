@@ -385,6 +385,8 @@ const HOSE_HOLD = 0.75;
 const SLASHES: readonly SlashKind[] = ['light', 'heavy', 'heavyCharged', 'sweep', 'finisher', 'wave', 'boost'];
 /** The weapon light of a friend's gun: the viewmodel's own beam (viewmodels/rig.ts TORCH_BEAM). */
 export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30, cone: 0.4, soft: 0.6 } as const;
+/** A friend's Headlamp brain chip: wide head-mounted headlight flood regardless of weapon in hand. */
+export const FRIEND_HEADLAMP = { color: 0xfff6e6, candela: 185, decay: 1, range: 48, cone: 0.9, soft: 0.8 } as const;
 
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
@@ -452,6 +454,8 @@ export class Watcher {
   private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false, guard: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
   torch: THREE.SpotLight | null = null;
+  /** True while this teammate has their Headlamp brain chip switched on (overrides/widens `torch` from the brow). */
+  headlamp = false;
   /** A hand-cycled gun's shell, still in the chamber: seconds until the pump throws it, and its kind. */
   private casingIn = 0;
   private casingKind: NonNullable<WeaponDef['casing']> = 'shotgun';
@@ -1080,16 +1084,30 @@ export class Watcher {
   private inhaleOwed = 0;
   private hum: LoopHandle | null = null;
 
-  /** Their weapon light: on while the gun in their hands has one fitted, from its muzzle down their aim. */
+  /** Their weapon light or Headlamp: Headlamp casts a wide flood from their brow regardless of weapon in hand. */
   private light(): void {
     const t = this.torch;
     if (!t) return;
-    const on = this.mods.has(`${this.weapon}Light` as ModId);
+    const lamp = this.headlamp;
+    const on = lamp || this.mods.has(`${this.weapon}Light` as ModId);
     if (on && t.intensity === 0) WATCHED.lights++;
-    t.intensity = on ? FRIEND_TORCH.candela : 0;
-    if (!on) return;
+    if (!on) {
+      t.intensity = 0;
+      return;
+    }
+    const spec = lamp ? FRIEND_HEADLAMP : FRIEND_TORCH;
+    t.color.setHex(spec.color);
+    t.distance = spec.range;
+    t.angle = spec.cone;
+    t.penumbra = spec.soft;
+    t.intensity = spec.candela;
     const s = this.shooter;
-    s.muzzle(t.position);
+    if (lamp) {
+      t.position.copy(s.eye);
+      t.position.y += 0.06;
+    } else {
+      s.muzzle(t.position);
+    }
     t.target.position.copy(s.eye).addScaledVector(s.forward, 20);
     t.updateMatrixWorld();
     t.target.updateMatrixWorld();
@@ -1239,6 +1257,7 @@ export class Watcher {
     this.bladeHum = null;
     if (this.torch) this.torch.intensity = 0;
     this.torch = null;
+    this.headlamp = false;
   }
 }
 

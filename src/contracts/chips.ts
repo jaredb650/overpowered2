@@ -21,7 +21,7 @@ import type { ScrambleChip } from './scramble';
 import type { PhaseChip } from './chipsTactical';
 
 export type ChipId =
-  | 'sonar' | 'thermal' | 'tag' | 'focus' | 'kata'
+  | 'sonar' | 'headlamp' | 'thermal' | 'tag' | 'focus' | 'kata'
   | 'scramble' | 'decoy' | 'bloodhound' | 'cookOff' | 'dread'
   | 'strafingRun' | 'phase' | 'bulwark' | 'blink' | 'uplink';
 
@@ -103,6 +103,13 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
     recharge: '−1.5 s per kill on a revealed enemy',
     does: 'Tap: sweeps the whole site through walls for 4 s with dead-or-alive readout — cyan standing, RED ragdolled alive/rising, GREY dead corpses. 8 s CD (3 s if ≤3 left).',
     lore: 'Issued. A tap on the helmet and the whole site answers, sorted into standing, pretending, and paperwork.',
+  },
+  headlamp: {
+    id: 'headlamp', name: 'Headlamp', maker: 'vernier', price: 350, wave: 0, color: '#fff0c8',
+    cooldown: 0, duration: 0,
+    recharge: '',
+    does: 'Tap: toggles wide twin-beam headlights on or off (starts on when fitted). Lights up everything in front of you regardless of the weapon in hand, with no cooldown.',
+    lore: 'Twin wide-angle floods wired straight into the cranial socket. Leaves both hands free and turns every dark corridor into an inspection.',
   },
   thermal: {
     id: 'thermal', name: 'Thermal', maker: 'vernier', price: 1900, wave: 5, color: '#ff5a36',
@@ -205,7 +212,7 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
 };
 
 export const CHIP_ORDER: readonly ChipId[] = [
-  'sonar', 'tag', 'decoy', 'bloodhound', 'uplink', 'bulwark', 'dread',
+  'sonar', 'headlamp', 'tag', 'decoy', 'bloodhound', 'uplink', 'bulwark', 'dread',
   'blink', 'scramble', 'thermal', 'cookOff', 'focus', 'phase', 'strafingRun', 'kata',
 ];
 
@@ -356,6 +363,8 @@ declare module '../core/contracts' {
     'chip:used': { id: ChipId };
     /** Emitted when play-based recharge trims a chip's cooldown or adds meter. */
     'chip:charged': { id: ChipId; amount: number };
+    /** Emitted whenever the Headlamp brain chip turns on or off (co-op widens teammate torch). */
+    'headlamp:tap': { on: boolean };
   }
 }
 
@@ -365,6 +374,9 @@ export class Chips {
   index = 0;
   /** True while the redesigned Thermal Vision chip is toggled on (continuous through-wall outlines + brackets). */
   thermal = false;
+  /** True while the Headlamp brain chip is switched on (wide twin-beam headlights, starts on when fitted). */
+  headlamp = false;
+  private headlampFitted = false;
   focus = false;
   /** Focus meter 0..1. */
   meter = 1;
@@ -406,8 +418,22 @@ export class Chips {
   constructor(private readonly ctx: Ctx, readonly sonar: Sonar, rack = new ChipRack()) {
     this.rack = rack;
     this.initCharges();
+    this.rack.onChange(() => this.syncHeadlampFit());
+    this.syncHeadlampFit();
     ctx.events.on('player:died', () => this.drop());
     this.wirePlayRecharge();
+  }
+
+  /** Fitting the Headlamp switches it on straight away; taking it out turns it off. */
+  private syncHeadlampFit(): void {
+    const fitted = this.rack.fitted.includes('headlamp');
+    if (fitted && !this.headlampFitted) {
+      this.headlampFitted = true;
+      if (this.ctx.player.alive) this.setHeadlamp(true, true);
+    } else if (!fitted && this.headlampFitted) {
+      this.headlampFitted = false;
+      this.setHeadlamp(false, true);
+    }
   }
 
   private initCharges(): void {
@@ -449,7 +475,7 @@ export class Chips {
   /** Trims cooldown (seconds) or adds meter for a fitted chip via play-based recharge. */
   chargeChip(id: ChipId, seconds: number, meterShare = 0): void {
     if (!this.rack.fitted.includes(id)) return;
-    if (id === 'thermal') return;
+    if (id === 'thermal' || id === 'headlamp') return;
     let changed = false;
     if (id === 'sonar') {
       if (this.sonar.trimCooldown(seconds)) changed = true;
@@ -491,7 +517,7 @@ export class Chips {
   /** Adds a fractional charge (0..1 of full cooldown/meter) to every fitted chip (Uplink / Squad Leader). */
   chargeAllFitted(fraction: number): void {
     for (const id of this.rack.fitted) {
-      if (id === 'thermal') continue;
+      if (id === 'thermal' || id === 'headlamp') continue;
       const cd = CHIPS[id].cooldown;
       if (id === 'focus') this.chargeChip('focus', 0, fraction);
       else this.chargeChip(id, Math.max(1, cd * fraction));
@@ -525,7 +551,7 @@ export class Chips {
   /** Cooldown remaining (seconds) for `id`. */
   cooldownOf(id: ChipId): number {
     if (id === 'sonar') return this.sonar.wait;
-    if (id === 'thermal') return 0;
+    if (id === 'thermal' || id === 'headlamp') return 0;
     if (id === 'kata') return this.kataWait;
     return this.cooldowns.get(id) ?? 0;
   }
@@ -534,6 +560,7 @@ export class Chips {
   activeOf(id: ChipId): number {
     if (id === 'sonar') return this.sonar.live;
     if (id === 'thermal') return this.thermal ? 1 : 0;
+    if (id === 'headlamp') return this.headlamp ? 1 : 0;
     if (id === 'focus') return this.focus ? this.meter * FOCUS.seconds : 0;
     const h = this.handlers.get(id);
     if (h?.activeRemaining !== undefined) return h.activeRemaining;
@@ -554,6 +581,20 @@ export class Chips {
     if (on) events.emit('chip:used', { id: 'thermal' });
   }
 
+  /** Toggles the Headlamp brain chip's wide twin-beam headlights on or off (works with any weapon out, no cooldown). */
+  setHeadlamp(on: boolean, silent = false): void {
+    const { audio, events, player } = this.ctx;
+    if (on === this.headlamp) return;
+    if (on && !player.alive) {
+      if (!silent) audio.play('ui_error');
+      return;
+    }
+    this.headlamp = on;
+    if (!silent) audio.play('ui_toggle');
+    events.emit('headlamp:tap', { on });
+    if (on && !silent) events.emit('chip:used', { id: 'headlamp' });
+  }
+
   /** Triggers the given chip as if the player tapped T while holding it. */
   activateChip(id: ChipId): boolean {
     if (!this.ctx.player.alive) {
@@ -563,6 +604,10 @@ export class Chips {
     if (id === 'thermal') {
       this.setThermal(!this.thermal);
       return this.thermal;
+    }
+    if (id === 'headlamp') {
+      this.setHeadlamp(!this.headlamp);
+      return this.headlamp;
     }
     if (id === 'focus') {
       this.setFocus(!this.focus);
@@ -614,6 +659,7 @@ export class Chips {
 
     // Stop any running chip that the shop took out.
     if (this.thermal && !this.rack.fitted.includes('thermal')) this.setThermal(false);
+    if (this.headlamp && !this.rack.fitted.includes('headlamp')) this.setHeadlamp(false, true);
     if (this.focus && !this.rack.fitted.includes('focus')) this.setFocus(false);
     for (let i = 0; i < this.handlerIds.length; i++) {
       const id = this.handlerIds[i]!;
@@ -650,6 +696,7 @@ export class Chips {
     if (tap) {
       if (cur === null) this.ctx.audio.play('ui_error');
       else if (cur === 'thermal') this.setThermal(!this.thermal);
+      else if (cur === 'headlamp') this.setHeadlamp(!this.headlamp);
       else if (cur === 'focus') this.setFocus(!this.focus);
       else if (cur !== 'sonar' && cur !== 'kata') this.activateChip(cur);
     }
@@ -879,6 +926,10 @@ export class Chips {
       b.lit = this.thermal;
       b.text = this.thermal ? 'ON' : '';
       b.fill = this.thermal ? 1 : 0;
+    } else if (cur === 'headlamp') {
+      b.lit = this.headlamp;
+      b.text = this.headlamp ? 'ON' : '';
+      b.fill = this.headlamp ? 1 : 0;
     } else if (cur === 'focus') {
       b.lit = this.focus || this.meter >= FOCUS.start;
       b.text = `${Math.floor(this.meter * 100)}`;
@@ -916,6 +967,7 @@ export class Chips {
   private drop(): void {
     this.kataCharge = -1;
     this.setThermal(false);
+    this.setHeadlamp(false, true);
     this.setFocus(false);
     this.actives.clear();
     for (const h of this.handlers.values()) h.drop?.();
@@ -925,6 +977,8 @@ export class Chips {
     this.rack.reset();
     this.index = 0;
     this.thermal = false;
+    this.headlamp = false;
+    this.headlampFitted = false;
     if (this.focus) this.ctx.time.popScale('focus');
     this.focus = false;
     this.meter = 1;

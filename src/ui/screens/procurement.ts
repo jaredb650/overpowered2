@@ -972,7 +972,7 @@ export class ProcurementScreen implements Screen {
       c.name.set(d.name);
       c.role.set(`Brain chip, key ${key}. Tap to fire active chip, hold to switch.${d.maker ? ` Made by ${MAKERS[d.maker].name}.` : ''}`);
       const rows: HTMLElement[] = [line('Does', d.does)];
-      const timing = chip === 'thermal'
+      const timing = chip === 'thermal' || chip === 'headlamp'
         ? 'Toggle on / off (no cooldown)'
         : chip === 'focus'
           ? `${d.duration} s meter · 18 s refill`
