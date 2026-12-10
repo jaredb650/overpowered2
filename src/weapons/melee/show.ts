@@ -49,7 +49,8 @@ export class MeleeShow {
    */
   deflect(at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean, ricochet = false): void {
     const { audio } = this.ctx;
-    const sound = parry ? 'katana_deflect_parry' : 'katana_deflect_block';
+    const claymore = this.ctx.weapons?.current === 'greatsword';
+    const sound = claymore ? 'claymore_parry' : parry ? 'katana_deflect_parry' : 'katana_deflect_block';
     deflectFx(this.ctx, at, incoming, parry, !ricochet);
     audio.play(sound, { pitchJitter: 0.05 });
     this.tell('deflect', at, incoming, null, parry ? 1 : 0, ricochet ? 1 : 0, sound);

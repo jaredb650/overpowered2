@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { SWORD } from '../data';
-import { ENERGY } from './data';
+import { CLAYMORE, ENERGY } from './data';
 
 export const CUT = {
   /** Metres ahead of the eye, along the view. */
@@ -69,8 +69,8 @@ export function cutPoint(
  * `forward`: the energy blade's is wider. Melee.guard asks this on the guarding player's own screen; the co-op host asks it
  * of a teammate's pose, to end the shot it sends at their cut point (net/world/enemyFire.ts).
  */
-export function guardCovers(incoming: THREE.Vector3, forward: THREE.Vector3, energy: boolean): boolean {
-  return -incoming.dot(forward) >= (energy ? ENERGY.cone : SWORD.windup.cone);
+export function guardCovers(incoming: THREE.Vector3, forward: THREE.Vector3, energy: boolean, claymore = false): boolean {
+  return -incoming.dot(forward) >= (energy ? ENERGY.cone : claymore ? CLAYMORE.guardCone : SWORD.windup.cone);
 }
 
 /**

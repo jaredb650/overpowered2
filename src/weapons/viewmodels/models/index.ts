@@ -31,6 +31,7 @@ import { shovelDef } from './shovel';
 import { smgDefs } from './smg';
 import { stakegunDef } from './stakegun';
 import { swordDef } from './sword';
+import { greatswordDef } from './greatsword';
 import { thresherDef } from './thresher';
 import { trommelDef } from './trommel';
 import { ultramagDef } from './ultramag';
@@ -57,7 +58,7 @@ export interface OffhandSet {
 export function buildDefs(kit: Kit): Record<string, ViewDef> {
   const smg = smgDefs(kit);
   return {
-    smg: smg.right, smgLeft: smg.left, shotgun: shotgunDef(kit), rocket: rocketDef(kit), autocannon: autocannonDef(kit), sword: swordDef(kit),
+    smg: smg.right, smgLeft: smg.left, shotgun: shotgunDef(kit), rocket: rocketDef(kit), autocannon: autocannonDef(kit), sword: swordDef(kit), greatsword: greatswordDef(kit),
     judge: judgeDef(kit), lance: lanceDef(kit), autoclave: autoclaveDef(kit), kiln: kilnDef(kit), stakegun: stakegunDef(kit), gaff: gaffDef(kit),
     // Key 8: the Trommel wears the `buzzsaw` id. `?slot8=old` brings the Buzzsaw's own model back with its numbers.
     buzzsaw: SLOT8_OLD ? buzzsawDef(kit) : trommelDef(kit), piledriver: piledriverDef(kit), metalstorm: metalstormDef(kit),

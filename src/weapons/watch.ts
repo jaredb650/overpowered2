@@ -89,6 +89,10 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
     sees: 'the swing on their body and the slash at their blade, heard as they hear it; the guard held up before their face; each '
       + 'shot it cuts: sparks, the two halves and the ring of steel at the cut; the energy blade glows and hums',
   },
+  greatsword: {
+    kind: 'melee',
+    sees: 'the wide two-handed claymore swing and heavy slash arc on their body, heard as they hear it; the heavy guard held up; deflected shots spark and clang; bisecting kills chop targets apart immediately on contact',
+  },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   crowbar: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   shovel: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -1051,7 +1055,7 @@ export class Watcher {
       if (!was.guard) {
         WATCHED.guards++;
         s.muzzle(this.muzzleAt);
-        this.say('katana_guard_raise', REPORT, 1, 0, 0.04);
+        this.say(this.weapon === 'greatsword' ? 'claymore_guard_raise' : 'katana_guard_raise', REPORT, 1, 0, 0.04);
       }
     }
     was.stim = now.stim;

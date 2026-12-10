@@ -70,6 +70,9 @@ const WEAPON_PATHS: Record<WeaponId, string> = {
     'M21 2H47V7H21Z M30 7H35V10H30Z M34 22H47V31H34Z M19 22H28L25 30H17Z',
   sword:
     'M27 13H85L95 16L85 19H27Z M22 5H27V27H22Z M6 14H22V18H6Z M1 11H6V21H1Z',
+  // Highland Claymore: broad straight double-edged blade, forward-angled V crossguard with quatrefoil tips, long two-handed grip, heavy wheel pommel.
+  greatsword:
+    'M27 11.5H83L95 16L83 20.5H27Z M23 10H27V22H23Z M24 10L33 3L36 5L27 12Z M24 22L33 29L36 27L27 20Z M6 14H23V18H6Z M1 12H6V20H1Z',
   // A short clip point on a slab grip with a guard.
   knife:
     'M40 13H70L84 16L70 19H40Z M36 9H40V23H36Z M14 13H36V19H14Z M10 12H14V20H10Z',

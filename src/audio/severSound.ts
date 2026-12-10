@@ -18,12 +18,25 @@ export function isKatanaExecution(source: string): boolean {
   return source.startsWith('execute_katana');
 }
 
+/** A cut by the claymore greatsword: any of its moves (`greatsword`, `greatsword_heavy` ...), excluding deflected/parried shots. */
+export function isClaymoreSource(source: string): boolean {
+  return source === 'greatsword' || (source.startsWith('greatsword_') && source !== 'greatsword_deflect' && source !== 'greatsword_ricochet' && source !== 'greatsword_parry');
+}
+
+/** True when a bisecting slash should chop the target apart immediately on contact with no delayed hold/slide. */
+export function isInstantChopSlice(damage: Pick<DamageInfo, 'source' | 'sliceOpts'>): boolean {
+  return damage.sliceOpts?.instant === true || isClaymoreSource(damage.source);
+}
+
 /**
  * The sound of `region` coming off by `damage`, or null when it is silent. The katana's edge takes it clean, its own chop
  * through the joint or through the neck; the energy blade's cut is cauterized and already heard as its sear (Melee).
- * Anything else rips.
+ * The claymore hacks it off with a heavy cleaver chop. Anything else rips.
  */
 export function severSound(region: GoreRegion | string, damage: Pick<DamageInfo, 'type' | 'source' | 'vaporize'>): string | null {
+  if (damage.type === 'slash' && isClaymoreSource(damage.source)) {
+    return 'claymore_chop_bisect';
+  }
   const katana = damage.type === 'slash' && isKatanaSource(damage.source);
   if (!katana) return 'limb_rip';
   if (damage.vaporize) return null;

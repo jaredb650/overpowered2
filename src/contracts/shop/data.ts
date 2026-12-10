@@ -239,6 +239,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 250, wave: 0,
     lore: 'Issued because the blade, unlike the ammunition, is not billed. It stops bullets, which the Council regards as a perk rather than a benefit.',
   },
+  greatsword: {
+    price: 900, wave: 4,
+    lore: 'A five-foot highland claymore issued for corridors where surgical precision is an administrative delay. Swings wide, cleaves straight through plate, and separates occupants on contact without ceremony.',
+  },
   shear: {
     price: 1150, wave: 5,
     lore: 'A delayed-blowback hyperburst rifle with a canted magazine and a pulley inside the receiver. Two rounds leave at eighteen hundred a minute before the recoil arrives; Procurement has classified the second round as complimentary.',

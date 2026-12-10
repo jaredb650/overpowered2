@@ -1442,7 +1442,7 @@ export class Combat implements CombatSystem {
     fromOrigin?: THREE.Vector3 | null,
   ): void {
     const c = this.ctx;
-    if (c.weapons?.current === 'sword') {
+    if (c.weapons?.current === 'sword' || c.weapons?.current === 'greatsword') {
       const isParry = guard === 'parry';
       const ricochet = !isParry && rollBlockRicochet();
       const cut = this.katanaDeflectVisual(point, incoming, guard, ricochet, this.cutAt)!;
@@ -1479,12 +1479,12 @@ export class Combat implements CombatSystem {
   }
 
   /**
-   * Where the katana's guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
-   * took it was not the katana (the riot shield stops a shot where it is).
+   * Where the katana/claymore guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
+   * took it was not a sword (the riot shield stops a shot where it is).
    */
   private guardCut(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
     const c = this.ctx;
-    if (c.weapons?.current !== 'sword') return null;
+    if (c.weapons?.current !== 'sword' && c.weapons?.current !== 'greatsword') return null;
     return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 

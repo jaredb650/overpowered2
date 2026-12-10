@@ -20,10 +20,11 @@ export const SLOT_ORDER: readonly number[] = WEAPON_ORDER.reduce<number[]>((out,
 }, []);
 
 /**
- * Key 5 is the katana alone (owner, 2026-11-15): the Shiv, Prybar, Spade and Cosh are off keys, loadouts, pickups and the
- * lab. Their rows and code stay; `?melee=four` puts them back beside it.
+ * The Shiv, Prybar, Spade and Cosh stay off keys, loadouts, pickups and the lab unless `?melee=four` is set.
+ * The Claymore (`greatsword`) is always in play on key 5 beside the katana.
  */
 export const MELEE_FOUR_ON = typeof location !== 'undefined' && new URLSearchParams(location.search).get('melee') === 'four';
+const MELEE_FOUR: ReadonlySet<WeaponId> = new Set(['knife', 'crowbar', 'shovel', 'baton']);
 
 /** A weapon the game can hand out: on a number key. False for the melee four while they are off. */
 export function inPlay(id: WeaponId): boolean {
@@ -32,7 +33,7 @@ export function inPlay(id: WeaponId): boolean {
 
 const BY_SLOT = new Map<number, readonly WeaponId[]>();
 for (const slot of SLOT_ORDER) {
-  const all = WEAPON_ORDER.filter(id => WEAPONS[id].slot === slot && (MELEE_FOUR_ON || WEAPONS[id].base !== 'sword'));
+  const all = WEAPON_ORDER.filter(id => WEAPONS[id].slot === slot && (MELEE_FOUR_ON || !MELEE_FOUR.has(id)));
   BY_SLOT.set(slot, FAMILIES_ON ? all : all.slice(0, 1));
 }
 // `?slot8=old`: key 8 is the Buzzsaw alone, as it was, even where the lab's arsenal hands out every gun.

@@ -129,7 +129,12 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: BLADE_OLD
       ? `Hold left click for a three-swing chain that lunges up to ${SWORD.lunge.range} m`
       : `Hold left click for a three-swing chain that reaches about ${swordReach()} m. Running at someone, it dashes up to ${KATANA.dash.range} m`,
-    note: `Right click stabs, further than a slash; in a chain it dashes at someone just out of reach. Hold it to block bullets. Combos: slash slash stab CLEAVE, slash slash slash stab TORNADO, stab stab slash FLYING SLASH, slash stab stab FLURRY.${MELEE_FOUR_ON ? ' Press 5 again for the other blades and clubs.' : ''}`,
+    note: `Right click stabs, further than a slash; in a chain it dashes at someone just out of reach. Hold it to block bullets. Combos: slash slash stab CLEAVE, slash slash slash stab TORNADO, stab stab slash FLYING SLASH, slash stab stab FLURRY. Press 5 again for the Claymore${MELEE_FOUR_ON ? ' and the other blades and clubs' : ''}.`,
+  },
+  greatsword: {
+    name: 'Claymore', key: '5',
+    role: 'Giant two-handed greatsword: slower, wider chopping arcs, heavy armour-cleaving damage, and instant bisection on contact',
+    note: 'Tap left click for a 3-chop chain (S + tap to lunge-thrust). Hold left click to charge a directional heavy chop. Tap right click to parry or hold to raise a heavy guard. Combos: slash slash stab CLEAVE, slash slash slash stab WHIRLWIND, stab stab slash CLEAVE WAVE, slash stab stab IMPALE RUSH.',
   },
   knife: {
     name: 'Shiv', key: '5',
@@ -437,6 +442,8 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
   sentry: 'AA Sentry', chain_storm: 'Chain Storm', chain_reaction: 'Chain Reaction', skyfall: 'Skyfall', slam: 'Ground slam',
   grenade: 'Frag', sword_finisher: 'Sword finisher', sword_deflect: 'Deflected shot', sword_ricochet: 'Ricocheted shot', sword_parry: 'Parried shot', drop_pod: 'Drop pod',
   sword_stab: 'Sword stab', sword_heavy: 'Heavy slash', sword_cleave: 'Cleave', sword_tornado: 'Tornado', sword_wave: 'Flying slash', sword_flurry: 'Flurry',
+  greatsword_stab: 'Claymore thrust', greatsword_heavy: 'Claymore chop', greatsword_cleave: 'Executioner cleave', greatsword_tornado: 'Whirlwind', greatsword_wave: 'Cleave wave', greatsword_flurry: 'Impale rush',
+  greatsword_deflect: 'Deflected shot', greatsword_ricochet: 'Ricocheted shot', greatsword_parry: 'Parried shot',
   barrel: 'Barrel', tank: 'Tank', lava: 'Lava', crusher: 'Crusher', electric: 'Electric floor',
   carrier_destroyed: 'USS Sovereign Sunk', enemy_aam: 'Bandit Air-to-Air Missile', enemy_jet_gun: 'Bandit Cannon',
   carrier_ciws: 'Carrier CIWS', carrier_sam: 'Carrier SeaRAM SAM',

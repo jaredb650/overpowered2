@@ -98,6 +98,13 @@ The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/gu
 set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
 tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to
 mono, normalised and encoded to 44.1 kHz MP3 at 160 kbit/s.
+
+The Claymore greatsword sound set (2026-12-10) in `public/audio/sfx/claymore`: `claymore_flesh_hit.mp3` and `claymore_chop_bisect.mp3`
+are the owner's own supplied files, trimmed, mixed down to mono, and encoded to 44.1 kHz MP3 at 192 kbit/s; the remaining nine cues
+(`claymore_draw.mp3`, `claymore_swing_light.mp3`, `claymore_swing_heavy.mp3`, `claymore_thrust.mp3`, `claymore_cleave_land.mp3`,
+`claymore_hit_armor.mp3`, `claymore_hit_wall.mp3`, `claymore_guard_raise.mp3`, `claymore_parry.mp3`) were generated via ElevenLabs
+Sound Generation v2 under the owner's account, curated by audition, mixed down to mono, and encoded to 44.1 kHz MP3 at 160 kbit/s.
+
 `grenade_clink_1.mp3`, `grenade_clink_2.mp3` and `grenade_punt.mp3` (grenade surface/shield bounce clinks and player grenade/flashbang
 punt and deflect impact; 2026-12-10, the owner's `metal_ball_bounce_off_cocnrete__2_.mp3`, `metal_ball_bounce_off_cocnrete__3_.mp3`
 and `grenadePuntedOrDeflectedEtc.mp3`) in `public/audio/sfx` are owner-supplied sounds, folded to mono, normalised to ~-1 dBFS peak

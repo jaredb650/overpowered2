@@ -17,7 +17,7 @@ import { boneRay, rayBones } from './raycast';
 import type { RigInfo } from './rigInfo';
 import type { DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { isKatanaSource } from '../audio/severSound';
+import { isClaymoreSource, isKatanaSource } from '../audio/severSound';
 
 export const GASH = {
   /** Metres between the rays that find the line. */
@@ -56,13 +56,13 @@ const BLADE_SOAK = { soak: GASH.soak, soakMost: GASH.soakMost } as const;
  * a katana leaves cuts and thin streaks, not a coat of blood over his chest).
  */
 export function bladeSoak(source: string): { readonly soak: number; readonly soakMost: number } | undefined {
-  return isKatanaSource(source) ? BLADE_SOAK : undefined;
+  return isKatanaSource(source) || isClaymoreSource(source) ? BLADE_SOAK : undefined;
 }
 
-/** A hit the gash is drawn for: a katana's edge (not its thrust) with the plane its swing cut on. */
+/** A hit the gash is drawn for: a katana or claymore edge (not its thrust) with the plane its swing cut on. */
 export function bladeGashes(d: Pick<DamageInfo, 'type' | 'source' | 'slicePlaneNormal'>): boolean {
-  return DevFlags.bladeGash && d.type === 'slash' && !!d.slicePlaneNormal && isKatanaSource(d.source)
-    && d.source !== 'sword_stab' && d.source !== 'sword_flurry';
+  return DevFlags.bladeGash && d.type === 'slash' && !!d.slicePlaneNormal && (isKatanaSource(d.source) || isClaymoreSource(d.source))
+    && d.source !== 'sword_stab' && d.source !== 'sword_flurry' && d.source !== 'greatsword_stab' && d.source !== 'greatsword_flurry';
 }
 
 export interface GashLine {

@@ -1334,7 +1334,7 @@ export class Projectiles {
       }
       const guard = inVehicle ? 'none' : this.combat.guard(dir, p.damage, { armorPiercing: p.armorPiercing, explosive: p.explosive });
       if (guard !== 'none') {
-        if (p.explosive && c.weapons?.current === 'sword') {
+        if (p.explosive && (c.weapons?.current === 'sword' || c.weapons?.current === 'greatsword')) {
           this.deflectExplosive(p, dir, guard);
         } else {
           this.combat.deflected(p.position, dir, p.damage, guard, p.shooter, p.spawnOrigin);
@@ -1359,12 +1359,14 @@ export class Projectiles {
 
   /**
    * Immediately parries every in-flight enemy projectile that would reach the player within `seconds` inside the
-   * katana guard cone with clear world line of sight. Returns the number of projectiles parried.
+   * katana/claymore guard cone with clear world line of sight. Returns the number of projectiles parried.
    */
   parryLookahead(seconds: number, energy: boolean): number {
     const c = this.ctx;
     const player = c.player;
-    if (seconds <= 0 || !player.alive || c.weapons?.current !== 'sword' || c.weapons.katanaDrawn === false) return 0;
+    const cur = c.weapons?.current;
+    const claymore = cur === 'greatsword';
+    if (seconds <= 0 || !player.alive || (cur !== 'sword' && !claymore) || (!claymore && c.weapons?.katanaDrawn === false)) return 0;
     if (player.parked && player.interceptor !== null) return 0;
 
     const list = this.lookaheadList;
@@ -1397,7 +1399,7 @@ export class Projectiles {
         if (wall) segLen = wall.distance;
         this.lookB.copy(this.lookA).addScaledVector(this.lookDir, segLen);
         const hit = closestSegmentPoints(this.lookA, this.lookB, player.position, player.eye);
-        if (hit.dist2 < hitR2 && guardCovers(this.lookDir, player.forward, energy)) {
+        if (hit.dist2 < hitR2 && guardCovers(this.lookDir, player.forward, energy, claymore)) {
           list.push(p);
           break;
         }
@@ -1613,11 +1615,12 @@ export class Projectiles {
     const remotes = c.coop?.hosting ? c.coop.remotes : undefined;
     if (remotes && remotes.size > 0) {
       for (const [id, remote] of remotes) {
-        if (!remote.guardUp || remote.watcher.holding !== 'sword') continue;
+        const rClaymore = remote.watcher.holding === 'greatsword';
+        if (!remote.guardUp || (remote.watcher.holding !== 'sword' && !rClaymore)) continue;
         const pos = remote.char.root.position;
         const hit = closestSegmentPoints(p.position, end, pos, remote.eye);
         if (hit.dist2 >= hitR2) continue;
-        if (!guardCovers(dir, remote.forward, remote.watcher.has('swordEnergy'))) continue;
+        if (!guardCovers(dir, remote.forward, !rClaymore && remote.watcher.has('swordEnergy'), rClaymore)) continue;
         p.position.lerp(end, hit.s);
         cutPoint(p.position, dir, remote.eye, remote.forward, this.remoteDeflectCut);
         this.remoteDeflectFwd.copy(remote.forward);
@@ -1628,7 +1631,8 @@ export class Projectiles {
     }
 
     const player = c.player;
-    if (!player.alive || c.weapons?.current !== 'sword' || (player.parked && player.interceptor !== null)) return false;
+    const cur = c.weapons?.current;
+    if (!player.alive || (cur !== 'sword' && cur !== 'greatsword') || (player.parked && player.interceptor !== null)) return false;
     const hit = closestSegmentPoints(p.position, end, player.position, player.eye);
     if (hit.dist2 >= hitR2) return false;
     const guard = this.combat.guard(dir, p.blastDamage || p.damage, { armorPiercing: p.armorPiercing, explosive: true });

@@ -75,7 +75,7 @@ import { BreakGore } from './breaks';
 import { HeadCanyonField } from './headCanyon';
 import { ChestHoleGore } from './chestHole';
 import type { CutPlane } from './sliced';
-import { isKatanaExecution, isKatanaSource } from '../audio/severSound';
+import { isClaymoreSource, isKatanaExecution, isKatanaSource } from '../audio/severSound';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -4908,17 +4908,20 @@ export class Gore implements GoreSystem {
       // The katana's own cut through (Melee leaves a slicing kill's sound to this, so every screen hears it as the body
       // parts); its energy blade's is the hiss below. Anything else that slices keeps the old blade sound.
       const katana = isKatanaSource(damage.source);
+      const claymore = isClaymoreSource(damage.source);
       const exempt = damage.flurrySlice ? true : undefined;
       const jitter = damage.flurrySlice ? 0 : 0.04;
       // A katana execution plays its own cut (its scene, the katana's set): no blade sound here over it.
-      if (!katana) {
+      if (claymore) {
+        this.ctx.audio.play('claymore_chop_bisect', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
+      } else if (!katana) {
         if (!isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       }
       // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
       else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
       if (damage.vaporize) this.ctx.audio.play('lance_vaporize', { position: point, pitchJitter: damage.flurrySlice ? 0 : 0.08, unaffectedByTime: exempt });
-      else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: 0.8, pitchJitter: damage.flurrySlice ? 0 : undefined, unaffectedByTime: exempt });
+      else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: claymore ? 1.0 : 0.8, pitchJitter: damage.flurrySlice ? 0 : undefined, unaffectedByTime: exempt });
     }
     if (body) this.dropBody(body);
     char.release();

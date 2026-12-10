@@ -673,7 +673,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   get katanaSlashIndicator(): KatanaSlashIndicator | null {
-    return this.current === 'sword' ? this.sword.slashAim : null;
+    return this.current === 'sword' || this.current === 'greatsword' ? this.sword.slashAim : null;
   }
 
   /** Katana Iaido sheath state machine (read by window.__op2.katanaIai for dev/test inspection). */

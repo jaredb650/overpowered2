@@ -31,7 +31,7 @@ import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
 import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
-import { isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
+import { isClaymoreSource, isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -592,9 +592,9 @@ const _negDir = new THREE.Vector3();
 const _guestBones: number[] = [];
 const _cutBones: number[] = [];
 
-/** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
+/** A katana or claymore kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
 function routesKatana(e: Enemy, d: DamageInfo): boolean {
-  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !d.flurrySlice && !e.def.machine && !e.boss
+  return d.type === 'slash' && (isKatanaSource(d.source) || isClaymoreSource(d.source)) && !d.vaporize && !d.sliceOpts && !d.flurrySlice && !e.def.machine && !e.boss
     && routesCuts(e.char.rig);
 }
 /** Whether a katana cut's plane touches the plate where it sits (no rim trimmed off: any touch is a meeting). */

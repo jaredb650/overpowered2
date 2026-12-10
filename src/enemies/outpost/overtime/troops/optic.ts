@@ -704,6 +704,7 @@ const WEAPON_PHRASES: Readonly<Record<WeaponId, string>> = {
   furrow: 'the service rifle',
   autocannon: 'the autocannon',
   sword: 'the sword',
+  greatsword: 'the greatsword',
   knife: 'a knife',
   crowbar: 'a crowbar',
   shovel: 'a shovel',

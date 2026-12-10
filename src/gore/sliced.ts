@@ -29,6 +29,7 @@ import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type P
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { SliceSeamBleed, type SliceBloodGroup } from './sliceSeamBleed';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
+import { isInstantChopSlice } from '../audio/severSound';
 
 const HB = HumanoidBone;
 
@@ -311,7 +312,7 @@ export interface CutPlane { readonly point: THREE.Vector3; readonly normal: THRE
  * hold (a many-plane cut's pieces, whose releases are staggered past the hold). `seam: false`: an energy-cut piece burns
  * with no glowing seam (a peel's base, whose cut is the hidden waist).
  */
-interface Parting { hold: number; part: number; slide: number; pin?: boolean; seam?: boolean }
+interface Parting { hold: number; part: number; slide: number; pin?: boolean; seam?: boolean; instant?: boolean }
 
 /** A pooled body's life: counts up each time it is given back (`Character.epoch`). 0 for a body without one. */
 export function epochOf(char: CharacterInstance): number {
@@ -2474,8 +2475,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    * halves are as burnt, and one burnt past the soot line spills no blood.
    */
   cut(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn = 0, machine = MACHINES.has(char.archetype)): Half[] {
-    // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice never comes here.
-    if (damage.sliceOpts) return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
+    // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice (or instant chop) never comes here.
+    if (damage.sliceOpts && !damage.sliceOpts.instant) {
+      return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
+    }
     const { fx } = this.ctx;
     const flurry = damage.flurrySlice;
     const made = this.halves.length;
@@ -2585,12 +2588,16 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const bleedGroup = this.startSeamBleed(char, baseSkin, [{ point: cutPoint, normal: n }], burn, machine, damage.vaporize);
     const skin = bleedGroup?.sliceSkin ?? baseSkin;
     const baseSeed = this.spillSerial;
-    const heldParting: Parting = {
-      hold: flurry ? 1e6 : SliceTuning.holdSeconds,
-      part: SliceTuning.partSpeed,
-      slide: SliceTuning.slideSpeed,
-      pin: true,
-    };
+    const instant = !flurry && isInstantChopSlice(damage);
+    const heldParting: Parting = instant
+      ? { hold: 0, part: 0, slide: 0, pin: false, instant: true }
+      : {
+          hold: flurry ? 1e6 : SliceTuning.holdSeconds,
+          part: SliceTuning.partSpeed,
+          slide: SliceTuning.slideSpeed,
+          pin: true,
+        };
+    const aboveCount = result.above.length;
     result.above.forEach((side, i) => {
       const intGeo = interiorAbove?.[i] ?? null;
       const isUpper = aboveIsUpper && i === 0;
@@ -2616,6 +2623,137 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const charForward = new THREE.Vector3(refM[8]!, refM[9]!, refM[10]!);
     if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1);
     else charForward.normalize();
+
+    if (instant) {
+      // Claymore / instant-chop path: no delayed hold, no anime slide-apart, no temporary seam ribbon.
+      // Launch both dynamic halves immediately on frame 0 with chunky chopping force, angular tumble,
+      // arterial spray, and organ spill; hand off to full articulated ragdolls right after GoreSystem.slice
+      // finishes attaching armor plates and surface blood.
+      const now = this.ctx.time.elapsed;
+      const fxKind = sliceFxKindOf(machine, damage.vaporize, burn);
+      const cutDir = _d.copy(damage.dir);
+      if (cutDir.lengthSq() < 1e-6) cutDir.set(1, 0, 0);
+      else cutDir.normalize();
+      const forceScale = THREE.MathUtils.clamp((damage.force || 200) / 220, 0.85, 1.95);
+      const tumbleAxis = new THREE.Vector3().crossVectors(n, cutDir);
+      if (tumbleAxis.lengthSq() < 1e-4) tumbleAxis.set(1, 0, 0);
+      else tumbleAxis.normalize();
+
+      let topHalf = pieces[0]!;
+      for (let i = 1; i < pieces.length; i++) {
+        if (pieces[i]!.side.origin.y > topHalf.side.origin.y) topHalf = pieces[i]!;
+      }
+      const instantCuts = [{ point: cutPoint, normal: n }];
+      const upperSign = aboveIsUpper ? 1 : -1;
+
+      for (let i = 0; i < pieces.length; i++) {
+        const h = pieces[i]!;
+        const sign = i < aboveCount ? 1 : -1;
+        const cleavedHalf = sign === upperSign;
+        if (cleavedHalf) {
+          h.slide.copy(cutDir).multiplyScalar(3.8 * forceScale);
+          h.slide.addScaledVector(n, sign * 2.5 * forceScale);
+          h.slide.y += 1.9 * forceScale;
+          const spinRate = rand(5.5, 8.2) * forceScale;
+          h.spin.copy(tumbleAxis).multiplyScalar(spinRate);
+          h.spin.y += rand(-1.8, 1.8);
+        } else {
+          h.slide.copy(cutDir).multiplyScalar(1.0 * forceScale);
+          h.slide.addScaledVector(n, sign * 1.65 * forceScale);
+          h.slide.y += 0.35;
+          const spinRate = -rand(2.4, 4.4) * forceScale;
+          h.spin.copy(tumbleAxis).multiplyScalar(spinRate);
+          h.spin.y += rand(-1.2, 1.2);
+        }
+        h.releaseAt = 0;
+        h.markSplit(now);
+        const body = h.body!;
+        body.setLinvel(h.slide, true);
+        body.setAngvel(h.spin, true);
+        h.speed = h.slide.length();
+
+        if (wantRag && totalBoneWeight && SliceTuning.ragdoll && this.ragCount < SliceTuning.maxRagHalves) {
+          const prep = prepareRagSliceFromSnapshot(
+            snap,
+            h.side,
+            h.interior?.geometry ?? null,
+            totalBoneWeight,
+            cutPoint,
+            n,
+            h === topHalf,
+            skin,
+            baseSeed * 7 + i,
+            cavityInfo?.headCenter,
+            cavityInfo?.headRadius,
+            instantCuts,
+          );
+          h.ragPrep = prep;
+          h.anchorBone = prep?.anchorBone ?? 0;
+          if (prep) h.ragAt = now + 0.025;
+        }
+      }
+
+      // Immediate organ & gut spill on contact (no wait).
+      if (planHasSpill(spillPlan) && SliceTuning.insides && DevFlags.underSkin && pieces.length >= 2) {
+        let upper: Half | null = null;
+        let lower: Half | null = null;
+        let bestUp = -Infinity;
+        let bestLo = -Infinity;
+        for (let i = 0; i < pieces.length; i++) {
+          const h = pieces[i]!;
+          const dist = (h.side.origin.x - cutPoint.x) * n.x + (h.side.origin.y - cutPoint.y) * n.y + (h.side.origin.z - cutPoint.z) * n.z;
+          const vol = boxVolume(h.side);
+          const score = (vol * (h.ragPrep ? 6 : 1) * (h.side.hasCavity ? 3 : 1)) / (0.25 + Math.abs(dist));
+          if (dist >= 0) {
+            if (score > bestUp) { bestUp = score; upper = h; }
+          } else if (score > bestLo) {
+            bestLo = score;
+            lower = h;
+          }
+        }
+        if (!upper) upper = topHalf;
+        if (!lower) lower = pieces.find(h => h !== upper) ?? topHalf;
+        if (upper && lower && upper !== lower) {
+          this.onSpill?.({
+            plan: spillPlan,
+            upper,
+            lower,
+            point: cutPoint.clone(),
+            normal: n.clone(),
+            slide: slide.clone(),
+            charRight,
+            charForward,
+            scale,
+            headRadius,
+            burn,
+            seed: this.spillSerial++,
+          });
+        }
+      }
+
+      // Immediate heavy blood/spark eruption on contact (no delayed seam hiss).
+      fx.sliceLinePuff?.(segments, cutDir, n, fxKind);
+      fx.sliceSeamSpray?.(segments, n, fxKind, 1.35);
+      const at = _o.copy(cutPoint);
+      if (machine) {
+        fx.sparks(at, n, 18, 0xffd080);
+        fx.sparks(at, _v2.copy(n).negate(), 18, 0xffd080);
+        this.ctx.audio?.play('impact_armor', { position: at, volume: 0.95, pitch: 0.78 });
+      } else if (burn >= FireTuning.sootFrom && !damage.vaporize) {
+        fx.embers(at, 6, 0.35);
+      } else if (damage.vaporize) {
+        fx.sparks(at, n, 14, 0xffb060);
+        fx.sparks(at, _v2.copy(n).negate(), 14, 0xffb060);
+        this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
+      } else {
+        this.blood.fan(at, cutDir, 1.45);
+        this.blood.castOff(at, cutDir, 1.2 + Math.random() * 0.6);
+        this.blood.splatterAlong(at, cutDir, 7, 8.5, 0.65);
+        this.blood.spray(at, cutDir, 10, 9.5, 0.65, 0.14);
+      }
+      this.enforce();
+      return pieces;
+    }
 
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -3410,8 +3548,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   ): Half {
     const { R, world } = this.ctx.physics;
     const useLining = !machine && Boolean(side.hasLining || side.hasCavity);
-    const hold = parting ? parting.hold : SliceTuning.holdSeconds;
-    const still = parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6;
+    const instant = parting?.instant === true;
+    const hold = instant ? 0 : parting ? parting.hold : SliceTuning.holdSeconds;
+    const still = !instant && (parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6);
     const now = this.ctx.time.elapsed;
     const splitAt = hold > 0 ? now + hold : now;
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
@@ -3421,15 +3560,19 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const mesh = burn ? new THREE.Mesh(side.geometry, burn.materials) : machine ? new THREE.Mesh(side.geometry, [skin, this.wreckCap()]) : this.meshFor(side, skin, char, true, splitAt);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.position.copy(side.origin);
+    const nudge = instant ? sign * 0.032 : 0;
+    const ox = side.origin.x + n.x * nudge;
+    const oy = side.origin.y + n.y * nudge;
+    const oz = side.origin.z + n.z * nudge;
+    mesh.position.set(ox, oy, oz);
     side.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), side.max.length());
     this.ctx.render.scene.add(mesh);
 
     // Held pieces stay kinematic (zero drift) until Beat 3 release so cut seams sit flush and follow-up slashes align cleanly.
     const body = world.createRigidBody(
       (still ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
-        .setTranslation(side.origin.x, side.origin.y, side.origin.z)
-        .setGravityScale(still ? 0 : SliceTuning.holdGravity * RagTuning.gravityScale)
+        .setTranslation(ox, oy, oz)
+        .setGravityScale(still ? 0 : instant ? RagTuning.gravityScale : SliceTuning.holdGravity * RagTuning.gravityScale)
         .setLinearDamping(0.1)
         .setAngularDamping(0.6)
         .setCcdEnabled(true),
@@ -3453,7 +3596,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     half.burn = burn ? 0 : char;
     half.scrap = machine;
     half.still = still;
-    half.releaseAt = now + hold;
+    half.releaseAt = instant ? 0 : now + hold;
     half.ragPrep = ragPrep;
     half.anchorBone = ragPrep?.anchorBone ?? 0;
     if (interiorGeo && !burn && !machine) {

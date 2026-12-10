@@ -431,7 +431,11 @@ steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, off the ou
 (the whole blade's width filled the screen once the cuts carried the sword across it), speed-gated (fading in from 5 m/s of tip
 speed) and suppressed on loads/holds/sets/idle via `setSteelSmear`, subdivided into curved arc chords and synced in `scene.onBeforeRender` so it
 never lags a frame behind the blade), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
-root and tip as last drawn). The hooks, each a no-op until something calls it:
+root and tip as last drawn).
+
+**Claymore greatsword viewmodel** (`models/greatsword.ts`, `models/greatswordClip.ts`): isolated procedural 1.56 m Scottish Highland Claymore (1.14 m broad straight double-edged diamond-section forged steel blade with darkened central fuller and bright honed bevels, ricasso with riveted langets, forward-sloping V-shaped crossguard with quatrefoil finials, ribbed oxblood leather two-handed grip with spaced `gripR`/`gripL` sockets, wheel pommel) and dedicated heavier two-handed chop/thrust/load/guard/flurry clip sharing `swordCut.ts` and `SwordSmear`.
+
+The hooks, each a no-op until something calls it:
 
 - `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
 - `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags

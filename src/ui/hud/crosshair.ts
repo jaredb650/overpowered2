@@ -163,6 +163,8 @@ const RETICLES: Record<WeaponId, Reticle> = {
     gap: 0, kick: 9, speedGap: 2,
   },
   sword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 0, kick: 0, speedGap: 0 },
+  // Giant two-handed claymore: wider sweeping arcs framing the central diamond.
+  greatsword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 8, kick: 0, speedGap: 0 },
   // Key 5's family: the sword's arcs, closer in for the short ones, wider for the spade's swing.
   knife: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: -9, kick: 0, speedGap: 0 },
   crowbar: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: -4, kick: 0, speedGap: 0 },

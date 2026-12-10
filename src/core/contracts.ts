@@ -143,6 +143,8 @@ export interface DamageInfo {
      * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
      */
     spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+    /** Immediate chop apart on contact: skips the katana's delayed hold/slide and launches both halves dynamically on frame 0. */
+    instant?: boolean;
   };
   /**
    * Knee Flurry katana slice: held externally until the flying-knee slow-mo beat ends, with raised cut cap

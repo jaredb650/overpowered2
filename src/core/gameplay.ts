@@ -54,7 +54,9 @@ export type WeaponId =
   | 'furrow'
   // The 20 mm anti-tank rifle on key 4 after the Furrow (docs/proposals/auger.md): a solid shot that throws a cone of fragments
   // out of every body and wall it leaves.
-  | 'auger';
+  | 'auger'
+  // Giant two-handed Highland Claymore greatsword on key 5 beside the katana: slower, wider arcs, heavier damage, instant chop apart.
+  | 'greatsword';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the

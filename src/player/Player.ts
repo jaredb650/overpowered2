@@ -3048,7 +3048,7 @@ export class Player implements PlayerSystem {
       if (kind === 'blade') {
         // Down through the collar, a touch forward. A blade cuts; a club caves in.
         const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
-        d.type = current === 'sword' || current === 'knife' ? 'slash' : 'melee';
+        d.type = current === 'sword' || current === 'greatsword' || current === 'knife' ? 'slash' : 'melee';
         d.source = 'air_assassinate_blade';
         d.dir.set(flatX * 0.3, -0.95, flatZ * 0.3).normalize();
         d.force = T.dropKillBladeForce;
