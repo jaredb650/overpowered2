@@ -2776,7 +2776,7 @@ class Api implements SceneApi {
     const run = this.r;
     this.x.planeOf(run, plane, _ap, _an);
     bodyDir(run.e.yaw, start, _as).normalize();
-    this.x.w.ctx.fx.slash(_ap, _an, _as, arc, radius, kind);
+    this.x.w.ctx.fx.slash(_ap, _an, _as, arc, radius, kind, run.energy ? 2 : 0.45);
   }
   cutLine(plane: SlicePlane): void {
     const run = this.r;

@@ -101,6 +101,23 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     return touched;
   }
 
+  /** Visits every slot tagged with `tag` without clearing the tag; marks dirty for upload whenever `fn` returns true. */
+  updateTag(tag: number, fn: (slot: number, offset: number) => boolean): number {
+    if (tag === 0 || !this.tags || this.high === 0) return 0;
+    const tags = this.tags;
+    const s = this.stride;
+    let touched = 0;
+    for (let i = 0; i < this.high; i++) {
+      if (tags[i] !== tag) continue;
+      if (fn(i, i * s)) {
+        if (i < this.dirtyMin) this.dirtyMin = i;
+        if (i > this.dirtyMax) this.dirtyMax = i;
+        touched++;
+      }
+    }
+    return touched;
+  }
+
   /** Reserves the next record and returns its float offset. `death` is on the ring's own clock. */
   alloc(death: number): number {
     const slot = this.head;

@@ -730,8 +730,10 @@ export class Rig implements ViewmodelRig {
    */
   contact(kind: BladeContact): void {
     const a = this.a;
-    a.contact = 0;
+    const already = a.contact >= 0;
+    if (!already) a.contact = 0;
     a.contactKind = kind;
+    if (already) return;
     const drag = this.def?.drag?.[kind];
     if (!drag || !a.swing || a.swing === 'windup' || a.swing === 'load' || this.swingClock >= 1) return;
     this.dragShare = clamp(drag[0]);

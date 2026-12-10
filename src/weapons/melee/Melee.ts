@@ -128,6 +128,44 @@ interface Balance {
   def?: { radius?: number };
 }
 
+/** Geometry of an active world-space sword crescent so fleshy hits can stain it bloody starting at the entry angle. */
+export interface ActiveSlash {
+  handle: number;
+  center: THREE.Vector3;
+  reach: THREE.Vector3;
+  sweep: THREE.Vector3;
+  start: THREE.Vector3;
+  perp: THREE.Vector3;
+  arc: number;
+  radius: number;
+}
+
+/**
+ * Normalized arc fraction (0..1) along crescent `s` where the blade enters a body struck at world `point`.
+ * Shifts slightly back along the sweep (~0.18 m body half-width) so the pre-entry trail stays clean white
+ * and turns bloody right as the edge cuts into flesh.
+ */
+export function computeSlashBloodAt(s: ActiveSlash, point: THREE.Vector3): number {
+  const rx = point.x - s.center.x;
+  const ry = point.y - s.center.y;
+  const rz = point.z - s.center.z;
+  let t: number;
+  if (s.arc > Math.PI + 1e-4) {
+    const u = rx * s.start.x + ry * s.start.y + rz * s.start.z;
+    const v = rx * s.perp.x + ry * s.perp.y + rz * s.perp.z;
+    let theta = Math.atan2(v, u);
+    if (theta < 0) theta += Math.PI * 2;
+    t = theta / Math.max(s.arc, 1e-4);
+  } else {
+    const u = Math.max(rx * s.reach.x + ry * s.reach.y + rz * s.reach.z, 0.15);
+    const v = rx * s.sweep.x + ry * s.sweep.y + rz * s.sweep.z;
+    const alpha = Math.atan2(v, u);
+    t = (s.arc * 0.5 + alpha) / Math.max(s.arc, 1e-4);
+  }
+  const entryBias = 0.18 / Math.max(s.radius * s.arc, 0.5);
+  return clamp(t - entryBias, 0, 0.82);
+}
+
 export class Melee {
   private id: MeleeId = 'sword';
   private def: MeleeDef = MELEE.sword;
@@ -193,6 +231,14 @@ export class Melee {
   private pulled = false;
   /** The blade has met something in this swing: the viewmodel was told once (Rig.contact). */
   private touched = false;
+  /** The blade has cut flesh in this swing (used so a prior hard clip cannot suppress bloody trail feedback). */
+  private touchedBlood = false;
+  /** Active world-space crescents spawned by the current swing so fleshy hits can stain them from the entry angle onward. */
+  private readonly activeSlashes: readonly ActiveSlash[] = [
+    { handle: 0, center: new THREE.Vector3(), reach: new THREE.Vector3(), sweep: new THREE.Vector3(), start: new THREE.Vector3(), perp: new THREE.Vector3(), arc: 0, radius: 0 },
+    { handle: 0, center: new THREE.Vector3(), reach: new THREE.Vector3(), sweep: new THREE.Vector3(), start: new THREE.Vector3(), perp: new THREE.Vector3(), arc: 0, radius: 0 },
+  ];
+  private activeSlashCount = 0;
   /** The flurry's stab whose sound the teammates were last told (each stab's first contact is). */
   private toldJab = -1;
   /**
@@ -1056,15 +1102,50 @@ export class Melee {
     this.pulled = false;
     this.aimAt = null;
     this.touched = false;
+    this.touchedBlood = false;
+    this.activeSlashCount = 0;
     this.toldJab = -1;
     this.unsink();
   }
 
   /** The blade met something: the viewmodel drags it, once a swing (Rig.contact). */
   private meet(kind: 'flesh' | 'kill' | 'hard'): void {
-    if (this.touched) return;
+    const fleshy = kind === 'flesh' || kind === 'kill';
+    if (this.touched) {
+      if (fleshy && !this.touchedBlood) {
+        this.touchedBlood = true;
+        this.ctx.viewmodel.contact?.(kind);
+      }
+      return;
+    }
     this.touched = true;
+    if (fleshy) this.touchedBlood = true;
     this.ctx.viewmodel.contact?.(kind);
+  }
+
+  private recordSlash(
+    handle: number, center: THREE.Vector3, normal: THREE.Vector3, start: THREE.Vector3,
+    reach: THREE.Vector3, sweep: THREE.Vector3, arc: number, radius: number,
+  ): void {
+    if (handle === 0 || this.activeSlashCount >= this.activeSlashes.length) return;
+    const s = this.activeSlashes[this.activeSlashCount++]!;
+    s.handle = handle;
+    s.center.copy(center);
+    s.reach.copy(reach);
+    s.sweep.copy(sweep);
+    s.start.copy(start);
+    s.perp.crossVectors(normal, start).normalize();
+    s.arc = arc;
+    s.radius = radius;
+  }
+
+  /** Stains the current swing's active world-space crescents bloody from the entry angle of world `point` onward. */
+  private stainActiveSlashes(point: THREE.Vector3): void {
+    if (this.activeSlashCount === 0 || !this.ctx.fx.stainSlash) return;
+    for (let i = 0; i < this.activeSlashCount; i++) {
+      const s = this.activeSlashes[i]!;
+      this.ctx.fx.stainSlash(s.handle, computeSlashBloodAt(s, point));
+    }
   }
 
   /** The blade went `depth` metres into something now; it comes out from `pull` of the move on. */
@@ -1269,24 +1350,25 @@ export class Melee {
    * from first person. This one is turned about the blade's direction by `tilt`, which opens it to the camera, and is
    * placed so its apex crosses the view `apex` meters ahead with both tips trailing off the edges of the screen.
    */
-  private crescent(arc: number, apex: number, radius: number, tilt: number, kind: SlashKind): void {
+  private crescent(arc: number, apex: number, radius: number, tilt: number, kind: SlashKind, bloodAt?: number): void {
     const { player } = this.ctx;
     // Led by the player's velocity, or a fast mover outruns their own swing.
     this.tip.copy(player.eye).addScaledVector(player.forward, apex).addScaledVector(player.velocity, 0.08);
-    this.drawCrescent(this.tip, player.forward, this.planeNormal, this.sweepDir, arc, radius, tilt, kind);
+    this.drawCrescent(this.tip, player.forward, this.planeNormal, this.sweepDir, arc, radius, tilt, kind, true, bloodAt);
   }
 
   /** A crescent whose apex is at `tip`, ahead along `fwd`, sweeping along `sweep`, opened by `tilt` toward `side`. */
   private drawCrescent(
     tip: THREE.Vector3, fwd: THREE.Vector3, side: THREE.Vector3, sweep: THREE.Vector3, arc: number, radius: number, tilt: number,
-    kind: SlashKind,
+    kind: SlashKind, record = false, bloodAt?: number,
   ): void {
     const reach = this.vC.copy(fwd).multiplyScalar(Math.cos(tilt)).addScaledVector(side, Math.sin(tilt));
     const normal = this.vD.crossVectors(reach, sweep);
     const center = this.vA.copy(tip).addScaledVector(reach, -radius);
     const half = arc / 2;
     const start = this.vB.copy(reach).multiplyScalar(Math.cos(half)).addScaledVector(sweep, -Math.sin(half));
-    this.show.slash(center, normal, start, arc, radius, kind);
+    const handle = this.show.slash(center, normal, start, arc, radius, kind, bloodAt);
+    if (record) this.recordSlash(handle, center, normal, start, reach, sweep, arc, radius);
   }
 
   /** A new attack outside the combo window starts the chain and the combo again. Answers whether it was chained. */
@@ -1532,9 +1614,11 @@ export class Melee {
         const flat = this.vB.set(c.player.forward.x, 0, c.player.forward.z).normalize();
         // Well under the eye, so the rings read as rings and not as a line across the view.
         const at = this.vA.set(p.x, p.y + 0.55, p.z).addScaledVector(c.player.velocity, 0.08);
-        this.show.slash(at, UP, flat, Math.PI * 2, 2.7 * big, 'sweep');
+        const h1 = this.show.slash(at, UP, flat, Math.PI * 2, 2.7 * big, 'sweep');
+        this.recordSlash(h1, at, UP, flat, flat, this.sweepDir, Math.PI * 2, 2.7 * big);
         at.y += 0.4;
-        this.show.slash(at, UP, flat, Math.PI * 2, 2.2 * big, 'light');
+        const h2 = this.show.slash(at, UP, flat, Math.PI * 2, 2.2 * big, 'light');
+        this.recordSlash(h2, at, UP, flat, flat, this.sweepDir, Math.PI * 2, 2.2 * big);
         at.y = p.y + 0.08;
         this.show.ring(at, UP, 0x88ccff, 3 * big);
         c.fx.dust(at, UP, this.claymore ? 3.5 : 2);
@@ -2182,7 +2266,10 @@ export class Melee {
       }
       this.contactShake(false);
       this.meet('kill');
-      if (!energy) c.viewmodel.spatter?.(cutPt, 0.5, false);
+      if (!energy) {
+        this.stainActiveSlashes(cutPt);
+        c.viewmodel.spatter?.(cutPt, 0.5, false);
+      }
     }
     return hits;
   }
@@ -2377,6 +2464,7 @@ export class Melee {
     const killed = toldKill(res);
     const first = !this.touched;
     this.meet(killed ? 'kill' : 'flesh');
+    if (type === 'slash' && !o.vaporize) this.stainActiveSlashes(point);
     if (this.katana) {
       this.sheath.markBloody(o.vaporize === true);
       // The katana: a steel bite on a hit, a cut through on a kill, a dry sear for the energy blade. Its teammates hear the
@@ -2775,6 +2863,8 @@ export class Melee {
     this.struckHeld.length = 0;
     this.hitCount = this.killCount = 0;
     this.touched = false;
+    this.touchedBlood = false;
+    this.activeSlashCount = 0;
     this.toldJab = -1;
     this.lastAttackAt = this.clock;
     this.next = 1;
@@ -2788,7 +2878,7 @@ export class Melee {
         unaffectedByTime: true,
       });
       c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
-      this.crescent(LIGHT_ARC, 2.2, 2.6, LIGHT_TILT, 'light');
+      this.crescent(LIGHT_ARC, 2.2, 2.6, LIGHT_TILT, 'light', this.energy ? 2 : 0.42);
       this.emitFired();
       return;
     }
@@ -2838,6 +2928,9 @@ export class Melee {
     this.dashMidCrescentDone = false;
     this.dashStartedThisFrame = true;
     this.dashStruck.clear();
+    this.touched = false;
+    this.touchedBlood = false;
+    this.activeSlashCount = 0;
     this.lastAttackAt = this.clock;
     this.next = 1;
     this.combo = 'L';
@@ -3014,8 +3107,10 @@ export class Melee {
     }
 
     const killed = toldKill(res);
+    this.meet(killed ? 'kill' : 'flesh');
     this.sheath.markBloody(o.vaporize === true);
     if (!o.vaporize) {
+      this.stainActiveSlashes(at);
       c.viewmodel.spatter?.(at, 0.75, true);
       c.fx.bloodHit(at, push, killed ? 1.4 : 1.0);
     } else {

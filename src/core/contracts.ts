@@ -1161,8 +1161,10 @@ export interface FxSystem extends GameSystem {
   beam(from: THREE.Vector3, to: THREE.Vector3, kind: BeamKind, width?: number, seconds?: number): void;
   /** One lightning bolt with forks. */
   arc(from: THREE.Vector3, to: THREE.Vector3, color?: THREE.ColorRepresentation, seconds?: number, width?: number): void;
-  /** Sword crescent on the plane through `center` with `normal`, sweeping `arc` radians from `startDir`. */
-  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind?: SlashKind): void;
+  /** Sword crescent on the plane through `center` with `normal`, sweeping `arc` radians from `startDir`. `bloodAt` in 0..1 turns the arc bloody from that fraction onward. */
+  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind?: SlashKind, bloodAt?: number): number | void;
+  /** Marks an active sword crescent (returned by `slash`) bloody from normalized arc fraction `bloodAt` (0..1) onward. */
+  stainSlash?(handle: number, bloodAt: number): void;
   /** One frame of flamethrower stream. Call every frame while firing. */
   flame(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** One nozzle of a jet pack: `count` short fire puffs along `dir`. The caller paces it. */

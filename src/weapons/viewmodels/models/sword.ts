@@ -310,12 +310,14 @@ const _tw = new THREE.Vector3();
  * lasts. `on` false stops it sampling: what is there fades out over `life`. The player's energy blade has one fixed for good;
  * the execution prop's (`katanaProp`) is switched between the steel blade and the beam.
  */
-interface TrailSource {
+export interface TrailSource {
   src: THREE.Object3D;
   readonly root: THREE.Vector3;
   readonly tip: THREE.Vector3;
   life: number;
   on: boolean;
+  /** 0..1 blood coating on newly sampled trail segments (0 = clean/white/original color, 1 = bloody). */
+  blood?: number;
 }
 
 /**
@@ -324,10 +326,16 @@ interface TrailSource {
  * Kept beside the model, not in it, so the shop's studio clone of the model does not carry it. It ages on the viewmodel's
  * clock (`clock.t`, set each frame), so a pause holds it where it is.
  */
-function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: readonly [number, number, number]): THREE.Mesh {
+export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: readonly [number, number, number]): THREE.Mesh {
   const pos = new Float32Array(n * 2 * 3);
   const fade = new Float32Array(n * 2);
+  const across = new Float32Array(n * 2);
+  const bloodArr = new Float32Array(n * 2);
   const idx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    across[i * 2] = 0;
+    across[i * 2 + 1] = 1;
+  }
   for (let i = 0; i < n - 1; i++) {
     const a = i * 2;
     idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
@@ -335,24 +343,51 @@ function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: read
   const g = new THREE.BufferGeometry();
   const pAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
   const fAttr = new THREE.BufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage);
+  const bAttr = new THREE.BufferAttribute(bloodArr, 1).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('position', pAttr);
   g.setAttribute('aFade', fAttr);
+  g.setAttribute('aAcross', new THREE.BufferAttribute(across, 1));
+  g.setAttribute('aBlood', bAttr);
   g.setIndex(idx);
   g.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Vector3(...color) } },
     vertexShader: /* glsl */ `
       attribute float aFade;
+      attribute float aAcross;
+      attribute float aBlood;
       varying float vFade;
+      varying float vAcross;
+      varying float vBlood;
       void main() {
         vFade = aFade;
+        vAcross = aAcross;
+        vBlood = aBlood;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
       varying float vFade;
-      void main() { gl_FragColor = vec4(uColor * vFade * vFade, 1.0); }`,
-    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      varying float vAcross;
+      varying float vBlood;
+      void main() {
+        vec3 cleanRgb = uColor * vFade * vFade;
+        float b = clamp(vBlood, 0.0, 1.0);
+        float ac = clamp(vAcross, 0.0, 1.0);
+        float bStreak = 0.78 + 0.22 * sin(ac * 34.0 - vFade * 18.0);
+        float bFade = pow(clamp(vFade, 0.0, 1.0), 1.3);
+        float bloodAlpha = clamp((0.35 + 0.65 * pow(ac, 1.6)) * bStreak * bFade * 0.90 * b, 0.0, 0.88);
+        vec3 bloodCol = mix(vec3(0.46, 0.006, 0.007), vec3(0.95, 0.024, 0.018), pow(ac, 3.0));
+        vec3 bloodRgb = bloodCol * bloodAlpha + vec3(0.45, 0.011, 0.009) * pow(ac, 4.5) * bFade * b;
+        gl_FragColor = vec4(mix(cleanRgb, bloodRgb, b), bloodAlpha);
+      }`,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(g, mat);
   mesh.name = 'bladeTrail';
@@ -360,10 +395,11 @@ function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: read
   mesh.renderOrder = 4;
   mesh.matrixAutoUpdate = false;
   mesh.matrixWorldAutoUpdate = false;
-  // Points kept in the camera's frame, newest first: root, tip, and when.
+  // Points kept in the camera's frame, newest first: root, tip, when, and per-sample bloodiness.
   const root: THREE.Vector3[] = [];
   const tip: THREE.Vector3[] = [];
   const when: number[] = [];
+  const blood: number[] = [];
   const shown = (): boolean => {
     for (let o: THREE.Object3D | null = s.src; o; o = o.parent) if (!o.visible) return false;
     return true;
@@ -375,12 +411,16 @@ function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: read
     if (s.on && shown() && (when.length === 0 || now - when[0]! > 0.004 || now < when[0]!)) {
       const r = (root.length >= n ? root.pop()! : new THREE.Vector3());
       const t = (tip.length >= n ? tip.pop()! : new THREE.Vector3());
-      if (when.length >= n) when.pop();
+      if (when.length >= n) {
+        when.pop();
+        blood.pop();
+      }
       r.copy(s.root).applyMatrix4(s.src.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       t.copy(s.tip).applyMatrix4(s.src.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       root.unshift(r);
       tip.unshift(t);
       when.unshift(now);
+      blood.unshift(Math.max(0, Math.min(1, s.blood ?? 0)));
     }
     let count = 0;
     for (let i = 0; i < when.length; i++) {
@@ -393,11 +433,15 @@ function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: read
       tip[i]!.toArray(pos, i * 6 + 3);
       fade[i * 2] = k * 0.15;
       fade[i * 2 + 1] = k;
+      const b = blood[i] ?? 0;
+      bloodArr[i * 2] = b;
+      bloodArr[i * 2 + 1] = b;
       count = i + 1;
     }
     g.setDrawRange(0, Math.max(0, count - 1) * 6);
     pAttr.needsUpdate = true;
     fAttr.needsUpdate = true;
+    bAttr.needsUpdate = true;
   };
   return mesh;
 }
@@ -669,7 +713,7 @@ export function katanaProp(kit: Kit): KatanaProp {
     root: new THREE.Vector3(0, beamY(0.12), -0.12),
     tip: new THREE.Vector3(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97),
   };
-  const ts: TrailSource = { src: steel, root: new THREE.Vector3(), tip: new THREE.Vector3(), life: PROP_TRAIL.lifeSteel, on: false };
+  const ts: TrailSource = { src: steel, root: new THREE.Vector3(), tip: new THREE.Vector3(), life: PROP_TRAIL.lifeSteel, on: false, blood: 0 };
   const trail = bladeTrail(ts, clock, PROP_TRAIL.max, PROP_TRAIL.steel);
   trail.name = 'execTrail';
   // Out of the draw list until a scene shows the katana: an empty ribbon still sorts among the player's own additive light.
@@ -698,14 +742,19 @@ export function katanaProp(kit: Kit): KatanaProp {
     clipPlane: u.uExecClip.value,
     setEnergy(on) {
       energy = on;
-      if (on) u.uExecBlood.value = 0;
+      if (on) {
+        u.uExecBlood.value = 0;
+        ts.blood = 0;
+      }
       source();
     },
     clip(metres) {
       clipAt = metres;
     },
     blood(amount) {
-      u.uExecBlood.value = energy ? 0 : clamp(amount);
+      const b = energy ? 0 : clamp(amount);
+      u.uExecBlood.value = b;
+      ts.blood = b;
     },
     beam(amount) {
       beamAmount = clamp(amount);
@@ -752,6 +801,7 @@ export function katanaProp(kit: Kit): KatanaProp {
       beamAmount = 1;
       lifeOverride = null;
       ts.on = false;
+      ts.blood = 0;
       trail.visible = false;
       u.uExecBlood.value = 0;
       u.uExecClip.value.set(0, 0, 0, 1);

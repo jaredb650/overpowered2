@@ -10,7 +10,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *   aP  centre xyz, birth      aU  start direction * radius xyz, life
  *   aV  in-plane perpendicular * radius xyz, arc radians
  *   aC  HDR colour rgb, width as a fraction of radius
- *   aS  sheet opacity, wipe fraction of life, edge gain, unused
+ *   aS  sheet opacity, wipe fraction of life, edge gain, blood start arc frac (>= 1.5 = clean)
  */
 const ATTRS = ['aP', 'aU', 'aV', 'aC', 'aS'] as const;
 const STATIONS = 32;
@@ -24,6 +24,7 @@ attribute vec4 aS;
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vSheet;
+varying vec2 vArcBlood;
 ${COMMON_VERT}
 
 void main() {
@@ -49,6 +50,7 @@ void main() {
   vColor = aC.rgb;
   vUv = vec2(position.x, position.y);
   vSheet = vec3(aS.x * (1.0 - k), aS.z, k);
+  vArcBlood = vec2(t, aS.w);
 }
 `;
 
@@ -56,6 +58,7 @@ const FRAG = /* glsl */ `
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vSheet;
+varying vec2 vArcBlood;
 void main() {
   float k = vSheet.z;
   float arcEnv = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
@@ -72,7 +75,26 @@ void main() {
 
   vec3 glint = mix(vColor, vec3(1.0), 0.72) * (vSheet.y * edge);
   vec3 shear = vColor * (sheet + filament * (0.38 * vSheet.x + 0.16 * vSheet.y));
-  gl_FragColor = vec4(shear + glint, 0.0);
+  vec3 cleanRgb = shear + glint;
+
+  // Blood transition along the arc: clean original colour before entry, deep arterial blood after entry.
+  float t = vArcBlood.x;
+  float bloodAt = vArcBlood.y;
+  float blood = 0.0;
+  if (bloodAt < 1.5) {
+    float streakOff = (sin(vUv.x * 26.0 + t * 18.0) * 0.5 + sin(vUv.x * 53.0 - t * 9.0) * 0.5) * 0.025 * vUv.x;
+    blood = smoothstep(bloodAt - 0.025 + streakOff, bloodAt + 0.055 + streakOff, t);
+  }
+
+  float bStreak = 0.74 + 0.26 * sin(vUv.x * 34.0 - t * 22.0) * sin(vUv.x * 61.0 + t * 11.0);
+  float bBody = pow(1.0 - vUv.x, 2.0) * bStreak * arcEnv * (1.0 - k * 0.65);
+  float bloodAlpha = clamp((bBody * 0.88 + filament * 0.55 + edge * 0.94) * blood, 0.0, 0.92);
+  // Keep red below Khronos Neutral's salmon threshold so bright skies and dark interiors both read rich crimson.
+  vec3 bloodCol = mix(vec3(0.46, 0.006, 0.007), vec3(0.95, 0.022, 0.016), clamp(edge * 1.15 + filament * 0.55, 0.0, 1.0));
+  vec3 bloodRgb = bloodCol * bloodAlpha + vec3(0.42, 0.010, 0.008) * edge * blood;
+
+  vec3 rgb = mix(cleanRgb, bloodRgb, blood);
+  gl_FragColor = vec4(rgb, bloodAlpha);
   ${OUTPUT_FRAG}
 }
 `;
@@ -96,6 +118,7 @@ function strip(): THREE.BufferGeometry {
 
 export class SlashLayer {
   readonly ring: InstanceRing;
+  private nextTag = 1;
 
   constructor(scene: THREE.Scene, uniforms: FxUniforms, cap = 48) {
     this.ring = new InstanceRing(strip(), cap, ATTRS, true);
@@ -110,7 +133,7 @@ export class SlashLayer {
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor,
-      blendDst: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     const mesh = new THREE.Mesh(this.ring.geometry, material);
     mesh.frustumCulled = false;
@@ -126,9 +149,14 @@ export class SlashLayer {
   add(
     centre: THREE.Vector3, startDir: THREE.Vector3, perp: THREE.Vector3, radius: number, arc: number,
     color: Rgb, width: number, birth: number, life: number, sheet: number, wipe: number, edgeGain: number,
-  ): void {
+    bloodAt = 2,
+  ): number {
+    const tag = this.nextTag;
+    this.nextTag = tag >= 0x7fffffff ? 1 : tag + 1;
+    this.ring.setAllocTag(tag);
     const d = this.ring.data;
     const o = this.ring.alloc(birth + life);
+    this.ring.setAllocTag(0);
     d[o] = centre.x;
     d[o + 1] = centre.y;
     d[o + 2] = centre.z;
@@ -148,7 +176,23 @@ export class SlashLayer {
     d[o + 16] = sheet;
     d[o + 17] = wipe;
     d[o + 18] = edgeGain;
-    d[o + 19] = 0;
+    d[o + 19] = bloodAt;
+    return tag;
+  }
+
+  /** Marks an active slash bloody from normalized arc fraction `bloodAt` (0..1) onward, keeping the earliest entry point. */
+  stain(tag: number, bloodAt: number): void {
+    if (tag <= 0) return;
+    const clamped = Math.max(0, Math.min(1, bloodAt));
+    const d = this.ring.data;
+    this.ring.updateTag(tag, (_slot, o) => {
+      const cur = d[o + 19]!;
+      if (clamped < cur) {
+        d[o + 19] = clamped;
+        return true;
+      }
+      return false;
+    });
   }
 
   sync(now: number): void {

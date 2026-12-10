@@ -21,9 +21,10 @@ export class MeleeShow {
 
   constructor(private readonly ctx: Ctx) {}
 
-  slash(center: THREE.Vector3, normal: THREE.Vector3, start: THREE.Vector3, arc: number, radius: number, kind: SlashKind): void {
-    this.ctx.fx.slash(center, normal, start, arc, radius, kind);
+  slash(center: THREE.Vector3, normal: THREE.Vector3, start: THREE.Vector3, arc: number, radius: number, kind: SlashKind, bloodAt?: number): number {
+    const handle = this.ctx.fx.slash(center, normal, start, arc, radius, kind, bloodAt) ?? 0;
     this.tell('slash', center, normal, start, arc, radius, kind);
+    return handle;
   }
 
   ring(position: THREE.Vector3, dir: THREE.Vector3, color: number, size: number): void {

@@ -961,6 +961,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
   _trailLook.width = preset.width;
   _trailLook.minSpeed = preset.minSpeed;
   _trailLook.bright = smearBright;
+  _trailLook.blood = a.contact >= 0 && (a.contactKind === 'flesh' || a.contactKind === 'kill') ? 1 : 0;
   smear.follow(_trailLook);
 
   a.bladeHeat = Math.max(heat, damp(a.bladeHeat, 0, 2.2, a.dt));

@@ -307,8 +307,12 @@ class Fx implements FxSystem {
     misc.arc(this.core, from, to, color, seconds, width);
   }
 
-  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind: SlashKind = 'light'): void {
-    misc.slash(this.core, center, normal, startDir, arc, radius, kind);
+  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind: SlashKind = 'light', bloodAt?: number): number {
+    return misc.slash(this.core, center, normal, startDir, arc, radius, kind, bloodAt);
+  }
+
+  stainSlash(handle: number, bloodAt: number): void {
+    misc.stainSlash(this.core, handle, bloodAt);
   }
 
   flame(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void {
