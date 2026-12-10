@@ -1321,6 +1321,10 @@ const katanaSamples: SoundDef[] = [
     ...katana('katana_boost_slash', ['katana_boost_slash_1'], 0.36, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, pitchJitter: 0.03 }),
     keepStart: true,
   },
+  // Directional heavy charge cues: glove grip on load start, keen steel glint at 100% charge, and explosive air-whip layered ON TOP of fully charged release swings.
+  katana('katana_heavy_charge', takesOf('katana_heavy_charge', 3), 0.13, 'sword_block', 'foley', { ...KATANA_HANDS, priority: 6, maxVoices: 2, perFrame: 1, pitchJitter: 0.06 }),
+  katana('katana_heavy_ready', takesOf('katana_heavy_ready', 3), 0.16, 'sword_deflect', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 2, perFrame: 1, pitchJitter: 0.02 }),
+  katana('katana_heavy_release_charged', takesOf('katana_heavy_release_charged', 3), 0.16, 'sword_sweep', 'player', { ...KATANA_SWING, priority: 8, maxVoices: 3, perFrame: 2, pitchJitter: 0.05 }),
   // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
   katana('katana_cleave_land', takesOf('katana_cleave_land', 2), 0.29, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
   // On a body (Pass 3: chest thump + meaty bite/tear + wet tail baked into each mix; kills sit above plain hits).

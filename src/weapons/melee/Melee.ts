@@ -156,6 +156,7 @@ export class Melee {
   /** Active katana Heavy Load Stance direction & 0..1 charge ramp. */
   private loadDir: SwordLoad = 'up';
   private loadCharge = 0;
+  private loadReadyCued = false;
   /** Katana RMB quick-parry tap vs Guard + Instinct hold tracking. */
   private aimHeld = false;
   private aimHoldTime = 0;
@@ -491,6 +492,7 @@ export class Melee {
     this.stabNext = 0;
     this.bufferedTap = null;
     this.loadCharge = 0;
+    this.loadReadyCued = false;
     this.heavyReleaseCharge = 0;
     this.aimHeld = false;
     this.aimHoldTime = 0;
@@ -822,6 +824,10 @@ export class Melee {
         {
           const rate = (this.energy ? ENERGY.speed : 1) / HEAVY_CHARGE_SECONDS;
           this.loadCharge = Math.min(1, this.loadCharge + dt * rate);
+          if (!this.loadReadyCued && this.loadCharge >= 1) {
+            this.loadReadyCued = true;
+            this.ctx.audio.play('katana_heavy_ready', { pitchJitter: 0.02 });
+          }
           this.ctx.viewmodel.setCharge(this.loadCharge);
         }
         break;
@@ -1350,12 +1356,14 @@ export class Melee {
     this.special = null;
     this.loadDir = dir;
     this.loadCharge = 0;
+    this.loadReadyCued = false;
     this.beginAttack('load', 0);
     const a = this.ctx.viewmodel.a;
     if (!previewed || (a && a.swing !== 'load')) {
       this.ctx.viewmodel.load?.(this.loadDir);
     }
     this.ctx.viewmodel.setCharge(0);
+    this.ctx.audio.play('katana_heavy_charge', { pitch: this.energy ? ENERGY.speed : 1, pitchJitter: 0.05 });
   }
 
   /** Cancels Heavy Load Stance cleanly without firing an attack (RMB, kick, holster, sheath, etc.). */
@@ -1364,6 +1372,7 @@ export class Melee {
     this.ctx.viewmodel.load?.(null);
     this.ctx.viewmodel.setCharge(0);
     this.loadCharge = 0;
+    this.loadReadyCued = false;
     this.state = 'idle';
     this.timer = 0;
   }
@@ -1381,6 +1390,7 @@ export class Melee {
     this.ctx.viewmodel.load?.(null);
     this.ctx.viewmodel.setCharge(0);
     this.loadCharge = 0;
+    this.loadReadyCued = false;
     this.heavyReleaseCharge = c;
     this.next = 0;
     this.stabNext = 0;
@@ -1428,6 +1438,14 @@ export class Melee {
       c.audio.play('katana_energy_swing', { pitch: flurry ? 1 : undefined, pitchJitter: flurry ? 0 : 0.06, delay, unaffectedByTime: flurry || undefined });
       c.audio.play(swing.sound, { pitch: flurry ? 1 : pitch * 0.85, volume: 0.3, pitchJitter: jitter, delay, unaffectedByTime: flurry || undefined });
     } else c.audio.play(swing.sound, { pitch, pitchJitter: jitter, delay, unaffectedByTime: flurry || undefined });
+    if (this.katana && charge >= 0.85) {
+      c.audio.play('katana_heavy_release_charged', {
+        pitch: flurry ? 1 : undefined,
+        pitchJitter: flurry ? 0 : 0.04,
+        delay,
+        unaffectedByTime: flurry || undefined,
+      });
+    }
     // A lean against the cut while it loads; the kick and the punch come as the blow lands (landSwing).
     if (swing.lean && impact > 0) c.camera.kick(swing.lean[0], swing.lean[1], swing.lean[2]);
 

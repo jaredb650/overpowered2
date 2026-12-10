@@ -1463,5 +1463,101 @@ describe('Katana layered landed-slash SFX (played ON TOP of existing sounds)', (
   });
 });
 
+// =================================================================================================
+// G. Katana Directional Heavy Charge Audio Cues (Layered ON TOP of Existing Sounds)
+// =================================================================================================
+
+describe('Katana directional heavy-charge audio cues', () => {
+  it('entering Heavy Load plays katana_heavy_charge', () => {
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    r.input.simulate('forward', true);
+    r.input.simulate('fire', true);
+    const thresholdFrames = Math.ceil(HOLD_THRESHOLD * FPS) + 1;
+    for (let i = 0; i < thresholdFrames; i++) r.run(1 / FPS, FPS);
+    expect(r.weapons.loading).toBe(true);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_charge')).toHaveLength(1);
+    r.input.simulate('fire', false);
+    r.input.simulate('forward', false);
+    r.run(0.7, FPS);
+  });
+
+  it('holding to full charge plays katana_heavy_ready exactly once even if held for extra frames', () => {
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    r.input.simulate('fire', true);
+    const thresholdFrames = Math.ceil(HOLD_THRESHOLD * FPS) + 1;
+    for (let i = 0; i < thresholdFrames; i++) r.run(1 / FPS, FPS);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_ready')).toHaveLength(0);
+
+    // Hold past full charge plus 20 extra frames.
+    const fullFrames = Math.ceil(HEAVY_CHARGE_SECONDS * FPS) + 20;
+    for (let i = 0; i < fullFrames; i++) r.run(1 / FPS, FPS);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_charge')).toHaveLength(1);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_ready')).toHaveLength(1);
+
+    // Cancel and re-enter load to confirm loadReadyCued resets cleanly for the next charge.
+    r.input.simulate('aim', true);
+    r.run(1 / FPS, FPS);
+    r.input.simulate('aim', false);
+    r.input.simulate('fire', false);
+    r.run(0.35, FPS);
+
+    r.record.sounds.length = 0;
+    r.input.simulate('fire', true);
+    for (let i = 0; i < thresholdFrames + fullFrames; i++) r.run(1 / FPS, FPS);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_charge')).toHaveLength(1);
+    expect(r.record.sounds.filter(s => s === 'katana_heavy_ready')).toHaveLength(1);
+    r.input.simulate('fire', false);
+    r.run(0.7, FPS);
+  });
+
+  it('releasing an uncharged or partial heavy (charge < 0.85) does NOT play katana_heavy_ready or katana_heavy_release_charged', () => {
+    // 1. Uncharged heavy (released right after entering load).
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('forward', 0);
+    r.run(0.7, FPS);
+    expect(r.record.sounds).toContain('katana_heavy_charge');
+    expect(r.record.sounds).toContain('katana_swing_heavy');
+    expect(r.record.sounds).not.toContain('katana_heavy_ready');
+    expect(r.record.sounds).not.toContain('katana_heavy_release_charged');
+
+    // 2. Partial heavy (~50% charge, well below 0.85 threshold).
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('back', HEAVY_CHARGE_SECONDS * 0.5);
+    r.run(0.75, FPS);
+    expect(r.record.sounds).toContain('katana_heavy_charge');
+    expect(r.record.sounds).toContain('katana_stab');
+    expect(r.record.sounds).not.toContain('katana_heavy_ready');
+    expect(r.record.sounds).not.toContain('katana_heavy_release_charged');
+  });
+
+  it('releasing a fully charged heavy (heavyOverhead and heavyThrust) plays BOTH the existing swing sound AND layers katana_heavy_release_charged on top', () => {
+    // 1. Fully charged heavyOverhead -> katana_swing_heavy + katana_heavy_release_charged
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('forward', HEAVY_CHARGE_SECONDS + 0.05);
+    r.run(0.7, FPS);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    expect(r.record.sounds).toContain('katana_heavy_charge');
+    expect(r.record.sounds).toContain('katana_heavy_ready');
+    expect(r.record.sounds).toContain('katana_swing_heavy');
+    expect(r.record.sounds).toContain('katana_heavy_release_charged');
+
+    // 2. Fully charged heavyThrust -> katana_stab + katana_heavy_release_charged
+    setupWeapon('sword');
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('back', HEAVY_CHARGE_SECONDS + 0.05);
+    r.run(0.75, FPS);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyThrust']);
+    expect(r.record.sounds).toContain('katana_heavy_charge');
+    expect(r.record.sounds).toContain('katana_heavy_ready');
+    expect(r.record.sounds).toContain('katana_stab');
+    expect(r.record.sounds).toContain('katana_heavy_release_charged');
+  });
+});
+
 
 
