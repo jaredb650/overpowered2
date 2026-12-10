@@ -41,8 +41,10 @@ export interface SoundDef extends MixProfile {
   /** Played instead if the samples are missing or have not landed. */
   fallback?: string;
   recipe?: Recipe;
-  /** Group: one of these at random. */
+  /** Group: one of these at random, or in order when `rotate` is true. */
   members?: readonly string[];
+  /** Group: cycle through `members` in order instead of picking at random. */
+  rotate?: boolean;
   /** Stack: all of these on the same audio frame. */
   layers?: readonly SoundLayer[];
   /** Distance: crossfades between a close and a far sound based on distance to the listener. */
@@ -771,6 +773,11 @@ function enemySpin(id: 'minigun_spinup' | 'minigun_spin_loop' | 'minigun_spindow
   };
 }
 
+const STOMP_IMPACT_MIX: Partial<MixProfile> = {
+  critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9,
+  pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35],
+};
+
 /**
  * The gun sound update (sfx/guns, the owner's own generated recordings), the Sabot and autocannon shots among them.
  * One ladder, about 6 dB from bottom to top: light guns at the old SMG's level (0.14), shotguns at the old shotgun's
@@ -951,7 +958,13 @@ const gunShots: SoundDef[] = [
     // Two takes, each listed twice: a pack has at least three entries, and this keeps the two at even odds.
     fallback: 'vox_pain', files: ['kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3', 'kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3'],
   },
-  shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
+  // Head stomp main impact takes (owner, 2026-12-10; rotated in order by the `stomp_impact` group):
+  // punch_with_bones_cracking_in_slowmo__4_.mp3, powerful_bone_cracking_punch_followed_by_____1_.mp3,
+  // powerful_hard_bone_cracking_flesh_rippin_____4_.mp3, powerful_bone_cracking_punch_followed_by_____4_.mp3.
+  shot('stomp_impact_1', 'stomp_impact_1.mp3', 'gore', 0.56, 0.4921, STOMP_IMPACT_MIX),
+  shot('stomp_impact_2', 'stomp_impact_2.mp3', 'gore', 0.56, 0.4296, STOMP_IMPACT_MIX),
+  shot('stomp_impact_3', 'stomp_impact_3.mp3', 'gore', 0.56, 0.4173, STOMP_IMPACT_MIX),
+  shot('stomp_impact_4', 'stomp_impact_4.mp3', 'gore', 0.56, 0.4732, STOMP_IMPACT_MIX),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
   // The Trommel (the owner's minigun recordings, 2026-12-04; weapons/trommelSound.ts). One dry round a round fired, at the
@@ -1345,8 +1358,8 @@ const katanaSamples: SoundDef[] = [
   katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
 ];
 
-function group(id: string, members: readonly string[]): SoundDef {
-  return { ...MIX.impact, id, kind: 'group', loop: false, members };
+function group(id: string, members: readonly string[], over: Partial<Pick<SoundDef, 'rotate'>> = {}): SoundDef {
+  return { ...MIX.impact, ...over, id, kind: 'group', loop: false, members };
 }
 
 const groups: SoundDef[] = [
@@ -1355,6 +1368,7 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+  group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
 ];
 
 /**
@@ -1613,7 +1627,7 @@ const aliases: Record<string, string> = {
   knee_land: 'knee_first_hit',
 };
 
-const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id));
+const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
