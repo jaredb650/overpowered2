@@ -611,8 +611,8 @@ describe('gore\'s side of it, on real ragdolls', () => {
   });
 
   it('leaves alone a body `spare` names (a friend\'s kick on the host spares what its own kick tracker follows)', () => {
-    const kept = corpse(0, -4);
-    const other = corpse(0.6, -3.5);
+    const kept = corpse(-0.6, -4);
+    const other = corpse(0.6, -4);
     frames(120);
     const at = (c: TestDummy) => chainOf(c).center.clone();
     const was = [kept, other].map(at);

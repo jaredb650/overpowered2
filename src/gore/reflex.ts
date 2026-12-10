@@ -286,6 +286,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _inv = new THREE.Quaternion();
+const _qKeepA = new THREE.Quaternion();
+const _qKeepB = new THREE.Quaternion();
 const _origin = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _path = new Int32Array(8);
@@ -369,6 +371,10 @@ export class Reflex {
   /** The pose each joint was reaching for when the body lost its feet, by bone, and seconds left easing out of it. */
   private offFrom: THREE.Quaternion[] | null = null;
   private offLeft = 0;
+  /** Locked standing poses for legs and spine when `plank` is true, so fall tuck eases smoothly out of them. */
+  private plankPose: THREE.Quaternion[] | null = null;
+  /** Last supine/prone choice for hysteresis when `_front.y` is near 0. */
+  private lastGetUp: 'supine' | 'prone' | null = null;
   /** The wound's region, which says whether both hands go to it and whether the body curls round it. */
   private woundRegion = '';
   /** On fire: seconds of rolling left, seconds to the next, and which way it goes. */
@@ -402,7 +408,7 @@ export class Reflex {
   /** Locks this downed living body into a neurological posture (fencing, decorticate, decerebrate, spine, shock). */
   applyPosture(posture: KoPosture): void {
     if (!DevFlags.seize || this.dying >= 0 || !canSeizeRig(this.rag.info)) return;
-    if (this.phase === 'struggle' || this.pushed) this.abortStruggle();
+    if (this.phase === 'struggle' || this.phase === 'gather' || this.pushed) this.abortStruggle();
     this.ready = false;
     this.seize = new SeizeState(
       { kind: posture.kind, side: posture.side, tonic: posture.hold, intensity: posture.intensity },
@@ -415,11 +421,13 @@ export class Reflex {
   private lockTrunk(): void {
     const t = ReflexTuning;
     const parts = this.rag.parts;
+    const locked = (this.plankPose ??= this.rag.source.bones.map(() => new THREE.Quaternion()));
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       const m = part.muscle!;
       if (!part.parent || (m.role !== 'leg' && m.role !== 'spine')) continue;
       m.pose.copy(part.parent.q).conjugate().multiply(part.q);
+      locked[part.bone]!.copy(m.pose);
       m.drive = (m.role === 'leg' ? t.plankLeg : t.plankSpine) * m.strength;
     }
   }
@@ -535,16 +543,19 @@ export class Reflex {
   thrown(): void {
     if (this.dying >= 0) return;
     this.ready = false;
-    // Thrown while it pushes up, the lift goes this sub-step, and the legs fall with all their weight and a gain of 1, as a
-    // body knocked off its feet starts: the fall writes neither, and they had the push's gain and most of their weight carried.
-    if (this.phase === 'struggle' || this.pushed) {
-      this.lift.force = 0;
-      const g = this.rag.gravity;
-      for (const part of this.rag.parts) {
-        if (part.muscle!.role !== 'leg') continue;
-        part.muscle!.gain = 1;
-        part.body.setGravityScale(g, false);
-      }
+    this.lift.force = 0;
+    this.guardEnd = -1;
+    this.blow = 0;
+    if (this.seize) {
+      this.seize.abort(this.rag);
+      this.seize = null;
+    }
+    const g = this.rag.gravity;
+    for (const part of this.rag.parts) {
+      const m = part.muscle;
+      if (!m) continue;
+      m.gain = 1;
+      if (m.role === 'leg') part.body.setGravityScale(g, false);
     }
     this.enter('fall');
     this.landed = 0;
@@ -602,7 +613,18 @@ export class Reflex {
     if (phase !== 'gather') this.pushed = false;
     if (phase !== 'struggle') this.slump = -1;
     if (phase === 'struggle') this.startStruggle();
-    else if (phase === 'gather' && !this.pushed) this.startGather();
+    else if (phase === 'gather') {
+      if (this.pushed) {
+        // Complete leg pose targets to `legTo` so legs aren't left frozen mid-slerp after struggle reaches `upReach`.
+        for (let i = 0; i < this.legs.length; i++) {
+          const leg = this.legs[i]!;
+          leg.hip.muscle!.pose.copy(this.legTo[leg.hip.bone]!);
+          if (leg.knee) leg.knee.muscle!.pose.copy(this.legTo[leg.knee.bone]!);
+        }
+      } else {
+        this.startGather();
+      }
+    }
   }
 
   /** Time to get up: it fights its way up if it can, or gathers for the clip to do it all. */
@@ -805,17 +827,20 @@ export class Reflex {
         if (!this.canPush()) this.abortStruggle();
         else this.push(dt);
       }
-    } else if (this.dying < 0 && this.time > (this.pushed ? t.upGather : t.gatherSeconds)) {
+    } else if (this.dying < 0 && !this.seize?.active && this.time > (this.pushed ? t.upGather : t.gatherSeconds)) {
       this.ready = true;
     }
   }
 
-  /** Face up or face down, read off the chest. Also where a legless body stops. */
+  /** Face up or face down, read off the chest (with hysteresis near side-lying). Also where a legless body stops. */
   private pickGetUp(): GetUpKind {
     if (this.legs.length === 0 || this.anim.prone) return 'crawl';
     const chest = this.spine ?? this.rag.parts[0]!;
     _front.set(0, 0, 1).applyQuaternion(chest.q);
-    return _front.y > 0 ? 'supine' : 'prone';
+    if (Math.abs(_front.y) < 0.08 && this.lastGetUp !== null) return this.lastGetUp;
+    const choice: 'supine' | 'prone' = _front.y > 0 ? 'supine' : 'prone';
+    this.lastGetUp = choice;
+    return choice;
   }
 
   private startGather(): void {
@@ -901,16 +926,24 @@ export class Reflex {
       _dir.lerp(_a, brace).normalize();
       const give = this.give(arm, brace, falling);
       this.aim(arm, _dir, lerp(t.flailElbow + a * 0.3, lerp(t.braceElbow, t.yieldElbow, give), brace));
-      if (guard > 0.5 && this.head) {
+      if (guard > 1e-3 && this.head) {
+        _qKeepA.copy(arm.shoulder.muscle!.pose);
+        const elbowMuscle = arm.elbow?.muscle ?? null;
+        if (elbowMuscle) _qKeepB.copy(elbowMuscle.pose);
         _b.copy(_front).multiplyScalar(0.14).addScaledVector(_left, arm.side * 0.07).add(this.head.p);
         this.reach(arm, _b);
+        if (guard < 0.999) {
+          arm.shoulder.muscle!.pose.slerp(_qKeepA, 1 - guard);
+          if (elbowMuscle) elbowMuscle.pose.slerp(_qKeepB, 1 - guard);
+        }
       }
       const gain = slack ? 1 : lerp(1, lerp(t.braceGain, t.yieldGain, give), brace);
       arm.shoulder.muscle!.gain = gain;
       if (arm.elbow) arm.elbow.muscle!.gain = gain;
     }
     const chin = lerp(t.fallChin, t.fallChinUp, forward);
-    if (this.plankLeft > 0.5) {
+    const plank = this.plankLeft;
+    if (plank >= 0.999) {
       this.head?.muscle!.pose.setFromAxisAngle(X_AXIS, chin);
       return;
     }
@@ -918,8 +951,15 @@ export class Reflex {
       const leg = this.legs[i]!;
       const pedal = Math.sin(w * 0.55 + leg.phase) * (1 - brace);
       this.pose(leg, t.tuckHip * (0.7 + pedal * 0.5), t.tuckKnee * (0.75 - pedal * 0.4));
+      if (plank > 1e-3 && this.plankPose) {
+        leg.hip.muscle!.pose.slerp(this.plankPose[leg.hip.bone]!, plank);
+        if (leg.knee) leg.knee.muscle!.pose.slerp(this.plankPose[leg.knee.bone]!, plank);
+      }
     }
     this.curl(lerp(t.fallCurl, t.fallArch, forward), chin);
+    if (plank > 1e-3 && this.plankPose && this.spine) {
+      this.spine.muscle!.pose.slerp(this.plankPose[this.spine.bone]!, plank);
+    }
   }
 
   /** 1 while legs are locked for a body tipping over its feet, fading to nothing. */
@@ -1050,7 +1090,14 @@ export class Reflex {
         _a.y = -xyTarget * 0.8;
       }
     }
-    arm.shoulder.muscle!.pose.setFromUnitVectors(arm.rest, _a);
+    if (arm.rest.dot(_a) < -0.999) {
+      _d.set(0, 0, 1).cross(arm.rest);
+      if (_d.lengthSq() < 1e-6) _d.set(arm.side, 0, 0).cross(arm.rest);
+      _d.normalize();
+      arm.shoulder.muscle!.pose.setFromAxisAngle(_d, Math.PI);
+    } else {
+      arm.shoulder.muscle!.pose.setFromUnitVectors(arm.rest, _a);
+    }
     const e = arm.elbow?.muscle;
     if (e) e.pose.setFromAxisAngle(e.hingeAxis, clamp(-bend, e.lo, e.hi));
   }
@@ -1058,14 +1105,24 @@ export class Reflex {
   /** Two-bone reach for a world point. The elbow goes out and back. */
   private reach(arm: Arm, target: THREE.Vector3): void {
     const { upper, fore } = arm;
+    if (upper <= 1e-5 || fore <= 1e-5) return;
     _dir.copy(target).sub(arm.shoulder.p);
-    const d = clamp(_dir.length(), Math.abs(upper - fore) + 0.02, upper + fore - 0.01);
-    _dir.normalize();
+    const rawLen = _dir.length();
+    const d = Math.max(clamp(rawLen, Math.abs(upper - fore) + 0.02, upper + fore - 0.01), 1e-4);
+    if (rawLen > 1e-5) _dir.multiplyScalar(1 / rawLen);
+    else _dir.copy(_front);
     const bend = Math.PI - Math.acos(clamp((upper * upper + fore * fore - d * d) / (2 * upper * fore), -1, 1));
     const lean = Math.acos(clamp((upper * upper + d * d - fore * fore) / (2 * upper * d), -1, 1));
     _b.copy(_left).multiplyScalar(arm.side * 0.7).addScaledVector(_front, -0.6).addScaledVector(_up, -0.3);
     _b.addScaledVector(_dir, -_b.dot(_dir));
-    if (_b.lengthSq() > 1e-6) _b.normalize();
+    if (_b.lengthSq() > 1e-6) {
+      _b.normalize();
+    } else {
+      _b.crossVectors(_dir, _up);
+      if (_b.lengthSq() < 1e-6) _b.crossVectors(_dir, _left);
+      if (_b.lengthSq() > 1e-6) _b.normalize();
+      else _b.set(0, -1, 0);
+    }
     _a.copy(_dir).multiplyScalar(Math.cos(lean)).addScaledVector(_b, Math.sin(lean));
     this.aim(arm, _a, bend);
   }
@@ -1089,6 +1146,7 @@ export class Reflex {
     const sag = this.slump < 0 ? 0 : this.knocked ? 1 : smoothstep(0, t.slumpSeconds, this.slump);
     const parts = this.rag.parts;
     const g = this.rag.gravity;
+    const seizeActive = this.seize?.active === true;
     let arms = 0;
     let armDrive = 0;
     let legs = 0;
@@ -1123,11 +1181,17 @@ export class Reflex {
       if (this.phase !== 'fall') {
         const clutch = STRENGTH_PASS && m.role === 'arm' && this.phase === 'lying' && this.clutches(part);
         m.gain = fighting && (m.role === 'arm' || m.role === 'leg') ? t.pushGain : clutch ? 1.25 : 1;
+      } else if (!seizeActive && m.role !== 'arm') {
+        m.gain = 1;
       }
       // A working muscle carries its own weight, as in a collapse, or an arm on the floor cannot lift itself off it.
       // Falling, the legs keep theirs: feet need it on the floor to tip over. The arms and head keep `fallCarry` of it.
       const carry = this.phase === 'fall' ? t.fallCarry : 1;
-      if (m.role === 'arm' || m.role === 'head' || (m.role === 'leg' && this.phase !== 'fall')) part.body.setGravityScale(g * (1 - carry * m.drive), false);
+      if (m.role === 'arm' || m.role === 'head' || (m.role === 'leg' && this.phase !== 'fall')) {
+        part.body.setGravityScale(g * (1 - carry * m.drive), false);
+      } else if (m.role === 'leg' && this.phase === 'fall' && !seizeActive) {
+        part.body.setGravityScale(g, false);
+      }
     }
     const lift = this.lift;
     lift.force = 0;

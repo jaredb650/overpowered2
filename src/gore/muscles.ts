@@ -533,10 +533,15 @@ export function splitSwing(q: THREE.Quaternion, axis: THREE.Vector3): void {
 export function swingReach(part: RagPart, ax: number, az: number): number {
   const s = part.shape;
   if (!s) return part.cone;
+  const horizSq = ax * ax + az * az;
+  if (horizSq <= 1e-6) return part.cone;
+  const inv = 1 / Math.sqrt(horizSq);
+  const nx = ax * inv;
+  const nz = az * inv;
   // Elliptical blend between the reach in each direction this swing is heading.
-  const cx = ax > 0 ? s.back : s.forward;
-  const cz = az * s.side > 0 ? s.out : s.in;
-  return 1 / Math.sqrt((ax * ax) / (cx * cx) + (az * az) / (cz * cz) + 1e-6);
+  const cx = nx > 0 ? s.back : s.forward;
+  const cz = nz * s.side > 0 ? s.out : s.in;
+  return 1 / Math.sqrt((nx * nx) / (cx * cx) + (nz * nz) / (cz * cz) + 1e-6);
 }
 
 /** Per-joint muscle data. The root part carries one too: only `drive` and `role` mean anything there. */
@@ -621,7 +626,13 @@ export class CollapseDrive {
   readonly aimRot: THREE.Quaternion[] = [];
   readonly aimV: THREE.Vector3[] = [];
   readonly aimW: THREE.Vector3[] = [];
+  /** Last floor offset added to each part in `readAim`, so stair snaps don't inject vertical velocity spikes into `aimV`. */
+  readonly aimFloor: number[] = [];
   aimed = false;
+  /** True when `steer` jumped beyond `LEAD_JUMP`, so `handStanding()` snaps cleanly instead of interpolating across the map. */
+  teleported = false;
+  /** True when `sampleCollapse()` ran this frame. */
+  sampledThisFrame = false;
   /** Bone by bone, the animation's world turn and place, for `readAim`. */
   boneRot: THREE.Quaternion[] = [];
   bonePos: THREE.Vector3[] = [];
@@ -681,6 +692,9 @@ export class CollapseDrive {
   readonly floorRay = new Float64Array(12).fill(NaN);
   /** Seconds to the next shake (`Stand.shake`). */
   tremble = 0;
+  /** Per-instance saved root transform for `present()`/`unpresent()` so nested calls on different bodies never clobber each other. */
+  private readonly heldAt = new THREE.Vector3();
+  private readonly heldQ = new THREE.Quaternion();
 
   /** Reads the pose and the root, so build this before the Rag takes them over. */
   constructor(
@@ -720,23 +734,30 @@ export class CollapseDrive {
    */
   present(): void {
     const root = this.root;
-    _heldAt.copy(root.position);
-    _heldQ.copy(root.quaternion);
+    this.heldAt.copy(root.position);
+    this.heldQ.copy(root.quaternion);
     root.position.copy(this.ghost);
     root.quaternion.copy(this.facing);
   }
 
   /** After `present`: the root back where the ragdoll has it. */
   unpresent(): void {
-    this.root.position.copy(_heldAt);
-    this.root.quaternion.copy(_heldQ);
+    this.root.position.copy(this.heldAt);
+    this.root.quaternion.copy(this.heldQ);
   }
 
   /** A flinch reads the character's yaw, and while the ragdoll has the root that is gone. */
   flinch(bone: number, dir: THREE.Vector3, magnitude: number): void {
-    this.root.quaternion.copy(this.facing);
+    const root = this.root;
+    _keepAt.copy(root.position);
+    _keepQ.copy(root.quaternion);
+    root.position.copy(this.ghost);
+    root.quaternion.copy(this.facing);
+    root.updateMatrixWorld(true);
     this.anim.flinch(bone, dir, magnitude);
-    this.root.quaternion.identity();
+    root.position.copy(_keepAt);
+    root.quaternion.copy(_keepQ);
+    root.updateMatrixWorld(true);
   }
 
   /**
@@ -746,17 +767,21 @@ export class CollapseDrive {
    * it arrives through the joint drives over the next frames, never as speed.
    */
   react(r: NonNullable<KnockdownOptions['react']>): void {
-    // The ragdoll moved the root to the origin and the hips bone with it; the other bones are still the animation's.
     const root = this.root;
-    const hips = this.bones[0]!;
+    const bones = this.bones;
+    const hips = bones[0]!;
+    const n = this.local.length;
+    while (_keepBones.length < n) _keepBones.push(new THREE.Quaternion());
     _keepAt.copy(root.position);
     _keepQ.copy(root.quaternion);
     _keepHips.copy(hips.position);
-    _keepHipsQ.copy(hips.quaternion);
+    for (let i = 0; i < n; i++) {
+      _keepBones[i]!.copy(bones[i]!.quaternion);
+      bones[i]!.quaternion.copy(this.local[i]!);
+    }
     root.position.copy(this.ghost);
     root.quaternion.copy(this.facing);
     hips.position.copy(this.hipsLocal);
-    hips.quaternion.copy(this.local[0]!);
     root.updateMatrixWorld(true);
     // On its muscles and led, the round is on the real body: the animation takes none of the flinch (stage 4b).
     const flinch = Math.min(r.flinch, StandTuning.flinchMost) * (this.stand?.led ? StandTuning.animFlinch : 1);
@@ -766,17 +791,15 @@ export class CollapseDrive {
     root.position.copy(_keepAt);
     root.quaternion.copy(_keepQ);
     hips.position.copy(_keepHips);
-    hips.quaternion.copy(_keepHipsQ);
+    for (let i = 0; i < n; i++) bones[i]!.quaternion.copy(_keepBones[i]!);
     root.updateMatrixWorld(true);
   }
 }
 
 const _keepAt = new THREE.Vector3();
 const _keepQ = new THREE.Quaternion();
-const _heldAt = new THREE.Vector3();
-const _heldQ = new THREE.Quaternion();
 const _keepHips = new THREE.Vector3();
-const _keepHipsQ = new THREE.Quaternion();
+const _keepBones: THREE.Quaternion[] = [];
 
 const _rel = new THREE.Vector3();
 const _axis = new THREE.Vector3();
@@ -787,6 +810,11 @@ const _b = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _inv = new THREE.Quaternion();
+const _r = new THREE.Quaternion();
+const _rInv = new THREE.Quaternion();
+const _u = new THREE.Vector3();
+const _eLoc = new THREE.Vector3();
+const _relLoc = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _lever = new THREE.Vector3();
 const _swing = new THREE.Vector3();
@@ -1046,8 +1074,17 @@ export class MuscleState {
     }
     this.reflex?.bind();
     this.seize?.rebind();
-    // The chain changed (a limb cut): its parts are numbered anew, so the animation's places for them are read afresh.
-    if (this.collapse) this.collapse.aimed = false;
+    // The chain changed (a limb cut): its parts are numbered anew, so the animation's places and pins are read afresh.
+    if (this.collapse) {
+      this.collapse.pinned = false;
+      this.collapse.aimed = false;
+      this.collapse.floor.length = 0;
+      this.collapse.floorTo.length = 0;
+      this.collapse.footY.length = 0;
+      this.collapse.aimFloor.length = 0;
+      this.collapse.swing.length = 0;
+      this.collapse.floorRay.fill(NaN);
+    }
 
     let total = 0;
     let legs = 0;
@@ -1055,6 +1092,8 @@ export class MuscleState {
     for (const part of parts) {
       total += part.mass;
       const m = (part.muscle ??= this.makeJoint(part));
+      m.firm = 0;
+      part.body.setGravityScale(rag.gravity, false);
       if (m.role === 'leg') {
         legMass += part.mass;
         if (!part.hinge) legs++;
@@ -1116,7 +1155,7 @@ export class MuscleState {
       this.merged.push({ bone: i, rest: fromRotationVector(relax, new THREE.Quaternion()) });
     }
 
-    // What it stands on: the lower end of each shin, which is the ankle, or the end of its capsule with no foot below it.
+    // What it stands on: the leaf bone below each shin (foot on humanoids, paw on hounds), or its capsule tip if severed.
     this.feet.length = 0;
     let com = 0;
     let low = Infinity;
@@ -1125,8 +1164,11 @@ export class MuscleState {
       if (!part.hinge || part.muscle!.role !== 'leg') continue;
       const at = new THREE.Vector3();
       const o = part.bone * 3;
-      const foot = info.children[part.bone]![0];
-      if (foot !== undefined && rag.mask[foot] === 1) at.set(bind[foot * 3]! - bind[o]!, bind[foot * 3 + 1]! - bind[o + 1]!, bind[foot * 3 + 2]! - bind[o + 2]!);
+      let foot: number | undefined;
+      for (let next = info.children[part.bone]![0]; next !== undefined && rag.mask[next] === 1; next = info.children[next]![0]) {
+        foot = next;
+      }
+      if (foot !== undefined) at.set(bind[foot * 3]! - bind[o]!, bind[foot * 3 + 1]! - bind[o + 1]!, bind[foot * 3 + 2]! - bind[o + 2]!);
       else {
         const to = defs[part.bone]!.hit?.to;
         if (to) at.set(to[0], to[1], to[2]);
@@ -1209,8 +1251,10 @@ export class MuscleState {
       const part = parts[i]!;
       const body = part.body;
       body.translation(part.p);
+      body.rotation(part.q);
       body.linvel(part.v);
-      _a.copy(part.p).sub(_b);
+      _a.copy(part.com).applyQuaternion(part.q).add(part.p).sub(_b);
+      _a.y = clamp(_a.y, 0, 0.45);
       _d.crossVectors(_axis, _a).add(part.v);
       body.setLinvel(_d, true);
       body.angvel(part.w);
@@ -1276,6 +1320,7 @@ export class MuscleState {
     const parts = rag.parts;
     const { tone, ligament } = this;
     const drive = this.collapse;
+    const seizing = this.seize !== null || this.reflex?.seize != null;
     for (let i = 0; i < parts.length; i++) {
       const c = parts[i]!;
       const p = c.parent;
@@ -1289,9 +1334,13 @@ export class MuscleState {
       if (m.firm >= 1) continue;
       const free = (1 - m.drive) * (1 - m.firm);
       if (c.hinge) this.hinge(c, p, m, q, rel, ligament * free, tone * free, dt);
-      else this.ball(c, p, m, q, rel, ligament * free, tone * free, dt);
+      else {
+        // Never turn off ball-joint soft limits completely during seizure so joints cannot dislocate past cone/twist limits.
+        const lig = seizing ? Math.max(ligament * 0.45, ligament * free) : ligament * free;
+        this.ball(c, p, m, q, rel, lig, tone * free, dt);
+      }
     }
-    if (drive?.aimed && drive.firm > 0 && !drive.balancer) this.holdParts(drive, dt);
+    if (drive?.aimed && drive.firm > 0 && !drive.balancer && !drive.teleported) this.holdParts(drive, dt);
     if (this.seize) this.seize.step(rag, dt);
     else if (this.reflex?.seize) this.reflex.seize.step(rag, dt);
     if (this.twitch > 0) this.stepTwitch(dt);
@@ -1299,7 +1348,7 @@ export class MuscleState {
     if (drive) {
       if (drive.balancer) {
         drive.balancer.stepForces(drive, dt);
-      } else {
+      } else if (!drive.teleported) {
         this.holdHips(drive, dt);
         if (drive.stand) this.pinBody(drive, drive.stand, dt);
       }
@@ -1335,14 +1384,19 @@ export class MuscleState {
       _vec.y = (w * w * (at.y - _d.y) - 2 * z * w * (c.v.y - v.y)) * scale * firm * c.mass;
       _vec.z = (w * w * (at.z - _d.z) - 2 * z * w * (c.v.z - v.z)) * scale * firm * c.mass;
       c.body.applyImpulse(_vec, true);
-      // Its turn. The change of spin wanted, made with the inertia the part has about that axis.
+      // Its turn: multiply wanted Δω by the true world-space inertia tensor I_c = R * diag(1/invI) * R^T.
       const e = rotationBetween(c.q, drive.aimRot[i]!, _e);
       const aw = drive.aimW[i]!;
       _w.set(w * w * e.x - 2 * z * w * (c.w.x - aw.x), w * w * e.y - 2 * z * w * (c.w.y - aw.y), w * w * e.z - 2 * z * w * (c.w.z - aw.z)).multiplyScalar(scale * firm);
-      const size = _w.length();
-      if (size < 1e-7) continue;
-      _a.copy(_w).divideScalar(size);
-      c.tau.addScaledVector(_a, size / invInertia(c, _a));
+      if (_w.lengthSq() < 1e-14) continue;
+      _r.copy(c.q).multiply(c.frame);
+      _rInv.copy(_r).conjugate();
+      _a.copy(_w).applyQuaternion(_rInv);
+      _a.x = c.invI.x > 1e-8 ? _a.x / c.invI.x : 0;
+      _a.y = c.invI.y > 1e-8 ? _a.y / c.invI.y : 0;
+      _a.z = c.invI.z > 1e-8 ? _a.z / c.invI.z : 0;
+      _a.applyQuaternion(_r);
+      c.tau.add(_a);
     }
   }
 
@@ -1383,9 +1437,14 @@ export class MuscleState {
   private hinge(c: RagPart, p: RagPart, m: JointMuscle, q: THREE.Quaternion, rel: THREE.Vector3, ligament: number, tone: number, dt: number): void {
     const t = MuscleTuning;
     const h = m.hingeAxis;
+    const mid = 0.5 * (m.lo + m.hi);
     let angle = 2 * Math.atan2(q.x * h.x + q.y * h.y + q.z * h.z, q.w);
     if (angle > Math.PI) angle -= Math.PI * 2;
     else if (angle < -Math.PI) angle += Math.PI * 2;
+    let dAngle = angle - mid;
+    if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+    else if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+    angle = mid + dAngle;
     const axis = _axis.copy(h).applyQuaternion(p.q);
     const speed = rel.dot(axis);
     if (ligament > 0) {
@@ -1405,6 +1464,10 @@ export class MuscleState {
       let target = 2 * Math.atan2(pose.x * h.x + pose.y * h.y + pose.z * h.z, pose.w);
       if (target > Math.PI) target -= Math.PI * 2;
       else if (target < -Math.PI) target += Math.PI * 2;
+      let dTarget = target - mid;
+      if (dTarget > Math.PI) dTarget -= Math.PI * 2;
+      else if (dTarget < -Math.PI) dTarget += Math.PI * 2;
+      target = mid + dTarget;
       const k = this.stiffness(m);
       const d = 2 * t.driveDamping * Math.sqrt(k * m.inertia);
       const back = 1 - this.support;
@@ -1460,36 +1523,39 @@ export class MuscleState {
       // While the hips are held the hold takes the reaction, so every body answers to one controller. As support
       // fades the reaction lands on the parent, and what is left are true joint torques carrying real weight.
       const back = 1 - this.support;
-      // Along the error, since a body offers far less inertia about some axes than others. When error is near zero,
-      // fall back to the relative spin axis (or conservative max inverse inertia) instead of series-chain 1/m.inertia.
-      const size = e.length();
-      let free: number;
-      if (size > 1e-5) {
-        free = invInertia(c, _a.copy(e).divideScalar(size)) + back * invInertia(p, _a);
-      } else {
-        const relMag = rel.length();
-        if (relMag > 1e-5) {
-          free = invInertia(c, _a.copy(rel).divideScalar(relMag)) + back * invInertia(p, _a);
-        } else {
-          free = Math.max(c.invI.x, c.invI.y, c.invI.z) + back * Math.max(p.invI.x, p.invI.y, p.invI.z);
-        }
-      }
-      const scale = ((1 - m.firm) * t.driveRelax * dt) / (1 + (d * dt + k * dt * dt) * free);
       // Led, damped toward how fast the animation turns the joint (`poseW`), as the hold is toward how fast it moves the hips.
-      let wx = 0, wy = 0, wz = 0;
       if (this.follow > 0) {
         _w.copy(m.poseW).applyQuaternion(p.q).multiplyScalar(this.follow);
-        wx = _w.x; wy = _w.y; wz = _w.z;
+        _relLoc.copy(rel).sub(_w);
+      } else {
+        _relLoc.copy(rel);
       }
-      const x = (k * e.x - d * (rel.x - wx)) * scale;
-      const y = (k * e.y - d * (rel.y - wy)) * scale;
-      const z = (k * e.z - d * (rel.z - wz)) * scale;
-      c.tau.x += x;
-      c.tau.y += y;
-      c.tau.z += z;
-      p.tau.x -= x * back;
-      p.tau.y -= y * back;
-      p.tau.z -= z * back;
+      // Solve implicitly in c's principal inertia frame R = c.q * c.frame so thin twist axes never blow up.
+      _r.copy(c.q).multiply(c.frame);
+      _rInv.copy(_r).conjugate();
+      _eLoc.copy(e).applyQuaternion(_rInv);
+      _relLoc.applyQuaternion(_rInv);
+      const num = (1 - m.firm) * t.driveRelax * dt;
+      const gain = d * dt + k * dt * dt;
+      let fx = c.invI.x;
+      let fy = c.invI.y;
+      let fz = c.invI.z;
+      if (back > 0) {
+        fx += back * invInertia(p, _u.set(1, 0, 0).applyQuaternion(_r));
+        fy += back * invInertia(p, _u.set(0, 1, 0).applyQuaternion(_r));
+        fz += back * invInertia(p, _u.set(0, 0, 1).applyQuaternion(_r));
+      }
+      _a.set(
+        (k * _eLoc.x - d * _relLoc.x) * (num / (1 + gain * fx)),
+        (k * _eLoc.y - d * _relLoc.y) * (num / (1 + gain * fy)),
+        (k * _eLoc.z - d * _relLoc.z) * (num / (1 + gain * fz)),
+      ).applyQuaternion(_r);
+      c.tau.x += _a.x;
+      c.tau.y += _a.y;
+      c.tau.z += _a.z;
+      p.tau.x -= _a.x * back;
+      p.tau.y -= _a.y * back;
+      p.tau.z -= _a.z * back;
     }
   }
 
@@ -1601,6 +1667,9 @@ export class MuscleState {
   private spinLimb(top: RagPart, w: THREE.Vector3, pivot: THREE.Vector3): void {
     const { rag, rng } = this;
     const t = MuscleTuning;
+    const wMag = w.length();
+    if (wMag <= 1e-6) return;
+    _u.copy(w).divideScalar(wMag);
     const px = pivot.x;
     const py = pivot.y;
     const pz = pivot.z;
@@ -1621,7 +1690,7 @@ export class MuscleState {
       _vec.y = _e.y * part.mass * share;
       _vec.z = _e.z * part.mass * share;
       part.body.applyImpulse(_vec, true);
-      const inertia = bodyInertia(part) * share;
+      const inertia = share / Math.max(invInertia(part, _u), 1e-4);
       _vec.x = w.x * inertia;
       _vec.y = w.y * inertia;
       _vec.z = w.z * inertia;
@@ -1655,8 +1724,10 @@ export class MuscleState {
       drive.support = drive.stand ? drive.stand.support : drive.cap;
       drive.balancer.update(drive, 0);
     } else {
-      this.sampleStrengths(drive);
+      const firstAim = !drive.aimed;
+      this.updateSupportAndFirm(drive, firstAim);
       this.readPose(drive, 0);
+      this.applyStrengths(drive, firstAim);
     }
   }
 
@@ -1684,6 +1755,12 @@ export class MuscleState {
     drive.alive = false;
     drive.stand = null;
     drive.pinned = false;
+    drive.aimed = false;
+    drive.firm = 0;
+    drive.floor.fill(0);
+    drive.floorTo.fill(0);
+    drive.aimFloor.length = 0;
+    this.unhold();
     drive.pace = 1;
     drive.duration = seconds;
     drive.cap = held;
@@ -1710,6 +1787,12 @@ export class MuscleState {
     drive.cap = clamp(drive.support, 0.3, 1);
     drive.stand = null;
     drive.pinned = false;
+    drive.aimed = false;
+    drive.firm = 0;
+    drive.floor.fill(0);
+    drive.floorTo.fill(0);
+    drive.aimFloor.length = 0;
+    this.unhold();
     drive.time = 0;
     drive.duration = seconds;
     this.sampleStrengths(drive);
@@ -1953,10 +2036,9 @@ export class MuscleState {
       const part = parts[i]!;
       const m = part.muscle!;
       m.gain = 1;
-      if (!part.parent) m.drive = 0;
-      // The hold has gone and the trunk's weight is its own again. The Reflex writes gravity for arms and head, and for
-      // legs once the body is down; never for the hips or the chest.
-      if (!part.parent || m.role === 'spine' || m.role === 'leg') part.body.setGravityScale(g, false);
+      if (!part.parent || !tell || !this.reflex) m.drive = 0;
+      // Restore full gravity on every part (including arms and head) so nothing stays weightless if no Reflex overwrites it.
+      part.body.setGravityScale(g, false);
     }
     this.unhold();
     this.collapse = null;
@@ -2046,7 +2128,7 @@ export class MuscleState {
     const t = MuscleTuning;
     const parts = rag.parts;
     // Spent, or on a limb with nothing above it, there is no joint for this to work across.
-    if (parts.length < 2 || strength <= 0 || !Number.isFinite(strength + dir.x + dir.y + dir.z)) return;
+    if (parts.length < 2 || strength <= 0 || !Number.isFinite(strength + dir.x + dir.y + dir.z + point.x + point.y + point.z)) return;
     const size = strength * (this.collapse || this.reflex ? 1 : this.tone > 0 ? t.joltLimp : t.joltSpent);
     let part: RagPart | null = rag.partFor(bone);
     part.body.translation(part.p);
@@ -2087,14 +2169,55 @@ export class MuscleState {
   }
 
   private addJolt(part: RagPart, axis: THREE.Vector3, spin: number): void {
-    if (part.fixed) return;
+    const m = part.muscle;
+    if (part.fixed || !m || m.broken || !part.parent) return;
+    if (!Number.isFinite(spin) || Math.abs(spin) <= 1e-6) return;
+    part.body.rotation(part.q);
+    part.parent.body.rotation(part.parent.q);
+    _u.copy(axis);
+    if (part.hinge) {
+      // Project onto the world hinge axis so hinges don't receive futile off-axis torque.
+      _eLoc.copy(m.hingeAxis).applyQuaternion(part.parent.q);
+      const proj = _u.dot(_eLoc);
+      if (Math.abs(proj) < 1e-3) return;
+      _u.copy(_eLoc);
+      spin *= proj;
+    } else {
+      const lenSq = _u.lengthSq();
+      if (lenSq < 1e-8) return;
+      _u.divideScalar(Math.sqrt(lenSq));
+    }
+    if (spin < 0) {
+      _u.negate();
+      spin = -spin;
+    }
     const t = MuscleTuning;
+    const dirRatio = clamp(1 / Math.max(invInertia(part, _u) * bodyInertia(part), 1e-4), 0.05, 1);
+    const sizeI = m.inertia * dirRatio;
+    // Merge and clamp simultaneous jolts on the same part (e.g. shotgun pellets) so torque cannot compound unboundedly.
+    for (let i = 0; i < MAX_JOLTS; i++) {
+      const prev = this.jolts[i]!;
+      if (prev.part === part && prev.left > 0 && prev.length - prev.left < 0.02) {
+        const addSize = (sizeI * spin * 2) / prev.length;
+        const maxSize = (sizeI * t.joltSpin * 2.5 * 2) / prev.length;
+        _eLoc.copy(prev.axis).multiplyScalar(prev.size).addScaledVector(_u, addSize);
+        const mag = _eLoc.length();
+        if (mag > 1e-6) {
+          prev.axis.copy(_eLoc).divideScalar(mag);
+          prev.size = Math.min(mag, maxSize);
+        } else {
+          prev.size = 0;
+        }
+        this.jolting = Math.max(this.jolting, prev.left);
+        return;
+      }
+    }
     const j = this.jolts[this.joltAt = (this.joltAt + 1) % MAX_JOLTS]!;
     j.part = part;
-    j.axis.copy(axis);
+    j.axis.copy(_u);
     j.length = j.left = lerp(t.joltLenMin, t.joltLenMax, this.rng());
     // A sine squared carries half its peak over its length, and the joint's own inertia sizes it, so it cannot overshoot.
-    j.size = (part.muscle!.inertia * spin * 2) / j.length;
+    j.size = (sizeI * spin * 2) / j.length;
     this.jolting = Math.max(this.jolting, j.length);
   }
 
@@ -2106,9 +2229,10 @@ export class MuscleState {
       j.left -= dt;
       const c = j.part!;
       const p = c.parent;
-      if (!p || c.fixed) continue;
+      const m = c.muscle;
+      if (!p || c.fixed || !m || m.broken) continue;
       const wave = Math.sin(Math.PI * clamp(1 - j.left / j.length));
-      const impulse = j.size * wave * wave * dt;
+      const impulse = j.size * wave * wave * dt * (1 - m.firm);
       c.tau.addScaledVector(j.axis, impulse);
       p.tau.addScaledVector(j.axis, -impulse);
     }
@@ -2119,6 +2243,8 @@ export class MuscleState {
     const drive = this.collapse;
     // Animators divide by the step, and a paused game has none.
     if (!drive || dt <= 0) return;
+    drive.sampledThisFrame = true;
+    drive.teleported = false;
     this.frameDt = dt;
     const t = MuscleTuning;
     drive.time += dt * drive.pace;
@@ -2164,7 +2290,12 @@ export class MuscleState {
         // Its owner put it somewhere else outright (a rescue through a spawn point): nothing to follow there. Handed back.
         drive.drift.set(0, 0, 0);
         drive.pinned = false;
+        drive.aimed = false;
+        drive.teleported = true;
+        drive.ghost.copy(drive.leadAt);
+        drive.facing.set(0, Math.sin(drive.leadYaw / 2), 0, Math.cos(drive.leadYaw / 2));
         drive.stand!.caught = true;
+        return;
       } else {
         // Eased: its owner changes speed in a frame (a stagger's reel, a shove), and the pins take a few frames to bring
         // the body with it. Read at once, that moment was momentum it could not catch, and it went over for it.
@@ -2198,8 +2329,10 @@ export class MuscleState {
     root.quaternion.identity();
 
     if (drive.stand) this.loosen(drive, drive.stand, dt);
-    this.sampleStrengths(drive);
+    const firstAim = !drive.aimed;
+    this.updateSupportAndFirm(drive, firstAim);
     this.readPose(drive, dt);
+    this.applyStrengths(drive, firstAim);
   }
 
   /**
@@ -2222,10 +2355,18 @@ export class MuscleState {
     drive.tremble = (0.5 + rng()) / (t.trembleRate * clamp(stand.shake, 0.2, 1));
     for (let tries = 0; tries < 4; tries++) {
       const part = parts[1 + Math.floor(rng() * (parts.length - 1))]!;
-      if (!part.parent || part.muscle!.role === 'leg') continue;
-      _a.set(rng() - 0.5, rng() - 0.5, rng() - 0.5);
-      if (_a.lengthSq() < 1e-4) continue;
-      this.addJolt(part, _a.normalize(), t.trembleSpin * clamp(stand.shake) * (0.5 + 0.5 * rng()));
+      const m = part.muscle!;
+      if (!part.parent || m.role === 'leg' || m.broken) continue;
+      if (part.hinge) {
+        part.parent.body.rotation(part.parent.q);
+        _a.copy(m.hingeAxis).applyQuaternion(part.parent.q);
+        if (rng() < 0.5) _a.negate();
+      } else {
+        _a.set(rng() - 0.5, rng() - 0.5, rng() - 0.5);
+        if (_a.lengthSq() < 1e-4) continue;
+        _a.normalize();
+      }
+      this.addJolt(part, _a, t.trembleSpin * clamp(stand.shake) * (0.5 + 0.5 * rng()));
       return;
     }
   }
@@ -2318,6 +2459,16 @@ export class MuscleState {
   }
 
   private sampleStrengths(drive: CollapseDrive): void {
+    const firstAim = !drive.aimed;
+    this.updateSupportAndFirm(drive, firstAim);
+    this.applyStrengths(drive, firstAim);
+  }
+
+  /**
+   * Computes `drive.support` and eases `drive.firm` before `readPose` runs, so `readPose` knows on frame 0 whether to
+   * populate `aimAt`/`aimRot`/`aimV`/`aimW` (`drive.firm > 0`).
+   */
+  private updateSupportAndFirm(drive: CollapseDrive, firstAim: boolean): void {
     const t = MuscleTuning;
     const u = drive.time / drive.duration;
     // A living body losing its balance fades on its own table: the hold first, then the legs, and the arms and head last.
@@ -2325,6 +2476,29 @@ export class MuscleState {
     // One that may catch itself fades on nothing: its hold is the balance it has left, and its upper body is loose from the hit.
     const catching = drive.stand;
     drive.support = catching ? catching.support : Math.min(drive.cap, fade(stand ? stand.support : t.supportFade, u, 0));
+    // Led and on its feet (stage 4b, the wobble fix): each part held where the animation has it as firmly as its drive is
+    // full (a round's slack, a hit's whiplash, a wound take it down) and the body's strength is (`firmFrom` to 1). All of it
+    // goes with the strength, so nothing changes in a frame.
+    const firmOn = drive.alive && drive.stand?.led === true && !drive.balancer && DevFlags.alwaysOn;
+    const s = StandTuning;
+    const want = firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) : 0;
+    // Taken onto its muscles: held from the first frame, where it is its animation. After that, eased either way.
+    if (firstAim) drive.firm = want;
+    else if (want < drive.firm) drive.firm = Math.max(want, drive.firm - s.firmFall * this.frameDt);
+    else drive.firm = Math.min(want, drive.firm + s.firmRise * this.frameDt);
+  }
+
+  /**
+   * Computes per-part `m.drive` and `m.firm` BEFORE writing gravity scales, and runs after `readPose` so `drive.swing`
+   * and `m.firm` are both current for this frame.
+   */
+  private applyStrengths(drive: CollapseDrive, firstAim: boolean): void {
+    const t = MuscleTuning;
+    const s = StandTuning;
+    const u = drive.time / drive.duration;
+    const stand = drive.alive ? t.standFade : null;
+    const catching = drive.stand;
+    const whole = drive.balancer ? 0 : drive.firm;
     const parts = this.rag.parts;
     const g = this.rag.gravity;
     let root: RagPart | null = null;
@@ -2334,10 +2508,14 @@ export class MuscleState {
       const m = part.muscle!;
       if (!part.parent) {
         m.drive = drive.support;
-      } else if (m.role === 'leg') {
+        m.firm = 0;
+        root = part;
+        continue;
+      }
+      if (m.role === 'leg') {
         const side = this.rag.info.bind[part.bone * 3]! >= 0 ? 1 : -1;
         // Catching itself, not by strength: a weak leg is the knee it gives at (`buckleLeg`), which a weak drive would not follow.
-        m.drive = catching ? StandTuning.legDrive : m.strength * fade(stand ? stand.leg : t.legFade, u, side === drive.weakLeg ? t.weakLegLead : 0);
+        m.drive = catching ? s.legDrive : m.strength * fade(stand ? stand.leg : t.legFade, u, side === drive.weakLeg ? t.weakLegLead : 0);
       } else if (catching) {
         m.drive = m.strength * catching.upper * (1 - m.slack);
       } else if (stand) {
@@ -2345,12 +2523,17 @@ export class MuscleState {
       } else {
         m.drive = m.strength * fade(m.role === 'head' ? t.headFade : m.role === 'arm' ? t.armFade : t.spineFade, u, 0);
       }
+      if (whole <= 0) {
+        m.firm = 0;
+      } else {
+        const full = m.role === 'leg' ? s.legDrive : s.holdDrive;
+        // A part loosened (a round's slack, a hit's whiplash) lets go at once and comes back at `partRise` a second, so what
+        // the hit did to it plays out on the real body before it is held again.
+        const to = whole * smoothstep(s.firmFrom, 1, clamp(m.drive / full)) * s.hold;
+        m.firm = to < m.firm || firstAim ? to : Math.min(to, m.firm + s.partRise * this.frameDt);
+      }
       // A muscle that still works carries its own weight, which the solver then does not have to fight for it. Not the
       // legs, whose feet need their weight on the floor for friction. The spine's muscles hand theirs down to the hips.
-      if (!part.parent) {
-        root = part;
-        continue;
-      }
       part.body.setGravityScale(g * (m.role === 'leg' ? 1 : (1 - m.drive) * (1 - m.firm)), false);
       if (m.role === 'spine') carried += part.mass * m.drive;
     }
@@ -2367,31 +2550,8 @@ export class MuscleState {
         for (let p: RagPart | null = this.feet[i]!.part; p?.parent; p = p.parent) p.body.setGravityScale(g * (1 - p.muscle!.drive) * (1 - p.muscle!.firm), false);
       }
     }
-    // Led and on its feet (stage 4b, the wobble fix): each part held where the animation has it as firmly as its drive is
-    // full (a round's slack, a hit's whiplash, a wound take it down) and the body's strength is (`firmFrom` to 1). All of it
-    // goes with the strength, so nothing changes in a frame.
-    const firmOn = drive.alive && drive.stand?.led === true && !drive.balancer && DevFlags.alwaysOn;
-    const s = StandTuning;
-    const want = firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) : 0;
-    // Taken onto its muscles: held from the first frame, where it is its animation. After that, eased either way.
-    if (!drive.aimed) drive.firm = want;
-    else if (want < drive.firm) drive.firm = Math.max(want, drive.firm - s.firmFall * this.frameDt);
-    else drive.firm = Math.min(want, drive.firm + s.firmRise * this.frameDt);
-    const whole = drive.balancer ? 0 : drive.firm;
-    for (let i = 0; i < parts.length; i++) {
-      const m = parts[i]!.muscle!;
-      if (!parts[i]!.parent || whole <= 0) {
-        m.firm = 0;
-        continue;
-      }
-      const full = m.role === 'leg' ? s.legDrive : s.holdDrive;
-      // A part loosened (a round's slack, a hit's whiplash) lets go at once and comes back at `partRise` a second, so what
-      // the hit did to it plays out on the real body before it is held again.
-      const to = whole * smoothstep(s.firmFrom, 1, clamp(m.drive / full)) * s.hold;
-      m.firm = to < m.firm || !drive.aimed ? to : Math.min(to, m.firm + s.partRise * this.frameDt);
-    }
     const cut = drive.alive ? 1 : t.trunkCut;
-    const held = catching ? lerp(drive.support, 1, StandTuning.lift) : root?.muscle!.drive ?? 0;
+    const held = catching ? lerp(drive.support, 1, s.lift) : root?.muscle!.drive ?? 0;
     if (root) root.body.setGravityScale(g * (1 - cut * held + ((1 - cut) * carried) / root.mass), false);
   }
 
@@ -2400,6 +2560,7 @@ export class MuscleState {
     const parts = this.rag.parts;
     const defs = this.rag.source.rig.bones;
     const local = drive.local;
+    const vDt = Math.max(dt, 1 / 120);
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       const parent = part.parent;
@@ -2410,24 +2571,30 @@ export class MuscleState {
       pose.identity();
       for (let b = part.bone; b !== parent.bone; b = defs[b]!.parent) pose.premultiply(local[b]!);
       // How fast the animation turns it, about the parent's axes; nothing on the first frame, which has no last pose.
-      if (drive.pinned && dt > 0) rotationBetween(m.posePrev, pose, m.poseW).divideScalar(dt);
-      else m.poseW.set(0, 0, 0);
+      if (drive.pinned && dt > 0) {
+        rotationBetween(m.posePrev, pose, m.poseW).divideScalar(vDt);
+        if (m.poseW.lengthSq() > 400) m.poseW.setLength(20);
+      } else m.poseW.set(0, 0, 0);
     }
     _a.copy(drive.hipsAt);
     drive.hipsAt.copy(drive.hipsLocal).applyQuaternion(drive.facing).add(drive.ghost);
     drive.hipsRotWas.copy(drive.hipsRot);
     drive.hipsRot.copy(drive.facing).multiply(local[0]!);
-    if (drive.pinned && dt > 0) rotationBetween(drive.hipsRotWas, drive.hipsRot, drive.hipsW).divideScalar(dt);
-    else drive.hipsW.set(0, 0, 0);
-    if (drive.stand && drive.pinned && dt > 0) drive.hipsV.copy(drive.hipsAt).sub(_a).divideScalar(dt);
-    else drive.hipsV.set(drive.drift.x, 0, drive.drift.z);
+    if (drive.pinned && dt > 0) {
+      rotationBetween(drive.hipsRotWas, drive.hipsRot, drive.hipsW).divideScalar(vDt);
+      if (drive.hipsW.lengthSq() > 324) drive.hipsW.setLength(18);
+    } else drive.hipsW.set(0, 0, 0);
+    if (drive.stand && drive.pinned && dt > 0) {
+      drive.hipsV.copy(drive.hipsAt).sub(_a).divideScalar(vDt);
+      if (drive.hipsV.lengthSq() > 144) drive.hipsV.setLength(12);
+    } else drive.hipsV.set(drive.drift.x, 0, drive.drift.z);
     if (drive.stand) this.readPins(drive, drive.stand, dt);
     if (drive.stand?.led || drive.firm > 0) this.readAim(drive, dt);
   }
 
   /**
    * Led (stage 4b, the wobble fix): where the animation has each part in the world, and how fast it moves it there
-   * (`CollapseDrive.aimAt` and the rest), for `holdParts`. A leg's parts stand on the floor under that foot, as its pin does.
+   * (`CollapseDrive.aimAt` and the rest), for `holdParts`. Each shin stands on the floor under its foot, as its pin does.
    */
   private readAim(drive: CollapseDrive, dt: number): void {
     const defs = this.rag.source.rig.bones;
@@ -2454,6 +2621,7 @@ export class MuscleState {
       rot[b]!.copy(rot[up]!).multiply(local[b]!);
     }
     const first = !drive.aimed || !(dt > 0);
+    const vDt = Math.max(dt, 1 / 120);
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]!;
       const at = (drive.aimAt[i] ??= new THREE.Vector3());
@@ -2461,26 +2629,33 @@ export class MuscleState {
       const v = (drive.aimV[i] ??= new THREE.Vector3());
       const w = (drive.aimW[i] ??= new THREE.Vector3());
       _b.copy(part.com).applyQuaternion(rot[part.bone]!).add(pos[part.bone]!);
-      if (part.muscle!.role === 'leg') _b.y += this.floorUnder(drive, part);
+      const fl = part.muscle!.role === 'leg' ? this.floorUnder(drive, part) : 0;
+      _b.y += fl;
       _q.copy(rot[part.bone]!);
       if (first) {
         // No frame before: it goes at the speed it has.
         part.body.linvel(v);
         part.body.angvel(w);
       } else {
-        v.copy(_b).sub(at).divideScalar(dt);
-        rotationBetween(r, _q, w).divideScalar(dt);
+        const floorDelta = fl - (drive.aimFloor[i] ?? fl);
+        v.copy(_b).sub(at);
+        v.y -= floorDelta;
+        v.divideScalar(vDt);
+        if (v.lengthSq() > 144) v.setLength(12);
+        rotationBetween(r, _q, w).divideScalar(vDt);
+        if (w.lengthSq() > 400) w.setLength(20);
       }
+      drive.aimFloor[i] = fl;
       at.copy(_b);
       r.copy(_q);
     }
     drive.aimed = true;
   }
 
-  /** How far the floor under the foot below this leg part is raised (`CollapseDrive.floor`). */
+  /** How far the floor under the foot of this shin part is raised (`CollapseDrive.floor`). Only shins, not thighs, so hip joints aren't pulled off the pelvis. */
   private floorUnder(drive: CollapseDrive, part: RagPart): number {
     for (let i = 0; i < this.feet.length; i++) {
-      for (let p: RagPart | null = this.feet[i]!.part; p && p.muscle!.role === 'leg'; p = p.parent) if (p === part) return drive.floor[i] ?? 0;
+      if (this.feet[i]!.part === part) return drive.floor[i] ?? 0;
     }
     return 0;
   }
@@ -2515,21 +2690,28 @@ export class MuscleState {
     // animation's own height over its floor, so a foot on the step above is not a foot in the air.
     let low = Infinity;
     const ease = 1 - Math.exp(-s.floorRate * dt);
+    const vDt = Math.max(dt, 1 / 120);
     for (let i = 0; i < n; i++) {
       const pin = i < feet.length ? feet[i]! : chest!;
       const at = (drive.pinAt[i] ??= new THREE.Vector3());
       const v = (drive.pinV[i] ??= new THREE.Vector3());
       this.animPoint(drive, pin.part.bone, pin.at, _a);
+      let floorDelta = 0;
       if (i < feet.length) {
         _raw[i] = _a.y;
         const to = drive.floorTo[i] ?? 0;
         const was = drive.floor[i] ?? 0;
         // Eased onto a new floor, but at once while the foot is in the air: it lands where the step is.
         drive.floor[i] = drive.swing[i] || !drive.pinned ? to : was + (to - was) * ease;
+        floorDelta = drive.floor[i]! - was;
         _a.y += drive.floor[i]!;
       }
-      if (drive.pinned && dt > 0) v.copy(_a).sub(at).divideScalar(dt);
-      else if (i >= feet.length) v.set(drive.drift.x, 0, drive.drift.z);
+      if (drive.pinned && dt > 0) {
+        v.copy(_a).sub(at);
+        v.y -= floorDelta;
+        v.divideScalar(vDt);
+        if (v.lengthSq() > 144) v.setLength(12);
+      } else if (i >= feet.length) v.set(drive.drift.x, 0, drive.drift.z);
       else if (drive.stand?.led && DevFlags.alwaysOn) this.pointSpeed(pin.part, pin.at, v);
       else v.set(0, 0, 0);
       at.copy(_a);
@@ -2539,7 +2721,7 @@ export class MuscleState {
       // In the air from the moment the animation lifts it, which is some frames before it swings.
       // Its speed less what the floor under it did, which is not the foot lifting.
       const was = drive.footY[i] ?? _raw[i]!;
-      const speed = drive.pinned && dt > 0 ? Math.hypot(drive.pinV[i]!.x, drive.pinV[i]!.z, (_raw[i]! - was) / dt) : drive.pinV[i]!.length();
+      const speed = drive.pinned && dt > 0 ? Math.hypot(drive.pinV[i]!.x, drive.pinV[i]!.z, (_raw[i]! - was) / vDt) : drive.pinV[i]!.length();
       drive.footY[i] = _raw[i]!;
       const from = (drive.swingFrom[i] ??= new THREE.Vector3());
       if (speed > s.swingSpeed || _raw[i]! > low + s.liftHeight) {
@@ -2595,17 +2777,24 @@ export class MuscleState {
     hips.body.applyImpulse(_vec, true);
 
     const e = rotationBetween(hips.q, drive.hipsRot, _e);
-    const size = e.length();
-    const wMag = hips.w.length();
-    if (size < 1e-5 && wMag < 1e-5) return;
+    if (e.lengthSq() < 1e-10 && hips.w.lengthSq() < 1e-10 && drive.hipsW.lengthSq() < 1e-10) return;
     const ki = this.bodyInertia * w * w * a;
     const di = this.bodyInertia * 2 * t.hipDamping * w * a;
-    const axis = size >= 1e-5 ? _a.copy(e).divideScalar(size) : _a.copy(hips.w).divideScalar(wMag);
-    const spin = (pinned * t.driveRelax * dt) / (1 + (di * dt + ki * dt * dt) * invInertia(hips, axis));
     const f = this.follow;
-    hips.tau.x += (ki * e.x - di * (hips.w.x - f * drive.hipsW.x)) * spin;
-    hips.tau.y += (ki * e.y - di * (hips.w.y - f * drive.hipsW.y)) * spin;
-    hips.tau.z += (ki * e.z - di * (hips.w.z - f * drive.hipsW.z)) * spin;
+    const mult = pinned * t.driveRelax * dt;
+    // Solve in hips' principal inertia frame so off-axis damping uses each principal axis's true inertia.
+    _r.copy(hips.q).multiply(hips.frame);
+    _rInv.copy(_r).conjugate();
+    _eLoc.copy(e).applyQuaternion(_rInv);
+    _relLoc.set(hips.w.x - f * drive.hipsW.x, hips.w.y - f * drive.hipsW.y, hips.w.z - f * drive.hipsW.z).applyQuaternion(_rInv);
+    const kd = di * dt + ki * dt * dt;
+    _a.set(
+      ((ki * _eLoc.x - di * _relLoc.x) * mult) / (1 + kd * hips.invI.x),
+      ((ki * _eLoc.y - di * _relLoc.y) * mult) / (1 + kd * hips.invI.y),
+      ((ki * _eLoc.z - di * _relLoc.z) * mult) / (1 + kd * hips.invI.z),
+    );
+    _a.applyQuaternion(_r);
+    hips.tau.add(_a);
   }
 
   /**
@@ -2640,16 +2829,69 @@ export class MuscleState {
   private pull(part: RagPart, at: THREE.Vector3, to: THREE.Vector3, tv: THREE.Vector3, mass: number, rate: number, damping: number, bound: number, up: number, side: number, dt: number): void {
     part.body.translation(part.p);
     part.body.linvel(part.v);
-    // The point from the part's centre of mass, how fast it is going, and where it is.
+    // The point from the part's centre of mass, and where it is in world space.
     _lever.copy(at).sub(part.com).applyQuaternion(part.q);
-    _d.copy(part.w).cross(_lever).add(part.v);
     _a.copy(at).applyQuaternion(part.q).add(part.p);
+    // True per-axis inverse effective point mass: 1/m + (r x e_j)^T I^-1 (r x e_j).
+    // Computed before `_d` because `invInertia()` uses `_d` as scratch.
+    const invM = 1 / Math.max(part.mass, 1e-4);
+    const invBound = 1 / Math.max(bound, 1e-4);
+    let invEffX = invM;
+    const tSqX = _lever.y * _lever.y + _lever.z * _lever.z;
+    if (tSqX > 1e-10) {
+      const invT = 1 / Math.sqrt(tSqX);
+      _u.set(0, _lever.z * invT, -_lever.y * invT);
+      invEffX += invInertia(part, _u) * tSqX;
+    }
+    let invEffY = invM;
+    const tSqY = _lever.x * _lever.x + _lever.z * _lever.z;
+    if (tSqY > 1e-10) {
+      const invT = 1 / Math.sqrt(tSqY);
+      _u.set(-_lever.z * invT, 0, _lever.x * invT);
+      invEffY += invInertia(part, _u) * tSqY;
+    }
+    let invEffZ = invM;
+    const tSqZ = _lever.x * _lever.x + _lever.y * _lever.y;
+    if (tSqZ > 1e-10) {
+      const invT = 1 / Math.sqrt(tSqZ);
+      _u.set(_lever.y * invT, -_lever.x * invT, 0);
+      invEffZ += invInertia(part, _u) * tSqZ;
+    }
+    // Account for torque impulses already queued in `part.tau` (e.g. holdParts) so pinBody doesn't double-damp.
+    _w.copy(part.w);
+    if (part.tau.lengthSq() > 1e-10) {
+      _r.copy(part.q).multiply(part.frame);
+      _rInv.copy(_r).conjugate();
+      _eLoc.copy(part.tau).applyQuaternion(_rInv);
+      _eLoc.x *= part.invI.x;
+      _eLoc.y *= part.invI.y;
+      _eLoc.z *= part.invI.z;
+      _eLoc.applyQuaternion(_r);
+      _w.add(_eLoc);
+    }
+    _d.copy(_w).cross(_lever).add(part.v);
     const k = mass * rate * rate;
     const d = mass * 2 * damping * rate;
-    const scale = dt / (1 + (d * dt + k * dt * dt) / bound);
-    _vec.x = (k * (to.x - _a.x) - d * (_d.x - tv.x)) * scale * side;
-    _vec.y = (k * (to.y - _a.y) - d * (_d.y - tv.y)) * scale * up;
-    _vec.z = (k * (to.z - _a.z) - d * (_d.z - tv.z)) * scale * side;
+    const kd = d * dt + k * dt * dt;
+    // A knee-hinged shin answers with `bound` (its hinged effective mass), not a free-floating rod's unconstrained CoM spin;
+    // blend free-body rotational compliance only when it exceeds a gentle safety margin for extreme light/long levers.
+    const capX = Math.max(invBound, invM, invEffX * 0.25);
+    const capY = Math.max(invBound, invM, invEffY * 0.25);
+    const capZ = Math.max(invBound, invM, invEffZ * 0.25);
+    const scaleX = dt / (1 + kd * capX);
+    const scaleY = dt / (1 + kd * capY);
+    const scaleZ = dt / (1 + kd * capZ);
+    _vec.x = (k * (to.x - _a.x) - d * (_d.x - tv.x)) * scaleX * side;
+    _vec.y = (k * (to.y - _a.y) - d * (_d.y - tv.y)) * scaleY * up;
+    _vec.z = (k * (to.z - _a.z) - d * (_d.z - tv.z)) * scaleZ * side;
+    const maxImp = Math.max(part.mass, 1) * 10;
+    const impSq = _vec.x * _vec.x + _vec.y * _vec.y + _vec.z * _vec.z;
+    if (impSq > maxImp * maxImp) {
+      const clampScale = maxImp / Math.sqrt(impSq);
+      _vec.x *= clampScale;
+      _vec.y *= clampScale;
+      _vec.z *= clampScale;
+    }
     part.body.applyImpulseAtPoint(_vec, _a, true);
   }
 
@@ -2728,10 +2970,11 @@ export class MuscleState {
     const size = this.burstTorque * this.twitch * lerp(t.twitchFade, 1, life) * wave * wave * dt;
     for (let i = 0; i < this.burstCount; i++) {
       const c = this.burstParts[i]!;
-      if (c.fixed) continue;
+      const m = c.muscle;
+      if (c.fixed || !m || m.broken) continue;
       const p = c.parent!;
       const axis = _axis.copy(this.burstAxes[i]!).applyQuaternion(p.q);
-      const impulse = size * c.muscle!.load;
+      const impulse = size * m.load;
       c.tau.addScaledVector(axis, impulse);
       p.tau.addScaledVector(axis, -impulse);
     }
@@ -2756,7 +2999,7 @@ export class MuscleState {
       for (let i = 0; i < parts.length && this.burstCount < MAX_BURST; i++) {
         const part = parts[i]!;
         const m = part.muscle!;
-        if (!part.parent || part.fixed || !m.hasRelax) continue;
+        if (!part.parent || part.fixed || m.broken || !m.hasRelax) continue;
         const axis = this.burstAxes[this.burstCount]!;
         if (part.hinge) axis.copy(m.hingeAxis).multiplyScalar(m.relaxAngle > 0 ? -1 : 1);
         else axis.set(-m.relax.x, -m.relax.y, -m.relax.z).normalize();
@@ -2769,7 +3012,8 @@ export class MuscleState {
       for (let tries = 0; tries < 8 && this.burstCount < want; tries++) {
         const part = parts[Math.floor(rng() * parts.length)]!;
         const m = part.muscle!;
-        if (!part.parent || (m.role !== 'arm' && m.role !== 'leg')) continue;
+        if (!part.parent || part.fixed || m.broken || (m.role !== 'arm' && m.role !== 'leg')) continue;
+        if (this.burstCount > 0 && this.burstParts[0] === part) continue;
         const axis = this.burstAxes[this.burstCount]!;
         const sign = rng() < 0.5 ? -1 : 1;
         if (part.hinge) axis.copy(m.hingeAxis).multiplyScalar(sign);

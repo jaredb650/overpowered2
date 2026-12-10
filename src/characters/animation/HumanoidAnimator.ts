@@ -1133,6 +1133,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     // The hips' place, after the bones.
     const o = n * 3;
     vA.copy(bones[H.hips]!.position).sub(hips);
+    if (vA.lengthSq() > 1.5 * 1.5) vA.setLength(1.5);
     x[o] = vA.x; x[o + 1] = vA.y; x[o + 2] = vA.z;
     if (rate > 0 && wasHips) {
       u[o] = clamp((vA.x - wasHips.x) * rate, -RESUME_SPEED, RESUME_SPEED);
@@ -1144,6 +1145,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.snapSeconds = seconds * 1.6;
     this.snapLeft = this.snapSeconds;
     this.snapOffset = true;
+    // Ensure the hand-back frame runs immediately instead of being skipped at LOD 1/2.
+    this.tickCount = -1;
   }
 
   getUp(kind: GetUpKind, seconds: number, hurt: number, startU = 0): number {
@@ -1296,16 +1299,20 @@ export class HumanoidAnimator implements CharacterAnimation {
       const vx = this.vel.x, vy = this.vel.y, vz = this.vel.z;
       const lyaw = this.lastYaw, yrate = this.yawRate, lfwd = this.lastFwd, facc = this.fwdAccel;
       const lnf = this.leanFwd, lns = this.leanSide, spd = this.speed, tm = this.time;
+      const savedAction = this.action;
       const onFoot = this.onFootstep;
       this.onFootstep = null;
       const kept: Kept[] = [];
       keep(this as unknown as Record<string, unknown>, 2, kept, new Set());
       const move = this.mover?.hold();
+      const swayHold = this.swayRig?.live ? this.swayRig.hold() : null;
       try {
         this.advance(dt, this.lastLod >= 3 ? 2 : this.lastLod, true);
       } finally {
+        swayHold?.();
         move?.();
         putBack(kept);
+        this.action = savedAction;
         this.onFootstep = onFoot;
         this.lastRoot.set(lx, ly, lz);
         this.frame.set(fx, fy, fz);
@@ -1370,7 +1377,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.time += step;
     this.integrateRoot(step);
     this.stepSprings(step);
-    this.stepAction(step);
+    this.stepAction(step, probing);
     this.posture.step(step);
 
     this.planBlend = damp(this.planBlend, this.plan === 'crawl' || this.plan === 'writhe' || this.posture.prone ? 1 : 0, 6, step);
@@ -1398,7 +1405,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const sway = this.swayRig;
     if (sway?.live) {
       if (lod === 0 && this.clipKind === null) sway.step(step);
-      else sway.stop();
+      else if (!probing) sway.stop();
     }
   }
 
@@ -1447,7 +1454,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (let i = 0; i < 2; i++) { this.hitArm[i]!.step(dt); this.hitFore[i]!.step(dt); }
   }
 
-  private stepAction(dt: number): void {
+  private stepAction(dt: number, probing = false): void {
     const a = this.action;
     if (a) {
       a.t += dt / a.duration;
@@ -1474,7 +1481,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
       if (this.reloadT >= this.reloadFor || this.armGoneR || !this.grip) this.reloadFor = this.reloadT = 0;
     }
-    if (this.reloadProp) {
+    if (!probing && this.reloadProp) {
       const span = this.reloadFor > 0 && this.carry?.reload ? IN_HAND[this.carry.reload.kind] : undefined;
       const u = span ? this.reloadT / this.reloadFor : 0;
       this.reloadProp.visible = !!span && u >= span[0] && u <= span[1] && !this.armGoneL;

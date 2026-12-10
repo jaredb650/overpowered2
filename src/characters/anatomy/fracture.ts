@@ -97,6 +97,28 @@ export class FracturePose {
     }
   }
 
+  /**
+   * Read-only re-application of each placed fracture's current world orientation onto `bone.quaternion` without
+   * mutating `b.tip`, `b.last`, `b.joint`, or integrating gravity. Used during `anim.update(..., true)` velocity probes
+   * so fractured limbs do not snap back to unfractured animation poses and inject phantom velocity into ragdolls.
+   */
+  poseCurrent(): void {
+    if (this.count === 0) return;
+    for (let i = 0; i < this.count; i++) {
+      const b = this.breaks[i]!;
+      if (!b.placed) continue;
+      const bone = this.bones[b.bone]!;
+      const parent = bone.parent!;
+      parent.updateWorldMatrix(true, false);
+      parent.matrixWorld.decompose(_origin, _parentRot, _scale);
+      if (_scale.x < 1e-3) continue;
+      _dir.copy(b.tip).sub(b.joint);
+      if (_dir.lengthSq() < 1e-8) _dir.set(0, -1, 0);
+      _dir.normalize();
+      this.solveBone(b, bone);
+    }
+  }
+
   /** Call after the animator has written its pose. */
   apply(dt: number): void {
     if (this.count === 0 || dt <= 0) return;
@@ -129,26 +151,29 @@ export class FracturePose {
       _dir.copy(b.tip).sub(_origin);
       if (_dir.lengthSq() < 1e-8) _dir.set(0, -1, 0);
       _dir.normalize();
-
-      // Into the parent's frame, where the bind axes are the joint's own.
-      _local.copy(_dir).applyQuaternion(_parentInv.copy(_parentRot).conjugate());
-      if (b.mode === 0) {
-        const angle = _local.angleTo(b.rest);
-        if (angle > LIMP_CONE) _local.lerp(b.rest, 1 - LIMP_CONE / angle).normalize();
-        bone.quaternion.setFromUnitVectors(b.rest, _local);
-      } else {
-        // The rotation about the hinge that carries the bind direction nearest to where the limb has swung.
-        const r = b.rest;
-        const a = b.axis;
-        const sin = a.dot(_step.crossVectors(r, _local));
-        const cos = r.dot(_local) - r.dot(a) * _local.dot(a);
-        const swing = Math.atan2(sin, cos) * b.wrong;
-        const held = b.mode === 1 ? clamp(swing, HYPER_MIN, HYPER_MAX) : clamp(swing, -SLACK_BEND, 0.02);
-        bone.quaternion.setFromAxisAngle(a, held * b.wrong);
-        if (b.skew !== 0) bone.quaternion.premultiply(_twist.setFromAxisAngle(_z, b.skew));
-      }
+      this.solveBone(b, bone);
       // The swing goes on from where the joint let it get to, so what was held back is not stored up.
       b.tip.copy(b.rest).applyQuaternion(bone.quaternion).applyQuaternion(_parentRot).multiplyScalar(b.length).add(_origin);
+    }
+  }
+
+  private solveBone(b: Break, bone: THREE.Bone): void {
+    // Into the parent's frame, where the bind axes are the joint's own.
+    _local.copy(_dir).applyQuaternion(_parentInv.copy(_parentRot).conjugate());
+    if (b.mode === 0) {
+      const angle = _local.angleTo(b.rest);
+      if (angle > LIMP_CONE) _local.lerp(b.rest, 1 - LIMP_CONE / angle).normalize();
+      bone.quaternion.setFromUnitVectors(b.rest, _local);
+    } else {
+      // The rotation about the hinge that carries the bind direction nearest to where the limb has swung.
+      const r = b.rest;
+      const a = b.axis;
+      const sin = a.dot(_step.crossVectors(r, _local));
+      const cos = r.dot(_local) - r.dot(a) * _local.dot(a);
+      const swing = Math.atan2(sin, cos) * b.wrong;
+      const held = b.mode === 1 ? clamp(swing, HYPER_MIN, HYPER_MAX) : clamp(swing, -SLACK_BEND, 0.02);
+      bone.quaternion.setFromAxisAngle(a, held * b.wrong);
+      if (b.skew !== 0) bone.quaternion.premultiply(_twist.setFromAxisAngle(_z, b.skew));
     }
   }
 }

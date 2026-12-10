@@ -280,13 +280,15 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _vec = { x: 0, y: 0, z: 0 };
 const _zero = { x: 0, y: 0, z: 0 };
 const _yAxis = { x: 0, y: 1, z: 0 };
-/** Scratch for `Rag.ignoreTouching`: each collider of a chain as a segment and a radius, and each part's run of them. */
-const MAX_SEGS = 64;
+/** Scratch for `Rag.ignoreTouching` and `Rag.suppressAllContacts`: each collider of up to two chains as a segment and a radius. */
+const MAX_SEGS = 128;
 const _segA = Array.from({ length: MAX_SEGS }, () => new THREE.Vector3());
 const _segB = Array.from({ length: MAX_SEGS }, () => new THREE.Vector3());
 const _segR = new Float32Array(MAX_SEGS);
-const _segFrom = new Int32Array(MAX_BONES);
-const _segTo = new Int32Array(MAX_BONES);
+const _segFrom = new Int32Array(MAX_BONES * 2);
+const _segTo = new Int32Array(MAX_BONES * 2);
+const _partVol = new Float64Array(MAX_BONES);
+const _partMassScale = new Float64Array(MAX_BONES);
 const _sd1 = new THREE.Vector3();
 const _sd2 = new THREE.Vector3();
 const _sdr = new THREE.Vector3();
@@ -519,6 +521,8 @@ export class Rag {
    */
   private readonly mergedCutColliders = new Map<number, RAPIER.Collider>();
   private readonly restShapes: RAPIER.Collider[] = [];
+  /** Temporary cross-rag contact suppression joints removed automatically once `age >= until` or on `freeze()`. */
+  private readonly suppressed: { joint: RAPIER.ImpulseJoint; until: number }[] = [];
   /** The box round those capsules, for whoever looks for what lies where (mess.ts). Meaningless unless `resting`. */
   readonly restMin = new THREE.Vector3();
   readonly restMax = new THREE.Vector3();
@@ -612,6 +616,7 @@ export class Rag {
     this.nextSlamSplatAt = -10;
     this.slamSplatsLeft = 4;
 
+    this.clearSuppressed();
     this.order.length = 0;
     this.partOf.fill(null);
     this.mergedCutColliders.clear();
@@ -651,11 +656,51 @@ export class Rag {
     const density = (info.mass * (build.massScale ?? 1)) / Math.max(wholeVolume(info), 1e-6);
     const totalMass = Math.max(volume * density, 0.5);
 
+    // Clamp extreme per-part mass ratios (e.g. Bloater's 130:1 chest:forearm) into Rapier's stable range
+    // while keeping totalMass unchanged and leaving standard humanoid mass distributions untouched.
+    const partCount = this.parts.length;
+    for (let p = 0; p < partCount; p++) {
+      _partVol[p] = 0;
+      _partMassScale[p] = 1;
+    }
+    if (partCount > 1 && volume > 1e-6) {
+      let maxPartVol = 0;
+      for (let p = 0; p < partCount; p++) {
+        const part = this.parts[p]!;
+        let pv = 0;
+        for (const b of this.order) if (owner[b] === part && defs[b]!.hit) pv += info.volume[b]!;
+        _partVol[p] = pv;
+        if (pv > maxPartVol) maxPartVol = pv;
+      }
+      const minPartMass = ((maxPartVol / volume) * totalMass) / 35;
+      let deficit = 0;
+      let surplus = 0;
+      for (let p = 0; p < partCount; p++) {
+        const pv = _partVol[p]!;
+        if (pv <= 0) continue;
+        const pm = (pv / volume) * totalMass;
+        if (pm < minPartMass) deficit += minPartMass - pm;
+        else surplus += pm - minPartMass;
+      }
+      if (deficit > 0 && surplus > 1e-6) {
+        const keep = Math.max(0, 1 - deficit / surplus);
+        for (let p = 0; p < partCount; p++) {
+          const pv = _partVol[p]!;
+          if (pv <= 0) continue;
+          const pm = (pv / volume) * totalMass;
+          const target = pm < minPartMass ? minPartMass : minPartMass + (pm - minPartMass) * keep;
+          _partMassScale[p] = target / pm;
+        }
+      }
+    }
+
     const solverGroups = SOLVER_GROUPS;
     const collisionGroups = groups(build.membership, build.collidesWith);
 
     let fastSeed = false;
-    for (const part of this.parts) {
+    for (let pIdx = 0; pIdx < partCount; pIdx++) {
+      const part = this.parts[pIdx]!;
+      const partScale = _partMassScale[pIdx]!;
       const i = part.bone;
       const seed = seeds ? i * SEED_STRIDE : -1;
       const p = _pos[i]!;
@@ -695,7 +740,7 @@ export class Rag {
         _c.copy(_b).sub(_a);
         const len = _c.length();
         const radius = shape.radius * RagTuning.colliderScale * (stump ? 0.72 : 1);
-        const mass = Math.max((info.volume[b]! / Math.max(volume, 1e-6)) * totalMass, 0.05);
+        const mass = Math.max((info.volume[b]! / Math.max(volume, 1e-6)) * totalMass * partScale, 0.05);
         const col = R.ColliderDesc.capsule(Math.max(len * 0.5, 1e-3), radius)
           .setTranslation((_a.x + _b.x) * 0.5, (_a.y + _b.y) * 0.5, (_a.z + _b.z) * 0.5)
           .setRotation(_q.setFromUnitVectors(_up, len > 1e-5 ? _c.divideScalar(len) : _up))
@@ -1033,10 +1078,10 @@ export class Rag {
     }
     const t = RagTuning;
     const balancing = muscle?.collapse?.balancer != null;
-    // Death toneDamping (16 1/s) is meant to make dead bodies sag smoothly; skip it while DynamicBalancer drives the rig.
+    const standing = muscle?.standing === true;
     const seizing = muscle?.seizing === true || muscle?.reflex?.seize?.active === true;
-    // Death toneDamping (16 1/s) and quietDamping (18 1/s) make limp corpses settle; skip them while active balance or seizing drives the rig.
-    const tone = this.slack || balancing || seizing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
+    // Death toneDamping (16 1/s) makes limp corpses settle; skip it while standing, balancing, or seizing.
+    const tone = this.slack || balancing || standing || seizing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
     const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (!seizing && this.calm > 0 ? t.restDamping : 0);
     const damp = 1 - Math.exp(-rate * dt);
     const hush = !seizing && this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
@@ -1058,10 +1103,14 @@ export class Rag {
       if (mag > 1e-4) {
         _b.copy(rel).divideScalar(mag);
         const mDrive = c.muscle?.drive ?? 0;
-        const jDamp = balancing && mDrive > 0 ? damp * (1 - 0.2 * clamp(mDrive, 0, 1)) : damp;
-        const lambda = (jDamp * mag) / (invInertia(p, _b) + invInertia(c, _b));
-        c.tau.addScaledVector(_b, -lambda);
-        p.tau.addScaledVector(_b, lambda);
+        const mFirm = c.muscle?.firm ?? 0;
+        let jDamp = balancing && mDrive > 0 ? damp * (1 - 0.2 * clamp(mDrive, 0, 1)) : damp;
+        if (mFirm > 0) jDamp *= 1 - clamp(mFirm, 0, 1);
+        if (jDamp > 1e-6) {
+          const lambda = (jDamp * mag) / (invInertia(p, _b) + invInertia(c, _b));
+          c.tau.addScaledVector(_b, -lambda);
+          p.tau.addScaledVector(_b, lambda);
+        }
       }
       if (!muscle && !c.hinge && this.quiet < t.limitsOffAfter) this.limit(c, p, rel, mag, dt);
     }
@@ -1135,6 +1184,37 @@ export class Rag {
   /** The pairs of parts (`pairKey` of their bones) that do not meet each other though not joined: `ignoreTouching`. */
   readonly ignored = new Set<number>();
 
+  /** Collects capsule/ball collider segments for `parts` into scratch arrays starting at `startSeg`. */
+  private collectSegments(parts: readonly RagPart[], startSeg: number, slotOffset: number): number {
+    let segs = startSeg;
+    const shapeType = this.physics.R.ShapeType;
+    for (let i = 0; i < parts.length; i++) {
+      const body = parts[i]!.body;
+      _segFrom[slotOffset + i] = segs;
+      const bt = body.translation();
+      const br = body.rotation();
+      _q.set(br.x, br.y, br.z, br.w);
+      for (let c = 0, m = body.numColliders(); c < m && segs < MAX_SEGS; c++) {
+        const col = body.collider(c);
+        const type = col.shapeType();
+        if (type !== shapeType.Capsule && type !== shapeType.Ball) continue;
+        const lt = col.translationWrtParent();
+        const lr = col.rotationWrtParent();
+        if (!lt || !lr) continue;
+        const half = type === shapeType.Capsule ? col.halfHeight() : 0;
+        _q2.set(lr.x, lr.y, lr.z, lr.w).premultiply(_q);
+        _a.set(lt.x, lt.y, lt.z).applyQuaternion(_q).add(_b.set(bt.x, bt.y, bt.z));
+        _c.set(0, half, 0).applyQuaternion(_q2);
+        _segA[segs]!.copy(_a).add(_c);
+        _segB[segs]!.copy(_a).sub(_c);
+        _segR[segs] = col.radius();
+        segs++;
+      }
+      _segTo[slotOffset + i] = segs;
+    }
+    return segs;
+  }
+
   /**
    * A body's own parts meet each other except across a joint (each joint has its contacts off) and where `passes` says.
    * Two parts not joined but already touching now (within `RagTuning.selfMargin`: an arm held across the chest, the thighs at the crotch)
@@ -1146,31 +1226,7 @@ export class Rag {
     const parts = this.parts;
     const n = parts.length;
     if (n < 3) return;
-    let segs = 0;
-    for (let i = 0; i < n; i++) {
-      const body = parts[i]!.body;
-      _segFrom[i] = segs;
-      const bt = body.translation();
-      const br = body.rotation();
-      _q.set(br.x, br.y, br.z, br.w);
-      for (let c = 0, m = body.numColliders(); c < m && segs < MAX_SEGS; c++) {
-        const col = body.collider(c);
-        const type = col.shapeType();
-        if (type !== this.physics.R.ShapeType.Capsule && type !== this.physics.R.ShapeType.Ball) continue;
-        const lt = col.translationWrtParent();
-        const lr = col.rotationWrtParent();
-        if (!lt || !lr) continue;
-        const half = type === this.physics.R.ShapeType.Capsule ? col.halfHeight() : 0;
-        _q2.set(lr.x, lr.y, lr.z, lr.w).premultiply(_q);
-        _a.set(lt.x, lt.y, lt.z).applyQuaternion(_q).add(_b.set(bt.x, bt.y, bt.z));
-        _c.set(0, half, 0).applyQuaternion(_q2);
-        _segA[segs]!.copy(_a).add(_c);
-        _segB[segs]!.copy(_a).sub(_c);
-        _segR[segs] = col.radius();
-        segs++;
-      }
-      _segTo[i] = segs;
-    }
+    this.collectSegments(parts, 0, 0);
     const { R, world } = this.physics;
     const margin = RagTuning.selfMargin;
     for (let i = 0; i < n; i++) {
@@ -1193,6 +1249,85 @@ export class Rag {
         free.setContactsEnabled(false);
       }
     }
+  }
+
+  private suppressParts(a: RagPart, b: RagPart, duration: number): void {
+    const { R, world } = this.physics;
+    const joint = world.createImpulseJoint(
+      R.JointData.generic(_zero, _zero, _yAxis, 0 as RAPIER.JointAxesMask),
+      a.body,
+      b.body,
+      false,
+    );
+    joint.setContactsEnabled(false);
+    this.suppressed.push({ joint, until: this.age + duration });
+  }
+
+  /** Temporarily disables contacts between the part carrying `boneA` on this chain and `boneB` on `other`. */
+  suppressContact(other: Rag, boneA: number, boneB: number, duration = 0.18): void {
+    if (!this.active || !other.active || this.parts.length === 0 || other.parts.length === 0 || duration <= 0) return;
+    const a = this.partFor(boneA);
+    const b = other.partFor(boneB);
+    if (a.body === b.body) return;
+    this.suppressParts(a, b, duration);
+  }
+
+  /**
+   * Temporarily disables contacts between overlapping/near part pairs (within 0.05 m, or all pairs if <= 4 pairs)
+   * across `this` and `other`, preventing violent depenetration pops right after a sever or bisection.
+   */
+  suppressAllContacts(other: Rag, duration = 0.2): void {
+    if (!this.active || !other.active || duration <= 0 || other === this) return;
+    const partsA = this.parts;
+    const partsB = other.parts;
+    const nA = partsA.length;
+    const nB = partsB.length;
+    if (nA === 0 || nB === 0) return;
+    if (nA * nB <= 4) {
+      for (let i = 0; i < nA; i++) {
+        for (let j = 0; j < nB; j++) this.suppressParts(partsA[i]!, partsB[j]!, duration);
+      }
+      return;
+    }
+    const mid = this.collectSegments(partsA, 0, 0);
+    this.collectSegments(partsB, mid, nA);
+    const margin = 0.05;
+    for (let i = 0; i < nA; i++) {
+      for (let j = 0; j < nB; j++) {
+        let near = false;
+        for (let s = _segFrom[i]!; s < _segTo[i]! && !near; s++) {
+          for (let t = _segFrom[nA + j]!; t < _segTo[nA + j]! && !near; t++) {
+            const reach = _segR[s]! + _segR[t]! + margin;
+            if (segmentDistSq(_segA[s]!, _segB[s]!, _segA[t]!, _segB[t]!) < reach * reach) near = true;
+          }
+        }
+        if (near) this.suppressParts(partsA[i]!, partsB[j]!, duration);
+      }
+    }
+  }
+
+  private pruneSuppressed(): void {
+    const list = this.suppressed;
+    if (list.length === 0) return;
+    const world = this.physics.world;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i]!;
+      if (this.age < entry.until && entry.joint.isValid()) continue;
+      if (entry.joint.isValid()) world.removeImpulseJoint(entry.joint, false);
+      list[i] = list[list.length - 1]!;
+      list.pop();
+    }
+  }
+
+  private clearSuppressed(): void {
+    const list = this.suppressed;
+    if (list.length === 0) return;
+    const world = this.physics.world;
+    for (let i = 0; i < list.length; i++) {
+      const j = list[i]!.joint;
+      if (j.isValid()) world.removeImpulseJoint(j, false);
+    }
+    list.length = 0;
   }
 
   /**
@@ -1291,11 +1426,14 @@ export class Rag {
     _c.divideScalar(cLen);
     const force = Math.max(DevFlags.force, 0.5);
     const scale = strength * lever * this.throwScale * force;
-    // Apply primary torque impulse to the struck part and transfer rotational whip into the trunk parts.
+    // Apply primary torque impulse to the struck part and transfer rotational whip into the trunk parts,
+    // sized by true inertia about `_c` so thin limbs whip cleanly without 200-2000 rad/s explosions.
     for (const part of this.parts) {
+      part.body.rotation(part.q);
       const share = part === hitPart ? 2.4 : part.bone <= 3 ? 1.55 : 0.45;
-      const mag = Math.min(part.mass * 1.4 * share * scale, part.mass * 18);
-      _d.copy(_c).multiplyScalar(mag);
+      const inertia = 1 / Math.max(invInertia(part, _c), 1e-4);
+      const dw = Math.min(13.5 * share * scale, 32);
+      _d.copy(_c).multiplyScalar(inertia * dw);
       part.body.applyTorqueImpulse(_d, true);
     }
     this.pushed = true;
@@ -1398,6 +1536,7 @@ export class Rag {
       this.jointSnapSpin = 0;
       this.slideSpeed = 0;
       this.age += dt;
+      this.pruneSuppressed();
       this.muscle?.advance(dt, this.source.bones);
       if (!Boolean(this.muscle?.busy)) {
         this.quiet += dt;
@@ -1507,6 +1646,7 @@ export class Rag {
     this.speed = Math.sqrt(v);
     if (this.ccd && mass > 0 && momentum / mass < CCD_OFF) this.sweep(false);
     this.age += dt;
+    this.pruneSuppressed();
     // Smoothed horizontal slide speed (full-gravity equivalent) when moving along a surface rather than airborne.
     const comVx = mass > 0 ? px / mass : 0;
     const comVy = mass > 0 ? py / mass : 0;
@@ -1538,17 +1678,24 @@ export class Rag {
     this.muscle?.reweigh(k);
   }
 
-  /** Writes current body velocities into `out`, indexed by bone, for rebuilding part of this chain. */
+  /** Writes current body velocities into `out`, indexed by bone (bone-origin velocity), for rebuilding part of this chain. */
   writeSeeds(out: Float32Array): void {
     out.fill(0);
+    this.source.root.updateMatrixWorld(true);
     for (const b of this.order) {
       const part = this.partFor(b);
       part.body.linvel(part.v);
       part.body.angvel(part.w);
+      // Rapier's linvel() is at the CoM, while Rag.create() expects bone-origin velocity and adds w x (com - p_bone).
+      const com = part.body.worldCom();
+      if (b === part.bone) part.body.translation(_a);
+      else _a.setFromMatrixPosition(this.source.bones[b]!.matrixWorld);
+      _b.set(_a.x - com.x, _a.y - com.y, _a.z - com.z);
+      _c.crossVectors(part.w, _b);
       const o = b * SEED_STRIDE;
-      out[o] = part.v.x;
-      out[o + 1] = part.v.y;
-      out[o + 2] = part.v.z;
+      out[o] = part.v.x + _c.x;
+      out[o + 1] = part.v.y + _c.y;
+      out[o + 2] = part.v.z + _c.z;
       out[o + 3] = part.w.x;
       out[o + 4] = part.w.y;
       out[o + 5] = part.w.z;
@@ -1594,6 +1741,7 @@ export class Rag {
   freeze(rest = false): void {
     if (!this.active) return;
     this.muscle?.stop();
+    this.clearSuppressed();
     if (rest) this.leaveShapes();
     for (const part of this.parts) this.physics.world.removeRigidBody(part.body);
     this.parts.length = 0;

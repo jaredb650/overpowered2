@@ -906,7 +906,8 @@ export class Character implements CharacterInstance {
     const pose = this.anim.update.bind(this.anim);
     this.anim.update = (dt, lod, probing) => {
       pose(dt, lod, probing);
-      if (!probing) this.breaks.apply(dt);
+      if (probing) this.breaks.poseCurrent();
+      else this.breaks.apply(dt);
     };
     // The fade runs where the draw happens, so it needs no per-frame update from whoever owns the body now.
     this.mesh.onBeforeRender = () => {

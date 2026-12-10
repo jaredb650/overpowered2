@@ -257,7 +257,8 @@ function jagNoise(x: number, y: number, z: number): number {
  * cut's own sample is every nth vertex, which misses the corners a piece lands on, so the mesh sank a few centimetres
  * into the floor past its hull.
  */
-function hullPoints(g: THREE.BufferGeometry): Float32Array {
+function hullPoints(side: CutSide, planes?: readonly Plane[]): Float32Array {
+  const g = side.geometry;
   const a = g.getAttribute('position').array as Float32Array;
   const n = a.length / 3;
   const picks = new Set<number>();
@@ -276,12 +277,54 @@ function hullPoints(g: THREE.BufferGeometry): Float32Array {
   }
   const stride = Math.max(1, Math.floor(n / 70));
   for (let i = 0; i < n; i += stride) picks.add(i);
+
+  // Identify cut planes that actually bound this piece (all pre-roughened vertices on one side) so we can inset
+  // cut-face hull vertices slightly inward and prevent jagged neighboring gib hulls from interlocking on spawn.
+  const bounds: { off: number; n: THREE.Vector3; sign: number; inset: number }[] = [];
+  const o = side.origin;
+  if (planes && n > 0) {
+    for (let pi = 0; pi < planes.length; pi++) {
+      const pl = planes[pi]!;
+      const pn = pl.n;
+      const off = pl.p.dot(pn);
+      let minD = Infinity;
+      let maxD = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const d = (a[i * 3]! + o.x) * pn.x + (a[i * 3 + 1]! + o.y) * pn.y + (a[i * 3 + 2]! + o.z) * pn.z - off;
+        if (d < minD) minD = d;
+        if (d > maxD) maxD = d;
+      }
+      if (minD >= -3.5e-3 && maxD > 0.01) {
+        bounds.push({ off, n: pn, sign: 1, inset: Math.min(0.002, maxD * 0.15) });
+      } else if (maxD <= 3.5e-3 && minD < -0.01) {
+        bounds.push({ off, n: pn, sign: -1, inset: Math.min(0.002, -minD * 0.15) });
+      }
+    }
+  }
+
   const out = new Float32Array(picks.size * 3);
   let k = 0;
   for (const i of picks) {
-    out[k++] = a[i * 3]!;
-    out[k++] = a[i * 3 + 1]!;
-    out[k++] = a[i * 3 + 2]!;
+    let vx = a[i * 3]!;
+    let vy = a[i * 3 + 1]!;
+    let vz = a[i * 3 + 2]!;
+    if (bounds.length > 0) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (let bi = 0; bi < bounds.length; bi++) {
+          const b = bounds[bi]!;
+          const signed = ((vx + o.x) * b.n.x + (vy + o.y) * b.n.y + (vz + o.z) * b.n.z - b.off) * b.sign;
+          if (signed < b.inset) {
+            const shift = (b.inset - signed) * b.sign;
+            vx += b.n.x * shift;
+            vy += b.n.y * shift;
+            vz += b.n.z * shift;
+          }
+        }
+      }
+    }
+    out[k++] = vx;
+    out[k++] = vy;
+    out[k++] = vz;
   }
   return out;
 }
@@ -416,8 +459,8 @@ export function buildKit(char: CharacterInstance): TorsoKit {
   const piece = (side: CutSide): TorsoPiece => {
     let out = made.get(side);
     if (!out) {
+      side.hull = hullPoints(side, all);
       roughen(side, all, TorsoTuning.jag * s);
-      side.hull = hullPoints(side.geometry);
       made.set(side, (out = { side, bone: split2(side.origin.y) }));
     }
     return out;
@@ -479,9 +522,10 @@ export function buildWreck(char: CharacterInstance): TorsoPiece[] {
   const quarters = split([...halves.above, ...halves.below], second, []);
   const sides = [...quarters.above, ...quarters.below];
   const jag = Math.min(size.x, size.y, size.z) * 0.035;
+  const wreckPlanes = [first, second];
   return sides.map(side => {
-    roughen(side, [first, second], jag);
-    side.hull = hullPoints(side.geometry);
+    side.hull = hullPoints(side, wreckPlanes);
+    roughen(side, wreckPlanes, jag);
     return { side, bone: 0 };
   });
 }
@@ -555,8 +599,8 @@ export function buildLimb(char: CharacterInstance, bones: readonly [number, numb
   const out: TorsoPiece[] = [];
   for (const [sides, bone] of [[[...up.below, ...up.above], upper], [[...down.below, ...down.above], lower]] as const) {
     for (const side of sides) {
+      side.hull = hullPoints(side, planes);
       roughen(side, planes, TorsoTuning.jag * s * 0.8);
-      side.hull = hullPoints(side.geometry);
       out.push({ side, bone });
     }
   }

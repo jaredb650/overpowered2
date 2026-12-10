@@ -56,6 +56,10 @@ export interface Tether<L extends HangLimb = HangLimb> {
   readonly spin: THREE.Vector3;
   driven: number;
   joint: RAPIER.ImpulseJoint | null;
+  /** Extra no-contact joints suppressing head-vs-upperArm shoulder collisions when joined to a trunk. */
+  readonly noContact: RAPIER.ImpulseJoint[];
+  /** World anchor position when joined to `'world'` so swaying standing victims trigger re-join. */
+  readonly anchorAt: THREE.Vector3;
   /** What the joint is to: the world (before his death), or his trunk. */
   to: 'world' | 'body' | null;
   /** It has been on his trunk once: from then on a gap past `tear` is a tear, not a first fit. */
@@ -72,6 +76,8 @@ const _now = new THREE.Quaternion();
 const _want = new THREE.Quaternion();
 const _com = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _zero = { x: 0, y: 0, z: 0 };
+const _yAxis = { x: 0, y: 1, z: 0 };
 
 export class HangingParts<L extends HangLimb = HangLimb> {
   private readonly list: Tether<L>[] = [];
@@ -83,13 +89,40 @@ export class HangingParts<L extends HangLimb = HangLimb> {
   }
 
   /** `axis`: in the chest bone's frame, the line the head tips about (a positive turn takes its crown to the held side). */
-  add(char: CharacterInstance, limb: L, chest: number, neck: number, onChest: THREE.Vector3, onNeck: THREE.Vector3, axis: THREE.Vector3): void {
+  add(
+    char: CharacterInstance,
+    limb: L,
+    chest: number,
+    neck: number,
+    onChest: THREE.Vector3,
+    onNeck: THREE.Vector3,
+    axis: THREE.Vector3,
+    trunk?: Rag | null,
+  ): void {
     while (this.list.length >= HangTuning.max) this.removeAt(0);
-    this.list.push({
+    const t: Tether<L> = {
       char, limb, chest, neck, onChest: onChest.clone(), onNeck: onNeck.clone(), axis: axis.clone().normalize(), rel: null,
       spin: new THREE.Vector3(), driven: 0,
-      joint: null, to: null, joined: false, born: this.ctx.time.elapsed,
-    });
+      joint: null, noContact: [], anchorAt: new THREE.Vector3(NaN, NaN, NaN),
+      to: null, joined: false, born: this.ctx.time.elapsed,
+    };
+    this.list.push(t);
+    if (limb.rag.active) {
+      const targetTrunk = trunk?.active ? trunk : null;
+      if (!this.join(t, limb.rag, targetTrunk)) {
+        this.removeAt(this.list.length - 1);
+      }
+    }
+  }
+
+  /** Explicitly joins a hanging piece for `char` if its ragdoll is active and not yet joined to `trunk`. */
+  joinIfReady(char: CharacterInstance, trunk: Rag | null): boolean {
+    const t = this.list.find(o => o.char === char);
+    if (!t || !t.limb.rag.active) return false;
+    const targetTrunk = trunk?.active ? trunk : null;
+    const want: Tether['to'] = targetTrunk ? 'body' : 'world';
+    if (t.joint && t.to === want) return true;
+    return this.join(t, t.limb.rag, targetTrunk);
   }
 
   /** The piece hanging off this body, if one is. */
@@ -128,7 +161,13 @@ export class HangingParts<L extends HangLimb = HangLimb> {
 
   /** A chain of the pair froze: its bodies are gone and Rapier took the joint with them. */
   slept(what: L | CharacterInstance): void {
-    for (const t of this.list) if (t.limb === what || t.char === what) { t.joint = null; t.to = null; }
+    for (const t of this.list) {
+      if (t.limb === what || t.char === what) {
+        t.joint = null;
+        t.noContact.length = 0;
+        t.to = null;
+      }
+    }
   }
 
   /** Every frame: the joint made, or moved from the world to his trunk, as the two stand. */
@@ -145,12 +184,21 @@ export class HangingParts<L extends HangLimb = HangLimb> {
         continue;
       }
       const head = t.limb.rag;
-      if (!head.active) { t.joint = null; t.to = null; continue; }
+      if (!head.active) { t.joint = null; t.noContact.length = 0; t.to = null; continue; }
       const trunk = body?.rag?.active ? body.rag : null;
       // He had a trunk to hang from and it sleeps: the pair sleeps together (gore freezes the head with him).
-      if (!trunk && t.joined) { t.joint = null; t.to = null; continue; }
+      if (!trunk && t.joined) { t.joint = null; t.noContact.length = 0; t.to = null; continue; }
       const want: Tether['to'] = trunk ? 'body' : 'world';
-      if (!(t.joint && t.to === want) && !this.join(t, head, trunk)) {
+      let needsRejoin = !(t.joint && t.to === want);
+      if (!needsRejoin && want === 'world') {
+        const chest = t.char.bones[t.chest];
+        if (chest) {
+          chest.updateWorldMatrix(true, false);
+          _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+          if (_a.distanceToSquared(t.anchorAt) > 0.03 * 0.03) needsRejoin = true;
+        }
+      }
+      if (needsRejoin && !this.join(t, head, trunk)) {
         this.removeAt(i);
         continue;
       }
@@ -169,10 +217,28 @@ export class HangingParts<L extends HangLimb = HangLimb> {
     const body = head.partFor(t.neck).body;
     t.driven += dt;
     const strength = 1 - Math.min(1, Math.max(0, (t.driven - HangTuning.hold) / HangTuning.fade));
-    body.setGravityScale(1 - strength, true);
+    body.setGravityScale((1 - strength) * head.gravity, true);
     if (strength <= 0) return;
-    chest.updateWorldMatrix(true, false);
-    chest.getWorldQuaternion(_chest);
+
+    // Read live trunk body transform when active (never 1-frame-stale `chest.matrixWorld`).
+    if (trunk) {
+      const chestPart = trunk.partFor(t.chest);
+      if (chestPart.bone === t.chest) {
+        const cp = chestPart.body.translation();
+        const cr = chestPart.body.rotation();
+        _chest.set(cr.x, cr.y, cr.z, cr.w);
+        _a.copy(t.onChest).applyQuaternion(_chest).add(_p.set(cp.x, cp.y, cp.z));
+      } else {
+        chest.updateWorldMatrix(true, false);
+        chest.getWorldQuaternion(_chest);
+        _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+      }
+    } else {
+      chest.updateWorldMatrix(true, false);
+      chest.getWorldQuaternion(_chest);
+      _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+    }
+
     const r = body.rotation();
     _now.set(r.x, r.y, r.z, r.w);
     t.rel ??= _chest.clone().invert().multiply(_now);
@@ -184,11 +250,15 @@ export class HangingParts<L extends HangLimb = HangLimb> {
     const s = Math.hypot(_want.x, _want.y, _want.z);
     const k = s > 1e-6 ? (2 * Math.atan2(s, _want.w)) / s : 2;
     t.spin.multiplyScalar(Math.max(0, 1 - HangTuning.damping * dt));
-    t.spin.x += _want.x * k * HangTuning.spring * dt;
-    t.spin.y += _want.y * k * HangTuning.spring * dt;
-    t.spin.z += _want.z * k * HangTuning.spring * dt;
+    const springAcc = HangTuning.spring * strength * dt;
+    t.spin.x += _want.x * k * springAcc;
+    t.spin.y += _want.y * k * springAcc;
+    t.spin.z += _want.z * k * springAcc;
+    const spinLenSq = t.spin.lengthSq();
+    if (spinLenSq > 16 * 16) t.spin.multiplyScalar(16 / Math.sqrt(spinLenSq));
+
     // The joint's spot, and how fast the trunk is carrying it.
-    const at = _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+    const at = _a;
     _b.set(0, 0, 0);
     if (trunk) {
       const other = trunk.partFor(t.chest).body;
@@ -200,11 +270,12 @@ export class HangingParts<L extends HangLimb = HangLimb> {
     const c = body.worldCom();
     _p.set(c.x, c.y, c.z).sub(at);
     _v.copy(t.spin).cross(_p).add(_b);
+    const blend = Math.min(0.85, strength);
+    const keep = 1 - blend;
     const w = body.angvel();
-    const keep = 1 - strength;
-    body.setAngvel({ x: w.x * keep + t.spin.x * strength, y: w.y * keep + t.spin.y * strength, z: w.z * keep + t.spin.z * strength }, true);
+    body.setAngvel({ x: w.x * keep + t.spin.x * blend, y: w.y * keep + t.spin.y * blend, z: w.z * keep + t.spin.z * blend }, true);
     const v = body.linvel();
-    body.setLinvel({ x: v.x * keep + _v.x * strength, y: v.y * keep + _v.y * strength, z: v.z * keep + _v.z * strength }, true);
+    body.setLinvel({ x: v.x * keep + _v.x * blend, y: v.y * keep + _v.y * blend, z: v.z * keep + _v.z * blend }, true);
   }
 
   clear(): void {
@@ -218,12 +289,35 @@ export class HangingParts<L extends HangLimb = HangLimb> {
     const neck = t.limb.piece.bones[t.neck];
     if (!chest || !neck) return false;
     this.unjoin(t);
-    chest.updateWorldMatrix(true, false);
-    neck.updateWorldMatrix(true, false);
-    const at = _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
-    const own = _b.copy(t.onNeck).applyMatrix4(neck.matrixWorld);
-    if (t.joined && at.distanceTo(own) > HangTuning.tear) return false;
+
+    if (trunk) {
+      const chestPart = trunk.partFor(t.chest);
+      if (chestPart.bone === t.chest) {
+        const cp = chestPart.body.translation();
+        const cr = chestPart.body.rotation();
+        _a.copy(t.onChest).applyQuaternion(_q.set(cr.x, cr.y, cr.z, cr.w)).add(_p.set(cp.x, cp.y, cp.z));
+      } else {
+        chest.updateWorldMatrix(true, false);
+        _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+      }
+    } else {
+      chest.updateWorldMatrix(true, false);
+      _a.copy(t.onChest).applyMatrix4(chest.matrixWorld);
+    }
+
     const part = head.partFor(t.neck);
+    if (part.bone === t.neck) {
+      const np = part.body.translation();
+      const nr = part.body.rotation();
+      _b.copy(t.onNeck).applyQuaternion(_q.set(nr.x, nr.y, nr.z, nr.w)).add(_p.set(np.x, np.y, np.z));
+    } else {
+      neck.updateWorldMatrix(true, false);
+      _b.copy(t.onNeck).applyMatrix4(neck.matrixWorld);
+    }
+
+    const at = _a;
+    const own = _b;
+    if (t.joined && at.distanceTo(own) > HangTuning.tear) return false;
     const local = (body: RAPIER.RigidBody, world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 => {
       const p = body.translation();
       const q = body.rotation();
@@ -238,6 +332,29 @@ export class HangingParts<L extends HangLimb = HangLimb> {
     }
     const joint = physics.world.createImpulseJoint(physics.R.JointData.spherical(onHead, onOther), part.body, other, true);
     joint.setContactsEnabled(false);
+
+    // Suppress head-vs-upperArm shoulder collisions matching `Rag.passes` when hanging off a trunk.
+    if (trunk) {
+      const bones = trunk.source.rig.bones;
+      for (const tp of trunk.parts) {
+        const def = bones[tp.bone];
+        if (!def) continue;
+        if (def.name.startsWith('upperArm') || (def.joint?.role === 'arm' && !tp.hinge)) {
+          const free = physics.world.createImpulseJoint(
+            physics.R.JointData.generic(_zero, _zero, _yAxis, 0 as RAPIER.JointAxesMask),
+            part.body,
+            tp.body,
+            false,
+          );
+          free.setContactsEnabled(false);
+          t.noContact.push(free);
+        }
+      }
+      t.anchorAt.set(NaN, NaN, NaN);
+    } else {
+      t.anchorAt.copy(at);
+    }
+
     part.body.setLinearDamping(HangTuning.linearDamping);
     part.body.wakeUp();
     t.joint = joint;
@@ -247,13 +364,27 @@ export class HangingParts<L extends HangLimb = HangLimb> {
   }
 
   private unjoin(t: Tether<L>): void {
-    if (!t.joint) return;
-    // Gone already if either side's bodies went (a freeze, a removal): removing it again would be of nothing.
-    try {
-      if (t.joint.isValid()) this.ctx.physics.world.removeImpulseJoint(t.joint, true);
-    } catch { /* its body went first */ }
-    t.joint = null;
+    const world = this.ctx.physics.world;
+    if (t.joint) {
+      // Gone already if either side's bodies went (a freeze, a removal): removing it again would be of nothing.
+      try {
+        if (t.joint.isValid()) world.removeImpulseJoint(t.joint, true);
+      } catch { /* its body went first */ }
+      t.joint = null;
+    }
+    for (let j = 0; j < t.noContact.length; j++) {
+      const fj = t.noContact[j]!;
+      try {
+        if (fj.isValid()) world.removeImpulseJoint(fj, true);
+      } catch { /* its body went first */ }
+    }
+    t.noContact.length = 0;
     t.to = null;
+    if (t.limb.rag.active) {
+      try {
+        t.limb.rag.partFor(t.neck).body.setGravityScale(t.limb.rag.gravity, true);
+      } catch { /* body already removed */ }
+    }
   }
 
   private removeAt(i: number): void {

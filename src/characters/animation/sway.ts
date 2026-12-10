@@ -225,6 +225,68 @@ export class Sway {
   }
 
   /**
+   * Snapshots every chain's live simulation state and returns a callback to restore it. Used by `HumanoidAnimator`
+   * during velocity probing (`probing = true`) so `measureAnimVelocity` reads the swaying limb's true speed without
+   * mutating the real sway simulation.
+   */
+  hold(): () => void {
+    const live = this.live;
+    const rootAt = this.rootAt.clone();
+    const rootV = this.rootV.clone();
+    const trunkJoint = this.trunkJoint.clone();
+    const saved = this.order.map(c => ({
+      c,
+      on: c.on,
+      fresh: c.fresh,
+      primed: c.primed,
+      drive: c.drive,
+      floor: c.floor,
+      since: c.since,
+      recover: c.recover,
+      weight: c.weight,
+      count: c.count,
+      walled: c.walled,
+      wallN: c.wallN.clone(),
+      wallD: c.wallD,
+      x: c.x.map(p => p.clone()),
+      v: c.v.map(p => p.clone()),
+      a: c.a.map(p => p.clone()),
+      prev: c.prev.map(p => p.clone()),
+      kick: c.kick.map(p => p.clone()),
+      length: c.length.slice(),
+    }));
+    return () => {
+      this.live = live;
+      this.rootAt.copy(rootAt);
+      this.rootV.copy(rootV);
+      this.trunkJoint.copy(trunkJoint);
+      for (const s of saved) {
+        const c = s.c;
+        c.on = s.on;
+        c.fresh = s.fresh;
+        c.primed = s.primed;
+        c.drive = s.drive;
+        c.floor = s.floor;
+        c.since = s.since;
+        c.recover = s.recover;
+        c.weight = s.weight;
+        c.count = s.count;
+        c.walled = s.walled;
+        c.wallN.copy(s.wallN);
+        c.wallD = s.wallD;
+        for (let i = 0; i < s.x.length; i++) {
+          c.x[i]!.copy(s.x[i]!);
+          c.v[i]!.copy(s.v[i]!);
+          c.a[i]!.copy(s.a[i]!);
+          c.prev[i]!.copy(s.prev[i]!);
+          c.kick[i]!.copy(s.kick[i]!);
+          c.length[i] = s.length[i]!;
+        }
+      }
+    };
+  }
+
+  /**
    * One frame, on the pose the animator has just written: reads where the animation has each joint, moves the live chains,
    * and writes the simulated bones back over it. `dt` is the animator's step.
    */
@@ -326,26 +388,34 @@ export class Sway {
     const damp = 2 * THREE.MathUtils.lerp(t.looseRatio, 1, c.drive) * rate;
     const g = t.gravity * t.weight * (1 - c.drive);
     for (let j = 1; j <= n; j++) {
-      // The animation's own speed at this joint: what the spring's damping is measured against, so a part on a body that
-      // is walking or reeling is carried with it and only lags what changes.
-      _vt.copy(c.a[j]!).sub(c.prev[j]!).divideScalar(dt);
-      const x = c.x[j]!, v = c.v[j]!;
+      const v = c.v[j]!;
       // Its first step. It starts with the body's own speed (a walk, a reel) and `take` of what the animation is doing to
       // this joint on top, which on a hit is the flinch's throw: with all of it, a limb that then went loose carried the
       // whole throw on by itself and a struck hand travelled twice as far as the flinch sends it (0.82 m against 0.42).
-      if (!c.primed) v.copy(this.rootV).addScaledVector(_d.copy(_vt).sub(this.rootV), t.take);
+      if (!c.primed) {
+        _vt.copy(c.a[j]!).sub(c.prev[j]!).divideScalar(dt);
+        v.copy(this.rootV).addScaledVector(_d.copy(_vt).sub(this.rootV), t.take);
+      }
       v.add(c.kick[j]!);
       c.kick[j]!.set(0, 0, 0);
-      for (let s = 0; s < steps; s++) {
+    }
+    for (let s = 0; s < steps; s++) {
+      const alpha = (s + 1) / steps;
+      c.x[0]!.copy(c.prev[0]!).lerp(c.a[0]!, alpha);
+      for (let j = 1; j <= n; j++) {
+        // The animation's own speed at this joint: what the spring's damping is measured against, so a part on a body that
+        // is walking or reeling is carried with it and only lags what changes.
+        _vt.copy(c.a[j]!).sub(c.prev[j]!).divideScalar(dt);
+        const x = c.x[j]!, v = c.v[j]!;
         _old.copy(x);
         // Toward where the animation will have it at the end of this sub-step.
-        _e.copy(c.prev[j]!).lerp(c.a[j]!, (s + 1) / steps).sub(x);
+        _e.copy(c.prev[j]!).lerp(c.a[j]!, alpha).sub(x);
         v.x += (stiff * _e.x - damp * (v.x - _vt.x)) * h;
         v.y += (stiff * _e.y - damp * (v.y - _vt.y) - g) * h;
         v.z += (stiff * _e.z - damp * (v.z - _vt.z)) * h;
         x.addScaledVector(v, h);
-        // Bones do not stretch: back onto the sphere round the joint above, which has already been placed.
-        const above = j === 1 ? _f.copy(c.prev[0]!).lerp(c.a[0]!, (s + 1) / steps) : c.x[j - 1]!;
+        // Bones do not stretch: back onto the sphere round the joint above, which has already been placed for this sub-step.
+        const above = c.x[j - 1]!;
         _d.copy(x).sub(above);
         const len = _d.length();
         if (len > 1e-6) _d.multiplyScalar(c.length[j]! / len);
@@ -360,9 +430,18 @@ export class Sway {
         }
         x.copy(above).add(_d);
         if (c.walled && this.keepOut(c, j, x, t.outSpeed * h)) {
-          // Pushed off a wall: back to the bone's length from the joint above, along the new line.
+          // Pushed off a wall: stay on the bone-length sphere around `above` while preserving the wall-normal clearance.
+          const L = c.length[j]!;
           _d.copy(x).sub(above);
-          if (_d.lengthSq() > 1e-10) x.copy(above).add(_d.setLength(c.length[j]!));
+          const nComp = _d.dot(c.wallN);
+          _e.copy(_d).addScaledVector(c.wallN, -nComp);
+          const tSq = _e.lengthSq();
+          if (Math.abs(nComp) < L && tSq > 1e-10) {
+            const wantT = Math.sqrt(Math.max(0, L * L - nComp * nComp));
+            x.copy(above).addScaledVector(c.wallN, nComp).addScaledVector(_e, wantT / Math.sqrt(tSq));
+          } else if (_d.lengthSq() > 1e-10) {
+            x.copy(above).add(_d.setLength(L));
+          }
         }
         v.copy(x).sub(_old).divideScalar(h);
       }

@@ -239,6 +239,7 @@ export function droneRig(id: string): RigDef {
   const rotor = (name: string, x: number, z: number, region: GoreRegion): BoneDef => ({
     name, parent: 0, offset: [x, 0.05, z], region, severable: true, ragdoll: 'body',
     hit: { from: [0, 0, 0], to: [0, 0.02, 0], radius: 0.17 },
+    joint: { kind: 'ball', cone: 0.08, twist: 0.08 },
   });
   const bones: BoneDef[] = [
     {
@@ -248,6 +249,7 @@ export function droneRig(id: string): RigDef {
     {
       name: 'gun', parent: 0, offset: [0, -0.17, 0.12], region: 'abdomen', severable: true, ragdoll: 'body',
       hit: { from: [0, 0, 0], to: [0, -0.02, 0.34], radius: 0.07 },
+      joint: { kind: 'ball', cone: 0.08, twist: 0.08 },
     },
     rotor('rotorFL', 0.42, 0.34, 'armL'),
     rotor('rotorFR', -0.42, 0.34, 'armR'),
@@ -287,7 +289,7 @@ export function houndRig(id: string): RigDef {
         name: `lowerF${suffix}`, parent: base, offset: [side * 0.01, -0.30, -0.02], region: lowerRegion, severable: true, ragdoll: 'body',
         hit: { from: [0, 0, 0], to: [0, -0.27, 0.08], radius: 0.065 },
         joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 2.2, role: 'leg' },
-        relax: [0.45, 0, 0],
+        relax: [-0.45, 0, 0],
       },
       {
         name: `pawF${suffix}`, parent: base + 1, offset: [0, -0.27, 0.08], region: lowerRegion, ragdoll: 'merge',
@@ -309,13 +311,13 @@ export function houndRig(id: string): RigDef {
         name: `shinB${suffix}`, parent: base, offset: [0, -0.26, 0.14], region: lowerRegion, severable: true, ragdoll: 'body',
         hit: { from: [0, 0, 0], to: [0, -0.16, -0.24], radius: 0.055 },
         joint: { kind: 'hinge', axis: [1, 0, 0], min: -2.2, max: 0, role: 'leg' },
-        relax: [-0.6, 0, 0],
+        relax: [0.6, 0, 0],
       },
       {
         name: `hockB${suffix}`, parent: base + 1, offset: [0, -0.16, -0.24], region: lowerRegion, ragdoll: 'merge',
         hit: { from: [0, 0, 0], to: [0, -0.17, 0.09], radius: 0.04 },
         joint: { kind: 'hinge', axis: [1, 0, 0], min: 0, max: 1.8, role: 'leg' },
-        relax: [0.4, 0, 0],
+        relax: [-0.4, 0, 0],
       },
       {
         name: `pawB${suffix}`, parent: base + 2, offset: [0, -0.17, 0.09], region: lowerRegion, ragdoll: 'merge',

@@ -65,6 +65,11 @@ const _x = new THREE.Vector3();
 const _hips = new THREE.Vector3();
 const _chest = new THREE.Vector3();
 const _end = new THREE.Vector3();
+const _pos = new THREE.Vector3();
+const _scl = new THREE.Vector3();
+const _pScl = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _pQuat = new THREE.Quaternion();
 
 /** A rotation matrix taking the frame (d0, b0, d0 x b0) to (d1, b1, d1 x b1): all unit, each `b` square to its `d`. */
 function frameTurn(d0: THREE.Vector3, b0: THREE.Vector3, d1: THREE.Vector3, b1: THREE.Vector3, out: THREE.Matrix4): THREE.Matrix4 {
@@ -84,7 +89,10 @@ function frameTurn(d0: THREE.Vector3, b0: THREE.Vector3, d1: THREE.Vector3, b1: 
 function squareTo(v: THREE.Vector3, axis: THREE.Vector3, fallback: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   out.copy(v).addScaledVector(axis, -v.dot(axis));
   if (out.lengthSq() < 1e-8) out.copy(fallback).addScaledVector(axis, -fallback.dot(axis));
-  if (out.lengthSq() < 1e-8) out.set(axis.y, axis.z, axis.x).addScaledVector(axis, -(axis.x * axis.y + axis.y * axis.z + axis.z * axis.x));
+  if (out.lengthSq() < 1e-8) {
+    if (Math.abs(axis.x) < 0.9) out.set(1, 0, 0).addScaledVector(axis, -axis.x);
+    else out.set(0, 1, 0).addScaledVector(axis, -axis.y);
+  }
   return out.normalize();
 }
 
@@ -130,6 +138,7 @@ export class LimpArm {
   private l2 = 0.25;
   private scale = 1;
   private placed = false;
+  private prevStep = 1 / 60;
   private readonly prevE = new THREE.Vector3();
   private readonly prevW = new THREE.Vector3();
   private readonly kickE = new THREE.Vector3();
@@ -174,6 +183,7 @@ export class LimpArm {
     this.damping = LimpArmTuning.damping;
     this.slackMax = LimpArmTuning.slackMax;
     this.placed = false;
+    this.prevStep = 1 / 60;
     this.hasW = this.hasE = this.hasV = false;
     this.kickE.set(0, 0, 0);
     this.back.set(0, -1, 0);
@@ -251,6 +261,7 @@ export class LimpArm {
       } else if (!this.shaft) this.bend(S, E, W);
       else this.sag(step, S, E, W);
     } else this.hang(step, body, S, E, W);
+    if (step > 0) this.prevStep = step;
     this.write(up, fo, S, E, W);
   }
 
@@ -259,7 +270,14 @@ export class LimpArm {
     const a = this.l1, b = this.l2;
     const d = _u.subVectors(W, S);
     const len = d.length();
-    if (len < 1e-5) { E.copy(S).addScaledVector(this.pole, a); return; }
+    if (len < 1e-5) {
+      _w.copy(this.pole);
+      if (_w.lengthSq() < 1e-8) _w.set(0, -1, 0);
+      else _w.normalize();
+      E.copy(S).addScaledVector(_w, a);
+      this.prevE.copy(E);
+      return;
+    }
     d.divideScalar(len);
     if (len >= a + b - 1e-4) {
       E.copy(W).addScaledVector(d, -b);
@@ -278,7 +296,8 @@ export class LimpArm {
   private sag(step: number, S: THREE.Vector3, E: THREE.Vector3, W: THREE.Vector3): void {
     const T = LimpArmTuning;
     if (step > 0) {
-      const keep = Math.exp(-this.damping * step);
+      const ratio = this.prevStep > 1e-4 ? Math.min(2.5, Math.max(0.25, step / this.prevStep)) : 1;
+      const keep = ratio * Math.exp(-this.damping * step);
       _a.subVectors(E, this.prevE).multiplyScalar(keep).addScaledVector(this.kickE, step);
       this.prevE.copy(E);
       E.add(_a);
@@ -300,7 +319,14 @@ export class LimpArm {
         const depth = -off.dot(_bk);
         const need = this.l2 * Math.sin(this.hyper);
         // Put there exactly, the forearm its own length from the wrist: back along the line by the cosine, off it by the sine.
-        if (depth < need) E.copy(W).addScaledVector(u, -this.l2 * Math.cos(this.hyper)).addScaledVector(_bk, -need);
+        if (depth < need) {
+          E.copy(W).addScaledVector(u, -this.l2 * Math.cos(this.hyper)).addScaledVector(_bk, -need);
+          // Re-project S-E within broken-shaft stretch bounds and restore forearm length, updating prevE cleanly.
+          const maxSe = this.l1 * Math.min(T.stretchMax, this.maxStretch);
+          this.span(E, S, this.l1 * T.stretchMin, maxSe);
+          this.span(E, W, this.l2, this.l2);
+          this.prevE.copy(E);
+        }
       }
     }
   }
@@ -309,7 +335,8 @@ export class LimpArm {
   private hang(step: number, body: ArmBody, S: THREE.Vector3, E: THREE.Vector3, W: THREE.Vector3): void {
     const T = LimpArmTuning;
     if (step > 0) {
-      const keep = Math.exp(-this.damping * step);
+      const ratio = this.prevStep > 1e-4 ? Math.min(2.5, Math.max(0.25, step / this.prevStep)) : 1;
+      const keep = ratio * Math.exp(-this.damping * step);
       _a.subVectors(E, this.prevE).multiplyScalar(keep).addScaledVector(this.kickE, step);
       _b.subVectors(W, this.prevW).multiplyScalar(keep);
       this.prevE.copy(E);
@@ -428,8 +455,12 @@ export class LimpArm {
     frameTurn(this.r2, this.b2, w, _x, _mf).setPosition(_end);
     up.matrixAutoUpdate = true;
     fo.matrixAutoUpdate = true;
-    up.quaternion.setFromRotationMatrix(_k.copy(_pw.copy(parent.matrixWorld)).invert().multiply(_mu));
-    fo.quaternion.setFromRotationMatrix(_k.copy(_mu).invert().multiply(_mf));
+    parent.matrixWorld.decompose(_pos, _pQuat, _pScl);
+    _quat.setFromRotationMatrix(_mu);
+    up.quaternion.copy(_pQuat).invert().multiply(_quat);
+    _pQuat.copy(_quat);
+    _quat.setFromRotationMatrix(_mf);
+    fo.quaternion.copy(_pQuat).invert().multiply(_quat);
     up.scale.setScalar(1);
     fo.scale.setScalar(1);
     up.updateMatrixWorld(true);
@@ -440,11 +471,34 @@ export class LimpArm {
     const body = this.body;
     if (!body) return;
     const up = body.bones[this.iu], fo = body.bones[this.ifo];
+    if (up && !up.matrixAutoUpdate) {
+      const parent = up.parent;
+      if (parent) {
+        parent.updateWorldMatrix(true, false);
+        parent.matrixWorld.decompose(_pos, _pQuat, _pScl);
+        up.matrixWorld.decompose(_pos, _quat, _scl);
+        up.quaternion.copy(_pQuat).invert().multiply(_quat);
+      } else {
+        up.matrixWorld.decompose(_pos, up.quaternion, _scl);
+      }
+      up.scale.setScalar(1);
+    }
+    if (fo && !fo.matrixAutoUpdate) {
+      if (up) {
+        up.matrixWorld.decompose(_pos, _pQuat, _pScl);
+        fo.matrixWorld.decompose(_pos, _quat, _scl);
+        fo.quaternion.copy(_pQuat).invert().multiply(_quat);
+      } else {
+        fo.matrixWorld.decompose(_pos, fo.quaternion, _scl);
+      }
+      fo.scale.setScalar(1);
+    }
     if (up) up.matrixAutoUpdate = true;
     if (fo) fo.matrixAutoUpdate = true;
     up?.updateMatrixWorld(true);
     this.body = null;
     this.placed = false;
+    this.prevStep = 1 / 60;
     this.hasW = this.hasE = this.hasV = false;
   }
 }

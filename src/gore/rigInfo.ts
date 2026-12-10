@@ -79,16 +79,25 @@ function build(rig: RigDef): RigInfo {
     let dx = 0;
     let dy = 0;
     let dz = 0;
-    if (kids.length > 0) {
-      // Twist runs toward the first child: for a shoulder that is the elbow, for hips the spine.
-      const o = rig.bones[kids[0]!]!.offset;
-      dx = o[0];
-      dy = o[1];
-      dz = o[2];
-    } else if (b.hit) {
+    const firstChild = kids.length > 0 ? rig.bones[kids[0]!]! : null;
+    if (b.hit && firstChild?.name === 'jaw') {
+      // A jaw hangs off the underside of a snout (`houndRig`), so a head with a jaw takes its capsule axis instead.
       dx = b.hit.to[0] - b.hit.from[0];
       dy = b.hit.to[1] - b.hit.from[1];
       dz = b.hit.to[2] - b.hit.from[2];
+    }
+    if (dx === 0 && dy === 0 && dz === 0) {
+      if (firstChild) {
+        // Twist runs toward the first child: for a shoulder that is the elbow, for hips the spine.
+        const o = firstChild.offset;
+        dx = o[0];
+        dy = o[1];
+        dz = o[2];
+      } else if (b.hit) {
+        dx = b.hit.to[0] - b.hit.from[0];
+        dy = b.hit.to[1] - b.hit.from[1];
+        dz = b.hit.to[2] - b.hit.from[2];
+      }
     }
     const len = Math.hypot(dx, dy, dz) || 1;
     axis[i * 3] = dx / len;

@@ -700,7 +700,9 @@ export function weighLimb(char: CharacterInstance, piece: CutSide, side: 0 | 1):
   const elbowAxis = new THREE.Vector3().setFromMatrixColumn(fm.matrixWorld, 0).normalize();
   // The forearm's own turn about its hinge, as it stands: bent is negative (the rig's walk bends it so).
   _q.copy(fm.quaternion);
-  const elbowAngle = 2 * Math.atan2(_q.x, _q.w);
+  let elbowAngle = 2 * Math.atan2(_q.x, _q.w);
+  if (elbowAngle > Math.PI) elbowAngle -= Math.PI * 2;
+  else if (elbowAngle < -Math.PI) elbowAngle += Math.PI * 2;
   return {
     side, idx, wu: Float32Array.from(wus), wf: Float32Array.from(wfs), rest, restN, restQ,
     shoulder: at(ub), elbow: at(fb), wrist, ru: upper.r, rf: fore.r, elbowAxis, elbowAngle,

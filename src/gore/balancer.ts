@@ -438,6 +438,7 @@ export class DynamicBalancer {
   update(drive: CollapseDrive, dt: number): void {
     const t = BalancerTuning;
     const dying = !drive.alive;
+    if (this.age === 0 && !this.hasHit && drive.weakLeg !== 0) this.crumpleSide = drive.weakLeg > 0 ? 1 : -1;
     this.age += dt;
     if (dying) this.dyingAge += dt;
     if (this.hitGrace > 0) this.hitGrace = Math.max(0, this.hitGrace - dt);
@@ -481,7 +482,6 @@ export class DynamicBalancer {
     // 4. Advance closed-loop capture-point stepping state machine.
     this.updateStepping(drive, dt, dying);
 
-    if (this.age === 0 && !this.hasHit && drive.weakLeg !== 0) this.crumpleSide = drive.weakLeg > 0 ? 1 : -1;
     // 5. Sync drive telemetry so `handStanding` has zero hip pop (`root.xz === hips.xz`) and balance readout stays exact.
     drive.ghost.set(hips.p.x, this.groundY, hips.p.z);
     drive.facing.setFromAxisAngle(Y_AXIS, this.facingYaw);
@@ -636,7 +636,10 @@ export class DynamicBalancer {
     }
 
     _v0.set(impulseX, impulseY, impulseZ);
-    if (Number.isFinite(_v0.x + _v0.y + _v0.z)) hips.body.applyImpulse(_v0, true);
+    if (Number.isFinite(_v0.x + _v0.y + _v0.z)) {
+      hips.body.applyImpulse(_v0, true);
+      this.rag.pushed = true;
+    }
 
     // --- C. Soft Pelvis Upright / Momentum-Lean Torque ---
     // Desired pelvis orientation: yaw along facing, leaning subtly with velocity & toward buckled leg.
@@ -738,7 +741,13 @@ export class DynamicBalancer {
         const d = legMass * 2.0 * rate * swingAuth;
         const sc = dt / (1 + (d * dt + k * dt * dt) / Math.max(legMass, 0.2));
         _v5.set((k * (tx - _v4.x) - d * _v3.x) * sc, (k * (ty - _v4.y) - d * _v3.y) * sc, (k * (tz - _v4.z) - d * _v3.z) * sc);
-        if (Number.isFinite(_v5.x + _v5.y + _v5.z)) part.body.applyImpulseAtPoint(_v5, _v4, true);
+        const maxSwingImp = part.mass * 2.5 * vScale;
+        const swingLen = _v5.length();
+        if (swingLen > maxSwingImp && swingLen > 1e-6) _v5.multiplyScalar(maxSwingImp / swingLen);
+        if (Number.isFinite(_v5.x + _v5.y + _v5.z)) {
+          part.body.applyImpulseAtPoint(_v5, _v4, true);
+          this.rag.pushed = true;
+        }
       }
     }
 
@@ -768,7 +777,10 @@ export class DynamicBalancer {
           gz *= maxGrip / gLen;
         }
         _v5.set(gx, 0, gz);
-        if (Number.isFinite(_v5.x + _v5.z)) part.body.applyImpulseAtPoint(_v5, _v4, true);
+        if (Number.isFinite(_v5.x + _v5.z)) {
+          part.body.applyImpulseAtPoint(_v5, _v4, true);
+          this.rag.pushed = true;
+        }
       }
     }
   }
@@ -1094,9 +1106,11 @@ export class DynamicBalancer {
           lerp(this.swingStart.z, this.swingTarget.z, s),
         );
       } else {
-        // Stance leg holds planted anchor; if freshly shot/buckled, bend knee sharply downward!
+        // Stance leg holds planted anchor; if freshly shot/buckled, bend knee sharply without lifting foot off the ground!
         _v0.copy(leg.stanceTarget);
-        if (leg.shock > 0.15) _v0.y += leg.shock * 0.22 * this.scale;
+        if (leg.shock > 0.15) {
+          _v0.y = Math.min(_v0.y + leg.shock * 0.08 * this.scale, leg.groundY + t.groundTol * 0.75 * this.scale);
+        }
       }
       this.solveLegIK(leg, hips.p, invHipsQ, _v0, leg.shock);
     }
@@ -1240,7 +1254,14 @@ export class DynamicBalancer {
         _v1.y = -xyTarget * 0.8;
       }
     }
-    arm.shoulder.muscle!.pose.setFromUnitVectors(arm.rest, _v1);
+    if (arm.rest.dot(_v1) < -0.999) {
+      _v6.set(0, 0, 1).cross(arm.rest);
+      if (_v6.lengthSq() < 1e-6) _v6.set(1, 0, 0).cross(arm.rest);
+      _v6.normalize();
+      arm.shoulder.muscle!.pose.setFromAxisAngle(_v6, Math.PI);
+    } else {
+      arm.shoulder.muscle!.pose.setFromUnitVectors(arm.rest, _v1);
+    }
     const em = arm.elbow?.muscle;
     if (em) em.pose.setFromAxisAngle(em.hingeAxis, clamp(-elbowBend, em.lo, em.hi));
   }

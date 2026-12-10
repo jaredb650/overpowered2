@@ -128,6 +128,7 @@ const _sd = new THREE.Vector3();
 const _invMat = new THREE.Matrix4();
 const _down = new THREE.Vector3(0, -1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+const _onFloor = new Uint8Array(RopeTuning.points);
 /**
  * What a loose strand of gut lies on: the world, and the dead at rest (their fixed capsules, mess.ts; `under` leaves
  * out whatever of this group is still moving). The owner asked for guts "draped over the environment... props, corpses".
@@ -303,7 +304,10 @@ export class RopeField {
     target.updateWorldMatrix(true, false);
     _a.copy(offset).applyMatrix4(target.matrixWorld);
     const P = RopeTuning.points;
-    const floorMin = RopeTuning.radius * r.thick * 1.25;
+    _p.set(_a.x, _a.y + 0.4, _a.z);
+    const spawnFloor = this.under(_p, 8, false) ? _hit.point.y : _a.y - 2;
+    r.floors.fill(spawnFloor);
+    const floorMin = spawnFloor + RopeTuning.radius * r.thick * 1.25;
     if (opts?.coiled) {
       if (opts.inwardDir && opts.inwardDir.lengthSq() > 1e-6) _in.copy(opts.inwardDir).normalize();
       else if (opts.spillDir && opts.spillDir.lengthSq() > 1e-6) _in.copy(opts.spillDir).negate().normalize();
@@ -382,11 +386,11 @@ export class RopeField {
     const P = RopeTuning.points;
     for (const r of this.ropes) {
       if (!r.alive || r.owner !== oldOwner) continue;
+      if (r.target) r.target.updateWorldMatrix(true, false);
       if (newOffset) {
         r.offset.copy(newOffset);
       } else {
         if (r.target) {
-          r.target.updateWorldMatrix(true, false);
           _a.copy(r.offset).applyMatrix4(r.target.matrixWorld);
         } else {
           _a.set(r.x[0]!, r.x[1]!, r.x[2]!);
@@ -623,7 +627,7 @@ export class RopeField {
         r.segment = r.startSegment + (r.targetSegment - r.startSegment) * smooth;
       }
       const g = t.gravity * h * h;
-      const velScale = (h / r.prevDt) * Math.pow(t.damping, h * 60);
+      const velScale = clamp(h / Math.max(r.prevDt, 1 / 240), 0.25, 2.5) * Math.pow(t.damping, h * 60);
       // Something hanging off a body never hangs dead still: a slow sway, strongest at the bottom of the loop.
       const swayX = r.target ? Math.sin(now * 1.3 + r.serial * 1.7) * t.sway * h * h : 0;
       const swayZ = r.target ? Math.cos(now * 0.9 + r.serial) * t.sway * 0.6 * h * h : 0;
@@ -653,6 +657,7 @@ export class RopeField {
           x[e0 + 2] = endZ;
         }
       }
+      _onFloor.fill(0);
       for (let it = 0; it < t.iterations; it++) {
         for (let i = 0; i < P - 1; i++) {
           const a = i * 3, b = a + 3;
@@ -696,10 +701,8 @@ export class RopeField {
             }
           }
           x[o + 1] = floor;
-          // On the floor it slides and drags, it does not skate.
           px[o + 1] = Math.min(px[o + 1]!, floor);
-          px[o] = x[o]! + (px[o]! - x[o]!) * t.floorKeep;
-          px[o + 2] = x[o + 2]! + (px[o + 2]! - x[o + 2]!) * t.floorKeep;
+          _onFloor[i] = 1;
         }
         // Keep anchored ends pinned to their bone after the floor clamp too.
         if (r.target) {
@@ -708,6 +711,14 @@ export class RopeField {
             x[e0] = endX; x[e0 + 1] = endY; x[e0 + 2] = endZ;
           }
         }
+      }
+      // On the floor it slides and drags, it does not skate (applied once per substep, framerate-corrected to match the tuned 6-iteration drag).
+      const floorDrag = Math.pow(t.floorKeep, t.iterations * h * 60);
+      for (let i = 0; i < P; i++) {
+        if (_onFloor[i] !== 1 || r.held[i] === 1) continue;
+        const o = i * 3;
+        px[o] = x[o]! + (px[o]! - x[o]!) * floorDrag;
+        px[o + 2] = x[o + 2]! + (px[o + 2]! - x[o + 2]!) * floorDrag;
       }
       r.prevDt = h;
       // The free end (a loop's bottom) paints the floor it is dragged over.
@@ -776,6 +787,8 @@ export class RopeField {
       r.restAt = -1;
       r.still = 0;
       r.snags = 0;
+      r.prevDt = 1 / 60;
+      r.px.set(r.x);
       r.dirty = true;
       this.dirty = true;
       r.held.fill(0);
@@ -833,11 +846,12 @@ export class RopeField {
         }
         if (_t.lengthSq() < 1e-8) _t.set(0, -1, 0);
         else _t.normalize();
-        if (_n.lengthSq() < 0.5) {
-          _n.set(_t.y, -_t.x, 0);
-          if (_n.lengthSq() < 1e-4) _n.set(1, 0, 0);
+        if (_n.lengthSq() >= 0.5) _n.addScaledVector(_t, -_n.dot(_t));
+        if (_n.lengthSq() < 1e-6) {
+          if (Math.abs(_t.x) < 0.9) _n.set(1, 0, 0).addScaledVector(_t, -_t.x);
+          else _n.set(0, 1, 0).addScaledVector(_t, -_t.y);
         }
-        _n.addScaledVector(_t, -_n.dot(_t)).normalize();
+        _n.normalize();
         _b.crossVectors(_t, _n);
         // Pinched between points; a loose strand's ends taper shut.
         const end = loose ? Math.min(1, Math.min(i, RINGS - 1 - i) / 2 + 0.35) : Math.min(1, (RINGS - 1 - i) / 2 + 0.35);
