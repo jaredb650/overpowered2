@@ -174,6 +174,8 @@ const SLASHES: Record<SlashKind, SlashFx> = {
   finisher: { color: hot(0xeaf4ff, 0.92), width: 0.46, life: 0.28, sheet: 0.64, wipe: 0.32, edge: 5.2 },
   // The katana's flying slash, drawn whole at once and again every meter or so of its flight.
   wave: { color: hot(0x6ee2ff, 1.12), width: 0.44, life: 0.13, sheet: 0.78, wipe: 0.08, edge: 6.8 },
+  // Jump-jet Boost Slash: wide supersonic shock crescent along the 3D aim path.
+  boost: { color: hot(0x8ff4ff, 1.32), width: 0.72, life: 0.34, sheet: 0.86, wipe: 0.24, edge: 8.4 },
 };
 
 /** Crescent on the swing plane: `normal` is the plane, `startDir` the blade at the start of the swing. */

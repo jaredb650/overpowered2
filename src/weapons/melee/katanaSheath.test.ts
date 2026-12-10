@@ -201,4 +201,23 @@ describe('KatanaSheath state machine', () => {
     expect(s2.state).toBe('drawn');
     expect(e2).not.toContain('startDashSlash');
   });
+
+  it('tracks dashIsBoost and holds dashSlashing for BOOST_SLASH_DURATION when Jump Jet boost is true', () => {
+    const sh = new KatanaSheath();
+    sh.onEquip();
+    const ev = step(sh, { dashPressed: true, clickPressed: true, boost: true, dt: 0.01 });
+    expect(sh.state).toBe('dashSlashing');
+    expect(sh.dashIsBoost).toBe(true);
+    expect(ev).toContain('startDashSlash');
+
+    // Past regular DASH_SLASH_DURATION (0.34 s) it is still mid-Boost Slash.
+    advance(sh, DASH_SLASH_DURATION + 0.02);
+    expect(sh.state).toBe('dashSlashing');
+    expect(sh.dashIsBoost).toBe(true);
+
+    // Finishes cleanly once BOOST_SLASH_DURATION (0.42 s) elapses.
+    advance(sh, 0.12);
+    expect(sh.state).toBe('drawn');
+    expect(sh.dashIsBoost).toBe(false);
+  });
 });

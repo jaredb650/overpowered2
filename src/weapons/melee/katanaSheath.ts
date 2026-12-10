@@ -33,6 +33,8 @@ export const DRAW_SLASH_DURATION = 0.28;
 export const DRAW_SLASH_IMPACT = 0.11;
 /** Total duration of the Dash Slash motion (draw-cut during dash + brief follow-through stop). */
 export const DASH_SLASH_DURATION = 0.34;
+/** Total duration of the Jump-Jet Boost Slash motion (longer supersonic draw-cut + follow-through stop). */
+export const BOOST_SLASH_DURATION = 0.42;
 /** Seconds into Dash Slash when the blade clears the sheath mouth and begins cutting. */
 export const DASH_SLASH_CLEAR_AT = 0.04;
 /** Total duration of the blood flick (`katanaShake.ts`: wind 0.08, snap 0.10..0.167, drip 0.22, settle 0.27). */
@@ -59,6 +61,8 @@ export interface SheathStepInput {
   energy: boolean;
   /** True when the player is committed to a cleave (cannot cancel into sheath). */
   committed?: boolean;
+  /** True when the Jump Jet implant is equipped, upgrading Dash Slash into Boost Slash. */
+  boost?: boolean;
 }
 
 export type SheathEvent =
@@ -87,6 +91,8 @@ export class KatanaSheath {
   bloody = false;
   /** True if the current `sheathing` animation immediately followed a `flicking` blood shake. */
   sheathFromFlick = false;
+  /** True while the active `dashSlashing` motion is a Jump-Jet Boost Slash. */
+  dashIsBoost = false;
 
   private dashBufferedAt = -Infinity;
   private clickBufferedAt = -Infinity;
@@ -101,6 +107,7 @@ export class KatanaSheath {
     this.timer = 0;
     this.idleCleanTime = 0;
     this.sheathFromFlick = false;
+    this.dashIsBoost = false;
     this.dashBufferedAt = -Infinity;
     this.clickBufferedAt = -Infinity;
     this.canUpgradeDrawToDash = false;
@@ -169,7 +176,7 @@ export class KatanaSheath {
       case 'sheathed': {
         this.timer += dt;
         if (withinDashWindow && (clickPressed || dashPressed)) {
-          this.enterDashSlash(out);
+          this.enterDashSlash(out, input.boost === true);
         } else if (clickPressed) {
           this.enterDrawSlash(out);
         }
@@ -177,9 +184,9 @@ export class KatanaSheath {
       }
 
       case 'drawing': {
-        // Click-then-Shift within 0.15 s upgrades the nascent draw slash into a Dash Slash.
+        // Click-then-Shift within 0.15 s upgrades the nascent draw slash into a Dash Slash (or Boost Slash).
         if (this.canUpgradeDrawToDash && dashPressed && withinDashWindow) {
-          this.enterDashSlash(out);
+          this.enterDashSlash(out, input.boost === true);
           break;
         }
         this.timer += dt;
@@ -199,10 +206,12 @@ export class KatanaSheath {
 
       case 'dashSlashing': {
         this.timer += dt;
-        if (this.timer >= DASH_SLASH_DURATION) {
+        const duration = this.dashIsBoost ? BOOST_SLASH_DURATION : DASH_SLASH_DURATION;
+        if (this.timer >= duration) {
           this.state = 'drawn';
           this.timer = 0;
           this.idleCleanTime = 0;
+          this.dashIsBoost = false;
         }
         break;
       }
@@ -257,7 +266,7 @@ export class KatanaSheath {
 
       case 'sheathing': {
         if (withinDashWindow && (clickPressed || dashPressed)) {
-          this.enterDashSlash(out);
+          this.enterDashSlash(out, input.boost === true);
           break;
         }
         if (clickPressed) {
@@ -290,16 +299,18 @@ export class KatanaSheath {
     this.state = 'drawing';
     this.timer = 0;
     this.idleCleanTime = 0;
+    this.dashIsBoost = false;
     this.impactFired = false;
     this.canUpgradeDrawToDash = true;
     this.cueMask = 0;
     out.push('startDrawSlash');
   }
 
-  private enterDashSlash(out: SheathEvent[]): void {
+  private enterDashSlash(out: SheathEvent[], boost: boolean): void {
     this.state = 'dashSlashing';
     this.timer = 0;
     this.idleCleanTime = 0;
+    this.dashIsBoost = boost;
     this.canUpgradeDrawToDash = false;
     this.dashBufferedAt = -Infinity;
     this.clickBufferedAt = -Infinity;
