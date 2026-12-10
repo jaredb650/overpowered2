@@ -110,6 +110,14 @@ punt and deflect impact; 2026-12-10, the owner's `metal_ball_bounce_off_cocnrete
 and `grenadePuntedOrDeflectedEtc.mp3`) in `public/audio/sfx` are owner-supplied sounds, folded to mono, normalised to ~-1 dBFS peak
 with only pure dead-air lead/tail silence removed, and encoded to 44.1 kHz MP3 at 160 kbit/s. Nothing in them is third-party material.
 
+The parkour foley sound set (2026-12-10) in `public/audio/sfx/parkour` (`wall_climb_1.mp3`, `wall_climb_2.mp3`, `wall_climb_3.mp3`,
+`wall_cling_loop.mp3`, `ledge_grab.mp3`, `ledge_shimmy_1.mp3`, `ledge_shimmy_2.mp3`, `ledge_shimmy_3.mp3`, `ledge_peek.mp3`,
+`ledge_release.mp3`, `ledge_leap.mp3`, `pipe_grab.mp3`, `pipe_climb_1.mp3`, `pipe_climb_2.mp3`, `pipe_climb_3.mp3`,
+`pipe_slide_loop.mp3`, `pipe_slide_stop.mp3`, `pipe_kickoff.mp3`, `springboard.mp3`, `drop_dive.mp3`, `drop_blade.mp3`,
+`drop_slam.mp3`) was generated via ElevenLabs Sound Generation under the owner's account, curated by Earshot scoring and direct
+audition, trimmed (or equal-power crossfaded into seamless 1.8 s loops for `wall_cling_loop.mp3` and `pipe_slide_loop.mp3`), folded
+to mono, peak-normalized, and encoded to 44.1 kHz MP3 at 160 kbit/s. Nothing in them is third-party material.
+
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,
 `wound_minor_2.mp3`, `wound_minor_3.mp3`, `wound_crippling_1.mp3`, `wound_crippling_2.mp3`, `wound_crippling_3.mp3`,

@@ -2436,7 +2436,9 @@ export class Player implements PlayerSystem {
     const along = this.wishX * n.z - this.wishZ * n.x;
     const away = this.wishX * n.x + this.wishZ * n.z;
     const jump = this.modifiers.jump;
+    let ledge: 'up' | 'side' | 'out' = 'out';
     if (this.pitch >= T.hangDynePitch && into > -0.3) {
+      ledge = 'up';
       this.dyneN.copy(n);
       this.dyneTop = this.hangTop;
       this.endHang(true);
@@ -2444,6 +2446,7 @@ export class Player implements PlayerSystem {
       this.v.set(n.x * T.hangDyneOut, T.hangDyneUp * jump, n.z * T.hangDyneOut);
       this.kickSide = 0;
     } else if (Math.abs(along) > 0.5) {
+      ledge = 'side';
       const sg = along > 0 ? 1 : -1;
       this.endHang(true);
       this.v.set(n.z * sg * T.hangLeapSide + n.x * T.hangLeapOut, T.hangLeapUp * jump, -n.x * sg * T.hangLeapSide + n.z * T.hangLeapOut);
@@ -2472,7 +2475,7 @@ export class Player implements PlayerSystem {
       this.v.set(dx * T.hangKickOut, T.hangKickUp * jump, dz * T.hangKickOut);
       this.kickSide = 0;
     }
-    this.ctx.events.emit('player:jumped', { double: false, wall: true });
+    this.ctx.events.emit('player:jumped', { double: false, wall: true, ledge });
     return 1;
   }
 
@@ -2822,7 +2825,7 @@ export class Player implements PlayerSystem {
     this.endPipe();
     this.v.set((dx / l) * T.pipeJumpSpeed, T.pipeJumpUp * this.modifiers.jump, (dz / l) * T.pipeJumpSpeed);
     this.kickSide = 0;
-    this.ctx.events.emit('player:jumped', { double: false, wall: true });
+    this.ctx.events.emit('player:jumped', { double: false, wall: true, pipe: true });
   }
 
   private endPipe(): void {

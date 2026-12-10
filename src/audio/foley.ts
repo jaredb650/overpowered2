@@ -79,6 +79,7 @@ export class PlayerFoley {
     this.heart = new Bed(audio, 'heartbeat_loop', 2, 1.2);
     ctx.events.on('player:slamstart', () => { this.slamming = true; });
     ctx.events.on('player:slam', () => { this.slamming = false; });
+    ctx.events.on('player:dropkill', () => { this.slamming = false; });
   }
 
   private silence(): void {
