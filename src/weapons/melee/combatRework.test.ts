@@ -39,6 +39,7 @@ import {
 } from './data';
 import { STAB_SINK } from './stabSink';
 import {
+  GROUND_SIDE_KICK,
   KICK,
   ROUNDHOUSE,
 } from './Kick';
@@ -730,11 +731,11 @@ describe('Katana Defense & Instinct (RMB): instant quick-parry check vs hold gua
 // C. Standing Grounded Kicks (F) — Instant Heavy Regression
 // =================================================================================================
 
-describe('Standing Grounded Kicks (F): instant Sparta kick and roundhouses on press', () => {
-  it('standing grounded F fires instant kick (Neutral/W), roundhouseL (A), and roundhouseR (D) immediately on press', () => {
+describe('Standing Grounded Kicks (F): instant Sparta kick, grounded side kick, and roundhouses on press', () => {
+  it('standing grounded F fires instant kick (Neutral), groundSideKick (W), roundhouseL (A), and roundhouseR (D) immediately on press', () => {
     const cases: [undefined | 'forward' | 'left' | 'right', KickMove, number][] = [
       [undefined, 'kick', KICK.duration],
-      ['forward', 'kick', KICK.duration],
+      ['forward', 'groundSideKick', GROUND_SIDE_KICK.duration],
       ['left', 'roundhouseL', ROUNDHOUSE.duration],
       ['right', 'roundhouseR', ROUNDHOUSE.duration],
     ];
