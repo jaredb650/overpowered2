@@ -202,7 +202,11 @@ float op2Lobes(vec3 off, vec3 axis, vec3 at) {
 }
 #endif
 vec4 op2Tri(vec3 p, vec3 w) {
-  return texture2D(tDetail, p.zy) * w.x + texture2D(tDetail, p.xz) * w.y + texture2D(tDetail, p.xy) * w.z;
+  vec4 acc = vec4(0.0);
+  if (w.x > 0.01) acc += texture2D(tDetail, p.zy) * w.x;
+  if (w.y > 0.01) acc += texture2D(tDetail, p.xz) * w.y;
+  if (w.z > 0.01) acc += texture2D(tDetail, p.xy) * w.z;
+  return acc;
 }
 // Thin connected lines, from where noise crosses its middle value: the shape of mud drying out. That noise sits close
 // to its middle almost everywhere, so the band has to be narrow to come out as a line at all.
@@ -741,7 +745,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.
         float below = smoothstep(0.0, 0.05, -off.y) * runBlood;
-        float rivulet = texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5;
+        float rivulet = below > 0.001 ? texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5 : 0.0;
         float stainReach = (t1.w * OP2_STAIN_RADII + OP2_STAIN_MARGIN) * stainScale;
         stain = max(stain, smoothstep(1.0, 0.25, (op2RunWet(off, runBlood) + past * 2.0) / stainReach + (tear + tearBig) * 0.2 * (1.0 - below) - rivulet * 1.6 * below));
       }
@@ -764,10 +768,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edge = m;
           edgeAt = t0.xyz;
           edgeAxis = axis;
-          rimWidth = kind == OP2_GASH ? 0.007 : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
+          rimWidth = kind == OP2_GASH ? clamp(radius * 0.65, 0.011, 0.022) : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
           edgeGash = kind == OP2_GASH ? 1.0 : 0.0;
           edgeSear = kind == OP2_SEAR ? 1.0 : 0.0;
-          funnel = min(radius * 0.6, 0.022);
+          funnel = kind == OP2_GASH ? min(radius * 0.85, 0.030) : min(radius * 0.6, 0.022);
         }
       }
     }
@@ -810,18 +814,20 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float rim = 1.0 - smoothstep(0.0, rimWidth, edge);
     #ifdef OP2_KIT_HOLES
     vec3 kitAlb = sAlb;
-    float kitBare = sBare, kitWoundH = sWoundH;
+    float kitBare = sBare, kitWoundH = sWoundH, kitRough = sRough;
     #endif
     if (edge < 0.0) {
-      float inner = -edge / funnel;
+      float inner = clamp(-edge / max(funnel, 1e-4), 0.0, 1.0);
       float streak = macro.a * 0.5 + micro.a * 0.5;
-      sAlb = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), vec3(0.02, 0.0015, 0.002), pow(inner, 1.4));
+      vec3 meat = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), vec3(0.02, 0.0015, 0.002), pow(inner, 1.4));
+      vec3 gashMeat = mix(mix(vec3(0.44, 0.032, 0.028), vec3(0.18, 0.009, 0.011), smoothstep(0.32, 0.66, streak)), vec3(0.028, 0.0015, 0.002), pow(inner, 1.15));
+      sAlb = mix(meat, gashMeat, edgeGash);
       // Charred: the crust's wall, cooked meat in its splits, black deep in.
       sAlb = mix(sAlb, mix(mix(vec3(0.04, 0.022, 0.014), vec3(0.012, 0.009, 0.008), smoothstep(0.35, 0.65, streak)), vec3(0.004), pow(inner, 1.4)), max(wCooked, edgeSear));
-      sRough = mix(0.34, 0.85, max(wCooked, edgeSear));
+      sRough = mix(mix(0.34, 0.18, edgeGash), 0.85, max(wCooked, edgeSear));
       sMetal = 0.0;
-      sWoundH -= rimWidth * 0.5 + inner * funnel * 0.45;
-      sBare = max(sBare, (1.0 - inner * 0.6) * 0.65 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - max(wCooked, edgeSear)));
+      sWoundH -= rimWidth * mix(0.5, 0.85, edgeGash) + inner * funnel * mix(0.45, 0.72, edgeGash);
+      sBare = max(sBare, (1.0 - inner * 0.55) * mix(0.65, 0.9, edgeGash) * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - max(wCooked, edgeSear)));
       sCoal = max(sCoal, max(wCooked, edgeSear));
       if (edgeSear > 0.5) {
         sGlow += vec3(2.4, 0.65, 0.12) * (1.0 - inner * 0.65);
@@ -829,17 +835,18 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     } else if (ring > 0.0) {
       // Bruised, then torn.
       float cookedRim = max(wCooked, edgeSear);
-      sAlb = mix(sAlb, mix(vec3(0.035, 0.004, 0.008), vec3(0.014, 0.01, 0.009), edgeSear), ring * 0.8);
+      vec3 ringTint = mix(mix(vec3(0.035, 0.004, 0.008), vec3(0.014, 0.01, 0.009), edgeSear), vec3(0.14, 0.005, 0.006), edgeGash * (1.0 - cookedRim));
+      sAlb = mix(sAlb, ringTint, ring * mix(0.8, 0.9, edgeGash));
       vec3 raw = mix(vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
       // Charred: the crust broken back to dark cooked meat, not raw.
       raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), cookedRim);
-      // A blade's cut (a gash): its lips are skin pulled apart, pale and a little raised, not torn and sunk.
-      raw = mix(raw, mix(vec3(0.36, 0.17, 0.14), vec3(0.2, 0.03, 0.025), smoothstep(0.55, 1.0, rim)), edgeGash * (1.0 - cookedRim));
+      // A blade's cut (a gash): parted wet crimson-stained lips with a bright raised skin edge.
+      raw = mix(raw, mix(vec3(0.42, 0.14, 0.11), vec3(0.26, 0.018, 0.018), smoothstep(0.42, 0.95, rim)), edgeGash * (1.0 - cookedRim));
       sAlb = mix(sAlb, raw, rim);
-      sRough = mix(sRough, mix(0.26, 0.8, cookedRim), ring);
+      sRough = mix(sRough, mix(mix(0.26, 0.19, edgeGash), 0.8, cookedRim), ring);
       sMetal *= 1.0 - rim;
-      sWoundH -= rim * rim * rimWidth * mix(0.7, -0.5, edgeGash);
-      sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - cookedRim));
+      sWoundH -= rim * rim * rimWidth * mix(0.7, -0.75, edgeGash);
+      sBare = max(sBare, rim * mix(0.45, 0.72, edgeGash) * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - cookedRim));
       sCoal = max(sCoal, ring * edgeSear);
       if (edgeSear > 0.5) {
         sGlow += vec3(2.2, 0.58, 0.1) * (rim * rim * 1.15 + ring * 0.18);
@@ -847,42 +854,92 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     }
     #ifdef OP2_KIT_HOLES
     if (kit > 0.5 && ring > 0.0 && edgeSear < 0.5) {
-      // A round through kit is not raw meat at the edge (docs/notes/wounds.md, "Armour hit marks"). Spokes round the hole,
-      // by the angle about the round's line, so they run outward whatever the hole's size: spoke picks each one's look.
-      vec3 out_ = vBind - edgeAt;
-      vec3 side = normalize(cross(edgeAxis, abs(edgeAxis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-      float turn = atan(dot(out_, cross(edgeAxis, side)), dot(out_, side)) * 7.0;
-      float spoke = fract(sin(floor(turn) * 127.1 + 31.7) * 43758.5);
-      float spoke2 = fract(sin(floor(turn) * 311.7 + 7.3) * 24634.6);
-      float across = abs(fract(turn) - 0.5 - (spoke2 - 0.5) * 0.4);
-      vec3 hole = vec3(0.012, 0.007, 0.007);
-      if (vDetailW.y > 0.5) {
-        // Cloth tears: threads frayed out over the cut and into the hole, pale where the dye is broken, and a ring of grey
-        // where the round wiped through the weave.
-        float thread = step(0.35, spoke) * (1.0 - smoothstep(0.1, 0.22, across));
-        float reach = rimWidth * mix(0.4, 1.3, spoke2);
-        float fringe = thread * step(-reach, edge) * (1.0 - smoothstep(0.0, rimWidth * 1.4 * thread, edge));
-        vec3 fibre = kitAlb * 1.5 + vec3(0.05, 0.053, 0.06);
-        float wipe = (1.0 - smoothstep(rimWidth * 0.3, rimWidth * 2.2, edge)) * step(0.0, edge);
-        sAlb = edge < 0.0 ? hole : mix(kitAlb, kitAlb * 0.3 + vec3(0.012), wipe * 0.85);
-        sAlb = mix(sAlb, fibre, fringe * 0.85);
-        sRough = 0.92;
-        sMetal = 0.0;
-        sBare = kitBare;
-        sWoundH = kitWoundH - (1.0 - fringe) * step(edge, 0.0) * rimWidth * 0.4 + fringe * 0.0006;
+      if (edgeGash > 0.5) {
+        // A blade slash across kit follows the cut line itself (not radial bullet petals).
+        if (vDetailW.y > 0.5) {
+          // Sliced uniform/cloth: keep the deep wet crimson flesh exposed inside the slit, framed by frayed pale threads
+          // right along the parted edge and dark wet blood soaking into the surrounding weave.
+          float frayNoise = micro.g * 0.65 + macro.a * 0.35;
+          float fray = step(0.42, frayNoise) * (1.0 - smoothstep(0.0, rimWidth * 0.72, abs(edge)));
+          vec3 fibre = kitAlb * 1.55 + vec3(0.06, 0.06, 0.065);
+          float bloodSoak = (1.0 - smoothstep(rimWidth * 0.12, rimWidth * 2.4, edge)) * step(0.0, edge) * (1.0 - wCooked);
+          if (edge < 0.0) {
+            // Expose the glossy sliced meat underneath, with occasional torn threads catching at the very edge.
+            sAlb = mix(sAlb, fibre, fray * 0.45 * (1.0 - smoothstep(0.0, rimWidth * 0.35, -edge)));
+          } else {
+            vec3 soaked = mix(kitAlb, vec3(0.11, 0.004, 0.005) * sDried, bloodSoak * 0.88);
+            sAlb = mix(soaked, fibre, fray * 0.8);
+            sRough = mix(0.9, mix(0.24, 0.6, sDry), bloodSoak * 0.8);
+            sMetal = 0.0;
+            sBare = max(kitBare, bloodSoak * 0.35 * (1.0 - sDry * 0.55));
+            sWoundH = kitWoundH + fray * 0.001 + bloodSoak * 0.0005;
+          }
+        } else {
+          // Slashed baked armour plate: a bright metallic gouge carved into painted steel with raised burred steel bevels,
+          // chipped primer along the slash, and parallel micro-scratches.
+          float inner = clamp(-edge / max(funnel, 1e-4), 0.0, 1.0);
+          float burr = (1.0 - smoothstep(0.0, rimWidth * 0.85, edge)) * step(0.0, edge);
+          float chipMask = smoothstep(0.32, 0.75, micro.g * 0.7 + macro.a * 0.5);
+          float chip = (1.0 - smoothstep(rimWidth * 0.5, rimWidth * 2.5, edge)) * step(0.0, edge) * chipMask;
+          float scrape = (1.0 - smoothstep(rimWidth * 0.9, rimWidth * 3.0, edge)) * step(0.0, edge) * smoothstep(0.55, 0.82, micro.a);
+          vec3 brightSteel = vec3(0.66, 0.7, 0.74) * (0.8 + 0.35 * micro.g);
+          vec3 darkGroove = vec3(0.05, 0.055, 0.065);
+          if (edge < 0.0) {
+            // Deep steel crease with gleaming sheared bevel walls.
+            sAlb = mix(brightSteel * 0.95, darkGroove, smoothstep(0.15, 0.85, inner));
+            sMetal = mix(0.95, 0.55, inner);
+            sRough = mix(0.22, 0.42, inner);
+            sBare = kitBare;
+            sWoundH = kitWoundH - rimWidth * 0.65 - inner * funnel * 0.55;
+          } else {
+            vec3 col = mix(kitAlb, vec3(0.065, 0.07, 0.078), chip * 0.9);
+            col = mix(col, brightSteel * 0.85, scrape * 0.75);
+            col = mix(col, brightSteel * 1.1, burr * (0.65 + 0.35 * micro.g));
+            sAlb = col;
+            sMetal = clamp(max(burr * 0.95, scrape * 0.75), 0.0, 1.0);
+            sRough = mix(mix(kitRough, 0.78, chip), 0.22, max(burr, scrape * 0.7));
+            sBare = kitBare;
+            sWoundH = kitWoundH + burr * 0.0014 - chip * 0.0004;
+          }
+        }
       } else {
-        // Painted plate punched through: a lip of bare bright steel at the hole, the paint chipped off round it to the
-        // dark primer in flakes, fewer further out.
-        // Torn petals: each tapers to a point along its spoke.
-        float petal = rimWidth * mix(0.25, 0.75, spoke2) * max(1.0 - across * 2.6 - micro.g * 0.3, 0.0);
-        float lip = (1.0 - smoothstep(petal * 0.7, petal, edge)) * step(0.0, edge) * step(0.3, spoke);
-        float chip = step(smoothstep(0.0, rimWidth * 2.8, edge), spoke2 * 0.8 + micro.g * 0.4) * step(0.0, edge) * ring;
-        sAlb = edge < 0.0 ? hole : mix(kitAlb, vec3(0.06, 0.065, 0.07), chip);
-        sAlb = mix(sAlb, vec3(0.42, 0.44, 0.47) * (0.75 + 0.4 * spoke), lip);
-        sMetal = lip;
-        sRough = mix(mix(sRough, 0.8, chip), 0.3, lip);
-        sBare = kitBare;
-        sWoundH = kitWoundH - step(edge, 0.0) * rimWidth * 0.5 + lip * 0.0008 - chip * 0.0003;
+        // A round through kit is not raw meat at the edge (docs/notes/wounds.md, "Armour hit marks"). Spokes round the hole,
+        // by the angle about the round's line, so they run outward whatever the hole's size: spoke picks each one's look.
+        vec3 out_ = vBind - edgeAt;
+        vec3 side = normalize(cross(edgeAxis, abs(edgeAxis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+        float turn = atan(dot(out_, cross(edgeAxis, side)), dot(out_, side)) * 7.0;
+        float spoke = fract(sin(floor(turn) * 127.1 + 31.7) * 43758.5);
+        float spoke2 = fract(sin(floor(turn) * 311.7 + 7.3) * 24634.6);
+        float across = abs(fract(turn) - 0.5 - (spoke2 - 0.5) * 0.4);
+        vec3 hole = vec3(0.012, 0.007, 0.007);
+        if (vDetailW.y > 0.5) {
+          // Cloth tears: threads frayed out over the cut and into the hole, pale where the dye is broken, and a ring of grey
+          // where the round wiped through the weave.
+          float thread = step(0.35, spoke) * (1.0 - smoothstep(0.1, 0.22, across));
+          float reach = rimWidth * mix(0.4, 1.3, spoke2);
+          float fringe = thread * step(-reach, edge) * (1.0 - smoothstep(0.0, rimWidth * 1.4 * thread, edge));
+          vec3 fibre = kitAlb * 1.5 + vec3(0.05, 0.053, 0.06);
+          float wipe = (1.0 - smoothstep(rimWidth * 0.3, rimWidth * 2.2, edge)) * step(0.0, edge);
+          sAlb = edge < 0.0 ? hole : mix(kitAlb, kitAlb * 0.3 + vec3(0.012), wipe * 0.85);
+          sAlb = mix(sAlb, fibre, fringe * 0.85);
+          sRough = 0.92;
+          sMetal = 0.0;
+          sBare = kitBare;
+          sWoundH = kitWoundH - (1.0 - fringe) * step(edge, 0.0) * rimWidth * 0.4 + fringe * 0.0006;
+        } else {
+          // Painted plate punched through: a lip of bare bright steel at the hole, the paint chipped off round it to the
+          // dark primer in flakes, fewer further out.
+          // Torn petals: each tapers to a point along its spoke.
+          float petal = rimWidth * mix(0.25, 0.75, spoke2) * max(1.0 - across * 2.6 - micro.g * 0.3, 0.0);
+          float lip = (1.0 - smoothstep(petal * 0.7, petal, edge)) * step(0.0, edge) * step(0.3, spoke);
+          float chip = step(smoothstep(0.0, rimWidth * 2.8, edge), spoke2 * 0.8 + micro.g * 0.4) * step(0.0, edge) * ring;
+          sAlb = edge < 0.0 ? hole : mix(kitAlb, vec3(0.06, 0.065, 0.07), chip);
+          sAlb = mix(sAlb, vec3(0.42, 0.44, 0.47) * (0.75 + 0.4 * spoke), lip);
+          sMetal = lip;
+          sRough = mix(mix(sRough, 0.8, chip), 0.3, lip);
+          sBare = kitBare;
+          sWoundH = kitWoundH - step(edge, 0.0) * rimWidth * 0.5 + lip * 0.0008 - chip * 0.0003;
+        }
       }
     }
     #endif

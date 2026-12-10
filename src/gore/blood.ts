@@ -687,12 +687,27 @@ export class BloodField {
         this.o.copy(point).addScaledVector(d.dir, 0.3);
         this.bigRay('fan', this.o, DOWN, 3, (t.hitFan + t.hitFanHeavy * spray.weight) * (0.85 + 0.3 * Math.random()) * t.amount, d.dir, t.hitFanDelay, true);
       }
+    } else if (!again && d.type === 'slash' && !d.vaporize) {
+      // Non-killing blade slashes still fling visible droplets onto nearby floors and walls along the cut line.
+      const count = Math.round(3 + 5 * s);
+      const speed = 5.5 + 3.5 * s;
+      this.spray(point, d.dir, count, speed, 0.36, 0.085);
+      if (DevFlags.hitBlood) {
+        const t = BloodTuning;
+        this.o.copy(point).addScaledVector(d.dir, 0.25);
+        this.bigRay('fan', this.o, DOWN, 3, (t.hitFan * 0.85 + t.hitFanHeavy * (0.35 + 0.45 * s)) * (0.85 + 0.3 * Math.random()) * t.amount, d.dir, t.hitFanDelay, true);
+      }
     }
     if (bone < 0) return;
     const target = char.bones[bone];
     // A bigger wound drips faster and for longer. Legacy stationary drips are skipped per-frame in `updateBleeders`
     // only while `SurfaceBloodField`/`PourField` is actively running pour streaks for this body.
-    if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root, dart);
+    if (target) {
+      const slash = d.type === 'slash' && !d.vaporize;
+      const duration = dart ? 3 + 3 * Math.random() : slash ? 5 + 10 * s + 3 * Math.random() : 4 + 10 * s + 3 * Math.random();
+      const every = dart ? 0.45 : slash ? 0.28 - 0.14 * s : 0.55 - 0.35 * s;
+      this.bleed(target, point, duration, every, char.root, dart);
+    }
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */

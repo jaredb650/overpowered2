@@ -29,7 +29,6 @@ import type { EnemyManager } from '../EnemyManager';
 import { FEAR } from '../outpost/morale';
 import type { Outpost } from '../outpost';
 import { pose, soldierOf, type Soldier } from '../outpost/soldier';
-import { CRACK_DROP, CRACK_TIP, CRACKED } from './armour';
 import { crawlOn } from './crawl';
 import { Injuries } from './injuries';
 import { bladeSoak } from '../../gore/bladeGash';
@@ -176,16 +175,10 @@ export class WoundSystem {
     return false;
   }
 
-  /** A plate took it. He felt it, and it shows on the plate. */
-  onPlate(e: Enemy, plate: Plate, d: DamageInfo, region: GoreRegion): void {
+  /** A plate took it. He felt it, and it shows on the plate (deformation & locational buckling run in DamageModel). */
+  onPlate(e: Enemy, _plate: Plate, d: DamageInfo, region: GoreRegion): void {
     const s = soldierOf(e);
     if (!s) return;
-    if (plate.hp > 0 && plate.hp < plate.spec.hp * e.maxHealth * CRACKED) {
-      // Still on him, hanging by what is left of the straps.
-      // A worn helmet sits at the bone's origin, so it tips from there.
-      plate.mesh.position.y = (plate.worn ? 0 : plate.spec.offset[1]) - CRACK_DROP;
-      plate.mesh.rotation.x = (plate.worn ? 0 : plate.spec.tilt?.[0] ?? 0) + CRACK_TIP;
-    }
     if (d.type === 'explosive') {
       // A plate stops metal. It does nothing about the pressure.
       if (d.amount / e.maxHealth >= T.concussionFrom) this.concuss(s, s.injuries);

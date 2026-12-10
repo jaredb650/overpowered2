@@ -973,6 +973,11 @@ export interface GoreSystem extends GameSystem {
    * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
    */
   queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
+  /**
+   * Registers live armour plates / worn helmets on `char` so they remain damageable, locational-deformable,
+   * and shootable/slashable off after death (`damageCorpse` and nearby blasts).
+   */
+  attachPlates?(char: CharacterInstance, plates: readonly CorpsePlate[]): void;
   /** Execution `faceDent` punch: knocks off headgear, swaps in the prebuilt caved-in face, pops left eyeball gib, returns dangling right eye mesh. */
   dentFace?(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null;
   /** Execution `headChop`: his head split down the middle into two soft halves (gore/headCanyon.ts). */
@@ -1000,6 +1005,29 @@ export interface SlicePlate {
   readonly bone: number;
   readonly burst: boolean;
   readonly onBurst?: (clone: THREE.Mesh) => void;
+}
+
+/**
+ * One live armour plate or worn helmet attached to a body via `GoreSystem.attachPlates` so it stays damageable,
+ * deformable, and shootable/slashable/blastable off on the corpse.
+ */
+export interface CorpsePlate {
+  /** Index matching `SurfaceImpact.part` (registered via `registerImpactPlate`). */
+  readonly part: number;
+  readonly bone: number;
+  readonly helmet: boolean;
+  readonly mesh: THREE.Mesh;
+  /** Live remaining plate HP (shared with the enemy's `Plate` so prior combat wear carries onto the corpse). */
+  readonly hp: number;
+  /** Projects a world-space hit onto this plate's local face when `SurfaceImpact` wasn't supplied by `rayKit`. */
+  contact?(worldPoint: THREE.Vector3, worldDir: THREE.Vector3, outLocalPoint: THREE.Vector3, outLocalNormal: THREE.Vector3): boolean;
+  /**
+   * Resolves a hit on this corpse plate: deforms vertices, deducts wear, and either buckles it or shoots/shatters it off.
+   * Returns `{ through, broken }`; when `broken` or `through > 0`, `damageCorpse` lets remaining damage reach flesh below.
+   */
+  hit(damage: DamageInfo, localPoint: THREE.Vector3, localNormal: THREE.Vector3): { through: number; broken: boolean };
+  /** Applies blast wear/deformation along `dir` at scaled `strength` (0..1+). Returns true if the blast blew the plate off. */
+  blast?(strength: number, dir: THREE.Vector3): boolean;
 }
 
 export interface HeldSliceTarget {

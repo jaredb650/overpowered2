@@ -275,10 +275,15 @@ export class Melee {
 
   private readonly struck: EnemyInstance[] = [];
   private readonly struckHeld: unknown[] = [];
+  private readonly struckCorpses: unknown[] = [];
   private readonly list: EnemyInstance[] = [];
   private hitCount = 0;
   private killCount = 0;
+  private armorHitCount = 0;
   private slicesLeft = 0;
+  private readonly corpseDmg: DamageInfo = {
+    amount: 0, type: 'slash', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'sword',
+  };
 
   /** Swing plane for the current attack, in world space. */
   private readonly planeNormal = new THREE.Vector3();
@@ -1097,7 +1102,8 @@ export class Melee {
     this.length = seconds;
     this.struck.length = 0;
     this.struckHeld.length = 0;
-    this.hitCount = this.killCount = 0;
+    this.struckCorpses.length = 0;
+    this.hitCount = this.killCount = this.armorHitCount = 0;
     this.fireBuffer = this.aimBuffer = 0;
     this.pulled = false;
     this.aimAt = null;
@@ -2155,6 +2161,7 @@ export class Melee {
     const row = WEAPONS[this.id];
     const n = this.hitCount;
     const k = this.killCount;
+    const a = this.armorHitCount;
     const source = this.special ? `${this.id}_${this.special}` : this.id;
     const damage = row.damage * swing.mult * this.meleeMult();
     const canMultiSlash = this.katana && !swing.thrust && this.special !== 'flurry' && this.special !== 'stab';
@@ -2164,6 +2171,7 @@ export class Melee {
       this.fillShape(swing, swing.reach);
       this.scan(damage, source);
     }
+    if (this.special !== 'flurry' && this.killCount === k) this.scanCorpses(damage, source);
     // Prevent the same killing swing from immediately re-cutting a body it just killed on remaining live frames.
     if (canMultiSlash && this.killCount > k && this.ctx.gore.queryHeldSlices) {
       const fresh = this.ctx.gore.queryHeldSlices(this.ctx.player.eye, this.ctx.player.forward, swing.reach + 2, -1) ?? [];
@@ -2188,12 +2196,65 @@ export class Melee {
       return;
     }
     const kills = this.killCount - k;
-    const extra = this.hitCount - n - 1;
+    const armorHits = this.armorHitCount - a;
+    const hitsNow = this.hitCount - n;
+    const extra = hitsNow - 1;
     const stop = (kills > 0 ? swing.killStop : swing.hitStop) + extra * STOP_PER_EXTRA;
     if (!flurry) this.combat.feel.stop(Math.min(stop, STOP_MAX), true);
     // Only on contact, and only once per swing: this restraint is what makes the heavy attacks land.
     if (n === 0) this.combat.feel.shake(swing.shake);
-    this.ctx.hud.hitMarker(kills > 0 ? 'kill' : 'body');
+    this.ctx.hud.hitMarker(kills > 0 ? 'kill' : armorHits >= hitsNow ? 'armor' : 'body');
+  }
+
+  /** Lets melee swings slash, scrape, dent, and tear armor plates off dead bodies on the ground. */
+  private scanCorpses(damage: number, source: string): void {
+    const c = this.ctx;
+    if (!c.gore.raycastCorpses || !c.gore.damageCorpse) return;
+    const swing = this.swing;
+    const row = WEAPONS[this.id];
+    const type: DamageType = swing.type ?? this.def.type;
+    const blunt = type === 'melee';
+    const eye = c.player.eye;
+    const fwd = c.player.forward;
+    const reach = swing.reach + 0.55;
+    const offsets = swing.thrust ? [0] : [0, 0.28, -0.28];
+    for (let i = 0; i < offsets.length; i++) {
+      const off = offsets[i]!;
+      const ray = this.vB.copy(fwd);
+      if (off !== 0) ray.addScaledVector(this.sweepDir, off).normalize();
+      const hit = c.gore.raycastCorpses(eye, ray, reach, true);
+      if (!hit || this.struckCorpses.includes(hit.handle)) continue;
+      if (this.blocked(eye, hit.point, 0.15)) continue;
+      this.struckCorpses.push(hit.handle);
+      const dmg = this.corpseDmg;
+      dmg.amount = damage;
+      dmg.type = type;
+      dmg.point.copy(hit.point);
+      dmg.dir.copy(this.sweepDir).multiplyScalar(0.7).add(ray).normalize();
+      dmg.force = swing.force ?? row.force;
+      dmg.source = source;
+      dmg.region = hit.region;
+      dmg.bone = hit.bone;
+      dmg.surface = hit.surface;
+      dmg.severMult = blunt ? 0 : this.modifiers.alwaysSever ? 1000 : row.canSever ? (swing.sever ?? row.severMult) : 0;
+      dmg.vaporize = this.energy || undefined;
+      dmg.slicePlaneNormal = type === 'slash' && !swing.thrust ? this.planeNormal : undefined;
+      dmg.armour = row.armour;
+      dmg.pierces = swing.thrust && this.greatBlade ? true : undefined;
+      dmg.armorPiercing = dmg.pierces;
+      dmg.from = eye;
+      const hitArmor = hit.surface !== undefined && hit.surface.part !== -1;
+      c.gore.damageCorpse(hit, dmg);
+      this.meet(hitArmor ? 'hard' : 'flesh');
+      if (type === 'slash' && !this.energy && !hitArmor) {
+        this.stainActiveSlashes(hit.point);
+        if (this.katana) this.sheath.markBloody(false);
+      }
+      if (hitArmor) {
+        c.fx.sparks(hit.point, this.sweepDir, this.def.sparks + 6, 0xfff2cc);
+        c.audio.play(this.def.armourSound, { position: hit.point, pitchJitter: 0.08 });
+      }
+    }
   }
 
   /** Local follow-up katana slashes against held pre-spray sliced bodies (no combat.strike, zero co-op wire traffic). */
@@ -2360,7 +2421,7 @@ export class Melee {
         for (let i = 0; i < SIDE_BLOW.length && !hit; i++) {
           const side = this.vA.copy(near).addScaledVector(right, across * SIDE_BLOW[i]!).sub(eye);
           const reach = side.length();
-          if (reach > 1e-3) hit = c.gore.raycastCharacter(e.char, eye, side.divideScalar(reach), reach + 1.5);
+          if (reach > 1e-3) hit = c.gore.raycastCharacter(e.char, eye, side.divideScalar(reach), reach + 1.5, true);
         }
       }
     }
@@ -2371,18 +2432,20 @@ export class Melee {
       hit = this.flurryAim(e);
       flurryHit = hit !== null;
     }
-    hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5);
+    hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5, true);
     // The katana/claymore thrust goes down the crosshair: where the ray to the swing's contact missed him (it can pass beside a
     // narrow waist), the crosshair's own line finds what the blade went into (the stab's hole needs its bone, gore/stabHole.ts).
     if (!hit && swing.thrust && this.greatBlade) {
-      hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+      hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5, true);
       crosshairHit = hit !== null;
     }
     let region: GoreRegion | undefined = hit?.region;
     let bone = hit?.bone;
     const bladeThrust = swing.thrust === true && this.greatBlade;
-    // The cleave goes through the man, not the arm in its way. Blade thrusts preserve head/neck vitals for carotid impales.
-    if (!hit || (region === 'head' && !d.heads && !bladeThrust) || this.special === 'cleave') {
+    const hitHelmetPlate = hit?.surface !== undefined && hit.surface.part >= 0 && region === 'head';
+    // The cleave goes through the man, not the arm in its way. Blade thrusts preserve head/neck vitals for carotid impales,
+    // and direct strikes on a helmet plate stay on the head so the helmet scrapes, dents, and pops off.
+    if (!hit || (region === 'head' && !d.heads && !bladeThrust && !hitHelmetPlate) || this.special === 'cleave') {
       region = 'chest';
       bone = undefined;
     }
@@ -2430,12 +2493,14 @@ export class Melee {
       if (flurryHit) pairHit = stabArmCrossing(e.char, eye, this.flD, this.flHit.distance, this.flPair);
       else if (this.special === 'stab' && isArmStabBone(bone)) pairHit = stabTrunkBehind(e.char, point, push, STAB_THROUGH_REACH, this.flPair);
     }
-    const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
+    const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o, hit?.surface);
     this.hitCount++;
     if (this.greatBlade) this.contactShake(toldKill(res));
 
     if (res.blocked) {
-      c.fx.sparks(point, this.vD, d.sparks + 8, 0xfff2cc);
+      this.armorHitCount++;
+      c.fx.sparks(point, this.vD, d.sparks + 10, 0xfff2cc);
+      c.fx.sparks(point, this.sweepDir, d.sparks + 6, 0xffd27d);
       c.audio.play(d.armourSound, { position: point, pitchJitter: 0.08 });
       this.meet('hard');
       if (this.greatBlade) this.show.sound(d.armourSound);
@@ -2529,10 +2594,11 @@ export class Melee {
             c.fx.bloodJet(point, this.vD.copy(dir).negate(), res.killed ? 1.3 : 0.85);
           }
         } else {
-          c.fx.bloodHit(point, push, res.killed ? (this.claymore ? 2.1 : 1.6) : (this.claymore ? 1.35 : 1.1));
+          c.fx.bloodHit(point, push, res.killed ? (this.claymore ? 2.1 : 1.65) : (this.claymore ? 1.65 : 1.45));
           if (res.killed && d.slices) c.fx.bloodJet(point, push, this.claymore ? 1.35 : 1);
-          // Blood thrown along the cut, the way the blade was going: across for a slash, on through for a thrust.
-          c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? (this.claymore ? 1.45 : 1.1) : (this.claymore ? 0.85 : 0.7));
+          // Immediate crimson puff + directional arc spray on frame 0 so non-killing katana light slashes feel responsive.
+          c.fx.bloodPuff?.(point, this.sweepDir, res.killed ? 0.75 : 0.55, this.claymore ? 1.15 : 0.95, 'bullet');
+          c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? (this.claymore ? 1.55 : 1.25) : (this.claymore ? 1.25 : 1.1));
         }
       }
       // Run through: the point comes out of his back.
@@ -2861,7 +2927,8 @@ export class Melee {
     this.special = null;
     this.struck.length = 0;
     this.struckHeld.length = 0;
-    this.hitCount = this.killCount = 0;
+    this.struckCorpses.length = 0;
+    this.hitCount = this.killCount = this.armorHitCount = 0;
     this.touched = false;
     this.touchedBlood = false;
     this.activeSlashCount = 0;

@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
-import { CG, type CharacterInstance, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
+import { CG, type CharacterInstance, type CorpsePlate, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
 import { mayAim, StandTuning } from '../gore/stand';
@@ -15,7 +15,7 @@ import { chance, clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
 import { SPOIL } from './reactions';
-import { PlateDebris, plateGeometry, plateMaterial, type Plate, type PlateSpec } from './armor';
+import { bucklePlate, deformPlateLocal, isHelmetPlate, plateContact, PlateDebris, plateGeometry, plateMaterial, resetPlateDeform, type Plate, type PlateSpec } from './armor';
 import { shout } from './attacks';
 import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour } from './brain';
 import { fearsFire } from './behaviours';
@@ -25,7 +25,7 @@ import { archetypeById } from '../characters/archetypes';
 import { ENEMIES, waveScale, type Footfall } from './data';
 import { TALLOW_IDS } from './rules';
 import { LIMB_SIZE, limbPoolSize } from './limbPools';
-import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
+import { armourHit, classOf, DamageModel, PILEDRIVER_SHRED, plateShatterChance, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
 import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
@@ -50,7 +50,8 @@ import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
 import { MAX_ALIVE, standing } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
-import { registerImpactPlate } from '../gore/surface';
+import { markPlateMesh, registerImpactPlate } from '../gore/surface';
+import { clearDecalAnchor } from '../render/Decals';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -76,6 +77,21 @@ function reportOnce(error: unknown, stage: string): void {
 const byDistance = (a: EnemyRayHit, b: EnemyRayHit) => a.distance - b.distance;
 const _gridScratch: Enemy[] = [];
 const _trampleScratch: Enemy[] = [];
+const _corpsePlatePos = new THREE.Vector3();
+const _corpsePlateDir = new THREE.Vector3();
+const _corpsePlateLocalPt = new THREE.Vector3();
+const _corpsePlateLocalN = new THREE.Vector3();
+const _corpsePlateWear = { wear: 0, through: 0 };
+const _corpsePlateOut = { through: 0, broken: false };
+const _corpseBlastDmg: Pick<DamageInfo, 'amount' | 'type' | 'source' | 'dir' | 'force'> = {
+  amount: 60,
+  type: 'explosive',
+  source: 'blast',
+  dir: new THREE.Vector3(0, 0, 1),
+  force: 100,
+};
+let _corpseVolleyFrame = -1;
+const _corpseVolley = new Map<Plate, number>();
 
 /** The Crucible's helmeted types: the dangerous ones, so the armour says what to aim at. Troopers stay bare. */
 const CRUCIBLE_HELMETS: ReadonlySet<EnemyId> = new Set<EnemyId>(['gunner', 'rocketeer']);
@@ -568,6 +584,8 @@ export class EnemyManager implements EnemySystem {
       if (bloodied) mesh.material = plateMaterial(this.ctx);
       const worn = mesh.material !== plateMaterial(this.ctx);
       this.debris.release(mesh);
+      resetPlateDeform(mesh);
+      clearDecalAnchor(mesh);
       e.char.bones[spec.bone]!.add(mesh);
       if (worn) {
         // Where the head socket mounts it, at the body's scale, as `fitProps` first put it.
@@ -589,6 +607,114 @@ export class EnemyManager implements EnemySystem {
     e.armor = total;
     // An Elite wears his own carrier, helmet and heavy plates there, not slabs (outpost/elite/dress.ts).
     bindElitePlates(e);
+    this.attachCorpsePlates(e);
+  }
+
+  /**
+   * Registers this enemy's live plates with GoreSystem so they stay damageable, locational-deformable,
+   * and shootable/slashable/blastable off after death, carrying over any wear taken while alive.
+   */
+  private attachCorpsePlates(e: Enemy): void {
+    const attach = this.ctx.gore?.attachPlates;
+    if (!attach) return;
+    if (e.plates.length === 0) {
+      attach.call(this.ctx.gore, e.char, []);
+      return;
+    }
+    const ctx = this.ctx;
+    const debris = this.debris;
+    const char = e.char;
+    const adapters: CorpsePlate[] = e.plates.map((plate, idx): CorpsePlate => {
+      const initialMax = Math.max(plate.hp, 1);
+      return {
+        part: idx,
+        get bone() { return plate.spec.bone; },
+        get helmet() { return isHelmetPlate(plate.spec); },
+        get mesh() { return plate.mesh; },
+        get hp() { return plate.hp; },
+        contact(worldPoint, worldDir, outLocalPoint, outLocalNormal) {
+          if (plate.hp <= 0 || !plate.mesh.visible) return false;
+          plateContact(plate, worldPoint, worldDir, outLocalPoint, outLocalNormal);
+          return true;
+        },
+        hit(d, localPoint, localNormal) {
+          if (plate.hp <= 0 || !plate.mesh.visible) {
+            _corpsePlateOut.through = d.amount;
+            _corpsePlateOut.broken = false;
+            return _corpsePlateOut;
+          }
+          deformPlateLocal(plate.mesh, localPoint, localNormal, d);
+          const maxHp = Math.max(initialMax, plate.hp);
+          const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
+          let wear: number;
+          let through: number;
+          if (d.pierces) {
+            wear = plate.hp;
+            through = d.amount;
+          } else if (d.type === 'explosive') {
+            const absorbed = Math.min(plate.hp / shred, d.amount);
+            wear = absorbed * shred;
+            through = (d.amount - absorbed) * 0.5;
+          } else {
+            let cls = d.armour ?? classOf(d.source, d.amount);
+            if (d.type === 'pellet') {
+              const frame = ctx.time.frame ?? ctx.time.elapsed;
+              if (_corpseVolleyFrame !== frame) {
+                _corpseVolleyFrame = frame;
+                _corpseVolley.clear();
+              }
+              const hits = (_corpseVolley.get(plate) ?? 0) + 1;
+              _corpseVolley.set(plate, hits);
+              cls = hits >= 2 ? 'medium' : 'light';
+            }
+            armourHit(cls, plate.hp, d.amount, d.amount, shred, d.load, _corpsePlateWear);
+            wear = _corpsePlateWear.wear;
+            through = _corpsePlateWear.through;
+          }
+          plate.hp -= wear;
+          const broken = plate.hp <= 0;
+          if (broken) {
+            const overkill = Math.max(0, -plate.hp);
+            plate.hp = 0;
+            const shatterChance = plateShatterChance(d, maxHp, overkill);
+            plate.mesh.getWorldPosition(_corpsePlatePos);
+            _corpsePlateDir.copy(d.dir).negate();
+            debris.launch(plate, _corpsePlateDir, shatterChance);
+            ctx.fx.sparks(_corpsePlatePos, _corpsePlateDir, 18, 0xffe0a0);
+            ctx.fx.ring(_corpsePlatePos, _corpsePlateDir, 0xffd0a0, 1.1);
+            ctx.audio.play('armor_plate_off', { position: _corpsePlatePos, pitchJitter: 0.08 });
+            through = Math.max(through, overkill > 0 ? overkill : d.amount * 0.35);
+          } else {
+            bucklePlate(plate, maxHp, localPoint);
+          }
+          _corpsePlateOut.through = through;
+          _corpsePlateOut.broken = broken;
+          return _corpsePlateOut;
+        },
+        blast(strength, dir) {
+          if (plate.hp <= 0 || !plate.mesh.visible || strength <= 0.1) return false;
+          const maxHp = Math.max(initialMax, plate.hp);
+          plate.mesh.getWorldPosition(_corpsePlatePos);
+          _corpsePlateDir.copy(dir).negate();
+          plateContact(plate, _corpsePlatePos, _corpsePlateDir, _corpsePlateLocalPt, _corpsePlateLocalN);
+          _corpseBlastDmg.amount = Math.max(25, strength * 80);
+          _corpseBlastDmg.dir.copy(dir);
+          markPlateMesh(ctx.render?.decals, plate.mesh, char.bones[0] ?? plate.mesh, _corpsePlateLocalPt, _corpsePlateLocalN, _corpseBlastDmg);
+          deformPlateLocal(plate.mesh, _corpsePlateLocalPt, _corpsePlateLocalN, _corpseBlastDmg);
+          plate.hp -= maxHp * strength * 0.85;
+          if (plate.hp <= 0) {
+            plate.hp = 0;
+            debris.launch(plate, dir, 0.92);
+            ctx.fx.sparks(_corpsePlatePos, dir, 14, 0xffe0a0);
+            ctx.audio.play('armor_plate_off', { position: _corpsePlatePos, pitchJitter: 0.1 });
+            return true;
+          }
+          bucklePlate(plate, maxHp, _corpsePlateLocalPt);
+          return false;
+        },
+      };
+    });
+    attach.call(this.ctx.gore, e.char, adapters);
   }
 
   /** The animator finds the plants; this adds what the ground does about them. A pooled body keeps its hook. */

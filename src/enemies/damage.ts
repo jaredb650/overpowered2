@@ -32,7 +32,7 @@ import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRou
 import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
 import { isClaymoreSource, isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
-import { markKitImpact } from '../gore/surface';
+import { markKitImpact, markPlateMesh } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
@@ -51,7 +51,7 @@ import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
-import { attachPinnedShield, DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
+import { attachPinnedShield, bucklePlate, DEFAULT_SHATTER_CHANCE, deformPlateLocal, isHelmetPlate, plateContact, type Plate } from './armor';
 import { resolveShieldHit, shieldBlocksAngleAndRegion, SHIELD_TUNING } from './shieldRules';
 import { bodyTypeOf, ELITE_SHIELD, ELITE_SPOIL, isEliteId } from './outpost/elite/plan';
 import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon';
@@ -503,6 +503,8 @@ export function classOf(source: string, round: number): ArmourClass {
 }
 
 const _armourResult = { wear: 0, through: 0 };
+const _plateLocalPt = new THREE.Vector3();
+const _plateLocalN = new THREE.Vector3();
 
 /**
  * One round on one plate. `round` is the round's own damage, `amount` what it would do where it struck. Light is stopped
@@ -1057,6 +1059,20 @@ export class DamageModel {
     // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
     if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     if (plate) {
+      const plateIndex = e.plates.indexOf(plate);
+      let localPt: THREE.Vector3;
+      let localN: THREE.Vector3;
+      if (d.surface && d.surface.part === plateIndex) {
+        localPt = d.surface.point;
+        localN = d.surface.normal;
+      } else {
+        plateContact(plate, d.point, d.dir, _plateLocalPt, _plateLocalN);
+        localPt = _plateLocalPt;
+        localN = _plateLocalN;
+        // Katana swings, blasts, and capsule hits without a rayKit surface still leave directional scrapes/scorch/dents on the plate.
+        markPlateMesh(this.w.ctx.render?.decals, plate.mesh, e.char.bones[0] ?? plate.mesh, localPt, localN, d);
+      }
+      deformPlateLocal(plate.mesh, localPt, localN, d);
       const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
       // What the plate loses, and what of the round gets past it.
       let wear: number;
@@ -1083,11 +1099,12 @@ export class DamageModel {
       plate.hp -= wear;
       const broken = told ? told.broke : plate.hp <= 0;
       if (broken) this.shootOff(e, plate, d);
+      else bucklePlate(plate, plate.spec.hp * e.maxHealth, localPt);
       if (body && facts) wounds!.onPlate(e, plate, d, region);
       res.armour = broken ? 'broken' : through <= 0 ? 'stopped' : 'through';
       // Chatter tells a helmet from a chest plate (squad chatter 2, part A): the same hit rings his bell.
       if (isHelmetPlate(plate.spec)) res.helmet = true;
-      found.plate = e.plates.indexOf(plate);
+      found.plate = plateIndex;
       found.broke = broken;
       found.armour = res.armour;
       if (through <= 0) {

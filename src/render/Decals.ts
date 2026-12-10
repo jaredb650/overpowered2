@@ -155,7 +155,7 @@ declare module '../core/contracts' {
      * `point` and `normal` in the piece's own space and `size` in its units. It rides the piece wherever it goes, and is
      * gone when the piece is hidden or given to another body (`clearDecalAnchor`). `owner` is the body, for the caps.
      */
-    addArmourMark?(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark): void;
+    addArmourMark?(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark, along?: THREE.Vector3): void;
     /**
      * One big composition, `size` metres across (a `drag` is that long and two fifths as wide): the coverage a violent
      * event leaves at once, in one decal where dozens of small stains used to stand. `dir` turns it: a `fan` and a
@@ -530,7 +530,7 @@ export class Decals implements DecalSystem {
     _attachedMatrix.multiplyMatrices(object.matrixWorld, local).toArray(this.matrices, slot * 16);
   }
 
-  addArmourMark(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark): void {
+  addArmourMark(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark, along?: THREE.Vector3): void {
     const r = this.armourRing;
     const version = anchorVersion.get(object) ?? 0;
     anchorVersion.set(object, version);
@@ -546,8 +546,32 @@ export class Decals implements DecalSystem {
     if (anchor.slots.length >= ARMOUR_MARKS_PIECE) this.dropArmourSlot(anchor, 0);
     else this.capBody(owner);
     const slot = r.base + r.cursor;
-    // Upright, give or take, and mirrored only across: each mark is drawn lit from above (`decalAtlas.glsl.ts`, armourLight).
-    this.lay(r, CELL.armour + mark, Flag.Mark, point, normal, size, size, (Math.random() - 0.5) * 0.5, 0.5, Math.random() < 0.5 ? 1 : 0);
+    const isScrape = mark === ArmourMark.scrape;
+    let rot = (Math.random() - 0.5) * 0.5;
+    if (along && along.lengthSq() > 1e-8) {
+      const inv = 1 / Math.max(Math.hypot(normal.x, normal.y, normal.z), 1e-6);
+      const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
+      let tx: number, ty: number, tz: number;
+      if (Math.abs(ny) < 0.9) {
+        const l = 1 / Math.hypot(nz, nx);
+        tx = nz * l;
+        ty = 0;
+        tz = -nx * l;
+      } else {
+        const l = 1 / Math.hypot(ny, nz);
+        tx = 0;
+        ty = -nz * l;
+        tz = ny * l;
+      }
+      const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
+      const ax = along.x * tx + along.y * ty + along.z * tz;
+      const ay = along.x * bx + along.y * by + along.z * bz;
+      if (ax * ax + ay * ay > 1e-8) rot = Math.atan2(ay, ax);
+    }
+    const long = isScrape ? size * 1.75 : size;
+    const wide = isScrape ? size * 0.72 : size;
+    // Upright, give or take (or aligned with the blade for scrapes), and mirrored only across: each mark is lit from above.
+    this.lay(r, CELL.armour + mark, Flag.Mark, point, normal, long, wide, rot, 0.5, isScrape ? (Math.random() < 0.5 ? 2 : 0) : (Math.random() < 0.5 ? 1 : 0));
     const at = slot - r.base;
     this.armourOf[at] = anchor;
     this.armourAge[at] = ++this.armourCount;

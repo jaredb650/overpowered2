@@ -825,6 +825,16 @@ float armourHeight(vec2 p, uint seed, int v) {
     float dent = 1.0 - smoothstep(0.0, 0.18, r);
     return 0.5 - dent * dent * 0.2 + button * 0.07;
   }
+  if (v == 5) {
+    // A blade gouge running along +X: deep tapered V-channel with burred raised shoulders on either side.
+    float taper = clamp(1.0 - pow(abs(p.x) / 0.88, 2.2), 0.0, 1.0);
+    float bend = 0.045 * sin(p.x * 2.4 + 0.6);
+    float d = abs(p.y - bend);
+    float w = 0.095 * taper;
+    float groove = (1.0 - smoothstep(0.0, max(w, 0.005), d)) * taper;
+    float ridge = exp(-pow((d - w * 1.15) / 0.055, 2.0)) * taper;
+    return 0.5 - groove * groove * 0.44 + ridge * 0.13;
+  }
   return 0.5;
 }
 
@@ -971,6 +981,48 @@ void armourScorch(vec2 p, uint seed, inout Surf s) {
   s.extra = clamp(max(soot * soot * (3.0 - 2.0 * soot) * 0.95, max(pock, blister * 0.9 * soot)), 0.0, 1.0);
 }
 
+// A blade's slash across painted steel: a long sheared gouge along +X with gleaming bare-steel bevels, a dark deep center
+// crease, parallel fine scoring scratches, and paint chipped back to primer along both lips.
+void armourScrape(vec2 p, uint seed, float light, inout Surf s) {
+  float taper = clamp(1.0 - pow(abs(p.x) / 0.88, 2.2), 0.0, 1.0);
+  float bend = 0.045 * sin(p.x * 2.4 + 0.6);
+  float y = p.y - bend;
+  float wob = (fbm(vec2(p.x * 0.5 + 0.5, 0.35), ivec2(24, 1), 3, seed) - 0.5) * 0.03;
+  float d = abs(y + wob);
+  float w = 0.095 * taper;
+  float core = (1.0 - smoothstep(w * 0.14, w * 0.45, d)) * taper;
+  float bare = (1.0 - smoothstep(w * 0.85, w * 1.45, d)) * taper;
+  // Parallel fine score lines where the edge skipped across the paint.
+  float streaks = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec2 h = hash2(ivec2(i, 7), seed + 12u);
+    float sy = (float(i) - 1.0) * 0.13 + (h.x - 0.5) * 0.06;
+    float sLen = 0.72 + 0.18 * h.y;
+    float sTap = clamp(1.0 - pow(abs(p.x) / sLen, 2.0), 0.0, 1.0);
+    float sd = abs(y - sy - (h.y - 0.5) * 0.06 * p.x);
+    streaks = max(streaks, (1.0 - smoothstep(0.008, 0.022, sd)) * sTap * (0.55 + 0.45 * h.x));
+  }
+  float grain = fbm(vec2(p.x * 1.2 + 0.5, y * 14.0 + 0.5), ivec2(24, 6), 3, seed + 4u);
+  vec4 cells = armourCells(vec2(p.x * 0.5 + 0.5, p.y * 0.8 + 0.5), 18, seed + 8u);
+  float chipBand = (1.0 - smoothstep(w * 1.2, w * 2.9 + 0.07, d)) * taper;
+  float chip = step(cells.z, chipBand * 1.05 - 0.1) * (1.0 - bare);
+  float chipRim = chip * (1.0 - smoothstep(0.02, 0.09, cells.y - cells.x));
+  float scuff = (1.0 - smoothstep(w * 1.4, w * 3.8 + 0.1, d)) * taper * smoothstep(0.32, 0.75, grain) * (1.0 - bare) * (1.0 - chip);
+  vec3 steel = ARM_STEEL * 1.32 * (0.75 + 0.45 * grain);
+  vec3 grooveCol = mix(steel, vec3(0.045, 0.05, 0.058), core * 0.88);
+  vec3 col = mix(ARM_PRIMER, ARM_STEEL * 1.05, chipRim);
+  col = mix(col, vec3(0.45, 0.47, 0.5), scuff * 0.7);
+  col = mix(col, steel * 0.95, streaks * 0.85);
+  col = mix(col, grooveCol, bare);
+  col *= mix(1.0, light, max(max(bare, chip), streaks * 0.6));
+  s.albedo = col;
+  s.height = armourHeight(p, seed, 5) - streaks * 0.04 - chip * 0.02;
+  float shine = clamp(max(bare * (1.0 - core * 0.55), max(streaks * 0.85, chipRim * 0.9)), 0.0, 1.0);
+  s.metal = clamp(shine + scuff * 0.25, 0.0, 1.0);
+  s.rough = mix(mix(0.84, 0.55, scuff), mix(0.2, 0.34, grain), shine);
+  s.extra = clamp(max(max(bare, streaks * 0.92), max(chip * 0.95, scuff * 0.55)), 0.0, 1.0);
+}
+
 void armourMark(vec2 p, uint seed, int v, inout Surf s) {
   if (v == 4) {
     armourScorch(p, seed, s);
@@ -979,7 +1031,8 @@ void armourMark(vec2 p, uint seed, int v, inout Surf s) {
   float light = armourLight(p, seed, v, armourHeight(p, seed, v));
   if (v < 2) armourDent(p, seed, v, light, s);
   else if (v == 2) armourCrater(p, seed, light, s);
-  else armourLead(p, seed, light, s);
+  else if (v == 3) armourLead(p, seed, light, s);
+  else armourScrape(p, seed, light, s);
 }
 
 // Sword cut: narrow lens gouges with a torn rim, running along +X.
@@ -1092,8 +1145,8 @@ ${part === MARK_PART ? /* glsl */ `
   else if (cell < 34) slashMark(p, seed, s);
   else if (cell < 36) crackMark(p, seed, s);
   else if (cell < 38) sootMark(p, seed, cell - 36, s);
-  else if (cell < 43) armourMark(p, seed, cell - 38, s);
-  else if (cell < 45) greaseMark(p, seed, cell - 43, s);
+  else if (cell < 44) armourMark(p, seed, cell - 38, s);
+  else if (cell < 46) greaseMark(p, seed, cell - 44, s);
   else if (cell < 65) return s;
   else scorchMark(p, seed, cell - 65, s);
   float edge = max(abs(p.x), abs(p.y));

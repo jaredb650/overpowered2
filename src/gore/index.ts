@@ -10,7 +10,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
-  CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
+  CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
   type RadialBand, type SlicePlate, type SurfaceKind,
 } from '../core/contracts';
@@ -26,7 +26,7 @@ import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
 import { BodyFilter, CCD_ON, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE, throwShare } from './rag';
-import { markKitImpact, rayKit, raySkin } from './surface';
+import { markKitImpact, markPlateMesh, rayKit, raySkin } from './surface';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
@@ -432,6 +432,8 @@ class DeadBody {
   lastHitFrame = -1;
   frameHitForce = 0;
   frameHitCount = 0;
+  /** Live armour plates / worn helmets that remain damageable and shootable off after death. */
+  plates: readonly CorpsePlate[] = EMPTY_PLATES;
   constructor(readonly char: CharacterInstance, readonly info: RigInfo) {}
 }
 
@@ -456,6 +458,9 @@ class FarBody {
 const CHEST = 2;
 /** Most whole bodies `punt` reports in its `out`. */
 const PUNT_OUT_MAX = 8;
+const EMPTY_PLATES: readonly CorpsePlate[] = [];
+const _corpseLocalPt = new THREE.Vector3();
+const _corpseLocalN = new THREE.Vector3();
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
 const _flingV = new THREE.Vector3();
@@ -528,6 +533,7 @@ class LooseLimb {
   /** How dry its blood is drawn, as a body's. */
   dry = 0;
   readonly stakes: Stake[] = [];
+  plates: readonly CorpsePlate[] = EMPTY_PLATES;
   health = GoreTuning.limbBurstHealth;
   readonly lastPos = new THREE.Vector3();
   readonly skip = new Uint8Array(MAX_BONES);
@@ -668,6 +674,8 @@ export class Gore implements GoreSystem {
   private pendingSliceSpills: { at: number; run: () => void }[] = [];
   /** Live plates/helmets staged for the next `slice(char, ...)` call so crossed plates burst at parting and uncrossed ones stay on. */
   private readonly pendingSlicePlates = new Map<CharacterInstance, readonly SlicePlate[]>();
+  /** Live armour plates / helmets attached to characters so they stay damageable and shootable off on corpses. */
+  private readonly charPlates = new Map<CharacterInstance, readonly CorpsePlate[]>();
   /** Guts: loose strands from a gib, and strands hanging from opened bellies (rope.ts). */
   readonly ropes: RopeField;
   /** Arterial jets out of necks and stumps (spurt.ts). */
@@ -997,16 +1005,30 @@ export class Gore implements GoreSystem {
       if (b.sinking >= 0 || b.down) continue;
       const hips = b.char.bones[0]!.matrixWorld.elements;
       if (!rayNearSphere(ox, oy, oz, dx, dy, dz, hips[12]!, hips[13]!, hips[14]!, b.info.reach[0]!, best)) continue;
-      if (precise && DevFlags.preciseHits && b.char.mesh?.isSkinnedMesh) {
-        const hit = this.raycastCharacter(b.char, origin, dir, best, true);
-        if (!hit) continue;
-        best = hit.distance;
-        bestHandle = b;
-        bestBone = hit.bone;
-        out.point.copy(hit.point);
-        out.normal.copy(hit.normal);
-        out.surface = hit.surface;
-        continue;
+      if (precise && DevFlags.preciseHits) {
+        if (b.char.mesh?.isSkinnedMesh) {
+          const hit = this.raycastCharacter(b.char, origin, dir, best, true);
+          if (!hit) continue;
+          best = hit.distance;
+          bestHandle = b;
+          bestBone = hit.bone;
+          out.point.copy(hit.point);
+          out.normal.copy(hit.normal);
+          out.surface = hit.surface;
+          continue;
+        }
+        if (b.plates.length > 0) {
+          const hit = nextCapsuleHit();
+          if (rayKit(b.char.bones, b.info.rig, b.skip, origin, dir, best, hit)) {
+            best = hit.distance;
+            bestHandle = b;
+            bestBone = hit.bone;
+            out.point.copy(hit.point);
+            out.normal.copy(hit.normal);
+            out.surface = hit.surface;
+            continue;
+          }
+        }
       }
       if (rayBones(b.info, b.char.bones, b.skip, ox, oy, oz, dx, dy, dz, best)) {
         out.surface = undefined;
@@ -2182,6 +2204,7 @@ export class Gore implements GoreSystem {
     const body = new DeadBody(char, rigInfo(char.rig));
     body.freshAt = this.ctx.time.elapsed;
     body.bleedKind = char.severed.size > 0 ? 'sever' : (this.charBleed.get(char) ?? 'torso');
+    body.plates = this.charPlates.get(char) ?? EMPTY_PLATES;
     markSevered(body.info, char.severed, body.skip);
     this.owned.set(char, body);
     this.bodies.push(body);
@@ -3156,6 +3179,11 @@ export class Gore implements GoreSystem {
       muscles: MuscleTuning.enabled,
     });
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
+    const plates = this.charPlates.get(char);
+    if (plates && plates.length > 0) {
+      const carried = plates.filter(p => mask[p.bone] === 1 && p.hp > 0 && p.mesh.parent === piece.bones[p.bone]);
+      if (carried.length > 0) limb.plates = carried;
+    }
     limb.machine = isMachine(char);
     limb.material = ragdollMaterialOf(char.archetype);
     limb.sealed = dry;
@@ -3272,17 +3300,19 @@ export class Gore implements GoreSystem {
     if (!w.gashed) return false;
     const line = w.gashLine;
     const scale = char.rig.height / 1.85;
-    const heavy = line.half * 2 > 0.25 * scale || damage.amount >= 60;
+    const heavy = line.half * 2 > 0.22 * scale || damage.amount >= 55;
+    const mid = line.lipCount >> 1;
     _v.copy(damage.dir).negate();
     for (let i = 0; i < line.lipCount; i++) {
-      const middle = i === line.lipCount >> 1;
+      const distMid = Math.abs(i - mid);
+      const tier: BloodTier = heavy ? (distMid <= 1 ? 2 : 1) : (distMid === 0 ? 2 : 1);
       _ov.set(line.lips[i * 3]!, line.lips[i * 3 + 1]!, line.lips[i * 3 + 2]!);
       this.surfaceBlood.bleedWound(char, {
         bone: line.lipBones[i]!,
         point: _ov,
         normal: _v,
-        tier: heavy && middle ? 2 : 1,
-        duration: alive ? undefined : 10,
+        tier,
+        duration: alive ? undefined : 12,
         withSpurt: alive ? undefined : false,
         soak: GASH.soak,
         soakMost: GASH.soakMost,
@@ -4959,6 +4989,7 @@ export class Gore implements GoreSystem {
     this.stopStumpsFor(char.root);
     this.fire.forget(char);
     this.surfaceBlood.forget(char);
+    this.charPlates.delete(char);
     this.back.delete(char);
     const body = this.owned.get(char);
     if (body) this.dropBody(body);
@@ -5082,6 +5113,13 @@ export class Gore implements GoreSystem {
   queueSlicePlates(char: CharacterInstance, plates: readonly SlicePlate[]): void {
     if (plates.length > 0) this.pendingSlicePlates.set(char, plates);
     else this.pendingSlicePlates.delete(char);
+  }
+
+  attachPlates(char: CharacterInstance, plates: readonly CorpsePlate[]): void {
+    if (plates.length > 0) this.charPlates.set(char, plates);
+    else this.charPlates.delete(char);
+    const body = this.owned.get(char);
+    if (body) body.plates = plates.length > 0 ? plates : EMPTY_PLATES;
   }
 
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void {
@@ -5596,13 +5634,60 @@ export class Gore implements GoreSystem {
     // A loose organ: it bursts, and that is all of it.
     if (this.chunks.burstHit(target, damage.dir)) return;
     damage.surface = hit.surface;
-    if (hit.surface && hit.surface.part !== -1) {
-      if (target instanceof DeadBody || target instanceof LooseLimb) {
-        const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
+    if (target instanceof DeadBody || target instanceof LooseLimb) {
+      const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
+      let plate: CorpsePlate | undefined;
+      let localPt: THREE.Vector3 | undefined;
+      let localN: THREE.Vector3 | undefined;
+      if (hit.surface && hit.surface.part !== -1) {
+        const part = hit.surface.part;
+        for (let i = 0; i < target.plates.length; i++) {
+          const p = target.plates[i]!;
+          if (p.hp <= 0 || !p.mesh.visible) continue;
+          if (p.part === part || (part === -2 && p.helmet && p.bone === hit.bone)) {
+            plate = p;
+            localPt = hit.surface.point;
+            localN = hit.surface.normal;
+            break;
+          }
+        }
+      } else if (!hit.surface && target.plates.length > 0) {
+        for (let i = 0; i < target.plates.length; i++) {
+          const p = target.plates[i]!;
+          if (p.hp <= 0 || !p.mesh.visible || p.bone !== hit.bone) continue;
+          if (p.contact?.(hit.point, damage.dir, _corpseLocalPt, _corpseLocalN)) {
+            plate = p;
+            localPt = _corpseLocalPt;
+            localN = _corpseLocalN;
+            break;
+          }
+        }
+      }
+      if (plate && localPt && localN) {
+        if (hit.surface && hit.surface.part !== -1) {
+          markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface, damage);
+        } else {
+          markPlateMesh(this.ctx.render.decals, plate.mesh, bones[0] ?? plate.mesh, localPt, localN, damage);
+        }
+        if (target.rag && !target.rag.active) this.wake(target);
+        if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(forceOf(damage)));
+        const res = plate.hit(damage, localPt, localN);
+        fx.impact(hit.point, hit.normal, 'armor');
+        if (damage.type === 'slash') fx.sparks(hit.point, hit.normal, 12, 0xfff2cc);
+        if (!res.broken) this.ctx.audio.play('impact_armor', { position: hit.point });
+        if (!res.broken && res.through <= 0 && !damage.pierces) return;
+        // Plate broke or round penetrated: let remaining punch wound the flesh underneath.
+        damage.surface = undefined;
+        damage.amount = res.through > 0 ? res.through : damage.amount * 0.35;
+      } else if (hit.surface && hit.surface.part !== -1) {
         markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface, damage);
         if (target.rag && !target.rag.active) this.wake(target);
         if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(forceOf(damage)));
+        fx.impact(hit.point, hit.normal, 'armor');
+        this.ctx.audio.play('impact_armor', { position: hit.point });
+        return;
       }
+    } else if (hit.surface && hit.surface.part !== -1) {
       fx.impact(hit.point, hit.normal, 'armor');
       this.ctx.audio.play('impact_armor', { position: hit.point });
       return;
@@ -6154,7 +6239,19 @@ export class Gore implements GoreSystem {
     // The throw is shared out by mass already, but the limbs' spin was not: a Juggernaut's hands went five times as fast as
     // its hips. A loose limb has no trunk to go with, and its `info` is the whole body's, so it spins as it did.
     const spin = target instanceof DeadBody ? massShare(rag.info.mass, MuscleTuning.blastMassExp) : 1;
-    rag.muscle?.kick(_v.copy(rag.center).sub(center), clamp(reach / MuscleTuning.blastFull) * spin);
+    _v.copy(rag.center).sub(center);
+    rag.muscle?.kick(_v, clamp(reach / MuscleTuning.blastFull) * spin);
+    // Nearby blasts also scorch, dent, and tear surviving armor plates off dead bodies.
+    if (target instanceof DeadBody && !target.down && target.plates.length > 0) {
+      const plateStrength = clamp(reach / 180, 0, 2);
+      if (plateStrength >= 0.15) {
+        if (_v.lengthSq() > 1e-6) _v.normalize();
+        else _v.set(0, 1, 0);
+        for (let i = 0; i < target.plates.length; i++) {
+          target.plates[i]!.blast?.(plateStrength, _v);
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -6828,6 +6925,7 @@ export class Gore implements GoreSystem {
     this.owned.clear();
     this.back.clear();
     this.pendingSlicePlates.clear();
+    this.charPlates.clear();
     this.over = false;
     this.fire.clear();
     this.farLimbs.clear();

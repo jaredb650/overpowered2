@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Ctx } from '../core/contracts';
 import {
+  bucklePlate,
   DEFAULT_SHATTER_CHANCE,
+  deformPlateLocal,
   MAX_FLYING,
   PlateDebris,
   plateGeometry,
   plateMaterial,
   plateShards,
+  resetPlateDeform,
   type Plate,
   type PlatePaint,
   type PlateSpec,
@@ -269,3 +272,93 @@ describe('all-armor shattering (PlateDebris)', () => {
     expect(piercing).toBeGreaterThanOrEqual(0.9);
   });
 });
+
+describe('locational armor plate deformation, scraping, and buckling', () => {
+  it('dents vertices locally around bullet hits without mutating the shared base plateGeometry and resets cleanly for pooling', () => {
+    const { ctx } = makeCtx();
+    const sharedGeo = plateGeometry(BRUTE_CHEST_SPEC);
+    const sharedPosBefore = Float32Array.from((sharedGeo.getAttribute('position') as THREE.BufferAttribute).array as Float32Array);
+
+    const { plate } = makePlate(BRUTE_CHEST_SPEC, ctx, false);
+    const { plate: pristineNeighbor } = makePlate(BRUTE_CHEST_SPEC, ctx, false);
+    expect(plate.mesh.geometry).toBe(sharedGeo);
+
+    // Strike the upper-right face of the chest plate.
+    const hitPt = new THREE.Vector3(0.14, 0.1, 0.045);
+    const hitN = new THREE.Vector3(0, 0, 1);
+    deformPlateLocal(plate.mesh, hitPt, hitN, {
+      amount: 65, type: 'bullet', source: 'harrow', dir: new THREE.Vector3(0, 0, -1), force: 25,
+    });
+
+    // Deformed mesh forked its own geometry, unbatched via userData.deformed, and left sharedGeo untouched.
+    expect(plate.mesh.userData.deformed).toBe(true);
+    expect(plate.mesh.geometry).not.toBe(sharedGeo);
+    expect(pristineNeighbor.mesh.geometry).toBe(sharedGeo);
+    const sharedPosAfter = (sharedGeo.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+    expect(Array.from(sharedPosAfter)).toEqual(Array.from(sharedPosBefore));
+
+    // Measure locational displacement: vertices near upper-right hit moved more than distant lower-left vertices.
+    const defPos = plate.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let nearDisp = 0;
+    let farDisp = 0;
+    for (let i = 0; i < defPos.count; i++) {
+      const bx = sharedPosBefore[i * 3]!;
+      const by = sharedPosBefore[i * 3 + 1]!;
+      const bz = sharedPosBefore[i * 3 + 2]!;
+      const dx = defPos.getX(i) - bx;
+      const dy = defPos.getY(i) - by;
+      const dz = defPos.getZ(i) - bz;
+      const disp = Math.hypot(dx, dy, dz);
+      const distToHit = Math.hypot(bx - hitPt.x, by - hitPt.y, bz - hitPt.z);
+      if (distToHit < 0.14) nearDisp = Math.max(nearDisp, disp);
+      else if (distToHit > 0.34) farDisp = Math.max(farDisp, disp);
+    }
+    expect(nearDisp).toBeGreaterThan(0.005);
+    expect(nearDisp).toBeGreaterThan(farDisp * 3);
+
+    // Pooling reset restores the shared pristine geometry and clears deformed flag.
+    resetPlateDeform(plate.mesh);
+    expect(plate.mesh.userData.deformed).toBe(false);
+    expect(plate.mesh.geometry).toBe(sharedGeo);
+  });
+
+  it('carves a directional blade crease with bare-steel scraping tint on katana slashes and buckles plates toward the struck quadrant', () => {
+    const { ctx } = makeCtx();
+    const { plate } = makePlate(BRUTE_CHEST_SPEC, ctx, false);
+    const baseCol = Float32Array.from((plate.mesh.geometry.getAttribute('color') as THREE.BufferAttribute).array as Float32Array);
+
+    const hitPt = new THREE.Vector3(-0.15, 0.08, 0.045);
+    const hitN = new THREE.Vector3(0, 0, 1);
+    deformPlateLocal(plate.mesh, hitPt, hitN, {
+      amount: 42, type: 'slash', source: 'sword',
+      dir: new THREE.Vector3(0.4, -0.2, -0.9).normalize(),
+      slicePlaneNormal: new THREE.Vector3(0.3, 0.95, 0).normalize(),
+      force: 55,
+    });
+    expect(plate.mesh.userData.deformed).toBe(true);
+
+    // Brighter metallic vertex tint appears along the scraped groove.
+    const col = plate.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+    let maxBrightGain = 0;
+    for (let i = 0; i < col.count; i++) {
+      const before = baseCol[i * 3]! + baseCol[i * 3 + 1]! + baseCol[i * 3 + 2]!;
+      const after = col.getX(i) + col.getY(i) + col.getZ(i);
+      maxBrightGain = Math.max(maxBrightGain, after - before);
+    }
+    expect(maxBrightGain).toBeGreaterThan(0.05);
+
+    // Progressive buckling tilts the plate directionally and droops it further as HP drops.
+    const baseY = plate.mesh.position.y;
+    const baseRotY = plate.mesh.rotation.y;
+    plate.hp = 14; // 70% of maxHp=20
+    bucklePlate(plate, 20, hitPt);
+    const yAt70 = plate.mesh.position.y;
+    expect(Math.abs(plate.mesh.rotation.y - baseRotY)).toBeGreaterThan(0.01);
+    expect(yAt70).toBeLessThanOrEqual(baseY);
+
+    plate.hp = 6; // 30% of maxHp=20 (< 55% droop threshold)
+    bucklePlate(plate, 20, hitPt);
+    expect(plate.mesh.position.y).toBeLessThan(yAt70 - 0.005);
+  });
+});
+

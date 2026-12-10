@@ -16,7 +16,8 @@ import { eliteLook, type EliteMount, type EliteSlot } from '../../../characters/
 import { HumanoidBone as B } from '../../../characters/rig';
 import type { Ctx } from '../../../core/contracts';
 import { registerImpactPlate } from '../../../gore/surface';
-import type { Plate, PlateSpec } from '../../armor';
+import { clearDecalAnchor } from '../../../render/Decals';
+import { resetPlateDeform, type Plate, type PlateSpec } from '../../armor';
 import type { Enemy } from '../../Enemy';
 import { soldierOf } from '../soldier';
 import type { EliteRig } from './body';
@@ -131,6 +132,8 @@ export function bindElitePlates(e: Enemy): void {
         plate.mesh = helmet;
         registerImpactPlate(helmet, i);
       }
+      resetPlateDeform(helmet);
+      clearDecalAnchor(helmet);
       plate.worn = true;
       plate.spec = reseated(spec, `${look.id}:head`, null);
       continue;
@@ -142,6 +145,8 @@ export function bindElitePlates(e: Enemy): void {
       stow(plate.mesh);
       plate.mesh = mount.mesh;
     }
+    resetPlateDeform(mount.mesh);
+    clearDecalAnchor(mount.mesh);
     plate.worn = false;
     plate.spec = reseated(spec, `${look.id}:${slot}`, mount);
     registerImpactPlate(mount.mesh, i);

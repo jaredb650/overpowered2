@@ -948,6 +948,12 @@ export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 
   if (d.type === 'explosive' || d.blastKind !== undefined) {
     out.mark = ArmourMark.scorch;
     out.size = 0.16;
+  } else if (d.type === 'slash') {
+    out.mark = ArmourMark.scrape;
+    out.size = Math.min(0.18, Math.max(0.11, 0.11 + (amount / 120) * 0.06));
+  } else if (d.type === 'melee') {
+    out.mark = ArmourMark.dent;
+    out.size = Math.min(0.13, Math.max(0.085, 0.085 + (amount / 100) * 0.04));
   } else if (d.type === 'pellet') {
     out.mark = ArmourMark.lead;
     out.size = 0.045;
@@ -968,6 +974,46 @@ export function armourMarkOf(d: Pick<DamageInfo, 'type' | 'source' | 'amount' | 
 }
 
 const choice: ArmourMarkChoice = { mark: ArmourMark.dent, size: 0 };
+const _invNormal = new THREE.Matrix3();
+const _localPlane = new THREE.Vector3();
+const _localAlong = new THREE.Vector3();
+
+/**
+ * Draws the round's or blade's mark on a specific armor mesh in its local space.
+ * Exported so hits resolved on a plate without a `rayKit` surface (melee plane crossings, blasts) leave the exact same mark.
+ */
+export function markPlateMesh(
+  decals: DecalSystem | undefined, mesh: THREE.Mesh, owner: object, localPoint: THREE.Vector3, localNormal: THREE.Vector3,
+  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind' | 'slicePlaneNormal' | 'dir'>,
+): void {
+  if (!decals) return;
+  const scale = Math.abs(mesh.getWorldScale(point).x) || 1;
+  if (DevFlags.armourMarks && damage && decals.addArmourMark) {
+    armourMarkOf(damage, choice);
+    let along: THREE.Vector3 | undefined;
+    if (choice.mark === ArmourMark.scrape) {
+      mesh.updateWorldMatrix(true, false);
+      local.copy(mesh.matrixWorld).invert();
+      _invNormal.setFromMatrix4(local);
+      if (damage.slicePlaneNormal && damage.slicePlaneNormal.lengthSq() > 1e-8) {
+        _localPlane.copy(damage.slicePlaneNormal).applyMatrix3(_invNormal).normalize();
+        _localAlong.crossVectors(_localPlane, localNormal);
+      } else if (damage.dir && damage.dir.lengthSq() > 1e-8) {
+        _localAlong.copy(damage.dir).transformDirection(local);
+        _localAlong.addScaledVector(localNormal, -_localAlong.dot(localNormal));
+      } else {
+        _localAlong.set(0, 0, 0);
+      }
+      if (_localAlong.lengthSq() > 1e-6) {
+        _localAlong.normalize();
+        along = _localAlong;
+      }
+    }
+    decals.addArmourMark(mesh, owner, localPoint, localNormal, choice.size / scale, choice.mark, along);
+    return;
+  }
+  decals.addAttachedMetal?.(mesh, localPoint, localNormal, 0.10 / scale);
+}
 
 /**
  * Draws the round's mark where this kit was touched, before damage can knock it loose: by its round (`armourMarkOf`) with
@@ -975,16 +1021,10 @@ const choice: ArmourMarkChoice = { mark: ArmourMark.dent, size: 0 };
  */
 export function markKitImpact(
   decals: DecalSystem | undefined, bones: readonly THREE.Bone[], rig: RigDef, bone: number | undefined, impact: SurfaceImpact | undefined,
-  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind'>,
+  damage?: Pick<DamageInfo, 'type' | 'source' | 'amount' | 'load' | 'force' | 'blastKind' | 'slicePlaneNormal' | 'dir'>,
 ): void {
   if (!decals || !impact || impact.part === -1 || bone === undefined) return;
   const mesh = kitMesh(bones[bone], rig.bones[bone]?.name ?? '', impact.part);
   if (!mesh) return;
-  const scale = Math.abs(mesh.getWorldScale(point).x) || 1;
-  if (DevFlags.armourMarks && damage && decals.addArmourMark) {
-    armourMarkOf(damage, choice);
-    decals.addArmourMark(mesh, bones[0] ?? mesh, impact.point, impact.normal, choice.size / scale, choice.mark);
-    return;
-  }
-  decals.addAttachedMetal?.(mesh, impact.point, impact.normal, 0.10 / scale);
+  markPlateMesh(decals, mesh, bones[0] ?? mesh, impact.point, impact.normal, damage);
 }

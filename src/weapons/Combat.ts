@@ -1077,6 +1077,11 @@ export class Combat implements CombatSystem {
       d.severMult = spec.severMult ?? 1;
       d.gib = spec.gib || undefined;
       d.load = spec.load;
+      d.armour = spec.armour;
+      if (spec.armorPiercing) {
+        d.armorPiercing = true;
+        d.pierces = true;
+      }
       d.from = st.origin;
       if (spec.cleave && spec.cleave > 0 && hit.region !== 'head') {
         d.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();

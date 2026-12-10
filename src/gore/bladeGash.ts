@@ -29,22 +29,22 @@ export const GASH = {
   /** Past this much deeper than the struck point the body has turned away from the blade: the gash ends. */
   turn: 0.09,
   /** The shortest gash: a swing that only nicks him still opens this much. */
-  minHalf: 0.035,
-  /** Half its width in the middle (it narrows to a point at each end): 2.2 cm open on a light cut, 2.5 cm on a kill's. */
-  radius: { light: 0.011, heavy: 0.0125 },
+  minHalf: 0.055,
+  /** Half its width in the middle (it narrows to a point at each end): 3.7 cm open on a light cut, 4.8 cm on a heavy/kill cut. */
+  radius: { light: 0.0185, heavy: 0.024 },
   /** How far into the meat it is cut. */
-  depth: { light: 0.045, heavy: 0.07 },
-  ragged: 0.12,
-  /** Blood from its lower lip: a bleed every this many metres of gash, at most `lips`, the middle one heavier on a long cut. */
-  lipEvery: 0.1,
-  lips: 4,
-  /** The soak round each of those, as a share of a plain wound's: the streaks are the blood, not a round stain. */
-  soak: 0.45,
+  depth: { light: 0.062, heavy: 0.088 },
+  ragged: 0.14,
+  /** Blood from its lower lip: a bleed every this many metres of gash, at most `lips`, the middle ones heavier. */
+  lipEvery: 0.075,
+  lips: 5,
+  /** The soak round each of those, as a share of a plain wound's: rich crimson lips feeding visible runs down the body. */
+  soak: 0.72,
   /**
    * The farthest that soak reaches past the lip it bleeds from, metres, however much he has bled (`BleedWoundOptions.soakMost`):
-   * a tight stain at the cut, never a coat over his chest (owner, 2026-12-06).
+   * reads clearly along the cut at combat distance without turning the whole chest into one flat coat.
    */
-  soakMost: 0.016,
+  soakMost: 0.034,
 } as const;
 
 /** The soak a katana's wound bleeds with, wherever its bleed is started: tight at the cut (`GASH.soakMost`). */

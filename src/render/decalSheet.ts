@@ -47,10 +47,10 @@ export const CELL = {
   slash: 32,
   crack: 34,
   soot: 36,
-  /** Rounds on armour, one cell each in `ArmourMark` order: a dent, a punched dent, a crater, a lead splash, a scorch. */
+  /** Rounds and blades on armour, one cell each in `ArmourMark` order: dent, punch, crater, lead, scorch, scrape. */
   armour: 38,
   /** What a burnt body leaves under it: melted fat and charred residue, dark and greasy, shining where it pooled. */
-  grease: 43,
+  grease: 44,
   /** A tile of fine detail the decal shader repeats at real size: dried cracks, blotches, mist specks. */
   detail: 47,
   burst: 48,
@@ -62,8 +62,8 @@ export const CELL = {
   scorch: 65,
 } as const;
 
-/** What a round leaves on a plate or a helmet: the cell is `CELL.armour` plus this (`materials/decalAtlas.glsl.ts`). */
-export const ArmourMark = { dent: 0, punch: 1, crater: 2, lead: 3, scorch: 4 } as const;
+/** What a hit leaves on a plate or a helmet: the cell is `CELL.armour` plus this (`materials/decalAtlas.glsl.ts`). */
+export const ArmourMark = { dent: 0, punch: 1, crater: 2, lead: 3, scorch: 4, scrape: 5 } as const;
 export type ArmourMark = (typeof ArmourMark)[keyof typeof ArmourMark];
 
 /**
@@ -153,7 +153,8 @@ export function flipsOf(cell: number): number {
   if (cell >= CELL.sheet && cell < CELL.drag) return 1;
   const along =
     (cell >= CELL.oval && cell < CELL.mist) || cell === CELL.mist + 1 || (cell >= CELL.cast && cell < CELL.pool) ||
-    (cell >= CELL.slash && cell < CELL.crack) || (cell >= CELL.fan && cell < CELL.soak) || (cell >= CELL.drag && cell < CELL.ring);
+    (cell >= CELL.slash && cell < CELL.crack) || cell === CELL.armour + ArmourMark.scrape ||
+    (cell >= CELL.fan && cell < CELL.soak) || (cell >= CELL.drag && cell < CELL.ring);
   return along ? 2 : 3;
 }
 

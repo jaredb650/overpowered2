@@ -419,8 +419,8 @@ export class WoundPlanner {
     _along.normalize();
     const s = clamp(severity * 2, 0, 1);
     const limb = isArmBone(bone) || isLegBone(bone);
-    const length = lerp(0.085, limb ? 0.13 : 0.2, s) * size;
-    this.cut(on, WoundKind.gash, bone, point, _n, lerp(0.009, 0.017, s) * size, lerp(0.05, 0.1, s), 0.08, length);
+    const length = lerp(0.105, limb ? 0.15 : 0.22, s) * size;
+    this.cut(on, WoundKind.gash, bone, point, _n, lerp(0.015, 0.024, s) * size, lerp(0.06, 0.11, s), 0.1, length);
   }
 
   /**

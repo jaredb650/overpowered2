@@ -283,6 +283,14 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
       float sink = (kind == OP2_EXIT ? -0.28 : 1.0) * min(depth, t1.w * 1.4);
       op2Push += axis * (sink * s);
       op2Tilt += (off / max(dist, 1e-4)) * (6.0 * k * (1.0 - k) * sink / span);
+    } else if (kind == OP2_GASH) {
+      // A blade's slash creases inward along the tapered slot with a subtle parted ridge on the outer lips.
+      float span = max(radius * 2.4, 0.032);
+      float k = clamp(1.0 - dist / span, 0.0, 1.0) * step(past, 0.001);
+      float s = k * k * (3.0 - 2.0 * k);
+      float sink = min(depth * 0.42, radius * 1.15);
+      op2Push += axis * (sink * s);
+      op2Tilt += (off / max(dist, 1e-4)) * (6.0 * k * (1.0 - k) * sink / span);
     }
   }
 }

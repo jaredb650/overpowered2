@@ -943,3 +943,409 @@ export function attachPinnedShield(
   return group;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Locational armor plate deformation, scraping, denting & buckling
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface DeformCache {
+  baseGeo: THREE.BufferGeometry;
+  deformGeo: THREE.BufferGeometry;
+  basePos: Float32Array;
+  baseCol: Float32Array | null;
+}
+
+const deformCaches = new WeakMap<THREE.Mesh, DeformCache>();
+const _defInv = new THREE.Matrix4();
+const _defInvN = new THREE.Matrix3();
+const _defLocalPt = new THREE.Vector3();
+const _defLocalN = new THREE.Vector3();
+const _defLocalPlane = new THREE.Vector3();
+const _defLocalAlong = new THREE.Vector3();
+const _defBoxCenter = new THREE.Vector3();
+const _defBoxSize = new THREE.Vector3();
+const _defDir = new THREE.Vector3();
+
+/** Ensures a plate mesh has a reusable cloned deformable geometry without mutating shared `plateGeometry` caches. */
+function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
+  let cache = deformCaches.get(mesh);
+  if (cache) {
+    if (mesh.geometry !== cache.deformGeo) {
+      // Recycled after resetPlateDeform: restore pristine vertex data from base snapshot and swap in deformGeo.
+      const posAttr = cache.deformGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
+      if (posAttr && posAttr.array instanceof Float32Array) {
+        posAttr.array.set(cache.basePos);
+        posAttr.needsUpdate = true;
+      }
+      const colAttr = cache.deformGeo.getAttribute('color') as THREE.BufferAttribute | undefined;
+      if (colAttr && cache.baseCol && colAttr.array instanceof Float32Array) {
+        colAttr.array.set(cache.baseCol);
+        colAttr.needsUpdate = true;
+      }
+      mesh.geometry = cache.deformGeo;
+    }
+    mesh.userData.deformed = true;
+    return cache;
+  }
+  const baseGeo = mesh.geometry;
+  const basePosAttr = baseGeo?.getAttribute('position');
+  if (!basePosAttr || basePosAttr.count === 0) return null;
+  const deformGeo = baseGeo.clone();
+  const posAttr = deformGeo.getAttribute('position') as THREE.BufferAttribute;
+  const basePos = new Float32Array(posAttr.array.length);
+  basePos.set(posAttr.array as ArrayLike<number>);
+  const colAttr = deformGeo.getAttribute('color') as THREE.BufferAttribute | undefined;
+  let baseCol: Float32Array | null = null;
+  if (colAttr && colAttr.array instanceof Float32Array) {
+    baseCol = new Float32Array(colAttr.array.length);
+    baseCol.set(colAttr.array);
+  }
+  cache = { baseGeo, deformGeo, basePos, baseCol };
+  deformCaches.set(mesh, cache);
+  mesh.geometry = deformGeo;
+  mesh.userData.deformed = true;
+  return cache;
+}
+
+/**
+ * Restores a pooled plate mesh to its pristine shared geometry and re-enables PropBatcher instancing.
+ * Safe to call on undamaged plates or plates whose geometry was never deformed.
+ */
+export function resetPlateDeform(mesh: THREE.Mesh): void {
+  const cache = deformCaches.get(mesh);
+  if (cache && mesh.geometry === cache.deformGeo) {
+    mesh.geometry = cache.baseGeo;
+  }
+  if (mesh.userData.deformed) mesh.userData.deformed = false;
+  if (mesh.userData.plateHits) mesh.userData.plateHits = 0;
+}
+
+/**
+ * Projects a world hit point + incoming direction onto `plate.mesh`'s outer face in the plate's local space.
+ * Used when a plate absorbs a hit that did not come through `rayKit` (melee plane crossings, explosions, capsule hits).
+ */
+export function plateContact(
+  plate: Pick<Plate, 'mesh' | 'spec' | 'worn'>,
+  worldPoint: THREE.Vector3,
+  worldDir: THREE.Vector3,
+  outLocalPoint: THREE.Vector3,
+  outLocalNormal: THREE.Vector3,
+): boolean {
+  const mesh = plate.mesh;
+  mesh.updateWorldMatrix(true, false);
+  if (Math.abs(mesh.matrixWorld.determinant()) < 1e-10) return false;
+  _defInv.copy(mesh.matrixWorld).invert();
+  outLocalPoint.copy(worldPoint).applyMatrix4(_defInv);
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const bb = mesh.geometry.boundingBox;
+  if (bb && !bb.isEmpty()) {
+    // Clamp into the plate's bounds so impacts slightly outside the chamfer still land cleanly on the plate face.
+    outLocalPoint.x = Math.max(bb.min.x * 0.92, Math.min(bb.max.x * 0.92, outLocalPoint.x));
+    outLocalPoint.y = Math.max(bb.min.y * 0.92, Math.min(bb.max.y * 0.92, outLocalPoint.y));
+    outLocalPoint.z = Math.max(bb.min.z * 0.92, Math.min(bb.max.z * 0.92, outLocalPoint.z));
+    if (!plate.worn && plate.spec.shape === 'slab') {
+      // Snap onto the outer (+Z) face of the curved slab.
+      outLocalPoint.z = Math.max(outLocalPoint.z, bb.max.z * 0.72);
+    }
+  }
+  _defDir.copy(worldDir).transformDirection(_defInv);
+  if (_defDir.lengthSq() > 1e-6) {
+    outLocalNormal.copy(_defDir).negate().normalize();
+  } else {
+    outLocalNormal.set(0, 0, 1);
+  }
+  if (!plate.worn && plate.spec.shape === 'slab' && outLocalNormal.z < 0.25) {
+    outLocalNormal.set(outLocalNormal.x * 0.35, outLocalNormal.y * 0.35, 1).normalize();
+  }
+  return true;
+}
+
+export interface PlateImpactInfo {
+  readonly type: string;
+  readonly amount: number;
+  readonly dir: THREE.Vector3;
+  readonly slicePlaneNormal?: THREE.Vector3;
+  readonly source?: string;
+  readonly force?: number;
+}
+
+/**
+ * Locationally deforms a plate or helmet mesh at `(localPoint, localNormal)` in the mesh's own space:
+ * - Blade slashes (`type === 'slash'`) carve a directional linear crease along the blade's cut plane across the plate,
+ *   flanked by subtle burred ridges and bright sheared-steel vertex tinting.
+ * - Bullets, pellets, blunt melee, and blasts dish a circular dent/crater inward with a raised lip and scraped metallic rim.
+ *
+ * Clamped relative to the pristine base positions so repeated impacts visibly batter the piece without ever inverting it.
+ */
+export function deformPlateLocal(
+  mesh: THREE.Mesh,
+  localPoint: THREE.Vector3,
+  localNormal: THREE.Vector3,
+  damage: PlateImpactInfo,
+): boolean {
+  const cache = acquireDeformCache(mesh);
+  if (!cache) return false;
+
+  const geo = cache.deformGeo;
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const pos = posAttr.array as Float32Array;
+  const basePos = cache.basePos;
+  const colAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+  const col = colAttr?.array instanceof Float32Array ? colAttr.array : null;
+
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const plateSpan = bb && !bb.isEmpty()
+    ? (bb.getSize(_defBoxSize), Math.max(_defBoxSize.x, _defBoxSize.y, _defBoxSize.z, 0.14))
+    : 0.3;
+
+  _defLocalN.copy(localNormal);
+  if (_defLocalN.lengthSq() < 1e-8) _defLocalN.set(0, 0, 1);
+  else _defLocalN.normalize();
+
+  const amount = Math.max(damage.amount, 1);
+  const strength = Math.min(1, Math.max(0.28, amount / 75));
+  const isSlash = damage.type === 'slash';
+  const isBlast = damage.type === 'explosive';
+
+  // Maximum cumulative inward displacement per vertex relative to pristine geometry (keeps plates readable & never inside-out).
+  const maxIndent = Math.min(0.034, plateSpan * 0.11);
+
+  let changed = false;
+
+  if (isSlash) {
+    // Compute the cut line direction on the plate's face in local space.
+    mesh.updateWorldMatrix(true, false);
+    _defInv.copy(mesh.matrixWorld).invert();
+    _defInvN.setFromMatrix4(_defInv);
+    if (damage.slicePlaneNormal && damage.slicePlaneNormal.lengthSq() > 1e-8) {
+      _defLocalPlane.copy(damage.slicePlaneNormal).applyMatrix3(_defInvN).normalize();
+      _defLocalAlong.crossVectors(_defLocalPlane, _defLocalN);
+    } else {
+      _defLocalAlong.copy(damage.dir).transformDirection(_defInv);
+      _defLocalAlong.addScaledVector(_defLocalN, -_defLocalAlong.dot(_defLocalN));
+    }
+    if (_defLocalAlong.lengthSq() < 1e-6) {
+      _defLocalAlong.set(1, 0.25, 0);
+      _defLocalAlong.addScaledVector(_defLocalN, -_defLocalAlong.dot(_defLocalN));
+    }
+    _defLocalAlong.normalize();
+
+    const halfLen = Math.min(plateSpan * 0.65, 0.095 + strength * 0.11);
+    const grooveW = Math.min(plateSpan * 0.26, 0.036 + strength * 0.022);
+    const depth = Math.min(maxIndent * 0.78, 0.011 + strength * 0.014);
+    const px = localPoint.x, py = localPoint.y, pz = localPoint.z;
+    const ax = _defLocalAlong.x, ay = _defLocalAlong.y, az = _defLocalAlong.z;
+    const nx = _defLocalN.x, ny = _defLocalN.y, nz = _defLocalN.z;
+
+    for (let i = 0; i < pos.length; i += 3) {
+      const vx = pos[i]!, vy = pos[i + 1]!, vz = pos[i + 2]!;
+      const rx = vx - px, ry = vy - py, rz = vz - pz;
+      const along = rx * ax + ry * ay + rz * az;
+      const clampedAlong = Math.max(-halfLen, Math.min(halfLen, along));
+      const qx = rx - ax * clampedAlong;
+      const qy = ry - ay * clampedAlong;
+      const qz = rz - az * clampedAlong;
+      // Only deform near-face vertices along the cut so we don't punch through the far side of a closed helmet.
+      const normalDist = Math.abs(qx * nx + qy * ny + qz * nz);
+      if (normalDist > plateSpan * 0.45) continue;
+      const d = Math.hypot(qx, qy, qz);
+      if (d > grooveW * 1.9) continue;
+
+      const endTaper = 1 - Math.min(1, Math.abs(clampedAlong) / Math.max(halfLen, 1e-4)) * 0.35;
+      let shift = 0;
+      if (d < grooveW) {
+        const u = 1 - d / grooveW;
+        shift = -depth * u * u * (3 - 2 * u) * endTaper;
+      } else {
+        // Subtle raised sheared metal lip flanking the gouge.
+        const u = 1 - (d - grooveW) / (grooveW * 0.9);
+        shift = depth * 0.26 * u * u * endTaper;
+      }
+
+      const bx = basePos[i]!, by = basePos[i + 1]!, bz = basePos[i + 2]!;
+      let nxPos = vx + nx * shift;
+      let nyPos = vy + ny * shift;
+      let nzPos = vz + nz * shift;
+      const total = (nxPos - bx) * nx + (nyPos - by) * ny + (nzPos - bz) * nz;
+      if (total < -maxIndent) {
+        const excess = -maxIndent - total;
+        nxPos += nx * excess;
+        nyPos += ny * excess;
+        nzPos += nz * excess;
+      } else if (total > maxIndent * 0.35) {
+        const excess = total - maxIndent * 0.35;
+        nxPos -= nx * excess;
+        nyPos -= ny * excess;
+        nzPos -= nz * excess;
+      }
+      pos[i] = nxPos;
+      pos[i + 1] = nyPos;
+      pos[i + 2] = nzPos;
+      changed = true;
+
+      if (col) {
+        // Scrape paint off along the gouge: gleaming bare steel shoulders with a darker sheared crease inside.
+        const core = Math.max(0, 1 - d / (grooveW * 0.55)) * endTaper;
+        const steel = Math.max(0, 1 - d / (grooveW * 1.45)) * endTaper;
+        if (steel > 0.05) {
+          const targetR = 0.62 * (1 - core * 0.55);
+          const targetG = 0.65 * (1 - core * 0.55);
+          const targetB = 0.69 * (1 - core * 0.55);
+          const blend = Math.min(0.88, steel * 0.85);
+          col[i] = col[i]! + (targetR - col[i]!) * blend;
+          col[i + 1] = col[i + 1]! + (targetG - col[i + 1]!) * blend;
+          col[i + 2] = col[i + 2]! + (targetB - col[i + 2]!) * blend;
+        }
+      }
+    }
+  } else {
+    // Bullet, pellet, blunt melee, or blast dent/crater.
+    const rad = isBlast
+      ? Math.min(plateSpan * 0.68, 0.14)
+      : Math.min(plateSpan * 0.52, 0.055 + strength * 0.06);
+    const depth = isBlast
+      ? Math.min(maxIndent * 0.9, 0.024)
+      : Math.min(maxIndent * 0.82, 0.009 + strength * 0.017);
+    const px = localPoint.x, py = localPoint.y, pz = localPoint.z;
+    const nx = _defLocalN.x, ny = _defLocalN.y, nz = _defLocalN.z;
+
+    for (let i = 0; i < pos.length; i += 3) {
+      const vx = pos[i]!, vy = pos[i + 1]!, vz = pos[i + 2]!;
+      const rx = vx - px, ry = vy - py, rz = vz - pz;
+      const normalDist = Math.abs(rx * nx + ry * ny + rz * nz);
+      if (normalDist > plateSpan * 0.5) continue;
+      const d = Math.hypot(rx, ry, rz);
+      if (d > rad * 1.55) continue;
+
+      let shift = 0;
+      if (d < rad) {
+        const u = 1 - d / rad;
+        shift = -depth * u * u * (3 - 2 * u);
+      } else {
+        // Raised buckled lip around the dent perimeter.
+        const u = 1 - (d - rad) / (rad * 0.55);
+        shift = depth * 0.24 * u * u;
+      }
+
+      const bx = basePos[i]!, by = basePos[i + 1]!, bz = basePos[i + 2]!;
+      let nxPos = vx + nx * shift;
+      let nyPos = vy + ny * shift;
+      let nzPos = vz + nz * shift;
+      const total = (nxPos - bx) * nx + (nyPos - by) * ny + (nzPos - bz) * nz;
+      if (total < -maxIndent) {
+        const excess = -maxIndent - total;
+        nxPos += nx * excess;
+        nyPos += ny * excess;
+        nzPos += nz * excess;
+      } else if (total > maxIndent * 0.35) {
+        const excess = total - maxIndent * 0.35;
+        nxPos -= nx * excess;
+        nyPos -= ny * excess;
+        nzPos -= nz * excess;
+      }
+      pos[i] = nxPos;
+      pos[i + 1] = nyPos;
+      pos[i + 2] = nzPos;
+      changed = true;
+
+      if (col) {
+        const core = Math.max(0, 1 - d / (rad * 0.55));
+        const rim = Math.max(0, 1 - Math.abs(d - rad * 0.85) / (rad * 0.45));
+        if (core > 0.05 || rim > 0.05) {
+          const targetR = isBlast ? 0.08 : 0.16 + rim * 0.44;
+          const targetG = isBlast ? 0.08 : 0.17 + rim * 0.46;
+          const targetB = isBlast ? 0.085 : 0.19 + rim * 0.48;
+          const blend = Math.min(0.75, Math.max(core * 0.72, rim * 0.58));
+          col[i] = col[i]! + (targetR - col[i]!) * blend;
+          col[i + 1] = col[i + 1]! + (targetG - col[i + 1]!) * blend;
+          col[i + 2] = col[i + 2]! + (targetB - col[i + 2]!) * blend;
+        }
+      }
+    }
+  }
+
+  if (changed) {
+    posAttr.needsUpdate = true;
+    if (colAttr) colAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  return changed;
+}
+
+/**
+ * Progressively cants/buckles a surviving plate toward the struck corner/side on every hit (all modes + corpses),
+ * and hangs it visibly crooked once damaged below 55% HP. Restored cleanly by `EnemyManager.fitPlates`.
+ */
+export function bucklePlate(
+  plate: Pick<Plate, 'mesh' | 'spec' | 'worn' | 'hp'>,
+  maxHp: number,
+  localPoint: THREE.Vector3,
+): void {
+  if (plate.hp <= 0) return;
+  const mesh = plate.mesh;
+  const hits = ((mesh.userData.plateHits as number | undefined) ?? 0) + 1;
+  mesh.userData.plateHits = hits;
+
+  const baseX = plate.worn ? 0 : plate.spec.offset[0];
+  const baseY = plate.worn ? 0 : plate.spec.offset[1];
+  const baseRotX = plate.worn ? 0 : (plate.spec.tilt?.[0] ?? 0);
+  const baseRotY = plate.worn ? 0 : (plate.spec.tilt?.[1] ?? 0);
+  const baseRotZ = plate.worn ? 0 : (plate.spec.tilt?.[2] ?? 0);
+
+  const frac = maxHp > 0 ? Math.max(0, Math.min(1, plate.hp / maxHp)) : 0.5;
+  const wear = 1 - frac;
+
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const bb = mesh.geometry.boundingBox;
+  let offX = 0;
+  let offY = 0;
+  if (bb && !bb.isEmpty()) {
+    bb.getCenter(_defBoxCenter);
+    bb.getSize(_defBoxSize);
+    offX = Math.max(-1, Math.min(1, (localPoint.x - _defBoxCenter.x) / Math.max(_defBoxSize.x * 0.5, 0.05)));
+    offY = Math.max(-1, Math.min(1, (localPoint.y - _defBoxCenter.y) / Math.max(_defBoxSize.y * 0.5, 0.05)));
+  }
+
+  // Immediate subtle impact cant even on the first non-lethal hit, escalating into a dropped/crooked hang under 55% HP.
+  const loosen = Math.min(1, wear * 1.15 + hits * 0.1);
+  const cracked = frac < 0.55;
+  const drop = cracked ? 0.02 + (0.55 - frac) * 0.02 : loosen * 0.008;
+  const tipX = (cracked ? 0.2 : 0.055 + loosen * 0.09) + offY * (0.04 + loosen * 0.05);
+  const twistY = -offX * (0.06 + loosen * 0.14);
+  const rollZ = offX * (0.045 + loosen * 0.11);
+
+  mesh.position.x = baseX + offX * loosen * 0.006;
+  mesh.position.y = baseY - drop;
+  mesh.rotation.x = baseRotX + tipX;
+  mesh.rotation.y = baseRotY + twistY;
+  mesh.rotation.z = baseRotZ + rollZ;
+}
+
+/** Convenience wrapper that projects a world hit onto `plate`, deforms its mesh, and applies locational buckling. */
+export function dentPlateWorld(
+  plate: Pick<Plate, 'mesh' | 'spec' | 'worn' | 'hp'>,
+  maxHp: number,
+  worldPoint: THREE.Vector3,
+  worldNormal: THREE.Vector3 | null,
+  damage: PlateImpactInfo,
+  outLocalPoint?: THREE.Vector3,
+  outLocalNormal?: THREE.Vector3,
+): boolean {
+  const lp = outLocalPoint ?? _defLocalPt;
+  const ln = outLocalNormal ?? _defLocalN;
+  if (worldNormal && worldNormal.lengthSq() > 1e-8) {
+    plate.mesh.updateWorldMatrix(true, false);
+    if (Math.abs(plate.mesh.matrixWorld.determinant()) < 1e-10) return false;
+    _defInv.copy(plate.mesh.matrixWorld).invert();
+    _defInvN.setFromMatrix4(_defInv);
+    lp.copy(worldPoint).applyMatrix4(_defInv);
+    ln.copy(worldNormal).applyMatrix3(_defInvN).normalize();
+  } else if (!plateContact(plate, worldPoint, damage.dir, lp, ln)) {
+    return false;
+  }
+  const deformed = deformPlateLocal(plate.mesh, lp, ln, damage);
+  if (plate.hp > 0) bucklePlate(plate, maxHp, lp);
+  return deformed;
+}
+
+

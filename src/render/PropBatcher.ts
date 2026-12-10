@@ -100,7 +100,7 @@ export class PropBatcher {
       const m = sources[i]!;
       const mat = m.material;
       // Only batch single opaque materials; leave anything else on layer 0 for normal rendering.
-      if (Array.isArray(mat) || !mat || mat.transparent || !m.geometry) {
+      if (Array.isArray(mat) || !mat || mat.transparent || !m.geometry || m.userData.deformed) {
         if (!m.layers.isEnabled(0)) m.layers.set(0);
         continue;
       }

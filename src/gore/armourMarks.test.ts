@@ -143,4 +143,38 @@ describe('armour marks in the decal buffer', () => {
     frame(d);
     expect(marks(d)).toHaveLength(1);
   });
+
+  it('picks directional scrapes for blade slashes and dents for blunt melee, stretching scrapes along the cut', () => {
+    const slash = pick({ type: 'slash', source: 'sword', amount: 42 });
+    expect(slash.mark).toBe(ArmourMark.scrape);
+    expect(slash.size).toBeGreaterThanOrEqual(0.11);
+
+    const heavySlash = pick({ type: 'slash', source: 'sword', amount: 110 });
+    expect(heavySlash.mark).toBe(ArmourMark.scrape);
+    expect(heavySlash.size).toBeGreaterThan(slash.size);
+
+    const club = pick({ type: 'melee', source: 'club', amount: 45 });
+    expect(club.mark).toBe(ArmourMark.dent);
+
+    const d = new Decals(patcher, atlas);
+    const scene = new THREE.Scene();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.05), new THREE.MeshStandardMaterial());
+    scene.add(plate);
+    scene.updateMatrixWorld();
+    const along = new THREE.Vector3(1, 0.5, 0).normalize();
+    d.addArmourMark(plate, plate, new THREE.Vector3(0, 0, 0.025), out, 0.12, ArmourMark.scrape, along);
+    expect(marks(d)).toHaveLength(1);
+    // Check that the scrape matrix is elongated along +X (scaleX > scaleY).
+    let base = 0;
+    for (const r of DECAL_RINGS) {
+      if (r === 'armour') break;
+      base += RING_CAPACITY[r];
+    }
+    const mat = new THREE.Matrix4().fromArray(d.mesh.instanceMatrix.array as Float32Array, base * 16);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    mat.decompose(pos, quat, scale);
+    expect(scale.x).toBeGreaterThan(scale.y * 2);
+  });
 });
