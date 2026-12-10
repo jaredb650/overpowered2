@@ -930,6 +930,23 @@ const gunShots: SoundDef[] = [
   shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
   shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
   shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
+  // AUGER 20 mm small-explosion surface impacts (6 surfaces x 3 takes in public/audio/sfx/auger/, ElevenLabs Sound Generation,
+  // owner-approved 2026-12-10). Matched at load to 0.3 loudness; 0.38 / 0.3 sits right beside armour_crunch and close grenade blasts.
+  ...(['concrete', 'metal', 'armor', 'dirt', 'flesh', 'glass'] as const).map(
+    (surf): SoundDef => ({
+      ...MIX.blastSmall,
+      id: `auger_impact_${surf}`,
+      kind: 'sample',
+      loop: false,
+      volume: 0.38 / 0.3,
+      near: 12,
+      far: 220,
+      send: 0.24,
+      pitchJitter: 0.05,
+      fallback: `impact_${surf}`,
+      files: [`auger/auger_impact_${surf}_1.mp3`, `auger/auger_impact_${surf}_2.mp3`, `auger/auger_impact_${surf}_3.mp3`],
+    }),
+  ),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.

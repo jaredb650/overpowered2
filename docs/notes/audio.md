@@ -939,9 +939,12 @@ Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 40
 limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
 within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
 -1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
-`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
-`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
-plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
+`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world or a target stops its round (2026-12-10, owner-approved ElevenLabs
+Sound Generation small-explosion packs, 3 takes per surface in `public/audio/sfx/auger/`, `blastSmall` at 0.38 over 0.3 load-matched
+loudness, `near` 12 m, `far` 220 m, `send` 0.24, `pitchJitter` 0.05): `auger_impact_concrete`, `auger_impact_metal` (also `grate`),
+`auger_impact_armor` (also `energy`, armour plates, and machines), `auger_impact_dirt`, `auger_impact_flesh`, and `auger_impact_glass`.
+Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds` plus `auger_action` at 0.17 s and
+`auger_shell_eject` at 0.25 s).
 
 ## Sample packs
 
