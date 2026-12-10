@@ -2,6 +2,12 @@
 
 First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sandbox at `/?sandbox=viewmodels`. `createViewmodels(ctx)` from `src/weapons/viewmodels/index.ts` returns the `Rig`, which implements `ViewmodelRig`. It never changes game state.
 
+## Gimlet Retro Upgrades Viewmodels (`models/gimlet.ts`)
+
+- **Carry handle (`gimletCarry`):** Detachable AR-15/M16A2 carry handle (`carryHandle`, matte `CARRY_MATTE` finish) with sloped top rib, windage drum, elevation wheel, widened peep aperture, thumbscrews, and rear receiver-rail clamp. Hides stock flip-up irons (`irons`) and swaps the active gas block (`gasBlockStd`/`gasBlockLong`/`gasBlockHs*`) for a matching A2 triangular front sight tower (`fspStd`/`fspLong`/`fspHs*`, machined matte steel post with satin crown dot so the ACOG `uScope` mask stays clear). When any Gimlet optic (`gimletAcog`, `gimletDot`, `gimletHolo`) is equipped alongside `gimletCarry`, `carryMount*` adds a top gooseneck Picatinny adapter with under-arch thumbnut and shifts the optic group upward via `ModLook.alsoMoves`, while `movedSight()` in `def.ts` (`rig.ts`) shifts the active ADS `sight` point by the matching offset.
+- **Heat Shield (`gimletHeatShield`):** Perforated M16/M203 barrel shroud (`SHROUD_POLY` low-wear polymer) built in three tailored lengths (`hsRegular`, `hsShort`, `hsLong`) with staggered dual rows of cooling holes, slotted top cooling vents, raised front sight-leaf boss, side contour rib, delta ring, and front cap — cleanly supporting the A2 front sight post and clearing the underslung M203 launcher. Hides `stdHandguard` and `longHandguard` while preserving the receiver Picatinny rail.
+- **Polymer stock (`gimletStock`):** Plain fixed M16A2 triangular stock (`stockPoly`, `STOCK_POLY` zero-wear matte black polymer) with chamfered comb, QD sling cup, lower sling swivel, and ribbed rubber buttpad; hides `stockStd`.
+
 ## SHEAR & Bodkin OICW Viewmodels
 
 - **SHEAR (`models/shear.ts`):** Sleek AN-94-inspired delayed-blowback rifle with matte dark-charcoal polymer outer chassis, reciprocating gunmetal barrel/pulley carriage (`carriage`, recoiling cleanly rearward on fire), lower spring guide tube, hooded tritium front sight tower, star-wheel diopter rear aperture, 15°-right-canted dark-plum 30-round (`magStd`) and 60-round casket (`magExt`) magazines, signature figure-8 dual-chamber muzzle brake (`muzzleStd`), and all 15 mod parts (`shearDot`, `shearAcog`, `shearBurst3` titanium pulley housing, `shearFast`, `shearMag`, `shearLong`, `shearShort`, `shearCan`, `shearBrake`, `shearMagwell`, `shearLight`, `shearLam`). Barrel-length mods move `muzzleMount` inside `carriage` so muzzle devices (`muzzle`, `muzzleBrake`, `muzzleCan`) follow both reciprocating kick and barrel swaps. Zero-roll, zero-yaw draw and tactical/empty reloads.
@@ -425,7 +431,11 @@ steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, off the ou
 (the whole blade's width filled the screen once the cuts carried the sword across it), speed-gated (fading in from 5 m/s of tip
 speed) and suppressed on loads/holds/sets/idle via `setSteelSmear`, subdivided into curved arc chords and synced in `scene.onBeforeRender` so it
 never lags a frame behind the blade), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
-root and tip as last drawn). The hooks, each a no-op until something calls it:
+root and tip as last drawn).
+
+**Claymore greatsword viewmodel** (`models/greatsword.ts`, `models/greatswordClip.ts`): isolated procedural 1.56 m Scottish Highland Claymore (1.14 m broad straight double-edged diamond-section forged steel blade with darkened central fuller and bright honed bevels, ricasso with riveted langets, forward-sloping V-shaped crossguard with quatrefoil finials, ribbed oxblood leather two-handed grip with spaced `gripR`/`gripL` sockets, wheel pommel) and dedicated heavier two-handed chop/thrust/load/guard/flurry clip sharing `swordCut.ts` and `SwordSmear`.
+
+The hooks, each a no-op until something calls it:
 
 - `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
 - `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags

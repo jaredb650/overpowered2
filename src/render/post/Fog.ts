@@ -31,66 +31,91 @@ out vec4 outColor;
 
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
-float density(vec3 p) {
-  float h = max(p.y - uMedium.z, 0.0);
-  float d = uMedium.x * exp(-h * uMedium.y);
-  float n = texture(tNoise, p * 0.06 + vec3(uTime * 0.014, uTime * 0.005, -uTime * 0.01)).r;
-  return d * max(1.0 + (n * 2.0 - 1.0) * uMedium.w * 1.6, 0.04);
+float fastAtan(float x) {
+  float ax = abs(x);
+  float r = ax <= 1.0 ? ax / (1.0 + 0.28 * ax * ax) : 1.5707963 - ax / (ax * ax + 0.28);
+  return x < 0.0 ? -r : r;
 }
 
 void main() {
-  float z = texture(tDepth, vUv * uScale).r;
+  float z = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r;
   if (z < uViewCut) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   vec3 eye = normalize(vec3((vUv * 2.0 - 1.0) * uTanHalf, -1.0));
   // The sky has no surface to stop at. Past this distance the dome's own horizon haze takes over.
   float dist = min(z / -eye.z, z > 2e4 ? uMaxDist * 0.45 : uMaxDist);
   vec3 ro = uCamToWorld[3].xyz;
   vec3 rd = mat3(uCamToWorld) * eye;
-  // Volume and shadow coordinates are linear along the ray, so they step instead of transforming.
+  // Volume, shadow, and 3D noise coordinates are linear along the ray, so they step instead of transforming.
   vec3 volA = (ro - opVolOrigin) * opVolInvSize;
   vec3 volD = rd * opVolInvSize;
   vec3 shA = (opShadowMatS * vec4(ro, 1.0)).xyz;
   vec3 shD = mat3(opShadowMatS) * rd;
+  vec3 noiseA = ro * 0.06 + vec3(uTime * 0.014, uTime * 0.005, -uTime * 0.01);
+  vec3 noiseD = rd * 0.06;
+  float noiseScale = uMedium.w * 3.2;
+  float noiseBias = 1.0 - uMedium.w * 1.6;
+  float negFalloffLog2 = -uMedium.y * 1.44269504;
+  float bakedScale = uScatter.x * (1.0 / PI);
+
+  // Clamp upward sky rays once height falloff reduces density below 0.25% of base.
+  float marchDist = dist;
+  if (uMedium.y > 0.001) {
+    float maxH = uMedium.z + 6.0 / uMedium.y;
+    if (ro.y >= maxH && rd.y >= 0.0) {
+      marchDist = 0.0;
+    } else if (rd.y > 0.001 && ro.y < maxH) {
+      marchDist = min(dist, (maxH - ro.y) / rd.y);
+    }
+  }
 
   float cosT = dot(rd, opMoonDir);
   float g = uScatter.z;
-  float hg = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * cosT, 1e-4), 1.5));
+  float hgDen = max(1.0 + g * g - 2.0 * g * cosT, 1e-4);
+  float hg = (1.0 - g * g) / (4.0 * PI * hgDen * sqrt(hgDen));
   vec3 moon = opMoonColor * (hg * uScatter.y);
 
   // Frame-varying jitter. The temporal pass turns it into extra steps for free.
   float jitter = fract(ign(gl_FragCoord.xy) + uFrame * 0.61803399);
   vec3 scatter = vec3(0.0);
   float T = 1.0;
-  float tPrev = 0.0;
-  // A nearby wall ends the ray early. Short rays need fewer steps, and indoors most rays are short.
-  int steps = clamp(int(dist * 0.4) + 5, 5, STEPS);
-  float invSteps = 1.0 / float(steps);
-  for (int i = 0; i < STEPS; i++) {
-    if (i >= steps) break;
-    float f0 = (float(i) + jitter) * invSteps;
-    float t = dist * f0 * f0;
-    float dt = t - tPrev;
-    tPrev = t;
-    vec3 p = ro + rd * t;
-    float sigma = density(p);
-    vec4 vol = texture(opVol0, volA + volD * t);
-    vec3 sm = shA + shD * t;
-    float shadow = (sm.x > 0.0 && sm.x < 1.0 && sm.y > 0.0 && sm.y < 1.0 && sm.z < 1.0) ? texture(opShadowS, sm) : 1.0;
-    // vol.rgb is c0 = fluence / 4, so fluence / 4pi = c0 / pi: exactly isotropic in-scatter.
-    // Moonlit air outdoors would be one flat veil. Indoors the same light is a shaft, so the gain goes
-    // where the contrast is.
-    float enclosed = 1.0 - smoothstep(0.4, 0.95, vol.a);
-    vec3 L = vol.rgb * (uScatter.x / PI) + moon * (shadow * (0.22 + 0.78 * enclosed));
-    // Energy-conserving integration over the segment (Hillaire 2015).
-    float e = exp(-sigma * dt);
-    scatter += T * L * (1.0 - e);
-    T *= e;
+  if (marchDist > 0.01) {
+    float tPrev = 0.0;
+    // A nearby wall ends the ray early. Short rays need fewer steps, and indoors most rays are short.
+    int steps = clamp(int(marchDist * 0.4) + 5, 5, STEPS);
+    float invSteps = 1.0 / float(steps);
+    for (int i = 0; i < STEPS; i++) {
+      if (i >= steps) break;
+      float f0 = (float(i) + jitter) * invSteps;
+      float t = marchDist * f0 * f0;
+      float dt = t - tPrev;
+      tPrev = t;
+      float h = max(ro.y + rd.y * t - uMedium.z, 0.0);
+      float d = uMedium.x * exp2(h * negFalloffLog2);
+      float n = texture(tNoise, noiseA + noiseD * t).r;
+      float sigma = d * max(n * noiseScale + noiseBias, 0.04);
+      vec4 vol = texture(opVol0, volA + volD * t);
+      vec3 sm = shA + shD * t;
+      float shadow = (sm.x > 0.0 && sm.x < 1.0 && sm.y > 0.0 && sm.y < 1.0 && sm.z < 1.0) ? texture(opShadowS, sm) : 1.0;
+      // vol.rgb is c0 = fluence / 4, so fluence / 4pi = c0 / pi: exactly isotropic in-scatter.
+      // Moonlit air outdoors would be one flat veil. Indoors the same light is a shaft, so the gain goes
+      // where the contrast is.
+      float enclosed = 1.0 - smoothstep(0.4, 0.95, vol.a);
+      vec3 L = vol.rgb * bakedScale + moon * (shadow * (0.22 + 0.78 * enclosed));
+      // Energy-conserving integration over the segment (Hillaire 2015).
+      float e = exp2(-sigma * dt * 1.44269504);
+      scatter += T * L * (1.0 - e);
+      T *= e;
+      if (T < 0.004) break;
+    }
   }
 
   // Flashes light the air analytically. A closed form instead of per-step sampling means no noise and
   // no extra steps, which is what lets every muzzle flash light the fog at almost no cost.
   if (uLightCount > 0) {
-    float local = density(ro + rd * min(dist, 12.0) * 0.5);
+    float tLoc = min(dist, 12.0) * 0.5;
+    float hLoc = max(ro.y + rd.y * tLoc - uMedium.z, 0.0);
+    float local = uMedium.x * exp2(hLoc * negFalloffLog2) * max(texture(tNoise, noiseA + noiseD * tLoc).r * noiseScale + noiseBias, 0.04);
+    float lightFactor = local * T * (0.5 / (4.0 * PI));
     for (int i = 0; i < ${MAX_LIVE_LIGHTS}; i++) {
       if (i >= uLightCount) break;
       vec3 c = uLightCol[i];
@@ -103,9 +128,9 @@ void main() {
       float r2 = r * r;
       if (h2 >= r2) continue;
       float s = inversesqrt(h2);
-      float I = (atan((dist - b) * s) + atan(b * s)) * s;
+      float I = (fastAtan((dist - b) * s) + fastAtan(b * s)) * s;
       float win = 1.0 - h2 / r2;
-      scatter += c * (I * local * win * T * 0.5 / (4.0 * PI));
+      scatter += c * (I * win * lightFactor);
     }
   }
   outColor = vec4(max(scatter, vec3(0.0)), clamp(T, 0.0, 1.0));

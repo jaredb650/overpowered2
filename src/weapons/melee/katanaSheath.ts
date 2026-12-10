@@ -148,6 +148,19 @@ export class KatanaSheath {
     return out;
   }
 
+  /** Immediately snaps the katana into `drawn` stance (used by shockwave ground slams so the blade slams visibly). */
+  snapDrawn(): void {
+    this.state = 'drawn';
+    this.timer = 0;
+    this.idleCleanTime = 0;
+    this.sheathFromFlick = false;
+    this.dashBufferedAt = -Infinity;
+    this.clickBufferedAt = -Infinity;
+    this.canUpgradeDrawToDash = false;
+    this.impactFired = false;
+    this.cueMask = 0;
+  }
+
   /**
    * Advances the sheath state machine by `input.dt` and writes any events triggered this frame into `out`
    * (zero-allocation when caller passes a reusable array).

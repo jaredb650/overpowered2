@@ -18,6 +18,7 @@ import { ACTIVE } from '../contracts/select';
 import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
+import { enqueueIdle } from '../core/idleBudget';
 import { prepareSkinRay } from '../gore/surface';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
 import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
@@ -53,10 +54,15 @@ interface Loaded {
 }
 
 interface Entry extends ArchetypeData {
+  fleshy: boolean;
   free: Character[];
   active: Set<Character>;
   freeLimbs: SeveredPart[];
   activeLimbs: SeveredPart[];
+  warmedAnatomy: boolean;
+  warmAnatomy(): void;
+  warmAnatomyStep(): boolean;
+  disposeAnatomy(): void;
 }
 
 async function loadTexture(url: string, srgb: boolean): Promise<THREE.Texture> {
@@ -81,6 +87,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
   private detail: THREE.Texture | null = null;
   private manifest: Promise<Manifest> | null = null;
   private warmed = false;
+  private readonly idleWarmQueue: string[] = [];
+  private idleWarmScheduled = false;
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -128,6 +136,18 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     return p;
   }
 
+  prefetch(archetypes?: string[]): void {
+    const ids = archetypes ?? CAST.map(a => a.id);
+    for (const id of ids) {
+      const def = archetypeById(id);
+      this.loadModel(id).catch(() => {});
+      const extras = isEliteId(id) ? ELITE_EXTRA_MODELS[id] ?? [] : [];
+      for (const propModel of [...kitOf(def).map(p => p.model), ...extras]) {
+        this.loadModel(propModel).catch(() => {});
+      }
+    }
+  }
+
   async load(archetypes?: string[]): Promise<void> {
     const ids = archetypes ?? CAST.map(a => a.id);
     await Promise.all(ids.map(id => {
@@ -151,8 +171,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
    */
   private warmWounds(): void {
     if (this.warmed) return;
-    const entry = [...this.entries.values()].find(e => e.interior && kitOf(e.def).length > 0)
-      ?? [...this.entries.values()].find(e => e.interior);
+    const entry = [...this.entries.values()].find(e => e.fleshy && kitOf(e.def).length > 0)
+      ?? [...this.entries.values()].find(e => e.fleshy);
     const scene = this.ctx.render.scene as THREE.Scene | undefined;
     if (!entry || !scene?.isScene) return;
     this.warmed = true;
@@ -179,7 +199,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       woundedFar.wound(hit);
       extras.push(woundedFar);
     }
-    const machineEntry = [...this.entries.values()].find(e => !e.interior);
+    const machineEntry = [...this.entries.values()].find(e => !e.fleshy);
     if (machineEntry) {
       const machine = this.spawn(machineEntry.id) as Character;
       extras.push(machine);
@@ -200,6 +220,40 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     };
   }
 
+  private scheduleIdleWarm(id: string): void {
+    this.idleWarmQueue.push(id);
+    if (this.idleWarmScheduled) return;
+    this.idleWarmScheduled = true;
+    const drain = () => {
+      const step = () => {
+        while (this.idleWarmQueue.length > 0) {
+          const nextId = this.idleWarmQueue[0]!;
+          const entry = this.entries.get(nextId);
+          if (!entry || entry.warmedAnatomy) {
+            this.idleWarmQueue.shift();
+            continue;
+          }
+          // Run one small anatomy stage per idle slice so no single callback spikes a frame.
+          if (entry.warmAnatomyStep()) this.idleWarmQueue.shift();
+          break;
+        }
+        if (this.idleWarmQueue.length > 0) enqueueIdle(step);
+        else this.idleWarmScheduled = false;
+      };
+      enqueueIdle(step);
+    };
+    if (this.ctx.game?.state !== 'boot') {
+      drain();
+      return;
+    }
+    const off = this.ctx.events.on('game:state', e => {
+      if (e.to !== 'boot') {
+        off();
+        drain();
+      }
+    });
+  }
+
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
     const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
@@ -208,11 +262,6 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     await Promise.all([...kitOf(def).map(p => p.model), ...extras].map(async model => {
       this.propCache.set(model, await this.loadModel(model));
     }));
-    // Precise hits: the skin ray's triangle clusters for every level of detail, now rather than at the first round.
-    if (DevFlags.preciseHits && model.meta.kind === 'character') {
-      for (const g of model.lods) prepareSkinRay(g);
-      for (const g of model.lodsWithCaps) prepareSkinRay(g);
-    }
     const bindPositions = model.meta.skeleton.map(b => new THREE.Vector3(...b.pos));
     const bindInverses = bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
     const n = model.meta.skeleton.length;
@@ -225,19 +274,117 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const fleshy = def.rig === 'humanoid' && def.stumps === 'flesh';
     // What is under the skin (gore overhaul 2, stage 1), at two levels of detail; `?underskin=0` builds the old one.
     const under = fleshy && DevFlags.underSkin;
-    const measure = under ? measureBody(model, rig, bindPositions) : null;
     const seed = id.length * 977 + n;
-    const interior = under ? buildInterior(model, rig, bindPositions, seed, 1, measure!) : fleshy ? buildInteriorLegacy(model, rig, bindPositions, seed) : null;
-    const interiorFar = under ? buildInterior(model, rig, bindPositions, seed, 0.5, measure!) : null;
-    const walkMesh = fleshy ? buildWalkMesh(model) : null;
     const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
     const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
+
+    // Lazy anatomy builders so boot only constructs the single archetype needed to compile wound shaders,
+    // while remaining archetypes trickle in during browser idle time after boot exits (or on first demand).
+    let measureBuilt = false;
+    let measureCache: ReturnType<typeof measureBody> | null = null;
+    const getMeasure = () => {
+      if (!measureBuilt) {
+        measureBuilt = true;
+        measureCache = under ? measureBody(model, rig, bindPositions) : null;
+      }
+      return measureCache;
+    };
+    let interiorBuilt = false;
+    let interiorCache: THREE.BufferGeometry | null = null;
+    const getInterior = () => {
+      if (!interiorBuilt) {
+        interiorBuilt = true;
+        interiorCache = under
+          ? buildInterior(model, rig, bindPositions, seed, 1, getMeasure()!)
+          : fleshy ? buildInteriorLegacy(model, rig, bindPositions, seed) : null;
+      }
+      return interiorCache;
+    };
+    let interiorFarBuilt = false;
+    let interiorFarCache: THREE.BufferGeometry | null = null;
+    const getInteriorFar = () => {
+      if (!interiorFarBuilt) {
+        interiorFarBuilt = true;
+        interiorFarCache = under ? buildInterior(model, rig, bindPositions, seed, 0.5, getMeasure()!) : null;
+      }
+      return interiorFarCache;
+    };
+    let walkMeshBuilt = false;
+    let walkMeshCache: ReturnType<typeof buildWalkMesh> = null;
+    const getWalkMesh = () => {
+      if (!walkMeshBuilt) {
+        walkMeshBuilt = true;
+        walkMeshCache = fleshy ? buildWalkMesh(model) : null;
+      }
+      return walkMeshCache;
+    };
+    let skinRayDone = false;
+    let warmStage = 0;
+
     const entry: Entry = {
-      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, interior, interiorFar, flesh: measure?.flesh ?? null, walkMesh, bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
+      id, def, rig, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial,
+      fleshy,
+      get interior() { return getInterior(); },
+      get interiorFar() { return getInteriorFar(); },
+      get flesh() { return getMeasure()?.flesh ?? null; },
+      get walkMesh() { return getWalkMesh(); },
+      bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],
+      warmedAnatomy: false,
+      warmAnatomy() {
+        if (this.warmedAnatomy) return;
+        this.warmedAnatomy = true;
+        warmStage = 4;
+        if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
+          skinRayDone = true;
+          for (const g of model.lods) prepareSkinRay(g);
+          for (const g of model.lodsWithCaps) prepareSkinRay(g);
+        }
+        if (fleshy) {
+          getInterior();
+          getInteriorFar();
+          getWalkMesh();
+        }
+      },
+      warmAnatomyStep(): boolean {
+        if (this.warmedAnatomy) return true;
+        if (warmStage === 0) {
+          warmStage = 1;
+          if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
+            skinRayDone = true;
+            for (const g of model.lods) prepareSkinRay(g);
+            for (const g of model.lodsWithCaps) prepareSkinRay(g);
+            if (fleshy) return false;
+          }
+        }
+        if (!fleshy) {
+          this.warmedAnatomy = true;
+          return true;
+        }
+        if (warmStage === 1) {
+          warmStage = 2;
+          getInterior();
+          return false;
+        }
+        if (warmStage === 2) {
+          warmStage = 3;
+          getInteriorFar();
+          return false;
+        }
+        warmStage = 4;
+        getWalkMesh();
+        this.warmedAnatomy = true;
+        return true;
+      },
+      disposeAnatomy() {
+        if (interiorBuilt) interiorCache?.dispose();
+        if (interiorFarBuilt) interiorFarCache?.dispose();
+      },
       acquireLimb: () => this.acquireLimb(entry),
     };
     this.entries.set(id, entry);
+    // Always trickle anatomy builds through the frame-budgeted idle queue so post-boot async loads never hitch combat.
+    this.scheduleIdleWarm(id);
   }
 
   private acquireLimb(e: Entry): SeveredPart {
@@ -447,8 +594,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     if (e.active.size > 0 || e.activeLimbs.length > 0) return false;
     for (const c of e.free) c.skeleton.dispose();
     for (const l of e.freeLimbs) l.skeleton.dispose();
-    e.interior?.dispose();
-    e.interiorFar?.dispose();
+    e.disposeAnatomy();
     e.interiorMaterial?.dispose();
     e.backingMaterial?.dispose();
     this.entries.delete(archetype);

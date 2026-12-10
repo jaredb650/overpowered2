@@ -36,14 +36,29 @@ uniform vec3 opMoonDir;
 uniform int opActiveLights;
 uniform int opPoolLights;
 
+// Ordered with the 4 widest compass-spread taps first so 8-tap PCF can early-out when all 4 agree.
 const vec2 OP_PCF[8] = vec2[8](
-  vec2(-0.326, -0.406), vec2(0.422, -0.312), vec2(-0.840, 0.074), vec2(0.962, 0.195),
-  vec2(-0.203, 0.621), vec2(0.385, 0.757), vec2(-0.521, -0.857), vec2(0.185, -0.893)
+  vec2(-0.840, 0.074), vec2(0.962, 0.195), vec2(-0.521, -0.857), vec2(0.385, 0.757),
+  vec2(-0.326, -0.406), vec2(0.422, -0.312), vec2(-0.203, 0.621), vec2(0.185, -0.893)
 );
 
 float opPcf(highp sampler2DShadow map, vec3 c, float radius) {
 #if OP_SHADOW_TAPS <= 1
   return texture(map, c);
+#elif OP_SHADOW_TAPS == 8
+  float sum =
+    texture(map, vec3(c.xy + OP_PCF[0] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[1] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[2] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[3] * radius, c.z));
+  if (sum <= 0.001) return 0.0;
+  if (sum >= 3.999) return 1.0;
+  sum +=
+    texture(map, vec3(c.xy + OP_PCF[4] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[5] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[6] * radius, c.z)) +
+    texture(map, vec3(c.xy + OP_PCF[7] * radius, c.z));
+  return sum * 0.125;
 #else
   float sum = 0.0;
   for (int i = 0; i < OP_SHADOW_TAPS; i++) {
@@ -68,8 +83,9 @@ float opMoonVisibility(vec3 wp, vec3 wn) {
 
 /** Runs before three's light loop, where geometryPosition is not yet declared. */
 const WORLD_POSITION = /* glsl */ `
+mat3 opCamRot = mat3(opCamToWorld);
 vec3 opWP = (opCamToWorld * vec4(-vViewPosition, 1.0)).xyz;
-vec3 opWN = mat3(opCamToWorld) * normal;
+vec3 opWN = opCamRot * normal;
 // A surface turned away from the moon gets none of its light, so the answer cannot matter. That is a third of
 // the pixels on most views, and shadow lookups are the dearest thing here.
 float opMoonVis = receiveShadow && opShadowAmount > 0.0 && dot(opWN, opMoonDir) > 0.0 ? opMoonVisibility(opWP, opWN) : 1.0;
@@ -81,30 +97,31 @@ const VOLUME_LIGHTING = /* glsl */ `
   vec4 opV0 = texture(opVol0, opUvw);
   vec3 opC0 = opV0.rgb;
   // L1 volumes are stored normalized to [-1, 1] over 2 * c0 as RGBA8 (127 = exact zero).
-  vec3 opL1Scale = opC0 * (2.0 / 127.0);
-  vec3 opCr = (texture(opVol1, opUvw).xyz * 255.0 - 127.0) * opL1Scale.r;
-  vec3 opCg = (texture(opVol2, opUvw).xyz * 255.0 - 127.0) * opL1Scale.g;
-  vec3 opCb = (texture(opVol3, opUvw).xyz * 255.0 - 127.0) * opL1Scale.b;
+  // Keep them normalized here so Geomerics R = length(L1)/(2*c0) needs no scale+divide round-trip.
+  const float opDecScale = 255.0 / 127.0;
+  vec3 opNr = texture(opVol1, opUvw).xyz * opDecScale - 1.0;
+  vec3 opNg = texture(opVol2, opUvw).xyz * opDecScale - 1.0;
+  vec3 opNb = texture(opVol3, opUvw).xyz * opDecScale - 1.0;
 
   // Non-linear L1 reconstruction (Geomerics), shared across both normal (diffuse) and reflection lookups.
-  vec3 opShLen = vec3(length(opCr), length(opCg), length(opCb));
+  vec3 opShLen = vec3(length(opNr), length(opNg), length(opNb));
   vec3 opShInvLen = 1.0 / max(opShLen, vec3(1e-5));
-  vec3 opShR = min(opShLen / (2.0 * max(opC0, vec3(1e-6))), vec3(0.98));
+  vec3 opShR = min(opShLen, vec3(0.98));
   vec3 opShP = 1.0 + 2.0 * opShR;
   vec3 opShA = (1.0 - opShR) / (1.0 + opShR);
   vec3 opShScale = (1.0 - opShA) * (opShP + 1.0);
   vec3 opShValid = step(vec3(1e-5), opShLen) * step(vec3(1e-6), opC0);
   vec3 opShFallback = max(opC0, vec3(0.0));
 
-  vec3 opQn = max(0.5 + 0.5 * vec3(dot(opWN, opCr), dot(opWN, opCg), dot(opWN, opCb)) * opShInvLen, vec3(0.0));
+  vec3 opQn = max(0.5 + 0.5 * vec3(dot(opWN, opNr), dot(opWN, opNg), dot(opWN, opNb)) * opShInvLen, vec3(0.0));
   vec3 opDiffIrr = mix(opShFallback, opC0 * (opShA + opShScale * pow(opQn, opShP)), opShValid);
 
   // iblIrradiance rather than irradiance: it passes through three's multi-scatter split, so diffuse
   // gives up exactly the energy the specular lobe took.
   iblIrradiance = max(opDiffIrr, opAmbientFloor);
 
-  vec3 opR = mat3(opCamToWorld) * reflect(-geometryViewDir, geometryNormal);
-  vec3 opQr = max(0.5 + 0.5 * vec3(dot(opR, opCr), dot(opR, opCg), dot(opR, opCb)) * opShInvLen, vec3(0.0));
+  vec3 opR = opCamRot * reflect(-geometryViewDir, geometryNormal);
+  vec3 opQr = max(0.5 + 0.5 * vec3(dot(opR, opNr), dot(opR, opNg), dot(opR, opNb)) * opShInvLen, vec3(0.0));
   vec3 opReflIrr = mix(opShFallback, opC0 * (opShA + opShScale * pow(opQr, opShP)), opShValid);
 
   float opSkyVis = opV0.a;
@@ -117,16 +134,16 @@ const VOLUME_LIGHTING = /* glsl */ `
 
   // Treats the volume's dominant direction as one soft light, which gives wet floors a real sheen
   // toward whatever lights the room.
-  const vec3 opLuma = vec3(0.2126, 0.7152, 0.0722);
-  vec3 opC1 = opCr * opLuma.r + opCg * opLuma.g + opCb * opLuma.b;
+  vec3 opW = opC0 * vec3(0.4252, 1.4304, 0.1444);
+  vec3 opC1 = opNr * opW.r + opNg * opW.g + opNb * opW.b;
   float opLen = length(opC1);
   if (opLen > 1e-4) {
     vec3 opDom = opC1 / opLen;
-    vec3 opDomView = opDom * mat3(opCamToWorld);
-    float opNdL = saturate(dot(geometryNormal, opDomView));
+    float opNdL = saturate(dot(opWN, opDom));
     if (opNdL > 0.0) {
+      vec3 opDomView = opDom * opCamRot;
       // Capped, because the volume peaks right next to a lamp and glossy tile turns that into a hot spot.
-      vec3 opDomCol = min(max(vec3(dot(opCr, opDom), dot(opCg, opDom), dot(opCb, opDom)) * 1.3, vec3(0.0)), vec3(3.0));
+      vec3 opDomCol = min(max(vec3(dot(opNr, opDom), dot(opNg, opDom), dot(opNb, opDom)) * (opC0 * 2.6), vec3(0.0)), vec3(3.0));
       PhysicalMaterial opSoft = material;
       opSoft.roughness = max(material.roughness, 0.22);
       reflectedLight.directSpecular += opDomCol * opNdL * BRDF_GGX(opDomView, geometryViewDir, geometryNormal, opSoft);

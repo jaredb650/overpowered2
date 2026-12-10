@@ -54,6 +54,11 @@ export class MovementFeedback {
   private readonly along = new THREE.Vector3();
   private readonly wallNormal = new THREE.Vector3();
   private readonly slamHits: EnemyInstance[] = [];
+  private readonly slamChopped = new Set<EnemyInstance>();
+  private readonly slamFwd = new THREE.Vector3();
+  private readonly slamRight = new THREE.Vector3();
+  private readonly slamRel = new THREE.Vector3();
+  private readonly slamImpactPt = new THREE.Vector3();
   private readonly gibs = Array.from({ length: GIB_SPOTS }, () => ({ at: new THREE.Vector3(), until: -1 }));
   private nextGib = 0;
   private jetLoop: LoopHandle | null = null;
@@ -62,6 +67,10 @@ export class MovementFeedback {
   private readonly jetDir = new THREE.Vector3();
   private readonly slamDamage: DamageInfo = {
     amount: 0, type: 'crush', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'slam',
+  };
+  private readonly chopDamage: DamageInfo = {
+    amount: 0, type: 'slash', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'sword_slam',
+    region: 'chest', severMult: 4.2, slicePlaneNormal: new THREE.Vector3(),
   };
   private readonly stepOpts: PlayOptions = { volume: 1, pitch: 1, pitchJitter: 0.08 };
   private readonly squelchOpts: PlayOptions = { volume: 1, pitch: 1.12, pitchJitter: 0.12 };
@@ -128,13 +137,17 @@ export class MovementFeedback {
       events.on('player:slamstart', () => audio.play('slam_start')),
       events.on('player:slam', e => {
         const k = clamp(e.impact / FEEDBACK.slamFullAt, 0.3, 1);
+        const held = this.ctx.weapons?.current;
+        const isSword = held === 'sword' || held === 'greatsword';
         audio.play('slam_impact', { volume: 0.6 + 0.4 * k, pitch: e.big ? 0.72 : 1 });
-        this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.8, delay: 0.06 });
+        if (!isSword) this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.8, delay: 0.06 });
         render.post.radialBlur(0.45 * k, 0.25);
         render.post.chromatic(0.5 * k, 0.2);
         fx.slam(e.position, e.big ? 1.6 : k);
-        if (e.big) this.groundImpact(e.position);
+        if (e.big) this.groundImpact(e.position, isSword);
         this.ctx.physics.radialImpulse(e.position, e.radius, 30 * k * (e.big ? FEEDBACK.bigSlamDamage : 1));
+        this.slamChopped.clear();
+        if (isSword) this.swordSlamChop(e.position, k, e.big === true, held === 'greatsword');
         this.slamEnemies(e.position, e.radius, k, e.big === true);
       }),
       events.on('player:dropkill', e => this.dropKill(e.kind, e.position)),
@@ -297,10 +310,10 @@ export class MovementFeedback {
    * A big slam's ground impact, not an explosion: a deep thud and the second fist landing, a ring of dust rolling out,
    * floor thrown up in chips and a wide crack. Nothing burns.
    */
-  private groundImpact(at: THREE.Vector3): void {
+  private groundImpact(at: THREE.Vector3, suppressHandPlant = false): void {
     const { audio, fx, render } = this.ctx;
     audio.play('land_hard', { volume: 1, pitch: 0.62 });
-    this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.7, delay: 0.03 });
+    if (!suppressHandPlant) this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.7, delay: 0.03 });
     for (let r = 0; r < SLAM_RINGS.length; r++) {
       const [ring, count, scale] = SLAM_RINGS[r]!;
       for (let i = 0; i < count; i++) {
@@ -312,6 +325,75 @@ export class MovementFeedback {
     fx.chips(at, 0x6f6a63, 14);
     // Stand-in renderers in the tests have no decals.
     render.decals?.add('crack', at, UP, 5.5, Math.random() * Math.PI * 2);
+  }
+
+  /**
+   * Shockwave landing while holding the Katana or Claymore: slams the blade vertically into the floor ahead,
+   * showering sparks and cleaving/bisecting any enemy standing in the forward path of the blade.
+   */
+  private swordSlamChop(center: THREE.Vector3, strength: number, big: boolean, claymore: boolean): void {
+    const { audio, fx, render, enemies, weapons } = this.ctx;
+    const yaw = this.player.yaw;
+    const fwd = this.slamFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+    const right = this.slamRight.set(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+    const isEnergy = !claymore && weapons?.fitted?.has('swordEnergy') === true;
+
+    const bladeReach = claymore ? (big ? 4.4 : 3.7) : (big ? 3.5 : 2.9);
+    const halfWidth = claymore ? 1.05 : 0.78;
+    const impactDist = claymore ? 2.1 : 1.6;
+    this.slamImpactPt.copy(center).addScaledVector(fwd, impactDist);
+
+    audio.play(claymore ? 'claymore_cleave_land' : 'katana_cleave_land', {
+      position: this.slamImpactPt,
+      volume: 0.85 + 0.15 * strength,
+      pitch: big ? 0.86 : 1,
+      pitchJitter: 0.05,
+    });
+    fx.sparks?.(this.slamImpactPt, UP, claymore ? (big ? 38 : 26) : (big ? 28 : 18), isEnergy ? 0x99f0ff : 0xfff2cc);
+    render.decals?.add('slash', this.slamImpactPt, UP, claymore ? (big ? 3.8 : 3.0) : (big ? 2.8 : 2.2), Math.atan2(fwd.x, fwd.z));
+
+    const count = enemies?.query(center, bladeReach + 1.2, this.slamHits);
+    if (typeof count !== 'number' || count <= 0) return;
+
+    const d = this.chopDamage;
+    const baseDmg = claymore ? lerp(200, 310, strength) : lerp(145, 220, strength);
+    d.amount = baseDmg * (big ? 1.45 : 1);
+    d.source = claymore ? 'greatsword_slam' : 'sword_slam';
+    d.force = claymore ? 260 : 170;
+    d.severMult = claymore ? 5.5 : 4.2;
+    d.slicePlaneNormal!.copy(right);
+    d.sliceOpts = claymore ? { instant: true } : undefined;
+    d.vaporize = isEnergy ? true : undefined;
+    d.dir.set(fwd.x * 0.55, -0.84, fwd.z * 0.55).normalize();
+
+    let choppedAny = false;
+    const backPad = claymore ? -0.45 : -0.35;
+    for (let i = 0; i < Math.min(count, MAX_SLAM_TARGETS); i++) {
+      const enemy = this.slamHits[i]!;
+      if (!enemy.alive) continue;
+      this.slamRel.copy(enemy.position).sub(center);
+      if (Math.abs(this.slamRel.y) > 2.4) continue;
+      const along = this.slamRel.x * fwd.x + this.slamRel.z * fwd.z;
+      if (along < backPad || along > bladeReach) continue;
+      const lateral = Math.abs(this.slamRel.x * right.x + this.slamRel.z * right.z);
+      if (lateral > halfWidth + 0.25) continue;
+
+      d.point.copy(enemy.center);
+      enemies.applyDamage(enemy, d);
+      this.slamChopped.add(enemy);
+      choppedAny = true;
+    }
+
+    if (choppedAny) {
+      audio.play(claymore ? 'claymore_chop_bisect' : isEnergy ? 'katana_energy_sear' : 'katana_meteor_chop', {
+        position: this.slamImpactPt,
+        volume: 1,
+        pitchJitter: 0.05,
+      });
+      if (!claymore && !isEnergy) {
+        (weapons as { katanaSheath?: { markBloody?(energy: boolean): void } } | undefined)?.katanaSheath?.markBloody?.(false);
+      }
+    }
   }
 
   /**
@@ -357,6 +439,7 @@ export class MovementFeedback {
     const peak = lerp(FEEDBACK.slamDamageMin, FEEDBACK.slamDamageMax, strength) * (big ? FEEDBACK.bigSlamDamage : 1);
     for (let i = 0; i < Math.min(count, MAX_SLAM_TARGETS); i++) {
       const enemy = this.slamHits[i]!;
+      if (this.slamChopped.has(enemy)) continue;
       const distance = enemy.position.distanceTo(center);
       d.amount = peak * lerp(1, FEEDBACK.slamEdge, clamp(distance / radius));
       d.point.copy(enemy.center);

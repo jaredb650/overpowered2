@@ -22,8 +22,8 @@ export const MATERIALS: readonly Mat[] = [
 
 /** Chunks across the map per material. */
 const CHUNKS_ACROSS: Partial<Record<Mat, number>> = {
-  concrete: 5, concreteDark: 5, steel: 5, steelDark: 5, panel: 4, plywood: 4, asphalt: 3, rust: 3, tile: 3, dirt: 3, grate: 3,
-  paintWhite: 3, paintRed: 3, paintYellow: 3, hazard: 2, glass: 2, rubber: 2, plaster: 3, carpet: 2,
+  concrete: 3, concreteDark: 3, steel: 3, steelDark: 3, panel: 2, plywood: 2, asphalt: 2, rust: 2, tile: 2, dirt: 2, grate: 2,
+  paintWhite: 2, paintRed: 2, paintYellow: 2, hazard: 1, glass: 1, rubber: 1, plaster: 2, carpet: 1,
 };
 const MAP_MIN = -180;
 const MAP_SIZE = 360;

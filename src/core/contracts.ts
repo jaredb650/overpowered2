@@ -143,6 +143,8 @@ export interface DamageInfo {
      * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
      */
     spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+    /** Immediate chop apart on contact: skips the katana's delayed hold/slide and launches both halves dynamically on frame 0. */
+    instant?: boolean;
   };
   /**
    * Knee Flurry katana slice: held externally until the flying-knee slow-mo beat ends, with raised cut cap
@@ -302,11 +304,19 @@ export interface BakedLight {
   radius: number;
 }
 
+export interface VoxelGridDescriptor {
+  data: Uint8Array;
+  origin: readonly [number, number, number];
+  dims: readonly [number, number, number];
+}
+
 export interface LightVolumeBakeInput {
   bounds: THREE.Box3;
   lights: BakedLight[];
   /** Solid-space test used for occlusion, in world coordinates. */
   isSolid(x: number, y: number, z: number): boolean;
+  /** Optional direct 1 m occupancy grid matching `isSolid`, avoiding millions of closure calls on the main thread. */
+  voxelGrid?: VoxelGridDescriptor;
   /** Target voxel edge in meters. Defaults to 1.5. Dimensions are capped at 200 x 48 x 200. */
   voxelSize?: number;
 }
@@ -655,6 +665,8 @@ export interface WoundHit {
 }
 
 export interface CharacterLibrary extends GameSystem {
+  /** Starts fetching and decoding character models & atlases early without waiting. */
+  prefetch?(archetypes?: string[]): void;
   /** Loads baked models. Safe to call repeatedly. */
   load(archetypes?: string[]): Promise<void>;
   spawn(archetype: string): CharacterInstance;
@@ -748,6 +760,8 @@ export interface HeadSplit {
 }
 
 export interface GoreSystem extends GameSystem {
+  /** Pre-physics step: lets fast-moving ragdolls shatter breakable glass ahead of them before Rapier bounces them. */
+  prePhysics?(dt: number): void;
   /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
   /** Marks a stripped segment and opens the wound. True only on the first strip. */
@@ -1149,8 +1163,10 @@ export interface FxSystem extends GameSystem {
   beam(from: THREE.Vector3, to: THREE.Vector3, kind: BeamKind, width?: number, seconds?: number): void;
   /** One lightning bolt with forks. */
   arc(from: THREE.Vector3, to: THREE.Vector3, color?: THREE.ColorRepresentation, seconds?: number, width?: number): void;
-  /** Sword crescent on the plane through `center` with `normal`, sweeping `arc` radians from `startDir`. */
-  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind?: SlashKind): void;
+  /** Sword crescent on the plane through `center` with `normal`, sweeping `arc` radians from `startDir`. `bloodAt` in 0..1 turns the arc bloody from that fraction onward. */
+  slash(center: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arc: number, radius: number, kind?: SlashKind, bloodAt?: number): number | void;
+  /** Marks an active sword crescent (returned by `slash`) bloody from normalized arc fraction `bloodAt` (0..1) onward. */
+  stainSlash?(handle: number, bloodAt: number): void;
   /** One frame of flamethrower stream. Call every frame while firing. */
   flame(position: THREE.Vector3, dir: THREE.Vector3, intensity?: number): void;
   /** One nozzle of a jet pack: `count` short fire puffs along `dir`. The caller paces it. */
@@ -1817,6 +1833,10 @@ export interface DestructionManagerLike {
   nukeSweep(epicenter: THREE.Vector3, maxRadius?: number): void;
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   damageCollider(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
+  /** True when `collider` belongs to an intact destructible glass node. */
+  isGlass?(collider: RAPIER.Collider | null): boolean;
+  /** Shatters intact destructible glass nodes within `radius` of `center`. */
+  shatterGlassInRadius?(center: THREE.Vector3, radius: number, source: string): number;
   addThermalHeat?(center: THREE.Vector3, radius: number, energy: number, source?: string): void;
   extinguishRadius?(center: THREE.Vector3, radius: number): void;
   tryVehicleRam?(
@@ -1840,6 +1860,10 @@ export interface WorldObjects {
   readonly killY?: number | null;
   /** True when `collider` belongs to an explosive barrel or tank. */
   isExplosive(collider: RAPIER.Collider | null): boolean;
+  /** True when `collider` belongs to an intact breakable glass pane or destructible glass node (not static decorative glass). */
+  isBreakableGlass?(collider: RAPIER.Collider | null): boolean;
+  /** Instantly shatters a breakable glass collider (and optionally adjacent glass panes within `adjacentRadius`). */
+  shatterGlass?(collider: RAPIER.Collider | null, hitPoint?: THREE.Vector3, source?: string, adjacentRadius?: number): boolean;
   /** Damages the explosive owning `collider`. Returns true if the collider was an explosive. */
   damageExplosive(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
   /** Damages every explosive in range, with distance falloff. Rockets and grenades call this so barrels chain. */
@@ -1935,6 +1959,8 @@ export interface Ctx {
   audio: AudioSystem;
   player: PlayerSystem;
   camera: CameraRig;
+  /** Published by Game when constructed; lets systems defer non-critical warmups until boot exits. */
+  game?: { readonly state: GameState };
 }
 
 declare module './gameplay' {

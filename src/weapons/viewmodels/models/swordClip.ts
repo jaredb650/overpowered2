@@ -1290,7 +1290,8 @@ export function clip(a: Anim): void {
     set(cur, clipProbe.pose);
     smear = 0;
   }
-  setSteelSmearStyle(smearStyle, smear);
+  const hitBlood = !a.mods?.has('swordEnergy') && a.contact >= 0 && (a.contactKind === 'flesh' || a.contactKind === 'kill') ? 1 : 0;
+  setSteelSmearStyle(smearStyle, smear, hitBlood);
   blockOverlay(a, cur);
 
   a.bladeHeat = Math.max(heat, damp(a.bladeHeat, 0, 2.6, a.dt));

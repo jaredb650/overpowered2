@@ -442,7 +442,11 @@ export class CleaveHold {
       // About his front, the way that takes the top of this half away from the cut.
       h.spin.copy(this.frame.front).multiplyScalar(-side * CleaveTuning.spin * scale * (side > 0 ? 1 : 0.92));
       if (_v.crossVectors(h.spin, _u.set(0, 1, 0)).dot(this.frame.normal) * side < 0) h.spin.negate();
-      h.slide.crossVectors(h.spin, _v.copy(this.home[i]!).sub(this.frame.foot)).addScaledVector(this.frame.normal, side * CleaveTuning.push);
+      if (h.body) h.body.worldCom(_v);
+      else _v.copy(this.home[i]!);
+      h.slide.crossVectors(h.spin, _v.sub(this.frame.foot)).addScaledVector(this.frame.normal, side * CleaveTuning.push);
+      // Keep sibling midline hulls suppressed through the rigid tipping phase until both hand off to ragdolls.
+      h.suppressRigidFor = CleaveTuning.rigid + 0.05;
       if (h.sear) h.vapor = now;
       h.releaseAt = Math.max(1e-6, now);
     });

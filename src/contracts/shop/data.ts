@@ -239,6 +239,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 250, wave: 0,
     lore: 'Issued because the blade, unlike the ammunition, is not billed. It stops bullets, which the Council regards as a perk rather than a benefit.',
   },
+  greatsword: {
+    price: 900, wave: 4,
+    lore: 'A five-foot highland claymore issued for corridors where surgical precision is an administrative delay. Swings wide, cleaves straight through plate, and separates occupants on contact without ceremony.',
+  },
   shear: {
     price: 1150, wave: 5,
     lore: 'A delayed-blowback hyperburst rifle with a canted magazine and a pulley inside the receiver. Two rounds leave at eighteen hundred a minute before the recoil arrives; Procurement has classified the second round as complimentary.',
@@ -637,6 +641,18 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   gimletLong: {
     price: 900, wave: 5,
     lore: 'A longer barrel and full-length rail handguard for the Gimlet. Slightly slower, noticeably harder, and with AP rounds fitted it treats body armour as a filing error.',
+  },
+  gimletCarry: {
+    price: 300, wave: 1,
+    lore: 'A forged carry handle with fixed aperture irons and a pinned front sight post. Optics mount atop the arch for an upright sightline, faster draw and quicker aim.',
+  },
+  gimletHeatShield: {
+    price: 450, wave: 2,
+    lore: 'A perforated barrel shroud tailored to every Gimlet barrel length. Keeps the fore-end planted under sustained automatic fire while leaving full clearance for the launcher.',
+  },
+  gimletStock: {
+    price: 350, wave: 1,
+    lore: 'A plain fixed polymer rifle stock for the Gimlet. Holds focus zoom sixty percent longer, recovers sooner and tames recoil; the Council appreciates a solid cheek weld.',
   },
   harrowShort: {
     price: 850, wave: 4,

@@ -670,7 +670,7 @@ describe('what lies on the dead (pieces, trunk pieces and guts on a heap)', () =
   }
 
   it('loose pieces that come down on a heap lie on it, where they fell through every body to the floor', () => {
-    heap(8, 0, 60);
+    heap(10, 0, 60);
     const high = drop(0, 60);
     // The floor is at 0 and a lump this size lies about 4 cm up on it. One body is round and most of what lands on it
     // rolls off; a heap holds some of it up.

@@ -261,34 +261,37 @@ export class EnemyFire {
     if (target.id === session.lobby.you) {
       const w = ctx.weapons;
       const player = ctx.player;
-      if (w.current !== 'sword' || !w.guarding || (player.parked && player.interceptor !== null)) return false;
-      if (!guardCovers(dir, player.forward, w.fitted?.has('swordEnergy') === true)) return false;
+      const claymore = w.current === 'greatsword';
+      if ((w.current !== 'sword' && !claymore) || !w.guarding || (player.parked && player.interceptor !== null)) return false;
+      if (!guardCovers(dir, player.forward, !claymore && w.fitted?.has('swordEnergy') === true, claymore)) return false;
       cutPoint(end, dir, player.eye, player.forward, this.cutAt);
       return true;
     }
     const remote = session.remotes.get(target.id);
-    if (!remote?.guardUp || remote.watcher.holding !== 'sword') return false;
+    const rClaymore = remote?.watcher.holding === 'greatsword';
+    if (!remote?.guardUp || (remote.watcher.holding !== 'sword' && !rClaymore)) return false;
     this.cutDir.subVectors(remote.eye, from).normalize();
-    if (!guardCovers(this.cutDir, remote.forward, remote.watcher.has('swordEnergy'))) return false;
+    if (!guardCovers(this.cutDir, remote.forward, !rClaymore && remote.watcher.has('swordEnergy'), rClaymore)) return false;
     cutFrom(from, remote.eye, remote.forward, this.cutAt);
     return true;
   }
 
   /**
-   * Guest: a shot the host says ends at me (at my body, or at the cut it foresaw) while my own katana's guard takes it: it
+   * Guest: a shot the host says ends at me (at my body, or at the cut it foresaw) while my own katana/claymore guard takes it: it
    * ends at my own cut point, where my sparks and halves are (Combat.deflected from targeting.ts `hurtIn`). Null otherwise.
    */
   private ownCut(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 | null {
     const { ctx } = this.w;
     const player = ctx.player;
     const w = ctx.weapons;
-    if (!player.alive || w.current !== 'sword' || !w.guarding || (player.parked && player.interceptor !== null)) return null;
+    const claymore = w.current === 'greatsword';
+    if (!player.alive || (w.current !== 'sword' && !claymore) || !w.guarding || (player.parked && player.interceptor !== null)) return null;
     const eye = player.eye;
     const atMe = to.distanceToSquared(eye) < CUT_REACH * CUT_REACH
       || closestSegmentPoints(to, to, player.position, eye).dist2 < PLAYER_RADIUS * PLAYER_RADIUS;
     if (!atMe) return null;
     this.cutDir.subVectors(eye, from).normalize();
-    if (!guardCovers(this.cutDir, player.forward, w.fitted?.has('swordEnergy') === true)) return null;
+    if (!guardCovers(this.cutDir, player.forward, !claymore && w.fitted?.has('swordEnergy') === true, claymore)) return null;
     return cutFrom(from, eye, player.forward, this.cutAt);
   }
 

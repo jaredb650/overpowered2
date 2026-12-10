@@ -162,13 +162,17 @@ export const StandTuning = {
    * the round lands on the real body, which loosens where it was struck (`limbSlack`), and no spring in the animation adds
    * a second, made-up flinch on top. 1 is stage 4a's.
    */
-  animFlinch: DevFlags.alwaysOn ? 0 : 1,
+  get animFlinch(): number {
+    return DevFlags.alwaysOn ? 0 : 1;
+  },
   /**
    * A round on a body on its muscles loosens the part it struck (stage 4b): that joint's drive drops by `limbSlack` (and its
    * parent's by half that) plus `limbSlackPerDv` for each m/s the hit gave the body, at most `limbSlackMost`, and comes back
    * over `limbSlackSeconds`. An arm shot hangs and swings for a moment; a chest shot folds the trunk a little.
    */
-  limbSlack: DevFlags.alwaysOn ? 0.35 : 0,
+  get limbSlack(): number {
+    return DevFlags.alwaysOn ? 0.35 : 0;
+  },
   limbSlackPerDv: 0.6,
   limbSlackMost: 0.8,
   limbSlackSeconds: 0.45,
@@ -251,7 +255,7 @@ export class Stand {
     // does not catch, however healthy it is. Left to the body alone, the same 150 N·s felled it or not on which joints
     // the round happened to jolt.
     const gives = smoothstep(t.pinYieldFrom, t.pinYieldFull, dv);
-    this.budget = (this.budget - t.hitCost * cost) * (1 - gives);
+    this.budget = Math.max(0, (this.budget - t.hitCost * cost) * (1 - gives));
     this.yielded = Math.max(this.yielded, gives);
     // As loose as the hit was hard, on top of what the last one left: a round a Brute hardly feels must not slacken it.
     this.loose = Math.max(this.loose * (1 - clamp(this.since / t.rampSeconds)), clamp(dv / t.pinYieldFull));
@@ -263,7 +267,7 @@ export class Stand {
     // Led and out of its stagger, a footfall is a step it means to take: walking costs nothing.
     if (this.led && !this.reeling) return;
     this.steps++;
-    this.budget -= StandTuning.perStep;
+    this.budget = Math.max(0, this.budget - StandTuning.perStep);
   }
 
   /**
@@ -300,7 +304,7 @@ export class Stand {
     if (this.led) {
       const far = clamp((gap - t.knockOut) / (t.gapFull - t.knockOut));
       const rest = clamp(this.rest);
-      if (far > 0) this.budget -= t.gapDrain * far * dt;
+      if (far > 0) this.budget = Math.max(0, this.budget - t.gapDrain * far * dt);
       else if (this.budget > rest) this.budget = Math.max(rest, this.budget - t.restSink * dt);
       else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(rest, this.budget + t.regain * dt);
       if (this.told) this.budget = Math.max(this.budget, t.toldFloor);

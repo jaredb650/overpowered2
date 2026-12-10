@@ -252,6 +252,15 @@ export class Player implements PlayerSystem {
   private slamFall = 0;
   private preStepVy = 0;
 
+  /** Executions' custom aerial assassination hook (enemies/outpost/executions): returns true when a quick aerial scene takes over. */
+  airAssassinateExec: ((opts: {
+    enemy: EnemyInstance;
+    kind: 'blade' | 'slam';
+    weapon: string | undefined;
+    fall: number;
+    onKill: () => void;
+  }) => boolean) | null = null;
+
   private readonly wallN = new THREE.Vector3();
   private readonly wallT = new THREE.Vector3();
   /** The last wall kicked from or run on: same plane cannot be reused until landing or touching another wall. */
@@ -1273,32 +1282,55 @@ export class Player implements PlayerSystem {
    * The capsule cast still decides when the ray misses, which is standing on a lip with the centre past the edge.
    */
   private findFloor(probe: number): boolean {
-    const r = T.radius;
-    const start = this.tmp2.copy(this.pos);
-    start.y += r;
-    if (this.body.castRay(start, DOWN, r / this.minWalkY + probe, this.hit3) && this.hit3.normal.y >= this.minWalkY) {
-      const drop = this.hit3.toi - r / this.hit3.normal.y - T.skin;
-      if (drop <= probe) {
-        // Close enough that nothing else can be in the way.
-        this.floorN.copy(this.hit3.normal);
-        this.floorDrop = drop;
-        this.floorCollider = this.hit3.collider;
-        if (drop < T.skin * 3) return true;
-        this.motion.set(0, -drop, 0);
-        if (!this.body.sweep(this.pos, this.height, this.motion, this.hit)) return true;
-        // Something stands between the feet and the floor under the centre: a lip or a stair nose.
-        if (!this.resolveFloor(this.hit)) return false;
-        this.floorN.copy(this.hit2.normal);
-        this.floorDrop = this.hit.toi * drop - T.skin;
-        return true;
+    const objects = this.ctx.world?.objects;
+    const fastFall = this.isFastFalling();
+    for (let pass = 0; pass < 4; pass++) {
+      const r = T.radius;
+      const start = this.tmp2.copy(this.pos);
+      start.y += r;
+      if (this.body.castRay(start, DOWN, r / this.minWalkY + probe, this.hit3) && this.hit3.normal.y >= this.minWalkY) {
+        const drop = this.hit3.toi - r / this.hit3.normal.y - T.skin;
+        if (drop <= probe) {
+          if (fastFall && objects?.isBreakableGlass?.(this.hit3.collider)) {
+            objects.shatterGlass?.(this.hit3.collider, this.hit3.point, 'slam', T.radius + 0.15);
+            continue;
+          }
+          // Close enough that nothing else can be in the way.
+          this.floorN.copy(this.hit3.normal);
+          this.floorDrop = drop;
+          this.floorCollider = this.hit3.collider;
+          if (drop < T.skin * 3) return true;
+          this.motion.set(0, -drop, 0);
+          if (!this.body.sweep(this.pos, this.height, this.motion, this.hit)) return true;
+          if (fastFall && objects?.isBreakableGlass?.(this.hit.collider)) {
+            objects.shatterGlass?.(this.hit.collider, this.hit.point, 'slam', T.radius + 0.15);
+            continue;
+          }
+          // Something stands between the feet and the floor under the centre: a lip or a stair nose.
+          if (!this.resolveFloor(this.hit)) return false;
+          this.floorN.copy(this.hit2.normal);
+          this.floorDrop = this.hit.toi * drop - T.skin;
+          return true;
+        }
       }
+      this.motion.set(0, -probe, 0);
+      if (!this.body.sweep(this.pos, this.height, this.motion, this.hit)) return false;
+      if (fastFall && objects?.isBreakableGlass?.(this.hit.collider)) {
+        objects.shatterGlass?.(this.hit.collider, this.hit.point, 'slam', T.radius + 0.15);
+        continue;
+      }
+      if (!this.resolveFloor(this.hit)) return false;
+      this.floorN.copy(this.hit2.normal);
+      this.floorDrop = this.hit.toi * probe - T.skin;
+      this.floorCollider = this.hit.collider;
+      return true;
     }
-    this.motion.set(0, -probe, 0);
-    if (!this.body.sweep(this.pos, this.height, this.motion, this.hit) || !this.resolveFloor(this.hit)) return false;
-    this.floorN.copy(this.hit2.normal);
-    this.floorDrop = this.hit.toi * probe - T.skin;
-    this.floorCollider = this.hit.collider;
-    return true;
+    return false;
+  }
+
+  /** True while diving downward fast enough to burst straight through breakable glass instead of landing on it. */
+  private isFastFalling(): boolean {
+    return this.slamming || this.dropAssassinating || (!this.grounded && this.slideHeld && this.v.y <= -8);
   }
 
   /** Removes fall speed on touchdown. Fall speed must never turn into run speed, but a ramp keeps horizontal speed. */
@@ -1462,8 +1494,20 @@ export class Player implements PlayerSystem {
   }
 
   private heightAboveGround(max: number): number {
-    if (!this.body.castRay(this.pos, DOWN, max, this.hit3)) return max;
-    return this.hit3.toi;
+    const objects = this.ctx.world?.objects;
+    let total = 0;
+    const o = this.tmp2.copy(this.pos);
+    for (let pass = 0; pass < 4 && total < max; pass++) {
+      const rem = max - total;
+      if (!this.body.castRay(o, DOWN, rem, this.hit3)) return max;
+      total += this.hit3.toi;
+      if (!objects?.isBreakableGlass?.(this.hit3.collider)) return total;
+      // Step just past the thin glass pane and measure to the real floor below it.
+      const step = this.hit3.toi + 0.06;
+      o.y -= step;
+      total += 0.06;
+    }
+    return Math.min(total, max);
   }
 
   private startSlam(): void {
@@ -2858,7 +2902,7 @@ export class Player implements PlayerSystem {
     return best;
   }
 
-  /** Nothing solid between the feet and the top of his head: a floor or a roof in between makes him no target. */
+  /** Nothing solid between the feet and the top of his head: a floor or a roof in between makes him no target (breakable glass is burst through). */
   private dropClear(e: EnemyInstance): boolean {
     const from = this.tmp2.set(this.pos.x, this.pos.y + 0.1, this.pos.z);
     const to = this.tmp.set(e.position.x, e.position.y + DROP_HEAD, e.position.z);
@@ -2866,7 +2910,17 @@ export class Player implements PlayerSystem {
     const len = this.dir.length();
     if (len < 1e-3) return true;
     this.dir.divideScalar(len);
-    return !this.body.castRay(from, this.dir, len, this.hit3);
+    const objects = this.ctx.world?.objects;
+    let covered = 0;
+    for (let pass = 0; pass < 4 && covered < len; pass++) {
+      const rem = len - covered;
+      if (!this.body.castRay(from, this.dir, rem, this.hit3)) return true;
+      if (!objects?.isBreakableGlass?.(this.hit3.collider)) return false;
+      const step = this.hit3.toi + 0.06;
+      from.addScaledVector(this.dir, step);
+      covered += step;
+    }
+    return true;
   }
 
   private startDrop(target: EnemyInstance): void {
@@ -2943,7 +2997,7 @@ export class Player implements PlayerSystem {
     if (this.dropT >= T.dropKillMaxTime || dy < -T.dropKillImpactHeight) this.endDrop();
   }
 
-  /** The finisher: the kill (a boss's heavy hit), the slam's shove on the men beside him, the event, and the short recovery. */
+  /** The finisher: hands off to a quick custom aerial assassination scene when available, else falls back to instant damage. */
   private finishDrop(e: EnemyInstance): void {
     const kind = this.dropKind;
     const fall = Math.max(0, this.dropStartY - this.pos.y);
@@ -2954,7 +3008,28 @@ export class Player implements PlayerSystem {
     this.hopVx = this.hopVz = 0;
     this.landGraceT = this.landWeightT = 0;
     this.slideQueued = false;
+    // Landed on him or beside him: the air moves come back, and the kick's free air kick with them.
+    this.hasDoubleJump = true;
+    this.jetBurnT = 0;
+    this.hasLastWall = false;
+    this.flung = false;
+    this.sprung = true;
     const enemies = (this.ctx as { enemies?: { applyDamage?(e: EnemyInstance, d: DamageInfo): unknown; query?(c: THREE.Vector3, r: number, out: EnemyInstance[]): number } }).enemies;
+    const weapon = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
+    this.position.copy(this.pos);
+    if (this.airAssassinateExec?.({
+      enemy: e,
+      kind,
+      weapon,
+      fall,
+      onKill: () => {
+        if (kind === 'slam' && typeof enemies?.applyDamage === 'function' && typeof enemies.query === 'function') {
+          this.dropShock(enemies as Parameters<Player['dropShock']>[0], e);
+        }
+      },
+    })) {
+      return;
+    }
     const d = this.dropDamage;
     if (typeof enemies?.applyDamage === 'function') {
       const flatX = -Math.sin(this.simYaw);
@@ -2969,8 +3044,7 @@ export class Player implements PlayerSystem {
       d.reach = undefined;
       if (kind === 'blade') {
         // Down through the collar, a touch forward. A blade cuts; a club caves in.
-        const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
-        d.type = current === 'sword' || current === 'knife' ? 'slash' : 'melee';
+        d.type = weapon === 'sword' || weapon === 'greatsword' || weapon === 'knife' ? 'slash' : 'melee';
         d.source = 'air_assassinate_blade';
         d.dir.set(flatX * 0.3, -0.95, flatZ * 0.3).normalize();
         d.force = T.dropKillBladeForce;
@@ -2985,12 +3059,6 @@ export class Player implements PlayerSystem {
     }
     // Single player only: GameTime drops hit-stop in co-op, where it would stop every screen's world.
     this.ctx.time.hitStop?.(T.dropKillHitStop, 0.05);
-    // Landed on him or beside him: the air moves come back, and the kick's free air kick with them.
-    this.hasDoubleJump = true;
-    this.jetBurnT = 0;
-    this.hasLastWall = false;
-    this.flung = false;
-    this.sprung = true;
     this.recoverT = T.dropKillRecover;
     this.dropRecover = true;
     this.arms(T.dropKillRecover + ARMS_SLACK);
@@ -3242,8 +3310,10 @@ export class Player implements PlayerSystem {
   private slideAlong(h: number): void {
     const v = this.v;
     const hit = this.hit;
+    const objects = this.ctx.world?.objects;
     let timeLeft = h;
     let planes = 0;
+    let glassBreaks = 0;
 
     for (let it = 0; it < MAX_SLIDE_ITERATIONS && timeLeft > 1e-7; it++) {
       this.motion.copy(v).multiplyScalar(timeLeft);
@@ -3252,6 +3322,13 @@ export class Player implements PlayerSystem {
       if (!this.body.sweep(this.pos, this.height, this.motion, hit)) {
         this.pos.add(this.motion);
         return;
+      }
+      if (glassBreaks < 6 && this.isFastFalling() && objects?.isBreakableGlass?.(hit.collider)) {
+        if (objects.shatterGlass?.(hit.collider, hit.point, 'slam', T.radius + 0.15)) {
+          glassBreaks++;
+          it--;
+          continue;
+        }
       }
       const dir = this.dir.copy(this.motion).divideScalar(len);
       const n = hit.normal;

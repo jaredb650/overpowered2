@@ -38,11 +38,22 @@ const breathe = () => new Promise<void>(done => {
   });
 });
 
+const moduleCache = new Map<string, Promise<Record<string, Factory> | null>>();
+
+function preloadModule(dir: string): Promise<Record<string, Factory> | null> {
+  const key = `../${dir}/index.ts`;
+  let cached = moduleCache.get(key);
+  if (!cached) {
+    const load = modules[key];
+    cached = load ? importRetry(load).catch(err => { moduleCache.delete(key); throw err; }) : Promise.resolve(null);
+    moduleCache.set(key, cached);
+  }
+  return cached;
+}
+
 async function factory(dir: string, name: string): Promise<Factory | null> {
-  const load = modules[`../${dir}/index.ts`];
-  if (!load) return null;
-  const mod = await importRetry(load);
-  return mod[name] ?? null;
+  const mod = await preloadModule(dir);
+  return mod?.[name] ?? null;
 }
 
 async function build<T extends object>(dir: string, name: string, label: string, ...args: unknown[]): Promise<T> {
@@ -83,6 +94,7 @@ export class Game {
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
+    ctx.game = this;
     this.runPhysics = () => this.ctx.physics.step(this.ctx.time.dt);
     this.runCamera = () => this.ctx.camera.update?.();
     this.runFx = () => this.ctx.fx.update?.();
@@ -109,6 +121,8 @@ export class Game {
   async init(onProgress: Progress): Promise<void> {
     const c = this.ctx;
     this.ordered = this.frameOrder();
+    // Kick off character .bin and atlas PNG fetches + off-thread createImageBitmap early so they overlap with wiring and world build.
+    c.characters.prefetch?.();
     onProgress(BOOT.systems, 'Wiring the systems');
     await breathe();
     for (const sys of [c.render, c.physics, c.input, ...this.ordered]) {
@@ -118,7 +132,7 @@ export class Game {
     onProgress(BOOT.world, 'Surveying the site');
     await breathe();
     await c.world.build?.((f, label) => {
-      // World's fractions follow its steps, not the clock, and its last step takes two thirds of the whole boot.
+      // World's fractions follow its steps, not the clock, and its last step takes the light bake.
       if (f < WORLD_LIGHT_STEP) onProgress(BOOT.world + (f / WORLD_LIGHT_STEP) * (BOOT.light - BOOT.world), label);
       else if (f < 1) onProgress(BOOT.light, label, { to: BOOT.army, seconds: LIGHT_SECONDS });
     });
@@ -131,7 +145,6 @@ export class Game {
     await c.render.compileScene?.(true);
     await c.coop?.init();
     onProgress(1, 'Ready');
-    await breathe();
   }
 
   private freeRoamSkips(sys: GameSystem): boolean {
@@ -226,7 +239,10 @@ export class Game {
         // Menus release local controls while the room, bodies, world and physics keep ticking.
         if (this.state === 'paused' && c.coop
           && (sys === c.player || sys === c.weapons || sys === c.viewmodel || (!c.coop.world && (sys === c.combat || sys === c.progression)))) continue;
-        if (sys === c.gore) this.guard('physics', this.runPhysics);
+        if (sys === c.gore) {
+          c.gore.prePhysics?.(c.time.dt);
+          this.guard('physics', this.runPhysics);
+        }
         this.guard(names[i]!, runners[i]!);
       }
     } else {
@@ -362,33 +378,48 @@ function tickOnProofClock(hz: number, step: (now: number) => void): boolean {
 }
 
 /** Where each boot stage starts on the loading bar, sized from measured timings so the bar moves at a steady rate. */
-const BOOT = { physics: 0.01, render: 0.03, audio: 0.06, gameplay: 0.09, systems: 0.1, world: 0.13, light: 0.32, army: 0.97 };
-/** World's progress value for its light bake, and how long that took on an idle machine. Under load the bar waits at the end. */
+const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems: 0.28, world: 0.44, light: 0.72, army: 0.93 };
+/** World's progress value for its light bake, and how long that takes after multi-worker baking. Under load the bar waits at the end. */
 const WORLD_LIGHT_STEP = 0.87;
-const LIGHT_SECONDS = 7;
+const LIGHT_SECONDS = 1.6;
+
+const SYSTEM_DIRS = [
+  'render', 'input', 'audio', 'fx', 'world', 'characters', 'gore',
+  'player', 'weapons', 'weapons/viewmodels', 'enemies', 'allies',
+  'progression', 'contracts', 'ui', 'campaign',
+] as const;
 
 export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress = () => {}): Promise<Ctx> {
-  const step = async (fraction: number, label: string) => {
-    onProgress(fraction, label);
-    await breathe();
-  };
-  await step(BOOT.physics, 'Loading the engine');
-  const { Physics } = await importRetry(() => import('../physics/Physics'));
+  // Start fetching & parsing every system chunk and Rapier WASM in parallel right away, before yielding to paint.
+  const physicsPromise = importRetry(() => import('../physics/Physics')).then(({ Physics }) => Physics.create());
+  for (const dir of SYSTEM_DIRS) void preloadModule(dir).catch(() => {});
+  const coopPromise = resumedLobby && resumedMatch ? importRetry(() => import('../net')) : null;
+
+  onProgress(BOOT.physics, 'Loading the engine');
+  await breathe();
+
+  onProgress(BOOT.render, 'Mixing materials');
+  const [physics, render, input] = await Promise.all([
+    physicsPromise,
+    build<Ctx['render']>('render', 'createRenderSystem', 'render', canvas),
+    build<Ctx['input']>('input', 'createInput', 'input', canvas),
+  ]);
   const ctx = {
     time: new GameTime(),
     events: new EventBus<GameEvents>(),
-    physics: await Physics.create(),
+    physics,
+    render,
+    input,
   } as unknown as Ctx;
-  await step(BOOT.render, 'Mixing materials');
-  ctx.render = await build('render', 'createRenderSystem', 'render', canvas);
-  ctx.input = await build('input', 'createInput', 'input', canvas);
-  await step(BOOT.audio, 'Tuning the mix');
+
+  onProgress(BOOT.audio, 'Tuning the mix');
   ctx.audio = await build('audio', 'createAudio', 'audio', ctx);
   ctx.fx = await build('fx', 'createFx', 'fx', ctx);
   ctx.world = await build('world', 'createWorld', 'world', ctx);
   ctx.characters = await build('characters', 'createCharacterLibrary', 'characters', ctx);
   ctx.gore = await build('gore', 'createGoreSystem', 'gore', ctx);
-  await step(BOOT.gameplay, 'Loading the armoury');
+
+  onProgress(BOOT.gameplay, 'Loading the armoury');
   ctx.player = await build('player', 'createPlayer', 'player', ctx);
   ctx.camera = await build('player', 'createCameraRig', 'camera', ctx);
   ctx.combat = await build('weapons', 'createCombat', 'combat', ctx);
@@ -401,8 +432,8 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
   ctx.contracts = await build('contracts', 'createContracts', 'contracts', ctx);
   ctx.hud = await build('ui', 'createHud', 'hud', ctx);
   ctx.campaign = await build('campaign', 'createCampaign', 'campaign', ctx);
-  if (resumedLobby && resumedMatch) {
-    const { CoopSession } = await importRetry(() => import('../net'));
+  if (coopPromise && resumedLobby && resumedMatch) {
+    const { CoopSession } = await coopPromise;
     ctx.coop = new CoopSession(ctx, resumedLobby, resumedMatch);
   }
   return ctx;

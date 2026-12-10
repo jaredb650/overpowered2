@@ -86,16 +86,24 @@ normalised and encoded to 44.1 kHz MP3. Both were replaced on 2026-12-04 by the 
 `tacker_mag_out.mp3`, `tacker_mag_insert.mp3` and `tacker_mag_in.mp3` (the Tacker's magazine coming out, sliding in and seating;
 2026-12-04) in `public/audio/sfx/guns` are the owner's own `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`, trimmed, mixed down to
 mono, normalised and faded out; the insert is cut in two before its seat clunk.
-`sprig_shot.mp3`, `sprig_shot_auto.mp3`, `sprig_suppressed_shot.mp3`, `sprig_mag_out.mp3`, `sprig_mag_insert.mp3`, `sprig_mag_in.mp3`
-and `sprig_slide_rack.mp3` (the SPRIG's shot, its full-auto cut, through its suppressor, the magazine out, meeting the well, sliding
-in and seating, and the slide racked; 2026-12-04) in `public/audio/sfx/guns` are the owner's own `glockShotNew.wav` (replacing
-`glockShot.mp3`; left channel taken mono to preserve treble), `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and
-`glockRackingSlide.mp3`, trimmed, normalised and faded out; the full-auto cut is the shot's first 0.18 s, and the mag-in is cut in
-two at its gap.
+`sprig_shot.mp3` and `sprig_shot_auto.mp3` (the SPRIG's unsuppressed shot and its 0.18 s full-auto cut; 2026-12-10) in
+`public/audio/sfx/guns` are an Insurgency-style multi-layer composite built from ElevenLabs v2 sound-generation layers produced
+under the owner's account (close-mic CQB blast, crack transient, steel slide snap, low-end chest punch) plus a slide-slam slice
+from the owner's `glockRackingSlide.mp3`, mastered mono and encoded at 44.1 kHz 160 kbit/s.
+`sprig_suppressed_shot.mp3`, `sprig_mag_out.mp3`, `sprig_mag_insert.mp3`, `sprig_mag_in.mp3` and `sprig_slide_rack.mp3` (through
+its suppressor, the magazine out, meeting the well, sliding in and seating, and the slide racked; 2026-12-04) in
+`public/audio/sfx/guns` are the owner's own `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`,
+trimmed, normalised and faded out; the mag-in is cut in two at its gap.
 The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/guns` are the owner's own recordings too, the owner's minigun
 set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
 tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to
 mono, normalised and encoded to 44.1 kHz MP3 at 160 kbit/s.
+
+The Claymore greatsword sound set (2026-12-10) in `public/audio/sfx/claymore`: `claymore_flesh_hit.mp3` and `claymore_chop_bisect.mp3`
+are the owner's own supplied files, trimmed, mixed down to mono, and encoded to 44.1 kHz MP3 at 192 kbit/s; the remaining nine cues
+(`claymore_draw.mp3`, `claymore_swing_light.mp3`, `claymore_swing_heavy.mp3`, `claymore_thrust.mp3`, `claymore_cleave_land.mp3`,
+`claymore_hit_armor.mp3`, `claymore_hit_wall.mp3`, `claymore_guard_raise.mp3`, `claymore_parry.mp3`) were generated via ElevenLabs
+Sound Generation v2 under the owner's account, curated by audition, mixed down to mono, and encoded to 44.1 kHz MP3 at 160 kbit/s.
 
 The sounds in `public/audio/sfx/gore2` are the owner's own AI-generated sounds too, trimmed and mixed down to mono for the game
 (the human death lines also cut through a radio filter). Nothing in them is third-party material: `wound_minor_1.mp3`,

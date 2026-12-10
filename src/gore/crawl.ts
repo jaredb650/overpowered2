@@ -4,8 +4,10 @@
  */
 import * as THREE from 'three';
 import { CG, type RayHit, type TorsoHalf } from '../core/contracts';
+import { clamp } from '../core/math';
 import { HumanoidBone } from '../characters/rig';
 import { GRAVITY } from '../physics/Physics';
+import { invInertia } from './muscles';
 import type { Rag, RagPart } from './rag';
 import { HUMAN_HEIGHT } from './rigInfo';
 
@@ -35,6 +37,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _spine = new THREE.Vector3();
+const _front = new THREE.Vector3();
+const _left = new THREE.Vector3();
 const _chest = new THREE.Vector3();
 const _vec = { x: 0, y: 0, z: 0 };
 const _ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -47,6 +51,7 @@ export class Crawler implements TorsoHalf {
   ends: number;
   private clock = 0;
   private side = 0;
+  private lastSide = -1;
   private readonly arms: (RagPart | null)[];
   private readonly chest: RagPart;
   private readonly head: RagPart | null;
@@ -86,6 +91,7 @@ export class Crawler implements TorsoHalf {
     const armR = this.arms[1] && this.rag.mask[HumanoidBone.foreArmR] === 1 ? this.arms[1] : null;
     if (!armL && !armR) {
       this.planted = false;
+      this.lastSide = -1;
       return;
     }
 
@@ -102,6 +108,7 @@ export class Crawler implements TorsoHalf {
       this.planted = false;
       return;
     }
+    const groundY = _ray.point.y;
 
     const toTarget = _a.copy(this.target).sub(_chest);
     toTarget.y = 0;
@@ -120,6 +127,10 @@ export class Crawler implements TorsoHalf {
       this.planted = false;
     }
     const activeSide = (this.side === 0 ? armL : armR) ? this.side : (armL ? 0 : 1);
+    if (activeSide !== this.lastSide) {
+      this.planted = false;
+      this.lastSide = activeSide;
+    }
     const arm = activeSide === 0 ? armL! : armR!;
     const reaching = this.clock < t.stroke * t.reach;
     // A share of the weight that acts on it, which the tempo dial sets. Clamped for dt spikes.
@@ -139,6 +150,8 @@ export class Crawler implements TorsoHalf {
     chest.body.rotation(chest.q);
     chest.body.angvel(chest.w);
     _spine.set(0, 1, 0).applyQuaternion(chest.q);
+    _front.set(0, 0, 1).applyQuaternion(chest.q);
+
     _b.crossVectors(_spine, toTarget);
     if (_spine.dot(toTarget) < -0.9 && _b.lengthSq() < 0.04) {
       // 180° steering deadlock: break anti-parallel symmetry decisively around world +Y.
@@ -149,17 +162,49 @@ export class Crawler implements TorsoHalf {
     _b.addScaledVector(chest.w, -t.steerDamping);
     _b.multiplyScalar(steerScale);
     const maxDw = 12;
-    if (_b.lengthSq() > maxDw * maxDw) _b.setLength(maxDw);
-    const inertia = chest.mass * 0.09 * scaleSq;
-    _vec.x = _b.x * inertia;
-    _vec.y = _b.y * inertia;
-    _vec.z = _b.z * inertia;
-    chest.body.applyTorqueImpulse(_vec, true);
+    const bLenSq = _b.lengthSq();
+    if (bLenSq > maxDw * maxDw) _b.multiplyScalar(maxDw / Math.sqrt(bLenSq));
+    const bLen = _b.length();
+    if (bLen > 1e-6) {
+      _c.copy(_b).multiplyScalar(1 / bLen);
+      const invI = invInertia(chest, _c);
+      const inertia = invI > 1e-6 ? 1 / invI : chest.mass * 0.09 * scaleSq;
+      _vec.x = _b.x * inertia;
+      _vec.y = _b.y * inertia;
+      _vec.z = _b.z * inertia;
+      chest.body.applyTorqueImpulse(_vec, true);
+    }
+
+    // Roll stabilization toward prone: if supine or on side, roll gently about chest +Y so belly faces the floor.
+    if (_front.y > -0.25) {
+      _left.crossVectors(_spine, _front);
+      const rollDir = Math.abs(_left.y) > 0.1 ? (_left.y < 0 ? 1 : -1) : (activeSide === 0 ? 1 : -1);
+      const rollNeed = clamp((_front.y + 0.25) / 1.25);
+      const targetRollW = 4.5 * rollNeed * rollDir;
+      const curRollW = chest.w.dot(_spine);
+      const rollDw = clamp((targetRollW - curRollW) * Math.min(1, 8 * dt), -6, 6);
+      const rollInvI = invInertia(chest, _spine);
+      const rollI = rollInvI > 1e-6 ? 1 / rollInvI : chest.mass * 0.09 * scaleSq;
+      _vec.x = _spine.x * rollDw * rollI;
+      _vec.y = _spine.y * rollDw * rollI;
+      _vec.z = _spine.z * rollDw * rollI;
+      chest.body.applyTorqueImpulse(_vec, true);
+    }
+
+    this.rag.pushed = true;
+    this.rag.invalidateVelocity();
 
     if (dist < t.arrive) {
       this.planted = false;
       return;
     }
+
+    // Do not wrench prone lateral arm strokes across the chest while supine; wait until rolled toward prone.
+    if (_front.y > 0.2) {
+      this.planted = false;
+      return;
+    }
+    const proneScale = clamp((0.2 - _front.y) / 0.45);
 
     arm.body.translation(arm.p);
     arm.body.linvel(arm.v);
@@ -175,7 +220,7 @@ export class Crawler implements TorsoHalf {
       const reachScale = dt / (1 + t.reachDamping * dt + t.reachStiffness * dt * dt);
       _c.copy(_b).sub(arm.p).multiplyScalar(t.reachStiffness);
       _c.addScaledVector(arm.v, -t.reachDamping);
-      _c.multiplyScalar(reachScale);
+      _c.multiplyScalar(reachScale * proneScale);
       if (_c.lengthSq() > maxArmDv * maxArmDv) _c.setLength(maxArmDv);
       _vec.x = _c.x * arm.mass;
       _vec.y = _c.y * arm.mass;
@@ -189,8 +234,14 @@ export class Crawler implements TorsoHalf {
       return;
     }
     if (!this.planted) {
+      if (arm.p.y > groundY + 0.35 * scale) return;
       this.planted = true;
       this.plant.copy(arm.p);
+    }
+    const maxPlantDist = 0.72 * scale;
+    if (_chest.distanceToSquared(this.plant) > maxPlantDist * maxPlantDist) {
+      this.planted = false;
+      return;
     }
     // Hand stays pinned on the floor where it landed (floor grip) while the chest hauls toward the target.
     const plantK = 160;
@@ -205,7 +256,7 @@ export class Crawler implements TorsoHalf {
     _vec.y = _c.y * arm.mass;
     _vec.z = _c.z * arm.mass;
     arm.body.applyImpulse(_vec, true);
-    const haul = chest.mass * Math.min(t.pull * dt, 3.5 * vScale);
+    const haul = chest.mass * Math.min(t.pull * dt, 3.5 * vScale) * proneScale;
     _vec.x = toTarget.x * haul;
     _vec.y = 0;
     _vec.z = toTarget.z * haul;

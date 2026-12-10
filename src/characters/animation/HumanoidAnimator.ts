@@ -360,40 +360,82 @@ interface Hand {
 
 type Plan = 'biped' | 'hop' | 'crawl' | 'writhe';
 
-/** One value a probe (`update(dt, lod, true)`) changed, to put back. */
-interface Kept {
-  on: Record<string, unknown>;
-  key: string;
-  value: unknown;
-}
-
 /**
- * Everything a probe may move on the animator, to put back after it: every number, flag, vector and turn on it and in its
- * own records (feet, hands, springs, postures), two levels down. Not its bones, root, IK limbs or callbacks. The gait's own
- * state was not put back before (stage 4b, the wobble fix): a foot in mid-swing went on 1/90 s further each time gore
- * read the body's speed, and on the next frame its target skipped ahead (0.17 m in a frame at a run against its stride's
- * 0.11), which a body just taken onto its muscles followed as a jump of the foot.
+ * Compiled snapshot plan for `probing = true` (`update(dt, lod, true)`): discovers every primitive, Vector2, Vector3, and
+ * Quaternion on the animator and its owned sub-records (two levels deep) once, then saves and restores them into
+ * pre-allocated flat buffers with zero per-probe allocations, zero `Object.keys()`, and zero `.clone()` calls.
  */
-function keep(on: Record<string, unknown>, depth: number, out: Kept[], seen: Set<object>): void {
-  if (seen.has(on)) return;
-  seen.add(on);
-  for (const key of Object.keys(on)) {
-    const value = on[key];
-    // The move player keeps its own (`MovePlayer.hold`), and the view it is lent has nothing of its own to keep.
-    if (key === 'mover' || key === 'moveView') continue;
-    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string' || value === null) out.push({ on, key, value });
-    else if (value instanceof THREE.Vector3 || value instanceof THREE.Quaternion || value instanceof THREE.Vector2) out.push({ on, key, value: value.clone() });
-    else if (depth > 0 && typeof value === 'object' && !(value instanceof THREE.Object3D) && !(value instanceof Limb) && !(value instanceof Sway) && !ArrayBuffer.isView(value) && !(value instanceof Map) && !(value instanceof Set)) {
-      keep(value as Record<string, unknown>, depth - 1, out, seen);
+class ProbePlan {
+  private readonly primObj: Record<string, unknown>[] = [];
+  private readonly primKey: string[] = [];
+  private readonly primVal: unknown[] = [];
+  private readonly vec2: THREE.Vector2[] = [];
+  private readonly vec3: THREE.Vector3[] = [];
+  private readonly quat: THREE.Quaternion[] = [];
+  private readonly floats: Float64Array;
+
+  constructor(root: Record<string, unknown>) {
+    const seen = new Set<object>();
+    const walk = (on: Record<string, unknown>, depth: number): void => {
+      if (seen.has(on)) return;
+      seen.add(on);
+      for (const key of Object.keys(on)) {
+        if (key === 'mover' || key === 'moveView' || key === 'probePlan') continue;
+        const value = on[key];
+        if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string' || value === null) {
+          this.primObj.push(on);
+          this.primKey.push(key);
+        } else if (value instanceof THREE.Vector3) {
+          this.vec3.push(value);
+        } else if (value instanceof THREE.Quaternion) {
+          this.quat.push(value);
+        } else if (value instanceof THREE.Vector2) {
+          this.vec2.push(value);
+        } else if (
+          depth > 0 && typeof value === 'object'
+          && !(value instanceof THREE.Object3D) && !(value instanceof Limb) && !(value instanceof Sway)
+          && !ArrayBuffer.isView(value) && !(value instanceof Map) && !(value instanceof Set)
+        ) {
+          walk(value as Record<string, unknown>, depth - 1);
+        }
+      }
+    };
+    walk(root, 2);
+    this.primVal = new Array(this.primObj.length);
+    this.floats = new Float64Array(this.vec2.length * 2 + this.vec3.length * 3 + this.quat.length * 4);
+  }
+
+  save(): void {
+    const { primObj, primKey, primVal, vec2, vec3, quat, floats } = this;
+    for (let i = 0; i < primObj.length; i++) primVal[i] = primObj[i]![primKey[i]!];
+    let o = 0;
+    for (let i = 0; i < vec2.length; i++) {
+      const v = vec2[i]!;
+      floats[o++] = v.x;
+      floats[o++] = v.y;
+    }
+    for (let i = 0; i < vec3.length; i++) {
+      const v = vec3[i]!;
+      floats[o++] = v.x;
+      floats[o++] = v.y;
+      floats[o++] = v.z;
+    }
+    for (let i = 0; i < quat.length; i++) {
+      const q = quat[i]!;
+      floats[o++] = q.x;
+      floats[o++] = q.y;
+      floats[o++] = q.z;
+      floats[o++] = q.w;
     }
   }
-}
 
-function putBack(kept: readonly Kept[]): void {
-  for (const k of kept) {
-    const was = k.value;
-    if (was instanceof THREE.Vector3 || was instanceof THREE.Quaternion || was instanceof THREE.Vector2) (k.on[k.key] as THREE.Vector3).copy(was as THREE.Vector3);
-    else k.on[k.key] = was;
+  restore(): void {
+    const { primObj, primKey, primVal, vec2, vec3, quat, floats } = this;
+    for (let i = 0; i < primObj.length; i++) primObj[i]![primKey[i]!] = primVal[i];
+    let o = 0;
+    for (let i = 0; i < vec2.length; i++) vec2[i]!.set(floats[o++]!, floats[o++]!);
+    for (let i = 0; i < vec3.length; i++) vec3[i]!.set(floats[o++]!, floats[o++]!, floats[o++]!);
+    for (let i = 0; i < quat.length; i++) quat[i]!.set(floats[o++]!, floats[o++]!, floats[o++]!, floats[o++]!);
   }
 }
 
@@ -1133,6 +1175,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     // The hips' place, after the bones.
     const o = n * 3;
     vA.copy(bones[H.hips]!.position).sub(hips);
+    if (vA.lengthSq() > 1.5 * 1.5) vA.setLength(1.5);
     x[o] = vA.x; x[o + 1] = vA.y; x[o + 2] = vA.z;
     if (rate > 0 && wasHips) {
       u[o] = clamp((vA.x - wasHips.x) * rate, -RESUME_SPEED, RESUME_SPEED);
@@ -1144,6 +1187,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.snapSeconds = seconds * 1.6;
     this.snapLeft = this.snapSeconds;
     this.snapOffset = true;
+    // Ensure the hand-back frame runs immediately instead of being skipped at LOD 1/2.
+    this.tickCount = -1;
   }
 
   getUp(kind: GetUpKind, seconds: number, hurt: number, startU = 0): number {
@@ -1289,6 +1334,8 @@ export class HumanoidAnimator implements CharacterAnimation {
    * `catchUp` first. Stepping a far body's saved frames inside the probe, posing its feet and arms in full, and reading the
    * stale pose of a body whose root had moved on, it seeded bodies at LOD 1 and 2 up to 1.7 times too fast.
    */
+  private probePlan: ProbePlan | null = null;
+
   update(dt: number, lod: number, probing = false): void {
     if (probing) {
       const lx = this.lastRoot.x, ly = this.lastRoot.y, lz = this.lastRoot.z;
@@ -1296,16 +1343,20 @@ export class HumanoidAnimator implements CharacterAnimation {
       const vx = this.vel.x, vy = this.vel.y, vz = this.vel.z;
       const lyaw = this.lastYaw, yrate = this.yawRate, lfwd = this.lastFwd, facc = this.fwdAccel;
       const lnf = this.leanFwd, lns = this.leanSide, spd = this.speed, tm = this.time;
+      const savedAction = this.action;
       const onFoot = this.onFootstep;
       this.onFootstep = null;
-      const kept: Kept[] = [];
-      keep(this as unknown as Record<string, unknown>, 2, kept, new Set());
+      const plan = this.probePlan ?? (this.probePlan = new ProbePlan(this as unknown as Record<string, unknown>));
+      plan.save();
       const move = this.mover?.hold();
+      const swayHold = this.swayRig?.live ? this.swayRig.hold() : null;
       try {
         this.advance(dt, this.lastLod >= 3 ? 2 : this.lastLod, true);
       } finally {
+        swayHold?.();
         move?.();
-        putBack(kept);
+        plan.restore();
+        this.action = savedAction;
         this.onFootstep = onFoot;
         this.lastRoot.set(lx, ly, lz);
         this.frame.set(fx, fy, fz);
@@ -1370,7 +1421,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.time += step;
     this.integrateRoot(step);
     this.stepSprings(step);
-    this.stepAction(step);
+    this.stepAction(step, probing);
     this.posture.step(step);
 
     this.planBlend = damp(this.planBlend, this.plan === 'crawl' || this.plan === 'writhe' || this.posture.prone ? 1 : 0, 6, step);
@@ -1398,7 +1449,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const sway = this.swayRig;
     if (sway?.live) {
       if (lod === 0 && this.clipKind === null) sway.step(step);
-      else sway.stop();
+      else if (!probing) sway.stop();
     }
   }
 
@@ -1447,7 +1498,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (let i = 0; i < 2; i++) { this.hitArm[i]!.step(dt); this.hitFore[i]!.step(dt); }
   }
 
-  private stepAction(dt: number): void {
+  private stepAction(dt: number, probing = false): void {
     const a = this.action;
     if (a) {
       a.t += dt / a.duration;
@@ -1474,7 +1525,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
       if (this.reloadT >= this.reloadFor || this.armGoneR || !this.grip) this.reloadFor = this.reloadT = 0;
     }
-    if (this.reloadProp) {
+    if (!probing && this.reloadProp) {
       const span = this.reloadFor > 0 && this.carry?.reload ? IN_HAND[this.carry.reload.kind] : undefined;
       const u = span ? this.reloadT / this.reloadFor : 0;
       this.reloadProp.visible = !!span && u >= span[0] && u <= span[1] && !this.armGoneL;

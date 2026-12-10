@@ -153,6 +153,24 @@ stab's `katana_stab_in_out` pair are heard there too), the stab pull-out's blood
 sparks and halves (`melee:fx` `deflect`), the guard's raise when their guard flag comes up (`DOING.guard`), and the energy
 blade's swing and hum (`weapons/watch.ts`).
 
+## Claymore greatsword sounds (`public/audio/sfx/claymore/`)
+
+Eleven single-take cues (2026-12-10, mono 44.1 kHz MP3): nine generated with ElevenLabs Sound Generation v2 and two owner-supplied replacements (`claymore_flesh_hit`, `claymore_chop_bisect`), levelled by each file's measured loudness (`analyze.ts` `loudness`) so swings carry heavier low-end air displacement than the katana and instant chop-apart bisections (`claymore_chop_bisect`) land right beside `katana_behead`.
+
+| Id | File (measured loudness / dur) | Level | Role |
+|---|---|---|---|
+| `claymore_draw` | `claymore/claymore_draw.mp3` (0.2038 / 0.371 s) | 0.17 | Heavy steel draw (`WEAPONS.greatsword.drawSound`) |
+| `claymore_swing_light` | `claymore/claymore_swing_light.mp3` (0.4650 / 0.500 s) | 0.16 | Light wide two-handed chop air whoosh |
+| `claymore_swing_heavy` | `claymore/claymore_swing_heavy.mp3` (0.2906 / 0.640 s) | 0.22 | Charged directional heavy chop, cleave, whirlwind, and uppercut sweep |
+| `claymore_thrust` | `claymore/claymore_thrust.mp3` (0.4246 / 0.328 s) | 0.17 | Heavy two-handed thrust and flurry lunge |
+| `claymore_flesh_hit` | `claymore/claymore_flesh_hit.mp3` (0.3735 / 1.146 s) | 0.30 | Owner-supplied heavy chop impact on flesh (`heavy_sword_chop_impact_on_flesh__3_`) for non-bisecting hits and thrusts |
+| `claymore_chop_bisect` | `claymore/claymore_chop_bisect.mp3` (0.2752 / 2.143 s) | 0.40 | Owner-supplied heavy chop through flesh (`heavy_sword_chop_through_flesh__4_`) for instant chop-apart bisection / decapitation / amputation |
+| `claymore_cleave_land` | `claymore/claymore_cleave_land.mp3` (0.3669 / 0.462 s) | 0.34 | Overhead cleave slamming iron into concrete |
+| `claymore_hit_armor` | `claymore/claymore_hit_armor.mp3` (0.3577 / 0.550 s) | 0.30 | Heavy iron bash on armor plate or machine hull |
+| `claymore_hit_wall` | `claymore/claymore_hit_wall.mp3` (0.2167 / 0.325 s) | 0.31 | Broad iron blade gouging stone or concrete |
+| `claymore_guard_raise` | `claymore/claymore_guard_raise.mp3` (0.2407 / 0.326 s) | 0.12 | Two-handed broadside guard hoist |
+| `claymore_parry` | `claymore/claymore_parry.mp3` (0.1577 / 0.481 s) | 0.30 | Heavy authoritative steel deflect and parry clang |
+
 ## Layered ids
 
 One call, all layers start on the same audio frame.
@@ -181,7 +199,7 @@ One call, all layers start on the same audio frame.
 | `knee_first_hit` | Owner sample `knee_first_hit.mp3` (`firstHit.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.637 s, peak -1.69 dBFS, loudness 0.4622, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on flying-knee contact as world + player time snap to 0.01x (also aliased as `knee_land` for positional co-op playback via `kickBurst` `y=1`). See "Flying knee beat" |
 | `knee_slowmo_undo` | Owner sample `knee_slowmo_undo.mp3` (`slowmoUndo.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 4.421 s, peak -1.64 dBFS, loudness 0.3093, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Sweep-in starts at `1.5 - UNDO_TRANSIENT_S` (~1.149 s); hard attack onset measured at sample 15483 (`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`), where slow-mo snaps back to 1.0x. See "Flying knee beat" |
 | `ninja_teleport` | Owner sample `ninja_teleport.mp3` (2026-12-07; trimmed 0.66 s from the original with a 5 ms fade-in, mono 44.1 kHz 160 kbit/s, 2.38 s, peak -12.3 dBFS, hit at 0.10 s, loudness 0.0877, level 0.85 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on the Katana Knee Flurry blink (F press), levelled right beside `knee_first_hit` (0.90) without exceeding the hits. See "Flying knee beat" |
-| `stomp_hit` | Stack anchored by owner sample `stomp_impact.mp3` (loudness 0.2800, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent (+1.1..1.5 dB peak over bare `stomp_impact`) |
+| `stomp_hit` | Stack anchored by rotating 4-take group `stomp_impact` (`stomp_impact_1`, `stomp_impact_2`, `stomp_impact_3`, `stomp_impact_4`: owner recordings 2026-12-10, 44.1 kHz stereo 192 kbit/s MP3, loudnesses 0.4921 / 0.4296 / 0.4173 / 0.4732, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent |
 | `stomp_crunch` | 2-take pack `exec/stomp_crunch_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.540/0.580 s, loud48 0.2340/0.2127, RMS 0.1086/0.0673, level 0.42, fallback `bone_crack`). Hollow skull & polycarbonate helmet shatter on concrete |
 | `stomp_sub` | 2-take pack `exec/stomp_sub_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.420/0.530 s, 97–99% energy < 120 Hz, loud48 0.0952/0.0954, RMS 0.1341/0.2017, vol 0.52 -> net 1.30, fallback `body_thud`). Heavy combat boot heel sub-bass slam on concrete |
 | `stomp_splat` | 2-take pack `exec/stomp_splat_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.460/0.470 s, loud48 0.2370/0.3068, RMS 0.0846/0.1400, level 0.40, fallback `head_pop`). Pressurized wet gore burst on concrete |
@@ -593,16 +611,15 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 `reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
 `src/weapons/tackerReload.test.ts`.
 
-**The SPRIG's sounds** (2026-12-04, the owner's `glockShotNew.wav` replacing `glockShot.mp3`, plus `glockSuppressed.mp3`,
-`glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md).
-The shot is a 44.1 kHz 16-bit stereo WAV (1.36 s, 0 ms lead-in, peak 10.8 ms in); its left and right channels correlate 0.72 in the
-first 100 ms and summing to mono cancels treble (centroid drops from 2051 to 1499 Hz, air 0.165 to 0.110), so the left channel is
-taken mono per `docs/WEAPON.md` §6. The suppressed shot and reload clips are 44.1 kHz stereo 320 kbit/s MP3s (left and right 0.96
-to 0.99 alike, 49 to 67 ms lead-in), averaged to mono with lead-in cut to 1 ms. All encoded 160 kbit/s mono in `sfx/guns/`:
-- `sprig_shot`: left channel of `glockShotNew.wav`, +3.04 dB to -1 dBFS, 0.5 ms de-click fade-in, cosine fade 0.90 to 1.15 s (tail
-  below -61 dB by 1.1 s). Unlike the earlier dense recording, its envelope drops 15 dB by 120 ms. Meter 0.3233.
-- `sprig_shot_auto`: the same channel and gain, cut to 0.18 s (cosine fade 0.12 to 0.18 s). Full auto with the Auto Sear plays it
-  (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3233.
+**The SPRIG's sounds** (2026-12-10, unsuppressed shot replaced by an Insurgency: Sandstorm–style CQB multi-layer composite built
+from uncompressed 44.1 kHz ElevenLabs v2 layers — close-mic blast bodies, 14 kHz crack snap, steel slide mechanics, sub-150 Hz
+chest punch, plus the owner's slide-slam slice — mastered with surgical 1 kHz scoop and analog soft-clipping; suppressed shot
+`glockSuppressed.mp3` and reload clips `glockMagOut.mp3`, `glockMagIn.mp3`, `glockRackingSlide.mp3` stay the owner's from
+2026-12-04; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md). All encoded 160 kbit/s mono 44.1 kHz in `sfx/guns/`:
+- `sprig_shot`: 0.711 s, -0.78 dBFS peak (@ 48 kHz), 0.5 ms de-click fade-in, 35 ms cosine tail fade, full 40 Hz–12.5 kHz
+  close-proximity punch and crisp CQB slam. Meter 0.4710.
+- `sprig_shot_auto`: the same master at the same gain, cut to 0.18 s (cosine fade 0.12 to 0.18 s). Full auto with the Auto Sear
+  plays it (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.4711.
 - `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
 - `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
   (81 ms) and its loudest scrape (172 ms). Meter 0.1065.
@@ -613,27 +630,26 @@ to 0.99 alike, 49 to 67 ms lead-in), averaged to mono with lead-in cut to 1 ms. 
 - `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
   rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
 
-Levels. With the cleaner decay of `glockShotNew.wav`, both `sprig_shot` and `sprig_shot_auto` sit directly at the Rivet's ladder
-place (0.27), the can at 0.14 (one round -16.2 against the Rivet can's -15.7), and the reload at the Ultramag foley's 0.125 (rack
-0.13). Measured through the real mixer (`tools/scripts/sprig-audio-stream.mjs`, loudest 400 ms / 46 ms out of the limiter, and
-limiter mean reduction while running): one SPRIG shot sits at -18.5 dB over 400 ms / -10.3 dB over 46 ms (dead even with the
-Rivet's -18.2 / -12.1 and under the Ultramag's -11.0 / -7.4), and full auto sits 1.0 dB under the Tacker held down with almost no
+Levels. Both `sprig_shot` and `sprig_shot_auto` sit at the Rivet's ladder place (0.27), the can at 0.14 (one round -16.2 against
+the Rivet can's -15.8), and the reload at the Ultramag foley's 0.125 (rack 0.13). Measured through the real mixer
+(`tools/scripts/sprig-audio-stream.mjs`, loudest 400 ms / 46 ms out of the limiter, and limiter mean reduction while running): one
+SPRIG shot sits at -16.6 dB over 400 ms / -9.0 dB over 46 ms (punchier than the Rivet's -18.3 / -12.1 and comfortably under the
+Ultramag's -11.0 / -7.4 with zero limiter pumping), and full auto sits within 0.7 dB of the Tacker held down with almost no
 limiter pumping:
 
 | Stream | Heard (400 ms) | Peak (46 ms) | Limiter |
 |---|---|---|---|
-| Tacker held, 30 at 0.048 s | -10.5 | -9.7 | -4.6 |
-| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -11.5 | -10.5 | -1.0 |
-| akimbo with the sear, 66 at 0.025 s | -9.7 | -8.7 | -2.3 |
-| Tacker with its can held | -10.6 | -9.7 | -2.3 |
-| SPRIG with the sear and the can, 33 | -9.0 | -7.4 | -0.9 |
-| SPRIG semi, 17 pulled at 0.1 s | -12.5 | -10.0 | -0.8 |
-| SPRIG one shot / Rivet one shot | -18.5 / -18.2 | -10.3 / -12.1 | -0.4 / -4.7 |
+| Tacker held, 30 at 0.048 s | -10.5 | -9.4 | -4.52 |
+| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -9.8 | -9.1 | -0.85 |
+| akimbo with the sear, 66 at 0.025 s | -8.7 | -7.8 | -3.32 |
+| Tacker with its can held | -10.3 | -8.9 | -2.33 |
+| SPRIG with the sear and the can, 33 | -9.6 | -7.1 | -0.83 |
+| SPRIG semi, 17 pulled at 0.1 s | -10.6 | -8.7 | -0.35 |
+| SPRIG one shot / Rivet one shot | -16.6 / -18.3 | -9.0 / -12.1 | -0.02 / -4.71 |
 
-The whole 1.1 s shot at 20 a second keeps four bodies sounding at once (the `gun` mix's four voices, oldest out) and drove the
-limiter a dead 1 to 1.3 dB harder than the Tacker; the 0.18 s cut does not, and sounds the same level, so **full auto ships
-`sprig_shot_auto`** (no borrowed sample). The 46 ms level swings 0.7 to 1.0 dB in the steady part (the Tacker's 0.24 to 0.5): the
-0.06 pitch jitter, which keeps twenty copies a second from combing. The suppressed stream stays 1.3 dB over the Tacker's can: left so.
+The 0.18 s cut keeps four voices at 20 a second from piling tails up, so **full auto ships `sprig_shot_auto`** (no borrowed
+sample). The 46 ms level swings 0.41 dB in the steady part (the Tacker's 0.39): the 0.06 pitch jitter keeps twenty copies a second
+from combing. The suppressed stream stays untouched.
 The reload as heard sits where the Ultramag's did (loudest 46 ms: mag out -20.2 against -18.7, the rack -18.4 against the slide
 drop's -18.3, the seat -18.3 against -18.8).
 

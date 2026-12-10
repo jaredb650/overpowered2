@@ -117,6 +117,8 @@ interface RingState {
   dirtyCount: number;
   /** Slots from `base` to send whole on the next upload: they were emptied by `clear` or a lowered limit. */
   flush: number;
+  /** Matrix-only slots from `base` to upload (moved/hidden armour or attached marks). */
+  flushMat: number;
 }
 
 const _at = new THREE.Vector3();
@@ -223,6 +225,9 @@ export class Decals implements DecalSystem {
   /** Slots rewritten out of turn since the last upload (a soaked spot's or growing pour pool's), each sent as a range of its own. */
   private readonly loose = new Int32Array(48);
   private looseCount = 0;
+  /** Slots whose instanceMatrix moved without changing `extra` (armour/attached marks). */
+  private readonly looseMat = new Int32Array(64);
+  private looseMatCount = 0;
   private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
   private readonly armourRing: RingState;
   private readonly anchors = new Map<THREE.Object3D, ArmourAnchor>();
@@ -324,7 +329,7 @@ export class Decals implements DecalSystem {
     let base = 0;
     for (const name of DECAL_RINGS) {
       const capacity = RING_CAPACITY[name];
-      this.rings.push({ name, base, capacity, limit: capacity, cursor: 0, live: 0, retired: 0, dirtyStart: -1, dirtyCount: 0, flush: 0 });
+      this.rings.push({ name, base, capacity, limit: capacity, cursor: 0, live: 0, retired: 0, dirtyStart: -1, dirtyCount: 0, flush: 0, flushMat: 0 });
       base += capacity;
     }
     for (const kind of Object.keys(RING_OF) as DecalKind[]) this.ringOf[kind] = this.rings[DECAL_RINGS.indexOf(RING_OF[kind])]!;
@@ -575,12 +580,17 @@ export class Decals implements DecalSystem {
     if (n >= ARMOUR_MARKS_BODY && oldest) this.dropArmourSlot(oldest, 0);
   }
 
+  private markLooseMat(slot: number, r: RingState): void {
+    if (this.looseMatCount < this.looseMat.length) this.looseMat[this.looseMatCount++] = slot;
+    else r.flushMat = Math.max(r.flushMat, r.live);
+  }
+
   private dropArmourSlot(anchor: ArmourAnchor, index: number): void {
     const slot = anchor.slots[index]!;
     anchor.slots.splice(index, 1);
     this.armourOf[slot - this.armourRing.base] = null;
     this.matrices.fill(0, slot * 16, slot * 16 + 16);
-    this.armourRing.flush = Math.max(this.armourRing.flush, this.armourRing.live);
+    this.markLooseMat(slot, this.armourRing);
   }
 
   private dropAnchor(anchor: ArmourAnchor): void {
@@ -606,10 +616,8 @@ export class Decals implements DecalSystem {
   private moveArmourMarks(): void {
     if (this.anchors.size === 0) return;
     const r = this.armourRing;
-    let moved = false;
     for (const a of this.anchors.values()) {
       if (a.slots.length === 0 || a.version !== anchorVersion.get(a.object)) {
-        moved = moved || a.slots.length > 0;
         this.dropAnchor(a);
         continue;
       }
@@ -617,9 +625,11 @@ export class Decals implements DecalSystem {
       while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
       if (!root || !root.visible) {
         if (a.shown) {
-          for (const slot of a.slots) this.matrices.fill(0, slot * 16, slot * 16 + 16);
+          for (const slot of a.slots) {
+            this.matrices.fill(0, slot * 16, slot * 16 + 16);
+            this.markLooseMat(slot, r);
+          }
           a.shown = false;
-          moved = true;
         }
         continue;
       }
@@ -632,13 +642,13 @@ export class Decals implements DecalSystem {
       a.shown = true;
       for (const slot of a.slots) {
         _attachedMatrix.multiplyMatrices(a.object.matrixWorld, _local.fromArray(this.armourLocal, (slot - r.base) * 16)).toArray(this.matrices, slot * 16);
+        this.markLooseMat(slot, r);
       }
-      moved = true;
     }
-    if (moved) r.flush = Math.max(r.flush, r.live);
   }
 
   private moveAttachedMarks(): void {
+    if (this.attached.size === 0) return;
     const r = this.ringOf.bulletMetal;
     for (const [slot, mark] of this.attached) {
       const stale = mark.version !== anchorVersion.get(mark.object);
@@ -651,11 +661,18 @@ export class Decals implements DecalSystem {
         this.matrices.fill(0, offset, offset + 16);
       } else {
         _attachedMatrix.multiplyMatrices(mark.object.matrixWorld, mark.local);
-        if (_attachedMatrix.elements.every((v, i) => Math.fround(v) === this.matrices[offset + i])) continue;
+        const te = _attachedMatrix.elements;
+        let same = true;
+        for (let k = 0; k < 16; k++) {
+          if (Math.fround(te[k]!) !== this.matrices[offset + k]) {
+            same = false;
+            break;
+          }
+        }
+        if (same) continue;
         _attachedMatrix.toArray(this.matrices, offset);
       }
-      if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = slot;
-      else r.flush = Math.max(r.flush, r.live);
+      this.markLooseMat(slot, r);
     }
   }
 
@@ -1188,6 +1205,7 @@ export class Decals implements DecalSystem {
         this.matrices.fill(0, r.base * 16, (r.base + r.live) * 16);
         r.flush = Math.max(r.flush, r.live);
       }
+      r.flushMat = 0;
       r.dirtyStart = -1;
       r.dirtyCount = 0;
       r.cursor = 0;
@@ -1203,7 +1221,38 @@ export class Decals implements DecalSystem {
     this.poolGen.fill(0);
     this.soaked = 0;
     this.looseCount = 0;
+    this.looseMatCount = 0;
     // The zeroed slots still have to reach the GPU, so the draw keeps its length until `update` has sent them.
+  }
+
+  /** Insertion-sorts a small list of slot indices and adds coalesced upload ranges. */
+  private pushCoalescedRanges(slots: Int32Array, count: number, includeExtra: boolean): void {
+    for (let k = 1; k < count; k++) {
+      const v = slots[k]!;
+      let j = k - 1;
+      while (j >= 0 && slots[j]! > v) {
+        slots[j + 1] = slots[j]!;
+        j--;
+      }
+      slots[j + 1] = v;
+    }
+    let start = slots[0]!;
+    let end = start;
+    for (let k = 1; k < count; k++) {
+      const s = slots[k]!;
+      if (s <= end + 1) {
+        if (s > end) end = s;
+      } else {
+        const len = end - start + 1;
+        this.mesh.instanceMatrix.addUpdateRange(start * 16, len * 16);
+        if (includeExtra) this.extra.addUpdateRange(start * 4, len * 4);
+        start = s;
+        end = s;
+      }
+    }
+    const len = end - start + 1;
+    this.mesh.instanceMatrix.addUpdateRange(start * 16, len * 16);
+    if (includeExtra) this.extra.addUpdateRange(start * 4, len * 4);
   }
 
   /** Uploads what changed and prepares the draw. */
@@ -1221,53 +1270,43 @@ export class Decals implements DecalSystem {
     this.proj.value.set(e[10]!, e[14]!);
     this.moveAttachedMarks();
     this.moveArmourMarks();
-    let any = false;
+    let anyMat = false;
+    let anyExtra = false;
     if (this.looseCount > 0) {
       this.mesh.instanceMatrix.clearUpdateRanges();
       this.extra.clearUpdateRanges();
-      any = true;
-      // Insertion-sort the <= 48 loose slots and coalesce duplicates / contiguous runs into minimal ranges.
-      const loose = this.loose;
-      const n = this.looseCount;
-      for (let k = 1; k < n; k++) {
-        const v = loose[k]!;
-        let j = k - 1;
-        while (j >= 0 && loose[j]! > v) {
-          loose[j + 1] = loose[j]!;
-          j--;
-        }
-        loose[j + 1] = v;
-      }
-      let start = loose[0]!;
-      let end = start;
-      for (let k = 1; k < n; k++) {
-        const s = loose[k]!;
-        if (s <= end + 1) {
-          if (s > end) end = s;
-        } else {
-          const count = end - start + 1;
-          this.mesh.instanceMatrix.addUpdateRange(start * 16, count * 16);
-          this.extra.addUpdateRange(start * 4, count * 4);
-          start = s;
-          end = s;
-        }
-      }
-      const count = end - start + 1;
-      this.mesh.instanceMatrix.addUpdateRange(start * 16, count * 16);
-      this.extra.addUpdateRange(start * 4, count * 4);
+      anyMat = true;
+      anyExtra = true;
+      this.pushCoalescedRanges(this.loose, this.looseCount, true);
       this.looseCount = 0;
     }
-    for (const r of this.rings) {
-      if (r.dirtyCount === 0 && r.flush === 0) continue;
-      if (!any) {
+    if (this.looseMatCount > 0) {
+      if (!anyMat) {
         this.mesh.instanceMatrix.clearUpdateRanges();
+        anyMat = true;
+      }
+      this.pushCoalescedRanges(this.looseMat, this.looseMatCount, false);
+      this.looseMatCount = 0;
+    }
+    for (const r of this.rings) {
+      if (r.dirtyCount === 0 && r.flush === 0 && r.flushMat === 0) continue;
+      if (!anyMat) {
+        this.mesh.instanceMatrix.clearUpdateRanges();
+        anyMat = true;
+      }
+      if ((r.flush > 0 || r.dirtyCount > 0) && !anyExtra) {
         this.extra.clearUpdateRanges();
-        any = true;
+        anyExtra = true;
       }
       if (r.flush > 0) {
-        this.mesh.instanceMatrix.addUpdateRange(r.base * 16, r.flush * 16);
+        const span = Math.max(r.flush, r.flushMat);
+        this.mesh.instanceMatrix.addUpdateRange(r.base * 16, span * 16);
         this.extra.addUpdateRange(r.base * 4, r.flush * 4);
         r.flush = 0;
+        r.flushMat = 0;
+      } else if (r.flushMat > 0) {
+        this.mesh.instanceMatrix.addUpdateRange(r.base * 16, r.flushMat * 16);
+        r.flushMat = 0;
       }
       if (r.dirtyCount > 0) {
         // A ring's dirty stretch can wrap past its end: then it is two ranges.
@@ -1284,9 +1323,9 @@ export class Decals implements DecalSystem {
         r.dirtyCount = 0;
       }
     }
-    if (!any) return;
+    if (!anyMat) return;
     this.mesh.instanceMatrix.needsUpdate = true;
-    this.extra.needsUpdate = true;
+    if (anyExtra) this.extra.needsUpdate = true;
     this.recount();
   }
 }

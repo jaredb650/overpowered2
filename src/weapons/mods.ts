@@ -452,6 +452,35 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       ...(d.load === 'ap' ? { armorPiercing: true } : {}),
     }),
   },
+  // Classic detachable AR-15 carry handle + A2 front sight post: heads-up sightline mounts any fitted optic atop the arch,
+  // snapping the carbine to the shoulder 25% faster and cutting ADS time by 18% across irons and all optics.
+  gimletCarry: {
+    id: 'gimletCarry', weapon: 'gimlet', name: 'Carry handle',
+    patch: { drawTime: WEAPONS.gimlet.drawTime * 0.75 },
+    adjust: d => (d.ads ? { ads: { ...d.ads, time: d.ads.time * 0.82 } } : {}),
+  },
+  // Perforated M203-style barrel shroud tailored to short, regular, and long barrels: sheds heat and weights the fore-end,
+  // cutting recoil kick, shake, and sustained-fire muzzle climb by 35%.
+  gimletHeatShield: {
+    id: 'gimletHeatShield', weapon: 'gimlet', name: 'Heat Shield',
+    patch: {},
+    adjust: d => ({
+      kick: d.kick * 0.65,
+      recoil: d.recoil * 0.75,
+      shake: d.shake * 0.75,
+      climb: d.climb ? { pitch: d.climb.pitch * 0.65, yaw: d.climb.yaw * 0.65 } : undefined,
+    }),
+  },
+  // Plain fixed M16 polymer rifle stock: extends held-breath focus zoom 60% longer with 30% faster recovery, and trims kick & climb 15%.
+  gimletStock: {
+    id: 'gimletStock', weapon: 'gimlet', name: 'Polymer stock',
+    patch: { breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 } },
+    adjust: d => ({
+      kick: d.kick * 0.85,
+      recoil: d.recoil * 0.88,
+      climb: d.climb ? { pitch: d.climb.pitch * 0.85, yaw: d.climb.yaw * 0.85 } : undefined,
+    }),
+  },
   // Extended magazines: more rounds and nothing else. The Piledriver's is a box twice the size, 100 rounds of belt where it was 50;
   // the SMG's a 50-round stick where it was 30.
   smgMag: { id: 'smgMag', weapon: 'smg', name: 'Extended magazine', slot: 'mag', patch: { magSize: 50 } },
@@ -1111,7 +1140,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
-  'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
+  'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock',
   'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',

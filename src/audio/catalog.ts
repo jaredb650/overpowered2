@@ -41,8 +41,10 @@ export interface SoundDef extends MixProfile {
   /** Played instead if the samples are missing or have not landed. */
   fallback?: string;
   recipe?: Recipe;
-  /** Group: one of these at random. */
+  /** Group: one of these at random, or in order when `rotate` is true. */
   members?: readonly string[];
+  /** Group: cycle through `members` in order instead of picking at random. */
+  rotate?: boolean;
   /** Stack: all of these on the same audio frame. */
   layers?: readonly SoundLayer[];
   /** Distance: crossfades between a close and a far sound based on distance to the listener. */
@@ -771,6 +773,11 @@ function enemySpin(id: 'minigun_spinup' | 'minigun_spin_loop' | 'minigun_spindow
   };
 }
 
+const STOMP_IMPACT_MIX: Partial<MixProfile> = {
+  critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9,
+  pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35],
+};
+
 /**
  * The gun sound update (sfx/guns, the owner's own generated recordings), the Sabot and autocannon shots among them.
  * One ladder, about 6 dB from bottom to top: light guns at the old SMG's level (0.14), shotguns at the old shotgun's
@@ -828,12 +835,12 @@ const gunShots: SoundDef[] = [
   shot('tacker_mag_insert', 'guns/tacker_mag_insert.mp3', 'foley', 0.126 * (0.198 / 0.2597), 0.198),
   shot('tacker_mag_in', 'guns/tacker_mag_in.mp3', 'foley', 0.126, 0.2597),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
-  // The SPRIG's own (the owner's, 2026-12-04, glockShotNew.wav / glockSuppressed.mp3): at the Rivet's place on the ladder (0.27),
-  // and through its can at 0.14. Full auto (the Auto Sear, weapons/sprig.ts) plays `sprig_shot_auto`, the same recording at the
-  // same gain cut to its first 0.18 s (at volume 0.8), so four voices at 20 a second never pile tails up. docs/notes/audio.md,
-  // "The SPRIG's sounds".
-  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.27, 0.3233),
-  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.27, 0.3233),
+  // The SPRIG's own (2026-12-10, Insurgency CQB multi-layer ElevenLabs v2 shot; suppressed stays the owner's glockSuppressed.mp3):
+  // at the Rivet's place on the ladder (0.27), and through its can at 0.14. Full auto (the Auto Sear, weapons/sprig.ts) plays
+  // `sprig_shot_auto`, the same recording at the same gain cut to its first 0.18 s (at volume 0.8), so four voices at 20 a second
+  // never pile tails up. docs/notes/audio.md, "The SPRIG's sounds".
+  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.27, 0.4710),
+  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.27, 0.4711),
   shot('sprig_suppressed_shot', 'guns/sprig_suppressed_shot.mp3', 'gun', 0.14, 0.3641, { send: 0.08 }),
   // Its reload (the owner's glockMagOut / glockMagIn / glockRackingSlide): where the Ultramag's foley it replaces plays (0.125, the
   // rack at its slide drop's 0.13). The mag in is cut in two at its gap, the click at the well and the slide and seat, which keep the
@@ -951,7 +958,13 @@ const gunShots: SoundDef[] = [
     // Two takes, each listed twice: a pack has at least three entries, and this keeps the two at even odds.
     fallback: 'vox_pain', files: ['kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3', 'kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3'],
   },
-  shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
+  // Head stomp main impact takes (owner, 2026-12-10; rotated in order by the `stomp_impact` group):
+  // punch_with_bones_cracking_in_slowmo__4_.mp3, powerful_bone_cracking_punch_followed_by_____1_.mp3,
+  // powerful_hard_bone_cracking_flesh_rippin_____4_.mp3, powerful_bone_cracking_punch_followed_by_____4_.mp3.
+  shot('stomp_impact_1', 'stomp_impact_1.mp3', 'gore', 0.56, 0.4921, STOMP_IMPACT_MIX),
+  shot('stomp_impact_2', 'stomp_impact_2.mp3', 'gore', 0.56, 0.4296, STOMP_IMPACT_MIX),
+  shot('stomp_impact_3', 'stomp_impact_3.mp3', 'gore', 0.56, 0.4173, STOMP_IMPACT_MIX),
+  shot('stomp_impact_4', 'stomp_impact_4.mp3', 'gore', 0.56, 0.4732, STOMP_IMPACT_MIX),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
   // The Trommel (the owner's minigun recordings, 2026-12-04; weapons/trommelSound.ts). One dry round a round fired, at the
@@ -1338,8 +1351,42 @@ const katanaSamples: SoundDef[] = [
   katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
 ];
 
-function group(id: string, members: readonly string[]): SoundDef {
-  return { ...MIX.impact, id, kind: 'group', loop: false, members };
+/**
+ * The Scottish Highland Claymore greatsword's sound set (`public/audio/sfx/claymore/`, ElevenLabs Sound Generation v2,
+ * 2026-12-10). Levelled by each file's measured `loud` (loudest 50 ms on the game's meter) so swings carry heavier low-end
+ * air displacement than the katana and instant chop-apart bisections hit right beside `katana_behead`.
+ */
+function claymore(
+  id: string,
+  level: number,
+  loud: number,
+  fallback: string,
+  mix: MixClass,
+  over: Partial<MixProfile> = {},
+): SoundDef {
+  return {
+    ...MIX[mix], ...over, critical: false, volume: level / loud, id, kind: 'sample', loop: false, fallback,
+    file: `claymore/${id}.mp3`,
+  };
+}
+
+const claymoreSamples: SoundDef[] = [
+  claymore('claymore_draw', 0.17, 0.2038, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
+  claymore('claymore_swing_light', 0.16, 0.4650, 'sword_sweep', 'player', KATANA_SWING),
+  claymore('claymore_swing_heavy', 0.22, 0.2906, 'sword_sweep', 'player', KATANA_SWING),
+  claymore('claymore_thrust', 0.17, 0.4246, 'sword_sweep', 'player', KATANA_SWING),
+  // Owner-supplied heavy flesh impact (`heavy_sword_chop_impact_on_flesh__3_`) & bisect cleave (`heavy_sword_chop_through_flesh__4_`).
+  claymore('claymore_flesh_hit', 0.30, 0.3735, 'flesh_slice', 'gore', KATANA_BODY),
+  claymore('claymore_chop_bisect', 0.40, 0.2752, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
+  claymore('claymore_cleave_land', 0.34, 0.3669, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 105 }),
+  claymore('claymore_hit_armor', 0.30, 0.3577, 'impact_armor', 'impact', KATANA_HARD),
+  claymore('claymore_hit_wall', 0.31, 0.2167, 'impact_concrete', 'impact', KATANA_HARD),
+  claymore('claymore_guard_raise', 0.12, 0.2407, 'sword_block', 'foley', KATANA_HANDS),
+  claymore('claymore_parry', 0.30, 0.1577, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
+];
+
+function group(id: string, members: readonly string[], over: Partial<Pick<SoundDef, 'rotate'>> = {}): SoundDef {
+  return { ...MIX.impact, ...over, id, kind: 'group', loop: false, members };
 }
 
 const groups: SoundDef[] = [
@@ -1348,6 +1395,7 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+  group('stomp_impact', ['stomp_impact_1', 'stomp_impact_2', 'stomp_impact_3', 'stomp_impact_4'], { rotate: true }),
 ];
 
 /**
@@ -1606,11 +1654,11 @@ const aliases: Record<string, string> = {
   knee_land: 'knee_first_hit',
 };
 
-const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id));
+const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

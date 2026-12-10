@@ -214,6 +214,7 @@ export const SHIELD_WEAPON_RULES: Readonly<Record<WeaponId, ShieldWeaponRule>> =
   // --- STANCE BREAK / SPECIAL ---
   autoclave: { kind: 'stanceBreak' },
   sword: { kind: 'swordSwing' },
+  greatsword: { kind: 'swordSwing' },
   gaff: { kind: 'gaffPin' },
 };
 
@@ -266,6 +267,7 @@ const HEAVY_KICK_SOURCES = new Set([
 export function weaponIdOfSource(source: string): WeaponId | null {
   if (source in SHIELD_WEAPON_RULES) return source as WeaponId;
   if (source.startsWith('sword_')) return 'sword';
+  if (source.startsWith('greatsword_')) return 'greatsword';
   if (source.startsWith('knife_')) return 'knife';
   if (source.startsWith('crowbar_')) return 'crowbar';
   if (source.startsWith('shovel_')) return 'shovel';

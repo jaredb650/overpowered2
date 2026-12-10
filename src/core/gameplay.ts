@@ -54,7 +54,9 @@ export type WeaponId =
   | 'furrow'
   // The 20 mm anti-tank rifle on key 4 after the Furrow (docs/proposals/auger.md): a solid shot that throws a cone of fragments
   // out of every body and wall it leaves.
-  | 'auger';
+  | 'auger'
+  // Giant two-handed Highland Claymore greatsword on key 5 beside the katana: slower, wider arcs, heavier damage, instant chop apart.
+  | 'greatsword';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -97,7 +99,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
   | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
-  | 'gimletLong' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowIsight' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
+  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowIsight' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
@@ -516,7 +518,7 @@ export interface PaintView {
 export type SwordMove = 'light1' | 'light2' | 'light3' | 'windup' | 'block' | 'heavy' | 'stab' | 'cleave' | 'spin' | 'wave' | 'flurry'
   | 'stab1' | 'stab2' | 'stab3'
   | 'load' | 'heavyUp' | 'heavyOverhead' | 'heavyLeft' | 'heavyRight' | 'heavyThrust'
-  | 'parryWhiff';
+  | 'parryWhiff' | 'groundSlam';
 
 /** Which heavy a held left click is loading. */
 export type SwordLoad = 'up' | 'overhead' | 'left' | 'right' | 'thrust';

@@ -24,8 +24,10 @@ export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' 
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop'
   // Rear knife takedowns: offered from behind with any weapon in hand.
-  | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
-export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
+  | 'takedownStab' | 'takedownSlit' | 'takedownBrute'
+  // Fast-fall aerial assassinations (bare-handed and sword/claymore): triggered on drop touchdown.
+  | 'airSkullCrush' | 'airNeckSnap' | 'airElbowDrop' | 'airBladePlunge' | 'airBladeCleave' | 'airBladeBehead';
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back' | 'air';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown; air: fast-fall drop assassination
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
@@ -35,6 +37,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit',
   'boneSpear', 'spearHand', 'faceDent', 'headChop',
+  'airSkullCrush', 'airNeckSnap', 'airElbowDrop', 'airBladePlunge', 'airBladeCleave', 'airBladeBehead',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
 /** The katana's twelve, in the registry's order. */
@@ -43,6 +46,11 @@ export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 19);
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
   id === 'takedownStab' || id === 'takedownSlit' || id === 'takedownBrute';
+/** The fast-fall aerial assassinations, in the registry's order. */
+export const AIR_IDS: readonly ExecId[] = ['airSkullCrush', 'airNeckSnap', 'airElbowDrop', 'airBladePlunge', 'airBladeCleave', 'airBladeBehead'];
+export const isAirId = (id: ExecId | string | null | undefined): boolean =>
+  id === 'airSkullCrush' || id === 'airNeckSnap' || id === 'airElbowDrop'
+  || id === 'airBladePlunge' || id === 'airBladeCleave' || id === 'airBladeBehead';
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -71,7 +79,7 @@ export interface HandKey {
   hold?: Hold;            // `smooth` scenes: the hand comes to rest here ('dead': arrives moving and stops dead)
 }
 export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, frag: second copies built by A at load
-  | 'katana' | 'sheath';                                   // a second Tachi and its scabbard (piece E2)
+  | 'katana' | 'claymore' | 'sheath';                      // a second Tachi, Highland Claymore, and scabbard
 /** Rigid in that hand at its grip socket; `socket` picks which (`gripR`, or `gripRrev` for the katana's reverse grip). */
 export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean; socket?: string }
 /** How the katana is held (section 6.2 of the katana plan). */
@@ -264,6 +272,8 @@ export interface ExecScene {
   long?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
   takedown?: boolean;
+  /** Fast-fall aerial assassination: triggered on drop touchdown; ultra-quick glide and dash-cancellable after kill. */
+  air?: boolean;
   /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
   steps?: readonly StepKey[];
   /**
@@ -333,6 +343,8 @@ export interface SceneApi {
   // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
   /** The energy blade is fitted. */
   readonly energy: boolean;
+  /** Which sword prop is active in a blade scene (`'claymore'` when holding the greatsword, `'katana'` otherwise). */
+  readonly bladeProp?: 'katana' | 'claymore';
   readonly katana: KatanaApi;
   /** The point on his drawn surface straight above the point's bone (a lying man's chest top), world. */
   topOf(p: VictimPoint, out: THREE.Vector3): THREE.Vector3;
@@ -408,6 +420,7 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
   floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
   downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
   back: { dist: [0.35, 0.9], drop: [0, 0.25] },
+  air: { dist: [0.45, 0.72], drop: [0, 0.35] },
 };
 /** The katana's wider distances (a blade reaches further than a fist or a muzzle); the drops as above. */
 export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]; drop: readonly [number, number] }> = {
@@ -416,6 +429,7 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
   floor: { dist: [0.45, 0.9], drop: FRAMING_RANGE.floor.drop },
   downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
   back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },
+  air: { dist: [0.5, 1.35], drop: FRAMING_RANGE.air.drop },
 };
 /** Most extra slice planes a kill may carry. */
 export const MAX_MORE = 3;
@@ -431,6 +445,8 @@ export const REACH = 0.69;
 export const GLIDE = 0.2;
 /** Snappier glide for rear takedowns: closes 2 m cleanly before the grab lands. */
 export const GLIDE_TAKEDOWN = 0.18;
+/** Ultra-snappy glide for fast-fall aerial assassinations so landing flows directly into impact. */
+export const GLIDE_AIR = 0.08;
 export const ROOT_STILL = 0.1;
 
 // ---------------------------------------------------------------------------------------------

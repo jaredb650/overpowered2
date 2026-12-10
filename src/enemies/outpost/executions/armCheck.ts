@@ -35,7 +35,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
+  GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -231,9 +231,11 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
 export function armCheck(
-  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean } = {},
+  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; bladeProp?: 'katana' | 'claymore' } = {},
 ): ArmReport {
   const dt = opts.dt ?? 1 / 120;
+  const bladeProp = opts.bladeProp ?? 'katana';
+  const mapProp = (id: PropId): PropId => (id === 'katana' && bladeProp === 'claymore' ? 'claymore' : id);
   const hands = realHands();
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
@@ -268,30 +270,31 @@ export function armCheck(
   // What a hook may use (scene.ts `SceneApi`): the hands, the man and the look are real here; the rest does nothing.
   const _k = new THREE.Vector3(), _kd = new THREE.Vector3(), _ke = new THREE.Vector3();
   const katana = {
-    pose: (guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) => poseKatana(hands, guard, dir, edge, grip, turn),
+    pose: (guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) => poseKatana(hands, guard, dir, edge, grip, turn, bladeProp),
     poseOn: (at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) =>
-      poseKatana(hands, toView(at, _k), dirToView(dir, _kd), dirToView(edge, _ke), grip, turn),
+      poseKatana(hands, toView(at, _k), dirToView(dir, _kd), dirToView(edge, _ke), grip, turn, bladeProp),
     clip: (m: number | null) => hands.clipBlade(m),
     trail: () => {}, blood: () => {}, beam: () => {},
     tip: (out: THREE.Vector3) => {
-      const s = hands.prop('katana').sockets.tip!;
+      const s = hands.prop(bladeProp).sockets.tip!;
       s.updateWorldMatrix(true, false);
       return toWorld(out.setFromMatrixPosition(s.matrixWorld), out);
     },
   };
   const real: Record<string, unknown> = {
     ctx: new Proxy({ render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt } }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
-    enemy, char, body, energy: false, lane: null, limb: null, katana,
+    enemy, char, body, energy: false, bladeProp, lane: null, limb: null, katana,
     point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     topOf: (p: VictimPoint, out: THREE.Vector3) => topOf(char, p, out),
     bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(enemy.yaw, d, out),
     toView,
     hand: (side: 'L' | 'R') => (side === 'L' ? hands.L : hands.R),
-    prop: (id: PropId) => hands.prop(id),
+    prop: (id: PropId) => hands.prop(mapProp(id)),
   };
   const api = new Proxy(real, { get: (t, k) => (k in t ? t[k as string] : nothing) }) as unknown as SceneApi;
 
   hands.own(true);
+  hands.setBladeProp(bladeProp);
   const hook = (name: string, run: () => void): void => {
     try {
       run();
@@ -362,8 +365,9 @@ export function armCheck(
   };
   const wristFor = (k: HandKey, p: THREE.Vector3, q: THREE.Quaternion): boolean => {
     if ('grip' in k.at) {
-      if (!hands.propShown(k.at.grip) || !hands.prop(k.at.grip).sockets[k.at.socket]) return false;
-      hands.gripTarget(k.at.grip, k.at.socket, p, q);
+      const id = mapProp(k.at.grip);
+      if (!hands.propShown(id) || !hands.prop(id).sockets[k.at.socket]) return false;
+      hands.gripTarget(id, k.at.socket, p, q);
       return true;
     }
     anchor(k, _pa, _palm, _fing);
@@ -392,7 +396,7 @@ export function armCheck(
   const end = scene.length;
   const baseYaw = body === 'back' ? Math.PI : 0;
   const sideX = -(framing.side ?? 0);
-  const glide = scene.takedown ? GLIDE_TAKEDOWN : GLIDE;
+  const glide = scene.air ? GLIDE_AIR : scene.takedown ? GLIDE_TAKEDOWN : GLIDE;
   const splitRagdoll = scene.ragdollAt !== undefined && scene.ragdollAt > scene.killAt;
   const stillAt = splitRagdoll ? scene.ragdollAt! : scene.killAt;
   let killed = false;
@@ -483,7 +487,7 @@ export function armCheck(
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
-    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(p.prop, p.hand, p.show, p.socket);
+    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(mapProp(p.prop), p.hand, p.show, p.socket);
     for (const c of scene.cues) if ('call' in c && c.t > prev && c.t <= t) hook('cue', () => scene.hooks?.cue?.(api, c.call));
     if (!killed && t >= scene.killAt) {
       killed = true;
@@ -521,7 +525,7 @@ export function armCheck(
     const sleeve = (R.shown && inView(_a.copy(hands.endR), tan, ASPECT)) || (L.shown && inView(_a.copy(hands.endL), tan, ASPECT));
     let prop: ArmRow['prop'] = null;
     let w: (typeof world)[number] | null = null;
-    for (const id of ['katana', 'knife', 'pistol', 'grenade', 'sheath'] as const) {
+    for (const id of ['katana', 'claymore', 'knife', 'pistol', 'grenade', 'sheath'] as const) {
       if (!hands.propShown(id)) continue;
       const model = hands.prop(id);
       if (!model.root.visible) continue;

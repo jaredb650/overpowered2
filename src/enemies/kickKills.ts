@@ -43,7 +43,7 @@ const SLOTS = 8;
 /** Recent kick-killed corpses remembered by uid so a late host `ksplat` message still finds its copy on a guest. */
 const RECENT = 16;
 
-type KickKillsCtx = Pick<Ctx, 'gore' | 'physics' | 'fx' | 'audio'> & Partial<Pick<Ctx, 'render' | 'events' | 'coop'>>;
+type KickKillsCtx = Pick<Ctx, 'gore' | 'physics' | 'fx' | 'audio'> & Partial<Pick<Ctx, 'render' | 'events' | 'coop' | 'world'>>;
 
 const epochOf = (char: CharacterInstance): number => (char as { epoch?: number }).epoch ?? 0;
 
@@ -502,6 +502,11 @@ export class KickKills {
       }
     }
     if (!hit) return false;
+    const objects = this.ctx.world?.objects;
+    if (objects?.isBreakableGlass?.(ray.collider)) {
+      objects.shatterGlass?.(ray.collider, ray.point, 'ragdoll_glass', 0.75);
+      return false;
+    }
     const char = w.char!;
     const uid = w.uid;
     const severAt = w.severAt;

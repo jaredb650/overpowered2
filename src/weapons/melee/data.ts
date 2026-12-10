@@ -38,7 +38,7 @@ export const KATANA_STAB_HEADSHOT_MULT = 2.4;
  */
 export const BLADE_OLD = typeof location !== 'undefined' && new URLSearchParams(location.search).get('blade') === 'old';
 
-export type MeleeId = 'sword' | 'knife' | 'crowbar' | 'shovel' | 'baton';
+export type MeleeId = 'sword' | 'greatsword' | 'knife' | 'crowbar' | 'shovel' | 'baton';
 
 export interface MeleeSwing {
   /** The viewmodel clip this swing plays. Each model reads `light1`..`light3` and `heavy` as its own. */
@@ -174,6 +174,40 @@ const katana: MeleeDef = {
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
   sword: katana,
+
+  // Giant two-handed Highland Claymore: slower, wider chopping arcs, heavy armour-cleaving blows, instant chop-apart on contact.
+  greatsword: {
+    chain: [
+      {
+        move: 'light1', seconds: 0.44, impact: 0.28, mult: 0.56, sweep: [-0.72, -0.78],
+        reach: 2.95, arc: 2.25, width: 0.72, force: 195,
+        shake: 0.024, hitStop: 0.055, killStop: 0.085,
+        lean: [0.008, -0.006, 0.004], kick: [-0.022, 0.014, 0.012], fov: 1.2,
+        sound: 'claymore_swing_light', pitch: 1.0,
+      },
+      {
+        move: 'light2', seconds: 0.48, impact: 0.27, mult: 0.62, sweep: [0.95, 0.45],
+        reach: 3.10, arc: 2.50, width: 0.74, force: 215,
+        shake: 0.028, hitStop: 0.06, killStop: 0.095,
+        lean: [0.005, 0.008, -0.005], kick: [0.012, -0.024, -0.014], fov: 1.6,
+        sound: 'claymore_swing_light', pitch: 0.93,
+      },
+      {
+        move: 'light3', seconds: 0.56, impact: 0.30, mult: 0.78, sweep: [-1, -0.12],
+        reach: 3.25, arc: 2.85, width: 0.78, force: 260,
+        shake: 0.036, hitStop: 0.075, killStop: 0.115,
+        lean: [0.006, -0.01, 0.006], kick: [-0.01, 0.034, 0.02], fov: 2.4,
+        sound: 'claymore_swing_heavy', pitch: 1.02,
+      },
+    ],
+    comboWindow: 1.05,
+    liveFraction: 0.68,
+    step: 0.95, stepSpeed: 8.5,
+    pointBlank: 0.55,
+    type: 'slash', heads: false, slices: true,
+    armour: { direct: 1.25, splash: 1, most: Infinity },
+    flesh: 'claymore_flesh_hit', machine: 'claymore_hit_armor', armourSound: 'claymore_hit_armor', wall: 'claymore_hit_wall', wallDecal: 'slash', sparks: 20,
+  },
 
   // Fast and short. Everything about it is the opening: a back turned, a man reeling or on the floor takes three times
   // the hit, and the thrust from behind ends nearly anything.
@@ -478,9 +512,98 @@ export const ENERGY = {
   hum: { id: 'katana_energy_hum', volume: 0.1, rest: 1, swing: 1.12 },
 } as const;
 
+/**
+ * The Claymore's own two-handed greatsword moveset (same input grammar as KATANA: light chain, S+tap lunges,
+ * directional charged heavies, guard/parry, and 4 combo finishers — slower, wider arcs, heavier damage & force,
+ * and instant chop-apart on contact).
+ */
+export const CLAYMORE = {
+  chargeSeconds: 0.65,
+  guardCone: 0.25,
+  dash: { range: 6.5, from: 7, cone: 0.92, speed: 24, seconds: 0.18, fov: 4.5 } as DashDef,
+  stabs: [
+    {
+      move: 'stab1', seconds: 0.36, impact: 0.28, mult: 0.62, sweep: [0, 1], reach: 3.2, arc: 0.42, width: 0.38, thrust: true,
+      force: 165, shake: 0.016, hitStop: 0.04, killStop: 0.065, lean: [0.004, -0.003, 0], kick: [-0.012, 0.003, 0], fov: -1.2,
+      sound: 'claymore_thrust', pitch: 1.04, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.42, sinkKill: 0.54,
+    },
+    {
+      move: 'stab2', seconds: 0.40, impact: 0.28, mult: 0.70, sweep: [0, 1], reach: 3.4, arc: 0.42, width: 0.38, thrust: true,
+      force: 185, shake: 0.018, hitStop: 0.045, killStop: 0.072, lean: [0.004, 0.003, 0], kick: [-0.014, -0.003, 0], fov: -1.4,
+      sound: 'claymore_thrust', pitch: 0.96, sinkHold: 0.56, sinkWithdraw: 0.78, sinkHit: 0.44, sinkKill: 0.56,
+    },
+    {
+      move: 'stab3', seconds: 0.48, impact: 0.30, mult: 0.88, sweep: [0, 1], reach: 3.6, arc: 0.45, width: 0.40, thrust: true,
+      force: 225, shake: 0.024, hitStop: 0.055, killStop: 0.088, lean: [0.006, -0.004, 0], kick: [-0.018, 0.004, 0], fov: -1.8,
+      sound: 'claymore_thrust', pitch: 0.88, sinkHold: 0.62, sinkWithdraw: 0.82, sinkHit: 0.52, sinkKill: 0.64,
+    },
+  ] as readonly MeleeSwing[],
+  heavies: {
+    up: {
+      move: 'heavyUp', seconds: 0.76, impact: 0.32, mult: 1.45, chargeMaxMult: 2.15, sweep: [0, 1], reach: 3.35, arc: 2.6, width: 0.72,
+      force: 310, sever: 4.5, shake: 0.048, hitStop: 0.08, killStop: 0.12, lean: [0.01, 0, 0], kick: [0.036, 0, -0.012], fov: 2.8,
+      sound: 'claymore_swing_heavy', pitch: 1.0,
+    },
+    overhead: {
+      move: 'heavyOverhead', seconds: 0.86, impact: 0.36, mult: 1.75, chargeMaxMult: 2.65, sweep: [0, -1], reach: 3.55, arc: 2.5, width: 0.68,
+      force: 380, sever: 5.5, shake: 0.064, hitStop: 0.095, killStop: 0.135, lean: [0.016, 0, 0], kick: [-0.052, 0, 0.008], fov: -3.2,
+      sound: 'claymore_swing_heavy', pitch: 0.84,
+    },
+    left: {
+      move: 'heavyLeft', seconds: 0.80, impact: 0.34, mult: 1.55, chargeMaxMult: 2.30, sweep: [1, 0], reach: 3.45, arc: 3.3, width: 0.78,
+      force: 340, sever: 5.0, shake: 0.054, hitStop: 0.085, killStop: 0.125, lean: [0, 0.012, 0.009], kick: [-0.01, -0.046, -0.024], fov: 3.0,
+      sound: 'claymore_swing_heavy', pitch: 0.90,
+    },
+    right: {
+      move: 'heavyRight', seconds: 0.80, impact: 0.34, mult: 1.55, chargeMaxMult: 2.30, sweep: [-1, 0], reach: 3.45, arc: 3.3, width: 0.78,
+      force: 340, sever: 5.0, shake: 0.054, hitStop: 0.085, killStop: 0.125, lean: [0, -0.012, -0.009], kick: [-0.01, 0.046, 0.024], fov: 3.0,
+      sound: 'claymore_swing_heavy', pitch: 0.90,
+    },
+    thrust: {
+      move: 'heavyThrust', seconds: 0.84, impact: 0.28, mult: 1.65, chargeMaxMult: 2.45, sweep: [0, 1], reach: 4.1, arc: 0.42, width: 0.42,
+      thrust: true, force: 240, shake: 0.052, hitStop: 0.085, killStop: 0.125, lean: [0.008, -0.006, 0], kick: [-0.028, 0.007, 0],
+      fov: -3.4, sound: 'claymore_thrust', pitch: 0.78, sinkHold: 0.64, sinkWithdraw: 0.82, sinkHit: 0.65, sinkKill: 0.76,
+    },
+  } as Record<SwordLoad, MeleeSwing>,
+  lock: { range: 6.0, cone: 0.9, speed: 24, seconds: 0.24, stop: 1.35, fov: 3.5 },
+  moves: {
+    cleave: {
+      name: 'EXECUTIONER CLEAVE',
+      swing: {
+        move: 'cleave', seconds: 0.78, impact: 0.38, mult: 2.45, sweep: [0, -1], reach: 3.6, arc: 2.3, width: 0.68, force: 400,
+        shake: 0.075, hitStop: 0.10, killStop: 0.145, lean: [0.018, 0, 0], kick: [-0.062, 0, 0.006], fov: -3.8, sound: 'claymore_swing_heavy', pitch: 0.82,
+      },
+    },
+    tornado: {
+      name: 'WHIRLWIND',
+      swing: {
+        move: 'spin', seconds: 0.76, impact: 0.16, mult: 1.55, sweep: [-1, 0], reach: 3.6, arc: Math.PI * 2, width: 0.9, fling: 240,
+        shake: 0.056, hitStop: 0.07, killStop: 0.115, lean: [0, -0.015, -0.012], kick: [0, -0.075, 0.045], fov: 4.8, sound: 'claymore_swing_heavy', pitch: 0.86,
+      },
+    },
+    wave: {
+      name: 'CLEAVE WAVE',
+      swing: {
+        move: 'wave', seconds: 0.64, impact: 0.40, mult: 1.35, sweep: [-1, 0.06], reach: 3.2, arc: 3.1, width: 0.74,
+        shake: 0.045, hitStop: 0.055, killStop: 0.095, kick: [-0.018, -0.046, 0.026], fov: 3.2, sound: 'claymore_swing_heavy', pitch: 0.92,
+      },
+    },
+    flurry: {
+      name: 'IMPALE RUSH',
+      swing: {
+        move: 'flurry', seconds: 0.72, mult: 0.65, sweep: [0, 1], reach: 3.8, arc: 0.5, width: 0.38, thrust: true, force: 110,
+        shake: 0.022, hitStop: 0.032, killStop: 0.075, kick: [-0.008, 0, 0], fov: -2.0, sound: 'claymore_thrust', pitch: 0.90,
+      },
+    },
+  } as Record<KatanaMove, KatanaMoveDef>,
+  flurryStabs: 4,
+  hitShake: { hit: 0.008, kill: 0.015, cleave: 0.032, kick: { hit: 0.004, kill: 0.0065, cleave: 0.01 } },
+  wave: { speed: 28, range: 28, half: 2.4, tall: 0.85, mult: 1.85, force: 160, burst: { radius: 4.5, damage: 135 } },
+} as const;
+
 /** Which of the weapon ids are swung. */
 export function isMelee(id: WeaponId | string): id is MeleeId {
-  return id === 'sword' || id === 'knife' || id === 'crowbar' || id === 'shovel' || id === 'baton';
+  return id === 'sword' || id === 'greatsword' || id === 'knife' || id === 'crowbar' || id === 'shovel' || id === 'baton';
 }
 
 /**

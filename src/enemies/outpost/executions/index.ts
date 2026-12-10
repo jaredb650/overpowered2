@@ -55,7 +55,7 @@ import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import { bodyTypeOf } from '../elite/plan';
 import {
-  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
+  GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isAirId, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
@@ -63,7 +63,8 @@ import {
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
 
-const glideOf = (sc: Pick<ExecScene, 'takedown'>): number => (sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
+const glideOf = (sc: Pick<ExecScene, 'takedown' | 'air'>): number => (sc.air ? GLIDE_AIR : sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
+const mapProp = (run: Pick<Run, 'bladeProp'>, id: PropId): PropId => (id === 'katana' && run.bladeProp === 'claymore' ? 'claymore' : id);
 
 /** The F part of a prompt, in the red-orange of the spec. */
 export const PROMPT_COLOR = '#ff6a3a';
@@ -255,6 +256,10 @@ interface Run {
   freeDelta: number;
   /** The point on him the look aims at, world, as it last was while he lived. */
   readonly aimPoint: THREE.Vector3;
+  /** Which execution sword prop is active when a blade scene runs (`katana` or `claymore`). */
+  bladeProp: 'katana' | 'claymore';
+  /** Aerial assassination drop context (kind, fall height, and onKill shock callback). */
+  airInfo?: { kind: 'blade' | 'slam'; fall: number; onKill: () => void };
 }
 
 const _h = new THREE.Vector3();
@@ -449,6 +454,15 @@ export class Executions {
     const { ctx } = this.w;
     (ctx.weapons as { meleeHold?: unknown }).meleeHold = this.hold;
     (ctx.weapons as { instinctExec?: InstinctExec | null }).instinctExec = this.instinct;
+    (ctx.player as {
+      airAssassinateExec?: ((opts: {
+        enemy: EnemyInstance;
+        kind: 'blade' | 'slam';
+        weapon: string | undefined;
+        fall: number;
+        onKill: () => void;
+      }) => boolean) | null;
+    }).airAssassinateExec = opts => this.beginAirAssassinate(opts);
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
@@ -1362,11 +1376,91 @@ export class Executions {
     return w.current === 'sword' && (w.fitted?.has('swordEnergy') ?? false);
   }
 
-  private start(s: Soldier, state: ExecState, scene: ExecScene, at: Placement): void {
+  /**
+   * Starts a fast custom aerial assassination scene when the player drops onto an Outpost soldier (`Player.finishDrop`).
+   * Picks from the sword aerial pool for Katana/Claymore or the bare-handed aerial pool for all other weapons.
+   * Returns false (letting `Player.finishDrop` run its instant fallback) for bosses, machines, co-op/PvP, or blocked spaces.
+   */
+  beginAirAssassinate(opts: {
+    enemy: EnemyInstance;
+    kind: 'blade' | 'slam';
+    weapon: string | undefined;
+    fall: number;
+    onKill: () => void;
+  }): boolean {
+    if (this.run || !this.allowed()) return false;
+    const s = soldierOf(opts.enemy);
+    if (!s) return false;
+    const e = s.e as Enemy;
+    if (!e.alive || e.isBoss || e.machine || e.scriptedNpc || e.carried || e.downed) return false;
+    const { ctx } = this.w;
+    const weapon = opts.weapon ?? ctx.weapons.current;
+    const isSword = weapon === 'sword' || weapon === 'greatsword';
+    const bladeProp: 'katana' | 'claymore' = weapon === 'greatsword' ? 'claymore' : 'katana';
+    const pool = this.scenes.filter(sc => {
+      if (!sc.air || !sc.framing.air) return false;
+      if (isSword) return sc.weapons?.includes(weapon as 'sword' | 'greatsword') === true;
+      return !sc.weapons || sc.weapons.length === 0;
+    });
+    if (pool.length === 0) return false;
+    const force = this.force ?? EXEC_LAB.force;
+    let scene: ExecScene | undefined = force && isAirId(force) ? pool.find(sc => sc.id === force) : undefined;
+    if (!scene) {
+      const fresh = pool.filter(sc => !this.recent.includes(sc.id));
+      const pickFrom = fresh.length > 0 ? fresh : pool;
+      scene = pickFrom[Math.floor(Math.random() * pickFrom.length)]!;
+    }
+    const fr = scene.framing.air!;
+    const p = ctx.player;
+    _a.set(p.position.x, e.position.y, p.position.z);
+    let placed = findSpot(ctx.physics, e.position, _a, fr.dist, _placement, true);
+    if (!placed) placed = findSpot(ctx.physics, e.position, _a, Math.max(0.45, fr.dist * 0.72), _placement, true);
+    if (!placed) {
+      let ax = p.position.x - e.position.x;
+      let az = p.position.z - e.position.z;
+      const alen = Math.hypot(ax, az);
+      if (alen > 1e-3) {
+        ax /= alen;
+        az /= alen;
+      } else {
+        ax = Math.sin(p.yaw);
+        az = Math.cos(p.yaw);
+      }
+      const d = Math.min(fr.dist, 0.55);
+      _placement.victim.copy(e.position);
+      _placement.spot.set(e.position.x + ax * d, e.position.y, e.position.z + az * d);
+      _placement.yaw = Math.atan2(-(_placement.victim.x - _placement.spot.x), -(_placement.victim.z - _placement.spot.z));
+      if (!playerBlocked(ctx.physics, _placement.spot)) {
+        placed = true;
+      } else {
+        _placement.spot.set(p.position.x, e.position.y, p.position.z);
+        if (!playerBlocked(ctx.physics, _placement.spot)) placed = true;
+      }
+    }
+    if (!placed) return false;
+    if (weapon === 'sword' && (ctx.weapons as { katanaDrawn?: boolean }).katanaDrawn === false) {
+      (ctx.weapons as { katanaSheath?: { snapDrawn?(): void } }).katanaSheath?.snapDrawn?.();
+    }
+    this.start(s, 'hurt', scene, _placement, {
+      body: 'air',
+      bladeProp,
+      airInfo: { kind: opts.kind, fall: opts.fall, onKill: opts.onKill },
+    });
+    return true;
+  }
+
+  private start(
+    s: Soldier,
+    state: ExecState,
+    scene: ExecScene,
+    at: Placement,
+    opts?: { body?: Body; bladeProp?: 'katana' | 'claymore'; airInfo?: Run['airInfo'] },
+  ): void {
     const { ctx } = this.w;
     const e = s.e as Enemy;
     const p = ctx.player;
-    const body = BODY_OF[state];
+    const body = opts?.body ?? BODY_OF[state];
+    const bladeProp: 'katana' | 'claymore' = opts?.bladeProp ?? (ctx.weapons.current === 'greatsword' ? 'claymore' : 'katana');
     const down = ctx.gore.downed?.(e.char) ?? null;
     // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
     // he fell — NEVER call `giveBack()`, NEVER snap upright or overwrite ragdoll pose/root.
@@ -1411,8 +1505,12 @@ export class Executions {
       lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
-      spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
+      spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(),
+      energy: bladeProp === 'katana' && !scene.takedown ? this.energyOn() : false,
+      lookYaw: p.yaw, lookPitch: p.pitch,
       freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
+      bladeProp,
+      airInfo: opts?.airInfo,
     };
     // How far back there is to send him: from his spot, straight away from the player's.
     if (scene.roomBehind) {
@@ -1440,14 +1538,16 @@ export class Executions {
     p.park(p.position);
     ctx.weapons.setHolstered(true);
     ctx.viewmodel.execHands?.own(true);
-    // After `own`, which puts the katana back to steel: the prop's blade is the player's (the energy blade when fitted).
-    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
+    // After `own`, which resets the katana to steel: choose active sword prop and apply energy blade when fitted.
+    const mh = ctx.viewmodel.execHands as MaybeHands | undefined;
+    mh?.setBladeProp?.(run.bladeProp);
+    mh?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
     if (!ragdoll) {
       this.setPosture(run, -1);
       // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
       // on his bones over START_BLEND rather than snapping to the scene's (S10).
-      e.char.anim.blendFrom?.(START_BLEND);
+      e.char.anim.blendFrom?.(scene.air ? 0.06 : START_BLEND);
     }
     scene.hooks?.begin?.(run.api);
   }
@@ -1605,6 +1705,12 @@ export class Executions {
       this.kill(run, sc.kill);
     }
 
+    // Aerial assassinations stay fast and combat-fluent: pressing dash after the kill cancels straight back into movement.
+    if (sc.air && run.killed && (ctx.input as { pressed?(a: string): boolean })?.pressed?.('dash')) {
+      this.finish(run, false, true);
+      return;
+    }
+
     // The gun back up, then the player free.
     if (!run.drawn && t >= sc.drawAt) {
       run.drawn = true;
@@ -1726,8 +1832,9 @@ export class Executions {
     // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
     if (hands) {
       for (const k of sc.props) {
-        if (!(k.t > lo && k.t <= t) || !hasProp(hands, k.prop)) continue;
-        hands.setProp(k.prop, k.hand, k.show && !(run.energy && k.prop === 'sheath'), k.socket);
+        const propId = mapProp(run, k.prop);
+        if (!(k.t > lo && k.t <= t) || !hasProp(hands, propId)) continue;
+        hands.setProp(propId, k.hand, k.show && !(run.energy && propId === 'sheath'), k.socket);
       }
     }
     for (const c of sc.cues) {
@@ -1808,8 +1915,9 @@ export class Executions {
       this.slicePoint.copy(d.point);
       this.sliceNormal.copy(_n);
       this.sliceAt = run.t;
-      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal || spec.spray || spec.cleave) {
+      if (run.bladeProp === 'claymore' || spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal || spec.spray || spec.cleave) {
         const opts: SliceOpts = {};
+        if (run.bladeProp === 'claymore') opts.instant = true;
         if (spec.more) opts.more = spec.more.map(pl => {
           const point = new THREE.Vector3();
           const normal = new THREE.Vector3();
@@ -1840,7 +1948,7 @@ export class Executions {
       }
     }
     // The energy blade burns every katana kill away (the weapon's own rule): halves, ragdoll and all.
-    if (run.energy && run.scene.weapons?.includes('sword')) d.vaporize = true;
+    if (run.energy && run.bladeProp === 'katana' && run.scene.weapons?.includes('sword')) d.vaporize = true;
     // The reward before the damage model's listeners, so the kill feed's line is the right one. The death itself is
     // counted by `settle`, from `enemy:killed`, as any other death of his is.
     if (!run.rewarded) this.give(run);
@@ -1887,6 +1995,17 @@ export class Executions {
     cut(this.o, run.s);
     if (!run.rewarded) this.give(run);
     run.scene.hooks?.killed?.(run.api);
+    if (run.airInfo) {
+      const air = run.airInfo;
+      run.airInfo = undefined;
+      air.onKill();
+      this.w.ctx.events.emit('player:dropkill', {
+        kind: air.kind,
+        position: this.w.ctx.player.position.clone(),
+        fall: air.fall,
+        targetUid: run.e.uid,
+      });
+    }
     this.w.ctx.events.emit('execution:kill', {
       enemy: run.e,
       kind: run.scene.id,
@@ -1941,7 +2060,9 @@ export class Executions {
     p.addArmor(r.armour);
     run.gaveHealth = r.health;
     run.gaveArmour = r.armour;
-    const label = run.scene.takedown || isTakedownId(run.scene.id) ? 'TAKEDOWN' : 'EXECUTED';
+    const label = run.scene.air || isAirId(run.scene.id)
+      ? 'AERIAL KILL'
+      : run.scene.takedown || isTakedownId(run.scene.id) ? 'TAKEDOWN' : 'EXECUTED';
     this.w.ctx.hud.feed(`${label}  +${r.health} HEALTH  +${r.armour} ARMOUR`, PROMPT_COLOR);
   }
 
@@ -2064,9 +2185,9 @@ export class Executions {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
-    // A `sheathed` scene has the sword in the hands from the tap: its arms' camera goes over with the glide.
-    const handsActive = (sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
-    const armsFov = !handsActive ? run.viewFov0 : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
+    // A `sheathed` or `air` scene has hands in play from frame 0: its arms' camera goes over with the glide.
+    const handsActive = (sc.sheathed === true || sc.air === true || t >= HOLSTERED) && t < sc.drawAt;
+    const armsFov = !handsActive ? run.viewFov0 : (sc.sheathed || sc.air) ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
       view.updateProjectionMatrix();
@@ -2102,8 +2223,9 @@ export class Executions {
   /** The wrist frame a key asks for (view space): the prop's socket for a grip key (false without E2), else its anchor. */
   private wristFor(run: Run, hands: MaybeHands, k: HandKey, p: THREE.Vector3, q: THREE.Quaternion): boolean {
     if ('grip' in k.at) {
-      if (!hands.gripTarget || !hasProp(hands, k.at.grip) || !hands.propShown(k.at.grip)) return false;
-      return hands.gripTarget(k.at.grip, k.at.socket, p, q) !== false;
+      const propId = mapProp(run, k.at.grip);
+      if (!hands.gripTarget || !hasProp(hands, propId) || !hands.propShown(propId)) return false;
+      return hands.gripTarget(propId, k.at.socket, p, q) !== false;
     }
     this.anchor(run, k, _pa, _palm, _fing);
     wristFrame(_pa, _palm, _fing, p, q);
@@ -2431,7 +2553,8 @@ export class Executions {
    */
   private measureKatana(run: Run, hands: MaybeHands): void {
     const m = this.metrics;
-    const model = hasProp(hands, 'katana') && hands.propShown('katana') ? hands.prop('katana') : null;
+    const propId = run.bladeProp;
+    const model = hasProp(hands, propId) && hands.propShown(propId) ? hands.prop(propId) : null;
     if (!model) {
       this.bladeOn = false;
       return;
@@ -2598,6 +2721,7 @@ type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget
   propShown(id: PropId): boolean;
   setProp(id: PropId, hand: 'L' | 'R', show: boolean, socket?: string): void;
   setKatana?(o: { energy: boolean }): void;
+  setBladeProp?(id: 'katana' | 'claymore'): void;
   gripTarget?(id: PropId, socket: string, outPosition: THREE.Vector3, outQuaternion: THREE.Quaternion): boolean | void;
   clipBlade?(metres: number | null): void;
   trail?(on: boolean, life?: number): void;
@@ -2605,9 +2729,9 @@ type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget
   beam?(amount: number): void;
 };
 
-/** Props each hand layer has, found once (the three of stage A; the katana and the sheath once E2 is in). */
+/** Props each hand layer has, found once (the three of stage A; katana, claymore, and sheath once E2 is in). */
 const PROPS_OF = new WeakMap<object, Set<PropId>>();
-const ALL_PROPS: readonly PropId[] = ['pistol', 'knife', 'grenade', 'katana', 'sheath'];
+const ALL_PROPS: readonly PropId[] = ['pistol', 'knife', 'grenade', 'katana', 'claymore', 'sheath'];
 function hasProp(hands: MaybeHands, id: PropId): boolean {
   let set = PROPS_OF.get(hands);
   if (!set) {
@@ -2644,7 +2768,10 @@ type DamageWithSlice = DamageInfo & { sliceOpts?: SliceOpts };
  * merged, its real one after, with no edit here.
  */
 type KitModule = {
-  poseKatana?(hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
+  poseKatana?(
+    hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn,
+    prop?: 'katana' | 'claymore',
+  ): void;
 };
 const KIT: KitModule = Object.values(import.meta.glob<KitModule>('../../../weapons/viewmodels/katanaKit.ts', { eager: true }))[0] ?? {};
 const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
@@ -2704,6 +2831,7 @@ class Api implements SceneApi {
   get enemy(): EnemyInstance { return this.r.e; }
   get char(): CharacterInstance { return this.r.char; }
   get body(): Body { return this.r.body; }
+  get bladeProp(): 'katana' | 'claymore' { return this.r.bladeProp; }
   get lane(): THREE.Vector3 | null { return this.r.hasLane ? this.r.lane : null; }
   get limb(): CorpseHit | null { return this.r.limb; }
   point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
@@ -2717,7 +2845,7 @@ class Api implements SceneApi {
     return side === 'L' ? h.L : h.R;
   }
   prop(id: PropId): Model {
-    return (this.x.w.ctx.viewmodel.execHands as unknown as MaybeHands).prop(id);
+    return (this.x.w.ctx.viewmodel.execHands as unknown as MaybeHands).prop(mapProp(this.r, id));
   }
   killNow(spec?: KillSpec): void {
     const run = this.r;
@@ -2776,7 +2904,7 @@ class Api implements SceneApi {
     const run = this.r;
     this.x.planeOf(run, plane, _ap, _an);
     bodyDir(run.e.yaw, start, _as).normalize();
-    this.x.w.ctx.fx.slash(_ap, _an, _as, arc, radius, kind);
+    this.x.w.ctx.fx.slash(_ap, _an, _as, arc, radius, kind, run.energy ? 2 : 0.45);
   }
   cutLine(plane: SlicePlane): void {
     const run = this.r;
@@ -2805,7 +2933,7 @@ class Api implements SceneApi {
       this.x.planeOf(run, pl, point, normal);
       return { point, normal };
     });
-    gore.precut(run.char, world, opts, run.energy && run.scene.weapons?.includes('sword'));
+    gore.precut(run.char, world, opts, run.energy && run.bladeProp === 'katana' && run.scene.weapons?.includes('sword'));
   }
   tear(from: VictimPoint, to: VictimPoint): void {
     const run = this.r;
@@ -2840,7 +2968,7 @@ class Api implements SceneApi {
   burstStabPlates(point: THREE.Vector3, dir: THREE.Vector3): number {
     const run = this.r;
     const d = this.x.damage(run, 'slash', 'chest', point, dir, 0, 30);
-    if (run.energy && run.scene.weapons?.includes('sword')) d.vaporize = true;
+    if (run.energy && run.bladeProp === 'katana' && run.scene.weapons?.includes('sword')) d.vaporize = true;
     return this.x.o.burstStabPlates?.(run.e, point, dir, d) ?? 0;
   }
   holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void {
@@ -2868,7 +2996,7 @@ const _kg = new THREE.Vector3();
 const _kdir = new THREE.Vector3();
 const _kedge = new THREE.Vector3();
 
-/** `api.katana`: the katana in the scene's hands, through piece E2 (each call a no-op without it). */
+/** `api.katana`: the katana (or claymore) in the scene's hands, through piece E2 (each call a no-op without it). */
 class KatanaHands implements KatanaApi {
   constructor(private readonly x: Executions, private readonly run: Run) {}
   private get hands(): MaybeHands | undefined {
@@ -2876,7 +3004,7 @@ class KatanaHands implements KatanaApi {
   }
   pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const h = this.hands;
-    if (h && KIT.poseKatana) KIT.poseKatana(h as unknown as ExecHands, guard, dir, edge, grip, turn);
+    if (h && KIT.poseKatana) KIT.poseKatana(h as unknown as ExecHands, guard, dir, edge, grip, turn, this.run.bladeProp);
   }
   poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const ctx = this.x.w.ctx;
@@ -2904,12 +3032,13 @@ class KatanaHands implements KatanaApi {
   tip(out: THREE.Vector3): THREE.Vector3 {
     const h = this.hands;
     const ctx = this.x.w.ctx;
-    const sock = h && hasProp(h, 'katana') && h.propShown('katana') ? h.prop('katana').sockets.tip : undefined;
+    const id = this.run.bladeProp;
+    const sock = h && hasProp(h, id) && h.propShown(id) ? h.prop(id).sockets.tip : undefined;
     if (sock) {
       sock.updateWorldMatrix(true, false);
       return viewToWorld(ctx, _kg.setFromMatrixPosition(sock.matrixWorld), out);
     }
-    // No katana drawn: the right palm.
+    // No sword drawn: the right palm.
     if (h) return viewToWorld(ctx, palmOf(h.R.position, h.R.quaternion, _kg), out);
     return out.copy(ctx.player.eye);
   }

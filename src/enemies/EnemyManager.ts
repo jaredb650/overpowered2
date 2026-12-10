@@ -219,7 +219,8 @@ export class EnemyManager implements EnemySystem {
   /** The same for a body dying on its feet, and one knocked off them. */
   readonly collapseOptions: CollapseOptions & { velocity: THREE.Vector3 } = { velocity: new THREE.Vector3() };
   readonly collapseHit = { bone: 0, point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0 };
-  readonly knockOptions: KnockdownOptions & { velocity: THREE.Vector3 } = { velocity: new THREE.Vector3() };
+  readonly knockOptions: KnockdownOptions = {};
+  readonly knockVelocity = new THREE.Vector3();
   readonly knockImpact = { dir: new THREE.Vector3(), strength: 0 };
   readonly knockTopple = new THREE.Vector3();
   readonly knockImpulses: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[] = [
@@ -878,6 +879,7 @@ export class EnemyManager implements EnemySystem {
     e.pressure = Math.max(0, e.pressure - PRESSURE_DECAY * dt);
     e.buff = Math.max(0, e.buff - dt / BUFF_SECONDS);
 
+    const px = e.position.x, py = e.position.y, pz = e.position.z;
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
     } else if (this.seared(e) || e.burnCollapseAt > 0) {
@@ -911,6 +913,14 @@ export class EnemyManager implements EnemySystem {
       // library took back, and gore would let go the same frame.
       if (e.downed) return;
     }
+    if (e.physical) {
+      const dx = e.position.x - px, dy = e.position.y - py, dz = e.position.z - pz;
+      if (e.airborne || dx * dx + dy * dy + dz * dz > 2.25) {
+        this.ctx.gore.giveBack?.(e.char);
+        e.physical = false;
+        e.bodyStrength = 1;
+      }
+    }
     this.place(e);
     this.animate(e, dt);
   }
@@ -941,7 +951,8 @@ export class EnemyManager implements EnemySystem {
     if (down?.led) {
       // What its AI does next, a body on its muscles cannot follow (a leap, ice, a climb, a crawl), or nobody is near
       // enough to see it: handed back to its animation here and now.
-      if (e.airborne || e.frozen > 0 || e.pinned || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2 || e.char.anim.prone === true
+      if (e.airborne || e.frozen > 0 || e.pinned || e.carried || e.scriptedNpc || e.eliteBody?.scripted
+        || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2 || e.char.anim.prone === true
         || this.localView(e).lod >= 2) {
         gore.giveBack?.(e.char);
         e.physical = false;
@@ -1359,6 +1370,11 @@ export class EnemyManager implements EnemySystem {
     if (!point) return;
     this.rescues++;
     if (e.attack) finishAttack(e, this.w, true);
+    if (e.physical) {
+      this.ctx.gore.giveBack?.(e.char);
+      e.physical = false;
+      e.bodyStrength = 1;
+    }
     e.position.copy(point.position);
     e.groundY = point.position.y;
     e.velocity.set(0, 0, 0);

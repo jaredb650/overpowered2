@@ -106,9 +106,11 @@ export interface StabConfig {
 
 const _cfg: StabConfig = { blade: 'katana', spec: STAB_HOLE, through: true, energy: false, snap: false, explicit: false };
 
-/** A stab of the katana: its right-click thrust, or one of the flurry's stabs. Not the energy blade: it cauterizes. */
+/** A stab of the katana or claymore: its thrust, or one of the flurry's stabs. Not the energy blade: it cauterizes. */
 export function isKatanaThrust(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize'>): boolean {
-  return d.type === 'slash' && !d.vaporize && (d.source === 'sword_stab' || d.source === 'sword_flurry');
+  return d.type === 'slash' && !d.vaporize && (
+    d.source === 'sword_stab' || d.source === 'sword_flurry' || d.source === 'greatsword_stab' || d.source === 'greatsword_flurry'
+  );
 }
 
 /** The trunk's bones on a man: hips, spine, chest (where the flurry aims, Melee `trunkAim`). */

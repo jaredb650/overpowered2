@@ -503,6 +503,12 @@ export class Weapons implements WeaponSystem, Guard {
     });
     // Outpost Defense sells ammunition, so a wave's end gives none.
     events.on('wave:clear', () => { if (!ACTIVE.def.economy) this.liftReserves(); });
+    events.on('player:slam', () => {
+      if (this.current === 'sword' && !this.sword.sheath.isDrawn) {
+        this.sword.sheath.snapDrawn();
+        this.ctx.viewmodel.setKatanaIaido?.(null);
+      }
+    });
     this.ctx.viewmodel.equip?.(this.current, 0.01);
   }
 
@@ -673,7 +679,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   get katanaSlashIndicator(): KatanaSlashIndicator | null {
-    return this.current === 'sword' ? this.sword.slashAim : null;
+    return this.current === 'sword' || this.current === 'greatsword' ? this.sword.slashAim : null;
   }
 
   /** Katana Iaido sheath state machine (read by window.__op2.katanaIai for dev/test inspection). */

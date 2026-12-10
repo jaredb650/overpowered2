@@ -540,7 +540,10 @@ export class SurfaceBloodField {
   private lastSplashAudioAt = -10;
   private walkAcc = 0;
   private soaksLeft = 0;
+  /** Cap synchronous hit-frame collar soaks so shotgun blasts / explosions don't stall one frame; overflow runs next frame. */
+  private immediateSoaksLeft = 2;
   private rankAt = -10;
+  private readonly nearD2 = new Float32Array(SurfaceBloodTuning.maxBodies);
   private readonly bodyDropCount = new Int16Array(SurfaceBloodTuning.maxBodies);
   /** Blood on separate kit over the bodies (front plates): `gearBlood.ts`. */
   readonly gear: GearBlood;
@@ -785,19 +788,29 @@ export class SurfaceBloodField {
     em.nextSoak = now + 0.25;
     em.collarDone = false;
 
-    // Immediate visible wound collar + initial trickle seed.
+    // Immediate visible wound collar + initial trickle seed (budgeted per frame so shotgun/blast multi-hits don't spike).
     if (DevFlags.bloodFlow) {
-      this.paintSoak(track, em, char as SurfaceCharHost, 0);
+      if (this.immediateSoaksLeft > 0) {
+        this.immediateSoaksLeft--;
+        this.paintSoak(track, em, char as SurfaceCharHost, 0);
+      } else {
+        em.nextSoak = now;
+      }
       if (track.near) {
         const seedDrops = keepTier >= 2 ? 2 : 1;
         for (let i = 0; i < seedDrops; i++) this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
       }
     } else {
-      pool.paintCollar(
-        track.layer, mesh, tri, bx, by, bz, em.soakRadius, em.collarAmount, em.fresh,
-        keepTier === 1 ? 0.3 : 0.55,
-        this.nearbyBonesFor(char, opts.bone),
-      );
+      if (this.immediateSoaksLeft > 0) {
+        this.immediateSoaksLeft--;
+        pool.paintCollar(
+          track.layer, mesh, tri, bx, by, bz, em.soakRadius, em.collarAmount, em.fresh,
+          keepTier === 1 ? 0.3 : 0.55,
+          this.nearbyBonesFor(char, opts.bone),
+        );
+      } else {
+        em.nextSoak = now;
+      }
       const seedDrops = keepTier === 3 ? 3 : keepTier === 2 ? 2 : 1;
       for (let i = 0; i < seedDrops; i++) {
         this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
@@ -1365,6 +1378,7 @@ export class SurfaceBloodField {
     const now = this.ctx.time.elapsed;
     const flow = DevFlags.bloodFlow;
     this.soaksLeft = SurfaceBloodTuning.soaksPerFrame;
+    this.immediateSoaksLeft = 2;
     if (flow && now - this.rankAt >= 0.5) {
       this.rankAt = now;
       this.rankNear();
@@ -1516,30 +1530,50 @@ export class SurfaceBloodField {
     const from = (p && typeof p.x === 'number' && Number.isFinite(p.x))
       ? p
       : (c && typeof c.x === 'number' && Number.isFinite(c.x) ? c : null);
-    for (let k = 0; k < this.bodies.length; k++) {
+    const maxD2 = T.nearRange * T.nearRange;
+    const d2s = this.nearD2;
+    const n = this.bodies.length;
+    if (!from) {
+      for (let k = 0; k < n; k++) {
+        const t = this.bodies[k]!;
+        if (t.active && t.char) t.near = true;
+      }
+      return;
+    }
+    const fx = from.x, fy = from.y, fz = from.z;
+    for (let k = 0; k < n; k++) {
       const t = this.bodies[k]!;
-      if (!t.active || !t.char) continue;
+      if (!t.active || !t.char) {
+        d2s[k] = -1;
+        continue;
+      }
       const hip = t.char.bones[0];
-      if (!from || !hip) {
+      if (!hip) {
+        d2s[k] = 0;
         t.near = true;
         continue;
       }
-      _worldPos.setFromMatrixPosition(hip.matrixWorld);
-      const d2 = _worldPos.distanceToSquared(from);
-      // Count the bodies nearer than this one; it is near if fewer than nearBodies are.
-      let nearer = 0;
-      if (d2 <= T.nearRange * T.nearRange) {
-        for (let j = 0; j < this.bodies.length && nearer < T.nearBodies; j++) {
-          const o = this.bodies[j]!;
-          if (j === k || !o.active || !o.char) continue;
-          const oh = o.char.bones[0];
-          if (!oh) continue;
-          _v.setFromMatrixPosition(oh.matrixWorld);
-          const od2 = _v.distanceToSquared(from);
-          if (od2 < d2 || (od2 === d2 && j < k)) nearer++;
-        }
+      const e = hip.matrixWorld.elements;
+      const dx = e[12]! - fx, dy = e[13]! - fy, dz = e[14]! - fz;
+      d2s[k] = dx * dx + dy * dy + dz * dz;
+    }
+    for (let k = 0; k < n; k++) {
+      const d2 = d2s[k]!;
+      if (d2 < 0) continue;
+      const t = this.bodies[k]!;
+      if (!t.char!.bones[0]) continue;
+      if (d2 > maxD2) {
+        t.near = false;
+        continue;
       }
-      t.near = d2 <= T.nearRange * T.nearRange && nearer < T.nearBodies;
+      let nearer = 0;
+      for (let j = 0; j < n && nearer < T.nearBodies; j++) {
+        if (j === k) continue;
+        const od2 = d2s[j]!;
+        if (od2 < 0) continue;
+        if (od2 < d2 || (od2 === d2 && j < k)) nearer++;
+      }
+      t.near = nearer < T.nearBodies;
     }
   }
 

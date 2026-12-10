@@ -176,20 +176,25 @@ const SLASHES: Record<SlashKind, SlashFx> = {
   wave: { color: hot(0x6ee2ff, 1.12), width: 0.44, life: 0.13, sheet: 0.78, wipe: 0.08, edge: 6.8 },
 };
 
-/** Crescent on the swing plane: `normal` is the plane, `startDir` the blade at the start of the swing. */
+/** Crescent on the swing plane: `normal` is the plane, `startDir` the blade at the start of the swing. Returns a handle for `stainSlash`. */
 export function slash(
   core: FxCore, centre: THREE.Vector3, normal: THREE.Vector3, startDir: THREE.Vector3, arcRadians: number,
-  radius: number, kind: SlashKind,
-): void {
+  radius: number, kind: SlashKind, bloodAt = 2,
+): number {
   const f = SLASHES[kind];
   _p.crossVectors(normal, startDir).normalize();
   // Under extreme slow-mo (0.01x Knee Flurry), run slash arcs on real wall time so each fast swing
   // flashes and fades cleanly instead of stacking 8 additive crescents into a white glare at release.
   if (core.ctx.time.scale <= 0.1) {
-    core.realSlashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.realNow, f.life * 0.65, f.sheet, f.wipe, f.edge);
-    return;
+    return -core.realSlashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.realNow, f.life * 0.65, f.sheet, f.wipe, f.edge, bloodAt);
   }
-  core.slashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.now, f.life, f.sheet, f.wipe, f.edge);
+  return core.slashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.now, f.life, f.sheet, f.wipe, f.edge, bloodAt);
+}
+
+/** Stains an active crescent bloody from normalized arc fraction `bloodAt` (0..1) onward, leaving the pre-entry arc clean. */
+export function stainSlash(core: FxCore, handle: number, bloodAt: number): void {
+  if (handle > 0) core.slashes.stain(handle, bloodAt);
+  else if (handle < 0) core.realSlashes.stain(-handle, bloodAt);
 }
 
 /** One frame's worth of the Kiln's stream. Call it every frame while firing, from weapon code. */

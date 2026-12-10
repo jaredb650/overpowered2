@@ -406,6 +406,32 @@ export class Objects implements WorldObjects {
     return !!collider && this.byCollider.has(collider.handle);
   }
 
+  isBreakableGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    return this.props.isGlass(collider) || this.destruction.isGlass(collider);
+  }
+
+  shatterGlass(
+    collider: RAPIER.Collider | null,
+    hitPoint?: THREE.Vector3,
+    source = 'glass_breach',
+    adjacentRadius = 0,
+  ): boolean {
+    if (!collider) return false;
+    let broke = false;
+    if (this.props.isGlass(collider)) {
+      broke = this.props.hit(collider, 999, source);
+    } else if (this.destruction.isGlass(collider)) {
+      broke = this.destruction.damageCollider(collider, 9999, source, hitPoint);
+    }
+    if (!broke) return false;
+    if (adjacentRadius > 0 && hitPoint) {
+      this.props.shatterGlassInRadius(hitPoint, adjacentRadius, source);
+      this.destruction.shatterGlassInRadius(hitPoint, adjacentRadius, source);
+    }
+    return true;
+  }
+
   damageExplosive(
     collider: RAPIER.Collider | null,
     amount: number,

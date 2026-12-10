@@ -24,6 +24,7 @@ import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
 import { ViewOccluderBatch } from './viewOccluder';
+import { warmFrameGrab } from '../fx/layers/frameGrab';
 
 type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
 
@@ -119,6 +120,7 @@ export class Renderer implements RenderSystem {
   private readonly xray = new XRay();
   private readonly propBatcher = new PropBatcher();
   private worldStatic: THREE.Object3D | null = null;
+  private worldStaticOpaque: THREE.Object3D | null = null;
   readonly volume: LightVolume;
   /** Live fog tuning. The world can change this per zone. */
   readonly fog: FogSettings;
@@ -578,6 +580,7 @@ export class Renderer implements RenderSystem {
     this.emissiveLines.attach(this.scene, this.quality.msaa === 0);
     // Freeze the merged static level geometry so updateMatrixWorld() skips its entire subtree every frame.
     this.worldStatic = null;
+    this.worldStaticOpaque = null;
     this.scene.traverse(o => {
       if (o.name === 'world-static') {
         let purelyStatic = true;
@@ -588,6 +591,29 @@ export class Renderer implements RenderSystem {
             purelyStatic = false;
           }
         });
+        // Group opaque static meshes under one child so the transparent pass skips them in O(1).
+        if (purelyStatic && !o.getObjectByName('world-static-opaque')) {
+          const opaqueGroup = new THREE.Group();
+          opaqueGroup.name = 'world-static-opaque';
+          opaqueGroup.matrixAutoUpdate = false;
+          const opaqueMeshes: THREE.Object3D[] = [];
+          for (const child of o.children) {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) continue;
+            const mat = mesh.material;
+            const isTrans = Array.isArray(mat)
+              ? mat.some(m => m.transparent || (m as THREE.MeshPhysicalMaterial).transmission > 0)
+              : (mat.transparent || (mat as THREE.MeshPhysicalMaterial).transmission > 0);
+            if (!isTrans) opaqueMeshes.push(child);
+          }
+          if (opaqueMeshes.length > 0) {
+            for (const m of opaqueMeshes) opaqueGroup.add(m);
+            o.add(opaqueGroup);
+            this.worldStaticOpaque = opaqueGroup;
+          }
+        } else if (purelyStatic) {
+          this.worldStaticOpaque = o.getObjectByName('world-static-opaque') ?? null;
+        }
         o.updateMatrixWorld(true);
         o.traverse(c => {
           c.updateMatrixWorld = NOOP_MATRIX_WORLD;
@@ -597,6 +623,7 @@ export class Renderer implements RenderSystem {
     });
     this.worldMaterials.releaseScratch();
     this.propBatcher.sync(this.scene, this.camera);
+    warmFrameGrab(this.renderer, this.hdrTarget);
     const keepTarget = this.renderer.getRenderTarget();
     try {
       await Promise.all([
@@ -619,6 +646,8 @@ export class Renderer implements RenderSystem {
 
   private readonly warmPinMats: THREE.Material[] = [];
   private warmPinTex: THREE.DataTexture | null = null;
+  private permutationsWarmed = false;
+  private shadowsWarmed = false;
 
   /**
    * Pre-compiles scene, viewmodel, shadow depth, and runtime combat/vehicle/debris shader permutations
@@ -632,7 +661,8 @@ export class Renderer implements RenderSystem {
     let warmGeo: THREE.BufferGeometry | null = null;
     let warmSkinned: THREE.SkinnedMesh | null = null;
     const warmInsts: THREE.InstancedMesh[] = [];
-    if (includePermutations) {
+    const doPerms = includePermutations && !this.permutationsWarmed;
+    if (doPerms) {
       warmGeo = new THREE.BufferGeometry();
       warmGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
       warmGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
@@ -688,11 +718,14 @@ export class Renderer implements RenderSystem {
       const pScene = this.renderer.compileAsync(this.scene, this.camera);
       const pView = this.renderer.compileAsync(this.viewScene, this.viewCamera);
       this.renderer.setRenderTarget(keepTarget);
+      const doShadows = !this.shadowsWarmed;
       await Promise.all([
         pScene,
         pView,
-        this.shadows.warm(this.renderer, this.scene),
+        doShadows ? this.shadows.warm(this.renderer, this.scene) : Promise.resolve(),
       ]);
+      if (doPerms) this.permutationsWarmed = true;
+      if (doShadows) this.shadowsWarmed = true;
     } finally {
       this.renderer.setRenderTarget(keepTarget);
       if (warmGroup) this.scene.remove(warmGroup);
@@ -706,6 +739,8 @@ export class Renderer implements RenderSystem {
     const next = QUALITY[Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1)]!;
     if (next === this.quality) return;
     const lightsChanged = next.dynamicLights !== this.quality.dynamicLights;
+    const shadersChanged = lightsChanged || next.shadowTaps !== this.quality.shadowTaps;
+    if (shadersChanged) this.permutationsWarmed = false;
     this.quality = next;
     this.patcher.setShadowTaps(next.shadowTaps);
     this.shadows.setSizes(next.shadowStatic, next.shadowDynamic);
@@ -722,6 +757,16 @@ export class Renderer implements RenderSystem {
       if (next.craterFull !== this.craterFull) void this.loadCraterAtlas(next.craterFull);
     }
     this.resize();
+    // Kick off parallel shader pre-compilation for updated post passes and scene permutations so
+    // the next frame after switching quality presets does not stall linking synchronously.
+    void Promise.all([
+      this.gtao.warm(this.renderer),
+      this.fogPass.warm(this.renderer),
+      this.ssr.warm(this.renderer),
+      this.combine.warm(this.renderer, this.hdrTarget),
+      this.composite.warm(this.renderer),
+      shadersChanged ? this.compileScene(true) : Promise.resolve(),
+    ]).catch(() => {});
   }
 
   private sheetJob = 0;
@@ -1182,7 +1227,9 @@ export class Renderer implements RenderSystem {
     this.listMode = 'transparent';
     const savedTransparent = renderer.info.render.frame;
     renderer.info.render.frame = worldFrame - 1;
+    if (this.worldStaticOpaque) this.worldStaticOpaque.visible = false;
     renderer.render(scene, camera);
+    if (this.worldStaticOpaque) this.worldStaticOpaque.visible = true;
     if (occlude) this.drawViewOccluderDepth(worldFrame);
     renderer.info.render.frame = viewFrame - 1;
     gl.depthRange(0, VIEW_DEPTH_MAX);

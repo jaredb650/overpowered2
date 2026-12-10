@@ -29,6 +29,7 @@ import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type P
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { SliceSeamBleed, type SliceBloodGroup } from './sliceSeamBleed';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
+import { isInstantChopSlice } from '../audio/severSound';
 
 const HB = HumanoidBone;
 
@@ -311,7 +312,7 @@ export interface CutPlane { readonly point: THREE.Vector3; readonly normal: THRE
  * hold (a many-plane cut's pieces, whose releases are staggered past the hold). `seam: false`: an energy-cut piece burns
  * with no glowing seam (a peel's base, whose cut is the hidden waist).
  */
-interface Parting { hold: number; part: number; slide: number; pin?: boolean; seam?: boolean }
+interface Parting { hold: number; part: number; slide: number; pin?: boolean; seam?: boolean; instant?: boolean }
 
 /** A pooled body's life: counts up each time it is given back (`Character.epoch`). 0 for a body without one. */
 export function epochOf(char: CharacterInstance): number {
@@ -490,6 +491,10 @@ export class Half implements BurningPiece {
   plates: AttachedPlate[] | null = null;
   /** Crossed armour plates / worn helmets held seated until `releaseAt`, then burst at parting. */
   plateBursts: PendingPlateBurst[] | null = null;
+  /** Shared group id for sibling pieces spawned from the same slice/cleave, used for cross-half contact suppression. */
+  sliceGroup = 0;
+  /** Seconds to suppress rigid sibling contacts upon release (extended by CleaveHold across its rigid tipping phase). */
+  suppressRigidFor = 0.18;
   /** Stake pins attached to this half so waking a frozen pinned half restores its joints. */
   readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3; bone?: number }[] = [];
   constructor(readonly mesh: THREE.Mesh, readonly side: CutSide) {}
@@ -1963,12 +1968,30 @@ const _mBoneInv = new THREE.Matrix4();
 const _sScale = new THREE.Vector3();
 const _bPos = new THREE.Vector3();
 const _bRight = new THREE.Vector3();
+const _com = new THREE.Vector3();
+const _zero = { x: 0, y: 0, z: 0 };
+const _yAxis = { x: 0, y: 1, z: 0 };
+
+function hullOrCuboid(R: typeof RAPIER, side: CutSide): RAPIER.ColliderDesc {
+  return R.ColliderDesc.convexHull(side.hull)
+    ?? R.ColliderDesc.cuboid(
+      Math.max((side.max.x - side.min.x) * 0.5, 0.015),
+      Math.max((side.max.y - side.min.y) * 0.5, 0.015),
+      Math.max((side.max.z - side.min.z) * 0.5, 0.015),
+    ).setTranslation(
+      (side.min.x + side.max.x) * 0.5,
+      (side.min.y + side.max.y) * 0.5,
+      (side.min.z + side.max.z) * 0.5,
+    );
+}
 
 export class SliceField {
   private halves: Half[] = [];
   private held: HeldSlice[] = [];
   private lastHeld: HeldSlice | null = null;
   private heldSerial = 1;
+  private nextSliceGroup = 1;
+  private readonly siblingJoints: { joint: RAPIER.ImpulseJoint; handleA: number; handleB: number; until: number }[] = [];
   private capMaterial: THREE.Material | null = null;
   private cavityWallMaterial: THREE.Material | null = null;
   private interiorMaterial: THREE.Material | null = null;
@@ -2474,8 +2497,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    * halves are as burnt, and one burnt past the soot line spills no blood.
    */
   cut(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn = 0, machine = MACHINES.has(char.archetype)): Half[] {
-    // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice never comes here.
-    if (damage.sliceOpts) return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
+    // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice (or instant chop) never comes here.
+    if (damage.sliceOpts && !damage.sliceOpts.instant) {
+      return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
+    }
     const { fx } = this.ctx;
     const flurry = damage.flurrySlice;
     const made = this.halves.length;
@@ -2585,21 +2610,26 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const bleedGroup = this.startSeamBleed(char, baseSkin, [{ point: cutPoint, normal: n }], burn, machine, damage.vaporize);
     const skin = bleedGroup?.sliceSkin ?? baseSkin;
     const baseSeed = this.spillSerial;
-    const heldParting: Parting = {
-      hold: flurry ? 1e6 : SliceTuning.holdSeconds,
-      part: SliceTuning.partSpeed,
-      slide: SliceTuning.slideSpeed,
-      pin: true,
-    };
+    const instant = !flurry && isInstantChopSlice(damage);
+    const heldParting: Parting = instant
+      ? { hold: 0, part: 0, slide: 0, pin: false, instant: true }
+      : {
+          hold: flurry ? 1e6 : SliceTuning.holdSeconds,
+          part: SliceTuning.partSpeed,
+          slide: SliceTuning.slideSpeed,
+          pin: true,
+        };
+    const group = this.nextSliceGroup++;
+    const aboveCount = result.above.length;
     result.above.forEach((side, i) => {
       const intGeo = interiorAbove?.[i] ?? null;
       const isUpper = aboveIsUpper && i === 0;
-      this.spawn(side, skin, slide, n, 1, damage, isUpper, burn, machine, heldParting, intGeo, null);
+      this.spawn(side, skin, slide, n, 1, damage, isUpper, burn, machine, heldParting, intGeo, null).sliceGroup = group;
     });
     result.below.forEach((side, i) => {
       const intGeo = interiorBelow?.[i] ?? null;
       const isUpper = !aboveIsUpper && i === 0;
-      this.spawn(side, skin, slide, n, -1, damage, isUpper, burn, machine, heldParting, intGeo, null);
+      this.spawn(side, skin, slide, n, -1, damage, isUpper, burn, machine, heldParting, intGeo, null).sliceGroup = group;
     });
     const pieces = this.halves.slice(made);
     if (bleedGroup) {
@@ -2616,6 +2646,137 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const charForward = new THREE.Vector3(refM[8]!, refM[9]!, refM[10]!);
     if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1);
     else charForward.normalize();
+
+    if (instant) {
+      // Claymore / instant-chop path: no delayed hold, no anime slide-apart, no temporary seam ribbon.
+      // Launch both dynamic halves immediately on frame 0 with chunky chopping force, angular tumble,
+      // arterial spray, and organ spill; hand off to full articulated ragdolls right after GoreSystem.slice
+      // finishes attaching armor plates and surface blood.
+      const now = this.ctx.time.elapsed;
+      const fxKind = sliceFxKindOf(machine, damage.vaporize, burn);
+      const cutDir = _d.copy(damage.dir);
+      if (cutDir.lengthSq() < 1e-6) cutDir.set(1, 0, 0);
+      else cutDir.normalize();
+      const forceScale = THREE.MathUtils.clamp((damage.force || 200) / 220, 0.85, 1.95);
+      const tumbleAxis = new THREE.Vector3().crossVectors(n, cutDir);
+      if (tumbleAxis.lengthSq() < 1e-4) tumbleAxis.set(1, 0, 0);
+      else tumbleAxis.normalize();
+
+      let topHalf = pieces[0]!;
+      for (let i = 1; i < pieces.length; i++) {
+        if (pieces[i]!.side.origin.y > topHalf.side.origin.y) topHalf = pieces[i]!;
+      }
+      const instantCuts = [{ point: cutPoint, normal: n }];
+      const upperSign = aboveIsUpper ? 1 : -1;
+
+      for (let i = 0; i < pieces.length; i++) {
+        const h = pieces[i]!;
+        const sign = i < aboveCount ? 1 : -1;
+        const cleavedHalf = sign === upperSign;
+        if (cleavedHalf) {
+          h.slide.copy(cutDir).multiplyScalar(3.8 * forceScale);
+          h.slide.addScaledVector(n, sign * 2.5 * forceScale);
+          h.slide.y += 1.9 * forceScale;
+          const spinRate = rand(5.5, 8.2) * forceScale;
+          h.spin.copy(tumbleAxis).multiplyScalar(spinRate);
+          h.spin.y += rand(-1.8, 1.8);
+        } else {
+          h.slide.copy(cutDir).multiplyScalar(1.0 * forceScale);
+          h.slide.addScaledVector(n, sign * 1.65 * forceScale);
+          h.slide.y += 0.35;
+          const spinRate = -rand(2.4, 4.4) * forceScale;
+          h.spin.copy(tumbleAxis).multiplyScalar(spinRate);
+          h.spin.y += rand(-1.2, 1.2);
+        }
+        h.releaseAt = 0;
+        h.markSplit(now);
+        const body = h.body!;
+        body.setLinvel(h.slide, true);
+        body.setAngvel(h.spin, true);
+        h.speed = h.slide.length();
+
+        if (wantRag && totalBoneWeight && SliceTuning.ragdoll && this.ragCount < SliceTuning.maxRagHalves) {
+          const prep = prepareRagSliceFromSnapshot(
+            snap,
+            h.side,
+            h.interior?.geometry ?? null,
+            totalBoneWeight,
+            cutPoint,
+            n,
+            h === topHalf,
+            skin,
+            baseSeed * 7 + i,
+            cavityInfo?.headCenter,
+            cavityInfo?.headRadius,
+            instantCuts,
+          );
+          h.ragPrep = prep;
+          h.anchorBone = prep?.anchorBone ?? 0;
+          if (prep) h.ragAt = now + 0.025;
+        }
+      }
+
+      // Immediate organ & gut spill on contact (no wait).
+      if (planHasSpill(spillPlan) && SliceTuning.insides && DevFlags.underSkin && pieces.length >= 2) {
+        let upper: Half | null = null;
+        let lower: Half | null = null;
+        let bestUp = -Infinity;
+        let bestLo = -Infinity;
+        for (let i = 0; i < pieces.length; i++) {
+          const h = pieces[i]!;
+          const dist = (h.side.origin.x - cutPoint.x) * n.x + (h.side.origin.y - cutPoint.y) * n.y + (h.side.origin.z - cutPoint.z) * n.z;
+          const vol = boxVolume(h.side);
+          const score = (vol * (h.ragPrep ? 6 : 1) * (h.side.hasCavity ? 3 : 1)) / (0.25 + Math.abs(dist));
+          if (dist >= 0) {
+            if (score > bestUp) { bestUp = score; upper = h; }
+          } else if (score > bestLo) {
+            bestLo = score;
+            lower = h;
+          }
+        }
+        if (!upper) upper = topHalf;
+        if (!lower) lower = pieces.find(h => h !== upper) ?? topHalf;
+        if (upper && lower && upper !== lower) {
+          this.onSpill?.({
+            plan: spillPlan,
+            upper,
+            lower,
+            point: cutPoint.clone(),
+            normal: n.clone(),
+            slide: slide.clone(),
+            charRight,
+            charForward,
+            scale,
+            headRadius,
+            burn,
+            seed: this.spillSerial++,
+          });
+        }
+      }
+
+      // Immediate heavy blood/spark eruption on contact (no delayed seam hiss).
+      fx.sliceLinePuff?.(segments, cutDir, n, fxKind);
+      fx.sliceSeamSpray?.(segments, n, fxKind, 1.35);
+      const at = _o.copy(cutPoint);
+      if (machine) {
+        fx.sparks(at, n, 18, 0xffd080);
+        fx.sparks(at, _v2.copy(n).negate(), 18, 0xffd080);
+        this.ctx.audio?.play('impact_armor', { position: at, volume: 0.95, pitch: 0.78 });
+      } else if (burn >= FireTuning.sootFrom && !damage.vaporize) {
+        fx.embers(at, 6, 0.35);
+      } else if (damage.vaporize) {
+        fx.sparks(at, n, 14, 0xffb060);
+        fx.sparks(at, _v2.copy(n).negate(), 14, 0xffb060);
+        this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
+      } else {
+        this.blood.fan(at, cutDir, 1.45);
+        this.blood.castOff(at, cutDir, 1.2 + Math.random() * 0.6);
+        this.blood.splatterAlong(at, cutDir, 7, 8.5, 0.65);
+        this.blood.spray(at, cutDir, 10, 9.5, 0.65, 0.14);
+      }
+      this.enforce();
+      return pieces;
+    }
 
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -2990,10 +3151,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (held.bleedGroup && held.bleedGroup.active && newPlaneIdx < 0) {
         newPlaneIdx = this.seamBleed.addPlane(held.bleedGroup, point, n);
       }
+      const sliceGroup = h.sliceGroup || this.nextSliceGroup++;
       const newHalves: Half[] = [];
       for (let i = 0; i < kept.length; i++) {
         const k = kept[i]!;
         const child = this.spawn(k.side, held.skin, slideDir, n, k.sign, damage, k.sign > 0 && i === 0, held.burn, held.machine, heldParting, k.intGeo, null);
+        child.sliceGroup = sliceGroup;
         newHalves.push(child);
         // Attach children BEFORE retiring replaced parent so the shared layer never empties mid-swap.
         if (held.bleedGroup && held.bleedGroup.active) {
@@ -3324,6 +3487,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         h.ragPrep = null;
       }
     }
+    if (!held.carryVelocity) this.suppressSiblingGroup(live, 0.18);
 
     // Fire deduplicated spills resolving live upper/lower pieces straddling each spilled cut plane.
     // Prefer larger, cavity/rag-eligible trunk pieces near the plane so gut ropes never attach to
@@ -3410,8 +3574,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   ): Half {
     const { R, world } = this.ctx.physics;
     const useLining = !machine && Boolean(side.hasLining || side.hasCavity);
-    const hold = parting ? parting.hold : SliceTuning.holdSeconds;
-    const still = parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6;
+    const instant = parting?.instant === true;
+    const hold = instant ? 0 : parting ? parting.hold : SliceTuning.holdSeconds;
+    const still = !instant && (parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6);
     const now = this.ctx.time.elapsed;
     const splitAt = hold > 0 ? now + hold : now;
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
@@ -3421,21 +3586,24 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const mesh = burn ? new THREE.Mesh(side.geometry, burn.materials) : machine ? new THREE.Mesh(side.geometry, [skin, this.wreckCap()]) : this.meshFor(side, skin, char, true, splitAt);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.position.copy(side.origin);
+    const nudge = instant ? sign * 0.032 : 0;
+    const ox = side.origin.x + n.x * nudge;
+    const oy = side.origin.y + n.y * nudge;
+    const oz = side.origin.z + n.z * nudge;
+    mesh.position.set(ox, oy, oz);
     side.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), side.max.length());
     this.ctx.render.scene.add(mesh);
 
     // Held pieces stay kinematic (zero drift) until Beat 3 release so cut seams sit flush and follow-up slashes align cleanly.
     const body = world.createRigidBody(
       (still ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
-        .setTranslation(side.origin.x, side.origin.y, side.origin.z)
-        .setGravityScale(still ? 0 : SliceTuning.holdGravity * RagTuning.gravityScale)
+        .setTranslation(ox, oy, oz)
+        .setGravityScale(still ? 0 : instant ? RagTuning.gravityScale : SliceTuning.holdGravity * RagTuning.gravityScale)
         .setLinearDamping(0.1)
         .setAngularDamping(0.6)
         .setCcdEnabled(true),
     );
-    const collider = R.ColliderDesc.convexHull(side.hull)
-      ?? R.ColliderDesc.cuboid(Math.max(side.max.x, 0.015), Math.max(side.max.y, 0.015), Math.max(side.max.z, 0.015));
+    const collider = hullOrCuboid(R, side);
     world.createCollider(
       collider
         .setDensity(SliceTuning.density)
@@ -3453,7 +3621,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     half.burn = burn ? 0 : char;
     half.scrap = machine;
     half.still = still;
-    half.releaseAt = now + hold;
+    half.releaseAt = instant ? 0 : now + hold;
     half.ragPrep = ragPrep;
     half.anchorBone = ragPrep?.anchorBone ?? 0;
     if (interiorGeo && !burn && !machine) {
@@ -3924,10 +4092,18 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         result.above.forEach((side, i) => { if (job.intAbove?.[i]) lineCavity(side); });
         result.below.forEach((side, i) => { if (job.intBelow?.[i]) lineCavity(side); });
       }
+      const group = this.nextSliceGroup++;
       const aboveStart = this.halves.length;
-      result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting, job.intAbove?.[i] ?? null, null));
+      result.above.forEach((side, i) => {
+        this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting, job.intAbove?.[i] ?? null, null).sliceGroup = group;
+      });
       const belowStart = this.halves.length;
-      result.below.forEach((side, i) => this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine, parting, job.intBelow?.[i] ?? null, null));
+      result.below.forEach((side, i) => {
+        this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine, parting, job.intBelow?.[i] ?? null, null).sliceGroup = group;
+      });
+      if (parting.hold <= SliceTuning.holdSeconds + 1e-6) {
+        this.suppressSiblingGroup(this.halves.slice(aboveStart), parting.hold + 0.18);
+      }
       job.intAbove = job.intBelow = null;
       // What spills when they part (`onSpill`): not when revealed (`revealCut` throws his organs), nor off a burnt body.
       if (job.insides && !opts.reveal && !damage.vaporize && burn < FireTuning.sootFrom) {
@@ -3962,8 +4138,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       kept.sort((a, b) => b.origin.y - a.origin.y);
       const middle = trunkMiddle(char, _o);
       const now = this.ctx.time.elapsed;
+      const group = this.nextSliceGroup++;
       kept.forEach((side, i) => {
         const half = this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned);
+        half.sliceGroup = group;
         half.releaseAt = now + parting.hold + (kept.length > 1 ? (KatanaSlice.letGo * i) / (kept.length - 1) : 0);
         half.markSplit(half.releaseAt);
         pushOut(half.slide, side.origin, middle, rand(KatanaSlice.push[0], KatanaSlice.push[1]));
@@ -4024,6 +4202,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const ints = job.ints;
     const pinned: Parting = { ...parting, pin: true };
     const start = this.halves.length;
+    const group = this.nextSliceGroup++;
     let kept = 0;
     job.pieces.forEach((side, i) => {
       const int = ints?.[i] ?? null;
@@ -4034,7 +4213,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       kept++;
       if (int) lineCavity(side);
-      this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned, int, null);
+      this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned, int, null).sliceGroup = group;
     });
     job.pieces = [];
     job.ints = null;
@@ -4258,8 +4437,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // Pinned until `CleaveHold.part` lets them go.
     const parting: Parting = { hold: 1e6, part: 0, slide: 0, pin: true };
     this.roomFor(2);
+    const group = this.nextSliceGroup++;
     const make = (i: 0 | 1): Half => {
       const half = this.spawn(parts.sides[i], skin, _v2.set(0, 0, 0), plane.normal, i === 0 ? 1 : -1, damage, false, burn, false, parting, parts.interiors[i], null);
+      half.sliceGroup = group;
       half.markSplit(this.ctx.time.elapsed);
       // The energy blade's halves burn away once they are let go, not while he hangs.
       if (half.sear) half.vapor = -1;
@@ -4429,9 +4610,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const basePrep = !machine && parts.weights && SliceTuning.ragdoll
       ? prepareRagSliceFromSnapshot(snapshotRig(char), parts.base, null, parts.weights, centre, up, false, skin, epochOf(char) * 13 + 5)
       : null;
+    const group = this.nextSliceGroup++;
     const baseHalf = this.spawn(parts.base, skin, _v2.set(0, 0, 0), up, -1, damage, false, burn, machine, { ...parting, seam: false }, parts.baseInt, basePrep);
     const topA = this.spawn(parts.a, skin, _v2.set(0, 0, 0), n, 1, damage, false, burn, machine, parting, parts.aInt, null);
     const topB = this.spawn(parts.b, skin, _v2.set(0, 0, 0), n, -1, damage, false, burn, machine, parting, parts.bInt, null);
+    baseHalf.sliceGroup = topA.sliceGroup = topB.sliceGroup = group;
     // The base goes over with the blade a little; the tops are what move.
     baseHalf.slide.copy(damage.dir).addScaledVector(up, -damage.dir.dot(up)).clampLength(0, 1).multiplyScalar(0.3);
 
@@ -4784,11 +4967,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
     this.ctx.render.scene.add(ragRoot);
 
-    // Seed each bone with the exact rigid-body velocity field `v + w x r` at handoff, plus realistic joint collapse.
+    // Seed each bone with the exact rigid-body velocity field `v + w x (p_bone - worldCom)` at handoff, plus realistic joint collapse.
+    body.worldCom(_com);
     const seeds = new Float32Array(rigLen * SEED_STRIDE);
     for (let b = 0; b < rigLen; b++) {
       const o = b * SEED_STRIDE;
-      _bPos.setFromMatrixPosition(ragBones[b]!.matrixWorld).sub(h.p);
+      _bPos.setFromMatrixPosition(ragBones[b]!.matrixWorld).sub(_com);
       // v_bone = h.v + h.w x _bPos
       seeds[o] = h.v.x + (h.w.y * _bPos.z - h.w.z * _bPos.y);
       seeds[o + 1] = h.v.y + (h.w.z * _bPos.x - h.w.x * _bPos.z);
@@ -4891,6 +5075,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // Retire the Phase 1/2 rigid body and InstancedMesh wrapper (geometries are now owned by outerSkin / intSkin). A peel's
     // base keeps its body as the hub its tops' hinges hold to (revolute joints assume both bodies as they were made, so
     // they are not moved): weightless, touching nothing, welded to the ragdoll's pelvis.
+    this.clearSiblingJointsFor(body);
     if (h.peel && h.peel.base === h) this.weldHub(h, body, rag);
     else this.ctx.physics.world.removeRigidBody(body);
     h.body = null;
@@ -4903,6 +5088,14 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.ctx.render.scene.add(fireProxy);
 
     h.rag = rag;
+    if (h.sliceGroup > 0) {
+      for (let i = 0; i < this.halves.length; i++) {
+        const sib = this.halves[i]!;
+        if (sib !== h && sib.sliceGroup === h.sliceGroup && sib.rag && sib.rag.active) {
+          rag.suppressAllContacts(sib.rag, 0.28);
+        }
+      }
+    }
     h.ragRoot = ragRoot;
     h.fireProxy = fireProxy;
     h.skeleton = skeleton;
@@ -5004,8 +5197,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         .setAngularDamping(0.6)
         .setCcdEnabled(fast),
     );
-    const collider = R.ColliderDesc.convexHull(side.hull)
-      ?? R.ColliderDesc.cuboid(Math.max(side.max.x, 0.015), Math.max(side.max.y, 0.015), Math.max(side.max.z, 0.015));
+    const collider = hullOrCuboid(R, side);
     world.createCollider(
       collider.setDensity(SliceTuning.density).setFriction(0.7).setRestitution(0.05)
         .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll | CG.Gib)),
@@ -5128,6 +5320,82 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
   }
 
+  private suppressSiblingPair(a: Half, b: Half, until: number): void {
+    const bodyA = a.body;
+    const bodyB = b.body;
+    if (!bodyA || !bodyB || bodyA === bodyB || a.peel || b.peel) return;
+    const ha = bodyA.handle;
+    const hb = bodyB.handle;
+    for (let i = 0; i < this.siblingJoints.length; i++) {
+      const e = this.siblingJoints[i]!;
+      if ((e.handleA === ha && e.handleB === hb) || (e.handleA === hb && e.handleB === ha)) {
+        if (until > e.until) e.until = until;
+        return;
+      }
+    }
+    const { R, world } = this.ctx.physics;
+    const joint = world.createImpulseJoint(
+      R.JointData.generic(_zero, _zero, _yAxis, 0 as RAPIER.JointAxesMask),
+      bodyA,
+      bodyB,
+      false,
+    );
+    joint.setContactsEnabled(false);
+    this.siblingJoints.push({ joint, handleA: ha, handleB: hb, until });
+  }
+
+  private suppressSiblingGroup(pieces: readonly Half[], duration = 0.18): void {
+    const n = pieces.length;
+    if (n < 2) return;
+    const until = this.ctx.time.elapsed + duration;
+    const pad = 0.04;
+    for (let i = 0; i < n; i++) {
+      const a = pieces[i]!;
+      if (!a.body || a.peel) continue;
+      const ao = a.side.origin;
+      for (let j = i + 1; j < n; j++) {
+        const b = pieces[j]!;
+        if (!b.body || b.peel) continue;
+        if (n > 4) {
+          const bo = b.side.origin;
+          if (
+            ao.x + a.side.max.x + pad < bo.x + b.side.min.x || bo.x + b.side.max.x + pad < ao.x + a.side.min.x ||
+            ao.y + a.side.max.y + pad < bo.y + b.side.min.y || bo.y + b.side.max.y + pad < ao.y + a.side.min.y ||
+            ao.z + a.side.max.z + pad < bo.z + b.side.min.z || bo.z + b.side.max.z + pad < ao.z + a.side.min.z
+          ) continue;
+        }
+        this.suppressSiblingPair(a, b, until);
+      }
+    }
+  }
+
+  private pruneSiblingJoints(now: number): void {
+    const list = this.siblingJoints;
+    if (list.length === 0) return;
+    const world = this.ctx.physics.world;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i]!;
+      if (now < entry.until && entry.joint.isValid()) continue;
+      if (entry.joint.isValid()) world.removeImpulseJoint(entry.joint, false);
+      list[i] = list[list.length - 1]!;
+      list.pop();
+    }
+  }
+
+  private clearSiblingJointsFor(body: RAPIER.RigidBody): void {
+    const list = this.siblingJoints;
+    if (list.length === 0) return;
+    const world = this.ctx.physics.world;
+    const handle = body.handle;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i]!;
+      if (entry.handleA !== handle && entry.handleB !== handle) continue;
+      if (entry.joint.isValid()) world.removeImpulseJoint(entry.joint, false);
+      list[i] = list[list.length - 1]!;
+      list.pop();
+    }
+  }
+
   private freeze(h: Half): void {
     // A peel's joints go before its body does: the world would drop them with the body, leaving the handles dangling.
     if (h.peel) this.dissolve(h.peel);
@@ -5145,7 +5413,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       return;
     }
-    if (h.body) this.ctx.physics.world.removeRigidBody(h.body);
+    if (h.body) {
+      this.clearSiblingJointsFor(h.body);
+      this.ctx.physics.world.removeRigidBody(h.body);
+    }
     h.body = null;
     h.ccd = false;
     // At rest it lies in its own pool and casts no shadow of its own, as a settled body and a limb at rest do not: with
@@ -5173,6 +5444,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
   update(dt: number): void {
     const now = this.ctx.time.elapsed;
+    if (this.siblingJoints.length > 0) this.pruneSiblingJoints(now);
     if (this.halves.length > 0) tickCutBleed(now);
     if (this.jobs.length > 0 || this.peelJobs.length > 0 || this.cleaveJob) this.stepJobs(now);
     this.cleave?.tick();
@@ -5255,12 +5527,13 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
             this.trail!.feed(h.ribbon, h, h.p, rv);
           }
         }
-        if (!h.scrap && h.rag.thudVector > 0.8) {
-          h.nextThud = this.impacts.land('body', h.rag.thudVector * heard, h.rag.massSpeed * heard, h.p, h.nextThud);
+        const vecSpeed = h.rag.mass > 0 ? h.rag.thudVector / h.rag.mass : 0;
+        if (!h.scrap && vecSpeed > 0.8) {
+          h.nextThud = this.impacts.land('body', vecSpeed * heard, h.rag.massSpeed * heard, h.p, h.nextThud);
         }
         if (h.flurryPiece && !h.flurryLanded && h.age >= 0.04) {
           const rv = h.rag.parts.length > 0 ? h.rag.parts[0]!.v : h.v;
-          this.checkFlurryLanding(h, rv, h.rag.thudVector);
+          this.checkFlurryLanding(h, rv, vecSpeed);
         }
         h.age += dt;
         if (h.rag.calm > t.ragSettle || h.age > t.maxRagSimTime) this.freeze(h);
@@ -5275,6 +5548,15 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         if (h.still) {
           h.still = false;
           body.setBodyType(this.ctx.physics.R.RigidBodyType.Dynamic, true);
+        }
+        if (h.sliceGroup > 0 && !h.peel) {
+          const until = now + h.suppressRigidFor;
+          for (let j = 0; j < this.halves.length; j++) {
+            const sib = this.halves[j]!;
+            if (sib !== h && sib.sliceGroup === h.sliceGroup && sib.body && !sib.peel) {
+              this.suppressSiblingPair(h, sib, until);
+            }
+          }
         }
         // Halves of a body fall the way a body does, on the tempo dial.
         body.setGravityScale(RagTuning.gravityScale, true);
@@ -5475,6 +5757,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       h.rag.destroy();
       h.rag = null;
     } else if (h.body) {
+      this.clearSiblingJointsFor(h.body);
       this.ctx.physics.world.removeRigidBody(h.body);
       h.body = null;
     }
@@ -5723,8 +6006,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         .setAngularDamping(0.6)
         .setCcdEnabled(ccd),
     );
-    const collider = R.ColliderDesc.convexHull(h.side.hull)
-      ?? R.ColliderDesc.cuboid(Math.max(h.side.max.x, 0.015), Math.max(h.side.max.y, 0.015), Math.max(h.side.max.z, 0.015));
+    const collider = hullOrCuboid(R, h.side);
     world.createCollider(
       collider.setDensity(SliceTuning.density).setFriction(0.7).setRestitution(0.03)
         .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll)),
@@ -5882,6 +6164,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   }
 
   clear(): void {
+    const world = this.ctx.physics.world;
+    for (let i = 0; i < this.siblingJoints.length; i++) {
+      const j = this.siblingJoints[i]!.joint;
+      if (j.isValid()) world.removeImpulseJoint(j, false);
+    }
+    this.siblingJoints.length = 0;
     for (const held of this.held) this.disposeHeldSeams(held);
     this.held.length = 0;
     this.lastHeld = null;

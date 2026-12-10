@@ -25,8 +25,8 @@ const TIER_3 = ['sabot', 'autocannon', 'lance', 'howitzer', 'metalstorm'];
 const PICKUPS = [...TIER_1, ...TIER_2, ...TIER_3] as PvpPickupWeaponId[];
 /** The other things on key 5. PVP issues the katana and nothing else. */
 const OTHER_MELEE = ['knife', 'crowbar', 'shovel', 'baton'];
-/** Guns of the game not in PvP yet: no loadout row, no pickup (the Furrow, docs/proposals/furrow-rifle.md section 2). */
-const NOT_IN_PVP = ['furrow'];
+/** Weapons of the game not in PvP yet: no loadout row, no pickup (Furrow, Claymore). */
+const NOT_IN_PVP = ['furrow', 'greatsword'];
 const ALL_STAT_IDS = Object.keys(PVP_WEAPON_STATS) as PvpWeaponStatId[];
 
 describe('the player', () => {

@@ -809,6 +809,16 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     sounds: [], reloadFoley: [], drawSound: 'katana_draw',
     recoil: 0, kick: 0, shake: 0.01,
   },
+  // Giant two-handed Highland Claymore on key 5 beside the katana: slower, heavier, wider chopping arcs, instant chop-apart on contact.
+  // Internal id is `greatsword` (never `claymore`, which matches enemy mine damage-source regexes in progression/data.ts).
+  greatsword: {
+    ...BASE, id: 'greatsword', name: 'CLAYMORE', slot: 5, base: 'sword', mode: 'melee',
+    magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.34,
+    interval: 0.48, damage: 135, severMult: 5.0, force: 180,
+    muzzle: 'smg', tracer: 'bullet',
+    sounds: [], reloadFoley: [], drawSound: 'claymore_draw',
+    recoil: 0, kick: 0, shake: 0.024,
+  },
   // Key 5's family. Swings, reach and what each does to a body are MELEE in melee/data.ts; these rows are what every weapon
   // has. `force` is the blow's push in N·s, which is what src/enemies/reactions.ts staggers and floors a body by.
   knife: {

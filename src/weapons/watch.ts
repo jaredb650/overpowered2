@@ -89,6 +89,10 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
     sees: 'the swing on their body and the slash at their blade, heard as they hear it; the guard held up before their face; each '
       + 'shot it cuts: sparks, the two halves and the ring of steel at the cut; the energy blade glows and hums',
   },
+  greatsword: {
+    kind: 'melee',
+    sees: 'the wide two-handed claymore swing and heavy slash arc on their body, heard as they hear it; the heavy guard held up; deflected shots spark and clang; bisecting kills chop targets apart immediately on contact',
+  },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   crowbar: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   shovel: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -276,6 +280,9 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   sprigLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   tackerLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   flailStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
+  gimletCarry: { look: 'none', sees: 'a carry handle, front sight post and faster aim: nothing a watcher sees' },
+  gimletHeatShield: { look: 'none', sees: 'a perforated heat shield and steadier recoil: nothing a watcher sees' },
+  gimletStock: { look: 'none', sees: 'a fixed polymer stock with steadier recoil and longer held-breath zoom: nothing a watcher sees' },
   billhookLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   gimletLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   harrowLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
@@ -1048,7 +1055,7 @@ export class Watcher {
       if (!was.guard) {
         WATCHED.guards++;
         s.muzzle(this.muzzleAt);
-        this.say('katana_guard_raise', REPORT, 1, 0, 0.04);
+        this.say(this.weapon === 'greatsword' ? 'claymore_guard_raise' : 'katana_guard_raise', REPORT, 1, 0, 0.04);
       }
     }
     was.stim = now.stim;

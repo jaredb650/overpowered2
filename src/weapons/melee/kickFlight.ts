@@ -408,6 +408,13 @@ export class KickFlight {
       isWall = true;
     }
 
+    // Breakable windows/glass: shatter cleanly and let the kicked ragdoll fly straight through instead of bouncing/splatting.
+    const objects = ctx.world?.objects;
+    if (objects?.isBreakableGlass?.(ray.collider)) {
+      objects.shatterGlass?.(ray.collider, ray.point, 'ragdoll_glass', 0.75);
+      return false;
+    }
+
     f.splatted = true;
     if (f.char) ctx.fx?.kneeTrailStop?.(f.char);
     const e = f.self;

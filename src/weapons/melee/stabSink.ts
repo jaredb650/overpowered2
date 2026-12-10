@@ -169,7 +169,7 @@ const STAB_REGION: Readonly<Partial<Record<number, GoreRegion>>> = {
  */
 export function stabLivingAt(
   ctx: Ctx, char: CharacterInstance, at: THREE.Vector3, dir: THREE.Vector3, amount: number, bone: number,
-  source: 'sword_flurry' | 'sword_stab' = 'sword_flurry', from?: THREE.Vector3,
+  source: 'sword_flurry' | 'sword_stab' | 'greatsword_flurry' | 'greatsword_stab' = 'sword_flurry', from?: THREE.Vector3,
 ): boolean {
   if (!isStabBone(bone) || !ctx.gore.wound) return false;
   const d = _livingStab;

@@ -17,7 +17,7 @@ import { boneRay, rayBones } from './raycast';
 import type { RigInfo } from './rigInfo';
 import type { DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { isKatanaSource } from '../audio/severSound';
+import { isClaymoreSource, isKatanaSource } from '../audio/severSound';
 
 export const GASH = {
   /** Metres between the rays that find the line. */
@@ -29,22 +29,22 @@ export const GASH = {
   /** Past this much deeper than the struck point the body has turned away from the blade: the gash ends. */
   turn: 0.09,
   /** The shortest gash: a swing that only nicks him still opens this much. */
-  minHalf: 0.035,
-  /** Half its width in the middle (it narrows to a point at each end): 2.2 cm open on a light cut, 2.5 cm on a kill's. */
-  radius: { light: 0.011, heavy: 0.0125 },
+  minHalf: 0.055,
+  /** Half its width in the middle (it narrows to a point at each end): 3.7 cm open on a light cut, 4.8 cm on a heavy/kill cut. */
+  radius: { light: 0.0185, heavy: 0.024 },
   /** How far into the meat it is cut. */
-  depth: { light: 0.045, heavy: 0.07 },
-  ragged: 0.12,
-  /** Blood from its lower lip: a bleed every this many metres of gash, at most `lips`, the middle one heavier on a long cut. */
-  lipEvery: 0.1,
-  lips: 4,
-  /** The soak round each of those, as a share of a plain wound's: the streaks are the blood, not a round stain. */
-  soak: 0.45,
+  depth: { light: 0.062, heavy: 0.088 },
+  ragged: 0.14,
+  /** Blood from its lower lip: a bleed every this many metres of gash, at most `lips`, the middle ones heavier. */
+  lipEvery: 0.075,
+  lips: 5,
+  /** The soak round each of those, as a share of a plain wound's: rich crimson lips feeding visible runs down the body. */
+  soak: 0.72,
   /**
    * The farthest that soak reaches past the lip it bleeds from, metres, however much he has bled (`BleedWoundOptions.soakMost`):
-   * a tight stain at the cut, never a coat over his chest (owner, 2026-12-06).
+   * reads clearly along the cut at combat distance without turning the whole chest into one flat coat.
    */
-  soakMost: 0.016,
+  soakMost: 0.034,
 } as const;
 
 /** The soak a katana's wound bleeds with, wherever its bleed is started: tight at the cut (`GASH.soakMost`). */
@@ -56,13 +56,13 @@ const BLADE_SOAK = { soak: GASH.soak, soakMost: GASH.soakMost } as const;
  * a katana leaves cuts and thin streaks, not a coat of blood over his chest).
  */
 export function bladeSoak(source: string): { readonly soak: number; readonly soakMost: number } | undefined {
-  return isKatanaSource(source) ? BLADE_SOAK : undefined;
+  return isKatanaSource(source) || isClaymoreSource(source) ? BLADE_SOAK : undefined;
 }
 
-/** A hit the gash is drawn for: a katana's edge (not its thrust) with the plane its swing cut on. */
+/** A hit the gash is drawn for: a katana or claymore edge (not its thrust) with the plane its swing cut on. */
 export function bladeGashes(d: Pick<DamageInfo, 'type' | 'source' | 'slicePlaneNormal'>): boolean {
-  return DevFlags.bladeGash && d.type === 'slash' && !!d.slicePlaneNormal && isKatanaSource(d.source)
-    && d.source !== 'sword_stab' && d.source !== 'sword_flurry';
+  return DevFlags.bladeGash && d.type === 'slash' && !!d.slicePlaneNormal && (isKatanaSource(d.source) || isClaymoreSource(d.source))
+    && d.source !== 'sword_stab' && d.source !== 'sword_flurry' && d.source !== 'greatsword_stab' && d.source !== 'greatsword_flurry';
 }
 
 export interface GashLine {

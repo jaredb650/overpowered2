@@ -5,7 +5,7 @@
  * a weapon switch swaps their markup, and spread only ever writes four translates.
  */
 import * as THREE from 'three';
-import type { Ctx } from '../../core/contracts';
+import { CG, type Ctx } from '../../core/contracts';
 import type { KatanaSlashIndicator, ModId, OicwView, RocketAirburstView, SmartAimView, WeaponId } from '../../core/gameplay';
 import { clamp, damp, wrapAngle } from '../../core/math';
 import { Flag, Label, Meter, Shown, div, markup, span } from '../dom';
@@ -163,6 +163,8 @@ const RETICLES: Record<WeaponId, Reticle> = {
     gap: 0, kick: 9, speedGap: 2,
   },
   sword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 0, kick: 0, speedGap: 0 },
+  // Giant two-handed claymore: wider sweeping arcs framing the central diamond.
+  greatsword: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: 8, kick: 0, speedGap: 0 },
   // Key 5's family: the sword's arcs, closer in for the short ones, wider for the spade's swing.
   knife: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: -9, kick: 0, speedGap: 0 },
   crowbar: { core: DIAMOND, arms: ['', ARC_E, '', ARC_W], gap: -4, kick: 0, speedGap: 0 },
@@ -636,15 +638,34 @@ export class Crosshair {
     arc.opQ = -1;
   }
 
+  private readonly svgCache = new Map<WeaponId, { core: Element; arms: (Element | null)[] }>();
+  private laserCoreEl: Element | null = null;
+  private readonly aimRayOut = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0 };
+
+  private reticleEls(id: WeaponId): { core: Element; arms: (Element | null)[] } {
+    let entry = this.svgCache.get(id);
+    if (!entry) {
+      const def = RETICLES[id];
+      entry = {
+        core: markup(svgWrap(def.core)),
+        arms: def.arms.map(shape => (shape ? markup(svgWrap(shape)) : null)),
+      };
+      this.svgCache.set(id, entry);
+    }
+    return entry;
+  }
+
   private setWeapon(id: WeaponId): void {
     this.weapon = id;
     const def = RETICLES[id];
     this.def = def;
-    this.core.replaceChildren(markup(svgWrap(def.core)));
+    const els = this.reticleEls(id);
+    this.core.replaceChildren(els.core);
     this.laser = false;
     for (let i = 0; i < 4; i++) {
-      const shape = def.arms[i]!;
-      this.arms[i]!.replaceChildren(...(shape ? [markup(svgWrap(shape))] : []));
+      const armEl = els.arms[i];
+      if (armEl) this.arms[i]!.replaceChildren(armEl);
+      else this.arms[i]!.replaceChildren();
     }
     this.gapQ = NaN;
     this.bloom = 0;
@@ -669,8 +690,16 @@ export class Crosshair {
     const friend = allies?.raycast(player.eye, player.forward, Math.min(foe, 250))?.distance ?? Infinity;
     const near = Math.min(foe, friend);
     // A reticle that changes through a wall would be a wallhack.
-    const wall = Number.isFinite(near) && typeof physics.raycast === 'function' ? physics.raycast(player.eye, player.forward, near) : null;
-    const read = crosshairRead(foe, friend, wall ? wall.distance : Infinity);
+    let wallDist = Infinity;
+    if (Number.isFinite(near)) {
+      if (typeof physics.raycastInto === 'function') {
+        if (physics.raycastInto(player.eye, player.forward, near, CG.World, this.aimRayOut)) wallDist = this.aimRayOut.distance;
+      } else if (typeof physics.raycast === 'function') {
+        const wall = physics.raycast(player.eye, player.forward, near);
+        if (wall) wallDist = wall.distance;
+      }
+    }
+    const read = crosshairRead(foe, friend, wallDist);
     this.hostile.set(read === 'hostile');
     this.friendly.set(read === 'friendly');
   }
@@ -680,7 +709,12 @@ export class Crosshair {
     const laser = ROCKET_LASER.on && WEAPONS[s.weapon].laser === true;
     if (laser !== this.laser) {
       this.laser = laser;
-      this.core.replaceChildren(markup(svgWrap(laser ? LASER_CORE : this.def.core)));
+      if (laser) {
+        if (!this.laserCoreEl) this.laserCoreEl = markup(svgWrap(LASER_CORE));
+        this.core.replaceChildren(this.laserCoreEl);
+      } else {
+        this.core.replaceChildren(this.reticleEls(s.weapon).core);
+      }
     }
 
     const hidden = s.scoped || s.targeting !== null;

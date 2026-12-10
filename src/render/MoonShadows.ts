@@ -112,11 +112,24 @@ export class MoonShadows {
       // Snap the centre to whole texels in light space, or moving the camera crawls every shadow edge.
       const texel = (DYNAMIC_HALF * 2) / this.dynamicMap.width;
       _center.setFromMatrixPosition(mainCamera.matrixWorld);
-      this.place(cam, _center);
-      _target.copy(_center).applyMatrix4(cam.matrixWorldInverse);
-      _target.x = Math.round(_target.x / texel) * texel;
-      _target.y = Math.round(_target.y / texel) * texel;
-      _target.applyMatrix4(cam.matrixWorld);
+      _light.copy(this.engine.opMoonDir.value);
+      // Orthonormal light-space right/up basis matching cam.lookAt(center) with up=(0,1,0).
+      let rx = _light.z, rz = -_light.x;
+      const rl = Math.hypot(rx, rz);
+      if (rl > 1e-6) { rx /= rl; rz /= rl; } else { rx = 1; rz = 0; }
+      const ux = -_light.y * rx, uy = _light.z * rx - _light.x * rz, uz = -_light.y * rz;
+      const ul = Math.hypot(ux, uy, uz) || 1;
+      const uxn = ux / ul, uyn = uy / ul, uzn = uz / ul;
+      const cx = _center.x * rx + _center.z * rz;
+      const cy = _center.x * uxn + _center.y * uyn + _center.z * uzn;
+      const cz = _center.x * _light.x + _center.y * _light.y + _center.z * _light.z;
+      const sx = Math.round(cx / texel) * texel;
+      const sy = Math.round(cy / texel) * texel;
+      _target.set(
+        sx * rx + sy * uxn + cz * _light.x,
+        sy * uyn + cz * _light.y,
+        sx * rz + sy * uzn + cz * _light.z,
+      );
       this.place(cam, _target);
       renderer.setRenderTarget(this.dynamicMap);
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);

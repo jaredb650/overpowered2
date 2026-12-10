@@ -53,6 +53,8 @@ export class Physics implements PhysicsSystem {
   readonly bandListeners = new Set<RadialListener>();
   /** Wall time of the last step(), for budget checks. Never feeds gameplay. */
   stepMs = 0;
+  /** True when the last step() call actually ran at least one physics sub-step (accumulator >= MIN_STEP). */
+  stepped = false;
   /** Cached vertical gravity, synced at the start of every step() to avoid repeated WASM reads. */
   gravityY = GRAVITY;
 
@@ -90,9 +92,11 @@ export class Physics implements PhysicsSystem {
   }
 
   step(dt: number): void {
+    this.stepped = false;
     this.gravityY = this.world.gravity.y;
     this.accumulator += dt;
     if (this.accumulator < MIN_STEP) return;
+    this.stepped = true;
     const started = performance.now();
     const longest = DevFlags.oneStep ? MAX_STEP * STEP_SLACK : MAX_STEP;
     const substeps = Math.min(MAX_SUBSTEPS, Math.ceil(this.accumulator / longest));

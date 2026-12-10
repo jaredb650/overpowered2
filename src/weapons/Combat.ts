@@ -1083,6 +1083,14 @@ export class Combat implements CombatSystem {
     return 0;
   }
 
+  private readonly losOut = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0 };
+
+  private blockedByWorld(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): boolean {
+    const phys = this.ctx.physics;
+    if (typeof phys.raycastInto === 'function') return phys.raycastInto(origin, dir, maxDist, CG.World, this.losOut);
+    return phys.raycast(origin, dir, maxDist, CG.World) !== null;
+  }
+
   /**
    * The Judge's fanning: a round from `from` into `target`'s head, sure to land there while nothing is in the way, his own
    * arms included. Cover or another man in the line takes it instead, as a plain shot down that line.
@@ -1094,7 +1102,7 @@ export class Combat implements CombatSystem {
     const dist = Math.max(dir.length(), 1e-4);
     dir.divideScalar(dist);
     const near = c.enemies.raycast(from, dir, dist + 0.3);
-    if ((near && near.enemy !== target) || c.physics.raycast(from, dir, dist, CG.World)) {
+    if ((near && near.enemy !== target) || this.blockedByWorld(from, dir, dist)) {
       this.fireRay(from, dir, spec);
       return;
     }
@@ -1159,7 +1167,7 @@ export class Combat implements CombatSystem {
       this.headOf(e, scratch);
       const dist = from.distanceTo(scratch);
       const dir = this.vB.subVectors(scratch, from).divideScalar(Math.max(dist, 1e-4));
-      if (c.physics.raycast(from, dir, dist, CG.World)) continue;
+      if (this.blockedByWorld(from, dir, dist)) continue;
       best = e;
       bestD = d;
     }
@@ -1417,7 +1425,7 @@ export class Combat implements CombatSystem {
     fromOrigin?: THREE.Vector3 | null,
   ): void {
     const c = this.ctx;
-    if (c.weapons?.current === 'sword') {
+    if (c.weapons?.current === 'sword' || c.weapons?.current === 'greatsword') {
       const isParry = guard === 'parry';
       const ricochet = !isParry && rollBlockRicochet();
       const cut = this.katanaDeflectVisual(point, incoming, guard, ricochet, this.cutAt)!;
@@ -1454,12 +1462,12 @@ export class Combat implements CombatSystem {
   }
 
   /**
-   * Where the katana's guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
-   * took it was not the katana (the riot shield stops a shot where it is).
+   * Where the katana/claymore guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
+   * took it was not a sword (the riot shield stops a shot where it is).
    */
   private guardCut(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
     const c = this.ctx;
-    if (c.weapons?.current !== 'sword') return null;
+    if (c.weapons?.current !== 'sword' && c.weapons?.current !== 'greatsword') return null;
     return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 
@@ -1760,20 +1768,19 @@ export class Combat implements CombatSystem {
 
   /** Line of sight from a blast to either end of a body, so a sliver of cover does not save a target. */
   private canReach(center: THREE.Vector3, e: EnemyInstance): boolean {
-    const c = this.ctx;
     const to = this.vA.copy(e.center);
     const dir = this.vB.subVectors(to, center);
     let dist = dir.length();
     if (dist < 0.05) return true;
     dir.divideScalar(dist);
-    if (!c.physics.raycast(center, dir, dist, CG.World)) return true;
+    if (!this.blockedByWorld(center, dir, dist)) return true;
     to.copy(e.position);
     to.y += 0.3;
     dir.subVectors(to, center);
     dist = dir.length();
     if (dist < 0.05) return true;
     dir.divideScalar(dist);
-    return !c.physics.raycast(center, dir, dist, CG.World);
+    return !this.blockedByWorld(center, dir, dist);
   }
 
   private blastPlayer(center: THREE.Vector3, spec: ExplosionSpec): void {
@@ -1791,7 +1798,7 @@ export class Combat implements CombatSystem {
     const dir = this.vB.subVectors(near, center);
     if (dist > 0.05) {
       dir.divideScalar(dist);
-      if (!def.ignoresCover && c.physics.raycast(center, dir, dist, CG.World)) return;
+      if (!def.ignoresCover && this.blockedByWorld(center, dir, dist)) return;
     } else {
       dir.set(0, 1, 0);
     }

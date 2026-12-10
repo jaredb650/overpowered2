@@ -906,36 +906,31 @@ export class Character implements CharacterInstance {
     const pose = this.anim.update.bind(this.anim);
     this.anim.update = (dt, lod, probing) => {
       pose(dt, lod, probing);
-      if (!probing) this.breaks.apply(dt);
+      if (probing) this.breaks.poseCurrent();
+      else this.breaks.apply(dt);
     };
-    // The fade runs where the draw happens, so it needs no per-frame update from whoever owns the body now.
-    this.mesh.onBeforeRender = () => {
-      if (this.flash <= 0) return;
-      const left = this.flash - (this.a.time.elapsed - this.flashAt) * FLASH_DECAY;
-      const next = left > 0 ? left : 0;
-      const idx = this.extras + EXTRA_PARAMS * 4 + 1;
-      if (Math.abs(this.data[idx]! - next) > SURFACE_EPS) {
-        this.data[idx] = next;
-        this.skeletonDirty = true;
-      }
-      if (left <= 0) this.flash = 0;
-    };
+    // Whole-body hit flash is disabled (hitFlash() is a no-op), so no per-draw onBeforeRender hook is needed.
   }
 
+  private skeletonUpdateFn: (() => void) | null = null;
+
   private installSkeletonUpdate(): void {
-    const skel = this.skeleton;
-    const bones = this.allBones;
-    skel.update = () => {
-      // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
-      // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
-      if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
-      const sum = poseSum(bones);
-      if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-      this.skeletonDirty = false;
-      this.boneTextureUploaded = true;
-      this.lastPoseSum = sum;
-      protoSkeletonUpdate.call(skel);
-    };
+    if (!this.skeletonUpdateFn) {
+      const skel = this.skeleton;
+      const bones = this.allBones;
+      this.skeletonUpdateFn = () => {
+        // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
+        // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
+        if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
+        const sum = poseSum(bones);
+        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
+        this.skeletonDirty = false;
+        this.boneTextureUploaded = true;
+        this.lastPoseSum = sum;
+        protoSkeletonUpdate.call(skel);
+      };
+    }
+    this.skeleton.update = this.skeletonUpdateFn;
   }
 
   private markChain(bone: number, value: number): void {
@@ -2474,17 +2469,22 @@ export class SeveredPart implements SeveredLimb {
     if (a.def.rig === 'humanoid') this.opens.neck = a.bindPositions[H.neck]!.y;
   }
 
+  private skeletonUpdateFn: (() => void) | null = null;
+
   private installSkeletonUpdate(): void {
-    const skel = this.skeleton;
-    const bones = this.allBones;
-    skel.update = () => {
-      const sum = poseSum(bones);
-      if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-      this.skeletonDirty = false;
-      this.boneTextureUploaded = true;
-      this.lastPoseSum = sum;
-      protoSkeletonUpdate.call(skel);
-    };
+    if (!this.skeletonUpdateFn) {
+      const skel = this.skeleton;
+      const bones = this.allBones;
+      this.skeletonUpdateFn = () => {
+        const sum = poseSum(bones);
+        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
+        this.skeletonDirty = false;
+        this.boneTextureUploaded = true;
+        this.lastPoseSum = sum;
+        protoSkeletonUpdate.call(skel);
+      };
+    }
+    this.skeleton.update = this.skeletonUpdateFn;
   }
 
   wound(hit: WoundHit): void {

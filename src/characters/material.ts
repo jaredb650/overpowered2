@@ -202,7 +202,11 @@ float op2Lobes(vec3 off, vec3 axis, vec3 at) {
 }
 #endif
 vec4 op2Tri(vec3 p, vec3 w) {
-  return texture2D(tDetail, p.zy) * w.x + texture2D(tDetail, p.xz) * w.y + texture2D(tDetail, p.xy) * w.z;
+  vec4 acc = vec4(0.0);
+  if (w.x > 0.01) acc += texture2D(tDetail, p.zy) * w.x;
+  if (w.y > 0.01) acc += texture2D(tDetail, p.xz) * w.y;
+  if (w.z > 0.01) acc += texture2D(tDetail, p.xy) * w.z;
+  return acc;
 }
 // Thin connected lines, from where noise crosses its middle value: the shape of mud drying out. That noise sits close
 // to its middle almost everywhere, so the band has to be narrow to come out as a line at all.
@@ -741,7 +745,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.
         float below = smoothstep(0.0, 0.05, -off.y) * runBlood;
-        float rivulet = texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5;
+        float rivulet = below > 0.001 ? texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5 : 0.0;
         float stainReach = (t1.w * OP2_STAIN_RADII + OP2_STAIN_MARGIN) * stainScale;
         stain = max(stain, smoothstep(1.0, 0.25, (op2RunWet(off, runBlood) + past * 2.0) / stainReach + (tear + tearBig) * 0.2 * (1.0 - below) - rivulet * 1.6 * below));
       }

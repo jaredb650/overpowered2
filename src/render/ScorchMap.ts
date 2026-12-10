@@ -95,6 +95,8 @@ export class ScorchMap {
   private limit = SCORCH_TILES;
   private seedCounter = 1;
   private readonly pass: FullscreenPass;
+  private mipDirty = false;
+  private lastMipAt = -1;
 
   /** Total stamps rendered into floor tiles since last clear. */
   stampedCount = 0;
@@ -104,12 +106,14 @@ export class ScorchMap {
   constructor(private readonly host: ScorchMapHost) {
     const px = MapTuning.side * MapTuning.tilePx;
     this.target = new THREE.WebGLRenderTarget(px, px, {
-      format: THREE.RGBAFormat,
+      // Only R (soot) and G (ash) are written or sampled; RGFormat halves VRAM and mipmap bandwidth.
+      format: THREE.RGFormat,
       type: THREE.UnsignedByteType,
       depthBuffer: false,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
+      anisotropy: 8,
     });
     this.target.texture.name = 'scorchMap';
     this.target.texture.mipmapsAutoUpdate = false;
@@ -225,73 +229,81 @@ export class ScorchMap {
 
   /** Renders queued scorch & ash stamps into the floor atlas. Call once per frame before decals render. */
   flush(renderer: THREE.WebGLRenderer): void {
-    if (this.limit === 0 || this.queued === 0) return;
+    if (this.limit === 0) return;
     const now = this.host.now();
-    const t = MapTuning;
-    const px = t.side * t.tilePx;
-    const u = this.pass.uniforms;
-    const q = this.queue;
-    const keepClear = renderer.getClearColor(_keepClear);
-    const keepAlpha = renderer.getClearAlpha();
-    const keepTarget = renderer.getRenderTarget();
     let touched = false;
+    if (this.queued > 0) {
+      const t = MapTuning;
+      const px = t.side * t.tilePx;
+      const u = this.pass.uniforms;
+      const q = this.queue;
+      const keepClear = renderer.getClearColor(_keepClear);
+      const keepAlpha = renderer.getClearAlpha();
+      const keepTarget = renderer.getRenderTarget();
 
-    for (let n = 0; n < this.queued; n++) {
-      const o = n * STAMP_STRIDE;
-      const cx = q[o]!, cy = q[o + 1]!, cz = q[o + 2]!;
-      const radius = q[o + 3]!, strength = q[o + 4]!, ash = q[o + 5]!, seed = q[o + 6]!;
-      const pad = radius * 1.35;
-      (u.uStamp!.value as THREE.Vector4).set(radius, strength, ash, seed);
-      const iy = Math.round(cy / t.level);
-      const minIx = Math.floor((cx - pad) / SCORCH_TILE_SPAN);
-      const maxIx = Math.floor((cx + pad) / SCORCH_TILE_SPAN);
-      const minIz = Math.floor((cz - pad) / SCORCH_TILE_SPAN);
-      const maxIz = Math.floor((cz + pad) / SCORCH_TILE_SPAN);
+      for (let n = 0; n < this.queued; n++) {
+        const o = n * STAMP_STRIDE;
+        const cx = q[o]!, cy = q[o + 1]!, cz = q[o + 2]!;
+        const radius = q[o + 3]!, strength = q[o + 4]!, ash = q[o + 5]!, seed = q[o + 6]!;
+        const pad = radius * 1.35;
+        (u.uStamp!.value as THREE.Vector4).set(radius, strength, ash, seed);
+        const iy = Math.round(cy / t.level);
+        const minIx = Math.floor((cx - pad) / SCORCH_TILE_SPAN);
+        const maxIx = Math.floor((cx + pad) / SCORCH_TILE_SPAN);
+        const minIz = Math.floor((cz - pad) / SCORCH_TILE_SPAN);
+        const maxIz = Math.floor((cz + pad) / SCORCH_TILE_SPAN);
 
-      for (let ix = minIx; ix <= maxIx; ix++) {
-        for (let iz = minIz; iz <= maxIz; iz++) {
-          const i = this.tileFor(ix, iz, iy, now, renderer, cy);
-          const tx = (i % t.side) * t.tilePx + t.guard;
-          const ty = Math.floor(i / t.side) * t.tilePx + t.guard;
-          const inner = t.tilePx - 2 * t.guard;
-          const x0 = Math.max(0, Math.floor((cx - pad - ix * SCORCH_TILE_SPAN) / t.texel));
-          const x1 = Math.min(inner, Math.ceil((cx + pad - ix * SCORCH_TILE_SPAN) / t.texel));
-          const z0 = Math.max(0, Math.floor((cz - pad - iz * SCORCH_TILE_SPAN) / t.texel));
-          const z1 = Math.min(inner, Math.ceil((cz + pad - iz * SCORCH_TILE_SPAN) / t.texel));
-          if (x1 <= x0 || z1 <= z0) continue;
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          for (let iz = minIz; iz <= maxIz; iz++) {
+            const i = this.tileFor(ix, iz, iy, now, renderer, cy);
+            const tx = (i % t.side) * t.tilePx + t.guard;
+            const ty = Math.floor(i / t.side) * t.tilePx + t.guard;
+            const inner = t.tilePx - 2 * t.guard;
+            const x0 = Math.max(0, Math.floor((cx - pad - ix * SCORCH_TILE_SPAN) / t.texel));
+            const x1 = Math.min(inner, Math.ceil((cx + pad - ix * SCORCH_TILE_SPAN) / t.texel));
+            const z0 = Math.max(0, Math.floor((cz - pad - iz * SCORCH_TILE_SPAN) / t.texel));
+            const z1 = Math.min(inner, Math.ceil((cz + pad - iz * SCORCH_TILE_SPAN) / t.texel));
+            if (x1 <= x0 || z1 <= z0) continue;
 
-          (u.uQuad!.value as THREE.Vector4).set(
-            (tx + (cx - ix * SCORCH_TILE_SPAN) / t.texel) / px,
-            (ty + (cz - iz * SCORCH_TILE_SPAN) / t.texel) / px,
-            px * t.texel,
-            px * t.texel,
-          );
-          this.target.scissorTest = true;
-          this.target.scissor.set(tx + x0, ty + z0, x1 - x0, z1 - z0);
-          this.pass.render(renderer, this.target, true);
-          touched = true;
+            (u.uQuad!.value as THREE.Vector4).set(
+              (tx + (cx - ix * SCORCH_TILE_SPAN) / t.texel) / px,
+              (ty + (cz - iz * SCORCH_TILE_SPAN) / t.texel) / px,
+              px * t.texel,
+              px * t.texel,
+            );
+            this.target.scissorTest = true;
+            this.target.scissor.set(tx + x0, ty + z0, x1 - x0, z1 - z0);
+            this.pass.render(renderer, this.target, true);
+            touched = true;
+          }
+        }
+        this.stampedCount++;
+      }
+
+      this.queued = 0;
+      this.target.scissorTest = false;
+      renderer.setClearColor(keepClear, keepAlpha);
+      renderer.setRenderTarget(keepTarget);
+      if (touched) this.mipDirty = true;
+    }
+
+    if (this.mipDirty && (this.lastMipAt < 0 || now - this.lastMipAt >= 0.25)) {
+      this.mipDirty = false;
+      this.lastMipAt = now;
+      if (typeof renderer.getContext === 'function' && renderer.properties) {
+        const props = renderer.properties.get(this.target.texture) as { __webglTexture?: WebGLTexture } | undefined;
+        if (props?.__webglTexture) {
+          const gl = renderer.getContext();
+          const state = renderer.state as unknown as {
+            bindTexture(type: number, texture: WebGLTexture): void;
+            unbindTexture(): void;
+          };
+          state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          state.unbindTexture();
         }
       }
-      this.stampedCount++;
     }
-
-    this.queued = 0;
-    this.target.scissorTest = false;
-    if (touched && typeof renderer.getContext === 'function' && renderer.properties) {
-      const props = renderer.properties.get(this.target.texture) as { __webglTexture?: WebGLTexture } | undefined;
-      if (props?.__webglTexture) {
-        const gl = renderer.getContext();
-        const state = renderer.state as unknown as {
-          bindTexture(type: number, texture: WebGLTexture): void;
-          unbindTexture(): void;
-        };
-        state.bindTexture(gl.TEXTURE_2D, props.__webglTexture);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        state.unbindTexture();
-      }
-    }
-    renderer.setClearColor(keepClear, keepAlpha);
-    renderer.setRenderTarget(keepTarget);
   }
 
   clear(): void {
@@ -304,6 +316,8 @@ export class ScorchMap {
     this.queued = 0;
     this.stampedCount = 0;
     this.evicted = 0;
+    this.mipDirty = false;
+    this.lastMipAt = -1;
   }
 
   dispose(): void {

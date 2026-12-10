@@ -183,6 +183,7 @@ export class AudioEngine implements AudioSystem {
   /** Requests made before the context exists, which are applied when it does. */
   private wanted: { music: MusicState | null; volumes: readonly [number, number, number] | null } = { music: null, volumes: null };
   private booted = false;
+  private releaseBank: (() => void) | null = null;
   private counts = {
     played: 0, stolen: 0, droppedBudget: 0, droppedFamily: 0, culled: 0, collapsed: 0, thinnedQuiet: 0, thinnedRepeat: 0,
     notRunning: 0, invalid: 0, reclaimed: 0, missed: 0,
@@ -224,7 +225,12 @@ export class AudioEngine implements AudioSystem {
     const patience = new Promise(resolve => { setTimeout(resolve, DEVICE_PATIENCE_MS); });
     const open = () => this.open();
     this.opened = Promise.race([this.deviceWarm, patience]).then(open, open);
-    this.ready = this.opened.then(() => this.bank?.start()).then(() => { this.loaded = true; });
+    // Defer SoundBank decoding & offline synth renders until boot exits so they do not contend with
+    // world construction, light-volume workers, or character loading on the main thread.
+    const bankGate = this.ctx.game?.state === 'boot'
+      ? new Promise<void>(resolve => { this.releaseBank = resolve; })
+      : Promise.resolve();
+    this.ready = Promise.all([this.opened, bankGate]).then(() => this.bank?.start()).then(() => { this.loaded = true; });
     this.initMs = performance.now() - started;
   }
 
@@ -289,8 +295,12 @@ export class AudioEngine implements AudioSystem {
   private wireEvents(): void {
     const { events } = this.ctx;
     events.on('game:state', ({ from, to }) => {
-      this.booted = true;
-      this.bank?.bootDone();
+      if (to !== 'boot') {
+        this.booted = true;
+        this.bank?.bootDone();
+        this.releaseBank?.();
+        this.releaseBank = null;
+      }
       const paused = to === 'paused';
       this.mixer?.setPaused(paused);
       if (paused) this.musicPlayer?.pause();
@@ -347,6 +357,20 @@ export class AudioEngine implements AudioSystem {
     return lookup(id) !== undefined;
   }
 
+  private pickGroupMember(sound: Sound): Sound | undefined {
+    const members = sound.def.members;
+    if (!members || members.length === 0) return undefined;
+    let i: number;
+    if (sound.def.rotate) {
+      i = (sound.lastPick + 1) % members.length;
+    } else {
+      i = Math.floor(Math.random() * members.length);
+      if (i === sound.lastPick) i = (i + 1) % members.length;
+    }
+    sound.lastPick = i;
+    return this.find(members[i]!);
+  }
+
   play(id: string, options: PlayOptions = NO_OPTIONS): void {
     const sound = this.find(id);
     if (!sound) return;
@@ -356,11 +380,8 @@ export class AudioEngine implements AudioSystem {
       return;
     }
     if (def.kind === 'group') {
-      const members = def.members!;
-      let i = Math.floor(Math.random() * members.length);
-      if (i === sound.lastPick) i = (i + 1) % members.length;
-      sound.lastPick = i;
-      this.play(members[i]!, options);
+      const member = this.pickGroupMember(sound);
+      if (member) this.play(member.def.id, options);
       return;
     }
     if (def.kind === 'distance') {
@@ -425,7 +446,12 @@ export class AudioEngine implements AudioSystem {
     if (!ac) return;
     const when = ac.currentTime + LAYER_LEAD;
     for (const layer of layers) {
-      const sound = this.find(layer.id);
+      let sound = this.find(layer.id);
+      if (sound?.def.kind === 'group') sound = this.pickGroupMember(sound);
+      if (sound && !sound.buffers && sound.def.fallback) {
+        this.bank?.want(sound);
+        sound = this.find(sound.def.fallback);
+      }
       if (sound && sound.def.kind !== 'stack' && sound.def.kind !== 'group' && sound.def.kind !== 'distance') {
         this.startVoice(sound, options, layer, when);
       }
@@ -441,6 +467,10 @@ export class AudioEngine implements AudioSystem {
     if (!ac || ac.state !== 'running') return null;
     const sound = this.find(id);
     if (!sound) return null;
+    if (sound.def.kind === 'group') {
+      const member = this.pickGroupMember(sound);
+      return member ? this.playTracked(member.def.id, options) : null;
+    }
     if (!sound.buffers && sound.def.fallback) {
       this.bank?.want(sound);
       return this.playTracked(sound.def.fallback, options);

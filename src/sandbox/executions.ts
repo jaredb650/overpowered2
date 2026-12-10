@@ -47,7 +47,7 @@ const SETTLE_FRAMES = 150;
 /** Frames his brain stays off and the player is held in place, before both are let settle. */
 const HOLD_FRAMES = 30;
 
-type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'back' | 'flee';
+type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'back' | 'flee' | 'air';
 
 export default async function executions(params: URLSearchParams): Promise<void> {
   // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
@@ -90,13 +90,15 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   const p = ctx.player;
   p.maxHealth = p.health = 1e6;
-  const playerAt = state === 'panic'
-    ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5)
-    : state === 'back'
-      ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.6)
-      : state === 'flee'
-        ? new THREE.Vector3(0, 0, VICTIM_AT.z + 2.0)
-        : PLAYER_AT;
+  const playerAt = state === 'air'
+    ? new THREE.Vector3(0, 4.0, VICTIM_AT.z + 2.05)
+    : state === 'panic'
+      ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5)
+      : state === 'back'
+        ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.6)
+        : state === 'flee'
+          ? new THREE.Vector3(0, 0, VICTIM_AT.z + 2.0)
+          : PLAYER_AT;
   const phys = params.get('phys') === '1';
   // The HUD's text fades in on real time, which a frozen clock does not stop: hidden unless asked for (or woken, below).
   const ui = document.getElementById('ui');
@@ -107,7 +109,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   if (params.get('vm') === '0') ctx.render.viewScene.visible = false;
   p.teleport(playerAt, 0);
   p.yaw = 0;
-  p.pitch = state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+  p.pitch = state === 'air' ? -0.92 : state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
 
   const mat = new THREE.MeshStandardMaterial({ color: 0x6a7480, roughness: 0.85 });
   const box = (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number) => {
@@ -118,6 +120,10 @@ export default async function executions(params: URLSearchParams): Promise<void>
     ctx.render.scene.add(m);
   };
   const victimAt = VICTIM_AT.clone();
+  if (state === 'air') {
+    // High perch behind the victim so the player looks down at him before dropping straight into the aerial assassination.
+    box(0, 3.85, VICTIM_AT.z + 2.35, 1.4, 0.15, 0.75);
+  }
   if (wall) {
     box(0, 1.5, VICTIM_AT.z - 0.6 - 0.1, 3, 1.5, 0.1);
     box(0, 1.5, PLAYER_AT.z + 0.6 + 0.1, 3, 1.5, 0.1);
@@ -224,7 +230,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     // the morale tick would break him about half a second later, dropping the gun (`Outpost.collapse`), and a scene that
     // needs it (the katana's disarm) would not be offered. `collapse` passes over a man holding out, so he holds out while
     // held; a panicked man's morale stays where it was put. `play()` gives him back his own `holdout`.
-    if ((state === 'stand' || state === 'panic') && s.weapon !== 'none') {
+    if ((state === 'stand' || state === 'panic' || state === 'air') && s.weapon !== 'none') {
       heldOut ??= s.holdout;
       s.holdout = true;
       if (state === 'panic') {
@@ -244,12 +250,12 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (!side && frames < HOLD_FRAMES) {
       p.teleport(playerAt, 0);
       p.yaw = 0;
-      p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+      p.pitch = state === 'air' ? -0.92 : state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
     }
   };
 
   const POSTURE: Record<State, PostureName> = {
-    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', back: 'stand', flee: 'flee',
+    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', back: 'stand', flee: 'flee', air: 'stand',
   };
   const putInState = (st: State): void => {
     state = st;
@@ -284,6 +290,9 @@ export default async function executions(params: URLSearchParams): Promise<void>
     } else if (st === 'back') {
       b.condition = 'healthy';
       e.yaw = Math.PI;
+    } else if (st === 'air') {
+      b.condition = 'healthy';
+      e.yaw = 0;
     } else if (st === 'flee') {
       own.leave(s);
       s.fate = 'flee';
@@ -391,6 +400,17 @@ export default async function executions(params: URLSearchParams): Promise<void>
           const look = mid.clone().sub(pos);
           ctx.camera.setSeat({ position: pos, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, shake: 0 });
         }
+      }
+      if (state === 'air') {
+        x.force = k;
+        p.teleport(new THREE.Vector3(0, 4.1, VICTIM_AT.z + 1.05), 0);
+        p.yaw = 0;
+        p.pitch = -1.05;
+        const cp = Math.cos(p.pitch);
+        (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+        ctx.input.simulate('slide', true);
+        setTimeout(() => ctx.input.simulate('slide', false), 140);
+        return true;
       }
       return x.startOn(s, k);
     },

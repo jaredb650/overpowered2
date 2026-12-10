@@ -1652,6 +1652,34 @@ export class DestructionManager implements DestructionManagerLike {
     return this.clusters;
   }
 
+  /** True when `collider` belongs to an intact destructible glass node (skylights, glass storefronts, hatches). */
+  isGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    const entry = this.byCollider.get(collider.handle);
+    return !!entry && entry.node.state === 'intact' && entry.node.structuralMaterial === 'glass';
+  }
+
+  /** Shatters every intact destructible glass node within `radius` of `center`. */
+  shatterGlassInRadius(center: THREE.Vector3, radius: number, source: string): number {
+    if (radius <= 0) return 0;
+    let broken = 0;
+    for (let ci = 0; ci < this.clusters.length; ci++) {
+      const cluster = this.clusters[ci]!;
+      const reach = radius + cluster.radius;
+      if (center.distanceToSquared(cluster.center) > reach * reach) continue;
+      for (let ni = 0; ni < cluster.nodes.length; ni++) {
+        const node = cluster.nodes[ni]!;
+        if (node.state !== 'intact' || node.structuralMaterial !== 'glass') continue;
+        if (distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat) <= radius) {
+          this.applyNodeDamage(cluster, node, node.hp + 10, center, source);
+          broken++;
+        }
+      }
+    }
+    if (broken > 0) this.flushDirtyBatches();
+    return broken;
+  }
+
   /** Direct weapon/projectile/melee hit against a collider. Returns true if it hit a structural node. */
   damageCollider(
     collider: RAPIER.Collider | null,

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { LightVolumeBakeInput } from '../../core/contracts';
 import type { EngineUniforms } from '../engine';
-import type { BakeJob, BakeResult } from './bakeCore';
+import { partitionSkyDirs, resampleVoxelGrid, type BakeJob, type BakeResult } from './bakeCore';
+import type { BakeWorkerIn, BakeWorkerOut } from './bake.worker';
 
 const DEFAULT_CELL = 1.5;
 const MAX_DIMS = [200, 48, 200] as const;
@@ -9,6 +10,9 @@ const MAX_DIMS = [200, 48, 200] as const;
 const SLICE_MS = 10;
 /** Keep the fine occupancy sweep inside this many seconds, by dropping to one sample per voxel if needed. */
 const OCCUPANCY_BUDGET_S = 3;
+/** Minimum coarse voxel count before spinning up multiple worker threads pays off. */
+const MULTI_WORKER_MIN_VOXELS = 40_000;
+const MAX_BAKE_WORKERS = 6;
 
 const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
@@ -29,6 +33,100 @@ function texture3D(data: Uint16Array | Uint8Array, nx: number, ny: number, nz: n
     t.onUpdate = null;
   };
   return t;
+}
+
+function runSingleWorkerBake(job: BakeJob): Promise<BakeResult> {
+  return new Promise<BakeResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<BakeWorkerOut>) => {
+      if (e.data.type !== 'result') return;
+      worker.terminate();
+      resolve(e.data.result);
+    };
+    worker.onerror = e => {
+      worker.terminate();
+      reject(new Error(`light volume worker failed: ${e.message}`));
+    };
+    worker.postMessage({ type: 'full', job } satisfies BakeWorkerIn, [job.solid.buffer]);
+  });
+}
+
+function runMultiWorkerBake(job: BakeJob, workerCount: number): Promise<BakeResult> {
+  return new Promise<BakeResult>((resolve, reject) => {
+    const skyPartitions = partitionSkyDirs(workerCount);
+    const workers: Worker[] = [];
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      for (const w of workers) w.terminate();
+      reject(err);
+    };
+
+    for (let i = 0; i < workerCount; i++) {
+      const w = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+      w.onerror = e => fail(new Error(`light volume worker failed: ${e.message}`));
+      workers.push(w);
+    }
+
+    const coord = workers[0]!;
+    coord.onmessage = (e: MessageEvent<BakeWorkerOut>) => {
+      if (e.data.type !== 'result' || settled) return;
+      settled = true;
+      coord.terminate();
+      resolve(e.data.result);
+    };
+
+    let helpersRemaining = workerCount - 1;
+    for (let w = 1; w < workerCount; w++) {
+      const helper = workers[w]!;
+      helper.onmessage = (e: MessageEvent<BakeWorkerOut>) => {
+        if (settled) return;
+        const msg = e.data;
+        if (msg.type === 'direct') {
+          coord.postMessage(
+            { type: 'merge-direct', z0: msg.z0, dc: msg.dc, lr: msg.lr, lg: msg.lg, lb: msg.lb } satisfies BakeWorkerIn,
+            [msg.dc.buffer, msg.lr.buffer, msg.lg.buffer, msg.lb.buffer],
+          );
+        } else if (msg.type === 'sky') {
+          coord.postMessage(
+            { type: 'merge-sky', acc: msg.acc, uy: msg.uy } satisfies BakeWorkerIn,
+            [msg.acc.buffer],
+          );
+        } else if (msg.type === 'done') {
+          helper.terminate();
+          helpersRemaining--;
+          if (helpersRemaining === 0) {
+            coord.postMessage({ type: 'finish' } satisfies BakeWorkerIn);
+          }
+        }
+      };
+    }
+
+    // Partition Z slabs evenly across all workers so Worker 0 gets zStart = 0 (writes in-place).
+    const nz = job.nz;
+    const slabBounds = (idx: number): [number, number] => [
+      Math.floor((idx * nz) / workerCount),
+      Math.floor(((idx + 1) * nz) / workerCount),
+    ];
+
+    // Dispatch helpers first (structured-cloning solid) so Worker 0 can receive solid.buffer zero-copy.
+    for (let w = 1; w < workerCount; w++) {
+      const [zStart, zEnd] = slabBounds(w);
+      workers[w]!.postMessage({
+        type: 'helper',
+        job,
+        zStart,
+        zEnd,
+        skyRanges: skyPartitions[w]!,
+      } satisfies BakeWorkerIn);
+    }
+    const [z0, z1] = slabBounds(0);
+    coord.postMessage(
+      { type: 'coord', job, zStart: z0, zEnd: z1, skyRanges: skyPartitions[0]! } satisfies BakeWorkerIn,
+      [job.solid.buffer],
+    );
+  });
 }
 
 export interface BakeStats {
@@ -86,7 +184,7 @@ export class LightVolume {
   }
 
   async bake(input: LightVolumeBakeInput): Promise<void> {
-    const { bounds, lights, isSolid } = input;
+    const { bounds, lights, isSolid, voxelGrid } = input;
     const size = bounds.getSize(new THREE.Vector3());
     const target = input.voxelSize ?? DEFAULT_CELL;
     const nx = Math.min(MAX_DIMS[0], Math.max(2, Math.ceil(size.x / target)));
@@ -95,34 +193,41 @@ export class LightVolume {
     const cell: [number, number, number] = [size.x / nx, size.y / ny, size.z / nz];
     const origin: [number, number, number] = [bounds.min.x, bounds.min.y, bounds.min.z];
 
-    // isSolid is a closure into the world, so it cannot move to the worker. Time it to decide how
-    // finely this map can afford to sample, then sweep in slices so the page stays alive.
     const t0 = performance.now();
-    const probe = () => {
-      const start = performance.now();
-      for (let i = 0; i < 4000; i++) isSolid(origin[0] + (i * 7.31 % size.x), origin[1] + (i * 3.17 % size.y), origin[2] + (i * 11.7 % size.z));
-      return (performance.now() - start) / 4000 / 1000;
-    };
-    probe();
-    const perCall = probe();
-    const sub = perCall * nx * ny * nz * 8 > OCCUPANCY_BUDGET_S ? 1 : 2;
+    let sub: number;
+    let solid: Uint8Array;
+    if (voxelGrid) {
+      sub = 2;
+      solid = resampleVoxelGrid(voxelGrid.data, voxelGrid.origin, voxelGrid.dims, nx, ny, nz, sub, origin, cell);
+    } else {
+      // isSolid is a closure into the world, so it cannot move to the worker. Time it to decide how
+      // finely this map can afford to sample, then sweep in slices so the page stays alive.
+      const probe = () => {
+        const start = performance.now();
+        for (let i = 0; i < 4000; i++) isSolid(origin[0] + (i * 7.31 % size.x), origin[1] + (i * 3.17 % size.y), origin[2] + (i * 11.7 % size.z));
+        return (performance.now() - start) / 4000 / 1000;
+      };
+      probe();
+      const perCall = probe();
+      sub = perCall * nx * ny * nz * 8 > OCCUPANCY_BUDGET_S ? 1 : 2;
 
-    const fx = nx * sub, fy = ny * sub, fz = nz * sub;
-    const solid = new Uint8Array(fx * fy * fz);
-    const fcx = cell[0] / sub, fcy = cell[1] / sub, fcz = cell[2] / sub;
-    let sliceStart = performance.now();
-    let i = 0;
-    for (let z = 0; z < fz; z++) {
-      const wz = origin[2] + (z + 0.5) * fcz;
-      for (let y = 0; y < fy; y++) {
-        const wy = origin[1] + (y + 0.5) * fcy;
-        for (let x = 0; x < fx; x++, i++) {
-          solid[i] = isSolid(origin[0] + (x + 0.5) * fcx, wy, wz) ? 1 : 0;
+      const fx = nx * sub, fy = ny * sub, fz = nz * sub;
+      solid = new Uint8Array(fx * fy * fz);
+      const fcx = cell[0] / sub, fcy = cell[1] / sub, fcz = cell[2] / sub;
+      let sliceStart = performance.now();
+      let i = 0;
+      for (let z = 0; z < fz; z++) {
+        const wz = origin[2] + (z + 0.5) * fcz;
+        for (let y = 0; y < fy; y++) {
+          const wy = origin[1] + (y + 0.5) * fcy;
+          for (let x = 0; x < fx; x++, i++) {
+            solid[i] = isSolid(origin[0] + (x + 0.5) * fcx, wy, wz) ? 1 : 0;
+          }
         }
-      }
-      if (performance.now() - sliceStart > SLICE_MS) {
-        await yieldToBrowser();
-        sliceStart = performance.now();
+        if (performance.now() - sliceStart > SLICE_MS) {
+          await yieldToBrowser();
+          sliceStart = performance.now();
+        }
       }
     }
     const t1 = performance.now();
@@ -138,19 +243,11 @@ export class LightVolume {
       nx, ny, nz, sub, solid, origin, cell, lights: packed,
       skyZenith: this.skyZenith, skyHorizon: this.skyHorizon, bounce: this.bounce,
     };
-    const result = await new Promise<BakeResult>((resolve, reject) => {
-      const worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<{ result?: BakeResult }>) => {
-        if (!e.data.result) return;
-        worker.terminate();
-        resolve(e.data.result);
-      };
-      worker.onerror = e => {
-        worker.terminate();
-        reject(new Error(`light volume worker failed: ${e.message}`));
-      };
-      worker.postMessage(job, [solid.buffer]);
-    });
+    const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
+    const workerCount = nx * ny * nz >= MULTI_WORKER_MIN_VOXELS ? Math.min(MAX_BAKE_WORKERS, Math.max(2, cores)) : 1;
+    const result = workerCount > 1
+      ? await runMultiWorkerBake(job, workerCount)
+      : await runSingleWorkerBake(job);
     const t2 = performance.now();
 
     this.assign(result.textures, nx, ny, nz);

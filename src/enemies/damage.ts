@@ -31,7 +31,7 @@ import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
 import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
-import { isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
+import { isClaymoreSource, isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -589,9 +589,9 @@ const _negDir = new THREE.Vector3();
 const _guestBones: number[] = [];
 const _cutBones: number[] = [];
 
-/** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
+/** A katana or claymore kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
 function routesKatana(e: Enemy, d: DamageInfo): boolean {
-  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !d.flurrySlice && !e.def.machine && !e.boss
+  return d.type === 'slash' && (isKatanaSource(d.source) || isClaymoreSource(d.source)) && !d.vaporize && !d.sliceOpts && !d.flurrySlice && !e.def.machine && !e.boss
     && routesCuts(e.char.rig);
 }
 /** Whether a katana cut's plane touches the plate where it sits (no rim trimmed off: any touch is a meeting). */
@@ -2807,6 +2807,7 @@ export class DamageModel {
 
   /** Non-lethal hits always answer, on the same frame. This is the first game's biggest missing feel. */
   private react(e: Enemy, d: DamageInfo, region: GoreRegion, amount: number, res: DamageResult, throws = false): void {
+    this.reconcileGore(e);
     const char = e.char;
     const frac = clamp(amount / e.maxHealth, 0, 1);
     const bone = d.bone ?? (e.def.machine ? DroneBone.body : REGION_BONE[region] ?? 0);
@@ -3469,6 +3470,7 @@ export class DamageModel {
     const hLen = Math.hypot(dir.x, dir.z);
     if (hLen > 1e-4) _kickDir.set(dir.x / hLen, 0, dir.z / hLen);
     else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    this.reconcileGore(e);
     if (e.downed) {
       _flatInfo.point.copy(e.center);
       _kickDir.y = 0.3;
@@ -3776,6 +3778,22 @@ export class DamageModel {
     return this.told !== null && !floors(this.told.level);
   }
 
+  /** Reconcile stale `e.downed` / `e.physical` against live gore ownership before reacting to a hit. */
+  private reconcileGore(e: Enemy): void {
+    if (!e.downed && !e.physical) return;
+    const live = this.w.ctx.gore.downed(e.char);
+    if (e.downed && !live) {
+      e.downed = false;
+    }
+    if (e.physical && (!live || !live.led)) {
+      if (live) this.offFeet(e);
+      else {
+        e.physical = false;
+        e.bodyStrength = 1;
+      }
+    }
+  }
+
   /** False if gore has no room for another body on the floor. */
   private knockDown(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, thrown: boolean, how?: Knock): boolean {
     const { ctx } = this.w;
@@ -3783,13 +3801,23 @@ export class DamageModel {
     const o = m.knockOptions;
     const cold = how?.knockout === true;
     if (how?.launch) {
-      o.velocity.set(
+      o.velocity = m.knockVelocity.set(
         e.velocity.x + how.launch.x,
         Math.max(e.airborne ? e.verticalSpeed : 0, how.launch.y),
         e.velocity.z + how.launch.z,
       );
     } else {
-      o.velocity.set(e.velocity.x + e.reel.x + e.push.x, e.airborne ? e.verticalSpeed : 0, e.velocity.z + e.reel.z + e.push.z);
+      let rx = e.reel.x + e.push.x;
+      let rz = e.reel.z + e.push.z;
+      if (e.unmovedAt === this.w.now) {
+        const ux = rx - e.unmoved.x;
+        const uz = rz - e.unmoved.z;
+        if (ux * rx + uz * rz > 0) {
+          rx = ux;
+          rz = uz;
+        } else rx = rz = 0;
+      }
+      o.velocity = m.knockVelocity.set(e.velocity.x + rx, e.airborne ? e.verticalSpeed : 0, e.velocity.z + rz);
     }
     m.knockImpact.dir.copy(dir);
     m.knockImpact.strength = how?.impact ?? strength * 0.4;
@@ -3895,8 +3923,15 @@ export class DamageModel {
    * body has no more left than a fresh one would have to catch it with.
    */
   private hitLed(e: Enemy, d: DamageInfo, bone: number, force: number, cost: number, react: React, budget?: number): void {
+    const down = this.w.ctx.gore.downed(e.char);
+    if (!down || !down.led) return;
     const m = this.m;
     const o = m.knockOptions;
+    o.velocity = undefined;
+    o.maxThrow = undefined;
+    o.lie = undefined;
+    o.rise = undefined;
+    o.hurt = undefined;
     // A blast reaches the body by itself (`Physics.radialImpulse`), and fire and shock push nothing.
     if (AREA_TYPES.has(d.type)) o.impulses = undefined;
     else {
@@ -3932,8 +3967,19 @@ export class DamageModel {
 
   /** It keeps taking hits on the floor, and every one lands on the body as it lies. */
   private hitWhileDown(e: Enemy, d: DamageInfo, bone: number, force: number, cost: number, dir?: THREE.Vector3): void {
+    const down = this.w.ctx.gore.downed(e.char);
+    if (!down) {
+      e.downed = false;
+      e.physical = false;
+      return;
+    }
     const m = this.m;
     const o = m.knockOptions;
+    o.velocity = undefined;
+    o.maxThrow = undefined;
+    o.lie = undefined;
+    o.rise = undefined;
+    o.hurt = undefined;
     const i = m.knockImpulses[0]!;
     i.bone = bone;
     i.point.copy(d.point);

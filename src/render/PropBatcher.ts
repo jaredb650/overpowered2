@@ -10,7 +10,7 @@ import * as THREE from 'three';
 /** Dedicated layer for source meshes currently drawn by an `InstancedMesh` batch. Kept off layer 0 (main/shadows). */
 export const BATCHED_PROP_LAYER = 5;
 
-const INITIAL_CAPACITY = 32;
+const INITIAL_CAPACITY = 64;
 /** Slightly above `MoonShadows`'s `DYNAMIC_HALF = 34` so nearby off-camera props still cast dynamic shadows. */
 const SHADOW_KEEP_RADIUS = 38;
 
@@ -21,6 +21,8 @@ interface Bucket {
   mesh: THREE.InstancedMesh;
   capacity: number;
   count: number;
+  prevCount: number;
+  dirty: boolean;
   hasNearShadow: boolean;
   hasInFrustum: boolean;
   /** Number of consecutive frames this bucket had zero instances (for pruning stale LOD/material combos if needed). */
@@ -84,7 +86,9 @@ export class PropBatcher {
     // Reset counts on previously active buckets.
     for (let i = 0; i < this.activeBuckets.length; i++) {
       const b = this.activeBuckets[i]!;
+      b.prevCount = b.count;
       b.count = 0;
+      b.dirty = false;
       b.hasNearShadow = false;
       b.hasInFrustum = false;
     }
@@ -161,17 +165,28 @@ export class PropBatcher {
       const dst = bucket.mesh.instanceMatrix.array as Float32Array;
       const src = m.matrixWorld.elements;
       const off = bucket.count * 16;
-      for (let k = 0; k < 16; k++) dst[off + k] = src[k]!;
+      let changed = bucket.dirty;
+      for (let k = 0; k < 16; k++) {
+        const v = Math.fround(src[k]!);
+        if (dst[off + k] !== v) {
+          dst[off + k] = v;
+          changed = true;
+        }
+      }
+      bucket.dirty = changed;
       bucket.count++;
     }
 
-    // Finalize every bucket: hide empty ones, upload only the populated slice for active ones.
+    // Finalize every bucket: hide empty ones, upload only populated slices that actually moved.
     for (const bucket of this.buckets.values()) {
       if (bucket.count === 0) {
-        bucket.mesh.count = 0;
-        bucket.mesh.visible = false;
-        bucket.mesh.castShadow = false;
-        bucket.mesh.userData.shadowOnly = false;
+        if (bucket.mesh.visible) {
+          bucket.mesh.count = 0;
+          bucket.mesh.visible = false;
+          bucket.mesh.castShadow = false;
+          bucket.mesh.userData.shadowOnly = false;
+        }
+        bucket.prevCount = 0;
         bucket.idleFrames++;
       } else {
         bucket.idleFrames = 0;
@@ -179,9 +194,11 @@ export class PropBatcher {
         bucket.mesh.visible = true;
         bucket.mesh.castShadow = bucket.castShadow && bucket.hasNearShadow;
         bucket.mesh.userData.shadowOnly = !bucket.hasInFrustum;
-        bucket.mesh.instanceMatrix.clearUpdateRanges();
-        bucket.mesh.instanceMatrix.addUpdateRange(0, bucket.count * 16);
-        bucket.mesh.instanceMatrix.needsUpdate = true;
+        if (bucket.dirty || bucket.count !== bucket.prevCount) {
+          bucket.mesh.instanceMatrix.clearUpdateRanges();
+          bucket.mesh.instanceMatrix.addUpdateRange(0, bucket.count * 16);
+          bucket.mesh.instanceMatrix.needsUpdate = true;
+        }
       }
     }
   }
@@ -200,7 +217,10 @@ export class PropBatcher {
     mesh.updateMatrix();
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(mesh);
-    const bucket: Bucket = { geometry, material, castShadow, mesh, capacity, count: 0, hasNearShadow: false, hasInFrustum: false, idleFrames: 0 };
+    const bucket: Bucket = {
+      geometry, material, castShadow, mesh, capacity, count: 0, prevCount: 0, dirty: true,
+      hasNearShadow: false, hasInFrustum: false, idleFrames: 0,
+    };
     this.buckets.set(key, bucket);
     return bucket;
   }
@@ -227,6 +247,7 @@ export class PropBatcher {
     this.group.add(nextMesh);
     bucket.mesh = nextMesh;
     bucket.capacity = nextCap;
+    bucket.dirty = true;
   }
 
   dispose(): void {

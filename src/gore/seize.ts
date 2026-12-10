@@ -109,15 +109,15 @@ export const SeizeTuning = {
     deadFade: 0.52,
   },
 
-  /** Drive strengths and stiffness gains while locked in tonic posture (rock-hard rigid tetanic spasm). */
+  /** Drive strengths and stiffness gains while locked in tonic posture (crisp & stable within solver limits). */
   tonicDrive: {
     arm: 1.0,
     head: 1.0,
     spine: 1.0,
     leg: 1.0,
-    gainArm: 10.5,
-    gainTrunk: 8.5,
-    gainLeg: 6.5,
+    gainArm: 5.5,
+    gainTrunk: 5.0,
+    gainLeg: 4.2,
     /** Full gravity carry on locked tonic arms so supine arms hold straight up in the air with zero sag. */
     armCarry: 1.0,
     headCarry: 0.96,
@@ -155,9 +155,9 @@ export const SeizeTuning = {
     baseLegDrive: 0.78,
     baseHeadDrive: 0.96,
     baseSpineDrive: 0.84,
-    /** Stiffness gain during clonic waves. */
-    gainArm: 7.5,
-    gainOther: 5.2,
+    /** Stiffness gain during clonic waves (soft enough not to fight clonic torque pulses). */
+    gainArm: 3.6,
+    gainOther: 2.8,
     /** Pose oscillation amplitude on clonic spikes (radians). */
     elbowJerk: 0.85,
     kneeJerk: 0.58,
@@ -201,7 +201,7 @@ export const SeizeTuning = {
       flexHip: [-0.78, 0.10, 0.12] as readonly [number, number, number],
       flexKnee: 1.24,
       spine: [-0.30, 0.22, 0] as readonly [number, number, number],
-      head: [-0.34, 0.92, -0.18] as readonly [number, number, number],
+      head: [-0.28, 0.78, -0.14] as readonly [number, number, number],
       ankle: 0.90,
     },
     decorticate: {
@@ -217,15 +217,15 @@ export const SeizeTuning = {
       ankle: 1.02,
     },
     decerebrate: {
-      // Extreme opisthotonos back arch: spine & head snapped backward to cone limits, heels pressing down so lower back bows off concrete,
+      // Extreme opisthotonos back arch: spine & head snapped backward inside cone limits, heels pressing down so lower back bows off concrete,
       // BOTH arms locked ram-rod straight hovering HIGH outward off the floor in a stiff V with wrists violently pronated/twisted out.
       shoulder: [-1.25, 0.65, 0.42] as readonly [number, number, number],
       elbow: 0.02,
       wrist: [0.76, 0.62, 1.38] as readonly [number, number, number],
       hip: [0.38, 0, -0.10] as readonly [number, number, number],
       knee: 0.02,
-      spine: [-0.74, 0, 0] as readonly [number, number, number],
-      head: [-0.86, 0, 0] as readonly [number, number, number],
+      spine: [-0.64, 0, 0] as readonly [number, number, number],
+      head: [-0.80, 0, 0] as readonly [number, number, number],
       ankle: 1.08,
     },
     spine: {
@@ -356,10 +356,18 @@ const _qPr = new THREE.Quaternion();
 const _qCr = new THREE.Quaternion();
 const _id = new THREE.Quaternion();
 
-function setRotVec(x: number, y: number, z: number, out: THREE.Quaternion): THREE.Quaternion {
-  const angle = Math.hypot(x, y, z);
-  if (angle < 1e-6) return out.identity();
-  return out.setFromAxisAngle(_v.set(x / angle, y / angle, z / angle), angle);
+function setRotVec(x: number, y: number, z: number, out: THREE.Quaternion, maxAngle = Infinity): THREE.Quaternion {
+  const rawAngle = Math.hypot(x, y, z);
+  if (rawAngle < 1e-6) return out.identity();
+  const angle = rawAngle > maxAngle ? maxAngle : rawAngle;
+  return out.setFromAxisAngle(_v.set(x / rawAngle, y / rawAngle, z / rawAngle), angle);
+}
+
+/** Inverse inertia of a body about a world axis, from its principal moments (zero allocation, no circular import). */
+function partInvInertia(part: RagPart, axis: THREE.Vector3): number {
+  _qPr.copy(part.q).multiply(part.frame).conjugate();
+  _v.copy(axis).applyQuaternion(_qPr);
+  return _v.x * _v.x * part.invI.x + _v.y * _v.y * part.invI.y + _v.z * _v.z * part.invI.z;
 }
 
 /** 0 when supine/upright, ramping smoothly to 1 when the torso faces downward into the floor. */
@@ -380,7 +388,7 @@ function proneFactor(rag: Rag): number {
 
 /**
  * Active posture & seize controller for one ragdoll (living KO or dead corpse).
- * Allocates one small `from` array per active seize; zero allocations inside `sample` / `step`.
+ * Allocates fixed small typed arrays per active seize; zero allocations inside `sample` / `step`.
  */
 export class SeizeState {
   readonly kind: SeizeKind;
@@ -401,7 +409,13 @@ export class SeizeState {
   private readonly snapLen: number;
   private readonly seed: number;
   private readonly from = new Float32Array(MAX_BONES * 4);
+  private readonly fadeDrive = new Float32Array(MAX_BONES);
+  private readonly fadeGain = new Float32Array(MAX_BONES);
+  private readonly fadeGrav = new Float32Array(MAX_BONES);
   private captured = false;
+  private fadeCaptured = false;
+  /** Rate-limited prone blend (0..1, -1 until first sample) so rolling over eases arms smoothly instead of snapping. */
+  private proneBlend = -1;
 
   /** Grounded floor detection for dead clonic-only twitches and hip-lift clamping. */
   private grounded = false;
@@ -517,20 +531,23 @@ export class SeizeState {
     this.phase = 'fade';
     this.phaseTime = 0;
     this.fadeLen = Math.max(0.05, fadeSeconds);
+    this.fadeCaptured = false;
     this.clonicWave = 0;
   }
 
-  /** Instant hard stop (e.g. `goLimp()` on skull burst or double-tap headshot). Resets drives & gravity. */
+  /** Instant hard stop (e.g. `goLimp()` on skull burst or double-tap headshot). Resets drives, gravity & merged bones. */
   abort(rag: Rag): void {
     this.phase = 'done';
     this.clonicWave = 0;
     this.foleyPending = false;
     this.releaseJoints(rag);
+    this.resetMergedBones(rag);
   }
 
   /** Re-capture baseline joint angles if the chain was rebuilt (e.g. a limb was severed mid-seize). */
   rebind(): void {
     this.captured = false;
+    this.fadeCaptured = false;
   }
 
   private captureFrom(rag: Rag): void {
@@ -555,6 +572,29 @@ export class SeizeState {
     }
   }
 
+  /** Resets merged hand/foot bones back to identity so finished/aborted seizes don't leave permanent claw/toe lock. */
+  private resetMergedBones(rag: Rag): void {
+    const bones = rag.source.rig.bones;
+    const src = rag.source.bones;
+    for (let i = 0; i < bones.length; i++) {
+      const name = bones[i]!.name;
+      if (name.startsWith('hand') || name.startsWith('foot')) {
+        src[i]?.quaternion.identity();
+      }
+    }
+  }
+
+  private updateProne(rag: Rag, dt: number): number {
+    const target = proneFactor(rag);
+    if (this.proneBlend < 0) {
+      this.proneBlend = target;
+    } else {
+      const maxDelta = 4 * dt;
+      this.proneBlend += clamp(target - this.proneBlend, -maxDelta, maxDelta);
+    }
+    return this.proneBlend;
+  }
+
   /** Once per frame (after `Rag.measure`), advances phase timers and writes joint targets & merged extremity poses. */
   sample(rag: Rag, dt: number): void {
     if (this.phase === 'done' || dt <= 0) return;
@@ -564,12 +604,25 @@ export class SeizeState {
 
     const hips = rag.parts[0];
     if (hips && !this.living) {
-      const landedNow =
-        (rag.age >= t.clonic.landAfter && rag.speed < t.clonic.landSpeed * rag.throwScale)
-        || this.age >= t.clonic.maxWait;
-      if (landedNow) {
-        this.grounded = true;
-        if (hips.p.y < this.floorHipsY) this.floorHipsY = hips.p.y;
+      hips.body.translation(_v);
+      const speed = rag.speed;
+      const airborne = speed > t.clonic.landSpeed * rag.throwScale * 1.5 && Math.abs(hips.v.y) > 1.5 * rag.throwScale;
+      if (airborne) {
+        this.grounded = false;
+        this.floorHipsY = Infinity;
+      } else {
+        const landedNow =
+          (rag.age >= t.clonic.landAfter && speed < t.clonic.landSpeed * rag.throwScale)
+          || this.age >= t.clonic.maxWait;
+        if (landedNow) {
+          this.grounded = true;
+          if (!Number.isFinite(this.floorHipsY) || _v.y < this.floorHipsY) {
+            this.floorHipsY = _v.y;
+          } else if (speed < 0.25 * rag.throwScale && _v.y > this.floorHipsY + t.clonic.hipLiftHard * 1.5) {
+            // Body settled on higher terrain (e.g. stairs/crate): adapt floor baseline slowly upward.
+            this.floorHipsY = lerp(this.floorHipsY, _v.y, 1 - Math.exp(-1.2 * dt));
+          }
+        }
       }
     }
 
@@ -583,6 +636,7 @@ export class SeizeState {
       if (this.phaseTime >= this.tonicLen) {
         this.phaseTime = 0;
         this.phase = this.clonicLen > 0 ? 'clonic' : 'fade';
+        if (this.phase === 'fade') this.fadeCaptured = false;
       }
     } else if (this.phase === 'clonic') {
       if (this.skipTonic && !this.grounded) {
@@ -595,6 +649,7 @@ export class SeizeState {
         this.phaseTime = 0;
         this.clonicWave = 0;
         this.phase = 'fade';
+        this.fadeCaptured = false;
       }
     } else if (this.phase === 'fade') {
       this.phaseTime += dt;
@@ -602,6 +657,7 @@ export class SeizeState {
         this.phase = 'done';
         this.clonicWave = 0;
         this.releaseJoints(rag);
+        this.resetMergedBones(rag);
         return;
       }
     }
@@ -611,7 +667,7 @@ export class SeizeState {
     } else if (this.phase === 'clonic') {
       this.applyClonic(rag, dt);
     } else {
-      this.applyFade(rag, dt);
+      this.applyFade(rag);
     }
 
     // Keep sleeping dead chains awake while actively seizing.
@@ -630,7 +686,7 @@ export class SeizeState {
     const snap = smoothstep(0, this.snapLen, this.phaseTime);
     const bones = rag.source.rig.bones;
     const g = rag.gravity;
-    const prone = proneFactor(rag);
+    const prone = this.updateProne(rag, dt);
 
     for (const c of rag.parts) {
       const m = c.muscle;
@@ -646,7 +702,7 @@ export class SeizeState {
       const ph = this.age * rate + this.seed + c.bone * 1.73;
       // Dual-frequency oscillation reads as biological clonus/tremor instead of mechanical sine buzz.
       const osc = Math.sin(ph) * 0.68 + Math.sin(ph * 1.63 + this.jitterSeed) * 0.32;
-      const hasTarget = this.writePoseTarget(name, side, m, _qTarget, osc * trScale, prone);
+      const hasTarget = this.writePoseTarget(name, side, m, _qTarget, osc * trScale, prone, 0);
       if (!hasTarget) continue;
 
       _qFrom.fromArray(this.from, c.bone * 4);
@@ -677,7 +733,7 @@ export class SeizeState {
       }
     }
 
-    this.applyMergedBones(rag, dt, 1, trScale, rate);
+    this.applyMergedBones(rag, dt, 1, trScale, rate, false);
   }
 
   private applyClonic(rag: Rag, dt: number): void {
@@ -715,7 +771,7 @@ export class SeizeState {
 
     const bones = rag.source.rig.bones;
     const g = rag.gravity;
-    const prone = proneFactor(rag);
+    const prone = this.updateProne(rag, dt);
     const armHoldCarry = lerp(0.55, 0.94, spike) * lerp(0.45, 1, life);
 
     for (const c of rag.parts) {
@@ -731,14 +787,17 @@ export class SeizeState {
       const side: 1 | -1 = name.endsWith('R') ? -1 : 1;
       const asym = Math.sin(this.clonicPhase + c.bone * 0.55 + this.jitterSeed);
       const localSpike = clamp(spike * (0.78 + 0.22 * asym)) * env;
+      // Align pose jerk direction with `step()`'s per-bone torque sign so PD spring and torque bursts cooperate.
+      const limbSign = ((c.bone & 1) === 0 ? 1 : -1) * this.burstFlip;
+      const jerkAmt = localSpike * limbSign;
 
       if (this.skipTonic) {
         // Clonic-only (dropped limp first): contract hard out of the landed pose toward the contorted seize pose.
         _qFrom.fromArray(this.from, c.bone * 4);
-        this.writePoseTarget(name, side, m, _qTarget, localSpike * 2.4 * this.burstFlip, prone);
+        this.writePoseTarget(name, side, m, _qTarget, 0, prone, jerkAmt);
         m.pose.slerpQuaternions(_qFrom, _qTarget, clamp(localSpike * 0.9));
       } else {
-        this.writePoseTarget(name, side, m, _qTarget, localSpike * 3.0 * this.burstFlip, prone);
+        this.writePoseTarget(name, side, m, _qTarget, 0, prone, jerkAmt);
         m.pose.copy(_qTarget);
       }
 
@@ -752,7 +811,9 @@ export class SeizeState {
       const driveMul = clamp(valley + localSpike * (1.05 - valley), 0, 1);
       const wantDrive = clamp(base * driveMul * this.intensity * (this.living ? m.strength : 1), 0, 1);
       m.drive = wantDrive;
-      m.gain = lerp(1.5, m.role === 'arm' ? cl.gainArm : cl.gainOther, localSpike);
+      // Keep clonic PD gain moderate and slightly softer right at peak torque bursts so PD doesn't fight `step()`.
+      const peakGain = m.role === 'arm' ? cl.gainArm : cl.gainOther;
+      m.gain = lerp(1.2, peakGain, localSpike * (1 - 0.35 * spike));
 
       const isFlexLeg =
         m.role === 'leg' && (this.poseId === 'shock' || (this.poseId === 'fencing' && side !== this.side));
@@ -765,41 +826,65 @@ export class SeizeState {
       }
     }
 
-    this.applyMergedBones(rag, dt, clamp(life * 0.45 + spike * 0.75), (0.35 + spike * 1.9) * env, freq * Math.PI * 2);
+    this.applyMergedBones(rag, dt, clamp(life * 0.45 + spike * 0.75), (0.35 + spike * 1.1) * env, freq * Math.PI * 2, true);
   }
 
-  private applyFade(rag: Rag, dt: number): void {
-    const w = this.weight;
+  private applyFade(rag: Rag): void {
+    const fadeU = 1 - smoothstep(0, Math.max(this.fadeLen, 0.01), this.phaseTime);
     const g = rag.gravity;
+    const bones = rag.source.rig.bones;
+    const src = rag.source.bones;
+
+    if (!this.fadeCaptured) {
+      for (const c of rag.parts) {
+        const m = c.muscle;
+        if (!c.parent || !m || m.role === null) continue;
+        this.fadeDrive[c.bone] = m.drive;
+        this.fadeGain[c.bone] = m.gain;
+        this.fadeGrav[c.bone] = c.body.gravityScale();
+      }
+      for (let i = 0; i < bones.length; i++) {
+        const name = bones[i]!.name;
+        if (name.startsWith('hand') || name.startsWith('foot')) {
+          const bone = src[i];
+          if (bone) bone.quaternion.toArray(this.from, i * 4);
+        }
+      }
+      this.fadeCaptured = true;
+    }
+
     for (const c of rag.parts) {
       const m = c.muscle;
       if (!c.parent || !m || m.broken || m.role === null) continue;
       if (this.legsParalysed && m.role === 'leg') {
         m.drive = 0;
+        m.gain = 1;
         c.body.setGravityScale(g, false);
         continue;
       }
-      m.drive *= clamp(w / Math.max(w + dt / Math.max(this.fadeLen, 0.01), 0.01));
-      m.gain = lerp(1, m.gain, w);
+      // Framerate-independent interpolation directly from fade-start snapshots (zero per-frame compounding or 0g->0.65g snap).
+      m.drive = this.fadeDrive[c.bone]! * fadeU;
+      m.gain = lerp(1, this.fadeGain[c.bone]!, fadeU);
       if (!this.living && (m.role === 'arm' || m.role === 'head' || m.role === 'leg')) {
-        c.body.setGravityScale(g * (1 - 0.35 * w * m.drive), false);
+        c.body.setGravityScale(lerp(g, this.fadeGrav[c.bone]!, fadeU), false);
       }
     }
-    // Relax wrists/ankles smoothly back toward neutral.
-    const bones = rag.source.rig.bones;
-    const src = rag.source.bones;
-    const k = 1 - Math.exp(-5 * dt);
+    // Relax wrists/ankles smoothly and framerate-independently back to exact identity by fade end.
     for (let i = 0; i < bones.length; i++) {
       const name = bones[i]!.name;
       if (name.startsWith('hand') || name.startsWith('foot')) {
-        src[i]?.quaternion.slerp(_id, k);
+        const bone = src[i];
+        if (bone) {
+          _qFrom.fromArray(this.from, i * 4);
+          bone.quaternion.slerpQuaternions(_id, _qFrom, fadeU);
+        }
       }
     }
   }
 
   /**
    * Physics sub-step hook: injects crisp, equal-and-opposite clonic torque bursts biased to distal joints.
-   * Guarded by hip-rise clamping so dead ground spasms stay visceral without bouncing or sliding the corpse.
+   * Guarded by hip-rise clamping, `m.firm` scaling, and inertia-based angular-velocity caps.
    */
   step(rag: Rag, dt: number): void {
     if (this.phase !== 'clonic' || this.clonicWave <= 0.01 || dt <= 0) return;
@@ -809,7 +894,8 @@ export class SeizeState {
     let hipScale = 1;
     const hips = rag.parts[0];
     if (!this.living && this.grounded && hips && Number.isFinite(this.floorHipsY)) {
-      const rise = hips.p.y - this.floorHipsY;
+      hips.body.translation(_v);
+      const rise = _v.y - this.floorHipsY;
       if (rise > cl.hipLiftSoft) {
         hipScale = 1 - smoothstep(cl.hipLiftSoft, cl.hipLiftHard, rise);
       }
@@ -817,6 +903,8 @@ export class SeizeState {
 
     const bones = rag.source.rig.bones;
     const wave = this.clonicWave * dt;
+    const maxStepDw = Math.min(60 * dt, 2.2);
+    const maxRelW = 10;
 
     for (let i = 0; i < rag.parts.length; i++) {
       const c = rag.parts[i]!;
@@ -824,6 +912,8 @@ export class SeizeState {
       const m = c.muscle;
       if (!p || !m || m.broken || c.fixed || m.role === null) continue;
       if (this.legsParalysed && m.role === 'leg') continue;
+      const free = 1 - m.firm;
+      if (free <= 0.01) continue;
 
       const name = bones[c.bone]!.name;
       let mult = 0;
@@ -838,7 +928,7 @@ export class SeizeState {
 
       const limbSign = ((c.bone & 1) === 0 ? 1 : -1) * this.burstFlip;
       const osc = Math.sin(this.clonicPhase * 1.15 + c.bone * 2.1 + this.jitterSeed);
-      const impulse = mult * groundClamp * wave * (0.55 + 0.45 * osc) * limbSign * m.load;
+      let impulse = mult * groundClamp * free * wave * (0.55 + 0.45 * osc) * limbSign * m.load;
       if (Math.abs(impulse) < 1e-6) continue;
 
       if (c.hinge) {
@@ -847,6 +937,18 @@ export class SeizeState {
         const side = name.endsWith('R') ? -1 : 1;
         _axis.set(1, side * 0.25 * osc, side * 0.3).normalize().applyQuaternion(p.q);
       }
+
+      // Cap torque pulse by effective joint inertia and relative angular speed so light limbs never buzz/explode.
+      const invI = partInvInertia(c, _axis) + partInvInertia(p, _axis);
+      if (invI > 1e-5) {
+        const relW = (c.w.x - p.w.x) * _axis.x + (c.w.y - p.w.y) * _axis.y + (c.w.z - p.w.z) * _axis.z;
+        const headroom = impulse > 0 ? Math.max(0, maxRelW - relW) : Math.max(0, maxRelW + relW);
+        const capDw = Math.min(maxStepDw, headroom);
+        const maxImpulse = capDw / invI;
+        if (Math.abs(impulse) > maxImpulse) impulse = Math.sign(impulse) * maxImpulse;
+      }
+      if (Math.abs(impulse) < 1e-6) continue;
+
       c.tau.addScaledVector(_axis, impulse);
       p.tau.addScaledVector(_axis, -impulse);
     }
@@ -859,10 +961,21 @@ export class SeizeState {
     out: THREE.Quaternion,
     tremor: number,
     prone = 0,
+    clonicJerk = 0,
   ): boolean {
     const tr = SeizeTuning.tremor;
+    const cl = SeizeTuning.clonic;
     const poses = SeizeTuning.poses;
     const useProne = prone > 0.01;
+    // Joint cone ceilings (chest cone 0.7 -> 0.68, head cone 0.9 -> 0.85) so tremor/jerks stay inside rig limits.
+    const spineMax = 0.68;
+    const headMax = 0.85;
+    const armOff = tremor * tr.armAmp + clonicJerk * cl.shoulderJerk * 0.45;
+    const elbowOff = tremor * tr.elbowAmp + clonicJerk * cl.elbowJerk * 0.55;
+    const legOff = tremor * tr.legAmp + clonicJerk * cl.hipJerk * 0.45;
+    const kneeOff = tremor * tr.legAmp + clonicJerk * cl.kneeJerk * 0.55;
+    const spineOff = tremor * tr.spineAmp + clonicJerk * cl.spineJerk * 0.4;
+    const headOff = tremor * tr.headAmp + clonicJerk * cl.headJerk * 0.45;
 
     if (this.poseId === 'fencing') {
       const f = poses.fencing;
@@ -872,33 +985,33 @@ export class SeizeState {
         const sx = useProne ? lerp(s[0], isExt ? 0.68 : 0.46, prone) : s[0];
         const sy = useProne ? lerp(s[1], isExt ? 0.25 : -0.22, prone) : s[1];
         const sz = useProne ? lerp(s[2], isExt ? 1.18 : 0.96, prone) : s[2];
-        setRotVec(sx + tremor * tr.armAmp, side * sy, side * (sz + tremor * tr.armAmp * 0.6), out);
+        setRotVec(sx + armOff, side * sy, side * (sz + armOff * 0.6), out);
         return true;
       }
       if (name.startsWith('foreArm')) {
-        const bend = (isExt ? f.extElbow : f.flexElbow) + tremor * tr.elbowAmp;
+        const bend = (isExt ? f.extElbow : f.flexElbow) + elbowOff;
         out.setFromAxisAngle(m.hingeAxis, clamp(-bend, m.lo, m.hi));
         return true;
       }
       if (name.startsWith('thigh')) {
         const h = isExt ? f.extHip : f.flexHip;
         const hx = useProne && !isExt ? lerp(h[0], 0.3, prone) : h[0];
-        setRotVec(hx + tremor * tr.legAmp, side * h[1], side * h[2], out);
+        setRotVec(hx + legOff, side * h[1], side * h[2], out);
         return true;
       }
       if (name.startsWith('shin')) {
-        const bend = (isExt ? f.extKnee : f.flexKnee) + tremor * tr.legAmp;
+        const bend = (isExt ? f.extKnee : f.flexKnee) + kneeOff;
         out.setFromAxisAngle(m.hingeAxis, clamp(bend, m.lo, m.hi));
         return true;
       }
       if (name === 'chest' || name === 'spine') {
-        const sx = useProne ? lerp(f.spine[0], -0.68, prone) : f.spine[0];
-        setRotVec(sx + tremor * tr.spineAmp, this.side * f.spine[1], this.side * f.spine[2], out);
+        const sx = useProne ? lerp(f.spine[0], -0.64, prone) : f.spine[0];
+        setRotVec(sx + spineOff, this.side * f.spine[1], this.side * f.spine[2], out, spineMax);
         return true;
       }
       if (name === 'head') {
-        const hx = useProne ? lerp(f.head[0], -0.82, prone) : f.head[0];
-        setRotVec(hx + tremor * tr.headAmp, this.side * f.head[1] + tremor * tr.headAmp * 0.7, this.side * f.head[2], out);
+        const hx = useProne ? lerp(f.head[0], -0.80, prone) : f.head[0];
+        setRotVec(hx + headOff, this.side * f.head[1] + headOff * 0.7, this.side * f.head[2], out, headMax);
         return true;
       }
       return false;
@@ -910,21 +1023,21 @@ export class SeizeState {
         const sx = useProne ? lerp(sp.shoulder[0], 0.56, prone) : sp.shoulder[0];
         const sy = useProne ? lerp(sp.shoulder[1], 0.22, prone) : sp.shoulder[1];
         const sz = useProne ? lerp(sp.shoulder[2], 1.12, prone) : sp.shoulder[2];
-        setRotVec(sx + tremor * tr.armAmp, side * sy, side * (sz + tremor * tr.armAmp * 0.6), out);
+        setRotVec(sx + armOff, side * sy, side * (sz + armOff * 0.6), out);
         return true;
       }
       if (name.startsWith('foreArm')) {
-        out.setFromAxisAngle(m.hingeAxis, clamp(-(sp.elbow + tremor * tr.elbowAmp), m.lo, m.hi));
+        out.setFromAxisAngle(m.hingeAxis, clamp(-(sp.elbow + elbowOff), m.lo, m.hi));
         return true;
       }
       if (name === 'chest' || name === 'spine') {
-        const sx = useProne ? lerp(sp.spine[0], -0.7, prone) : sp.spine[0];
-        setRotVec(sx + tremor * tr.spineAmp, this.side * sp.spine[1], this.side * sp.spine[2], out);
+        const sx = useProne ? lerp(sp.spine[0], -0.64, prone) : sp.spine[0];
+        setRotVec(sx + spineOff, this.side * sp.spine[1], this.side * sp.spine[2], out, spineMax);
         return true;
       }
       if (name === 'head') {
-        const hx = useProne ? lerp(sp.head[0], -0.84, prone) : sp.head[0];
-        setRotVec(hx + tremor * tr.headAmp, this.side * sp.head[1] + tremor * tr.headAmp * 0.5, this.side * sp.head[2], out);
+        const hx = useProne ? lerp(sp.head[0], -0.80, prone) : sp.head[0];
+        setRotVec(hx + headOff, this.side * sp.head[1] + headOff * 0.5, this.side * sp.head[2], out, headMax);
         return true;
       }
       return false;
@@ -941,42 +1054,45 @@ export class SeizeState {
       const sx = useProne ? lerp(p.shoulder[0], isStraight ? 0.68 : 0.48, prone) : p.shoulder[0];
       const sy = useProne ? lerp(p.shoulder[1], isStraight ? 0.35 : -0.22, prone) : p.shoulder[1];
       const sz = useProne ? lerp(p.shoulder[2], isStraight ? 1.18 : 0.98, prone) : p.shoulder[2];
-      setRotVec(sx + tremor * tr.armAmp, side * sy, side * (sz + tremor * tr.armAmp * 0.5), out);
+      setRotVec(sx + armOff, side * sy, side * (sz + armOff * 0.5), out);
       return true;
     }
     if (name.startsWith('foreArm')) {
-      out.setFromAxisAngle(m.hingeAxis, clamp(-(p.elbow + tremor * tr.elbowAmp), m.lo, m.hi));
+      out.setFromAxisAngle(m.hingeAxis, clamp(-(p.elbow + elbowOff), m.lo, m.hi));
       return true;
     }
     if (name.startsWith('thigh')) {
       const hx = useProne && p.hip[0] < 0 ? lerp(p.hip[0], 0.32, prone) : p.hip[0];
-      setRotVec(hx + tremor * tr.legAmp, side * p.hip[1], side * p.hip[2], out);
+      setRotVec(hx + legOff, side * p.hip[1], side * p.hip[2], out);
       return true;
     }
     if (name.startsWith('shin')) {
-      out.setFromAxisAngle(m.hingeAxis, clamp(p.knee + tremor * tr.legAmp, m.lo, m.hi));
+      out.setFromAxisAngle(m.hingeAxis, clamp(p.knee + kneeOff, m.lo, m.hi));
       return true;
     }
     if (name === 'chest' || name === 'spine') {
-      const sx = useProne ? lerp(p.spine[0], -0.68, prone) : p.spine[0];
-      setRotVec(sx + tremor * tr.spineAmp, this.side * p.spine[1], this.side * p.spine[2] + tremor * tr.spineAmp * 0.4, out);
+      const sx = useProne ? lerp(p.spine[0], -0.64, prone) : p.spine[0];
+      setRotVec(sx + spineOff, this.side * p.spine[1], this.side * p.spine[2] + spineOff * 0.4, out, spineMax);
       return true;
     }
     if (name === 'head') {
-      const hx = useProne ? lerp(p.head[0], -0.82, prone) : p.head[0];
-      setRotVec(hx + tremor * tr.headAmp, this.side * p.head[1] + tremor * tr.headAmp * 0.8, this.side * p.head[2], out);
+      const hx = useProne ? lerp(p.head[0], -0.80, prone) : p.head[0];
+      setRotVec(hx + headOff, this.side * p.head[1] + headOff * 0.8, this.side * p.head[2], out, headMax);
       return true;
     }
     return false;
   }
 
   /** Direct local rotation on merged `handL/R` and `footL/R` bones (zero Rapier cost, huge close-up readability). */
-  private applyMergedBones(rag: Rag, dt: number, poseShare: number, tremorScale: number, rateRad: number): void {
+  private applyMergedBones(rag: Rag, dt: number, poseShare: number, tremorScale: number, rateRad: number, isClonic: boolean): void {
     const bones = rag.source.rig.bones;
     const src = rag.source.bones;
     const tr = SeizeTuning.tremor;
+    const cl = SeizeTuning.clonic;
     const poses = SeizeTuning.poses;
     const k = 1 - Math.exp(-18 * dt);
+    const wristAmp = isClonic ? cl.wristJerk * 0.5 : tr.wristAmp;
+    const ankleAmp = isClonic ? cl.ankleJerk * 0.5 : tr.ankleAmp;
 
     for (let i = 0; i < bones.length; i++) {
       const def = bones[i]!;
@@ -1005,7 +1121,7 @@ export class SeizeState {
           wy = side * w[1] * poseShare;
           wz = side * w[2] * poseShare;
         }
-        const j = osc * tr.wristAmp * tremorScale;
+        const j = osc * wristAmp * tremorScale;
         setRotVec(wx + j * 0.7, wy, wz - side * Math.abs(j), _qCr);
         bone.quaternion.slerp(_qCr, k);
       } else {
@@ -1018,7 +1134,7 @@ export class SeizeState {
             : poses.shock.ankle
           ) * poseShare;
         }
-        const j = osc * tr.ankleAmp * tremorScale;
+        const j = osc * ankleAmp * tremorScale;
         setRotVec(ax + j, 0, side * j * 0.35, _qCr);
         bone.quaternion.slerp(_qCr, k);
       }

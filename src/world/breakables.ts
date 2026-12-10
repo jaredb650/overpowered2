@@ -288,6 +288,7 @@ const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _h = new THREE.Vector3();
 const _hide = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -523,6 +524,41 @@ export class Breakables {
 
   isProp(collider: RAPIER.Collider | null): boolean {
     return !!collider && this.byCollider.has(collider.handle);
+  }
+
+  /** True when `collider` belongs to an intact glass breakable (window pane, skylight, glass partition). */
+  isGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    const p = this.byCollider.get(collider.handle);
+    return !!p && p.alive && p.def.surface === 'glass';
+  }
+
+  /** Shatters every intact glass pane whose oriented box comes within `radius` of `center`. */
+  shatterGlassInRadius(center: THREE.Vector3, radius: number, source: string): number {
+    if (radius <= 0) return 0;
+    const r2 = radius * radius;
+    let broken = 0;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i]!;
+      if (!p.alive || p.def.surface !== 'glass') continue;
+      const hx = p.def.half[0] * p.s.x;
+      const hy = p.def.half[1] * p.s.y;
+      const hz = p.def.half[2];
+      // Transform `center - p.p` into the pane's local frame (p.q^-1) and measure exact distance to the pane OBB.
+      _v.subVectors(center, p.p);
+      _w.set(0, p.def.cy * p.s.y, 0).applyQuaternion(p.q);
+      _v.sub(_w);
+      _v.applyQuaternion(_qInv.copy(p.q).invert());
+      const dx = Math.max(0, Math.abs(_v.x) - hx);
+      const dy = Math.max(0, Math.abs(_v.y) - hy);
+      const dz = Math.max(0, Math.abs(_v.z) - hz);
+      if (dx * dx + dy * dy + dz * dz <= r2) {
+        if (this.net?.guest) this.net.hit('b', i, p.hp + 10, source);
+        this.hurt(p, p.hp + 10, source);
+        broken++;
+      }
+    }
+    return broken;
   }
 
   /** A round, a blade or a flame on one prop. True if it was one. */

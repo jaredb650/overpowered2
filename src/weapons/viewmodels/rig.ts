@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
+import { enqueueIdle } from '../../core/idleBudget';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
 import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
@@ -16,7 +17,7 @@ import { Kit } from './kit/kit';
 import { VmMaterials } from './kit/materials';
 import { BloodCoat, clearByte, closeness, killBlood, reachByte, VmBloodTuning } from './blood';
 import type { Model } from './kit/model';
-import { buildDefs, buildOffhand, type OffhandSet } from './models';
+import { buildDef, buildOffhand, VIEW_DEF_IDS, type OffhandSet } from './models';
 import { LamBeams, ROCKET_LAM_RANGE, type LaserCast } from './lam';
 import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
@@ -122,29 +123,46 @@ function bakeReach(def: ViewDef, hard: THREE.Material): void {
   const at: Float32Array[] = [];
   for (const mesh of meshes) {
     const pos = mesh.geometry.getAttribute('position');
+    const arr = pos.array as ArrayLike<number>;
+    const count = pos.count;
     _bm.multiplyMatrices(_bi, mesh.matrixWorld);
-    const p = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      _be.fromBufferAttribute(pos, i).applyMatrix4(_bm);
-      p[i * 3] = _be.x; p[i * 3 + 1] = _be.y; p[i * 3 + 2] = _be.z;
-      if (_be.z > back) back = _be.z;
-      if (_be.z < front) front = _be.z;
+    const e = _bm.elements;
+    const m0 = e[0]!, m1 = e[1]!, m2 = e[2]!;
+    const m4 = e[4]!, m5 = e[5]!, m6 = e[6]!;
+    const m8 = e[8]!, m9 = e[9]!, m10 = e[10]!;
+    const m12 = e[12]!, m13 = e[13]!, m14 = e[14]!;
+    const p = new Float32Array(count * 3);
+    for (let i = 0, k = 0; i < count; i++, k += 3) {
+      const vx = arr[k]!, vy = arr[k + 1]!, vz = arr[k + 2]!;
+      const x = m0 * vx + m4 * vy + m8 * vz + m12;
+      const y = m1 * vx + m5 * vy + m9 * vz + m13;
+      const z = m2 * vx + m6 * vy + m10 * vz + m14;
+      p[k] = x; p[k + 1] = y; p[k + 2] = z;
+      if (z > back) back = z;
+      if (z < front) front = z;
     }
     at.push(p);
   }
-  meshes.forEach((mesh, k) => {
+  const sightCount = sights.length;
+  for (let k = 0; k < meshes.length; k++) {
+    const mesh = meshes[k]!;
     const p = at[k]!;
     const n = p.length / 3;
     const reach = new Uint8Array(n * 2);
-    for (let i = 0; i < n; i++) {
-      const x = p[i * 3]!, y = p[i * 3 + 1]!, z = p[i * 3 + 2]!;
-      let near = Infinity;
-      for (const s of sights) near = Math.min(near, Math.hypot(x - s[0], y - s[1], z - s[2]));
-      reach[i * 2] = reachByte(z, back, front);
-      reach[i * 2 + 1] = clearByte(near);
+    for (let i = 0, j = 0, r = 0; i < n; i++, j += 3, r += 2) {
+      const x = p[j]!, y = p[j + 1]!, z = p[j + 2]!;
+      let near2 = Infinity;
+      for (let si = 0; si < sightCount; si++) {
+        const s = sights[si]!;
+        const dx = x - s[0], dy = y - s[1], dz = z - s[2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < near2) near2 = d2;
+      }
+      reach[r] = reachByte(z, back, front);
+      reach[r + 1] = clearByte(Math.sqrt(near2));
     }
     mesh.geometry.setAttribute('aBlood', new THREE.BufferAttribute(reach, 2, true));
-  });
+  }
 }
 const _mInv = new THREE.Matrix4();
 const _mHand = new THREE.Matrix4();
@@ -171,8 +189,11 @@ const LEFT_GRIP: Partial<Record<string, readonly [number, number, number]>> = {}
 /** Soft limit: linear near zero, flattening toward `limit`. */
 const soft = (v: number, limit: number) => limit * Math.tanh(v / limit);
 
+const VIEW_DEF_ID_SET = new Set<string>(VIEW_DEF_IDS);
+
 export class Rig implements ViewmodelRig {
   private ctx!: Ctx;
+  private kit!: Kit;
   readonly root = new THREE.Group();
   /** Main gun pivot. */
   private readonly gun = new THREE.Group();
@@ -182,7 +203,11 @@ export class Rig implements ViewmodelRig {
   private armL!: Arm;
   /** Written by `resolveHand`. */
   private held = 0;
+  private readonly defCache: Record<string, ViewDef> = {};
+  private readonly readyDefs = new Set<string>();
   private defs: Record<string, ViewDef> = {};
+  private idleWarmStarted = false;
+  private idleWarmCursor = 0;
   private def: ViewDef | null = null;
   /**
    * A blade's drag after a contact (`contact`): the move's own clock runs on (`swingClock`, what ends it), and `a.swingP`
@@ -343,16 +368,29 @@ export class Rig implements ViewmodelRig {
     const { render } = ctx;
     this.mats = new VmMaterials(render.materials);
     const kit = new Kit(this.mats);
+    this.kit = kit;
     this.root.name = 'viewmodels';
     this.root.add(this.gun, this.gunL);
 
-    const defs = buildDefs(kit);
-    this.defs = defs;
-    for (const def of Object.values(defs)) {
-      def.model.root.visible = false;
-      (def.id.endsWith('Left') ? this.gunL : this.gun).add(def.model.root);
-      bakeReach(def, this.mats.hard);
-    }
+    this.defs = new Proxy(this.defCache, {
+      get: (target, prop, receiver) => {
+        if (typeof prop === 'string' && VIEW_DEF_ID_SET.has(prop)) {
+          return this.ensureDef(prop);
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+      has: (target, prop) => (typeof prop === 'string' && VIEW_DEF_ID_SET.has(prop)) || Reflect.has(target, prop),
+      ownKeys: () => [...VIEW_DEF_IDS],
+      getOwnPropertyDescriptor: (target, prop) => {
+        if (typeof prop === 'string' && VIEW_DEF_ID_SET.has(prop)) {
+          return { enumerable: true, configurable: true, writable: true, value: target[prop] ?? this.ensureDef(prop) };
+        }
+        return Reflect.getOwnPropertyDescriptor(target, prop);
+      },
+    });
+    // Eagerly build only the starter weapon at boot so its meshes & materials are compiled immediately.
+    // Remaining weapons build on first access or trickle in during browser idle time once boot finishes.
+    this.ensureDef('smg');
 
     this.armR = new Arm(kit, 1);
     this.armL = new Arm(kit, -1);
@@ -392,7 +430,16 @@ export class Rig implements ViewmodelRig {
       on('player:jumped', e => this.onJump(e.double)),
       on('player:landed', e => this.onLand(e.impact)),
       on('player:dashed', () => this.onDash()),
-      on('player:slam', e => this.onLand(Math.min(e.impact, 40) + 14)),
+      on('player:slam', e => {
+        this.onLand(Math.min(e.impact, 40) + 14);
+        const id = this.def?.id;
+        if (id === 'sword' || id === 'greatsword') {
+          const big = e.big === true;
+          const seconds = id === 'greatsword' ? (big ? 0.72 : 0.54) : (big ? 0.60 : 0.44);
+          const impact = id === 'greatsword' ? 0.16 : 0.14;
+          this.swing('groundSlam', seconds, impact);
+        }
+      }),
       on('perk:start', e => this.onPerk(e.id, true)),
       on('perk:end', e => this.onPerk(e.id, false)),
       on('player:damaged', e => this.onHurt(e.amount)),
@@ -403,8 +450,44 @@ export class Rig implements ViewmodelRig {
       on('enemy:killed', e => this.onKill(e)),
       on('enemy:hit', e => this.onStrike(e.enemy, e.damage, e.result.dealt)),
       on('run:start', () => this.cleanBlood()),
+      on('game:state', e => {
+        if (e.to !== 'boot') this.startIdleWarm();
+      }),
     );
     this.reset();
+  }
+
+  private ensureDef(id: string): ViewDef | undefined {
+    const existing = this.defCache[id];
+    if (existing && this.readyDefs.has(id)) return existing;
+    const def = buildDef(this.kit, id, this.defCache);
+    if (!def) return undefined;
+    // Finalize every newly populated entry (e.g. smgDefs creates both smg and smgLeft together).
+    for (const key of Object.keys(this.defCache)) {
+      if (this.readyDefs.has(key)) continue;
+      const entry = this.defCache[key]!;
+      entry.model.root.visible = false;
+      (entry.id.endsWith('Left') ? this.gunL : this.gun).add(entry.model.root);
+      bakeReach(entry, this.mats.hard);
+      this.readyDefs.add(key);
+    }
+    return def;
+  }
+
+  private startIdleWarm(): void {
+    if (this.idleWarmStarted) return;
+    this.idleWarmStarted = true;
+    const step = () => {
+      while (this.idleWarmCursor < VIEW_DEF_IDS.length) {
+        const id = VIEW_DEF_IDS[this.idleWarmCursor++]!;
+        if (!this.readyDefs.has(id)) {
+          this.ensureDef(id);
+          break;
+        }
+      }
+      if (this.idleWarmCursor < VIEW_DEF_IDS.length) enqueueIdle(step);
+    };
+    enqueueIdle(step);
   }
 
   private anchor(name: string, pos: readonly [number, number, number], rot: readonly [number, number, number]): void {
@@ -652,8 +735,10 @@ export class Rig implements ViewmodelRig {
    */
   contact(kind: BladeContact): void {
     const a = this.a;
-    a.contact = 0;
+    const already = a.contact >= 0;
+    if (!already) a.contact = 0;
     a.contactKind = kind;
+    if (already) return;
     const drag = this.def?.drag?.[kind];
     if (!drag || !a.swing || a.swing === 'windup' || a.swing === 'load' || this.swingClock >= 1) return;
     this.dragShare = clamp(drag[0]);

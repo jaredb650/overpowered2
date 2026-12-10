@@ -9,8 +9,8 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
-import { curve, poly, rect, type P2, type V2 } from '../kit/shapes';
-import { hexX, knurl, screwX, serrations } from '../kit/details';
+import { circle, curve, poly, rect, slot, type P2, type V2 } from '../kit/shapes';
+import { hexX, knurl, screwX, screwY, serrations } from '../kit/details';
 import { damp } from '../../../core/math';
 import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
 import { fill, pullTrigger } from './common';
@@ -42,8 +42,18 @@ const RAIL_FRONT_L = -0.46;
 const GAS_L = -0.495;
 const HIDER_L = -0.63;
 const MUZZLE_L = -0.69;
-/** The irons' line, front post to rear aperture: level. */
+/** Perforated Heat Shield handguard front caps (short carbine, regular mid-length, long rifle) and mid-length gas block position. */
+const HS_FRONT_S = -0.332;
+const HS_FRONT_R = -0.392;
+const GAS_M = -0.412;
+const HS_FRONT_L = -0.475;
+/** The flip-up irons' line, front post to rear aperture: level. */
 const IRONS = 0.106;
+/** Classic detachable carry handle + A2 front sight post sight line, rear aperture Z, and top-mounted optic lift. */
+const CARRY_SIGHT_Y = 0.125;
+const CARRY_REAR_Z = 0.07;
+const CARRY_OPTIC_DY = 0.048;
+const CARRY_OPTIC_DZ = -0.025;
 /** Where an optic clamps on the rail, over the port. */
 const OPTIC_AT = [0, RAIL, -0.01] as const;
 /** The launcher hangs under the handguard: its bore and muzzle. */
@@ -63,13 +73,13 @@ function upper(m: Mesher): void {
   m.at([-0.0158, 0.048, -0.02], [0, -Math.PI / 2, 0], () => m.decal('gimlet', 0.064, 0.0128, 0xb9bec4));
   m.at([-0.0158, 0.037, -0.09], [0, -Math.PI / 2, 0], () => m.decal('cal556', 0.044, 0.0068, 0x9aa0a6));
 
-  // The rail, the length of the gun, with its cross slots.
+  // Upper receiver Picatinny rail (from back of upper to barrel nut; forward handguard rail lives in `stdHandguard` so Heat Shield swaps cleanly).
   m.use(F.anodized);
-  const mid = (RAIL_BACK + RAIL_FRONT) / 2;
-  const half = (RAIL_BACK - RAIL_FRONT) / 2;
+  const mid = (RAIL_BACK + GUARD_REAR) / 2;
+  const half = (RAIL_BACK - GUARD_REAR) / 2;
   m.at([0, RAIL - 0.008, mid], null, () => m.top(rect(-0.0105, -half, 0.0105, half, 0.0015), 0.008, { bevel: 0.0012 }));
   m.use(F.black);
-  for (let z = RAIL_BACK - 0.008; z > RAIL_FRONT + 0.004; z -= 0.01) m.at([0, RAIL + 0.0001, z], null, () => m.box(0.021, 0.0012, 0.0042, 0));
+  for (let z = RAIL_BACK - 0.008; z > GUARD_REAR + 0.004; z -= 0.01) m.at([0, RAIL + 0.0001, z], null, () => m.box(0.021, 0.0012, 0.0042, 0));
 }
 
 function lower(m: Mesher): void {
@@ -117,74 +127,414 @@ function furniture(m: Mesher): void {
   m.use(F.anodizedGrey);
   m.at([0, BORE, GUARD_REAR + 0.003], null, () => m.cyl(0.021, 0.006, 24));
 
-  // The stock on its buffer tube: a polymer shell with a cheek riser and a rubber butt.
-  m.use(F.anodized);
-  m.at([0, 0.048, 0.2], null, () => m.cyl(0.0142, 0.2, 20));
-  m.use(F.polymer);
-  // Low at the front, where an eye behind a red dot looks over it.
-  m.side(poly([[0.21, 0.062], [0.21, 0.026], [0.33, -0.002, 0.008], [0.352, -0.004, 0.006], [0.352, 0.074, 0.008], [0.27, 0.066, 0.02]], 0.004), 0.042, { bevel: 0.006, smooth: 50 });
-  m.use(F.polymerGrey);
-  m.at([0, 0.016, 0.27], null, () => m.box(0.012, 0.012, 0.03, 0.002, 0.003));
-  m.use(F.rubber);
-  m.at([0, 0.035, 0.358], null, () => m.box(0.042, 0.082, 0.012, 0.004, 0.006));
+  // The stock on its buffer tube: a polymer shell with a cheek riser and a rubber butt. Hidden when `gimletStock` fits `stockPoly`.
+  m.part('stockStd', [0, 0, 0], () => {
+    m.use(F.anodized);
+    m.at([0, 0.048, 0.2], null, () => m.cyl(0.0142, 0.2, 20));
+    m.use(F.polymer);
+    // Low at the front, where an eye behind a red dot looks over it.
+    m.side(poly([[0.21, 0.062], [0.21, 0.026], [0.33, -0.002, 0.008], [0.352, -0.004, 0.006], [0.352, 0.074, 0.008], [0.27, 0.066, 0.02]], 0.004), 0.042, { bevel: 0.006, smooth: 50 });
+    m.use(F.polymerGrey);
+    m.at([0, 0.016, 0.27], null, () => m.box(0.012, 0.012, 0.03, 0.002, 0.003));
+    m.use(F.rubber);
+    m.at([0, 0.035, 0.358], null, () => m.box(0.042, 0.082, 0.012, 0.004, 0.006));
+  });
+}
+
+/** Smooth molded black M16 polymer with no metallic edge-chipping. */
+const STOCK_POLY: Finish = { color: 0x222428, rough: 0.54, metal: 0.02, wear: 0 };
+/** Composite nylon/fiberglass finish for the perforated Heat Shield shroud. */
+const SHROUD_POLY: Finish = { color: 0x24262a, rough: 0.56, metal: 0.02, wear: 0.05 };
+/** Matte dark-anodized forged aluminum for the Carry Handle and its rear sight housing. */
+const CARRY_MATTE: Finish = { color: 0x2b2e34, rough: 0.48, metal: 0.28, wear: 0.32 };
+
+/**
+ * Plain fixed M16 polymer rifle stock (`gimletStock`): clean smooth triangular cheek-weld wedge from the back of the lower
+ * receiver to a ribbed buttplate with a parting seam, a lower toe sling swivel loop, and a front-left circular QD boss.
+ */
+function polymerStock(m: Mesher): void {
+  m.part('stockPoly', [0, 0, 0], () => {
+    // Receiver junction collar fairing the lower receiver cleanly into the fixed stock neck.
+    m.use(F.anodized);
+    m.at([0, 0.044, 0.103], null, () => m.box(0.031, 0.042, 0.01, 0.002));
+    // Smooth classic M16A2 fixed triangular polymer body (comb stays well below all ADS sight lines).
+    m.use(STOCK_POLY);
+    const body = poly([
+      [0.102, 0.063, 0.004],
+      [0.102, 0.024, 0.005],
+      [0.145, 0.02, 0.014],
+      [0.356, -0.03, 0.005],
+      [0.356, 0.072, 0.006],
+    ], 0.004);
+    m.side(body, 0.038, { bevel: 0.0062, smooth: 55 });
+    // Subtle dark parting line between polymer body and buttplate.
+    m.use(F.black);
+    m.side(poly([[0.3555, 0.0725], [0.3555, -0.0305], [0.3585, -0.0305], [0.3585, 0.0725]], 0.001), 0.041, { bevel: 0.0005 });
+    // Slightly angled, ribbed black rubber/polymer buttplate with rear traction serrations and trapdoor recess.
+    m.use(F.rubber);
+    const plate = poly([
+      [0.358, 0.072, 0.004],
+      [0.358, -0.03, 0.004],
+      [0.37, -0.027, 0.005],
+      [0.372, 0.021, 0.012],
+      [0.369, 0.069, 0.005],
+    ], 0.003);
+    m.side(plate, 0.039, { bevel: 0.0045, smooth: 45 });
+    m.use(F.polymerGrey);
+    for (let i = 0; i < 9; i++) {
+      m.at([0, -0.02 + i * 0.0102, 0.3715], null, () => m.box(0.028, 0.0018, 0.0018, 0.0004));
+    }
+    // Upper buttplate screw head and lower toe sling swivel loop (classic M16 recessed steel D-ring).
+    m.use(F.steelDark);
+    m.at([0, 0.061, 0.371], null, () => m.cyl(0.0026, 0.0015, 10));
+    m.use(F.black);
+    m.at([0, -0.025, 0.335], null, () => m.box(0.012, 0.008, 0.016, 0.001));
+    m.use(F.steelDark);
+    m.at([0, -0.032, 0.335], [0.22, 0, 0], () => {
+      m.box(0.007, 0.012, 0.008, 0.0014);
+      const swOut = rect(-0.0105, -0.013, 0.0105, -0.002, 0.003);
+      const swIn = rect(-0.0068, -0.01, 0.0068, -0.005, 0.0016);
+      m.at([0, 0, 0], null, () => m.front(swOut, 0.0034, { bevel: 0.0007, holes: [swIn] }));
+    });
+    // Front-left circular reinforcement / QD sling boss near the receiver neck.
+    m.use(F.steelDark);
+    m.at([-0.0202, 0.039, 0.132], [0, Math.PI / 2, 0], () => m.cyl(0.0072, 0.0038, 16));
+    m.use(F.black);
+    m.at([-0.0218, 0.039, 0.132], [0, Math.PI / 2, 0], () => m.cyl(0.0042, 0.0016, 14));
+  });
 }
 
 /** Burnt-orange hard anodizing on the handguard's armour, against the black gun. */
 const ACCENT: Finish = { color: 0xc4561c, rough: 0.38, metal: 0.5, wear: 0.6 };
 
+/** Low-profile gas block on the barrel at `gasZ`, with its gas tube running back to the upper receiver. */
+function gasBlockAt(m: Mesher, gasZ: number, name: string, heavy = false): void {
+  m.part(name, [0, 0, 0], () => {
+    const hw = heavy ? 0.0124 : 0.0118;
+    const sw = heavy ? 0.0134 : 0.0128;
+    const len = heavy ? 0.018 : 0.016;
+    m.use(F.barrelBlack);
+    m.at([0, 0, gasZ], null, () => m.front(poly([[-hw, BORE - 0.0128], [hw, BORE - 0.0128], [sw, BORE + 0.006], [0.0074, 0.067], [-0.0074, 0.067], [-sw, BORE + 0.006]], 0.002), len, { bevel: 0.0014 }));
+    m.mirror(() => m.at([sw, BORE - 0.004, gasZ], [0, Math.PI / 2, 0], () => m.cyl(0.0022, 0.0016, 10)));
+    m.use(heavy ? F.steel : F.steelDark);
+    m.at([0, 0.0615, (gasZ + GUARD_REAR) / 2], null, () => m.cyl(0.0024, GUARD_REAR - gasZ, 10));
+  });
+}
+
+/**
+ * Classic A2 triangular front sight base (`gimletCarry`): twin forged barrel rings with taper pins, bayonet lug (clear of the
+ * M203 launcher tube at y = 0.0185), A-frame tower with triangular cut-out window, protective ears, and centered front sight
+ * post leveled at `CARRY_SIGHT_Y`. Built at each fore-end's gas block Z so every barrel and Heat Shield lines up flush.
+ */
+function frontSightPost(m: Mesher, gasZ: number, name: string): void {
+  m.part(name, [0, 0, 0], () => {
+    m.use(F.barrelBlack);
+    // Front and rear barrel-clamping collars and lower pin bridge.
+    for (const dz of [0.0135, -0.0135]) {
+      m.at([0, BORE, gasZ + dz], null, () => m.cyl(0.0132, 0.0095, 18));
+    }
+    m.at([0, 0.0335, gasZ], null, () => m.box(0.014, 0.011, 0.036, 0.0015));
+    // Bayonet lug under the front collar (bottom y = 0.0225, strictly above M203 launcher tube y = 0.0185) and rear sling ear.
+    m.at([0, 0.0262, gasZ - 0.012], null, () => m.box(0.0082, 0.0072, 0.012, 0.001));
+    m.at([0, 0.0265, gasZ + 0.011], null, () => m.box(0.007, 0.006, 0.009, 0.001));
+    // Steel cross taper pins clamping the FSB to the barrel.
+    m.use(F.steel);
+    for (const dz of [0.012, -0.012]) {
+      m.at([0, 0.0325, gasZ + dz], [0, Math.PI / 2, 0], () => m.cyl(0.0017, 0.016, 8));
+    }
+    // Classic triangular A-frame tower with cut-out lightening window.
+    m.use(F.barrelBlack);
+    const outerA = poly([
+      [gasZ + 0.02, 0.052], [gasZ + 0.0075, 0.114], [gasZ - 0.0075, 0.114], [gasZ - 0.02, 0.052],
+    ], 0.0018);
+    const triHole = poly([
+      [gasZ + 0.0112, 0.062], [gasZ + 0.0032, 0.102], [gasZ - 0.0032, 0.102], [gasZ - 0.0112, 0.062],
+    ], 0.0016);
+    m.side(outerA, 0.0105, { bevel: 0.001, holes: [triHole] });
+    // Upper sight shelf, twin tapered protective ears, and centered front sight post leveled at CARRY_SIGHT_Y.
+    m.at([0, 0.114, gasZ], null, () => m.box(0.018, 0.0046, 0.016, 0.001));
+    const ear = poly([[gasZ + 0.0072, 0.114], [gasZ + 0.0042, 0.1325], [gasZ - 0.0042, 0.1325], [gasZ - 0.0072, 0.114]], 0.0014);
+    m.mirror(() => m.at([0.0075, 0, 0], null, () => m.side(ear, 0.0028, { bevel: 0.0006 })));
+    m.use(F.barrelBlack);
+    m.at([0, 0.117, gasZ], [Math.PI / 2, 0, 0], () => m.cyl(0.0032, 0.0022, 10));
+    m.at([0, 0.1204, gasZ], null, () => m.box(0.002, 0.0092, 0.002, 0.0003));
+    // Machined satin-steel crown on the post tip: crisp in carry-handle irons and properly masked inside the ACOG eyepiece.
+    m.use(F.steel);
+    m.at([0, CARRY_SIGHT_Y - 0.0005, gasZ + 0.0008], null, () => m.box(0.0014, 0.0012, 0.0008, 0));
+    // Stainless gas tube running back into the upper receiver.
+    m.use(F.steel);
+    m.at([0, 0.0615, (gasZ + GUARD_REAR) / 2], null, () => m.cyl(0.0024, GUARD_REAR - gasZ, 10));
+  });
+}
+
+/**
+ * Compact Picatinny rail adapter nested into the Carry Handle's top U-channel, shown only while BOTH Carry Handle and an optic
+ * are fitted so bare carry-handle iron sights keep an unobstructed open channel.
+ */
+function carryOpticRail(m: Mesher, name: string): void {
+  m.part(name, [0, 0, 0], () => {
+    const zBack = 0.024;
+    const zFront = -0.102;
+    const mid = (zBack + zFront) / 2;
+    const half = (zBack - zFront) / 2;
+    // Lower wedge nesting into the carry handle channel + Picatinny top rail deck at local y = CARRY_OPTIC_DY (0.048).
+    m.use(CARRY_MATTE);
+    m.at([0, CARRY_OPTIC_DY - 0.009, mid], null, () => m.box(0.0115, 0.011, half * 1.9, 0.001));
+    m.at([0, CARRY_OPTIC_DY - 0.0065, mid], null, () => m.top(rect(-0.0105, -half, 0.0105, half, 0.0014), 0.0065, { bevel: 0.001 }));
+    m.use(F.black);
+    for (let z = zBack - 0.007; z > zFront + 0.005; z -= 0.01) {
+      m.at([0, CARRY_OPTIC_DY + 0.0001, z], null, () => m.box(0.021, 0.0012, 0.0042, 0));
+    }
+    // Underside knurled thumb screw projecting subtly into the top of the carry handle window.
+    m.use(F.steelDark);
+    m.at([0, 0.0285, mid], [Math.PI / 2, 0, 0], () => m.cyl(0.0026, 0.01, 10));
+    m.at([0, 0.0245, mid], [Math.PI / 2, 0, 0], () => knurl(m, 0.0068, 0.0042, F.steelDark, 16, 0.0004));
+  });
+}
+
+/**
+ * Classic detachable AR-15 / M16A2 Carry Handle (`gimletCarry`): clamps onto the upper receiver rail with twin oversized
+ * knurled left-side thumb nuts, sculpted tapering arch with open finger slot and recessed top U-channel, slanted rear sight
+ * tower with stacked elevation drum, windage knob, rounded protective ears, and peep aperture leveled at `CARRY_SIGHT_Y`.
+ */
+function carryHandle(m: Mesher): void {
+  m.part('carryHandle', [0, RAIL, 0], () => {
+    // Full-length rail clamp base + left clamping bar + twin oversized knurled thumb nuts & right hex cross-bolts.
+    m.use(CARRY_MATTE);
+    m.at([0, 0.0042, -0.022], null, () => m.box(0.0235, 0.0084, 0.234, 0.001));
+    m.use(F.steelDark);
+    m.at([-0.013, 0.0032, -0.036], null, () => m.box(0.0034, 0.0068, 0.194, 0.0007));
+    for (const z of [0.042, -0.114]) {
+      m.use(CARRY_MATTE);
+      m.at([-0.0134, 0.0035, z], null, () => m.box(0.005, 0.0105, 0.024, 0.001));
+      m.at([0.0128, 0.0035, z], null, () => m.box(0.0044, 0.0105, 0.024, 0.001));
+      m.at([-0.0182, 0.004, z], [0, Math.PI / 2, 0], () => knurl(m, 0.0074, 0.0048, CARRY_MATTE, 18, 0.0005));
+      m.use(F.steelDark);
+      m.at([-0.0208, 0.004, z], [0, Math.PI / 2, 0], () => m.cyl(0.0032, 0.0014, 10));
+      hexX(m, 0.0152, 0.004, z, 1, 0.0028);
+    }
+
+    // Twin arch walls forming the classic tapering carry handle with open finger window and top recessed U-channel.
+    m.use(CARRY_MATTE);
+    const archOut = poly([
+      [-0.138, 0.006], [-0.138, 0.024, 0.0045], [-0.126, 0.0355, 0.006],
+      [0.056, 0.0435, 0.002], [0.056, 0.006],
+    ], 0.0016);
+    const archWin = poly([
+      [-0.118, 0.0085, 0.0035], [-0.118, 0.0255, 0.0055],
+      [0.04, 0.0305, 0.0055], [0.04, 0.0085, 0.0035],
+    ], 0.003);
+    m.mirror(() => m.at([0.0082, 0, 0], null, () => m.side(archOut, 0.0052, { bevel: 0.0009, holes: [archWin] })));
+    // Front vertical pillar, rear vertical pillar, and recessed top U-channel floor connecting left and right walls.
+    m.side(poly([[-0.138, 0.006], [-0.138, 0.024, 0.004], [-0.126, 0.033, 0.004], [-0.118, 0.033], [-0.118, 0.006]], 0.0015), 0.016, { bevel: 0.0008 });
+    m.side(poly([[0.04, 0.006], [0.04, 0.038], [0.056, 0.038], [0.056, 0.006]], 0.0015), 0.018, { bevel: 0.0008 });
+    m.side(poly([[-0.124, 0.027], [-0.124, 0.033], [0.056, 0.038], [0.056, 0.031]], 0.001), 0.014, { bevel: 0.0006 });
+
+    // Slanted rear sight tower (z = 0.056..0.096): compact angled buttress, double-disc elevation drum, ears, windage knob, peep.
+    m.side(poly([[0.085, 0.001], [0.096, 0.001], [0.0875, 0.0255, 0.002], [0.082, 0.0255]], 0.0012), 0.0205, { bevel: 0.0008 });
+    m.at([0, 0.029, 0.071], null, () => m.box(0.0225, 0.0096, 0.031, 0.0012));
+    // Stacked circular elevation drum visible inside the open-sided lower rear sight bay.
+    m.at([0, 0.012, 0.072], [Math.PI / 2, 0, 0], () => knurl(m, 0.0102, 0.0052, F.steelDark, 20, 0.0005));
+    m.at([0, 0.0195, 0.072], [Math.PI / 2, 0, 0], () => knurl(m, 0.0098, 0.0048, CARRY_MATTE, 20, 0.0005));
+    m.use(F.anodizedGrey);
+    m.at([0, 0.0158, 0.072], [Math.PI / 2, 0, 0], () => m.cyl(0.009, 0.0022, 18));
+    // Rounded protective rear sight ears flanking the peep aperture.
+    m.use(CARRY_MATTE);
+    const rearEar = poly([
+      [0.085, 0.031], [0.083, 0.048, 0.0045], [0.072, 0.0515, 0.006], [0.058, 0.048, 0.0045], [0.056, 0.031],
+    ], 0.0015);
+    m.mirror(() => m.at([0.0095, 0, 0], null, () => m.side(rearEar, 0.0042, { bevel: 0.0007 })));
+    // Right-side knurled windage drum dial.
+    m.at([0.014, 0.0405, 0.071], [0, Math.PI / 2, 0], () => knurl(m, 0.0068, 0.0052, F.steelDark, 18, 0.0005));
+    m.use(F.steel);
+    m.at([0.017, 0.0405, 0.071], [0, Math.PI / 2, 0], () => m.cyl(0.0022, 0.0012, 10));
+    // Peep aperture sight centered between the rear ears at local y = CARRY_SIGHT_Y - RAIL.
+    const peepY = CARRY_SIGHT_Y - RAIL;
+    m.use(F.barrelBlack);
+    m.at([0, peepY - 0.007, CARRY_REAR_Z], null, () => m.box(0.0076, 0.0056, 0.0036, 0.0006));
+    m.at([0, peepY, CARRY_REAR_Z], null, () => m.pipe(0.0058, 0.0036, 0.0032, 24));
+
+    // Conditional carry-handle top optic rail adapters (each shows only when its optic is fitted alongside Carry Handle).
+    carryOpticRail(m, 'carryMountAcog');
+    carryOpticRail(m, 'carryMountDot');
+    carryOpticRail(m, 'carryMountHolo');
+  });
+}
+
+/**
+ * Perforated M16/M203-style Heat Shield handguard (`gimletHeatShield`), parameterized for Short, Regular, and Long barrels.
+ * Features a conical delta ring, flat roof with twin longitudinal ventilation slot rows and raised forward leaf-sight pad,
+ * matte side cheeks with two staggered rows of circular cooling holes and raised lower side ribs, a front retaining cap
+ * meeting the gas block or A2 front sight post flush, and a slim ribbed under-rail clear of the M203 launcher tube.
+ */
+function heatShield(
+  m: Mesher, frontZ: number, gasZ: number, name: string, gasName: string, fspName: string,
+  upperHoles: number, topSlotPairs: number, heavyGas = false,
+): void {
+  m.part(name, [0, 0, 0], () => {
+    const zStart = GUARD_REAR - 0.012;
+    const zEnd = frontZ + 0.004;
+    const len = zStart - zEnd;
+    const mid = (zStart + zEnd) / 2;
+
+    // Classic AR-15 conical delta ring collar joining the shroud to the upper receiver.
+    m.use(F.anodized);
+    m.at([0, BORE, 0], null, () => {
+      m.lathe([
+        [0.0246, GUARD_REAR + 0.002, 0], [0.0246, GUARD_REAR - 0.005],
+        [0.0226, GUARD_REAR - 0.014], [0.0208, GUARD_REAR - 0.015, 0],
+      ], 24);
+    });
+    m.use(F.anodizedGrey);
+    m.at([0, BORE, GUARD_REAR - 0.001], null, () => m.cyl(0.025, 0.0024, 24));
+
+    // Perforated side cheeks with two staggered rows of circular cooling holes (upper + lower) and rear step-down notch.
+    const holeR = 0.0058;
+    const holes: V2[][] = [];
+    const hStart = zStart - 0.022;
+    const hEnd = zEnd + 0.024;
+    const pitch = upperHoles > 1 ? (hStart - hEnd) / (upperHoles - 1) : 0;
+    for (let i = 0; i < upperHoles; i++) {
+      const z = hStart - i * pitch;
+      holes.push(circle(z, 0.058, holeR, 10));
+      if (i < upperHoles - 1) holes.push(circle(z - pitch * 0.5, 0.0415, holeR, 10));
+    }
+    const cheek = poly([
+      [zStart, 0.0695, 0.0015], [zEnd, 0.0695, 0.0018],
+      [zEnd, 0.0245, 0.0022], [zStart - 0.036, 0.0245, 0.0018],
+      [zStart - 0.034, 0.022, 0.0015], [zStart, 0.022, 0.0015],
+    ], 0.0015);
+    m.use(SHROUD_POLY);
+    m.mirror(() => m.at([0.0228, 0, 0], null, () => m.side(cheek, 0.0032, { bevel: 0.0007, holes })));
+
+    // Raised trapezoidal horizontal side rib / finger shelf along the lower mid-section of each cheek.
+    const ribHalf = Math.min(0.072, len * 0.24);
+    const ribPoly = poly([
+      [mid + ribHalf, 0.0285], [mid - ribHalf, 0.0285],
+      [mid - ribHalf + 0.011, 0.0335], [mid + ribHalf - 0.011, 0.0335],
+    ], 0.0014);
+    m.use(SHROUD_POLY);
+    m.mirror(() => m.at([0.0248, 0, 0], null, () => m.side(ribPoly, 0.0032, { bevel: 0.0008 })));
+
+    // Chamfered upper shoulder bevel strips connecting the vertical cheeks cleanly into the flat roof edges (leaving top slots open).
+    m.use(SHROUD_POLY);
+    const shoulder = poly([
+      [0.0162, 0.0758], [0.0242, 0.0695], [0.0242, 0.0672], [0.0162, 0.0728],
+    ], 0.0008);
+    m.mirror(() => m.at([0, 0, mid], null, () => m.front(shoulder, len, { bevel: 0.0006 })));
+
+    // Flat perforated roof with twin parallel rows of longitudinal ventilation slots.
+    const padLen = 0.044;
+    const padBack = zEnd + padLen;
+    const slotsStart = zStart - 0.012;
+    const slotsEnd = padBack + 0.01;
+    const topHoles: V2[][] = [];
+    const slotSpan = (slotsStart - slotsEnd) / topSlotPairs;
+    const slotHalfLen = Math.max(0.008, slotSpan * 0.34);
+    for (let i = 0; i < topSlotPairs; i++) {
+      const sz = slotsStart - (i + 0.5) * slotSpan;
+      for (const sx of [-0.0082, 0.0082]) {
+        topHoles.push(slot(sx, sz - slotHalfLen, sx, sz + slotHalfLen, 0.0021, 4));
+      }
+    }
+    m.use(SHROUD_POLY);
+    m.at([0, 0.073, 0], null, () => m.top(rect(-0.0175, zEnd, 0.0175, zStart, 0.0016), 0.0034, { bevel: 0.0007, holes: topHoles }));
+
+    // Raised forward leaf-sight mounting pad on top of the shroud with twin short slots and steel screws.
+    const padSlots: V2[][] = [
+      slot(-0.0072, zEnd + 0.008, -0.0072, padBack - 0.008, 0.0017, 4),
+      slot(0.0072, zEnd + 0.008, 0.0072, padBack - 0.008, 0.0017, 4),
+    ];
+    m.use(SHROUD_POLY);
+    m.at([0, 0.0762, 0], null, () => m.top(rect(-0.0155, zEnd + 0.002, 0.0155, padBack, 0.0014), 0.003, { bevel: 0.0006, holes: padSlots }));
+    screwY(m, 0, 0.0793, zEnd + 0.009, 0.0018, F.steel);
+    screwY(m, 0, 0.0793, padBack - 0.007, 0.0018, F.steel);
+
+    // Internal dark-metallic heat liner rails visible subtly through the cooling perforations.
+    m.use(F.anodizedGrey);
+    m.mirror(() => m.at([0.0185, 0.056, mid], null, () => m.box(0.0014, 0.007, len - 0.016, 0.0003)));
+
+    // Slim ribbed lower rail/floor at y = 0.0235 (strictly above M203 clamp y = 0.021 & tube y = 0.0185, fits gripL cleanly).
+    m.use(F.anodized);
+    m.at([0, 0.0235, 0], null, () => m.top(rect(-0.019, zEnd + 0.006, 0.019, zStart - 0.004, 0.0018), 0.0026, { bevel: 0.0006 }));
+    m.use(F.polymerGrey);
+    for (let z = zStart - 0.018; z > zEnd + 0.014; z -= 0.014) {
+      m.at([0, 0.0226, z], null, () => m.box(0.022, 0.0012, 0.005, 0.0003));
+    }
+
+    // Front triangular handguard retaining cap meeting the gas block / A2 front sight base flush.
+    const cap = poly([
+      [-0.018, 0.025], [0.018, 0.025], [0.0238, 0.036], [0.0238, 0.068],
+      [0.016, 0.075], [-0.016, 0.075], [-0.0238, 0.068], [-0.0238, 0.036],
+    ], 0.0016);
+    const boreHole = circle(0, BORE, 0.0112, 12);
+    m.use(F.barrelBlack);
+    m.at([0, 0, frontZ + 0.001], null, () => m.front(cap, 0.006, { bevel: 0.001, holes: [boreHole] }));
+
+    // Paired gas block (shown when Carry Handle is off) and A2 Front Sight Post (shown when Carry Handle is on) at `gasZ`.
+    gasBlockAt(m, gasZ, gasName, heavyGas);
+    frontSightPost(m, gasZ, fspName);
+  });
+}
+
 /**
  * A short skeleton handguard that stops well back of the muzzle, so the pencil barrel and its gas block show. Two side plates
  * in burnt-orange anodizing, with a raked nose and big forward-leaning cuts the barrel shows through, under a black faceted spine
  * and the rail. Asymmetric: the left (the side you see) carries a black armour plate and a cyan line inset the length of the
- * guard; the right a heat sink.
+ * guard; the right a heat sink. Wrapped in `stdHandguard` so `gimletHeatShield` hides it cleanly along with its forward rail.
  */
 function handguard(m: Mesher): void {
-  const R = GUARD_REAR;
-  const N = GUARD_FRONT;
-  // Side profile (z, y): flat under the launcher's clamp, then raked up into a chisel nose.
-  const plate = poly([[R, 0.06], [N + 0.02, 0.06, 0.003], [N, 0.05, 0.002], [N, 0.038, 0.002], [N + 0.03, 0.024, 0.004], [R, 0.024]], 0.0015);
-  const lean = (z: number, len: number, y0 = 0.03, y1 = 0.053): P2[] => [[z, y0], [z - len, y0], [z - len - 0.008, y1], [z - 0.008, y1]];
-  const cuts = [lean(-0.198, 0.03), lean(-0.238, 0.03), lean(-0.278, 0.012, 0.034)].map(c => poly(c, 0.0022));
-  m.use(ACCENT);
-  m.mirror(() => m.at([0.0215, 0, 0], null, () => m.side(plate, 0.004, { bevel: 0.0009, holes: cuts })));
-  // The faceted spine under the rail, and the floor.
-  m.use(F.anodized);
-  const spine = poly([[-0.0125, 0.0745], [0.0125, 0.0745], [0.0236, 0.065], [0.0236, 0.0575], [-0.0236, 0.0575], [-0.0236, 0.065]], 0.0012);
-  m.at([0, 0, (R + RAIL_FRONT) / 2], null, () => m.front(spine, R - RAIL_FRONT + 0.002, { bevel: 0.0018 }));
-  m.at([0, 0.0255, 0], null, () => m.top(rect(-0.0196, N + 0.03, 0.0196, R, 0.002), 0.003, { bevel: 0.0008 }));
+  m.part('stdHandguard', [0, 0, 0], () => {
+    const R = GUARD_REAR;
+    const N = GUARD_FRONT;
+    // Forward Picatinny rail running over the standard handguard from GUARD_REAR to RAIL_FRONT.
+    m.use(F.anodized);
+    const railMid = (R + RAIL_FRONT) / 2;
+    const railHalf = (R - RAIL_FRONT) / 2;
+    m.at([0, RAIL - 0.008, railMid], null, () => m.top(rect(-0.0105, -railHalf, 0.0105, railHalf, 0.0015), 0.008, { bevel: 0.0012 }));
+    m.use(F.black);
+    for (let z = R - 0.004; z > RAIL_FRONT + 0.004; z -= 0.01) m.at([0, RAIL + 0.0001, z], null, () => m.box(0.021, 0.0012, 0.0042, 0));
 
-  // The nose: a faceted collar capping the plates round the barrel, bolted through them.
-  const collar = poly([[-0.012, 0.033], [0.012, 0.033], [0.0228, 0.041], [0.0228, 0.053], [0.013, 0.061], [-0.013, 0.061], [-0.0228, 0.053], [-0.0228, 0.041]], 0.0015);
-  m.use(F.anodized);
-  m.at([0, 0, N - 0.001], null, () => m.front(collar, 0.008, { bevel: 0.0014, holes: [poly([[-0.0075, BORE - 0.0105], [0.0075, BORE - 0.0105], [0.0112, BORE], [0.0075, BORE + 0.0105], [-0.0075, BORE + 0.0105], [-0.0112, BORE]], 0.002)] }));
-  m.mirror(() => hexX(m, 0.0235, 0.045, N + 0.012, 1, 0.0026));
+    // Side profile (z, y): flat under the launcher's clamp, then raked up into a chisel nose.
+    const plate = poly([[R, 0.06], [N + 0.02, 0.06, 0.003], [N, 0.05, 0.002], [N, 0.038, 0.002], [N + 0.03, 0.024, 0.004], [R, 0.024]], 0.0015);
+    const lean = (z: number, len: number, y0 = 0.03, y1 = 0.053): P2[] => [[z, y0], [z - len, y0], [z - len - 0.008, y1], [z - 0.008, y1]];
+    const cuts = [lean(-0.198, 0.03), lean(-0.238, 0.03), lean(-0.278, 0.012, 0.034)].map(c => poly(c, 0.0022));
+    m.use(ACCENT);
+    m.mirror(() => m.at([0.0215, 0, 0], null, () => m.side(plate, 0.004, { bevel: 0.0009, holes: cuts })));
+    // The faceted spine under the rail, and the floor.
+    m.use(F.anodized);
+    const spine = poly([[-0.0125, 0.0745], [0.0125, 0.0745], [0.0236, 0.065], [0.0236, 0.0575], [-0.0236, 0.0575], [-0.0236, 0.065]], 0.0012);
+    m.at([0, 0, (R + RAIL_FRONT) / 2], null, () => m.front(spine, R - RAIL_FRONT + 0.002, { bevel: 0.0018 }));
+    m.at([0, 0.0255, 0], null, () => m.top(rect(-0.0196, N + 0.03, 0.0196, R, 0.002), 0.003, { bevel: 0.0008 }));
 
-  // Left: a black armour plate, its front raked like the cuts, held by four exposed screws.
-  m.use(F.anodized);
-  m.at([-0.0252, 0, 0], null, () => m.side(poly([[R - 0.003, 0.0275], [R - 0.003, 0.0535], [-0.198, 0.0535, 0.004], [-0.19, 0.0275, 0.003]], 0.002), 0.0034, { bevel: 0.0011 }));
-  m.use(F.black);
-  m.at([-0.0268, 0.0405, -0.174], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.026, 0.0034, 0x8f949a));
-  for (const [y, z] of [[0.031, -0.157], [0.05, -0.157], [0.031, -0.188], [0.05, -0.198]] as const) screwX(m, -0.0269, y, z, -1, 0.0017);
-  // The line: a cyan strip in a black channel along the top of the plate, stepping down with the nose.
-  const strip = (h: number): P2[] => [[R - 0.008, 0.0566 + h], [N + 0.026 - h, 0.0566 + h], [N + 0.012 - h, 0.0496 + h], [N + 0.012 + h, 0.0496 - h], [N + 0.026 + h, 0.0566 - h], [R - 0.008, 0.0566 - h]];
-  m.use(F.black);
-  m.at([-0.0236, 0, 0], null, () => m.side(poly(strip(0.0017), 0.0006), 0.0008, { bevel: 0.0002 }));
-  m.glow('guard', () => m.at([-0.0241, 0, 0], null, () => m.side(poly(strip(0.0008), 0.0003), 0.0006, { bevel: 0 })));
+    // The nose: a faceted collar capping the plates round the barrel, bolted through them.
+    const collar = poly([[-0.012, 0.033], [0.012, 0.033], [0.0228, 0.041], [0.0228, 0.053], [0.013, 0.061], [-0.013, 0.061], [-0.0228, 0.053], [-0.0228, 0.041]], 0.0015);
+    m.use(F.anodized);
+    m.at([0, 0, N - 0.001], null, () => m.front(collar, 0.008, { bevel: 0.0014, holes: [poly([[-0.0075, BORE - 0.0105], [0.0075, BORE - 0.0105], [0.0112, BORE], [0.0075, BORE + 0.0105], [-0.0075, BORE + 0.0105], [-0.0112, BORE]], 0.002)] }));
+    m.mirror(() => hexX(m, 0.0235, 0.045, N + 0.012, 1, 0.0026));
 
-  // Right: a heat sink of fins over a black pocket.
-  m.use(F.black);
-  m.at([0.0238, 0.0405, -0.174], null, () => m.box(0.0012, 0.024, 0.038, 0.0004));
-  m.use(F.anodizedGrey);
-  for (let i = 0; i < 7; i++) m.at([0.0252, 0.0405, -0.157 - i * 0.0055], null, () => m.box(0.0034, 0.022, 0.0018, 0.0005));
-}
+    // Left: a black armour plate, its front raked like the cuts, held by four exposed screws.
+    m.use(F.anodized);
+    m.at([-0.0252, 0, 0], null, () => m.side(poly([[R - 0.003, 0.0275], [R - 0.003, 0.0535], [-0.198, 0.0535, 0.004], [-0.19, 0.0275, 0.003]], 0.002), 0.0034, { bevel: 0.0011 }));
+    m.use(F.black);
+    m.at([-0.0268, 0.0405, -0.174], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.026, 0.0034, 0x8f949a));
+    for (const [y, z] of [[0.031, -0.157], [0.05, -0.157], [0.031, -0.188], [0.05, -0.198]] as const) screwX(m, -0.0269, y, z, -1, 0.0017);
+    // The line: a cyan strip in a black channel along the top of the plate, stepping down with the nose.
+    const strip = (h: number): P2[] => [[R - 0.008, 0.0566 + h], [N + 0.026 - h, 0.0566 + h], [N + 0.012 - h, 0.0496 + h], [N + 0.012 + h, 0.0496 - h], [N + 0.026 + h, 0.0566 - h], [R - 0.008, 0.0566 - h]];
+    m.use(F.black);
+    m.at([-0.0236, 0, 0], null, () => m.side(poly(strip(0.0017), 0.0006), 0.0008, { bevel: 0.0002 }));
+    m.glow('guard', () => m.at([-0.0241, 0, 0], null, () => m.side(poly(strip(0.0008), 0.0003), 0.0006, { bevel: 0 })));
 
-/** The gas block on the bare barrel, and its tube running back under the spine. */
-function gasBlock(m: Mesher): void {
-  m.use(F.barrelBlack);
-  m.at([0, 0, GAS], null, () => m.front(poly([[-0.0118, BORE - 0.0128], [0.0118, BORE - 0.0128], [0.0128, BORE + 0.006], [0.0072, 0.067], [-0.0072, 0.067], [-0.0128, BORE + 0.006]], 0.002), 0.016, { bevel: 0.0014 }));
-  m.mirror(() => m.at([0.0128, BORE - 0.004, GAS], [0, Math.PI / 2, 0], () => m.cyl(0.0022, 0.0016, 10)));
-  m.use(F.steelDark);
-  m.at([0, 0.0615, (GAS + GUARD_FRONT + 0.01) / 2], null, () => m.cyl(0.0024, GUARD_FRONT + 0.01 - GAS, 10));
+    // Right: a heat sink of fins over a black pocket.
+    m.use(F.black);
+    m.at([0.0238, 0.0405, -0.174], null, () => m.box(0.0012, 0.024, 0.038, 0.0004));
+    m.use(F.anodizedGrey);
+    for (let i = 0; i < 7; i++) m.at([0.0252, 0.0405, -0.157 - i * 0.0055], null, () => m.box(0.0034, 0.022, 0.0018, 0.0005));
+
+    // Standard low-profile gas block (replaced by `fspStd` when Carry Handle is fitted).
+    gasBlockAt(m, GAS, 'gasBlockStd');
+    frontSightPost(m, GAS, 'fspStd');
+  });
 }
 
 function barrelBreech(m: Mesher): void {
@@ -207,6 +557,8 @@ function barrel(m: Mesher): void {
       m.at([Math.sin(a) * 0.011, Math.cos(a) * 0.011, (HIDER + MUZZLE) / 2], [0, 0, -a], () => m.box(0.0028, 0.0012, 0.03, 0));
     }
     m.lathe([[0.0058, MUZZLE + 0.0005, 0], [0.0052, MUZZLE + 0.03, 0], [0, MUZZLE + 0.031, 0]], 14);
+    // Regular mid-length Heat Shield nested inside `barrel` so it shows only on regular barrel + Heat Shield.
+    m.at([0, -BORE, 0], null, () => heatShield(m, HS_FRONT_R, GAS_M, 'hsRegular', 'gasBlockHsReg', 'fspHsReg', 6, 4));
   });
 }
 
@@ -234,6 +586,8 @@ function shortBarrel(m: Mesher): void {
     }
     m.use(F.black);
     m.lathe([[0.0064, MUZZLE_S + 0.012, 0], [0.0052, MUZZLE_S + 0.03, 0], [0, MUZZLE_S + 0.031, 0]], 14);
+    // Compact carbine Heat Shield nested inside `shortBarrel` so it shows only on short barrel + Heat Shield.
+    m.at([0, -BORE, 0], null, () => heatShield(m, HS_FRONT_S, GAS, 'hsShort', 'gasBlockHsShort', 'fspHsShort', 4, 3));
   });
 }
 
@@ -244,81 +598,81 @@ function shortBarrel(m: Mesher): void {
  */
 function longBarrel(m: Mesher): void {
   m.part('longBarrel', [0, 0, 0], () => {
-    const R = GUARD_REAR;
-    const N = GUARD_FRONT_L;
-    // Extended AR-15 side plates in burnt-orange anodizing, flat floor clear of the GL clamp and sliding tube, raked chisel nose.
-    const plate = poly([[R, 0.06], [N + 0.024, 0.06, 0.003], [N, 0.05, 0.002], [N, 0.038, 0.002], [N + 0.028, 0.025, 0.004], [R, 0.025]], 0.0015);
-    const lean = (z: number, len: number, y0 = 0.03, y1 = 0.053): P2[] => [[z, y0], [z - len, y0], [z - len - 0.008, y1], [z - 0.008, y1]];
-    const cuts = [
-      lean(-0.198, 0.03), lean(-0.244, 0.03), lean(-0.292, 0.03),
-      lean(-0.34, 0.03), lean(-0.388, 0.03), lean(-0.432, 0.016, 0.034),
-    ].map(c => poly(c, 0.0022));
-    m.use(ACCENT);
-    m.mirror(() => m.at([0.0215, 0, 0], null, () => m.side(plate, 0.004, { bevel: 0.0009, holes: cuts })));
+    m.part('longHandguard', [0, 0, 0], () => {
+      const R = GUARD_REAR;
+      const N = GUARD_FRONT_L;
+      // Extended AR-15 side plates in burnt-orange anodizing, flat floor clear of the GL clamp and sliding tube, raked chisel nose.
+      const plate = poly([[R, 0.06], [N + 0.024, 0.06, 0.003], [N, 0.05, 0.002], [N, 0.038, 0.002], [N + 0.028, 0.025, 0.004], [R, 0.025]], 0.0015);
+      const lean = (z: number, len: number, y0 = 0.03, y1 = 0.053): P2[] => [[z, y0], [z - len, y0], [z - len - 0.008, y1], [z - 0.008, y1]];
+      const cuts = [
+        lean(-0.198, 0.03), lean(-0.244, 0.03), lean(-0.292, 0.03),
+        lean(-0.34, 0.03), lean(-0.388, 0.03), lean(-0.432, 0.016, 0.034),
+      ].map(c => poly(c, 0.0022));
+      m.use(ACCENT);
+      m.mirror(() => m.at([0.0215, 0, 0], null, () => m.side(plate, 0.004, { bevel: 0.0009, holes: cuts })));
 
-    // Faceted top spine running the full extended handguard length, plus the continued Picatinny rail ahead of RAIL_FRONT.
-    m.use(F.anodized);
-    const spine = poly([[-0.0125, 0.0745], [0.0125, 0.0745], [0.0236, 0.065], [0.0236, 0.0575], [-0.0236, 0.0575], [-0.0236, 0.065]], 0.0012);
-    m.at([0, 0, (R + RAIL_FRONT_L) / 2], null, () => m.front(spine, R - RAIL_FRONT_L + 0.002, { bevel: 0.0018 }));
-    // Continued top rail from RAIL_FRONT (-0.31) out to RAIL_FRONT_L (-0.46) at the exact RAIL height.
-    const railStart = RAIL_FRONT + 0.002;
-    const railMid = (railStart + RAIL_FRONT_L) / 2;
-    const railHalf = (railStart - RAIL_FRONT_L) / 2;
-    m.at([0, RAIL - 0.008, railMid], null, () => m.top(rect(-0.0105, -railHalf, 0.0105, railHalf, 0.0015), 0.008, { bevel: 0.0012 }));
-    m.use(F.black);
-    for (let z = RAIL_FRONT - 0.004; z > RAIL_FRONT_L + 0.004; z -= 0.01) {
-      m.at([0, RAIL + 0.0001, z], null, () => m.top(rect(-0.0105, -0.0021, 0.0105, 0.0021, 0.0003), 0.0012, { bevel: 0 }));
-    }
+      // Faceted top spine running the full extended handguard length, plus the full forward Picatinny rail from GUARD_REAR to RAIL_FRONT_L.
+      m.use(F.anodized);
+      const spine = poly([[-0.0125, 0.0745], [0.0125, 0.0745], [0.0236, 0.065], [0.0236, 0.0575], [-0.0236, 0.0575], [-0.0236, 0.065]], 0.0012);
+      m.at([0, 0, (R + RAIL_FRONT_L) / 2], null, () => m.front(spine, R - RAIL_FRONT_L + 0.002, { bevel: 0.0018 }));
+      const railMid = (R + RAIL_FRONT_L) / 2;
+      const railHalf = (R - RAIL_FRONT_L) / 2;
+      m.at([0, RAIL - 0.008, railMid], null, () => m.top(rect(-0.0105, -railHalf, 0.0105, railHalf, 0.0015), 0.008, { bevel: 0.0012 }));
+      m.use(F.black);
+      for (let z = R - 0.004; z > RAIL_FRONT_L + 0.004; z -= 0.01) {
+        m.at([0, RAIL + 0.0001, z], null, () => m.top(rect(-0.0105, -0.0021, 0.0105, 0.0021, 0.0003), 0.0012, { bevel: 0 }));
+      }
 
-    // Slotted floor plate at y = 0.026 (strictly above the GL clamp & sliding 40 mm barrel top at y = 0.0185).
-    m.use(F.anodized);
-    m.at([0, 0.026, 0], null, () => m.top(rect(-0.0196, N + 0.03, 0.0196, R, 0.002), 0.003, {
-      bevel: 0.0008,
-      holes: [rect(-0.008, -0.43, 0.008, -0.37, 0.002), rect(-0.008, -0.35, 0.008, -0.295, 0.002)],
-    }));
+      // Slotted floor plate at y = 0.026 (strictly above the GL clamp & sliding 40 mm barrel top at y = 0.0185).
+      m.use(F.anodized);
+      m.at([0, 0.026, 0], null, () => m.top(rect(-0.0196, N + 0.03, 0.0196, R, 0.002), 0.003, {
+        bevel: 0.0008,
+        holes: [rect(-0.008, -0.43, 0.008, -0.37, 0.002), rect(-0.008, -0.35, 0.008, -0.295, 0.002)],
+      }));
 
-    // Mid reinforcement bridge collar and chamfered forward nose collar, bolted into the side plates.
-    const collar = poly([[-0.012, 0.032], [0.012, 0.032], [0.0234, 0.041], [0.0234, 0.054], [0.013, 0.062], [-0.013, 0.062], [-0.0234, 0.054], [-0.0234, 0.041]], 0.0015);
-    const boreHole = poly([[-0.0088, BORE - 0.0115], [0.0088, BORE - 0.0115], [0.0125, BORE], [0.0088, BORE + 0.0115], [-0.0088, BORE + 0.0115], [-0.0125, BORE]], 0.002);
-    m.use(F.anodizedGrey);
-    m.at([0, 0, -0.322], null, () => m.front(collar, 0.008, { bevel: 0.0012, holes: [boreHole] }));
-    m.use(F.anodized);
-    m.at([0, 0, N - 0.001], null, () => m.front(collar, 0.01, { bevel: 0.0014, holes: [boreHole] }));
-    m.mirror(() => {
-      hexX(m, 0.0238, 0.046, -0.322, 1, 0.0024);
-      hexX(m, 0.0238, 0.045, N + 0.012, 1, 0.0026);
+      // Mid reinforcement bridge collar and chamfered forward nose collar, bolted into the side plates.
+      const collar = poly([[-0.012, 0.032], [0.012, 0.032], [0.0234, 0.041], [0.0234, 0.054], [0.013, 0.062], [-0.013, 0.062], [-0.0234, 0.054], [-0.0234, 0.041]], 0.0015);
+      const boreHole = poly([[-0.0088, BORE - 0.0115], [0.0088, BORE - 0.0115], [0.0125, BORE], [0.0088, BORE + 0.0115], [-0.0088, BORE + 0.0115], [-0.0125, BORE]], 0.002);
+      m.use(F.anodizedGrey);
+      m.at([0, 0, -0.322], null, () => m.front(collar, 0.008, { bevel: 0.0012, holes: [boreHole] }));
+      m.use(F.anodized);
+      m.at([0, 0, N - 0.001], null, () => m.front(collar, 0.01, { bevel: 0.0014, holes: [boreHole] }));
+      m.mirror(() => {
+        hexX(m, 0.0238, 0.046, -0.322, 1, 0.0024);
+        hexX(m, 0.0238, 0.045, N + 0.012, 1, 0.0026);
+      });
+
+      // Left: rear black armour plate + serial + extended cyan accent line stepping down into the long chisel nose.
+      m.use(F.anodized);
+      m.at([-0.0252, 0, 0], null, () => m.side(poly([[R - 0.003, 0.0275], [R - 0.003, 0.0535], [-0.198, 0.0535, 0.004], [-0.19, 0.0275, 0.003]], 0.002), 0.0034, { bevel: 0.0011 }));
+      m.use(F.black);
+      m.at([-0.0268, 0.0405, -0.174], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.026, 0.0034, 0x8f949a));
+      for (const [y, z] of [[0.031, -0.157], [0.05, -0.157], [0.031, -0.188], [0.05, -0.198]] as const) screwX(m, -0.0269, y, z, -1, 0.0017);
+      const strip = (h: number): P2[] => [
+        [R - 0.008, 0.0566 + h], [N + 0.028 - h, 0.0566 + h], [N + 0.012 - h, 0.0496 + h],
+        [N + 0.012 + h, 0.0496 - h], [N + 0.028 + h, 0.0566 - h], [R - 0.008, 0.0566 - h],
+      ];
+      m.use(F.black);
+      m.at([-0.0236, 0, 0], null, () => m.side(poly(strip(0.0017), 0.0006), 0.0008, { bevel: 0.0002 }));
+      m.glow('guard', () => m.at([-0.0241, 0, 0], null, () => m.side(poly(strip(0.0008), 0.0003), 0.0006, { bevel: 0 })));
+
+      // Right: extended heat-sink fin array and forward QD sling cup.
+      m.use(F.black);
+      m.at([0.0238, 0, 0], null, () => m.side(rect(-0.193, 0.0285, -0.155, 0.0525, 0.001), 0.0012, { bevel: 0.0003 }));
+      m.use(F.anodizedGrey);
+      for (let i = 0; i < 7; i++) m.at([0.0252, 0.0405, -0.157 - i * 0.0055], null, () => m.front(rect(-0.0017, -0.011, 0.0017, 0.011, 0.0005), 0.0018, { bevel: 0.0004 }));
+      m.use(F.steelDark);
+      m.at([0.0238, 0.042, N + 0.028], [0, Math.PI / 2, 0], () => m.cyl(0.0054, 0.003, 14));
+      m.use(F.black);
+      m.at([0.0249, 0.042, N + 0.028], [0, Math.PI / 2, 0], () => m.cyl(0.003, 0.0012, 12));
+
+      // Extended rifle-length gas block (replaced by `fspLong` when Carry Handle is fitted).
+      gasBlockAt(m, GAS_L, 'gasBlockLong', true);
+      frontSightPost(m, GAS_L, 'fspLong');
     });
 
-    // Left: rear black armour plate + serial + extended cyan accent line stepping down into the long chisel nose.
-    m.use(F.anodized);
-    m.at([-0.0252, 0, 0], null, () => m.side(poly([[R - 0.003, 0.0275], [R - 0.003, 0.0535], [-0.198, 0.0535, 0.004], [-0.19, 0.0275, 0.003]], 0.002), 0.0034, { bevel: 0.0011 }));
-    m.use(F.black);
-    m.at([-0.0268, 0.0405, -0.174], [0, -Math.PI / 2, 0], () => m.decal('serial', 0.026, 0.0034, 0x8f949a));
-    for (const [y, z] of [[0.031, -0.157], [0.05, -0.157], [0.031, -0.188], [0.05, -0.198]] as const) screwX(m, -0.0269, y, z, -1, 0.0017);
-    const strip = (h: number): P2[] => [
-      [R - 0.008, 0.0566 + h], [N + 0.028 - h, 0.0566 + h], [N + 0.012 - h, 0.0496 + h],
-      [N + 0.012 + h, 0.0496 - h], [N + 0.028 + h, 0.0566 - h], [R - 0.008, 0.0566 - h],
-    ];
-    m.use(F.black);
-    m.at([-0.0236, 0, 0], null, () => m.side(poly(strip(0.0017), 0.0006), 0.0008, { bevel: 0.0002 }));
-    m.glow('guard', () => m.at([-0.0241, 0, 0], null, () => m.side(poly(strip(0.0008), 0.0003), 0.0006, { bevel: 0 })));
-
-    // Right: extended heat-sink fin array and forward QD sling cup.
-    m.use(F.black);
-    m.at([0.0238, 0, 0], null, () => m.side(rect(-0.193, 0.0285, -0.155, 0.0525, 0.001), 0.0012, { bevel: 0.0003 }));
-    m.use(F.anodizedGrey);
-    for (let i = 0; i < 7; i++) m.at([0.0252, 0.0405, -0.157 - i * 0.0055], null, () => m.front(rect(-0.0017, -0.011, 0.0017, 0.011, 0.0005), 0.0018, { bevel: 0.0004 }));
-    m.use(F.steelDark);
-    m.at([0.0238, 0.042, N + 0.028], [0, Math.PI / 2, 0], () => m.cyl(0.0054, 0.003, 14));
-    m.use(F.black);
-    m.at([0.0249, 0.042, N + 0.028], [0, Math.PI / 2, 0], () => m.cyl(0.003, 0.0012, 12));
-
-    // Extended rifle-length gas block ahead of the long handguard, with stainless gas tube back under the spine.
-    m.use(F.barrelBlack);
-    m.at([0, 0, GAS_L], null, () => m.front(poly([[-0.0124, BORE - 0.0132], [0.0124, BORE - 0.0132], [0.0134, BORE + 0.006], [0.0076, 0.067], [-0.0076, 0.067], [-0.0134, BORE + 0.006]], 0.002), 0.018, { bevel: 0.0014 }));
-    m.mirror(() => m.at([0.0134, BORE - 0.004, GAS_L], [0, Math.PI / 2, 0], () => m.cyl(0.0022, 0.0016, 10)));
-    m.use(F.steel);
-    m.at([0, 0.0615, (GAS_L + GUARD_REAR) / 2], null, () => m.cyl(0.0024, GUARD_REAR - GAS_L, 10));
+    // Rifle-length Heat Shield nested inside `longBarrel` so it shows only on long barrel + Heat Shield.
+    heatShield(m, HS_FRONT_L, GAS_L, 'hsLong', 'gasBlockHsLong', 'fspHsLong', 8, 6, true);
 
     // Heavy stepped & fluted marksman barrel extending cleanly past the handguard and gas block.
     m.at([0, BORE, 0], null, () => {
@@ -490,18 +844,19 @@ function buildGimlet(kit: Kit): Built {
   upper(m);
   lower(m);
   furniture(m);
+  polymerStock(m);
   barrelBreech(m);
-  // Standard fore-end (short handguard, standard gas block, standard barrel) wrapped so `gimletLong` swaps the whole front cleanly
-  // while `gimletShort` hides only `barrel` inside it, avoiding any `hides` clash in `dressModel`.
+  // Standard fore-end (short handguard + its gas block/FSP, standard barrel + regular Heat Shield) wrapped so `gimletLong`
+  // swaps the whole front cleanly while `gimletShort` hides only `barrel` inside it, avoiding any `hides` clash in `dressModel`.
   m.part('stdFront', [0, 0, 0], () => {
     handguard(m);
-    gasBlock(m);
     barrel(m);
   });
   shortBarrel(m);
   longBarrel(m);
   magwell(m);
   irons(m);
+  carryHandle(m);
   magazine(m);
   suppressor(m);
   launcher(m);
@@ -551,9 +906,30 @@ function buildGimlet(kit: Kit): Built {
   return {
     model,
     mods: {
-      gimletAcog: scope,
-      gimletDot: dot,
-      gimletHolo: holo,
+      // Optics come before `gimletCarry` so a fitted optic takes the sight picture (lifted onto the carry-handle top rail via
+      // `gimletCarry.alsoMoves` and `movedSight`), while bare Carry Handle falls back to its peep aperture + A2 front sight post.
+      gimletAcog: { ...scope, also: 'carryMountAcog' },
+      gimletDot: { ...dot, also: 'carryMountDot' },
+      gimletHolo: { ...holo, also: 'carryMountHolo' },
+      gimletCarry: {
+        part: 'carryHandle',
+        also: ['fspStd', 'fspLong', 'fspHsReg', 'fspHsShort', 'fspHsLong'],
+        hides: ['gasBlockStd', 'gasBlockLong', 'gasBlockHsReg', 'gasBlockHsShort', 'gasBlockHsLong'],
+        alsoMoves: [
+          { part: 'acog', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
+          { part: 'reddot', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
+          { part: 'holo', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
+        ],
+        sight: [0, CARRY_SIGHT_Y, GAS],
+        rear: [0, CARRY_SIGHT_Y, CARRY_REAR_Z],
+        relief: 0.63,
+      },
+      gimletHeatShield: {
+        part: 'hsRegular',
+        also: ['hsShort', 'hsLong'],
+        hides: ['stdHandguard', 'longHandguard'],
+      },
+      gimletStock: { part: 'stockPoly', hides: 'stockStd' },
       gimletCan: { part: 'can', muzzle: 'muzzleCan' },
       gimletGl: { part: 'gl' },
       gimletLight: { part: 'light' },

@@ -48,7 +48,7 @@ export class WallHolds {
   /** Ticks a man has been held, all told: for the tests and the probes. */
   held = 0;
 
-  constructor(private readonly ctx: Pick<Ctx, 'gore' | 'physics'>) {}
+  constructor(private readonly ctx: Pick<Ctx, 'gore' | 'physics'> & Partial<Pick<Ctx, 'world'>>) {}
 
   /** Whether this man is stuck to a wall now. */
   holding(e: Enemy): boolean {
@@ -76,6 +76,7 @@ export class WallHolds {
     // From a little behind the chest, so a body already pressed into the wall still finds it.
     this.from.addScaledVector(d, -0.3);
     if (!physics.raycastInto(this.from, d, SPLAT.probe + 0.3, CG.World, ray) || Math.abs(ray.normal.y) >= SPLAT.wallNormalY) return false;
+    if (this.ctx.world?.objects?.isBreakableGlass?.(ray.collider)) return false;
     let slot: Hold | null = null;
     for (const h of this.slots) if (h.enemy === e) slot = h;
     if (!slot) for (const h of this.slots) if (!h.enemy && !slot) slot = h;

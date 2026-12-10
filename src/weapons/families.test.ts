@@ -18,10 +18,11 @@ describe('family table', () => {
     expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(familyOfSlot(7)).toEqual(['lance', 'autoclave']);
     expect(familyOfSlot(0)).toEqual(['stakegun', 'gaff']);
-    // Key 5: the katana alone. The four swung beside it are switched off (`?melee=four` brings them back).
-    expect(familyOfSlot(5)).toEqual(['sword']);
+    // Key 5: the katana and the claymore greatsword. The four swung beside them are switched off (`?melee=four` brings them back).
+    expect(familyOfSlot(5)).toEqual(['sword', 'greatsword']);
     for (const id of ['knife', 'crowbar', 'shovel', 'baton'] as WeaponId[]) expect(inPlay(id), id).toBe(false);
     expect(inPlay('sword')).toBe(true);
+    expect(inPlay('greatsword')).toBe(true);
     expect(familyOf('harrow')).toEqual(['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
   });
 
@@ -42,7 +43,7 @@ describe('family table', () => {
     // The autocannon is earned on its own, from a weapon cache: owning the Sabot does not bring it.
     expect(membersOf('sabot')).toEqual(['awl', 'furrow', 'auger']);
     expect(WEAPONS.autocannon.base).toBeUndefined();
-    expect(membersOf('sword')).toEqual([]);
+    expect(membersOf('sword')).toEqual(['greatsword']);
   });
 
   it('the order is the table\'s, with each family together and its base first', () => {
@@ -71,8 +72,9 @@ describe('family table', () => {
     expect(pressSlot(4, 'autocannon', all, undefined)).toBe('sabot');
     expect(pressSlot(7, 'lance', all, undefined)).toBe('autoclave');
     expect(pressSlot(0, 'stakegun', all, undefined)).toBe('gaff');
-    // The katana alone: key 5 again does nothing, even with the four owned.
-    expect(pressSlot(5, 'sword', all, undefined)).toBeNull();
+    // Key 5 cycles between the katana and the claymore greatsword (the other four stay off).
+    expect(pressSlot(5, 'sword', all, undefined)).toBe('greatsword');
+    expect(pressSlot(5, 'greatsword', all, undefined)).toBe('sword');
   });
 
   it('another slot\'s key draws the member last held there', () => {

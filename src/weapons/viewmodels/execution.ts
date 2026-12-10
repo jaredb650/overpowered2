@@ -22,6 +22,7 @@ import { POSE_SIZE } from './arms';
 import type { Kit } from './kit/kit';
 import type { Model } from './kit/model';
 import { buildGrenade } from './models/devices';
+import { claymoreProp } from './models/greatsword';
 import { knifeDef } from './models/knife';
 import { buildSheath } from './models/saya';
 import { katanaProp, type KatanaProp } from './models/sword';
@@ -29,7 +30,7 @@ import { ultramagDef } from './models/ultramag';
 import type { ViewDef } from './def';
 
 export type ExecSide = 'L' | 'R';
-export type ExecPropId = 'pistol' | 'knife' | 'grenade' | 'katana' | 'sheath';
+export type ExecPropId = 'pistol' | 'knife' | 'grenade' | 'katana' | 'claymore' | 'sheath';
 
 /** A prop, every socket of it in the model's own space and the inverse of each, so the model can hang from any of them. */
 interface Prop {
@@ -205,6 +206,10 @@ export class ExecHands {
   readonly endL = new THREE.Vector3();
   /** The katana's blade controls (clip, blood, beam, ribbon, energy). */
   readonly katana: KatanaProp;
+  /** The claymore's blade controls (clip, blood, ribbon). */
+  readonly claymore: KatanaProp;
+  /** Which sword prop receives clipBlade / trail / bladeBlood calls for the current scene. */
+  private activeBlade: 'katana' | 'claymore' = 'katana';
   /** Seconds on the clock the katana's ribbon ages by: `solve(now)` sets it, or it steps 1/60 a solve without one. */
   private now = 0;
   /** Inside a `turns` window: hands on `PALM_ON_END` sockets slide round the end (`slideOnEnds`). */
@@ -226,14 +231,16 @@ export class ExecHands {
     const knife = knifeDef(kit);
     const grenade = buildGrenade(kit);
     this.katana = katanaProp(kit);
+    this.claymore = claymoreProp(kit);
     this.props = {
       pistol: makeProp(pistol.model, 'gripR', bare(pistol)),
       knife: makeProp(knife.model, 'gripR', bare(knife)),
       grenade: makeProp(grenade, 'hold', []),
       katana: makeProp(this.katana.model, 'gripR', []),
+      claymore: makeProp(this.claymore.model, 'gripR', []),
       sheath: makeProp(buildSheath(kit), 'mouth', [], 'L'),
     };
-    this.propList = [this.props.pistol, this.props.knife, this.props.grenade, this.props.katana, this.props.sheath];
+    this.propList = [this.props.pistol, this.props.knife, this.props.grenade, this.props.katana, this.props.claymore, this.props.sheath];
     for (const p of this.propList) {
       p.model.root.visible = false;
       p.model.root.matrixAutoUpdate = true;
@@ -241,6 +248,7 @@ export class ExecHands {
     }
     // The ribbon is drawn in the eye's frame from wherever the blade has been: beside the props, never inside one.
     this.root.add(this.katana.trail);
+    this.root.add(this.claymore.trail);
   }
 
   /** One of the two arms, for measuring (the wrist bend). */
@@ -410,24 +418,33 @@ export class ExecHands {
     this.gripTarget(id, socket, outP, outQ);
   }
 
+  /** Selects which sword prop (`katana` or `claymore`) receives blade clip, trail, and blood controls. */
+  setBladeProp(id: 'katana' | 'claymore'): void {
+    this.activeBlade = id;
+  }
+
+  private get bladeProp(): KatanaProp {
+    return this.activeBlade === 'claymore' ? this.claymore : this.katana;
+  }
+
   /** Steel or the energy blade (which draws no blood and has no sheath). */
   setKatana(o: { energy: boolean }): void {
     this.katana.setEnergy(o.energy);
   }
 
-  /** The katana drawn only `metres` from its guard, steel or beam (a stab going in); null draws it whole. */
+  /** The active sword drawn only `metres` from its guard, steel or beam (a stab going in); null draws it whole. */
   clipBlade(metres: number | null): void {
-    this.katana.clip(metres);
+    this.bladeProp.clip(metres);
   }
 
-  /** The afterimage ribbon on the katana, pale for steel, cyan for the energy blade; `life` seconds a point lasts. */
+  /** The afterimage ribbon on the active sword, pale for steel, cyan for the energy blade; `life` seconds a point lasts. */
   trail(on: boolean, life?: number): void {
-    this.katana.trailOn(on, life);
+    this.bladeProp.trailOn(on, life);
   }
 
-  /** 0..1 blood on the last third of the steel blade; 0 cleans it (the shake). */
+  /** 0..1 blood on the last third of the active steel blade; 0 cleans it (the shake). */
   bladeBlood(amount: number): void {
-    this.katana.blood(amount);
+    this.bladeProp.blood(amount);
   }
 
   /** The energy blade's length 0..1: it snaps off and on; 0 hides its light. */
@@ -476,6 +493,7 @@ export class ExecHands {
 
   private resetLayer(): void {
     this.slideOnEnds(false);
+    this.activeBlade = 'katana';
     this.R.shown = this.L.shown = false;
     this.R.trigger = this.L.trigger = 0;
     this.R.relief = this.L.relief = undefined;
@@ -488,10 +506,12 @@ export class ExecHands {
       p.model.resetParts();
       for (const m of p.modParts) m.visible = false;
     }
-    // Each scene starts with the knife and katana on their default right-hand grips, and the sheath in the left.
+    // Each scene starts with the knife, katana, and claymore on their default right-hand grips, and the sheath in the left.
     this.katana.reset();
+    this.claymore.reset();
     this.setProp('knife', 'R', false, 'gripR');
     this.setProp('katana', 'R', false, 'gripR');
+    this.setProp('claymore', 'R', false, 'gripR');
     this.setProp('sheath', 'L', false, 'mouth');
   }
 
@@ -521,8 +541,8 @@ export class ExecHands {
       _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv);
       _w.decompose(p.model.root.position, p.model.root.quaternion, _s);
     }
-    const k = this.props.katana;
-    if (k.model.root.visible) this.katana.update(this.now);
+    if (this.props.katana.model.root.visible) this.katana.update(this.now);
+    if (this.props.claymore.model.root.visible) this.claymore.update(this.now);
   }
 
   private solveSide(h: ExecHandTarget, arm: Arm, shoulder: THREE.Vector3, pole: THREE.Vector3, end: THREE.Vector3): void {

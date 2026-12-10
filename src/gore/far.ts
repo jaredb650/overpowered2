@@ -179,6 +179,7 @@ export class FarBatch {
     } else {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = this.name;
+      mesh.visible = this.high > 0;
       mesh.frustumCulled = false;
       // No shadow of their own: each lies in its own pool, and 150 of them in the shadow pass is what this is here to save.
       mesh.castShadow = false;
@@ -269,6 +270,7 @@ export class FarBatch {
     this.count++;
     this.send(slot, wrote.verts);
     if (slot >= this.high) this.high = slot + 1;
+    this.mesh!.visible = true;
     this.mesh!.geometry.setDrawRange(0, this.high * t.slotIndices);
     return slot;
   }
@@ -288,6 +290,7 @@ export class FarBatch {
     index.needsUpdate = true;
     while (this.high > 0 && this.used[this.high - 1] === 0) this.high--;
     this.mesh!.geometry.setDrawRange(0, this.high * t.slotIndices);
+    this.mesh!.visible = this.high > 0;
   }
 
   private send(slot: number, verts: number): void {
@@ -319,6 +322,7 @@ export class FarBatch {
       this.high = 0;
       this.mesh!.geometry.setDrawRange(0, 0);
     }
+    if (this.mesh) this.mesh.visible = false;
     this.used.fill(0);
     this.tris.fill(0);
     this.count = 0;

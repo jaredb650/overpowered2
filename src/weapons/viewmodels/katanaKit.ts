@@ -73,51 +73,52 @@ export interface KatanaTurn {
  */
 export function poseKatana(
   hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn,
+  prop: 'katana' | 'claymore' = 'katana',
 ): void {
   const reverse = grip === 'reverse' || grip === 'reversePommel';
   guardFrame(dir, edge, _q);
   hands.R.shown = true;
   hands.R.pose.set(HANDS.hilt);
   if (reverse) {
-    hangRight(hands, guard, 'gripRrev');
+    hangRight(hands, guard, 'gripRrev', prop);
   } else if (typeof turn?.R === 'number') {
     // Sliding round the hilt from one grip to the other: the fingers ease open half way and close again, no knuckle flip.
-    hands.setProp('katana', 'R', hands.propShown('katana'));
-    hands.slideGrip('katana', 'gripR', 'gripRturn', turn.R, turn.Rway ?? 1);
-    hands.placeProp('katana', 'guard', guard, _q);
+    hands.setProp(prop, 'R', hands.propShown(prop));
+    hands.slideGrip(prop, 'gripR', 'gripRturn', turn.R, turn.Rway ?? 1);
+    hands.placeProp(prop, 'guard', guard, _q);
     const open = 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, turn.R)));
     const pose = hands.R.pose;
     for (let i = 0; i < pose.length; i++) pose[i] = HANDS.hilt[i]! * (1 - open) + HANDS.relaxed[i]! * open;
   } else if (turn?.R !== undefined) {
-    hangRight(hands, guard, turn.R ? 'gripRturn' : 'gripR');
+    hangRight(hands, guard, turn.R ? 'gripRturn' : 'gripR', prop);
   } else {
-    hangRight(hands, guard, 'gripR');
+    hangRight(hands, guard, 'gripR', prop);
     const plain = hands.trialBend('R');
-    hangRight(hands, guard, 'gripRturn');
-    if (hands.trialBend('R') >= plain) hangRight(hands, guard, 'gripR');
+    hangRight(hands, guard, 'gripRturn', prop);
+    if (hands.trialBend('R') >= plain) hangRight(hands, guard, 'gripR', prop);
   }
   if (grip === 'two' || grip === 'reversePommel') {
     hands.L.shown = true;
     hands.L.pose.set(grip === 'two' ? HANDS.hilt : POMMEL_PALM);
   }
   if (grip === 'reversePommel') {
-    hands.gripTarget('katana', 'pommelL', hands.L.position, hands.L.quaternion);
+    hands.gripTarget(prop, 'pommelL', hands.L.position, hands.L.quaternion);
   } else if (grip === 'two') {
     if (turn?.L !== undefined) {
-      hands.gripTarget('katana', turn.L ? 'gripLturn' : 'gripL', hands.L.position, hands.L.quaternion);
+      hands.gripTarget(prop, turn.L ? 'gripLturn' : 'gripL', hands.L.position, hands.L.quaternion);
     } else {
-      hands.gripTarget('katana', 'gripL', hands.L.position, hands.L.quaternion);
+      hands.gripTarget(prop, 'gripL', hands.L.position, hands.L.quaternion);
       const plain = hands.trialBend('L');
-      hands.gripTarget('katana', 'gripLturn', hands.L.position, hands.L.quaternion);
-      if (hands.trialBend('L') >= plain) hands.gripTarget('katana', 'gripL', hands.L.position, hands.L.quaternion);
+      hands.gripTarget(prop, 'gripLturn', hands.L.position, hands.L.quaternion);
+      if (hands.trialBend('L') >= plain) hands.gripTarget(prop, 'gripL', hands.L.position, hands.L.quaternion);
     }
   }
 }
 
-/** The katana hung from the right hand's `socket` and the hand moved so its guard is at `guard`, turned `_q`. */
-function hangRight(hands: ExecHands, guard: THREE.Vector3, socket: string): void {
-  hands.setProp('katana', 'R', hands.propShown('katana'), socket);
-  hands.placeProp('katana', 'guard', guard, _q);
+/** The blade hung from the right hand's `socket` and the hand moved so its guard is at `guard`, turned `_q`. */
+function hangRight(hands: ExecHands, guard: THREE.Vector3, socket: string, prop: 'katana' | 'claymore'): void {
+  hands.setProp(prop, 'R', hands.propShown(prop), socket);
+  hands.placeProp(prop, 'guard', guard, _q);
 }
 
 /** Where `bladeArc` writes: the guard, the blade's direction and its edge, view space. */

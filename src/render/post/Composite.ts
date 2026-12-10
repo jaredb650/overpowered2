@@ -91,7 +91,9 @@ vec3 foldedTap(vec2 t) { return fold(texture(tHdr, min(t, uHdrEdge)).rgb); }
 vec3 sceneFetch(vec2 uv) {
   vec2 t = uv * uHdrScale;
   vec3 raw = texture(tHdr, min(t, uHdrEdge)).rgb;
-  if (uEdgeAa < 0.5) return raw;
+#if EDGE_AA == 0
+  return raw;
+#else
   vec3 m = fold(raw);
   float lm = foldedLuma(m);
   float nw = foldedLuma(foldedTap(t + vec2(-uHdrTexel.x, uHdrTexel.y)));
@@ -111,6 +113,7 @@ vec3 sceneFetch(vec2 uv) {
   vec3 outer = inner * 0.5 + 0.25 * (foldedTap(t - dir * 0.5) + foldedTap(t + dir * 0.5));
   float lb = foldedLuma(outer);
   return unfold(lb < lo || lb > hi ? inner : outer);
+#endif
 }
 
 void main() {
@@ -145,7 +148,7 @@ void main() {
 
   // Lens fringing grows toward the corners and the pulse adds to it.
   float caMix = clamp(uChroma * 40.0 + edge, 0.0, 1.0);
-  if (caMix > 0.0) {
+  if (caMix > 0.001) {
     float ca = uChroma + 0.0005 + edge * 0.001;
     vec2 o = fromCentre * ca;
     vec3 fringe = vec3(hdrTap(uv + o).r, color.g, hdrTap(uv - o).b);
@@ -237,27 +240,26 @@ void main() {
     c += uVignetteTint * (eg * eg) * uEdgeGlow * 2.4;
   }
 
-  // Grain sits on the display-referred image and is strongest in the mids, where film shows it.
+  // Triangular IGN dither + film grain share one cheap noise basis.
   float t = fract(uTime * 7.31);
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + t * 59.0, vec2(0.06711056, 0.00583715))));
+  float tri = ign * 2.0 - 1.0;
+  tri = sign(tri) * (1.0 - sqrt(1.0 - abs(tri)));
   if (uGrain > 0.0) {
     float grainMask = 1.0 - abs(dot(c, LUMA) * 2.0 - 1.0) * 0.6;
-    float n = hash12(gl_FragCoord.xy + t * 1531.0) + hash12(gl_FragCoord.yx * 1.31 + t * 977.0) - 1.0;
-    c += n * uGrain * grainMask * 0.5;
+    c += tri * uGrain * grainMask * 0.5;
   }
 
   vec3 display = srgb(c);
   // Triangular IGN dither at one 8-bit step. The blue-hour gradients band without it.
-  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + t * 59.0, vec2(0.06711056, 0.00583715))));
-  float tri = ign * 2.0 - 1.0;
-  tri = sign(tri) * (1.0 - sqrt(1.0 - abs(tri)));
   display += tri / 255.0;
   outColor = vec4(display, 1.0);
 }`;
 
 export class Composite {
-  private readonly pass = new FullscreenPass(FRAG, {
-    tHdr: { value: null },
-    tBloom: { value: null },
+  private readonly uniforms = {
+    tHdr: { value: null as THREE.Texture | null },
+    tBloom: { value: null as THREE.Texture | null },
     uResolution: { value: new THREE.Vector2(1, 1) },
     uTime: { value: 0 },
     uBloomStrength: { value: 0.1 },
@@ -289,7 +291,10 @@ export class Composite {
     uBloomEdge: { value: new THREE.Vector2(1, 1) },
     uEdgeAa: { value: 0 },
     uSharpen: { value: 0.3 },
-  });
+  };
+  private readonly passPlain = new FullscreenPass(FRAG, this.uniforms, { EDGE_AA: 0 });
+  private readonly passAa = new FullscreenPass(FRAG, this.uniforms, { EDGE_AA: 1 });
+  private useEdgeAa = false;
 
   /** Base scene exposure before the grade. The world's luminance targets in DESIGN.md are met at this value. */
   exposure = 1;
@@ -299,29 +304,30 @@ export class Composite {
 
   /** `edgeAa` is for targets without MSAA. */
   setArea(hdr: THREE.WebGLRenderTarget, bloom: THREE.WebGLRenderTarget, edgeAa: boolean): void {
-    const u = this.pass.uniforms;
-    readArea(hdr, u.uHdrScale!.value as THREE.Vector2, u.uHdrEdge!.value as THREE.Vector2);
-    readArea(bloom, u.uBloomScale!.value as THREE.Vector2, u.uBloomEdge!.value as THREE.Vector2);
-    (u.uHdrTexel!.value as THREE.Vector2).set(1 / hdr.width, 1 / hdr.height);
-    u.uEdgeAa!.value = edgeAa ? 1 : 0;
+    const u = this.uniforms;
+    readArea(hdr, u.uHdrScale.value, u.uHdrEdge.value);
+    readArea(bloom, u.uBloomScale.value, u.uBloomEdge.value);
+    u.uHdrTexel.value.set(1 / hdr.width, 1 / hdr.height);
+    u.uEdgeAa.value = edgeAa ? 1 : 0;
+    this.useEdgeAa = edgeAa;
   }
 
   render(renderer: THREE.WebGLRenderer, hdr: THREE.Texture, bloom: THREE.Texture, width: number, height: number, time: number, state: PostState): void {
-    const u = this.pass.uniforms;
+    const u = this.uniforms;
     const g = state.grade;
-    u.tHdr!.value = hdr;
-    u.tBloom!.value = bloom;
-    (u.uResolution!.value as THREE.Vector2).set(width, height);
-    u.uTime!.value = time;
-    u.uBloomStrength!.value = this.bloomStrength * g.bloom;
+    u.tHdr.value = hdr;
+    u.tBloom.value = bloom;
+    u.uResolution.value.set(width, height);
+    u.uTime.value = time;
+    u.uBloomStrength.value = this.bloomStrength * g.bloom;
     // Callers pass anything from 0.01 to over 1, so the screen offset saturates instead of tearing the image.
-    u.uChroma!.value = 0.05 * (1 - Math.exp(-state.chromaNow * 6));
-    u.uRadial!.value = state.radialNow;
-    u.uSoft!.value = state.suppression;
-    u.uSpeed!.value = state.speed;
-    u.uLow!.value = state.lowHealth;
-    (u.uFlash!.value as THREE.Color).copy(state.flashColor);
-    const dmg = u.uDamage!.value as THREE.Vector4[];
+    u.uChroma.value = 0.05 * (1 - Math.exp(-state.chromaNow * 6));
+    u.uRadial.value = state.radialNow;
+    u.uSoft.value = state.suppression;
+    u.uSpeed.value = state.speed;
+    u.uLow.value = state.lowHealth;
+    u.uFlash.value.copy(state.flashColor);
+    const dmg = u.uDamage.value;
     let dmgActive = 0;
     for (let i = 0; i < dmg.length; i++) {
       const a = state.damage[i * 2]!;
@@ -329,31 +335,35 @@ export class Composite {
       dmg[i]!.set(a.x, a.y, b.x, b.y);
       if (a.y > 0 || b.y > 0) dmgActive = 1;
     }
-    u.uDamageActive!.value = dmgActive;
-    u.uExposure!.value = this.exposure * g.exposure * (1 + state.exposureAdd);
-    u.uContrast!.value = g.contrast;
-    u.uSaturation!.value = g.saturation;
-    (u.uLift!.value as THREE.Vector3).fromArray(g.lift);
-    (u.uGain!.value as THREE.Vector3).fromArray(g.gain);
-    (u.uShadowTint!.value as THREE.Vector3).fromArray(g.shadowTint);
-    (u.uHighlightTint!.value as THREE.Vector3).fromArray(g.highlightTint);
-    u.uIsolate!.value = g.isolate;
-    (u.uKeepHue!.value as THREE.Vector3).fromArray(g.keepHue);
-    u.uVignette!.value = g.vignette;
-    (u.uVignetteTint!.value as THREE.Vector3).fromArray(g.vignetteTint);
-    u.uEdgeGlow!.value = g.edgeGlow;
-    u.uGrain!.value = this.grainEnabled ? g.grain : 0;
-    this.pass.render(renderer, null);
+    u.uDamageActive.value = dmgActive;
+    u.uExposure.value = this.exposure * g.exposure * (1 + state.exposureAdd);
+    u.uContrast.value = g.contrast;
+    u.uSaturation.value = g.saturation;
+    u.uLift.value.fromArray(g.lift);
+    u.uGain.value.fromArray(g.gain);
+    u.uShadowTint.value.fromArray(g.shadowTint);
+    u.uHighlightTint.value.fromArray(g.highlightTint);
+    u.uIsolate.value = g.isolate;
+    u.uKeepHue.value.fromArray(g.keepHue);
+    u.uVignette.value = g.vignette;
+    u.uVignetteTint.value.fromArray(g.vignetteTint);
+    u.uEdgeGlow.value = g.edgeGlow;
+    u.uGrain.value = this.grainEnabled ? g.grain : 0;
+    (this.useEdgeAa ? this.passAa : this.passPlain).render(renderer, null);
   }
 
   async warm(renderer: THREE.WebGLRenderer): Promise<void> {
     const keep = renderer.getRenderTarget();
-    const job = this.pass.compile(renderer, null);
+    const jobs = [
+      this.passPlain.compile(renderer, null),
+      this.passAa.compile(renderer, null),
+    ];
     renderer.setRenderTarget(keep);
-    await job;
+    await Promise.all(jobs);
   }
 
   dispose(): void {
-    this.pass.dispose();
+    this.passPlain.dispose();
+    this.passAa.dispose();
   }
 }

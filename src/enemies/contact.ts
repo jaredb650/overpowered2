@@ -167,10 +167,15 @@ function holdOff(e: Enemy, w: AiWorld, nx: number, nz: number, gap: number, step
 export function updateContact(e: Enemy, w: AiWorld): void {
   const p = w.player;
   if (!p.alive || e.airborne || e.pinned || e.carried) return;
-  // A vault or a hop over a stunned man (kicks-and-parkour 3.8) is a scripted path over him: nothing bumps or bowls it,
-  // or the dash into the hop would knock down the man it is about to plant on. Katana Dash Slash and Instinct homing
-  // manage their own cuts / bystander shoves without bumping or halting the player.
-  if (w.ctx.player.vaulting === true || w.ctx.weapons?.dashSlashing === true || w.ctx.weapons?.instinctHoming === true) return;
+  // A vault, a hop over a stunned man (kicks-and-parkour 3.8), or an air assassination dive is a scripted path onto him:
+  // nothing bumps or bowls him down right before the move connects. Katana Dash Slash and Instinct homing manage their
+  // own cuts / bystander shoves without bumping or halting the player.
+  if (
+    w.ctx.player.vaulting === true
+    || w.ctx.player.dropAssassinating === true
+    || w.ctx.weapons?.dashSlashing === true
+    || w.ctx.weapons?.instinctHoming === true
+  ) return;
   const dx = p.position.x - e.position.x;
   const dz = p.position.z - e.position.z;
   const solid = e.def.mass >= SOLID_MASS;
@@ -213,6 +218,7 @@ export function updateContact(e: Enemy, w: AiWorld): void {
     }
   }
 
+  if (e.frozen > 0) return;
   if ((!landing && speed < SHOVE_SPEED) || w.now < e.lastBumpAt + SHOVE_COOLDOWN || e.isBoss) return;
   // A kick flying in whose boot has not landed: the boot throws him, not the body ahead of it (Kick.ts `kickingIn`).
   if (w.ctx.weapons?.kickingIn === true) return;
