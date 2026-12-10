@@ -1282,5 +1282,186 @@ describe('Katana Polish v3: Directional Slash Indicator, World Slash FX & Heavy 
   });
 });
 
+// =================================================================================================
+// E. Sheathed Katana Iaido Persistence During Kicks & Parkour Occupy
+// =================================================================================================
+
+describe('Sheathed katana Iaido view persists during kicks and parkour occupy', () => {
+  it('kicking while holding a sheathed katana keeps setKatanaIaido active with state === "sheathed" on start and every kick frame', () => {
+    const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
+    const prevSet = vm.setKatanaIaido;
+    const iaido: { current: { state: string } | null } = { current: null };
+    const seenNonNull: string[] = [];
+    vm.setKatanaIaido = (view: { state: string } | null) => {
+      iaido.current = view ? { state: view.state } : null;
+      if (view) seenNonNull.push(view.state);
+    };
+    try {
+      // 1. Sheathed katana + kick: stays 'sheathed' on start frame and across the entire kick duration.
+      setupWeapon('sword');
+      r.weapons.give('smg');
+      r.weapons.switchTo('smg');
+      r.run(0.1, FPS);
+      r.weapons.switchTo('sword');
+      r.run(0.1, FPS);
+      expect(r.weapons.katanaSheath.state).toBe('sheathed');
+      expect(iaido.current?.state).toBe('sheathed');
+
+      r.input.simulate('melee', true);
+      r.run(1 / FPS, FPS);
+      r.input.simulate('melee', false);
+      expect(rec.kicks).toHaveLength(1);
+      expect(iaido.current).not.toBeNull();
+      expect(iaido.current!.state).toBe('sheathed');
+
+      // Step through every frame of the kick and verify Iaido never drops to null.
+      const frames = Math.ceil((KICK.duration + 0.1) * FPS);
+      for (let i = 0; i < frames; i++) {
+        r.run(1 / FPS, FPS);
+        expect(iaido.current, `kick frame ${i}`).not.toBeNull();
+        expect(iaido.current!.state, `kick frame ${i}`).toBe('sheathed');
+      }
+
+      // 2. Sheathed katana + occupy (parkour/climb): stays 'sheathed' on occupy start and every occupied frame.
+      r.weapons.occupy(0.2);
+      expect(iaido.current).not.toBeNull();
+      expect(iaido.current!.state).toBe('sheathed');
+      for (let i = 0; i < 15; i++) {
+        r.run(1 / FPS, FPS);
+        expect(iaido.current, `occupy frame ${i}`).not.toBeNull();
+        expect(iaido.current!.state, `occupy frame ${i}`).toBe('sheathed');
+      }
+
+      // 3. Drawn katana + kick: leaves setKatanaIaido(null) so drawn blade dips normally.
+      setupWeapon('sword'); // setupWeapon sets katanaSheath.state = 'drawn'
+      expect(r.weapons.katanaSheath.state).toBe('drawn');
+      expect(iaido.current).toBeNull();
+      r.input.simulate('melee', true);
+      r.run(1 / FPS, FPS);
+      r.input.simulate('melee', false);
+      expect(rec.kicks).toHaveLength(1);
+      expect(iaido.current).toBeNull();
+      for (let i = 0; i < Math.ceil(KICK.duration * FPS); i++) {
+        r.run(1 / FPS, FPS);
+        expect(iaido.current, `drawn kick frame ${i}`).toBeNull();
+      }
+
+      // 4. Firearm + kick: never activates katana Iaido.
+      setupWeapon('smg');
+      seenNonNull.length = 0;
+      iaido.current = null;
+      r.input.simulate('melee', true);
+      r.run(1 / FPS, FPS);
+      r.input.simulate('melee', false);
+      expect(rec.kicks).toHaveLength(1);
+      r.run(KICK.duration + 0.05, FPS);
+      expect(seenNonNull).toEqual([]);
+      expect(iaido.current).toBeNull();
+    } finally {
+      vm.setKatanaIaido = prevSet;
+    }
+  });
+});
+
+// =================================================================================================
+// F. Layered Landed-Slash SFX (Played ON TOP of Existing Sounds)
+// =================================================================================================
+
+describe('Katana layered landed-slash SFX (played ON TOP of existing sounds)', () => {
+  it('light slash plays BOTH katana_flesh_hit AND layered katana_slash_light_hit', () => {
+    setupWeapon('sword');
+    const d = ahead(1.5, 0, 500);
+    r.record.sounds.length = 0;
+    tapLmb(false);
+    r.run(0.3, FPS);
+    expect(d.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_flesh_hit');
+    expect(r.record.sounds).toContain('katana_slash_light_hit');
+    expect(r.record.sounds).not.toContain('katana_slash_heavy_hit');
+    expect(r.record.sounds).not.toContain('katana_slash_charged_hit');
+  });
+
+  it('uncharged heavy slash plays BOTH existing contact sound AND layered katana_slash_heavy_hit', () => {
+    setupWeapon('sword');
+    const d = ahead(1.6, 0, 500);
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('left', 0);
+    r.run(0.75, FPS);
+    expect(d.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_flesh_hit');
+    expect(r.record.sounds).toContain('katana_slash_heavy_hit');
+    expect(r.record.sounds).not.toContain('katana_slash_charged_hit');
+  });
+
+  it('charged heavy slash (charge >= 0.65) plays BOTH existing contact sound AND layered katana_slash_charged_hit, including on a bisecting kill', () => {
+    // 1. Non-killing charged heavy slash: both katana_flesh_hit and katana_slash_charged_hit.
+    setupWeapon('sword');
+    const tank = ahead(1.6, 0, 1000);
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('left', HEAVY_CHARGE_SECONDS + 0.05);
+    r.run(0.75, FPS);
+    expect(tank.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_flesh_hit');
+    expect(r.record.sounds).toContain('katana_slash_charged_hit');
+
+    // 2. Bisecting kill (slicePlaneNormal present): still layers katana_slash_charged_hit on top of gore's slice sound.
+    setupWeapon('sword');
+    const target = ahead(1.6, 0, 100);
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('left', HEAVY_CHARGE_SECONDS + 0.05);
+    r.run(0.75, FPS);
+    expect(target.alive).toBe(false);
+    expect(target.hits[0]!.slicePlaneNormal).toBeDefined();
+    expect(r.record.sounds).toContain('katana_slash_charged_hit');
+  });
+
+  it('draw slash from sheath plays BOTH existing contact sound AND layered katana_slash_heavy_hit', () => {
+    setupWeapon('sword');
+    r.weapons.katanaSheath.onEquip();
+    r.run(0.05, FPS);
+    const d = ahead(1.5, 0, 500);
+    r.record.sounds.length = 0;
+    tapLmb(false);
+    r.run(0.35, FPS);
+    expect(d.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_flesh_hit');
+    expect(r.record.sounds).toContain('katana_slash_heavy_hit');
+  });
+
+  it('stabs (stab1 and heavyThrust) and energy-blade slashes do NOT play any katana_slash_*_hit layer', () => {
+    const isSlashLayer = (id: string) => id.startsWith('katana_slash_') && id.endsWith('_hit');
+
+    // 1. Light stab (stab1)
+    setupWeapon('sword');
+    const d1 = ahead(2.0, 0, 500);
+    r.record.sounds.length = 0;
+    tapLmb(true);
+    r.run(0.38, FPS);
+    expect(d1.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_stab_in_out');
+    expect(r.record.sounds.some(isSlashLayer)).toBe(false);
+
+    // 2. Heavy thrust (heavyThrust)
+    setupWeapon('sword');
+    const d2 = ahead(1.6, 0, 500);
+    r.record.sounds.length = 0;
+    holdAndReleaseHeavy('back', HEAVY_CHARGE_SECONDS + 0.05);
+    r.run(0.75, FPS);
+    expect(d2.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_stab_in_out');
+    expect(r.record.sounds.some(isSlashLayer)).toBe(false);
+
+    // 3. Energy blade slash (vaporize === true)
+    setupWeapon('sword', true);
+    const d3 = ahead(1.5, 0, 500);
+    r.record.sounds.length = 0;
+    tapLmb(false);
+    r.run(0.3, FPS);
+    expect(d3.hits).toHaveLength(1);
+    expect(r.record.sounds).toContain('katana_energy_sear');
+    expect(r.record.sounds.some(isSlashLayer)).toBe(false);
+  });
+});
+
 
 

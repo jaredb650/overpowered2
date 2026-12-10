@@ -1281,6 +1281,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
     this.stopEverything();
     this.occupied = seconds;
+    if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
   }
 
   /** Riot shield state snapshot for HUD arm-fatigue meter and co-op sync. */
@@ -1469,6 +1470,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (this.occupied > 0) {
       this.occupied -= dt;
+      if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
       return;
     }
     // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
@@ -1496,10 +1498,12 @@ export class Weapons implements WeaponSystem, Guard {
       // After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse (Kick.canStart says when).
       if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {
         this.startKick();
+        if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
         return;
       }
       this.kicker.update(dt);
       this.endContinuous();
+      if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
       return;
     }
     // The bayonet's hold, stab, charge or lockout: the gun fires, aims and reloads nothing meanwhile. A seat ends it.
@@ -4320,6 +4324,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.cancelReload();
     this.clearScope(false);
     this.sword.cancel();
+    if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
     if (this.chargeLevel > 0 || this.chargeFull) {
       this.chargeLevel = 0;
       this.chargeFull = false;

@@ -1290,6 +1290,10 @@ const katanaSamples: SoundDef[] = [
   katana('katana_flesh_hit', takesOf('katana_flesh_hit', 4), 0.23, 'flesh_slice', 'gore', KATANA_BODY),
   katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_slice_half', takesOf('katana_slice_half', 3), 0.31, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
+  // Layered landed-slash texture accents (played ON TOP of existing flesh/kill/slice sounds per attack weight; never replace them).
+  katana('katana_slash_light_hit', takesOf('katana_slash_light_hit', 4), 0.18, 'flesh_slice', 'gore', { ...KATANA_BODY, priority: 7 }),
+  katana('katana_slash_heavy_hit', takesOf('katana_slash_heavy_hit', 4), 0.26, 'flesh_slice', 'gore', { ...KATANA_BODY, priority: 7 }),
+  katana('katana_slash_charged_hit', takesOf('katana_slash_charged_hit', 4), 0.30, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8 }),
   // The owner's arterial blood-spray hiss (2026-12-06, supplied file converted to mono 44.1 kHz 96 kbit/s MP3,
   // leading/trailing dead silence trimmed): fired as a pre-separation telegraph right before held slice pieces slide apart.
   katana('katana_slice_spray', ['katana_slice_spray_1'], 0.30, 'blood_spurt', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2, pitchJitter: 0.07 }),

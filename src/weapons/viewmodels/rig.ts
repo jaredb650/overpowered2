@@ -930,6 +930,7 @@ export class Rig implements ViewmodelRig {
 
   /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) through ExecHands; null hands back to the sword rig. */
   setKatanaIaido(view: KatanaIaidoView | null): void {
+    if (view !== null && this.def && this.def.id !== 'sword') return;
     this.iaidoView = view;
     this.execHands?.ownIaido(view !== null);
   }

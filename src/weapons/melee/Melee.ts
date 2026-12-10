@@ -294,6 +294,8 @@ export class Melee {
   private readonly dashCandidates: DashSlashCandidate<EnemyInstance>[] = [];
   /** Charge (0..1) of the currently executing katana directional heavy swing; 0 for all other attacks. */
   private heavyReleaseCharge = 0;
+  /** True while `executeDrawSlashCut` is scanning hits so draw slashes layer the heavy slash accent. */
+  private drawingSlash = false;
   /** Reusable directional slash crosshair state (zero per-frame heap allocations). */
   private readonly slashIndicator: KatanaSlashIndicator = {
     active: false, mode: 'slash', angleDeg: 0, tier: 'light', charge: 0,
@@ -1701,6 +1703,10 @@ export class Melee {
         c.audio.play(id, { position: at, pitchJitter: 0.04 });
         this.tellWave(id, at);
       }
+      const layerId = this.slashLayerSound(o.vaporize === true, false, 'heavy');
+      if (layerId) {
+        c.audio.play(layerId, { position: at, pitchJitter: 0.04 });
+      }
       if (o.vaporize) this.sear(at, dir);
       else {
         c.fx.bloodHit(at, dir, toldKill(res) ? 1.6 : 1.1);
@@ -2095,6 +2101,15 @@ export class Melee {
         pitchJitter: flurry ? 0 : 0.05,
         unaffectedByTime: flurry || undefined,
       });
+      const layerId = this.slashLayerSound(energy, false);
+      if (layerId) {
+        c.audio.play(layerId, {
+          position: cutPt,
+          pitch: flurry ? 1 : undefined,
+          pitchJitter: flurry ? 0 : 0.05,
+          unaffectedByTime: flurry || undefined,
+        });
+      }
       this.contactShake(false);
       this.meet('kill');
       if (!energy) c.viewmodel.spatter?.(cutPt, 0.5, false);
@@ -2311,6 +2326,10 @@ export class Melee {
         this.toldJab = this.jab;
         if (lastJab && stab) this.fl.heard = true;
       }
+      const layerId = this.slashLayerSound(o.vaporize === true, stab);
+      if (layerId) {
+        c.audio.play(layerId, { position: point, pitchJitter: 0.04 });
+      }
       this.sinkInto(e, near, point, killed, o.vaporize === true);
       if (pairHit) {
         const pairDir = flurryHit ? this.flD : push;
@@ -2407,6 +2426,26 @@ export class Melee {
     if (stab && chopOnly) return killed ? 'katana_flurry_hit_kill' : 'katana_flurry_hit';
     if (stab) return killed ? 'katana_stab_in_out_kill' : 'katana_stab_in_out';
     return killed ? 'katana_slice_kill' : this.def.flesh;
+  }
+
+  /**
+   * Additional landed-slash SFX layered ON TOP of existing contact/kill/slice sounds (never replaces them).
+   * Returns null for non-katana melee, energy-blade cauterization, or thrusts/stabs.
+   */
+  private slashLayerSound(vaporize: boolean, stab: boolean, tier?: 'light' | 'heavy' | 'charged'): string | null {
+    if (!this.katana || vaporize || stab) return null;
+    const t = tier ?? (
+      (this.special === 'heavy' && this.heavyReleaseCharge >= 0.65) || this.special === 'cleave'
+        ? 'charged'
+        : this.special === 'heavy' || this.special === 'tornado' || this.special === 'wave' || this.drawingSlash
+          ? 'heavy'
+          : 'light'
+    );
+    return t === 'charged'
+      ? 'katana_slash_charged_hit'
+      : t === 'heavy'
+        ? 'katana_slash_heavy_hit'
+        : 'katana_slash_light_hit';
   }
 
   /**
@@ -2670,7 +2709,12 @@ export class Melee {
     }
     c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
     this.crescent(LIGHT_ARC, 2.2, 2.6, LIGHT_TILT, 'light');
-    this.swingScan();
+    this.drawingSlash = true;
+    try {
+      this.swingScan();
+    } finally {
+      this.drawingSlash = false;
+    }
     this.wallHit();
     this.emitFired();
   }
@@ -2812,6 +2856,10 @@ export class Melee {
     const id = this.contactSound(o.vaporize === true, killed);
     c.audio.play(id, { position: at, pitchJitter: 0.04 });
     this.show.sound(id, 1, at);
+    const layerId = this.slashLayerSound(o.vaporize === true, false, 'charged');
+    if (layerId) {
+      c.audio.play(layerId, { position: at, pitchJitter: 0.04 });
+    }
     c.hud.hitMarker(killed ? 'kill' : 'body');
   }
 
