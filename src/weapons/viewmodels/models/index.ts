@@ -55,25 +55,82 @@ export interface OffhandSet {
   stim: Model;
 }
 
+const DEF_FACTORIES: Record<string, (kit: Kit) => ViewDef> = {
+  shotgun: shotgunDef,
+  rocket: rocketDef,
+  autocannon: autocannonDef,
+  sword: swordDef,
+  greatsword: greatswordDef,
+  judge: judgeDef,
+  lance: lanceDef,
+  autoclave: autoclaveDef,
+  kiln: kilnDef,
+  stakegun: stakegunDef,
+  gaff: gaffDef,
+  // Key 8: the Trommel wears the `buzzsaw` id. `?slot8=old` brings the Buzzsaw's own model back with its numbers.
+  buzzsaw: kit => (SLOT8_OLD ? buzzsawDef(kit) : trommelDef(kit)),
+  piledriver: piledriverDef,
+  metalstorm: metalstormDef,
+  // Family members: the second weapon on a number key. One line here and one row in WEAPONS is the whole of adding one.
+  harrow: harrowDef,
+  shear: shearDef,
+  bodkin: bodkinDef,
+  rivet: rivetDef,
+  sabot: sabotDef,
+  awl: awlDef,
+  furrow: furrowDef,
+  auger: augerDef,
+  thresher: thresherDef,
+  billhook: billhookDef,
+  mattock: mattockDef,
+  quiver: quiverDef,
+  mgl: mglDef,
+  satchel: satchelDef,
+  howitzer: howitzerDef,
+  deuce: deuceDef,
+  ultramag: ultramagDef,
+  gimlet: gimletDef,
+  autoraffica: autorafficaDef,
+  tacker: tackerDef,
+  sprig: sprigDef,
+  flail: flailDef,
+  // Key 5 beside the sword. Their swings are one clip, models/melee.ts, with each one's own poses.
+  knife: knifeDef,
+  crowbar: crowbarDef,
+  shovel: shovelDef,
+  baton: batonDef,
+  // The akimbo mod's left-hand pistols (weapons/mods.ts AKIMBO_GUNS); the SMG's own `smgLeft` is handled by smgDefs.
+  rivetLeft: kit => leftOf(rivetDef(kit)),
+  ultramagLeft: kit => leftOf(ultramagDef(kit)),
+  judgeLeft: kit => leftOf(judgeDef(kit)),
+  autorafficaLeft: kit => leftOf(autorafficaDef(kit)),
+  tackerLeft: kit => leftOf(tackerDef(kit)),
+  sprigLeft: kit => leftOf(sprigDef(kit)),
+};
+
+export const VIEW_DEF_IDS: readonly string[] = ['smg', 'smgLeft', ...Object.keys(DEF_FACTORIES)];
+
+export function buildDef(kit: Kit, id: string, cache?: Record<string, ViewDef>): ViewDef | undefined {
+  if (cache && cache[id]) return cache[id];
+  if (id === 'smg' || id === 'smgLeft') {
+    const smg = smgDefs(kit);
+    if (cache) {
+      cache.smg = smg.right;
+      cache.smgLeft = smg.left;
+    }
+    return id === 'smg' ? smg.right : smg.left;
+  }
+  const factory = DEF_FACTORIES[id];
+  if (!factory) return undefined;
+  const def = factory(kit);
+  if (cache) cache[id] = def;
+  return def;
+}
+
 export function buildDefs(kit: Kit): Record<string, ViewDef> {
-  const smg = smgDefs(kit);
-  return {
-    smg: smg.right, smgLeft: smg.left, shotgun: shotgunDef(kit), rocket: rocketDef(kit), autocannon: autocannonDef(kit), sword: swordDef(kit), greatsword: greatswordDef(kit),
-    judge: judgeDef(kit), lance: lanceDef(kit), autoclave: autoclaveDef(kit), kiln: kilnDef(kit), stakegun: stakegunDef(kit), gaff: gaffDef(kit),
-    // Key 8: the Trommel wears the `buzzsaw` id. `?slot8=old` brings the Buzzsaw's own model back with its numbers.
-    buzzsaw: SLOT8_OLD ? buzzsawDef(kit) : trommelDef(kit), piledriver: piledriverDef(kit), metalstorm: metalstormDef(kit),
-    // Family members: the second weapon on a number key. One line here and one row in WEAPONS is the whole of adding one.
-    harrow: harrowDef(kit), shear: shearDef(kit), bodkin: bodkinDef(kit), rivet: rivetDef(kit), sabot: sabotDef(kit), awl: awlDef(kit), furrow: furrowDef(kit), auger: augerDef(kit), thresher: thresherDef(kit), billhook: billhookDef(kit), mattock: mattockDef(kit), quiver: quiverDef(kit), mgl: mglDef(kit), satchel: satchelDef(kit), howitzer: howitzerDef(kit),
-    deuce: deuceDef(kit), ultramag: ultramagDef(kit), gimlet: gimletDef(kit), autoraffica: autorafficaDef(kit), tacker: tackerDef(kit),
-    sprig: sprigDef(kit),
-    flail: flailDef(kit),
-    // Key 5 beside the sword. Their swings are one clip, models/melee.ts, with each one's own poses.
-    knife: knifeDef(kit), crowbar: crowbarDef(kit), shovel: shovelDef(kit), baton: batonDef(kit),
-    // The akimbo mod's left-hand pistols (weapons/mods.ts AKIMBO_GUNS); the SMG's own `smgLeft` is above.
-    rivetLeft: leftOf(rivetDef(kit)), ultramagLeft: leftOf(ultramagDef(kit)), judgeLeft: leftOf(judgeDef(kit)),
-    autorafficaLeft: leftOf(autorafficaDef(kit)), tackerLeft: leftOf(tackerDef(kit)),
-    sprigLeft: leftOf(sprigDef(kit)),
-  };
+  const out: Record<string, ViewDef> = {};
+  for (const id of VIEW_DEF_IDS) buildDef(kit, id, out);
+  return out;
 }
 
 /**

@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { DevFlags } from '../core/devflags';
 import { FullscreenPass } from './fullscreen';
-import { Flag, cellRect, isBloodCell } from './decalSheet';
+import { CELL, Flag, cellRect, isBloodCell } from './decalSheet';
 
 export const MapTuning = {
   /** Tiles across the texture, and pixels across a tile. */
@@ -89,6 +89,7 @@ uniform vec4 uCell;
 uniform vec4 uQuad;
 uniform vec4 uAxes;
 uniform vec3 uHow;
+uniform vec4 uPool;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
@@ -97,9 +98,43 @@ void main() {
   vec2 q = vec2(dot(d, uAxes.xy) / dot(uAxes.xy, uAxes.xy), dot(d, uAxes.zw) / dot(uAxes.zw, uAxes.zw)) + 0.5;
   if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) discard;
   q = mix(q, 1.0 - q, uHow.yz);
-  float field = texture(tSheet, uCell.xy + q * uCell.zw).a;
-  // The tile keeps the outline as the sheet does: 0.5 is the edge.
-  float f = clamp(0.5 + (field - uHow.x), 0.0, 1.0);
+  float f;
+  if (uPool.x > 0.5) {
+    // Procedural pour & death pools (Decals.placePool): match the live shader's exact organic outline when baked.
+    vec2 fromC = (q - 0.5) * 2.0;
+    float s0 = uPool.y;
+    vec2 warpC = fromC;
+    if (uPool.x > 1.5) {
+      warpC += vec2(sin(s0) * 0.055, cos(s0 * 1.43) * 0.055);
+      warpC += vec2(
+        sin(fromC.y * 2.8 + s0 * 1.1) + 0.50 * cos(fromC.x * 4.2 - s0 * 0.7),
+        cos(fromC.x * 2.6 - s0 * 0.9) + 0.50 * sin(fromC.y * 4.0 + s0 * 1.3)
+      ) * 0.070;
+    }
+    float r = length(warpC);
+    float ang = atan(warpC.y, warpC.x);
+    float edgeR;
+    if (uPool.x > 1.5) {
+      float wobble = 0.135 * sin(ang * 2.0 + s0)
+        + 0.115 * cos(ang * 3.0 - s0 * 1.37)
+        + 0.078 * sin(ang * 4.0 + s0 * 2.13)
+        + 0.048 * cos(ang * 5.0 - s0 * 0.71)
+        + 0.028 * sin(ang * 6.0 + s0 * 1.91)
+        + 0.016 * cos(ang * 7.0 - s0 * 2.53);
+      edgeR = clamp(0.62 + wobble, 0.24, 0.90);
+    } else {
+      float wobble = 0.042 * sin(ang * 2.0 + s0)
+        + 0.030 * cos(ang * 3.0 - s0 * 1.37)
+        + 0.018 * sin(ang * 4.0 + s0 * 2.13)
+        + 0.009 * cos(ang * 5.0 - s0 * 0.71);
+      edgeR = 0.70 + wobble;
+    }
+    f = clamp(0.5 + (edgeR - r) * 5.0, 0.0, 1.0);
+  } else {
+    float field = texture(tSheet, uCell.xy + q * uCell.zw).a;
+    // The tile keeps the outline as the sheet does: 0.5 is the edge.
+    f = clamp(0.5 + (field - uHow.x) * uPool.z, 0.0, 1.0);
+  }
   if (f < 0.12) discard;
   outColor = vec4(f, 0.0, 0.0, 1.0);
 }`;
@@ -127,7 +162,7 @@ export class BloodMap {
     const px = MapTuning.side * MapTuning.tilePx;
     this.target = new THREE.WebGLRenderTarget(px, px, {
       format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true,
-      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 8,
     });
     this.target.texture.name = 'bloodMap';
     // Generate mipmaps once per batch at the end of flush(), not on every individual stain draw.
@@ -136,7 +171,7 @@ export class BloodMap {
     this.queue = new Float32Array(MapTuning.perBatch * 4 * 20);
     this.pass = new FullscreenPass(FRAG, {
       tSheet: { value: sheet }, uCell: { value: new THREE.Vector4() }, uQuad: { value: new THREE.Vector4() },
-      uAxes: { value: new THREE.Vector4() }, uHow: { value: new THREE.Vector3() },
+      uAxes: { value: new THREE.Vector4() }, uHow: { value: new THREE.Vector3() }, uPool: { value: new THREE.Vector4() },
     });
     const m = this.pass.material;
     // A texel keeps the most blood any stain put there.
@@ -313,12 +348,26 @@ export class BloodMap {
       const ax = q[o]!, az = q[o + 2]!, bx = q[o + 4]!, bz = q[o + 6]!;
       // Half the stain's reach along world X and Z.
       const hx = (Math.abs(ax) + Math.abs(bx)) * 0.5, hz = (Math.abs(az) + Math.abs(bz)) * 0.5;
-      const cell = Math.floor(q[o + 16]!);
-      const bits = Math.floor(Math.floor(q[o + 18]!) / 8);
+      const packedX = q[o + 16]!;
+      const packedZ = q[o + 18]!;
+      const cell = Math.floor(packedX);
+      const fracX = packedX - cell;
+      const wholeZ = Math.floor(packedZ);
+      const kind = wholeZ % 8;
+      const bits = Math.floor(wholeZ / 8);
+      const seed = packedZ - wholeZ;
+      const isPourPool = kind === Flag.Blood && cell >= CELL.pool && cell < CELL.pool + 3;
       cellRect(cell, _rect);
       (u.uCell!.value as THREE.Vector4).set(_rect[0], _rect[1], _rect[2], _rect[3]);
       (u.uAxes!.value as THREE.Vector4).set(ax, az, bx, bz);
-      (u.uHow!.value as THREE.Vector3).set(0.32 + 0.4 * (q[o + 16]! % 1), bits & 1, bits & 2 ? 1 : 0);
+      const th = 0.32 + 0.4 * fracX - (kind === Flag.Grow ? 0.03 : 0);
+      (u.uHow!.value as THREE.Vector3).set(th, bits & 1, bits & 2 ? 1 : 0);
+      (u.uPool!.value as THREE.Vector4).set(
+        isPourPool ? (fracX > 0.68 ? 2 : 1) : 0,
+        isPourPool ? seed * 57 + cell * 7.3 : 0,
+        kind === Flag.Grow ? 4 : 1,
+        0,
+      );
       const iy = Math.round(cy / t.level);
       for (let ix = Math.floor((cx - hx) / TILE_SPAN); ix <= Math.floor((cx + hx) / TILE_SPAN); ix++) {
         for (let iz = Math.floor((cz - hz) / TILE_SPAN); iz <= Math.floor((cz + hz) / TILE_SPAN); iz++) {

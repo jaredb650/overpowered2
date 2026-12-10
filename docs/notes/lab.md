@@ -41,12 +41,11 @@ the chest, out at death, a blood pool). `?fire=0` starts a page with it off and 
 button starts with its key, so `Draw a weapon` stays in key order with a family side by side, then by name. A mod sorts by its gun's
 name and then its own, so all of one gun's mods sit together.
 
-**Weapon mods.** Under the weapons, `WEAPON MODS` has a row a mod (`src/weapons/mods.ts`): the first button grants it unfitted and is
-lit while it is held, the second fits it (granting it first if need be) or, reading `Remove`, takes it off. Anywhere and at any time,
-in a wave too: the rule that a mod never changes in a fight is the Crucible shop's, not the weapons'. A restart takes them back. The
-helper is `src/lab/mods.ts` (`modCheat`), tested in `src/lab/mods.test.ts`. The arsenal box and `Give all weapons` hand out no mods.
+**Layout and folding** (owner, 2026-12-10). Every top-level section and nested sub-section is a native `<details>` drawer folded shut by default (`PLAYER & SHOP`, `WEAPONS`, `WEAPON MODS`, `IMPLANTS`, `BRAIN CHIPS (T)`, `CALL-INS & PERKS`, `SPAWN ENEMIES`, `VEHICLES & EMPLACEMENTS`, `TIME`, `MOVEMENT`, `BODIES & GORE`, `MISSIONS`, plus injected `ALLIES` and `DEFENSE`), so the full menu fits on screen with no scrolling until you unfold what you need. A pinned top bar holds `Fold all` and a live `Filter controls...` box that temporarily opens matching drawers and restores the prior folded state when cleared.
 
-**Grants.** The panel has buttons for all 8 call-ins, straight to the inventory, every perk and powerup, and the combo. Each call-in is used with its usual key. Combos and perks start off on the range, so a combo set there shows but pays nothing until that box is ticked. Under `?dev=1` it is on: set 15, make a kill, and Airstrike, Warthog and Berserk arrive. A perk with `retrigger: 'ignore'` does nothing on a second press while it runs.
+**Weapon mods.** `WEAPON MODS` groups mods into one folded sub-section per weapon (alphabetical by weapon, then by mod name) with a `Held: <weapon> — open mods` shortcut button at the top and a `HELD` pill + fitted count badge on each gun's header. Each row has the mod's name (grants unfitted, lit while held) and a compact `Fit`/`Remove` button. Anywhere and at any time, in a wave too: the rule that a mod never changes in a fight is the Crucible shop's, not the weapons'. A restart takes them back. The helper is `src/lab/mods.ts` (`modCheat`), tested in `src/lab/mods.test.ts`. The arsenal box and `Give all weapons` hand out no mods.
+
+**Grants.** `CALL-INS & PERKS` folds out into `Call-ins to inventory`, `Perks`, `Powerups` and `Combo`. Each call-in is used with its usual key. Combos and perks (`PLAYER & SHOP`) start off on the range, so a combo set there shows but pays nothing until that box is ticked. Under `?dev=1` it is on: set 15, make a kill, and Airstrike, Warthog and Berserk arrive. A perk with `retrigger: 'ignore'` does nothing on a second press while it runs.
 
 Settings live in localStorage, one copy for the range, one for `?dev=1` and one for the dev server's other pages, so a test never leaks into a run. God mode and every weapon hold through a restart, a mission's loadout and a checkpoint redeploy. A hotkey the player has bound to a game action is the game's, and with the panel open over a menu the menu does not hear the keys.
 

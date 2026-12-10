@@ -65,7 +65,7 @@ import {
   buildFaceDent, buildKneeStump, buildStump, eyeballGibAsset, fitFor, leftEyeSocket, STUMP_KINDS,
   stumpFarGeometry, stumpGeometry, stumpMaterial, type PartialStumpKind, type StumpPatch,
 } from './stumps';
-import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
+import { buildLimbStump, chooseLimbTear, LIMB_JOINTS, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, warmLimbStumpsForJoint, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
 import { HangingParts, HangTuning } from './hang';
 import { YSplit, YSplits } from './ysplit';
@@ -4233,65 +4233,129 @@ export class Gore implements GoreSystem {
   warm(): void {
     // The blood rope every flying piece now trails: compiled here, not on the first gib.
     this.spurts.warm();
-    // The torn limb stumps (gore overhaul 2c): every model built here, so that no cut waits for one.
-    if (DevFlags.tornStumps) warmLimbStumps();
+    const deferRest = this.ctx.game?.state === 'boot';
+    // The torn limb stumps (gore overhaul 2c): pure CPU geometries (no unique shaders), so defer to idle warm during boot.
+    if (DevFlags.tornStumps && !deferRest) warmLimbStumps();
     const library = this.ctx.characters;
     if (!library?.archetypes) return;
     let warmed = false;
     let warmedMachine = false;
+    const deferred: string[] = [];
     for (const id of library.archetypes()) {
       if (this.kits.has(id)) continue;
-      let char: CharacterInstance;
-      try {
-        char = library.spawn(id);
-      } catch {
-        continue;
-      }
-      const flesh = canCrawl(char);
-      let kit: TorsoKit | null = null;
-      if (flesh) {
-        kit = this.kitFor(char);
-        if (canStump(char)) {
-          const fit = this.fitForChar(char);
-          const patch = this.stumpPatch();
-          for (const kind of STUMP_KINDS) {
-            stumpGeometry(kind, fit);
-            stumpFarGeometry(kind, fit);
-          }
-          stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
-          // The head chop's insides move, with their own shader (headCanyon.ts): linked here, not as the first head splits.
-          if (!warmed) this.canyon.warm(fit);
-          if (!warmed && this.ctx.render?.scene) {
-            // Compile the stump shader program at load so the first headshot never stalls on shader compilation.
-            const dummy = buildStump('neckhole', fit, patch);
-            dummy.position.y = -500;
-            dummy.frustumCulled = false;
-            dummy.onAfterRender = () => {
-              dummy.onAfterRender = () => {};
-              queueMicrotask(() => dummy.removeFromParent());
-            };
-            this.ctx.render.scene.add(dummy);
-          }
-        }
-        if (!warmed) {
-          this.sliced.warm(kit.waist[0]!.side, char.skinMaterial);
-          // The far batch too: its arrays are made and its program is linked here, not on the first body baked in a fight.
-          const source = char as unknown as Partial<FarSource>;
-          if (source.farMaterial && typeof source.bakeFar === 'function') this.far.warm(source as FarSource);
-        }
-        warmed = true;
-      } else if (isMachine(char)) {
-        // A machine's hull is cut here too, with its limbs folded away, so its first burst pays for no cut.
-        char.rig.bones.forEach((def, bone) => { if (bone > 0 && def.severable) char.hideLimb(bone); });
-        const wreck = this.wreckFor(char);
-        if (!warmedMachine && wreck.length > 0) {
-          this.sliced.warmWreck(wreck[0]!.side, char.skinMaterial);
-          warmedMachine = true;
+      if (deferRest) {
+        if (machines.has(id)) {
+          if (warmedMachine) { deferred.push(id); continue; }
+        } else if (warmed) {
+          deferred.push(id);
+          continue;
         }
       }
-      char.release();
-      if (kit) this.cutLimbs(id, kit);
+      const kind = this.warmArchetype(id, !warmed, !warmedMachine);
+      if (kind === 'flesh') warmed = true;
+      else if (kind === 'machine') warmedMachine = true;
     }
+    if (deferred.length > 0 || (deferRest && DevFlags.tornStumps)) {
+      this.scheduleIdleWarm(deferred, deferRest && DevFlags.tornStumps);
+    }
+  }
+
+  private warmArchetype(id: string, warmFleshShader: boolean, warmMachineShader: boolean): 'flesh' | 'machine' | 'other' {
+    if (this.kits.has(id)) return 'other';
+    const library = this.ctx.characters;
+    if (!library) return 'other';
+    let char: CharacterInstance;
+    try {
+      char = library.spawn(id);
+    } catch {
+      return 'other';
+    }
+    const flesh = canCrawl(char);
+    let kind: 'flesh' | 'machine' | 'other' = 'other';
+    let kit: TorsoKit | null = null;
+    if (flesh) {
+      kind = 'flesh';
+      kit = this.kitFor(char);
+      if (canStump(char)) {
+        const fit = this.fitForChar(char);
+        const patch = this.stumpPatch();
+        for (const stumpKind of STUMP_KINDS) {
+          stumpGeometry(stumpKind, fit);
+          stumpFarGeometry(stumpKind, fit);
+        }
+        stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
+        // The head chop's insides move, with their own shader (headCanyon.ts): linked here, not as the first head splits.
+        if (warmFleshShader) this.canyon.warm(fit);
+        if (warmFleshShader && this.ctx.render?.scene) {
+          // Compile the stump shader program at load so the first headshot never stalls on shader compilation.
+          const dummy = buildStump('neckhole', fit, patch);
+          dummy.position.y = -500;
+          dummy.frustumCulled = false;
+          dummy.onAfterRender = () => {
+            dummy.onAfterRender = () => {};
+            queueMicrotask(() => dummy.removeFromParent());
+          };
+          this.ctx.render.scene.add(dummy);
+        }
+      }
+      if (warmFleshShader) {
+        this.sliced.warm(kit.waist[0]!.side, char.skinMaterial);
+        // The far batch too: its arrays are made and its program is linked here, not on the first body baked in a fight.
+        const source = char as unknown as Partial<FarSource>;
+        if (source.farMaterial && typeof source.bakeFar === 'function') this.far.warm(source as FarSource);
+      }
+    } else if (isMachine(char)) {
+      kind = 'machine';
+      // A machine's hull is cut here too, with its limbs folded away, so its first burst pays for no cut.
+      char.rig.bones.forEach((def, bone) => { if (bone > 0 && def.severable) char.hideLimb(bone); });
+      const wreck = this.wreckFor(char);
+      if (warmMachineShader && wreck.length > 0) {
+        this.sliced.warmWreck(wreck[0]!.side, char.skinMaterial);
+      }
+    }
+    char.release();
+    if (kit) this.cutLimbs(id, kit);
+    return kind;
+  }
+
+  private scheduleIdleWarm(queue: string[], warmStumps: boolean): void {
+    let started = false;
+    const begin = () => {
+      if (started) return;
+      started = true;
+      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      const schedule = (fn: () => void) => {
+        if (typeof ric === 'function') ric(fn, { timeout: 600 });
+        else setTimeout(fn, 60);
+      };
+      let jointCursor = warmStumps ? 0 : LIMB_JOINTS.length;
+      let cursor = 0;
+      const step = () => {
+        if (jointCursor < LIMB_JOINTS.length) {
+          warmLimbStumpsForJoint(LIMB_JOINTS[jointCursor++]!);
+        } else {
+          while (cursor < queue.length) {
+            const id = queue[cursor++]!;
+            if (!this.kits.has(id)) {
+              this.warmArchetype(id, false, false);
+              break;
+            }
+          }
+        }
+        if (jointCursor < LIMB_JOINTS.length || cursor < queue.length) schedule(step);
+      };
+      schedule(step);
+    };
+    if (this.ctx.game?.state !== 'boot') {
+      begin();
+      return;
+    }
+    const off = this.ctx.events.on('game:state', e => {
+      if (e.to !== 'boot') {
+        off();
+        begin();
+      }
+    });
   }
 
   /** What cutting every archetype's limbs took at load, ms, for the notes. */
@@ -5650,7 +5714,13 @@ export class Gore implements GoreSystem {
 
   /** Throws the kit's pieces of whatever `limb` still has, from where each lies. Returns how many. */
   private throwParts(limb: LooseLimb, damage: DamageInfo, burn = 0): number {
-    const kit = this.kits.get(limb.archetype);
+    let kit = this.kits.get(limb.archetype);
+    if (!kit) {
+      this.warmArchetype(limb.archetype, false, false);
+      kit = this.kits.get(limb.archetype);
+    } else if (kit.limbs.length === 0) {
+      this.cutLimbs(limb.archetype, kit);
+    }
     if (!kit) return 0;
     const has = (b: number): boolean => limb.rag.mask[b] === 1 && limb.skip[b] !== 1;
     const src = { bones: limb.piece.bones, rig: limb.info.rig };

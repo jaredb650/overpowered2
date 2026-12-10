@@ -187,4 +187,35 @@ describe('old blood kept in floor tiles', () => {
     expect(d.live('floor')).toBe(0);
     expect(RING_CAPACITY.floor).toBe(TILES);
   });
+
+  it('enables anisotropic filtering on floor blood and scorch atlases for grazing-angle stability', () => {
+    const { d } = at(0);
+    expect(d.floor.texture.anisotropy).toBeGreaterThanOrEqual(8);
+    expect(d.scorchFloor.texture.anisotropy).toBeGreaterThanOrEqual(8);
+  });
+
+  it('bakes procedural pour and death pools with matching analytical outlines and growing pools with normalized slope', () => {
+    const { d, tick } = at(0);
+    const seenPools: [number, number, number][] = [];
+    const r = renderer();
+    const origRender = r.render;
+    r.render = ((scene: THREE.Scene, camera: THREE.Camera) => {
+      const mesh = scene.children[0] as THREE.Mesh | undefined;
+      const mat = mesh?.material as THREE.ShaderMaterial | undefined;
+      const uPool = mat?.uniforms?.uPool?.value as THREE.Vector4 | undefined;
+      if (uPool) seenPools.push([uPool.x, uPool.y, uPool.z]);
+      origRender.call(r, scene, camera);
+    }) as typeof r.render;
+
+    d.placePool(new THREE.Vector3(2, 0, 2), up, 0.5, 0, 1, 'pour');
+    d.placePool(new THREE.Vector3(4, 0, 2), up, 1.1, 0, 1.3, 'death');
+    d.add('bloodPool', new THREE.Vector3(6, 0, 2), up, 0.8);
+    tick(MapTuning.dryAge + 2);
+    d.floor.flush(r);
+
+    expect(d.floor.bakedCount).toBe(3);
+    expect(seenPools.some(([mode, s0]) => mode === 1 && s0 > 0)).toBe(true);
+    expect(seenPools.some(([mode, s0]) => mode === 2 && s0 > 0)).toBe(true);
+    expect(seenPools.some(([mode, , slope]) => mode === 0 && slope === 4)).toBe(true);
+  });
 });

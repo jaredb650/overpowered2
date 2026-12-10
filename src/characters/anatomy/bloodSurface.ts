@@ -38,9 +38,10 @@ export interface WalkMesh {
   readonly boneTris: readonly Int32Array[];
 }
 
-/** Quantizes a bind-space coordinate to 0.5 mm precision for UV-seam-bridging vertex welding. */
-function quantKey(x: number, y: number, z: number): string {
-  return `${Math.round(x * 2000)},${Math.round(y * 2000)},${Math.round(z * 2000)}`;
+function nextPow2(n: number): number {
+  let p = 16;
+  while (p < n) p <<= 1;
+  return p;
 }
 
 /**
@@ -75,36 +76,60 @@ export function buildWalkMesh(model: LoadedModel): WalkMesh | null {
 
   const vertCount = model.attributes.position.count;
   const posIds = new Int32Array(vertCount).fill(-1);
-  const posMap = new Map<string, number>();
+  // Open-addressed hash table mapping quantized 0.5 mm bind-space coords (qx, qy, qz) -> welded vertex id.
+  const posCap = nextPow2(vertCount * 2 + 16);
+  const posMask = posCap - 1;
+  const posKx = new Int32Array(posCap);
+  const posKy = new Int32Array(posCap);
+  const posKz = new Int32Array(posCap);
+  const posVal = new Int32Array(posCap).fill(-1);
   let nextPosId = 0;
 
   const getPosId = (vi: number): number => {
     const existing = posIds[vi]!;
     if (existing >= 0) return existing;
-    const key = quantKey(pos[vi * 3]!, pos[vi * 3 + 1]!, pos[vi * 3 + 2]!);
-    let id = posMap.get(key);
-    if (id === undefined) {
-      id = nextPosId++;
-      posMap.set(key, id);
+    const o = vi * 3;
+    const qx = Math.round(pos[o]! * 2000);
+    const qy = Math.round(pos[o + 1]! * 2000);
+    const qz = Math.round(pos[o + 2]! * 2000);
+    let slot = (Math.imul(qx, 73856093) ^ Math.imul(qy, 19349663) ^ Math.imul(qz, 83492791)) & posMask;
+    while (true) {
+      const v = posVal[slot]!;
+      if (v === -1) {
+        const id = nextPosId++;
+        posKx[slot] = qx;
+        posKy[slot] = qy;
+        posKz[slot] = qz;
+        posVal[slot] = id;
+        posIds[vi] = id;
+        return id;
+      }
+      if (posKx[slot] === qx && posKy[slot] === qy && posKz[slot] === qz) {
+        posIds[vi] = v;
+        return v;
+      }
+      slot = (slot + 1) & posMask;
     }
-    posIds[vi] = id;
-    return id;
   };
 
-  // Edge table keyed by canonical (minPosId, maxPosId) -> first (tri * 3 + edgeIdx).
-  // Supports up to 2^26 unique positions cleanly using BigInt or string; with < 50k verts,
-  // numeric key `lo * 131072 + hi` stays safely inside Number.MAX_SAFE_INTEGER (2^53).
-  const edgeMap = new Map<number, number>();
+  // Open-addressed edge table keyed by canonical (minPosId, maxPosId) -> first (tri * 3 + edgeIdx).
+  const edgeCap = nextPow2(triCount * 4 + 16);
+  const edgeMask = edgeCap - 1;
+  const edgeA = new Int32Array(edgeCap);
+  const edgeB = new Int32Array(edgeCap);
+  const edgeVal = new Int32Array(edgeCap).fill(-1);
   const boneCounts = new Int32Array(rigCount);
 
   for (let t = 0; t < triCount; t++) {
-    const i0 = idx[t * 3]!;
-    const i1 = idx[t * 3 + 1]!;
-    const i2 = idx[t * 3 + 2]!;
+    const t3 = t * 3;
+    const i0 = idx[t3]!;
+    const i1 = idx[t3 + 1]!;
+    const i2 = idx[t3 + 2]!;
 
-    const x0 = pos[i0 * 3]!, y0 = pos[i0 * 3 + 1]!, z0 = pos[i0 * 3 + 2]!;
-    const x1 = pos[i1 * 3]!, y1 = pos[i1 * 3 + 1]!, z1 = pos[i1 * 3 + 2]!;
-    const x2 = pos[i2 * 3]!, y2 = pos[i2 * 3 + 1]!, z2 = pos[i2 * 3 + 2]!;
+    const i03 = i0 * 3, i13 = i1 * 3, i23 = i2 * 3;
+    const x0 = pos[i03]!, y0 = pos[i03 + 1]!, z0 = pos[i03 + 2]!;
+    const x1 = pos[i13]!, y1 = pos[i13 + 1]!, z1 = pos[i13 + 2]!;
+    const x2 = pos[i23]!, y2 = pos[i23 + 1]!, z2 = pos[i23 + 2]!;
 
     const p = t * 9;
     triPos[p] = x0; triPos[p + 1] = y0; triPos[p + 2] = z0;
@@ -112,34 +137,35 @@ export function buildWalkMesh(model: LoadedModel): WalkMesh | null {
     triPos[p + 6] = x2; triPos[p + 7] = y2; triPos[p + 8] = z2;
 
     const u = t * 6;
-    triUv[u] = uvArr[i0 * 2]! * uvScale; triUv[u + 1] = uvArr[i0 * 2 + 1]! * uvScale;
-    triUv[u + 2] = uvArr[i1 * 2]! * uvScale; triUv[u + 3] = uvArr[i1 * 2 + 1]! * uvScale;
-    triUv[u + 4] = uvArr[i2 * 2]! * uvScale; triUv[u + 5] = uvArr[i2 * 2 + 1]! * uvScale;
+    const i02 = i0 * 2, i12 = i1 * 2, i22 = i2 * 2;
+    triUv[u] = uvArr[i02]! * uvScale; triUv[u + 1] = uvArr[i02 + 1]! * uvScale;
+    triUv[u + 2] = uvArr[i12]! * uvScale; triUv[u + 3] = uvArr[i12 + 1]! * uvScale;
+    triUv[u + 4] = uvArr[i22]! * uvScale; triUv[u + 5] = uvArr[i22 + 1]! * uvScale;
 
-    const c = t * 3;
-    triCenter[c] = (x0 + x1 + x2) / 3;
-    triCenter[c + 1] = (y0 + y1 + y2) / 3;
-    triCenter[c + 2] = (z0 + z1 + z2) / 3;
+    triCenter[t3] = (x0 + x1 + x2) / 3;
+    triCenter[t3 + 1] = (y0 + y1 + y2) / 3;
+    triCenter[t3 + 2] = (z0 + z1 + z2) / 3;
 
     const e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
     const e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
     const nx = e1y * e2z - e1z * e2y;
     const ny = e1z * e2x - e1x * e2z;
     const nz = e1x * e2y - e1y * e2x;
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    triNormal[c] = nx / nl;
-    triNormal[c + 1] = ny / nl;
-    triNormal[c + 2] = nz / nl;
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    const invNl = 1 / nl;
+    triNormal[t3] = nx * invNl;
+    triNormal[t3 + 1] = ny * invNl;
+    triNormal[t3 + 2] = nz * invNl;
 
     // Dominant rig bone across the 3 vertices.
     let bestBone = 0;
     let bestW = -1;
     for (let k = 0; k < 3; k++) {
-      const vi = k === 0 ? i0 : k === 1 ? i1 : i2;
+      const base = (k === 0 ? i0 : k === 1 ? i1 : i2) * 4;
       for (let j = 0; j < 4; j++) {
-        const w = sw[vi * 4 + j]!;
+        const w = sw[base + j]!;
         if (w <= bestW) continue;
-        const b = si[vi * 4 + j]!;
+        const b = si[base + j]!;
         if (b < rigCount) {
           bestW = w;
           bestBone = b;
@@ -155,17 +181,27 @@ export function buildWalkMesh(model: LoadedModel): WalkMesh | null {
       const a = e === 0 ? p0 : e === 1 ? p1 : p2;
       const b = e === 0 ? p1 : e === 1 ? p2 : p0;
       if (a === b) continue;
-      const key = a < b ? a * 1048576 + b : b * 1048576 + a;
-      const other = edgeMap.get(key);
-      if (other === undefined) {
-        edgeMap.set(key, t * 3 + e);
-      } else {
-        const ot = (other / 3) | 0;
-        const oe = other - ot * 3;
-        if (ot !== t && triAdj[t * 3 + e] === -1 && triAdj[ot * 3 + oe] === -1) {
-          triAdj[t * 3 + e] = ot;
-          triAdj[ot * 3 + oe] = t;
+      const lo = a < b ? a : b;
+      const hi = a < b ? b : a;
+      let slot = (Math.imul(lo, 73856093) ^ Math.imul(hi, 19349663)) & edgeMask;
+      while (true) {
+        const other = edgeVal[slot]!;
+        if (other === -1) {
+          edgeA[slot] = lo;
+          edgeB[slot] = hi;
+          edgeVal[slot] = t3 + e;
+          break;
         }
+        if (edgeA[slot] === lo && edgeB[slot] === hi) {
+          const ot = (other / 3) | 0;
+          const oe = other - ot * 3;
+          if (ot !== t && triAdj[t3 + e] === -1 && triAdj[ot * 3 + oe] === -1) {
+            triAdj[t3 + e] = ot;
+            triAdj[ot * 3 + oe] = t;
+          }
+          break;
+        }
+        slot = (slot + 1) & edgeMask;
       }
     }
   }

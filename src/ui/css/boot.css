@@ -27,7 +27,7 @@
   overflow: hidden;
   background: var(--hot);
   transform: translate3d(-100%, 0, 0);
-  transition: transform 6s cubic-bezier(.08, .72, .25, 1);
+  transition: transform 1.6s cubic-bezier(.08, .72, .25, 1);
   will-change: transform;
 }
 .ld-run {

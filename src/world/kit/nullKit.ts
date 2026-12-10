@@ -383,6 +383,7 @@ class NullGeo extends Geo {
 /** Every public member of `Voxels`, doing nothing, without its 14 MB grid. `tsc` fails here if `Voxels` grows one. */
 class NullVoxels implements Pick<Voxels, keyof Voxels> {
   readonly data = new Uint8Array(0);
+  grid() { return { data: this.data, origin: [0, 0, 0] as const, dims: [0, 0, 0] as const }; }
   isSolid(): boolean { return false; }
   fillBox(): void {}
   fillTriangles(): void {}

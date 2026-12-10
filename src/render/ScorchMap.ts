@@ -110,6 +110,7 @@ export class ScorchMap {
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
+      anisotropy: 8,
     });
     this.target.texture.name = 'scorchMap';
     this.target.texture.mipmapsAutoUpdate = false;

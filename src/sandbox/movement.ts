@@ -146,7 +146,7 @@ export default async function movementSandbox(params: URLSearchParams): Promise<
   const onMap = params.get('map') !== null;
   const course = buildCourse();
   if (onMap) {
-    const world = createWorld(ctx);
+    const world = await createWorld(ctx);
     ctx.world = world;
     await world.build();
   } else {

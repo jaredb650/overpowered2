@@ -304,11 +304,19 @@ export interface BakedLight {
   radius: number;
 }
 
+export interface VoxelGridDescriptor {
+  data: Uint8Array;
+  origin: readonly [number, number, number];
+  dims: readonly [number, number, number];
+}
+
 export interface LightVolumeBakeInput {
   bounds: THREE.Box3;
   lights: BakedLight[];
   /** Solid-space test used for occlusion, in world coordinates. */
   isSolid(x: number, y: number, z: number): boolean;
+  /** Optional direct 1 m occupancy grid matching `isSolid`, avoiding millions of closure calls on the main thread. */
+  voxelGrid?: VoxelGridDescriptor;
   /** Target voxel edge in meters. Defaults to 1.5. Dimensions are capped at 200 x 48 x 200. */
   voxelSize?: number;
 }
@@ -657,6 +665,8 @@ export interface WoundHit {
 }
 
 export interface CharacterLibrary extends GameSystem {
+  /** Starts fetching and decoding character models & atlases early without waiting. */
+  prefetch?(archetypes?: string[]): void;
   /** Loads baked models. Safe to call repeatedly. */
   load(archetypes?: string[]): Promise<void>;
   spawn(archetype: string): CharacterInstance;
@@ -1942,6 +1952,8 @@ export interface Ctx {
   audio: AudioSystem;
   player: PlayerSystem;
   camera: CameraRig;
+  /** Published by Game when constructed; lets systems defer non-critical warmups until boot exits. */
+  game?: { readonly state: GameState };
 }
 
 declare module './gameplay' {

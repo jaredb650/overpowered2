@@ -55,8 +55,8 @@ export class LoadingScreen implements Screen {
     // Both terms rise with f, so the bar's target never moves backward.
     const target = crawl ? crawl.to : fraction >= 1 ? 1 : f + Math.min(CREEP, (1 - f) * 0.5);
     const style = this.fill.style;
-    style.transitionDuration = crawl ? `${crawl.seconds}s` : '';
-    style.transitionTimingFunction = crawl ? 'linear' : '';
+    style.transitionDuration = crawl ? `${crawl.seconds}s` : fraction >= 1 ? '0.18s' : '';
+    style.transitionTimingFunction = crawl ? 'linear' : fraction >= 1 ? 'ease-out' : '';
     style.transform = `translate3d(${((target - 1) * 100).toFixed(2)}%,0,0)`;
     this.showPercent(f);
     const crawlBegins = crawl !== null && this.crawl === null;
