@@ -7,6 +7,7 @@ import type { FlashLayer } from '../layers/flashes';
 import { hot, type Rgb } from '../layers/shared';
 import { SMOKE, SPARK } from '../palette';
 import type { HeatSlugKind } from './heatSlug';
+import { augerTracer } from './augerTracer';
 import { wake, wakeMuzzle } from './sabot';
 import { isSupersonic, supersonic } from './supersonic';
 
@@ -520,8 +521,8 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
   // The flash shell: a short white streak, ahead of its burst.
   mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.018, speed: 380, length: 9, core: 6, minPx: 1.2 },
-  // The AUGER's 20 mm shot: a fat pale-amber streak, near instant. Its fragments: thin, short, dull orange (hot metal, not fire),
-  // with a faint path that stays 0.18 s (`MATTOCK_TRAILS.augerSpall`) so a cone reads as a spray.
+  // The AUGER's 20 mm shot is drawn by recipes/augerTracer.ts (braided helical vapor trail, Mach rings, refraction wake);
+  // this row is unused. Its fragments stay short dull-orange hot-metal streaks with a faint 0.18 s path.
   auger: { color: hot(0xffd9a0, 3.2), width: 0.045, speed: 9000, length: 60, core: 8, minPx: 2 },
   augerSpall: { color: hot(0xff8a3a, 1.6), width: 0.01, speed: 300, length: 1.2, core: 3, minPx: 0.7 },
 };
@@ -542,6 +543,10 @@ export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width:
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {
+  if (kind === 'auger') {
+    augerTracer(core, from, to);
+    return;
+  }
   if (isSupersonic(kind)) {
     supersonic(core, from, to, kind);
     return;
