@@ -1014,6 +1014,7 @@ export class Bayonet {
     const p = c.player;
     const batted = this.combat.batGrenade?.(p.eye, p.forward, KICK.grenadeReach);
     if (!batted) return;
+    c.audio.play('kick_hit', { pitch: 1.18, volume: 0.95 });
     c.fx.sparks(batted, p.forward, 14);
     c.camera.kick(0.036, 0.015, 0.024);
     this.combat.feel.stop(0.045, true);
