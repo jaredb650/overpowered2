@@ -30,6 +30,7 @@ import {
   KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
   MELEE, PARRY_INSTANT_CHARGE_SECONDS, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
+import { CLAYMORE_FLIP } from './claymoreFlip';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
 import { KatanaParry } from './parry';
@@ -90,10 +91,11 @@ const FLING_RADIUS = 1.8;
 const SIDE_BLOW = [0.55, 0.3] as const;
 
 /**
- * Seconds into each katana swing sound where it is loudest (the takes in public/audio/sfx/katana, measured), so the sound is
+ * Seconds to the peak of each swing sound in public/audio/sfx/{katana,claymore}, so the sound is
  * started early enough to peak as the blow lands. A sound loudest later than the blow starts on the click: its start is never cut.
  */
 const SOUND_PEAK: Readonly<Record<string, number>> = {
+  claymore_swing_light: 0.225, claymore_swing_heavy: 0.15, claymore_thrust: 0.14,
   katana_swing_light: 0.09, katana_swing_heavy: 0.095, katana_stab: 0.03, katana_cleave: 0.05, katana_tornado: 0.09, katana_wave: 0.08,
 };
 
@@ -246,6 +248,8 @@ export class Melee {
   private touched = false;
   /** The blade has cut flesh in this swing (used so a prior hard clip cannot suppress bloody trail feedback). */
   private touchedBlood = false;
+  /** R after contact waits for the current swing to finish. Another combat input wins. */
+  private flipQueued = false;
   /** Active world-space crescents spawned by the current swing so fleshy hits can stain them from the entry angle onward. */
   private readonly activeSlashes: readonly ActiveSlash[] = [
     { handle: 0, center: new THREE.Vector3(), reach: new THREE.Vector3(), sweep: new THREE.Vector3(), start: new THREE.Vector3(), perp: new THREE.Vector3(), arc: 0, radius: 0 },
@@ -562,6 +566,7 @@ export class Melee {
   }
 
   cancel(): void {
+    this.flipQueued = false;
     if (this.state === 'load') {
       this.ctx.viewmodel.load?.(null);
       this.ctx.viewmodel.setCharge(0);
@@ -740,6 +745,22 @@ export class Melee {
 
     if (this.greatBlade) {
       this.updateKatana(dt, firePressed, aimPressed);
+      if (this.claymore) {
+        const vm = this.ctx.viewmodel;
+        if (firePressed || aimPressed || this.fireHeld || this.aimHeld || this.bufferedTap || this.parrying
+            || this.state === 'guard' || this.state === 'load') {
+          this.flipQueued = false;
+        } else if (input.pressed('reload') && (this.state === 'idle' || this.landed)) {
+          this.flipQueued = true;
+        }
+        // Never enter the attack state, consume a combo, or change any combat timers.
+        if (this.flipQueued && this.state === 'idle') {
+          this.flipQueued = false;
+          if (vm.a?.swing !== 'claymoreFlip' && vm.a?.swing !== 'groundSlam') {
+            vm.swing('claymoreFlip', CLAYMORE_FLIP.seconds);
+          }
+        }
+      }
       return;
     }
 
@@ -1616,10 +1637,11 @@ export class Melee {
       const target = c.enemies.raycast(c.player.eye, c.player.forward, swing.reach);
       if (target?.enemy.char.root) c.viewmodel.setStabBody(target.enemy.char.root);
     }
-    // The katana's swing is heard to peak as its blade arrives (SOUND_PEAK). Its swing 3 no longer adds a clank on a miss.
+    // Line up the whoosh with the impact, accounting for the Claymore takes’ different playback rates.
     const impactReal = flurry ? (seconds * impact) / Math.max(KneeFlurryTuning.speed, 0.1) : seconds * impact;
-    const delay = this.katana ? Math.max(0, impactReal - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
     const pitch = flurry ? 1 : (swing.pitch ?? 1);
+    const peak = (SOUND_PEAK[swing.sound] ?? 0) / (this.claymore ? pitch : 1);
+    const delay = this.greatBlade ? Math.max(0, impactReal - peak) : 0;
     const jitter = flurry ? 0 : 0.05;
     if (energy) {
       // Light has no edge to whistle: the energy blade's swing is its own sound, the steel's cut of the air low under it.

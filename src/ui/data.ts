@@ -134,7 +134,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   greatsword: {
     name: 'Claymore', key: '5',
     role: 'Giant two-handed greatsword: slower, wider chopping arcs, heavy armour-cleaving damage, and instant bisection on contact',
-    note: 'Tap left click for a 3-chop chain (S + tap to lunge-thrust). Hold left click to charge a directional heavy chop. Tap right click to parry or hold to raise a heavy guard. Combos: slash slash stab CLEAVE, slash slash slash stab WHIRLWIND, stab stab slash CLEAVE WAVE, slash stab stab IMPALE RUSH.',
+    note: 'Tap left click to chain three looping chops (S + tap to thrust). Press R to flip the blade clean. Hold left click to charge a directional heavy chop. Tap right click to parry or hold to raise a heavy guard. Combos: slash slash stab CLEAVE, slash slash slash stab WHIRLWIND, stab stab slash CLEAVE WAVE, slash stab stab IMPALE RUSH.',
   },
   knife: {
     name: 'Shiv', key: '5',

@@ -20,6 +20,7 @@ import type { Model } from './kit/model';
 import { buildDef, buildOffhand, VIEW_DEF_IDS, type OffhandSet } from './models';
 import { LamBeams, ROCKET_LAM_RANGE, type LaserCast } from './lam';
 import { ROCKET_LASER } from '../laser';
+import { claymoreFlipCues } from '../melee/claymoreFlip';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
 import { ExecHands } from './execution';
@@ -711,6 +712,7 @@ export class Rig implements ViewmodelRig {
   swing(move: SwordMove, seconds: number, impact = 0, charge = 0): void {
     const a = this.a;
     if (move === 'block') {
+      if (a.swing === 'claymoreFlip') a.swing = null;
       // A parry lands on top of the guard, so it plays as an overlay and the held pose survives it.
       a.parry = 0;
       a.parrySeconds = Math.max(seconds, 0.05);
@@ -1389,6 +1391,11 @@ export class Rig implements ViewmodelRig {
         this.swingLag = was < 1 && this.swingClock < 1 ? this.swingLag * (1 - this.swingClock) / (1 - was) : 0;
       }
       a.swingP = this.swingClock - this.swingLag;
+      if (a.swing === 'claymoreFlip') {
+        claymoreFlipCues(this.ctx, was, a.swingP);
+        a.flipBlood = this.weaponBlood('greatsword');
+        if (a.swingP >= 1) a.swing = null;
+      }
       if (a.contact >= 0) a.contact += dt;
       if (a.swing !== 'windup' && a.swing !== 'load' && this.swingClock >= 1 + a.recover / a.swingSeconds) a.swing = null;
     }
@@ -1480,7 +1487,7 @@ export class Rig implements ViewmodelRig {
     const phase = this.ctx.player.stridePhase * Math.PI;
     const bob = this.bobW * sway;
     p.x += Math.cos(phase) * 0.0062 * bob;
-    if (def.id === 'sword') {
+    if (def.id === 'sword' || def.id === 'greatsword') {
       // The same soft footfalls as the sheathed carry. The point trails the hands.
       p.y += Math.cos(phase * 2) * 0.0039 * bob;
       r.z += Math.cos(phase - 0.24) * 0.012 * bob;
@@ -1732,7 +1739,7 @@ export class Rig implements ViewmodelRig {
       }
       this.fingers(this.armR, hand, dt);
       this.armR.applyPose();
-      this.armR.solve(_a, _qa, SHOULDER_R, POLE_R, heldR * (1 - ww));
+      this.armR.solve(_a, _qa, SHOULDER_R, POLE_R, heldR * (1 - ww), null, def.id === 'greatsword');
     }
 
     let leftOk = shown && this.resolveHand(a.left, def.model, _b, _qb);
@@ -1803,7 +1810,7 @@ export class Rig implements ViewmodelRig {
     if (leftOk) {
       this.fingers(this.armL, hand, dt);
       this.armL.applyPose();
-      this.armL.solve(_b, _qb, SHOULDER_L, POLE_L, heldL * (1 - ow) * (1 - mw));
+      this.armL.solve(_b, _qb, SHOULDER_L, POLE_L, heldL * (1 - ow) * (1 - mw), null, def.id === 'greatsword');
     }
   }
 

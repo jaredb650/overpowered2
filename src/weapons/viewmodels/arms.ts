@@ -535,7 +535,7 @@ export class Arm {
    * rather than stretching the forearm; the shoulder is off-screen so the player never sees it move. `relief`, 0 to 1,
    * is how much of WRIST_RELIEF to use: the rig gives it while the hand holds its grip, not in a reload's reach.
    */
-  solve(wrist: THREE.Vector3, wristQ: THREE.Quaternion, shoulder: THREE.Vector3, pole: THREE.Vector3, relief = 0, forearm?: THREE.Vector3 | null): void {
+  solve(wrist: THREE.Vector3, wristQ: THREE.Quaternion, shoulder: THREE.Vector3, pole: THREE.Vector3, relief = 0, forearm?: THREE.Vector3 | null, anchorSleeve = false): void {
     const hand = this.bones[B.hand]!;
     hand.position.copy(wrist);
     hand.quaternion.copy(wristQ);
@@ -590,7 +590,11 @@ export class Arm {
     lookAlong(forearmDir, neutral, fore.quaternion);
 
     upper.position.copy(_e);
-    const upperDir = _t.subVectors(_e, s).normalize();
+    // The Claymore's high cross-body arcs can expose a sliding shoulder.
+    // Extend just the fabric above the elbow to its off-screen anchor.
+    const upperDir = _t.subVectors(_e, anchorSleeve ? shoulder : s);
+    upper.scale.z = anchorSleeve ? Math.max(1, upperDir.length() / UPPER_LEN) : 1;
+    upperDir.normalize();
     lookAlong(upperDir, neutral, upper.quaternion);
   }
 }

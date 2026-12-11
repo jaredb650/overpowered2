@@ -437,6 +437,8 @@ root and tip as last drawn).
 
 **Claymore greatsword viewmodel** (`models/greatsword.ts`, `models/greatswordClip.ts`): isolated procedural 1.56 m Scottish Highland Claymore (1.14 m broad straight double-edged diamond-section forged steel blade with darkened central fuller and bright honed bevels, ricasso with riveted langets, forward-sloping V-shaped crossguard with quatrefoil finials, ribbed oxblood leather two-handed grip with spaced `gripR`/`gripL` sockets, wheel pommel) and dedicated heavier two-handed chop/thrust/load/guard/flurry clip sharing `swordCut.ts` and `SwordSmear`.
 
+`models/claymoreMotion.ts` interpolates the hilt and blade rotation from the last two rendered poses. The light chain loops low left, high right and over the top. The same handoff works on early taps, charge previews and Whirlwind. A fully charged heavy travels another 0.30 rad after impact. The Claymore sleeve stays anchored off screen on high reaches. During the R flip the left hand clears the hilt, the sword turns once above the open right palm and the `flipR` socket cancels that rotation for the wrist. The rig clock drives the clean, spray and catch sounds. See `models/greatswordClip.test.ts`.
+
 The hooks, each a no-op until something calls it:
 
 - `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.

@@ -253,6 +253,8 @@ export class Anim {
   parrySeconds = 0.16;
   /** 0..1 glow on the sword, separate from gun heat. */
   bladeHeat = 0;
+  /** Blood left on the Claymore during the cosmetic flip. */
+  flipBlood = 0;
   /** 0..1 heavy release charge propagated from Melee.releaseHeavy for distinct charged blade motion VFX. */
   heavyCharge = 0;
   /** Share of the move before its blow lands, 0 to 1 (Rig.swing's `impact`). 0: on the click. */

@@ -315,8 +315,9 @@ function buildGreatsword(kit: Kit): Model {
   model.socket('muzzle', [0, 0, tipZ]);
   model.socket('guard', [0, 0, GUARD_Z]);
   model.socket('tip', [0, 0, tipZ]);
+  model.socket('flipR', [0, 0, 0]);
   // Wide two-handed grip: right hand high beneath the crossguard, left hand down by the wheel pommel.
-  model.hand('gripR', [0.0175, 0, -0.070], [0, 0, 1], [-0.32, -0.95, 0]);
+  model.hand('gripR', CLAYMORE_GEO.palmR, [0, 0, 1], [-0.32, -0.95, 0]);
   model.grasp('gripL', [0.0165, 0, 0.118], [-0.95, 0.32, 0], [0.32, 0.95, 0]);
   return model;
 }
@@ -331,7 +332,7 @@ export function greatswordDef(kit: Kit): ViewDef {
       root: new THREE.Vector3(0, 0, BLADE_ROOT_Z - 0.12),
       tip: new THREE.Vector3(0, 0, BLADE_ROOT_Z - BLADE_LEN * 0.97),
     },
-  ], clock);
+  ], clock, 'crescent');
   bindClaymoreSmear(model, smear, clock);
   return {
     id: 'greatsword',

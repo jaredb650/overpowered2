@@ -9,10 +9,14 @@
 import * as THREE from 'three';
 import type { SwordLoad } from '../../../core/gameplay';
 import { clamp, damp } from '../../../core/math';
-import { inOut, outCubic, outQuad, seg } from '../curves';
+import { CLAYMORE_FLIP } from '../../melee/claymoreFlip';
+import { HANDS } from '../poses';
+import { hold, inOut, outCubic, outQuad, seg } from '../curves';
 import type { Anim } from '../def';
 import type { Model } from '../kit/model';
-import { cutPose, cutReach, cutThrough, leverPose, thrustPose, type Cut, type Vec3 } from './swordCut';
+import { ClaymoreMotion } from './claymoreMotion';
+import { carryPose } from './swordMotion';
+import { cutPose, cutThrough, thrustPose, type Cut, type Vec3 } from './swordCut';
 import type { SmearLook, SwordSmear } from './swordSmear';
 
 export type Pose = readonly [number, number, number, number, number, number];
@@ -25,6 +29,7 @@ export const CLAYMORE_GEO = {
   guardZ: -0.155,
   bladeRootZ: -0.165,
   bladeLen: 1.14,
+  palmR: [0.0175, 0, -0.070],
 } as const;
 
 const DEG = Math.PI / 180;
@@ -35,40 +40,40 @@ const PIVOT = [-0.42, 0] as const;
 // ---------------------------------------------------------------------------------------------
 
 const CUT1 = cutThrough({
-  side: 32, off: 0.27, aim: 1.45, pivot: PIVOT,
-  hilt: [[0.54, 0.44], [0.72, -0.36], [0.68, -0.46]], blade: [74, 52, -38], whip: 1.05,
+  side: 47, off: 0.16, aim: 1.36, pivot: PIVOT,
+  hilt: [[0.56, 0.28], [0.72, -0.28], [0.68, -0.32]], blade: [76, 23, -40], whip: 1.05,
 });
 const CUT2 = cutThrough({
-  side: 214, off: -0.25, aim: 1.5, pivot: PIVOT,
-  hilt: [[0.64, 0.42], [0.70, -0.16], [0.66, -0.30]], blade: [78, 58, -54], whip: 1.05,
+  side: 205, off: -0.22, aim: 1.39, pivot: PIVOT,
+  hilt: [[0.59, 0.34], [0.70, -0.28], [0.66, -0.38]], blade: [78, 21, -49], whip: 1.05,
 });
 const CUT3 = cutThrough({
-  side: 0, off: 0.26, aim: 1.8, pivot: PIVOT,
-  hilt: [[0.52, 0.48], [0.74, -0.38], [0.66, -0.52]], blade: [74, 52, -48], whip: 1.05,
+  side: 0, off: 0.26, aim: 1.38, pivot: PIVOT,
+  hilt: [[0.52, 0.41], [0.74, -0.32], [0.66, -0.46]], blade: [78, 26, -57], whip: 1.05,
 });
 const WAVE_CUT = cutThrough({
-  side: 0, off: 0.26, aim: 1.8, pivot: PIVOT,
-  hilt: [[0.52, 0.26], [0.74, -0.38], [0.72, -0.44]], blade: [80, 52, 36], whip: 1.05,
+  side: 0, off: 0.26, aim: 1.38, pivot: PIVOT,
+  hilt: [[0.52, 0.26], [0.74, -0.38], [0.72, -0.44]], blade: [80, 30, -52], whip: 1.05,
 });
 const CLEAVE_CUT = cutThrough({
   side: 90, off: 0.56, aim: 1.35, pivot: [0, 0],
   hilt: [[0.54, 0.04], [0.62, -0.16], [0.62, -0.18]], blade: [104, -26, -32], whip: 1.05,
 });
 const HEAVY_RIGHT = cutThrough({
-  side: 0, off: 0.26, aim: 1.8, pivot: [-0.42, 0],
-  hilt: [[0.40, 0.54], [0.76, -0.36], [0.64, -0.52]], blade: [76, 48, -56], whip: 1.05,
+  side: 0, off: 0.26, aim: 1.45, pivot: PIVOT,
+  hilt: [[0.40, 0.54], [0.76, -0.36], [0.64, -0.52]], blade: [76, 27, -56], whip: 1.05,
 });
 const HEAVY_LEFT = cutThrough({
-  side: 180, off: -0.26, aim: 1.8, pivot: [-0.42, 0],
-  hilt: [[0.40, 0.54], [0.76, -0.36], [0.64, -0.52]], blade: [76, 48, -56], whip: 1.05,
+  side: 180, off: -0.26, aim: 1.45, pivot: PIVOT,
+  hilt: [[0.40, 0.54], [0.76, -0.36], [0.64, -0.52]], blade: [76, 27, -56], whip: 1.05,
 });
 const HEAVY_UP = cutThrough({
-  side: 270, off: -0.54, aim: 0.92, pivot: [-0.32, 0.52],
-  hilt: [[0.42, 0.34], [0.76, 0.08], [0.74, -0.09]], blade: [10, 12, -62], whip: 1.05,
+  side: 270, off: -0.40, aim: 1.28, pivot: [-0.32, 0.52],
+  hilt: [[0.53, 0.34], [0.69, -0.11], [0.65, -0.19]], blade: [63, 9.6, -62], whip: 1.05,
 });
 const HEAVY_OVERHEAD = cutThrough({
   side: 90, off: 0, aim: 1.4, pivot: [0.22, -0.05],
-  hilt: [[0.44, 0.26], [0.62, -0.20], [0.58, -0.30]], blade: [116, 16, -42], whip: 1.05,
+  hilt: [[0.52, 0.15], [0.65, -0.20], [0.58, -0.30]], blade: [103, 16, -42], whip: 1.05,
 });
 
 const LOAD = {
@@ -86,172 +91,75 @@ const LOAD_CUTS = {
   right: HEAVY_RIGHT,
 } as const;
 
-const HEAVY_DIR = {
-  heavyUp: 'up',
-  heavyOverhead: 'overhead',
-  heavyLeft: 'left',
-  heavyRight: 'right',
-} as const;
-
-interface Swing {
-  readonly cut: Cut;
-  readonly cock: number;
-  readonly load: number;
-  readonly hit: number;
-  readonly stop: number;
-  readonly settle: number;
-  readonly set: number;
-  readonly creep: number;
-  readonly over: number;
-  readonly ease: number;
-  readonly next: ArrayLike<number> | null;
-  readonly rest: boolean;
-  readonly skip: boolean;
-  readonly creepBack: boolean;
-  brake?: number;
-}
-
 function poseAt(cut: Cut, angle: number): Float64Array {
   const out = new Float64Array(6);
   cutPose(out, cut, angle);
   return out;
 }
 
-function swing(
-  cut: Cut,
-  ms: number,
-  t: { cock: number; load: number; hit: number; stop: number; settle: number; set: number },
-  o: { next?: Cut | null; rest?: boolean; skip?: boolean; ease?: number; creep?: number; over?: number; creepBack?: boolean } = {},
-): Swing {
-  const creep = o.creep ?? 2.2 * DEG;
-  return {
-    cut,
-    cock: t.cock / ms,
-    load: t.load / ms,
-    hit: t.hit / ms,
-    stop: t.stop / ms,
-    settle: t.settle / ms,
-    set: t.set / ms,
-    creep,
-    over: o.over ?? 3 * DEG,
-    ease: o.ease ?? 2.2,
-    skip: o.skip ?? false,
-    creepBack: o.creepBack ?? true,
-    rest: o.rest ?? false,
-    next: o.rest ? CLAYMORE_REST : o.next ? poseAt(o.next, o.next.from + creep) : null,
-  };
+// Keep the impact on the cut plane. Outside it the hilt draws a smaller loop
+// than the point. The last key only plays if no input takes over in recovery.
+const LOW_LEFT: Pose = [-0.30, -0.075, -0.58, -1.10, 0.78, 1.33];
+const HIGH_RIGHT: Pose = [0.30, 0.04, -0.61, 1.54, -0.43, 0.54];
+const CROWN: Pose = [-0.21, -0.055, -0.54, 1.52, 0.65, -0.56];
+
+function sweep(cut: Cut, hit: number, stop: number, loop: Pose, turn: Pose, exit: Pose) {
+  const load = hit * 0.48;
+  const motion = new ClaymoreMotion(
+    [load, poseAt(cut, cut.from)],
+    [hit * 0.78, poseAt(cut, cut.from * 0.62)],
+    [hit, poseAt(cut, 0)],
+    [hit + (stop - hit) * 0.46, poseAt(cut, cut.to * 0.56)],
+    [stop, poseAt(cut, cut.to)],
+    [0.66, loop], [0.84, turn], [1, exit], [1.32, CLAYMORE_REST],
+  );
+  return { load, hit, stop, motion };
 }
 
-/** Weighty Claymore beats: longer wind-up and deceleration than katana so every chop feels massive. */
+function plunge(cut: Cut, load: number, hit: number, stop: number) {
+  const end = poseAt(cut, cut.to);
+  const motion = new ClaymoreMotion(
+    [load, poseAt(cut, cut.from)], [hit * 0.85, poseAt(cut, cut.from * 0.62)],
+    [hit, poseAt(cut, 0)], [stop, poseAt(cut, cut.to + DEG)],
+    [stop + 0.05, end], [0.66, end], [0.78, end],
+    [0.91, [0.30, -0.32, -0.46, 0.14, -0.32, -0.35]], [1.32, CLAYMORE_REST],
+  );
+  return { load, hit, stop, motion };
+}
+
 const SWINGS = {
-  light1: swing(CUT1, 480, { cock: 55, load: 95, hit: 165, stop: 255, settle: 310, set: 390 }, { next: CUT2, ease: 2.3 }),
-  light2: swing(CUT2, 520, { cock: 55, load: 98, hit: 176, stop: 272, settle: 335, set: 420 }, { next: CUT3, ease: 2.3 }),
-  light3: swing(CUT3, 620, { cock: 78, load: 132, hit: 224, stop: 335, settle: 405, set: 500 }, { next: CUT1, ease: 2.4, over: 4 * DEG }),
-  wave: swing(WAVE_CUT, 640, { cock: 70, load: 175, hit: 256, stop: 320, settle: 380, set: 640 }, { over: 1.5 * DEG }),
-  cleave: swing(CLEAVE_CUT, 780, { cock: 110, load: 200, hit: 296, stop: 318, settle: 350, set: 780 }, { ease: 2.6, over: 0.8 * DEG }),
-  heavyRight: swing(HEAVY_RIGHT, 800, { cock: 80, load: 120, hit: 272, stop: 390, settle: 460, set: 590 }, { rest: true, ease: 2.3, over: 4 * DEG }),
-  heavyLeft: swing(HEAVY_LEFT, 800, { cock: 80, load: 120, hit: 272, stop: 390, settle: 460, set: 590 }, { rest: true, ease: 2.3, over: 4 * DEG }),
-  heavyUp: swing(HEAVY_UP, 760, { cock: 70, load: 110, hit: 244, stop: 355, settle: 420, set: 540 }, { rest: true, ease: 2.3, over: 4 * DEG }),
-  heavyOverhead: swing(HEAVY_OVERHEAD, 860, { cock: 95, load: 145, hit: 310, stop: 350, settle: 400, set: 600 }, { rest: true, ease: 2.2, over: 1.5 * DEG }),
-} as const;
+  // Two lobes of a figure eight, then a broad return over the top on 3 → 1.
+  light1: sweep(CUT1, 0.28, 0.49, LOW_LEFT,
+    [-0.21, -0.13, -0.54, -1.45, 1.09, 2.56], [-0.16, -0.245, -0.57, -1.18, 1.095, 2.93]),
+  light2: sweep(CUT2, 0.27, 0.49, HIGH_RIGHT,
+    [0.32, -0.05, -0.54, 1.04, -1.10, -0.16], [0.30, -0.19, -0.59, 0.42, -1.12, -1.12]),
+  light3: sweep(CUT3, 0.30, 0.50, CROWN,
+    [0.15, 0.08, -0.55, 1.85, -0.23, -0.54], [0.32, -0.03, -0.53, 1.21, -0.65, -0.48]),
+  wave: sweep(WAVE_CUT, 0.40, 0.55, CROWN,
+    [0.08, 0.08, -0.54, 1.65, -0.2, -0.56], [0.29, -0.12, -0.52, 1.12, -0.38, -0.58]),
+  heavyRight: sweep(HEAVY_RIGHT, 0.34, 0.52, [-0.38, -0.02, -0.61, 1.13, 1.06, -0.72],
+    CROWN, [0.20, -0.05, -0.54, 1.55, -0.27, -0.64]),
+  heavyLeft: sweep(HEAVY_LEFT, 0.34, 0.52, [0.39, -0.04, -0.63, 1.04, -1.01, 0.88],
+    HIGH_RIGHT, [0.24, -0.12, -0.53, 1.24, 0.07, -0.52]),
+  heavyUp: sweep(HEAVY_UP, 0.32, 0.51, [0.01, 0.08, -0.56, 1.76, -0.1, 1.52],
+    HIGH_RIGHT, [0.32, -0.18, -0.56, 0.97, -0.46, -0.48]),
+  heavyOverhead: sweep(HEAVY_OVERHEAD, 0.36, 0.49, [0.19, -0.38, -0.56, -1.15, -0.69, -0.54],
+    [0.39, -0.22, -0.53, -0.38, -1.08, -1.03], [0.34, -0.10, -0.48, 0.92, -0.71, -0.76]),
+  cleave: plunge(CLEAVE_CUT, 0.23, 0.38, 0.42),
+};
 
-function swingAngle(sw: Swing, t: number): number {
-  const cut = sw.cut;
-  const start = sw.creepBack ? cut.from - sw.creep : cut.from;
-  if (t < sw.hit) return start * (1 - ((t - sw.load) / (sw.hit - sw.load)) ** sw.ease);
-  const far = cut.to + sw.over;
-  if (t < sw.stop) {
-    const brake = (sw.brake ??= clamp((sw.ease * -start * (sw.stop - sw.hit)) / (far * (sw.hit - sw.load)), 1.5, 3));
-    return far * (1 - (1 - (t - sw.hit) / (sw.stop - sw.hit)) ** brake);
-  }
-  if (t < sw.settle) return far - sw.over * inOut((t - sw.stop) / (sw.settle - sw.stop));
-  return cut.to;
-}
-
-const LET_GO = 1.35;
-function whip(u: number): number {
-  const u2 = u * u;
-  return LET_GO * (u2 * u - 2 * u2 + u) + 3 * u2 - 2 * u2 * u;
-}
-
-function swingPose(out: Float64Array, sw: Swing, t: number): void {
-  const cut = sw.cut;
-  const angle = swingAngle(sw, t);
-  if (t <= sw.hit) cutPose(out, cut, angle);
-  else leverPose(out, cut, angle, cutReach(cut, angle), cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(clamp((t - sw.hit) / (sw.stop - sw.hit))));
-}
-
-// ---------------------------------------------------------------------------------------------
-// Whirlwind spin (heavy two-turn sweep)
-// ---------------------------------------------------------------------------------------------
-
-const SPIN_TURN: readonly (readonly [number, number, number?])[] = [
-  [0, -48, 1], [36, -46], [64, -44, 1],
-  [122, 0], [164, 42],
-  [255, 320], [305, 360], [350, 404],
-  [445, 680], [490, 720],
-  [525, 730], [585, 727, 1], [760, 727, 1],
-];
-const SPIN_MS = 760;
-const SPIN_LAST = 490;
-const SPIN_LAST_STOP = 585;
-const SPIN_STAND = 665;
-const SPIN_SETTLE = 720;
-const SPIN_HIT = 122 / SPIN_MS;
-const SPIN_BACK = [30, 330] as const;
-const SPIN_RAISED: Pose = [-0.21, -0.24, -0.62, 1.30, 0.28, -2.18];
-const SPIN_END = (() => {
-  const out = new Float64Array(6);
-  const a = 7 * DEG;
-  leverPose(out, CUT3, a, cutReach(CUT3, Math.min(a, CUT3.to)), CUT3.wrist[2]);
-  return out;
-})();
-
-function spinAngle(ms: number): number {
-  const k = SPIN_TURN;
-  let i = 1;
-  while (i < k.length - 1 && ms > k[i]![0]) i++;
-  const a = k[i - 1]!;
-  const b = k[i]!;
-  const u = clamp((ms - a[0]) / (b[0] - a[0]));
-  const p = k[i - 2];
-  const n = k[i + 1];
-  const ma = p && !a[2] ? (b[1] - p[1]) / (b[0] - p[0]) : 0;
-  const mb = n && !b[2] ? (n[1] - a[1]) / (n[0] - a[0]) : 0;
-  const h = b[0] - a[0];
-  const u2 = u * u;
-  const u3 = u2 * u;
-  return ((2 * u3 - 3 * u2 + 1) * a[1] + (u3 - 2 * u2 + u) * h * ma + (-2 * u3 + 3 * u2) * b[1] + (u3 - u2) * h * mb) * DEG;
-}
-
-function spinPose(out: Float64Array, ms: number): void {
-  if (ms >= SPIN_SETTLE) {
-    set(out, SPIN_RAISED);
-    return;
-  }
-  if (ms > SPIN_LAST_STOP) {
-    slerpPose(out, SPIN_END, SPIN_RAISED, outCubic(clamp((ms - SPIN_LAST_STOP) / (SPIN_STAND - SPIN_LAST_STOP))));
-    return;
-  }
-  const cut = CUT3;
-  const angle = spinAngle(ms);
-  const deg = angle / DEG;
-  if (deg <= 0) {
-    cutPose(out, cut, angle);
-    return;
-  }
-  const turn = Math.PI * 2;
-  if (deg < 720) {
-    const rem = deg % 360;
-    const remRad = rem * DEG;
-    const k = inOut(seg(rem, SPIN_BACK[0], SPIN_BACK[1]));
-    const reach = rem < 180 ? cutReach(cut, Math.min(remRad, cut.to)) : cutReach(cut, Math.max(remRad - turn, cut.from));
-    leverPose(out, cut, remRad, reach + (cut.reach[0] - reach) * Math.sin(k * Math.PI) * 0.5, cut.wrist[1]);
-    return;
-  }
-  const a = angle - turn * 2;
-  leverPose(out, cut, a, cutReach(cut, Math.min(a, cut.to)), cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(clamp((ms - SPIN_LAST) / (SPIN_LAST_STOP - SPIN_LAST))));
-}
+// Whirlwind passes the eye three times. The two returns orbit above and
+// below the view instead of carrying the hilt through the camera.
+const whirlwind = new ClaymoreMotion(
+  [0.08, poseAt(CUT3, CUT3.from)], [0.16, poseAt(CUT3, 0)],
+  [0.22, poseAt(CUT3, CUT3.to)], [0.27, CROWN],
+  [0.33, [0.30, 0.04, -0.56, 1.31, -1.08, -0.45]],
+  [0.40, poseAt(CUT3, 0)], [0.46, poseAt(CUT3, CUT3.to)],
+  [0.52, [-0.12, -0.26, -0.54, -1.22, 0.28, -1.34]],
+  [0.58, [0.30, -0.25, -0.62, -0.56, -1.10, -1.69]],
+  [0.65, poseAt(CUT3, 0)], [0.74, poseAt(CUT3, CUT3.to)],
+  [0.88, CROWN], [1, [0.16, -0.09, -0.54, 1.37, -0.18, -0.71]], [1.32, CLAYMORE_REST],
+);
 
 // ---------------------------------------------------------------------------------------------
 // Heavy two-handed thrusts (stab1..3, heavyThrust, 4-hit impale rush flurry)
@@ -309,23 +217,23 @@ function thrustSpec(
 }
 
 const T1 = thrustSpec(360, {
-  hilt: [0.14, -0.10, -0.54], aim: [0, 0, -1.78], back: 0.30,
+  hilt: [0.14, -0.10, -0.54], aim: [0, 0, -1.78], back: 0.20,
   cock: 42, load: 64, hit: 102, in: 145, hold: 200, out: 270,
   air: 0.12, bury: 0.22, full: 0.42, rip: 0.26, shudder: 0.007, next: 'stab2',
 });
 const T2 = thrustSpec(400, {
-  hilt: [-0.16, -0.05, -0.55], aim: [0, 0, -1.80], back: 0.28,
+  hilt: [-0.16, -0.05, -0.55], aim: [0, 0, -1.80], back: 0.21,
   cock: 48, load: 72, hit: 112, in: 158, hold: 224, out: 300,
   air: 0.12, bury: 0.22, full: 0.44, rip: 0.26, shudder: 0.007, next: 'stab3',
 });
 const T3 = thrustSpec(480, {
-  hilt: [0.06, -0.18, -0.54], aim: [0, 0, -1.82], back: 0.38,
+  hilt: [0.06, -0.18, -0.54], aim: [0, 0, -1.82], back: 0.22,
   cock: 58, load: 88, hit: 144, in: 200, hold: 300, out: 385,
   air: 0.16, bury: 0.30, full: 0.56, rip: 0.36, shudder: 0.011,
   wrench: [220, 275], lever: [0.018, -0.024], next: 'rest',
 });
 const TH = thrustSpec(840, {
-  hilt: [0.18, -0.18, -0.40], aim: [0, 0, -1.68], slide: [0, 0, -1], arrive: 0.44, back: 0.48,
+  hilt: [0.18, -0.18, -0.62], aim: [0, 0, -1.68], slide: [0, 0, -1], arrive: 0.22, back: 0.31,
   cock: 95, load: 125, hit: 235, in: 315, hold: 540, out: 660,
   air: 0.14, bury: 0.26, full: 0.76, rip: 0.62, shudder: 0.016,
   wrench: [360, 460], lever: [0.04, -0.055], next: 'rest',
@@ -389,6 +297,19 @@ function stabAt(S: Thrust, s: number): Float64Array {
   stabPose(out, S, s, 0, 0);
   return out;
 }
+
+// The first few frames of a press can turn into a tap. Carry momentum
+// through that preview too, especially when entering from a heavy recovery.
+const LOAD_TIME = 0.22;
+function loadMotion(dir: keyof typeof LOAD_CUTS): ClaymoreMotion {
+  const cut = LOAD_CUTS[dir];
+  return new ClaymoreMotion([LOAD_TIME, poseAt(cut, cut.from * LOAD[dir].share)]);
+}
+const LOAD_IN = {
+  up: loadMotion('up'), overhead: loadMotion('overhead'),
+  right: loadMotion('right'), left: loadMotion('left'),
+  thrust: new ClaymoreMotion([LOAD_TIME, stabAt(TH, 0)]),
+};
 
 const THRUST_NEXT: Readonly<Record<'stab2' | 'stab3' | 'rest', ArrayLike<number>>> = {
   stab2: stabAt(T2, -T2.back),
@@ -466,10 +387,12 @@ export function bindClaymoreSmear(model: Model, smear: SwordSmear, clock: { t: n
 
 const cur = new Float64Array(6);
 const from = new Float64Array(6);
+const previous = new Float64Array(6);
+let previousDt = 0;
 const tmp = new Float64Array(6);
 const _hold = { move: null as Anim['swing'], p: 0 };
-const _load = { dir: null as SwordLoad | null, angle: 0, onArc: false, thrustS: 0, tremorX: 0, tremorY: 0, glintAt: -1, glintStage: 0 };
-const _fromLoad = { dir: null as SwordLoad | null, angle: 0, onArc: false, thrustS: 0, tremorX: 0, tremorY: 0 };
+const _load = { dir: null as SwordLoad | null, onArc: false, thrustS: 0, tremorX: 0, tremorY: 0, glintAt: -1, glintStage: 0 };
+const _fromLoad = { dir: null as SwordLoad | null, onArc: false, thrustS: 0, tremorX: 0, tremorY: 0 };
 const _bite = { held: 0, since: -1 };
 const _guard = {
   holding: false,
@@ -487,7 +410,7 @@ const _guard = {
   lastTime: -1,
 };
 let _restSince = 1;
-let _heavyReleaseGlint = 0;
+let _releaseGlint = 0;
 
 const _qA = new THREE.Quaternion();
 const _qB = new THREE.Quaternion();
@@ -534,41 +457,6 @@ function nominal(p: number, hit: number, impact: number): number {
   return p <= at ? (p / at) * hit : hit + ((p - at) / Math.max(1e-4, 1 - at)) * (1 - hit);
 }
 
-function sampleSwing(
-  out: Float64Array,
-  sw: Swing,
-  start: Float64Array,
-  p: number,
-  impact: number,
-  startAngle?: number,
-  easeInOut = false,
-): number {
-  const cut = sw.cut;
-  const c = clamp(p);
-  const t = nominal(c, sw.hit, impact);
-  if (t < sw.cock) {
-    if (startAngle !== undefined) {
-      cutPose(out, cut, startAngle + (cut.from - startAngle) * inOut(t / sw.cock));
-    } else {
-      cutPose(tmp, cut, sw.creepBack ? cut.from : cut.from + sw.creep);
-      slerpPose(out, start, tmp, easeInOut ? inOut(t / sw.cock) : outCubic(t / sw.cock));
-    }
-    return t;
-  }
-  if (t < sw.load) {
-    const u = (t - sw.cock) / (sw.load - sw.cock);
-    cutPose(out, cut, sw.creepBack ? cut.from - sw.creep * u : cut.from + sw.creep * (1 - inOut(u)));
-    return t;
-  }
-  if (t < sw.set || !sw.next) {
-    swingPose(out, sw, Math.min(t, sw.set));
-    return t;
-  }
-  cutPose(tmp, cut, cut.to);
-  slerpPose(out, tmp, sw.next, inOut((t - sw.set) / (1 - sw.set)));
-  return t;
-}
-
 function bite(a: Anim, hit: number): number {
   if (a.impact <= 0 || a.swingP >= 1) {
     _bite.since = -1;
@@ -578,7 +466,9 @@ function bite(a: Anim, hit: number): number {
   const frame = a.dt / Math.max(0.01, a.swingSeconds);
   if (a.contact < 0) {
     _bite.since = -1;
-    return frame * (1 - clamp(((a.swingP - frame - at) * a.swingSeconds) / 0.06));
+    // Allow the first frame to continue moving before easing into the rig's
+    // one-frame lead over the gameplay clock. Avoid a hitch on every link.
+    return frame * inOut(seg(a.swingP, 0, at)) * (1 - clamp(((a.swingP - frame - at) * a.swingSeconds) / 0.06));
   }
   if (_bite.since < 0) {
     _bite.since = a.contact;
@@ -611,9 +501,86 @@ function glintAt(a: Anim, pose: ArrayLike<number>, frac: number, size = 0.14, ms
   bound.clock.t = a.time;
 }
 
+// One-handed flourish. The grip tosses up and away from the palm. The right
+// wrist follows the catch path underneath it, never the blade's full turn.
+const flip = new ClaymoreMotion(
+  [0.13, [0.29, -0.31, -0.52, 0.89, 0.31, -0.86]],
+  [CLAYMORE_FLIP.release, [0.24, -0.22, -0.60, 1.23, 0.11, -1.05]],
+  [0.35, [0.22, -0.17, -0.62, 1.30, -0.06, -1.24]],
+  [0.54, [0.17, -0.22, -0.58, 1.32, -0.15, -1.21]],
+  [CLAYMORE_FLIP.catch, [0.23, -0.16, -0.63, 1.24, 0.08, -1.03]],
+  [0.80, [0.27, -0.28, -0.55, 0.84, 0.23, -0.87]],
+  [0.90, [0.24, -0.23, -0.49, 1.04, 0.12, -0.64]],
+  [1, CLAYMORE_REST],
+);
+const flipAxis = new THREE.Vector3(0.12, 0.08, 1).normalize();
+const palm = new THREE.Vector3(...CLAYMORE_GEO.palmR);
+const wrist = new THREE.Vector3();
+const wristQ = new THREE.Quaternion();
+const spinQ = new THREE.Quaternion();
+let offGrip = 0;
+let returnWeight = 0;
+let openRight = 0;
+
+function flipPose(a: Anim, p: number): number {
+  const f = CLAYMORE_FLIP;
+  flip.sample(cur, p);
+  offGrip = hold(p, 0.015, 0.18, 0.77, 0.97);
+  const u = seg(p, f.release, f.catch);
+  if (u <= 0 || u >= 1) return 0;
+
+  const arc = 4 * u * (1 - u);
+  const turn = 0.72 * u + 0.28 * inOut(u);
+  _qA.setFromEuler(_eA.set(cur[3]!, cur[4]!, cur[5]!));
+  _vA.fromArray(cur);
+  const grip = a.model?.sockets.gripR;
+  if (grip) {
+    wrist.copy(grip.position).applyQuaternion(_qA).add(_vA);
+    wristQ.multiplyQuaternions(_qA, grip.quaternion);
+  }
+  _vA.add(_tipA.copy(palm).applyQuaternion(_qA));
+  _qA.premultiply(spinQ.setFromAxisAngle(flipAxis, -Math.PI * 2 * turn));
+  _vA.sub(_tipA.copy(palm).applyQuaternion(_qA));
+  cur[0] = _vA.x + 0.065 * arc;
+  cur[1] = _vA.y + 0.23 * arc;
+  cur[2] = _vA.z - 0.16 * arc;
+  _eA.setFromQuaternion(_qA);
+  cur[3] = _eA.x;
+  cur[4] = _eA.y;
+  cur[5] = _eA.z;
+  return arc;
+}
+
+function flipHands(a: Anim, airborne: number): void {
+  const flipping = a.swing === 'claymoreFlip';
+  if (flipping) {
+    openRight = Math.min(1, airborne * 2.6);
+    returnWeight = offGrip > 0 ? 1 : 0;
+  } else {
+    const available = a.impact > 0 ? a.impact * a.swingSeconds : 0.1;
+    returnWeight = Math.max(0, returnWeight - a.dt / Math.min(0.075, available * 0.8));
+  }
+  const release = offGrip * inOut(returnWeight);
+  if (release > 0) {
+    a.left.to('chestL', release).shape(HANDS.relaxed, release);
+    a.left.nudge.set(-0.045, 0.015, -0.13).multiplyScalar(release);
+  }
+  const socket = a.model?.sockets.flipR;
+  if (socket && openRight > 0 && returnWeight > 0) {
+    _qA.setFromEuler(_eA.set(cur[3]!, cur[4]!, cur[5]!)).invert();
+    socket.position.copy(wrist).sub(_vA.fromArray(cur)).applyQuaternion(_qA);
+    socket.quaternion.multiplyQuaternions(_qA, wristQ);
+    a.right.to('flipR', inOut(returnWeight)).shape(HANDS.open, 0.9 * openRight * inOut(returnWeight));
+    a.right.fingerRate = 46;
+  }
+}
+
 export function resetClaymoreClip(): void {
   set(cur, CLAYMORE_REST);
   set(from, CLAYMORE_REST);
+  previousDt = 0;
+  offGrip = returnWeight = openRight = 0;
+  _bite.since = -1;
   _hold.move = null;
   _hold.p = 0;
   _stab.peak = 0;
@@ -624,7 +591,7 @@ export function resetClaymoreClip(): void {
   _fromLoad.dir = null;
   _fromLoad.onArc = false;
   _restSince = 1;
-  _heavyReleaseGlint = 0;
+  _releaseGlint = 0;
   _guard.holding = false;
   _guard.releaseT = 0.22;
   _guard.hasRendered = false;
@@ -646,7 +613,6 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
   if (move !== _hold.move || a.swingP < _hold.p || loadSwitched) {
     if (_hold.move === 'load' && move !== 'load') {
       _fromLoad.dir = _load.dir;
-      _fromLoad.angle = _load.angle;
       _fromLoad.onArc = _load.onArc;
       _fromLoad.thrustS = _load.thrustS;
       _fromLoad.tremorX = _load.tremorX;
@@ -656,9 +622,16 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       _fromLoad.onArc = false;
     }
     from.set(cur);
+    _bite.since = -1;
+    if (move === 'spin') whirlwind.begin(from, previous, previousDt, a.swingSeconds);
+    if (move === 'claymoreFlip') flip.begin(from, previous, previousDt, a.swingSeconds);
+    if (move === 'load' && a.load) LOAD_IN[a.load].begin(from, previous, previousDt, 1);
+    if (move && move in SWINGS) {
+      SWINGS[move as keyof typeof SWINGS].motion.begin(from, previous, previousDt, a.swingSeconds);
+    }
     _hold.move = move;
     _stab.peak = 0;
-    _heavyReleaseGlint = 0;
+    _releaseGlint = 0;
     if (move === 'load') {
       _load.dir = a.load;
       _load.onArc = false;
@@ -672,10 +645,15 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       if (move === null) _restSince = _fromLoad.dir !== null ? 0 : 1;
     }
   }
+  if (a.dt > 0) {
+    previous.set(cur);
+    previousDt = a.dt;
+  }
   _hold.p = a.swingP;
   const p = a.swingP;
   const back = move && move !== 'windup' && move !== 'load' && p > 1 ? clamp((p - 1) / Math.max(0.01, a.recover / Math.max(0.01, a.swingSeconds))) : 0;
   let heat = 0;
+  let airborne = 0;
   let smearBright = 0;
   let smearStyle: ClaymoreSmearStyle = 'light';
 
@@ -688,9 +666,24 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
     const isLight = move === 'light1' || move === 'light2' || move === 'light3';
     const charged = isHeavy && a.heavyCharge >= 0.85;
     smearStyle = isHeavy ? (charged ? 'heavyCharged' : 'heavy') : isLight ? 'light' : 'special';
-    const fromOwnLoad = isHeavy && _fromLoad.dir === HEAVY_DIR[move];
-    const startAngle = fromOwnLoad && _fromLoad.onArc ? _fromLoad.angle : undefined;
-    const t = sampleSwing(cur, sw, from, p - bite(a, sw.hit), a.impact, startAngle, fromOwnLoad);
+    const t = nominal(clamp(p - bite(a, sw.hit)), sw.hit, a.impact);
+    sw.motion.sample(cur, t + 0.32 * back);
+    if (isHeavy && a.heavyCharge > 0 && t > sw.hit) {
+      // A charged release carries farther around the same plane after contact.
+      const drive = a.heavyCharge * hold(t, sw.hit, sw.stop, sw.stop + 0.025, 0.76);
+      cur[0] = cur[0]! + 0.055 * drive * (move === 'heavyLeft' ? 1 : move === 'heavyRight' ? -1 : 0);
+      cur[1] = cur[1]! + 0.06 * drive * (move === 'heavyUp' ? 1 : move === 'heavyOverhead' ? -1 : 0);
+      _qA.setFromEuler(_eA.set(cur[3]!, cur[4]!, cur[5]!));
+      _eA.setFromQuaternion(_qA.multiply(_qB.setFromAxisAngle(_vA.set(1, 0, 0), -0.30 * drive)));
+      cur[3] = _eA.x;
+      cur[4] = _eA.y;
+      cur[5] = _eA.z;
+    }
+    // Let the short ribbon trace the turn as it accelerates, fading on the slower arc.
+    if (t > sw.stop && t < 1 && move !== 'cleave') {
+      smearStyle = 'light';
+      smearBright = 0.24 * (1 - seg(t, 0.68, 0.94));
+    }
     if (p <= 1 && t >= sw.load && t <= sw.stop) {
       smearBright = isHeavy ? (charged ? 1.0 : 0.8) : isLight ? 0.65 : 0.78;
     }
@@ -698,14 +691,14 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       if (p <= 1 && t >= sw.load && t <= sw.stop) heat = 0.14;
     } else if (isHeavy) {
       if (t >= sw.load && t <= sw.hit) heat = charged ? 1.0 : 0.55;
-      if (charged && p <= 1 && t >= sw.load && _heavyReleaseGlint < 2) {
-        if (_heavyReleaseGlint < 1) {
+      if (charged && p <= 1 && t >= sw.load && _releaseGlint < 2) {
+        if (_releaseGlint < 1) {
           glintAt(a, cur, 0.55, 0.16, 65);
-          _heavyReleaseGlint = 1;
+          _releaseGlint = 1;
         }
-        if (_heavyReleaseGlint < 2 && t >= sw.load + (sw.hit - sw.load) * 0.45) {
+        if (_releaseGlint < 2 && t >= sw.load + (sw.hit - sw.load) * 0.45) {
           glintAt(a, cur, 0.94, 0.18, 70);
-          _heavyReleaseGlint = 2;
+          _releaseGlint = 2;
         }
       }
       if (move === 'heavyOverhead' && t > sw.stop && t < 0.55 && back <= 0) {
@@ -721,34 +714,31 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
         cur[1] = cur[1]! + Math.sin(since * 115) * shudder;
         cur[3] = cur[3]! + Math.sin(since * 98) * shudder * 1.6;
       }
-      if (t > 0.78) {
-        const pull = 0.16 * seg(t, 0.78, 1);
-        _eA.set(cur[3]!, cur[4]!, cur[5]!, 'XYZ');
-        _vA.set(0, 0, -1).applyEuler(_eA);
-        cur[0] = cur[0]! - _vA.x * pull;
-        cur[1] = cur[1]! - _vA.y * pull;
-        cur[2] = cur[2]! - _vA.z * pull;
-      }
-      heat = seg(t, 0.05, sw.hit);
     } else if (move === 'wave') {
       heat = t < sw.load ? t / sw.load : t < sw.hit ? 1 : 1 - seg(t, sw.hit, 0.85);
     }
-    if (back > 0) slerpPose(cur, cur, CLAYMORE_REST, inOut(back));
+  } else if (move === 'claymoreFlip') {
+    airborne = flipPose(a, p);
+    smearBright = 0.42 * airborne;
+    if (p >= CLAYMORE_FLIP.catch && _releaseGlint === 0) {
+      glintAt(a, cur, 0.22, 0.14, 85);
+      _releaseGlint = 1;
+    }
   } else if (move === 'load' && a.load) {
     const T = p * a.swingSeconds;
     const dir = a.load;
-    if (dir === 'thrust') {
-      if (T < 0.22) {
-        _load.onArc = false;
-        _load.thrustS = 0;
-        stabPose(tmp, TH, 0, 0, 0);
-        slerpPose(cur, from, tmp, outCubic(clamp(T / 0.22)));
-      } else {
-        _load.onArc = true;
-        const creepU = outQuad(clamp((T - 0.22) / (1.0 - 0.22)));
+    _load.onArc = T >= LOAD_TIME;
+    if (!_load.onArc) {
+      LOAD_IN[dir].sample(cur, T);
+      const arc = Math.sin(Math.PI * T / LOAD_TIME) ** 2;
+      cur[1] = cur[1]! + 0.045 * arc;
+      cur[2] = cur[2]! - 0.04 * arc;
+    } else {
+      const creepU = outQuad(seg(T, LOAD_TIME, 1));
+      const tremW = seg(T, 0.45, 1.1);
+      if (dir === 'thrust') {
         const s = -LOAD.thrust.creep * creepU;
         _load.thrustS = s;
-        const tremW = clamp((T - 0.45) / (1.1 - 0.45));
         const tx = tremW * 0.0024 * Math.sin(2 * Math.PI * 7.5 * T);
         const ty = tremW * 0.0020 * Math.cos(2 * Math.PI * 9.5 * T);
         _load.tremorX = tx;
@@ -759,24 +749,11 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
         const hy = TH.hilt[1] + M[1] * s;
         const hz = TH.hilt[2] + M[2] * s;
         thrustPose(cur, hx + tx, hy + ty, hz, hx + L[0] * TIP_REACH, hy + L[1] * TIP_REACH, hz + L[2] * TIP_REACH);
-      }
-    } else {
-      const cut = LOAD_CUTS[dir];
-      const spec = LOAD[dir];
-      const entryAngle = cut.from * spec.share;
-      if (T < 0.22) {
-        _load.onArc = false;
-        _load.angle = entryAngle;
-        cutPose(tmp, cut, entryAngle);
-        slerpPose(cur, from, tmp, outCubic(clamp(T / 0.22)));
       } else {
-        _load.onArc = true;
-        const creepU = outQuad(clamp((T - 0.22) / (1.0 - 0.22)));
-        const tremW = clamp((T - 0.45) / (1.1 - 0.45));
+        const cut = LOAD_CUTS[dir];
+        const spec = LOAD[dir];
         const trem = tremW * (0.35 * DEG * Math.sin(2 * Math.PI * 7.5 * T) + 0.16 * DEG * Math.sin(2 * Math.PI * 12.2 * T));
-        const angle = cut.from * (spec.share + spec.creep * creepU) + trem;
-        _load.angle = angle;
-        cutPose(cur, cut, angle);
+        cutPose(cur, cut, cut.from * (spec.share + spec.creep * creepU) + trem);
       }
     }
     heat = 0.30 * a.charge;
@@ -840,7 +817,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       const along = stabAlong(S, t, a.sink);
       const wrench = S.wrench && _stab.peak > 0 ? inOut(seg(t, S.wrench[0], S.wrench[1])) * clamp(a.sink / Math.max(_stab.peak, 0.35)) : 0;
       stabPose(cur, S, along, a.sink, wrench);
-      if (S.next !== null && t > S.out) slerpPose(cur, cur, THRUST_NEXT[S.next], inOut((t - S.out) / (1 - S.out)));
+      if (S.next !== null && t > S.out) carryPose(cur, cur, THRUST_NEXT[S.next], inOut((t - S.out) / (1 - S.out)), -0.07, 0.04, 0.08);
     }
     if (p <= 1 && t >= S.load && t <= S.in) smearBright = isHeavy ? (charged ? 0.72 : 0.52) : 0.42;
     if (isHeavy && t >= S.load && t <= S.hit) heat = charged ? 0.95 : 0.52;
@@ -885,19 +862,15 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       const next = lines[j + 1]!;
       const start = L.out + F.stick;
       const end = next.out - F.thrust;
-      slerpPose(cur, L.outPose, next.backPose, inOut(clamp((c - start) / (end - start))));
+      carryPose(cur, L.outPose, next.backPose, inOut(clamp((c - start) / (end - start))), -0.05, 0.03, 0.08);
     }
     if (back > 0.55) slerpPose(cur, cur, CLAYMORE_REST, inOut((back - 0.55) / 0.45));
   } else if (move === 'spin') {
     smearStyle = 'special';
-    const c = clamp(p);
-    const t = nominal(c, SPIN_HIT, a.impact);
-    const ms = t * SPIN_MS;
-    spinPose(cur, ms);
-    if (ms < SPIN_TURN[1]![0]) slerpPose(cur, from, cur, outCubic(ms / SPIN_TURN[1]![0]));
-    if (p <= 1 && ((ms >= 64 && ms <= 185) || (ms >= 255 && ms <= 375) || (ms >= 445 && ms <= 585))) smearBright = 0.78;
+    const t = nominal(clamp(p - bite(a, 0.16)), 0.16, a.impact);
+    whirlwind.sample(cur, t + 0.32 * back);
+    smearBright = 0.78 * hold(t, 0.04, 0.10, 0.74, 0.90);
     heat = 0.55 * (1 - seg(p, 0.55, 1));
-    if (back > 0) slerpPose(cur, cur, CLAYMORE_REST, inOut(back));
   } else if (_restSince < 0.22 && differsFromRest(from)) {
     _restSince += a.dt;
     slerpPose(cur, from, CLAYMORE_REST, inOut(clamp(_restSince / 0.22)));
@@ -951,6 +924,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       _guard.deflectActive = false;
     }
   }
+  if (move === 'claymoreFlip' || returnWeight > 0) flipHands(a, airborne);
   _guard.rendered.set(cur);
   _guard.hasRendered = true;
 
@@ -961,7 +935,8 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
   _trailLook.width = preset.width;
   _trailLook.minSpeed = preset.minSpeed;
   _trailLook.bright = smearBright;
-  _trailLook.blood = a.contact >= 0 && (a.contactKind === 'flesh' || a.contactKind === 'kill') ? 1 : 0;
+  const wetContact = a.contact >= 0 && (a.contactKind === 'flesh' || a.contactKind === 'kill');
+  _trailLook.blood = move === 'claymoreFlip' ? a.flipBlood : wetContact ? 1 : 0;
   smear.follow(_trailLook);
 
   a.bladeHeat = Math.max(heat, damp(a.bladeHeat, 0, 2.2, a.dt));
@@ -981,4 +956,9 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
   a.gunR.x += cur[3]! - CLAYMORE_REST[3];
   a.gunR.y += cur[4]! - CLAYMORE_REST[4];
   a.gunR.z += cur[5]! - CLAYMORE_REST[5];
+}
+
+/** The Claymore's pose (position, Euler X, Y, Z) as the clip last left it, before the rig's sway. */
+export function claymorePose(): Float64Array {
+  return cur;
 }

@@ -520,7 +520,7 @@ export interface PaintView {
 export type SwordMove = 'light1' | 'light2' | 'light3' | 'windup' | 'block' | 'heavy' | 'stab' | 'cleave' | 'spin' | 'wave' | 'flurry'
   | 'stab1' | 'stab2' | 'stab3'
   | 'load' | 'heavyUp' | 'heavyOverhead' | 'heavyLeft' | 'heavyRight' | 'heavyThrust'
-  | 'parryWhiff' | 'groundSlam';
+  | 'parryWhiff' | 'groundSlam' | 'claymoreFlip';
 
 /** Which heavy a held left click is loading. */
 export type SwordLoad = 'up' | 'overhead' | 'left' | 'right' | 'thrust';
