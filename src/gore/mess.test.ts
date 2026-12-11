@@ -11,7 +11,7 @@ import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
 import { ChunkTuning } from './chunks';
 import type { CorpseSnapshot, FarBuffers } from './far';
-import { MESS, MessTuning, messBudget, stillSkeleton } from './mess';
+import { MESS, MessField, type MessChain, type MessHost, MessTuning, messBudget, stillSkeleton } from './mess';
 import type { Rag } from './rag';
 import { TestDummy } from './testDummy';
 
@@ -303,6 +303,29 @@ describe('walking into the dead', () => {
     }
     player.velocity.set(0, 0, 0);
   };
+
+  it('keeps every target reachable when the enemy push grid grows twice during one frame', () => {
+    // Each chain spans nine cells here. Cross 256 entries while inserting limbs and 512 while inserting far bodies.
+    const at = v(6, 0, 6);
+    const targets = Array.from({ length: 64 }, () => ({
+      sinking: -1, vapor: -1, rag: { active: true, center: at, info: { reach: [1] }, build: { chainRoot: 0 } },
+    }));
+    const field = new MessField(ctx, {
+      bodies: targets.slice(0, 24), limbs: targets.slice(24, 48), far: targets.slice(48),
+      simulating: () => 0, maxRagdolls: () => 12,
+    } as unknown as MessHost);
+    const touched: MessChain[] = [];
+    field['shove'] = target => { touched.push(target); };
+    field['buildPushGrid'](true);
+    // Check links before querying so a regression fails the test instead of hanging the worker.
+    const next = field['pushGridNext'];
+    for (const head of field['pushGridHead']) {
+      for (let i = head; i >= 0; i = next[i]!) expect(next[i]).toBeLessThan(i);
+    }
+    field['pushFromGrid'](at, v(1, 0, 0), 0.6, 1.7, 1, 0, true, true);
+    expect(touched).toHaveLength(targets.length);
+    targets.forEach((target, i) => expect(touched[targets.length - 1 - i]).toBe(target));
+  });
 
   it('pushes a body aside as a ragdoll, and it settles again', () => {
     const c = spawn();

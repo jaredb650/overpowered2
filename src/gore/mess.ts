@@ -596,13 +596,19 @@ export class MessField {
   private ensurePushGrid(cap: number): void {
     if (cap <= this.pushGridNext.length) return;
     const n = Math.max(cap, this.pushGridNext.length * 2);
-    this.pushGridNext = new Int32Array(n);
-    this.pushGridPass = new Uint8Array(n);
-    this.pushGridIdx = new Int32Array(n);
-    this.pushGridMinX = new Int16Array(n);
-    this.pushGridMaxX = new Int16Array(n);
-    this.pushGridMinZ = new Int16Array(n);
-    this.pushGridMaxZ = new Int16Array(n);
+    // Growth happens mid-build. Bucket heads already point into these arrays, so losing the old
+    // links would turn the -1 terminator into a loop from node zero back to itself.
+    const grow = <T extends Int32Array | Int16Array | Uint8Array>(next: T, current: ArrayLike<number>): T => {
+      next.set(current);
+      return next;
+    };
+    this.pushGridNext = grow(new Int32Array(n), this.pushGridNext);
+    this.pushGridPass = grow(new Uint8Array(n), this.pushGridPass);
+    this.pushGridIdx = grow(new Int32Array(n), this.pushGridIdx);
+    this.pushGridMinX = grow(new Int16Array(n), this.pushGridMinX);
+    this.pushGridMaxX = grow(new Int16Array(n), this.pushGridMaxX);
+    this.pushGridMinZ = grow(new Int16Array(n), this.pushGridMinZ);
+    this.pushGridMaxZ = grow(new Int16Array(n), this.pushGridMaxZ);
   }
 
   private buildPushGrid(includeFar: boolean): boolean {
@@ -713,7 +719,10 @@ export class MessField {
     const gx = Math.floor(at.x / CELL);
     const gz = Math.floor(at.z / CELL);
     const h = ((gx * 73856093) ^ (gz * 19349663)) & 255;
-    for (let node = this.pushGridHead[h]!; node >= 0; node = this.pushGridNext[node]!) {
+    // Each insertion prepends a newer node. Stop on a corrupt link rather than trapping the frame.
+    let previous = this.pushGridNext.length;
+    for (let node = this.pushGridHead[h]!; node >= 0 && node < previous; node = this.pushGridNext[node]!) {
+      previous = node;
       if (gx < this.pushGridMinX[node]! || gx > this.pushGridMaxX[node]! || gz < this.pushGridMinZ[node]! || gz > this.pushGridMaxZ[node]!) continue;
       const pass = this.pushGridPass[node]!;
       if (pass === 2 && (!canWake || !gridHasFar)) continue;
