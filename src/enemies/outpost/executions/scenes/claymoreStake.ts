@@ -7,7 +7,7 @@ import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import type { ExecScene, SceneApi } from '../scene';
 import { rest, wield } from './claymoreArc';
 
-const SHOW = 0.18, LOAD = 0.515, HIT = 0.65, STOP = 0.73, PULL = 0.94, CLEAR = 1.115, HIDE = 1.43;
+const SHOW = 0.18, LOAD = 0.445, HIT = 0.5, STOP = 0.54, PULL = 0.74, CLEAR = 0.89, HIDE = 1.19;
 const tip = CLAYMORE.guardZ - CLAYMORE.rootZ + CLAYMORE.bladeLen;
 const framing = { dist: 0.9, aim: 'core', drop: 0.105 } as const;
 const start = rest(1), end = rest(-1);
@@ -26,8 +26,9 @@ function frame(api: SceneApi, t: number): void {
   const bury = seg(t, HIT, STOP);
   const pull = inOut(seg(t, PULL, CLEAR));
   const twist = inOut(seg(t, STOP, PULL)) - pull;
-  const recoil = Math.max(0, t - STOP);
-  const ring = 0.016 * Math.sin(62 * recoil) * Math.exp(-18 * recoil);
+  // Seat the point for two frames at 60 fps before the grip rebounds.
+  const recoil = Math.max(0, t - STOP - 0.032);
+  const ring = 0.026 * Math.sin(70 * recoil) * Math.exp(-22 * recoil) * inOut(seg(recoil, 0, 0.012));
   // 20 cm of travel into contact at the same speed as the first part of the braking stroke.
   const depth = 0.2 * push * push + 0.2 * (2 * (STOP - HIT) / (HIT - LOAD) * bury * (1 - bury) ** 2 + inOut(bury))
     - 0.325 * pull - ring;
@@ -48,16 +49,16 @@ function frame(api: SceneApi, t: number): void {
 const stake: ExecScene = {
   id: 'claymoreStake', weapons: ['greatsword'], blade: true, smooth: true,
   bodies: ['floor', 'downed'], ground: { anchor: 'core' }, framing: { floor: framing, downed: framing },
-  length: 1.6, drawAt: 1.45, killAt: HIT, fov: 74,
+  length: 1.36, drawAt: HIDE + 0.02, killAt: HIT, fov: 74,
   kill: { type: 'slash', region: 'chest', dir: [0, -1, 0], at: 'core', force: 5, over: 110 },
   left: [], right: [], victim: [],
   camera: [
-    { t: 0.19 }, { t: 0.39, yaw: -0.065, pitch: 0.07, drop: 0.045 },
+    { t: 0.19 }, { t: 0.335, yaw: -0.065, pitch: 0.07, drop: 0.045 },
     { t: LOAD - 0.03, yaw: -0.035, pitch: 0.085, drop: 0.03, hold: true },
     { t: STOP, yaw: -0.035, pitch: 0.085, drop: 0.03 },
-    { t: 0.82, yaw: -0.04, pitch: 0.034, drop: 0.09 },
+    { t: 0.615, yaw: -0.04, pitch: 0.034, drop: 0.09 },
     { t: PULL, yaw: -0.075, pitch: -0.015, drop: 0.105 },
-    { t: CLEAR, yaw: 0.035, pitch: -0.12, drop: 0.035 }, { t: 1.57, rise: 1 },
+    { t: CLEAR, yaw: 0.035, pitch: -0.12, drop: 0.035 }, { t: 1.33, rise: 1 },
   ],
   props: [{ t: SHOW, prop: 'claymore', hand: 'R', show: true }, { t: HIDE, prop: 'claymore', hand: 'R', show: false }],
   cuts: [{ from: LOAD, to: STOP, thrust: true, tip: 0.38 }],
@@ -70,10 +71,10 @@ const stake: ExecScene = {
     { t: HIT, shake: 0.34 }, { t: HIT, kick: [-0.045, 0.012] },
     { t: HIT, blood: 'core', amount: 1.12, dir: [0, 1, 0] },
     { t: STOP, sound: 'claymore_cleave_land', volume: 0.67 },
-    { t: 0.87, sound: 'claymore_blood_slide', pitch: 0.76 },
+    { t: PULL - 0.07, sound: 'claymore_blood_slide', pitch: 0.76 },
     { t: PULL + 0.07, sound: 'claymore_flesh_hit', pitch: 1.14 },
     { t: CLEAR - 0.04, shake: 0.17 }, { t: CLEAR, blood: 'core', amount: 1.65, dir: [0.4, 1, 0] },
-    { t: 1.235, call: 'cast' },
+    { t: CLEAR + 0.12, call: 'cast' },
   ],
   hooks: {
     begin(api) { contacts.set(api, new THREE.Vector3()); },

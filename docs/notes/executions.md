@@ -2470,19 +2470,21 @@ another fits. Rear takedowns keep their existing rules.
 
 | Scene | Target | Length | Action |
 |---|---|---|---|
-| `claymoreCrownfall` | Standing or kneeling | 1.62 s | Overhead cleave that opens the two halves around a hinge |
-| `claymoreUndertow` | Standing or kneeling | 1.43 s | Low rising diagonal that lifts the upper half |
-| `claymoreReaper` | Standing or kneeling | 1.76 s | Shoulder cut into a return sweep across the neck |
-| `claymoreSaltire` | Standing or kneeling | 1.89 s | First diagonal leaves a seam, second opens both cuts |
-| `claymoreBreaker` | Standing or kneeling | 1.85 s | Flat strike to the helmet into a waist-high sweep |
-| `claymoreMillwheel` | Standing or kneeling | 2.09 s | Two shoulder cuts into a descending split |
-| `claymoreAnvil` | Floored or downed | 1.37 s | Overhead slam onto the head |
-| `claymoreStake` | Floored or downed | 1.60 s | Plunge, twist, pull and flick |
+| `claymoreCrownfall` | Standing or kneeling | 1.31 s | Overhead cleave that opens the two halves around a hinge |
+| `claymoreUndertow` | Standing or kneeling | 1.15 s | Low rising diagonal that lifts the upper half |
+| `claymoreReaper` | Standing or kneeling | 1.44 s | Shoulder cut into a return sweep across the neck |
+| `claymoreSaltire` | Standing or kneeling | 1.51 s | First diagonal leaves a seam, second opens both cuts |
+| `claymoreBreaker` | Standing or kneeling | 1.49 s | Flat strike to the helmet into a waist-high sweep |
+| `claymoreMillwheel` | Standing or kneeling | 1.71 s | Two shoulder cuts into a descending split |
+| `claymoreAnvil` | Floored or downed | 1.14 s | Overhead slam onto the head |
+| `claymoreStake` | Floored or downed | 1.36 s | Plunge, twist, pull and flick |
 
 `scenes/claymore.ts` defines the moves. Each stroke uses the same target and plane for the arc, slash effect and cut.
 `scenes/claymoreArc.ts` tracks the target during the wind-up and locks the arc before release. The hands lead the
-point into the hit. A little angular speed carries into the next wind-up. Reaper and Millwheel use the second edge
-on the return swing. `scenes/claymoreStake.ts` clips the point at the chest surface until the blade comes free.
+point into the hit. Each swing accelerates for 65 to 105 ms, runs through contact at full speed and brakes
+over the remaining arc. The last swing settles with a small rebound. Reaper and Millwheel carry their speed
+into the next wind-up and use the second edge on the return swing.
+`scenes/claymoreStake.ts` clips the point at the chest surface until the blade comes free.
 
 For a repeatable playtest, load `/?sandbox=executions&weapon=greatsword&exec=claymoreMillwheel&state=stand` and
 call `window.__exec.play()` once `window.__exec.ready` is true. Substitute any scene above and a supported state

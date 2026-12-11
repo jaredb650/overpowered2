@@ -64,6 +64,9 @@ export function stroke(
 
 const point = new THREE.Vector3(), offset = new THREE.Vector3();
 const a = bladePose(), b = bladePose(), pose = bladePose();
+// Settle on the locked target for a frame even at 30 fps, so the carry never fights the release.
+const braceTime = 0.035;
+const exitSpeed = 3.6;
 
 /** A fixed arc in the world. Track the live pose while loading, then commit so recoil and falling pieces
  * cannot steer the follow-through. The impact cue also locks the arc if a frame skips the wind-up. */
@@ -73,7 +76,19 @@ class Arc {
   readonly aim = new THREE.Vector3();
   readonly across = new THREE.Vector3();
   locked = false;
-  constructor(readonly s: Stroke) {}
+  readonly speed: number;
+  readonly coast: number;
+  readonly brake: number;
+  constructor(readonly s: Stroke) {
+    // The release sets the speed. A short stop (especially Anvil) must never slow the approach.
+    this.speed = 2 * s.wind / (s.hit - s.from);
+    // Run through contact at full speed, leaving room to brake even on a shallow follow-through.
+    this.coast = Math.min(0.014, 0.32 * s.through / this.speed);
+    const duration = s.to - s.hit - this.coast;
+    const travel = s.through - this.speed * this.coast;
+    // Decay to the carry speed. Choose the exponent so the integrated travel lands exactly on 'through'.
+    this.brake = (this.speed - exitSpeed) * duration / (travel - exitSpeed * duration);
+  }
 
   target(api: SceneApi): void {
     const { plane, effect } = this.s;
@@ -114,19 +129,14 @@ class Arc {
 
   angle(t: number): number {
     const { from, hit, to, wind, through } = this.s;
-    // Hermite on either side, equal angular velocity at impact. A loaded blade accelerates longer than
-    // it brakes. Keep some speed at the exit so the next carry can round the corner.
-    const speed = Math.min(2.05 * wind / (hit - from), 2.55 * through / (to - hit));
-    if (t < hit) {
-      const u = seg(t, from, hit);
-      return -wind * (1 - inOut(u)) - speed * (hit - from) * u * u * (1 - u);
-    }
-    const u = seg(t, hit, to);
-    return through * inOut(u) + speed * (to - hit) * u * (1 - u) ** 2 - exitSpeed * (to - hit) * u * u * (1 - u);
+    if (t < hit) return wind * (seg(t, from, hit) ** 2 - 1);
+    if (t <= hit + this.coast) return this.speed * (t - hit);
+    const duration = to - hit - this.coast;
+    const remaining = to - t;
+    return through - exitSpeed * remaining
+      - (this.speed - exitSpeed) * duration / this.brake * (remaining / duration) ** this.brake;
   }
 }
-
-const exitSpeed = 1.9;
 
 /** Scratch frames belong to one playback. The scene catalog itself holds no live victim or camera state. */
 export class Swing {
@@ -153,27 +163,28 @@ export class Swing {
     const prev = this.arcs[i - 1];
     if (next && !next.locked) {
       next.target(api);
-      next.locked = t >= next.s.from - 0.035;
+      next.locked = t >= next.s.from - braceTime;
     }
     if (next && t >= next.s.from) {
       next.sample(api, next.angle(t), pose);
     } else {
       const begin = prev?.s.to ?? this.show;
-      const end = next ? next.s.from - 0.024 : this.hide;
-      const u = seg(t, prev ? begin + 0.018 : begin, end);
-      // Let the follow-through run out while the grip loops into the next shoulder. The residual angular
-      // speed starts at exactly the exit speed and fades before the new load takes over.
+      const end = next ? next.s.from - braceTime : this.hide;
+      const u = seg(t, prev ? begin + (next ? 0.032 : 0.07) : begin, end);
+      // Let chained cuts flow straight into the next load. On a finishing blow the arms catch
+      // the weight, give a few degrees, then spring back before lowering the guard.
       if (prev) {
         const age = t - begin;
-        const overshoot = exitSpeed * age * Math.exp(-age * 12);
+        const carry = next && prev.s.effect !== 'flat';
+        const overshoot = exitSpeed * (carry ? age * Math.exp(-age * 21) : Math.sin(36 * age) / 36 * Math.exp(-age * 14));
         prev.sample(api, prev.s.through + overshoot, a);
       }
       if (next) next.sample(api, -next.s.wind, b);
       const chain = prev && next;
       carryBlade(pose, prev ? a : this.start, next ? b : this.finish, inOut(u),
-        chain ? 0.09 * (next.s.sweep[1] > 0 ? -1 : 1) : 0.055, -0.055, 0.14);
+        chain ? 0.09 * (next.s.sweep[1] > 0 ? -1 : 1) : 0.055, -0.055, 0.11);
     }
     wield(api, pose);
-    api.katana.trail(!!next && t >= next.s.from + 0.025 || !!prev && t < prev.s.to + 0.025, 0.125);
+    api.katana.trail(!!next && t >= next.s.from + 0.015, 0.075);
   }
 }

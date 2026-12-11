@@ -37,10 +37,10 @@ function soundsAndHits(strokes: readonly Stroke[], kill: KillSpec): Cue[] {
     const t = s.hit;
     const last = i === strokes.length - 1;
     const [x, y] = s.sweep;
-    const pitch = last ? 0.91 : 1.02 + 0.085 * i;
+    const pitch = last ? 1.02 : 1.1 + 0.075 * i;
     // Raw peaks are 245 and 192 ms into the swings. Place them just ahead of the transient.
     cues.push(
-      { t: t - (last ? 0.245 : 0.192) / pitch - 0.04, sound: last ? 'claymore_swing_heavy' : 'claymore_swing_light', volume: 1.3, pitch },
+      { t: t - (last ? 0.245 : 0.192) / pitch - 0.018, sound: last ? 'claymore_swing_heavy' : 'claymore_swing_light', volume: 1.3, pitch },
       { t, call: String(i) },
       { t, shake: last ? 0.44 : 0.22 },
       { t, kick: [y * (last ? 0.057 : 0.026), -x * (last ? 0.051 : 0.028)] },
@@ -51,7 +51,7 @@ function soundsAndHits(strokes: readonly Stroke[], kill: KillSpec): Cue[] {
         { t, mark: s.plane.at, type: 'melee', severity: 0.55 });
     } else {
       cues.push({ t, blood: s.plane.at, dir: [x, y + 0.32, 0.33], amount: last ? 1.65 : 0.75 },
-        { t, sound: last ? 'claymore_chop_bisect' : 'claymore_flesh_hit', at: s.plane.at, pitch, volume: last ? 1.14 : 0.94 });
+        { t, sound: last ? 'claymore_chop_bisect' : 'claymore_flesh_hit', at: s.plane.at, pitch: last ? 0.91 : 1.02, volume: last ? 1.14 : 0.94 });
       if (s.effect === 'line') cues.push({ t, mark: 'sternum', type: 'slash', severity: 0.94, dir: s.sweep });
     }
     if (last && y < -0.65) cues.push({ t: t + 0.025, sound: 'claymore_cleave_land', volume: 0.78, pitch: 0.87 });
@@ -129,108 +129,108 @@ const release = (t: number): CamKey => ({ t, rise: 1, pitch: 0, yaw: 0, drop: 0,
 const start = look(0.18, 0, 0.04, 0, 0);
 
 const crownfall = move({
-  id: 'claymoreCrownfall', length: 1.62, fov: 71,
-  strokes: [stroke('split', 'core', -90, 0.68, 0.88, 1.02, 78, 43, 0.135)],
+  id: 'claymoreCrownfall', length: 1.31, fov: 71,
+  strokes: [stroke('split', 'core', -90, 0.555, 0.66, 0.73, 78, 43, 0.135)],
   finish: { hinge: { at: 'belly', angle: 1.16, spin: 4.6 }, reveal: true, hold: 0 },
   victim: [
     { t: 0.02, shape: { ...brace, turn: 0.32 }, rate: 12 },
-    { t: 0.34, shape: { ...brace, x: -0.09, y: 0.57, z: 0.38, ay: 0.18, head: -0.39, tremble: 2 }, rate: 11 },
-    { t: 0.56, shape: { ...brace, x: -0.15, y: 0.46, z: 0.34, ay: 0.12, az: -0.1, head: 0.23, bend: 0.12, tremble: 0, breath: 0 }, rate: 24 },
+    { t: 0.25, shape: { ...brace, x: -0.09, y: 0.57, z: 0.38, ay: 0.18, head: -0.39, tremble: 2 }, rate: 11 },
+    { t: 0.415, shape: { ...brace, x: -0.15, y: 0.46, z: 0.34, ay: 0.12, az: -0.1, head: 0.23, bend: 0.12, tremble: 0, breath: 0 }, rate: 24 },
   ],
-  camera: [start, look(0.48, -0.061, 0.15, -0.05), look(0.68, 0, 0.18, -0.07),
-    look(0.88, 0, 0.035, 0.01), look(1.04, 0.015, -0.155, 0.16), look(1.24, 0, -0.09, 0.09), release(1.61)],
+  camera: [start, look(0.42, -0.061, 0.15, -0.05), look(0.555, 0, 0.18, -0.07),
+    look(0.66, 0, 0.07, -0.015), look(0.755, 0.015, -0.16, 0.16), look(0.94, 0, -0.09, 0.09), release(1.3)],
 });
 
 const undertow = move({
-  id: 'claymoreUndertow', length: 1.43, fov: 76,
-  strokes: [stroke('split', 'core', 42, 0.46, 0.64, 0.8, 59, 58)],
+  id: 'claymoreUndertow', length: 1.15, fov: 76,
+  strokes: [stroke('split', 'core', 42, 0.41, 0.495, 0.58, 59, 58)],
   finish: { force: 235 },
   victim: [
     { t: 0.02, shape: { ...brace, head: 0.31, turn: -0.48, bend: 0.22 }, rate: 12 },
-    { t: 0.29, shape: { ...recoil, x: 0.42, head: 0.14, bend: -0.04, roll: -0.09 }, rate: 16 },
+    { t: 0.22, shape: { ...recoil, x: 0.42, head: 0.14, bend: -0.04, roll: -0.09 }, rate: 16 },
   ],
-  camera: [start, look(0.45, 0.16, -0.12, 0.16), look(0.65, 0.01, -0.03, 0.06),
-    look(0.82, -0.16, 0.16, -0.046), look(1.03, -0.1, 0.1, -0.02), release(1.42)],
+  camera: [start, look(0.405, 0.16, -0.12, 0.16), look(0.495, 0.072, -0.055, 0.1),
+    look(0.605, -0.16, 0.16, -0.046), look(0.78, -0.1, 0.1, -0.02), release(1.14)],
 });
 
 const reaper = move({
-  id: 'claymoreReaper', length: 1.76, fov: 73, allowed: f => f.armR && f.headWhole,
+  id: 'claymoreReaper', length: 1.44, fov: 73, allowed: f => f.armR && f.headWhole,
   strokes: [
-    stroke('armL', 'shoulderL', -141, 0.4, 0.54, 0.65, 43, 53, 0.09),
-    { ...stroke('head', 'throat', 3, 0.94, 1.115, 1.245, 66, 47, -0.14), backEdge: true },
+    stroke('armL', 'shoulderL', -141, 0.38, 0.445, 0.52, 43, 53, 0.09),
+    { ...stroke('head', 'throat', 3, 0.795, 0.885, 0.96, 66, 47, -0.14), backEdge: true },
   ],
   finish: { region: 'head', type: 'melee', force: 39, fling: { speed: 1.25, dir: [0.55, 0, -1], up: 0.2 } },
   victim: [
     { t: 0.04, shape: { ...brace, ax: 0.31, az: 0.26, turn: 0.32 }, rate: 18 },
-    { t: 0.54, shape: { ...recoil, roll: 0.28, turn: -0.6 }, rate: 31 },
-    { t: 0.64, shape: { ...fold, roll: 0.24, turn: 0.44 }, yaw: -0.3, rate: 16 },
-    { t: 0.77, shape: { ...recoil, bend: 0.04, head: -0.2, roll: 0.07 }, rate: 21 },
+    { t: 0.445, shape: { ...recoil, roll: 0.28, turn: -0.6 }, rate: 31 },
+    { t: 0.525, shape: { ...fold, roll: 0.24, turn: 0.44 }, yaw: -0.3, rate: 16 },
+    { t: 0.63, shape: { ...recoil, bend: 0.04, head: -0.2, roll: 0.07 }, rate: 21 },
   ],
-  camera: [start, look(0.4, -0.11, 0.1, -0.02), look(0.66, 0.105, -0.04, 0.055),
-    look(0.95, 0.15, 0.1, -0.115, 0.2), look(1.12, 0.03, 0.15, -0.12, 0.2),
-    look(1.29, -0.18, 0.16, -0.09, 0.2), release(1.75)],
+  camera: [start, look(0.38, -0.11, 0.1, -0.02), look(0.54, 0.105, -0.04, 0.055),
+    look(0.795, 0.15, 0.1, -0.115, 0.2), look(0.885, 0.063, 0.15, -0.12, 0.2),
+    look(0.995, -0.18, 0.16, -0.09, 0.2), release(1.43)],
 });
 
-const score = stroke('line', 'core', -136, 0.46, 0.61, 0.73, 56, 45);
+const score = stroke('line', 'core', -136, 0.415, 0.495, 0.565, 56, 45);
 const saltire = move({
-  id: 'claymoreSaltire', length: 1.89, fov: 75,
-  strokes: [score, stroke('split', 'core', -43, 1.01, 1.19, 1.33, 61, 49)],
+  id: 'claymoreSaltire', length: 1.51, fov: 75,
+  strokes: [score, stroke('split', 'core', -43, 0.835, 0.92, 0.995, 61, 49)],
   finish: { more: [score.plane], hold: 0, part: 2.85, slide: 1.25 },
   victim: [
     { t: 0.03, shape: { ...brace, y: 0.1, turn: 0.5 }, rate: 13 },
-    { t: 0.61, shape: { ...recoil, roll: 0.29, turn: -0.52 }, rate: 35 },
-    { t: 0.74, shape: { ...fold, roll: 0.13 }, rate: 13 },
-    { t: 0.86, shape: { ...fold, bend: 0.07, head: -0.06, x: 0.2 }, rate: 19 },
+    { t: 0.495, shape: { ...recoil, roll: 0.29, turn: -0.52 }, rate: 35 },
+    { t: 0.59, shape: { ...fold, roll: 0.13 }, rate: 13 },
+    { t: 0.675, shape: { ...fold, bend: 0.07, head: -0.06, x: 0.2 }, rate: 19 },
   ],
-  camera: [start, look(0.46, -0.14, 0.13, -0.02), look(0.72, 0.12, -0.06, 0.048),
-    look(1, 0.155, 0.13, -0.046), look(1.18, 0.025, 0.07, 0.02),
-    look(1.36, -0.14, -0.11, 0.13), release(1.88)],
+  camera: [start, look(0.415, -0.14, 0.13, -0.02), look(0.585, 0.12, -0.06, 0.048),
+    look(0.835, 0.155, 0.13, -0.046), look(0.92, 0.07, 0.085, -0.01),
+    look(1.025, -0.14, -0.11, 0.13), release(1.5)],
 });
 
 const breaker = move({
-  id: 'claymoreBreaker', length: 1.85, fov: 72, allowed: f => f.headWhole,
+  id: 'claymoreBreaker', length: 1.49, fov: 72, allowed: f => f.headWhole,
   strokes: [
-    stroke('flat', 'head', 5, 0.38, 0.515, 0.595, 43, 19, -0.18),
-    stroke('split', 'belly', 180, 0.92, 1.14, 1.305, 76, 60),
+    stroke('flat', 'head', 5, 0.38, 0.445, 0.48, 43, 19, -0.18),
+    stroke('split', 'belly', 180, 0.795, 0.9, 0.99, 76, 60),
   ],
   victim: [
     { t: 0.03, shape: { ...brace, head: 0.06, turn: -0.3 }, rate: 17 },
-    { t: 0.515, shape: { ...recoil, turn: 0.83, head: -0.5, roll: -0.26 }, rate: 38 },
-    { t: 0.63, shape: { ...recoil, turn: 0.68, roll: -0.27 }, yaw: 0.38, rate: 15 },
-    { t: 0.79, shape: { ...brace, x: 0.32, y: -0.14, ay: -0.35, az: 0.28, turn: 0.24, roll: -0.12, bend: 0.13 }, rate: 17 },
+    { t: 0.445, shape: { ...recoil, turn: 0.83, head: -0.5, roll: -0.26 }, rate: 38 },
+    { t: 0.525, shape: { ...recoil, turn: 0.68, roll: -0.27 }, yaw: 0.38, rate: 15 },
+    { t: 0.64, shape: { ...brace, x: 0.32, y: -0.14, ay: -0.35, az: 0.28, turn: 0.24, roll: -0.12, bend: 0.13 }, rate: 17 },
   ],
-  camera: [start, look(0.37, 0.09, 0.17, -0.09, 0.17), look(0.56, -0.105, 0.18, -0.11, 0.17),
-    look(0.91, -0.17, -0.08, 0.01), look(1.145, -0.035, -0.105, 0.06),
-    look(1.34, 0.18, -0.095, 0.085), release(1.84)],
+  camera: [start, look(0.37, 0.09, 0.17, -0.09, 0.17), look(0.51, -0.105, 0.18, -0.11, 0.17),
+    look(0.795, -0.17, -0.08, 0.01), look(0.9, -0.075, -0.105, 0.06),
+    look(1.015, 0.18, -0.095, 0.085), release(1.48)],
 });
 
 const millwheel = move({
-  id: 'claymoreMillwheel', length: 2.09, fov: 77, allowed: f => f.armR && f.armL,
+  id: 'claymoreMillwheel', length: 1.71, fov: 77, allowed: f => f.armR && f.armL,
   strokes: [
-    stroke('armR', 'shoulderR', -32, 0.36, 0.5, 0.61, 48, 52, -0.18),
-    { ...stroke('armL', 'shoulderL', 153, 0.77, 0.91, 1.03, 52, 49, 0.31), backEdge: true },
-    stroke('split', 'core', -75, 1.28, 1.475, 1.605, 69, 42, 0.105),
+    stroke('armR', 'shoulderR', -32, 0.36, 0.43, 0.505, 48, 52, -0.18),
+    { ...stroke('armL', 'shoulderL', 153, 0.665, 0.74, 0.815, 52, 49, 0.31), backEdge: true },
+    stroke('split', 'core', -75, 1.055, 1.15, 1.22, 69, 42, 0.105),
   ],
   victim: [
     { t: 0, shape: { ...brace, x: 0.25, y: 0.19, ay: -0.35, ax: 0.1, az: -0.14, turn: -0.35 }, rate: 16 },
-    { t: 0.5, shape: { ...recoil, roll: -0.25, turn: 0.58 }, rate: 32 },
-    { t: 0.62, shape: { ...brace, x: 0.48, y: -0.24, turn: 0.42 }, rate: 17 },
-    { t: 0.91, shape: { ...recoil, roll: 0.25, turn: -0.58 }, rate: 29 },
-    { t: 1.04, shape: { ...fold, roll: 0.21 }, rate: 17 },
-    { t: 1.16, shape: { ...fold, roll: 0.05, bend: 0.16, head: -0.32 }, rate: 17 },
+    { t: 0.43, shape: { ...recoil, roll: -0.25, turn: 0.58 }, rate: 32 },
+    { t: 0.505, shape: { ...brace, x: 0.48, y: -0.24, turn: 0.42 }, rate: 17 },
+    { t: 0.74, shape: { ...recoil, roll: 0.25, turn: -0.58 }, rate: 29 },
+    { t: 0.825, shape: { ...fold, roll: 0.21 }, rate: 17 },
+    { t: 0.91, shape: { ...fold, roll: 0.05, bend: 0.16, head: -0.32 }, rate: 17 },
   ],
-  camera: [start, look(0.36, 0.095, 0.08, 0), look(0.63, -0.13, -0.05, 0.08),
-    look(0.79, -0.15, -0.01, 0.07), look(1.05, 0.13, 0.105, -0.01), look(1.28, 0.04, 0.18, -0.07),
-    look(1.48, 0, 0.04, 0), look(1.63, -0.03, -0.14, 0.145), release(2.08)],
+  camera: [start, look(0.36, 0.095, 0.08, 0), look(0.525, -0.13, -0.05, 0.08),
+    look(0.665, -0.15, -0.01, 0.07), look(0.84, 0.13, 0.105, -0.01), look(1.055, 0.04, 0.18, -0.07),
+    look(1.15, 0, 0.075, -0.022), look(1.245, -0.03, -0.14, 0.145), release(1.7)],
 });
 
 const anvil = move({
-  id: 'claymoreAnvil', length: 1.37, fov: 73, allowed: f => f.headWhole,
-  strokes: [stroke('crush', 'head', -90, 0.56, 0.755, 0.806, 77, 10)],
+  id: 'claymoreAnvil', length: 1.14, fov: 73, allowed: f => f.headWhole,
+  strokes: [stroke('crush', 'head', -90, 0.465, 0.57, 0.595, 77, 10)],
   finish: { region: 'head', dir: [0, -1, 0], force: 80 },
   victim: [],
-  camera: [start, look(0.54, -0.02, 0.15, -0.045, 0), look(0.75, 0, 0.035, 0.055, 0),
-    look(0.83, 0, -0.095, 0.17, 0), look(0.96, 0.015, -0.025, 0.13, 0), release(1.36)],
+  camera: [start, look(0.46, -0.02, 0.15, -0.045, 0), look(0.57, 0, 0.065, 0.018, 0),
+    look(0.65, 0, -0.095, 0.17, 0), look(0.77, 0.015, -0.025, 0.13, 0), release(1.13)],
 });
 
 export const claymoreScenes = [crownfall, undertow, reaper, saltire, breaker, millwheel, anvil, stake] as const;

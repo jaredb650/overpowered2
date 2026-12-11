@@ -51,7 +51,7 @@ describe('Claymore choreography on the two-hand rig', () => {
   for (const scene of claymoreScenes) for (const body of scene.bodies) {
     it(`${scene.id} on ${body} keeps both hands on the hilt and leads with the striking surface`, () => {
       for (const lie of body === 'downed' ? LIES : [undefined]) {
-        for (const [type, dt] of [['trooper', 1 / 120], ['brute', 1 / 30]] as const) {
+        for (const [type, dt] of [['trooper', 1 / 120], ['brute', 1 / 30], ['trooper', 1 / 24], ['brute', 1 / 80]] as const) {
           const r = armCheck(scene, body, { posed: true, type, dt, lie });
           expect(r.notes).toEqual([]);
           expect(r.over, armText(r)).toEqual([]);
@@ -67,7 +67,7 @@ describe('Claymore choreography on the two-hand rig', () => {
       }
     });
 
-    it(`${scene.id} meets the ${body} target at each impact without snapping between swings`, () => {
+    it(`${scene.id} moves fast through each ${body} contact without snapping between swings`, () => {
       const hits = scene.cues.filter(c => 'call' in c && c.call !== 'prepare' && c.t <= scene.killAt);
       const targets = [...(openingHits[scene.id] ?? []), scene.kill!.at];
       expect(hits).toHaveLength(targets.length);
@@ -76,6 +76,7 @@ describe('Claymore choreography on the two-hand rig', () => {
       for (const type of ['trooper', 'brute'] as const) {
         // Sample in 5 ms steps to hit every authored contact time exactly. Measure the actual prop sockets.
         const gaps: number[] = [];
+        const tips: THREE.Vector3[] = [];
         const previous = new THREE.Quaternion(), q = new THREE.Quaternion(), blade = new THREE.Line3();
         let visible = false, turn = 0;
         const hooks: ExecScene['hooks'] = {
@@ -87,10 +88,11 @@ describe('Claymore choreography on the two-hand rig', () => {
             if (visible) turn = Math.max(turn, previous.angleTo(q));
             previous.copy(q);
             visible = true;
+            api.katana.flightGrip('tip', blade.end, q);
+            tips[Math.round(t * 200)] = blade.end.clone();
             const i = hits.findIndex(c => Math.abs(c.t - t) < 1e-6);
             if (i < 0) return;
             const point = new THREE.Vector3();
-            api.katana.flightGrip('tip', blade.end, q);
             if (scene.id === 'claymoreStake') api.topOf('core', point);
             else api.point(targets[i]!, point);
             api.toView(point, point);
@@ -102,6 +104,18 @@ describe('Claymore choreography on the two-hand rig', () => {
         expect(gaps).toHaveLength(hits.length);
         expect(Math.max(...gaps), type).toBeLessThan(0.05);
         expect(gaps.at(-1), type).toBeLessThan(0.015);
+        // View-space metres per second on either side of contact. A camera that tracks the blade
+        // too closely can hide the entire strike. Only the helmet and ground should stop it early.
+        for (const [i, hit] of hits.entries()) {
+          const cut = scene.cuts![i]!;
+          const frame = Math.round(hit.t * 200);
+          const before = tips[frame]!.distanceTo(tips[frame - 3]!) / 0.015;
+          const after = tips[frame]!.distanceTo(tips[frame + 3]!) / 0.015;
+          expect(before, `${type} into hit ${i + 1}`).toBeGreaterThan(cut.thrust ? 5 : 26);
+          if (!cut.flat && scene.id !== 'claymoreAnvil') {
+            expect(after, `${type} through hit ${i + 1}`).toBeGreaterThan(cut.thrust ? 5 : 26);
+          }
+        }
         // Include the carries between hits. A flip to the opposite interpolation path would snap the steel.
         expect(turn, type).toBeLessThan(0.15);
       }
