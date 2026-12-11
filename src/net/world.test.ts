@@ -6,6 +6,7 @@ import type { DamageResult } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import { newFacts, type HitFacts, type KillFacts } from '../enemies/damage';
 import { Enemy } from '../enemies/Enemy';
+import { enlist, Soldier } from '../enemies/outpost/soldier';
 import { PlayerSense } from '../enemies/aiWorld';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { CoopSession } from './index';
@@ -570,6 +571,28 @@ describe('host-authoritative world over the mocked lobby transport', () => {
     game.hostRoom.channel('action').send(batchOf('world-test', [{ t: 'chatter', uid: 0, line: RULES.length, name: 0, dead: -1, rank: 0, squad: 'Alpha' }]));
     game.relay.flush();
     expect(heard).toHaveLength(1);
+    game.hw.dispose(); game.gw.dispose();
+  });
+  it('lets a soldier choose a guest without seeing them through a wall', () => {
+    const game = pair();
+    const enemy = game.host.manager.spawn('trooper', new THREE.Vector3(0, 0, -6));
+    const soldier = new Soldier();
+    soldier.e = enemy;
+    enlist(enemy, soldier);
+    const sense = new PlayerSense();
+    const ray = vi.mocked(game.host.ctx.physics.raycast);
+    game.hw.select(enemy, sense);
+    expect(game.hw.isRemoteTarget()).toBe(true);
+    expect(soldier.foe).toBeNull();
+    soldier.sees = true;
+    game.hw.select(enemy, sense);
+    expect(soldier.foe).not.toBeNull();
+    ray.mockReturnValue({ point: new THREE.Vector3(0, 1, -5.8), normal: new THREE.Vector3(0, 0, -1),
+      distance: 0.2, surface: 'concrete', collider: null });
+    vi.advanceTimersByTime(220);
+    game.hw.select(enemy, sense);
+    expect(enemy.hasLos).toBe(false);
+    expect(soldier.foe).toBeNull();
     game.hw.dispose(); game.gw.dispose();
   });
   it('selects guests, computes enemy hits, downs a guest instead of killing them, and drops stale damage', () => {

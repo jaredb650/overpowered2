@@ -36,8 +36,8 @@ import { Commander } from '../commander';
 import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import { TargetTrack } from './aim';
-import { isWeaponSuppressed, movementSoundRadius, SOUND_RADIUS, soundRadiusForShot } from './acoustics';
-import { SOLDIER_BEHAVIOURS } from './behaviours';
+import { isWeaponSuppressed, listenForWorldSounds, movementSoundRadius, SOUND_RADIUS, soundRadiusForShot } from './acoustics';
+import { animateReload, SOLDIER_BEHAVIOURS } from './behaviours';
 import { FACTION, NameRoll } from './chatter/names';
 import { listenForWounds } from './chatter/reactions';
 import { listenToEachOther } from './chatter/listeners';
@@ -47,6 +47,7 @@ import { PlayerMemory, rememberPlayer } from './chatter/memory';
 import { Offers } from './chatter/offers';
 import { VehicleChatter } from './chatter/vehicles';
 import { resetAirRadio } from './chatter/airRadio';
+import { airtime } from './chatter/rules';
 import { Comms, snapDead } from './comms';
 import { CoverMap, type CoverSpot, type SpotReading } from './cover';
 import { Mind, type CrowdLink, type CrowdPlayer, type Note } from './crowd';
@@ -150,6 +151,8 @@ const _keep = new THREE.Vector3();
 const BACK_EVERY = 1.5;
 
 interface PostureHost {
+  setCarry?(pose: null): void;
+  cancelReload?(): void;
   disarm?(): void;
   rearm?(): void;
   setShield?(rot: THREE.Quaternion | null): void;
@@ -291,6 +294,7 @@ export class Outpost {
   selfMissed = 0;
   selves = 0;
   private radioAt = -1;
+  private radioSent = -1;
   private radioSeen = false;
   private radioFrom: OutpostSquad | null = null;
   private readonly radioPosition = new THREE.Vector3();
@@ -309,6 +313,23 @@ export class Outpost {
     this.comms = new Comms(w);
     listenForWounds(w, this.comms);
     listenToEachOther(w, this);
+    // Mirror speech and spoken reloads from the existing events. Guests never decide who sees whom.
+    w.ctx.events.on('comms:line', line => {
+      if (!line.enemy || !this.guest()) return;
+      const s = soldierOf(line.enemy);
+      if (!s || s.elite) return;
+      s.attention.speakingAt = w.now;
+      s.attention.speakingUntil = w.now + airtime(line.text);
+      if (line.kind === 'reloading') {
+        s.reloadUntil = w.now + s.def.reload;
+        animateReload(s);
+      }
+    });
+    w.ctx.events.on('comms:cut', line => {
+      if (!line.enemy || !this.guest()) return;
+      const s = soldierOf(line.enemy);
+      if (s) s.attention.speakingUntil = 0;
+    });
     rememberPlayer(this);
     this.vehicles = new VehicleChatter(this);
     this.dropped = new DroppedWeapons(w.ctx);
@@ -461,6 +482,7 @@ export class Outpost {
     if (!this.commanderDisabled) this.commander.init();
     this.captives.init();
     this.executions.init();
+    listenForWorldSounds(this);
     const { events } = ctx;
     events.on('enemy:killed', k => this.onKilled(k));
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
@@ -897,7 +919,9 @@ export class Outpost {
       // Movement falls back on the flow field when a point move stalls. That leads to the player, and a man falling back
       // must not be walked into him, so soldiers handle their own stalls.
       s.e.flowUntil = 0;
-      if (s.fighting && now >= s.senseAt) {
+      if (s.fighting && (now >= s.senseAt || (s.sees && !s.e.hasLos))) {
+        const elapsed = s.sensedAt < 0 ? SENSE_INTERVAL : Math.min(0.3, Math.max(0, now - s.sensedAt));
+        s.sensedAt = now;
         s.senseAt = now + SENSE_INTERVAL;
         if (crowd || s.e.quarry) this.manager.focus(s.e.quarry);
         if (this.stealthMode) {
@@ -906,10 +930,10 @@ export class Outpost {
           this.stealthPerceptOpts.crouched = target.crouched;
           this.stealthPerceptOpts.flashlight = this.lightQuery ? this.lightQuery(s.e.position) < 0.5 : false;
           this.stealthPerceptOpts.suppressSquadReport = true;
-          sense(s, w, SENSE_INTERVAL, this.stealthPerceptOpts);
+          sense(s, w, elapsed, this.stealthPerceptOpts);
           this.stealth.syncPerception(s.e.uid, s.notice, s.sees, w.player.position, now);
         } else {
-          sense(s, w, SENSE_INTERVAL);
+          sense(s, w, elapsed);
         }
       }
       if (s.hasOrder && now >= s.orderAt && this.routesLeft > 0) this.depart(s);
@@ -933,7 +957,7 @@ export class Outpost {
             s.e.moveTarget.copy(s.e.position);
             s.e.mode = 'hold';
             s.route.clear();
-            s.hasOrder = false;
+            s.cancelOrder();
             if (s.task === 'move') s.task = 'hold';
           }
         }
@@ -1011,7 +1035,7 @@ export class Outpost {
       } else if (goal === 'alarm_radio') {
         s.silent = false;
         s.task = 'hold';
-        s.hasOrder = false;
+        s.cancelOrder();
         const agent = this.stealth.getAgent(s.e.uid);
         if (agent?.hasLastKnownPos) {
           s.watch.copy(agent.lastKnownPos);
@@ -1044,7 +1068,7 @@ export class Outpost {
       } else {
         s.silent = true;
         s.task = 'hold';
-        s.hasOrder = false;
+        s.cancelOrder();
         const yaw = this.stealth.getDesiredYaw(s.e.uid);
         if (yaw !== null) {
           s.watch.set(
@@ -1106,6 +1130,8 @@ export class Outpost {
     for (const s of this.leaving) {
       this.moraleOfficers.onRelease(s, this.w.now);
       this.names.free(s);
+      // Keep the link for the loss event, then retire it before the soldier can be reused.
+      for (const m of s.squad.members) if (m.buddy === s) m.buddy = null;
       // The pool can hand his body to a new man before this runs, and that man keeps his place.
       if (soldierOf(s.e) === s) discharge(s.e);
       this.pool.release(s);
@@ -1123,18 +1149,17 @@ export class Outpost {
     if (this.stealthMode) this.stealth.unregister(e.uid, this.w.now);
     this.soldiers.splice(i, 1);
     if (s.surrendered) this.prisoners--;
-    if (s.spot) s.spot.claimedBy = 0;
-    if (s.pendingSpot) {
-      if (s.pendingSpot.claimedBy === e.uid) s.pendingSpot.claimedBy = 0;
-      s.pendingSpot = null;
-    }
+    s.cancelOrder();
+    s.leaveCover();
     // Killed mid-rescue, or later the man who saved someone or was saved: said before the links go (chatter/conversations.ts).
     this.comms.talk.detached(s);
+    this.comms.silence(e);
     if (s.patient) s.patient.rescuer = null;
     if (s.rescuer) s.rescuer.patient = null;
     this.captives.gone(s);
     s.wasLeader = s.squad.leader === s;
     s.squad.leave(s);
+    if (!s.elite) (e.char?.anim as unknown as PostureHost | undefined)?.setCarry?.(null);
     this.elite.detach(s);
     this.optic.onDetach(s);
     this.weaponsTeam.onDetach(s);
@@ -1149,8 +1174,13 @@ export class Outpost {
 
   order(s: Soldier, dest: THREE.Vector3, spot: CoverSpot | null, urgency: Urgency, delay: number, priority = 0, lockSec = 0): void {
     // Dazed by a blast, he does not know he was told anything.
-    if (s.injuries.concussed(this.w.now)) return;
+    if (s.injuries.concussed(this.w.now) || s.downed || (s.patient && priority < 2)) return;
     if (this.w.now < s.orderLockUntil && priority < s.orderPriority) return;
+    if (s.patient) {
+      // An emergency move takes priority over the rescue and releases the casualty for another rescuer.
+      s.patient.rescuer = null;
+      s.patient = null;
+    }
     // A frightened man facing the flamethrower will not go inside its reach (fireFear.ts): his squad's own drill orders stop at
     // the line. Never an objective: an alarm run or anything stealth drives, a Commander's post, a mission's order, a directed
     // squad. Those are carried out, fear or not (a frightened guard still reaches the panel).
@@ -1169,11 +1199,12 @@ export class Outpost {
       s.pendingSpot.claimedBy = 0;
     }
     s.pendingSpot = null;
-    if (this.overtimeActive && delay > 0 && s.task === 'hold' && s.spot !== null && s.spot !== spot) {
+    s.pendingMove = delay > 0 && s.task === 'hold' && s.spot !== spot;
+    if (s.pendingMove) {
       s.pendingSpot = spot;
       if (spot) spot.claimedBy = s.e.uid;
     } else {
-      if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
+      if (s.spot && s.spot !== spot && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
       if (s.spot !== spot) s.burstsAtSpot = 0;
       s.spot = spot;
       if (spot) spot.claimedBy = s.e.uid;
@@ -1184,7 +1215,7 @@ export class Outpost {
     s.orderAt = this.w.now + delay;
     s.orderPriority = priority;
     s.orderLockUntil = lockSec > 0 ? this.w.now + lockSec : 0;
-    s.canShoot = false;
+    if (!s.pendingMove) s.canShoot = false;
   }
 
   /** Where he stands to shoot from this spot. */
@@ -1208,22 +1239,25 @@ export class Outpost {
     s.hasOrder = false;
     s.stalls = 0;
     const pending = s.pendingSpot;
+    const delayed = s.pendingMove;
+    s.pendingMove = false;
     s.pendingSpot = null;
     if (this.walkTo(s, s.dest, this.intel)) {
-      if (pending !== null) {
+      if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
         if (s.spot !== pending) s.burstsAtSpot = 0;
         s.spot = pending;
-        pending.claimedBy = s.e.uid;
+        s.canShoot = false;
+        s.noShotSince = 0;
+        if (pending) pending.claimedBy = s.e.uid;
       }
       s.task = 'move';
     } else {
       if (pending !== null) {
         if (pending.claimedBy === s.e.uid) pending.claimedBy = 0;
-      } else if (s.spot && s.e.position.distanceTo(s.spot.position) > 2.2) {
-        s.spot.claimedBy = 0;
-        s.spot = null;
-      }
+      } else if (s.spot && s.e.position.distanceTo(s.spot.position) > 2.2) s.leaveCover();
+      s.route.clear();
+      s.task = 'hold';
       s.orderLockUntil = 0;
       s.orderPriority = 0;
     }
@@ -1470,6 +1504,7 @@ export class Outpost {
     if (this.stealthMode && !this.stealth.lockdown) return;
     // One report in flight at a time. A sighting replaces a noise on its way out, and nothing replaces a sighting.
     if (this.radioAt >= 0 && (this.radioSeen || !seen)) return;
+    this.radioSent = this.w.now;
     this.radioPosition.copy(at);
     this.radioSeen = seen;
     this.radioFrom = from;
@@ -1483,14 +1518,12 @@ export class Outpost {
     const from = this.radioFrom;
     const senderHasRadio = from === null || this.hasLiveRadio(from);
     if (from && this.squadOrigin(from, _a)) this.radioOrigin.copy(_a);
-    if (senderHasRadio) this.intel.report(this.radioPosition, now, this.radioSeen);
+    if (senderHasRadio && (this.intel.at ?? -99) <= this.radioSent) this.intel.report(this.radioPosition, now, this.radioSeen);
     const shout2 = SHOUT_RANGE * SHOUT_RANGE;
     for (let i = 0; i < this.squads.length; i++) {
       const q = this.squads[i]!;
-      if (q === from) {
-        q.adopt(this.radioPosition, now);
-        continue;
-      }
+      // Never echo an old point back to its source or overwrite a fresher local observation.
+      if (q === from || q.knownAt >= this.radioSent) continue;
       if (senderHasRadio && this.hasLiveRadio(q)) {
         q.adopt(this.radioPosition, now);
         continue;
@@ -1604,7 +1637,7 @@ export class Outpost {
     }
     if (!crowd) {
       const p = this.w.player;
-      if (p.grounded && p.speed > QUIET_SPEED) this.noise(p.position, p.speed * STEP_NOISE);
+      if (p.alive && p.grounded && p.speed > QUIET_SPEED) this.noise(p.position, p.speed * STEP_NOISE);
       return;
     }
     // Co-op host: a footstep is heard from whoever made it. The host's own are the real player's; a friend's are read off
@@ -1834,11 +1867,8 @@ export class Outpost {
     if (e.attack) finishAttack(e, w, true);
     s.squad.leave(s);
     if (this.overtimeActive) this.platoon.onSoldierRemoved(s);
-    if (s.spot) s.spot.claimedBy = 0;
-    s.spot = null;
-    s.hasOrder = false;
-    s.orderLockUntil = 0;
-    s.orderPriority = 0;
+    s.cancelOrder();
+    s.leaveCover();
     s.exposed = false;
     s.task = 'hold';
     s.stage = 'peek';
@@ -1877,7 +1907,20 @@ export class Outpost {
 
   /** The last magazine went. He has a pistol or he has nothing, and either way it is one of the things that makes a man think. */
   runDry(s: Soldier): void {
-    this.comms.say('dry', s);
+    if (s.dry) return;
+    s.dry = true;
+    // A neighbour with compatible gear can actually spare one. Never invent ammunition for a line.
+    const donor = s.squad.members.find(m => m !== s && m.fighting && !m.silent && !m.patient && m.role === s.role
+      && m.weapon === 'primary' && m.reserve > 1 && !m.reloadUntil && m.e.position.distanceToSquared(s.e.position) <= 9
+      && this.w.director.clearLine(m.e.center, s.e.center));
+    if (donor) {
+      donor.reserve--;
+      s.reserve++;
+      s.dry = false;
+      donor.attention.attend('voice', s.e.center, this.w.now);
+    }
+    this.comms.say('dry', s, null, { noQueue: true, donor: donor ?? null });
+    if (donor) return;
     if (s.def.sidearm && !s.spentSidearm) this.wounds.drawSidearm(s, s.injuries);
     this.scare(s, FEAR.dry);
   }
@@ -1887,8 +1930,10 @@ export class Outpost {
     const e = s.e;
     if (e.attack) finishAttack(e, this.w, true);
     const gun = this.dropped.drop(e);
+    (e.char.anim as unknown as PostureHost).cancelReload?.();
     (e.char.anim as unknown as PostureHost).disarm?.();
     s.weapon = 'none';
+    s.reloadUntil = 0;
     s.droppedAt = gun;
     s.scramble = goBack ? gun : null;
     s.sidearmLeft = false;
@@ -1909,6 +1954,7 @@ export class Outpost {
     if (!gun || !this.dropped.reclaim(gun, s.e)) return;
     (s.e.char.anim as unknown as PostureHost).rearm?.();
     s.weapon = 'primary';
+    s.dry = false;
     s.mag = Math.max(s.mag, s.def.mag);
     s.injuries.handL = s.injuries.handR = false;
     this.manager.model.updateMaim(s.e);
@@ -1921,6 +1967,7 @@ export class Outpost {
     // shortcut: if the floor slot went to a newer drop the gun comes back unseen; fine for a man nobody is watching.
     if (s.weapon !== 'none') return;
     s.weapon = 'primary';
+    s.dry = false;
     s.mag = s.def.mag;
     (s.e.char.anim as unknown as PostureHost).rearm?.();
   }
@@ -2112,6 +2159,7 @@ export class Outpost {
     if (s.fighting && !s.sees && d.source in ROLE_OF === false) {
       // Rounds have a direction. He knows roughly where that came from even if he never saw it.
       _a.copy(d.point).addScaledVector(d.dir, -Math.min(e.dist, 30));
+      s.attention.attend('rear', _a, w.now);
       s.squad.report(s, _a, false);
     }
     if (this.stealthMode && s.fighting && d.source in ROLE_OF === false) {
@@ -2153,11 +2201,11 @@ export class Outpost {
       if (body.attack) finishAttack(body, this.w, true);
       s.exposed = false;
       s.task = 'hold';
-      s.hasOrder = false;
-      s.orderLockUntil = 0;
-      s.orderPriority = 0;
-      if (s.spot) s.spot.claimedBy = 0;
-      s.spot = null;
+      s.cancelOrder();
+      s.leaveCover();
+      s.sees = false;
+      s.notice = 0;
+      (body.char.anim as unknown as PostureHost).cancelReload?.();
       if (s.squad.leader === s) s.squad.leave(s);
       this.comms.say('medic', s);
     } else {
@@ -2194,6 +2242,9 @@ export class Outpost {
         }
       }
       if (!best) continue;
+      best.cancelOrder();
+      best.leaveCover();
+      best.task = 'hold';
       best.patient = hurt;
       hurt.rescuer = best;
       const escort = now - hurt.calledAt < CALLED_FOR ? this.sendEscort(best, hurt) : null;
@@ -2204,7 +2255,7 @@ export class Outpost {
 
   private canHelp(s: Soldier): boolean {
     // Elites rescue their own their own way (elite/survivalRescue.ts) and never run out for anybody else.
-    return !s.elite && s.fighting && !s.patient && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
+    return !s.elite && s.fighting && !s.silent && !s.patient && !s.scramble && !s.throwKind && s.e.maim.arms > 0 && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
   /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */

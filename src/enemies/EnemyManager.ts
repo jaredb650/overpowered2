@@ -953,6 +953,8 @@ export class EnemyManager implements EnemySystem {
   private updateEnemyAs(e: Enemy, dt: number): void {
     const { w, player } = this;
     const world = this.ctx.coop?.world;
+    const previous = e.quarry;
+    const previousSight = e.hasLos;
     if (world) {
       world.select(e, player);
       e.quarry = world.targetPlayer;
@@ -967,12 +969,25 @@ export class EnemyManager implements EnemySystem {
       const soldier = soldierOf(e);
       if (soldier) soldier.foe = null;
       this.sensePlayer();
-      if (world && w.now - e.losAt >= 0.2) {
+      // Co-op selection just filled sight to a player. Keep the decoy's own result between rays.
+      if (world && previous === decoy) e.hasLos = previousSight;
+      if (previous !== decoy || (world && w.now - e.losAt >= 0.2)) {
         e.losAt = w.now;
         e.hasLos = w.director.hasSight(e);
       }
     } else if (!world && e.quarry) {
       e.quarry = null;
+    }
+    if (previous !== e.quarry) {
+      // A new player or hologram needs its own sighting, even in the middle of a burst.
+      const s = soldierOf(e);
+      if (s) {
+        s.notice = 0;
+        s.sees = false;
+        s.senseAt = w.now;
+        s.foe = null;
+        if (e.attack && e.attack.name !== 'grenade') finishAttack(e, w, true);
+      }
     }
     this.perceive(e, dt);
     this.updateStatus(e, dt);
@@ -1573,6 +1588,18 @@ export class EnemyManager implements EnemySystem {
     l.speed = speed;
     l.moveX = speed > 0.1 ? (vx * cos - vz * sin) / speed : 0;
     l.moveZ = speed > 0.1 ? (vx * sin + vz * cos) / speed : 0;
+    const s = soldierOf(e);
+    // The locomotion input is shared by the whole cast. Clear even on a non-human.
+    l.attention = undefined;
+    if (s) {
+      const replica = isGuest(this.ctx);
+      s.attention.step(s, this.w.now, dt, replica);
+      l.attention = s.attention;
+      if (!replica && aiming && s.fighting && !s.elite && (e.behaviour?.name === 'hold' || e.behaviour?.name === 'move')
+          && (s.foe?.alive || s.blind || !s.sees)) {
+        feet = eye = s.foe?.alive && !s.blind ? s.foe.center : s.aim;
+      }
+    }
     const dx = feet.x - e.position.x;
     const dz = feet.z - e.position.z;
     let yawOff = Math.atan2(dx, dz) - e.yaw;

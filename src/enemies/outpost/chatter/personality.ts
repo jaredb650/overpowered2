@@ -8,6 +8,7 @@
  * A row with a `personality` is said only by a man of that personality; a row without one is shared, said by every voice. A
  * personality whose voice is not dealt yet (VOICE_COUNT) simply has nobody to say its lines.
  */
+import cast from './personalities.json';
 import { VOICES } from './voices';
 
 export type Personality = 'veteran' | 'rookie' | 'stickler' | 'wiseguy';
@@ -15,9 +16,6 @@ export const PERSONALITIES: readonly Personality[] = ['veteran', 'rookie', 'stic
 
 /** Until the voices job lands its mapping: the same pairing it chose. */
 export const PROVISIONAL: Readonly<Record<string, Personality>> = { t2: 'veteran', t3: 'stickler', t4: 'rookie', t5: 'wiseguy' };
-
-/** The JSON when it is there (an eager glob finds nothing, and no error, when it is not). */
-const found = import.meta.glob<{ default: unknown }>('./personalities.json', { eager: true });
 
 /**
  * Voice suffix to personality from the voices job's JSON: `{ personalities: { veteran: 't2', ... } }` or a flat
@@ -36,7 +34,7 @@ export function mapPersonalities(json: unknown): Readonly<Record<string, Persona
 }
 
 /** Voice suffix ('t2') to personality. */
-export const PERSONALITY_OF_SUFFIX: Readonly<Record<string, Personality>> = mapPersonalities(Object.values(found)[0]?.default);
+export const PERSONALITY_OF_SUFFIX: Readonly<Record<string, Personality>> = mapPersonalities(cast);
 
 /**
  * Bravado (talking big, outcomes.ts) by personality, about a quarter of men overall once four voices are dealt: mostly the

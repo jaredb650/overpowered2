@@ -467,6 +467,8 @@ export interface LocomotionInput {
   /** Aim offset relative to the body, in radians. */
   aimYaw: number;
   aimPitch: number;
+  /** Additive head turns and protective shoulder movement, independent of aim. */
+  attention?: { yaw: number; pitch: number; tilt: number; brace: number };
   /** 0 = upright, 1 = fully crawling. Set automatically once legs are lost. */
   grounded: boolean;
 }
@@ -1960,6 +1962,8 @@ export interface GameEvents {
   'player:mantle': { height: number };
   'player:vault': { height: number; seconds: number };
   'world:hazard': { kind: string; position: THREE.Vector3 };
+  /** A window pane or structural glass panel actually shattered. */
+  'world:glassBreak': { position: THREE.Vector3 };
   /** An explosive went off. The combat system applies `damage` with falloff over `radius` to enemies and the player. */
   'world:explosion': { position: THREE.Vector3; radius: number; damage: number; kind: 'barrel' | 'tank'; source: string };
   'world:pad': { position: THREE.Vector3; velocity: THREE.Vector3 };

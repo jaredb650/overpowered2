@@ -557,6 +557,10 @@ export class HumanoidAnimator implements CharacterAnimation {
   private moveZ = 1;
   private aimYaw = 0;
   private aimPitch = 0;
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private lookTilt = 0;
+  private duck = 0;
   private airborne = false;
 
   private readonly frame = new THREE.Vector3();
@@ -663,7 +667,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private grip: WeaponGrip | null = null;
   private shieldRot: THREE.Quaternion | null = null;
-  /** The kit's own carry (`setCarry`); null for every body but the Elite Troops'. */
+  /** Kit-specific carry and reload envelopes. */
   private carry: CarryPose | null = null;
   /** Seconds into the reload and how long it takes; 0 when not reloading. */
   private reloadT = 0;
@@ -912,6 +916,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.moveZ = input.moveZ;
     this.aimYaw = input.aimYaw;
     this.aimPitch = input.aimPitch;
+    this.lookYaw = input.attention?.yaw ?? 0;
+    this.lookPitch = input.attention?.pitch ?? 0;
+    this.lookTilt = input.attention?.tilt ?? 0;
+    this.duck = input.attention?.brace ?? 0;
     this.airborne = input.grounded === false;
   }
 
@@ -1288,6 +1296,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Back to a whole body, for reuse from the pool. */
   reset(): void {
+    this.lookYaw = this.lookPitch = this.lookTilt = this.duck = 0;
     this.feet[0]!.limb = this.limbL;
     this.feet[1]!.limb = this.limbR;
     this.plan = 'biped';
@@ -1983,6 +1992,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     bend += -this.aimPitch * 0.3 * aimW * aimOn;
     headYaw += this.aimYaw * 0.4 * aimOn;
     headPitch += -this.aimPitch * 0.6 * aimOn;
+    // The neck leads. Let the chest follow a little, leaving hand placement to the usual IK.
+    if (selfT < 0) {
+      headYaw += this.lookYaw * 0.85 * aimOn;
+      twist += this.lookYaw * 0.15 * aimOn;
+      headRoll += this.lookTilt * aimOn;
+      headPitch += (this.lookPitch + this.duck * 0.18) * aimOn;
+      bend += this.duck * 0.22 * aimOn;
+    }
 
     if (st.twitch > 0) {
       const tw = noise1(this.time * 7 + this.seed) * noise1(this.time * 1.3 + this.seed * 3);

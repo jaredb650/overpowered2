@@ -1254,6 +1254,10 @@ export class WeaponsTeamSystem {
       ...(team.elite ? { mount: ELITE_MOUNT } : {}),
     });
 
+    if (!gun) {
+      this.abortTeam(team);
+      return;
+    }
     const record: DeployedWeaponsGun = {
       id: this.nextGunId++,
       gun,

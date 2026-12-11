@@ -308,7 +308,7 @@ describe('every damage source has a credit rule', () => {
     for (const source of [...Object.keys(WEAPONS), ...ENEMY_IDS, ...LISTED]) expect(creditRule(source), source).not.toBeNull();
     for (const id of Object.keys(WEAPONS)) expect(creditRule(id), id).toBe('player');
     for (const id of ENEMY_IDS) expect(creditRule(id), id).toBe('linger');
-    for (const source of ['bleed', 'burn', 'fell', 'crash', 'lava', 'crusher', 'electric', 'trample']) expect(creditRule(source), source).toBe('linger');
+    for (const source of ['bleed', 'burn', 'fell', 'crash', 'lava', 'crusher', 'electric', 'trample', 'glass_breach', 'ragdoll_glass']) expect(creditRule(source), source).toBe('linger');
     expect(creditRule('ally_rifle')).toBe('ally');
     // A Scrambled unit acts for whoever cast it (contracts/scramble.ts runs it under that player's name).
     for (const source of ['scramble_grenade', 'scramble_pistol', 'scramble_berserk', 'scramble_kamikaze']) expect(creditRule(source), source).toBe('player');

@@ -737,7 +737,7 @@ export class Conversations {
         continue;
       }
       c.holdFrom = -1;
-      const kind = c.resume ? 'resume' : step.pick ? step.pick(c) : step.kind;
+      let kind = c.resume ? 'resume' : step.pick ? step.pick(c) : step.kind;
       if (!kind) {
         c.at++;
         continue;
@@ -789,16 +789,20 @@ export class Conversations {
         this.dropped(c, 'budget');
         return;
       }
-      // "Where is he?": the answer is about the player the seer saw, read as the asker sees him (`aim`). Gone: left out.
-      const aim = c.aimed && step.viewA;
-      if (aim && !this.aim(c)) {
+      // If contact broke during the question, answer honestly instead of reading a hidden player's coordinates.
+      if (kind === 'hereHeIs' && c.aimed && (!by?.sees || (by.e.quarry ?? null) !== c.target)) {
+        if (by?.sees || !c.said) { c.at++; continue; }
+        kind = channel === 'radio' ? 'negative' : 'lost';
+      }
+      const aim = c.aimed && step.viewA && kind === 'hereHeIs';
+      if ((kind === 'negative' && this.o?.soldiers.some(m => m.fighting && m.sees)) || (aim && !this.aim(c))) {
         this.comms.trace?.('skip', c.id, 'targetGone', c.serial);
         c.at++;
         continue;
       }
       let until: number;
       try {
-        let flags = step.flags?.(c) ?? NO_FLAGS;
+        let flags = step.viewA && !aim ? NO_FLAGS : step.flags?.(c) ?? NO_FLAGS;
         if (c.subject) {
           // The subject is a fact of every line in it; a step's own facts add to it.
           const f = this.subjectFlags;
@@ -1399,7 +1403,7 @@ export class Conversations {
       const score = (p === 'rookie' ? 3 : p === 'stickler' ? 2 : 1) + Math.random();
       if (score <= best) continue;
       const close = seer.e.position.distanceTo(m.e.position) <= SHOUT_RANGE;
-      const by = close ? seer : seer.squad !== q ? (seer.squad.radioman?.fighting && seer.squad.radioman.sees ? seer.squad.radioman : seer) : seer;
+      const by = close ? seer : seer.squad !== q ? (seer.squad.radioman?.fighting && seer.squad.radioman.sees && seer.squad.radioman.e.quarry === seer.e.quarry ? seer.squad.radioman : seer) : seer;
       if (by === m || by.voice === m.voice) continue;
       best = score;
       asker = m;

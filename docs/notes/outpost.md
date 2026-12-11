@@ -113,6 +113,43 @@ Goals are `destroy`, `survive`, `recover`, `waylay`. A drill that fails is off t
 - **Soldier state lives in a WeakMap**, not on `Enemy`, because only this contract needs it. A soldier leaves the roster a frame late,
   because `enemy:killed` still reads him, and the pool can hand his body to a new man first. `flushLeaving` checks for that.
 
+## Attention, memory and squad reactions
+
+A regular soldier now looks toward a sound or a partial glimpse before committing to a target. A glance toward
+a speaker is cosmetic. A deliberate scan can catch movement near the edge of vision. The two members of a pair
+start their sweeps on opposite sides. Voice personality and morale set the pace. Scripted posts, silent ambushes,
+the wounded and the Elite teams keep their own behaviour.
+
+- **Sight and memory.** A blocked view ends live tracking on the next sight check. Remaining confidence helps
+  with reacquisition. A body breaking through glass makes one local sound, even across several panes. Nearby
+  soldiers brace at a world explosion. Neither event gives them direct sight. A squad remembers the last sighting separately from its best current clue. A later sound
+  can redirect a search without changing the direction given in a last-seen call. A delayed radio message cannot
+  overwrite a more recent local observation. Command's periodic approximate fix still applies.
+- **Contact.** A spotter can warn a nearby teammate facing away. The listener turns and braces but still needs
+  to see the player. After a break in contact, the last observer can call the loss. At a fresh trail's end, up to
+  two free soldiers check opposite sides while someone stays back. A squad checks each trail once.
+- **Conversation.** The speaker nods and a nearby free teammate can look over. An interruption ends the gesture.
+  A delayed answer needs a live caller and a speaker who can still answer. A spotter who loses the player during a
+  question can say so. The rear warning, loss and reply use the existing recorded pools across the four voices.
+- **Teamwork.** Reloading uses the character's hand animation and a glance down. A free teammate can cover the
+  reload even when the audio channel is busy. A compatible neighbour with a spare can share it at close range.
+  A staggered move keeps the original cover until departure. A stalled route no longer earns an arrival call.
+- **Co-op.** Each guest target needs its own sight check. The host runs perception and squad decisions. Guest
+  replicas use the existing speech events for nods and announced reloads. Silent reloads, incidental looks and
+  the exact search pose are local to the simulation and have no new network messages.
+
+The regression cases are in `response.test.ts`, `chatter/chatter.test.ts`, `net/world.test.ts` and
+`characters/animation/flinch.test.ts`. The headless runs use real navigation and AI with stand-in characters.
+Use the rig tests to check bone motion. Judge the timing, audio mix and difficulty in play.
+
+```sh
+npx tsx tools/scripts/human-bench.ts runner 90 19 4
+npx tsx tools/scripts/human-bench.ts duelist 90 42 4
+npx tsx tools/scripts/human-bench.ts camper 90 18 4
+npx tsx tools/scripts/human-bench.ts fighter 90 7 4
+npx tsx tools/scripts/human-cases.ts rescue,rearm,ambush 7
+```
+
 ## Squad chatter 2
 
 What a man may say by his condition (dazed, hurt, armless, down, dying, broken, captive), helmet lines apart from plate lines, and
@@ -443,8 +480,6 @@ with a spot, top speed 6.3 m/s, 0 console errors, 60 fps. That matches the headl
 - **Bounding needs a fight that lasts.** A bot with perfect aim breaks squads before they get through a cycle, so the live trails show
   far less manoeuvre than the headless ones. A strong player may see more breaking than flanking. That may be right, and it may not.
 - **Men step off the open side of a ramp**, a drop of about 1.2 m. Harmless, and it reads as a hop down.
-- **A panicked man's aim offset still reads the real player** in `EnemyManager.animate` while he fires blind, so his arms can point truer
-  than his bullets.
 - **Squads do not throw smoke on their own.** The Commander's `smoke` answer does.
 - **Nothing here has been felt.** Blur strength, the 5 s blind, how fast suppression builds and whether 836 damage a minute is fair all need the owner. The numbers say a careless player dies. They cannot say it is fun.
 - **The Commander's orders are text until recorded.** 13 new lines, 8 takes each, are in the voice script.

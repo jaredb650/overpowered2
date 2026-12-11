@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { CG, type PhysicsSystem, type RayHit } from '../../core/contracts';
 import { clamp, lerp, TAU, wrapAngle } from '../../core/math';
+import { GHOST_RANGE } from '../behaviours';
 import type { AiWorld } from '../aiWorld';
 import type { Exposure } from './routes';
 import type { Soldier } from './soldier';
@@ -22,8 +23,6 @@ const MOVING_GAIN = 1.5;
 const ALERT_GAIN = 2.2;
 const NOTICE_DECAY = 0.45;
 export const SENSE_INTERVAL = 0.12;
-/** Seconds after losing sight that he still tracks where it went. */
-const TRACK_MEMORY = 0.5;
 /** A heard position is off by this share of the distance. */
 const HEARING_ERROR = 0.18;
 
@@ -186,7 +185,8 @@ export function sense(s: Soldier, w: AiWorld, dt: number, options?: PerceptionOp
   const p = w.player;
   const dx = p.position.x - e.position.x, dz = p.position.z - e.position.z;
   const flat = Math.hypot(dx, dz) || 1;
-  const facing = (dx * Math.sin(e.yaw) + dz * Math.cos(e.yaw)) / flat;
+  const yaw = e.yaw + s.attention.scan;
+  const facing = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / flat;
   // A man with his head down behind a wall sees nothing, however good his line would be. One in an ambush is doing nothing but look.
   const looking = s.stage === 'peek' || s.task === 'move' || !s.spot || s.silent;
   const smokeBlocked = w.enemies.outpost?.commander?.smoke?.blocks(e.position, p.position) ?? false;
@@ -195,7 +195,7 @@ export function sense(s: Soldier, w: AiWorld, dt: number, options?: PerceptionOp
   const lightLevel = options?.lightLevel;
   let visible: boolean;
   let fillScale = 1;
-  if (stealth <= 0) {
+  if (stealth <= 0 || s.blind || e.downed || e.frozen > 0 || (p.ghost && flat > GHOST_RANGE)) {
     visible = false;
   } else if (lightLevel !== undefined) {
     const crouched = options?.crouched === true;
@@ -218,22 +218,39 @@ export function sense(s: Soldier, w: AiWorld, dt: number, options?: PerceptionOp
   } else {
     s.notice = clamp(s.notice - NOTICE_DECAY * dt);
   }
+  // Confidence decays slowly for quick reacquisition. It never licenses a live position behind a wall.
   if (visible && s.notice >= 1) {
+    if (!s.sees) {
+      if (flat < 8 && facing < 0.5) s.attention.startledAt = w.now;
+      e.thinkAt = 0;
+    }
+    s.attention.until = 0;
     s.sees = true;
+    if (!s.silent && !s.throwKind && !s.foe?.alive) s.aim.copy(p.chest);
     s.knownAt = w.now;
     if (!options?.suppressSquadReport) s.squad.report(s, p.chest, true);
-  } else if (s.sees && w.now - s.knownAt > TRACK_MEMORY) {
+  } else {
+    if (s.sees) {
+      e.thinkAt = 0;
+      if (e.face === 'player' && (e.behaviour?.name === 'hold' || e.behaviour?.name === 'move')) e.face = 'lock';
+    }
     s.sees = false;
+    if (visible && s.notice >= 0.22 && !options?.suppressSquadReport) {
+      s.attention.attend('glimpse', p.chest, w.now);
+    }
   }
 }
 
 /** A noise reaches him. He gets a direction and a rough distance, not a position. */
 export function hear(s: Soldier, w: AiWorld, at: THREE.Vector3, distance: number, out: THREE.Vector3): void {
-  s.alertUntil = w.now + 4;
+  s.alertUntil = Math.max(s.alertUntil, w.now + 4);
   if (s.sees) return;
   const err = distance * HEARING_ERROR;
   const a = wrapAngle(Math.random() * TAU);
   out.set(at.x + Math.sin(a) * err, at.y, at.z + Math.cos(a) * err);
   s.knownAt = w.now;
+  if (w.now - s.squad.seenAt > 0.65) {
+    s.attention.attend('sound', out, w.now);
+  }
   s.squad.report(s, out, false);
 }

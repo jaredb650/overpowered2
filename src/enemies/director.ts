@@ -137,6 +137,8 @@ export class Director {
     for (let i = 0; i < n && this.losLeft > 0; i++) {
       this.losCursor = (this.losCursor + 1) % n;
       const e = alive[this.losCursor]!;
+      // On the host, Targeting.select owns this result. A ray to the host would replace a guest's sight.
+      if (e.quarry && this.w.ctx.coop?.world) continue;
       if (now - e.losAt < LOS_INTERVAL * (e.lod + 1)) continue;
       this.losLeft--;
       e.losAt = now;

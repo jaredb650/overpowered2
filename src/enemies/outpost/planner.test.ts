@@ -81,6 +81,10 @@ describe('the planner', () => {
     expect(plan(0, 'destroy', noAmbush).length).toBeLessThanOrEqual(MAX_PLAN);
   });
 
+  it('never invents a vehicle warning to finish a plan against someone on foot', () => {
+    expect(plan(LOCATED | CONTACT | PINNED, 'destroy', noAmbush, { standOff: 0 })).not.toContain('standOff');
+  });
+
   it('stands off against an airborne threat and never throws frags, flashes, breaches, or rushes into the sky', () => {
     const p = plan(LOCATED | CONTACT | CAMPING | HAS_FRAG | HAS_FLASH | DOOR | AIRBORNE, 'destroy', noAmbush, { frag: 0.1, flash: 0.1, breach: 0.1 });
     expect(p).toEqual(['baseOfFire', 'standOff']);

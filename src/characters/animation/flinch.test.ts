@@ -454,3 +454,38 @@ describe('a hand to the wound, and a hurt posture', () => {
     expect(right.lean).toBeLessThan(-0.005);
   });
 });
+
+describe('a soldier in a fire team', () => {
+  it('moves the support hand during a standard reload and returns it to the grip', async () => {
+    const { Soldier } = await import('../../enemies/outpost/soldier');
+    const { animateReload } = await import('../../enemies/outpost/behaviours');
+    const s = new Soldier(), b = body('trooper');
+    s.e = { char: { anim: b.anim } } as unknown as typeof s.e;
+    b.anim.setGrip({ socketPos: new THREE.Vector3(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: new THREE.Vector3(0, 0, 0.22) });
+    b.step(30);
+    const start = worldP(b, H.handL);
+    animateReload(s);
+    expect(b.anim.reloading).toBe(true);
+    const travel = trace(b, Math.ceil(s.def.reload / DT), () => worldP(b, H.handL).distanceTo(start));
+    expect(Math.max(...travel)).toBeGreaterThan(0.12);
+    b.step(30);
+    expect(b.anim.reloading).toBe(false);
+    expect(worldP(b, H.handL).distanceTo(start)).toBeLessThan(0.08);
+  });
+
+  it('turns the head further than the chest, and releases both when the next actor has no cue', () => {
+    const b = body('trooper');
+    const head = worldQ(b, H.head), chest = worldQ(b, H.chest);
+    const attention = { yaw: 0.8, pitch: 0.08, tilt: 0.04, brace: 0 };
+    b.anim.setLocomotion({ speed: 0, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true, attention });
+    attention.yaw = 0; // The manager reuses its inputs before the physics step.
+    b.anim.update(DT, 0);
+    b.root.updateMatrixWorld(true);
+    expect(worldQ(b, H.head).angleTo(head)).toBeGreaterThan(0.6);
+    expect(worldQ(b, H.chest).angleTo(chest)).toBeGreaterThan(0.04);
+    expect(worldQ(b, H.chest).angleTo(chest)).toBeLessThan(0.2);
+    b.step(1);
+    expect(worldQ(b, H.head).angleTo(head)).toBeLessThan(0.05);
+    expect(worldQ(b, H.chest).angleTo(chest)).toBeLessThan(0.05);
+  });
+});

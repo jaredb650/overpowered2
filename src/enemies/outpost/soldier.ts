@@ -1,6 +1,7 @@
 /** One man's state. The Enemy is the body; this is what he knows, what he has been told and how he feels. */
 import * as THREE from 'three';
 import type { PostureName } from '../../characters/animation/postures';
+import { Attention } from './attention';
 import { Injuries } from '../wounds/injuries';
 import type { Enemy } from '../Enemy';
 import type { CoverSpot } from './cover';
@@ -77,6 +78,10 @@ export class Soldier {
 
   /** 0..1 how sure he is he saw something. Reaching 1 is a sighting. */
   notice = 0;
+  readonly attention = new Attention();
+  sensedAt = -99;
+  sprintSpent = false;
+  dry = false;
   sees = false;
   /** Heard something, or was shot at. He looks harder. */
   alertUntil = 0;
@@ -90,6 +95,22 @@ export class Soldier {
   spot: CoverSpot | null = null;
   /** Overtime staggered order: destination cover spot held until `depart()` starts moving, keeping current `spot` active while waiting. */
   pendingSpot: CoverSpot | null = null;
+  /** A delayed move into the open also releases the old spot, only on departure. */
+  pendingMove = false;
+
+  cancelOrder(): void {
+    if (this.pendingSpot?.claimedBy === this.e.uid && this.pendingSpot !== this.spot) this.pendingSpot.claimedBy = 0;
+    this.pendingSpot = null;
+    this.pendingMove = this.hasOrder = false;
+    this.orderLockUntil = this.orderPriority = 0;
+  }
+
+  leaveCover(): void {
+    if (this.spot?.claimedBy === this.e.uid) this.spot.claimedBy = 0;
+    this.spot = null;
+    this.canShoot = false;
+    this.burstsAtSpot = this.noShotSince = 0;
+  }
   /** An order waiting to be walked. Orders reach men a beat apart, so a team never moves as one body. */
   hasOrder = false;
   orderAt = 0;
@@ -247,6 +268,14 @@ export class Soldier {
     this.morale = this.baseMorale = 100;
     this.state = 'steady';
     this.scaredAt = -99;
+    this.attention.clear();
+    this.sensedAt = -99;
+    this.dry = this.sprintSpent = false;
+    this.aim.set(0, 0, 0);
+    this.dest.set(0, 0, 0);
+    this.firePoint.set(0, 0, 0);
+    this.throwAt.set(0, 0, 0);
+    this.progressFrom.set(0, 0, 0);
     this.notice = 0;
     this.sees = false;
     this.alertUntil = 0;
@@ -256,7 +285,7 @@ export class Soldier {
     this.route.clear();
     this.spot = null;
     this.pendingSpot = null;
-    this.hasOrder = false;
+    this.pendingMove = this.hasOrder = false;
     this.orderAt = 0;
     this.orderPriority = 0;
     this.orderLockUntil = 0;

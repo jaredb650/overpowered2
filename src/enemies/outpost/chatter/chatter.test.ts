@@ -544,6 +544,8 @@ describe('the radio net', () => {
     const op = charlie.radioman!;
     expect(op.role).toBe('rifle');
     expect(op).not.toBe(charlie.leader);
+    charlie.adopt(o.w.player.position, 1);
+    o.w.player.position.set(50, 0, -90); // Moved unseen before the operator got a turn.
     contactReport(o as unknown as Outpost, charlie);
     expect(comms.say).toHaveBeenCalledWith('contactReport', op, null, { slots: { squad: 'Charlie', to: 'Bravo', range: '40 metres', cardinal: 'south' } });
   });

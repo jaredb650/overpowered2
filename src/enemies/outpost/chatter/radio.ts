@@ -51,7 +51,8 @@ export function listener(o: Outpost, from: OutpostSquad, notVoice = -1): Soldier
 export function contactReport(o: Outpost, squad: OutpostSquad): void {
   const r = squad.radioman;
   if (!r || !r.fighting) return;
-  const p = o.w.player.position;
+  if (squad.knownAt < 0) return;
+  const p = squad.seenAt >= 0 ? squad.lastSight : squad.threat;
   const dx = p.x - r.e.position.x;
   const dz = p.z - r.e.position.z;
   const to = listener(o, squad);

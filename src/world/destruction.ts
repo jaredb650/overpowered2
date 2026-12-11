@@ -2105,6 +2105,7 @@ export class DestructionManager implements DestructionManagerLike {
       const count = isNuke ? 5 : 6;
       this.splinters.spawnBurst(node.basePos, _v4, 'metal', count, 0xb8d4e6, 9.0);
       audio?.play?.('glass_break', { position: node.basePos, volume: 0.72, pitchJitter: 0.12 });
+      this.ctx.events?.emit?.('world:glassBreak', { position: node.basePos });
     } else if (node.structuralMaterial === 'drywall') {
       const count = isNuke ? 5 : 7;
       this.splinters.spawnBurst(node.basePos, _v4, 'concrete', count, chipCol, 8.2);

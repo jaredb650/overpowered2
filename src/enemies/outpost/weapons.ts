@@ -45,7 +45,7 @@ const _target = new THREE.Vector3();
 const _rand = new THREE.Vector3();
 
 /** An ally (src/allies) he can see and has turned on instead of the player. The allies' system sets it; nothing here does. */
-export const atFoe = (s: Soldier): boolean => s.foe !== null && s.foe.alive;
+export const atFoe = (s: Soldier): boolean => !s.blind && s.foe !== null && s.foe.alive;
 
 /** Weapon up, rounds left, nerve holding, and something to shoot at: the player, an ally, or a position the squad wants kept down. */
 export const canFire = (e: Enemy): boolean => {
@@ -74,7 +74,7 @@ export const canAimFoe = (e: Enemy): boolean => {
   return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && (s.sees || atFoe(s)) && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
 };
 
-/** Turns him on the ally for the shot. The arms still read the player (`EnemyManager.animate`), which is a known flaw. */
+/** Turns him on the ally for the shot. The arm pose follows the same target. */
 export function faceFoe(e: Enemy, s: Soldier): void {
   e.face = 'lock';
   e.yaw = Math.atan2(s.foe!.center.x - e.position.x, s.foe!.center.z - e.position.z);
@@ -83,7 +83,7 @@ export function faceFoe(e: Enemy, s: Soldier): void {
 /** One hand and a pistol: on his feet with a target, or from the floor if it comes close enough. */
 const canFireSidearm = (e: Enemy): boolean => {
   const s = soldierOf(e);
-  if (!s || s.weapon !== 'sidearm' || s.mag <= 0 || s.reloadUntil > 0) return false;
+  if (!s || s.silent || s.weapon !== 'sidearm' || s.mag <= 0 || s.reloadUntil > 0) return false;
   return s.downed ? !e.downed && s.sees : s.fighting && s.exposed && s.sees && !heldBack(s);
 };
 
@@ -124,7 +124,7 @@ interface GunSpec {
 /** Writes where this man wants his rounds to go, for a gun that has to swing to get there. */
 function wanted(e: Enemy, w: AiWorld, s: Soldier, speed: number): void {
   if (atFoe(s)) _want.copy(s.foe!.center);
-  else if (s.sees) interceptPoint(w, s.squad.outpost.track, _muzzle, speed, s.rankDef.lead, _want);
+  else if (s.sees && !s.blind) interceptPoint(w, s.squad.outpost.track, _muzzle, speed, s.rankDef.lead, _want);
   else _want.copy(s.aim);
   _dir.subVectors(_want, _muzzle).normalize();
 }
@@ -145,7 +145,7 @@ function soldierGun(t: GunSpec): AttackDef {
     begin(e, w) {
       const s = soldierOf(e)!;
       if (atFoe(s)) faceFoe(e, s);
-      else e.face = s.sees ? 'player' : 'lock';
+      else e.face = s.sees && !s.blind ? 'player' : 'lock';
       muzzleOf(e, _muzzle);
       w.telegraphs.glint(_muzzle, 0xff5030, 0.5, e.attackWindup);
       if (t.traverse) {
@@ -182,7 +182,7 @@ function soldierGun(t: GunSpec): AttackDef {
         return;
       }
       if (t.traverse) {
-        const range = Math.max(_muzzle.distanceTo(s.sees ? w.player.chest : s.aim), 1);
+        const range = Math.max(_muzzle.distanceTo(s.sees && !s.blind ? w.player.chest : s.aim), 1);
         randomUnit(_rand);
         _dir.copy(e.aimDir).addScaledVector(_rand, (missRadius(w, range, s.rankDef, nerve, t.miss, 1) / range) * Math.sqrt(Math.random())).normalize();
       } else if (s.sees && !s.blind) aimRound(w, o.track, _muzzle, _dir, t.speed, s.rankDef, nerve, t.miss, index);
@@ -270,7 +270,8 @@ const shotgunBlast: AttackDef = {
       e.char.anim.play('shoot', 0.8);
       return;
     }
-    aimRound(w, s.squad.outpost.track, _muzzle, _want, 80, s.rankDef, nerveOf(s, w), 0.45, 1);
+    if (s.sees || w.cosmetic) aimRound(w, s.squad.outpost.track, _muzzle, _want, 80, s.rankDef, nerveOf(s, w), 0.45, 1);
+    else _want.subVectors(s.aim, _muzzle).normalize();
     for (let i = 0; i < 8; i++) {
       _dir.copy(_want);
       _dir.x += rand(-0.055, 0.055);
@@ -315,7 +316,8 @@ const rocketShot: AttackDef = {
     if (foe) {
       faceFoe(e, s);
       _target.copy(foe.center);
-    } else interceptPoint(w, s.squad.outpost.track, _muzzle, speed, s.rankDef.lead, _target);
+    } else if (s.sees || w.cosmetic) interceptPoint(w, s.squad.outpost.track, _muzzle, speed, s.rankDef.lead, _target);
+    else _target.copy(s.aim);
     if (!isAir) _target.y -= 1;
     wander(s, w);
     _dir.subVectors(_target, _muzzle).normalize();
@@ -352,10 +354,10 @@ const marksmanShot: AttackDef = {
     if (!s) return;
     const left = e.attackWindup - e.attackClock;
     muzzleOf(e, _muzzle);
-    if (left > 0.28) {
+    if (left > 0.28 && (s.sees || w.cosmetic)) {
       interceptPoint(w, s.squad.outpost.track, _muzzle, _muzzle.distanceTo(w.player.chest) / Math.max(left, 0.28), s.rankDef.lead, _target);
       e.aimPoint.lerp(_target, 1 - Math.exp(-(LASER_RATE / s.rankDef.aim) * dt));
-    } else if (e.attackStage === 0) {
+    } else if (left <= 0.28 && e.attackStage === 0) {
       e.attackStage = 1;
       w.telegraphs.setLaserStrength(e.laser, 1.6);
       w.ctx.audio.play('menu_select', { position: e.center, volume: 0.8, pitch: 1.8 });
@@ -429,7 +431,7 @@ export const grenade: AttackDef = {
     const s = soldierOf(e)!;
     e.char.anim.play('throw', 0.9);
     w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.6 });
-    s.throwCalled = s.squad.outpost.comms.say(s.throwKind === 'flash' ? 'flash' : 'frag', s) >= 0;
+    s.throwCalled = s.squad.outpost.comms.say(s.throwKind === 'flash' ? 'flash' : 'frag', s, null, { noQueue: true }) >= 0;
   },
   fire(e, w) {
     const s = soldierOf(e)!;

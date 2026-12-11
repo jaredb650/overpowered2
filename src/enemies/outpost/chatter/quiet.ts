@@ -97,7 +97,7 @@ function scriptOpen(fact: string): boolean {
 const NO_FLAGS: Record<string, boolean> = {};
 /** Lines that mean a fight is on (chatter/condition.ts classes, and a few callouts): small talk stops, and waits. */
 const FIGHT_CLASS: ReadonlySet<string> = new Set(['hands', 'pain', 'grief', 'panic', 'fear', 'warn', 'act', 'banter']);
-const FIGHT: ReadonlySet<CommsKind> = new Set<CommsKind>(['contact', 'contactReport', 'playerHit', 'clearShot', 'hostage', 'lost', 'squadWiped', 'flanking', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'hereHeIs', 'whereIsHe', 'notice', 'callinSeen', 'hazardWarn', 'bodyFound', 'smallTalkCut']);
+const FIGHT: ReadonlySet<CommsKind> = new Set<CommsKind>(['contact', 'behindUs', 'contactReport', 'playerHit', 'clearShot', 'hostage', 'lost', 'squadWiped', 'flanking', 'breach', 'rushing', 'pinning', 'flushing', 'cutoff', 'hereHeIs', 'whereIsHe', 'notice', 'callinSeen', 'hazardWarn', 'bodyFound', 'smallTalkCut']);
 /** What made him suspicious, as the facts of his "Did you hear that?" (kept, since the steps read them later). */
 const CAUSE: Readonly<Record<'sound' | 'sight' | 'light', Record<string, boolean>>> = { sound: { sound: true }, sight: { sight: true }, light: { light: true } };
 

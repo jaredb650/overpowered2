@@ -13,7 +13,7 @@
 //
 // Damage is counted, not applied, so a run lasts its full length: `deaths` is how often the same damage would have killed a player with
 // the real 100 health and regen. Writes tools/out/bench-<bot>-<seed>.json.
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 
 const globals = globalThis as unknown as Record<string, unknown>;
@@ -67,7 +67,8 @@ ctx.render.materials = { patch: (m: unknown) => m };
 ctx.render.decals = noop('decals');
 ctx.characters = { spawn: fakeCharacter };
 ctx.hud = noop('hud');
-ctx.progression = noop('progression');
+// A recursive no-op proxy reports an occupied vehicle with non-numeric speed and position.
+ctx.progression = { isActive: () => false };
 ctx.weapons = noop('weapons');
 ctx.campaign = noop('campaign');
 
@@ -141,6 +142,7 @@ function blast(center: THREE.Vector3, spec: { radius: number; damage: number; ki
 
 ctx.combat = {
   spawnProjectile(p: any) {
+    if (!Number.isFinite(p.origin.lengthSq() + p.velocity.lengthSq())) throw Error('Invalid projectile from ' + p.source);
     if (p.kind === 'grenade') stats[p.source === 'flashbang' ? 'flash' : 'grenades']++;
     else if (p.kind === 'rocket') stats.rockets++;
     else stats.fired[p.source] = (stats.fired[p.source] ?? 0) + 1;
@@ -358,6 +360,9 @@ for (let f = 0; f < seconds * 60; f++) {
   drive(dt);
   player.update();
   manager.update();
+  for (const e of manager.alive) {
+    if (!Number.isFinite(e.position.lengthSq() + e.yaw)) throw Error('Invalid pose on ' + e.uid + ' at ' + now);
+  }
   waves.update();
   world.update();
   flyRounds(dt);
@@ -422,5 +427,6 @@ const report = {
   broken: log.filter((l: any) => l.type === 'broken').length, surrendered: log.filter((l: any) => l.type === 'surrendered').length,
   wall: Math.round(performance.now() - t0),
 };
+mkdirSync('tools/out', { recursive: true });
 writeFileSync(`tools/out/bench-${bot}-${seed}.json`, JSON.stringify({ report, log }, null, 1));
 console.log(JSON.stringify(report));

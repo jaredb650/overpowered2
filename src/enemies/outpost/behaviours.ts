@@ -11,6 +11,8 @@ import { finishAttack, type Behaviour } from '../brain';
 import { posted } from '../commander/behaviours';
 import type { Enemy } from '../Enemy';
 import { SIDEARM_MAG, WoundTuning } from '../wounds/rules';
+import type { HumanoidAnimator, CarryPose } from '../../characters/animation/HumanoidAnimator';
+import type { Role } from './doctrine';
 import type { SpotReading } from './cover';
 import { BREATH, CAUGHT_RANGE, CAUGHT_SECONDS, CHASED_RANGE, corner, CORNERED, FLEE_LIMIT, plotting, REPLAN_SECONDS, selfFrame, standOff } from './flight';
 import { PEEK_WAIT_BY_STATE } from './morale';
@@ -70,10 +72,9 @@ function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
     e.velocity.x = e.velocity.z = 0;
     e.mode = 'hold';
     s.route.clear();
-    s.hasOrder = false;
+    s.cancelOrder();
     if (s.spot && Math.hypot(p.x - s.spot.position.x, p.z - s.spot.position.z) > 2.0) {
-      s.spot.claimedBy = 0;
-      s.spot = null;
+      s.leaveCover();
     }
     return true;
   }
@@ -178,6 +179,11 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   s.exposed = true;
   // A panicking man holds his gun round the corner and pulls the trigger. He does not look.
   s.blind = panicked && chance(0.6);
+  if (s.blind) {
+    s.sees = false;
+    e.face = 'lock';
+    s.squad.fireOnLane(s, s.aim, w.now);
+  }
   const fp = s.firePoint;
   const stayAtSpot = s.blind || wouldEnterPlayerRoom(e, w, s, fp.x, fp.y, fp.z, 0.85);
   if (stayAtSpot) {
@@ -193,14 +199,75 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   s.peekUntil = w.now + (s.def.base ? rand(5.5, 8) : rand(2.8, 4.4)) * s.rankDef.exposure * (s.state === 'shaken' ? 0.6 : 1);
 }
 
+/** Prefer the pair, then a nearby teammate who is ready and free to watch. */
+export function coverPartner(s: Soldier): Soldier | null {
+  let best: Soldier | null = null;
+  let score = 18 * 18;
+  for (const m of s.squad.members) {
+    if (m === s || !m.fighting || m.patient || m.scramble || m.silent || m.blind || m.elite || m.throwKind ||
+        m.task !== 'hold' || m.hasOrder || m.mag <= 0 || m.reloadUntil > 0 || m.weapon === 'none' ||
+        m.state === 'panicked' || m.e.pressure > m.rankDef.pinnedAt || m.e.stagger > 0) continue;
+    const d = m.e.position.distanceToSquared(s.e.position);
+    if (d > 18 * 18) continue;
+    const cost = d - (m === s.buddy ? 144 : 0) - (m.sees ? 81 : 0);
+    if (cost < score) { best = m; score = cost; }
+  }
+  return best;
+}
+
+function finishReload(s: Soldier, now: number): void {
+  if (s.reloadUntil <= 0 || now < s.reloadUntil) return;
+  s.reloadUntil = 0;
+  if (s.weapon === 'sidearm') s.mag = SIDEARM_MAG;
+  else if (s.weapon === 'primary' && s.reserve > 0) {
+    s.mag = s.def.mag;
+    s.reserve--;
+  }
+}
+
+function recoverSprint(s: Soldier, dt: number): void {
+  s.sprintLeft = Math.min(SPRINT_SECONDS, s.sprintLeft + dt * SPRINT_RECOVERY);
+  if (s.sprintLeft >= SPRINT_SECONDS * 0.5) s.sprintSpent = false;
+}
+
+// Share the existing two-hand IK and reload envelopes. Ordinary soldiers retain their own stance.
+const RELOAD: Record<Role, CarryPose> = {
+  rifle: { reload: { kind: 'mag', at: [0, -0.08, 0.08], charge: [0.04, 0.04, 0.02] } },
+  marksman: { reload: { kind: 'mag', at: [0, -0.07, 0.04], charge: [0.04, 0.04, -0.03] } },
+  shotgun: { reload: { kind: 'mag', at: [0, -0.04, 0.11], charge: [0, -0.02, 0.28] } },
+  machinegun: { reload: { kind: 'belt', at: [0.07, -0.06, 0.09], charge: [0.02, 0.13, 0.02] } },
+  rocket: { reload: { kind: 'rocket', at: [0, 0.1, 0.58] } },
+  medic: { reload: { kind: 'pistol', at: [0, -0.08, 0] } },
+  shield: { reload: { kind: 'pistol', at: [0, -0.08, 0] } },
+};
+
+export function animateReload(s: Soldier): void {
+  if (s.elite || s.weapon === 'none') return;
+  const anim = s.e.char.anim as Partial<HumanoidAnimator>;
+  anim.setCarry?.(s.weapon === 'sidearm' ? RELOAD.medic : RELOAD[s.role]);
+  anim.reload?.(s.def.reload);
+}
+
 function startReload(e: Enemy, w: AiWorld, s: Soldier): void {
+  if (s.weapon === 'none' || (s.dry && s.weapon === 'primary')) return;
   if (s.weapon === 'primary' && s.reserve <= 0) {
     w.enemies.outpost!.runDry(s);
     return;
   }
   s.reloadUntil = w.now + s.def.reload;
+  animateReload(s);
+  s.exposed = s.blind = false;
+  // Cover the gap even when the chatter channel is busy.
+  if (s.squad.inContact && !s.silent) {
+    const buddy = coverPartner(s);
+    if (buddy) {
+      buddy.attention.coverUntil = s.reloadUntil;
+      buddy.nextPeekAt = Math.min(buddy.nextPeekAt, w.now + 0.22);
+      if (buddy.stage === 'peek') buddy.peekUntil = Math.max(buddy.peekUntil, s.reloadUntil);
+    }
+  }
   w.ctx.audio.play('smg_reload', { position: e.center, volume: 0.45 });
-  w.enemies.outpost!.comms.say('reloading', s);
+  w.enemies.outpost!.comms.say('reloading', s, null, { noQueue: true });
   if (s.spot) hide(e, w, s);
 }
 
@@ -231,16 +298,15 @@ const hold: Behaviour = {
       // On the door, weapon up, not breathing. He looks and he waits.
       s.aim.copy(s.hasWatch ? s.watch : q.watch);
       s.stage = 'peek';
-      s.exposed = false;
+      s.exposed = s.blind = s.suppressing = false;
       e.face = 'lock';
       pose(e, 'crouch');
       return;
     }
-    if (s.sees) s.aim.copy(w.player.chest);
-    // Out of the player's sight with a Bailiff in his: he peeks toward the man he is shooting, not the lane the player was last seen on.
-    else if (s.foe?.alive) s.aim.copy(s.foe.center);
+    if (s.foe?.alive && !s.blind) s.aim.copy(s.foe.center);
+    else if (s.sees && !s.blind) s.aim.copy(w.player.chest);
     else q.fireOnLane(s, s.aim, now);
-    s.suppressing = q.firesBlind(now);
+    s.suppressing = q.firesBlind(now) || (now < s.attention.coverUntil && q.inContact);
     const o = w.enemies.outpost;
     if (o && o.overtimeActive) {
       const ord = q.activePlatoonOrder;
@@ -254,17 +320,10 @@ const hold: Behaviour = {
         if (near1 || near2 || near3) s.suppressing = true;
       }
     }
-    e.face = s.sees ? 'player' : 'lock';
-    if (s.reloadUntil > 0) {
-      if (now >= s.reloadUntil) {
-        s.reloadUntil = 0;
-        if (s.weapon === 'sidearm') s.mag = SIDEARM_MAG;
-        else {
-          s.mag = s.def.mag;
-          s.reserve--;
-        }
-      } else return;
-    } else if (s.mag <= 0) {
+    e.face = s.sees && !s.foe?.alive && !s.blind ? 'player' : 'lock';
+    finishReload(s, now);
+    if (s.reloadUntil > 0) return;
+    if (s.mag <= 0) {
       startReload(e, w, s);
       return;
     }
@@ -276,7 +335,7 @@ const hold: Behaviour = {
       // No wall to use. He gets low, unless he is the wall.
       s.stage = 'peek';
       s.exposed = true;
-      if (o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
+      if (s.sees && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
         const pPos = w.player.position;
         const pFwd = w.player.forward;
         const dx = e.position.x - pPos.x;
@@ -292,20 +351,23 @@ const hold: Behaviour = {
       pose(e, s.role === 'shield' ? 'stand' : s.state === 'panicked' ? 'cower' : 'crouch');
       return;
     }
+    if (e.pressure > s.rankDef.pinnedAt) {
+      if (s.stage === 'peek') hide(e, w, s);
+      return;
+    }
     if (o && o.overtimeActive && q.drill !== 'breach' && q.drill !== 'lieInWait') {
       // Instant per-soldier thin-cover eviction against a moving wall-shooter (no waiting for next 0.5 s squad think).
       if (
         o.platoon.habits.has('wallShooting') &&
         !s.hasOrder &&
         s.role !== 'shield' &&
-        o.cover.isSpotExposedToWallShot(w.player.eye, s.spot)
+        o.cover.isSpotExposedToWallShot(s.sees ? w.player.eye : q.threat, s.spot)
       ) {
-        if (s.spot.claimedBy === e.uid) s.spot.claimedBy = 0;
-        s.spot = null;
+        s.leaveCover();
         q.snapToCoverNow(s, now);
         return;
       }
-      const pPos = w.player.position;
+      const pPos = s.sees ? w.player.position : q.threat;
       const dx = e.position.x - pPos.x;
       const dz = e.position.z - pPos.z;
       const dXZ = Math.hypot(dx, dz);
@@ -317,7 +379,7 @@ const hold: Behaviour = {
           s.peekUntil = Math.max(s.peekUntil, now + 3.0);
           return;
         }
-      } else if (dXZ > 1.5 && dXZ <= 50) {
+      } else if (s.sees && dXZ > 1.5 && dXZ <= 50) {
         const pFwd = w.player.forward;
         const lookDot = (dx * pFwd.x + dz * pFwd.z) / dXZ;
         if (lookDot < 0.28 && (s.canShoot || s.sees)) {
@@ -347,10 +409,12 @@ const hold: Behaviour = {
     }
     if (s.stage === 'hide') {
       if (now >= s.nextPeekAt) peek(e, w, s);
-    } else if (now >= s.peekUntil || e.pressure > s.rankDef.pinnedAt) hide(e, w, s);
+    } else if (now >= s.peekUntil) hide(e, w, s);
   },
-  frame(e, _w, dt) {
-    if (e.face === 'lock') lookAt(e, soldierOf(e)!.aim, dt);
+  frame(e, w, dt) {
+    const s = soldierOf(e)!;
+    recoverSprint(s, dt);
+    if (e.face === 'lock') lookAt(e, s.attention.turnTo(s, w.now) ? s.attention.point : s.aim, dt);
   },
   exit(e) {
     const s = soldierOf(e);
@@ -377,16 +441,16 @@ const move: Behaviour = {
       if (wouldEnterPlayerRoom(e, w, s, tx, ty, tz, 0.95)) {
         e.moveTarget.copy(e.position);
         s.route.clear();
-        s.hasOrder = false;
+        s.cancelOrder();
         s.task = 'hold';
         if (s.spot && wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.8)) {
-          s.spot.claimedBy = 0;
-          s.spot = null;
+          s.leaveCover();
         }
         return;
       }
     }
-    s.aim.copy(s.sees ? w.player.chest : s.squad.threat);
+    finishReload(s, w.now);
+    s.aim.copy(s.foe?.alive ? s.foe.center : s.sees ? w.player.chest : s.squad.threat);
     let canFireMoving = s.sees && s.def.firesOnTheMove;
     if (canFireMoving && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad) {
       const pPos = w.player.position;
@@ -399,20 +463,32 @@ const move: Behaviour = {
       }
     }
     s.exposed = canFireMoving;
-    e.face = e.attack ? 'player' : 'move';
+    // Keep watching a nearby contact while sidestepping. Running to a distant order still leads with the feet.
+    const watching = s.sees && !s.silent && (e.attack || (canFireMoving && e.dist < 14 && s.urgency < 2));
+    e.face = watching && !s.foe?.alive ? 'player' : e.attack ? 'lock' : 'move';
   },
   frame(e, w, dt) {
     const s = soldierOf(e)!;
-    const sprinting = s.urgency === 2 && s.sprintLeft > 0 && !s.injuries.breathless;
-    if (sprinting) s.sprintLeft -= dt;
-    else s.sprintLeft = Math.min(SPRINT_SECONDS, s.sprintLeft + dt * SPRINT_RECOVERY);
+    if (s.task !== 'move') return;
+    if (e.face === 'lock') lookAt(e, s.aim, dt);
+    const sprinting = s.urgency === 2 && !s.sprintSpent && s.sprintLeft > 0 && !s.injuries.breathless;
+    if (sprinting) {
+      s.sprintLeft = Math.max(0, s.sprintLeft - dt);
+      if (!s.sprintLeft) s.sprintSpent = true;
+    } else recoverSprint(s, dt);
     e.pace = sprinting ? paceFor(e, SPRINT_SPEED) : s.urgency === 0 ? WALK_SHARE : 1;
     if (walkRoute(e, s, w)) {
       s.task = 'hold';
       s.orderLockUntil = 0;
       s.orderPriority = 0;
-      // "Set!": the bound is done, and the player hears it land.
-      if (s.squad.inContact) w.enemies.outpost!.comms.say('set', s);
+      e.moveTarget.copy(e.position);
+      const arrived = e.position.distanceToSquared(s.dest) < 2.2 * 2.2;
+      if (!arrived && !s.hasOrder) {
+        s.leaveCover();
+        s.route.clear();
+        s.squad.thinkAt = w.now;
+      }
+      if (arrived && s.squad.inContact) w.enemies.outpost!.comms.say('set', s);
     }
   },
   exit(e) {
@@ -672,6 +748,8 @@ const aid: Behaviour = {
     const s = soldierOf(e)!;
     s.aidStage = 'reach';
     s.aidStalls = 0;
+    if (e.attack) finishAttack(e, w, true);
+    s.exposed = s.suppressing = s.blind = false;
     e.mode = 'point';
     e.face = 'move';
     e.pace = paceFor(e, SPRINT_SPEED);

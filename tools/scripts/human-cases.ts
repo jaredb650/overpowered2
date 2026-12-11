@@ -58,7 +58,7 @@ ctx.render.highlight = (meshes: unknown[]) => { highlit = Math.max(highlit, mesh
 ctx.characters = { spawn: fakeCharacter };
 const marks: string[] = [];
 ctx.hud = new Proxy(noop('hud') as object, { get: (t, k) => (k === 'marker' || k === 'follow' ? (_: unknown, label: string) => { marks.push(label); return () => {}; } : (t as any)[k]) });
-ctx.progression = noop('progression');
+ctx.progression = { isActive: () => false };
 ctx.weapons = noop('weapons');
 ctx.campaign = noop('campaign');
 ctx.combat = { spawnProjectile() {}, enemyMuzzle() {}, explode() {}, fireRay() { return null; } };
@@ -498,14 +498,15 @@ const CASES: Record<string, () => void> = {
     const t0 = ctx.time.elapsed;
     const off = ctx.events.on('comms:line', (l: any) => log.push(`${(ctx.time.elapsed - t0).toFixed(1)} ${l.speaker}: ${l.text}`));
     // Walks towards them. Nothing happens until it does.
+    const approach = player.position.clone();
     let sprungAt = -1, range = 0, minD = 99;
     for (let i = 0; i < 40 * 60 && sprungAt < 0; i++) {
       const to = men[0].position;
-      const d = new THREE.Vector3(to.x - player.position.x, 0, to.z - player.position.z);
+      const d = new THREE.Vector3(to.x - approach.x, 0, to.z - approach.z);
       const len = d.length();
-      if (len > 1) player.teleport(player.position.clone().addScaledVector(d.normalize(), Math.min(len, 4 / 60)), Math.atan2(-d.x, -d.z));
+      if (len > 1) player.teleport(approach.addScaledVector(d.normalize(), Math.min(len, 4 / 60)), Math.atan2(-d.x, -d.z));
       run(1 / 60);
-      minD = Math.min(minD, len);
+      minD = Math.min(minD, player.position.distanceTo(to));
       if (men.some(e => !soldierOf(e)!.silent)) {
         sprungAt = ctx.time.elapsed - t0;
         range = len;

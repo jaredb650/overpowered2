@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { CG, type PhysicsSystem, type RayHit } from '../../core/contracts';
 import type { ModId, WeaponId } from '../../core/gameplay';
+import { isGuest } from '../../core/coop';
+import type { Outpost } from './index';
 import { isMelee } from '../../weapons/melee/data';
 
 /** Tuned sound propagation radii in metres (before wall occlusion). */
@@ -19,12 +21,36 @@ export const SOUND_RADIUS = {
   suppressedHeavy: 14,
   impact: 11,
   lightBreak: 12,
+  glassBreak: 18,
   cameraBreak: 10,
   breakerSilent: 3,
   breakerShot: 16,
   unsuppressedShot: 45,
   explosion: 75,
 } as const;
+
+/** Bodies and scenery can draw attention even when the player made no weapon noise. */
+export function listenForWorldSounds(outpost: Outpost): void {
+  const { w } = outpost;
+  const lastPane = new THREE.Vector3();
+  let paneAt = -Infinity;
+  w.ctx.events.on('world:glassBreak', ({ position }) => {
+    if (isGuest(w.ctx)) return;
+    // One impact can take out several neighbouring panes in the same frame.
+    if (w.now >= paneAt && w.now - paneAt < 0.12 && lastPane.distanceToSquared(position) < 9) return;
+    paneAt = w.now;
+    lastPane.copy(position);
+    outpost.reportSound(position, SOUND_RADIUS.glassBreak);
+  });
+  w.ctx.events.on('world:explosion', ({ position, radius }) => {
+    if (isGuest(w.ctx)) return;
+    outpost.reportSound(position, SOUND_RADIUS.explosion, true);
+    const near = (radius + 5) ** 2;
+    for (const s of outpost.soldiers) {
+      if (s.fighting && s.e.position.distanceToSquared(position) < near) s.attention.startledAt = w.now;
+    }
+  });
+}
 
 /** Multiplier applied to effective sound radius when solid world geometry blocks line-of-hearing. */
 export const WALL_ATTENUATION = 0.42;

@@ -96,6 +96,7 @@ function walk(facts: number, wants: number, blocked: number, prices: Float32Arra
   for (let i = 0; i < ACTION_COUNT; i++) {
     if (blocked & (1 << i)) continue;
     const a = ACTIONS[i]!;
+    if (a.id === 'standOff' && !(facts & (AIRBORNE | HEAVY_ARMOR))) continue;
     if ((facts & a.needs) !== a.needs || (facts & a.forbids) !== 0) continue;
     const next = (facts | a.gives) & ~a.clears;
     if (next === facts) continue;

@@ -210,9 +210,10 @@ export class Targeting implements WorldModule {
         this.sight.set(enemy.uid, sight);
       }
       enemy.hasLos = sight.visible;
-    }
+    } else enemy.hasLos = false;
     const soldier = soldierOf(enemy);
-    if (soldier) soldier.foe = target && target.id !== session.lobby.you ? target.foe : null;
+    // A guest proxy can be selected behind a wall. Only direct observation lets it act as a visible ally target.
+    if (soldier) soldier.foe = target && target.id !== session.lobby.you && soldier.sees && enemy.hasLos ? target.foe : null;
   }
 
   /** Every live player's eyes, for the host's fleeing men to run from (outpost/flight.ts). */

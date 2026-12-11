@@ -53,6 +53,7 @@ export function makeWorld() {
 export function man(squad: OutpostSquad, soldiers: Soldier[], name: number, x: number, state: MoraleState = 'steady'): Soldier {
   const s = new Soldier();
   s.e = body(x, 0);
+  s.mag = s.def.mag;
   enlist(s.e, s);
   squad.join(s);
   s.name = name;

@@ -670,6 +670,7 @@ export class Breakables {
     this.show(p);
     const c = _v.set(0, d.cy * p.s.y, 0).applyQuaternion(p.q).add(p.p).clone();
     ctx.audio.play(d.sound, { position: c, pitch: d.pitch, pitchJitter: 0.08 });
+    if (p.kind === 'pane') ctx.events?.emit?.('world:glassBreak', { position: c });
     this.shatter(p, c);
     if (d.boom) this.boom(p, c, d.boom, source);
     if (d.boom?.fire || p.kind === 'monitor') {
