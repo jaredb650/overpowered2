@@ -14,9 +14,10 @@ import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, slot, type P2, type V2 } from '../kit/shapes';
 import { hexX, knurl, screwX, screwY, serrations } from '../kit/details';
 import { damp } from '../../../core/math';
-import { bump, hold, inOut, inQuad, outCubic, seg, thud } from '../curves';
+import { bump, hold, inOut, inQuad, outCubic, seg } from '../curves';
 import { fill, pullTrigger } from './common';
 import type { Anim, ViewDef } from '../def';
+import { impact, moveMagazine } from './rifleSwap';
 import { HANDS } from '../poses';
 import { OPTIC_GLOWS, acog, acogShade, holoSight, redDot } from './optics';
 import { TORCH, weaponLight } from './light';
@@ -844,10 +845,12 @@ function magazine(m: Mesher): void {
       m.use(F.polymer);
       m.at([0, -0.172, -0.031], [0.36, 0, 0], () => m.box(0.026, 0.006, 0.07, 0.0016, 0.003));
       // The top round.
-      m.use(F.brass);
-      m.at([0, 0.0285, 0.004], null, () => m.cyl(0.0048, 0.044, 12));
-      m.use(F.copper);
-      m.at([0, 0.0285, -0.024], null, () => m.lathe([[0.0029, 0.003, 0], [0.0025, -0.006], [0.001, -0.013], [0, -0.0145, 0]], 12, { chamfer: 0 }));
+      m.part('magRound', [0, 0, 0], () => {
+        m.use(F.brass);
+        m.at([0, 0.0285, 0.004], null, () => m.cyl(0.0048, 0.044, 12));
+        m.use(F.copper);
+        m.at([0, 0.0285, -0.024], null, () => m.lathe([[0.0029, 0.003, 0], [0.0025, -0.006], [0.001, -0.013], [0, -0.0145, 0]], 12, { chamfer: 0 }));
+      });
       m.part('follower', [0, 0.022, 0], () => {
         m.use(F.polymerGrey);
         m.box(0.018, 0.004, 0.058, 0.0008);
@@ -915,6 +918,15 @@ function buildGimlet(kit: Kit): Built {
     ao: false,
     glows: { sight: [0x7dff5a, 6], guard: [0x2ff0d0, 4], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
   });
+  // Share the baked geometry, but give the falling copy its own transform. Clone before
+  // adding sockets so magHold always follows the incoming copy.
+  const loose = model.parts.fallingMag = model.parts.mag!.clone();
+  loose.name = 'fallingMag';
+  loose.visible = false;
+  const round = model.parts.fallingRound = loose.getObjectByName('magRound') as typeof loose;
+  round.name = 'fallingRound';
+  loose.getObjectByName('follower')!.name = 'fallingFollower';
+  model.root.add(loose);
   acogShade(model);
   lamSocket(model);
   model.socket('muzzle', [0, BORE, MUZZLE - 0.004]);
@@ -987,6 +999,9 @@ function clip(a: Anim): void {
   const mods = a.mods;
   const gl = mods?.has('gimletGl') === true;
   P.glRound!.visible = false;
+  P.fallingMag!.visible = false;
+  P.fallingMag!.position.copy(P.mag!.position);
+  P.fallingMag!.rotation.set(0, 0, 0);
   raised = damp(raised, a.alt ? 1 : 0, 12, a.dt);
 
   const p = a.reload;
@@ -999,6 +1014,7 @@ function clip(a: Anim): void {
     if (p < 0) P.bolt!.position.z += boltBack * BOLT_TRAVEL;
     pullTrigger(a, 0.06, 0.3);
   }
+  P.magRound!.visible = a.mag > 0;
   P.follower!.position.y -= fill(a) * 0.12;
   a.glow('sight', 1);
 
@@ -1023,70 +1039,71 @@ function clip(a: Anim): void {
     return;
   }
   const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
-  const mag = P.mag!;
   const h = a.left;
-  h.fingerRate = 38;
+  h.fingerRate = 46;
+  const out = fromEmpty ? 0.092 : 0.115;
+  const seat = fromEmpty ? 0.51 : 0.63;
+  const rise = fromEmpty ? 0.16 : 0.20;
+  h.to('pouchL', inQuad(seg(p, 0.008, rise * 0.92)));
+  h.to('magHold', inOut(seg(p, rise * 0.79, rise)));
+  h.shape(HANDS.open, hold(p, 0, 0.055, 0.105, rise));
+  h.shape(HANDS.cup, hold(p, rise * 0.73, rise, seat + 0.02, seat + 0.09));
+
+  // A short inward draw starts the turn. The front comes up late and sinks under its
+  // own weight before contact. Unwind the roll before the arm finishes extending.
+  const gather = hold(p, 0, 0.052, 0.052, 0.145);
+  const lift = hold(p, 0.02, 0.211, fromEmpty ? 0.722 : 0.652, 0.912);
+  const turn = hold(p, 0.04, 0.246, seat - 0.084, fromEmpty ? 0.806 : 0.884);
+  const pitch = hold(p, 0.066, 0.274, fromEmpty ? 0.77 : 0.71, 0.94);
+  const sag = hold(p, 0.22, seat - 0.04, seat - 0.04, seat + 0.084);
+  const punch = impact(p, seat, 0.204);
+  const settle = hold(p, 0.838, 0.908, 0.908, 0.989);
+  a.gunR.z -= 0.218 * lift + 0.409 * turn - 0.055 * sag - 0.062 * punch - 0.048 * settle;
+  a.gunR.x += 0.166 * pitch - 0.039 * gather - 0.066 * sag
+    + 0.044 * impact(p, seat + 0.012, 0.215) - 0.034 * hold(p, 0.868, 0.934, 0.934, 1);
+  a.gunR.y += 0.107 * turn + 0.038 * pitch - 0.017 * punch;
+  a.gunP.x += 0.018 * turn - 0.009 * punch - 0.012 * sag;
+  a.gunP.y += 0.093 * lift - 0.008 * gather - 0.016 * sag + 0.012 * punch - 0.009 * settle;
+  a.gunP.z += 0.041 * hold(p, 0, 0.144, 0.61, 0.875) - 0.033 * turn - 0.013 * settle;
+
+  if (p >= out) {
+    // The two meshes overlap in time. Cancel the wrist roll on the fall so gravity
+    // still points down the screen while the rifle turns above it.
+    const loose = P.fallingMag!;
+    // Use clip time so faster reload modifiers keep the same overlap.
+    const t = 0.42 * (p - out) / (seat - out);
+    const fall = t * (0.12 + 4.905 * t);
+    const free = inOut(seg(fall, 0.02, 0.105));
+    const roll = a.gunR.z * free;
+    loose.visible = fall < 0.45;
+    loose.position.x -= fall * Math.sin(roll) + 0.27 * t * free;
+    loose.position.y -= fall * Math.cos(roll);
+    loose.rotation.set(-1.35 * t * free, 1.7 * t * free, -roll * 0.6);
+    P.fallingRound!.visible = !fromEmpty;
+
+    P.mag!.visible = p >= rise;
+    P.magRound!.visible = true;
+    moveMagazine(a, rise, seat, 0.108);
+  }
 
   if (fromEmpty) {
-    // Empty reload: bolt stays locked open until the off hand slaps the left bolt release paddle (`gimlet_bolt_release` at 0.76).
-    // Foley: out at 0.05, in at 0.50, bolt release at 0.76.
-    const out = seg(p, 0.05, 0.21);
-    const inn = seg(p, 0.36, 0.51);
-    const away = inQuad(out) * (1 - outCubic(inn));
-    mag.rotation.x -= Math.min(1, away * 3) * 0.2;
-    mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.03;
-    if (p > 0.23 && p < 0.35) mag.visible = false;
-    const seat = p >= 0.505 ? thud(seg(p, 0.505, 0.62)) : 0;
-
-    // Bolt locked open until slapped home at 0.76 (charging handle stays stationary).
-    const boltOpen = 1 - outCubic(seg(p, 0.76, 0.81));
-    P.bolt!.position.z += boltOpen * BOLT_TRAVEL;
-    const press = bump(p, 0.72, 0.83);
-    P.boltCatch!.position.x += press * 0.0026;
-    const drop = p >= 0.76 ? thud(seg(p, 0.76, 0.88)) : 0;
-
-    const present = hold(p, 0.0, 0.14, 0.86, 1);
-    a.gunR.z -= present * 0.38 + seat * 0.04 - drop * 0.05;
-    a.gunR.x += present * 0.14 + seat * 0.06 - drop * 0.04;
-    a.gunR.y += present * 0.05;
-    a.gunP.x -= present * 0.035 - drop * 0.008;
-    a.gunP.y += present * 0.03 + seat * 0.014;
-    a.gunP.z += present * 0.05 + drop * 0.01;
-
-    h.to('magHold', inOut(seg(p, 0.0, 0.07)));
-    h.to('pouchL', inOut(seg(p, 0.19, 0.3)));
-    h.to('magHold', inOut(seg(p, 0.35, 0.46)));
-    h.to('boltReleaseHold', inOut(seg(p, 0.6, 0.72)));
-    h.to(gl ? 'glHold' : 'gripL', inOut(seg(p, 0.84, 0.98)));
-    h.shape(HANDS.cup, hold(p, 0.01, 0.07, 0.56, 0.62));
-    h.shape(HANDS.open, hold(p, 0.66, 0.73, 0.81, 0.86));
+    P.bolt!.position.z += (1 - outCubic(seg(p, 0.76, 0.81))) * BOLT_TRAVEL;
+    P.boltCatch!.position.x += bump(p, 0.735, 0.795) * 0.0026;
+    const tap = impact(p, 0.757, 0.16);
+    a.gunR.z += 0.048 * tap;
+    a.gunR.x -= 0.027 * tap;
+    a.gunP.x += 0.008 * tap;
+    h.to('boltReleaseHold', inOut(seg(p, 0.57, 0.757)));
+    h.shape(HANDS.open, hold(p, 0.56, 0.68, 0.773, 0.86));
+    h.nudge.x -= 0.069 * hold(p, 0.56, 0.687, 0.695, 0.757);
   } else {
-    // Tactical reload (round already chambered): quick magazine swap only, no bolt release or charging handle.
-    // Foley: out at 0.06, in at 0.62.
-    const out = seg(p, 0.06, 0.26);
-    const inn = seg(p, 0.44, 0.63);
-    const away = inQuad(out) * (1 - outCubic(inn));
-    mag.rotation.x -= Math.min(1, away * 3) * 0.2;
-    mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.03;
-    if (p > 0.28 && p < 0.42) mag.visible = false;
-    const seat = p >= 0.625 ? thud(seg(p, 0.625, 0.76)) : 0;
-
-    const present = hold(p, 0.0, 0.14, 0.8, 1);
-    a.gunR.z -= present * 0.36 + seat * 0.04;
-    a.gunR.x += present * 0.13 + seat * 0.06;
-    a.gunR.y += present * 0.04;
-    a.gunP.x -= present * 0.032;
-    a.gunP.y += present * 0.028 + seat * 0.014;
-    a.gunP.z += present * 0.045;
-
-    h.to('magHold', inOut(seg(p, 0.0, 0.08)));
-    h.to('pouchL', inOut(seg(p, 0.24, 0.36)));
-    h.to('magHold', inOut(seg(p, 0.42, 0.54)));
-    h.to(gl ? 'glHold' : 'gripL', inOut(seg(p, 0.72, 0.96)));
-    h.shape(HANDS.cup, hold(p, 0.02, 0.08, 0.68, 0.76));
+    h.shape(HANDS.open, hold(p, 0.665, 0.739, 0.746, 0.86));
   }
+  const release = fromEmpty ? 0.778 : 0.665;
+  h.to(gl ? 'glHold' : 'gripL', inOut(seg(p, release, 0.945)));
+  const reach = hold(p, release, release + 0.072, release + 0.072, 0.945);
+  h.nudge.x -= 0.047 * reach;
+  h.nudge.y -= 0.035 * reach;
 }
 
 /** The launcher's: the barrel forward, the empty case out, a round from the pouch into the breech, the barrel home. */

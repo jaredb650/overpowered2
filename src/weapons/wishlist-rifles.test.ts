@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { WEAPONS } from './data';
 import { MODS, moddedDef } from './mods';
-import type { ViewDef } from './viewmodels/def';
+import { Anim, type ViewDef } from './viewmodels/def';
 import { Kit } from './viewmodels/kit/kit';
 import type { VmMaterials } from './viewmodels/kit/materials';
 import { buildDefs } from './viewmodels/models';
@@ -183,5 +183,72 @@ describe('Lane A rifle mod viewmodels', () => {
     expect(fHeavy.damage).toBeCloseTo(44, 5);
     expect(60 / fHeavy.interval).toBeCloseTo(880, 5);
     expect(moddedDef('flail', new Set<ModId>(['flailStock'])).breath!.hold).toBeGreaterThan(5);
+  });
+});
+
+describe('first-person rifle reloads', () => {
+  it.each([
+    ['harrow', true, 0.64],
+    ['harrow', false, 0.60],
+    ['gimlet', true, 0.51],
+    ['gimlet', false, 0.63],
+  ] as const)('%s (empty=%s) reacts after contact and settles back to rest', (id, empty, contact) => {
+    const def = defs[id]!;
+    const sample = (progress: number) => {
+      const a = new Anim();
+      a.model = def.model;
+      a.parts = def.model.parts;
+      a.mag = empty ? 0 : 8;
+      a.magSize = WEAPONS[id].magSize;
+      a.reloadFromEmpty = empty;
+      a.reload = progress;
+      a.left.begin(def.left);
+      def.model.resetParts();
+      def.animate(a);
+      return a;
+    };
+
+    const rest = sample(0);
+    const home = rest.parts.mag!.position.clone();
+    expect(rest.parts.magRound!.visible).toBe(!empty);
+    if (id === 'gimlet') {
+      const reach = sample(empty ? 0.11 : 0.135);
+      expect(reach.left.names.slice(0, reach.left.steps)).toEqual(['pouchL']);
+      expect(reach.parts.fallingMag!.visible).toBe(true);
+      expect(reach.parts.fallingRound!.visible).toBe(!empty);
+      expect(reach.parts.mag!.visible).toBe(false);
+      const overlap = sample(contact * 0.5);
+      const outgoing = overlap.parts.fallingMag!;
+      const incoming = overlap.parts.mag!;
+      expect(outgoing.visible && incoming.visible).toBe(true);
+      const outgoingY = outgoing.position.y;
+      const incomingY = incoming.position.y;
+      sample(contact * 0.55);
+      expect(outgoing.position.y).toBeLessThan(outgoingY);
+      expect(incoming.position.y).toBeGreaterThan(incomingY);
+      expect(sample(-1).parts.fallingMag!.visible).toBe(false);
+    } else {
+      // The front comes up while the right wrist stays near its original position.
+      const raised = sample(0.35);
+      const wrist = def.model.sockets.gripR!.position;
+      const moved = wrist.clone().applyEuler(new THREE.Euler().setFromVector3(raised.gunR)).add(raised.gunP);
+      expect(raised.gunR.x).toBeGreaterThan(0.45);
+      expect(moved.distanceTo(wrist)).toBeLessThan(0.05);
+      expect(Math.abs(moved.x - wrist.x)).toBeLessThan(0.01);
+    }
+
+    const before = sample(contact - 0.025);
+    expect(before.parts.mag!.position.y).toBeLessThan(home.y);
+    const hit = sample(contact);
+    expect(hit.parts.mag!.position.distanceTo(home)).toBeLessThan(1e-6);
+    expect(hit.parts.magRound!.visible).toBe(true);
+    const rebound = sample(contact + 0.035);
+    expect(rebound.gunP.y).toBeGreaterThan(hit.gunP.y);
+    expect(rebound.gunR.x).toBeGreaterThan(hit.gunR.x);
+    expect(sample(0.935).gunR.x).toBeLessThan(rest.gunR.x);
+    const end = sample(1);
+    expect(end.gunP.distanceTo(rest.gunP)).toBeLessThan(1e-6);
+    expect(end.gunR.distanceTo(rest.gunR)).toBeLessThan(1e-6);
+    expect(end.left.nudge.length()).toBe(0);
   });
 });

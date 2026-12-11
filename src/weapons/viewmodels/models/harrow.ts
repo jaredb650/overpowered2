@@ -7,8 +7,8 @@
  * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
  *
  * The grip, stock panels and handguards share a selectable walnut or polymer finish. The SD shroud stays black. Reloading
- * from empty runs the full MP5/G3 lock-back + mag swap + HK slap sequence on the left-side charging handle without rolling or
- * twisting the rifle.
+ * from empty runs the full MP5/G3 lock-back + mag swap + HK slap sequence on the left-side charging handle.
+ * Both reloads tip to the right around the firing palm.
  *
  * Origin at the top of the pistol grip, -Z forward.
  */
@@ -20,8 +20,9 @@ import { Kind, type Finish, type Mesher, type V3 } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, slot, type V2 } from '../kit/shapes';
 import { Solid } from '../kit/solid';
 import { hexX, knurl, rail, rivet, screwX, serrations } from '../kit/details';
-import { hold, inOut, inQuad, outCubic, outQuart, seg, thud } from '../curves';
+import { hold, inOut, inQuad, outCubic, outQuart, seg } from '../curves';
 import type { Anim, ViewDef } from '../def';
+import { impact, rifleSwap } from './rifleSwap';
 import { HANDS } from '../poses';
 import { fill, pullTrigger } from './common';
 import { acog, acogShade, eyepieceShade, holoSight, OPTIC_GLOWS, redDot } from './optics';
@@ -32,6 +33,11 @@ import { bakeModAo } from './modAo';
 
 // Key axes and attachment datums.
 const BORE = 0.046;
+const GRIP_CONTACT: V3 = [0.017, -0.054, 0.068];
+const grip = new THREE.Vector3(...GRIP_CONTACT);
+const rotatedGrip = new THREE.Vector3();
+const reloadRotation = new THREE.Euler();
+const RELOAD_ROLL = THREE.MathUtils.degToRad(16);
 const TUBE_Y = 0.0725;
 const REC_DECK_Y = 0.0755;
 const SIGHT_Y = 0.1245;
@@ -1431,10 +1437,12 @@ function magazine(m: Mesher): void {
     // Feed lips, visible top brass 7.62 cartridge, and animated follower inside the mag mouth.
     m.use(F.black);
     m.at([0, 0.034, 0], null, () => m.box(0.023, 0.004, 0.066, 0.0004));
-    m.use(F.brass);
-    m.at([0, 0.032, 0.002], null, () => m.cyl(0.0048, 0.048, 12));
-    m.use(F.copper);
-    m.at([0, 0.032, -0.029], null, () => m.lathe([[0.0038, 0.001, 0], [0.0032, -0.006], [0.0012, -0.015], [0, -0.0165, 0]], 12, { chamfer: 0 }));
+    m.part('magRound', [0, 0, 0], () => {
+      m.use(F.brass);
+      m.at([0, 0.032, 0.002], null, () => m.cyl(0.0048, 0.048, 12));
+      m.use(F.copper);
+      m.at([0, 0.032, -0.029], null, () => m.lathe([[0.0038, 0.001, 0], [0.0032, -0.006], [0.0012, -0.015], [0, -0.0165, 0]], 12, { chamfer: 0 }));
+    });
     m.part('follower', [0, 0.025, 0], () => {
       m.use(F.polymerGrey);
       m.box(0.020, 0.004, 0.060, 0.0008);
@@ -1609,12 +1617,14 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   model.socket('eject', [0.024, 0.052, (PORT_FRONT + PORT_REAR) * 0.5]);
 
   // Hand sockets: right firing grip, left handguard support (shared flush height across all 4 handguards), mag swap, and HK slap sockets.
-  model.hand('gripR', [0.017, -0.054, 0.068], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
+  model.hand('gripR', GRIP_CONTACT, [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.support('gripL', [0, 0.012, -0.275]);
   model.hand('magHold', [-0.020, -0.072, -0.004], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
   model.grasp('chargeHold', [-0.029, 0.002, 0.006], [0.85, -0.32, -0.38], [0.32, 0.24, -0.91], 'chargePivot');
-  model.grasp('chargeSlapReady', [-0.050, 0.082, CHARGE_TRAVEL + 0.008], [0.42, -0.90, -0.10], [0.42, 0.12, -0.90], 'chargeTrack');
-  model.grasp('chargeSlapHit', [-0.032, 0.018, CHARGE_TRAVEL + 0.004], [0.45, -0.88, -0.10], [0.45, 0.14, -0.88], 'chargeTrack');
+  // Wrist frames on the moving track. Local -X is the pinky edge of the left glove.
+  model.socket('chargeSlapReady', [-0.069, 0.155, CHARGE_TRAVEL + 0.101], [0.16, -0.80, 1.8], 'chargeTrack');
+  model.socket('chargeSlapHit', [-0.069, 0.058, CHARGE_TRAVEL + 0.065], [0.16, -0.40, 1.8], 'chargeTrack');
+  model.socket('chargeSlapThrough', [-0.069, -0.039, CHARGE_TRAVEL + 0.029], [0.16, 0, 1.8], 'chargeTrack');
 
   return {
     model,
@@ -1702,6 +1712,7 @@ function clip(a: Anim): void {
   const run = Math.sin(c * Math.PI) * BOLT_TRAVEL;
   P.bolt!.position.z += run;
   pullTrigger(a, 0.08, 0.3);
+  P.magRound!.visible = a.mag > 0;
   P.follower!.position.y -= fill(a) * 0.1;
 
   // Under any carry-handle optic the front tritium dot goes dark so the reticle picture stays completely clean.
@@ -1730,85 +1741,67 @@ function clip(a: Anim): void {
   const p = a.reload;
   if (p < 0) return;
   const fromEmpty = a.reloadFromEmpty || a.mag <= 0;
-  const mag = P.mag!;
-  const charge = P.charge!;
-  const chargePivot = P.chargePivot!;
   const h = a.left;
-  h.fingerRate = 40;
+  h.fingerRate = 42;
+
+  // Let the weight dip first. Rotate around the firing palm, keeping the wrist low
+  // as the front comes up, sags during the swap and settles back past level.
+  const out = fromEmpty ? 0.25 : 0.08;
+  const seat = fromEmpty ? 0.64 : 0.60;
+  const gather = hold(p, 0, 0.052, 0.052, 0.135);
+  const pitch = hold(p, 0.04, fromEmpty ? 0.265 : 0.244, fromEmpty ? 0.696 : 0.635, 0.932);
+  const heavy = hold(p, out + 0.05, seat - 0.085, seat - 0.085, seat + 0.055);
+  const tug = impact(p, out, 0.21);
+  const punch = impact(p, seat, 0.195);
+  a.gunR.x += 0.615 * pitch - 0.036 * gather - 0.085 * heavy - 0.042 * tug
+    + 0.048 * impact(p, seat + 0.009, 0.21) - 0.042 * hold(p, 0.851, 0.925, 0.925, 1);
+
+  // Let the roll trail the lift slightly and unwind before the front settles.
+  a.gunR.z -= RELOAD_ROLL * hold(p, 0.065, fromEmpty ? 0.31 : 0.28, fromEmpty ? 0.72 : 0.64, 0.905);
+
+  a.gunP.y += -0.006 * gather - 0.007 * tug + 0.009 * punch;
+  a.gunP.z -= 0.014 * hold(p, 0.72, 0.892, 0.892, 1);
 
   if (fromEmpty) {
-    // Empty reload (1.35 s, foley: mag_out 0.25, mag_in 0.64, rack_bolt 0.81):
-    // 1. Pull forward charging handle back (0.05..0.14) and flick UP into the HK lock notch (0.13..0.18).
-    // 2. Swap steel box mag cleanly (out 0.25..0.38, pouch 0.38..0.48, fresh mag seats at 0.64).
-    // 3. Raise open left palm above locked handle (0.68..0.77) and HK SLAP DOWN (0.78..0.84) so the bolt slams home!
-    const pullBack = inOut(seg(p, 0.055, 0.145));
-    const flickUp = inOut(seg(p, 0.130, 0.180));
-    const slapDrop = inQuad(seg(p, 0.795, 0.825));
-    const slamHome = inQuad(seg(p, 0.810, 0.852));
+    const back = inOut(seg(p, 0.055, 0.145)) * (1 - inQuad(seg(p, 0.81, 0.852)));
+    const up = inOut(seg(p, 0.13, 0.18)) * (1 - inQuad(seg(p, 0.795, 0.825)));
+    P.charge!.position.z += back * CHARGE_TRAVEL;
+    P.chargePivot!.rotation.z -= up * 0.72;
+    P.bolt!.position.z += back * BOLT_TRAVEL;
 
-    const handleBack = pullBack * (1 - slamHome);
-    const handleUp = flickUp * (1 - slapDrop);
+    const pull = impact(p, 0.132, 0.174);
+    const slap = impact(p, 0.812, 0.188);
+    a.gunR.x -= 0.045 * pull + 0.087 * slap;
+    a.gunP.z += 0.019 * pull - 0.015 * slap;
+    a.gunP.y -= 0.017 * slap;
 
-    charge.position.z += handleBack * CHARGE_TRAVEL;
-    chargePivot.rotation.z -= handleUp * 0.72;
-    P.bolt!.position.z += handleBack * BOLT_TRAVEL;
+    h.to('chargeHold', inOut(seg(p, 0, 0.055)));
+    h.shape(HANDS.pinch, hold(p, 0.01, 0.055, 0.17, 0.21));
+    rifleSwap(a, 0.18, out, 0.397, 0.428, seat, 0.123);
 
-    const out = seg(p, 0.25, 0.38);
-    const inn = seg(p, 0.48, 0.64);
-    const away = inQuad(out) * (1 - outCubic(inn));
-    mag.rotation.x -= Math.min(1, away * 2.8) * 0.28;
-    mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.045;
-    if (p > 0.39 && p < 0.47) mag.visible = false;
-
-    const seat = p >= 0.635 ? thud(seg(p, 0.635, 0.74)) : 0;
-    const slapJolt = p >= 0.815 ? thud(seg(p, 0.815, 0.93)) : 0;
-    const lockPull = inOut(seg(p, 0.055, 0.145)) * (1 - inOut(seg(p, 0.145, 0.22)));
-
-    // Steady muzzle-up presentation: ZERO roll (`gunR.z === 0`) and ZERO yaw (`gunR.y === 0`).
-    const present = hold(p, 0.0, 0.10, 0.89, 1.0);
-    a.gunR.x += present * 0.13 + seat * 0.036 - slapJolt * 0.046 - lockPull * 0.022;
-    a.gunP.x -= present * 0.022;
-    a.gunP.y += present * 0.024 + seat * 0.012 - slapJolt * 0.014;
-    a.gunP.z += present * 0.042 + lockPull * 0.012 - slapJolt * 0.015;
-
-    h.to('chargeHold', inOut(seg(p, 0.0, 0.055)));
-    h.to('magHold', inOut(seg(p, 0.185, 0.25)));
-    h.to('pouchL', inOut(seg(p, 0.35, 0.44)));
-    h.to('magHold', inOut(seg(p, 0.46, 0.55)));
-    h.to('chargeSlapReady', inOut(seg(p, 0.67, 0.765)));
-    h.to('chargeSlapHit', inQuad(seg(p, 0.77, 0.815)));
-    h.to('gripL', inOut(seg(p, 0.855, 0.98)));
-
-    h.shape(HANDS.pinch, hold(p, 0.02, 0.06, 0.17, 0.21));
-    h.shape(HANDS.cup, hold(p, 0.21, 0.26, 0.65, 0.70));
-    h.shape(HANDS.open, hold(p, 0.69, 0.75, 0.835, 0.89));
+    // One stroke through the three equally spaced frames. Contact is the fastest
+    // point, with the same velocity either side. Round the turn into the regrip.
+    const stroke = inOut(seg(p, 0.742, 0.87));
+    h.to('chargeSlapReady', inOut(seg(p, 0.65, 0.749)));
+    h.to('chargeSlapHit', seg(stroke, 0, 0.5));
+    h.to('chargeSlapThrough', seg(stroke, 0.5, 1));
+    h.to('gripL', inOut(seg(p, 0.852, 0.977)));
+    h.shape(HANDS.knifeHand, hold(p, 0.65, 0.718, 0.852, 0.944));
+    h.nudge.x -= 0.137 * hold(p, 0.65, 0.73, 0.73, 0.806)
+      + 0.091 * hold(p, 0.806, 0.854, 0.854, 0.963);
+    h.nudge.y -= 0.097 * hold(p, 0.81, 0.89, 0.89, 0.978);
   } else {
-    // Tactical reload (1.053 s, round chambered; foley: mag_out 0.08, mag_in 0.60):
-    // Clean, brisk magazine swap with zero gun roll or twist.
-    const out = seg(p, 0.08, 0.27);
-    const inn = seg(p, 0.43, 0.60);
-    const away = inQuad(out) * (1 - outCubic(inn));
-    mag.rotation.x -= Math.min(1, away * 2.8) * 0.28;
-    mag.position.y -= away * 0.36;
-    mag.position.z -= away * 0.045;
-    if (p > 0.29 && p < 0.41) mag.visible = false;
-
-    const seat = p >= 0.595 ? thud(seg(p, 0.595, 0.74)) : 0;
-
-    // Steady muzzle-up presentation: ZERO roll (`gunR.z === 0`) and ZERO yaw (`gunR.y === 0`).
-    const present = hold(p, 0.0, 0.12, 0.80, 1.0);
-    a.gunR.x += present * 0.12 + seat * 0.038;
-    a.gunP.x -= present * 0.020;
-    a.gunP.y += present * 0.022 + seat * 0.012;
-    a.gunP.z += present * 0.040;
-
-    h.to('magHold', inOut(seg(p, 0.0, 0.08)));
-    h.to('pouchL', inOut(seg(p, 0.24, 0.36)));
-    h.to('magHold', inOut(seg(p, 0.41, 0.52)));
-    h.to('gripL', inOut(seg(p, 0.70, 0.96)));
-    h.shape(HANDS.cup, hold(p, 0.02, 0.08, 0.66, 0.74));
+    rifleSwap(a, 0, out, 0.285, 0.337, seat, 0.135);
+    h.to('gripL', inOut(seg(p, 0.666, 0.925)));
+    h.shape(HANDS.open, hold(p, 0.66, 0.73, 0.75, 0.87));
+    const reach = hold(p, 0.666, 0.756, 0.756, 0.925);
+    h.nudge.set(-0.048 * reach, -0.044 * reach, 0);
   }
+
+  // Offset the origin by the difference between the palm and its rotated position.
+  reloadRotation.setFromVector3(a.gunR);
+  rotatedGrip.copy(grip).applyEuler(reloadRotation);
+  a.gunP.add(grip).sub(rotatedGrip);
 }
 
 export function harrowDef(kit: Kit): ViewDef {

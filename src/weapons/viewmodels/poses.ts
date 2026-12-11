@@ -10,6 +10,10 @@ export const HANDS = {
   open: pose({
     thumb: [0.1, -0.1, 0.05, 0.05], index: [0.02, 0.06, 0.04, 0.07], middle: [0.03, 0.08, 0.05, 0.01], ring: [0.05, 0.08, 0.06, -0.05], pinky: [0.08, 0.1, 0.08, -0.12],
   }),
+  /** Flat fingers together, thumb tucked against the palm. */
+  knifeHand: pose({
+    thumb: [0.3, 0.56, 0.38, 0.22], index: [0.025, 0.045, 0.025, 0], middle: [0.025, 0.04, 0.025, 0], ring: [0.03, 0.045, 0.025, 0], pinky: [0.04, 0.055, 0.03, 0],
+  }),
   /** Pistol grip: three fingers wrapped, index along the trigger, thumb over the top. */
   grip: pose({
     thumb: [1.13, -0.04, 0.8, 0.83], index: [0.62, 0.95, 0.5, 0.05], middle: [1.25, 1.5, 0.95, 0], ring: [1.3, 1.5, 1.0, 0], pinky: [1.35, 1.45, 1.0, -0.03],

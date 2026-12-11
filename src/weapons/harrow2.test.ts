@@ -209,7 +209,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     ]) {
       expect(def.model.parts[part], `missing part ${part}`).toBeDefined();
     }
-    for (const sock of ['muzzle', 'muzzleShort', 'muzzleLong', 'muzzleBrake', 'muzzleCan', 'muzzleSd', 'gripR', 'gripL', 'magHold', 'chargeHold', 'chargeSlapReady', 'chargeSlapHit']) {
+    for (const sock of ['muzzle', 'muzzleShort', 'muzzleLong', 'muzzleBrake', 'muzzleCan', 'muzzleSd', 'gripR', 'gripL', 'magHold', 'chargeHold', 'chargeSlapReady', 'chargeSlapHit', 'chargeSlapThrough']) {
       expect(def.model.sockets[sock], `missing socket ${sock}`).toBeDefined();
     }
   });
@@ -298,7 +298,16 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(glowFor(['harrowAcog'])).toBe(0);
   });
 
-  it('runs MP5 HK-slap empty reload and clean tactical reload with strict zero roll and yaw', () => {
+  it('rolls right without yaw during both reloads and only slaps from empty', () => {
+    function checkRoll(a: Anim, p: number): void {
+      const right = -THREE.MathUtils.radToDeg(a.gunR.z);
+      expect(a.gunR.y).toBe(0);
+      expect(right).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(16.001);
+      if (p >= 0.35 && p <= 0.6) expect(right).toBeCloseTo(16);
+      if (p === 0 || p >= 0.93) expect(right).toBeCloseTo(0);
+    }
+
     let maxLockPivot = 0;
     let maxChargeBack = 0;
     let maxMagDrop = 0;
@@ -316,8 +325,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
       def.model.resetParts();
       def.animate(a);
 
-      expect(a.gunR.z).toBe(0);
-      expect(a.gunR.y).toBe(0);
+      checkRoll(a, p);
       maxLockPivot = Math.max(maxLockPivot, Math.abs(def.model.parts.chargePivot.rotation.z));
       maxChargeBack = Math.max(maxChargeBack, def.model.parts.charge.position.z);
       maxMagDrop = Math.max(maxMagDrop, -def.model.parts.mag.position.y);
@@ -326,7 +334,7 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
     expect(maxChargeBack).toBeGreaterThan(0.05);
     expect(maxMagDrop).toBeGreaterThan(0.25);
 
-    // Tactical reload: mag swaps, charging handle stays untouched, zero roll/yaw.
+    // The tactical reload leaves the charging handle untouched.
     let tacMaxPivot = 0;
     let tacMaxMagDrop = 0;
     for (let i = 0; i <= 100; i++) {
@@ -342,13 +350,54 @@ describe('Harrow 2.0 viewmodel, mod dressing, and animations', () => {
       def.model.resetParts();
       def.animate(a);
 
-      expect(a.gunR.z).toBe(0);
-      expect(a.gunR.y).toBe(0);
+      checkRoll(a, p);
       tacMaxPivot = Math.max(tacMaxPivot, Math.abs(def.model.parts.chargePivot.rotation.z));
       tacMaxMagDrop = Math.max(tacMaxMagDrop, -def.model.parts.mag.position.y);
     }
     expect(tacMaxPivot).toBe(0);
     expect(tacMaxMagDrop).toBeGreaterThan(0.25);
+  });
+
+  it('carries the edge of the glove through contact before curving back to support', () => {
+    const { model } = def;
+    const sample = (p: number) => {
+      model.resetParts();
+      const a = new Anim();
+      a.model = model;
+      a.parts = model.parts;
+      a.reload = p;
+      a.reloadFromEmpty = true;
+      a.left.begin(def.left);
+      def.animate(a);
+
+      const hand = a.left;
+      const wrist = new THREE.Vector3();
+      const rotation = new THREE.Quaternion();
+      for (let i = 0; i < hand.steps; i++) {
+        const socket = model.sockets[hand.names[i]!]!;
+        wrist.lerp(socket.getWorldPosition(new THREE.Vector3()), hand.weights[i]!);
+        rotation.slerp(socket.getWorldQuaternion(new THREE.Quaternion()), hand.weights[i]!);
+      }
+      wrist.add(hand.nudge);
+      const edge = new THREE.Vector3(-0.049, -0.011, -0.066).applyQuaternion(rotation).add(wrist);
+      return { wrist, edge, hand };
+    };
+
+    const before = sample(0.801);
+    const hit = sample(0.806);
+    const pad = model.parts.chargePivot!.localToWorld(new THREE.Vector3(-0.029, 0.0008, 0.009));
+    expect(hit.edge.distanceTo(pad)).toBeLessThan(0.008);
+    for (const base of [4, 8, 12, 16]) expect(hit.hand.pose[base]).toBeLessThan(0.06);
+    const after = sample(0.811);
+    const incoming = before.wrist.y - hit.wrist.y;
+    const outgoing = hit.wrist.y - after.wrist.y;
+    expect(incoming).toBeGreaterThan(0.01);
+    expect(outgoing / incoming).toBeCloseTo(1, 1);
+    const bottom = sample(0.88);
+    expect(bottom.wrist.y).toBeLessThan(after.wrist.y - 0.1);
+    expect(bottom.wrist.x).toBeLessThan(hit.wrist.x - 0.03);
+    const end = sample(1);
+    expect(end.wrist.distanceTo(model.sockets.gripL!.getWorldPosition(new THREE.Vector3()))).toBeLessThan(1e-6);
   });
 
   it('adds concussive unsuppressed short-barrel recoil jolt with zero roll, and suppresses it with harrowCan', () => {
