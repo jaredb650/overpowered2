@@ -168,8 +168,8 @@ Eleven single-take cues (2026-12-10, mono 44.1 kHz MP3): nine generated with Ele
 | `claymore_swing_light` | `claymore/claymore_swing_light.mp3` (0.4650 / 0.500 s) | 0.16 | Light wide two-handed chop air whoosh |
 | `claymore_swing_heavy` | `claymore/claymore_swing_heavy.mp3` (0.2906 / 0.640 s) | 0.22 | Charged directional heavy chop, cleave, whirlwind, and uppercut sweep |
 | `claymore_thrust` | `claymore/claymore_thrust.mp3` (0.4246 / 0.328 s) | 0.17 | Heavy two-handed thrust and flurry lunge |
-| `claymore_flesh_hit` | `claymore/claymore_flesh_hit.mp3` (0.3735 / 1.146 s) | 0.30 | Owner-supplied heavy chop impact on flesh (`heavy_sword_chop_impact_on_flesh__3_`) for non-bisecting hits and thrusts |
-| `claymore_chop_bisect` | `claymore/claymore_chop_bisect.mp3` (0.2752 / 2.143 s) | 0.40 | Owner-supplied heavy chop through flesh (`heavy_sword_chop_through_flesh__4_`) for instant chop-apart bisection / decapitation / amputation |
+| `claymore_flesh_hit` | `claymore/claymore_flesh_hit.mp3` (0.3682 / 0.938 s) | 0.30 | Owner-supplied heavy chop impact on flesh (`heavy_sword_chop_impact_on_flesh__3_`, swoosh trimmed off attack) for non-bisecting hits and thrusts |
+| `claymore_chop_bisect` | `claymore/claymore_chop_bisect.mp3` (0.2696 / 1.808 s) | 0.40 | Owner-supplied heavy chop through flesh (`heavy_sword_chop_through_flesh__4_`, swoosh trimmed off attack) for instant chop-apart bisection / decapitation / amputation |
 | `claymore_cleave_land` | `claymore/claymore_cleave_land.mp3` (0.3669 / 0.462 s) | 0.34 | Overhead cleave slamming iron into concrete |
 | `claymore_hit_armor` | `claymore/claymore_hit_armor.mp3` (0.3577 / 0.550 s) | 0.30 | Heavy iron bash on armor plate or machine hull |
 | `claymore_hit_wall` | `claymore/claymore_hit_wall.mp3` (0.2167 / 0.325 s) | 0.31 | Broad iron blade gouging stone or concrete |

@@ -51,7 +51,7 @@ function ridgeThick(s: number): number {
   const base = lerp(0.0068, 0.0036, clamp(s / TIP_START));
   if (s <= TIP_START) return base;
   const t = clamp((s - TIP_START) / (BLADE_LEN - TIP_START));
-  return base * (1 - 0.88 * t * t);
+  return base * Math.max(0, 1 - t * t);
 }
 
 /** Fuller depth (0..1) along the central channel from FULLER_START to FULLER_END. */
@@ -71,6 +71,7 @@ function blade(m: Mesher): void {
 
   for (const side of [-1, 1] as const) {
     // Central fuller trough (darker brushed steel between -fullerEdge and +fullerEdge).
+    // dP/du is +Y and dP/dv is -Z, so (dP/du × dP/dv) points -X; flip when side > 0 so both faces point outward.
     m.use(FULLER_STEEL);
     m.surface(6, nv, (u, v, o) => {
       const s = at(v);
@@ -80,7 +81,7 @@ function blade(m: Mesher): void {
       const groove = fullerMask(s) * Math.sin(u * Math.PI) ** 1.6 * 0.44;
       const x = side * ridgeThick(s) * (1 - groove);
       o.set(x, y, BLADE_ROOT_Z - s);
-    }, { flip: side < 0, edge: () => 0.1 });
+    }, { flip: side > 0, edge: () => 0.1 });
 
     // Lower (-Y) and upper (+Y) honed bevels sweeping from the raised fuller ridge out to razor-sharp cutting edges.
     m.use(BLADE_STEEL);
@@ -230,7 +231,7 @@ function hilt(m: Mesher): void {
     const rx = lerp(0.0168, 0.0146, v) + waist + rib;
     const ry = lerp(0.0218, 0.0182, v) + waist + rib;
     o.set(Math.cos(ang) * rx, Math.sin(ang) * ry, z);
-  }, { wrapU: true, flip: true });
+  }, { wrapU: true });
 
   // Spiral leather cord wrap bands across both hand zones.
   m.use({ color: 0x26120c, rough: 0.72, metal: 0, wear: 0.08, kind: Kind.leather });

@@ -19,6 +19,9 @@ import { WEAPONS } from './data';
 import { familyOfSlot, inPlay } from './families';
 import { CLAYMORE, GUARD_HOLD_THRESHOLD, KATANA, MELEE } from './melee/data';
 import { makeRange, type Range } from './testkit';
+import { Kit } from './viewmodels/kit/kit';
+import { greatswordDef } from './viewmodels/models/greatsword';
+import { CLAYMORE_GEO } from './viewmodels/models/greatswordClip';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -259,5 +262,73 @@ describe('Claymore instant chop-apart bisection vs Katana delayed slide-apart', 
     // Held intact until SliceTuning.holdSeconds elapses.
     expect(heldCount()).toBeGreaterThan(0);
     expect(made.some(h => h.releaseAt > ctx.time.elapsed + SliceTuning.holdSeconds * 0.5)).toBe(true);
+  });
+});
+
+describe('Claymore viewmodel blade geometry', () => {
+  it('faces outward on both sides of the central fuller and bevels (no backface-culled see-through seam)', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const kit = new Kit({
+      hard: material,
+      decal: material,
+      decalRegions: {},
+      glow: () => new THREE.MeshBasicMaterial(),
+    } as never);
+    const def = greatswordDef(kit);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    const gn = new THREE.Vector3();
+    const vn = new THREE.Vector3();
+
+    let fullerPos = 0;
+    let fullerNeg = 0;
+    let inward = 0;
+    let checked = 0;
+
+    def.model.root.traverse(obj => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const pos = mesh.geometry.getAttribute('position');
+      const norm = mesh.geometry.getAttribute('normal');
+      const idx = mesh.geometry.getIndex();
+      if (!pos || !norm) return;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3;
+        const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        a.fromBufferAttribute(pos, i0);
+        b.fromBufferAttribute(pos, i1);
+        c.fromBufferAttribute(pos, i2);
+        const cz = (a.z + b.z + c.z) / 3;
+        if (cz > CLAYMORE_GEO.bladeRootZ - 0.14) continue; // skip guard, ricasso collar, langets, and hilt
+        ab.subVectors(b, a);
+        ac.subVectors(c, a);
+        gn.crossVectors(ab, ac);
+        if (gn.lengthSq() < 1e-16) continue;
+        gn.normalize();
+        const cx = (a.x + b.x + c.x) / 3;
+        const cy = (a.y + b.y + c.y) / 3;
+        checked++;
+        vn.set(
+          norm.getX(i0) + norm.getX(i1) + norm.getX(i2),
+          norm.getY(i0) + norm.getY(i1) + norm.getY(i2),
+          norm.getZ(i0) + norm.getZ(i1) + norm.getZ(i2),
+        );
+        if (gn.x * cx <= 0 || gn.dot(vn) <= 0) inward++;
+        if (Math.abs(cy) < 0.008) {
+          if (cx > 0) fullerPos++;
+          else if (cx < 0) fullerNeg++;
+        }
+      }
+    });
+
+    expect(checked).toBeGreaterThan(500);
+    expect(fullerPos).toBeGreaterThan(100);
+    expect(fullerNeg).toBeGreaterThan(100);
+    expect(inward).toBe(0);
   });
 });

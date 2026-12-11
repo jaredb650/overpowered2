@@ -1431,9 +1431,9 @@ const claymoreSamples: SoundDef[] = [
   claymore('claymore_swing_light', 0.16, 0.4650, 'sword_sweep', 'player', KATANA_SWING),
   claymore('claymore_swing_heavy', 0.22, 0.2906, 'sword_sweep', 'player', KATANA_SWING),
   claymore('claymore_thrust', 0.17, 0.4246, 'sword_sweep', 'player', KATANA_SWING),
-  // Owner-supplied heavy flesh impact (`heavy_sword_chop_impact_on_flesh__3_`) & bisect cleave (`heavy_sword_chop_through_flesh__4_`).
-  claymore('claymore_flesh_hit', 0.30, 0.3735, 'flesh_slice', 'gore', KATANA_BODY),
-  claymore('claymore_chop_bisect', 0.40, 0.2752, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
+  // Owner-supplied heavy flesh impact (`heavy_sword_chop_impact_on_flesh__3_`) & bisect cleave (`heavy_sword_chop_through_flesh__4_`), leading swoosh trimmed off the attack.
+  claymore('claymore_flesh_hit', 0.30, 0.3682, 'flesh_slice', 'gore', KATANA_BODY),
+  claymore('claymore_chop_bisect', 0.40, 0.2696, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
   claymore('claymore_cleave_land', 0.34, 0.3669, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 105 }),
   claymore('claymore_hit_armor', 0.30, 0.3577, 'impact_armor', 'impact', KATANA_HARD),
   claymore('claymore_hit_wall', 0.31, 0.2167, 'impact_concrete', 'impact', KATANA_HARD),
