@@ -7,6 +7,8 @@
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
+import { bakeAo } from '../kit/ao';
+import { bakeModAo, pruned } from './modAo';
 import { F } from '../kit/finishes';
 import type { Finish, Mesher } from '../kit/mesher';
 import { circle, curve, poly, rect, slot, type P2, type V2 } from '../kit/shapes';
@@ -144,7 +146,9 @@ function furniture(m: Mesher): void {
 /** Smooth molded black M16 polymer with no metallic edge-chipping. */
 const STOCK_POLY: Finish = { color: 0x222428, rough: 0.54, metal: 0.02, wear: 0 };
 /** Composite nylon/fiberglass finish for the perforated Heat Shield shroud. */
-const SHROUD_POLY: Finish = { color: 0x24262a, rough: 0.56, metal: 0.02, wear: 0.05 };
+const SHROUD_POLY: Finish = { color: 0x303133, rough: 0.54, metal: 0.02, wear: 0 };
+/** Low-wear matte parkerized steel for the stamped front handguard cap and folded M203 leaf sight. */
+const SHROUD_CAP: Finish = { color: 0x292a2c, rough: 0.48, metal: 0.48, wear: 0.08 };
 /** Matte dark-anodized forged aluminum for the Carry Handle and its rear sight housing. */
 const CARRY_MATTE: Finish = { color: 0x2b2e34, rough: 0.48, metal: 0.28, wear: 0.32 };
 
@@ -361,117 +365,133 @@ function carryHandle(m: Mesher): void {
   });
 }
 
-/**
- * Perforated M16/M203-style Heat Shield handguard (`gimletHeatShield`), parameterized for Short, Regular, and Long barrels.
- * Features a conical delta ring, flat roof with twin longitudinal ventilation slot rows and raised forward leaf-sight pad,
- * matte side cheeks with two staggered rows of circular cooling holes and raised lower side ribs, a front retaining cap
- * meeting the gas block or A2 front sight post flush, and a slim ribbed under-rail clear of the M203 launcher tube.
- */
+/** The full-width crease on the Heat Shield is also where the light and laser meet the model. */
+const HS_EDGE_X = 0.027;
+const HS_EDGE_Y = 0.041;
+const HS_CROWN = 0.0105;
+
+/** The raised, slotted pad is visible by itself on the flat-top. The retro build adds the folded leaf over it. */
+function heatShieldTop(m: Mesher, name: string, front: number, len: number, pairs: number): void {
+  const padEnd = front + len * 0.25;
+  const span = len * 0.68 / pairs;
+  const slots: V2[][] = [];
+  const padSlots: V2[][] = [];
+  for (const x of [-0.005, 0.005]) {
+    const a = front + len * 0.07;
+    const b = padEnd - len * 0.07;
+    padSlots.push(slot(x, a, x, b, 0.002, 5));
+    for (let i = 0; i < pairs; i++) {
+      const z = padEnd + (i + 0.5) * span;
+      slots.push(slot(x, z - span * 0.32, x, z + span * 0.32, 0.0019, 5));
+    }
+  }
+  m.use(SHROUD_POLY);
+  // A rolled shoulder catches the light between the flat row of slots and the sloping sides.
+  const shoulder = poly([
+    [0.0084, 0], [0.0096, -0.00008], [0.0105, -0.00045], [0.0112, -0.00115],
+    [0.0121, -0.0038], [0.009, -0.0044], [0.0084, -0.0035],
+  ], 0.0002);
+  m.mirror(() => m.at([0, RAIL, front + len / 2], null, () => m.front(shoulder, len, { bevel: 0.0006, smooth: 50 })));
+  m.at([0, RAIL - 0.002, 0], null, () => m.top(rect(-0.0091, front, 0.0091, front + len, 0.001), 0.004,
+    { bevel: 0.00055, holes: [...slots, ...padSlots] }));
+  m.at([0, RAIL + 0.0015, 0], null, () => m.top(rect(-0.0098, front, 0.0098, padEnd, 0.002), 0.0034,
+    { bevel: 0.0008, holes: padSlots }));
+  for (const z of [front + len * 0.045, padEnd - len * 0.045]) screwY(m, 0, RAIL + 0.0032, z, 0.0022, F.steelDark);
+  const stud = padEnd + span;
+  m.use(SHROUD_CAP);
+  m.at([0, RAIL, stud], [Math.PI / 2, 0, 0], () => m.cyl(0.0055, 0.0011, 16, 0.0003));
+  screwY(m, 0, RAIL + 0.0005, stud, 0.00155, F.steel);
+
+  m.part(`${name}Leaf`, [0, RAIL + 0.0032, front], () => {
+    const hinge = len * 0.315;
+    const wing = poly([
+      [0, 0.0015], [0, 0.009, 0.0035], [hinge - 0.014, 0.009],
+      [hinge - 0.006, 0.014, 0.003], [hinge + 0.006, 0.014, 0.004], [hinge + 0.006, 0.0015],
+    ], 0.001);
+    m.use(SHROUD_CAP);
+    m.at([0, 0.0008, hinge / 2], null, () => m.box(0.022, 0.002, hinge, 0.0005));
+    m.mirror(() => m.at([0.0102, 0, 0], null, () => m.side(wing, 0.0023, { bevel: 0.0006 })));
+    m.use(F.steelDark);
+    m.at([0, 0.005, hinge / 2], null, () => m.top(rect(-0.0086, -hinge / 2, 0.0086, hinge / 2, 0.0018),
+      0.0022, { bevel: 0.0005, holes: [rect(-0.0056, -hinge / 2 + 0.007, 0.0056, hinge / 2 - 0.008)] }));
+    m.at([0, 0.0074, hinge], [0, Math.PI / 2, 0], () => m.cyl(0.0046, 0.025, 18, 0.0006));
+    m.use(F.black);
+    m.mirror(() => m.at([0.0125, 0.0074, hinge], null, () => m.box(0.0003, 0.00085, 0.0078, 0.0001)));
+  });
+}
+
+/** A narrow crown, two broad perforated slopes and a shorter inward return, cut back at the nose. */
 function heatShield(
   m: Mesher, frontZ: number, gasZ: number, name: string, gasName: string, fspName: string,
-  upperHoles: number, topSlotPairs: number, heavyGas = false,
+  pairs: number, topSlotPairs: number, heavyGas = false,
 ): void {
   m.part(name, [0, 0, 0], () => {
-    const zStart = GUARD_REAR - 0.012;
-    const zEnd = frontZ + 0.004;
-    const len = zStart - zEnd;
-    const mid = (zStart + zEnd) / 2;
+    const rear = GUARD_REAR - 0.014;
+    const front = frontZ + 0.006;
+    const len = rear - front;
+    const step = front + len * 0.055;
+    const footX = 0.016;
+    const footY = 0.0205;
+    const rise = RAIL - HS_EDGE_Y;
+    const inset = HS_EDGE_X - HS_CROWN;
+    const slope = Math.atan2(inset, rise);
+    const height = Math.hypot(inset, rise);
 
-    // Classic AR-15 conical delta ring collar joining the shroud to the upper receiver.
-    m.use(F.anodized);
-    m.at([0, BORE, 0], null, () => {
-      m.lathe([
-        [0.0246, GUARD_REAR + 0.002, 0], [0.0246, GUARD_REAR - 0.005],
-        [0.0226, GUARD_REAR - 0.014], [0.0208, GUARD_REAR - 0.015, 0],
-      ], 24);
-    });
-    m.use(F.anodizedGrey);
-    m.at([0, BORE, GUARD_REAR - 0.001], null, () => m.cyl(0.025, 0.0024, 24));
-
-    // Perforated side cheeks with two staggered rows of circular cooling holes (upper + lower) and rear step-down notch.
-    const holeR = 0.0058;
-    const holes: V2[][] = [];
-    const hStart = zStart - 0.022;
-    const hEnd = zEnd + 0.024;
-    const pitch = upperHoles > 1 ? (hStart - hEnd) / (upperHoles - 1) : 0;
-    for (let i = 0; i < upperHoles; i++) {
-      const z = hStart - i * pitch;
-      holes.push(circle(z, 0.058, holeR, 10));
-      if (i < upperHoles - 1) holes.push(circle(z - pitch * 0.5, 0.0415, holeR, 10));
+    // Work in each inclined face's own plane so the openings and their bevels follow the shell.
+    const vents: V2[][] = [];
+    const pitch = len * 0.8 / (pairs - 0.5);
+    const radius = Math.min(0.0071, pitch * 0.18, len * 0.034);
+    for (let i = 0; i < pairs; i++) {
+      const z = front + len * 0.07 + pitch * i;
+      vents.push(circle(z, height * 0.64, radius, 18), circle(z + pitch / 2, height * 0.31, radius, 18));
     }
-    const cheek = poly([
-      [zStart, 0.0695, 0.0015], [zEnd, 0.0695, 0.0018],
-      [zEnd, 0.0245, 0.0022], [zStart - 0.036, 0.0245, 0.0018],
-      [zStart - 0.034, 0.022, 0.0015], [zStart, 0.022, 0.0015],
-    ], 0.0015);
-    m.use(SHROUD_POLY);
-    m.mirror(() => m.at([0.0228, 0, 0], null, () => m.side(cheek, 0.0032, { bevel: 0.0007, holes })));
-
-    // Raised trapezoidal horizontal side rib / finger shelf along the lower mid-section of each cheek.
-    const ribHalf = Math.min(0.072, len * 0.24);
-    const ribPoly = poly([
-      [mid + ribHalf, 0.0285], [mid - ribHalf, 0.0285],
-      [mid - ribHalf + 0.011, 0.0335], [mid + ribHalf - 0.011, 0.0335],
-    ], 0.0014);
-    m.use(SHROUD_POLY);
-    m.mirror(() => m.at([0.0248, 0, 0], null, () => m.side(ribPoly, 0.0032, { bevel: 0.0008 })));
-
-    // Chamfered upper shoulder bevel strips connecting the vertical cheeks cleanly into the flat roof edges (leaving top slots open).
-    m.use(SHROUD_POLY);
-    const shoulder = poly([
-      [0.0162, 0.0758], [0.0242, 0.0695], [0.0242, 0.0672], [0.0162, 0.0728],
-    ], 0.0008);
-    m.mirror(() => m.at([0, 0, mid], null, () => m.front(shoulder, len, { bevel: 0.0006 })));
-
-    // Flat perforated roof with twin parallel rows of longitudinal ventilation slots.
-    const padLen = 0.044;
-    const padBack = zEnd + padLen;
-    const slotsStart = zStart - 0.012;
-    const slotsEnd = padBack + 0.01;
-    const topHoles: V2[][] = [];
-    const slotSpan = (slotsStart - slotsEnd) / topSlotPairs;
-    const slotHalfLen = Math.max(0.008, slotSpan * 0.34);
-    for (let i = 0; i < topSlotPairs; i++) {
-      const sz = slotsStart - (i + 0.5) * slotSpan;
-      for (const sx of [-0.0082, 0.0082]) {
-        topHoles.push(slot(sx, sz - slotHalfLen, sx, sz + slotHalfLen, 0.0021, 4));
+    const side = rect(front, 0.002, rear, height - 0.0032, 0.0013);
+    m.mirror(() => m.at([HS_EDGE_X, HS_EDGE_Y, 0], [0, 0, slope], () => {
+      m.use(SHROUD_POLY);
+      m.at([-0.0014, 0, 0], null, () => m.side(side, 0.0028, { bevel: 0.00055, holes: vents }));
+      m.use(F.steel);
+      for (const y of [height * 0.39, height * 0.72]) {
+        m.at([0, y, front + 0.0038], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.001, 12, 0.0004));
       }
-    }
-    m.use(SHROUD_POLY);
-    m.at([0, 0.073, 0], null, () => m.top(rect(-0.0175, zEnd, 0.0175, zStart, 0.0016), 0.0034, { bevel: 0.0007, holes: topHoles }));
+    }));
 
-    // Raised forward leaf-sight mounting pad on top of the shroud with twin short slots and steel screws.
-    const padSlots: V2[][] = [
-      slot(-0.0072, zEnd + 0.008, -0.0072, padBack - 0.008, 0.0017, 4),
-      slot(0.0072, zEnd + 0.008, 0.0072, padBack - 0.008, 0.0017, 4),
+    // The lower faces stop short of the front band. Each carries a single shallow, tapered molded rib.
+    const lower = poly([
+      [HS_EDGE_X - 0.001, HS_EDGE_Y + 0.0026, 0], [HS_EDGE_X, HS_EDGE_Y], [HS_EDGE_X, 0.035, 0.005],
+      [0.022, 0.025, 0.005], [footX, footY], [footX - 0.002, footY + 0.002],
+      [0.0195, 0.027], [0.024, 0.036], [0.024, 0.043],
+    ], 0.0015);
+    const rib = poly([
+      [front + len * 0.275, 0.001], [front + len * 0.29, 0.0045], [front + len * 0.52, 0.0045],
+      [front + len * 0.54, 0.001], [front + len * 0.46, -0.0045], [front + len * 0.31, -0.0045],
+    ], 0.0025);
+    m.use(SHROUD_POLY);
+    m.mirror(() => {
+      m.at([0, 0, (step + rear) / 2], null, () => m.front(lower, rear - step, { bevel: 0.0012, smooth: 52 }));
+      m.at([HS_EDGE_X + 0.0004, 0.036, 0], [0, 0, -0.08], () => m.side(rib, 0.0058, { bevel: 0.0024 }));
+    });
+    heatShieldTop(m, name, front, len, topSlotPairs);
+
+    // Match the end silhouettes to the shell. Only the rear end extends below the crease.
+    const shoulders: P2[] = [
+      [HS_EDGE_X, HS_EDGE_Y], [HS_CROWN, RAIL, 0.0035], [-HS_CROWN, RAIL, 0.0035], [-HS_EDGE_X, HS_EDGE_Y],
     ];
+    const back = poly([...shoulders, [-HS_EDGE_X, 0.035], [-0.022, 0.025], [-footX, footY],
+      [footX, footY], [0.022, 0.025], [HS_EDGE_X, 0.035]], 0.002);
+    const nose = poly([...shoulders, [-0.014, BORE - 0.0135], [0.014, BORE - 0.0135]], 0.003);
+    const hole = circle(0, BORE, 0.0105, 20);
     m.use(SHROUD_POLY);
-    m.at([0, 0.0762, 0], null, () => m.top(rect(-0.0155, zEnd + 0.002, 0.0155, padBack, 0.0014), 0.003, { bevel: 0.0006, holes: padSlots }));
-    screwY(m, 0, 0.0793, zEnd + 0.009, 0.0018, F.steel);
-    screwY(m, 0, 0.0793, padBack - 0.007, 0.0018, F.steel);
+    m.at([0, 0, rear + 0.0015], null, () => m.front(back, 0.003, { bevel: 0.0009, holes: [hole] }));
+    m.use(SHROUD_CAP);
+    m.at([0, 0, front - 0.0035], null, () => m.front(nose, 0.007, { bevel: 0.001, holes: [hole] }));
+    m.use(CARRY_MATTE);
+    m.at([0, BORE, 0], null, () => m.lathe([
+      [0.024, GUARD_REAR + 0.001, 0], [0.024, GUARD_REAR - 0.005],
+      [0.022, GUARD_REAR - 0.011], [0.021, rear, 0],
+    ], 28));
+    m.use(F.steelDark);
+    m.at([0, BORE, GUARD_REAR + 0.0005], null, () => m.cyl(0.0243, 0.0018, 28));
 
-    // Internal dark-metallic heat liner rails visible subtly through the cooling perforations.
-    m.use(F.anodizedGrey);
-    m.mirror(() => m.at([0.0185, 0.056, mid], null, () => m.box(0.0014, 0.007, len - 0.016, 0.0003)));
-
-    // Slim ribbed lower rail/floor at y = 0.0235 (strictly above M203 clamp y = 0.021 & tube y = 0.0185, fits gripL cleanly).
-    m.use(F.anodized);
-    m.at([0, 0.0235, 0], null, () => m.top(rect(-0.019, zEnd + 0.006, 0.019, zStart - 0.004, 0.0018), 0.0026, { bevel: 0.0006 }));
-    m.use(F.polymerGrey);
-    for (let z = zStart - 0.018; z > zEnd + 0.014; z -= 0.014) {
-      m.at([0, 0.0226, z], null, () => m.box(0.022, 0.0012, 0.005, 0.0003));
-    }
-
-    // Front triangular handguard retaining cap meeting the gas block / A2 front sight base flush.
-    const cap = poly([
-      [-0.018, 0.025], [0.018, 0.025], [0.0238, 0.036], [0.0238, 0.068],
-      [0.016, 0.075], [-0.016, 0.075], [-0.0238, 0.068], [-0.0238, 0.036],
-    ], 0.0016);
-    const boreHole = circle(0, BORE, 0.0112, 12);
-    m.use(F.barrelBlack);
-    m.at([0, 0, frontZ + 0.001], null, () => m.front(cap, 0.006, { bevel: 0.001, holes: [boreHole] }));
-
-    // Paired gas block (shown when Carry Handle is off) and A2 Front Sight Post (shown when Carry Handle is on) at `gasZ`.
     gasBlockAt(m, gasZ, gasName, heavyGas);
     frontSightPost(m, gasZ, fspName);
   });
@@ -672,7 +692,7 @@ function longBarrel(m: Mesher): void {
     });
 
     // Rifle-length Heat Shield nested inside `longBarrel` so it shows only on long barrel + Heat Shield.
-    heatShield(m, HS_FRONT_L, GAS_L, 'hsLong', 'gasBlockHsLong', 'fspHsLong', 8, 6, true);
+    heatShield(m, HS_FRONT_L, GAS_L, 'hsLong', 'gasBlockHsLong', 'fspHsLong', 6, 4, true);
 
     // Heavy stepped & fluted marksman barrel extending cleanly past the handguard and gas block.
     m.at([0, BORE, 0], null, () => {
@@ -884,7 +904,17 @@ function buildGimlet(kit: Kit): Built {
   // The shop's weapon light and laser sight (weapons/mods.ts), hidden until fitted. Opposite flanks at the handguard's front, clear of the launcher.
   weaponLight(m, [-0.0385, 0.034, -0.2815], -Math.PI / 2);
   weaponLam(m, [0.0385, 0.034, -0.2815], Math.PI / 2);
-  const model = new Model(m, kit.mats, { glows: { sight: [0x7dff5a, 6], guard: [0x2ff0d0, 4], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS } });
+  // Keep the hidden rails and other lengths from casting stripes across the sloped panels.
+  bakeAo(pruned(m.tree, name => !name.startsWith('hs')));
+  bakeModAo(m.tree, [{ on: [], shade: [
+    ['hsRegular', 'hsRegularLeaf', 'gasBlockHsReg', 'fspHsReg'],
+    ['hsShort', 'hsShortLeaf', 'gasBlockHsShort', 'fspHsShort'],
+    ['hsLong', 'hsLongLeaf', 'gasBlockHsLong', 'fspHsLong'],
+  ] }], 0.0025, 0.8);
+  const model = new Model(m, kit.mats, {
+    ao: false,
+    glows: { sight: [0x7dff5a, 6], guard: [0x2ff0d0, 4], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
+  });
   acogShade(model);
   lamSocket(model);
   model.socket('muzzle', [0, BORE, MUZZLE - 0.004]);
@@ -913,7 +943,7 @@ function buildGimlet(kit: Kit): Built {
       gimletHolo: { ...holo, also: 'carryMountHolo' },
       gimletCarry: {
         part: 'carryHandle',
-        also: ['fspStd', 'fspLong', 'fspHsReg', 'fspHsShort', 'fspHsLong'],
+        also: ['fspStd', 'fspLong', 'fspHsReg', 'fspHsShort', 'fspHsLong', 'hsRegularLeaf', 'hsShortLeaf', 'hsLongLeaf'],
         hides: ['gasBlockStd', 'gasBlockLong', 'gasBlockHsReg', 'gasBlockHsShort', 'gasBlockHsLong'],
         alsoMoves: [
           { part: 'acog', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
@@ -928,6 +958,10 @@ function buildGimlet(kit: Kit): Built {
         part: 'hsRegular',
         also: ['hsShort', 'hsLong'],
         hides: ['stdHandguard', 'longHandguard'],
+        alsoMoves: [
+          { part: 'light', x: -0.0015, y: HS_EDGE_Y - 0.034 },
+          { part: 'lam', x: 0.0015, y: HS_EDGE_Y - 0.034 },
+        ],
       },
       gimletStock: { part: 'stockPoly', hides: 'stockStd' },
       gimletCan: { part: 'can', muzzle: 'muzzleCan' },

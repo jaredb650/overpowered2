@@ -160,6 +160,7 @@ describe('Gimlet upgrades: Carry handle, Heat Shield, Polymer stock', () => {
     ];
 
     const allHandguards = ['stdHandguard', 'longHandguard', 'hsRegular', 'hsShort', 'hsLong'];
+    const allLeaves = ['hsRegularLeaf', 'hsShortLeaf', 'hsLongLeaf'];
     const allGas = ['gasBlockStd', 'gasBlockLong', 'gasBlockHsReg', 'gasBlockHsShort', 'gasBlockHsLong'];
     const allFsp = ['fspStd', 'fspLong', 'fspHsReg', 'fspHsShort', 'fspHsLong'];
 
@@ -188,6 +189,7 @@ describe('Gimlet upgrades: Carry handle, Heat Shield, Polymer stock', () => {
 
           const tag = `${label}/hs=${hsOn}/carry=${carryOn}`;
           expect(visibleHg, tag).toEqual([expectedHandguard]);
+          expect(allLeaves.filter(n => isWorldVisible(root, n)), tag).toEqual(hsOn && carryOn ? [`${expectedHandguard}Leaf`] : []);
           if (carryOn) {
             expect(visibleGas, tag).toEqual([]);
             expect(visibleFsp, tag).toEqual([`fsp${suffix}`]);
