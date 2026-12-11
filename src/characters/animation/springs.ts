@@ -42,6 +42,7 @@ export class Spring3 {
 export class HitSpring {
   x = 0; y = 0; z = 0;
   vx = 0; vy = 0; vz = 0;
+  private limit = 0;
   private readonly damping: number;
   /** Speed a kick must give for the spring to peak at 1 from rest. */
   private readonly perPeak: number;
@@ -49,7 +50,9 @@ export class HitSpring {
   /** `out` and `back` are rates in rad/s (stiffness is their square); `ratio` is the damping ratio on the way out, under 1. */
   constructor(private readonly out: number, private readonly back: number, ratio: number) {
     this.damping = 2 * ratio * out;
-    this.perPeak = 1 / peakOf(out, this.damping);
+    // First maximum of the underdamped response to a unit velocity kick.
+    const peakTime = Math.acos(ratio) / (out * Math.sqrt(1 - ratio * ratio));
+    this.perPeak = out * Math.exp(ratio * out * peakTime);
   }
 
   /**
@@ -58,26 +61,33 @@ export class HitSpring {
    * it to the limit and holds it there.
    */
   hit(x: number, y: number, z: number, limit: number): void {
-    const k = this.perPeak;
-    this.vx += room(this.x, x, limit) * k;
-    this.vy += room(this.y, y, limit) * k;
-    this.vz += room(this.z, z, limit) * k;
+    this.limit = limit;
+    // Count the velocity already in flight. Pellets arrive before step() has moved the spring at all.
+    this.vx = kickSpeed(this.x, this.vx, x, limit, this.perPeak);
+    this.vy = kickSpeed(this.y, this.vy, y, limit, this.perPeak);
+    this.vz = kickSpeed(this.z, this.vz, z, limit, this.perPeak);
   }
 
   step(dt: number): void {
-    let left = dt;
-    const out = this.out * this.out, back = this.back * this.back, c = this.damping;
-    while (left > 1e-5) {
-      const h = left > 1 / 120 ? 1 / 120 : left;
-      // Heading back to rest: the softer spring, on which this damping is past critical.
-      this.vx += (-(this.x * this.vx < 0 ? back : out) * this.x - c * this.vx) * h;
-      this.vy += (-(this.y * this.vy < 0 ? back : out) * this.y - c * this.vy) * h;
-      this.vz += (-(this.z * this.vz < 0 ? back : out) * this.z - c * this.vz) * h;
-      this.x += this.vx * h;
-      this.y += this.vy * h;
-      this.z += this.vz * h;
-      left -= h;
+    if (!this.active) return;
+    const n = Math.ceil(dt * 120);
+    if (n <= 0) return;
+    // Implicit midpoint. Using the average velocity over the step keeps the peak the same at 30 and 240 Hz.
+    const h = dt / n, half = h * 0.5, limit = this.limit;
+    const out = this.out * this.out, back = this.back * this.back;
+    const outScale = 1 / (1 + half * (this.damping + half * out));
+    const backScale = 1 / (1 + half * (this.damping + half * back));
+    for (let i = 0; i < n; i++) {
+      const mx = this.x * this.vx < 0 ? (this.vx - half * back * this.x) * backScale : (this.vx - half * out * this.x) * outScale;
+      const my = this.y * this.vy < 0 ? (this.vy - half * back * this.y) * backScale : (this.vy - half * out * this.y) * outScale;
+      const mz = this.z * this.vz < 0 ? (this.vz - half * back * this.z) * backScale : (this.vz - half * out * this.z) * outScale;
+      this.x += mx * h; this.y += my * h; this.z += mz * h;
+      this.vx = 2 * mx - this.vx; this.vy = 2 * my - this.vy; this.vz = 2 * mz - this.vz;
+      if (Math.abs(this.x) > limit) { this.x = Math.sign(this.x) * limit; this.vx = 0; }
+      if (Math.abs(this.y) > limit) { this.y = Math.sign(this.y) * limit; this.vy = 0; }
+      if (Math.abs(this.z) > limit) { this.z = Math.sign(this.z) * limit; this.vz = 0; }
     }
+    if (!this.active) this.clear();
   }
 
   get active(): boolean {
@@ -89,31 +99,8 @@ export class HitSpring {
   }
 }
 
-const peaks = new Map<string, number>();
-/**
- * How far a spring of this rate and damping gets from a kick of 1 a second, measured on the stepper itself and kept: the
- * formula is 4% to 17% off what the stepper does at these rates, and a hit is sized by the peak it should reach.
- */
-function peakOf(rate: number, damping: number): number {
-  const key = `${rate}:${damping}`;
-  let peak = peaks.get(key);
-  if (peak !== undefined) return peak;
-  const k = rate * rate, h = 1 / 120;
-  let x = 0, v = 1;
-  peak = 0;
-  for (let i = 0; i < 240 && v > 0; i++) {
-    v += (-k * x - damping * v) * h;
-    x += v * h;
-    if (x > peak) peak = x;
-  }
-  peaks.set(key, peak);
-  return peak;
-}
-
-/** As much of `kick` as takes a spring at `at` no further than `limit` from rest. A kick back toward rest lands whole. */
-function room(at: number, kick: number, limit: number): number {
-  const to = at + kick;
-  if (to > limit) return Math.max(0, limit - at);
-  if (to < -limit) return Math.min(0, -limit - at);
-  return kick;
+/** An opposing hit can reverse the movement, but cannot launch it past the opposite limit. */
+function kickSpeed(at: number, speed: number, kick: number, limit: number, perPeak: number): number {
+  const next = speed + kick * perPeak;
+  return Math.max((-limit - Math.min(0, at)) * perPeak, Math.min((limit - Math.max(0, at)) * perPeak, next));
 }

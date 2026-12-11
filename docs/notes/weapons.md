@@ -2,6 +2,14 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Trigger timing
+
+A press and release between updates counts as one tap. Automatic and semi-automatic modes use the 140 ms
+`TUNING.pressBuffer` window through cooldown and the end of a draw. An ordinary automatic tap spends one shot
+on the first eligible frame. Holding fire keeps the existing cadence. A committed burst still finishes its burst.
+Switching weapons, starting a kick or bayonet action, entering an execution, or dying clears the pending press.
+See `src/weapons/trigger.test.ts` for the input sequences.
+
 ## Gimlet Retro Upgrades (`gimletCarry`, `gimletHeatShield`, `gimletStock`)
 
 Three stackable furniture upgrades for the Gimlet (`src/weapons/mods.ts`, `src/contracts/shop/data.ts`, `src/weapons/watch.ts`, `src/ui/screens/catalogue.ts`; 7 tests in `src/weapons/gimletUpgrades.test.ts`):

@@ -17,6 +17,10 @@ export type GoreRegion =
   | 'legL' | 'shinL' | 'legR' | 'shinR'
   | 'handL' | 'handR' | 'footL' | 'footR';
 
+// Hands and feet may have their own damage regions even though physics merges them into the forearm and shin.
+export const isArmRegion = (region: string): boolean => region.startsWith('arm') || region.startsWith('forearm') || region.startsWith('hand');
+export const isLegRegion = (region: string): boolean => region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
+
 export type Vec3Tuple = readonly [number, number, number];
 
 export interface JointDef {

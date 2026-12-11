@@ -1116,6 +1116,11 @@ export class EnemyManager implements EnemySystem {
       e.center.copy(c);
       return;
     }
+    this.resumeFromGore(e, ctx.gore.handedBack(e.char));
+  }
+
+  /** A hit can arrive between the physics handoff and the next AI tick. Resume the same way in either order. */
+  resumeFromGore(e: Enemy, how: 'stand' | 'clip' | 'crawl' | null): void {
     const root = e.char.root;
     e.downed = e.airborne = false;
     e.position.copy(root.position);
@@ -1125,13 +1130,13 @@ export class EnemyManager implements EnemySystem {
     e.lastProgress.copy(root.position);
     e.thinkAt = 0;
     // It caught its balance on its feet (`gore/stand.ts`): there is nothing to get up from, and it is itself again at once.
-    if (ctx.gore.handedBack(e.char) === 'stand') {
+    if (how === 'stand') {
       e.rising = 0;
       e.stagger = STOOD_STAGGER;
       this.place(e);
       return;
     }
-    const rise = e.maim.legs === 0 ? 0 : e.riseSeconds;
+    const rise = how === 'crawl' || e.maim.legs === 0 ? 0 : e.riseSeconds;
     e.rising = rise;
     e.stagger = rise + e.dazeSeconds;
     if (e.dazeSeconds > 0) e.char.anim.daze?.(rise + e.dazeSeconds);

@@ -9,10 +9,11 @@
 import * as THREE from 'three';
 import type { AnimAction, CharacterAnimation, LocomotionInput } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
-import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
+import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
+import { rootYaw } from './impact';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
@@ -120,8 +121,8 @@ export const HitShape = {
   legLean: 0.12,
   legShift: 0.024,
   /**
-   * A hit to the trunk this big (its size for this build) on a body standing still takes a catch step: the foot on the
-   * struck side goes back this far, in body heights, and the idle walks it home. Not again for `stepGap` seconds, or held
+   * A hit to the trunk this big (its size for this build) on a body standing still takes a catch step along the
+   * impact this far, in body heights, and the idle walks it home. Not again for `stepGap` seconds, or held
    * fire would have it dancing.
    */
   stepFrom: 1.2,
@@ -585,6 +586,14 @@ export class HumanoidAnimator implements CharacterAnimation {
   private meleeFlip = 1;
   private blockHold = 0;
   private stepAside = 0;
+  /** Local offset for a catch step. This must not change which arm makes the next melee swing. */
+  private readonly catchStep = new THREE.Vector2();
+  private catchSide = 0;
+  private hitPriority = 0;
+
+  private get yaw(): number {
+    return rootYaw(this.root);
+  }
   private plan: Plan = 'biped';
   private planBlend = 0;
   /**
@@ -640,6 +649,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly snapQ: THREE.Quaternion[];
   private readonly snapHips = new THREE.Vector3();
   private snapLeft = 0;
+  // Hidden frames advance recovery immediately. Only skipped visible frames still owe the clip time.
+  private recoveryPending = 0;
   /** The snapshot is a difference from the animation (`resume`), not a pose to blend out of (`matchPose`). */
   private snapOffset = false;
   /** That difference: each bone's turn as a rotation vector and how fast it was changing, the hips' place after them, and the spring's rate. */
@@ -692,6 +703,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly hitTrunk = new HitSpring(17, 8.5, 0.65);
   private readonly hitHead = new HitSpring(20, 10, 0.6);
   private readonly hitHips = new HitSpring(14, 7, 0.7);
+  /** A slower protective movement under an active ragdoll. The real body supplies the initial snap. */
+  private readonly brace = new HitSpring(12, 7, 0.65);
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
   /** The parts of the body a hit has put on physics (`sway.ts`), made the first time one is asked for. */
@@ -925,8 +938,10 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   flinch(bone: number, worldDir: THREE.Vector3, magnitude: number, worldPoint?: THREE.Vector3): void {
+    // Keep the onset and peak visible even when distance would skip three out of four frames.
+    this.hitPriority = 0.12;
     // Into character space: the root only ever rotates about Y.
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const dx = worldDir.x * c - worldDir.z * s;
     const dz = worldDir.x * s + worldDir.z * c;
@@ -936,7 +951,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (DevFlags.flinch) {
       // Where across the body it landed, in shoulder widths: his left is +X.
       const across = worldPoint ? ((worldPoint.x - this.root.position.x) * c - (worldPoint.z - this.root.position.z) * s) / this.shoulderX : 0;
-      this.takeHit(name, dx, dz, m, across);
+      const depth = worldPoint ? ((worldPoint.x - this.root.position.x) * s + (worldPoint.z - this.root.position.z) * c) / this.shoulderX : 0;
+      this.takeHit(name, dx, dy, dz, m, across, depth);
       return;
     }
     // Lean away from the hit: a push along +Z pitches forward, along +X rolls toward -Z axis.
@@ -944,14 +960,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     let wSpine = 0.6, wChest = 1, wHead = 0.6, wPelvis = 0.4;
     if (name === 'head') { wSpine = 0.1; wChest = 0.3; wHead = 2.6; wPelvis = 0.05; }
     else if (name === 'abdomen') { wSpine = 1.4; wChest = 0.5; wPelvis = 1; }
-    else if (name.startsWith('leg') || name.startsWith('shin')) { wSpine = 0.3; wChest = 0.2; wHead = 0.2; wPelvis = 1.3; this.landing.kick(0, -1.5 * m, 0); }
-    else if (name.startsWith('arm') || name.startsWith('forearm')) { wSpine = 0.1; wChest = 0.4; wHead = 0.1; wPelvis = 0.05; }
+    else if (isLegRegion(name)) { wSpine = 0.3; wChest = 0.2; wHead = 0.2; wPelvis = 1.3; this.landing.kick(0, -1.5 * m, 0); }
+    else if (isArmRegion(name)) { wSpine = 0.1; wChest = 0.4; wHead = 0.1; wPelvis = 0.05; }
     this.spine.kick(px * m * wSpine, -dx * m * wSpine, pz * m * wSpine);
     this.chest.kick(px * m * wChest, -dx * m * wChest * 1.2, pz * m * wChest);
     this.head.kick(px * m * wHead, -dx * m * wHead * 1.5, pz * m * wHead);
     this.pelvis.kick(dx * m * wPelvis * 0.5, dy * m * wPelvis * 0.3, dz * m * wPelvis * 0.5);
-    if (name.endsWith('L') && (name.startsWith('arm') || name.startsWith('forearm'))) this.armLS.kick(dx * m * 4, 0, dz * m * 4);
-    if (name.endsWith('R') && (name.startsWith('arm') || name.startsWith('forearm'))) this.armRS.kick(dx * m * 4, 0, dz * m * 4);
+    if (name.endsWith('L') && isArmRegion(name)) this.armLS.kick(dx * m * 4, 0, dz * m * 4);
+    if (name.endsWith('R') && isArmRegion(name)) this.armRS.kick(dx * m * 4, 0, dz * m * 4);
   }
 
   /**
@@ -960,10 +976,10 @@ export class HumanoidAnimator implements CharacterAnimation {
    * on this frame: every part is a kick to a spring, or the knee's ease, because gore reads a jump as speed if the same burst
    * kills (gore.md, "Nothing a hit does to the animation may land in one frame").
    */
-  private takeHit(name: string, dx: number, dz: number, m: number, across: number): void {
+  private takeHit(name: string, dx: number, dy: number, dz: number, m: number, across: number, depth: number): void {
     const S = HitShape;
-    const arm = name.startsWith('arm') || name.startsWith('forearm');
-    const leg = name.startsWith('leg') || name.startsWith('shin');
+    const arm = isArmRegion(name);
+    const leg = isLegRegion(name);
     let side = arm || leg ? (name.endsWith('L') ? 1 : -1) : clamp(across, -1, 1);
     // Down the middle there is no shoulder to turn, so it goes to one side and then the other: held fire rocks a body. The
     // pellets of one shell land on one frame and go the same way, or they would cancel.
@@ -972,14 +988,15 @@ export class HumanoidAnimator implements CharacterAnimation {
       this.hitSideAt = this.time;
       side = this.hitSide * S.centre;
     }
-    // The struck shoulder goes with the round: back from a shot in front, forward from one behind. A shot from the side
-    // turns nothing and leans the body away.
-    const turn = -dz * side;
-    let lean = dz * S.lean, twist = turn * S.twist, roll = -side * S.drop - dx * S.lean;
-    let back = dz * S.hipBack, shift = -side * S.hipSide + dx * S.hipBack, sink = S.hipSink;
+    // The lever about the spine changes sign between a hit across the front ribs and one across the back.
+    // Fade the shoulder drop on side hits so it never overpowers the lean away from the blow.
+    const turn = clamp(dx * clamp(depth, -1, 1) - dz * side, -1, 1);
+    const drop = side * (1 - Math.abs(dx));
+    let lean = dz * S.lean - dy * 0.1, twist = turn * S.twist, roll = -drop * S.drop - dx * S.lean;
+    let back = dz * S.hipBack, shift = -drop * S.hipSide + dx * S.hipBack, sink = S.hipSink * (1 - dy * 0.75);
     if (name === 'head') {
       lean *= 0.3; twist *= 0.3; roll *= 0.3; back *= 0.3; shift *= 0.3; sink *= 0.3;
-      this.hitHead.hit(dz * S.headSnap * m, turn * S.headTurn * m, (-side * S.headTilt - dx * S.headSnap) * m, S.headMax);
+      this.hitHead.hit((dz - dy * 0.65) * S.headSnap * m, turn * S.headTurn * m, (-drop * S.headTilt - dx * S.headSnap) * m, S.headMax);
     } else {
       if (name === 'abdomen') { lean = S.fold; twist *= 0.5; roll *= 0.6; back *= 1.8; sink *= 2; }
       else if (arm) { lean *= 0.35; twist *= 0.8; roll *= 0.6; back *= 0.4; shift *= 0.5; sink *= 0.4; }
@@ -990,23 +1007,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hitTrunk.hit(lean * m, twist * m, roll * m, S.trunkMax);
     this.hitHips.hit(shift * m, -sink * m, back * m, S.hipsMax);
 
-    if (leg && this.plan === 'biped') {
-      const to = side > 0 ? 1 : -1;
-      // The other knee is still giving: it has to come back first, or the hips would roll across in one frame.
-      if (to === this.buckleSide || this.buckleW <= 0.05) {
-        this.buckleSide = to;
-        this.buckle = Math.max(this.buckle, clamp(S.knee * m, 0, S.kneeMax));
-      }
+    if (leg) {
+      if (this.plan === 'biped') this.buckleLeg(side, Math.min(S.knee * m, S.kneeMax));
       return;
     }
-    if (leg) return;
-    // A hard enough round to the trunk of a body standing still: the foot on that side steps back to catch it. Not while it
-    // reels: the stagger's catch steps have the feet, and a hit that lands after the stagger was given (a body gore has on
-    // its feet, `KnockdownOptions.react`) would add a step to them.
-    if (!arm && name !== 'head' && m >= S.stepFrom && this.hitStep <= 0 && this.plan === 'biped' && this.moveBlend < 0.3 && this.stepAside === 0 && !this.action && this.reel <= 0) {
+    // Step along the horizontal impulse. A sideways catch uses the outside foot so the legs never cross.
+    if (!arm && name !== 'head' && m >= S.stepFrom && this.hitStep <= 0 && this.plan === 'biped' && !this.airborne
+        && this.moveBlend < 0.3 && this.stepAside === 0 && !this.action && this.reel <= 0 && dx * dx + dz * dz > 0.16) {
       this.hitStep = S.stepGap;
-      this.meleeFlip = side > 0 ? -1 : 1;
-      this.stepAside = (dz > 0 ? 1 : -1) * S.step;
+      this.catchSide = Math.abs(dx) > 0.3 ? Math.sign(dx) : Math.sign(side);
+      this.catchStep.set(dx, dz).normalize().multiplyScalar(S.step);
     }
     // Arms: the struck one thrown back along the shot and out, the elbow folding behind it; on a chest hit the arm on that
     // side goes with its shoulder. A hand on a gun is thrown less, and the hand on its foregrip goes with it.
@@ -1021,6 +1031,24 @@ export class HumanoidAnimator implements CharacterAnimation {
       this.hitArm[i]!.hit(swing, 0, out, S.armMax);
       this.hitFore[i]!.hit(Math.hypot(swing, out), 0, 0, S.armMax);
     }
+  }
+
+  braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3): void {
+    if (!DevFlags.flinch || magnitude <= 0 || this.hidden(bone) || this.plan !== 'biped') return;
+    const region = this.rig.bones[bone]?.region ?? 'chest';
+    const size = magnitude * (1.4 - this.weight * 0.9);
+    const yaw = this.yaw, c = Math.cos(yaw), s = Math.sin(yaw);
+    const dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
+    const leg = isLegRegion(region), arm = isArmRegion(region);
+    const side = leg || arm ? (region.endsWith('L') ? 1 : -1)
+      : clamp(((point.x - this.root.position.x) * c - (point.z - this.root.position.z) * s) / this.shoulderX, -1, 1);
+    // Pinned feet need a new knee target. Loosening the joint would just let the foot skid.
+    if (leg) this.buckleLeg(side, Math.min(0.68, size * 0.43));
+    // Protect the belly, draw a struck shoulder in, or duck under a head impact. Do not throw the limb a second time.
+    const fold = region === 'abdomen' ? 0.27 : region === 'head' ? 0.14 : leg ? 0.09 : 0.07;
+    const turn = -side * dz * (leg ? 0.04 : 0.16);
+    const dip = -side * (arm ? 0.14 : 0.08) * (1 - Math.abs(dx)) - dx * 0.12;
+    this.brace.hit(fold * size, turn * size, dip * size, 0.32);
   }
 
   sway(part: SwayPart, worldDir: THREE.Vector3, magnitude: number, bone: number): void {
@@ -1042,20 +1070,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.swayRig?.ease(seconds);
   }
 
-  stumble(worldDir: THREE.Vector3, strength: number, bone: number): void {
+  stumble(worldDir: THREE.Vector3, strength: number, bone: number, arms: 'free' | 'scripted' = 'free'): void {
     const s = clamp(strength);
     this.reel = Math.max(this.reel, REEL.seconds * (0.45 + s * 0.55));
-    this.flail = Math.max(this.flail, s);
-    this.stepAside = 0;
+    if (arms === 'free') this.flail = Math.max(this.flail, s);
+    this.stepAside = this.catchSide = 0;
     const region = this.rig.bones[bone]?.region ?? 'chest';
-    if (region.startsWith('leg') || region.startsWith('shin')) {
-      this.buckle = Math.max(this.buckle, 0.35 + s * 0.65);
-      this.buckleSide = region.endsWith('L') ? 1 : -1;
+    if (isLegRegion(region)) {
+      this.buckleLeg(region.endsWith('L') ? 1 : -1, 0.35 + s * 0.65);
     }
     // Already walking, its feet are on their way. Jumping the gait would jump every limb that follows it.
     if (this.plan !== 'biped' || this.moveBlend > 0.3) return;
     // The foot that lets the body fall past it is the one that has to move, so it goes first and at once.
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const side = worldDir.x * Math.cos(yaw) - worldDir.z * Math.sin(yaw);
     const catcher = this.buckle > 0.05 ? (this.buckleSide > 0 ? 1 : 0) : side >= 0 ? 0 : 1;
     const f = this.feet[catcher]!;
@@ -1083,11 +1110,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.clutchBone = bone;
     this.clutchFor = seconds;
     const region = this.rig.bones[bone]?.region ?? 'chest';
-    this.clutchLow = region.startsWith('leg') || region.startsWith('shin');
+    this.clutchLow = isLegRegion(region);
     // Never the hand on the arm that was hit, and with a gun in the right hand the left is the one that is free.
     let hand: 1 | -1 = this.clutchAt.x >= 0 ? 1 : -1;
-    if (region.endsWith('L') && (region.startsWith('arm') || region.startsWith('forearm'))) hand = -1;
-    else if (region.endsWith('R') && (region.startsWith('arm') || region.startsWith('forearm'))) hand = 1;
+    if (region.endsWith('L') && isArmRegion(region)) hand = -1;
+    else if (region.endsWith('R') && isArmRegion(region)) hand = 1;
     else if (this.grip) hand = 1;
     if (hand > 0 ? this.armGoneL : this.armGoneR) hand = hand > 0 ? -1 : 1;
     this.clutchHand = hand;
@@ -1122,13 +1149,18 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.snapHips.copy(bones[H.hips]!.position);
     this.snapLeft = this.snapSeconds = seconds;
     this.snapOffset = false;
+    this.recoveryPending = 0;
+    this.tickCount = -1;
   }
 
   private clearHitState(): void {
     this.hitTrunk.clear();
     this.hitHead.clear();
     this.hitHips.clear();
-    this.hitStep = 0;
+    this.brace.clear();
+    this.hitStep = this.hitPriority = this.catchSide = 0;
+    this.hitSideAt = -1;
+    this.hitSide = 1;
     this.swayRig?.stop();
     for (let i = 0; i < 2; i++) {
       this.hitArm[i]!.clear();
@@ -1187,6 +1219,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.snapSeconds = seconds * 1.6;
     this.snapLeft = this.snapSeconds;
     this.snapOffset = true;
+    this.recoveryPending = 0;
     // Ensure the hand-back frame runs immediately instead of being skipped at LOD 1/2.
     this.tickCount = -1;
   }
@@ -1238,7 +1271,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private rehome(): void {
     this.needsHome = false;
     this.frame.copy(this.root.position);
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     for (const f of this.feet) {
       this.homeFoot(f, vA);
       f.pos.copy(vA);
@@ -1271,10 +1304,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stride = 0;
     this.spine.clear(); this.chest.clear(); this.head.clear(); this.pelvis.clear();
     this.armLS.clear(); this.armRS.clear(); this.recoil.clear(); this.landing.clear();
-    this.hitTrunk.clear(); this.hitHead.clear(); this.hitHips.clear();
-    this.hitStep = 0;
-    this.swayRig?.stop();
-    for (let i = 0; i < 2; i++) { this.hitArm[i]!.clear(); this.hitFore[i]!.clear(); }
+    this.clearHitState();
     this.hands[0]!.planted.set(0, 0, 0);
     this.hands[1]!.planted.set(0, 0, 0);
     this.reel = this.flail = this.flailW = this.buckle = this.buckleW = 0;
@@ -1289,7 +1319,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.clutchFor = this.clutchW = this.clutchIn = 0;
     this.hurt = this.hurtW = this.limp = this.limpW = this.guardWait = 0;
     this.clipKind = null;
-    this.snapLeft = 0;
+    this.snapLeft = this.recoveryPending = 0;
     this.posture.reset();
     this.toeRoll = true;
     this.grip = this.droppedGrip ?? this.grip;
@@ -1301,7 +1331,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   private homeFoot(f: Foot, out: THREE.Vector3): void {
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const w = f.hipOffset.x * (1 + (this.style.stance - 1) * 0.6) * 1.15;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     out.set(this.frame.x + w * c, this.frame.y + this.ankleY, this.frame.z - w * s);
@@ -1317,8 +1347,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.severedCount = this.severed.size;
     const legL = this.hidden(H.thighL) || this.hidden(H.shinL) || this.hidden(H.footL);
     const legR = this.hidden(H.thighR) || this.hidden(H.shinR) || this.hidden(H.footR);
-    this.armGoneL = this.hidden(H.upperArmL) || this.hidden(H.foreArmL);
-    this.armGoneR = this.hidden(H.upperArmR) || this.hidden(H.foreArmR);
+    this.armGoneL = this.hidden(H.upperArmL) || this.hidden(H.foreArmL) || this.hidden(H.handL);
+    this.armGoneR = this.hidden(H.upperArmR) || this.hidden(H.foreArmR) || this.hidden(H.handR);
     this.headGone = this.hidden(H.neck) || this.hidden(H.head);
     const armless = this.armGoneL && this.armGoneR;
     this.plan = (legL && legR) || this.posture.prone ? (armless ? 'writhe' : 'crawl') : legL || legR ? 'hop' : 'biped';
@@ -1374,14 +1404,17 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     this.onTick?.(dt);
     if (lod >= 3) {
+      this.hitPriority = Math.max(0, this.hitPriority - dt);
       this.lastLod = lod;
       if (dt > 0) {
+        const elapsed = dt + this.recoveryPending;
+        this.recoveryPending = 0;
         const hadClip = this.clipKind !== null || this.snapLeft > 0;
         if (this.clipKind) {
-          this.clipU = Math.min(1, this.clipU + dt / this.clipSeconds);
+          this.clipU = Math.min(1, this.clipU + elapsed / this.clipSeconds);
           if (this.clipU >= 1) this.clipKind = null;
         }
-        if (this.snapLeft > 0) this.snapLeft = Math.max(0, this.snapLeft - dt);
+        if (this.snapLeft > 0) this.snapLeft = Math.max(0, this.snapLeft - elapsed);
         if (hadClip && this.clipKind === null && this.snapLeft <= 0) {
           this.acc = 0;
           this.needsHome = true;
@@ -1395,12 +1428,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     const woke = this.lastLod >= 3;
     this.lastLod = lod;
     this.acc += dt;
+    if (this.clipKind || this.snapLeft > 0) this.recoveryPending += dt;
     const every = lod <= 0 ? 1 : lod === 1 ? 2 : 4;
-    if (!woke && ++this.tickCount % every !== 0) return;
+    const reacting = this.hitPriority > 0;
+    if (!woke && ++this.tickCount % every !== 0 && !reacting) return;
+    this.hitPriority = Math.max(0, this.hitPriority - dt);
     const step = this.acc;
     this.acc = 0;
     if (woke && step > 0.25) this.needsHome = true;
-    this.advance(woke ? Math.min(step, 0.25) : step, lod, false);
+    // Skipped frames belong to the walk. A new impact did not happen until this frame.
+    this.advance(woke ? Math.min(step, 0.25) : step, lod, false, reacting ? dt : undefined);
   }
 
   /**
@@ -1412,22 +1449,22 @@ export class HumanoidAnimator implements CharacterAnimation {
     const step = this.acc;
     this.acc = 0;
     if (step > 0.25) this.needsHome = true;
-    this.advance(Math.min(step, 0.25), this.lastLod >= 3 ? 2 : this.lastLod, false);
+    this.advance(Math.min(step, 0.25), this.lastLod >= 3 ? 2 : this.lastLod, false, this.hitPriority > 0 ? 0 : undefined);
   }
 
-  private advance(step: number, lod: number, probing: boolean): void {
+  private advance(step: number, lod: number, probing: boolean, hitDt = step): void {
     if (step <= 0) return;
     if (!probing) this.refreshPlan();
     this.time += step;
     this.integrateRoot(step);
-    this.stepSprings(step);
-    this.stepAction(step, probing);
+    this.stepSprings(step, hitDt);
+    this.stepAction(step, probing, hitDt);
     this.posture.step(step);
 
     this.planBlend = damp(this.planBlend, this.plan === 'crawl' || this.plan === 'writhe' || this.posture.prone ? 1 : 0, 6, step);
     this.hopBlend = damp(this.hopBlend, this.plan === 'hop' ? 1 : 0, 7, step);
 
-    if (this.plan === 'biped') this.stepGait(step, lod);
+    if (this.plan === 'biped') this.stepGait(step, lod, hitDt);
     else if (this.plan === 'hop') this.stepHop(step);
     else this.stepCrawl(step);
 
@@ -1442,8 +1479,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     // Not a body handed back on its feet with its animation still running (`resume`): it was never near the floor.
     const rising = this.clipKind !== null || (this.snapLeft > 0 && !this.snapOffset);
-    if (this.clipKind) this.stepClip(step);
-    if (this.snapLeft > 0) this.blendSnapshot(step);
+    const recoveryDt = probing ? step : this.recoveryPending;
+    if (!probing) this.recoveryPending = 0;
+    if (this.clipKind) this.stepClip(recoveryDt);
+    if (this.snapLeft > 0) this.blendSnapshot(recoveryDt);
     if (rising) this.keepAboveFloor();
     // A struck part on physics, over the pose just made. Only at full detail, and never over a get-up, which is keyed.
     const sway = this.swayRig;
@@ -1455,7 +1494,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private integrateRoot(dt: number): void {
     const r = this.root.position;
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     if (this.needsHome) this.rehome();
     const c = Math.cos(yaw), s = Math.sin(yaw);
     if (this.treadmill) {
@@ -1491,28 +1530,29 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.leanSide = damp(this.leanSide, turn, 8, dt);
   }
 
-  private stepSprings(dt: number): void {
+  private stepSprings(dt: number, hitDt: number): void {
     this.spine.step(dt); this.chest.step(dt); this.head.step(dt); this.pelvis.step(dt);
     this.armLS.step(dt); this.armRS.step(dt); this.recoil.step(dt); this.landing.step(dt);
-    this.hitTrunk.step(dt); this.hitHead.step(dt); this.hitHips.step(dt);
-    for (let i = 0; i < 2; i++) { this.hitArm[i]!.step(dt); this.hitFore[i]!.step(dt); }
+    this.hitTrunk.step(hitDt); this.hitHead.step(hitDt); this.hitHips.step(hitDt);
+    this.brace.step(hitDt);
+    for (let i = 0; i < 2; i++) { this.hitArm[i]!.step(hitDt); this.hitFore[i]!.step(hitDt); }
   }
 
-  private stepAction(dt: number, probing = false): void {
+  private stepAction(dt: number, probing: boolean, hitDt: number): void {
     const a = this.action;
     if (a) {
       a.t += dt / a.duration;
       if (a.t >= 1) this.action = null;
     }
     this.blockHold = Math.max(0, this.blockHold - dt * 1.5);
-    this.hitStep = Math.max(0, this.hitStep - dt);
-    this.reel = Math.max(0, this.reel - dt);
-    this.flail *= Math.exp(-REEL.flailFade * dt);
-    this.buckle *= Math.exp(-REEL.buckleFade * dt);
-    this.flailW = damp(this.flailW, this.flail, REEL.takeUp, dt);
-    this.buckleW = damp(this.buckleW, this.buckle, REEL.takeUp, dt);
-    this.guardFor = Math.max(0, this.guardFor - dt);
-    this.guardW = damp(this.guardW, this.guardFor > 0 ? 1 : 0, GUARD_RATE, dt);
+    this.hitStep = Math.max(0, this.hitStep - hitDt);
+    this.reel = Math.max(0, this.reel - hitDt);
+    this.flail *= Math.exp(-REEL.flailFade * hitDt);
+    this.buckle *= Math.exp(-REEL.buckleFade * hitDt);
+    this.flailW = damp(this.flailW, this.flail, REEL.takeUp, hitDt);
+    this.buckleW = damp(this.buckleW, this.buckle, REEL.takeUp, hitDt);
+    this.guardFor = Math.max(0, this.guardFor - hitDt);
+    this.guardW = damp(this.guardW, this.guardFor > 0 ? 1 : 0, GUARD_RATE, hitDt);
     this.dazeFor = Math.max(0, this.dazeFor - dt);
     this.dazeW = damp(this.dazeW, this.dazeFor > 0 ? 1 : 0, 4, dt);
     if (this.reloadFor > 0) {
@@ -1533,9 +1573,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.cant = damp(this.cant, this.cantTo, 7, dt);
     this.shieldBreakFor = Math.max(0, this.shieldBreakFor - dt);
     this.shieldBreakW = damp(this.shieldBreakW, this.shieldBreakFor > 0 ? 1 : 0, this.shieldBreakFor > 0 ? 18 : 5.5, dt);
-    if (this.clutchIn > 0) this.clutchIn -= dt;
-    else this.clutchFor = Math.max(0, this.clutchFor - dt);
-    this.clutchW = damp(this.clutchW, this.clutchFor > 0 && this.clutchIn <= 0 ? 1 : 0, CLUTCH_RATE, dt);
+    if (this.clutchIn > 0) this.clutchIn -= hitDt;
+    else this.clutchFor = Math.max(0, this.clutchFor - hitDt);
+    this.clutchW = damp(this.clutchW, this.clutchFor > 0 && this.clutchIn <= 0 ? 1 : 0, CLUTCH_RATE, hitDt);
     this.hurtW = damp(this.hurtW, this.hurt, HurtShape.rate, dt);
     this.limpW = damp(this.limpW, this.limp, HurtShape.rate, dt);
     // Badly hurt, a hand keeps going back to the last wound.
@@ -1555,7 +1595,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     return 1 / (f * lerp(1, REEL.cadence, clamp(this.reel * 4)));
   }
 
-  private stepGait(dt: number, lod: number): void {
+  private stepGait(dt: number, lod: number, hitDt: number): void {
     const moving = this.speed > 0.25 * Math.sqrt(this.L / 1.85);
     const norm = this.speed / Math.sqrt(9.8 * this.legLength);
     const run = clamp((norm - 0.65) / 0.5) * (1 - this.weight * 0.6);
@@ -1566,21 +1606,25 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stride = this.speed * T;
     if (moving) this.phase = (this.phase + dt / T) % 1;
 
+    if (moving || this.airborne || this.action) this.catchSide = 0;
     if (this.airborne) {
       this.stepAirborne(dt);
       return;
     }
-    if (this.stepAside !== 0 && !moving) {
-      // The foot opposite the striking arm leads, which is how a body throws its weight.
-      const lead = this.feet[this.meleeFlip > 0 ? 1 : 0]!;
+    let catching: Foot | null = null;
+    if ((this.stepAside !== 0 || (this.catchSide !== 0 && hitDt > 0)) && !moving) {
+      const lead = this.feet[(this.catchSide || -this.meleeFlip) > 0 ? 0 : 1]!;
       if (lead.planted) {
-        const yaw = this.root.rotation.y;
+        if (this.catchSide) catching = lead;
+        const yaw = this.yaw;
         this.homeFoot(lead, vA);
-        vA.x += Math.sin(yaw) * this.stepAside * this.L;
-        vA.z += Math.cos(yaw) * this.stepAside * this.L;
+        const x = this.catchSide ? this.catchStep.x : 0;
+        const z = this.catchSide ? this.catchStep.y : this.stepAside;
+        vA.x += (Math.cos(yaw) * x + Math.sin(yaw) * z) * this.L;
+        vA.z += (Math.cos(yaw) * z - Math.sin(yaw) * x) * this.L;
         this.liftTo(lead, vA, 0.2 * Math.sqrt(this.L / 1.85), lod);
       }
-      this.stepAside = 0;
+      this.stepAside = this.catchSide = 0;
     }
     for (const f of this.feet) {
       const psi = (this.phase + f.phaseOffset) % 1;
@@ -1594,20 +1638,20 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.homeFoot(f, vA);
         const off = Math.hypot(vA.x - f.pos.x, vA.z - f.pos.z);
         const other = this.feet[f.side > 0 ? 1 : 0]!;
-        const yawErr = Math.abs(wrap(this.root.rotation.y - f.yaw));
+        const yawErr = Math.abs(wrap(this.yaw - f.yaw));
         const busy = this.action !== null && this.action.t < 0.8;
         if (!busy && other.planted && (off > this.L * 0.075 || yawErr > 0.5) && off >= this.homeOffset(other)) {
           this.liftTo(f, vA, 0.3 * Math.sqrt(this.L / 1.85) * (1 + this.weight * 0.6), lod);
         }
       }
       f.lastPsi = psi;
-      this.stepFoot(f, dt, T, duty);
+      this.stepFoot(f, f === catching ? hitDt : dt, T, duty);
     }
   }
 
   /** Feet leave the ground plan entirely: tucked under the body, one leading, ready to catch the landing. */
   private stepAirborne(dt: number): void {
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     for (const f of this.feet) {
       this.homeFoot(f, vA);
@@ -1685,7 +1729,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const arc = Math.pow(Math.sin(Math.PI * Math.pow(s, lerp(1, 0.7, this.runBlend))), 1.3);
     f.pos.lerpVectors(f.from, f.to, e);
     f.pos.y += arc * h;
-    f.yaw = f.fromYaw + wrap(this.root.rotation.y - f.fromYaw) * e;
+    f.yaw = f.fromYaw + wrap(this.yaw - f.fromYaw) * e;
     f.pitch = lerp(key(s, PITCH_STILL), key(s, PITCH_STRIDE), this.moveBlend);
     f.roll = 0;
     if (s >= 1) {
@@ -1704,7 +1748,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.moveBlend = damp(this.moveBlend, moving ? 1 : 0, 6, dt);
     const T = 0.62 * Math.sqrt(this.L / 1.85);
     if (moving) this.phase = (this.phase + dt / T) % 1;
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     // Lunges: the surviving foot plants, the body pole-vaults past it, the foot catches up in the air.
     const flight = this.phase > 0.55;
@@ -1762,6 +1806,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     y += lerp(-1, 1, run) * twoPhase * L * lerp(0.012, 0.02, run) * bounce * mv;
     y += this.landing.y * 0.05 * (L / 1.85);
     y -= this.buckleW * REEL.buckleDrop * L;
+    y -= this.brace.x * 0.085 * L;
     // Hurt, it stands lower. On a weak leg the hips dip while that leg carries the body, and the trunk lurches over it.
     y -= this.hurtW * HurtShape.drop * L;
     const limp = Math.abs(this.limpW);
@@ -1896,8 +1941,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       headYaw += p.turn * p.w;
       headRoll += p.tilt * p.w + shiver * 0.5;
     }
-    bend += this.posture.bend + this.hurtW * HurtShape.bend;
-    roll += this.posture.roll;
+    bend += this.posture.bend + this.hurtW * HurtShape.bend + this.brace.x;
+    roll += this.posture.roll + this.brace.z;
+    twist += this.brace.y;
+    headPitch += this.brace.x * 0.6;
     // Breathing in lifts the back (on all fours, the shoulders rise over the planted hands); the shake runs up the trunk.
     const heave = this.posture.heave;
     bend += -heave * BREATH_BEND + this.posture.shiver(2) * 0.5 + this.fourFit * this.posture.fours;
@@ -2160,7 +2207,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Height of the floor under a body-space point, in body space (0, his feet's floor, without a world to ask). */
   private floorUnder(p: THREE.Vector3): number {
     const r = this.root;
-    const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y);
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
     const wx = r.position.x + p.x * c + p.z * sn, wz = r.position.z - p.x * sn + p.z * c;
     const g = this.groundHeight(wx, r.position.y, wz) - r.position.y;
     // A step up or down under a hand is fine; a table or a drop is not a floor to lean on.
@@ -2229,7 +2276,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (this.clutchW <= 0.01 || side !== this.clutchHand || this.clutchBone < 0 || this.hidden(this.clutchBone)) return;
     // Last frame's world pose: legs are posed after arms, and a hand a frame behind a wound still reads as holding it.
     vB.copy(this.clutchAt).applyMatrix4(this.bones[this.clutchBone]!.matrixWorld);
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const dx = vB.x - this.root.position.x, dz = vB.z - this.root.position.z;
     vB.set(dx * c - dz * sn, vB.y - this.root.position.y, dx * sn + dz * c);
@@ -2342,7 +2389,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const head = this.bones[H.head];
     if (p.head <= 0.001 || !head || this.headGone) return out;
     const at = _selfHead.setFromMatrixPosition(head.matrixWorld);
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const dx = at.x - this.root.position.x, dz = at.z - this.root.position.z;
     at.set(dx * c - dz * sn + p.hx * s, at.y - this.root.position.y + p.hy * s, dx * sn + dz * c + p.hz * s);
@@ -2572,7 +2619,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private crawlHand(h: Hand, dt: number): void {
     const s = this.L / 1.85;
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const phase = (this.crawlPhase + (h.side > 0 ? 0 : 0.5)) % 1;
     const reach = (h.limb!.l1 + h.limb!.l2) * 0.86;
@@ -2604,7 +2651,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   private poseLegs(lod: number): void {
-    const yaw = this.root.rotation.y;
+    const yaw = this.yaw;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     for (const f of this.feet) {
       const limb = f.limb;

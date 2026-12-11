@@ -149,8 +149,8 @@ size 1):
   shoulder (0.36), leans away along the shot (0.16); the hips go back and to the other side and sink (0.03 to 0.04 of body
   height); the head goes most of the way with the shoulders. A round nearer the spine than 0.6 of the shoulder's width goes
   to one side and then the other, so held fire rocks a body; the pellets of one shell go the same way. A belly hit folds the
-  body over it. A trunk hit of size 1.2 or more on a body standing still also takes one catch step back (0.14 of body height,
-  not again for 0.6 s).
+  body over it. A grounded, idle enemy takes a catch step along the horizontal push for trunk hits of size 1.2 or more.
+  The step covers 0.14 of body height and has a 0.6 s cooldown. A sideways hit moves the outside foot first.
 - **Struck arm:** the upper arm thrown back and out (0.55 and 0.45 rad), the elbow folding and the wrist letting go behind it
   on a slower spring. A hand with a gun in it is thrown 0.75 of that, and the hand on its foregrip goes 0.55 of the way with
   it; on a chest hit the arm on the struck side goes 0.45 of the way with its shoulder.
@@ -164,6 +164,14 @@ why this can be large where the plain spring had to be small (it rang past rest 
 for no more than takes the spring to its limit (`trunkMax` 0.7 rad), so one very hard round cannot fold a body and a stream of
 them leans it to the limit and holds it there. Nothing moves on the frame of the hit: every part is a kick to a spring or the
 knee's ease (gore reads a jump as speed if the same burst kills).
+
+Visible characters at reduced detail update every frame for the first 120 ms of a hit. Time saved by skipping earlier
+frames advances the walk separately from the new reaction. `HitSpring` accounts for velocity already in flight when
+several pellets arrive together. The tests in `flinch.test.ts` exercise 30 through 240 Hz. Drones, skitters and hounds use
+`BodyImpact` to bank with the horizontal push and rise or dip with its vertical component.
+
+A hit on a hand moves that arm. A hit on a foot buckles that knee. For side impacts, the depth of the contact point
+determines which way the torso turns. Pass the world-space point to `flinch` when it is available.
 
 Size (`flinchSize(share, machine, force, type)`): what it was, `0.2 + 2.2 x share of health`, plus `0.005` per newton-second
 of the weapon's push, and never under a floor by that push: 0.9 under 10 N·s (the Rivet, the Autoraffica), 1.05 from 10
@@ -225,7 +233,8 @@ spine), each pulled toward where the animation has it by a spring whose strength
 
 - **Looseness and return.** A hit takes `0.6 x size` off the drive, down to a floor (an arm 0.16, a hand with a gun in it
   0.34, the head 0.18, the upper body 0.36), and it comes back over 0.3 s (a light round) to 0.6 s (a hard one), eased. A
-  further hit loosens it again from where it is; nothing restarts. While it is loose the part hangs with up to 0.4 of its
+  further hit preserves the greater loss of drive and the longer remaining recovery. The impulse waiting at each joint
+  is capped at twice the normal snap (`SwayTuning.maxSnap`). While loose the part hangs with up to 0.4 of its
   weight, lags what carries it, and its bones cannot stretch, so the elbow and wrist whip.
 - **The snap.** The struck bone's far end is kicked along the shot (1.1 m/s an arm, 1.2 the head, 0.8 the trunk, per unit of
   size; 0.7 of that on a gun hand), the joints beyond it most of that, those above it 0.55 a joint.

@@ -27,7 +27,7 @@ import type { OrganKind } from './organs';
 import { flareCut, lineCavity, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type PeelFrame, type PeelInsides } from './peelBuild';
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
-import { SliceSeamBleed, type SliceBloodGroup } from './sliceSeamBleed';
+import { buildSliceWalkMesh, SliceSeamBleed, type SliceBloodGroup, type SliceWalkMesh } from './sliceSeamBleed';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
 import { isInstantChopSlice } from '../audio/severSound';
 
@@ -352,6 +352,10 @@ class CutJob {
   ints: (THREE.BufferGeometry | null)[] | null = null;
   spills: { plan: SliceSpillPlan; plane: number }[] = [];
   segments: number[][] | null = null;
+  /** Unattached ribbons, one built per spare frame. The held slice takes ownership at impact. */
+  ribbons: (THREE.BufferGeometry | null)[] | null = null;
+  /** Final pieces only. No live blood layers or emitters until the cut is actually taken. */
+  surfaces: Map<CutSide, SliceWalkMesh | null> | null = null;
   constructor(
     readonly char: CharacterInstance,
     readonly planes: CutPlane[],
@@ -371,6 +375,8 @@ class CutJob {
   }
 
   dispose(): void {
+    for (const ribbon of this.ribbons ?? []) ribbon?.dispose();
+    this.ribbons = null;
     this.geometry?.dispose();
     this.geometry = null;
     for (const p of this.pieces) p.geometry.dispose();
@@ -2135,12 +2141,11 @@ export class SliceField {
   }
 
   /** Builds a crisp world-space cut-seam ribbon lifted slightly off the held body's skin. */
-  private makeSeamMesh(segments: readonly number[], normal: THREE.Vector3, kind: SliceFxKind): THREE.Mesh | null {
+  private seamGeometry(segments: readonly number[], normal: THREE.Vector3, width: number): THREE.BufferGeometry | null {
     const segCount = Math.floor(segments.length / 9);
     if (segCount === 0) return null;
     const pos: number[] = [];
     const nor: number[] = [];
-    const width = kind === 'vaporize' ? 0.011 : 0.009;
     const lift = 0.0042;
     ribbon(segments, 0, segCount, normal, width, lift, pos, nor);
     if (pos.length < 9) return null;
@@ -2148,6 +2153,12 @@ export class SliceField {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.computeBoundingSphere();
+    return geo;
+  }
+
+  private makeSeamMesh(segments: readonly number[], normal: THREE.Vector3, kind: SliceFxKind, prepared?: THREE.BufferGeometry): THREE.Mesh | null {
+    const geo = prepared ?? this.seamGeometry(segments, normal, kind === 'vaporize' ? 0.011 : 0.009);
+    if (!geo) return null;
     const mesh = new THREE.Mesh(geo, this.seamMaterialFor(kind));
     mesh.name = 'gore.sliceSeam';
     mesh.renderOrder = 2;
@@ -3687,6 +3698,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     while (this.jobs.length >= KatanaSlice.maxJobs) this.jobs.shift()!.dispose();
     const own = planes.slice(0, 1 + KatanaSlice.maxMore);
     const job = this.newJob(char, own, machine, opts?.reveal === true, vaporize, opts?.spray !== undefined && own.length > 1);
+    if (own.length > 1 && !machine && !vaporize) {
+      job.surfaces = new Map();
+      if (job.segments) job.ribbons = [];
+    }
     job.born = this.ctx.time.elapsed;
     this.jobs.push(job);
   }
@@ -3731,6 +3746,18 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       // Not on the frame it was made: that frame has his body's bake (`newJob`); so a precut spreads over the bake, his body's
       // cut and his insides' on three frames.
       if (!job.finished && now > job.born) this.stepJob(job);
+      else if (job.finished && !job.failed && job.surfaces && job.surfaces.size < job.pieces.length) {
+        // Use up to three spare frames after the last plane. A late precut builds any remaining pieces at impact.
+        const end = Math.min(job.pieces.length, job.surfaces.size + Math.ceil(job.pieces.length / 3));
+        for (let j = job.surfaces.size; j < end; j++) {
+          const side = job.pieces[j]!;
+          job.surfaces.set(side, acrossOf(side) >= KatanaSlice.minAcross ? buildSliceWalkMesh(side, job.planes) : null);
+        }
+      }
+      if (job.finished && !job.failed && job.ribbons && job.segments && job.ribbons.length < job.segments.length) {
+        const j = job.ribbons.length;
+        job.ribbons.push(this.seamGeometry(job.segments[j]!, job.planes[j]!.normal.clone().normalize(), 0.009));
+      }
     }
     for (let i = this.peelJobs.length - 1; i >= 0; i--) {
       const job = this.peelJobs[i]!;
@@ -4121,7 +4148,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         v.clampLength(0, KatanaSlice.maxSpeed);
       }
     } else if (held) {
-      this.holdKatana(char, job, damage, opts.spray!, parting, burn, machine);
+      this.holdKatana(char, job, damage, opts.spray!, parting, burn, machine, bleedGroup);
     } else {
       // Several: what is too small to keep goes as blood; the rest let go from the top down over `letGo`, each pushed out
       // from the middle of his trunk. He comes apart; he does not burst.
@@ -4174,15 +4201,15 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
     if (!held && (machine || damage.vaporize)) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
     if (machine) this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85 });
-    job.dispose();
     // The new pieces as made: the cap below may take older ones out of the list, which moves the new ones' places in it.
     const made2 = this.halves.slice(made);
     this.enforce();
     const kept2 = made2.filter(h => this.halves.includes(h));
     if (bleedGroup) {
-      for (const h of kept2) this.seamBleed.attachHalf(bleedGroup, h);
+      for (const h of kept2) this.seamBleed.attachHalf(bleedGroup, h, -1, job.surfaces?.get(h.side));
       this.seamBleed.releaseIfEmpty(bleedGroup);
     }
+    job.dispose();
     return kept2;
   }
 
@@ -4194,10 +4221,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    */
   private holdKatana(
     char: CharacterInstance, job: CutJob, damage: DamageInfo, spray: NonNullable<NonNullable<DamageInfo['sliceOpts']>['spray']>,
-    parting: Parting, burn: number, machine: boolean,
+    parting: Parting, burn: number, machine: boolean, bleedGroup: SliceBloodGroup | null,
   ): void {
     const now = this.ctx.time.elapsed;
-    const skin = char.skinMaterial;
+    const skin = bleedGroup?.sliceSkin ?? char.skinMaterial;
     const room = this.makeRoom(Math.min(KatanaSlice.maxPieces, job.pieces.length));
     const ints = job.ints;
     const pinned: Parting = { ...parting, pin: true };
@@ -4245,24 +4272,27 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       char.organsGone ?? 0, now + hold, now + hold - lead,
     );
     held.closed = true;
+    held.bleedGroup = bleedGroup;
     held.stumps = 4;
     held.sprayStep = Math.max(0, spray.step ?? 0);
     for (const h of pieces) held.halves.push(h);
 
     // Every line: the planes cut (their lines as he stood, `job.segments`) and the lines only drawn (from the pieces).
     const lines: HeldCutRecord[] = [];
-    const add = (point: THREE.Vector3, normal: THREE.Vector3, segments: number[], lineOnly: boolean): void => {
+    const add = (point: THREE.Vector3, normal: THREE.Vector3, segments: number[], lineOnly: boolean, plane = -1): void => {
       if (segments.length < 9) return;
+      const prepared = plane >= 0 && fxKind !== 'vaporize' ? job.ribbons?.[plane] : null;
+      if (prepared) job.ribbons![plane] = null;
       const n = normal.clone().normalize();
       const slide = computeSlideDir(n, damage.dir, new THREE.Vector3());
       const dir = damage.dir.clone().addScaledVector(n, -damage.dir.dot(n));
       if (dir.lengthSq() < 1e-4) dir.copy(slide); else dir.normalize();
       lines.push({
-        point: point.clone(), normal: n, dir, slide, segments, seamMesh: this.makeSeamMesh(segments, n, fxKind),
+        point: point.clone(), normal: n, dir, slide, segments, seamMesh: this.makeSeamMesh(segments, n, fxKind, prepared ?? undefined),
         region: classifySliceRegion(char, point, n), lineOnly,
       });
     };
-    job.planes.forEach((p, i) => add(p.point, p.normal, job.segments?.[i] ?? [], false));
+    job.planes.forEach((p, i) => add(p.point, p.normal, job.segments?.[i] ?? [], false, i));
     for (const l of spray.lines ?? []) {
       const n = l.normal.clone().normalize();
       const segs: number[] = [];

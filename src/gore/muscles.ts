@@ -116,7 +116,7 @@ export interface KnockdownOptions {
    * the arms up. Given to the animator before gore takes the body, the flinch's first step is read as body speed
    * (`measureAnimVelocity`) and throws a hard stagger off its feet; given after, it reaches the body through its joints.
    */
-  react?: { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number };
+  react?: { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number; delay?: number };
 }
 
 /** What the owner of a knocked-down character reads each frame. */
@@ -746,60 +746,36 @@ export class CollapseDrive {
     this.root.quaternion.copy(this.heldQ);
   }
 
-  /** A flinch reads the character's yaw, and while the ragdoll has the root that is gone. */
-  flinch(bone: number, dir: THREE.Vector3, magnitude: number): void {
-    const root = this.root;
-    _keepAt.copy(root.position);
-    _keepQ.copy(root.quaternion);
-    root.position.copy(this.ghost);
-    root.quaternion.copy(this.facing);
-    root.updateMatrixWorld(true);
-    this.anim.flinch(bone, dir, magnitude);
-    root.position.copy(_keepAt);
-    root.quaternion.copy(_keepQ);
-    root.updateMatrixWorld(true);
+  /** Only the root heading and position are read by a hit. Leave the visible skeleton intact. */
+  flinch(bone: number, dir: THREE.Vector3, magnitude: number, point?: THREE.Vector3): void {
+    this.present();
+    try {
+      this.anim.flinch(bone, dir, magnitude, point);
+    } finally {
+      this.unpresent();
+    }
   }
 
-  /**
-   * The hit's reaction (`KnockdownOptions.react`), on the animation this body follows. The animator reads the root and the
-   * bones' world places, and while the ragdoll has them the root is elsewhere: it is put where the animation stands for the
-   * call, and back after. Nothing here moves a bone on this frame (the flinch is kicks to springs, the hand eases in), so
-   * it arrives through the joint drives over the next frames, never as speed.
-   */
   react(r: NonNullable<KnockdownOptions['react']>): void {
-    const root = this.root;
-    const bones = this.bones;
-    const hips = bones[0]!;
-    const n = this.local.length;
-    while (_keepBones.length < n) _keepBones.push(new THREE.Quaternion());
-    _keepAt.copy(root.position);
-    _keepQ.copy(root.quaternion);
-    _keepHips.copy(hips.position);
-    for (let i = 0; i < n; i++) {
-      _keepBones[i]!.copy(bones[i]!.quaternion);
-      bones[i]!.quaternion.copy(this.local[i]!);
-    }
-    root.position.copy(this.ghost);
-    root.quaternion.copy(this.facing);
-    hips.position.copy(this.hipsLocal);
-    root.updateMatrixWorld(true);
-    // On its muscles and led, the round is on the real body: the animation takes none of the flinch (stage 4b).
-    const flinch = Math.min(r.flinch, StandTuning.flinchMost) * (this.stand?.led ? StandTuning.animFlinch : 1);
-    if (flinch > 0) this.anim.flinch(r.bone, r.dir, flinch, r.point);
+    // Locate the wound on the bone the ray actually struck, before presenting the animation's root. The limb can
+    // be well away from its target. No need to swap the entire skeleton and update both matrix trees for every pellet.
     if (r.guard > 0) this.anim.guard?.(r.guard);
-    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold);
-    root.position.copy(_keepAt);
-    root.quaternion.copy(_keepQ);
-    hips.position.copy(_keepHips);
-    for (let i = 0; i < n; i++) bones[i]!.quaternion.copy(_keepBones[i]!);
-    root.updateMatrixWorld(true);
+    else if (r.hold > 0) this.anim.holdWound?.(r.bone, r.point, r.hold, r.delay);
+    const size = Math.min(r.flinch, StandTuning.flinchMost);
+    if (size <= 0) return;
+    const flinch = this.stand?.led ? size * StandTuning.animFlinch : size;
+    if (flinch > 0) {
+      this.flinch(r.bone, r.dir, flinch, r.point);
+    } else if (this.anim.braceImpact) {
+      this.present();
+      try {
+        this.anim.braceImpact(r.bone, r.dir, size, r.point);
+      } finally {
+        this.unpresent();
+      }
+    }
   }
 }
-
-const _keepAt = new THREE.Vector3();
-const _keepQ = new THREE.Quaternion();
-const _keepHips = new THREE.Vector3();
-const _keepBones: THREE.Quaternion[] = [];
 
 const _rel = new THREE.Vector3();
 const _axis = new THREE.Vector3();
@@ -2378,6 +2354,8 @@ export class MuscleState {
   slacken(bone: number, amount: number): void {
     if (!(amount > 0) || this.rag.parts.length < 2) return;
     let part: RagPart | null = this.rag.partFor(bone);
+    // A belly hit belongs to the pelvis, which has no parent joint. Yield at the waist above it.
+    if (!part.parent && this.rag.source.rig.bones[bone]?.region === 'abdomen') part = this.firstJoint();
     for (let k = 0; k < 2 && part?.parent; k++, part = part.parent) {
       const m = part.muscle!;
       if (m.role !== 'leg') m.slack = Math.max(m.slack, clamp(amount * (k === 0 ? 1 : 0.5)));

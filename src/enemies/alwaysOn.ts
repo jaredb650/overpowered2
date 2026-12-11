@@ -146,7 +146,7 @@ export class AlwaysOn {
       const held = this.held.has(e);
       if (!this.fit(e, held)) continue;
       const view = host.view(e);
-      if (view.inView) this.seenAt.set(e, now);
+      if (held && view.inView) this.seenAt.set(e, now);
       const ok = held
         ? view.dist <= t.keepRange && view.lod < 2 && (view.inView || now - (this.seenAt.get(e) ?? now) <= t.outOfView)
         : view.inView && view.lod === 0 && view.dist <= t.range;

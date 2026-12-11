@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import type { AnimAction, CharacterAnimation, LocomotionInput } from '../../../core/contracts';
 import { HoundBone as H, houndRig } from '../../../characters/rig';
-import { Spring3 } from '../../../characters/animation/springs';
+import { BodyImpact, rootYaw } from '../../../characters/animation/impact';
 
 export type HoundGait = 'idle' | 'walk' | 'lope' | 'gallop';
 
@@ -230,7 +230,7 @@ export class HoundAnimator implements CharacterAnimation {
   private readonly restPelvisZ: number;
   private readonly lastRootPos = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
-  private readonly flinchSpring = new Spring3(135, 13);
+  private readonly impact = new BodyImpact(0.27);
   private readonly markListeners = new Set<(mark: string, action: HoundAction) => void>();
 
   private initialized = false;
@@ -309,13 +309,8 @@ export class HoundAnimator implements CharacterAnimation {
     return action === undefined ? this.activeAction !== null : this.activeAction === action;
   }
 
-  flinch(_bone: number, worldDir: THREE.Vector3, magnitude: number): void {
-    const yaw = this.root.rotation.y;
-    const c = Math.cos(yaw);
-    const s = Math.sin(yaw);
-    const localX = worldDir.x * c - worldDir.z * s;
-    const localZ = worldDir.x * s + worldDir.z * c;
-    this.flinchSpring.kick(localZ * magnitude * 5.5, 0, -localX * magnitude * 5.5);
+  flinch(_bone: number, dir: THREE.Vector3, magnitude: number): void {
+    this.impact.apply(this.root, dir, magnitude);
   }
 
   reset(): void {
@@ -333,7 +328,7 @@ export class HoundAnimator implements CharacterAnimation {
     this.acc = 0;
     this.tickCount = 0;
     this.prevPlanted = [true, true, true, true];
-    this.flinchSpring.clear();
+    this.impact.clear();
     this.stopAction();
     this.bones[H.pelvis]!.position.y = this.restPelvisY;
     this.bones[H.pelvis]!.position.z = this.restPelvisZ;
@@ -372,12 +367,12 @@ export class HoundAnimator implements CharacterAnimation {
     if (dt <= 0) return;
     this.acc += dt;
     const every = lod <= 0 ? 1 : lod === 1 ? 2 : 4;
-    if (++this.tickCount % every !== 0) return;
+    if (++this.tickCount % every !== 0 && !(lod < 3 && this.impact.urgent)) return;
     const step = this.acc;
     this.acc = 0;
     this.time += step;
 
-    const yaw = this.root.rotation.y;
+    const yaw = rootYaw(this.root);
     if (!this.initialized) {
       this.initialized = true;
       this.lastRootPos.copy(this.root.position);
@@ -401,7 +396,7 @@ export class HoundAnimator implements CharacterAnimation {
     this.lastRootPos.copy(this.root.position);
     this.yawRate = damp(this.yawRate, wrapAngle(yaw - this.lastYaw) / step, 12, step);
     this.lastYaw = yaw;
-    this.flinchSpring.step(step);
+    this.impact.advance(dt, step);
 
     // Advance active action and fire crossed timing marks.
     if (this.activeAction !== null) {
@@ -485,7 +480,7 @@ export class HoundAnimator implements CharacterAnimation {
         [wBL.planted, this.isHidden(H.thighBL), 0.13, -0.57],
         [wBR.planted, this.isHidden(H.thighBR), -0.13, -0.57],
       ];
-      const yaw = this.root.rotation.y;
+      const yaw = rootYaw(this.root);
       const c = Math.cos(yaw);
       const s = Math.sin(yaw);
       for (let i = 0; i < 4; i++) {
@@ -523,7 +518,7 @@ export class HoundAnimator implements CharacterAnimation {
       (mode === 'chest_push' ? 0.4 : 1);
 
     const pelvis = this.bones[H.pelvis]!;
-    pelvis.position.y = this.restPelvisY + modeDropY + bob + breath;
+    pelvis.position.y = this.restPelvisY + modeDropY + bob + breath + this.impact.y * 0.1;
     pelvis.position.z =
       this.restPelvisZ + (mode === 'chest_push' ? Math.sin(this.cyclePhase * TAU) * 0.05 * moveAmp : 0);
 
@@ -531,12 +526,12 @@ export class HoundAnimator implements CharacterAnimation {
     const pelvisPitch =
       modePitch +
       w.gallop * -gallopWave * 0.16 +
-      this.flinchSpring.x * 0.18;
-    setEulerQ(pelvis, pelvisPitch, 0, modeRoll + turnRoll + this.flinchSpring.z * 0.2);
+      this.impact.x * 0.18;
+    setEulerQ(pelvis, pelvisPitch, 0, modeRoll + turnRoll + this.impact.z * 0.2);
 
     // Spine & chest: antiphase flexion at gallop + subtle lateral turn.
     const spineYaw = clamp(this.yawRate * 0.1, -0.25, 0.25) + Math.sin(this.cyclePhase * TAU) * 0.06 * w.walk;
-    setEulerQ(this.bones[H.spine]!, spineFlex + this.flinchSpring.x * 0.12, spineYaw, 0);
+    setEulerQ(this.bones[H.spine]!, spineFlex + this.impact.x * 0.12, spineYaw, 0);
     setEulerQ(
       this.bones[H.chest]!,
       chestFlex + (mode === 'chest_push' ? -0.22 : 0) + breath * 1.4,

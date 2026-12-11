@@ -153,14 +153,16 @@ declare module '../../core/contracts' {
   interface CharacterAnimation {
     /**
      * Knocked off balance. The feet take quick steps to catch the body, the arms go out, and a leg hit buckles the knee.
-     * `strength` is 0..1. The root is the caller's to move: the feet follow it.
+     * `strength` is 0..1. The feet follow the caller's root. Scripted arms keep their keyed pose through the step.
      */
-    stumble?(worldDir: THREE.Vector3, strength: number, bone: number): void;
+    stumble?(worldDir: THREE.Vector3, strength: number, bone: number, arms?: 'free' | 'scripted'): void;
     /**
      * A weak leg (1 left, -1 right) gives at the knee by `amount`, 0..1, as a shot one does: the hips drop and roll toward it with
      * the foot kept planted. Call it each frame it should hold; it eases in, and once no longer called it fades as a buckle does.
      */
     buckleLeg?(side: number, amount: number): void;
+    /** Change the stance after physics has already taken the impulse on the struck limb. */
+    braceImpact?(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3): void;
     /**
      * A hand goes to a wound and stays until `seconds` run out. This is the hold that section 14.6 of the design asks for.
      * With `delay`, it starts that many seconds on (a flinch first, then the hand), unless a hand is already on a wound.

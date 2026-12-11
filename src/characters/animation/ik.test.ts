@@ -1,9 +1,35 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { humanoidRig, HumanoidBone as H } from '../rig';
-import { Limb } from './ik';
+import { basisQuat, Limb } from './ik';
 
 describe('hand IK', () => {
+  it('keeps bone lengths when a wrist folds onto the shoulder or lines up with the elbow pole', () => {
+    const a = new THREE.Bone(), b = new THREE.Bone(), c = new THREE.Bone();
+    a.add(b); b.add(c);
+    a.position.set(0.1, 1.4, 0.2);
+    b.position.y = -0.32;
+    c.position.y = -0.28;
+    const pole = new THREE.Vector3(0, 0, 1);
+    const limb = new Limb(a, b, c, pole);
+    for (const distance of [0, 1e-8, 0.3, -0.3, 0.9]) {
+      limb.solve(a.position, new THREE.Quaternion(), a.position.clone().addScaledVector(pole, distance), pole);
+      expect(limb.joint.distanceTo(a.position)).toBeCloseTo(limb.l1, 9);
+      expect(limb.end.distanceTo(limb.joint)).toBeCloseTo(limb.l2, 9);
+      expect(b.getWorldPosition(new THREE.Vector3()).distanceTo(limb.joint)).toBeLessThan(1e-8);
+      expect(c.getWorldPosition(new THREE.Vector3()).distanceTo(limb.end)).toBeLessThan(1e-8);
+      for (const q of [a.quaternion, b.quaternion, limb.lowerQ]) expect(q.length()).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('builds a unit rotation when the axis and hint coincide or vanish', () => {
+    for (const axis of [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3()]) {
+      const q = basisQuat(new THREE.Quaternion(), axis, axis);
+      expect(q.length()).toBeCloseTo(1, 9);
+      if (axis.lengthSq()) expect(new THREE.Vector3(0, 1, 0).applyQuaternion(q).distanceTo(axis)).toBeLessThan(1e-8);
+    }
+  });
+
   it.each([1, -1])('puts roll in the forearm without moving the %s hand or its grip', side => {
     const rig = humanoidRig('hands');
     const root = new THREE.Group();

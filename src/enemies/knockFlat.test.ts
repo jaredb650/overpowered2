@@ -24,11 +24,11 @@ function character(id: EnemyId): CharacterInstance {
 }
 
 function world() {
-  const calls: { velocity: THREE.Vector3; lie: number | undefined; rise: number | undefined; impulses: boolean }[] = [];
+  const calls: { velocity?: THREE.Vector3; lie?: number; rise?: number; impulse?: THREE.Vector3 }[] = [];
   const gore = {
     wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null), downed: vi.fn(() => null),
     knockdown: vi.fn((_c: CharacterInstance, o: RagdollOptions & { lie?: number; rise?: number }) => {
-      calls.push({ velocity: o.velocity!.clone(), lie: o.lie, rise: o.rise, impulses: !!o.impulses });
+      calls.push({ velocity: o.velocity?.clone(), lie: o.lie, rise: o.rise, impulse: o.impulses?.[0]?.impulse.clone() });
       return true;
     }),
     handedBack: vi.fn(() => null), rouse: vi.fn(), ragdoll: vi.fn(), collapse: vi.fn(), owns: () => false,
@@ -55,9 +55,9 @@ describe('EnemyManager.knockdown', () => {
     expect(e.downed).toBe(true);
     expect(calls).toHaveLength(1);
     const c = calls[0]!;
-    expect(c.velocity.z).toBeLessThan(-8);
-    expect(Math.abs(c.velocity.x)).toBeLessThan(0.01);
-    expect(c.velocity.y).toBeGreaterThan(1);
+    expect(c.velocity!.z).toBeLessThan(-8);
+    expect(Math.abs(c.velocity!.x)).toBeLessThan(0.01);
+    expect(c.velocity!.y).toBeGreaterThan(1);
     expect(c.lie!).toBeGreaterThan(0);
     expect(c.rise!).toBeGreaterThan(0);
   });
@@ -68,7 +68,9 @@ describe('EnemyManager.knockdown', () => {
     manager.knockdown(e, new THREE.Vector3(0, 0, -1), 18);
     expect(manager.knockdown(e, new THREE.Vector3(0, 0, -1), 18)).toBe(true);
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.impulses).toBe(true);
+    expect(calls[1]!.velocity).toBeUndefined();
+    expect(calls[1]!.impulse!.z).toBeLessThan(0);
+    expect(calls[1]!.impulse!.y).toBeGreaterThan(0);
   });
 
   it('does not knock a machine, a dead man, or a guest\'s copy', () => {

@@ -250,6 +250,91 @@ describe('one dial', () => {
   });
 });
 
+describe('impacts on the nearest bodies', () => {
+  it('spends the balance cost once per hit, independent of how many bones took the impulse', () => {
+    gore.clear();
+    const o = spawn(-10, -20);
+    expect(take(o)).toBe(true);
+    const stand = ragOf(o.c).muscle!.collapse!.stand!;
+    const before = stand.budget;
+    const impulses = [B.chest, B.foreArmL, B.foreArmR].map(bone => ({ bone, point: at(o.c, bone), impulse: v(0, 0, -1) }));
+    gore.knockdown(o.c, { impulses, cost: 0.1 });
+    expect(stand.budget).toBeCloseTo(before - StandTuning.hitCost * 0.1, 6);
+    gore.knockdown(o.c, { cost: 0.05 });
+    expect(stand.budget).toBeCloseTo(before - StandTuning.hitCost * 0.15, 6);
+    gore.clear();
+  });
+
+  function advance(o: Owner) {
+    ctx.time.tick(1 / 60);
+    step(o, ctx.time.dt, false);
+    gore.prePhysics(ctx.time.dt);
+    physics.step(ctx.time.dt);
+    gore.update();
+    o.c.root.updateMatrixWorld(true);
+  }
+
+  function hit(o: Owner, bone: number, offset = 0, hold = 0) {
+    const dir = v(0, 0, -1);
+    const point = at(o.c, bone).add(v(offset, 0, 0.08));
+    gore.knockdown(o.c, {
+      impulses: [{ bone, point, impulse: dir.clone().multiplyScalar(14) }], cost: 0.06,
+      react: { bone, dir, point, flinch: 1.05, hold, guard: 0 },
+    });
+  }
+
+  it('accepts a follow-up before the first physics step and anchors the hand to the visible bone', () => {
+    gore.clear();
+    const o = spawn(-10, -20);
+    expect(take(o)).toBe(true);
+    const anim = o.c.anim as HumanoidAnimator;
+    const original = anim.holdWound.bind(anim);
+    const anchors: THREE.Vector3[] = [];
+    anim.holdWound = (bone, point, seconds, delay) => {
+      anchors.push(o.c.bones[bone]!.worldToLocal(point.clone()));
+      original(bone, point, seconds, delay);
+    };
+    hit(o, B.chest, 0.12, 1);
+    expect(anchors).toHaveLength(1);
+    for (let i = 0; i < 5; i++) advance(o);
+    const arm = o.c.bones[B.foreArmL]!;
+    const local = arm.worldToLocal(at(o.c, B.foreArmL).add(v(0, 0, 0.08)));
+    const before = pose(o.c);
+    hit(o, B.foreArmL, 0, 1);
+    expect(anchors[1]!.distanceTo(local)).toBeLessThan(1e-5);
+    expect(pose(o.c)).toEqual(before);
+    gore.clear();
+  });
+
+  it('gives at the struck knee, folds over a belly hit and recovers without a second knockdown', () => {
+    for (const bone of [B.footL, B.shinR, B.spine]) {
+      gore.clear();
+      const o = spawn(-10, -20);
+      expect(take(o)).toBe(true);
+      for (let i = 0; i < 30; i++) advance(o);
+      const hips = at(o.c, B.hips), head = at(o.c, B.head);
+      hit(o, bone);
+      let dip = 0, lean = 0, fold = 0;
+      for (let i = 0; i < 24; i++) {
+        advance(o);
+        dip = Math.max(dip, hips.y - at(o.c, B.hips).y);
+        lean = Math.max(lean, (at(o.c, B.head).x - head.x) * (bone === B.footL ? 1 : -1));
+        fold = Math.max(fold, at(o.c, B.head).z - head.z);
+      }
+      log('impact', bone, { dip, lean, fold });
+      if (bone === B.spine) expect(fold).toBeGreaterThan(0.045);
+      else {
+        expect(dip).toBeGreaterThan(0.025);
+        expect(lean).toBeGreaterThan(0.04);
+      }
+      for (let i = 0; i < 96; i++) advance(o);
+      expect(gore.downed(o.c)?.led).toBe(true);
+      expect(at(o.c, B.hips).distanceTo(hips)).toBeLessThan(0.025);
+    }
+    gore.clear();
+  });
+});
+
 describe('feet on the real floor', () => {
   it('walking up a 0.2 m step it keeps its feet and its muscles, and each foot stands on the step', () => {
     gore.clear();

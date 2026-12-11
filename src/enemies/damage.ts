@@ -8,7 +8,7 @@
  * whether this hit is the end of him. Bodies without it never reach that line, which is what keeps the swarm as it was.
  */
 import * as THREE from 'three';
-import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
+import { DroneBone, HumanoidBone as B, isArmRegion, isLegRegion, type GoreRegion } from '../characters/rig';
 import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
@@ -658,12 +658,13 @@ function seedUnit(seed: number, salt: number): number {
 }
 
 /** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
-function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number): React {
+function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number, delay = 0): React {
   _react.bone = bone;
   _react.dir.copy(dir);
   _react.point.copy(point);
   _react.flinch = flinch;
   _react.hold = hold;
+  _react.delay = delay;
   _react.guard = guard;
   return _react;
 }
@@ -2973,8 +2974,8 @@ export class DamageModel {
     if (seen.lod !== 0 || !seen.inView || seen.dist > SWAY.range) return;
     if (this.swayCount >= SWAY.max && !this.swaying.includes(e)) return;
     if (!this.swaying.includes(e)) this.swaying.push(e);
-    const arm = region.startsWith('arm') || region.startsWith('forearm') || region.startsWith('hand');
-    const leg = region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
+    const arm = isArmRegion(region);
+    const leg = isLegRegion(region);
     if (arm) anim.sway(region.endsWith('L') ? 'armL' : 'armR', d.dir, size, bone);
     else if (region === 'head') anim.sway('head', d.dir, size, bone);
     else anim.sway('trunk', d.dir, leg ? size * SWAY.legShare : size, leg ? B.spine : bone);
@@ -3066,7 +3067,7 @@ export class DamageModel {
       }
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = clamp(amount / e.maxHealth) * (slash ? SLASH_STAND_COST : 1);
-      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d.dir, d.point, flinch, hold, guard));
+      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d.dir, d.point, flinch, hold, guard, CLUTCH.delay));
       if (!armoured) this.cryOut(e);
       return;
     }
@@ -3196,9 +3197,9 @@ export class DamageModel {
         fallLead = rand(FALL_LEAD_MIN, FALL_LEAD_MAX);
         _fall.copy(stumbleDir).setY(0);
         if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
-        took = this.knockDown(e, _fall.normalize(), r.strength, bone, profile, false, knockAs(null, undefined, false, d.point, fallLead + STUMBLE_EXTRA, undefined, undefined, entryForce));
+        took = this.knockDown(e, _fall.normalize(), r.strength, bone, profile, false, knockAs(null, undefined, false, d.point, fallLead + STUMBLE_EXTRA, undefined, undefined, entryForce), d.dir);
       } else {
-        took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce);
+        took = this.standFrom(e, d.dir, r.strength, bone, profile, d.point, standForce);
       }
       if (took) {
         e.shock *= SHOCK_AFTER_STAGGER;
@@ -3267,12 +3268,16 @@ export class DamageModel {
     const most = DevFlags.balancer ? STAND_MAX_SPEED_BALANCER : DevFlags.physAi ? STAND_MAX_SPEED_LED : STAND_MAX_SPEED;
     if (Math.hypot(e.velocity.x + e.reel.x + e.push.x, e.velocity.z + e.reel.z + e.push.z) > most) return false;
     _fall.copy(dir).setY(0);
-    if (_fall.lengthSq() < 1e-6) return false;
+    // A vertical hit has no horizontal heading. Use the body heading for balance only.
+    if (_fall.lengthSq() < 1e-6) {
+      if (!force || Math.abs(dir.y) < 1e-4) return false;
+      _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+    }
     const how = knockAs(null, undefined, false, point, StandTuning.maxSeconds, standBudget(strength), undefined, force);
     how.react = react;
     // Its AI goes on running while gore has it on its feet (stage 4a). The balancer has no animation for it to lead.
     how.led = DevFlags.physAi && !DevFlags.balancer;
-    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how);
+    return this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how, react?.dir ?? dir);
   }
 
   /**
@@ -3287,7 +3292,7 @@ export class DamageModel {
       if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
       const how = knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force);
       how.react = react;
-      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how)) return true;
+      if (this.knockDown(e, _fall.normalize(), strength, bone, profile, false, how, react?.dir)) return true;
     }
     e.fallIn = lead;
     e.fallStrength = strength;
@@ -3803,8 +3808,9 @@ export class DamageModel {
   private reconcileGore(e: Enemy): void {
     if (!e.downed && !e.physical) return;
     const live = this.w.ctx.gore.downed(e.char);
-    if (e.downed && !live && this.w.ctx.gore.handedBack?.(e.char)) {
-      e.downed = false;
+    if (e.downed && !live) {
+      const back = this.w.ctx.gore.handedBack?.(e.char);
+      if (back) this.m.resumeFromGore(e, back);
     }
     if (e.physical && (!live || !live.led)) {
       if (live) this.offFeet(e);
@@ -3816,7 +3822,7 @@ export class DamageModel {
   }
 
   /** False if gore has no room for another body on the floor. */
-  private knockDown(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, thrown: boolean, how?: Knock): boolean {
+  private knockDown(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, thrown: boolean, how?: Knock, impulseDir = dir): boolean {
     const { ctx } = this.w;
     const m = this.m;
     const o = m.knockOptions;
@@ -3863,7 +3869,8 @@ export class DamageModel {
       const imp = m.knockImpulses[0]!;
       imp.bone = bone;
       imp.point.copy(wound.point);
-      imp.impulse.copy(dir).multiplyScalar(how.force);
+      // A runner trips along their stride. The hit still lands from its own direction, including elevation.
+      imp.impulse.copy(impulseDir).multiplyScalar(how.force);
       if (how.torque) imp.impulse.y += how.force * 0.28;
       imp.torque = how.torque;
       o.impulses = m.knockImpulses;
@@ -3930,7 +3937,7 @@ export class DamageModel {
     e.downed = true;
     e.airborne = true;
     e.ballistic = false;
-    e.fallIn = e.stagger = e.shieldBroken = 0;
+    e.rising = e.fallIn = e.stagger = e.shieldBroken = 0;
     e.verticalSpeed = e.flightLeft = 0;
     e.reel.set(0, 0, 0);
     e.push.set(0, 0, 0);
@@ -3988,12 +3995,7 @@ export class DamageModel {
 
   /** It keeps taking hits on the floor, and every one lands on the body as it lies. */
   private hitWhileDown(e: Enemy, d: DamageInfo, bone: number, force: number, cost: number, dir?: THREE.Vector3): void {
-    const down = this.w.ctx.gore.downed(e.char);
-    if (!down && this.w.ctx.gore.handedBack?.(e.char)) {
-      e.downed = false;
-      e.physical = false;
-      return;
-    }
+    // Both callers have reconciled the physics handoff before choosing this path.
     const m = this.m;
     const o = m.knockOptions;
     o.velocity = undefined;

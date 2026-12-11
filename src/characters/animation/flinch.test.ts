@@ -24,7 +24,8 @@ function body(id: string) {
     return bone;
   });
   rig.bones.forEach((b, i) => (b.parent >= 0 ? bones[b.parent]! : root).add(bones[i]!));
-  const anim = new HumanoidAnimator(bones, rig, def, root, new Set<GoreRegion>(), () => false);
+  const severed = new Set<GoreRegion>();
+  const anim = new HumanoidAnimator(bones, rig, def, root, severed, bone => severed.has(rig.bones[bone]!.region));
   const step = (frames: number) => {
     for (let i = 0; i < frames; i++) {
       anim.setLocomotion({ speed: 0, moveX: 0, moveZ: 1, aimYaw: 0, aimPitch: 0, grounded: true });
@@ -33,7 +34,7 @@ function body(id: string) {
     root.updateMatrixWorld(true);
   };
   step(90);
-  return { rig, root, bones, anim, step };
+  return { rig, root, bones, anim, step, severed };
 }
 
 type Body = ReturnType<typeof body>;
@@ -60,6 +61,23 @@ afterEach(() => {
 });
 
 describe('the spring a hit rides on', () => {
+  it('bounds simultaneous hits and stays consistent across frame rates', () => {
+    for (const fps of [30, 60, 90, 144, 240]) {
+      const s = new HitSpring(17, 8.5, 0.65);
+      for (let i = 0; i < 24; i++) s.hit(0.22, -0.33, 0, 0.7);
+      let peak = 0;
+      for (let i = 0; i < fps * 2; i++) {
+        s.step(1 / fps);
+        peak = Math.max(peak, s.x);
+        expect(s.y).toBeCloseTo(-s.x, 5);
+        expect(s.x).toBeGreaterThanOrEqual(0);
+      }
+      expect(peak).toBeGreaterThan(0.66);
+      expect(peak).toBeLessThanOrEqual(0.7);
+      expect(s.x).toBeLessThan(0.01);
+    }
+  });
+
   it('reaches the peak it was asked for within five frames and never crosses rest on the way back', () => {
     for (const [out, back, ratio] of [[17, 8.5, 0.65], [20, 10, 0.6], [15, 7, 0.55], [10, 5.5, 0.6], [14, 7, 0.7]] as const) {
       const s = new HitSpring(out, back, ratio);
@@ -100,7 +118,116 @@ describe('the spring a hit rides on', () => {
   });
 });
 
+describe('recovery after physics hands the pose back', () => {
+  for (const kind of ['prone', 'supine'] as const) {
+    it(`spends hidden time only once on a ${kind} rise, including a follow-up hit's catch-up`, () => {
+      const visible = body('trooper'), hidden = body('trooper');
+      hidden.anim.update(0.2, 3);
+      for (const b of [visible, hidden]) {
+        b.anim.poseGetUpAt(kind, 0, new THREE.Vector3(), 1);
+        b.anim.getUp(kind, 1, 0); // Isolate clip timing from each body’s randomized shake.
+        b.step(1);
+      }
+      const compare = () => {
+        expect(worldP(hidden, H.hips).distanceTo(worldP(visible, H.hips))).toBeLessThan(0.001);
+        expect(worldQ(hidden, H.chest).angleTo(worldQ(visible, H.chest))).toBeLessThan(0.001);
+      };
+      compare();
+      for (let i = 0; i < 18; i++) hidden.anim.update(DT, 3);
+      visible.step(18);
+      hidden.anim.catchUp();
+      compare();
+      for (let i = 0; i < 8; i++) hidden.anim.update(DT, 3);
+      hidden.step(1);
+      visible.step(9);
+      compare();
+    });
+  }
+});
+
 describe('a hit on a body that stays on its feet', () => {
+  it('does not spend skipped frames on a new buckle or catch step during a ragdoll handoff', () => {
+    for (const bone of [H.chest, H.footL]) {
+      const b = body('trooper');
+      b.anim.update(0.2, 3);
+      const hips = worldP(b, H.hips), foot = worldP(b, H.footL);
+      b.anim.flinch(bone, FRONT, 1.6, shoulder(b, 1));
+      b.anim.catchUp();
+      expect(worldP(b, H.hips).distanceTo(hips)).toBeLessThan(0.01);
+      expect(worldP(b, H.footL).distanceTo(foot)).toBeLessThan(0.01);
+      b.step(5);
+      expect(worldP(b, H.hips).distanceTo(hips)).toBeGreaterThan(0.025);
+    }
+  });
+
+  it('cancels the reload pose when the grip hand alone is lost', () => {
+    const b = body('trooper');
+    b.anim.setGrip({ socketPos: new THREE.Vector3(), socketRot: new THREE.Quaternion(), foregrip: null });
+    b.anim.setCarry({ reload: { kind: 'mag', at: [0, 0, 0] } });
+    expect(b.anim.reload(1)).toBe(true);
+    b.severed.add('handR');
+    b.step(1);
+    expect(b.anim.reloading).toBe(false);
+    expect(b.anim.reload(1)).toBe(false);
+  });
+
+  it('poses a fresh hit immediately at either reduced detail level, even on a skipped frame', () => {
+    for (const lod of [1, 2]) {
+      for (let offset = 0; offset < 4; offset++) {
+        const b = body('trooper');
+        b.step(offset);
+        const rest = worldQ(b, H.chest);
+        b.anim.flinch(H.chest, FRONT, 1, shoulder(b, 1));
+        b.anim.update(DT, lod);
+        expect(worldQ(b, H.chest).angleTo(rest)).toBeGreaterThan(0.09);
+      }
+    }
+  });
+
+  it('reads a rear-facing body correctly after physics writes the root quaternion', () => {
+    const b = body('trooper');
+    b.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    b.anim.resetFeet();
+    b.step(60);
+    const start = worldP(b, H.hips);
+    b.anim.flinch(H.chest, new THREE.Vector3(0, 0, 1), 1, shoulder(b, -1));
+    b.step(4);
+    expect(worldP(b, H.hips).z - start.z).toBeGreaterThan(0.025);
+    expect(worldP(b, H.footL).x).toBeLessThan(worldP(b, H.footR).x);
+  });
+
+  it('shifts away from broadside hits and catches with the outside foot', () => {
+    for (const side of [1, -1]) {
+      const b = body('trooper');
+      const foot = side > 0 ? H.footL : H.footR;
+      const start = worldP(b, foot), head = worldP(b, H.head);
+      b.anim.flinch(H.chest, new THREE.Vector3(side, 0, 0), 1.6, shoulder(b, side > 0 ? -1 : 1));
+      b.step(5);
+      expect((worldP(b, H.head).x - head.x) * side).toBeGreaterThan(0.12);
+      b.step(7);
+      expect((worldP(b, foot).x - start.x) * side).toBeGreaterThan(0.12);
+      expect(Math.abs(worldP(b, foot).z - start.z)).toBeLessThan(0.06);
+    }
+  });
+
+  it('treats a hand as part of its arm, and a boot as part of its leg', () => {
+    for (const side of [1, -1]) {
+      const b = body('husk');
+      const hand = side > 0 ? H.handL : H.handR;
+      const arm = side > 0 ? H.upperArmL : H.upperArmR;
+      const rest = b.bones[arm]!.quaternion.clone();
+      b.anim.flinch(hand, FRONT, 1, worldP(b, hand));
+      b.step(5);
+      expect(b.bones[arm]!.quaternion.angleTo(rest)).toBeGreaterThan(0.4);
+      const c = body('trooper');
+      const foot = side > 0 ? H.footL : H.footR;
+      const head = worldP(c, H.head);
+      c.anim.flinch(foot, FRONT, 1, worldP(c, foot));
+      c.step(7);
+      expect((worldP(c, H.head).x - head.x) * side).toBeGreaterThan(0.08);
+    }
+  });
+
   it('moves nothing on the frame it lands', () => {
     // Gore reads a jump in the pose as speed if the same burst kills (gore.md, "Nothing a hit does to the animation may land in one frame").
     const b = body('trooper');

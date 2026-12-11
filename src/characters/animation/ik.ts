@@ -6,11 +6,18 @@ const x = new THREE.Vector3();
 const y = new THREE.Vector3();
 const z = new THREE.Vector3();
 
+/** A pole parallel to the limb gives no bend plane. Project a nonparallel axis instead. */
+function perpendicular(out: THREE.Vector3, axis: THREE.Vector3): void {
+  if (Math.abs(axis.x) < 0.9) out.set(1, 0, 0).addScaledVector(axis, -axis.x);
+  else out.set(0, 0, 1).addScaledVector(axis, -axis.z);
+}
+
 /** Rotation whose +Y lands on `yImage` and whose +Z lands as close to `zHint` as orthogonality allows. */
 export function basisQuat(out: THREE.Quaternion, yImage: THREE.Vector3, zHint: THREE.Vector3): THREE.Quaternion {
+  if (yImage.lengthSq() < 1e-16) return out.identity();
   y.copy(yImage).normalize();
   z.copy(zHint).addScaledVector(y, -zHint.dot(y));
-  if (z.lengthSq() < 1e-8) z.set(1, 0, 0).addScaledVector(y, -y.x);
+  if (z.lengthSq() < 1e-8) perpendicular(z, y);
   z.normalize();
   x.crossVectors(y, z);
   m.makeBasis(x, y, z);
@@ -59,13 +66,13 @@ export class Limb {
     let d = dir.length();
     const max = (l1 + l2) * 0.9995;
     const min = Math.abs(l1 - l2) * 1.02 + 1e-4;
-    if (d < 1e-6) dir.set(0, -1, 0), d = min;
-    dir.divideScalar(d);
+    if (d < 1e-6) dir.set(0, -1, 0);
+    else dir.divideScalar(d);
     if (d > max) d = max; else if (d < min) d = min;
     const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
     const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
     w.copy(pole).addScaledVector(dir, -pole.dot(dir));
-    if (w.lengthSq() < 1e-8) w.set(0, 0, 1).addScaledVector(dir, -dir.z);
+    if (w.lengthSq() < 1e-8) perpendicular(w, dir);
     w.normalize();
     elbow.copy(root).addScaledVector(dir, l1 * cosA).addScaledVector(w, l1 * sinA);
     this.joint.copy(elbow);

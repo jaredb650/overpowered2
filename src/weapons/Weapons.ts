@@ -1448,6 +1448,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (alive && !this.wasAlive) this.searRedraw(this.current);
     this.wasAlive = alive;
     if (!alive) {
+      this.pressBuffer = 0;
       if (this.sword.loading || this.sword.holdingLoadPreview) this.sword.cancel();
       return;
     }
@@ -1476,6 +1477,7 @@ export class Weapons implements WeaponSystem, Guard {
     // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
     // fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHold?.locked?.() === true) {
+      this.pressBuffer = 0;
       if (this.sword.loading || this.sword.holdingLoadPreview) this.sword.cancel();
       if (this.kneeFlurry.active || this.kneeFlurry.prompting) this.kicker.abortKneeBeat();
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
@@ -1518,7 +1520,12 @@ export class Weapons implements WeaponSystem, Guard {
 
     if (this.drawLeft > 0) {
       this.drawLeft -= dt;
-      if (this.drawLeft > 0) return;
+      if (this.drawLeft > 0) {
+        // Let a late tap finish the draw. Charge, stream and melee inputs have their own hold/release rules.
+        const mode = this.held.def.mode;
+        if (mode === 'auto' || mode === 'semi') this.bufferPress(dt);
+        return;
+      }
     }
 
     if (!flurryTriggered && !this.kneeFlurry.active && this._allowedSlot === null && c.input.pressed('melee')
@@ -2125,14 +2132,19 @@ export class Weapons implements WeaponSystem, Guard {
     this.ctx.hud.callout?.(up ? (this.current === 'bodkin' ? '20MM LAUNCHER' : 'LAUNCHER') : 'RIFLE');
   }
 
+  private bufferPress(dt: number): void {
+    const { input } = this.ctx;
+    // A press stays live for as long as the button is held, so a click during a reload fires on its first legal frame.
+    if (input.pressed('fire')) this.pressBuffer = TUNING.pressBuffer;
+    else if (this.pressBuffer > 0 && !input.isDown('fire') && !this.reloadInterrupting) this.pressBuffer -= dt;
+  }
+
   private updateGun(dt: number): void {
     const { input } = this.ctx;
     const s = this.held;
     const def = s.def;
     const held = input.isDown('fire');
-    // A press stays live for as long as the button is held, so a click during a reload fires on its first legal frame.
-    if (input.pressed('fire')) this.pressBuffer = TUNING.pressBuffer;
-    else if (this.pressBuffer > 0 && !held && !this.reloadInterrupting) this.pressBuffer -= dt;
+    this.bufferPress(dt);
 
     if (this.reloading) {
       // Shell-by-shell shotguns can interrupt reload once at least one shell is in the tube, with a brief recovery delay.
@@ -2291,13 +2303,14 @@ export class Weapons implements WeaponSystem, Guard {
         s.cooldown = 0.42 / Math.max(this.modifiers.fireRate, 0.01);
         return;
       }
-      if (!held) return;
+      if (!held && this.pressBuffer <= 0) return;
       if (!this.canShoot(s)) {
+        this.pressBuffer = 0;
         this.dryFire();
         return;
       }
       const interval = (60 / rate.rpm) / Math.max(this.modifiers.fireRate, 0.01);
-      const maxPerFrame = s.def.round === 'grenade' ? 6 : 24;
+      const maxPerFrame = !held ? 1 : s.def.round === 'grenade' ? 6 : 24;
       const available = this.modifiers.bottomlessMag ? maxPerFrame : s.ammo.mag;
       let count = 0;
       while (s.cooldown <= 0 && count < available && count < maxPerFrame) {
@@ -2305,6 +2318,7 @@ export class Weapons implements WeaponSystem, Guard {
         s.cooldown += interval;
       }
       if (count === 0) return;
+      this.pressBuffer = 0;
       if (s.cooldown < 0) s.cooldown = 0;
       if (count === 1 && !rate.spread) this.shootGun(s, false);
       else this.shootRateSalvo(s, count, rate.spread ?? 0, false);
@@ -2355,17 +2369,20 @@ export class Weapons implements WeaponSystem, Guard {
         if (this.hyperLeft > 0 || !held) return;
       }
     }
-    if (!held) return;
+    if (!held && this.pressBuffer <= 0) return;
     if (!this.canShoot(s)) {
+      this.pressBuffer = 0;
       this.dryFire();
       return;
     }
     const akimbo = this.akimboOn;
     const interval = this.interval(s.def) / this.ak;
     while (s.cooldown <= 0 && this.canShoot(s)) {
+      this.pressBuffer = 0;
       this.shootGun(s, akimbo && this.leftNext);
       if (akimbo) this.leftNext = !this.leftNext;
       s.cooldown += interval;
+      if (!held) break;
     }
   }
 
@@ -4301,6 +4318,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** What a bayonet press does to the gun, as `startKick` does before a kick: the pending bolt paid for, reload, scope and charge dropped. */
   private clearForBayonet(): void {
+    this.pressBuffer = 0;
     this.flushBoltPending();
     this.kataQueue.length = 0;
     this.stopPaint();
@@ -4317,6 +4335,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private startKick(): void {
+    this.pressBuffer = 0;
     this.flushBoltPending();
     this.kataQueue.length = 0;
     this.stopPaint();

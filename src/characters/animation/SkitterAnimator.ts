@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { AnimAction, LocomotionInput } from '../../core/contracts';
 import { SkitterBone as S } from '../rig';
 import { Limb } from './ik';
+import { BodyImpact, rootYaw } from './impact';
 import { Spring3 } from './springs';
 
 const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -40,6 +41,7 @@ export class SkitterAnimator {
   private readonly last = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
   private readonly bodyQ = new THREE.Quaternion();
+  private readonly impact = new BodyImpact(0.36);
   private readonly tilt = new Spring3(120, 11);
   private readonly bodyY: number;
   private lastYaw = 0;
@@ -85,21 +87,22 @@ export class SkitterAnimator {
     return 0.3;
   }
 
-  flinch(_bone: number, dir: THREE.Vector3, mag: number): void {
-    const yaw = this.root.rotation.y;
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    this.tilt.kick((dir.x * s + dir.z * c) * mag * 7, 0, -(dir.x * c - dir.z * s) * mag * 7);
+  flinch(_bone: number, dir: THREE.Vector3, magnitude: number): void {
+    this.impact.apply(this.root, dir, magnitude);
   }
 
   reset(): void {
     this.needsHome = true;
+    this.yawRate = this.groupClock = this.group = 0;
     this.tilt.clear();
+    this.impact.clear();
+    this.acc = 0;
     this.vel.set(0, 0, 0);
     this.lunge = 0;
   }
 
   private toWorld(v: THREE.Vector3, out: THREE.Vector3): void {
-    const yaw = this.root.rotation.y;
+    const yaw = rootYaw(this.root);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     out.set(this.frame.x + v.x * c + v.z * s, this.frame.y + v.y + this.bodyY, this.frame.z - v.x * s + v.z * c);
   }
@@ -107,12 +110,12 @@ export class SkitterAnimator {
   update(dt: number, lod: number): void {
     this.acc += dt;
     const every = lod <= 0 ? 1 : lod === 1 ? 2 : 4;
-    if (++this.tickCount % every !== 0) return;
+    if (++this.tickCount % every !== 0 && !(lod < 3 && this.impact.urgent)) return;
     const step = this.acc;
     this.acc = 0;
     if (step <= 0) return;
     this.time += step;
-    const yaw = this.root.rotation.y;
+    const yaw = rootYaw(this.root);
     if (this.needsHome) {
       this.needsHome = false;
       this.frame.copy(this.root.position);
@@ -137,6 +140,7 @@ export class SkitterAnimator {
     this.yawRate = damp(this.yawRate, wrap(yaw - this.lastYaw) / step, 12, step);
     this.lastYaw = yaw;
     this.tilt.step(step);
+    this.impact.advance(dt, step);
     this.lunge = Math.max(0, this.lunge - step * 2);
 
     const speed = Math.hypot(this.vel.x, this.vel.z);
@@ -164,8 +168,8 @@ export class SkitterAnimator {
     const side = this.vel.x * c - this.vel.z * s;
     const bob = Math.sin(this.time * 34) * 0.006 * clamp(speed / 4) + Math.sin(this.time * 2.1) * 0.006;
     const body = this.bones[S.body]!;
-    body.position.y = this.bodyY + bob - this.lunge * 0.09;
-    eul.set(clamp(fwd * 0.03, -0.3, 0.3) + this.tilt.x * 0.3 - this.lunge * 0.4, this.yawRate * -0.05, clamp(-side * 0.04, -0.3, 0.3) + this.tilt.z * 0.3, 'YXZ');
+    body.position.y = this.bodyY + bob - this.lunge * 0.09 + this.impact.y * 0.08;
+    eul.set(clamp(fwd * 0.03, -0.3, 0.3) + (this.tilt.x + this.impact.x) * 0.3 - this.lunge * 0.4, this.yawRate * -0.05, clamp(-side * 0.04, -0.3, 0.3) + (this.tilt.z + this.impact.z) * 0.3, 'YXZ');
     this.bodyQ.setFromEuler(eul);
     body.quaternion.copy(this.bodyQ);
     eul.set(0, Math.sin(this.time * 1.4) * 0.3, 0, 'YXZ');

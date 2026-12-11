@@ -142,6 +142,7 @@ function cutHeld(spec: KillSpec, planes: readonly SlicePlane[], energy: boolean)
   const c = spawn();
   gore.precut!(c, planes.map(pl => world(c, pl)), { spray: {} }, energy);
   step(Math.round((KILL - 0.86) * 60));
+  expect(gore.sliced.seamBleed.activeLayers).toBe(0);
   const k = kill(c, spec, energy);
   const killAt = now();
   gore.slice(c, k.point, k.normal, k.damage);
@@ -158,6 +159,12 @@ describe('katanaCuts: each line sprays, then he slides apart (real gore, real tr
       expect(pieces.length).toBeGreaterThanOrEqual(planes.length + 1);
       expect(gore.sliced.heldCount).toBe(1);
       expect(gore.sliced.activeSeamCount).toBe(lines);
+      const group = gore.sliced.seamBleed.groupOf(pieces[0]!)!;
+      expect(group.pieces.length).toBeGreaterThan(0);
+      for (const h of pieces) {
+        expect(gore.sliced.seamBleed.groupOf(h)).toBe(group);
+        expect((h.mesh.material as THREE.Material[])[0]).toBe(group.sliceSkin);
+      }
       expect(pieces.filter(h => h.interior !== null).length).toBeGreaterThanOrEqual(2);
       const start = pieces.map(h => h.mesh.position.clone());
 

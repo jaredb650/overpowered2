@@ -460,11 +460,21 @@ frame's own update already steers the ones it took):
   `Settings.bodies`). The automatic step-down cuts it to 0.75 and then 0.5 of that on a machine missing 60
   (`AlwaysOnTuning.ease`, by `GoreLoad.ease`). The cheat panel (Test Range) has a row of the same counts, BODIES section.
 
+**Impact and recovery.** Physics applies the impulse to the visible body. With `StandTuning.animFlinch` at zero,
+`CollapseDrive.react` asks the animator for a slower protective stance through `braceImpact`. A struck knee bends,
+an abdominal hit folds the torso and a shoulder draws in. The hand reaches for a wound using the contact point in
+the visible bone's local coordinates. A follow-up can arrive before the first physics step. The regression tests in
+`alwayson.test.ts` advance the animator, the physics preparation step, Rapier and the ragdoll update in game order.
+
+The get-up clip and pose blend advance while the body is offscreen. On return, only visible frames skipped
+for distance still count toward recovery. A hit that samples the pose before the next draw sees the same progress.
+Another knockdown cancels the old rise timer as soon as physics takes over.
+
 **One dial.** Everything only lowers the strength (`Stand.budget`, which `Stand.support` follows) and time raises it:
 
 | What | What it does to the strength |
 |---|---|
-| A round | As in 4a (`Stand.hit`: its share of the health off the budget, loose for a moment by how hard it moved the body), and now the part it struck loosens: that joint's drive drops by 0.35 plus 0.6 for each m/s the round gave the body, at most 0.8, its parent's by half, back over 0.45 s (`MuscleState.slacken`, `JointMuscle.slack`; never the legs). The animation the body follows takes **no flinch** (`StandTuning.animFlinch` 0): the round is on the real body, and no spring adds a second, made-up flinch. The hand to the wound and the arms up still go to the animation |
+| A round | `Stand.hit` charges the health cost once per hit, even if several bones share the impulse. `MuscleState.slacken` lowers the struck joint's drive by 0.35 plus 0.6 per m/s of speed change, capped at 0.8. The parent takes half. Drive returns over 0.45 s. Leg joints stay driven so the feet stay planted. |
 | A hard stagger, a fall, a knockdown | As in 4a (`strikeLed`) |
 | Wounds | Per limb, as before (`LimbStrength`, `MuscleState.strengthen`; a weak leg buckles in the animation it follows) |
 | On fire | Rests at 0.62 (`Stand.rest`, `AlwaysOnTuning.burnRest`) and shakes (`Stand.shake`: a pulse across a random joint of the arms, spine or head 14 times a second at full shake, up to 7 rad/s; torque across a joint, so it cannot push the body over); white phosphorus shakes harder. 0.62 is over the aim and move gates, so a burning man still runs and, if he is not afraid of fire, shoots |
@@ -934,6 +944,10 @@ table on the first cut of a rig, kept after), the body's cut 12 to 17 ms, the in
 `sliceInsides.test.ts`, "a one-plane precut with his insides is three frames". The scene tests check a precut will be taken
 with `executions/precutCheck.ts` (`precutDrift`: how far the man moves from the precut to the kill on the scene's own
 posture keys).
+
+After the last plane, a multi-plane precut can prepare the surface meshes over three frames and one seam ribbon
+per frame for held cuts. The ribbons stay out of the scene until impact. The cut builds any missing geometry then,
+and dropping the job disposes of unused ribbons. Blood layers and emitters start only when the hit lands.
 
 **The hold and the parting** (`sliceOpts.hold`, `part`, `slide`). `hold` is 0.14 s (the plain one) to `holdMax` 0.6. A hold
 longer than the plain one is held still: the pieces are kinematic bodies with no gravity and no speed until they let go, then

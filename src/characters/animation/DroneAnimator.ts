@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { AnimAction, LocomotionInput } from '../../core/contracts';
 import { DroneBone as D } from '../rig';
+import { BodyImpact, rootYaw } from './impact';
 import { Spring3 } from './springs';
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -23,6 +24,7 @@ export class DroneAnimator {
 
   private readonly vel = new THREE.Vector3();
   private readonly last = new THREE.Vector3();
+  private readonly impact = new BodyImpact(0.5);
   private readonly tilt = new Spring3(90, 9);
   private readonly recoil = new Spring3(300, 22);
   private accelF = 0;
@@ -61,15 +63,16 @@ export class DroneAnimator {
     return 0.3;
   }
 
-  flinch(_bone: number, dir: THREE.Vector3, mag: number): void {
-    const yaw = this.root.rotation.y;
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    this.tilt.kick((dir.x * s + dir.z * c) * mag * 9, 0, -(dir.x * c - dir.z * s) * mag * 9);
+  flinch(_bone: number, dir: THREE.Vector3, magnitude: number): void {
+    this.impact.apply(this.root, dir, magnitude);
   }
 
   reset(): void {
     this.valid = false;
+    this.lastF = this.lastS = this.accelF = this.accelS = this.bankF = this.bankS = 0;
     this.tilt.clear();
+    this.impact.clear();
+    this.acc = 0;
     this.recoil.clear();
     this.vel.set(0, 0, 0);
   }
@@ -77,12 +80,12 @@ export class DroneAnimator {
   update(dt: number, lod: number): void {
     this.acc += dt;
     const every = lod <= 0 ? 1 : lod === 1 ? 2 : 4;
-    if (++this.tickCount % every !== 0) return;
+    if (++this.tickCount % every !== 0 && !(lod < 3 && this.impact.urgent)) return;
     const step = this.acc;
     this.acc = 0;
     if (step <= 0) return;
     this.time += step;
-    const yaw = this.root.rotation.y;
+    const yaw = rootYaw(this.root);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     if (!this.valid) {
       this.valid = true;
@@ -104,12 +107,13 @@ export class DroneAnimator {
     this.bankF = damp(this.bankF, clamp(fwd * 0.05 + this.accelF * 0.05, -0.6, 0.6), 5, step);
     this.bankS = damp(this.bankS, clamp(-side * 0.05 - this.accelS * 0.05, -0.6, 0.6), 5, step);
     this.tilt.step(step);
+    this.impact.advance(dt, step);
     this.recoil.step(step);
 
     const body = this.bones[D.body]!;
-    body.position.y = Math.sin(this.time * 1.7) * 0.05 + Math.sin(this.time * 3.1) * 0.015;
+    body.position.y = Math.sin(this.time * 1.7) * 0.05 + Math.sin(this.time * 3.1) * 0.015 + this.impact.y * 0.16;
     body.position.x = Math.sin(this.time * 0.9) * 0.03;
-    eul.set(this.bankF + this.tilt.x * 0.3 + Math.sin(this.time * 1.3) * 0.03, Math.sin(this.time * 0.7) * 0.04, this.bankS + this.tilt.z * 0.3 + Math.sin(this.time * 1.1) * 0.03, 'YXZ');
+    eul.set(this.bankF + (this.tilt.x + this.impact.x) * 0.3 + Math.sin(this.time * 1.3) * 0.03, Math.sin(this.time * 0.7) * 0.04, this.bankS + (this.tilt.z + this.impact.z) * 0.3 + Math.sin(this.time * 1.1) * 0.03, 'YXZ');
     body.quaternion.setFromEuler(eul);
 
     if (!this.hidden(D.gun)) {

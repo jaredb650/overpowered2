@@ -65,6 +65,29 @@ function pair(id: string, part: 'armL' | 'armR' | 'head' | 'trunk', bone: number
 }
 
 describe('the struck part on physics', () => {
+  it('keeps the strongest loss of drive and recovery when two hits share a frame', () => {
+    const first = body('trooper'), last = body('trooper');
+    for (const size of [1.4, 0.2]) first.anim.sway('armL', FRONT, size, H.foreArmL);
+    for (const size of [0.2, 1.4]) last.anim.sway('armL', FRONT, size, H.foreArmL);
+    for (let i = 0; i < 60; i++) {
+      first.step(1); last.step(1);
+      expect(worldP(first, H.handL).distanceTo(worldP(last, H.handL))).toBeLessThan(1e-7);
+      expect(first.anim.swayWeight).toBeCloseTo(last.anim.swayWeight, 6);
+    }
+  });
+
+  it('limits the combined snap of a pellet cluster before it can whip an arm across the body', () => {
+    const few = body('trooper'), many = body('trooper');
+    for (let i = 0; i < 24; i++) {
+      if (i < 4) few.anim.sway('armL', FRONT, 1, H.upperArmL);
+      many.anim.sway('armL', FRONT, 1, H.upperArmL);
+    }
+    for (let i = 0; i < 20; i++) {
+      few.step(1); many.step(1);
+      expect(worldP(few, H.handL).distanceTo(worldP(many, H.handL))).toBeLessThan(1e-6);
+    }
+  });
+
   it('moves nothing on the frame it starts, and ends on the animation with no step', () => {
     for (const [part, bone] of [['armL', H.upperArmL], ['head', H.head], ['trunk', H.chest]] as const) {
       const { on, off } = pair('trooper', part, bone, 1.05);

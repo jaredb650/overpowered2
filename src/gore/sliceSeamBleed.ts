@@ -80,7 +80,7 @@ export const SliceBleedTuning = {
 };
 
 /** Compact per-piece Group 0 outer-skin walk topology in piece-local space (`P_world_at_cut - side.origin`). */
-interface SliceWalkMesh {
+export interface SliceWalkMesh {
   readonly triCount: number;
   readonly triPos: Float32Array;     // 9 floats/tri
   readonly triUv: Float32Array;      // 6 floats/tri (normalized 0..1)
@@ -408,12 +408,12 @@ function dominantBone(si: ArrayLike<number> | null, sw: ArrayLike<number> | null
  * Builds the compact surface-walking topology and multi-source geodesic seam-distance field
  * directly from a sliced piece's Group 0 outer-skin geometry (< 0.4 ms per trooper half).
  */
-function buildSliceWalkMesh(
-  half: Half,
+export function buildSliceWalkMesh(
+  side: Half['side'],
   planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[],
   planeEps = 0.0055,
 ): SliceWalkMesh | null {
-  const geo = half.side.geometry;
+  const geo = side.geometry;
   const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
   const uvAttr = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
   if (!posAttr || !uvAttr || posAttr.count < 3) return null;
@@ -446,9 +446,9 @@ function buildSliceWalkMesh(
 
   const pMask = resetPosHash(vertCount * 2 + 16);
   const eMask = resetEdgeHash(triCount * 6 + 16);
-  const minX = half.side.min.x;
-  const minY = half.side.min.y;
-  const minZ = half.side.min.z;
+  const minX = side.min.x;
+  const minY = side.min.y;
+  const minZ = side.min.z;
   let nextPid = 0;
 
   const getPid = (vi: number): number => {
@@ -567,7 +567,7 @@ function buildSliceWalkMesh(
   }
 
   // Transform cut planes into piece-local space (relative to `side.origin`).
-  const ox = half.side.origin.x, oy = half.side.origin.y, oz = half.side.origin.z;
+  const ox = side.origin.x, oy = side.origin.y, oz = side.origin.z;
   const nPlanes = planes.length;
   const pnx = new Float32Array(nPlanes);
   const pny = new Float32Array(nPlanes);
@@ -684,8 +684,8 @@ function buildSliceWalkMesh(
   }
 
   // Fallback: if a revealed/flared piece missed plane distance slightly, use `cutLoopVertices` on open boundary edges.
-  if (seams.length === 0 && half.side.cutLoopVertices) {
-    const mask = half.side.cutLoopVertices;
+  if (seams.length === 0 && side.cutLoopVertices) {
+    const mask = side.cutLoopVertices;
     for (let t = 0; t < triCount; t++) {
       const k = start + t * 3;
       const i0 = idx ? idx[k]! : k;
@@ -1280,13 +1280,13 @@ export class SliceSeamBleed {
    * Registers a sliced `Half` onto its victim's `SliceBloodGroup` (does NOT paint at `t = 0.0 s`!).
    * If `burstOnlyFromPlane` is provided (multi-slash child piece), fires an immediate fresh wave on that new plane.
    */
-  attachHalf(group: SliceBloodGroup, half: Half, burstOnlyFromPlane = -1): void {
+  attachHalf(group: SliceBloodGroup, half: Half, burstOnlyFromPlane = -1, prepared?: SliceWalkMesh | null): void {
     if (!group.active) return;
     if (this.groupByHalf.has(half)) return;
     group.halves.push(half);
     this.groupByHalf.set(half, group);
 
-    const mesh = buildSliceWalkMesh(half, group.planes);
+    const mesh = prepared === undefined ? buildSliceWalkMesh(half.side, group.planes) : prepared;
     if (!mesh) return;
 
     const now = this.clock;

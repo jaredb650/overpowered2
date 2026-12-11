@@ -303,6 +303,49 @@ describe('what its strength lets it do', () => {
 });
 
 describe('hit again while it is on its muscles', () => {
+  it('preserves the angle of a descending shot when the feet reel horizontally', () => {
+    for (const balancer of [false, true]) for (const pitch of [0.8, 1]) {
+      DevFlags.balancer = balancer;
+      const { manager, spawn, knockdown } = world();
+      const e = spawn('gunner');
+      const d = round();
+      d.dir.set(0, -pitch, -Math.sqrt(1 - pitch * pitch));
+      manager.applyDamage(e, d);
+      const impulse = knockdown.mock.calls[0]![1]!.impulses![0]!.impulse;
+      expect(impulse.clone().normalize().distanceTo(d.dir)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('ends the previous rise when a second knockdown takes over', () => {
+    const { manager, spawn } = world();
+    const e = spawn('gunner');
+    e.rising = 0.7;
+    expect(manager.knockdown(e, new THREE.Vector3(0, 0, -1), 8)).toBe(true);
+    expect(e.downed).toBe(true);
+    expect(e.rising).toBe(0);
+  });
+
+  it('honours a get-up handed back between the last physics step and a follow-up hit', () => {
+    const { manager, spawn, bodies, gore } = world();
+    const e = spawn('gunner');
+    told.level = 'felled';
+    manager.applyDamage(e, round());
+    expect(e.downed).toBe(true);
+    bodies.delete(e.char);
+    gore.handedBack.mockReturnValue('clip');
+    e.char.root.position.set(3, 0, -10);
+    e.char.root.rotation.set(0, 2.4, 0);
+    told.level = 'flinch';
+    manager.applyDamage(e, round(3));
+    expect(e.downed).toBe(false);
+    expect(e.airborne).toBe(false);
+    expect(e.rising).toBeGreaterThan(0);
+    expect(e.position.x).toBe(3);
+    expect(e.yaw).toBeCloseTo(2.4);
+    expect(e.push.length()).toBe(0);
+    expect(anim(e).flinch).toHaveBeenCalledOnce();
+  });
+
   it('a light round lands on the body with its cost and its flinch for the animation; nothing on the animator, nothing zeroed', () => {
     const { manager, spawn, calls } = world();
     const e = spawn('gunner');

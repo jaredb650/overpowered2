@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
-import { HumanoidBone, type GoreRegion } from '../characters/rig';
+import { HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
@@ -1123,7 +1123,7 @@ export class Gore implements GoreSystem {
           }
         }
         if (options?.impulses) {
-          for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse);
+          for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
         }
         this.strike(existing.rag, options, MuscleTuning.corpseImpact);
         if (options?.throw) existing.rag.shove(_v.copy(options.throw).multiplyScalar(existing.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
@@ -1204,7 +1204,7 @@ export class Gore implements GoreSystem {
       }
       drive.away.set(hit.dir.x, 0, hit.dir.z).normalize();
       const region = info.rig.bones[hit.bone]!.region;
-      if (region.startsWith('leg') || region.startsWith('shin')) drive.shotLeg = drive.weakLeg = region.endsWith('L') ? 1 : -1;
+      if (isLegRegion(region)) drive.shotLeg = drive.weakLeg = region.endsWith('L') ? 1 : -1;
     }
     if ((options?.twitch ?? 0) > 0 && !isMachine(char)) muscle.startTwitch(options!.twitch!);
     return true;
@@ -1254,7 +1254,7 @@ export class Gore implements GoreSystem {
       if (hit) {
         drive.away.set(hit.dir.x, 0, hit.dir.z).normalize();
         const region = info.rig.bones[hit.bone]!.region;
-        if (region.startsWith('leg') || region.startsWith('shin')) drive.shotLeg = region.endsWith('L') ? 1 : -1;
+        if (isLegRegion(region)) drive.shotLeg = region.endsWith('L') ? 1 : -1;
         if (!hasBalancer) char.anim.holdWound?.(hit.bone, hit.point, seconds);
       }
       if (hit && drive.balancer) drive.balancer.onHit(hit.bone, hit.point, hit.dir, (hit.force * DevFlags.force) / info.mass);
@@ -1341,14 +1341,11 @@ export class Gore implements GoreSystem {
       drive.alive = true;
       const wound = options?.wound;
       const struck = wound ? body.info.rig.bones[wound.bone]?.region : undefined;
-      if (struck && (struck.startsWith('leg') || struck.startsWith('shin'))) drive.shotLeg = struck.endsWith('L') ? 1 : -1;
+      if (struck && isLegRegion(struck)) drive.shotLeg = struck.endsWith('L') ? 1 : -1;
       else if (strength && strength.legL !== strength.legR) drive.shotLeg = strength.legL < strength.legR ? 1 : -1;
       muscle.startCollapse(drive);
     }
-    this.strikeDown(body, rag, options);
-    // The hit's flinch and hand to the wound, now that the body is taken: on the animation it follows, so they come in
-    // through the joints over the next frames (`CollapseDrive.react`). The balancer runs no animation to give them to.
-    if (drive && !drive.balancer && options?.react) drive.react(options.react);
+    this.strikeDown(body, rag, options, true);
     if (drive?.balancer && options?.impulses && options.impulses.length > 0) drive.balancer.update(drive, 0);
     if (!drive && options?.topple) muscle.tip(options.topple);
     if (reflex.knockout && dir && options?.wound) this.knockOut(rag, options.wound.point, dir);
@@ -1395,7 +1392,6 @@ export class Gore implements GoreSystem {
       }
       muscle.failStand(clamp(stumble.seconds, 0.2, 3));
       this.strikeDown(body, rag, options);
-      if (options.react) drive.react(options.react);
       down.led = false;
       rag.living(false);
       return true;
@@ -1498,24 +1494,27 @@ export class Gore implements GoreSystem {
   /** A hit on a body that is down and alive. It is added to whatever the body was doing. */
   private strikeDown(body: DeadBody, rag: Rag, options: KnockdownOptions | undefined, fresh = false): void {
     const muscle = rag.muscle;
-    if (options?.strength && rag.age > 0) muscle?.strengthen(options.strength);
+    if (options?.strength && !fresh) muscle?.strengthen(options.strength);
     const stumble = muscle?.collapse?.alive ? muscle.collapse : null;
+    // Health loss belongs to the hit, even when its impulse is split over several parts or absent.
+    let cost = options?.cost ?? 0;
     if (options?.impulses) {
       for (const i of options.impulses) {
         const force = i.impulse.length();
+        const dv = (force * DevFlags.force) / rag.info.mass;
+        if (stumble?.stand && force > 0) {
+          stumble.stand.hit(dv, cost);
+          cost = 0;
+        }
         if (stumble?.balancer && force > 0) {
           // Closed-loop balancer: full ballistic impulse lands directly on the bone (lever-arm r x J + CoM momentum),
           // plus equal-and-opposite internal joint whip (`muscle.jolt`) scaled by mass.
-          const dv = (force * DevFlags.force) / rag.info.mass;
           this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
-          stumble.stand?.hit(dv, options.cost ?? 0);
           muscle?.onBalancerHit(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass) * 0.45);
         } else if (stumble?.stand && force > 0) {
           // Legacy ghost-pinned balance: all of it lands on the body, with no lift.
-          const dv = (force * DevFlags.force) / rag.info.mass;
           this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
-          stumble.stand.hit(dv, options.cost ?? 0);
           // On its muscles and led (stage 4b), the part it struck goes loose for a moment.
           const st = StandTuning;
           if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv));
@@ -1523,7 +1522,7 @@ export class Gore implements GoreSystem {
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         } else if (stumble && force > 0) {
           this.push(rag, i.bone, i.point, _v.copy(i.impulse).multiplyScalar(1 - MuscleTuning.carryShare), GoreTuning.bodyLift, i.torque);
-          stumble.carry(_v.copy(i.impulse).divideScalar(force), (force * DevFlags.force) / rag.info.mass);
+          stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass));
         } else {
           this.push(rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift, i.torque);
@@ -1533,12 +1532,13 @@ export class Gore implements GoreSystem {
         muscle?.reflex?.struck(joltOf(force, HUMAN_MASS));
       }
     }
+    if (cost > 0) stumble?.stand?.hit(0, cost);
     // Never fire limb-throw `muscle.kick` on a standing active ragdoll: it would kick the feet off the floor.
-    if (rag.age > 0 && !stumble && !fresh) this.strike(rag, options, MuscleTuning.corpseImpact);
+    if (!stumble && !fresh) this.strike(rag, options, MuscleTuning.corpseImpact);
     const wound = options?.wound;
     if (wound && body.skip[wound.bone] !== 1) muscle?.reflex?.wound(wound.bone, wound.point);
-    // A led body's animation takes each hit's flinch and hand to the wound as it took the first (`CollapseDrive.react`).
-    if (rag.age > 0 && options?.react && stumble?.stand?.led) stumble.react(options.react);
+    // Once per hit, after taking the pose. Several hits may land before the first physics step (age still zero).
+    if (options?.react && stumble && !stumble.balancer) stumble.react(options.react);
   }
 
   /** The drive of a body gore has on its feet with its owner still running it (stage 4a), or null. */
@@ -2912,7 +2912,7 @@ export class Gore implements GoreSystem {
       }
       // A limb gone mid-stumble or dying-on-feet collapse: abort balance/collapse BEFORE removing Rapier bodies in cut()
       // so DynamicBalancer can never touch freed rigidbody handles, while letting dying collapses keep staggering on arm loss.
-      const fatalSever = region === 'head' || region === 'abdomen' || region.startsWith('leg') || region.startsWith('shin') || region.startsWith('foot');
+      const fatalSever = region === 'head' || region === 'abdomen' || isLegRegion(region);
       if (body.rag.muscle?.loseFooting('limb')) {
         if (body.down) {
           body.down.standing = false;
@@ -5845,7 +5845,7 @@ export class Gore implements GoreSystem {
             muscle?.struck(impactStrength(force, target.info.mass));
             muscle?.kick(damage.dir, impactStrength(force, target.info.mass) * MuscleTuning.corpseImpact);
             muscle?.jolt(hit.bone, hit.point, damage.dir, jolt);
-            muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS));
+            muscle?.collapse?.flinch(hit.bone, damage.dir, MuscleTuning.collapseFlinch * joltOf(force, HUMAN_MASS), hit.point);
           }
         }
       }

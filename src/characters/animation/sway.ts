@@ -33,6 +33,8 @@ export const SwayTuning = {
   blend: 0.2,
   /** The snap along the shot on the struck part, m/s per unit of size, and the share its neighbours up the chain take. */
   snap: { arm: 1.1, head: 1.2, trunk: 0.8 },
+  /** Maximum combined impulse per joint between simulation steps, in units of a normal hit. */
+  maxSnap: 2,
   spread: 0.55,
   /** Share of its weight a wholly loose part hangs with. A driven muscle carries its own. */
   weight: 0.4,
@@ -195,19 +197,23 @@ export class Sway {
       c.fresh = true;
       c.primed = false;
       c.drive = 1;
-      c.weight = 1;
+      c.recover = 0;
       for (const k of c.kick) k.set(0, 0, 0);
     }
     c.weight = 1;
-    c.floor = Math.min(c.drive, to);
+    // A second pellet may arrive before the first simulation step. Keep the deepest dip and longest recovery.
+    c.drive = c.floor = Math.min(c.drive, to);
+    const recovery = THREE.MathUtils.lerp(t.recover[0], t.recover[1], THREE.MathUtils.clamp(size - 0.5, 0, 1));
+    c.recover = Math.max(c.recover - c.since, recovery);
     c.since = 0;
-    c.recover = THREE.MathUtils.lerp(t.recover[0], t.recover[1], THREE.MathUtils.clamp(size - 0.5, 0, 1));
     if (snap <= 0) return;
     // The struck bone's far end takes the snap whole, the joints beyond it most of it, and those above it a share.
     const at = (struck < 0 ? 0 : struck) + 1;
+    const max = snap * t.maxSnap;
     for (let j = 1; j < c.kick.length; j++) {
       const share = j >= at ? (j === at ? 1 : 0.8) : t.spread ** (at - j);
-      c.kick[j]!.addScaledVector(dir, snap * size * share);
+      const kick = c.kick[j]!.addScaledVector(dir, snap * size * share);
+      if (kick.lengthSq() > max * max) kick.setLength(max);
     }
   }
 
@@ -381,7 +387,7 @@ export class Sway {
         c.wallD = _ray.normal.dot(_ray.point) + t.wall;
       }
     }
-    const steps = dt > 1 / 80 ? 2 : 1;
+    const steps = Math.ceil(dt * 80);
     const h = dt / steps;
     const rate = t.rate * Math.sqrt(c.drive);
     const stiff = rate * rate;

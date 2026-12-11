@@ -22,6 +22,7 @@
  * (docs/notes/gore.md, "On its feet: the animation under the body again"). Kept whole behind the switch for comparison.
  */
 import * as THREE from 'three';
+import { isLegRegion } from '../characters/rig';
 import { CG, type PhysicsSystem, type RayHit } from '../core/contracts';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { GRAVITY } from '../physics/Physics';
@@ -394,7 +395,7 @@ export class DynamicBalancer {
 
     this.hasHit = true;
     this.woundRegion = reg;
-    if (reg.startsWith('leg') || reg.startsWith('shin')) {
+    if (isLegRegion(reg)) {
       const side = reg.endsWith('L') ? 1 : -1;
       for (const leg of this.legs) {
         if (leg.side === side) leg.shock = Math.max(leg.shock, clamp(0.65 + mag * 0.35));

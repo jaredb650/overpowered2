@@ -12,6 +12,7 @@
  * just a limb nobody moves.
  */
 import * as THREE from 'three';
+import { isLegRegion } from '../characters/rig';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
@@ -1027,7 +1028,7 @@ export class Reflex {
     const wound = this.woundPart;
     const region = this.woundRegion;
     // A leg or the belly gets both hands clamped on it; anything else one, and a curl round the belly with the other.
-    const both = STRENGTH_PASS && (region === 'abdomen' || region.startsWith('leg') || region.startsWith('shin'));
+    const both = STRENGTH_PASS && (region === 'abdomen' || isLegRegion(region));
     const gut = STRENGTH_PASS && felt && (region === 'abdomen' || (this.spine?.muscle!.strengthTo ?? 1) < 1);
     let clutching = false;
     for (let i = 0; i < this.arms.length; i++) {

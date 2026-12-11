@@ -112,11 +112,11 @@ export const WHIP_RAD = 0;
 const NECK = { jolt: -0.12, tip: -0.02, held: -0.08, knee: 0.12, whip: 0.05 };
 const HEAD = { jolt: -0.20, tip: -0.02, held: -0.12, knee: 0.15, whip: 0.05 };
 /**
- * The drag's curve (`u^1.5` for trunk, `u^1.2` for neck/head so they lead) and the knee's (`u^1.15`).
+ * The drag's curve (`u^1.5` for trunk, `u^1.2` for neck/head so they lead) and the knee's (`u^1.13`).
  */
 export const HAUL_POWER = 1.5;
 const HEAD_HAUL_POWER = 1.2;
-export const KNEE_POWER = 1.15;
+export const KNEE_POWER = 1.13;
 /**
  * The pop-up, from the knee to the handoff: his hips leave at `up` m/s and `back` m/s away from the player and fall
  * under the ragdolls' own gravity; `spin` is the slight backward pitch rate; `ease` is how much of the whip is spent.
@@ -607,7 +607,7 @@ const ARMS_DEFEND: Partial<PostureShape> = {
 };
 /** The fencing response: left arm thrown out straight, right snapped up bent, both held rigid. */
 const ARMS_FENCE: Partial<PostureShape> = {
-  hands: 1, x: 0.24, y: 0.25, z: 0.42, ax: -0.02, ay: 0.05, az: 0.32, flare: 0.9, tremble: 0,
+  hands: 1, x: 0.46, y: 0.25, z: 0.42, ax: 0.12, ay: 0.05, az: 0.32, flare: 0.9, tremble: 0,
 };
 /** Dropping down out of the fencing posture once caught. */
 const ARMS_RIGID: Partial<PostureShape> = {
@@ -636,7 +636,7 @@ const victim: VictimKey[] = [
   { t: GRAB, shape: { ...UP, shift: 0.01, bend: 0.03, head: -0.05, breath: 2.0, quake: 0, ...ARMS_DEFEND }, rate: 8, pull: 0, yaw: 0 },
   { t: WIND, shape: { ...UP, shift: 0.01, bend: 0, head: -0.12, roll: 0.05, breath: 2.2, quake: 0, ...ARMS_DEFEND }, rate: 16, pull: 0.03, yaw: 0, hold: true },
   // The jolt: hips up 8 cm on locked legs, head turned toward the straight left arm, fencing response.
-  { t: PUNCH, shape: { ...UP, drop: -0.04, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.05, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 40, pull: 0.03, yaw: 0, hold: true },
+  { t: PUNCH, shape: { ...UP, drop: -0.038, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.05, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 40, pull: 0.03, yaw: 0, hold: true },
   { t: JOLT_END, shape: { ...UP, drop: -0.024, shift: 0.02, bend: -0.03, head: -0.04, roll: -0.04, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 12, pull: -0.02, yaw: 0.06 },
   { t: 0.68, shape: { ...UP, drop: 0, shift: -0.02, bend: -0.03, head: -0.04, roll: 0.05, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 11, pull: -0.14, yaw: -0.05 },
   // Caught leaning back: arms start down.
@@ -787,7 +787,7 @@ function cue(api: SceneApi, name: string): void {
 
   if (name === 'reel') {
     api.bodyDir([0, 0, -1], _v).normalize();
-    (char.anim as { stumble?(d: THREE.Vector3, s: number, b: number): void })?.stumble?.(_v, 0.45, HB.head);
+    char.anim.stumble?.(_v, 0.45, HB.head, 'scripted');
     return;
   }
 
@@ -1616,7 +1616,7 @@ const camera: CamKey[] = [
   { t: 1.18, yaw: 0, pitch: -0.58, drop: -0.01, rise: 1, free: 1, hold: true },
   { t: KNEE_HIT, yaw: 0, pitch: -0.58, drop: -0.03, rise: 1, free: 1, hold: 'dead' },
   // Up with the stump to level (never above), then down onto him on the floor.
-  { t: 1.38, yaw: 0, pitch: -0.05, drop: -0.03, rise: 1, free: 1 },
+  { t: 1.38, yaw: 0, pitch: -0.065, drop: -0.03, rise: 1, free: 1 },
   { t: SETTLED, yaw: 0, pitch: -0.50, drop: 0, rise: 1, free: 1, hold: true },
   { t: DRAW, yaw: 0, pitch: -0.50, drop: 0, rise: 1, free: 1, hold: true },
   { t: LENGTH - 0.04, yaw: 0, pitch: -0.48, drop: 0, rise: 1, free: 1, hold: true },
