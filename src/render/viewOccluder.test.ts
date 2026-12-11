@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createBackingMaterial } from '../characters/anatomy/backing';
 import { createInteriorMaterial } from '../characters/anatomy/interior';
 import type { Ctx } from '../core/contracts';
-import { resolveOccludedDepth, ViewOccluderBatch } from './viewOccluder';
+import { resolveOccludedDepth, stabProjection, ViewOccluderBatch } from './viewOccluder';
 
 const OCCLUDER_LAYER = 5;
 
@@ -249,4 +249,21 @@ describe('ViewOccluderBatch', () => {
     // Background/world pixel with no viewmodel (dPre == 1.0, dAfter == 1.0) -> restore world depth.
     expect(resolveOccludedDepth(0.72, 1.0, 1.0)).toBe(0.72);
   });
+});
+
+it('preserves the world silhouette at a different FOV without moving the target along the depth axis', () => {
+  const world = new THREE.PerspectiveCamera(88, 1.6, 0.08, 500);
+  const view = new THREE.PerspectiveCamera(58, 1.6, 0.01, 12);
+  const projection = new THREE.Matrix4();
+  for (const range of [0.6, 1.2, 2.8]) {
+    stabProjection(projection, world.projectionMatrix, view.projectionMatrix);
+    const point = new THREE.Vector3(-0.15, 0.12, -range);
+    const screen = point.clone().project(world);
+    const mask = point.applyMatrix4(projection);
+    expect(mask.x).toBeCloseTo(screen.x, 8);
+    expect(mask.y).toBeCloseTo(screen.y, 8);
+    expect(mask.z).toBeCloseTo(new THREE.Vector3(0, 0, -range).project(view).z, 8);
+    expect(new THREE.Vector3(0, 0, -range - 0.2).project(view).z).toBeGreaterThan(mask.z);
+    expect(new THREE.Vector3(0, 0, -range + 0.2).project(view).z).toBeLessThan(mask.z);
+  }
 });

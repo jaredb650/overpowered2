@@ -23,7 +23,7 @@ import { DynamicResolution } from './DynamicResolution';
 import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
-import { ViewOccluderBatch } from './viewOccluder';
+import { stabProjection, ViewOccluderBatch } from './viewOccluder';
 import { warmFrameGrab } from '../fx/layers/frameGrab';
 
 type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
@@ -168,6 +168,7 @@ export class Renderer implements RenderSystem {
   private fallbackClock = new THREE.Timer();
   /** Execution-only victim subtree whose opaque meshes hide viewmodel pixels behind them. */
   private viewOccluderRoot: THREE.Object3D | null = null;
+  private stabRoot: THREE.Object3D | null = null;
   private occWorldDepth: THREE.WebGLRenderTarget | null = null;
   private occPreDepth: THREE.WebGLRenderTarget | null = null;
   private viewOccDepthFix: FullscreenPass | null = null;
@@ -292,11 +293,16 @@ export class Renderer implements RenderSystem {
     this.postState.setLowHealth(0);
     this.xray.clear();
     this.viewOccluderRoot = null;
+    this.stabRoot = null;
   }
 
   /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
   setViewOccluder(root: THREE.Object3D | null): void {
     this.viewOccluderRoot = root;
+  }
+
+  setStabOccluder(root: THREE.Object3D | null): void {
+    this.stabRoot = root;
   }
 
   private readonly warmedOccluders = new WeakSet<THREE.Object3D>();
@@ -987,12 +993,12 @@ export class Renderer implements RenderSystem {
   }
 
   /**
-   * Draws only the execution victim's visible opaque meshes depth-only into [0, VIEW_DEPTH_MAX] using the victim's
+   * Draws only the victim's visible opaque meshes depth-only into [0, VIEW_DEPTH_MAX] using the victim's
    * own materials (preserving wound displacement, skin/anatomy cutouts, and face settings), the world camera's pose,
-   * and the viewmodel camera's projection (shared FOV 1.000).
+   * and the viewmodel depth encoding.
    */
   private drawViewOccluderDepth(worldFrame: number): void {
-    const root = this.viewOccluderRoot;
+    const root = this.viewOccluderRoot ?? this.stabRoot;
     if (!root) return;
     const batch = this.occluderBatch;
     if (batch.collect(root) === 0) return;
@@ -1002,8 +1008,13 @@ export class Renderer implements RenderSystem {
     cam.matrixWorld.copy(camera.matrixWorld);
     cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
     cam.position.setFromMatrixPosition(camera.matrixWorld);
-    cam.projectionMatrix.copy(viewCamera.projectionMatrix);
-    cam.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
+    if (this.viewOccluderRoot) {
+      cam.projectionMatrix.copy(viewCamera.projectionMatrix);
+      cam.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
+    } else {
+      stabProjection(cam.projectionMatrix, camera.projectionMatrix, viewCamera.projectionMatrix);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    }
     cam.layers.set(OCCLUDER_LAYER);
 
     const prevMode = this.listMode;
@@ -1256,10 +1267,10 @@ export class Renderer implements RenderSystem {
 
     // Viewmodel first, in a sliver of the depth range, then the world in the same target. One MSAA
     // surface and one resolve serve both, and the tiler never shades world pixels behind the gun.
-    // During an execution scene (`viewOccluderRoot` set), all three passes (opaque world -> victim
+    // During an execution or a stab, all three passes (opaque world -> victim
     // depth prepass -> opaque viewmodel) still share `sceneTarget`'s single MSAA surface and resolve,
     // preserving full 4x MSAA on Ultra while hiding viewmodel pixels behind the victim's real geometry.
-    const occlude = this.viewOccluderRoot !== null && viewScene.visible;
+    const occlude = (this.viewOccluderRoot !== null || this.stabRoot !== null) && viewScene.visible;
     if (occlude) this.ensureViewOccTargets();
     const target = this.sceneTarget;
     renderer.setRenderTarget(target);

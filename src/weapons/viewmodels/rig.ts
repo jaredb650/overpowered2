@@ -608,7 +608,8 @@ export class Rig implements ViewmodelRig {
     a.bladeHeat = 0;
     a.heavyCharge = 0;
     a.contact = -1;
-    a.sink = 0;
+    this.setStabBody(null);
+    this.setSink(0);
     this.swingLag = 0;
     this.dragLeft = 0;
     a.spinRate = 0;
@@ -776,7 +777,17 @@ export class Rig implements ViewmodelRig {
     this.swing('block', 0.16);
   }
 
-  /** Hides `metres` of blade back from its tip (`Anim.sink`): the part inside a body or the floor. 0 shows it all. */
+  private stabBody: THREE.Object3D | null = null;
+
+  setStabBody(body: THREE.Object3D | null): void {
+    const render = this.ctx.render;
+    if (!render.setStabOccluder || body === this.stabBody) return;
+    if (body) render.warmViewOccluder?.(body);
+    this.stabBody = body;
+    this.a.stabDepth = body !== null;
+    render.setStabOccluder(body);
+  }
+
   setSink(metres: number): void {
     this.a.sink = Math.max(0, metres);
   }
@@ -1818,9 +1829,9 @@ export class Rig implements ViewmodelRig {
     this.frost = damp(this.frost, this.frostLeft > 0 ? 1 : 0, this.frostLeft > 0 ? 7 : 0.9, dt);
     u.uFrost.value = this.frost;
     u.uGunHeat.value = Math.max(this.a.heat, this.a.bladeHeat);
-    // The blade's cut-off (Anim.sink), as the z in the model below which the blade is not drawn. Far away: nothing hidden.
+    // Only use the flat cut-off for floors and stand-in renderers. A body masks the original mesh.
     const tip = this.def?.bladeTip;
-    u.uSink.value = tip !== undefined && this.a.sink > 0 ? tip + this.a.sink : -1e4;
+    u.uSink.value = !this.a.stabDepth && tip !== undefined && this.a.sink > 0 ? tip + this.a.sink : -1e4;
     this.maskScope();
     this.pollDevices();
   }

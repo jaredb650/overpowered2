@@ -492,8 +492,8 @@ function energize(model: Model, smear: SwordSmear, clock: { t: number }, a: Anim
   }
   smear.follow(ENERGY_TRAIL);
   const beam = model.parts.beam!;
-  // A beam sunk into a body (a.sink) is shortened by the same length.
-  beam.scale.z = Math.max(0.02, outCubic(clamp(a.draw)) * clamp(1 - a.sink / BEAM_LEN));
+  // Keep the full beam when the victim masks its core and halo.
+  beam.scale.z = Math.max(0.02, outCubic(clamp(a.draw)) * (a.stabDepth ? 1 : clamp(1 - a.sink / BEAM_LEN)));
   const t = a.time;
   const swinging = a.swing && a.swing !== 'windup' && a.swingP < 1 ? 1 : 0;
   const f = (1 + 0.05 * Math.sin(t * 61) + 0.035 * Math.sin(t * 147 + 1.3) + (Math.random() - 0.5) * 0.05) * (1 + 0.2 * swinging + 0.5 * a.bladeHeat);

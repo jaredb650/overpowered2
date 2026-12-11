@@ -595,8 +595,10 @@ export interface ViewmodelRig extends GameSystem {
   contact?(kind: 'flesh' | 'kill' | 'hard'): void;
   /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */
   deflect?(x: number, y: number, z: number, parry: boolean): void;
-  /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
+  /** Authored penetration used for the hand animation and floor clips. */
   setSink?(metres: number): void;
+  /** Keep the character in the depth pass through the whole thrust, including withdrawal. */
+  setStabBody?(body: THREE.Object3D | null): void;
   /**
    * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
    * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.

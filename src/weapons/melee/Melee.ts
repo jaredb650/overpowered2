@@ -1330,7 +1330,7 @@ export class Melee {
       : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
     // Stabs 1 to 5 of the flurry: each its own short sink, in and out with the hands.
     if (flurry && f.jab >= 0) m = Math.max(m, flurrySinkDepth(f.depth, f.jab, this.p));
-    if (Math.abs(m - this.sinkShown) < 1e-4) return;
+    if (m === this.sinkShown || (m > 0 && Math.abs(m - this.sinkShown) < 1e-4)) return;
     this.sinkShown = m;
     this.ctx.viewmodel.setSink?.(m);
   }
@@ -1386,6 +1386,7 @@ export class Melee {
     f.depth = 0;
     f.enemy = null;
     this.sunk.depth = 0;
+    this.ctx.viewmodel.setStabBody?.(null);
     if (this.sinkShown === 0) return;
     this.sinkShown = 0;
     this.ctx.viewmodel.setSink?.(0);
@@ -1610,6 +1611,11 @@ export class Melee {
     const impact = swing.impact ?? 0;
     const flurry = this.flurryOn;
     c.viewmodel.swing(swing.move, seconds, impact, charge);
+    // A nearby body can overlap the steel before the damage frame and after the authored pull-out.
+    if ((this.special === 'stab' || this.special === 'flurry') && c.viewmodel.setStabBody) {
+      const target = c.enemies.raycast(c.player.eye, c.player.forward, swing.reach);
+      if (target?.enemy.char.root) c.viewmodel.setStabBody(target.enemy.char.root);
+    }
     // The katana's swing is heard to peak as its blade arrives (SOUND_PEAK). Its swing 3 no longer adds a clank on a miss.
     const impactReal = flurry ? (seconds * impact) / Math.max(KneeFlurryTuning.speed, 0.1) : seconds * impact;
     const delay = this.katana ? Math.max(0, impactReal - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
@@ -2842,10 +2848,11 @@ export class Melee {
     if (this.special !== 'stab' && this.special !== 'flurry') return;
     const c = this.ctx;
     const eye = c.player.eye;
-    const seen = !!c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+    const seen = c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+    if (seen && e.char.root) c.viewmodel.setStabBody?.(e.char.root);
     // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's stabs each a short way (flurryIn). The
     // flurry holds him and pulls out of him whether or not the crosshair meets him: only its sink needs that.
-    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, seen);
+    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, !!seen);
     else if (seen) this.sinkStab(e, point, killed, vaporize);
   }
 

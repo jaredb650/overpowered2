@@ -370,7 +370,9 @@ export interface RenderSystem extends GameSystem {
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
-  /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
+  /** Depth-test the first-person blade against this character at its world position. */
+  setStabOccluder?(root: THREE.Object3D | null): void;
+  /** Execution victims take priority over ordinary stab contacts. */
   setViewOccluder?(root: THREE.Object3D | null): void;
   /**
    * Compiles, off the frame, the shaders an execution's view-occluder pass will draw `root` with (once per root), so the

@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 
+/** Use the world's on-screen silhouette and the viewmodel's depth encoding at the same eye-space Z. */
+export function stabProjection(out: THREE.Matrix4, world: THREE.Matrix4, view: THREE.Matrix4): void {
+  out.copy(world);
+  out.elements[10] = view.elements[10];
+  out.elements[14] = view.elements[14];
+}
+
 /**
- * Zero-allocation collector and material-state guard for the execution-only victim depth prepass.
+ * Zero-allocation collector and material-state guard for the victim depth prepass.
  *
  * Instead of replacing the victim's materials with a generic `MeshDepthMaterial` (which would drop wound
  * vertex displacement, skin/anatomy cutouts, and `BackSide`/`DoubleSide` face rules), this renders the

@@ -598,3 +598,25 @@ describe('katana transitions', () => {
     expect(frame(0).h.distanceTo(start.h)).toBeLessThan(1e-5);
   });
 });
+
+it('keeps the same hilt and point throughout a thrust whether the body masks the blade or not', () => {
+  function thrust(masked: boolean) {
+    resetClip();
+    const a = new Anim();
+    a.dt = 1 / 120;
+    a.swing = 'heavyThrust';
+    a.swingSeconds = 0.66;
+    a.impact = 0.23;
+    a.stabDepth = masked;
+    const poses = [];
+    for (let i = 0; i <= 79; i++) {
+      const p = i * a.dt / a.swingSeconds;
+      a.sink = 0.72 * THREE.MathUtils.smoothstep(p, a.impact, 0.38) * (1 - THREE.MathUtils.smoothstep(p, 0.69, 0.83));
+      step(a, p);
+      const { h, b } = frame(i * a.dt);
+      poses.push([h, h.clone().addScaledVector(b, 0.98)]);
+    }
+    return poses;
+  }
+  expect(thrust(true)).toEqual(thrust(false));
+});

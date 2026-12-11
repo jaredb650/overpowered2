@@ -18,6 +18,7 @@ const FPS = 120;
 /** What the viewmodel and the camera were told, frame by frame. */
 const told = { swings: [] as [string, number, number][], contacts: [] as string[], sinks: [] as number[], kicks: [] as number[] };
 let ray: boolean;
+const targets: (THREE.Object3D | null)[] = [];
 /** gore.carry while a test sets it (a stab kill's hold), else the stub's. */
 let carry: ((target: unknown, pull: (p: THREE.Vector3, v: THREE.Vector3) => void, share?: number, float?: number) => THREE.Vector3 | null) | null = null;
 
@@ -27,11 +28,12 @@ beforeAll(async () => {
   vm.swing = (move: string, seconds: number, impact = 0) => told.swings.push([move, seconds, impact]);
   vm.contact = (kind: string) => told.contacts.push(kind);
   vm.setSink = (m: number) => told.sinks.push(m);
+  vm.setStabBody = (body: THREE.Object3D | null) => targets.push(body);
   (r.ctx.camera as unknown as Record<string, unknown>).kick = () => told.kicks.push(r.ctx.time.elapsed);
   const gore = r.ctx.gore;
   r.ctx.gore = new Proxy(gore, {
     get: (t, k) => (k === 'raycastCharacter'
-      ? (_c: unknown, eye: THREE.Vector3, dir: THREE.Vector3) => (ray ? { point: eye.clone().addScaledVector(dir, 2), region: 'chest', bone: 0 } : null)
+      ? (_c: unknown, eye: THREE.Vector3, dir: THREE.Vector3) => (ray ? { distance: 2, point: eye.clone().addScaledVector(dir, 2), region: 'chest', bone: 0 } : null)
       : k === 'carry' && carry ? carry : Reflect.get(t, k)),
   }) as Ctx['gore'];
 });
@@ -53,6 +55,7 @@ beforeEach(() => {
   r.weapons.katanaSheath.state = 'drawn';
   r.run(0.5);
   told.swings.length = told.contacts.length = told.sinks.length = told.kicks.length = 0;
+  targets.length = 0;
   ray = true;
   const chain = MELEE.sword.chain;
   [0.28, 0.23, 0.29].forEach((x, i) => setImpact(chain[i]!, x));
@@ -171,8 +174,12 @@ describe('the blade hidden in a body', () => {
 
   it('a heavy thrust into a living body runs its authored blade depth in, then pulls it all back out by the end of the move', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35));
+    const body = new THREE.Group();
+    Object.assign(d.char, { root: body });
     untilHeavyThrust(d.hits);
     r.run(0.7, FPS);
+    expect(targets).toContain(body);
+    expect(targets.at(-1)).toBeNull();
     // driveSink dedupes deltas < 1e-4 m, so the final tick onto the plateau may sit within 1e-4 of sinkHit/sinkKill.
     expect(Math.max(...told.sinks)).toBeCloseTo(KATANA.heavies.thrust.sinkHit!, 3);
     expect(told.sinks.at(-1)).toBe(0);

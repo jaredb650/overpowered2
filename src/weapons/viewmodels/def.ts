@@ -265,6 +265,8 @@ export class Anim {
   readonly deflect: Deflect = { n: 0, x: 0, y: 0, z: -0.6, parry: false };
   /** Metres of blade hidden, back from the tip (Rig.setSink): the part inside a body or the floor. 0 hides nothing. */
   sink = 0;
+  /** Real geometry occludes the full blade throughout the thrust. */
+  stabDepth = false;
   /** Additive transform around the model origin, written by the clip. */
   readonly gunP = new THREE.Vector3();
   readonly gunR = new THREE.Vector3();
