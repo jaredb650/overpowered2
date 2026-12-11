@@ -36,9 +36,9 @@ const FINGERS: readonly FingerSpec[] = [
   { x: 0.0305, y: -0.003, z: -0.087, len: [0.036, 0.022, 0.021], r: 0.0095, bone: B.pinky, splay: 0.08 },
 ];
 
-const THUMB_BASE: V3 = [-0.03, -0.012, -0.026];
+const THUMB_BASE: V3 = [-0.026, -0.012, -0.026];
 const THUMB_DIR = new THREE.Vector3(-0.56, -0.28, -0.78).normalize();
-const THUMB_LEN = [0.05, 0.037, 0.031] as const;
+const THUMB_LEN = [0.044, 0.032, 0.027] as const;
 /** Flexing the thumb folds it across the palm, around this axis. */
 const THUMB_FLEX = new THREE.Vector3(0.3, -0.92, 0.22).normalize();
 /** Opposition swings it under the palm. */
@@ -86,7 +86,7 @@ function chainSkin(bones: readonly number[], origin: THREE.Vector3, dir: THREE.V
   };
 }
 
-function digit(m: Mesher, base: THREE.Vector3, dir: THREE.Vector3, len: readonly [number, number, number], r: number, upHint: THREE.Vector3): void {
+function digit(m: Mesher, base: THREE.Vector3, dir: THREE.Vector3, len: readonly [number, number, number], r: number, upHint: THREE.Vector3, rootFlare = 0): void {
   const u = new THREE.Vector3().crossVectors(upHint, dir).normalize();
   const v = new THREE.Vector3().crossVectors(dir, u).normalize();
   // u x v = dir keeps the ring right-handed about the travel direction.
@@ -100,6 +100,11 @@ function digit(m: Mesher, base: THREE.Vector3, dir: THREE.Vector3, len: readonly
     const t = -0.012 + (i / steps) * (total + 0.012);
     const k = t / total;
     let rad = r * (1.03 - 0.17 * Math.max(0, k));
+    if (rootFlare) {
+      rad += rootFlare * (1 - THREE.MathUtils.smoothstep(t, 0.008, j1));
+      // Round off the heel inside the glove so its open edge never shows as the thumb turns.
+      if (t < 0.008) rad *= Math.sqrt(1 - ((0.008 - t) / 0.021) ** 2);
+    }
     // Pads swell between joints, and the leather pinches at each crease.
     const near = Math.min(Math.abs(t - j1), Math.abs(t - j2));
     rad *= 0.955 + 0.075 * Math.min(1, near / 0.0085);
@@ -260,9 +265,11 @@ function fingers(m: Mesher): void {
     m.skinFn = null;
   }
   const tb = new THREE.Vector3(...THUMB_BASE);
-  m.skinFn = chainSkin([B.thumb, B.thumb + 1, B.thumb + 2], tb, THUMB_DIR, [THUMB_LEN[0], THUMB_LEN[0] + THUMB_LEN[1]], 0.0068);
+  // Let the flared root grow out of the thenar pad, with the heel anchored to the palm.
+  m.skinFn = chainSkin([B.hand, B.thumb, B.thumb + 1, B.thumb + 2], tb, THUMB_DIR,
+    [0.008, THUMB_LEN[0], THUMB_LEN[0] + THUMB_LEN[1]], 0.008);
   m.use(F.leather);
-  digit(m, tb, THUMB_DIR, THUMB_LEN, 0.0132, new THREE.Vector3(0.55, 0.8, -0.15).normalize());
+  digit(m, tb, THUMB_DIR, THUMB_LEN, 0.0132, new THREE.Vector3(0.55, 0.8, -0.15).normalize(), 0.0065);
   m.skinFn = null;
 }
 
@@ -503,12 +510,15 @@ export class Arm {
       _axis.set(ax.x * s, ax.y, ax.z);
       q.setFromAxisAngle(_axis, ang * s);
     };
-    // Thumb: opposition then flex at the base, plain flex beyond.
+    // Opposition and flex place the metacarpal.
     rot(THUMB_OPPOSE, p[0]!, _q0);
     rot(THUMB_FLEX, p[1]!, _q1);
     b[B.thumb]!.quaternion.multiplyQuaternions(_q0, _q1);
-    rot(THUMB_FLEX, p[2]!, b[B.thumb + 1]!.quaternion);
-    rot(THUMB_FLEX, p[3]!, b[B.thumb + 2]!.quaternion);
+    // The two outer joints hinge across the thumb pad. As the thumb opposes, the pad
+    // turns toward the fingers. Rotate the hinge about the shaft without twisting the mesh.
+    const hinge = _t.copy(THUMB_FLEX).applyAxisAngle(THUMB_DIR, p[0]! - 2.1);
+    rot(hinge, p[2]!, b[B.thumb + 1]!.quaternion);
+    rot(hinge, p[3]!, b[B.thumb + 2]!.quaternion);
     for (let f = 0; f < 4; f++) {
       const bi = B.index + f * 3;
       const o = 4 + f * 4;

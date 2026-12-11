@@ -12,19 +12,19 @@ export const HANDS = {
   }),
   /** Pistol grip: three fingers wrapped, index along the trigger, thumb over the top. */
   grip: pose({
-    thumb: [0.9, 0.55, 0.4, 0.3], index: [0.62, 0.95, 0.5, 0.05], middle: [1.25, 1.5, 0.95, 0], ring: [1.3, 1.5, 1.0, 0], pinky: [1.35, 1.45, 1.0, -0.03],
+    thumb: [1.13, -0.04, 0.8, 0.83], index: [0.62, 0.95, 0.5, 0.05], middle: [1.25, 1.5, 0.95, 0], ring: [1.3, 1.5, 1.0, 0], pinky: [1.35, 1.45, 1.0, -0.03],
   }),
   /** Cradling a handguard from below. */
   support: pose({
-    thumb: [0.1, -0.3, 0.15, 0.1], index: [0.72, 1.0, 0.45, 0.45], middle: [0.75, 1.05, 0.5, 0.35], ring: [0.77, 1.08, 0.55, 0.25], pinky: [0.81, 1.1, 0.6, 0.15],
+    thumb: [0.53, -0.18, 0.65, 0.43], index: [0.72, 1.0, 0.45, 0.45], middle: [0.75, 1.05, 0.5, 0.35], ring: [0.77, 1.08, 0.55, 0.25], pinky: [0.81, 1.1, 0.6, 0.15],
   }),
   /** The left hand of a two-handed pistol grip: fingers round the firing hand's, thumb straight along the frame. */
   pistolSupport: pose({
-    thumb: [0, 0, 0.1, 0.05], index: [0.75, 0.85, 0.45, 0.02], middle: [0.8, 0.9, 0.5, 0], ring: [0.85, 0.92, 0.5, -0.02], pinky: [0.9, 0.95, 0.55, -0.04],
+    thumb: [0.04, -0.1, 0.13, 0.06], index: [0.75, 0.85, 0.45, 0.02], middle: [0.8, 0.9, 0.5, 0], ring: [0.85, 0.92, 0.5, -0.02], pinky: [0.9, 0.95, 0.55, -0.04],
   }),
   /** Fist around a vertical bar. */
   foregrip: pose({
-    thumb: [1.0, 0.6, 0.5, 0.4], index: [1.05, 1.3, 0.8, 0.02], middle: [1.15, 1.4, 0.9, 0], ring: [1.2, 1.4, 0.9, 0], pinky: [1.25, 1.4, 0.9, -0.02],
+    thumb: [1.29, -0.12, 1.01, 0.63], index: [1.05, 1.3, 0.8, 0.02], middle: [1.15, 1.4, 0.9, 0], ring: [1.2, 1.4, 0.9, 0], pinky: [1.25, 1.4, 0.9, -0.02],
   }),
   /** Around a magazine. */
   cup: pose({

@@ -36,10 +36,34 @@ beforeAll(() => {
 
 afterAll(() => vi.unstubAllGlobals());
 
+function poseAt(arm: Arm, socket: THREE.Object3D, pose: Float32Array): void {
+  arm.bones[3]!.position.copy(socket.position);
+  arm.bones[3]!.quaternion.copy(socket.quaternion);
+  arm.pose.set(pose);
+  arm.applyPose();
+  arm.mesh.updateMatrixWorld(true);
+}
+
+// Bone 6 is the last knuckle. Find the end of the skinned glove beyond it.
+function thumbTip(arm: Arm): THREE.Vector3 {
+  const joint = arm.bones[6]!.getWorldPosition(new THREE.Vector3());
+  const skin = arm.mesh.geometry.getAttribute('skinIndex');
+  const point = new THREE.Vector3();
+  const tip = joint.clone();
+  for (let i = 0; i < skin.count; i++) {
+    if (skin.getX(i) !== 6) continue;
+    arm.mesh.getVertexPosition(i, point).applyMatrix4(arm.mesh.matrixWorld);
+    if (point.distanceToSquared(joint) > tip.distanceToSquared(joint)) tip.copy(point);
+  }
+  return tip;
+}
+
 describe('hand frames and support grips', () => {
   it('opposes both thumbs into the palm, not through the armoured back', () => {
     const tips: THREE.Vector3[] = [];
     for (const arm of arms) {
+      arm.bones[3]!.position.setScalar(0);
+      arm.bones[3]!.quaternion.identity();
       arm.pose.fill(0);
       arm.applyPose();
       arm.mesh.updateMatrixWorld(true);
@@ -60,11 +84,7 @@ describe('hand frames and support grips', () => {
     const model = new Model(kit.mesher(), kit.mats);
     const socket = model.support('support', [0, 0, 0]);
     const arm = arms[1]!;
-    arm.bones[3]!.position.copy(socket.position);
-    arm.bones[3]!.quaternion.copy(socket.quaternion);
-    arm.pose.set(HANDS.support);
-    arm.applyPose();
-    arm.mesh.updateMatrixWorld(true);
+    poseAt(arm, socket, HANDS.support);
     const palm = new THREE.Vector3(0, -1, 0).applyQuaternion(socket.quaternion);
     const fingers = new THREE.Vector3(0, 0, -1).applyQuaternion(socket.quaternion);
     expect(palm.y).toBeGreaterThan(0.7);
@@ -74,10 +94,37 @@ describe('hand frames and support grips', () => {
     // Middle knuckles out on the far side, last knuckles up it.
     for (const bone of [8, 11, 14, 17]) expect(arm.bones[bone]!.getWorldPosition(new THREE.Vector3()).x).toBeGreaterThan(0.015);
     for (const bone of [9, 12, 15, 18]) expect(arm.bones[bone]!.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(0.015);
-    const thumb = arm.bones[6]!.getWorldPosition(new THREE.Vector3());
-    expect(thumb.z).toBeLessThan(-0.06);
-    expect(thumb.x).toBeLessThan(-0.03);
-    expect(thumb.y).toBeGreaterThan(0.015);
+    const base = arm.bones[4]!.getWorldPosition(new THREE.Vector3());
+    const knuckle = arm.bones[5]!.getWorldPosition(new THREE.Vector3());
+    const joint = arm.bones[6]!.getWorldPosition(new THREE.Vector3());
+    const tip = thumbTip(arm);
+    expect(joint.x).toBeLessThan(-0.03);
+    expect(joint.y).toBeGreaterThan(0.015);
+    expect(knuckle.clone().sub(base).angleTo(joint.clone().sub(knuckle))).toBeGreaterThan(0.3);
+    expect(tip.x).toBeLessThan(-0.02);
+    expect(tip.z).toBeLessThan(-0.075);
+    expect(Math.abs(tip.y - joint.y)).toBeLessThan(0.008);
+  });
+
+  it.each(['gimlet', 'shotgun', 'smg', 'autocannon', 'judge'])('%s keeps the firing thumb forward above the middle finger', id => {
+    const def = defs[id]!;
+    const socket = def.model.sockets[def.right!.socket]!;
+    const arm = arms[0]!;
+    poseAt(arm, socket, def.right!.pose);
+    const tip = thumbTip(arm);
+    const joint = arm.bones[6]!.getWorldPosition(new THREE.Vector3());
+    const middle = arm.bones[12]!.getWorldPosition(new THREE.Vector3());
+    expect(tip.x).toBeLessThan(-0.018);
+    expect(tip.x).toBeGreaterThan(-0.038);
+    expect(tip.y).toBeGreaterThan(middle.y + 0.018);
+    expect(tip.z).toBeLessThan(joint.z - 0.02);
+  });
+
+  it('keeps the SMG support thumb within the short shroud', () => {
+    const def = defs.smg!;
+    const arm = arms[1]!;
+    poseAt(arm, def.model.sockets[def.left!.socket]!, def.left!.pose);
+    expect(thumbTip(arm).z).toBeGreaterThan(-0.262);
   });
 
   it.each(['smg', 'gimlet', 'harrow', 'flail', 'shotgun', 'thresher', 'deuce', 'sabot', 'kiln', 'stakegun'])('%s uses the shared handguard frame', id => {
@@ -131,6 +178,13 @@ describe('hand frames and support grips', () => {
     const socket = def.model.sockets[def.left!.socket]!;
     const palm = new THREE.Vector3(0, -1, 0).applyQuaternion(socket.quaternion);
     expect(palm.x).toBeGreaterThan(0.9);
+    const arm = arms[1]!;
+    poseAt(arm, socket, def.left!.pose);
+    const tip = thumbTip(arm);
+    const base = arm.bones[4]!.getWorldPosition(new THREE.Vector3());
+    expect(tip.x).toBeGreaterThan(base.x + 0.05);
+    expect(tip.y).toBeGreaterThan(base.y - 0.01);
+    expect(tip.z).toBeLessThan(base.z - 0.04);
   });
 
   it('keeps the pump and break-action support sockets parented to their moving parts', () => {
