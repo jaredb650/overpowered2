@@ -160,12 +160,13 @@ blade's swing and hum (`weapons/watch.ts`).
 
 ## Claymore greatsword sounds (`public/audio/sfx/claymore/`)
 
-Eleven single-take cues (2026-12-10, mono 44.1 kHz MP3): nine generated with ElevenLabs Sound Generation v2 and two owner-supplied replacements (`claymore_flesh_hit`, `claymore_chop_bisect`), levelled by each file's measured loudness (`analyze.ts` `loudness`) so swings carry heavier low-end air displacement than the katana and instant chop-apart bisections (`claymore_chop_bisect`) land right beside `katana_behead`.
+The twelve mono 44.1 kHz MP3 cues include nine generated with ElevenLabs Sound Generation v2, two owner-supplied replacements (`claymore_flesh_hit`, `claymore_chop_bisect`) and a wet slide mixed from existing recordings. They are levelled by each file's measured loudness (`analyze.ts` `loudness`) so swings carry heavier low-end air displacement than the katana and instant chop-apart bisections (`claymore_chop_bisect`) land right beside `katana_behead`.
 
 | Id | File (measured loudness / dur) | Level | Role |
 |---|---|---|---|
 | `claymore_draw` | `claymore/claymore_draw.mp3` (0.2038 / 0.371 s) | 0.17 | Heavy steel draw (`WEAPONS.greatsword.drawSound`) |
 | `claymore_swing_light` | `claymore/claymore_swing_light.mp3` (0.4650 / 0.500 s) | 0.16 | Light wide two-handed chop air whoosh |
+| `claymore_blood_slide` | `claymore/claymore_blood_slide.mp3` (0.3125 / 0.325 s) | 0.17 | The R twirl sheds blood at 190 ms. A rising wet sweep made from `blood_squish_short`, `blood_spill_2`, `blood_splatter_1` and `blood_spill_1` trails off in droplets. Volume follows the amount on the blade. A clean blade plays only the quiet swish. |
 | `claymore_swing_heavy` | `claymore/claymore_swing_heavy.mp3` (0.2906 / 0.640 s) | 0.22 | Charged directional heavy chop, cleave, whirlwind, and uppercut sweep |
 | `claymore_thrust` | `claymore/claymore_thrust.mp3` (0.4246 / 0.328 s) | 0.17 | Heavy two-handed thrust and flurry lunge |
 | `claymore_flesh_hit` | `claymore/claymore_flesh_hit.mp3` (0.3682 / 0.938 s) | 0.30 | Owner-supplied heavy chop impact on flesh (`heavy_sword_chop_impact_on_flesh__3_`, swoosh trimmed off attack) for non-bisecting hits and thrusts |

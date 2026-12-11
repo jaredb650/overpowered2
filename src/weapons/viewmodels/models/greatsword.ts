@@ -315,7 +315,6 @@ function buildGreatsword(kit: Kit): Model {
   model.socket('muzzle', [0, 0, tipZ]);
   model.socket('guard', [0, 0, GUARD_Z]);
   model.socket('tip', [0, 0, tipZ]);
-  model.socket('flipR', [0, 0, 0]);
   // Wide two-handed grip: right hand high beneath the crossguard, left hand down by the wheel pommel.
   model.hand('gripR', CLAYMORE_GEO.palmR, [0, 0, 1], [-0.32, -0.95, 0]);
   model.grasp('gripL', [0.0165, 0, 0.118], [-0.95, 0.32, 0], [0.32, 0.95, 0]);

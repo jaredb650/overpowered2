@@ -128,34 +128,46 @@ describe('Claymore arcs', () => {
     }
   });
 
-  it('turns the sword once above the open right palm and catches it before the left returns', () => {
-    const f = CLAYMORE_FLIP;
+  it.each([30, 60, 144])('twirls once with a closed right grip and a compact wrist path at %i fps', hz => {
     a.swing = 'claymoreFlip';
-    a.swingSeconds = f.seconds;
-    a.dt = 1 / 120;
+    a.swingSeconds = CLAYMORE_FLIP.seconds;
+    expect(a.swingSeconds).toBeLessThanOrEqual(0.55);
+    a.dt = 1 / hz;
+    const frames = Math.round(a.swingSeconds * hz);
+    const hand = new THREE.Vector3();
     let last = 0, total = 0;
-    const wrist = new THREE.Quaternion();
-    let rotation = 0;
-    for (let i = 0; i <= 120; i++) {
-      const p = i / 120;
+    for (let i = 0; i <= frames; i++) {
+      const p = i / frames;
       const dir = frame(p).sub(root.position);
-      if (p <= f.release || p >= f.catch) continue;
-      expect(a.left.names[0]).toBe('chestL');
-      expect(a.left.weights[0]).toBe(1);
-      expect(a.right.names[0]).toBe('flipR');
-      const angle = Math.atan2(dir.x, dir.y);
-      const next = sockets.flipR!.getWorldQuaternion(new THREE.Quaternion());
-      if (last) {
-        total += Math.atan2(Math.sin(angle - last), Math.cos(angle - last));
-        rotation += wrist.angleTo(next);
+      expect(a.right.base).toBe('gripR');
+      expect(a.right.steps).toBe(0);
+      expect(a.right.pose).toEqual(def.right!.pose);
+      sockets.gripR!.getWorldPosition(hand);
+      expect(hand.y).toBeLessThan(0);
+      expect(hand.distanceTo(new THREE.Vector3(0.25, -0.17, -0.55))).toBeLessThan(0.20);
+      if (p >= 0.16 && p <= 0.75) {
+        expect(a.left.names[0]).toBe('chestL');
+        expect(a.left.weights[0]).toBe(1);
       }
+      const angle = Math.atan2(dir.x, dir.y);
+      if (i > 0) total += Math.atan2(Math.sin(angle - last), Math.cos(angle - last));
       last = angle;
-      wrist.copy(next);
     }
-    expect(total).toBeCloseTo(2 * Math.PI, 0);
-    expect(rotation).toBeLessThan(Math.PI / 2);
+    expect(total).toBeCloseTo(2 * Math.PI, 4);
     expect(a.left.steps).toBe(0);
-    expect(a.right.steps).toBe(0);
     expect(root.position.distanceTo(new THREE.Vector3().fromArray(CLAYMORE_REST))).toBeLessThan(1e-6);
+  });
+
+  it('returns the left hand in time for a cut interrupting the twirl', () => {
+    a.dt = 1 / 60;
+    a.swing = 'claymoreFlip';
+    a.swingSeconds = CLAYMORE_FLIP.seconds;
+    const mid = frame(0.5);
+    start(chain[0]!, 60);
+    expect(frame(0).distanceTo(mid)).toBeLessThan(1e-6);
+    for (let p = a.dt / a.swingSeconds; p <= a.impact; p += a.dt / a.swingSeconds) frame(p);
+    expect(a.left.steps).toBe(0);
+    expect(a.left.base).toBe('gripL');
+    expect(a.right.base).toBe('gripR');
   });
 });

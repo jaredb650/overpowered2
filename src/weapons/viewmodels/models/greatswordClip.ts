@@ -501,85 +501,37 @@ function glintAt(a: Anim, pose: ArrayLike<number>, frac: number, size = 0.14, ms
   bound.clock.t = a.time;
 }
 
-// One-handed flourish. The grip tosses up and away from the palm. The right
-// wrist follows the catch path underneath it, never the blade's full turn.
-const flip = new ClaymoreMotion(
-  [0.13, [0.29, -0.31, -0.52, 0.89, 0.31, -0.86]],
-  [CLAYMORE_FLIP.release, [0.24, -0.22, -0.60, 1.23, 0.11, -1.05]],
-  [0.35, [0.22, -0.17, -0.62, 1.30, -0.06, -1.24]],
-  [0.54, [0.17, -0.22, -0.58, 1.32, -0.15, -1.21]],
-  [CLAYMORE_FLIP.catch, [0.23, -0.16, -0.63, 1.24, 0.08, -1.03]],
-  [0.80, [0.27, -0.28, -0.55, 0.84, 0.23, -0.87]],
-  [0.90, [0.24, -0.23, -0.49, 1.04, 0.12, -0.64]],
+// A short wrist circle. Only the point describes a full turn. The right
+// hand stays closed on gripR as the left slips off and returns.
+const twirl = new ClaymoreMotion(
+  [0.15, [0.175, -0.165, -0.565, 1.02, 0.055, -0.90]],
+  [0.26, [0.165, -0.12, -0.59, 0.95, -0.76, -1.40]],
+  [CLAYMORE_FLIP.clean, [0.19, -0.095, -0.59, -0.44, -1.13, -1.96]],
+  [0.50, [0.21, -0.11, -0.58, -0.92, -0.02, -2.20]],
+  [0.62, [0.185, -0.145, -0.565, -0.25, 0.76, -2.42]],
+  [0.75, [0.16, -0.175, -0.54, 0.71, 0.63, -1.95]],
+  [0.88, [0.205, -0.235, -0.505, 0.94, 0.24, -1.04]],
   [1, CLAYMORE_REST],
 );
-const flipAxis = new THREE.Vector3(0.12, 0.08, 1).normalize();
-const palm = new THREE.Vector3(...CLAYMORE_GEO.palmR);
-const wrist = new THREE.Vector3();
-const wristQ = new THREE.Quaternion();
-const spinQ = new THREE.Quaternion();
 let offGrip = 0;
-let returnWeight = 0;
-let openRight = 0;
 
-function flipPose(a: Anim, p: number): number {
-  const f = CLAYMORE_FLIP;
-  flip.sample(cur, p);
-  offGrip = hold(p, 0.015, 0.18, 0.77, 0.97);
-  const u = seg(p, f.release, f.catch);
-  if (u <= 0 || u >= 1) return 0;
-
-  const arc = 4 * u * (1 - u);
-  const turn = 0.72 * u + 0.28 * inOut(u);
-  _qA.setFromEuler(_eA.set(cur[3]!, cur[4]!, cur[5]!));
-  _vA.fromArray(cur);
-  const grip = a.model?.sockets.gripR;
-  if (grip) {
-    wrist.copy(grip.position).applyQuaternion(_qA).add(_vA);
-    wristQ.multiplyQuaternions(_qA, grip.quaternion);
-  }
-  _vA.add(_tipA.copy(palm).applyQuaternion(_qA));
-  _qA.premultiply(spinQ.setFromAxisAngle(flipAxis, -Math.PI * 2 * turn));
-  _vA.sub(_tipA.copy(palm).applyQuaternion(_qA));
-  cur[0] = _vA.x + 0.065 * arc;
-  cur[1] = _vA.y + 0.23 * arc;
-  cur[2] = _vA.z - 0.16 * arc;
-  _eA.setFromQuaternion(_qA);
-  cur[3] = _eA.x;
-  cur[4] = _eA.y;
-  cur[5] = _eA.z;
-  return arc;
-}
-
-function flipHands(a: Anim, airborne: number): void {
-  const flipping = a.swing === 'claymoreFlip';
-  if (flipping) {
-    openRight = Math.min(1, airborne * 2.6);
-    returnWeight = offGrip > 0 ? 1 : 0;
+function twirlHand(a: Anim): void {
+  if (a.swing === 'claymoreFlip') {
+    offGrip = hold(a.swingP, 0, 0.15, 0.76, 0.98);
   } else {
+    // An attack or guard can take over at any point in the circle.
     const available = a.impact > 0 ? a.impact * a.swingSeconds : 0.1;
-    returnWeight = Math.max(0, returnWeight - a.dt / Math.min(0.075, available * 0.8));
+    offGrip = Math.max(0, offGrip - a.dt / Math.min(0.075, available * 0.8));
   }
-  const release = offGrip * inOut(returnWeight);
-  if (release > 0) {
-    a.left.to('chestL', release).shape(HANDS.relaxed, release);
-    a.left.nudge.set(-0.045, 0.015, -0.13).multiplyScalar(release);
-  }
-  const socket = a.model?.sockets.flipR;
-  if (socket && openRight > 0 && returnWeight > 0) {
-    _qA.setFromEuler(_eA.set(cur[3]!, cur[4]!, cur[5]!)).invert();
-    socket.position.copy(wrist).sub(_vA.fromArray(cur)).applyQuaternion(_qA);
-    socket.quaternion.multiplyQuaternions(_qA, wristQ);
-    a.right.to('flipR', inOut(returnWeight)).shape(HANDS.open, 0.9 * openRight * inOut(returnWeight));
-    a.right.fingerRate = 46;
-  }
+  a.left.to('chestL', offGrip).shape(HANDS.relaxed, offGrip);
+  a.left.nudge.set(0.02, -0.14, -0.13).multiplyScalar(offGrip);
 }
 
 export function resetClaymoreClip(): void {
   set(cur, CLAYMORE_REST);
   set(from, CLAYMORE_REST);
   previousDt = 0;
-  offGrip = returnWeight = openRight = 0;
+  offGrip = 0;
   _bite.since = -1;
   _hold.move = null;
   _hold.p = 0;
@@ -624,7 +576,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
     from.set(cur);
     _bite.since = -1;
     if (move === 'spin') whirlwind.begin(from, previous, previousDt, a.swingSeconds);
-    if (move === 'claymoreFlip') flip.begin(from, previous, previousDt, a.swingSeconds);
+    if (move === 'claymoreFlip') twirl.begin(from, previous, previousDt, a.swingSeconds);
     if (move === 'load' && a.load) LOAD_IN[a.load].begin(from, previous, previousDt, 1);
     if (move && move in SWINGS) {
       SWINGS[move as keyof typeof SWINGS].motion.begin(from, previous, previousDt, a.swingSeconds);
@@ -653,7 +605,6 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
   const p = a.swingP;
   const back = move && move !== 'windup' && move !== 'load' && p > 1 ? clamp((p - 1) / Math.max(0.01, a.recover / Math.max(0.01, a.swingSeconds))) : 0;
   let heat = 0;
-  let airborne = 0;
   let smearBright = 0;
   let smearStyle: ClaymoreSmearStyle = 'light';
 
@@ -718,12 +669,8 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       heat = t < sw.load ? t / sw.load : t < sw.hit ? 1 : 1 - seg(t, sw.hit, 0.85);
     }
   } else if (move === 'claymoreFlip') {
-    airborne = flipPose(a, p);
-    smearBright = 0.42 * airborne;
-    if (p >= CLAYMORE_FLIP.catch && _releaseGlint === 0) {
-      glintAt(a, cur, 0.22, 0.14, 85);
-      _releaseGlint = 1;
-    }
+    twirl.sample(cur, p);
+    smearBright = 0.21 * hold(p, 0.18, CLAYMORE_FLIP.clean, 0.55, 0.77);
   } else if (move === 'load' && a.load) {
     const T = p * a.swingSeconds;
     const dir = a.load;
@@ -924,7 +871,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
       _guard.deflectActive = false;
     }
   }
-  if (move === 'claymoreFlip' || returnWeight > 0) flipHands(a, airborne);
+  if (move === 'claymoreFlip' || offGrip > 0) twirlHand(a);
   _guard.rendered.set(cur);
   _guard.hasRendered = true;
 
