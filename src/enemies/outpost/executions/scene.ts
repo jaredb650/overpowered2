@@ -20,7 +20,7 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
-  | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit'
+  | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop'
   // Rear knife takedowns: offered from behind with any weapon in hand.
@@ -33,12 +33,12 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit',
+  'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
-/** The katana's twelve, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 19);
+/** The katana scenes, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
 /** The rear knife takedowns, in the registry's order. */
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
@@ -49,7 +49,7 @@ export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
 export type VictimPoint = 'crown' | 'head' | 'chin' | 'collar' | 'sternum' | 'belly' | 'hips' | 'back'
   | 'shoulderL' | 'shoulderR' | 'forearmL' | 'forearmR' | 'wristL' | 'wristR'
   // The katana's: the chest bone itself; the back and front of the neck; the sides of the belly; midway between his hands.
-  | 'core' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun'
+  | 'core' | 'midChest' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun'
   // Back of the knees (`takedownBrute` hamstring slash).
   | 'kneeL' | 'kneeR';
 
@@ -374,6 +374,10 @@ export interface KatanaApi {
   pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
   /** The same, from world space (a stab placed on a body lying anywhere). */
   poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
+  /** Read a moving socket into a view-space wrist target. */
+  flightGrip(socket: string, position: THREE.Vector3, rotation: THREE.Quaternion): void;
+  /** Free flight in view space. Pass null to return the prop to the grip. */
+  flight(guard: THREE.Vector3 | null, rotation?: THREE.Quaternion): void;
   /** The blade drawn only this far from the guard; null draws it whole. */
   clip(metres: number | null): void;
   /** The afterimage ribbon. `life`: seconds a point of it lasts (left out: 0.18 for steel, 0.24 for the energy blade). */
@@ -701,6 +705,7 @@ export const VICTIM_POINTS: Readonly<Record<VictimPoint, PointDef>> = {
   wristR: { bone: HB.handR, off: [0, 0, 0] },
   // The katana's. The neck bone is at 1.53 m, about 11 cm across; the belly's sides 15 cm out from the spine.
   core: { bone: HB.chest, off: [0, 0, 0] },
+  midChest: { bone: HB.chest, off: [0, 0.10 / H, 0] },
   nape: { bone: HB.neck, off: [0, 0.04 / H, -0.06 / H] },
   throat: { bone: HB.neck, off: [0, 0.02 / H, 0.06 / H] },
   flankL: { bone: HB.spine, off: [0.15 / H, 0.06 / H, 0.02 / H] },

@@ -2,7 +2,7 @@
  * Part B verification: Overgrowth-style blood pouring from every wound kind game-wide (living & dead),
  * dry energy-blade wounds, hard per-body & global emitter caps, and 10-body <= 1 ms/frame budget.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import {
   BloodSurfacePool,
@@ -11,7 +11,10 @@ import {
 } from '../characters/anatomy/bloodSurface';
 import type { LoadedModel } from '../characters/model';
 import { HumanoidBone as B, humanoidRig } from '../characters/rig';
-import type { Ctx, DamageInfo } from '../core/contracts';
+import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
+import { victimPoint, type SceneApi, type VictimPoint } from '../enemies/outpost/executions/scene';
+import reversal from '../enemies/outpost/executions/scenes/katanaReversal';
+import { WoundKind } from '../characters/anatomy/wounds';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, type Gore } from './index';
@@ -174,6 +177,35 @@ beforeAll(async () => {
 });
 
 describe('Part B: Overgrowth-style blood pouring from every wound kind', () => {
+  it('Reversal opens both surfaces and the interior on the same line as the armor hit', () => {
+    gore.clear();
+    const char = spawnBody();
+    const camera = new THREE.PerspectiveCamera(76);
+    const viewCamera = new THREE.PerspectiveCamera(76);
+    const burst = vi.fn((_point: THREE.Vector3, _dir: THREE.Vector3) => 1);
+    const bores: THREE.Vector3[] = [];
+    const body: CharacterInstance = char;
+    body.boreThrough = (_bone, _point, dir) => {
+      bores.push(dir.clone());
+      return true;
+    };
+    const slots: number[] = [];
+    char.wound = hit => slots.push(hit.kind);
+    const api = {
+      ctx: { gore, render: { camera, viewCamera }, audio: { play() {} } },
+      char, energy: false, burstStabPlates: burst,
+      point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
+    } as unknown as SceneApi;
+    reversal.hooks!.cue!(api, 'hit');
+    expect(burst).toHaveBeenCalledTimes(1);
+    expect(slots).toEqual([WoundKind.hole, WoundKind.exit]);
+    expect(bores).toHaveLength(2);
+    const [, plateDir] = burst.mock.calls[0]!;
+    for (const bore of bores) expect(bore.dot(plateDir)).toBeCloseTo(1, 5);
+    expect(gore.surfaceBlood.activeEmittersOn(char)).toBeGreaterThanOrEqual(2);
+    expect(char.bloodiness).toBe(0);
+  });
+
   it('gives stab holes (both ends) pouring emitters on living bodies', () => {
     gore.clear();
     const c = spawnBody();

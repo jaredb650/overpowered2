@@ -2886,6 +2886,13 @@ class KatanaHands implements KatanaApi {
     _kedge.copy(edge).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld);
     this.pose(_kg, _kdir, _kedge, grip, turn);
   }
+  flightGrip(socket: string, position: THREE.Vector3, rotation: THREE.Quaternion): void {
+    this.hands?.propSocketWorld?.('katana', socket, position, rotation);
+  }
+  flight(guard: THREE.Vector3 | null, rotation?: THREE.Quaternion): void {
+    if (guard && rotation) this.hands?.placePropDirect?.('katana', 'guard', guard, rotation);
+    else this.hands?.clearDirect?.('katana');
+  }
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
   }

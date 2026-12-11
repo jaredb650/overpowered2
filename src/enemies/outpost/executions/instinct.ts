@@ -67,11 +67,13 @@ export const INSTINCT_MAX_CONE_COS = Math.cos(Math.PI / 3);
  * Short katana execution scenes used when another executable soldier is inside `INSTINCT_RADIUS`
  * so the player can rapidly chain executions:
  * - `katanaStab`: 1.10 s (floor / downed)
+ * - `katanaReversal`: 1.49 s (floor / downed)
  * - `katanaRise`: 1.50 s (stand / kneel)
  * - `katanaSpin`: 1.65 s (stand)
  */
 export const SHORT_KATANA_SCENES: ReadonlySet<ExecId> = new Set<ExecId>([
   'katanaStab',
+  'katanaReversal',
   'katanaRise',
   'katanaSpin',
 ]);

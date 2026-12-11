@@ -38,6 +38,7 @@ const right: readonly HandKey[] = [
 
 /** The katana's: bodies, weights and conditions of katana plan section 3. */
 const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickFacts): number; allowed?(f: PickFacts): boolean }>> = {
+  katanaReversal: { bodies: ['downed', 'floor'] },
   katanaStab: { bodies: ['downed', 'floor'] },
   katanaDraw: { bodies: ['stand'] },
   katanaBehead: { bodies: ['kneel', 'stand'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
@@ -142,7 +143,7 @@ function takedown(id: 'takedownStab' | 'takedownSlit' | 'takedownBrute'): ExecSc
 /** A katana placeholder: the stand-in punch, with the katana scene's own fields. */
 function katana(id: ExecId, k: NonNullable<(typeof KATANA)[ExecId]>): ExecScene {
   const base = placeholder('pistol');
-  const ground = id === 'katanaStab';
+  const ground = id === 'katanaStab' || id === 'katanaReversal';
   const draw = id === 'katanaDraw';
   return {
     ...base,

@@ -2413,7 +2413,12 @@ export class Gore implements GoreSystem {
       return false;
     }
     // Lying in blood that was there before it, it soaks it up.
-    if (this.blood.soakBody(b.char, _v)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.85, 0.28);
+    // Through wounds already paint both ends. Keep pool transfer on the
+    // floor-facing fabric instead of tinting the entire character at death.
+    const holes = this.stabBooks.get(b.char);
+    if (holes && holes.epoch === epochOf(b.char) && holes.count > 0) {
+      if (this.blood.wetAt(_v.x, _v.y, _v.z)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.48, 0.10);
+    } else if (this.blood.soakBody(b.char, _v)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.85, 0.28);
     if (!this.pours.startDeathPool(b.char.root, _v, alongX, alongZ, b.bleedKind)) return false;
     b.pooled = true;
     return true;

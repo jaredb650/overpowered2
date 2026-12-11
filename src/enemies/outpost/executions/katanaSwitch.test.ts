@@ -34,7 +34,7 @@ describe('the katana executions switch', () => {
     expect(KATANA_EXECUTIONS).toBe(true);
   });
 
-  it('off: the game is offered every scene but the katana eight; on: every scene file', () => {
+  it('off: the game is offered every scene but the katana scenes; on: every scene file', () => {
     const off = scenesInPlay(false).map(s => s.id);
     expect(off).toEqual(EXEC_IDS.filter(id => !KATANA_IDS.includes(id)));
     for (const id of KATANA_IDS) expect(off).not.toContain(id);
@@ -66,9 +66,9 @@ describe('the katana executions switch', () => {
     }
   });
 
-  it('on, katana in hand: the katana plays its own set (the stab for the downed), and the takedowns still play from behind', () => {
+  it('on, katana in hand: the katana plays its own set (both ground scenes for the downed), and the takedowns still play from behind', () => {
     const scenes = scenesInPlay(true);
-    expect(picks(scenes, facts('downed', 'sword'))).toEqual(new Set(['katanaStab']));
+    expect(picks(scenes, facts('downed', 'sword'))).toEqual(new Set(['katanaStab', 'katanaReversal']));
     for (const state of ['surrendered', 'mortal', 'panic'] as ExecState[]) {
       const got = picks(scenes, facts(state, 'sword'));
       expect(got.size, state).toBeGreaterThan(0);

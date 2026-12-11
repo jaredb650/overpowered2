@@ -7,6 +7,7 @@
  * a little further between checks and the queue waits, so the cost per frame stays flat.
  */
 import { bladeGashes } from './bladeGash';
+import { stabHoles } from './stabHole';
 import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
@@ -644,6 +645,9 @@ export class BloodField {
     const hasMap = (char.bloodMapLayer ?? 0) > 0;
     // A shredder (wounds.ts `SHREDS`) wets the body by a fixed share a round, so a spray soaks it.
     const shred = shredOf(d.source);
+    // Through stabs already have a pair of localized emitters. A generic
+    // slash would also tint the body and stamp a large fan on the floor.
+    if (d.stab?.through && stabHoles(d)) return;
     // A katana's gash bleeds from its own lips (bladeGash.ts): no wetting of the whole body for it.
     const wetAdd = bladeGashes(d) ? 0 : ((hasMap
       ? (again ? 0 : d.type === 'explosive' ? 0.3 : d.type === 'pellet' ? 0.08 : isSmallArm(d) ? 0 : s * 0.08)

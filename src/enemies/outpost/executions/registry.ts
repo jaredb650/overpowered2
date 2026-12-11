@@ -11,6 +11,7 @@ import headRip from './scenes/headRip';
 import floorPistol from './scenes/floorPistol';
 import floorKnife from './scenes/floorKnife';
 import stomp from './scenes/stomp';
+import katanaReversal from './scenes/katanaReversal';
 import katanaStab from './scenes/katanaStab';
 import katanaDraw from './scenes/katanaDraw';
 import katanaBehead from './scenes/katanaBehead';
@@ -34,7 +35,7 @@ import takedownBrute from './scenes/takedownBrute';
 export const SCENES: readonly ExecScene[] = [
   pistol, knife, grenade, headRip, floorPistol, floorKnife, stomp,
   katanaStab, katanaDraw, katanaBehead, katanaSkewer, katanaCuts, katanaRise, katanaDisarm, katanaSpin,
-  katanaFace, katanaBash, katanaBisect, katanaYSplit,
+  katanaFace, katanaBash, katanaBisect, katanaYSplit, katanaReversal,
   boneSpear, spearHand, faceDent, headChop,
   takedownStab, takedownSlit, takedownBrute,
 ];

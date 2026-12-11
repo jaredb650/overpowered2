@@ -175,7 +175,7 @@ interface ArcParams {
  * - Active arc runs over [from + ARC_PAD_IN, to - ARC_PAD_OUT] so at 60 fps at most 3 frame intervals (<= 0.050 s)
  *   exceed 1 m/s.
  */
-const ARC_PAD_IN = 0.009;
+const ARC_PAD_IN = 0.013;
 const ARC_PAD_OUT = 0.014;
 
 /**
@@ -459,7 +459,7 @@ function frame(api: SceneApi, t: number): void {
           const activeTo = c.to - (i === 0 ? 0.004 : ARC_PAD_OUT);
           const s = seg(t, activeFrom, activeTo);
           const s2 = s * s;
-          const u = s2 * s2;
+          const u = inOut(s2);
           if (i === 0 && wound) {
             evalPlaneAFromBasis(api, 0, u, _footA, _e1A, _e2A, _pose);
           } else {

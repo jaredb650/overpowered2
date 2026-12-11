@@ -109,7 +109,8 @@ describe('katanaStab: contract, timings, pool and sounds', () => {
       const swordFacts: PickFacts = { body, state: body, headWhole: true, armR: true, armL: true, lane: true, weapon: 'sword', type: 'trooper' };
       const swordAllowed = allowedScenes(SCENES, swordFacts);
       expect(swordAllowed.some(s => s.id === 'katanaStab')).toBe(true);
-      expect(pickScene(swordAllowed, swordFacts, ['katanaStab'])?.id).toBe('katanaStab');
+      expect(pickScene(swordAllowed, swordFacts, ['katanaReversal'])?.id).toBe('katanaStab');
+      expect(pickScene(swordAllowed, swordFacts, ['katanaStab'])?.id).toBe('katanaReversal');
 
       const gunFacts: PickFacts = { ...swordFacts, weapon: 'smg' };
       expect(allowedScenes(SCENES, gunFacts).some(s => s.id === 'katanaStab')).toBe(false);
@@ -557,6 +558,7 @@ describe('katanaStab on the real Outpost (downed, floor, steel, energy, and blas
         const scale = g.ctx.time.scale;
 
         g.markStart();
+        g.x.force = 'katanaStab';
         g.x.hold.begin();
         expect(g.x.metrics.id).toBe('katanaStab');
         expect(g.x.metrics.body).toBe(mode === 'goreDown' ? 'downed' : 'floor');

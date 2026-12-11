@@ -271,6 +271,13 @@ export function armCheck(
     pose: (guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) => poseKatana(hands, guard, dir, edge, grip, turn),
     poseOn: (at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) =>
       poseKatana(hands, toView(at, _k), dirToView(dir, _kd), dirToView(edge, _ke), grip, turn),
+    flightGrip(socket: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
+      hands.propSocketWorld('katana', socket, position, rotation);
+    },
+    flight(guard: THREE.Vector3 | null, rotation?: THREE.Quaternion) {
+      if (guard && rotation) hands.placePropDirect('katana', 'guard', guard, rotation);
+      else hands.clearDirect('katana');
+    },
     clip: (m: number | null) => hands.clipBlade(m),
     trail: () => {}, blood: () => {}, beam: () => {},
     tip: (out: THREE.Vector3) => {

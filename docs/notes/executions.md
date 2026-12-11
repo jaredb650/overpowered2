@@ -1078,7 +1078,7 @@ let-go look), so the room check and the carry run before the real scenes exist.
 in hand owns at least one scene that can be played on this man (allowed and placed), only such scenes are drawn from: with the
 katana out the stomp, pistol, knife, grenade and head rip never play; with any other weapon no katana scene plays; when no katana
 scene fits (no room for the draw, no gun to knock away) the ordinary set plays, so F never does nothing. Among a weapon's own
-scenes the last one played weighs 0 while another can be drawn, the one before it 0.3; one scene allowed (the stab) repeats.
+scenes the last one played weighs 0 while another can be drawn, the one before it 0.3; a lone eligible scene can repeat.
 `bodyOffered` counts only scenes the weapon in hand may use. The lab can still force any kind that is allowed.
 
 **Blade limits** (`ExecScene.blade`). Standing distance 0.50 to 1.50 m, kneeling 0.45 to 1.30, floor and downed 0.45 to 0.90
@@ -1260,7 +1260,7 @@ needed beyond the flag:
 `/?sandbox=executions` takes `exec=` with the eight ids, and: `weapon=<id>` (the weapon in hand: `sword` puts the katana there),
 `energy=1` (fits `swordEnergy`), `armed=1` (a standing or panicked man keeps his gun; with the katana and no `armed=1` he drops it
 when put in his state). With a blade scene the side camera stands 3.4 m out, not 2.4. `state=floor` and `state=downed` work with
-`katanaStab`.
+`katanaStab` and `katanaReversal`.
 
 ### The rising split and the blood shake (`scenes/katanaRise.ts`, `scenes/katanaShake.ts`): the template
 
@@ -1662,6 +1662,18 @@ so `armEndSeen: false` on every variant, trail off 0.98, `organ_splat` + `limb_t
   shoulder, so the screen-left half carries his right arm/shoulder while the screen-right half carries his head and left arm; both
   halves fold open over ~0.9 s with limp ragdoll arms and no head strand (`docs/notes/gore.md`).
 - **`NEED: src/enemies/outpost/executions/index.ts` (`api.tear`):** Optional endpoint offsets on `api.tear(from, to, fromOff?, toOff?)` would let `katanaSkewer` avoid calling `ctx.gore.tearOpen` directly for the ~25 cm horizontal lower-stomach opening.
+
+### Reversal (`scenes/katanaReversal.ts`)
+
+The two grounded katana scenes alternate when both fit. Reversal lasts 1.49 s. The left hand releases the hilt
+and the right catches it at 0.52 s. During the flip, `flight` positions the prop independently and `flightGrip` reads
+the moving sockets so each hand can approach or leave without pulling the blade along. At the catch the right
+hand takes over. The end hook also clears direct placement if the scene is interrupted.
+
+At 0.69 s the impact cue runs before the death handoff, while armor is still attached. It converts the viewmodel
+motion to world space and uses the same line for the plate check and the through wound. The entry point stays
+in bone space so the visible blade follows it during recoil. The two wound emitters handle bleeding. A pool
+beneath a body with an open channel only stains the floor-facing surface.
 
 ### The stab and twist (`scenes/katanaStab.ts`)
 
