@@ -46,6 +46,19 @@ export const player = [
     thump(s, 150, 0.06, 0.6, 2);
     s.noise('white', 0.25).bp([[0, 1400], [0.2, 3000]], 1).env(perc(0.2, 0.75, 0.004)).out();
   }),
+  // A sole starting to slip: two short catches followed by a descending scrape.
+  r('wallrun_slip', { dur: 0.29, n: 2, mix: 'player', over: { volume: 0.34 } }, s => {
+    thump(s, 135, 0.045, 0.65, 2);
+    s.at(0.065, () => thump(s, 103, 0.055, 0.48, 2));
+    s.noise('pink', 0.24).bp([[0, 2450], [0.22, 480]], 1.3).env(perc(0.21, 0.9, 0.006)).out();
+    s.grains(0.2, t => 230 * Math.exp(-t * 10), 0.002).hp(1600).out(0.4);
+  }),
+  // A low push through the heel into a rising rush of air as a slide becomes a jump.
+  r('slide_jump', { dur: 0.27, n: 3, mix: 'player', over: { volume: 0.38 } }, s => {
+    thump(s, s.r(86, 104), 0.09, 0.95, 2);
+    s.noise('brown', 0.11).bp(620, 0.8).env(perc(0.08, 0.7, 0.002)).drive(2).out();
+    whoosh(s, { from: 380, to: 2050, dur: 0.25, q: 0.9, peakAt: 0.25, level: 0.82 });
+  }),
   r('wallrun_loop', { dur: 1.6, mix: 'loop2d', loop: true, over: { volume: 0.32 } }, s => {
     s.noise('white').bp(2800, 1.1).sweep(s.wander(4, 900)).am(s.wander(26, 0.5)).out(0.42);
     s.grains(2.2, () => 180, 0.0015).bp(3700, 2).drive(1.6).out(0.75);

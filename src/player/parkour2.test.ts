@@ -267,6 +267,23 @@ describe('ledges in general', () => {
     expect(stepUntil(() => p.mantling, 0.2)).toBe(true);
   });
 
+  it('draws the body to a deliberate grip and stays put while forward and crouch are held', () => {
+    reset();
+    const p = game.player;
+    p.teleport(new THREE.Vector3(LANE.open, 2.3, FACE + 1.02), 0);
+    game.input.simulate('forward', true);
+    game.input.simulate('slide', true);
+    for (let i = 0; i < 45; i++) {
+      const z = p.position.z;
+      step();
+      expect(p.hanging).toBe(true);
+      expect(Math.abs(p.position.z - z)).toBeLessThanOrEqual(MOVE.hangSettleSpeed * DT + 1e-6);
+      expect(p.isPenetrating()).toBe(false);
+    }
+    game.input.simulate('slide', false);
+    expect(stepUntil(() => p.mantling, 0.15)).toBe(true);
+  });
+
   it('shimmies with A and D, stops at the end of the lip, and wraps round an outside corner', () => {
     hangOn(LANE.ledge, 6);
     const p = game.player;
@@ -446,6 +463,27 @@ describe('pipes and narrow columns', () => {
     expect(p.pipeClimbing).toBe(true);
     expect(p.position.y).toBeLessThan(6 - 1.55 + 0.05);
     expect(p.position.y).toBeGreaterThan(6 - 1.55 - 0.1);
+  });
+
+  it('completes an uninterrupted orbit without reversing at the far side', () => {
+    jumpAt(LANE.pipe8);
+    const p = game.player;
+    expect(stepUntil(() => p.pipeClimbing, 1)).toBe(true);
+    game.input.simulate('forward', false);
+    game.input.simulate('right', true);
+    const start = p.pipeNormal.clone();
+    let total = 0;
+    for (let i = 0; i < Math.ceil(2 * Math.PI / (DT * MOVE.pipeOrbitSpeed)); i++) {
+      const a = p.pipeNormal.clone();
+      step();
+      const b = p.pipeNormal;
+      const turn = Math.atan2(a.z * b.x - a.x * b.z, a.dot(b));
+      expect(turn).toBeGreaterThan(0);
+      total += turn;
+      expect(p.isPenetrating()).toBe(false);
+    }
+    expect(total).toBeGreaterThanOrEqual(2 * Math.PI);
+    expect(start.dot(p.pipeNormal)).toBeGreaterThan(0.999);
   });
 
   it('climbs over onto a deck at the top of a post, looking at it', () => {

@@ -97,6 +97,8 @@ function makeFakePlayer() {
     crouched: false,
     wallRunning: false,
     wallSide: 0,
+    wallFatigue: 0,
+    wallSurface: 'metal',
     wallNormal,
     groundSurface: 'concrete' as const,
     stridePhase: 0,
@@ -166,6 +168,41 @@ describe('parkour sounds', () => {
       expect(def.loop).toBe(true);
       expect(statSync(join(__dirname, '../../public/audio/sfx', def.file!)).size).toBeGreaterThan(1000);
     }
+  });
+
+  it('sounds the trailing hand on either wall, warns once, and cancels a cut-short plant', () => {
+    const { ctx, player, step, plays, clear } = makeHarness();
+    player.grounded = false;
+    for (const side of [-1, 1]) {
+      player.wallRunning = true;
+      player.wallSide = side;
+      player.wallFatigue = 0;
+      ctx.events.emit('player:wallrun', { active: true });
+      step(3);
+      expect(plays.map(p => p.id)).toEqual(['wallrun_start']);
+      step(8);
+      player.stridePhase++;
+      player.wallFatigue = 0.5;
+      step(20);
+      expect(plays.map(p => p.id)).toEqual(['wallrun_start', 'hand_plant', 'footstep_metal', 'wallrun_slip']);
+      clear();
+    }
+    ctx.events.emit('player:wallrun', { active: true });
+    ctx.events.emit('player:wallrun', { active: false });
+    player.wallRunning = false;
+    step(15);
+    expect(plays.map(p => p.id)).toEqual(['wallrun_start']);
+  });
+
+  it('keeps the slide jump distinct and leaves the slam impact to its own sound', () => {
+    const { ctx, step, plays, player } = makeHarness();
+    ctx.events.emit('player:slide', { active: false });
+    player.grounded = false;
+    ctx.events.emit('player:jumped', { double: false });
+    step(2);
+    ctx.events.emit('player:landed', { impact: 45, slam: true });
+    expect(plays.map(o => o.id)).toEqual(['slide_jump']);
+    for (const id of ['slide_jump', 'wallrun_slip']) expect(lookup(id)?.kind).toBe('synth');
   });
 
   it('plays wall climb once per pull step (3 pulls, not every frame)', () => {

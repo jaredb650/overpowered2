@@ -38,6 +38,9 @@ export class CameraRigSystem implements CameraRig {
 
   private baseFov = VIEW.baseFov;
   private speedFov = 0;
+  /** Player preference. Does not affect aiming, damage, recoil or vehicle cameras. */
+  movementMotion = 1;
+  private movePunches = Array.from({ length: 4 }, () => ({ degrees: 0, left: 0, duration: 1 }));
   private zoomFov: number | null = null;
   private zoomBlend = 0;
   private lastZoomFov = VIEW.baseFov;
@@ -77,37 +80,44 @@ export class CameraRigSystem implements CameraRig {
   init(): void {
     const { events } = this.ctx;
     this.unsub.push(
-      events.on('player:landed', e => this.onLanded(e.impact)),
+      events.on('player:landed', e => { if (!e.slam) this.onLanded(e.impact); }),
       events.on('player:slam', e => {
         const k = clamp(e.impact / FEEDBACK.slamFullAt, 0.3, 1);
-        this.addTrauma(0.45 + 0.4 * k);
+        this.addTrauma((0.24 + 0.22 * k) * this.movementMotion);
         this.dip.v -= 1.5 + 2.5 * k;
-        this.fovPunch(VIEW.slamPunch + VIEW.slamPunchHard * k, 0.28);
+        this.movePunch(VIEW.slamPunch + VIEW.slamPunchHard * k, 0.28);
         if (e.big) {
           // The thump of a body hitting the floor with its whole weight.
-          this.addTrauma(1);
+          this.addTrauma(0.68 * this.movementMotion);
           this.dip.v -= 2.5;
         }
       }),
       events.on('player:dropkill', e => {
         // An air assassination: the thump of landing on a man, harder for the slam that drives him into the floor.
         const slam = e.kind === 'slam';
-        this.addTrauma(slam ? 0.85 : 0.55);
+        this.addTrauma((slam ? 0.6 : 0.42) * this.movementMotion);
         this.dip.v -= slam ? 3.2 : 2.2;
-        this.fovPunch(VIEW.slamPunch * (slam ? 1.6 : 1.1), 0.26);
+        this.movePunch(VIEW.slamPunch * (slam ? 1.6 : 1.1), 0.26);
       }),
-      events.on('player:dashed', () => this.fovPunch(VIEW.dashPunch, 0.22)),
+      events.on('player:dashed', () => this.movePunch(VIEW.dashPunch, 0.22)),
       events.on('player:jumped', e => {
         // A little push up through the knees, so leaving the ground has weight too.
         this.dip.v += VIEW.jumpLift;
-        if (e.double) this.kick(-0.012, 0, 0);
+        if (e.wall || e.spring || e.bounce || e.double) this.movePunch(e.bounce ? 2.8 : e.double ? 1 : 1.8, 0.24);
       }),
       // With the body layer on, a climb is told by roll, the hand and the settle at the top. The old pitch kick moved the
       // crosshair off the shot for the whole climb, so it only comes back with `?moveanim=0`.
-      events.on('player:mantle', e => { if (!ANIM.enabled) this.kick(0.03 + e.height * 0.012, 0, 0); }),
-      events.on('player:slide', e => { if (e.active) this.fovPunch(VIEW.slidePunch, 0.3); }),
+      events.on('player:mantle', e => { if (!ANIM.enabled) this.kick((0.03 + e.height * 0.012) * this.movementMotion, 0, 0); }),
+      events.on('player:slide', e => { if (e.active) this.movePunch(VIEW.slidePunch, 0.3); }),
       events.on('player:damaged', e => this.addTrauma(clamp(e.amount / 60, 0.15, 0.7))),
     );
+  }
+
+  private movePunch(degrees: number, duration: number): void {
+    let slot = this.movePunches[0]!;
+    for (const p of this.movePunches) if (p.left < slot.left) slot = p;
+    slot.degrees = degrees;
+    slot.left = slot.duration = duration;
   }
 
   addTrauma(amount: number): void {
@@ -239,8 +249,8 @@ export class CameraRigSystem implements CameraRig {
   private onLanded(impact: number): void {
     const k = Math.min(impact, VIEW.dipMaxImpact);
     this.dip.v -= k * VIEW.dipPerImpact;
-    this.kickP.x -= Math.min(impact * VIEW.landNod, VIEW.landNodMax);
-    if (impact > VIEW.landShakeFrom) this.addTrauma(clamp((impact - VIEW.landShakeFrom) / 40, 0.1, 0.45));
+    this.kickP.x -= Math.min(Math.max(0, impact - 10) * VIEW.landNod, VIEW.landNodMax) * this.movementMotion;
+    if (impact > VIEW.landShakeFrom) this.addTrauma(clamp((impact - VIEW.landShakeFrom) / 40, 0.1, 0.45) * this.movementMotion);
   }
 
   update(): void {
@@ -280,8 +290,9 @@ export class CameraRigSystem implements CameraRig {
     this.bobAmount = damp(this.bobAmount, bobTarget, VIEW.bobRate, dt);
     const phase = player.stridePhase * Math.PI;
     // Lowest on the foot plant, where stridePhase is whole, with the sharp bottom a footfall has.
-    const bobY = -(1 - Math.abs(Math.sin(phase))) * VIEW.bobHeight * this.bobAmount;
-    const bobX = Math.cos(phase) * VIEW.bobSide * this.bobAmount;
+    const motion = this.movementMotion;
+    const bobY = -(Math.cos(phase) ** 4) * VIEW.bobHeight * this.bobAmount * motion;
+    const bobX = Math.cos(phase) * VIEW.bobSide * this.bobAmount * motion;
 
     const cam = render.camera;
     cam.rotation.order = 'YXZ';
@@ -292,21 +303,21 @@ export class CameraRigSystem implements CameraRig {
       cam.position.copy(player.eye);
       cam.position.x += cosY * bobX;
       cam.position.z -= sinY * bobX;
-      cam.position.y += bobY + this.dip.x + this.liftY;
+      cam.position.y += bobY + this.dip.x * motion + this.liftY;
       // The body layer: roll and small offsets only. It has no pitch or yaw to give, so the crosshair stays on the shot.
       const pose = player.moveAnim;
       let bodyRoll = 0;
       // Sandboxes stand a proxy in for the player, and a proxy answers every read with another proxy.
       if (pose && typeof pose.camRoll === 'number') {
-        cam.position.x += cosY * pose.camX;
-        cam.position.z -= sinY * pose.camX;
-        cam.position.y += pose.camY;
+        cam.position.x += cosY * pose.camX * motion;
+        cam.position.z -= sinY * pose.camX * motion;
+        cam.position.y += pose.camY * motion;
         bodyRoll = pose.camRoll;
       }
       cam.rotation.set(
         player.pitch + this.kickP.x + this.turnP + this.shakeP,
         yaw + this.kickY.x + this.turnY + this.shakeY,
-        this.roll + this.wallRoll + bodyRoll + this.kickR.x + this.shakeR,
+        this.roll * (player.alive ? motion : 1) + (this.wallRoll + bodyRoll) * motion + this.kickR.x + this.shakeR,
       );
     }
     if (Math.abs(this.fov - cam.fov) > 0.01) {
@@ -342,7 +353,15 @@ export class CameraRigSystem implements CameraRig {
       punch += p.degrees * k * k;
     }
 
-    const free = this.baseFov + this.speedFov + punch;
+    // Ease into the burst over its first quarter. A dash into a slide should feel
+    // like a single acceleration even when the events arrive a frame apart.
+    let burst = 0;
+    for (const p of this.movePunches) {
+      if (p.left <= 0) continue;
+      p.left = Math.max(0, p.left - dt);
+      burst += p.degrees * liftShape(1 - p.left / p.duration);
+    }
+    const free = this.baseFov + (this.speedFov + clamp(burst, -6, 4)) * this.movementMotion + punch;
     this.zoomBlend = damp(this.zoomBlend, this.zoomFov === null ? 0 : 1, VIEW.zoomRate, real);
     if (this.zoomFov === null && this.zoomBlend < 0.001) this.zoomBlend = 0;
     const aimed = lerp(free, this.lastZoomFov, this.zoomBlend) * this.aimFov;
@@ -381,6 +400,8 @@ export class CameraRigSystem implements CameraRig {
     this.zoomFov = null;
     this.zoomBlend = 0;
     this.aimFov = this.aimLook = this.aimFocus = 1;
+    this.bobAmount = 0;
     for (const p of this.punches) p.left = 0;
+    for (const p of this.movePunches) p.left = 0;
   }
 }

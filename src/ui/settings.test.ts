@@ -4,6 +4,15 @@ import { DEFAULTS, SENSITIVITY_CURVE, SENSITIVITY_RANGE, loadSettings, sliderToV
 afterEach(() => vi.unstubAllGlobals());
 const store = (saved: unknown) => vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(saved) });
 
+it('keeps parkour motion enabled on existing saves and respects a reduced or zero setting', () => {
+  store({ fov: 95 });
+  expect(loadSettings().movementMotion).toBe(1);
+  for (const value of [-1, 0, 0.35, 3]) {
+    store({ movementMotion: value });
+    expect(loadSettings().movementMotion).toBe(Math.max(0, Math.min(1, value)));
+  }
+});
+
 describe('mouse sensitivity range', () => {
   it('reaches 10 and keeps the old 0.1 floor', () => {
     expect(SENSITIVITY_RANGE).toEqual([0.1, 10]);

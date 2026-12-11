@@ -429,10 +429,16 @@ export const MOVEMENT_GUIDE: readonly { action?: Action; keys?: string; name: st
   { action: 'jump', name: 'Double jump', body: 'Jump again in the air. Your speed swings toward the keys you hold.' },
   { action: 'dash', name: 'Dash', body: `${MOVE.dashCharges} charges, ${MOVE.dashRecharge} s each. A burst in the direction of your keys that also stops a fall. Jump out of it to keep more speed.` },
   { action: 'slide', name: 'Slide', body: 'Boosts on entry and runs faster downhill. Jump out and keep the speed.' },
-  { action: 'slide', name: 'Ground slam', body: 'In the air: drop hard. The shockwave grows with the fall. Press jump on impact to bounce.' },
-  { keys: 'Jump + W', name: 'Wall run', body: 'Jump at a long wall at an angle, hold W and steer into it. About a second, then jump off for a boost.' },
-  { action: 'jump', name: 'Wall kick', body: 'Jump toward a wall while airborne. Once per wall.' },
-  { keys: 'Jump + W', name: 'Mantle', body: 'Jump at a ledge while holding W and you climb it without losing speed.' },
+  { action: 'slide', name: 'Ground slam', body: 'Drop hard in midair. Jump on a short slam to bounce. After a big drop, dash to stand up early.' },
+  { action: 'jump', name: 'Vault', body: 'Run at low cover and jump close to it. Tap jump or dash on the way over to launch from the far side.' },
+  { action: 'forward', name: 'Mantle', body: 'Jump toward a ledge and hold forward. Steer as you crest, or hold slide on the way up to slide out.' },
+  { action: 'forward', name: 'Wall run', body: 'Jump diagonally into a long wall. Hold forward and steer into it. Jump off when your boots start to slip.' },
+  { action: 'forward', name: 'Wall climb', body: 'Jump straight at a wall. Hold forward to climb and cling. Add a strafe after the first step to run along it.' },
+  { action: 'jump', name: 'Wall kick', body: 'Jump off the wall to push away. Chain between opposing walls and keep your double jump.' },
+  { action: 'slide', name: 'Ledge grab', body: 'Hold near a lip to hang. Strafe to shimmy, look up to peek, or release and move forward to climb over.' },
+  { action: 'jump', name: 'Ledge leap', body: 'Look high to leap up, strafe to leap across, or face away to jump out. Tap crouch again to let go.' },
+  { action: 'forward', name: 'Pipe climb', body: 'Jump at a narrow post. Move forward to pull up, strafe to circle, crouch to slide down or jump to kick off.' },
+  { action: 'jump', name: 'Springboard', body: 'Jump as you reach an enemy to spring over them. Chain across a crowd without spending your air jump.' },
 ];
 
 /** Readable names for damage sources that are not a weapon or an enemy. */

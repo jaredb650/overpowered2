@@ -515,6 +515,7 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
         _rp.lerp(_tp, ww);
         _rq.slerp(_tq, ww);
         lerpPoseInPlace(hands.R.pose, HANDS.open, mv.handOpen * ww);
+        lerpPoseInPlace(hands.R.pose, HANDS.foregrip, (mv.handCurl ?? 0) * ww);
       }
       hands.R.position.copy(_rp);
       hands.R.quaternion.copy(_rq);
@@ -549,6 +550,7 @@ export function applyKatanaIaido(hands: ExecHands, v: KatanaIaidoView, motion?: 
         _lp.lerp(_tp, mw);
         _lq.slerp(_tq, mw);
         lerpPoseInPlace(hands.L.pose, HANDS.open, mv.handOpen * mw);
+        lerpPoseInPlace(hands.L.pose, HANDS.foregrip, (mv.handCurl ?? 0) * mw);
       }
       hands.L.position.copy(_lp);
       hands.L.quaternion.copy(_lq);

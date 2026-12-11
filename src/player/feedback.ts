@@ -46,6 +46,8 @@ export class MovementFeedback {
   private lastStride = 0;
   private trailDistance = 0;
   private wasGrounded = true;
+  private wallPlantT = -1;
+  private wallSlipped = false;
   private wasMantling = false;
   private wasVaulting = false;
   private wasHanging = false;
@@ -105,7 +107,7 @@ export class MovementFeedback {
         this.sinceJump = 0;
         this.jumpedFrame = true;
         if (e.bounce) audio.play('slam_bounce');
-        else if (e.spring) {
+        else if (e.spring || e.enemy) {
           audio.play('parkour_springboard', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
         } else if (e.ledge) {
           const pitch = e.ledge === 'up' ? 1.06 : e.ledge === 'side' ? 1 : 0.94;
@@ -118,9 +120,13 @@ export class MovementFeedback {
         } else if (e.double) {
           audio.play('double_jump');
           this.body('gear_rustle', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.1 });
+        } else if (this.slideStopPending) {
+          audio.play('slide_jump', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
         } else audio.play('player_jump', { volume: FEEDBACK.jumpVolume, pitchJitter: 0.05 });
       }),
       events.on('player:landed', e => {
+        // A slam has already sounded its own impact on this tick.
+        if (e.slam) return;
         const k = clamp(e.impact / FEEDBACK.landLoudAt, 0.2, 1);
         audio.play(e.impact > FEEDBACK.hardLanding ? 'land_hard' : 'player_land', {
           volume: FEEDBACK.landVolume * k, pitch: 1.08 - 0.25 * k, pitchJitter: 0.05,
@@ -154,19 +160,20 @@ export class MovementFeedback {
         if (e.to === 'menu' || e.to === 'gameover') this.silenceSlide();
       }),
       events.on('player:wallrun', e => {
-        if (!e.active) return;
-        audio.play('wallrun_start');
-        // The trailing hand finds the wall a moment after the feet do.
-        if (p.wallSide < 0) this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 1.2, pitchJitter: 0.08, delay: 0.09 });
+        this.wallSlipped = false;
+        this.wallPlantT = e.active ? (p.wallSide > 0 ? ANIM.handoff * 0.85 : 0.09) : -1;
+        if (e.active) audio.play('wallrun_start');
       }),
-      events.on('player:mantle', () => {
-        audio.play('mantle');
-        this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.08 });
+      events.on('player:mantle', e => {
+        const load = clamp(e.height / MOVE.mantleReach);
+        audio.play('mantle', { pitch: 1.2 - 0.27 * load });
+        const delay = 0.035 + (p.moveAnim?.swap ?? 0) * ANIM.gripReturn;
+        this.body('hand_plant', { volume: FEEDBACK.bodyVolume * (0.65 + 0.35 * load), pitchJitter: 0.08, delay });
       }),
-      events.on('player:vault', () => {
+      events.on('player:vault', e => {
         // The vault is a move of its own with its own switch, so its sound stays when the body layer is off.
         audio.play('vault_over', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.05 });
-        this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.92, pitchJitter: 0.08 });
+        this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.92, pitchJitter: 0.08, delay: Math.min(0.07, e.seconds * 0.28) });
       }),
       events.on('player:slamstart', () => {
         // Air assassination plays its own dive tip-in (`parkour_drop_dive`) instead of the ground-slam start whoosh.
@@ -290,17 +297,18 @@ export class MovementFeedback {
       }
       return;
     }
+    const motion = typeof camera.movementMotion === 'number' ? camera.movementMotion : 1;
     if (!this.jetLoop) {
       // The Frame's jets are this loop at 0.55; a pack on a back is smaller and higher.
       this.jetLoop = audio.startLoop('flame_loop', { fadeIn: 0.06, pitch: 1.3, volume: 0.75 });
       audio.play('flame_ignite', { volume: 0.45, pitch: 1.4 });
-      camera.kick(-0.008, 0, 0);
-      camera.fovPunch(1.5, 0.25);
+      camera.kick(-0.008 * motion, 0, 0);
+      camera.fovPunch(1.5 * motion, 0.25);
       this.jetPuffT = 0;
     }
     // A dry tank coughs: the pitch sags over the last half second of fuel. The boost roars higher, and shakes harder.
     this.jetLoop.setPitch(boost ? 1.55 : 1.3 - 0.25 * (1 - clamp(p.jetFuel / 0.5)), 0.05);
-    camera.addTrauma(boost ? 0.14 : 0.05);
+    camera.addTrauma((boost ? 0.14 : 0.05) * motion);
     this.jetPuffT -= dt;
     if (this.jetPuffT > 0) return;
     this.jetPuffT = 1 / (boost ? JET_PUFFS * 2 : JET_PUFFS);
@@ -331,6 +339,16 @@ export class MovementFeedback {
   private bodySounds(dt: number): void {
     const p = this.player;
     this.sinceJump += dt;
+    if (p.wallRunning && p.alive) {
+      if (this.wallPlantT >= 0) {
+        this.wallPlantT -= dt;
+        if (this.wallPlantT < 0) this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 1.2, pitchJitter: 0.08 });
+      }
+      if (!this.wallSlipped && p.wallFatigue >= MOVE.wallSlipAt) {
+        this.wallSlipped = true;
+        this.ctx.audio.play('wallrun_slip', { pitchJitter: 0.04 });
+      }
+    }
     if (this.wasMantling && !p.mantling && p.alive) this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitchJitter: 0.08 });
     if (this.wasVaulting && !p.vaulting && p.alive) this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 0.9, pitchJitter: 0.08 });
     const stepped = this.wasGrounded && !p.grounded && !p.mantling && !p.vaulting && !p.dashing && p.alive;
@@ -391,8 +409,8 @@ export class MovementFeedback {
       this.body('parkour_ledge_release', { volume: v, pitchJitter: 0.06 });
     }
     this.shimmyDist = p.hanging ? this.shimmyDist + Math.abs(p.hangShimmy) * dt : 0;
-    if (this.shimmyDist > 0.55) {
-      this.shimmyDist = 0;
+    if (this.shimmyDist >= ANIM.shimmyStroke) {
+      this.shimmyDist %= ANIM.shimmyStroke;
       this.body('parkour_ledge_shimmy', { volume: v, pitchJitter: 0.08 });
     }
     if (p.hanging && p.alive) {
@@ -422,7 +440,7 @@ export class MovementFeedback {
       if (Math.abs(p.pipeVy) < 0.5) {
         this.pipeOrbitRad += dAng;
         if (this.pipeOrbitRad > 1.25) {
-          this.pipeOrbitRad = 0;
+          this.pipeOrbitRad %= 1.25;
           this.body('parkour_pipe_climb', { volume: v * 0.65, pitch: 0.94, pitchJitter: 0.08 });
         }
       } else {
@@ -432,8 +450,8 @@ export class MovementFeedback {
       this.pipeOrbitRad = 0;
     }
     this.pipeDist = p.pipeClimbing && p.pipeVy > 0 ? this.pipeDist + p.pipeVy * dt : 0;
-    if (this.pipeDist > 0.55) {
-      this.pipeDist = 0;
+    if (this.pipeDist >= ANIM.pipeStroke) {
+      this.pipeDist %= ANIM.pipeStroke;
       this.body('parkour_pipe_climb', { volume: v, pitchJitter: 0.08 });
     }
     const pipeSliding = p.pipeClimbing && p.pipeVy < -0.5 && p.alive;
@@ -596,8 +614,9 @@ export class MovementFeedback {
     options.volume = FEEDBACK.footstepVolume * k * (p.crouched ? 0.5 : 1);
     options.pitch = FEEDBACK.footstepPitch + FEEDBACK.footstepPitchFromSpeed * k + (p.wallRunning ? 0.15 : 0);
     // The first game's trio is the concrete step. Other surfaces get their synthesized set.
-    if (p.groundSurface === 'concrete' || p.wallRunning) audio.playOneOf(FOOTSTEPS, options);
-    else audio.play(`footstep_${p.groundSurface}`, options);
+    const surface = p.wallRunning ? p.wallSurface : p.groundSurface;
+    if (!surface || surface === 'concrete') audio.playOneOf(FOOTSTEPS, options);
+    else audio.play(`footstep_${surface}`, options);
     if (!p.wallRunning && this.onGore()) {
       this.squelchOpts.volume = options.volume * GIB_STEP_VOLUME;
       audio.play('wet_squelch', this.squelchOpts);
@@ -622,6 +641,9 @@ export class MovementFeedback {
     this.stopLoops();
     this.lastStride = Math.floor(this.player.stridePhase);
     this.wasGrounded = true;
+    this.wallPlantT = -1;
+    this.wallSlipped = false;
+    this.sinceJump = 9;
     this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPeeking = this.wasPiping = this.wasPipeSliding = this.wasDropping = false;
     this.jumpedFrame = false;
     this.climbStep = -1;

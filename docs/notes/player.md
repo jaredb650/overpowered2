@@ -32,7 +32,7 @@ import { createPlayer, createCameraRig, MOVE, VIEW, FEEDBACK } from '../player';
 - Health: `takeDamage`, `heal(amount, overheal?)`, `addArmor`. Armor absorbs 2/3 of a hit; `true` and `hazard` damage skip it.
   Health pickups are stims carried in `progression.stims`, injected on the stim key (Q by default): see Stims in `docs/notes/progression.md`.
 - `modifiers`: `speed`, `jump`, `damageTaken`, `invulnerable`, `infiniteDash`. `reset()` restores them in place.
-- `holdToHop`: off by default. On, holding Space hops on every landing. No menu writes it yet: see Known limitations.
+- **Hold jump to hop** sets `holdToHop`. It defaults to off. When enabled, holding Space hops on every landing.
 - Settings that reach the weapons (`ui/settings.ts`, saved with the rest): *Aim down sights* Toggle (default, for a trackpad) or Hold writes `Weapons.aimHold`; *Aim sensitivity* (0.3 to 1.5, default 0.8) writes `Weapons.aimSensitivity`, which `CameraRig.setAim` multiplies into `lookScale` while aimed. Aimed, the player walks (`TUNING.ads.speed`, 5 m/s), so a wall run has to be taken before aiming; aimed on one keeps its speed (docs/notes/weapons.md).
 
 **Kick hooks** (kicks-and-parkour, called by `weapons/melee/Kick.ts`; numbers in `tuning.ts`):
@@ -53,6 +53,9 @@ import { createPlayer, createCameraRig, MOVE, VIEW, FEEDBACK } from '../player';
 - `addTrauma(0..1)`: trauma takes the max of current and new. Amplitude is trauma squared, 0.09 rad of pitch at 1. The
   offset holds for 50 ms and then snaps to a new value, so it is the first game's snap with a decay.
 - `kick(pitch, yaw, roll)`, `fovPunch(degrees, seconds)`, `setZoom(fov | null)`, `setBaseFov(degrees)`, `fov`.
+- **Parkour camera motion** sets `movementMotion` from 0 to 1. It scales bob, lean, body offsets, movement shake and speed
+  changes to the field of view. At zero the eye still follows the body and wall jumps still turn the player. The hands,
+  legs, sounds, damage feedback and aim controls keep working.
 - Listens to player events itself: landing dip, slam, dash, slide, mantle and hit shake need no calls.
 - Every term on top of the look decays to exactly 0 (`settle`, and a rest threshold in `springStep`), so a level view is level.
 
@@ -60,7 +63,8 @@ import { createPlayer, createCameraRig, MOVE, VIEW, FEEDBACK } from '../player';
 
 **Events.** `player:jumped` now has `wall` and `bounce` flags; the wall jump off a climb or a cling is `wall` too. `player:slam` is
 `{ impact, position, radius, big }`, where `impact` is meters fallen and `big` marks a big slam. New: `player:slamstart`,
-`player:mantle { height }`, `player:vault { height, seconds }`.
+`player:mantle { height }`, `player:vault { height, seconds }`. A `player:landed` event with `slam` set shares the slam's
+impact so the rig and audio only play it once.
 
 **The hands.** A big slam's stand-up and a wall climb keep the hands off the gun through `weapons.occupy(seconds)`, the same
 call a stim uses, and give them back with `occupy(0)` when the move ends early. The weapon system is not in the core `Ctx`,
@@ -113,8 +117,8 @@ with a stumble (`landWeight*`) that scales with impact and is gone in 0.14 s.
 - **Past `softCap`** drag pulls speed back, which sets the strafe ceiling near 27 m/s. Pads and blasts set `flung`, which
   skips the drag until landing, because pads are aimed.
 
-**Nothing happens by accident.** Holding Space jumps once. Holding crouch does not slide: only a press does, or a press in
-the air too low to slam, which queues for the landing. A wall run needs all of: `wallRunMinAir` off the ground, W held, moving
+**Movement inputs.** By default holding Space jumps once. Press crouch at speed to slide. A press just above the floor
+or during a vault or mantle queues a slide while the key stays down. A running approach to a wall needs `wallRunMinAir` off the ground, W held, moving
 along the wall, keys steering 9 to 53 degrees into it, and `wallRunAhead` meters of wall still in front. A wall kick needs
 `wallKickMinInto` toward the wall, so a press beside a wall stays a double jump. Mantling only happens in the air, so the
 player must jump to climb. The old beside-the-velocity wall scan is gone: a wall run starts from real contact. A wall climb
@@ -138,6 +142,12 @@ overlap. The eye does not follow the feet: `vaultEye` carries the head across ne
 because a head that rose and fell 1.2 m in a fifth of a second is a camera cut, not a vault. No landing event fires, so
 there is no thud and no stumble. A launch, a death or a teleport ends it where it is.
 
+**Chaining moves.** A fresh jump within `vaultGrace` (100 ms) of running into low cover can use the speed from the
+approach. Pushing against cover while stationary never refreshes the window. During a vault or mantle, tap jump or
+dash to use it at the exit. Hold crouch for a slide on touchdown. Steering forward into a turn redirects the exit
+velocity by up to `exitSteer` (about 26 degrees) without reducing speed. A mantle eases into the crest with a cubic
+curve matched to the incoming rise. An uphill climb into a mantle also carries approach speed up to running pace.
+
 Rules of the vault that must stay true, each held by `vault.test.ts`:
 
 - **The body really covers ground at the entry speed, every tick.** `velocity` cannot show this, because the vault holds
@@ -146,12 +156,13 @@ Rules of the vault that must stay true, each held by `vault.test.ts`:
   cover crossed at 8 m/s while the readout said 12.5.
 - **`vaultMinTime` lengthens the path, never slows the body.** The hand needs its fifth of a second, so a vault from close
   in carries on past the cover until it has had it (`vaultEnd`). Where the far side has no room for that, the vault ends
-  as soon as the body is clear and is simply shorter.
+  as soon as the body is clear and is simply shorter. A crouched capsule checks the full width across the top,
+  along the extended landing lane and down at the landing so off-centre posts are included.
 - **A lower far side is a fall, not part of the vault.** Floor more than `vaultStepDown` below the feet: the path ends
   level with where it began, in the air past the cover, the head leaves as it arrived, and the drop and its landing belong
   to the simulation. Carried down inside the path, a 1.4 m drop moved the eye 21 cm in one frame.
 - **A jump pressed on the way over is a jump off the far side.** The press is held (`holdJump`) and the end of the path
-  counts as ground for `coyote` seconds (`releaseJump`), so it is a ground jump and the double jump is kept. Left latched,
+  counts as ground for `coyote` seconds (`finishTraversal`), so it is a ground jump and the double jump is kept. Left latched,
   it fired as a double jump on the tick the vault ended, with the feet on the floor.
 
 Running into cover with no key does nothing, as before, so cover can still be stopped behind. `MOVE.vaultAuto` (off;
@@ -180,15 +191,21 @@ and inside its inner half pushes with `FEEDBACK.bigSlamKnock` (420 N s) up and o
 in `enemies/reactions.ts` (crush damage, so no limbs blown off and no fire). Below 6 m the slam is exactly the small one.
 
 **Wall climb.** Jump at a wall looking at it with W held: three pulls (`climbSteps`), `climbHeight` (2.4 m) over `climbTime`
-(0.45 s). Each pull is sin^2, which over whole ticks averages to exactly half its peak, so the steps add 2.4 m to the tick;
-whatever upward speed the jump still had rides on top and fades under gravity (from a standing jump at a wall the climb starts
+(0.45 s). Each pull blends a squared sine pulse with a steady rise (`climbFlow`), keeping the body moving between grips.
+Whatever upward speed the jump still had rides on top and fades under gravity (from a standing jump at a wall the climb starts
 0.1 s up and adds about 0.6 m). The body is pressed into the wall at `wallPress` (2 m/s), so it touches every tick, and every
 touch asks `tryMantle` first: a ledge that comes into reach during the climb turns into today's mantle, which ends where it
 always did. The gun is away (`occupy(climbTime)`, and the body layer drops it out of view). A wall that ends under the waist
 lets go. From a run-up jump, one jump plus a climb plus the mantle's 2.2 m reaches a ledge about 5.5 m up.
 
+**Climb into a wall run.** Keep holding forward and add a strafe after the first pull, or while clinging. The player
+needs room along the face and enough clearance above the ground. The run starts in the chosen direction and leaves
+the double jump available if it was available on entry. As the last steps approach, the arm drops, the boot skids
+and the speedometer reads SLIP. The sound and the label both use `wallSlipAt`.
+
 **Cling.** Still holding W when the climb ends, the body sticks and slides down at `clingSlideStart` (1.5 m/s), building
-linearly to `clingSlideMax` (4 m/s) over `clingSlideBuild` (1 s). Releasing W drops off. The ground, a dash, a slam or a
+linearly to `clingSlideMax` (4 m/s) over `clingSlideBuild` (1 s). Releasing W drops off. Jump within `wallCoyote` (150 ms)
+of release to kick away while keeping the view direction and the double jump. The ground, a dash, a slam or a
 jump also end it. The hands are back, at full accuracy (nothing in the weapons reads movement for spread). The view can turn
 anywhere but into the wall: a turn that takes the view further toward the wall is scaled down from `clingViewEase` (20
 degrees) short of the wall's plane to nothing at it, and a turn away is always whole. The climb ends looking at the wall, so
@@ -208,7 +225,8 @@ the corridor goes straight down it and does not reach the other wall; that has t
 
 **Wall run, the probe.** `wallStick` used to end the run on the first tick its capsule cast missed or came back with a
 tilted normal. It now asks a ray at waist height before giving up, and allows `wallRunGrace` (0.05 s) with no wall at all.
-See Known limitations: no case was found where this changes a run.
+The entry probe follows the wall tangent so it stays outside the wall even on angled approaches. Footsteps use the
+surface at the current point of contact.
 
 `?movefix=0` takes these three repairs back out (`mantleTopJump`, `mantleThin` and `wallRunGrace` all 0), for comparing
 against the moves as they were.
@@ -240,8 +258,8 @@ back; it does free the building's walls for a new run or climb (`hasLastWall` cl
   ahead; a lip step up to `hangStepMax` (0.25 m) is followed. Where the lip ends (a window jamb, a pillar) the body stops and holds.
   Where the face ends at an outside corner and the face round it has a lip within 0.25 m, the hang wraps round it on an arc in
   0.22 s, and a view facing the old face turns with it.
-- **Climb in.** W facing the ledge, or Space facing it, retries the climb every tick, so the moment the pane breaks the body goes
-  in. A low opening is climbed crouched and held crouched for `crouchEntryHold` (0.6 s) past the climb, so it does not stand into
+- **Climb in.** Hold crouch to stay on the lip even while pressing forward. Release crouch while holding forward
+  to climb as soon as the top is clear. Jump while facing the ledge to climb explicitly. A low opening is climbed crouched and held crouched for `crouchEntryHold` (0.6 s) past the climb, so it does not stand into
   the header on the sill.
 - **Off it.** Crouch lets go. Shift dashes off. Space: looking up (`hangDynePitch`, 0.5 rad) is a dyne, `hangDyneUp` 10.8 m/s up and
   0.8 out, and for `hangDyneGrab` (0.45 s) a lip at least `hangRegrabRise` (0.4 m) higher in front is caught without pushing at the
@@ -257,7 +275,8 @@ So the Office car park's 0.6 and 0.8 m columns, the 0.3 m canopy post and lamp p
 colliders are not. The body orbits the centre at the swept contact distance, so square columns keep their corners clear.
 W climbs at `pipeClimbSpeed` (5 m/s) with both hands (`occupy` 0.15 s refreshed each tick, given back the tick the pull stops), S
 slides at 4.5, Crouch is the fireman's slide at 11.5 and lets go standing at the bottom (no slam, landing impact 1). Still, one hand
-holds and the gun is out. A and D orbit at 2.6 rad/s, refused into an adjacent wall. At the top (the column gone from the hands at
+holds and the gun is out. A and D orbit at 2.6 rad/s. The direction is fixed until the strafe is released
+so a full turn is possible. An adjacent wall still blocks the orbit. At the top (the column gone from the hands at
 1.55 m) W climbs over onto a deck or roof in the look's direction within 1.75 m, else the body holds at the top. Space kicks off
 along the look at `pipeJumpSpeed` 10.5 m/s (9.2 up), reflected out with the view turned when looking into the pole: enough to
 start a wall run. `pipeCooldown` 0.28 s before the same column is caught again.
@@ -406,14 +425,15 @@ works live in the sandbox.
 and never changes it. It holds plain numbers, so `moveAnim.test.ts` drives it with a fake player. Three consumers:
 CameraRig adds `camRoll`, `camX`, `camY`. The viewmodel rig adds `gun*` to the weapon, gives the left arm to `hand*` by
 `handW` (the right arm, mirrored, when `handSide` is +1), passes the gun to the left hand by `swap`, and poses the legs from
-`legs*` (docs/notes/viewmodels.md).
+`legs*` (docs/notes/viewmodels.md). `handCurl` closes the fingers on a grip. `pullHand` supplies the second
+palm during a wall or pipe climb.
 
 **The hand-off** (parkour update, part 2). A wall on the right takes the right hand: on a wall run with `wallSide` +1, and
 clinging turned with the wall to the right of the view (the same `climbNormal` test the cling's left hand uses). A linear
 clock runs 0 to 1 over `ANIM.handoff` (0.15 s) and back the same way when that ends; `swap` is it eased. While the clock is
 above 0, `handSide` is +1 and `hand*` is the right hand on the wall, written as the left hand's wall pose and mirrored by the
 rig; its weight is `smoothstep(0.5, 1, clock)`, so the right hand stays on the gun until the gun has crossed, and is back on it
-before the gun leaves the left. The left hand's own moves wait for the clock to reach 0. Nothing blocks firing: there is no
+before the gun leaves the left. When a new grip is needed, the return takes `ANIM.gripReturn` (60 ms). Nothing blocks firing: there is no
 `weapons.occupy`, the shot leaves from the muzzle wherever the gun is, and the gun keeps full accuracy (nothing in the weapons
 reads the hand). The climb still hides the gun with both hands on the wall.
 
@@ -433,35 +453,34 @@ Rules that must stay true, each held by a test:
 - **Its sounds go with it.** Hands and boots are played through `MovementFeedback.body`, which is silent while the layer
   is off. The vault's own `vault_over` stays, because the vault has its own switch.
 
-| Move | Camera | Weapon | Left hand | Legs | Sound added |
+| Move | Camera | Weapon | Hands | Legs | Sound added |
 |---|---|---|---|---|---|
 | Mantle | Roll toward the hand through the climb, a dip and counter-roll at the top | Dips down and away, muzzle low | On the ledge, coming down the screen as the body rises, then pushes off | | `hand_plant`, `boot_scuff` at the top |
 | Vault | Roll and a shift over the planted hand, a dip on arrival. Head path is the Player's | Carried high, canted outward | Planted on the cover, sweeping back along the bottom of the view | Swing through on the right | `hand_plant`, `vault_over`, `boot_scuff` |
-| Wall run | The rig's own roll, plus a shift away from the wall | The rig's own cant. With the wall on the right, passed to the left hand in 0.15 s and back after | Trails on a wall to the left, riding the stride. With the wall on the right it holds the gun, and the right hand trails on the wall | | `hand_plant` (left wall) |
+| Wall run | The rig's own roll, plus a shift away from the wall | The rig's own cant. With the wall on the right, passed to the left hand in 0.15 s and back after | Trails on a wall to the left, riding the stride. With the wall on the right it holds the gun, and the right hand trails on the wall | | `hand_plant` on either side, `wallrun_slip` as grip fades |
 | Wall jump | Roll and shove away from the wall | Shoved, when the wall is on its side | Pushes off a wall to the left | | `boot_scuff` |
-| Slide | 1.7 degrees of lean, a drop on entry | A little more cant | Touches the floor on the way down | Out in front | `hand_plant`, a tenth of a second in |
-| Slide-jump | A lift | Pops up out of the cant | | | |
+| Slide | Banks through turns and drops on entry | A little more cant | Touches the floor on the way down | Lead with the boots, inside knee tucked | `hand_plant`, a tenth of a second in |
+| Slide-jump | A lift | Pops up out of the cant | | | `slide_jump` |
 | Double jump | A lift | Tucks in | | | `gear_rustle` |
 | Hard landing | Extra dip, scaled from 10 to 26 m/s | Drops and recovers slowly, scaled the same | | | `gear_rustle` |
 | Dash | Roll into a side dash, none straight ahead | Lags the other way | | | |
 | Slam | A dip on impact | Driven down in the fall | To the ground on impact | | `hand_plant` |
 | Big slam | A harder dip; the eye goes down to 1 m and back (Player) | Driven into the floor, recovering over 0.6 s | A fist into the floor, knuckles down | | `hand_plant` twice, `land_hard` low, `slam_impact` low |
-| Wall climb | A little roll into each pull, alternating | Put away: down and out of the view | High on the wall, sliding down the screen as the body rises, each pull | | `wall_kick` sounds only on the jump off |
-| Cling | | Out, as at rest; in the left hand with the wall to the right | Flat on the wall while facing it; trailing on it, as on a wall run, with the wall to the left; holding the gun with the wall to the right (the right hand on the wall); back on the gun with the wall behind | | |
+| Wall climb | A little roll into each pull, alternating | Put away: down and out of the view | Alternating reaches while the other hand bears weight | | `parkour_wall_climb` on each pull |
+| Cling | | Out, as at rest; in the left hand with the wall to the right | Flat on the wall while facing it; trailing on it, as on a wall run, with the wall to the left; holding the gun with the wall to the right (the right hand on the wall); back on the gun with the wall behind | | `parkour_wall_cling_loop` follows slide speed |
 | Long fall, ledge drop | A dip for the missing step | Floats up with fall speed | | | `boot_scuff` off the edge |
-| Ledge hang | A small alternating roll per shimmy step | A touch low; comes up ready as the body peeks | Grips the lip ahead, high, coming down the screen as the body peeks; trails on it with the ledge to the left; with the ledge to the right the hand-off gives the gun to the left hand | | `hand_plant` on the catch, `boot_scuff` every 0.55 m of shimmy |
-| Pipe | Alternating roll per pull | Put away while pulling up; out while holding or sliding | Hand over hand up it while pulling; one hand on it ahead (or trailing, or the hand-off on the right) while holding | | `hand_plant` on the catch, `boot_scuff` every 0.55 m up, `gear_rustle` into a fireman's slide |
-| Springboard | A lift | Tucked in, muzzle up | | | `player_jump`, `boot_scuff` |
+| Ledge hang | A small alternating roll per shimmy step | A touch low; comes up ready as the body peeks | Grips the lip ahead, high, coming down the screen as the body peeks; trails on it with the ledge to the left; with the ledge to the right the hand-off gives the gun to the left hand | | `parkour_ledge_grab`, `parkour_ledge_shimmy` every 0.55 m, peek and release cues |
+| Pipe | Alternating roll per pull | Put away while pulling up; out while holding or sliding | Hand over hand up it while pulling; one hand on it ahead (or trailing, or the hand-off on the right) while holding | | `parkour_pipe_grab`, `parkour_pipe_climb` every 0.55 m up, slide loop and stop |
+| Springboard | A lift | Tucked in, muzzle up | | | `parkour_springboard` |
 | Air assassination dive | A small tension roll | Blade: high toward the middle, point down hard (pitch -0.85). Gun: angled down and out to the right (pitch -0.45, yaw +0.16) | Blade: forward, steadying. Gun: reaching ahead and down, open | | `slam_start`, `gear_rustle` |
 | Air assassination finish | A drop and a kick of roll (opposite ways for blade and slam) | Blade: driven straight down 0.36 s and back. Slam: driven into the floor 0.42 s with a quick spring up | Blade: braced, following it down. Slam: open hand pressed down low | | Blade: `sword_hit2`, `wet_squelch`. Slam: `slam_impact`, `land_hard`, `hand_plant` |
 
-Jump and sprint are unchanged: the rig's own jump kick and run pose already cover them. Footfalls on a wall are the
-footsteps that were there.
+A jump winds up through the shoulders. A bounce has a longer lift. The ledge leap reaches high, leads sideways or
+pushes away according to the jump direction. The fall and landing poses give way to another jump or dash.
 
 Off-switches: `?moveanim=0` removes the layer and its hand and boot sounds, and puts the mantle's old pitch kick back.
 `?movecam=0` keeps hands, weapon and legs and drops the camera part. `?legs=0` hides the legs. The lab panel has all three
-as boxes. With `?moveanim=0&vault=0&movefix=0` the moves are the ones from before the parkour pass. There was no reduced
-shake or camera motion setting to honour: `ANIM.camera` is the knob a settings entry would write, 0 to 1.
+as boxes. The saved Parkour camera motion slider also scales the rig's own effects.
 
 `VIEW.wallRoll`: the roll follows Titanfall, with the head tipping away so the wall rolls under the feet. DESIGN says "rolls
 toward the wall". Flip the sign of `wallRoll` for the literal reading.
@@ -575,7 +594,6 @@ All additive, in `src/core/contracts.ts`:
   `overdriveFloorSpeed` 17 and `overdriveTopSpeed` 45, `OVERDRIVE_MIN_SPEED` 25 and `speedTiers` in `progression/data.ts`:
   25 m/s is now close to the strafe ceiling, and tiers above 20 need a pad or a blast. The 45 m/s in `ui/hud/crosshair.ts`
   and `smoothstep(13, 46)` in `audio/foley.ts`. Crucible gaps were tuned for 17 m/s: the 18 m ring gap now needs a dash.
-- **Hold-to-hop has no menu entry.** `Player.holdToHop` works and is tested. `ui/settings.ts` needs one line beside `invertY`.
 - **`player.speed` during a mantle or a vault** keeps saying how fast the player was going, on purpose, so readouts and
   Overdrive do not blink to zero. In a mantle horizontal position does not change in that time (unless `mantleCarry` is
   set). In a vault the body really covers that speed, tick for tick, and a test measures it by position.
@@ -595,32 +613,18 @@ All additive, in `src/core/contracts.ts`:
 - **A vault from close in lands further out.** The path is never shorter than `vaultMinTime` of running where there is
   room: 2.5 m at a run, 4 m at 20 m/s. That is where running would have put the body anyway, but the player has no
   steering for that fifth of a second. `vaultMinTime` 0 ends every vault as soon as the body is clear of the cover.
-- **The longer path is checked with rays, not a swept body.** Between the cover and the end of an extended vault, `vaultEnd`
-  walks rays 0.3 m apart for anything standing above the way down, then tests the end for overlap. Something narrower
-  than that, off the centre line, can be passed through on the way down. `endVault` pushes the body out if it ends inside.
 - **Vaulting is still on a key, not automatic.** Running into cover with no key stops, as before. The no-key version is
-  `?vault=auto` or the lab box. See DESIGN section 13 and "Nothing happens by accident" above for why it is not the default.
-- **The wall run change fixed nothing that could be measured.** A 2 km wall and a wall of butted 4 m panels both ran 1.43 s
-  with and without it. It is there for casts that start in penetration, which Rapier may answer with nothing.
-- **The right hand leaves the weapon only for a wall on the right** (the hand-off). A mantle is one-handed. The big slam's
-  "both fists" are the left fist and the gun driven down with the right hand; a wall climb hides the gun instead.
-- **A hand-off delays the left hand's next move by up to 0.15 s.** A mantle, vault or slide straight out of a wall run on the
-  right waits for the gun to come back before the left hand plants. Read from the code, not seen.
+  `?vault=auto` or the lab box. See DESIGN section 13 and "Movement inputs" above.
+- **Two-handed pulls** use the standard first-person rig when both hands are available. A mantle stays one-handed.
+  Custom rigs and active hand actions can keep a hand on the carried item.
 - **The wall jump's gun shove ignores the hand-off.** Kicking off a wall on the right shoves the gun as if it were in the right
   hand, mirrored with it while the gun comes back.
-- **The climb breaks three level promises** (found here, not fixed here: the levels are not owned here). One run-up jump
-  straight at a wall with W now climbs 2.4 m and mantles, so a ledge up to about 5.5 m is reached without a double jump.
-  `campaign/parkour.test.ts` "kicks a runner off the hull if the second press comes at it" fails (the wreck, 4.2 m, is
-  climbed), and its "is out of reach of one jump" only still passes because the climb leaves the body on the lip 0.24 m short
-  of where `onTop` looks. `world/map/outpost/outpost-map.test.ts` fails "double jump to the wreck, never one" and "nobody gets
-  out of the route" (the pit's far wall is climbed). The wreck and the pit need to be taller than about 6 m, or unclimbable.
-- **The cling has no scrape sound.** The wall-run bed in `audio/foley.ts` reads `wallRunning` only; the owner is sourcing a
-  slide scrape. A climb's pulls are silent apart from the body layer's motion.
+- **Course design.** A run-up jump, climb and mantle can reach about 5.5 m. The campaign wreck uses `noClimb`
+  on the hull to keep the double jump lesson intact. The campaign and Outpost route tests cover it.
 - **The cling's view limit is on yaw only.** Pitch is free, as everywhere.
 - **A vault goes through bodies.** `enemies/contact.ts` only names the mantle, but its nudge needs `state` to be ground,
   crouch or air, so a vault is never pushed off its path, and a solid body's hold-off only writes a velocity the vault
   ignores. Light bodies are still shoved aside by the run. Read from the code, not played.
-- **No comfort entry in the settings menu.** `ANIM.camera` and the URL flags exist. `ui/settings.ts` is not owned here.
 - **`player.speed` in an inside corner** flickers between 0 and about 1 m/s, averaging 0.2, while real motion is 0. The second
   wall is inside the skin gap, so a tick can end before it clips. Nothing that reads speed reacts to that little.
 - **Players pass through enemies.** The capsule only collides with `CG.World`. To change it, set `MOVE.collisionMask`, but

@@ -123,6 +123,7 @@ export class Player implements PlayerSystem {
   wallSide = 0;
   /** What the player last stood on, for footsteps. */
   groundSurface: SurfaceKind = 'concrete';
+  wallSurface: SurfaceKind = 'concrete';
   /** Footstep clock: whole numbers are foot plants. Advances with distance, so it is tied to true velocity. */
   stridePhase = 0;
   /** Seconds since last touching the ground. */
@@ -189,6 +190,7 @@ export class Player implements PlayerSystem {
   private accumulator = 0;
   private simYaw = 0;
   private eyeHeight: number = T.eyeStand;
+  private eyeVelocity = 0;
   private stepSmooth = 0;
   private fixedDt = 1 / T.hz;
 
@@ -274,6 +276,9 @@ export class Player implements PlayerSystem {
   private mantleInX = 0;
   private mantleInZ = 0;
 
+  private vaultGraceT = 0;
+  private vaultApproachX = 0;
+  private vaultApproachZ = 0;
   private vaultFromX = 0;
   private vaultFromY = 0;
   private vaultFromZ = 0;
@@ -309,6 +314,8 @@ export class Player implements PlayerSystem {
   private clingT = 0;
   /** Upward speed the jump still had when the hands took over. It carries on and fades under gravity. */
   private climbCarry = 0;
+  private climbEntrySpeed = 0;
+  private mantleSlope = 0;
   /** The view's turn after a wall jump: radians in all, how much is applied, and seconds in. */
   private turnTotal = 0;
   private turnDone = 0;
@@ -352,6 +359,7 @@ export class Player implements PlayerSystem {
   private pipeZ = 0;
   private pipeHalf = 0;
   private pipeAng = 0;
+  private orbitSign = 0;
   private readonly pipeOut = new THREE.Vector3();
   private pipeCoolT = 0;
   private lastPipeX = 0;
@@ -395,6 +403,11 @@ export class Player implements PlayerSystem {
   constructor(ctx: Ctx) {
     this.ctx = ctx;
     this.feedback = new MovementFeedback(ctx, this);
+  }
+
+  /** 0 during the float, 1 as the last wall step runs out. */
+  get wallFatigue(): number {
+    return this.wallRunning ? smoothstep(T.wallRunHold * this.wallRunHoldScale, T.wallRunMax * this.wallRunMaxScale, this.wallRunT) : 0;
   }
 
   /** Unit normal of the wall being run on. Stale when not wall running. */
@@ -721,7 +734,11 @@ export class Player implements PlayerSystem {
     this.feedback.init();
     const { events } = this.ctx;
     const anim = this.moveAnim;
-    events.on('player:jumped', e => anim.jumped(e.wall ? 'wall' : e.double ? 'double' : e.bounce ? 'bounce' : e.spring ? 'spring' : 'ground', this.kickSide));
+    events.on('player:jumped', e => {
+      const kind = e.ledge ?? (e.pipe ? 'pipe' : e.wall ? 'wall' : e.double ? 'double' : e.bounce ? 'bounce' : e.spring || e.enemy ? 'spring' : 'ground');
+      const lateral = this.v.x * Math.cos(this.simYaw) - this.v.z * Math.sin(this.simYaw);
+      anim.jumped(kind, e.ledge === 'side' ? Math.sign(lateral) : this.kickSide);
+    });
     events.on('player:landed', e => anim.landed(e.impact));
     events.on('player:slam', e => anim.slammed(e.impact, e.big));
     events.on('player:dropkill', e => anim.dropKilled(e.kind));
@@ -788,7 +805,14 @@ export class Player implements PlayerSystem {
     const down = this.dropRecover ? this.recoverT > T.dropKillRecover * 0.35 : this.recoverT > T.bigSlamRecover * 0.4;
     const downEye = this.dropRecover ? T.dropKillEye : T.bigSlamEye;
     const eyeTarget = this.alive ? (this.sliding ? T.eyeSlide : this.crouched ? T.eyeCrouch : down ? downEye : T.eyeStand) : 0.35;
-    this.eyeHeight = damp(this.eyeHeight, eyeTarget, T.eyeRate, dt);
+    // Exact critically damped response. Crouch, slide and stand start with the current
+    // eye velocity, so reversing a slide never snaps the head in the opposite direction.
+    const omega = T.eyeRate;
+    const error = this.eyeHeight - eyeTarget;
+    const b = this.eyeVelocity + omega * error;
+    const decay = Math.exp(-omega * dt);
+    this.eyeHeight = eyeTarget + (error + b * dt) * decay;
+    this.eyeVelocity = (this.eyeVelocity - omega * b * dt) * decay;
     this.stepSmooth = damp(this.stepSmooth, 0, T.stepSmoothRate, dt);
     if (this.vaulting) {
       // The head does not follow the feet over the cover. It crosses nearly level and comes down into the landing.
@@ -802,6 +826,7 @@ export class Player implements PlayerSystem {
       // the eye would step by that tick's worth on the next frame. So the height is taken from where the path ended.
       this.eyeHeight = this.vaultEyeY - (this.vaulting ? this.position.y : this.pos.y);
       this.stepSmooth = 0;
+      this.eyeVelocity = 0;
       this.eye.y = this.vaultEyeY;
       this.vaultEyeHeld = this.vaulting;
     } else {
@@ -881,6 +906,11 @@ export class Player implements PlayerSystem {
     this.preStepVy = this.v.y;
     this.updateJet(h);
 
+    if ((this.mantling || this.vaulting) && this.slideLatch) {
+      // This press asks to slide on touchdown. Never reinterpret it as a grab or slam over a drop.
+      this.slideQueued = this.slideHeld;
+      this.slideLatch = false;
+    }
     if (this.mantling) {
       if (T.mantleTopJump > 0) this.holdJump();
       this.mantleTick(h);
@@ -962,7 +992,9 @@ export class Player implements PlayerSystem {
 
   private tickTimers(h: number): void {
     this.jumpBufferT = Math.max(0, this.jumpBufferT - h);
-    this.dashBufferT = Math.max(0, this.dashBufferT - h);
+    // A tap during a committed move belongs to the exit, just like a jump.
+    if (!this.vaulting && !this.mantling) this.dashBufferT = Math.max(0, this.dashBufferT - h);
+    this.vaultGraceT = Math.max(0, this.vaultGraceT - h);
     this.coyoteT = Math.max(0, this.coyoteT - h);
     this.noGroundT = Math.max(0, this.noGroundT - h);
     this.landGraceT = Math.max(0, this.landGraceT - h);
@@ -1120,7 +1152,10 @@ export class Player implements PlayerSystem {
    * The end of a vault or a climb counts as ground for a moment, so a jump there is a jump and the double jump is kept.
    * A press made on the way is spent now.
    */
-  private releaseJump(window: number): void {
+  private finishTraversal(window: number): void {
+    if (this.hasWish && this.v.x * this.wishX + this.v.z * this.wishZ > 0) {
+      rotateToward(this.v, this.wishX, this.wishZ, 1, T.exitSteer);
+    }
     this.coyoteT = Math.max(this.coyoteT, window);
     if (this.heldJump && window > 0) this.jumpBufferT = T.jumpBuffer;
     this.heldJump = false;
@@ -1129,6 +1164,7 @@ export class Player implements PlayerSystem {
   private groundJump(): void {
     const jump = T.jumpSpeed * this.modifiers.jump;
     const bounce = this.bounceT > 0;
+    this.slideQueued = false;
     if (this.sliding) this.endSlide();
     if (this.dashT > 0) this.endDash(true);
     // Friction starts on touchdown, so nobody who is not hopping ever skates. A hop in time undoes what it took.
@@ -1192,6 +1228,14 @@ export class Player implements PlayerSystem {
 
     let base = (this.crouched ? T.crouchSpeed : T.runSpeed) * scale;
     if (this.landWeightT > 0 && !this.keepMomentum) base *= 1 - this.landWeight * (this.landWeightT / T.landWeightTime);
+
+    // Remember real running motion before the controller adds pressure into the wall.
+    // Standing against a face must never refresh a late vault.
+    if (!this.crouched && this.fwd > 0 && this.speed >= T.vaultMinSpeed * Math.min(1, scale)) {
+      this.vaultGraceT = T.vaultGrace;
+      this.vaultApproachX = v.x;
+      this.vaultApproachZ = v.z;
+    }
 
     // The wish lives in the ground plane at full length, so a ramp changes nothing about top speed.
     const n = this.groundN;
@@ -1388,17 +1432,17 @@ export class Player implements PlayerSystem {
     const impact = Math.max(0, -Math.min(this.preStepVy, this.v.y));
     this.hasDoubleJump = true;
     this.jetBurnT = 0;
-    this.hasLastWall = false;
     this.flung = false;
     this.landGraceT = T.landGrace;
     this.hopVx = this.v.x;
     this.hopVz = this.v.z;
     this.landWeightT = T.landWeightTime;
     this.landWeight = T.landWeightSlow * clamp(impact / T.landWeightImpact);
-    this.wallCoyoteT = 0;
-
     if (this.wallRunning) this.endWallRun();
     if (this.climbing || this.clinging) this.leaveWall();
+    // Both detach paths remember the wall. A landing must clear it afterwards.
+    this.hasLastWall = false;
+    this.wallCoyoteT = 0;
     const wasSlam = this.slamming;
     const big = wasSlam && this.landSlam(impact);
     if (big) {
@@ -1408,7 +1452,7 @@ export class Player implements PlayerSystem {
       this.landGraceT = this.landWeightT = 0;
       this.slideQueued = false;
     }
-    if (this.airTime > 0.05 || impact > 2) this.ctx.events.emit('player:landed', { impact });
+    if (this.airTime > 0.05 || impact > 2) this.ctx.events.emit('player:landed', { impact, slam: wasSlam });
 
     this.grounded = true;
     this.groundN.copy(n);
@@ -1490,7 +1534,10 @@ export class Player implements PlayerSystem {
       if (s > 1e-3) {
         const along = (v.x * this.wishX + v.z * this.wishZ) / s;
         if (along < -0.3) friction += T.slideBrake;
-        else rotateToward(v, this.wishX, this.wishZ, 1, T.slideSteer * h);
+        else {
+          const fast = smoothstep(T.slideEndSpeed, T.runSpeed * this.modifiers.speed, s);
+          rotateToward(v, this.wishX, this.wishZ, 1, lerp(T.slideSteerLow, T.slideSteer, fast) * h);
+        }
       }
     }
     const speed = v.length();
@@ -1829,9 +1876,15 @@ export class Player implements PlayerSystem {
 
   /** Looks for the same wall further along, at chest height: a low rail or the end of a crate does not count. */
   private wallContinues(nx: number, nz: number): boolean {
-    const speed = this.speed;
-    const ahead = T.wallRunAhead / speed;
-    this.tmp2.set(this.pos.x + this.v.x * ahead, this.pos.y + this.height / 2, this.pos.z + this.v.z * ahead);
+    // Probe along the face. Projecting the incoming velocity forwards starts the ray inside
+    // the wall on angled approaches, which reads as a missing wall until a collision eats speed.
+    const sg = this.v.x * nz - this.v.z * nx > 0 ? 1 : -1;
+    return this.hasRunway(nx, nz, sg);
+  }
+
+  private hasRunway(nx: number, nz: number, sg: number): boolean {
+    const d = T.wallRunAhead * sg;
+    this.tmp2.set(this.pos.x + nz * d, this.pos.y + this.height / 2, this.pos.z - nx * d);
     this.dir.set(-nx, 0, -nz);
     return this.body.castRay(this.tmp2, this.dir, T.radius + T.wallProbe, this.hit3)
       && this.hit3.normal.x * nx + this.hit3.normal.z * nz > 0.8;
@@ -1870,7 +1923,11 @@ export class Player implements PlayerSystem {
     const c = Math.cos(this.simYaw);
     const s = Math.sin(this.simYaw);
     // The wall normal points away from the wall, so a normal to the view's right means the wall is on the left.
-    this.wallSide = this.wallN.x * c - this.wallN.z * s > 0 ? -1 : 1;
+    const lateral = this.wallN.x * c - this.wallN.z * s;
+    // On a head-on transfer, choose the leading shoulder once. Tiny changes in
+    // the contact normal must not swap the hands on every simulation tick.
+    if (Math.abs(lateral) > 0.08) this.wallSide = lateral > 0 ? -1 : 1;
+    else if (!this.wallSide) this.wallSide = this.wallT.x * c - this.wallT.z * s > 0 ? -1 : 1;
   }
 
   private endWallRun(): void {
@@ -1911,7 +1968,8 @@ export class Player implements PlayerSystem {
       return;
     }
     this.motion.copy(this.wallN).multiplyScalar(-T.wallProbe);
-    let n = this.hit.normal;
+    let contact = this.hit;
+    let n = contact.normal;
     let gap = 0;
     if (this.body.sweep(this.pos, this.height, this.motion, this.hit) && Math.abs(n.y) <= T.wallMaxNormalY) {
       gap = this.hit.toi * T.wallProbe - T.skin;
@@ -1925,14 +1983,16 @@ export class Player implements PlayerSystem {
       }
       this.tmp2.set(this.pos.x, this.pos.y + this.height / 2, this.pos.z);
       this.dir.copy(this.wallN).negate();
-      n = this.hit3.normal;
-      if (!this.body.castRay(this.tmp2, this.dir, T.radius + T.wallProbe, this.hit3) || Math.abs(n.y) > T.wallMaxNormalY || n.dot(this.wallN) < 0.8) {
+      contact = this.hit3;
+      n = contact.normal;
+      if (!this.body.castRay(this.tmp2, this.dir, T.radius + T.wallProbe, contact) || Math.abs(n.y) > T.wallMaxNormalY || n.dot(this.wallN) < 0.8) {
         this.wallLostT += this.fixedDt;
         if (this.wallLostT > T.wallRunGrace) this.endWallRun();
         return;
       }
-      gap = this.hit3.toi - T.radius - T.skin;
+      gap = contact.toi - T.radius - T.skin;
     }
+    this.wallSurface = contact.collider ? this.ctx.physics.surfaceOf(contact.collider) : 'concrete';
     this.wallLostT = 0;
     const nl = Math.hypot(n.x, n.z);
     // Close the gap from a scan attach over a few ticks: a snap would show as a sideways jerk.
@@ -1982,7 +2042,8 @@ export class Player implements PlayerSystem {
     if (this.hasWish && this.wishX * nx + this.wishZ * nz > -0.2) rotateToward(v, this.wishX, this.wishZ, 1, T.wallKickSteer);
     v.y = Math.max(v.y, T.wallKickUp * this.modifiers.jump);
     // A normal pointing to the view's right means the wall is on the left.
-    this.kickSide = nx * Math.cos(this.simYaw) - nz * Math.sin(this.simYaw) > 0 ? -1 : 1;
+    const lateral = nx * Math.cos(this.simYaw) - nz * Math.sin(this.simYaw);
+    this.kickSide = Math.abs(lateral) < 0.08 ? 0 : lateral > 0 ? -1 : 1;
     this.tmp2.set(nx, 0, nz);
     this.rememberWall(this.tmp2);
     this.noWallT = T.wallKickLock;
@@ -2015,6 +2076,7 @@ export class Player implements PlayerSystem {
     this.climbing = true;
     this.clinging = false;
     this.climbT = 0;
+    this.climbEntrySpeed = this.v.y > 0 ? Math.min(this.speed, T.runSpeed * this.modifiers.speed) : 0;
     this.climbCarry = Math.max(0, this.v.y);
     this.dashT = 0;
     this.coyoteT = this.wallCoyoteT = 0;
@@ -2025,37 +2087,55 @@ export class Player implements PlayerSystem {
   }
 
   /**
-   * Three pulls of `climbHeight / climbSteps` each, then the cling's slide. The pull is sin^2 over each step, which averages
-   * to exactly half its peak over whole ticks, so the steps add `climbHeight` to the tick.
+   * Turn a climb or cling into a run by holding forward and strafing down a clear wall.
+   * Require the first foothold and a deliberate sideways input, so looking around stays free.
    */
+  private traverseWall(): boolean {
+    if (this.fwd <= 0 || !this.side || this.slideHeld || this.climbT < T.climbTime / T.climbSteps) return false;
+    const n = this.climbN;
+    const along = this.wishX * n.z - this.wishZ * n.x;
+    if (Math.abs(along) < 0.65 || this.wishX * n.x + this.wishZ * n.z > 0.3) return false;
+    const sg = Math.sign(along);
+    if (this.heightAboveGround(T.wallRunMinHeight) < T.wallRunMinHeight || !this.hasRunway(n.x, n.z, sg)) return false;
+    const speed = Math.max(T.traverseSpeed * this.modifiers.speed, this.climbEntrySpeed);
+    this.leaveWall();
+    this.v.set(n.z * sg * speed, Math.max(0, this.v.y), -n.x * sg * speed);
+    this.startWallRun(n);
+    return true;
+  }
+
   private onWallForces(h: number): void {
+    if (this.traverseWall()) {
+      this.wallForces(h);
+      return;
+    }
     const n = this.climbN;
     if (this.climbing) {
       this.climbT += h;
       const u = Math.min(1, this.climbT / T.climbTime);
       const s = Math.sin(Math.PI * T.climbSteps * u);
       this.climbCarry = Math.max(0, this.climbCarry - T.gravity * h);
-      this.v.y = (2 * T.climbHeight / T.climbTime) * s * s + this.climbCarry;
+      // Keep the three pulses and their total rise without stopping between handholds.
+      this.v.y = (T.climbHeight / T.climbTime) * lerp(2 * s * s, 1, T.climbFlow) + this.climbCarry;
       if (u >= 1) {
         // The top of the climb: still holding W sticks to the wall. Anything else lets go.
         this.climbing = false;
         this.arms(0);
-        if (this.fwd > 0) {
-          this.clinging = true;
-          this.clingT = 0;
-        } else {
-          this.leaveWall();
-          return;
-        }
+        this.clinging = true;
+        this.clingT = 0;
       }
     } else {
-      if (this.fwd <= 0) {
-        this.leaveWall();
-        return;
-      }
       this.clingT += h;
       const k = clamp(this.clingT / T.clingSlideBuild);
       this.v.y = -lerp(T.clingSlideStart, T.clingSlideMax, k);
+    }
+    if (this.clinging && this.fwd <= 0) {
+      // Space just after releasing forward still has a foothold. As on a run,
+      // kick clear without taking the air jump or turning the player's view.
+      this.leaveWall();
+      this.coyoteWallN.copy(n);
+      this.wallCoyoteT = T.wallCoyote;
+      return;
     }
     this.v.x = -n.x * T.wallPress;
     this.v.z = -n.z * T.wallPress;
@@ -2200,12 +2280,13 @@ export class Player implements PlayerSystem {
     this.mantleInX = fx * carry;
     this.mantleInZ = fz * carry;
 
-    const hs = this.speed;
+    const hs = this.climbing ? Math.max(this.speed, this.climbEntrySpeed) : this.speed;
     const speed = Math.max(hs, T.mantleExitSpeed * this.modifiers.speed);
     this.mantleFrom = this.pos.y;
     this.mantleTo = top;
     this.mantleTime = 0;
     this.mantleDuration = rise / Math.max(T.mantleRiseSpeed, hs * T.mantleRiseFromSpeed);
+    this.mantleSlope = clamp(this.v.y * this.mantleDuration / rise, 0, 1.4);
     this.mantleDirX = this.hasWish ? this.wishX : fx;
     this.mantleDirZ = this.hasWish ? this.wishZ : fz;
     this.mantling = true;
@@ -2227,8 +2308,9 @@ export class Player implements PlayerSystem {
   private mantleTick(h: number): void {
     this.mantleTime += h;
     const t = Math.min(1, this.mantleTime / this.mantleDuration);
-    // Eases out, but starts at only 1.5x the average rise so the first frame is a pull and not a yank.
-    this.pos.y = lerp(this.mantleFrom, this.mantleTo, t * (1.5 - 0.5 * t));
+    // Cubic Hermite: join the upward motion already in progress and crest with level feet.
+    const lift = t * t * (3 - 2 * t) + this.mantleSlope * t * (1 - t) ** 2;
+    this.pos.y = lerp(this.mantleFrom, this.mantleTo, lift);
     const k = clamp((t - this.mantleCarryFrom) / (1 - this.mantleCarryFrom));
     const carry = k * k * (3 - 2 * k);
     this.pos.x = this.mantleFromX + this.mantleInX * carry;
@@ -2238,7 +2320,7 @@ export class Player implements PlayerSystem {
     this.v.y = 0;
     if (this.mantleSettle && this.body.overlaps(this.pos, this.height)) this.body.depenetrate(this.pos, this.height, T.skin);
     // The climb ends beside the ledge with a few ticks of air before the feet are on it. A jump there is a jump off the top.
-    this.releaseJump(T.mantleTopJump);
+    this.finishTraversal(T.mantleTopJump);
   }
 
   // --- Ledge hang ----------------------------------------------------------------------------------------------
@@ -2372,7 +2454,7 @@ export class Player implements PlayerSystem {
       if (r !== 0) return r === 2;
     }
     // W at the ledge climbs in the moment there is room: the pane shot out, the thing behind it gone.
-    if (this.fwd > 0 && into >= T.mantleFacing && this.tryMantle(n, 'hang')) return true;
+    if (!this.slideHeld && this.fwd > 0 && into >= T.mantleFacing && this.tryMantle(n, 'hang')) return true;
 
     // Along the lip.
     if (this.wrapT >= 0) {
@@ -2574,7 +2656,11 @@ export class Player implements PlayerSystem {
     if (Math.abs(n.y) > T.wallMaxNormalY || -(n.x * dx + n.z * dz) < 0.5) return false;
     this.grabFrom.copy(this.pos);
     this.pos.addScaledVector(this.motion, Math.max(0, this.hit.toi - T.skin / T.hangGrabReach));
-    if (this.tryMantle(n, 'grab', deliberate, minTop)) return true;
+    if (this.tryMantle(n, 'grab', deliberate, minTop)) {
+      // The sweep finds the grip. Let hangTick draw the body to it instead of teleporting up to 70 cm.
+      if (this.hanging) this.pos.copy(this.grabFrom);
+      return true;
+    }
     this.pos.copy(this.grabFrom);
     return false;
   }
@@ -2663,6 +2749,7 @@ export class Player implements PlayerSystem {
     this.pipeX = cx;
     this.pipeZ = cz;
     this.pipeHalf = half;
+    this.orbitSign = 0;
     this.pipeAng = Math.atan2(this.pos.z - cz, this.pos.x - cx);
     if (this.wallRunning) this.endWallRun();
     if (this.climbing || this.clinging) this.leaveWall();
@@ -2718,12 +2805,12 @@ export class Player implements PlayerSystem {
     this.slideLatch = false;
     const sx = this.pos.x;
     const sz = this.pos.z;
-    if (this.side !== 0) {
-      // Round it, the way the key points on screen.
-      const a = this.pipeAng;
-      const tan = -Math.cos(this.simYaw) * Math.sin(a) - Math.sin(this.simYaw) * Math.cos(a);
-      const sg = (Math.abs(tan) < 0.2 ? 1 : Math.sign(tan)) * this.side;
-      const na = a + sg * T.pipeOrbitSpeed * h;
+    if (!this.side) this.orbitSign = 0;
+    else {
+      // Pick screen-right when the orbit starts. Recomputing past a quarter turn
+      // reverses the tangent every tick and traps the player on the near side.
+      if (!this.orbitSign) this.orbitSign = Math.sin(this.pipeAng + this.simYaw) > 0 ? -1 : 1;
+      const na = this.pipeAng + this.orbitSign * this.side * T.pipeOrbitSpeed * h;
       this.tmp.copy(this.pos);
       if (this.pipeAttach(na, this.tmp) && !this.body.overlaps(this.tmp, this.height)) {
         this.pos.x = this.tmp.x;
@@ -3132,11 +3219,15 @@ export class Player implements PlayerSystem {
    */
   private tryVault(auto: boolean): boolean {
     if (!T.vault || !this.grounded || this.sliding || this.crouched || this.slamming || this.fwd <= 0 || this.dashT > 0) return false;
-    const hs = this.speed;
+    const late = !auto && this.jumpFresh && this.vaultGraceT > 0 && this.wallPressed
+      && this.speed < T.vaultMinSpeed && this.vaultApproachX * this.wallPressN.x + this.vaultApproachZ * this.wallPressN.z < 0;
+    const vx = late ? this.vaultApproachX : this.v.x;
+    const vz = late ? this.vaultApproachZ : this.v.z;
+    const hs = Math.hypot(vx, vz);
     const scale = Math.min(1, this.modifiers.speed);
     if (hs < (auto ? T.vaultAutoSpeed : T.vaultMinSpeed) * scale) return false;
-    const dx = this.v.x / hs;
-    const dz = this.v.z / hs;
+    const dx = vx / hs;
+    const dz = vz / hs;
     if (this.wishX * dx + this.wishZ * dz < T.vaultFacing) return false;
 
     // The face, looked for above anything a step would take.
@@ -3247,12 +3338,21 @@ export class Player implements PlayerSystem {
     if (floor > this.pos.y + T.stepHeight) return NaN;
     const falls = floor < this.pos.y - T.vaultStepDown;
     const endY = falls ? this.pos.y : floor;
-    for (let at = clearFrom; at < d - 0.05; at += 0.3) {
-      o.set(this.pos.x + dx * at, y0, this.pos.z + dz * at);
-      if (this.body.castRay(o, DOWN, down, this.hit3) && this.hit3.point.y > endY + 0.1) return NaN;
+    // Reserve a body-wide landing lane for the stretch beyond the shortest vault.
+    // If it is blocked we can still land short, keeping the full approach speed.
+    const extra = d - clearFrom;
+    if (extra > 0) {
+      this.tmp2.set(this.pos.x + dx * clearFrom, endY + 0.1, this.pos.z + dz * clearFrom);
+      this.motion.set(dx * extra, 0, dz * extra);
+      if (this.body.overlaps(this.tmp2, T.crouchHeight) || this.body.sweep(this.tmp2, T.crouchHeight, this.motion, this.hit3)) return NaN;
     }
     this.tmp2.set(this.pos.x, over, this.pos.z);
     this.motion.set(dx * d, 0, dz * d);
+    if (this.body.sweep(this.tmp2, T.crouchHeight, this.motion, this.hit3)) return NaN;
+    // The centre ray cannot see a post just beside the landing. Check the full
+    // capsule down onto the far side as well as across the cover.
+    this.tmp2.set(this.pos.x + dx * d, over, this.pos.z + dz * d);
+    this.motion.set(0, endY - over, 0);
     if (this.body.sweep(this.tmp2, T.crouchHeight, this.motion, this.hit3)) return NaN;
     this.tmp2.set(this.pos.x + dx * d, endY, this.pos.z + dz * d);
     if (this.body.overlaps(this.tmp2, T.crouchHeight)) return NaN;
@@ -3277,7 +3377,7 @@ export class Player implements PlayerSystem {
     this.endVault();
     this.vaultEyeY = this.vaultEye(1);
     // The far side is ground, or was a moment ago: a press here or on the way over is a jump, never the double jump.
-    this.releaseJump(T.coyote);
+    this.finishTraversal(T.coyote);
   }
 
   /** Eye height in the world at progress `u`: a level crossing with as much lift as the cover asks for, then down. */
@@ -3724,6 +3824,8 @@ export class Player implements PlayerSystem {
     this.dash3D = false;
     this.dashDirY = 0;
     this.coyoteT = this.jumpBufferT = this.dashBufferT = this.noGroundT = this.landGraceT = this.landWeightT = 0;
+    this.vaultGraceT = this.bounceT = this.noWallT = this.wallCoyoteT = 0;
+    this.jumpFresh = this.heldJump = this.slideLatch = false;
     this.slideQueued = this.flung = this.wallPressed = false;
     this.hasDoubleJump = true;
     this.jetFuel = this.jetFuelMax;
@@ -3731,6 +3833,7 @@ export class Player implements PlayerSystem {
     this.jetBurnT = 0;
     this.hasLastWall = false;
     this.stepSmooth = 0;
+    this.eyeVelocity = 0;
     this.eye.copy(position);
     this.eye.y += this.eyeHeight;
     if (keepMotion) {

@@ -450,9 +450,15 @@ export class Legs {
       // The floor is passing under them: a small shudder, out of step between the two.
       const j = Math.sin(this.time * 31) * 0.004;
       const j2 = Math.sin(this.time * 27 + 1.3) * 0.004;
-      _toe.set(P.toe[0]!, P.toe[1]!, P.toe[2]!);
-      this.place(this.legs[0]!, _h.set(P.hipL[0]!, P.hipL[1]!, P.hipL[2]!), _a.set(P.footL[0]!, P.footL[1]! + j, P.footL[2]!), _pole.set(-0.1, 1, 0), _toe);
-      this.place(this.legs[1]!, _h.set(P.hipR[0]!, P.hipR[1]!, P.hipR[2]!), _a.set(P.footR[0]!, P.footR[1]! + j2, P.footR[2]!), _pole.set(0.2, 1, 0), _toe);
+      // Lead with the boots through a bank, pulling the inside knee up.
+      const bank = pose.legsPhase;
+      _toe.set(P.toe[0]! + bank * 0.22, P.toe[1]!, P.toe[2]!);
+      this.place(this.legs[0]!, _h.set(P.hipL[0]!, P.hipL[1]!, P.hipL[2]!), _a.set(
+        P.footL[0]! + bank * 0.17, P.footL[1]! + j, P.footL[2]! + Math.max(0, -bank) * 0.13,
+      ), _pole.set(-0.1 + bank * 0.35, 1, 0), _toe);
+      this.place(this.legs[1]!, _h.set(P.hipR[0]!, P.hipR[1]!, P.hipR[2]!), _a.set(
+        P.footR[0]! + bank * 0.13, P.footR[1]! + j2, P.footR[2]! + Math.max(0, bank) * 0.1,
+      ), _pole.set(0.2 + bank * 0.35, 1, 0), _toe);
       return;
     }
 

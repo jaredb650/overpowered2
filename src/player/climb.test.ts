@@ -186,6 +186,61 @@ describe('wall climb', () => {
     expect(occupied.at(-1)).toBe(0);
   });
 
+  it('transfers from a climb or cling to a run in either direction and keeps the air jump', () => {
+    for (const key of ['left', 'right'] as const) {
+      climbTallWall();
+      const p = game.player;
+      if (key === 'left') expect(stepUntil(() => p.clinging, 1)).toBe(true);
+      game.input.simulate(key, true);
+      expect(stepUntil(() => p.wallRunning, 0.3)).toBe(true);
+      expect(p.clinging || p.climbing).toBe(false);
+      expect(p.wallSide).toBe(key === 'right' ? -1 : 1);
+      expect(occupied.at(-1)).toBe(0);
+      expect((key === 'left' ? -1 : 1) * p.velocity.x).toBeGreaterThanOrEqual(MOVE.traverseSpeed);
+      step(4);
+      press('jump');
+      expect(seen.walls).toBe(1);
+      step(12);
+      press('jump');
+      expect(seen.doubles).toBe(1);
+    }
+  });
+
+  it('allows a late kick after releasing a cling, once and only within the wall grace period', () => {
+    for (const late of [false, true]) {
+      climbTallWall();
+      expect(stepUntil(() => game.player.clinging, 1)).toBe(true);
+      game.input.simulate('forward', false);
+      step(late ? Math.ceil(MOVE.wallCoyote * FPS) + 2 : 6);
+      press('jump');
+      expect(seen.walls).toBe(late ? 0 : 1);
+      expect(seen.doubles).toBe(late ? 1 : 0);
+      if (!late) {
+        expect(game.player.velocity.z).toBeGreaterThan(6);
+        step(5);
+        press('jump');
+        expect(seen.doubles).toBe(1);
+      }
+    }
+  });
+
+  it('keeps the body cues with camera motion at zero', () => {
+    game.camera.reset();
+    game.camera.movementMotion = 0;
+    try {
+      climbTallWall();
+      step(29);
+      expect(game.player.moveAnim.pullHand.weight).toBeGreaterThan(0.8);
+      expect(game.ctx.render.camera.rotation.z).toBe(0);
+      expect(game.ctx.render.camera.position.distanceTo(game.player.eye)).toBeLessThan(1e-7);
+      press('jump');
+      step(6);
+      expect(game.camera.fov).toBe(90);
+    } finally {
+      game.camera.movementMotion = 1;
+    }
+  });
+
   it('clings with W still held and slides down from 1.5 m/s building to 4, and drops when W is let go', () => {
     climbTallWall();
     const p = game.player;

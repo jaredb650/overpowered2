@@ -56,6 +56,8 @@ export class HudState {
   grounded = true;
   sliding = false;
   wallRunning = false;
+  /** Short label for the existing speedometer. */
+  traversal = '';
   dashing = false;
   alive = true;
   dashCharges = MOVE.dashCharges;
@@ -141,6 +143,22 @@ export class HudState {
     this.sliding = bool(p.sliding);
     this.wallRunning = bool(p.wallRunning);
     this.dashing = bool(p.dashing);
+    switch (p.state) {
+      case 'vault': case 'mantle': case 'climb': case 'cling': case 'slam':
+        this.traversal = p.state;
+        break;
+      case 'wallrun':
+        this.traversal = num(p.wallFatigue, 0) >= MOVE.wallSlipAt ? 'slip' : 'wall';
+        break;
+      case 'hang':
+        this.traversal = Math.abs(num(p.hangShimmy, 0)) > 0.1 ? 'shimmy' : bool(p.peeking) ? 'peek' : 'hang';
+        break;
+      case 'pipe':
+        this.traversal = num(p.pipeVy, 0) < -0.5 ? 'slide' : 'pipe';
+        break;
+      default:
+        this.traversal = bool(p.dropAssassinating) ? 'dive' : '';
+    }
     this.alive = p.alive !== false;
     // The player stores charges as one float that climbs while recharging.
     const charges = num(p.dashCharges, MOVE.dashCharges);

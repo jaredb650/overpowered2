@@ -10,7 +10,7 @@ import { ANIM } from './moveAnim';
 import { MOVE, VIEW } from './tuning';
 
 /** Lanes along +X, each running down -Z from z = 0 to its obstacle at z = -20. */
-const LANE = { cover: 0, crate: 20, platform: 40, tall: 60, pit: 80, ledge: 100, thin: 120, low: 140, drop: 160, short: 180 } as const;
+const LANE = { cover: 0, crate: 20, platform: 40, tall: 60, pit: 80, ledge: 100, thin: 120, low: 140, drop: 160, short: 180, post: -20 } as const;
 /** Top of the deck in the drop lane. */
 const DECK = 1.4;
 const FRONT = -20;
@@ -43,6 +43,10 @@ function build(physics: Physics): void {
   // Cover with a wall 1.5 m behind it: room to come down, but not for a fifth of a second of running.
   box(LANE.short, 0.55, FRONT - 0.25, 4, 0.55, 0.25);
   box(LANE.short, 2, FRONT - 2.25, 4, 2, 0.25);
+  // A shin-high post catches the right knee midway down an extended vault.
+  // It is off the centre line and well clear of both possible landing points.
+  box(LANE.post, 0.55, FRONT - 0.25, 4, 0.55, 0.25);
+  box(LANE.post + 0.3, 0.42, FRONT - 2.65, 0.05, 0.42, 0.05);
 }
 
 let game: HeadlessGame;
@@ -192,6 +196,71 @@ describe('vault', () => {
     expect(seen.vaults).toBe(1);
     expect(v.metres / v.seconds).toBeGreaterThan(entry - 0.02);
     expect(v.slowest).toBeGreaterThan(entry - 0.02);
+  });
+
+  it('forgives a late vault only while the running approach is fresh and the far side is clear', () => {
+    for (const [lane, delay, allowed] of [[LANE.cover, 6, true], [LANE.cover, 20, false], [LANE.pit, 6, false]] as const) {
+      runTo(lane, 0.7);
+      trace(() => game.player.speed < 1, 0.2);
+      step(delay);
+      expect(game.player.speed).toBeLessThan(1);
+      tapJump();
+      expect(game.player.vaulting).toBe(allowed);
+      if (allowed) expect(game.player.speed).toBeCloseTo(MOVE.runSpeed, 1);
+    }
+  });
+
+  it('keeps a dash tap through a vault or mantle and takes the exit direction only once', () => {
+    for (const lane of [LANE.cover, LANE.ledge]) {
+      runTo(lane, lane === LANE.cover ? 1.4 : 2.5);
+      const p = game.player;
+      tapJump();
+      const busy = () => p.vaulting || p.mantling;
+      trace(busy);
+      expect(busy()).toBe(true);
+      game.input.simulate('dash', true);
+      step();
+      game.input.simulate('dash', false);
+      game.input.simulate('right', true);
+      trace(() => !busy());
+      expect(p.dashCharges).toBe(MOVE.dashCharges);
+      expect(p.velocity.x).toBeGreaterThan(3);
+      step();
+      expect(p.dashing).toBe(true);
+      expect(p.velocity.x).toBeCloseTo(MOVE.dashSpeed / Math.SQRT2, 1);
+      step(30);
+      expect(p.dashCharges).toBeGreaterThan(1);
+      expect(p.dashCharges).toBeLessThan(1.5);
+    }
+  });
+
+  it('shortens the descent before a narrow post beside the path at high speed', () => {
+    place(LANE.post, FRONT + 20);
+    const p = game.player;
+    p.modifiers.speed = 1.6;
+    game.input.simulate('forward', true);
+    trace(() => p.position.z <= FRONT + 0.9);
+    const entry = p.speed;
+    expect(entry).toBeGreaterThan(19);
+    const v = vaultThrough();
+    expect(seen.vaults).toBe(1);
+    expect(v.seconds).toBeLessThan(MOVE.vaultMinTime);
+    expect(v.slowest).toBeGreaterThan(entry - 0.02);
+    expect(p.position.z).toBeGreaterThan(FRONT - 2.65 + MOVE.radius);
+    expect(p.isPenetrating()).toBe(false);
+  });
+
+  it('holds crouch over a drop for a landing slide without starting a slam', () => {
+    runTo(LANE.drop, 1.8, 12, DECK);
+    const p = game.player;
+    tapJump();
+    expect(p.vaulting).toBe(true);
+    game.input.simulate('slide', true);
+    for (let i = 0; i < FPS && !p.grounded; i++) {
+      step();
+      expect(p.slamming || p.hanging).toBe(false);
+    }
+    expect(p.grounded && p.sliding).toBe(true);
   });
 
   it('goes over a 2 m deep crate at the speed of running the same ground', () => {

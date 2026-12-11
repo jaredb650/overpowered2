@@ -145,7 +145,7 @@ export class Tach {
     this.over.set(s.speed >= OVERDRIVE_FLOOR);
     this.red.set(redline);
     this.state.set(
-      s.dashing ? 'dash' : s.jetting ? 'jet' : s.wallRunning ? 'wall' : s.sliding ? 'slide' : s.grounded ? '' : 'air',
+      s.traversal || (s.dashing ? 'dash' : s.jetting ? 'jet' : s.wallRunning ? 'wall' : s.sliding ? 'slide' : s.grounded ? '' : 'air'),
     );
 
     for (let i = 0; i < this.dashes.length; i++) {

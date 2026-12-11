@@ -1545,7 +1545,7 @@ export class Rig implements ViewmodelRig {
     // The body layer: what a mantle, a vault, a hard landing and the rest do to the weapon.
     const mv = this.move;
     if (mv) {
-      const c = this.moveCalm;
+      const c = Math.max(this.moveCalm, mv.pullHand?.weight ?? 0);
       p.x += mv.gunX * c * m;
       p.y += mv.gunY * c;
       p.z += mv.gunZ * c;
@@ -1708,15 +1708,25 @@ export class Rig implements ViewmodelRig {
     this.armR.mesh.visible = rightOk;
     if (rightOk) {
       let hand = a.right;
-      const ww = mv && mv.handSide > 0 ? mv.handW * this.swapFree : 0;
+      const pull = mv?.handSide === -1 ? mv.pullHand : undefined;
+      const ww = (mv && mv.handSide > 0 ? mv.handW : pull?.weight ?? 0) * this.swapFree;
       if (mv && ww > 0.001) {
-        _p.set(-mv.handX, mv.handY, mv.handZ);
-        _q.setFromEuler(_eu.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
+        if (pull) {
+          _p.set(pull.x, pull.y, pull.z);
+          _q.setFromEuler(_eu.set(pull.pitch, pull.yaw, 0));
+        } else {
+          _p.set(-mv.handX, mv.handY, mv.handZ);
+          _q.setFromEuler(_eu.set(mv.handPitch, -mv.handYaw, -mv.handRoll));
+        }
         _a.lerp(_p, ww);
         _qa.slerp(_q, ww);
         const out = this.wallHand.pose;
-        const open = mv.handOpen * ww;
-        for (let i = 0; i < out.length; i++) out[i] = hand.pose[i]! + (HANDS.open[i]! - hand.pose[i]!) * open;
+        const open = (pull ? 1 : mv.handOpen) * ww;
+        const curl = pull?.curl ?? mv.handCurl ?? 0;
+        for (let i = 0; i < out.length; i++) {
+          const finger = HANDS.open[i]! + (HANDS.foregrip[i]! - HANDS.open[i]!) * curl;
+          out[i] = hand.pose[i]! + (finger - hand.pose[i]!) * open;
+        }
         this.wallHand.fingerRate = 22;
         hand = this.wallHand;
       }
@@ -1769,14 +1779,23 @@ export class Rig implements ViewmodelRig {
     }
     // A move takes the hand last and gives way to everything above: a ledge, the top of cover, a wall, the floor.
     const mw = mv && shown && mv.handSide < 0 ? mv.handW * this.handFree * (1 - ow) : 0;
-    if (mv && mw > 0.001 && leftOk) {
+    if (mv && mw > 0.001) {
+      if (!leftOk) {
+        // One-handed carry has no support socket. Reach up from the belt.
+        this.anchors.pouchL!.matrixWorld.decompose(_b, _qb, _s);
+        leftOk = true;
+        heldL = 0;
+      }
       _p.set(mv.handX, mv.handY, mv.handZ);
       _q.setFromEuler(_eu.set(mv.handPitch, mv.handYaw, mv.handRoll));
       _b.lerp(_p, mw);
       _qb.slerp(_q, mw);
       const open = mv.handOpen * mw;
       const out = this.moveHand.pose;
-      for (let i = 0; i < out.length; i++) out[i] = hand.pose[i]! + (HANDS.open[i]! - hand.pose[i]!) * open;
+      for (let i = 0; i < out.length; i++) {
+        const finger = HANDS.open[i]! + (HANDS.foregrip[i]! - HANDS.open[i]!) * (mv.handCurl ?? 0);
+        out[i] = hand.pose[i]! + (finger - hand.pose[i]!) * open;
+      }
       this.moveHand.fingerRate = 22;
       hand = this.moveHand;
     }

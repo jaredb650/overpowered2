@@ -48,6 +48,7 @@ export interface Settings {
   /** Multiplier on the default mouse speed. */
   sensitivity: number;
   fov: number;
+  movementMotion: number;
   invertY: boolean;
   master: number;
   sfx: number;
@@ -119,7 +120,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Readonly<Settings> = {
-  sensitivity: 1, fov: 90, invertY: false, master: 0.8, sfx: 1, music: 0.7, quality: 2, gore: 1, mess: MESS_DEFAULT,
+  sensitivity: 1, fov: 90, movementMotion: 1, invertY: false, master: 0.8, sfx: 1, music: 0.7, quality: 2, gore: 1, mess: MESS_DEFAULT,
   bloodPuffScale: BLOOD_PUFF_DEFAULT, bloodPuffBullet: BLOOD_PUFF_DEFAULT, bloodPuffShotgun: BLOOD_PUFF_DEFAULT,
   bloodPuffHeadshot: BLOOD_PUFF_DEFAULT, bloodPuffHeadburst: BLOOD_PUFF_DEFAULT, bloodPuffLimb: BLOOD_PUFF_DEFAULT,
   bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
@@ -146,6 +147,7 @@ const clampPuffIdx = (v: number): number => clamp(Math.round(v), 0, BLOOD_PUFF_S
 function sanitize(s: Settings): void {
   s.sensitivity = clamp(s.sensitivity, ...SENSITIVITY_RANGE);
   s.fov = clamp(s.fov, ...FOV_RANGE);
+  s.movementMotion = clamp(s.movementMotion);
   s.aimSensitivity = clamp(s.aimSensitivity, ...AIM_SENSITIVITY_RANGE);
   s.master = clamp(s.master);
   s.sfx = clamp(s.sfx);
@@ -191,10 +193,6 @@ export function saveSettings(s: Settings): void {
   } catch {
     // Settings still hold for this session when storage is unavailable.
   }
-}
-
-interface FovRig {
-  setBaseFov?: (degrees: number) => void;
 }
 
 interface AimOwner {
@@ -351,7 +349,8 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   const aim = ctx.weapons as unknown as AimOwner;
   aim.aimHold = s.aimHold;
   aim.aimSensitivity = s.aimSensitivity;
-  (ctx.camera as unknown as FovRig).setBaseFov?.(s.fov);
+  ctx.camera.setBaseFov?.(s.fov);
+  ctx.camera.movementMotion = s.movementMotion;
   ctx.audio.setVolumes?.(s.master, s.sfx, s.music);
   applyGore(s.gore);
   applyMess(ctx, s.mess);

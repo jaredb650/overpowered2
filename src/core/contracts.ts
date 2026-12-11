@@ -1467,6 +1467,8 @@ export interface SeatView {
 }
 
 export interface CameraRig extends GameSystem {
+  /** Scale of extra movement bob, roll, shake and field-of-view changes, from 0 to 1. */
+  movementMotion?: number;
   /** Adds shake. Trauma is squared into amplitude and decays over time. */
   addTrauma(amount: number): void;
   /** Instant view kick in radians that springs back. */
@@ -1542,6 +1544,9 @@ export interface MovePose {
   readonly handRoll: number;
   /** 0 keeps the weapon's fingers, 1 is a flat palm. */
   readonly handOpen: number;
+  /** Curl around a lip or pole. The second palm joins only during two-handed pulls. */
+  readonly handCurl?: number;
+  readonly pullHand?: Readonly<{ weight: number; x: number; y: number; z: number; pitch: number; yaw: number; curl: number }>;
   /** -1 `hand*` is the left hand; +1 it is the right hand, posed as the left one and mirrored by the rig. */
   readonly handSide: number;
   /** 0..1: how far the gun has passed to the left hand, for a wall on the right. */
@@ -1936,7 +1941,7 @@ export interface GameEvents {
   'player:died': { source: string };
   /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head, `ledge` a leap off a ledge hang, `pipe` a kick-off from a pipe/column. */
   'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
-  'player:landed': { impact: number };
+  'player:landed': { impact: number; slam?: boolean };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };
   'player:wallrun': { active: boolean };

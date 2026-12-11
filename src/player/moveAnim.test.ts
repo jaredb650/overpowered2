@@ -109,6 +109,28 @@ describe('move animation layer', () => {
     expect(sa.camRoll).toBeCloseTo(ANIM.slideRoll, 3);
   });
 
+  it('releases a cancelled vault from its current weight and brings the slide boots up smoothly', () => {
+    const a = new MoveAnim();
+    const s = source();
+    s.vaulting = true;
+    a.update(DT, s);
+    const partial = a.legsW;
+    s.vaulting = false;
+    a.update(DT, s);
+    expect(a.legsW).toBeLessThan(partial);
+
+    vault(a, s);
+    s.sliding = true;
+    for (let i = 0; i < 36; i++) {
+      const before = a.legsW;
+      a.update(DT, s);
+      expect(Math.abs(a.legsW - before)).toBeLessThan(0.19);
+    }
+    expect(a.legsMode).toBe(LEGS_SLIDE);
+    expect(a.legsW).toBeGreaterThan(0.9);
+    expect(a.handW).toBeGreaterThan(0.5);
+  });
+
   it('shows vault legs only in a vault', () => {
     const a = new MoveAnim();
     const s = source();
@@ -168,6 +190,30 @@ describe('move animation layer', () => {
     expect(a.handSide).toBe(-1);
     run(a, s, 1);
     expect(a.idle).toBe(true);
+  });
+
+  it('gets the leading hand to the lip in time for a short mantle off a right wall', () => {
+    for (const fps of [30, 60, 120]) {
+      const a = new MoveAnim();
+      const s = source();
+      s.grounded = false;
+      s.wallRunning = true;
+      s.wallSide = 1;
+      run(a, s, 0.3);
+      expect(a.swap).toBe(1);
+      s.wallRunning = false;
+      s.wallSide = 0;
+      s.mantling = true;
+      s.mantleTopY = s.eye.y;
+      for (let i = 1; i <= fps / 10; i++) {
+        s.mantleProgress = i / (fps * 0.15);
+        a.update(1 / fps, s);
+      }
+      expect(a.swap).toBe(0);
+      expect(a.handW).toBeGreaterThan(0.75);
+      expect(a.handSide).toBe(-1);
+      expect(a.handX).toBeCloseTo(-0.19, 2);
+    }
   });
 
   it('kicks the view away from the wall on a wall jump, either side', () => {
@@ -308,6 +354,29 @@ describe('move animation layer', () => {
     run(a, s, 1.2);
     expect(a.idle).toBe(true);
     expect(a.camRoll).toBe(0);
+  });
+
+  it('alternates the two palms continuously, curls on a pipe, and releases both', () => {
+    for (const fps of [30, 60, 144, 240]) {
+      const a = new MoveAnim();
+      const s = source();
+      s.grounded = false;
+      s.pipeClimbing = true;
+      s.pipeVy = 5;
+      let leftHigh = false, rightHigh = false, gripped = false;
+      for (let i = 0; i < fps; i++) {
+        a.update(1 / fps, s);
+        if (a.pullHand.weight < 0.85) continue;
+        leftHigh ||= a.handY > 0 && a.pullHand.y < -0.1;
+        rightHigh ||= a.pullHand.y > 0 && a.handY < -0.1;
+        gripped ||= a.handCurl > 0.75;
+      }
+      expect(leftHigh && rightHigh && gripped).toBe(true);
+      s.pipeClimbing = false;
+      s.grounded = true;
+      run(a, s, 1.2);
+      expect(a.idle).toBe(true);
+    }
   });
 
   it('stays inside the roll limit when everything stacks', () => {

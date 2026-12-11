@@ -21,7 +21,7 @@ export const MOVE = {
   eyeStand: 1.62,
   eyeCrouch: 0.86,
   eyeSlide: 0.7,
-  eyeRate: 16,
+  eyeRate: 31,
 
   // Collision
   skin: 0.01,
@@ -148,6 +148,8 @@ export const MOVE = {
   slideOverDrag: 0.6,
   slideBrake: 14,
   slideSteer: 1.6,
+  /** Tighter steering as a slide slows down. Fast slides keep their wide arc. */
+  slideSteerLow: 2.9,
   /** Gravity along a slope. Above 1 on purpose: downhill must beat friction. */
   slideGravity: 1.6,
   /** The slide ends here. High enough to read as a clear stop rather than a slow fade. */
@@ -192,11 +194,13 @@ export const MOVE = {
   /** Gravity-free time. */
   wallRunHold: 0.9,
   wallRunMax: 1.8,
+  /** Fraction of the fatigue curve when the hand slips, the boot skids and the HUD warns. */
+  wallSlipAt: 0.38,
   wallRunFallScale: 0.25,
   wallRunMaxFall: 7,
   wallRunVyDamp: 9,
   wallRunEntryMaxVy: 4,
-  wallRunEntryMinVy: -1.5,
+  wallRunEntryMinVy: -0.5,
   wallRunMinHeight: 0.8,
   /** Time off the ground before a wall can catch the player, so a jump beside a wall stays a jump. */
   wallRunMinAir: 0.12,
@@ -236,6 +240,10 @@ export const MOVE = {
   /** Height the steps add, on top of whatever the jump was still carrying, and the time they take. */
   climbHeight: 2.4,
   climbTime: 0.45,
+  /** Fraction of a pull carried continuously between steps. */
+  climbFlow: 0.52,
+  /** After the first step, steering along the wall can turn a climb into a run. */
+  traverseSpeed: 11,
   /** Time off the ground first, so a jump from against the wall leaves the floor before the hands take over. */
   climbMinAir: 0.1,
   /** Falling faster than this is a fall past a wall, not a jump at it. */
@@ -416,6 +424,10 @@ export const MOVE = {
   vaultAutoSpeed: 10.5,
   /** Body centre to the face of the cover at the press. */
   vaultReach: 1.9,
+  /** After running square into cover, a slightly late jump can still vault at the approach speed. */
+  vaultGrace: 0.1,
+  /** Maximum turn at a vault or mantle exit, radians. */
+  exitSteer: 0.46,
   /** Cosine of the widest angle between the run, the keys and the cover: about 40 degrees. */
   vaultFacing: 0.76,
   /** Lowest and highest top that counts as cover. Lower is a step, higher is a mantle. */
@@ -495,7 +507,7 @@ export const VIEW = {
   /** Downward velocity added to the dip spring per m/s of landing impact. A plain jump dips about 6 cm. */
   dipPerImpact: 0.2,
   dipMaxImpact: 30,
-  /** Radians of downward nod per m/s of landing impact, up to the max. */
+  /** Downward nod per m/s beyond an ordinary jump, up to the max. */
   landNod: 0.0012,
   landNodMax: 0.03,
   /** Landing speed where the screen starts to shake. A 3 m drop is about 14. */
@@ -512,7 +524,7 @@ export const VIEW = {
   /** Slide lean at full sideways speed. There is no strafe lean: any roll on foot reads as a tilted crosshair. */
   slideRoll: 1.2,
   slideRollRef: 12,
-  wallRoll: 8,
+  wallRoll: 6.5,
   rollRate: 11,
   wallRollRate: 9,
   deathRoll: 28,
