@@ -11,6 +11,7 @@
  * an added halo round it that flicker. It ignites out of the emitter on the draw, and leaves a trail of light on a swing.
  */
 import * as THREE from 'three';
+import { BLOOD_TRAIL_FRAG } from '../../../fx/gpu/bloodTrail';
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
@@ -330,7 +331,7 @@ export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, colo
   const pos = new Float32Array(n * 2 * 3);
   const fade = new Float32Array(n * 2);
   const across = new Float32Array(n * 2);
-  const bloodArr = new Float32Array(n * 2);
+  const bloodArr = new Float32Array(n * 4);
   const idx: number[] = [];
   for (let i = 0; i < n; i++) {
     across[i * 2] = 0;
@@ -343,7 +344,7 @@ export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, colo
   const g = new THREE.BufferGeometry();
   const pAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
   const fAttr = new THREE.BufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage);
-  const bAttr = new THREE.BufferAttribute(bloodArr, 1).setUsage(THREE.DynamicDrawUsage);
+  const bAttr = new THREE.BufferAttribute(bloodArr, 2).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('position', pAttr);
   g.setAttribute('aFade', fAttr);
   g.setAttribute('aAcross', new THREE.BufferAttribute(across, 1));
@@ -355,10 +356,10 @@ export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, colo
     vertexShader: /* glsl */ `
       attribute float aFade;
       attribute float aAcross;
-      attribute float aBlood;
+      attribute vec2 aBlood;
       varying float vFade;
       varying float vAcross;
-      varying float vBlood;
+      varying vec2 vBlood;
       void main() {
         vFade = aFade;
         vAcross = aAcross;
@@ -369,17 +370,11 @@ export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, colo
       uniform vec3 uColor;
       varying float vFade;
       varying float vAcross;
-      varying float vBlood;
+      varying vec2 vBlood;
+      ${BLOOD_TRAIL_FRAG}
       void main() {
         vec3 cleanRgb = uColor * vFade * vFade;
-        float b = clamp(vBlood, 0.0, 1.0);
-        float ac = clamp(vAcross, 0.0, 1.0);
-        float bStreak = 0.78 + 0.22 * sin(ac * 34.0 - vFade * 18.0);
-        float bFade = pow(clamp(vFade, 0.0, 1.0), 1.3);
-        float bloodAlpha = clamp((0.35 + 0.65 * pow(ac, 1.6)) * bStreak * bFade * 0.90 * b, 0.0, 0.88);
-        vec3 bloodCol = mix(vec3(0.46, 0.006, 0.007), vec3(0.95, 0.024, 0.018), pow(ac, 3.0));
-        vec3 bloodRgb = bloodCol * bloodAlpha + vec3(0.45, 0.011, 0.009) * pow(ac, 4.5) * bFade * b;
-        gl_FragColor = vec4(mix(cleanRgb, bloodRgb, b), bloodAlpha);
+        gl_FragColor = bloodTrail(cleanRgb, vBlood.x, vFade, vBlood.y, 1.0 - vAcross);
       }`,
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
@@ -434,8 +429,8 @@ export function bladeTrail(s: TrailSource, clock: { t: number }, n: number, colo
       fade[i * 2] = k * 0.15;
       fade[i * 2 + 1] = k;
       const b = blood[i] ?? 0;
-      bloodArr[i * 2] = b;
-      bloodArr[i * 2 + 1] = b;
+      bloodArr[i * 4] = bloodArr[i * 4 + 2] = b;
+      bloodArr[i * 4 + 1] = bloodArr[i * 4 + 3] = when[i]! - Math.floor(now);
       count = i + 1;
     }
     g.setDrawRange(0, Math.max(0, count - 1) * 6);

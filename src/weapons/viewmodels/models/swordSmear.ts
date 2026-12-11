@@ -14,6 +14,7 @@
  * the viewmodel's clock (`clock.t`, set each frame), so a pause holds it where it is.
  */
 import * as THREE from 'three';
+import { BLOOD_TRAIL_FRAG } from '../../../fx/gpu/bloodTrail';
 
 /** How a mark looks: linear colour (past 1 for the bloom), seconds it lasts, share of the blade it covers from the tip, and a gain. */
 export interface SmearLook {
@@ -156,7 +157,7 @@ export class SwordSmear {
   private readonly rFade = new Float32Array(MAX * 2);
   private readonly rAcross = new Float32Array(MAX * 2);
   private readonly rCol = new Float32Array(MAX * 2 * 3);
-  private readonly rBlood = new Float32Array(MAX * 2);
+  private readonly rBlood = new Float32Array(MAX * 4);
   private readonly rPosAttr: THREE.BufferAttribute;
   private readonly rFadeAttr: THREE.BufferAttribute;
   private readonly rColAttr: THREE.BufferAttribute;
@@ -216,7 +217,7 @@ export class SwordSmear {
     const pAttr = new THREE.BufferAttribute(this.rPos, 3).setUsage(THREE.DynamicDrawUsage);
     const fAttr = new THREE.BufferAttribute(this.rFade, 1).setUsage(THREE.DynamicDrawUsage);
     const cAttr = new THREE.BufferAttribute(this.rCol, 3).setUsage(THREE.DynamicDrawUsage);
-    const bAttr = new THREE.BufferAttribute(this.rBlood, 1).setUsage(THREE.DynamicDrawUsage);
+    const bAttr = new THREE.BufferAttribute(this.rBlood, 2).setUsage(THREE.DynamicDrawUsage);
     this.rPosAttr = pAttr;
     this.rFadeAttr = fAttr;
     this.rColAttr = cAttr;
@@ -232,11 +233,11 @@ export class SwordSmear {
       attribute float aFade;
       attribute float aAcross;
       attribute vec3 aColor;
-      attribute float aBlood;
+      attribute vec2 aBlood;
       varying float vFade;
       varying float vAcross;
       varying vec3 vColor;
-      varying float vBlood;
+      varying vec2 vBlood;
       void main() {
         vFade = aFade;
         vAcross = aAcross;
@@ -247,7 +248,8 @@ export class SwordSmear {
       varying float vFade;
       varying float vAcross;
       varying vec3 vColor;
-      varying float vBlood;
+      varying vec2 vBlood;
+      ${BLOOD_TRAIL_FRAG}
       void main() {
         float t = vFade * vFade;
         float across = clamp(vAcross, 0.0, 1.0);
@@ -258,16 +260,7 @@ export class SwordSmear {
         vec3 glint = mix(vColor, vec3(1.0), 0.35) * (pow(across, 6.0) * 0.55);
         vec3 cleanRgb = (vColor * blade + glint) * t;
 
-        // Post-entry bloody segment: deep arterial crimson wake with a glossy bright-red leading edge.
-        float b = clamp(vBlood, 0.0, 1.0);
-        float bStreak = 0.78 + 0.22 * sin(across * 36.0 - vFade * 20.0);
-        float bShape = (0.42 * feather + 0.58 * pow(across, 1.5)) * bStreak;
-        float bFade = pow(clamp(vFade, 0.0, 1.0), 1.25);
-        float bloodAlpha = clamp(bShape * bFade * 0.92 * b, 0.0, 0.90);
-        vec3 bloodCol = mix(vec3(0.46, 0.006, 0.007), vec3(0.96, 0.024, 0.018), pow(across, 3.2));
-        vec3 bloodRgb = bloodCol * bloodAlpha + vec3(0.48, 0.012, 0.009) * pow(across, 5.0) * bFade * b;
-
-        gl_FragColor = vec4(mix(cleanRgb, bloodRgb, b), bloodAlpha);
+        gl_FragColor = bloodTrail(cleanRgb, vBlood.x, vFade, vBlood.y, 1.0 - vAcross);
       }`);
     this.ribbon = eyeMesh(g, mat, 'bladeTrail');
     this.ribbon.onBeforeRender = (_r, scene, camera) => {
@@ -588,8 +581,8 @@ export class SwordSmear {
         const co = i * 6;
         col[co] = sr; col[co + 1] = sg; col[co + 2] = sb;
         col[co + 3] = sr; col[co + 4] = sg; col[co + 5] = sb;
-        bArr[i * 2] = b;
-        bArr[i * 2 + 1] = b;
+        bArr[i * 4] = bArr[i * 4 + 2] = b;
+        bArr[i * 4 + 1] = bArr[i * 4 + 3] = when[i]! - Math.floor(now);
         count = i + 1;
       }
       if (!any) count = 0;
@@ -614,8 +607,8 @@ export class SwordSmear {
           const co = i * 6;
           col[co] = sr; col[co + 1] = sg; col[co + 2] = sb;
           col[co + 3] = sr; col[co + 4] = sg; col[co + 5] = sb;
-          bArr[i * 2] = b;
-          bArr[i * 2 + 1] = b;
+          bArr[i * 4] = bArr[i * 4 + 2] = b;
+          bArr[i * 4 + 1] = bArr[i * 4 + 3] = when[i]! - Math.floor(now);
           count = i + 1;
         }
       }

@@ -141,6 +141,10 @@ describe('SwordSmear per-sample clean-to-bloody ribbon', () => {
     expect(bAttr.getX(1)).toBe(1);
     const oldestTipVertex = (liveSamples - 1) * 2 + 1;
     expect(bAttr.getX(oldestTipVertex)).toBe(0);
+    // Both sides of each station share its sample time, independent of brightness.
+    expect(bAttr.getY(0)).toBeCloseTo(0.065);
+    expect(bAttr.getY(1)).toBeCloseTo(0.065);
+    expect(bAttr.getY(oldestTipVertex)).toBeCloseTo(0.010);
   });
 });
 
@@ -171,10 +175,11 @@ describe('bladeTrail per-sample clean-to-bloody prop ribbon', () => {
       trail.onBeforeRender({} as THREE.WebGLRenderer, scene, cam, trail.geometry, trail.material as THREE.Material, null as unknown as THREE.Group);
     };
 
-    step(0.01, -0.6, 0);
-    step(0.03, -0.2, 0);
-    step(0.05, 0.2, 1);
-    step(0.07, 0.6, 1);
+    // Crossing a second must not introduce a jump in the interpolated pattern.
+    step(0.97, -0.6, 0);
+    step(0.99, -0.2, 0);
+    step(1.01, 0.2, 1);
+    step(1.03, 0.6, 1);
 
     const drawCount = trail.geometry.drawRange.count;
     expect(drawCount).toBeGreaterThan(0);
@@ -186,6 +191,7 @@ describe('bladeTrail per-sample clean-to-bloody prop ribbon', () => {
     expect(bAttr.getX(2)).toBe(1);
     expect(bAttr.getX(4)).toBe(0);
     expect(bAttr.getX(6)).toBe(0);
+    expect(bAttr.getY(2) - bAttr.getY(4)).toBeCloseTo(0.02, 5);
   });
 });
 

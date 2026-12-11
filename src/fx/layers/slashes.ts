@@ -1,3 +1,4 @@
+import { BLOOD_TRAIL_FRAG } from '../gpu/bloodTrail';
 import * as THREE from 'three';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
@@ -55,6 +56,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${BLOOD_TRAIL_FRAG}
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vSheet;
@@ -86,15 +88,7 @@ void main() {
     blood = smoothstep(bloodAt - 0.025 + streakOff, bloodAt + 0.055 + streakOff, t);
   }
 
-  float bStreak = 0.74 + 0.26 * sin(vUv.x * 34.0 - t * 22.0) * sin(vUv.x * 61.0 + t * 11.0);
-  float bBody = pow(1.0 - vUv.x, 2.0) * bStreak * arcEnv * (1.0 - k * 0.65);
-  float bloodAlpha = clamp((bBody * 0.88 + filament * 0.55 + edge * 0.94) * blood, 0.0, 0.92);
-  // Keep red below Khronos Neutral's salmon threshold so bright skies and dark interiors both read rich crimson.
-  vec3 bloodCol = mix(vec3(0.46, 0.006, 0.007), vec3(0.95, 0.022, 0.016), clamp(edge * 1.15 + filament * 0.55, 0.0, 1.0));
-  vec3 bloodRgb = bloodCol * bloodAlpha + vec3(0.42, 0.010, 0.008) * edge * blood;
-
-  vec3 rgb = mix(cleanRgb, bloodRgb, blood);
-  gl_FragColor = vec4(rgb, bloodAlpha);
+  gl_FragColor = bloodTrail(cleanRgb, blood, fade, t * 0.22, vUv.x);
   ${OUTPUT_FRAG}
 }
 `;
