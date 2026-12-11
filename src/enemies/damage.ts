@@ -31,7 +31,7 @@ import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
 import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
-import { isClaymoreSource, isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
+import { isClaymoreSource, isBladeExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact, markPlateMesh } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -2449,7 +2449,7 @@ export class DamageModel {
       ctx.gore.gib(e.char, e.center, force, d);
     } else if (d.slicePlaneNormal) {
       sliced = true;
-      if (isKatanaExecution(d.source) || d.flurrySlice) this.stageExecutionPlates(e, d);
+      if (isBladeExecution(d.source) || d.flurrySlice) this.stageExecutionPlates(e, d);
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
     } else if (kickGore && !e.def.machine) {
       this.kickGoreDeath(e, d, force, kickGore, body ? SUDDEN_TWITCH : undefined);

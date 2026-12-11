@@ -17,7 +17,12 @@ import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 
-export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export const CLAYMORE_IDS = [
+  'claymoreCrownfall', 'claymoreUndertow', 'claymoreReaper', 'claymoreSaltire',
+  'claymoreBreaker', 'claymoreMillwheel', 'claymoreAnvil', 'claymoreStake',
+] as const;
+
+export type ExecId = typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -36,6 +41,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop',
   'takedownStab', 'takedownSlit', 'takedownBrute',
+  ...CLAYMORE_IDS,
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -71,7 +77,7 @@ export interface HandKey {
   hold?: Hold;            // `smooth` scenes: the hand comes to rest here ('dead': arrives moving and stops dead)
 }
 export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, frag: second copies built by A at load
-  | 'katana' | 'sheath';                                   // a second Tachi and its scabbard (piece E2)
+  | 'katana' | 'claymore' | 'sheath';                      // a second Tachi, Highland Claymore, and scabbard
 /** Rigid in that hand at its grip socket; `socket` picks which (`gripR`, or `gripRrev` for the katana's reverse grip). */
 export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean; socket?: string }
 /** How the katana is held (section 6.2 of the katana plan). */
@@ -221,6 +227,8 @@ export interface CutWindow {
   to: number;
   /** Flat side first on purpose (the bat on the rifle). */
   flat?: boolean;
+  /** A return cut with the opposite edge of the double-edged Claymore (+Y in model space). */
+  backEdge?: boolean;
   /** Point first: a thrust (the stab's plunge, the skewer's run-through). The point, not the edge, must lead: the travel
    *  within 15 degrees of the blade's line, guard to point (`metrics().edgeLead` measures that here). */
   thrust?: boolean;

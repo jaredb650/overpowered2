@@ -559,10 +559,10 @@ export const KATANA = {
 } as const;
 
 /** Linear colours of the prop's afterimage: pale for steel, the energy blade's cyan; and how long a point of it lasts. */
-const PROP_TRAIL = { steel: [0.55, 0.62, 0.72], energy: [0.18, 0.7, 2.0], lifeSteel: 0.18, lifeEnergy: 0.24, max: 48 } as const;
+export const PROP_TRAIL = { steel: [0.55, 0.62, 0.72], energy: [0.18, 0.7, 2.0], lifeSteel: 0.18, lifeEnergy: 0.24, max: 48 } as const;
 
 /** Its uniforms: the plane past which nothing is drawn (world space, `n.p + w < 0` is cut) and the blood on the blade. */
-interface PropUniforms {
+export interface PropUniforms {
   uExecClip: { value: THREE.Vector4 };
   uExecBlood: { value: number };
 }
@@ -578,10 +578,11 @@ const CLIP_FRAG = 'if (dot(vec4(vExecW, 1.0), uExecClip) < 0.0) discard;\n';
  */
 const BLOOD_DECL = 'uniform float uExecBlood;\nvarying vec3 vExecL;\n';
 const BLOOD_VERT = 'vExecL = position;\n';
-const BLOOD_FRAG = /* glsl */ `
+function bloodFrag(bladeRootZ: number, bladeLen: number): string {
+  return /* glsl */ `
 if (uExecBlood > 0.001) {
-  float bs = ${(BLADE_ROOT_Z).toFixed(4)} - vExecL.z;
-  float bl = ${BLADE_LEN.toFixed(4)};
+  float bs = ${bladeRootZ.toFixed(4)} - vExecL.z;
+  float bl = ${bladeLen.toFixed(4)};
   // Runs along the blade: the boundary wanders by streak, a few drops sit ahead of it toward the guard.
   float run = sin(vExecL.y * 610.0 + 1.7) * 0.5 + sin(vExecL.y * 1530.0 + vExecL.x * 900.0) * 0.3 + sin(bs * 47.0) * 0.2;
   float from = bl - bl * 0.34 * uExecBlood + run * 0.045 * uExecBlood;
@@ -596,6 +597,7 @@ if (uExecBlood > 0.001) {
   }
 }
 `;
+}
 
 function inject(shader: { vertexShader: string; fragmentShader: string }, at: string, add: string, label: string): void {
   for (const key of ['vertexShader', 'fragmentShader'] as const) {
@@ -606,7 +608,14 @@ function inject(shader: { vertexShader: string; fragmentShader: string }, at: st
   console.warn(`[vm] katana prop: anchor ${at} missing in ${label}`);
 }
 
-function clipShader(shader: THREE.WebGLProgramParametersWithUniforms, u: PropUniforms, blood: boolean, label: string): void {
+function clipShader(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  u: PropUniforms,
+  blood: boolean,
+  label: string,
+  bladeRootZ = BLADE_ROOT_Z,
+  bladeLen = BLADE_LEN,
+): void {
   shader.uniforms.uExecClip = u.uExecClip;
   shader.vertexShader = CLIP_DECL + (blood ? BLOOD_DECL : '') + shader.vertexShader;
   shader.fragmentShader = CLIP_DECL + (blood ? BLOOD_DECL : '') + shader.fragmentShader;
@@ -614,7 +623,7 @@ function clipShader(shader: THREE.WebGLProgramParametersWithUniforms, u: PropUni
   inject(shader, '#include <clipping_planes_fragment>', CLIP_FRAG, label);
   if (blood) {
     shader.uniforms.uExecBlood = u.uExecBlood;
-    inject(shader, '#include <normal_fragment_maps>', BLOOD_FRAG, label);
+    inject(shader, '#include <normal_fragment_maps>', bloodFrag(bladeRootZ, bladeLen), label);
   }
 }
 
@@ -622,14 +631,21 @@ function clipShader(shader: THREE.WebGLProgramParametersWithUniforms, u: PropUni
  * The gun surface with the prop's clip and blood laid on top: its own material, so the player's gun and arms never get them.
  * The engine's patch sits on the original (render/materials/patch.ts); this runs that whole hook first, then adds its own.
  */
-function propHard(src: THREE.MeshStandardMaterial, u: PropUniforms): THREE.MeshStandardMaterial {
+export function propHard(
+  src: THREE.MeshStandardMaterial,
+  u: PropUniforms,
+  bladeRootZ = BLADE_ROOT_Z,
+  bladeLen = BLADE_LEN,
+  cacheTag = 'exec-clip',
+): THREE.MeshStandardMaterial {
   // As VmMaterials makes the gun surface; `clone()` would deep-copy its userData (a whole second material) through JSON.
-  const m = new THREE.MeshStandardMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness, name: 'vm-hard-exec' });
+  const name = cacheTag === 'exec-clip' ? 'vm-hard-exec' : `vm-hard-${cacheTag}`;
+  const m = new THREE.MeshStandardMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness, name });
   m.onBeforeCompile = (shader, renderer) => {
     src.onBeforeCompile.call(src, shader, renderer);
-    clipShader(shader, u, true, m.name);
+    clipShader(shader, u, true, m.name, bladeRootZ, bladeLen);
   };
-  m.customProgramCacheKey = () => `${src.customProgramCacheKey()}:exec-clip`;
+  m.customProgramCacheKey = () => `${src.customProgramCacheKey()}:${cacheTag}`;
   return m;
 }
 

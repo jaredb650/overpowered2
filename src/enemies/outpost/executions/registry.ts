@@ -4,6 +4,7 @@
  * when some scene here lists it (pick.ts).
  */
 import type { ExecId, ExecScene } from './scene';
+import { claymoreScenes } from './scenes/claymore';
 import pistol from './scenes/pistol';
 import knife from './scenes/knife';
 import grenade from './scenes/grenade';
@@ -38,6 +39,7 @@ export const SCENES: readonly ExecScene[] = [
   katanaFace, katanaBash, katanaBisect, katanaYSplit, katanaReversal,
   boneSpear, spearHand, faceDent, headChop,
   takedownStab, takedownSlit, takedownBrute,
+  ...claymoreScenes,
 ];
 
 /**

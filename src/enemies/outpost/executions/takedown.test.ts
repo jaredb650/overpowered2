@@ -418,7 +418,7 @@ describe('5. scene contract, katana override & strict alternation (pick.ts)', ()
     expect(KATANA_IDS).not.toContain('takedownSlit');
     expect(KATANA_IDS).not.toContain('takedownBrute');
     expect(TAKEDOWN_IDS).toEqual(['takedownStab', 'takedownSlit', 'takedownBrute']);
-    expect(EXEC_IDS.slice(-3)).toEqual(['takedownStab', 'takedownSlit', 'takedownBrute']);
+    expect(EXEC_IDS.filter(isTakedownId)).toEqual(TAKEDOWN_IDS);
     expect(BODY_OF.takedown).toBe('back');
 
     const sounds = { has: () => true } as unknown as ReadonlySet<string>;

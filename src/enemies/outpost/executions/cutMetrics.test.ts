@@ -56,6 +56,7 @@ describe('the cut numbers (C9)', () => {
   it('the back leading reads 180 degrees; a flat cut is measured against the flat face', () => {
     const back = swing(-1);
     expect(cutMetrics(back.h, back.n, [{ from: 0.36, to: 0.44 }]).edgeLead).toBeGreaterThan(170);
+    expect(cutMetrics(back.h, back.n, [{ from: 0.36, to: 0.44, backEdge: true }]).edgeLead).toBeLessThan(5);
     const { h, n } = swing();
     // The flat face (+-Z) is square to the motion: a cut asked to lead with the flat is 90 degrees off.
     expect(cutMetrics(h, n, [{ from: 0.36, to: 0.44, flat: true }]).edgeLead).toBeGreaterThan(85);

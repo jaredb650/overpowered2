@@ -2462,3 +2462,28 @@ hit; shake, kick and field-of-view punch at the hit are about a third bigger. Ev
 Known: the forearm covers half his face for about 0.1 s as the hand lands. The thin red line to one side after the opening
 is gore's own artery rope. With a step up, the handoff jump reads 8 cm (about 4 elsewhere). A Warden's tall hood splits into
 two long tatters. Tests: `scenes/headChop.test.ts`, `gore/headCanyon.test.ts`.
+
+## Highland Claymore finishers
+
+Tap F on an eligible soldier with the Claymore (`greatsword`) equipped. The usual picker excludes the last move when
+another fits. Rear takedowns keep their existing rules.
+
+| Scene | Target | Length | Action |
+|---|---|---|---|
+| `claymoreCrownfall` | Standing or kneeling | 1.62 s | Overhead cleave that opens the two halves around a hinge |
+| `claymoreUndertow` | Standing or kneeling | 1.43 s | Low rising diagonal that lifts the upper half |
+| `claymoreReaper` | Standing or kneeling | 1.76 s | Shoulder cut into a return sweep across the neck |
+| `claymoreSaltire` | Standing or kneeling | 1.89 s | First diagonal leaves a seam, second opens both cuts |
+| `claymoreBreaker` | Standing or kneeling | 1.85 s | Flat strike to the helmet into a waist-high sweep |
+| `claymoreMillwheel` | Standing or kneeling | 2.09 s | Two shoulder cuts into a descending split |
+| `claymoreAnvil` | Floored or downed | 1.37 s | Overhead slam onto the head |
+| `claymoreStake` | Floored or downed | 1.60 s | Plunge, twist, pull and flick |
+
+`scenes/claymore.ts` defines the moves. Each stroke uses the same target and plane for the arc, slash effect and cut.
+`scenes/claymoreArc.ts` tracks the target during the wind-up and locks the arc before release. The hands lead the
+point into the hit. A little angular speed carries into the next wind-up. Reaper and Millwheel use the second edge
+on the return swing. `scenes/claymoreStake.ts` clips the point at the chest surface until the blade comes free.
+
+For a repeatable playtest, load `/?sandbox=executions&weapon=greatsword&exec=claymoreMillwheel&state=stand` and
+call `window.__exec.play()` once `window.__exec.ready` is true. Substitute any scene above and a supported state
+(`stand`, `kneel`, `floor` or `downed`). Run `node tools/arm-check.mjs claymoreMillwheel` for the hand and blade measurements.

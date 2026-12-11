@@ -120,6 +120,10 @@ describe('who can be executed (A4, spec section 2)', () => {
       { body: 'floor', state: 'floor', weapon: 'sword' },
       { body: 'downed', state: 'downed', weapon: 'sword' },
       { body: 'back', state: 'takedown', weapon: 'sword' },
+      { body: 'stand', state: 'mortal', weapon: 'greatsword' },
+      { body: 'kneel', state: 'surrendered', weapon: 'greatsword' },
+      { body: 'floor', state: 'floor', weapon: 'greatsword' },
+      { body: 'downed', state: 'downed', weapon: 'greatsword' },
     ];
     for (const c of combos) {
       for (const s of allowedScenes(SCENES, base(c))) bruteAllowed.add(s.id);

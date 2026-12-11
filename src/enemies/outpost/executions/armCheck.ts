@@ -234,6 +234,7 @@ export function armCheck(
   scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean } = {},
 ): ArmReport {
   const dt = opts.dt ?? 1 / 120;
+  const bladeProp = scene.weapons?.includes('greatsword') ? 'claymore' : 'katana';
   const hands = realHands();
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
@@ -268,20 +269,20 @@ export function armCheck(
   // What a hook may use (scene.ts `SceneApi`): the hands, the man and the look are real here; the rest does nothing.
   const _k = new THREE.Vector3(), _kd = new THREE.Vector3(), _ke = new THREE.Vector3();
   const katana = {
-    pose: (guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) => poseKatana(hands, guard, dir, edge, grip, turn),
+    pose: (guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) => poseKatana(hands, guard, dir, edge, grip, turn, bladeProp),
     poseOn: (at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn) =>
-      poseKatana(hands, toView(at, _k), dirToView(dir, _kd), dirToView(edge, _ke), grip, turn),
+      poseKatana(hands, toView(at, _k), dirToView(dir, _kd), dirToView(edge, _ke), grip, turn, bladeProp),
     flightGrip(socket: string, position: THREE.Vector3, rotation: THREE.Quaternion) {
-      hands.propSocketWorld('katana', socket, position, rotation);
+      hands.propSocketWorld(bladeProp, socket, position, rotation);
     },
     flight(guard: THREE.Vector3 | null, rotation?: THREE.Quaternion) {
-      if (guard && rotation) hands.placePropDirect('katana', 'guard', guard, rotation);
-      else hands.clearDirect('katana');
+      if (guard && rotation) hands.placePropDirect(bladeProp, 'guard', guard, rotation);
+      else hands.clearDirect(bladeProp);
     },
     clip: (m: number | null) => hands.clipBlade(m),
     trail: () => {}, blood: () => {}, beam: () => {},
     tip: (out: THREE.Vector3) => {
-      const s = hands.prop('katana').sockets.tip!;
+      const s = hands.prop(bladeProp).sockets.tip!;
       s.updateWorldMatrix(true, false);
       return toWorld(out.setFromMatrixPosition(s.matrixWorld), out);
     },
@@ -299,6 +300,7 @@ export function armCheck(
   const api = new Proxy(real, { get: (t, k) => (k in t ? t[k as string] : nothing) }) as unknown as SceneApi;
 
   hands.own(true);
+  hands.setBladeProp(bladeProp);
   const hook = (name: string, run: () => void): void => {
     try {
       run();
@@ -528,7 +530,7 @@ export function armCheck(
     const sleeve = (R.shown && inView(_a.copy(hands.endR), tan, ASPECT)) || (L.shown && inView(_a.copy(hands.endL), tan, ASPECT));
     let prop: ArmRow['prop'] = null;
     let w: (typeof world)[number] | null = null;
-    for (const id of ['katana', 'knife', 'pistol', 'grenade', 'sheath'] as const) {
+    for (const id of ['katana', 'claymore', 'knife', 'pistol', 'grenade', 'sheath'] as const) {
       if (!hands.propShown(id)) continue;
       const model = hands.prop(id);
       if (!model.root.visible) continue;
@@ -668,6 +670,7 @@ function cutOf(
     f.addVectors(world[i]![what], world[i - 1]![what]).normalize();
     let dot = f.dot(v);
     if (kind === 'flat') dot = Math.abs(dot);
+    else if (c.backEdge) dot = -dot;
     const a = deg(Math.acos(Math.max(-1, Math.min(1, dot))));
     (rows[i] as ArmRow).lead = +a.toFixed(1);
     lead = Math.max(lead, a);

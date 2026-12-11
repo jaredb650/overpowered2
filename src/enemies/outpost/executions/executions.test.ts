@@ -26,6 +26,8 @@ import { wrapAngle } from '../../../core/math';
 import { palmOf } from '../../../weapons/viewmodels/execution';
 import { isSound } from './index';
 import { placeholder } from './placeholder';
+import { layDown, realHands } from './armCheck';
+import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
   const rig = rigFor(archetypeById(id));
@@ -1084,6 +1086,59 @@ describe('the fix round 2: tails retired once, the blast held off the clock, one
   });
 });
 
+// The blade history uses both cameras to turn view space into the world.
+function bladeCameras(g: ReturnType<typeof game>) {
+  const camera = new THREE.PerspectiveCamera(76, 1.6, 0.05, 100);
+  const viewCamera = new THREE.PerspectiveCamera(76, 1.6, 0.01, 10);
+  camera.updateMatrixWorld(true);
+  viewCamera.updateMatrixWorld(true);
+  const base = g.ctx.render as unknown as Record<string | symbol, unknown>;
+  (g.ctx as { render: unknown }).render = new Proxy({}, { get: (_t, key) => (key === 'camera' ? camera : key === 'viewCamera' ? viewCamera : base[key]) });
+}
+
+describe('Claymore scenes on the execution core', () => {
+  for (const scene of claymoreScenes) it(`${scene.id} kills once and hands control back`, () => {
+    const g = game();
+    bladeCameras(g);
+    const hands = realHands();
+    Object.assign(g.ctx.viewmodel, { execHands: hands });
+    g.weapons.current = 'greatsword';
+    g.x.scenes = claymoreScenes;
+    const s = g.man();
+    if (scene.ground) {
+      s.injuries.floored = true;
+      s.e.center.set(0, 0.25, 4);
+      layDown(s.e.char, 'front');
+    } else s.injuries.condition = 'mortal';
+
+    expect(g.x.startOn(s, scene.id)).toBe(true);
+    g.run(scene.length + 0.05);
+    expect(g.x.readMetrics().id).toBe(scene.id);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    expect(g.player.parked).toBe(false);
+    expect(hands.owns).toBe(false);
+    if (scene.kill?.slice) {
+      expect(g.gore.slice).toHaveBeenCalledOnce();
+      const opts = (g.gore.slice.mock.calls[0]![3] as DamageInfo).sliceOpts!;
+      if (scene.id === 'claymoreSaltire') {
+        expect(opts.more).toHaveLength(1);
+        expect(opts.instant).toBeFalsy();
+      } else if (scene.id === 'claymoreCrownfall') {
+        expect(opts.hinge).toBeTruthy();
+        expect(opts.instant).toBeFalsy();
+      } else expect(opts.instant).toBe(true);
+    }
+    if (scene.id === 'claymoreReaper' || scene.id === 'claymoreMillwheel') expect(g.gore.sever).toHaveBeenCalledTimes(2);
+    if (scene.id === 'claymoreStake') {
+      expect(g.gore.wound).toHaveBeenCalledWith(s.e.char, expect.objectContaining({
+        bone: HB.chest, stab: expect.objectContaining({ through: true }),
+      }), 1);
+    }
+  });
+});
+
 describe('the katana\'s core (katana plan piece E1)', () => {
   /** A Tachi stand-in for the hand layer: a root with the sockets the core reads, hung where a scene's hook puts it. */
   function tachi() {
@@ -1119,13 +1174,7 @@ describe('the katana\'s core (katana plan piece E1)', () => {
     hands.setKatana = vi.fn();
     hands.clipBlade = vi.fn();
     hands.bladeBlood = vi.fn();
-    // Real cameras (the stand-in render answers nothing): the katana's history turns view space into the world through them.
-    const camera = new THREE.PerspectiveCamera(76, 1.6, 0.05, 100);
-    const viewCamera = new THREE.PerspectiveCamera(76, 1.6, 0.01, 10);
-    camera.updateMatrixWorld(true);
-    viewCamera.updateMatrixWorld(true);
-    const base = g.ctx.render as unknown as Record<string | symbol, unknown>;
-    (g.ctx as { render: unknown }).render = new Proxy({}, { get: (_t, key) => (key === 'camera' ? camera : key === 'viewCamera' ? viewCamera : base[key]) });
+    bladeCameras(g);
     const gore = g.gore as unknown as Record<string, unknown>;
     gore.flickLine = vi.fn();
     gore.cutLine = vi.fn();

@@ -105,6 +105,7 @@ export function cutMetrics(
       fx /= fl; fy /= fl; fz /= fl;
       let dot = fx * vx + fy * vy + fz * vz;
       if (cut.flat) dot = Math.abs(dot);
+      else if (cut.backEdge) dot = -dot;
       const a = deg(Math.acos(Math.max(-1, Math.min(1, dot))));
       if (!(a <= worstLead)) worstLead = a;
       if (!(a <= lead)) lead = a;

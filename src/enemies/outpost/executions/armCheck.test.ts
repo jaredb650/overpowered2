@@ -24,9 +24,9 @@ describe.runIf(asked)('the arm check, as a tool', () => {
   it(`reports ${asked}`, async () => {
     const name = asked!.replace(/^.*\//, '').replace(/\.ts$/, '');
     const load = FILES[`./scenes/${name}.ts`];
-    if (!load) throw new Error(`no scene file scenes/${name}.ts (there are: ${Object.keys(FILES).map(f => f.slice(9, -3)).join(', ')})`);
-    const scene = (await load()).default;
-    if (!scene || typeof scene !== 'object' || !('left' in scene)) throw new Error(`scenes/${name}.ts has no scene as its default export`);
+    // Grouped sets such as the Claymore share a module. They are still addressable by scene id.
+    const scene = load ? (await load()).default : (await import('./registry')).SCENES.find(s => s.id === name);
+    if (!scene || typeof scene !== 'object' || !('left' in scene)) throw new Error(`no execution scene named ${name}`);
     const bodies = process.env.ARM_BODY ? [process.env.ARM_BODY as Body] : scene.bodies.length > 0 ? scene.bodies : (['stand'] as Body[]);
     mkdirSync('tools/out/arms', { recursive: true });
     const asLie = process.env.ARM_LIE as Lie | undefined;

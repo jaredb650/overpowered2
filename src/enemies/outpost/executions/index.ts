@@ -33,6 +33,7 @@ import { rigInfo } from '../../../gore/rigInfo';
 import { isCrawlingProne } from '../../../weapons/melee/Kick';
 import { kickBodyRadius, kickLosMargin } from '../../../weapons/melee/kickData';
 import { inView, palmOf, wristFrame, type ExecHands } from '../../../weapons/viewmodels/execution';
+import { poseKatana } from '../../../weapons/viewmodels/katanaKit';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 import { lookup } from '../../../audio/catalog';
 import type { AiWorld } from '../../aiWorld';
@@ -176,6 +177,7 @@ const blankMetrics = (): ExecMetrics => ({
 
 /** One scene under way. */
 interface Run {
+  bladeProp: 'katana' | 'claymore';
   scene: ExecScene;
   s: Soldier;
   e: Enemy;
@@ -1411,6 +1413,7 @@ export class Executions {
       lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
+      bladeProp: scene.weapons?.includes('greatsword') ? 'claymore' : 'katana',
       spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
       freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
     };
@@ -1440,8 +1443,10 @@ export class Executions {
     p.park(p.position);
     ctx.weapons.setHolstered(true);
     ctx.viewmodel.execHands?.own(true);
-    // After `own`, which puts the katana back to steel: the prop's blade is the player's (the energy blade when fitted).
-    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
+    // After `own`, which resets the katana to steel: choose active sword prop and apply energy blade when fitted.
+    const mh = ctx.viewmodel.execHands as MaybeHands | undefined;
+    mh?.setBladeProp?.(run.bladeProp);
+    mh?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
     if (!ragdoll) {
       this.setPosture(run, -1);
@@ -1808,8 +1813,10 @@ export class Executions {
       this.slicePoint.copy(d.point);
       this.sliceNormal.copy(_n);
       this.sliceAt = run.t;
-      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal || spec.spray || spec.cleave) {
+      if (run.bladeProp === 'claymore' || spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal || spec.spray || spec.cleave) {
         const opts: SliceOpts = {};
+        // Instant chops only cut one plane. Compound cuts need the prepared geometry and joints.
+        if (run.bladeProp === 'claymore' && !spec.hinge && !spec.more) opts.instant = true;
         if (spec.more) opts.more = spec.more.map(pl => {
           const point = new THREE.Vector3();
           const normal = new THREE.Vector3();
@@ -2335,8 +2342,9 @@ export class Executions {
       if (inView(_b, tanV, view.aspect)) m.armEndSeen = true;
       const keys = side === 'L' ? run.scene.left : run.scene.right;
       span(keys, t, _span);
-      const a = keys[_span.a]!, b = keys[_span.b]!;
-      if (t >= glide && 'on' in a.at && 'on' in b.at && (_span.a === _span.b || (a.at.on === b.at.on))) {
+      // Procedurally posed hands can be visible without any anchor keys.
+      const a = keys[_span.a], b = keys[_span.b];
+      if (t >= glide && a && b && 'on' in a.at && 'on' in b.at && (_span.a === _span.b || (a.at.on === b.at.on))) {
         // Where the palm is now (from the solved hand) against where the anchor says it should be.
         palmOf(h.position, h.quaternion, _c);
         this.anchor(run, b, _pb, _palm, _fing);
@@ -2431,7 +2439,8 @@ export class Executions {
    */
   private measureKatana(run: Run, hands: MaybeHands): void {
     const m = this.metrics;
-    const model = hasProp(hands, 'katana') && hands.propShown('katana') ? hands.prop('katana') : null;
+    const propId = run.bladeProp;
+    const model = hasProp(hands, propId) && hands.propShown(propId) ? hands.prop(propId) : null;
     if (!model) {
       this.bladeOn = false;
       return;
@@ -2598,6 +2607,7 @@ type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget
   propShown(id: PropId): boolean;
   setProp(id: PropId, hand: 'L' | 'R', show: boolean, socket?: string): void;
   setKatana?(o: { energy: boolean }): void;
+  setBladeProp?(id: 'katana' | 'claymore'): void;
   gripTarget?(id: PropId, socket: string, outPosition: THREE.Vector3, outQuaternion: THREE.Quaternion): boolean | void;
   clipBlade?(metres: number | null): void;
   trail?(on: boolean, life?: number): void;
@@ -2605,9 +2615,9 @@ type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget
   beam?(amount: number): void;
 };
 
-/** Props each hand layer has, found once (the three of stage A; the katana and the sheath once E2 is in). */
+/** Props each hand layer has, found once (the three of stage A; katana, claymore, and sheath once E2 is in). */
 const PROPS_OF = new WeakMap<object, Set<PropId>>();
-const ALL_PROPS: readonly PropId[] = ['pistol', 'knife', 'grenade', 'katana', 'sheath'];
+const ALL_PROPS: readonly PropId[] = ['pistol', 'knife', 'grenade', 'katana', 'claymore', 'sheath'];
 function hasProp(hands: MaybeHands, id: PropId): boolean {
   let set = PROPS_OF.get(hands);
   if (!set) {
@@ -2639,14 +2649,6 @@ type MaybeGore = {
 type SliceOpts = NonNullable<DamageInfo['sliceOpts']>;
 type DamageWithSlice = DamageInfo & { sliceOpts?: SliceOpts };
 
-/**
- * E2's `katanaKit.ts` (`poseKatana`), found by an eager glob so this piece builds without it: an empty module until E2 is
- * merged, its real one after, with no edit here.
- */
-type KitModule = {
-  poseKatana?(hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
-};
-const KIT: KitModule = Object.values(import.meta.glob<KitModule>('../../../weapons/viewmodels/katanaKit.ts', { eager: true }))[0] ?? {};
 const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
 
 /** The kill when a scene has none of its own and must still end with one (an abort, a tail that ran out). */
@@ -2868,7 +2870,7 @@ const _kg = new THREE.Vector3();
 const _kdir = new THREE.Vector3();
 const _kedge = new THREE.Vector3();
 
-/** `api.katana`: the katana in the scene's hands, through piece E2 (each call a no-op without it). */
+/** `api.katana`: the katana (or claymore) in the scene's hands, through piece E2 (each call a no-op without it). */
 class KatanaHands implements KatanaApi {
   constructor(private readonly x: Executions, private readonly run: Run) {}
   private get hands(): MaybeHands | undefined {
@@ -2876,7 +2878,7 @@ class KatanaHands implements KatanaApi {
   }
   pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const h = this.hands;
-    if (h && KIT.poseKatana) KIT.poseKatana(h as unknown as ExecHands, guard, dir, edge, grip, turn);
+    if (h) poseKatana(h as unknown as ExecHands, guard, dir, edge, grip, turn, this.run.bladeProp);
   }
   poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const ctx = this.x.w.ctx;
@@ -2887,11 +2889,11 @@ class KatanaHands implements KatanaApi {
     this.pose(_kg, _kdir, _kedge, grip, turn);
   }
   flightGrip(socket: string, position: THREE.Vector3, rotation: THREE.Quaternion): void {
-    this.hands?.propSocketWorld?.('katana', socket, position, rotation);
+    this.hands?.propSocketWorld?.(this.run.bladeProp, socket, position, rotation);
   }
   flight(guard: THREE.Vector3 | null, rotation?: THREE.Quaternion): void {
-    if (guard && rotation) this.hands?.placePropDirect?.('katana', 'guard', guard, rotation);
-    else this.hands?.clearDirect?.('katana');
+    if (guard && rotation) this.hands?.placePropDirect?.(this.run.bladeProp, 'guard', guard, rotation);
+    else this.hands?.clearDirect?.(this.run.bladeProp);
   }
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
@@ -2911,12 +2913,13 @@ class KatanaHands implements KatanaApi {
   tip(out: THREE.Vector3): THREE.Vector3 {
     const h = this.hands;
     const ctx = this.x.w.ctx;
-    const sock = h && hasProp(h, 'katana') && h.propShown('katana') ? h.prop('katana').sockets.tip : undefined;
+    const id = this.run.bladeProp;
+    const sock = h && hasProp(h, id) && h.propShown(id) ? h.prop(id).sockets.tip : undefined;
     if (sock) {
       sock.updateWorldMatrix(true, false);
       return viewToWorld(ctx, _kg.setFromMatrixPosition(sock.matrixWorld), out);
     }
-    // No katana drawn: the right palm.
+    // No sword drawn: the right palm.
     if (h) return viewToWorld(ctx, palmOf(h.R.position, h.R.quaternion, _kg), out);
     return out.copy(ctx.player.eye);
   }

@@ -18,6 +18,11 @@ export function isKatanaExecution(source: string): boolean {
   return source.startsWith('execute_katana');
 }
 
+// Both sets stage armour on sliced bodies and supply their own impact audio.
+export function isBladeExecution(source: string): boolean {
+  return isKatanaExecution(source) || source.startsWith('execute_claymore');
+}
+
 /** A cut by the claymore greatsword: any of its moves (`greatsword`, `greatsword_heavy` ...), excluding deflected/parried shots. */
 export function isClaymoreSource(source: string): boolean {
   return source === 'greatsword' || (source.startsWith('greatsword_') && source !== 'greatsword_deflect' && source !== 'greatsword_ricochet' && source !== 'greatsword_parry');

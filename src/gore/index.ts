@@ -76,7 +76,7 @@ import { BreakGore } from './breaks';
 import { HeadCanyonField } from './headCanyon';
 import { ChestHoleGore } from './chestHole';
 import type { CutPlane } from './sliced';
-import { isClaymoreSource, isKatanaExecution, isKatanaSource } from '../audio/severSound';
+import { isClaymoreSource, isBladeExecution, isKatanaSource } from '../audio/severSound';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -3102,8 +3102,8 @@ export class Gore implements GoreSystem {
     }
     this.chunks.char = 0;
     if (!dry) this.ctx.fx.boneFlecks?.(at, damage.dir, 9);
-    // A katana execution plays its own cut: no crack over it (as `woundEffects`).
-    if (isKatanaExecution(damage.source)) return;
+    // A blade execution plays its own cut: no crack over it (as `woundEffects`).
+    if (isBladeExecution(damage.source)) return;
     this.ctx.audio.play('bone_snap', { position: at, volume: 0.95, pitchJitter: 0.1 });
     if (damage.type === 'pellet' || damage.type === 'explosive' || damage.amount >= 150) {
       this.ctx.audio.play('skull_fragments', { position: at, volume: 0.5, pitch: 1.18, pitchJitter: 0.1, delay: 0.05 });
@@ -3487,9 +3487,9 @@ export class Gore implements GoreSystem {
     if (parent) char.addWound(def.parent, at, (def.hit?.radius ?? 0.06) * 1.8);
     if (!dry) char.setBloodiness(0.14);
     char.hitFlash(1);
-    // A katana execution plays its own cut (its scene's sounds): gore's hit sounds would bury its swing and its cut. A head
+    // A blade execution plays its own cut (its scene's sounds): gore's hit sounds would bury its swing and its cut. A head
     // keeps them (the beheading scenes are mixed with them).
-    if (isKatanaExecution(damage.source) && damage.region !== 'head') return;
+    if (isBladeExecution(damage.source) && damage.region !== 'head') return;
     audio.play('enemy_hit', { position: at, volume: 0.6, pitchJitter: 0.08 });
     audio.playOneOf(['bullet_hit1', 'bullet_hit2'], { position: at, volume: 0.35, pitch: 0.7 });
   }
@@ -5237,11 +5237,11 @@ export class Gore implements GoreSystem {
       const claymore = isClaymoreSource(damage.source);
       const exempt = damage.flurrySlice ? true : undefined;
       const jitter = damage.flurrySlice ? 0 : 0.04;
-      // A katana execution plays its own cut (its scene, the katana's set): no blade sound here over it.
+      // Blade executions supply their own cut sound.
       if (claymore) {
         this.ctx.audio.play('claymore_chop_bisect', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       } else if (!katana) {
-        if (!isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
+        if (!isBladeExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       }
       // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
       else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });

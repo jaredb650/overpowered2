@@ -18,6 +18,7 @@ import { Model } from '../kit/model';
 import { circle, ngon, poly, type V2 } from '../kit/shapes';
 import { HANDS } from '../poses';
 import { bindClaymoreSmear, CLAYMORE_GEO, CLAYMORE_REST, claymoreClip, resetClaymoreClip } from './greatswordClip';
+import { bladeTrail, PROP_TRAIL, propHard, type KatanaProp, type PropUniforms, type TrailSource } from './sword';
 import { SwordSmear } from './swordSmear';
 
 const GUARD_Z = CLAYMORE_GEO.guardZ;
@@ -315,10 +316,112 @@ function buildGreatsword(kit: Kit): Model {
   model.socket('muzzle', [0, 0, tipZ]);
   model.socket('guard', [0, 0, GUARD_Z]);
   model.socket('tip', [0, 0, tipZ]);
+  model.socket('mono', [0, 0, BLADE_ROOT_Z - (BLADE_LEN - 0.24)]);
   // Wide two-handed grip: right hand high beneath the crossguard, left hand down by the wheel pommel.
   model.hand('gripR', CLAYMORE_GEO.palmR, [0, 0, 1], [-0.32, -0.95, 0]);
   model.grasp('gripL', [0.0165, 0, 0.118], [-0.95, 0.32, 0], [0.32, 0.95, 0]);
+  // Execution sockets matching sword.ts so katanaKit / ExecHands can drive the Claymore in executions.
+  model.hand('gripRrev', CLAYMORE_GEO.palmR, [0, 0, -1], [0.32, 0.95, 0]);
+  model.hand('gripRturn', [-0.0175, 0, -0.070], [0, 0, 1], [0.32, 0.95, 0]);
+  model.grasp('gripLturn', [-0.0165, 0, 0.118], [0.95, -0.32, 0], [-0.32, -0.95, 0]);
+  model.grasp('pommelL', [0, 0, POMMEL_Z + 0.062], [0, 0, -1], [0, -1, 0]);
   return model;
+}
+
+export const CLAYMORE = {
+  guardZ: GUARD_Z,
+  rootZ: BLADE_ROOT_Z,
+  bladeLen: BLADE_LEN,
+  pommelEnd: POMMEL_Z + 0.062,
+} as const;
+
+const _cp = new THREE.Vector3();
+const _cn = new THREE.Vector3();
+const _cq = new THREE.Quaternion();
+const _cs = new THREE.Vector3();
+
+/** A second Highland Claymore for execution scenes, with blade clipping, wet steel blood, and swing trail. */
+export function claymoreProp(kit: Kit): KatanaProp {
+  const model = buildGreatsword(kit);
+  const u: PropUniforms = { uExecClip: { value: new THREE.Vector4(0, 0, 0, 1) }, uExecBlood: { value: 0 } };
+  const src = kit.mats.hard;
+  const hard = propHard(src, u, BLADE_ROOT_Z, BLADE_LEN, 'exec-clip-claymore');
+  let srcVersion = src.version;
+  model.root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.material === src) mesh.material = hard;
+  });
+  const steel = model.parts.steel!;
+  const guardSocket = model.sockets.guard!;
+  const clock = { t: 0 };
+  const ts: TrailSource = {
+    src: steel,
+    root: new THREE.Vector3(0, 0, BLADE_ROOT_Z - 0.14),
+    tip: new THREE.Vector3(0, 0, BLADE_ROOT_Z - BLADE_LEN * 0.97),
+    life: PROP_TRAIL.lifeSteel,
+    on: false,
+    blood: 0,
+  };
+  const trail = bladeTrail(ts, clock, PROP_TRAIL.max, PROP_TRAIL.steel);
+  trail.name = 'execClaymoreTrail';
+  trail.visible = false;
+
+  let clipAt: number | null = null;
+  let lifeOverride: number | null = null;
+
+  return {
+    model,
+    trail,
+    get energy() { return false; },
+    clipPlane: u.uExecClip.value,
+    setEnergy() {
+      // Claymore is forged steel only.
+    },
+    clip(metres) {
+      clipAt = metres;
+    },
+    blood(amount) {
+      const b = clamp(amount);
+      u.uExecBlood.value = b;
+      ts.blood = b;
+    },
+    beam() {
+      // No energy beam on steel Claymore.
+    },
+    trailOn(on, life) {
+      ts.on = on;
+      lifeOverride = life ?? null;
+      ts.life = lifeOverride ?? PROP_TRAIL.lifeSteel;
+    },
+    update(now) {
+      clock.t = now;
+      trail.visible = true;
+      if (src.version !== srcVersion) {
+        srcVersion = src.version;
+        hard.needsUpdate = true;
+      }
+      const v = u.uExecClip.value;
+      if (clipAt === null) {
+        v.set(0, 0, 0, 1);
+      } else {
+        guardSocket.updateWorldMatrix(true, false);
+        guardSocket.matrixWorld.decompose(_cp, _cq, _cs);
+        _cn.set(0, 0, 1).applyQuaternion(_cq);
+        _cp.addScaledVector(_cn, -clipAt * _cs.z);
+        v.set(_cn.x, _cn.y, _cn.z, -_cn.dot(_cp));
+      }
+    },
+    reset() {
+      clipAt = null;
+      lifeOverride = null;
+      ts.on = false;
+      ts.blood = 0;
+      ts.life = PROP_TRAIL.lifeSteel;
+      trail.visible = false;
+      u.uExecBlood.value = 0;
+      u.uExecClip.value.set(0, 0, 0, 1);
+    },
+  };
 }
 
 export function greatswordDef(kit: Kit): ViewDef {

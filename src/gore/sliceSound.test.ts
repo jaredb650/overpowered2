@@ -1,8 +1,4 @@
-/**
- * The blade sound of a slicing kill (gore/index.ts, `slice`): the katana's own slice-in-two, the old blade sound for anything
- * else, and nothing for a katana execution, whose scene plays its own cut on that frame (audio/severSound.ts
- * `isKatanaExecution`; the two used to double).
- */
+/** Execution scenes play their own blade impacts. The blood spill still comes from gore. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { humanoidRig } from '../characters/rig';
@@ -48,8 +44,9 @@ describe('a slicing kill\'s blade sound', () => {
     expect(p).not.toContain('sword_flesh');
   });
 
-  it('a katana execution: no blade sound from gore (the scene plays its own), the blood still spills', () => {
-    const p = sliceBy('execute_katanaRise');
+  it.each(['execute_katanaRise', 'execute_claymoreUndertow'])('%s plays its own cut over the spill', source => {
+    const p = sliceBy(source);
+    expect(p).not.toContain('claymore_chop_bisect');
     expect(p).not.toContain('sword_flesh');
     expect(p).not.toContain('katana_slice_half');
     expect(p).toContain('blood_spill');
