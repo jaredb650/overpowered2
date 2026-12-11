@@ -99,7 +99,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Kiln's mods (weapons/kilnMods.ts): high-pressure nozzle, gel thickener, thermite additive, backpack tank.
   | 'kilnNozzle' | 'kilnGel' | 'kilnThermite' | 'kilnTank'
   // Rifles wishlist: Gimlet long barrel, Harrow short barrel/brake/40-rd mag, Flail heavy barrel/stock.
-  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowIsight' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
+  | 'gimletLong' | 'gimletCarry' | 'gimletHeatShield' | 'gimletStock' | 'harrowShort' | 'harrowSd' | 'harrowLong' | 'harrowCan' | 'harrowBrake' | 'harrowMag' | 'harrowStock' | 'harrowPoly' | 'harrowGreen' | 'harrowBlack' | 'harrowIsight' | 'harrowBolt' | 'flailHeavy' | 'flailStock'
   // Flared magwells (weapons/mods.ts MAGWELL_GUNS): 15% faster reload.
   | 'harrowMagwell' | 'gimletMagwell' | 'shearMagwell' | 'ultramagMagwell' | 'rivetMagwell' | 'tackerMagwell' | 'bodkinMagwell'
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
