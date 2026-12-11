@@ -59,13 +59,13 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
   door: {
     smug: {
       office: '{n} shots from that same doorway. We\'ve started calling it your office.',
-      mat: 'You fired {n} times from one doorway. We\'re having a mat made.',
+      mat: 'You fired {n} times from one doorway. Should we put a welcome mat down for you?',
       commit: '{n} rounds from a single door. I\'ve had men hold a position with less commitment.',
     },
     irritated: {
       rent: '{n} shots from that doorway. At this point you owe us rent.',
       plaque: 'Same door. {n} shots. There\'s a plaque on it now.',
-      council: '{n} rounds through one door frame. That frame was listed.',
+      council: '{n} rounds through one doorway. You\'re paying to replace that frame.',
     },
     rattled: {
       others: 'We have eleven other doors. They\'re lovely. {n} shots, and you won\'t even look at them.',
@@ -84,7 +84,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     irritated: {
       residency: '{n} seconds in one spot. Under Outpost regulations, that\'s a residency.',
-      watered: '{n} seconds without moving. Someone watered you.',
+      watered: '{n} seconds without moving. Did you fall asleep over there?',
       meeting: 'You stood there for {n} seconds. I\'ve been to budget meetings with more movement.',
     },
     rattled: {
@@ -110,26 +110,26 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       sleep: 'The men can hear the {weapon} in their sleep. The ones who sleep. All three of them.',
     },
     cracked: {
-      hum: 'The {weapon}. I hum it now. Clive said to stop. Clive is dead. I hum it for Clive.',
+      hum: 'The {weapon}. I still hear it firing even when the building\'s quiet.',
       chapel: 'If you love the {weapon} so much, marry it. We have a chapel. We had a chapel.',
     },
   },
   headshots: {
     smug: {
       bidder: '{n} headshots. Adequate. Our helmets went to the lowest bidder.',
-      keep: '{n} headshots. I\'m told that\'s good. I wouldn\'t know. I keep mine in an office.',
+      keep: '{n} headshots. Good thing I keep my head safely inside an office.',
     },
     irritated: {
-      made: '{n} headshots. We are not made of heads.',
-      paperwork: '{n} headshots. Do you have any idea how much paperwork a head is?',
+      made: '{n} headshots. You\'re going to bankrupt our helmet budget.',
+      paperwork: '{n} headshots. Do you know how hard it is to write a closed-casket letter?',
     },
     rattled: {
       lower: '{n} heads. Could you aim lower? Even slightly? This is me asking.',
       second: '{n} headshots. We\'re issuing a second helmet. It goes on top of the first helmet. Morale has not improved.',
     },
     cracked: {
-      wall: '{n} heads. I\'ve stopped filing them. I keep a list on the wall. The wall is also a list.',
-      mine: 'You want a head? I have one. I\'ve been saving it.',
+      wall: '{n} headshots. Every casualty report says the same thing. I\'ve stopped reading them.',
+      mine: 'You want another headshot? Come up to command and take mine.',
     },
   },
   limbs: {
@@ -139,7 +139,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     irritated: {
       lost: '{n} limbs. Lost Property is now a department. It has its own budget.',
-      stores: '{n} limbs. Stores has asked me to stop sending them back.',
+      stores: '{n} limbs blown off. The medics don\'t even bother bringing stretchers anymore.',
     },
     rattled: {
       labels: '{n} limbs this round. We\'ve started labelling them. Please don\'t mix them up.',
@@ -182,14 +182,14 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       melon: 'We\'ve checked the bullets. They\'re real bullets. We shot a melon. It isn\'t the bullets.',
     },
     cracked: {
-      melon: 'The melon is fine. I mean the melon died. I mean you should be the melon.',
+      melon: 'Our bullets kill melons. They shred sandbags. Why won\'t they kill you?',
       notHere: 'Nothing touched you. Perhaps you aren\'t here. Perhaps I\'m the one who isn\'t here. Would somebody tell me.',
     },
   },
   hurt: {
     smug: {
       floor: '{n} damage. You\'re leaking on my floor. That\'s a cleaning charge.',
-      numbers: 'We hit you for {n}. So you do have a number. Good. Numbers go down.',
+      numbers: 'We hit you for {n} damage. So you can bleed after all. Good to know.',
     },
     irritated: {
       manager: '{n} damage, and you\'re still walking. I\'d like to speak to whoever\'s in charge of you.',
@@ -201,12 +201,12 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     cracked: {
       wall: '{n} damage. I painted it on the wall. It\'s the best day we\'ve had.',
-      keep: '{n}. I\'m keeping that one. Nobody can take that one away from me.',
+      keep: '{n} damage. We actually hurt you. Nobody can take that away from me.',
     },
   },
   sonar: {
     smug: {
-      knock: 'You tapped your helmet {n} times. We can hear that, you know. It\'s very rude.',
+      knock: 'You pinged your sonar {n} times. We can hear that, you know. It\'s very rude.',
       nervous: '{n} sonar pings. Anyone would think you were nervous.',
     },
     irritated: {
@@ -228,8 +228,8 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       cleaner: 'You picked {n} things up off my floor. Thank you. The cleaner was one of the first to go.',
     },
     irritated: {
-      names: '{n} items stolen from my base. Those have our names on. Some of those names are not using them.',
-      stores: '{n} pickups. Stores has reported you to Stores.',
+      names: '{n} supplies stolen off my floor. Those had our names on them — well, the dead guys\' names.',
+      stores: '{n} pickups. Quartermaster wants a receipt for every single one of those.',
     },
     rattled: {
       gary: '{n} pickups. Leave something. Please. That was Gary\'s inhaler.',
@@ -237,7 +237,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     cracked: {
       unattended: 'Take it. Take all of it. The floor is yours. The gift shop is unattended.',
-      shelf: '{n} things. I\'ve left you a shelf. Your name\'s on it. It says Him.',
+      shelf: '{n} supplies gone. Just take the whole supply closet while you\'re at it.',
     },
   },
   callIns: {
@@ -272,14 +272,14 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       smell: 'They say they can smell you before they die. Do you know what you smell of? It\'s bothering them.',
     },
     cracked: {
-      come: 'Come here, then. Come and do me. I\'ve been working out. I haven\'t. Come here.',
-      hands: '{n}. With your hands. I looked at my hands today. For about an hour.',
+      come: 'Come up here and fight me yourself! I\'ve been working out. Okay, I haven\'t. Come here anyway!',
+      hands: '{n} men killed up close. Nobody wants to walk around a corner anymore.',
     },
   },
   speed: {
     smug: {
       chased: 'You do run about a lot. Is somebody chasing you? We are, but at a sensible pace.',
-      hurry: 'Always in a hurry. Nobody gets through this base any faster than the post does.',
+      hurry: 'Always sprinting around. Slow down — you\'re making my men dizzy.',
     },
     irritated: {
       signs: 'No running in the corridors. There are signs. We put up signs.',
@@ -291,7 +291,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     cracked: {
       stop: 'Stop moving. Stop moving. Stop moving. I\'ve got the men saying it too.',
-      slowly: 'I saw you go past. I\'ve been waving for some time. Slowly. It\'s all slow now.',
+      slowly: 'You ran past the window three times while I read one report. Just stand still!',
     },
   },
   highGround: {
@@ -300,21 +300,21 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       view: 'Nice view from up there. You\'ll have seen the car park. That\'s mine.',
     },
     irritated: {
-      ticket: 'Those catwalks are for authorised maintenance staff. Do you have a hard hat? Do you have a ticket?',
+      ticket: 'Those catwalks are for authorized maintenance staff only. Do you have a hard hat? A work permit?',
       request: 'Come down from there. This is not a request. It\'s somewhat of a request.',
     },
     rattled: {
       looking: 'You look down at us from up there. We can feel it. Stop looking at Dennis.',
-      pigeons: 'Up on the catwalks, like a pigeon. A pigeon that kills. We can\'t get the nets.',
+      pigeons: 'Sitting up on the catwalks picking us off. Come down here and fight on the floor!',
     },
     cracked: {
-      bird: 'It\'s a bird. It\'s up there. I\'ve told the men it\'s a bird.',
+      bird: 'Everyone keeps staring at the ceiling now. Nobody\'s even watching the doors anymore.',
       fall: 'Jump. Go on. See if I care. I\'d care. Jump.',
     },
   },
   room: {
     smug: {
-      post: 'You spent most of that round in {room}. Should we forward your post?',
+      post: 'You spent most of that round in {room}. Should we forward your mail there?',
       nice: '{room} is nice, isn\'t it? We were going to put a pool table in there.',
     },
     irritated: {
@@ -335,7 +335,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
     },
     irritated: {
       wall: '{n} rounds fired. Most of them hit my wall. I liked that wall.',
-      recycling: '{n} spent cases on my floor. There\'s a recycling scheme.',
+      recycling: '{n} shell casings on my floor. There\'s a recycling bin right over there.',
     },
     rattled: {
       shop: '{n} rounds. You just don\'t stop. Who\'s supplying you? Is there a shop? We have a shop.',
@@ -347,7 +347,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
   range: {
     smug: {
       inside: 'Your longest kill was {n} metres. You could come inside, you know. We\'d put the kettle on.',
-      shy: '{n} metres. That\'s very far away, for something so confident.',
+      shy: '{n} metres. That\'s very far away, for someone so confident.',
     },
     irritated: {
       postcode: '{n} metres. He was in a different postcode. He was on his break.',
@@ -402,7 +402,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       generator: 'You killed {name}. He was the last one who knew how the generator works.',
     },
     cracked: {
-      rota: '{name} is still on the rota. I\'ve left him on. I\'m going to keep calling his name.',
+      rota: '{name} is still on the roster. I\'m leaving him on. I\'m going to keep calling his name.',
       chess: '{name} taught me chess. He let me win. You didn\'t have to do that. He was letting me win.',
     },
   },
@@ -419,7 +419,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       families: '{n} friendly casualties. I\'ve written to their families. I\'ve written to yours. I don\'t know why.',
     },
     cracked: {
-      house: 'You\'re welcome. {n} men. That one\'s on the house. It\'s all on the house. There is no house.',
+      house: 'You\'re welcome — {n} of my own men, killed by my own shells. Free kills for you.',
     },
   },
   generic: {
@@ -428,14 +428,14 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
       pests: 'We\'ve handled pests before. There was a rat in Hangar Six. It took eleven weeks, but we got it.',
       chair: 'Take your time. I have a chair, and a very good view of your mistakes.',
       ministry: 'I\'ve fought insurgents, floods and the Ministry of Defence. You\'re an infestation with a budget.',
-      morning: 'Competent. We\'ll have someone look at it in the morning. Do carry on dying whenever you\'re ready.',
+      morning: 'Not bad. Keep walking around — my men will sort you out as soon as they get their aim straight.',
     },
     irritated: {
       shotsign: 'This is a restricted area. There is a sign. You shot the sign.',
       rifle: 'Do you know what a rifle costs? Do you? Neither did I, until Thursday.',
       course: 'We are learning, you know. Through you killing us. It\'s an expensive course.',
-      minutes: 'The minutes of this morning\'s meeting read, in full: "No."',
-      whiteboard: 'I have a whiteboard with your name on it. We don\'t know your name. It says Him.',
+      minutes: 'We held an emergency briefing this morning. The entire plan was just: stop dying.',
+      whiteboard: 'I have a whiteboard dedicated to stopping you. Right now it just says: shoot harder.',
       catering: 'Catering has stopped. Not because of you. Well. Because of you.',
     },
     rattled: {
@@ -462,7 +462,7 @@ const REACTIONS: Record<Topic, Record<Tone, Keyed>> = {
 
 const GLOATS: Record<TrapCause, Record<Tone, string>> = {
   mortar: {
-    smug: 'That was a mortar. They\'re the ones that come from above. We did send a note.',
+    smug: 'That was a mortar. They come from above — that\'s what the red smoke was for.',
     irritated: 'You stood in red smoke. I don\'t know how we could have made that clearer.',
     rattled: 'We hit you! With the mortar! Did you see? I want it noted that we hit you!',
     cracked: 'The mortar\'s name is Margaret. She says hello. She says a lot of things. She\'s a mortar.',
@@ -489,7 +489,7 @@ const GLOATS: Record<TrapCause, Record<Tone, string>> = {
     smug: 'Nice trip? We call that one the Cable. We are not a creative people.',
     irritated: 'You have destroyed a battalion. You have just been tripped up by a cable.',
     rattled: 'You fell over! They saw you fall over! That\'s the best news we\'ve had since the siege!',
-    cracked: 'Walk. That\'s all I ask. There\'s a sign. Walk.',
+    cracked: 'I told you to stop running! Tripped by a cable — serves you right.',
   },
   rigged: {
     smug: 'You do pick things up without looking, don\'t you? So do raccoons.',
@@ -498,7 +498,7 @@ const GLOATS: Record<TrapCause, Record<Tone, string>> = {
     cracked: 'Everything is wired now. The kettle is wired. Don\'t ask how I know about the kettle.',
   },
   deadman: {
-    smug: 'A dead man\'s thumb. Even now, he outranks you.',
+    smug: 'A dead man\'s switch. Even after you killed him, he still got you.',
     irritated: 'He held on to the very end. That\'s more than I can say for Catering.',
     rattled: 'He said he\'d take you with him. He didn\'t. But he got some of you. That\'s a start.',
     cracked: 'We\'re all holding the button now. Nobody let go. That\'s it. Nobody let go.',
@@ -510,7 +510,7 @@ const GLOATS: Record<TrapCause, Record<Tone, string>> = {
     cracked: 'He says he sees you when he closes his eyes. So we don\'t let him close his eyes. It\'s working.',
   },
   falseSurrender: {
-    smug: 'Hands up, pin out. You\'d be amazed what fits in a surrender.',
+    smug: 'Hands up, pin pulled. You should\'ve known better than to walk up to a prisoner.',
     irritated: 'You taught us that one. You\'ll remember shooting the last lot.',
     rattled: 'He had his hands up! That\'s your fault! You taught him that!',
     cracked: 'Everybody\'s surrendering! Everybody! Come closer and accept it!',
@@ -518,13 +518,13 @@ const GLOATS: Record<TrapCause, Record<Tone, string>> = {
   manpads: {
     smug: 'Your aircraft had a brief and unsuccessful career.',
     irritated: 'That was a very expensive plane, I assume. We have no idea who makes them.',
-    rattled: 'We hit the plane! A man with a tube! We\'ve never hit anything in the sky!',
+    rattled: 'We shot down your plane! With a shoulder-fired missile! We actually hit something in the sky!',
     cracked: 'The sky has been arrested. I told you. It came quietly.',
   },
 };
 
 // -------------------------------------------------------------------------------------------------
-// Announcements: the answer for the next wave, in his own words, and then as an order
+// Announcements: the answer for the next wave, directly in the Commander's own words
 // -------------------------------------------------------------------------------------------------
 
 interface Answer {
@@ -532,160 +532,114 @@ interface Answer {
   early: string;
   /** Once he is hoping it will. */
   late: string;
-  /** The order the player intercepts: what was noticed, what changes, and the one thing the men have been told to protect. */
-  order: string;
 }
 
 const ANSWERS: Record<AdaptationId, Answer> = {
   mortars: {
-    early: 'Stand still all you like. I\'ve brought something that prefers it.',
-    late: 'Stand still, please. Keep standing still. Someone\'s adjusting the range.',
-    order: 'Subject holds one position for long periods. Mortar team to the far gate. Spotter to get eyes on and mark with red smoke. Tubes are blind without him: protect the spotter.',
+    early: 'Keep standing still if you like. I\'ve brought in a mortar team — watch for the red smoke.',
+    late: 'Mortar team\'s set up and our spotter\'s marking you with red smoke. Try camping now.',
   },
   snipers: {
-    early: 'You like a quiet corner. So does Sergeant Hale. He\'s found a better one, behind you.',
-    late: 'I\'ve put Hale up top. He says he can see you. He says it a lot. He won\'t stop saying it.',
-    order: 'Subject settles and does not check behind. Marksman to take a high perch at its back. Reposition if it moves.',
+    early: 'You like holding one corner, so I put a sniper up high behind you. Watch for the laser.',
+    late: 'I\'ve got Sergeant Hale on the high perches with a sniper rifle. Watch your back.',
   },
   jammers: {
-    early: 'Your little ping is very clever. We\'ve bought a man with a long aerial.',
-    late: 'Ping away. We have a man with an aerial. He\'s all we have. Please don\'t kill him.',
-    order: 'Subject relies on helmet sonar. Jamming team to a back room. Pack shows on its scope while live, so keep him out of reach. If he goes down, the sonar comes back.',
+    early: 'Tired of you pinging us through walls. I\'ve deployed a sonar jammer in the back.',
+    late: 'Sonar jammer\'s live. Your wall-ping won\'t work until you hunt down the operator.',
   },
   decoys: {
-    early: 'Keep counting blips. Some of them are real. I won\'t say which. It\'s more fun.',
-    late: 'There are men in that room. Or a box. We\'ve run out of men, so it\'s a box.',
-    order: 'Subject trusts the scope. Decoy beacons in three rooms. They show as men and they do not move. Do not stand near them.',
+    early: 'I\'ve dropped decoy beacons across the base. Half the blips on your sonar are fake.',
+    late: 'Decoy beacons are everywhere now. Good luck figuring out which sonar blips are real.',
   },
   hiders: {
-    early: 'We\'ve wrapped some of the lads in foil. It\'s a very quiet room, that one.',
-    late: 'We\'ve wrapped the last of them in foil. They\'re fine. They\'re cold. They\'re in there somewhere.',
-    order: 'Subject pings before it enters. Ambush team under foil beside its usual door. Stay still, hold fire until it is inside seven metres. Foil does not work at close range.',
+    early: 'I\'ve got ambush teams wrapped in stealth foil by your doors. Your sonar won\'t spot them from far off.',
+    late: 'Stealth ambush teams are hiding near your favorite doors under sensor foil. Check your corners.',
   },
   mines: {
-    early: 'We\'ve been studying your commute. It\'s mined now.',
-    late: 'There are mines in everything now. Mind how you go.',
-    order: 'Subject uses the same doors. Mines on its busiest routes. Each blinks and clicks. Fuse is half a second, so it will clear them at a run. Lay them anyway.',
+    early: 'We\'ve been tracking your routes. I\'ve planted proximity mines all along them.',
+    late: 'There are proximity mines on every route you use now. Watch where you step.',
   },
   tripwires: {
-    early: 'You do love a doorway. We\'ve run a bit of wire across yours. Mind your ankles.',
-    late: 'Wire on every door you like. I tied them myself. I\'m good at knots now.',
-    order: 'Wire across its busiest doors, shin height, post each side. It can jump them. It has not looked down yet.',
+    early: 'I\'ve strung explosive tripwires across your favorite doorways. Watch your ankles.',
+    late: 'Explosive tripwires on every doorway you use. Jump them or shoot the posts.',
   },
   riggedPickups: {
-    early: 'Help yourself to the health packs. We\'ve made some improvements.',
-    late: 'Go on. Pick it up. It\'s free. It\'s all free. Pick it up.',
-    order: 'Subject collects everything it sees. Charges beside its pickups, triggered on lift. Half a second on the fuse. A clean shot sets them off early.',
+    early: 'Help yourself to the health and ammo packs. I\'ve rigged them with explosives.',
+    late: 'The pickups on the floor are booby-trapped now. Go ahead, grab one.',
   },
   baitPickups: {
-    early: 'We\'ve left something nice out for you. No reason. We\'re just generous.',
-    late: 'There\'s a present by the door. It has your name on. It has quite a lot of laser on it too.',
-    order: 'Subject cannot leave a prize alone. Mega health at the door it favours, two rifles on it from either side. Hold fire until it is in the open.',
+    early: 'We left a mega health pack out in the open for you — with two riflemen aiming right at it.',
+    late: 'That health pack by the door is bait, and we\'ve got laser sights locked straight onto it.',
   },
   spread: {
-    early: 'You like explosives. So we\'ve stopped standing next to each other. It\'s called learning.',
-    late: 'Nobody stand near anybody. That\'s the order. That\'s also how the canteen\'s been for weeks.',
-    order: 'Subject favours blast weapons. All squads open out to five metres. No stacking on doors. One round, one man.',
+    early: 'You like explosives, so my squads are spreading out. No more bunching up in doorways.',
+    late: 'All squads are spreading out five metres apart. One blast only gets you one man now.',
   },
   shotguns: {
-    early: 'You like it up close. I\'ve found some men who like it too. They have shotguns.',
-    late: 'If you\'re not holding a shotgun, back away. That\'s the whole plan. That\'s all I have.',
-    order: 'Subject closes to arm\'s length. Riflemen fall back and do not let it inside seven metres. Shotguns go in pairs. It cannot do this from range.',
+    early: 'You like fighting up close. I\'ve put my men in shotgun pairs — let\'s see you rush them now.',
+    late: 'Riflemen are falling back and shotguns are moving in pairs. Keep your distance.',
   },
   claymores: {
-    early: 'You keep running at us. I\'ve put something out that runs back.',
-    late: 'There\'s something behind the door. It says Front Toward Enemy. We\'ve pointed it at you. Mostly.',
-    order: 'Claymores behind its usual doors, facing the frame. Laser fan shows at close range. Harmless from behind. Do not walk in front of them.',
+    early: 'You keep charging through doorways, so I planted claymores behind them. Watch for the laser fan.',
+    late: 'I\'ve lined your favorite doorways with claymores. Front toward enemy — that means you.',
   },
   crossfire: {
-    early: 'You\'re very quick. You still have to use the exits. We\'ve had a look at the exits.',
-    late: 'You can\'t outrun a door. Every rifle we have left is on that door.',
-    order: 'Subject outruns aimed fire. Two rifles to pre-aim its usual exit from either side, lasers on. Fire on the door, not on the target.',
+    early: 'You\'re fast, so I\'ve got crossfire teams pre-aiming your favorite exits. Watch the lasers.',
+    late: 'Every rifle I have left is pre-aiming your usual exits in crossfire. Try running through that.',
   },
   snares: {
-    early: 'You go so fast. It would be a pity if you met a cable.',
-    late: 'There\'s a cable across the door. It\'s all we had. It\'s doing very well.',
-    order: 'Cable at shin height on its fastest route. Stops it dead at a run. At a walk it only rings the alarm.',
+    early: 'Since you sprint everywhere, I\'ve strung trip cables at shin height across your corridors.',
+    late: 'Snare cables are across your fastest lanes. Sprint into one and it\'ll stop you dead.',
   },
   smoke: {
-    early: 'Enjoy the view from up there. We\'re going to do something about the view.',
-    late: 'You\'ll get no view today. Smoke. We\'ve burned everything else.',
-    order: 'Subject fights from the catwalks. Smoke at the foot of the deck, flanks from below, marksman on the deck line. Smoke will not stop its sonar.',
+    early: 'Enjoying the catwalks? We\'re smoking out the high ground and putting a sniper on your level.',
+    late: 'We\'re popping smoke on the catwalks with a sniper watching the deck. Get down here.',
   },
   manpads: {
-    early: 'Your friends in the sky have been noticed. One of my men has a tube, and a grudge.',
-    late: 'That\'s it, call your plane. Bring it lower. He\'s been waiting all week.',
-    order: 'Subject calls in aircraft. Anti-air team deployed. Three seconds from lock to launch. If the tube goes down, nothing launches.',
+    early: 'Tired of your air support. I\'ve deployed an anti-air missile team to shoot your planes down.',
+    late: 'Anti-air team\'s out with shoulder-fired missiles. Call in another plane and watch it drop.',
   },
   radioJammer: {
-    early: 'Try your radio now. I\'ve had the line disconnected. There\'s a man sat on the switch.',
-    late: 'Call for help. Go on. We have a man on the mast. Nobody\'s coming. For either of us.',
-    order: 'Uplink jammer to a back room. Everything it calls in waits until he is dead. Keep him alive and it has no air.',
+    early: 'I\'ve put an uplink jammer in the back room. No air support until you kill the operator.',
+    late: 'Our uplink jammer\'s blocking your call-ins. Nobody\'s coming to help you until you kill him.',
   },
   helmets: {
-    early: 'We\'ve issued better hats. Try the head now.',
-    late: 'We have visors. We have two helmets each. We\'ve taped them on. Try it now.',
-    order: 'Subject aims for the head. New squads issued with heavy helmets and visors. Good for about three hits. Body armour unchanged.',
+    early: 'Since you only aim for the head, I\'ve issued heavy armored helmets and visors. Try headshots now.',
+    late: 'Everyone\'s wearing heavy armored helmets and visors now. Good luck with the headshots.',
   },
   noSurrender: {
     early: 'Nobody\'s putting their hands up for you any more. That was your last freebie.',
     late: 'There\'s no more surrender. There\'s no point. You\'ve made that very clear.',
-    order: 'Subject executes prisoners. Standing order withdrawn: no man is to surrender. Break and run for the gates.',
   },
   falseSurrender: {
     early: 'The next man to surrender to you will be holding a grenade. I thought you should know. It won\'t help.',
-    late: 'Hands up, lads. Hands up and pin out. Walk towards it. God forgive me.',
-    order: 'Subject walks up to prisoners. Broken men to raise their hands and keep the grenade. Keep your rifle on your back. Pull at six metres.',
+    late: 'My men are faking surrender with live grenades now. Walk up close and see what happens.',
   },
   riggedCasualties: {
-    early: 'You do enjoy it when we come back for our wounded. So we\'ve improved the wounded.',
-    late: 'He\'s screaming because I told him to. The vest is because you made me.',
-    order: 'Subject shoots rescuers. Casualty wired and left on its route, screaming. Vest goes when it closes, or if it is shot. Nobody goes near him.',
+    early: 'You keep shooting our medics, so we wired our wounded with explosive vests. Don\'t get close.',
+    late: 'That wounded soldier screaming on your route is wearing an explosive vest. Shoot him from range.',
   },
   radioSilence: {
-    early: 'You\'ve been reading our mail. That\'s over. Nobody says a word from now on.',
+    early: 'You\'ve been listening in on our comms. Full radio silence from next wave — hand signals only.',
     late: 'Not a word on the radio. Not one. Nobody has anything nice to say anyway.',
-    order: 'Subject tracks our voice traffic. Full radio silence from next wave. Hand signals only. No exceptions for screaming.',
   },
   falseChatter: {
-    early: 'You do listen to the radio, don\'t you? Good. Keep listening. Someone\'s in trouble in there.',
-    late: 'A man\'s calling for help on channel two. You should go and see. You love to help.',
-    order: 'Subject walks towards voices. False distress calls from a wired room. Use callsign seven: nobody real has one.',
+    early: 'Since you listen to our radio, I\'m broadcasting fake distress calls from booby-trapped rooms.',
+    late: 'Half the distress calls on our radio are fake traps now. Check before you walk in.',
   },
 };
 
 /** The owner's line, for when the box has just been talking about that door. */
 const MINES_IN_THE_DOOR = 'There are mines in it now.';
 
-const TRICK_LINES: Record<TrickId, { say: string; order: string }> = {
-  playDead: {
-    say: 'Do check your corpses. Some of the dead are only resting.',
-    order: 'Two men to lie among the dead on its route. Wait until it passes. Fire into the back. The scope still shows them, so stay down.',
-  },
-  riggedCorpses: {
-    say: 'We can\'t bury them any more, so we\'ve given them something to do.',
-    order: 'Charges on last round\'s bodies, where it fought. Each one blinks. Apologise to the families.',
-  },
-  sacrifice: {
-    say: 'I\'ve told a squad to stand in the open. They know why. They\'ve been very good about it.',
-    order: 'One squad to hold open ground in full view. When it closes, the tubes fire on their position. They have been told. Spotter or no spotter.',
-  },
-  dangerClose: {
-    say: 'If you get in among my men, I\'ll shell them. All of them. I\'ve signed the form. I\'ve signed it twice.',
-    order: 'Authority given: any man with the subject on top of him may call fire on his own position. Pop red smoke. Tell your families.',
-  },
-  deadMan: {
-    say: 'Some of the lads are carrying something in their fist. Do kill them. I insist.',
-    order: 'One man in three carries a dead man\'s switch. A second and a half after the thumb comes off. Six metres is safe. Do not tell it that.',
-  },
-  riggedRooms: {
-    say: 'We\'ve wired the building. We started with the rooms you like best.',
-    order: 'Its favourite room is wired. Klaxon on entry, three seconds. It will hear it. Most of it will not get out.',
-  },
-  barricades: {
-    say: 'I\'ve had some of your doors taken away. Steel. There\'s a form for that. It\'s on the other side.',
-    order: 'Shutter on the door it uses most. Explosives will take it down in two. Every room still has another way out. It does not know that yet.',
-  },
+const TRICK_LINES: Record<TrickId, string> = {
+  playDead: 'Check the bodies — some of my men are playing dead to shoot you in the back.',
+  riggedCorpses: 'I\'ve booby-trapped last wave\'s bodies with blinking charges. Watch where you step.',
+  sacrifice: 'There\'s a bait squad standing in the open. Rush them and my mortars drop right on top of you.',
+  dangerClose: 'Get close to my men and they\'ll call danger-close mortar fire straight onto their own position.',
+  deadMan: 'Some of my men have dead man\'s switches now. Kill them up close and they blow a second later.',
+  riggedRooms: 'I\'ve wired your favorite rooms with bombs. Hear the alarm, you\'ve got three seconds to get out.',
+  barricades: 'I\'ve dropped steel shutters over your favorite doors. Use explosives or find another way around.',
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -798,29 +752,29 @@ const PLAYER_DEAD: Keyed = {
 /** What he tells a squad to do, mid-fight, on the open channel. The first word is always who it is for. Keyed by drill, so that orders.ts can find them. */
 const ORDERS: Readonly<Record<OrderDrill, Keyed>> = {
   flank: {
-    round: '{squad}, go round it. I want it looking the wrong way.',
-    side: '{squad}. It is watching the front. Take the side.',
-    wide: '{squad}, wide and quiet. Come up behind it.',
+    round: '{squad}, flank around him! Hit him from behind!',
+    side: '{squad}, he\'s focused on the front — hit him from the side!',
+    wide: '{squad}, swing wide and come up behind him!',
   },
   frag: {
-    move: '{squad}, it has stopped moving. Give it a reason.',
-    out: '{squad}, grenades. Get it out of there.',
+    move: '{squad}, he\'s dug in — flush him out with grenades!',
+    out: '{squad}, grenades. Get him out of there.',
   },
   flash: {
-    bang: '{squad}, bang it and go in behind the bang.',
-    eyes: '{squad}. Take its eyes, then take the rest.',
+    bang: '{squad}, throw a flashbang and rush him!',
+    eyes: '{squad}, flashbang him! Blind him, then light him up!',
   },
   cutOff: {
-    ahead: '{squad}, it is running. Be there first.',
-    exit: '{squad}, it has one way out of that. Close it.',
+    ahead: '{squad}, he\'s on the move — get ahead of him and cut him off!',
+    exit: '{squad}, block that exit! Don\'t let him out!',
   },
   rush: {
-    now: '{squad}, it is hurt and it is alone. All of you. Now.',
-    close: '{squad}, stop being polite. Close it down.',
+    now: '{squad}, he\'s hurt — push in now, all of you!',
+    close: '{squad}, stop hanging back and rush him!',
   },
   baseOfFire: {
-    pin: '{squad}, keep it pinned. Nobody lifts a finger off that trigger.',
-    lane: '{squad}, own that lane. If it moves, it moves into you.',
+    pin: '{squad}, keep him pinned. Nobody lifts a finger off that trigger.',
+    lane: '{squad}, lock down that corridor! Don\'t let him cross!',
   },
 };
 
@@ -1102,16 +1056,11 @@ const answerTable = (): Line[] => {
     out.push(
       { id: `cmd.answer.${a.id}.early`, speaker: 'commander', emotion: 'smug', text: row.early },
       { id: `cmd.answer.${a.id}.late`, speaker: 'commander', emotion: 'rattled', text: row.late },
-      { id: `intercept.${a.id}`, speaker: 'intercept', emotion: 'orders', text: row.order },
     );
   }
   out.push({ id: 'cmd.answer.mines.door', speaker: 'commander', emotion: 'smug', text: MINES_IN_THE_DOOR });
   for (const t of TRICKS) {
-    const row = TRICK_LINES[t.id];
-    out.push(
-      { id: `cmd.trick.${t.id}`, speaker: 'commander', emotion: 'rattled', text: row.say },
-      { id: `intercept.trick.${t.id}`, speaker: 'intercept', emotion: 'orders', text: row.order },
-    );
+    out.push({ id: `cmd.trick.${t.id}`, speaker: 'commander', emotion: 'rattled', text: TRICK_LINES[t.id] });
   }
   return out;
 };
@@ -1166,9 +1115,7 @@ export const orderLine = (drill: OrderDrill): Line => {
 export const reactions = (topic: Topic, tone: Tone): Line[] => lines(`cmd.${topic}.${tone}.`);
 export const gloat = (cause: TrapCause, tone: Tone): Line | undefined => lineById(`cmd.gloat.${cause}.${tone}`);
 export const answer = (id: AdaptationId, late: boolean): Line => lineById(`cmd.answer.${id}.${late ? 'late' : 'early'}`)!;
-export const order = (id: AdaptationId): Line => lineById(`intercept.${id}`)!;
 export const trickSay = (id: TrickId): Line => lineById(`cmd.trick.${id}`)!;
-export const trickOrder = (id: TrickId): Line => lineById(`intercept.trick.${id}`)!;
 export const councilFor = (tone: Tone): Line[] => lines(`council.${tone}.`);
 export const councilOn = (topic: Topic): Line | undefined => lineById(`council.topic.${topic}`);
 export const FIRST: readonly Line[] = lines('cmd.first.');

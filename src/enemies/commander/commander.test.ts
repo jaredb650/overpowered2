@@ -278,11 +278,13 @@ describe('the box', () => {
     }
   });
 
-  it('always tells the player what changed, as an intercept, last', () => {
+  it('communicates adaptations and tricks directly from the Commander with no intercept page', () => {
     const pages = compose({ adaptation: 'jammers', tricks: ['dangerClose'] });
-    const last = pages[pages.length - 1]!;
-    expect(last.speaker).toBe('intercept');
-    expect(last.parts.map(p => p.id)).toEqual(['intercept.jammers', 'intercept.trick.dangerClose']);
+    expect(pages.some(p => p.speaker === 'intercept')).toBe(false);
+    expect(pages.length).toBeLessThanOrEqual(2);
+    expect(pages[0]!.speaker).toBe('commander');
+    expect(pages[0]!.parts.map(p => p.id)).toEqual(['cmd.answer.jammers.early', 'cmd.trick.dangerClose']);
+    if (pages[1]) expect(pages[1].speaker).toBe('council');
   });
 
   it('opens a run with the Council refusing to take his call', () => {
@@ -292,10 +294,12 @@ describe('the box', () => {
   it('never runs long', () => {
     for (let seed = 1; seed < 40; seed++) {
       const pages = compose({ adaptation: 'falseSurrender', tricks: ['sacrifice', 'dangerClose'], phase: 'desperation', next: 6 }, seed);
-      expect(pages.length).toBeLessThanOrEqual(4);
+      expect(pages.length).toBeLessThanOrEqual(2);
+      expect(pages[0]!.speaker).toBe('commander');
+      expect(pages.every(p => p.speaker === 'commander' || p.speaker === 'council')).toBe(true);
       let seconds = 0;
       for (const p of pages) seconds += readingSeconds(p);
-      expect(seconds).toBeLessThan(22);
+      expect(seconds).toBeLessThan(14);
     }
   });
 

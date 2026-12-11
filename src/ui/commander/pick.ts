@@ -5,7 +5,7 @@
 import { TONE_OF, type AdaptationId, type Tone } from '../../enemies/commander/adaptations';
 import type { Briefing } from '../../enemies/commander/events';
 import {
-  answer, bandFor, councilFor, councilOn, COUNT_BANDS, gloat, LAST, lineById, order, reactions, textOnly, trickOrder, trickSay, UNVOICED_WEAPONS,
+  answer, bandFor, councilFor, councilOn, COUNT_BANDS, gloat, LAST, lineById, reactions, textOnly, trickSay, UNVOICED_WEAPONS,
   weaponWord,
   type Line, type Speaker, type Topic, type TrapCause,
 } from '../../enemies/commander/lines';
@@ -41,8 +41,6 @@ interface Filled {
 
 /** Under this a topic is not worth bringing up, and the Commander fills the silence instead. */
 const WORTH_SAYING = 0.3;
-/** A reaction and an answer share a page if both fit comfortably. */
-const ONE_PAGE = 118;
 /** How often the Council bothers, when it has nothing specific to file. */
 const COUNCIL_CHANCE = 0.6;
 const TOPIC_CHANCE = 0.5;
@@ -134,37 +132,39 @@ export class Script {
     return { part: line ? spoken(line, {}, null) : null, topic: null };
   }
 
-  /** The pages for one break between waves. */
+  /** The pages for one break between waves: one concise Commander box, then an optional Council response. */
   compose(b: Briefing): Page[] {
     const tone = TONE_OF[b.phase];
     const late = tone === 'rattled' || tone === 'cracked';
-    const { part: reaction, topic } = this.react(b, tone);
-    const after: Spoken[] = [];
-    if (b.adaptation) after.push(spoken(announce(b.adaptation, late, topic), {}, null));
-    // Two tricks can start on one wave. He mentions one, and the intercept has both.
-    if (b.tricks[0]) after.push(spoken(trickSay(b.tricks[0]), {}, null));
-    if (b.next >= 10) {
+    const hasTricks = b.tricks.length > 0;
+    const isFinal = b.next >= 10;
+    const skipReaction = (hasTricks || isFinal) && b.adaptation !== null;
+
+    let reaction: Spoken | null = null;
+    let topic: Topic | null = null;
+    if (skipReaction) {
+      topic = this.strongest(b.report)?.topic ?? null;
+    } else {
+      const r = this.react(b, tone);
+      reaction = r.part;
+      topic = r.topic;
+    }
+
+    const parts: Spoken[] = [];
+    if (reaction) parts.push(reaction);
+    if (b.adaptation) parts.push(spoken(announce(b.adaptation, late, reaction ? topic : null), {}, null));
+    for (const t of b.tricks) parts.push(spoken(trickSay(t), {}, null));
+    if (isFinal) {
       const last = this.fresh(LAST);
-      if (last) after.push(spoken(last, {}, null));
+      if (last) parts.push(spoken(last, {}, null));
     }
 
     const pages: Page[] = [];
-    const parts = reaction ? [reaction] : [];
-    const room = (reaction?.text.length ?? 0) + (after[0]?.text.length ?? 0);
-    if (after.length === 1 && room <= ONE_PAGE) parts.push(after[0]!);
     if (parts.length > 0) pages.push({ speaker: 'commander', tone, parts });
-    if (parts.length < 2 || after.length > 1) {
-      const rest = after.length === 1 && room <= ONE_PAGE ? [] : after;
-      if (rest.length > 0) pages.push({ speaker: 'commander', tone, parts: rest });
-    }
 
     const council = this.council(tone, topic);
     if (council) pages.push({ speaker: 'council', tone, parts: [spoken(council, {}, null)] });
 
-    const orders: Spoken[] = [];
-    if (b.adaptation) orders.push(spoken(order(b.adaptation), {}, null));
-    for (const t of b.tricks) orders.push(spoken(trickOrder(t), {}, null));
-    if (orders.length > 0) pages.push({ speaker: 'intercept', tone, parts: orders });
     this.first = false;
     return pages;
   }
