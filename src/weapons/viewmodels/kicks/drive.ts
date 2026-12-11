@@ -48,8 +48,9 @@ const FRONT = {
 } as const;
 
 const SIDE = {
-  folded: [0.82, 0.56, 0.10], extended: [0.30, -0.21, 0.93],
-  hipIn: [-0.31, -0.93, 0.21], hipOut: [0.49, -0.64, 0.59],
+  // Fold the right knee across the body, with the boot still outside it.
+  folded: [-0.84, 0.52, -0.05], extended: [0.30, -0.21, 0.93],
+  hipIn: [0.66, -0.72, 0.22], hipOut: [0.49, -0.64, 0.59],
   toe: [-0.96, 0.22, 0.16],
 } as const;
 
@@ -79,7 +80,7 @@ export const DRIVES = {
   },
   groundSideKick: {
     ...SIDE, chamber: [0.09, -0.385, -0.68], thrust: [0, -0.16, -1.24],
-    folded: [0.84, 0.52, -0.14], extended: [0.26, -0.18, 0.95],
+    extended: [0.26, -0.18, 0.95],
     give: 0.057, push: 0.069, brace: 0.065,
   },
   flyingSideKick: {
@@ -139,7 +140,7 @@ export function driveAnim(move: Move): KickAnim {
     const remaining = Math.max(0.001, f.duration - contact);
     const brace = Math.min(P.brace, remaining * 0.32);
     const retract = hit ? contact + brace : live;
-    const foldBy = retract + Math.min((f.duration - retract) * 0.60,
+    const foldBy = retract + Math.min((f.duration - retract) * (side ? 2 / 3 : 0.60),
       side ? (flying ? 0.15 : 0.133) : 0.156 - brace);
     const coil = side ? clamp01((t - liftBy) / (T.chamberEnd - liftBy)) : 1;
     const wind = 1 - (0.6 * ease(coil) + 0.4 * coil);
@@ -166,7 +167,7 @@ export function driveAnim(move: Move): KickAnim {
       const foldDuration = Math.max(0.001, foldBy - retract - lag);
       const foldTime = clamp01((t - retract) / foldDuration);
       const fold = ease(foldTime) * 0.55 + foldTime * 0.45;
-      const overlap = Math.min(foldDuration, side ? 0.042 : vault ? 0.062 : 0.072);
+      const overlap = Math.min(foldDuration, side ? 0.032 : vault ? 0.062 : 0.072);
       const fall = ease((t - foldBy + overlap + lag) / (f.duration - foldBy + overlap));
       const extension = stroke * (1 - fold);
       const travel = (stroke * reach + load) * (1 - fold);
@@ -176,10 +177,15 @@ export function driveAnim(move: Move): KickAnim {
       // have to travel from behind the eye to the middle of the screen in one or two frames.
       leg.ankle.x += (side ? 0.15 : 0.035) * drop + 0.018 * Math.sin(Math.PI * drop);
       leg.ankle.y -= (vault ? 0.41 : 0.255) * drop + 0.6 * COIL.coilBack * wind;
+      if (side) leg.ankle.y -= 0.035 * fall;
       leg.ankle.z += 0.025 * drop - 0.8 * COIL.coilBack * wind;
       const unfold = vault ? ease((t - T.chamberEnd + 0.003) / (seat - T.chamberEnd))
         : 1 - (1 - stroke) ** 2.12;
-      const open = side ? 1 - (1 - extension) ** 1.42 : unfold * (1 - fold ** 1.35);
+      // Retrace the inward chamber. Normalizing the shin speeds up the middle of its
+      // arc, so slow the blend there to keep the knee moving evenly across the screen.
+      const open = side
+        ? (1 - (1 - stroke) ** 1.42) * (1 - foldTime - 0.05 * Math.sin(2 * Math.PI * foldTime))
+        : unfold * (1 - fold ** 1.35);
       lerp3(P.folded, P.extended, open, shin);
       shin.y -= aim * 0.64 * open;
       shin.normalize();

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
 import { GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
 import { bend, DRIVES, driveAnim, ease as smooth } from './drive';
-import { followArc, LEG_REACH, SHIN, along, clamp01, kneeOf, lerp3, mix, setLeg } from './solve';
+import { followArc, LEG_REACH, SHIN, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut } from './types';
 
 export { GROUND_SIDE_TIMES } from './drive';
@@ -36,6 +36,22 @@ export const POSES = {
   groundSideKick: DRIVES.groundSideKick,
   backKick: DRIVES.backKick,
   /** Head stomp (curb stomp): high bent-knee chamber (~56° tuck -> ~74° apex coil) cleanly framed over skull, snapping to ~160° downward push kick. */
+  finisher: {
+    hip: [0.18, -0.44, -0.24],
+    hipChamber: [0.14, -0.355, -0.325],
+    hipCrush: [0.16, -0.40, -0.17],
+    start: [0.24, -0.94, -0.60],
+    liftMid: [0.11, -0.34, -0.68],
+    poised: [0.015, 0.054, -0.635],
+    crush: [-0.01, -0.125, -0.96],
+    retractMid: [0.14, -0.46, -0.74],
+    stow: [0.24, -0.96, -0.60],
+    poleChamber: [0.02, 1.0, 0.16],
+    poleCrush: [0.18, 1.0, 0.18],
+    toeStart: [-0.04, 0.72, -0.69],
+    toePoised: [-0.06, 0.88, -0.47],
+    toeCrush: [-0.04, 0.93, -0.36],
+  },
   stomp: {
     start: [0.24, -0.94, -0.60],
     liftMid: [0.11, -0.34, -0.68],
@@ -526,19 +542,83 @@ const hopAnim: KickAnim = (f, out) => {
 
 /** Lift high, then plant on the actual contact tick. The loaded heel settles under the player's
  * weight and rolls out diagonally. The knee stays bent instead of snapping across the hip line. */
+// The execution uses the original normalized curve. The heel lands at 39% of the 720 ms shot.
+const finisherStomp: KickAnim = (f, out) => {
+  const u = f.u;
+  out.L.visible = false;
+  const P = POSES.finisher;
+  let hx = P.hip[0]!, hy = P.hip[1]!, hz = P.hip[2]!;
+  let px = P.poleChamber[0]!, py = P.poleChamber[1]!, pz = P.poleChamber[2]!;
+  if (u < 0.24) {
+    const lin = u / 0.24;
+    const t = lin * lin * (3 - 2 * lin);
+    along(P.start, P.liftMid, P.poised, t, _a);
+    hx = mix(P.hip[0]!, P.hipChamber[0]!, t);
+    hy = mix(P.hip[1]!, P.hipChamber[1]!, t);
+    hz = mix(P.hip[2]!, P.hipChamber[2]!, t);
+    px = mix(P.poleCrush[0]!, P.poleChamber[0]!, t);
+    py = mix(P.poleCrush[1]!, P.poleChamber[1]!, t);
+    pz = mix(P.poleCrush[2]!, P.poleChamber[2]!, t);
+    lerp3(P.toeStart, P.toePoised, t, _toe);
+  } else if (u < 0.30) {
+    const t = (u - 0.24) / 0.06;
+    const coil = Math.sin(t * Math.PI * 0.5);
+    _a.set(P.poised[0]!, P.poised[1]! + 0.008 * coil, P.poised[2]! + 0.014 * coil);
+    hx = P.hipChamber[0]!;
+    hy = P.hipChamber[1]! + 0.006 * coil;
+    hz = P.hipChamber[2]!;
+    _toe.set(P.toePoised[0]!, P.toePoised[1]!, P.toePoised[2]!);
+  } else if (u < 0.39) {
+    const lin = (u - 0.30) / 0.09;
+    const t = Math.pow(lin, 1.75);
+    const peakY = P.poised[1]! + 0.008;
+    const peakZ = P.poised[2]! + 0.014;
+    _a.set(mix(P.poised[0]!, P.crush[0]!, t), mix(peakY, P.crush[1]!, t), mix(peakZ, P.crush[2]!, t));
+    hx = mix(P.hipChamber[0]!, P.hipCrush[0]!, t);
+    hy = mix(P.hipChamber[1]! + 0.006, P.hipCrush[1]!, t);
+    hz = mix(P.hipChamber[2]!, P.hipCrush[2]!, t);
+    px = mix(P.poleChamber[0]!, P.poleCrush[0]!, t);
+    py = mix(P.poleChamber[1]!, P.poleCrush[1]!, t);
+    pz = mix(P.poleChamber[2]!, P.poleCrush[2]!, t);
+    lerp3(P.toePoised, P.toeCrush, t, _toe);
+  } else if (u < 0.70) {
+    const t = (u - 0.39) / 0.31;
+    const grind = Math.sin(f.time * 165) * 0.012 * (1 - t);
+    _a.set(P.crush[0]! + grind, P.crush[1]! - 0.030 * Math.sin(t * Math.PI), P.crush[2]! - 0.020 * (1 - t));
+    hx = P.hipCrush[0]!;
+    hy = P.hipCrush[1]!;
+    hz = P.hipCrush[2]!;
+    px = P.poleCrush[0]!;
+    py = P.poleCrush[1]!;
+    pz = P.poleCrush[2]!;
+    _toe.set(P.toeCrush[0]!, P.toeCrush[1]!, P.toeCrush[2]!);
+  } else {
+    const t = (u - 0.70) / 0.30;
+    const e = Math.pow(t, 1.3);
+    along(P.crush, P.retractMid, P.stow, e, _a);
+    hx = mix(P.hipCrush[0]!, P.hip[0]!, e);
+    hy = mix(P.hipCrush[1]!, P.hip[1]!, e);
+    hz = mix(P.hipCrush[2]!, P.hip[2]!, e);
+    px = P.poleCrush[0]!;
+    py = P.poleCrush[1]!;
+    pz = P.poleCrush[2]!;
+    lerp3(P.toeCrush, P.toeStart, e, _toe);
+  }
+  setLeg(out.R, _h.set(hx, hy, hz), _a, _pole.set(px, py, pz), _toe);
+  out.dip = dipOf(u, 0.66);
+};
+
 const stompAnim: KickAnim = (f, out) => {
+  if (f.duration > STOMP.duration) return finisherStomp(f, out);
   const P = POSES.stomp;
   const t = f.t;
-  // The outpost finisher borrows this pose for a longer shot. Its kill cue is
-  // 280 ms into the 720 ms kick. The ordinary stomp hits at its combat time.
-  const finisher = f.duration > STOMP.duration;
-  const apex = finisher ? f.duration * 0.24 : STOMP.chamberEnd;
-  const dropAt = finisher ? f.duration * 0.30 : apex + 0.010;
-  const impact = finisher ? f.duration * (0.28 / 0.72) : STOMP.impactAt;
+  const apex = STOMP.chamberEnd;
+  const dropAt = apex + 0.010;
+  const impact = STOMP.impactAt;
   const up = 1 - (1 - clamp01(t / apex)) ** 1.42;
   const down = clamp01((t - dropAt) / (impact - dropAt)) ** 1.48;
   const weight = smooth((t - impact) / 0.11);
-  const releaseAt = f.duration * (finisher ? 0.68 : 0.59);
+  const releaseAt = f.duration * 0.59;
   const release = smooth((t - releaseAt) / (f.duration - releaseAt));
   const push = down * (1 - release);
   const leg = out.R;

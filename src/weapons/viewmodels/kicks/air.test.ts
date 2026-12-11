@@ -565,7 +565,8 @@ describe('chambered side kicks (flyingSideKick and groundSideKick)', () => {
         const kp = proj1440(knee);
         const ap = proj1440(out.R.ankle);
         expect(kp.x).toBeGreaterThan(0.05);
-        expect(kp.x).toBeLessThan(0.95);
+        expect(kp.x, `knee inside the right boot at ${t}`).toBeLessThan(ap.x - 0.05);
+        expect(kp.x).toBeLessThan(0.5);
         expect(kp.y).toBeGreaterThan(0.05);
         expect(kp.y).toBeLessThan(0.95);
         expect(kp.y, `knee above ankle at ${t}`).toBeLessThan(ap.y);
@@ -576,6 +577,22 @@ describe('chambered side kicks (flyingSideKick and groundSideKick)', () => {
       expect(kneeRiseCm).toBeLessThanOrEqual(2.2);
       expect(ankPullCm).toBeGreaterThanOrEqual(2.0);
       expect(ankPullCm).toBeLessThanOrEqual(3.0);
+    });
+
+    it(`${move}: folds the knee back inside the boot on hits and misses`, () => {
+      const chamberZ = evalAt(T.chamberEnd).out.R.ankle.z;
+      const impactZ = evalAt(T.impactAt).out.R.ankle.z;
+      for (const hitAt of [-1, T.impactAt, T.liveEnd - 0.01]) {
+        let checked = 0;
+        for (let t = T.impactAt; t < T.duration; t += 1 / 144) {
+          const { out, knee } = evalAt(t, hitAt);
+          if (out.R.ankle.z < (chamberZ + impactZ) / 2) continue;
+          expect(proj1440(knee).x, `pullback at ${t}, hit at ${hitAt}`)
+            .toBeLessThan(proj1440(out.R.ankle).x - 0.05);
+          checked++;
+        }
+        expect(checked).toBeGreaterThan(0);
+      }
     });
 
     it(`${move}: THRUST (0.200–0.245 s) is straight (<=3 cm off line), speeds up to peak in last 20%, hits full extension at impactAt with zero foot roll`, () => {
