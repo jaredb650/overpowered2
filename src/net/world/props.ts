@@ -95,6 +95,7 @@ export class Props implements WorldModule, PropLink {
     objects.net = this;
     if (objects.doors) objects.doors.link = {
       guest: this.guest,
+      remotes: this.w.session.remotes,
       change: state => this.tell({ t: 'prop', op: 'door', doors: [state] }),
       request: (id, side, at, amount, source) => this.tell({ t: 'prop', op: 'door', id, side, at: at.toArray() as Vec, amount, source }),
     };
@@ -280,9 +281,7 @@ export class Props implements WorldModule, PropLink {
     if (!o) return;
     const id = Number.isInteger(value.id) && value.id! >= 0 ? value.id! : -1;
     if ((value.op === 'state' || value.op === 'door') && o.doors && Array.isArray(value.doors) && value.doors.length <= o.doors.doors.length) {
-      for (const row of value.doors) if (Array.isArray(row) && row.length === 4 && row.every(n => Number.isInteger(n) && (n | 0) === n)) {
-        o.doors.adopt(row, value.op === 'state');
-      }
+      for (const row of value.doors) o.doors.adopt(row, value.op === 'state');
     }
     switch (value.op) {
       case 'break': {

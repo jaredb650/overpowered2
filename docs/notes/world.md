@@ -462,7 +462,8 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 | `shell.ts` | Slabs, walls, glass partitions, stairs, the lift shaft, the roof, the tower, the fire escape, every glass pane |
 | `outside.ts` | Ground, boundary facades and containment, skyline, plaza, yard, alley, car park, skybridge |
 | `cars.ts`, `finishes.ts` | Sedan and estate bodies, glazing and wheels, reception finishes, lighting and stair signs |
-| `doors.ts` | Paired swing doors, interaction, hinges, damage and moving collision |
+| `doors.ts` | Paired swing doors, latch, hinge motion, interaction and collision |
+| `timber.ts`, `doorFx.ts` | Procedural veneer, grain fractures, falling timber, splinters and sawdust |
 | `fountain.ts` | Plaza water, jets, splash sounds, washing, wetness and footprints |
 | `props.ts`, `rooms.ts` | Furniture that stays, ceilings, lights, signs, and where every breakable stands |
 | `parkour.ts` | The scaffold, the two gondolas and the sign over the gap |
@@ -471,9 +472,16 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 Players start facing reception. The main pair of doors starts open. The west lobby exit and the supply room shortcut give enemies
 another route if wreckage blocks the front.
 
-**Doors.** Use Interact (E by default) to open or close a pair, or melee (F) to kick it open. Each leaf has a 4 × 8 grid.
-A hit removes cells and any pieces that lose their connection to both brass hinges. The remaining cells form the new collision
-boxes. The host sends the swing direction, speed and both cell masks to guests, including players joining mid-run.
+**Doors.** Interact (E by default) opens or closes a latched pair. Kicking (F), hitting a handle, a heavy impact,
+several hits in quick succession or a blast breaks the latch. The two leaves then turn independently under momentum,
+rebound at the stops and slow to rest. Interact gives them a push. Walking into them also pushes them, and the latch stays
+broken until the run resets.
+
+A hit tears through elongated Voronoi cells along the grain. A flood from the brass hinges finds which wood can still hang.
+A damaged leaf gets a triangle collider matching its solid outline. The finish and grain stay in place on falling sections,
+which tumble on Rapier bodies. Each Office world can have up to 32 loose timber pieces, 520 splinters and 96 dust puffs.
+The host sends compact fibre masks, impact points and hinge motion. Late arrivals get the shape and motion without replaying
+old impacts.
 
 **Fountain.** Walking through the basin rinses blood from gloves, equipment and shoes. Water beads on first-person models
 and leaves fading footprints. The player dries over 14 seconds. Each client handles its own wetness.

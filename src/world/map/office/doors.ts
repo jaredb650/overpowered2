@@ -4,48 +4,86 @@ import { CG, type Ctx } from '../../../core/contracts';
 import { KICK_SOURCE_OF } from '../../../weapons/melee/kickData';
 import type { Debris } from '../../debris';
 import { BRIDGE, LV, INNER, LIFT_WALLS, OUTER } from './plan';
+import { DoorFx } from './doorFx';
+import { HINGES, noise, THICKNESS, Timber, veneer, type WoodState } from './timber';
 
 const V = THREE.Vector3;
 const UP = new V(0, 1, 0);
 const kicks = new Set(Object.values(KICK_SOURCE_OF).filter(Boolean));
 const point = new V(), half = new V(), local = new V(), matrix = new THREE.Matrix4();
-const COLS = 4, ROWS = 8, FULL = -1;
-const bit = (x: number, y: number) => 1 << (x + y * COLS);
-const hinges = bit(0, 1) | bit(0, 6);
-const thick = 0.095;
-const inverse = new THREE.Quaternion();
-
-// Everything left on a leaf needs a path to at least one hinge.
-export function supported(mask: number): number {
-  let kept = mask & hinges;
-  for (;;) {
-    const next = mask & (kept | (kept << 4) | (kept >>> 4) | ((kept & 0x77777777) << 1) | ((kept & 0xeeeeeeee) >>> 1));
-    if (next === kept) return kept;
-    kept = next;
-  }
-}
+const inverse = new THREE.Quaternion(), colour = new THREE.Color();
+const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+const clamp = THREE.MathUtils.clamp;
+const STOP = Math.PI / 2, LOOSE = 2;
+const layouts = new Map<string, Timber>();
 
 interface Part { x: number; y: number; w: number; h: number; d: number; color: number }
-interface Leaf {
-  door: Door;
-  side: number;
-  pivot: THREE.Vector3;
-  rotation: THREE.Quaternion;
-  mask: number;
-  parts: Part[];
-  boxes: RAPIER.Collider[];
-  solids: number;
-  start: number;
-}
-export type DoorState = [number, number, number, number]; // id, signed swing speed (0 closes), left and right masks
+
+// An intact or missing leaf costs one integer. Otherwise each word carries 32 fibres.
+// A broken latch adds both angles and angular velocities in milliradians and milliradians/s.
+export type DoorState = [number, number, WoodState, WoodState, ...number[]];
 export interface DoorLink {
   guest: boolean;
+  remotes: ReadonlyMap<string, { char: { root: THREE.Object3D } }>;
   change(state: DoorState): void;
   request(id: number, side: number, at: THREE.Vector3, damage: number, source: string): void;
 }
 
+class Leaf {
+  readonly pivot: THREE.Vector3;
+  readonly rotation = new THREE.Quaternion();
+  readonly parts: Part[] = [];
+  readonly timber: Timber;
+  readonly stain: THREE.Color;
+  readonly slot: number;
+  readonly collider: RAPIER.Collider;
+  panel?: THREE.Mesh;
+  live: Uint8Array;
+  count: number;
+  angle = 0;
+  speed = 0;
+  start = 0;
+  readonly latch: number;
+
+  constructor(ctx: Ctx, readonly door: Door, readonly side: number) {
+    const { width, height, id } = door;
+    this.pivot = door.center.clone().addScaledVector(door.across, side * width);
+    this.pivot.y -= 1.25;
+    this.slot = id * 2 + Number(side > 0);
+    this.stain = new THREE.Color(door.color).multiplyScalar(0.92 + 0.13 * noise(this.slot));
+    const key = [width, height, side].join('/');
+    if (!layouts.has(key)) layouts.set(key, new Timber(width, height, side > 0 ? 3041 : 1297));
+    this.timber = layouts.get(key)!;
+    this.latch = this.timber.at(width - 0.078, 1.14);
+    this.count = this.timber.fibres.length;
+    this.live = new Uint8Array(this.count).fill(1);
+    this.collider = ctx.physics.addStaticBox(this.pivot, half.set(width / 2, height / 2, THICKNESS / 2), null, 'grate');
+  }
+
+  get whole(): boolean { return this.count === this.live.length; }
+  get yaw(): number { return this.door.yaw + this.side * this.angle + (this.side > 0 ? Math.PI : 0); }
+
+  state(): WoodState {
+    if (!this.count) return 0;
+    if (this.whole) return -1;
+    const words = new Array<number>(this.live.length / 32).fill(0);
+    for (let i = 0; i < this.live.length; i++) words[i >> 5]! |= this.live[i]! << (i & 31);
+    return words;
+  }
+
+  /** A metre further out on the same leaf gives a larger impulse. A torn leaf has less rotational inertia. */
+  impulse(force: number, reach: number): void {
+    const mass = Math.max(0.42, this.count / this.live.length);
+    this.speed = clamp(this.speed + force * clamp(reach / this.door.width, 0.16, 1) / mass, -22, 22);
+  }
+
+  sideOf(p: THREE.Vector3): number {
+    return Math.sign(this.side * local.subVectors(p, this.pivot).applyAxisAngle(UP, -this.yaw).z) || 1;
+  }
+}
+
 class Door {
-  readonly leaves: Leaf[] = [];
+  readonly leaves: Leaf[];
   readonly center: THREE.Vector3;
   readonly across: THREE.Vector3;
   readonly normal: THREE.Vector3;
@@ -53,16 +91,17 @@ class Door {
   readonly initial: number;
   target: number;
   swing: number;
-  constructor(readonly id: number, x: number, y: number, z: number, readonly yaw: number, w: number, readonly height: number, readonly color: number) {
+  shock = 0;
+  syncIn = 0;
+  pushed = false;
+
+  constructor(ctx: Ctx, readonly id: number, x: number, y: number, z: number, readonly yaw: number, w: number, readonly height: number, readonly color: number) {
     this.width = w / 2 - 0.095;
     this.center = new V(x, y + 1.25, z);
     this.across = new V(Math.cos(yaw), 0, -Math.sin(yaw));
     this.normal = new V(-this.across.z, 0, this.across.x);
     this.initial = this.target = this.swing = w === 6 ? 1 : 0;
-    for (const side of [-1, 1]) {
-      const pivot = new V(x, y, z).addScaledVector(this.across, side * this.width);
-      this.leaves.push({ door: this, side, pivot, rotation: new THREE.Quaternion(), mask: FULL, parts: [], boxes: [], solids: 0, start: 0 });
-    }
+    this.leaves = [new Leaf(ctx, this, -1), new Leaf(ctx, this, 1)];
   }
 
   away(p: THREE.Vector3): number {
@@ -75,17 +114,24 @@ class Door {
   }
 
   state(): DoorState {
-    return [this.id, this.target, this.leaves[0]!.mask, this.leaves[1]!.mask];
+    const [a, b] = this.leaves;
+    const row: DoorState = [this.id, this.target, a!.state(), b!.state()];
+    if (this.target === LOOSE) for (const l of this.leaves) row.push(Math.round(l.angle * 1000), Math.round(l.speed * 1000));
+    return row;
   }
 }
 
 /** Mounted after nav sampling. Enemies can plan through a shut pair and push it open on approach. */
 export class OfficeDoors {
   readonly doors: Door[] = [];
-  readonly mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  readonly mesh = new THREE.Group();
   link: DoorLink | null = null;
   private readonly owners = new Map<number, Leaf>();
   private readonly dirty = new Set<Leaf>();
+  private readonly hardware: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  private readonly panels: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  private readonly wood = new THREE.MeshStandardMaterial({ map: veneer(), vertexColors: true, roughness: 0.63 });
+  private readonly fx: DoorFx;
   private prompt = '';
   private hide?: () => void;
 
@@ -95,156 +141,211 @@ export class OfficeDoors {
       if (h.kind !== 'door' || h.y1 - y < 2) continue; // open parapet at the fire escape
       const along = w.axis === 'x';
       const exterior = OUTER.includes(w) || LIFT_WALLS.includes(w);
-      const color = w.glass ? 0x327377 : exterior ? 0x245063 : y ? 0x955136 : 0x286062;
-      this.doors.push(new Door(this.doors.length, along ? h.at : w.at, y, along ? w.at : h.at,
+      const color = w.glass ? 0xc59272 : exterior ? 0xa4715a : y ? 0xe9b789 : 0xbe8768;
+      this.doors.push(new Door(ctx, this.doors.length, along ? h.at : w.at, y, along ? w.at : h.at,
         along ? 0 : -Math.PI / 2, h.w, h.y1 - y - 0.11, color));
     }
     // The garage end of the skybridge is framed separately from the building shell.
-    this.doors.push(new Door(this.doors.length, BRIDGE.x1, LV.f2, (BRIDGE.z0 + BRIDGE.z1) / 2, -Math.PI / 2, BRIDGE.z1 - BRIDGE.z0, 2.86, 0x245063));
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.2 }), this.doors.length * 2 * 64);
-    ctx.render.materials?.patch?.(this.mesh.material);
+    this.doors.push(new Door(ctx, this.doors.length, BRIDGE.x1, LV.f2, (BRIDGE.z0 + BRIDGE.z1) / 2, -Math.PI / 2, BRIDGE.z1 - BRIDGE.z0, 2.86, 0xa4715a));
+    const count = this.doors.length * 2;
+    this.hardware = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.32, metalness: 0.62 }), count * 20);
+    this.panels = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: this.wood.map, roughness: 0.63 }), count);
     this.mesh.name = 'Office • swing doors';
-    this.mesh.castShadow = this.mesh.receiveShadow = this.mesh.userData.dynamicShadow = true;
-    this.mesh.frustumCulled = false;
+    this.mesh.add(this.hardware, this.panels);
+    for (const m of [this.hardware, this.panels]) {
+      ctx.render.materials?.patch?.(m.material);
+      m.castShadow = m.receiveShadow = m.userData.dynamicShadow = true;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    }
+    ctx.render.materials?.patch?.(this.wood);
+    this.fx = new DoorFx(ctx, this.mesh, this.wood);
+    for (const d of this.doors) for (const l of d.leaves) {
+      this.owners.set(l.collider.handle, l);
+      this.panels.setColorAt(l.slot, l.stain);
+    }
     this.reset();
   }
 
-  /** Coalesce intact cells into solid rectangles. An intact door has just two colliders. */
+  owns(c: RAPIER.Collider): boolean { return this.owners.has(c.handle); }
+
+  /** Keep the same collider handle for a leaf's lifetime. Only the solid wood stops a ray, never a fine surface fibre. */
   private build(l: Leaf): void {
-    const { door: d, side, mask, parts, boxes } = l;
-    const dx = d.width / COLS, dy = d.height / ROWS;
+    const { door: d, parts, collider, timber } = l;
+    const { R } = this.ctx.physics;
+    const w = d.width, h = d.height;
+    const hadDamage = !!l.panel;
+    l.panel?.removeFromParent();
+    l.panel?.geometry.dispose();
+    l.panel = undefined;
     parts.length = 0;
-    const add = (x: number, y: number, w: number, h: number, depth: number, color: number) =>
-      parts.push({ x: -side * x, y, w, h, d: depth, color });
-    let left = mask;
-    while (left) {
-      const i = 31 - Math.clz32(left), x = i % COLS, y = i >> 2;
-      let x0 = x, y0 = y, row = bit(x, y);
-      while (x0 && (left & bit(x0 - 1, y))) row |= bit(--x0, y);
-      left &= ~row;
-      while (y0 && (left & (row >>> 4)) === (row >>> 4)) {
-        row >>>= 4;
-        left &= ~row;
-        y0--;
-      }
-      add((x0 + x + 1) * dx / 2, (y0 + y + 1) * dy / 2, (x - x0 + 1) * dx, (y - y0 + 1) * dy, thick, d.color);
+    if (collider.isEnabled() !== !!l.count) collider.setEnabled(!!l.count);
+    if (!l.whole) this.panels.setMatrixAt(l.slot, hidden);
+    if (!l.count) {
+      collider.setShape(new R.Cuboid(w / 2, h / 2, THICKNESS / 2));
+      return;
     }
-    l.solids = parts.length;
-    for (let i = 0; i < Math.max(l.solids, boxes.length); i++) {
-      if (i >= l.solids) { boxes[i]!.setEnabled(false); continue; }
-      const p = parts[i]!;
-      half.set(p.w / 2 + 0.001, p.h / 2, thick / 2);
-      let box = boxes[i];
-      if (!box) {
-        box = this.ctx.physics.addStaticBox(l.pivot, half, null, 'grate');
-        boxes.push(box);
-        this.owners.set(box.handle, l);
-      } else { box.setEnabled(true); box.setHalfExtents(half); }
+    if (!l.whole) {
+      const g = timber.geometry(l.live, l.stain);
+      l.panel = new THREE.Mesh(g, this.wood);
+      l.panel.castShadow = l.panel.receiveShadow = l.panel.userData.dynamicShadow = true;
+      this.mesh.add(l.panel);
+      const faces = new Uint32Array(g.index!.array.subarray(0, g.userData.solidIndices));
+      collider.setShape(new R.TriMesh(g.getAttribute('position').array as Float32Array, faces,
+        R.TriMeshFlags.MERGE_DUPLICATE_VERTICES | R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES));
+    } else if (hadDamage) collider.setShape(new R.Cuboid(w / 2, h / 2, THICKNESS / 2));
+
+    const add = (x: number, y: number, w: number, h: number, depth: number, color: number) => parts.push({ x, y, w, h, d: depth, color });
+    const brass = 0xe8bb76, bronze = 0x50382a, black = 0x241e1b;
+    for (let i = 0; i < HINGES.length; i++) if (l.live[timber.anchors[i]!]) {
+      const y = h * HINGES[i]!;
+      add(0.06, y, 0.126, 0.15, 0.097, bronze);
+      add(0.061, y, 0.113, 0.128, 0.103, brass);
+      add(0.01, y, 0.04, 0.21, 0.125, bronze);
+      for (const dy of [-0.04, 0.04]) add(0.09, y + dy, 0.012, 0.012, 0.11, black);
     }
-    // Satin kick plates, brass hinge straps, edge mouldings, inset stripe and two-sided pull.
-    for (let x = 0; x < COLS; x++) if (mask & bit(x, 0)) add((x + 0.5) * dx, 0.13, dx - 0.002, 0.21, 0.104, 0x77848a);
-    for (let y = 0; y < ROWS; y++) {
-      const cy = (y + 0.5) * dy;
-      if (mask & bit(0, y)) {
-        add(0.035, cy, 0.07, dy, 0.106, 0x20363b);
-        if (y === 1 || y === 6) add(0.061, cy, 0.15, 0.16, 0.138, 0xe2b46c);
-      }
-      if (mask & bit(3, y)) {
-        add(d.width - 0.028, cy, 0.056, dy, 0.108, 0x20363b);
-        if (y > 0 && y < 7) add(d.width - 0.19, cy, 0.019, dy, 0.102, 0xe4bf87);
-        if (y === 3) {
-          add(d.width - 0.118, cy, 0.092, 0.285, 0.119, 0x18262c);
-          add(d.width - 0.118, cy, 0.034, 0.195, 0.216, 0xe0bd83);
-        }
-      }
+    if (l.live[l.latch] && l.live[timber.at(w - 0.116, 1.29)] && l.live[timber.at(w - 0.116, 1.01)]) {
+      add(w - 0.116, 1.15, 0.117, 0.435, 0.091, black);
+      add(w - 0.116, 1.15, 0.095, 0.41, 0.098, bronze);
+      for (const y of [1.01, 1.29]) add(w - 0.116, y, 0.047, 0.045, 0.187, brass);
+      add(w - 0.116, 1.15, 0.033, 0.324, 0.199, brass);
     }
-    for (const x of [1, 2]) if (mask & bit(x, 5)) {
-      for (let i = -2; i <= 2; i++) add((x + 0.5) * dx, 5.5 * dy + i * 0.045, dx - 0.015, 0.022, 0.11, 0x132327);
+    // The kick plate comes off if wood underneath it breaks away.
+    if (l.whole || !timber.fibres.some((f, i) => f.y < 0.29 && !l.live[i])) {
+      add(w / 2, 0.155, w - 0.08, 0.21, 0.09, bronze);
+      add(w / 2, 0.25, w - 0.08, 0.012, 0.096, brass);
     }
   }
 
   private place(l: Leaf): void {
+    if (!l.count) return;
     const { door: d, rotation, pivot } = l;
-    rotation.setFromAxisAngle(UP, d.yaw + l.side * d.swing * Math.PI / 2);
+    rotation.setFromAxisAngle(UP, l.yaw);
+    if (l.panel) {
+      l.panel.position.copy(pivot);
+      l.panel.quaternion.copy(rotation);
+      l.collider.setTranslation(pivot);
+    } else {
+      point.set(d.width / 2, d.height / 2, 0).applyQuaternion(rotation).add(pivot);
+      this.panels.setMatrixAt(l.slot, matrix.compose(point, rotation, half.set(d.width, d.height, THICKNESS)));
+      this.panels.instanceMatrix.needsUpdate = true;
+      l.collider.setTranslation(point);
+    }
+    l.collider.setRotation(rotation);
+    this.placeHardware(l);
+  }
+
+  private placeHardware(l: Leaf): void {
+    const { rotation, pivot } = l;
     for (let i = 0; i < l.parts.length; i++) {
       const p = l.parts[i]!;
       point.set(p.x, p.y, 0).applyQuaternion(rotation).add(pivot);
-      matrix.compose(point, rotation, half.set(p.w, p.h, p.d));
-      this.mesh.setMatrixAt(l.start + i, matrix);
-      if (i < l.solids) {
-        l.boxes[i]!.setTranslation(point);
-        l.boxes[i]!.setRotation(rotation);
-      }
+      this.hardware.setMatrixAt(l.start + i, matrix.compose(point, rotation, half.set(p.w, p.h, p.d)));
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.hardware.instanceMatrix.needsUpdate = true;
   }
 
   private repack(): void {
-    const color = new THREE.Color();
     let i = 0;
     for (const d of this.doors) for (const l of d.leaves) {
-      if (this.dirty.has(l)) this.build(l);
+      const rebuild = this.dirty.has(l);
+      if (!rebuild && i === l.start) { i += l.parts.length; continue; }
       l.start = i;
-      this.place(l);
-      for (const p of l.parts) this.mesh.setColorAt(i++, color.setHex(p.color));
+      if (rebuild) { this.build(l); this.place(l); }
+      else this.placeHardware(l);
+      for (const p of l.parts) this.hardware.setColorAt(i++, colour.setHex(p.color));
     }
-    this.mesh.count = i;
-    this.mesh.instanceColor!.needsUpdate = true;
+    this.panels.instanceMatrix.needsUpdate = true;
+    this.hardware.count = i;
+    this.hardware.instanceColor!.needsUpdate = true;
     this.dirty.clear();
   }
 
   private swing(d: Door, target: number): void {
-    if (d.target === target) return;
+    if (d.target === target || d.target === LOOSE) return;
     d.target = target;
-    this.ctx.audio?.play?.('machine_clang', { position: d.center, pitch: target ? 1.35 : 0.86, volume: Math.abs(target) > 1 ? 0.6 : 0.24 });
+    this.ctx.audio?.play?.('machine_clang', { position: d.center, pitch: target ? 1.35 : 0.86, volume: 0.24 });
     if (!this.link?.guest) this.link?.change(d.state());
   }
 
-  private cut(l: Leaf, mask: number, from: THREE.Vector3, silent = false): void {
-    if (mask === l.mask) return;
-    const lost = l.mask & ~mask;
-    const { width, height, center } = l.door;
-    l.mask = mask;
+  /** Apply the same fracture on the host and on guests, including which cut made a whole section drop. */
+  private cut(l: Leaf, next: Uint8Array, x: number, y: number, direction: number, blast: boolean, silent = false): void {
+    const before = l.live;
+    if (before.every((v, i) => v === next[i])) return;
+    l.live = next;
+    l.count = next.reduce((n, v) => n + v, 0);
     this.dirty.add(l);
-    if (!lost || silent) return;
-    const velocity = new V().subVectors(center, from).normalize().multiplyScalar(5);
-    velocity.y = 1.6;
-    this.ctx.audio?.play?.(mask ? 'wood_crunch' : 'wood_destroyed', { position: center, volume: 0.58, pitchJitter: 0.1 });
-    // A whole leaf torn from the hinges tumbles as one panel. Smaller chips use the same bounded debris pool.
-    const toss = (x: number, y: number, w: number, h: number) => {
-      point.set(-l.side * x, y, 0).applyQuaternion(l.rotation).add(l.pivot);
-      this.debris.throw('plywood', point, l.rotation, half.set(w / 2, h / 2, 0.045), velocity, mask ? 12 : 4);
-    };
-    if (!mask) {
-      // Reuse the pre-impact rectangles so a torn panel keeps its previous holes.
-      for (let i = 0; i < l.solids; i++) {
-        const p = l.parts[i]!;
-        toss(-l.side * p.x, p.y, p.w, p.h);
-      }
-    } else for (let i = 0; i < 32; i++) if (lost & (1 << i)) toss((i % 4 + 0.5) * width / 4, ((i >> 2) + 0.5) * height / 8, width / 4, height / 8);
-    if (!this.link?.guest) this.link?.change(l.door.state());
+    if (silent) return;
+    const at = new V(x, y, 0).applyQuaternion(l.rotation).add(l.pivot);
+    const impulse = new V(0, 0, -l.side * direction).applyQuaternion(l.rotation);
+    const lost = before.map((v, i) => v && !next[i] ? 1 : 0);
+    const n = lost.reduce((sum, v) => sum + v, 0);
+    if (!n) return;
+    this.fx.burst(at, impulse, l.pivot.y, clamp(Math.sqrt(n / 6), 0.85, 2.2), blast);
+    this.ctx.audio?.play?.(n > 24 ? 'wood_destroyed' : 'wood_crunch', { position: at, volume: n > 24 ? 0.9 : 0.64, pitchJitter: 0.15 });
+    if (lost[l.latch]) {
+      const grip = new V(l.door.width - 0.116, 1.15, 0).applyQuaternion(l.rotation).add(l.pivot);
+      this.debris.throw('steelDark', grip, l.rotation, half.set(0.022, 0.165, 0.023), impulse.clone().multiplyScalar(4), 18);
+    }
+    if (n >= 5) this.fx.fall(l.timber, lost, l.stain, l.pivot, l.rotation, impulse, at, blast);
+  }
+
+  private damage(l: Leaf, x: number, y: number, direction: number, radius: number, blast: boolean, kick = false): void {
+    const d = l.door, timber = l.timber;
+    const next = l.live.slice();
+    // A panel splits along the fibres. A blast tears a wider, less elongated opening.
+    const centre = timber.at(x, y);
+    const seed = centre * 797 + l.slot * 23;
+    for (let i = 0; i < next.length; i++) if (next[i]) {
+      const f = timber.fibres[i]!;
+      const dist = Math.hypot(f.x - x, (f.y - y) * (blast ? 0.91 : 0.53));
+      if (i === centre || dist < radius * (0.76 + 0.54 * noise(i + seed))) next[i] = 0;
+    }
+    for (let i = 0; i < HINGES.length; i++) {
+      if (x < 0.15 && Math.abs(y - HINGES[i]! * d.height) < 0.12) next[timber.anchors[i]!] = 0;
+    }
+    if (kick || (x > d.width - 0.19 && Math.abs(y - 1.15) < 0.22)) next[l.latch] = 0;
+    const supported = timber.connected(next, timber.anchors);
+    const wasLoose = d.target === LOOSE;
+    // A glancing hit can leave the catch intact. Several impacts in quick succession shake it free.
+    if (!wasLoose) d.shock += Math.max(0, radius - 0.045) * (0.55 + x / d.width);
+    const breach = kick || blast || !supported[l.latch] || radius > 0.145 || d.shock >= 0.16;
+    if (breach) {
+      d.target = LOOSE;
+      // A kick drives both halves apart. A hit farther from the hinge carries more torque.
+      const force = kick ? 17 : blast ? 9 + Math.min(12, radius * 7) : Math.min(15, 5.6 + radius * 23);
+      l.impulse(direction * force, kick ? d.width : x);
+      const other = d.leaves[l.side < 0 ? 1 : 0]!;
+      if (!wasLoose && other.count) other.impulse(direction * force * (kick ? 0.77 : 0.26), d.width);
+      if (!wasLoose) this.ctx.audio?.play?.('machine_clang', { position: d.center, volume: 0.48, pitch: 1.42 });
+    } else if (wasLoose) l.impulse(direction * (1.2 + radius * 8), x);
+    this.cut(l, supported, x, y, direction, blast);
+    if (!l.count) l.speed = 0;
+    if (this.link) {
+      const row = d.state();
+      row.push(l.side, Math.round(x * 1000), Math.round(y * 1000), direction * (blast ? 2 : 1));
+      this.link.change(row);
+    }
   }
 
   private strike(l: Leaf, at: THREE.Vector3, from: THREE.Vector3, amount: number, source: string): void {
     const d = l.door;
+    local.subVectors(at, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert());
+    const x = clamp(local.x, 0, d.width), y = clamp(local.y, 0, d.height);
+    const direction = Math.abs(local.z) >= THICKNESS / 2 - 0.002 ? Math.sign(l.side * local.z) : l.sideOf(from);
     if (kicks.has(source)) {
-      this.swing(d, 3 * (Math.sign(d.swing) || d.away(from)));
-      return;
+      this.damage(l, d.width - 0.06, 1.15, direction, 0.075, false, true);
+    } else {
+      const radius = clamp(0.045 + amount * 0.0015, 0.05, 0.48);
+      this.damage(l, x, y, direction, radius, false);
     }
-    const x = -l.side * local.subVectors(at, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert()).x;
-    const col = THREE.MathUtils.clamp(Math.floor(x * 4 / d.width), 0, 3);
-    const row = THREE.MathUtils.clamp(Math.floor(local.y * 8 / d.height), 0, 7);
-    let mask = l.mask;
-    const radius = amount >= 150 ? 2.2 : amount >= 55 ? 1.1 : 0;
-    for (let i = 0; i < 32; i++) if (Math.hypot(col - i % 4, row - (i >> 2)) <= radius) mask &= ~(1 << i);
-    this.cut(l, supported(mask), from);
   }
 
   hit(c: RAPIER.Collider, amount: number, source: string, at?: THREE.Vector3): boolean {
     const l = this.owners.get(c.handle);
     if (!l) return false;
-    if (amount <= 0 || !l.mask) return true;
-    const hit = at ?? point.copy(c.translation());
+    if (amount <= 0 || !l.count) return true;
+    const hit = at ?? point.set(l.door.width * 0.5, 1.35, 0).applyQuaternion(l.rotation).add(l.pivot);
     if (this.link?.guest) this.link.request(l.door.id, l.side, hit, amount, source);
     else this.strike(l, hit, this.ctx.player?.position ?? l.pivot, amount, source);
     return true;
@@ -252,47 +353,75 @@ export class OfficeDoors {
 
   blast(at: THREE.Vector3, radius: number, amount: number): void {
     if (this.link?.guest || amount <= 0) return;
+    const reach = radius * Math.min(1, amount / 180);
     for (const d of this.doors) {
-      if (d.center.distanceTo(at) > radius + 4) continue;
+      if (d.center.distanceTo(at) > reach + 5) continue;
       for (const l of d.leaves) {
-        let mask = l.mask;
-        for (let i = 0; i < 32; i++) if (mask & (1 << i)) {
-          point.set(-l.side * (i % 4 + 0.5) * d.width / 4, ((i >> 2) + 0.5) * d.height / 8, 0).applyQuaternion(l.rotation).add(l.pivot);
-          if (point.distanceTo(at) < radius * Math.min(1, amount / 180)) mask &= ~(1 << i);
-        }
-        this.cut(l, supported(mask), at);
+        if (!l.count) continue;
+        local.subVectors(at, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert());
+        const x = clamp(local.x, 0, d.width), y = clamp(local.y, 0, d.height);
+        const r2 = reach * reach - local.z ** 2 - (x - local.x) ** 2 - (y - local.y) ** 2;
+        if (r2 <= 0) continue;
+        this.damage(l, x, y, l.sideOf(at), Math.sqrt(r2), true);
       }
     }
   }
 
   hostRequest(id: number, side: number, at: THREE.Vector3, body: THREE.Vector3, amount: number, source: string): void {
     const d = this.doors[id];
-    if (!d || !d.leaves.some(l => l.mask)) return;
+    if (!d || !d.leaves.some(l => l.count)) return;
     if (side === 0) {
       if (d.near(body, 3.5)) this.toggle(d, body);
       return;
     }
     const l = d.leaves.find(p => p.side === side);
-    if (!l?.mask || at.distanceTo(body) > (kicks.has(source) ? 5 : 450)) return;
+    if (!l?.count || at.distanceTo(body) > (kicks.has(source) ? 5 : 450)) return;
     local.subVectors(at, l.pivot).applyQuaternion(inverse.copy(l.rotation).invert());
-    if (Math.abs(local.z) < 0.45 && Math.abs(-side * local.x - d.width / 2) < d.width / 2 + 0.1 && local.y >= 0 && local.y <= d.height) {
+    if (Math.abs(local.z) < 0.45 && Math.abs(local.x - d.width / 2) < d.width / 2 + 0.1 && local.y >= 0 && local.y <= d.height) {
       this.strike(l, at, body, amount, source);
     }
   }
 
-  adopt([id, target, a, b]: DoorState, initial = false): void {
-    const d = this.doors[id];
-    if (!d || ![0, 1, -1, 3, -3].includes(target)) return;
-    if (initial) { d.swing = Math.sign(target); d.target = target; }
-    else this.swing(d, target);
-    this.cut(d.leaves[0]!, a, d.center, initial);
-    this.cut(d.leaves[1]!, b, d.center, initial);
-    if (initial) for (const l of d.leaves) this.dirty.add(l);
+  adopt(row: DoorState, initial = false): void {
+    if (!Array.isArray(row) || row.length < 4 || row.length > 12 || !Number.isInteger(row[0])) return;
+    const [id, target, a, b, ...motion] = row;
+    const d = this.doors[id], loose = target === LOOSE;
+    const offset = loose ? 4 : 0;
+    if (!d || ![0, 1, -1, LOOSE].includes(target) || (motion.length !== offset && motion.length !== offset + 4)) return;
+    const valid = (s: WoodState, n: number) => s === -1 || s === 0 ||
+      (Array.isArray(s) && s.length === n / 32 && s.every(v => (v | 0) === v));
+    if (!valid(a, d.leaves[0]!.live.length) || !valid(b, d.leaves[1]!.live.length)) return;
+    if (!motion.every(n => Number.isInteger(n) && Math.abs(n) <= 22000)) return;
+    if (initial || loose) {
+      d.target = target;
+      if (!loose) d.swing = target;
+    } else this.swing(d, target);
+    for (let i = 0; i < 2; i++) {
+      const l = d.leaves[i]!, state = i ? b : a;
+      if (loose || initial) {
+        l.angle = loose ? clamp(motion[i * 2]! / 1000, -STOP, STOP) : d.swing * STOP;
+        l.speed = loose ? motion[i * 2 + 1]! / 1000 : 0;
+        this.place(l);
+      }
+      if ((state === -1 && l.whole) || (state === 0 && !l.count)) continue;
+      const next = new Uint8Array(l.live.length);
+      if (typeof state === 'number') next.fill(state === -1 ? 1 : 0);
+      else for (let j = 0; j < next.length; j++) next[j] = (state[j >> 5]! >>> (j & 31)) & 1;
+      const hit = motion[offset] === l.side, signed = motion[offset + 3] ?? 1;
+      this.cut(l, next, (motion[offset + 1] ?? 0) / 1000, (motion[offset + 2] ?? 0) / 1000,
+        Math.sign(signed), Math.abs(signed) === 2, initial || !hit);
+    }
   }
 
   private toggle(d: Door, from: THREE.Vector3): void {
     if (this.link?.guest) this.link.request(d.id, 0, d.center, 1, 'use');
-    else this.swing(d, d.target ? 0 : Math.sign(d.swing) || d.away(from));
+    else if (d.target === LOOSE) {
+      for (const l of d.leaves) if (l.count) {
+        const push = Math.abs(l.angle) > 0.8 ? -Math.sign(l.angle) : d.away(from);
+        l.impulse(push * 5.5, d.width);
+      }
+      this.link?.change(d.state());
+    } else this.swing(d, d.target ? 0 : Math.sign(d.swing) || d.away(from));
   }
 
   private interact(): void {
@@ -312,14 +441,14 @@ export class OfficeDoors {
         if (Math.abs(local.dot(d.across)) <= d.width && Math.abs(local.y) < 1.25) { focus = d; break; }
       }
     }
-    if (!focus?.leaves.some(l => l.mask)) focus = undefined;
+    if (!focus?.leaves.some(l => l.count)) focus = undefined;
     if (focus && input.pressed('interact')) this.toggle(focus, p.position);
     const key = focus ? focus.id + '/' + focus.target : '';
     if (key === this.prompt) return;
     this.hide?.();
     this.prompt = key;
     this.hide = focus ? hud?.follow?.(focus.center, '[' + (input.labelFor?.('interact') ?? 'E') + '] ' +
-      (focus.target ? 'Close' : 'Open   [' + (input.labelFor?.('melee') ?? 'F') + '] Kick'), '#ffda99') : undefined;
+      (focus.target === LOOSE ? 'Push' : focus.target ? 'Close' : 'Open   [' + (input.labelFor?.('melee') ?? 'F') + '] Kick'), '#ffda99') : undefined;
   }
 
   /** Wait if a closing panel would sweep through the local capsule, including near a wide door's tip. */
@@ -327,7 +456,7 @@ export class OfficeDoors {
     const p = this.ctx.player;
     if (!p?.alive || !d.near(p.position, d.width + 0.5)) return false;
     for (const l of d.leaves) {
-      if (!l.mask) continue;
+      if (!l.count) continue;
       const angle = d.yaw + l.side * next * Math.PI / 2;
       local.subVectors(p.position, l.pivot).applyAxisAngle(UP, -angle);
       const x = -l.side * local.x;
@@ -336,12 +465,75 @@ export class OfficeDoors {
     return false;
   }
 
+  /** A body presses on a free door only where there is wood. A player can arrest a rebound or walk it back the other way. */
+  private push(l: Leaf, p: THREE.Vector3, reach: number, motion?: THREE.Vector3): void {
+    const d = l.door;
+    local.subVectors(p, l.pivot).applyAxisAngle(UP, -l.yaw);
+    const r = clamp(local.x, 0, d.width), gap = Math.hypot(local.x - r, local.z);
+    if (gap >= reach + 0.22 || r < 0.08) return;
+    // Transfer a runner's momentum before the character controller clips it against the wood.
+    const approaching = motion ? Math.max(0, -Math.sign(local.z) * (motion.x * Math.sin(l.yaw) + motion.z * Math.cos(l.yaw))) : 0;
+    reach += Math.min(0.22, approaching / 45);
+    if (gap >= reach) return;
+    if (!l.whole && !l.live[l.timber.at(r, local.y + 1.25)] && !l.live[l.timber.at(r, local.y + 0.65)]) return;
+    const side = Math.sign(l.side * local.z) || d.away(p);
+    const velocity = Math.min(13, ((reach - gap) * 48 + approaching * 0.72) / Math.max(0.4, r));
+    if (l.speed * side >= velocity || side * l.angle >= STOP - 0.002) return;
+    l.speed = side * Math.max(velocity, -l.speed * side * 0.22);
+    d.pushed = true;
+  }
+
+  /** One rotational degree of freedom per vertical hinge. No motor or closing spring after the latch breaks. */
+  private freeSwing(d: Door, dt: number): void {
+    const guest = this.link?.guest;
+    for (const l of d.leaves) {
+      if (!l.count) continue;
+      if (!guest) {
+        const p = this.ctx.player;
+        if (p?.alive && d.near(p.position, d.width + 0.6)) this.push(l, p.position, 0.54, p.velocity);
+        if (this.link) for (const remote of this.link.remotes.values()) {
+          const body = remote.char.root;
+          if (body.visible && d.near(body.position, d.width + 0.6)) this.push(l, body.position, 0.54);
+        }
+        const enemies = this.ctx.enemies?.alive;
+        for (let i = 0; enemies && i < enemies.length; i++) {
+          const body = enemies[i]!.position;
+          if (d.near(body, d.width + 0.8)) this.push(l, body, 0.78);
+        }
+      }
+      if (!l.speed) continue;
+      for (let t = dt; t > 0; t -= 1 / 120) {
+        const step = Math.min(1 / 120, t);
+        l.angle += step * l.speed;
+        l.speed = Math.sign(l.speed) * Math.max(0, Math.abs(l.speed) * Math.exp(-2.15 * step) - step * 0.48);
+        if (Math.abs(l.angle) >= STOP) {
+          l.angle = Math.sign(l.angle) * STOP;
+          if (Math.abs(l.speed) > 2.5) this.ctx.audio?.play?.('wood_crunch', {
+            position: l.pivot, volume: Math.min(0.7, Math.abs(l.speed) * 0.05), pitch: 0.72, pitchJitter: 0.08,
+          });
+          l.speed *= -0.218;
+        }
+      }
+      this.place(l);
+    }
+    // Both screens integrate between impulses. Only contact with an actor needs a correction.
+    d.syncIn -= dt;
+    if (this.link && !guest && d.pushed && d.syncIn <= 0) {
+      this.link.change(d.state());
+      d.pushed = false;
+      d.syncIn = 0.1;
+    }
+  }
+
   update(dt: number): void {
     this.interact();
+    this.fx.update(dt);
     // Defer reshaping until the hit's penetration and exit queries have finished.
     if (this.dirty.size) this.repack();
     for (const d of this.doors) {
-      if (!d.leaves[0]!.mask && !d.leaves[1]!.mask) continue;
+      if (!d.leaves[0]!.count && !d.leaves[1]!.count) continue;
+      if (d.target === LOOSE) { this.freeSwing(d, dt); continue; }
+      d.shock = Math.max(0, d.shock - dt * 0.11);
       if (!d.target && !this.link?.guest) {
         const enemies = this.ctx.enemies?.alive;
         for (let i = 0; enemies && i < enemies.length; i++) {
@@ -351,15 +543,12 @@ export class OfficeDoors {
           break;
         }
       }
-      const goal = Math.sign(d.target);
-      if (goal === d.swing) continue;
-      if (!goal && this.ctx.player?.alive && d.near(this.ctx.player.position, 0.55)) continue;
-      const step = dt * (Math.abs(d.target) === 3 ? 12 : 4);
-      const next = d.swing + THREE.MathUtils.clamp(goal - d.swing, -step, step);
-      if (!goal && this.inSweep(d, next)) continue;
-      d.swing = next;
-      if (Math.abs(goal - d.swing) < 0.01) d.swing = goal;
-      for (const l of d.leaves) this.place(l);
+      if (d.target === d.swing) continue;
+      if (!d.target && this.ctx.player?.alive && d.near(this.ctx.player.position, 0.55)) continue;
+      const next = d.swing + clamp(d.target - d.swing, -dt * 4, dt * 4);
+      if (!d.target && this.inSweep(d, next)) continue;
+      d.swing = Math.abs(d.target - next) < 0.01 ? d.target : next;
+      for (const l of d.leaves) { l.angle = d.swing * STOP; this.place(l); }
     }
   }
 
@@ -367,19 +556,33 @@ export class OfficeDoors {
     this.hide?.();
     this.hide = undefined;
     this.prompt = '';
+    this.fx.reset();
     for (const d of this.doors) {
       d.swing = d.target = d.initial;
-      for (const l of d.leaves) { l.mask = FULL; this.dirty.add(l); }
+      d.shock = 0;
+      d.syncIn = 0;
+      d.pushed = false;
+      for (const l of d.leaves) {
+        l.angle = d.swing * STOP;
+        l.speed = 0;
+        l.live.fill(1);
+        l.count = l.live.length;
+        this.dirty.add(l);
+      }
     }
     this.repack();
   }
 
   dispose(): void {
     this.hide?.();
-    for (const d of this.doors) for (const l of d.leaves) for (const c of l.boxes) this.ctx.physics.world.removeCollider(c, false);
+    this.fx.dispose();
+    for (const l of this.owners.values()) {
+      l.panel?.geometry.dispose();
+      this.ctx.physics.world.removeCollider(l.collider, false);
+    }
     this.mesh.removeFromParent();
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-    this.mesh.dispose();
+    this.wood.map!.dispose();
+    this.wood.dispose();
+    for (const m of [this.hardware, this.panels]) { m.dispose(); m.geometry.dispose(); m.material.dispose(); }
   }
 }

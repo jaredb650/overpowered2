@@ -1892,6 +1892,8 @@ export interface DestructionManagerLike {
  * damage on their own; they raise 'world:explosion' and the combat system resolves it.
  */
 export interface WorldObjects {
+  /** Moving timber makes its own splinters and dust instead of fixed marks and sparks. */
+  isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
   readonly water?: { readonly washing: boolean; readonly wetness: number };
   /** Optional lethal fall plane Y; below this elevation players and falling enemies die immediately. */
   readonly killY?: number | null;

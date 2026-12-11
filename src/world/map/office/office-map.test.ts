@@ -150,7 +150,7 @@ describe('The Office', () => {
       flush();
     });
 
-    it('opens and closes with interact, swings away from a kick and waits for a clear threshold', () => {
+    it('opens and closes with interact and waits for a clear threshold while latched', () => {
       world.objects.doors!.reset();
       rig.player.reset();
       rig.player.teleport(V(-9.6, 0.02, -4.55), 0);
@@ -160,8 +160,7 @@ describe('The Office', () => {
       expect(copyDoor()).toBeNull();
       press();
       expect(copyDoor()).toBeTruthy();
-      shoot(-9.6, 1.4, 'kick');
-      tick(9);
+      press();
       expect(copyDoor()).toBeNull();
       rig.player.teleport(V(-9.4, 0.02, -5.85), 0);
       tick(3);
@@ -170,6 +169,70 @@ describe('The Office', () => {
       rig.player.teleport(V(-9.4, 0.02, -4.5), 0);
       tick(35);
       expect(copyDoor()).toBeTruthy();
+    });
+
+    it('breaks the latch on a kick, rebounds independently, settles ajar and pushes through both ways', () => {
+      const doors = world.objects.doors!, d = doors.doors[1]!;
+      const left = d.leaves[0]!, right = d.leaves[1]!;
+      doors.reset();
+      rig.player.reset();
+      rig.player.teleport(V(-9.2, 0.02, -4.5), 0);
+      tick(5);
+      shoot(-9.6, 1.4, 'kick');
+      expect(left.speed).toBeLessThan(right.speed);
+      expect(right.speed).toBeLessThan(0);
+      tick(9);
+      expect(copyDoor()?.point).toBeUndefined();
+      expect(left.angle).toBeLessThan(-1.15);
+      expect(left.speed).toBeGreaterThan(0);
+      tick(120);
+      expect(left.speed).toBe(0);
+      expect(Math.abs(left.angle)).toBeGreaterThan(0.1);
+      expect(left.live[left.latch]).toBe(0);
+      expect(left.angle).not.toBeCloseTo(right.angle, 1);
+      const ajar = d.state();
+      for (const sign of [-1, 1]) {
+        doors.adopt(ajar, true);
+        rig.player.teleport(V(-9, 0.02, -6 - 1.8 * sign), sign === -1 ? 0 : Math.PI);
+        tick(6);
+        rig.input.simulate('forward', true);
+        tick(42);
+        rig.input.simulate('forward', false);
+        expect(sign * (rig.player.position.z + 6)).toBeGreaterThan(1.2);
+        expect(left.live[left.latch]).toBe(0);
+      }
+      doors.reset();
+    });
+
+    it('splinters around the hit and pushes a loose leaf back from the opposite side', () => {
+      const doors = world.objects.doors!, d = doors.doors[1]!, l = d.leaves[0]!;
+      doors.reset();
+      rig.player.reset();
+      rig.player.teleport(V(-9.2, 0.02, -4.5), 0);
+      tick(4);
+      shoot(-9.55, 1.5);
+      expect(l.angle).toBe(0);
+      expect(copyDoor(-9.55, 1.5)?.point).toBeUndefined();
+      expect(copyDoor(-9.55, 1.9)?.point).toBeDefined();
+      expect(l.count).toBeLessThan(l.live.length);
+      const count = (name: string) => (doors.mesh.getObjectByName(name) as THREE.InstancedMesh).count;
+      expect(count('Door • splinters')).toBeGreaterThan(10);
+      expect(count('Door • sawdust')).toBeGreaterThan(0);
+      shoot(-9.1, 1.15);
+      expect(l.speed).toBeLessThan(-3);
+      tick(140);
+      expect(count('Door • splinters')).toBe(0);
+      expect(count('Door • sawdust')).toBe(0);
+      const back = V(0.6, 0.85, -0.04).applyQuaternion(l.rotation).add(l.pivot);
+      doors.hit(l.collider, 28, 'test', back);
+      tick();
+      expect(l.speed).toBeGreaterThan(0);
+      doors.reset();
+      flush();
+      expect(l.angle).toBe(0);
+      expect(l.speed).toBe(0);
+      expect(l.count).toBe(l.live.length);
+      expect(copyDoor(-9.1, 1.15)?.point).toBeDefined();
     });
 
     it('lets an approaching enemy push through a closed door on its route', () => {
@@ -200,11 +263,18 @@ describe('The Office', () => {
       expect(copyDoor(-9.6, 2)).toBeTruthy();
       shoot(-10.04, 2.2);
       expect(copyDoor(-9.6, 2)).toBeNull();
+      expect(doors.mesh.children.filter(m => m.name === 'Door • broken timber').length).toBeGreaterThan(0);
       expect(copyDoor(-8.5)).toBeTruthy();
       world.objects.damageExplosivesInRadius(V(-8.5, 1.4, -6), 2, 200, 'test');
       tick();
       expect(copyDoor(-8.5)).toBeNull();
+      const boards = doors.mesh.children.filter(m => m.name === 'Door • broken timber');
+      expect(boards.length).toBeGreaterThan(4);
+      const start = boards.map(m => m.position.clone());
+      tick(14);
+      expect(boards.some((m, i) => m.position.distanceTo(start[i]!) > 0.1)).toBe(true);
       world.reset();
+      expect(doors.mesh.getObjectByName('Door • broken timber')).toBeUndefined();
       flush();
       expect(copyDoor()).toBeTruthy();
       expect(copyDoor(-8.5)).toBeTruthy();

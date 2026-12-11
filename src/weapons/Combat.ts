@@ -904,11 +904,12 @@ export class Combat implements CombatSystem {
       }
       st.end.copy(wall.point);
       if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
+      const wood = c.world.objects?.isWoodenDoor?.(wall.collider) === true;
       // The slug's own burst where the world stops it (fx/recipes/slugImpact.ts); a watcher's copy re-runs the same spec.
-      if (spec.impactFx === 'slug') {
+      if (!wood && spec.impactFx === 'slug') {
         c.fx.slugImpact(wall.point, wall.normal, wall.surface);
         this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06);
-      } else if (spec.impactFx !== 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+      } else if (!wood && spec.impactFx !== 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
       // The AUGER's is drawn below, once it is known whether the wall stops the round (`augerStop`) or it goes on through.
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
@@ -936,11 +937,11 @@ export class Combat implements CombatSystem {
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
         burstFirst = false;
         // Through: the ordinary entry mark at the round's size plus the Auger's surface impact; its burst is only where the world stops it.
-        if (spec.impactFx === 'auger') {
+        if (!wood && spec.impactFx === 'auger') {
           c.fx.impact(wall.point, wall.normal, wall.surface, scale);
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.78, 0.05);
         }
-        this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        if (!wood) this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
         flown += thickness;
@@ -951,7 +952,7 @@ export class Combat implements CombatSystem {
       }
 
       if (bounces > 0 && left > 1) {
-        if (spec.impactFx === 'auger') {
+        if (!wood && spec.impactFx === 'auger') {
           c.fx.impact(wall.point, wall.normal, wall.surface, scale);
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.85, 0.05);
         }
@@ -965,13 +966,13 @@ export class Combat implements CombatSystem {
         continue;
       }
 
-      if (spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, wall.surface);
+      if (!wood && spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, wall.surface);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
       // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
       const scab = spec.spall?.scab ?? 0;
       if (scab > 0 && wallExit(c.physics, wall.point, st.dir, scab, st.exit, st.exitNormal) >= 0) {
-        this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        if (!wood) this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
         this.spall.note(spec.spall!, 'wall', st.exit, st.dir, null);
       }
       return;

@@ -404,6 +404,10 @@ export class Objects implements WorldObjects {
     e.respawnIn = e.kind === 'barrel' ? BARREL.respawn : TANK.respawn;
   }
 
+  isWoodenDoor(collider: RAPIER.Collider | null): boolean {
+    return !!collider && (this.doors?.owns(collider) ?? false);
+  }
+
   isExplosive(collider: RAPIER.Collider | null): boolean {
     return !!collider && this.byCollider.has(collider.handle);
   }

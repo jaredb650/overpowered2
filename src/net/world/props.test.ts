@@ -95,14 +95,39 @@ describe('barrels and props are one world in co-op', () => {
     const hit = a.r.physics.raycast(a.r.player.eye, V(0, 0, -1), 2)!;
     a.objects.damageExplosive(hit.collider, 28, 'smg', hit.point);
     run(0.15);
-    expect(state(host).slice(2)).not.toEqual([-1, -1]);
+    expect(state(host).slice(2, 4)).not.toEqual([-1, -1]);
     for (const s of all) expect(state(s)).toEqual(state(host));
     host.objects.doors!.hostRequest(0, 0, hit.point, a.r.player.position, 1, 'use');
     run(0.4);
     for (const s of all) expect(s.objects.doors!.doors[0]!.swing).toBe(-1);
     host.objects.damageExplosivesInRadius(hit.point, 3, 200, 'rocket');
     run(0.2);
-    for (const s of all) expect(state(s).slice(2)).toEqual([0, 0]);
+    for (const s of all) expect(state(s).slice(2, 4)).toEqual([0, 0]);
+    game.dispose();
+  });
+
+  it('replicates the broken latch, rebound and grain cuts, including a silent catch-up', async () => {
+    const { game, all, run, a, host, b } = await table(2, true, true);
+    stand(a, -18.2, -4.6);
+    run(0.1);
+    const hit = a.r.physics.raycast(a.r.player.eye, V(0, 0, -1), 2)!;
+    a.objects.damageExplosive(hit.collider, 25, 'kick', hit.point);
+    run(0.18);
+    const door = (s: Side) => s.objects.doors!.doors[0]!;
+    expect(door(host).leaves[0]!.speed).toBeGreaterThan(0);
+    for (const s of all) {
+      const l = door(s).leaves[0]!;
+      expect(l.live[l.latch]).toBe(0);
+      expect(l.live).toEqual(door(host).leaves[0]!.live);
+      expect(l.angle).toBeCloseTo(door(host).leaves[0]!.angle, 1);
+    }
+    b.objects.doors!.reset();
+    b.objects.doors!.adopt(door(host).state(), true);
+    expect(door(b).leaves[0]!.speed).toBeCloseTo(door(host).leaves[0]!.speed, 2);
+    expect(door(b).leaves[0]!.angle).toBeCloseTo(door(host).leaves[0]!.angle, 2);
+    expect((b.objects.doors!.mesh.getObjectByName('Door • splinters') as THREE.InstancedMesh).count).toBe(0);
+    run(2);
+    for (const s of all) expect(door(s).leaves[0]!.angle).toBeCloseTo(door(host).leaves[0]!.angle, 2);
     game.dispose();
   });
 
