@@ -63,7 +63,6 @@ const BONE_RATE = 2;
 const BONE_BURST = 2;
 const DRAG_AT = 0.7;
 const DRAG_CHANCE = 0.15;
-const DRIP_CHANCE = 0.35;
 
 /** Surface probe length (along -dir for wall/floor impacts, or straight down for scrapes). */
 const SURFACE_PROBE = 1.6;
@@ -180,7 +179,8 @@ export class RagdollAudio {
     if (!close && kind !== 'body' && kind !== 'organ' && strength < 0.45) return;
 
     if (kind === 'organ') {
-      if (this.organTokens < 1) return;
+      // Reserve the last start for a substantial wet landing behind the first spray of fragments.
+      if (this.organTokens < (e.wet === false || strength < BUMP_BELOW ? 2 : 1)) return;
       this.organTokens--;
     } else if (this.landingTokens >= 1) {
       this.landingTokens--;
@@ -203,9 +203,9 @@ export class RagdollAudio {
     }
 
     if (kind === 'organ') {
-      this.play(isWet ? (Math.random() < 0.5 ? 'gore_splat' : 'organ_splat') : 'blood_squish', position, volume, pitch);
-      if (isWet) this.play('blood_splash', position, volume * 0.75, pitch, 0.02);
-      if (Math.random() < DRIP_CHANCE) this.play('blood_drip', position, volume * 0.8, 1, rand(0.15, 0.4));
+      if (e.wet === false) this.play('ragdoll_bump', position, volume * 0.65, pitch * 1.24);
+      else if (strength < BUMP_BELOW) this.play('gib_pat', position, 0.4 + 2 * strength, pitch);
+      else this.play('gib_flop', position, 0.55 + 0.45 * strength, pitch);
       return;
     }
 
@@ -285,10 +285,15 @@ export class RagdollAudio {
     this.play('ragdoll_bone_break', position, volume, pitch * rand(0.95, 1.05), 0.012);
   }
 
-  /** Handles loose cloth rustle, tactical gear rattle, and joint-limit snaps (`gore:rustle`). */
+  /** Handles loose cloth, gear, joints and spills (`gore:rustle`). */
   onRustle(e: GameEvents['gore:rustle']): void {
     if (!Number.isFinite(e.strength) || e.strength <= 0) return;
     if (this.listenerDistSq(e.position) > DETAIL_RANGE * DETAIL_RANGE) return;
+    // The chunk field already groups each spill. Keep it audible under the falling body's gear.
+    if (e.kind === 'slosh') {
+      this.play('gib_slosh', e.position, e.strength, e.strength < 1 ? 1.15 : 1);
+      return;
+    }
     if (this.foleyTokens < 1) return;
     this.foleyTokens--;
     const vol = 0.35 + 0.55 * e.strength;

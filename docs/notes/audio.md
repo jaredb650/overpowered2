@@ -298,7 +298,12 @@ into sound; the table is the plain floor case, and "Loose ragdoll sound system" 
 | `body` | `body_fall_metal` on metal, grate or armor, otherwise `body_fall_concrete` | `flesh_slosh`. Above 0.7, three in ten also get `body_drag` |
 | `limb` | `limb_thud` | `gore_splat` |
 | `head` | `head_thud` | `wet_squelch` |
-| `organ` | `wet_squelch`, or above 0.55 `organ_splat` or `gore_splat` at random. About a third leave a `blood_drip` | |
+| `organ` | Wet pieces play `gib_pat` below 0.25 and `gib_flop` above it. Bones and charred pieces get a dry `ragdoll_bump`. | |
+
+Loose organs and viscera play one positional `gib_slosh` per spill through `gore:rustle` (within 18 m, 0.25 s between spills).
+Kicking a wet piece starts a quieter, quicker slosh. Wet pieces can sound on a bounce from 1.2 m/s lost. Dry ones need 3.5 m/s.
+Pieces over the physics body cap also sound when they reach the floor. The three wet cues share five voices in the `giblets`
+family. The last available chunk impact is reserved for a substantial wet landing.
 
 A `body`, `limb` or `head` contact under strength 0.25 is a ragdoll rolling or sliding rather than landing, and gets a short
 knock, `ragdoll_bump` (seven takes), in place of a quiet body fall: many small knocks as it settles are what give a ragdoll
@@ -971,7 +976,7 @@ Other players hear the full combo from the shooter's muzzle (`Watcher` plays `de
 
 ## Sample packs
 
-Real recordings from free libraries. Sources, authors and licences for every file are in `docs/CREDITS.md`. One id holds all its variants, and pitch
+Recordings from free libraries and the owner’s own sounds. Sources, authors and licences for every file are in `docs/CREDITS.md`. One id holds all its variants, and pitch
 jitter sits on top. Each pack names a synthesized fallback, played if its files are missing or have not landed yet. Levels are matched
 to the synth gore at load.
 
@@ -983,6 +988,9 @@ to the synth gore at load.
 | `head_thud` | 4 | `body_thud` |
 | `wet_slap` | 5 | `gib_land` |
 | `organ_splat` | 5 | `gib_squelch` |
+| `gib_flop` | 4 | `gib_land` |
+| `gib_pat` | 3 | `gib_land` |
+| `gib_slosh` | 3 | `gib_squelch` |
 | `flesh_slosh` | 4 | `gib_squelch` |
 | `wet_squelch` | 4 | `gib_squelch` |
 | `bone_snap` | 4 | `bone_crack` |

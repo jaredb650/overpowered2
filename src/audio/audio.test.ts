@@ -771,6 +771,23 @@ describe('ragdoll audio', () => {
     expect(r.count('ragdoll_joint_crack')).toBe(0);
   });
 
+  it('lets a heavy wet flop through a shower of taps and keeps dry fragments dry', () => {
+    const r = rig();
+    const position = new Vector3(1, 0, 2);
+    const hit = (strength: number, wet = true) =>
+      r.ctx.events.emit('gore:impact', { position, kind: 'organ', strength, wet });
+    hit(0.8, false);
+    for (let i = 0; i < 10; i++) hit(0.15);
+    hit(0.85);
+    hit(0.95);
+    expect(r.plays.map(p => p.id)).toEqual(['ragdoll_bump', 'gib_pat', 'gib_flop']);
+    expect(r.plays[2]!.pitch).toBeLessThan(r.plays[1]!.pitch);
+    expect(r.plays[2]!.volume).toBeGreaterThan(r.plays[1]!.volume);
+    r.ctx.events.emit('gore:rustle', { position, kind: 'slosh', strength: 1, material: 'flesh' });
+    expect(r.count('gib_slosh')).toBe(1);
+    for (const id of ['gib_flop', 'gib_pat', 'gib_slosh']) expect(lookup(id)!.family).toBe('giblets');
+  });
+
   it('keeps a gib’s chunks from using up the landings of the bodies coming down after it', () => {
     const r = rig((_o, _dir, _max, _mask, out) => {
       out.surface = 'concrete';
@@ -843,7 +860,7 @@ describe('ragdoll audio', () => {
     r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 70), strength: 0.15, kind: 'body' });
     r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 70), strength: 0.6, kind: 'organ' });
     expect(r.count('ragdoll_bump')).toBe(0);
-    expect(r.count('gore_splat') + r.count('organ_splat') + r.count('blood_squish')).toBe(0);
+    expect(r.count('gib_flop') + r.count('gib_pat')).toBe(0);
     // The catalogue carries a landing that far: in range, and in a family of its own that gunfire and gore cannot thin.
     for (const id of ['body_fall_concrete', 'body_fall_metal', 'ragdoll_impact_hard', 'ragdoll_slam_heavy', 'ragdoll_bone_break', 'ragdoll_impact_dirt', 'limb_thud', 'head_thud']) {
       const def = lookup(id)!;

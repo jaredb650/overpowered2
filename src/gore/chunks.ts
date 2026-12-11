@@ -283,6 +283,9 @@ const KIT_BOX: Partial<Record<Exclude<ChunkKind, CutKind>, number>> = {
   cranium: 0.42, jaw: 0.3, brain: 0.3, eye: 0.17, ribsUL: 0.055, ribsLL: 0.055, ribsUR: 0.055, ribsLR: 0.055, sternum: 0.035, spine: 0.045,
 };
 const ORGAN_SET: ReadonlySet<ChunkKind> = new Set(ORGANS);
+const SOFT_PIECES: ReadonlySet<ChunkKind> = new Set([...ORGANS, 'meat', 'viscera', 'brain', 'eye']);
+const WET_CHUNK = { wet: true };
+const DRY_CHUNK = { wet: false };
 /** Kinds that trail a ribbon of blood as they fly (trail.ts). */
 const RIBBONED: Set<ChunkKind> = new Set(ORGANS);
 const LASTING: ReadonlySet<ChunkKind> = new Set([...ORGANS, ...RIB_KINDS]);
@@ -344,7 +347,7 @@ export class ChunkField {
   /** Every slot of every kind, kept for full lookup when needed. */
   private readonly all: Chunk[] = [];
   private ready = false;
-  private readonly impactDir = new THREE.Vector3();
+  private nextSlosh = 0;
   private kit: KitPiece[] = [];
   /** Where each ribcage fragment sits in the chest bone's frame, for a 1.85 m body. */
   private readonly ribAt = new Map<ChunkKind, THREE.Vector3>();
@@ -634,7 +637,16 @@ export class ChunkField {
       c.organIdx = this.aliveOrgans.length;
       this.aliveOrgans.push(c);
     }
+    if (c.organIdx >= 0 || kind === 'viscera') this.slosh(c, 1);
     this.live.push(c);
+  }
+
+  /** One slosh for a spill spread over several frames. Distant spills must not silence a nearby one. */
+  private slosh(c: Chunk, strength: number): void {
+    if (c.dry || this.ctx.time.elapsed < this.nextSlosh) return;
+    const listener = this.ctx.player?.position;
+    if (listener?.isVector3 && c.p.distanceToSquared(listener) > 18 * 18) return;
+    this.nextSlosh = this.impacts.rustle('slosh', strength, c.p, 'flesh', this.nextSlosh, 0.25);
   }
 
   /** Gives `c` a body where it is (`p`, `q`), at this speed and spin. */
@@ -880,10 +892,7 @@ export class ChunkField {
           c.trailAt = now + TrailTuning.strandEvery;
         }
       }
-      if (c.kind !== 'scrap') {
-        const scale = clamp(c.bulk / ImpactTuning.organFullSize, ImpactTuning.organFloor, 1);
-        c.nextThud = this.impacts.land('organ', lost, c.speed, c.p, c.nextThud, scale);
-      }
+      if (lost >= ImpactTuning.organ.soft) this.land(c, lost, c.speed);
       c.speed = speed;
       this.write(c, 1);
       if (speed < 0.25) c.still += dt;
@@ -899,6 +908,7 @@ export class ChunkField {
         c.p.addScaledVector(c.v, dt);
         if (c.p.y <= c.floorY) {
           c.p.y = c.floorY;
+          this.land(c, -c.v.y, c.v.length());
           c.restedAt = now;
           this.ghosts.splice(i, 1);
           if (c.kind !== 'scrap' && !c.dry) this.blood.stainBelow(c.p, 0.14 + c.bulk * 2.2, 'blood', 0.8);
@@ -919,6 +929,15 @@ export class ChunkField {
         else this.write(c, 1 - age / t.shrink);
       }
     }
+  }
+
+  /** Physics bodies and pieces past the body cap both land where the player sees them. */
+  private land(c: Chunk, lost: number, speed: number): void {
+    if (c.kind === 'scrap') return;
+    const wet = !c.dry && (SOFT_PIECES.has(c.kind) || this.cut.has(c.kind));
+    if (!wet && lost < ImpactTuning.organ.min) return;
+    const scale = clamp(c.bulk / ImpactTuning.organFullSize, ImpactTuning.organFloor, 1);
+    c.nextThud = this.impacts.land('organ', lost, speed, c.p, c.nextThud, scale, wet ? WET_CHUNK : DRY_CHUNK);
   }
 
   /** One step of an organ's squash: a damped spring about rest. */
@@ -973,6 +992,7 @@ export class ChunkField {
 
   /** Sets a piece moving again from where it lies, with a body of its own. */
   private kick(c: Chunk, vx: number, vy: number, vz: number): void {
+    if (SOFT_PIECES.has(c.kind)) this.slosh(c, 0.55);
     if (c.body) {
       _ang.x = vx;
       _ang.y = vy;
@@ -1117,6 +1137,7 @@ export class ChunkField {
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
     for (const c of this.all) if (c.alive) this.retire(c);
     this.ghosts.length = 0;
+    this.nextSlosh = 0;
     for (const kind of this.shadowKinds) {
       const mesh = this.meshes.get(kind);
       if (mesh) mesh.castShadow = false;

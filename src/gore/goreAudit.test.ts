@@ -256,6 +256,35 @@ describe('ChunkField audit fixes', () => {
     chunks.clear();
   });
 
+  it('groups a spill, then sounds the kick and soft landing of an organ', () => {
+    const player = { position: new THREE.Vector3(5, 0, 0), velocity: new THREE.Vector3() };
+    const ctx = makeCtx({
+      physics, player: player as unknown as Ctx['player'],
+      render: { scene, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'],
+    });
+    const impacts = new ImpactEvents(ctx);
+    const chunks = new ChunkField(ctx, new BloodField(ctx), impacts);
+    const sloshes: number[] = [];
+    const hits: number[] = [];
+    ctx.events.on('gore:rustle', e => { if (e.kind === 'slosh') sloshes.push(e.strength); });
+    ctx.events.on('gore:impact', e => { if (e.kind === 'organ' && e.wet) hits.push(e.strength); });
+    chunks.spawn('heart', 0, 0.32, 0, 0, 0, 0, 0.09);
+    chunks.spawn('lung', 2, 0.36, 0, 0, 0, 0, 0.12);
+    for (let i = 0; i < 30; i++) {
+      ctx.time.tick(1 / 60);
+      impacts.frame();
+      physics.step(ctx.time.dt);
+      chunks.update(ctx.time.dt);
+    }
+    expect(sloshes).toEqual([1]);
+    expect(hits.some(s => s > 0 && s < 0.25)).toBe(true);
+    player.position.x = 0.36;
+    player.velocity.x = -2;
+    chunks.update(ctx.time.dt);
+    expect(sloshes).toEqual([1, 0.55]);
+    chunks.clear();
+  });
+
   it('ghosts an airborne chunk at apex (near-zero velocity) so it falls to the floor instead of freezing mid-air', () => {
     const ctx = makeCtx({
       physics,
@@ -273,12 +302,15 @@ describe('ChunkField audit fixes', () => {
     const ghosts = (chunks as unknown as { ghosts: { p: THREE.Vector3 }[] }).ghosts;
     const apex = ghosts.find(g => Math.abs(g.p.x) < 0.5 && g.p.y > 4.0);
     expect(apex).toBeDefined();
+    const landings: number[] = [];
+    ctx.events.on('gore:impact', e => { if (e.kind === 'organ' && e.wet) landings.push(e.position.y); });
 
     for (let i = 0; i < 120; i++) {
       ctx.time.tick(1 / 60);
       chunks.update(ctx.time.dt);
     }
     expect(apex!.p.y).toBeLessThan(0.25);
+    expect(landings).toEqual([apex!.p.y]);
     chunks.clear();
   });
 });

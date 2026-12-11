@@ -142,6 +142,10 @@ mixed down to mono, level-matched, and encoded to 44.1 kHz MP3 at 160 kbps. Noth
 `blood_dribble_6.mp3`, `blood_spray_1.mp3`, `blood_spray_2.mp3`, `blood_spray_3.mp3`, `blood_spray_4.mp3`,
 `blood_spray_long.mp3`, `blood_spray_short.mp3`, `blood_splash_short.mp3`, `blood_squish_short.mp3`.
 
+`tools/audio/giblets.py` layers excerpts from those recordings with synthesized thumps and bubbles to make ten loose-piece
+sounds in `public/audio/sfx/gore` (mono, 44.1 kHz, 160 kbps). These are `gib_flop_1.mp3`, `gib_flop_2.mp3`, `gib_flop_3.mp3`,
+`gib_flop_4.mp3`, `gib_pat_1.mp3`, `gib_pat_2.mp3`, `gib_pat_3.mp3`, `gib_slosh_1.mp3`, `gib_slosh_2.mp3` and `gib_slosh_3.mp3`.
+
 ## Squad comms voices
 
 `public/audio/chatter/` holds the enemy soldiers' spoken lines: every row of `src/enemies/outpost/chatter/lines.json`, with its blanks

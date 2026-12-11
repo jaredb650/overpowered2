@@ -12,7 +12,7 @@ import type { BoneDef } from '../characters/rig';
 
 export type ImpactKind = 'body' | 'limb' | 'head' | 'organ';
 export type RagdollMaterial = 'flesh' | 'armored' | 'machine';
-export type RustleKind = 'rustle' | 'gear' | 'joint';
+export type RustleKind = 'rustle' | 'gear' | 'joint' | 'slosh';
 
 export interface ImpactMeta {
   /** Impulse direction (unit vector pointing away from the struck surface, i.e. along Δv). */
@@ -40,7 +40,7 @@ declare module '../core/contracts' {
       massScale?: number;
       surface?: SurfaceKind;
     };
-    /** Loose ragdoll cloth/gear/joint motion without a hard collision. Reused payload object. */
+    /** Loose cloth, gear, joint or organ motion without a hard collision. Reused payload object. */
     'gore:rustle': {
       position: THREE.Vector3;
       strength: number;
@@ -60,13 +60,13 @@ declare module '../core/contracts' {
  * can be reported without lag, loses about the same from any height.
  *
  * A contact down to `soft` is reported too, at the strength it has but no more than `SOFT_CAP`, with its own shorter
- * gap `softCooldown`: a body sliding or rolling slowly knocks. Organs have none, so chunks only land.
+ * gap `softCooldown`: a rolling body knocks and a bouncing organ makes a quieter pat.
  */
 export const ImpactTuning = {
   body: { min: 0.9, full: 12, cooldown: 0.25, soft: 0.3, softCooldown: 0.12 },
   limb: { min: 2.5, full: 11, cooldown: 0.16, soft: 0.8, softCooldown: 0.1 },
   head: { min: 2, full: 10, cooldown: 0.2, soft: 0.7, softCooldown: 0.12 },
-  organ: { min: 3.5, full: 12, cooldown: 0.14 },
+  organ: { min: 3.5, full: 12, cooldown: 0.14, soft: 1.2, softCooldown: 0.12 },
   /** A chunk this size or larger is at full strength. Smaller ones fall off to `organFloor`. */
   organFullSize: 0.1,
   organFloor: 0.35,
@@ -81,7 +81,7 @@ export const ImpactTuning = {
   rustlesPerFrame: 4,
 };
 
-/** A soft contact's strength at most, so audio hears it as a knock (`ragdoll_bump`), not a landing. */
+/** A soft contact's strength at most, so audio hears it as a knock or a wet pat. */
 const SOFT_CAP = 0.24;
 
 /** Which sound a part of a body makes. */
@@ -127,7 +127,7 @@ export class ImpactEvents {
     const now = this.ctx.time.elapsed;
     const soft = lost < t.min;
     const organ = kind === 'organ';
-    if (lost < ('soft' in t ? t.soft : t.min) || now < readyAt || (organ ? this.organsLeft : this.left) <= 0) return readyAt;
+    if (lost < t.soft || now < readyAt || (organ ? this.organsLeft : this.left) <= 0) return readyAt;
     if (organ) this.organsLeft--;
     else this.left--;
     const p = this.payload;
@@ -145,10 +145,10 @@ export class ImpactEvents {
     p.massScale = meta?.massScale;
     p.surface = meta?.surface;
     this.ctx.events.emit('gore:impact', p);
-    return now + (soft && 'softCooldown' in t ? t.softCooldown : t.cooldown);
+    return now + (soft ? t.softCooldown : t.cooldown);
   }
 
-  /** Reports loose cloth rustle, tactical gear rattle, or joint-limit crack from a moving or woken ragdoll. */
+  /** Reports loose cloth, gear, joint or organ motion. */
   rustle(
     kind: RustleKind, strength: number, at: THREE.Vector3, material: RagdollMaterial, readyAt: number, cooldown = 0.28,
   ): number {

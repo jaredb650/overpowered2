@@ -1117,6 +1117,9 @@ function pack(id: string, count: number, fallback: string, volume: number, over:
  */
 const BODY_HIT: Partial<MixProfile> = { family: undefined, familyMax: undefined, perFrame: 1 };
 
+// Loose pieces have their own voices, separate from bodies, weapon hits and the opening gore burst.
+const GIBLETS: Partial<MixProfile> = { family: 'giblets', familyMax: 5, priority: 4, near: 7, far: 55, pitchJitter: 0.13 };
+
 /** Volumes sit these against the synth gore around them: 0.42 is `body_thud`, 0.72 is `limb_sever`. */
 const packs: SoundDef[] = [
   // A ragdoll's landings (ragdollAudio.ts). A pack is matched to loudness 0.3, so 0.9 is 0.27 on the gun ladder (it was
@@ -1127,6 +1130,9 @@ const packs: SoundDef[] = [
   pack('head_thud', 4, 'body_thud', 0.8, { ...RAGDOLL_LAND, near: 8, far: 95 }),
   pack('wet_slap', 5, 'gib_land', 0.38),
   pack('organ_splat', 5, 'gib_squelch', 0.46),
+  pack('gib_flop', 4, 'gib_land', 0.62, GIBLETS),
+  pack('gib_pat', 3, 'gib_land', 0.39, { ...GIBLETS, maxVoices: 2 }),
+  pack('gib_slosh', 3, 'gib_squelch', 0.49, { ...GIBLETS, maxVoices: 2, perFrame: 1, far: 22 }),
   pack('flesh_slosh', 4, 'gib_squelch', 0.3, { maxVoices: 2 }),
   pack('wet_squelch', 4, 'gib_squelch', 0.34),
   pack('bone_snap', 4, 'bone_crack', 0.52, { priority: 5, family: 'gore', familyMax: 10, near: 6, far: 70 }),
