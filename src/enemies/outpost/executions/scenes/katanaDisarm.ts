@@ -53,7 +53,7 @@
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
-import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
   victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi, type SlicePlane, type V3,
@@ -445,8 +445,6 @@ export function cutTilt(f: DisarmFrame): number {
 
 const _pa = bladePose();
 const _pb = bladePose();
-const _qa = new THREE.Quaternion();
-const _qb = new THREE.Quaternion();
 
 /** How much of the throat cut's curve the blade is on at `t`: 0 to `END1`, 1 from `WIND2`, eased with no speed at either end. */
 export function coilMix(t: number): number {
@@ -465,13 +463,7 @@ export function disarmPose(out: BladePose, t: number, f: DisarmFrame): BladePose
   const w = coilMix(t);
   batPose(_pa, t, f);
   throatPose(_pb, t, f);
-  out.guard.lerpVectors(_pa.guard, _pb.guard, w);
-  guardFrame(_pa.dir, _pa.edge, _qa);
-  guardFrame(_pb.dir, _pb.edge, _qb);
-  _qa.slerp(_qb, w);
-  out.dir.set(0, 0, -1).applyQuaternion(_qa);
-  out.edge.set(0, -1, 0).applyQuaternion(_qa);
-  return out;
+  return carryBlade(out, _pa, _pb, w, 0.022, 0.026, 0.065);
 }
 
 const _axis = new THREE.Vector3();

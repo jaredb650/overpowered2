@@ -374,8 +374,10 @@ const katanaSpin: ExecScene = {
         api.toView(_bp.guard, _guardV);
         worldDirToView(api, _bp.dir, _dirV);
         worldDirToView(api, _bp.edge, _edgeV);
-        const u = outQuad(clamp((t - PROP_SHOW) / (COIL_END - PROP_SHOW)));
+        const u = inOut(clamp((t - PROP_SHOW) / (COIL_END - PROP_SHOW)));
         _curGuardV.lerpVectors(_drawGuardV, _guardV, u);
+        _curGuardV.x += 0.14 * u * (1 - u);
+        _curGuardV.z -= 0.12 * u * (1 - u);
         api.katana.pose(_curGuardV, _dirV, _edgeV, 'one', TURN_RIGHT);
         return;
       }

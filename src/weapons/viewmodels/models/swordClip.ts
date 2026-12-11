@@ -20,6 +20,7 @@ import { inOut, outCubic, outQuad, seg } from '../curves';
 import type { Anim } from '../def';
 import { bladeGlintRun, blockOverlay, COCK, guardClip, whiffClip } from './swordGuard';
 import { cutPose, cutReach, cutThrough, leverPose, thrustPose, type Cut, type Vec3 } from './swordCut';
+import { carryPose } from './swordMotion';
 import { setSteelSmearStyle, type SteelSmearStyle } from './swordSmear';
 
 /** Pose of the sword in view space: position (metres), then Euler X, Y, Z (radians). */
@@ -53,14 +54,23 @@ const PIVOT = [-0.4, 0] as const;
  * above level as it lands). Wound up by the right shoulder with the blade already over the target, edge down into him and
  * its back to the eye; the hands drive down to the left hip and the blade chops down after them.
  */
-const CUT1 = cutThrough({ side: 28, off: 0.244, aim: 1.25, pivot: PIVOT, hilt: [[0.56, 0.38], [0.68, -0.34], [0.66, -0.41]], blade: [69, 55, -30], whip: 1 });
+const CUT1 = cutThrough({ side: 28, off: 0.244, aim: 1.25, pivot: PIVOT, hilt: [[0.56, 0.38], [0.68, -0.34], [0.66, -0.41]], blade: [69, 55, -13], whip: 1 });
 /** Swing 2: rising, up and to the right from the left hip, the blade low and reaching out, edge up into the target. */
 const CUT2 = cutThrough({ side: 218, off: -0.22, aim: 1.3, pivot: PIVOT, hilt: [[0.66, 0.37], [0.66, -0.12], [0.64, -0.25]], blade: [76, 62, -50], whip: 1 });
 /**
  * Swing 3: the big flat cut, right to left. The plane is level from side to side and the blade lies in it the whole way,
  * seen a little from above; the hands cross the bottom third of the screen from edge to edge.
  */
-const CUT3 = cutThrough({ side: 0, off: 0.24, aim: 1.65, pivot: PIVOT, hilt: [[0.56, 0.4], [0.7, -0.35], [0.64, -0.46]], blade: [70, 56, -40], whip: 1 });
+function levelCut(end: number): Cut {
+  return cutThrough({
+    side: 0, off: 0.24, aim: 1.65, pivot: PIVOT,
+    hilt: [[0.56, 0.4], [0.7, -0.35], [0.64, -0.46]], blade: [70, 56, end], whip: 1,
+  });
+}
+// Brake while the point still reads beyond the gloves. The spin carries on
+// farther so its stand-up can turn about the edge.
+const CUT3 = levelCut(-14);
+const SPIN_CUT = levelCut(-40);
 /**
  * The flying slash: swing 3's plane and contact picture, laid back to the right and braked 14 degrees past contact so the
  * blade stops long across the screen while the crescent flies away.
@@ -78,6 +88,14 @@ const CLEAVE_CUT = cutThrough({
   side: 90, off: 0.54, aim: 1.2, pivot: [0, 0],
   // HIGH lowered four 2% steps from (84, 38) (0.07 m) to (84, 46) (0.022 m) so the left sleeve exits the bottom edge cleanly.
   hilt: [[0.56, 0.022], [0.6, -0.14], [0.6, -0.155]], blade: [97, -27, -28], whip: 1,
+});
+/**
+ * Shockwave ground slam: overhead vertical drive straight down into the floor ahead, planted hard on landing,
+ * trembling in the slab, then drawn back along the blade axis into guard.
+ */
+const GROUND_SLAM_CUT = cutThrough({
+  side: 90, off: 0.36, aim: 1.15, pivot: [0.06, -0.04],
+  hilt: [[0.50, 0.16], [0.60, -0.18], [0.58, -0.22]], blade: [108, -32, -38], whip: 1,
 });
 /** Heavy right-to-left cleave: level plane a hand's width under the eye, bigger brother of CUT3. */
 const HEAVY_RIGHT = cutThrough({
@@ -146,7 +164,7 @@ const HEAVY_DIR = {
 /** A cut through time. Times are shares of the move at its own hit time; `a.impact` moves the hit and the rest with it. */
 interface Swing {
   readonly cut: Cut;
-  /** The sword has reached the wind-up; the wind-up ends and the strike starts; the blow lands. */
+  /** The sword has reached the wind-up, the strike starts, the blow lands. A light has no pause between cock and load. */
   readonly cock: number;
   readonly load: number;
   readonly hit: number;
@@ -165,12 +183,8 @@ interface Swing {
   readonly next: ArrayLike<number> | null;
   /** Optional midpoint pose for `set -> 1` recovery so extreme follow-throughs return cleanly across the front. */
   readonly returnMid: ArrayLike<number> | null;
-  /** True when the set carries the sword back to `REST` instead of to a next cut. */
-  readonly rest: boolean;
   /** True for a move that drops its wind-up when `a.impact` is 0. */
   readonly skip: boolean;
-  /** True when the wind-up reaches `cut.from` at `cock` and creeps `creep` further back past `cut.from` to `load`. */
-  readonly creepBack: boolean;
   /** The follow-through's braking curve, worked out so the blade's speed has no jolt at contact. */
   brake?: number;
 }
@@ -199,7 +213,6 @@ function swing(
     ease?: number;
     creep?: number;
     over?: number;
-    creepBack?: boolean;
     whipLetGo?: number;
     returnMid?: ArrayLike<number> | null;
   } = {},
@@ -208,58 +221,61 @@ function swing(
   return {
     cut, cock: t.cock / ms, load: t.load / ms, hit: t.hit / ms, stop: t.stop / ms, settle: t.settle / ms, set: t.set / ms,
     creep, over: o.over ?? 2 * DEG, ease: o.ease ?? 2, whipLetGo: o.whipLetGo ?? LET_GO,
-    skip: o.skip ?? true, creepBack: o.creepBack ?? false,
-    rest: o.rest ?? false,
+    skip: o.skip ?? true,
     next: o.rest ? REST : o.next ? poseAt(o.next, o.next.from + creep) : null,
     returnMid: o.returnMid ?? null,
   };
 }
 
 const SWINGS = {
-  // 250 ms, the blow at 70.
-  light1: swing(CUT1, 250, { cock: 10, load: 32, hit: 70, stop: 112, settle: 140, set: 196 }, { next: CUT2 }),
+  // A light uses the whole load to arrive from the previous pose. If the last swing ran to
+  // completion it has already done most of the travel, leaving only a few degrees of preload.
+  // Start changing sides near the combo window, before the next tap can interrupt the recovery.
+  light1: swing(CUT1, 250, { cock: 32, load: 32, hit: 70, stop: 112, settle: 143, set: 158 }, { next: CUT2 }),
   // 300 ms, the blow at 70.
-  light2: swing(CUT2, 300, { cock: 10, load: 32, hit: 70, stop: 116, settle: 146, set: 236 }, { next: CUT3 }),
+  light2: swing(CUT2, 300, { cock: 32, load: 32, hit: 70, stop: 116, settle: 151, set: 181 }, { next: CUT3 }),
   // 350 ms, the blow at 100. The set is the long one: up and over the head to the right shoulder, so held fire loops.
-  light3: swing(CUT3, 350, { cock: 28, load: 52, hit: 100, stop: 152, settle: 186, set: 262 }, { next: CUT1 }),
+  light3: swing(CUT3, 350, { cock: 52, load: 52, hit: 100, stop: 152, settle: 191, set: 211 }, { next: CUT1 }),
   // The flying slash: laid back to the right, held glowing, stopping under the crosshair (420 ms, the blow at 168).
-  wave: swing(WAVE_CUT, 420, { cock: 40, load: 120, hit: 168, stop: 200, settle: 230, set: 420 }, { skip: false, creep: 2 * DEG, over: 1 * DEG, creepBack: true }),
+  wave: swing(WAVE_CUT, 420, { cock: 40, load: 120, hit: 168, stop: 200, settle: 230, set: 420 }, { skip: false, creep: 1.45 * DEG, over: 1 * DEG }),
   // The cleave (500 ms, the blade in the floor at 180): no follow-through to speak of, it stops in the floor.
-  cleave: swing(CLEAVE_CUT, 500, { cock: 80, load: 128, hit: 180, stop: 190, settle: 205, set: 500 }, { skip: false, ease: 2.4, creep: 2 * DEG, over: 0.5 * DEG, creepBack: true }),
+  cleave: swing(CLEAVE_CUT, 500, { cock: 80, load: 128, hit: 180, stop: 190, settle: 205, set: 500 }, { skip: false, ease: 2.4, creep: 2 * DEG, over: 0.5 * DEG }),
+  // Shockwave ground slam (560 ms, blade slams into floor at 82 ms, trembles embedded, pulls cleanly out into guard).
+  groundSlam: swing(GROUND_SLAM_CUT, 560, { cock: 22, load: 34, hit: 82, stop: 102, settle: 132, set: 465 }, { skip: false, rest: true, ease: 2.6, creep: 1 * DEG, over: 0.6 * DEG }),
   // Directional heavy cuts (Section 4.3).
-  heavyRight: swing(HEAVY_RIGHT, 560, { cock: 55, load: 70, hit: 150, stop: 215, settle: 255, set: 340 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG, creepBack: true }),
-  heavyLeft: swing(HEAVY_LEFT, 560, { cock: 55, load: 70, hit: 150, stop: 215, settle: 255, set: 340 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG, creepBack: true }),
-  heavyUp: swing(HEAVY_UP, 520, { cock: 45, load: 60, hit: 135, stop: 195, settle: 230, set: 300 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG, creepBack: true }),
-  heavyOverhead: swing(HEAVY_OVERHEAD, 600, { cock: 65, load: 80, hit: 160, stop: 182, settle: 205, set: 330 }, { skip: false, rest: true, ease: 2.0, creep: 1 * DEG, over: 1 * DEG, creepBack: true }),
+  heavyRight: swing(HEAVY_RIGHT, 560, { cock: 55, load: 70, hit: 150, stop: 215, settle: 255, set: 340 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG }),
+  heavyLeft: swing(HEAVY_LEFT, 560, { cock: 55, load: 70, hit: 150, stop: 215, settle: 255, set: 340 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG }),
+  heavyUp: swing(HEAVY_UP, 520, { cock: 45, load: 60, hit: 135, stop: 195, settle: 230, set: 300 }, { skip: false, rest: true, ease: 2.2, creep: 1 * DEG, over: 3 * DEG }),
+  heavyOverhead: swing(HEAVY_OVERHEAD, 600, { cock: 65, load: 80, hit: 160, stop: 182, settle: 205, set: 330 }, { skip: false, rest: true, ease: 2.0, creep: 1 * DEG, over: 1 * DEG }),
 } as const;
 
 const CHARGED_SWINGS = {
   heavyRight: swing(
     HEAVY_RIGHT_CHARGED, 560,
     { cock: 60, load: 78, hit: 150, stop: 235, settle: 270, set: 325 },
-    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 8 * DEG, creepBack: true, whipLetGo: 2.4, returnMid: poseAt(HEAVY_RIGHT, HEAVY_RIGHT.to) },
+    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 8 * DEG, whipLetGo: 2.4, returnMid: poseAt(HEAVY_RIGHT, HEAVY_RIGHT.to) },
   ),
   heavyLeft: swing(
     HEAVY_LEFT_CHARGED, 560,
     { cock: 60, load: 78, hit: 150, stop: 235, settle: 270, set: 325 },
-    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 8 * DEG, creepBack: true, whipLetGo: 2.4, returnMid: poseAt(HEAVY_LEFT, HEAVY_LEFT.to) },
+    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 8 * DEG, whipLetGo: 2.4, returnMid: poseAt(HEAVY_LEFT, HEAVY_LEFT.to) },
   ),
   heavyUp: swing(
     HEAVY_UP_CHARGED, 520,
     { cock: 50, load: 66, hit: 135, stop: 220, settle: 260, set: 340 },
-    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 7 * DEG, creepBack: true, whipLetGo: 2.4, returnMid: poseAt(HEAVY_UP, HEAVY_UP.to) },
+    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 7 * DEG, whipLetGo: 2.4, returnMid: poseAt(HEAVY_UP, HEAVY_UP.to) },
   ),
   heavyOverhead: swing(
     HEAVY_OVERHEAD_CHARGED, 600,
     { cock: 72, load: 90, hit: 160, stop: 222, settle: 260, set: 335 },
-    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 5 * DEG, creepBack: true, whipLetGo: 2.4, returnMid: poseAt(HEAVY_OVERHEAD, HEAVY_OVERHEAD.to) },
+    { skip: false, rest: true, ease: 2.9, creep: 2 * DEG, over: 5 * DEG, whipLetGo: 2.4, returnMid: poseAt(HEAVY_OVERHEAD, HEAVY_OVERHEAD.to) },
   ),
 } as const;
 
 /** The lever's angle `t` (nominal share, at or past `load`) into a swing. */
 function swingAngle(sw: Swing, t: number): number {
   const cut = sw.cut;
-  const start = sw.creepBack ? cut.from - sw.creep : cut.from;
+  const start = sw.cock < sw.load ? cut.from - sw.creep : cut.from;
   if (t < sw.hit) return start * (1 - ((t - sw.load) / (sw.hit - sw.load)) ** sw.ease);
   const far = cut.to + sw.over;
   if (t < sw.stop) {
@@ -285,8 +301,17 @@ function whip(u: number, letGo = LET_GO): number {
 function swingPose(out: Float64Array, sw: Swing, t: number): void {
   const cut = sw.cut;
   const angle = swingAngle(sw, t);
-  if (t <= sw.hit) cutPose(out, cut, angle);
-  else leverPose(out, cut, angle, cutReach(cut, angle), cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(clamp((t - sw.hit) / (sw.stop - sw.hit)), sw.whipLetGo));
+  if (t <= sw.hit) {
+    cutPose(out, cut, angle);
+    return;
+  }
+  // Finish drawing the elbows in at the brake, not partway through it when the lever crosses
+  // cut.to. The wrists run on a little after the hands and release the tension through the hold.
+  const u = seg(t, sw.hit, sw.stop);
+  const reach = t >= sw.stop ? cut.reach[2] : cutReach(cut, cut.to * angle / (cut.to + sw.over));
+  const wrist = cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(u, sw.whipLetGo);
+  const give = sw.next ? sw.over * 0.65 * inOut(seg(t, sw.hit, sw.settle)) * (1 - inOut(seg(t, sw.settle, sw.set))) : 0;
+  leverPose(out, cut, angle, reach, wrist + give);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,7 +344,7 @@ const SPIN_RAISED: Pose = [-0.185, -0.219, -0.58, 1.328, 0.307, -2.208];
 const SPIN_END = (() => {
   const out = new Float64Array(6);
   const a = 7 * DEG;
-  leverPose(out, CUT3, a, cutReach(CUT3, Math.min(a, CUT3.to)), CUT3.wrist[2]);
+  leverPose(out, SPIN_CUT, a, cutReach(SPIN_CUT, Math.min(a, SPIN_CUT.to)), SPIN_CUT.wrist[2]);
   return out;
 })();
 /** 3 degrees past RAISED about the exact stand-up axis from SPIN_END to SPIN_RAISED, for the 380 to 420 ms settle. */
@@ -361,14 +386,14 @@ function spinPose(out: Float64Array, ms: number): void {
   if (ms >= SPIN_STAND) {
     const u = (ms - SPIN_STAND) / (SPIN_SETTLE - SPIN_STAND);
     const k = u < 0.5 ? inOut(u * 2) : inOut((1 - u) * 2);
-    slerpPose(out, SPIN_RAISED, SPIN_RAISED_OVER, k);
+    carryPose(out, SPIN_RAISED, SPIN_RAISED_OVER, k);
     return;
   }
   if (ms > SPIN_LAST_STOP) {
-    slerpPose(out, SPIN_END, SPIN_RAISED, outCubic((ms - SPIN_LAST_STOP) / (SPIN_STAND - SPIN_LAST_STOP)));
+    carryPose(out, SPIN_END, SPIN_RAISED, inOut((ms - SPIN_LAST_STOP) / (SPIN_STAND - SPIN_LAST_STOP)), -0.036, 0.04, 0.11);
     return;
   }
-  const cut = CUT3;
+  const cut = SPIN_CUT;
   const angle = spinAngle(ms);
   const deg = angle / DEG;
   // Up to the first blow: the cut itself.
@@ -383,8 +408,11 @@ function spinPose(out: Float64Array, ms: number): void {
     const rem = deg % 360;
     const remRad = rem * DEG;
     const k = inOut(seg(rem, SPIN_BACK[0], SPIN_BACK[1]));
-    const reach = rem < 180 ? cutReach(cut, Math.min(remRad, cut.to)) : cutReach(cut, Math.max(remRad - turn, cut.from));
-    leverPose(out, cut, remRad, reach + (cut.reach[0] - reach) * Math.sin(k * Math.PI) * 0.5, cut.wrist[1]);
+    // The two sides of the arc have different radii. Blend all the way to the
+    // incoming radius behind the camera, so the elbows never jump at 180 degrees.
+    const reach = cutReach(cut, Math.min(remRad, cut.to));
+    const coming = cutReach(cut, Math.max(remRad - turn, cut.from));
+    leverPose(out, cut, remRad, reach + (coming - reach) * k, cut.wrist[1]);
     return;
   }
   // The last blow has landed: the blade is let go and whips through as the turn stops.
@@ -693,7 +721,7 @@ export const KATANA_POSES = {
   stab1: thrustPoses(T1),
   stab2: thrustPoses(T2),
   stab3: thrustPoses(T3),
-  spin: { ...cutPoses(CUT3), raised: SPIN_RAISED },
+  spin: { ...cutPoses(SPIN_CUT), raised: SPIN_RAISED },
   wave: cutPoses(WAVE_CUT),
   cleave: cutPoses(CLEAVE_CUT),
   heavyUp: cutPoses(HEAVY_UP),
@@ -710,7 +738,7 @@ export const KATANA_POSES = {
 
 /** The cuts' arcs and their times (shares of each move), for the proof scripts and the tests that measure them. */
 export const KATANA_CUTS = {
-  light1: CUT1, light2: CUT2, light3: CUT3, wave: WAVE_CUT, cleave: CLEAVE_CUT,
+  light1: CUT1, light2: CUT2, light3: CUT3, wave: WAVE_CUT, cleave: CLEAVE_CUT, groundSlam: GROUND_SLAM_CUT,
   heavyUp: HEAVY_UP, heavyOverhead: HEAVY_OVERHEAD, heavyLeft: HEAVY_LEFT, heavyRight: HEAVY_RIGHT,
 } as const;
 export const KATANA_BEATS: Readonly<Record<keyof typeof SWINGS, Pick<Swing, 'cock' | 'load' | 'hit' | 'stop' | 'settle' | 'set'>>> = SWINGS;
@@ -760,8 +788,16 @@ const _qB = new THREE.Quaternion();
 const _qC = new THREE.Quaternion();
 const _qD = new THREE.Quaternion();
 const _eA = new THREE.Euler(0, 0, 0, 'XYZ');
-const _eB = new THREE.Euler(0, 0, 0, 'XYZ');
 const _vA = new THREE.Vector3();
+const SLAM_PULL = 0.14;
+
+function pullBack(pose: Float64Array, metres: number): void {
+  _eA.set(pose[3]!, pose[4]!, pose[5]!);
+  _vA.set(0, 0, 1).applyEuler(_eA);
+  pose[0] += _vA.x * metres;
+  pose[1] += _vA.y * metres;
+  pose[2] += _vA.z * metres;
+}
 
 function set(out: Float64Array, a: ArrayLike<number>): void {
   for (let i = 0; i < 6; i++) out[i] = a[i]!;
@@ -770,22 +806,6 @@ function set(out: Float64Array, a: ArrayLike<number>): void {
 function differsFromRest(p: ArrayLike<number>): boolean {
   for (let i = 0; i < 6; i++) if (Math.abs(p[i]! - REST[i]!) > 1e-6) return true;
   return false;
-}
-
-/** Linear position lerp + shortest-arc quaternion slerp, written back as XYZ Euler into `out`. */
-function slerpPose(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
-  out[0] = a[0]! + (b[0]! - a[0]!) * t;
-  out[1] = a[1]! + (b[1]! - a[1]!) * t;
-  out[2] = a[2]! + (b[2]! - a[2]!) * t;
-  _eA.set(a[3]!, a[4]!, a[5]!, 'XYZ');
-  _eB.set(b[3]!, b[4]!, b[5]!, 'XYZ');
-  _qA.setFromEuler(_eA);
-  _qB.setFromEuler(_eB);
-  _qA.slerp(_qB, t);
-  _eA.setFromQuaternion(_qA, 'XYZ');
-  out[3] = _eA.x;
-  out[4] = _eA.y;
-  out[5] = _eA.z;
 }
 
 /**
@@ -806,8 +826,12 @@ function slerpPoseVia(out: Float64Array, a: ArrayLike<number>, mid: ArrayLike<nu
   _qB.setFromEuler(_eA);
   _eA.set(b[3]!, b[4]!, b[5]!, 'XYZ');
   _qC.setFromEuler(_eA);
-  _qD.copy(_qB).slerp(_qC, t);
-  _qA.slerp(_qB, t).slerp(_qD, t);
+  // Lead with the elbows on the way back from a deep cut.
+  out[1] -= 0.07 * w1;
+  out[2] -= 0.09 * w1;
+  const turn = t - 0.16 * w1;
+  _qD.copy(_qB).slerp(_qC, turn);
+  _qA.slerp(_qB, turn).slerp(_qD, turn);
   _eA.setFromQuaternion(_qA, 'XYZ');
   out[3] = _eA.x;
   out[4] = _eA.y;
@@ -838,7 +862,7 @@ function sampleSwing(
   p: number,
   impact: number,
   startAngle?: number,
-  easeInOut = false,
+  fromOwnLoad = false,
 ): number {
   const cut = sw.cut;
   const c = clamp(p);
@@ -848,7 +872,7 @@ function sampleSwing(
     if (t < sw.hit) {
       // No wind-up to start from: the sword is carried onto the arc as the strike runs.
       cutPose(tmp, cut, swingAngle(sw, t));
-      slerpPose(out, start, tmp, outQuad((t - sw.load) / (sw.hit - sw.load)));
+      carryPose(out, start, tmp, outQuad((t - sw.load) / (sw.hit - sw.load)));
       return t;
     }
   } else {
@@ -857,15 +881,17 @@ function sampleSwing(
       if (startAngle !== undefined) {
         cutPose(out, cut, startAngle + (cut.from - startAngle) * inOut(t / sw.cock));
       } else {
-        cutPose(tmp, cut, sw.creepBack ? cut.from : cut.from + sw.creep);
-        slerpPose(out, start, tmp, easeInOut ? inOut(t / sw.cock) : outCubic(t / sw.cock));
+        cutPose(tmp, cut, cut.from);
+        const u = inOut(t / sw.cock);
+        if (fromOwnLoad) carryPose(out, start, tmp, u);
+        else carryPose(out, start, tmp, u, cut === CUT2 ? -0.026 : 0.026, 0.035, 0.10);
       }
       return t;
     }
     if (t < sw.load) {
       // The moment before: the last of the wind-up, drawn back a few degrees more, all but still.
       const u = (t - sw.cock) / (sw.load - sw.cock);
-      cutPose(out, cut, sw.creepBack ? cut.from - sw.creep * u : cut.from + sw.creep * (1 - inOut(u)));
+      cutPose(out, cut, cut.from - sw.creep * inOut(u));
       return t;
     }
   }
@@ -874,9 +900,13 @@ function sampleSwing(
     return t;
   }
   cutPose(tmp, cut, cut.to);
+  if (cut === GROUND_SLAM_CUT) pullBack(tmp, SLAM_PULL);
   const k = inOut((t - sw.set) / (1 - sw.set));
   if (sw.returnMid) slerpPoseVia(out, tmp, sw.returnMid, sw.next, k);
-  else slerpPose(out, tmp, sw.next, k);
+  else if (cut === CUT1) carryPose(out, tmp, sw.next, k, -0.018, 0.055, 0.09);
+  else if (cut === CUT2) carryPose(out, tmp, sw.next, k, 0.022, 0.038, 0.11);
+  else if (cut === CUT3) carryPose(out, tmp, sw.next, k, 0.052, 0.064, 0.13);
+  else carryPose(out, tmp, sw.next, k, -0.038, 0.048, 0.10);
   return t;
 }
 
@@ -900,7 +930,10 @@ function bite(a: Anim, hit: number): number {
   const frame = a.dt / a.swingSeconds;
   if (a.contact < 0) {
     _bite.since = -1;
-    return frame * (1 - clamp(((a.swingP - frame - at) * a.swingSeconds) / 0.05));
+    // Let anticipation start on the input frame. The short lead fades out before
+    // impact so the contact frame still lands exactly on the authored silhouette.
+    const lead = 0.48 * (1 - inOut(clamp(a.swingP / at)));
+    return frame * (1 - lead) * (1 - inOut(clamp(((a.swingP - frame - at) * a.swingSeconds) / 0.05)));
   }
   if (_bite.since < 0) {
     _bite.since = a.contact;
@@ -924,6 +957,7 @@ export function resetClip(): void {
   set(from, REST);
   _hold.move = null;
   _hold.p = 0;
+  _bite.since = -1;
   _stab.peak = 0;
   _load.dir = null;
   _load.onArc = false;
@@ -942,6 +976,7 @@ export function clip(a: Anim): void {
   // A new move starts from wherever the blade is, so a chain flows instead of popping back to guard.
   const loadSwitched = move === 'load' && a.load !== _load.dir;
   if (move !== _hold.move || a.swingP < _hold.p || loadSwitched) {
+    if (_hold.move === 'groundSlam' && move !== 'groundSlam') a.sink = 0;
     if (_hold.move === 'load' && move !== 'load') {
       _fromLoad.dir = _load.dir;
       _fromLoad.angle = _load.angle;
@@ -955,6 +990,7 @@ export function clip(a: Anim): void {
     }
     from.set(cur);
     _hold.move = move;
+    _bite.since = -1;
     _stab.peak = 0;
     _heavyReleaseGlint = 0;
     if (move === 'load') {
@@ -967,7 +1003,8 @@ export function clip(a: Anim): void {
       _load.glintStage = 0;
     } else {
       _load.dir = null;
-      if (move === null) _restSince = _fromLoad.dir !== null ? 0 : 1;
+      // A kick or other interruption can end a move well before its normal recovery.
+      if (move === null) _restSince = 0;
     }
   }
   _hold.p = a.swingP;
@@ -979,14 +1016,14 @@ export function clip(a: Anim): void {
   let smearStyle: SteelSmearStyle = 'light';
 
   if (
-    move === 'light1' || move === 'light2' || move === 'light3' || move === 'wave' || move === 'cleave'
+    move === 'light1' || move === 'light2' || move === 'light3' || move === 'wave' || move === 'cleave' || move === 'groundSlam'
     || move === 'heavyUp' || move === 'heavyOverhead' || move === 'heavyLeft' || move === 'heavyRight'
   ) {
     const isHeavy = move === 'heavyUp' || move === 'heavyOverhead' || move === 'heavyLeft' || move === 'heavyRight';
     const isLight = move === 'light1' || move === 'light2' || move === 'light3';
     const charged = isHeavy && a.heavyCharge >= HEAVY_CHARGED_THRESHOLD;
     const sw = isHeavy && charged ? CHARGED_SWINGS[move] : SWINGS[move];
-    smearStyle = isHeavy ? (charged ? 'heavyCharged' : 'heavy') : isLight ? 'light' : 'special';
+    smearStyle = move === 'groundSlam' ? 'heavy' : isHeavy ? (charged ? 'heavyCharged' : 'heavy') : isLight ? 'light' : 'special';
     const fromOwnLoad = isHeavy && _fromLoad.dir === HEAVY_DIR[move];
     // Load rides on the uncharged cut's arc; for a charged swing we slerp in-plane from `from` to the deeper charged coil.
     const startAngle = fromOwnLoad && _fromLoad.onArc && !charged ? _fromLoad.angle : undefined;
@@ -994,7 +1031,7 @@ export function clip(a: Anim): void {
     clipTime.t = t;
     // The steel smear: from the strike's start to the far end of the follow-through.
     if (p <= 1 && t >= sw.load && t <= sw.stop) {
-      smear = isHeavy ? (charged ? 1.0 : 0.72) : isLight ? 0.55 : 0.62;
+      smear = move === 'groundSlam' ? 0.85 : isHeavy ? (charged ? 1.0 : 0.72) : isLight ? 0.55 : 0.62;
     }
     if (isLight) {
       if (p <= 1 && t >= sw.load && t <= sw.stop) heat = 0.10;
@@ -1020,15 +1057,15 @@ export function clip(a: Anim): void {
         // Section 4.3: stop shudder dying out cleanly before the dead-still hold prior to `sw.set`.
         const since = (t - sw.stop) * a.swingSeconds;
         const shudder = Math.exp(-since * 18) * (1 - seg(t, shudderFade, shudderEnd)) * (charged ? 0.022 : 0.014);
-        cur[1] = cur[1]! + Math.sin(since * 145) * shudder;
-        cur[3] = cur[3]! + Math.sin(since * 125) * shudder * 1.4;
+        cur[1] -= Math.sin(since * 82) * shudder;
+        cur[3] = cur[3]! + Math.sin(since * 69) * shudder * 1.4;
       }
     } else if (move === 'wave') {
       if (t > sw.stop && t < 280 / 420 && back <= 0) {
         const since = (t - sw.stop) * a.swingSeconds;
         const shudder = Math.exp(-since * 38) * (1 - seg(t, 250 / 420, 280 / 420)) * 0.01;
-        cur[1] = cur[1]! + Math.sin(since * 145) * shudder;
-        cur[3] = cur[3]! + Math.sin(since * 125) * shudder * 1.4;
+        cur[1] = cur[1]! + Math.sin(since * 82) * shudder;
+        cur[3] = cur[3]! + Math.sin(since * 69) * shudder * 1.4;
       }
       heat = t < sw.load ? t / sw.load : t < sw.hit ? 1 : t < 250 / 420 ? 1 - 0.8 * seg(t, sw.hit, 250 / 420) : 0.2 * (1 - seg(t, 250 / 420, 1));
     } else if (move === 'cleave') {
@@ -1036,21 +1073,36 @@ export function clip(a: Anim): void {
       if (t > sw.stop && t < 0.7 && back <= 0) {
         const since = (t - sw.stop) * a.swingSeconds;
         const shudder = Math.exp(-since * 18) * (1 - seg(t, 0.56, 0.64)) * 0.014;
-        cur[1] = cur[1]! + Math.sin(since * 145) * shudder;
-        cur[3] = cur[3]! + Math.sin(since * 125) * shudder * 1.4;
+        cur[1] = cur[1]! + Math.sin(since * 82) * shudder;
+        cur[3] = cur[3]! + Math.sin(since * 69) * shudder * 1.4;
       }
       if (t > 0.8) {
-        // Pull-out: drawn straight back 0.12 m along the blade's own line at a steady rate, with no turn.
-        const pull = 0.12 * seg(t, 0.8, 1);
-        _eA.set(cur[3]!, cur[4]!, cur[5]!, 'XYZ');
-        _vA.set(0, 0, -1).applyEuler(_eA);
-        cur[0] = cur[0]! - _vA.x * pull;
-        cur[1] = cur[1]! - _vA.y * pull;
-        cur[2] = cur[2]! - _vA.z * pull;
+        pullBack(cur, 0.12 * inOut(seg(t, 0.8, 1)));
       }
       heat = seg(t, 0.05, sw.hit);
+    } else if (move === 'groundSlam') {
+      // Shockwave floor plunge: sharp impact shudder, tip sunk into concrete, then crisp axial pull-out back to guard.
+      if (t > sw.stop && t < 0.70 && back <= 0) {
+        const since = (t - sw.stop) * a.swingSeconds;
+        const shudder = Math.exp(-since * 16) * (1 - seg(t, 0.56, 0.68)) * 0.018;
+        cur[1] = cur[1]! + Math.sin(since * 82) * shudder;
+        cur[3] = cur[3]! + Math.sin(since * 69) * shudder * 1.5;
+      }
+      if (back > 0 || t >= sw.set) {
+        a.sink = 0;
+      } else if (t >= sw.hit) {
+        const inShare = seg(t, sw.hit, sw.stop);
+        const outShare = 1 - inOut(seg(t, 0.68, sw.set));
+        a.sink = 0.16 * inShare * outShare;
+      } else {
+        a.sink = 0;
+      }
+      if (t > 0.68 && t < sw.set) {
+        pullBack(cur, SLAM_PULL * inOut(seg(t, 0.68, sw.set)));
+      }
+      heat = t < sw.hit ? seg(t, 0.02, sw.hit) : 0.75 * (1 - seg(t, sw.hit, 0.66));
     }
-    if (back > 0) slerpPose(cur, cur, REST, inOut(back));
+    if (back > 0) carryPose(cur, cur, REST, inOut(back), -0.035, 0.04, 0.10);
   } else if (move === 'load' && a.load) {
     const T = p * a.swingSeconds;
     const dir = a.load;
@@ -1062,10 +1114,10 @@ export function clip(a: Anim): void {
         _load.tremorX = 0;
         _load.tremorY = 0;
         stabPose(tmp, TH, 0, 0, 0);
-        slerpPose(cur, from, tmp, outCubic(clamp(T / 0.16)));
+        carryPose(cur, from, tmp, inOut(T / 0.16), -0.03, 0.028, 0.09);
       } else {
         _load.onArc = true;
-        const creepU = outQuad(clamp((T - 0.16) / (0.9 - 0.16)));
+        const creepU = inOut(seg(T, 0.16, 0.9));
         const s = -LOAD.thrust.creep * creepU;
         _load.thrustS = s;
         const tremW = clamp((T - 0.5) / (1.1 - 0.5));
@@ -1086,10 +1138,10 @@ export function clip(a: Anim): void {
         _load.onArc = false;
         _load.angle = entryAngle;
         cutPose(tmp, cut, entryAngle);
-        slerpPose(cur, from, tmp, outCubic(clamp(T / 0.16)));
+        carryPose(cur, from, tmp, inOut(T / 0.16), dir === 'up' ? -0.034 : 0.026, 0.04, 0.09);
       } else {
         _load.onArc = true;
-        const creepU = outQuad(clamp((T - 0.16) / (0.9 - 0.16)));
+        const creepU = inOut(seg(T, 0.16, 0.9));
         const tremW = clamp((T - 0.5) / (1.1 - 0.5));
         const trem = tremW * (0.25 * DEG * Math.sin(2 * Math.PI * 9 * T) + 0.12 * DEG * Math.sin(2 * Math.PI * 14.3 * T));
         const angle = cut.from * (spec.share + spec.creep * creepU) + trem;
@@ -1134,15 +1186,15 @@ export function clip(a: Anim): void {
         thrustPose(cur, hx + tx, hy + ty, hz, hx + L[0] * 0.98, hy + L[1] * 0.98, hz + L[2] * 0.98);
       } else {
         stabPose(tmp, S, -S.back, 0, 0);
-        slerpPose(cur, from, tmp, isHeavy && _fromLoad.dir === 'thrust' ? inOut(t / S.cock) : outCubic(t / S.cock));
+        carryPose(cur, from, tmp, inOut(t / S.cock), -0.022, 0, 0.075);
       }
     } else {
       const along = stabAlong(S, t, a.sink);
       const wrench = S.wrench && _stab.peak > 0 ? inOut(seg(t, S.wrench[0], S.wrench[1])) * clamp(a.sink / Math.max(_stab.peak, 0.3)) : 0;
       stabPose(cur, S, along, a.sink, wrench);
-      if (skip && t < S.hit) slerpPose(cur, from, cur, outQuad((t - S.load) / (S.hit - S.load)));
+      if (skip && t < S.hit) carryPose(cur, from, cur, outQuad((t - S.load) / (S.hit - S.load)));
       if (S.next !== null && t > S.out) {
-        slerpPose(cur, cur, THRUST_NEXT[S.next], inOut((t - S.out) / (1 - S.out)));
+        carryPose(cur, cur, THRUST_NEXT[S.next], inOut((t - S.out) / (1 - S.out)), -0.048, -0.028, 0.08);
       }
     }
     // A crisp streak down the thrust, once the blade is on its line.
@@ -1167,11 +1219,11 @@ export function clip(a: Anim): void {
     // Stopped: a shudder that dies away, in a body or in the air.
     if (t >= S.in && t < S.hold && back <= 0) {
       const since = (t - S.in) * a.swingSeconds;
-      const amp = Math.exp(-since * 28) * S.shudder;
-      cur[0] = cur[0]! + Math.sin(since * 165) * amp;
-      cur[1] = cur[1]! + Math.cos(since * 138) * amp * 0.8;
+      const amp = Math.exp(-since * 24) * S.shudder * (1 - inOut(seg(t, S.in, S.hold)));
+      cur[0] += Math.sin(since * 77) * amp;
+      cur[1] -= Math.sin(since * 60) * amp * 0.8;
     }
-    if (back > 0) slerpPose(cur, cur, REST, inOut(back));
+    if (back > 0) carryPose(cur, cur, REST, inOut(back), -0.035, 0.04, 0.10);
   } else if (move === 'flurry') {
     smearStyle = 'special';
     // Six alternating stabs: stab 1 from wherever the sword is; stabs 2..6 thrust 30 ms, stick 14 ms, cross to next back.
@@ -1183,7 +1235,7 @@ export function clip(a: Anim): void {
     while (j < lines.length - 1 && c >= lines[j + 1]!.out - F.thrust) j++;
     const L = lines[j]!;
     if (j === 0 && c < L.out) {
-      slerpPose(cur, from, L.outPose, outCubic(c / L.out));
+      carryPose(cur, from, L.outPose, inOut(c / L.out), -0.015, 0.02, 0.06);
       if (p <= 1) smear = 0.38;
     } else if (j === lines.length - 1) {
       if (c < L.out) {
@@ -1199,8 +1251,8 @@ export function clip(a: Anim): void {
         if (c >= F.driveTo && back < 0.55) {
           const since = (p - F.driveTo) * a.swingSeconds;
           const amp = Math.exp(-Math.max(0, since) * 24) * 0.006;
-          cur[0] = cur[0]! + Math.sin(since * 160) * amp;
-          cur[1] = cur[1]! + Math.cos(since * 135) * amp * 0.8;
+          cur[0] = cur[0]! + Math.sin(since * 78) * amp;
+          cur[1] = cur[1]! + Math.sin(since * 58) * amp * 0.8;
         }
       }
     } else if (c <= L.out) {
@@ -1214,9 +1266,9 @@ export function clip(a: Anim): void {
       const next = lines[j + 1]!;
       const start = L.out + F.stick;
       const end = next.out - F.thrust;
-      slerpPose(cur, L.outPose, next.backPose, inOut(clamp((c - start) / (end - start))));
+      carryPose(cur, L.outPose, next.backPose, inOut(seg(c, start, end)), j % 2 ? -0.035 : -0.017, 0.035, 0.10);
     }
-    if (back > 0.55) slerpPose(cur, cur, REST, inOut((back - 0.55) / 0.45));
+    if (back > 0) carryPose(cur, cur, REST, inOut(back), -0.035, 0.04, 0.10);
   } else if (move === 'spin') {
     smearStyle = 'special';
     const c = clamp(p);
@@ -1228,25 +1280,25 @@ export function clip(a: Anim): void {
     spinPose(cur, ms);
     // Into the wind-up from wherever the sword was (with no wind-up: onto the arc as the first pass runs).
     if (skip) {
-      if (t < SPIN_HIT) slerpPose(cur, from, cur, outQuad((t - load) / (SPIN_HIT - load)));
-    } else if (ms < SPIN_TURN[1]![0]) slerpPose(cur, from, cur, outCubic(ms / SPIN_TURN[1]![0]));
+      if (t < SPIN_HIT) carryPose(cur, from, cur, outQuad((t - load) / (SPIN_HIT - load)));
+    } else if (t < load) carryPose(cur, from, cur, inOut(t / load), 0.024, 0.04, 0.09);
     // The smear on the three passes across the front, off behind the back, in the stand-up and the hold.
     if (p <= 1 && ((ms >= 34 && ms <= 96) || (ms >= 137 && ms <= 196) || (ms >= 237 && ms <= 308))) smear = 0.62;
     heat = 0.5 * (1 - seg(p, 0.5, 1));
-    if (back > 0) slerpPose(cur, cur, REST, inOut(back));
+    if (back > 0) carryPose(cur, cur, REST, inOut(back), -0.035, 0.04, 0.10);
   } else if (_restSince < 0.16 && differsFromRest(from)) {
     _restSince += a.dt;
-    slerpPose(cur, from, REST, inOut(clamp(_restSince / 0.16)));
+    carryPose(cur, from, REST, inOut(clamp(_restSince / 0.16)), -0.035, 0.04, 0.10);
   } else {
     set(cur, REST);
   }
 
-  // Hard contact (plate, machine, wall): 2 cm decaying shudder on top of the rig's drag.
+  // Hard contact: an impulse that starts and ends at zero and reads even at 30 Hz.
   if (a.contact >= 0 && a.contactKind === 'hard' && a.contact < 0.16) {
-    const s = Math.exp(-a.contact * 22) * 0.02;
-    cur[0] = cur[0]! + Math.sin(a.contact * 175) * s;
-    cur[1] = cur[1]! + Math.cos(a.contact * 148) * s * 0.7;
-    cur[3] = cur[3]! + Math.sin(a.contact * 155) * s * 1.5;
+    const s = Math.exp(-a.contact * 23) * 0.017 * (1 - inOut(seg(a.contact, 0.09, 0.16)));
+    cur[0] = cur[0]! + Math.sin(a.contact * 83) * s;
+    cur[1] = cur[1]! + Math.sin(a.contact * 65) * s * 0.7;
+    cur[3] = cur[3]! + Math.sin(a.contact * 72) * s * 1.5;
   }
 
   if (clipProbe.pose) {
@@ -1261,7 +1313,7 @@ export function clip(a: Anim): void {
 
   if (a.draw < 1) {
     // Out of the scabbard: the blade rolls over into guard.
-    const k = 1 - outCubic(a.draw);
+    const k = 1 - inOut(a.draw);
     cur[5] = cur[5]! - k * 1.6;
     cur[0] = cur[0]! + k * 0.09;
   }

@@ -2035,18 +2035,30 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private poseArms(dt: number, lod: number): void {
     const armed = this.grip !== null && !this.armGoneR;
+    // A teammate's blade prop is mounted on the right. Generic melee alternates
+    // fists, which would leave the blade behind on every other cut.
+    const katana = this.stance === 'blades' && this.root.userData.weapon === 'sword'
+      && !armed && !this.armGoneR && this.planBlend <= 0.5
+      && (!this.action || this.action.kind === 'attackMelee' || this.action.kind === 'attackHeavy' || this.action.kind === 'block');
     if (armed) this.computeWeapon();
+    else if (katana) this.computeKatana();
     let fitErr = 0, fitN = 0;
     for (const h of this.hands) {
       if (!h.limb) continue;
       if (this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
       vA.copy(h.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos);
       const shoulder = vA;
-      this.armTarget(h, dt, armed, shoulder);
+      if (katana) {
+        // Blade prop +Y runs up the grip. Offset the wrists from the shared
+        // hilt by the baked palm anchors (tools/bake/parts/sockets.ts).
+        h.target.set(h.side * 0.022, h.side > 0 ? -0.105 : 0, -0.09)
+          .applyQuaternion(this.weaponQ).add(this.weaponPos);
+        h.pole.set(h.side * 0.8, -0.65, -0.42);
+      } else this.armTarget(h, dt, armed, shoulder);
       // A siege shield stays where it is held while the body goes down behind it: no posture takes that hand away.
       if (!(h.side > 0 && this.shieldRot && this.carry?.shield)) this.posture.hand(h.side, h.limb.l1 + h.limb.l2, this.chestQ, shoulder, h.target, h.pole);
       if (h.side < 0) this.selfHand(h, armed);
-      if (this.planBlend <= 0.5) this.protect(h, armed, shoulder);
+      if (this.planBlend <= 0.5) this.protect(h, armed, shoulder, katana);
       else this.clutch(h);
       const spring = h.side > 0 ? this.armLS : this.armRS;
       h.target.x += spring.x * 0.05 * this.L;
@@ -2063,7 +2075,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       const pole = this.carry ? (h.side > 0 ? this.carry.poleL : this.carry.poleR) : undefined;
       if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(pole[0], pole[1], pole[2]);
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole);
-      if (armed && h.side < 0) {
+      if (katana) {
+        // Fingers down the prop's +Z, palms facing in from opposite sides.
+        frameQuat(qB, vB.set(0, 0, 1), vC.set(-h.side, 0, 0)).multiply(h.palmRest).premultiply(this.weaponQ);
+        h.limb.setHand(qB);
+      } else if (armed && h.side < 0) {
         // Hand orientation: the socket on the hand must line up with the weapon.
         qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
         h.limb.setHand(qB);
@@ -2176,7 +2192,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   /** What a hand does for the body's sake, over whatever it was doing: out for balance, to a wound, up to the face. */
-  private protect(h: Hand, armed: boolean, shoulder: THREE.Vector3): void {
+  private protect(h: Hand, armed: boolean, shoulder: THREE.Vector3, katana = false): void {
     const s = this.L / 1.85;
     const side = h.side;
     // While the shield has been kicked wide open, keep flail/guard/daze from pulling the shield hand back across the face.
@@ -2194,7 +2210,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       this.reachTo(h, shoulder, reach, side * (0.62 + 0.2 * a), -0.18 + 0.42 * b, 0.22 + 0.3 * a * b, smooth(clamp(this.flailW * 1.5)) * (gun ? REEL.gunHand : 1));
       h.pole.set(side * 0.8, -0.5, -0.5);
     }
-    if (this.guardW > 0.01) {
+    if (!katana && this.guardW > 0.01) {
       vB.set(side * 0.09 * s, 0.5 * s, 0.24 * s).applyQuaternion(this.chestQ).add(this.chestPos);
       h.target.lerp(vB, this.guardW * (gun ? REEL.gunHand : 1));
       h.pole.set(side * 0.9, -0.7, -0.3);
@@ -2219,6 +2235,36 @@ export class HumanoidAnimator implements CharacterAnimation {
     vB.set(dx * c - dz * sn, vB.y - this.root.position.y, dx * sn + dz * c);
     h.target.lerp(vB, this.clutchW);
     h.pole.set(side * 0.8, -0.3, -0.7);
+  }
+
+  /** Co-op sends light and heavy gestures. The hips lead the cut, the hands
+   * follow on a bowed path, then the point finishes the turn past the hands. */
+  private computeKatana(): void {
+    const a = this.action;
+    const t = a?.t ?? 0;
+    const run = this.moveBlend * this.runBlend;
+    const guard = Math.max(this.guardW, a?.kind === 'block' ? Math.sin(Math.PI * t) : 0);
+    let x = lerp(-0.09, -0.045, guard);
+    let y = lerp(0.075 - run * 0.055, 0.26, guard);
+    let z = lerp(0.39, 0.44, guard);
+    let pitch = lerp(0.68 + run * 0.22, 0.18, guard) - clamp(this.aimPitch, -0.7, 0.7) * 0.35;
+    let roll = lerp(-0.16, -0.64, guard);
+    if (a?.kind === 'attackMelee' || a?.kind === 'attackHeavy') {
+      const heavy = a.kind === 'attackHeavy';
+      const load = heavy ? 0.42 : 0.30;
+      const wind = smooth(clamp(t / load));
+      const cut = smooth(clamp((t - load) / (heavy ? 0.23 : 0.31)));
+      const turn = smooth(clamp((t - load - 0.04) / (heavy ? 0.24 : 0.32)));
+      const w = wind * (1 - smooth(clamp((t - (heavy ? 0.72 : 0.64)) / (heavy ? 0.28 : 0.36))));
+      const across = a.flip * (2 * cut - 1);
+      x = lerp(x, heavy ? 0 : across * 0.17, w);
+      y = lerp(y, heavy ? 0.46 - 0.35 * cut : 0.28 - 0.22 * cut, w);
+      z = lerp(z, (heavy ? 0.33 : 0.30) + 0.62 * cut * (1 - cut), w);
+      pitch = lerp(pitch, heavy ? -0.35 + 1.65 * turn : 0.75 + 0.68 * turn, w);
+      roll = lerp(roll, heavy ? -0.08 : a.flip * (0.74 - 1.42 * turn), w);
+    }
+    this.weaponPos.set(x, y, z).multiplyScalar(this.L / 1.85).applyQuaternion(this.chestQ).add(this.chestPos);
+    qEuler(this.weaponQ, pitch, 0, roll).premultiply(this.chestQ);
   }
 
   /** Weapon pose in character space, for the current stance. */

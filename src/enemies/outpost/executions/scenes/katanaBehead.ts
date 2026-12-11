@@ -672,10 +672,11 @@ function poseLeftGrab(api: SceneApi, t: number): void {
     wristFrame(_v1, _v2, _v3, _gripPos, _gripQuat);
     L.position.lerpVectors(_gripPos, _leftPos, u);
     L.position.y += arcY;
-    L.quaternion.slerpQuaternions(_gripQuat, _leftQuat, u);
+    L.quaternion.slerpQuaternions(_gripQuat, _leftQuat, u - 0.28 * u * (1 - u));
   } else if (t <= PIN_END) {
     // Clamped on the back of his head through the flinch, the shove and the pin; it shakes with him while he is pinned.
-    const trem = t > SHOVE_LAND ? Math.sin(t * 37) * 0.004 : 0;
+    const pinned = seg(t, SHOVE_LAND, PIN_END);
+    const trem = 0.004 * Math.sin((t - SHOVE_LAND) * 37) * Math.sin(Math.PI * pinned);
     L.position.copy(_leftPos);
     L.position.x += trem;
     L.position.y += trem * 0.7;
@@ -703,7 +704,7 @@ function poseLeftGrab(api: SceneApi, t: number): void {
     L.position.lerpVectors(_leftPos, _gripPos, u);
     L.position.y += dropY;
     L.position.z += pullBackZ;
-    L.quaternion.slerpQuaternions(_leftQuat, _gripQuat, u);
+    L.quaternion.slerpQuaternions(_leftQuat, _gripQuat, u - 0.36 * u * (1 - u));
   }
 }
 

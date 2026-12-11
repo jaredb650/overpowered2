@@ -400,8 +400,10 @@ export function gutRipPose(out: BladePose, t: number, f: GutRipFrame): BladePose
         .addScaledVector(f.U, -0.04 * (1 - u));
       _showDir.copy(_thrustDir).addScaledVector(f.U, -0.42).addScaledVector(f.L, 0.22).normalize();
       _showEdge.copy(_thrustEdge).addScaledVector(_showDir, -_thrustEdge.dot(_showDir)).normalize();
-      out.dir.lerpVectors(_showDir, _thrustDir, u).normalize();
-      out.edge.lerpVectors(_showEdge, _thrustEdge, u);
+      const tilt = u - 0.32 * u * (1 - u);
+      out.guard.addScaledVector(f.U, -0.08 * u * (1 - u));
+      out.dir.lerpVectors(_showDir, _thrustDir, tilt).normalize();
+      out.edge.lerpVectors(_showEdge, _thrustEdge, tilt);
       out.edge.addScaledVector(out.dir, -out.edge.dot(out.dir)).normalize();
       return out;
     }
@@ -416,7 +418,7 @@ export function gutRipPose(out: BladePose, t: number, f: GutRipFrame): BladePose
   if (t < TWIST_START) {
     const u = seg(t, THRUST_END, TWIST_START);
     const env = Math.sin(Math.PI * u);
-    const shake = Math.sin(u * Math.PI * 6) * PARAMS.tremorAmp * env;
+    const shake = Math.sin(u * Math.PI * 2.5) * PARAMS.tremorAmp * env * (1 - u);
     out.guard.copy(_thrustEndGuard)
       .addScaledVector(_thrustEdge, shake)
       .addScaledVector(f.U, shake * 0.6);

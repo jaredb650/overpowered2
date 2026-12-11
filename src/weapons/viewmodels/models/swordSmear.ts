@@ -76,7 +76,7 @@ const MAX = 48;
 const BLOOD_MIN_LIFE = 0.105;
 const FANS = 4;
 /** Steps across a fan, from position A to position B. */
-const FAN_STEPS = 6;
+const FAN_STEPS = 32;
 const GLINTS = 4;
 
 const _tw = new THREE.Vector3();
@@ -122,17 +122,29 @@ function eyeMesh(g: THREE.BufferGeometry, mat: THREE.Material, name: string): TH
 const FADE_VERT = /* glsl */ `
   attribute float aFade;
   attribute vec3 aColor;
+  attribute float aAlong;
+  varying float vAlong;
   varying float vFade;
   varying vec3 vColor;
   void main() {
     vFade = aFade;
+    vAlong = aAlong;
     vColor = aColor;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
 const FADE_FRAG = /* glsl */ `
   varying float vFade;
   varying vec3 vColor;
-  void main() { gl_FragColor = vec4(vColor * vFade * vFade, 1.0); }`;
+  varying float vAlong;
+  void main() {
+    #ifdef CRESCENT
+    float feather = smoothstep(0.08, 0.9, vAlong) * (1.0 - smoothstep(0.93, 1.0, vAlong));
+    float rim = smoothstep(0.8, 0.95, vAlong);
+    gl_FragColor = vec4(vColor * vFade * vFade * feather * (0.34 + rim), 1.0);
+    #else
+    gl_FragColor = vec4(vColor * vFade * vFade, 1.0);
+    #endif
+  }`;
 
 export class SwordSmear {
   /** Everything the smear draws: add it next to the model, in the view scene. */
@@ -185,7 +197,11 @@ export class SwordSmear {
   private hookedScene: THREE.Scene | null = null;
   private syncedAt = -1;
 
-  constructor(private readonly blades: readonly SmearBlade[], private readonly clock: { t: number }) {
+  constructor(
+    private readonly blades: readonly SmearBlade[],
+    private readonly clock: { t: number },
+    private readonly fanStyle: 'flat' | 'crescent' = 'flat',
+  ) {
     // The ribbon.
     const idx: number[] = [];
     for (let i = 0; i < MAX; i++) {
@@ -276,9 +292,14 @@ export class SwordSmear {
     this.fColAttr = fcA;
     fg.setAttribute('position', fpA);
     fg.setAttribute('aFade', ffA);
+    const along = new Float32Array(this.fFade.length);
+    for (let i = 1; i < along.length; i += 2) along[i] = 1;
+    fg.setAttribute('aAlong', new THREE.BufferAttribute(along, 1));
     fg.setAttribute('aColor', fcA);
     fg.setIndex(fIdx);
-    this.fans = eyeMesh(fg, additive(FADE_VERT, FADE_FRAG), 'bladeFans');
+    const fanMaterial = additive(FADE_VERT, FADE_FRAG);
+    if (fanStyle === 'crescent') fanMaterial.defines.CRESCENT = 1;
+    this.fans = eyeMesh(fg, fanMaterial, 'bladeFans');
     this.fans.onBeforeRender = (_r, scene, camera) => {
       this.hookScene(scene);
       this.fans.matrixWorld.copy(camera.matrixWorld);
@@ -375,17 +396,35 @@ export class SwordSmear {
   }
 
   /** One fan between blade position A and position B, in view space. The newest of four; the oldest is dropped. */
-  fan(rootA: THREE.Vector3, tipA: THREE.Vector3, rootB: THREE.Vector3, tipB: THREE.Vector3, look: SmearLook): void {
+  fan(
+    rootA: THREE.Vector3, tipA: THREE.Vector3, rootB: THREE.Vector3, tipB: THREE.Vector3, look: SmearLook,
+    sample?: (u: number, root: THREE.Vector3, tip: THREE.Vector3) => void,
+  ): void {
     const f = this.nextFan;
     this.nextFan = (f + 1) % FANS;
     this.fanBorn[f] = this.clock.t;
     Object.assign(this.fanLook[f]!, look);
+    // Swing a full-length blade between the two samples. Interpolating both endpoints
+    // on straight lines collapses the tip toward the middle of a wide deflection.
+    _dirA.subVectors(tipA, rootA);
+    _dirB.subVectors(tipB, rootB);
+    const lenA = _dirA.length(), lenB = _dirB.length();
+    const angle = _dirA.angleTo(_dirB);
+    _axis.crossVectors(_dirA, _dirB).normalize();
+    _dirA.normalize();
     for (let i = 0; i <= FAN_STEPS; i++) {
       const s = i / FAN_STEPS;
       const k = (f * (FAN_STEPS + 1) + i) * 6;
       // The root end of each line moves less than the tip, so the fan opens like a cut. `width` shortens it from the tip.
-      _b.lerpVectors(tipA, tipB, s);
-      _a.lerpVectors(rootA, rootB, s).lerp(_b, 1 - look.width);
+      if (sample) {
+        sample(s, _a, _b);
+      } else {
+        _a.lerpVectors(rootA, rootB, s);
+        if (this.fanStyle === 'crescent' && _axis.lengthSq() > 0) {
+          _b.copy(_dirA).applyAxisAngle(_axis, angle * s).multiplyScalar(lenA + (lenB - lenA) * s).add(_a);
+        } else _b.lerpVectors(tipA, tipB, s);
+      }
+      _a.lerp(_b, 1 - look.width);
       _a.toArray(this.fanShape, k);
       _b.toArray(this.fanShape, k + 3);
     }
@@ -466,47 +505,47 @@ export class SwordSmear {
       _a.copy(blade.root).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       _b.copy(blade.tip).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       let gSample = look.bright;
+      const dt = when.length > 0 ? now - when[0]! : 0;
+      const dist = when.length > 0 ? _b.distanceTo(tip[0]!) : 0;
       if (minSpeed > 0) {
-        const dt = when.length > 0 ? now - when[0]! : 0;
-        const dist = when.length > 0 ? _b.distanceTo(tip[0]!) : 0;
         const speed = dt > 1e-4 && dt < 0.2 ? dist / dt : 0;
         // Relax the speed gate slightly while bloody so hit-drag never drops the bloody follow-through trail.
         const effMinSpeed = curBlood > 0.01 ? minSpeed * 0.4 : minSpeed;
         const u = Math.max(0, Math.min(1, (speed - effMinSpeed * 0.85) / (effMinSpeed * 1.15)));
         gSample = look.bright * (u * u * (3 - 2 * u));
-        // Subdivide fast sweeping strokes along a circular arc so 60-85 deg/frame cuts stay smooth instead of faceted.
-        if (when.length > 0 && dt > 1e-4 && dt < 0.08 && dist > 0.06 && (gSample > 0.01 || (gain[0] ?? 0) > 0.01)) {
-          const prevR = root[0]!;
-          const prevT = tip[0]!;
-          const prevWhen = when[0]!;
-          const prevGain = gain[0] ?? 0;
-          const prevBlood = blood[0] ?? 0;
-          const prevCR = colR[0] ?? cR;
-          const prevCG = colG[0] ?? cG;
-          const prevCB = colB[0] ?? cB;
-          _dirA.subVectors(prevT, prevR);
-          _dirB.subVectors(_b, _a);
-          const lenA = _dirA.length();
-          const lenB = _dirB.length();
-          if (lenA > 1e-4 && lenB > 1e-4) {
-            _dirA.divideScalar(lenA);
-            _dirB.divideScalar(lenB);
-            const dot = Math.max(-1, Math.min(1, _dirA.dot(_dirB)));
-            const angle = Math.acos(dot);
-            if (angle > 0.05 && angle < Math.PI - 0.05) {
-              _axis.crossVectors(_dirA, _dirB).normalize();
-              const steps = Math.min(6, Math.max(2, Math.ceil(angle / 0.14)));
-              for (let s = 1; s < steps; s++) {
-                const f = s / steps;
-                _mr.lerpVectors(prevR, _a, f);
-                _qArc.setFromAxisAngle(_axis, angle * f);
-                _mt.copy(_dirA).applyQuaternion(_qArc).multiplyScalar(lenA + (lenB - lenA) * f).add(_mr);
-                this.pushSample(
-                  _mr, _mt, prevWhen + dt * f, prevGain + (gSample - prevGain) * f,
-                  prevCR + (cR - prevCR) * f, prevCG + (cG - prevCG) * f, prevCB + (cB - prevCB) * f,
-                  prevBlood + (curBlood - prevBlood) * f,
-                );
-              }
+      }
+      // Subdivide fast sweeping strokes along a circular arc so 60-85 deg/frame cuts stay smooth instead of faceted.
+      if (when.length > 0 && dt > 1e-4 && dt < 0.08 && dist > 0.06 && (gSample > 0.01 || (gain[0] ?? 0) > 0.01)) {
+        const prevR = root[0]!;
+        const prevT = tip[0]!;
+        const prevWhen = when[0]!;
+        const prevGain = gain[0] ?? 0;
+        const prevBlood = blood[0] ?? 0;
+        const prevCR = colR[0] ?? cR;
+        const prevCG = colG[0] ?? cG;
+        const prevCB = colB[0] ?? cB;
+        _dirA.subVectors(prevT, prevR);
+        _dirB.subVectors(_b, _a);
+        const lenA = _dirA.length();
+        const lenB = _dirB.length();
+        if (lenA > 1e-4 && lenB > 1e-4) {
+          _dirA.divideScalar(lenA);
+          _dirB.divideScalar(lenB);
+          const dot = Math.max(-1, Math.min(1, _dirA.dot(_dirB)));
+          const angle = Math.acos(dot);
+          if (angle > 0.05 && angle < Math.PI - 0.05) {
+            _axis.crossVectors(_dirA, _dirB).normalize();
+            const steps = Math.min(6, Math.max(2, Math.ceil(angle / 0.14)));
+            for (let s = 1; s < steps; s++) {
+              const f = s / steps;
+              _mr.lerpVectors(prevR, _a, f);
+              _qArc.setFromAxisAngle(_axis, angle * f);
+              _mt.copy(_dirA).applyQuaternion(_qArc).multiplyScalar(lenA + (lenB - lenA) * f).add(_mr);
+              this.pushSample(
+                _mr, _mt, prevWhen + dt * f, prevGain + (gSample - prevGain) * f,
+                prevCR + (cR - prevCR) * f, prevCG + (cG - prevCG) * f, prevCB + (cB - prevCB) * f,
+                prevBlood + (curBlood - prevBlood) * f,
+              );
             }
           }
         }
@@ -599,7 +638,8 @@ export class SwordSmear {
       for (let i = 0; i <= FAN_STEPS; i++) {
         const v = (f * (FAN_STEPS + 1) + i) * 2;
         // Brightest at the blade's new place (B), fading back toward where it left.
-        const k = live * (0.25 + 0.75 * (i / FAN_STEPS));
+        const tail = this.fanStyle === 'crescent' ? 0.1 : 0.25;
+        const k = live * (tail + (1 - tail) * (i / FAN_STEPS));
         for (let j = 0; j < 6; j++) this.fPos[v * 3 + j] = this.fanShape[v * 3 + j]!;
         this.fFade[v] = k * 0.2;
         this.fFade[v + 1] = k;

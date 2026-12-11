@@ -156,3 +156,44 @@ describe('gait', () => {
     expect(recoveredHand.distanceTo(guardHand)).toBeLessThan(0.05);
   });
 });
+
+describe('co-op katana', () => {
+  it('keeps both hands on the same hilt through guard, alternating cuts and the overhead', () => {
+    const { root, anim, bones } = body('bailiff');
+    root.userData.weapon = 'sword';
+    anim.setStance('blades');
+    const right = bones[H.handR]!, left = bones[H.handL]!;
+    const rp = new THREE.Vector3(), lp = new THREE.Vector3();
+    const chest = new THREE.Vector3();
+    // The mounted blade points along the thumb (+Z projected off the fingers in bind space).
+    const fingers = right.position.clone().normalize();
+    const up = new THREE.Vector3(0, 0, 1).addScaledVector(fingers, -fingers.z).normalize();
+    const axis = new THREE.Vector3(), wrist = new THREE.Quaternion();
+    function sample() {
+      anim.update(1 / 120, 0);
+      root.updateMatrixWorld(true);
+      right.getWorldPosition(rp);
+      left.getWorldPosition(lp);
+      axis.copy(up).applyQuaternion(right.getWorldQuaternion(wrist));
+      bones[H.chest]!.getWorldPosition(chest);
+      expect(rp.distanceTo(lp)).toBeCloseTo(Math.hypot(0.044, 0.105), 2);
+      expect(lp.sub(rp).dot(axis)).toBeCloseTo(-0.105, 2);
+    }
+    sample();
+    const restHeight = rp.y - chest.y;
+    anim.guard(0.25);
+    for (let i = 0; i < 25; i++) sample();
+    expect(rp.y - chest.y).toBeGreaterThan(restHeight + 0.1);
+    for (const kind of ['attackMelee', 'attackMelee', 'attackHeavy'] as const) {
+      const duration = anim.play(kind, kind === 'attackHeavy' ? 1.5 : 1.6);
+      const tip = new THREE.Vector3();
+      const arc = new THREE.Box3();
+      for (let i = 0; i < duration * 120; i++) {
+        sample();
+        arc.expandByPoint(tip.copy(rp).addScaledVector(axis, 0.86));
+      }
+      const extent = arc.getSize(tip);
+      expect(kind === 'attackHeavy' ? extent.y : extent.x).toBeGreaterThan(1);
+    }
+  });
+});

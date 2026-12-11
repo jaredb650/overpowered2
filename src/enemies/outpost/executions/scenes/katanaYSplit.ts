@@ -27,7 +27,7 @@
  */
 import * as THREE from 'three';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
-import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import type { HeadSplit } from '../../../../core/contracts';
@@ -149,9 +149,11 @@ export const CARRY = {
 };
 
 /** Where the blade waits before the load, under the screen in the middle (view space). */
-const START_GUARD = new THREE.Vector3(0.04, -0.52, -0.34);
-const START_DIR = new THREE.Vector3(0, 0.2, -0.98).normalize();
-const START_EDGE = new THREE.Vector3(1, 0, 0);
+const START: BladePose = {
+  guard: new THREE.Vector3(0.04, -0.52, -0.34),
+  dir: new THREE.Vector3(0, 0.2, -0.98).normalize(),
+  edge: new THREE.Vector3(1, 0, 0),
+};
 
 /** The fall: limp, then twitching once he is down (a headshot's shudders, no tonic lock). */
 export const FALL_SEIZE = { kind: 'headshot', side: 1, skipTonic: true, intensity: 0.8 } as const;
@@ -256,7 +258,6 @@ const _w = new THREE.Vector3();
 const _at = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
-const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 
 /** The thrust and the stroke fitted to how high his throat is (`TALL`). A Trooper's are the table's own. */
@@ -386,12 +387,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
     // Up from under the screen into the load.
     toView(api, onThroat(api, t, _world), _load);
     const u = inOut(seg(t, SHOW, LOAD));
-    _now.guard.lerpVectors(START_GUARD, _load.guard, u);
-    guardFrame(START_DIR, START_EDGE, _qa);
-    guardFrame(_load.dir, _load.edge, _qb);
-    _qa.slerp(_qb, u);
-    _now.dir.set(0, 0, -1).applyQuaternion(_qa);
-    _now.edge.set(0, -1, 0).applyQuaternion(_qa);
+    carryBlade(_now, START, _load, u, 0.028, 0.035, 0.09);
     api.katana.pose(_now.guard, _now.dir, _now.edge, 'two', TURN_IN);
     return;
   }
@@ -430,12 +426,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
   }
   // A frame stopped dead at the top, then away.
   const u = inOut(seg(t, OUT + 0.018, CLEARED));
-  _now.guard.lerpVectors(_out.guard, CARRY.guard, u);
-  guardFrame(_out.dir, _out.edge, _qa);
-  guardFrame(_stop.dir, _stop.edge, _qb);
-  _qa.slerp(_qb, u);
-  _now.dir.set(0, 0, -1).applyQuaternion(_qa);
-  _now.edge.set(0, -1, 0).applyQuaternion(_qa);
+  carryBlade(_now, _out, _stop, u, 0.018, 0.04, 0.075);
   api.katana.pose(_now.guard, _now.dir, _now.edge, 'two', TURN_UP);
 }
 

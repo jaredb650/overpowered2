@@ -341,6 +341,12 @@ export class Rig implements ViewmodelRig {
   private bloodClock = 0;
   /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
   private iaidoView: KatanaIaidoView | null = null;
+  // Interrupting the flick hands the blade straight to a normal attack.
+  private flickReturn = 0;
+  private readonly flickRoot = new THREE.Vector3();
+  private readonly flickQ = new THREE.Quaternion();
+  private readonly flickLeft = new THREE.Vector3();
+  private readonly flickLeftQ = new THREE.Quaternion();
   /** Reused snapshot of rig motion, MoveAnim and Offhand passed into `applyKatanaIaido` (zero per-frame allocations). */
   private readonly iaidoMotion: KatanaMotion = {
     dt: 0, time: 0, stridePhase: 0, bobW: 0, runW: 0, fastW: 0, slideW: 0, wallW: 0, wallSide: 0, slamW: 0, airW: 0,
@@ -430,7 +436,13 @@ export class Rig implements ViewmodelRig {
       on('player:jumped', e => this.onJump(e.double)),
       on('player:landed', e => this.onLand(e.impact)),
       on('player:dashed', () => this.onDash()),
-      on('player:slam', e => this.onLand(Math.min(e.impact, 40) + 14)),
+      on('player:slam', e => {
+        this.onLand(Math.min(e.impact, 40) + 14);
+        // The landing can animate a drawn katana without interrupting a cut, guard or draw.
+        if (this.def?.id === 'sword' && !this.iaidoView && !this.a.swing) {
+          this.swing('groundSlam', e.big ? 0.60 : 0.44, 0.14);
+        }
+      }),
       on('perk:start', e => this.onPerk(e.id, true)),
       on('perk:end', e => this.onPerk(e.id, false)),
       on('player:damaged', e => this.onHurt(e.amount)),
@@ -548,6 +560,7 @@ export class Rig implements ViewmodelRig {
     this.offhand.reset();
     this.legs.cancelKick();
     this.setKatanaIaido(null);
+    this.flickReturn = 0;
     resetKatanaIaido();
     this.lastYaw = this.ctx.player.yaw;
     this.lastPitch = this.ctx.player.pitch;
@@ -559,6 +572,7 @@ export class Rig implements ViewmodelRig {
     const def = this.defs[id];
     if (!def) return;
     if (id !== 'sword') this.setKatanaIaido(null);
+    this.flickReturn = 0;
     const same = this.def === def;
     if (!same) resetKatanaIaido();
     if (this.def && !same) {
@@ -1022,6 +1036,18 @@ export class Rig implements ViewmodelRig {
   /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) through ExecHands; null hands back to the sword rig. */
   setKatanaIaido(view: KatanaIaidoView | null): void {
     if (view !== null && this.def && this.def.id !== 'sword') return;
+    if (!view && this.iaidoView) {
+      if (this.execHands?.iaidoActive && this.iaidoView.state === 'flicking') {
+        const root = this.execHands.prop('katana').root;
+        this.flickRoot.copy(root.position);
+        this.flickQ.copy(root.quaternion);
+        this.flickLeft.copy(this.execHands.L.position);
+        this.flickLeftQ.copy(this.execHands.L.quaternion);
+        this.flickReturn = 1;
+      }
+      resetKatanaIaido();
+    }
+    if (view) this.flickReturn = 0;
     this.iaidoView = view;
     this.execHands?.ownIaido(view !== null);
   }
@@ -1078,6 +1104,14 @@ export class Rig implements ViewmodelRig {
     def.animate(a);
     this.dressMods(def);
     this.composeGun(def, a);
+    if (this.flickReturn > 0) {
+      // Clear the blend before the earliest contact, even on a sped-up swing.
+      const time = a.swing && a.impact > 0 ? Math.min(0.042, a.impact * a.swingSeconds * 0.75) : 0.042;
+      this.flickReturn = Math.max(0, this.flickReturn - dt / time);
+      const w = smoothstep(0, 1, this.flickReturn);
+      this.gun.position.lerp(this.flickRoot, w);
+      this.gun.quaternion.slerp(this.flickQ, w);
+    }
     this.gun.updateMatrixWorld(true);
 
     let akimboOn = false;
@@ -1124,7 +1158,7 @@ export class Rig implements ViewmodelRig {
     this.offhand.update(dt);
     this.solveArms(def, dl, akimboOn, dt);
     if (this.execHands?.iaidoActive && this.iaidoView && def.id === 'sword' && !this.holstered) {
-      applyKatanaIaido(this.execHands, this.iaidoView, this.fillKatanaMotion(dt));
+      applyKatanaIaido(this.execHands, this.iaidoView, this.fillKatanaMotion(dt), def.model.sockets.guard);
       this.execHands.solve(flurryDt !== undefined ? this.flurryClock : this.ctx.time.playerElapsed);
     }
     if (akReload >= 0) a.reload = akReload;
@@ -1435,9 +1469,16 @@ export class Rig implements ViewmodelRig {
     const phase = this.ctx.player.stridePhase * Math.PI;
     const bob = this.bobW * sway;
     p.x += Math.cos(phase) * 0.0062 * bob;
-    p.y += (0.0039 - Math.abs(Math.sin(phase)) * 0.0078) * bob;
-    r.z += Math.cos(phase) * 0.012 * bob;
-    r.x += (Math.abs(Math.sin(phase)) - 0.5) * 0.008 * bob;
+    if (def.id === 'sword') {
+      // The same soft footfalls as the sheathed carry. The point trails the hands.
+      p.y += Math.cos(phase * 2) * 0.0039 * bob;
+      r.z += Math.cos(phase - 0.24) * 0.012 * bob;
+      r.x -= Math.cos(phase * 2 - 0.36) * 0.004 * bob;
+    } else {
+      p.y += (0.0039 - Math.abs(Math.sin(phase)) * 0.0078) * bob;
+      r.z += Math.cos(phase) * 0.012 * bob;
+      r.x += (Math.abs(Math.sin(phase)) - 0.5) * 0.008 * bob;
+    }
 
     // Pose layers.
     const run = this.runW;
@@ -1674,6 +1715,11 @@ export class Rig implements ViewmodelRig {
     }
 
     let leftOk = shown && this.resolveHand(a.left, def.model, _b, _qb);
+    if (leftOk && this.flickReturn > 0) {
+      const w = smoothstep(0, 1, this.flickReturn);
+      _b.lerp(this.flickLeft, w);
+      _qb.slerp(this.flickLeftQ, w);
+    }
     let heldL = this.held;
     let hand = a.left;
     const gw = smoothstep(0.15, 0.6, sw);

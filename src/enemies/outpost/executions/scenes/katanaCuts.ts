@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
-import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladeArc, bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
   victimPoint, type Body, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi,
@@ -243,8 +243,6 @@ const _foot = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _fwd = new THREE.Vector3(0, 0, -1);
 const _tmp = new THREE.Vector3();
-const _qa = new THREE.Quaternion();
-const _qb = new THREE.Quaternion();
 const _pA = bladePose();
 const _pB = bladePose();
 
@@ -343,17 +341,6 @@ function evalCutArc(api: SceneApi, idx: number, u: number, out: BladePose): Blad
   return bladeArc(out, _piv, _nv, arc.radius, centerA + arc.da0, centerA + arc.da1, u);
 }
 
-/** Smoothly blends two blade poses (guard lerp + guardFrame quaternion slerp). */
-function blendPoses(out: BladePose, a: BladePose, b: BladePose, u: number): BladePose {
-  out.guard.lerpVectors(a.guard, b.guard, u);
-  guardFrame(a.dir, a.edge, _qa);
-  guardFrame(b.dir, b.edge, _qb);
-  _qa.slerp(_qb, u);
-  out.dir.set(0, 0, -1).applyQuaternion(_qa);
-  out.edge.set(0, -1, 0).applyQuaternion(_qa);
-  return out;
-}
-
 const _ea = new THREE.Vector3();
 const _eb = new THREE.Vector3();
 const _side = new THREE.Vector3();
@@ -364,7 +351,9 @@ const _side = new THREE.Vector3();
  */
 function blendRecovery(out: BladePose, a: BladePose, b: BladePose, u: number): BladePose {
   out.guard.lerpVectors(a.guard, b.guard, u);
-  out.dir.lerpVectors(a.dir, b.dir, u).normalize();
+  // Tuck the elbow between cuts, keeping the point clear during the change of edge.
+  out.guard.z += 0.064 * u * (1 - u);
+  out.dir.lerpVectors(a.dir, b.dir, u - 0.2 * u * (1 - u)).normalize();
   // Project start and end edge vectors into the plane perpendicular to out.dir.
   _ea.copy(a.edge).addScaledVector(out.dir, -a.edge.dot(out.dir)).normalize();
   _eb.copy(b.edge).addScaledVector(out.dir, -b.edge.dot(out.dir)).normalize();
@@ -446,7 +435,7 @@ function frame(api: SceneApi, t: number): void {
       _pA.guard.copy(ENTRY_GUARD);
       _pA.dir.copy(ENTRY_DIR);
       _pA.edge.copy(ENTRY_EDGE);
-      blendPoses(_pose, _pA, _pB, inOut(seg(t, WIND_START, WIND_END)));
+      carryBlade(_pose, _pA, _pB, inOut(seg(t, WIND_START, WIND_END)), 0.035, 0.028, 0.08);
     } else {
       if (!wound) {
         capturePlaneABasis(api);

@@ -517,7 +517,7 @@ export function swordDef(kit: Kit): ViewDef {
     { obj: model.parts.beam!, root: new THREE.Vector3(0, beamY(0.12), -0.12), tip: new THREE.Vector3(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97) },
     // The steel blade: 10 cm out from the guard to the tip, along the middle of the blade.
     { obj: model.parts.steel!, root: new THREE.Vector3(0, sori(0.1), GUARD_Z - 0.008 - 0.1), tip: new THREE.Vector3(0, sori(BLADE_LEN * 0.97), GUARD_Z - 0.008 - BLADE_LEN * 0.97) },
-  ], clock);
+  ], clock, 'crescent');
   // The guard's deflect fans and glints draw through the same smear (one scene hook, no frame of lag).
   bindGuardSmear(model, smear, clock);
   return {

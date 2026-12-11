@@ -26,7 +26,7 @@
 import * as THREE from 'three';
 import { clamp } from '../../../../core/math';
 import { inOut, outQuad, seg } from '../../../../weapons/viewmodels/curves';
-import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi, type V3 } from '../scene';
@@ -133,9 +133,11 @@ export function turnAt(t: number): KatanaTurn {
 }
 
 /** Where the blade waits before the load, under the screen in the middle (view space). */
-const START_GUARD = new THREE.Vector3(0.04, -0.5, -0.34);
-const START_DIR = new THREE.Vector3(0, 0.22, -0.975).normalize();
-const START_EDGE = new THREE.Vector3(0, -0.975, -0.22).normalize();
+const START: BladePose = {
+  guard: new THREE.Vector3(0.04, -0.5, -0.34),
+  dir: new THREE.Vector3(0, 0.22, -0.975).normalize(),
+  edge: new THREE.Vector3(0, -0.975, -0.22).normalize(),
+};
 
 /** The kill: the head is already half off; this is his body going to the floor. */
 export const KILL_SPEC: KillSpec = {
@@ -426,12 +428,7 @@ function frame(api: SceneApi, t: number): void {
     // Up from under the screen into the load.
     toView(api, onFace(api, t, _world), _load);
     const u = inOut(seg(t, SHOW, LOAD));
-    _now.guard.lerpVectors(START_GUARD, _load.guard, u);
-    guardFrame(START_DIR, START_EDGE, _qa);
-    guardFrame(_load.dir, _load.edge, _qb);
-    _qa.slerp(_qb, u);
-    _now.dir.set(0, 0, -1).applyQuaternion(_qa);
-    _now.edge.set(0, -1, 0).applyQuaternion(_qa);
+    carryBlade(_now, START, _load, u, 0.028, 0.035, 0.09);
     api.katana.pose(_now.guard, _now.dir, _now.edge, 'two', TURN_IN);
     return;
   }

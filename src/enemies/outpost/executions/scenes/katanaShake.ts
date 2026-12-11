@@ -35,7 +35,7 @@
  */
 import * as THREE from 'three';
 import { inOut, inQuad, seg } from '../../../../weapons/viewmodels/curves';
-import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladeArc, bladePose, carryBlade, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { Cue, HandKey, KatanaTurn, PropKey, SceneApi, V3, VictimPoint } from '../scene';
 
@@ -124,15 +124,16 @@ const [SNAP_A0, SNAP_A1] = (() => {
 export const SNAP_ARC = SNAP_A1 - SNAP_A0;
 
 const _pivot = new THREE.Vector3();
-const _qa = new THREE.Quaternion();
-const _qb = new THREE.Quaternion();
 
 /**
- * Part way through the snap (`u` 0..1): the guard on its straight line, the blade round its arc, a flat leading: the
+ * Part way through the snap (`u` 0..1): the guard leading on a shallow arc, the blade round its arc, a flat leading: the
  * edge toward the left for a right hand the plain way round on the hilt, toward the right for one `turned` on it.
  */
 function snapPose(out: BladePose, u: number, turned: boolean): BladePose {
-  bladeArc(out, _pivot.lerpVectors(WIND_GUARD, END_GUARD, u), SNAP_NORMAL, 0, SNAP_A0, SNAP_A1, u);
+  const lead = u * (1 - u);
+  _pivot.lerpVectors(WIND_GUARD, END_GUARD, u + 0.28 * lead);
+  _pivot.z -= 0.105 * lead;
+  bladeArc(out, _pivot, SNAP_NORMAL, 0, SNAP_A0, SNAP_A1, u);
   out.edge.applyAxisAngle(out.dir, turned ? -ROLL : ROLL);
   return out;
 }
@@ -141,6 +142,8 @@ export const WIND_EDGE = snapPose(bladePose(), 0, false).edge.clone();
 export const END_EDGE = snapPose(bladePose(), 1, false).edge.clone();
 export const WIND_EDGE_TURNED = snapPose(bladePose(), 0, true).edge.clone();
 export const END_EDGE_TURNED = snapPose(bladePose(), 1, true).edge.clone();
+const WIND: BladePose = { guard: WIND_GUARD, dir: WIND_DIR, edge: WIND_EDGE };
+const WIND_TURNED: BladePose = { ...WIND, edge: WIND_EDGE_TURNED };
 
 /**
  * The blade `s` seconds into the shake, into `out` (view space). `from` is the pose the scene's last cut stopped in;
@@ -161,18 +164,17 @@ export function shakePose(out: BladePose, s: number, from: BladePose, turned = f
   }
   if (s < SHAKE.wind) {
     const u = inOut(s / SHAKE.wind);
-    out.guard.lerpVectors(from.guard, WIND_GUARD, u);
-    guardFrame(from.dir, from.edge, _qa);
-    guardFrame(WIND_DIR, turned ? WIND_EDGE_TURNED : WIND_EDGE, _qb);
-    _qa.slerp(_qb, u);
-    out.dir.set(0, 0, -1).applyQuaternion(_qa);
-    out.edge.set(0, -1, 0).applyQuaternion(_qa);
-    return out;
+    // Lift the fist first and draw the elbow in as the blade changes sides.
+    return carryBlade(out, from, turned ? WIND_TURNED : WIND, u, 0.0155, 0.0275, 0.08);
   }
   if (s < SHAKE.snap) return snapPose(out, 0, turned);
   if (s < SHAKE.snap + SHAKE.snapSecs) return snapPose(out, inQuad((s - SHAKE.snap) / SHAKE.snapSecs), turned);
   snapPose(out, 1, turned);
-  if (s > SHAKE.lower) out.guard.lerp(LOW_GUARD, inQuad(seg(s, SHAKE.lower, SHAKE.hide)));
+  if (s > SHAKE.lower) {
+    const u = inOut(seg(s, SHAKE.lower, SHAKE.hide));
+    out.guard.lerp(LOW_GUARD, u);
+    out.guard.x += 0.12 * u * (1 - u);
+  }
   return out;
 }
 

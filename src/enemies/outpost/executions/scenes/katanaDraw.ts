@@ -47,7 +47,7 @@
  */
 import * as THREE from 'three';
 import { inOut, inQuad, outCubic, outQuad, seg } from '../../../../weapons/viewmodels/curves';
-import { bladePose, guardFrame, sheathLine, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladePose, carryBlade, guardFrame, sheathLine, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { SAYA } from '../../../../weapons/viewmodels/models/saya';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
@@ -381,7 +381,7 @@ export function drawLine(out: Line, t: number, c: Contact): Line {
   // The sheath turns late, so the blade comes out on the screen while it is still at the hip.
   blendLine(out, HIP, _cl, LINE_EASE(u));
   // The left hand pulls the sheath back along its own line as the blade comes out (gone again by the end of the turn).
-  out.p.addScaledVector(out.d, SAYA_BIKI * Math.sin(Math.PI * Math.min(1, DRAW_EASE(u) * 0.75)));
+  out.p.addScaledVector(out.d, SAYA_BIKI * Math.sin(Math.PI * inOut(u)));
   return out;
 }
 
@@ -682,7 +682,7 @@ function posesAt(api: SceneApi, t: number): void {
     copyLine(_cl, NOTO).p.addScaledVector(NOTO.d, smoothAt(MOUTH_KEYS, t, keyV));
     notoPose(_laid, t, _cl, api.energy ? BEAM_GONE : HOME);
     const u = seg(t, LIFT, LAID);
-    blendPose(_pose, _shakeEnd, _laid, inOut(u));
+    carryBlade(_pose, _shakeEnd, _laid, inOut(u), 0.035, -0.03, 0.07);
     return;
   }
   notoPose(_pose, t, _line, api.energy ? BEAM_GONE : HOME);
@@ -693,14 +693,6 @@ const copyPose = (out: BladePose, a: BladePose): void => {
   out.dir.copy(a.dir);
   out.edge.copy(a.edge);
 };
-export function blendPose(out: BladePose, a: BladePose, b: BladePose, u: number, turn = u): void {
-  out.guard.lerpVectors(a.guard, b.guard, u);
-  guardFrame(a.dir, a.edge, _qa);
-  guardFrame(b.dir, b.edge, _qb);
-  _qa.slerp(_qb, turn);
-  out.dir.set(0, 0, -1).applyQuaternion(_qa);
-  out.edge.set(0, -1, 0).applyQuaternion(_qa);
-}
 
 function frame(api: SceneApi, t: number): void {
   if (t < SHOW) return;

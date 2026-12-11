@@ -461,7 +461,8 @@ function leftHand(api: SceneApi, t: number, world: BladePose): void {
   _gq.copy(_wq);
   wristFrame(_outP, _outPalm, _outFing, _wp, _wq);
   h.position.lerpVectors(_gp, _wp, u);
-  h.quaternion.slerpQuaternions(_gq, _wq, u);
+  h.position.x -= 0.14 * u * (1 - u);
+  h.quaternion.slerpQuaternions(_gq, _wq, u - 0.28 * u * (1 - u));
   fingers(h, PRESS, HANDS.relaxed, u);
 }
 
@@ -621,13 +622,15 @@ function frame(api: SceneApi, t: number): void {
     kNow.side = PATH.side;
     kNow.z = kWind.z;
     kNow.y = kWind.y;
-    kNow.th = from + (kWind.th - from) * u;
+    // Let the point follow the lift without changing the speed at the top.
+    kNow.th = from + (kWind.th - from) * (u - 0.48 * u * (1 - u) ** 2);
     bladeAt(_world, kNow);
     toViewPose(api, _world, _view);
     // The guard from where it shows (view space) to overhead; `_viewW` is the overhead guard at the top, as `bladeAt` puts it.
     bladeAt(_back, kWind);
     api.toView(_back.guard, _viewW.guard);
     _view.guard.lerpVectors(SHOWN.guard, _viewW.guard, u);
+    _view.guard.z -= 0.48 * u * u * (1 - u) ** 2;
     api.katana.pose(_view.guard, _view.dir, _view.edge, 'two', TURN_TWO);
     return;
   }

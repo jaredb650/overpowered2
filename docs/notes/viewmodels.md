@@ -371,19 +371,21 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   above level) as it lands and only points forward, down and left in the follow-through; and the blade turning 14
   degrees in the strike means it is not turning fast as it lands (12 degrees a frame), it is travelling fast (26 to
   42 m/s at its middle) and turns after.
-- **Through time** (`swingAngle`, `swingPose`): load (the same arc pulled back, reached in 10 ms from rest or already
-  there from the cut before, creeping 1.6 degrees further, still for its last 20 ms), strike (the angle left falls as
-  `1 - u^2`, fastest at contact), follow-through (the hands brake hard, 2 degrees too far and back, the blade whips
-  through), hold, set (the one place the edge turns over: a slerp to the next cut's wind-up, so held fire loops).
+- **Timing and transitions.** The three lights use 32, 32 and 52 ms of nominal wind-up. In `swordMotion.ts`,
+  `carryPose` moves the grip on a shallow arc, with the wrist rotation following a little later. The arc gets smaller
+  when the previous move has already put the hands near their destination. The constrained strike still uses
+  `swingAngle` and `swingPose`. The hands brake after contact and the point carries on. The next wind-up starts at
+  158, 181 or 211 ms, respectively. An interruption takes its starting pose from the last frame.
 - **The bite** (`bite`). Weapons update before the viewmodel, so the rig's swing clock is one frame ahead of Melee's and
   the blow lands one or two frames after a straight-played blade has passed the crosshair. A move with a hit time is
-  shown one frame behind the rig until its blow lands, exactly at its contact pose on the frame `a.contact` starts (the
+  allowed a short lead for the first frame of anticipation. It falls one frame behind the rig by impact and reaches
+  its contact pose on the frame `a.contact` starts (the
   single-player hit-stop then freezes that picture), and gives the time back over 120 ms after the rig's drag. A blade
   that meets a body late in the cut (a lunge arriving) is left where it is.
 - **Cleave, flying slash, tornado** are on the solver too (rebuilt 2026-12-05, plan `docs/proposals/katana-combo-moves.md`):
-  - **Cleave** (`CLEAVE_CUT`, `SWINGS.cleave`, 500 ms): upright cutting plane (`cutThrough`: `side 90`, `off 0.54`, `aim 1.2`, `pivot [0,0]`, `hilt [[0.56,0.022],[0.6,-0.14],[0.6,-0.155]]`, `blade [97,-27,-28]`). `hilt[0]` sits at `0.022` (lowered four 2 % steps from `0.07` so the open left-sleeve cuff exits cleanly off the bottom edge at HIGH). Beats: HIGH by 80 ms (`cock 0.16`), creeps back 2° (`creepBack`) to 128 ms (`load 0.256`), slams to PLANTED at 180 ms (`hit 0.36`, `stop 0.38`, `settle 0.41`), shudders (`0.014`, fading out 0.56–0.64) while held stuck, then pulls straight back 0.12 m along `-blade` with no turn from 0.8 to 1.0 (400–500 ms) so the floor's wet ring holds still on screen. Click adds a 0.7° upward `lean` (`[0.012,0,0]`).
-  - **Tornado** (`SPIN_TURN`, `SPIN_RAISED`, `SPIN_RAISED_OVER`, `spinPose`, 500 ms): swing 3's lever carried twice round (720°), three level front crossings at 60, 160 and 260 ms (`SPIN_LAST = 260`, `SPIN_LAST_STOP = 308`; blow still at 60 ms, `impact 0.12`), blade trailing the hands with its edge leading and let go to whip through only after the third pass (260–308 ms). From 308 to 380 ms `slerpPose` (`outCubic`) stands the blade up about the edge's axis to `SPIN_RAISED` (`[-0.185,-0.219,-0.58,1.328,0.307,-2.208]`, flat to the eye on the left), overshoots 3° to `SPIN_RAISED_OVER` and settles 380–420 ms, held to 500 ms. Steel smear runs on the three front crossings (34–96, 137–196, 237–308 ms).
-  - **Flying slash** (`WAVE_CUT`, `SWINGS.wave`, 420 ms): swing 3's plane (`cutThrough`: `side 0`, `off 0.24`, `aim 1.65`, `pivot [-0.4,0]` (`PIVOT`), `hilt [[0.56,0.18],[0.7,-0.35],[0.69,-0.39]]`, `blade [78,56,42]`). Hit share moved from 0.12 (50 ms) to `0.4` (168 ms): gathers low right by 40 ms (`cock 40/420`), creeps back 2° (`creepBack`, `creep 2°`, `over 1°`) to 120 ms (`load 120/420`) while blade heat rises 0→1, snaps across to RELEASE at 168 ms, brakes at HELD (`42°`, `stop 200/420`, `settle 230/420`) instead of whipping through, with a 1 cm shudder (200–280 ms) as heat falls 1→0.2 by 250 ms and 0 by 420 ms.
+  - **Cleave** (`CLEAVE_CUT`, `SWINGS.cleave`, 500 ms): upright cutting plane (`cutThrough`: `side 90`, `off 0.54`, `aim 1.2`, `pivot [0,0]`, `hilt [[0.56,0.022],[0.6,-0.14],[0.6,-0.155]]`, `blade [97,-27,-28]`). `hilt[0]` sits at `0.022` (lowered four 2 % steps from `0.07` so the open left-sleeve cuff exits cleanly off the bottom edge at HIGH). Beats: HIGH by 80 ms (`cock 0.16`), creeps back 2° to 128 ms (`load 0.256`), slams to PLANTED at 180 ms (`hit 0.36`, `stop 0.38`, `settle 0.41`), shudders (`0.014`, fading out 0.56–0.64) while held stuck, then pulls straight back 0.12 m along `-blade` with no turn from 0.8 to 1.0 (400–500 ms) so the floor's wet ring holds still on screen. Click adds a 0.7° upward `lean` (`[0.012,0,0]`).
+  - **Tornado** (`SPIN_TURN`, `SPIN_RAISED`, `SPIN_RAISED_OVER`, `spinPose`, 500 ms): swing 3's lever carried twice round (720°), three level front crossings at 60, 160 and 260 ms (`SPIN_LAST = 260`, `SPIN_LAST_STOP = 308`; blow still at 60 ms, `impact 0.12`), blade trailing the hands with its edge leading and let go to whip through only after the third pass (260–308 ms). From 308 to 380 ms `carryPose` stands the blade up about the edge's axis to `SPIN_RAISED` (`[-0.185,-0.219,-0.58,1.328,0.307,-2.208]`, flat to the eye on the left), overshoots 3° to `SPIN_RAISED_OVER` and settles 380–420 ms, held to 500 ms. Steel smear runs on the three front crossings (34–96, 137–196, 237–308 ms).
+  - **Flying slash** (`WAVE_CUT`, `SWINGS.wave`, 420 ms): swing 3's plane (`cutThrough`: `side 0`, `off 0.24`, `aim 1.65`, `pivot [-0.4,0]` (`PIVOT`), `hilt [[0.56,0.18],[0.7,-0.35],[0.69,-0.39]]`, `blade [78,56,42]`). Hit share moved from 0.12 (50 ms) to `0.4` (168 ms): gathers low right by 40 ms (`cock 40/420`), creeps back 1.45° to 120 ms (`load 120/420`) while blade heat rises 0→1, snaps across to RELEASE at 168 ms, brakes at HELD (`42°`, `stop 200/420`, `settle 230/420`) instead of whipping through, with a 1 cm shudder (200–280 ms) as heat falls 1→0.2 by 250 ms and 0 by 420 ms.
 - **The stab** is a thrust, not a cut: the hilt only moves along one line (`STAB_HILT` to `STAB_AIM`), which ends on the
   crosshair. The move is 0.4 s (katana-all, 2026-12-05: 0.26 s could not hold a killed body on the blade long enough to
   read). Its beats (`STAB`, shares of the 400 ms move): drawn back 0.6 m down the line by 34 ms (`cock` 0.085; owner,
@@ -400,7 +402,7 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   about the wound (the wrench: the blade turns in him, never about its length).
 - **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
   stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
-  `stick` 14 ms, then `slerpPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
+  `stick` 14 ms, then `carryPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
   drives 0.15 m deeper by 490 ms (`driveTo`) with a 6 mm shudder, and pulls back by `_stab.peak - a.sink` as the game
   withdraws a buried blade so the steel in view never grows while the hands stand still. Its timings are exported as
   `FLURRY_STABS` (each stab's `out` share, `thrust`, `stick`, `back`) for the game's sink: since 2026-12-06 each of stabs
@@ -408,7 +410,7 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   `flurrySinkDepth`), in over the last half of the thrust, held through the 14 ms stick, out as the hands cross back
   0.22 m to the next; stab 6 keeps `SINK` (0.3, a kill 0.45) and its pull-out at 0.9. Measured on the Test Range: five
   short sinks to 0.2 each out to 0 before the next, then 0.3.
-- Hard contact (`a.contactKind === 'hard'`) adds a 2 cm damped shudder over 100 ms on top of the rig's drag. The blade
+- Hard contact (`a.contactKind === 'hard'`) adds a damped shudder that starts and ends at zero over 160 ms on top of the rig's drag. The blade
   shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
 - **Measured, not judged by eye alone.** `swordCut.test.ts` holds the rules as numbers on the clip itself: hand travel,
   the flat never leading, in plane, no roll, the edge within 25 degrees of straight at the target wound up and turning
@@ -458,7 +460,7 @@ two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 15%)`, leaning ~23 deg le
 140 ms (fast into a 3 deg overshoot at 100 ms, settling over 100..140 ms with a traveling mid-to-tip `smear.glint`);
 release eases back to `rest` in 160 ms (a left-click swing interrupts it cleanly). On every `a.deflect.n` increment (or a
 new legacy `a.parry >= 0`, mapped to `(0, -0.05, -0.60)`), both hands stay locked to `gripR`/`gripL` while the whole arms
-and blade snap in one frame to one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
+and blade move into one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
 `HIGH` `(55, 34)->(15, 22)` edge up, `HANGING` `(34, 44)->(66, 88)` tip down across body, `LOW` `(42, 93)->(85, 78)`,
 `LEFT` `(30, 70)->(24, 10)`, `RIGHT` `(76, 72)->(84, 12)`, `CROSS` `(36, 60)->(82, 18)`). Selection is deterministic (no
 `Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, left → `LEFT`/`CROSS`,
@@ -467,22 +469,21 @@ right → `RIGHT`, anything else → any of the seven), judged against the game'
 shot at the body crosses under the spot and is held at the box's floor, the same point for the chest or the legs; with
 one, real fire on the range (six shots from ahead at the chest, all cut at `(0.0, -0.18, -0.61)`) only ever went `LOW` and
 back. Now the same six give six different positions (hanging, right, left, high, low, home). Never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
-screen. Each snap emits a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across the jump (splitting into two fans over a
-mid-pose when the turn exceeds 125 deg), holds dead still for 90 ms with a 40 Hz / 1 deg decaying ring, and eases back to
-`HOME` via quaternion slerp by 225 ms once shots stop. Every third block adds a 2-frame (32 ms) edge-leading swipe from the
-new guard through the cut point (pure local `+X` rotation with zero axial spin, bright white swipe fan `[2.0, 2.0, 1.9]`
-and glint), holding 84 ms and returning by 250 ms. A parry (`a.deflect.parry`) starts from whichever arm position is active,
-sweeping a 150 deg golden-white crescent (`[2.4, 2.2, 1.8]`, `0.14 s`, three overlapping segments lerping the hilt from
-previous guard to `PARRY` at `(-0.34, -0.36, -0.98)` with both shoulder caps off-screen) and a large star glint at `P`,
-ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. The guard draws its fans and glints
-through the sword's one `SwordSmear` (made in `sword.ts`, handed over by `bindGuardSmear`), whose scene hook writes
-every buffer before three.js uploads it: a fan shows on the frame of the snap. The stab is 0.4 s, so held right click
-raises the guard 0.4 s after the press (was 0.26 s).
+screen. The flash starts immediately. The arms catch up over 32 ms from the last rendered pose, followed by
+an 11 Hz recoil that fades by 90 ms. The hands reach `HOME` again by 225 ms. Every third block carries on into a
+32 ms edge-leading swipe, then returns by 250 ms. A parry draws a single 150° golden crescent and a star at the cut
+point. Its 120 ms catch and settle lead into a 160 ms recovery. The katana's `SwordSmear` samples the full blade
+along a curved sweep and feathers the rim. Both steel and energy ribbons subdivide fast turns between frames.
 
 **Katana combat animations** (`swordClip.ts`, `swordGuard.ts`, `rig.ts`, `def.ts`, `gameplay.ts`; plan `docs/proposals/katana-combat-neon-guide.md`):
 - **3-hit light stab chain (`stab1`, `stab2`, `stab3`):** Three distinct two-handed thrust lines on the `thrustPose` / `stabAlong` engine (right-low 220 ms `stab1`, high-left 240 ms `stab2`, deep low-centre 300 ms `stab3` with target wrench), each chaining cleanly into the next draw-back pose (and `stab3` back to `REST`) with zero roll and full `a.sink` bury support.
 - **5 directional heavy loads and strikes (`rig.load(dir)` + `heavyUp`, `heavyOverhead`, `heavyLeft`, `heavyRight`, `heavyThrust`):** `rig.load('up' | 'overhead' | 'left' | 'right' | 'thrust' | null)` enters `a.swing = 'load'` / `a.load = dir` (160 ms ease onto the cut's or thrust's own path, slow creep over 0.16..0.90 s, subtle tension tremor from 0.50 s, traveling blade glint at `a.charge >= 1`, and 160 ms ease back to `REST` on `rig.load(null)`). Releasing into the matching `heavy*` move continues on the same arc with no pop (`heavyRight`/`heavyLeft` 560 ms full-screen sweeps; v2 `heavyUp` 520 ms 33°-angled rising slash with blade in view through hold/coil and no sleeve ends; v2 `heavyOverhead` 600 ms dead-centred `x = 0` shoulder-pivoted chop with 182..300 ms stop shudder and 300..330 ms dead hold; v2 `heavyThrust` 620 ms full-extension lunge sliding along `[0, 0, -1]` with `slide` field, 0.26 m load creep, 0.45 m pull-back, 0.99 m air / 1.09 m buried stroke, tip locked on crosshair, and wrench).
-- **Quick-tap RMB parry from rest and `parryWhiff` (`swordGuard.ts`):** `guardOverlay` now runs `applyDeflectOverlay` whenever `deflectActive` is true even when `a.swing !== 'windup'` (previously cut off after 1 frame from rest), so a quick parry plays its full 280 ms snap + hold + return to `REST`. A second parry while a parry reaction is still active (`deflectActive && deflectParry`) snaps to a distinct guard via `pickGuardPosition` with `PARRY_FAN_EDGE` and star glint so consecutive parries always show motion. `parryWhiff` (220 ms) snaps forward to `CHECK` with a white fan (`BLOCK_FAN` 0.5) and traveling glint (`bladeGlintRun`), holds still 50..110 ms, and returns to `REST` by 220 ms without touching `a.charge`, `holding`, or `getActiveGuardId()`.
+- **Quick parry.** `blockOverlay` handles parries from rest and the raised guard. A second parry during the first
+  moves to a new guard with a gold flash. `parryWhiff` reaches `CHECK` at 50 ms, gives slightly at the wrist until
+  110 ms and returns to rest by 220 ms.
+- **Co-op.** A remote player holding `sword` uses a shared two-hand pose in `HumanoidAnimator.computeKatana`.
+  The existing light gesture alternates the direction of the cut. The heavy gesture lifts overhead. Both keep
+  the right hand at the guard and the left hand on the lower grip. The existing guard signal raises the same hilt.
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
 cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses|stabs|stab1|stab2|stab3|heavyUp|heavyOverhead|heavyLeft|heavyRight|heavyThrust|heavy-quick|heavy-switch|heavy-cancel|heavy-noload|parry-hit|parry-whiff|parry`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
@@ -1210,7 +1211,13 @@ locks both `sheath.line` and `katana.guard` directly to the shared view-space li
 blade and sheath stay flush (< 0.5 mm) on every frame; for right-side wall-runs/clings, the left hand completes its regrip
 onto `carryL` before `MoveAnim` pulls the right hand to the wall. With `swordEnergy` fitted (no sheath), the unlit emitter
 hilt is carried upright in one hand on `katana.gripR` or its exact X-mirror `katana.gripLtop` (`ENERGY_CARRY_R` /
-`ENERGY_CARRY_L`). Verified in `katanaIaido.test.ts` (8 tests: socket geometry, zero sheath-katana drift, wrist bend < 35 deg,
+`ENERGY_CARRY_L`). Verified in `katanaIaido.test.ts` (socket geometry, zero sheath-katana drift, wrist bend < 35 deg,
 hidden sleeve ends, framing, right-wall hand-off ordering, all `MoveAnim`/`Offhand` actions, energy blade, and draw-slash
 exit) and visual captures (`tools/scripts/katana-sheath-hands.mjs`).
 
+The normal draw reaches contact at 110 ms. Dash and boost clear the sheath at 40 ms, with different recovery
+durations. `Rig` provides the live guard socket to `applyKatanaIaido` so the return and the next flick or sheath
+match the current stance. The support hand releases independently of the rising hilt. During a reversal, the pose
+driver keeps the last grip positions, sheath frame, extension along the blade curve and energy beam length.
+A click early in the flick blends back into the ordinary attack during its wind-up. `carryBlade` in `katanaKit.ts`
+handles free movement between the constrained poses in both play and the execution scenes.

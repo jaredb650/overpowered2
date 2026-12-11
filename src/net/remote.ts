@@ -200,6 +200,7 @@ export class RemotePlayer implements Shooter {
     }
     const c = this.char;
     c.root.visible = !this.hidden && !this.inVehicle;
+    c.root.userData.weapon = p.weapon;
     this.arm(p.weapon);
     c.root.position.fromArray(p.position);
     // Player looks down -Z; the allies' body faces +Z.
@@ -218,7 +219,6 @@ export class RemotePlayer implements Shooter {
     c.root.updateMatrixWorld(true);
     // Above the head and clear of the HUD's own markers, which sit at chest height on what they mark.
     if (!this.inVehicle) this.tag.copy(c.root.position).y += down ? 1.0 : p.move === 'crouch' || p.move === 'slide' ? 2.0 : 2.6;
-    c.root.userData.weapon = p.weapon;
     if (p.move === 'jet') this.jet(dt);
     // Their eye and aim now, for whatever of theirs follows the aim (a beam, a stream, a laser).
     const cp = Math.cos(p.pitch);

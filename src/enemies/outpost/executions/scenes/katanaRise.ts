@@ -282,7 +282,8 @@ const _k: PlaneKey = { a: 0, b: 0, th: 0 };
 function blend(out: PlaneKey, x: PlaneKey, y: PlaneKey, u: number): PlaneKey {
   out.a = x.a + (y.a - x.a) * u;
   out.b = x.b + (y.b - x.b) * u;
-  out.th = x.th + (y.th - x.th) * u;
+  // Gather with the elbows before bringing the point around in the same plane.
+  out.th = x.th + (y.th - x.th) * (u - 0.28 * u * (1 - u));
   return out;
 }
 

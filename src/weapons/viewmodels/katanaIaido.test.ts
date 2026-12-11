@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOOST_SLASH_DURATION, DASH_SLASH_CLEAR_AT, DASH_SLASH_DURATION, DRAW_SLASH_DURATION } from '../melee/katanaSheath';
 import { MoveAnim, type MoveSource } from '../../player/moveAnim';
 import { Arm } from './arms';
 import { ExecHands, inView, palmOf } from './execution';
@@ -437,5 +438,101 @@ describe('sheathed katana movement and off-hand poses', () => {
     expect(hands.R.relief).toBeUndefined();
     expect(hands.L.relief).toBeUndefined();
     expect(CARRY_R.p.x).toBeCloseTo(-CARRY_L.p.x, 5);
+  });
+});
+
+describe('Iaido handoffs', () => {
+  const guard = new THREE.Object3D();
+  function pose(view: Partial<KatanaIaidoView>, motion = baseMotion()): void {
+    applyKatanaIaido(hands, baseView(view), motion, guard);
+    hands.solve();
+  }
+
+  function snapshot() {
+    return [
+      socketWorld('katana', 'guard'), socketWorld('sheath', 'line'),
+      { p: hands.R.position.clone(), q: hands.R.quaternion.clone() },
+      { p: hands.L.position.clone(), q: hands.L.quaternion.clone() },
+    ];
+  }
+
+  function expectContinuous(before: ReturnType<typeof snapshot>): void {
+    const after = snapshot();
+    for (let i = 0; i < after.length; i++) {
+      expect(after[i]!.p.distanceTo(before[i]!.p)).toBeLessThan(0.001);
+      expect(after[i]!.q.angleTo(before[i]!.q)).toBeLessThan(0.003);
+    }
+  }
+
+  beforeEach(() => {
+    guard.position.set(0.21, -0.14, -0.55);
+    guard.rotation.set(0.86, 0.11, -0.76);
+    guard.updateMatrixWorld();
+  });
+
+  it.each([
+    ['drawing', false, DRAW_SLASH_DURATION, 0.079],
+    ['dashSlashing', false, DASH_SLASH_DURATION, DASH_SLASH_CLEAR_AT],
+    ['dashSlashing', true, BOOST_SLASH_DURATION, DASH_SLASH_CLEAR_AT],
+  ] as const)('%s (boost %s) clears smoothly and returns to the moving two-hand pose', (state, boost, duration, clear) => {
+    pose({});
+    const hip = snapshot();
+    pose({ state, boost, timer: 0 });
+    expectContinuous(hip);
+    pose({ state, boost, timer: clear - 1e-6 });
+    const before = snapshot();
+    pose({ state, boost, timer: clear + 1e-6 });
+    expectContinuous(before);
+    guard.position.x += 0.04;
+    guard.rotation.y -= 0.08;
+    guard.updateMatrixWorld();
+    pose({ state, boost, timer: duration });
+    const end = socketWorld('katana', 'guard');
+    expect(end.p.distanceTo(guard.position)).toBeLessThan(1e-6);
+    expect(end.q.angleTo(guard.quaternion)).toBeLessThan(1e-6);
+    expect(hands.L.position.distanceTo(socketWorld('katana', 'gripL').p)).toBeLessThan(1e-6);
+    expect(screenUV(socketWorld('sheath', 'mouth').p).v).toBeGreaterThan(1);
+  });
+
+  it.each(['flicking', 'sheathing'] as const)('starts %s from both live grips', state => {
+    pose({ state, timer: 0 });
+    const start = socketWorld('katana', 'guard');
+    expect(start.p.distanceTo(guard.position)).toBeLessThan(1e-6);
+    expect(start.q.angleTo(guard.quaternion)).toBeLessThan(1e-6);
+    expect(hands.L.position.distanceTo(socketWorld('katana', 'gripL').p)).toBeLessThan(1e-6);
+  });
+
+  it.each([0.04, 0.19, 0.28, 0.34, 0.46])('reverses a sheath at %s s and upgrades mid-draw with no jumps', timer => {
+    pose({ state: 'sheathing', timer });
+    const start = snapshot();
+    pose({ state: 'drawing', timer: 0 });
+    expectContinuous(start);
+    pose({ state: 'drawing', timer: 0.046 });
+    const partial = snapshot();
+    pose({ state: 'dashSlashing', timer: 0 });
+    expectContinuous(partial);
+  });
+
+  it('preserves the partially retracted energy blade when reversing into a draw', () => {
+    pose({ state: 'sheathing', timer: 0.30, energy: true });
+    const beam = hands.prop('katana').parts.beam!;
+    const length = beam.scale.z;
+    expect(length).toBeGreaterThan(0.02);
+    expect(length).toBeLessThan(1);
+    const start = snapshot();
+    pose({ state: 'drawing', timer: 0, energy: true });
+    expectContinuous(start);
+    expect(beam.scale.z).toBeCloseTo(length, 6);
+    pose({ state: 'drawing', timer: 0.11, energy: true });
+    expect(beam.scale.z).toBeCloseTo(1, 6);
+  });
+
+  it.each([false, true])('keeps the hands in place on the first frame of a draw from carry (energy %s)', energy => {
+    pose({ energy }, baseMotion({ dt: 0, offhandW: 1 }));
+    const start = snapshot();
+    pose({ state: 'drawing', timer: 0, energy });
+    expectContinuous(start);
+    pose({ state: 'drawing', timer: 0.075, energy });
+    expect(hands.R.position.distanceTo(socketWorld('katana', 'gripR').p)).toBeLessThan(1e-6);
   });
 });

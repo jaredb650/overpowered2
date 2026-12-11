@@ -3,8 +3,8 @@
  * (`a.deflect` from `Rig.deflect`, with fallback for the legacy `a.parry` from `Rig.swing('block')`).
  *
  * Seven whole-arm guard positions (HOME, HIGH, HANGING, LOW, LEFT, RIGHT, CROSS) move both hands together on the hilt
- * across the screen on each deflected shot: one-frame snap to the guard covering the cut point, white fan across the
- * jump, 90 ms dead-still hold with a 40 Hz ring, quick 2-frame edge-leading swipe on every third block, and a smooth
+ * across the screen on each deflected shot: short catch into the guard covering the cut point, white fan across the
+ * arc, a damped recoil and quick 2-frame edge-leading swipe on every third block, and a smooth
  * slow-fast-slow return to HOME (~225 ms after the last shot). Parry sweeps a 150-degree golden arc starting from
  * whichever position the arms are currently in.
  *
@@ -13,7 +13,8 @@
  */
 import * as THREE from 'three';
 import { clamp } from '../../../core/math';
-import { inOut, outCubic } from '../curves';
+import { inOut } from '../curves';
+import { carryPose } from './swordMotion';
 import type { Anim } from '../def';
 import type { Model } from '../kit/model';
 import { CUT } from '../../melee/deflect';
@@ -88,18 +89,18 @@ const RELEASE_S = 0.16;
 const OVERSHOOT_RAD = 3 * DEG2RAD;
 const BREATH_PERIOD = 3.0;
 
-/** Block timing: frame-0 snap, 90 ms dead-still hold + ring, 135 ms slow-fast-slow return (back at HOME by 225 ms). */
+/** Block timing: 90 ms catch and settle, 135 ms slow-fast-slow return (back at HOME by 225 ms). */
 const BLOCK_HOLD_S = 0.090;
 const BLOCK_RETURN_S = 0.135;
 const BLOCK_TOTAL_S = BLOCK_HOLD_S + BLOCK_RETURN_S;
 
-/** Every-3rd-block swipe timing: frame-0 snap, 32 ms (2 frames) edge-leading cut, 84 ms hold, 134 ms return. */
+/** Every-3rd-block swipe timing: 32 ms catch, 32 ms swipe, settle by 116 ms, 134 ms return. */
 const SWIPE_DUR_S = 0.032;
 const SWIPE_HOLD_S = 0.084;
 const SWIPE_RETURN_S = 0.134;
 const SWIPE_TOTAL_S = SWIPE_DUR_S + SWIPE_HOLD_S + SWIPE_RETURN_S;
 
-/** Parry timing: instant frame-0 snap, 120 ms hold + ring, 160 ms return (back at HOME by 280 ms). */
+/** Parry timing: 120 ms catch and settle, 160 ms return (back at HOME by 280 ms). */
 const PARRY_HOLD_S = 0.12;
 const PARRY_TOTAL_S = 0.28;
 
@@ -108,17 +109,16 @@ const WHIFF_UP = 50 / 220;
 const WHIFF_GLINT2 = 66 / 220;
 const WHIFF_HOLD = 110 / 220;
 
-/** 40 Hz blade ring at 1 degree amplitude, dying away during hold. */
-const RING_OMEGA = 40 * Math.PI * 2;
+/** A fast catch followed by a recoil that also reads at 30 fps. */
+const CATCH_S = 0.032;
+const RING_OMEGA = 11 * Math.PI * 2;
 const RING_AMP = 1.0 * DEG2RAD;
 
 /** Deflect fan looks (exact spec colours and lifetimes). */
 const BLOCK_FAN: SmearLook = { color: [1.8, 1.8, 1.7], life: 0.09, width: 0.96, bright: 1.0 };
 const WHIFF_FAN: SmearLook = { color: [1.8, 1.8, 1.7], life: 0.09, width: 0.96, bright: 0.5 };
 const SWIPE_FAN: SmearLook = { color: [2.0, 2.0, 1.9], life: 0.09, width: 1.0, bright: 1.15 };
-const PARRY_FAN_TAIL: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 0.45 };
-const PARRY_FAN_MID: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 0.85 };
-const PARRY_FAN_EDGE: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 1.35 };
+const PARRY_FAN: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 1.35 };
 
 /** Steel & energy blade geometry constants matching sword.ts (for view-space fan/glint positions). */
 const GUARD_Z = -0.112;
@@ -147,8 +147,6 @@ const _cutP = new THREE.Vector3();
 const _tipTarget = new THREE.Vector3();
 const _rootA = new THREE.Vector3();
 const _tipA = new THREE.Vector3();
-const _rootM = new THREE.Vector3();
-const _tipM = new THREE.Vector3();
 const _rootB = new THREE.Vector3();
 const _tipB = new THREE.Vector3();
 const _dirA = new THREE.Vector3();
@@ -201,6 +199,8 @@ let deflectSwipe = false;
 let swipeFanEmitted = false;
 let deflectT = 0;
 const deflectPose = new Float64Array(6);
+const catchFrom = new Float64Array(6);
+let catchLead = 0;
 const swipeEndPose = new Float64Array(6);
 const swipeCutP = new THREE.Vector3();
 
@@ -278,26 +278,6 @@ export function bladeGlintRun(a: Anim, pose: ArrayLike<number>, stage: number): 
   const size = 0.11 + 0.02 * f;
   const ms = f >= 0.9 ? 55 : 48;
   emitGlint(smear, a.time, bladePointAt(pose, f, _glintPt), size, ms, 0.008);
-}
-
-function mixLinear(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
-  for (let i = 0; i < 6; i++) out[i] = a[i]! + (b[i]! - a[i]!) * t;
-}
-
-/** Smoothly interpolates two 6-DOF poses via linear translation + shortest-arc quaternion slerp (zero Euler flips). */
-function mixPose(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
-  out[0] = a[0]! + (b[0]! - a[0]!) * t;
-  out[1] = a[1]! + (b[1]! - a[1]!) * t;
-  out[2] = a[2]! + (b[2]! - a[2]!) * t;
-  _e.set(a[3]!, a[4]!, a[5]!, 'XYZ');
-  _qA.setFromEuler(_e);
-  _e.set(b[3]!, b[4]!, b[5]!, 'XYZ');
-  _qB.setFromEuler(_e);
-  _qA.slerp(_qB, t);
-  _e.setFromQuaternion(_qA, 'XYZ');
-  out[3] = _e.x;
-  out[4] = _e.y;
-  out[5] = _e.z;
 }
 
 function composePoseMatrix(p: ArrayLike<number>): THREE.Matrix4 {
@@ -475,10 +455,10 @@ export function guardClip(a: Anim, cur: Float64Array, from: Float64Array, rest: 
     _overshoot[5] = COCK[5] - 0.025;
 
     if (tRaise <= RAISE_OVER_S) {
-      mixLinear(cur, from, _overshoot, outCubic(clamp(tRaise / RAISE_OVER_S)));
+      carryPose(cur, from, _overshoot, inOut(clamp(tRaise / RAISE_OVER_S)), 0.039, -0.055, 0.12);
     } else if (tRaise < RAISE_TOTAL_S) {
       const k = inOut(clamp((tRaise - RAISE_OVER_S) / (RAISE_TOTAL_S - RAISE_OVER_S)));
-      mixLinear(cur, _overshoot, COCK, k);
+      carryPose(cur, _overshoot, COCK, k);
       // Crisp traveling glint running from the middle of the blade to the tip as it settles.
       const smear = getSmear(a);
       if (smear) {
@@ -507,7 +487,9 @@ export function guardClip(a: Anim, cur: Float64Array, from: Float64Array, rest: 
       const breath = Math.sin(phase);
       cur[1] = cur[1]! + breath * 0.0018;
       cur[3] = cur[3]! + breath * 0.0028;
-      cur[4] = cur[4]! + Math.cos(phase) * 0.0012;
+      cur[0] += 0.0028 * Math.sin(phase * 0.5);
+      cur[2] += 0.004 * Math.sin(phase - 0.4) * clamp(tRaise - RAISE_TOTAL_S);
+      cur[4] += Math.sin(phase * 0.5) * 0.002;
     }
   } else {
     if (holding) {
@@ -518,11 +500,11 @@ export function guardClip(a: Anim, cur: Float64Array, from: Float64Array, rest: 
       currentGuard = 'home';
     }
     releaseT += a.dt;
-    mixPose(cur, releaseFrom, rest, inOut(clamp(releaseT / RELEASE_S)));
+    carryPose(cur, releaseFrom, rest, inOut(clamp(releaseT / RELEASE_S)), -0.047, 0.045, 0.085);
   }
 }
 
-/** Emits a white fan from blade A to blade B, inserting a curved mid-blade when the jump exceeds 125 deg to avoid pinching. */
+/** Emits a white fan from blade A to blade B, following the wrists for turns over 125 degrees. */
 function emitJumpFan(
   smear: SwordSmear,
   prevPose: ArrayLike<number>,
@@ -536,18 +518,19 @@ function emitJumpFan(
   _dirA.subVectors(tipA, rootA).normalize();
   _dirB.subVectors(tipB, rootB).normalize();
   if (_dirA.dot(_dirB) < -0.55) {
-    mixPose(_midPose, prevPose, nextPose, 0.5);
-    poseToBlade(_midPose, _rootM, _tipM);
-    smear.fan(rootA, tipA, _rootM, _tipM, look);
-    smear.fan(_rootM, _tipM, rootB, tipB, look);
+    // On wide turns follow the actual wrist path through the change of edge.
+    smear.fan(rootA, tipA, rootB, tipB, look, (u, root, tip) => {
+      carryPose(_midPose, prevPose, nextPose, u, 0.025, -0.04, 0.08);
+      poseToBlade(_midPose, root, tip);
+    });
   } else {
     smear.fan(rootA, tipA, rootB, tipB, look);
   }
 }
 
 /**
- * Quick-tap RMB parry whiff (`parryWhiff`, 220 ms): 0..50 ms `from` -> `CHECK` (out-cubic, one dim white fan on frame 0),
- * 50..110 ms dead still at `CHECK` (glint at 50 ms & 66 ms), 110..220 ms `CHECK` -> `rest` (inOut). Never sets `a.charge`
+ * Quick-tap RMB parry whiff (`parryWhiff`, 220 ms): 0..50 ms `from` -> `CHECK` (one dim white fan on frame 0),
+ * 50..110 ms settle at `CHECK` (glint at 50 ms & 66 ms), 110..220 ms `CHECK` -> `rest` (inOut). Never sets `a.charge`
  * or `holding` so it cannot be mistaken for the Instinct guard.
  */
 export function whiffClip(a: Anim, cur: Float64Array, from: Float64Array, rest: Pose): void {
@@ -570,9 +553,12 @@ export function whiffClip(a: Anim, cur: Float64Array, from: Float64Array, rest: 
   }
 
   if (p < WHIFF_UP) {
-    mixPose(cur, from, CHECK, outCubic(p / WHIFF_UP));
+    carryPose(cur, from, CHECK, inOut(p / WHIFF_UP), 0.03, -0.04, 0.085);
   } else if (p < WHIFF_HOLD) {
     for (let i = 0; i < 6; i++) cur[i] = CHECK[i]!;
+    const recoil = Math.sin(Math.PI * (p - WHIFF_UP) / (WHIFF_HOLD - WHIFF_UP));
+    cur[3] += 0.026 * recoil * recoil;
+    cur[2] -= 0.012 * recoil * recoil;
     if (!deflectActive) {
       if (whiffGlint < 1) {
         bladeGlintRun(a, cur, 0.50);
@@ -584,15 +570,15 @@ export function whiffClip(a: Anim, cur: Float64Array, from: Float64Array, rest: 
       }
     }
   } else {
-    mixPose(cur, CHECK, rest, inOut((p - WHIFF_HOLD) / (1 - WHIFF_HOLD)));
+    carryPose(cur, CHECK, rest, inOut((p - WHIFF_HOLD) / (1 - WHIFF_HOLD)), -0.038, 0.047, 0.095);
   }
 }
 
-/** Triggers a one-frame whole-arm guard snap (or parry / 3rd-block swipe) and emits its fan (and parry glint). */
+/** Triggers a whole-arm guard catch (or parry / 3rd-block swipe) and emits its fan (and parry glint). */
 function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: boolean): void {
   const smear = getSmear(a);
   // A second shot parried while the first parry reaction is still playing: the hilt is already at PARRY, so take
-  // the whole-arm guard block path with gold PARRY_FAN_EDGE and star glint (Section 4.5).
+  // the whole-arm guard block path with gold PARRY_FAN and star glint (Section 4.5).
   const chainedParry = parry && deflectActive && deflectParry;
   deflectSeq++;
   deflectActive = true;
@@ -605,11 +591,9 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
 
   // Previous frame's pose and blade root/tip in view space (whatever guard position the arms are currently in).
   const prevPose = hasRendered ? renderedPose : COCK;
-  let havePrev = smear ? smear.where(_rootA, _tipA) : false;
-  if (!havePrev) {
-    poseToBlade(prevPose, _rootA, _tipA);
-    havePrev = true;
-  }
+  catchFrom.set(prevPose);
+  catchLead = Math.min(a.dt, CATCH_S * 0.5);
+  if (!smear?.where(_rootA, _tipA)) poseToBlade(prevPose, _rootA, _tipA);
 
   if (deflectParry) {
     // Parry: 150-degree golden-white arc starting from whatever position the arms are currently in,
@@ -629,27 +613,19 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
     const endAng = screenAngle(_rootB, _tipB);
 
     if (smear) {
-      // Full, unpinched 150-degree golden-white crescent sweeping monotonically from the current arm hilt `_prevHilt`
-      // across the cut point and crosshair into `(_rootB, _tipB)` (3 overlapping segments, rising brightness).
+      // Sample one sweep so the light builds smoothly along the whole crescent.
       const sweep = 150 * DEG2RAD;
-      const startAng = endAng - sweep;
-      const sampleArc = (frac: number, rz: number, outR: THREE.Vector3, outT: THREE.Vector3) => {
-        _arcHilt.lerpVectors(_prevHilt, _hilt, frac);
-        const z = _arcHilt.z - 0.26 - frac * 0.20;
-        solveBladePose(_tempPose, _arcHilt, startAng + sweep * frac, z, rz);
-        poseToBlade(_tempPose, outR, outT);
-      };
-      // Segment 1 (tail): 0% -> 39% starting from the current arm position `_prevHilt`.
-      sampleArc(0.0, -0.95, _rootA, _tipA);
-      sampleArc(0.39, -0.45, _rootM, _tipM);
-      smear.fan(_rootA, _tipA, _rootM, _tipM, PARRY_FAN_TAIL);
-      // Segment 2 (mid): 31% -> 70% overlapping mid arc.
-      sampleArc(0.31, -0.55, _rootA, _tipA);
-      sampleArc(0.70, 0.15, _rootM, _tipM);
-      smear.fan(_rootA, _tipA, _rootM, _tipM, PARRY_FAN_MID);
-      // Segment 3 (leading edge): 61% -> exact parry end blade `(_rootB, _tipB)`.
-      sampleArc(0.61, 0.0, _rootM, _tipM);
-      smear.fan(_rootM, _tipM, _rootB, _tipB, PARRY_FAN_EDGE);
+      smear.fan(_rootA, _tipA, _rootB, _tipB, PARRY_FAN, (u, root, tip) => {
+        if (u === 1) {
+          root.copy(_rootB);
+          tip.copy(_tipB);
+          return;
+        }
+        _arcHilt.lerpVectors(_prevHilt, _hilt, u);
+        const z = _arcHilt.z - 0.26 - 0.2 * u - 0.31 * u ** 4;
+        solveBladePose(_tempPose, _arcHilt, endAng - sweep * (1 - u), z, -0.95 + 1.67 * u);
+        poseToBlade(_tempPose, root, tip);
+      });
       // Large bright star glint right at the cut point P, visible from frame 0.
       emitGlint(smear, a.time, _cutP, 0.30, 135, 0.016);
     }
@@ -668,7 +644,7 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
   poseToBlade(deflectPose, _rootB, _tipB);
 
   if (smear) {
-    emitJumpFan(smear, prevPose, deflectPose, _rootA, _tipA, _rootB, _tipB, chainedParry ? PARRY_FAN_EDGE : BLOCK_FAN);
+    emitJumpFan(smear, prevPose, deflectPose, _rootA, _tipA, _rootB, _tipB, chainedParry ? PARRY_FAN : BLOCK_FAN);
     if (chainedParry) emitGlint(smear, a.time, _cutP, 0.30, 135, 0.016);
   }
 
@@ -682,12 +658,13 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
 
 /**
  * Deflect overlay: runs after the move clip each frame. Detects new `a.deflect` hits (and legacy `a.parry` block calls),
- * snaps instantly on frame 0 to the new whole-arm guard position, optionally swipes in 1-2 frames on every 3rd block,
- * holds dead still for 84-90 ms with a tiny 40 Hz ring, and eases back to HOME via quaternion slerp.
+ * flashes on contact, carries the hands into the catch over 32 ms, then returns to the current guard.
+ * Every third block follows the catch with a second short swipe.
  */
 export function blockOverlay(a: Anim, cur: Float64Array): void {
   syncModelAndClock(a);
   if (a.swing !== 'parryWhiff') whiffP = -1;
+  if (a.swing !== 'windup') holding = false;
 
   const d = a.deflect;
   const newDeflect = d.n !== lastDeflectN;
@@ -713,73 +690,37 @@ export function blockOverlay(a: Anim, cur: Float64Array): void {
   }
 
   if (deflectActive) {
-    if (deflectParry) {
-      if (deflectT <= PARRY_HOLD_S) {
-        for (let i = 0; i < 6; i++) cur[i] = deflectPose[i]!;
-        const decay = 1 - clamp(deflectT / PARRY_HOLD_S);
-        const ring = Math.sin(deflectT * RING_OMEGA) * RING_AMP * decay;
-        cur[3] = cur[3]! + ring;
-        cur[4] = cur[4]! + ring * 0.7;
-      } else if (deflectT < PARRY_TOTAL_S) {
-        const k = inOut(clamp((deflectT - PARRY_HOLD_S) / (PARRY_TOTAL_S - PARRY_HOLD_S)));
-        mixPose(cur, deflectPose, cur, k);
-      } else {
-        deflectActive = false;
-        currentGuard = 'home';
-      }
-    } else if (deflectSwipe) {
-      const holdEnd = SWIPE_DUR_S + SWIPE_HOLD_S;
-      if (deflectT <= 1e-6) {
-        // Frame 0: crisp arrival at the new guard position before the 1-2 frame swipe slices through.
-        for (let i = 0; i < 6; i++) cur[i] = deflectPose[i]!;
-      } else if (deflectT < SWIPE_DUR_S) {
-        // Frame 1: mid-swipe cutting edge-first through the cut point.
-        if (!swipeFanEmitted) {
-          swipeFanEmitted = true;
-          const smear = getSmear(a);
-          if (smear) {
-            poseToBlade(deflectPose, _rootA, _tipA);
-            poseToBlade(swipeEndPose, _rootB, _tipB);
-            smear.fan(_rootA, _tipA, _rootB, _tipB, SWIPE_FAN);
-            emitGlint(smear, a.time, swipeCutP, 0.14, 55, 0.008);
-          }
-        }
-        mixPose(cur, deflectPose, swipeEndPose, clamp(deflectT / SWIPE_DUR_S));
-      } else if (deflectT <= holdEnd) {
-        // Frame 2+: swipe finished past cut point; emit fan if a large dt skipped frame 1, then hold dead still + ring.
-        if (!swipeFanEmitted) {
-          swipeFanEmitted = true;
-          const smear = getSmear(a);
-          if (smear) {
-            poseToBlade(deflectPose, _rootA, _tipA);
-            poseToBlade(swipeEndPose, _rootB, _tipB);
-            smear.fan(_rootA, _tipA, _rootB, _tipB, SWIPE_FAN);
-            emitGlint(smear, a.time, swipeCutP, 0.14, 55, 0.008);
-          }
-        }
-        for (let i = 0; i < 6; i++) cur[i] = swipeEndPose[i]!;
-        const holdElapsed = deflectT - SWIPE_DUR_S;
-        const decay = 1 - clamp(holdElapsed / SWIPE_HOLD_S);
-        const ring = Math.sin(holdElapsed * RING_OMEGA) * RING_AMP * decay;
-        cur[3] = cur[3]! + ring;
-        cur[4] = cur[4]! + ring * 0.7;
-      } else if (deflectT < SWIPE_TOTAL_S) {
-        const k = inOut(clamp((deflectT - holdEnd) / SWIPE_RETURN_S));
-        mixPose(cur, swipeEndPose, cur, k);
-      } else {
-        deflectActive = false;
-        currentGuard = 'home';
-      }
+    const arrival = deflectT + catchLead;
+    const swipeTime = arrival - CATCH_S;
+    const hold = deflectParry ? PARRY_HOLD_S : deflectSwipe ? SWIPE_DUR_S + SWIPE_HOLD_S : BLOCK_HOLD_S;
+    const total = deflectParry ? PARRY_TOTAL_S : deflectSwipe ? SWIPE_TOTAL_S : BLOCK_TOTAL_S;
+    const stop = deflectSwipe ? swipeEndPose : deflectPose;
+
+    if (arrival < CATCH_S) {
+      carryPose(cur, catchFrom, deflectPose, inOut(arrival / CATCH_S), 0.025, -0.04, 0.08);
     } else {
-      if (deflectT <= BLOCK_HOLD_S) {
-        for (let i = 0; i < 6; i++) cur[i] = deflectPose[i]!;
-        const decay = 1 - clamp(deflectT / BLOCK_HOLD_S);
-        const ring = Math.sin(deflectT * RING_OMEGA) * RING_AMP * decay;
-        cur[3] = cur[3]! + ring;
-        cur[4] = cur[4]! + ring * 0.7;
-      } else if (deflectT < BLOCK_TOTAL_S) {
-        const k = inOut(clamp((deflectT - BLOCK_HOLD_S) / BLOCK_RETURN_S));
-        mixPose(cur, deflectPose, cur, k);
+      if (deflectSwipe && !swipeFanEmitted) {
+        swipeFanEmitted = true;
+        const smear = getSmear(a);
+        if (smear) {
+          poseToBlade(deflectPose, _rootA, _tipA);
+          poseToBlade(swipeEndPose, _rootB, _tipB);
+          smear.fan(_rootA, _tipA, _rootB, _tipB, SWIPE_FAN);
+          emitGlint(smear, a.time, swipeCutP, 0.14, 55, 0.008);
+        }
+      }
+      if (deflectSwipe && swipeTime < SWIPE_DUR_S) {
+        carryPose(cur, deflectPose, stop, inOut(swipeTime / SWIPE_DUR_S));
+      } else if (deflectT <= hold) {
+        cur.set(stop);
+        const elapsed = swipeTime - (deflectSwipe ? SWIPE_DUR_S : 0);
+        const decay = 1 - clamp(elapsed / (hold + catchLead - CATCH_S - (deflectSwipe ? SWIPE_DUR_S : 0)));
+        const ring = Math.sin(elapsed * RING_OMEGA) * decay * decay;
+        cur[2] += ring * (deflectParry ? 0.012 : 0.018);
+        cur[3] += ring * RING_AMP;
+        cur[4] += ring * RING_AMP * 0.7;
+      } else if (deflectT < total) {
+        carryPose(cur, stop, cur, inOut((deflectT - hold) / (total - hold)), -0.038, 0.04, 0.09);
       } else {
         deflectActive = false;
         currentGuard = 'home';

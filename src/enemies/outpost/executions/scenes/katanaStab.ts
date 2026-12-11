@@ -106,6 +106,7 @@ export const TWIST_RAD = Math.PI / 2;
 /** Short flick swing angle off upright, out to the player's right (radians), and view-space guard shift (metres). */
 export const FLICK_ANGLE = THREE.MathUtils.degToRad(40);
 export const FLICK_RIGHT = 0.22;
+const flickShift = (u: number) => FLICK_RIGHT * u * (1.32 - 0.32 * u);
 
 /** Energy blade spark colour. */
 const SPARK = 0x8fe6ff;
@@ -180,7 +181,8 @@ export function computeStabPose(
     // 0.18..0.31: Rise smoothly from low-front-right into upright over his chest with zero blade roll.
     const u = inOut(seg(t, SHOW, WIND));
     const h = START_H + (TOP_H - START_H) * u;
-    const backOff = 0.16 * (1 - u);
+    // Lift close to the chest first. The hands travel forward as the point lines up.
+    const backOff = (0.16 + 0.13 * u) * (1 - u);
     const rightOff = 0.10 * (1 - u);
     out.guard.set(
       H.x - fwd.x * backOff + right.x * rightOff,
@@ -188,7 +190,7 @@ export function computeStabPose(
       H.z - fwd.z * backOff + right.z * rightOff,
     );
     // Pure swing about `right` (no twist about `dir`): tilted 20 deg back toward the player at 0.18 (clear of his chest), vertical by `WIND`.
-    const tilt = -THREE.MathUtils.degToRad(20) * (1 - u);
+    const tilt = -THREE.MathUtils.degToRad(20) * (1 - u) * (1 + 0.4 * u);
     _qSwing.setFromAxisAngle(right, tilt);
     out.dir.copy(DOWN).applyQuaternion(_qSwing).normalize();
     out.edge.copy(_e0).applyQuaternion(_qSwing).normalize();
@@ -253,7 +255,7 @@ export function computeStabPose(
     // 0.76..0.84: Short right-hand wrist flick out to the right (40 deg off upright, pure swing -> zero roll).
     const u = inQuad(seg(t, FLICK_FROM, FLICK_TO));
     const a = FLICK_ANGLE * u;
-    const shift = FLICK_RIGHT * u;
+    const shift = flickShift(u);
     out.guard.set(
       H.x + right.x * shift,
       H.y + PULL_H - 0.06 * u,
@@ -430,7 +432,7 @@ function frame(api: SceneApi, t: number): void {
   if (t < LOWER_FROM) {
     const u = inQuad(seg(t, FLICK_FROM, FLICK_TO));
     const a = FLICK_ANGLE * u;
-    _viewG.set(_pullG.x + FLICK_RIGHT * u, _pullG.y - 0.04 * u, Math.min(-0.34, _pullG.z) - 0.06 * u);
+    _viewG.set(_pullG.x + flickShift(u), _pullG.y - 0.04 * u, Math.min(-0.34, _pullG.z) - 0.06 * u);
     _qSwing.setFromAxisAngle(_flickAxis, a);
     _viewD.copy(_pullD).applyQuaternion(_qSwing).normalize();
     _viewE.copy(_pullE).applyQuaternion(_qSwing).normalize();

@@ -131,6 +131,26 @@ export function bladePose(): BladePose {
   return { guard: new THREE.Vector3(), dir: new THREE.Vector3(), edge: new THREE.Vector3() };
 }
 
+const _turn = new THREE.Quaternion();
+
+/** Free travel in view space. The guard follows a bow with the given midpoint
+ * offsets in metres. The wrists finish their turn after the hands lead out.
+ * Give this an eased weight and use the scene's own solver during contact. */
+export function carryBlade(
+  out: BladePose, a: BladePose, b: BladePose, u: number, lift: number, depth: number, lag: number,
+): BladePose {
+  const arc = 4 * u * (1 - u);
+  out.guard.lerpVectors(a.guard, b.guard, u);
+  out.guard.y += lift * arc;
+  out.guard.z += depth * arc;
+  guardFrame(a.dir, a.edge, _q);
+  guardFrame(b.dir, b.edge, _turn);
+  _q.slerp(_turn, u - lag * arc);
+  out.dir.set(0, 0, -1).applyQuaternion(_q);
+  out.edge.set(0, -1, 0).applyQuaternion(_q);
+  return out;
+}
+
 /**
  * Part way round a cut: the blade swings in the plane through `pivot` square to `normal`, `u` 0..1 of the way from angle
  * `a0` to `a1` (radians, right-handed about `normal`; angle 0 is the plane's own "right" — `normal` crossed with view up,

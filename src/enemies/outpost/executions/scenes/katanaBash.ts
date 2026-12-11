@@ -232,7 +232,10 @@ export function bashLine(out: Line, t: number, face: THREE.Vector3, from: Line, 
     return -_target.sub(LOAD_AT).dot(_aim.d);
   };
   if (t < STRIKE) {
-    blendLine(out, from, _aim, inOut(seg(t, start, LOADED)));
+    const u = inOut(seg(t, start, LOADED));
+    blendLine(out, from, _aim, u);
+    out.p.x -= 0.12 * u * (1 - u);
+    out.p.z -= 0.08 * u * (1 - u);
     out.p.addScaledVector(out.d, COCK * inOut(seg(t, LOADED - 0.04, STRIKE)));
     return out;
   }

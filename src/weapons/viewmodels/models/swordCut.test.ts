@@ -535,3 +535,66 @@ describe('the flurry', () => {
   });
 });
 
+
+describe('katana transitions', () => {
+  it.each(['light1', 'light2', 'light3'] as const)('%s spends the load bringing the hands around before the wrists', move => {
+    const a = new Anim();
+    a.dt = 0;
+    a.swing = move;
+    a.swingSeconds = MOVES[move][0];
+    const beats = KATANA_BEATS[move];
+    a.impact = beats.hit;
+    step(a, 0);
+    const start = frame(0);
+    step(a, beats.load / 2);
+    const halfway = frame(0);
+    step(a, beats.load);
+    const loaded = frame(0);
+    const straight = start.h.clone().lerp(loaded.h, 0.5);
+    expect(halfway.h.distanceTo(straight)).toBeGreaterThan(0.01);
+    const turn = start.q.angleTo(halfway.q) / start.q.angleTo(loaded.q);
+    expect(turn).toBeGreaterThan(0.25);
+    expect(turn).toBeLessThan(0.5);
+    expect(loaded.h.distanceTo(new THREE.Vector3().fromArray(KATANA_POSES[move].load))).toBeLessThan(1e-6);
+  });
+
+  it('starts the ground slam recovery from the extracted blade', () => {
+    const a = new Anim();
+    const beats = KATANA_BEATS.groundSlam;
+    a.dt = 0;
+    a.swing = 'groundSlam';
+    a.swingSeconds = 0.56;
+    a.impact = beats.hit;
+    step(a, 0.68);
+    const planted = frame(0);
+    step(a, beats.set - 1e-6);
+    const pulled = frame(0);
+    step(a, beats.set + 1e-6);
+    const recovery = frame(0);
+    expect(planted.h.distanceTo(pulled.h)).toBeCloseTo(0.14, 5);
+    expect(pulled.h.distanceTo(recovery.h)).toBeLessThan(1e-5);
+    expect(pulled.q.angleTo(recovery.q)).toBeLessThan(1e-5);
+    expect(a.sink).toBe(0);
+  });
+
+  it.each([30, 60, 120])('catches a parry and returns to rest at %d fps', hz => {
+    const a = new Anim();
+    a.dt = 1 / hz;
+    step(a, 0);
+    const start = frame(0);
+    a.deflect.n++;
+    a.deflect.parry = true;
+    let first = 0, peak = 0;
+    for (let i = 1; i <= Math.ceil(hz * 0.32); i++) {
+      a.time = i / hz;
+      step(a, 0);
+      const travel = frame(0).h.distanceTo(start.h);
+      if (i === 1) first = travel;
+      peak = Math.max(peak, travel);
+    }
+    expect(first).toBeGreaterThan(0.04);
+    expect(first).toBeLessThan(peak * 0.8);
+    expect(peak).toBeGreaterThan(0.7);
+    expect(frame(0).h.distanceTo(start.h)).toBeLessThan(1e-5);
+  });
+});
