@@ -6,8 +6,7 @@
  * sight, a Galil-style slab-sided walnut handguard, a steel-framed walnut stock, a ribbed walnut pistol grip, a straight
  * 24-round steel box magazine, stepped barrels, and a Vietnam-era open three-prong flash hider.
  *
- * Non-wood handguards (long slotted barrel, sculpted wide MP5 Navy short barrel with flared front lip, finger ridges and ribbed
- * underside) are moulded in the Awl's light sage green polymer (0x5a604e); the SD barrel's ribbed shroud is black. Reloading
+ * The grip, stock panels and handguards share a selectable walnut or polymer finish. The SD shroud stays black. Reloading
  * from empty runs the full MP5/G3 lock-back + mag swap + HK slap sequence on the left-side charging handle without rolling or
  * twisting the rifle.
  *
@@ -123,10 +122,33 @@ const WALNUT_DARK: Finish = { ...F.walnutDark, wear: 0.04 };
 const SAGE: Finish = { color: 0x5a604e, rough: 0.66, metal: 0.03, wear: 0 };
 const SAGE_GRIP: Finish = { color: 0x5a604e, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
 const SAGE_DARK: Finish = { color: 0x454a3c, rough: 0.72, metal: 0.04, wear: 0 };
-// The SD barrel's black polymer shroud (the owner's call: black, not the sage of the other handguards).
+// The SD barrel's black polymer shroud.
 const SD_POLY: Finish = { color: 0x1f2124, rough: 0.6, metal: 0.04, wear: 0 };
 const SD_GRIP: Finish = { ...SD_POLY, rough: 0.82, metal: 0.02, kind: Kind.stipple };
 const SD_DARK: Finish = { color: 0x0e0f11, rough: 0.74, metal: 0.04, wear: 0 };
+const FINISHES = {
+  Walnut: { base: WALNUT, dark: WALNUT_DARK, grip: WALNUT },
+  Green: { base: SAGE, dark: SAGE_DARK, grip: SAGE_GRIP },
+  Black: { base: SD_POLY, dark: SD_DARK, grip: SD_GRIP },
+};
+type FurnitureFinish = typeof FINISHES.Walnut;
+const PANELS = ['gripPanel', 'stockPanel', 'stdGuard', 'shortGuard', 'longGuard'] as const;
+
+// Keep each panel under its original parent so barrel and stock swaps hide every finish together.
+function finishVariants(m: Mesher, panel: typeof PANELS[number], draw: (finish: FurnitureFinish) => void): void {
+  for (const [name, finish] of Object.entries(FINISHES)) {
+    m.part(panel + name, [0, 0, 0], () => draw(finish));
+  }
+}
+
+function furnitureLook(finish: 'Green' | 'Black') {
+  return {
+    part: 'gripPanel' + finish,
+    also: PANELS.slice(1).map(panel => panel + finish),
+    hides: PANELS.map(panel => panel + 'Walnut'),
+  };
+}
+
 // The polymer stock (`harrowPoly`): matte black moulding with a slight sheen, on a dark-grey metal adapter block.
 const POLY_STOCK: Finish = { color: 0x18191c, rough: 0.5, metal: 0.04, wear: 0 };
 const POLY_ADAPTER: Finish = { color: 0x41464d, rough: 0.46, metal: 0.72, wear: 0.05 };
@@ -633,22 +655,24 @@ function carryHandle(m: Mesher): void {
 /** Ribbed walnut pistol grip, plus swappable steel-framed walnut stock (`stockStd`) and Swedish AK5 folding skeleton stock (`stockFold`). */
 function furniture(m: Mesher): void {
   // Ribbed walnut pistol grip: ergonomic swept curve with crisp horizontal grip grooves and steel base cap.
-  m.use(WALNUT);
-  const gripProf = curve([
-    [0.027, -0.004], [0.065, -0.004], [0.069, -0.018], [0.079, -0.044],
-    [0.092, -0.078], [0.097, -0.098], [0.084, -0.110], [0.054, -0.106],
-    [0.046, -0.074], [0.036, -0.042], [0.028, -0.018],
-  ], 3);
-  m.side(gripProf, 0.0305, { bevel: 0.0048, smooth: 50 });
+  finishVariants(m, 'gripPanel', f => {
+    m.use(f.base);
+    const gripProf = curve([
+      [0.027, -0.004], [0.065, -0.004], [0.069, -0.018], [0.079, -0.044],
+      [0.092, -0.078], [0.097, -0.098], [0.084, -0.110], [0.054, -0.106],
+      [0.046, -0.074], [0.036, -0.042], [0.028, -0.018],
+    ], 3);
+    m.side(gripProf, 0.0305, { bevel: 0.0048, smooth: 50 });
 
-  // Eleven crisp horizontal grip ribs wrapping the walnut pistol grip (`spine-v2-hero.png`).
-  m.use(WALNUT_DARK);
-  for (let i = 0; i < 11; i++) {
-    const t = i / 10;
-    const y = -0.026 - t * 0.070;
-    const z = 0.050 + t * 0.023 + Math.sin(t * Math.PI) * 0.0025;
-    m.at([0, y, z], [0.31, 0, 0], () => m.box(0.0322, 0.0024, 0.036, 0.0006));
-  }
+    // Eleven crisp horizontal grip ribs wrapping the walnut pistol grip (`spine-v2-hero.png`).
+    m.use(f.dark);
+    for (let i = 0; i < 11; i++) {
+      const t = i / 10;
+      const y = -0.026 - t * 0.070;
+      const z = 0.050 + t * 0.023 + Math.sin(t * Math.PI) * 0.0025;
+      m.at([0, y, z], [0.31, 0, 0], () => m.box(0.0322, 0.0024, 0.036, 0.0006));
+    }
+  });
   // Steel grip tang & bottom pommel cap.
   m.use(COMP_NITRIDE);
   m.at([0, -0.108, 0.070], [0.12, 0, 0], () => m.box(0.026, 0.004, 0.032, 0.001));
@@ -670,8 +694,10 @@ function furniture(m: Mesher): void {
     m.side(outerFrame, 0.0355, { bevel: 0.0030, holes: [woodCutout] });
 
     // Inset sculpted walnut stock panels filling the steel frame cleanly.
-    m.use(WALNUT);
-    m.side(woodCutout, 0.0315, { bevel: 0.0036, smooth: 45 });
+    finishVariants(m, 'stockPanel', f => {
+      m.use(f.base);
+      m.side(woodCutout, 0.0315, { bevel: 0.0036, smooth: 45 });
+    });
 
     // Subtle collar where stock neck joins the faceted rear receiver shoulder.
     m.use(COMP_NITRIDE);
@@ -944,11 +970,11 @@ function isightLens(model: Model): void {
 }
 
 /**
- * Sculpted wide MP5 Navy "tropical" polymer handguard in Awl sage green:
+ * Sculpted wide MP5 Navy "tropical" handguard:
  * distinctly wider than tall (~60 mm wide × ~40 mm tall), recessed upper finger/thumb shelf,
  * bold flared front hand-stop lip, ergonomic side finger ridges, and 11 transverse underside ribs.
  */
-function mp5NavyHandguard(m: Mesher): void {
+function mp5NavyHandguard(m: Mesher, f: FurnitureFinish): void {
   // Parametric cross-section generator (20 CCW points in XY looking toward -Z) along Z from front lip (-0.364) to trunnion (-0.156).
   // Built front-to-rear so `m.loft` produces outward normals on both the shell and end caps.
   const zStations: readonly {
@@ -1002,18 +1028,18 @@ function mp5NavyHandguard(m: Mesher): void {
     ];
   });
 
-  m.use(SAGE);
+  m.use(f.base);
   m.loft(rings, { capStart: true, capEnd: true });
 
   // Crisp upper longitudinal recessed finger/thumb channel tucked directly under the upper lip on both flanks.
   m.mirror(() => {
-    m.use(SAGE_DARK);
+    m.use(f.dark);
     m.at([0.0242, 0.0456, -0.258], [0.008, 0, 0], () => m.side(poly([
       [0.088, -0.0024], [0.088, 0.0024], [-0.088, 0.0024], [-0.088, -0.0024],
     ], 0.0010), 0.0036, { bevel: 0.0008 }));
 
     // Sculpted longitudinal finger-rest ridge lip right below the thumb groove (catches top light cleanly).
-    m.use(SAGE);
+    m.use(f.base);
     m.at([0.0282, 0.0410, -0.260], [0.008, 0, 0], () => m.side(poly([
       [0.090, -0.0020], [0.090, 0.0020], [-0.090, 0.0020], [-0.090, -0.0020],
     ], 0.0010), 0.0042, { bevel: 0.0010 }));
@@ -1021,42 +1047,42 @@ function mp5NavyHandguard(m: Mesher): void {
     // Six sculpted ergonomic finger traction ridges along the wide palm cheeks.
     for (let i = 0; i < 6; i++) {
       const z = -0.194 - i * 0.0255;
-      m.use(SAGE_GRIP);
+      m.use(f.grip);
       m.at([0.0304, 0.0302, z], [0.16, 0, -0.06], () => m.box(0.0034, 0.0155, 0.0105, 0.0012));
-      m.use(SAGE_DARK);
+      m.use(f.dark);
       m.at([0.0298, 0.0302, z - 0.0125], [0.16, 0, -0.06], () => m.box(0.0024, 0.0140, 0.0042, 0.0006));
     }
 
     // Authentic MP5 front push-pin housing boss & cross-pin near the upper front corner.
-    m.use(SAGE_DARK);
+    m.use(f.dark);
     m.at([0.0232, 0.0525, -0.346], [0, Math.PI / 2, 0], () => m.cyl(0.0052, 0.0055, 14, 0.0008));
     m.use(COMP_NITRIDE);
     m.at([0.0258, 0.0525, -0.346], [0, Math.PI / 2, 0], () => m.cyl(0.0028, 0.0024, 12, 0.0004));
   });
 
-  // Eleven crisp transverse moulded polymer grip ribs wrapping across the wide underside belly!
+  // Eleven crisp transverse grip ribs wrapping across the wide underside belly!
   for (let i = 0; i < 11; i++) {
     const t = i / 10;
     const z = -0.180 - t * 0.154;
     const yb = 0.0142 + t * 0.0016;
     const rw = 0.044 + Math.sin(t * Math.PI) * 0.005;
-    m.use(SAGE_GRIP);
+    m.use(f.grip);
     m.at([0, yb, z], null, () => m.front(poly([
       [-rw * 0.5, 0.0032], [-rw * 0.42, -0.0018], [rw * 0.42, -0.0018], [rw * 0.5, 0.0032],
     ], 0.0010), 0.0076, { bevel: 0.0012 }));
     if (i < 10) {
-      m.use(SAGE_DARK);
+      m.use(f.dark);
       m.at([0, yb + 0.0012, z - 0.0077], null, () => m.box(rw * 0.88, 0.0020, 0.0038, 0.0004));
     }
   }
 
   // Forward curved lip highlight rim accenting the flared front hand-stop chin.
-  m.use(SAGE_DARK);
+  m.use(f.dark);
   m.at([0, 0.0155, -0.354], [0.22, 0, 0], () => m.box(0.054, 0.0032, 0.006, 0.0008));
 }
 
 /**
- * Standard, short (MP5 Navy), SD (black ribbed shroud, integral can) and long (sage-green slotted shroud) barrel/handguard assemblies,
+ * Standard, short (MP5 Navy), SD (black ribbed shroud, integral can) and long (slotted shroud) barrel/handguard assemblies,
  * plus the shared shifting muzzle mount holding the 3-prong flash hider, ported brake, and octagonal-collar suppressor.
  */
 function barrels(m: Mesher): void {
@@ -1067,13 +1093,15 @@ function barrels(m: Mesher): void {
       [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.021, 0.0025], [0.0222, 0.055, 0.0025],
       [0.0148, 0.063, 0.0022], [-0.0148, 0.063, 0.0022], [-0.0222, 0.055, 0.0025], [-0.0222, 0.021, 0.0025],
     ], 0.0018);
-    m.use(WALNUT);
-    m.at([0, 0, -0.278], null, () => m.front(galilProf, 0.246, { bevel: 0.0022 }));
+    finishVariants(m, 'stdGuard', f => {
+      m.use(f.base);
+      m.at([0, 0, -0.278], null, () => m.front(galilProf, 0.246, { bevel: 0.0022 }));
 
-    // Subtle longitudinal finger relief groove carved into both flat walnut slab flanks.
-    m.use(WALNUT_DARK);
-    m.mirror(() => {
-      m.at([0.0218, 0.034, -0.278], null, () => m.box(0.0014, 0.008, 0.210, 0.0005));
+      // Subtle longitudinal finger relief groove carved into both flat walnut slab flanks.
+      m.use(f.dark);
+      m.mirror(() => {
+        m.at([0.0218, 0.034, -0.278], null, () => m.box(0.0014, 0.008, 0.210, 0.0005));
+      });
     });
 
     // Three crisp dark elongated cooling vent slots along the upper side of the walnut handguard (`spine-v2-hero.png`).
@@ -1112,14 +1140,16 @@ function barrels(m: Mesher): void {
     m.at([0, BORE, TIP_AT + 0.003], null, () => m.cyl(0.0114, 0.006, 20));
   });
 
-  // 2. Short barrel (`barrelShort`, `harrowShort`): the sculpted MP5 Navy sage handguard (`shortNavy`). With the suppressor the
+  // 2. Short barrel (`barrelShort`, `harrowShort`): the sculpted MP5 Navy handguard (`shortNavy`). With the suppressor the
   //    regular can threads onto its muzzle (the muzzle mount moves back by SHORT_SHIFT).
   m.part('barrelShort', [0, 0, 0], () => {
     const shortNotchZ = CHARGE_REST_Z + SHORT_CHARGE_SHIFT + CHARGE_TRAVEL;
 
-    // 2a. Sculpted MP5 Navy wide sage-green polymer handguard + chunky stepped short battle-rifle barrel (`shortNavy`).
+    // 2a. Sculpted MP5 Navy wide handguard + chunky stepped short battle-rifle barrel (`shortNavy`).
     m.part('shortNavy', [0, 0, 0], () => {
-      mp5NavyHandguard(m);
+      finishVariants(m, 'shortGuard', f => {
+        mp5NavyHandguard(m, f);
+      });
 
       // Heavy steel trunnion collar & front retainer band around the chunky short barrel.
       m.use(NITRIDE);
@@ -1188,13 +1218,13 @@ function barrels(m: Mesher): void {
   });
 
   // 3. Long barrel (`barrelLong`, `harrowLong`, hides `barrelStd`):
-  //    Matches `spine-v2-blueprint.png` long barrel, rendered in Awl's light sage green polymer!
+  //    Matches `spine-v2-blueprint.png` long barrel.
   m.part('barrelLong', [0, 0, 0], () => {
     const longNotchZ = CHARGE_REST_Z + LONG_CHARGE_SHIFT + CHARGE_TRAVEL;
     m.use(F.black);
     m.at([0, BORE + 0.004, -0.350], null, () => m.cyl(0.0155, 0.390, 16));
 
-    // Upper slotted sage-green polymer shroud (4 elongated horizontal vents + 4 angled front cooling gills per side).
+    // Upper slotted shroud (4 elongated horizontal vents + 4 angled front cooling gills per side).
     const upperSide = poly([
       [-0.154, 0.041], [-0.542, 0.041], [-0.542, 0.064], [-0.154, 0.064],
     ], 0.0015);
@@ -1208,25 +1238,27 @@ function barrels(m: Mesher): void {
       slot(-0.492, 0.046, -0.500, 0.059, 0.0032, 3),
       slot(-0.510, 0.046, -0.518, 0.059, 0.0032, 3),
     ];
-    m.use(SAGE);
-    m.mirror(() => {
-      m.at([0.0195, 0, 0], null, () => m.side(upperSide, 0.0055, { bevel: 0.001, holes: upperHoles }));
+    finishVariants(m, 'longGuard', f => {
+      m.use(f.base);
+      m.mirror(() => {
+        m.at([0.0195, 0, 0], null, () => m.side(upperSide, 0.0055, { bevel: 0.001, holes: upperHoles }));
+      });
+      m.at([0, 0.0625, -0.348], null, () => m.box(0.036, 0.006, 0.388, 0.0014));
+
+      // Lower ribbed forearm.
+      const lowerProf = poly([
+        [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.022, 0.0025], [0.0222, 0.042],
+        [-0.0222, 0.042], [-0.0222, 0.022, 0.0025],
+      ], 0.0016);
+      m.use(f.dark);
+      m.at([0, 0, -0.348], null, () => m.front(lowerProf, 0.388, { bevel: 0.002 }));
+
+      for (let i = 0; i < 16; i++) {
+        const z = -0.174 - i * 0.0228;
+        m.use(f.grip);
+        m.at([0, 0.026, z], null, () => m.box(0.0458, 0.025, 0.0115, 0.0014));
+      }
     });
-    m.at([0, 0.0625, -0.348], null, () => m.box(0.036, 0.006, 0.388, 0.0014));
-
-    // Lower ribbed sage-green polymer forearm.
-    const lowerProf = poly([
-      [-0.0175, 0.012], [0.0175, 0.012], [0.0222, 0.022, 0.0025], [0.0222, 0.042],
-      [-0.0222, 0.042], [-0.0222, 0.022, 0.0025],
-    ], 0.0016);
-    m.use(SAGE_DARK);
-    m.at([0, 0, -0.348], null, () => m.front(lowerProf, 0.388, { bevel: 0.002 }));
-
-    for (let i = 0; i < 16; i++) {
-      const z = -0.174 - i * 0.0228;
-      m.use(SAGE_GRIP);
-      m.at([0, 0.026, z], null, () => m.box(0.0458, 0.025, 0.0115, 0.0014));
-    }
 
     // Short forward Picatinny under-rail + flush side accessory pads.
     m.at([0, 0.0125, 0], [0, 0, Math.PI], () => rail(m, -0.388, -0.532, 0.021, COMP_NITRIDE));
@@ -1526,9 +1558,9 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // Multi-pass AO so mutually exclusive barrels, muzzles, stocks, mags, bolts, and optics never cast dark shadows onto each other.
   bakeModAo(m.tree, [
     {
-      on: ['stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleArch', 'handleRail', 'rearSight'],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stdGuardWalnut', 'stockStd', 'barrelStd', 'muzzleStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'follower', 'handleArch', 'handleRail', 'rearSight'],
       shade: [
-        [''], ['stockStd'], ['barrelStd'], ['muzzleStd'], ['magStd', 'follower'], ['handleArch'], ['handleRail'], ['rearSight'],
+        ['', 'gripPanelWalnut'], ['stockStd', 'stockPanelWalnut'], ['barrelStd', 'stdGuardWalnut'], ['muzzleStd'], ['magStd', 'follower'], ['handleArch'], ['handleRail'], ['rearSight'],
         ['boltStd'], ['chargeStd'], ['trigger'],
         ['brake'], ['canRegular'], ['magExt'], ['magwell'], ['stockFold'], ['stockPoly'], ['isight'],
         ['boltTuned', 'boltHardware'], ['chargeTuned'],
@@ -1536,14 +1568,28 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       ],
     },
     {
-      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
-      shade: [['barrelShort'], ['barrelSd']],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
+      shade: [['barrelShort', 'shortNavy', 'shortGuardWalnut'], ['barrelSd']],
     },
     {
-      on: ['stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
-      shade: [['barrelLong']],
+      on: ['gripPanelWalnut', 'stockPanelWalnut', 'stockStd', 'magStd', 'boltStd', 'chargeStd', 'trigger', 'handleArch', 'handleRail', 'rearSight'],
+      shade: [['barrelLong', 'longGuardWalnut']],
     },
   ]);
+
+  // Identical geometry across finishes. Reuse the walnut bake without overlapping the variants in the AO grid.
+  function copyPanelAo(node: typeof m.tree): void {
+    for (const panel of PANELS) {
+      const wood = node.children.find(c => c.name === panel + 'Walnut')?.layers.get('hard');
+      if (!wood) continue;
+      for (const finish of ['Green', 'Black']) {
+        const layer = node.children.find(c => c.name === panel + finish)!.layers.get('hard')!;
+        for (let i = 3; i < wood.a.length; i += 4) layer.a[i] = wood.a[i]!;
+      }
+    }
+    node.children.forEach(copyPanelAo);
+  }
+  copyPanelAo(m.tree);
 
   const model = new Model(m, kit.mats, {
     ao: false,
@@ -1639,6 +1685,8 @@ function buildHarrow(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       harrowMag: { part: 'magExt', hides: 'magStd' },
       harrowMagwell: { part: 'magwell' },
       harrowStock: { part: 'stockFold', hides: 'stockStd' },
+      harrowGreen: furnitureLook('Green'),
+      harrowBlack: furnitureLook('Black'),
       harrowPoly: { part: 'stockPoly', hides: 'stockStd' },
       harrowBolt: { part: 'boltTuned', also: ['chargeTuned', 'boltHardware'], hides: ['boltStd', 'chargeStd'] },
     },

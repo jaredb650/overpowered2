@@ -43,6 +43,49 @@ beforeAll(() => {
   def = harrowDef(makeStubKit());
 });
 
+describe('Harrow furniture', () => {
+  it('swaps finishes independently of the stock and barrel', () => {
+    const fitted = new Set<ModId>(['harrowGreen', 'harrowStock', 'harrowSd']);
+    expect(replacedMods(fitted, 'harrowBlack')).toEqual(['harrowGreen']);
+    expect(MOD_WARES.harrowGreen.price).toBeGreaterThan(0);
+    expect(MOD_WARES.harrowBlack.price).toBeGreaterThan(0);
+  });
+
+  it('changes all visible walnut together while leaving the SD shroud black', () => {
+    const root = def.model.root.clone();
+    root.visible = true;
+    const colors = (name: string) => {
+      const out = new Set<number>();
+      root.traverseVisible(part => {
+        if (part.name !== name) return;
+        part.traverseVisible(mesh => {
+          if (!(mesh instanceof THREE.Mesh)) return;
+          const a = mesh.geometry.getAttribute('aAlb')?.array;
+          if (a) for (let i = 0; i < a.length; i += 4) out.add((a[i] << 16) | (a[i + 1] << 8) | a[i + 2]);
+        });
+      });
+      return out;
+    };
+    for (const [barrel, guard] of [[null, 'stdGuard'], ['harrowShort', 'shortGuard'], ['harrowLong', 'longGuard'], ['harrowSd', null]] as const) {
+      for (const [mod, finish, color] of [['harrowGreen', 'Green', 0x5a604e], ['harrowBlack', 'Black', 0x1f2124], [null, 'Walnut', 0x4a2d1c]] as const) {
+        const mods = new Set<ModId>();
+        if (barrel) mods.add(barrel);
+        if (mod) mods.add(mod);
+        dressModel(root, def, mods);
+        for (const panel of ['gripPanel', 'stockPanel', 'stdGuard', 'shortGuard', 'longGuard']) {
+          const active = panel === 'gripPanel' || panel === 'stockPanel' || panel === guard;
+          for (const variant of ['Walnut', 'Green', 'Black']) {
+            const visible = colors(panel + variant);
+            if (active && variant === finish) expect(visible.has(color), panel + variant).toBe(true);
+            else expect(visible.size, panel + variant).toBe(0);
+          }
+        }
+        if (!guard) expect(colors('barrelSd').has(0x1f2124)).toBe(true);
+      }
+    }
+  });
+});
+
 describe('Harrow 2.0 stats, mods, and wiring', () => {
   it('keeps base Harrow stats and reload times unchanged', () => {
     const h = WEAPONS.harrow;

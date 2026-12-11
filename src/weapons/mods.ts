@@ -23,7 +23,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'forend';
+  slot?: 'sight' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
   /**
@@ -371,6 +371,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     }),
   },
   // A black polymer fixed stock: the look only, handling as the walnut stock it replaces. Same slot as the folding stock.
+  harrowGreen: { id: 'harrowGreen', weapon: 'harrow', name: 'Green polymer', slot: 'furniture', patch: {} },
+  harrowBlack: { id: 'harrowBlack', weapon: 'harrow', name: 'Black polymer', slot: 'furniture', patch: {} },
   harrowPoly: { id: 'harrowPoly', weapon: 'harrow', name: 'Polymer stock', slot: 'stock', patch: {} },
   harrowBolt: {
     id: 'harrowBolt', weapon: 'harrow', name: 'Tuned bolt', slot: 'trigger', patch: {},
@@ -1141,7 +1143,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
   'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock',
-  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowMag',
+  'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowGreen', 'harrowBlack', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',

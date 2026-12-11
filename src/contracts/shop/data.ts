@@ -669,11 +669,19 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   harrowLong: {
     price: 950, wave: 5,
-    lore: 'An elongated marksman barrel and sage-green slotted shroud for the Harrow. Cycles a hair slower, hits twenty percent harder, punches deeper through walls, and with AP or API fitted treats body armour as a rounding error.',
+    lore: 'An elongated marksman barrel and slotted handguard for the Harrow. Cycles a hair slower, hits twenty percent harder, punches deeper through walls, and with AP or API fitted treats body armour as a rounding error.',
   },
   harrowCan: {
     price: 600, wave: 4,
     lore: 'A heavy blued suppressor with an octagonal collar for the Harrow. Threads onto any of its barrels, the short one included. Keeps a battle rifle discreet enough that the next room only hears the bodies drop.',
+  },
+  harrowGreen: {
+    price: 350, wave: 2,
+    lore: 'Replaces the Harrow’s walnut grip, stock panels and handguard with sage green polymer. The SD handguard stays black.',
+  },
+  harrowBlack: {
+    price: 350, wave: 2,
+    lore: 'Replaces the Harrow’s walnut grip, stock panels and handguard with black polymer to match the SD handguard.',
   },
   harrowPoly: {
     price: 350, wave: 2,
