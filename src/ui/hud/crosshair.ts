@@ -412,6 +412,7 @@ export class Crosshair {
   private slashThrust: Flag;
   private slashHeavy: Flag;
   private slashCharged: Flag;
+  private slashInstant: Flag;
   private slashAngleQ = NaN;
   private hits: Record<HitKind, HitMarker>;
   private arcs: DamageArc[] = [];
@@ -569,6 +570,7 @@ export class Crosshair {
     this.slashThrust = new Flag(reticle, 'slash-thrust');
     this.slashHeavy = new Flag(reticle, 'slash-heavy');
     this.slashCharged = new Flag(reticle, 'slash-charged');
+    this.slashInstant = new Flag(reticle, 'slash-instant');
     this.comboTick = new Meter(comboFill, 'Y');
     this.comboShown = new Shown(this.comboHost);
     this.magTick = new Meter(magFill, 'Y');
@@ -995,6 +997,7 @@ export class Crosshair {
     this.slashThrust.set(active && slash!.mode === 'thrust');
     this.slashHeavy.set(active && (slash!.tier === 'heavy' || slash!.tier === 'charged'));
     this.slashCharged.set(active && slash!.tier === 'charged');
+    this.slashInstant.set(slash?.instantReady === true);
     if (active && slash!.mode === 'slash') {
       const deg = Math.round(slash!.angleDeg);
       const q = Object.is(deg, -0) ? 0 : deg;
@@ -1018,6 +1021,7 @@ export class Crosshair {
     this.slashThrust.set(false);
     this.slashHeavy.set(false);
     this.slashCharged.set(false);
+    this.slashInstant.set(false);
     if (!Number.isNaN(this.slashAngleQ)) {
       this.slashAngleQ = NaN;
       this.slashArrow.style.transform = '';

@@ -313,6 +313,8 @@ export interface KatanaSlashIndicator {
   tier: 'light' | 'heavy' | 'charged';
   /** 0..1 heavy charge while loading (0 during active swings). */
   charge: number;
+  /** True while clicking & holding LMB grants an instant full heavy charge (post-parry prime or end-of-heavy rhythm window). */
+  instantReady?: boolean;
 }
 
 export interface WeaponSystem extends GameSystem {

@@ -20,6 +20,25 @@ export const HEAVY_CHARGE_SECONDS = 0.50;
 export const FULL_CHARGE_SWING_SPEED = 1.75;
 /** Charge at or above this counts as full (float slack on the 0..1 ramp). */
 export const FULL_CHARGE_EPS = 0.999;
+/** Seconds after a perfect parry during which clicking and holding LMB grants an instant full heavy charge (consumed on the next move). */
+export const PARRY_INSTANT_CHARGE_SECONDS = 4.0;
+/** Normalized swing progress at which the end-of-heavy rhythm window opens during a heavy swing. */
+export const HEAVY_RHYTHM_START = 0.68;
+/** Post-swing grace seconds right after a heavy swing finishes naturally where clicking & holding LMB still hits the rhythm window for an instant full heavy charge. */
+export const HEAVY_RHYTHM_GRACE = 0.18;
+/** Forward lunge applied on every fully charged heavy attack (`charge >= FULL_CHARGE_EPS`), katana and Claymore. */
+export const HEAVY_CHARGE_LUNGE = {
+  /** Horizontal forward lunge speed (m/s) held across `seconds` (~2.0 m step). */
+  speed: 18,
+  /** Seconds the forward lunge velocity is maintained against ground friction. */
+  seconds: 0.11,
+  /** Exit speed floor kept along the lunge direction when the lunge finishes (never slows a player already moving faster). */
+  keep: 8,
+  /** Centre-to-centre clearance (m) plus target radius kept in front of a live enemy directly ahead so you never phase through them. */
+  stopPad: 0.85,
+  /** Subtle FOV punch (degrees) added on full-charge heavy release so the forward surge reads immediately. */
+  fov: 2.0,
+} as const;
 /** Katana RMB hold threshold (seconds): release under this stays a Quick Perfect Parry; holding at/above enters Guard + Instinct. */
 export const GUARD_HOLD_THRESHOLD = 0.14;
 /** Duration (seconds) of the katana's quick-parry check viewmodel animation (`parryWhiff`). */

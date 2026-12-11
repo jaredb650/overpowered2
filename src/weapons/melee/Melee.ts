@@ -25,9 +25,10 @@ import { SWORD, WEAPONS } from '../data';
 import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import {
-  BLADE_OLD, BODY_RADIUS, CLAYMORE, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA,
+  BLADE_OLD, BODY_RADIUS, CLAYMORE, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED,
+  HEAVY_CHARGE_LUNGE, HEAVY_CHARGE_SECONDS, HEAVY_RHYTHM_GRACE, HEAVY_RHYTHM_START, HOLD_THRESHOLD, KATANA,
   KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
-  MELEE, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
+  MELEE, PARRY_INSTANT_CHARGE_SECONDS, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
@@ -187,6 +188,8 @@ export class Melee {
   private fireHoldTime = 0;
   private fireHoldBack = false;
   private fireHoldDir: SwordLoad = 'up';
+  /** True when the current LMB hold was pressed while primed for an instant full heavy charge (post-parry or heavy rhythm window). */
+  private fireHoldInstant = false;
   /** True while frame-0 anticipation load pose is previewing on the viewmodel before `HOLD_THRESHOLD` commits Heavy Load. */
   private fireHoldPreview = false;
   /** Katana explicit light tap buffered while a previous swing or Knee Flurry draw is finishing. */
@@ -195,6 +198,10 @@ export class Melee {
   private loadDir: SwordLoad = 'up';
   private loadCharge = 0;
   private loadReadyCued = false;
+  /** Seconds left after a perfect parry where the next click-and-hold grants an instant full heavy charge. */
+  private parryChargeLeft = 0;
+  /** Post-swing grace seconds right after a heavy swing ends where clicking & holding LMB still hits the rhythm window. */
+  private heavyRhythmGrace = 0;
   /** Katana RMB quick-parry tap vs Guard + Instinct hold tracking. */
   private aimHeld = false;
   private aimHoldTime = 0;
@@ -224,6 +231,12 @@ export class Melee {
   private lungeSeconds = 0;
   /** Speed along the pull the player keeps on arrival: the energy blade's long fast pull ends at a run, not past the body. */
   private lungeKeep = Infinity;
+  /** Free forward lunge on fully charged directional heavies (`HEAVY_CHARGE_LUNGE`). */
+  private heavyLungeLeft = 0;
+  private heavyLungeSpeed = 0;
+  private heavyLungeKeep = 0;
+  private heavyLungeEntry = 0;
+  private readonly heavyLungeDir = new THREE.Vector3();
   /** Seconds into the swing its blow lands, and whether it has. */
   private impactAt = 0;
   private landed = false;
@@ -354,7 +367,7 @@ export class Melee {
   private drawingSlash = false;
   /** Reusable directional slash crosshair state (zero per-frame heap allocations). */
   private readonly slashIndicator: KatanaSlashIndicator = {
-    active: false, mode: 'slash', angleDeg: 0, tier: 'light', charge: 0,
+    active: false, mode: 'slash', angleDeg: 0, tier: 'light', charge: 0, instantReady: false,
   };
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat, private readonly modifiers: WeaponModifiers) {
@@ -406,14 +419,37 @@ export class Melee {
     return !this.katana || this.sheath.isDrawn;
   }
 
+  /** True while executing any of the five directional heavy attacks (`heavyUp`/`Overhead`/`Left`/`Right`/`Thrust`). */
+  private get isHeavySwing(): boolean {
+    return this.state === 'swing' && (this.special === 'heavy' || this.swing.move === 'heavyThrust');
+  }
+
+  /** True while a perfect parry has primed the next click-and-hold heavy for instant full charge. */
+  get parryChargeReady(): boolean {
+    return this.isBladeReady && this.parryChargeLeft > 0;
+  }
+
+  /** True while inside the end-of-heavy rhythm window (late heavy swing or post-swing grace) where clicking & holding grants instant full charge. */
+  get heavyRhythmReady(): boolean {
+    return this.isBladeReady && (this.heavyRhythmGrace > 0 || (this.isHeavySwing && this.p >= HEAVY_RHYTHM_START));
+  }
+
   /** Directional slash/thrust indicator for the crosshair while loading or swinging the drawn katana or Claymore. */
   get slashAim(): KatanaSlashIndicator {
     const ind = this.slashIndicator;
     if (!this.isBladeReady) {
       ind.active = false;
       ind.charge = 0;
+      ind.instantReady = false;
       return ind;
     }
+    const instantReady = this.state !== 'load' && (
+      this.parryChargeLeft > 0
+      || this.heavyRhythmGrace > 0
+      || (this.isHeavySwing && this.p >= HEAVY_RHYTHM_START)
+      || (this.fireHeld && this.fireHoldInstant)
+    );
+    ind.instantReady = instantReady;
     if (this.state === 'load' || (this.state === 'idle' && this.fireHoldPreview)) {
       const dir = this.state === 'load' ? this.loadDir : this.fireHoldDir;
       const charge = this.state === 'load' ? this.loadCharge : 0;
@@ -544,12 +580,15 @@ export class Melee {
     this.bufferedTap = null;
     this.loadCharge = 0;
     this.loadReadyCued = false;
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     this.heavyReleaseCharge = 0;
     this.aimHeld = false;
     this.aimHoldTime = 0;
     this.combo = '';
     this.special = null;
     this.lungeTarget = null;
+    this.heavyLungeLeft = 0;
     this.aimAt = null;
     this.dashActive = false;
     this.dashBoost = false;
@@ -588,7 +627,10 @@ export class Melee {
     this.clock += dt;
     const holdingAim = this.greatBlade && this.aimHeld && this.ctx.input.isDown('aim');
     this.parry.update(dt, holdingAim);
+    if (this.parryChargeLeft > 0) this.parryChargeLeft = Math.max(0, this.parryChargeLeft - dt);
+    if (this.heavyRhythmGrace > 0) this.heavyRhythmGrace = Math.max(0, this.heavyRhythmGrace - dt);
     this.holdLunge(dt);
+    this.tickHeavyLunge(dt);
     this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
     this.humTick();
@@ -632,7 +674,9 @@ export class Melee {
 
   /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
   consumeParryFeedback(): boolean {
-    return this.parry.consumeFeedback();
+    const first = this.parry.consumeFeedback();
+    if (this.greatBlade) this.parryChargeLeft = PARRY_INSTANT_CHARGE_SECONDS;
+    return first;
   }
 
   /** Left click while guarding: runs lookahead parry -> Instinct execution -> open parry window. */
@@ -642,6 +686,7 @@ export class Melee {
 
   /** Fresh RMB press outside guard: opens quick-parry window and snaps into CHECK immediately when lookahead finds no hit. */
   private startQuickParry(): void {
+    this.heavyRhythmGrace = 0;
     const opened = this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
     if (opened && this.parry.parriedCount === 0) {
       this.ctx.viewmodel.swing('parryWhiff', PARRY_WHIFF_SECONDS, 0);
@@ -850,6 +895,8 @@ export class Melee {
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
             this.fireHoldDir = this.readLoadDir();
+            this.fireHoldInstant = this.parryChargeLeft > 0 || this.heavyRhythmGrace > 0;
+            this.heavyRhythmGrace = 0;
             // Frame-0 anticipation: start moving the blade immediately without committing Heavy Load or charge yet.
             this.fireHoldPreview = true;
             this.ctx.viewmodel.load?.(this.fireHoldDir);
@@ -865,8 +912,9 @@ export class Melee {
             if (this.fireHoldTime >= HOLD_THRESHOLD) {
               const dir = this.fireHoldDir;
               const previewed = this.fireHoldPreview;
+              const instant = this.fireHoldInstant;
               this.clearFireHold(false);
-              this.startLoad(dir, previewed);
+              this.startLoad(dir, previewed, instant);
             }
           }
         }
@@ -908,10 +956,13 @@ export class Melee {
           if (!fireDown) {
             this.bufferedTap = backDown ? 'stab' : 'slash';
           } else {
+            const nextP = this.length > 0 ? Math.min(1, (this.timer + dt) / this.length) : 1;
+            const rhythmNow = this.isHeavySwing && Math.max(this.p, nextP) >= HEAVY_RHYTHM_START;
             this.fireHeld = true;
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
             this.fireHoldDir = this.readLoadDir();
+            this.fireHoldInstant = rhythmNow || this.parryChargeLeft > 0;
             this.fireHoldPreview = false;
           }
         } else if (this.fireHeld) {
@@ -990,8 +1041,9 @@ export class Melee {
               if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
                 this.finishSwingState();
                 const dir = this.fireHoldDir;
+                const instant = this.fireHoldInstant;
                 this.clearFireHold(false);
-                this.startLoad(dir);
+                this.startLoad(dir, false, instant);
                 break;
               }
             }
@@ -999,6 +1051,7 @@ export class Melee {
           break;
         }
 
+        const wasHeavy = this.isHeavySwing;
         this.finishSwingState();
         if (aimPressed) {
           this.bufferedTap = null;
@@ -1025,9 +1078,11 @@ export class Melee {
           else this.startLight();
         } else if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
           const dir = this.fireHoldDir;
+          const instant = this.fireHoldInstant;
           this.clearFireHold(false);
-          this.startLoad(dir);
+          this.startLoad(dir, false, instant);
         } else {
+          if (wasHeavy && !this.fireHeld) this.heavyRhythmGrace = HEAVY_RHYTHM_GRACE;
           this.state = 'idle';
           if (this.fireHeld && fireDown && !this.fireHoldPreview) {
             this.fireHoldPreview = true;
@@ -1051,6 +1106,8 @@ export class Melee {
               this.fireHoldTime = 0;
               this.fireHoldBack = backDown;
               this.fireHoldDir = this.readLoadDir();
+              this.fireHoldInstant = this.parryChargeLeft > 0 || this.heavyRhythmGrace > 0;
+              this.heavyRhythmGrace = 0;
               this.fireHoldPreview = true;
               this.ctx.viewmodel.load?.(this.fireHoldDir);
             }
@@ -1073,6 +1130,7 @@ export class Melee {
     this.fireHoldTime = 0;
     this.fireHoldBack = false;
     this.fireHoldDir = 'up';
+    this.fireHoldInstant = false;
     if (clearPreview && this.state !== 'load' && this.fireHoldPreview) {
       this.ctx.viewmodel.load?.(null);
     }
@@ -1106,6 +1164,7 @@ export class Melee {
     this.hitCount = this.killCount = this.armorHitCount = 0;
     this.fireBuffer = this.aimBuffer = 0;
     this.pulled = false;
+    this.heavyLungeLeft = 0;
     this.aimAt = null;
     this.touched = false;
     this.touchedBlood = false;
@@ -1390,6 +1449,8 @@ export class Melee {
   }
 
   private startLight(): void {
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     const d = this.def;
     this.chainOn();
     if (this.greatBlade) {
@@ -1410,6 +1471,8 @@ export class Melee {
    * In a chain it still locks on to an enemy just past slash reach and dashes at him.
    */
   private startLightStab(): void {
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     const chained = this.chainOn();
     const read = readCombo(this.combo, 't');
     this.combo = read.chain;
@@ -1425,6 +1488,8 @@ export class Melee {
 
   /** A combo move: it ends the chain, so the next slash/stab is the first again. */
   private startMove(move: KatanaMove, lock: EnemyInstance | null): void {
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     const m = this.kit.moves[move];
     this.next = 0;
     this.stabNext = 0;
@@ -1456,23 +1521,30 @@ export class Melee {
     return 'up';
   }
 
-  /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; locks `loadDir` to `dir`, clears any light combo/buffer and begins charge ramp. */
-  private startLoad(dir: SwordLoad, previewed = false): void {
+  /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; locks `loadDir` to `dir`, clears any light combo/buffer and begins charge ramp (or snaps to full charge when `instant` / parry-primed). */
+  private startLoad(dir: SwordLoad, previewed = false, instant = false): void {
+    const instantCharge = instant || this.parryChargeLeft > 0;
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     this.next = 0;
     this.stabNext = 0;
     this.combo = '';
     this.bufferedTap = null;
     this.special = null;
     this.loadDir = dir;
-    this.loadCharge = 0;
-    this.loadReadyCued = false;
+    this.loadCharge = instantCharge ? 1 : 0;
+    this.loadReadyCued = instantCharge;
     this.beginAttack('load', 0);
     const a = this.ctx.viewmodel.a;
     if (!previewed || (a && a.swing !== 'load')) {
       this.ctx.viewmodel.load?.(this.loadDir);
     }
-    this.ctx.viewmodel.setCharge(0);
-    this.ctx.audio.play('katana_heavy_charge', { pitch: this.energy ? ENERGY.speed : 1, pitchJitter: 0.05 });
+    this.ctx.viewmodel.setCharge(this.loadCharge);
+    if (instantCharge) {
+      this.ctx.audio.play('katana_heavy_ready', { pitch: 1.06, pitchJitter: 0.02 });
+    } else {
+      this.ctx.audio.play('katana_heavy_charge', { pitch: this.energy ? ENERGY.speed : 1, pitchJitter: 0.05 });
+    }
   }
 
   /** Cancels Heavy Load Stance cleanly without firing an attack (RMB, kick, holster, sheath, etc.). */
@@ -1559,7 +1631,7 @@ export class Melee {
     // A lean against the cut while it loads; the kick and the punch come as the blow lands (landSwing).
     if (swing.lean && impact > 0) c.camera.kick(swing.lean[0], swing.lean[1], swing.lean[2]);
 
-    if (!flurry) this.approach(swing, lock);
+    if (!flurry) this.approach(swing, lock, charge);
     this.impactAt = seconds * impact;
     this.landed = false;
     this.landSwing();
@@ -1568,6 +1640,7 @@ export class Melee {
 
   /** Right click held past `GUARD_HOLD_THRESHOLD`: full defensive guard + Instinct mode (closes any pending quick parry without whiff). */
   private startGuard(): void {
+    this.heavyRhythmGrace = 0;
     this.parry.endQuickParryToGuard();
     this.beginAttack('guard', 0);
     this.ctx.viewmodel.swing('windup', this.claymore ? 0.42 : 0.3);
@@ -1899,8 +1972,8 @@ export class Melee {
   // Closing the gap
   // -------------------------------------------------------------------------------------------
 
-  /** A step for a body just out of reach, or, with the katana/claymore, the charge out of a run or the lock of a stab in a chain. */
-  private approach(swing: MeleeSwing, lock: EnemyInstance | null): void {
+  /** A step for a body just out of reach, or, with the katana/claymore, the charge out of a run, the lock of a stab in a chain, or a full-charge heavy lunge. */
+  private approach(swing: MeleeSwing, lock: EnemyInstance | null, charge = 0): void {
     if (lock) {
       const L = this.kit.lock;
       const e = this.energy;
@@ -1916,6 +1989,10 @@ export class Melee {
     }
     // The tornado turns where it stands and the flying slash leaves the blade: neither steps in.
     if (this.special === 'tornado' || this.special === 'wave') return;
+    if (this.greatBlade && (this.special === 'heavy' || swing.move === 'heavyThrust') && charge >= FULL_CHARGE_EPS) {
+      this.startHeavyLunge();
+      return;
+    }
     if (this.katana && BLADE_OLD) {
       this.lungeOld();
       return;
@@ -2101,6 +2178,73 @@ export class Melee {
     const want = Math.min(this.lungeSpeed, (dist - this.lungeStop) / over);
     const need = want - player.velocity.dot(to);
     if (need > 0) player.velocity.addScaledVector(to, need);
+  }
+
+  /** Forward surge applied on every fully charged heavy attack (`charge >= FULL_CHARGE_EPS`), katana and Claymore. */
+  private startHeavyLunge(): void {
+    const c = this.ctx;
+    const player = c.player;
+    const dir = this.heavyLungeDir.set(player.forward.x, 0, player.forward.z);
+    if (dir.lengthSq() < 1e-6) dir.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    dir.normalize();
+    const L = HEAVY_CHARGE_LUNGE;
+    this.heavyLungeSpeed = L.speed;
+    this.heavyLungeKeep = L.keep;
+    this.heavyLungeEntry = Math.max(0, player.velocity.dot(dir));
+    this.heavyLungeLeft = L.seconds;
+    c.camera.fovPunch(L.fov, 0.14);
+    this.tickHeavyLunge(0);
+  }
+
+  /**
+   * Maintains the full-charge heavy's forward lunge velocity across `HEAVY_CHARGE_LUNGE.seconds` without
+   * canceling slides/momentum, and brakes cleanly if a live enemy is directly ahead so you never phase through them.
+   */
+  private tickHeavyLunge(dt: number): void {
+    if (this.heavyLungeLeft <= 0) return;
+    this.heavyLungeLeft -= dt;
+    const c = this.ctx;
+    const player = c.player;
+    const dir = this.heavyLungeDir;
+    const along = player.velocity.dot(dir);
+
+    const eye = player.eye;
+    const checkRange = HEAVY_CHARGE_LUNGE.stopPad + 2.2;
+    const n = Math.min(c.enemies.query(eye, checkRange, this.list) || 0, MAX_LIST);
+    let blocked = false;
+    for (let i = 0; i < n; i++) {
+      const e = this.list[i]!;
+      if (!e.alive) continue;
+      const to = this.vA.subVectors(e.center, eye);
+      to.y = 0;
+      const ahead = to.dot(dir);
+      if (ahead <= 0) continue;
+      const radius = this.radiusOf(e);
+      const stop = HEAVY_CHARGE_LUNGE.stopPad + radius;
+      if (ahead > stop) continue;
+      const latSq = to.lengthSq() - ahead * ahead;
+      if (latSq <= (radius + 0.45) * (radius + 0.45)) {
+        blocked = true;
+        break;
+      }
+    }
+
+    if (blocked) {
+      this.heavyLungeLeft = 0;
+      const cap = Math.max(this.heavyLungeEntry, 2);
+      if (along > cap) player.velocity.addScaledVector(dir, cap - along);
+      return;
+    }
+
+    if (this.heavyLungeLeft <= 0) {
+      this.heavyLungeLeft = 0;
+      const cap = Math.max(this.heavyLungeEntry, this.heavyLungeKeep);
+      if (along > cap) player.velocity.addScaledVector(dir, cap - along);
+      return;
+    }
+
+    const need = this.heavyLungeSpeed - along;
+    if (need > 0) player.velocity.addScaledVector(dir, need);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -2872,6 +3016,9 @@ export class Melee {
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
         this.bufferedTap = null;
+        this.parryChargeLeft = 0;
+        this.heavyRhythmGrace = 0;
+        this.heavyLungeLeft = 0;
         this.aimHeld = false;
         this.aimHoldTime = 0;
         c.audio.play('gear_rustle', { pitchJitter: 0.04 });
@@ -2900,6 +3047,9 @@ export class Melee {
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
         this.bufferedTap = null;
+        this.parryChargeLeft = 0;
+        this.heavyRhythmGrace = 0;
+        this.heavyLungeLeft = 0;
         this.aimHeld = false;
         this.aimHoldTime = 0;
         break;
@@ -2920,6 +3070,8 @@ export class Melee {
 
   /** Real in-place draw cut: hits whoever is in front like a normal slash, slanted on katanaDraw's rising cut plane. */
   private executeDrawSlashCut(): void {
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
     const c = this.ctx;
     const swing = MELEE.sword.chain[0]!;
     this.swing = swing;
@@ -2973,6 +3125,9 @@ export class Melee {
    *   bigger supersonic crescent/shockwave/jet-exhaust VFX, and `katana_boost_slash` SFX.
    */
   private beginDashSlash(): void {
+    this.parryChargeLeft = 0;
+    this.heavyRhythmGrace = 0;
+    this.heavyLungeLeft = 0;
     const c = this.ctx;
     const p = c.player;
     const boost = p.jumpJet === true;

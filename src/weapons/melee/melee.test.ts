@@ -109,10 +109,12 @@ describe('katana reach', () => {
 
   it('standing still, nothing 4 m away is cut and nothing pulls the player there', () => {
     const d = ahead(4);
-    r.input.simulate('fire', true);
-    walk(0.9);
-    r.input.simulate('fire', false);
-    walk(0.3);
+    for (let i = 0; i < 3; i++) {
+      r.input.simulate('fire', true);
+      walk(1 / 60);
+      r.input.simulate('fire', false);
+      walk(0.3);
+    }
     expect(d.hits.length).toBe(0);
     expect(-r.player.position.z).toBeLessThan(0.05);
   });

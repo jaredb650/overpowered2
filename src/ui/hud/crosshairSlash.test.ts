@@ -211,12 +211,19 @@ describe('Crosshair directional katana slash indicator', () => {
     expect(slashArrow.style.transform).toBe('rotate(180deg)');
 
     // Charged heavyThrust: slash-thrust + slash-heavy + slash-charged set.
-    Object.assign(indicator, { active: true, mode: 'thrust', angleDeg: 0, tier: 'charged', charge: 1 });
+    Object.assign(indicator, { active: true, mode: 'thrust', angleDeg: 0, tier: 'charged', charge: 1, instantReady: false });
     xh.update(state, 1 / 60, 0);
     expect(reticle.classList.contains('slash-active')).toBe(true);
     expect(reticle.classList.contains('slash-thrust')).toBe(true);
     expect(reticle.classList.contains('slash-heavy')).toBe(true);
     expect(reticle.classList.contains('slash-charged')).toBe(true);
+    expect(reticle.classList.contains('slash-instant')).toBe(false);
+
+    // Instant heavy charge primed (after perfect parry or during heavy rhythm grace): slash-instant lights up even while idle.
+    Object.assign(indicator, { active: false, mode: 'slash', angleDeg: 0, tier: 'light', charge: 0, instantReady: true });
+    xh.update(state, 1 / 60, 0);
+    expect(reticle.classList.contains('slash-active')).toBe(false);
+    expect(reticle.classList.contains('slash-instant')).toBe(true);
 
     // Reset clears all slash classes and arrow transform.
     xh.reset();
@@ -224,6 +231,7 @@ describe('Crosshair directional katana slash indicator', () => {
     expect(reticle.classList.contains('slash-thrust')).toBe(false);
     expect(reticle.classList.contains('slash-heavy')).toBe(false);
     expect(reticle.classList.contains('slash-charged')).toBe(false);
+    expect(reticle.classList.contains('slash-instant')).toBe(false);
     expect(slashArrow.style.transform).toBe('');
   });
 });

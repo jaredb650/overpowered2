@@ -538,6 +538,10 @@
 .xh-reticle.slash-heavy .xh-slash-arrow .xh-svg, .xh-reticle.slash-heavy .xh-slash-thrust .xh-svg { transform: scale(1.08); }
 .xh-reticle.slash-charged .xh-slash .xh-slash-accent { fill: #ffcb6b; }
 .xh-reticle.hostile.slash-charged .xh-slash .xh-slash-accent { fill: #ff6e42; }
+/* Instant heavy charge primed (after a perfect parry or during the end-of-heavy rhythm window). */
+.xh-reticle.slash-instant .xh-core .xh-svg *, .xh-reticle.slash-instant .xh-arm .xh-svg * { fill: #ffcb6b; }
+.xh-reticle.hostile.slash-instant .xh-core .xh-svg * { fill: #ffcb6b; }
+.xh-reticle.slash-instant.slash-active .xh-slash-dot .xh-svg * { fill: #ffcb6b; }
 .hm .xh-svg * { stroke: #000; stroke-width: 1.2; paint-order: stroke; }
 /* The Autoraffica's smart aim (crosshair.ts): the circle a head must be inside, sized in px; locked, it and the reticle go red. */
 .xh-smart { position: absolute; pointer-events: none; }
