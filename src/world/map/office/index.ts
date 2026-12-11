@@ -51,9 +51,9 @@ function spawns(spec: MapSpec): void {
     ...FLYERS.map(([x, y, z]) => ({ position: new THREE.Vector3(x, y, z), zone: 'ring-plaza', kind: 'air' as const })),
   ];
   for (const p of [...PICKUPS_OUT, ...PICKUPS_IN]) spec.pickup(p[0], p[1], p[2]);
-  // In the lobby, looking out at the plaza through the doors.
-  spec.playerSpawns.push({ position: new THREE.Vector3(3.5, 0.1, 4), yaw: Math.PI });
-  spec.playerSpawns.push({ position: new THREE.Vector3(7, 0.1, 4), yaw: Math.PI });
+  // Inside the lobby, facing reception with clear space to move.
+  spec.playerSpawns.push({ position: new THREE.Vector3(4, 0.1, 14.5), yaw: 0 });
+  spec.playerSpawns.push({ position: new THREE.Vector3(6, 0.1, 14.5), yaw: 0 });
 }
 
 function views(spec: MapSpec): void {

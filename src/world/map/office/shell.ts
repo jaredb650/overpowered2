@@ -71,7 +71,12 @@ function glassWall(b: Builder, w: (typeof INNER)[number]): void {
     else g.bevel(w.at, y, u, d, hy, hu, 0.01);
     g.tint(1);
   };
-  put(w.from, w.to, w.y0, w.y0 + 0.08, 0.06);
+  let u0 = w.from;
+  for (const h of w.holes) {
+    put(u0, h.at - h.w / 2, w.y0, w.y0 + 0.08, 0.06);
+    u0 = h.at + h.w / 2;
+  }
+  put(u0, w.to, w.y0, w.y0 + 0.08, 0.06);
   put(w.from, w.to, w.y1 - 0.12, w.y1, 0.08);
   const n = Math.round((w.to - w.from) / 1.6);
   for (let i = 0; i <= n; i++) {
@@ -92,7 +97,12 @@ function stairs(b: Builder): void {
   // Stair A: up the west side of the core, the gallery along the east.
   b.stairs(STAIR_A.x, STAIR_A.z0, LV.g, STAIR_A.x, STAIR_A.z1, LV.f2, STAIR_A.w);
   b.rail([STAIR_A.gallery + 0.05, LV.f2, -6.3, STAIR_A.gallery + 0.05, LV.f2, STAIR_A.z1]);
-  b.rail([-3.8, LV.f2, STAIR_A.z1 + 0.05, STAIR_A.gallery, LV.f2, STAIR_A.z1 + 0.05]);
+  // The landing at z1 is the way out. Run the handrail down the flight instead of across it.
+  b.rail([-3.62, 0, STAIR_A.z0, -3.62, LV.f2, STAIR_A.z1]);
+  for (let i = 0; i < 9; i++) {
+    const t = (i + 0.5) / 9;
+    b.g.use('emissiveDim').box(-3.8, LV.f2 * t + 0.32, STAIR_A.z0 + t * (STAIR_A.z1 - STAIR_A.z0), 0.055, 0.033, 0.16);
+  }
   // The roof stair, along the north wall of the open office.
   b.k.stairs(STAIR_R.x0, STAIR_R.z, LV.f2, STAIR_R.x1, STAIR_R.z, LV.roof, STAIR_R.w, 'steel');
   const s = STAIR_R.z + STAIR_R.w / 2 + 0.25;

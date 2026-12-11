@@ -86,7 +86,7 @@ export const ROOMS: readonly Room[] = [
   room('g', 'refinery-break', 'BREAK ROOM', rect(-28, -2, -14, 18), 'tile', [0.86, 0.8, 0.66], [0.92, 0.56, 0.24], 0xfff0dc, 34),
   room('g', 'refinery-records', 'RECORDS', rect(-14, -2, -4, 8), CARPET, [0.34, 0.32, 0.3], [0.56, 0.5, 0.42], 0xfff2dc, 28),
   room('g', 'refinery-waiting', 'WAITING', rect(-14, 8, -4, 18), CARPET, [0.3, 0.34, 0.4], [0.3, 0.7, 0.66]),
-  room('g', 'refinery-lobby', 'LOBBY', rect(-4, -2, 14, 18), 'tile', [0.9, 0.92, 0.96], [0.2, 0.8, 1], 0xe6f2ff, 40),
+  room('g', 'refinery-lobby', 'LOBBY', rect(-4, -2, 14, 18), 'tile', [0.9, 0.92, 0.96], [0.2, 0.8, 1], 0xffecd4, 34),
   room('g', 'refinery-cubicles', 'CUBICLES', rect(14, -18, 28, 18), CARPET, [0.28, 0.3, 0.36], [0.5, 0.62, 0.9]),
   room('f2', 'refinery-director', 'DIRECTOR', rect(-28, -18, -14, -6), CARPET, [0.38, 0.12, 0.14], [0.8, 0.2, 0.3], 0xffe6cc, 30),
   room('f2', 'refinery-print', 'PRINT ROOM', rect(-14, -18, -4, -6), 'tile', [0.68, 0.7, 0.7], [0.86, 0.62, 0.2]),
@@ -110,7 +110,7 @@ export const ceilY = (f: Floor): number => (f === 'g' ? CEIL.g : CEIL.f2);
 // -------------------------------------------------------------------------------------------------
 
 /**
- * A hole in a wall. `kind` decides what fills it: a door is open, a pane hole gets breakable glass (stage c), a bay is a full
+ * A hole in a wall. `kind` decides what fills it: full doorways get paired swing doors, a pane gets breakable glass, a bay is a full
  * height hole with no glass (the broken ones the parkour comes in through).
  */
 export interface Hole { at: number; w: number; y0?: number; y1: number; kind: 'door' | 'pane' | 'bay' }
@@ -150,7 +150,7 @@ export const INNER: readonly WallLine[] = [
   wz(-4, -18, -6, G0, G1),
   wz(2, -14, -6, G0, G1),
   wz(6, -14, -6, G0, G1),
-  wz(14, -18, -6, G0, G1),
+  wz(14, -18, -6, G0, G1, [door(-10)]),
   wx(-2, -28, -4, G0, G1, [door(-21), door(-9)]),
   wz(-14, -2, 18, G0, G1, [door(3, 2), door(13, 2)]),
   wx(8, -14, -4, G0, G1),
@@ -184,7 +184,7 @@ export const OUTER: readonly WallLine[] = [
   // South: break room, waiting, the lobby's storefront and doors, cubicles; upstairs a ribbon of windows and the gondola's.
   { ...wx(B.z1, B.x0, B.x1, G0, PARAPET, [
     pane(-21, 9, ...WIN_G), pane(-9, 7, ...WIN_G),
-    pane(-0.7, 5.4, 0.15, 3.4), door(5, 6, 0, 3.4), pane(10.7, 5.4, 0.15, 3.4),
+    door(-1.6, 3.6, 0, 3.4), pane(1.1, 1.8, 0.15, 3.4), door(5, 6, 0, 3.4), pane(10.7, 5.4, 0.15, 3.4),
     pane(17.5, 4, ...WIN_G), door(21), pane(25, 4, ...WIN_G),
     pane(-21, 11, ...WIN_F), pane(-9, 8, ...WIN_F), pane(-0.5, 5, ...WIN_F), pane(5.5, 5, ...WIN_F), pane(11.5, 5, ...WIN_F),
     bay(20, 5, WIN_F[0], WIN_F[1]), pane(25.5, 3.8, ...WIN_F),
@@ -295,3 +295,5 @@ export const OFFICE_MARKS: OvertimeMarks = {
   ],
   mechPads: OFFICE_MECH,
 };
+
+export const FOUNTAIN = { x: 5, z: 34, radius: 4.68, water: 0.25, jets: 12, landing: 3.6 } as const;

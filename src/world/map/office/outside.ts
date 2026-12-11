@@ -2,8 +2,10 @@
 import { FACE, type Mat } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
+import { sign } from './props';
+import { car } from './cars';
 import { Builder } from './build';
-import { B, BRIDGE, CANOPY, LV, PARK, rect, type Rect, type Rgb, SITE, STREET_Z, T_OUT } from './plan';
+import { B, BRIDGE, CANOPY, FOUNTAIN, LV, PARK, rect, type Rect, type Rgb, SITE, STREET_Z, T_OUT } from './plan';
 
 const PLAZA: Rgb = [0.62, 0.64, 0.68];
 const PLAZA_DAY: Rgb = [0.76, 0.78, 0.81];
@@ -123,28 +125,6 @@ function skyline(b: Builder): void {
   g.tint(1);
 }
 
-/** A parked car: body, glasshouse, wheels. One box collider. */
-export function car(b: Builder, x: number, y: number, z: number, yaw: number, tint: Rgb): void {
-  const k = b.k, g = b.g;
-  k.push(x, y, z, yaw);
-  g.use('paintWhite').tint(tint[0], tint[1], tint[2]);
-  g.bevel(0, 0.62, 0, 2.2, 0.32, 0.92, 0.16);
-  g.bevel(-0.2, 1.12, 0, 1.25, 0.24, 0.8, 0.18);
-  g.use('glass').tint(1).bevel(-0.2, 1.14, 0, 1.28, 0.2, 0.82, 0.16);
-  g.use('rubber');
-  for (const [wx, wz] of [[-1.4, 0.82], [1.4, 0.82], [-1.4, -0.82], [1.4, -0.82]] as const) g.cyl(wx, 0.36, wz - 0.12, wx, 0.36, wz + 0.12, 0.36, 0.36, 10);
-  if (b.day) g.use('steel').tint(0.82, 0.86, 0.9);
-  else g.use('emissiveWhite').tint(1);
-  g.box(2.21, 0.7, 0.6, 0.01, 0.06, 0.18, FACE.px);
-  g.box(2.21, 0.7, -0.6, 0.01, 0.06, 0.18, FACE.px);
-  if (b.day) g.use('paintWhite').tint(0.65, 0.14, 0.14);
-  else g.use('emissiveRed').tint(1);
-  g.box(-2.21, 0.74, 0, 0.01, 0.05, 0.75, FACE.nx);
-  g.tint(1);
-  k.collide(0, 0.72, 0, 2.2, 0.66, 0.92, 'metal');
-  k.pop();
-}
-
 function plaza(b: Builder): void {
   const g = b.g, k = b.k;
   // The entrance canopy on two posts: a ledge for the plaza climb.
@@ -159,39 +139,73 @@ function plaza(b: Builder): void {
   b.box('concreteDark', b.day ? [0.64, 0.66, 0.7] : [0.5, 0.52, 0.56], C.x1 - 0.4, 0, C.z0 + T_OUT / 2, C.x1, C.top - 0.3, C.z1, 0.03);
   b.block(C.x1 - 0.4, C.z0, C.x1, C.z1);
   k.light(5, 3.0, 20.6, b.day ? 0xeaf4ff : 0xcfe6ff, b.day ? 22 : 30, 11);
+  // Fluted bronze facade, warm canopy soffit and a backlit street address.
+  for (let i = 0; i < 35; i++) {
+    const x = -0.72 + 0.335 * i;
+    g.use(i % 7 === 3 ? 'emissiveDim' : 'plywood').tint(1, 0.65, 0.42).box(x, 3.533, 20.57, 0.076, 0.062, 2.22);
+  }
+  for (const x of [-27.6, -14.1, -3.68, 13.77, 27.65]) {
+    for (let i = -1; i <= 1; i++) {
+      g.use('paintWhite').tint(0.66, 0.39, 0.155).box(x + i * 0.155, 4.83, 18.45, 0.054, 4.83, 0.164);
+    }
+    g.use('emissiveDim').tint(1).box(x, 4.83, 18.626, 0.022, 4.62, 0.018);
+  }
+  sign(b, 5, 4.57, 18.45, 0, 'REGIONAL OFFICE 9', 4.28);
+  for (const x of [1, 9]) {
+    g.use('emissiveDim').box(x, 4.62, 18.53, 1.64, 0.028, 0.026);
+    g.use('steelDark').box(x, 4.62, 18.41, 1.68, 0.14, 0.096);
+  }
+  for (const r of [5.4, 6.33]) g.use('paintWhite').tint(0.9, 0.61, 0.25).lathe([r, 0.013, r - 0.09, 0.013], FOUNTAIN.x, 0, FOUNTAIN.z, 80, false);
+  g.tint(1);
   // Planters: low cover, and the first step of the plaza climb.
   const planter = (x0: number, z0: number, x1: number, z1: number) => {
     b.box('concrete', b.day ? [0.7, 0.7, 0.72] : [0.56, 0.56, 0.58], x0, 0, z0, x1, 0.9, z1, 0.05);
-    b.deco('dirt', [0.5, 0.42, 0.34], x0 + 0.12, 0.86, z0 + 0.12, x1 - 0.12, 0.9, z1 - 0.12, 0);
+    b.deco('dirt', [0.5, 0.42, 0.34], x0 + 0.12, 0.89, z0 + 0.12, x1 - 0.12, 0.914, z1 - 0.12, 0);
     for (let i = 0; i < Math.max(2, Math.round((x1 - x0) * (z1 - z0) / 2)); i++) {
       const sx = k.rand(x0 + 0.4, x1 - 0.4), sz = k.rand(z0 + 0.4, z1 - 0.4), r = k.rand(0.35, 0.6);
       const green = k.rand(0.3, 0.42);
-      g.use('paintWhite').tint(b.day ? 0.2 : 0.14, b.day ? green + 0.12 : green, b.day ? 0.2 : 0.16).bevel(sx, 0.9 + r * 0.8, sz, r, r * 0.8, r, r * 0.4);
+      for (let j = 0; j < 26; j++) {
+        k.push(sx, 0.91, sz, i + j * 2.4);
+        const h = r * (0.8 + 0.6 * Math.sin(j)), reach = r * (1.3 - 0.4 * Math.sin(j));
+        g.use('plaster').tint(0.055 + j % 3 * 0.042, green + 0.1 * Math.cos(j), 0.11);
+        for (const side of [-1, 1]) {
+          g.tri(0, 0, 0, reach * 0.5, h, 0, reach * 0.48, h * 0.8, 0.085 * side);
+          g.tri(reach, h * 0.65, 0, reach * 0.48, h * 0.8, 0.085 * side, reach * 0.5, h, 0);
+          g.tri(0, 0, 0, reach * 0.48, h * 0.8, 0.085 * side, reach * 0.5, h, 0);
+          g.tri(reach, h * 0.65, 0, reach * 0.5, h, 0, reach * 0.48, h * 0.8, 0.085 * side);
+        }
+        k.pop();
+      }
     }
     g.tint(1);
     b.block(x0, z0, x1, z1);
   };
   planter(11.4, 19.2, 14.4, 21.4);
-  planter(-6.5, 23, -3.5, 25);
+  planter(-8.5, 23, -5.5, 25);
   for (const x of [-46, -20, 30, 56]) planter(x - 3, 27, x + 3, 29);
   for (const x of [-34, 44]) planter(x - 1.5, 36, x + 1.5, 40);
   planter(-60, 22, -54, 24);
-  // The fountain: a round basin, a slab of water, and the Bureau's monument in it.
-  const F = { x: 5, z: 34, r: 5 };
-  k.collidePrism(F.x, F.z, 0, 0.6, F.r, 18, 'concrete');
-  g.use('concrete').tint(b.day ? 0.78 : 0.66).lathe([F.r, 0, F.r, 0.6, F.r - 0.4, 0.6, F.r - 0.4, 0.3], F.x, 0, F.z, 36, false);
-  if (b.day) g.use('paintWhite').tint(0.28, 0.68, 0.84);
-  else g.use('screen').tint(1);
-  g.lathe([F.r - 0.4, 0.3, 0, 0.3], F.x, 0, F.z, 36, false);
-  g.use('concreteDark').tint(b.day ? 0.92 : 0.8).bevel(F.x, 2.2, F.z, 0.6, 2.2, 0.6, 0.1);
-  if (b.day) g.use('paintWhite').tint(0.74, 0.24, 0.46);
-  else g.use('emissiveMagenta').tint(1);
-  g.box(F.x, 3.6, F.z + 0.61, 0.4, 0.05, 0.01, FACE.pz);
+  // Shallow reflecting pool. Only the coping rises above the plaza, so the whole pool is walkable.
+  const F = FOUNTAIN;
+  g.use('tile').tint(0.16, 0.49, 0.52).lathe([F.radius, 0.015, 0, 0.015], F.x, 0, F.z, 64, false);
+  g.use('steelDark').tint(0.74).lathe([5, 0, 5, 0.28, F.radius, 0.28, F.radius, 0], F.x, 0, F.z, 64, false);
+  g.use('emissiveCyan').tint(0.45).lathe([5.01, 0.12, 5.01, 0.15], F.x, 0, F.z, 64, false);
+  for (let i = 0; i < 48; i++) {
+    k.push(F.x, 0, F.z, i * Math.PI / 24);
+    g.use('plaster').tint(0.84, 0.81, 0.74).bevel(4.84, 0.29, 0, 0.2, 0.045, 0.312, 0.015);
+    k.collide(4.84, 0.165, 0, 0.2, 0.165, 0.32, 'concrete', false);
+    k.pop();
+  }
+  for (let i = 0; i < F.jets; i++) {
+    k.push(F.x, 0, F.z, i * Math.PI * 2 / F.jets);
+    g.use('steel').tint(0.96, 0.69, 0.3).cyl(0.75, 0.015, 0, 0.75, 0.32, 0, 0.13, 0.085, 16);
+    g.use('emissiveWhite').tint(0.6).cyl(0.75, 0.32, 0, 0.75, 0.34, 0, 0.07, 0.07, 16);
+    k.pop();
+  }
   g.tint(1);
-  if (!b.day) k.light(F.x, 1.4, F.z, 0x6fe0ff, 26, 10);
-  b.block(F.x - F.r, F.z - F.r, F.x + F.r, F.z + F.r);
+  k.light(F.x, 1.35, F.z, 0x67eaff, b.day ? 18 : 36, 11);
   // Benches (no collider: a seat must not stop a sprint) and bollards along the kerb.
-  for (const [x, z, yaw] of [[-12, 30, 0], [22, 30, 0], [-28, 40, 0], [38, 40, 0], [5, 26, 0]] as const) {
+  for (const [x, z, yaw] of [[-12, 30, 0], [22, 30, 0], [-28, 40, 0], [38, 40, 0], [-1, 26, 0]] as const) {
     k.push(x, 0, z, yaw);
     g.use('steelDark').bevel(-0.8, 0.22, 0, 0.06, 0.22, 0.25, 0.02);
     g.bevel(0.8, 0.22, 0, 0.06, 0.22, 0.25, 0.02);
@@ -219,11 +233,12 @@ function plaza(b: Builder): void {
   b.box('steelDark', [0.4, 0.42, 0.46], -40, 2.5, 47.2, -34, 2.6, 49);
   b.deco('glass', [1, 1, 1], -40, 0, 48.9, -34, 2.5, 49, 0.01);
   b.solid(-40, 0, 48.85, -34, 2.5, 49.05, 'glass');
-  b.deco('signs', [1, 1, 1], -37.6, 0.4, 48.86, -36.4, 2.2, 48.88, 0);
+  for (const x of [-39.9, -34.1]) g.use('steel').box(x, 1.25, 48.92, 0.06, 1.25, 0.08);
+  sign(b, -37, 2.1, 48.83, Math.PI, 'NO LOITERING', 2.5);
   if (!b.day) k.light(-37, 2.2, 48, 0xcfe6ff, 14, 6);
   const tints: Rgb[] = [[0.6, 0.12, 0.1], [0.2, 0.24, 0.3], [0.8, 0.8, 0.82], [0.12, 0.3, 0.5], [0.3, 0.3, 0.32], [0.7, 0.6, 0.2]];
   [[-58, 50.5, 0], [-46, 50.5, 0], [-12, 50.5, 0], [10, 50.5, 0.04], [28, 50.5, 0], [52, 50.5, 0], [-26, 56, Math.PI], [40, 56, Math.PI], [66, 56, Math.PI]]
-    .forEach(([x, z, yaw], i) => { car(b, x!, 0, z!, yaw!, tints[i % tints.length]!); b.block(x! - 2.2, z! - 0.9, x! + 2.2, z! + 0.9); });
+    .forEach(([x, z, yaw], i) => { car(b, x!, 0, z!, yaw!, tints[i % tints.length]!, i % 3 === 1); b.block(x! - 2.2, z! - 0.9, x! + 2.2, z! + 0.9); });
 }
 
 function yard(b: Builder, spec: MapSpec): void {
@@ -325,7 +340,10 @@ function carPark(b: Builder): void {
     b.wall({ axis: 'x', at: P.z1, from: P.x0, to: P.x1, y0: y, y1: y + h, holes: [] }, false, raw);
     g.use('hazard').tint(1);
     for (const [x, z, hx, hz] of [[(P.x0 + P.x1) / 2, P.z0, (P.x1 - P.x0) / 2, 0.16], [(P.x0 + P.x1) / 2, P.z1, (P.x1 - P.x0) / 2, 0.16], [P.x0, (P.z0 + P.z1) / 2, 0.16, (P.z1 - P.z0) / 2], [P.x1, (P.z0 + P.z1) / 2, 0.16, (P.z1 - P.z0) / 2]] as const) {
-      g.box(x, y + h + 0.01, z, hx, 0.01, hz, FACE.py);
+      if (x === P.x0 && y === LV.f2) {
+        for (const [a, c] of [[P.z0, BRIDGE.z0], [BRIDGE.z1, P.z1]] as const)
+          g.box(x, y + h + 0.01, (a + c) / 2, hx, 0.01, (c - a) / 2, FACE.py);
+      } else g.box(x, y + h + 0.01, z, hx, 0.01, hz, FACE.py);
     }
   }
   // Columns through the two lower levels, and round the edge of the ground floor.
@@ -339,9 +357,6 @@ function carPark(b: Builder): void {
   }
   // Bays and lights on the two covered levels; lamp posts on the roof.
   for (const y of [LV.g, LV.f2]) {
-    g.use('paintWhite').tint(0.85, 0.85, 0.8);
-    for (let z = P.z0 + 2; z < P.z1 - 1; z += 2.6) g.box(44, y + 0.012, z, 3, 0.001, 0.05, FACE.py);
-    g.tint(1);
     for (const x of [44, 52, 60]) for (const z of [-12, -2, 8, 16]) {
       if (y === LV.f2 && x === 60 && z > -10) continue;
       k.lampBar(x, y + 3.75, z, 0, 2.2, 'white', 0, 0);
@@ -369,7 +384,13 @@ function carPark(b: Builder): void {
     [43.5, LV.f2, 2, Math.PI / 2], [43.5, LV.f2, 12, Math.PI / 2], [58, LV.f2, 4, Math.PI / 2], [60, LV.f2, -15, 0],
     [44, LV.roof, 0, Math.PI / 2], [62, LV.roof, 6, Math.PI / 2], [64, LV.roof, -12, 0.2],
   ];
-  cars.forEach(([x, y, z, yaw], i) => car(b, x, y, z, yaw, tints[i % tints.length]!));
+  cars.forEach(([x, y, z, yaw], i) => {
+    car(b, x, y, z, yaw, tints[i % tints.length]!, i % 3 === 1);
+    k.push(x, y, z, yaw);
+    for (const side of [-1, 1]) g.use('paintWhite').tint(0.88).box(0, 0.012, side * 1.35, 2.52, 0.002, 0.044, FACE.py);
+    g.tint(1);
+    k.pop();
+  });
   if (b.day) g.use('paintWhite').tint(0.24, 0.6, 0.76);
   else g.use('emissiveCyan').tint(1);
   g.box(P.x0 - 0.2, 2.2, -2, 0.02, 0.4, 3, FACE.nx);
@@ -389,6 +410,8 @@ function skybridge(b: Builder): void {
     for (let x = x0; x <= x1 + 0.01; x += (x1 - x0) / 4) g.bevel(x, (LV.f2 + 1 + S.roof - 0.35) / 2, z, 0.05, (S.roof - 0.35 - LV.f2 - 1) / 2, 0.06, 0.01);
     g.tint(1);
   }
+  for (const z of [S.z0, S.z1]) g.use('steelDark').box(S.x1, LV.f2 + 1.55, z, 0.12, 1.55, 0.08);
+  g.use('steelDark').box(S.x1, LV.f2 + 3.075, -10, 0.12, 0.18, 2.08);
   if (b.day) g.use('paintWhite').tint(0.28, 0.6, 0.76);
   else g.use('emissiveCyan').tint(1);
   g.box((x0 + x1) / 2, S.roof - 0.37, (S.z0 + S.z1) / 2, (x1 - x0) / 2 - 0.4, 0.01, 0.08, FACE.ny);

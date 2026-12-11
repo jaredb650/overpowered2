@@ -6,7 +6,7 @@
 import { FACE, type Mat } from '../../kit/geo';
 import { signId, type SignName } from '../../kit/signs';
 import type { Builder } from './build';
-import type { Rgb } from './plan';
+import { CEIL, SKYLIGHTS, STAIR_R, type Rgb } from './plan';
 
 const WOOD: Rgb = [0.62, 0.48, 0.34];
 const LAMINATE: Rgb = [0.84, 0.84, 0.82];
@@ -162,9 +162,24 @@ export function panel(b: Builder, x: number, y: number, z: number, yaw: number, 
 /** A ceiling: a grid of tees under it and lit panels where the room's lights are. */
 export function ceiling(b: Builder, x0: number, z0: number, x1: number, z1: number, y: number, lamps: readonly (readonly [number, number])[], lit: Mat = 'emissiveWhite'): void {
   const g = b.g;
+  const cuts = y === CEIL.f2 ? [...SKYLIGHTS, { x0: STAIR_R.x0 - 0.2, x1: STAIR_R.x1 + 0.1, z0: -17.7, z1: -14.5 }] : [];
   g.use('steel').tint(0.66, 0.68, 0.7);
-  for (let x = x0 + 1.2; x < x1 - 0.1; x += 1.2) g.box(x, y - 0.01, (z0 + z1) / 2, 0.012, 0.01, (z1 - z0) / 2, FACE.ny | FACE.px | FACE.nx);
-  for (let z = z0 + 0.6; z < z1 - 0.1; z += 1.2) g.box((x0 + x1) / 2, y - 0.01, z, (x1 - x0) / 2, 0.01, 0.012, FACE.ny | FACE.pz | FACE.nz);
+  for (let x = x0 + 1.2; x < x1 - 0.1; x += 1.2) {
+    let a = z0;
+    for (const r of cuts.filter(c => x >= c.x0 && x <= c.x1 && c.z1 > z0 && c.z0 < z1).sort((u, v) => u.z0 - v.z0)) {
+      if (r.z0 > a) g.box(x, y - 0.01, (a + r.z0) / 2, 0.012, 0.01, (r.z0 - a) / 2);
+      a = r.z1;
+    }
+    if (a < z1) g.box(x, y - 0.01, (a + z1) / 2, 0.012, 0.01, (z1 - a) / 2);
+  }
+  for (let z = z0 + 0.6; z < z1 - 0.1; z += 1.2) {
+    let a = x0;
+    for (const r of cuts.filter(c => z >= c.z0 && z <= c.z1 && c.x1 > x0 && c.x0 < x1).sort((u, v) => u.x0 - v.x0)) {
+      if (r.x0 > a) g.box((a + r.x0) / 2, y - 0.01, z, (r.x0 - a) / 2, 0.01, 0.012);
+      a = r.x1;
+    }
+    if (a < x1) g.box((a + x1) / 2, y - 0.01, z, (x1 - a) / 2, 0.01, 0.012);
+  }
   g.tint(1);
   // Panels on a regular grid, more of them over the lamps' own spots.
   const spots: [number, number][] = [...lamps.map(([x, z]) => [x, z] as [number, number])];
@@ -174,8 +189,10 @@ export function ceiling(b: Builder, x0: number, z0: number, x1: number, z1: numb
   for (const [lx, lz] of spots) {
     for (const s of [-1, 1]) {
       const cx = Math.round(lx / 1.2) * 1.2 + 0.6 * s, cz = Math.round(lz / 1.2) * 1.2;
+      if (cuts.some(c => cx > c.x0 - 0.6 && cx < c.x1 + 0.6 && cz > c.z0 - 0.3 && cz < c.z1 + 0.3)) continue;
+      if (y === CEIL.g && cx > 1 && cx < 9 && cz > 2 && cz < 14) continue;
       g.use('steelDark').tint(0.5).box(cx, y - 0.025, cz, 0.58, 0.015, 0.29, FACE.ny);
-      g.use(lit).tint(0.7).box(cx, y - 0.035, cz, 0.54, 0.005, 0.26, FACE.ny);
+      g.use(lit).tint(0.7).box(cx, y - 0.046, cz, 0.54, 0.005, 0.26, FACE.ny);
     }
   }
   g.tint(1);

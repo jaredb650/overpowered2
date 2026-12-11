@@ -1890,6 +1890,7 @@ export interface DestructionManagerLike {
  * damage on their own; they raise 'world:explosion' and the combat system resolves it.
  */
 export interface WorldObjects {
+  readonly water?: { readonly washing: boolean; readonly wetness: number };
   /** Optional lethal fall plane Y; below this elevation players and falling enemies die immediately. */
   readonly killY?: number | null;
   /** True when `collider` belongs to an explosive barrel or tank. */

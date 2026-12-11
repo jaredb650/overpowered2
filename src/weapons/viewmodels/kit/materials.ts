@@ -45,6 +45,7 @@ export interface VmUniforms {
  * in the hands, and each glove has its own: a material each over one program.
  */
 export interface BloodUniforms {
+  uWater: { value: number };
   /** Per layer, oldest first: the unit vector toward where the blood came from, in the mesh's own space, and its seed. */
   uBloodA: { value: THREE.Vector4[] };
   /** Per layer: how much, how wet (1 fresh, 0 dry), and the share that ignores how far forward a surface is. */
@@ -55,7 +56,7 @@ export interface BloodUniforms {
 
 function bloodUniforms(): BloodUniforms {
   const row = () => Array.from({ length: BLOOD_LAYERS }, () => new THREE.Vector4(0, 0, -1, 0));
-  return { uBloodA: { value: row() }, uBloodB: { value: row().map(v => v.set(0, 0, 0, 0)) }, uBloodOn: { value: 0 } };
+  return { uWater: { value: 0 }, uBloodA: { value: row() }, uBloodB: { value: row().map(v => v.set(0, 0, 0, 0)) }, uBloodOn: { value: 0 } };
 }
 
 // --- Detail textures -----------------------------------------------------------------------------
@@ -414,6 +415,7 @@ uniform highp sampler3D tSpatter;
 uniform vec4 uBloodA[${BLOOD_LAYERS}];
 uniform vec4 uBloodB[${BLOOD_LAYERS}];
 uniform float uBloodOn;
+uniform float uWater;
 varying vec2 vBloodF;
 varying vec4 vScopeClip;
 varying float vScopeZ;
@@ -630,6 +632,15 @@ if (uBloodOn > 0.003) {
   }
 }
 
+// A water film darkens cloth. Raised beads catch the light as it dries.
+if (uWater > 0.001) {
+  float bead = smoothstep(0.55, 0.78, vmFine.r * 0.75 + vmBig.b * 0.25);
+  float film = uWater * (0.67 + 0.33 * bead);
+  vmAlb *= 1.0 - film * mix(0.43, 0.12, vmMetal);
+  vmRough = mix(vmRough, 0.075, film);
+  vmBloodH = max(vmBloodH, uWater * bead);
+  vmAlb += vec3(0.032, 0.061, 0.085) * bead * film;
+}
 diffuseColor.rgb = vmAlb;
 `;
 

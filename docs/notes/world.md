@@ -461,11 +461,24 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 | `build.ts` | `Builder`: walls cut into strips at every hole on any floor, slabs with holes, finishes, frames, the plan's walls and doors |
 | `shell.ts` | Slabs, walls, glass partitions, stairs, the lift shaft, the roof, the tower, the fire escape, every glass pane |
 | `outside.ts` | Ground, boundary facades and containment, skyline, plaza, yard, alley, car park, skybridge |
+| `cars.ts`, `finishes.ts` | Sedan and estate bodies, glazing and wheels, reception finishes, lighting and stair signs |
+| `doors.ts` | Paired swing doors, interaction, hinges, damage and moving collision |
+| `fountain.ts` | Plaza water, jets, splash sounds, washing, wetness and footprints |
 | `props.ts`, `rooms.ts` | Furniture that stays, ceilings, lights, signs, and where every breakable stands |
 | `parkour.ts` | The scaffold, the two gondolas and the sign over the gap |
 | `office-map.test.ts` | The proof sheet: budget, nav, pods, floors, breakables and the four parkour lines played by the real Player |
 
-Why it is built the way it is:
+Players start facing reception. The main pair of doors starts open. The west lobby exit and the supply room shortcut give enemies
+another route if wreckage blocks the front.
+
+**Doors.** Use Interact (E by default) to open or close a pair, or melee (F) to kick it open. Each leaf has a 4 × 8 grid.
+A hit removes cells and any pieces that lose their connection to both brass hinges. The remaining cells form the new collision
+boxes. The host sends the swing direction, speed and both cell masks to guests, including players joining mid-run.
+
+**Fountain.** Walking through the basin rinses blood from gloves, equipment and shoes. Water beads on first-person models
+and leaves fading footprints. The player dries over 14 seconds. Each client handles its own wetness.
+
+## Navigation and materials
 
 - **Walls are centred on whole metres.** Nav cells are 1 m with centres on the half metre, so a wall blocks the cells on both sides of its
   line and no drop link (two cells out, no wall test) reaches through one. Anything with a collider upstairs is at least 0.5 m tall for the
@@ -474,6 +487,8 @@ Why it is built the way it is:
   2.6 m clear of the wall at its foot. The first version started against it and the stair was unreachable from below.
 - **Glass and dividers block the nav while they stand.** They go up after the nav sample (`Breakables.attach`) and mark their cells, as
   walls do; a broken pane clears them, so the lobby's storefront is a way in once it has been shot out.
+- **Enemies can push doors open.** The world builds door collision after sampling the navigation graph, so enemies can plan routes
+  through a closed pair and swing it open on approach.
 - **The minimap is one picture of two floors.** Ground-floor walls are drawn where they are solid at foot height, so every doorway shows;
   walls that only stand upstairs, the car park's decks and the glass are thin.
 - **Emissive ignores vertex tint.** Far windows, monitors and the fountain use `emissiveDim` and `screen`; `plaster` and `carpet` are clean
@@ -503,7 +518,7 @@ An explosion raises `world:explosion` like a barrel (Combat hurts enemies and th
 `BreakTuning.chainDelay` hurts the other world objects in reach: a rack row ripples down the row. A wall between a blast and a prop passes
 `BreakTuning.throughWall` of it, so the gas main outside does not set off the server room. Caps: `BreakTuning.chairs` tumbling at once, `chain`
 queued blasts, one burning spark every `sparkEvery`; flying pieces share a capped `Debris` pool of their own materials. `reset()` puts
-everything back. Each kind is one instanced mesh per material, whole and wrecked (wrecks drawn only once one exists): 445 props in 37 meshes.
+everything back. Each kind is one instanced mesh per material, whole and wrecked (wrecks drawn only once one exists), with 442 props in 37 meshes.
 
 ## Proving it
 
@@ -518,13 +533,14 @@ node tools/shot.mjs --port 5293 --url "/" --script tools/scripts/office-menu.mjs
 
 | Check | Result |
 |---|---|
-| Static | 114k triangles, 511 colliders, 125 baked lights, 61 meshes; nav 18.0k nodes on three levels |
+| Static | 192,408 triangles, 579 colliders, 126 baked lights, 26 meshes and 18,112 navigation nodes on three levels |
+| Doors and fountain | All 43 doorways clear with doors open. Tests cover use, kicks, enemy passage, damage, reset, wading, washing and drying. |
 | Nav | Every entrance and every room reaches the lobby and back; the floors join by stair A, the roof stair, the fire escape and the skybridge |
 | Supply pod | 14 spots outside, all under open sky, one within 60 m of every room; it lands in both modes |
-| Breakables | 445 props, 37 meshes. A rack row chains; the gas line goes valve by valve and not through the server room's wall; chairs cap at 24 and settle; reset restores all |
+| Breakables | 442 props in 37 meshes. A rack row chains. The gas line goes valve by valve and stops at the server room wall. Up to 24 chairs tumble at a time. Reset restores all. |
 | Parkour | Planter, canopy, gondola, in at the window; yard, T1, T3, the Director's bay, the parapet; a plain jump falls into the lane, the sign's wall run lands on the car park roof; the AC unit to the tower's perch |
-| Swarm, lobby, 60 s at 1440x900 at 2x | 24 alive, 23 within 6 m, nothing stuck. 182 draws, 594k triangles median; frames 16.7 ms median, 33 ms p95 |
-| Squads, lobby, 60 s | 8 men, 7 in cover at once, closest 1.2 m, through the lobby's columns. 176 draws, 415k triangles; 16.7 / 33 ms |
+| Swarm, original lobby, 60 s at 1440x900 at 2x | 24 alive, 23 within 6 m, nothing stuck. 182 draws, 594k triangles median; frames 16.7 ms median, 33 ms p95 |
+| Squads, original lobby, 60 s | 8 men, 7 in cover at once, closest 1.2 m, through the lobby's columns. 176 draws, 415k triangles; 16.7 / 33 ms |
 | Kill House, same runs | Swarm 142 draws, 521k triangles; squads 137 draws, 369k. Frames the same |
 
 ## Known limitations

@@ -122,6 +122,11 @@ export class Tracks {
     const p = this.ctx.player as unknown as Stepper;
     if (!p?.position) return;
     const me = this.me;
+    if (this.ctx.world?.objects?.water?.washing === true) {
+      me.left = 0;
+      this.wasSliding = false;
+      return;
+    }
     const sliding = !!p.sliding && p.grounded;
     if (sliding) {
       if (!this.wasSliding) this.slideFrom.copy(p.position);

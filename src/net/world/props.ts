@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import type { PropLink, PropState } from '../../world/breakables';
+import type { DoorState } from '../../world/map/office/doors';
 import type { Objects } from '../../world/objects';
 import type { WorldContext, WorldModule } from './context';
 import type { Credit } from './credit';
@@ -30,7 +31,8 @@ import { validVec, type Vec } from './wire';
  * clock in seconds, `reactor`: its state).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock';
+  t: 'prop'; op: 'door' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock';
+  side?: number; doors?: DoorState[];
   now?: number; reactor?: string;
   set?: 'x' | 'b'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
   x?: number[]; b?: number[]; chairs?: [number, number[], number[]][];
@@ -91,12 +93,18 @@ export class Props implements WorldModule, PropLink {
     if (!objects || !('net' in objects)) return;
     this.objects = objects;
     objects.net = this;
+    if (objects.doors) objects.doors.link = {
+      guest: this.guest,
+      change: state => this.tell({ t: 'prop', op: 'door', doors: [state] }),
+      request: (id, side, at, amount, source) => this.tell({ t: 'prop', op: 'door', id, side, at: at.toArray() as Vec, amount, source }),
+    };
   }
 
   forgetPeer(id: string): void { this.spent.delete(id); }
 
   dispose(): void {
     if (this.objects) {
+      if (this.objects.doors) this.objects.doors.link = null;
       this.objects.net = null;
       this.objects.clockSkew = 0;
     }
@@ -223,7 +231,7 @@ export class Props implements WorldModule, PropLink {
     if (!o) return;
     const props: PropState = o.props.state();
     this.stats.states++;
-    this.tell({ t: 'prop', op: 'state', x: o.deadExplosives(), b: props.dead, chairs: props.chairs }, id);
+    this.tell({ t: 'prop', op: 'state', x: o.deadExplosives(), b: props.dead, chairs: props.chairs, doors: o.doors?.doors.map(d => d.state()) }, id);
     this.clock(id);
   }
 
@@ -247,7 +255,10 @@ export class Props implements WorldModule, PropLink {
     const source = typeof value.source === 'string' ? value.source.slice(0, 32) : '';
     const body = sender.char.root.position;
     if (!amount || !source || this.w.life(from).down) return void this.stats.refused++;
-    if (value.op === 'hit') {
+    if (value.op === 'door') {
+      if (!o.doors || !Number.isInteger(value.id) || !validVec(value.at) || ![-1, 0, 1].includes(value.side!) || ++allowance.hits > HITS_PER_SECOND) return;
+      o.doors.hostRequest(value.id!, value.side!, this.spot.set(...value.at), body, amount, source);
+    } else if (value.op === 'hit') {
       const id = value.id;
       const at = !Number.isInteger(id) ? undefined : value.set === 'x' ? o.explosives[id!]?.pos : value.set === 'b' ? o.props.props[id!]?.p : undefined;
       if (!at || at.distanceTo(body) > REACH || ++allowance.hits > HITS_PER_SECOND) return void this.stats.refused++;
@@ -268,6 +279,11 @@ export class Props implements WorldModule, PropLink {
     const o = this.objects;
     if (!o) return;
     const id = Number.isInteger(value.id) && value.id! >= 0 ? value.id! : -1;
+    if ((value.op === 'state' || value.op === 'door') && o.doors && Array.isArray(value.doors) && value.doors.length <= o.doors.doors.length) {
+      for (const row of value.doors) if (Array.isArray(row) && row.length === 4 && row.every(n => Number.isInteger(n) && (n | 0) === n)) {
+        o.doors.adopt(row, value.op === 'state');
+      }
+    }
     switch (value.op) {
       case 'break': {
         if (id < 0 || (value.set !== 'x' && value.set !== 'b')) return;

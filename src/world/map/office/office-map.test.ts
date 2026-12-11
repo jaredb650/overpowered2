@@ -110,6 +110,130 @@ describe('The Office', () => {
     expect(route(V(60, plan.LV.roof, 4), lobby)).toBeLessThan(200);
   });
 
+  describe('working doors and water', () => {
+    const flush = () => (physics as unknown as { flushQueries(): void }).flushQueries();
+    const tick = (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        world.objects.doors!.update(1 / 60);
+        world.objects.water!.update(1 / 60);
+        rig.step();
+      }
+    };
+    const press = () => {
+      rig.input.simulate('interact', true);
+      tick();
+      rig.input.simulate('interact', false);
+      tick(35);
+    };
+    const copyDoor = (x = -9.6, y = 1.4) => physics.raycast(V(x, y, -4.8), V(0, 0, -1), 2, CG.World);
+    function shoot(x: number, y: number, source = 'test') {
+      const hit = copyDoor(x, y)!;
+      world.objects.damageExplosive(hit.collider, 25, source, hit.point);
+      tick();
+    }
+
+    it('keeps every door clear of fixed props on both sides, including the two ends of the bridge', () => {
+      const doors = world.objects.doors!;
+      doors.reset();
+      for (const d of doors.doors) doors.adopt([d.id, 1, -1, -1], true);
+      tick();
+      expect(doors.doors.length).toBe(43);
+      for (const d of doors.doors) {
+        for (const y of [-0.78, 0.26]) for (const offset of [-0.38, 0, 0.38]) {
+          const a = d.center.clone().addScaledVector(d.normal, -1.1).addScaledVector(d.across, offset);
+          a.y += y;
+          const hit = physics.raycast(a, d.normal, 2.2, CG.World);
+          expect(hit?.point.toArray(), 'obstructed doorway at ' + d.center.toArray()).toBeUndefined();
+        }
+      }
+      doors.reset();
+      flush();
+    });
+
+    it('opens and closes with interact, swings away from a kick and waits for a clear threshold', () => {
+      world.objects.doors!.reset();
+      rig.player.reset();
+      rig.player.teleport(V(-9.6, 0.02, -4.55), 0);
+      tick(5);
+      expect(copyDoor()).toBeTruthy();
+      press();
+      expect(copyDoor()).toBeNull();
+      press();
+      expect(copyDoor()).toBeTruthy();
+      shoot(-9.6, 1.4, 'kick');
+      tick(9);
+      expect(copyDoor()).toBeNull();
+      rig.player.teleport(V(-9.4, 0.02, -5.85), 0);
+      tick(3);
+      press();
+      expect(copyDoor()).toBeNull();
+      rig.player.teleport(V(-9.4, 0.02, -4.5), 0);
+      tick(35);
+      expect(copyDoor()).toBeTruthy();
+    });
+
+    it('lets an approaching enemy push through a closed door on its route', () => {
+      const doors = world.objects.doors!, enemies = rig.ctx.enemies;
+      doors.reset();
+      flush();
+      expect(copyDoor()).toBeTruthy();
+      try {
+        rig.ctx.enemies = { alive: [{ position: V(-9, 0, -7) }] } as unknown as Ctx['enemies'];
+        for (let i = 0; i < 18; i++) doors.update(1 / 60);
+        flush();
+        expect(copyDoor()).toBeNull();
+      } finally {
+        rig.ctx.enemies = enemies;
+        doors.reset();
+        flush();
+      }
+    });
+
+    it('loses actual collision at the hit, then sheds a leaf on losing both hinges, blasts and resets', () => {
+      const doors = world.objects.doors!;
+      doors.reset();
+      flush();
+      shoot(-9.6, 1.4);
+      expect(copyDoor()).toBeNull();
+      expect(copyDoor(-9.6, 2)).toBeTruthy();
+      shoot(-10.04, 0.5);
+      expect(copyDoor(-9.6, 2)).toBeTruthy();
+      shoot(-10.04, 2.2);
+      expect(copyDoor(-9.6, 2)).toBeNull();
+      expect(copyDoor(-8.5)).toBeTruthy();
+      world.objects.damageExplosivesInRadius(V(-8.5, 1.4, -6), 2, 200, 'test');
+      tick();
+      expect(copyDoor(-8.5)).toBeNull();
+      world.reset();
+      flush();
+      expect(copyDoor()).toBeTruthy();
+      expect(copyDoor(-8.5)).toBeTruthy();
+    });
+
+    it('allows a run straight through the fountain, clears blood and dries on leaving', () => {
+      const water = world.objects.water!, cleanBlood = vi.fn();
+      const old = rig.ctx.viewmodel;
+      rig.ctx.viewmodel = { cleanBlood } as unknown as Ctx['viewmodel'];
+      const blade = { bloody: true };
+      Object.assign(rig.ctx.weapons, { katanaSheath: blade });
+      rig.player.reset();
+      rig.player.teleport(V(5, 0.04, 41), 0);
+      tick(6);
+      expect(water.washing).toBe(false);
+      rig.input.simulate('forward', true);
+      tick(90);
+      rig.input.simulate('forward', false);
+      expect(rig.player.position.z).toBeLessThan(28.5);
+      expect(cleanBlood).toHaveBeenCalled();
+      expect(blade.bloody).toBe(false);
+      expect(water.washing).toBe(false);
+      expect(water.wetness).toBeGreaterThan(0.8);
+      water.update(15);
+      expect(water.wetness).toBe(0);
+      rig.ctx.viewmodel = old;
+    });
+  });
+
   describe('the breakables', () => {
     const props = () => world.objects.props;
     const step = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) props().update(1 / 60); };

@@ -318,6 +318,7 @@ export interface KatanaSlashIndicator {
 }
 
 export interface WeaponSystem extends GameSystem {
+  readonly katanaSheath?: { bloody: boolean };
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
    * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
@@ -573,6 +574,7 @@ export interface ReloadMeta {
 
 /** First-person arms and weapons. WeaponSystem drives it; it never changes game state. */
 export interface ViewmodelRig extends GameSystem {
+  cleanBlood?(): void;
   /** Raises this weapon with a draw animation lasting `seconds`. */
   equip(id: WeaponId, seconds: number): void;
   /** Lowers the arms out of view. */

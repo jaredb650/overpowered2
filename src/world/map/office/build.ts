@@ -10,11 +10,11 @@ import type { MapPlan, MapSpec } from '../spec';
 import { B, type Hole, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
 
 /** Off-white drywall and the outside cladding (night and daytime palettes). */
-export const DRYWALL: Rgb = [0.86, 0.86, 0.84];
+export const DRYWALL: Rgb = [0.94, 0.885, 0.79];
 export const CLAD: Rgb = [0.3, 0.34, 0.4];
 export const CLAD_DAY: Rgb = [0.56, 0.61, 0.68];
 export const CEILING: Rgb = [0.74, 0.76, 0.78];
-export const WAINSCOT: Rgb = [0.42, 0.48, 0.56];
+export const WAINSCOT: Rgb = [0.095, 0.25, 0.29];
 const DADO = 1.05;
 const FLOORS = [0, 4.4] as const;
 
@@ -174,7 +174,7 @@ export class Builder {
       };
       side(a, top, 0.004, 'plaster', WAINSCOT);
       side(a, Math.min(top, a + 0.1), 0.012, 'steelDark', [0.18, 0.19, 0.21]);
-      if (top >= f + DADO - 0.01) side(top - 0.03, top + 0.03, 0.015, 'steel', [0.6, 0.62, 0.66]);
+      if (top >= f + DADO - 0.01) side(top - 0.03, top + 0.03, 0.015, 'paintWhite', [0.95, 0.56, 0.19]);
       g.tint(1);
     }
   }

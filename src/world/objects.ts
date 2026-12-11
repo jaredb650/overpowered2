@@ -126,6 +126,8 @@ interface Gantry extends GantrySpec {
 }
 
 export class Objects implements WorldObjects {
+  doors?: import('./map/office/doors').OfficeDoors;
+  water?: import('./map/office/fountain').Fountain;
   readonly root = new THREE.Group();
   readonly pads: Pad[] = [];
   readonly ramps: (LaunchRampSpec & { cooldown: number })[];
@@ -415,6 +417,7 @@ export class Objects implements WorldObjects {
     if (!collider) return false;
     const e = this.byCollider.get(collider.handle);
     if (!e) {
+      if (this.doors?.hit(collider, amount, source, hitPoint)) return false;
       if (this.colliderHitHandler?.(collider, amount, source)) return false;
       if (!this.props.hit(collider, amount, source)) {
         if (!this.destruction.damageCollider(collider, amount, source, hitPoint)) {
@@ -468,6 +471,7 @@ export class Objects implements WorldObjects {
 
   /** A blast on the props and the explosives (not the walls). */
   private blastOwn(center: THREE.Vector3, radius: number, amount: number, source: string): void {
+    this.doors?.blast(center, radius, amount);
     this.props.blast(center, radius, amount, source);
     for (const e of this.explosives) {
       if (!e.alive) continue;
@@ -548,6 +552,7 @@ export class Objects implements WorldObjects {
     this.walls.blast(c, spec.radius, spec.damage, chainSource);
     this.destruction.blast(c, spec.radius, spec.damage, chainSource);
     this.blastHandler?.(c, spec.radius, spec.damage, chainSource);
+    this.doors?.blast(c, spec.radius, spec.damage);
     this.props.blast(c, spec.radius, spec.damage, source);
 
     // Neighbours go a beat later, so a row of barrels ripples instead of popping at once.
@@ -988,6 +993,8 @@ export class Objects implements WorldObjects {
     this.tickElectric(machine);
     this.tickGantries(machine, dt);
     this.tickReactor(dt, machine);
+    this.doors?.update(dt);
+    this.water?.update(dt);
     this.walls.update(dt);
     this.props.update(dt);
     this.destruction.update(dt);
@@ -1011,6 +1018,8 @@ export class Objects implements WorldObjects {
         e.nextJet = 0;
       }
     }
+    this.doors?.reset();
+    this.water?.reset();
     this.walls.reset();
     this.props.reset();
     this.fire.reset();
@@ -1024,6 +1033,8 @@ export class Objects implements WorldObjects {
   }
 
   dispose(): void {
+    this.doors?.dispose();
+    this.water?.dispose();
     this.fire.dispose();
     this.destruction.dispose();
   }

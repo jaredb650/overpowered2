@@ -8,6 +8,7 @@ import type { Ctx, PlayerDamage } from '../../core/contracts';
 import { makeRange, type Range } from '../../weapons/testkit';
 import type { Kit } from '../../world/kit/kit';
 import { MapSpec } from '../../world/map/spec';
+import { OfficeDoors } from '../../world/map/office/doors';
 import { Objects } from '../../world/objects';
 import { party, type Seat } from './sharedkit';
 import { batchOf } from './pack';
@@ -48,8 +49,14 @@ async function side(): Promise<Omit<Side, 'seat'>> {
   return { r, ctx, objects, booms, hurt };
 }
 
-async function table(guests = 2, begin = true) {
-  const sides = await Promise.all(Array.from({ length: guests + 1 }, side));
+async function table(guests = 2, begin = true, office = false) {
+  // Initialize Rapier worlds in sequence so simultaneous WASM startup cannot alias collider handles.
+  const sides: Omit<Side, 'seat'>[] = [];
+  for (let i = 0; i <= guests; i++) sides.push(await side());
+  if (office) for (const s of sides) {
+    s.objects.doors = new OfficeDoors(s.ctx, s.objects.walls.debris);
+    s.r.physics.flushQueries();
+  }
   const game = party(guests, begin, sides.map(s => s.ctx));
   game.build();
   const all = [game.host, ...game.guests].map((seat, i) => ({ ...sides[i]!, seat })) as Side[];
@@ -79,6 +86,25 @@ const stand = (s: Side, x: number, z: number) => { s.r.player.position.set(x, 0,
 describe('barrels and props are one world in co-op', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); vi.spyOn(console, 'info').mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('shares door motion and missing sections between a host and two guests', async () => {
+    const { game, all, run, a, host } = await table(2, true, true);
+    const state = (s: Side) => s.objects.doors!.doors[0]!.state();
+    stand(a, -18, -4.8);
+    run(0.1);
+    const hit = a.r.physics.raycast(a.r.player.eye, V(0, 0, -1), 2)!;
+    a.objects.damageExplosive(hit.collider, 28, 'smg', hit.point);
+    run(0.15);
+    expect(state(host).slice(2)).not.toEqual([-1, -1]);
+    for (const s of all) expect(state(s)).toEqual(state(host));
+    host.objects.doors!.hostRequest(0, 0, hit.point, a.r.player.position, 1, 'use');
+    run(0.4);
+    for (const s of all) expect(s.objects.doors!.doors[0]!.swing).toBe(-1);
+    host.objects.damageExplosivesInRadius(hit.point, 3, 200, 'rocket');
+    run(0.2);
+    for (const s of all) expect(state(s).slice(2)).toEqual([0, 0]);
+    game.dispose();
+  });
 
   it("the host's barrel goes off once, on every screen; only the host's copy hurts the enemies; the chain is the host's", async () => {
     const { game, all, run, host, a, b } = await table();

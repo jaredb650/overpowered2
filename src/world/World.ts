@@ -202,6 +202,13 @@ export class World implements WorldSystem {
     this.report.spawnMs = Math.round(performance.now() - t2);
     this.report.spawns = this.spawnPoints.length;
 
+    // Hinged doors are traversable routes. Only add their moving collision after sampling walkable space.
+    if (def.id === 'office') {
+      const [doors, water] = await Promise.all([import('./map/office/doors'), import('./map/office/fountain')]);
+      this.objects.doors = new doors.OfficeDoors(ctx, this.objects.walls.debris);
+      this.objects.water = new water.Fountain(ctx);
+      this.objects.root.add(this.objects.doors.mesh, this.objects.water.root);
+    }
     await report(0.85, 'Charting');
     this.minimap = drawMinimap(this.navGraph, spec, kit, def.minimapExtent);
     this.report.buildMs = Math.round(performance.now() - t0);
