@@ -24,6 +24,7 @@ const STOW = 0.7;
 /** How many times its own length the thigh is drawn for an execution's knee (`poseExecKnee`). */
 const EXEC_THIGH = 1.35;
 const LEGS_SLIDE = 1;
+const HALF_HEIGHT = Math.tan(29 * Math.PI / 180);
 
 const _z = new THREE.Vector3();
 const _x = new THREE.Vector3();
@@ -63,7 +64,9 @@ function limb(m: Mesher, length: number, r0: number, r1: number, folds: number):
   for (let i = 0; i <= steps; i++) {
     const k = i / steps;
     const z = -length + k * length;
-    const r = r1 + (r0 - r1) * k;
+    // Full quadriceps and the high bulge of the calf taper into the joints.
+    const muscle = length > 0.4 ? Math.sin(Math.PI * k) * (0.006 + 0.011 * k) : 0;
+    const r = r1 + (r0 - r1) * k + muscle;
     const ring: V3[] = [];
     for (let a = 0; a < n; a++) {
       const ang = (a / n) * Math.PI * 2;
@@ -87,39 +90,97 @@ function mesh(kit: Kit, build: (m: Mesher) => void, name: string): THREE.Mesh {
 
 function thigh(m: Mesher): void {
   m.use(F.fabric);
-  limb(m, THIGH, 0.088, 0.066, 0.0026);
+  limb(m, THIGH, 0.096, 0.069, 0.0032);
+  m.use(F.fabricDark);
+  m.at([0, 0, -0.31], null, () => limb(m, 0.027, 0.086, 0.082, 0.001));
+  m.use(F.webbing);
+  m.at([0, 0, -0.335], null, () => limb(m, 0.024, 0.084, 0.082, 0));
   // Cargo pocket on the outside, and the strap of a drop holster.
   m.use(F.fabric);
   m.at([0.07, 0, -0.2], [0, 0, 0], () => m.box(0.03, 0.1, 0.13, 0.008));
   m.use(F.webbing);
-  m.at([0, 0, -0.1], null, () => limb(m, 0.03, 0.09, 0.089, 0));
+  m.at([0, 0, -0.1], null, () => limb(m, 0.03, 0.101, 0.101, 0));
 }
 
 function shin(m: Mesher): void {
-  m.use(F.fabric);
-  limb(m, SHIN, 0.066, 0.05, 0.002);
-  // Knee pad over the joint and a hard guard down the front of the shin.
-  m.use(F.polymerGrey);
-  m.at([0, 0.052, -0.02], [0.2, 0, 0], () => m.box(0.1, 0.035, 0.12, 0.012));
-  m.use(F.carbon);
-  m.at([0, 0.05, -0.21], [-0.03, 0, 0], () => m.box(0.078, 0.022, 0.24, 0.008));
+  m.use(F.fabricDark);
+  limb(m, SHIN, 0.067, 0.048, 0.0025);
+  // Round, padded joint. The cap wraps over the knee even when the heel folds under the thigh.
   m.use(F.webbing);
-  m.at([0, 0, -0.12], null, () => limb(m, 0.022, 0.064, 0.062, 0));
-  m.at([0, 0, -0.3], null, () => limb(m, 0.022, 0.058, 0.056, 0));
+  m.lathe([[0, 0.068], [0.038, 0.059], [0.063, 0.036], [0.073, 0.008], [0.069, -0.050], [0, -0.06]], 16, { smooth: 65 });
+  m.use(F.polymer);
+  m.at([0, 0.040, -0.015], [0.18, 0, 0], () => m.box(0.139, 0.064, 0.145, 0.023));
+  m.use(F.polymerGrey);
+  m.at([0, 0.056, -0.012], [0.24, 0, 0], () => {
+    m.top([[-0.059, 0.036], [-0.044, 0.066], [0.044, 0.066], [0.059, 0.036],
+      [0.051, -0.049], [0.029, -0.07], [-0.029, -0.07], [-0.051, -0.049]], 0.048, { bevel: 0.009 });
+    m.use(F.carbon);
+    m.at([0, 0.025, 0.001], null, () => m.box(0.076, 0.012, 0.087, 0.004, 0.012));
+    m.use(F.bureauRed);
+    m.at([0, 0.031, 0.015], null, () => m.box(0.053, 0.002, 0.009, 0.0006));
+  });
+  for (const s of [-1, 1]) {
+    m.use(F.polymerGrey);
+    m.at([s * 0.064, 0.009, 0], [0, Math.PI / 2, 0], () => m.cyl(0.038, 0.020, 12, 0.004));
+    m.use(F.steelDark);
+    m.at([s * 0.074, 0.009, 0], [0, Math.PI / 2, 0], () => m.cyl(0.018, 0.005, 8, 0.001));
+  }
+  m.use(F.webbing);
+  m.at([0, 0, -0.104], null, () => limb(m, 0.030, 0.079, 0.077, 0));
+  m.at([0, 0, -0.248], null, () => limb(m, 0.028, 0.068, 0.065, 0));
+  m.use(F.polymerGrey);
+  m.at([0, 0.058, -0.195], [-0.073, 0, 0], () => {
+    m.top([[-0.055, 0.092], [0, 0.107], [0.055, 0.092], [0.036, -0.102], [0, -0.115], [-0.036, -0.102]],
+      0.026, { bevel: 0.006 });
+    m.use(F.carbon);
+    m.at([0, 0.014, 0], null, () => m.box(0.066, 0.012, 0.18, 0.004));
+    for (let i = 0; i < 3; i++) {
+      m.use(i === 0 ? F.bureauRed : F.polymerGrey);
+      m.at([0, 0.020, 0.062 - i * 0.018], [0, -0.21, 0], () => m.box(0.061, 0.004, 0.008, 0.001));
+    }
+  });
+  // The cuff belongs to the shin. A cuff rigidly attached to the foot sticks out into space on a pointed toe.
+  m.use(F.leather);
+  m.lathe([[0, -0.29], [0.058, -0.29], [0.064, -0.30], [0.053, -0.38], [0.054, -0.44], [0, -0.46]], 16);
+  m.use(F.rubber);
+  for (const z of [-0.31, -0.338, -0.366]) {
+    m.at([0, 0, z], null, () => m.cyl(0.064 + (z + 0.31) * 0.11, 0.018, 16, 0.004));
+  }
 }
 
-/** Ankle at the origin, toe along -Z, sole along -Y. */
+/** Ankle at the origin, toe along -Z, sole along -Y. The heel and tread keep the execution contact point. */
 function boot(m: Mesher): void {
   m.use(F.leather);
-  m.at([0, 0.03, 0.0], [Math.PI / 2, 0, 0], () => limb(m, 0.13, 0.058, 0.056, 0.001));
-  m.at([0, -0.045, -0.07], null, () => m.box(0.1, 0.085, 0.25, 0.022));
+  m.side([[0.061, -0.087], [0.059, 0.022], [0.031, 0.047], [-0.040, 0.044], [-0.13, -0.003],
+    [-0.202, -0.012], [-0.216, -0.038], [-0.211, -0.078], [-0.162, -0.087]], 0.108, { bevel: 0.012 });
   m.use(F.leatherGrey);
-  m.at([0, -0.03, -0.185], null, () => m.box(0.104, 0.07, 0.07, 0.024));
-  // Sole with a heel step and a tread that shows when the boots point at the camera in a slide.
+  m.at([0, -0.041, -0.181], [0.07, 0, 0], () => m.box(0.117, 0.081, 0.084, 0.016, 0.025));
   m.use(F.rubber);
-  m.at([0, -0.098, -0.07], null, () => m.box(0.108, 0.026, 0.27, 0.008));
-  m.at([0, -0.115, 0.03], null, () => m.box(0.1, 0.02, 0.07, 0.006));
-  for (let i = 0; i < 5; i++) m.at([0, -0.113, -0.04 - i * 0.034], null, () => m.box(0.096, 0.012, 0.016, 0.003));
+  m.at([0, -0.039, 0.032], null, () => m.box(0.116, 0.097, 0.076, 0.014));
+  m.use(F.polymerGrey);
+  m.at([0, -0.028, 0.067], null, () => m.box(0.086, 0.025, 0.012, 0.004));
+  // Padded tongue, crossed lacing and eyelets are seen from above on a straight kick.
+  m.at([0, 0.021, -0.089], [-0.46, 0, 0], () => {
+    m.use(F.fabricDark);
+    m.box(0.072, 0.019, 0.112, 0.006);
+    for (let i = 0; i < 4; i++) {
+      for (const s of [-1, 1]) {
+        const z = -0.038 + i * 0.023;
+        m.use(F.steelDark);
+        m.at([0.039 * s, 0.009, z], [Math.PI / 2, 0, 0], () => m.cyl(0.007, 0.008, 8, 0.001));
+        m.use(F.webbing);
+        m.at([0, 0.014, z + 0.008], [0, s * 0.23, 0], () => m.box(0.081, 0.005, 0.007, 0.0015));
+      }
+    }
+  });
+  m.use(F.rubber);
+  m.at([0, -0.095, -0.07], null, () => m.box(0.12, 0.026, 0.283, 0.009));
+  m.at([0, -0.114, 0.03], null, () => m.box(0.112, 0.021, 0.074, 0.005));
+  for (let i = 0; i < 5; i++) {
+    for (const s of [-1, 1]) {
+      m.at([s * 0.032, -0.112, -0.045 - i * 0.034], [0, s * 0.25, 0], () => m.box(0.056, 0.015, 0.018, 0.003));
+    }
+  }
 }
 
 interface Leg {
@@ -166,6 +227,7 @@ export class Legs {
   private variant = 0;
   private aim = 0;
   private dip = 0;
+  private entryDip = 0;
   private readonly frame: KickFrame = { t: 0, u: 0, duration: 0, hitT: -1, time: 0, variant: 0, aim: 0 };
   private readonly out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
   private execOverride = false;
@@ -312,13 +374,14 @@ export class Legs {
   /** Starts a first-person leg strike animation over `seconds`; `variant` picks the shape of a move that has more than one. */
   kick(move: KickMove, seconds: number, variant = 0): void {
     this.endExec();
+    this.entryDip = this.kickDip;
     this.kickMove = move;
     this.kickTime = 0;
     this.kickDuration = Math.max(seconds, 0.12);
     this.hitAt = -1;
     this.variant = variant;
     this.aim = 0;
-    this.dip = 0;
+    this.dip = this.entryDip;
   }
 
   /** The kick landed: its animation takes the load from now (`KickFrame.hitT`). Once a kick. */
@@ -428,9 +491,25 @@ export class Legs {
       const pose = i === 0 ? out.L : out.R;
       const leg = this.legs[i]!;
       setLegVisible(leg, pose.visible);
-      if (pose.visible) this.place(leg, _h.copy(pose.hip), _a.copy(pose.ankle), _pole.copy(pose.pole), _toe.copy(pose.toe));
+      if (!pose.visible) continue;
+      this.place(leg, _h.copy(pose.hip), _a.copy(pose.ankle), _pole.copy(pose.pole), _toe.copy(pose.toe));
+      if (def.space === 'view') {
+        // A high knee can expose the hip end of the mesh. Continue the thigh down past the
+        // bottom plane of the 58° camera, keeping the knee and both other pieces fixed.
+        const hip = leg.thigh.position;
+        _d.subVectors(hip, leg.shin.position);
+        const margin = hip.y - HALF_HEIGHT * hip.z + 0.11;
+        const slope = HALF_HEIGHT * _d.z - _d.y;
+        if (margin > 0 && slope > 0) {
+          const extra = Math.min(1.5, margin / slope);
+          hip.addScaledVector(_d, extra);
+          leg.thigh.scale.z += extra;
+        }
+      }
     }
-    this.dip = out.dip;
+    // A follow-up can replace the first strike before its recovery. Keep the weapon out of the way.
+    const blend = clamp(1 - f.t / 0.08);
+    this.dip = out.dip + (1 - out.dip) * this.entryDip * blend * blend;
   }
 
   /** Two-bone solve from hip to ankle (`kicks/solve.ts`). Out of reach, the hip follows the foot: it is off screen and never seen to move. */
@@ -440,6 +519,7 @@ export class Legs {
     _d.subVectors(ankle, hip).normalize();
     _up.copy(pole).addScaledVector(_d, -pole.dot(_d)).normalize();
 
+    leg.thigh.scale.z = 1;
     leg.thigh.position.copy(hip);
     lookAlong(_d.subVectors(_k, hip), _up, leg.thigh.quaternion);
     leg.shin.position.copy(_k);

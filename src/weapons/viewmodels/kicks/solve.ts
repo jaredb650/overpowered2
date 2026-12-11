@@ -92,3 +92,19 @@ export function setLeg(
   leg.toe.copy(toe);
   leg.visible = true;
 }
+
+/** Progress along the second half of a swing, from the centre (1) to the far side (2).
+ * Keep the contact bearing, give a little and continue from there. The short end of the
+ * arc has proportionally less room to give, so even the very last hit exits on time. */
+export function followArc(t: number, hitT: number, impact: number, end: number, give: number): number {
+  const contact = Math.max(impact, hitT >= 0 ? t - hitT : t);
+  const u = clamp01((contact - impact) / (end - impact));
+  const at = 2 - (1 - u) ** 1.65;
+  if (hitT < 0 || contact >= end) return at;
+  const since = Math.max(0, t - contact);
+  const load = Math.min(0.025, (end - contact) * 0.33);
+  const held = at - give * Math.min(1, (end - contact) / 0.08);
+  if (since < load) return mix(at, held, Math.sin(0.5 * Math.PI * since / load));
+  const k = clamp01((since - load) / (end - contact - load));
+  return mix(held, 2, k * k * (3 - 2 * k));
+}

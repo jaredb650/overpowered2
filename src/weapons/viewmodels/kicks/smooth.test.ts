@@ -127,3 +127,62 @@ describe('chambered side kicks move smoothly, frame by frame', () => {
   }
 });
 
+describe('contact and recovery across the kick set', () => {
+  const pose = (move: KickMove, t: number, hitT: number, variant: number, aim: number): KickOut => {
+    const out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
+    const { duration } = timesOf(move);
+    KICK_DEFS[move].anim({ t, time: t, u: t / duration, hitT, duration, variant, aim }, out);
+    return out;
+  };
+  const knee = (leg: LegPose) => kneeOf(leg.hip, leg.ankle, leg.pole, new THREE.Vector3());
+
+  for (const move of Object.keys(KICK_DEFS) as KickMove[]) {
+    const { duration, impactAt, liveEnd } = timesOf(move);
+    const variants = move.startsWith('wallKick') ? [0, 1, 2, 3] : move === 'ledgeKick' ? [0, 1] : [0];
+    it(`${move} takes the hit where it connects and clears the view on time`, () => {
+      for (const variant of variants) {
+        for (const aim of [-0.35, 0, 0.45]) {
+          // Contact can be anywhere in the live window, including partway through a sweep.
+          for (let i = 0; i <= 12; i++) {
+            const t = impactAt + (liveEnd - impactAt) * i / 12;
+            const before = pose(move, t, -1, variant, aim);
+            const hit = pose(move, t, 0, variant, aim);
+            expect(hit.dip).toBeCloseTo(before.dip, 5);
+            for (const side of ['L', 'R'] as const) {
+              const a = before[side];
+              const b = hit[side];
+              expect(a.visible).toBe(b.visible);
+              if (!a.visible) continue;
+              expect(knee(a).distanceTo(knee(b))).toBeLessThan(0.001);
+              expect(a.ankle.distanceTo(b.ankle)).toBeLessThan(0.001);
+              expect(a.toe.distanceTo(b.toe)).toBeLessThan(0.001);
+            }
+            const end = pose(move, duration, duration - t, variant, aim);
+            expect(end.dip).toBeCloseTo(0, 5);
+          }
+        }
+      }
+    });
+
+    it(`${move} has no large frame jumps outside the strike`, () => {
+      for (const fps of [60, 144]) {
+        for (const contact of [null, impactAt]) {
+          const frames = frameSteps(move, fps, contact);
+          const steps = smoothness(frames, 5, [impactAt - 0.05, impactAt + 1 / fps]);
+          // Percentage of the screen height traveled by either knee or boot in one frame.
+          const limit = move === 'flyingSideKick' ? (fps === 60 ? 12 : 6) : (fps === 60 ? 30 : 22);
+          expect(steps.maxStep, `${fps} fps at ${steps.maxAt}s`).toBeLessThan(limit);
+        }
+      }
+    });
+  }
+
+  it('the flying side kick drives further through a hit than the standing version', () => {
+    function followThrough(move: 'groundSideKick' | 'flyingSideKick'): number {
+      const { impactAt } = timesOf(move);
+      const ankle = (dt: number) => pose(move, impactAt + dt, dt, 0, 0).R.ankle;
+      return ankle(0.04).distanceTo(ankle(0.09));
+    }
+    expect(followThrough('flyingSideKick')).toBeGreaterThan(followThrough('groundSideKick') * 1.5);
+  });
+});

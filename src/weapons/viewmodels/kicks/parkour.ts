@@ -8,6 +8,7 @@
  * Wall-run spring-off (`variant` 1) and climb/cling (`variant` 2, 3) follow plan tables 7.15 and 7.16.
  * `dashKick`, `vaultKick` and `ledgeKick` follow tables 7.17 to 7.19.
  */
+import { bend, driveAnim, ease as smooth } from './drive';
 import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
 import { WALL_KICK, timesOf } from '../../melee/kickData';
@@ -32,11 +33,6 @@ const _toe2 = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _e1 = new THREE.Vector3();
 const _e2 = new THREE.Vector3();
-
-const smooth = (t: number): number => {
-  const c = clamp01(t);
-  return c * c * (3 - 2 * c);
-};
 
 const easeOut3 = (t: number): number => {
   const c = clamp01(t);
@@ -65,7 +61,7 @@ const REST_HIP: V3 = [0.15, -0.46, 0.14];
 const REST_ANKLE: V3 = [0.22, -0.90, 0.10];
 const REST_POLE: V3 = [0.20, 0.70, -0.68];
 const TOE_FWD: V3 = [0, 0.42, -0.90];
-const TOE_UP: V3 = [0, 0.70, -0.70];
+
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. Wall kick (`wallKickL` / `wallKickR`): run with target (0), run spring-off (1), climb/cling (2, 3)
@@ -74,17 +70,19 @@ const TOE_UP: V3 = [0, 0.70, -0.70];
 /** Written for `wallKickR` (wall on left, open side on right, RIGHT leg strikes). Multiply all `x` by `side` (-1 for L). */
 const WALL = {
   // Variant 0: open-side straight side kick into downward-chopping roundhouse sweep across the screen.
-  hipCh: [0.16, -0.34, -0.04] as V3,
+  shinIn: [0.01, 0.99, 0.12] as V3,
+  shinOut: [0.16, -0.32, 0.93] as V3,
+  shinChop: [0.66, -0.16, 0.73] as V3,
+  thighIn: [-0.23, -0.97, 0.07] as V3,
+  thighOut: [0.10, -0.78, 0.62] as V3,
+  thighChop: [0.84, -0.52, 0.26] as V3,
   hipOut: [0.16, -0.34, -0.26] as V3,
-  hipChop: [0.02, -0.44, -0.14] as V3,
-  ankleCh: [0.40, -0.38, -0.22] as V3,
-  ankleOut: [0.12, -0.02, -1.08] as V3,
+  ankleCh: [0.20, -0.50, -0.56] as V3,
+  ankleOut: [0.08, -0.02, -1.36] as V3,
   /** Far corner off the opposite edge and below the bottom edge (x = -0.94 at z = -0.58 is well past |x|=0.52, |y|=0.32). */
   ankleChopEnd: [-0.94, -0.74, -0.58] as V3,
-  ankleReturnMid: [-0.30, -0.98, -0.16] as V3,
   poleCh: [0.12, 0.62, -0.78] as V3,
   poleOut: [0.80, 0.42, 0.42] as V3,
-  poleChop: [-0.20, 0.70, -0.68] as V3,
   /** Right-leg BLADE (toes pointing left, outer edge & sole driving straight along the side kick). */
   toeBlade: [-0.94, 0.08, 0.32] as V3,
   /** Chopping roundhouse foot turning over the top as the extended leg sweeps across and down. */
@@ -121,25 +119,12 @@ function wallKickAnim(side: -1 | 1): KickAnim {
 
     // Variant 1: wall-run spring-off (no target). Wall foot plants & pushes; open knee chambers and drops cleanly.
     if (f.variant === 1) {
-      // Open-side knee chambers to 0.06, holds to 0.14, drops to REST by 0.26.
-      if (t < 0.06) {
-        const k = easeOut3(t / 0.06);
-        lerpV(REST_HIP, WALL.v1HipCh, k, _h, side);
-        lerpV(REST_ANKLE, WALL.v1AnkleCh, k, _a, side);
-        lerpV(REST_POLE, WALL.v1PoleCh, k, _pole, side);
-        lerpV(TOE_FWD, WALL.toeBlade, k, _toe, side);
-      } else if (t < 0.14) {
-        setV(_h, WALL.v1HipCh, side);
-        setV(_a, WALL.v1AnkleCh, side);
-        setV(_pole, WALL.v1PoleCh, side);
-        setV(_toe, WALL.toeBlade, side);
-      } else {
-        const k = smooth((t - 0.14) / 0.14);
-        lerpV(WALL.v1HipCh, REST_HIP, k, _h, side);
-        lerpV(WALL.v1AnkleCh, REST_ANKLE, k, _a, side);
-        lerpV(WALL.v1PoleCh, REST_POLE, k, _pole, side);
-        lerpV(WALL.toeBlade, TOE_FWD, k, _toe, side);
-      }
+      // Bring the loaded knee up from the bottom edge, then let it settle as the wall foot leaves.
+      const lift = smooth(t / 0.078) * (1 - smooth((t - 0.12) / 0.16));
+      setV(_h, WALL.v1HipCh, side).y -= 0.32 * (1 - lift);
+      setV(_a, WALL.v1AnkleCh, side).y -= 0.32 * (1 - lift);
+      setV(_pole, WALL.v1PoleCh, side);
+      lerpV(TOE_FWD, WALL.toeBlade, lift, _toe, side);
       setLeg(strikeLeg, _h, _a, _pole, _toe);
 
       // Wall-side foot planted on wall, loads 0.05 m deeper, snaps straight at 0.07..0.12 out of picture.
@@ -164,121 +149,48 @@ function wallKickAnim(side: -1 | 1): KickAnim {
       return;
     }
 
-    // Variants 2 & 3: climb or cling. Both legs bend on the wall and snap straight; nothing extends before 0.13!
+    // Both feet gather against the wall. On a targeted turn, keep the striking knee
+    // tucked instead of dropping it and re-chambering it in two frames.
     if (f.variant === 2 || f.variant === 3) {
-      if (t < 0.095) {
-        // Both legs chamber deep against the wall (0..0.06), hold (0.06..0.07), push off (0.07..0.09).
-        const chK = t < 0.06 ? easeOut3(t / 0.06) : 1;
-        const pushK = t > 0.07 ? easeOut3((t - 0.07) / 0.025) : 0;
-        for (const s of [-1, 1] as const) {
-          const leg = s < 0 ? out.L : out.R;
-          if (t < 0.07) {
-            lerpV(REST_HIP, WALL.climbHip, chK, _h, s);
-            lerpV(REST_ANKLE, WALL.climbAnkleCh, chK, _a, s);
-          } else {
-            lerpV(WALL.climbHip, REST_HIP, pushK, _h, s);
-            lerpV(WALL.climbAnkleCh, WALL.climbAnklePush, pushK, _a, s);
-          }
+      const attack = f.variant === 2;
+      const gather = smooth(t / 0.065);
+      const push = smooth((t - 0.065) / 0.070);
+      const turn = smooth((t - 0.065) / 0.065);
+      const reachAt = 0.16;
+      const contact = f.hitT < 0 ? T.liveEnd : Math.max(reachAt, t - f.hitT);
+      const recovery = Math.min(contact + (f.hitT < 0 ? 0 : 0.052), dur - 0.095);
+      const land = smooth((t - recovery) / (dur - recovery));
+      for (let i = 0; i < 2; i++) {
+        const s = i ? -side : side;
+        const leg = i ? wallLeg : strikeLeg;
+        if (i || !attack) {
+          lerpV(WALL.climbHip, REST_HIP, push, _h, s);
+          lerpV(WALL.climbAnkleCh, WALL.climbAnklePush, push, _a, s);
           setV(_pole, WALL.climbPole, s);
           setV(_toe, TOE_FWD, s);
-          setLeg(leg, _h, _a, _pole, _toe);
-        }
-        out.dip = t < 0.03 ? clamp01(t / 0.03) : 1;
-        return;
-      }
-
-      if (f.variant === 3) {
-        // Nobody to kick: both legs tuck and drop to REST by 0.26, gun back by 0.22.
-        const k = smooth((t - 0.095) / 0.165);
-        for (const s of [-1, 1] as const) {
-          const leg = s < 0 ? out.L : out.R;
-          lerpV(WALL.climbHip, REST_HIP, k, _h, s);
-          lerpV(WALL.climbAnklePush, REST_ANKLE, k, _a, s);
-          setV(_pole, REST_POLE, s);
-          setV(_toe, TOE_FWD, s);
-          setLeg(leg, _h, _a, _pole, _toe);
-        }
-        out.dip = t < 0.12 ? 1 : 1 - smooth((t - 0.12) / 0.10);
-        return;
-      }
-
-      // Variant 2: climb/cling with target. Other leg hidden; kicking leg chambers by 0.13 and extends 0.13..0.16!
-      wallLeg.visible = false;
-      const aimY = f.aim;
-      if (f.hitT >= 0) {
-        const ht = f.hitT;
-        const outX = WALL.climbKickOut[0] * side;
-        const outY = WALL.climbKickOut[1] + aimY;
-        const outZ = WALL.climbKickOut[2];
-        const chX = WALL.climbKickChAnkle[0] * side;
-        const chY = WALL.climbKickChAnkle[1];
-        const chZ = WALL.climbKickChAnkle[2];
-        _dir.set(outX - chX, outY - chY, outZ - chZ).normalize();
-        if (ht < 0.04) {
-          const load = 0.08 * easeOut3(ht / 0.025);
-          setV(_h, WALL.hipOut, side);
-          _a.set(outX - _dir.x * load, outY - _dir.y * load, outZ - _dir.z * load);
-          setV(_pole, WALL.poleOut, side);
-          setV(_toe, WALL.toeBlade, side);
-        } else if (ht < 0.10) {
-          const k = smooth((ht - 0.04) / 0.06);
-          lerpV(WALL.hipOut, WALL.climbKickChHip, k, _h, side);
-          _a.set(mix(outX - _dir.x * 0.08, chX, k), mix(outY - _dir.y * 0.08, chY, k), mix(outZ - _dir.z * 0.08, chZ, k));
-          lerpV(WALL.poleOut, WALL.poleCh, k, _pole, side);
-          lerpV(WALL.toeBlade, TOE_UP, k, _toe, side);
         } else {
-          const k = smooth((ht - 0.10) / 0.12);
-          lerpV(WALL.climbKickChHip, REST_HIP, k, _h, side);
-          lerpV(WALL.climbKickChAnkle, REST_ANKLE, k, _a, side);
-          lerpV(WALL.poleCh, REST_POLE, k, _pole, side);
-          lerpV(TOE_UP, TOE_FWD, k, _toe, side);
+          // The player faces out at 130 ms. Only then drive the heel across.
+          const drive = clamp01((t - 0.13) / (reachAt - 0.13)) ** 1.48;
+          const give = f.hitT < 0 ? 0 : smooth((t - contact) / 0.027);
+          const stroke = drive - 0.073 * give;
+          lerpV(WALL.climbHip, WALL.climbKickChHip, turn, _h, s);
+          _h.lerp(setV(_dir, WALL.hipOut, s), drive);
+          lerpV(WALL.climbAnkleCh, WALL.climbKickChAnkle, turn, _a, s);
+          setV(_dir, WALL.climbKickOut, s).y += f.aim * 0.65;
+          _a.lerp(_dir, stroke);
+          lerpV(WALL.climbPole, WALL.poleCh, turn, _pole, s);
+          _pole.lerp(setV(_dir, WALL.poleOut, s), drive);
+          lerpV(TOE_FWD, WALL.toeBlade, turn * (1 - land), _toe, s);
+          _a.y -= (0.87 + f.aim * 0.65) * land;
+          _a.z += 0.31 * land;
+          _h.y -= 0.52 * land;
         }
-        setLeg(strikeLeg, _h, _a, _pole, _toe);
-        out.dip = ht < 0.12 ? 1 : 1 - smooth((ht - 0.12) / 0.12);
-        return;
+        _a.y -= 0.32 * (1 - gather);
+        _h.y -= 0.32 * (1 - gather);
+        setLeg(leg, _h, _a, _pole, _toe);
+        if (i || !attack) leg.visible = push < 1;
       }
-
-      if (t < 0.13) {
-        const k = smooth((t - 0.095) / 0.035);
-        lerpV(REST_HIP, WALL.climbKickChHip, k, _h, side);
-        lerpV(WALL.climbAnklePush, WALL.climbKickChAnkle, k, _a, side);
-        lerpV(WALL.climbPole, WALL.poleCh, k, _pole, side);
-        lerpV(TOE_FWD, WALL.toeBlade, k, _toe, side);
-      } else if (t < 0.16) {
-        const p = clamp01((t - 0.13) / 0.03);
-        const k = p * p;
-        lerpV(WALL.climbKickChHip, WALL.hipOut, k, _h, side);
-        _a.set(
-          mix(WALL.climbKickChAnkle[0], WALL.climbKickOut[0], k) * side,
-          mix(WALL.climbKickChAnkle[1], WALL.climbKickOut[1] + aimY, k),
-          mix(WALL.climbKickChAnkle[2], WALL.climbKickOut[2], k),
-        );
-        lerpV(WALL.poleCh, WALL.poleOut, k, _pole, side);
-        setV(_toe, WALL.toeBlade, side);
-      } else if (t < 0.40) {
-        setV(_h, WALL.hipOut, side);
-        _a.set(WALL.climbKickOut[0] * side, WALL.climbKickOut[1] + aimY, WALL.climbKickOut[2]);
-        setV(_pole, WALL.poleOut, side);
-        setV(_toe, WALL.toeBlade, side);
-      } else if (t < 0.45) {
-        const k = smooth((t - 0.40) / 0.05);
-        lerpV(WALL.hipOut, WALL.climbKickChHip, k, _h, side);
-        _a.set(
-          mix(WALL.climbKickOut[0], WALL.climbKickChAnkle[0], k) * side,
-          mix(WALL.climbKickOut[1] + aimY, WALL.climbKickChAnkle[1], k),
-          mix(WALL.climbKickOut[2], WALL.climbKickChAnkle[2], k),
-        );
-        lerpV(WALL.poleOut, WALL.poleCh, k, _pole, side);
-        lerpV(WALL.toeBlade, TOE_UP, k, _toe, side);
-      } else {
-        const k = smooth((t - 0.45) / Math.max(0.03, dur - 0.45));
-        lerpV(WALL.climbKickChHip, REST_HIP, k, _h, side);
-        lerpV(WALL.climbKickChAnkle, REST_ANKLE, k, _a, side);
-        lerpV(WALL.poleCh, REST_POLE, k, _pole, side);
-        lerpV(TOE_UP, TOE_FWD, k, _toe, side);
-      }
-      setLeg(strikeLeg, _h, _a, _pole, _toe);
-      out.dip = t < 0.40 ? 1 : 1 - smooth((t - 0.40) / Math.max(0.05, dur - 0.40));
+      out.dip = smooth(t / 0.045) * (1 - (attack ? land : smooth((t - 0.12) / 0.10)));
       return;
     }
 
@@ -297,99 +209,38 @@ function wallKickAnim(side: -1 | 1): KickAnim {
     const endY = WALL.ankleChopEnd[1] + aimY * 0.35;
     const endZ = WALL.ankleChopEnd[2];
 
-    // Basis vectors of the exact chamber -> impact -> chopEnd plane (guarantees zero off-plane error!).
+    // First drive straight off the wall, then turn the blade down and sweep it
+    // through the opposite corner. Both paths lie in the same plane.
     _e2.set(outX - chX, outY - chY, outZ - chZ);
     _e1.set(endX - outX, endY - outY, endZ - outZ);
     _dir.copy(_e2).normalize();
-
-    const tChDone = 0.044;
-    const tHoldEnd = 0.062;
-    const tImpact = 0.089;
-
-    // Helper: write the downward-chopping roundhouse sweep (0..1) and off-screen recovery.
-    const writeChopAndRecover = (chopT: number, loadAmt: number, recDur: number): void => {
-      const chopDur = 0.140;
-      if (chopT < chopDur) {
-        const s = clamp01(chopT / chopDur);
-        const se = smooth(s);
-        // Carry seamlessly from any impact load back to full extension and bow forward through the man in the plane!
-        const bow = 0.22 * Math.sin(se * Math.PI) - loadAmt * (1 - se) / Math.max(0.01, _e2.length());
-        _a.set(
-          outX + _e1.x * se + _e2.x * bow,
-          outY + _e1.y * se + _e2.y * bow,
-          outZ + _e1.z * se + _e2.z * bow,
-        );
-        lerpV(WALL.hipOut, WALL.hipChop, se, _h, side);
-        lerpV(WALL.poleOut, WALL.poleChop, se, _pole, side);
-        lerpV(WALL.toeBlade, WALL.toeChop, se, _toe, side);
-        out.dip = 1;
-      } else {
-        // Leg is already completely off the far bottom-side corner; glide below the screen to REST.
-        const r = smooth((chopT - chopDur) / Math.max(0.06, recDur));
-        lerpV(WALL.hipChop, REST_HIP, r, _h, side);
-        quadV(WALL.ankleChopEnd, WALL.ankleReturnMid, REST_ANKLE, r, _a, side);
-        if (r < 0.5) _a.y += aimY * 0.35 * (1 - r * 2);
-        lerpV(WALL.poleChop, REST_POLE, r, _pole, side);
-        lerpV(WALL.toeChop, TOE_FWD, r, _toe, side);
-        // Bring the gun back once the leg has exited off-screen.
-        out.dip = 1 - smooth((chopT - chopDur) / Math.min(0.11, recDur));
-      }
-    };
-
-    if (t < tChDone) {
-      // 0.00 to chamberEnd: launch off wall, open knee up & across, thigh level, shin folded, foot blade-on.
-      const k = easeOut3(t / tChDone);
-      lerpV(REST_HIP, WALL.hipCh, k, _h, side);
-      lerpV(REST_ANKLE, WALL.ankleCh, k, _a, side);
-      lerpV(REST_POLE, WALL.poleCh, k, _pole, side);
-      lerpV(TOE_FWD, WALL.toeBlade, k, _toe, side);
-      out.dip = clamp01(t / 0.022);
-    } else if (t < tHoldEnd) {
-      // Chamber hold (~0.018 s).
-      setV(_h, WALL.hipCh, side);
-      _a.set(chX, chY, chZ);
-      setV(_pole, WALL.poleCh, side);
-      setV(_toe, WALL.toeBlade, side);
-      out.dip = 1;
-    } else if (t < tImpact) {
-      // Straight side kick extension (accelerating, slow then fast) to full reach at impactAt.
-      const p = clamp01((t - tHoldEnd) / (tImpact - tHoldEnd));
-      const k = Math.pow(p, 2.0);
-      lerpV(WALL.hipCh, WALL.hipOut, k, _h, side);
-      _a.set(mix(chX, outX, k), mix(chY, outY, k), mix(chZ, outZ, k));
-      lerpV(WALL.poleCh, WALL.poleOut, easeOut3(p), _pole, side);
-      setV(_toe, WALL.toeBlade, side);
-      out.dip = 1;
-    } else if (f.hitT >= 0) {
-      // Hit landed: hold dead at full reach with subtle impact load (0.048 s), then diagonal downward chop!
-      const ht = f.hitT;
-      const holdDur = 0.048;
-      const loadMax = 0.062;
-      const hitStart = t - ht;
-      if (ht < holdDur) {
-        const load = loadMax * easeOut3(ht / 0.024);
-        setV(_h, WALL.hipOut, side);
-        _a.set(outX - _dir.x * load, outY - _dir.y * load, outZ - _dir.z * load);
-        setV(_pole, WALL.poleOut, side);
-        setV(_toe, WALL.toeBlade, side);
-        out.dip = 1;
-      } else {
-        writeChopAndRecover(ht - holdDur, loadMax, dur - (hitStart + holdDur + 0.140));
-      }
-    } else {
-      // No hit yet: hold extended side kick locked at full reach (zero load on miss!) until 0.22 s, then chop through.
-      const missHoldEnd = 0.22;
-      if (t < missHoldEnd) {
-        setV(_h, WALL.hipOut, side);
-        _a.set(outX, outY, outZ);
-        setV(_pole, WALL.poleOut, side);
-        setV(_toe, WALL.toeBlade, side);
-        out.dip = 1;
-      } else {
-        writeChopAndRecover(t - missHoldEnd, 0, dur - (missHoldEnd + 0.140));
-      }
-    }
-    setLeg(strikeLeg, _h, _a, _pole, _toe);
+    const lower = 0.26 * (1 - clamp01(t / 0.044)) ** 1.58;
+    const thrust = clamp01((t - 0.062) / 0.027) ** 1.76;
+    // The heel follows the knee. Open the joint ahead of the accelerating boot.
+    const open = 1 - (1 - thrust) ** 2.1;
+    // A target may enter well after the chop begins. Don't restart the straight kick.
+    const contact = f.hitT < 0 ? Infinity : Math.max(T.impactAt, t - f.hitT);
+    const chop = Math.min(0.22, contact + 0.048);
+    const load = 0.062 * smooth((Math.min(t, chop) - contact) / 0.024);
+    const swing = clamp01((t - chop) / 0.14);
+    const turn = 0.38 * smooth(swing) + 0.62 * swing;
+    const bow = 0.22 * Math.sin(turn * Math.PI);
+    const fall = smooth((t - chop - 0.14) / Math.max(0.05, dur - chop - 0.14));
+    strikeLeg.ankle.set(chX, chY - lower, chZ)
+      .addScaledVector(_e2, thrust + bow)
+      .addScaledVector(_dir, -load * (1 - turn))
+      .addScaledVector(_e1, turn);
+    // Once the leg has cleared the edge, lower it before bringing it back across.
+    strikeLeg.ankle.y -= 0.25 * fall;
+    strikeLeg.ankle.x *= 1 - 0.72 * fall;
+    strikeLeg.ankle.z += 0.52 * fall;
+    lerpV(WALL.shinIn, WALL.shinOut, open, _pole, side);
+    _pole.lerp(setV(_dir, WALL.shinChop, side), turn).normalize();
+    lerpV(WALL.thighIn, WALL.thighOut, thrust ** 2, _h, side);
+    _h.lerp(setV(_dir, WALL.thighChop, side), turn).normalize();
+    lerpV(WALL.toeBlade, WALL.toeChop, turn, strikeLeg.toe, side);
+    bend(strikeLeg, _pole, _h);
+    out.dip = smooth(t / 0.036) * (1 - fall);
   };
 }
 
@@ -422,108 +273,6 @@ function wallCues(side: -1 | 1): Cue[] {
 // 2. Dash kick (`dashKick`, Table 7.17): high lunging front kick, heel first, held through the lunge
 // ---------------------------------------------------------------------------------------------------------------------
 
-const DASH = {
-  hipCh: [0.14, -0.36, -0.04] as V3,
-  hipOut: [0.12, -0.44, -0.06] as V3,
-  ankleCh: [0.11, -0.40, -0.40] as V3,
-  ankleOut: [0.00, -0.06, -1.06] as V3,
-  poleCh: [0.12, 0.72, -0.68] as V3,
-  poleOut: [0.16, 0.12, 0.98] as V3,
-  /** Toes pulled up and slightly back toward the shin so the heel leads along the upward-forward thrust line. */
-  toeHeel: [0.0, 0.92, 0.39] as V3,
-};
-
-const dashKickAnim: KickAnim = (f, out) => {
-  out.L.visible = false;
-  const t = f.t;
-  const dur = f.duration || 0.34;
-  const aimY = f.aim;
-  const ch = DASH.ankleCh;
-  const outX = DASH.ankleOut[0];
-  const outY = DASH.ankleOut[1] + aimY;
-  const outZ = DASH.ankleOut[2];
-  _dir.set(outX - ch[0], outY - ch[1], outZ - ch[2]).normalize();
-
-  const tChDone = 0.038;
-  const tHoldEnd = 0.054;
-  const tImpact = 0.079;
-
-  if (t < tChDone) {
-    const k = easeOut3(t / tChDone);
-    lerpV(REST_HIP, DASH.hipCh, k, _h);
-    lerpV(REST_ANKLE, ch, k, _a);
-    lerpV(REST_POLE, DASH.poleCh, k, _pole);
-    lerpV(TOE_FWD, TOE_UP, k, _toe);
-    out.dip = clamp01(t / 0.020);
-  } else if (t < tHoldEnd) {
-    setV(_h, DASH.hipCh);
-    setV(_a, ch);
-    setV(_pole, DASH.poleCh);
-    setV(_toe, TOE_UP);
-    out.dip = 1;
-  } else if (t < tImpact) {
-    const p = clamp01((t - tHoldEnd) / (tImpact - tHoldEnd));
-    const k = Math.pow(p, 1.8);
-    lerpV(DASH.hipCh, DASH.hipOut, k, _h);
-    _a.set(mix(ch[0], outX, k), mix(ch[1], outY, k), mix(ch[2], outZ, k));
-    lerpV(DASH.poleCh, DASH.poleOut, easeOut3(p), _pole);
-    lerpV(TOE_UP, DASH.toeHeel, k, _toe);
-    out.dip = 1;
-  } else if (f.hitT >= 0) {
-    const ht = f.hitT;
-    const loadMax = 0.070;
-    if (ht < 0.035) {
-      const load = loadMax * easeOut3(ht / 0.022);
-      setV(_h, DASH.hipOut);
-      _a.set(outX - _dir.x * load, outY - _dir.y * load, outZ - _dir.z * load);
-      setV(_pole, DASH.poleOut);
-      setV(_toe, DASH.toeHeel);
-      out.dip = 1;
-    } else if (ht < 0.11) {
-      const k = smooth((ht - 0.035) / 0.075);
-      lerpV(DASH.hipOut, DASH.hipCh, k, _h);
-      _a.set(
-        mix(outX - _dir.x * loadMax, ch[0], k),
-        mix(outY - _dir.y * loadMax, ch[1], k),
-        mix(outZ - _dir.z * loadMax, ch[2], k),
-      );
-      setV(_pole, DASH.poleCh);
-      lerpV(DASH.toeHeel, TOE_UP, k, _toe);
-      out.dip = 1;
-    } else {
-      const k = smooth((ht - 0.11) / 0.10);
-      lerpV(DASH.hipCh, REST_HIP, k, _h);
-      lerpV(ch, REST_ANKLE, k, _a);
-      lerpV(DASH.poleCh, REST_POLE, k, _pole);
-      lerpV(TOE_UP, TOE_FWD, k, _toe);
-      out.dip = 1 - smooth((ht - 0.13) / 0.08);
-    }
-  } else if (t < 0.22) {
-    // Flight: locked out while the lunge carries the body 4 m. Subtle lateral shudder after the load check window.
-    const sh = t > 0.12 ? Math.sin(f.time * 85) * 0.004 : 0;
-    setV(_h, DASH.hipOut);
-    _a.set(outX + sh, outY, outZ);
-    setV(_pole, DASH.poleOut);
-    setV(_toe, DASH.toeHeel);
-    out.dip = 1;
-  } else if (t < 0.28) {
-    const k = smooth((t - 0.22) / 0.06);
-    lerpV(DASH.hipOut, DASH.hipCh, k, _h);
-    _a.set(mix(outX, ch[0], k), mix(outY, ch[1], k), mix(outZ, ch[2], k));
-    setV(_pole, DASH.poleCh);
-    lerpV(DASH.toeHeel, TOE_UP, k, _toe);
-    out.dip = 1;
-  } else {
-    const k = smooth((t - 0.28) / Math.max(0.04, dur - 0.28));
-    lerpV(DASH.hipCh, REST_HIP, k, _h);
-    lerpV(ch, REST_ANKLE, k, _a);
-    lerpV(DASH.poleCh, REST_POLE, k, _pole);
-    lerpV(TOE_UP, TOE_FWD, k, _toe);
-    out.dip = 1 - smooth((t - 0.29) / Math.max(0.04, dur - 0.29));
-  }
-  setLeg(out.R, _h, _a, _pole, _toe);
-};
-
 const dashCues: Cue[] = [
   { at: 0, sound: ['kick_swing', 1.15, 0.9], cam: [0.010, 0, 0] },
   { at: 0.06, cam: [-0.020, 0, -0.015], fov: [4.2, 0.25] },
@@ -533,127 +282,6 @@ const dashCues: Cue[] = [
 // ---------------------------------------------------------------------------------------------------------------------
 // 3. Vault kick (`vaultKick`, Table 7.18): both feet over cover together, soles first, never dipping below y = -0.30 near
 // ---------------------------------------------------------------------------------------------------------------------
-
-const VAULT = {
-  hipLCh: [-0.10, -0.44, -0.14] as V3,
-  hipRCh: [0.12, -0.44, -0.14] as V3,
-  hipLOut: [-0.04, -0.44, -0.22] as V3,
-  hipROut: [0.16, -0.44, -0.22] as V3,
-  ankleLCh: [-0.04, -0.29, -0.55] as V3,
-  ankleRCh: [0.16, -0.29, -0.55] as V3,
-  ankleLOut: [-0.02, -0.15, -1.12] as V3,
-  ankleROut: [0.18, -0.17, -1.12] as V3,
-  poleLCh: [-0.10, 0.96, -0.26] as V3,
-  poleRCh: [0.10, 0.96, -0.26] as V3,
-  poleLOut: [-0.05, 0.85, 0.52] as V3,
-  poleROut: [0.18, 0.85, 0.52] as V3,
-  /** Soles facing forward and slightly down (~10 deg down) over the cover edge. */
-  toeSole: [0.0, 0.98, 0.18] as V3,
-  restHipL: [-0.15, -0.46, 0.14] as V3,
-  restAnkleL: [-0.22, -0.90, 0.10] as V3,
-  restPoleL: [-0.20, 0.70, -0.68] as V3,
-};
-
-const vaultKickAnim: KickAnim = (f, out) => {
-  const t = f.t;
-  const dur = f.duration || 0.40;
-  const aimY = f.aim;
-  // Nominal vault ends at dur - 0.20; miss flight holds until vault end + 0.12 (= dur - 0.08, capped inside dur).
-  const missEnd = Math.min(dur - 0.09, Math.max(0.26, dur - 0.08));
-
-  const tChDone = 0.032;
-  const tHoldEnd = 0.054;
-  const tImpact = 0.079;
-
-  for (let i = 0; i < 2; i++) {
-    const isR = i === 1;
-    const leg = isR ? out.R : out.L;
-    const rHip = isR ? REST_HIP : VAULT.restHipL;
-    const rAnk = isR ? REST_ANKLE : VAULT.restAnkleL;
-    const rPol = isR ? REST_POLE : VAULT.restPoleL;
-    const hCh = isR ? VAULT.hipRCh : VAULT.hipLCh;
-    const hOut = isR ? VAULT.hipROut : VAULT.hipLOut;
-    const aCh = isR ? VAULT.ankleRCh : VAULT.ankleLCh;
-    const aOut = isR ? VAULT.ankleROut : VAULT.ankleLOut;
-    const pCh = isR ? VAULT.poleRCh : VAULT.poleLCh;
-    const pOut = isR ? VAULT.poleROut : VAULT.poleLOut;
-    const outX = aOut[0];
-    const outY = aOut[1] + aimY;
-    const outZ = aOut[2];
-    _dir.set(outX - aCh[0], outY - aCh[1], outZ - aCh[2]).normalize();
-
-    if (t < tChDone) {
-      const k = smooth(t / tChDone);
-      lerpV(rHip, hCh, k, _h);
-      lerpV(rAnk, aCh, k, _a);
-      lerpV(rPol, pCh, k, _pole);
-      lerpV(TOE_FWD, TOE_UP, k, _toe);
-    } else if (t < tHoldEnd) {
-      setV(_h, hCh);
-      setV(_a, aCh);
-      setV(_pole, pCh);
-      setV(_toe, TOE_UP);
-    } else if (t < tImpact) {
-      const p = clamp01((t - tHoldEnd) / (tImpact - tHoldEnd));
-      const k = Math.pow(p, 1.8);
-      lerpV(hCh, hOut, k, _h);
-      _a.set(mix(aCh[0], outX, k), mix(aCh[1], outY, k), mix(aCh[2], outZ, k));
-      lerpV(pCh, pOut, easeOut3(p), _pole);
-      lerpV(TOE_UP, VAULT.toeSole, k, _toe);
-    } else if (f.hitT >= 0) {
-      const ht = f.hitT;
-      const loadMax = 0.070;
-      if (ht < 0.035) {
-        const load = loadMax * easeOut3(ht / 0.022);
-        setV(_h, hOut);
-        _a.set(outX - _dir.x * load, outY - _dir.y * load, outZ - _dir.z * load);
-        setV(_pole, pOut);
-        setV(_toe, VAULT.toeSole);
-      } else if (ht < 0.105) {
-        const k = smooth((ht - 0.035) / 0.070);
-        lerpV(hOut, hCh, k, _h);
-        _a.set(
-          mix(outX - _dir.x * loadMax, aCh[0], k),
-          mix(outY - _dir.y * loadMax, aCh[1], k),
-          mix(outZ - _dir.z * loadMax, aCh[2], k),
-        );
-        lerpV(pOut, pCh, k, _pole);
-        lerpV(VAULT.toeSole, TOE_UP, k, _toe);
-      } else {
-        const k = smooth((ht - 0.105) / 0.115);
-        lerpV(hCh, rHip, k, _h);
-        lerpV(aCh, rAnk, k, _a);
-        lerpV(pCh, rPol, k, _pole);
-        lerpV(TOE_UP, TOE_FWD, k, _toe);
-      }
-    } else if (t < missEnd) {
-      setV(_h, hOut);
-      _a.set(outX, outY, outZ);
-      setV(_pole, pOut);
-      setV(_toe, VAULT.toeSole);
-    } else {
-      const k = smooth((t - missEnd) / Math.max(0.06, dur - missEnd));
-      if (k < 0.45) {
-        const c = k / 0.45;
-        lerpV(hOut, hCh, c, _h);
-        _a.set(mix(outX, aCh[0], c), mix(outY, aCh[1], c), mix(outZ, aCh[2], c));
-        lerpV(pOut, pCh, c, _pole);
-        lerpV(VAULT.toeSole, TOE_UP, c, _toe);
-      } else {
-        const d = (k - 0.45) / 0.55;
-        lerpV(hCh, rHip, d, _h);
-        lerpV(aCh, rAnk, d, _a);
-        lerpV(pCh, rPol, d, _pole);
-        lerpV(TOE_UP, TOE_FWD, d, _toe);
-      }
-    }
-    setLeg(leg, _h, _a, _pole, _toe);
-  }
-
-  if (t < 0.010) out.dip = clamp01(t / 0.010);
-  else if (f.hitT >= 0) out.dip = f.hitT < 0.15 ? 1 : 1 - smooth((f.hitT - 0.15) / 0.10);
-  else out.dip = t < missEnd + 0.04 ? 1 : 1 - smooth((t - (missEnd + 0.04)) / Math.max(0.05, dur - (missEnd + 0.04)));
-};
 
 const vaultCues: Cue[] = [
   { at: 0, sound: ['kick_swing', 1.1, 0.9], cam: [0.008, 0, -0.015] },
@@ -683,107 +311,15 @@ const LEDGE = {
   /** Pointed foot angled outward-forward so the back of the heel/calf leads right-to-left along the hook. */
   toeHook: [0.36, -0.06, -0.93] as V3,
   toePull: [-0.20, -0.15, -0.97] as V3,
-
-  // Variant 1: front push kick from the lip (aimed 0.08 m higher: OUT y = -0.02).
-  pushHipCh: [0.14, -0.36, -0.08] as V3,
-  pushHipOut: [0.12, -0.40, -0.06] as V3,
-  pushAnkleCh: [0.10, -0.40, -0.36] as V3,
-  pushAnkleOut: [0.02, -0.02, -1.04] as V3,
-  pushPoleCh: [0.10, 0.62, -0.78] as V3,
-  pushPoleOut: [0.18, 0.96, 0.18] as V3,
-  pushToeSole: [0.0, 0.92, 0.39] as V3,
 };
 
+const ledgePush = driveAnim('ledgeKick');
 const ledgeKickAnim: KickAnim = (f, out) => {
   out.L.visible = false;
   const t = f.t;
   const dur = f.duration || 0.42;
 
-  // Variant 1: front push kick from the lip (he stands 1.4 to 2.6 m in).
-  if (f.variant === 1) {
-    const ch = LEDGE.pushAnkleCh;
-    const outX = LEDGE.pushAnkleOut[0];
-    const outY = LEDGE.pushAnkleOut[1] + f.aim;
-    const outZ = LEDGE.pushAnkleOut[2];
-    _dir.set(outX - ch[0], outY - ch[1], outZ - ch[2]).normalize();
-    const tChDone = 0.044;
-    const tHoldEnd = 0.062;
-    const tImpact = 0.089;
-
-    if (t < tChDone) {
-      const k = easeOut3(t / tChDone);
-      lerpV(REST_HIP, LEDGE.pushHipCh, k, _h);
-      lerpV(REST_ANKLE, ch, k, _a);
-      lerpV(REST_POLE, LEDGE.pushPoleCh, k, _pole);
-      lerpV(TOE_FWD, TOE_UP, k, _toe);
-      out.dip = clamp01(t / 0.025);
-    } else if (t < tHoldEnd) {
-      setV(_h, LEDGE.pushHipCh);
-      setV(_a, ch);
-      setV(_pole, LEDGE.pushPoleCh);
-      setV(_toe, TOE_UP);
-      out.dip = 1;
-    } else if (t < tImpact) {
-      const p = clamp01((t - tHoldEnd) / (tImpact - tHoldEnd));
-      const k = Math.pow(p, 1.8);
-      lerpV(LEDGE.pushHipCh, LEDGE.pushHipOut, k, _h);
-      _a.set(mix(ch[0], outX, k), mix(ch[1], outY, k), mix(ch[2], outZ, k));
-      lerpV(LEDGE.pushPoleCh, LEDGE.pushPoleOut, k, _pole);
-      lerpV(TOE_UP, LEDGE.pushToeSole, k, _toe);
-      out.dip = 1;
-    } else if (f.hitT >= 0) {
-      const ht = f.hitT;
-      const loadMax = 0.065;
-      if (ht < 0.035) {
-        const load = loadMax * easeOut3(ht / 0.022);
-        setV(_h, LEDGE.pushHipOut);
-        _a.set(outX - _dir.x * load, outY - _dir.y * load, outZ - _dir.z * load);
-        setV(_pole, LEDGE.pushPoleOut);
-        setV(_toe, LEDGE.pushToeSole);
-        out.dip = 1;
-      } else if (ht < 0.11) {
-        const k = smooth((ht - 0.035) / 0.075);
-        lerpV(LEDGE.pushHipOut, LEDGE.pushHipCh, k, _h);
-        _a.set(
-          mix(outX - _dir.x * loadMax, ch[0], k),
-          mix(outY - _dir.y * loadMax, ch[1], k),
-          mix(outZ - _dir.z * loadMax, ch[2], k),
-        );
-        lerpV(LEDGE.pushPoleOut, LEDGE.pushPoleCh, k, _pole);
-        lerpV(LEDGE.pushToeSole, TOE_UP, k, _toe);
-        out.dip = 1;
-      } else {
-        const k = smooth((ht - 0.11) / 0.12);
-        lerpV(LEDGE.pushHipCh, REST_HIP, k, _h);
-        lerpV(ch, REST_ANKLE, k, _a);
-        lerpV(LEDGE.pushPoleCh, REST_POLE, k, _pole);
-        lerpV(TOE_UP, TOE_FWD, k, _toe);
-        out.dip = 1 - smooth((ht - 0.14) / 0.10);
-      }
-    } else if (t < 0.21) {
-      setV(_h, LEDGE.pushHipOut);
-      _a.set(outX, outY, outZ);
-      setV(_pole, LEDGE.pushPoleOut);
-      setV(_toe, LEDGE.pushToeSole);
-      out.dip = 1;
-    } else if (t < 0.30) {
-      const k = smooth((t - 0.21) / 0.09);
-      lerpV(LEDGE.pushHipOut, LEDGE.pushHipCh, k, _h);
-      _a.set(mix(outX, ch[0], k), mix(outY, ch[1], k), mix(outZ, ch[2], k));
-      lerpV(LEDGE.pushPoleOut, LEDGE.pushPoleCh, k, _pole);
-      lerpV(LEDGE.pushToeSole, TOE_UP, k, _toe);
-      out.dip = 1;
-    } else {
-      const k = smooth((t - 0.30) / Math.max(0.06, dur - 0.30));
-      lerpV(LEDGE.pushHipCh, REST_HIP, k, _h);
-      lerpV(ch, REST_ANKLE, k, _a);
-      lerpV(LEDGE.pushPoleCh, REST_POLE, k, _pole);
-      lerpV(TOE_UP, TOE_FWD, k, _toe);
-      out.dip = 1 - smooth((t - 0.30) / Math.max(0.06, dur - 0.30));
-    }
-    setLeg(out.R, _h, _a, _pole, _toe);
-    return;
-  }
+  if (f.variant === 1) return ledgePush(f, out);
 
   // Variant 0: the hook — level plane at y = -0.36, sweeps right-to-left behind his ankles and pulls him off the lip.
   const tChDone = 0.045;
@@ -797,19 +333,13 @@ const ledgeKickAnim: KickAnim = (f, out) => {
     LEDGE.ankleCh[2] + 3 * LEDGE.ankleImp[2] - 4 * LEDGE.ankleWide[2],
   ).normalize();
 
-  if (t < tChDone) {
-    const k = easeOut3(t / tChDone);
-    lerpV(REST_HIP, LEDGE.hipCh, k, _h);
-    lerpV(REST_ANKLE, LEDGE.ankleCh, k, _a);
-    lerpV(REST_POLE, LEDGE.poleCh, k, _pole);
-    lerpV(TOE_FWD, LEDGE.toeHook, k, _toe);
-    out.dip = clamp01(t / 0.022);
-  } else if (t < tHoldEnd) {
-    setV(_h, LEDGE.hipCh);
-    setV(_a, LEDGE.ankleCh);
+  if (t < tHoldEnd) {
+    const lower = 0.26 * (1 - clamp01(t / tChDone)) ** 1.55;
+    setV(_h, LEDGE.hipCh).y -= lower;
+    setV(_a, LEDGE.ankleCh).y -= lower;
     setV(_pole, LEDGE.poleCh);
     setV(_toe, LEDGE.toeHook);
-    out.dip = 1;
+    out.dip = smooth(t / 0.034);
   } else if (t < tImpact) {
     // Accelerating right-to-left hook arc in the level y = -0.36 plane.
     const p = clamp01((t - tHoldEnd) / (tImpact - tHoldEnd));
@@ -819,63 +349,32 @@ const ledgeKickAnim: KickAnim = (f, out) => {
     lerpV(LEDGE.poleCh, LEDGE.poleOut, easeOut3(p), _pole);
     setV(_toe, LEDGE.toeHook);
     out.dip = 1;
-  } else if (f.hitT >= 0) {
-    const ht = f.hitT;
-    const loadMax = 0.058;
-    const loadDur = 0.032;
-    const pullDur = 0.110;
-    if (ht < loadDur) {
-      // Catch behind his ankles: short resistance load along -strike in the level y = -0.36 plane.
-      const load = loadMax * easeOut3(ht / 0.022);
-      setV(_h, LEDGE.hipOut);
-      _a.set(LEDGE.ankleImp[0] - _dir.x * load, LEDGE.ankleImp[1], LEDGE.ankleImp[2] - _dir.z * load);
-      setV(_pole, LEDGE.poleOut);
-      setV(_toe, LEDGE.toeHook);
-      out.dip = 1;
-    } else if (ht < loadDur + pullDur) {
-      // Rip/pull back toward the player and to the left in the y = -0.36 plane: he comes off the ledge with it.
-      const k = smooth((ht - loadDur) / pullDur);
-      lerpV(LEDGE.hipOut, LEDGE.hipPull, k, _h);
-      const sx = LEDGE.ankleImp[0] - _dir.x * loadMax;
-      const sz = LEDGE.ankleImp[2] - _dir.z * loadMax;
-      _a.set(
-        mix(sx, LEDGE.anklePull[0], k) - 0.08 * Math.sin(k * Math.PI),
-        LEDGE.ankleImp[1],
-        mix(sz, LEDGE.anklePull[2], k) - 0.10 * Math.sin(k * Math.PI),
-      );
-      lerpV(LEDGE.poleOut, LEDGE.polePull, k, _pole);
-      lerpV(LEDGE.toeHook, LEDGE.toePull, k, _toe);
-      out.dip = 1;
-    } else {
-      // Drop back below the lip to REST, finishing softly.
-      const k = smooth((ht - (loadDur + pullDur)) / Math.max(0.10, dur - (tImpact + loadDur + pullDur)));
-      lerpV(LEDGE.hipPull, REST_HIP, k, _h);
-      quadV(LEDGE.anklePull, LEDGE.ankleDropMid, REST_ANKLE, k, _a);
-      lerpV(LEDGE.polePull, REST_POLE, k, _pole);
-      lerpV(LEDGE.toePull, TOE_FWD, k, _toe);
-      out.dip = 1 - smooth((ht - (loadDur + pullDur + 0.04)) / 0.10);
-    }
   } else {
-    // Miss: smooth sweep through with zero load, then drop below the lip.
+    // Hook around the ankle, catch briefly wherever contact occurred, then rip
+    // back along the remaining arc. On a miss the foot keeps moving throughout.
     const sweepEnd = 0.21;
-    if (t < sweepEnd) {
-      const k = smooth((t - tImpact) / (sweepEnd - tImpact));
+    const contact = f.hitT < 0 ? sweepEnd : Math.max(tImpact, t - f.hitT);
+    const caught = contact < sweepEnd;
+    const at = caught ? smooth((contact - tImpact) / (sweepEnd - tImpact)) : 0;
+    const pull = caught ? contact + 0.032 * (1 - at) : tImpact;
+    const end = caught ? pull + 0.110 * (1 - at) : sweepEnd;
+    if (t < end) {
+      const k = mix(at, 1, smooth((t - pull) / (end - pull)));
+      const load = caught ? 0.058 * smooth((t - contact) / 0.024) * (1 - k) : 0;
       lerpV(LEDGE.hipOut, LEDGE.hipPull, k, _h);
-      _a.set(
-        mix(LEDGE.ankleImp[0], LEDGE.anklePull[0], k) - 0.08 * Math.sin(k * Math.PI),
-        LEDGE.ankleImp[1],
-        mix(LEDGE.ankleImp[2], LEDGE.anklePull[2], k) - 0.10 * Math.sin(k * Math.PI),
-      );
+      lerpV(LEDGE.ankleImp, LEDGE.anklePull, k, _a).addScaledVector(_dir, -load);
+      _a.x -= 0.08 * Math.sin(k * Math.PI);
+      _a.z -= 0.10 * Math.sin(k * Math.PI);
       lerpV(LEDGE.poleOut, LEDGE.polePull, k, _pole);
       lerpV(LEDGE.toeHook, LEDGE.toePull, k, _toe);
       out.dip = 1;
     } else {
-      const k = smooth((t - sweepEnd) / Math.max(0.08, dur - sweepEnd));
+      const k = smooth((t - end) / (dur - end));
       lerpV(LEDGE.hipPull, REST_HIP, k, _h);
       quadV(LEDGE.anklePull, LEDGE.ankleDropMid, REST_ANKLE, k, _a);
       lerpV(LEDGE.polePull, REST_POLE, k, _pole);
       lerpV(LEDGE.toePull, TOE_FWD, k, _toe);
-      out.dip = 1 - smooth((t - (sweepEnd + 0.05)) / 0.10);
+      out.dip = 1 - smooth((t - end - 0.04) / 0.11);
     }
   }
   setLeg(out.R, _h, _a, _pole, _toe);
@@ -892,7 +391,7 @@ const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law']): KickDef
 export const DEFS: KickDefs<ParkourMove> = {
   wallKickL: def(wallKickAnim(-1), wallCues(-1), { kind: 'swing', leg: 'L', face: 'blade', ...WALL_CAPS }),
   wallKickR: def(wallKickAnim(1), wallCues(1), { kind: 'swing', leg: 'R', face: 'blade', ...WALL_CAPS }),
-  dashKick: def(dashKickAnim, dashCues, { kind: 'thrust', leg: 'R', face: 'heel' }),
-  vaultKick: def(vaultKickAnim, vaultCues, { kind: 'thrust', leg: 'R', face: 'sole' }),
+  dashKick: def(driveAnim('dashKick'), dashCues, { kind: 'thrust', leg: 'R', face: 'heel' }),
+  vaultKick: def(driveAnim('vaultKick'), vaultCues, { kind: 'thrust', leg: 'R', face: 'sole' }),
   ledgeKick: def(ledgeKickAnim, ledgeCues, { kind: 'swing', leg: 'R', face: 'heel' }),
 };

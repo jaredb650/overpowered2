@@ -26,15 +26,6 @@ const AIR_MOVES: readonly AirMove[] = [
   'springOff',
 ];
 
-const DONE_AIR_MOVES: readonly AirMove[] = [
-  'flyingSideKick',
-  'flyingKnee',
-  'tornadoL',
-  'tornadoR',
-  'boostKick',
-  'springOff',
-];
-
 const newPose = (): LegPose => ({
   hip: new THREE.Vector3(),
   ankle: new THREE.Vector3(),
@@ -65,9 +56,8 @@ function shinOutwardTiltDeg(hip: THREE.Vector3, knee: THREE.Vector3, ankle: THRE
 }
 
 describe('air kick family', () => {
-  it('marks the six law-checked air moves DONE (diveKick stays at its P0 animation)', () => {
-    expect(new Set(DONE)).toEqual(new Set(DONE_AIR_MOVES));
-    expect(DONE).not.toContain('diveKick');
+  it('holds all air moves, including the double-leg dive, to the motion checks', () => {
+    expect(new Set(DONE)).toEqual(new Set(AIR_MOVES));
   });
 
   it('uses only valid catalog sound IDs and in-range cue times', () => {
