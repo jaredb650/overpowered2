@@ -12,9 +12,9 @@ import { armCheck, stageStandIn } from '../armCheck';
 import { isSound } from '../index';
 import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
-import { EXEC_IDS, MAX_LENGTH_LONG, bodyDir, checkScene, smoothAt, victimPoint, type Body, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
+import { EXEC_IDS, MAX_LENGTH_LONG, bodyDir, checkScene, freeAt, smoothAt, victimPoint, type Body, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
 import headChop, {
-  APEX, BOTTOM, CONTACT, DRAW, FALL, GO, LENGTH, OPEN, OVER, PREPARE, PULL, STRIKE_POWER, SUNK, headChopMetrics,
+  APEX, BOTTOM, CLEAR, CONTACT, DRAW, FALL, GO, LENGTH, OPEN, OVER, PREPARE, PULL, RELEASE, STRIKE_POWER, SUNK, headChopMetrics,
 } from './headChop';
 
 const facts = (o: Partial<PickFacts>): PickFacts => ({
@@ -81,7 +81,7 @@ describe('the chop', () => {
   it('is one fast stroke: from the top of the wind-up to the tongue with no stop on the way', () => {
     expect(key(GO).hold).toBe(true);
     for (const k of headChop.right) if (k.t > GO && k.t < BOTTOM) expect(k.hold, `at ${k.t}`).toBeUndefined();
-    expect(BOTTOM - GO).toBeLessThanOrEqual(0.2);
+    expect(BOTTOM - GO).toBeLessThanOrEqual(0.11);
     // The hand holds itself flat and edge down all the way: its palm never rolls over.
     const palms = headChop.right.filter(k => k.t >= GO && k.t <= PULL).map(k => new THREE.Vector3(...k.palm).normalize());
     for (const p of palms) expect(p.x).toBeLessThan(-0.9);
@@ -152,33 +152,73 @@ describe('the chop is higher and harder than it was (owner, 2026-12-10)', () => 
       }
     });
 
-    it(`${body}: it hits at least 3 times as fast (over 11 m/s, was ${was.hit}), and is fastest at the hit`, () => {
+    it(`${body}: it hits at over 15 m/s and is fastest at contact`, () => {
       const atHit = speed(CONTACT - 0.0125, CONTACT);
-      expect(atHit).toBeGreaterThanOrEqual(11);
+      expect(atHit).toBeGreaterThan(15);
       expect(atHit).toBeGreaterThanOrEqual(3 * was.hit);
       let peak = 0;
       for (let t = GO; t <= CONTACT; t += 1 / 240) peak = Math.max(peak, speed(t - 1 / 120, t));
       expect(peak).toBeGreaterThanOrEqual(12);
       expect(peak).toBeGreaterThanOrEqual(1.8 * was.peak);
-      // Each stretch of the last 60 ms is faster than the one before it.
+      // Each sampled stretch of the downswing is faster than the one before it.
       expect(speed(CONTACT - 0.025, CONTACT - 0.0125)).toBeGreaterThan(speed(CONTACT - 0.05, CONTACT - 0.0375));
       expect(atHit).toBeGreaterThan(speed(CONTACT - 0.025, CONTACT - 0.0125));
-      // And it is not a slower stroke made higher: the stroke is no longer than 0.07 s.
-      expect(CONTACT - GO).toBeLessThanOrEqual(0.07);
+    });
+
+    it(`${body}: the flat hand slides down and right without rising again on screen`, () => {
+      const bottom = at(BOTTOM), pull = at(PULL), clear = at(CLEAR);
+      for (const q of track) if (q.t > BOTTOM && q.t <= RELEASE) {
+        expect(q.v.distanceTo(bottom.v), `hold at ${q.t}`).toBeLessThan(0.012);
+      }
+      expect(pull.v.z - bottom.v.z).toBeGreaterThan(0.025);
+      expect(pull.v.y).toBeLessThan(bottom.v.y - 0.015);
+      expect(clear.v.x - bottom.v.x).toBeGreaterThan(0.25);
+      expect(clear.screenY).toBeLessThan(-1);
+      let lowest = hit.screenY;
+      for (const q of track) if (q.t >= CONTACT && q.t <= CLEAR) {
+        expect(q.screenY, `at ${q.t}`).toBeLessThanOrEqual(lowest + 0.005);
+        lowest = Math.min(lowest, q.screenY);
+      }
+      for (const k of headChop.right) if (k.t >= CONTACT && k.t <= CLEAR) {
+        expect(k.pose).toEqual(key(CONTACT).pose);
+        if (k.t > RELEASE) expect(k.hold).toBeUndefined();
+      }
     });
   }
 
-  it('the blow lands harder too: more shake, kick and field-of-view punch at the contact than the 0.22, -0.032 and -3 before', () => {
-    const at = headChop.cues.filter(c => c.t === CONTACT);
-    const find = <K extends string>(k: K) => at.find(c => k in c) as unknown as Record<K, number & readonly number[]>;
-    expect(find('shake').shake).toBeGreaterThanOrEqual(0.22 * 1.3);
-    expect(find('kick').kick[0]).toBeLessThanOrEqual(-0.032 * 1.3);
-    expect(find('fov').fov[0]).toBeLessThanOrEqual(-3);
+  it('lands early, stays planted through the split, then pulls clear quickly', () => {
+    expect(CONTACT).toBeLessThanOrEqual(0.36);
+    expect(CONTACT - GO).toBeLessThanOrEqual(0.06);
+    expect(BOTTOM - CONTACT).toBeLessThanOrEqual(0.06);
+    expect(RELEASE - BOTTOM).toBeGreaterThanOrEqual(0.06);
+    expect(RELEASE - BOTTOM).toBeLessThanOrEqual(0.09);
+    expect(onCrown(key(RELEASE))).toEqual(SUNK);
+    expect(BOTTOM).toBeLessThan(OPEN);
+    expect(OPEN).toBeLessThan(RELEASE);
+    expect(RELEASE).toBeLessThan(PULL);
+    expect(CLEAR - RELEASE).toBeLessThanOrEqual(0.17);
   });
 
-  it('keeps what it had: the way through his head, the opening and the fall are where they were', () => {
-    expect([CONTACT, BOTTOM, PULL, OPEN, FALL]).toEqual([0.54, 0.66, 0.78, 0.8, 1.4]);
-    expect(onCrown(key(BOTTOM))).toEqual([...SUNK]);
+  it('layers a sharp crack at contact, a snap at full depth and a lower crack during the hold', () => {
+    const sounds = headChop.cues.filter(c => 'sound' in c);
+    const cracks = sounds.filter(c => c.sound === 'bone_crack');
+    expect(cracks.map(c => c.t)).toEqual([CONTACT, OPEN]);
+    expect(cracks[0]!.pitch).toBeGreaterThan(cracks[1]!.pitch!);
+    expect(sounds).toContainEqual(expect.objectContaining({ t: CONTACT, sound: 'exec_spear_upper_break' }));
+    expect(sounds).toContainEqual(expect.objectContaining({ t: BOTTOM, sound: 'bone_snap' }));
+  });
+
+  it('holds the bearing through impact and tilts down smoothly without camera impulses', () => {
+    expect(headChop.cues.filter(c => 'shake' in c || 'kick' in c || 'fov' in c)).toEqual([]);
+    let pitch = smoothAt(headChop.camera, GO, k => k.pitch ?? 0);
+    for (let t = GO; t <= FALL; t += 1 / 120) {
+      expect(freeAt(headChop, t)).toBeCloseTo(1);
+      expect(smoothAt(headChop.camera, t, k => k.yaw ?? 0)).toBe(0);
+      const next = smoothAt(headChop.camera, t, k => k.pitch ?? 0);
+      expect(next).toBeLessThanOrEqual(pitch + 1e-6);
+      expect(pitch - next).toBeLessThan(0.03);
+      pitch = next;
+    }
   });
 });
 
@@ -223,19 +263,19 @@ function drive(): { calls: [string, number][]; run: (t: number, depth: number) =
 }
 
 describe('the gore goes with the hand', () => {
-  it('is cut ahead, splits as the hand lands, is carved exactly as deep as the hand is, and opens once as it tears out', () => {
+  it('is cut ahead, splits as the hand lands, is carved exactly as deep as the hand is, and opens once while the hand is planted', () => {
     const d = drive();
     expect(d.calls.map(c => c[0])).toEqual(['prepare']);
     expect(PREPARE).toBeLessThan(CONTACT - 0.2);
     d.run(CONTACT - 0.02, 0);
     expect(d.calls.map(c => c[0])).toEqual(['prepare']);
     d.run(CONTACT, 0);
-    d.run(CONTACT + 0.03, 0.4);
-    d.run(CONTACT + 0.06, 0.75);
+    d.run(CONTACT + 0.01, 0.4);
+    d.run(CONTACT + 0.03, 0.75);
     d.run(BOTTOM, 1);
-    d.run(PULL, 0.9);
-    d.run(OPEN + 0.005, 0.5);
-    d.run(OPEN + 0.05, 0);
+    d.run(OPEN + 0.005, 1);
+    d.run(RELEASE, 1);
+    d.run(PULL, 0.5);
     const names = d.calls.map(c => c[0]);
     expect(names.filter(n => n === 'split')).toHaveLength(1);
     expect(names.filter(n => n === 'open')).toHaveLength(1);

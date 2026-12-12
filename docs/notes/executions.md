@@ -2410,54 +2410,37 @@ autopsy saw cut, with stiff hinges"; this one was built from the owner's words a
 (`gore/headCanyon.ts`, docs/notes/gore.md "The head canyon"); the scene file is the hands, the camera and his body.
 
 Bare hands, any weapon but the katana, standing and kneeling men (so cowering and panicked too), every soldier type with
-his head on, Brutes included. 2.28 s (`long`), `smooth`, field of view 60. Framing: 0.55 m standing and kneeling (eye lowered
-0.26 m kneeling). One kill: fatal at 0.54, handed to the ragdoll at 1.40. No slow motion or hit-stop. Single player only.
+his head on, Brutes included. The scene runs for 1.88 s (`long`, `smooth`) at a 60° field of view.
+The player stands 0.55 m away and lowers the eye 0.26 m for kneeling targets. Single player only.
 
-| t (s) | Player | Him | Gore, sound |
-|---|---|---|---|
-| 0.00 - 0.16 | the left hand takes his collar; the right comes up flat | hands up, head back | `exec_spear_grab`, his line |
-| 0.22 | | | the head is baked, then cut a piece a frame (`canyon.prepare`) |
-| 0.16 - 0.475 | the knife hand goes up, 56 cm over the eye line and out of the top of the picture (only the forearm shows); the eye tilts up with it and rises to his head's height | hauled in, bows a little | |
-| 0.475 - 0.54 | the chop: one stroke from there down to his crown in 0.065 s, 47 cm, hitting at about 13.6 m/s | | `exec_spear_chop1_woosh` |
-| 0.54 | the edge lands on his crown | fatal; arms drop | `canyon.split`: the helmet comes apart in two; impact, `metal_clang`, `exec_chop_break` |
-| 0.54 - 0.66 | down through his head, slowed by it; the player steps 6 cm in | knees give | `canyon.carve` follows the palm; `exec_skull_through`, `bone_snap` |
-| 0.66 - 0.78 | stopped dead in him | | |
-| 0.78 - 0.94 | torn back out, away to the right | | `canyon.open` at 0.80: halves peel, fountain, brain; `flesh_tear`, `exec_spear_face_burst`, `exec_bleed_gush` |
-| 0.94 - 1.40 | | on his knees, head jerking twice (the halves flap) | `flesh_slosh`, `blood_spill` |
-| 1.40 | a 0.76 m step back, the eye going down after him | goes over forward and to his left | |
-| 2.12 / 2.28 | the gun comes up / free | | |
+| Time (s) | Action |
+|---|---|
+| 0.00–0.15 | The left hand takes the collar as the right hand rises. The incremental head build starts at 0.10. |
+| 0.15–0.295 | The right palm reaches 56 cm above eye level, almost directly over the crown. |
+| 0.295–0.35 | The hand accelerates into contact. The impact sounds, helmet split and fatal beat coincide. |
+| 0.35–0.40 | The hand drives through to full depth as the head snaps down and the left hand releases. |
+| 0.40–0.475 | The hand stays planted at full depth for 75 ms. The halves open at 0.44 while the camera holds steady. |
+| 0.475–0.635 | The palm slides down toward the player and sweeps out to the right. The knees give at 0.50. The fingers stay flat until the palm leaves the frame. |
+| 0.635–1.02 | The body recoils once, then folds forward. |
+| 1.02–1.88 | The ragdoll takes over as the player steps back 0.76 m. The gun comes up at 1.68. |
 
-How it is made:
-- **The gore follows the drawn hand, not a clock:** `hooks.frame` takes this frame's palm (`palmOf`) between "on the crown"
-  (`OVER`) and "at the tongue" (`SUNK`), both read off his head, and carves that deep. The hand is the same on any height.
-- **The eye's height is his head's** for the whole scene (`CamKey.level`), so one set of keys chops a man standing, kneeling
-  or taller than the player, and the eye sinks with him, keeping the same look into the canyon. `follow: 0.035`.
+- `strike` uses `u ** 2.4` to accelerate into contact. The palm covers 70% of the remaining depth in the next 25 ms.
+  `hooks.frame` measures the drawn palm between `OVER` and `SUNK` to drive `canyon.carve`. The hand follows the head during the pause. The game clock runs at full speed.
+- The camera frames the head during the lift, then locks its bearing (`free: 1`) before contact. A smooth pitch track
+  follows the action down. Eye height tracks the fall with 60 ms of smoothing. The scene adds no shake, kick or FOV punch.
 - **The topple** is the kill's own light push down and forward (a push back whips the head over and hides it), a small
   fling, and in `hooks.killed` two thrusts: chest and head. He lands on his front with the open head toward the player.
-- No new sounds: the knife-hand's, the face dent's and the gore's own.
+- A sharp `bone_crack` starts at contact. The recorded `exec_spear_upper_break` peaks about 55 ms later alongside
+  `bone_snap` at full depth. A lower crack marks the split during the hold. The wet layers sit lower in the mix,
+  and the scene leaves the slosh sounds to the physics simulation.
 
-Measured (`exec-measure` numbers from the sandbox, Trooper standing / kneeling, Brute, step up, wall): one kill, nearest part
+Earlier sandbox measurements (`exec-measure`, Trooper standing / kneeling, Brute, step up, wall) recorded one kill, nearest part
 of him to the camera 0.36 to 0.45 m, right wrist at most 21 degrees, left 25, no sleeve end, no player damage, nothing
 through a wall. Needs 0.76 m clear behind the player (`steps`), else it is not offered.
 
-**The chop, second version (owner, 2026-12-10: "raise its hand way higher and bring down more forcefully, it does not feel
-violent enough").** Measured in view space (what the picture shows; `armCheck` at 240 a second, standing; kneeling within 1 m/s):
-
-| | first version | now |
-|---|---|---|
-| top of the wind-up: palm over the eye line | 0.17 m (22 degrees up, 70 % of the way to the top of the picture) | **0.56 m (59.5 degrees, 2.9 half-screens: out of the top)** |
-| fall from the top to the crown | 0.038 m (it was a swipe in from the side) | **0.47 m, nearly straight down** |
-| time and path of the stroke | 0.032 s, 0.16 m | 0.065 s, 0.48 m |
-| fastest in the stroke | 6.5 m/s | **15.4 m/s** |
-| speed at the hit (last 12 ms) | 3.5 m/s | **13.7 m/s** |
-
-Why it was weak: the track slows a key to suit its slower neighbours, and the way through his head after the hit is slow,
-so the hit could never be faster than about 4 m/s whatever the keys said. The stroke from the top of the wind-up to the crown
-is now drawn by the scene's hook (`strike`: the palm covers `u ** 2.4` of the way in `u` of the time, the hand turning from
-held up to pointing away over his head by the same share), with the keys only at its two ends. After the hit the track has
-the hand again, as before: the hit slows it like bone. The look stays tilted up through the stroke and goes down after the
-hit; shake, kick and field-of-view punch at the hit are about a third bigger. Everything after the hit is as it was. Test:
-`scenes/headChop.test.ts`, "the chop is higher and harder than it was" (the first version's numbers are in it).
+The 2026-12-11 revision keeps the high wind-up from the second version and brings contact forward from 540 to 350 ms.
+The posed arm test samples the palm at 240 Hz and checks for a contact speed above 15 m/s, a continuous downward exit
+and a steady camera bearing on both standing and kneeling targets.
 
 Known: the forearm covers half his face for about 0.1 s as the hand lands. The thin red line to one side after the opening
 is gore's own artery rope. With a step up, the handoff jump reads 8 cm (about 4 elsewhere). A Warden's tall hood splits into

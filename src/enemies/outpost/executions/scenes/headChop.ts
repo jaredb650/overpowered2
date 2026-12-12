@@ -1,22 +1,7 @@
 /**
- * Execution `headChop` (bare hand): a vicious karate chop straight down the middle of his head. The edge of the hand does
- * not slice him: it burrows a ragged canyon from the crown down to the tongue, helmet and all. As the hand is torn back out,
- * the two halves of his head peel outward from the jaw and flop, blood shoots out, his brain falls out, and he goes over.
- * The head itself is gore's (`ctx.gore.canyon`, gore/headCanyon.ts); this file is the hands, the camera and his body.
- *
- *   0.00 - 0.16  the left hand takes his collar; the right comes up, flat
- *   0.16 - 0.40  the knife hand goes up, high over him and out of the top of the picture, the eye tilting up with it; he is
- *                hauled in and bows his head under it
- *   0.40 - 0.475 the top of the wind-up (56 cm over the eye line, out of the top of the picture): the last of the lift, a beat
- *   0.475 - 0.54 the chop: one stroke down from there to the crown, faster each frame, hitting at about 14 m/s (the helmet
- *                comes apart in two)
- *   0.54 - 0.66  down through his head to the tongue, slowed by it; his knees go; the left hand lets him fall
- *   0.66 - 0.78  stopped dead in him
- *   0.78 - 0.94  torn back out; at 0.80 the halves are let go
- *   0.94 - 1.40  the halves peel and flop, blood shooting up; his brain slides out; the hand drops away
- *   1.40         he goes over on his front (ragdoll) as the player steps back; 2.12 the gun comes up; 2.28 free
- *
- * No slow motion. The camera stays on his head from first to last.
+ * Bare-hand head chop. The collar grab and overhead lift overlap. Drive straight through the crown, pause at full depth, then
+ * slide the flat hand down and out to the right as his knees buckle. The camera stays on the action.
+ * The head itself belongs to gore/headCanyon.ts.
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
@@ -25,43 +10,34 @@ import { palmOf, wristFrame } from '../../../../weapons/viewmodels/execution';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { type Cue, type ExecScene, type HandKey, type KillSpec, type SceneApi, type V3, victimPoint } from '../scene';
 
-export const GRAB = 0.16;
-export const RAISED = 0.4;
-/** The top of the wind-up, and the start of the stroke (`APEX` to his crown in `CONTACT - GO`, 0.065 s). */
-export const GO = 0.475;
-export const CONTACT = 0.54;
-export const BOTTOM = 0.66;
-export const PULL = 0.78;
-export const OPEN = 0.8;
-export const CLEAR = 0.94;
-export const FALL = 1.4;
-export const DRAW = 2.12;
-export const LENGTH = 2.28;
-/** The head is cut and filled ahead of the blow, while he is still. */
-export const PREPARE = 0.22;
+export const GRAB = 0.15;
+export const RAISED = 0.25;
+export const GO = 0.295;
+export const CONTACT = 0.35;
+export const BOTTOM = 0.4;
+export const OPEN = 0.44;
+export const RELEASE = BOTTOM + 0.075;
+export const PULL = RELEASE + 0.025;
+const SWEEP = RELEASE + 0.06;
+export const CLEAR = RELEASE + 0.16;
+export const FALL = 1.02;
+export const DRAW = 1.68;
+export const LENGTH = 1.88;
+/** Start the incremental head build early enough to finish before contact. */
+export const PREPARE = 0.1;
 
 /**
  * Where the middle of the palm is, off his `crown` point in his head's own axes (metres on a Trooper), as the edge of the
- * hand meets the top of his head, and where it stops: the edge (4.5 cm under the palm) at his tongue.
+ * hand meets the top of his head and at full depth, with the edge 4.5 cm under the palm.
  */
 export const OVER: V3 = [0, 0.055, 0.034];
 export const SUNK: V3 = [0.004, -0.128, 0.046];
 
-/**
- * The top of the wind-up: the middle of the palm in view space (metres: x right, y up, -z ahead), half a metre over the eye
- * line and a little right of straight above his head, so the stroke comes down nearly straight. (The first version: 0.17 m over
- * the eye line, off to the side, so the hand fell 4 cm in the stroke and hit at 3.5 m/s.) The hand is held with the fingers up
- * along the forearm and the edge of the hand to the front. The picture's top edge is 0.19 m over the eye line at this
- * distance: the palm is well out of it, the forearm in it.
- */
-export const APEX: V3 = [0.09, 0.56, -0.33];
+/** High above the frame, with the forearm still visible and the palm almost in line with the crown. */
+export const APEX: V3 = [0.055, 0.56, -0.33];
 const APEX_PALM: V3 = [-0.99, -0.05, -0.1];
 const APEX_FINGERS: V3 = [-0.08, 0.94, -0.33];
-/**
- * The stroke from `APEX` to the crown is its own curve (`strike`), not the track's: the track slows a key to suit its slower
- * neighbours (the way through his head), which held the old hit to 3.5 m/s. The palm covers `u ** STRIKE_POWER` of the way in
- * `u` of the time, so it is slowest at the top and fastest as it lands: 13.6 m/s at 2.4 over 0.065 s, 0.47 m down.
- */
+/** Accelerate all the way to contact, independent of the slower keys beyond the crown. */
 export const STRIKE_POWER = 2.4;
 
 /** The knife hand: four fingers straight and pressed together, the thumb folded flat. */
@@ -88,56 +64,48 @@ export const headChopMetrics = {
 };
 
 const victim = [
-  // He sees it coming: hands up, head back.
-  { t: 0, shape: { hands: 1, x: 0.22, y: 0.12, z: 0.28, flare: 0.5, head: -0.1, tremble: 1.2, quake: 0.4 }, rate: 12, pull: 0, lift: 0 },
-  // Taken by the collar and hauled in: his head goes down under the raised hand.
-  { t: 0.18, shape: { hands: 1, x: 0.14, y: -0.02, z: 0.36, flare: 0.4, bend: 0.04, head: 0.08, tremble: 1.6, quake: 0.7 }, rate: 22, pull: 0.02, lift: 0 },
-  { t: 0.46, shape: { hands: 1, x: 0.1, y: 0.16, z: 0.3, flare: 0.4, bend: 0.05, head: 0.1, tremble: 2.2, quake: 1, breath: 1.4 }, rate: 14, pull: 0.02, lift: 0, hold: true },
-  // The blow: everything goes out of his arms and his head is driven down.
-  { t: 0.55, shape: { hands: 1, x: 0.34, y: -0.4, z: 0.26, flare: 0.8, bend: 0.08, head: 0.16, quake: 2.6, tremble: 3 }, rate: 40, pull: 0.02, lift: -0.02 },
-  // His knees give under it (a man already kneeling only bows).
-  { t: 0.59, shape: { kneel: 1, drop: 0.25, shift: 0.01, hands: 1, x: 0.36, y: -0.62, z: 0.2, flare: 0.7, bend: 0.06, head: 0.1, quake: 2.2, tremble: 2.6 }, rate: 17, pull: 0.02, lift: -0.02 },
-  { t: 0.8, shape: { kneel: 1, drop: 0.25, shift: 0.01, hands: 1, x: 0.24, y: -0.7, z: 0.16, flare: 0.5, bend: 0.04, head: 0.06, roll: 0.03, quake: 1.5, tremble: 1.6 }, rate: 10, pull: 0.02, lift: -0.02, hold: true },
-  // Left swaying on his knees with his head open.
-  { t: 0.96, shape: { kneel: 1, drop: 0.26, shift: 0.01, hands: 1, x: 0.24, y: -0.72, z: 0.14, flare: 0.4, bend: 0.1, head: 0.22, roll: 0.08, sway: 0.02, quake: 1.6, tremble: 1.6 }, rate: 24, pull: 0.01, lift: -0.02 },
-  { t: 1.04, shape: { kneel: 1, drop: 0.26, shift: 0.01, hands: 1, x: 0.2, y: -0.76, z: 0.1, flare: 0.3, bend: -0.06, head: -0.12, roll: -0.15, sway: -0.03, quake: 1.4, tremble: 1.4 }, rate: 22, pull: 0.01, lift: -0.02 },
-  { t: 1.18, shape: { kneel: 1, drop: 0.27, shift: 0, hands: 1, x: 0.2, y: -0.76, z: 0.08, flare: 0.3, bend: 0.06, head: 0.18, roll: 0.13, sway: 0.03, quake: 1.2 }, rate: 20, pull: 0, lift: -0.02 },
-  // Going over backwards.
-  { t: FALL - 0.1, shape: { kneel: 1, drop: 0.27, shift: 0.02, hands: 1, x: 0.26, y: -0.7, z: 0.2, flare: 0.5, bend: 0.16, head: 0.1, roll: -0.18, sway: 0.03, quake: 1 }, rate: 9, pull: 0, lift: -0.02, hold: true },
-  { t: FALL, shape: { kneel: 1, drop: 0.28, shift: 0.04, hands: 1, x: 0.28, y: -0.66, z: 0.24, flare: 0.5, bend: 0.38, head: 0.2, roll: -0.34, sway: 0.05, quake: 1 }, rate: 11, pull: 0, lift: -0.02, hold: true },
+  { t: 0, shape: { hands: 1, x: 0.22, y: 0.12, z: 0.28, flare: 0.5, head: -0.1, tremble: 1.2 }, rate: 12, pull: 0, lift: 0 },
+  // The collar grip steadies his head. Keep the tremble in his hands.
+  { t: GRAB, shape: { hands: 1, x: 0.14, y: -0.02, z: 0.36, flare: 0.4, bend: 0.04, head: 0.08, tremble: 1.6 }, rate: 22, pull: 0.02, lift: 0 },
+  { t: GO, shape: { hands: 1, x: 0.1, y: 0.16, z: 0.3, flare: 0.4, bend: 0.05, head: 0.1, tremble: 2.2 }, rate: 14, pull: 0.02, lift: 0, hold: true },
+  // Snap the head down on contact. The knees give as the hand comes out.
+  { t: CONTACT, shape: { hands: 1, x: 0.34, y: -0.4, z: 0.26, flare: 0.8, bend: 0.08, head: 0.2, tremble: 3 }, rate: 44, pull: 0.02, lift: 0 },
+  { t: PULL, shape: { kneel: 1, drop: 0.25, shift: 0.01, hands: 1, x: 0.36, y: -0.62, z: 0.2, flare: 0.7, bend: 0.06, head: 0.1, tremble: 2.6 }, rate: 13, pull: 0.02, lift: -0.025 },
+  { t: CLEAR, shape: { kneel: 1, drop: 0.25, shift: 0.01, hands: 1, x: 0.24, y: -0.7, z: 0.16, flare: 0.5, bend: 0.04, head: 0.06, roll: 0.03, tremble: 1.6 }, rate: 10, pull: 0.02, lift: -0.02, hold: true },
+  // One recoil, then he folds forward and to the side.
+  { t: 0.66, shape: { kneel: 1, drop: 0.26, shift: 0.01, hands: 1, x: 0.2, y: -0.76, z: 0.1, flare: 0.3, bend: -0.06, head: -0.12, roll: -0.15, sway: -0.03 }, rate: 22, pull: 0.01, lift: -0.02 },
+  { t: 0.8, shape: { kneel: 1, drop: 0.27, shift: 0, hands: 1, x: 0.2, y: -0.76, z: 0.08, flare: 0.3, bend: 0.06, head: 0.18, roll: 0.13, sway: 0.03 }, rate: 20, pull: 0, lift: -0.02 },
+  { t: FALL - 0.1, shape: { kneel: 1, drop: 0.27, shift: 0.02, hands: 1, x: 0.26, y: -0.7, z: 0.2, flare: 0.5, bend: 0.16, head: 0.1, roll: -0.18, sway: 0.03 }, rate: 9, pull: 0, lift: -0.02, hold: true },
+  { t: FALL, shape: { kneel: 1, drop: 0.28, shift: 0.04, hands: 1, x: 0.28, y: -0.66, z: 0.24, flare: 0.5, bend: 0.38, head: 0.2, roll: -0.34, sway: 0.05 }, rate: 11, pull: 0, lift: -0.02, hold: true },
 ] as const;
 
-// The eye's height is taken from his head for the whole of it (`level`, `drop` measured from it, negative above), so it is
-// the same chop down onto a man standing, kneeling or a head taller than the player: up with the raised hand, then down
-// with him, holding the same look into the canyon as he sinks.
+// Frame his head once, then let go of the aim before the hit. Only eye height follows his fall.
+// The core eases the captured pitch to level after FALL.
 const camera = [
-  { t: 0, yaw: 0, pitch: 0, drop: 0, free: 0, level: 0 },
-  { t: GRAB, yaw: 0.012, pitch: 0.02, drop: -0.04, level: 0.45 },
-  { t: RAISED, yaw: -0.02, pitch: 0.16, drop: -0.07, level: 1 },
-  { t: GO, yaw: -0.022, pitch: 0.18, drop: -0.085, level: 1, hold: true },
-  // The look stays up through the stroke (so the hand's fall shows at its full speed) and goes down after it into his head.
-  { t: CONTACT, yaw: 0, pitch: 0.11, drop: -0.085, level: 1 },
-  // Down after the hand as it goes: his head stays in the middle of the picture, not under it.
-  { t: 0.62, yaw: 0.004, pitch: -0.05, drop: -0.15, level: 1 },
-  { t: 0.74, yaw: 0.004, pitch: -0.012, drop: -0.215, level: 1 },
-  { t: 1.1, yaw: 0, pitch: 0.012, drop: -0.225, level: 1 },
-  { t: FALL, yaw: 0, pitch: 0.012, drop: -0.225, level: 1, hold: true },
-  // He is falling: the eye goes down after him (the core eases the look level from the handoff, so this holds it on him).
-  { t: 1.62, yaw: -0.06, pitch: -0.2, drop: -0.22, level: 1 },
-  { t: 1.88, yaw: -0.14, pitch: -0.7, drop: -0.21, level: 1 },
-  { t: 2.08, yaw: -0.14, pitch: -0.72, drop: -0.2, level: 1 },
-  { t: LENGTH, yaw: -0.08, pitch: -0.42, drop: -0.08, level: 0.4 },
+  { t: 0, pitch: 0, drop: 0, level: 0 },
+  { t: GRAB, pitch: 0.055, drop: -0.04, level: 0.5 },
+  { t: RAISED, pitch: 0.11, drop: -0.085, level: 1 },
+  { t: GO, pitch: 0.11, drop: -0.085, level: 1, free: 1 },
+  { t: CONTACT, pitch: 0.09, drop: -0.085, level: 1, free: 1 },
+  // Settle with the hand so the camera tilt cannot lift it on screen during the pause.
+  { t: BOTTOM, pitch: -0.015, drop: -0.09, level: 1, free: 1 },
+  { t: RELEASE, pitch: -0.015, drop: -0.09, level: 1, free: 1 },
+  { t: SWEEP, pitch: -0.17, drop: -0.1, level: 1, free: 1 },
+  { t: 0.69, pitch: -0.25, drop: -0.17, level: 1, free: 1 },
+  { t: FALL, pitch: -0.28, drop: -0.22, level: 1, free: 1 },
+  { t: 1.5, yaw: -0.16, pitch: -0.77, drop: -0.21, level: 1, free: 1 },
+  { t: 1.67, yaw: -0.16, pitch: -0.77, drop: -0.18, level: 0.8, rise: 0.2, free: 1 },
+  { t: LENGTH, yaw: -0.1, pitch: -0.42, drop: 0, level: 0, rise: 1, free: 1 },
 ] as const;
 
 const steps = [
-  { t: 0, fwd: 0, right: 0, hold: true },
-  { t: GO, fwd: 0, right: 0, hold: true },
-  { t: BOTTOM, fwd: 0.06, right: 0, hold: 'dead' as const },
-  { t: PULL, fwd: 0.06, right: 0, hold: true },
-  { t: 1.05, fwd: 0, right: 0 },
-  { t: FALL - 0.06, fwd: 0, right: 0, hold: true },
-  // A step back as he goes over, to see him down.
-  { t: 1.86, fwd: -0.76, right: 0, hold: true },
+  { t: 0, fwd: 0, right: 0 },
+  { t: RAISED, fwd: 0, right: 0 },
+  { t: BOTTOM, fwd: 0.04, right: 0 },
+  { t: RELEASE, fwd: 0.04, right: 0 },
+  { t: 0.74, fwd: 0, right: 0 },
+  { t: FALL - 0.06, fwd: 0, right: 0 },
+  { t: 1.48, fwd: -0.76, right: 0 },
   { t: LENGTH, fwd: -0.76, right: 0 },
 ] as const;
 
@@ -145,7 +113,7 @@ const L_COLLAR: V3 = [-0.07, 0.035, 0.05];
 const L_COLLAR_PALM: V3 = [-0.17, -0.7, -0.7];
 const L_COLLAR_FINGERS: V3 = [-0.13, 0.76, -0.64];
 const OUT_L: V3 = [-0.26, -0.82, -0.34];
-const OUT_R: V3 = [0.27, -0.8, -0.34];
+const OUT_R: V3 = [0.31, -0.8, -0.34];
 
 const left: readonly HandKey[] = [
   { t: 0, at: { view: [-0.24, -0.4, -0.36] }, palm: [0.6, 0.4, -0.69], fingers: [0.2, 0.5, -0.84], pose: HANDS.open },
@@ -153,56 +121,59 @@ const left: readonly HandKey[] = [
   { t: GRAB, at: { on: 'collar', off: L_COLLAR }, palm: L_COLLAR_PALM, fingers: L_COLLAR_FINGERS, pose: HANDS.foregrip, hold: true },
   { t: CONTACT, at: { on: 'collar', off: L_COLLAR }, palm: L_COLLAR_PALM, fingers: L_COLLAR_FINGERS, pose: HANDS.foregrip, hold: true },
   // Let go as the blow lands, so he can drop under it.
-  { t: 0.64, at: { view: [-0.24, -0.27, -0.4] }, palm: [0.3, -0.3, -0.9], fingers: [-0.3, 0.7, -0.65], pose: HANDS.open },
-  { t: 0.8, at: { view: [-0.28, -0.5, -0.36] }, palm: [0.5, -0.1, -0.86], fingers: [-0.2, 0.7, -0.69], pose: HANDS.relaxed },
-  { t: 1.0, at: { view: OUT_L }, palm: [0.3, 0.2, -0.93], fingers: [0.2, 0.88, -0.43], pose: HANDS.relaxed },
+  { t: SWEEP, at: { view: [-0.24, -0.27, -0.4] }, palm: [0.3, -0.3, -0.9], fingers: [-0.3, 0.7, -0.65], pose: HANDS.open },
+  { t: CLEAR, at: { view: [-0.28, -0.5, -0.36] }, palm: [0.5, -0.1, -0.86], fingers: [-0.2, 0.7, -0.69], pose: HANDS.relaxed },
+  { t: 0.74, at: { view: OUT_L }, palm: [0.3, 0.2, -0.93], fingers: [0.2, 0.88, -0.43], pose: HANDS.relaxed },
 ];
 
 /** The knife hand edge-down: its palm to the player's left, its fingers pointing away over his head. */
 const CHOP_PALM: V3 = [-0.99, 0.1, -0.06];
 const CHOP_FINGERS: V3 = [0.02, 0.3, -0.95];
 
+// Stay anchored to the moving head for the beat between the strike and withdrawal.
+const planted = { at: { on: 'crown', off: SUNK }, palm: CHOP_PALM, fingers: [0.02, 0.2, -0.98], pose: K } as const;
+
 const right: readonly HandKey[] = [
   { t: 0, at: { view: [0.24, -0.42, -0.36] }, palm: [-0.7, 0.2, -0.69], fingers: [-0.2, 0.7, -0.69], pose: HANDS.relaxed },
-  { t: GRAB, at: { view: [0.26, -0.16, -0.38] }, palm: [-0.92, 0.1, -0.38], fingers: [-0.1, 0.83, -0.55], pose: K },
+  { t: GRAB, at: { view: [0.23, 0.01, -0.38] }, palm: [-0.92, 0.1, -0.38], fingers: [-0.1, 0.83, -0.55], pose: K },
   // Up, nearly to the top; the last of the lift, and the beat at the top.
-  { t: RAISED, at: { view: [0.13, 0.48, -0.33] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.93, -0.36], pose: K },
+  { t: RAISED, at: { view: [0.09, 0.48, -0.33] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.93, -0.36], pose: K },
   { t: GO, at: { view: APEX }, palm: APEX_PALM, fingers: APEX_FINGERS, pose: K, hold: true },
   // GO to CONTACT is the stroke: `hooks.frame` draws it (`strike`); this key is where it lands.
   { t: CONTACT, at: { on: 'crown', off: OVER }, palm: CHOP_PALM, fingers: CHOP_FINGERS, pose: K },
-  { t: BOTTOM, at: { on: 'crown', off: SUNK }, palm: CHOP_PALM, fingers: [0.02, 0.2, -0.98], pose: K, hold: 'dead' },
-  { t: PULL, at: { on: 'crown', off: SUNK }, palm: CHOP_PALM, fingers: [0.02, 0.2, -0.98], pose: K, hold: true },
-  // Torn back out the way it went in, up and toward the player, then away to the side so nothing stands in front of him.
-  { t: 0.84, at: { on: 'crown', off: [0.03, 0.05, 0.12] }, palm: CHOP_PALM, fingers: [0.02, 0.36, -0.93], pose: K },
-  { t: CLEAR - 0.02, at: { view: [0.28, 0.03, -0.37] }, palm: [-0.95, 0.12, 0.29], fingers: [-0.1, 0.72, -0.69], pose: K },
-  { t: 1.08, at: { view: [0.31, -0.17, -0.36] }, palm: [-0.9, 0.2, 0.38], fingers: [-0.2, 0.68, -0.7], pose: HANDS.relaxed },
-  { t: 1.3, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.89], fingers: [-0.2, 0.88, -0.43], pose: HANDS.relaxed },
+  // Cover 70% of the depth in the first half. This keeps the exit curve from pulling the palm sideways early.
+  { t: CONTACT + 0.025, at: { on: 'crown', off: [0.003, -0.073, 0.042] }, palm: CHOP_PALM, fingers: [0.02, 0.23, -0.97], pose: K },
+  { t: BOTTOM, ...planted, hold: 'dead' },
+  { t: RELEASE, ...planted, hold: true },
+  // Pull toward the player first to clear the jaw, then sweep low to the right. Keep the fingers
+  // extended through the exit and relax them only as the hand leaves the bottom of the frame.
+  { t: PULL, at: { view: [0.026, -0.09, -0.272] }, palm: CHOP_PALM, fingers: [-0.04, 0.32, -0.95], pose: K },
+  { t: SWEEP, at: { view: [0.085, -0.121, -0.255] }, palm: [-0.99, 0.1, 0.08], fingers: [-0.15, 0.24, -0.96], pose: K },
+  { t: CLEAR, at: { view: [0.29, -0.21, -0.295] }, palm: [-0.93, 0.29, 0.22], fingers: [-0.14, 0.28, -0.95], pose: K },
+  { t: 0.78, at: { view: OUT_R }, palm: [-0.7, 0.48, -0.49], fingers: [-0.2, 0.88, -0.43], pose: HANDS.relaxed },
 ];
 
 const cues: readonly Cue[] = [
+  { t: PREPARE, call: 'prepare' },
   { t: 0.13, sound: 'exec_spear_grab', at: 'collar' },
   { t: GRAB, say: 'victim' },
-  { t: GRAB + 0.02, shake: 0.05 },
-  { t: PREPARE, call: 'prepare' },
-  { t: 0.3, sound: 'gear_rustle', at: 'collar', volume: 0.7 },
+  { t: 0.2, sound: 'gear_rustle', at: 'collar', volume: 0.7 },
   { t: GO - 0.02, sound: 'exec_spear_chop1_woosh', at: 'crown' },
   { t: CONTACT, call: 'silence' },
   { t: CONTACT, sound: 'exec_spear_chop1_impact', at: 'crown' },
-  { t: CONTACT, sound: 'metal_clang', at: 'crown', volume: 0.8, pitch: 0.82 },
-  { t: CONTACT, sound: 'exec_chop_break', at: 'head' },
-  // The harder blow lands harder: a third more shake, kick and field-of-view punch than before.
-  { t: CONTACT, shake: 0.3 },
-  { t: CONTACT, kick: [-0.045, 0.005] },
-  { t: CONTACT, fov: [-4, 0.22] },
-  { t: CONTACT + 0.04, sound: 'exec_skull_through', at: 'head' },
-  { t: BOTTOM - 0.01, sound: 'bone_snap', at: 'head', pitch: 0.85 },
-  { t: BOTTOM, shake: 0.1 },
-  { t: PULL, sound: 'flesh_tear', at: 'head' },
-  { t: OPEN, sound: 'exec_spear_face_burst', at: 'head' },
-  { t: OPEN + 0.03, sound: 'exec_bleed_gush', at: 'head' },
-  { t: 0.96, sound: 'flesh_slosh', at: 'head' },
-  { t: 1.06, sound: 'blood_spill', at: 'chin' },
-  { t: 1.26, sound: 'flesh_slosh', at: 'head', volume: 0.7, pitch: 0.85 },
+  // The dry crack hits immediately. The recorded break peaks about 55 ms in, at full depth.
+  { t: CONTACT, sound: 'bone_crack', at: 'crown', volume: 1.1, pitch: 1.12 },
+  { t: CONTACT, sound: 'exec_spear_upper_break', at: 'head', volume: 0.88 },
+  { t: CONTACT, sound: 'metal_clang', at: 'crown', volume: 0.42, pitch: 0.82 },
+  { t: CONTACT, sound: 'exec_chop_break', at: 'head', volume: 0.68 },
+  { t: CONTACT + 0.02, sound: 'exec_skull_through', at: 'head', volume: 0.45 },
+  { t: BOTTOM, sound: 'bone_snap', at: 'head', pitch: 1.04 },
+  // A lower crack as the halves separate during the hold. Keep the wet sounds underneath it.
+  { t: OPEN, sound: 'bone_crack', at: 'head', volume: 0.82, pitch: 0.78 },
+  { t: OPEN, sound: 'exec_spear_face_burst', at: 'head', volume: 0.42 },
+  { t: OPEN + 0.03, sound: 'exec_bleed_gush', at: 'head', volume: 0.32 },
+  { t: RELEASE, sound: 'flesh_tear', at: 'head', volume: 0.5 },
+  { t: 0.7, sound: 'blood_spill', at: 'chin', volume: 0.4 },
 ];
 
 const KILL: KillSpec = {
@@ -298,7 +269,7 @@ const headChop: ExecScene = {
     stand: { dist: 0.55, aim: 'head', drop: 0 },
     kneel: { dist: 0.55, aim: 'head', drop: 0.26 },
   },
-  follow: 0.035,
+  follow: 0.06,
   // His head must be on.
   allowed: f => f.headWhole,
   camera,
