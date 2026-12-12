@@ -108,6 +108,13 @@ describe('the Outpost', () => {
     expect(validateMission(OUTPOST)).toEqual([]);
   });
 
+  it('fits the mess hall Kiln with the backpack tank and high-pressure nozzle', () => {
+    const mess = OUTPOST.beats.find(b => b.id === 'mess')!;
+    expect(mess.start).toContainEqual({
+      do: 'rack', weapon: 'kiln', at: 'kilnRack', optional: true, mods: ['kilnTank', 'kilnNozzle'],
+    });
+  });
+
   it('waits until the player is past the well and on the War Room landing', () => {
     const host = new FakeHost();
     const run = new MissionRunner(OUTPOST, host);

@@ -510,7 +510,7 @@ const BEATS: readonly Beat[] = [
       { do: 'squad', tag: 'mess.floor', men: ['trooper', 'gunner', 'trooper', 'gunner'], at: 'messFloor', orders: 'ambush' },
       { do: 'squad', tag: 'mess.west', men: ['trooper', 'trooper', 'brute'], at: 'messWest', orders: 'ambush' },
       { do: 'squad', tag: 'mess.east', men: ['riot', 'gunner', 'trooper'], at: 'messEast', orders: 'ambush' },
-      { do: 'rack', weapon: 'kiln', at: 'kilnRack', optional: true },
+      { do: 'rack', weapon: 'kiln', at: 'kilnRack', optional: true, mods: ['kilnTank', 'kilnNozzle'] },
       // Here and not at the door: anyone running reaches the first of them before a line said in the room has finished.
       commander('mess.hold'),
     ],
