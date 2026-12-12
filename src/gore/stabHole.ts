@@ -20,7 +20,7 @@ const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
   rig.bones.length > H.footR && rig.bones[H.upperArmL]?.name === 'upperArmL' && rig.bones[H.footR]?.name === 'footR';
 
 export interface StabBladeSpec {
-  readonly slot: { readonly half: number; readonly radius: number; readonly depth: number };
+  readonly slot: { readonly half: number; readonly radius: number; readonly depth: number; readonly ragged?: number };
   readonly exit: { readonly half: number; readonly radius: number };
   readonly radius: number;
   readonly offset: number;
@@ -30,7 +30,7 @@ export interface StabBladeSpec {
   readonly soakMost: number;
 }
 
-export type StabBlade = 'katana' | 'knife';
+export type StabBlade = NonNullable<DamageInfo['stab']>['blade'];
 
 export const STAB_HOLE = {
   /**
@@ -92,6 +92,17 @@ export const STAB_KNIFE: StabBladeSpec = {
 export const STAB_BLADES: Readonly<Record<StabBlade, StabBladeSpec>> = {
   katana: STAB_HOLE,
   knife: STAB_KNIFE,
+  // Stake twists the blade before pulling it clear. Overlap the bores so the torn mouth opens into one cavity.
+  claymore: {
+    slot: { half: 0.085, radius: 0.048, depth: 0.17, ragged: 0.72 },
+    exit: { half: 0.067, radius: 0.038 },
+    radius: 0.042,
+    offset: 0.031,
+    ragged: 0.6,
+    bleed: 16,
+    soak: 1,
+    soakMost: 0.07,
+  },
 };
 
 export interface StabConfig {
@@ -137,7 +148,7 @@ export const isExplicitStabBone = (bone: number | undefined): boolean =>
 
 /**
  * Resolves the blade spec and options for any stab that should leave a real stab hole:
- * - explicit `d.stab` (execution stabs: knife or katana, trunk/neck/head, through or entry-only, steel or energy);
+ * - explicit `d.stab` (execution stabs: knife, katana or claymore, trunk/neck/head, through or entry-only, steel or energy);
  * - combat katana thrusts (`sword_stab`, `sword_flurry`) in the trunk or limbs (steel or energy).
  * Returns null if the hit is not a stab hole.
  */

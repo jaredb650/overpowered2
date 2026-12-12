@@ -3356,7 +3356,7 @@ export class Gore implements GoreSystem {
   private readonly stabBooks = new WeakMap<CharacterInstance, StabBook>();
 
   /**
-   * A blade stab hole (stabHole.ts): katana thrusts in the trunk or explicit execution stabs (knife or katana, trunk/neck/head,
+   * A blade stab hole (stabHole.ts): katana thrusts or explicit execution stabs (trunk, neck or head,
    * through or entry-only). When `through`, bores two side-by-side tunnels along the blade's edge all the way through front to
    * back; steel blades then pour blood from the entry (and exit if through), while the energy blade sears a dry glowing hole.
    */

@@ -9,18 +9,20 @@ import type { ExecScene, SceneApi } from '../scene';
 import { rest, wield } from './claymoreArc';
 
 const SHOW = 0.18, LOAD = 0.445, HIT = 0.5, STOP = 0.54, PULL = 0.74, CLEAR = 0.89, HIDE = 1.19;
+// The pull has reclaimed the buried section of the blade just before 60% of its travel.
+const RIP = PULL + 0.085;
 const tip = CLAYMORE.guardZ - CLAYMORE.rootZ + CLAYMORE.bladeLen;
 const framing = { dist: 0.9, aim: 'core', drop: 0.105 } as const;
 const start = rest(1), end = rest(-1);
 const pose = bladePose(), thrust = bladePose();
-const world = new THREE.Vector3(), entry = new THREE.Vector3(), spray = new THREE.Vector3();
-const contacts = new WeakMap<SceneApi, THREE.Vector3>();
+const world = new THREE.Vector3(), entry = new THREE.Vector3();
+const contacts = new WeakMap<SceneApi, { target: THREE.Vector3; local: THREE.Vector3 }>();
 const axis = new THREE.Vector3(-0.16, 0.025, -1).normalize();
 const edge = new THREE.Vector3(0, -1, 0).projectOnPlane(axis).normalize();
 
 function frame(api: SceneApi, t: number): void {
   if (t < SHOW || t >= HIDE) return;
-  const target = contacts.get(api)!;
+  const { target } = contacts.get(api)!;
   if (t < HIT) api.topOf('core', target);
   api.toView(target, entry);
   const push = seg(t, LOAD, HIT);
@@ -72,32 +74,50 @@ const stake: ExecScene = {
     { t: HIT, sound: 'exec_knife_stab', at: 'core', volume: 0.56, pitch: 0.83 },
     { t: HIT, sound: 'stomp_sub', at: 'player', volume: 0.95 },
     { t: HIT, shake: 0.34 }, { t: HIT, kick: [-0.045, 0.012] },
-    { t: HIT, blood: 'core', amount: 1.12, dir: [0, 1, 0] },
     { t: STOP, sound: 'claymore_cleave_land', at: 'core', volume: 1.05 },
     { t: PULL - 0.07, sound: 'claymore_blood_slide', at: 'player', pitch: 0.76, volume: 1.15 },
     { t: PULL + 0.07, sound: 'claymore_flesh_hit', at: 'core', pitch: 1.14, volume: 1.12 },
-    { t: CLEAR - 0.04, shake: 0.17 }, { t: CLEAR, blood: 'core', amount: 1.65, dir: [0.4, 1, 0] },
+    { t: RIP, call: 'rip' }, { t: CLEAR - 0.04, shake: 0.17 },
     { t: CLEAR + 0.12, call: 'cast' },
   ],
   hooks: {
     begin(api) {
-      contacts.set(api, new THREE.Vector3());
+      contacts.set(api, { target: new THREE.Vector3(), local: new THREE.Vector3() });
       api.ctx.audio.duck(0.65, CLEAR);
     },
     frame,
     cue(api, name) {
       if (name === 'cast') { api.flick(1.05); return; }
-      const point = api.topOf('core', contacts.get(api)!);
-      const into = world.copy(axis).applyQuaternion(api.ctx.render.camera.quaternion);
-      api.burstStabPlates?.(point, into);
-      api.ctx.gore.wound(api.char, {
-        source: 'execute_claymoreStake', type: 'slash', region: 'chest', bone: HB.chest, point: point.clone(), dir: into.clone(),
-        force: 0, amount: 0, stab: { blade: 'katana', through: true, edge: edge.clone().applyQuaternion(api.ctx.render.camera.quaternion) },
+      const { target, local } = contacts.get(api)!;
+      const chest = api.char.bones[HB.chest]!;
+      const { fx, gore, render } = api.ctx;
+      const side = new THREE.Vector3(1, 0, 0).applyQuaternion(render.camera.quaternion);
+      if (name === 'rip') {
+        // The chest can roll after the kill. Pull a second fan from the original opening as the tip clears it.
+        const point = chest.localToWorld(local);
+        const out = side.setY(0.9).normalize();
+        fx.bloodJet(point, out, 1.15);
+        fx.bloodSpray?.(point, out, 1);
+        return;
+      }
+      api.topOf('core', target);
+      const into = axis.clone().applyQuaternion(render.camera.quaternion);
+      api.burstStabPlates?.(target, into);
+      // Find the visible chest along the same line, including gear that stands proud of the body.
+      const from = world.copy(target).addScaledVector(into, -0.4);
+      const hit = gore.raycastCharacter?.(api.char, from, into, 0.55, true);
+      const point = hit?.bone === HB.chest && hit.surface?.part === -1 ? hit.point.clone() : target;
+      chest.worldToLocal(local.copy(point));
+      gore.wound(api.char, {
+        source: 'execute_claymoreStake', type: 'slash', region: 'chest', bone: HB.chest, point, dir: into,
+        force: 0, amount: 0, stab: { blade: 'claymore', through: true, edge: edge.clone().applyQuaternion(render.camera.quaternion) },
       }, 1);
-      // Kick a short spurt out of the entry point, clear of the hands on screen right.
-      spray.set(-1, 0, 0).applyQuaternion(api.ctx.render.camera.quaternion).setY(1.55).normalize();
-      api.ctx.fx.bloodJet(point, spray, 0.3);
-      api.ctx.gore.bleedWound?.(api.char, HB.chest, point, 3, { normal: spray, spurtPower: 1.05, duration: 0.32 });
+      // Throw the main stream past the guard on the left, with a lower spray to either side of the blade.
+      const spray = side.negate().setY(1.15).normalize();
+      fx.bloodJet(point, spray, 1.55);
+      fx.bloodPuff?.(point, into, 0.85, 0.55, 'limb');
+      fx.bloodSpray?.(point, into.clone().negate(), 1, true);
+      gore.bleedWound?.(api.char, HB.chest, point, 3, { normal: spray, spurtPower: 1.8, duration: 0.7 });
       api.katana.blood(1);
     },
     end(api) {

@@ -152,12 +152,11 @@ export interface DamageInfo {
    */
   flurrySlice?: FlurrySliceOptions;
   /**
-   * An explicit stab wound (gore/stabHole.ts): blade size (`katana` 3×6 cm or `knife` 1.5×3 cm), whether it bores
-   * all the way through (`through`), optional world-space slot long-axis (`edge`), and optional nearest-skin snap (`snap`)
-   * for joints such as the neck/collar notch.
+   * Explicit stab wound (gore/stabHole.ts). The profile sets the size of the opening. `through` adds a tunnel
+   * and exit, `edge` is the long axis in world space, and `snap` moves the entry onto nearby skin at a joint.
    */
   stab?: {
-    blade: 'katana' | 'knife';
+    blade: 'katana' | 'knife' | 'claymore';
     through?: boolean;
     edge?: THREE.Vector3;
     snap?: boolean;

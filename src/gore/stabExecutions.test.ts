@@ -8,13 +8,14 @@ import type { CharacterInstance, Ctx, DamageInfo, WoundHit } from '../core/contr
 import { plateGeometry, type PlateSpec } from '../enemies/armor';
 import { HELMET } from '../enemies/wounds/armour';
 import { bodyDir, victimPoint, type Cue, type SceneApi } from '../enemies/outpost/executions/scene';
+import claymoreStake from '../enemies/outpost/executions/scenes/claymoreStake';
 import floorKnife, { STAB_OFF as FLOOR_KNIFE_OFF } from '../enemies/outpost/executions/scenes/floorKnife';
 import katanaSkewer from '../enemies/outpost/executions/scenes/katanaSkewer';
 import katanaStab from '../enemies/outpost/executions/scenes/katanaStab';
 import knife, { STAB_OFF as KNIFE_OFF } from '../enemies/outpost/executions/scenes/knife';
 import takedownStab, { STAB_OFF as TAKEDOWN_STAB_OFF } from '../enemies/outpost/executions/scenes/takedownStab';
 import { armourStab, type ArmourPiece } from './armourCut';
-import { STAB_HOLE, STAB_KNIFE, alignStabFrame, snapStabToSkin } from './stabHole';
+import { STAB_BLADES, STAB_HOLE, STAB_KNIFE, alignStabFrame, snapStabToSkin } from './stabHole';
 import { TestDummy } from './testDummy';
 import { WoundPlanner } from './wounds';
 
@@ -25,6 +26,7 @@ interface RecordedHit {
   dir: THREE.Vector3;
   radius: number;
   depth: number;
+  ragged: number;
   length: number;
   along?: THREE.Vector3;
 }
@@ -101,6 +103,7 @@ class StabDummy extends TestDummy {
       dir: hit.dir.clone(),
       radius: hit.radius,
       depth: hit.depth,
+      ragged: hit.ragged,
       length: hit.length ?? 0,
       along: hit.along?.clone(),
     });
@@ -258,6 +261,53 @@ describe('Part A: execution stab holes', () => {
     expect(exitHit!.point.y).toBeLessThan(entryHit!.point.y - 0.15);
     expect(entryHit!.radius * 2).toBeCloseTo(STAB_HOLE.slot.radius * 2, 4);
     expect(entryHit!.length * 2).toBeCloseTo(STAB_HOLE.slot.half * 2, 4);
+  });
+
+  it('Stake opens one ragged through-hole at the visible surface and sprays from it again after the body moves', () => {
+    const char = new StabDummy();
+    char.root.rotation.x = -Math.PI / 2;
+    char.root.updateMatrixWorld(true);
+    const chest = char.bones[H.chest]!;
+    const target = chest.localToWorld(new THREE.Vector3(0, 0, 0.12));
+    const surface = target.clone().add(new THREE.Vector3(0, 0.06, 0));
+    const camera = new THREE.PerspectiveCamera();
+    camera.rotation.x = -Math.PI / 2;
+    const bloodJet = vi.fn<Ctx['fx']['bloodJet']>();
+    const planner = new WoundPlanner(dummyCtx, () => false, () => {});
+    const api = {
+      char,
+      ctx: {
+        render: { camera }, audio: { duck() {} }, fx: { bloodJet },
+        gore: {
+          raycastCharacter: () => ({ bone: H.chest, point: surface, surface: { part: -1 } }),
+          wound: (c: CharacterInstance, d: DamageInfo, sev: number) => planner.onBody(c, d, sev),
+        },
+      },
+      topOf: (_p: string, out: THREE.Vector3) => out.copy(target),
+      katana: { blood() {} },
+    } as unknown as SceneApi;
+    const hooks = claymoreStake.hooks!;
+    hooks.begin!(api);
+    hooks.cue!(api, 'drive');
+    expect(bloodJet).toHaveBeenCalledOnce();
+    expect(bloodJet.mock.calls[0]![0]).toEqual(surface);
+    const local = chest.worldToLocal(surface.clone());
+    char.root.rotation.z = 0.35;
+    char.root.position.x += 0.23;
+    hooks.cue!(api, 'rip');
+    expect(bloodJet.mock.calls[1]![0].distanceTo(chest.localToWorld(local))).toBeLessThan(1e-6);
+
+    expect(char.hits.map(h => h.kind)).toEqual([WoundKind.hole, WoundKind.exit]);
+    const entry = char.hits[0]!;
+    expect(entry.point).toEqual(surface);
+    expect(entry.radius).toBeGreaterThan(STAB_HOLE.slot.radius * 2);
+    expect(entry.length).toBeGreaterThan(STAB_HOLE.slot.half * 2);
+    expect(entry.depth).toBeGreaterThan(STAB_HOLE.slot.depth);
+    expect(entry.ragged).toBeGreaterThan(0.5);
+    expect(char.hits[1]!.point.y).toBeLessThan(entry.point.y - 0.2);
+    const { radius, offset } = STAB_BLADES.claymore;
+    expect(radius).toBeGreaterThan(offset);
+    expect(radius + offset).toBeLessThanOrEqual(entry.length);
   });
 
   it('katanaSkewer leaves an entry-only sword stab hole at belly within 3 cm of entry', () => {

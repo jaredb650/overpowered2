@@ -1104,8 +1104,9 @@ describe('Claymore scenes on the execution core', () => {
     const duck = vi.fn<Ctx['audio']['duck']>();
     Object.assign(g.ctx.audio, { play, duck });
     const bloodJet = vi.fn<Ctx['fx']['bloodJet']>();
+    const bloodSpray = vi.fn<NonNullable<Ctx['fx']['bloodSpray']>>();
     const bleedWound = vi.fn<NonNullable<Ctx['gore']['bleedWound']>>();
-    g.ctx.fx = Object.create(g.ctx.fx, { bloodJet: { value: bloodJet } });
+    g.ctx.fx = Object.create(g.ctx.fx, { bloodJet: { value: bloodJet }, bloodSpray: { value: bloodSpray } });
     Object.assign(g.gore, { bleedWound });
     const hands = realHands();
     Object.assign(g.ctx.viewmodel, { execHands: hands });
@@ -1145,15 +1146,22 @@ describe('Claymore scenes on the execution core', () => {
     }
     if (scene.id === 'claymoreReaper' || scene.id === 'claymoreMillwheel') expect(g.gore.sever).toHaveBeenCalledTimes(2);
     if (scene.id === 'claymoreStake') {
-      expect(bloodJet).toHaveBeenCalledOnce();
-      const [point, dir] = bloodJet.mock.calls[0]!;
+      expect(bloodJet).toHaveBeenCalledTimes(2);
+      const [point, dir, power] = bloodJet.mock.calls[0]!;
+      const [pullPoint, pullDir, pullPower] = bloodJet.mock.calls[1]!;
+      expect(power).toBeGreaterThan(1);
+      expect(pullPower).toBeGreaterThan(1);
       expect(dir.y).toBeGreaterThan(0);
+      expect(pullDir.y).toBeGreaterThan(0);
+      expect(dir.x * pullDir.x + dir.z * pullDir.z).toBeLessThan(0);
+      expect(bloodSpray).toHaveBeenCalledWith(point, expect.any(THREE.Vector3), 1, true);
+      expect(bloodSpray).toHaveBeenCalledWith(pullPoint, pullDir, 1);
       expect(g.gore.wound).toHaveBeenCalledWith(s.e.char, expect.objectContaining({
-        point, bone: HB.chest, stab: expect.objectContaining({ through: true }),
+        point, bone: HB.chest, stab: expect.objectContaining({ blade: 'claymore', through: true }),
       }), 1);
       expect(bleedWound).toHaveBeenCalledOnce();
       expect(bleedWound).toHaveBeenCalledWith(s.e.char, HB.chest, point, 3, expect.objectContaining({ normal: dir }));
-      expect(bleedWound.mock.calls[0]![4]?.duration).toBeLessThan(0.4);
+      expect(bleedWound.mock.calls[0]![4]?.duration).toBeGreaterThan(0.5);
     }
   });
 });

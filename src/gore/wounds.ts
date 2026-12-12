@@ -367,8 +367,8 @@ export class WoundPlanner {
   }
 
   /**
-   * A blade stab (gore/stabHole.ts): a clean slot along the blade's edge where it went in, sized to the blade
-   * (`katana` 3×6 cm or `knife` 1.5×3 cm), and where its point came out of the far side when `cfg.through` is set.
+   * A blade stab (gore/stabHole.ts): open a slot along the blade's edge where it went in, sized to the blade,
+   * and where its point came out of the far side when `cfg.through` is set.
    * For energy-blade stabs (`cfg.energy`), cuts a dry burnt glowing `WoundKind.sear` slot instead of a bleeding hole.
    */
   private stabSlot(
@@ -380,7 +380,7 @@ export class WoundPlanner {
     else { _p.copy(point); _n.copy(dir); }
     alignStabFrame(_n, cfg.edge, _dir, _along);
     const entryKind = cfg.energy ? WoundKind.sear : WoundKind.hole;
-    this.cut(char, entryKind, bone, _p, _dir, S.radius * size, S.depth, 0.08, S.half * size);
+    this.cut(char, entryKind, bone, _p, _dir, S.radius * size, S.depth, S.ragged ?? 0.08, S.half * size);
     if (!cfg.through) return;
     if (!this.exitOf(info, char.bones, bone, _p, _dir, _q)) return;
     _n.copy(_dir).negate();
@@ -545,7 +545,7 @@ export class WoundPlanner {
     char.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') {
       // A stab wound (gore/stabHole.ts): katana thrusts in the trunk or limbs (scaled to limb size), or explicit execution
-      // stabs (knife or katana, trunk/neck/head, steel or energy). Cuts entry (and exit if `through`) slots sized to the blade.
+      // stabs (knife, katana or claymore, trunk/neck/head, steel or energy). Cuts entry (and exit if `through`) slots sized to the blade.
       const stabCfg = !machine ? stabConfigOf({ type: d.type, source: d.source, vaporize: d.vaporize, bone, stab: d.stab }) : null;
       if (stabCfg) {
         const stabSize = stabCfg.explicit ? size : size * stabScale(bone, char.rig.bones[bone]?.hit?.radius);
