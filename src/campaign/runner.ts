@@ -3,8 +3,8 @@
  * MissionHost, so a test can drive it with no game at all.
  *
  * A beat opens by saving its checkpoint, if it has one, and starting its script. Cues fire once each while it lasts, and `until`
- * moves on to the next row. Scripts stop with their beat. The radio does not, because a line in the air should finish, and the mission
- * is not won until the last of them has.
+ * moves on to the next row. Scripts stop with their beat. Speech carries over unless the incoming beat cuts the radio.
+ * Mission completion waits for the final line.
  *
  * A death holds everything until `redeploy`. The game then rebuilds the run from nothing, as it does for any new run, and the runner
  * replays the saved beat from its top with the doors and objectives it was saved with. Restarting from a clean run is the point:
@@ -304,9 +304,12 @@ export class MissionRunner implements WatchFacts {
 
   private open(index: number): void {
     this.closeBeat();
-    if (this.index >= 0 && this.index !== index) this.flushStaleRadio();
-    this.index = index;
     const beat = this.mission.beats[index]!;
+    if (this.index >= 0 && this.index !== index) {
+      if (beat.cutRadio) this.hush();
+      else this.flushStaleRadio();
+    }
+    this.index = index;
     if (beat.checkpoint || !this.save) {
       // Opening again after a restart saves nothing new, and neither does a mission's first row.
       if (beat.checkpoint && this.save && this.save.index !== index) this.host.saved(beat);
@@ -469,7 +472,7 @@ export class MissionRunner implements WatchFacts {
         host.sweep(step.tag);
         return;
       case 'drill':
-        if (host.drill(step.tag, step.drill) && step.line) this.say(step.line, false, null);
+        if (host.drill(step.tag, step.drill) && step.line) this.say(step.line, false, null, false, step.within);
         return;
       case 'place':
         host.place(this.mark(step.at));

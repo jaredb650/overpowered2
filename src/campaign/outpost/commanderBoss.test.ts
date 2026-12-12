@@ -35,7 +35,6 @@ function makeMockCtx() {
   const playerDamage: { amount: number; source: string; type: string }[] = [];
   const events: string[] = [];
   const telegraphZones: { at: THREE.Vector3; radius: number }[] = [];
-  const brokeNerve: unknown[] = [];
   const scene = new THREE.Scene();
 
   const extras: ExtraTarget[] = [];
@@ -141,13 +140,6 @@ function makeMockCtx() {
           },
         },
       },
-      outpost: {
-        soldiers: [{ fighting: true }],
-        breakNerve: (s: unknown) => brokeNerve.push(s),
-        commander: {
-          bark: vi.fn(),
-        },
-      },
     },
   } as unknown as Ctx;
 
@@ -168,7 +160,6 @@ function makeMockCtx() {
     events,
     lane,
     telegraphZones,
-    brokeNerve,
   };
 }
 
@@ -417,13 +408,22 @@ describe('CommanderBoss (MK-IV Bastion Exo)', () => {
     boss.dispose();
   });
 
-  it('plays the death collapse, breaks garrison nerve, emits commander:fulfilled, fires onDefeated, and cleans up on dispose', () => {
+  it('ejects before detonation and hands off a living pilot, even with a busy pool', () => {
     const m = makeMockCtx();
-    let defeatedPos: THREE.Vector3 | null = null;
+    const beats: string[] = [];
+    let poolBusy = true;
+    const land = vi.fn((p: THREE.Vector3) => {
+      expect(p.y).toBe(LEVEL.roof);
+      expect(p.distanceTo(boss.position)).toBeGreaterThan(1.9);
+      beats.push('land');
+      if (!poolBusy) return true;
+      poolBusy = false;
+      return false;
+    });
     const boss = new CommanderBoss(m.ctx, m.vehicles, {
-      onDefeated: (p) => {
-        defeatedPos = p;
-      },
+      onEject: () => beats.push('eject'),
+      onExploded: () => beats.push('blast'),
+      onPilotLanded: land,
     });
     boss.startRooftopDirect();
     boss.update(0.05);
@@ -436,14 +436,26 @@ describe('CommanderBoss (MK-IV Bastion Exo)', () => {
     expect(boss.stage).toBe('dying');
     expect(boss.health).toBe(0);
     expect(boss.targetable).toBe(false);
-    expect(m.events).toContain('commander:fulfilled');
-    expect(m.brokeNerve.length).toBe(1);
-
-    // Finish death animation
-    stepSeconds(boss, COMMANDER_BOSS_CONFIG.deathDuration + 0.2);
+    expect(beats).toEqual(['eject']);
+    expect(m.explosions).toHaveLength(0);
+    stepSeconds(boss, 0.75);
+    expect(boss.officer.root.parent).toBe(m.ctx.render.scene);
+    expect(boss.officer.root.position.y).toBeGreaterThan(LEVEL.roof + 3);
+    expect(m.sounds).toContain('bastion_eject');
+    expect(m.explosions).toHaveLength(0);
+    stepSeconds(boss, 0.5);
+    expect(beats).toEqual(['eject', 'blast']);
+    expect(m.explosions).toHaveLength(1);
+    expect(boss.officer.root.visible).toBe(true);
+    stepSeconds(boss, 2);
+    expect(beats).toEqual(['eject', 'blast', 'land', 'land']);
+    expect(m.events).not.toContain('commander:fulfilled');
     expect(boss.stage).toBe('dead');
-    expect(defeatedPos).not.toBeNull();
+    expect(boss.officer.root.visible).toBe(false);
     expect(boss.hudState.visible).toBe(false);
+    boss.startRooftopDirect();
+    expect(boss.officer.root.parent).toBe(boss.suit.pilotMount);
+    expect(boss.officer.root.visible).toBe(true);
 
     boss.dispose();
     expect(m.extras).not.toContain(boss);

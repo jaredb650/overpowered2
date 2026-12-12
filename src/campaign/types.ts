@@ -171,7 +171,7 @@ export type Step =
    * What the Commander said he would do, done: his men under this tag are told to run the drill, and `line` is said only if one of their
    * squads really can. He must not be heard ordering something that does not then happen.
    */
-  | { do: 'drill'; tag: string; drill: ActionId; line?: string }
+  | { do: 'drill'; tag: string; drill: ActionId; line?: string; within?: number }
   /** Puts the player on a mark. For the rare player fast enough to get somewhere the story says they cannot be. */
   | { do: 'place'; at: string }
   /**
@@ -249,6 +249,8 @@ export interface Cue {
 }
 
 export interface Beat {
+  /** Cut the previous beat's speech and pending reactions on entry. */
+  cutRadio?: boolean;
   id: string;
   title: string;
   /** Saves as the beat opens. A death comes back to the last one saved, with the beat played again from its top. */

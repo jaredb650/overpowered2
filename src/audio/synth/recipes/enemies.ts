@@ -258,6 +258,38 @@ export const enemyGear = [
     for (let i = 0; i < 5; i++) s.at(s.r(0.02, 0.4), () => clank(s, s.r(1400, 3300), s.r(0.1, 0.3), 0.04));
   }),
 
+  // Bastion. Keep the low boot transient short enough for the sprint up the stairs.
+  // The second contact is the piston bottoming out, followed by the return valve.
+  r('bastion_step', { dur: 0.5, n: 4, mix: 'giantStep', over: { volume: 0.49, near: 12, far: 95, airDelay: false, send: 0.16, maxVoices: 2 } }, s => {
+    thump(s, s.r(62, 71), 0.21, 1);
+    modal(s, { f0: s.r(150, 175), modes: MODES.barrel, decay: 0.13, level: 0.65 });
+    s.at(s.r(0.048, 0.075), () => clank(s, s.r(340, 460), 0.46, 0.095));
+    s.at(0.09, () => s.noise('pink', 0.28).bp([[0, 2350], [0.24, 480]], 1.3).env(perc(0.22, 0.54, 0.018)).out());
+  }),
+  r('bastion_latch', { dur: 0.48, n: 2, mix: 'enemyFx', over: { near: 12, volume: 0.57 } }, s => {
+    clank(s, s.r(360, 410), 0.7, 0.1);
+    s.noise('pink', 0.13).bp([[0, 600], [0.11, 2400]], 1.6).env(swell(0.08, 0.13, 0.64, 1)).out();
+    s.at(0.115, () => {
+      thump(s, 85, 0.17);
+      clank(s, 180, 1, 0.22);
+    });
+  }),
+  // Rising motor harmonics load up under the hiss, then cut out just before contact.
+  r('bastion_drive', { dur: 0.85, mix: 'enemyFx', over: { near: 18, volume: 0.65, priority: 8, pitchJitter: 0 } }, s => {
+    clank(s, 215, 0.52, 0.14);
+    for (const ratio of [1, 2.03, 3.94]) {
+      s.osc('triangle', [[0, 55 * ratio], [0.48, 162 * ratio], [0.78, 320 * ratio]], 0.82)
+        .am(s.lfo([[0, 12], [0.78, 42]], 0.36)).env(swell(0.7, 0.82, 0.24, 1)).out(0.62 / ratio);
+    }
+    s.noise('pink', 0.84).bp([[0, 380], [0.78, 2250]], 1.3).env(swell(0.68, 0.84, 0.55, 1)).out();
+  }),
+  r('bastion_eject', { dur: 0.73, mix: 'enemyFx', over: { near: 18, priority: 8, volume: 0.73 } }, s => {
+    thump(s, 82, 0.14, 1.2, 3);
+    clank(s, 435, 0.8, 0.1);
+    s.noise('white', 0.52).bp([[0, 2800], [0.45, 520]], 0.9).env(perc(0.46, 1)).drive(2).out();
+    s.at(0.035, () => whoosh(s, { from: 330, to: 1650, dur: 0.58, q: 2.4, peakAt: 0.32 }));
+  }),
+
   r('juggernaut_step', { dur: 0.8, n: 3, mix: 'giantStep', over: { volume: 0.66, near: 12, far: 140, send: 0.18 }, expect: { minSub: 0.18 } }, s => {
     thump(s, 46, 0.32, 1, 2.6);
     s.noise('brown', 0.3).lp(800).env(perc(0.2, 0.9)).gain(1.4).out();

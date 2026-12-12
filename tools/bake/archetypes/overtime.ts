@@ -296,15 +296,17 @@ function provostCommanderHead(m: Model, sk: Sk, def: ArchetypeDef): void {
 // ============================================================================
 // 1. MORALE OFFICER (`ot_officer`)
 // ============================================================================
-export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
+export function otOfficer(m: Model, sk: Sk, def: ArchetypeDef): Record<string, Socket> {
+  // Match the pilot in campaign/outpost/commanderModel on the humanoid rig used for his landing.
+  const commander = def.id === 'outpost_commander';
   const P = headP(sk);
-  const khaki = cloth(0xb0a17c, 0.08);
-  const khakiPants = cloth(0x7c7257, 0.12);
+  const tunic = cloth(commander ? 0x2f3a36 : 0xb0a17c, 0.08);
+  const trousers = cloth(commander ? 0x1d2329 : 0x7c7257, 0.12);
   const shirtCream = cloth(0xeae3d2, 0.03);
   const tieDark = cloth(0x3a201b, 0.04);
-  const brownLeather = polishedLeather(0x2d1b11, 0.28);
-  const darkCapBand = cloth(0x2a1f16, 0.06);
-  const peakGloss = polishedLeather(0x160e09, 0.12);
+  const brownLeather = polishedLeather(commander ? 0x16181c : 0x2d1b11, 0.28);
+  const darkCapBand = cloth(commander ? 0x121722 : 0x2a1f16, 0.06);
+  const peakGloss = polishedLeather(commander ? 0x0d1016 : 0x160e09, 0.12);
   const brass = brushedMetal(0xd4a946, 0.24, 0.94);
   const radioOlive = cleanArmor(0x474a3c, 0.44, 0.22);
   const officerSkin = healthySkin([0.65, 0.50, 0.40]);
@@ -317,10 +319,10 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   };
 
   // Base anatomical body + tailored trousers + polished tall brown leather jackboots.
-  buildBody(m, sk, { mass: 0.94, skin: officerSkin, hands: 'grip', handsL: 'open', feet: 'none', head: false });
+  buildBody(m, sk, { mass: 0.94, skin: officerSkin, hands: commander ? 'open' : 'grip', handsL: 'open', feet: 'none', head: false });
   const body = m.snapshot();
   // Trousers & base sleeve layer
-  suit(m, body, khakiPants, { exclude: [...handsAndHead(sk), ...feet(sk)], folds: 0.55, off: 0.009 });
+  suit(m, body, trousers, { exclude: [...handsAndHead(sk), ...feet(sk)], folds: 0.55, off: 0.009 });
   // Tall polished brown officer boots (riding-boot height).
   for (const s of BOTH) {
     const { hand: hBone } = sk.armBones(s);
@@ -331,19 +333,19 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
     m.paint(capsule(sk.on(thigh, shin, 0.08, s * 0.075, 0, 0), sk.on(thigh, shin, 0.88, s * 0.062, 0, 0), 0.011), darkCapBand, 0.0015);
   }
 
-  // Pressed khaki service tunic (torso + sleeves down to hip line).
+  // Pressed service tunic (torso + sleeves down to hip line).
   const lowerCut = rbox([0, 0.46, 0], [0.8, 0.50, 0.6], 0.01);
-  suit(m, body, khaki, { exclude: [...handsAndHead(sk), lowerCut], folds: 0.42, off: 0.016, seed: 2 });
+  suit(m, body, tunic, { exclude: [...handsAndHead(sk), lowerCut], folds: 0.42, off: 0.016, seed: 2 });
 
   // Pressed tailored hip-length service tunic skirt (clean flat military hem, zero ruffles).
-  tailoredSkirt(m, khaki, { topY: 1.035, bottomY: 0.80, rxTop: 0.168, rzTop: 0.132, rxBot: 0.200, rzBot: 0.150, wall: 0.022 });
-  // Subtle rounded khaki tunic collar wrapping neck.
+  tailoredSkirt(m, tunic, { topY: 1.035, bottomY: 0.80, rxTop: 0.168, rzTop: 0.132, rxBot: 0.200, rzBot: 0.150, wall: 0.022 });
+  // Subtle rounded tunic collar wrapping neck.
   m.add(
     cut(
       frustum(sk.p(B.neck, 0, -0.04, -0.004), sk.p(B.neck, 0, 0.048, -0.004), 0.106, 0.078, 0.008),
       cyl(sk.p(B.neck, 0, -0.12, 0), sk.p(B.neck, 0, 0.14, 0), 0.060, 0.003),
     ),
-    khaki, B.chest, { rigid: true },
+    tunic, B.chest, { rigid: true },
   );
   // Open front V at throat showing crisp cream shirt + burgundy-brown tie.
   const tunicLayer = m.snapshot();
@@ -354,12 +356,12 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   const tieBot = hitFront(tunicLayer, 0, 1.345);
   m.add(sphere(add(tieTop, [0, -0.004, 0.007]), 0.015), tieDark, B.chest, { rigid: true });
   ribbonOn(m, tunicLayer, [add(tieTop, [0, -0.008, 0]), tieMid, tieBot], 0.013, 0.009, tieDark, B.chest, 0.002);
-  // Smooth sculpted angled khaki notched lapels framing the V-front (zero shards!).
+  // Smooth sculpted angled tunic notched lapels framing the V-front (zero shards!).
   for (const s of BOTH) {
     const lTop = hitFront(tunicLayer, s * 0.056, 1.515);
     const lMid = hitFront(tunicLayer, s * 0.064, 1.430);
     const lBot = hitFront(tunicLayer, s * 0.018, 1.340);
-    ribbonOn(m, tunicLayer, [lTop, lMid, lBot], 0.020, 0.010, khaki, B.chest, 0.0025);
+    ribbonOn(m, tunicLayer, [lTop, lMid, lBot], 0.020, 0.010, tunic, B.chest, 0.0025);
     // Gold collar insignia pins.
     m.add(sphere(add(lTop, [s * 0.008, -0.022, 0.013]), 0.0075), brass, B.chest, { rigid: true });
   }
@@ -375,14 +377,14 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   // Breast flap pockets, hip bellows pockets, medal ribbon rack, gold shoulder epaulets, cuff bands.
   for (const s of BOTH) {
     const pc = hitFront(tunicLayer, s * 0.088, 1.305);
-    m.add(rbox(add(pc, [0, 0, 0.006]), [0.042, 0.044, 0.011], 0.005), khaki, B.chest, { rigid: true });
-    m.add(rbox(add(pc, [0, 0.030, 0.009]), [0.044, 0.014, 0.010], 0.004), khaki, B.chest, { rigid: true });
+    m.add(rbox(add(pc, [0, 0, 0.006]), [0.042, 0.044, 0.011], 0.005), tunic, B.chest, { rigid: true });
+    m.add(rbox(add(pc, [0, 0.030, 0.009]), [0.044, 0.014, 0.010], 0.004), tunic, B.chest, { rigid: true });
     m.add(sphere(add(pc, [0, 0.024, 0.017]), 0.0065), brass, B.chest, { rigid: true });
 
     // Lower hip tunic flap pockets below belt.
     const hc = hitFront(tunicLayer, s * 0.098, 0.895);
-    m.add(rbox(add(hc, [0, 0, 0.006]), [0.048, 0.048, 0.012], 0.005), khaki, B.hips, { rigid: true });
-    m.add(rbox(add(hc, [0, 0.033, 0.009]), [0.050, 0.013, 0.010], 0.004), khaki, B.hips, { rigid: true });
+    m.add(rbox(add(hc, [0, 0, 0.006]), [0.048, 0.048, 0.012], 0.005), tunic, B.hips, { rigid: true });
+    m.add(rbox(add(hc, [0, 0.033, 0.009]), [0.050, 0.013, 0.010], 0.004), tunic, B.hips, { rigid: true });
     m.add(sphere(add(hc, [0, 0.027, 0.017]), 0.006), brass, B.hips, { rigid: true });
 
     // Smooth conforming shoulder epaulet boards (dark-brown board + gold trim + rank pips).
@@ -413,45 +415,49 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
     brownLeather, B.hips, { rigid: true },
   );
 
-  // Compact rounded field radio satchel on upper back + short whip antenna + handset cord.
-  m.add(rbox([0, 1.30, -0.162], [0.088, 0.108, 0.042], 0.016), radioOlive, B.chest, { rigid: true });
-  m.add(rbox([0, 1.32, -0.202], [0.056, 0.066, 0.008], 0.004), darkSteel, B.chest, { rigid: true });
-  m.add(cyl([-0.046, 1.40, -0.162], [-0.046, 1.425, -0.162], 0.014, 0.003), brass, B.chest, { rigid: true });
-  antenna(m, [0.064, 1.40, -0.166], [0.085, 1.76, -0.22], B.chest, darkSteel, brass);
-  hosePath(m, [[-0.06, 1.39, -0.16], [-0.11, 1.50, -0.09], [-0.095, 1.56, 0.01], [-0.075, 1.52, 0.085]], B.chest, { r: 0.0085 });
+  if (!commander) {
+    // Compact rounded field radio satchel on upper back + short whip antenna + handset cord.
+    m.add(rbox([0, 1.30, -0.162], [0.088, 0.108, 0.042], 0.016), radioOlive, B.chest, { rigid: true });
+    m.add(rbox([0, 1.32, -0.202], [0.056, 0.066, 0.008], 0.004), darkSteel, B.chest, { rigid: true });
+    m.add(cyl([-0.046, 1.40, -0.162], [-0.046, 1.425, -0.162], 0.014, 0.003), brass, B.chest, { rigid: true });
+    antenna(m, [0.064, 1.40, -0.166], [0.085, 1.76, -0.22], B.chest, darkSteel, brass);
+    hosePath(m, [[-0.06, 1.39, -0.16], [-0.11, 1.50, -0.09], [-0.095, 1.56, 0.01], [-0.075, 1.52, 0.085]], B.chest, { r: 0.0085 });
+  }
 
   // Head: stern human face + dark smoked tactical aviator shades + headset boom mic + iconic peaked officer cap.
   humanHead(m, sk, officerSkin, { gaunt: 0, eyeMat: darkSteel });
   // Subtle lower-jaw stubble.
   m.paint(ellipsoid(P(0, 0.008, 0.065), [0.066, 0.038, 0.058]), stubbleMat, 0.012);
-  // Sculpted stern dark-brown officer mustache + mouth crease & lower lip ridge.
-  const hairDark = cloth(0x281f18, 0.05);
+  // Sculpted officer mustache + mouth crease & lower lip ridge.
+  const hair = cloth(commander ? 0x77756f : 0x281f18, 0.05);
   m.add(
     blend(
       0.006,
       capsule(P(0, 0.044, 0.101), P(0.027, 0.037, 0.092), 0.0095),
       capsule(P(0, 0.044, 0.101), P(-0.027, 0.037, 0.092), 0.0095),
     ),
-    hairDark, B.head, { rigid: true },
+    hair, B.head, { rigid: true },
   );
   m.cut(capsule(P(-0.022, 0.021, 0.096), P(0.022, 0.021, 0.096), 0.0045), { k: 0.002 });
   m.paint(capsule(P(-0.022, 0.021, 0.098), P(0.022, 0.021, 0.098), 0.006), { albedo: [0.36, 0.24, 0.20], rough: 0.65, detail: DETAIL_SKIN }, 0.002);
   m.add(capsule(P(-0.016, 0.013, 0.094), P(0.016, 0.013, 0.094), 0.0065), officerSkin, B.head, { k: 0.006 });
-  // Dark groomed hair peeking neatly at temples/nape beneath cap band.
+  // Groomed hair peeking neatly at temples/nape beneath cap band.
   const hairCut = cut(
     ellipsoid(P(0, 0.096, -0.018), [0.086, 0.078, 0.096]),
     rbox(P(0, 0.06, 0.105), [0.20, 0.14, 0.09], 0.006),
   );
-  m.add(hairCut, cloth(0x281f18, 0.05), B.head, { rigid: true });
-  // Sleek brass-rimmed smoked officer shades across eyes/brow.
-  for (const s of BOTH) {
-    m.add(ellipsoid(P(s * 0.036, 0.090, 0.102), [0.029, 0.017, 0.013]), smokedVisor, B.head, { rigid: true });
-    m.add(torus(P(s * 0.036, 0.090, 0.103), [0, 0, 1], 0.025, 0.0045), brass, B.head, { rigid: true });
+  m.add(hairCut, cloth(commander ? 0x77756f : 0x281f18, 0.05), B.head, { rigid: true });
+  if (!commander) {
+    // Sleek brass-rimmed smoked officer shades across eyes/brow.
+    for (const s of BOTH) {
+      m.add(ellipsoid(P(s * 0.036, 0.090, 0.102), [0.029, 0.017, 0.013]), smokedVisor, B.head, { rigid: true });
+      m.add(torus(P(s * 0.036, 0.090, 0.103), [0, 0, 1], 0.025, 0.0045), brass, B.head, { rigid: true });
+    }
+    m.add(capsule(P(-0.016, 0.094, 0.110), P(0.016, 0.094, 0.110), 0.0055), brass, B.head, { rigid: true });
+    // Subtle side ear-piece & boom mic on right cheek.
+    m.add(cyl(P(-0.080, 0.072, -0.002), P(-0.098, 0.072, -0.002), 0.020, 0.005), darkSteel, B.head, { rigid: true });
+    m.add(capsule(P(-0.092, 0.066, 0.008), P(-0.038, 0.026, 0.102), 0.0055), darkSteel, B.head, { rigid: true });
   }
-  m.add(capsule(P(-0.016, 0.094, 0.110), P(0.016, 0.094, 0.110), 0.0055), brass, B.head, { rigid: true });
-  // Subtle side ear-piece & boom mic on right cheek.
-  m.add(cyl(P(-0.080, 0.072, -0.002), P(-0.098, 0.072, -0.002), 0.020, 0.005), darkSteel, B.head, { rigid: true });
-  m.add(capsule(P(-0.092, 0.066, 0.008), P(-0.038, 0.026, 0.102), 0.0055), darkSteel, B.head, { rigid: true });
 
   // Sculpted peaked officer service cap (dark band + flared tilted saucer crown + gold cord + glossy peak + gold badge).
   m.add(cyl(P(0, 0.128, -0.006), P(0, 0.168, -0.006), 0.098, 0.006), darkCapBand, B.head, { rigid: true });
@@ -463,7 +469,7 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
       ellipsoid([0, 0.024, 0.006], [0.130, 0.034, 0.138]),
     ),
   );
-  m.add(crown, khaki, B.head, { rigid: true });
+  m.add(crown, commander ? cloth(0x1b2230, 0.08) : tunic, B.head, { rigid: true });
   // Gold crown welt piping line.
   m.paint(at(frameE(P(0, 0.214, 0.002), -0.14), rbox([0, 0, 0], [0.15, 0.006, 0.16], 0.001)), brass, 0.0015);
   // Glossy curved dark peak visor jutting cleanly forward over brow (thick solid 12 mm!).

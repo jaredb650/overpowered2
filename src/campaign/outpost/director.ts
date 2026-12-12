@@ -14,6 +14,9 @@ import type { Ctx } from '../../core/contracts';
 import { clamp } from '../../core/math';
 import type { EnemyManager } from '../../enemies/EnemyManager';
 import type { VehicleSystem } from '../../enemies/vehicles';
+import { swapEnemyArchetype } from '../../enemies/outpost/overtime/models';
+import { pose, soldierOf } from '../../enemies/outpost/soldier';
+import type { Vector3 } from 'three';
 import { div, Label, span } from '../../ui/dom';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
@@ -38,9 +41,10 @@ export class OutpostDirector {
   private retreatSignalled = false;
   private rooftopSignalled = false;
   private phase3Signalled = false;
-  private deadSignalled = false;
-  private shieldBarkPlayed = false;
-  private selfMortarBarkPlayed = false;
+  private pilotUid: number | null = null;
+  private pilotKilled = false;
+  private unmarkPilot?: () => void;
+  private readonly off: (() => void)[];
   private hudForcedHidden = false;
 
   // Boss Integrity HUD bar (reuses campaign.css `.fc-bar.fc-boss`, `.fc-pips`, `.fc-clause`)
@@ -62,6 +66,7 @@ export class OutpostDirector {
     private readonly runner: MissionRunner,
     private readonly ui: CampaignHud,
   ) {
+    void ctx.characters?.load?.(['outpost_commander']).catch(err => console.warn('[outpost] Commander model unavailable', err));
     const titleEl = span('fc-title', 'THE COMMANDER // MK-IV BASTION EXO');
     const phaseEl = span('fc-phase', '');
     const pctEl = span('fc-pct', '100%');
@@ -86,6 +91,16 @@ export class OutpostDirector {
     this.hudPct = new Label(pctEl);
     this.hudClause = new Label(clauseEl);
     this.ui.el.append(this.hudEl);
+    this.off = [
+      ctx.events.on('execution:start', ({ enemy }) => {
+        if (enemy.uid === this.pilotUid) this.stopPleading();
+      }),
+      ctx.events.on('enemy:killed', ({ enemy }) => {
+        if (enemy.uid !== this.pilotUid) return;
+        this.stopPleading();
+        this.pilotKilled = true;
+      }),
+    ];
   }
 
   private get manager(): EnemyManager {
@@ -125,41 +140,68 @@ export class OutpostDirector {
         this.rooftopSignalled = true;
         this.runner.signal('op:rooftopReady');
       },
-      onShieldBroken: () => {
-        if (this.shieldBarkPlayed) return;
-        this.shieldBarkPlayed = true;
-        this.bark('cmd.person.paint');
-      },
-      onPhaseChange: (phase) => {
-        if (phase === 2) {
-          this.runner.signal('op:phase2');
-          this.bark('cmd.person.pension');
-        } else if (phase === 3) {
-          this.bark('cmd.person.callIt');
-          if (!this.phase3Signalled) {
-            this.phase3Signalled = true;
-            this.runner.signal('op:phase3');
-          }
+      onShieldBroken: () => this.runner.signal('op:shield'),
+      onPhaseChange: phase => {
+        if (phase === 2) this.runner.signal('op:phase2');
+        if (phase === 3 && !this.phase3Signalled) {
+          this.phase3Signalled = true;
+          this.runner.signal('op:phase3');
         }
       },
-      onSelfMortarHit: () => {
-        if (this.selfMortarBarkPlayed) return;
-        this.selfMortarBarkPlayed = true;
-        this.bark('cmd.person.please');
-      },
-      onDefeated: () => {
+      onEject: () => {
         this.setHudVisible(false);
-        if (!this.deadSignalled) {
-          this.deadSignalled = true;
-          this.runner.signal('op:bossDead');
-        }
+        this.runner.hush();
+        this.ui.clearHint();
+        this.runner.signal('op:eject');
       },
+      onExploded: () => this.runner.signal('op:exploded'),
+      onPilotLanded: at => this.landPilot(at),
     });
     this.boss.hide();
   }
 
-  private bark(id: string): void {
-    this.manager.outpost?.commander.bark(id);
+  /** Hand off to a damageable officer on the standard humanoid rig. The execution system
+   * owns targeting, input and the kneeling scene. A busy spawn pool retries next frame. */
+  private landPilot(at: Vector3): boolean {
+    const o = this.manager.outpost!;
+    const e = this.manager.spawn('trooper', at);
+    if (!e) return false;
+    const s = soldierOf(e)!;
+    const model = this.ctx.characters.has?.('outpost_commander') ? 'outpost_commander' : 'ot_officer';
+    if (!swapEnemyArchetype(e, this.ctx, model, { clearPlates: true })) {
+      for (const plate of e.plates) plate.mesh.visible = false;
+      e.plates.length = 0;
+    }
+    e.armor = 0;
+    e.health = 1;
+    e.yaw = Math.atan2(this.ctx.player.position.x - at.x, this.ctx.player.position.z - at.z);
+    s.silent = true;
+    s.noLastStand = true;
+    o.collapse(s, 'flee');
+    // A normal cornered soldier eventually stands up and runs away.
+    e.behaviours = [];
+    e.mode = 'hold';
+    e.face = 'player';
+    s.corner = 'cower';
+    pose(e, 'cower');
+    // He hits the ground already folded up. Skip the blend from the pool's standing pose.
+    e.char.root.rotation.y = e.yaw;
+    e.char.anim.update(0.24, 0);
+    this.ctx.campaign.enlist(e, 'commander');
+    this.pilotUid = e.uid;
+    if (o.executions.allowed()) this.ui.hint('Move close and press {melee} to execute, or shoot him.', 7);
+    this.unmarkPilot = this.ctx.hud.follow(e.center, 'COMMANDER', '#ffb448');
+    this.runner.signal('op:landed');
+    return true;
+  }
+
+  private stopPleading(): void {
+    if (this.runner.heardSignal('op:finishing')) return;
+    this.unmarkPilot?.();
+    this.unmarkPilot = undefined;
+    this.ui.clearHint();
+    this.runner.signal('op:finishing');
+    this.runner.hush();
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -211,6 +253,12 @@ export class OutpostDirector {
     if (this.disposed || !this.boss) return;
     this.boss.update(dt);
     this.updateHud(this.boss.hudState);
+    // The lethal frame can precede the camera release, or follow it for a delayed execution.
+    if (this.pilotKilled && !this.manager.outpost?.executions.active) {
+      this.pilotKilled = false;
+      this.pilotUid = null;
+      this.runner.signal('op:bossDead');
+    }
   }
 
   private setHudVisible(visible: boolean): void {
@@ -276,9 +324,10 @@ export class OutpostDirector {
     this.retreatSignalled = false;
     this.rooftopSignalled = false;
     this.phase3Signalled = false;
-    this.deadSignalled = false;
-    this.shieldBarkPlayed = false;
-    this.selfMortarBarkPlayed = false;
+    this.unmarkPilot?.();
+    this.unmarkPilot = undefined;
+    this.pilotUid = null;
+    this.pilotKilled = false;
   }
 
   clear(): void {
@@ -291,6 +340,7 @@ export class OutpostDirector {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const off of this.off) off();
     this.clear();
     this.boss?.dispose();
     this.boss = null;

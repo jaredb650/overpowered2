@@ -140,6 +140,11 @@ export class CampaignHud {
     this.hintLeft = seconds;
   }
 
+  clearHint(): void {
+    this.hintLeft = 0;
+    this.hintEl.classList.remove('on');
+  }
+
   /** What the player is in the middle of, over the list of what to do about it. */
   beat(title: string): void {
     this.beatName.set(title);

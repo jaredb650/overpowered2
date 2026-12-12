@@ -43,7 +43,7 @@ export interface SwapArchetypeOptions {
 export function swapEnemyArchetype(
   e: Enemy,
   ctx: Ctx | null | undefined,
-  archetypeId: OvertimeArchetypeId,
+  archetypeId: OvertimeArchetypeId | 'outpost_commander',
   opts: SwapArchetypeOptions = {},
 ): boolean {
   if (!e?.char) return false;

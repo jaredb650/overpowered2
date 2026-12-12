@@ -3,11 +3,13 @@
  * random). The Commander's dead-man switch, the fake surrender and his feigned surrender keep their grenades.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Vector3 } from 'three';
 import type { AiWorld } from '../aiWorld';
+import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import type { Outpost } from '../outpost';
 import { ROLES } from '../outpost/doctrine';
-import { Soldier } from '../outpost/soldier';
+import { enlist, Soldier } from '../outpost/soldier';
 import { WoundSystem } from './index';
 import { WoundTuning } from './rules';
 
@@ -17,6 +19,21 @@ const system = () => new WoundSystem({ ctx: {}, now: 100 } as unknown as AiWorld
 const roll = (w: WoundSystem, s: Soldier) => (w as unknown as { rollLastStand(s: Soldier, b: Soldier['injuries']): void }).rollLastStand(s, s.injuries);
 
 describe('last stand', () => {
+  it('lets a fatal limb hit finish a defeated mission target and clears the flag on reuse', () => {
+    const s = new Soldier();
+    const e = { health: 0, maxHealth: 100 } as Enemy;
+    enlist(e, s);
+    s.noLastStand = true;
+    const hit = { zone: 'arm', side: 1, behind: false, glancing: false } as const;
+    const dead = system().take(e, s.injuries, hit, {
+      source: 'smg', type: 'bullet', point: new Vector3(), dir: new Vector3(0, 0, 1), amount: 8, force: 0,
+    }, 8, true);
+    expect(dead).toBe(true);
+    expect(e.health).toBe(0);
+    s.clear();
+    expect(s.noLastStand).toBe(false);
+  });
+
   it('is the pistol even for a man with grenades, every roll', () => {
     const w = system();
     for (const r of [0, 0.01, 0.05, 0.2, 0.44]) {

@@ -28,6 +28,7 @@ import type { Ctx, ExplosionKind } from '../../core/contracts';
 import { CG } from '../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, lerp, rand, smoothstep, TAU, wrapAngle } from '../../core/math';
+import { SPINUP_RAMP } from '../../audio/minigun';
 import { ModelMaterials } from '../../progression/modelkit';
 import { shockwave } from '../../enemies/bosses';
 import type { EnemyManager } from '../../enemies/EnemyManager';
@@ -72,7 +73,10 @@ export interface CommanderBossCallbacks {
   onShieldBroken?: () => void;
   onPhaseChange?: (phase: 1 | 2 | 3) => void;
   onSelfMortarHit?: () => void;
-  onDefeated?: (pos: THREE.Vector3) => void;
+  onEject?: () => void;
+  onExploded?: () => void;
+  /** False only when the humanoid pool is busy. */
+  onPilotLanded?: (pos: THREE.Vector3) => boolean;
 }
 
 export interface CommanderBossHudState {
@@ -177,6 +181,9 @@ export const COMMANDER_BOSS_CONFIG = {
   stompKnock: 14,
 
   // Death sequence
+  ejectAt: 0.25,
+  explodeAt: 1.04,
+  landAt: 1.62,
   deathDuration: 2.5,
 } as const;
 
@@ -351,7 +358,9 @@ export class CommanderBoss implements ExtraTarget {
   private pilotJolt = 0;
   private shieldSparkTextIn = 0;
   private smokeEmitIn = 0;
-  private deathBoomStage = 0;
+  private readonly seat = new THREE.Vector3();
+  private readonly landing = new THREE.Vector3();
+  private exploded = false;
   private registered = false;
   private hudUnmark: (() => void) | null = null;
 
@@ -578,7 +587,7 @@ export class CommanderBoss implements ExtraTarget {
     this.pilotJolt = 0;
     this.shieldSparkTextIn = 0;
     this.smokeEmitIn = 0;
-    this.deathBoomStage = 0;
+    this.exploded = false;
     this.attackClock = 0;
     this.minigunCooldown = 1.6;
     this.mortarCooldown = 4.5;
@@ -680,11 +689,7 @@ export class CommanderBoss implements ExtraTarget {
     if (step !== this.lastStep) {
       this.lastStep = step;
       if (this.stage === 'intro_retreat' || this.onRooftop) {
-        this.ctx.audio.play('titan_stomp', {
-          position: this.position,
-          pitch: rand(1.18, 1.32),
-          volume: 0.42,
-        });
+        this.ctx.audio.play('bastion_step', { position: this.position });
       }
     }
   }
@@ -725,7 +730,7 @@ export class CommanderBoss implements ExtraTarget {
     if (this.stageClock >= COMMANDER_BOSS_CONFIG.introWalkSeconds) {
       this.stage = 'intro_climb';
       this.stageClock = 0;
-      this.ctx.audio.play('metal_clang', { position: this.position, pitch: 0.95, volume: 0.55 });
+      this.ctx.audio.play('bastion_latch', { position: this.position, pitch: 0.95, volume: 0.55 });
     }
   }
 
@@ -779,9 +784,9 @@ export class CommanderBoss implements ExtraTarget {
       if (!this.pilotMounted) this.mountPilotInSeat();
       this.stage = 'intro_powerup';
       this.stageClock = 0;
-      this.ctx.audio.play('metal_clang', { position: this.position, pitch: 0.78, volume: 0.85 });
-      this.ctx.audio.play('boss_alarm', { position: this.position, volume: 0.65 });
-      this.ctx.audio.play('minigun_spinup', { position: this.position, volume: 0.85 });
+      this.ctx.audio.play('bastion_latch', { position: this.position, pitch: 0.78, volume: 0.85 });
+      this.ctx.audio.play('bastion_drive', { position: this.position, volume: 0.65 });
+
       this.ctx.fx.smoke(this.position, 0x9aa2aa, 2.2, 1.8);
     }
   }
@@ -789,6 +794,9 @@ export class CommanderBoss implements ExtraTarget {
   private updateIntroPowerup(dt: number): void {
     const dur = COMMANDER_BOSS_CONFIG.introPowerupSeconds;
     const t = clamp(this.stageClock / dur);
+    if (this.stageClock - dt < dur * 0.35 && t >= 0.35) {
+      this.ctx.audio.play('elite_minigun_spinup', { position: this.position, volume: 0.8 });
+    }
     this.spinRate = smoothstep(0.35, 1, t) * 0.85;
     this.reactorHeat = lerp(0.55, 0.8, t);
 
@@ -835,7 +843,7 @@ export class CommanderBoss implements ExtraTarget {
       _v2.copy(_v0).addScaledVector(_dir, this.glassShattered ? 22 : _v0.distanceTo(_v1));
       this.ctx.fx.tracer(_v0, _v2, 'heavy');
       this.ctx.render.lights.flash(_v0, 0xffaa44, 14, 14, 0.07);
-      this.ctx.audio.play('cannon_burst', { position: _v0, pitch: rand(1.18, 1.32), volume: 0.72 });
+      this.ctx.audio.play('bastion_rotary', { position: _v0, pitch: 0.83 });
 
       if (!this.glassShattered) {
         this.ctx.fx.impact(_v1, _dir.clone().negate(), 'glass', 1.4);
@@ -868,7 +876,7 @@ export class CommanderBoss implements ExtraTarget {
       this.stage = 'intro_retreat';
       this.stageClock = 0;
       this.retreatIndex = 1;
-      this.ctx.audio.play('minigun_spindown', { position: this.position, volume: 0.65 });
+      this.ctx.audio.play('elite_minigun_spindown', { position: this.position, volume: 0.65 });
       this.callbacks.onRetreatStart?.();
     }
   }
@@ -1158,7 +1166,7 @@ export class CommanderBoss implements ExtraTarget {
 
   private phaseBreak(): void {
     this.strafeDir *= -1;
-    this.ctx.audio.play('boss_intro', { pitch: this.phase === 2 ? 1 : 0.8, volume: 0.7 });
+    this.ctx.audio.play('bastion_drive', { position: this.position, pitch: this.phase === 2 ? 1 : 0.8, volume: 0.7 });
     this.ctx.camera.addTrauma(0.3);
     this.suit.getReactorWorldCenter(_v0);
     this.ctx.fx.sparks(_v0, _up, 24, 0xff8530);
@@ -1174,7 +1182,7 @@ export class CommanderBoss implements ExtraTarget {
       this.attackClock = 0;
       this.stompDone = false;
       warnings.zone(this.position, c.stompRadius, c.stompWindup, 0xffaa30);
-      this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.75, volume: 0.8 });
+      this.ctx.audio.play('bastion_drive', { position: this.position });
       return;
     }
 
@@ -1200,7 +1208,7 @@ export class CommanderBoss implements ExtraTarget {
       this.attack = 'shield_bash';
       this.attackClock = 0;
       this.bashHitDealt = false;
-      this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.9, volume: 0.85 });
+      this.ctx.audio.play('bastion_drive', { position: this.position });
       return;
     }
 
@@ -1213,7 +1221,7 @@ export class CommanderBoss implements ExtraTarget {
     ) {
       this.attack = 'shield_brace';
       this.attackClock = 0;
-      this.ctx.audio.play('metal_clang', { position: this.position, pitch: 0.85, volume: 0.7 });
+      this.ctx.audio.play('bastion_latch', { position: this.position, pitch: 0.85, volume: 0.7 });
       return;
     }
 
@@ -1243,7 +1251,7 @@ export class CommanderBoss implements ExtraTarget {
 
     if (!this.minigunWindupPlayed) {
       this.minigunWindupPlayed = true;
-      this.ctx.audio.play('minigun_spinup', { position: this.position, volume: 0.85 });
+      this.ctx.audio.play('elite_minigun_spinup', { position: this.position, offset: Math.max(0, SPINUP_RAMP - windup), volume: 0.8 });
     }
 
     // Compute clean aimPitch (+ = UP, - = DOWN per suit convention)
@@ -1273,7 +1281,7 @@ export class CommanderBoss implements ExtraTarget {
       this.recovery = this.phase === 1 ? 1.15 : 0.75;
       this.minigunCooldown =
         this.phase === 3 ? COMMANDER_BOSS_CONFIG.minigunCooldownP3 : COMMANDER_BOSS_CONFIG.minigunCooldown;
-      this.ctx.audio.play('minigun_spindown', { position: this.position, volume: 0.6 });
+      this.ctx.audio.play('elite_minigun_spindown', { position: this.position, volume: 0.6 });
     }
 
     return { mode: 'minigun_fire', aimPitch };
@@ -1306,7 +1314,7 @@ export class CommanderBoss implements ExtraTarget {
 
     fx.tracer(muzzle, _v2, 'heavy');
     render.lights.flash(muzzle, 0xffaa44, 10, 12, 0.06);
-    audio.play('cannon_burst', { position: muzzle, pitch: rand(1.16, 1.32), volume: 0.58 });
+    audio.play('bastion_rotary', { position: muzzle, pitch: 0.83 });
 
     if (hit) {
       fx.impact(hit.point, hit.normal, hit.surface, 0.7);
@@ -1484,7 +1492,7 @@ export class CommanderBoss implements ExtraTarget {
     fx.tracer(_sky, s.point, 'heavy');
     fx.explosion(s.point, { radius: COMMANDER_BOSS_CONFIG.mortarRadius, kind: 'rocket', scale: 1.25 });
     render.lights.flash(s.point, 0xff9438, 22, 34, 0.25);
-    audio.play('explosion_tank', { position: s.point, pitch: rand(0.92, 1.08), volume: 0.85 });
+    audio.play('grenade_explode_close', { position: s.point, pitch: rand(0.76, 0.9) });
 
     // Damage player if within blast radius
     if (player.alive && player.position.y >= ROOF_Y - 0.1) {
@@ -1551,7 +1559,7 @@ export class CommanderBoss implements ExtraTarget {
       this.position.set(x, ROOF_Y, z);
       this.constrainToRoof();
       if (Math.hypot(this.position.x - x, this.position.z - z) > 0.01) {
-        this.ctx.audio.play('slam_impact', { position: this.position });
+        this.ctx.audio.play('bastion_crash', { position: this.position });
         this.ctx.camera.addTrauma(0.45);
         this.ctx.fx.sparks(this.position, _up, 40, 0xffb245);
         this.bashCooldown = COMMANDER_BOSS_CONFIG.bashCooldown;
@@ -1577,7 +1585,7 @@ export class CommanderBoss implements ExtraTarget {
             this.bashDir.z * COMMANDER_BOSS_CONFIG.bashKnock,
           );
           player.launch(_v0);
-          this.ctx.audio.play('slam_impact', { position: this.position, volume: 0.95 });
+          this.ctx.audio.play('bastion_crash', { position: this.position, volume: 0.95 });
           this.ctx.camera.addTrauma(0.6);
         }
       }
@@ -1613,11 +1621,11 @@ export class CommanderBoss implements ExtraTarget {
           COMMANDER_BOSS_CONFIG.stompDamage,
           'commander_stomp',
           COMMANDER_BOSS_CONFIG.stompKnock,
-          'juggernaut_slam',
+          'bastion_crash',
         );
       } else {
         this.ctx.fx.ring(_v0.copy(this.position).setY(this.position.y + 0.25), _up, 0xffa060, COMMANDER_BOSS_CONFIG.stompRadius);
-        this.ctx.audio.play('juggernaut_slam', { position: this.position, volume: 0.9 });
+        this.ctx.audio.play('bastion_crash', { position: this.position, volume: 0.9 });
       }
     }
 
@@ -1723,10 +1731,29 @@ export class CommanderBoss implements ExtraTarget {
     }
   }
 
-  // ---- Dying & Dead Wreck ----------------------------------------------------------------------------------------
+  // ---- Ejection and wreck ----------------------------------------------------------------------------------------
+
+  /** Prefer an arc across the player's view. Try both sides before shortening it near cover. */
+  private chooseLanding(): void {
+    const { x, z } = this.position;
+    const player = this.ctx.player.position;
+    const bearing = Math.atan2(player.x - x, player.z - z);
+    for (const radius of [5, 3.5, 2]) {
+      for (let i = 0; i < 16; i++) {
+        const yaw = bearing - Math.PI / 4 - i * (TAU / 16);
+        const tx = x + Math.sin(yaw) * radius;
+        const tz = z + Math.cos(yaw) * radius;
+        if (tx < ROOF_MIN_X || tx > ROOF_MAX_X || tz < ROOF_MIN_Z || tz > ROOF_MAX_Z) continue;
+        if (Math.hypot(tx - player.x, tz - player.z) < 1.6) continue;
+        if (ROOF_OBSTACLES.some(o => Math.abs(tx - o.cx) < o.hx + 1 && Math.abs(tz - o.cz) < o.hz + 1)) continue;
+        this.landing.set(tx, ROOF_Y, tz);
+        return;
+      }
+    }
+    this.landing.set(0, ROOF_Y, -67.6);
+  }
 
   private triggerDeath(): void {
-    const { audio, camera, fx, hud, progression, render } = this.ctx;
     this.stage = 'dying';
     for (const s of this.shells) s.live = false;
     for (const b of this.beacons) b.live = false;
@@ -1734,65 +1761,72 @@ export class CommanderBoss implements ExtraTarget {
     this.health = 0;
     this.attack = 'none';
     this.staggerLeft = 0;
-    this.deathBoomStage = 0;
     this.parkColliders();
     this.clearMarker();
-
+    this.chooseLanding();
     this.suit.getCockpitWorldCenter(_v0);
-    fx.explosion(_v0, { radius: 6.5, kind: 'rocket', scale: 1.5 });
-    fx.chips(_v0, 0xff9430, 42);
-    fx.embers(_v0, 32, 3.8);
-    render.lights.flash(_v0, 0xffa040, 28, 48, 0.55);
-    audio.play('veh_destroyed', { position: this.position, volume: 1.0 });
-    audio.play('plate_destroyed', { position: _v0, pitch: 0.85, volume: 0.95 });
-    camera.addTrauma(0.85);
-    progression.award(1500, 'THE COMMANDER', _v0);
-    hud.feed('COMMANDER EXO DESTROYED!', '#7ee787');
-
-    // Break nerve of every remaining Outpost soldier on the roof
-    const outpost = (this.ctx.enemies as EnemyManager | undefined)?.outpost;
-    if (outpost) {
-      for (const s of outpost.soldiers) {
-        if (s.fighting) outpost.breakNerve(s);
-      }
-      this.ctx.events.emit('commander:fulfilled', {});
-    }
+    this.ctx.fx.sparks(_v0, _up, 16, 0xffb045);
+    this.ctx.audio.play('bastion_latch', { position: _v0 });
+    this.ctx.camera.addTrauma(0.22);
+    this.callbacks.onEject?.();
   }
 
   private updateDying(dt: number): void {
-    const t = clamp(this.stageClock / COMMANDER_BOSS_CONFIG.deathDuration);
-
-    if (this.deathBoomStage === 0 && t > 0.35) {
-      this.deathBoomStage = 1;
-      this.suit.getReactorWorldCenter(_v0);
-      this.ctx.fx.explosion(_v0, { radius: 4.5, kind: 'rocket', scale: 1.1 });
-      this.ctx.audio.play('explosion_debris', { position: _v0, volume: 0.85 });
-    } else if (this.deathBoomStage === 1 && t > 0.72) {
-      this.deathBoomStage = 2;
-      this.suit.getCockpitWorldCenter(_v0);
-      this.ctx.fx.chips(_v0, 0xffb848, 30);
-      this.ctx.fx.smoke(_v0, 0x1e1d1b, 3.0, 3.0);
-      this.ctx.audio.play('metal_clang', { position: this.position, pitch: 0.65, volume: 0.9 });
+    const { ejectAt, explodeAt, landAt, deathDuration } = COMMANDER_BOSS_CONFIG;
+    const t = this.stageClock;
+    const { audio, camera, fx, hud, progression, render, player } = this.ctx;
+    this.suit.update(dt, {
+      mode: 'dying', progress: clamp(t / deathDuration), spinRate: 0,
+      reactorHeat: t < explodeAt ? 1 : 0,
+    });
+    if (t < ejectAt) {
+      this.officer.update(dt, { pose: 'panic', jolt: 1 });
+      return;
+    }
+    if (this.pilotMounted) {
+      this.officer.root.getWorldPosition(this.seat);
+      this.detachPilotToWorld();
+      audio.play('bastion_eject', { position: this.seat });
+      fx.smoke(this.seat, 0xc6cecf, 1.2, 0.65);
+    }
+    const pilot = this.officer.root;
+    if (pilot.visible) {
+      const u = clamp((t - ejectAt) / (landAt - ejectAt));
+      pilot.position.lerpVectors(this.seat, this.landing, u);
+      // The airborne rig's origin is the seat pan. Its folded shins end half a metre below.
+      pilot.position.y += 10 * u * (1 - u) + 0.52 * u;
+      const face = Math.atan2(player.position.x - this.landing.x, player.position.z - this.landing.z);
+      pilot.rotation.set(0, this.torsoYaw + wrapAngle(face - this.torsoYaw) * smoothstep(0, 0.85, u), 0.46 * Math.sin(Math.PI * u), 'YXZ');
+      this.officer.update(dt, { pose: 'eject', flightProgress: u });
     }
 
-    this.suit.update(dt, {
-      mode: 'dying',
-      progress: t,
-      spinRate: 0,
-      reactorHeat: (1 - t) * 0.6,
-    });
-    this.officer.update(dt, { pose: 'dead' });
-
-    if (this.stageClock >= COMMANDER_BOSS_CONFIG.deathDuration) {
+    if (!this.exploded && t >= explodeAt) {
+      this.exploded = true;
+      this.suit.getCockpitWorldCenter(_v0);
+      fx.explosion(_v0, { radius: 5, kind: 'rocket', scale: 1.2 });
+      fx.chips(_v0, 0xff9430, 42);
+      fx.embers(_v0, 32, 3.8);
+      render.lights.flash(_v0, 0xffa040, 24, 40, 0.42);
+      audio.play('veh_destroyed', { position: this.position, pitch: 0.83 });
+      audio.play('metal_plate_destroyed', { position: _v0, pitch: 0.72 });
+      camera.addTrauma(0.62);
+      progression.award(1500, 'BASTION DESTROYED', _v0);
+      hud.feed('COMMANDER EXO DESTROYED!', '#7ee787');
+      this.callbacks.onExploded?.();
+    }
+    if (pilot.visible && t >= landAt && this.callbacks.onPilotLanded?.(this.landing) !== false) {
+      pilot.visible = false;
+      audio.play('body_fall_metal', { position: this.landing, pitch: 0.86 });
+      fx.smoke(this.landing, 0x999184, 0.8, 0.55);
+    }
+    if (!pilot.visible && t >= deathDuration) {
       this.stage = 'dead';
       this.stageClock = 0;
-      this.callbacks.onDefeated?.(this.position.clone());
     }
   }
 
   private updateDead(dt: number): void {
     this.suit.update(dt, { mode: 'dead', reactorHeat: 0 });
-    this.officer.update(dt, { pose: 'dead' });
     this.smokeEmitIn -= dt;
     if (this.smokeEmitIn <= 0) {
       this.smokeEmitIn = 0.45;
@@ -1911,7 +1945,7 @@ export class CommanderBoss implements ExtraTarget {
         this.shieldHealth = Math.max(0, this.shieldHealth - rawAmount * COMMANDER_BOSS_CONFIG.shieldSmallArmsMult);
         fx.chips(point, 0xd8e2ea, 6);
         hud.hitMarker('armor');
-        audio.play('shield_hit', { position: point, pitch: rand(0.95, 1.15), volume: 0.72 });
+        audio.play('mech_ragdoll_bump', { position: point, pitch: 0.88, volume: 1.2 });
         if (this.shieldSparkTextIn <= 0) {
           this.shieldSparkTextIn = 1.6;
           hud.floatText(point, 'SHIELD', '#a8b8c8');
@@ -1931,7 +1965,7 @@ export class CommanderBoss implements ExtraTarget {
       fx.chips(point, 0xffaa38, 16);
       render.lights.flash(point, 0xffa838, 12, 18, 0.14);
       hud.hitMarker('armorThrough');
-      audio.play('plate_destroyed', { position: point, pitch: 1.05, volume: 0.85 });
+      audio.play('mech_ragdoll_impact', { position: point, pitch: 1.05, volume: 0.85 });
 
       const broken = this.checkShieldThresholds(point);
       if (!broken && rawAmount >= COMMANDER_BOSS_CONFIG.staggerExplosiveThreshold && this.onRooftop && this.staggerLeft <= 0) {
@@ -1974,9 +2008,8 @@ export class CommanderBoss implements ExtraTarget {
     const killed = this.health <= 0;
     fx.chips(point, crit ? 0xff4820 : 0xffaa40, crit ? 14 : 7);
     hud.hitMarker(killed ? 'kill' : crit ? 'armorThrough' : 'body');
-    audio.play(killed ? 'plate_destroyed' : crit ? 'armour_through' : 'hit_marker', {
-      pitch: crit ? 1.18 : 0.95,
-    });
+    if (crit) audio.play('armour_through', { pitch: 1.12 });
+    if (!killed) audio.play(crit ? 'mech_ragdoll_impact' : 'mech_ragdoll_bump', { position: point });
     if (crit && !killed && this.shieldSparkTextIn <= 0) {
       this.shieldSparkTextIn = 0.7;
       hud.floatText(point, zone.id === 'reactor' ? 'REACTOR CRIT' : 'COCKPIT CRIT', '#ff8c38');
@@ -2002,7 +2035,7 @@ export class CommanderBoss implements ExtraTarget {
       this.shieldState = 'cracked';
       this.suit.setShieldState('cracked');
       this.ctx.fx.chips(point, 0xffaa38, 20);
-      this.ctx.audio.play('plate_destroyed', { position: point, pitch: 0.9, volume: 0.9 });
+      this.ctx.audio.play('mech_ragdoll_impact', { position: point, pitch: 0.9, volume: 0.9 });
       this.ctx.hud.floatText(point, 'SHIELD CRACKED', '#ffb848');
     }
     return false;
@@ -2015,7 +2048,7 @@ export class CommanderBoss implements ExtraTarget {
     this.suit.getShieldWorldCenter(_v0);
     this.ctx.fx.explosion(_v0, { radius: 3.5, kind: 'grenade', scale: 0.9 });
     this.ctx.fx.chips(_v0, 0xff9830, 32);
-    this.ctx.audio.play('riot_shield_break', { position: _v0, volume: 1.0 });
+    this.ctx.audio.play('metal_plate_destroyed', { position: _v0, volume: 1.0 });
     this.ctx.hud.feed('BALLISTIC SHIELD DESTROYED!', '#ffb848');
     this.callbacks.onShieldBroken?.();
     if (this.onRooftop) {
@@ -2028,7 +2061,7 @@ export class CommanderBoss implements ExtraTarget {
     this.attack = 'none';
     this.ctx.fx.chips(point, 0xffaa38, 22);
     this.ctx.render.lights.flash(point, 0xffaa40, 16, 26, 0.25);
-    this.ctx.audio.play('plate_destroyed', { position: point, pitch: 0.88, volume: 0.9 });
+    this.ctx.audio.play('mech_ragdoll_impact', { position: point, pitch: 0.88, volume: 0.9 });
     this.ctx.hud.floatText(_v0.copy(this.position).setY(this.position.y + 2.55), 'STAGGERED!', '#ffb347');
   }
 

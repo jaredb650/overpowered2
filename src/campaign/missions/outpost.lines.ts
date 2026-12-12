@@ -27,7 +27,8 @@ export const OUTPOST_LINES: readonly Line[] = [
   pilot('in.ground', 'Rest of them have gone to ground. They show through walls. Bringing us round on them.'),
   pilot('in.clear', 'That\'s the lot. Taking her round to the drop.'),
   pilot('in.lock', 'Lock tone! Launcher on the roof!'),
-  pilot('in.missile', 'Missile! Missile! We\'re hit! Putting her down outside the wire. Brace!'),
+  pilot('in.missile', 'Missile! Missile!'),
+  pilot('in.hit', 'We\'re hit! Putting her down outside the wire. Brace!'),
   pilot('in.rental', 'This is as far as the rental goes. Good luck with the paperwork.'),
   commander('in.hello', 'smug', 'Good afternoon. This is the Commander of this outpost. You are firing on a recognised military installation.'),
   commander('in.door', 'smug', 'A door gun. How traditional. All squads, get under something.'),
@@ -102,6 +103,13 @@ export const OUTPOST_LINES: readonly Line[] = [
   commander('boss.stores', 'cracked', 'Right. I\'ve had this sent up from stores. Stay exactly where you are.'),
   commander('boss.roof', 'cracked', 'Look at it. Look what you did to my yard.'),
   council('boss.hours', 'Contractor. Please conclude. You are approaching your billable hours.'),
+
+  commander('boss.shield', 'rattled', 'That shield was rated for artillery!'),
+  commander('boss.charge', 'cracked', 'Stand still, damn you!'),
+  commander('boss.broken', 'cracked', 'My suit! You tore it in half!'),
+  commander('boss.wait', 'cracked', "Wait! Please. I'm out. I'm out!"),
+  commander('boss.sign', 'cracked', "I'll sign it! Where's the form? I'll sign it!"),
+  commander('boss.boots', 'hushed', 'You can have the boots. Just let me go.'),
 
   // The end
   council('end.complete', 'Notice of Completion. Form 7742-C is discharged. The Outpost has been removed from the register.'),

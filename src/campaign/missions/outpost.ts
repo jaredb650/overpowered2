@@ -11,8 +11,9 @@ const say = (id: string, wait = false): Step => ({ do: 'say', line: `mission.${i
 const commander = (id: string, wait = false): Step => say(`cmd.${id}`, wait);
 const council = (id: string, wait = false): Step => say(`council.${id}`, wait);
 const pilot = (id: string, wait = false): Step => say(`radio.${id}`, wait);
-const passLine = (id: string): Step => ({ do: 'say', line: `mission.${id}`, unless: 'in.depart' });
-/** An order given as a door shuts, which cannot wait its turn: it cuts in, and is said again on every try. */
+const reaction = (id: string): Step => ({ do: 'say', line: `mission.cmd.${id}`, within: 3 });
+const passLine = (id: string): Step => ({ do: 'say', line: `mission.${id}`, unless: 'in.depart', within: 6 });
+/** Time-critical orders and reactions interrupt the channel on every attempt. */
 const order = (id: string): Step => ({ do: 'say', line: `mission.cmd.${id}`, now: true, again: true });
 
 /** Every squad on the pass. A clean sweep turns us early, stragglers never hold the flight. */
@@ -85,7 +86,7 @@ const BEATS: readonly Beat[] = [
     // somebody under it; the clocks are for a player who is not shooting.
     cues: [
       { when: { after: 2 }, run: [{ do: 'hint', text: 'Sweep the wall and yard  ·  Hold {fire} to fire  ·  {aim} to zoom', seconds: 5 }] },
-      { when: { any: [{ kills: 1 }, { after: 6 }] }, run: [commander('in.hello')] },
+      { when: { any: [{ kills: 1 }, { after: 6 }] }, run: [passLine('cmd.in.hello')] },
       {
         when: { any: [{ kills: 4 }, { after: 11 }] },
         run: [
@@ -103,7 +104,7 @@ const BEATS: readonly Beat[] = [
         run: [{ do: 'squad', tag: 'in.north', men: ['trooper', 'brute', 'trooper', 'gunner', 'trooper'], at: 'towerTwo' }],
       },
       // A strong pass starts the turn early. The crew can keep firing through the turn.
-      { when: { all: [{ cleared: INTRO }, { not: { signal: 'in.depart' } }] }, run: [{ do: 'signal', name: 'in.depart' }, pilot('in.clear')] },
+      { when: { all: [{ cleared: INTRO }, { not: { signal: 'in.depart' } }] }, run: [{ do: 'signal', name: 'in.depart' }, { do: 'say', line: 'mission.radio.in.clear', now: true }] },
       {
         when: { all: [{ any: [{ kills: 23 }, { after: 41 }] }, { not: { signal: 'in.depart' } }] },
         run: [
@@ -124,7 +125,11 @@ const BEATS: readonly Beat[] = [
         { do: 'objective', id: 'air', text: 'Missile lock · Eyes on the roof' },
       ] },
       { when: { signal: 'ride:launch' }, run: [{ do: 'say', line: 'mission.radio.in.missile', now: true, again: true }] },
-      { when: { signal: 'ride:fly8' }, run: [{ do: 'objective', id: 'air', text: 'Brace for impact' }, commander('in.talk')] },
+      { when: { signal: 'ride:fly8' }, run: [
+        { do: 'objective', id: 'air', text: 'Brace for impact' },
+        { do: 'say', line: 'mission.radio.in.hit', now: true, again: true },
+        commander('in.talk'),
+      ] },
     ],
     until: { signal: 'landed' },
   },
@@ -197,7 +202,7 @@ const BEATS: readonly Beat[] = [
       { do: 'hint', text: 'Trucks die to bullets. Shoot the cab, or the fuel beside the road.', seconds: 8 },
     ],
     cues: [
-      { when: { kills: 1, tag: 'soft.first' }, run: [commander('soft.driver')] },
+      { when: { kills: 1, tag: 'soft.first' }, run: [reaction('soft.driver')] },
       // One truck at a time. Every gun arriving at once on open ground left nothing to do but die.
       {
         when: { signal: 'rolling' },
@@ -207,14 +212,14 @@ const BEATS: readonly Beat[] = [
           { do: 'signal', name: 'secondTruck' },
         ],
       },
-      { when: { kills: 3, tag: 'soft.first' }, run: [{ do: 'drill', tag: 'soft.first', drill: 'flank', line: 'mission.cmd.soft.left' }] },
+      { when: { kills: 3, tag: 'soft.first' }, run: [{ do: 'drill', tag: 'soft.first', drill: 'flank', line: 'mission.cmd.soft.left', within: 3 }] },
       {
         when: { signal: 'rolling' },
         run: [
           { do: 'wait', seconds: 29 },
           // A tower has no way down, so a man sent to hunt from one stays up there and works the lane.
           { do: 'squad', tag: 'soft.tower', men: ['brute'], at: 'towerTwo' },
-          commander('soft.tower'),
+          reaction('soft.tower'),
           { do: 'hint', text: 'The tower owns the open lanes. Stay behind cover, and cross in bounds.', seconds: 7 },
         ],
       },
@@ -223,7 +228,7 @@ const BEATS: readonly Beat[] = [
         when: { all: [{ signal: 'secondTruck' }, { left: 2, tag: 'soft.first' }] },
         run: [
           { do: 'objective', id: 'trucks', text: 'Clear the west convoy and survivors' },
-          commander('soft.west'),
+          order('soft.west'),
           { do: 'vehicle', tag: 'soft.truck3', kind: 'humvee', at: 'westEdge', route: 'westRoad', crew: ['trooper', 'gunner', 'trooper'], crewTag: 'soft.second' },
           { do: 'until', when: { any: [{ left: 1, tag: 'soft.second' }, { after: 10 }] } },
           { do: 'vehicle', tag: 'soft.truck4', kind: 'truck', at: 'westEdge', route: 'westRoad', crew: ['trooper', 'rocketeer', 'trooper'], crewTag: 'soft.second' },
@@ -248,11 +253,9 @@ const BEATS: readonly Beat[] = [
       { do: 'objective', id: 'regroup', text: 'Resupply before the counterattack', at: 'apronAmmoEast' },
       commander('soft.names', true),
       council('soft.receipts', true),
-      // After the radio, or the same man is talking in two boxes at once.
-      { do: 'adapt' },
+      { do: 'signal', name: 'receipts' },
     ],
-    // His box is read to the end, unless it never closes. `heavy` opens by closing it.
-    until: { all: [{ after: 10 }, { any: [{ event: 'commander:done' }, { after: 24 }] }] },
+    until: { all: [{ after: 10 }, { signal: 'receipts' }] },
   },
   {
     id: 'heavy',
@@ -260,7 +263,6 @@ const BEATS: readonly Beat[] = [
     checkpoint: { at: 'apronRally', loadout: KIT.shotgun },
     start: [
       { do: 'music', state: 'outpost' },
-      { do: 'call', name: 'quiet' },
       { do: 'threat', level: 4, grade: 'conscript' },
       { do: 'done', id: 'regroup' },
       { do: 'objective', id: 'wreck', text: 'Evade the tanks · Move southeast', at: 'wreckFoot' },
@@ -286,9 +288,7 @@ const BEATS: readonly Beat[] = [
           { do: 'signal', name: 'salvaged' },
         ],
       },
-      // Both wait for the salvage line, which matters more. A player already on the way to the wreck goes without them.
-      { when: { all: [{ event: 'weapon:fired' }, { signal: 'salvaged' }] }, run: [{ do: 'wait', seconds: 2 }, commander('heavy.knock')] },
-      { when: { all: [{ signal: 'salvaged' }, { zone: 'easternApron' }] }, run: [commander('heavy.buried')] },
+      { when: { all: [{ event: 'weapon:fired' }, { signal: 'salvaged' }] }, run: [{ do: 'wait', seconds: 2 }, reaction('heavy.knock')] },
     ],
     until: { all: [{ signal: 'toldOfWreck' }, { zone: 'easternApron' }] },
   },
@@ -300,6 +300,7 @@ const BEATS: readonly Beat[] = [
       { do: 'music', state: 'outpost' },
       { do: 'threat', level: 4, grade: 'conscript' },
       ...ARMOUR,
+      commander('heavy.buried'),
       { do: 'squad', tag: 'wreck.guard', men: ['trooper', 'gunner', 'trooper'], at: 'apronEast' },
       { do: 'objective', id: 'wreck', text: 'Climb the wreck for the launcher', at: 'rocketRack' },
       { do: 'rack', weapon: 'rocket', at: 'rocketRack' },
@@ -308,7 +309,7 @@ const BEATS: readonly Beat[] = [
     cues: [
       { when: { zone: 'hullFoot' }, run: [{ do: 'hint', text: 'Double jump against the hull  ·  {jump} {jump} + {forward}', seconds: 7 }] },
       nudge('hullFoot', 18, 'Stand close to the hull, press {jump} {jump} and hold {forward}.'),
-      { when: { zone: 'wreckDeck' }, run: [commander('wreck.boots'), { do: 'done', id: 'wreck' }, { do: 'objective', id: 'launcher', text: 'Take his launcher', at: 'rocketRack' }] },
+      { when: { zone: 'wreckDeck' }, run: [order('wreck.boots'), { do: 'done', id: 'wreck' }, { do: 'objective', id: 'launcher', text: 'Take his launcher', at: 'rocketRack' }] },
     ],
     until: { signal: 'took:rocket' },
   },
@@ -327,9 +328,7 @@ const BEATS: readonly Beat[] = [
       { do: 'call', name: 'mark', arg: 'heavy.tank2' },
       { do: 'call', name: 'mark', arg: 'turn.chopper' },
       commander('wreck.changes'),
-      // The order goes with the answer it gives, and the Council's receipt can wait. Neither waits so long that it holds up the first
-      // kill: after a fast run to the wreck the boots and the salvage are still being said, and these are dropped. With a quiet radio
-      // the receipt starts about 10 s in, so both limits sit just past that.
+      // The first kill cuts these off with the order to launch the gunship.
       { do: 'say', line: 'mission.cmd.turn.spread', within: 11 },
       { do: 'say', line: 'mission.council.wreck.balance', within: 11 },
       { do: 'hint', text: 'A direct hit goes through armour. The blast beside it does little. Aim for the tracks or the hull.', seconds: 10 },
@@ -341,20 +340,20 @@ const BEATS: readonly Beat[] = [
         when: { any: [{ cleared: 'heavy.tank1' }, { cleared: 'heavy.tank2' }] },
         run: [
           { do: 'objective', id: 'armour', text: 'Destroy the remaining armour and gunship' },
-          commander('turn.bird'),
+          order('turn.bird'),
           { do: 'vehicle', tag: 'turn.chopper', kind: 'chopper', at: 'skyNorth', route: 'chopper' },
           { do: 'vehicle', tag: 'turn.truck', kind: 'humvee', at: 'eastEdge', route: 'eastRoad', crew: ['trooper', 'trooper', 'gunner', 'warden'], crewTag: 'turn.men' },
         ],
       },
-      { when: { any: [{ kills: 1, tag: 'heavy.tank1' }, { kills: 1, tag: 'heavy.tank2' }] }, run: [commander('turn.forty')] },
+      { when: { any: [{ kills: 1, tag: 'heavy.tank1' }, { kills: 1, tag: 'heavy.tank2' }] }, run: [reaction('turn.forty')] },
       // Nothing else on this map can hurt a tank, so running out of rockets must never be the end of the mission.
       { when: { all: [{ ammo: 'rocket', under: 4 }, { after: 11 }] }, repeat: true, run: [{ do: 'drop', item: 'ammo', at: 'wreckAmmo' }, { do: 'drop', item: 'ammo', at: 'apronAmmoEast' }, { do: 'drop', item: 'ammo', at: 'apronAmmoWest' }, { do: 'hint', text: 'Resupply on the wreck or at the yellow squares on the apron.', seconds: 6 }] },
-      { when: { kills: 1, tag: 'turn.chopper' }, run: [commander('turn.form')] },
+      { when: { kills: 1, tag: 'turn.chopper' }, run: [reaction('turn.form')] },
       {
         when: { cleared: ['heavy.tank1', 'heavy.tank2', 'turn.chopper'] },
         run: [
           { do: 'done', id: 'armour' },
-          commander('turn.bulwark'),
+          order('turn.bulwark'),
           { do: 'objective', id: 'bulwark', text: 'Destroy Bulwark in the gate', at: 'gateMouth' },
           { do: 'door', door: 'mainGate', open: 0.6 },
           { do: 'vehicle', tag: 'turn.bulwark', kind: 'tank', at: 'gateInside', route: 'gateTank', holds: 'gateHold' },
@@ -435,7 +434,7 @@ const BEATS: readonly Beat[] = [
           { do: 'release', tag: 'bar.pin' },
           { do: 'wait', seconds: 3 },
           { do: 'drill', tag: 'bar.pin', drill: 'baseOfFire' },
-          { do: 'drill', tag: 'bar.flank', drill: 'flank', line: 'mission.cmd.bar.pin' },
+          { do: 'drill', tag: 'bar.flank', drill: 'flank', line: 'mission.cmd.bar.pin', within: 3 },
           { do: 'release', tag: 'bar.flank' },
           { do: 'hint', text: 'A straight corridor is a death trap. Go round through the bunks.', seconds: 7 },
         ],
@@ -523,7 +522,7 @@ const BEATS: readonly Beat[] = [
         run: [
           { do: 'objective', id: 'mess', text: 'Enter through either kitchen door', at: 'messFloor' },
           { do: 'wait', seconds: 2.2 },
-          { do: 'say', line: 'mission.cmd.mess.now', wait: true, again: true },
+          { do: 'say', line: 'mission.cmd.mess.now', now: true, wait: true, again: true },
           { do: 'release', tag: 'mess.floor' },
           { do: 'wait', seconds: 1.4 },
           { do: 'release', tag: 'mess.west' },
@@ -547,11 +546,10 @@ const BEATS: readonly Beat[] = [
       { do: 'drop', item: 'health', at: 'armouryHealth' },
       { do: 'drop', item: 'armor', at: 'armouryArmor' },
       commander('mess.yesterday', true),
-      { do: 'adapt' },
     ],
     cues: [
       { when: { signal: 'took:autocannon' }, run: [
-        { do: 'done', id: 'arm' }, commander('arm.mine'), council('arm.take'),
+        { do: 'done', id: 'arm' }, order('arm.mine'), council('arm.take'),
         { do: 'objective', id: 'plates', text: 'Get ready at the south shutter', at: 'plateWest' },
         { do: 'wait', seconds: 5 }, { do: 'signal', name: 'armed' },
       ] },
@@ -564,7 +562,6 @@ const BEATS: readonly Beat[] = [
     checkpoint: { at: 'armoury', loadout: KIT.full },
     start: [
       { do: 'music', state: 'outpost' },
-      { do: 'call', name: 'quiet' },
       { do: 'threat', level: 7 },
       commander('plate.walk'),
       { do: 'door', door: 'armourySouth', open: 1 },
@@ -578,8 +575,8 @@ const BEATS: readonly Beat[] = [
     ],
     cues: [
       { when: { zone: 'plateFloor' }, run: [{ do: 'objective', id: 'plates', text: 'Break Second Platoon in Plate Hall' }] },
-      { when: { kills: 1, tag: 'plate.front' }, run: [commander('plate.cost')] },
-      { when: { cleared: ['plate.front', 'plate.back', 'plate.round'] }, run: [{ do: 'done', id: 'plates' }, commander('plate.report', true), { do: 'signal', name: 'platoonGone' }] },
+      { when: { kills: 1, tag: 'plate.front' }, run: [reaction('plate.cost')] },
+      { when: { cleared: ['plate.front', 'plate.back', 'plate.round'] }, run: [{ do: 'done', id: 'plates' }, { do: 'say', line: 'mission.cmd.plate.report', now: true, wait: true }, { do: 'signal', name: 'platoonGone' }] },
     ],
     until: { signal: 'platoonGone' },
   },
@@ -600,8 +597,8 @@ const BEATS: readonly Beat[] = [
       { do: 'hint', text: 'Stairs on both walls. Or the shaft in the corner: {jump} from wall to wall.', seconds: 9 },
     ],
     cues: [
-      { when: { after: 15 }, run: [commander('stack.posts')] },
-      { when: { after: 45 }, run: [commander('stack.pension')] },
+      { when: { after: 15 }, run: [reaction('stack.posts')] },
+      { when: { after: 45 }, run: [reaction('stack.pension')] },
       { when: { left: 1, tag: 'stack.base' }, run: [{ do: 'release', tag: 'stack.lower' }] },
       { when: { left: 2, tag: 'stack.lower' }, run: [{ do: 'release', tag: 'stack.upper' }] },
     ],
@@ -653,17 +650,32 @@ const BEATS: readonly Beat[] = [
       commander('boss.roof'),
     ],
     cues: [
+      { when: { all: [{ signal: 'op:shield' }, { not: { signal: 'op:phase3' } }] }, run: [reaction('boss.shield')] },
       { when: { signal: 'op:phase2' }, run: [
+        reaction('boss.charge'),
         { do: 'squad', tag: 'boss.east', men: ['gunner', 'trooper', 'trooper'], at: 'roofEast' },
         { do: 'banner', text: 'REINFORCEMENTS', sub: 'east dish' },
       ] },
       {
         when: { signal: 'op:phase3' },
         run: [
-          council('boss.hours'),
+          { do: 'say', line: 'mission.council.boss.hours', now: true },
           { do: 'hint', text: 'Draw him into the red circles, then dash clear.', seconds: 5 },
         ],
       },
+      { when: { signal: 'op:eject' }, run: [
+        { do: 'sweep', tag: 'boss.east' },
+        { do: 'objective', id: 'boss', text: 'Track the ejecting Commander' },
+      ] },
+      { when: { signal: 'op:exploded' }, run: [order('boss.broken')] },
+      { when: { signal: 'op:landed' }, run: [
+        { do: 'objective', id: 'boss', text: 'Finish the Commander' },
+        { do: 'say', line: 'mission.cmd.boss.wait', again: true, unless: 'op:finishing' },
+        { do: 'wait', seconds: 8 },
+        { do: 'say', line: 'mission.cmd.boss.sign', again: true, unless: 'op:finishing' },
+        { do: 'wait', seconds: 9 },
+        { do: 'say', line: 'mission.cmd.boss.boots', again: true, unless: 'op:finishing' },
+      ] },
       { when: { all: [{ ammo: 'rocket', under: 3 }, { after: 14 }] }, repeat: true, run: [{ do: 'drop', item: 'ammo', at: 'roofAmmo' }] },
     ],
     until: { signal: 'op:bossDead' },
@@ -678,8 +690,7 @@ const BEATS: readonly Beat[] = [
       { do: 'done', id: 'boss' },
       { do: 'call', name: 'op.hideBoss' },
       { do: 'music', state: 'menu' },
-      // His last words have the box to themselves, and then a moment of quiet.
-      { do: 'until', when: { all: [{ after: 2.5 }, { any: [{ event: 'commander:done' }, { after: 9 }] }] } },
+      { do: 'wait', seconds: 2.5 },
       council('end.complete'),
       council('end.fee'),
       pilot('end.walk'),
@@ -731,5 +742,6 @@ export const OUTPOST: Mission = {
   },
   lines: OUTPOST_LINES,
   redeployLines: ['mission.council.redeploy.fee', 'mission.cmd.redeploy.another', 'mission.council.redeploy.keep', 'mission.cmd.redeploy.told'],
-  beats: BEATS,
+  // The crash call continues into the pit. Everywhere else the new objective takes the radio.
+  beats: BEATS.map(beat => ({ ...beat, cutRadio: beat.id !== 'lockout' })),
 };

@@ -1075,6 +1075,10 @@ const gunShots: SoundDef[] = [
   // one's gain, as recorded. Nine voices, oldest out: at 66 a second nine rounds ring at once. The jitter is the caller's.
   { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
   { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
+  // The Bastion fires a single spatial round per muzzle flash, with room for the previous tails.
+  shot('bastion_rotary', 'guns/trommel_shot.mp3', 'enemyGun', 0.25, TROMMEL.loud, {
+    near: 13, far: 110, maxVoices: 5, perFrame: 1, priority: 7, pitchJitter: 0.04,
+  }),
   // Every rotary gun's spin (audio/minigun.ts), the owner's recordings, mono and on one gain so they keep their recorded
   // balance: the spin-up's peak plays 7 dB under one dry round's (the owner: the spin was "way louder than the shots").
   // The loop is cut from its onset and crossfaded into itself over 60 ms; the run-down fades over its last 40 ms.
@@ -1601,6 +1605,11 @@ function stack(id: string, layers: readonly SoundLayer[]): SoundDef {
 
 const stacks: SoundDef[] = [
   // Levels are in the sample table: 0.75 / 0.5625 / 0.75. See enemy_headshot3 there for its silence.
+  stack('bastion_crash', [
+    { id: 'mech_ragdoll_impact', pitch: 0.67, volume: 1.35 },
+    { id: 'bastion_step', pitch: 0.61, volume: 1.4 },
+    { id: 'sheet_metal_destroyed', pitch: 0.84, volume: 0.65 },
+  ]),
   stack('headshot', [
     { id: 'enemy_headshot' },
     { id: 'enemy_headshot2' },

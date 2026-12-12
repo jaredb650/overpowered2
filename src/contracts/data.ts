@@ -113,6 +113,7 @@ export const CONTRACTS: readonly ContractDef[] = [
     wounds: 'anatomy',
     rewards: { backShot: 1.5 },
     mission: 'outpost',
+    noCommander: true,
     briefing: {
       ref: 'Form 7742-C',
       subject: 'The commanding officer of The Outpost, and everyone who reports to him',

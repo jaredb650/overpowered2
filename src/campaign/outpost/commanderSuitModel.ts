@@ -1303,7 +1303,7 @@ export class CommanderSuitModel {
         tg.armR = -0.2 * buck + 0.05 * fall;
         tg.gunPitch = lerp(-0.1, -0.5, fall) + buck * 0.5;
         tg.aimW = 0;
-        tg.hatch = 0.14 * smoothstep(0.3, 0.5, p);
+        tg.hatch = smoothstep(0, 0.08, p);
         tg.rack = lerp(RACK_READY, 0.22, fall);
         tg.louver = 0.5;
         tg.optic = lerp(stutter, ember, smoothstep(0.35, 1, p));
@@ -1373,6 +1373,8 @@ export class CommanderSuitModel {
     this.torso.position.y = TORSO_Y0 + TORSO_LIFT * c.lift;
     this.torso.rotation.set(pitch, (state.torsoYaw ?? 0) + c.yawAdd - sinP * 0.045 * ampN, c.roll + sinP * 0.03 * ampN + flinch * Math.sin(t * 43) * 0.02);
 
+    // Blow the lid clear as the pilot leaves. Restore it even on a direct checkpoint restart.
+    this.canopy.visible = mode !== 'dead' && (mode !== 'dying' || p < 0.1);
     this.canopy.rotation.x = CANOPY_TILT - c.hatch * CANOPY_SWING;
 
     // Mortar rack: hinge angle, and the pod kicking back down its rails on a launch.

@@ -51,6 +51,7 @@ export const STYLES: Record<string, MoveStyle> = {
   turned_bailiff: { ...base, hunch: 0.18, crouch: 0.93, stance: 1.02, armsOut: 0.2, cadence: 0.95, bounce: 0.85, twitch: 0.35 },
   misprint: { ...base, hunch: 0.34, crouch: 0.94, stance: 1.45, armsOut: 0.65, cadence: 0.8, bounce: 1.1, twitch: 0.25, armLift: 0.15 },
   // Endless Humans: Overtime movement character.
+  outpost_commander: { ...base, hunch: 0.03, crouch: 0.985, stance: 0.96, armsOut: 0.16 },
   ot_officer: { ...base, hunch: 0.03, gazeLift: 0.7, crouch: 0.985, stance: 0.96, armsOut: 0.16, cadence: 0.98, bounce: 0.65 },
   ot_item9: { ...base, hunch: 0.14, gazeLift: 1.05, crouch: 0.94, stance: 1.28, armsOut: 0.38, cadence: 0.76, bounce: 0.62 },
   ot_linked: { ...base, hunch: 0.10, crouch: 0.94, stance: 0.98, armsOut: 0.20, cadence: 1.06, bounce: 0.82 },

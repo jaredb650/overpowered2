@@ -166,8 +166,8 @@ export class WoundSystem {
       return false;
     }
     if (d.source !== 'burn') b.source = d.source;
-    // A man with his hands up has no last stand, no crawl and no clock. Whatever took his health took him.
-    if (fatal && s.surrendered) return true;
+    // A surrendered soldier or defeated mission target cannot get back up on a fatal hit.
+    if (fatal && (s.surrendered || s.noLastStand)) return true;
     const dead = hit ? this.takePlaced(s, b, hit, d, amount / e.maxHealth, fatal, amount) : this.takeArea(s, b, d, amount, fatal);
     if (dead) return true;
     if (fatal) e.health = Math.max(e.health, e.maxHealth * T.lastBlood);

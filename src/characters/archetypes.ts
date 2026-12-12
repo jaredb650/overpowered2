@@ -132,6 +132,8 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     ]),
     onRequest: true,
   },
+  // The Outpost pilot after ejection. Unarmed, on the execution rig.
+  { ...def('outpost_commander', 'The Commander', h(1.01, 0.96, 1.0), 0xc59b38, 13000, 'unarmed', 0.22), onRequest: true },
 ];
 
 /** Everything a run can spawn: the list `load()` and `archetypes()` use when nobody names one. */

@@ -204,6 +204,7 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   lurker: { scale: 1.15, neck: [0.060, 0.062], head: [0.086, 0.213, 0.109], neckColor: 0xe6e9df, headColor: 0xe2e5db },
   turned_bailiff: { scale: 1.04, neck: [0.070, 0.072], head: [0.104, 0.229, 0.115], neckColor: 0x7b7e7e, headColor: 0x474947 },
   // Endless Humans: Overtime flesh humanoids (ot_item9 is `stumps: 'machine'` and sparks instead).
+  outpost_commander: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },
   ot_officer: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },
   ot_linked: { scale: 1.02, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x1c222c, headColor: 0xd8dfe6, rise: 0.025 },
   ot_rook: { scale: 0.99, neck: [0.070, 0.072], head: [0.098, 0.216, 0.114], neckColor: 0x565f52, headColor: 0x4b5347, rise: 0.015 },

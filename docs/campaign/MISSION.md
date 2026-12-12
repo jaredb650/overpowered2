@@ -223,7 +223,9 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 >
 > **Pilot** *(urgent)*: Lock tone! Launcher on the roof! *(cuts in as it turns onto the hot zone)*
 >
-> **Pilot** *(urgent)*: Missile! Missile! We're hit! Putting her down outside the wire. Brace! *(cuts in as the missile comes off the rail; "We're hit!" is 2.35 s into the take, on the hit)*
+> **Pilot** *(urgent)*: Missile! Missile! *(at launch)*
+>
+> **Pilot** *(urgent)*: We're hit! Putting her down outside the wire. Brace! *(on impact, when the aircraft raises `ride:fly8`)*
 >
 > **Commander** *(smug)*: There. Now we can talk properly.
 
@@ -254,7 +256,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** the apron, from the gate south to the road. Two trucks from the east, then two from the west.
 - **Player:** fights in the open under Tower Two, takes the Guardhouse and the shotgun, stops the trucks. Trucks die to bullets: shoot the driver, or a barrel at the Fuel Farm.
 - **Enemies:** all conscripts, with one frag per squad, held by its leader. `soft.truck1` humvee with 3, once "Send the trucks" has been said: about 8 s in on the first go, at once after a restart. `soft.truck2` truck with 5 after two kills or 24 s from the first truck. `soft.tower` one machine gun on T2 29 s after the first truck. When two of the first eight are left, `soft.truck3` with 3, then `soft.truck4` with 3 including a rocketeer when one of the three remains or after 10 seconds. 15 men and 4 vehicles, plus any left from `lz.rim`. The Guardhouse holds two armour and a health pickup.
-- After both convoys and the rim guards are clear, the tower falls silent. Resupply on the apron while the Commander assesses the fight. The pause lasts 10 to 24 seconds.
+- After both convoys and the rim guards are clear, the tower falls silent. Resupply on the apron for at least ten seconds, until the Council finishes its receipt.
 
 - **Teaches:** cover, the machine-gun lanes, and being flanked, by telling the player it is about to happen. Crews are people. The shotgun, by arriving as the first rush does.
 - **Length:** Allow about three minutes for the fight plus the resupply pause.
@@ -279,7 +281,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** the whole apron. Tanks stop on the road at x 48 and -48, looking north and south along the lanes. A hit on cover at a lane's end should bring cover down.
 - **Player:** has no answer. Bullets spark off the armour. They survive, and move.
 - **Enemies:** `heavy.tank1` from the east, `heavy.tank2` 11 s later from the west. `heavy.truck1` with 4. `heavy.towers` a brute. Threat 4, conscripts.
-- **Next:** The first objective points southeast immediately. Five seconds in the Council mentions the wreck. The beat ends when the player reaches the eastern apron. The knocking and the burial wait for the salvage line, which matters more, and a player already on the way to the wreck goes without them.
+- **Next:** The first objective points southeast immediately. Five seconds in the Council mentions the wreck. The beat ends when the player reaches the eastern apron. The knocking waits for the salvage line. The Commander mentions the burial at the wreck.
 - **Teaches:** that nothing the player owns works on armour. There is no way to win this beat, and the level says so through the hit marker and the Commander, so that **finding the explosive weapon matters**.
 - **Length:** 1:30.
 - **Job:** you cannot do this. The low point of the outside: the Commander stops pretending to be polite, and then the Council, of all people, helps.
@@ -312,7 +314,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Player:** kills both tanks, then the chopper, then Bulwark plugging the gate.
 - **Enemies:** the tanks. `turn.chopper` as soon as one tank is dead, one enemy chopper at most. `turn.truck` with 4 including a medic. `turn.bulwark`, the third tank, reversed into G1 once the other armour is gone. Men `spread` out as the Commander's first scripted answer.
 - **Next:** Bulwark dies in the gate mouth. Its wreck jams the leaves open, and that is the only way in.
-- **Radio:** after a fast run to the wreck the boots and the salvage are still being said as the launcher is taken. The spread order and the Council's receipt are then dropped rather than hold up the first kill, whose lines come as it happens: the chopper first, as it is sent.
+- **Radio:** Taking the launcher ends the wreck dialogue. The first tank kill gives the gunship order priority over the spread order and the Council’s receipt.
 - **Teaches:** **explosives against armour**, stages 2 of 3: direct hits, tracks, tail rotor. Ammo at the wreck and at the gate.
 - **Length:** 3:00.
 - **Job:** payback, the outside's peak. The Commander goes from irritated to rattled, one signed-out vehicle at a time.
@@ -418,7 +420,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 ### The raid, part five: `armoury`
 
 - **Where:** East Corridor, the Armoury.
-- **Player:** takes the autocannon, heals, reads the Commander's box.
+- **Player:** takes the autocannon and heals.
 - **Enemies:** none.
 - Taking the autocannon starts a five-second countdown to the south shutter opening. Point the player at the shutter immediately, even if the Commander is speaking.
 
@@ -467,7 +469,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **First phase.** The Bastion starts with 4,800 hull and 700 shield. Cross its aim during a rotary burst or break sight with the plant housings. Use the pause after a burst to hit the cockpit, or circle behind for a reactor hit.
 - **At 65% hull** three reinforcements enter from the east dish. The suit commits to a marked charge lane. Sidestep near solid cover to make it collide and expose the cockpit. The barrage now walks across the deck.
 - **At 35% hull** the Commander calls strikes close enough to hit his own suit. Lure him into the circles, then dash out. At close range jump as the raised foot comes down.
-- When the suit falls, pending strikes and remaining troops clear. The final radio exchange plays over the view back across the site.
+- At zero hull, the strikes stop and the remaining reinforcements leave. The Commander ejects. The suit explodes while he is airborne. He lands on the roof and cowers. Approach and tap the melee key for an execution in single player, or shoot him. The ending waits for his death and for any execution to release the camera.
 
 > **Commander** *(cracked)*: Right. I've had this sent up from stores. Stay exactly where you are.
 >
@@ -475,10 +477,22 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 >
 > **Council** *(deadpan)*: Contractor. Please conclude. You are approaching your billable hours.
 
+> **Commander** *(rattled)*: That shield was rated for artillery!
+>
+> **Commander** *(cracked)*: Stand still, damn you!
+>
+> **Commander** *(cracked)*: My suit! You tore it in half!
+>
+> **Commander** *(cracked)*: Wait! Please. I'm out. I'm out!
+>
+> **Commander** *(cracked)*: I'll sign it! Where's the form? I'll sign it!
+>
+> **Commander** *(hushed)*: You can have the boots. Just let me go.
+
 ### The ending: `ending`
 
 - **Where:** the roof, then the camera lifts away.
-- **Player:** watches. The Council waits for his last words, with a minimum pause of 2.5 seconds and a nine-second fallback. The Kill House's own Council receipt is not read here: the notice below is the receipt.
+- **Player:** watches. The Council waits 2.5 seconds after the kill or the end of the execution. The Kill House's own Council receipt is not read here: the notice below is the receipt.
 - **Next:** the shots end and the last line has been said. Mission complete, the score screen, and **Endless humans on the Kill House** unlocks.
 - **Length:** 0:50.
 - **Job:** the invoice. A man has been removed from a register. The last line is the reason he is still talking to you in Endless.
@@ -536,9 +550,9 @@ const beat: Beat = {
 };
 ```
 
-A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each, or every time with `repeat`. `until` moves on to the next row. A script's steps run back to back, and only `wait`, `until`, a `say` with `wait`, a `door` with `wait`, `cutscene` and `ride` hold it up. Scripts stop with their beat. The radio does not.
+A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each, or every time with `repeat`. `until` moves on to the next row. A script's steps run back to back, and only `wait`, `until`, a `say` with `wait`, a `door` with `wait`, `cutscene` and `ride` hold it up. Scripts stop with their beat. A beat with `cutRadio` also stops active and queued speech on entry.
 
-**The radio** says one line at a time, in turn. A line holds it for its recording or for its reading time (2.6 words a second, 2 s at least), whichever is longer, then 0.35 s of breath: `airtime.ts`. A line counts as heard once it has started. The mission is not won until the last line has been said, so the complete screen never cuts one off. In a mission the Commander's own box gives way to it: a bark is dropped, or stopped if it is already going, and a page waits off the screen and starts again from its first word once the radio has been quiet for half a second.
+**The radio** says one line at a time, in turn. A line holds it for its recording or for its reading time (2.6 words a second, 2 s at least), whichever is longer, then 0.35 s of breath: `airtime.ts`. A line counts as heard once it has started. The mission is not won until the last line has been said, so the complete screen never cuts one off. The Outpost uses scripted dialogue only. The crash call can continue into the pit. Other beat changes clear the channel, and short combat reactions expire after three seconds.
 
 **Triggers.** Clocks and counts start when the trigger is armed, and a repeating cue is armed afresh each time it fires, so a `signal` it waits on has to be raised again by its own script. `validateMission` says so if it is not.
 

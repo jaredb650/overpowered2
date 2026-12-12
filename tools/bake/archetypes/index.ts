@@ -20,6 +20,7 @@ export const BUILDERS: Record<string, Builder> = {
   husk, trooper, gunner, brute, stalker, rocketeer, sniper, riot, leaper, bomber, burner, warden, juggernaut, titan, skitter, drone, contractor, bailiff, bailiffHeavy, tiamat, civilian, press,
   // The Sump (Form 7743-R), docs/notes/sump-models.md.
   spitter, hound, butcher, bloater, clone_haywire, howler, lurker, turned_bailiff, misprint,
+  outpost_commander: otOfficer,
   // Endless Humans: Overtime custom SDF units.
   ot_officer: otOfficer, ot_item9: otItem9, ot_linked: otLinked, ot_rook: otRook,
   ot_provost_coat: otProvostCoat, ot_provost_tunic: otProvostTunic, ot_mp: otMp,

@@ -415,6 +415,9 @@ export default async function missionLive(page, h) {
         log.push({ boss: await at(), hud: await hud() });
         await h.shot('boss-hp-' + Math.round(threshold * 100));
       }
+      await page.waitForFunction(() => window.__op2.campaign.runner.heardSignal('op:landed'));
+      await h.shot('boss-cower');
+      await kill('commander');
       await until(d => d.beat === 'ending', 12, 'ending');
     },
     /** His last words, the receipt, the film, the screen with the bill on it, and back round to the top. */
@@ -427,14 +430,16 @@ export default async function missionLive(page, h) {
       await h.sleep(5000);
       await h.shot('end-1');
       log.push({ hud: await hud() });
-      await seek(3, 10);
-      await page.waitForFunction(() => window.__op2.campaign.result !== null, null, { timeout: 30000 });
+      // Seeking the camera leaves the radio on its first line. Let the film and the final reply finish together.
+      await page.waitForFunction(() => window.__op2.campaign.result !== null, null, { timeout: 55000 });
       await page.waitForFunction(() => document.querySelector('.scr-complete')?.style.display === '', null, { timeout: 20000 });
       await h.sleep(1600);
       await h.shot('end-2');
       log.push({ result: await page.evaluate(() => window.__op2.campaign.result), screen: await page.evaluate(() => document.querySelector('.scr-complete')?.innerText.replace(/\n\d(?=\n)/g, '')) });
       await page.locator('.scr-complete').getByText('Play again', { exact: true }).click();
-      await until(d => d.beat === 'briefing', 8, 'the top');
+      // Play again honours the same development checkpoint as the first run.
+      const opening = new URL(page.url()).searchParams.get('beat') ?? 'briefing';
+      await until(d => d.state === 'running' && d.beat === opening, 8, 'the top');
       await h.sleep(800);
       log.push({ again: await read(), curtain: await page.evaluate(() => getComputedStyle(document.querySelector('.ms-curtain')).opacity) });
       await h.shot('end-3');

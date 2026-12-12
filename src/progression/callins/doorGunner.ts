@@ -36,7 +36,7 @@ const PATH_AHEAD = 1.5;
 const FOREVER = 1e6;
 /** Metres ahead of the aircraft the come-about's second mark is put, so the new flight leaves along the old one's heading. */
 const ABOUT_AHEAD = 15;
-/** Sync the launch warning and impact to the pilot recording. */
+/** Seconds into the pass. The pilot reacts to the launch and impact separately. */
 const MISSION_LOCK = 2.4;
 const HIT_PASS = MISSION_LOCK + 2.35;
 /** How fast the roll follows the flight on a mission's circle, so the come-about does not snap the horizon. */

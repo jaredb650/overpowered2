@@ -406,6 +406,12 @@ export default async function play(page, h) {
         await new Promise(r => setTimeout(r, 50));
       }
     });
+    await page.waitForFunction(() => window.__op2.campaign.runner.heardSignal('op:landed') || window.__op2.campaign.runner.beat?.id === 'ending');
+    await page.evaluate(() => {
+      const { ctx, campaign } = window.__op2;
+      const e = ctx.enemies.alive.find(e => campaign.host.tagOf.get(e.uid) === 'commander');
+      if (e) ctx.enemies.applyDamage(e, { amount: 100, type: 'true', point: e.center.clone(), dir: ctx.player.forward.clone(), force: 0, source: 'smg' });
+    });
     await beatIs('ending', 12);
   };
 

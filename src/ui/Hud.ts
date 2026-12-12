@@ -220,7 +220,7 @@ export class Hud implements HudSystem {
     this.minimap = new Minimap(ctx, this.worldLayer);
     this.compass = new Compass(ctx, this.worldLayer);
     this.scoreboard = new Scoreboard(this.report);
-    this.commander = ACTIVE.def.ai === 'outpost' && !ACTIVE.def.noCommander ? new CommanderHud(ctx, this.settings) : null;
+    this.commander = ACTIVE.def.ai === 'outpost' && !ACTIVE.def.noCommander && MISSION_ID !== 'outpost' ? new CommanderHud(ctx, this.settings) : null;
     this.defense = ACTIVE.def.economy ? new DefenseHud(ctx) : null;
     this.shop = SHOP_ON ? new ShopHud(ctx) : null;
     // A mission has an ending of its own to get through after he falls.
@@ -414,7 +414,8 @@ export class Hud implements HudSystem {
     events.on('comms:line', e => {
       const isAlly = e.kind === 'ally' || e.ally === true;
       // A once-ever gag this profile has heard is not shown or played again, whoever picked it (a co-op host who never heard it).
-      const fresh = (isAlly || presentable(e.row)) && this.voices.canSpeak(e);
+      // The Outpost's scripted channel owns both the captions and the audio. Keep hazard warnings below.
+      const fresh = MISSION_ID !== 'outpost' && (isAlly || presentable(e.row)) && this.voices.canSpeak(e);
       const chatter = isAlly ? 0 : this.settings.chatter;
       let shown = false;
       if (fresh && chatter !== CHATTER_OFF) {

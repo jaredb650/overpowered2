@@ -19,6 +19,7 @@ export type CommanderOfficerPose =
   | 'walk'
   | 'climb'
   | 'seated'
+  | 'eject'
   | 'panic'
   | 'dead';
 
@@ -28,6 +29,7 @@ export interface CommanderOfficerAnimState {
   walkSpeed?: number;
   /** Normalized progress 0..1 for 'climb' (0 = standing at boarding step, 1 = seated inside cockpit). */
   climbProgress?: number;
+  flightProgress?: number;
   /** Head look yaw/pitch in radians (clamped sensibly). Positive yaw turns to his left (+X), positive pitch looks up. */
   lookYaw?: number;
   lookPitch?: number;
@@ -795,6 +797,27 @@ export class CommanderOfficerModel {
         a[LED] = 0.8 + 0.2 * Math.sin(t * 3.1);
         rate = 12;
         flapRate = 12;
+        break;
+      }
+      case 'eject': {
+        // Release the sticks, fling the arms wide, then fold over the knees before contact.
+        seatedPose(a);
+        this.inSeat = false;
+        const u = state.flightProgress ?? 0;
+        const tuck = smoothstep(0.42, 0.95, u);
+        a[SPINE_RX] = lerp(-0.32, 0.59, tuck);
+        a[HEAD_RX] = lerp(-0.2, 0.45, tuck);
+        a[SPINE_RZ] = 0.17 * Math.sin(Math.PI * u);
+        for (const arm of [ARM_L, ARM_R]) {
+          const side = arm === ARM_L ? 1 : -1;
+          a[arm] = lerp(-0.4, -1.45, tuck);
+          a[arm + 2] = side * lerp(1.38, 0.3, tuck);
+          a[arm + 3] = lerp(-0.4, -1.98, tuck);
+        }
+        a[LEG_L] = lerp(-0.54, -1.65, tuck);
+        a[LEG_R] = lerp(-1.1, -1.65, tuck);
+        a[LEG_L + 2] = a[LEG_R + 2] = lerp(0.85, 2.15, tuck);
+        rate = 22;
         break;
       }
       case 'panic': {

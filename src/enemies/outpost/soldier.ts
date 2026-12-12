@@ -172,6 +172,8 @@ export class Soldier {
   readonly throwAt = new THREE.Vector3();
 
   fate: Fate = 'none';
+  /** A mission target already finished fighting. Fatal hits skip the ordinary wounded recovery. */
+  noLastStand = false;
   /** Hands up and out of the fight, until he is shot or walks away. */
   surrendered = false;
   surrenderedAt = 0;
@@ -316,7 +318,7 @@ export class Soldier {
     this.throwKind = null;
     this.throwCalled = false;
     this.fate = 'none';
-    this.surrendered = this.released = false;
+    this.noLastStand = this.surrendered = this.released = false;
     this.surrenderedAt = 0;
     this.collared = this.cuffed = false;
     this.executing = null;

@@ -2089,3 +2089,12 @@ seamless loops stop on move end, death, `game:state` to `menu` or `gameover`, an
 | `parkour_drop_dive` | Sample (`drop_dive.mp3`) | `player` / 0.150 | Heavy cloth snap and air rush tipping into an air-assassination dive (replaces `slam_start` + `gear_rustle`) |
 | `parkour_drop_blade` | Sample (`drop_blade.mp3`, 3D) | `gore` / 0.42 | Violent downward blade plunge air-assassination finisher (replaces `sword_hit2` + `wet_squelch` + `land_hard` + `hand_plant`) |
 | `parkour_drop_slam` | Sample (`drop_slam.mp3`, 3D) | `blastSmall` / 0.46 | Heavy grab-and-slam air-assassination finisher (replaces `slam_impact` + `land_hard` + `hand_plant`) |
+
+### The Outpost’s Bastion exosuit
+
+The suit uses positional audio on the roof and in the War Room. Each foot plant has a short double contact
+and a valve release (`bastion_step`). The canopy and shield lock with `bastion_latch`. The rising motor in
+`bastion_drive` warns of a charge or stomp. On contact, `bastion_crash` layers a heavy foot plant with
+recorded metal deformation and machine impacts. The rotary uses the spatial spin recordings and one
+`bastion_rotary` per muzzle flash, pitched down from the dry Trommel round. The canopy releases before
+`bastion_eject` and the vehicle blast follows once the pilot is clear.

@@ -261,12 +261,53 @@ describe('the Outpost', () => {
     expect(behind).toMatchObject({ light: true });
   });
 
-  it('never has him talking in two boxes at once', () => {
+  it('uses scripted radio only and discards even a fresh exchange when the player crosses the gap', () => {
     for (const beat of OUTPOST.beats) {
-      const steps = beat.start ?? [];
-      const box = steps.findIndex(s => s.do === 'adapt');
-      for (const step of steps.slice(0, Math.max(box, 0))) if (step.do === 'say') expect(step.wait, `${beat.id} ${step.line}`).toBe(true);
+      expect([...(beat.start ?? []), ...(beat.cues ?? []).flatMap(c => c.run)].some(s => s.do === 'adapt')).toBe(false);
     }
+    const host = new FakeHost();
+    host.autoSpeak = false;
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('gallery');
+    const reach = (name: string) => {
+      const { min, max } = OUTPOST.zones[name]!;
+      host.feet = { x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: (min[2] + max[2]) / 2 };
+      run.update(FRAME);
+    };
+    reach('galleryNear');
+    const old = host.speaking!;
+    expect(run.describe().waiting).toContain('mission.council.gal.walls');
+    reach('galleryFar');
+    old();
+    expect(run.describe().radio).toBe('mission.cmd.gal.what');
+    expect(host.said).not.toContain('mission.council.gal.walls');
+  });
+
+  it('waits for the pilot, drops late reactions and never pleads after the finisher begins', () => {
+    const host = new FakeHost();
+    host.autoSpeak = false;
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('rooftop');
+    run.signal('op:shield');
+    run.update(FRAME);
+    run.update(4);
+    host.speaking!();
+    expect(host.said).not.toContain('mission.cmd.boss.shield');
+    for (const sig of ['op:eject', 'op:exploded', 'op:landed']) {
+      run.signal(sig);
+      run.update(FRAME);
+    }
+    expect(run.describe().radio).toBe('mission.cmd.boss.broken');
+    host.speaking!();
+    expect(run.describe().radio).toBe('mission.cmd.boss.wait');
+    run.signal('op:finishing');
+    run.hush();
+    for (let t = 0; t < 23; t++) run.update(1);
+    expect(run.beat?.id).toBe('rooftop');
+    expect(run.describe().radio).toBeNull();
+    run.signal('op:bossDead');
+    run.update(FRAME);
+    expect(run.beat?.id).toBe('ending');
   });
 
   it('shows the player where the armour is, because nothing on the minimap does', () => {
@@ -451,12 +492,16 @@ describe('the Outpost', () => {
       const { host, run, tick } = ride();
       while (killOne(run) || !INTRO.every(tag => books(run)[tag])) tick(1);
       tick(1);
-      for (const signal of ['ride:fly7', 'ride:lock', 'ride:launch', 'ride:launch', 'ride:fly8']) {
+      for (const signal of ['ride:fly7', 'ride:lock', 'ride:launch', 'ride:launch']) {
         run.signal(signal);
         tick(0.5);
       }
-      const said = host.said.filter(id => ['mission.radio.in.lock', 'mission.radio.in.missile', 'mission.cmd.in.talk'].includes(id));
-      expect(said).toEqual(['mission.radio.in.lock', 'mission.radio.in.missile', 'mission.cmd.in.talk']);
+      tick(5);
+      expect(host.said).not.toContain('mission.radio.in.hit');
+      run.signal('ride:fly8');
+      tick(FRAME);
+      const said = host.said.filter(id => ['mission.radio.in.lock', 'mission.radio.in.missile', 'mission.radio.in.hit', 'mission.cmd.in.talk'].includes(id));
+      expect(said).toEqual(['mission.radio.in.lock', 'mission.radio.in.missile', 'mission.radio.in.hit', 'mission.cmd.in.talk']);
       const cue = (line: string) => OUTPOST.beats[1]!.cues!.find(c => c.run.some(s => s.do === 'say' && s.line === line))!;
       expect(cue('mission.radio.in.lock').run[0]).toMatchObject({ now: true });
       expect(cue('mission.radio.in.missile').run[0]).toMatchObject({ now: true });
