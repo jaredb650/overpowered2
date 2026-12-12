@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { lookup } from '../../audio/catalog';
+import { OUTPOST } from '../../campaign/missions/outpost';
+import type { AiWorld } from '../../enemies/aiWorld';
+import { VehicleSystem } from '../../enemies/vehicles';
 import type { Action, Ctx, RayHit } from '../../core/contracts';
 import type { HijackClaim, HijackableVehicle, VehicleRadarTarget } from '../../core/gameplay';
 import { ModelMaterials } from '../../progression/modelkit';
@@ -625,6 +628,36 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
     expect(['armL', 'armR', 'legL', 'legR']).toContain(tier2Call?.region);
 
     jackal.dispose();
+  });
+
+  it.each(['truck', 'tank', 'chopper'] as const)('keeps the Outpost %s hostile on interact, hold, and grapple', kind => {
+    const h = makeDriveHarness();
+    const fleet = new VehicleSystem({ ctx: h.ctx, enemies: h.ctx.enemies } as AiWorld);
+    Object.assign(h.ctx.enemies, { vehicles: fleet });
+    const hull = {
+      uid: 7, alive: true, retired: false, tag: 'test', def: { kind, name: kind, health: 100 }, health: 100,
+      position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), remove: vi.fn(),
+      nearest: (_p: THREE.Vector3, out: { distance: number }) => { out.distance = 1; },
+    };
+    fleet.live.push(hull as unknown as typeof fleet.live[number]);
+    expect(fleet.findHijackable(h.ctx.player.position, 6)?.id).toBe(7);
+    const unitGone = vi.fn();
+    Object.assign(h.ctx, { campaign: { runner: { mission: OUTPOST }, unitGone } });
+    const mgr = new DriveableManager(h.ctx, h.materials, h.seats, vi.fn());
+    h.justPressed.add('interact');
+    h.held.add('interact');
+    for (let i = 0; i < 60; i++) mgr.update(1 / 60, true);
+    h.ctx.events.emit('vehicle:grapple_hijack', { vehicleId: 7 });
+    expect(fleet.hijack(7)).toBeNull();
+    expect(mgr.completeHijack(kind, hull.position, 0, new THREE.Vector3(), 1, true)).toBeNull();
+    expect(h.follow).not.toHaveBeenCalled();
+    expect(h.hold).not.toHaveBeenCalled();
+    expect(h.award).not.toHaveBeenCalled();
+    expect(mgr.vehicles).toHaveLength(0);
+    expect(fleet.live).toEqual([hull]);
+    expect(hull.remove).not.toHaveBeenCalled();
+    expect(unitGone).not.toHaveBeenCalled();
+    mgr.clear();
   });
 
   it('Badlands 13-vehicle Motor Pool stages all 13 distinct vehicles with clean clearance and hijack works', () => {

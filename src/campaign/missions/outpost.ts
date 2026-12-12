@@ -688,6 +688,8 @@ export const OUTPOST: Mission = {
   id: 'outpost',
   title: 'The Outpost',
   unlocks: true,
+  // The armour encounters require a fight, and Bulwark's wreck opens the gate.
+  allowVehicleHijack: false,
   loadout: KIT.issued,
   zones: ZONES,
   marks: MARKS,

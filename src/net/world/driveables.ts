@@ -18,7 +18,7 @@ import { ModelMaterials } from '../../progression/modelkit';
 import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
 import { buildVehicleModel, type VehicleModelRig } from '../../vehicles/drive/models';
 import { setRiderAccent } from '../../vehicles/drive/riders';
-import type { DriveVehicleId } from '../../vehicles/drive/types';
+import { canHijackVehicles, type DriveVehicleId } from '../../vehicles/drive/types';
 import type { DriveableVehicle } from '../../vehicles/drive/vehicle';
 import { carry, type Carrier } from '../../weapons/hold';
 import type { WireClasses } from '../pressure';
@@ -217,12 +217,13 @@ export class Driveables implements WorldModule {
 
   /** Guest: nearest hijackable host enemy ground vehicle within `reach`. */
   findGuestHijackable(pos: THREE.Vector3, reach: number): HijackableVehicle | null {
+    if (!canHijackVehicles(this.w.ctx)) return null;
     return this.enemyVehicles.findHijackable(pos, reach);
   }
 
   /** Guest: asks the host to hijack enemy vehicle `vid`. */
   requestVehicleHijack(vid: number, viaGrapple: boolean): void {
-    if (this.w.hosting || !this.w.ready || !Number.isInteger(vid) || vid <= 0) return;
+    if (!canHijackVehicles(this.w.ctx) || this.w.hosting || !this.w.ready || !Number.isInteger(vid) || vid <= 0) return;
     this.w.send({ t: 'vhijack', vid, ...(viaGrapple ? { g: 1 as const } : {}) });
   }
 
@@ -1113,7 +1114,7 @@ export class Driveables implements WorldModule {
 
   /** Host: honors a guest's request to hijack a live enemy vehicle (`humvee`, `truck`, `tank`, etc.). */
   private onHijackRequest(value: Extract<DriveablesEvent, { t: 'vhijack' }>, from: string, now: number): void {
-    if (!this.w.hosting || !Number.isInteger(value.vid) || value.vid <= 0) return;
+    if (!canHijackVehicles(this.w.ctx) || !this.w.hosting || !Number.isInteger(value.vid) || value.vid <= 0) return;
     if (!this.rate(from).hijack.take(now, HIJACK_PER_SECOND)) return;
     const target = this.enemyVehicles.find(value.vid);
     if (!target || !target.alive) return;
@@ -1133,7 +1134,7 @@ export class Driveables implements WorldModule {
 
   /** Guest: spawns and boards the hijacked enemy vehicle granted by the host. */
   private onHijackGrant(value: Extract<DriveablesEvent, { t: 'vhijackok' }>): void {
-    if (this.w.hosting) return;
+    if (!canHijackVehicles(this.w.ctx) || this.w.hosting) return;
     if (!validVec(value.p) || !validVec(value.v) || !Number.isFinite(value.y) || !Number.isFinite(value.hp)) return;
     if (!VALID_HIJACK_KINDS.has(value.kind)) return;
     const mgr = driveablesOf(this.w);

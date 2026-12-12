@@ -10,6 +10,7 @@ import { Anim } from './viewmodels/def';
 import { HARPOON, Harpoon } from './harpoon';
 import { WEAPONS } from './data';
 import { lookup } from '../audio/catalog';
+import { OUTPOST } from '../campaign/missions/outpost';
 import { makeRange } from './testkit';
 
 function makeKit(): Kit {
@@ -360,6 +361,31 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
   const origin = new THREE.Vector3(0, 1.7, 0);
   const muzzle = new THREE.Vector3(0.2, 1.55, -0.4);
   const forward = new THREE.Vector3(0, 0, -1);
+
+  it('keeps the grapple pull in The Outpost without advertising or triggering a takeover', () => {
+    const h = makeHarness([], -8);
+    const emit = vi.fn(), floatText = vi.fn();
+    Object.assign(h.ctx, {
+      campaign: { runner: { mission: OUTPOST } }, hud: { floatText }, events: { emit }, input: { pressed: () => true },
+    });
+    const point = new THREE.Vector3(0, 1.7, -8);
+    Object.assign(h.ctx.enemies, { vehicles: {
+      resolveGrapple: () => ({ vehicleId: 7, point, normal: forward, localOffset: new THREE.Vector3() }),
+      grappleAnchor: (_id: number, _local: THREE.Vector3, out: THREE.Vector3) => { out.copy(point); return true; },
+    } });
+    const harpoon = new Harpoon(h.ctx);
+    harpoon.fire(origin, forward, muzzle);
+    harpoon.update(0.1, true, false, muzzle, h.playerEye, forward);
+    expect(harpoon.state).toBe('anchored_vehicle');
+    expect(floatText).toHaveBeenCalledWith(point, 'GRAPPLED', expect.any(String));
+    for (const z of [0, -4, -7]) {
+      h.playerEye.z = z;
+      harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
+    }
+    expect(h.pushSpy).toHaveBeenCalled();
+    expect(harpoon.state).toBe('ready');
+    expect(emit).not.toHaveBeenCalledWith('vehicle:grapple_hijack', expect.anything());
+  });
 
   it('enforces one active harpoon at a time and tracks flight with gravity and 3D rope visuals', () => {
     const h = makeHarness([], -80);

@@ -28,7 +28,7 @@ import {
   PROVING_QUAD_YAW,
 } from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
-import { HIJACK_MAP, type DriveVehicleId } from './types';
+import { canHijackVehicles, HIJACK_MAP, type DriveVehicleId } from './types';
 import { DriveableVehicle } from './vehicle';
 import { mountOfVehicle } from '../../enemies/aiWorld';
 
@@ -443,7 +443,7 @@ export class DriveableManager {
 
   /** Executes an enemy vehicle hijack: retires enemy vehicle safely, spawns matching player vehicle, and boards! */
   performHijack(enemyVehicleId: number, viaGrapple: boolean): DriveableVehicle | null {
-    if (!this.ctx.player.alive || this.seats.occupied) return null;
+    if (!canHijackVehicles(this.ctx) || !this.ctx.player.alive || this.seats.occupied) return null;
     // Co-op guest: ask the host to retire its live enemy vehicle and grant us the hijacked chassis.
     if (this.ctx.coop && !this.ctx.coop.hosting) {
       const world = this.ctx.coop.world as unknown as { requestVehicleHijack?(id: number, viaGrapple: boolean): void } | undefined;
@@ -467,7 +467,7 @@ export class DriveableManager {
     healthFraction: number,
     viaGrapple: boolean,
   ): DriveableVehicle | null {
-    if (!this.ctx.player.alive || this.seats.occupied) return null;
+    if (!canHijackVehicles(this.ctx) || !this.ctx.player.alive || this.seats.occupied) return null;
     const driveId = HIJACK_MAP[kind];
     const vehicle = this.spawn(driveId, position, yaw, {
       velocity,
