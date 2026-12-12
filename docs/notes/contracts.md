@@ -530,3 +530,14 @@ Procurement marks that gun Issued and sells the other two at their usual price a
 ACOG and suppressor. Campaign startup adapts both the opening kit and every checkpoint before mission validation, retaining
 scripted pickups and Foreclosure's guaranteed same-key replacement rule. Each co-op lobby member chooses independently;
 the roster and tab handoff carry their gun. Outpost Defense keeps its own pre-wave selection.
+
+### Custom campaign loadout
+
+Every singleplayer campaign mission offers **Custom loadout** alongside its usual starting gear. Choose one to three
+distinct weapons in draw order and fit any compatible attachments for free, even on a first playthrough. Weapons on
+the same number key cycle with repeated presses. The first pick starts in hand. Mission grenades, chips and later
+pickups still apply, including on checkpoint restarts.
+
+The editor remembers the last kit in `op2_campaign_loadout`. Deploy sends a snapshot in `?starter=custom:gun,mod:gun,mod`
+so the run works with storage blocked. Crossfire and The Sump carry it between chapters. Starting a new mission with
+standard gear clears that snapshot and leaves the saved custom kit available for next time.

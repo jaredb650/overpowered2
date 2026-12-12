@@ -6,11 +6,16 @@
  * A new member is one row in WEAPONS with the family's `slot` and a `base`, its id in WEAPON_ORDER after its siblings, and
  * a viewmodel. Nothing in this file changes.
  */
+import { CUSTOM_STARTER } from '../contracts/select';
 import type { WeaponId } from '../core/gameplay';
 import { SLOT8_OLD, WEAPONS, WEAPON_ORDER } from './data';
 
+const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+// Every selection in the campaign editor must be reachable, even on a shared number key.
+const custom = CUSTOM_STARTER !== null;
+
 /** `?families=0` leaves every number key with its first weapon only, as before families existed. */
-export const FAMILIES_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('families') !== '0';
+export const FAMILIES_ON = custom || query?.get('families') !== '0';
 
 /** Number keys in the order the wheel walks them: the order their first weapon appears in WEAPON_ORDER. */
 export const SLOT_ORDER: readonly number[] = WEAPON_ORDER.reduce<number[]>((out, id) => {
@@ -20,10 +25,10 @@ export const SLOT_ORDER: readonly number[] = WEAPON_ORDER.reduce<number[]>((out,
 }, []);
 
 /**
- * The Shiv, Prybar, Spade and Cosh stay off keys, loadouts, pickups and the lab unless `?melee=four` is set.
+ * The Shiv, Prybar, Spade and Cosh stay off keys, loadouts, pickups and the lab outside custom kits unless `?melee=four` is set.
  * The Claymore (`greatsword`) is always in play on key 5 beside the katana.
  */
-export const MELEE_FOUR_ON = typeof location !== 'undefined' && new URLSearchParams(location.search).get('melee') === 'four';
+export const MELEE_FOUR_ON = custom || query?.get('melee') === 'four';
 const MELEE_FOUR: ReadonlySet<WeaponId> = new Set(['knife', 'crowbar', 'shovel', 'baton']);
 
 /** A weapon the game can hand out: on a number key. False for the melee four while they are off. */
@@ -37,7 +42,7 @@ for (const slot of SLOT_ORDER) {
   BY_SLOT.set(slot, FAMILIES_ON ? all : all.slice(0, 1));
 }
 // `?slot8=old`: key 8 is the Buzzsaw alone, as it was, even where the lab's arsenal hands out every gun.
-if (SLOT8_OLD) BY_SLOT.set(WEAPONS.buzzsaw.slot, ['buzzsaw']);
+if (SLOT8_OLD && !custom) BY_SLOT.set(WEAPONS.buzzsaw.slot, ['buzzsaw']);
 const NONE: readonly WeaponId[] = [];
 
 /** Every weapon on a number key, base first. */

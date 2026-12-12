@@ -14,8 +14,9 @@
  *   ?rules=0                        The Crucible plays its standard rules, whatever the player has set (contracts/crucible.ts)
  *   ?time=day · ?time=night         The Office's lighting override for this page (contracts/officeTime.ts)
  *   ?pvp=1 · ?server=wss://… · ?pvp_quickhost=1   ARBITRATION (PVP): the server browser, a server to join, a match to host (src/pvp/urls.ts)
+ *   ?starter=custom:gun,mod:gun,mod   A singleplayer campaign loadout. Only chained chapters inherit it.
  *
- * Every flag but ?map, ?time and ?autostart rides along when the menu moves to another contract.
+ * Map, time, autostart and match-specific options are cleared on a new deployment.
  */
 import type { MapId } from '../world/map/maps';
 import { CONTRACTS, DEFAULT_CONTRACT, type ContractDef, type ContractId } from './data';
@@ -62,6 +63,11 @@ const query = new URLSearchParams(search);
 /** Fixed for the life of the page. */
 export const ACTIVE: ActiveContract = pickContract(query.get('contract'), query.get('map'));
 
+export const CUSTOM_STARTER_PREFIX = 'custom:';
+const starter = query.get('starter');
+export const CUSTOM_STARTER = ACTIVE.def.mission && !ACTIVE.def.training && starter?.startsWith(CUSTOM_STARTER_PREFIX)
+  ? starter : null;
+
 /**
  * What the URL asks of ARBITRATION (PVP), if anything: `?pvp=1` (the server browser), `?server=wss://...` (join), or
  * `?pvp_quickhost=1` (host on this page's map). `?map=` picks the map exactly as it does for a contract, and the contract
@@ -84,7 +90,10 @@ export function contractSearch(id: ContractId, from: string, map?: MapId): strin
   // A PVP page's own keys (src/pvp/urls.ts) name a server or a hosted match, not a contract: none of them comes along.
   for (const key of PVP_URL_KEYS) next.delete(key);
   next.set('contract', id);
-  if (map && map !== CONTRACTS.find(c => c.id === id)?.map) next.set('map', map);
+  const target = CONTRACTS.find(c => c.id === id);
+  // Only chained campaign chapters inherit a custom kit. A new deployment picks its own.
+  if (!target?.hidden && next.get('starter')?.startsWith(CUSTOM_STARTER_PREFIX)) next.delete('starter');
+  if (map && map !== target?.map) next.set('map', map);
   next.set('deploy', '1');
   return `?${next.toString()}`;
 }

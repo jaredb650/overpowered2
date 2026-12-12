@@ -28,7 +28,7 @@
 }
 
 /* Step 2: free starter mod configuration (missions beaten 2+ times) */
-.scr-menu .mm-list:has(.starter-mod-btn) {
+.scr-menu .mm-list:has(> .starter-mod-btn) {
   left: 3.4rem;
   width: 56rem;
   display: grid;
@@ -36,7 +36,7 @@
   gap: .38rem .65rem;
   align-items: stretch;
 }
-.mm-list:has(.starter-mod-btn) > .mi {
+.mm-list:has(> .starter-mod-btn) > .mi {
   grid-column: 1 / -1;
   justify-self: start;
   font-size: 3.2rem;
@@ -44,7 +44,7 @@
   padding: .1rem 1.8rem .1rem 1rem;
   margin-top: .25rem;
 }
-.mm-list:has(.starter-mod-btn) > .mi.mi-small {
+.mm-list:has(> .starter-mod-btn) > .mi.mi-small {
   font-size: 1.9rem;
   margin-top: 0;
 }
@@ -194,3 +194,68 @@
 .starter-lobby-pill.conflict { opacity: .72; }
 .starter-lobby-pill:hover, .starter-lobby-pill:focus-visible { outline: 1px solid #e5eaf0; outline-offset: 1px; }
 .starter-pill-slot { font-size: .64rem; color: var(--amber, #ffb400); opacity: .85; }
+
+/* Campaign custom loadout. Both panels stay in view while changing weapons. */
+.scr-menu:has(.cl) :is(.wm, .mm-sub) { display: none; }
+.scr-menu .mm-list:has(> .cl) { left: 3.4rem; right: 3.4rem; top: 7rem; bottom: 2.5rem; }
+.cl {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  gap: 1.4rem;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.cl-arsenal, .cl-kit {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  padding: 1rem 1.2rem;
+  border-top: .2rem solid var(--amber);
+  background: rgba(7, 10, 14, .94);
+}
+.cl-heading, .cl-actions { display: flex; align-items: center; justify-content: space-between; }
+.cl-title { font: 2.45rem/1.15 var(--display); text-transform: uppercase; }
+.cl-count { font: 2rem/1 var(--display); color: var(--amber); }
+.cl-free { color: var(--friend); font-size: .98rem; letter-spacing: .05em; }
+.cl-hint { color: var(--steel); font-size: 1.05rem; }
+.cl-grid, .cl-editor, .cl-slots { display: grid; gap: .45rem; }
+.cl-grid, .cl-editor { min-height: 0; flex: 1; overflow-y: auto; padding: .2rem; }
+.cl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(3.2rem, 1fr); gap: .35rem; }
+.cl-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cl-weapon, .cl-slot {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  background: #101a23;
+  border: 1px solid #344350;
+  padding: .3rem .55rem;
+  color: var(--steel);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cl-icon { width: 4rem; flex-shrink: 0; }
+.cl-icon .ico { width: 100%; }
+.cl-copy { display: flex; flex-direction: column; gap: .25rem; }
+.cl-name { font: 1.25rem/1.1 var(--display); color: var(--ink); }
+.cl-key { font-size: .8rem; letter-spacing: .08em; }
+.cl-slot { padding: .75rem 1rem; }
+.cl-index { font: 1.8rem/1 var(--display); }
+.cl-slot.empty { cursor: inherit; border-style: dashed; color: var(--dim); background: transparent; }
+.cl-weapon.selected, .cl-slot.editing { border-color: #d9a34d; color: #f4c56b; background: #332817; }
+.cl .editing { box-shadow: inset .24rem 0 var(--amber); }
+.cl :is(.cl-weapon, .cl-slot):is(.focus, :focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
+.cl-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.cl-editor .starter-mod-head { position: sticky; top: 0; background: #0a1016; z-index: 1; }
+.cl-editor .starter-mod-btn { padding: .58rem .65rem; scroll-margin-top: 9rem; }
+.cl-editor .starter-mod-state { display: none; }
+.cl-editor .starter-mod-name { font-size: 1.05rem; }
+.cl-editor .starter-mod-btn.conflict .starter-mod-mark { color: #d98a4d; }
+.cl-editor .starter-mod-note { min-height: 2.4rem; font-size: .9rem; }
+.cl-empty { grid-column: 1 / -1; margin-top: 10rem; color: var(--steel); text-align: center; font-size: 1.25rem; }
+.scr-menu .cl-actions .mi { font-size: 2rem; padding: .3rem .9rem; }
+.scr-menu .cl-actions .mi:last-child:not(:first-child) { font-size: 2.7rem; background: var(--amber); color: #000; text-shadow: none; }
+.scr-menu .cl-actions .mi.focus:last-child { background: var(--hot); }

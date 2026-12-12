@@ -20,6 +20,7 @@ import { ACTIVE, contractSearch, playsOn } from '../../contracts/select';
 import { isShut, missionModsUnlocked, missionWins } from '../../contracts/unlocks';
 import { isFirstLaunch, markPlayed } from '../../contracts/firstLaunch';
 import { hasStarter, saveStarter, selectedStarter, starterModsAvailable, startersFor, type StarterGun } from '../../contracts/starter';
+import { customLoadout } from './customLoadout';
 import { starterCards, starterModConfig, updateStarterCard } from './starter';
 import { WEAPONS } from '../../weapons/data';
 import type { Ctx } from '../../core/contracts';
@@ -392,7 +393,7 @@ export class MainMenu implements Screen {
     if (high > 0) this.notice.append(div('nt-high', span('nt-high-k', 'High score'), span('nt-high-v', high.toLocaleString('en-US'))));
     if (isCrucible(contract) && storedRulesCustom()) this.notice.append(div('nt-rules', 'Custom rules are on. Runs on them are unranked and set no record.'));
     if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Complete The Outpost, the first Campaign mission, to unlock this.'));
-    else if (this.shown) this.notice.append(div('nt-move', hasStarter(contract.id)
+    else if (this.shown) this.notice.append(div('nt-move', hasStarter(contract.id) || CAMPAIGN.includes(contract)
       ? 'Select to choose your starting gear.' : 'Select to start playing.'));
   }
 
@@ -400,21 +401,43 @@ export class MainMenu implements Screen {
   private play(m: Mode): void {
     const { contract, map } = m;
     if (isShut(contract)) this.ctx.audio.play?.('ui_error');
-    else if (hasStarter(contract.id)) {
+    else if (hasStarter(contract.id) || CAMPAIGN.includes(contract)) {
+      const path = this.level.map ? this.level.crumb : `${this.level.crumb} / ${contract.name}`;
+      const level = this.makeLevel(`${path} / ${hasStarter(contract.id) ? 'Starter gun' : 'Starting gear'}`, this.level, []);
+      const launch = (starter?: string) => {
+        const params = new URLSearchParams(contractSearch(contract.id, location.search, map));
+        if (starter) params.set('starter', starter);
+        location.search = params.toString();
+      };
+      if (contract.mission) {
+        const custom = menuButton('Custom loadout', () => {
+          const at = level.items.indexOf(custom);
+          this.crumb.textContent = `${contract.name} / Custom loadout`;
+          this.brief.style.display = 'none';
+          this.list.replaceChildren(customLoadout(this.nav!, launch, () => {
+            this.paintLevel(at);
+            this.show(m);
+          }));
+        });
+        level.items.push(custom);
+      }
+      if (!hasStarter(contract.id)) {
+        level.items.unshift(menuButton('Deploy with mission gear', () => launch()));
+        level.items.push(this.backButton(level));
+        this.enter(level);
+        this.show(m);
+        return;
+      }
       const guns = startersFor(contract.id);
       let gun = selectedStarter(contract.id);
       const deploy = () => {
         saveStarter(gun, contract.id);
-        const params = new URLSearchParams(contractSearch(contract.id, location.search, map));
-        params.set('starter', gun);
-        location.search = params.toString();
+        launch(gun);
       };
       const freeMods = Boolean(contract.mission && missionModsUnlocked(contract.id));
       const wins = freeMods ? missionWins(contract.id) : 0;
       const canMod = (g: StarterGun) => Boolean(contract.mission && starterModsAvailable(contract.id, g, freeMods));
       const anyMod = guns.some(canMod);
-      const path = this.level.map ? this.level.crumb : `${this.level.crumb} / ${contract.name}`;
-      const level = this.makeLevel(`${path} / Starter gun`, this.level, []);
       if (anyMod) {
         level.header = div(
           'starter-unlock-note',
@@ -455,11 +478,12 @@ export class MainMenu implements Screen {
               }
               openMods(target);
             });
-        level.items.push(...cards, modBtn, menuButton('Deploy', deploy), this.backButton(level));
+        level.items.unshift(...cards, modBtn);
       } else {
         const cards = starterCards(gun, picked => { gun = picked; saveStarter(gun, contract.id); }, { guns });
-        level.items.push(...cards, menuButton('Deploy', deploy), this.backButton(level));
+        level.items.unshift(...cards);
       }
+      level.items.push(menuButton('Deploy', deploy), this.backButton(level));
       this.enter(level);
       this.paint(m);
     }

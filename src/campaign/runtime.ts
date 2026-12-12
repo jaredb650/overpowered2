@@ -5,8 +5,7 @@
 import type { Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { ACTIVE } from '../contracts/select';
-import { missionModsUnlocked, recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
-import { selectedStarter, selectedStarterMods, starterModsAvailable } from '../contracts/starter';
+import { recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
 import { importRetry } from '../core/chunkRetry';
 import { isGuest } from '../core/coop';
 import { setMissionCorpseCap } from '../ui/settings';
@@ -15,7 +14,7 @@ import { GameHost } from './host';
 import { CampaignHud } from './hud';
 import { MissionRunner } from './runner';
 import { START_BEAT } from './select';
-import { missionWithStarter } from './starter';
+import { missionForDeployment } from './starter';
 import type { Mission, MissionHost } from './types';
 import { validateMission } from './validate';
 
@@ -146,11 +145,8 @@ export class Campaign implements CampaignSystem {
   private readonly resetViaClear: boolean;
   result: MissionResult | null = null;
 
-  constructor(private readonly ctx: Ctx, id: string, source: Mission, makeDirector: DirectorFactory | null) {
-    const starterContract = id === 'outpost' ? 'campaign' : id === 'foreclosure' ? 'foreclosure' : id === 'bank_run' ? 'bank_run' : id === 'desert_raid' ? 'desert_raid' : id === 'deprecation' ? 'deprecation' : id === 'sump_rim' ? 'sump' : null;
-    const starterGun = starterContract ? selectedStarter(starterContract) : null;
-    const starterMods = starterContract && starterGun && starterModsAvailable(starterContract, starterGun, missionModsUnlocked(starterContract)) ? selectedStarterMods(starterGun) : undefined;
-    const mission = starterGun ? missionWithStarter(source, starterGun, starterMods) : source;
+  constructor(private readonly ctx: Ctx, source: Mission, makeDirector: DirectorFactory | null) {
+    const mission = missionForDeployment(source);
     for (const problem of validateMission(mission)) console.warn(`[campaign] ${mission.id}: ${problem}`);
     this.ui = new CampaignHud(ctx);
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
@@ -302,5 +298,5 @@ export async function createActiveCampaign(ctx: Ctx, id: string): Promise<Campai
     loadMission(),
     loadDirectorFactory(id),
   ]);
-  return new Campaign(ctx, id, source, makeDirector);
+  return new Campaign(ctx, source, makeDirector);
 }

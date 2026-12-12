@@ -216,7 +216,7 @@ const BEATS: readonly Beat[] = [
           { do: 'hint', text: 'The tower owns the open lanes. Stay behind cover, and cross in bounds.', seconds: 7 },
         ],
       },
-      { when: { event: 'weapon:unlocked', where: { weapon: 'shotgun' } }, run: [{ do: 'done', id: 'guardhouse' }, { do: 'grenades', count: 2 }, { do: 'hint', text: '{grenade} throws the two you found with it.' }] },
+      { when: { any: [{ event: 'weapon:unlocked', where: { weapon: 'shotgun' } }, { signal: 'took:shotgun' }] }, run: [{ do: 'done', id: 'guardhouse' }, { do: 'grenades', count: 2 }, { do: 'hint', text: '{grenade} throws the two you found with it.' }] },
       {
         when: { all: [{ signal: 'secondTruck' }, { left: 2, tag: 'soft.first' }] },
         run: [
