@@ -1583,6 +1583,7 @@ export class EnemyManager implements EnemySystem {
 
   /** `aiming`, `feet` and `eye` are the player's unless a co-op guest's copy says who it is after (`placeReplica`). */
   private animate(e: Enemy, dt: number, aiming = e.attack !== null || e.face === 'player', feet: THREE.Vector3 = this.player.position, eye: THREE.Vector3 = this.player.eye): void {
+    if (e.scriptedNpc && this.outpost?.executions.ownsPose(e)) return;
     const near = e.dist < 26 ? 0 : e.dist < 60 ? 1 : 2;
     // Bosses stay at full rate: their footfalls shake the camera, and a skipped frame is a skipped plant.
     // Off-screen enemies beyond 18 m freeze at LOD 3; closer ones behind/beside the player keep animating for shadows.

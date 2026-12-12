@@ -6,11 +6,14 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
+import { HumanoidAnimator } from '../../../characters/animation/HumanoidAnimator';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../contracts/select';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
 import { makeCtx } from '../../../sandbox/harness';
+import { Physics } from '../../../physics/Physics';
+import { createGoreSystem } from '../../../gore';
 import { noop } from '../../../core/stubs';
 import { EnemyManager } from '../../EnemyManager';
 import type { Enemy } from '../../Enemy';
@@ -27,6 +30,7 @@ import { palmOf } from '../../../weapons/viewmodels/execution';
 import { isSound } from './index';
 import { placeholder } from './placeholder';
 import { layDown, realHands } from './armCheck';
+import { foursScenes } from './fours/scenes';
 import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
@@ -1087,14 +1091,112 @@ describe('the fix round 2: tails retired once, the blast held off the clock, one
 });
 
 // The blade history uses both cameras to turn view space into the world.
-function bladeCameras(g: ReturnType<typeof game>) {
+function bladeCameras(g: ReturnType<typeof game>, viewScene = new THREE.Scene()) {
   const camera = new THREE.PerspectiveCamera(76, 1.6, 0.05, 100);
   const viewCamera = new THREE.PerspectiveCamera(76, 1.6, 0.01, 10);
   camera.updateMatrixWorld(true);
   viewCamera.updateMatrixWorld(true);
   const base = g.ctx.render as unknown as Record<string | symbol, unknown>;
-  (g.ctx as { render: unknown }).render = new Proxy({}, { get: (_t, key) => (key === 'camera' ? camera : key === 'viewCamera' ? viewCamera : base[key]) });
+  (g.ctx as { render: unknown }).render = new Proxy({}, { get: (_t, key) => (key === 'camera' ? camera : key === 'viewCamera' ? viewCamera : key === 'viewScene' ? viewScene : base[key]) });
 }
+
+describe('paired recovery scenes on the execution core', () => {
+  function braced(scene: ExecScene) {
+    const g = game();
+    const viewScene = new THREE.Scene();
+    bladeCameras(g, viewScene);
+    const hands = realHands();
+    Object.assign(g.ctx.viewmodel, { execHands: hands });
+    const burst = vi.fn(() => true);
+    Object.assign(g.gore, { kneeBurstHead: burst });
+    g.weapons.current = scene.weapons?.[0] ?? 'knife';
+    g.x.scenes = foursScenes;
+    const s = g.man();
+    s.e.health = .4 * s.e.maxHealth;
+    Object.assign(s.e.char.anim, { recoveryPose: 'fours' });
+    expect(g.x.startOn(s, scene.id)).toBe(true);
+    return { ...g, s, viewScene, burst, hands };
+  }
+
+  for (const scene of foursScenes) it(scene.id + ' marks the right region at impact, hands off and releases once', () => {
+    const g = braced(scene);
+    const head = scene.kill!.region === 'head';
+    const hits: DamageInfo[] = [];
+    g.ctx.events.on('enemy:killed', e => hits.push(e.damage));
+    g.run(scene.killAt - .04);
+    expect(g.burst).not.toHaveBeenCalled();
+    expect(g.gore.wound).not.toHaveBeenCalled();
+    expect(g.x.ownsPose(g.s.e as Enemy)).toBe(true);
+    g.frame(.06);
+    expect(g.s.e.alive).toBe(true);
+    expect((g.s.e as Enemy).doomed).toBe(true);
+    if (head) expect(g.burst).toHaveBeenCalledOnce();
+    else expect(g.gore.wound).toHaveBeenCalledWith(g.s.e.char, expect.objectContaining({
+      region: 'chest', bone: HB.chest, ...(scene.blade ? { stab: expect.objectContaining({through:true}) } : {}),
+    }), 1);
+    g.run(scene.length);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ source: 'execute_' + scene.id, bone: head ? HB.head : HB.chest });
+    expect(g.events['execution:kill']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    expect(g.player.parked || g.hands.owns).toBe(false);
+    expect(g.viewScene.children).toHaveLength(0);
+  });
+
+  it('removes both view layers if reset during the windup', () => {
+    const g = braced(foursScenes[0]!);
+    g.run(.25);
+    expect(g.viewScene.children).toHaveLength(2);
+    g.x.reset();
+    expect(g.s.e.alive).toBe(true);
+    expect(g.s.executing).toBeNull();
+    expect(g.viewScene.children).toHaveLength(0);
+    expect(g.player.parked || g.hands.owns).toBe(false);
+  });
+
+  describe('landing on a real physics floor', () => {
+    let floor: Physics;
+    beforeAll(async () => {
+      floor = await Physics.create();
+      floor.addStaticBox(new THREE.Vector3(0, -.5, 0), new THREE.Vector3(30, .5, 30), null, 'concrete');
+      floor.flushQueries();
+    });
+
+    for (const scene of foursScenes) it(scene.id + ' settles where the animation landed', () => {
+      const g = braced(scene);
+      const char = g.s.e.char;
+      // The interrupted get-up is still on the animator while the scene owns the drawn bones.
+      const anim = new HumanoidAnimator(char.bones, char.rig, archetypeById('trooper'), char.root, char.severed, () => false);
+      anim.getUp('prone', 1.25, .5, .36);
+      Object.assign(char, { anim });
+      const ctx = makeCtx({ physics: floor, render: {
+        scene: char.root.parent, decals: { add() {}, splat() {}, clear() {} },
+      } as unknown as Ctx['render'] });
+      const gore = createGoreSystem(ctx);
+      gore.init();
+      Object.assign(g.gore, { ragdoll: gore.ragdoll.bind(gore), handOver: gore.handOver.bind(gore) });
+      try {
+        g.run(scene.ragdollAt! + .01);
+        expect(gore.owns(char)).toBe(true);
+        const hips = char.bones[HB.hips]!;
+        const start = hips.getWorldPosition(new THREE.Vector3());
+        const at = new THREE.Vector3();
+        let travel = 0;
+        for (let i = 0; i < 90; i++) {
+          g.frame();
+          ctx.time.tick(1 / 60);
+          floor.step(ctx.time.dt);
+          gore.update();
+          travel = Math.max(travel, hips.getWorldPosition(at).distanceTo(start));
+        }
+        expect(start.y).toBeLessThan(.25);
+        expect(travel).toBeLessThan(.25);
+      } finally {
+        gore.clear();
+      }
+    });
+  });
+});
 
 describe('Claymore scenes on the execution core', () => {
   for (const scene of claymoreScenes) it(`${scene.id} kills once and hands control back`, () => {

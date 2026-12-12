@@ -24,8 +24,10 @@ export interface ManFacts {
   headOn: boolean;
   /** Gore has him on the floor after a knockdown (`gore.downed` / `e.downed`): a grounded physics ragdoll target (`stomp`) when compromised. */
   goreDown: boolean;
-  /** Mid-rise getting back up off the floor (`e.rising > 0` or `gore.rising(char)`): grounded `downed` target when compromised. */
+  /** Grounded recovery, either the physics struggle or its follow-up animation. */
   rising?: boolean;
+  /** The get-up animation owns the pose. A grounded physics body is never repositioned. */
+  recovery?: 'floor' | 'fours' | 'upright' | null;
   /** Currently airborne in a knockdown/launch (never a standing or grounded finisher target mid-flight). */
   airborne?: boolean;
   /** Remaining health as a fraction of maxHealth (`health / maxHealth`, 0..1). Defaults to 1 when omitted. */
@@ -96,9 +98,14 @@ export function execState(m: ManFacts): ExecState | null {
   // Include soldiers whose fate just flipped to `'surrender'` before `surrender.enter()` runs `onSurrender()`.
   if (m.fate === 'surrender') return 'surrendered';
   if (m.corner === 'cower') return 'cower';
-  // A physics ragdoll or rising man stays in `downed` (never snapped into scripted posture),
-  // and MUST be hurt, dazed, or compromised — never a 100%-HP unhurt Sparta-kick freebie.
-  if (m.goreDown || m.rising) return isCompromisedForDowned(m) ? 'downed' : null;
+  // A recovery only changes the pose pool. The same knockdown eligibility gate applies throughout.
+  if (m.goreDown || m.rising || m.recovery) {
+    if (!isCompromisedForDowned(m)) return null;
+    if (m.goreDown) return 'downed';
+    if (m.recovery === 'fours') return 'fours';
+    if (m.recovery === 'upright') return m.mortal ? 'mortal' : 'hurt';
+    return 'downed';
+  }
   if (m.floored || m.crawlingProne) return 'floor';
   if (m.mortal) return 'mortal';
   // Standing Doom-style glory-kill openings during gunplay: dazed/flashed/concussed OR badly hurt (<= 40% HP).
@@ -115,6 +122,7 @@ export const BODY_OF: Readonly<Record<ExecState, Body>> = {
   panic: 'stand',
   floor: 'floor',
   downed: 'downed',
+  fours: 'fours',
   takedown: 'back',
 };
 
@@ -149,7 +157,7 @@ export function canTakedown(m: ManFacts): boolean {
   if (NEVER.has(m.id) || NEVER_TAKEDOWN.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
   if (m.fake === 'pinned') return false;
   if (m.fate === 'surrender' || m.corner === 'cower') return false;
-  if (m.goreDown || m.rising || m.floored || m.crawlingProne) return false;
+  if (m.goreDown || m.rising || m.recovery || m.floored || m.crawlingProne) return false;
   return true;
 }
 

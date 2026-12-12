@@ -5,7 +5,7 @@
  *   aDecal.x  cell, plus (fraction / 0.9) how full the stain is: 0.5 is the outline as drawn
  *   aDecal.y  world time it was laid
  *   aDecal.z  kind (0 mark, 1 blood, 2 run, 3 growing blood, 4 a floor tile of old blood, 5 a char tile, 6 a blast's mark) + 8 if
- *             mirrored in X + 16 if mirrored in Y, plus (fraction) its own seed
+ *             mirrored in X + 16 if mirrored in Y, plus (fraction) its own seed, or depth / width for a blast
  *   aDecal.w  blood: the wet lip's width in field units. A run: its length over its width. A blast's mark: the world time it
  *             started fading, -1 while it stays.
  *
@@ -90,6 +90,32 @@ vec3 opDetailGrad(vec2 m, vec2 dmx, vec2 dmy) {
   vec2 t = fract(m) * (1.0 - 2.0 / 256.0) + 1.0 / 256.0;
   return textureGrad(opDecalA, OP_DETAIL.xy + t * OP_DETAIL.zw, dmx * OP_DETAIL.zw, dmy * OP_DETAIL.zw).rgb;
 }
+
+// A 64-texel mip per picture keeps stones and torn edges in the height field without making grains occluders.
+// Depth is positive into the ground. The outer soot and cracks are at zero.
+const float OP_BOWL = 0.275;
+const vec3 OP_CRATER_LUMA = vec3(0.2126, 0.7152, 0.0722);
+float opCraterDepth(vec2 p, float lod) {
+  vec4 rock = textureLod(opCraterA, vOpRect.xy + p * vOpRect.zw, lod);
+  float r = length(p - 0.5) / OP_BOWL;
+  return (1.0 - smoothstep(0.1, 1.0, r)) * rock.a * (1.0 - 0.38 * sqrt(dot(rock.rgb, OP_CRATER_LUMA)));
+}
+
+// Follow the eye ray below the decal plane to its first crossing of the height field.
+// Interpolate between layers so the floor moves smoothly when strafing.
+float opCraterHit(vec2 p, vec2 ray) {
+  float lod = log2(float(textureSize(opCraterA, 0).x) * vOpRect.z / 64.0);
+  float gap = opCraterDepth(p, lod);
+  if (gap <= 0.0) return 0.0;
+  const float stepZ = 1.0 / 8.0;
+  for (int i = 1; i <= 8; i++) {
+    float z = float(i) * stepZ;
+    float nextGap = opCraterDepth(p + ray * z, lod) - z;
+    if (nextGap <= 0.0) return z + stepZ * nextGap / (gap - nextGap);
+    gap = nextGap;
+  }
+  return 1.0;
+}
 `;
 
 /**
@@ -130,30 +156,45 @@ float opRim = 0.0;
 float opCrack = 0.0;
 vec3 opGlow = vec3(0.0);
 if (opKind > 5.5) {
-  // A blast's mark: the picture as it is, its relief taken from its shading, and embers in the fresh soot of a big one.
+  // Keep the original gradients across occlusion edges. Fade out the trace for small, distant marks.
+  vec2 dx = dFdx(opP), dy = dFdy(opP);
+  float relief = 1.0 - smoothstep(0.01, 0.04, max(length(dx), length(dy)));
+  float depth = fract(vOpDecal.z) * relief;
+  float cavity = 0.0;
+  if (depth > 0.0 && length(opP - 0.5) < OP_BOWL) {
+    // The tangents already carry the mark's rotation and mirroring. Limit travel at grazing angles.
+    vec3 eye = normalize(vViewPosition);
+    vec2 ray = -vec2(dot(eye, vOpT), dot(eye, vOpB)) / vOpSize * depth / max(dot(eye, opN), 0.30);
+    cavity = opCraterHit(opP, ray);
+    opP += ray * cavity;
+    // Tilt the sides inward with the slope of the smooth bowl, under the picture's fine relief.
+    vec2 q = (opP - 0.5) / OP_BOWL;
+    float t = clamp((length(q) - 0.1) / 0.9, 0.0, 1.0);
+    float slope = 6.0 * t * (1.0 - t) * depth / (0.9 * OP_BOWL);
+    opTilt = normalize(vec3(-q * slope, max(length(q), 0.1))).xy;
+  }
   if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
   vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
-  vec2 uvADx = dFdx(uvA);
-  vec2 uvADy = dFdy(uvA);
+  vec2 uvADx = dx * vOpRect.zw;
+  vec2 uvADy = dy * vOpRect.zw;
   vec4 c = textureGrad(opCraterA, uvA, uvADx, uvADy);
   float a = c.a;
   if (vOpDecal.w >= 0.0) a *= 1.0 - clamp((opWorldTime - vOpDecal.w) / ${f(CRATER_FADE)}, 0.0, 1.0);
   if (a < 0.004) discard;
-  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-  float l0 = dot(c.rgb, LUMA);
+  float l0 = dot(c.rgb, OP_CRATER_LUMA);
   vec2 e = vOpRect.zw * (1.0 / 192.0);
-  float lx = dot(textureGrad(opCraterA, uvA + vec2(e.x, 0.0), uvADx, uvADy).rgb, LUMA);
-  float ly = dot(textureGrad(opCraterA, uvA + vec2(0.0, e.y), uvADx, uvADy).rgb, LUMA);
-  opTilt = clamp(vec2(l0 - lx, l0 - ly) * 3.0, -0.4, 0.4) * smoothstep(0.1, 0.6, a);
+  float lx = dot(textureGrad(opCraterA, uvA + vec2(e.x, 0.0), uvADx, uvADy).rgb, OP_CRATER_LUMA);
+  float ly = dot(textureGrad(opCraterA, uvA + vec2(0.0, e.y), uvADx, uvADy).rgb, OP_CRATER_LUMA);
+  opTilt += clamp(vec2(l0 - lx, l0 - ly) * 3.0, -0.4, 0.4) * smoothstep(0.1, 0.6, a);
   opRough = 0.93;
   // The pictures are lit photographs, brighter and warmer than the world's own albedo: brought down to sit in it.
-  opA = vec4(mix(vec3(l0), c.rgb, 0.8) * 0.7, a);
+  opA = vec4(mix(vec3(l0), c.rgb, 0.8) * 0.7 * (1.0 - 0.55 * cavity * relief), a);
   float heat = fract(vOpDecal.x) / 0.9 * clamp(1.0 - opAge / ${f(CRATER_GLOW)}, 0.0, 1.0);
   if (heat > 0.0) {
     float r = length(opP - 0.5) * 2.0;
     float soot = 1.0 - smoothstep(0.04, 0.3, l0);
     // Scattered coals in the soot near the middle, fewer as it cools.
-    float spot = fract(sin(dot(floor(opP * 128.0), vec2(12.9898, 78.233)) + opSeed * 91.0) * 43758.5453);
+    float spot = fract(sin(dot(floor(opP * 128.0), vec2(12.9898, 78.233)) + fract(vOpDecal.y) * 91.0) * 43758.5453);
     float hot = soot * (1.0 - smoothstep(0.05, 0.55, r)) * smoothstep(0.8 - heat * 0.12, 1.0, spot);
     // Cools from yellow-orange to a dull red as it dies.
     opGlow = mix(vec3(0.9, 0.12, 0.02), vec3(1.0, 0.45, 0.1), heat) * hot * heat * heat * 3.0;
@@ -445,6 +486,13 @@ diffuseColor = vec4(opBlood ? vec3(1.0) : opA.rgb, opA.a);
 export const DECAL_LIGHT = /* glsl */ `
 #include <lights_fragment_end>
 totalEmissiveRadiance += opGlow;
+if (opKind > 5.5 && fract(vOpDecal.z) > 0.0) {
+  // Under a close weapon light the dust would blow out to white. Roll off the beam, keeping the rock contrast.
+  float beam = dot(reflectedLight.directDiffuse, OP_CRATER_LUMA) / max(dot(diffuseColor.rgb, OP_CRATER_LUMA), 0.01);
+  float response = 1.0 / (1.0 + 0.8 * max(beam - 0.6, 0.0));
+  reflectedLight.directDiffuse *= response;
+  reflectedLight.directSpecular *= response;
+}
 if (opBlood) {
   float opLight = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
   reflectedLight.directDiffuse = vec3(0.0);

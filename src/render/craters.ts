@@ -16,6 +16,8 @@ import type { CraterSet, CraterTier } from '../core/contracts';
 import { CRATER_ATLAS } from './craterAtlas';
 
 export const CRATER_TIERS: readonly CraterTier[] = ['grenade', 'rocket', 'shell', 'bomb', 'huge'];
+/** Apparent depth as a fraction of the decal width. Metal dents, dirt gives way, wall soot stays flat. */
+export const CRATER_DEPTH: Readonly<Record<CraterSet, number>> = { concrete: 0.085, dirt: 0.105, metal: 0.045, wall: 0 };
 /** The slots the buffer has for marks: the most any quality uses. */
 export const CRATER_CAPACITY = 128;
 /** Seconds a mark takes to fade away once a newer one needs its place. */

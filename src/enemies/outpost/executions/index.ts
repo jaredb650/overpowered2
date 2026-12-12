@@ -21,6 +21,7 @@
  * into a history and worked out per cut in `readMetrics` (cutMetrics.ts).
  */
 import * as THREE from 'three';
+import { FoursPlayback } from './fours/playback';
 import { moveToPose } from '../../movement';
 import { landingEye, landingPitch, landingPoint, lean } from './air';
 import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
@@ -31,7 +32,7 @@ import { clamp, smoothstep, wrapAngle } from '../../../core/math';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { postureShape, type PostureShape } from '../../../characters/animation/postures';
 import { palmPoint } from '../../../characters/animation/HumanoidAnimator';
-import { rigInfo } from '../../../gore/rigInfo';
+import { MAX_BONES, rigInfo } from '../../../gore/rigInfo';
 import { isCrawlingProne } from '../../../weapons/melee/Kick';
 import { kickBodyRadius, kickLosMargin } from '../../../weapons/melee/kickData';
 import { inView, palmOf, wristFrame, type ExecHands } from '../../../weapons/viewmodels/execution';
@@ -166,6 +167,8 @@ export interface ExecMetrics {
   handsPlanted: { gap: number; slide: number } | null;
 }
 
+/** Linear and angular velocities for a body that has already landed in the scene. */
+const LANDED_MOTION = new Float32Array(MAX_BONES * 6);
 /** Motionless, for `victimStill`: metres a second (2 mm in a 1/60 s frame, whatever the frame rate). */
 export const STILL_SPEED = 0.12;
 
@@ -181,6 +184,7 @@ const blankMetrics = (): ExecMetrics => ({
 interface Run {
   landing?: AirLanding;
   bladeProp: 'katana' | 'claymore';
+  fours?: FoursPlayback;
   scene: ExecScene;
   s: Soldier;
   e: Enemy;
@@ -618,7 +622,7 @@ export class Executions {
       const hDist = Math.hypot(hHoriz, hdy);
       const hCos = hDist > 1e-4 ? (hdx * p.forward.x + hdy * p.forward.y + hdz * p.forward.z) / hDist : 1;
       if (hCos > scoreCos) scoreCos = hCos;
-      if (state === 'floor' || state === 'downed') {
+      if (state === 'floor' || state === 'downed' || state === 'fours') {
         if (hHoriz < flat) flat = hHoriz;
         if (!contactOk) {
           const hFlatDot = hHoriz > 1e-4 ? (hdx * flatFwd.x + hdz * flatFwd.z) / hHoriz : 1;
@@ -643,7 +647,7 @@ export class Executions {
   private hasKickLos(s: Soldier, state: ExecState, aimPt: THREE.Vector3, dist: number, margin: number): boolean {
     const p = this.w.ctx.player;
     if (!this.kickLosBlocked(p.eye, aimPt, dist, margin)) return true;
-    if (state !== 'floor' && state !== 'downed') return false;
+    if (state !== 'floor' && state !== 'downed' && state !== 'fours') return false;
     const head = this.headWorldOf(s.e, _h);
     if (!head || head.distanceToSquared(aimPt) < 1e-6) return false;
     const radius = kickBodyRadius((s.e as { def?: { radius?: number } }).def?.radius);
@@ -726,6 +730,7 @@ export class Executions {
       && this.hasFloorSupport(headPt, 1.35);
     out.goreDown = isGoreDown && groundedRagdoll;
     out.rising = isRising;
+    out.recovery = !isGoreDown && !e.physical ? e.char.anim?.recoveryPose : null;
     // Outside a landed ragdoll, `e.airborne` always rejects the target (never allow airborne `hurt`/`floor`/etc.).
     out.airborne = isGoreDown ? !groundedRagdoll : e.airborne === true;
     out.healthFrac = e.maxHealth > 0 ? e.health / e.maxHealth : 1;
@@ -1333,6 +1338,8 @@ export class Executions {
     if (!this.allowed() || this.run || !ctx.player.alive || ctx.player.parked || ctx.weapons.grenadeCooking === true) return false;
     if (!s.e.alive) return false;
     const liveState = execState(this.manFacts(s, this.facts));
+    // A braced target can finish the get-up or fall back into physics during the lunge.
+    if (!liveState && fallbackState === 'fours') return false;
     const state = liveState ?? fallbackState;
     if (!bodyOffered(this.scenes, BODY_OF[state], 'sword')) return false;
 
@@ -1366,6 +1373,7 @@ export class Executions {
       // Face down on the floor, and the player in the cone behind him (the same cone a rear takedown is taken in).
       behind: state === 'floor' && isTakedownRear(s.e.yaw, p.x - s.e.position.x, p.z - s.e.position.z),
       legs: !(sev.has('abdomen') || sev.has('legL') || sev.has('legR') || sev.has('shinL') || sev.has('shinR') || sev.has('footL') || sev.has('footR')),
+      tackerStock: this.w.ctx.weapons.fitted?.has('tackerStock'),
     };
   }
 
@@ -1373,6 +1381,13 @@ export class Executions {
   private energyOn(): boolean {
     const w = this.w.ctx.weapons;
     return w.current === 'sword' && (w.fitted?.has('swordEnergy') ?? false);
+  }
+
+  /** Paired animation owns the bones until handoff. An interrupted floor get-up also
+   * stays in the pose the player saw instead of finishing its rise through the scene. */
+  ownsPose(e: Enemy): boolean {
+    const run = this.run;
+    return run?.e === e && !run.killed && (!!run.fours || (run.ragdoll && !e.downed && !!e.char.anim.recoveryPose));
   }
 
   /** Continue along the incoming heading. Do not walk either participant to a face-to-face spot. */
@@ -1425,7 +1440,7 @@ export class Executions {
     e.push.set(0, 0, 0);
     e.reel.set(0, 0, 0);
     e.stagger = 0;
-    if (ragdoll && e.rising > 0) e.rising = 0;
+    if ((ragdoll || scene.fours) && e.rising > 0) e.rising = 0;
     e.damageFilter = d => d.source.startsWith('execute_');
     this.victimUids.add(e.uid);
     s.executing = scene.id;
@@ -1480,7 +1495,14 @@ export class Executions {
     mh?.setBladeProp?.(run.bladeProp);
     mh?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
-    if (!ragdoll) {
+    if (scene.fours) {
+      run.fours = new FoursPlayback(run.api, scene.fours, at.yaw, run.energy);
+      run.vYaw = run.fours.yaw;
+    } else if (!ragdoll) {
+      if (e.char.anim.recoveryPose) {
+        e.char.anim.cancelGetUp?.();
+        e.rising = 0;
+      }
       this.setPosture(run, -1);
       // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
       // on his bones over START_BLEND rather than snapping to the scene's (S10).
@@ -1553,18 +1575,82 @@ export class Executions {
         e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
         e.velocity.set(0, 0, 0);
         e.mode = 'hold';
-        this.setPosture(run, t);
+        if (!run.fours) this.setPosture(run, t);
       }
     }
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
-    const fr = sc.framing[run.body]!;
-    cameraAt(sc, t, _cam);
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
     // The last carried spot the player's capsule fits (an abort lets the player go there, never inside a wall).
     if (sc.steps && sc.steps.length > 0 && !playerBlocked(ctx.physics, p.position)) run.lastClear.copy(p.position);
+    if (run.fours) {
+      run.fours.step(t, k, run.yaw0, run.pitch0, !run.killed && run.e.alive);
+      if (t >= glide && Number.isNaN(this.metrics.standError)) this.metrics.standError = p.position.distanceTo(run.spot);
+    } else {
+      this.framePlayer(run, dt, k, glide, splitRagdoll);
+    }
+
+    // On a live physics ragdoll (e.g. stomp), a blast can throw the body out from under the boot before impact.
+    // Revalidate ground contact, distance from the boot spot, and line of sight before firing impact cues or the kill:
+    // if moved out of reach, cancel cleanly without killing or rewarding the victim.
+    if (!run.killed && run.ragdoll && run.e.alive && !this.groundContactValid(run)) {
+      this.victimUids.delete(run.e.uid);
+      this.finish(run, true, false);
+      return;
+    }
+
+    // Props and cues of this frame; the kill (or split fatal beat at killAt + ragdoll handoff at ragdollAt).
+    this.fireCues(run);
+    if (splitRagdoll) {
+      if (!run.fatal && run.prev < sc.killAt && t >= sc.killAt) {
+        if (run.fours && sc.kill) {
+          const hit = sc.kill;
+          bodyDir(run.e.yaw, hit.dir, _d).normalize();
+          run.fours.impact(this.damage(run, hit.type, hit.region, _c, _d, 0, 0));
+        }
+        this.fatal(run);
+      }
+      run.fours?.withdraw(run.prev, t);
+      if (!run.killed && run.prev < sc.ragdollAt! && t >= sc.ragdollAt! && sc.kill) this.kill(run, sc.kill);
+    } else if (!run.killed && run.prev < sc.killAt && t >= sc.killAt && sc.kill) {
+      this.kill(run, sc.kill);
+    }
+
+    if (sc.air && run.killed && ctx.input.pressed?.('dash')) {
+      p.carry(run.spot);
+      this.finish(run, false, true);
+      p.bufferDash?.();
+      return;
+    }
+    // The gun back up, then the player free.
+    if (!run.drawn && t >= sc.drawAt) {
+      run.drawn = true;
+      // The aerial recovery continues after the weapon comes up. Return its hands
+      // on the same frame so the first visible draw already has a grip.
+      if (sc.air) ctx.viewmodel.execHands?.own(false);
+      ctx.weapons.setHolstered(false);
+    }
+    if (t >= sc.length) {
+      if (!run.killed && run.e.alive) {
+        if (!sc.kill) {
+          // A hook-driven kill due at the very end gets its frame: the late callback would not run once the scene is over.
+          sc.hooks?.frame?.(run.api, t, dt);
+        }
+        // Still alive with no fuse to die in: the scene never dealt its kill. The system deals one, so no execution ever
+        // leaves a live man behind (the contract check refuses such scenes; this is the floor under it).
+        if (!run.killed && run.e.alive && !(sc.tail && sc.tail > 0)) this.kill(run, sc.kill ?? DEFAULT_KILL);
+      }
+      this.finish(run, false, true);
+    }
+  }
+
+  private framePlayer(run: Run, dt: number, k: number, glide: number, splitRagdoll: boolean): void {
+    const { scene: sc, t } = run;
+    const p = this.w.ctx.player;
+    const fr = sc.framing[run.body]!;
+    cameraAt(sc, t, _cam);
     const eye = p.eye as THREE.Vector3;
     // The point on him the look goes to, found before the eye is placed. A scene's `follow` trails it after him (a low-pass:
     // his shaking and the jolt of a blow do not shake the camera); a key's `level` puts the eye at its height.
@@ -1640,51 +1726,6 @@ export class Executions {
       this.metrics.standError = p.position.distanceTo(run.spot);
       _d.set(-Math.sin(aimYaw) * Math.cos(aimPitch), Math.sin(aimPitch), -Math.cos(aimYaw) * Math.cos(aimPitch));
       this.metrics.framingError = THREE.MathUtils.radToDeg(Math.acos(clamp(_d.dot(p.forward), -1, 1)));
-    }
-
-    // On a live physics ragdoll (e.g. stomp), a blast can throw the body out from under the boot before impact.
-    // Revalidate ground contact, distance from the boot spot, and line of sight before firing impact cues or the kill:
-    // if moved out of reach, cancel cleanly without killing or rewarding the victim.
-    if (!run.killed && run.ragdoll && run.e.alive && !this.groundContactValid(run)) {
-      this.victimUids.delete(run.e.uid);
-      this.finish(run, true, false);
-      return;
-    }
-
-    // Props and cues of this frame; the kill (or split fatal beat at killAt + ragdoll handoff at ragdollAt).
-    this.fireCues(run);
-    if (splitRagdoll) {
-      if (!run.fatal && run.prev < sc.killAt && t >= sc.killAt) this.fatal(run);
-      if (!run.killed && run.prev < sc.ragdollAt! && t >= sc.ragdollAt! && sc.kill) this.kill(run, sc.kill);
-    } else if (!run.killed && run.prev < sc.killAt && t >= sc.killAt && sc.kill) {
-      this.kill(run, sc.kill);
-    }
-
-    if (sc.air && run.killed && ctx.input.pressed?.('dash')) {
-      p.carry(run.spot);
-      this.finish(run, false, true);
-      p.bufferDash?.();
-      return;
-    }
-    // The gun back up, then the player free.
-    if (!run.drawn && t >= sc.drawAt) {
-      run.drawn = true;
-      // The aerial recovery continues after the weapon comes up. Return its hands
-      // on the same frame so the first visible draw already has a grip.
-      if (sc.air) ctx.viewmodel.execHands?.own(false);
-      ctx.weapons.setHolstered(false);
-    }
-    if (t >= sc.length) {
-      if (!run.killed && run.e.alive) {
-        if (!sc.kill) {
-          // A hook-driven kill due at the very end gets its frame: the late callback would not run once the scene is over.
-          sc.hooks?.frame?.(run.api, t, dt);
-        }
-        // Still alive with no fuse to die in: the scene never dealt its kill. The system deals one, so no execution ever
-        // leaves a live man behind (the contract check refuses such scenes; this is the floor under it).
-        if (!run.killed && run.e.alive && !(sc.tail && sc.tail > 0)) this.kill(run, sc.kill ?? DEFAULT_KILL);
-      }
-      this.finish(run, false, true);
     }
   }
 
@@ -1868,6 +1909,7 @@ export class Executions {
     victimPoint(run.char, spec.at, undefined, _c);
     bodyDir(e.yaw, spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
+    run.fours?.locate(d);
     if (spec.gib) d.gib = true;
     if (spec.seize) d.deathSeize = spec.seize;
     if (spec.headBurst) d.headBurst = true;
@@ -1920,6 +1962,9 @@ export class Executions {
     // Whatever the kill sets off in the same breath (a perk it grants, a blast's freeze-frame) brings no hit-stop and no slow
     // motion: the clock is held only while it is dealt (`held`), so nothing else in the game loses its own.
     this.held(() => this.o.killOutright(e, d));
+    // The paired fall has already spent its momentum. The animator still has the interrupted
+    // get-up, so its velocity probe would turn the entire pose difference into a launch.
+    if (run.fours) ctx.gore.handOver?.(run.char, LANDED_MOTION);
     if (spec.fling && ctx.gore.fling && run.char) {
       const mass = rigInfo(run.char.rig).mass;
       bodyDir(e.yaw, spec.fling.dir, _a).setY(0);
@@ -2029,6 +2074,7 @@ export class Executions {
     const { ctx } = this.w;
     if (run.freed) return;
     run.freed = true;
+    run.fours?.end();
     if (!run.scene.air || !run.drawn) ctx.viewmodel.execHands?.own(false);
     ctx.render.setViewOccluder?.(null);
     if (!run.drawn) {
@@ -2152,6 +2198,10 @@ export class Executions {
     }
     render.setViewOccluder?.(handsActive ? run.char.root : null);
     if (sc.air && run.drawn) return;
+    if (run.fours) {
+      run.fours.beforeDraw(t);
+      return;
+    }
     // Inside a `turns` window a palm on the pommel slides round it (`ExecHands.slideOnEnds`); everywhere else it is rigid.
     (hands as unknown as MaybeHands).slideOnEnds?.(inWindows(sc.turns, t));
     this.handTargets(run, hands);

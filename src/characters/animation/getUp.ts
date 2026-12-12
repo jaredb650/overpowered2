@@ -14,6 +14,14 @@ import * as THREE from 'three';
 /** `crawl` has no clip: a body with no legs just takes up its crawl from where it lies. */
 export type GetUpKind = 'prone' | 'supine' | 'crawl';
 
+// Use the authored pose time, not the remaining AI stagger. A partial recovery can start at 0.24
+// and soldiers on their backs rock straight into a seated get-up without bracing on all fours.
+export function recoveryPose(kind: GetUpKind | null, u: number): 'floor' | 'fours' | 'upright' | null {
+  if (!kind || kind === 'crawl') return null;
+  if (kind === 'supine') return u < .56 ? 'floor' : 'upright';
+  return u < .16 ? 'floor' : u < .66 ? 'fours' : 'upright';
+}
+
 type V3 = readonly [number, number, number];
 
 interface Key {
@@ -151,6 +159,9 @@ export function sampleGetUp(kind: GetUpKind, u: number, out: GetUpPose): void {
 declare module '../../core/contracts' {
   /** Humanoids only, which is how gore and the enemies know whether a body can do any of this. */
   interface CharacterAnimation {
+    readonly recoveryPose?: ReturnType<typeof recoveryPose>;
+    /** Yield a get-up to a standing execution, keeping the current pose for the blend. */
+    cancelGetUp?(): void;
     /**
      * Knocked off balance. The feet take quick steps to catch the body, the arms go out, and a leg hit buckles the knee.
      * `strength` is 0..1. The feet follow the caller's root. Scripted arms keep their keyed pose through the step.

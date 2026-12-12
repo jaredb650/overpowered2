@@ -254,10 +254,12 @@ export class Legs {
    * The leg is solved as every kick's is (hip to ankle, `kicks/solve.ts`), with the ankle found so that the middle of the
    * sole lands on `sole`. Writes the solved joints (view space) into `out` when given: the hip as used (pulled toward the
    * foot when the foot is out of reach), the knee, the ankle and the middle of the sole.
+   * Pass soleUp for a planted boot. Its rotation then follows the contact plane even as the shin passes the toe axis.
    */
   poseExecLeg(
     side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3,
     out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 },
+    soleUp?: THREE.Vector3,
   ): void {
     this.execOverride = true;
     this.root.visible = true;
@@ -269,13 +271,21 @@ export class Legs {
     this.legs[1]!.thigh.scale.z = 1;
     setLegVisible(this.legs[1 - i]!, false);
     setLegVisible(leg, true);
-    _ea.copy(sole);
-    for (let n = 0; n < 4; n++) {
+    if (soleUp) {
+      // The boot's world orientation determines the ankle exactly. Feeding the shin's direction
+      // back into the boot solve at high knee flexion can flip the tread to the other side.
+      lookAlong(toe, soleUp, leg.boot.quaternion);
+      _ea.fromArray(SOLE).applyQuaternion(leg.boot.quaternion).negate().add(sole);
+      this.place(leg, _eh.copy(hip), _ea, pole, toe, soleUp);
+    } else {
+      _ea.copy(sole);
+      for (let n = 0; n < 4; n++) {
+        this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
+        _es.set(SOLE[0], SOLE[1], SOLE[2]).applyQuaternion(leg.boot.quaternion).add(leg.boot.position);
+        _ea.add(_ep.subVectors(sole, _es));
+      }
       this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
-      _es.set(SOLE[0], SOLE[1], SOLE[2]).applyQuaternion(leg.boot.quaternion).add(leg.boot.position);
-      _ea.add(_ep.subVectors(sole, _es));
     }
-    this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
     if (out) {
       out.hip.copy(leg.thigh.position);
       out.knee.copy(leg.shin.position);
@@ -519,7 +529,7 @@ export class Legs {
   }
 
   /** Two-bone solve from hip to ankle (`kicks/solve.ts`). Out of reach, the hip follows the foot: it is off screen and never seen to move. */
-  private place(leg: Leg, hip: THREE.Vector3, ankle: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3): void {
+  private place(leg: Leg, hip: THREE.Vector3, ankle: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, soleUp?: THREE.Vector3): void {
     kneeOf(hip, ankle, pole, _k);
     hipOf(hip, ankle, hip);
     _d.subVectors(ankle, hip).normalize();
@@ -533,6 +543,6 @@ export class Legs {
     lookAlong(_d, _up, leg.shin.quaternion);
     leg.boot.position.copy(ankle);
     // The top of the foot faces back up the shin.
-    lookAlong(toe, _d.negate(), leg.boot.quaternion);
+    lookAlong(toe, soleUp ?? _d.negate(), leg.boot.quaternion);
   }
 }

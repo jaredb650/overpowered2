@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_OF, NEVER, NEVER_TAKEDOWN, PRISONER_REACH, canTakedown, execState, inReach, playerMay, type ManFacts } from './targets';
-import { allowedScenes } from './pick';
+import { recoveryPose } from '../../../characters/animation/getUp';
+import { allowedScenes, pickScene } from './pick';
 import { SCENES } from './registry';
 import type { PickFacts } from './scene';
 import { KICK, kickBodyRadius } from '../../../weapons/melee/kickData';
@@ -110,6 +111,10 @@ describe('who can be executed (A4, spec section 2)', () => {
     });
     const bruteAllowed = new Set<string>();
     const combos: Partial<PickFacts>[] = [
+      { body: 'fours', state: 'fours', weapon: 'smg' },
+      { body: 'fours', state: 'fours', weapon: 'ultramag' },
+      { body: 'fours', state: 'fours', weapon: 'sword' },
+      { body: 'fours', state: 'fours', weapon: 'greatsword' },
       { body: 'stand', state: 'mortal', weapon: 'smg' },
       { body: 'kneel', state: 'surrendered', weapon: 'smg' },
       // From behind a crawling man with both legs on (the whip snap's own facts).
@@ -189,4 +194,43 @@ describe('the player (A4, A10)', () => {
   for (const state of ['crouch', 'air', 'slide', 'dash', 'wallrun', 'mantle', 'vault', 'slam', 'climb', 'cling', 'dead'] as const) {
     it(`never while ${state}`, () => expect(playerMay({ ...p, state })).toBe(false));
   }
+});
+
+describe('executions on the way up', () => {
+  it('tracks partial prone recoveries and does not put a seated man on hands and knees', () => {
+    const state = (kind: 'prone' | 'supine', t: number) =>
+      execState(man({ healthFrac: .5, rising: true, recovery: recoveryPose(kind, t) }));
+    expect([0, .24, .46, .65, .84].map(t => state('prone', t))).toEqual(['downed', 'fours', 'fours', 'fours', 'hurt']);
+    expect([.24, .46, .72].map(t => state('supine', t))).toEqual(['downed', 'downed', 'hurt']);
+    expect(recoveryPose('crawl', .32)).toBeNull();
+    expect(recoveryPose(null, .33)).toBeNull();
+  });
+  it('keeps the downed gate, preserves physics ownership and excludes rear takedowns', () => {
+    const recovery = { recovery: 'fours' as const, rising: true };
+    expect(execState(man(recovery))).toBeNull();
+    expect(canTakedown(man(recovery))).toBe(false);
+    expect(execState(man({ ...recovery, dazed: true, goreDown: true }))).toBe('downed');
+    expect(execState(man({ ...recovery, dazed: true, airborne: true }))).toBeNull();
+    expect(execState(man({ ...recovery, dazed: true, floored: true }))).toBe('fours');
+  });
+  it('reserves this pool for braced targets and selects the equipped take, or either kick', () => {
+    const pick = (weapon: PickFacts['weapon'], roll = .5, tackerStock = false) => {
+      const facts: PickFacts = { weapon, tackerStock, state: 'fours', body: BODY_OF.fours, armR: true, armL: true,
+        headWhole: true, lane: true, type: 'trooper' };
+      return pickScene(allowedScenes(SCENES, facts), facts, [], null, roll)!;
+    };
+    expect(pick('knife', 0).id).toBe('foursFace');
+    expect(pick('rocket', .99).id).toBe('foursRibs');
+    expect(pick('gimlet')).toMatchObject({ id: 'foursStock', killAt: .55, length: 1.5 });
+    expect(pick('ultramag')).toMatchObject({ id: 'foursPistol', killAt: .45, length: 1.3 });
+    expect(pick('tacker').id).toBe('foursPistol');
+    expect(pick('tacker', .5, true).id).toBe('foursStock');
+    expect(pick('sword').id).toBe('katanaFours');
+    expect(pick('greatsword').id).toBe('claymoreFours');
+    for (const sc of SCENES.filter(s => s.fours)) {
+      expect(sc.bodies).toEqual(['fours']);
+      expect(sc.ragdollAt!).toBeGreaterThan(sc.killAt);
+      expect(sc.ragdollAt!).toBeLessThan(sc.drawAt);
+    }
+  });
 });

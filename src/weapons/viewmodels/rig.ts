@@ -415,7 +415,7 @@ export class Rig implements ViewmodelRig {
     this.armR = new Arm(kit, 1);
     this.armL = new Arm(kit, -1);
     this.root.add(this.armR.mesh, this.armL.mesh);
-    this.execHands = new ExecHands(kit, this.armR, this.armL, SHOULDER_R, SHOULDER_L, POLE_R, POLE_L);
+    this.execHands = new ExecHands(kit, this.armR, this.armL, SHOULDER_R, SHOULDER_L, POLE_R, POLE_L, () => this.def);
     this.root.add(this.execHands.root);
 
     this.anchor('pouchL', [-0.3, -0.62, -0.1], [0.4, 0.2, Math.PI]);

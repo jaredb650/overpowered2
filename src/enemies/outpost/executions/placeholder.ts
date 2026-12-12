@@ -44,6 +44,7 @@ const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickF
   katanaBehead: { bodies: ['kneel', 'stand'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
   katanaSkewer: { bodies: ['stand'] },
   katanaCuts: { bodies: ['stand', 'kneel'] },
+  katanaFours: { bodies: ['fours'] },
   katanaRise: { bodies: ['stand', 'kneel'] },
   katanaDisarm: { bodies: ['stand'], weight: f => (f.state === 'panic' ? 3 : 1), allowed: f => f.armed === true },
   katanaSpin: { bodies: ['stand', 'kneel'] },
@@ -158,6 +159,7 @@ function katana(id: ExecId, k: NonNullable<(typeof KATANA)[ExecId]>): ExecScene 
     ...(draw ? { steps: DRAW_STEPS, camera: DRAW_CAMERA, length: 0.9, drawAt: 0.75 } : {}),
     framing: {
       ...base.framing,
+      fours: { dist: 1, aim: 'core', drop: 0 },
       floor: { dist: 0.5, aim: 'core', drop: 0.25 },
       downed: { dist: 0.5, aim: 'core', drop: 0.25 },
       ...(draw ? { stand: { dist: 1.4, aim: 'sternum', drop: 0 } } : {}),

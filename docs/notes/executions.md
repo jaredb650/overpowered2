@@ -2563,3 +2563,32 @@ The hands track the settling torso until release.
 In the execution sandbox, open `/?sandbox=executions&state=air&exec=airTakedown&weapon=smg` and call
 `window.__exec.play()` when `window.__exec.ready` is true. Use `behind=1` for a rear approach or `facing=1.45`
 for an oblique one. Add `cam=side` to inspect the fall without the first-person arms.
+
+## All-fours recovery scenes
+
+The single-player F prompt follows the get-up animation's normalized time. A prone recovery
+uses the all-fours pool from 0.16 through just before 0.66. A supine recovery skips this pool.
+The physics struggle keeps its own pose until the animator takes over. Eligibility still uses
+the same compromised-target check throughout recovery.
+
+The game and the review renderer share the tracks in `src/enemies/outpost/executions/fours/`.
+The player moves to a tested spot. The victim blends from the current pose, takes the localized
+impact and completes the paired fall before physics resumes. At that point `gore.handOver` starts
+the ragdoll at rest in the landed pose. Sampling the interrupted get-up here would turn the
+difference between the two poses into a sudden launch. Blade withdrawals trigger a second burst
+at the moving wound. The usual execution path owns input, rewards, kill credit and cleanup.
+
+| Scene | Equipment | Impact | Release |
+| --- | --- | ---: | ---: |
+| `foursFace` | Kick | 0.50 s | 1.20 s |
+| `foursRibs` | Kick | 0.60 s | 1.35 s |
+| `foursStock` | Stocked long gun | 0.55 s | 1.50 s |
+| `foursPistol` | Pistol | 0.45 s | 1.30 s |
+| `katanaFours` | Tachi | 0.50 s | 1.58 s |
+| `claymoreFours` | Highland | 0.66 s | 1.95 s |
+
+A matching equipped weapon takes priority. Other equipment uses the two kicks.
+The Tacker follows its stock upgrade. To inspect a scene, use
+`/?sandbox=executions&state=fours&weapon=gimlet&exec=foursStock` and call
+`window.__exec.play()` once ready. Use `window.__exec.wake()` for the normal F prompt.
+`CHECK=1 node tools/fours/render.mjs` checks the shared tracks at 120 Hz.

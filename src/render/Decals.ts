@@ -6,7 +6,7 @@ import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
 import { SCORCH_TILES, ScorchMap } from './ScorchMap';
 import { CRATER_ATLAS } from './craterAtlas';
-import { CRATER_CAPACITY, CRATER_CELLS, CRATER_TIERS, CraterPool } from './craters';
+import { CRATER_CAPACITY, CRATER_CELLS, CRATER_DEPTH, CRATER_TIERS, CraterPool } from './craters';
 import {
   ArmourMark, BIG_CELLS, BIG_ROOT, CELL, CELL_COUNT, DRAG_ASPECT, Flag, KIND_CELLS, chooseSplat, flagOf, flipsOf, isBloodCell, lipOf, printThin, type BigKind, type SplatHow,
 } from './decalSheet';
@@ -765,7 +765,7 @@ export class Decals implements DecalSystem {
     this.craterChanged(before);
   }
 
-  crater(position: THREE.Vector3, normal: THREE.Vector3, tier: CraterTier, set: CraterSet, size: number, glow = 0): boolean {
+  crater(position: THREE.Vector3, normal: THREE.Vector3, tier: CraterTier, set: CraterSet, size: number, glow = 0, scorchOnly = false): boolean {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const p = this.craters;
@@ -776,6 +776,8 @@ export class Decals implements DecalSystem {
     const i = this.craterRing.base + slot;
     const d = i * 4;
     const g = Math.min(Math.max(glow, 0), 1) * 0.9;
+    // A repeat blast can dig into an old scorch, but a burn cannot fill a hole.
+    const depth = Math.max(scorchOnly ? 0 : CRATER_DEPTH[set], p.refreshed ? this.data[d + 2]! % 1 : 0);
     if (p.refreshed && !p.upgraded) {
       // The same mark, hit again: fresh (its embers glow again if this blast's would), the same picture.
       this.data[d] = Math.floor(this.data[d]!) + Math.max(g, this.data[d]! % 1);
@@ -820,9 +822,10 @@ export class Decals implements DecalSystem {
       m[o + 15] = 1;
       this.data[d] = cell + (p.refreshed ? Math.max(g, this.data[d]! % 1) : g);
       this.data[d + 1] = this.now;
-      this.data[d + 2] = Flag.Crater + Math.floor(Math.random() * 4) * 8 + Math.random() * 0.99;
+      this.data[d + 2] = Flag.Crater + Math.floor(Math.random() * 4) * 8;
       this.onSpawn?.(set === 'metal' ? 'bulletMetal' : set === 'dirt' ? 'dirt' : 'crack', position);
     }
+    this.data[d + 2] = Math.floor(this.data[d + 2]!) + depth;
     this.craterDirty = true;
     this.craterChanged(before);
     return true;

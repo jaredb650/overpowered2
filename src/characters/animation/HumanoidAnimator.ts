@@ -11,7 +11,7 @@ import type { AnimAction, CharacterAnimation, LocomotionInput } from '../../core
 import { DevFlags } from '../../core/devflags';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
-import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
+import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
 import { rootYaw } from './impact';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
@@ -1230,6 +1230,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.recoveryPending = 0;
     // Ensure the hand-back frame runs immediately instead of being skipped at LOD 1/2.
     this.tickCount = -1;
+  }
+
+  get recoveryPose() { return recoveryPose(this.clipKind, this.clipU); }
+
+  cancelGetUp(): void {
+    this.clipKind = null;
+    this.snapLeft = this.recoveryPending = 0;
   }
 
   getUp(kind: GetUpKind, seconds: number, hurt: number, startU = 0): number {

@@ -287,9 +287,10 @@ export interface DecalSystem {
   /**
    * A blast's lasting mark, `size` metres across, lying on the surface whose normal is `normal`. A mark close to one
    * already on the same face refreshes that one instead of stacking. `glow` 0..1: a brief ember glow while it is fresh.
+   * `scorchOnly` leaves a flat burn even on a surface that would normally have a dent.
    * Returns false when the mark was skipped (the pool is full of marks still fading out, and this one is small).
    */
-  crater?(position: THREE.Vector3, normal: THREE.Vector3, tier: CraterTier, set: CraterSet, size: number, glow?: number): boolean;
+  crater?(position: THREE.Vector3, normal: THREE.Vector3, tier: CraterTier, set: CraterSet, size: number, glow?: number, scorchOnly?: boolean): boolean;
   /** Stamps a persistent floor scorch/ash mark onto the scorch atlas (`ScorchMap`). */
   stampScorchFloor?(x: number, y: number, z: number, radius: number, strength?: number, ash?: boolean): void;
   clear(): void;

@@ -22,7 +22,9 @@ export const CLAYMORE_IDS = [
   'claymoreBreaker', 'claymoreMillwheel', 'claymoreAnvil', 'claymoreStake',
 ] as const;
 
-export type ExecId = 'airTakedown' | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export const FOURS_IDS = ['foursFace', 'foursRibs', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours'] as const;
+
+export type ExecId = 'airTakedown' | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -30,7 +32,7 @@ export type ExecId = 'airTakedown' | typeof CLAYMORE_IDS[number] | 'pistol' | 'k
   | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop' | 'whipSnap'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
-export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back' | 'air';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'fours' | 'back' | 'air';   // kneel: surrendered/cowering; floor: scripted prone; downed: prone or ragdoll; fours: braced get-up; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
@@ -41,7 +43,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, 'airTakedown',
+  ...CLAYMORE_IDS, ...FOURS_IDS, 'airTakedown',
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -202,7 +204,7 @@ export interface KillSpec {
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
-export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed' | 'takedown';
+export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed' | 'fours' | 'takedown';
 export interface PickFacts {
   readonly body: Body;
   readonly state: ExecState;
@@ -225,6 +227,8 @@ export interface PickFacts {
   readonly behind?: boolean;
   /** Both his legs are whole, hip to foot. Optional as `energy`; the core always sets it. */
   readonly legs?: boolean;
+  /** Tacker uses its two-hand pose with the stock upgrade. */
+  readonly tackerStock?: boolean;
 }
 
 /** A window of a scene where the blade cuts, for the measurements (`metrics()`: edgeLead, windup, cutTip, stop, planeErr). */
@@ -248,6 +252,8 @@ export interface CutWindow {
 
 export interface ExecScene {
   id: ExecId;
+  /** Paired player and get-up tracks, sampled in the victim's local frame. */
+  fours?: import('./fours/actor').Take;
   placeholder?: boolean;
   bodies: readonly Body[];
   length: number;         // seconds the player is held, at most 1.6 (2.1 with `blade`)
@@ -442,6 +448,7 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
   stand: { dist: [0.5, 0.62], drop: [0, 0.1] },
   kneel: { dist: [0.45, 0.55], drop: [0, 0.4] },
   floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
+  fours: { dist: [0.85, 1.65], drop: [0, 0.65] },
   downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
   air: { dist: [0, 0.3], drop: [0, 0.35] },
   back: { dist: [0.35, 0.9], drop: [0, 0.25] },
@@ -451,6 +458,7 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
   stand: { dist: [0.5, 1.5], drop: FRAMING_RANGE.stand.drop },
   kneel: { dist: [0.45, 1.3], drop: FRAMING_RANGE.kneel.drop },
   floor: { dist: [0.45, 0.9], drop: FRAMING_RANGE.floor.drop },
+  fours: FRAMING_RANGE.fours,
   downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
   air: FRAMING_RANGE.air,
   back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },

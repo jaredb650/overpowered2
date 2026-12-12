@@ -107,5 +107,7 @@ export function blastMark(ctx: Ctx, position: THREE.Vector3, radius: number, kin
   if (lift > 0.35 && tier !== 'grenade' && tier !== 'huge') tier = CRATER_TIERS[rank(tier) - 1]!;
   const size = craterWidth(tier, radius, kind) * CRATER_QUAD * (1 - 0.45 * lift) * rand(0.9, 1.1);
   const n = _hit.normal;
-  return decals.crater(_hit.point, n, tier, craterSet(_hit.surface, n.y), size, craterGlow(tier, kind) * (1 - lift)) || true;
+  const scorchOnly = kind === 'thermoRocket' || kind === 'plasma' || kind === 'plasmaBurst';
+  decals.crater(_hit.point, n, tier, craterSet(_hit.surface, n.y), size, craterGlow(tier, kind) * (1 - lift), scorchOnly);
+  return true;
 }

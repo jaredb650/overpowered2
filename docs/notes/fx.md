@@ -382,8 +382,14 @@ ended.
 **Drawing** (`decalShader.glsl.ts`, kind 6): the same one instanced draw as every decal, the same depth test against the
 floor (a crater is cut at ledges and corners like any decal; it is allowed a step of 1.2 % of its width, so a 36 m mark
 lies over ground that is not quite flat). The picture's colour is brought down to sit in the world (20 % toward grey,
-times 0.7: the pictures are lit photographs, brighter and warmer than the game's albedo). Relief comes from the
-picture's own shading (two extra taps), so a light moving over a crater moves its rim. Shell, bomb and nuke marks (and
+times 0.7). Close up, parallax occlusion mapping traces the view ray into a bowl shaped by the picture's brightness
+and coverage at 64 texels per picture. Up to eight steps plus interpolation move the colour, fine normals and coals
+together, leaving the outer cracks and soot fixed. The slope tilts the normals inward and strong direct light rolls
+off to keep the rubble visible. The trace fades out as the mark gets small on screen. Geometry and collision stay flat.
+
+`CRATER_DEPTH` in `render/craters.ts` sets the depth as a fraction of quad width, stored in the fractional part of
+`aDecal.z`. Dirt digs deepest, then concrete, then metal. Wall soot, plasma and fuel-air rocket burns stay flat.
+A repeat strike can dig into a scorch, and a burn over a crater preserves its depth ratio. Shell, bomb and nuke marks (and
 thermobaric and hellfire ones at 0.8) glow for 2.2 s: scattered coals in the dark soot near the middle, yellow-orange
 cooling to dull red.
 
