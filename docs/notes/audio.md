@@ -639,9 +639,8 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
   rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
 
 The mix targets are 0.34 for semi, 0.30 for auto, 0.14 suppressed and 0.125 for reloads (0.13 rack).
-The unsuppressed shot sends 0.62 to the current room. Auto sends 0.38 to limit buildup, and suppressed stays at 0.08.
-In the core room the single shot’s first 40 ms measured −9.0 dBFS RMS both before and after raising the send from 0.15.
-The 400–800 ms tail rose from −34.2 to −22.2 dBFS RMS.
+The unsuppressed shot sends 0.23 to the current room. Auto sends 0.17 to limit buildup, and suppressed stays at 0.08.
+This lowers the reverb by 8.6 dB for single shots and 7.0 dB for auto while keeping the direct signal unchanged.
 
 The following measurements use the idle sandbox with no active room.
 The 180 ms auto cut limits overlap to four voices at 20 rounds per second. With 0.06 pitch jitter the steady

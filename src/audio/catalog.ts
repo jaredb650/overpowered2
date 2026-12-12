@@ -900,8 +900,8 @@ const gunShots: SoundDef[] = [
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
   // The SPRIG's 0.18 s auto cut uses a lower trim to leave room for overlapping shots at 20 rounds/s.
   // The Auto Sear also applies its own 0.8 playback volume. See docs/notes/audio.md.
-  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.34, 0.2945, { send: 0.62 }),
-  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.30, 0.2945, { send: 0.38 }),
+  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.34, 0.2945, { send: 0.23 }),
+  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.30, 0.2945, { send: 0.17 }),
   shot('sprig_suppressed_shot', 'guns/sprig_suppressed_shot.mp3', 'gun', 0.14, 0.3641, { send: 0.08 }),
   // Its reload (the owner's glockMagOut / glockMagIn / glockRackingSlide): where the Ultramag's foley it replaces plays (0.125, the
   // rack at its slide drop's 0.13). The mag in is cut in two at its gap, the click at the well and the slide and seat, which keep the
