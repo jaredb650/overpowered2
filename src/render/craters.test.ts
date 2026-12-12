@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { craterGlow, craterSet, craterTier, craterWidth } from '../fx/recipes/craters';
+import type { Ctx, RayHit } from '../core/contracts';
+import { blastMark, craterGlow, craterSet, craterTier, craterWidth } from '../fx/recipes/craters';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_CAPACITY, CRATER_CELLS, CRATER_FADE, CRATER_TIERS, CraterPool, fadeRoom } from './craters';
 import { Decals } from './Decals';
@@ -194,6 +195,49 @@ describe('craters in the decal buffer', () => {
   const up = new THREE.Vector3(0, 1, 0);
   const cam = new THREE.PerspectiveCamera();
   const depth = null as unknown as THREE.Texture;
+
+  it('packs depth into the crater flags, with shallower metal dents and flat wall soot', () => {
+    const d = new Decals(patcher, atlas);
+    const flags = d.mesh.geometry.getAttribute('aDecal');
+    const depths = (['wall', 'metal', 'concrete', 'dirt'] as const).map((set, i) => {
+      d.crater(new THREE.Vector3(i * 10, 0, 0), up, 'shell', set, 7, 1);
+      const z = flags.getZ(d.base('crater') + i);
+      expect(Math.floor(z) % 8).toBe(6);
+      return z % 1;
+    });
+    expect(depths[0]).toBe(0);
+    expect(depths[1]).toBeGreaterThan(0);
+    expect(depths[2]).toBeGreaterThan(depths[1]!);
+    expect(depths[3]).toBeGreaterThan(depths[2]!);
+  });
+
+  it('keeps burns flat until an impact digs a hole, then preserves it on refresh', () => {
+    const d = new Decals(patcher, atlas);
+    const ctx = {
+      render: { decals: d },
+      physics: {
+        raycastInto(origin: THREE.Vector3, _dir: THREE.Vector3, _max: number, _mask: number, hit: RayHit) {
+          hit.point.set(0, 0, 0);
+          hit.normal.copy(up);
+          hit.distance = origin.y;
+          hit.surface = 'concrete';
+          return true;
+        },
+      },
+    } as unknown as Ctx;
+    const at = new THREE.Vector3();
+    const relief = () => d.mesh.geometry.getAttribute('aDecal').getZ(d.base('crater')) % 1;
+    for (const kind of ['plasma', 'plasmaBurst', 'thermoRocket'] as const) {
+      blastMark(ctx, at, 8, kind);
+      expect(relief()).toBe(0);
+    }
+    blastMark(ctx, at, 8, 'rocket');
+    const dug = relief();
+    expect(dug).toBeGreaterThan(0);
+    blastMark(ctx, at, 13, 'thermoRocket');
+    expect(relief()).toBeCloseTo(dug);
+    expect(d.live('crater')).toBe(1);
+  });
 
   it('writes marks into the crater ring, fades them out and empties their slots', () => {
     const d = new Decals(patcher, atlas);
