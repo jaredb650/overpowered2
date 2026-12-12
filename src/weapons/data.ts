@@ -658,7 +658,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.5, damage: 100, force: 90,
     muzzle: 'rocket', tracer: 'heavy',
     sounds: [{ id: 'rocket_fire', pitchJitter: 0.03 }],
-    reloadFoley: [[0.15, 'reload_rocket'], [0.8, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
+    reloadFoley: [[0.06, 'rocket_open'], [0.47, 'rocket_slide'], [0.78, 'rocket_lock']], drawSound: 'weapon_draw_heavy',
     recoil: 1, kick: 0.022, shake: 0.04, fovPunch: 2.2,
     laser: true,
   },
@@ -797,6 +797,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.45, damage: 99999, force: 90,
     muzzle: 'autocannon', tracer: 'heavy', casing: 'cannon',
     sounds: [{ id: 'autocannon_boom' }],
+    reloadFoley: [[0.12, 'autocannon_out'], [0.54, 'autocannon_seat'], [0.72, 'autocannon_rack']],
     drawSound: 'weapon_draw_heavy', scope: true,
     // A cannon at the shoulder (owner, 2026-12-03): kick 0.045, shake 0.06 and punch 4 until then.
     recoil: 1, kick: 0.065, shake: 0.085, fovPunch: 5.5,
@@ -861,7 +862,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     killStop: HEAVY_KILL_STOP, impactScale: 1.6,
     muzzle: 'revolver', tracer: 'heavy', casing: null,
     sounds: [{ id: 'revolver_shot', pitchJitter: 0.02 }],
-    reloadFoley: [[0.04, 'revolver_open'], [0.34, 'revolver_load'], [0.74, 'revolver_close'], [0.9, 'revolver_cock']],
+    reloadFoley: [
+      [0.03, 'judge_open'], [0.18, 'judge_brass'], [0.3, 'judge_load'], [0.74, 'judge_shut'], [0.89, 'judge_cock'],
+    ],
     recoil: 1, kick: 0.03, shake: 0.03, fovPunch: 2.4,
     // Right click fans the hammer, so no ADS: up to three bars of 0.4 s, heads painted while held (0.35 s more on a man for
     // another lock on him), a shot a bar every 0.1 s on release with the world at half speed.
@@ -1054,7 +1057,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 1 / 30, damage: 9, severMult: 0, canSever: false, force: 1, headshotMult: 1,
     muzzle: 'flame', tracer: 'bullet',
     sounds: [],
-    reloadFoley: [[0.1, 'reload_cell'], [0.72, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
+    reloadFoley: [[0.025, 'kiln_vent'], [0.59, 'kiln_tank'], [0.74, 'kiln_valve']], drawSound: 'weapon_draw_heavy',
     recoil: 0.14, kick: 0, shake: 0.0015,
     // Zooms like akimbo on right click: modest FOV narrow, no sight picture, gun stays at the hip.
     ads: { zoom: 0.3, time: 0.15, hipZoom: true },

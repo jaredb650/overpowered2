@@ -750,7 +750,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       interval: TUNING.rocketTwin.interval,
       reloadTime: TUNING.rocketTwin.reloadTime,
       twinTube: true,
-      reloadFoley: [[0.12, 'reload_rocket'], [0.48, 'reload_rocket'], [0.84, 'reload_bolt']],
+      reloadFoley: [[0.06, 'rocket_open'], [0.45, 'rocket_slide'], [0.575, 'rocket_slide'], [0.78, 'rocket_lock']],
     },
     adjust: d => ({
       sounds: [...d.sounds, { id: 'quiver_tube', volume: 0.48, pitch: 0.92, pitchJitter: 0.04 }],

@@ -872,6 +872,21 @@ const gunShots: SoundDef[] = [
   // The first game's pump, cut out of its shotgun shot into its two strokes, so they land on the viewmodel's pump.
   { ...sample('guns/pump_rack_back.mp3', 'foley', 0.16), id: 'pump_rack_back' },
   { ...sample('guns/pump_rack_forward.mp3', 'foley', 0.16), id: 'pump_rack_forward' },
+  // ElevenLabs reload foley, layered and trimmed per action. Levels use the loudest 50 ms of each finished clip.
+  shot('rocket_open', 'guns/rocket_open.mp3', 'foley', 0.116, 0.2885),
+  shot('rocket_slide', 'guns/rocket_slide.mp3', 'foley', 0.095, 0.2819),
+  shot('rocket_lock', 'guns/rocket_lock.mp3', 'foley', 0.135, 0.2641),
+  shot('autocannon_out', 'guns/autocannon_out.mp3', 'foley', 0.116, 0.2659),
+  shot('autocannon_seat', 'guns/autocannon_seat.mp3', 'foley', 0.135, 0.2705),
+  shot('autocannon_rack', 'guns/autocannon_rack.mp3', 'foley', 0.127, 0.3110),
+  shot('judge_open', 'guns/judge_open.mp3', 'foley', 0.106, 0.2454),
+  shot('judge_brass', 'guns/judge_brass.mp3', 'foley', 0.084, 0.3058),
+  shot('judge_load', 'guns/judge_load.mp3', 'foley', 0.119, 0.2862),
+  shot('judge_shut', 'guns/judge_shut.mp3', 'foley', 0.127, 0.2661),
+  shot('judge_cock', 'guns/judge_cock.mp3', 'foley', 0.098, 0.2110),
+  shot('kiln_vent', 'guns/kiln_vent.mp3', 'foley', 0.105, 0.2905),
+  shot('kiln_tank', 'guns/kiln_tank.mp3', 'foley', 0.127, 0.2724),
+  shot('kiln_valve', 'guns/kiln_valve.mp3', 'foley', 0.099, 0.3318),
   // Recorded reload & bolt foley (owner, 2026-11-23): Gimlet, Harrow, Awl, and 12-gauge shell insertion, levelled on the foley mix
   // to match synth reload foley (~0.125).
   shot('shotgun_shell_in', 'guns/shotgun_shell_in.mp3', 'foley', 0.115, 0.172, { pitchJitter: 0.05 }),
