@@ -121,6 +121,8 @@ describe('who can be executed (A4, spec section 2)', () => {
       { body: 'floor', state: 'floor', weapon: 'sword' },
       { body: 'downed', state: 'downed', weapon: 'sword' },
       { body: 'back', state: 'takedown', weapon: 'sword' },
+      { body: 'air', state: 'hurt', weapon: 'smg' },
+      { body: 'air', state: 'hurt', weapon: 'sword' },
       { body: 'stand', state: 'mortal', weapon: 'greatsword' },
       { body: 'kneel', state: 'surrendered', weapon: 'greatsword' },
       { body: 'floor', state: 'floor', weapon: 'greatsword' },

@@ -34,6 +34,13 @@ import takedownStab from './scenes/takedownStab';
 import takedownSlit from './scenes/takedownSlit';
 import takedownBrute from './scenes/takedownBrute';
 
+import airSkullCrush from './scenes/airSkullCrush';
+import airNeckSnap from './scenes/airNeckSnap';
+import airElbowDrop from './scenes/airElbowDrop';
+import airBladePlunge from './scenes/airBladePlunge';
+import airBladeCleave from './scenes/airBladeCleave';
+import airBladeBehead from './scenes/airBladeBehead';
+
 export const SCENES: readonly ExecScene[] = [
   pistol, knife, grenade, headRip, floorPistol, floorKnife, stomp,
   katanaStab, katanaDraw, katanaBehead, katanaSkewer, katanaCuts, katanaRise, katanaDisarm, katanaSpin,
@@ -41,6 +48,7 @@ export const SCENES: readonly ExecScene[] = [
   boneSpear, spearHand, faceDent, headChop, whipSnap,
   takedownStab, takedownSlit, takedownBrute,
   ...claymoreScenes,
+  airSkullCrush, airNeckSnap, airElbowDrop, airBladePlunge, airBladeCleave, airBladeBehead,
 ];
 
 /**
@@ -53,8 +61,8 @@ export const SCENES: readonly ExecScene[] = [
  */
 export const KATANA_EXECUTIONS = true;
 
-/** A katana scene: one the katana owns (`weapons: ['sword']`), or any `katana*` id (its placeholders included). */
-export const isKatanaScene = (s: ExecScene): boolean => s.id.startsWith('katana') || (s.weapons?.includes('sword') ?? false);
+/** A katana scene: one the katana exclusively owns (`weapons: ['sword']`), or any `katana*` id (its placeholders included). */
+export const isKatanaScene = (s: ExecScene): boolean => s.id.startsWith('katana') || (s.weapons?.length === 1 && s.weapons[0] === 'sword');
 
 /** The scenes the game may offer: every scene file, less the katana's while `katana` is off. */
 export function scenesInPlay(katana: boolean = KATANA_EXECUTIONS): readonly ExecScene[] {

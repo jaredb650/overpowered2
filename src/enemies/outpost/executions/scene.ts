@@ -22,7 +22,8 @@ export const CLAYMORE_IDS = [
   'claymoreBreaker', 'claymoreMillwheel', 'claymoreAnvil', 'claymoreStake',
 ] as const;
 
-export type ExecId = typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export const AIR_IDS = ['airSkullCrush', 'airNeckSnap', 'airElbowDrop', 'airBladePlunge', 'airBladeCleave', 'airBladeBehead'] as const;
+export type ExecId = typeof AIR_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -30,7 +31,7 @@ export type ExecId = typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade
   | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop' | 'whipSnap'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
-export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back' | 'air';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
@@ -41,7 +42,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS,
+  ...CLAYMORE_IDS, ...AIR_IDS,
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -276,6 +277,8 @@ export interface ExecScene {
   blade?: boolean;
   /** A bare-hand scene of several blows, or with a long aftermath (the head chop): up to MAX_LENGTH_LONG. */
   long?: boolean;
+  /** Carry the player down onto the target from a real dive. Framing distance is the camera lean. */
+  air?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
   takedown?: boolean;
   /**
@@ -361,6 +364,8 @@ export interface SceneApi {
   headSplit?(): HeadSplit | null;
 
   // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
+  /** The sword in hand for scenes shared by the two blades. */
+  readonly bladeProp?: 'katana' | 'claymore';
   /** The energy blade is fitted. */
   readonly energy: boolean;
   readonly katana: KatanaApi;
@@ -441,6 +446,7 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
   kneel: { dist: [0.45, 0.55], drop: [0, 0.4] },
   floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
   downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
+  air: { dist: [0, 0.3], drop: [0, 0.35] },
   back: { dist: [0.35, 0.9], drop: [0, 0.25] },
 };
 /** The katana's wider distances (a blade reaches further than a fist or a muzzle); the drops as above. */
@@ -449,6 +455,7 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
   kneel: { dist: [0.45, 1.3], drop: FRAMING_RANGE.kneel.drop },
   floor: { dist: [0.45, 0.9], drop: FRAMING_RANGE.floor.drop },
   downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
+  air: FRAMING_RANGE.air,
   back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },
 };
 /** A `behind` scene stands back at his feet: his position is near his chest, and his legs lie more than a metre behind it. */
@@ -465,6 +472,8 @@ export const MAX_MORE = 3;
 export const REACH = 0.69;
 /** The glide into place, and the hold on his root before the kill so the ragdoll starts from a still body. */
 export const GLIDE = 0.2;
+/** Time to close the last horizontal gap above the victim while falling. */
+export const GLIDE_AIR = 0.07;
 /** Snappier glide for rear takedowns: closes 2 m cleanly before the grab lands. */
 export const GLIDE_TAKEDOWN = 0.18;
 export const ROOT_STILL = 0.1;

@@ -2539,3 +2539,20 @@ cheat panel's execution row can force it; with no room to swing, a forced press 
 - Seen from behind, he bursts nearly along the line of the pieces' flight, so they look bunched for the first few frames.
 - His feet and hands do not drag on the floor or react; nothing of him collides with the world while he is swung (the room
   lines only keep it out of walls).
+
+## Aerial assassinations
+
+Press Crouch above a soldier or from a ledge hang. The normal dive controls the approach. Once the player reaches head height,
+`Player.finishDrop` offers the rest of the fall to `Executions.beginAirAssassinate`. The player keeps the incoming heading and
+closes the last horizontal gap in 70 ms. The soldier stays in place. The framing distance moves only the eye, so the player's
+feet stay directly over the soldier at contact. The strike lands 190–210 ms into the scene, then the player sinks to the floor,
+looks up and regains control by 660 ms. Dash can interrupt recovery after the strike.
+
+- The bare-hand variations are `airSkullCrush`, `airNeckSnap` and `airElbowDrop`.
+- Katana and Claymore share `airBladePlunge`, `airBladeCleave` and `airBladeBehead`. The active prop appears on frame zero.
+- Only eligible solo Outpost soldiers use the scenes. Other targets, blocked paths and multiplayer keep the existing dive finish.
+  The slam affects nearby enemies once, at contact.
+
+In the execution sandbox, open `/?sandbox=executions&state=air&exec=airBladeCleave&weapon=greatsword` and call
+`window.__exec.play()` when `window.__exec.ready` is true. Use `weapon=sword` for the katana or `weapon=smg` for the bare-hand set.
+The sandbox drives the actual Crouch input. The controller and scene tests cover the handoff, arm motion, placement and release.

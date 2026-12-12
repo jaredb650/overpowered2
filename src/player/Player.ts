@@ -111,6 +111,8 @@ export class Player implements PlayerSystem {
    * kick it gives back.
    */
   sprung = false;
+  /** Outpost may take over the final descent in single player. */
+  airAssassinateExec?: PlayerSystem['airAssassinateExec'];
   /** Diving onto a man below to finish him (parkour phase 2). Scripted only in where it steers: it falls and collides as air. */
   dropAssassinating = false;
   /** The finisher the dive ends in: a plunge with a melee weapon out, a grab-and-slam with anything else. */
@@ -741,7 +743,7 @@ export class Player implements PlayerSystem {
     });
     events.on('player:landed', e => anim.landed(e.impact));
     events.on('player:slam', e => anim.slammed(e.impact, e.big));
-    events.on('player:dropkill', e => anim.dropKilled(e.kind));
+    events.on('player:dropkill', e => { if (!this.parked) anim.dropKilled(e.kind); });
     events.on('player:dashed', e => {
       const c = Math.cos(this.yaw);
       const sn = Math.sin(this.yaw);
@@ -791,6 +793,8 @@ export class Player implements PlayerSystem {
       for (let i = 1; i <= ticks; i++) {
         this.simYaw = lerp(startYaw, this.yaw, i / ticks);
         this.tick(this.fixedDt);
+        // park() resets the accumulator during an aerial handoff. No free movement ticks in the seat.
+        if (this.parked) return;
       }
       this.accumulator -= ticks * this.fixedDt;
     }
@@ -967,6 +971,7 @@ export class Player implements PlayerSystem {
 
     this.categorize();
     if (this.dropAssassinating) this.dropAfterMove(h);
+    if (this.parked) return;
     // Up off a ledge: a higher lip in front is caught without having to push into the wall.
     if (this.dyneT > 0 && !this.grounded && this.v.y > -2 && this.grabAhead(-this.dyneN.x, -this.dyneN.z, false, this.dyneTop + T.hangRegrabRise)) return;
     if (this.wallRunning) this.wallStick();
@@ -3123,6 +3128,21 @@ export class Player implements PlayerSystem {
     this.landGraceT = this.landWeightT = 0;
     this.slideQueued = false;
     const enemies = (this.ctx as { enemies?: { applyDamage?(e: EnemyInstance, d: DamageInfo): unknown; query?(c: THREE.Vector3, r: number, out: EnemyInstance[]): number } }).enemies;
+    // Landed on him or beside him: the air moves come back, and the kick's free air kick with them.
+    this.hasDoubleJump = true;
+    this.jetBurnT = 0;
+    this.hasLastWall = false;
+    this.flung = false;
+    this.sprung = true;
+    if (this.airAssassinateExec && this.pos.y - e.position.y > 0.4 && !this.grounded) {
+      this.position.copy(this.pos);
+      if (this.airAssassinateExec({
+        enemy: e, kind, weapon: this.ctx.weapons?.current, fall,
+        onKill: () => {
+          if (kind === 'slam' && enemies?.applyDamage && enemies.query) this.dropShock(enemies as Parameters<Player['dropShock']>[0], e);
+        },
+      })) return;
+    }
     const d = this.dropDamage;
     if (typeof enemies?.applyDamage === 'function') {
       const flatX = -Math.sin(this.simYaw);
@@ -3153,12 +3173,6 @@ export class Player implements PlayerSystem {
     }
     // Single player only: GameTime drops hit-stop in co-op, where it would stop every screen's world.
     this.ctx.time.hitStop?.(T.dropKillHitStop, 0.05);
-    // Landed on him or beside him: the air moves come back, and the kick's free air kick with them.
-    this.hasDoubleJump = true;
-    this.jetBurnT = 0;
-    this.hasLastWall = false;
-    this.flung = false;
-    this.sprung = true;
     this.recoverT = T.dropKillRecover;
     this.dropRecover = true;
     this.arms(T.dropKillRecover + ARMS_SLACK);
@@ -3869,6 +3883,11 @@ export class Player implements PlayerSystem {
     this.parked = true;
     // Nothing steps the body layer in a seat, so a slide's legs or a hand off the weapon would wait there for the exit.
     this.moveAnim.reset();
+  }
+
+  /** A dash pressed while the execution owned input still gets its normal movement tick and charge cost. */
+  bufferDash(): void {
+    this.dashBufferT = T.dashBuffer;
   }
 
   unpark(grace: number): void {

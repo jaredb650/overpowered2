@@ -34,8 +34,9 @@ import { poseKatana } from '../../../weapons/viewmodels/katanaKit';
 import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
+import { landingHeight, landingPitch } from './air';
 import {
-  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
+  GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -231,10 +232,10 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
 export function armCheck(
-  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean } = {},
+  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; bladeProp?: 'katana' | 'claymore' } = {},
 ): ArmReport {
   const dt = opts.dt ?? 1 / 120;
-  const bladeProp = scene.weapons?.includes('greatsword') ? 'claymore' : 'katana';
+  const bladeProp = opts.bladeProp ?? (scene.weapons?.includes('greatsword') ? 'claymore' : 'katana');
   const hands = realHands();
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
@@ -289,7 +290,7 @@ export function armCheck(
   };
   const real: Record<string, unknown> = {
     ctx: new Proxy({ render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt } }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
-    enemy, char, body, energy: false, lane: null, limb: null, katana,
+    enemy, char, body, bladeProp, energy: false, lane: null, limb: null, katana,
     point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     topOf: (p: VictimPoint, out: THREE.Vector3) => topOf(char, p, out),
     bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(enemy.yaw, d, out),
@@ -401,7 +402,7 @@ export function armCheck(
   const end = scene.length;
   const baseYaw = body === 'back' ? Math.PI : 0;
   const sideX = -(framing.side ?? 0);
-  const glide = scene.takedown ? GLIDE_TAKEDOWN : GLIDE;
+  const glide = scene.air ? GLIDE_AIR : scene.takedown ? GLIDE_TAKEDOWN : GLIDE;
   const splitRagdoll = scene.ragdollAt !== undefined && scene.ragdollAt > scene.killAt;
   const stillAt = splitRagdoll ? scene.ragdollAt! : scene.killAt;
   let killed = false;
@@ -487,12 +488,14 @@ export function armCheck(
     const delta = Number.isNaN(free.delta) ? wrapAngle(aim.yaw - free.yaw) : free.delta;
     const lookYaw = free.yaw + delta * (1 - f);
     const lookPitch = free.pitch + (aim.pitch - free.pitch) * (1 - f);
+    if (scene.air) eye.y += landingHeight(1.4, char.rig.height, t, scene.killAt);
     camera.position.copy(eye);
-    camera.rotation.set(lookPitch + cam.y, lookYaw + cam.x, 0, 'YXZ');
+    const pitch = scene.air ? landingPitch(-1.2, cam.y, k, t, scene.killAt, scene.length) : lookPitch + cam.y;
+    camera.rotation.set(pitch, (scene.air ? 0 : lookYaw) + cam.x, 0, 'YXZ');
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
-    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(p.prop, p.hand, p.show, p.socket);
+    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(p.prop === 'katana' ? bladeProp : p.prop, p.hand, p.show, p.socket);
     for (const c of scene.cues) if ('call' in c && c.t > prev && c.t <= t) hook('cue', () => scene.hooks?.cue?.(api, c.call));
     if (!killed && t >= scene.killAt) {
       killed = true;
@@ -548,7 +551,7 @@ export function armCheck(
       // A scene that carries the player (`steps`): from the eye, so the carry is not counted either (what the arms do; the
       // blade's travel in the world, the dash in it, is exec-measure's K5).
       const cq = camera.quaternion;
-      const from = scene.steps && scene.steps.length > 0 ? eye : ZERO;
+      const from = scene.air || (scene.steps && scene.steps.length > 0) ? eye : ZERO;
       w = {
         tip: toWorld(tip, new THREE.Vector3()).sub(from), base: toWorld(base, new THREE.Vector3()).sub(from), part: toWorld(part, new THREE.Vector3()).sub(from),
         edge: new THREE.Vector3(0, -1, 0).applyQuaternion(q).applyQuaternion(cq), flat: new THREE.Vector3(1, 0, 0).applyQuaternion(q).applyQuaternion(cq),

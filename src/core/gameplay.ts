@@ -318,7 +318,7 @@ export interface KatanaSlashIndicator {
 }
 
 export interface WeaponSystem extends GameSystem {
-  readonly katanaSheath?: { bloody: boolean };
+  readonly katanaSheath?: { bloody: boolean; snapDrawn?(): void };
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
    * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
@@ -1444,7 +1444,21 @@ export interface KillEvent {
   explosionId: number | null;
 }
 
+/** A real dive reached a soldier. A scene can take the rest of the fall and fire the landing once. */
+export interface AirLanding {
+  enemy: EnemyInstance;
+  kind: 'blade' | 'slam';
+  weapon: string | undefined;
+  fall: number;
+  onKill: () => void;
+}
+
 declare module './contracts' {
+  interface PlayerSystem {
+    bufferDash?(): void;
+    airAssassinateExec?: (landing: AirLanding) => boolean;
+  }
+
   interface DamageInfo {
     /** Same value for every hit from one explosion. KillEvent.explosionId reads it. */
     explosionId?: number;

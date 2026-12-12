@@ -267,6 +267,18 @@ export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: 
 /** The player's capsule standing with its feet at `feet` touches the world (the check every placement uses). */
 export const playerBlocked = (world: PlaceWorld, feet: THREE.Vector3): boolean => blocked(world, feet, PLAYER_RADIUS, PLAYER_HEIGHT);
 
+/** The player closes horizontally first, then descends vertically above the target. */
+export function diveClear(world: PlaceWorld, from: THREE.Vector3, feet: THREE.Vector3): boolean {
+  if (playerBlocked(world, feet)) return false;
+  const half = PLAYER_HEIGHT / 2 - PLAYER_RADIUS;
+  _c.copy(from).y += PLAYER_HEIGHT / 2;
+  _motion.set(feet.x - from.x, 0, feet.z - from.z);
+  if (_motion.lengthSq() > 1e-6 && world.sweepCapsule(_c, PLAYER_RADIUS, half, _motion, MASK)) return false;
+  _c.add(_motion);
+  _motion.set(0, feet.y + 0.06 - from.y, 0);
+  return !world.sweepCapsule(_c, PLAYER_RADIUS, half, _motion, MASK);
+}
+
 /** Samples on a leg of `len` metres (both ends included: this + 1). */
 const legSamples = (len: number): number => Math.max(1, Math.ceil(len / PATH_STEP - 1e-9));
 

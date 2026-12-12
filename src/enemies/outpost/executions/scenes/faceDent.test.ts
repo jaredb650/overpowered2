@@ -246,7 +246,8 @@ describe('the camera options the face dent added to the core (opt-in)', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
       if (s === faceDent || s.id === 'headChop') continue;
-      expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();
+      if (s.id === 'airSkullCrush') expect(s.kill?.headBurst).toBe(true);
+      else expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();
       if (s.id.startsWith('claymore')) {
         expect(riseAt(s, s.length), s.id).toBe(1);
         continue;

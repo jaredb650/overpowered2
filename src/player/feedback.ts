@@ -565,10 +565,11 @@ export class MovementFeedback {
    */
   private dropKill(kind: 'blade' | 'slam', at: THREE.Vector3): void {
     const { audio, fx, render } = this.ctx;
+    const cinematic = this.ctx.player.parked;
     if (kind === 'blade') {
       audio.play('parkour_drop_blade', { position: at, volume: 1, pitchJitter: 0.04 });
       fx.dust(at, UP, 0.8);
-      render.post.chromatic(0.3, 0.16);
+      if (!cinematic) render.post.chromatic(0.3, 0.16);
       return;
     }
     audio.play('parkour_drop_slam', { position: at, volume: 1, pitchJitter: 0.04 });
@@ -579,8 +580,10 @@ export class MovementFeedback {
       fx.dust(this.feet, UP, scale);
     }
     fx.chips(at, 0x6f6a63, 10);
-    render.post.radialBlur(0.4, 0.22);
-    render.post.chromatic(0.4, 0.18);
+    if (!cinematic) {
+      render.post.radialBlur(0.4, 0.22);
+      render.post.chromatic(0.4, 0.18);
+    }
     // Stand-in renderers in the tests have no decals.
     render.decals?.add('crack', at, UP, DROP_CRACK, Math.random() * Math.PI * 2);
     this.ctx.physics.radialImpulse(at, MOVE.dropKillShockRadius, 24);

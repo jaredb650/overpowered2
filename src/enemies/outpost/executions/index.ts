@@ -22,9 +22,10 @@
  */
 import * as THREE from 'three';
 import { moveToPose } from '../../movement';
+import { landingHeight, landingPitch } from './air';
 import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
-import type { EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
+import type { AirLanding, EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
 import { clamp, smoothstep, wrapAngle } from '../../../core/math';
 import { HumanoidBone as HB } from '../../../characters/rig';
@@ -51,13 +52,13 @@ import {
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
-import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, roomBehind, roomClear, stepPoint, type Placement } from './place';
+import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import { bodyTypeOf } from '../elite/plan';
 import {
-  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
+  GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
@@ -65,7 +66,7 @@ import {
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, isTakedownRear, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
 
-const glideOf = (sc: Pick<ExecScene, 'takedown'>): number => (sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
+const glideOf = (sc: Pick<ExecScene, 'takedown' | 'air'>): number => (sc.air ? GLIDE_AIR : sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
 
 /** The F part of a prompt, in the red-orange of the spec. */
 export const PROMPT_COLOR = '#ff6a3a';
@@ -178,6 +179,7 @@ const blankMetrics = (): ExecMetrics => ({
 
 /** One scene under way. */
 interface Run {
+  landing?: AirLanding;
   bladeProp: 'katana' | 'claymore';
   scene: ExecScene;
   s: Soldier;
@@ -452,6 +454,7 @@ export class Executions {
     const { ctx } = this.w;
     (ctx.weapons as { meleeHold?: unknown }).meleeHold = this.hold;
     (ctx.weapons as { instinctExec?: InstinctExec | null }).instinctExec = this.instinct;
+    ctx.player.airAssassinateExec = landing => this.beginAirAssassinate(landing);
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
@@ -1372,11 +1375,37 @@ export class Executions {
     return w.current === 'sword' && (w.fitted?.has('swordEnergy') ?? false);
   }
 
-  private start(s: Soldier, state: ExecState, scene: ExecScene, at: Placement): void {
+  /** Continue along the incoming heading. Do not walk either participant to a face-to-face spot. */
+  beginAirAssassinate(landing: AirLanding): boolean {
+    const { enemy, weapon } = landing;
+    const { player, weapons, physics } = this.w.ctx;
+    if (this.run || !this.allowed() || !player.alive || player.parked || !enemy.alive || enemy.isBoss || enemy.machine) return false;
+    const s = soldierOf(enemy);
+    if (!s) return false;
+    const e = s.e as Enemy;
+    if (e.scriptedNpc || e.carried || e.pinned || e.downed || e.airborne || e.char.severed.has('head')) return false;
+    const blade = weapon === 'sword' || weapon === 'greatsword';
+    const pool = this.scenes.filter(sc => sc.air && (blade ? sc.weapons?.includes(weapon) : !sc.weapons));
+    const forced = this.force ?? EXEC_LAB.force;
+    const fresh = pool.filter(sc => !this.recent.includes(sc.id));
+    const choices = fresh.length ? fresh : pool;
+    const scene = pool.find(sc => sc.id === forced) ?? choices[Math.floor(Math.random() * choices.length)];
+    if (!scene || !diveClear(physics, player.position, e.position)) return false;
+    _placement.spot.copy(e.position);
+    _placement.victim.copy(e.position);
+    _placement.yaw = player.yaw;
+    if (weapon === 'sword' && weapons.katanaDrawn === false) {
+      weapons.katanaSheath?.snapDrawn?.();
+    }
+    this.start(s, 'hurt', scene, _placement, landing);
+    return true;
+  }
+
+  private start(s: Soldier, state: ExecState, scene: ExecScene, at: Placement, landing?: AirLanding): void {
     const { ctx } = this.w;
     const e = s.e as Enemy;
     const p = ctx.player;
-    const body = BODY_OF[state];
+    const body = landing ? 'air' : BODY_OF[state];
     const down = ctx.gore.downed?.(e.char) ?? null;
     // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
     // he fell — NEVER call `giveBack()`, NEVER snap upright or overwrite ragdoll pose/root.
@@ -1411,7 +1440,7 @@ export class Executions {
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.
     if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;
-    const keepBodyInPlace = ragdoll || scene.ground !== undefined || scene.takedown === true || scene.behind === true;
+    const keepBodyInPlace = !!landing || ragdoll || scene.ground !== undefined || scene.takedown === true || scene.behind === true;
     const run: Run = {
       scene, s, e, char: e.char, state, body, ragdoll, t: 0, prev: -1,
       from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
@@ -1421,7 +1450,8 @@ export class Executions {
       lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
-      bladeProp: scene.weapons?.includes('greatsword') ? 'claymore' : 'katana',
+      landing,
+      bladeProp: (landing ? landing.weapon === 'greatsword' : scene.weapons?.includes('greatsword')) ? 'claymore' : 'katana',
       spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
       freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
     };
@@ -1460,9 +1490,11 @@ export class Executions {
       this.setPosture(run, -1);
       // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
       // on his bones over START_BLEND rather than snapping to the scene's (S10).
-      e.char.anim.blendFrom?.(START_BLEND);
+      e.char.anim.blendFrom?.(scene.air ? GLIDE_AIR : START_BLEND);
     }
     scene.hooks?.begin?.(run.api);
+    // Aerial props are in hand from the first frame. step() only crosses times strictly after zero.
+    if (scene.air) this.fireCues(run);
   }
 
   /** One frame of a scene, before the men are animated. */
@@ -1554,6 +1586,12 @@ export class Executions {
       const own = eye.y - drop * k;
       eye.y = own + (run.aimPoint.y - own) * lvl * k - _cam.z * k;
     } else eye.y -= (drop + _cam.z) * k;
+    if (sc.air) {
+      // The feet land on his centreline. Lean back just enough to keep the crown between the wrists.
+      const lean = fr.dist * k * (1 - smoothstep(sc.killAt + 0.08, sc.length, t));
+      eye.x += Math.sin(run.yaw0) * lean;
+      eye.z += Math.cos(run.yaw0) * lean;
+    }
     let aimYaw: number, aimPitch: number;
     if (!run.killed) {
       _b.subVectors(run.aimPoint, eye);
@@ -1598,6 +1636,10 @@ export class Executions {
     }
     p.yaw = run.yaw0 + wrapAngle(aimYaw - run.yaw0) * k + _cam.x;
     p.pitch = run.pitch0 + (aimPitch - run.pitch0) * k + _cam.y;
+    if (sc.air) {
+      p.yaw = run.yaw0 + _cam.x;
+      p.pitch = landingPitch(run.pitch0, _cam.y, k, t, sc.killAt, sc.length);
+    }
     const cp = Math.cos(p.pitch);
     (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
     if (this.metrics.standError !== this.metrics.standError && t >= glide) {
@@ -1624,6 +1666,12 @@ export class Executions {
       this.kill(run, sc.kill);
     }
 
+    if (sc.air && run.killed && ctx.input.pressed?.('dash')) {
+      p.carry(run.spot);
+      this.finish(run, false, true);
+      p.bufferDash?.();
+      return;
+    }
     // The gun back up, then the player free.
     if (!run.drawn && t >= sc.drawAt) {
       run.drawn = true;
@@ -1646,6 +1694,10 @@ export class Executions {
   /** Where the player is carried at `t`: along the glide to the spot, then along the scene's steps (and the floor under them). */
   private carryPoint(run: Run, t: number, out: THREE.Vector3): THREE.Vector3 {
     out.lerpVectors(run.from, run.spot, smoothstep(0, glideOf(run.scene), t));
+    if (run.scene.air) {
+      out.y = run.spot.y + landingHeight(run.from.y - run.spot.y, run.char.rig.height, t, run.scene.killAt);
+      return out;
+    }
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
     stepsAt(run.scene, t, _st, undefined, run.spot.y, _span2);
@@ -1745,8 +1797,9 @@ export class Executions {
     // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
     if (hands) {
       for (const k of sc.props) {
-        if (!(k.t > lo && k.t <= t) || !hasProp(hands, k.prop)) continue;
-        hands.setProp(k.prop, k.hand, k.show && !(run.energy && k.prop === 'sheath'), k.socket);
+        const prop = k.prop === 'katana' ? run.bladeProp : k.prop;
+        if (!(k.t > lo && k.t <= t) || !hasProp(hands, prop)) continue;
+        hands.setProp(prop, k.hand, k.show && !(run.energy && prop === 'sheath'), k.socket);
       }
     }
     for (const c of sc.cues) {
@@ -1908,6 +1961,12 @@ export class Executions {
     this.metrics.kills++;
     cut(this.o, run.s);
     if (!run.rewarded) this.give(run);
+    if (run.landing) {
+      const { kind, fall, onKill } = run.landing;
+      run.landing = undefined;
+      onKill();
+      this.w.ctx.events.emit('player:dropkill', { kind, position: run.spot.clone(), fall, targetUid: run.e.uid });
+    }
     run.scene.hooks?.killed?.(run.api);
     this.w.ctx.events.emit('execution:kill', {
       enemy: run.e,
@@ -2087,7 +2146,7 @@ export class Executions {
       cam.updateProjectionMatrix();
     }
     // A `sheathed` scene has the sword in the hands from the tap: its arms' camera goes over with the glide.
-    const handsActive = (sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
+    const handsActive = (sc.air || sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
     const armsFov = !handsActive ? run.viewFov0 : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
@@ -2782,6 +2841,7 @@ class Api implements SceneApi {
   }
 
   // The katana's helpers: his body axes into the world, then E2's hands or E3's gore, each a no-op without them.
+  get bladeProp() { return this.r.bladeProp; }
   get energy(): boolean { return this.r.energy; }
   topOf(p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
     return topOf(this.r.char, p, out);

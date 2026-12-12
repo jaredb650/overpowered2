@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { AirLanding } from '../core/gameplay';
 import type { DamageInfo } from '../core/contracts';
 import type { Physics } from '../physics/Physics';
 import { ClaimValidator, claimClass } from '../net/authority';
@@ -65,6 +66,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  game.player.airAssassinateExec = undefined;
   MOVE.airAssassinate = true;
   game.ctx.time.gate = null;
 });
@@ -344,6 +346,37 @@ describe('air assassination: the trigger', () => {
 });
 
 describe('air assassination: the finishers', () => {
+  it('hands a real dive to the scene above the soldier and delays the slam until contact', () => {
+    reset();
+    const p = game.player;
+    const target = enemy(0, 0, -0.6);
+    const neighbour = enemy(1.8, 0, -0.6);
+    const landings: AirLanding[] = [];
+    p.airAssassinateExec = landing => {
+      landings.push(landing);
+      p.park(p.position);
+      return true;
+    };
+    airAt(0, 6, 0);
+    press('slide');
+    for (let i = 0; i < 30 && p.dropAssassinating; i++) game.frame(1 / 30);
+    expect(p.parked).toBe(true);
+    expect(p.position.y).toBeGreaterThan(0.4);
+    expect(p.position.y).toBeLessThanOrEqual(MOVE.dropKillHitHeight);
+    expect(landings).toHaveLength(1);
+    expect(landings[0]).toMatchObject({ enemy: target, weapon: 'smg', kind: 'slam' });
+    expect(hits).toEqual([]);
+    expect(kills).toEqual([]);
+    target.alive = false;
+    landings[0]!.onKill();
+    expect(hits.map(hit => hit.uid)).toEqual([neighbour.uid]);
+    p.carry(target.position);
+    p.unpark(0);
+    step(3);
+    expect(p.isPenetrating()).toBe(false);
+    expect(p.grounded).toBe(true);
+  });
+
   it('a melee weapon out is the blade plunge: a lethal hit to the head, a boss takes 900', () => {
     for (const weapon of ['sword', 'knife', 'crowbar', 'shovel', 'baton']) {
       const e = diveOnto(weapon);
