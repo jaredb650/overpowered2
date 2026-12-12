@@ -625,8 +625,8 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 **The SPRIG's sounds** (2026-12-11). Mono 44.1 kHz, 160 kbit/s in `sfx/guns/`.
 - `sprig_shot` (0.41 s) layers the original blast at 1.135× speed with the owner's Ultramag recording at 1.44×
   starting 36 ms in. Two short synthesized tones reinforce the attack. A slice of `sprig_slide_rack` at 1.09×
-  adds a metallic accent about 50 ms in. Peak 0.763 at 48 kHz, meter 0.3754.
-- `sprig_shot_auto` uses the same attack, with a cosine fade from 120 to 180 ms. Meter 0.3754.
+  adds a metallic accent about 50 ms in. Peak 0.747 at 48 kHz, meter 0.3293.
+- `sprig_shot_auto` uses the same attack, with a cosine fade from 120 to 180 ms. Meter 0.3293.
   The Auto Sear plays it at volume 0.8 with pitch jitter 0.06.
 - `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
 - `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
@@ -638,16 +638,16 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 - `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
   rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
 
-The mix targets are 0.48 for semi, 0.38 for auto, 0.14 suppressed and 0.125 for reloads (0.13 rack).
-Both unsuppressed samples sustain the body of the shot with up to 5.8 dB of extra gain from 37 to 95 ms.
-Room sends are 0.15 for semi and 0.12 for auto to keep the reverb tail level. Suppressed stays at 0.08.
+The mix targets are 0.405 for semi, 0.34 for auto, 0.14 suppressed and 0.125 for reloads (0.13 rack).
+Both unsuppressed samples sustain the body of the shot with up to 2.9 dB of extra gain from 37 to 95 ms.
+Room sends are 0.19 for semi and 0.145 for auto to keep the reverb tail level. Suppressed stays at 0.08.
 The 180 ms auto cut limits overlap to four voices at 20 rounds per second.
 
 Single shots through the core room with no pitch jitter, measured in stereo dBFS RMS after the limiter.
 
 | Shot | First 40 ms | 40–150 ms | First 400 ms | 400–800 ms |
 |---|---|---|---|---|
-| SPRIG | -7.1 | -14.5 | -15.1 | -30.7 |
+| SPRIG | -8.0 | -16.2 | -16.2 | -30.4 |
 | Rivet | -13.6 | -14.6 | -17.9 | -31.1 |
 
 The reload as heard sits where the Ultramag's did (loudest 46 ms: mag out -20.2 against -18.7, the rack -18.4 against the slide
