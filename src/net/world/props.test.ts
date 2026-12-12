@@ -117,12 +117,16 @@ describe('barrels and props are one world in co-op', () => {
     expect(door(host).leaves[0]!.speed).toBeGreaterThan(0);
     for (const s of all) {
       const l = door(s).leaves[0]!;
+      expect(s.r.record.sounds.filter(id => id === 'door_kick')).toHaveLength(1);
+      expect(s.r.record.sounds.filter(id => id === 'door_stop')).toHaveLength(1);
       expect(l.live[l.latch]).toBe(0);
       expect(l.live).toEqual(door(host).leaves[0]!.live);
       expect(l.angle).toBeCloseTo(door(host).leaves[0]!.angle, 1);
     }
     b.objects.doors!.reset();
+    const sounds = b.r.record.sounds.length;
     b.objects.doors!.adopt(door(host).state(), true);
+    expect(b.r.record.sounds).toHaveLength(sounds);
     expect(door(b).leaves[0]!.speed).toBeCloseTo(door(host).leaves[0]!.speed, 2);
     expect(door(b).leaves[0]!.angle).toBeCloseTo(door(host).leaves[0]!.angle, 2);
     expect((b.objects.doors!.mesh.getObjectByName('Door • splinters') as THREE.InstancedMesh).count).toBe(0);

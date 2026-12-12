@@ -14,6 +14,7 @@ interface Offcut {
   body: RAPIER.RigidBody;
   age: number;
   speed: number;
+  weight: number;
 }
 
 function shard(): THREE.BufferGeometry {
@@ -71,6 +72,7 @@ export class DoorFx {
   private puff = 0;
   private live = false;
   private boards: Offcut[] = [];
+  private landingCooldown = 0;
   private seed = 731;
 
   constructor(private ctx: Ctx, private root: THREE.Group, private wood: THREE.Material) {
@@ -161,7 +163,8 @@ export class DoorFx {
         mesh.castShadow = mesh.receiveShadow = mesh.userData.dynamicShadow = true;
         this.root.add(mesh);
         if (this.boards.length >= MAX_BOARDS) this.retire(0);
-        this.boards.push({ mesh, body, speed: v.length(), age: 0 });
+        const weight = count < 5 ? 0 : Math.min(1, Math.sqrt(count / 45));
+        this.boards.push({ mesh, body, speed: v.length(), age: 0, weight });
         if (++made >= 18) return;
       }
     }
@@ -175,6 +178,8 @@ export class DoorFx {
   }
 
   update(dt: number): void {
+    this.landingCooldown -= dt;
+    let landing: Offcut | undefined, loudest = 0;
     for (let i = this.boards.length - 1; i >= 0; i--) {
       const board = this.boards[i]!, { body, mesh } = board;
       board.age += dt;
@@ -183,11 +188,19 @@ export class DoorFx {
       body.rotation(mesh.quaternion);
       body.linvel(axis);
       const speed = axis.length();
-      if (board.speed - speed > 3.5 && board.age > 0.12) {
-        this.ctx.audio?.play?.('wood_crunch', { position: mesh.position, volume: 0.18, pitch: 0.85, pitchJitter: 0.2 });
+      const loss = board.speed - speed;
+      if (board.weight && loss > 3.5 && board.age > 0.12) {
+        const level = board.weight * Math.min(1, loss / 7);
+        if (level > loudest) { landing = board; loudest = level; }
+        // Count only the first hard contact, even if another board masks it.
+        board.weight = 0;
       }
       board.speed = speed;
       if (board.age > 11) mesh.scale.setScalar(12 - board.age);
+    }
+    if (landing && this.landingCooldown <= 0) {
+      this.ctx.audio?.play?.('door_land', { position: landing.mesh.position, volume: loudest, pitch: 1.17 - 0.34 * loudest });
+      this.landingCooldown = 0.11;
     }
     if (!this.live) return;
     let nc = 0, nd = 0;
@@ -224,6 +237,7 @@ export class DoorFx {
   }
 
   reset(): void {
+    this.landingCooldown = 0;
     while (this.boards.length) this.retire(this.boards.length - 1);
     for (const f of this.particles) f.life = 0;
     this.live = false;

@@ -2488,7 +2488,10 @@ export class Kick {
     if (!wall) return;
     c.world.objects?.damageExplosive(wall.collider, spec.damage * this.modifiers.damage, spec.source, wall.point);
     c.fx.impact(wall.point, wall.normal, wall.surface);
-    c.audio.play('kick_impact', { position: wall.point, volume: 0.68, pitch: 0.85, pitchJitter: 0.06 });
+    // Office doors supply their own boot impact together with the wood and latch.
+    if (!c.world.objects?.isWoodenDoor?.(wall.collider)) {
+      c.audio.play('kick_impact', { position: wall.point, volume: 0.68, pitch: 0.85, pitchJitter: 0.06 });
+    }
     c.camera.kick(0.026, 0, 0.012);
   }
 }

@@ -633,6 +633,28 @@ const vehicleSamples: SoundDef[] = [
   }),
 ];
 
+// Office door foley. Singles were mastered to 0.215 on the 50 ms meter. The bank matches each pack to 0.3.
+function doorSound(id: string, level: number, fallback: string, over: Partial<MixProfile>, variants = false): SoundDef {
+  const path = `office/${id}`;
+  return {
+    ...MIX.impact, family: 'officeDoor', familyMax: 6, maxVoices: 2, perFrame: 1, near: 4, far: 28, send: 0.08,
+    ...over, id, kind: 'sample', loop: false, fallback, volume: level / (variants ? 0.3 : 0.215),
+    ...(variants ? { files: [1, 2, 3].map(i => `${path}_${i}.mp3`) } : { file: path + '.mp3' }),
+  };
+}
+
+const doorSamples: SoundDef[] = [
+  doorSound('door_open', 0.13, 'cuff_click', { pitchJitter: 0.04 }),
+  doorSound('door_close', 0.18, 'hand_plant', { pitchJitter: 0.05 }),
+  doorSound('door_hinge', 0.064, 'hand_plant', { near: 3, far: 17, priority: 2, pitchJitter: 0.12 }),
+  doorSound('door_stop', 0.21, 'body_thud', { far: 35 }),
+  doorSound('door_kick', 0.36, 'body_thud', { near: 7, far: 55, priority: 7, pitchJitter: 0.05 }),
+  doorSound('door_latch', 0.28, 'bone_crack', { near: 6, far: 42, priority: 6 }),
+  doorSound('door_hit', 0.22, 'bone_crack', { near: 6, far: 42, priority: 5, maxVoices: 3 }, true),
+  doorSound('door_split', 0.34, 'bone_crack', { near: 8, far: 58, priority: 6, send: 0.14 }, true),
+  doorSound('door_land', 0.115, 'hand_plant', { near: 3, far: 21, priority: 2, send: 0.045 }, true),
+];
+
 /**
  * Building & destructible environment SFX (sfx/destruction, owner-supplied 2026-11-27).
  * Multi-take packs are level-matched per pack and auto-normalized by bank.ts (`trimFor` targets 0.3 RMS),
@@ -1784,7 +1806,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots, ...groups].ma
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...doorSamples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...claymoreSamples, ...parkourSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

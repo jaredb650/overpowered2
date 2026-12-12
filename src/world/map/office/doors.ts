@@ -15,6 +15,8 @@ const inverse = new THREE.Quaternion(), colour = new THREE.Color();
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const clamp = THREE.MathUtils.clamp;
 const STOP = Math.PI / 2, LOOSE = 2;
+// The optional last number on a hit row carries the impulse direction in its sign.
+const HIT = 1, BLAST = 2, KICK = 3;
 const layouts = new Map<string, Timber>();
 
 interface Part { x: number; y: number; w: number; h: number; d: number; color: number }
@@ -94,6 +96,9 @@ class Door {
   shock = 0;
   syncIn = 0;
   pushed = false;
+  moving = false;
+  stopCooldown = 0;
+  splitCooldown = 0;
 
   constructor(ctx: Ctx, readonly id: number, x: number, y: number, z: number, readonly yaw: number, w: number, readonly height: number, readonly color: number) {
     this.width = w / 2 - 0.095;
@@ -264,25 +269,34 @@ export class OfficeDoors {
   private swing(d: Door, target: number): void {
     if (d.target === target || d.target === LOOSE) return;
     d.target = target;
-    this.ctx.audio?.play?.('machine_clang', { position: d.center, pitch: target ? 1.35 : 0.86, volume: 0.24 });
+    if (target && !d.swing) this.ctx.audio?.play?.('door_open', { position: d.center });
     if (!this.link?.guest) this.link?.change(d.state());
   }
 
   /** Apply the same fracture on the host and on guests, including which cut made a whole section drop. */
-  private cut(l: Leaf, next: Uint8Array, x: number, y: number, direction: number, blast: boolean, silent = false): void {
+  private cut(l: Leaf, next: Uint8Array, x: number, y: number, strike: number, released: boolean): void {
     const before = l.live;
+    const kind = Math.abs(strike), blast = kind === BLAST;
+    // A second kick can still push a door whose latch is already gone.
+    if (kind === KICK) this.ctx.audio?.play?.('door_kick', { position: l.door.center });
     if (before.every((v, i) => v === next[i])) return;
     l.live = next;
     l.count = next.reduce((n, v) => n + v, 0);
     this.dirty.add(l);
-    if (silent) return;
+    if (!strike) return;
     const at = new V(x, y, 0).applyQuaternion(l.rotation).add(l.pivot);
-    const impulse = new V(0, 0, -l.side * direction).applyQuaternion(l.rotation);
+    const impulse = new V(0, 0, -l.side * Math.sign(strike)).applyQuaternion(l.rotation);
     const lost = before.map((v, i) => v && !next[i] ? 1 : 0);
     const n = lost.reduce((sum, v) => sum + v, 0);
     if (!n) return;
     this.fx.burst(at, impulse, l.pivot.y, clamp(Math.sqrt(n / 6), 0.85, 2.2), blast);
-    this.ctx.audio?.play?.(n > 24 ? 'wood_destroyed' : 'wood_crunch', { position: at, volume: n > 24 ? 0.9 : 0.64, pitchJitter: 0.15 });
+    if (kind !== KICK) {
+      if (blast || !l.count || n > 24) {
+        // One blast can tear off both leaves, even across two network updates.
+        if (l.door.splitCooldown <= 0) this.ctx.audio?.play?.('door_split', { position: at });
+        l.door.splitCooldown = 0.075;
+      } else this.ctx.audio?.play?.(released ? 'door_latch' : 'door_hit', { position: at });
+    }
     if (lost[l.latch]) {
       const grip = new V(l.door.width - 0.116, 1.15, 0).applyQuaternion(l.rotation).add(l.pivot);
       this.debris.throw('steelDark', grip, l.rotation, half.set(0.022, 0.165, 0.023), impulse.clone().multiplyScalar(4), 18);
@@ -317,13 +331,13 @@ export class OfficeDoors {
       l.impulse(direction * force, kick ? d.width : x);
       const other = d.leaves[l.side < 0 ? 1 : 0]!;
       if (!wasLoose && other.count) other.impulse(direction * force * (kick ? 0.77 : 0.26), d.width);
-      if (!wasLoose) this.ctx.audio?.play?.('machine_clang', { position: d.center, volume: 0.48, pitch: 1.42 });
     } else if (wasLoose) l.impulse(direction * (1.2 + radius * 8), x);
-    this.cut(l, supported, x, y, direction, blast);
+    const strike = direction * (kick ? KICK : blast ? BLAST : HIT);
+    this.cut(l, supported, x, y, strike, breach && !wasLoose);
     if (!l.count) l.speed = 0;
     if (this.link) {
       const row = d.state();
-      row.push(l.side, Math.round(x * 1000), Math.round(y * 1000), direction * (blast ? 2 : 1));
+      row.push(l.side, Math.round(x * 1000), Math.round(y * 1000), strike);
       this.link.change(row);
     }
   }
@@ -392,6 +406,8 @@ export class OfficeDoors {
       (Array.isArray(s) && s.length === n / 32 && s.every(v => (v | 0) === v));
     if (!valid(a, d.leaves[0]!.live.length) || !valid(b, d.leaves[1]!.live.length)) return;
     if (!motion.every(n => Number.isInteger(n) && Math.abs(n) <= 22000)) return;
+    const released = loose && d.target !== LOOSE;
+    if (initial) d.moving = loose;
     if (initial || loose) {
       d.target = target;
       if (!loose) d.swing = target;
@@ -407,9 +423,9 @@ export class OfficeDoors {
       const next = new Uint8Array(l.live.length);
       if (typeof state === 'number') next.fill(state === -1 ? 1 : 0);
       else for (let j = 0; j < next.length; j++) next[j] = (state[j >> 5]! >>> (j & 31)) & 1;
-      const hit = motion[offset] === l.side, signed = motion[offset + 3] ?? 1;
+      const strike = !initial && motion[offset] === l.side ? motion[offset + 3]! : 0;
       this.cut(l, next, (motion[offset + 1] ?? 0) / 1000, (motion[offset + 2] ?? 0) / 1000,
-        Math.sign(signed), Math.abs(signed) === 2, initial || !hit);
+        strike, released);
     }
   }
 
@@ -486,6 +502,8 @@ export class OfficeDoors {
   /** One rotational degree of freedom per vertical hinge. No motor or closing spring after the latch breaks. */
   private freeSwing(d: Door, dt: number): void {
     const guest = this.link?.guest;
+    d.stopCooldown -= dt;
+    let moving = false;
     for (const l of d.leaves) {
       if (!l.count) continue;
       if (!guest) {
@@ -502,20 +520,28 @@ export class OfficeDoors {
         }
       }
       if (!l.speed) continue;
+      if (Math.abs(l.speed) > (d.moving ? 0.35 : 1.2)) {
+        if (!d.moving && !moving) this.ctx.audio?.play?.('door_hinge', { position: l.pivot, volume: 0.8 });
+        moving = true;
+      }
       for (let t = dt; t > 0; t -= 1 / 120) {
         const step = Math.min(1 / 120, t);
         l.angle += step * l.speed;
         l.speed = Math.sign(l.speed) * Math.max(0, Math.abs(l.speed) * Math.exp(-2.15 * step) - step * 0.48);
         if (Math.abs(l.angle) >= STOP) {
           l.angle = Math.sign(l.angle) * STOP;
-          if (Math.abs(l.speed) > 2.5) this.ctx.audio?.play?.('wood_crunch', {
-            position: l.pivot, volume: Math.min(0.7, Math.abs(l.speed) * 0.05), pitch: 0.72, pitchJitter: 0.08,
-          });
+          if (d.stopCooldown <= 0 && Math.abs(l.speed) > 2.5) {
+            // Both halves often hit the frame a few milliseconds apart.
+            const weight = Math.sqrt(l.count / l.live.length);
+            this.ctx.audio?.play?.('door_stop', { position: l.pivot, volume: weight * Math.min(1, Math.abs(l.speed) / 10) });
+            d.stopCooldown = 0.095;
+          }
           l.speed *= -0.218;
         }
       }
       this.place(l);
     }
+    d.moving = moving;
     // Both screens integrate between impulses. Only contact with an actor needs a correction.
     d.syncIn -= dt;
     if (this.link && !guest && d.pushed && d.syncIn <= 0) {
@@ -532,6 +558,7 @@ export class OfficeDoors {
     if (this.dirty.size) this.repack();
     for (const d of this.doors) {
       if (!d.leaves[0]!.count && !d.leaves[1]!.count) continue;
+      if (d.splitCooldown > 0) d.splitCooldown -= dt;
       if (d.target === LOOSE) { this.freeSwing(d, dt); continue; }
       d.shock = Math.max(0, d.shock - dt * 0.11);
       if (!d.target && !this.link?.guest) {
@@ -547,7 +574,10 @@ export class OfficeDoors {
       if (!d.target && this.ctx.player?.alive && d.near(this.ctx.player.position, 0.55)) continue;
       const next = d.swing + clamp(d.target - d.swing, -dt * 4, dt * 4);
       if (!d.target && this.inSweep(d, next)) continue;
+      if (!d.moving) this.ctx.audio?.play?.('door_hinge', { position: d.center, pitch: d.target ? 1.25 : 1.12 });
       d.swing = Math.abs(d.target - next) < 0.01 ? d.target : next;
+      d.moving = d.swing !== d.target;
+      if (!d.swing) this.ctx.audio?.play?.('door_close', { position: d.center });
       for (const l of d.leaves) { l.angle = d.swing * STOP; this.place(l); }
     }
   }
@@ -560,6 +590,9 @@ export class OfficeDoors {
     for (const d of this.doors) {
       d.swing = d.target = d.initial;
       d.shock = 0;
+      d.moving = false;
+      d.stopCooldown = 0;
+      d.splitCooldown = 0;
       d.syncIn = 0;
       d.pushed = false;
       for (const l of d.leaves) {

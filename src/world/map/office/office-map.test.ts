@@ -171,6 +171,49 @@ describe('The Office', () => {
       expect(copyDoor()).toBeTruthy();
     });
 
+    it('times the catch to contact, distinguishes breaks and limits the clatter from a whole doorway', () => {
+      const doors = world.objects.doors!, audio = rig.ctx.audio;
+      const sounds: string[] = [], landings: number[] = [];
+      let frame = 0;
+      const play = (id: string) => {
+        sounds.push(id);
+        if (id === 'door_land') landings.push(frame);
+      };
+      rig.ctx.audio = Object.create(audio, { play: { value: play } });
+      try {
+        doors.reset();
+        rig.player.reset();
+        rig.player.teleport(V(-9.6, 0.02, -4.55), 0);
+        tick(5);
+        press();
+        expect(sounds.filter(id => id.startsWith('door_'))).toEqual(['door_open', 'door_hinge']);
+        rig.player.teleport(V(-9.4, 0.02, -5.85), 0);
+        tick(3);
+        press();
+        expect(sounds).not.toContain('door_close');
+        rig.player.teleport(V(-9.4, 0.02, -4.5), 0);
+        tick(35);
+        expect(sounds.filter(id => id === 'door_close')).toHaveLength(1);
+        shoot(-9.55, 1.5);
+        shoot(-9.1, 1.15);
+        expect(sounds.filter(id => id === 'door_hit' || id === 'door_latch')).toEqual(['door_hit', 'door_latch']);
+        doors.reset();
+        flush();
+        world.objects.damageExplosivesInRadius(V(-9, 1.4, -6), 2.8, 200, 'test');
+        for (; frame < 120; frame++) tick();
+        expect(sounds.filter(id => id === 'door_split')).toHaveLength(1);
+        expect(landings.length).toBeGreaterThan(0);
+        for (let i = 1; i < landings.length; i++) expect(landings[i]! - landings[i - 1]!).toBeGreaterThanOrEqual(7);
+        expect(sounds).not.toContain('wood_crunch');
+        expect(sounds).not.toContain('wood_destroyed');
+        expect(sounds).not.toContain('machine_clang');
+      } finally {
+        rig.ctx.audio = audio;
+        doors.reset();
+        flush();
+      }
+    });
+
     it('breaks the latch on a kick, rebounds independently, settles ajar and pushes through both ways', () => {
       const doors = world.objects.doors!, d = doors.doors[1]!;
       const left = d.leaves[0]!, right = d.leaves[1]!;

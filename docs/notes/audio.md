@@ -1094,6 +1094,12 @@ Rendered at load. x4 means four rendered variants behind one id.
 
 `jump_pad_idle_loop`, `barrel_hiss_loop`, `fire_roar_loop`, `fire_crackle` x3, `crusher_slam`, `crusher_rise`, `electric_floor_loop`, `electric_zap` x3, `lava_loop`, `lava_burn`, `steam_burst`, `elite_extinguisher` x2 (an Elite carrier's fire extinguisher, `docs/notes/elite-survival.md`), `metal_groan` x3, `alarm_klaxon`, `amb_core`, `amb_foundry`, `amb_refinery`, `amb_scrapyard`, `amb_transit`, `amb_ring`. The `amb_*` beds run themselves.
 
+Office doors play `door_open` on release, `door_hinge` as they move and `door_close` when the catch actually seats.
+After a breach, a hard rebound plays `door_stop` scaled by speed. The impact is a hollow `door_hit`, a broken catch
+(`door_latch`), a boot and frame crack (`door_kick`) or a full `door_split`. Hits, splits and `door_land` each rotate
+through three takes. Only the strongest falling board in a frame gets a landing sound, with at least 110 ms between
+landings. These sounds share a six-voice limit.
+
 The Office plaza fountain plays `fountain_loop` at the basin and `fountain_step` (three splash variations) as you wade through it.
 
 ### Stealth (`synth/recipes/stealth.ts`)

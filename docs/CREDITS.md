@@ -62,6 +62,12 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
+The Office door effects in `public/audio/sfx/office` were generated on 2026-12-11 via ElevenLabs Sound Generation under the
+owner’s account, layered with short wood resonances, level-matched and encoded to mono 44.1 kHz 160 kbit/s MP3. The files are
+`door_open.mp3`, `door_close.mp3`, `door_hinge.mp3`, `door_stop.mp3`, `door_kick.mp3`, `door_latch.mp3`,
+`door_hit_1.mp3`, `door_hit_2.mp3`, `door_hit_3.mp3`, `door_split_1.mp3`, `door_split_2.mp3`, `door_split_3.mp3`,
+`door_land_1.mp3`, `door_land_2.mp3` and `door_land_3.mp3`.
+
 `auger_shot.mp3` (updated 2026-12-10), `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot,
 bolt ka-chunk, and ringing 20 mm brass shell ejection, 2026-12-05) in `public/audio/sfx/guns`, and
 `auger_impact_{concrete,metal,armor,dirt,flesh,glass}_{1,2,3}.mp3` (the AUGER's 20 mm small-explosion surface impact packs,
