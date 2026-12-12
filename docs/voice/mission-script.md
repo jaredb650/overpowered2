@@ -9,11 +9,11 @@ The file is the line id, so a take goes in as `public/audio/voice/<file>.mp3` wi
 | File | Speaker | Tag | Text |
 |---|---|---|---|
 | `mission.council.brief.line` | council | [deadpan] | Contractor. This is the Office of Societal Compliance. You are on a recorded line. |
-| `mission.council.brief.breach` | council | [deadpan] | Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence. A notice was displayed on their planet for the statutory thirty days. |
+| `mission.council.brief.breach` | council | [deadpan] | Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence. |
 | `mission.council.brief.officer` | council | [deadpan] | Their commanding officer declined to sign for it. He has been added to the invoice. |
 | `mission.council.brief.task` | council | [deadpan] | You will remove him, and everyone who reports to him. Transport is included one way. |
-| `mission.council.brief.previous` | council | [deadpan] | A previous contractor was assigned to this account. That file is closed. Please do not ask about the deposit. |
-| `mission.council.brief.thanks` | council | [deadpan] | The door gun is a courtesy. The Council thanks you for your continued compliance. |
+| `mission.council.brief.previous` | council | [deadpan] | A previous contractor was assigned to this account. That file is closed. |
+| `mission.council.brief.thanks` | council | [deadpan] | The door gun is a courtesy. |
 | `mission.radio.in.wire` | radio | [urgent] | Door's yours, contractor. Anything on that compound is billable. |
 | `mission.radio.in.armour` | radio | [urgent] | That's armour in the yard. Save your belt, it just bounces. |
 | `mission.radio.in.ground` | radio | [urgent] | Rest of them have gone to ground. They show through walls. Bringing us round on them. |

@@ -1,0 +1,46 @@
+import { expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import type { Ctx } from '../../core/contracts';
+import { Gun, M134 } from '../../vehicles/guns';
+import { ModelMaterials } from '../modelkit';
+import { DoorGunEffects } from './doorGunEffects';
+
+it('lets the flash die before the smoke, cools the drum and returns the shared gun to the crew', () => {
+  const ctx = { render: { materials: { patch: (m: THREE.Material) => m } } } as unknown as Ctx;
+  const materials = new ModelMaterials(ctx);
+  const gun = new Gun(materials, new THREE.Scene(), M134);
+  const original = gun.root.children.slice();
+  const [body, drum] = original.map(group => group.children[0] as THREE.Mesh);
+  const release = vi.spyOn(materials.nearby, 'dispose');
+  const fx = new DoorGunEffects(ctx, gun.root);
+  const flash = gun.root.children.find(o => o instanceof THREE.Mesh && o.material.blending === THREE.AdditiveBlending)!;
+  const smoke = gun.root.children.find(o => o instanceof THREE.InstancedMesh) as THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  const heat = smoke.material.uniforms.heat;
+  expect(flash.visible || smoke.visible).toBe(false);
+  expect(heat.value).toBe(0);
+  fx.update(1 / 60, 2, true);
+  expect(flash.visible && smoke.visible).toBe(true);
+  expect(heat.value).toBeGreaterThan(0);
+  expect(heat.value).toBeLessThan(1);
+  for (let i = 0; i < 60; i++) fx.update(1 / 15, 2, true);
+  expect(heat.value).toBe(1);
+  fx.update(0.1, 0, false);
+  expect(flash.visible).toBe(false);
+  expect(smoke.visible).toBe(true);
+  for (let i = 0; i < 300; i++) fx.update(1 / 60, 0, false);
+  expect(heat.value).toBe(0);
+  expect(smoke.visible).toBe(false);
+
+  fx.update(1 / 30, 2, true);
+  const retire = vi.spyOn(smoke.material, 'dispose');
+  fx.dispose();
+  expect(retire).toHaveBeenCalledOnce();
+  expect(gun.root.children).toEqual(original);
+  expect(body.material).toBe(materials.nearby);
+  expect(drum.material).toBe(materials.nearby);
+  expect(release).not.toHaveBeenCalled();
+  gun.dispose();
+  materials.nearby.dispose();
+  materials.solid.dispose();
+  materials.glow.dispose();
+});

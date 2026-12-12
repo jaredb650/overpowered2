@@ -194,25 +194,25 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 ### Council briefing: `briefing`
 
-- **Where:** in engine, descending on the compound. Four camera moves in `cutscenes.briefing`. E skips.
+- **Where:** in engine, descending on the compound. Nine shots in `cutscenes.briefing`. E skips.
 - **Player:** watches.
 - **Enemies:** none.
 - **Next:** the shots end, or a skip.
-- **Teaches:** the map, from above: wall, gate, tower, the man in the War Room. The third shot is the Stack and the last is a figure at the War Room glass, so the player has seen where they are going.
-- **Length:** 1:00.
+- **Teaches:** the map, from above: wall, gate, tower, the man in the War Room. Follow Packmule in, see the Commander give the order and the garrison run out, then cut from the previous contractor’s wreck to the open door of the helicopter.
+- **Length:** 0:39.
 - **Job:** dread by bureaucracy. A form is read out and a man is added to an invoice.
 
 > **Council** *(deadpan)*: Contractor. This is the Office of Societal Compliance. You are on a recorded line.
 >
-> **Council** *(deadpan)*: Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence. A notice was displayed on their planet for the statutory thirty days.
+> **Council** *(deadpan)*: Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence.
 >
 > **Council** *(deadpan)*: Their commanding officer declined to sign for it. He has been added to the invoice.
 >
 > **Council** *(deadpan)*: You will remove him, and everyone who reports to him. Transport is included one way.
 >
-> **Council** *(deadpan)*: A previous contractor was assigned to this account. That file is closed. Please do not ask about the deposit.
+> **Council** *(deadpan)*: A previous contractor was assigned to this account. That file is closed.
 >
-> **Council** *(deadpan)*: The door gun is a courtesy. The Council thanks you for your continued compliance.
+> **Council** *(deadpan)*: The door gun is a courtesy.
 
 ### Door gunner (`insertion`)
 
@@ -507,10 +507,10 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 ### The ending: `ending`
 
-- **Where:** the roof, then the camera lifts away.
-- **Player:** watches. The Council waits 2.5 seconds after the kill or the end of the execution. The Kill House's own Council receipt is not read here: the notice below is the receipt.
+- **Where:** the roof, the three deductions as the Council reads them, Packmule flying away, then the empty War Room and a last look back.
+- **Player:** watches. The Council waits 1.2 seconds after the kill or the end of the execution. The Kill House's own Council receipt is not read here: the notice below is the receipt.
 - **Next:** the shots end and the last line has been said. Mission complete, the score screen, and **Endless humans on the Kill House** unlocks.
-- **Length:** 0:50.
+- **Length:** 0:35 including the wait.
 - **Job:** the invoice. A man has been removed from a register. The last line is the reason he is still talking to you in Endless.
 
 > **Council** *(deadpan)*: Notice of Completion. Form 7742-C is discharged. The Outpost has been removed from the register.

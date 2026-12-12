@@ -7,6 +7,7 @@
  * Barrels run along -Z, so a gun takes the same yaw and pitch as the camera behind it.
  */
 import * as THREE from 'three';
+import { doorGunBody, doorGunDrum } from './doorGunModel';
 import { dampAngle, damp } from '../core/math';
 import type { FramePalette } from '../frame/models/palette';
 import { createFrameBuilder } from '../frame/models/palette';
@@ -150,55 +151,12 @@ export class Gun {
 const IRON = '#3a4148';
 const GUNMETAL = '#4d565f';
 const WORN = '#6a747d';
-const GRIP = '#22262b';
-const BRASS = '#a4874c';
-
 const ALONG_Z: readonly [number, number, number] = [Math.PI / 2, 0, 0];
-
-function m134Body(b: ModelBuilder): void {
-  // Pintle, cradle and receiver. Thick enough to read as heavy from the back, which is the only side the gunner sees.
-  b.cyl(0.05, 0.06, 0.42, 10, IRON, { at: [0, -0.3, 0] });
-  b.box(0.2, 0.05, 0.3, IRON, { at: [0, -0.1, 0.02] });
-  for (const s of [1, -1]) b.box(0.03, 0.14, 0.2, IRON, { at: [s * 0.1, -0.03, 0.02] });
-  b.box(0.13, 0.15, 0.32, GUNMETAL, { at: [0, 0, 0.04] });
-  b.cyl(0.084, 0.084, 0.13, 12, GUNMETAL, { at: [0, 0, -0.17], rot: ALONG_Z });
-  b.box(0.08, 0.1, 0.16, WORN, { at: [0.11, 0.03, 0.06] });
-  b.cyl(0.04, 0.04, 0.2, 10, IRON, { at: [-0.1, 0.05, 0.05], rot: ALONG_Z });
-  // Spade grips, the thing the gunner's hands are on.
-  b.box(0.24, 0.03, 0.05, IRON, { at: [0, -0.02, 0.27] });
-  for (const s of [1, -1]) {
-    b.box(0.03, 0.03, 0.1, IRON, { at: [s * 0.11, -0.02, 0.22] });
-    b.cyl(0.018, 0.018, 0.14, 8, GRIP, { at: [s * 0.11, 0.06, 0.28] });
-  }
-  b.box(0.05, 0.03, 0.02, BRASS, { at: [0, 0.015, 0.26] });
-  // The ring sight stands up over the receiver.
-  b.box(0.012, 0.09, 0.012, IRON, { at: [0, 0.12, -0.08] });
-  b.solid(new THREE.TorusGeometry(0.045, 0.004, 6, 18), IRON, { at: [0, 0.19, -0.08] });
-  // Feed chute down to the can, in a curve of short links.
-  for (let i = 0; i < 6; i++) {
-    const a = i / 5;
-    b.box(0.09, 0.03, 0.11, i % 2 ? WORN : GUNMETAL, { at: [-0.1 - a * 0.26, 0.02 - a * a * 0.44, 0.05 + a * 0.1], rot: [0, 0.2, -0.3 - a * 0.9] });
-  }
-}
-
-const BARRELS = 6;
-
-function m134Barrels(b: ModelBuilder): void {
-  // 20 mm tubes since the door gun's rework: half as thick again as the 7.62 ones, on a wider circle, in heavier clamps.
-  // The spec keeps its name, which the menu's cabin builds it by.
-  for (let i = 0; i < BARRELS; i++) {
-    const a = (i / BARRELS) * Math.PI * 2;
-    b.cyl(0.0205, 0.0205, 0.76, 10, i % 2 ? IRON : GUNMETAL, { at: [Math.cos(a) * 0.05, Math.sin(a) * 0.05, -0.6], rot: ALONG_Z });
-  }
-  for (const z of [-0.34, -0.66]) b.cyl(0.076, 0.076, 0.03, 14, IRON, { at: [0, 0, z], rot: ALONG_Z });
-  // The muzzle clamp: a thick ring the six sit in.
-  b.cyl(0.08, 0.08, 0.05, 14, GUNMETAL, { at: [0, 0, -0.95], rot: ALONG_Z });
-}
 
 export const M134: GunSpec = {
   name: 'm134',
-  build: m134Body,
-  moving: m134Barrels,
+  build: doorGunBody,
+  moving: doorGunDrum,
   muzzle: [0, 0, -1],
   follow: 26,
   return: 30,

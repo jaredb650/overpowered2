@@ -20,6 +20,7 @@ import type { Vector3 } from 'three';
 import { div, Label, span } from '../../ui/dom';
 import type { CampaignHud } from '../hud';
 import type { MissionRunner } from '../runner';
+import { placeContractor } from './wreck';
 import { CommanderBoss, type CommanderBossHudState } from './commanderBoss';
 
 /** Every `op.*` mission script call supported by `OutpostDirector`. */
@@ -33,6 +34,7 @@ export const OUTPOST_CALLS: ReadonlySet<string> = new Set([
 export class OutpostDirector {
   private built = false;
   private disposed = false;
+  private removeContractor?: () => void;
 
   private boss: CommanderBoss | null = null;
 
@@ -66,7 +68,11 @@ export class OutpostDirector {
     private readonly runner: MissionRunner,
     private readonly ui: CampaignHud,
   ) {
-    void ctx.characters?.load?.(['outpost_commander']).catch(err => console.warn('[outpost] Commander model unavailable', err));
+    // The first character load warms the kit shaders. Include a trooper because the pilot has no kit.
+    void ctx.characters?.load?.(['outpost_commander', 'trooper']).catch(err => console.warn('[outpost] Commander model unavailable', err));
+    void ctx.characters?.load?.(['contractor']).then(() => {
+      if (!this.disposed) this.removeContractor = placeContractor(ctx);
+    }).catch(err => console.warn('[outpost] Wreck model unavailable', err));
     const titleEl = span('fc-title', 'THE COMMANDER // MK-IV BASTION EXO');
     const phaseEl = span('fc-phase', '');
     const pctEl = span('fc-pct', '100%');
@@ -340,6 +346,7 @@ export class OutpostDirector {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.removeContractor?.();
     for (const off of this.off) off();
     this.clear();
     this.boss?.dispose();

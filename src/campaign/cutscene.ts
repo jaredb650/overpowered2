@@ -12,6 +12,7 @@ import type { EnemyManager } from '../enemies/EnemyManager';
 import { ModelMaterials } from '../progression/modelkit';
 import type { CampaignHud } from './hud';
 import { CommanderOfficerModel } from './outpost/commanderModel';
+import { OutpostFilm } from './outpost/film';
 import type { Cutscene, Mark, Shot } from './types';
 
 /** A press this soon after the cut is the tail of whatever the player was doing. */
@@ -34,6 +35,7 @@ export class CutscenePlayer {
   private done: ((skipped: boolean) => void) | null = null;
   private figure: CharacterInstance | null = null;
   private officerFigure: CommanderOfficerModel | null = null;
+  private outpost: OutpostFilm | null = null;
   private lockedBlack = false;
   /**
    * Co-op: asked when this player presses skip. True ends the film here and now, as it does alone; false leaves it running (the
@@ -83,6 +85,9 @@ export class CutscenePlayer {
     this.setViewVisible(false);
     camera.setSeat(this.view);
     hud.seat(this.ui.cinema);
+    if (scene.shots.some(s => s.outpost) && typeof this.ctx.render?.materials?.patch === 'function') {
+      this.outpost = new OutpostFilm(this.ctx);
+    }
     if (scene.figure) this.stage(scene.figure);
     this.cut();
     this.frame();
@@ -126,6 +131,7 @@ export class CutscenePlayer {
   /** What changes only when the shot does. */
   private cut(): void {
     const shot = this.scene!.shots[this.index]!;
+    this.outpost?.cut(shot.outpost);
     this.ctx.camera.setZoom(shot.fov ?? null);
     this.ui.caption(shot.caption ?? '');
   }
@@ -137,7 +143,7 @@ export class CutscenePlayer {
     this.ui.curtain(clamp(Math.max(up, down)));
   }
 
-  private frame(): void {
+  private frame(dt = 0): void {
     const shot = this.scene!.shots[this.index]!;
     const u = clamp(this.clock / shot.seconds);
     const t = shot.via ? u : smoothstep(0, 1, u);
@@ -151,6 +157,14 @@ export class CutscenePlayer {
     _to.subVectors(_eye, v.position);
     v.yaw = Math.atan2(-_to.x, -_to.z);
     v.pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z));
+    this.outpost?.frame(shot, u, v.position, dt);
+    if (this.officerFigure) {
+      const gesture = shot.outpost === 'point';
+      this.officerFigure.update(dt, {
+        pose: gesture && u > 0.32 && u < 0.8 ? 'point' : 'idle',
+        lookYaw: gesture ? 0.42 - 0.5 * smoothstep(0, 0.32, u) : 0,
+      });
+    }
     this.shade(shot);
     this.ctx.camera.syncSeat();
   }
@@ -163,20 +177,19 @@ export class CutscenePlayer {
     this.clock += dt;
     this.total += dt;
     this.figure?.anim.update(dt, 0);
-    this.officerFigure?.update(dt, { pose: 'idle' });
     if (this.total > SKIP_AFTER && this.ctx.input.pressed('interact') && (this.askSkip?.() ?? true)) {
       this.stop(true);
       return;
     }
-    if (this.clock >= scene.shots[this.index]!.seconds) {
-      this.clock = 0;
+    while (this.clock >= scene.shots[this.index]!.seconds) {
+      this.clock -= scene.shots[this.index]!.seconds;
       if (++this.index >= scene.shots.length) {
         this.stop(false);
         return;
       }
       this.cut();
     }
-    this.frame();
+    this.frame(dt);
   }
 
   /** Co-op: the host's film is over, so this one is. Nothing happens if it already ended. */
@@ -198,6 +211,8 @@ export class CutscenePlayer {
     const { camera, hud, player, weapons } = this.ctx;
     this.scene = null;
     this.done = null;
+    this.outpost?.dispose();
+    this.outpost = null;
     this.strike();
     this.ui.caption('');
     this.ui.votes('');

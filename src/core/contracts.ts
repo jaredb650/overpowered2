@@ -265,7 +265,8 @@ export interface DynamicLights {
   /** Persistent fixture lights (ceiling lamps, sconces, emergency beacons) that can be toggled or shot out. */
   addFixture?(spec: { position: THREE.Vector3; color: THREE.ColorRepresentation; intensity: number; radius: number; enabled?: boolean }): number;
   setFixtureEnabled?(id: number, enabled: boolean): void;
-  setFixtureIntensity?(id: number, intensity: number): void;
+  /** Moving fixtures can supply their current world position with the intensity. */
+  setFixtureIntensity?(id: number, intensity: number, position?: THREE.Vector3): void;
   removeFixture?(id: number): void;
   clearFixtures?(): void;
 }

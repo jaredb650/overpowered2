@@ -16,12 +16,10 @@ const FRAME = 1 / 30;
 const GIVE_UP_SECONDS = 1200;
 
 const MP3_RATES = [44100, 48000, 32000];
-const MP3_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+const MPEG2_KBPS = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+const MPEG1_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 
-/**
- * Seconds of sound in one of the takes, counted frame by frame. MPEG-1 layer III, which is what the takes are: it agrees with afinfo
- * to the sample on all of them. Null for a line nobody has recorded.
- */
+/** Duration of MPEG-1 and MPEG-2 Layer III takes, including the Commander's 24 kHz lines. */
 function takeSeconds(id: string): number | null {
   const file = `public/audio/voice/${id}.mp3`;
   if (!existsSync(file)) return null;
@@ -30,15 +28,19 @@ function takeSeconds(id: string): number | null {
   let frames = 0;
   let rate = 0;
   for (let first = true; i + 4 <= b.length;) {
-    const kbps = MP3_KBPS[b[i + 2]! >> 4] ?? 0;
+    const header = b[i + 1]! & 0xfe;
+    const half = header === 0xf2;
+    const kbps = (half ? MPEG2_KBPS : MPEG1_KBPS)[b[i + 2]! >> 4] ?? 0;
     const sr = MP3_RATES[(b[i + 2]! >> 2) & 3];
-    if (b[i] !== 0xff || (b[i + 1]! & 0xfe) !== 0xfa || !kbps || !sr) {
+    if (b[i] !== 0xff || (!half && header !== 0xfa) || !kbps || !sr) {
       i++;
       continue;
     }
+    // MPEG-2 halves both the sample rate and the samples per frame, so the duration formula stays the same.
     rate = sr;
     // The first frame of a constant-rate file is an Info tag with no sound in it.
-    const side = b[i + 3]! >> 6 === 3 ? 17 : 32;
+    const mono = b[i + 3]! >> 6 === 3;
+    const side = half ? (mono ? 9 : 17) : (mono ? 17 : 32);
     const tag = b.toString('latin1', i + 4 + side, i + 8 + side);
     if (!(first && (tag === 'Info' || tag === 'Xing'))) frames++;
     first = false;
@@ -171,7 +173,7 @@ describe('the Outpost', () => {
     expect(run.beat?.id).toBe('ending');
     expect(host.log).toContain('call op.hideBoss');
     expect(host.log.filter(line => line.startsWith('music '))).toEqual([
-      'music outpost', 'music commander', 'music commander', 'music menu',
+      'music outpost', 'music commander', 'music commander', 'music outpost',
     ]);
   });
 
@@ -200,7 +202,7 @@ describe('the Outpost', () => {
       expect(() => run.start(beat.id)).not.toThrow();
       expect(run.beat?.id).toBe(beat.id);
       expect(host.deployed).not.toBeNull();
-      const state = beat.id === 'rooftop' ? 'commander' : ['briefing', 'ending'].includes(beat.id) ? 'menu' : 'outpost';
+      const state = beat.id === 'rooftop' ? 'commander' : 'outpost';
       expect(host.log, beat.id).toContain('music ' + state);
     }
   });
@@ -444,6 +446,25 @@ describe('the Outpost', () => {
     const turn = OUTPOST.beats.find(b => b.id === 'turn')!;
     const marked = (turn.start ?? []).flatMap(s => (s.do === 'call' && s.name === 'mark' ? [s.arg] : []));
     expect(marked).toEqual(['heavy.tank1', 'heavy.tank2', 'turn.chopper']);
+  });
+
+  it('has a registered MP3 for every mission line, including alternate pilot calls', () => {
+    const manifest = JSON.parse(readFileSync('public/audio/voice/manifest.json', 'utf8')) as { clips: string[] };
+    const clips = new Set(manifest.clips);
+    for (const { id } of OUTPOST.lines) {
+      expect(clips.has(id), id).toBe(true);
+      expect(takeSeconds(id) ?? 0, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('names the grenades and shows the bound key when taking the guardhouse shotgun', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('softskins');
+    run.signal('took:shotgun');
+    run.update(FRAME);
+    expect(host.log).toContain('grenades 2');
+    expect(host.log).toContain('hint Press {grenade} to throw grenades.');
   });
 
   it('runs each film for as long as the lines said over it, and starts the fade after the last word', () => {

@@ -432,12 +432,44 @@ afterEach(() => {
 function door(w: World, ai: boolean): { strike: DoorGunner; rig: Record<string, unknown> } {
   const rig = seatRig();
   const gun = {
-    point() {}, snap() {}, turn() {}, recoil() {}, hide() {},
+    root: new THREE.Group(), point() {}, snap() {}, turn() {}, recoil() {}, hide() {},
     muzzle: (out: THREE.Vector3) => out.set(0, 30, 0), bore: (out: THREE.Vector3) => out.set(0, -1, 0),
   };
   const strike = new DoorGunner({ ctx: w.ctx } as StrikeKit, rig as never, { frame: frame(), gun } as never, null, ai);
   return { strike, rig };
 }
+
+it('sounds each occupied door gun shot and jolts the camera only on firing frames', () => {
+  const w = world();
+  const fireRay = vi.fn();
+  const shake = vi.fn();
+  Object.assign(w.ctx.combat, { fireRay });
+  Object.assign(w.ctx, { camera: { addTrauma: shake } });
+  const { strike } = door(w, false);
+  run(strike, DOOR.boardSeconds + 0.3);
+  w.keys.down.add('fire');
+  run(strike, 0.1);
+  expect(shake).not.toHaveBeenCalled();
+  expect(w.log.sounds).not.toContain('trommel_shot');
+
+  // At high refresh many frames have no shot. The opening kick settles into the burst.
+  for (let i = 0; i < 120; i++) strike.update(1 / 120);
+  const shots = fireRay.mock.calls.length;
+  expect(shots).toBeGreaterThan(5);
+  expect(w.log.sounds.filter(id => id === 'trommel_shot')).toHaveLength(shots);
+  expect(shake).toHaveBeenCalledTimes(shots);
+  expect(shake.mock.calls[0]![0]).toBeGreaterThan(shake.mock.calls[1]![0]);
+  w.keys.down.add('aim');
+  run(strike, 0.25);
+  expect(shake.mock.calls.at(-1)![0]).toBeLessThan(shake.mock.calls[1]![0]);
+
+  w.keys.down.clear();
+  shake.mockClear();
+  run(strike, 0.3);
+  expect(shake).not.toHaveBeenCalled();
+  expect(w.log.sounds.filter(id => id === 'trommel_shot_last')).toHaveLength(1);
+  strike.dispose();
+});
 
 /** An aircraft that only counts what is done to it, standing where it is put. */
 interface Dummy extends Aircraft {
@@ -775,7 +807,7 @@ describe('a circling mission ride', () => {
     };
     const aa = antiAir(w);
     const gun = {
-      point() {}, snap() {}, turn() {}, recoil() {}, hide() {},
+      root: new THREE.Group(), point() {}, snap() {}, turn() {}, recoil() {}, hide() {},
       muzzle: (out: THREE.Vector3) => out.set(0, 30, 0), bore: (out: THREE.Vector3) => out.set(0, -1, 0),
     };
     const strike = new DoorGunner({ ctx: w.ctx } as StrikeKit, seatRig() as never, { frame: frame(), gun } as never, flight, false, withAntiAir ? aa : null);

@@ -91,6 +91,8 @@ export interface Shot {
   lookFrom: Vec3;
   lookTo: Vec3;
   seconds: number;
+  /** Staged action on the Outpost set, driven by this shot's clock. */
+  outpost?: 'inbound' | 'scramble' | 'point' | 'boarding' | 'crash' | 'leaving';
   /** Vertical field of view. A long lens flattens a compound; a wide one sells a drop. */
   fov?: number;
   /** Seconds up from black at the start of the shot, and down to it at the end. */

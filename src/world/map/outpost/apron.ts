@@ -311,28 +311,6 @@ function fuelFarm(s: Site): void {
   s.plan.fills.push({ x0: 50, z0: 44, x1: 72, z1: 66, rgb: [0.86, 0.5, 0.2], label: '' });
 }
 
-/** One man's corpse, as a suit lying on its back. His feet are bare: the Commander kept the boots. */
-function contractor(s: Site, x: number, y: number, z: number, yaw: number): void {
-  const k = s.k, g = k.geo;
-  k.push(x, y, z, yaw);
-  g.use('steelDark').tint(0.55, 0.5, 0.46);
-  g.bevel(0, 0.17, 0, 0.32, 0.15, 0.2, 0.05);
-  g.bevel(0.56, 0.14, 0, 0.26, 0.12, 0.17, 0.05);
-  g.use('panel').tint(0.34, 0.28, 0.26);
-  g.bevel(-0.5, 0.18, 0, 0.17, 0.16, 0.15, 0.05);
-  g.use('emissiveOrange').box(-0.62, 0.2, 0, 0.012, 0.03, 0.1, FACE.nx);
-  g.use('steelDark').tint(0.5, 0.46, 0.42);
-  for (const sz of [1, -1]) {
-    k.beam(0.2, 0.14, sz * 0.32, 0.72, 0.1, sz * 0.46, 0.08, 0.08);
-    k.beam(0.75, 0.12, sz * 0.1, 1.42, 0.09, sz * 0.2, 0.1, 0.1);
-    g.use('paintWhite').tint(0.6, 0.47, 0.42);
-    g.bevel(1.53, 0.08, sz * 0.21, 0.13, 0.05, 0.06, 0.02);
-    g.use('steelDark').tint(0.5, 0.46, 0.42);
-  }
-  g.tint(1);
-  k.pop();
-}
-
 /**
  * The last contractor's dropship. Burned out, flat-backed and alone. Everything solid on it is one box of exactly the deck's height:
  * the lesson is that one jump does not reach, so nothing may stand against the hull to give a leg up. The wing and tail have no collider
@@ -389,7 +367,7 @@ function wreck(s: Site): void {
   rubble(k, x0 - 6, 0.02, z1 + 4, 4, 12, 'rust', false);
   rubble(k, x1 + 6, 0.02, z0 - 3, 4, 12, 'steelDark', false);
   s.floorWords('BULLSEYE', mx, deck, mz + 2.6, 0.3, 2.2, [0.26, 0.22, 0.2]);
-  contractor(s, 87.6, deck, 85, 2.5);
+  // OutpostDirector places the previous contractor here once his character model has loaded.
   // The only warm light for a hundred metres, so the eye finds it from the far side of the apron.
   s.fill(84, deck + 2.6, 84, 70, 18, 'orange');
   s.fill(70, 3.4, 76, 30, 14, 'orange');

@@ -18,11 +18,13 @@ import type { EmitterHandle, LoopHandle } from '../../core/contracts';
 import type { ShotSpec } from '../../core/gameplay';
 import { clamp, damp, rand, randomInCone, TAU } from '../../core/math';
 import { spindownOffset } from '../../audio/minigun';
+import { TrommelRounds } from '../../weapons/trommelSound';
 import type { UtilityMount } from '../../vehicles/utilityModel';
 import { FlightPath, type Flight, type FlightMark } from '../../vehicles/flight';
 import type { SeatRig } from '../../vehicles/seat';
 import { OrbitPath } from './airframe';
 import type { AntiAir, Hunt } from './antiAir';
+import { DoorGunEffects } from './doorGunEffects';
 import { GunnerStrike, type Ride } from './gunnerStrike';
 import { DOOR as D, SMALL_MAP } from './heliData';
 import type { StrikeKit, StrikeNet } from './shared';
@@ -87,11 +89,14 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
   private burning: EmitterHandle | null = null;
   private readonly limit: number;
   private readonly clearance: number;
+  private effects?: DoorGunEffects;
   private shotIn = 0;
   private fired = 0;
   private spinning = false;
   private spinLoop: LoopHandle | null = null;
   private fireLoop: LoopHandle | null = null;
+  private readonly reports = new TrommelRounds();
+  private reporting = false;
   private readonly belt = { name: G.name, ammo: G.rounds, max: G.rounds };
 
   constructor(
@@ -130,6 +135,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
       const end = flight.marks[flight.marks.length - 1]!;
       this.seat.fixed(_pos.set(end.x, end.y, end.z));
     }
+    if (!this.ai) this.effects = new DoorGunEffects(kit.ctx, this.gun.root);
     this.seat.weapons.push(this.belt);
     this.fly(0);
     this.begin();
@@ -321,8 +327,14 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
       this.spinLoop?.setPosition(heard);
       this.fireLoop?.setPosition(heard);
     }
+    const before = this.fired;
+    const first = !this.reporting;
     if (held && seat.spin >= G.fireAt) this.stream(dt);
-    else this.ceaseFire();
+    else this.ceaseFire(dt);
+    if (!this.ai && this.fired > before) this.shake(first);
+    // Only one visual pulse when several rounds fall on the same rendered frame.
+    const pulse = Math.floor(before / G.flashEvery) !== Math.floor(this.fired / G.flashEvery);
+    this.effects?.update(dt, this.fired - before, pulse);
   }
 
   private spinDown(): void {
@@ -333,7 +345,11 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     this.kit.ctx.audio.play('minigun_spindown', { offset: spindownOffset(this.seat.spin), position: this.heard });
   }
 
-  private ceaseFire(): void {
+  private ceaseFire(dt = 0): void {
+    if (this.reporting) {
+      this.reports.last(this.kit.ctx.audio, this.shotIn - dt);
+      this.reporting = false;
+    }
     if (!this.fireLoop) return;
     this.fireLoop.stop(0.08);
     this.fireLoop = null;
@@ -342,18 +358,35 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
   }
 
   private stream(dt: number): void {
-    const { audio, camera } = this.kit.ctx;
-    this.fireLoop ??= audio.startLoop('minigun_fire_loop', { fadeIn: 0.03, pitch: G.loopPitch, position: this.heard });
+    const { audio } = this.kit.ctx;
+    // The seated player hears the same recorded shots as the handheld rotary. A distant
+    // aircraft keeps a single positional loop. Retry if it was still loading or got evicted.
+    if (this.ai) {
+      if (!this.fireLoop?.alive) this.fireLoop = audio.startLoop('minigun_fire_loop', { fadeIn: 0.03, pitch: G.loopPitch, position: this.heard });
+    } else {
+      this.reports.frame(audio, dt, !this.reporting);
+    }
     this.shotIn -= dt;
     for (let i = 0; this.shotIn <= 0 && i < G.perFrame && this.belt.ammo > 0; i++) {
+      if (!this.ai) {
+        this.reports.round(audio, this.shotIn);
+        this.reporting = true;
+      }
       this.shotIn += 1 / G.roundsPerSecond;
       this.round();
     }
     // A short frame's debt is paid above. A long frame's is forgiven, so the rate never bursts to catch up.
     if (this.shotIn < 0) this.shotIn = 0;
-    if (this.ai) return;
-    camera.addTrauma(this.flight?.loiter ? G.trauma * 0.45 : G.trauma);
-    camera.kick(rand(-G.kick, G.kick), rand(-G.kick, G.kick));
+  }
+
+  // Only jolt on frames with a shot. Leave the aim vector alone and let the camera
+  // spring carry the vibration between reports.
+  private shake(first: boolean): void {
+    const { camera } = this.kit.ctx;
+    const scale = this.seat.zoomed ? 0.76 : 1;
+    const kick = G.kick * scale;
+    camera.addTrauma(G.trauma * (first ? 1.2 : 1) * scale);
+    camera.kick(first ? 2 * kick : rand(-kick, kick), rand(-kick, kick));
   }
 
   private round(): void {
@@ -367,7 +400,10 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     const spec = this.flight?.loiter ? INSERTION_SHOT : SHOT;
     spec.tracer = this.fired % G.tracerEvery === 0 ? 'heavy' : undefined;
     combat.fireRay(seat.view.position, _dir, spec);
-    if (this.fired % G.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, G.flash);
+    if (this.fired % G.flashEvery === 0) {
+      if (this.effects) this.kit.ctx.render.lights.flash(_muzzle, 0xff953a, 4, 4.5, 0.045);
+      else fx.muzzleFlash(_muzzle, _bore, G.flash);
+    }
     if (this.fired % G.casingEvery === 0) {
       _casing.copy(_bore).multiplyScalar(-1.5);
       _casing.y -= rand(3, 5);
@@ -380,6 +416,8 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
   }
 
   protected override silence(): void {
+    this.effects?.dispose();
+    this.effects = undefined;
     this.ceaseFire();
     if (this.spinning) this.spinDown();
     this.seat.spin = 0;

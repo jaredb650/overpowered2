@@ -95,7 +95,7 @@ export class Cabin {
     // The ammunition can the feed chute runs down to, on an arm off the pintle. In the game the chute ends in the cabin
     // out of sight; parked out here its links would hang in the air with nothing at the end.
     gun.box(0.24, 0.22, 0.3, '#2b3238', { at: [-0.44, -0.56, 0.16] });
-    gun.box(0.25, 0.006, 0.31, '#d9a21a', { at: [-0.44, -0.448, 0.16] });
+    gun.box(0.25, 0.006, 0.31, '#424445', { at: [-0.44, -0.448, 0.16] });
     gun.box(0.34, 0.04, 0.05, '#1e2328', { at: [-0.2, -0.6, 0.06] });
     const gunGroup = new THREE.Group();
     this.addMerged(gun, gunMat, glow, gunGroup);

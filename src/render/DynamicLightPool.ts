@@ -188,10 +188,15 @@ export class DynamicLightPool implements DynamicLights {
     this.fenabled[slot] = enabled ? 1 : 0;
   }
 
-  setFixtureIntensity(id: number, intensity: number): void {
+  setFixtureIntensity(id: number, intensity: number, position?: THREE.Vector3): void {
     const slot = this.fixtureSlotById.get(id);
     if (slot === undefined) return;
     this.fpower[slot] = Math.max(0, intensity);
+    if (position) {
+      this.fpx[slot] = position.x;
+      this.fpy[slot] = position.y;
+      this.fpz[slot] = position.z;
+    }
   }
 
   removeFixture(id: number): void {

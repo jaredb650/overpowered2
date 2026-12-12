@@ -26,6 +26,9 @@
 .gn-ret rect { fill: var(--gn); stroke: none; }
 
 .gn-spin { position: absolute; left: 50%; top: calc(50% + 7rem); width: 9rem; height: 0.32rem; margin-left: -4.5rem; background: rgba(0, 0, 0, 0.5); }
+/* The door gun rises into the lower reticle. Keep the spin meter with the other weapon readings. */
+.gn.tone-door .gn-spin { left: 5rem; top: auto; bottom: 9.2rem; margin: 0; width: 24rem; }
+.gn.tone-door .gn-spin::before { content: 'SPIN'; position: absolute; bottom: 0.55rem; font-size: 1.1rem; }
 .gn-sfill { height: 100%; background: var(--gn-hot); transform-origin: 0 50%; }
 
 .gn-top { position: absolute; left: 50%; top: 5.8rem; width: 34rem; margin-left: -17rem; text-align: center; }

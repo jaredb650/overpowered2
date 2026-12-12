@@ -387,6 +387,12 @@ Keys H and J, no mark to choose. Door Gunner at combo 18, Attack Chopper at 22: 
 | Arc | 112 degrees either side of the nose | 69 degrees either side of the door |
 | Picture | `thermal` grade: cold grey, only fire keeps colour | The normal grade, hot tracers on the cold map |
 
+**Packmule visuals.** `src/vehicles/doorGunModel.ts` builds the housing and rotating drum shared with the cabin and films.
+The occupied seat adds `callins/doorGunEffects.ts` for the flash, drifting smoke, barrel glow and instrument display.
+Heat is cosmetic. The SPIN meter beside the ammunition shows the actual spin-up. The camera kicks hardest on the first
+shot, settles into a lighter shake during a burst and scales down while zoomed. Leaving the seat restores the shared
+materials and releases the close-up effects.
+
 **The flight.** Tap, 3 s watching it fly in from a chase camera, cut to the seat, fight, cut back. E hands it to the crew (see "Aircraft: flown or sent in"); once the rounds or `aiSeconds` are gone it leaves over the next 10 s. `GunnerStrike` outlives the seat, so `seat.leave` hands control back at once and the strike carries on until the aircraft has gone. `leave` is the one way out and undoes everything, so every exit is safe: rounds, time, E, death, a new run.
 
 **The body** is parked by `player.park`, on the nearest honest floor if the player was in the air or on a hazard. Nothing can touch it. Enemies keep coming and claw at the wire shell, which is also what the `YOU` tag finds from the air. The player gets 2.5 s of grace on return, because that crowd is still standing there.

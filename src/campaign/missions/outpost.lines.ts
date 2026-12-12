@@ -15,11 +15,11 @@ const pilot = (id: string, text: string): Line => l(`radio.${id}`, 'radio', 'urg
 export const OUTPOST_LINES: readonly Line[] = [
   // Briefing
   council('brief.line', 'Contractor. This is the Office of Societal Compliance. You are on a recorded line.'),
-  council('brief.breach', 'Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence. A notice was displayed on their planet for the statutory thirty days.'),
+  council('brief.breach', 'Form 7742-C. The garrison at The Outpost is in breach of Section 12, Continued Existence.'),
   council('brief.officer', 'Their commanding officer declined to sign for it. He has been added to the invoice.'),
   council('brief.task', 'You will remove him, and everyone who reports to him. Transport is included one way.'),
-  council('brief.previous', 'A previous contractor was assigned to this account. That file is closed. Please do not ask about the deposit.'),
-  council('brief.thanks', 'The door gun is a courtesy. The Council thanks you for your continued compliance.'),
+  council('brief.previous', 'A previous contractor was assigned to this account. That file is closed.'),
+  council('brief.thanks', 'The door gun is a courtesy.'),
 
   // Insertion
   pilot('in.wire', 'Door\'s yours, contractor. Anything on that compound is billable.'),

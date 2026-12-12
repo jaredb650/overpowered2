@@ -86,8 +86,8 @@ const DOOR_GUN: DoorGunPlan = {
   casing: 'cannon',
   impactScale: 1.6,
   range: 420,
-  trauma: 0.55,
-  kick: 0.0012,
+  trauma: 0.82,
+  kick: 0.0035,
   loopPitch: 30 / 25,
 };
 

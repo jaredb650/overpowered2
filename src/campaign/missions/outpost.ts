@@ -50,7 +50,7 @@ const BEATS: readonly Beat[] = [
     id: 'briefing',
     title: 'Notice of Extermination',
     start: [
-      { do: 'music', state: 'menu' },
+      { do: 'music', state: 'outpost' },
       council('brief.line'),
       council('brief.breach'),
       council('brief.officer'),
@@ -87,7 +87,7 @@ const BEATS: readonly Beat[] = [
     // The Packmule circles over whoever is left, as the call-in does. Each lot comes on as the last thins out, so the gun always has
     // somebody under it; the clocks are for a player who is not shooting.
     cues: [
-      { when: { after: 2 }, run: [{ do: 'hint', text: 'Sweep the wall and yard  ·  Hold {fire} to fire  ·  {aim} to zoom', seconds: 5 }] },
+      { when: { after: 2 }, run: [{ do: 'hint', text: 'Hold {fire} to fire the door gun  ·  Hold {aim} to zoom', seconds: 5 }] },
       { when: { any: [{ kills: 1 }, { after: 6 }] }, run: [passLine('cmd.in.hello')] },
       {
         when: { any: [{ kills: 4 }, { after: 11 }] },
@@ -153,8 +153,8 @@ const BEATS: readonly Beat[] = [
       { do: 'drop', item: 'health', at: 'lzHealth' },
     ],
     cues: [
-      { when: { all: [{ zone: 'lzCut' }, { after: 1.5 }] }, run: [{ do: 'hint', text: 'Hold {forward} and {jump} at the striped rim to climb.', seconds: 6 }] },
-      nudge('lzCut', 24, '{jump} at the wall and hold {forward} to climb out.'),
+      { when: { all: [{ zone: 'lzCut' }, { after: 1.5 }] }, run: [{ do: 'hint', text: 'Face the striped rim. Hold {forward} and press {jump} to climb out.', seconds: 6 }] },
+      nudge('lzCut', 24, 'Stand against the striped wall. Hold {forward} and press {jump} to climb.'),
       { when: { zone: 'lzCut', outside: true }, run: [{ do: 'release', tag: 'lz.rim' }] },
       { when: { after: 20 }, run: [{ do: 'release', tag: 'lz.rim' }] },
       // Only a strafe-jump at the top of its speed beats the gate. The story needs them outside it.
@@ -201,7 +201,7 @@ const BEATS: readonly Beat[] = [
       { do: 'vehicle', tag: 'soft.truck1', kind: 'humvee', at: 'eastEdge', route: 'eastRoad', crew: ['trooper', 'gunner', 'trooper'], crewTag: 'soft.first' },
       // The fight's clocks run from the first truck, so however long the call holds it, the trucks are as far apart as they were.
       { do: 'signal', name: 'rolling' },
-      { do: 'hint', text: 'Trucks die to bullets. Shoot the cab, or the fuel beside the road.', seconds: 8 },
+      { do: 'hint', text: 'Shoot the truck cabs or the fuel barrels beside the road.', seconds: 8 },
     ],
     cues: [
       { when: { kills: 1, tag: 'soft.first' }, run: [reaction('soft.driver')] },
@@ -222,10 +222,10 @@ const BEATS: readonly Beat[] = [
           // A tower has no way down, so a man sent to hunt from one stays up there and works the lane.
           { do: 'squad', tag: 'soft.tower', men: ['brute'], at: 'towerTwo' },
           reaction('soft.tower'),
-          { do: 'hint', text: 'The tower owns the open lanes. Stay behind cover, and cross in bounds.', seconds: 7 },
+          { do: 'hint', text: 'Move from cover to cover to avoid fire from the tower.', seconds: 7 },
         ],
       },
-      { when: { any: [{ event: 'weapon:unlocked', where: { weapon: 'shotgun' } }, { signal: 'took:shotgun' }] }, run: [{ do: 'done', id: 'guardhouse' }, { do: 'grenades', count: 2 }, { do: 'hint', text: '{grenade} throws the two you found with it.' }] },
+      { when: { any: [{ event: 'weapon:unlocked', where: { weapon: 'shotgun' } }, { signal: 'took:shotgun' }] }, run: [{ do: 'done', id: 'guardhouse' }, { do: 'grenades', count: 2 }, { do: 'hint', text: 'Press {grenade} to throw grenades.' }] },
       {
         when: { all: [{ signal: 'secondTruck' }, { left: 2, tag: 'soft.first' }] },
         run: [
@@ -302,8 +302,8 @@ const BEATS: readonly Beat[] = [
       { do: 'drop', item: 'ammo', at: 'wreckAmmo' },
     ],
     cues: [
-      { when: { zone: 'hullFoot' }, run: [{ do: 'hint', text: 'Double jump against the hull  ·  {jump} {jump} + {forward}', seconds: 7 }] },
-      nudge('hullFoot', 18, 'Stand close to the hull, press {jump} {jump} and hold {forward}.'),
+      { when: { zone: 'hullFoot' }, run: [{ do: 'hint', text: 'Stand against the hull. Hold {forward} and press {jump} twice to double jump.', seconds: 7 }] },
+      nudge('hullFoot', 18, 'Start from a standstill at the hull. Hold {forward} and press {jump} twice.'),
       {
         // Landing directly on the case can also end the beat this frame.
         when: { all: [{ zone: 'wreckDeck' }, { not: { signal: 'took:rocket' } }] },
@@ -336,7 +336,7 @@ const BEATS: readonly Beat[] = [
       // The first kill cuts these off with the order to launch the gunship.
       { do: 'say', line: 'mission.cmd.turn.spread', within: 11 },
       { do: 'say', line: 'mission.council.wreck.balance', within: 11 },
-      { do: 'hint', text: 'A direct hit goes through armour. The blast beside it does little. Aim for the tracks or the hull.', seconds: 10 },
+      { do: 'hint', text: 'Hit the tank directly with a rocket. Aim for the tracks or hull.', seconds: 10 },
       { do: 'field', answer: 'spread' },
     ],
     cues: [
@@ -385,7 +385,7 @@ const BEATS: readonly Beat[] = [
       council('turn.fine'),
       { do: 'threat', level: 5 },
       { do: 'objective', id: 'citadel', text: 'Vault the tank and slide under the blast door', at: 'sallyHall' },
-      { do: 'hint', text: 'Climb over the wreck  ·  {jump} {jump} + {forward}', seconds: 5 },
+      { do: 'hint', text: 'Hold {forward} and press {jump} twice to jump over the tank.', seconds: 5 },
       { do: 'squad', tag: 'breach.west', men: ['trooper', 'brute', 'trooper'], at: 'sandbagsWest', orders: 'hold' },
       { do: 'squad', tag: 'breach.east', men: ['gunner', 'trooper', 'riot'], at: 'sandbagsEast', orders: 'hold' },
     ],
@@ -395,7 +395,7 @@ const BEATS: readonly Beat[] = [
         when: { zone: 'blastLine' },
         run: [
           order('breach.seal'),
-          { do: 'hint', text: 'It will not wait. Run at it and press {slide}.', seconds: 6 },
+          { do: 'hint', text: 'Run toward the blast door and press {slide} to slide under it.', seconds: 6 },
           { do: 'door', door: 'blastDoor', open: 0 },
           { do: 'signal', name: 'sealing' },
         ],
@@ -405,7 +405,7 @@ const BEATS: readonly Beat[] = [
         when: { all: [{ signal: 'sealing' }, { after: 6 }] },
         repeat: true,
         // The signal goes again at the end because a repeating cue is armed afresh, and a miss must never be the last chance.
-        run: [{ do: 'door', door: 'blastDoor', open: 0.4, seconds: 1.2 }, { do: 'hint', text: 'Too low to stand. Run at it and press {slide}.', seconds: 5 }, { do: 'wait', seconds: 4 }, { do: 'door', door: 'blastDoor', open: 0, seconds: 1.2 }, { do: 'signal', name: 'sealing' }],
+        run: [{ do: 'door', door: 'blastDoor', open: 0.4, seconds: 1.2 }, { do: 'hint', text: 'Run at the opening and press {slide} to slide under the door.', seconds: 5 }, { do: 'wait', seconds: 4 }, { do: 'door', door: 'blastDoor', open: 0, seconds: 1.2 }, { do: 'signal', name: 'sealing' }],
       },
     ],
     until: { zone: 'sallyHall' },
@@ -433,7 +433,7 @@ const BEATS: readonly Beat[] = [
       { do: 'squad', tag: 'bar.flank', men: ['trooper', 'gunner', 'gunner', 'trooper'], at: 'northCorridorEast', orders: 'hold' },
       { do: 'squad', tag: 'bar.bunks', men: ['gunner', 'riot', 'trooper'], at: 'bunkFour', orders: 'hold' },
       { do: 'drop', item: 'health', at: 'barracksHealth' },
-      { do: 'hint', text: '{sonar} shows you who is waiting in the dark.', seconds: 8 },
+      { do: 'hint', text: 'Press {sonar} to reveal enemies in the dark.', seconds: 8 },
     ],
     cues: [
       {
@@ -474,10 +474,10 @@ const BEATS: readonly Beat[] = [
           { do: 'release', tag: 'cool.sniper' },
           council('cool.dash'),
           // Both dashes, because that is the jump a person can make. One only crosses from the last metre of the lip.
-          { do: 'hint', text: 'Run, {jump} {jump}, and at the top of it press {dash} {dash}.', seconds: 10 },
+          { do: 'hint', text: 'Run to the edge. Press {jump} twice, then press {dash} twice at the top of the jump.', seconds: 10 },
         ],
       },
-      nudge('coolantPit', 6, 'Too far for two jumps. Run, {jump} {jump}, then {dash} {dash} in the air.'),
+      nudge('coolantPit', 6, 'Take a running start. Press {jump} twice to double jump, then {dash} twice in midair.'),
     ],
     until: { zone: 'coolantFar' },
   },
@@ -505,10 +505,10 @@ const BEATS: readonly Beat[] = [
           { do: 'objective', id: 'gallery', text: 'Wall-run along the lit wall', at: 'galleryFar' },
           commander('gal.walkway'),
           council('gal.walls'),
-          { do: 'hint', text: '{jump} at the lit wall on a shallow line and hold {forward}. {jump} to leave it, then {jump} again.', seconds: 12 },
+          { do: 'hint', text: 'Hold {forward} and press {jump} toward the lit wall. Press {jump} to leap off, then {jump} again in midair.', seconds: 12 },
         ],
       },
-      nudge('galleryTrench', 6, 'The ceiling kills a long jump. Run along the lit wall, hold {forward}, {jump} off it, {jump} again.'),
+      nudge('galleryTrench', 6, 'Hold {forward} to run along the lit wall. Press {jump} to leap off, then {jump} again in midair.'),
     ],
     until: { zone: 'galleryFar' },
   },
@@ -591,7 +591,7 @@ const BEATS: readonly Beat[] = [
       { do: 'door', door: 'armourySouth', open: 1 },
       { do: 'door', door: 'sallyEast', open: 1 },
       { do: 'objective', id: 'plates', text: 'Break Second Platoon in Plate Hall', at: 'plateWest' },
-      { do: 'hint', text: 'Plate shrugs off a blast. Rocket the plated man direct, and let the blast take the men beside him.', seconds: 10 },
+      { do: 'hint', text: 'Hit armoured soldiers directly with rockets. The blast catches nearby enemies.', seconds: 10 },
       { do: 'squad', tag: 'plate.front', men: ['brute', 'brute'], at: 'plateWest' },
       { do: 'squad', tag: 'plate.back', men: ['trooper', 'trooper', 'warden', 'gunner'], at: 'plateWest', light: true },
       { do: 'until', when: { any: [{ left: 1, tag: 'plate.front' }, { after: 9 }] } },
@@ -618,7 +618,7 @@ const BEATS: readonly Beat[] = [
       { do: 'squad', tag: 'stack.lower', men: ['trooper', 'brute', 'rocketeer', 'trooper'], at: 'stackLower', orders: 'hold' },
       { do: 'squad', tag: 'stack.upper', men: ['sniper', 'trooper', 'gunner', 'riot'], at: 'stackUpper', orders: 'hold' },
       { do: 'drop', item: 'health', at: 'stackHealth' },
-      { do: 'hint', text: 'Stairs on both walls. Or the shaft in the corner: {jump} from wall to wall.', seconds: 9 },
+      { do: 'hint', text: 'Take the stairs or press {jump} at each wall to climb the corner shaft.', seconds: 9 },
     ],
     cues: [
       { when: { after: 15 }, run: [reaction('stack.posts')] },
@@ -684,7 +684,7 @@ const BEATS: readonly Beat[] = [
         when: { signal: 'op:phase3' },
         run: [
           { do: 'say', line: 'mission.council.boss.hours', now: true },
-          { do: 'hint', text: 'Draw him into the red circles, then dash clear.', seconds: 5 },
+          { do: 'hint', text: 'Lure the Commander into a red circle, then press {dash} to escape.', seconds: 5 },
         ],
       },
       { when: { signal: 'op:eject' }, run: [
@@ -713,8 +713,8 @@ const BEATS: readonly Beat[] = [
       { do: 'sweep' },
       { do: 'done', id: 'boss' },
       { do: 'call', name: 'op.hideBoss' },
-      { do: 'music', state: 'menu' },
-      { do: 'wait', seconds: 2.5 },
+      { do: 'music', state: 'outpost' },
+      { do: 'wait', seconds: 1.2 },
       council('end.complete'),
       council('end.fee'),
       pilot('end.walk'),
@@ -739,27 +739,35 @@ export const OUTPOST: Mission = {
   routes: ROUTES,
   doors: DOORS,
   cutscenes: {
-    // The flight establishes the gate, the mast and the wreck before control passes to the player.
-    // Keep the 54.6 seconds of recorded dialogue clear of the fade.
     briefing: {
       shots: [
-        { from: [-108, 78, 182], via: [-112, 48, 144], to: [-50, 48, 132], lookFrom: [0, 3, -12], lookTo: [0, 5, -24], seconds: 9, fov: 46, fadeIn: 1.6, caption: 'The Outpost' },
-        { from: [-66, 15, 32], via: [-38, 8, 42], to: [-15, 8, 28], lookFrom: [-38, 8, 12], lookTo: [0, 4, 12], seconds: 10, fov: 55, caption: 'Form 7742-C   /   Notice of extermination' },
-        { from: [24, 35, -105], via: [10, 34, -96], to: [8, 21, -88], lookFrom: [0, 24, -74], lookTo: [0, 15, -64], seconds: 7.5, fov: 47 },
-        { from: [-2, 11.8, -44], to: [0.85, 11.55, -63.65], lookFrom: [0, 11.5, -67.4], lookTo: [0, 11.32, -67.4], seconds: 11, fov: 36, caption: 'Target   /   Commanding officer' },
-        { from: [65, 6, 68], via: [72, 5, 76], to: [81, 7, 74], lookFrom: [84, 4, 84], lookTo: [84, 4.5, 84], seconds: 11, fov: 48, caption: 'Previous contractor   /   File closed' },
-        { from: [64, 34, 60], via: [42, 26, 72], to: [-4, 35, 65], lookFrom: [20, 1, -6], lookTo: [-25, 3, 9], seconds: 9, fov: 58, fadeOut: 1.4 },
+        // Pull back from Packmule's door to reveal the compound below the tail.
+        { from: [-124, 51, 194], via: [-106, 48, 159], to: [-65, 49, 129], lookFrom: [-109, 49, 194], lookTo: [-35, 30, 82], seconds: 6.6, fov: 47, fadeIn: 0.65, caption: 'The Outpost', outpost: 'inbound' },
+        { from: [-49, 12, 24], via: [-29, 7, 34], to: [-9, 5, 25], lookFrom: [-38, 8, 12], lookTo: [0, 5, 12], seconds: 4.6, fov: 53, caption: 'Form 7742-C   /   Notice of extermination' },
+        { from: [19, 32, -94], via: [8, 28, -90], to: [-5, 21, -85], lookFrom: [0, 23, -70], lookTo: [0, 17, -66], seconds: 3.4, fov: 46 },
+        // Meet his eye on "declined to sign", then cut on his order to the men running out of the gate.
+        { from: [-2, 11.8, -52], via: [-1, 11.45, -61], to: [0.45, 11.45, -64.5], lookFrom: [0, 11.4, -67.4], lookTo: [0, 11.42, -67.4], seconds: 3.4, fov: 38, caption: 'Target   /   Commanding officer' },
+        { from: [0.72, 11.45, -65.4], to: [-0.22, 11.52, -65.94], lookFrom: [0, 11.45, -67.4], lookTo: [0, 11.53, -67.4], seconds: 4.4, fov: 32, outpost: 'point' },
+        { from: [0, 0.58, 17], via: [0.3, 0.65, 19], to: [0, 1.2, 23], lookFrom: [0, 1.7, 10], lookTo: [0, 1.25, 19], seconds: 4.1, fov: 61, outpost: 'scramble' },
+        { from: [57, 14, 64], via: [69, 6, 68], to: [78, 6.5, 75], lookFrom: [84, 3, 84], lookTo: [86, 4.5, 84], seconds: 5.2, fov: 48, caption: 'Previous contractor   /   File closed' },
+        { from: [84.4, 8.8, 86.8], to: [85.65, 6.38, 86.8], lookFrom: [86.79, 4.34, 84.96], lookTo: [86.86, 4.38, 85.12], seconds: 2.6, fov: 34 },
+        { from: [73, 34, 111], via: [36.8, 32.2, 85.3], to: [3.8, 31.9, 70.55], lookFrom: [72, 31.9, 97], lookTo: [4.5, 31.55, 68.25], seconds: 4.4, fov: 49, fadeOut: 0.8, caption: 'Packmule 2-2   /   Inbound', outpost: 'boarding' },
       ],
       figure: { at: [0, LEVEL.command, -67.4], yaw: 0 },
     },
-    // From the roof, over the burning apron and up. The lines run 36.4 s: the cut falls between the fee and the pilot, and the fade
-    // starts after the last word.
     ending: {
       shots: [
-        { from: [18, 21, -33], via: [8, 18, -33], to: [6, 19, -46], lookFrom: [0, 14, -60], lookTo: [0, 18, -74], seconds: 9, fov: 52, fadeIn: 0.8, caption: 'Comms roof   /   Signal lost' },
-        { from: [-12, 12, 3], to: [10, 17, -2], lookFrom: [0, 3, 12], lookTo: [0, 2, 28], seconds: 9, fov: 50 },
-        { from: [-48, 8, 96], via: [-36, 8, 105], to: [-24, 13, 101], lookFrom: [-32, 0, 86], lookTo: [-32, 0, 86], seconds: 10, fov: 50, caption: 'Packmule 2-2   /   Write-off' },
-        { from: [-24, 19, 103], via: [-20, 62, 125], to: [32, 84, 155], lookFrom: [-24, 0, 64], lookTo: [0, 0, -12], seconds: 12.5, fov: 50, fadeOut: 3, caption: 'Form 7742-C   /   Account settled' },
+        { from: [-8, 15, -65], via: [-10, 18, -59], to: [1, 21, -56], lookFrom: [0, 17, -70], lookTo: [0, 20, -70], seconds: 4.6, fov: 52, fadeIn: 0.55, caption: 'Comms roof   /   Signal lost' },
+        { from: [5, 27, -81], via: [17, 34, -71], to: [29, 41, -47], lookFrom: [0, 16, -66], lookTo: [0, 3, 12], seconds: 5.7, fov: 48 },
+        // Cut to each deduction as she reads it.
+        { from: [-41, 5, 96], via: [-38, 4, 98], to: [-32, 3, 98], lookFrom: [-32, 0, 86], lookTo: [-32, -1, 86], seconds: 2, fov: 48, caption: 'Packmule 2-2   /   Write-off', outpost: 'crash' },
+        { from: [-7, 3, 32], via: [-3, 2.2, 30], to: [1, 2, 28], lookFrom: [0, 4.6, 12], lookTo: [0, 4, 12], seconds: 1.4, fov: 43 },
+        { from: [85.65, 6.38, 86.8], to: [84.4, 8.8, 86.8], lookFrom: [86.86, 4.38, 85.12], lookTo: [86.79, 4.34, 84.96], seconds: 2.6, fov: 34 },
+        { from: [88, 9, 92], via: [73, 13, 100], to: [54, 17, 101], lookFrom: [67, 4, 72], lookTo: [0, 4, 28], seconds: 2.4, fov: 55 },
+        { from: [-27, 8, 93], via: [-18, 7, 101], to: [-3, 8, 109], lookFrom: [-47, 14, 58], lookTo: [62, 32, 116], seconds: 4.8, fov: 48, caption: 'Packmule 2-3   /   Outbound', outpost: 'leaving' },
+        // Reverse the briefing's push in. His post behind the glass is empty.
+        { from: [-0.22, 11.52, -65.94], to: [-1, 11.6, -56], lookFrom: [0, 11.53, -67.4], lookTo: [0, 11.4, -67.4], seconds: 3.4, fov: 38 },
+        { from: [-32, 32, 96], via: [-51, 56, 123], to: [-93, 84, 174], lookFrom: [0, 2, 12], lookTo: [0, 0, -12], seconds: 6.7, fov: 49, fadeOut: 1.6, caption: 'Form 7742-C   /   Account settled' },
       ],
       endsBlack: true,
     },
