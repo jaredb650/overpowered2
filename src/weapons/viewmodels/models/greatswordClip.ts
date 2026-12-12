@@ -71,9 +71,10 @@ const HEAVY_UP = cutThrough({
   side: 270, off: -0.40, aim: 1.28, pivot: [-0.32, 0.52],
   hilt: [[0.53, 0.34], [0.69, -0.11], [0.65, -0.19]], blade: [63, 9.6, -62], whip: 1.05,
 });
+// The long grip needs extra height to keep the lower hand and wheel pommel above the target.
 const HEAVY_OVERHEAD = cutThrough({
   side: 90, off: 0, aim: 1.4, pivot: [0.22, -0.05],
-  hilt: [[0.52, 0.15], [0.65, -0.20], [0.58, -0.30]], blade: [103, 16, -42], whip: 1.05,
+  hilt: [[0.32, 0.405], [0.65, -0.20], [0.58, -0.30]], blade: [138, 16, -42], whip: 1.05,
 });
 
 const LOAD = {
@@ -678,7 +679,7 @@ export function claymoreClip(a: Anim, smear: SwordSmear, clock: { t: number }): 
     if (!_load.onArc) {
       LOAD_IN[dir].sample(cur, T);
       const arc = Math.sin(Math.PI * T / LOAD_TIME) ** 2;
-      cur[1] = cur[1]! + 0.045 * arc;
+      cur[1] = cur[1]! + (dir === 'overhead' ? 0.115 : 0.045) * arc;
       cur[2] = cur[2]! - 0.04 * arc;
     } else {
       const creepU = outQuad(seg(T, LOAD_TIME, 1));

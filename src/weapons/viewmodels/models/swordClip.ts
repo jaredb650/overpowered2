@@ -110,9 +110,9 @@ const HEAVY_LEFT = cutThrough({
 // v2 (was: off -0.30, aim 1.25, hilt [[0.44, 0.40], [0.68, -0.06], [0.56, -0.22]], blade [18, 40, -54] as built)
 const HEAVY_UP = cutThrough({ side: 270, off: -0.52, aim: 0.80, pivot: [-0.3, 0.5],
   hilt: [[0.43, 0.31], [0.74, 0.07], [0.72, -0.07]], blade: [8, 12, -58], whip: 1 });
-// v3 (clear crosshair on load, steep downward chop at stop; was: pivot [-0.04, -0.26], hilt [[0.46, 0.20], [0.60, -0.16], [0.50, -0.28]], blade [84, 14, 0])
+// Bring the grip back over the brow. Only the pommel should peek into the top of the view.
 const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0, aim: 1.25, pivot: [0.20, -0.05],
-  hilt: [[0.46, 0.245], [0.60, -0.18], [0.56, -0.275]], blade: [112, 18, -38], whip: 1 });
+  hilt: [[0.32, 0.33], [0.60, -0.18], [0.56, -0.275]], blade: [126, 18, -38], whip: 1 });
 
 /** Minimum heavy charge (0..1) that switches a katana heavy swing onto its exaggerated full-follow-through clip. */
 export const HEAVY_CHARGED_THRESHOLD = 0.85;
@@ -135,7 +135,7 @@ const HEAVY_UP_CHARGED = cutThrough({
 });
 const HEAVY_OVERHEAD_CHARGED = cutThrough({
   side: 90, off: 0, aim: 1.25, pivot: [0.20, -0.05],
-  hilt: [[0.45, 0.265], [0.62, -0.16], [0.46, -0.36]], blade: [132, 14, -88], whip: 1,
+  hilt: [[0.30, 0.39], [0.62, -0.16], [0.46, -0.36]], blade: [139, 14, -88], whip: 1,
 });
 
 /** Load stance shares and creep amounts per direction (Section 4.2). For `thrust`, `creep` is metres back along TH. */
@@ -1138,7 +1138,8 @@ export function clip(a: Anim): void {
         _load.onArc = false;
         _load.angle = entryAngle;
         cutPose(tmp, cut, entryAngle);
-        carryPose(cur, from, tmp, inOut(T / 0.16), dir === 'up' ? -0.034 : 0.026, 0.04, 0.09);
+        const lift = dir === 'up' ? -0.034 : dir === 'overhead' ? 0.09 : 0.026;
+        carryPose(cur, from, tmp, inOut(T / 0.16), lift, 0.04, 0.09);
       } else {
         _load.onArc = true;
         const creepU = inOut(seg(T, 0.16, 0.9));
