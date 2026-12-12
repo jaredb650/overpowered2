@@ -8,7 +8,7 @@ import type { Clip } from '../../src/enemies/outpost/executions/fours/clip';
 type Body = Awaited<ReturnType<typeof actor>>;
 const V = T.Vector3;
 const smooth = T.MathUtils.smoothstep;
-const blade = (id:Take) => id==='sword'||id==='claymore';
+const blade = (id:Take) => id==='sword'||id==='claymore'||id==='furrow';
 const cranial = (id:Take) => id==='face'||id==='stock'||id==='pistol';
 
 // Paint in the bind frame so the mark survives skinning and the collapse.
@@ -120,14 +120,14 @@ export function impacts(scene:T.Scene,body:Body,clips:Record<Take,Clip>,contacts
     const at = id==='face' ? body.bones[H.neck].getWorldPosition(new V())
       : cranial(id) ? rested.head : id==='ribs' ? rested.ribs.add(new V(.114,0,-.06)) : rested.back;
     landings.set(id,at);
-    origins.set(id,body.pose(id,clip.impact+(id==='sword'?.546:.685),clip.impact).back);
+    origins.set(id,body.pose(id,clip.clear ?? clip.impact,clip.impact).back);
   }
   const spray = droplets(scene);
   const flow=bleed(scene);
   const opening = splitPlate(body.bones[H.chest]);
   return (id:Take,age:number)=>{
     swap(id,age);
-    const release=blade(id)?age-(id==='sword'?.546:.685):-1;
+    const release=blade(id)?age-(clips[id].clear!-clips[id].impact):-1;
     opening(id,age,release);
     surface.set(age,blade(id)?2:id==='ribs'?1:0,id==='claymore'?.086:.059,release);
     spray(id,age,contacts.get(id)!,release,origins.get(id)!,landings.get(id)!);

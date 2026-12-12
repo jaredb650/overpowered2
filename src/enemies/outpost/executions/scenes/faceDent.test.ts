@@ -242,13 +242,14 @@ describe('faceDent scene: contract, registry, timing, and audio cues', () => {
 });
 
 describe('the camera options the face dent added to the core (opt-in)', () => {
-  it('only the face dent, head chop and Claymore scenes opt into height tracking or camera rise', () => {
+  it('only the face dent, head chop, Claymore and Furrow scenes opt into height tracking or camera rise', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
       if (s === faceDent || s.id === 'headChop') continue;
       if (s.fours) expect(s.kill?.headBurst === true, s.id).toBe(s.kill?.region === 'head');
+      else if (['furrowChop', 'furrowTwist'].includes(s.id)) expect(s.kill?.headBurst).toBe(true);
       else expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();
-      if (!s.fours && s.id.startsWith('claymore')) {
+      if (!s.fours && (s.id.startsWith('claymore') || s.id.startsWith('furrow'))) {
         expect(riseAt(s, s.length), s.id).toBe(1);
         continue;
       }

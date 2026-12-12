@@ -25,10 +25,10 @@ function layerFor(ctx: Ctx, take: Take, energy: boolean) {
   const hands = ctx.viewmodel.execHands!;
   let cache = layers.get(hands);
   if (!cache) layers.set(hands, cache = new Map());
-  const gun = take === 'stock' || take === 'pistol' ? hands.equipped?.() ?? undefined : undefined;
+  const gun = take === 'stock' || take === 'pistol' || take === 'furrow' ? hands.equipped?.() ?? undefined : undefined;
   const mods = ctx.weapons.fitted;
   const key = gun ? take + '/' + gun.id : take + (energy ? '/energy' : '');
-  const appearance = gun && mods ? Array.from(mods).sort().join(' ') : '';
+  const appearance = (gun || take === 'furrow') && mods ? Array.from(mods).sort().join(' ') : '';
   let layer = cache.get(key);
   if (!layer || layer.appearance !== appearance) {
     const local = new Group(), view = new Group();
@@ -148,7 +148,7 @@ export class FoursPlayback {
     const blade = this.take !== 'ribs';
     if (blade) {
       this.api.burstStabPlates?.(point, dir);
-      d.stab = { blade: this.take === 'sword' ? 'katana' : 'claymore', through: true, edge: new Vector3(0, 0, 1).applyQuaternion(this.frame) };
+      d.stab = { blade: this.take === 'sword' ? 'katana' : this.take === 'furrow' ? 'knife' : 'claymore', through: true, edge: new Vector3(0, 0, 1).applyQuaternion(this.frame) };
       if (this.energy) d.vaporize = true;
     }
     ctx.gore.wound(char, d, 1);

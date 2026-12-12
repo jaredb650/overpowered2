@@ -24,6 +24,7 @@ export const falls = {
   stock:    [ .08, -.105,  .12,  .15,   .38,  .28, .234, .36],
   pistol:   [-.16, -.065, -.38, -.20,  -.36, -.98, .305, .408],
   sword:    [-.06,  .018, -.05, -.06,   .12,  .12, .302, .345],
+  furrow:   [-.105, .041, -.15, -.11, .12, -.26, .268, .348],
   claymore: [-.06,  .030, -.05, -.05,  -.15, -.20, .235, .29],
 } as const;
 export type Take = keyof typeof falls;
@@ -37,6 +38,7 @@ const landing = {
   stock:    [[.10,.31], [.18,.24], .081],
   pistol:   [[.23,.33], [.35,.12], .149],
   sword:    [[.26,.34], [.22,.403], .16],
+  furrow:   [[.323,.24], [.24,.37], .192],
   claymore: [[.399,.19], [.355,.289], .207],
 } as const;
 
@@ -63,7 +65,7 @@ export function poseActor(b: T.Bone[]) {
     const hit = ease(s,0,.071) * (1-ease(s,.075,land+.05));
     const swing = ease(s,0,.16), slide = ease(s,.03,seat+.12);
     const sink = drop(s,.049,seat);
-    const drive = id === 'stock' || id === 'claymore' ? .62 : id === 'sword' ? .37 : 0;
+    const drive = id === 'stock' || id === 'claymore' || id === 'furrow' ? .62 : id === 'sword' ? .37 : 0;
     const fold = mix(drop(s,.01,land), ease(s,0,land),drive);
     const torque = -roll * (1.37*swing - .96*slide);
     const lift = id === 'face' ? .074 * hit : 0;

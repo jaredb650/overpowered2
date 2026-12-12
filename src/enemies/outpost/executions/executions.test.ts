@@ -31,6 +31,7 @@ import { isSound } from './index';
 import { placeholder } from './placeholder';
 import { layDown, realHands } from './armCheck';
 import { foursScenes } from './fours/scenes';
+import { furrowScenes } from './scenes/furrow';
 import { claymoreScenes } from './scenes/claymore';
 
 function character(id: EnemyId): CharacterInstance {
@@ -1140,6 +1141,7 @@ describe('paired recovery scenes on the execution core', () => {
     const burst = vi.fn(() => true);
     Object.assign(g.gore, { kneeBurstHead: burst });
     g.weapons.current = scene.weapons?.[0] ?? 'knife';
+    if (scene.id === 'furrowFours') Object.assign(g.weapons, { fitted: new Set(['furrowBayonet']) });
     g.x.scenes = foursScenes;
     const s = g.man();
     s.e.health = .4 * s.e.maxHealth;
@@ -1225,6 +1227,203 @@ describe('paired recovery scenes on the execution core', () => {
         gore.clear();
       }
     });
+  });
+});
+
+describe('Furrow scenes on the execution core', () => {
+  function setup(scene: ExecScene) {
+    const g = game();
+    bladeCameras(g);
+    const hands = realHands();
+    Object.assign(g.ctx.viewmodel, { execHands: hands });
+    Object.assign(g.ctx.audio, { duck: vi.fn() });
+    Object.assign(g.weapons, { current: 'furrow', fitted: new Set(['furrowBayonet', 'furrowLong', 'furrowScope']) });
+    g.x.scenes = furrowScenes;
+    const s = g.man();
+    if (scene.ground) {
+      s.injuries.floored = true;
+      s.e.center.set(0, 0.25, 4);
+      layDown(s.e.char, 'front');
+    } else s.injuries.condition = 'mortal';
+    expect(g.x.startOn(s, scene.id)).toBe(true);
+    return { ...g, s, hands };
+  }
+
+  for (const scene of furrowScenes) it(scene.id + ' carries the fitted model, scores once and releases the arms', () => {
+    const g = setup(scene);
+    g.run(0.32);
+    const m = g.hands.prop('furrow');
+    expect(m.root.visible && g.hands.R.shown && g.hands.L.shown).toBe(true);
+    expect(m.parts.scope!.visible).toBe(true);
+    expect(m.parts.longBarrel!.visible).toBe(true);
+    expect(m.parts.bayonet!.position.z).toBeCloseTo(-0.16);
+    expect(m.parts.strip!.visible).toBe(false);
+    expect(g.events['execution:kill']).toBe(0);
+    g.run(scene.length - 0.26);
+    expect(g.x.readMetrics().id).toBe(scene.id);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    expect(g.player.parked || g.hands.owns || m.root.visible).toBe(false);
+  });
+
+  it('Corkscrew layers the recording on the roll and cuts every dry layer before the report', () => {
+    const scene = furrowScenes.find(s => s.id === 'furrowTwist')!;
+    const g = setup(scene);
+    const starts: string[] = [], stops: string[] = [];
+    const play = vi.fn((id: string) => {
+      if (id === 'furrow_shot') expect(stops.slice().sort()).toEqual(starts.slice().sort());
+    });
+    Object.assign(g.ctx.audio, {
+      play,
+      playTracked(id: string, opts: { dry?: boolean }) {
+        expect(opts.dry).toBe(true);
+        starts.push(id);
+        return { startedAt: 0, stop(fade: number) { expect(fade).toBe(0); stops.push(id); } };
+      },
+    });
+    g.frame(scene.killAt - 0.38);
+    expect(starts).toEqual([]);
+    g.frame(0.03);
+    expect(starts).toEqual(['exec_corkscrew_crack', 'katana_exec_stab_twist']);
+    g.frame(0.32);
+    expect(starts).toEqual(['exec_corkscrew_crack', 'katana_exec_stab_twist', 'bone_crack', 'exec_neck_snap']);
+    expect(stops).toEqual([]);
+    g.frame(0.09);
+    g.run(scene.length);
+    expect(stops).toHaveLength(4);
+    const sounds = play.mock.calls.map(([id]) => id);
+    expect(sounds).toContain('furrow_shot');
+    expect(sounds).toContain('head_burst');
+    expect(sounds).not.toContain('exec_chop_break');
+  });
+
+  it('Corkscrew drops expired sounds on a long frame and cuts live sounds on reset', () => {
+    const scene = furrowScenes.find(s => s.id === 'furrowTwist')!;
+    const stop = vi.fn(), playTracked = vi.fn(() => ({ startedAt: 0, stop }));
+    const skipped = setup(scene);
+    Object.assign(skipped.ctx.audio, { playTracked });
+    skipped.frame(scene.killAt + 0.02);
+    expect(skipped.events['execution:kill']).toBe(1);
+    expect(playTracked).not.toHaveBeenCalled();
+    const interrupted = setup(scene);
+    Object.assign(interrupted.ctx.audio, { playTracked });
+    interrupted.frame(scene.killAt - 0.1);
+    interrupted.x.reset();
+    expect(stop).toHaveBeenCalledTimes(4);
+    expect(stop).toHaveBeenCalledWith(0);
+  });
+
+  for (const [id, shot, burst] of [
+    ['furrowRam', false, false], ['furrowLift', true, false], ['furrowTwist', true, true], ['furrowReap', false, false],
+  ] as const) it(id + ' holds the kill for the second beat, even across a long frame', () => {
+    const scene = furrowScenes.find(s => s.id === id)!;
+    const g = setup(scene);
+    const sounds = vi.fn(), flash = vi.fn(), head = vi.fn(), motion = vi.fn(() => true);
+    const dent = vi.fn(), open = vi.fn(), bleed = vi.fn(), jet = vi.fn();
+    const leg = vi.fn(), clear = vi.fn();
+    Object.assign(g.ctx.viewmodel, { poseExecLeg: leg, clearExecLeg: clear });
+    Object.assign(g.gore, { kneeBurstHead: head, handOver: motion, dentFace: dent, tearOpen: open, bleedWound: bleed });
+    Object.assign(g.ctx.audio, { play: sounds });
+    g.ctx.fx = Object.create(g.ctx.fx, { muzzleFlash: { value: flash }, bloodJet: { value: jet } });
+    const hits: DamageInfo[] = [];
+    g.ctx.events.on('enemy:killed', e => hits.push(e.damage));
+    g.run(scene.killAt - 0.04);
+    expect(g.events['execution:kill']).toBe(0);
+    expect(g.s.e.alive).toBe(true);
+    expect(flash).not.toHaveBeenCalled();
+    expect(head).not.toHaveBeenCalled();
+    expect(dent).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(bleed).not.toHaveBeenCalled();
+    expect(jet).not.toHaveBeenCalled();
+    if (id === 'furrowTwist') {
+      const cracks = sounds.mock.calls.map(([key]) => key).filter(k => k === 'bone_crack' || k === 'exec_neck_snap');
+      expect(cracks).toEqual(['bone_crack', 'exec_neck_snap']);
+    }
+    g.frame(0.075);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.type).toBe(shot ? 'bullet' : 'melee');
+    expect(hits[0]!.region).toBe(id === 'furrowLift' ? 'abdomen' : id === 'furrowRam' ? 'chest' : 'head');
+    expect(dent).toHaveBeenCalledTimes(Number(id === 'furrowReap'));
+    expect(open).toHaveBeenCalledTimes(Number(id === 'furrowLift'));
+    if (id === 'furrowLift') {
+      const [char, start, end, damage] = open.mock.calls[0]!;
+      expect(char).toBe(g.s.e.char);
+      expect(start.distanceTo(end)).toBeGreaterThan(0.25);
+      expect(damage).toMatchObject({ region: 'abdomen', bone: HB.spine, type: 'bullet', amount: 0 });
+      expect(start.clone().lerp(end, 0.5).distanceTo(damage.point)).toBeLessThan(0.001);
+    }
+    expect(motion).toHaveBeenCalledOnce();
+    expect(g.gore.fling).toHaveBeenCalledWith(g.s.e.char, expect.any(THREE.Vector3), 1);
+    g.run(scene.length);
+    expect(flash).toHaveBeenCalledTimes(Number(shot));
+    expect(sounds.mock.calls.filter(([key]) => key === 'furrow_shot')).toHaveLength(Number(shot));
+    expect(head).toHaveBeenCalledTimes(Number(burst));
+    expect(leg.mock.calls.length > 0).toBe(id === 'furrowRam');
+    if (id === 'furrowRam') {
+      expect(clear).toHaveBeenCalled();
+      expect(jet).toHaveBeenCalledTimes(2);
+      expect(bleed).toHaveBeenCalledExactlyOnceWith(g.s.e.char, HB.chest, expect.any(THREE.Vector3), 3,
+        expect.objectContaining({ zone: 'bayonet' }));
+      expect(bleed.mock.invocationCallOrder[0]).toBeGreaterThan(g.gore.fling.mock.invocationCallOrder[0]!);
+    }
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('carries the Switchback pulse from the throat to a seizing ragdoll', () => {
+    const scene = furrowScenes.find(s => s.id === 'furrowSwitchback')!;
+    const g = setup(scene);
+    const spray = vi.fn(), hits: DamageInfo[] = [];
+    Object.assign(g.gore, { throatSpray: spray });
+    g.ctx.events.on('enemy:killed', e => hits.push(e.damage));
+    g.run(scene.killAt + 0.055);
+    expect(hits).toHaveLength(0);
+    expect(spray).not.toHaveBeenCalled();
+    g.run(scene.length);
+    expect(spray).toHaveBeenCalledExactlyOnceWith(g.s.e.char, expect.any(THREE.Vector3), { pulse: true, vaporize: false });
+    expect(g.gore.wound).toHaveBeenCalledWith(g.s.e.char, expect.objectContaining({
+      bone: HB.neck, slicePlaneNormal: expect.any(THREE.Vector3),
+    }), 1);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.deathSeize).toMatchObject({ kind: 'headshot', skipTonic: true });
+    expect(g.gore.fling).not.toHaveBeenCalled();
+  });
+
+  it('puts the head back on its original pivot if Corkscrew stops mid-roll', () => {
+    const g = setup(furrowScenes.find(s => s.id === 'furrowTwist')!);
+    const head = g.s.e.char.bones[HB.head]!;
+    const rest = head.position.clone();
+    g.run(0.96);
+    expect(head.position.distanceTo(rest)).toBeGreaterThan(0.01);
+    g.x.reset();
+    expect(head.position.distanceTo(rest)).toBeLessThan(1e-6);
+    expect(g.s.e.alive).toBe(true);
+  });
+
+  it('clears the raised boot and the reversed grip on an interrupted finish', () => {
+    for (const id of ['furrowRam', 'furrowReap']) {
+      const scene = furrowScenes.find(s => s.id === id)!;
+      const g = setup(scene);
+      const leg = vi.fn(), clear = vi.fn();
+      Object.assign(g.ctx.viewmodel, { poseExecLeg: leg, clearExecLeg: clear });
+      g.run(scene.killAt - 0.09);
+      if (id === 'furrowRam') expect(leg).toHaveBeenCalled();
+      else expect(g.hands.propSocket('furrow')).not.toBe('gripR');
+      g.x.reset();
+      if (id === 'furrowRam') expect(clear).toHaveBeenCalled();
+      expect(g.hands.propSocket('furrow')).toBe('gripR');
+      expect(g.s.e.alive).toBe(true);
+    }
+  });
+
+  it('puts away the second model and releases the victim when interrupted before impact', () => {
+    const g = setup(furrowScenes[0]!);
+    g.run(0.32);
+    g.x.reset();
+    expect(g.s.e.alive).toBe(true);
+    expect(g.s.executing).toBeNull();
+    expect(g.hands.propShown('furrow') || g.player.parked || g.hands.owns).toBe(false);
   });
 });
 

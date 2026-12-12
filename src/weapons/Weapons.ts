@@ -1428,7 +1428,8 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.kneeFlurry.update(c.time.realDt, id => this.returnFromKneeFlurry(id));
     this.sword.tick(this.kneeFlurry.swordDt() ?? dt);
-    if (this.bayonetMode && (c.player.parked || this._allowedSlot !== null || !this.bayonet.fitted)) {
+    // Executions park the player until the draw. Holstering already cancelled the swing.
+    if (this.bayonetMode && ((c.player.parked && !this.meleeHold?.locked?.()) || this._allowedSlot !== null || !this.bayonet.fitted)) {
       this.bayonet.cancel();
       this.bayonetMode = false;
       this.rHeld = -1;

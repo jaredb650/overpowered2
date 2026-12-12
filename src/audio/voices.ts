@@ -68,6 +68,8 @@ export class Voice implements VoiceSlot {
 
   readonly level: GainNode;
   readonly send: GainNode | null;
+  /** Per-play room send, before distance attenuation. */
+  sendLevel = 0;
   readonly air: BiquadFilterNode | null;
   readonly dist: GainNode | null;
   readonly panner: PannerNode | null;
@@ -330,6 +332,10 @@ export class Voice implements VoiceSlot {
   /** Fades out and frees the voice. */
   stop(seconds: number): void {
     if (!this.source || this.releasing) return;
+    if (seconds === 0 && !this.loop) {
+      this.reclaim();
+      return;
+    }
     this.releasing = true;
     const now = this.ac.currentTime;
     this.level.gain.setTargetAtTime(0, now, Math.max(STEAL_FADE, seconds / 4));

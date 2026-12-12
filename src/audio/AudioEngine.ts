@@ -721,6 +721,7 @@ export class AudioEngine implements AudioSystem {
     const fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : 0;
 
     voice.begin(def, buffer, gain, pitch, this.slowmo, exempt, ++this.order, when, offset, duration, fadeIn);
+    voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send;
     voice.loudness = gain * attenuated;
     this.counts.played++;
 
@@ -728,9 +729,9 @@ export class AudioEngine implements AudioSystem {
       voice.spatial = true;
       voice.place(position.x, position.y, position.z);
       voice.anchor();
-      voice.applyDistance(attenuated, airCutoff(distance), def.send * wetness(distance, def.near, attenuated), 0);
+      voice.applyDistance(attenuated, airCutoff(distance), voice.sendLevel * wetness(distance, def.near, attenuated), 0);
     } else if (voice.send) {
-      voice.setSend(def.send);
+      voice.setSend(voice.sendLevel);
     }
 
     if (def.duck) this.mixer!.duck(def.duck[0] * clamp(attenuated * 1.5), def.duck[1]);
@@ -777,7 +778,7 @@ export class AudioEngine implements AudioSystem {
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       const a = attenuation(d, def.near, def.far);
       // At 45 m/s a long sound changes distance fast enough that fixing its level at the start would be wrong.
-      v.applyDistance(a, airCutoff(d), def.send * wetness(d, def.near, a), 0.06);
+      v.applyDistance(a, airCutoff(d), v.sendLevel * wetness(d, def.near, a), 0.06);
     }
     let active2d = 0;
     for (const v of this.pool2d.all) {

@@ -17,6 +17,8 @@
  * hand's place on it. katanaKit.ts is the maths on top. docs/notes/viewmodels.md, "The execution katana".
  */
 import * as THREE from 'three';
+import type { ModId } from '../../core/gameplay';
+import { executionFurrow, type FurrowProp } from './models/furrowFinish';
 import type { Arm } from './arms';
 import { POSE_SIZE } from './arms';
 import type { Kit } from './kit/kit';
@@ -30,7 +32,7 @@ import { ultramagDef } from './models/ultramag';
 import type { ViewDef } from './def';
 
 export type ExecSide = 'L' | 'R';
-export type ExecPropId = 'pistol' | 'knife' | 'grenade' | 'katana' | 'claymore' | 'sheath';
+export type ExecPropId = 'pistol' | 'knife' | 'grenade' | 'katana' | 'claymore' | 'sheath' | 'furrow';
 
 /** A prop, every socket of it in the model's own space and the inverse of each, so the model can hang from any of them. */
 interface Prop {
@@ -202,7 +204,8 @@ export class ExecHands {
   readonly root = new THREE.Group();
   private readonly props: Record<ExecPropId, Prop>;
   /** The same props as a list, made once: the late solve walks it every frame without allocating. */
-  private readonly propList: readonly Prop[];
+  private readonly propList: Prop[];
+  private rifle?: { prop: Prop; blade: FurrowProp };
   /** Where each arm's cut upper end was put by the last solve (the shoulder slides toward a far hand): view space. */
   readonly endR = new THREE.Vector3();
   readonly endL = new THREE.Vector3();
@@ -235,7 +238,9 @@ export class ExecHands {
     const grenade = buildGrenade(kit);
     this.katana = katanaProp(kit);
     this.claymore = claymoreProp(kit);
+    const hands = this;
     this.props = {
+      get furrow() { return hands.furrow.prop; },
       pistol: makeProp(pistol.model, 'gripR', bare(pistol)),
       knife: makeProp(knife.model, 'gripR', bare(knife)),
       grenade: makeProp(grenade, 'hold', []),
@@ -252,6 +257,34 @@ export class ExecHands {
     // The ribbon is drawn in the eye's frame from wherever the blade has been: beside the props, never inside one.
     this.root.add(this.katana.trail);
     this.root.add(this.claymore.trail);
+  }
+
+  // Only construct the second rifle on the first execution with a fitted bayonet.
+  private get furrow() {
+    if (!this.rifle) {
+      const blade = executionFurrow(this.kit, this.equipped?.());
+      const prop = makeProp(blade.model, 'gripR', []);
+      prop.model.root.visible = false;
+      this.root.add(prop.model.root);
+      this.propList.push(prop);
+      this.rifle = { blade, prop };
+    }
+    return this.rifle;
+  }
+
+  fitFurrow(mods?: ReadonlySet<ModId>): FurrowProp {
+    const { blade, prop } = this.furrow;
+    blade.prepare(mods);
+    // These measurement sockets move with the fitted barrel. Refresh the cached prop-space frames.
+    const part = blade.model.parts.bayonet!;
+    part.updateMatrix();
+    for (const name of ['guard', 'mono', 'tip']) {
+      const socket = blade.model.sockets[name]!;
+      socket.updateMatrix();
+      const frame = prop.sockets.get(name)!.multiplyMatrices(part.matrix, socket.matrix);
+      prop.inverse.get(name)!.copy(frame).invert();
+    }
+    return blade;
   }
 
   /** One of the two arms, for measuring (the wrist bend). */
@@ -456,6 +489,7 @@ export class ExecHands {
   }
 
   propShown(id: ExecPropId): boolean {
+    if (id === 'furrow' && !this.rifle) return false;
     return this.props[id].shown;
   }
 
@@ -545,6 +579,7 @@ export class ExecHands {
       _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv);
       _w.decompose(p.model.root.position, p.model.root.quaternion, _s);
     }
+    if (this.rifle?.prop.model.root.visible) this.rifle.blade.update();
     if (this.props.katana.model.root.visible) this.katana.update(this.now);
     if (this.props.claymore.model.root.visible) this.claymore.update(this.now);
   }

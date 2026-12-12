@@ -1,6 +1,7 @@
 /** All-fours execution. Units are metres and seconds. The live back marker drives the
  * contact section. The blade and both wrists are solved together in camera space. */
-import { Quaternion, Vector3 } from 'three';
+import { executionFurrow, BLADE_Y, furrowWrists } from '../../../../weapons/viewmodels/models/furrowFinish';
+import { Object3D, Quaternion, Vector3 } from 'three';
 import { smoothAt } from '../scene';
 import { Arm } from '../../../../weapons/viewmodels/arms';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
@@ -215,3 +216,73 @@ function blade(heavy: boolean): Clip {
 
 export const sword = blade(false);
 export const claymore = blade(true);
+
+// Stay Down. The camera leads the dip, follows the crumple, then rocks back on the pull.
+const furrowEye = [
+  key(0, [1.22, 1.57, 0.42], [0, 0.47, -0.08]),
+  key(0.24, [1.04, 1.41, 0.35], [0, 0.54, -0.04], -0.024),
+  key(0.46, [1.1, 1.63, 0.31], [0, 0.74, -0.04], 0.042),
+  key(0.57, [1.02, 1.54, 0.295], [0, 0.7, -0.04], 0.027),
+  key(0.7, [0.91, 1.29, 0.215], [0, 0.627, -0.073], -0.035),
+  key(0.91, [0.836, 1.055, 0.17], [0, 0.366, -0.113], -0.046),
+  key(1.047, [0.852, 1.072, 0.198], [0, 0.372, -0.103], 0.015),
+  key(1.25, [1.065, 1.44, 0.251], [0, 0.467, -0.108], 0.054),
+  key(1.72, [1.18, 1.62, 0.29], [0, 0.435, -0.095]),
+];
+const furrowKeys = [
+  key(0, [0.18, -0.22, -0.28], [0.13, 0.34, -1]),
+  key(0.22, [0.25, -0.24, -0.21], [0.125, 0.25, -1]),
+  key(0.42, [0.285, 0.02, -0.12], [-0.18, 0.34, -1]),
+  key(0.54, [0.275, 0.14, -0.08], [-0.245, -0.18, -1]),
+  key(0.735, [0.215, 0.07, -0.17], [-0.21, -0.1, -1]),
+  key(1.03, [0.22, -0.04, -0.17], [-0.20, 0.035, -1]),
+  key(1.24, [0.31, -0.04, -0.175], [-0.21, 0.21, -1]),
+  key(1.43, [0.205, -0.23, -0.226], [-0.13, 0.075, -1]),
+  key(1.72, [0.18, -0.246, -0.28], [-0.09, 0.295, -1]),
+];
+
+export const furrow: Clip = {
+  impact: 0.6, clear: 1.106, duration: 1.72, exit: new Vector3(1.18, 1.62, 0.29),
+  build(kit, _local, view, equipment) {
+    const prop = executionFurrow(kit, equipment?.gun);
+    prop.prepare(equipment?.mods);
+    const { model, reach } = prop, { root } = model;
+    const right = new Arm(kit, 1), left = new Arm(kit, -1);
+    right.pose.set(HANDS.grip);
+    left.pose.set(HANDS.support);
+    right.applyPose();
+    left.applyPose();
+    view.add(root, right.mesh, left.mesh);
+    const r = new Object3D(), l = new Object3D();
+    const shoulderR = new Vector3(0.42, -0.55, -0.02), shoulderL = new Vector3(-0.38, -0.46, -0.02);
+    const poleR = new Vector3(0.75, -0.7, 0.1), poleL = new Vector3(-0.55, -0.85, 0.1);
+    const look = new Vector3(), dir = new Vector3(), edge = new Vector3(), contact = new Vector3(), fore = new Vector3();
+    return ({ t, camera, back }) => {
+      const roll = sample(furrowEye, t, camera.position, look);
+      camera.lookAt(look);
+      camera.rotateZ(roll);
+      camera.updateMatrixWorld(true);
+      sample(furrowKeys, t, root.position, dir);
+      dir.normalize();
+      edge.set(0, -1, 0).projectOnPlane(dir).normalize();
+      guardFrame(dir, edge, root.quaternion);
+      const age = t - furrow.impact;
+      const u = seg(age, 0, 0.09);
+      const press = 0.24 * (seg(age, -0.09, 0) ** 2 - 1 + u * (2 - u));
+      const pull = ease(t, 1.03, 1.182);
+      const lock = ease(t, 0.36, 0.51) * (1 - ease(t, 1.148, 1.293));
+      // Let the weight settle into the pinned point before withdrawing.
+      const load = seg(t, furrow.impact + 0.09, 1.03);
+      const depth = press + 0.031 * (4 * load * (1 - load)) ** 2 - 0.48 * pull;
+      contact.copy(back).applyMatrix4(camera.matrixWorldInverse)
+        .addScaledVector(dir, depth - reach).addScaledVector(edge, BLADE_Y);
+      root.position.lerp(contact, lock);
+      prop.depth = Math.max(0, depth);
+      prop.blood = ease(age, 0, 0.05);
+      prop.update();
+      furrowWrists(model, root.position, root.quaternion, r, l);
+      right.solve(r.position, r.quaternion, shoulderR, poleR, 1, fore.set(0, 0, -0.76).applyQuaternion(r.quaternion), true);
+      left.solve(l.position, l.quaternion, shoulderL, poleL, 1, fore.set(0, 0, -0.32).applyQuaternion(l.quaternion), true);
+    };
+  },
+};

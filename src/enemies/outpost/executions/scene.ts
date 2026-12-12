@@ -22,9 +22,14 @@ export const CLAYMORE_IDS = [
   'claymoreBreaker', 'claymoreMillwheel', 'claymoreAnvil', 'claymoreStake',
 ] as const;
 
-export const FOURS_IDS = ['foursFace', 'foursRibs', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours'] as const;
+export const FURROW_IDS = [
+  'furrowRam', 'furrowSwitchback', 'furrowReap', 'furrowLift', 'furrowCrosscut', 'furrowTriple',
+  'furrowTwist', 'furrowPin', 'furrowChop',
+] as const;
 
-export type ExecId = 'airTakedown' | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export const FOURS_IDS = ['foursFace', 'foursRibs', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours', 'furrowFours'] as const;
+
+export type ExecId = 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -43,7 +48,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, ...FOURS_IDS, 'airTakedown',
+  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown',
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -81,7 +86,7 @@ export interface HandKey {
   hold?: Hold;            // `smooth` scenes: the hand comes to rest here ('dead': arrives moving and stops dead)
 }
 export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, frag: second copies built by A at load
-  | 'katana' | 'claymore' | 'sheath';                      // a second Tachi, Highland Claymore, and scabbard
+  | 'katana' | 'claymore' | 'sheath' | 'furrow';                      // dedicated execution models
 /** Rigid in that hand at its grip socket; `socket` picks which (`gripR`, or `gripRrev` for the katana's reverse grip). */
 export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean; socket?: string }
 /** How the katana is held (section 6.2 of the katana plan). */
@@ -139,7 +144,8 @@ export interface VictimKey {
 }
 
 export type Cue =
-  | { t: number; sound: string; at?: VictimPoint | 'player'; volume?: number; pitch?: number } // defaults to the sternum
+  /** Sound at the sternum by default. A cutAt cue plays dry and stops before other cues at that scene time. */
+  | { t: number; sound: string; at?: VictimPoint | 'player'; volume?: number; pitch?: number; cutAt?: number }
   | { t: number; shake: number } | { t: number; kick: readonly [number, number] } | { t: number; fov: readonly [number, number] }
   | { t: number; blood: VictimPoint; amount: number; dir?: V3 }                       // fx only
   | {
@@ -165,7 +171,8 @@ export interface KillSpec {
   force: number;          // newton-seconds, as every DamageInfo
   over: number;           // damage = his health + over
   gib?: boolean;
-  fling?: { speed: number; dir: V3; up: number };   // metres a second; A turns it into gore.fling's newton-seconds by his mass
+  /** Launch velocity in m/s. Optional angular velocity in rad/s about the hips, in the victim's frame. */
+  fling?: { speed: number; dir: V3; up: number; spin?: V3 };
   /** The kill cuts him in two on this plane (`DamageInfo.slicePlaneNormal` and the point). */
   slice?: SlicePlane;
   /** Up to 3 more planes (the thousand cuts), and seconds hung together, m/s apart, m/s along the cut (piece E3). */
@@ -197,8 +204,8 @@ export interface KillSpec {
    */
   seize?: SeizeOptions;
   /**
-   * The scene bursts his head itself at the kill (`DamageInfo.headBurst`): no head-injury seizure is rolled for the body,
-   * as none is for any burst head, so it goes limp and lies where the kill throws it (the face dent's knee).
+   * Guarantee a head burst. Shots use the damage model. Blunt scenes mount their own stump.
+   * Neither case rolls a head-injury seizure.
    */
   headBurst?: boolean;
 }
@@ -223,6 +230,8 @@ export interface PickFacts {
   readonly energy?: boolean;
   /** He still holds his long gun (the disarm needs one to knock away). Optional as `energy`; the core always sets it. */
   readonly armed?: boolean;
+  /** A fitted Furrow takes its own pool in either stance. */
+  readonly bayonet?: boolean;
   /** He lies face down and the player is behind him, at his feet end. Optional as `energy`; the core always sets it. */
   readonly behind?: boolean;
   /** Both his legs are whole, hip to foot. Optional as `energy`; the core always sets it. */
@@ -349,7 +358,7 @@ export interface SceneApi {
   readonly ctx: Ctx; readonly enemy: EnemyInstance; readonly char: CharacterInstance; readonly body: Body;
   point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3;             // world
   toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;      // world to view space (the inverse of rig.toWorld)
-  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion };  // this frame's target, view space: writable
+  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion; anchorSleeve?: boolean; forearm?: THREE.Vector3 };  // this frame's target, view space: writable
   prop(id: PropId): Model;                                              // its parts and sockets (slide, muzzle, blade)
   killNow(spec?: KillSpec): void;                                       // the one kill, through the damage model
   explode(at: THREE.Vector3, radius: number, damage: number): void;     // source execute_<id>, never hurts the player
@@ -921,7 +930,10 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
     if (f.dist < r.dist[0] - 1e-6 || f.dist > r.dist[1] + 1e-6) out.push(`${s.id}: ${b} dist ${f.dist} outside ${r.dist.join('..')}`);
     if (f.drop < r.drop[0] - 1e-6 || f.drop > r.drop[1] + 1e-6) out.push(`${s.id}: ${b} drop ${f.drop} outside ${r.drop.join('..')}`);
   }
-  for (const c of s.cues) if ('sound' in c && !sounds.has(c.sound)) out.push(`${s.id}: sound ${c.sound} is not a catalog id`);
+  for (const c of s.cues) if ('sound' in c) {
+    if (!sounds.has(c.sound)) out.push(`${s.id}: sound ${c.sound} is not a catalog id`);
+    if (c.cutAt !== undefined && !(c.cutAt > c.t && c.cutAt <= s.length)) out.push(`${s.id}: invalid cutAt for ${c.sound}`);
+  }
   // Both hands gone by the draw: their last key at or before drawAt is low out of view.
   for (const [name, keys] of [['left', s.left], ['right', s.right]] as const) {
     if (keys.length === 0) continue;

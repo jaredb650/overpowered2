@@ -192,6 +192,26 @@ describe('the Furrow selector and bayonet stance', () => {
     }
   });
 
+  it('keeps the selected stance across the execution park and redraw without spending a round', () => {
+    for (const enter of [false, true]) {
+      setup(['furrowBayonet'], 'furrow', enter);
+      const mag = r.weapons.ammo().mag;
+      r.weapons.meleeHold = { offer: () => true, begin: () => true, locked: () => true };
+      const player = r.player as unknown as { parked: boolean };
+      player.parked = true;
+      r.weapons.setHolstered(true);
+      r.run(1.1, FPS);
+      r.weapons.setHolstered(false);
+      r.run(0.15, FPS);
+      player.parked = false;
+      r.weapons.meleeHold = null;
+      r.run(0.5, FPS);
+      expect(r.weapons.bayonetUp).toBe(enter);
+      expect(r.weapons.ammo().mag).toBe(mag);
+      expect(bay().busy).toBe(false);
+    }
+  });
+
   it('chains buffered taps into a crowd cut and a longer piercing drive', () => {
     setup();
     const man = manAt(1.5, 5000);

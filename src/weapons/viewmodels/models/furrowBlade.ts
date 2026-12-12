@@ -65,13 +65,13 @@ function follow(p: number, hit: number, end: number): number {
 
 // Match incoming angular speed at the crossing, then spend the remaining arc
 // braking. A short follow-through needs a steeper brake to avoid reversing.
-function travel(p: number, hit: number, end: number, from: number, to: number, speed: number): number {
+export function furrowTravel(p: number, start: number, hit: number, end: number, from: number, to: number, speed: number): number {
   if (p < hit) {
-    const u = seg(p, 0.15, hit);
+    const u = seg(p, start, hit);
     return from * (1 - u * u * (3 - speed + (speed - 2) * u));
   }
   const u = seg(p, hit, end);
-  const rate = -from / to * speed * (end - hit) / (hit - 0.15);
+  const rate = -from / to * speed * (end - hit) / (hit - start);
   // Above slope 3 the cubic would overshoot. Keep its initial speed and
   // zero end speed, but spread the last few degrees across the whole tail.
   if (rate > 3) return to * (1 - (1 - u) ** 3 / (1 + (rate - 3) * u));
@@ -81,9 +81,9 @@ function travel(p: number, hit: number, end: number, from: number, to: number, s
 function stroke(a: Anim, arc: Cut, p: number, hit: number, brake: number, end: number): void {
   // The hands lead in, then brake first. The tip keeps rotating about them.
   // Both angles stay in the same plane so the edge still leads throughout.
-  const hand = travel(p, hit, brake, arc.from, arc.to, 1.18);
+  const hand = furrowTravel(p, 0.15, hit, brake, arc.from, arc.to, 1.18);
   const [load, contact, finish] = arc.wrist;
-  const blade = travel(p, hit, end, arc.from + load - contact, arc.to + finish - contact, 1.88);
+  const blade = furrowTravel(p, 0.15, hit, end, arc.from + load - contact, arc.to + finish - contact, 1.88);
   leverPose(cut, arc, hand, cutReach(arc, hand), contact + blade - hand);
   const pos = a.gunP, rot = a.gunR;
   if (p < 0.15 || p > end) {

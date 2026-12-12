@@ -1297,6 +1297,12 @@ const execSamples: SoundDef[] = [
   // head_pop 0.1875/0.2395 (rms 0.0760/0.1142).
   execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.36, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 1.05),
   {
+    ...shot('exec_corkscrew_crack', 'exec/exec_corkscrew_crack.wav', 'gore', 0.26, 0.0493, {
+      priority: 9, maxVoices: 1, perFrame: 1, family: undefined, familyMax: undefined, near: 10, far: 85, send: 0, pitchJitter: 0,
+    }),
+    fallback: 'bone_crack',
+  },
+  {
     ...shot('exec_head_strain', 'exec/exec_head_strain_1.mp3', 'gore', 0.28, 0.2471, {
       priority: 8, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 8, far: 65, send: 0.08, pitchJitter: 0.04,
     }),

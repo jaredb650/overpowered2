@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DamageResult, EnemyInstance, PerkId, PickupKind, PowerupId } from '../core/gameplay';
 import type { AudioSystem, Ctx, DamageInfo, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
@@ -20,7 +20,7 @@ import { MIX } from './mix';
 import { Reactions, bodyHitLevels, hitWeight } from './reactions';
 import { ROOMS, ROOM_IDS, generateImpulse, measureT60, roomForZone } from './reverb';
 import { trimFor } from './synth/render';
-import { airCutoff, attenuation, distanceBlend, wetness } from './voices';
+import { airCutoff, attenuation, distanceBlend, Voice, VoiceHandle, wetness } from './voices';
 import { TUNING, WEAPONS } from '../weapons/data';
 
 const RATE = 48000;
@@ -117,6 +117,24 @@ describe('sample trimming', () => {
 });
 
 describe('voice rules', () => {
+  it('cuts a one-shot immediately on stop(0) and leaves the next sound in that slot alone', () => {
+    const ac = { sampleRate: RATE, createGain: () => ({ gain: { value: 0 }, connect() {} }) } as unknown as AudioContext;
+    const free = vi.fn();
+    const voice = new Voice(ac, {} as AudioNode, null, false, false, free);
+    const source = { stop: vi.fn(), disconnect: vi.fn() };
+    voice.source = source as unknown as AudioBufferSourceNode;
+    const handle = new VoiceHandle(voice, 1, 0.02);
+    handle.stop(0);
+    expect(source.stop).toHaveBeenCalledWith();
+    expect(source.disconnect).toHaveBeenCalledOnce();
+    expect(free).toHaveBeenCalledOnce();
+    const next = { stop: vi.fn(), disconnect: vi.fn() };
+    voice.source = next as unknown as AudioBufferSourceNode;
+    handle.stop(0);
+    expect(next.stop).not.toHaveBeenCalled();
+    expect(free).toHaveBeenCalledOnce();
+  });
+
   const slot = (over: Partial<VoiceSlot>): VoiceSlot => ({
     soundId: 'a', family: undefined, priority: 5, critical: false, order: 0, loudness: 0.5, releasing: false, loop: false, ...over,
   });

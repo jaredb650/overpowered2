@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import { FoursPlayback } from './fours/playback';
 import { moveToPose } from '../../movement';
 import { landingEye, landingPitch, landingPoint, lean } from './air';
-import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
+import { CG, type AudioPlayHandle, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { AirLanding, EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
@@ -169,6 +169,7 @@ export interface ExecMetrics {
 
 /** Linear and angular velocities for a body that has already landed in the scene. */
 const LANDED_MOTION = new Float32Array(MAX_BONES * 6);
+const THROW_MOTION = new Float32Array(MAX_BONES * 6);
 /** Motionless, for `victimStill`: metres a second (2 mm in a 1/60 s frame, whatever the frame rate). */
 export const STILL_SPEED = 0.12;
 
@@ -182,6 +183,7 @@ const blankMetrics = (): ExecMetrics => ({
 
 /** One scene under way. */
 interface Run {
+  timedSounds?: { cutAt: number; handle: AudioPlayHandle }[];
   landing?: AirLanding;
   bladeProp: 'katana' | 'claymore';
   fours?: FoursPlayback;
@@ -1381,6 +1383,7 @@ export class Executions {
       // An Elite is the shape of the man he is built on (outpost/elite): the scenes that care are about shape.
       lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: bodyTypeOf(s.e.id),
       energy: this.energyOn(), armed: s.weapon === 'primary',
+      bayonet: this.w.ctx.weapons.current === 'furrow' && this.w.ctx.weapons.fitted?.has('furrowBayonet'),
       // Face down on the floor, and the player in the cone behind him (the same cone a rear takedown is taken in).
       behind: state === 'floor' && isTakedownRear(s.e.yaw, p.x - s.e.position.x, p.z - s.e.position.z),
       legs: !(sev.has('abdomen') || sev.has('legL') || sev.has('legR') || sev.has('shinL') || sev.has('shinR') || sev.has('footL') || sev.has('footR')),
@@ -1833,11 +1836,23 @@ export class Executions {
     (run.char.anim as unknown as { scriptPosture?(s: PostureShape, r?: number, prone?: boolean): void }).scriptPosture?.(_shape, rate, run.body === 'floor');
   }
 
+  private cutSounds(run: Run, through: number): void {
+    const sounds = run.timedSounds;
+    if (!sounds) return;
+    for (let i = sounds.length - 1; i >= 0; i--) {
+      const sound = sounds[i]!;
+      if (sound.cutAt > through) continue;
+      sound.handle.stop(0);
+      sounds.splice(i, 1);
+    }
+  }
+
   private fireCues(run: Run): void {
     const { ctx } = this.w;
     const sc = run.scene;
     const t = run.t;
     const lo = run.prev;
+    this.cutSounds(run, t);
     const hands = ctx.viewmodel.execHands as MaybeHands | undefined;
     // A prop the hand layer does not have (the katana and the sheath before piece E2) is left out, not a crash.
     // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
@@ -1858,7 +1873,15 @@ export class Executions {
     if ('sound' in c) {
       // Player foley stays in the foreground as the camera moves past the victim.
       const position = c.at === 'player' ? undefined : victimPoint(run.char, c.at ?? 'sternum', undefined, _c);
-      ctx.audio.play(c.sound, { position, volume: c.volume, pitch: c.pitch });
+      const opts = { position, volume: c.volume, pitch: c.pitch };
+      if (c.cutAt === undefined) ctx.audio.play(c.sound, opts);
+      else if (run.t < c.cutAt) {
+        // A long frame can cross the start and the cut together. Never start an expired layer.
+        if (ctx.audio.playTracked) {
+          const handle = ctx.audio.playTracked(c.sound, { ...opts, dry: true });
+          if (handle) (run.timedSounds ??= []).push({ cutAt: c.cutAt, handle });
+        } else ctx.audio.play(c.sound, { ...opts, dry: true, duration: (c.cutAt - run.t) * (c.pitch ?? 1) });
+      }
     } else if ('shake' in c) ctx.camera.addTrauma(c.shake);
     else if ('kick' in c) ctx.camera.kick(c.kick[0], c.kick[1]);
     else if ('fov' in c) ctx.camera.fovPunch(c.fov[0], c.fov[1]);
@@ -1976,14 +1999,31 @@ export class Executions {
     // The paired fall has already spent its momentum. The animator still has the interrupted
     // get-up, so its velocity probe would turn the entire pose difference into a launch.
     if (run.fours) ctx.gore.handOver?.(run.char, LANDED_MOTION);
-    if (spec.fling && ctx.gore.fling && run.char) {
+    if (spec.fling && ctx.gore.fling && run.char && this.flingOn) {
+      const spin = spec.fling.spin;
+      // Seed the spin before the normal fling so its speed limit, mass and collision handling still apply.
+      const turning = spin && ctx.gore.handOver && this.spinThrow(run, spin);
       const mass = rigInfo(run.char.rig).mass;
       bodyDir(e.yaw, spec.fling.dir, _a).setY(0);
       if (_a.lengthSq() > 1e-6) _a.normalize();
       _a.multiplyScalar(spec.fling.speed);
       _a.y += spec.fling.up;
-      if (this.flingOn) ctx.gore.fling(run.char, _a.multiplyScalar(mass));
+      ctx.gore.fling(run.char, _a.multiplyScalar(mass), turning ? 1 : 0);
     }
+  }
+
+  /** All joints start with one angular velocity. The linear part is omega cross the offset from the hips. */
+  private spinThrow(run: Run, spin: V3): boolean {
+    const bones = run.char.bones;
+    bodyDir(run.e.yaw, spin, _d);
+    bones[HB.hips]!.getWorldPosition(_b);
+    for (let i = 0; i < bones.length && i < MAX_BONES; i++) {
+      const offset = i * 6;
+      _c.setFromMatrixPosition(bones[i]!.matrixWorld).sub(_b);
+      _a.crossVectors(_d, _c).toArray(THROW_MOTION, offset);
+      _d.toArray(THROW_MOTION, offset + 3);
+    }
+    return this.w.ctx.gore.handOver!(run.char, THROW_MOTION);
   }
 
   /**
@@ -2123,6 +2163,7 @@ export class Executions {
   private retire(run: Run, aborted: boolean): void {
     if (run.retired) return;
     run.retired = true;
+    this.cutSounds(run, Infinity);
     const i = this.tails.indexOf(run);
     if (i >= 0) this.tails.splice(i, 1);
     run.scene.hooks?.end?.(run.api, aborted);
@@ -2573,7 +2614,7 @@ export class Executions {
    */
   private measureKatana(run: Run, hands: MaybeHands): void {
     const m = this.metrics;
-    const propId = run.bladeProp;
+    const propId = run.scene.weapons?.includes('furrow') ? 'furrow' : run.bladeProp;
     const model = hasProp(hands, propId) && hands.propShown(propId) ? hands.prop(propId) : null;
     if (!model) {
       this.bladeOn = false;
@@ -2753,6 +2794,8 @@ type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget
 const PROPS_OF = new WeakMap<object, Set<PropId>>();
 const ALL_PROPS: readonly PropId[] = ['pistol', 'knife', 'grenade', 'katana', 'claymore', 'sheath'];
 function hasProp(hands: MaybeHands, id: PropId): boolean {
+  // The Furrow is lazy. Probing the ordinary set must not build it.
+  if (id === 'furrow') return 'fitFurrow' in hands;
   let set = PROPS_OF.get(hands);
   if (!set) {
     // Stage A's three are in every layer; the katana's are probed (a layer without them throws or returns nothing).

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { layerGeometry, type Layer, type Mesher, type PartNode, type V3 } from './mesher';
 import type { VmMaterials } from './materials';
+import type { Kit } from './kit';
 import { bakeAo } from './ao';
 
 const _x = new THREE.Vector3();
@@ -154,6 +155,31 @@ export class Model {
 
   foregrip(name: string, contact: V3, part?: string): THREE.Object3D {
     return this.hand(name, contact, [0, 1, 0], [0, 0, -1], part);
+  }
+
+  /** Independent transforms for a paired animation. Mesh buffers, materials and screen textures stay shared. */
+  cloneForPose(kit: Kit): Model {
+    const copy = new Model(kit.mesher(), kit.mats, { ao: false });
+    // Parts and sockets can have the same name. Match by identity as we copy the hierarchy.
+    const nodes = new Map<THREE.Object3D, THREE.Object3D>();
+    const visit = (src: THREE.Object3D, dst: THREE.Object3D) => {
+      nodes.set(src, dst);
+      for (const child of src.children) {
+        const next = child.clone(false);
+        dst.add(next);
+        visit(child, next);
+      }
+    };
+    visit(this.root, copy.root);
+    for (const [name, part] of Object.entries(this.parts)) copy.parts[name] = nodes.get(part)! as THREE.Group;
+    for (const [name, socket] of Object.entries(this.sockets)) copy.sockets[name] = nodes.get(socket)!;
+    for (const r of this.rest) copy.rest.push({ ...r, node: nodes.get(r.node)! });
+    Object.assign(copy.glows, this.glows);
+    Object.assign(copy.screens, this.screens);
+    copy.triangles = this.triangles;
+    copy.draws = this.draws;
+    copy.resetParts();
+    return copy;
   }
 
   /** Back to the rest pose. Animation clips then write offsets on top. */

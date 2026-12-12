@@ -78,10 +78,18 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const squad = params.get('squad') === '1';
   x.flingOn = params.get('fling') !== '0';
   // The weapon in hand (the katana's scenes are its own), and the energy blade.
-  const weapon = params.get('weapon') as WeaponId | null;
+  const bayonet = kind.startsWith('furrow');
+  const weapon = (params.get('weapon') ?? (bayonet ? 'furrow' : null)) as WeaponId | null;
   if (weapon) {
     ctx.weapons.give(weapon);
     ctx.weapons.switchTo(weapon);
+  }
+  if (bayonet && weapon === 'furrow') {
+    for (const mod of ['furrowBayonet', 'furrowLong', 'furrowScope'] as const) {
+      if (mod !== 'furrowBayonet' && params.get(mod) !== '1') continue;
+      ctx.weapons.grantMod?.(mod);
+      ctx.weapons.fitMod?.(mod, true);
+    }
   }
   if (params.get('energy') === '1') {
     ctx.weapons.grantMod?.('swordEnergy');

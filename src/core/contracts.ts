@@ -94,8 +94,8 @@ export interface DamageInfo {
    */
   deathSeize?: SeizeOptions;
   /**
-   * The killer bursts his head itself as it kills (an execution's knee: the scene mounts its own stump). The damage model
-   * then gives the body no head-injury seizure, as it gives none to any burst head: he goes limp and lies where he lands.
+   * Scripted burst on a lethal head hit. Shots force the burst outcome. Blunt finishers supply
+   * the effect themselves. Both leave the body limp without a head-injury seizure.
    */
   headBurst?: boolean;
   /** The round's ammo mod (src/weapons/mods.ts): AP gets through plates, HP does not even try. See AMMO in src/weapons/data.ts. */
@@ -1345,6 +1345,8 @@ export interface FxSystem extends GameSystem {
 export interface PlayOptions {
   /** World position for 3D sound. Omit for a 2D sound. */
   position?: THREE.Vector3;
+  /** Bypass the room send for a cue that must end without a reverb tail. */
+  dry?: boolean;
   volume?: number;
   /** Multiplies pitch. Use `pitchJitter` for random variation. */
   pitch?: number;
@@ -1410,7 +1412,7 @@ export interface AudioPlayHandle {
   readonly startedAt: number;
   /** Move a spatial one-shot with its source while it plays. */
   setPosition?(position: THREE.Vector3): void;
-  /** Stops the playing voice early (fades out over `fadeSeconds`). Safe to call twice. */
+  /** Fade out over `fadeSeconds`, or pass zero for an immediate cut. Safe to call twice. */
   stop(fadeSeconds?: number): void;
 }
 

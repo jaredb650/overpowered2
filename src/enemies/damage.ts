@@ -2487,8 +2487,8 @@ export class DamageModel {
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
     } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
-      // A head stomp on any grounded opponent always explodes the entire head ('burst').
-      const outcome = isStompSource(d.source) ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id, Math.random(), d.type));
+      // Head stomps and explicitly scripted bursts bypass the random wound roll.
+      const outcome = isStompSource(d.source) || d.headBurst ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id, Math.random(), d.type));
       found.headOutcome = outcome;
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;

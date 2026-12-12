@@ -5,6 +5,7 @@
  */
 import type { ExecId, ExecScene } from './scene';
 import { foursScenes } from './fours/scenes';
+import { furrowScenes } from './scenes/furrow';
 import { claymoreScenes } from './scenes/claymore';
 import pistol from './scenes/pistol';
 import knife from './scenes/knife';
@@ -43,7 +44,7 @@ export const SCENES: readonly ExecScene[] = [
   katanaFace, katanaBash, katanaBisect, katanaYSplit, katanaReversal,
   boneSpear, spearHand, faceDent, headChop, whipSnap,
   takedownStab, takedownSlit, takedownBrute,
-  ...claymoreScenes, ...foursScenes, airTakedown,
+  ...claymoreScenes, ...foursScenes, ...furrowScenes, airTakedown,
 ];
 
 /**

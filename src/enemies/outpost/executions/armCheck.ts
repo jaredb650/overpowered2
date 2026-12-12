@@ -25,7 +25,7 @@ import { archetypeById, rigFor } from '../../../characters/archetypes';
 import { HumanoidAnimator } from '../../../characters/animation/HumanoidAnimator';
 import { postureShape } from '../../../characters/animation/postures';
 import type { CharacterInstance } from '../../../core/contracts';
-import type { EnemyId } from '../../../core/gameplay';
+import type { EnemyId, ModId } from '../../../core/gameplay';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { smoothstep, wrapAngle } from '../../../core/math';
 import { Arm } from '../../../weapons/viewmodels/arms';
@@ -232,7 +232,7 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
 export function armCheck(
-  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; airYaw?: number } = {},
+  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; mods?: ReadonlySet<ModId>; airYaw?: number } = {},
 ): ArmReport {
   const dt = opts.dt ?? 1 / 120;
   const bladeProp = scene.weapons?.includes('greatsword') ? 'claymore' : 'katana';
@@ -295,8 +295,13 @@ export function armCheck(
       return toWorld(out.setFromMatrixPosition(s.matrixWorld), out);
     },
   };
+  const context = {
+    player: scene.air ? { yaw: 0 } : nothing,
+    render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt },
+    viewmodel: { execHands: hands }, weapons: { fitted: opts.mods },
+  };
   const real: Record<string, unknown> = {
-    ctx: new Proxy({ player: scene.air ? { yaw: 0 } : nothing, render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt } }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
+    ctx: new Proxy(context, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
     enemy, char, body, energy: false, lane: null, limb: null, katana,
     point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     topOf: (p: VictimPoint, out: THREE.Vector3) => topOf(char, p, out),
@@ -540,7 +545,7 @@ export function armCheck(
     const sleeve = (R.shown && inView(_a.copy(hands.endR), tan, ASPECT)) || (L.shown && inView(_a.copy(hands.endL), tan, ASPECT));
     let prop: ArmRow['prop'] = null;
     let w: (typeof world)[number] | null = null;
-    for (const id of ['katana', 'claymore', 'knife', 'pistol', 'grenade', 'sheath'] as const) {
+    for (const id of ['katana', 'claymore', 'knife', 'pistol', 'grenade', 'sheath', 'furrow'] as const) {
       if (!hands.propShown(id)) continue;
       const model = hands.prop(id);
       if (!model.root.visible) continue;

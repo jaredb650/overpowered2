@@ -504,6 +504,9 @@ air, peak-normalised, mixed to mono, and encoded at 44.1 kHz 160 kbit/s MP3 in `
 
 ## Execution audio
 
+The owner supplied `neck_crack__1_.mp3` for Corkscrew on 2026-12-12. The file contains stereo 44.1 kHz 16-bit PCM
+WAV audio, preserved byte for byte in `public/audio/sfx/exec/exec_corkscrew_crack.wav`.
+
 The twenty-eight close-up execution foley files in `public/audio/sfx/exec/` (`exec_knife_stab_1.mp3`, `exec_knife_stab_2.mp3`,
 `exec_knife_twist_1.mp3`, `exec_knife_twist_2.mp3`, `exec_knife_rip_1.mp3`, `exec_knife_rip_2.mp3`, `stomp_crunch_1.mp3`,
 `stomp_crunch_2.mp3`, `stomp_sub_1.mp3`, `stomp_sub_2.mp3`, `stomp_splat_1.mp3`, `stomp_splat_2.mp3`, `exec_neck_snap_1.mp3`,

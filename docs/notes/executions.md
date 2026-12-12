@@ -41,9 +41,8 @@ scene runs) and `enemies/outpost/chatter/outcomes.ts` (no outcome roll for a man
 ### The key
 
 **Every execution is a tap of F** (owner, 2026-12-05; there is no hold, no ring and no "hold" in a prompt).
-`Weapons.meleePress()` is the one place F is decided: if the executions system offers a man (`meleeHold.offer()`), the press
-starts his scene at once (`meleeHold.begin()`); else the bayonet, if fitted; else the kick, on the press, the same frame as
-before. A cooked grenade in the hand: nothing is offered. The Hydraulic Arm's melee grab is skipped while a target is offered;
+`Weapons.meleePress()` starts an offered execution immediately with `meleeHold.begin()`. Otherwise F kicks, including
+when the Furrow's bayonet is fitted. A cooked grenade prevents an execution offer. The Hydraulic Arm's melee grab is skipped while a target is offered;
 its interact grab is untouched. (Stage A's tap-and-hold timing, `hold.ts`, was dead code after the switch to tap F and was
 deleted with its test; the names `MeleeHold`, `holdOn` and `holdState` are names only.)
 
@@ -2567,6 +2566,45 @@ In the execution sandbox, open `/?sandbox=executions&state=air&exec=airTakedown&
 `window.__exec.play()` when `window.__exec.ready` is true. Use `behind=1` for a rear approach or `facing=1.45`
 for an oblique one. Add `cam=side` to inspect the fall without the first-person arms.
 
+
+## Furrow bayonet executions
+
+Equip the Furrow with the bayonet fitted and tap **F** at the usual single-player prompt. Both stances use this set.
+The player returns to the same stance after the scene. Holding **R** remains the stance switch. The picker avoids an
+immediate repeat when another move is available. A plain Furrow keeps the regular execution pool and the stock finish
+on a recovering enemy. Rear takedowns and aerial attacks keep their own rules.
+
+| Scene | Target | Duration | Motion |
+| --- | --- | ---: | --- |
+| `furrowRam` | Standing or kneeling | 1.595 s | Battering Ram kicks the enemy clear. The chest wound sprays in flight |
+| `furrowSwitchback` | Standing or kneeling | 2.10 s | Switchback returns high after a diagonal cut. The neck wound pulses through the fall and seizures |
+| `furrowReap` | Standing or kneeling | 2.01 s | Harvest Time pulls the enemy forward. The rising buttplate crushes the face |
+| `furrowLift` | Standing or kneeling | 1.80 s | Heave Ho launches the enemy with a shot that tears open the belly |
+| `furrowCrosscut` | Standing or kneeling | 1.735 s | Crosscut loops the point up and around between two descending diagonals |
+| `furrowTriple` | Standing or kneeling | 2.10 s | Triple Time links a quick jab and hook to a heavier final drive |
+| `furrowTwist` | Standing or kneeling | 1.785 s | Corkscrew rolls the rifle sideways, twisting the head with it before the shot |
+| `furrowPin` | Floored or downed | 1.48 s | Pinned holds the impact before rocking back |
+| `furrowChop` | Floored or downed | 1.205 s | Break Ground follows a high lift with a descending chop |
+| `furrowFours` | Rising on all fours | 1.72 s | Stay Down follows the paired collapse and pulls free before the handoff |
+
+`scenes/furrow.ts` owns the camera, poses, cues and reward timing. `scenes/furrowMotion.ts` shares the live hook's
+timing curve and locks each contact in world space. The paired get-up clip lives in `fours/blades.ts`. Both paths use
+`viewmodels/models/furrowFinish.ts` for the second rifle, its attachments, the wrist targets and blade clipping.
+
+Battering Ram, Harvest Time, Heave Ho and Corkscrew award the kill on the second beat. The shots use the execution
+clock and effects. They leave the magazine alone and cannot hit a second enemy. Switchback keeps the enemy posed
+until the blade comes free. The neck effect follows the ragdoll after the handoff.
+
+Corkscrew uses `scenes/headWrench.ts` to distribute the turn between the neck and
+head and keeps the contact near its original position. Corkscrew reapplies the final pose on the shot cue
+because the normal hand solve runs after the kill. The supplied crack starts with the roll and peaks about 80 ms
+later. All four roll sounds use `cutAt` on the shot beat. These cues bypass room reverb and belong to that run.
+The scene stops them before the report or on interruption and skips any that a long frame has already passed.
+
+To replay a move, use `/?sandbox=executions&exec=furrowLift&state=stand` and call `window.__exec.play()` once ready.
+The sandbox fits the bayonet automatically for these scene IDs. Add `&furrowLong=1&furrowScope=1` to check the attachments.
+Run `npm run anim -- arms furrowSwitchback kneel` for hand and edge checks.
+
 ## All-fours recovery scenes
 
 The single-player F prompt follows the get-up animation's normalized time. A prone recovery
@@ -2589,6 +2627,7 @@ at the moving wound. The usual execution path owns input, rewards, kill credit a
 | `foursPistol` | Pistol | 0.45 s | 1.30 s |
 | `katanaFours` | Tachi | 0.50 s | 1.58 s |
 | `claymoreFours` | Highland | 0.66 s | 1.95 s |
+| `furrowFours` | Furrow with bayonet | 0.60 s | 1.72 s |
 
 A matching equipped weapon takes priority. Other equipment uses the two kicks.
 The Tacker follows its stock upgrade. To inspect a scene, use
