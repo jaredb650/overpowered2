@@ -369,17 +369,20 @@ describe('what stands clear of an Elite and the rounds that reach it', () => {
   });
 });
 
-describe('the Rifleman sensor mast', () => {
-  it('is no part of his head to a round: the helmet registers, the mast over it does not', () => {
-    const b = fakeBody('elite_trooper');
+describe('gear above the helmet crown', () => {
+  it.each([
+    ['elite_trooper', 'eliteHelmetTrooper', 0.37],
+    ['elite_smg', 'eliteHelmetSmg', 0.32],
+  ] as const)('%s registers the helmet but not the mast or crest above it', (id, model, height) => {
+    const b = fakeBody(id);
     const helmet = eliteLook(b.c)!.helmet!;
-    expect(helmet.name).toBe('eliteHelmetTrooper');
-    // A stand-in with the helmet's dome (to 0.27 over the head bone) and a block where the mast is (to 0.42).
+    expect(helmet.name).toBe(model);
+    // A stand-in with a dome up to 0.27 m and a separate block at the height of the decoration.
     const dome = new THREE.BoxGeometry(0.2, 0.2, 0.2);
     dome.translate(0, 0.17, 0);
-    const mast = new THREE.BoxGeometry(0.2, 0.09, 0.1);
-    mast.translate(0.09, 0.37, 0);
-    helmet.geometry = mergeGeometries([dome, mast])!;
+    const top = new THREE.BoxGeometry(0.1, 0.06, 0.1);
+    top.translate(0, height, 0);
+    helmet.geometry = mergeGeometries([dome, top])!;
     b.root.updateMatrixWorld(true);
     const at = (x: number, y: number) => helmet.localToWorld(new THREE.Vector3(x, y, 0));
     const shoot = (to: THREE.Vector3) => {
@@ -387,7 +390,7 @@ describe('the Rifleman sensor mast', () => {
       return rayKit(b.bones, b.c.rig, null, to.clone().add(new THREE.Vector3(0, 0, 4)), new THREE.Vector3(0, 0, -1), 20, out);
     };
     expect(shoot(at(0, 0.2))).toBe(true);
-    expect(shoot(at(0.09, 0.37))).toBe(false);
+    expect(shoot(at(0, height))).toBe(false);
   });
 });
 

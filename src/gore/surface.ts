@@ -829,9 +829,9 @@ const PACKS = /^elite(Tanks|RocketPack)$/;
 
 /**
  * Helmets that carry something tall on the crown, and how high (in the helmet's own space) the helmet itself goes: above
- * that a round passes. The Elite Rifleman's sensor mast must not be a second, bigger head.
+ * that a round passes. The Rifleman sensor mast and SMG crest extend above the actual helmet.
  */
-const CROWN: Readonly<Record<string, number>> = { eliteHelmetTrooper: 0.285 };
+const CROWN: Readonly<Record<string, number>> = { eliteHelmetTrooper: 0.285, eliteHelmetSmg: 0.276 };
 
 export function kitIndex(mesh: THREE.Object3D, boneName: string): number | undefined {
   return armour.get(mesh) ?? (boneName === 'head' && /helmet/i.test(mesh.name) ? -2 : boneName === 'chest' && PACKS.test(mesh.name) ? -2 : undefined);

@@ -10,9 +10,9 @@ const COLS = 7;
 const ROWS = 9;
 /** Where it hangs from, on a 1.85 m body from the chest bone: along the top edge, inner to outer. */
 const INNER: readonly [number, number, number] = [-0.14, 0.278, -0.15];
-const OUTER: readonly [number, number, number] = [-0.405, 0.236, -0.136];
+const OUTER: readonly [number, number, number] = [-0.429, 0.236, -0.136];
 /** Per column, inner to outer: its length (uneven, so the hem hangs in points) and whether it is a fold's back. */
-const LENGTH = [0.66, 0.77, 0.73, 0.86, 0.8, 0.85, 0.76];
+const LENGTH = [0.7, 0.79, 0.76, 0.94, 0.89, 1.045, 0.96];
 const FOLD = [0, 1, 0, 1, 0, 1, 0];
 /** How far behind the chest bone the sheet is held, at its top. */
 export const CAPE_BEHIND = 0.15;
@@ -20,9 +20,9 @@ export const CAPE_BEHIND = 0.15;
 const LINE_FROM = 2;
 const LINE_TO = 6;
 
-const FACE = new THREE.Color(0x1d2430);
-const BACK = new THREE.Color(0x0e1219);
-const HEM = new THREE.Color(0x3b4453);
+const FACE = new THREE.Color(0x9c1729);
+const BACK = new THREE.Color(0x420c1c);
+const HEM = new THREE.Color(0x211b25);
 
 export interface CapeGeometry {
   sheet: THREE.BufferGeometry;
@@ -94,7 +94,7 @@ export function layCape(g: CapeGeometry, chest: THREE.Matrix4, floorY: number, s
       if (!laid) {
         _d.copy(_down).multiplyScalar(0.72);
         _d.y -= 0.28;
-        _d.x -= 0.01 + 0.13 * u;
+        _d.x -= 0.01 + 0.19 * u;
         _d.z -= 0.05;
         _p.addScaledVector(_d.normalize(), seg);
         _p.z = Math.min(_p.z, -(CAPE_BEHIND + 0.06 * t) * scale);

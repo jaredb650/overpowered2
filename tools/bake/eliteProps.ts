@@ -369,6 +369,7 @@ const eliteShield: PropDef = {
     // Matte to the bone: a big flat face with any shine throws the player's torch straight back and reads white.
     const face: Mat = { ...carbon(0.14, 0x13161c), rough: 0.93, metal: 0, wear: 0.65 };
     const rim: Mat = { ...gunmetal(0.1), albedo: [0.15, 0.17, 0.2], rough: 0.72, metal: 0.3, wear: 0.75 };
+    const chevron = { ...carbon(0.23, 0x70131b), rough: 0.93, metal: 0 };
     const T = S.thick;
     const P = S.port;
     // The slab, corners cut, the window let through it. Its back face sits on z = cz - T / 2.
@@ -378,6 +379,8 @@ const eliteShield: PropDef = {
     );
     m.add(slabShape, face, 0);
     const front = cz;
+    // Spatter the flat paint first so the stain does not erase the relief on the face.
+    m.paint(sphere([cx + 0.24, cy - 0.4, front], 0.2), { ...face, wear: 0, paint: (x, y, z, o) => bloodOn(o, x, y, z, 0.45) }, 0.08);
     // A frame round the window.
     for (const y of [P.y0 - 0.016, P.y1 + 0.016]) m.add(cbox([cx + (P.x0 + P.x1) / 2, cy + y, front - 0.004], [(P.x1 - P.x0) / 2 + 0.028, 0.017, 0.018], 0.008), rim, 0);
     for (const x of [P.x0 - 0.016, P.x1 + 0.016]) m.add(cbox([cx + x, cy + (P.y0 + P.y1) / 2, front - 0.004], [0.017, (P.y1 - P.y0) / 2, 0.018], 0.008), rim, 0);
@@ -389,7 +392,7 @@ const eliteShield: PropDef = {
       m.add(at(frameE([cx + s * w * 0.55, cy + top - 0.055, front - 0.006], 0, 0, s * -0.09), cbox([0, 0, 0], [w * 0.28, 0.022, 0.018], 0.008)), rim, 0);
       // Raised chevrons across the lower face: they point up to the keel.
       for (const y of [-0.22, -0.44]) {
-        m.add(at(frameE([cx + s * w * 0.46, cy + y, front - 0.002], 0, 0, s * -0.24), cbox([0, 0, 0], [w * 0.42, 0.022, 0.016], 0.009)), face, 0);
+        m.add(at(frameE([cx + s * w * 0.355, cy + y, front - 0.002], 0, 0, s * -0.24), cbox([0, 0, 0], [w * 0.28, 0.041, 0.016], 0.009)), chevron, 0);
       }
       // A thin vertical red line each side, the right one kept under the window.
       const lx = cx + s * w * 0.72;
@@ -407,9 +410,6 @@ const eliteShield: PropDef = {
     m.add(cbox([cx, sy, front - 0.028], [0.205, 0.011, 0.01], 0.004), redGlow(0.9), 0);
     m.add(at(frameE([cx, sy + 0.044, front + 0.008], 0.5, 0, 0), cbox([0, 0, 0], [0.24, 0.012, 0.034], 0.007)), rim, 0);
     m.add(cbox([cx, sy - 0.04, front], [0.235, 0.012, 0.016], 0.006), rim, 0);
-    // Blood splashed low.
-    // Spattered, on the face's own black: painted over a paler base it showed as a disc.
-    m.paint(sphere([cx + 0.24, cy - 0.4, front], 0.2), { ...face, wear: 0, paint: (x, y, z, o) => bloodOn(o, x, y, z, 0.45) }, 0.08);
     // Behind: the grip, its brackets to the slab, a forearm cradle and two struts.
     m.add(capsule([0, -0.09, 0], [0, 0.09, 0], 0.019), grip, 0);
     for (const y of [-0.12, 0.12]) m.add(capsule([0, y * 0.75, 0], [cx * 0.25, y, cz - T], 0.016), darkSteel, 0);

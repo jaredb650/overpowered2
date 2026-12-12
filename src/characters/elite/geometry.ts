@@ -20,6 +20,8 @@ const CAN_BAND = new THREE.Color(0x8a1a12);
 const BRASS = new THREE.Color(0x7a5a24);
 const RUBBER = new THREE.Color(0x0b0b0d);
 const FLUID = new THREE.Color(0x3c090d);
+const CERAMIC = new THREE.Color(0xb4aea6);
+const SLATE = new THREE.Color(0x52667c);
 const CLEAR = new THREE.Color(0x46575d);
 
 /** One flat-shaded, vertex-coloured part. Faces whose normal leans away from the part's front take the edge colour. */
@@ -341,14 +343,14 @@ export function rifleCase(len: number): ElitePiece {
   const p = new Parts();
   const h = len / 2;
   p.plate(profile([[-0.042, -h], [0.042, -h], [0.06, -len * 0.3], [0.06, len * 0.28], [0.044, h - 0.02], [-0.044, h - 0.02], [-0.06, len * 0.28], [-0.06, -len * 0.3]], 0.072, 0.016), [0, 0, 0]);
-  p.add(block(0.128, 0.13, 0.1, 0.028), RIB, EDGE, [0, h - 0.04, 0]);
+  p.add(block(0.128, 0.13, 0.1, 0.028), SLATE, EDGE, [0, h - 0.04, 0]);
   p.add(block(0.1, 0.05, 0.09, 0.012), BODY, EDGE, [0, -h + 0.02, 0]);
   for (const y of [-len * 0.18, len * 0.17]) {
-    p.add(block(0.138, 0.046, 0.094, 0.012), RIB, EDGE, [0, y, 0]);
+    p.add(block(0.138, 0.046, 0.094, 0.012), SLATE, EDGE, [0, y, 0]);
     p.bolt([0.04, y, 0.049]);
     p.bolt([-0.04, y, 0.049]);
   }
-  p.line(0.013, len * 0.18, [0, len * 0.31, 0.0385]);
+  for (const s of [-1, 1]) p.line(0.018, len * 0.18, [0, len * 0.31, s * 0.0385]);
   p.line(0.06, 0.012, [0, h - 0.04, 0.052]);
   return p.done();
 }
@@ -360,14 +362,14 @@ export function breachRam(): ElitePiece {
   for (const s of [1, -1]) {
     const cap = new THREE.CylinderGeometry(0.092, 0.092, 0.095, 8);
     cap.rotateZ(Math.PI / 2);
-    p.add(cap, BODY, EDGE, [s * 0.56, 0, 0]);
+    p.add(cap, CAN_BAND, EDGE, [s * 0.56, 0, 0]);
     const collar = new THREE.CylinderGeometry(0.073, 0.073, 0.052, 8);
     collar.rotateZ(Math.PI / 2);
     p.add(collar, BODY, EDGE, [s * 0.37, 0, 0]);
     p.add(new THREE.TorusGeometry(0.062, 0.015, 6, 10, Math.PI), BOLT, BOLT, [s * 0.22, 0.045, 0]);
     // Cradles to the back plate.
     p.add(block(0.05, 0.1, 0.09, 0.016), BODY, EDGE, [s * 0.11, -0.02, 0.07]);
-    p.line(0.012, 0.074, [s * 0.56, 0, 0.0865]);
+    for (const z of [-0.093, 0.093]) p.line(0.014, 0.068, [s * 0.56, 0, z]);
   }
   return p.done();
 }
@@ -389,10 +391,12 @@ export function dripFrame(): ElitePiece {
     ]), 12, 0.012, 6);
     p.add(hose, FLUID, FLUID, [0, 0, 0]);
   }
-  p.add(block(0.86, 0.07, 0.076, 0.018), BODY, EDGE, [0, y(1.945), 0]);
-  p.add(block(0.14, 0.124, 0.036, 0.02), BODY, EDGE, [0, y(1.945), 0.032]);
-  p.line(0.026, 0.092, [0, y(1.945), 0.052]);
-  p.line(0.092, 0.026, [0, y(1.945), 0.0525]);
+  p.add(block(0.86, 0.07, 0.076, 0.018), CERAMIC, EDGE, [0, y(1.945), 0]);
+  p.add(block(0.185, 0.166, 0.106, 0.024), BODY, EDGE, [0, y(1.945), 0]);
+  for (const s of [-1, 1]) {
+    p.line(0.038, 0.124, [0, y(1.945), s * 0.055]);
+    p.line(0.124, 0.038, [0, y(1.945), s * 0.0555]);
+  }
   return p.done();
 }
 

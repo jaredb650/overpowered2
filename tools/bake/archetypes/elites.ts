@@ -1,8 +1,8 @@
 /**
  * The Elite Troops: the eleven cybernetic bodies of Endless Humans Overtime (docs/notes/elite-looks.md).
  *
- * One kit, worn eleven ways. A ribbed black knit under angular black slab plate with gunmetal frames; red only in the
- * eyes and thin inset lines; implants, tubes and hardware bolted through ruined skin. Each role is told apart by its
+ * One kit, worn eleven ways. A ribbed black knit under angular black slab plate with gunmetal frames; red eyes, inset
+ * lights and blocks of role paint; implants, tubes and hardware bolted through ruined skin. Each role is told apart by its
  * outline first (shoulders, back, head, legs, what it carries), and each head is its own ruin.
  *
  * What comes off comes off as on any soldier: the helmets (and the SMG's visor) are props worn on the head, built here
@@ -165,11 +165,11 @@ function underCarrier(m: Model, b: Base, o: { y?: number } = {}): void {
  * Shoulder: the concept's great faceted cap. A deep angular slab (flat top climbing outward, a blunt outer corner), a
  * raised second plate on it and lames stepping down the arm. `size` scales it; it widens him more than anything else.
  */
-function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number; blood?: number; line?: boolean } = {}): void {
+function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number; blood?: number; line?: boolean; paint?: number } = {}): void {
   const { upper } = sk.armBones(s);
   const U = sk.pos[upper]!;
   const q = o.size ?? 1;
-  const plate = carbon(o.blood ?? 0.22);
+  const plate = carbon(o.blood ?? 0.22, o.paint);
   const P = (x: number, y: number, z: number): V3 => [U[0] + s * x * q, U[1] + y * q, U[2] + z * q];
   const O = (pts: readonly [number, number][]): [number, number][] => pts.map(([x, y]) => [s * x * q, y * q]);
   m.add(slab(U, O([[-0.058, 0.046], [-0.004, 0.106], [0.092, 0.102], [0.172, 0.044], [0.174, -0.064], [0.104, -0.052], [0.026, -0.002]]), 0.216 * q, [0, 0, 0], 0.048 * q), plate, upper, { rigid: true });
@@ -183,7 +183,7 @@ function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number;
 }
 
 /** The arm below the shoulder: a bicep band, an elbow cup, a heavy layered vambrace and a plated gauntlet. */
-function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?: boolean; bracer?: boolean; line?: boolean; blood?: number; bicep?: boolean } = {}): void {
+function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?: boolean; bracer?: boolean; line?: boolean; blood?: number; bicep?: boolean; cuff?: number } = {}): void {
   const { upper, fore, hand } = sk.armBones(s);
   const U = sk.pos[upper]!, F = sk.pos[fore]!, H = sk.pos[hand]!;
   const q = o.q ?? 1;
@@ -199,8 +199,8 @@ function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?:
     const fr = frameY(mid, sub(F, H));
     // The vambrace, a slab laid on its outer face, and a flared cuff at the wrist.
     m.add(at(fr, cut(cbox([0, 0.006, 0], [0.078 * q, 0.11, 0.078 * q], 0.038), cyl([0, -0.2, 0], [0, 0.2, 0], 0.038 * q, 0.002))), plate, fore, { rigid: true });
-    m.add(at(fr, cbox([s * 0.076 * q, 0.024, 0.006], [0.02, 0.098, 0.056 * q], 0.016)), plate, fore, { rigid: true });
-    m.add(at(fr, cbox([s * 0.096 * q, 0.036, 0.006], [0.01, 0.062, 0.032 * q], 0.007)), gunmetal(0.12), fore, { rigid: true });
+    m.add(at(fr, cbox([s * 0.076 * q, 0.024, 0.006], [0.02, 0.098, 0.056 * q], 0.016)), o.cuff ? carbon(0.16, o.cuff) : plate, fore, { rigid: true });
+    m.add(at(fr, cbox([s * 0.096 * q, 0.036, 0.006], [0.01, 0.062, 0.032 * q], 0.007)), o.cuff ? carbon(0.16, o.cuff) : gunmetal(0.12), fore, { rigid: true });
     m.add(at(fr, cut(cbox([0, -0.102, 0], [0.068 * q, 0.022, 0.068 * q], 0.022), cyl([0, -0.2, 0], [0, 0.2, 0], 0.034 * q, 0.002))), gunmetal(0.2), fore, { rigid: true });
     if (o.line !== false) {
       const n = norm([s * 1, 0.1, 0.1]);
@@ -249,7 +249,7 @@ function ruinedArm(m: Model, sk: Sk, s: Side, q: number, o: { tube?: boolean } =
 const outerThigh = (b: Base, sk: Sk, s: Side, y: number): number => hitOn(b.under, [s * (Math.abs(sk.pos[B.thighL]![0]) + 0.17 * Math.sqrt(b.W)), y, 0], [-s, 0, 0])[0];
 
 /** Thigh slabs, a great faceted knee, a thick ridged greave, an ankle cuff and a heavy boot with a slab sole. */
-function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: boolean; shin?: boolean; blood?: number; line?: boolean; boot?: boolean } = {}): void {
+function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: boolean; shin?: boolean; blood?: number; line?: boolean; boot?: boolean; knee?: number } = {}): void {
   const { thigh, shin, foot } = sk.legBones(s);
   const T = sk.pos[thigh]!, K = sk.pos[shin]!, A = sk.pos[foot]!;
   const q = o.q ?? 1;
@@ -267,7 +267,7 @@ function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: 
   }
   // Knee.
   const zk = zAt(K);
-  m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.026], ngon(6, 0.08 * q, 0.098 * q), 0.064, [0, 0, 0], 0.024), plate, shin, { rigid: true });
+  m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.026], ngon(6, 0.08 * q, 0.098 * q), 0.064, [0, 0, 0], 0.024), o.knee ? carbon(0.18, o.knee) : plate, shin, { rigid: true });
   m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.064], ngon(6, 0.042 * q, 0.052 * q), 0.022, [0, 0, 0], 0.008), gunmetal(0.3), shin, { rigid: true });
   if (o.shin !== false) {
     const c = mix(K, A, 0.47);
@@ -807,7 +807,14 @@ export function eliteVisorSmg(m: Model, sk: Sk): void {
     inset(m, P(s * 0.117, 0.11, 0.012), [0, 0, 1], [s, 0, 0], 0.07, 0.006, 0.7);
   }
   m.add(cut(cbox(P(0, 0.2, -0.016), [0.074, 0.058, 0.082], 0.026), skullIn), plate, B.head, { rigid: true });
-  m.add(cbox(P(0, 0.262, -0.016), [0.05, 0.014, 0.056], 0.01), gunmetal(0.12), B.head, { rigid: true });
+  // One swept, blunt dorsal ridge. Its red leading edge is still visible straight on.
+  const fin = frameZ(P(0, 0.24, -0.01), [1, 0, 0]);
+  m.add(slabOn(fin, [[-0.08, -0.035], [-0.052, 0.038], [0.052, 0.11], [0.19, 0.11], [0.126, 0.022], [0.052, -0.034]], 0.066, 0.013), plate, B.head, { rigid: true });
+  m.add(slabOn(fin, [[-0.079, -0.01], [-0.056, 0.045], [0.05, 0.12], [0.19, 0.12], [0.174, 0.093], [0.056, 0.093]], 0.074, 0.008), carbon(0.08, 0xcb2428), B.head, { rigid: true });
+  for (const s of sides) {
+    inset(m, P(s * 0.033, 0.294, -0.09), [0, 0.24, -1], [s, 0, 0], 0.084, 0.009, 0.8);
+    stud(m, P(s * 0.034, 0.267, -0.042), B.head, 0.008);
+  }
   inset(m, P(0, 0.215, 0.066), [1, 0, 0], [0, 0, 1], 0.06, 0.0065, 0.8);
 }
 
@@ -856,7 +863,7 @@ export function elite_trooper(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
   belt(m, b, { pouches: 2 });
   harness(m, b);
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 0.96, tiers: s > 0 ? 0 : 1 });
+    pauldron(m, sk, s, { size: 0.8, tiers: 0, paint: s > 0 ? 0x812127 : undefined });
     armArmour(m, b, sk, s, { piston: s < 0, bicep: s < 0 });
     legArmour(m, b, sk, s);
   }
@@ -888,8 +895,8 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   piston(m, add(U, [-0.06, -0.03, -0.045]), add(mix(U, F, 0.92), [-0.05, 0, -0.04]), upper, 0.01);
   bloodLine(m, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04])], upper, 0.011, [true, false]);
   bloodLine(m, [add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], B.chest, 0.011, [false, true]);
-  armArmour(m, b, sk, 1, { q: 0.74 });
-  armArmour(m, b, sk, -1, { q: 0.7, piston: true });
+  armArmour(m, b, sk, 1, { q: 0.74, cuff: 0xd12a29 });
+  armArmour(m, b, sk, -1, { q: 0.7, piston: true, cuff: 0xd12a29 });
   for (const s of sides) {
     // No thigh plate and a short shin: knee pads, bare hydraulic struts down the calf, crimson cables behind the knee.
     legArmour(m, b, sk, s, { q: 0.66, thigh: false, shin: false });
@@ -900,8 +907,8 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
     m.add(cyl(add(K, [s * 0.05, 0, 0]), add(K, [s * 0.082, 0, 0]), 0.03, 0.006), gunmetal(0.2), shin, { rigid: true });
     stud(m, add(K, [s * 0.085, 0, 0]), shin, 0.009);
     bloodLine(m, [add(mix(T, K, 0.82), [-s * 0.02, 0, -0.065]), add(K, [-s * 0.03, -0.01, -0.092]), add(K, [-s * 0.016, -0.12, -0.066])], shin, 0.0092);
-    m.add(plateBox(add(mix(K, A, 0.5), [0, 0, 0.056]), [0.028, 0.12, 0.016], [-0.02, 0, 0], 0.01), carbon(0.2), shin, { rigid: true });
-    inset(m, add(mix(K, A, 0.5), [0, 0.01, 0.074]), [0, 1, 0], [0, 0, 1], 0.13, 0.0072, 0.9);
+    m.add(plateBox(add(mix(K, A, 0.5), [0, 0, 0.056]), [0.038, 0.12, 0.016], [-0.02, 0, 0], 0.01), carbon(0.12, 0xb21c26), shin, { rigid: true });
+    inset(m, add(mix(K, A, 0.5), [0, 0.01, 0.074]), [0, 1, 0], [0, 0, 1], 0.18, 0.012, 0.9);
     m.add(padOn(b.under, 0.014, rbox(mix(T, K, 0.4), [0.12, 0.012, 0.16], 0.002), 0.002), strapMat(), thigh);
     const ox = outerThigh(b, sk, s, mix(T, K, 0.4)[1]);
     m.add(plateBox([ox + s * 0.008, mix(T, K, 0.4)[1] - 0.03, 0.006], [0.016, 0.062, 0.03], [0, 0, s * 0.06], 0.008), carbon(0.15), thigh, { rigid: true });
@@ -923,8 +930,18 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
-  pauldron(m, sk, 1, { size: 0.96, tiers: 1 });
-  pauldron(m, sk, -1, { size: 1.08, tiers: 2, line: false });
+  // Counterweight to the low left box: one tall, canted shoulder with a ribbed brass face.
+  // Leave the other shoulder bare so the step between them survives a head-on view.
+  const shoulder = sk.pos[B.upperArmR]!;
+  const guard = (x: number, y: number, z: number) => add(shoulder, [-x, y, z]);
+  const bronze = carbon(0.12, 0x905d34);
+  m.add(slab(shoulder, [[0.052, 0.048], [-0.046, 0.23], [-0.195, 0.206], [-0.263, 0.126], [-0.222, -0.116], [-0.118, -0.174], [0.01, -0.072]], 0.26, [0, 0, 0], 0.038), carbon(), B.upperArmR, { rigid: true });
+  for (const f of sides) {
+    m.add(slab(guard(0.133, 0.061, f * 0.13), [[0.092, 0.094], [-0.034, 0.116], [-0.09, 0.06], [-0.064, -0.105], [0.048, -0.132]], 0.032, [0, 0, 0], 0.012), bronze, B.upperArmR, { rigid: true });
+    for (let i = 0; i < 3; i++) m.add(plateBox(guard(0.131, 0.105 - i * 0.044, f * 0.148), [0.06, 0.012, 0.01], [0, 0, 0.18], 0.006), carbon(), B.upperArmR, { rigid: true });
+  }
+  m.add(plateBox(guard(0.239, 0.01, 0), [0.026, 0.102, 0.089], [0, 0, 0.16], 0.014), bronze, B.upperArmR, { rigid: true });
+  inset(m, guard(0.265, 0.01, 0), [0, 0, 1], [-1, -0.16, 0], 0.134, 0.016, 1);
   for (const s of sides) {
     armArmour(m, b, sk, s, { q: 1.08, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.08 });
@@ -944,11 +961,19 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   // the rest pose his left hand hangs just ahead of it, and touching pieces are welded into one skin.
   m.add(cbox([0.4, 0.86, -0.215], [0.14, 0.185, 0.105], 0.042), carbon(0.15), B.hips, { rigid: true });
   m.add(cbox([0.4, 1.054, -0.215], [0.112, 0.022, 0.082], 0.011), gunmetal(0.12), B.hips, { rigid: true });
-  m.add(cbox([0.4, 0.86, -0.104], [0.098, 0.128, 0.011], 0.008), gunmetal(0.12), B.hips, { rigid: true });
+  m.add(cbox([0.4, 0.86, -0.104], [0.098, 0.128, 0.011], 0.008), bronze, B.hips, { rigid: true });
+  for (const y of [0.73, 0.99]) m.paint(cbox([0.4, y, -0.215], [0.15, 0.026, 0.12], 0.005), bronze, 0.002);
+  for (const x of [0.342, 0.458]) {
+    m.add(plateBox([x, 0.86, -0.094], [0.015, 0.128, 0.012], [0, 0, 0], 0.008), carbon(), B.hips, { rigid: true });
+    for (const y of [0.768, 0.952]) stud(m, [x, y, -0.082], B.hips, 0.009);
+  }
   inset(m, [0.4, 0.86, -0.092], [0, 1, 0], [0, 0, 1], 0.2, 0.014, 1);
   m.add(cbox([0.23, 0.97, -0.17], [0.06, 0.036, 0.055], 0.013), gunmetal(0.2), B.hips, { rigid: true });
+  // A continuous dark web under the brass, tied off on the lid and the back of the belt.
+  const web = spline([[0.4, 1.062, -0.215], [0.35, 1.115, -0.202], [0.272, 1.126, -0.178], [0.19, 1.076, -0.155], [0.148, 1.015, -0.148]], 12);
+  m.add(band(web, 0.055, 0.024, [0, 1, 0]), webbing(), B.hips, { rigid: true });
   for (let i = 0; i < 6; i++) {
-    const c: V3 = [0.4 - i * 0.042, 1.092 + Math.sin((i / 5) * Math.PI) * 0.04, -0.215 + i * 0.012];
+    const c = web[1 + i * 2]!;
     m.add(cyl(add(c, [0, 0, -0.046]), add(c, [0, 0, 0.042]), 0.0155, 0.004), brass, B.hips, { rigid: true });
   }
   // Coolant from a rib port round to the front.
@@ -965,7 +990,7 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
  * the skin came out smeared. One solid block with the shoulders at range, never two things standing apart.
  */
 function blastCollar(m: Model): void {
-  const plate = carbon(0.4);
+  const plate = carbon(0.24, 0xa2181e);
   const ring = (y: number, rx: number, rz: number, h: number, ch: number): Shape => at(frameZ([0, y, -0.012], [0, 1, 0]), prism(ngon(8, rx, rz, Math.PI / 8), h, ch));
   const inside = ring(1.64, 0.17, 0.158, 0.5, 0.004);
   const face = cbox([0, 1.72, 0.2], [0.112, 0.16, 0.12], 0.03);
@@ -991,11 +1016,24 @@ export function elite_gunner(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   belt(m, b, { pouches: 2 });
   harness(m, b, { x: 0.12 });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.2, tiers: s > 0 ? 0 : 2, blood: 0.4 });
+    // Low, squared-off shoulders, with a continuous red band wrapping the corner of each block.
+    const { upper } = sk.armBones(s);
+    const U = sk.pos[upper]!;
+    const cap = (x: number, y: number, z: number) => add(U, [s * x, y, z]);
+    m.add(plateBox(cap(0.092, -0.018, 0), [0.168, 0.145, 0.153], [0, 0, 0], 0.042), carbon(0.24, 0x98171c), upper, { rigid: true });
+    m.add(plateBox(cap(0.126, -0.103, 0), [0.14, 0.076, 0.157], [0, 0, 0], 0.032), carbon(0.36), upper, { rigid: true });
+    m.add(plateBox(cap(0.11, 0.124, 0), [0.111, 0.017, 0.102], [0, 0, 0], 0.012), gunmetal(), upper, { rigid: true });
+    for (const y of [-0.08, -0.127]) inset(m, cap(0.267, y, 0), [0, 0, 1], [s, 0, 0], 0.18, 0.014, 1);
+    // Two black slash marks on the red band, repeated on the outside of the arm.
+    for (const i of [-1, 1]) {
+      stud(m, cap(0.118 + i * 0.086, 0.03, 0.154), upper, 0.011);
+      m.paint(plateBox(cap(0.118 + i * 0.022, 0.031, 0.151), [0.011, 0.06, 0.009], [0, 0, -s * 0.44], 0.002), carbon(), 0.002);
+      m.paint(plateBox(cap(0.259, 0.031, i * 0.022), [0.009, 0.06, 0.011], [0.44, 0, 0], 0.002), carbon(), 0.002);
+    }
     armArmour(m, b, sk, s, { q: 1.18, piston: true, blood: 0.4, bicep: s < 0 });
-    legArmour(m, b, sk, s, { q: 1.16 });
+    legArmour(m, b, sk, s, { q: 1.16, knee: 0x9e171b });
   }
-  ruinedArm(m, sk, 1, 1.18);
+  ruinedArm(m, sk, 1, 1.18, { tube: false });
   blastCollar(m);
   // The shell rack: a red-lined rail of stubby shells slung across the belly.
   const y = 1.155, z = b.front(y) + 0.045;
@@ -1033,7 +1071,20 @@ export function elite_brute(m: Model, sk: Sk, _def: ArchetypeDef): Record<string
   belt(m, b, { pouches: 2, y: 1.0, tassets: false });
   harness(m, b, { x: 0.15 });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.38, tiers: s > 0 ? 1 : 2, blood: 0.4 });
+    // A sloped bunker roof reaching up to the jaw, over a bank of glowing cooling slots.
+    const { upper } = sk.armBones(s);
+    const U = sk.pos[upper]!;
+    const roof = (x: number, y: number, z: number) => add(U, [s * x, y, z]);
+    m.add(slab(U, [[-0.096 * s, 0.048], [-0.036 * s, 0.222], [0.084 * s, 0.22], [0.294 * s, 0.095], [0.276 * s, -0.124], [0.144 * s, -0.19], [0, -0.05]], 0.368, [0, 0, 0], 0.048), plate, upper, { rigid: true });
+    m.add(plateBox(roof(0.17, 0.176, 0), [0.12, 0.022, 0.147], [0, 0, -s * 0.54], 0.016), carbon(0.15, 0x7c171c), upper, { rigid: true });
+    for (const z of [-0.104, 0.104]) {
+      m.add(plateBox(roof(0.17, 0.2, z), [0.11, 0.012, 0.016], [0, 0, -s * 0.54], 0.008), gunmetal(), upper, { rigid: true });
+    }
+    for (const f of sides) {
+      m.add(plateBox(roof(0.142, 0.028, f * 0.185), [0.103, 0.084, 0.018], [0, 0, 0], 0.014), gunmetal(0.2), upper, { rigid: true });
+      for (let i = -1; i <= 1; i++) inset(m, roof(0.142, 0.028 + i * 0.042, f * 0.204), [1, 0, 0], [0, 0, f], 0.132, 0.013, 0.72);
+    }
+    for (let i = -1; i <= 1; i++) inset(m, roof(0.286, i * 0.044 - 0.015, 0), [0, 0, 1], [s, -0.08, 0], 0.178, 0.013, 0.72);
     armArmour(m, b, sk, s, { q: 1.5, piston: true, blood: 0.4, bicep: s < 0 });
     if (s > 0) ruinedArm(m, sk, s, 1.45);
     legArmour(m, b, sk, s, { q: 1.45 });
@@ -1080,11 +1131,16 @@ export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<st
   underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
-  pauldron(m, sk, -1, { size: 1.14, tiers: 1 });
+  pauldron(m, sk, -1, { size: 1.14, tiers: 1, paint: 0x656e79 });
   pauldron(m, sk, 1, { size: 0.84, tiers: 0, line: false });
   for (const s of sides) {
     armArmour(m, b, sk, s, { q: 1.06, piston: s > 0, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.1 });
+    // Three short, angled steel bands echo the three uprights above his head.
+    const { thigh, shin } = sk.legBones(s);
+    const mid = sk.on(thigh, shin, 0.46, 0, 0, 0);
+    const z = hitOn(b.under, [mid[0], mid[1], 0.5], [0, 0, -1])[2];
+    for (let i = -1; i <= 1; i++) m.paint(plateBox(add(mid, [s * 0.013, i * 0.053, z + 0.014]), [0.096, 0.015, 0.05], [0, s * 0.2, s * 0.38], 0.002), carbon(0.15, i ? 0x85878a : 0xb01e22), 0.002);
   }
   ruinedArm(m, sk, 1, 1.06, { tube: false });
   collar(m, sk, { r: 0.1, h: 0.03 });
@@ -1121,7 +1177,18 @@ export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     armArmour(m, b, sk, s, { q: 0.9, line: s > 0 });
     legArmour(m, b, sk, s, { q: 0.8, thigh: false });
   }
-  pauldron(m, sk, 1, { size: 0.76, tiers: 0 });
+  // Shingles cut like feathers. Hang them on each upper arm so the ragged edge rises with his aim.
+  for (const s of sides) {
+    const { upper } = sk.armBones(s);
+    const U = sk.pos[upper]!;
+    const mantle = carbon(0.09, 0x42576a);
+    m.add(slab(U, [[-0.064 * s, 0.084], [0.048 * s, 0.06], [0.153 * s, -0.016], [0.1 * s, -0.094], [-0.046 * s, -0.043]], 0.2, [0, 0, 0], 0.025), mantle, upper, { rigid: true });
+    for (let i = 0; i < 3; i++) {
+      const start = add(U, [s * (0.037 + i * 0.024), 0.076 - i * 0.052, 0]);
+      const tip = s * (i === 1 ? 0.171 : 0.144);
+      m.add(slab(start, [[0, 0], [0.098 * s, -0.042], [tip, -0.131], [s * 0.052, -0.091], [0, -0.054]], 0.23 - i * 0.024, [0, 0, 0], 0.014), i === 1 ? carbon() : mantle, upper, { rigid: true });
+    }
+  }
   // A short cape, split up the middle, from the shoulders to the small of the back, and a flap over each shoulder.
   const cloak = knit(0.2);
   const zb = b.back(1.4) - 0.02;
@@ -1132,7 +1199,7 @@ export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     inset(m, [s * 0.12, 1.45, zb - 0.017], [1, -s * 0.4, 0], [0, 0, -1], 0.075, 0.007, 0.8);
   }
   // The hood: low and flat-topped, a crest along it from brow to nape and a bill jutting past the face.
-  const hoodMat = carbon(0.12, 0x1c2128);
+  const hoodMat = carbon(0.12, 0x42576a);
   let cowl = facetDome(P(0, 0.11, -0.022), [0.132, 0.12, 0.148], { flat: 0.74 });
   cowl = cut(cowl, ellipsoid(P(0, 0.085, 0.004), [0.099, 0.106, 0.116]));
   cowl = cut(cowl, slab(P(0, 0.065, 0.14), [[-0.092, -0.1], [0.092, -0.1], [0.092, 0.045], [0.032, 0.09], [-0.032, 0.09], [-0.092, 0.045]], 0.16, [0, 0, 0], 0.004));
@@ -1200,11 +1267,12 @@ export function elite_warden(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     inset(m, c, side, n, h, w, 1);
   };
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 0.92, tiers: 1, line: false });
+    pauldron(m, sk, s, { size: 1, tiers: 1, line: false, paint: 0xc2bcb0 });
     armArmour(m, b, sk, s, { q: 0.98 });
-    legArmour(m, b, sk, s, { q: 0.98 });
+    legArmour(m, b, sk, s, { q: 0.98, knee: 0x98958e });
     const U = sk.pos[s > 0 ? B.upperArmL : B.upperArmR]!;
-    cross([U[0] + s * 0.173, U[1] - 0.016, 0], [s, 0.05, 0], 0.066, 0.018);
+    cross([U[0] + s * 0.188, U[1] - 0.016, 0], [s, 0.05, 0], 0.076, 0.022);
+    cross([U[0] + s * 0.066, U[1] + 0.042, 0.108], [0, 0, 1], 0.066, 0.019);
   }
   // A crimson cross on the belly plate.
   const zc = b.front(1.2) + 0.03;
@@ -1266,8 +1334,14 @@ export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   belt(m, suited, { pouches: 1, y: 1.02 });
   harness(m, suited);
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.06, tiers: 1, blood: 0.05 });
-    armArmour(m, suited, sk, s, { q: 1.2, bracer: true, blood: 0.05 });
+    // Rounded, insulated sleeves repeat the tanks. A broad oxide band between two black seals.
+    const { upper } = sk.armBones(s);
+    const cap = sk.p(upper, s * 0.054, -0.014, 0);
+    m.add(ellipsoid(cap, [0.139, 0.143, 0.138]), suitMat, upper, { rigid: true });
+    m.add(cyl(add(cap, [0, -0.072, 0]), add(cap, [0, 0.027, 0]), 0.15, 0.012), carbon(0.08, 0xc64c17), upper, { rigid: true });
+    for (const y of [-0.078, 0.034]) m.add(torus(add(cap, [0, y, 0]), [0, 1, 0], 0.14, 0.012), gunmetal(0.1), upper, { rigid: true });
+    inset(m, add(cap, [s * 0.15, -0.024, 0]), [0, 0, 1], [s, 0, 0], 0.084, 0.014, 1);
+    armArmour(m, suited, sk, s, { q: 1.2, bracer: true, blood: 0.05, cuff: 0xbc4416 });
     legArmour(m, suited, sk, s, { q: 1.18, blood: 0.05 });
     // Umbilicals: from the tanks round the ribs into ports on the chest.
     const zf = suited.front(1.29, s * 0.09);

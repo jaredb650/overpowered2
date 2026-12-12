@@ -3,31 +3,31 @@
 What the eleven Elites of Overtime look like and how their bodies move. Stats, spawning and behaviour are the
 `src/enemies/outpost/elite/` side; the design is `docs/proposals/elite-troops.md`.
 
-**The look** (owner): the angular concept (`A` of the early set), more cyberpunk. All black, red eyes and thin red lines (an
-owner-approved exception to "warm colour only for the player"), implants, tubes into the body, hardware, ruined flesh
-wherever skin shows. Never clean skin. Big layered slab armour: faceted shoulder caps, deep chest slabs with a raised
+**The look** (owner): the angular concept (`A` of the early set), more cyberpunk. Black armour with red eyes and thin red lights. Blocks of paint on the armour repeat the shape that identifies a role.
+Keep the implants, tubes, hardware and ruined flesh wherever skin shows. Never clean skin. Big layered slab armour: faceted shoulder caps, deep chest slabs with a raised
 plate on each, slab skirts, heavy vambraces and gauntlets, great knees, thick greaves and block-soled boots.
 
 ## Units
 
 Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), all `onRequest`: no other mode loads them.
-**Every role is told apart head-on at 30 m by outline alone** (`/?sandbox=elites&sil=1&far=1`): keep it so. Owner,
+Check the silhouettes head-on at 30 m (`/?sandbox=elites&sil=1&far=1`) and at a run (`&demo=run`).
+The shoulders should also read above cover, even when another body hides the gear on the back. Owner,
 2026-12-08: no pointed hood or floor-length robe (it read as a wizard or worse), nothing standing in pairs behind the
 shoulders (rabbit ears).
 
 | Id | Outline (what to keep) | Head | Carries |
 |---|---|---|---|
-| `elite_trooper` | A mast with a block on it over the left of his head | Gas mask, goggle slits, stitched cheek | Bullpup burst carbine |
-| `elite_gunner` | A ram slung across his back, capped ends out past both shoulders; a thick blast collar | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
-| `elite_smg` | Small and thin, no shoulder plate, bare hydraulic calves, squared cap | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
-| `elite_lmg` | An ammunition box slung out past his left hip, broad low helmet | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
-| `elite_brute` | Huge: tallest and widest, drum on the back, slat skirt | Toothed steel muzzle | Long six-barrel minigun |
-| `elite_rocketeer` | A crown of three rockets standing far over his head | Rangefinder eye | Eight-sided launcher |
-| `elite_sniper` | Lean, a long rifle case slung diagonally, well over his left shoulder; low crested hood, short cape | Lens cluster, wrapped mouth | Very long rifle |
-| `elite_riot` | A 2.2 m wall with feet | Closed wedge helm, braced face under it | Shield and heavy sidearm |
-| `elite_warden` | A flat drip bar over his head with a bottle hung at each end | Shaved, seamed, ported, surgical mask | Carbine |
-| `elite_flamer` | Two fat tanks well apart beside his head, a pipe arched over | Sealed hood, three red slats | Thermal lance |
-| `elite_advisor` | A very wide flat wedge helmet and a hanging half cape off the right shoulder | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
+| `elite_trooper` | Compact shoulders, one oxblood cap and a block on a mast above the left temple | Gas mask, goggle slits, stitched cheek | Bullpup burst carbine |
+| `elite_gunner` | Wide and low, squared red shoulders with two slashes, red blast collar and knees, ram across the back | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
+| `elite_smg` | Low and lean with a swept red crest, bare shoulders, red forearms and narrow red shin guards | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
+| `elite_lmg` | Tall bronze guard on the right shoulder, bare left shoulder, bronze-banded box at the left hip | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
+| `elite_brute` | Tallest and widest, sloped shoulders with triple red vents, drum and slat skirt | Toothed steel muzzle | Long six-barrel minigun |
+| `elite_rocketeer` | Three rockets high above the head, steel and red stripes on the thighs | Rangefinder eye | Eight-sided launcher |
+| `elite_sniper` | Long diagonal case, layered slate shoulder plates, low hood and short cape | Lens cluster, wrapped mouth | Very long rifle |
+| `elite_riot` | A 2.2 m wall with feet and two dark red chevrons | Closed wedge helm, braced face under it | Shield and heavy sidearm |
+| `elite_warden` | Pale drip bar with a glowing cross on both faces, pale shoulders and knees | Shaved, seamed, ported, surgical mask | Carbine |
+| `elite_flamer` | Round sleeves with burnt orange bands, twin tanks with an arch overhead | Sealed hood, three red slats | Thermal lance |
+| `elite_advisor` | Wide flat wedge helmet and a pleated crimson half cape flaring off the right shoulder | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
 
 ## Files
 
@@ -53,7 +53,7 @@ face it baked as a zigzag).
 
 ## Sizes
 
-36 models, **29.7 MB** on disk (budget 30: almost full), largest file 0.87 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
+36 models, **29.97 MB** on disk (30 MB budget), largest file 0.89 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
 2.3 MB each. Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet,
 pack, carrier, outline gear, red lines), the belt one instanced draw; the cape is its own draw, not batched.
 
@@ -66,7 +66,7 @@ game's bullet test never sees it, so rounds pass.
 | Piece | A round |
 |---|---|
 | Rifle case, ram, drip frame, cape | passes |
-| Rifleman's mast (part of his helmet) | passes above the crown (`gore/surface.ts` `CROWN`): not a second head |
+| Rifleman’s mast and SMG crest | passes above the helmet crown (`gore/surface.ts` `CROWN`) |
 | Flamer's tanks, Ordnance's rockets | from behind lands and sets off the back weak point; from the front passes (`PACKS`) |
 | Advisor's wide helmet | is his helmet |
 | Breacher's collar, Machine gunner's hip box (baked into the body) | counts as chest and hips |
@@ -144,8 +144,8 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 - Up close the worn edges still ripple faintly and one or two bevels read as a slight sawtooth.
 - Dead in the middle of a weapon light a man reads dark grey rather than black, the Advisor most (his small plates are
   mostly edge).
-- The concept's armour is greyer, with finer layering, straps and rivets; ours is blacker and simpler, and the legs share
-  one kit. The slab skirt is shorter than the concept's on the heavy.
+- The concept's armour is greyer, with finer layering, straps and rivets; ours is blacker and simpler, and most legs share
+  the same base kit. The slab skirt is shorter than the concept's on the heavy.
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
 - The cape has no weight or swing of its own, and from behind it can pass through his own arm or leg in a tight tuck.
 - The outline gear stays strapped to a corpse and has no collision of its own: the ram can sit part way into the floor.
