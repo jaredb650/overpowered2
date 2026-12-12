@@ -12,6 +12,7 @@ import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { EnemyId } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
+import { FireSim } from '../world/fire';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
@@ -446,24 +447,60 @@ describe('the slow burn (slowBurn.ts)', () => {
     expect(end).toBeCloseTo(3.1 + SURVIVOR_LIVES[0], 0);
   });
 
-  it('a burning comrade does not light a man who has just rolled his own fire out; a man who has not, he does', () => {
+  it('a burning soldier needs sustained contact and the fire can only pass to one squadmate', () => {
     noRoll();
     const { manager, spawn } = world();
     const torch = spawn('trooper', -6);
-    const survivor = spawn('trooper', -6.5);
-    const other = spawn('trooper', -7);
+    const survivor = spawn('trooper', -6.4);
+    const coated = spawn('trooper', -6.5);
+    const nearest = spawn('trooper', -6.9);
+    const other = spawn('trooper', -5.05);
+    const next = spawn('trooper', -7.8);
     survivor.burnSurvivor = true;
-    manager.afflict(torch, 'burn', 2.5);
-    const loop = manager as unknown as { w: AiWorld; hasHazards: boolean; updateStatus(e: Enemy, dt: number): void; query(...a: unknown[]): number };
-    // The real grid is not built in this harness: everyone is near everyone.
-    vi.spyOn(loop, 'query').mockImplementation((...a: unknown[]) => {
-      const out = a[2] as Enemy[];
-      out[0] = torch; out[1] = survivor; out[2] = other;
-      return 3;
-    });
-    burnUntil(manager, torch, 0, 1);
-    expect(survivor.burning).toBe(0);
-    expect(other.burning).toBeGreaterThan(0);
+    coated.burnRules = { cook: 1, bite: 1, contact: 1, spread: false };
+    manager.afflict(torch, 'burn', 1.6);
+    burnUntil(manager, torch, 0, 0.95);
+    expect(nearest.burning).toBe(0);
+    burnUntil(manager, torch, 0.95, 1.4);
+    expect(nearest.burning).toBeGreaterThan(0);
+    burnUntil(manager, torch, 1.4, 5);
+    burnUntil(manager, nearest, 1.4, 5);
+    for (const e of [survivor, coated, other, next]) expect(e.burning).toBe(0);
+  });
+
+  it('a close pass does not bank heat for another encounter or light soldiers at squad spacing', () => {
+    noRoll();
+    const { manager, spawn } = world();
+    const torch = spawn('trooper', -6);
+    const nearby = spawn('trooper', -6.9);
+    const distant = spawn('trooper', -7.5);
+    manager.afflict(torch, 'burn', 1.6);
+    burnUntil(manager, torch, 0, 0.8);
+    nearby.position.z = nearby.center.z = -8;
+    burnUntil(manager, torch, 0.8, 3);
+    nearby.position.z = nearby.center.z = -6.9;
+    burnUntil(manager, torch, 3, 3.8);
+    expect(nearby.burning).toBe(0);
+    expect(distant.burning).toBe(0);
+  });
+
+  it('ordinary burning clothes do not ignite dry grass and bypass the contact rule', () => {
+    noRoll();
+    const { ctx, manager, spawn } = world();
+    const fire = new FireSim(ctx, { dirX: 0, dirZ: 0, speed: 0, gust: 0, dryness: 1.5, wetness: 0 });
+    Object.assign(ctx, { enemies: manager, world: { objects: { fire } } });
+    const torch = spawn('trooper', 0);
+    const neighbour = spawn('trooper', 1.2);
+    manager.afflict(torch, 'burn', 1.6);
+    for (let i = 0; i < 60; i++) {
+      burnUntil(manager, torch, i / 10, (i + 1) / 10);
+      fire.update(0.1);
+      expect(fire.heatAt(torch.position)).toBe(0);
+    }
+    expect(neighbour.burning).toBe(0);
+    // The same ground still catches from a direct heat source.
+    fire.addHeat(torch.position, 1.4, 1);
+    expect(fire.heatAt(torch.position)).toBeGreaterThan(0);
   });
 
   it('sticky fuel cannot be rolled out: a coated man rolls only once the coat has burnt off', () => {

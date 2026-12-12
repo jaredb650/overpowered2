@@ -2329,8 +2329,7 @@ share), `wounds/index.ts` (`burnSurvived`), `behaviours.ts` (`scorched`), `chara
   (`FLAME_SOURCES`: `kiln`, `frame_flamer`, `world_fire`, `shack_fire`, `structure_fire`); other damage typed as fire (the
   orbital laser, the Frame's and TIAMAT's beams, spitter acid, a white phosphorus cloud's bite) lands in full.
 - **Side effects to know.** A burning man frightens those who see him for as long as he burns (`FEAR.burning`, 9 a second,
-  outpost/morale.ts), so 30 s of it breaks squads far more than 4 s did; and a burning man who panics through his squad lights
-  them (`BURN_SPREAD_RADIUS` 2.4 m, as before), so one sweep of the stream over a group sets most of it alight. Waves with
+  outpost/morale.ts). Passing fire to a squadmate requires a second within 1 m. That fire can spread only once. Waves with
   burning men in them end later (30 to 45 s each, survivors up to 2 minutes) unless the player finishes them.
 
 Time from ignition to death, no roll, from the real status tick (`fire.test.ts`; coated or not, the same):

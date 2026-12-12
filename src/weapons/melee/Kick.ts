@@ -123,6 +123,7 @@ export function isCrawlingProne(e: EnemyInstance): boolean {
  * (prevents infinite free "Sparta-kick full-HP enemy -> instant stomp" cheese).
  */
 export function isCompromisedOpponent(e: EnemyInstance): boolean {
+  if (e.burning > 0) return true;
   if (e.maxHealth > 0 && e.health <= e.maxHealth * 0.60) return true;
   const extras = e as unknown as EnemyExtras;
   if ((extras.dazed ?? 0) > 0) return true;
@@ -137,7 +138,7 @@ export function isCompromisedOpponent(e: EnemyInstance): boolean {
  * True when `e` is a grounded live humanoid opponent eligible for a head stomp:
  *  - crawling prone wounded or legless (`isCrawlingProne`), OR
  *  - knocked down / ragdolled on the floor (`downed` and not standing upright) or mid-rise (`rising`),
- *    PROVIDED he is also hurt (`health <= 60%`), dazed/staggered, or maimed.
+ *    PROVIDED he is also burning, hurt (`health <= 60%`), dazed/staggered, or maimed.
  * Healthy soldiers crouching behind cover or crouching to shoot are NEVER treated as grounded.
  */
 export function isGroundedOpponent(

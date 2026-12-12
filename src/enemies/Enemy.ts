@@ -81,6 +81,10 @@ export class Enemy implements EnemyInstance {
   burnt = false;
   /** Seconds on fire, on a co-op guest's copy, which has no `burnCooked`: what marks him burnt there (enemies/burnt.ts). */
   burnHeld = 0;
+  /** Same neighbour at consecutive fire ticks. Both participants stop spreading once fire transfers. */
+  burnContactUid = 0;
+  burnContactSince = 0;
+  burnSpreadSpent = false;
   /**
    * Caught by white phosphorus (enemies/phosphorus.ts): the world time his reaction began (0: none), and when he next
    * lurches while it holds him on his feet.
@@ -362,6 +366,8 @@ export class Enemy implements EnemyInstance {
     this.burnKind = 'fire';
     this.burnt = false;
     this.burnHeld = 0;
+    this.burnContactUid = this.burnContactSince = 0;
+    this.burnSpreadSpent = false;
     this.searedAt = this.searedLurch = 0;
     this.burnRollAt = this.burnRolling = this.burnSurvivorUntil = 0;
     this.burnSurvivor = false;

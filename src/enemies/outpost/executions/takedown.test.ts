@@ -242,12 +242,13 @@ describe('1. takedown eligibility & single-player gating', () => {
     expect(canTakedown(baseMan({ healthFrac: 0.25, dazed: true }))).toBe(true);
     expect(canTakedown(baseMan({ morale: 'panicked', attacking: false }))).toBe(true);
     expect(canTakedown(baseMan({ attacking: true }))).toBe(true);
+    expect(canTakedown(baseMan({ burning: true }))).toBe(true);
   });
 
-  it('rejects boss, machine, scriptedNpc, recruits, burning, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
+  it('rejects boss, machine, scriptedNpc, recruits, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
     const bad: Partial<ManFacts>[] = [
       { alive: false }, { isBoss: true }, { machine: true },
-      { scriptedNpc: true }, { nonHostile: true }, { burning: true }, { pinned: true },
+      { scriptedNpc: true }, { nonHostile: true }, { pinned: true },
       { carried: true }, { headOn: false }, { airborne: true }, { cuffed: true }, { collared: true },
       { released: true }, { executing: true }, { fake: 'pinned' },
       { surrendered: true, fate: 'surrender' }, { corner: 'cower' },

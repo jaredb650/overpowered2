@@ -329,9 +329,14 @@ force and bone, so every screen does it to its own copy:
 
 ## Burning
 
-`ignite`/`afflict('burn')` set `e.burning`, seconds left. Every 0.25 s it takes `3 + 3% of max health` and lights anyone within
-2.4 m (`EnemyManager.updateBurn`). What it looks like is gore's (`docs/notes/gore.md`, "Fire on bodies"): `burnLook` calls
-`gore.alight` every frame and plays the sizzle once a fire (`e.alight`).
+`ignite` and `afflict('burn')` set the seconds left on `e.burning`. Every 0.25 s, `EnemyManager.updateBurn` applies
+damage and checks for spread. A soldier, including an Elite, needs the same eligible neighbour within 1 m for a full
+second, measured between body centres. Only the nearest counts. After a transfer both soldiers stop spreading that
+fire. Ordinary burning clothes also give the ground less heat. Direct hits and burning terrain can still ignite
+multiple soldiers. Swarm enemies retain their immediate 2.4 m spread.
+
+`burnLook` calls `gore.alight` every frame and plays the sizzle once a fire (`e.alight`). See `docs/notes/gore.md`,
+“Fire on bodies”.
 
 **Char** (`e.charred`, the skin's `setBurn`) rises two ways, never falls, and is the same rule on a co-op guest's copy:
 

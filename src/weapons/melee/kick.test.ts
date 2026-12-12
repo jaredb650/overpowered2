@@ -288,6 +288,16 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     expect(kickCalls).toEqual(['kick']);
   });
 
+  it('allows a fallback head stomp on a burning downed soldier at full health', () => {
+    setup('smg');
+    r.player.forward.set(0, -1.35, -1.6).normalize();
+    const target = makeGroundedDummy(0, -1.6, 'downed', 0.25, 100);
+    target.burning = 5;
+    press('melee');
+    r.run(STOMP.impactAt + 0.05);
+    expect(target.hits[0]?.source).toBe('stomp');
+  });
+
   it('requires looking down in 3D to stomp (never hijacking a Sparta kick on underfoot enemies when looking level/up) and yields when single-player executions own finishers', () => {
     // 1) Long reach (2.8 m ahead) looking directly down at a hurt downed skull triggers fallback stomp with forward step-in lunge.
     setup('smg');

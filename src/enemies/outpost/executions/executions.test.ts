@@ -244,6 +244,24 @@ describe('an execution on the real Outpost', () => {
     expect(m.framingError).toBeLessThan(1);
   });
 
+  it('offers a standing execution on fire and keeps a scheduled roll from interrupting it', () => {
+    const g = game();
+    const s = g.man();
+    const e = s.e as Enemy;
+    e.burning = 5;
+    e.burnRollAt = 0.1;
+    g.run(0.2);
+    expect(g.x.hold.offer()).toBe(true);
+    expect(g.x.startOn(s, 'pistol')).toBe(true);
+    const loop = g.manager as unknown as { updateStatus(e: Enemy, dt: number): void };
+    loop.updateStatus(e, 1 / 60);
+    expect(e.burnSurvivor).toBe(false);
+    expect(e.alight).toBe(true);
+    g.run(0.6);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(e.alive).toBe(false);
+  });
+
   it('the victim: nothing but the scene can hurt him, his kneeling refuse never fires, he is out of the fight (A7)', () => {
     const g = game();
     const s = g.man();

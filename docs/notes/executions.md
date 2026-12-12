@@ -61,11 +61,14 @@ prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
 
 ### Who, and from where
 
-`targets.ts`, checked in this order: surrendered on his knees (kneel), cowering (kneel), floored or crawling prone (floor: offered
-only once a scene lists `floor`, so not before stage E), mortally wounded on his feet (stand), panicked or broken with no attack
-under way (stand). Never: dead, a boss, a machine, a mission NPC (`scriptedNpc`), pinned, carried, burning, a Voice Box recruit,
-headless, held down by gore after a knockdown (`gore.downed` and not `led`), cuffed, collared, released, already being executed,
-a fake surrenderer with the pin out.
+`targets.ts` checks surrender and cowering first, then grounded knockdowns and recovery, floor or crawl,
+mortal wounds, standing openings and finally panic. Fire alone qualifies a standing soldier for an execution
+or rear takedown and a grounded soldier for a head stomp, even at full health. The flames stay visible during
+the scene while the victim's roll, collapse and fire spread wait. Airborne targets still have to land.
+
+The usual exclusions apply to dead or headless targets, bosses, machines, mission NPCs, pinned or carried
+soldiers, Voice Box recruits, cuffed, collared or released prisoners, active execution victims and fake
+surrenderers with the pin out.
 
 Brutes allow all executions **except** `boneSpear` (shoulder clip) and the standard standing rear takedowns (`takedownStab`,
 `takedownSlit`; backplate clip); from behind, Brutes use their dedicated 2.40 s rear knife takedown `takedownBrute` (hamstring

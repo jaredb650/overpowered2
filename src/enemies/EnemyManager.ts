@@ -62,7 +62,7 @@ import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
 import { HOP_OVER } from '../weapons/melee/kickData';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
-import { markBurnt } from './burnt';
+import { burnHuman, markBurnt } from './burnt';
 import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
 import { report } from '../core/report';
 import { classifyError } from '../core/errors';
@@ -110,6 +110,8 @@ const NEAR_MISS_MAX_DIST = 45;
 const MAX_STRIKES = 16;
 const BURN_TICK = 0.25;
 const BURN_SPREAD_RADIUS = 2.4;
+const BURN_CONTACT_RADIUS = 1;
+const BURN_CONTACT_SECONDS = 1;
 const BURN_THROUGH_SECONDS = 2.5;
 const DIRECT_BURN_THROUGH_SECONDS = 1;
 const BURN_COLLAPSE_SECONDS = 1.5;
@@ -1031,7 +1033,7 @@ export class EnemyManager implements EnemySystem {
     const px = e.position.x, py = e.position.y, pz = e.position.z;
     if (e.entrance !== 'none') {
       this.updateEntrance(e, dt);
-    } else if (this.seared(e) || e.burnCollapseAt > 0) {
+    } else if (!(e.scriptedNpc && soldierOf(e)?.executing) && (this.seared(e) || e.burnCollapseAt > 0)) {
       updateMovement(e, w, dt, this.alive);
       updateContact(e, w);
       if (e.downed) return;
@@ -1301,6 +1303,11 @@ export class EnemyManager implements EnemySystem {
     // Thermite on him (weapons/kilnMods.ts `brand`): his whole fire runs `burnRate` times as fast, the char, the burn damage
     // and the burning through alike. The one hook the burn-down-to-the-bone work reads.
     dt *= e.burnRate;
+    // Keep the flames visible, but let the finisher own the victim until release. No roll, collapse or spread mid-scene.
+    if (e.scriptedNpc && soldierOf(e)?.executing) {
+      this.burnLook(e, dt, skin);
+      return;
+    }
     if (e.burning > 0) e.burnHeld += Math.min(dt, e.burning);
     // A man on ordinary fire burns slowly, and may roll it out (enemies/slowBurn.ts).
     const slow = slowBurns(e);
@@ -1351,25 +1358,47 @@ export class EnemyManager implements EnemySystem {
     e.burnTick -= dt;
     if (e.burnTick > 0) return;
     e.burnTick = BURN_TICK;
-    const n = this.query(e.position, BURN_SPREAD_RADIUS, this.nearby);
-    for (let i = 0; i < n; i++) {
-      const o = this.nearby[i]! as Enemy;
-      // A man who has just rolled his own fire out (enemies/slowBurn.ts) is on the floor smothered, or stumbling off: a
-      // burning comrade brushing past does not light him again. A flame on him still does.
-      if (o !== e && o.burning <= 0 && !o.burnSurvivor && o.burnRules?.spread !== false) {
-        o.burnKind = 'fire';
-        if (DevFlags.fireRules) this.model.ignite(o, 2.5);
-        else o.burning = 2.5;
-        // Co-op: a death by this new fire is whose the first fire was (net/world/credit.ts).
-        ctx.coop?.world?.burnSpread?.(e, o);
-      }
-    }
+    const soldier = burnHuman(e) || isEliteId(e.id);
+    if (!e.burnSpreadSpent) this.spreadBurn(e, soldier);
     if (e.alive) {
-      ctx.world?.objects?.fire?.addHeat(e.position, 1.4, 0.38, 'burning_enemy');
+      // Ordinary burning clothes should not start a grass fire under the squad in a couple of ticks.
+      const heat = soldier && e.burnKind === 'fire' && e.burnRate === 1 ? 0.05 : 0.38;
+      ctx.world?.objects?.fire?.addHeat(e.position, 1.4, heat, 'burning_enemy');
     }
     // The slow burn takes a little at a time (`SLOW_BURN_HEALTH` over the whole of it): the clock, not this, kills him.
     const bite = (slow ? slowBurnBite(e.maxHealth, BURN_TICK, this.burnThrough(e, false, true)) : 3 + e.maxHealth * 0.03) * (e.burnRules?.bite ?? 1);
     if (!e.def.fireproof) this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', bite));
+  }
+
+  /** Soldiers need sustained body contact. Swarm enemies keep their wider, immediate spread. */
+  private spreadBurn(e: Enemy, soldier: boolean): void {
+    const n = soldier
+      ? this.query(e.center, BURN_CONTACT_RADIUS, this.nearby)
+      : this.query(e.position, BURN_SPREAD_RADIUS, this.nearby);
+    let nearest: Enemy | undefined;
+    for (let i = 0; i < n; i++) {
+      const o = this.nearby[i]! as Enemy;
+      if (o === e || o.burning > 0 || o.burnSurvivor || o.burnRules?.spread === false) continue;
+      if (!soldier) this.passFire(e, o);
+      else if (!nearest || o.center.distanceToSquared(e.center) < nearest.center.distanceToSquared(e.center)) nearest = o;
+    }
+    if (!soldier) return;
+    if (!nearest || nearest.uid !== e.burnContactUid) {
+      e.burnContactUid = nearest?.uid ?? 0;
+      e.burnContactSince = this.w.now;
+      return;
+    }
+    if (this.w.now - e.burnContactSince < BURN_CONTACT_SECONDS) return;
+    // One extra casualty at most from this fire. The recipient cannot relay it to the rest of the squad.
+    e.burnSpreadSpent = nearest.burnSpreadSpent = true;
+    this.passFire(e, nearest);
+  }
+
+  private passFire(from: Enemy, to: Enemy): void {
+    to.burnKind = 'fire';
+    if (DevFlags.fireRules) this.model.ignite(to, 2.5);
+    else to.burning = 2.5;
+    this.ctx.coop?.world?.burnSpread?.(from, to);
   }
 
   /**
@@ -1462,6 +1491,8 @@ export class EnemyManager implements EnemySystem {
   private burnOut(e: Enemy): void {
     e.alight = false;
     e.burnRate = 1;
+    e.burnContactUid = e.burnContactSince = 0;
+    e.burnSpreadSpent = false;
     // Lit again, he may roll again.
     e.burnRollAt = e.burnRolling = 0;
     e.burnEmitter?.stop();
@@ -1632,7 +1663,7 @@ export class EnemyManager implements EnemySystem {
     if (e.eliteBody) tickEliteBody(e, dt, this.ctx);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
-    if ((DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
+    if (!s?.executing && (DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
     // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
     if (!e.physical) e.char.anim.update(dt, drawn);
     // A motion of the whole body over the animation (an Elite's roll, outpost/elite/survivalStunts.ts).

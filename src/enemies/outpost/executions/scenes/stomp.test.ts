@@ -433,6 +433,20 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
     expect(g3.x.metrics.body).toBe('stand');
   });
 
+  it('opens and completes a head stomp on a burning landed soldier at full health', () => {
+    const g = game();
+    const s = g.man('goreDown');
+    s.e.health = s.e.maxHealth;
+    s.e.burning = 5;
+    g.run(0.25);
+    expect(g.x.hold.offer()).toBe(true);
+    g.x.hold.begin();
+    expect(g.x.metrics.id).toBe('stomp');
+    g.run(1.1);
+    expect(g.x.metrics.kills).toBe(1);
+    expect(s.e.alive).toBe(false);
+  });
+
   it('matches the Sparta kick hitbox over a downed ragdoll (level/downward in cone executes; outside cone drops)', () => {
     const g = game();
     const s = g.man('goreDown');

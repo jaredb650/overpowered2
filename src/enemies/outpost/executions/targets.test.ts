@@ -75,9 +75,18 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(execState(man({ healthFrac: 0.30, airborne: true }))).toBeNull();
     expect(BODY_OF.hurt).toBe('stand');
   });
+  it('fire alone opens a standing execution or a grounded finisher, preserving the actual body state', () => {
+    const burning = man({ burning: true, healthFrac: 1 });
+    expect(execState(burning)).toBe('hurt');
+    expect(execState({ ...burning, goreDown: true })).toBe('downed');
+    expect(execState({ ...burning, floored: true })).toBe('floor');
+    expect(execState({ ...burning, recovery: 'fours' })).toBe('fours');
+    expect(execState({ ...burning, airborne: true })).toBeNull();
+    expect(execState({ ...burning, nonHostile: true })).toBeNull();
+  });
   const never: [string, Partial<ManFacts>][] = [
     ['dead', { alive: false }], ['a boss', { isBoss: true }], ['a machine', { machine: true }], ['a mission NPC', { scriptedNpc: true }],
-    ['pinned', { pinned: true }], ['carried', { carried: true }], ['on fire', { burning: true }], ['a Voice Box recruit', { nonHostile: true }],
+    ['pinned', { pinned: true }], ['carried', { carried: true }], ['a Voice Box recruit', { nonHostile: true }],
     ['headless', { headOn: false }], ['cuffed', { cuffed: true }], ['airborne', { airborne: true }],
     ['collared', { collared: true }], ['a released prisoner', { released: true }], ['already being executed', { executing: true }],
   ];

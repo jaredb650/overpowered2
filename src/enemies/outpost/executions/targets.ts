@@ -76,7 +76,7 @@ export const STAND_HURT_HP = 0.40;
  */
 export function isCompromisedForDowned(m: ManFacts): boolean {
   if (m.healthFrac !== undefined && m.healthFrac <= DOWNED_HURT_HP) return true;
-  if (m.dazed === true) return true;
+  if (m.burning || m.dazed === true) return true;
   if ((m.stagger ?? 0) > DOWNED_STAGGER_MIN) return true;
   if (m.injured === true || m.mortal || m.limbLost === true || m.crawlingProne || m.floored) return true;
   if (m.morale === 'panicked' || m.morale === 'broken') return true;
@@ -87,11 +87,11 @@ export function isCompromisedForDowned(m: ManFacts): boolean {
 /**
  * The state that makes him a target, or null.
  * Checked in order: surrendered, cowering, compromised downed physics ragdoll/rising, scripted floor/crawling,
- * mortal, standing dazed/badly-hurt glory-kill opening, panicked.
+ * mortal, standing burning/dazed/badly-hurt glory-kill opening, panicked.
  * Healthy crouching shooters and unhurt/non-dazed full-HP Sparta-kicked soldiers are never eligible.
  */
 export function execState(m: ManFacts): ExecState | null {
-  if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.burning || m.nonHostile) return null;
+  if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.nonHostile) return null;
   if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return null;
   // A fake surrenderer with the pin out is a live grenade, not a prisoner. Fumbling for it, he can still be taken.
   if (m.fake === 'pinned') return null;
@@ -108,8 +108,8 @@ export function execState(m: ManFacts): ExecState | null {
   }
   if (m.floored || m.crawlingProne) return 'floor';
   if (m.mortal) return 'mortal';
-  // Standing Doom-style glory-kill openings during gunplay: dazed/flashed/concussed OR badly hurt (<= 40% HP).
-  if (m.dazed === true || (m.healthFrac !== undefined && m.healthFrac <= STAND_HURT_HP)) return 'hurt';
+  // Fire alone opens a standing finisher, even before the first damage tick.
+  if (m.burning || m.dazed === true || (m.healthFrac !== undefined && m.healthFrac <= STAND_HURT_HP)) return 'hurt';
   if ((m.morale === 'panicked' || m.morale === 'broken') && !m.attacking) return 'panic';
   return null;
 }
@@ -149,11 +149,11 @@ export const TAKEDOWN_RUN_SPEED = 2.7;
 /**
  * True when a standing soldier can be taken down from behind: any eligible fighting, patrolling, unaware, retreating,
  * fleeing, or standing execution-eligible (`mortal`/`hurt`/`panic`) soldier. Excludes bosses, machines, scripted NPCs,
- * voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
+ * voice-box recruits, pinned/carried/headless/airborne/executing/cuffed/collared/released,
  * pinned fake-surrenderers, and non-standing states (surrendered/cowering/floor/downed/rising).
  */
 export function canTakedown(m: ManFacts): boolean {
-  if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.burning || m.nonHostile) return false;
+  if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.nonHostile) return false;
   if (NEVER.has(m.id) || NEVER_TAKEDOWN.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
   if (m.fake === 'pinned') return false;
   if (m.fate === 'surrender' || m.corner === 'cower') return false;

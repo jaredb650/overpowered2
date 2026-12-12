@@ -319,32 +319,23 @@ describe('burn voices: a burnt man\'s words', () => {
   });
 });
 
-describe('burn voice level (2026-12-02: screams over the men\'s talk)', () => {
+describe('burn voice level', () => {
   const db = (a: number, b: number) => 20 * Math.log10(a / b);
-  /** What the engine plays a take at, by the bank's loudness measure: its volume and trim times the take's own loudness. */
+  /** What the engine plays a take at, by the bank's loudness measure. */
   const played = (id: string, loud: number) => lookup(id)!.volume * trimFor(loud) * loud;
 
-  it('lands each take where the catalogue says, the screams about 4 dB over a soldier\'s line', () => {
-    expect(played('burn_scream', 0.2713)).toBeCloseTo(BURN_LEVEL.burn_scream, 5);
-    expect(played('burn_death', 0.2653)).toBeCloseTo(BURN_LEVEL.burn_death, 5);
-    expect(db(BURN_LEVEL.burn_scream, CHATTER_LEVEL)).toBeCloseTo(BURN_OVER_CHATTER, 0);
-    // Was 0.22: 3.3 dB under his talk at arm's length.
-    expect(db(0.22, CHATTER_LEVEL)).toBeLessThan(-3);
+  it('lowers all three overlapping scream types by about 3 dB', () => {
+    expect(db(played('burn_scream', 0.2713), 0.5)).toBeCloseTo(-3, 0);
+    expect(db(played('burn_moan', 0.2792), 0.455)).toBeCloseTo(-3, 0);
+    expect(db(played('burn_death', 0.2653), 0.545)).toBeCloseTo(-3, 0);
+    expect(db(BURN_LEVEL.burn_scream, CHATTER_LEVEL)).toBeCloseTo(BURN_OVER_CHATTER, 1);
   });
 
-  it('is louder than his talk at every distance out to 25 m, and never quieter than 1 dB under it to 40 m', () => {
+  it('keeps an individual scream within 2 dB of speech out to 25 m, then fades below it', () => {
     const { near, far } = lookup('burn_scream')!;
-    for (let d = 1; d <= 40; d++) {
-      const scream = BURN_LEVEL.burn_scream * attenuation(d, near, far);
-      const moan = BURN_LEVEL.burn_moan * attenuation(d, near, far);
-      const talk = CHATTER_LEVEL * shoutFalloff(d);
-      if (d <= 25) {
-        expect(db(scream, talk)).toBeGreaterThan(2.9);
-        expect(db(moan, talk)).toBeGreaterThan(2);
-      } else expect(db(scream, talk)).toBeGreaterThan(-1);
-    }
-    // At 10 m it was 7.7 dB under (full only to 6 m, at 0.22).
-    expect(db(0.22 * attenuation(10, 6, 75), CHATTER_LEVEL * shoutFalloff(10))).toBeLessThan(-7);
+    const overTalk = (d: number) => db(BURN_LEVEL.burn_scream * attenuation(d, near, far), CHATTER_LEVEL * shoutFalloff(d));
+    for (let d = 1; d <= 25; d++) expect(Math.abs(overTalk(d))).toBeLessThan(2);
+    expect(overTalk(40)).toBeLessThan(-2);
   });
 
   it('a burn survivor sobs about as loud as a soldier talks, close up', () => {
