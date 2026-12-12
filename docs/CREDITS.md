@@ -94,12 +94,15 @@ normalised and encoded to 44.1 kHz MP3. Both were replaced on 2026-12-04 by the 
 `tacker_mag_out.mp3`, `tacker_mag_insert.mp3` and `tacker_mag_in.mp3` (the Tacker's magazine coming out, sliding in and seating;
 2026-12-04) in `public/audio/sfx/guns` are the owner's own `tackerRemoveMag.mp3` and `tackerInsertMag.mp3`, trimmed, mixed down to
 mono, normalised and faded out; the insert is cut in two before its seat clunk.
-`sprig_shot.mp3`, `sprig_shot_auto.mp3`, `sprig_suppressed_shot.mp3`, `sprig_mag_out.mp3`, `sprig_mag_insert.mp3`, `sprig_mag_in.mp3`
-and `sprig_slide_rack.mp3` (the SPRIG's shot, its full-auto cut, through its suppressor, the magazine out, meeting the well, sliding
-in and seating, and the slide racked; 2026-12-04) in `public/audio/sfx/guns` are the owner's own `glockShotNew.wav` (replacing
-`glockShot.mp3`; left channel taken mono to preserve treble), `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and
-`glockRackingSlide.mp3`, trimmed, normalised and faded out; the full-auto cut is the shot's first 0.18 s, and the mag-in is cut in
-two at its gap.
+`sprig_shot.mp3` and `sprig_shot_auto.mp3` (the SPRIG's unsuppressed shot and its 0.18 s full-auto cut; remixed 2026-12-11) in
+`public/audio/sfx/guns` are a layered composite built from ElevenLabs v2 sound-generation layers produced
+under the owner's account (close-mic CQB blast, crack transient, steel slide snap, low-end chest punch) plus a slide-slam slice
+from the owner's `glockRackingSlide.mp3`, a pitched layer from the owner's `ultramag_shot.mp3` and two synthesized transients,
+mastered mono and encoded at 44.1 kHz 160 kbit/s.
+`sprig_suppressed_shot.mp3`, `sprig_mag_out.mp3`, `sprig_mag_insert.mp3`, `sprig_mag_in.mp3` and `sprig_slide_rack.mp3` (through
+its suppressor, the magazine out, meeting the well, sliding in and seating, and the slide racked; 2026-12-04) in
+`public/audio/sfx/guns` are the owner's own `glockSuppressed.mp3`, `glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`,
+trimmed, normalised and faded out; the mag-in is cut in two at its gap.
 The Trommel's and every rotary gun's sounds (2026-12-04) in `public/audio/sfx/guns` are the owner's own recordings too, the owner's minigun
 set: `trommel_shot.mp3` (one dry round, its tail faded out from 90 to 130 ms), `trommel_shot_last.mp3` (the last round and its
 tail), `minigun_spinup.mp3`, `minigun_spin_loop.mp3` (crossfaded into itself) and `minigun_spindown.mp3`, trimmed, mixed down to

@@ -885,12 +885,10 @@ const gunShots: SoundDef[] = [
   shot('tacker_mag_insert', 'guns/tacker_mag_insert.mp3', 'foley', 0.126 * (0.198 / 0.2597), 0.198),
   shot('tacker_mag_in', 'guns/tacker_mag_in.mp3', 'foley', 0.126, 0.2597),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
-  // The SPRIG's own (the owner's, 2026-12-04, glockShotNew.wav / glockSuppressed.mp3): at the Rivet's place on the ladder (0.27),
-  // and through its can at 0.14. Full auto (the Auto Sear, weapons/sprig.ts) plays `sprig_shot_auto`, the same recording at the
-  // same gain cut to its first 0.18 s (at volume 0.8), so four voices at 20 a second never pile tails up. docs/notes/audio.md,
-  // "The SPRIG's sounds".
-  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.27, 0.3233),
-  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.27, 0.3233),
+  // The SPRIG's 0.18 s auto cut uses a lower trim to leave room for overlapping shots at 20 rounds/s.
+  // The Auto Sear also applies its own 0.8 playback volume. See docs/notes/audio.md.
+  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.34, 0.2945, { send: 0.62 }),
+  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.30, 0.2945, { send: 0.38 }),
   shot('sprig_suppressed_shot', 'guns/sprig_suppressed_shot.mp3', 'gun', 0.14, 0.3641, { send: 0.08 }),
   // Its reload (the owner's glockMagOut / glockMagIn / glockRackingSlide): where the Ultramag's foley it replaces plays (0.125, the
   // rack at its slide drop's 0.13). The mag in is cut in two at its gap, the click at the well and the slide and seat, which keep the
