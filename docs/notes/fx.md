@@ -532,6 +532,22 @@ Ground runway; visible wake length **50.25 m** at 0.3 s after release (3 rings, 
 splat with zero tunnelling and zero black frames (59.8 fps).
 Tests: `src/fx/recipes/kneeTrail.test.ts` and `src/weapons/melee/knee150.test.ts`.
 
+## The Mattock slug's tracer (2026-12-04)
+
+The slug's round in flight (owner: "make the tracer more impressive than just a line"): `fx/recipes/mattockSlug.ts`,
+`mattockSlugTracer(core, from, to)`, called from `Fx.tracer` for the `mattockSlug` kind (the line row in `muzzle.ts` `TRACERS` is
+no longer drawn, and its faint path in `MATTOCK_TRAILS` is gone). `SLUG_TRACER`, all at the slug's 380 m/s:
+- `rim`: hot orange (0xff7a24, gain 3.8), 0.085 m wide (the old streak was 0.03), 11 m long, core 7, at least 2.5 px.
+- `head`: white-hot (0xfff4e2, gain 5.5), 0.075 m wide, 1.8 m long, core 14, at least 3 px: the nose you follow.
+- `heat`: a warm path (0xff9a50, gain 1.05) from the muzzle to where it stopped, 0.024 m, grows with the bolt and fades by 0.52 s after impact.
+- `wake`: a 0.22 m tube of bent air (shimmer layer `tube`), uncovered by the round, each point hanging 0.52 s, strength 0.1 (subtle heat haze around the straight path, not a jagged zigzag).
+- `hoops`: a 0.44 m hoop of bent air every 3 m as it passes (at most 8, none within 1 m of the end), 0.22 s each, strength 0.35.
+- `smoke`: a cold-grey trail (0x8e98a3, alpha 0.22), a puff every 1.2 m or evenly spread over long shots from 1.2 m out (at most 18), born as the round passes, 0.14 to 0.6 m, gone in about 0.6 s, drifting down the shot.
+- `rings`: up to three warm pressure rings (trail-ring layer, 0xffc07a, alpha 0.25, 0.8 m, 0.28 s) across the path at 3.5, 9 and 15 m.
+Warm for what the player does, grey smoke for the world. Everything is written once into the fixed rings (lines, shimmer, smoke,
+trail rings); nothing is allocated. Co-op: watchers re-run the shooter's ray, so the same tracer and `slugImpact` burst are drawn on
+every screen (co-op matrix `mattock-slug` checks `mattockSlug` tracer, `slugImpact`, and `slugWaves`). Test: `weapons/mattock.test.ts` (tracers).
+
 ## The Mattock slug's world impact (2026-12-04)
 
 The slug stopped by a wall, cover or the floor is its own small artillery-style burst (owner: "a micro artillery hit that kicks

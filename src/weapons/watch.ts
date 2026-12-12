@@ -606,7 +606,7 @@ export class Watcher {
           // A teammate's slug: its wave is the host's to throw (mattockFire.ts `slugWave`), which every screen then shows.
           if (def.slug && this.ctx.coop?.hosting) {
             WATCHED.slugWaves++;
-            slugWave(this.ctx, origin, res.end, d, this.found);
+            slugWave(this.ctx, origin, res.end, d, this.found, 'watcher');
           }
           // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
           if (def.spall && this.ctx.coop?.hosting) {

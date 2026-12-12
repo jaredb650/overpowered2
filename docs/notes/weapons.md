@@ -1761,7 +1761,7 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   (`gore/cavitation.ts` `CAVITY.mattock` 1.5 to 2, 2.6 with the shotguns' boost against the Awl's 1.6), all read off each hit
   so every screen draws them. **Wave** (`mattockFire.ts` `slugWave`, along the path from the muzzle to where it stopped): the
   living within 1.6 m of its line knocked flat away from it (a stagger where the knockdown does not take), within 2.2 m
-  staggered (0.7 s daze), no damage; a man in its line
+  staggered (0.7 s daze), after the wave's blast (see "Slug wave blast" below); a man in its line
   within 2.5 m past where it stopped is bowled over down it. Bosses are left out. Run alone or on the host only (a guest's
   knockdown does nothing): the host's watcher waves a guest's slug (`watch.ts`, `WATCHED.slugWaves`), and the knockdowns
   reach every screen as the host's. **Throw:** a slug kill throws the body whole (`Gore.fling`, `slugThrow`: 19 m/s up
@@ -1784,9 +1784,32 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   ordinary impact: `WeaponDef.impactFx: 'slug'` on the `mattockSlug` patch, copied into `ShotSpec.impactFx` (`shot.ts`),
   read in `Combat.playerRay` where the round stops on a wall. The exit on a wall's far side keeps the ordinary impact (the slug
   goes through none). Watchers re-run the same spec, so every screen draws it.
+- **Slug wave blast** (2026-12-04, owner: "have the pressure wave do damage. All it does right now is disperse the crowd ...
+  limbs fly off and they receive blast-type damage"): before the knockdowns, every living man beside the slug's path whom the
+  path can see takes an explosive hit (`mattockFire.ts` `slugWave`, numbers in `mattock.ts` `SLUG_BLAST`). Damage by spatial
+  distance from the path (`waveDamage`): 160 out to 1.0 m, falling to 90 at 1.6 m and 30 at 2.2 m, none past it or within the
+  0.45 m the round itself skewers; plated bodies x0.6, bosses x0.5 (and no ring roll, as for any blast; `bossHit` as for any hit).
+  It is rolled on a grenade's rings (enemies/blast.ts) as one blast a shot (`Combat.blastId`), so wounds, limbs, burns and throws
+  are a grenade's: `slugReach` puts the path at the fireball's edge (nobody is gibbed), 1.6 m at the edge of the ring that maims
+  and 2.2 m at the radius (the ring that throws: hurt and sometimes a limb, never killed by it). Pushed out from the line
+  (`waveForce` 60 N s at the path to 22 at the edge, 0.45 up, 0.35 down the shot), so limbs and bodies fly away from it.
+  **Never through cover:** a ray from the nearest point of the path (at the round's height there) to the man's middle, and then
+  to his feet + 0.3 m, both blocked by the world spares him. Survivors are then knocked flat or staggered as before
+  (`slugWave`). Struck through `Combat.waveStrike` (explosive, source `mattock`, the shooter's own hit: score, streaks and kill
+  pay as any). **Co-op:** the blast runs on the shooter's own screen, as a grenade's does: alone, the host, or a guest, whose
+  strikes reach the host as blast claims (`net/authority.ts` `claimClass('mattock', 'explosive')` is `blast`: no shot, no sight
+  line); the host decides the limbs and kills and every screen shows them. The knockdowns stay the host's (its watcher waves a
+  guest's slug).
+  The wave checks the nearest height on each body, including for vertical shots. Cover also blocks knockdown, daze
+  and bowling past the endpoint. See `weapons/slugBlast.test.ts` and `tools/scripts/slug-blast.mjs`.
+- **Slug tracer** (2026-12-04, owner: "make the tracer more impressive than just a line"): its own recipe,
+  `fx/recipes/mattockSlug.ts` (`SLUG_TRACER`, `docs/notes/fx.md`): a 0.085 m hot-orange streak with a 0.075 m white-hot head at
+  380 m/s, a warm heat path that narrows away over 0.52 s, a subtle bent-air tube (strength 0.1) that hangs 0.52 s, pressure hoops
+  of bent air every 3 m, a grey smoke trail and up to three warm pressure rings (at 3.5, 9 and 15 m). The `mattockSlug` row in
+  `TRACERS` is no longer drawn; the other loads keep their streaks and paths.
 - **Pellet tracers** (2026-12-04, owner: to see where each pellet of a blast goes): every Mattock load its own look, Mattock-only
   kinds in `fx/recipes/muzzle.ts` `TRACERS` (the pump, Thresher, Deuce and Billhook keep the shared `bullet` and `flechette`):
-  `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (one heavier warm
+  `mattockBuck` (thin faint warm streak, 440 m/s), `mattockDart` (finer cold needle, 640 m/s), `mattockSlug` (now its own recipe, see "Slug tracer" above; was one heavier warm
   streak), `mattockRubber` (short dull grey), `mattockFlash` (short white); dragon's breath keeps the shared `dragon`, which
   reads. Each also lays a faint path from the muzzle to the hit that narrows away over 0.18 to 0.3 s (`MATTOCK_TRAILS`, the
   line layer's `beam`). The pellets land the frame they are fired, under a flash that fills the screen's middle for 60 to

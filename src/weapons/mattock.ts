@@ -11,6 +11,7 @@
  */
 import type { AmmoLoad } from '../core/contracts';
 import { clamp, lerp, smoothstep } from '../core/math';
+import { BLAST } from '../enemies/blast';
 
 /**
  * A blunt load: the rubber bullet and the flash shell. It never cuts, bores, bleeds or wounds; it lands as a thud
@@ -112,7 +113,7 @@ export function rumbleAt(t: number, scale: number): number {
  *   312): every one of them takes the whole wound, a hole you can see through (gore/openings.ts `BORE.slug`) and the biggest
  *   swell in the game (gore/cavitation.ts `CAVITY.mattock`). Never through cover: its wall budget is 0.
  * - Its wave (`slugWave`): the living it passes within `flat` m of are knocked flat away from its line, within `wave` m they
- *   stagger (`daze` s); no damage. A man in its line within `bowl` m past where it stopped, `lane` m either side, is knocked
+ *   stagger (`daze` s). Before that the wave strikes them as a blast (`SLUG_BLAST`, mattockFire.ts `slugWave`). A man in its line within `bowl` m past where it stopped, `lane` m either side, is knocked
  *   flat down the line at `bowlSpeed` m/s: the body it threw bowls him over.
  * - The shooter, on the ground and in no move, is shoved `push` m/s back along the aim, level: felt, not travelled; never in
  *   the air, so it is no jump.
@@ -122,6 +123,54 @@ export const SLUG = {
   /** A kill's throw (`slugThrow`): m/s up close, its share at range, the lift, and the body's weight it is reckoned at. */
   throw: 19, throwFloor: 0.5, throwLift: 0.3, throwMass: 80,
 } as const;
+
+/**
+ * The wave's blast (owner, 2026-12-04: "have the pressure wave do damage ... limbs fly off and they receive blast-type damage").
+ * Every living man beside the slug's path (spatial distance `d`, past `SLUG.skewered`, up to `SLUG.wave`) whom the path can see
+ * takes an explosive hit, rolled on a grenade's rings (enemies/blast.ts) as one blast a shot, so he loses limbs, is torn or
+ * burnt or thrown the way a grenade does it:
+ * - `damage`: `near` up to `nearAt` m (past a Trooper's 70 and most of a veteran's), falling to `mid` at `SLUG.flat` and `far` at
+ *   `SLUG.wave`.
+ * - The rings (`slugReach`): up to `SLUG.flat` he stands in the ring that maims (limbs off, most kills), past it in the ring
+ *   that throws (hurt, a limb now and then, never killed by it). Nobody stands in the fireball: the round itself burst the man
+ *   it went through.
+ * - A plated body takes `armoured` of it, a boss `boss` and no roll (Combat `bossHit` as for any hit).
+ * - `force` (N s) at the path falling to `forceFar` at its edge pushes his limbs and his body out from the line, `lift` up and
+ *   `along` down the shot.
+ */
+export const SLUG_BLAST = {
+  near: 160, nearAt: 1, mid: 90, far: 30,
+  armoured: 0.6, boss: 0.5,
+  force: 60, forceFar: 22, lift: 0.45, along: 0.35,
+} as const;
+
+/** What the wave does to a man `d` m beside the slug's path (level), before armour: 0 past `SLUG.wave` or inside `SLUG.skewered`. */
+export function waveDamage(d: number): number {
+  const b = SLUG_BLAST;
+  if (!(d >= SLUG.skewered) || d > SLUG.wave) return 0;
+  if (d <= b.nearAt) return b.near;
+  if (d <= SLUG.flat) return lerp(b.near, b.mid, (d - b.nearAt) / (SLUG.flat - b.nearAt));
+  return lerp(b.mid, b.far, (d - SLUG.flat) / (SLUG.wave - SLUG.flat));
+}
+
+/** The blast kind the wave is rolled as, and its rings: no fireball, the ring that maims out to `SLUG.flat`. */
+export const WAVE_KIND = 'grenade' as const;
+
+/**
+ * Where a man `d` m beside the path stands in `WAVE_KIND`'s rings, as the share of its radius the blast table reads
+ * (DamageInfo.reach): the path itself at the fireball's edge, `SLUG.flat` at the edge of the ring that maims, `SLUG.wave` at
+ * the radius.
+ */
+export function slugReach(d: number): number {
+  const [fireball, maim] = BLAST.rings[WAVE_KIND];
+  if (d <= SLUG.flat) return lerp(fireball, maim, clamp(d / SLUG.flat));
+  return lerp(maim, 1, clamp((d - SLUG.flat) / (SLUG.wave - SLUG.flat)));
+}
+
+/** The push on a man `d` m beside the path, N s. */
+export function waveForce(d: number): number {
+  return lerp(SLUG_BLAST.force, SLUG_BLAST.forceFar, clamp(d / SLUG.wave));
+}
 
 /** Whether a hit is the Mattock slug's (its pellets are 'pellet'; the rubber and flash rounds have their load). */
 export function isSlugHit(d: { type: string; source: string; load?: AmmoLoad }): boolean {

@@ -515,7 +515,7 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   mattockBuck: { color: hot(0xffbf70, 1.9), width: 0.011, speed: 440, length: 6, core: 3.5, minPx: 0.8 },
   // Flechettes: finer, faster, cold needles.
   mattockDart: { color: hot(0xe8f0ff, 2.1), width: 0.006, speed: 640, length: 9, core: 5, minPx: 0.7 },
-  // The slug: one heavier, hotter streak of its own.
+  // The slug: drawn by recipes/mattockSlug.ts (a fat hot streak, a white-hot head, heat, smoke and bent air); this row is not used.
   mattockSlug: { color: hot(0xffa848, 3), width: 0.03, speed: 380, length: 12, core: 5, minPx: 1.5 },
   // The rubber round: a short, slow, dull grey puck.
   mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
@@ -536,7 +536,6 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
 export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width: number; life: number; core: number; minPx: number }>> = {
   mattockBuck: { color: hot(0xffc890, 0.45), width: 0.006, life: 0.2, core: 2, minPx: 0.6 },
   mattockDart: { color: hot(0xdde8ff, 0.42), width: 0.0035, life: 0.18, core: 2, minPx: 0.5 },
-  mattockSlug: { color: hot(0xffb060, 0.9), width: 0.014, life: 0.3, core: 2.5, minPx: 1 },
   mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.01, life: 0.18, core: 1.5, minPx: 0.6 },
   mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.009, life: 0.2, core: 2, minPx: 0.6 },
   augerSpall: { color: hot(0xff9a4a, 0.5), width: 0.005, life: 0.18, core: 1.5, minPx: 0.5 },

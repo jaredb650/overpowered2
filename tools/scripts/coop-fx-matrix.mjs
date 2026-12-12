@@ -37,7 +37,7 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
+    'slugImpact', 'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
     'bulletHalves']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
@@ -458,7 +458,13 @@ const CASES = [
   { id: 'shotgun-choke', weapon: 'shotgun', mods: ['shotgunChoke'], fire: { pump: 650, ms: 800 }, settle: 900, shotAt: 120, expect: gun({ casing: false, tol: 0.5 }) },
   // The Mattock (docs/proposals/mattock.md): a slow pump, so one shot a second; each load and the parts that change what is drawn.
   { id: 'mattock', weapon: 'mattock', fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
-  { id: 'mattock-slug', weapon: 'mattock', mods: ['mattockSlug'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
+  // The slug's own tracer (fx/recipes/mattockSlug.ts: hot streak, white head, heat, smoke, bent air) on the watcher; its wave's
+  // knockdowns are the host's (the host waves a guest's slug); its blast is the shooter's, a guest's sent as blast claims.
+  { id: 'mattock-slug', weapon: 'mattock', mods: ['mattockSlug'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false, noImpact: true, same: ['slugImpact'], ends: ['slugImpact'], more(s, w, ok) {
+    ok((w.log.tracers.mattockSlug ?? 0) >= s.sent.fire, 'the slug\'s own tracer on the watcher', w.log.tracers);
+    if (w.hosting) ok(w.watched.slugWaves >= s.sent.fire, 'the host waves a guest\'s slug', w.watched);
+    else ok(w.watched.slugWaves === 0, 'a guest waves nobody', w.watched);
+  } }) },
   { id: 'mattock-rubber', weapon: 'mattock', mods: ['mattockRubber'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-flash', weapon: 'mattock', mods: ['mattockFlash'], fire: { pump: 1100, ms: 2400 }, settle: 1400, shotAt: 120,
     expect: gun({ casing: false, more(s, w, ok) { ok(w.watched.flashBursts >= s.sent.fire, 'the flash shell bursts where it lands on the watcher', w.watched); } }) },

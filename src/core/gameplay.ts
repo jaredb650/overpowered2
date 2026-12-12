@@ -942,6 +942,15 @@ export interface CombatSystem extends GameSystem {
   spawnProjectile(spec: ProjectileSpec): void;
   /** Data-driven explosion: damage, impulses, FX, sound and shake, scaled by distance to the player. */
   explode(position: THREE.Vector3, spec: ExplosionSpec): void;
+  /**
+   * One body struck by a blast that is no sphere (the Mattock slug's wave beside its path, weapons/mattockFire.ts `slugWave`):
+   * an explosive hit of `amount` on its middle, pushed down `dir` with `force` N s, rolled on `kind`'s rings at `reach`
+   * (enemies/blast.ts) as blast `id` (`blastId`). Blood or sparks where it lands; the shooter's own, as any hit (a co-op guest's
+   * goes to the host as a claim).
+   */
+  waveStrike?(enemy: EnemyInstance, dir: THREE.Vector3, amount: number, force: number, kind: ExplosionKind, reach: number, id: number, source: string): DamageResult;
+  /** A new blast's number (DamageInfo.explosionId), so its strikes roll as one blast. */
+  blastId?(): number;
   /** Muzzle helper for enemy guns. */
   enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void;
   /**

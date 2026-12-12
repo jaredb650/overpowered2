@@ -1797,6 +1797,27 @@ export class Combat implements CombatSystem {
 
   private readonly waveSpec: ExplosionSpec = { radius: 0, damage: 0, kind: 'rocket', source: '', team: 'player' };
 
+  waveStrike(e: EnemyInstance, dir: THREE.Vector3, amount: number, force: number, kind: ExplosionKind, reach: number, id: number, source: string): DamageResult {
+    if (this.watching > 0) return NO_DAMAGE;
+    const c = this.ctx;
+    const o = this.strikeOptions('explosive', source);
+    o.force = force;
+    o.severMult = c.weapons.modifiers.alwaysSever ? 1000 : 1.5;
+    o.reach = reach;
+    o.blastKind = kind;
+    o.explosionId = id;
+    o.quiet = true;
+    const res = this.strike(e, e.center, UP, dir, undefined, undefined, amount, o);
+    if (res.doomed || res.blocked || res === NO_DAMAGE) return res;
+    if (e.machine) c.fx.sparks(e.center, dir, 16);
+    else c.fx.bloodHit(e.center, dir, 0.8);
+    return res;
+  }
+
+  blastId(): number {
+    return ++this.explosionSerial;
+  }
+
   /** Line of sight from a blast to either end of a body, so a sliver of cover does not save a target. */
   private canReach(center: THREE.Vector3, e: EnemyInstance): boolean {
     const to = this.vA.copy(e.center);

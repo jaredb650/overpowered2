@@ -26,6 +26,7 @@ import { MATTOCK_BRAKE, MATTOCK_DUCKBILL, MATTOCK_GREASE, MATTOCK_POUND, MATTOCK
 import { SeededRandom, randomInCone, randomInSpread } from '../core/math';
 import { REMOTE_MODS } from './watch';
 import { MATTOCK_TRAILS, TRACERS } from '../fx/recipes/muzzle';
+import { SLUG_TRACER } from '../fx/recipes/mattockSlug';
 import { BORE, CAVITY as CAVITY_STEPS, boreOf } from '../gore/openings';
 import { CAVITY, cavityOf } from '../gore/cavitation';
 
@@ -523,10 +524,10 @@ describe('the Mattock\'s mods', () => {
       [['mattockRubber'], 'mattockRubber'], [['mattockFlash'], 'mattockFlash'], [['mattockDragon'], 'dragon'],
     ];
     for (const [mods, kind] of looks) expect(fit(...mods).tracer, mods.join() || 'buckshot').toBe(kind);
-    for (const kind of ['mattockBuck', 'mattockDart', 'mattockSlug', 'mattockRubber', 'mattockFlash'] as const) {
+    for (const kind of ['mattockBuck', 'mattockDart', 'mattockRubber', 'mattockFlash'] as const) {
       const streak = TRACERS[kind], path = MATTOCK_TRAILS[kind]!;
-      // Subtle: no wider than a rifle tracer (the carbine's 0.02) but the slug's, and the path fainter and thinner than its streak.
-      if (kind !== 'mattockSlug') expect(streak.width, kind).toBeLessThanOrEqual(TRACERS.carbine.width);
+      // Subtle: no wider than a rifle tracer (the carbine's 0.02), and the path fainter and thinner than its streak.
+      expect(streak.width, kind).toBeLessThanOrEqual(TRACERS.carbine.width);
       expect(path.width, kind).toBeLessThan(streak.width);
       // Still there when the flash has gone.
       expect(path.life, kind).toBeGreaterThanOrEqual(0.15);
@@ -534,7 +535,10 @@ describe('the Mattock\'s mods', () => {
     // The darts finer and quicker than buckshot; the slug heavier.
     expect(TRACERS.mattockDart.width).toBeLessThan(TRACERS.mattockBuck.width);
     expect(TRACERS.mattockDart.speed).toBeGreaterThan(TRACERS.mattockBuck.speed);
-    expect(TRACERS.mattockSlug.width).toBeGreaterThan(TRACERS.mattockBuck.width * 2);
+    // The slug is its own recipe (fx/recipes/mattockSlug.ts): far fatter than buckshot, with a heat path that outlasts the flash.
+    expect(SLUG_TRACER.rim.width).toBeGreaterThan(TRACERS.mattockBuck.width * 4);
+    expect(SLUG_TRACER.heat.life).toBeGreaterThanOrEqual(0.4);
+    expect(MATTOCK_TRAILS.mattockSlug).toBeUndefined();
     for (const id of ['shotgun', 'thresher', 'deuce', 'billhook'] as const) expect(WEAPONS[id].tracer, id).toBe('bullet');
     expect(MATTOCK_TRAILS.bullet).toBeUndefined();
     expect(MATTOCK_TRAILS.flechette).toBeUndefined();

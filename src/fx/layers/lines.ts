@@ -13,7 +13,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *
  *   aA  from xyz, birth     aB  to xyz, life
  *   aC  rim colour rgb, width
- *   aS  speed (0 = beam), length, core gain, min pixels (negative: a bolt, see `bolt`)
+ *   aS  speed (0 = beam, negative = growing wake), length, core gain, min pixels (negative: a bolt, see `bolt`)
  *
  * A bolt is a tracer that is all head: its brightness falls off steeply toward the tail as well as its width, its head is
  * rounded, and it flickers frame to frame. It is how a very fast round reads (recipes/supersonic.ts): a short hot dart, not a
@@ -47,7 +47,7 @@ void main() {
   bool beam = aS.x <= 0.0;
   bool bolt = aS.w < 0.0;
   float minPx = abs(aS.w);
-  float head = beam ? dist : min(aS.x * age, dist);
+  float head = aS.x == 0.0 ? dist : min(abs(aS.x) * age, dist);
   float tail = beam ? 0.0 : clamp(aS.x * age - aS.y, 0.0, dist);
   float width = aC.w * (beam ? 1.0 - k * k : 1.0);
 
@@ -80,9 +80,17 @@ void main() {
   c.xy += n * position.x * (quadPx * 2.0 / uRes.y) / aspect * c.w;
   gl_Position = c;
 
-  vColor = applyFog(aC.rgb, depth);
+  // A wake cools behind its leading edge. Fade the light as well as the width,
+  // since the pixel floor keeps distant lines at a constant width until expiry.
+  float heat = 1.0;
+  if (aS.x < 0.0) {
+    float speed = -aS.x;
+    float cooling = max(life - dist / speed, 1e-4);
+    heat = 1.0 - smoothstep(0.0, cooling, age - along * head / speed);
+  }
+  vColor = applyFog(aC.rgb, depth) * heat;
   vUv = vec3(position.x * quadPx / px, along, beam ? 0.0 : bolt ? 2.0 : 1.0);
-  vCore = aS.z;
+  vCore = aS.z * heat;
   vPixel = 1.0 / px;
   // A bolt flickers: a new brightness every frame (60 Hz steps of the world clock), its own for each record.
   vFlick = bolt ? 0.7 + 0.55 * hash11(floor(uTime * 60.0) * 1.37 + aA.w * 91.7 + aA.x) : 1.0;
@@ -186,6 +194,12 @@ export class LineLayer {
   ): void {
     const dist = from.distanceTo(to);
     this.write(from, to, color, width, birth, life ?? (dist + length) / speed, speed, length, coreGain, -Math.max(minPx, 0.01));
+  }
+
+  /** A fading line that grows only as far as its leading bolt has travelled. */
+  wake(from: THREE.Vector3, to: THREE.Vector3, color: Rgb, width: number, birth: number,
+    life: number, speed: number, coreGain: number, minPx: number): void {
+    this.write(from, to, color, width, birth, life + from.distanceTo(to) / speed, -speed, 0, coreGain, minPx);
   }
 
   beam(

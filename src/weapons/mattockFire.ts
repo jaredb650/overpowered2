@@ -18,7 +18,7 @@ import { lerp, randomInSpread, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
-import { BLEED, FLASH, FLING, RUBBER, SLUG, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, inBowlingLane, pathDistance, pelletShare, pullCapOf, rumbleAt, spinNeeds } from './mattock';
+import { BLEED, FLASH, FLING, RUBBER, SLUG, SLUG_BLAST, WAVE_KIND, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, inBowlingLane, pelletShare, pullCapOf, rumbleAt, slugReach, spinNeeds, waveDamage, waveForce } from './mattock';
 
 /**
  * Pellets a pull is planned for: the flechette load's 140 darts with a pellet perk's triple on top. Past it, pellets push as
@@ -259,8 +259,8 @@ export class MattockFire {
   after(i: number, res: ShotResult, def: WeaponDef, normal?: THREE.Vector3): void {
     const c = this.ctx;
     if (def.slug) {
-      // The wave is the host's to throw (a guest's copy cannot knock a man down): the host's watcher throws a guest's.
-      if (!c.coop?.world || c.coop.hosting) slugWave(c, c.player.eye, res.end, this.dirs[i] ?? c.player.forward, this.found);
+      const dir = this.dirs[i] ?? c.player.forward;
+      slugWave(c, c.player.eye, res.end, dir, this.found, 'shooter');
       return;
     }
     if (def.load === 'rubber') {
@@ -290,39 +290,76 @@ export class MattockFire {
 
 const _flat = new THREE.Vector3();
 const _away = new THREE.Vector3();
+const _on = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _push = new THREE.Vector3();
+
+const _path = new THREE.Vector3();
+
+function visible(c: Ctx, from: THREE.Vector3, to: THREE.Vector3): boolean {
+  _push.subVectors(to, from);
+  const dist = _push.length();
+  return dist < 0.05 || !c.physics.raycast(from, _push.multiplyScalar(1 / dist), dist, CG.World);
+}
 
 /**
- * The slug's wave (`SLUG`) along its path from `from` to `to` (where it stopped), `dir` its direction: the living it passed
- * close to are knocked flat away from its line or stagger, and the one standing in its line just past where it stopped is
- * bowled over down it. No damage. Alone or the host only: a knockdown is the host's (EnemyManager `knockdown`), which every
- * screen then shows; a guest's slug is waved by the host's watcher (weapons/watch.ts).
+ * One query and one cover decision for both damage and motion. Only the shooter deals damage
+ * (guest hits travel as blast claims). Only the host or solo player can knock someone down.
+ * The host also calls this while watching a guest, with no second hit.
  */
-export function slugWave(c: Ctx, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3, found: EnemyInstance[]): number {
-  _flat.set(dir.x, 0, dir.z);
-  if (_flat.lengthSq() < 1e-6) return 0;
-  _flat.normalize();
+export function slugWave(c: Ctx, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3,
+  found: EnemyInstance[], role: 'shooter' | 'watcher'): number {
+  _path.subVectors(to, from);
+  const lengthSq = _path.lengthSq();
+  if (lengthSq < 0.0025) return 0;
+  const flatSq = _path.x * _path.x + _path.z * _path.z;
+  _flat.set(dir.x, 0, dir.z).normalize();
+  const motion = !c.coop?.world || c.coop.hosting;
+  const strike = role === 'shooter' ? c.combat.waveStrike : undefined;
   const mid = _away.addVectors(from, to).multiplyScalar(0.5);
-  const n = c.enemies.query(mid, from.distanceTo(to) * 0.5 + SLUG.wave + SLUG.bowl, found);
-  let felled = 0;
+  const n = c.enemies.query(mid, Math.sqrt(lengthSq) * 0.5 + SLUG.wave + SLUG.bowl, found);
+  let id: number | undefined;
+  let hits = 0;
   for (let j = 0; j < n; j++) {
     const e = found[j]!;
-    if (!e.alive || e.isBoss) continue;
+    if (!e.alive) continue;
     const p = e.position;
-    if (inBowlingLane(to.x, to.z, p.x, p.z, dir.x, dir.z)) {
-      if (c.enemies.knockdown?.(e, _flat, SLUG.bowlSpeed)) felled++;
+    // Closest pair between the flight line and the vertical span of the body. If the
+    // level projection passes above or below, project the nearer tip back onto the line.
+    const x = p.x - from.x, z = p.z - from.z;
+    const dot = x * _path.x + z * _path.z;
+    const height = Math.max(0.3, (e.center.y - p.y) * 1.8);
+    const y = flatSq < 1e-8 ? e.center.y : THREE.MathUtils.clamp(from.y + _path.y * dot / flatSq, p.y, p.y + height);
+    const t = (dot + (y - from.y) * _path.y) / lengthSq;
+    if (t <= 0) continue;
+    const bowl = t >= 1 && motion && !e.isBoss && flatSq > 1e-8 &&
+      Math.abs(y - to.y) < SLUG.lane && inBowlingLane(to.x, to.z, p.x, p.z, dir.x, dir.z);
+    if (t >= 1 && !bowl) continue;
+    _on.lerpVectors(from, to, Math.min(1, t));
+    const sx = p.x - _on.x, sz = p.z - _on.z;
+    const d = Math.hypot(sx, y - _on.y, sz);
+    if (!bowl && (d < SLUG.skewered || d > SLUG.wave)) continue;
+    // Start just inside the open part of the ray, including at a wall impact.
+    _on.addScaledVector(_path, -Math.min(t, 0.02 / Math.sqrt(lengthSq)));
+    _to.copy(p).y += 0.3;
+    if (!visible(c, _on, e.center) && !visible(c, _on, _to)) continue;
+    if (bowl) {
+      c.enemies.knockdown?.(e, _flat, SLUG.bowlSpeed);
       continue;
     }
-    const { d, t } = pathDistance(p.x, p.z, from.x, from.z, to.x, to.z);
-    // Skewered (or stood where it went in): the round itself dealt with him.
-    if (d < SLUG.skewered || t <= 0 || t >= 1) continue;
-    if (d <= SLUG.flat) {
-      // Away from the line, and a little along it.
-      const sx = p.x - (from.x + (to.x - from.x) * t), sz = p.z - (from.z + (to.z - from.z) * t);
-      const sl = Math.hypot(sx, sz) || 1;
-      const away = _away.set(sx / sl + _flat.x * 0.4, 0, sz / sl + _flat.z * 0.4).normalize();
-      if (c.enemies.knockdown?.(e, away, SLUG.bowlSpeed * 0.8)) felled++;
-      else c.enemies.afflict(e, 'daze', SLUG.daze);
-    } else if (d <= SLUG.wave) c.enemies.afflict(e, 'daze', SLUG.daze);
+    const radial = Math.hypot(sx, sz) || 1;
+    _away.set(sx / radial, 0, sz / radial).addScaledVector(_flat, SLUG_BLAST.along);
+    if (strike) {
+      const amount = waveDamage(d) * (e.isBoss ? SLUG_BLAST.boss : e.armor > 0 ? SLUG_BLAST.armoured : 1);
+      _push.copy(_away).setY(SLUG_BLAST.lift).normalize();
+      id ??= c.combat.blastId?.() ?? 0;
+      const result = strike.call(c.combat, e, _push, amount, waveForce(d), WAVE_KIND, slugReach(d), id, 'mattock');
+      hits++;
+      if (!e.alive || result.doomed || result.killed || result.killSoon || result.blocked) continue;
+    }
+    if (!motion || e.isBoss) continue;
+    if (d <= SLUG.flat && c.enemies.knockdown?.(e, _away.normalize(), SLUG.bowlSpeed * 0.8)) continue;
+    c.enemies.afflict(e, 'daze', SLUG.daze);
   }
-  return felled;
+  return hits;
 }

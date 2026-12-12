@@ -32,6 +32,7 @@ import * as misc from './recipes/misc';
 import { foam } from './recipes/foam';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
+import { mattockSlugTracer } from './recipes/mattockSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
 import { bulletHalves } from './recipes/halves';
 import { dragonBreath } from './recipes/dragon';
@@ -110,6 +111,7 @@ class Fx implements FxSystem {
 
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void {
     if (isHeatSlug(kind)) heatSlug(this.core, from, to, kind);
+    else if (kind === 'mattockSlug') mattockSlugTracer(this.core, from, to);
     else tracer(this.core, from, to, kind);
   }
 
