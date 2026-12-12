@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from './archetypes';
 import { Character, SeveredPart, type ArchetypeData } from './Character';
-import { CAV_TEXELS, EXTRA_CAV } from './anatomy/glsl';
+import { CAV_TEXELS, EXTRA_CAV, EXTRA_PARAMS } from './anatomy/glsl';
 import { HumanoidBone as B, type RigDef } from './rig';
 import { CavitationTuning } from '../gore/cavitation';
 
@@ -56,6 +56,42 @@ function archetype(): ArchetypeData {
   };
   return data;
 }
+
+describe('whole-body blood on the skin', () => {
+  it('counts each hit immediately but only draws what has soaked in on the world clock', () => {
+    const a = archetype();
+    a.interior = new THREE.BufferGeometry();
+    const c = new Character(a);
+    const drawn = () => {
+      c.skeleton.update();
+      return c.skeleton.boneMatrices![a.boneCount * 16 + EXTRA_PARAMS * 4]!;
+    };
+    a.time.elapsed = 20;
+    c.setBloodiness(0.6);
+    expect(drawn()).toBe(0);
+    a.time.elapsed += 0.75;
+    expect(drawn()).toBeCloseTo(0.25);
+    c.setBloodiness(c.bloodiness + 0.4);
+    expect(c.bloodiness).toBe(1);
+    expect(drawn()).toBeCloseTo(0.25);
+    c.setBonesFrozen(true);
+    a.time.elapsed += 0.75;
+    expect(drawn()).toBeCloseTo(0.5);
+    a.time.elapsed += 2;
+    expect(drawn()).toBe(1);
+    // Reclaiming the wound map should not switch on the entire fallback stain in a single frame.
+    c.setBloodMapLayer(1);
+    c.setBloodMapLayer(0);
+    expect(c.bloodiness).toBe(1);
+    expect(drawn()).toBe(0);
+    a.time.elapsed += 0.75;
+    expect(drawn()).toBeCloseTo(0.25);
+    c.reset();
+    a.time.elapsed += 4;
+    expect(drawn()).toBe(0);
+    expect(c.bloodiness).toBe(0);
+  });
+});
 
 describe('temporary cavitation on a body', () => {
   it('puts a body with no wound on the wounded program while the pulse lives (only it draws the swell)', () => {

@@ -167,6 +167,56 @@ function frontCover(pool: BloodSurfacePool, layer: number, min = 0.05): { n: num
 /** Coverage on the front at body point (x, y). */
 const coverAt = (pool: BloodSurfacePool, layer: number, x: number, y: number): number => pool.sampleUv(layer, uOf(x), vOf(y))[0];
 
+describe('lying in a blood pool', () => {
+  it('wicks up from contact over seconds, even after the body moves, without covering up fresh hits', () => {
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    expect(h.field.soakPool(c, Y0, 0.85, 0.28)).toBe(true);
+    const layer = c.layer - 1;
+    const low = () => coverAt(pool, layer, 0, Y0 + 0.02);
+    const high = () => coverAt(pool, layer, 0, Y0 + 0.22);
+    expect(frontCover(pool, layer, 0).n).toBe(0);
+    h.run(0.6);
+    const first = low();
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(0.2);
+    expect(high()).toBe(0);
+    h.field.soakPool(c, Y0, 0.85, 0.28);
+    c.root.position.y += 1;
+    c.root.updateMatrixWorld(true);
+    const u = uOf(0.1), v = vOf(Y0 + 0.2);
+    pool.paintStreak(layer, u, v, u, v, 3, 1, 1);
+    const hit = pool.sampleUv(layer, u, v)[0];
+    expect(hit).toBeGreaterThan(0.5);
+    h.run(0.9);
+    expect(low()).toBeGreaterThan(first);
+    expect(high()).toBeGreaterThan(0);
+    const middle = high();
+    h.run(2.5);
+    expect(low()).toBeGreaterThan(0.55);
+    expect(high()).toBeGreaterThan(middle);
+    expect(coverAt(pool, layer, 0, Y0 + 0.35)).toBe(0);
+    expect(pool.sampleUv(layer, u, v)[0]).toBeGreaterThanOrEqual(hit);
+    const final = low();
+    h.run(1);
+    expect(low()).toBe(final);
+  });
+
+  it('discards an unfinished soak when the layer goes to another body', () => {
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    h.field.soakPool(c, Y0);
+    h.run(0.5);
+    const layer = pool.layerOf(c);
+    h.field.forget(c);
+    expect(pool.acquire({}, 1, 0.5)).toBe(layer);
+    h.run(4);
+    expect(frontCover(pool, layer, 0).n).toBe(0);
+  });
+});
+
 describe('blood from the wounds: the soak', () => {
   it('grows outward over seconds, faster and further for a bigger wound', () => {
     DevFlags.bloodFlow = true;
