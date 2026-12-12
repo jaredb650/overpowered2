@@ -32,7 +32,6 @@ export const OUTPOST_CALLS: ReadonlySet<string> = new Set([
 ]);
 
 export class OutpostDirector {
-  private built = false;
   private disposed = false;
   private removeContractor?: () => void;
 
@@ -107,6 +106,9 @@ export class OutpostDirector {
         this.pilotKilled = true;
       }),
     ];
+    // Include the hidden suit and officer in the loading screen's first draw.
+    this.boss = this.buildBoss();
+    this.boss.warmModels();
   }
 
   private get manager(): EnemyManager {
@@ -122,15 +124,8 @@ export class OutpostDirector {
     return this.boss;
   }
 
-  // -----------------------------------------------------------------------------------------------
-  // Lazy world construction
-  // -----------------------------------------------------------------------------------------------
-
-  ensureBuilt(): void {
-    if (this.built || this.disposed) return;
-    this.built = true;
-
-    this.boss = new CommanderBoss(this.ctx, this.vehicles, {
+  private buildBoss(): CommanderBoss {
+    return new CommanderBoss(this.ctx, this.vehicles, {
       onGlassShatter: () => {
         if (this.glassSignalled) return;
         this.glassSignalled = true;
@@ -163,7 +158,6 @@ export class OutpostDirector {
       onExploded: () => this.runner.signal('op:exploded'),
       onPilotLanded: at => this.landPilot(at),
     });
-    this.boss.hide();
   }
 
   /** Hand off to a damageable officer on the standard humanoid rig. The execution system
@@ -218,20 +212,17 @@ export class OutpostDirector {
     if (this.disposed) return;
     switch (name) {
       case 'op.stageCommander':
-        this.ensureBuilt();
         this.hudForcedHidden = false;
         this.boss?.stageInWarRoom();
         return;
 
       case 'op.commanderIntro':
-        this.ensureBuilt();
         this.resetSignals();
         this.hudForcedHidden = false;
         this.boss?.startWarRoomIntro();
         return;
 
       case 'op.rooftop':
-        this.ensureBuilt();
         // A continuous pursuit keeps the damage done on the stairs. Only
         // redeploys and direct starts need to create a new combat state.
         if (!this.boss?.onRooftop) {

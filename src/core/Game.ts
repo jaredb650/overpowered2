@@ -94,18 +94,34 @@ export class Game {
     }
     onProgress(BOOT.world, 'Surveying the site');
     await breathe();
+    const plan = c.campaign?.warmup;
+    const prepareArmy = async () => {
+      await c.characters.load?.();
+      await c.gore.warm?.(breathe);
+      if (plan) {
+        c.enemies.prepareMap?.();
+        for (const id of plan.weapons) {
+          await breathe();
+          c.viewmodel.warm?.(id);
+        }
+      }
+    };
     await c.world.build?.((f, label) => {
       // World's fractions follow its steps, not the clock, and its last step takes the light bake.
       if (f < WORLD_LIGHT_STEP) onProgress(BOOT.world + (f / WORLD_LIGHT_STEP) * (BOOT.light - BOOT.world), label);
       else if (f < 1) onProgress(BOOT.light, label, { to: BOOT.army, seconds: LIGHT_SECONDS });
-    });
-    onProgress(BOOT.army, 'Waking the army');
+    }, plan ? prepareArmy : undefined);
+    onProgress(BOOT.army, plan ? 'Preparing the briefing' : 'Waking the army');
     await breathe();
-    await c.characters.load?.();
-    // Gore cuts each body's trunk into the pieces it breaks into now, not on the first gib of a fight.
-    c.gore.warm?.();
+    if (!plan) await prepareArmy();
     c.fx.warm?.();
     await c.render.compileScene?.(true);
+    // A real draw uploads the buffers and fills the static shadow cache. Keep it behind
+    // the loading screen so a direct deployment doesn't pay for it in the opening shot.
+    if (plan && !this.proof) {
+      c.render.render();
+      await breathe();
+    }
     await c.coop?.init();
     onProgress(1, 'Ready');
   }

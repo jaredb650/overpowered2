@@ -409,8 +409,6 @@ export class Rig implements ViewmodelRig {
         return Reflect.getOwnPropertyDescriptor(target, prop);
       },
     });
-    // Eagerly build only the starter weapon at boot so its meshes & materials are compiled immediately.
-    // Remaining weapons build on first access or trickle in during browser idle time once boot finishes.
     this.ensureDef('smg');
 
     this.armR = new Arm(kit, 1);
@@ -492,7 +490,14 @@ export class Rig implements ViewmodelRig {
     return def;
   }
 
+  warm(id: WeaponId): void {
+    // Prepare both hands that equip() will request. The models stay detached until drawn.
+    this.ensureDef(id);
+    if (VIEW_DEF_ID_SET.has(`${id}Left`)) this.ensureDef(`${id}Left`);
+  }
+
   private startIdleWarm(): void {
+    if (this.ctx.campaign?.warmup) return;
     if (this.idleWarmStarted || this.idleWarmCursor >= VIEW_DEF_IDS.length) return;
     if (this.ctx.game?.state === 'playing') return;
     this.idleWarmStarted = true;

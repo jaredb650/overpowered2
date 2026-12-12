@@ -114,6 +114,26 @@ export class GearBlood {
 
   constructor(private readonly ctx: Ctx | null) {}
 
+  /** Compile both an attached (batched) and a loose plate before the first hit. */
+  warm(): void {
+    if (!this.ctx || this.slots.length) return;
+    const slot = new GearSlot(gearMaterial(this.ctx));
+    this.slots.push(slot);
+    this.free.push(slot);
+    // Without normals Three compiles a flat-shaded variant the plates never use.
+    const geometry = new THREE.PlaneGeometry();
+    const stand = new THREE.Mesh(geometry, slot.material);
+    stand.visible = false;
+    stand.add(new THREE.InstancedMesh(geometry, slot.material, 1));
+    // The close-up depth pass sees individual pieces, with either finish.
+    if (this.ctx.render.warmViewOccluder) {
+      const clean = new THREE.Mesh(geometry, this.ctx.render.materials.patch(paintedPlate()));
+      clean.add(new THREE.Mesh(geometry, slot.material));
+      this.ctx.render.warmViewOccluder(clean);
+    }
+    this.ctx.render.scene.add(stand);
+  }
+
   /** The slot holding `mesh`'s blood, taking one (and putting the blood material on it) if it has none. Null past the cap. */
   acquire(mesh: THREE.Mesh, info: BloodGearInfo): GearSlot | null {
     for (const s of this.slots) {

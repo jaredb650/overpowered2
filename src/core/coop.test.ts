@@ -31,6 +31,26 @@ describe('co-op flag and single-player lifecycle', () => {
     expect(c.physics.step).not.toHaveBeenCalled();
     expect(c.hud.update).toHaveBeenCalledOnce();
   });
+  it('finishes mission preparation before the first draw and keeps it out of restarts', async () => {
+    const c = context();
+    const g = new Game(c);
+    const order: string[] = [];
+    Object.assign(c.campaign, { warmup: { characters: new Set(['trooper']), weapons: new Set(['smg', 'shotgun']) } });
+    c.world.build = async (_, ready) => {
+      order.push('map');
+      await ready!();
+      order.push('lit');
+    };
+    c.characters.load = async () => { order.push('characters'); };
+    c.gore.warm = async paint => { await paint!(); order.push('gore'); };
+    c.enemies.prepareMap = () => { order.push('cover'); };
+    c.viewmodel.warm = id => { order.push(id); };
+    c.render.render = () => { order.push('draw'); };
+    await init(g);
+    g.newRun();
+    g.newRun();
+    expect(order).toEqual(['map', 'characters', 'gore', 'cover', 'smg', 'shotgun', 'lit', 'draw']);
+  });
   it('starts enemy-free and keeps the world, physics and network live under Esc while withholding local controls', async () => {
     const c = context(true); const g = new Game(c); await init(g); g.newRun();
     for (const sys of [c.enemies, c.allies!, c.waves, c.contracts, c.campaign]) {

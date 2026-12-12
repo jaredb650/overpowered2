@@ -410,9 +410,10 @@ export class CommanderSuitModel {
   private readonly flashMat = glowMaterial(true);
   private readonly mortarGlow: THREE.Mesh;
 
-  private readonly cabinLight = new THREE.PointLight(0xff9a42, 0, 2.6, 1.6);
-  private readonly reactorLight = new THREE.PointLight(0xff7a1c, 0, 7, 1.6);
-  private readonly muzzleLight = new THREE.PointLight(0xffb060, 0, 10, 1.6);
+  // Lights under a toggled group change Three's light count and recompile the whole scene.
+  // The boss already requests a pooled flash on each shot. Only the two steady lights follow the suit.
+  private readonly cabinLight: number | undefined;
+  private readonly reactorLight: number | undefined;
 
   private readonly geometries: THREE.BufferGeometry[] = [];
 
@@ -452,6 +453,10 @@ export class CommanderSuitModel {
       }),
     );
     this.crackMat = new THREE.MeshBasicMaterial({ color: '#dfe6d2', transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+
+    const { lights } = materials.ctx.render;
+    this.cabinLight = lights.addFixture?.({ position: this.root.position, color: 0xff9a42, intensity: 0, radius: 2.6 });
+    this.reactorLight = lights.addFixture?.({ position: this.root.position, color: 0xff7a1c, intensity: 0, radius: 7 });
 
     this.root.add(this.hipFrame);
     this.buildPelvis();
@@ -690,8 +695,6 @@ export class CommanderSuitModel {
 
     const lamp = new ModelBuilder().glow(box(0.3, 0.014, 0.07), '#ffffff', 1, { at: [0, 1.133, -0.06] });
     this.torso.add(this.lit(lamp, this.cabinMat));
-    this.cabinLight.position.set(0, 0.98, 0.2);
-    this.torso.add(this.cabinLight);
 
     // Fixed quarter windows, so the Commander shows from the sides as well.
     const side = new THREE.ShapeGeometry(shapeOf([[-0.24, 0.74], [0.47, 0.74], [0.12, 1.14], [-0.24, 1.14]]));
@@ -821,8 +824,6 @@ export class CommanderSuitModel {
       .glow(box(0.018, 0.46, 0.02), '#ffffff', 0.5, { at: [-0.2, 0, 0.004] });
     this.reactorCore.add(this.lit(core, this.reactorMat));
     this.torso.add(this.reactorCore);
-    this.reactorLight.position.set(0, REACTOR_Y, REACTOR_Z - 0.3);
-    this.torso.add(this.reactorLight);
 
     for (let i = 0; i < LOUVERS; i++) {
       const slat = new THREE.Group();
@@ -903,7 +904,6 @@ export class CommanderSuitModel {
     this.flashMat.vertexColors = true;
     this.flashMat.color.setScalar(1);
     this.flash.add(this.lit(f, this.flashMat));
-    this.flash.add(this.muzzleLight);
     this.flash.visible = false;
     this.gun.add(this.flash);
 
@@ -1396,7 +1396,11 @@ export class CommanderSuitModel {
     const core = (0.5 + alive * 1.1 + this.heat * 5.2) * pulse;
     this.reactorMat.color.copy(C_REACTOR_COOL).lerp(C_REACTOR_HOT, this.heat).multiplyScalar(core);
     this.reactorCore.scale.setScalar(1 + this.heat * 0.1 * pulse);
-    this.reactorLight.intensity = (0.3 + this.heat * 6) * open * pulse * alive;
+    const lights = this.materials.ctx.render.lights;
+    if (this.reactorLight !== undefined) {
+      const at = this.worldPoint(this.torso, 0, REACTOR_Y, REACTOR_Z - 0.3, _v0);
+      lights.setFixtureIntensity?.(this.reactorLight, (0.3 + this.heat * 6) * open * pulse * alive, at);
+    }
 
     // ---- Right arm and gun. `aimUp` is from the root's horizon: the shoulder and torso lean are taken back out.
     const aimUp = lerp(c.gunPitch, state.aimPitch ?? c.gunPitch, c.aimW);
@@ -1416,7 +1420,6 @@ export class CommanderSuitModel {
       this.flash.rotation.z = t * 53;
       this.flashMat.opacity = clamp(0.35 + f);
     }
-    this.muzzleLight.intensity = muzzle * 9;
 
     // ---- Left arm: reach for the wrist target, then turn the shield to face where the pose says.
     const cracked = this.shieldState === 'cracked';
@@ -1441,7 +1444,10 @@ export class CommanderSuitModel {
     const cabinFault = this.damageStage >= 2 ? (fault < 1 ? 0.45 : 1) : 1;
     this.dashMat.color.setScalar(Math.max(0, c.dash) * 2.4 * cabinFault);
     this.cabinMat.color.copy(C_CABIN).multiplyScalar(0.3 + Math.max(0, c.cabin) * 3 * cabinFault);
-    this.cabinLight.intensity = Math.max(0, c.cabin) * 2.2 * cabinFault;
+    if (this.cabinLight !== undefined) {
+      const at = this.worldPoint(this.torso, 0, 0.98, 0.2, _v0);
+      lights.setFixtureIntensity?.(this.cabinLight, Math.max(0, c.cabin) * 2.2 * cabinFault, at);
+    }
 
     const spit = Math.sin(t * 37) * Math.sin(t * 21.7);
     if (cracked) {
@@ -1543,6 +1549,13 @@ export class CommanderSuitModel {
     return this.worldPoint(this.torso, 0, REACTOR_Y, REACTOR_Z - 0.07, out);
   }
 
+  hide(): void {
+    this.root.visible = false;
+    const { lights } = this.materials.ctx.render;
+    if (this.cabinLight !== undefined) lights.setFixtureIntensity?.(this.cabinLight, 0);
+    if (this.reactorLight !== undefined) lights.setFixtureIntensity?.(this.reactorLight, 0);
+  }
+
   dispose(): void {
     this.root.removeFromParent();
     for (const g of this.geometries) g.dispose();
@@ -1557,8 +1570,8 @@ export class CommanderSuitModel {
     this.reactorMat.dispose();
     this.mortarMat.dispose();
     this.flashMat.dispose();
-    this.cabinLight.dispose();
-    this.reactorLight.dispose();
-    this.muzzleLight.dispose();
+    const { lights } = this.materials.ctx.render;
+    if (this.cabinLight !== undefined) lights.removeFixture?.(this.cabinLight);
+    if (this.reactorLight !== undefined) lights.removeFixture?.(this.reactorLight);
   }
 }

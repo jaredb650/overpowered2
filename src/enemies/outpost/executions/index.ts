@@ -800,12 +800,16 @@ export class Executions {
       }
       if (ok && full) ok = this.place(s, state, false);
     }
-    this.checkedFrame = frame;
+    this.rememberCheck(s, state, full, ok);
+    return ok;
+  }
+
+  private rememberCheck(s: Soldier, state: ExecState, full: boolean, ok: boolean): void {
+    this.checkedFrame = this.w.ctx.time.frame;
     this.checkedFor = s;
     this.checkedState = state;
     this.checkedFull = full;
     this.checkedOk = ok;
-    return ok;
   }
 
   private look(): void {
@@ -819,6 +823,7 @@ export class Executions {
     if (!canNormal && !canStealthTakedown) return;
     let best: Soldier | null = null;
     let bestState: ExecState | null = null;
+    let lastTried: Soldier | null = null;
     let bestScore = -Infinity;
     const takedownOffered = canStealthTakedown && bodyOffered(this.scenes, 'back', ctx.weapons.current);
     for (const s of this.o.soldiers) {
@@ -837,9 +842,12 @@ export class Executions {
           const tScore = tAim.cos * 4 - tAim.flat;
           if (tScore > bestScore) {
             const blockedLos = tAim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(tAim.dist), tAim.dist - 0.05, CG.World, _ray);
-            if (!blockedLos && this.place(s, 'takedown')) {
-              pickedState = 'takedown';
-              pickedAim = tAim;
+            if (!blockedLos) {
+              lastTried = s;
+              if (this.place(s, 'takedown')) {
+                pickedState = 'takedown';
+                pickedAim = tAim;
+              }
             }
           }
         }
@@ -853,6 +861,7 @@ export class Executions {
         const score = aim.cos * 4 - aim.flat;
         if (score <= bestScore) continue;
         if (!this.hasKickLos(s, state, _aimPt, aim.dist, aim.margin)) continue;
+        lastTried = s;
         if (!this.place(s, state)) continue;
         pickedState = state;
         pickedAim = aim;
@@ -865,10 +874,12 @@ export class Executions {
       bestScore = score;
     }
     if (best && bestState) {
-      // `place` wrote the last tried man's spot: write the winner's again.
-      this.place(best, bestState);
+      // Only a later candidate can have overwritten the winning spot and lane.
+      if (lastTried !== best) this.place(best, bestState);
       this.focus = best;
       this.focusState = bestState;
+      // The scan already did the full check. Reuse it for this frame's prompt.
+      this.rememberCheck(best, bestState, true, true);
       // His shaders as the scene's occluder pass draws them, compiled before F (Renderer.warmViewOccluder).
       this.w.ctx.render.warmViewOccluder?.(best.e.char.root);
     }

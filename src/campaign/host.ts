@@ -50,13 +50,11 @@ const CRASH_SECONDS = 1.6;
 /** How long a squad is held to a drill it was told to run. */
 const DRILL_SECONDS = 14;
 const DEPLOY_GRACE = 2.5;
-/** Spots across a pane that go at once, so a wide one comes down as a sheet rather than as one hole. */
-const PANE_BURSTS = 5;
 /** A sniper's round into one of the player's own men (`wound`, `lose`): from this high over a mark, and what it does. */
 const SNIPED = { height: 3.5, wound: 1, kill: 3 } as const;
 const CRASH_UP = new THREE.Vector3(0, 1, 0);
-/** Towards the player, who is on the Stack's side of it. */
-const THROUGH_GLASS = new THREE.Vector3(0, 0, 1);
+const _paneRotation = new THREE.Quaternion();
+const _paneHalf = new THREE.Vector3();
 
 const _v = new THREE.Vector3();
 
@@ -511,12 +509,11 @@ export class GameHost implements MissionHost {
         ctx.audio.play('ear_ring', { volume: 0.5, duration: CRASH_SECONDS * 2, unaffectedByTime: true });
         return;
       case 'shatter': {
-        const { at, width, height } = this.runner.mission.doors[arg!]!;
-        for (let i = 0; i < PANE_BURSTS; i++) {
-          _v.set(at[0] + (i / (PANE_BURSTS - 1) - 0.5) * width, at[1] + height * (0.25 + 0.5 * (i % 2)), at[2]);
-          ctx.fx.impact(_v, THROUGH_GLASS, 'glass', 2);
-        }
-        ctx.audio.play('glass_break', { position: _v.set(...at) });
+        const { at, width, height, yaw } = this.runner.mission.doors[arg!]!;
+        // One bounded sheet of shards. The pane is gone, so skip impact decals and debris queries.
+        _v.set(at[0], at[1] + height / 2, at[2]);
+        ctx.fx.glassBreak?.(_v, _paneRotation.setFromAxisAngle(CRASH_UP, yaw), _paneHalf.set(width / 2, height / 2, 0.012));
+        ctx.audio.play('glass_break', { position: _v });
         return;
       }
       // A circling ride heads for its route, with the missile to come from the `arg` mark.

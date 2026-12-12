@@ -370,6 +370,18 @@ describe('an execution on the real Outpost', () => {
     expect(labels.some(l => /^\[.*\] Execute$/.test(l))).toBe(false);
   });
 
+  it('reuses the selected spot on the scan frame and rechecks it next frame', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    const place = vi.spyOn(g.x as unknown as { place(s: Soldier, state: string): boolean }, 'place');
+    g.frame();
+    expect(g.x.focused).toBe(s);
+    expect(place).toHaveBeenCalledOnce();
+    g.frame();
+    expect(place).toHaveBeenCalledTimes(2);
+  });
+
   it('no place to stand: no target, so no prompt (A5)', () => {
     const g = game();
     const s = g.man();

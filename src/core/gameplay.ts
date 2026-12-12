@@ -578,6 +578,8 @@ export interface ReloadMeta {
 
 /** First-person arms and weapons. WeaponSystem drives it; it never changes game state. */
 export interface ViewmodelRig extends GameSystem {
+  /** Builds and caches a weapon without equipping it. */
+  warm?(id: WeaponId): void;
   cleanBlood?(mode?: 'wash'): void;
   /** Raises this weapon with a draw animation lasting `seconds`. */
   equip(id: WeaponId, seconds: number): void;
@@ -1211,6 +1213,8 @@ export interface VehicleTargets {
 }
 
 export interface EnemySystem extends GameSystem {
+  /** Builds routes and cover once the world's navigation grid exists. */
+  prepareMap?(): void;
   readonly alive: readonly EnemyInstance[];
   /** Refresh the damageable gear after a late change to a soldier's plates. */
   attachCorpsePlates?(enemy: EnemyInstance): void;

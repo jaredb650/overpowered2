@@ -254,6 +254,11 @@ class Progression implements ProgressionSystem {
     this.callInsManager.boardFlight(flight);
   }
 
+  /** Sensing the player must not construct an unused Frame on the first tick. */
+  get frameOccupied(): boolean {
+    return this.callInsManager.frameOccupied;
+  }
+
   /** The Distraint Frame (src/frame/seat.ts): `frame.board(feet, yaw)` puts the player in a fresh one. Not on ProgressionSystem either. */
   get frame(): Frame {
     return this.callInsManager.frame;

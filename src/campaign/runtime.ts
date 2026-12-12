@@ -10,6 +10,7 @@ import { importRetry } from '../core/chunkRetry';
 import { isGuest } from '../core/coop';
 import { setMissionCorpseCap } from '../ui/settings';
 import type { CampaignSystem, MissionResult } from './events';
+import { outpostWarmup } from './outpost/warmup';
 import { GameHost } from './host';
 import { CampaignHud } from './hud';
 import { MissionRunner } from './runner';
@@ -135,6 +136,7 @@ async function loadDirectorFactory(id: string): Promise<DirectorFactory | null> 
 
 export class Campaign implements CampaignSystem {
   readonly active = true;
+  readonly warmup?: CampaignSystem['warmup'];
   readonly runner: MissionRunner;
   readonly ui: CampaignHud;
   readonly host: GameHost;
@@ -150,6 +152,7 @@ export class Campaign implements CampaignSystem {
     // The lobby handoff is available before Game constructs ctx.coop.
     const mission = missionForDeployment(source, !!resumedMatch);
     for (const problem of validateMission(mission)) console.warn(`[campaign] ${mission.id}: ${problem}`);
+    if (mission.id === 'outpost') this.warmup = outpostWarmup(mission);
     this.ui = new CampaignHud(ctx);
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
     this.runner = new MissionRunner(mission, this.host);

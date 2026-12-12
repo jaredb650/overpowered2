@@ -612,8 +612,8 @@ export class Outpost {
     if (!this.commanderDisabled) this.commander.learn(who, note);
   }
 
-  /** The map does not exist until after every system's init, so all of this waits for the first run. */
-  private prepareMap(): void {
+  /** Called once navigation exists, either during load or by the first reset. */
+  prepareMap(): void {
     if (this.mapReady) return;
     const { world } = this.w.ctx;
     const nav = world.nav as unknown as NavGrid;

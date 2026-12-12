@@ -125,6 +125,17 @@ describe('routes', () => {
     expect(hidden.length).toBeGreaterThan(direct.length + 5);
   });
 
+  it('checks exposure once per reachable node on each sealed-room search', () => {
+    const r = new RouteFinder();
+    r.build(grid(20, (x, z) => x < 0 || z < 0 || x >= 20 || z >= 20 || z === 10));
+    for (const visible of [true, false]) {
+      let calls = 0;
+      const avoid = { exposed: () => { calls++; return visible; } };
+      expect(r.find(v(5.5, 5.5), v(5.5, 15.5), new Route(), avoid)).toBe(false);
+      expect(calls).toBe(20 * 10 - 1); // The start already has the lowest possible cost.
+    }
+  });
+
   it('reports no route to a sealed room', () => {
     const r = new RouteFinder();
     r.build(grid(20, (x, z) => x < 0 || z < 0 || x >= 20 || z >= 20 || z === 10));

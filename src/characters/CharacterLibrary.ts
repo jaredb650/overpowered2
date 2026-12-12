@@ -181,8 +181,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
    */
   private warmWounds(): void {
     if (this.warmed) return;
-    const entry = [...this.entries.values()].find(e => e.fleshy && kitOf(e.def).length > 0)
-      ?? [...this.entries.values()].find(e => e.fleshy);
+    // A bare film extra can finish loading first. Wait for a soldier so the
+    // batched helmet and equipment programs are included in the same pass.
+    const cast = this.ctx.campaign?.warmup?.characters;
+    const entry = [...this.entries.values()].find(e => e.fleshy && kitOf(e.def).length > 0 && (!cast || cast.has(e.id)))
+      ?? (cast ? undefined : [...this.entries.values()].find(e => e.fleshy));
     const scene = this.ctx.render.scene as THREE.Scene | undefined;
     if (!entry || !scene?.isScene) return;
     this.warmed = true;
@@ -192,7 +195,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     body.wound(hit);
     body.root.position.y = WARM_DEPTH;
     body.root.traverse(o => { o.frustumCulled = false; });
-    scene.add(body.root);
+    const group = new THREE.Group();
+    group.add(body.root);
     // Non-discard wound shader (OP2_WOUNDS without discard) plus charredVariant on its attached kit.
     const graze = this.spawn(entry.id) as Character;
     graze.wound({ ...hit, kind: WoundKind.graze });
@@ -217,11 +221,16 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     for (const extra of extras) {
       extra.root.position.y = WARM_DEPTH;
       extra.root.traverse(o => { o.frustumCulled = false; });
-      scene.add(extra.root);
+      group.add(extra.root);
     }
+    scene.add(group);
+    // Near a soldier, even displaying the interaction prompt requests a separate
+    // unlit pass. Compile all the skin and kit variants together before play.
+    if (cast) this.ctx.render.warmViewOccluder?.(group);
     body.inside!.onAfterRender = () => {
       body.inside!.onAfterRender = () => {};
       queueMicrotask(() => {
+        group.removeFromParent();
         for (const warm of [body, ...extras]) {
           warm.root.traverse(o => { o.frustumCulled = true; });
           warm.release();
@@ -393,8 +402,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       acquireLimb: () => this.acquireLimb(entry),
     };
     this.entries.set(id, entry);
-    // Always trickle anatomy builds through the frame-budgeted idle queue so post-boot async loads never hitch combat.
-    this.scheduleIdleWarm(id);
+    // A fixed mission cast can skip background work for unused models entirely. Keep their
+    // lazy getters intact for the dev panel. Other modes still trickle the full cast in.
+    const plan = this.ctx.campaign?.warmup;
+    if (!plan) this.scheduleIdleWarm(id);
+    else if (plan.characters.has(id)) entry.warmAnatomy();
   }
 
   private acquireLimb(e: Entry): SeveredPart {

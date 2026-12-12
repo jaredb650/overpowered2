@@ -348,6 +348,10 @@ export class EnemyManager implements EnemySystem {
     });
   }
 
+  prepareMap(): void {
+    this.outpost?.prepareMap();
+  }
+
   init(ctx: Ctx): Promise<void> | void {
     this.telegraphs.init();
     // A bayonet's stab or charge is not a round past anyone's head (weapons/bayonet.ts).
@@ -895,10 +899,11 @@ export class EnemyManager implements EnemySystem {
           hud?: { ccipWorld: readonly [number, number, number] | null; ccipLabel: string };
         } | null;
       };
+      frameOccupied?: boolean;
       frame?: { occupied?: boolean };
     } | undefined;
     const veh = src === this.ctx.player ? prog?.driveables?.active ?? null : null;
-    const inFrame = !veh && src === this.ctx.player && Boolean(prog?.frame?.occupied);
+    const inFrame = !veh && src === this.ctx.player && Boolean(prog?.frameOccupied ?? prog?.frame?.occupied);
     if (veh) {
       p.mount = mountOfVehicle(veh.def.id);
       p.vehicleId = veh.def.id;

@@ -832,8 +832,8 @@ export interface GoreSystem extends GameSystem {
    * it, and guts hanging from an opened belly. The body stays; the caller kills it as it would have. Optional for stand-ins.
    */
   blowOut?(char: CharacterInstance, damage: DamageInfo): void;
-  /** Prepares what gibs need for every loaded archetype, at load, so the first one in a fight costs no more than the rest. */
-  warm?(): void;
+  /** Prepares shared geometry before play. A fixed mission cast yields between models for loading screen paints. */
+  warm?(paint?: () => Promise<void>): void | Promise<void>;
   /** A character's foot came down at this point, `strength` as the animator gives it: wet feet leave prints (`gore/tracks.ts`). */
   footfall?(char: CharacterInstance, x: number, y: number, z: number, strength: number): void;
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
@@ -1795,8 +1795,9 @@ export interface WorldSystem extends GameSystem {
   readonly pickupSpots: readonly THREE.Vector3[];
   readonly nav: NavQuery;
   readonly minimap: MinimapData;
-  /** Builds everything. Called once at load. `onProgress` gets 0..1. */
-  build(onProgress?: (fraction: number, label: string) => void): Promise<void>;
+  /** Builds everything once. The optional callback runs after navigation is ready,
+   * alongside the light bake. Both finish before the final scene compile. */
+  build(onProgress?: (fraction: number, label: string) => void, onMapReady?: () => Promise<void>): Promise<void>;
   zoneAt(position: THREE.Vector3): MapZone | null;
   /** Interactive map objects. See WorldObjects. */
   readonly objects: WorldObjects;

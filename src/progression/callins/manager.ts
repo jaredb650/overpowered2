@@ -36,6 +36,7 @@ import { AntiAir } from './antiAir';
 import { AttackChopper } from './attackChopper';
 import { BlackSun, blackSunMaterials } from './blacksun';
 import { DoorGunner } from './doorGunner';
+import { DoorGunEffects } from './doorGunEffects';
 import { FrameDrop } from './frameDrop';
 import { GroundProbe, groundMaterials } from './ground';
 import type { Ride } from './gunnerStrike';
@@ -273,9 +274,10 @@ export class CallInManager implements CallinLink {
 
   /**
    * Strikes build their materials on launch, and a program compiled then stalls the frame of the biggest moment in the
-   * game. The renderer's compile pass at load only walks visible objects, so these stand on a layer no camera draws.
+   * game. Keep stand-ins for the renderer's compile pass on a layer no camera draws.
    */
   private warmShaders(models: ModelMaterials): void {
+    if (this.ctx.campaign?.warmup) DoorGunEffects.warm(this.ctx);
     const nothing = new THREE.BufferGeometry();
     const all = [
       models.solid, models.glow, ...groundMaterials(), ...Object.values(orbitalMaterials()), ...Object.values(blackSunMaterials()),
@@ -286,6 +288,10 @@ export class CallInManager implements CallinLink {
       stand.layers.set(UNDRAWN_LAYER);
       this.ctx.render.scene.add(stand);
     }
+  }
+
+  get frameOccupied(): boolean {
+    return this.frameRig?.occupied ?? false;
   }
 
   /** The Distraint Frame (src/frame). `board` puts the player in a fresh one. */

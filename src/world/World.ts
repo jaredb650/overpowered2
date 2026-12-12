@@ -93,7 +93,7 @@ export class World implements WorldSystem {
     return m;
   };
 
-  async build(onProgress?: (fraction: number, label: string) => void): Promise<void> {
+  async build(onProgress?: (fraction: number, label: string) => void, onMapReady?: () => Promise<void>): Promise<void> {
     const { ctx } = this;
     const t0 = performance.now();
     let lastYield = t0;
@@ -217,7 +217,8 @@ export class World implements WorldSystem {
     this.report.buildMs = Math.round(performance.now() - t0);
 
     await report(0.87, def.readyLabel);
-    if (bake instanceof Promise) await bake;
+    // The map and navigation are ready. Let mission setup share the light worker's remaining time.
+    await Promise.all([bake, onMapReady?.()]);
     const renderExt = ctx.render as {
       compileScene?: () => Promise<void>;
       refreshStaticShadows?: () => void;

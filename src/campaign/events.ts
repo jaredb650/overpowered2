@@ -1,6 +1,6 @@
 /** What the campaign adds to the shared contracts. */
 import type { GameSystem } from '../core/contracts';
-import type { EnemyInstance } from '../core/gameplay';
+import type { EnemyInstance, WeaponId } from '../core/gameplay';
 import type { MissionRunner } from './runner';
 import type { MissionHost } from './types';
 
@@ -23,6 +23,8 @@ export interface MissionResult {
 export interface CampaignSystem extends GameSystem {
   /** True while the page is running a mission. */
   readonly active: boolean;
+  /** A fixed cast and inventory to prepare on the loading screen instead of during the mission. */
+  readonly warmup?: { characters: ReadonlySet<string>; weapons: ReadonlySet<WeaponId> };
   readonly runner: MissionRunner | null;
   /** True through a run being rebuilt for a checkpoint, when the run report has to keep what it has. */
   readonly returning: boolean;

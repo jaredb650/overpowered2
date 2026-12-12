@@ -25,6 +25,7 @@ import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
 import { stabProjection, ViewOccluderBatch } from './viewOccluder';
+import { paintedPlate } from '../characters/plateFinish';
 import { warmFrameGrab } from '../fx/layers/frameGrab';
 
 type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
@@ -705,6 +706,8 @@ export class Renderer implements RenderSystem {
           new THREE.MeshStandardMaterial({ map: warmTex, bumpMap: warmTex, vertexColors: true }),
           new THREE.MeshStandardMaterial({ map: warmTex, bumpMap: warmTex, roughnessMap: warmTex, vertexColors: true }),
           new THREE.MeshStandardMaterial({ transparent: true }),
+          // Reinforcements wear batched plates, and a detached plate uses the same finish unbatched.
+          this.patcher.apply(paintedPlate()),
           this.patcher.apply(new THREE.MeshStandardMaterial()),
           this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true })),
           this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })),

@@ -7,7 +7,12 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { ExtraTarget, VehicleSystem } from '../../enemies/vehicles';
+import { DynamicLightPool, MAX_LIVE_LIGHTS } from '../../render/DynamicLightPool';
 import { LEVEL } from '../../world/map/outpost/plan';
+import { GameHost } from '../host';
+import type { CampaignHud } from '../hud';
+import { OUTPOST } from '../missions/outpost';
+import { MissionRunner } from '../runner';
 import {
   COMMANDER_BOSS_CONFIG,
   CommanderBoss,
@@ -169,6 +174,81 @@ function stepSeconds(boss: CommanderBoss, seconds: number, dt = 0.05): void {
 }
 
 describe('CommanderBoss (MK-IV Bastion Exo)', () => {
+  it('uploads even the hidden suit parts in one loading draw and retires the stand-ins', async () => {
+    const { ctx, vehicles } = makeMockCtx();
+    const boss = new CommanderBoss(ctx, vehicles);
+    const geometries = new Set<THREE.BufferGeometry>();
+    for (const root of [boss.officer.root, boss.suit.root]) {
+      root.traverse(o => { if (o instanceof THREE.Mesh) geometries.add(o.geometry); });
+    }
+    const visible = () => {
+      const meshes: THREE.Mesh[] = [];
+      ctx.render.scene.traverseVisible(o => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      return meshes;
+    };
+    boss.warmModels();
+    const stand = visible();
+    expect(new Set(stand.map(m => m.geometry))).toEqual(geometries);
+    expect(stand.every(m => !m.frustumCulled)).toBe(true);
+    for (const mesh of stand) (mesh.onAfterRender as () => void)();
+    await Promise.resolve();
+    expect(visible()).toHaveLength(0);
+    expect(boss.stage).toBe('hidden');
+    boss.dispose();
+  });
+
+  it('shatters the whole War Room pane in one batch without leaving impact decals', () => {
+    const { ctx, sounds } = makeMockCtx();
+    const host = new GameHost(ctx, {} as CampaignHud);
+    host.runner = new MissionRunner(OUTPOST, host);
+    const glass = vi.fn();
+    ctx.fx.glassBreak = glass;
+    host.call('shatter', 'warGlass');
+    const { at, width, height } = OUTPOST.doors.warGlass!;
+    expect(glass).toHaveBeenCalledOnce();
+    const [center, , half] = glass.mock.calls[0]!;
+    expect(center.toArray()).toEqual([at[0], at[1] + height / 2, at[2]]);
+    expect([half.x, half.y]).toEqual([width / 2, height / 2]);
+    expect(ctx.fx.impact).not.toHaveBeenCalled();
+    expect(sounds).toContain('glass_break');
+  });
+
+  it('keeps the scene light count fixed through the glass burst, retreat and redeploy', () => {
+    const { ctx, vehicles, tracers } = makeMockCtx();
+    const pool = new DynamicLightPool(ctx.render.scene);
+    ctx.render.lights = pool;
+    const boss = new CommanderBoss(ctx, vehicles);
+    const live = () => {
+      pool.update(1 / 60, ctx.player.eye);
+      let count = 0;
+      ctx.render.scene.traverseVisible(o => { if (o instanceof THREE.PointLight) count++; });
+      expect(count).toBe(MAX_LIVE_LIGHTS);
+      return pool.getLiveLights().filter(l => l.intensity > 0);
+    };
+
+    expect(live()).toHaveLength(0);
+    boss.stageInWarRoom();
+    expect(live().length).toBeGreaterThan(0);
+    boss.startWarRoomIntro();
+    const c = COMMANDER_BOSS_CONFIG;
+    stepSeconds(boss, c.introWalkSeconds + c.introClimbSeconds + c.introPowerupSeconds + 0.3);
+    expect(boss.stage).toBe('intro_burst');
+    expect(tracers.length).toBeGreaterThan(0);
+    expect(live().length).toBeGreaterThan(2); // cabin, reactor and a pooled flash
+    stepSeconds(boss, c.introBurstSeconds + 1);
+    expect(boss.stage).toBe('intro_retreat');
+    pool.update(1); // expire the last shot
+    const lamps = live();
+    expect(lamps).toHaveLength(2);
+    for (const lamp of lamps) expect(lamp.position.distanceTo(boss.position)).toBeLessThan(3);
+    boss.hide();
+    expect(live()).toHaveLength(0);
+    boss.startRooftopDirect();
+    expect(live()).toHaveLength(2);
+    boss.dispose();
+    expect(live()).toHaveLength(0);
+  });
+
   it('stages the on-foot Commander and dormant open-cockpit suit behind warGlass', () => {
     const m = makeMockCtx();
     const boss = new CommanderBoss(m.ctx, m.vehicles);

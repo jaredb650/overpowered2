@@ -225,9 +225,9 @@ export class AudioEngine implements AudioSystem {
     const patience = new Promise(resolve => { setTimeout(resolve, DEVICE_PATIENCE_MS); });
     const open = () => this.open();
     this.opened = Promise.race([this.deviceWarm, patience]).then(open, open);
-    // Defer SoundBank decoding & offline synth renders until boot exits so they do not contend with
-    // world construction, light-volume workers, or character loading on the main thread.
-    const bankGate = this.ctx.game?.state === 'boot'
+    // The Outpost goes straight into a film. Let the bank use idle gaps during loading
+    // so building the reverb rooms doesn't stall its first shots.
+    const bankGate = this.ctx.game?.state === 'boot' && !this.ctx.campaign?.warmup
       ? new Promise<void>(resolve => { this.releaseBank = resolve; })
       : Promise.resolve();
     this.ready = Promise.all([this.opened, bankGate]).then(() => this.bank?.start()).then(() => { this.loaded = true; });

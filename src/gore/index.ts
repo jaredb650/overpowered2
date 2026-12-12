@@ -4570,22 +4570,32 @@ export class Gore implements GoreSystem {
   }
 
   /**
-   * Cuts every flesh humanoid's kit now, at load, so no gib in play pays for a cut. Each archetype's spare instance is
-   * borrowed while nobody is fighting, cut, and given back pristine.
+   * Borrow spare characters to prepare the mission cast or one of each shader
+   * for open-ended modes. Return each one pristine before play.
    */
-  warm(): void {
+  async warm(paint?: () => Promise<void>): Promise<void> {
     // The blood rope every flying piece now trails: compiled here, not on the first gib.
     this.spurts.warm();
-    const deferRest = this.ctx.game?.state === 'boot';
-    // The torn limb stumps (gore overhaul 2c): pure CPU geometries (no unique shaders), so defer to idle warm during boot.
-    if (DevFlags.tornStumps && !deferRest) warmLimbStumps();
+    // Individual cuts can outlast an entire frame even inside requestIdleCallback.
+    // For a known cast, finish just those cuts behind the loading screen.
+    const cast = this.ctx.campaign?.warmup?.characters;
+    if (cast) this.surfaceBlood.gear.warm();
+    const deferRest = !cast && this.ctx.game?.state === 'boot';
+    if (DevFlags.tornStumps && !deferRest) {
+      if (cast && paint) {
+        for (const joint of LIMB_JOINTS) {
+          warmLimbStumpsForJoint(joint);
+          await paint();
+        }
+      } else warmLimbStumps();
+    }
     if (!deferRest) this.whip.warm();
     const library = this.ctx.characters;
     if (!library?.archetypes) return;
     let warmed = false;
     let warmedMachine = false;
     const deferred: string[] = [];
-    for (const id of library.archetypes()) {
+    for (const id of cast ?? library.archetypes()) {
       if (this.kits.has(id)) continue;
       if (deferRest) {
         if (machines.has(id)) {
@@ -4598,6 +4608,7 @@ export class Gore implements GoreSystem {
       const kind = this.warmArchetype(id, !warmed, !warmedMachine);
       if (kind === 'flesh') warmed = true;
       else if (kind === 'machine') warmedMachine = true;
+      if (cast && paint) await paint();
     }
     if (deferred.length > 0 || (deferRest && DevFlags.tornStumps)) {
       this.scheduleIdleWarm(deferred, deferRest && DevFlags.tornStumps);

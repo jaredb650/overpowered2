@@ -9,6 +9,7 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { noop } from '../core/stubs';
 import type { BloodField } from './blood';
+import { GearBlood } from './gearBlood';
 import type { SpurtField } from './spurt';
 import { SurfaceBloodField, SurfaceBloodTuning } from './surfaceBlood';
 
@@ -515,6 +516,22 @@ describe('blood from the wounds: the streaks', () => {
 });
 
 describe('blood on a plate worn over the body (gearBlood)', () => {
+  it('prepares both plate shaders with normals and leaves the slot free for the first hit', () => {
+    const scene = new THREE.Scene();
+    const gear = new GearBlood({ render: { scene } } as unknown as Ctx);
+    gear.warm();
+    gear.warm();
+    const stand = scene.children[0] as THREE.Mesh;
+    expect(stand.visible).toBe(false);
+    expect(stand.geometry.hasAttribute('normal')).toBe(true);
+    expect(stand.children[0]).toBeInstanceOf(THREE.InstancedMesh);
+    const plate = new THREE.Mesh();
+    const slot = gear.acquire(plate, { w: 0.34, h: 0.3, depth: 0.05 });
+    expect(gear.slots).toHaveLength(1);
+    expect(slot?.material).toBe(stand.material);
+    expect(plate.material).toBe(stand.material);
+  });
+
   it('a streak started on the chest above the plate runs over the plate’s face, drips off its bottom edge and goes on below', () => {
     DevFlags.bloodFlow = true;
     const mesh = buildWalkMesh(makeModel(false))!;

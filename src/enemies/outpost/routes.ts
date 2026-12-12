@@ -106,6 +106,7 @@ export class RouteFinder {
   private g = new Float32Array(0);
   private cameFrom = new Int32Array(0);
   private stamp = new Int32Array(0);
+  private exposed = new Uint8Array(0);
   private heapNode = new Int32Array(0);
   private heapKey = new Float32Array(0);
   private heapG = new Float32Array(0);
@@ -169,6 +170,7 @@ export class RouteFinder {
     this.g = new Float32Array(n);
     this.cameFrom = new Int32Array(n);
     this.stamp = new Int32Array(n);
+    this.exposed = new Uint8Array(n);
     this.heapNode = new Int32Array(to.length + 2);
     this.heapKey = new Float32Array(to.length + 2);
     this.heapG = new Float32Array(to.length + 2);
@@ -319,10 +321,17 @@ export class RouteFinder {
       for (let l = start[u]!, end = start[u + 1]!; l < end; l++) {
         const v = links[l]!;
         if (this.closed[v] || nav.blocked?.[v]) continue;
+        const seen = stamp[v] === pass;
+        if (seen && gu >= g[v]!) continue;
         let step = cost[l]!;
-        if (avoid && avoid.exposed(px[v]!, pz[v]!)) step *= EXPOSED_COST;
+        if (avoid) {
+          // Visibility belongs to the destination, shared by every incoming edge.
+          // The search stamp expires it before the next soldier or a new sight line.
+          if (!seen) this.exposed[v] = avoid.exposed(px[v]!, pz[v]!) ? 1 : 0;
+          if (this.exposed[v]) step *= EXPOSED_COST;
+        }
         const gv = gu + step;
-        if (stamp[v] === pass && gv >= g[v]!) continue;
+        if (seen && gv >= g[v]!) continue;
         stamp[v] = pass;
         g[v] = gv;
         cameFrom[v] = u;

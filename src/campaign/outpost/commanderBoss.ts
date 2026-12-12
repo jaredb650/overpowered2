@@ -375,7 +375,7 @@ export class CommanderBoss implements ExtraTarget {
     this.suit = new CommanderSuitModel(this.materials);
 
     this.officer.root.visible = false;
-    this.suit.root.visible = false;
+    this.suit.hide();
     ctx.render.scene.add(this.officer.root);
     ctx.render.scene.add(this.suit.root);
 
@@ -478,6 +478,29 @@ export class CommanderBoss implements ExtraTarget {
     };
   }
 
+  /** Shader compilation skips buffer uploads. Draw the shared geometry offscreen once
+   * during loading, including the parts first shown at power-up and the first flash. */
+  warmModels(): void {
+    const stand = new THREE.Group();
+    stand.position.y = -2000;
+    for (const root of [this.officer.root, this.suit.root]) {
+      root.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const mesh = new THREE.Mesh(node.geometry, node.material);
+        mesh.frustumCulled = false;
+        stand.add(mesh);
+      });
+    }
+    const first = stand.children[0];
+    if (!first) return;
+    first.onAfterRender = () => {
+      first.onAfterRender = () => {};
+      // The live models still own the buffers and materials.
+      queueMicrotask(() => stand.removeFromParent());
+    };
+    this.ctx.render.scene.add(stand);
+  }
+
   /**
    * Stages the on-foot Commander and dormant open-cockpit suit behind `warGlass` inside the War Room
    * (called at the start of `stack` so the player can already see him through the glass while climbing).
@@ -543,7 +566,7 @@ export class CommanderBoss implements ExtraTarget {
     this.resetCommon();
     this.stage = 'hidden';
     this.officer.root.visible = false;
-    this.suit.root.visible = false;
+    this.suit.hide();
     this.parkColliders();
     this.clearMarker();
   }
