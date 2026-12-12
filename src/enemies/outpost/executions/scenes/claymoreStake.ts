@@ -12,7 +12,7 @@ const tip = CLAYMORE.guardZ - CLAYMORE.rootZ + CLAYMORE.bladeLen;
 const framing = { dist: 0.9, aim: 'core', drop: 0.105 } as const;
 const start = rest(1), end = rest(-1);
 const pose = bladePose(), thrust = bladePose();
-const world = new THREE.Vector3(), entry = new THREE.Vector3();
+const world = new THREE.Vector3(), entry = new THREE.Vector3(), spray = new THREE.Vector3();
 const contacts = new WeakMap<SceneApi, THREE.Vector3>();
 const axis = new THREE.Vector3(-0.16, 0.025, -1).normalize();
 const edge = new THREE.Vector3(0, -1, 0).projectOnPlane(axis).normalize();
@@ -88,6 +88,10 @@ const stake: ExecScene = {
         source: 'execute_claymoreStake', type: 'slash', region: 'chest', bone: HB.chest, point: point.clone(), dir: into.clone(),
         force: 0, amount: 0, stab: { blade: 'katana', through: true, edge: edge.clone().applyQuaternion(api.ctx.render.camera.quaternion) },
       }, 1);
+      // Kick a short spurt out of the entry point, clear of the hands on screen right.
+      spray.set(-1, 0, 0).applyQuaternion(api.ctx.render.camera.quaternion).setY(1.55).normalize();
+      api.ctx.fx.bloodJet(point, spray, 0.3);
+      api.ctx.gore.bleedWound?.(api.char, HB.chest, point, 3, { normal: spray, spurtPower: 1.05, duration: 0.32 });
       api.katana.blood(1);
     },
     end(api) {

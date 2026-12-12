@@ -1100,6 +1100,10 @@ describe('Claymore scenes on the execution core', () => {
   for (const scene of claymoreScenes) it(`${scene.id} kills once and hands control back`, () => {
     const g = game();
     bladeCameras(g);
+    const bloodJet = vi.fn<Ctx['fx']['bloodJet']>();
+    const bleedWound = vi.fn<NonNullable<Ctx['gore']['bleedWound']>>();
+    g.ctx.fx = Object.create(g.ctx.fx, { bloodJet: { value: bloodJet } });
+    Object.assign(g.gore, { bleedWound });
     const hands = realHands();
     Object.assign(g.ctx.viewmodel, { execHands: hands });
     g.weapons.current = 'greatsword';
@@ -1132,9 +1136,15 @@ describe('Claymore scenes on the execution core', () => {
     }
     if (scene.id === 'claymoreReaper' || scene.id === 'claymoreMillwheel') expect(g.gore.sever).toHaveBeenCalledTimes(2);
     if (scene.id === 'claymoreStake') {
+      expect(bloodJet).toHaveBeenCalledOnce();
+      const [point, dir] = bloodJet.mock.calls[0]!;
+      expect(dir.y).toBeGreaterThan(0);
       expect(g.gore.wound).toHaveBeenCalledWith(s.e.char, expect.objectContaining({
-        bone: HB.chest, stab: expect.objectContaining({ through: true }),
+        point, bone: HB.chest, stab: expect.objectContaining({ through: true }),
       }), 1);
+      expect(bleedWound).toHaveBeenCalledOnce();
+      expect(bleedWound).toHaveBeenCalledWith(s.e.char, HB.chest, point, 3, expect.objectContaining({ normal: dir }));
+      expect(bleedWound.mock.calls[0]![4]?.duration).toBeLessThan(0.4);
     }
   });
 });
