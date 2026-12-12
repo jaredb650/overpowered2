@@ -69,6 +69,14 @@ function sample(file: string, mix: MixClass, effective: number, over: Partial<Mi
 /** Combat and gore both react to a head kill, so `perFrame` is what keeps one kill from stacking twice. */
 const HEADSHOT_LAYER: Partial<MixProfile> = { priority: 8, critical: true, maxVoices: 3, perFrame: 1, family: undefined, pitchJitter: 0.03, near: 12, far: 160 };
 
+// Each take is one floor contact. Fx schedules the quieter rebounds at their own positions.
+function casingPack(id: string, fallback: string, volume: number, maxVoices: number, near: number, far: number): SoundDef {
+  return {
+    ...MIX.foley, id, kind: 'sample', loop: false, fallback, volume, maxVoices, near, far, pitchJitter: 0.045,
+    files: [1, 2, 3, 4].map(i => `casings/${id}_${i}.mp3`),
+  };
+}
+
 /** The first game's sounds never varied in pitch. A little jitter is the cheapest fix for machine-gun repetition. */
 const samples: SoundDef[] = [
   // Doc 07: four voices cut at 20 Hz is where the SMG's stutter comes from. Keep it.
@@ -83,6 +91,12 @@ const samples: SoundDef[] = [
   sample('sword_hit1.mp3', 'gore', 0.3, { perFrame: 3, family: undefined, near: 6 }),
   sample('sword_hit2.mp3', 'gore', 0.3, { perFrame: 3, family: undefined, near: 6 }),
   sample('sword_slam.mp3', 'gun', 0.35),
+
+  // Load with the starting guns so even the first drops can use the samples.
+  casingPack('casing_drop_pistol', 'casing_brass', 0.24, 5, 2, 18),
+  casingPack('casing_drop_rifle', 'casing_brass', 0.24, 5, 2, 18),
+  casingPack('casing_drop_shotgun', 'casing_shotgun', 0.26, 3, 2, 18),
+  casingPack('casing_drop_cannon', 'casing_heavy', 0.42, 3, 3, 26),
 
   // Buff layers. Over a third of the SMG's level again, so a buffed gun is a different gun.
   sample('bloodthirsty_shot.mp3', 'gun', 0.5, { maxVoices: 3 }),

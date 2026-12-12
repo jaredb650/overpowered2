@@ -27,7 +27,7 @@ import { DevFlags } from '../core/devflags';
 import { severSound } from './severSound';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
-  pistol: 'casing_brass', rifle: 'casing_brass', shotgun: 'casing_shotgun', cannon: 'casing_heavy',
+  pistol: 'casing_drop_pistol', rifle: 'casing_drop_rifle', shotgun: 'casing_drop_shotgun', cannon: 'casing_drop_cannon',
 };
 
 /** An SMG's brass bounces 60 times a second. That much tinkle is rain, so the quiet bounces give way. */
@@ -265,7 +265,7 @@ export class Reactions {
     const now = this.ctx.time.realElapsed;
     if (e.strength < CASING_LOUD && now - this.lastCasing < CASING_GAP) return;
     this.lastCasing = now;
-    this.play(CASINGS[e.kind], e.position, 0.3 + 0.7 * e.strength, e.kind === 'rifle' ? 0.88 : 1);
+    this.play(CASINGS[e.kind], e.position, 0.3 + 0.7 * e.strength);
   }
 
   private onCombo(combo: number): void {

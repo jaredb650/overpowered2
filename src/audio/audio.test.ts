@@ -389,6 +389,29 @@ describe('body hits', () => {
   });
 });
 
+describe('casing impacts', () => {
+  it('plays a distinct sample pack at each casing’s landing position and thins quiet rebounds', () => {
+    const ctx = makeCtx();
+    const plays: string[] = [];
+    const position = new Vector3(2, 0, 1);
+    const audio = {
+      play(id: string, options: PlayOptions) {
+        expect(options.position).toBe(position);
+        expect(options.pitch).toBe(1);
+        plays.push(id);
+      },
+    } as unknown as AudioSystem;
+    new Reactions(ctx, audio);
+    for (const kind of ['pistol', 'rifle', 'shotgun', 'cannon'] as const) {
+      ctx.events.emit('fx:casing', { kind, position, strength: 0.8 });
+      ctx.events.emit('fx:casing', { kind, position, strength: 0.2 });
+    }
+    expect(plays).toEqual(['casing_drop_pistol', 'casing_drop_rifle', 'casing_drop_shotgun', 'casing_drop_cannon']);
+    const files = plays.flatMap(id => lookup(id)!.files!);
+    expect(new Set(files).size).toBe(16);
+  });
+});
+
 describe('body hit reactions', () => {
   interface Played { id: string; volume: number; pitch: number; spatial: boolean }
   const rig = () => {

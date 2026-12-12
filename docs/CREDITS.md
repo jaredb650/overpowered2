@@ -62,6 +62,14 @@ owner's own sounds as well (`scoutShot.mp3` and `scoutSuppressedShot.mp3`), trim
 shell insert; the owner's `ks23OpenBreech.wav`, `ks23CloseBreech.mp3`, `ks23InsertShell.wav` and `ks23ImprovedShot.wav`, 2026-12-02)
 in `public/audio/sfx/guns` are owner-supplied sounds, trimmed, mixed down to mono, faded and encoded to 44.1 kHz MP3 (the shot also
 soft-clipped a little to sit as loud as the owner asked through the master limiter).
+The casing impacts in `public/audio/sfx/casings` were generated on 2026-12-12 with ElevenLabs Sound Generation v2 under the
+owner’s account. Individual contacts were isolated, layered, level-matched and encoded as mono 44.1 kHz 160 kbit/s MP3s.
+
+- `casing_drop_pistol_1.mp3`, `casing_drop_pistol_2.mp3`, `casing_drop_pistol_3.mp3`, `casing_drop_pistol_4.mp3`
+- `casing_drop_rifle_1.mp3`, `casing_drop_rifle_2.mp3`, `casing_drop_rifle_3.mp3`, `casing_drop_rifle_4.mp3`
+- `casing_drop_shotgun_1.mp3`, `casing_drop_shotgun_2.mp3`, `casing_drop_shotgun_3.mp3`, `casing_drop_shotgun_4.mp3`
+- `casing_drop_cannon_1.mp3`, `casing_drop_cannon_2.mp3`, `casing_drop_cannon_3.mp3`, `casing_drop_cannon_4.mp3`
+
 The Office door effects in `public/audio/sfx/office` were generated on 2026-12-11 via ElevenLabs Sound Generation under the
 owner’s account, layered with short wood resonances, level-matched and encoded to mono 44.1 kHz 160 kbit/s MP3. The files are
 `door_open.mp3`, `door_close.mp3`, `door_hinge.mp3`, `door_stop.mp3`, `door_kick.mp3`, `door_latch.mp3`,

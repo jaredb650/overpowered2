@@ -190,7 +190,7 @@ trail.stop();
 - `fx.burst(position, normal, scale)` is a small cannon round going off on a surface, made to be called tens of times a second: a hard white disc and thin rays for three frames, three lobes of fire about 20 cm across that are gone in a tenth of a second, seven sparks off the face, two puffs of dust and three dark chips. Fifteen particle records and two flash sprites; a light for every other call and a scorch for one in three. It is not an explosion: no smoke column, shock sphere, shimmer or post effect. Beside it on a contact sheet the smallest explosion, `hellfireBullet` at 2 m, is sixty records and a fireball ten times as wide (`tools/out/heavy/fx-burst.png`). `scale` 1.5 is the door gun's. Callers: `src/weapons/burst.ts` only. Gallery entries `burst`, `burst-wall`, `burst-door`, `burst-stream`.
 - `fx.smoke` is a cube dot up to 1.2 m, the original's look. Bigger sizes become a soft billow, because a translucent box several meters across looks wrong.
 - `src/player/feedback.ts` calls `dust`, `dashStreaks` (with the eye position), `slam` and `wallSparks`. The jump-pad burst needs no call: FX listens for `world:pad`.
-- `fx:casing` fires on each casing bounce. Its payload object is reused. There is no tinkle sample in `public/audio/sfx`, so audio has to pick something.
+- `fx:casing` fires on each casing bounce. Its payload object is reused. Audio plays a single contact from the matching pack in `public/audio/sfx/casings`.
 
 Camera shake and hit-stop are not done here. Callers own those. Explosions do fire `post.chromatic` and `post.radialBlur`, scaled by distance.
 
@@ -278,7 +278,6 @@ Cap behaviour, from a browser run: 12,000 chips in one call clamps to 9,000 live
 - **Fire is opaque.** That is the punch, but a blast within about 6 m fills the view for roughly 0.25 s. Smoke behind it is thin, and the view is clear by about 1 s.
 - **Chips have no MSAA**, because they draw in the transparent pass.
 - **The cel-painted fire is a style call** that goes beyond the brief, and it sits against a PBR world. It is the biggest single look decision here, so the owner should see it. To soften it, raise the `soft` argument in `fireball()` and drop the band code in `layers/smoke.ts`.
-- **Casing tinkles are silent** until something subscribes to `fx:casing`. Nothing did when this was written, and `public/audio/sfx` has no tinkle sample. The event itself is tested: one casing reports 3 bounces of falling strength.
 - **Not visually verified:** the shock-front distortion on its own (it runs inside explosions, heat shimmer was checked), `muzzle-flame`, and dash streaks from a first-person view. The sandbox camera is 9 m away, and the streaks are built around the eye.
 - **`sparkTrail` is subtle** past about 10 m.
 - **The shock sphere is louder than the original.** Against the dark map it reads as a clear white dome for its 0.1-0.15 s, not the spec's subliminal 25%, even after being cut from 0.55 to 0.22. Lower `shockColor` in `core.ts` or `uLinePx` in `layers/shock.ts` to taste.
