@@ -249,6 +249,7 @@
 .mi.off .mi-t { color: var(--dim); }
 
 /* Mission complete. */
+.mc-gear { margin: 0 2rem 1.3rem 3.4rem; color: var(--amber); font-size: 1.15rem; line-height: 1.4; }
 .mc-title { font-size: 8rem; color: var(--amber); }
 .mc-right { display: flex; flex-direction: column; justify-content: center; gap: 1rem; padding: 3rem 3.4rem 3rem 0; min-width: 0; }
 .mc-bill { grid-template-columns: 9.5rem 1fr; }

@@ -20,6 +20,7 @@
  */
 import type { MapId } from '../world/map/maps';
 import { CONTRACTS, DEFAULT_CONTRACT, type ContractDef, type ContractId } from './data';
+import { customLoadoutUnlocked } from './unlocks';
 import { PVP_URL_KEYS, parsePvpRequest, type PvpRequest } from '../pvp/urls';
 
 export interface ActiveContract {
@@ -66,7 +67,7 @@ export const ACTIVE: ActiveContract = pickContract(query.get('contract'), query.
 export const CUSTOM_STARTER_PREFIX = 'custom:';
 const starter = query.get('starter');
 export const CUSTOM_STARTER = ACTIVE.def.mission && !ACTIVE.def.training && starter?.startsWith(CUSTOM_STARTER_PREFIX)
-  ? starter : null;
+  && customLoadoutUnlocked(ACTIVE.def.id) ? starter : null;
 
 /**
  * What the URL asks of ARBITRATION (PVP), if anything: `?pvp=1` (the server browser), `?server=wss://...` (join), or

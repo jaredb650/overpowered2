@@ -25,10 +25,10 @@ export const SLOT_ORDER: readonly number[] = WEAPON_ORDER.reduce<number[]>((out,
 }, []);
 
 /**
- * The Shiv, Prybar, Spade and Cosh stay off keys, loadouts, pickups and the lab outside custom kits unless `?melee=four` is set.
+ * The Shiv, Prybar, Spade and Cosh stay off keys, pickups and the lab unless `?melee=four` is set.
  * The Claymore (`greatsword`) is always in play on key 5 beside the katana.
  */
-export const MELEE_FOUR_ON = custom || query?.get('melee') === 'four';
+export const MELEE_FOUR_ON = query?.get('melee') === 'four';
 const MELEE_FOUR: ReadonlySet<WeaponId> = new Set(['knife', 'crowbar', 'shovel', 'baton']);
 
 /** A weapon the game can hand out: on a number key. False for the melee four while they are off. */

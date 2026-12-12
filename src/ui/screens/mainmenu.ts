@@ -13,16 +13,19 @@
  * keeps the rules it started with. Office also carries a Day/Night lighting toggle under its notice.
  */
 import { storedRulesCustom } from '../../contracts/crucible';
+import { CAMPAIGN_ARSENAL } from '../../contracts/customLoadout';
 import { activeOfficeTime, officeTimeNeedsReload, toggleOfficeTime } from '../../contracts/officeTime';
 import { CONTRACTS, COUNCIL_OFFICE, NOTICE_FOOTER, NOTICE_TITLE, type ContractDef } from '../../contracts/data';
 import { readHighScore } from '../../contracts/scores';
 import { ACTIVE, contractSearch, playsOn } from '../../contracts/select';
-import { isShut, missionModsUnlocked, missionWins } from '../../contracts/unlocks';
+import { customLoadoutUnlocked, isShut } from '../../contracts/unlocks';
 import { isFirstLaunch, markPlayed } from '../../contracts/firstLaunch';
-import { hasStarter, saveStarter, selectedStarter, starterModsAvailable, startersFor, type StarterGun } from '../../contracts/starter';
+import { hasStarter, saveStarter, selectedStarter } from '../../contracts/starter';
 import { customLoadout } from './customLoadout';
-import { starterCards, starterModConfig, updateStarterCard } from './starter';
+import { starterCards } from './starter';
 import { WEAPONS } from '../../weapons/data';
+import { weaponIcon } from '../icons';
+import type { WeaponId } from '../../core/gameplay';
 import type { Ctx } from '../../core/contracts';
 import type { MapId } from '../../world/map/maps';
 import { div, h, span } from '../dom';
@@ -33,6 +36,32 @@ import type { Screen } from './Screens';
 
 /** The campaign's missions, in the order they are played. */
 export const CAMPAIGN: readonly ContractDef[] = CONTRACTS.filter(c => c.mission && !c.training && !c.hidden);
+
+// The briefing stays lightweight. mainmenu.test.ts checks these previews against the lazy mission files.
+const OPENING_WEAPONS: Partial<Record<ContractDef['id'], readonly WeaponId[]>> = {
+  campaign: ['smg', 'sword'],
+  foreclosure: ['smg', 'shotgun', 'sword'],
+  quiet_title: ['ultramag', 'gimlet', 'knife'],
+  bank_run: ['smg', 'ultramag', 'satchel', 'knife'],
+  desert_raid: ['flail', 'ultramag', 'satchel', 'knife'],
+  crossfire: ['gimlet', 'shotgun', 'satchel', 'rivet', 'sword'],
+  deprecation: ['smg', 'gaff', 'satchel', 'knife'],
+  sump: ['harrow', 'shotgun', 'sword'],
+};
+
+function missionGear(contract: ContractDef, unlocked: boolean): HTMLElement {
+  const weapons = (OPENING_WEAPONS[contract.id] ?? []).filter(id => CAMPAIGN_ARSENAL.includes(id)).map(id => {
+    const icon = span('mg-icon');
+    icon.innerHTML = weaponIcon(id);
+    return div('mg-weapon', icon, span('', WEAPONS[id].name));
+  });
+  return div('mg',
+    span('mg-title', 'Starting weapons'),
+    div('mg-weapons', ...weapons),
+    div('mg-tip', unlocked ? 'Custom loadout lets you pick up to three weapons and choose their attachments.'
+      : 'Complete this mission to unlock Custom loadout. Then you can choose your weapons and attachments.'),
+  );
+}
 
 /** Retraining, the tutorial. */
 export const TRAINING: ContractDef = CONTRACTS.find(c => c.training)!;
@@ -394,8 +423,11 @@ export class MainMenu implements Screen {
     if (high > 0) this.notice.append(div('nt-high', span('nt-high-k', 'High score'), span('nt-high-v', high.toLocaleString('en-US'))));
     if (isCrucible(contract) && storedRulesCustom()) this.notice.append(div('nt-rules', 'Custom rules are on. Runs on them are unranked and set no record.'));
     if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Complete The Outpost, the first Campaign mission, to unlock this.'));
-    else if (this.shown) this.notice.append(div('nt-move', hasStarter(contract.id) || CAMPAIGN.includes(contract)
-      ? 'Select to choose your starting gear.' : 'Select to start playing.'));
+    else if (this.shown && !this.level.header) {
+      const next = CAMPAIGN.includes(contract) ? 'Select to review your mission gear.'
+        : hasStarter(contract.id) ? 'Select to choose your starting gear.' : 'Select to start playing.';
+      this.notice.append(div('nt-move', next));
+    }
   }
 
   /** A contract's map cannot be built under a running world, so another contract means another page load. */
@@ -404,91 +436,41 @@ export class MainMenu implements Screen {
     if (isShut(contract)) this.ctx.audio.play?.('ui_error');
     else if (hasStarter(contract.id) || CAMPAIGN.includes(contract)) {
       const path = this.level.map ? this.level.crumb : `${this.level.crumb} / ${contract.name}`;
-      const level = this.makeLevel(`${path} / ${hasStarter(contract.id) ? 'Starter gun' : 'Starting gear'}`, this.level, []);
+      const level = this.makeLevel(contract.mission ? path : `${path} / Starter gun`, this.level, []);
       const launch = (starter?: string) => {
         const params = new URLSearchParams(contractSearch(contract.id, location.search, map));
         if (starter) params.set('starter', starter);
+        else params.delete('starter');
         location.search = params.toString();
       };
       if (contract.mission) {
-        const custom = menuButton('Custom loadout', () => {
-          const at = level.items.indexOf(custom);
-          this.crumb.textContent = `${contract.name} / Custom loadout`;
-          this.brief.style.display = 'none';
-          this.loadout = customLoadout(this.nav!, this.hud.screens.gunStage, launch, () => {
-            this.closed();
-            this.paintLevel(at);
-            this.show(m);
-          });
-          this.list.replaceChildren(this.loadout.el);
-        });
-        level.items.push(custom);
-      }
-      if (!hasStarter(contract.id)) {
-        level.items.unshift(menuButton('Deploy with mission gear', () => launch()));
-        level.items.push(this.backButton(level));
-        this.enter(level);
-        this.show(m);
-        return;
-      }
-      const guns = startersFor(contract.id);
-      let gun = selectedStarter(contract.id);
-      const deploy = () => {
-        saveStarter(gun, contract.id);
-        launch(gun);
-      };
-      const freeMods = Boolean(contract.mission && missionModsUnlocked(contract.id));
-      const wins = freeMods ? missionWins(contract.id) : 0;
-      const canMod = (g: StarterGun) => Boolean(contract.mission && starterModsAvailable(contract.id, g, freeMods));
-      const anyMod = guns.some(canMod);
-      if (anyMod) {
-        level.header = div(
-          'starter-unlock-note',
-          freeMods
-            ? `Mission cleared ${wins}× · pick a gun to configure free mods`
-            : 'Desert Raid default: Flail LMG · click Flail or Configure Flail mods to customize it for free',
-        );
-        let cards: NavItem[] = [];
-        const openMods = (picked: StarterGun) => {
-          gun = picked;
-          saveStarter(gun, contract.id);
-          const cfg = starterModConfig(gun, wins, () => {
-            const idx = guns.indexOf(gun);
-            if (idx >= 0) updateStarterCard(cards[idx]!.el, gun, canMod(gun));
-          });
-          const modLevel = this.makeLevel(`${path} / ${WEAPONS[gun].name} mods`, level, []);
-          modLevel.header = cfg.header;
-          modLevel.items.push(...cfg.items, menuButton('Deploy', deploy), this.backButton(modLevel));
-          this.enter(modLevel);
-          this.paint(m);
-        };
-        const selectCard = (picked: StarterGun) => {
-          gun = picked;
-          saveStarter(gun, contract.id);
-          if (canMod(picked)) openMods(picked);
-        };
-        cards = starterCards(gun, selectCard, { guns, modsUnlocked: canMod });
-        const modBtn = freeMods
-          ? menuButton('Configure mods', () => openMods(gun))
-          : menuButton('Configure Flail mods', () => {
-              const target = canMod(gun) ? gun : guns.find(canMod)!;
-              const idx = guns.indexOf(target);
-              if (idx >= 0) {
-                cards.forEach((c, i) => {
-                  c.el.classList.toggle('selected', i === idx);
-                  c.el.setAttribute('aria-pressed', String(i === idx));
-                });
-              }
-              openMods(target);
+        const unlocked = customLoadoutUnlocked(contract.id);
+        level.header = missionGear(contract, unlocked);
+        level.items.push(menuButton(unlocked ? 'Start with mission gear' : 'Start mission', () => launch()));
+        if (unlocked) {
+          const custom = menuButton('Custom loadout', () => {
+            this.crumb.textContent = `${contract.name} / Custom loadout`;
+            this.brief.style.display = 'none';
+            this.loadout = customLoadout(this.nav!, this.hud.screens.gunStage, launch, () => {
+              this.closed();
+              this.paintLevel(level.items.indexOf(custom));
+              this.show(m);
             });
-        level.items.unshift(...cards, modBtn);
+            this.list.replaceChildren(this.loadout.el);
+          });
+          level.items.push(custom);
+        }
       } else {
-        const cards = starterCards(gun, picked => { gun = picked; saveStarter(gun, contract.id); }, { guns });
-        level.items.unshift(...cards);
+        let gun = selectedStarter(contract.id);
+        const cards = starterCards(gun, picked => { gun = picked; saveStarter(gun, contract.id); });
+        level.items.push(...cards, menuButton('Deploy', () => {
+          saveStarter(gun, contract.id);
+          launch(gun);
+        }));
       }
-      level.items.push(menuButton('Deploy', deploy), this.backButton(level));
+      level.items.push(this.backButton(level));
       this.enter(level);
-      this.paint(m);
+      this.show(m);
     }
     else if (here(m)) this.hud.startRun();
     else location.search = contractSearch(contract.id, location.search, map);

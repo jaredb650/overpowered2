@@ -4,7 +4,8 @@ import { Nav } from './nav';
 import { FakeElement } from './__tests__/fakeDom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeLoadout } from '../../contracts/customLoadout';
-import { WEAPON_ORDER } from '../../weapons/data';
+import { WEAPON_ORDER, WEAPONS } from '../../weapons/data';
+import { inPlay } from '../../weapons/families';
 import { CONTRACTS } from '../../contracts/data';
 import { MainMenu, CAMPAIGN, SANDBOX, SURVIVAL_MAPS, TRAINING, briefButtonsFor, modeName, modesOn } from './mainmenu';
 
@@ -107,19 +108,59 @@ describe('main menu navigation', () => {
     expect(focused()).toBe('Rooftop');
   });
 
-  it('offers custom gear on every campaign mission without replacing normal deployment', () => {
-    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_campaign_beaten' ? '1' : null });
+  it('shows the mission weapons and a single start action before a first clear', () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_starter' ? 'harrow' : null });
     vi.stubGlobal('location', { search: '?starter=custom:rocket' });
-    const { click, list, key, focused } = open();
+    const { click, root, list, key, focused } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    expect(list()).toEqual(['Start mission', 'Back']);
+    expect(focused()).toBe('Start mission');
+    expect(root.has('.starter-card')).toBe(false);
+    expect(root.one('.mg-tip').textContent).toContain('Complete this mission');
+    key('Enter');
+    const params = new URLSearchParams(location.search);
+    expect(params.get('contract')).toBe('campaign');
+    expect(params.has('starter')).toBe(false);
+    expect(params.get('deploy')).toBe('1');
+    key('Escape');
+    expect(focused()).toBe('1 The Outpost');
+  });
+
+  it('offers custom gear only on cleared missions and shows the authored gear on every mission', async () => {
+    const { MISSIONS } = await import('../../campaign/missions');
+    const wins: Record<string, number> = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'op2_campaign_beaten' ? '1' : key === 'op2_mission_wins' ? JSON.stringify(wins) : null,
+    });
+    vi.stubGlobal('location', { search: '?starter=custom:rocket' });
+    const { click, list, key, focused, root } = open();
     click('Singleplayer');
     click('Campaign');
     for (const [i, mission] of CAMPAIGN.entries()) {
-      click(`${i + 1} ${mission.name}`);
-      expect(list()).toContain('Custom loadout');
+      const label = `${i + 1} ${mission.name}`;
+      click(label);
+      const opening = MISSIONS[mission.mission!]!.loadout.weapons.filter(inPlay);
+      expect(root.all('.mg-weapon').map(el => el.textContent)).toEqual(opening.map(id => WEAPONS[id].name));
+      // A legacy Outpost clear already counts. A chapter handoff alone never unlocks a multi-map mission.
+      if (mission.id !== 'campaign') {
+        expect(list()).toEqual(['Start mission', 'Back']);
+        key('Escape');
+        wins[mission.id] = 1;
+        if (mission.id === 'crossfire' || mission.id === 'sump') {
+          click(label);
+          expect(list()).toEqual(['Start mission', 'Back']);
+          key('Escape');
+          wins[mission.id === 'sump' ? 'sump_kettle' : 'crossfire_return'] = 1;
+        }
+        click(label);
+      }
+      expect(list()).toEqual(['Start with mission gear', 'Custom loadout', 'Back']);
       click('Custom loadout');
       key('Escape');
       expect(focused()).toBe('Custom loadout');
-      click(list().find(label => label.startsWith('Deploy'))!);
+      click('Start with mission gear');
       const params = new URLSearchParams(location.search);
       expect(params.get('contract')).toBe(mission.id);
       expect(params.get('starter') ?? '').not.toContain('custom:');
@@ -131,8 +172,52 @@ describe('main menu navigation', () => {
     expect(list()).not.toContain('Custom loadout');
   });
 
-  it('builds, saves and deploys three independently modded weapons with zero wins', () => {
-    const data = new Map<string, string>();
+  it('groups the campaign arsenal by shop category and navigates short rows and headings', () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_mission_wins' ? '{"campaign":1}' : null });
+    const { root, click, key, nav, gunStage } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    click('Custom loadout');
+    const groups = root.all('.cl-group');
+    expect(groups.map(group => group.one('.cl-kind').children[0]!.textContent)).toEqual([
+      'Rifles', 'Shotguns', 'Pistols', 'Precision', 'Explosives', 'Heavy', 'Special', 'Melee',
+    ]);
+    const ids = (group: FakeElement) => group.all('.cl-weapon').map(button => button.dataset.weapon);
+    expect(groups.flatMap(ids).sort()).toEqual(WEAPON_ORDER.filter(inPlay).sort());
+    expect(ids(groups.at(-1)!)).toEqual(['sword', 'greatsword']);
+    const focusedId = () => nav.items[nav.index]!.el.dataset.weapon;
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(focusedId()).toBe('harrow');
+    for (const id of ['flail', 'deuce', 'mattock', 'rivet']) {
+      key('ArrowDown');
+      expect(focusedId()).toBe(id);
+      expect(gunStage.show).toHaveBeenLastCalledWith(id, expect.any(Set));
+    }
+    key('Enter');
+    expect(root.one('.cl-weapon.editing').dataset.weapon).toBe('rivet');
+    click('Remove RIVET');
+    expect(focusedId()).toBe('rivet');
+  });
+
+  it('keeps supported picks from an older kit without leaving invisible slots occupied', () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => ({
+      op2_mission_wins: '{"campaign":1}', op2_campaign_loadout: 'custom:knife:harrow,harrowAcog:shovel',
+    })[key] ?? null });
+    const { root, click } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    click('Custom loadout');
+    expect(root.one('.cl-count').textContent).toBe('1 / 3');
+    expect(root.one('.cl-weapon.focus').dataset.weapon).toBe('harrow');
+    expect(root.one('.cl-slot.editing .cl-name').textContent).toBe('HARROW');
+    expect(root.one('.pc-chip.fit').textContent).toBe('ACOG');
+  });
+
+  it('builds, saves and deploys three independently modded weapons after one win', () => {
+    const data = new Map([['op2_mission_wins', '{"campaign":1}']]);
     vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
     vi.stubGlobal('location', { search: '?unlock=0' });
     const { root, click, list, key } = open();
@@ -142,7 +227,6 @@ describe('main menu navigation', () => {
     click('Custom loadout');
     const weapon = (id: string) => root.all('.cl-weapon').find(el => el.dataset.weapon === id)!.click();
     const mod = (id: string) => root.all('.cl-editor .pc-tile').find(el => el.dataset.mod === id)!;
-    expect(root.all('.cl-weapon')).toHaveLength(WEAPON_ORDER.length);
     expect(list()).not.toContain('Deploy');
     weapon('harrow');
     mod('harrowHolo').click();
@@ -151,11 +235,11 @@ describe('main menu navigation', () => {
     mod('harrowMag').click();
     weapon('awl');
     mod('awlAp').click();
-    weapon('knife');
+    weapon('greatsword');
     expect(root.one('.cl-note').textContent).toContain('no attachments');
     weapon('rocket');
     expect(root.one('.cl-hint').textContent).toContain('full');
-    click('Remove SHIV');
+    click('Remove CLAYMORE');
     weapon('flail');
     mod('flailBox').click();
     key('Escape');
@@ -178,7 +262,8 @@ describe('main menu navigation', () => {
   it('previews a swap on the fitted build without saving, then restores it on pointer exit or removal', () => {
     const setItem = vi.fn();
     vi.stubGlobal('localStorage', {
-      getItem: (key: string) => key === 'op2_campaign_loadout' ? 'custom:harrow,harrowHolo,harrowMag:gimlet,gimletCan' : null,
+      getItem: (key: string) => key === 'op2_campaign_loadout' ? 'custom:harrow,harrowHolo,harrowMag:gimlet,gimletCan'
+        : key === 'op2_mission_wins' ? '{"campaign":1}' : null,
       setItem,
     });
     const { root, gunStage, click, nav, key } = open();
@@ -224,8 +309,8 @@ describe('main menu navigation', () => {
     expect(gunStage.focusSlot).toHaveBeenLastCalledWith(null);
   });
 
-  it('can deploy a single custom weapon by keyboard with storage blocked', () => {
-    vi.stubGlobal('localStorage', { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } });
+  it('can deploy a single custom weapon by keyboard when saving is blocked', () => {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => k === 'op2_mission_wins' ? '{"campaign":1}' : null, setItem() { throw Error('blocked'); } });
     vi.stubGlobal('location', { search: '' });
     const { click, key, focused } = open();
     click('Singleplayer');

@@ -5,7 +5,7 @@
 import type { Ctx } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { ACTIVE } from '../contracts/select';
-import { recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
+import { customLoadoutUnlocked, recordCampaignBeaten, recordMissionWin } from '../contracts/unlocks';
 import { importRetry } from '../core/chunkRetry';
 import { isGuest } from '../core/coop';
 import { setMissionCorpseCap } from '../ui/settings';
@@ -14,6 +14,7 @@ import { GameHost } from './host';
 import { CampaignHud } from './hud';
 import { MissionRunner } from './runner';
 import { START_BEAT } from './select';
+import { resumedMatch } from '../net/session';
 import { missionForDeployment } from './starter';
 import type { Mission, MissionHost } from './types';
 import { validateMission } from './validate';
@@ -146,7 +147,8 @@ export class Campaign implements CampaignSystem {
   result: MissionResult | null = null;
 
   constructor(private readonly ctx: Ctx, source: Mission, makeDirector: DirectorFactory | null) {
-    const mission = missionForDeployment(source);
+    // The lobby handoff is available before Game constructs ctx.coop.
+    const mission = missionForDeployment(source, !!resumedMatch);
     for (const problem of validateMission(mission)) console.warn(`[campaign] ${mission.id}: ${problem}`);
     this.ui = new CampaignHud(ctx);
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
@@ -243,8 +245,14 @@ export class Campaign implements CampaignSystem {
   /** A test that started halfway has beaten nothing. */
   private complete(): void {
     const { mission } = this.runner;
-    if (!START_BEAT) recordMissionWin(ACTIVE.def.id);
-    this.result = { ...this.tally(), unlocked: mission.unlocks === true && !START_BEAT && recordCampaignBeaten() };
+    const id = ACTIVE.def.id;
+    const eligible = !START_BEAT && !ACTIVE.def.training && !customLoadoutUnlocked(id);
+    if (!START_BEAT) recordMissionWin(id);
+    this.result = {
+      ...this.tally(),
+      unlocked: mission.unlocks === true && !START_BEAT && recordCampaignBeaten(),
+      loadoutUnlocked: eligible && customLoadoutUnlocked(id),
+    };
   }
 
   update(): void {

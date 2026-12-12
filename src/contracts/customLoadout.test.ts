@@ -5,7 +5,7 @@ import { missionWithCustomLoadout } from '../campaign/starter';
 import { FakeHost } from '../campaign/testkit';
 import type { Loadout } from '../campaign/types';
 import { validateMission } from '../campaign/validate';
-import { WEAPON_ORDER } from '../weapons/data';
+import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
 import { MODS, MOD_ORDER } from '../weapons/mods';
 import { decodeLoadout, encodeLoadout, type CustomWeapon } from './customLoadout';
 import { contractSearch } from './select';
@@ -18,9 +18,13 @@ const picks: CustomWeapon[] = [
 ];
 
 describe('custom campaign kits', () => {
-  it('allows every weapon and attachment without checking purchases or wins', () => {
+  it('allows every ranged weapon, both swords and their attachments', () => {
     for (const weapon of WEAPON_ORDER) {
       const stock = [{ weapon, mods: [] }];
+      if (WEAPONS[weapon].mode === 'melee' && weapon !== 'sword' && weapon !== 'greatsword') {
+        expect(decodeLoadout(encodeLoadout(stock))).toEqual([]);
+        continue;
+      }
       expect(decodeLoadout(encodeLoadout(stock))).toEqual(stock);
       for (const id of MOD_ORDER.filter(m => MODS[m].weapon === weapon)) {
         const modded = [{ weapon, mods: [id] }];
@@ -30,6 +34,9 @@ describe('custom campaign kits', () => {
   });
 
   it('filters invalid, duplicate, conflicting and excess choices at the map boundary', () => {
+    expect(decodeLoadout('custom:knife:sword,swordEnergy:shovel:baton:greatsword:crowbar:awl')).toEqual([
+      { weapon: 'sword', mods: ['swordEnergy'] }, { weapon: 'greatsword', mods: [] }, { weapon: 'awl', mods: [] },
+    ]);
     expect(decodeLoadout('custom:constructor:harrow,harrowAcog,harrowHolo,awlAp,nope:harrow:smg:gimlet:rocket')).toEqual([
       { weapon: 'harrow', mods: ['harrowHolo'] }, { weapon: 'smg', mods: [] }, { weapon: 'gimlet', mods: [] },
     ]);

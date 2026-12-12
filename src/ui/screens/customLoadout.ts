@@ -1,16 +1,22 @@
-import { CUSTOM_LIMIT, encodeLoadout, savedLoadout, saveLoadout } from '../../contracts/customLoadout';
+import { CAMPAIGN_ARSENAL, CUSTOM_LIMIT, encodeLoadout, savedLoadout, saveLoadout } from '../../contracts/customLoadout';
 import { MOD_WARES } from '../../contracts/shop/data';
 import { defaultStarterMods, starterGunMods, toggleStarterMod } from '../../contracts/starter';
 import type { ModId, WeaponId } from '../../core/gameplay';
-import { WEAPONS, WEAPON_ORDER } from '../../weapons/data';
+import { WEAPONS } from '../../weapons/data';
 import { MODS, moddedDef } from '../../weapons/mods';
 import type { GunStage } from '../backdrop/gunstage';
 import { div, h, span } from '../dom';
 import { weaponIcon } from '../icons';
 import type { Nav, NavItem } from './nav';
 import { menuButton } from './parts';
-import { describeModEffect, slotRank, slotTitle, weaponKind } from './catalogue';
+import { KIND_ORDER, describeModEffect, slotRank, slotTitle, weaponKind } from './catalogue';
 import { modTile, renderBars, showBuild } from './weaponPreview';
+
+// Match Procurement's headings and keep the in-game cycling order within each group.
+const GROUPS = KIND_ORDER.map(kind => ({
+  kind, ids: CAMPAIGN_ARSENAL.filter(id => weaponKind(id) === kind),
+})).filter(group => group.ids.length);
+const order = GROUPS.flatMap(group => group.ids);
 
 /** The first pick is drawn on deploy. Number keys still follow the game's weapon families. */
 export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: string) => void, back: () => void) {
@@ -72,37 +78,50 @@ export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: strin
       hint.textContent = 'Loadout full. Remove a weapon before adding another.';
       return;
     }
-    render(WEAPON_ORDER.indexOf(weapon));
+    render(order.indexOf(weapon));
   }
 
-  const weapons: NavItem[] = WEAPON_ORDER.map(weapon => {
-    const def = WEAPONS[weapon];
-    const icon = span('cl-icon');
-    icon.innerHTML = weaponIcon(weapon);
-    const el = h('button', 'cl-weapon', icon, div('cl-copy', span('cl-name', def.name), span('cl-key', `KEY ${def.slot}`)));
-    el.type = 'button';
-    el.dataset.weapon = weapon;
-    return { el, activate: () => select(weapon), hover: true };
+  const groups = GROUPS.map(({ kind, ids }) => {
+    const key = WEAPONS[ids[0]!].slot;
+    const shared = ids.every(id => WEAPONS[id].slot === key);
+    const heading = div('cl-kind', span('', kind), shared && span('cl-key', `Key ${key}`));
+    const items: NavItem[] = ids.map(weapon => {
+      const def = WEAPONS[weapon];
+      const icon = span('cl-icon');
+      icon.innerHTML = weaponIcon(weapon);
+      const el = h('button', 'cl-weapon', icon, span('cl-name', def.name), !shared && span('cl-key', `Key ${def.slot}`));
+      el.type = 'button';
+      el.dataset.weapon = weapon;
+      return { el, activate: () => select(weapon), hover: true };
+    });
+    const el = div('cl-group', heading, ...items.map(item => item.el));
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', shared ? `${kind}, key ${key}` : kind);
+    return { el, items };
   });
+  const weapons = groups.flatMap(group => group.items);
 
-  // Move across columns with Left/Right and through rows with Up/Down. Edges lead to the next group.
-  function grid(items: NavItem[], columns: number): void {
+  // Start a new row at each heading. On a short row, land on its last available column.
+  function grid(sections: NavItem[][], columns: number): void {
     const move = (index: number) => {
       nav.focus((index + nav.items.length) % nav.items.length);
       nav.items[nav.index]!.el.scrollIntoView({ block: 'nearest' });
       return true;
     };
-    items.forEach((item, i) => {
+    const rows: NavItem[][] = [];
+    for (const items of sections) {
+      for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
+    }
+    rows.forEach((row, r) => row.forEach((item, col) => {
       item.adjust = dir => move(nav.index + dir);
       item.vertical = dir => {
-        const row = i + dir * columns;
-        if (row < 0) return move(nav.index - i - 1);
-        if (row >= items.length) return move(nav.index - i + items.length);
-        return move(nav.index + dir * columns);
+        const next = rows[r + dir];
+        if (!next) return move(nav.index - col + (dir < 0 ? -1 : row.length));
+        return move(nav.items.indexOf(next[Math.min(col, next.length - 1)]!));
       };
-    });
+    }));
   }
-  grid(weapons, 3);
+  grid(groups.map(group => group.items), 3);
 
   function render(focus: number): void {
     const pick = kit[active];
@@ -111,9 +130,9 @@ export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: strin
       ? 'Select a weapon in your loadout to edit or remove it.'
       : 'Choose up to three weapons. You start with the first one.';
     weapons.forEach(({ el }, i) => {
-      const selected = kit.some(entry => entry.weapon === WEAPON_ORDER[i]);
+      const selected = kit.some(entry => entry.weapon === order[i]);
       el.classList.toggle('selected', selected);
-      el.classList.toggle('editing', pick?.weapon === WEAPON_ORDER[i]);
+      el.classList.toggle('editing', pick?.weapon === order[i]);
       el.setAttribute('aria-pressed', String(selected));
     });
 
@@ -182,10 +201,10 @@ export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: strin
     editor.replaceChildren(...mods.map(item => item.el));
     const browse = (gun: WeaponId) => inspect(gun, defaultStarterMods(gun));
     weapons.forEach((item, i) => {
-      item.focused = pick ? clearPreview : () => browse(WEAPON_ORDER[i]!);
+      item.focused = pick ? clearPreview : () => browse(order[i]!);
     });
     if (pick) preview(null);
-    else browse(WEAPON_ORDER[focus]!);
+    else browse(order[focus]!);
 
     const buttons = [cancel];
     if (pick) {
@@ -193,14 +212,14 @@ export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: strin
         kit.splice(active, 1);
         active = Math.max(0, Math.min(active, kit.length - 1));
         saveLoadout(kit);
-        render(WEAPON_ORDER.indexOf(pick.weapon));
+        render(order.indexOf(pick.weapon));
       });
       buttons.push(remove, go);
     }
     actions.replaceChildren(...buttons.map(item => item.el));
-    grid(tabs, CUSTOM_LIMIT);
-    grid(mods, 4);
-    grid(buttons, buttons.length);
+    grid([tabs], CUSTOM_LIMIT);
+    grid([mods], 4);
+    grid([buttons], buttons.length);
     for (const item of [...tabs, ...buttons]) {
       item.hover = true;
       item.focused = clearPreview;
@@ -211,11 +230,11 @@ export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: strin
   nav.back = back;
   nav.left = nav.right = null;
   stage.active = true;
-  render(0);
+  render(kit[0] ? order.indexOf(kit[0].weapon) : 0);
   const el = div('cl',
     div('cl-arsenal',
-      div('cl-heading', span('cl-title', 'Arsenal'), span('cl-free', 'ALL UNLOCKED · NO BUDGET')),
-      div('cl-grid', ...weapons.map(item => item.el))),
+      div('cl-heading', span('cl-title', 'Arsenal'), span('cl-free', 'FREE WEAPONS & ATTACHMENTS')),
+      div('cl-grid', ...groups.map(group => group.el))),
     div('cl-kit',
       div('cl-heading', span('cl-title', 'Your loadout'), hint, count),
       slots,

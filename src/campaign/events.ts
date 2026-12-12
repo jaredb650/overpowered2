@@ -15,6 +15,8 @@ export interface MissionResult {
   vehicles: number;
   /** This win opened something that was shut. */
   unlocked: boolean;
+  /** First full clear of this mission, including the last chapter for multi-map missions. */
+  loadoutUnlocked?: boolean;
 }
 
 /** On every page. With no mission it does nothing at all, so the swarm pays for one empty call a frame. */

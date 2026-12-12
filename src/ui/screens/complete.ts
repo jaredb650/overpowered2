@@ -77,6 +77,7 @@ export class MissionComplete implements Screen {
   private readonly noticeSubject: Label;
   private readonly bill = div('nt-terms mc-bill');
   private readonly stamp: Shown;
+  private readonly gear = div('mc-gear', 'Custom loadout unlocked. Replay this mission from Campaign to choose your gear.');
   private readonly endless: NavItem;
   private readonly items: NavItem[];
 
@@ -100,6 +101,7 @@ export class MissionComplete implements Screen {
         subject,
         div('go-score', this.odo.el),
         div('go-marks', record, high),
+        this.gear,
         div('mm-list', this.endless.el, ...this.items.map(i => i.el)),
       ),
       div('mc-right',
@@ -155,6 +157,7 @@ export class MissionComplete implements Screen {
       ['Deductions', copy.deductions],
     ]));
     this.stamp.set(unlocked);
+    this.gear.style.display = result?.loadoutUnlocked ? '' : 'none';
     this.endless.el.style.display = unlocked ? '' : 'none';
     nav.set(unlocked ? [this.endless, ...this.items] : this.items);
     nav.back = () => hud.quitToMenu();

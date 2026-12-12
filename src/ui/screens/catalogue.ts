@@ -227,7 +227,7 @@ export function ownedGunsInOrder(weaponOffers: readonly ShopOffer[]): WeaponId[]
 /** Weapon kinds for the Weapons page, derived from `WeaponDef.slot` and `mode`. */
 export type WeaponKind = 'Rifles' | 'Pistols' | 'Shotguns' | 'Precision' | 'Explosives' | 'Heavy' | 'Special' | 'Melee';
 
-const KIND_ORDER: readonly WeaponKind[] = ['Rifles', 'Shotguns', 'Pistols', 'Precision', 'Explosives', 'Heavy', 'Special', 'Melee'];
+export const KIND_ORDER: readonly WeaponKind[] = ['Rifles', 'Shotguns', 'Pistols', 'Precision', 'Explosives', 'Heavy', 'Special', 'Melee'];
 
 export function weaponKind(id: WeaponId): WeaponKind {
   const d = DEFS[id];

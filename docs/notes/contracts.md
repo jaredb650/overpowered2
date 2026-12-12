@@ -522,26 +522,33 @@ Real headless Chrome through `tools/shot.mjs` at `--dpr 2 --w 1440 --h 900`, on 
 
 ### Starter gun
 
-Before deploying into the Crucible, Endless Humans, The Outpost or Foreclosure, the menu opens a starter-gun level: SMG,
+Before deploying into the Crucible or Endless Humans, the menu opens a starter-gun level: SMG,
 Gimlet or Harrow, each with its silhouette, damage, fire rate and magazine size. Deploy keeps all other issued equipment.
 The first choice defaults to the mode's original gun (Harrow for Endless Humans, SMG otherwise); `op2_starter` remembers
 an explicit choice in localStorage, with blocked-storage fallback. `?starter=smg|gimlet|harrow` overrides the saved choice.
 Procurement marks that gun Issued and sells the other two at their usual price and wave. The Gimlet retains its issued
-ACOG and suppressor. Campaign startup adapts both the opening kit and every checkpoint before mission validation, retaining
+ACOG and suppressor. Co-op campaign startup adapts both the opening kit and every checkpoint before mission validation, retaining
 scripted pickups and Foreclosure's guaranteed same-key replacement rule. Each co-op lobby member chooses independently;
 the roster and tab handoff carry their gun. Outpost Defense keeps its own pre-wave selection.
 
 ### Custom campaign loadout
 
-Every singleplayer campaign mission offers **Custom loadout** alongside its usual starting gear. Choose one to three
-distinct weapons in draw order and fit any compatible attachments for free, even on a first playthrough. Weapons on
+On a first playthrough, **Start mission** uses the mission's original weapons and attachments. The briefing shows
+the starting weapons. Survival preferences and old starter links cannot change the singleplayer mission kit.
+
+Completing a mission once unlocks **Custom loadout** for replays of that mission. Crossfire and The Sump count
+their final chapter. **Start with mission gear** still uses the original equipment. In a custom loadout, choose one
+to three distinct weapons in draw order and fit any compatible attachments for free. Weapons on
 the same number key cycle with repeated presses. The first pick starts in hand. Mission grenades, chips and later
 pickups still apply, including on checkpoint restarts.
+
+The arsenal uses Procurement’s weapon categories. The Melee section offers Sword and Claymore. Older saved
+loadouts and deployment links skip other melee picks and keep the remaining selections in order.
 
 Custom loadout shares Procurement’s 3D weapon preview, attachment tiles, fitted labels and stat bars. Hovering
 or focusing a tile previews the change on the current build and marks any attachments it would replace. Click or
 press Enter to fit or remove an attachment. Only those choices change the saved build.
 
 The editor remembers the last kit in `op2_campaign_loadout`. Deploy sends a snapshot in `?starter=custom:gun,mod:gun,mod`
-so the run works with storage blocked. Crossfire and The Sump carry it between chapters. Starting a new mission with
+so the kit travels even if saving the selection fails. The destination checks the clear again. Crossfire and The Sump carry it between chapters. Starting a new mission with
 standard gear clears that snapshot and leaves the saved custom kit available for next time.

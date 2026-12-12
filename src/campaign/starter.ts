@@ -9,10 +9,12 @@ import type { ModId } from '../core/gameplay';
 import { MODS } from '../weapons/mods';
 import type { Loadout, Mission } from './types';
 
-export function missionForDeployment(source: Mission): Mission {
-  if (CUSTOM_STARTER && ACTIVE.def.mission === source.id) {
-    const custom = decodeLoadout(CUSTOM_STARTER);
-    if (custom.length) return missionWithCustomLoadout(source, custom);
+export function missionForDeployment(source: Mission, coop = false): Mission {
+  // A solo mission starts exactly as authored unless the player explicitly deployed a replay kit.
+  // In particular, a Survival or lobby preference must never replace the mission's starting weapons.
+  if (!coop) {
+    if (!CUSTOM_STARTER || ACTIVE.def.mission !== source.id) return source;
+    return missionWithCustomLoadout(source, decodeLoadout(CUSTOM_STARTER));
   }
   const mode = CONTRACTS.find(c => c.mission === source.id)?.id;
   if (!mode || !hasStarter(mode)) return source;

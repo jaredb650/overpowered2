@@ -56,9 +56,44 @@ it('keeps the cheat panel Give all weapons action unrestricted', async () => {
   expect([...range.weapons.owned].sort()).toEqual(WEAPON_ORDER.filter(inPlay).sort());
 });
 
+it.each(['harrow', 'custom:harrow,harrowMag', ''])('keeps authored first-run gear despite saved gear and starter=%s', async starter => {
+  vi.stubGlobal('location', { search: `?contract=campaign&starter=${starter}` });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_starter' ? 'harrow' : null });
+  const { missionForDeployment } = await import('../campaign/starter');
+  const { OUTPOST } = await import('../campaign/missions/outpost');
+  expect((await import('./select')).CUSTOM_STARTER).toBeNull();
+  expect(missionForDeployment(OUTPOST)).toBe(OUTPOST);
+  expect(missionForDeployment(OUTPOST, true).loadout.weapons[0]).toBe('harrow');
+});
+
+it('keeps a clear across a replay reload in the same tab when permanent storage is blocked', async () => {
+  const tab = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } });
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => tab.set(k, v) });
+  const { recordMissionWin } = await import('./unlocks');
+  recordMissionWin('campaign');
+  vi.resetModules();
+  vi.stubGlobal('location', { search: '?contract=campaign&starter=custom:harrow' });
+  expect((await import('./select')).CUSTOM_STARTER).toBe('custom:harrow');
+  expect((await import('./unlocks')).customLoadoutUnlocked('foreclosure')).toBe(false);
+});
+
+it('keeps the default replay separate from saved starter mods', async () => {
+  vi.stubGlobal('location', { search: '?contract=campaign' });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => ({
+    op2_mission_wins: '{"campaign":5}', op2_starter: 'gimlet', op2_starter_mods: '{"gimlet":["gimletDot"]}',
+  })[key] ?? null });
+  const { missionForDeployment } = await import('../campaign/starter');
+  const { OUTPOST } = await import('../campaign/missions/outpost');
+  expect(missionForDeployment(OUTPOST)).toBe(OUTPOST);
+});
+
 it('deploys a custom campaign kit with its exact attachments and cycles shared keys', async () => {
-  vi.stubGlobal('location', { search: '?contract=campaign&starter=custom:harrow,harrowMag,harrowHolo:flail,flailBox:knife' });
+  vi.stubGlobal('localStorage', { getItem: (k: string) => k === 'op2_mission_wins' ? '{"campaign":1}' : null });
+  vi.stubGlobal('location', { search: '?contract=campaign&starter=custom:harrow,harrowMag,harrowHolo:flail,flailBox:knife:greatsword' });
   const { makeRange } = await import('../weapons/testkit');
+  const { familyOfSlot } = await import('../weapons/families');
+  expect(familyOfSlot(5)).toEqual(['sword', 'greatsword']);
   const { missionForDeployment } = await import('../campaign/starter');
   const { OUTPOST } = await import('../campaign/missions/outpost');
   const { GameHost } = await import('../campaign/host');
@@ -66,7 +101,7 @@ it('deploys a custom campaign kit with its exact attachments and cycles shared k
   const mission = missionForDeployment(OUTPOST);
   const host = new GameHost(range.ctx, {} as CampaignHud);
   host.deploy(null, mission.loadout);
-  expect([...range.weapons.owned]).toEqual(['harrow', 'flail', 'knife']);
+  expect([...range.weapons.owned]).toEqual(['harrow', 'flail', 'greatsword']);
   expect(range.weapons.fitted).toEqual(new Set(['harrowMag', 'harrowHolo', 'flailBox']));
   expect(range.weapons.current).toBe('harrow');
   range.tap('weapon1');
@@ -74,5 +109,5 @@ it('deploys a custom campaign kit with its exact attachments and cycles shared k
   expect(range.weapons.current).toBe('flail');
   range.tap('weapon5');
   range.run(0.6);
-  expect(range.weapons.current).toBe('knife');
+  expect(range.weapons.current).toBe('greatsword');
 });

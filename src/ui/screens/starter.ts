@@ -1,12 +1,11 @@
-import { MOD_WARES } from '../../contracts/shop/data';
 import {
   STARTERS, saveStarterMods, selectedStarterMods, starterGunMods, toggleStarterMod,
   type StarterGun,
 } from '../../contracts/starter';
 import { MISSION_MOD_WINS } from '../../contracts/unlocks';
-import type { ModId, WeaponId } from '../../core/gameplay';
+import type { ModId } from '../../core/gameplay';
 import { WEAPONS } from '../../weapons/data';
-import { MODS, moddedDef, modsClash } from '../../weapons/mods';
+import { MODS } from '../../weapons/mods';
 import { div, h, span } from '../dom';
 import { weaponIcon } from '../icons';
 import type { NavItem } from './nav';
@@ -34,20 +33,6 @@ const slotLabel = (mod: ModId): string => {
   return slot ? (SLOT_LABEL[slot] ?? slot.toUpperCase()) : 'OPEN';
 };
 
-function statsLine(gun: WeaponId, mods: readonly ModId[]): string {
-  const def = moddedDef(gun, new Set(mods));
-  if (def.mode === 'melee') return 'MELEE';
-  const parts = [
-    `${Math.round(def.damage)} DMG`,
-    `${Math.round(60 / def.interval)} RPM`,
-    `${def.magSize} RDS`,
-    `${def.reloadTime.toFixed(2)}s RLD`,
-  ];
-  if (def.muzzle === 'suppressed') parts.push('SUPPRESSED');
-  if (def.akimbo) parts.push('AKIMBO');
-  return parts.join(' · ');
-}
-
 function stockStatsLine(gun: StarterGun): string {
   const def = WEAPONS[gun];
   const suffix = gun === 'gimlet'
@@ -60,40 +45,15 @@ function stockStatsLine(gun: StarterGun): string {
   return `${def.damage} DMG · ${Math.round(60 / def.interval)} RPM · ${def.magSize} RDS${suffix}`;
 }
 
-export interface StarterCardOptions {
-  /** Which starter guns to display. Defaults to the standard 3 (`STARTERS`). */
-  guns?: readonly StarterGun[];
-  /** True when free starter mods are unlocked for every listed gun, or a per-gun predicate. */
-  modsUnlocked?: boolean | ((gun: StarterGun) => boolean);
-}
-
-const isModUnlocked = (opts: StarterCardOptions | undefined, gun: StarterGun): boolean =>
-  typeof opts?.modsUnlocked === 'function' ? opts.modsUnlocked(gun) : Boolean(opts?.modsUnlocked);
-
-/** Refreshes a starter card's mod count badge and live stats line after mods change. */
-export function updateStarterCard(el: HTMLElement, gun: StarterGun, modsUnlocked: boolean): void {
-  const saved = modsUnlocked ? selectedStarterMods(gun) : null;
-  const statsEl = el.querySelector<HTMLElement>('.starter-stats');
-  if (statsEl) statsEl.textContent = saved ? statsLine(gun, saved) : stockStatsLine(gun);
-  const badgeEl = el.querySelector<HTMLElement>('.starter-card-mods');
-  if (badgeEl && saved) badgeEl.textContent = saved.length ? `${saved.length} MOD${saved.length === 1 ? '' : 'S'}` : 'STOCK';
-}
-
-/** Shared menu/lobby cards, with the same silhouette and live numbers as the arsenal. */
-export function starterCards(selected: StarterGun | undefined, pick: (gun: StarterGun) => void, opts?: StarterCardOptions): NavItem[] {
-  const guns = opts?.guns ?? STARTERS;
+/** Survival and co-op keep their starter picker. */
+export function starterCards(selected: StarterGun | undefined, pick: (gun: StarterGun) => void): NavItem[] {
+  const guns = STARTERS;
   const cards = guns.map(gun => {
     const def = WEAPONS[gun];
     const icon = span('starter-icon');
     icon.innerHTML = weaponIcon(gun);
-    const saved = isModUnlocked(opts, gun) ? selectedStarterMods(gun) : null;
-    const stats = saved ? statsLine(gun, saved) : stockStatsLine(gun);
-    const nameRow = saved
-      ? div('starter-namerow', span('starter-name', def.name), span('starter-card-mods', saved.length ? `${saved.length} MOD${saved.length === 1 ? '' : 'S'}` : 'STOCK'))
-      : span('starter-name', def.name);
     const el = h('button', 'starter-card', icon, div('starter-copy',
-      nameRow,
-      span('starter-stats', stats),
+      span('starter-name', def.name), span('starter-stats', stockStatsLine(gun)),
     ));
     el.type = 'button';
     el.dataset.starter = gun;
@@ -108,101 +68,6 @@ export function starterCards(selected: StarterGun | undefined, pick: (gun: Start
   });
   paint(selected);
   return cards;
-}
-
-export interface StarterModConfig {
-  /** Non-interactive summary banner placed above the mod grid. */
-  header: HTMLElement;
-  /** Toggle buttons for every mod belonging to the gun, wired for Nav. */
-  items: NavItem[];
-  /** Current fitted mod selection. */
-  selected(): ModId[];
-}
-
-const DEFAULT_NOTE = 'Every attachment for this weapon is free with no point limit. Same-slot items replace one another.';
-
-/** Step 2 on the starter screen once free mods are unlocked (2+ mission clears, or Flail on Desert Raid). */
-export function starterModConfig(gun: StarterGun, wins: number, onChange?: (mods: ModId[]) => void): StarterModConfig {
-  const badge = wins >= MISSION_MOD_WINS ? `CLEARED ${wins}× · FREE MODS · NO LIMIT` : 'DESERT RAID · FREE MODS · NO LIMIT';
-  return weaponModConfig(gun, selectedStarterMods(gun), badge, mods => {
-    saveStarterMods(gun, mods);
-    onChange?.(mods);
-  });
-}
-
-/** Shared attachment editor. Each loadout owns its selection and persistence. */
-export function weaponModConfig(gun: WeaponId, initial: ModId[], badge: string, onChange: (mods: ModId[]) => void): StarterModConfig {
-  const all = starterGunMods(gun);
-  let mods = initial;
-
-  const icon = span('starter-mod-icon');
-  icon.innerHTML = weaponIcon(gun);
-  const countEl = span('starter-mod-count');
-  const statsEl = span('starter-mod-stats');
-  const noteEl = div('starter-mod-note', all.length ? DEFAULT_NOTE : 'This weapon has no attachments.');
-  const badgeEl = span('starter-mod-badge', badge);
-
-  const header = div('starter-mod-head',
-    div('starter-mod-titlebar', icon, div('starter-mod-heading',
-      div('starter-mod-namerow', span('starter-mod-gun', WEAPONS[gun].name), countEl),
-      statsEl,
-    ), badgeEl),
-    noteEl,
-  );
-
-  const rows: { id: ModId; el: HTMLButtonElement; mark: HTMLElement; state: HTMLElement }[] = [];
-
-  const setNote = (id: ModId) => {
-    const lore = MOD_WARES[id]?.lore;
-    const replaced = mods.filter(other => modsClash(id, other)).map(other => MODS[other].name);
-    const change = replaced.length ? `Replaces ${replaced.join(' and ')}. ` : '';
-    noteEl.textContent = change + (lore ? `${MODS[id].name}: ${lore}` : DEFAULT_NOTE);
-  };
-
-  const paint = () => {
-    const fitted = new Set(mods);
-    countEl.textContent = mods.length ? `${mods.length} FITTED` : 'STOCK';
-    statsEl.textContent = statsLine(gun, mods);
-    for (const row of rows) {
-      const on = fitted.has(row.id);
-      const occupant = mods.find(id => modsClash(row.id, id));
-      row.el.classList.toggle('fitted', on);
-      row.el.classList.toggle('conflict', Boolean(occupant));
-      row.el.setAttribute('aria-pressed', String(on));
-      row.mark.textContent = on ? '■' : '□';
-      row.state.textContent = on
-        ? 'FITTED · FREE'
-        : occupant
-          ? `REPLACES ${MODS[occupant].name.toUpperCase()}`
-          : 'FREE';
-    }
-  };
-
-  const items: NavItem[] = all.map(id => {
-    const def = MODS[id];
-    const mark = span('starter-mod-mark', '□');
-    const state = span('starter-mod-state', 'FREE');
-    const el = h('button', 'starter-mod-btn',
-      div('starter-mod-top', mark, span('starter-mod-name', def.name), span('starter-mod-slot', slotLabel(id))),
-      state,
-    );
-    el.type = 'button';
-    el.dataset.mod = id;
-    el.dataset.slot = def.slot ?? '';
-    el.setAttribute('aria-label', `${def.name} (${slotLabel(id)})`);
-    rows.push({ id, el, mark, state });
-    el.addEventListener('pointermove', () => setNote(id));
-    const activate = () => {
-      mods = toggleStarterMod(mods, gun, id);
-      paint();
-      setNote(id);
-      onChange(mods);
-    };
-    return { el, activate, focused: () => setNote(id) };
-  });
-
-  paint();
-  return { header, items, selected: () => [...mods] };
 }
 
 /** Compact mod toggle strip for the co-op lobby when the picked mission has free mods unlocked on this browser. */
