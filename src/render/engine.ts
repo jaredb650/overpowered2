@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export const DEFAULT_AMBIENT_FLOOR = [0.05, 0.065, 0.09] as const;
+
 /**
  * Uniform objects shared by reference between every patched material and post pass. Writing `.value`
  * once updates all of them, which is what makes the light volume and shadows O(1) to hook up.
@@ -27,7 +29,7 @@ export function createEngineUniforms() {
     opMoonDir: { value: new THREE.Vector3(0, 1, 0) },
     opMoonColor: { value: new THREE.Color(0, 0, 0) },
     /** Least irradiance anywhere, so an unlit tunnel stays readable instead of going black. */
-    opAmbientFloor: { value: new THREE.Vector3(0.05, 0.065, 0.09) },
+    opAmbientFloor: { value: new THREE.Vector3(...DEFAULT_AMBIENT_FLOOR) },
     opTime: { value: 0 },
     /** Finished fog, for patched transparent surfaces. rgb in-scatter, a transmittance. */
     opFogTex: { value: null as THREE.Texture | null },

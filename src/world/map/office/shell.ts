@@ -176,7 +176,11 @@ function fireEscape(b: Builder): void {
   b.k.stairs(E.f2[0], z, LV.f2, E.f2[1], z, LV.roof, w, 'steel', false);
   for (const [[x0, x1], y] of [[E.land1, LV.f2], [E.land2, LV.roof]] as const) {
     b.k.catwalk(x0, z, x1, z, y, w, 'none');
-    b.rail([x0, y, E.z0 + 0.05, x1, y, E.z0 + 0.05]);
+    // Enter the first landing from the parcel dock without passing through a railing.
+    if (y === LV.f2) {
+      b.rail([x0, y, E.z0 + 0.05, 11.7, y, E.z0 + 0.05]);
+      b.rail([14.9, y, E.z0 + 0.05, x1, y, E.z0 + 0.05]);
+    } else b.rail([x0, y, E.z0 + 0.05, x1, y, E.z0 + 0.05]);
     b.plan.decks.push({ x0, z0: E.z0, x1, z1: E.z1 });
   }
   b.rail([E.f1[0], LV.g, E.z0 + 0.05, E.f1[1], LV.f2, E.z0 + 0.05]);

@@ -311,6 +311,8 @@ export interface VoxelGridDescriptor {
 }
 
 export interface LightVolumeBakeInput {
+  /** Minimum indirect diffuse light (linear RGB), including on characters in deep shade. */
+  ambientFloor?: readonly [number, number, number];
   bounds: THREE.Box3;
   lights: BakedLight[];
   /** Solid-space test used for occlusion, in world coordinates. */

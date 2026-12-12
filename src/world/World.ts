@@ -6,6 +6,7 @@ import type {
 import { Kit } from './kit/kit';
 import type { Mat } from './kit/geo';
 import { buildSignMaterial, resetSignAtlas } from './kit/signs';
+import { buildFoliageMaterial } from './kit/foliage';
 import { buildNeonMaterial, resetNeonAtlas } from './kit/neonSign';
 import { buildPlywoodMaterial, buildStencilMaterial, resetStencilAtlas } from './kit/stencil';
 import { type MapDef, selectMap } from './map/maps';
@@ -64,6 +65,7 @@ export class World implements WorldSystem {
     let m = this.materials.get(name);
     if (m) return m;
     if (name === 'signs') m = buildSignMaterial(this.ctx);
+    else if (name === 'foliage') m = buildFoliageMaterial(this.ctx);
     else if (name === 'neon') m = buildNeonMaterial(this.ctx);
     else if (name === 'stencil') m = buildStencilMaterial(this.ctx);
     else if (name === 'plywood') m = buildPlywoodMaterial(this.ctx);
@@ -169,6 +171,7 @@ export class World implements WorldSystem {
       isSolid: (x, y, z) => kit.vox.isSolid(x, y, z),
       voxelGrid: kit.vox.grid(),
       voxelSize: def.lightCell,
+      ambientFloor: def.ambientFloor,
     });
 
     const navBounds = def.navBounds ?? this.bounds;

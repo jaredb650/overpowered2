@@ -50,6 +50,7 @@ export const CURB = 0.6;
 export const CANOPY = { ...rect(-1, 18, 11, 23), top: 3.9 } as const;
 /** Street kerb line: plaza north of it, road south. */
 export const STREET_Z = 46;
+export const CROSSINGS = [-31, 5, 57] as const;
 
 // -------------------------------------------------------------------------------------------------
 // Rooms
@@ -216,7 +217,8 @@ export const OUTER: readonly WallLine[] = [
 export const ENTRANCES: readonly (readonly [number, number, number])[] = [
   [-64, 0, 53], [70, 0, 53], [-52, 0, 30], [62, 0, 34],
   [-62, 0, -6], [-60, 0, 12], [-62, 0, -31], [-12, 0, -33], [34, 0, -33], [68, 0, -31],
-  [68, 0, 4], [36, 0, 14],
+  // Outside the ramp footprint, with room on both sides for a squad to enter the garage.
+  [71.5, 0, 4], [36, 0, 14],
 ];
 export const FLYERS: readonly (readonly [number, number, number])[] = [
   [0, 20, 40], [-40, 20, 32], [52, 20, 36], [-30, 22, -30], [30, 22, -30], [-52, 18, 0], [56, 20, 0],

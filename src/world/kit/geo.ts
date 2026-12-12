@@ -11,13 +11,13 @@ import { finalizeSignUVs, signRect } from './signs';
 import { finalizeNeonUVs } from './neonSign';
 import { finalizeStencilUVs } from './stencil';
 
-export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood' | 'neon';
+export type Mat = WorldMaterialName | 'signs' | 'stencil' | 'plywood' | 'neon' | 'foliage';
 
 export const MATERIALS: readonly Mat[] = [
   'concrete', 'concreteDark', 'asphalt', 'steel', 'steelDark', 'rust', 'grate', 'hazard', 'panel', 'tile',
   'dirt', 'glass', 'rubber', 'paintRed', 'paintYellow', 'paintWhite',
   'emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'stencil', 'plywood', 'neon',
-  'plaster', 'carpet', 'emissiveDim', 'screen',
+  'plaster', 'carpet', 'emissiveDim', 'screen', 'foliage',
 ];
 
 /** Chunks across the map per material. */

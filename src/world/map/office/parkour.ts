@@ -9,6 +9,7 @@ import { signId } from '../../kit/signs';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { Builder } from './build';
+import { outdoorClimbs } from './approaches';
 import { B, LV, PARAPET, PARK, T_OUT, TOWER } from './plan';
 
 /**
@@ -114,6 +115,7 @@ function sign(b: Builder): void {
 
 export function authorParkour(k: Kit, spec: MapSpec): void {
   const b = new Builder(k, spec);
+  outdoorClimbs(b);
   scaffold(b);
   gondola(b, GONDOLA, PARAPET + 0.6);
   gondola(b, PERCH, PERCH.y + 6);

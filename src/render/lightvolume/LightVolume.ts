@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LightVolumeBakeInput } from '../../core/contracts';
-import type { EngineUniforms } from '../engine';
+import { DEFAULT_AMBIENT_FLOOR, type EngineUniforms } from '../engine';
 import { partitionSkyDirs, resampleVoxelGrid, type BakeJob, type BakeResult } from './bakeCore';
 import type { BakeWorkerIn, BakeWorkerOut } from './bake.worker';
 
@@ -250,6 +250,7 @@ export class LightVolume {
       : await runSingleWorkerBake(job);
     const t2 = performance.now();
 
+    this.engine.opAmbientFloor.value.set(...(input.ambientFloor ?? DEFAULT_AMBIENT_FLOOR));
     this.assign(result.textures, nx, ny, nz);
     this.engine.opVolOrigin.value.copy(bounds.min);
     this.engine.opVolInvSize.value.set(1 / size.x, 1 / size.y, 1 / size.z);

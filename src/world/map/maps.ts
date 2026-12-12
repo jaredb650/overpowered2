@@ -24,6 +24,7 @@ export interface MapDef {
   lightBounds: THREE.Box3;
   /** Light volume cell in meters. Undefined takes the renderer's default. */
   lightCell?: number;
+  ambientFloor?: readonly [number, number, number];
   /** Half width of the square the minimap charts. */
   minimapExtent: number;
   /** Any spot every walkable node must be able to reach. */
@@ -177,7 +178,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       importRetry(() => import('./office')),
       importRetry(() => import('./office/plan')),
     ]);
-    const OF = OFFICE_BOUNDS;
+    const OF = OFFICE_BOUNDS, day = isOfficeDay();
     return {
       id: 'office',
       bounds: box(OF.x0, -4, OF.z0, OF.x1, 40, OF.z1),
@@ -185,6 +186,9 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       lightBounds: box(OF.x0, -2, OF.z0, OF.x1, 30, OF.z1),
       lightCell: 1,
       minimapExtent: Math.max(-OF.x0, OF.x1, -OF.z0, OF.z1),
+      // Open-sided parking decks receive bounce from the pavement even under the solid ramps.
+      atmosphere: day ? 'day' : 'night',
+      ambientFloor: day ? [0.52, 0.56, 0.62] : [0.275, 0.315, 0.38],
       navHub: OFFICE_HUB,
       // The ground, the first floor and both roofs. Desks, planters, cover, the canopy and the scaffold are no floor.
       nav: { mutual: true, levels: Object.values(OFFICE_LEVEL) },
@@ -723,9 +727,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
 
 /** Loads a single map definition dynamically. */
 export async function loadMap(id: MapId = ACTIVE.map): Promise<MapDef> {
-  const def = await MAP_LOADERS[id]();
-  if (def.id === 'office' && isOfficeDay()) return { ...def, atmosphere: 'day' };
-  return def;
+  return MAP_LOADERS[id]();
 }
 
 /** The map of the page's contract, or whatever `?map=` names. contracts/select.ts has the rules. */

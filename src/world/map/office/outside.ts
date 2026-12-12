@@ -4,8 +4,10 @@ import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
 import { sign } from './props';
 import { car } from './cars';
+import { fitGarage } from './garage';
+import { streetscape } from './streetscape';
 import { Builder } from './build';
-import { B, BRIDGE, CANOPY, FOUNTAIN, LV, PARK, rect, type Rect, type Rgb, SITE, STREET_Z, T_OUT } from './plan';
+import { B, BRIDGE, CANOPY, CROSSINGS, FOUNTAIN, LV, PARK, rect, type Rect, type Rgb, SITE, STREET_Z, T_OUT } from './plan';
 
 const PLAZA: Rgb = [0.62, 0.64, 0.68];
 const PLAZA_DAY: Rgb = [0.76, 0.78, 0.81];
@@ -53,42 +55,49 @@ function boundary(b: Builder): void {
     // Rows of windows: some lit at night, cool reflective panes in daytime.
     const along = face === 'n' || face === 's';
     const len = along ? x1 - x0 : z1 - z0;
-    const fz = face === 's' ? z0 - 0.02 : face === 'n' ? z1 + 0.02 : 0;
-    const fx = face === 'e' ? x0 - 0.02 : face === 'w' ? x1 + 0.02 : 0;
+    // Work in facade coordinates. Glazing, reveals and cornices project into the street along local +Z.
+    const yaw = { n: 0, s: Math.PI, e: -Math.PI / 2, w: Math.PI / 2 }[face];
+    k.push(along ? (x0 + x1) / 2 : face === 'e' ? x0 : x1, 0,
+      along ? face === 's' ? z0 : z1 : (z0 + z1) / 2, yaw);
+    const edge = len / 2, ledge = b.day ? 0.79 : 0.58;
+    g.use('concreteDark').tint(ledge).box(0, h - 0.13, 0.08, edge, 0.16, 0.32);
+    g.use('steelDark').tint(0.75).box(0, 5.99, 0.12, edge, 0.1, 0.23);
+    for (let u = -edge + 0.5; u < edge; u += 12) {
+      g.use('plaster').tint(ledge).box(u, (h + 6) / 2, 0.05, 0.22, (h - 6) / 2, 0.19);
+      g.use('steelDark').tint(0.6).box(u, h + 0.12, -1.66, 0.31, 0.18, 1.96);
+    }
     for (let y = 4.2; y < h - 1; y += 3.4) {
+      g.use('concreteDark').tint(ledge).box(0, y - 0.91, 0.052, edge, 0.084, 0.105, FACE.py | FACE.pz | FACE.ny);
       for (let u = 2; u < len - 1; u += 3) {
         const lit = k.rng();
+        // The street and service fronts occupy the bottom storey.
+        if (face === 's' && y < 6) continue;
+        const x = u - edge;
+        g.use('steelDark').tint(0.37).box(x, y, 0.014, 1.124, 0.85, 0.026, FACE.pz);
         if (b.day) {
           if (lit > 0.72) g.use('paintWhite').tint(0.60, 0.70, 0.80);
           else g.use('steelDark').tint(0.34, 0.44, 0.56);
         } else {
           g.use(lit > 0.68 ? 'emissiveDim' : 'steelDark').tint(0.5);
         }
-        if (along) g.box(x0 + u, y, fz, 1, 0.8, 0.01, face === 's' ? FACE.nz : FACE.pz);
-        else g.box(fx, y, z0 + u, 0.01, 0.8, 1, face === 'e' ? FACE.nx : FACE.px);
+        g.box(x, y, 0.044, 1.044, 0.758, 0.006, FACE.pz);
+        g.use('steelDark').tint(0.72).box(x - 0.27, y, 0.071, 0.036, 0.8, 0.025, FACE.pz | FACE.px | FACE.nx);
+        g.box(x, y + 0.38, 0.073, 1.05, 0.037, 0.026, FACE.pz | FACE.ny);
       }
     }
+    k.pop();
     g.tint(1);
   };
   block(SITE.x0 - 4, SITE.z1, SITE.x1 + 4, SITE.z1 + 4, 16, [0.5, 0.48, 0.46], 's');
   block(SITE.x0 - 4, SITE.z0 - 4, SITE.x1 + 4, SITE.z0, 24, [0.46, 0.48, 0.5], 'n');
   block(SITE.x0 - 4, SITE.z0, SITE.x0, SITE.z1, 20, [0.5, 0.5, 0.5], 'w');
   block(SITE.x1, SITE.z0, SITE.x1 + 4, SITE.z1, 18, [0.48, 0.48, 0.52], 'e');
-  // The Archive's name over the alley, and the shops' fronts on the street.
-  if (b.day) g.use('paintWhite').tint(0.24, 0.58, 0.74).box(0, 14, SITE.z0 + 0.04, 18, 0.1, 0.02, FACE.pz);
-  else g.use('emissiveCyan').box(0, 14, SITE.z0 + 0.04, 18, 0.1, 0.02, FACE.pz);
+  // One lit shop in each pair. Keep both time settings on the same random sequence.
   for (let x = SITE.x0 + 8; x < SITE.x1 - 6; x += 14) {
-    g.use('steelDark').tint(b.day ? 0.36 : 0.5).box(x, 2, SITE.z1 - 0.05, 5, 2, 0.05, FACE.nz);
-    const magenta = k.rng() > 0.5;
-    if (b.day) {
-      g.use('paintWhite').tint(magenta ? 0.62 : 0.76, magenta ? 0.28 : 0.46, magenta ? 0.48 : 0.24).box(x, 4.5, SITE.z1 - 0.08, 4.5, 0.35, 0.03, FACE.nz);
-      k.rng(); // keep RNG sequence identical to night
-    } else {
-      g.use(magenta ? 'emissiveMagenta' : 'emissiveOrange').tint(1).box(x, 4.5, SITE.z1 - 0.08, 4.5, 0.35, 0.03, FACE.nz);
-      k.light(x, 3.5, SITE.z1 - 2.5, k.rng() > 0.5 ? 0xff5ad8 : 0xff9a4a, 18, 10);
-    }
+    const glow = k.rng() > 0.5 ? 0xff5ad8 : 0xff9a4a;
+    const power = k.rand(26, 32);
+    if (!b.day && (x - SITE.x0 - 8) % 28 === 0) k.light(x, 3.5, SITE.z1 - 2.5, glow, power, 17);
   }
-  g.tint(1);
   // Over the facades, up to the sky: rocket jumps stay on the map.
   const top = 40, t = 2;
   k.containment((SITE.x0 + SITE.x1) / 2, top / 2, SITE.z1 + t, (SITE.x1 - SITE.x0) / 2 + 6, top / 2, t);
@@ -108,7 +117,7 @@ function skyline(b: Builder): void {
     [-150, -120, 30, 26, 120], [-60, -160, 34, 30, 160], [40, -150, 26, 26, 140], [140, -110, 30, 30, 110], [180, 10, 24, 30, 90],
     [150, 120, 30, 26, 130], [40, 170, 34, 30, 100], [-70, 150, 28, 28, 150], [-170, 60, 26, 30, 95], [-180, -40, 30, 24, 120],
   ];
-  for (const [x, z, w, d, h] of spots) {
+  for (const [i, [x, z, w, d, h]] of spots.entries()) {
     if (b.day) g.use('paintWhite').tint(0.56, 0.61, 0.69).box(x, h / 2, z, w / 2, h / 2, d / 2, FACE.sides | FACE.py);
     else g.use('paintWhite').tint(0.05, 0.06, 0.08).box(x, h / 2, z, w / 2, h / 2, d / 2, FACE.sides | FACE.py);
     for (let y = 8; y < h - 4; y += 6) {
@@ -118,8 +127,16 @@ function skyline(b: Builder): void {
       else g.use(alt ? 'emissiveDim' : 'screen').tint(1);
       g.box(x, y, z, w / 2 + 0.05, b.day ? 0.45 : 0.12, d / 2 + 0.05, FACE.sides);
     }
+    // Stepped mechanical floors, vertical ribs and a parapet break up the skyline from the roofs.
+    const top = 2 + i % 4 * 1.5;
+    g.use('paintWhite').tint(b.day ? 0.48 : 0.08).box(x, h + top / 2, z, w * 0.32, top / 2, d * 0.32, FACE.sides | FACE.py);
+    g.box(x, h - 0.73, z, w / 2 + 0.49, 0.73, d / 2 + 0.49);
+    for (const s of [-1, 1]) {
+      g.box(x + s * w * 0.38, h / 2, z, 0.49, h / 2, d / 2 + 0.27, FACE.nz | FACE.pz);
+      g.box(x, h / 2, z + s * d * 0.38, w / 2 + 0.27, h / 2, 0.49, FACE.nx | FACE.px);
+    }
     if (k.rng() > 0.4) {
-      g.use(b.day ? 'steelDark' : 'emissiveRed').tint(b.day ? 0.45 : 1).box(x, h + 1, z, 0.4, 1, 0.4, FACE.all);
+      g.use(b.day ? 'steelDark' : 'emissiveRed').tint(b.day ? 0.45 : 1).box(x, h + top + 1, z, 0.4, 1, 0.4, FACE.all);
     }
   }
   g.tint(1);
@@ -205,7 +222,7 @@ function plaza(b: Builder): void {
   g.tint(1);
   k.light(F.x, 1.35, F.z, 0x67eaff, b.day ? 18 : 36, 11);
   // Benches (no collider: a seat must not stop a sprint) and bollards along the kerb.
-  for (const [x, z, yaw] of [[-12, 30, 0], [22, 30, 0], [-28, 40, 0], [38, 40, 0], [-1, 26, 0]] as const) {
+  for (const [x, z, yaw] of [[-12, 30, 0], [22, 30, 0], [38, 40, 0], [-1, 26, 0]] as const) {
     k.push(x, 0, z, yaw);
     g.use('steelDark').bevel(-0.8, 0.22, 0, 0.06, 0.22, 0.25, 0.02);
     g.bevel(0.8, 0.22, 0, 0.06, 0.22, 0.25, 0.02);
@@ -214,10 +231,12 @@ function plaza(b: Builder): void {
     k.pop();
   }
   g.use('steelDark').tint(0.5);
-  for (let x = SITE.x0 + 3; x < SITE.x1 - 2; x += 4) g.cyl(x, 0, STREET_Z - 0.6, x, 0.9, STREET_Z - 0.6, 0.11, 0.11, 8);
+  for (let x = SITE.x0 + 3; x < SITE.x1 - 2; x += 4) {
+    if (!CROSSINGS.some(cx => Math.abs(cx - x) < 2.5)) g.cyl(x, 0, STREET_Z - 0.6, x, 0.9, STREET_Z - 0.6, 0.11, 0.11, 8);
+  }
   g.tint(1);
   // Lamp posts.
-  for (const x of [-60, -40, -20, 18, 36, 56]) {
+  for (const x of [-60, -40, -20, 18, 36, 61]) {
     k.push(x, 0, 44.6, 0);
     g.use('steelDark').cyl(0, 0, 0, 0, 7, 0, 0.13, 0.09, 8);
     g.bevel(0, 7, -0.6, 0.08, 0.06, 0.7, 0.02);
@@ -285,15 +304,40 @@ function alley(b: Builder): void {
   for (const x of [-24, -18, -2, 30, 36]) {
     b.box('panel', [0.6, 0.62, 0.64], x - 1.2, 0, B.z0 - 2.4, x + 1.2, 1.3, B.z0 - 0.9, 0.05);
     g.use('steelDark').tint(0.3).cyl(x, 1.31, B.z0 - 1.65, x, 1.33, B.z0 - 1.65, 0.6, 0.6, 16);
+    for (let i = -5; i <= 5; i++) {
+      const half = Math.sqrt(0.36 - (i * 0.103) ** 2);
+      g.use('steel').tint(0.73).box(x + i * 0.103, 1.342, B.z0 - 1.65, 0.013, 0.013, half);
+    }
+    g.use('steelDark').tint(0.56).box(x, 0.68, B.z0 - 2.402, 1.04, 0.45, 0.014);
+    for (let i = 0; i < 7; i++) g.use('steel').tint(0.76).box(x, 0.33 + 0.116 * i, B.z0 - 2.424, 1.01, 0.023, 0.041);
     g.tint(1);
     b.block(x - 1.2, B.z0 - 2.4, x + 1.2, B.z0 - 0.9);
   }
   // A van across the far end, crates, and lamps on the Archive's wall.
   k.push(-48, 0, -30, 0.3);
-  g.use('paintWhite').tint(0.82, 0.82, 0.84).bevel(0, 1.3, 0, 2.8, 1.1, 1.05, 0.15);
-  g.use('glass').bevel(2.6, 1.7, 0, 0.3, 0.5, 0.95, 0.1);
-  g.use('rubber');
-  for (const [wx, wz] of [[-1.8, 0.95], [1.8, 0.95], [-1.8, -0.95], [1.8, -0.95]] as const) g.cyl(wx, 0.4, wz - 0.14, wx, 0.4, wz + 0.14, 0.4, 0.4, 10);
+  g.use('paintWhite').tint(0.89, 0.86, 0.77).bevel(-0.24, 1.4, 0, 2.55, 1, 1.045, 0.14);
+  g.bevel(2.11, 0.91, 0, 0.68, 0.51, 1.03, 0.117);
+  k.push(2.365, 1.82, 0, 0, 0.31);
+  g.use('steel').tint(0.11, 0.22, 0.28).bevel(0, 0, 0, 0.098, 0.514, 0.951, 0.065);
+  k.pop();
+  for (const s of [-1, 1]) {
+    g.use('rubber').tint(0.58).box(0, 0.47, s * 1.04, 2.57, 0.085, 0.038);
+    g.use('paintWhite').tint(0.036, 0.42, 0.43).box(-0.16, 0.93, s * 1.047, 2.51, 0.14, 0.008);
+    g.use('steel').tint(0.13, 0.24, 0.32).bevel(1.58, 1.81, s * 1.036, 0.572, 0.43, 0.036, 0.028);
+    g.use('steelDark').tint(0.56).box(1.16, 1.268, s * 1.07, 0.123, 0.031, 0.022);
+    g.box(-0.99, 1.99, s * 1.053, 1.48, 0.023, 0.017);
+    g.box(0.85, 1.45, s * 1.053, 0.013, 0.82, 0.017);
+    g.use('rubber').box(2.18, 1.63, s * 1.13, 0.067, 0.11, 0.133);
+    g.box(s * 2.771, 0.58, 0, 0.073, 0.12, 1.033);
+    g.use('emissiveDim').box(2.774, 1.15, s * 0.752, 0.033, 0.115, 0.197);
+    g.use('emissiveRed').box(-2.79, 1.15, s * 0.83, 0.027, 0.23, 0.085);
+    for (const wx of [-1.81, 1.83]) {
+      g.use('rubber').tint(0.54).cyl(wx, 0.422, s * 0.81, wx, 0.422, s * 1.105, 0.422, 0.422, 16);
+      g.use('steel').tint(0.73).cyl(wx, 0.422, s * 1.105, wx, 0.422, s * 1.124, 0.235, 0.243, 12);
+      g.use('steelDark').tint(0.73).cyl(wx, 0.422, s * 1.124, wx, 0.422, s * 1.134, 0.085, 0.085, 8);
+    }
+  }
+  for (let i = 0; i < 5; i++) g.use('rubber').tint(0.7).box(2.792, 0.819 + i * 0.087, 0, 0.018, 0.033, 0.48);
   g.tint(1);
   k.collide(0, 1.25, 0, 2.8, 1.15, 1.05, 'metal');
   k.pop();
@@ -308,7 +352,6 @@ function alley(b: Builder): void {
     g.box(0, -0.05, 0.21, 0.18, 0.1, 0.01, FACE.pz);
     g.tint(1);
     k.pop();
-    if (!b.day) k.light(x, 4.2, SITE.z0 + 2.4, 0xffa060, 30, 14);
   }
 }
 
@@ -355,46 +398,7 @@ function carPark(b: Builder): void {
     b.box('concrete', edgeColTint, x - 0.3, 0, z - 0.3, x + 0.3, LV.f2 - 0.4, z + 0.3, 0.04);
     b.box('concrete', edgeColTint, x - 0.3, LV.f2 + 1.1, z - 0.3, x + 0.3, LV.roof - 0.4, z + 0.3, 0.04);
   }
-  // Bays and lights on the two covered levels; lamp posts on the roof.
-  for (const y of [LV.g, LV.f2]) {
-    for (const x of [44, 52, 60]) for (const z of [-12, -2, 8, 16]) {
-      if (y === LV.f2 && x === 60 && z > -10) continue;
-      k.lampBar(x, y + 3.75, z, 0, 2.2, 'white', 0, 0);
-    }
-    if (b.day) {
-      for (const [x, z] of [[44, -10], [44, 2], [44, 14], [58, -10], [58, 2], [58, 14]] as const) k.light(x, y + 3.2, z, 0xf2f7fb, 58, 17);
-    } else {
-      for (const [x, z] of [[46, -8], [46, 8], [58, -6], [58, 10]] as const) k.light(x, y + 3, z, 0xd8f0d0, 30, 12);
-    }
-  }
-  for (const [x, z] of [[44, -14], [41.2, 12], [66, -14], [66, 16]] as const) {
-    k.push(x, LV.roof, z, 0);
-    g.use('steelDark').cyl(0, 0, 0, 0, 5, 0, 0.1, 0.08, 8);
-    if (b.day) g.use('steel').tint(0.78, 0.82, 0.86);
-    else g.use('emissiveWhite').tint(1);
-    g.box(0, 5.05, 0, 0.3, 0.05, 0.3, FACE.ny | FACE.sides);
-    g.tint(1);
-    k.collide(0, 2.5, 0, 0.12, 2.5, 0.12, 'metal', false);
-    k.pop();
-    if (!b.day) k.light(x, LV.roof + 4.4, z, 0xe6eeff, 34, 14);
-  }
-  const tints: Rgb[] = [[0.2, 0.22, 0.28], [0.7, 0.7, 0.72], [0.5, 0.1, 0.1], [0.1, 0.2, 0.36]];
-  const cars: [number, number, number, number][] = [
-    [43.5, LV.g, -14, Math.PI / 2], [43.5, LV.g, 4, Math.PI / 2], [48.5, LV.g, 14, Math.PI / 2], [56.5, LV.g, -4, Math.PI / 2],
-    [43.5, LV.f2, 2, Math.PI / 2], [43.5, LV.f2, 12, Math.PI / 2], [58, LV.f2, 4, Math.PI / 2], [60, LV.f2, -15, 0],
-    [44, LV.roof, 0, Math.PI / 2], [62, LV.roof, 6, Math.PI / 2], [64, LV.roof, -12, 0.2],
-  ];
-  cars.forEach(([x, y, z, yaw], i) => {
-    car(b, x, y, z, yaw, tints[i % tints.length]!, i % 3 === 1);
-    k.push(x, y, z, yaw);
-    for (const side of [-1, 1]) g.use('paintWhite').tint(0.88).box(0, 0.012, side * 1.35, 2.52, 0.002, 0.044, FACE.py);
-    g.tint(1);
-    k.pop();
-  });
-  if (b.day) g.use('paintWhite').tint(0.24, 0.6, 0.76);
-  else g.use('emissiveCyan').tint(1);
-  g.box(P.x0 - 0.2, 2.2, -2, 0.02, 0.4, 3, FACE.nx);
-  g.tint(1);
+  fitGarage(b);
 }
 
 /** The skybridge: a glass corridor at the first floor from the open office to the car park's deck. */
@@ -428,6 +432,7 @@ export function authorOutside(k: Kit, spec: MapSpec): void {
   boundary(b);
   skyline(b);
   plaza(b);
+  streetscape(b);
   yard(b, spec);
   alley(b);
   carPark(b);

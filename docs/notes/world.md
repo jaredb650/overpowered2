@@ -461,13 +461,16 @@ modes play here (`ContractDef.alsoOn`, `docs/notes/contracts.md`): Play / Surviv
 | `build.ts` | `Builder`: walls cut into strips at every hole on any floor, slabs with holes, finishes, frames, the plan's walls and doors |
 | `shell.ts` | Slabs, walls, glass partitions, stairs, the lift shaft, the roof, the tower, the fire escape, every glass pane |
 | `outside.ts` | Ground, boundary facades and containment, skyline, plaza, yard, alley, car park, skybridge |
+| `garage.ts` | Marked parking bays, level colours, overhead services, ramp lights and rooftop charging canopy |
+| `streetscape.ts`, `../../kit/foliage.ts` | Shopfronts, street trees, plaza seating, pedestrian crossings, loading gates and lights |
+| `approaches.ts` | Ticket booth and service enclosures, pallet stack and freight container, parcel dock |
 | `cars.ts`, `finishes.ts` | Sedan and estate bodies, glazing and wheels, reception finishes, lighting and stair signs |
 | `doors.ts` | Paired swing doors, latch, hinge motion, interaction and collision |
 | `timber.ts`, `doorFx.ts` | Procedural veneer, grain fractures, falling timber, splinters and sawdust |
 | `fountain.ts` | Plaza water, jets, splash sounds, washing, wetness and footprints |
 | `props.ts`, `rooms.ts` | Furniture that stays, ceilings, lights, signs, and where every breakable stands |
 | `parkour.ts` | The scaffold, the two gondolas and the sign over the gap |
-| `office-map.test.ts` | The proof sheet: budget, nav, pods, floors, breakables and the four parkour lines played by the real Player |
+| `office-map.test.ts` | Budget, spawn clearance, lighting, nav, pods, floors, breakables and seven parkour routes with the real Player |
 
 Players start facing reception. The main pair of doors starts open. The west lobby exit and the supply room shortcut give enemies
 another route if wreckage blocks the front.
@@ -485,6 +488,15 @@ old impacts.
 
 **Fountain.** Walking through the basin rinses blood from gloves, equipment and shoes. Water beads on first-person models
 and leaves fading footprints. The player dries over 14 seconds. Each client handles its own wetness.
+
+**Garage lighting.** The east entrance is in the through lane at (71.5, 0, 4), clear of the ramp and lit by wall lights.
+Both ramps have lamps above and below them. The Office sets a minimum for indirect light across the map, including on characters.
+The daytime minimum is higher than the nighttime one. Other maps retain the renderer's default when they bake their lighting.
+
+**Outdoor routes.** Gold edges and chevrons mark usable ledges. From the planter, climb onto the ticket booth and jump
+into the first deck or use the two vent enclosures to reach the roof. In the west yard, the pallet stack leads onto a
+freight container with a running jump to the scaffold. Behind the office, the parcel dock leads through a gap in the
+first fire escape landing's rail.
 
 ## Navigation and materials
 
@@ -541,20 +553,19 @@ node tools/shot.mjs --port 5293 --url "/" --script tools/scripts/office-menu.mjs
 
 | Check | Result |
 |---|---|
-| Static | 192,408 triangles, 579 colliders, 126 baked lights, 26 meshes and 18,112 navigation nodes on three levels |
+| Static | Day uses 250,480 triangles, 132 lights and 27 meshes. Night uses 250,330 triangles, 148 lights and 28 meshes. Both have 658 colliders and 17,667 navigation nodes. |
 | Doors and fountain | All 43 doorways clear with doors open. Tests cover use, kicks, enemy passage, damage, reset, wading, washing and drying. |
 | Nav | Every entrance and every room reaches the lobby and back; the floors join by stair A, the roof stair, the fire escape and the skybridge |
 | Supply pod | 14 spots outside, all under open sky, one within 60 m of every room; it lands in both modes |
 | Breakables | 442 props in 37 meshes. A rack row chains. The gas line goes valve by valve and stops at the server room wall. Up to 24 chairs tumble at a time. Reset restores all. |
-| Parkour | Planter, canopy, gondola, in at the window; yard, T1, T3, the Director's bay, the parapet; a plain jump falls into the lane, the sign's wall run lands on the car park roof; the AC unit to the tower's perch |
+| Parkour | The ticket booth, freight container and parcel dock routes pass, alongside the canopy and gondola, scaffold, sign wall run and tower perch. |
 | Swarm, original lobby, 60 s at 1440x900 at 2x | 24 alive, 23 within 6 m, nothing stuck. 182 draws, 594k triangles median; frames 16.7 ms median, 33 ms p95 |
 | Squads, original lobby, 60 s | 8 men, 7 in cover at once, closest 1.2 m, through the lobby's columns. 176 draws, 415k triangles; 16.7 / 33 ms |
 | Kill House, same runs | Swarm 142 draws, 521k triangles; squads 137 draws, 369k. Frames the same |
 
 ## Known limitations
 
-- **Nobody has played it.** Every number is a bot's. Whether the lines read, whether the server room is too dark, whether the chains are
-  too generous: the owner's hands.
+- **Movement tests use scripted input.** They check reachability. How easy it is to spot a route during a fight still needs player feedback.
 - **Draws run about 40 over the Kill House** (inside the Outpost's 151 to 196). The breakables are 37 meshes; merging kinds into a
   BatchedMesh would take most of that back, untried because the world's material patch has not been checked against it.
 - **The squads hold long.** In Endless Humans a squad that has not seen the player can hold its gate for 40 s before it moves: the AI's,

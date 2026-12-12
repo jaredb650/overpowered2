@@ -61,6 +61,37 @@ describe('The Office', () => {
     expect(r.lights as number).toBeLessThan(150);
   });
 
+  it('keeps shaded characters lit in both settings and gives the daytime map more fill', async () => {
+    const { loadMap } = await import('../maps');
+    const original = location.search;
+    try {
+      location.search = '?map=office&time=night';
+      const night = await loadMap('office');
+      location.search = '?map=office&time=day';
+      const day = await loadMap('office');
+      expect(day.atmosphere).toBe('day');
+      expect(night.atmosphere ?? 'night').toBe('night');
+      for (const i of [0, 1, 2]) {
+        expect(night.ambientFloor?.[i]).toBeGreaterThan(0.25);
+        expect(day.ambientFloor?.[i]).toBeGreaterThan(night.ambientFloor![i]);
+      }
+    } finally {
+      location.search = original;
+    }
+  });
+
+  it('keeps ground entrances clear at the feet, shoulders and overhead', () => {
+    const axes = [V(1, 0, 0), V(-1, 0, 0), V(0, 0, 1), V(0, 0, -1)];
+    for (const { position: p } of world.spawnPoints.filter(p => p.kind === 'ground')) {
+      const start = V(p.x, p.y + 0.1, p.z);
+      const label = p.toArray().join();
+      expect(physics.raycast(start, UP, 2.15, CG.World), label).toBeNull();
+      for (const dir of axes) for (const h of [0.45, 1.6]) {
+        expect(physics.raycast(V(p.x, p.y + h, p.z), dir, 0.7, CG.World), label).toBeNull();
+      }
+    }
+  });
+
   it('puts every entrance and every room on one nav, reachable from the lobby both ways', () => {
     const hub = V(5, 0, 10);
     const lost: string[] = [];
@@ -469,6 +500,44 @@ describe('The Office', () => {
       hold('forward', false);
     }
     const on = (y: number) => Math.abs(body().position.y - y) < 0.25 && body().grounded;
+
+    const landed = (name: string, y: number) => expect(on(y), name + ' ' + body().position.toArray().map(v => v.toFixed(2))).toBe(true);
+
+    it('takes the car park shortcut from the flowerbed to the ticket roof and both parking levels', () => {
+      place(55.2, 0.9, 27.86, 55.2, 20);
+      climbAhead();
+      landed('ticket roof', 3.24);
+      place(55.2, 3.24, 21.8, 55.2, 15);
+      run(55.2, 15, () => true, () => body().position.z < 19.25 && body().grounded);
+      landed('deck', plan.LV.f2);
+      place(56.7, 3.24, 23.4, 61, 23.4);
+      climbAhead();
+      landed('first enclosure', 5.72);
+      place(60, 5.72, 23.4, 64, 23.4);
+      run(64, 23.4, () => true, () => on(7.86));
+      landed('upper enclosure', 7.86);
+      place(62.35, 7.86, 21.8, 62.35, 14);
+      run(62.35, 14, () => true, () => body().position.z < 19.25 && body().grounded);
+      landed('garage roof', plan.LV.roof);
+    });
+
+    it('crosses the service yard from the pallets over the container to the scaffold', () => {
+      place(-43.4, 1.08, 0.55, -37, 0.55);
+      run(-37, 0.55, () => true, () => on(2.58));
+      landed('container', 2.58);
+      place(-39, 2.58, 0.55, -29, 0.55);
+      run(-29, 0.55, () => body().position.x > -36.35, () => body().position.x > -31.6 && body().grounded);
+      landed('scaffold', 2.2);
+    });
+
+    it('jumps from the loading dock through the gap in the fire escape railing', () => {
+      place(13.3, 1.02, -27.2, 13.3, -19);
+      run(13.3, -19, () => true, () => on(3.13));
+      landed('parcel cages', 3.13);
+      place(13.3, 3.13, -24.6, 13.3, -19);
+      run(13.3, -19, () => body().position.z > -23.8, () => body().position.z > -21 && body().grounded);
+      landed('fire escape', plan.LV.f2);
+    });
 
     it('climbs the plaza: planter, canopy, gondola, in at the broken window', () => {
       // Off the planter, up the fin under the canopy's east end.
