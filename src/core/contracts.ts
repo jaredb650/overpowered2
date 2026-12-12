@@ -1358,7 +1358,7 @@ export interface PlayOptions {
   variant?: number;
 }
 
-export type MusicState = 'menu' | 'easy' | 'hard';
+export type MusicState = 'menu' | 'easy' | 'hard' | 'outpost' | 'commander';
 
 export interface LoopOptions {
   /** World position for 3D sound. Omit for a 2D sound. */

@@ -2,12 +2,10 @@
  * Soundtrack. Tracks run 3 to 10 minutes, so they stream through media elements and are never
  * decoded whole. Two elements alternate, which is what makes crossfades possible.
  *
- * Two manifests feed it. `audio/ost/manifest.json` lists the game's own tracks, which are in the repo. `audio/music/manifest.json`
- * lists the owner's placeholder songs, which are on the owner's machine only: the public build empties it, and a clone has the
- * list but not the files. `playlist.ts` merges the two and decides the order.
+ * The campaign playlist comes from a private soundtrack service or the owner's ignored development folder.
  */
 import type { MusicState } from '../core/contracts';
-import { mergeManifests, Playlist, sampleFile, sourceFor, type MusicTrack, type TrackLists } from './playlist';
+import { isCampaignScore, mergeManifests, Playlist, sampleFile, sourceFor, type MusicTrack, type TrackLists } from './playlist';
 
 declare module '../core/contracts' {
   interface GameEvents {
@@ -23,7 +21,7 @@ export const OST_MANIFEST = 'audio/ost/manifest.json';
 export const PLACEHOLDER_MANIFEST = 'audio/music/manifest.json';
 
 /** Seconds of crossfade into each state. Hard arrives fast because it should feel like a threat. */
-const FADE_INTO: Record<MusicState, number> = { menu: 2.4, easy: 1.6, hard: 0.9 };
+const FADE_INTO: Record<MusicState, number> = { menu: 2.4, easy: 1.6, hard: 0.9, outpost: 1.6, commander: 0.9 };
 /** Crossfade between tracks of one state. */
 const TRACK_FADE = 3;
 /** Fade around a pause. */
@@ -56,7 +54,15 @@ export class MusicPlayer {
   private pauseTimer = 0;
   private failures = 0;
 
-  constructor(private readonly ac: AudioContext, output: AudioNode, baseUrl: string, private readonly source: MusicSource = 'all') {
+  private streamBase = '';
+  private refreshAt = 0;
+
+  constructor(
+    private readonly ac: AudioContext, output: AudioNode, private readonly base: string,
+    private readonly source: MusicSource = 'all',
+    private readonly scoreBase = import.meta.env.VITE_MUSIC_BASE_URL?.trim() || (import.meta.env.DEV ? base + 'soundtrack/' : ''),
+  ) {
+    if (!this.scoreBase || this.source === 'local') this.refreshAt = Infinity;
     const deck = (): Deck => {
       const el = new Audio();
       el.preload = 'auto';
@@ -71,7 +77,7 @@ export class MusicPlayer {
     this.decks.forEach((d, i) => {
       // A track that will not load must not end the music, which is what the first game's "#" track did.
       d.el.addEventListener('error', () => this.onError(i));
-      d.el.addEventListener('ended', () => { if (i === this.active) this.advance(0.2); });
+      d.el.addEventListener('ended', () => { if (d.live && !d.el.loop) this.advance(0.2); });
       d.el.addEventListener('playing', () => {
         this.failures = 0;
         if (d.live && d.track && !d.announced && this.playing) {
@@ -80,10 +86,39 @@ export class MusicPlayer {
         }
       });
     });
-    this.base = baseUrl;
   }
 
-  private readonly base: string;
+  /** Load on the first campaign cue. Renew the signed stream prefix without disturbing the shuffle or a live deck. */
+  private async loadScore(): Promise<void> {
+    if (!this.lists || !this.playlists) return;
+    // Hold off other frames and checkpoint changes until this request settles.
+    this.refreshAt = Infinity;
+    const base = this.scoreBase.replace(/\/+$/, '') + '/';
+    try {
+      const response = await fetch(base + 'manifest.json', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('Music service unavailable');
+      const manifest = await response.json();
+      const prefix = manifest.prefix ?? '';
+      if (prefix && !/^stream\/\d+\/[a-f0-9]{64}\/$/.test(prefix)) throw new Error('Invalid stream prefix');
+      this.streamBase = base + prefix;
+      this.refreshAt = prefix ? Date.now() + 45 * 60_000 : Infinity;
+      if (!this.lists.outpost.length && !this.lists.commander.length) {
+        const score = mergeManifests(null, null, manifest);
+        for (const state of ['outpost', 'commander'] as const) {
+          this.lists[state] = score[state].filter(t => /^(?:outpost\/|commander\/)?[a-zA-Z0-9_-]+\.mp3$/.test(t.file));
+          this.playlists[state] = new Playlist(this.lists[state]);
+        }
+        // A menu or another checkpoint may have taken over while the request was in flight.
+        if (this.state && isCampaignScore(this.state)) {
+          this.playing = null;
+          this.begin();
+        }
+      }
+    } catch {
+      // An offline soundtrack must never hold up gameplay.
+      this.refreshAt = Date.now() + 60_000;
+    }
+  }
 
   async load(): Promise<void> {
     // Either file may be missing, and neither may stop the other from playing.
@@ -122,7 +157,10 @@ export class MusicPlayer {
   /** Takes the merged lists. Split from `load` so tests can hand them in. */
   setLists(lists: TrackLists): void {
     this.lists = lists;
-    this.playlists = { menu: new Playlist(lists.menu), easy: new Playlist(lists.easy), hard: new Playlist(lists.hard) };
+    this.playlists = {
+      menu: new Playlist(lists.menu), easy: new Playlist(lists.easy), hard: new Playlist(lists.hard),
+      outpost: new Playlist(lists.outpost), commander: new Playlist(lists.commander),
+    };
     this.begin();
   }
 
@@ -130,7 +168,10 @@ export class MusicPlayer {
   get counts(): Record<MusicState, { total: number; original: number }> | null {
     if (!this.lists) return null;
     const of = (list: MusicTrack[]) => ({ total: list.length, original: list.filter(t => t.original).length });
-    return { menu: of(this.lists.menu), easy: of(this.lists.easy), hard: of(this.lists.hard) };
+    return {
+      menu: of(this.lists.menu), easy: of(this.lists.easy), hard: of(this.lists.hard),
+      outpost: of(this.lists.outpost), commander: of(this.lists.commander),
+    };
   }
 
   /** Gives the state a track once both the manifest and a user gesture exist. */
@@ -138,6 +179,7 @@ export class MusicPlayer {
     if (this.unlocked && this.playlists && this.state && this.state !== this.playing) {
       const state = this.state;
       this.playing = state;
+      if (isCampaignScore(state) && Date.now() >= this.refreshAt) void this.loadScore();
       // Two states that share a list (one borrowing the other's) keep the track that is already playing.
       if (this.playingFrom !== null && this.listFor(state) === this.playingFrom) return;
       this.fadeToNext(state, FADE_INTO[state]);
@@ -163,19 +205,20 @@ export class MusicPlayer {
 
   private listFor(state: MusicState): MusicState | null {
     const p = this.playlists!;
-    return sourceFor(state, { menu: p.menu.length, easy: p.easy.length, hard: p.hard.length });
+    return sourceFor(state, {
+      menu: p.menu.length, easy: p.easy.length, hard: p.hard.length,
+      outpost: p.outpost.length, commander: p.commander.length,
+    });
   }
 
   private fadeToNext(state: MusicState, seconds: number): void {
     // A build with no tracks at all plays nothing rather than failing.
     const from = this.listFor(state);
     const track = from ? this.playlists![from].next() : null;
-    if (!from || !track) return;
     this.playingFrom = from;
     const now = this.ac.currentTime;
     const outgoing = this.decks[this.active];
     const incoming = this.decks[1 - this.active as 0 | 1];
-    this.active = 1 - this.active;
 
     if (outgoing.live) {
       outgoing.live = false;
@@ -183,11 +226,14 @@ export class MusicPlayer {
       outgoing.gain.gain.cancelScheduledValues(now);
       outgoing.gain.gain.setTargetAtTime(0, now, seconds / 3);
     }
+    if (!from || !track) return;
+    this.active = 1 - this.active;
     incoming.fadingOut = 0;
     incoming.live = true;
     incoming.track = track;
     incoming.announced = false;
-    incoming.el.src = `${this.base}${track.file}`;
+    incoming.el.loop = from === 'commander';
+    incoming.el.src = (isCampaignScore(from) ? this.streamBase : this.base) + track.file;
     incoming.gain.gain.cancelScheduledValues(now);
     incoming.gain.gain.setValueAtTime(0, now);
     incoming.gain.gain.setTargetAtTime(1, now, seconds / 3);
@@ -202,12 +248,12 @@ export class MusicPlayer {
     const deck = this.decks[index]!;
     if (!deck.live || !deck.el.getAttribute('src')) return;
     this.failures++;
-    console.warn(`[audio] track failed to load: ${deck.el.src}`);
+    console.warn(`[audio] track failed to load: ${deck.track?.file}`);
     // A file that is not there is taken off the list and not asked for again. (A clone without any of the placeholder songs
     // never gets here: `present` leaves them out at load.) Every track failing means there is nothing to play: stop rather
     // than spin.
     if (deck.track && this.playlists) for (const list of Object.values(this.playlists)) list.drop(deck.track.file);
-    if (this.playing && this.playlists && this.listFor(this.playing) && this.failures <= 64) this.advance(0.3);
+    if (this.playing && this.playlists && this.failures <= 64) this.advance(0.3);
   }
 
   pause(): void {
@@ -240,13 +286,15 @@ export class MusicPlayer {
       d.fadingOut -= realDt;
       if (d.fadingOut <= 0) {
         d.el.pause();
+        d.el.loop = false;
         d.el.removeAttribute('src');
         d.el.load();
       }
     }
     if (!this.paused) {
       const live = this.decks[this.active];
-      if (live.live && live.el.duration > 0 && live.el.duration - live.el.currentTime < TRACK_FADE && !live.el.paused) {
+      if (this.state && isCampaignScore(this.state) && Date.now() >= this.refreshAt) void this.loadScore();
+      if (live.live && !live.el.loop && live.el.duration > 0 && live.el.duration - live.el.currentTime < TRACK_FADE && !live.el.paused) {
         this.advance(TRACK_FADE);
       }
     }

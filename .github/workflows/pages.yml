@@ -27,13 +27,15 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test release assets, version IDs and startup recovery
-        run: npm test -- tools/build server/__tests__/buildId.test.ts src/audio/music.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
+        run: npm test -- tools/build tools/music/worker server/__tests__/buildId.test.ts src/audio/music.test.ts src/audio/campaignMusic.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
       - run: npm run build
         env:
           OP2_DEMO_BUILD: '1'
+          VITE_MUSIC_BASE_URL: ${{ vars.VITE_MUSIC_BASE_URL }}
       - name: Check the published files
         run: |
           test -f dist/index.html
+          test ! -e dist/soundtrack
           for list in music ost; do
             test "$(ls -A "dist/audio/$list")" = manifest.json
             test "$(cat "dist/audio/$list/manifest.json")" = '{"menu":[],"easy":[],"hard":[]}'

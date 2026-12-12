@@ -1108,7 +1108,11 @@ The Office plaza fountain plays `fountain_loop` at the basin and `fountain_step`
 
 ## Music
 
-Three lists: `menu`, `easy` (a run's early waves) and `hard` (from wave 10). Each is built at load from two manifests of the same
+The Outpost uses a separate [private campaign score](../../tools/music/README.md). Each gameplay checkpoint requests
+`outpost` through the War Room intro. The rooftop checkpoint requests `commander`, which loops on the active media element
+until the ending switches back to `menu`. The campaign shuffle never feeds other missions or wave modes.
+
+The regular lists are `menu`, `easy` (a run's early waves) and `hard` (from wave 10). Each is built at load from two manifests of the same
 shape, `{ "menu": [{ "file", "title" }], "easy": [...], "hard": [...] }`:
 
 | Manifest | What it lists | In the repo | On the public site |
@@ -1116,7 +1120,7 @@ shape, `{ "menu": [{ "file", "title" }], "easy": [...], "hard": [...] }`:
 | `public/audio/ost/manifest.json` | The game's own soundtrack, `public/audio/ost/<list>/<slug>.mp3` | Yes, with the files | Empty playlist, no tracks |
 | `public/audio/music/manifest.json` | The owner's placeholder songs, which are commercial releases | The manifest only. `.gitignore` ignores everything else under `public/audio/music` | Empty playlist, no tracks |
 
-**The public site plays no music** until the owner approves the finished soundtrack. The Pages workflow sets
+The public site streams the campaign score when `VITE_MUSIC_BASE_URL` is configured. The Pages workflow sets
 `OP2_DEMO_BUILD=1`. In this mode `tools/build/assets.ts` skips both folders when copying assets and writes empty
 playlists to the output. Local source files stay intact. An ordinary local build keeps both playlists.
 
@@ -1133,11 +1137,9 @@ song of the placeholder manifest (a `HEAD` request, `sampleFile` in `playlist.ts
 page, the placeholders are left out for the session: that is a clone, which has the manifest and none of the songs, and it plays
 the game's own tracks with no failed requests. A single file that will not load on a machine that has the rest is dropped for the
 session after one attempt. A list with nothing in it borrows another (`FALLBACK`: easy from hard then menu, hard from easy then menu, menu from easy then
-hard), and two states that share a list keep the track that is playing. That is why the public site, which has only menu tracks
-until the run tracks are written, plays the menu tracks through a run.
+hard), and two states that share a list keep the track that is playing. A missing Commander track falls back to the Outpost playlist. With no campaign tracks the level stays silent.
 
-**Flags.** `?music=ost` plays only the game's own tracks and never asks for the placeholder manifest, which is how to hear what the
-public site will play. `?music=local` plays only the placeholders.
+**Flags.** `?music=ost` plays only the game's own tracks and never asks for the placeholder manifest. `?music=local` plays only the placeholders.
 
 **Track name.** When a track really starts to sound, audio emits `music:track` `{ state, title, file, original }` (declared in
 `music.ts`). The HUD shows the name top centre for 7 s, over the menu and in a run (`ui/hud/nowplaying.ts`): `OST` for the game's own,

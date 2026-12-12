@@ -65,7 +65,7 @@ const BEATS: readonly Beat[] = [
     // A restart here is a second go at the ride, not a second sitting through the notice.
     checkpoint: { at: 'lz', loadout: KIT.issued },
     start: [
-      { do: 'music', state: 'easy' },
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 1 },
       { do: 'objective', id: 'air', text: 'Sweep the wall and courtyard' },
       pilot('in.wire'),
@@ -133,6 +133,7 @@ const BEATS: readonly Beat[] = [
     title: 'Locked out',
     checkpoint: { at: 'lz', loadout: KIT.issued },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 1, grade: 'conscript' },
       // Straight after "Now we can talk properly", which is still being said as the ride comes down, so that it is over in the pit and
       // "Close the gate." lands as the gate does. It ends about 9 s after the crash. The pilot's sign-off goes after it: behind the
@@ -172,6 +173,7 @@ const BEATS: readonly Beat[] = [
     title: 'Reinforcements',
     checkpoint: { at: 'gateMouth', loadout: KIT.issued },
     start: [
+      { do: 'music', state: 'outpost' },
       // The outside is where the player has the least, so it is the easiest fight on the map. The fear starts indoors.
       { do: 'threat', level: 2, grade: 'conscript' },
       { do: 'objective', id: 'trucks', text: 'Stop the east convoy and its crew' },
@@ -236,11 +238,11 @@ const BEATS: readonly Beat[] = [
     title: 'The quiet road',
     checkpoint: { at: 'apronRally', loadout: KIT.shotgun },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'trucks' },
       { do: 'done', id: 'guardhouse' },
       // A breath is not a breath with a machine gun on it.
       { do: 'sweep', tag: 'soft.tower' },
-      { do: 'music', state: 'easy' },
       { do: 'drop', item: 'armor', at: 'apronAmmoWest' },
       { do: 'drop', item: 'ammo', at: 'apronAmmoEast' },
       { do: 'objective', id: 'regroup', text: 'Resupply before the counterattack', at: 'apronAmmoEast' },
@@ -257,9 +259,9 @@ const BEATS: readonly Beat[] = [
     title: 'The heavy assault',
     checkpoint: { at: 'apronRally', loadout: KIT.shotgun },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'call', name: 'quiet' },
       { do: 'threat', level: 4, grade: 'conscript' },
-      { do: 'music', state: 'hard' },
       { do: 'done', id: 'regroup' },
       { do: 'objective', id: 'wreck', text: 'Evade the tanks · Move southeast', at: 'wreckFoot' },
       commander('heavy.roll'),
@@ -295,6 +297,7 @@ const BEATS: readonly Beat[] = [
     title: 'The wreck',
     checkpoint: { at: 'wreckFoot', loadout: KIT.shotgun },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 4, grade: 'conscript' },
       ...ARMOUR,
       { do: 'squad', tag: 'wreck.guard', men: ['trooper', 'gunner', 'trooper'], at: 'apronEast' },
@@ -314,6 +317,7 @@ const BEATS: readonly Beat[] = [
     title: 'Turning it round',
     checkpoint: { at: 'wreckDeck', loadout: KIT.launcher },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 4, grade: 'conscript' },
       ...ARMOUR,
       { do: 'done', id: 'wreck' },
@@ -365,6 +369,7 @@ const BEATS: readonly Beat[] = [
     title: 'The breach',
     checkpoint: { at: 'gateMouth', loadout: KIT.launcher },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'bulwark' },
       // Already there if the player just made it. A restart from here has to put it back, or the gate has nothing jamming it.
       { do: 'vehicle', tag: 'turn.bulwark', kind: 'tank', at: 'gateHold', state: 'wrecked' },
@@ -402,6 +407,7 @@ const BEATS: readonly Beat[] = [
     title: 'The barracks',
     checkpoint: { at: 'sallyHall', loadout: KIT.raid },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'citadel' },
       { do: 'door', door: 'blastDoor', open: 0, seconds: 0.2 },
       { do: 'sweep' },
@@ -444,7 +450,7 @@ const BEATS: readonly Beat[] = [
     title: 'The bridge that went',
     checkpoint: { at: 'coolantNear', loadout: KIT.raid },
     start: [
-      { do: 'music', state: 'easy' },
+      { do: 'music', state: 'outpost' },
       commander('bar.tired'),
       { do: 'done', id: 'way' },
       { do: 'objective', id: 'across', text: 'Double jump and dash across the gap', at: 'coolantFar' },
@@ -471,6 +477,7 @@ const BEATS: readonly Beat[] = [
     title: 'The cable gallery',
     checkpoint: { at: 'galleryNear', loadout: KIT.raid },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'across' },
       // The far deck is through a wall from here, so the marker shows the way down first.
       { do: 'objective', id: 'gallery', text: 'Take the stairs down to the gallery', at: 'galleryStairs' },
@@ -494,6 +501,7 @@ const BEATS: readonly Beat[] = [
     title: 'The mess hall',
     checkpoint: { at: 'galleryFar', loadout: KIT.raid },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'gallery' },
       { do: 'sweep' },
       commander('gal.what'),
@@ -516,7 +524,6 @@ const BEATS: readonly Beat[] = [
           { do: 'objective', id: 'mess', text: 'Enter through either kitchen door', at: 'messFloor' },
           { do: 'wait', seconds: 2.2 },
           { do: 'say', line: 'mission.cmd.mess.now', wait: true, again: true },
-          { do: 'music', state: 'hard' },
           { do: 'release', tag: 'mess.floor' },
           { do: 'wait', seconds: 1.4 },
           { do: 'release', tag: 'mess.west' },
@@ -533,8 +540,8 @@ const BEATS: readonly Beat[] = [
     title: 'The armoury',
     checkpoint: { at: 'armoury', loadout: KIT.raid },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'done', id: 'mess' },
-      { do: 'music', state: 'easy' },
       { do: 'objective', id: 'arm', text: 'Take the autocannon', at: 'autocannonRack' },
       { do: 'rack', weapon: 'autocannon', at: 'autocannonRack' },
       { do: 'drop', item: 'health', at: 'armouryHealth' },
@@ -556,9 +563,9 @@ const BEATS: readonly Beat[] = [
     title: 'Second Platoon',
     checkpoint: { at: 'armoury', loadout: KIT.full },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'call', name: 'quiet' },
       { do: 'threat', level: 7 },
-      { do: 'music', state: 'hard' },
       commander('plate.walk'),
       { do: 'door', door: 'armourySouth', open: 1 },
       { do: 'door', door: 'sallyEast', open: 1 },
@@ -581,6 +588,7 @@ const BEATS: readonly Beat[] = [
     title: 'The Stack',
     checkpoint: { at: 'stackFloor', loadout: KIT.full },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 8 },
       { do: 'call', name: 'op.stageCommander' },
       { do: 'objective', id: 'climb', text: 'Climb two levels to the War Room', at: 'warRoomDoor' },
@@ -604,8 +612,8 @@ const BEATS: readonly Beat[] = [
     title: 'The Commander',
     checkpoint: { at: 'warRoomDoor', loadout: KIT.full },
     start: [
+      { do: 'music', state: 'outpost' },
       { do: 'threat', level: 9 },
-      { do: 'music', state: 'easy' },
       { do: 'sweep' },
       { do: 'done', id: 'climb' },
       commander('boss.stores'),
@@ -635,8 +643,8 @@ const BEATS: readonly Beat[] = [
     title: 'Last transmission',
     checkpoint: { at: 'roofEntry', loadout: KIT.full },
     start: [
+      { do: 'music', state: 'commander' },
       { do: 'threat', level: 9 },
-      { do: 'music', state: 'hard' },
       { do: 'call', name: 'op.rooftop' },
       { do: 'objective', id: 'boss', text: 'Destroy the Commander’s exosuit' },
       { do: 'drop', item: 'ammo', at: 'roofAmmo' },

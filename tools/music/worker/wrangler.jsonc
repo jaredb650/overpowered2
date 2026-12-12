@@ -1,0 +1,8 @@
+{
+  "name": "op2-music",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "r2_buckets": [{ "binding": "MUSIC", "bucket_name": "op2-music" }],
+  "vars": { "GAME_ORIGINS": "https://overpowered2.com,https://www.overpowered2.com,https://jaredb650.github.io" }
+}

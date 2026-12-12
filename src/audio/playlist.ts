@@ -1,14 +1,8 @@
-/**
- * What plays next. The soundtrack comes from two manifests: the game's own tracks in `public/audio/ost`, which are in
- * the repo and on the public site, and the owner's placeholder songs in `public/audio/music`, which exist only on the
- * owner's machine. Each list is the two merged, and the order takes turns between them so both are heard.
- *
- * No DOM and no audio here, so the rules can be tested in Node.
- */
+/** Shuffle and fallback rules. The campaign score stays separate from the wave and menu playlists. */
 import type { MusicState } from '../core/contracts';
 
 export interface MusicTrack {
-  /** Path under the site's base, e.g. `audio/ost/menu/blue-hour-briefing.mp3`. */
+  /** Relative to the game for regular tracks, or to the soundtrack service for campaign tracks. */
   file: string;
   title: string;
   /** True for the game's own soundtrack, false for a placeholder. */
@@ -17,7 +11,9 @@ export interface MusicTrack {
 
 export type TrackLists = Record<MusicState, MusicTrack[]>;
 
-const STATES: readonly MusicState[] = ['menu', 'easy', 'hard'];
+export const isCampaignScore = (state: MusicState) => state === 'outpost' || state === 'commander';
+
+const REGULAR_STATES = ['menu', 'easy', 'hard'] as const;
 
 /** A file-name title turned into something a person would read: underscores become spaces. */
 export function displayTitle(title: string): string {
@@ -38,14 +34,18 @@ function entries(list: unknown, original: boolean, seen: Set<string>): MusicTrac
 }
 
 /**
- * One list per state from the two manifests. Either may be missing, empty or malformed: the public site ships the
- * placeholder manifest with empty lists, and a fresh clone may have no placeholder files at all.
+ * Only the campaign manifest can add level tracks. Each manifest may be missing, empty or malformed.
  */
-export function mergeManifests(originals: unknown, placeholders: unknown): TrackLists {
-  const out: TrackLists = { menu: [], easy: [], hard: [] };
+export function mergeManifests(originals: unknown, placeholders: unknown, score?: unknown): TrackLists {
+  const campaign = (score ?? {}) as Record<string, unknown>;
+  const out: TrackLists = {
+    menu: [], easy: [], hard: [],
+    outpost: entries(campaign.outpost, true, new Set()),
+    commander: entries(campaign.commander, true, new Set()),
+  };
   const a = (originals ?? {}) as Record<string, unknown>;
   const b = (placeholders ?? {}) as Record<string, unknown>;
-  for (const state of STATES) {
+  for (const state of REGULAR_STATES) {
     const seen = new Set<string>();
     out[state] = [...entries(a[state], true, seen), ...entries(b[state], false, seen)];
   }
@@ -58,7 +58,7 @@ export function mergeManifests(originals: unknown, placeholders: unknown): Track
  */
 export function sampleFile(manifest: unknown): string | null {
   const m = (manifest ?? {}) as Record<string, unknown>;
-  for (const state of STATES) {
+  for (const state of REGULAR_STATES) {
     const found = entries(m[state], false, new Set())[0];
     if (found) return found.file;
   }
@@ -66,18 +66,19 @@ export function sampleFile(manifest: unknown): string | null {
 }
 
 /**
- * Where a state looks for music, in order. A list with nothing in it borrows the next one, so a build that has menu
- * tracks but no run tracks yet plays the menu tracks through a run, which is better than a run in silence.
+ * The Commander can borrow the level playlist if his track fails. Other modes never borrow the campaign score.
  */
 export const FALLBACK: Record<MusicState, readonly MusicState[]> = {
   menu: ['menu', 'easy', 'hard'],
   easy: ['easy', 'hard', 'menu'],
   hard: ['hard', 'easy', 'menu'],
+  outpost: ['outpost'],
+  commander: ['commander', 'outpost'],
 };
 
 /** The list a state really plays from: its own, or the first in its fallback order that has anything. Null if none has. */
-export function sourceFor(state: MusicState, counts: Record<MusicState, number>): MusicState | null {
-  return FALLBACK[state].find(s => counts[s] > 0) ?? null;
+export function sourceFor(state: MusicState, counts: Partial<Record<MusicState, number>>): MusicState | null {
+  return FALLBACK[state].find(s => (counts[s] ?? 0) > 0) ?? null;
 }
 
 /** A shuffle bag: every track once in random order before any comes round again. */

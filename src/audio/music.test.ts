@@ -184,6 +184,10 @@ describe('what ships', () => {
         return false;
       }
     };
+    expect(ignored('soundtrack/manifest.json')).toBe(true);
+    expect(ignored('soundtrack/outpost/anything.mp3')).toBe(true);
+    expect(ignored('soundtrack/commander/anything.mp3')).toBe(true);
+    expect(execFileSync('git', ['ls-files', 'soundtrack'], { cwd: root }).toString()).toBe('');
     expect(ignored('public/audio/music/menu/anything.mp3')).toBe(true);
     expect(ignored('public/audio/music/easy/anything.mp3')).toBe(true);
     expect(ignored('public/audio/music/hard/anything.wav')).toBe(true);

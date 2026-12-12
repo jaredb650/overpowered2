@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "music:prepare": "node tools/music/publish.mjs",
+    "music:publish": "node tools/music/publish.mjs --remote",
+    "music:local": "node tools/music/publish.mjs --local",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

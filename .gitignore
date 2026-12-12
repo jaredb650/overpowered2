@@ -12,3 +12,8 @@ public/audio/music/*
 
 # Python bytecode (tools/voice)
 __pycache__/
+
+# Private soundtrack and local Cloudflare emulation. Keep outside Vite's public/ tree.
+/soundtrack/
+.wrangler/
+.dev.vars*

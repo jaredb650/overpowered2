@@ -163,6 +163,9 @@ describe('the Outpost', () => {
     run.update(FRAME);
     expect(run.beat?.id).toBe('ending');
     expect(host.log).toContain('call op.hideBoss');
+    expect(host.log.filter(line => line.startsWith('music '))).toEqual([
+      'music outpost', 'music commander', 'music commander', 'music menu',
+    ]);
   });
 
   it('can be played from the first beat to the last, through every beat, in order', () => {
@@ -190,6 +193,8 @@ describe('the Outpost', () => {
       expect(() => run.start(beat.id)).not.toThrow();
       expect(run.beat?.id).toBe(beat.id);
       expect(host.deployed).not.toBeNull();
+      const state = beat.id === 'rooftop' ? 'commander' : ['briefing', 'ending'].includes(beat.id) ? 'menu' : 'outpost';
+      expect(host.log, beat.id).toContain('music ' + state);
     }
   });
 
