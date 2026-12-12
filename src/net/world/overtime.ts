@@ -1,8 +1,7 @@
 /** Host-owned Overtime facts shared by the team and its world. */
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
-import { buildCanopyMesh, paratrooperCanopyPhase, PARATROOPER_JET_SPEED } from '../../enemies/rooftop/paratroopers';
-import { warthogModel } from '../../progression/callins/warthog';
+import { buildCanopyMesh, dropPlane, paratrooperCanopyPhase, PARATROOPER_JET_SPEED } from '../../enemies/rooftop/paratroopers';
 import { ModelMaterials } from '../../progression/modelkit';
 import type { WorldContext } from './context';
 import type { Replicas } from './replicas';
@@ -111,6 +110,7 @@ interface Flight {
   at: number;
   age: number;
   jet?: THREE.Group;
+  frame?: ReturnType<typeof dropPlane>;
   chutes: Map<number, Chute>;
 }
 interface Chute { uid: number; mesh: THREE.Group; age: number; fold: number; phase: number }
@@ -186,13 +186,11 @@ export class OvertimeAir {
       f = this.add({ ...event.drop, canopies: [...event.drop.canopies] }, [...event.uids], event.age);
       if (event.age < f.duration) {
         this.materials ??= new ModelMaterials(this.w.ctx);
-        f.jet = warthogModel(this.materials);
+        f.frame = dropPlane(this.materials, this.w.ctx);
+        f.jet = f.frame.root;
         f.jet.name = 'overtime-drop-plane';
-        f.jet.scale.setScalar(1.15);
         this.fly(f);
-        scene.add(f.jet);
         if (event.age === 0) {
-          this.w.ctx.audio.play('warthog_flyby', { position: f.jet.position, volume: 1.35 });
           this.w.ctx.hud.feed('PARATROOPERS INBOUND', '#6ec8ff');
         }
       }
@@ -246,8 +244,10 @@ export class OvertimeAir {
     if (this.w.hosting) return;
     for (const [id, f] of this.flights) {
       f.age += dt;
-      if (f.age < f.duration) this.fly(f);
-      else if (f.jet) {
+      if (f.age < f.duration) {
+        this.fly(f);
+        f.frame?.update(dt);
+      } else if (f.jet) {
         this.removeJet(f);
       }
       for (const [i, c] of f.chutes) {
@@ -276,8 +276,8 @@ export class OvertimeAir {
 
   private removeJet(f: Flight): void {
     if (!f.jet) return;
-    f.jet.removeFromParent();
-    for (const mesh of f.jet.children) (mesh as THREE.Mesh).geometry.dispose();
+    f.frame?.dispose();
+    delete f.frame;
     delete f.jet;
   }
 

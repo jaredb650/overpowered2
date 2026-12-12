@@ -521,7 +521,13 @@ function shadows(root: THREE.Object3D): void {
   });
 }
 
-function read(root: THREE.Group): GroundModel {
+export function groundHull(materials: ModelMaterials, kind: 'humvee' | 'truck' | 'tank'): THREE.Group {
+  const { root } = kind === 'tank' ? tracked(materials) : wheeled(materials, kind);
+  shadows(root);
+  return root;
+}
+
+export function readGroundHull(root: THREE.Group): GroundModel {
   const wheels: { part: THREE.Object3D; radius: number }[] = [];
   const steered: THREE.Object3D[] = [];
   const belts: THREE.Object3D[] = [];
@@ -573,8 +579,7 @@ export class Fleet {
   private template(kind: 'humvee' | 'truck' | 'tank'): Template {
     let t = this.templates.get(kind);
     if (!t) {
-      t = kind === 'tank' ? tracked(this.materials) : wheeled(this.materials, kind);
-      shadows(t.root);
+      t = { root: groundHull(this.materials, kind) };
       this.templates.set(kind, t);
     }
     return t;
@@ -585,7 +590,7 @@ export class Fleet {
     const root = this.template(kind).root.clone();
     root.visible = false;
     this.scene.add(root);
-    return read(root);
+    return readGroundHull(root);
   }
 
   /** The same machine, scorched, in a pose of its own. The glow goes out with the engine. */

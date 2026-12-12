@@ -15,10 +15,10 @@ import type { MuzzleKind, TracerKind } from '../../core/contracts';
 import type { HijackClaim, HijackableVehicle } from '../../core/gameplay';
 import { clamp, damp, dampAngle } from '../../core/math';
 import { ModelMaterials } from '../../progression/modelkit';
-import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
-import { buildVehicleModel, type VehicleModelRig } from '../../vehicles/drive/models';
-import { setRiderAccent } from '../../vehicles/drive/riders';
-import { canHijackVehicles, type DriveVehicleId } from '../../vehicles/drive/types';
+import { DRIVE_VEHICLES, driveDefinition } from '../../vehicles/drive/data';
+import { buildVehicleModel, syncTracks, type VehicleModelRig } from '../../vehicles/drive/models';
+import { animateRider, setRiderAccent } from '../../vehicles/drive/riders';
+import { canHijackVehicles, capturedKind, type DriveVehicleId } from '../../vehicles/drive/types';
 import type { DriveableVehicle } from '../../vehicles/drive/vehicle';
 import { carry, type Carrier } from '../../weapons/hold';
 import type { WireClasses } from '../pressure';
@@ -236,7 +236,7 @@ export class Driveables implements WorldModule {
     let bestDist = Infinity;
     for (const [driverSlot, puppet] of this.puppets) {
       if (driverSlot === mySlot) continue;
-      const def = DRIVE_VEHICLES[puppet.id];
+      const def = driveDefinition(puppet.id, capturedKind(puppet.id, puppet.flags));
       if (def.seats.length <= 1) continue;
       const crew = this.crewByDriver.get(driverSlot);
       // Find the first open seat (prefer passenger/gunner seats 1..N-1, or seat 0 if driver swapped out).
@@ -512,11 +512,12 @@ export class Driveables implements WorldModule {
     if (!puppet) {
       if (!scene) return;
       this.materials ??= new ModelMaterials(this.w.ctx);
-      const rig = buildVehicleModel(id, this.materials);
+      const captured = capturedKind(id, p[12]!);
+      const rig = buildVehicleModel(id, this.materials, captured);
       rig.root.position.set(p[0]!, p[1]!, p[2]!);
       rig.root.rotation.set(0, p[3]!, 0);
       scene.add(rig.root);
-      const def = DRIVE_VEHICLES[id];
+      const def = driveDefinition(id, captured);
       const collider = key ? this.w.ctx.physics?.addStaticBox?.(
         _a.set(p[0]!, p[1]! + def.halfHeight, p[2]!),
         _b.set(def.halfWidth * 0.9, def.halfHeight * 0.85, def.halfLength * 0.9),
@@ -758,7 +759,7 @@ export class Driveables implements WorldModule {
     const localSnap = d === this.w.session.lobby.me?.slot ? this.local : null;
     const vehicleId = snap?.id ?? localSnap?.id;
     if (!vehicleId) return;
-    const def = DRIVE_VEHICLES[vehicleId];
+    const def = driveDefinition(vehicleId, localSnap?.vehicle.captured ?? capturedKind(vehicleId, snap?.p[12] ?? 0));
     if (def.seats.length <= 1) return;
 
     let crew = this.crewByDriver.get(d);
@@ -899,6 +900,7 @@ export class Driveables implements WorldModule {
           puppet.yaw,
           () => this.requestCrewLeave(driverSlot),
           targetSeat => { this.requestCrewSwap(driverSlot, targetSeat); return false; },
+          capturedKind(puppet.id, puppet.flags),
         );
         if (boarded) {
           boarded.setCrewOccupants(riderEntries);
@@ -980,7 +982,7 @@ export class Driveables implements WorldModule {
 
   private stepPuppet(p: DrivePuppet, dt: number, hiddenByLocalRide: boolean): void {
     const t = p.target;
-    const def = DRIVE_VEHICLES[p.id];
+    const def = driveDefinition(p.id, capturedKind(p.id, p.flags));
     const rate = def.category === 'jet' ? 18 : 15;
     // Snap if teleported (e.g., carrier deck respawn / ocean rescue) so we never streak across the map.
     const distSq = (t[0]! - p.x) ** 2 + (t[1]! - p.y) ** 2 + (t[2]! - p.z) ** 2;
@@ -1030,6 +1032,15 @@ export class Driveables implements WorldModule {
       wf.rotation.x = p.wheelSpin;
     }
     for (const wr of rig.wheelsRear) wr.rotation.x = p.wheelSpin;
+    syncTracks(rig, p.wheelSpin);
+    if (rig.riders.length && !hiddenByLocalRide) {
+      const speed = Math.min(1, Math.hypot(p.velocity[0], p.velocity[2]) / def.maxSpeed);
+      for (const rider of rig.riders) {
+        const passenger = p.gunnerSeat === rider.seatIndex;
+        animateRider(rider, p.steer, speed, clamp(-p.pitch, 0, 0.6),
+          passenger ? p.gunnerYaw : p.turretYaw, passenger ? p.gunnerPitch : p.turretPitch);
+      }
+    }
     if (rig.rotorMain) rig.rotorMain.rotation.y = p.rotorAngle;
     if (rig.rotorTail) rig.rotorTail.rotation.x = p.rotorAngle * 2.8;
     if (rig.wingsLeft) rig.wingsLeft.rotation.y = p.wingSweep * 0.78;
@@ -1144,7 +1155,7 @@ export class Driveables implements WorldModule {
       new THREE.Vector3(value.p[0], value.p[1], value.p[2]),
       value.y,
       new THREE.Vector3(value.v[0], value.v[1], value.v[2]),
-      clamp(value.hp, 0.25, 1),
+      clamp(value.hp, 0, 1),
       value.g === 1,
     );
   }

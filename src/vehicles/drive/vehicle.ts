@@ -18,6 +18,8 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type PlayerDamage, type RayHit } from '../../core/contracts';
+import type { VehicleKind } from '../../campaign/types';
+import { hullFlags, hullHealth } from './types';
 import type { EnemyInstance, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, randomInCone, wrapAngle } from '../../core/math';
 import type { GoreRegion } from '../../characters/rig';
@@ -26,12 +28,14 @@ import { Gun, M134, type GunSpec } from '../guns';
 import { GunnerSeat, type SeatPlan, type SeatRig } from '../seat';
 import { VehicleVision } from '../vision';
 import { VehicleAudioController, type VehicleAudioTelemetry } from './audio';
-import { DRIVE_VEHICLES } from './data';
+import { driveDefinition } from './data';
 import { HYBRID_HMG_AGL, VULCAN_AA } from './guns';
-import { buildVehicleModel, type VehicleModelRig } from './models';
+import { buildVehicleModel, syncTracks, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
 import { carry, type Carrier } from '../../weapons/hold';
+import { Crumple } from './impact';
+import { ContractorRider } from './contractor';
 import { animateRider, setRiderAccent } from './riders';
 import type {
   DriveVehicleDef,
@@ -104,7 +108,19 @@ const MOUNT_SPECS: Readonly<Record<VehicleMountGun, GunSpec>> = {
 
 let nextDriveUid = 1;
 
+export interface DriveSpawnOptions {
+  velocity?: THREE.Vector3;
+  healthFraction?: number;
+  poolSlot?: string | null;
+  exitLocked?: boolean;
+  captured?: VehicleKind;
+  groundRoot?: THREE.Group;
+  airframe?: import('../../progression/callins/airframe').CapturedAirframe;
+}
+
 export class DriveableVehicle {
+  readonly captured?: VehicleKind;
+  private readonly capturedFrame?: DriveSpawnOptions['airframe'];
   readonly uid = nextDriveUid++;
   readonly def: DriveVehicleDef;
   readonly model: VehicleModelRig;
@@ -122,8 +138,17 @@ export class DriveableVehicle {
   private seat: GunnerSeat | null = null;
   private _seatIndex = 0;
   private thirdPerson = true;
-  /** True when the local occupant currently has player hand-held weapons active (passenger seat, or Quad/Moto driver in 1P). */
+  /** True when the local occupant currently has player hand-held weapons active (passenger seat, or Quad/Moto driver). */
   private handWeaponsActive = false;
+  private contractor?: ContractorRider;
+
+  get thirdPersonPistol(): boolean {
+    return this.usingHandWeapons && this.thirdPerson && this.activeSeatSpec.fpWeaponSlot !== undefined;
+  }
+
+  get riderMuzzle(): THREE.Object3D | null {
+    return this.thirdPersonPistol ? this.contractor?.muzzle ?? null : null;
+  }
   private aimYaw = 0;
   private aimPitch = -0.06;
   private turretYaw = 0;
@@ -131,6 +156,7 @@ export class DriveableVehicle {
   private heat = 0;
   private overheated = false;
   private camDistCurrent = 7.4;
+  private shoulderOffset = 0;
   private camFovCurrent = 76;
   private readonly primaryState: WeaponRuntime[] = [];
   private readonly secondaryState: (WeaponRuntime | null)[] = [];
@@ -245,6 +271,7 @@ export class DriveableVehicle {
   private clock = 0;
   private mouseIdleTimer = 0;
   private disposed = false;
+  private readonly crumple = new Crumple();
 
   constructor(
     private readonly ctx: Ctx,
@@ -254,18 +281,31 @@ export class DriveableVehicle {
     id: DriveVehicleId,
     position: THREE.Vector3,
     yaw: number,
-    opts?: { velocity?: THREE.Vector3; healthFraction?: number; poolSlot?: string | null; exitLocked?: boolean },
+    opts?: DriveSpawnOptions,
   ) {
-    this.def = DRIVE_VEHICLES[id];
+    this.captured = opts?.captured;
+    this.def = driveDefinition(id, this.captured);
     this.poolSlot = opts?.poolSlot ?? null;
     this.exitLocked = Boolean(opts?.exitLocked);
-    this.health = Math.round(this.def.maxHealth * clamp(opts?.healthFraction ?? 1, 0.25, 1));
+    this.health = Math.max(1, Math.round(this.def.maxHealth * clamp(opts?.healthFraction ?? 1, 0, 1)));
     this.phys = createPhysicsState(position, yaw, opts?.velocity);
     this.aimYaw = yaw;
     this.camDistCurrent = this.def.seats[0]!.chaseDist || 7.4;
     this.engineAudio = new VehicleAudioController(ctx, this.def);
     this.seatOccupants = this.def.seats.map(() => null);
-    this.model = buildVehicleModel(id, materials);
+    this.capturedFrame = opts?.airframe;
+    if (this.capturedFrame) {
+      const pose = new THREE.Euler().setFromQuaternion(this.capturedFrame.root.quaternion, 'YXZ');
+      this.phys.pitch = pose.x;
+      this.phys.roll = pose.z;
+      this.phys.rotorAngle = this.capturedFrame.rotorMain.rotation.y;
+    }
+    this.model = buildVehicleModel(id, materials, this.captured, opts?.groundRoot, this.capturedFrame);
+    if (opts?.groundRoot) {
+      this.turretYaw = this.model.turret?.rotation.y ?? 0;
+      this.turretPitch = -(this.model.barrel?.rotation.x ?? 0);
+      this.phys.wheelSpin = this.model.wheelsFront[0]?.rotation.x ?? 0;
+    }
     this.model.root.name = `drive.${id}.${this.uid}`;
     ctx.render.scene.add(this.model.root);
 
@@ -356,6 +396,7 @@ export class DriveableVehicle {
     };
 
     this.syncTransform();
+    this.setColliderParked(true);
   }
 
   get occupied(): boolean {
@@ -535,7 +576,9 @@ export class DriveableVehicle {
     p.deployed = (flags & 8) !== 0;
     p.deployAnim = damp(p.deployAnim, p.deployed ? 1 : 0, 6, Math.max(0.016, dt));
     p.dumpBurnTimer = (flags & 16) !== 0 ? 0.2 : 0;
-    if ((flags & 32) !== 0 && this.health > this.def.maxHealth * 0.35) {
+    if (flags >> 11) {
+      this.health = Math.max(1, Math.round(this.def.maxHealth * hullHealth(flags)));
+    } else if ((flags & 32) !== 0 && this.health > this.def.maxHealth * 0.35) {
       this.health = Math.round(this.def.maxHealth * 0.3);
     }
     // If we're riding in a non-main-turret seat (e.g. Aegis cupola), show the driver's main turret turning!
@@ -616,7 +659,7 @@ export class DriveableVehicle {
       || spec.hudMode === 'chopper'
       || (this.def.id === 'valkyrie' && spec.role === 'pilot')
     );
-    this.model.body.visible = !hideWholeBody;
+    this.model.body.visible = !hideWholeBody && !(is1P && this.model.fpHideParts?.includes(this.model.body));
 
     // Mount Desert-Raid-style 3D gun cleanly in 1P gunner seats.
     const usesMount = is1P && Boolean(spec.mountGun);
@@ -650,12 +693,12 @@ export class DriveableVehicle {
     }
 
     // Enable player's hand-held weapons in Quad/Moto rear passenger seat (full arsenal)
-    // OR in Quad/Moto driver seat while in first-person mode (restricted to slot 6 pistols).
+    // OR in Quad/Moto driver seat in either view (restricted to slot 6 pistols).
     if (this.occupied && spec.passengerWeapons) {
       this.ctx.weapons?.setAllowedSlot?.(null);
       this.handWeaponsActive = true;
       this.ctx.weapons?.setHolstered?.(false);
-    } else if (this.occupied && is1P && spec.fpWeaponSlot !== undefined) {
+    } else if (this.occupied && spec.fpWeaponSlot !== undefined) {
       const canDraw = this.ctx.weapons?.setAllowedSlot
         ? this.ctx.weapons.setAllowedSlot(spec.fpWeaponSlot)
         : Boolean(this.ctx.weapons);
@@ -676,9 +719,20 @@ export class DriveableVehicle {
     }
 
     this.syncRiderModels();
+    if (spec.fpWeaponSlot !== undefined && !this.contractor) {
+      const driver = this.model.riders.find(r => r.seatIndex === 0);
+      if (driver) this.contractor = new ContractorRider(this.ctx, driver, this.def.id === 'quad');
+    }
+    this.poseContractor(0);
   }
 
-  /** True when the local occupant currently has player hand-held weapons active (passenger, or Quad/Moto driver in 1P). */
+  private poseContractor(dt: number): void {
+    this.contractor?.update(dt, this.occupied && this.thirdPerson && this._seatIndex === 0,
+      this.handWeaponsActive, wrapAngle(this.aimYaw - this.phys.yaw), this.aimPitch, this.phys.steerAngle,
+      clamp(this.phys.speed / this.def.maxSpeed, 0, 1));
+  }
+
+  /** True when the local occupant currently has player hand-held weapons active (passenger, or Quad/Moto driver). */
   get usingHandWeapons(): boolean {
     return this.occupied && this.handWeaponsActive;
   }
@@ -707,7 +761,7 @@ export class DriveableVehicle {
     this._seatIndex = clamp(seatIndex, 0, this.def.seats.length - 1);
     const spec = this.activeSeatSpec;
     this.thirdPerson = this._seatIndex === 0 && spec.chaseDist > 0.5;
-    this.aimYaw = this.phys.yaw;
+    this.aimYaw = this.phys.yaw + (spec.mountGun === 'm134' ? Math.PI / 2 : spec.usesTurret ? this.turretYaw : 0);
     this.aimPitch = this.def.category === 'jet' ? 0.02 : -0.06;
     this.camDistCurrent = spec.chaseDist || 7.4;
     this.camFovCurrent = this.thirdPerson ? 76 : 64;
@@ -784,6 +838,10 @@ export class DriveableVehicle {
     this._seatIndex = next;
     this.seatOccupants[next] = 'local';
     const spec = this.activeSeatSpec;
+    if (spec.mountGun === 'm134' || this.def.seats[prev]?.mountGun === 'm134') {
+      this.aimYaw = wrapAngle(this.phys.yaw + (spec.mountGun === 'm134' ? Math.PI / 2 : 0));
+      this.aimPitch = spec.mountGun === 'm134' ? -0.25 : -0.06;
+    }
     this.thirdPerson = next === 0 && spec.chaseDist > 0.5;
     this.camDistCurrent = spec.chaseDist || 7.4;
     this.gunnerZoomed = false;
@@ -840,6 +898,8 @@ export class DriveableVehicle {
     this.lanceHeld = false;
     this.missileWarning = false;
     this.wasBoosting = false;
+    this.contractor?.dispose();
+    this.contractor = undefined;
     this.restoreVisualsOnExit();
     if (this.ctx.player.interceptor === this.damageIntercept) {
       this.ctx.player.interceptor = null;
@@ -871,6 +931,24 @@ export class DriveableVehicle {
       this.engineAudio.shutdown();
     }
     crewExitCb?.();
+  }
+
+  /** Occupied vehicles already receive damage through the player interceptor. */
+  get exposedHull(): boolean {
+    return this.alive && !this.occupied && !this.isRemoteDriven && !this.remoteHidden;
+  }
+
+  matchesHull(handle: number): boolean {
+    return this.exposedHull && this.collider?.handle === handle;
+  }
+
+  /** Distance to the oriented hull, including the roof and both ends of long vehicles. */
+  hullDistance(point: THREE.Vector3): number {
+    const d = this.def;
+    const local = _origin.copy(point).sub(this.phys.position).applyAxisAngle(_up, -this.phys.yaw);
+    return Math.hypot(Math.max(0, Math.abs(local.x) - d.halfWidth),
+      Math.max(0, Math.abs(local.y - d.halfHeight) - d.halfHeight),
+      Math.max(0, Math.abs(local.z) - d.halfLength));
   }
 
   /** Applies damage to the vehicle hull (directional armor, Bastion deployed resistance & kamikaze detonation). */
@@ -907,6 +985,10 @@ export class DriveableVehicle {
         ? dealt >= 95 || dealt >= this.def.maxHealth * 0.14
         : dealt >= 45 || dealt >= this.def.maxHealth * 0.085);
 
+    if (this.health > 0 && heavy && (kind === 'crash' || from)) {
+      const inward = from ? _dir.subVectors(this.phys.position, from).setY(0) : this.phys.crashNormal;
+      this.crumple.dent(this.ctx, this.model, this.def, this.phys.yaw, inward, dealt / (this.def.maxHealth * 0.12));
+    }
     if (this.occupied) {
       this.ctx.camera?.addTrauma?.(clamp(dealt * (heavy ? 0.011 : 0.008), heavy ? 0.14 : 0.06, 0.48));
     }
@@ -1063,10 +1145,11 @@ export class DriveableVehicle {
           this.aimYaw = dampAngle(this.aimYaw, this.phys.yaw, 5.5, dt);
         }
       } else if (driveActive && (this.def.category === 'hover' || this.def.category === 'wheeled' || this.def.category === 'moto')) {
-        if (this.mouseIdleTimer > 0.2 && Math.abs(this.phys.yawRate) > 0.01) {
+        const aiming = this.thirdPersonPistol && (this.ctx.input.isDown('aim') || this.ctx.input.isDown('fire'));
+        if (!aiming && this.mouseIdleTimer > 0.2 && Math.abs(this.phys.yawRate) > 0.01) {
           this.aimYaw = wrapAngle(this.aimYaw + this.phys.yawRate * dt * 0.85);
         }
-        if (this.mouseIdleTimer > 0.85 && this.phys.speed > 4) {
+        if (!aiming && this.mouseIdleTimer > 0.85 && this.phys.speed > 4) {
           this.aimYaw = dampAngle(this.aimYaw, this.phys.yaw, 2.2, dt);
         }
       }
@@ -1091,6 +1174,7 @@ export class DriveableVehicle {
     this.stepMissileWarning(dt, occupied);
     this.stepEffects(dt, occupied);
     this.syncTransform();
+    this.poseContractor(dt);
 
     const turretTurning = Math.abs(wrapAngle(this.turretYaw - this.prevTurretYaw)) > 0.006;
     this.prevTurretYaw = this.turretYaw;
@@ -1144,7 +1228,7 @@ export class DriveableVehicle {
       inp.climb -= 1;
     }
     inp.boost = input.isDown('dash');
-    // When using hand-held weapons (Quad/Moto passenger seat, or driver in 1P), let Weapons.ts consume fire/aim/reload!
+    // When using hand-held weapons (Quad/Moto passenger seat, or driver), let Weapons.ts consume fire/aim/reload!
     const spec = this.activeSeatSpec;
     const handWeps = this.handWeaponsActive;
     inp.firePrimary = !handWeps && input.isDown('fire');
@@ -1199,6 +1283,10 @@ export class DriveableVehicle {
       );
     }
 
+    if (spec.mountGun === 'm134') {
+      const side = this.phys.yaw + Math.PI / 2;
+      this.aimYaw = wrapAngle(side + clamp(wrapAngle(this.aimYaw - side), -1.38, 1.38));
+    }
     const desiredRelYaw = wrapAngle(this.aimYaw - this.phys.yaw);
     if (Number.isFinite(spec.turretSlew)) {
       const diff = wrapAngle(desiredRelYaw - this.turretYaw);
@@ -1240,6 +1328,11 @@ export class DriveableVehicle {
       _pivot.set(spec.chaseOffset[0], spec.chaseOffset[1], spec.chaseOffset[2])
         .applyQuaternion(_quat)
         .add(this.phys.position);
+      if (this.thirdPersonPistol) {
+        const aiming = this.ctx.input.isDown('aim') || this.ctx.input.isDown('fire');
+        this.shoulderOffset = damp(this.shoulderOffset, aiming ? 0.95 : 0.35, 12, dt);
+        _pivot.addScaledVector(_right.set(-Math.cos(this.aimYaw), 0, Math.sin(this.aimYaw)), this.shoulderOffset);
+      }
       const viewPitch = clamp(this.aimPitch - spec.chasePitchBias, -0.85, 0.55);
       const vcp = Math.cos(viewPitch);
       _dir.set(-Math.sin(this.aimYaw) * vcp, -Math.sin(viewPitch), -Math.cos(this.aimYaw) * vcp).normalize();
@@ -1304,10 +1397,21 @@ export class DriveableVehicle {
             ? -this.phys.roll * 0.22
             : -this.phys.roll * 0.48;
 
-    // If occupant has hand-held weapons active (Quad/Moto passenger, or driver in 1P), keep player eye & forward synced to our seat!
+    // If occupant has hand-held weapons active (Quad/Moto passenger, or driver), keep player eye & forward synced to our seat!
     if (this.handWeaponsActive) {
-      this.ctx.player.eye.copy(_eye);
-      this.ctx.player.forward.copy(_aim);
+      const player = this.ctx.player;
+      if (this.thirdPersonPistol) {
+        // Converge on the reticle from the saddle. A camera peeking over cover cannot fire through it.
+        player.eye.set(-0.24, spec.fpEye[1] - 0.1, 0.12).applyQuaternion(_quat).add(this.phys.position);
+        const start = Math.max(0, _dir.subVectors(player.eye, _eye).dot(_aim));
+        const target = aimDist > start && this.ctx.enemies.raycast?.(_dir.copy(_eye).addScaledVector(_aim, start), _aim, aimDist - start);
+        if (target) seat.point.copy(target.point);
+        else if (aimDist <= start) seat.point.copy(player.eye).addScaledVector(_aim, 1);
+        player.forward.subVectors(seat.point, player.eye).normalize();
+      } else {
+        player.eye.copy(_eye);
+        player.forward.copy(_aim);
+      }
       this.ctx.player.yaw = camYaw;
       this.ctx.player.pitch = this.aimPitch;
     }
@@ -2801,6 +2905,7 @@ export class DriveableVehicle {
       wr.rotation.x = this.phys.wheelSpin;
     }
 
+    syncTracks(this.model, this.phys.wheelSpin);
     if (rotorMain) rotorMain.rotation.y = this.phys.rotorAngle;
     if (rotorTail) rotorTail.rotation.x = this.phys.rotorAngle * 2.8;
 
@@ -2848,7 +2953,7 @@ export class DriveableVehicle {
   /** Co-op: packs pose & animated part telemetry for remote teammates' screens (13 numbers). */
   wirePose(out: number[]): number[] {
     const p = this.phys;
-    let flags = 0;
+    let flags = hullFlags(this.captured, this.health / this.def.maxHealth);
     if (p.boosting) flags |= 1;
     if (p.vtolMode) flags |= 2;
     if (p.altitude < 3.2) flags |= 4;
@@ -2927,6 +3032,7 @@ export class DriveableVehicle {
     );
     this.turretYaw = p[6]!;
     this.turretPitch = p[7]!;
+    this.health = Math.max(1, Math.round(this.def.maxHealth * hullHealth(p[12]!)));
     this.phys.grounded = (p[12]! & 64) !== 0;
     this.phys.abandonedFall = (p[12]! & 128) !== 0;
     this.syncTransform();
@@ -3021,7 +3127,7 @@ export class DriveableVehicle {
         'RMB AIM',
         `${spec.fpWeaponSlot} PISTOLS`,
         'R RELOAD',
-        'C 3P VIEW',
+        this.thirdPerson ? 'C 1P VIEW' : 'C 3P VIEW',
       ];
       if (this.def.seats.length > 1) parts.push('F SEAT');
       if (!this.exitLocked) parts.push('E EXIT');
@@ -3061,7 +3167,7 @@ export class DriveableVehicle {
       parts.push(`Q ${this.def.special.name}`);
     }
     if (this.def.seats.length > 1) parts.push('F SEAT');
-    if (spec.chaseDist > 0.5) parts.push(spec.fpWeaponSlot !== undefined ? 'C 1P PISTOL' : 'C VIEW');
+    if (spec.chaseDist > 0.5) parts.push('C VIEW');
     if (!this.exitLocked) parts.push('E EXIT');
     return parts.join(' // ');
   }
@@ -3158,12 +3264,14 @@ export class DriveableVehicle {
       this.ctx.render?.scene?.remove(gun.root);
     }
     this.mountGuns.clear();
+    this.crumple.dispose();
     const unreg = this.ctx.render?.unregisterBatchedProp?.bind(this.ctx.render);
     if (unreg) {
       for (const m of this.model.meshes) {
         if ((m as THREE.Mesh).isMesh) unreg(m as THREE.Mesh);
       }
     }
+    this.capturedFrame?.release();
     this.ctx.render?.scene?.remove(this.model.root);
     if (this.collider) {
       this.ctx.physics?.world?.removeCollider?.(this.collider, false);

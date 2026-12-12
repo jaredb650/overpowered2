@@ -934,7 +934,8 @@ export class Combat implements CombatSystem {
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
       // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour like shrapnel.
       const vehicleSource = spec.type === 'pellet' && spec.source === 'auger' ? 'auger_spall' : spec.source;
-      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource) === true;
+      const vehicle = !watching && (c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource)
+        ?? c.progression?.driveables?.hitParked(wall.collider, wall.point, vehicleDmg)) === true;
       left -= wall.distance;
       flown += wall.distance;
 
@@ -1657,7 +1658,10 @@ export class Combat implements CombatSystem {
     // does to the player and to the world are still of this frame.
     const waved = this.waves.start(center, spec, id, spec.playerOnly === true);
     const hit = spec.playerOnly || waved ? this.noHits : this.blastEnemies(center, spec, id);
-    if (!spec.playerOnly) c.enemies.vehicles?.blast(center, spec);
+    if (!spec.playerOnly) {
+      if (c.enemies.vehicles) c.enemies.vehicles.blast(center, spec);
+      else c.progression?.driveables?.blastParked(center, spec);
+    }
     if (!spec.playerOnly && !spec.source.startsWith('ally_tiamat_')) {
       c.allies?.blastReceiver?.(center, radius, spec.damage, spec.source);
     }
@@ -1748,6 +1752,9 @@ export class Combat implements CombatSystem {
     const near = closestOnSegment(center, foot, head, dir);
     const dist = near.distanceTo(center);
     if (dist > radius || dist > front) return false;
+    // The direct hit, its splash and the delayed wreck blast are one event for a bailing passenger.
+    if (e.bailout && c.time.elapsed < e.bailout.until
+      && (spec.source === e.bailout.source || spec.source === 'vehicle_blast')) return true;
     if (!def.ignoresCover && !spec.ignoresCover && !this.canReach(center, e)) return true;
 
     // Demolitions: the player's own blasts hurt more (not a map barrel's, not a friend's copy). The weapon's damage

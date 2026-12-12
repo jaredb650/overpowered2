@@ -29,6 +29,7 @@ import { Airframe } from '../../progression/callins/airframe';
 import { GroundProbe } from '../../progression/callins/ground';
 import { hitText } from '../../progression/data';
 import { ModelMaterials } from '../../progression/modelkit';
+import { underTracks } from '../../vehicles/drive/impact';
 import { canHijackVehicles } from '../../vehicles/drive/types';
 import { Gun, type GunSpec } from '../../vehicles/guns';
 import { Skyline } from '../../vehicles/skyline';
@@ -39,6 +40,7 @@ import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import { soldierOf } from '../outpost';
+import { soldierAttacks } from '../outpost/weapons';
 import { SOLDIER_BEHAVIOURS } from '../outpost/behaviours';
 import { dropOff } from '../roles';
 import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './armour';
@@ -47,6 +49,7 @@ import { CHOPPER, MAX_LIVE, MAX_WRECKS, VEHICLES, type GroundDef, type WeakZone 
 import { EnemyDoorGunner } from './doorGunner';
 import { GroundVehicle, GunRack, type GroundOrder } from './ground';
 import { CHIN_GUN, Fleet, GUNSHIP_AIRFRAME, gunshipTailGroup } from './models';
+import { Crew } from './crew';
 import { FastRopeHeli } from './transport';
 import { Vehicle, type PartState } from './vehicle';
 import { Wreck } from './wreck';
@@ -760,6 +763,17 @@ export class VehicleSystem implements VehicleTargets {
     return rig;
   }
 
+  /** A stolen gunship cannot be handed to another AI, even across a wave reset. */
+  borrowGunship(rig: GunshipRig) {
+    const index = this.allGunships.indexOf(rig);
+    if (index >= 0) this.allGunships.splice(index, 1);
+    return rig.frame.capture(() => {
+      this.ctx.render.scene.add(rig.frame.root);
+      this.allGunships.push(rig);
+      this.releaseRig(rig);
+    });
+  }
+
   chopperGone(chopper?: EnemyChopper, rig?: GunshipRig): void {
     if (chopper) {
       const idx = this.choppers.indexOf(chopper);
@@ -767,7 +781,7 @@ export class VehicleSystem implements VehicleTargets {
     } else {
       this.choppers.length = 0;
     }
-    if (rig && !this.freeGunships.includes(rig)) {
+    if (rig && this.allGunships.includes(rig) && !this.freeGunships.includes(rig)) {
       this.freeGunships.push(rig);
     }
   }
@@ -866,6 +880,8 @@ export class VehicleSystem implements VehicleTargets {
   unseat(e: Enemy): void {
     dropOff(e);
     e.behaviours = this.manager.outpost ? SOLDIER_BEHAVIOURS : e.def.behaviours;
+    e.attacks = this.manager.outpost ? soldierAttacks(e.id) : e.def.attacks;
+    e.barkAt = 0;
   }
 
   killMan(e: Enemy, source: string, from: THREE.Vector3): void {
@@ -903,6 +919,7 @@ export class VehicleSystem implements VehicleTargets {
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet = false): boolean {
     // A co-op guest has only the shapes of the host's vehicles: its round is a claim (net/world/vehicleHits.ts).
     if (this.ctx.coop?.world?.vehicleShot(collider, point, amount, source, undefined, quiet)) return true;
+    if (this.ctx.progression?.driveables?.hitParked(collider, point, amount, false)) return true;
     const part = this.part(collider);
     if (!part) {
       if (collider) for (const x of this.extras) if (x.shot(collider, point, amount, source)) return true;
@@ -923,6 +940,7 @@ export class VehicleSystem implements VehicleTargets {
 
   direct(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, kind: ExplosionKind, source: string, quiet = false): boolean {
     if (this.ctx.coop?.world?.vehicleShot(collider, point, amount, source, kind)) return true;
+    if (this.ctx.progression?.driveables?.hitParked(collider, point, amount, true)) return true;
     const part = this.part(collider);
     if (!part) {
       if (collider) for (const x of this.extras) if (x.direct(collider, point, amount, kind, source)) return true;
@@ -956,13 +974,14 @@ export class VehicleSystem implements VehicleTargets {
 
   /** Only the player's blasts count: a shell of theirs landing beside a truck of theirs is not what this fight is about. */
   blast(center: THREE.Vector3, spec: ExplosionSpec): number {
-    if (spec.team !== 'player') return 0;
+    const fleet = this.ctx.progression?.driveables;
+    if (spec.team !== 'player') return fleet?.blastParked(center, spec) ?? 0;
     // A co-op guest's blast: the vehicles are the host's, so the host is told and works out which it reaches.
     if (this.ctx.coop?.world?.vehicleBlast(center, spec)) return 0;
     const def = EXPLOSIONS[spec.kind];
     const sear = spec.source === 'kiln_thermite';
     const now = this.ctx.time.elapsed;
-    let caught = 0;
+    let caught = fleet?.blastParked(center, spec) ?? 0;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const v = this.live[i]!;
       if (!v.alive) continue;
@@ -1011,7 +1030,7 @@ export class VehicleSystem implements VehicleTargets {
     }
     // Already-wrecked light vehicles can be punted out of the way too.
     for (const w of this.wrecks) {
-      if (w.halfLength >= 3.5) continue;
+      if (w.flattened || w.halfLength >= 3.5) continue;
       const dx = w.root.position.x - at.x;
       const dz = w.root.position.z - at.z;
       const reach = w.halfLength + 2.4;
@@ -1043,7 +1062,7 @@ export class VehicleSystem implements VehicleTargets {
     }
     if (dir) {
       for (const w of this.wrecks) {
-        if (w.halfLength >= 3.5) continue;
+        if (w.flattened || w.halfLength >= 3.5) continue;
         if (w.root.position.distanceTo(at) <= radius + w.halfLength * 0.5) {
           w.toss(_a.set(dir.x * 11, 5.5, dir.z * 11));
           hit++;
@@ -1061,7 +1080,7 @@ export class VehicleSystem implements VehicleTargets {
     let bestDist = maxDist;
     for (let i = 0; i < this.live.length; i++) {
       const v = this.live[i]!;
-      if (!v.alive || v.retired) continue;
+      if (!v.alive || v.retired || v.canBoard === false) continue;
       v.nearest(point, _near);
       if (_near.distance <= bestDist) {
         bestDist = _near.distance;
@@ -1094,7 +1113,7 @@ export class VehicleSystem implements VehicleTargets {
     const part = this.part(collider);
     if (!part) return null;
     const v = part.owner;
-    if (!v.alive || v.retired) return null;
+    if (!v.alive || v.retired || v.canBoard === false) return null;
     const invQ = new THREE.Quaternion().copy(v.quaternion).invert();
     const localOffset = new THREE.Vector3().subVectors(point, v.position).applyQuaternion(invQ);
     return {
@@ -1112,7 +1131,7 @@ export class VehicleSystem implements VehicleTargets {
     for (let i = 0; i < this.live.length; i++) {
       const v = this.live[i]!;
       if (v.uid !== vehicleId) continue;
-      if (!v.alive || v.retired) return false;
+      if (!v.alive || v.retired || v.canBoard === false) return false;
       outPos.copy(localOffset).applyQuaternion(v.quaternion).add(v.position);
       return true;
     }
@@ -1123,25 +1142,38 @@ export class VehicleSystem implements VehicleTargets {
    * Cleanly commandeers a live enemy vehicle: writes off/ejects enemy crew without softlocking endless waves,
    * retires the enemy hull, and returns its transform + velocity + health fraction for player takeover.
    */
-  hijack(vehicleId: number): HijackClaim | null {
+  hijack(vehicleId: number, localDriver = false): HijackClaim | null {
     if (!canHijackVehicles(this.ctx)) return null;
     const idx = this.live.findIndex(v => v.uid === vehicleId);
     if (idx < 0) return null;
     const v = this.live[idx]!;
-    if (!v.alive || v.retired) return null;
+    if (!v.alive || v.retired || v.canBoard === false) return null;
 
     const kind = v.def.kind;
     const position = v.position.clone();
     let yaw = 0;
     const velocity = new THREE.Vector3();
+    let airframe: HijackClaim['airframe'];
     if (v instanceof GroundVehicle) {
       yaw = v.drive.yaw;
       velocity.set(Math.sin(yaw) * v.drive.speed, 0, Math.cos(yaw) * v.drive.speed);
+      v.ejectOccupants(velocity);
     } else {
+      if (v instanceof FastRopeHeli || v instanceof EnemyChopper || v instanceof EnemyDoorGunner) {
+        velocity.copy(v.flightVelocity);
+        if (localDriver) airframe = v.captureFrame();
+      }
+      if (v instanceof FastRopeHeli) v.ejectPayload();
+      const flightCrew: EnemyId[] = v instanceof EnemyDoorGunner ? ['trooper', 'gunner'] : ['trooper', 'trooper'];
+      new Crew(this, flightCrew, null).eject((i, at, away) => {
+        const side = i === 0 ? 1 : -1;
+        at.set(side * 1.8, -0.8, i === 0 ? 2.6 : 1.6).applyQuaternion(v.quaternion).add(position);
+        away.set(side, 0, 0.4).applyQuaternion(v.quaternion).setY(0).normalize();
+      }, velocity, 4);
       _dir.set(0, 0, 1).applyQuaternion(v.quaternion);
       yaw = Math.atan2(_dir.x, _dir.z);
     }
-    const healthFraction = Math.max(0.35, Math.min(1, v.health / Math.max(1, v.def.health)));
+    const healthFraction = clamp(v.health / v.def.health, 0, 1);
 
     this.unflag(v);
     // CRITICAL: call v.remove() BEFORE setting v.retired = true, because every Vehicle.remove()
@@ -1150,10 +1182,22 @@ export class VehicleSystem implements VehicleTargets {
     v.alive = false;
     v.retired = true;
     this.live.splice(idx, 1);
-    if (v instanceof EnemyChopper) this.chopperGone(v);
     if (v.tag !== null) this.ctx.campaign.unitGone(v.tag, true, 'hijack');
 
-    return { kind, position, yaw, velocity, healthFraction };
+    return { kind, position, yaw, velocity, healthFraction, airframe, groundRoot: v instanceof GroundVehicle ? v.modelRoot : undefined };
+  }
+
+  crushUnderTracks(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void {
+    for (const v of this.live) {
+      if (!(v instanceof GroundVehicle) || !v.alive || v.def.armoured) continue;
+      if (underTracks(center, yaw, tank, v.position, v.drive.yaw, v.def)) {
+        v.take(Infinity, null, 'aegis_ram', v.position);
+      }
+    }
+    for (const w of this.wrecks) {
+      if (w.keep || w.carried || w.flattened || w.halfWidth > VEHICLES.truck.halfWidth) continue;
+      if (underTracks(center, yaw, tank, w.root.position, w.root.rotation.y, w)) w.flatten();
+    }
   }
 
   /** Physically shoves any destroyed enemy wrecks in front of a moving player vehicle so wrecks never permanently block roads. */
@@ -1163,6 +1207,7 @@ export class VehicleSystem implements VehicleTargets {
     let pushed = 0;
     for (let i = 0; i < this.wrecks.length; i++) {
       const w = this.wrecks[i]!;
+      if (w.flattened || (mass >= 10 && w.halfWidth <= VEHICLES.truck.halfWidth && !w.keep)) continue;
       const dx = w.root.position.x - center.x;
       const dz = w.root.position.z - center.z;
       const reach = radius + Math.max(w.halfWidth, w.halfLength) * 0.9;
@@ -1196,6 +1241,8 @@ export class VehicleSystem implements VehicleTargets {
       if (!v.alive || v.retired) continue;
       v.nearest(center, _near);
       if (_near.distance > radius + 1.35) continue;
+      // A tank must reach a soft vehicle with its tracks, not the broad ram radius.
+      if (mass >= 10 && v instanceof GroundVehicle && !v.def.armoured) continue;
       // Kinetic impact heavily favors the player: high-speed & heavy rams smash enemy trucks/humvees and dent tanks!
       const kinetic = mass * Math.pow(speed, 1.38) * 1.15;
       const dmg = Math.max(95, v.def.armoured ? kinetic * 0.95 : kinetic * 2.15);
@@ -1328,9 +1375,18 @@ export class VehicleSystem implements VehicleTargets {
     return false;
   }
 
-  groundUnder(at: THREE.Vector3): number {
-    const y = this.ctx.world.nav.groundHeight(at.x, at.y - 2.5, at.z);
-    return Number.isNaN(y) ? this.ctx.world.bounds.min.y + 1 : y;
+  /** Probe from the previous belly height so even a long frame can't step through a deck.
+   * Nav ignores some solid roofs, so also sweep the last vertical step against the world. */
+  groundUnder(at: THREE.Vector3, previousY = at.y, belly = 0, ignore?: readonly RAPIER.Collider[]): number {
+    const top = previousY - belly;
+    const y = this.ctx.world.nav.groundHeight(at.x, top - 0.4, at.z);
+    let ground = Number.isFinite(y) ? y : this.ctx.world.bounds.min.y + 1;
+    if (belly > 0 && this.ctx.physics.raycastInto(_a.set(at.x, top + 0.08, at.z), _dir.set(0, -1, 0),
+      Math.max(0.1, previousY - at.y + 0.1), CG.World, _hit) && !this.part(_hit.collider)
+      && !(_hit.collider && ignore?.includes(_hit.collider)) && _hit.normal.y > 0.3) {
+      ground = Math.max(ground, _hit.point.y);
+    }
+    return ground;
   }
 
   callout(at: THREE.Vector3, text: string): void {
@@ -1487,7 +1543,7 @@ export class VehicleSystem implements VehicleTargets {
       for (const o of this.live) {
         if (o !== v && o.alive && o instanceof GroundVehicle) this.lookAhead(v, o.position.x, o.position.z, o.def.halfWidth, o.def.halfLength, o.settled);
       }
-      for (const w of this.wrecks) this.lookAhead(v, w.root.position.x, w.root.position.z, w.halfWidth, w.halfLength, true);
+      for (const w of this.wrecks) if (!w.flattened) this.lookAhead(v, w.root.position.x, w.root.position.z, w.halfWidth, w.halfLength, true);
       v.setTraffic(Math.max(this.clearRoad, 0), this.dodgeRoad);
     }
   }
@@ -1513,7 +1569,7 @@ export class VehicleSystem implements VehicleTargets {
     if (this.shoveIn > 0) return;
     this.shoveIn = SHOVE_EVERY;
     for (const v of this.live) if (v instanceof GroundVehicle) this.shoveFrom(v.position, v.drive.yaw, v.def.halfWidth, v.def.halfLength);
-    for (const w of this.wrecks) this.shoveFrom(w.root.position, w.root.rotation.y, w.halfWidth, w.halfLength);
+    for (const w of this.wrecks) if (!w.flattened) this.shoveFrom(w.root.position, w.root.rotation.y, w.halfWidth, w.halfLength);
   }
 
   private shoveFrom(at: THREE.Vector3, yaw: number, halfWidth: number, halfLength: number): void {

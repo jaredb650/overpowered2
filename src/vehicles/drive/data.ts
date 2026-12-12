@@ -1,6 +1,9 @@
 /**
  * Complete data catalog for all 10 AAA player-driveable vehicles in OVERPOWERED 2.
  */
+import { VEHICLES } from '../../enemies/vehicles/data';
+import { PINTLE } from '../../enemies/vehicles/models';
+import type { VehicleKind } from '../../campaign/types';
 import type { DriveVehicleDef, DriveVehicleId, VehicleWeaponSpec } from './types';
 
 const NONE_WEAPON: VehicleWeaponSpec = {
@@ -1659,3 +1662,22 @@ export const VEHICLE_ASKED: DriveVehicleId | null = (() => {
   if (!raw) return null;
   return (DRIVE_VEHICLE_ORDER as readonly string[]).includes(raw) ? (raw as DriveVehicleId) : null;
 })();
+
+/** Reuse driving controls while keeping the captured hull's dimensions and seat locations. */
+const capturedDefs = new Map<VehicleKind, DriveVehicleDef>();
+export function driveDefinition(id: DriveVehicleId, kind?: VehicleKind): DriveVehicleDef {
+  const base = DRIVE_VEHICLES[id];
+  if (!kind) return base;
+  const cached = capturedDefs.get(kind);
+  if (cached) return cached;
+  const hull = VEHICLES[kind];
+  let seats = base.seats;
+  if (kind === 'truck' || kind === 'humvee') {
+    // The troop carrier has one roof station, no rear flak turret.
+    seats = [base.seats[0]!, { ...DRIVE_VEHICLES.jackal.seats[1]!, muzzleOffset: PINTLE[kind] }];
+  }
+  const def = { ...base, name: hull.name, shortName: hull.name, seats,
+    halfWidth: hull.halfWidth, halfLength: hull.halfLength, halfHeight: hull.roof / 2 };
+  capturedDefs.set(kind, def);
+  return def;
+}

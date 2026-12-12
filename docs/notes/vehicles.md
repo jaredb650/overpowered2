@@ -89,12 +89,34 @@ guest are working machines". The attack helicopter flies on guests too, and come
 - Drones and ATVs from section 17 are not built.
 - Men in a truck are not visible until they get out.
 
+# Taking and leaving a vehicle
+
+`VehicleSystem.hijack` releases the driver, any live gunner and the passengers still aboard. The tank's default crew
+uses three hatches. A truck uses its cab and tailgate. `Crew.next` accounts for a passenger once, including anyone
+who already dismounted. An empty parked vehicle has nobody to throw out.
+
+Local takeovers pass the original ground model or helicopter airframe to `DriveableManager`. The gunship pool gets
+its frame back when the captured vehicle is disposed. `HIJACK_MAP` selects driving controls. The captured kind selects
+the body, dimensions and stations. The hull keeps its velocity and remaining fraction of health.
+
+The quad and motorcycle drivers can use slot 6 in either camera view. The chase camera looks over the shoulder,
+but shots originate at the saddle so firing over a wall still requires a clear line from the rider.
+
+An occupied hull takes damage through the driver's interceptor. Once empty, it takes direct hits through its parked
+collider and blast damage by distance to the hull, even while coasting. Heavy impacts bend private copies of the body
+panels. Tanks can flatten lighter ground vehicles and wrecks. Flattened shells no longer block the road or offer a seat.
+
+Fast-rope passengers bail out when their aircraft goes down, including troops on the ropes. Survivors of the initial
+hit are protected from its splash and the immediate wreck blast for 160 ms. A descending helicopter checks the space
+between its previous belly height and the current one to catch decks crossed in a single frame.
+
 # Player vehicles in co-op
 
 After a player jumps off a motorcycle or leaves another driveable vehicle, the host takes over the empty chassis from the
 last driven pose and velocity. The bike coasts, aircraft fall, and blasts can shove an empty vehicle on the host. Guests
 smooth that motion and can board the same hull when they catch up to it.
-Vehicles staged by a guest join the host's world while they are still empty.
+Vehicles staged by a guest join the host's world while they are still empty. Both occupied and empty snapshots carry
+the captured kind and hull health in the upper bits of the pose flags. Panel dents are local visual effects.
 
 Satchel charges and RGL sticky bombs hold the same point on the body in both screens' copies and stay attached when the
 driver bails. The host sets off a guest's charge from its current position and counts the damage there. See

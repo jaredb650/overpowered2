@@ -47,8 +47,15 @@ const discMaterial = new THREE.MeshBasicMaterial({
 
 const _look = new THREE.Vector3();
 
+export interface CapturedAirframe {
+  root: THREE.Group;
+  rotorMain: THREE.Group;
+  rotorTail: THREE.Group;
+  release(): void;
+}
+
 interface Spinner {
-  part: THREE.Object3D;
+  part: THREE.Group;
   /** The faint disc that goes with it, when it has one. */
   disc: THREE.Object3D | null;
   axis: SpinAxis;
@@ -95,6 +102,19 @@ export class Airframe<M extends string> {
     disc.position.copy(part.position);
     this.root.add(disc);
     spinner.disc = disc;
+  }
+
+  /** Transfer the intact helicopter to a local driver. Pooled frames go back only after the driver retires it. */
+  capture(onRelease?: () => void): CapturedAirframe {
+    const root = this.root;
+    return {
+      root, rotorMain: this.spinners[0]!.part, rotorTail: this.spinners[1]!.part,
+      release() {
+        root.removeFromParent();
+        if (onRelease) onRelease();
+        else root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      },
+    };
   }
 
   /** Shows or hides one rotor, by its place in `spec.rotors`. For an airframe that can lose one. */

@@ -87,7 +87,7 @@ function makeHarness() {
     audio: {
       play: (name: string) => { audioPlays.push(name); },
       music: vi.fn(),
-      startLoop: () => ({ stop: vi.fn(), setPosition: vi.fn(), setPitch: vi.fn(), setVolume: vi.fn() }),
+      startLoop: vi.fn(() => ({ stop: vi.fn(), setPosition: vi.fn(), setPitch: vi.fn(), setVolume: vi.fn() })),
     },
     hud: {
       feed: (text: string) => { feeds.push(text); },
@@ -152,6 +152,7 @@ function makeHarness() {
   const manager = {
     alive,
     queued: 0,
+    knockdown: vi.fn(() => true),
     bossDying: false,
     fieldCleared: false,
     outpost: null as Outpost | null,
@@ -354,7 +355,39 @@ describe('Rooftop Mode endless wave & boss rotation', () => {
 });
 
 describe('FastRopeHeli shoot-down payoff', () => {
-  it('immediately kills remaining onboard AND currently rappelling SWAT troops with kill credit on shoot-down', () => {
+  it('empties an inbound squad on hijack without killing passengers or duplicating the drop', () => {
+    const h = makeHarness();
+    const squad: EnemyId[] = ['trooper', 'gunner', 'trooper', 'trooper'];
+    h.manager.queued = squad.length;
+    const heli = new FastRopeHeli(h.vehicles, new ModelMaterials(h.ctx), new THREE.Vector3(0, 55, 0),
+      new THREE.Vector3(5, 28, 5), 40, squad, null);
+    heli.ejectPayload();
+    heli.ejectPayload();
+    heli.remove();
+    expect(h.manager.knockdown).toHaveBeenCalledTimes(squad.length);
+    expect(h.manager.alive.map(e => e.id)).toEqual(squad);
+    expect(h.killedMen).toHaveLength(0);
+    expect(h.manager.queued).toBe(0);
+  });
+
+  it('does not double-count a midair breakup against the survivors of its own blast', () => {
+    const h = makeHarness();
+    const squad: EnemyId[] = ['trooper', 'trooper', 'trooper', 'trooper'];
+    h.manager.queued = squad.length;
+    const heli = new FastRopeHeli(h.vehicles, new ModelMaterials(h.ctx), new THREE.Vector3(0, 55, 0),
+      new THREE.Vector3(5, 28, 5), 40, squad, null);
+    heli.take(900, null, 'rocket', heli.position);
+    expect(heli.retired).toBe(true);
+    expect(h.manager.queued).toBe(0);
+    expect(h.manager.knockdown).toHaveBeenCalledTimes(4);
+    expect(h.killedMen).toHaveLength(2);
+    for (const e of h.manager.alive.filter(e => e.alive)) {
+      expect(e.bailout?.source).toBe('rocket');
+      expect(e.bailout?.until).toBeGreaterThan(h.ctx.time.elapsed);
+    }
+  });
+
+  it('throws the remaining passengers and rappellers once, with survivors and real casualties', () => {
     const h = makeHarness();
     const materials = new ModelMaterials(h.ctx);
     const zone = HOVER_DROP_ZONES[0]!;
@@ -387,15 +420,17 @@ describe('FastRopeHeli shoot-down payoff', () => {
     expect(heli.onboardCount).toBe(0);
     expect(heli.rappellingCount).toBe(0);
     expect(heli.hasActivePayload).toBe(false);
-    expect(heli.wipedOnboard).toBe(onboardBefore);
-    expect(heli.wipedRappelling).toBe(rappellingBefore);
-    expect(h.killedMen).toHaveLength(rappellingBefore);
+    const count = onboardBefore + rappellingBefore;
+    expect(h.manager.knockdown).toHaveBeenCalledTimes(count);
+    expect(h.manager.alive).toHaveLength(count);
+    expect(h.manager.alive.every(e => !e.pinned && e.airborne && e.verticalSpeed > 0)).toBe(true);
+    expect(h.killedMen).toHaveLength(count / 2);
     for (const k of h.killedMen) {
       expect(k.enemy.alive).toBe(false);
       expect(k.enemy.pinned).toBe(false);
     }
     expect(h.manager.queued).toBe(0);
-    expect(h.awards.some(a => a.label === 'SQUAD WIPED' && a.score >= TRANSPORT.squadWipeBonus)).toBe(true);
+    expect(h.awards.some(a => a.label === 'SQUAD WIPED')).toBe(false);
     expect(h.feeds.some(f => f.includes('SWAT TRANSPORT DOWN'))).toBe(true);
 
     // Let the crashing hull hit the rooftop deck and retire cleanly.
@@ -403,6 +438,8 @@ describe('FastRopeHeli shoot-down payoff', () => {
       heli.update(0.1);
     }
     expect(heli.retired).toBe(true);
+    expect(h.manager.knockdown).toHaveBeenCalledTimes(count);
+    expect(heli.position.y).toBeCloseTo(29.4);
     expect(heli.alive).toBe(false);
   });
 });
@@ -418,7 +455,9 @@ describe('ParatrooperSystem jet drop, mid-air shootability & landing', () => {
     para.launchDrop(zone, squad, 0);
     expect(para.activeJets).toBe(1);
     expect(para.pendingCount).toBe(4);
-    expect(h.audioPlays).toContain('warthog_flyby');
+    expect(h.ctx.render.scene.getObjectByName('ac130')).toBeDefined();
+    expect(h.ctx.audio.startLoop).toHaveBeenCalledWith('ac130_prop_loop', expect.anything());
+    expect(h.audioPlays).not.toContain('warthog_flyby');
     expect(h.feeds).toContain('PARATROOPERS INBOUND');
 
     // Fly jet over zone until all 4 paratroopers jump.

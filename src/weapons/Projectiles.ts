@@ -1686,7 +1686,8 @@ export class Projectiles {
         c.audio.play(SURFACE_SOUND[wall.surface], { position: wall.point, volume: 0.7, pitchJitter: 0.08 });
         if (p.cosmetic) break;
         c.world.objects?.damageExplosive(wall.collider, p.damage, p.source, wall.point);
-        if (p.team === 'player') c.enemies.vehicles?.shot(wall.collider, wall.point, p.damage, p.source);
+        if (p.team === 'player' && c.enemies.vehicles) c.enemies.vehicles.shot(wall.collider, wall.point, p.damage, p.source);
+        else c.progression?.driveables?.hitParked(wall.collider, wall.point, p.damage);
         break;
       default:
         if (p.explosive) {
@@ -1901,7 +1902,9 @@ export class Projectiles {
   private goThrough(p: Projectile, wall: RayHit): boolean {
     const c = this.ctx;
     const dir = this.dir;
-    if (p.team === 'player' && !p.cosmetic && c.enemies.vehicles?.shot(wall.collider, wall.point, p.damage, p.source) === true) {
+    if (!p.cosmetic && (p.team === 'player' && c.enemies.vehicles
+      ? c.enemies.vehicles.shot(wall.collider, wall.point, p.damage, p.source)
+      : c.progression?.driveables?.hitParked(wall.collider, wall.point, p.damage))) {
       p.live = false;
       return true;
     }

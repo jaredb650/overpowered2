@@ -145,7 +145,7 @@ export interface VehicleSeatSpec {
   readonly mountGun?: VehicleMountGun;
   /** True when the passenger keeps their actual hand-held player weapons active (Quad / Moto rear seat!). */
   readonly passengerWeapons?: boolean;
-  /** Optional weapon slot (e.g. `6` for pistols: Judge/Rivet/Ultramag/Autoraffica/Tacker/SPRIG) usable by this seat in 1P view. */
+  /** Optional weapon slot (e.g. `6` for pistols: Judge/Rivet/Ultramag/Autoraffica/Tacker/SPRIG) usable by this seat in both views. */
   readonly fpWeaponSlot?: number;
   /** First-person eye offset in vehicle local space (+Z = nose, +Y = up). */
   readonly fpEye: readonly [number, number, number];
@@ -351,7 +351,7 @@ export function canHijackVehicles(ctx: Ctx): boolean {
   return ctx.campaign?.runner?.mission?.allowVehicleHijack !== false;
 }
 
-/** Maps enemy vehicle kinds to their corresponding player-driveable equivalent on hijack. */
+/** Handling and seat controls only. Captured vehicles retain their own body and dimensions. */
 export const HIJACK_MAP: Readonly<Record<VehicleKind, DriveVehicleId>> = {
   humvee: 'jackal',
   truck: 'bastion',
@@ -360,3 +360,21 @@ export const HIJACK_MAP: Readonly<Record<VehicleKind, DriveVehicleId>> = {
   transport: 'valkyrie',
   doorGunner: 'valkyrie',
 };
+
+// Pose word layout: 8 physics flags, 3 captured-kind bits, then hull health in thousandths.
+// Zero health bits also accept old full-health poses.
+const CAPTURED_KINDS: readonly VehicleKind[] = ['humvee', 'truck', 'tank', 'chopper', 'transport', 'doorGunner'];
+export function hullFlags(kind: VehicleKind | undefined, fraction: number): number {
+  const body = kind ? CAPTURED_KINDS.indexOf(kind) + 1 : 0;
+  const hp = fraction >= 1 ? 0 : Math.max(1, Math.round(fraction * 1000));
+  return (body << 8) | (hp << 11);
+}
+
+export function capturedKind(id: DriveVehicleId, flags: number): VehicleKind | undefined {
+  const kind = CAPTURED_KINDS[((flags >> 8) & 7) - 1];
+  return kind && HIJACK_MAP[kind] === id ? kind : undefined;
+}
+
+export function hullHealth(flags: number): number {
+  return (flags >> 11 || 1000) / 1000;
+}

@@ -7,8 +7,7 @@
  *
  * Shoot-down payoff: fully shootable and destructible via `VehicleSystem`. Shooting it down
  * (or breaking its tail/rotor) during approach, hover, or fast-roping sends it crashing in
- * flames and immediately kills all remaining onboard AND currently rappelling SWAT troops
- * with kill credit and bonus score.
+ * flames and scatters the remaining squad, including anyone already descending.
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -20,6 +19,7 @@ import { ModelMaterials } from '../../progression/modelkit';
 import { UTILITY_AIRFRAME, type UtilityMount } from '../../vehicles/utilityModel';
 import type { Enemy } from '../Enemy';
 import type { OutpostSquad } from '../outpost/squad';
+import { fling } from './crew';
 import { TRANSPORT } from './data';
 import type { VehicleSystem } from './index';
 import { CHOPPER_ENGINE } from './sounds';
@@ -42,8 +42,6 @@ const SMOKE_EVERY = 0.09;
 const ROPE_EXTEND_RATE = 2.4;
 const EGRESS_DIST = 145;
 const HOVER_ARRIVE = 1.5;
-const WIPED_FEED_COLOR = '#ff8c38';
-const ONBOARD_KILL_SCORE = 125;
 
 const _pos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
@@ -116,12 +114,7 @@ export class FastRopeHeli extends Vehicle {
   private spin = 0;
   private fallSpeed = 0;
   private smokeIn = 0;
-  private payloadWiped = false;
   private readonly speaker: AirSpeaker;
-
-  /** Counts of onboard + rappelling troops killed when this transport was shot down. */
-  wipedOnboard = 0;
-  wipedRappelling = 0;
 
   constructor(
     sys: VehicleSystem,
@@ -399,41 +392,50 @@ export class FastRopeHeli extends Vehicle {
     }
   }
 
-  /** Kills all remaining onboard AND currently rappelling SWAT troops immediately on shoot-down. */
-  private wipePayload(source: string): void {
-    if (this.payloadWiped) return;
-    this.payloadWiped = true;
+  private captured = false;
+  captureFrame() {
+    this.captured = true;
+    this.floodlight.removeFromParent();
+    return this.frame.capture();
+  }
 
-    const { sys } = this;
-    const { hud, progression } = sys.ctx;
-    const cause = source || 'transport_crash';
+  get flightVelocity(): THREE.Vector3 { return this.vel; }
+  override get canBoard(): boolean { return this._phase !== 'crashing'; }
 
-    const onboardKilled = this.onboard.length;
-    if (onboardKilled > 0) {
-      sys.manager.queued = Math.max(0, sys.manager.queued - onboardKilled);
-      this.onboard.length = 0;
-      this.wipedOnboard += onboardKilled;
+  /** Both lists are consumed exactly once, whether cut loose by a hijack, rotor loss or a direct kill. */
+  ejectPayload(source?: string): void {
+    const { sys, onboard, rappelling } = this;
+    const { manager } = sys;
+    const o = manager.outpost;
+    if (o && !this.squad && onboard.length) this.squad = o.muster(onboard.length, this.lz);
+    const men: Enemy[] = [];
+    for (const r of rappelling) {
+      r.enemy.pinned = false;
+      if (r.enemy.alive) men.push(r.enemy);
     }
-
-    let rappellingKilled = 0;
-    for (const r of this.rappelling) {
-      const e = r.enemy;
-      e.pinned = false;
-      if (e.alive) {
-        sys.killMan(e, cause, this.position);
-        rappellingKilled++;
+    rappelling.length = 0;
+    for (const [i, id] of onboard.entries()) {
+      manager.queued = Math.max(0, manager.queued - 1);
+      const at = new THREE.Vector3(i % 2 ? -1.75 : 1.75, -1.1, 0.85 - Math.floor(i / 2) * 0.9)
+        .applyQuaternion(this.quaternion).add(this.position);
+      const e = o && this.squad ? o.enlistInto(this.squad, id, at) : manager.spawn(id, at);
+      if (e) men.push(e);
+    }
+    onboard.length = 0;
+    if (!men.length) return;
+    const first = Math.floor(Math.random() * men.length);
+    for (const [i, e] of men.entries()) {
+      const away = e.position.clone().sub(this.position).setY(0);
+      if (away.lengthSq() < 0.01) away.set(1, 0, 0);
+      away.normalize().applyAxisAngle(_up, rand(-0.45, 0.45));
+      fling(sys, e, away, rand(2, 5), rand(7, 12), this.vel);
+      // Leave at least one fighting chance. Subsequent impacts can still kill them.
+      if (source !== undefined) {
+        if ((i + first) % 2 && men.length > 1) sys.killMan(e, source, this.position);
+        else e.bailout = { source, until: sys.ctx.time.elapsed + 0.16 };
       }
     }
-    this.rappelling.length = 0;
-    this.wipedRappelling += rappellingKilled;
-
-    const totalWiped = onboardKilled + rappellingKilled;
-    if (totalWiped > 0 && source.length > 0) {
-      const bonus = onboardKilled * ONBOARD_KILL_SCORE + TRANSPORT.squadWipeBonus;
-      progression.award(bonus, 'SQUAD WIPED', this.position);
-      hud.feed(`SWAT TRANSPORT DOWN — ${totalWiped} KIA`, WIPED_FEED_COLOR);
-      sys.callout(this.position, 'SQUAD WIPED');
-    }
+    if (source) sys.ctx.hud.feed('SWAT TRANSPORT DOWN — TROOPS BAILING OUT', '#ff8c38');
   }
 
   protected broke(part: PartState, point: THREE.Vector3): void {
@@ -460,7 +462,7 @@ export class FastRopeHeli extends Vehicle {
     this.drift.copy(this.vel);
     this.floodlight.visible = false;
     for (const r of this.ropes) r.visible = false;
-    this.wipePayload(source);
+    this.ejectPayload(source);
 
     const { audio, fx } = this.sys.ctx;
     _p.set(0, 1.4, -1.5);
@@ -497,7 +499,7 @@ export class FastRopeHeli extends Vehicle {
     this.alive = false;
     this.retired = true;
     cutAir(this.sys.ctx, this.speaker);
-    this.wipePayload(source);
+    this.ejectPayload(source);
     this.teardownVisuals();
     this.sys.airburst(this.position);
     this.sys.callout(point, 'MID-AIR DETONATION');
@@ -528,7 +530,7 @@ export class FastRopeHeli extends Vehicle {
     this.position.y -= this.fallSpeed * dt;
 
     const killY = sys.ctx.world.objects?.killY;
-    const ground = sys.groundUnder(this.position);
+    const ground = sys.groundUnder(this.position, this.position.y + this.fallSpeed * dt, BELLY);
     const hitRoof = killY == null ? this.position.y - BELLY <= ground : ground > killY && this.position.y - BELLY <= ground;
     const fellIntoChasm = killY != null && this.position.y <= killY - 2;
     if (!hitRoof && !fellIntoChasm) return;
@@ -540,7 +542,7 @@ export class FastRopeHeli extends Vehicle {
 
   protected destroy(source: string, point: THREE.Vector3): void {
     const { sys } = this;
-    this.wipePayload(source);
+    this.ejectPayload(source);
     this.alive = false;
     this.retired = true;
     this.teardownVisuals();
@@ -573,7 +575,7 @@ export class FastRopeHeli extends Vehicle {
     this.frame.hide();
     this.frame.root.removeFromParent();
     // Each transport builds its model fresh (Airframe), so it goes with it; the floodlight cone is shared by all of them.
-    this.frame.root.traverse(o => {
+    if (!this.captured) this.frame.root.traverse(o => {
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry !== sharedBeamGeo) m.geometry.dispose();
     });

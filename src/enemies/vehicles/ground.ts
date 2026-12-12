@@ -14,7 +14,7 @@ import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
 import { EngineSound } from '../../progression/callins/airframe';
 import type { Gun, GunSpec } from '../../vehicles/guns';
 import type { Enemy } from '../Enemy';
-import { Crew } from './crew';
+import { Crew, fling } from './crew';
 import {
   DRIVER_HEALTH, ENGINE_FIRE_BLEED, ENGINE_FIRE_RELOAD, ENGINE_FIRE_SPEED, SOFT_FIRE_AT, SOFT_FIRE_SECONDS, type CannonDef, type GroundDef,
 } from './data';
@@ -221,7 +221,7 @@ export class GroundVehicle extends Vehicle {
   }
 
   /** The model's root: the wreck is made of it, so the co-op host can tell which vehicle a wreck was. */
-  get modelRoot(): THREE.Object3D {
+  get modelRoot(): THREE.Group {
     return this.model.root;
   }
 
@@ -379,6 +379,9 @@ export class GroundVehicle extends Vehicle {
     this.pose(dt);
     this.moved();
     if (order.parked) return;
+    if (this.def.kind === 'tank' && Math.abs(drive.speed) > 2.2) {
+      this.sys.ctx.progression?.driveables?.crushUnderTracks(this.position, drive.yaw, this.def, !this.allied);
+    }
     if (!order.stationary) this.ramStructures(dt);
     if (this.dormantFor <= 0) {
       if (this.def.cannon) this.mainGun(dt, this.def.cannon);
@@ -669,6 +672,34 @@ export class GroundVehicle extends Vehicle {
     if (e[2] < -def.halfLength * 0.8) away.set(-s, 0, -c);
     else away.set(c * Math.sign(e[0]), 0, -s * Math.sign(e[0]));
   };
+
+  ejectOccupants(drift: THREE.Vector3): void {
+    const { def, order, sys } = this;
+    const tank = def.kind === 'tank';
+    const exit = (i: number, at: THREE.Vector3, away: THREE.Vector3): void => {
+      this.exit(i, at, away);
+      // Fan apart even from adjacent tailgate seats. The third hatch opens to the rear.
+      if (away.lengthSq() < 0.01) away.set(-Math.sin(this.drive.yaw), 0, -Math.cos(this.drive.yaw));
+      away.applyAxisAngle(_up, ((i % 3) - 1) * 0.52);
+      at.y += tank ? 0.18 : 0.4;
+    };
+    this.crew.eject(exit, drift, tank ? 9 : 5);
+    if (!order.parked) {
+      if (tank && !order.crew.length) new Crew(sys, def.crew, null).eject(exit, drift, 9);
+      if (!tank && this.driverHealth > 0) {
+        new Crew(sys, ['trooper'], null).eject((_, at, away) => {
+          exit(def.kind === 'truck' ? 3 : 0, at, away);
+          at.y += 0.55;
+        }, drift, 6);
+      }
+    }
+    const gunner = this.rider;
+    this.rider = null;
+    if (gunner?.alive && gunner.pinned) {
+      sys.unseat(gunner);
+      fling(sys, gunner, new THREE.Vector3(-Math.cos(this.drive.yaw), 0, Math.sin(this.drive.yaw)), 8, 9, drift);
+    }
+  }
 
   private disembark(dt: number): void {
     const { crew, drive } = this;

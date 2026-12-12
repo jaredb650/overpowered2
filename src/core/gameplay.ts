@@ -1024,6 +1024,8 @@ export type BurnMode = 'sticky' | 'direct';
 export type { BurnKind } from './contracts';
 
 export interface EnemyInstance {
+  /** Avoid counting the transport's killing hit a second time on the troops it just launched. */
+  bailout?: { source: string; until: number };
   readonly uid: number;
   readonly id: EnemyId;
   readonly char: CharacterInstance;
@@ -1153,6 +1155,9 @@ export interface HijackableVehicle {
 }
 
 export interface HijackClaim {
+  /** Local ownership transfer only. Peers reconstruct the same hull from kind. */
+  readonly groundRoot?: THREE.Group;
+  readonly airframe?: import('../progression/callins/airframe').CapturedAirframe;
   readonly kind: 'humvee' | 'truck' | 'tank' | 'chopper' | 'transport' | 'doorGunner';
   readonly position: THREE.Vector3;
   readonly yaw: number;
@@ -1203,8 +1208,9 @@ export interface VehicleTargets {
   /** Tests whether a collider belongs to a live hijackable enemy vehicle (for Gaff harpoon latching). */
   resolveGrapple?(collider: RAPIER.Collider | null, point: THREE.Vector3, normal: THREE.Vector3, distance: number): VehicleGrappleHit | null;
   /** Ejects enemy crew cleanly (updating wave queues safely), retires the enemy vehicle, and returns its transform for takeover. */
-  hijack?(vehicleId: number): HijackClaim | null;
-  /** Physically shoves destroyed enemy wrecks in front of a moving player vehicle so wrecks can be pushed aside. */
+  hijack?(vehicleId: number, localDriver?: boolean): HijackClaim | null;
+  /** Crush lighter vehicles and wrecks under a moving tank. */
+  crushUnderTracks?(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void;
   pushWrecks?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number): number;
   /** Resolves a high-speed ram or kamikaze collision between a player vehicle and live enemy vehicles. */
   vehicleRam?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number, source: string): { hit: boolean; armored: boolean; killed: boolean; point: THREE.Vector3 } | null;
@@ -1295,6 +1301,7 @@ export interface StreakProgress {
 }
 
 export interface ProgressionSystem extends GameSystem {
+  readonly driveables?: import('../vehicles/drive/manager').DriveableManager;
   readonly score: number;
   readonly kills: number;
   readonly headshots: number;

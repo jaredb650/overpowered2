@@ -1232,7 +1232,7 @@ export class Weapons implements WeaponSystem, Guard {
       this._allowedSlot = null;
       const restore = this.preRestrictWeapon;
       this.preRestrictWeapon = null;
-      // Restore the pre-vehicle weapon silently when holstered (e.g. returning to 3P); if unholstered
+      // Restore the pre-vehicle weapon silently when holstered; if unholstered
       // (bailing out or switching straight to passenger while shooting), keep the held pistol in hand.
       if (this.holstered && restore && restore !== this.current && this.owned.has(restore)) {
         this.current = restore;
@@ -2890,7 +2890,10 @@ export class Weapons implements WeaponSystem, Guard {
     const { player, viewmodel } = this.ctx;
     this.muzzleAt.copy(player.eye).addScaledVector(player.forward, 0.6);
     this.muzzleAt.y -= 0.18;
-    viewmodel.muzzle(this.muzzleAt, left, barrel);
+    const bike = player.parked && this.ctx.progression?.driveables?.active;
+    if (bike && bike.thirdPersonPistol) {
+      bike.riderMuzzle?.getWorldPosition(this.muzzleAt);
+    } else viewmodel.muzzle(this.muzzleAt, left, barrel);
     return this.muzzleAt;
   }
 
@@ -2904,6 +2907,7 @@ export class Weapons implements WeaponSystem, Guard {
    * fx.muzzleFlash's `view` flag cannot do this job: it would also spawn those world parts at view-scene coordinates.
    */
   private flashPoint(at: THREE.Vector3): THREE.Vector3 {
+    if (this.ctx.player.parked && this.ctx.progression?.driveables?.active?.thirdPersonPistol) return at;
     const { render, player } = this.ctx;
     const cam = render.camera;
     this.flashEuler.set(

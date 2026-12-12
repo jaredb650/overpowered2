@@ -4,7 +4,7 @@ import { CG } from '../../core/contracts';
 import { damp, dampAngle, wrapAngle } from '../../core/math';
 import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
 import type { DriveableManager } from '../../vehicles/drive/manager';
-import type { DriveVehicleId } from '../../vehicles/drive/types';
+import { capturedKind, type DriveVehicleId } from '../../vehicles/drive/types';
 import type { DriveableVehicle } from '../../vehicles/drive/vehicle';
 import { carrierLinks, type Carrier } from '../../weapons/hold';
 import type { WorldContext } from './context';
@@ -33,7 +33,7 @@ interface Replica {
 }
 
 export function driveablesOf(w: WorldContext): DriveableManager | null {
-  return (w.ctx.progression as unknown as { driveables?: DriveableManager } | undefined)?.driveables ?? null;
+  return w.ctx.progression?.driveables ?? null;
 }
 
 export function isDriveId(id: unknown): id is DriveVehicleId {
@@ -45,7 +45,7 @@ export function validHullKey(key: unknown): key is number {
 }
 
 export function validHullPose(p: unknown): p is number[] {
-  if (!Array.isArray(p) || p.length !== 13 || !Number.isInteger(p[12]) || p[12] < 0 || p[12] > 255) return false;
+  if (!Array.isArray(p) || p.length !== 13 || !Number.isInteger(p[12]) || p[12] < 0 || p[12] > (1000 << 11) + 0x6ff || ((p[12] >> 8) & 7) > 6) return false;
   for (let i = 0; i < 12; i++) {
     if (typeof p[i] !== 'number' || !Number.isFinite(p[i]) || Math.abs(p[i]) > (i < 3 ? 10000 : 1e7)) return false;
   }
@@ -154,7 +154,7 @@ export class DriveBodies {
       return;
     }
 
-    const vehicle = existing ?? driveablesOf(this.w)?.spawn(kind, _at.set(p[0]!, p[1]!, p[2]!), p[3]!, { poolSlot: pool });
+    const vehicle = existing ?? driveablesOf(this.w)?.spawn(kind, _at.set(p[0]!, p[1]!, p[2]!), p[3]!, { poolSlot: pool, captured: capturedKind(kind, p[12]!) });
     if (!vehicle) return;
     this.link(key, kind, vehicle.stickyCarrier);
     vehicle.setRemoteHidden(false);
@@ -289,7 +289,7 @@ export class DriveBodies {
         || (pool !== null && (typeof pool !== 'string' || pool.length > 48))) continue;
       let r = this.replicas.get(key);
       if (!r || !r.vehicle.alive) {
-        const v = this.find(key) ?? driveablesOf(this.w)?.spawn(kind, _at.set(p[0]!, p[1]!, p[2]!), p[3]!, { poolSlot: pool });
+        const v = this.find(key) ?? driveablesOf(this.w)?.spawn(kind, _at.set(p[0]!, p[1]!, p[2]!), p[3]!, { poolSlot: pool, captured: capturedKind(kind, p[12]!) });
         if (!v || v.def.id !== kind || v.occupied || v.remoteHidden) continue;
         this.link(key, kind, v.stickyCarrier);
         v.coopParkedReplica = true;

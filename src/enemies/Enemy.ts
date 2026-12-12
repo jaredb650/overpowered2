@@ -154,6 +154,7 @@ export class Enemy implements EnemyInstance {
   readonly leapTarget = new THREE.Vector3();
   /** Held off the ground by its own behaviour: clinging to a wall, or hovering. */
   pinned = false;
+  bailout?: { source: string; until: number };
   /** Test Range: stands where it was put. Knockback still moves it, and nothing else does. */
   dummy = false;
   /** Never leaps up a ledge it runs into. The swarm flows that way, and a man in kit does not clear 4.5 m from a stand. */
@@ -392,6 +393,7 @@ export class Enemy implements EnemyInstance {
     this.groundY = 0;
     this.combatBounds = null;
     this.airborne = this.ballistic = this.pinned = this.dummy = this.footbound = this.carried = false;
+    this.bailout = undefined;
     this.verticalSpeed = this.flightLeft = 0;
     this.leapTarget.set(0, 0, 0);
     this.stuck = this.flowUntil = this.probeAt = 0;

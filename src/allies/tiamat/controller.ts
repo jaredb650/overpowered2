@@ -5745,7 +5745,7 @@ export class TiamatAlly {
       }
       for (let i = 0; i < vehSys.wrecks.length; i++) {
         const w = vehSys.wrecks[i]!;
-        if (w.carried) continue;
+        if (w.flattened || w.carried) continue;
         if (w.root.position.distanceTo(_v0) > 7.5 + w.halfLength * 0.5) continue;
         _dir.subVectors(w.root.position, this.position).setY(0);
         if (_dir.lengthSq() < 0.04) _dir.copy(_fwd);
@@ -5786,7 +5786,7 @@ export class TiamatAlly {
     // 1. Existing wrecks (already scorched hulls, zero crew to deal with — slight preference if equally close)
     for (let i = 0; i < vehSys.wrecks.length; i++) {
       const w = vehSys.wrecks[i]!;
-      if (w.carried || w.keep || w.airborne) continue;
+      if (w.flattened || w.carried || w.keep || w.airborne) continue;
       if (w.root.position.y > this.position.y + 3.0) continue;
       if (sector && !this.isPointInsideSector(w.root.position.x, w.root.position.z, sector)) continue;
       const d = Math.hypot(w.root.position.x - this.position.x, w.root.position.z - this.position.z);
@@ -7101,7 +7101,7 @@ export class TiamatAlly {
     let found = false;
     for (let i = 0; i < wrecks.length; i++) {
       const w = wrecks[i]!;
-      if (w.carried || w.airborne) continue;
+      if (w.flattened || w.carried || w.airborne) continue;
       if (w.root.position.y > this.position.y + 2.5) continue;
       if (!this.isIdlePointAllowed(w.root.position)) continue;
       const d = Math.hypot(w.root.position.x - this.position.x, w.root.position.z - this.position.z);

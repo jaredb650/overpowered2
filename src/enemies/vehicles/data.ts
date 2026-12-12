@@ -80,6 +80,8 @@ export interface CannonDef {
 }
 
 export interface WreckDef {
+  /** Height of a fallen fuselage's centre above the surface. Other hulls pivot at their wheels. */
+  belly?: number;
   /** The blast when it goes. Player caught in it takes the barrel's rules. */
   blastRadius: number;
   blastDamage: number;
@@ -263,7 +265,7 @@ export const CHOPPER: ChopperDef = {
     { id: 'pilot', at: [0, 0.35, 4.6], half: [0.65, 0.42, 1.1], charge: 1, sabot: 1 },
     { id: 'tailRotor', at: [0, 1.2, -6.8], half: [0.55, 0.65, 0.4], charge: 0.34, sabot: 0.34 },
   ],
-  wreck: { blastRadius: 8.5, blastDamage: 130, blastScale: 1.9, burnSeconds: 34, burnReach: 1.6, cookOffs: [1.5, 3.4], hop: 0 },
+  wreck: { belly: 1.1, blastRadius: 8.5, blastDamage: 130, blastScale: 1.9, burnSeconds: 34, burnReach: 1.6, cookOffs: [1.5, 3.4], hop: 0 },
   ram: { damage: 0, throw: 0 },
   crew: ['trooper'],
   pilot: {
@@ -294,8 +296,6 @@ export interface TransportDef extends VehicleDef {
   rappelSpeed: number;
   /** Seconds between consecutive SWAT troopers dropping onto the rope. */
   dropInterval: number;
-  /** Bonus score awarded when shot down with troops still onboard or rappelling. */
-  squadWipeBonus: number;
   /** Fall physics when shot down. */
   spinRate: number;
   fallAccel: number;
@@ -314,14 +314,13 @@ export const TRANSPORT: TransportDef = {
     { id: 'pilot', at: [0, 0.35, 3.8], half: [0.95, 0.55, 1.1], charge: 1, sabot: 0.7 },
     { id: 'tailRotor', at: [0, 2.55, -9.8], half: [0.65, 0.85, 0.65], charge: 0.5, sabot: 0.5 },
   ],
-  wreck: { blastRadius: 8.5, blastDamage: 120, blastScale: 1.8, burnSeconds: 26, burnReach: 1.5, cookOffs: [1.8], hop: 0 },
+  wreck: { belly: 1.2, blastRadius: 8.5, blastDamage: 120, blastScale: 1.8, burnSeconds: 26, burnReach: 1.5, cookOffs: [1.8], hop: 0 },
   ram: { damage: 0, throw: 0 },
   crew: [],
   approachSpeed: 28,
   egressSpeed: 34,
   rappelSpeed: 6.5,
   dropInterval: 0.7,
-  squadWipeBonus: 400,
   spinRate: 3.4,
   fallAccel: 11,
 };
@@ -356,7 +355,7 @@ export const DOOR_GUNNER: DoorGunnerDef = {
     { id: 'pilot', at: [0, 0.35, 3.8], half: [0.95, 0.55, 1.1], charge: 1, sabot: 0.65 },
     { id: 'tailRotor', at: [0, 2.55, -9.8], half: [0.65, 0.85, 0.65], charge: 0.45, sabot: 0.45 },
   ],
-  wreck: { blastRadius: 8.5, blastDamage: 130, blastScale: 1.8, burnSeconds: 30, burnReach: 1.6, cookOffs: [1.5, 3.2], hop: 0 },
+  wreck: { belly: 1.2, blastRadius: 8.5, blastDamage: 130, blastScale: 1.8, burnSeconds: 30, burnReach: 1.6, cookOffs: [1.5, 3.2], hop: 0 },
   ram: { damage: 0, throw: 0 },
   crew: [],
   orbit: {

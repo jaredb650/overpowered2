@@ -13,6 +13,10 @@
 import * as THREE from 'three';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import { warthogModel } from '../../progression/callins/warthog';
+import type { CapturedAirframe } from '../../progression/callins/airframe';
+import type { VehicleKind } from '../../campaign/types';
+import { CHIN_GUN, GUNSHIP_AIRFRAME, gunshipTailGroup, groundHull, readGroundHull, PINTLE, PINTLE_GUN, TURRET_RING, TRUNNION, CANNON_MUZZLE } from '../../enemies/vehicles/models';
+import { M134, type GunSpec } from '../guns';
 import { UTILITY_AIRFRAME } from '../utilityModel';
 import { hull } from '../loft';
 import { VehicleBuilder, upgradeModelToPbrArmor } from './textures';
@@ -26,8 +30,9 @@ export interface VehicleModelRig {
   readonly barrel: THREE.Group | null;
   readonly barrelBaseZ: number;
   readonly subTurret: THREE.Group | null;
-  readonly wheelsFront: THREE.Group[];
-  readonly wheelsRear: THREE.Group[];
+  readonly tracks?: readonly (readonly [THREE.Object3D, THREE.Object3D])[];
+  readonly wheelsFront: THREE.Object3D[];
+  readonly wheelsRear: THREE.Object3D[];
   readonly rotorMain: THREE.Group | null;
   readonly rotorTail: THREE.Group | null;
   readonly outriggers: THREE.Group[];
@@ -1114,41 +1119,104 @@ function buildMoto(materials: ModelMaterials): VehicleModelRig {
 // =============================================================================
 // 8. VALKYRIE — Pilotable Door-Gunner Utility Chopper (Reuses Packmule Airframe!)
 // =============================================================================
-function buildValkyrie(materials: ModelMaterials): VehicleModelRig {
+// A stowed mount shares its art with the live mounted view. Gun assets face -Z.
+const mounts = new WeakMap<ModelMaterials, Map<GunSpec, THREE.Group>>();
+function exteriorMount(materials: ModelMaterials, spec: GunSpec): THREE.Group {
+  let cache = mounts.get(materials);
+  if (!cache) mounts.set(materials, cache = new Map());
+  let tpl = cache.get(spec);
+  if (!tpl) {
+    const b = new ModelBuilder();
+    spec.build(b);
+    spec.moving(b);
+    tpl = materials.group(b);
+    if (spec === M134) upgradeModelToPbrArmor(tpl, materials, 'metal');
+    tpl.rotation.y = Math.PI;
+    tpl.scale.setScalar(spec.scale ?? 1);
+    cache.set(spec, tpl);
+  }
+  return tpl.clone();
+}
+
+function capturedGround(materials: ModelMaterials, kind: 'humvee' | 'truck' | 'tank', root: THREE.Group): VehicleModelRig {
+  const hull = readGroundHull(root);
+  root.visible = true;
+  hull.body.position.y = 0;
+  const roof = new THREE.Group();
+  roof.position.fromArray(PINTLE[kind]);
+  if (hull.turret) roof.position.sub(new THREE.Vector3(...TURRET_RING));
+  (hull.turret ?? hull.body).add(roof);
+  roof.add(exteriorMount(materials, PINTLE_GUN));
+  const mg = makeMarker(roof, 0, 0.02, 1.46);
+  const main = hull.barrel ? makeMarker(hull.barrel, ...CANNON_MUZZLE) : mg;
+  const front = makeMarker(hull.body, 0, 1.3, kind === 'truck' ? 4.1 : 2.6);
+  const tracks = hull.tracks.map(t => {
+    t.belt.visible = t.links[0].visible = true;
+    t.links[1].visible = false;
+    return t.links;
+  });
+  return {
+    root, body: hull.body, turret: hull.turret ?? roof, barrel: hull.barrel, barrelBaseZ: TRUNNION[2],
+    subTurret: hull.turret ? roof : null, tracks,
+    wheelsFront: [...hull.steered], wheelsRear: hull.wheels.map(w => w.part).filter(w => !hull.steered.includes(w)),
+    rotorMain: null, rotorTail: null, outriggers: [], boostGlow: [], resupplyRing: null, riders: [],
+    muzzles: { main, coax: main, podLeft: main, podRight: main, roof: mg, front, rear: mg },
+    fpHideParts: [hull.body], meshes: collectMeshes(root),
+  };
+}
+
+export function syncTracks(rig: VehicleModelRig, spin: number): void {
+  if (!rig.tracks) return;
+  const phase = (Math.floor(spin * 2) & 1) === 0;
+  for (const [a, b] of rig.tracks) { a.visible = phase; b.visible = !phase; }
+}
+
+function buildValkyrie(materials: ModelMaterials, captured?: VehicleKind): VehicleModelRig {
+  const attack = captured === 'chopper';
+  const frame = attack ? GUNSHIP_AIRFRAME : UTILITY_AIRFRAME;
   const root = new THREE.Group();
   const body = new THREE.Group();
   body.position.y = 1.65;
   root.add(body);
 
   const hb = new ModelBuilder();
-  UTILITY_AIRFRAME.build(hb);
+  frame.build(hb);
+  const shell = new THREE.Group();
+  body.add(shell);
   const hullGroup = materials.group(hb);
-  upgradeModelToPbrArmor(hullGroup, materials, 'armor');
-  body.add(hullGroup);
+  if (!captured) upgradeModelToPbrArmor(hullGroup, materials, 'armor');
+  shell.add(hullGroup);
 
   // Main & tail rotors from UTILITY_AIRFRAME spec
-  const rMainSpec = UTILITY_AIRFRAME.rotors[0]!;
+  const rMainSpec = frame.rotors[0]!;
   const rmb = new ModelBuilder();
   rMainSpec.build(rmb);
   const rotorMain = materials.group(rmb);
-  upgradeModelToPbrArmor(rotorMain, materials, 'metal');
+  if (!captured) upgradeModelToPbrArmor(rotorMain, materials, 'metal');
   rotorMain.position.set(rMainSpec.at[0], rMainSpec.at[1], rMainSpec.at[2]);
-  body.add(rotorMain);
+  shell.add(rotorMain);
 
-  const rTailSpec = UTILITY_AIRFRAME.rotors[1]!;
+  const rTailSpec = frame.rotors[1]!;
   const rtb = new ModelBuilder();
   rTailSpec.build(rtb);
   const rotorTail = materials.group(rtb);
-  upgradeModelToPbrArmor(rotorTail, materials, 'metal');
+  if (!captured) upgradeModelToPbrArmor(rotorTail, materials, 'metal');
   rotorTail.position.set(rTailSpec.at[0], rTailSpec.at[1], rTailSpec.at[2]);
-  body.add(rotorTail);
+  shell.add(rotorTail);
 
-  // Side door-gunner pintle frame & M134 minigun mount detail
-  const db = new VehicleBuilder();
-  db.cyl(0.04, 0.04, 0.62, 10, STEEL, { at: [1.34, -0.35, 0.2] }, 'metal');
-  db.box(0.24, 0.2, 0.42, GUNMETAL, { at: [1.38, -0.08, 0.2] }, 'metal');
-  db.cyl(0.05, 0.055, 0.92, 10, STEEL, { at: [1.72, -0.08, 0.2], rot: ALONG_X }, 'metal');
-  body.add(db.build(materials));
+  const mount = new THREE.Group();
+  const barrel = new THREE.Group();
+  body.add(mount);
+  mount.add(barrel);
+  if (attack) {
+    shell.add(gunshipTailGroup(materials));
+    mount.position.fromArray(GUNSHIP_AIRFRAME.mounts.chin);
+    barrel.add(exteriorMount(materials, CHIN_GUN));
+  } else {
+    mount.position.set(1.55, -0.17, 0.2);
+    mount.rotation.y = Math.PI / 2;
+    barrel.add(exteriorMount(materials, M134));
+  }
 
   const boostGlow: THREE.Object3D[] = [];
   for (const s of [-1, 1]) {
@@ -1164,19 +1232,22 @@ function buildValkyrie(materials: ModelMaterials): VehicleModelRig {
   }
 
   // Visible pilot + side door gunner!
-  const riders: RiderRig[] = [
+  const riders: RiderRig[] = attack ? [] : [
     buildRiderRig(materials, { seatIndex: 0, parent: body, at: [0.36, -0.18, 2.05], posture: 'cockpit', scale: 0.86 }),
     buildRiderRig(materials, { seatIndex: 1, parent: body, at: [0.92, -0.36, 0.2], posture: 'gunner', yawOffset: Math.PI / 2, scale: 0.9 }),
   ];
 
+  const left = attack ? makeMarker(body, ...GUNSHIP_AIRFRAME.mounts.podLeft) : mount;
+  const right = attack ? makeMarker(body, ...GUNSHIP_AIRFRAME.mounts.podRight) : mount;
   const mDoor = makeMarker(body, 1.55, -0.1, 0.2);
-  const mNose = makeMarker(body, 0, -0.2, 4.8);
+  const mNose = attack ? makeMarker(barrel, 0, 0, 1.98) : makeMarker(body, 0, -0.2, 4.8);
   return {
     root,
     body,
     bodyBaseY: 1.65,
-    turret: null,
-    barrel: null,
+    turret: attack ? mount : null,
+    barrel: attack ? barrel : null,
+    fpHideParts: [mount],
     barrelBaseZ: 0,
     subTurret: null,
     wheelsFront: [],
@@ -1187,7 +1258,7 @@ function buildValkyrie(materials: ModelMaterials): VehicleModelRig {
     boostGlow,
     resupplyRing: null,
     riders,
-    muzzles: { main: mNose, coax: mDoor, podLeft: mDoor, podRight: mDoor, roof: mDoor, front: mNose, rear: mDoor },
+    muzzles: { main: mNose, coax: mDoor, podLeft: left, podRight: right, roof: mDoor, front: mNose, rear: mDoor },
     meshes: collectMeshes(root),
   };
 }
@@ -1902,7 +1973,7 @@ function buildLancer(materials: ModelMaterials): VehicleModelRig {
   };
 }
 
-const vehicleTemplates = new WeakMap<ModelMaterials, Map<DriveVehicleId, VehicleModelRig>>();
+const vehicleTemplates = new WeakMap<ModelMaterials, Map<string, VehicleModelRig>>();
 
 function buildVehicleTemplate(id: DriveVehicleId, materials: ModelMaterials): VehicleModelRig {
   switch (id) {
@@ -1966,6 +2037,7 @@ function cloneVehicleRig(tpl: VehicleModelRig): VehicleModelRig {
     barrel: getOpt(tpl.barrel),
     barrelBaseZ: tpl.barrelBaseZ,
     subTurret: getOpt(tpl.subTurret),
+    tracks: tpl.tracks?.map(([a, b]) => [get(a), get(b)] as const),
     wheelsFront: tpl.wheelsFront.map(get),
     wheelsRear: tpl.wheelsRear.map(get),
     rotorMain: getOpt(tpl.rotorMain),
@@ -2004,18 +2076,34 @@ function cloneVehicleRig(tpl: VehicleModelRig): VehicleModelRig {
   };
 }
 
-export function buildVehicleModel(id: DriveVehicleId, materials: ModelMaterials): VehicleModelRig {
+export function buildVehicleModel(id: DriveVehicleId, materials: ModelMaterials, captured?: VehicleKind, groundRoot?: THREE.Group, airframe?: CapturedAirframe): VehicleModelRig {
+  if (groundRoot && (captured === 'tank' || captured === 'truck' || captured === 'humvee')) {
+    return capturedGround(materials, captured, groundRoot);
+  }
   let byId = vehicleTemplates.get(materials);
   if (!byId) {
     byId = new Map();
     vehicleTemplates.set(materials, byId);
   }
-  let tpl = byId.get(id);
+  const key = captured ?? id;
+  let tpl = byId.get(key);
   if (!tpl) {
-    tpl = buildVehicleTemplate(id, materials);
-    byId.set(id, tpl);
+    tpl = !captured ? buildVehicleTemplate(id, materials)
+      : captured === 'tank' || captured === 'truck' || captured === 'humvee'
+        ? capturedGround(materials, captured, groundHull(materials, captured))
+        : buildValkyrie(materials, captured);
+    byId.set(key, tpl);
   }
-  const rig = cloneVehicleRig(tpl);
+  let rig = cloneVehicleRig(tpl);
+  if (airframe) {
+    // The shell holds the hull, tail and both rotors. Player seat sockets and mounts live outside it.
+    rig.rotorMain!.parent!.removeFromParent();
+    airframe.root.position.set(0, 0, 0);
+    airframe.root.quaternion.identity();
+    airframe.root.visible = true;
+    rig.body.add(airframe.root);
+    rig = { ...rig, rotorMain: airframe.rotorMain, rotorTail: airframe.rotorTail, meshes: collectMeshes(rig.root) };
+  }
   const reg = materials.ctx?.render?.registerBatchedProp?.bind(materials.ctx.render);
   if (reg) {
     const skip = rig.resupplyRing;

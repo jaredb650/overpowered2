@@ -142,6 +142,13 @@ export class EnemyChopper extends Vehicle {
     sayAir(sys.ctx, 'airInbound', this.speaker, { gunship: true });
   }
 
+  captureFrame() {
+    return this.sys.borrowGunship(this.rig);
+  }
+
+  get flightVelocity(): THREE.Vector3 { return this.pilot.velocity; }
+  override get canBoard(): boolean { return this.fate === 'flying'; }
+
   override get center(): THREE.Vector3 {
     return this.rig.frame.root.position;
   }
@@ -434,8 +441,8 @@ export class EnemyChopper extends Vehicle {
     // Nose down in a dive, and held near level in a drop, so each reads as what it is.
     const nose = this.fate === 'diving' ? clamp(this.fallSpeed * 0.03, 0, 0.7) : 0.12;
     _fwd.set(Math.sin(this.yaw) * Math.cos(nose), -Math.sin(nose), Math.cos(this.yaw) * Math.cos(nose));
+    const ground = sys.groundUnder(_pos, root.position.y, BELLY);
     rig.frame.fly(_pos, _fwd, this.dropRoll);
-    const ground = sys.groundUnder(_pos);
     if (_pos.y - BELLY > ground) return;
     _pos.y = ground + BELLY;
     this.position.copy(_pos);

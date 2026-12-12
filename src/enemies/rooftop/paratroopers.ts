@@ -1,7 +1,7 @@
 /**
  * Rooftop Mode Paratrooper Jet Drop system (`ParatrooperSystem`).
  *
- * A high-speed transport jet streaks across the skyscraper skyline with jet-roar audio
+ * A four-engine AC-130 crosses the skyline with a moving turboprop sound
  * and deploys a 3–5 man SWAT squad under parachute canopies over an open `ParatrooperZone`.
  *
  * Gameplay loop:
@@ -16,7 +16,9 @@ import type { Ctx } from '../../core/contracts';
 import type { EnemyId } from '../../core/gameplay';
 import { clamp, mulberry32, rand } from '../../core/math';
 import { ModelMaterials } from '../../progression/modelkit';
-import { warthogModel } from '../../progression/callins/warthog';
+import { AC130_AIRFRAME } from '../../progression/callins/ac130Model';
+import { AC130 } from '../../progression/callins/ac130Data';
+import { Airframe, EngineSound } from '../../progression/callins/airframe';
 import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import type { Outpost } from '../outpost';
@@ -42,6 +44,7 @@ export interface DropZone {
 
 interface JetDrop {
   jet: THREE.Group;
+  frame: ReturnType<typeof dropPlane>;
   origin: THREE.Vector3;
   dir: THREE.Vector3;
   along: number;
@@ -140,13 +143,26 @@ export function buildCanopyMesh(): THREE.Group {
 /** A different deterministic stream for each harness in a co-op Overtime drop. */
 export const paratrooperCanopyPhase = (seed: number, index: number): number => mulberry32(seed ^ Math.imul(index + 1, 0x9e3779b9))() * Math.PI * 2;
 
-/** The drop plane is built fresh for each drop (warthogModel), so its geometry goes with it. */
-function freeJet(jet: THREE.Group): void {
-  jet.removeFromParent();
-  jet.traverse(o => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) m.geometry.dispose();
-  });
+/** Same transport, propeller timing and geometry ownership on host and guests. */
+export function dropPlane(materials: ModelMaterials, ctx: Ctx) {
+  const frame = new Airframe(materials, ctx.render.scene, AC130_AIRFRAME);
+  const engines = new EngineSound(ctx, { ...AC130.engine, near: 65, far: 230 });
+  const { root } = frame;
+  root.scale.setScalar(1.15);
+  root.visible = true;
+  engines.start(0.35);
+  return {
+    root,
+    update(dt: number) {
+      frame.update(dt);
+      engines.update(root.position, 0.75, dt, ctx.render.camera?.position ?? ctx.player.position);
+    },
+    dispose() {
+      engines.stop(0.45);
+      root.removeFromParent();
+      root.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    },
+  };
 }
 
 const _pos = new THREE.Vector3();
@@ -186,14 +202,14 @@ export class ParatrooperSystem {
     return this.drops.length;
   }
 
-  /** Launches a transport jet flyover that drops `squadIds` (typically 3–5 SWAT) above `zone`. */
+  /** Launches a transport flyover that drops `squadIds` (typically 3–5 SWAT) above `zone`. */
   launchDrop(zone: DropZone, squadIds: readonly EnemyId[], bearing = rand(0, Math.PI * 2)): void {
     if (squadIds.length === 0) return;
-    const { audio, hud, render } = this.ctx;
+    const { hud } = this.ctx;
     this.materials ??= new ModelMaterials(this.ctx);
 
-    const jet = warthogModel(this.materials);
-    jet.scale.setScalar(1.15);
+    const frame = dropPlane(this.materials, this.ctx);
+    const jet = frame.root;
     const dir = new THREE.Vector3(Math.cos(bearing), 0, Math.sin(bearing)).normalize();
     const origin = new THREE.Vector3(zone.x, zone.y + JET_ALT_OFFSET, zone.z);
 
@@ -201,7 +217,6 @@ export class ParatrooperSystem {
     jet.position.copy(_pos);
     _look.copy(_pos).add(dir);
     jet.lookAt(_look);
-    render.scene.add(jet);
 
     const net = this.ctx.coop?.world?.overtimeAir;
     const seed = net?.active ? Math.floor(Math.random() * 2 ** 32) : 0;
@@ -209,7 +224,7 @@ export class ParatrooperSystem {
     if (flight) jet.name = 'overtime-drop-plane';
     const squad = this.outpost.muster(squadIds.length, _target.set(zone.x, zone.y, zone.z));
     this.drops.push({
-      jet,
+      jet, frame,
       origin,
       dir,
       along: -JET_ENTRY_DIST,
@@ -223,7 +238,6 @@ export class ParatrooperSystem {
     });
     this.dropsLaunched++;
 
-    audio.play('warthog_flyby', { position: _pos, volume: 1.35 });
     hud.feed('PARATROOPERS INBOUND', FEED_COLOR);
   }
 
@@ -238,6 +252,7 @@ export class ParatrooperSystem {
       const d = this.drops[i]!;
       d.along += PARATROOPER_JET_SPEED * dt;
       d.jet.position.copy(d.origin).addScaledVector(d.dir, d.along);
+      d.frame.update(dt);
 
       if (d.along >= DROP_START_ALONG && d.remaining.length > 0) {
         d.dropIn -= dt;
@@ -250,7 +265,7 @@ export class ParatrooperSystem {
       if (d.along >= JET_EXIT_DIST) {
         // Safety net: if a very large dt jumped past exit before deploying all troops, release remaining cleanly.
         while (d.remaining.length > 0) this.deployParatrooper(d);
-        freeJet(d.jet);
+        d.frame.dispose();
         this.drops.splice(i, 1);
       }
     }
@@ -389,7 +404,7 @@ export class ParatrooperSystem {
         this.manager.queued = Math.max(0, this.manager.queued - d.remaining.length);
         d.remaining.length = 0;
       }
-      freeJet(d.jet);
+      d.frame.dispose();
     }
     this.drops.length = 0;
 

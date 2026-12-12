@@ -46,8 +46,8 @@ const BOOT = '#191d22';
 const GLOVE = '#1f242a';
 const GUN_STEEL = '#2b3138';
 
-/** Default operator accent colors by co-op slot (Slot 0 local player = tactical cyan, Slot 1 = amber, etc.). */
-export const RIDER_ACCENTS: readonly string[] = ['#38e8ff', '#ffaa2b', '#52ff88', '#ff5478'];
+/** Default operator accent colors by co-op slot (Slot 0 local player = Bureau red, Slot 1 = amber, etc.). */
+export const RIDER_ACCENTS: readonly string[] = ['#ff2a22', '#ffaa2b', '#52ff88', '#ff5478'];
 
 const accentMatCache = new Map<string, THREE.MeshBasicMaterial>();
 function getAccentMat(color: string): THREE.MeshBasicMaterial {
@@ -162,7 +162,7 @@ export function buildRiderRig(materials: ModelMaterials, spec: RiderSocketSpec):
   if (spec.scale && spec.scale !== 1) root.scale.setScalar(spec.scale);
   root.visible = false; // hidden until a seat occupant boards!
 
-  const accentHex = RIDER_ACCENTS[spec.seatIndex % RIDER_ACCENTS.length] ?? '#38e8ff';
+  const accentHex = RIDER_ACCENTS[spec.seatIndex % RIDER_ACCENTS.length] ?? '#ff2a22';
 
   // Lower body (pelvis + thighs + shins + boots) posed cleanly for straddle, seated, or standing gunner
   const lb = new VehicleBuilder();
@@ -239,8 +239,8 @@ export function animateRider(
     rig.torso.rotation.x = 0.22 + speedRatio * 0.22 - wheeliePitch * 0.35;
     rig.torso.rotation.z = clamp(steerAngle * 0.45, -0.32, 0.32);
     rig.torso.rotation.y = clamp(steerAngle * 0.28, -0.25, 0.25);
-    rig.head.rotation.y = clamp(steerAngle * 0.4, -0.45, 0.45);
-    rig.head.rotation.x = clamp(-0.18 - speedRatio * 0.14, -0.45, 0.25);
+    rig.head.rotation.y = clamp(steerAngle * 0.4 + lookYawDelta * 0.55, -0.85, 0.85);
+    rig.head.rotation.x = clamp(-0.18 - speedRatio * 0.14 - lookPitch * 0.6, -0.65, 0.35);
   } else if (rig.posture === 'pillion') {
     // Pillion passenger turns upper body & carbine smoothly toward their aim direction!
     rig.torso.rotation.y = clamp(lookYawDelta, -2.4, 2.4);

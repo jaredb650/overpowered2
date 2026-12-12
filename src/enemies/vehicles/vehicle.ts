@@ -80,6 +80,8 @@ export abstract class Vehicle {
   /** Forgets what it was aiming at, so the next look picks a target for its new side (Scramble turns it, and turns it back). */
   retarget(): void {}
 
+  get canBoard(): boolean { return true; }
+
   abstract update(dt: number): void;
   /** The end of it: the blast, the wreck and the books. */
   protected abstract destroy(source: string, point: THREE.Vector3): void;

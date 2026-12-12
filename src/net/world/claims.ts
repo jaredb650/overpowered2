@@ -427,6 +427,15 @@ export class Claims implements WorldModule {
       vehicles.blast(point, { radius: value.radius, damage: Math.min(value.amount, 20000), kind, source: value.source, team: 'player', instakill: value.inst === 1 || undefined });
       return;
     }
+    if (value.part === 'parked') {
+      const hull = ctx.progression?.driveables?.vehicles.find(v => v.exposedHull && v.stickyCarrier.link?.id === value.id);
+      if (!hull) { this.refuse('gone'); return; }
+      point.applyAxisAngle(new THREE.Vector3(0, 1, 0), hull.yaw).add(hull.position);
+      if (hull.hullDistance(point) > 0.5) { this.refusal(from, value, 'shape'); return; }
+      hull.absorbDamage(value.amount, point, false, kind ? 'heavy' : 'light');
+      stats.accepted++;
+      return;
+    }
     const vehicle = this.vehicles.find(value.id);
     // Wrecked on the host before the claim got here.
     if (vehicle && vehicles.claimed(vehicle, value.part, point, value.amount, value.source, kind)) stats.accepted++;

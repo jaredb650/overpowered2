@@ -56,6 +56,7 @@ export class Wreck {
   private readonly rest: THREE.Euler;
   private restY: number;
   private tossed = false;
+  private blocking = true;
   private readonly colliderOffsets: { pos: THREE.Vector3; rot: THREE.Quaternion }[] = [];
   private readonly flung: Flung[] = [];
 
@@ -92,8 +93,8 @@ export class Wreck {
   }
 
   private ensureTossedOffsets(): void {
+    this.unblock();
     if (this.tossed) return;
-    this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
     const inv = this.root.quaternion.clone().invert();
     for (const c of this.colliders) {
       const t = c.translation();
@@ -136,6 +137,27 @@ export class Wreck {
   /** True when the wreck has come down to ground level after being thrown. */
   get airborne(): boolean {
     return !this.carried && (this.root.position.y > this.restY + 0.35 || this.velocityY > 0.25);
+  }
+
+  private unblock(): void {
+    if (!this.blocking) return;
+    this.blocking = false;
+    this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
+  }
+
+  flattened = false;
+
+  flatten(): void {
+    if (this.flattened || this.keep || this.carried) return;
+    this.flattened = true;
+    this.unblock();
+    for (const c of this.colliders) this.sys.ctx.physics.world.removeCollider(c, true);
+    this.colliders.length = 0;
+    this.velocityY = 0;
+    this.velXZ.set(0, 0);
+    this.root.position.y = this.restY;
+    this.root.rotation.set(0, this.rest.y, 0);
+    this.sys.ctx.audio.play('metal_groan', { position: this.root.position, pitch: 0.65 });
   }
 
   /** Sends the whole wreck tumbling across the ground (a Distraint Frame charge or backhand). */
@@ -193,7 +215,7 @@ export class Wreck {
     if (movingXZ) {
       root.position.x += this.velXZ.x * dt;
       root.position.z += this.velXZ.y * dt;
-      this.restY = this.sys.groundUnder(root.position);
+      this.restY = this.sys.groundUnder(root.position) + (this.def.belly ?? 0);
       if (root.position.y <= this.restY + 0.12) {
         const drag = Math.exp(-3.4 * dt);
         this.velXZ.multiplyScalar(drag);
@@ -201,6 +223,7 @@ export class Wreck {
         root.rotation.y += this.tumble.y * dt;
       }
     }
+    const previousY = root.position.y;
     if (root.position.y > this.restY || this.velocityY > 0.01) {
       this.velocityY -= GRAVITY * dt;
       root.position.y += this.velocityY * dt;
@@ -208,9 +231,12 @@ export class Wreck {
       root.rotation.y += this.tumble.y * dt;
       root.rotation.z += this.tumble.z * dt;
     }
+    if (this.def.belly && root.position.y < previousY) {
+      this.restY = this.sys.groundUnder(root.position, previousY, this.def.belly, this.colliders) + this.def.belly;
+    }
+    root.position.y = Math.max(root.position.y, this.restY);
     if (this.tossed) this.syncColliders();
     if (root.position.y > this.restY) return;
-    root.position.y = this.restY;
     const hard = -this.velocityY;
     if (hard > 2.2) {
       // One small bounce, and a slump into the rest pose it will keep.
@@ -229,6 +255,7 @@ export class Wreck {
       root.rotation.copy(this.rest);
       this.syncColliders();
       this.sys.closeGround(root.position, this.rest.y, this.halfWidth, this.halfLength, true);
+      this.blocking = true;
     } else {
       root.rotation.copy(this.rest);
     }
@@ -315,7 +342,10 @@ export class Wreck {
 
   update(dt: number): void {
     this.clock += dt;
-    this.fall(dt);
+    if (this.flattened) {
+      const y = Math.max(0.14, this.root.scale.y - 4 * dt);
+      this.root.scale.set(1 + 0.15 * (1 - y), y, 1.04);
+    } else this.fall(dt);
     if (this.flung.length > 0) this.flight(dt);
     this.cook();
     if (!this.cold) this.smoke(dt);
@@ -331,7 +361,7 @@ export class Wreck {
 
   dispose(): void {
     const { physics } = this.sys.ctx;
-    this.sys.closeGround(this.root.position, this.rest.y, this.halfWidth, this.halfLength, false);
+    this.unblock();
     for (const e of this.emitters) e.stop();
     this.flames?.stop(0.3);
     this.flames = null;

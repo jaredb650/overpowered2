@@ -121,6 +121,14 @@ export class EnemyDoorGunner extends Vehicle {
     sayAir(sys.ctx, 'airInbound', this.speaker, { orbit: true });
   }
 
+  captureFrame() {
+    this.spotlight.removeFromParent();
+    return this.frame.capture();
+  }
+
+  get flightVelocity(): THREE.Vector3 { return this.vel; }
+  override get canBoard(): boolean { return !this.crashing; }
+
   override get center(): THREE.Vector3 {
     return this.frame.root.position;
   }
@@ -344,7 +352,7 @@ export class EnemyDoorGunner extends Vehicle {
     this.position.y -= this.fallSpeed * dt;
 
     const killY = sys.ctx.world.objects?.killY;
-    const ground = sys.groundUnder(this.position);
+    const ground = sys.groundUnder(this.position, this.position.y + this.fallSpeed * dt, BELLY);
     const hitRoof = killY == null ? this.position.y - BELLY <= ground : ground > killY && this.position.y - BELLY <= ground;
     const fellIntoChasm = killY != null && this.position.y <= killY - 2;
     if (!hitRoof && !fellIntoChasm) return;

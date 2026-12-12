@@ -25,6 +25,20 @@ const _land = new THREE.Vector3();
 const _away = new THREE.Vector3();
 const _hit: DamageInfo = { amount: 0, type: 'explosive', point: new THREE.Vector3(), dir: new THREE.Vector3(0, 1, 0), force: 0, source: '' };
 
+/** Give a living body real takeoff velocity before handing it to the recoverable ragdoll.
+ * If the physics budget is full, the normal airborne movement still carries it clear. */
+export function fling(sys: VehicleSystem, e: Enemy, away: THREE.Vector3, lift: number, speed: number, drift: THREE.Vector3): void {
+  e.pinned = false;
+  e.airborne = true;
+  e.verticalSpeed = lift;
+  e.velocity.copy(drift).setY(0);
+  e.yaw = Math.atan2(away.x, away.z);
+  if (!sys.manager.knockdown(e, away, speed)) {
+    e.velocity.addScaledVector(away, speed * 0.7);
+    e.char.anim.play('leap');
+  }
+}
+
 export class Crew {
   private readonly men: EnemyId[];
   private seat = 0;
@@ -75,6 +89,16 @@ export class Crew {
     e.yaw = Math.atan2(_away.x, _away.z);
     e.char.anim.play('leap');
     leapTo(e, _land, LEAP_SECONDS, 1);
+  }
+
+  /** Drain only unclaimed seats. next() owns wave, squad and mission accounting. */
+  eject(exit: (seat: number, at: THREE.Vector3, away: THREE.Vector3) => void, drift: THREE.Vector3, lift: number): void {
+    while (this.aboard > 0) {
+      const i = this.seat;
+      exit(i, _on, _away);
+      const e = this.next(_on);
+      if (e) fling(this.sys, e, _away, lift + (i % 3) * 1.5, rand(6, 10), drift);
+    }
   }
 
   /** It went up with them inside. */

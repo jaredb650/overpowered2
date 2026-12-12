@@ -82,8 +82,15 @@ export class VehicleHits {
    */
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind, quiet = false): boolean {
     const shape = collider ? this.shapes.get(collider.handle) : undefined;
-    if (!shape) return false;
     const { ctx } = this.w;
+    if (!shape) {
+      const hull = ctx.progression?.driveables?.parkedHull(collider);
+      const key = hull?.stickyCarrier.link?.id;
+      if (!key || !hull) return false;
+      _local.copy(point).sub(hull.position).applyAxisAngle(UP, -hull.yaw);
+      this.claims.vehicleHit(key, 'parked', _local, amount, source, kind);
+      return true;
+    }
     const def = VEHICLES[shape.kind];
     _local.copy(point).sub(shape.root.position).applyQuaternion(_q.copy(shape.root.quaternion).invert());
     this.claims.vehicleHit(shape.id, shape.part.id, _local, amount, source, kind);
@@ -99,7 +106,7 @@ export class VehicleHits {
   /** Guest: my explosion. The host works out which vehicles (and Overtime ExtraTargets) stand in it. */
   blast(center: THREE.Vector3, spec: ExplosionSpec): void {
     const extras = (this.w.ctx.enemies?.vehicles as { extras?: readonly unknown[] } | null | undefined)?.extras;
-    if (this.w.hosting || (this.vehicles.none && (!extras || extras.length === 0))) return;
+    if (this.w.hosting || (this.vehicles.none && !this.w.ctx.progression?.driveables?.unoccupiedCount && (!extras || extras.length === 0))) return;
     if (spec.source === 'kiln_thermite' && !this.searable(center, spec.radius)) return;
     this.claims.vehicleBlast(center, spec);
   }

@@ -220,7 +220,7 @@ describe('Quad & Moto 1P driver pistols (slot 6)', () => {
   });
 
   for (const vehicleId of ['quad', 'moto'] as const) {
-    it(`allows driving and shooting all slot-6 pistols (incl. SPRIG & Tacker) in 1P on ${vehicleId}, blocks non-pistol slots, and restores on 3P/exit`, () => {
+    it(`allows driving and shooting all slot-6 pistols (incl. SPRIG & Tacker) in both views on ${vehicleId}, blocks other slots and preserves the pistol across camera changes`, () => {
       const h = makeHarness();
       h.weapons.setLoadout(['smg', 'shotgun', 'rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig', 'sword'], 3);
       expect(h.weapons.current).toBe('smg');
@@ -229,10 +229,19 @@ describe('Quad & Moto 1P driver pistols (slot 6)', () => {
       const veh = new DriveableVehicle(h.ctx, h.materials, h.seats, holster, vehicleId, new THREE.Vector3(), 0);
       expect(veh.board(0)).toBe(true);
 
-      // Boarding starts in 3P: holstered, no slot restriction, standard vehicle HUD.
-      expect(veh.usingHandWeapons).toBe(false);
-      expect(h.weapons.allowedSlot).toBeNull();
-      expect(h.seats.seat?.vehicleHud?.hudMode).toBe('standard');
+      expect(veh.thirdPersonPistol).toBe(true);
+      expect(h.weapons.allowedSlot).toBe(6);
+      expect(h.seats.seat?.vehicleHud?.hudMode).toBe('passenger');
+      for (let i = 0; i < 25; i++) h.stepFrame(veh);
+      const ammo = h.weapons.ammo().mag;
+      h.justPressed.add('fire');
+      h.held.add('fire');
+      h.stepFrame(veh);
+      h.held.delete('fire');
+      expect(h.weapons.ammo().mag).toBeLessThan(ammo);
+      expect(h.fireRay).toHaveBeenCalled();
+      expect(h.ctx.player.eye.distanceTo(veh.position)).toBeLessThan(2);
+      h.fireRay.mockClear();
 
       // Press C (slide action toggles camera on ground vehicles) -> enters 1P!
       h.justPressed.add('slide');
@@ -308,14 +317,14 @@ describe('Quad & Moto 1P driver pistols (slot 6)', () => {
       expect(h.weapons.grenades).toBe(grenadesBefore);
       expect(h.spawnProjectile).not.toHaveBeenCalled();
 
-      // Toggle back to 3P -> holsters, lifts slot restriction, restores pre-vehicle weapon (smg).
+      // Camera changes keep the pistol, ammo and slot restriction.
       h.held.delete('forward');
       h.justPressed.add('slide');
       h.stepFrame(veh);
-      expect(veh.usingHandWeapons).toBe(false);
-      expect(h.weapons.allowedSlot).toBeNull();
-      expect(h.weapons.current).toBe('smg');
-      expect(h.seats.seat?.vehicleHud?.hudMode).toBe('standard');
+      expect(veh.thirdPersonPistol).toBe(true);
+      expect(h.weapons.allowedSlot).toBe(6);
+      expect(h.weapons.current).toBe(heldPistol);
+      expect(h.seats.seat?.vehicleHud?.cameraLabel).toBe('3P');
 
       // Re-entering 1P remembers the pistol we switched to last!
       h.justPressed.add('slide');

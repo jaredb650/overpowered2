@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { lookup } from '../../audio/catalog';
 import { OUTPOST } from '../../campaign/missions/outpost';
 import type { AiWorld } from '../../enemies/aiWorld';
+import { Fleet } from '../../enemies/vehicles/models';
+import { capturedKind, hullFlags, hullHealth, HIJACK_MAP } from './types';
 import { VehicleSystem } from '../../enemies/vehicles';
 import type { Action, Ctx, RayHit } from '../../core/contracts';
 import type { HijackClaim, HijackableVehicle, VehicleRadarTarget } from '../../core/gameplay';
@@ -271,6 +273,160 @@ function emptyInput(): VehicleInput {
     lookY: 0,
   };
 }
+
+describe('vehicle handoff and hull damage', () => {
+  function setup() {
+    const h = makeDriveHarness();
+    const mgr = new DriveableManager(h.ctx, h.materials, h.seats, vi.fn());
+    const fleet = new VehicleSystem({ ctx: h.ctx, enemies: h.ctx.enemies } as AiWorld);
+    Object.assign(h.ctx.enemies, { vehicles: fleet });
+    Object.assign(h.ctx.progression, { driveables: mgr });
+    Object.assign(h.ctx, { time: { elapsed: 12 } });
+    return { ...h, mgr, fleet };
+  }
+
+  it.each(['truck', 'tank', 'humvee'] as const)('keeps the %s hull, consumes queued seats once and ejects its crew', kind => {
+    const { ctx, materials, mgr, fleet } = setup();
+    const crew = kind === 'truck' ? ['trooper', 'trooper', 'gunner', 'trooper'] as const : [];
+    const knockdown = vi.fn(() => true);
+    const enlist = vi.fn();
+    Object.assign(ctx, { campaign: { enlist } });
+    Object.assign(fleet, { materials, fleet: new Fleet(materials, ctx.render.scene) });
+    Object.assign(ctx.enemies, {
+      queued: crew.length, knockdown,
+      spawn: (id: string, at: THREE.Vector3) => ({
+        id, position: at.clone(), alive: true, velocity: new THREE.Vector3(), def: { attacks: [{}] },
+      }),
+    });
+    const v = fleet.spawnGround(kind, { x: 0, y: 0, z: 0, crew, crewTag: 'reinforcements', route: [], tag: null,
+      stationary: true, silentSpawn: true, holdYaw: 0, holds: false, parked: false, waveQueued: true });
+    v.health = v.def.health * 0.2;
+    v.drive.speed = 9;
+    const vehicle = mgr.performHijack(v.uid, true)!;
+    expect(vehicle.model.root).toBe(v.modelRoot);
+    expect(vehicle.captured).toBe(kind);
+    expect(vehicle.velocity.z).toBeCloseTo(9);
+    expect(vehicle.health).toBe(Math.round(vehicle.def.maxHealth * 0.2));
+    expect(fleet.hijack(v.uid)).toBeNull();
+    expect(v.crewAboard).toBe(0);
+    expect(fleet.manager.queued).toBe(0);
+    expect(enlist).toHaveBeenCalledTimes(crew.length);
+    expect(knockdown).toHaveBeenCalledTimes(kind === 'tank' ? 3 : crew.length + 2);
+    mgr.clear();
+  });
+
+  it('holds the exact captured gunship out of the AI pool until its player vehicle is disposed', () => {
+    const { ctx, materials, mgr, fleet } = setup();
+    Object.assign(fleet, { materials });
+    const rig = fleet.rig();
+    rig.frame.fly(new THREE.Vector3(0, 10, 0), new THREE.Vector3(0, 0, 1), 0.27);
+    rig.frame.update(0.4);
+    const airframe = fleet.borrowGunship(rig);
+    fleet.chopperGone(undefined, rig);
+    const phase = airframe.rotorMain.rotation.y;
+    const v = mgr.completeHijack('chopper', new THREE.Vector3(0, 10, 0), 0, new THREE.Vector3(), 0.6, true, { airframe })!;
+    expect(airframe.root.parent).toBe(v.model.body);
+    expect(v.model.rotorMain).toBe(airframe.rotorMain);
+    expect(v.phys.rotorAngle).toBeCloseTo(phase);
+    expect(v.phys.roll).toBeCloseTo(0.27);
+    expect(fleet.rig()).not.toBe(rig);
+    mgr.clear();
+    expect(airframe.root.parent).toBe(ctx.render.scene);
+    expect(fleet.rig()).toBe(rig);
+  });
+
+  it('round trips all captured chassis and remaining health without changing the physics flags', () => {
+    for (const kind of Object.keys(HIJACK_MAP) as (keyof typeof HIJACK_MAP)[]) {
+      const flags = hullFlags(kind, 0.178) | 255;
+      expect(capturedKind(HIJACK_MAP[kind], flags)).toBe(kind);
+      expect(hullHealth(flags)).toBeCloseTo(0.178);
+      expect(flags & 255).toBe(255);
+    }
+    expect(hullHealth(64)).toBe(1);
+    expect(capturedKind('moto', hullFlags('tank', 1))).toBeUndefined();
+  });
+
+  it.each(['moto', 'quad'] as const)('damages an idle %s, skips double damage in the saddle and detonates after a rolling dismount', id => {
+    const { mgr, fleet, explode, removeCollider } = setup();
+    const v = mgr.spawn(id, new THREE.Vector3(), 0);
+    const collider = { handle: 42 } as Parameters<typeof fleet.shot>[0];
+    const pack = { source: 'satchel', kind: 'barrel', damage: 420, radius: 10.5, team: 'player' } as const;
+    expect(fleet.shot(collider, v.position, 20, 'harrow')).toBe(true);
+    expect(v.health).toBe(v.def.maxHealth - 20);
+    expect(fleet.blast(v.position, { ...pack, team: 'enemy', damage: 10, source: 'enemy' })).toBe(1);
+    const hp = v.health;
+    expect(hp).toBe(v.def.maxHealth - 30);
+    v.board();
+    expect(fleet.blast(v.position, pack)).toBe(0);
+    expect(fleet.shot(collider, v.position, 100, 'harrow')).toBe(false);
+    expect(v.health).toBe(hp);
+    v.phys.velocity.set(0, 0, 15);
+    v.phys.speed = 15;
+    v.exit();
+    v.update(0.05);
+    expect(v.position.z).toBeGreaterThan(0);
+    expect(fleet.blast(v.position, pack)).toBe(1);
+    expect(v.alive).toBe(false);
+    expect(fleet.blast(v.position, pack)).toBe(0);
+    expect(explode).toHaveBeenCalledTimes(1);
+    expect(removeCollider).toHaveBeenCalledTimes(1);
+    mgr.clear();
+  });
+
+  it('crushes lighter vehicles across the tracks while clearing adjacent lanes and decks', () => {
+    const { ctx, mgr, removeCollider } = setup();
+    Object.assign(ctx.world.nav, { groundHeight: (_x: number, y: number) => y >= 4 ? 4 : 0 });
+    const v = mgr.spawn('quad', new THREE.Vector3(4, 0, 0), 0);
+    const adjacent = mgr.spawn('quad', new THREE.Vector3(0, 0, 5), 0);
+    const above = mgr.spawn('quad', new THREE.Vector3(0, 4, 0), 0);
+    const tank = mgr.spawn('aegis', new THREE.Vector3(), Math.PI / 2);
+    tank.phys.velocity.set(7, 0, 0);
+    tank.phys.speed = 7;
+    for (let i = 0; i < 6; i++) mgr.update(0.05, true);
+    expect(v.alive).toBe(false);
+    expect(v.model.root.scale.y).toBeLessThan(0.2);
+    expect(removeCollider).toHaveBeenCalledTimes(1);
+    expect([tank.alive, adjacent.alive, above.alive]).toEqual([true, true, true]);
+    mgr.clear();
+    expect(v.model.root.parent).toBeNull();
+  });
+
+  it('lets hostile tracks crush a ridden light vehicle and releases the seat and damage interceptor', () => {
+    const { ctx, mgr, push } = setup();
+    const bike = mgr.spawn('moto', new THREE.Vector3(), 0);
+    bike.board();
+    mgr.crushUnderTracks(bike.position, 0, DRIVE_VEHICLES.aegis);
+    expect(mgr.active).toBe(bike);
+    mgr.crushUnderTracks(bike.position, 0, DRIVE_VEHICLES.aegis, true);
+    expect(bike.alive).toBe(false);
+    expect(mgr.active).toBeNull();
+    expect(ctx.player.interceptor).toBeNull();
+    expect(push).toHaveBeenCalled();
+    mgr.clear();
+  });
+
+  it('bends the impacted shell on a private geometry copy and frees it on teardown', () => {
+    const { mgr } = setup();
+    const v = mgr.spawn('jackal', new THREE.Vector3(), 0);
+    const meshes = v.model.meshes.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+    const original = meshes.map(m => m.geometry);
+    v.absorbDamage(140, new THREE.Vector3(0, 0, 4), false, 'heavy');
+    const i = meshes.findIndex((m, i) => m.geometry !== original[i]);
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(meshes[i]!.geometry.getAttribute('position').array).not.toEqual(original[i]!.getAttribute('position').array);
+    mgr.clear();
+    expect(meshes[i]!.geometry).toBe(original[i]);
+  });
+
+  it('sweeps a descending helicopter from the last belly height across a thin roof', () => {
+    const { ctx, fleet, mgr } = setup();
+    const nav = vi.fn(() => Number.NaN);
+    Object.assign(ctx.world.nav, { groundHeight: nav });
+    expect(fleet.groundUnder(new THREE.Vector3(0, -2, 0), 3, 1.4)).toBe(0);
+    expect(nav.mock.calls[0]).toEqual([0, expect.closeTo(1.2), 0]);
+    mgr.clear();
+  });
+});
 
 describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
   it('builds sculptural 3D rigs with valid muzzles and bounding boxes for all 13 vehicles', () => {

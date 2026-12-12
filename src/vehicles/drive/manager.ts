@@ -4,9 +4,11 @@
  * Badlands 10-vehicle Motor Pool & Airbase Apron staging, Test Range showcase vehicles, and `?vehicle=`.
  */
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import { EXPLOSIONS } from '../../weapons/data';
 import type { Ctx } from '../../core/contracts';
 import { ON_RANGE } from '../../core/devflags';
-import type { HijackClaim, HijackableVehicle } from '../../core/gameplay';
+import type { ExplosionSpec, HijackClaim, HijackableVehicle } from '../../core/gameplay';
 import { ACTIVE } from '../../contracts/select';
 import type { ModelMaterials } from '../../progression/modelkit';
 import type { SeatRig } from '../seat';
@@ -29,7 +31,8 @@ import {
 } from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
 import { canHijackVehicles, HIJACK_MAP, type DriveVehicleId } from './types';
-import { DriveableVehicle } from './vehicle';
+import { underTracks } from './impact';
+import { DriveableVehicle, type DriveSpawnOptions } from './vehicle';
 import { mountOfVehicle } from '../../enemies/aiWorld';
 
 import type { MuzzleKind, TracerKind } from '../../core/contracts';
@@ -117,6 +120,7 @@ export class DriveableManager {
   readonly vehicles: DriveableVehicle[] = [];
   /** Vehicles The Sandbox's terminals spawned (src/proving), oldest first: `spawnCapped` keeps their number down. */
   private readonly capped: DriveableVehicle[] = [];
+  private readonly crushed: { root: THREE.Group; age: number }[] = [];
   private hijackHoldId = -1;
   private hijackHoldElapsed = 0;
   private reboardCooldown = 0;
@@ -322,6 +326,76 @@ export class DriveableManager {
     }
   }
 
+  parkedHull(collider: RAPIER.Collider | null): DriveableVehicle | undefined {
+    if (collider) return this.vehicles.find(v => v.matchesHull(collider.handle));
+  }
+
+  hitParked(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, heavy = false): boolean {
+    const v = this.parkedHull(collider);
+    if (!v || v.coopParkedReplica) return false;
+    return v.absorbDamage(amount, point, false, heavy ? 'heavy' : 'light');
+  }
+
+  blastParked(center: THREE.Vector3, spec: ExplosionSpec): number {
+    if (spec.cosmetic || spec.playerOnly || !(spec.radius > 0)) return 0;
+    let caught = 0;
+    for (const v of this.vehicles) {
+      if (!v.exposedHull || v.coopParkedReplica) continue;
+      const dist = v.hullDistance(center);
+      if (dist > spec.radius) continue;
+      const falloff = 1 - dist / spec.radius * (1 - EXPLOSIONS[spec.kind].edgeDamage);
+      // A planted demolition pack couples directly to the hull. One charge can wreck a light bike.
+      const contact = spec.source === 'satchel' && dist < 0.35;
+      v.absorbDamage(spec.instakill ? Infinity : spec.damage * falloff * (contact ? 1.5 : 1), center, false, 'heavy');
+      caught++;
+    }
+    return caught;
+  }
+
+  /** Both friendly and hostile tanks can roll over exposed, lighter chassis. */
+  crushUnderTracks(at: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }, hostile = false): void {
+    for (const v of this.vehicles) {
+      if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica || v.def.mass >= 8
+        || v.def.category === 'jet' || v.def.category === 'helicopter' || !v.phys.grounded) continue;
+      if ((v.occupied || v.occupiedSeatCount) && (!hostile || !v.occupied)) continue;
+      if (!underTracks(at, yaw, tank, v.position, v.yaw, v.def)) continue;
+      const root = v.model.root;
+      v.health = 0;
+      if (v.occupied) {
+        v.alive = false;
+        v.exit(false);
+        this.ctx.player.push(new THREE.Vector3(Math.cos(yaw) * 5, 9, -Math.sin(yaw) * 5));
+        this.ctx.hud.feed(`${v.def.name} CRUSHED — EJECTED!`, '#ff4a3a');
+      }
+      v.dispose();
+      // No collision or boarding once the tracks bite. Keep only a short-lived visual shell.
+      this.ctx.render.scene.add(root);
+      this.crushed.push({ root, age: 0 });
+      this.ctx.audio.play('metal_groan', { position: v.position, pitch: 0.7 });
+      this.ctx.fx.sparks(v.position, new THREE.Vector3(0, 1, 0), 32, 0xffbd60);
+    }
+  }
+
+  private stepCrushing(dt: number): void {
+    for (const v of this.vehicles) {
+      if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica
+        || v.def.category !== 'tracked' || !v.phys.grounded || v.speed < 2.2) continue;
+      this.crushUnderTracks(v.position, v.yaw, v.def);
+      this.ctx.enemies.vehicles?.crushUnderTracks?.(v.position, v.yaw, v.def);
+    }
+    for (let i = this.crushed.length - 1; i >= 0; --i) {
+      const scrap = this.crushed[i]!;
+      scrap.age += dt;
+      const t = THREE.MathUtils.smoothstep(scrap.age, 0, 0.22);
+      scrap.root.scale.set(1 + t * 0.12, 1 - t * 0.87, 1 + t * 0.06);
+      if (scrap.age > 11) scrap.root.position.y -= dt;
+      if (scrap.age >= 12) {
+        scrap.root.removeFromParent();
+        this.crushed.splice(i, 1);
+      }
+    }
+  }
+
   /** Currently occupied player vehicle, or null when on foot or in another seat. */
   get active(): DriveableVehicle | null {
     for (const v of this.vehicles) {
@@ -350,9 +424,10 @@ export class DriveableManager {
     yaw: number,
     onCrewExit: () => void,
     onRequestSeatSwap: (targetSeat: number) => boolean,
+    captured?: HijackClaim['kind'],
   ): DriveableVehicle | null {
     if (!this.ctx.player.alive || this.seats.occupied) return null;
-    const v = this.spawn(id, position, yaw, { poolSlot });
+    const v = this.spawn(id, position, yaw, { poolSlot, captured });
     v.remoteDriverSlot = driverSlot;
     v.onRequestSeatSwap = onRequestSeatSwap;
     v.onCrewExit = () => {
@@ -428,7 +503,7 @@ export class DriveableManager {
     id: DriveVehicleId,
     position: THREE.Vector3,
     yaw: number,
-    opts?: { velocity?: THREE.Vector3; healthFraction?: number; poolSlot?: string | null; exitLocked?: boolean },
+    opts?: DriveSpawnOptions,
   ): DriveableVehicle {
     while (this.vehicles.length >= MAX_PLAYER_VEHICLES) {
       const idx = this.vehicles.findIndex(v => !v.occupied && !v.poolSlot);
@@ -453,9 +528,9 @@ export class DriveableManager {
       this.hijackHoldElapsed = 0;
       return null;
     }
-    const claim = this.ctx.enemies?.vehicles?.hijack?.(enemyVehicleId);
+    const claim = this.ctx.enemies?.vehicles?.hijack?.(enemyVehicleId, true);
     if (!claim) return null;
-    return this.completeHijack(claim.kind, claim.position, claim.yaw, claim.velocity, claim.healthFraction, viaGrapple);
+    return this.completeHijack(claim.kind, claim.position, claim.yaw, claim.velocity, claim.healthFraction, viaGrapple, claim);
   }
 
   /** Spawns and boards a hijacked enemy vehicle (used locally on solo/host, and after host grant on co-op guests). */
@@ -466,13 +541,13 @@ export class DriveableManager {
     velocity: THREE.Vector3,
     healthFraction: number,
     viaGrapple: boolean,
+    transfer?: Pick<HijackClaim, 'groundRoot' | 'airframe'>,
   ): DriveableVehicle | null {
     if (!canHijackVehicles(this.ctx) || !this.ctx.player.alive || this.seats.occupied) return null;
     const driveId = HIJACK_MAP[kind];
-    const vehicle = this.spawn(driveId, position, yaw, {
-      velocity,
-      healthFraction: Math.max(0.55, healthFraction),
-    });
+    // Aircraft AI tracks the centre. Driving physics tracks the skid plane.
+    const at = DRIVE_VEHICLES[driveId].category === 'helicopter' ? position.clone().setY(position.y - 1.65) : position;
+    const vehicle = this.spawn(driveId, at, yaw, { velocity, healthFraction, captured: kind, groundRoot: transfer?.groundRoot, airframe: transfer?.airframe });
 
     if (vehicle.board(0, true)) {
       const bonus = viaGrapple ? GRAPPLE_HIJACK_BONUS : HIJACK_BONUS;
@@ -481,7 +556,7 @@ export class DriveableManager {
       this.ctx.audio?.play('metal_clang', { position, volume: 0.9, pitch: 0.85 });
       this.ctx.fx?.sparks?.(position, new THREE.Vector3(0, 1, 0), 22, 0xffd166);
       this.ctx.progression?.award?.(bonus, title, position);
-      this.ctx.hud?.feed?.(`${title} — ${DRIVE_VEHICLES[driveId].name} (+${bonus})`, '#ffd166');
+      this.ctx.hud?.feed?.(`${title} — ${vehicle.def.name} (+${bonus})`, '#ffd166');
       this.ctx.hud?.floatText?.(position, title, '#ffd166');
       this.ctx.camera?.addTrauma?.(0.35);
       this.ctx.events?.emit?.('vehicle:boarded', {
@@ -520,6 +595,7 @@ export class DriveableManager {
     if (this.reboardCooldown > 0) this.reboardCooldown = Math.max(0, this.reboardCooldown - dt);
     const wasOccupied = this.seats.occupied;
 
+    this.stepCrushing(dt);
     // Prune dead vehicles and tick live vehicles.
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i]!;
@@ -652,6 +728,8 @@ export class DriveableManager {
     this.clearPrompt();
     for (const v of this.vehicles) v.dispose();
     this.vehicles.length = 0;
+    for (const scrap of this.crushed) scrap.root.removeFromParent();
+    this.crushed.length = 0;
     this.capped.length = 0;
     this.hijackHoldId = -1;
     this.hijackHoldElapsed = 0;

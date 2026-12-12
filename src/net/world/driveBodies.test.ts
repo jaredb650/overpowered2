@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { ExplosionSpec } from '../../core/gameplay';
+import { hullFlags, hullHealth } from '../../vehicles/drive/types';
 import { carry, carrierLinks, Hold } from '../../weapons/hold';
 import { makeRange } from '../../weapons/testkit';
 import type { WorldEvent } from '../worldProtocol';
@@ -29,7 +30,7 @@ function world(hosting: boolean) {
     sendSide: (kind: number, packet: unknown, to?: string) => sendSide(kind, structuredClone(packet), to),
     session: { lobby: { me: { slot: hosting ? 0 : 1 } } },
   } as unknown as WorldContext;
-  function makeHull(kind: string, position = new THREE.Vector3(), yaw = 0, opts?: { poolSlot: string | null }) {
+  function makeHull(kind: string, position = new THREE.Vector3(), yaw = 0, opts?: { poolSlot: string | null; captured?: string }) {
     const root = new THREE.Object3D();
     const body = new THREE.Object3D();
     root.add(body);
@@ -37,15 +38,16 @@ function world(hosting: boolean) {
     root.position.copy(position);
     root.rotation.y = yaw;
     return {
-      uid: ++uid, alive: true, occupied: false, isRemoteDriven: false, remoteHidden: false, coopParkedReplica: false,
+      uid: ++uid, captured: opts?.captured, flags: 64, alive: true, occupied: false, isRemoteDriven: false, remoteHidden: false, coopParkedReplica: false,
       def: { id: kind, mass: 2 }, poolSlot: opts?.poolSlot ?? null, stickyCarrier: carry(null, body, root),
       position: root.position, yaw, velocity: new THREE.Vector3(), phys: { speed: 0 },
       setRemoteHidden(on: boolean) { this.remoteHidden = on; },
       wirePose(out: number[]) {
         out.splice(0, out.length, ...pose(this.position.x, this.position.y, this.yaw));
+        out[12] = this.flags;
         return out;
       },
-      applyParkedPose(p: number[]) { this.position.set(p[0]!, p[1]!, p[2]!); this.yaw = root.rotation.y = p[3]!; },
+      applyParkedPose(p: number[]) { this.flags = p[12]!; this.position.set(p[0]!, p[1]!, p[2]!); this.yaw = root.rotation.y = p[3]!; },
       dispose() { this.alive = false; root.removeFromParent(); },
     };
   }
@@ -120,6 +122,23 @@ describe('riderless vehicle snapshots', () => {
     expect(guest.radialListeners.size).toBe(0);
     host.bodies.dispose();
     expect(host.radialListeners.size).toBe(0);
+  });
+
+  it('keeps a damaged captured transport distinct from the standard truck after a guest dismount', () => {
+    const host = world(true), guest = world(false);
+    const p = pose(7);
+    p[12] = hullFlags('truck', 0.323) | 64;
+    expect(validHullPose(p)).toBe(true);
+    host.bodies.park(0x2000001, 'bastion', null, p, [0, 0, 0], false);
+    host.bodies.update(0.016);
+    guest.hear(host.sendSide.mock.lastCall![1]);
+    expect(host.vehicles[0]!.captured).toBe('truck');
+    expect(guest.vehicles[0]!.captured).toBe('truck');
+    expect(hullHealth(guest.vehicles[0]!.flags)).toBeCloseTo(0.323);
+    p[12] = 7 << 8;
+    expect(validHullPose(p)).toBe(false);
+    p[12] = 1001 << 11;
+    expect(validHullPose(p)).toBe(false);
   });
 
   it('validates incomplete rows and interpolates angle wraparound toward rest', () => {

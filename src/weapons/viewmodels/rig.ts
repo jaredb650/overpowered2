@@ -1110,6 +1110,7 @@ export class Rig implements ViewmodelRig {
   }
 
   update(): void {
+    this.root.visible = !this.ctx.progression?.driveables?.active?.thirdPersonPistol;
     const def = this.def;
     if (!def) return;
     const playerDt = this.ctx.time.playerDt;
