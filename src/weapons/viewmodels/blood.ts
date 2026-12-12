@@ -23,6 +23,8 @@ export const VmBloodTuning = {
   /** Dry blood stays this long, then wears off over `wear` seconds. */
   hold: 150,
   wear: 120,
+  /** Seconds for water to carry a stain away, even after leaving the fountain. */
+  rinse: 1.15,
   /** Blood arriving this soon after the last lot is the same spatter: one layer, one direction. */
   merge: 1.2,
   /** What two old layers may add up to when they are folded into one to make room. */
@@ -73,10 +75,12 @@ export class BloodCoat {
   readonly even = new Float32Array(BLOOD_LAYERS);
   /** 1: the surface was in the body (a blade), so every side of it is wet, whichever way it faced. */
   readonly through = new Float32Array(BLOOD_LAYERS);
+  private readonly washStart = new Float64Array(BLOOD_LAYERS).fill(Infinity);
   private readonly order = [0, 1, 2];
 
   /** What is left of layer `i` at `now`, after wear. */
   shown(i: number, now: number): number {
+    if (now >= this.washStart[i]! + VmBloodTuning.rinse) return 0;
     const age = now - this.born[i]!;
     return this.amount[i]! * (1 - smoothstep(VmBloodTuning.hold, VmBloodTuning.hold + VmBloodTuning.wear, age));
   }
@@ -86,15 +90,26 @@ export class BloodCoat {
     return 1 - smoothstep(VmBloodTuning.dryFrom, VmBloodTuning.dryTo, now - this.born[i]!);
   }
 
-  /** The most any layer shows. Zero is a clean surface, and the shader skips all of this. */
+  /** Rinsing blood is already clean for gameplay. Only the shader sees the runoff. */
   most(now: number): number {
     let m = 0;
-    for (let i = 0; i < BLOOD_LAYERS; i++) m = Math.max(m, this.shown(i, now));
+    for (let i = 0; i < BLOOD_LAYERS; i++) {
+      if (this.washStart[i] === Infinity) m = Math.max(m, this.shown(i, now));
+    }
     return m;
   }
 
-  clear(): void {
-    this.amount.fill(0);
+  clear(washAt?: number): void {
+    if (washAt === undefined) {
+      this.amount.fill(0);
+      this.washStart.fill(Infinity);
+      return;
+    }
+    // Contact repeats every frame. Start each layer once, including new hits while immersed.
+    for (let i = 0; i < BLOOD_LAYERS; i++) {
+      if (this.shown(i, washAt) <= 0) this.amount[i] = 0;
+      else if (this.washStart[i] === Infinity) this.washStart[i] = washAt;
+    }
   }
 
   /** Blood arrives from (`dx`, `dy`, `dz`), a unit vector in this surface's space. `random` gives the new layer its drops. */
@@ -104,7 +119,7 @@ export class BloodCoat {
     const T = VmBloodTuning;
     let newest = -1;
     for (let i = 0; i < BLOOD_LAYERS; i++) {
-      if (this.shown(i, now) > 0.004 && (newest < 0 || this.born[i]! > this.born[newest]!)) newest = i;
+      if (this.washStart[i] === Infinity && this.shown(i, now) > 0.004 && (newest < 0 || this.born[i]! > this.born[newest]!)) newest = i;
     }
     if (newest >= 0 && now - this.born[newest]! < T.merge) {
       // The same burst: one spatter, from between the two directions, as wet as it was.
@@ -121,6 +136,8 @@ export class BloodCoat {
     }
     let slot = -1;
     for (let i = 0; i < BLOOD_LAYERS; i++) if (this.shown(i, now) <= 0.004) { slot = i; break; }
+    // Reuse runoff before folding live stains together.
+    if (slot < 0) slot = this.sorted().find(i => this.washStart[i] !== Infinity) ?? -1;
     if (slot < 0) {
       // Full: the two oldest are both long dry and look alike. The oldest takes the other's blood, and its place is free.
       const by = this.sorted();
@@ -131,6 +148,7 @@ export class BloodCoat {
     }
     const o = slot * 3;
     this.dir[o] = dx; this.dir[o + 1] = dy; this.dir[o + 2] = dz;
+    this.washStart[slot] = Infinity;
     this.amount[slot] = amount;
     this.born[slot] = now;
     this.seed[slot] = random();
@@ -152,7 +170,7 @@ export class BloodCoat {
    * Fills the shader's two rows of three: `a` is direction and seed, `b` is amount, wetness, the even share and `through`.
    * Returns the most any layer shows.
    */
-  write(now: number, a: { set(x: number, y: number, z: number, w: number): unknown }[], b: { set(x: number, y: number, z: number, w: number): unknown }[]): number {
+  write(now: number, a: { set(x: number, y: number, z: number, w: number): unknown }[], b: { set(x: number, y: number, z: number, w: number): unknown }[], wash?: Float32Array): number {
     if (this.amount[0]! <= 0 && this.amount[1]! <= 0 && this.amount[2]! <= 0) return 0;
     const by = this.sorted();
     let most = 0;
@@ -160,6 +178,7 @@ export class BloodCoat {
       const i = by[k]!;
       const o = i * 3;
       const shown = this.shown(i, now);
+      if (wash) wash[k] = clamp((now - this.washStart[i]!) / VmBloodTuning.rinse, 0, 1);
       most = Math.max(most, shown);
       a[k]!.set(this.dir[o]!, this.dir[o + 1]!, this.dir[o + 2]!, this.seed[i]!);
       b[k]!.set(shown, this.wet(i, now), this.even[i]!, this.through[i]!);

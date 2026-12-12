@@ -503,6 +503,9 @@ drawn exactly once on every frame, the flicker frames included. Take that sheet 
 throws blood back at the player, and it lands on the gun in the hands and on both gloves: wet and bright, dry and dark a minute
 later, worn off a few minutes after that.
 
+- **Fountain rinse.** Water starts a 1.15-second rinse on each existing layer. Drops slide down and thin into trails
+  even if the player runs straight through. New hits after exit stay separate. Gameplay counts the coat as clean on
+  contact, and a new run still clears it instantly.
 - **What throws it.** The rig listens to `enemy:killed` and `enemy:hit`. A kill gives `killBlood` (a gib 1, a sliced body 0.95,
   a blast 0.85, a shotgun 0.75, a bullet 0.42, a quarter more for a head; nothing for fire, shock, a vaporized body or a
   machine) times `closeness`: all of it inside 1.3 m of the eye, none past 5 m. Every blow of the blade in the hands that lands

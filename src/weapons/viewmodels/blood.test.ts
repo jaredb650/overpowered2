@@ -39,6 +39,22 @@ describe('what a kill throws', () => {
 describe('a coat of blood', () => {
   const rng = mulberry32(7);
 
+  it('rinses once through repeated contact and keeps new splatter separate after exit', () => {
+    const c = new BloodCoat(), a = rows(), b = rows(), wash = new Float32Array(BLOOD_LAYERS);
+    c.add(0, 0, -1, 0.8, 0, 0.3, rng);
+    c.clear(0);
+    c.clear(T.rinse / 2);
+    expect(c.most(0)).toBe(0);
+    expect(c.write(T.rinse / 2, a, b, wash)).toBeCloseTo(0.8);
+    expect(wash[0]).toBeCloseTo(0.5);
+    c.add(0, 1, 0, 0.4, 0.6, 0.3, rng);
+    expect(c.write(T.rinse, a, b, wash)).toBeCloseTo(0.4);
+    expect(b[0]!.x).toBe(0);
+    expect(wash[1]).toBe(0);
+    c.clear();
+    expect(c.write(T.rinse, a, b, wash)).toBe(0);
+  });
+
   it('starts clean, and a first spatter is one wet layer', () => {
     const c = new BloodCoat();
     expect(c.most(0)).toBe(0);

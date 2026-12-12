@@ -46,6 +46,7 @@ export interface VmUniforms {
  */
 export interface BloodUniforms {
   uWater: { value: number };
+  uWash: { value: Float32Array };
   /** Per layer, oldest first: the unit vector toward where the blood came from, in the mesh's own space, and its seed. */
   uBloodA: { value: THREE.Vector4[] };
   /** Per layer: how much, how wet (1 fresh, 0 dry), and the share that ignores how far forward a surface is. */
@@ -56,7 +57,7 @@ export interface BloodUniforms {
 
 function bloodUniforms(): BloodUniforms {
   const row = () => Array.from({ length: BLOOD_LAYERS }, () => new THREE.Vector4(0, 0, -1, 0));
-  return { uWater: { value: 0 }, uBloodA: { value: row() }, uBloodB: { value: row().map(v => v.set(0, 0, 0, 0)) }, uBloodOn: { value: 0 } };
+  return { uWash: { value: new Float32Array(BLOOD_LAYERS) }, uWater: { value: 0 }, uBloodA: { value: row() }, uBloodB: { value: row().map(v => v.set(0, 0, 0, 0)) }, uBloodOn: { value: 0 } };
 }
 
 // --- Detail textures -----------------------------------------------------------------------------
@@ -416,6 +417,7 @@ uniform vec4 uBloodA[${BLOOD_LAYERS}];
 uniform vec4 uBloodB[${BLOOD_LAYERS}];
 uniform float uBloodOn;
 uniform float uWater;
+uniform float uWash[${BLOOD_LAYERS}];
 varying vec2 vBloodF;
 varying vec4 vScopeClip;
 varying float vScopeZ;
@@ -590,18 +592,25 @@ if (uBloodOn > 0.003) {
     float vmSoak = (vmKindId > 5.5 && vmKindId < 6.5) ? 1.0 : 0.0;
     // Hot steel cooks it off.
     float vmCook = 1.0 - smoothstep(0.12, 0.45, vmHot);
+    // Screen-up in the surface's own coordinates, including skinned fingers.
+    vec3 vmUp = dFdy(vOP);
+    vmUp /= max(length(vmUp), 0.00001);
     for (int i = 0; i < ${BLOOD_LAYERS}; i++) {
       vec4 bA = uBloodA[i];
       vec4 bB = uBloodB[i];
       if (bB.x < 0.004) continue;
-      float wet = bB.y;
+      float wash = uWash[i];
+      float wet = mix(bB.y, 1.0, smoothstep(0.0, 0.25, wash));
       float facing = dot(vmN, bA.xyz);
       // What the eye sees of a gun is mostly its back and top, which face away from a kill in front: so facing only shades
       // the amount, and it is the streaks that show which way the blood came.
       float cover = bB.x * mix(mix(0.42, 1.0, smoothstep(-0.8, 0.55, facing)), 1.0, bB.w) * mix(0.5 + 0.5 * vmFwd, 1.0, bB.z) * vmCook * vmTakes;
       // The field is squeezed along the way the blood was travelling, so its blobs are long that way: a surface square to
       // it cuts them round, and one it came in low over cuts them as streaks.
-      vec3 q = vOP - bA.xyz * (dot(vOP, bA.xyz) * 0.7);
+      // Sample uphill so drops run down. Uneven flow pulls them into narrow trails.
+      float flow = wash * wash * (0.025 + 0.045 * vmBig.r + 0.012 * vmFine.g);
+      vec3 sourceP = vOP + vmUp * flow;
+      vec3 q = sourceP - bA.xyz * (dot(sourceP, bA.xyz) * 0.7);
       q = q * ${(1 / SPATTER_TILE).toFixed(3)} + vec3(bA.w * 7.31 + float(i) * 0.37, bA.w * 3.17, bA.w * 5.53);
       float big = texture(tSpatter, q).r;
       float small = texture(tSpatter, q.zxy * ${SPATTER_FINE.toFixed(2)} + 0.41).r;
@@ -613,7 +622,16 @@ if (uBloodOn > 0.003) {
       float ss = clamp(fwidth(small) * 0.75, 0.008, 0.3) * soft;
       float drops = smoothstep(at - sb, at + sb, big);
       float specks = smoothstep(at2 - ss, at2 + ss, small);
-      float m = max(drops, specks);
+      float remaining = 1.0;
+      if (wash > 0.0) {
+        // The top clears first, leaving translucent streaks behind the moving drops.
+        float delay = clamp(vViewPosition.y * 1.6 + vmBig.b * 0.32, 0.0, 0.55);
+        remaining = 1.0 - smoothstep(delay, delay + 0.45, wash);
+        vec3 trail = (vmUp - bA.xyz * (dot(vmUp, bA.xyz) * 0.7)) * flow * ${(1 / SPATTER_TILE).toFixed(3)};
+        float tail = max(texture(tSpatter, q - trail * 0.18).r, texture(tSpatter, q - trail * 0.36).r);
+        drops = max(drops, 0.45 * smoothstep(at - sb, at + sb, tail) * smoothstep(0.0, 0.3, wash));
+      }
+      float m = max(drops, specks) * remaining;
       // Thin at a drop's edge, standing thick in its middle.
       float thick = max(drops * smoothstep(0.0, 0.16, big - at), specks * smoothstep(0.0, 0.2, small - at2) * 0.7);
       vec3 fresh = mix(vec3(0.46, 0.005, 0.007), vec3(0.13, 0.0015, 0.0025), thick);
@@ -627,7 +645,7 @@ if (uBloodOn > 0.003) {
       vmMetal *= 1.0 - over;
       vmBloodCol = mix(vmBloodCol, col, m);
       vmBloodM = max(vmBloodM, m);
-      vmBloodH = max(vmBloodH, thick * mix(0.3, 1.0, wet) * (1.0 - vmSoak));
+      vmBloodH = max(vmBloodH, remaining * thick * mix(0.3, 1.0, wet) * (1.0 - vmSoak));
     }
   }
 }

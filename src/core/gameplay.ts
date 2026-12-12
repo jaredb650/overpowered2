@@ -574,7 +574,7 @@ export interface ReloadMeta {
 
 /** First-person arms and weapons. WeaponSystem drives it; it never changes game state. */
 export interface ViewmodelRig extends GameSystem {
-  cleanBlood?(): void;
+  cleanBlood?(mode?: 'wash'): void;
   /** Raises this weapon with a draw animation lasting `seconds`. */
   equip(id: WeaponId, seconds: number): void;
   /** Lowers the arms out of view. */

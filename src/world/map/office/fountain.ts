@@ -128,7 +128,7 @@ export class Fountain {
     this.washing = !!here && here.y >= -0.1 && here.y < F.water + 0.1 && r < F.radius - 0.04;
     this.wetness = this.washing ? 1 : Math.max(0, this.wetness - dt / 14);
     if (this.washing) {
-      this.ctx.viewmodel?.cleanBlood?.();
+      this.ctx.viewmodel?.cleanBlood?.('wash');
       const sheath = this.ctx.weapons?.katanaSheath;
       if (sheath) sheath.bloody = false;
     }

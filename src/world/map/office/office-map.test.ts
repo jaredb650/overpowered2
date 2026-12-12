@@ -409,7 +409,7 @@ describe('The Office', () => {
       tick(90);
       rig.input.simulate('forward', false);
       expect(rig.player.position.z).toBeLessThan(28.5);
-      expect(cleanBlood).toHaveBeenCalled();
+      expect(cleanBlood).toHaveBeenCalledWith('wash');
       expect(blade.bloody).toBe(false);
       expect(water.washing).toBe(false);
       expect(water.wetness).toBeGreaterThan(0.8);

@@ -1078,11 +1078,11 @@ export class Rig implements ViewmodelRig {
     this.execHands?.ownIaido(view !== null);
   }
 
-  /** Every gun and both gloves clean: a new run. */
-  cleanBlood(): void {
-    for (const coat of this.coats.values()) coat.clear();
-    this.handCoats[0].clear();
-    this.handCoats[1].clear();
+  /** A new run clears immediately. A dip rinses even holstered gear on the same clock. */
+  cleanBlood(mode?: 'wash'): void {
+    const start = mode === 'wash' ? this.bloodClock : undefined;
+    for (const coat of this.coats.values()) coat.clear(start);
+    for (const coat of this.handCoats) coat.clear(start);
   }
 
   /** Hands the shader this frame's blood: the coat of the gun that is out, and each glove's. */
@@ -1094,9 +1094,9 @@ export class Rig implements ViewmodelRig {
     const now = this.bloodClock;
     const on = DevFlags.vmBlood;
     const coat = this.def ? this.coats.get(this.def.id) : undefined;
-    b.gun.uBloodOn.value = on && coat ? coat.write(now, b.gun.uBloodA.value, b.gun.uBloodB.value) : 0;
-    b.handR.uBloodOn.value = on ? this.handCoats[0].write(now, b.handR.uBloodA.value, b.handR.uBloodB.value) : 0;
-    b.handL.uBloodOn.value = on ? this.handCoats[1].write(now, b.handL.uBloodA.value, b.handL.uBloodB.value) : 0;
+    b.gun.uBloodOn.value = on && coat ? coat.write(now, b.gun.uBloodA.value, b.gun.uBloodB.value, b.gun.uWash.value) : 0;
+    b.handR.uBloodOn.value = on ? this.handCoats[0].write(now, b.handR.uBloodA.value, b.handR.uBloodB.value, b.handR.uWash.value) : 0;
+    b.handL.uBloodOn.value = on ? this.handCoats[1].write(now, b.handL.uBloodA.value, b.handL.uBloodB.value, b.handL.uWash.value) : 0;
   }
 
   update(): void {
