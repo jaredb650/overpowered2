@@ -10,7 +10,7 @@ import { DECAL_RINGS, Decals, RING_CAPACITY } from '../render/Decals';
 import type { MaterialPatcher } from '../render/materials/patch';
 import type { BakedSet } from '../render/materials/TextureBaker';
 import { makeCtx } from '../sandbox/harness';
-import type { BloodField } from './blood';
+import { BloodField, BloodTuning } from './blood';
 import { poolDiameterForVolume, PourField, PourTuning } from './pour';
 import type { SpurtField } from './spurt';
 import { SurfaceBloodField } from './surfaceBlood';
@@ -404,6 +404,8 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     decals.clear();
     expect(decals.live('blood')).toBe(0);
     expect(decals.updatePool(handle, 0.25, 20.0)).toBe(false);
+    decals.add('blood', pos, nrm, 0.3);
+    expect(decals.updatePool(0, 0.25, 20.0)).toBe(false);
   });
 
   it('standing man pours from hip/belt hem (>= 0.6 m), hanging hand pours off fingertips, lying body pours off side edge, and far body is not running', () => {
@@ -675,3 +677,77 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
 });
 
 
+
+describe('spill lifetimes', () => {
+  it('caches misses, budgets the first probes and never splashes on an imaginary floor', () => {
+    const h = makeHarness();
+    let rays = 0;
+    h.ctx.physics.raycastInto = () => { rays++; return false; };
+    for (let i = 0; i < PourTuning.maxPoints; i++) {
+      const { char, bone } = makeFakeChar(h.scene, i, 1, 0);
+      h.pour.feed(char, bone, 0, 0, 0, 0, i ? 0.8 : 0.01, 3);
+    }
+    h.step(1 / 60);
+    expect(rays).toBe(PourTuning.raysPerFrame);
+    h.advance(0.1);
+    expect(rays).toBe(PourTuning.maxPoints);
+    h.advance(10);
+    expect(h.splashes).toHaveLength(0);
+    expect(h.pools.size).toBe(0);
+    expect(h.pour.activeCount).toBe(0);
+  });
+
+  it('grows a loose-piece spill without stacking or rotating decals', () => {
+    const h = makeHarness();
+    const blood = new BloodField(h.ctx);
+    blood.pool(new THREE.Vector3(0, 0.1, 0), 0.8, 1);
+    let last = 0;
+    for (let i = 0; i < 90; i++) {
+      h.step(1 / 60);
+      blood.update(1 / 60);
+      const rec = h.pools.get(1)!;
+      expect(rec.diameter).toBeGreaterThanOrEqual(last);
+      last = rec.diameter;
+    }
+    expect(last).toBeCloseTo(0.8 * 0.72);
+    expect(h.placePoolCalls).toBe(1);
+    expect(h.updatePoolCalls).toBeGreaterThan(8);
+    expect(h.updatePoolCalls).toBeLessThanOrEqual(21);
+  });
+
+  it('defers a one-time landing when the frame is full and discards pending spills on sweep', () => {
+    const h = makeHarness();
+    const blood = new BloodField(h.ctx);
+    const p = new THREE.Vector3(0, 0.1, 0);
+    for (let i = 0; i < BloodTuning.maxQueued; i++) blood.splatRay(p, new THREE.Vector3(1, 0, 0), 2, 0.1);
+    blood.update(1 / 60);
+    expect(blood.raysUsed).toBe(BloodTuning.raysPerFrame);
+    blood.pool(p, 0.8, 2);
+    p.x = 5;
+    blood.update(1 / 60);
+    expect(h.pools.get(1)?.x).toBe(0);
+    expect(blood.raysUsed).toBeLessThanOrEqual(BloodTuning.raysPerFrame);
+    blood.pool(p, 0.6, 2);
+    blood.sweep();
+    blood.update(1 / 60);
+    expect(h.placePoolCalls).toBe(1);
+  });
+
+  it('resumes a finished pool from its old edge and replaces only a retired handle', () => {
+    const h = makeHarness();
+    const owner = new THREE.Group();
+    const p = new THREE.Vector3(0, 0.9, 0);
+    expect(h.pour.startDeathPool(owner, p, 1, 0, 'limb', 0.58)).toBe(false);
+    p.y = 0.12;
+    expect(h.pour.startDeathPool(owner, p, 1, 0, 'limb', 0.58)).toBe(true);
+    h.advance(30);
+    const old = h.pools.get(1)!.diameter;
+    h.pour.upgradeDeathPool(owner, 'sever');
+    h.step(1 / 60);
+    expect(h.pools.get(1)!.diameter - old).toBeLessThan(0.04);
+    h.pools.clear();
+    h.advance(25);
+    expect(h.placePoolCalls).toBe(2);
+    expect(h.pools.get(2)!.diameter).toBeGreaterThanOrEqual(PourTuning.death.sever.targetMin);
+  });
+});

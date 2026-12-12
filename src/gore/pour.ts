@@ -356,7 +356,7 @@ export class PourField {
   private rng = 0x2f6e2b1;
   private lastSplashAudioAt = -10;
   private frameSplashes = 0;
-  private frameRays = 0;
+  private firstLip = 0;
 
   /** Counters for unit tests and diagnostics. */
   feeds = 0;
@@ -581,11 +581,12 @@ export class PourField {
   }
 
   /** Drops any pour points belonging to a removed/reclaimed character (floor pools remain). */
-  forget(char: CharacterInstance): void {
+  forget(char: CharacterInstance, mask?: Uint8Array): void {
     for (let i = 0; i < this.lips.length; i++) {
       const p = this.lips[i]!;
-      if (p.active && p.owner === char.root) this.retirePoint(p);
+      if (p.active && p.owner === char.root && (!mask || mask[p.boneIdx])) this.retirePoint(p);
     }
+    if (mask) return;
     for (let i = 0; i < this.pools.length; i++) {
       const p = this.pools[i]!;
       if (p.active && p.owner === char.root) p.owner = null;
@@ -612,11 +613,14 @@ export class PourField {
     const now = this.ctx.time.elapsed;
     const T = PourTuning;
     this.frameSplashes = 0;
-    this.frameRays = 0;
+    let rays = T.raysPerFrame;
+    const first = this.firstLip;
 
     const decay = Math.exp(-stepDt / T.flowDecay);
+    const speedDecay = Math.exp(-26 * stepDt);
 
-    for (let i = 0; i < this.lips.length; i++) {
+    for (let k = 0; k < this.lips.length; k++) {
+      const i = (first + k) % this.lips.length;
       const p = this.lips[i]!;
       if (!p.active) continue;
       const char = p.char;
@@ -630,7 +634,7 @@ export class PourField {
       const vx = (_v.x - p.prevWx) / stepDt;
       const vz = (_v.z - p.prevWz) / stepDt;
       const instSpeed = Math.hypot(vx, vz);
-      p.horizSpeed = Math.max(instSpeed, p.horizSpeed * 0.65);
+      p.horizSpeed = Math.max(instSpeed, p.horizSpeed * speedDecay);
       p.prevWx = _v.x;
       p.prevWz = _v.z;
       p.wx = _v.x;
@@ -639,23 +643,26 @@ export class PourField {
 
       // Refresh floor contact below lip (budgeted).
       const movedSq = (p.wx - p.lastRayX) ** 2 + (p.wz - p.lastRayZ) ** 2;
-      if (!p.hasFloor || now >= p.nextFloorRayAt || movedSq > 0.0016) {
-        if (this.frameRays < T.raysPerFrame || !p.hasFloor) {
-          this.frameRays++;
-          p.nextFloorRayAt = now + T.floorRayEvery;
-          p.lastRayX = p.wx;
-          p.lastRayZ = p.wz;
-          if (this.ctx.physics.raycastInto(_v.set(p.wx, p.wy + 0.03, p.wz), _down, 3.6, CG.World, _hit)) {
-            p.hasFloor = true;
-            p.floorX = _hit.point.x;
-            p.floorY = _hit.point.y;
-            p.floorZ = _hit.point.z;
-            p.floorNx = _hit.normal.x;
-            p.floorNy = _hit.normal.y;
-            p.floorNz = _hit.normal.z;
-          } else {
-            p.hasFloor = false;
-          }
+      // Share the budget even over a void. A cached miss is valid until the next probe,
+      // and a delayed probe must not keep painting a ledge the lip has already left.
+      if (movedSq > 0.0016 || (p.hasFloor && p.wy < p.floorY - 0.04)) p.hasFloor = false;
+      if (rays > 0 && (now >= p.nextFloorRayAt || movedSq > 0.0016 || p.wy < p.floorY - 0.04)) {
+        rays--;
+        this.firstLip = (i + 1) % this.lips.length;
+        p.nextFloorRayAt = now + T.floorRayEvery;
+        p.lastRayX = p.wx;
+        p.lastRayZ = p.wz;
+        if (this.ctx.physics.raycastInto(_v.set(p.wx, p.wy + 0.03, p.wz), _down, 3.6, CG.World, _hit)) {
+          p.hasFloor = true;
+          p.floorX = _hit.point.x;
+          p.floorY = _hit.point.y;
+          p.floorZ = _hit.point.z;
+          p.floorNx = _hit.normal.x;
+          p.floorNy = _hit.normal.y;
+          p.floorNz = _hit.normal.z;
+        } else {
+          p.hasFloor = false;
+          p.floorY = -Infinity;
         }
       }
 
@@ -699,7 +706,7 @@ export class PourField {
       }
 
       // Retire once completely dry and idle.
-      if (p.pendingVolume <= 0.005 && p.inFlightVolume <= 0.005 && p.flow < 0.03 && now - p.lastFedAt >= T.idleRetire && p.beadProgress <= 0) {
+      if (p.pendingVolume <= 0.015 && p.inFlightVolume <= 0.01 && p.flow < 0.03 && now - p.lastFedAt >= T.idleRetire && p.beadProgress <= 0) {
         this.retirePoint(p);
         continue;
       }
@@ -716,6 +723,8 @@ export class PourField {
         p.pendingVolume = Math.max(0, p.pendingVolume - take);
         p.inFlightVolume += take;
 
+        // Let a stream fall into open space without banking volume for a later teleport.
+        if (!p.hasFloor && p.streamReach >= 1) p.inFlightVolume = 0;
         if (p.hasFloor && p.floorNy > 0.55 && (p.streamReach >= dropHeight - 0.04 || dropHeight <= T.minDropHeight)) {
           const moving = p.horizSpeed > 0.35;
           if (p.inFlightVolume > 0) {
@@ -780,48 +789,33 @@ export class PourField {
     this.stepDeathPools(now);
   }
 
-  private stepDeathPools(now: number): void {
+  /** A decal handle can be recycled under heavy splatter, even on the last growth tick. */
+  private drawPool(p: PourPool, now: number, ripple: boolean): void {
     const decals = this.ctx.render.decals;
-    for (let i = 0; i < this.pools.length; i++) {
-      const p = this.pools[i]!;
-      if (!p.active || !p.isDeath) continue;
+    if (p.decalHandle < 0 || !decals.updatePool?.(p.decalHandle, p.diameter, now, ripple)) {
+      if (!decals.placePool) return;
+      p.decalHandle = decals.placePool(_v.set(p.x, p.y, p.z), _n.set(p.nx, p.ny, p.nz),
+        p.diameter, p.rotation, p.aspect, p.isDeath ? 'death' : 'pour');
+    }
+    p.drawnDiameter = p.diameter;
+    p.lastRippleAt = now;
+  }
+
+  private stepDeathPools(now: number): void {
+    for (const p of this.pools) {
+      if (!p.active || !p.isDeath || p.diameter >= p.deathTargetDia) continue;
       const age = now - p.deathStartAt;
       if (age < 0) continue;
-      if (age <= p.deathDuration) {
-        const frac = p.deathDuration > 0 ? clamp(age / p.deathDuration, 0, 1) : 1;
-        const target = p.deathStartDia + (p.deathTargetDia - p.deathStartDia) * Math.pow(frac, p.deathPower);
-        if (target > p.diameter) p.diameter = target;
-        p.lastFedAt = now;
-        const needResize = Math.abs(p.diameter - p.drawnDiameter) >= 0.0025;
-        const needWet = now - p.lastRippleAt >= 0.40;
-        if (needResize || needWet) {
-          p.lastRippleAt = now;
-          const updated = p.decalHandle >= 0 && decals.updatePool?.(p.decalHandle, p.diameter, now, false) === true;
-          if (updated) {
-            p.drawnDiameter = p.diameter;
-          } else if (decals.placePool) {
-            p.decalHandle = decals.placePool(
-              _v.set(p.x, p.y, p.z),
-              _n.set(p.nx, p.ny, p.nz),
-              p.diameter,
-              p.rotation,
-              p.aspect,
-              'death',
-            );
-            p.drawnDiameter = p.diameter;
-          }
-        }
-        if (p.diameter - p.wetReportedDia >= 0.04) {
-          p.wetReportedDia = p.diameter;
-          this.onWetSpot?.(p.x, p.y, p.z, Math.max(0.14, p.diameter * 0.5));
-        }
-      } else if (p.diameter < p.deathTargetDia - 0.001) {
-        // Snap cleanly to final target size once, then stop refreshing `wetTime` so the pool dries naturally.
-        p.diameter = p.deathTargetDia;
-        p.lastFedAt = now;
-        p.lastRippleAt = now;
-        const updated = p.decalHandle >= 0 && decals.updatePool?.(p.decalHandle, p.diameter, now, false) === true;
-        if (updated) p.drawnDiameter = p.diameter;
+      const done = age >= p.deathDuration;
+      const target = done ? p.deathTargetDia :
+        p.deathStartDia + (p.deathTargetDia - p.deathStartDia) * Math.pow(age / p.deathDuration, p.deathPower);
+      p.diameter = Math.max(p.diameter, target);
+      p.lastFedAt = now;
+      if (done || p.diameter - p.drawnDiameter >= 0.0025 || now - p.lastRippleAt >= 0.40) {
+        this.drawPool(p, now, false);
+      }
+      if (done || p.diameter - p.wetReportedDia >= 0.04) {
+        p.wetReportedDia = p.diameter;
         this.onWetSpot?.(p.x, p.y, p.z, Math.max(0.14, p.diameter * 0.5));
       }
     }
@@ -838,7 +832,7 @@ export class PourField {
     d.vx = (this.nextRand() - 0.5) * jitter;
     d.vy = -0.22;
     d.vz = (this.nextRand() - 0.5) * jitter;
-    d.floorY = p.hasFloor ? p.floorY : p.wy - 3.0;
+    d.floorY = p.hasFloor ? p.floorY : -Infinity;
     d.floorNx = p.floorNx;
     d.floorNy = p.floorNy;
     d.floorNz = p.floorNz;
@@ -854,9 +848,9 @@ export class PourField {
       const d = this.drops[i]!;
       if (!d.active) continue;
       d.age += dt;
-      d.vy -= g * dt;
       d.x += d.vx * dt;
-      d.y += d.vy * dt;
+      d.y += (d.vy - 0.5 * g * dt) * dt;
+      d.vy -= g * dt;
       d.z += d.vz * dt;
       if (d.y <= d.floorY) {
         d.active = false;
@@ -908,12 +902,13 @@ export class PourField {
     alongX: number,
     alongZ: number,
     kind: DeathBleedKind,
+    maxDrop = 1.45,
   ): boolean {
     if (this.hasDeathPool(owner)) {
       this.upgradeDeathPool(owner, kind);
       return true;
     }
-    if (!this.ctx.physics.raycastInto(_v.set(point.x, point.y + 0.35, point.z), _down, 1.8, CG.World, _hit)) return false;
+    if (!this.ctx.physics.raycastInto(_v.set(point.x, point.y + 0.35, point.z), _down, 0.35 + maxDrop, CG.World, _hit)) return false;
     if (_hit.normal.y <= 0.55) return false;
 
     const now = this.ctx.time.elapsed;
@@ -978,11 +973,15 @@ export class PourField {
       if (deathKindRank(kind) <= deathKindRank(p.deathKind)) return false;
       const cfg = PourTuning.death[kind];
       const newTarget = lerp(cfg.targetMin, cfg.targetMax, this.nextRand());
+      // Restart from the existing edge, even on an old, fully spread patch. Re-evaluating
+      // the new curve at the old age would instantly jump by as much as half a metre.
+      p.deathStartAt = this.ctx.time.elapsed;
+      p.deathStartDia = p.diameter;
       p.deathKind = kind;
       p.deathTargetDia = Math.max(p.deathTargetDia, newTarget);
       p.deathMaxDia = p.deathTargetDia * 1.06;
       p.deathPower = cfg.power;
-      p.deathDuration = Math.max(p.deathDuration, cfg.duration);
+      p.deathDuration = Math.max(2, cfg.duration * (1 - p.diameter / p.deathTargetDia));
       return true;
     }
     return false;
@@ -1072,30 +1071,15 @@ export class PourField {
         if (pool.deathTargetDia < pool.deathMaxDia) {
           pool.deathTargetDia = Math.min(pool.deathMaxDia, pool.deathTargetDia + volume * 0.005);
         }
-        if (now - pool.deathStartAt > pool.deathDuration && pool.diameter < pool.deathTargetDia) {
-          pool.diameter = Math.min(pool.deathTargetDia, pool.diameter + volume * 0.005);
-        }
-        if (now - pool.lastRippleAt >= 0.25 || Math.abs(pool.diameter - pool.drawnDiameter) >= 0.0025) {
-          pool.lastRippleAt = now;
-          const updated = pool.decalHandle >= 0 && decals.updatePool?.(pool.decalHandle, pool.diameter, now, false) === true;
-          if (updated) pool.drawnDiameter = pool.diameter;
-        }
+        if (now - pool.lastRippleAt >= 0.25) this.drawPool(pool, now, false);
         return;
       }
       pool.diameter = poolDiameterForVolume(pool.volume);
       // Update single decal in-place: refresh wetness + size (ripple ONLY inside an existing >= 10 cm pour pool).
       const needResize = Math.abs(pool.diameter - pool.drawnDiameter) >= 0.0015;
-      const needWet = !isStream || now - pool.lastRippleAt >= 0.04;
+      const needWet = !isStream || now - pool.lastRippleAt >= PourTuning.streamSplashEvery;
       if (needResize || needWet) {
-        pool.lastRippleAt = now;
-        const ripple = pool.diameter >= PourTuning.rippleMinDiameter;
-        const updated = pool.decalHandle >= 0 && decals.updatePool?.(pool.decalHandle, pool.diameter, now, ripple) === true;
-        if (updated) {
-          pool.drawnDiameter = pool.diameter;
-        } else if (decals.placePool) {
-          pool.decalHandle = decals.placePool(_v.set(pool.x, pool.y, pool.z), _n.set(pool.nx, pool.ny, pool.nz), pool.diameter, pool.rotation, 1, 'pour');
-          pool.drawnDiameter = pool.diameter;
-        }
+        this.drawPool(pool, now, pool.diameter >= PourTuning.rippleMinDiameter);
         if (needResize) this.onWetSpot?.(pool.x, pool.y, pool.z, Math.max(0.12, pool.diameter * 0.5));
       }
       return;
@@ -1384,6 +1368,7 @@ export class PourField {
       p.aspect = 1;
       p.wetReportedDia = 0;
     }
+    this.firstLip = 0;
     this.dropCursor = 0;
     this.drySeedCursor = 0;
     this.serial = 0;

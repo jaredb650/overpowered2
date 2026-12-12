@@ -3967,3 +3967,18 @@ brain chunks after it; surface blood down his front.
 
 **Not covered:** co-op (executions are single player); a far-off corpse is drawn from a coarse stand-in without the insides;
 a brain or helmet half falls through other bodies (floor only).
+
+## Cuts, sprays and floor contact (2026-12-11)
+
+- A cut stops wound effects, pending pellet swells, delayed co-op openings and physics pins on the bones it takes. An older wound on a retained bone keeps flowing. Releasing a character drops the remaining effects before the same skeleton can be reused. A wave sweep also clears airborne stains associated with the bodies it removes.
+- A cauterized cut stays dry through landing and freezing. An earlier open wound can still bleed, and a later penetrating hit can start bleeding again. The resting body retains its bleed severity and cauterization state when it comes back from the distant batch.
+- Stump direction and pressure depend on the joint. The first pulse and smaller follow-up beats share the same local direction as the spray emitter. Overlapping follow-up sounds have a 120 ms cooldown. Ribbons on loose pieces sample the moving cut at fixed intervals and integrate gravity for the actual age of each sample.
+- Jets share 20 raycasts per frame, including floor probes. Each glob remembers the last position checked, so its next turn covers the deferred distance. A stroke can continue across adjacent coplanar surfaces. A change of plane breaks it. Pour points share four downward probes, including misses over empty space.
+- A falling bead books one landing. When the visible effect budget fills, a simulated drop can take its place. The separate blood field shares 24 casts between moving drops, stains and spills. Major marks and one-time landings get a turn even under sustained spray.
+- A loose-piece spill grows in one stable decal slot at up to 20 updates per second. A death pool upgraded after settling resumes from its visible edge. Repeated wetness reports at one center refresh that spot, preserving other pools for footprint and soak checks.
+
+### Verification
+
+Use the gore sandbox with `scenario=spurt`, `blooddrip`, `limbs`, `slice`, `explosion`, `ragdoll` and `stairs`. To check late growth, use `hold=1` and `__gore.sheet([60,240,720,1740],2)`. The trail tests compare positions, ages and counts at 20, 60 and 144 Hz. The spurt tests include twelve simultaneous jets crossing a thin wall.
+
+In a local Node CPU benchmark, rebuilding 40 eight-point blood ribbons took a median of 41 μs per draw after the change and 107 μs before it. Each run used one warmup batch and nine timed batches of 1,000 draws. A separate 120-frame test at 60 Hz with twelve jets over empty space measured peak jet queries falling from 32 to 20 per frame. These figures cover the mesh builder and ray counts only. They exclude GPU time and the rest of the game.

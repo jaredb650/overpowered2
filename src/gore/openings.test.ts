@@ -184,6 +184,20 @@ describe('the plate rule: a co-op guest holds a bore until the host says the rou
     expect(held.take(17, 10.2)).toBeNull();
   });
 
+  it('discards pending replies on a cut or character reuse without affecting other targets', () => {
+    const held = new HeldOpenings<ReturnType<typeof body>>();
+    const a = body(), b = body();
+    const p = new THREE.Vector3();
+    held.hold(a, round('sabot', { claim: 1 }), B.chest, p, 1);
+    held.hold(b, round('sabot', { claim: 2 }), B.chest, p, 1);
+    held.forget(a, Uint8Array.of(0, 0, 1));
+    expect(held.take(1, 1.01)).toBeNull();
+    expect(held.take(2, 1.01)?.char).toBe(b);
+    held.hold(a, round('sabot', { claim: 3 }), B.chest, p, 1);
+    held.forget(a);
+    expect(held.take(3, 1.02)).toBeNull();
+  });
+
   it('drops an answer that comes too late, and a hit with no claim is never held', () => {
     const held = new HeldOpenings<ReturnType<typeof body>>();
     const b = body();

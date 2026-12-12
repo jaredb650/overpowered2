@@ -128,13 +128,14 @@ interface WetSpot {
 }
 
 interface Pool {
+  pending: boolean;
   x: number; y: number; z: number;
   nx: number; ny: number; nz: number;
   size: number;
-  /** Grown to size * stage / stages so far. */
-  stage: number;
+  handle: number;
+  start: number;
+  duration: number;
   nextAt: number;
-  interval: number;
   rotation: number;
 }
 
@@ -167,7 +168,7 @@ interface BigRay {
 const BIG_KINDS: ReadonlySet<string> = new Set<BigKind>(['burst', 'fan', 'soak', 'sheet', 'drag', 'ring']);
 const DOWN = new THREE.Vector3(0, -1, 0);
 
-const POOL_STAGES = 3;
+const POOL_STEP = 1 / 20;
 
 const _splat = new THREE.Vector3();
 const _at = new THREE.Vector3();
@@ -187,6 +188,8 @@ export class BloodField {
   private readonly life = new Float32Array(BloodTuning.maxDroplets);
   private readonly since = new Float32Array(BloodTuning.maxDroplets);
   private dropletAt = 0;
+  private firstDroplet = 0;
+  private flying = false;
   private readonly queue: QueuedRay[] = Array.from({ length: BloodTuning.maxQueued }, () => ({
     ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0, maxDist: 0, size: 0, kind: 'blood' as DecalKind,
   }));
@@ -203,7 +206,7 @@ export class BloodField {
   private burstAt = -1;
   private burstCount = 0;
   private readonly pools: Pool[] = Array.from({ length: BloodTuning.maxPools }, () => ({
-    x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, size: 0, stage: POOL_STAGES, nextAt: 0, interval: 0, rotation: 0,
+    x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, size: 0, pending: false, handle: -1, start: 0, duration: 0, nextAt: Infinity, rotation: 0,
   }));
   private poolAt = 0;
   private rays = 0;
@@ -217,7 +220,6 @@ export class BloodField {
   private readonly drippers: Dripper[] = Array.from({ length: BloodTuning.maxDrippers }, () => ({ x: 0, y: 0, z: 0, start: 0, until: -1, next: 0, every: 1 }));
   private dripperAt = 0;
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
-  private wetSpotAt = 0;
   private splashes = 0;
   /** Splashes thrown and footprints laid since the last `clear`. For checks. */
   splashed = 0;
@@ -228,13 +230,19 @@ export class BloodField {
   private sheets = 0;
   /** Drops let fall since the last `clear`. For checks. */
   dripped = 0;
-  /** How wet each body is, 0..1, as `setBloodiness` has it. */
-  private readonly wet = new WeakMap<CharacterInstance, number>();
-  /** The last body a spray came off, and when: a shotgun's pellets on one body are one spray. */
-  private sprayChar: CharacterInstance | null = null;
-  private sprayAt = -1;
-  /** Pellet puffs the body `sprayChar` has had from the blast at `sprayAt`. */
-  private pelletPuffs = 0;
+  // A blast can alternate between several targets. Only pellets on the same body share a spray.
+  private volleys = new WeakMap<CharacterInstance, { at: number; puffs: number }>();
+
+  /** Stop the old wounds before their bones are hidden or returned to the character pool. */
+  forget(char: CharacterInstance, mask?: Uint8Array): void {
+    if (!mask) this.volleys.delete(char);
+    for (const b of this.bleeders) {
+      if (!b.target || b.owner !== char.root) continue;
+      if (mask && !mask[char.bones.indexOf(b.target as THREE.Bone)]) continue;
+      b.target = null;
+      b.owner = null;
+    }
+  }
 
   private readonly hit: RayHit = {
     point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null,
@@ -262,7 +270,8 @@ export class BloodField {
   }
 
   /** A single flying drop that stains what it lands on. Oldest-out when the ring is full. */
-  droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number): void {
+  droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, checkPhase = Math.random()): void {
+    this.flying = true;
     const i = this.dropletAt;
     this.dropletAt = (i + 1) % BloodTuning.maxDroplets;
     this.px[i] = this.lx[i] = x;
@@ -273,7 +282,7 @@ export class BloodField {
     this.vz[i] = vz;
     this.size[i] = size;
     this.life[i] = BloodTuning.dropletLife;
-    this.since[i] = Math.random() * BloodTuning.dropletCheck;
+    this.since[i] = checkPhase * BloodTuning.dropletCheck;
   }
 
   /** A spray of droplets along `dir`, inside a cone of `spread` radians. */
@@ -378,15 +387,25 @@ export class BloodField {
     return false;
   }
 
-  /** Remembers that the floor is wet `r` metres round a point, for `wetFor` seconds. */
   /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
   addWetSpot(x: number, y: number, z: number, r: number): void {
     this.wetSpot(x, y, z, r);
   }
 
   private wetSpot(x: number, y: number, z: number, r: number): void {
-    const w = this.wetSpots[this.wetSpotAt]!;
-    this.wetSpotAt = (this.wetSpotAt + 1) % BloodTuning.maxWet;
+    // A growing pool reports the same centre dozens of times. Refresh it in place, and evict
+    // the least recently wetted patch only when all slots are in use.
+    const now = this.ctx.time.elapsed;
+    let w = this.wetSpots[0]!;
+    for (const spot of this.wetSpots) {
+      if (spot.until < w.until) w = spot;
+      if (spot.until > now && Math.abs(spot.y - y) < 0.03
+        && (spot.x - x) ** 2 + (spot.z - z) ** 2 < 0.0004) {
+        spot.r = Math.max(spot.r, r);
+        spot.until = now + BloodTuning.wetFor;
+        return;
+      }
+    }
     w.x = x;
     w.y = y;
     w.z = z;
@@ -429,15 +448,14 @@ export class BloodField {
     this.splashed++;
     const s = clamp(size, 0.2, 1.2);
     this.ctx.fx.bloodHit?.(point, this.t.set(0, 1, 0), 0.5 + s);
-    this.spray(point, this.t, 4 + Math.round(4 * s), 2.6 + 1.6 * s, 1.1, 0.04 + 0.03 * s);
+    this.spray(point, this.n.set(0, 1, 0), 4 + Math.round(4 * s), 2.6 + 1.6 * s, 1.1, 0.04 + 0.03 * s);
     return true;
   }
 
   /** A body that has come to rest in blood that is not its own soaks it up: it is as bloody as a body gets. */
   soakBody(char: CharacterInstance, at: THREE.Vector3): boolean {
     if (!this.wetAt(at.x, at.y, at.z)) return false;
-    const wet = Math.max(this.wet.get(char) ?? 0, 0.9);
-    this.wet.set(char, wet);
+    const wet = Math.max(char.bloodiness ?? 0, 0.9);
     char.setBloodiness(wet);
     return true;
   }
@@ -506,28 +524,35 @@ export class BloodField {
   }
 
   /**
-   * A pool that spreads over a few seconds. Decals have no update call, so growth is a short run of larger
-   * overlapping decals, each spreading slowly in the shader. Three of them stay well inside the budget at the 40 corpse cap.
+   * One irregular patch per spill. Keep the same outline as it spreads, even at low frame rates.
    */
   pool(point: THREE.Vector3, size: number, seconds: number): void {
-    if (this.rays >= BloodTuning.raysPerFrame * 2) return;
-    if (!this.cast(point.x, point.y + 0.25, point.z, 0, -1, 0, 1.6)) return;
-    if (this.hit.normal.y < 0.5) return;
     const p = this.pools[this.poolAt]!;
     this.poolAt = (this.poolAt + 1) % BloodTuning.maxPools;
+    p.x = point.x;
+    p.y = point.y;
+    p.z = point.z;
+    p.size = size;
+    p.duration = Math.max(0.01, seconds);
+    p.pending = true;
+    p.nextAt = Infinity;
+    if (this.budgetLeft) this.groundPool(p);
+  }
+
+  private groundPool(p: Pool): void {
+    p.pending = false;
+    if (!this.cast(p.x, p.y + 0.25, p.z, 0, -1, 0, 1.6) || this.hit.normal.y < 0.5) return;
     p.x = this.hit.point.x;
     p.y = this.hit.point.y;
     p.z = this.hit.point.z;
     p.nx = this.hit.normal.x;
     p.ny = this.hit.normal.y;
     p.nz = this.hit.normal.z;
-    p.size = size;
-    p.stage = 0;
-    p.interval = seconds / POOL_STAGES;
-    p.nextAt = this.ctx.time.elapsed;
+    p.handle = -1;
+    p.start = p.nextAt = this.ctx.time.elapsed;
     p.rotation = Math.random() * TAU;
-    this.wetSpot(p.x, p.y, p.z, size * 0.36);
-    this.overLedge(p.x, p.y, p.z, size * 0.4, seconds);
+    this.wetSpot(p.x, p.y, p.z, p.size * 0.36);
+    this.overLedge(p.x, p.y, p.z, p.size * 0.4, p.duration);
   }
 
   /** Places a known-ground blood pool directly at (x, y, z) and registers its wet spot for footprints, splashes, and soaking. */
@@ -543,7 +568,7 @@ export class BloodField {
    * whatever is below for half a minute, once the pool has had `after` seconds to get there.
    */
   private overLedge(x: number, y: number, z: number, r: number, after: number): void {
-    for (let i = 0; i < 4 && this.rays < BloodTuning.raysPerFrame * 2; i++) {
+    for (let i = 0; i < 4 && this.budgetLeft; i++) {
       const dx = i === 0 ? 1 : i === 1 ? -1 : 0, dz = i === 2 ? 1 : i === 3 ? -1 : 0;
       if (this.cast(x + dx * r, y + 0.2, z + dz * r, 0, -1, 0, 0.7)) continue;
       // Just past the lip, a hand under the floor: the drops start where the eye expects them.
@@ -596,10 +621,10 @@ export class BloodField {
 
   /** One drop falling from `point`, leaving a spot where it lands. Inside a per-frame budget; false when it was skipped. */
   drip(point: THREE.Vector3, velocity?: THREE.Vector3, size = 1): boolean {
-    if (this.drips >= BloodTuning.dripsPerFrame) return false;
+    if (this.drips >= BloodTuning.dripsPerFrame || !this.ctx.fx.bloodDrip) return false;
     this.drips++;
     this.dripped++;
-    this.ctx.fx.bloodDrip?.(point, velocity, size);
+    this.ctx.fx.bloodDrip(point, velocity, size);
     return true;
   }
 
@@ -637,10 +662,16 @@ export class BloodField {
    * wetter body. Called for every round on the living and the dead, and on a co-op guest from the wound event alone.
    */
   onHit(char: CharacterInstance, d: DamageInfo, severity: number, bone = d.bone ?? -1, point = d.point): void {
-    if (d.type === 'fire' || d.type === 'shock' || d.type === 'true') return;
+    if (d.vaporize || d.type === 'fire' || d.type === 'shock' || d.type === 'true') return;
     const now = this.ctx.time.elapsed;
     // The rest of a shotgun's pellets on one body are the same hit: one splash, one dripping wound.
-    const again = d.type === 'pellet' && this.sprayChar === char && now - this.sprayAt < 0.05;
+    let volley = d.type === 'pellet' ? this.volleys.get(char) : undefined;
+    const again = volley !== undefined && now >= volley.at && now - volley.at < 0.05;
+    if (d.type === 'pellet' && !again) {
+      if (!volley) this.volleys.set(char, volley = { at: now, puffs: 0 });
+      volley.at = now;
+      volley.puffs = 0;
+    }
     const s = clamp(severity, 0, 1);
     const hasMap = (char.bloodMapLayer ?? 0) > 0;
     // A shredder (wounds.ts `SHREDS`) wets the body by a fixed share a round, so a spray soaks it.
@@ -653,8 +684,7 @@ export class BloodField {
       ? (again ? 0 : d.type === 'explosive' ? 0.3 : d.type === 'pellet' ? 0.08 : isSmallArm(d) ? 0 : s * 0.08)
       : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0));
     if (wetAdd > 0) {
-      const wet = Math.min(1, (this.wet.get(char) ?? 0) + wetAdd);
-      this.wet.set(char, wet);
+      const wet = Math.min(1, (char.bloodiness ?? 0) + wetAdd);
       char.setBloodiness(wet);
     }
     // The impact puff + spritz, on the frame of the hit: scaled & shaped by round class, headshots, and shotgun spreads.
@@ -664,21 +694,16 @@ export class BloodField {
       const head = d.region === 'head' || bone === HumanoidBone.head;
       const kind: BloodPuffKind = head ? 'headshot' : d.type === 'pellet' ? 'shotgun' : 'bullet';
       if (!again) {
-        this.pelletPuffs = 0;
         const scale = d.type === 'pellet' ? t.puffBlastScale : head ? 1.2 : 1;
         this.ctx.fx.bloodPuff?.(point, d.dir, puff, scale, kind);
-      } else if (this.pelletPuffs < t.puffPellets) {
-        this.pelletPuffs++;
+      } else if (volley && volley.puffs < t.puffPellets) {
+        volley.puffs++;
         this.ctx.fx.bloodPuff?.(point, d.dir, puff, t.puffPelletScale, kind);
       }
     }
     // A flechette's darts are each their own small hole, dripping on its own: one spray for the blast, a wound a dart.
     const dart = isDart(d.load);
     if (again && !dart) return;
-    if (!again) {
-      this.sprayChar = char;
-      this.sprayAt = now;
-    }
     const spray = again ? null : sprayOf(d);
     if (spray && shred && !spray.radial) spray.weight = Math.max(spray.weight, shred.puff);
     if (spray && this.sprays < BloodTuning.spraysPerFrame) {
@@ -729,7 +754,16 @@ export class BloodField {
     this.budgetReset = false;
     const budget = BloodTuning.raysPerFrame;
 
-    while (this.queueLen > 0 && this.rays < budget) {
+    // A piece freezes only once. If it landed after the frame ran out of rays,
+    // give its pending pool a turn before the continuous spray queue.
+    for (const p of this.pools) {
+      if (this.rays >= budget * 0.4) break;
+      if (p.pending) this.groundPool(p);
+    }
+
+    // Keep bursts, prints and sprays responsive while the small-impact queue drains.
+    const queueLimit = this.rays + Math.ceil((budget - this.rays) * (this.bigLen ? 0.5 : this.flying ? 0.75 : 1));
+    while (this.queueLen > 0 && this.rays < queueLimit) {
       const q = this.queue[this.queueHead]!;
       this.queueHead = (this.queueHead + 1) % BloodTuning.maxQueued;
       this.queueLen--;
@@ -770,12 +804,20 @@ export class BloodField {
     this.updateDrippers(now);
     for (let i = 0; i < BloodTuning.maxPools; i++) {
       const p = this.pools[i]!;
-      if (p.stage >= POOL_STAGES || now < p.nextAt) continue;
-      p.stage++;
-      p.nextAt = now + p.interval;
-      this.t.set(p.x, p.y, p.z);
-      this.n.set(p.nx, p.ny, p.nz);
-      this.ctx.render.decals.add('bloodPool', this.t, this.n, (p.size * p.stage) / POOL_STAGES, p.rotation + p.stage * 0.9);
+      if (now < p.nextAt) continue;
+      const decals = this.ctx.render.decals;
+      if (!decals.placePool || !decals.updatePool) {
+        decals.add('bloodPool', this.t.set(p.x, p.y, p.z), this.n.set(p.nx, p.ny, p.nz), p.size, p.rotation);
+        p.nextAt = Infinity;
+        continue;
+      }
+      const age = clamp((now - p.start) / p.duration);
+      // Area rises quickly at first, slowing to a stop. Keep the visible reach of the former atlas mark.
+      const diameter = p.size * 0.72 * Math.sqrt(0.06 + 0.94 * age * (2 - age));
+      if (p.handle < 0 || !decals.updatePool(p.handle, diameter, now)) {
+        p.handle = decals.placePool(this.t.set(p.x, p.y, p.z), this.n.set(p.nx, p.ny, p.nz), diameter, p.rotation, 1.18, 'death');
+      }
+      p.nextAt = age >= 1 ? Infinity : now + POOL_STEP;
     }
     this.raysUsed = this.rays;
   }
@@ -830,7 +872,7 @@ export class BloodField {
     // A fan lies ahead of its root; the rest are centred.
     const lead = kind === 'fan' ? size * 0.4 : 0;
     const cx = this.hit.point.x + ax * lead, cy = this.hit.point.y + 0.14, cz = this.hit.point.z + az * lead;
-    for (let i = 0; i < 3 && this.rays < BloodTuning.raysPerFrame * 2; i++) {
+    for (let i = 0; i < 3 && this.budgetLeft; i++) {
       // Ahead, then to either side.
       const dx = i === 0 ? ax : i === 1 ? -az : az;
       const dz = i === 0 ? az : i === 1 ? ax : -ax;
@@ -915,6 +957,8 @@ export class BloodField {
   }
 
   private updateDroplets(dt: number): void {
+    if (!this.flying || dt <= 0) return;
+    this.flying = false;
     const g = BloodTuning.dropletGravity;
     const check = BloodTuning.dropletCheck;
     const { px, py, pz, lx, ly, lz, vx, vy, vz, life, since, size } = this;
@@ -924,15 +968,25 @@ export class BloodField {
     const camY = hasCam ? camPos.y : 0;
     const camZ = hasCam ? camPos.z : 0;
     const maxRayDistSq = 75 * 75;
-    for (let i = 0; i < BloodTuning.maxDroplets; i++) {
-      if (life[i]! <= 0) continue;
-      life[i] = life[i]! - dt;
-      vy[i] = vy[i]! + g * dt;
-      px[i] = px[i]! + vx[i]! * dt;
-      py[i] = py[i]! + vy[i]! * dt;
-      pz[i] = pz[i]! + vz[i]! * dt;
-      since[i] = since[i]! + dt;
-      if (since[i]! < check || !this.budgetLeft) continue;
+    const start = this.firstDroplet;
+    for (let k = 0; k < life.length; k++) {
+      const i = (start + k) % life.length;
+      if (life[i] === 0) continue;
+      this.flying = true;
+      // A negative lifetime awaits one final sweep without travelling any further.
+      const step = Math.min(dt, Math.max(0, life[i]!));
+      life[i] = Math.max(0, life[i]! - step);
+      px[i] = px[i]! + vx[i]! * step;
+      py[i] = py[i]! + (vy[i]! + 0.5 * g * step) * step;
+      vy[i] = vy[i]! + g * step;
+      pz[i] = pz[i]! + vz[i]! * step;
+      since[i] = since[i]! + step;
+      if (since[i]! < check && life[i]! > 0) continue;
+      if (!this.budgetLeft) {
+        if (life[i] === 0) life[i] = -1;
+        continue;
+      }
+      this.firstDroplet = (i + 1) % life.length;
       since[i] = 0;
       if (hasCam) {
         const dx = px[i]! - camX;
@@ -967,7 +1021,9 @@ export class BloodField {
 
   /** Stops transient in-flight droplets, queues, bleeders, drippers, wet spots, and growing pools without resetting counters. */
   sweep(): void {
+    this.volleys = new WeakMap();
     this.life.fill(0);
+    this.flying = false;
     this.queueHead = 0;
     this.queueLen = 0;
     this.bigLen = 0;
@@ -977,7 +1033,10 @@ export class BloodField {
     }
     for (const d of this.drippers) d.until = -1;
     for (const w of this.wetSpots) w.until = -1;
-    for (const p of this.pools) p.stage = POOL_STAGES;
+    for (const p of this.pools) {
+      p.nextAt = Infinity;
+      p.pending = false;
+    }
     this.burstAt = -1;
     this.burstCount = 0;
   }
@@ -987,7 +1046,6 @@ export class BloodField {
     this.dropletAt = 0;
     this.poolAt = 0;
     this.dripperAt = 0;
-    this.wetSpotAt = 0;
     this.bleederAt = 0;
     this.rays = 0;
     this.raysUsed = 0;
@@ -996,9 +1054,7 @@ export class BloodField {
     this.sprays = 0;
     this.sheets = 0;
     this.splashes = 0;
-    this.sprayChar = null;
-    this.sprayAt = -1;
-    this.pelletPuffs = 0;
+    this.firstDroplet = 0;
     this.dripped = 0;
     this.bigLaid = 0;
     this.splashed = 0;

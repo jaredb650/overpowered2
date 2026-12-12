@@ -26,7 +26,7 @@ interface Stain {
 export class StainQueue {
   private readonly stains: Stain[] = [];
   private head = 0;
-  private booked = 0;
+  private nextAt = Infinity;
 
   constructor() {
     for (let i = 0; i < CAP; i++) {
@@ -36,10 +36,10 @@ export class StainQueue {
 
   /** Oldest-out. A strand that ran out of life in the air leaves nothing. `how`: what made the stain (`decals.splat`). */
   book(at: number, l: Landing, size: number, how: SplatHow = 'drop'): void {
-    if (l.nx === 0 && l.ny === 0 && l.nz === 0) return;
+    if (!Number.isFinite(at) || (l.nx === 0 && l.ny === 0 && l.nz === 0)) return;
     const s = this.stains[this.head]!;
     this.head = (this.head + 1) % CAP;
-    if (!s.live) this.booked++;
+    this.nextAt = Math.min(this.nextAt, at);
     s.at = at;
     s.live = true;
     s.position.set(l.x, l.y, l.z);
@@ -49,13 +49,17 @@ export class StainQueue {
     s.how = how;
   }
 
-  run(now: number, decals: DecalSystem): void {
-    if (this.booked === 0) return;
+  run(now: number, decals: Pick<DecalSystem, 'splat'>): void {
+    if (now < this.nextAt) return;
+    this.nextAt = Infinity;
     for (let i = 0; i < CAP; i++) {
       const s = this.stains[i]!;
-      if (!s.live || now < s.at) continue;
+      if (!s.live) continue;
+      if (now < s.at) {
+        this.nextAt = Math.min(this.nextAt, s.at);
+        continue;
+      }
       s.live = false;
-      this.booked--;
       decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
     }
   }
@@ -63,6 +67,6 @@ export class StainQueue {
   clear(): void {
     for (const s of this.stains) s.live = false;
     this.head = 0;
-    this.booked = 0;
+    this.nextAt = Infinity;
   }
 }

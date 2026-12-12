@@ -120,6 +120,21 @@ describe('a blast on a body, through the wound planner', () => {
     }
   };
 
+  it('discards deferred swells on removed bones and recycled characters only', () => {
+    const planner = new WoundPlanner(makeCtx(), () => false, () => {});
+    const a = body(), b = body(), c = body();
+    const eye = new THREE.Vector3(0, 1.6, 2);
+    for (const target of [a, b, c]) blast(planner, target, 'shotgun', 5, eye);
+    const mask = new Uint8Array(a.bones.length);
+    mask[H.chest] = 1;
+    planner.forgetPellets(a, mask);
+    planner.forgetPellets(b);
+    planner.flushPellets();
+    expect(a.pulses).toHaveLength(0);
+    expect(b.pulses).toHaveLength(0);
+    expect(c.pulses.length).toBeGreaterThan(0);
+  });
+
   it('a point-blank blast of thirteen pellets is one or two swells on the body, on the next frame, the biggest a heavy one', () => {
     const ctx: Ctx = makeCtx();
     const planner = new WoundPlanner(ctx, () => false, () => {});

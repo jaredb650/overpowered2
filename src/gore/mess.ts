@@ -973,6 +973,26 @@ export class MessField {
     const eye = seen ? this.ctx.render.camera.position : this.ctx.player?.position;
     if (eye?.isVector3 !== true) return;
     const hidden = (at: THREE.Vector3, radius: number): boolean => !seen || !this.sees(at, radius) || at.distanceToSquared(eye) > t.swapFar * t.swapFar;
+    if (corpses > budget.drawn) {
+      // Over: the oldest that nobody can see change, a couple a look. Far past the cap, the oldest whoever is looking.
+      let left = this.hurried ? t.bakesPerLook * 2 : t.bakesPerLook;
+      for (let pass = 0; pass < 2 && left > 0; pass++) {
+        if (pass === 1 && corpses <= budget.drawn + t.bakeOver) break;
+        for (let i = 0; i < bodies.length && left > 0 && corpses > budget.drawn; i++) {
+          const b = bodies[i]!;
+          if (!this.bakeable(b, now) || (pass === 0 && !hidden(b.rag!.center, b.info.reach[0]! + 0.2))) continue;
+          if (!this.host.bake(b)) continue;
+          this.count.baked++;
+          i--;
+          corpses--;
+          left--;
+        }
+      }
+      return;
+    }
+    // No swap candidate until there is a batch. A far-away observer shouldn't churn
+    // two equally distant representations just because the room is wide.
+    if (far.length === 0) return;
     // The settled body furthest off that may be baked, and the baked one nearest.
     let out: MessBody | null = null;
     let outD = -1;
@@ -996,23 +1016,6 @@ export class MessField {
         near = f;
       }
     }
-    if (corpses > budget.drawn) {
-      // Over: the oldest that nobody can see change, a couple a look. Far past the cap, the oldest whoever is looking.
-      let left = this.hurried ? t.bakesPerLook * 2 : t.bakesPerLook;
-      for (let pass = 0; pass < 2 && left > 0; pass++) {
-        if (pass === 1 && corpses <= budget.drawn + t.bakeOver) break;
-        for (let i = 0; i < bodies.length && left > 0 && corpses > budget.drawn; i++) {
-          const b = bodies[i]!;
-          if (!this.bakeable(b, now) || (pass === 0 && !hidden(b.rag!.center, b.info.reach[0]! + 0.2))) continue;
-          if (!this.host.bake(b)) continue;
-          this.count.baked++;
-          i--;
-          corpses--;
-          left--;
-        }
-      }
-      return;
-    }
     if (!near) return;
     const nearHidden = hidden(near.rag!.center, near.rag!.info.reach[0]! + 0.2);
     if (corpses < budget.drawn - 1) {
@@ -1020,7 +1023,7 @@ export class MessField {
       return;
     }
     // Full: the nearest baked body takes the place of the furthest drawn one, if it is much the nearer.
-    if (out && nearHidden && Math.sqrt(outD) > Math.sqrt(nearD) + t.swapGain && hidden(out.rag!.center, out.info.reach[0]! + 0.2)) {
+    if (out && nearD <= t.swapFar * t.swapFar && nearHidden && Math.sqrt(outD) > Math.sqrt(nearD) + t.swapGain && hidden(out.rag!.center, out.info.reach[0]! + 0.2)) {
       if (this.host.bake(out) && this.host.standUp(near)) this.count.stoodUp++;
     }
   }

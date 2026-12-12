@@ -375,3 +375,43 @@ describe('Decals re-wetting on fresh blood over dried stains', () => {
     expect(decalAttr.getY(bloodBase)).toBeLessThan(21);
   });
 });
+
+describe('jet sampling under load', () => {
+  it('gives each glob a distinct time and position on a long first frame', () => {
+    const h = makeHarness();
+    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(1, 0, 0), h.root, 3, 1, 0);
+    h.step(0.08);
+    const { chain, count } = h.hoseFrames[0]!;
+    expect(count).toBeGreaterThanOrEqual(4);
+    const ages = Array.from({ length: count }, (_, i) => chain[i * BLOOD_STRIDE + 3]!);
+    expect(ages[0]).toBe(0);
+    expect(ages[1]).toBeGreaterThan(0);
+    expect(ages[2]! - ages[1]!).toBeCloseTo(1 / SpurtTuning.rate);
+    expect(ages[count - 1]).toBeCloseTo(0.08);
+    expect(new Set(Array.from({ length: count }, (_, i) => chain[i * BLOOD_STRIDE])).size).toBe(count);
+    h.spurt.forget(h.root, true);
+    expect(h.spurt.live).toBe(0);
+  });
+
+  it('sweeps deferred travel through a thin wall and shares the cap with floor probes', () => {
+    let rays = 0;
+    const h = makeHarness({ raycast(o, d, max, _mask, out) {
+      rays++;
+      if (d.x <= 0 || o.x > 0.3 || o.x + d.x * max < 0.3) return false;
+      out.distance = (0.3 - o.x) / d.x;
+      out.point.copy(o).addScaledVector(d, out.distance);
+      out.normal.set(-1, 0, 0);
+      return true;
+    } });
+    for (let i = 0; i < SpurtTuning.max; i++) {
+      h.spurt.start(h.bone, new THREE.Vector3(0, 0, i), new THREE.Vector3(1, 0, 0), h.root, 1, 1, 0);
+    }
+    for (let f = 0; f < 90; f++) {
+      rays = 0;
+      h.step(1 / 60);
+      expect(rays).toBeLessThanOrEqual(SpurtTuning.raysPerFrame);
+    }
+    const hits = new Set(h.strokes.map(s => Math.round(s.from.z)));
+    for (let i = 0; i < SpurtTuning.max; i++) expect(hits.has(i)).toBe(true);
+  });
+});

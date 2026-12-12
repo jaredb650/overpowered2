@@ -549,6 +549,7 @@ export interface CharacterInstance {
   /** Hits per bone that broke nothing yet. Gore's to read and write. Reset with the instance. */
   readonly stress: Float32Array;
   /** 0..1 overall blood coverage on the skin. */
+  readonly bloodiness?: number;
   setBloodiness(amount: number): void;
   /** 1-based pooled dynamic UV blood layer, or 0 when clean / unassigned. */
   readonly bloodMapLayer?: number;
@@ -1184,7 +1185,7 @@ export interface FxSystem extends GameSystem {
   fadeImpactRings?(tag: number, fadeDuration: number): number;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
-  attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;
+  attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number, dir?: THREE.Vector3): EmitterHandle;
   clear(): void;
 
   /** The first game's createExplosion: `count` opaque one-colour chips from a point, in a dome. */

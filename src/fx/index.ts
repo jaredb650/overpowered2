@@ -286,8 +286,8 @@ class Fx implements FxSystem {
     gibTrail(this.core, position, velocity, size);
   }
 
-  attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle {
-    return this.emitters.attach(target, preset, offset, seconds);
+  attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number, dir?: THREE.Vector3): EmitterHandle {
+    return this.emitters.attach(target, preset, offset, seconds, dir);
   }
 
   chips(position: THREE.Vector3, color: THREE.ColorRepresentation, count: number, hellfire = false): void {

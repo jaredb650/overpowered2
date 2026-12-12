@@ -207,6 +207,13 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
     k.dir.copy(d.dir).transformDirection(_hm);
   }
 
+  /** A host reply cannot apply to a severed bone or the next occupant of a pooled character. */
+  forget(char?: C, mask?: Uint8Array): void {
+    for (const h of this.ring) {
+      if ((!char || h.char === char) && (!mask || mask[h.bone])) h.char = null;
+    }
+  }
+
   /** The hit held for `claim`, its point and direction back in the world where the bone is now; once. Null if none. */
   take(claim: number, now: number): { char: C; bone: number; d: DamageInfo } | null {
     for (let i = 0; i < this.ring.length; i++) {

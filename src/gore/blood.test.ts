@@ -242,6 +242,15 @@ describe('big stains', () => {
   const chest = (x = 0, z = 0) => new THREE.Vector3(x, 1.2, z);
   const along = new THREE.Vector3(1, 0, 0);
 
+  it('lays the primary burst immediately despite a full queue of minor impacts', () => {
+    const { blood, run } = stage();
+    for (let i = 0; i < BloodTuning.maxQueued; i++) blood.splatRay(chest(), along, 4, 0.1);
+    blood.burst(chest(), along, 2.4);
+    run(1 / 60);
+    expect(blood.bigLaid).toBeGreaterThan(0);
+    expect(blood.raysUsed).toBeLessThanOrEqual(BloodTuning.raysPerFrame);
+  });
+
   it('a body coming apart leaves one burst under it, in place of a dozen rays', () => {
     const { blood, laid, run } = stage();
     blood.burst(chest(), along, 2.4);
@@ -526,3 +535,31 @@ describe('blood that reacts', () => {
 });
 
 
+
+describe('wound ownership and floor memory', () => {
+  it('groups interleaved pellets per character and starts fresh on character reuse', () => {
+    const { blood, calls } = field();
+    const a = body(), b = body();
+    blood.onHit(a, damage('bullet', 35), 0.2);
+    for (let i = 0; i < 8; i++) {
+      blood.onHit(a, damage('pellet', 26, 20), 0.2);
+      blood.onHit(b, damage('pellet', 26, 20), 0.2);
+    }
+    expect(calls.sprays).toHaveLength(3);
+    expect(calls.puffs).toHaveLength(1 + 2 * (1 + BloodTuning.puffPellets));
+    expect(blood.bleeding).toBe(3);
+    blood.forget(a);
+    expect(blood.bleeding).toBe(1);
+    blood.onHit(a, damage('pellet', 26, 20), 0.2);
+    expect(calls.sprays).toHaveLength(4);
+  });
+
+  it('keeps another puddle wet while the first one grows through dozens of updates', () => {
+    const { blood } = field();
+    blood.addWetSpot(5, 0, 0, 0.4);
+    for (let i = 1; i <= 2 * BloodTuning.maxWet; i++) blood.addWetSpot(0, 0, 0, i / 100);
+    expect(blood.wetAt(5, 0, 0)).toBe(true);
+    expect(blood.wetAt(0.1, 0, 0)).toBe(true);
+    expect(blood.wetAt(5, 2, 0)).toBe(false);
+  });
+});

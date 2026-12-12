@@ -188,8 +188,8 @@ export class EmitterPool {
         continue;
       }
       ensureWorldMatrix(s.target, updated);
-      if (s.hasOffset) s.target.localToWorld(_p.copy(s.offset));
-      else s.target.getWorldPosition(_p);
+      if (s.hasOffset) _p.copy(s.offset).applyMatrix4(s.target.matrixWorld);
+      else _p.setFromMatrixPosition(s.target.matrixWorld);
       if (!s.primed) {
         s.primed = true;
         s.last.copy(_p);
@@ -330,7 +330,7 @@ export class EmitterPool {
     }
   }
 
-  /** One thin drop at a time off a flying part, thrown slightly backward and spaced by speed. */
+  /** One thin drop at a time off a flying part, retaining a little momentum and spaced by speed. */
   private bloodTrail(s: Slot, dt: number): void {
     if (dt <= 0) return;
     this.travel(dt);
@@ -338,12 +338,13 @@ export class EmitterPool {
     if (speed <= 1) return;
     const core = this.core;
     s.acc += dt;
-    if (s.acc < Math.max(0.05, 0.14 - speed * 0.012)) return;
-    s.acc = 0;
-    const back = rand(-0.2, -0.1);
+    const every = Math.max(0.05, 0.14 - speed * 0.012);
+    if (s.acc < every) return;
+    s.acc %= every;
+    const carry = rand(0.1, 0.2);
     const b = core.blood.begin(core.bloodNow, core.floorAt(_p.x, _p.y, _p.z), null, BLOOD_TONE.venous);
     const half = rand(0.006, 0.011);
-    const l = b.add(_p.x, _p.y, _p.z, _vel.x * back, _vel.y * back, _vel.z * back, half, 0.04, 1.2);
+    const l = b.add(_p.x, _p.y, _p.z, _vel.x * carry, _vel.y * carry, _vel.z * carry, half, 0.04, 1.2);
     if (Math.random() < 0.4) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
   }
 
@@ -515,7 +516,7 @@ export class EmitterPool {
   private stump(s: Slot, dt: number): void {
     if (dt <= 0 || !s.target) return;
     const core = this.core;
-    s.target.getWorldQuaternion(_q);
+    s.target.matrixWorld.decompose(_pt, _q, _vel);
     if (s.hasDir) _dir.copy(s.dir);
     else if (s.hasOffset && s.offset.lengthSq() > 1e-8) _dir.copy(s.offset).normalize();
     else _dir.set(0, 1, 0);
@@ -523,11 +524,11 @@ export class EmitterPool {
 
     const span = s.duration > 0 ? s.duration : 4;
     const pressure = Math.max(0.2, 1 - s.age / span);
-    const period = 0.42 + (1 - pressure) * 0.4;
+    const period = 0.62 * (1 + (1 - pressure) * 0.9);
     const now = core.bloodNow;
     s.beat -= dt;
     if (s.beat <= 0) {
-      s.beat = period;
+      s.beat = Math.max(0, s.beat + period);
       s.floor = core.floorAt(_p.x, _p.y, _p.z);
       const wall = core.wallAlong(_p.x, _p.y, _p.z, _dir.x, _dir.y, _dir.z);
       const b = core.blood.begin(core.bloodNow, s.floor, wall, BLOOD_TONE.arterial * (0.5 + 0.5 * pressure));

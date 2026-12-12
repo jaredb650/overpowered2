@@ -329,7 +329,8 @@ if (opKind > 5.5) {
     bool opAllowRipple = !opDeathPool && opPoolFrac > 0.35 && opPoolFrac < 0.68 && poolMinDim >= 0.14;
     if (opAllowRipple && opAge < 0.62) {
       float ringR = 0.04 + opAge * 1.15;
-      float ringEnv = exp(-pow((opR - ringR) / 0.055, 2.0)) * (1.0 - smoothstep(0.0, 0.62, opAge)) * smoothstep(0.008, 0.04, opAge);
+      float ringDist = (opR - ringR) / 0.055;
+      float ringEnv = exp(-ringDist * ringDist) * (1.0 - smoothstep(0.0, 0.62, opAge)) * smoothstep(0.008, 0.04, opAge);
       float ringSlope = sin((opR - ringR) * 54.0) * ringEnv * 0.30;
       float streamEnv = (1.0 - smoothstep(0.04, 0.11, opAge)) * exp(-opR * opR * 15.0);
       float streamSlope = sin(opR * 44.0 - opWorldTime * 22.0) * streamEnv * 0.24;

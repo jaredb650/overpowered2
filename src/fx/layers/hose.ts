@@ -197,20 +197,23 @@ if (bhPour) {
   // Organic liquid lumps & surface swell riding along the glob serial so the rope reads as pulsing thick blood, not a tube.
   float bhSwell = bhNoise(vec2(vS.y * 0.90, 1.7)) * 0.55 + bhNoise(vec2(vS.y * 2.5 - uTime * 2.4, 5.3)) * 0.45;
   float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.34, bhK);
-  float bhRad = clamp(0.66 + bhSwell * 0.34 - bhK * 0.08, 0.46, 1.0);
+  // Surface tension pulls the thinning tail into irregular beads. The pattern is
+  // attached to material samples, so the gaps travel with the jet even in slow motion.
+  float bhBreak = smoothstep(0.085, 0.31, vS.z) * (1.0 - smoothstep(0.024, 0.036, vS.w));
+  float bhBead = 0.5 + 0.5 * sin(vS.y * 26.0 + bhSwell * 4.6);
+  float bhNeck = smoothstep(0.075, 0.86, bhBead);
+  float bhRad = mix(0.62 + bhSwell * 0.38, 0.10 + 0.90 * bhNeck, bhBreak);
   bhX = vS.x / bhRad;
   // Semicircular rounded caps at both ends (no square cuts anywhere).
   bhR2 = bhX * bhX + bhCap * bhCap;
   float bhR = sqrt(bhR2) + bhWobble * (1.0 - bhCap * 0.65);
   float bhEdge = max(fwidth(bhR) * 1.25, 0.032);
   bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
-  // Aged far end pinches gently into organic liquid beads as it sheds drops without vanishing early.
-  float bhBead = smoothstep(0.20, 0.50, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.72 - bhK * 0.72);
-  bhShape *= mix(1.0, bhBead, smoothstep(0.55, 1.0, bhK));
+  bhShape *= smoothstep(-0.10, 0.12, bhBead + 0.60 - 0.96 * bhBreak);
   if (bhShape <= 0.01) discard;
   // Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
   float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
-  float bhWidthNorm = clamp(vS.w / 0.020, 0.30, 1.45);
+  float bhWidthNorm = clamp(vS.w * bhRad / 0.014, 0.24, 1.45);
   bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.16), 0.0, 1.35);
   bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
   bhAlpha = bhShape * mix(0.62, 0.99, smoothstep(0.06, 0.52, bhThick));
@@ -349,11 +352,11 @@ export const BLOOD_HOSE: HoseStyle = {
     uThin: { value: new THREE.Vector3(0.42, 0.012, 0.012) },
     uCore: { value: new THREE.Vector3(0.14, 0.003, 0.004) },
     uBacklit: { value: new THREE.Vector3(0.46, 0.018, 0.014) },
-    uLift: { value: 2.4 },
+    uLift: { value: 2.0 },
   },
   width: bloodHoseWidth,
   // Spurts (12 * 31), gib trails (gore/trail.ts, including 40-glob fast ribbons), and pour streams/beads (gore/pour.ts).
-  points: 1480,
+  points: 12 * 31 + 24 * 41 + 224,
 };
 
 const _p = new THREE.Vector3();
@@ -538,31 +541,25 @@ export class HoseLayer {
     const ls = this.lineStride;
     const hasPush = st >= 7;
     let m = 0;
-    const at = (i: number, k: number) => chain[Math.min(Math.max(i, s), e - 1) * st + k]!;
-    const ser = (i: number) => (this.lit ? at(i, 4) : at(i, 4) % LOOK_STEP);
+    // Clamp the endpoint indices once per segment, outside the per-axis subdivision loop.
     for (let i = s; i < e - 1; i++) {
-      const s0 = ser(i);
-      const s1 = ser(i + 1);
-      const p0 = hasPush ? at(i, 6) : 0;
-      const p1 = hasPush ? at(i + 1, 6) : 0;
+      const a = Math.max(s, i - 1) * st, b = i * st, c = b + st, d = Math.min(i + 2, e - 1) * st;
+      const s0 = this.lit ? chain[b + 4]! : chain[b + 4]! % LOOK_STEP;
+      const s1 = this.lit ? chain[c + 4]! : chain[c + 4]! % LOOK_STEP;
       for (let j = 0; j < SUB; j++) {
         const t = j / SUB;
-        const o = m * ls;
-        if (o + ls > L.length) return m;
-        for (let k = 0; k < 3; k++) L[o + k] = cr(at(i - 1, k), at(i, k), at(i + 1, k), at(i + 2, k), t);
-        L[o + 3] = at(i, 3) + (at(i + 1, 3) - at(i, 3)) * t;
+        const o = m++ * ls;
+        for (let k = 0; k < 3; k++) L[o + k] = cr(chain[a + k]!, chain[b + k]!, chain[c + k]!, chain[d + k]!, t);
+        L[o + 3] = chain[b + 3]! + (chain[c + 3]! - chain[b + 3]!) * t;
         L[o + 4] = s0 + (s1 - s0) * t;
-        if (hasPush) L[o + 5] = p0 + (p1 - p0) * t;
-        m++;
+        if (hasPush) L[o + 5] = chain[b + 6]! + (chain[c + 6]! - chain[b + 6]!) * t;
       }
     }
-    const o = m * ls;
-    if (o + ls <= L.length) {
-      for (let k = 0; k < 4; k++) L[o + k] = at(e - 1, k);
-      L[o + 4] = ser(e - 1);
-      if (hasPush) L[o + 5] = at(e - 1, 6);
-      m++;
-    }
+    const o = m++ * ls;
+    const last = (e - 1) * st;
+    for (let k = 0; k < 4; k++) L[o + k] = chain[last + k]!;
+    L[o + 4] = this.lit ? chain[last + 4]! : chain[last + 4]! % LOOK_STEP;
+    if (hasPush) L[o + 5] = chain[last + 6]!;
     return m;
   }
 
@@ -587,7 +584,8 @@ export class HoseLayer {
       for (let i = 1; i < m; i++) {
         const a = (i - 1) * ls;
         const b = i * ls;
-        totalLen += Math.hypot(L[b]! - L[a]!, L[b + 1]! - L[a + 1]!, L[b + 2]! - L[a + 2]!);
+        const dx = L[b]! - L[a]!, dy = L[b + 1]! - L[a + 1]!, dz = L[b + 2]! - L[a + 2]!;
+        totalLen += Math.sqrt(dx * dx + dy * dy + dz * dz);
         arc[i] = totalLen;
       }
     }

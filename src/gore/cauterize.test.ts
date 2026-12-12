@@ -3,7 +3,7 @@
  * or stain, sparks and embers where it went. Found on the katana beheading: `api.sever('head')` on an energy-blade kill
  * started the stump's red rope (`SpurtField`).
  */
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { humanoidRig } from '../characters/rig';
 import { Physics } from '../physics/Physics';
@@ -14,6 +14,7 @@ import { createGoreSystem, type Gore } from './index';
 import { TestDummy } from './testDummy';
 
 const rig = humanoidRig('test');
+let ctx: Ctx;
 let physics: Physics;
 let gore: Gore;
 const scene = new THREE.Scene();
@@ -41,7 +42,7 @@ beforeAll(async () => {
       return () => {};
     },
   }) as Ctx['fx'];
-  const ctx = makeCtx({
+  ctx = makeCtx({
     physics, fx,
     render: {
       scene, camera: new THREE.PerspectiveCamera(), lights: { flash: () => {} },
@@ -55,6 +56,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   gore.clear();
   seen.sparks = seen.embers = 0;
   seen.blood.length = 0;
@@ -82,4 +84,40 @@ describe('a vaporizing cut is cauterized', () => {
       expect(seen.blood.length).toBeGreaterThan(0);
     });
   }
+});
+
+describe('cut source lifetime', () => {
+  it('keeps a cauterized cut dry through impact, settling and freezing', () => {
+    const pool = vi.spyOn(gore.blood, 'pool');
+    const c = spawn();
+    gore.ragdoll(c);
+    expect(gore.sever(c, 'armL', cut(true))).not.toBeNull();
+    for (let i = 0; i < 420; i++) {
+      ctx.time.tick(1 / 60);
+      physics.step(ctx.time.dt);
+      gore.update();
+    }
+    expect(gore.pours.deathPoolsCreated).toBe(0);
+    expect(pool).not.toHaveBeenCalled();
+    expect(gore.spurts.pumping).toBe(0);
+  });
+
+  it('retires a wound on the removed skeleton and stops remaining effects on release', () => {
+    const c = spawn();
+    gore.ragdoll(c);
+    const bone = c.rig.bones.findIndex(b => b.region === 'forearmL');
+    const target = c.bones[bone]!;
+    const point = target.getWorldPosition(new THREE.Vector3());
+    gore.blood.bleed(target, point, 5, 0.4, c.root);
+    gore.pours.feed(c, target, bone, 0, 0, 0, 0.4, 2);
+    gore.spurts.start(target, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), c.root, 3);
+    expect(gore.pours.activeCount).toBe(1);
+    expect(gore.blood.bleeding).toBe(1);
+    expect(gore.sever(c, 'armL', cut(false))).not.toBeNull();
+    expect(gore.blood.bleeding).toBe(0);
+    expect(gore.pours.activeCount).toBe(0);
+    expect(gore.spurts.pumping).toBe(1);
+    gore.releaseChar(c);
+    expect(gore.spurts.pumping).toBe(0);
+  });
 });

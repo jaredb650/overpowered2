@@ -1038,7 +1038,7 @@ export class Decals implements DecalSystem {
     if (r.dirtyStart < 0) r.dirtyStart = r.cursor;
     r.dirtyCount = Math.min(r.dirtyCount + 1, r.limit);
     r.cursor = (r.cursor + 1) % r.limit;
-    const gen = ((this.poolGenSeq = (this.poolGenSeq + 1) & 0x1ffff) || 1);
+    const gen = this.poolGenSeq = (this.poolGenSeq % 0x1ffff) + 1;
     this.poolGen[at] = gen;
     return (gen << 14) | at;
   }
@@ -1053,7 +1053,7 @@ export class Decals implements DecalSystem {
     const at = handle & 0x3fff;
     const gen = handle >>> 14;
     const r = this.bloodRing;
-    if (at >= r.live || this.poolGen[at] !== gen) return false;
+    if (!gen || at >= r.live || this.poolGen[at] !== gen) return false;
     const i = r.base + at;
     const m = this.matrices;
     const o = i * 16;

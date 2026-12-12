@@ -48,9 +48,9 @@ export const FastTrailTuning = {
   gap: 12.0,
 };
 
-/** x y z vx vy vz age alive. */
-const G = 8;
-/** Maximum globs allocated per ribbon (supports both standard 7-glob trails and 32-glob fast Knee Flurry trails). */
+/** x y z vx vy vz age alive floor-at-release. */
+const G = 9;
+/** Maximum globs allocated per ribbon (supports both standard 7-glob trails and 40-glob fast Knee Flurry trails). */
 const MAX_GLOBS = Math.max(TrailTuning.globs, FastTrailTuning.globs);
 /** One point of the blood hose's chain: x y z age serial break push. */
 const STRIDE = BLOOD_STRIDE;
@@ -69,11 +69,12 @@ export class Ribbon {
   acc = 0;
   /** Where the piece is and how fast, as last fed, and the frame it was. */
   x = 0; y = 0; z = 0;
+  px = 0; py = 0; pz = 0;
   vx = 0; vy = 0; vz = 0;
   fedAt = -1;
   floor = -1e4;
   nextGround = 0;
-  /** High-speed flight mode (Knee Flurry chunks at ~150 m/s): 32 globs, 1.5 s fade life, floor stain stamping, wider gap guard. */
+  /** High-speed flight mode (Knee Flurry chunks at ~150 m/s): 40 globs, 1.7 s fade life, floor stain stamping, wider gap guard. */
   fast = false;
   live = false;
 }
@@ -87,7 +88,7 @@ export class GibTrail {
   left = 0;
   opened = 0;
 
-  /** Chain points this can add to the hose's chain (headroom for up to 24 concurrent 32-glob fast ribbons). */
+  /** Chain points this can add to the hose's chain (headroom for up to 24 concurrent 40-glob fast ribbons). */
   readonly points = Math.max(TrailTuning.max * (TrailTuning.globs + 1), 24 * (FastTrailTuning.globs + 1));
 
   constructor(private readonly ctx: Ctx) {}
@@ -105,7 +106,7 @@ export class GibTrail {
     r.fast = fast;
     r.head = 0;
     r.fired = 0;
-    r.acc = fast ? FastTrailTuning.every : TrailTuning.every;
+    r.acc = 0;
     r.fedAt = -1;
     r.floor = -1e4;
     r.nextGround = 0;
@@ -117,6 +118,9 @@ export class GibTrail {
   /** `owner`'s piece is at `p` moving at `v` this frame, and still trailing. Nothing if the ribbon has gone to another. */
   feed(r: Ribbon | null, owner: object, p: THREE.Vector3, v: THREE.Vector3): void {
     if (!r || r.owner !== owner || !r.live) return;
+    if (r.fedAt !== this.ctx.time.elapsed) {
+      r.px = r.x; r.py = r.y; r.pz = r.z;
+    }
     r.x = p.x; r.y = p.y; r.z = p.z;
     r.vx = v.x; r.vy = v.y; r.vz = v.z;
     r.fedAt = this.ctx.time.elapsed;
@@ -167,40 +171,48 @@ export class GibTrail {
           groundRays--;
           r.nextGround = now + 0.35;
           _o.set(r.x, r.y + 0.3, r.z);
-          if (physics.raycastInto(_o, _down, 12, CG.World, _hit)) r.floor = _hit.point.y;
+          r.floor = physics.raycastInto(_o, _down, 12, CG.World, _hit) ? _hit.point.y : -1e4;
         }
-        r.acc += dt;
-        if (r.acc >= every) {
-          r.acc = 0;
+        // Sample the travelled segment at a fixed cadence. A slow frame can contain
+        // several releases, each with only its own fraction of the frame to fall.
+        const dx = r.x - r.px, dy = r.y - r.py, dz = r.z - r.pz;
+        const gap = (r.fast ? FastTrailTuning.gap : t.gap) * Math.max(1, dt / every);
+        const restart = !r.fired || dx * dx + dy * dy + dz * dz > gap * gap;
+        r.acc = restart ? every : Math.min(every * cap, r.acc + dt);
+        while (r.acc + 1e-9 >= every) {
+          r.acc = Math.max(0, r.acc - every);
+          const f = r.acc / dt;
           const g = r.head * G;
           r.head = (r.head + 1) % cap;
-          r.globs[g] = r.x;
-          // Fast ribbons spawn at least 0.03 m above the floor so even low-skidding pieces drop globs onto the surface and stamp floor stains.
-          r.globs[g + 1] = Math.max(r.y, r.floor + (r.fast ? 0.03 : 0.01));
-          r.globs[g + 2] = r.z;
+          r.globs[g] = r.x - dx * f;
+          r.globs[g + 1] = Math.max(r.y - dy * f, r.floor + (r.fast ? 0.03 : 0.01));
+          r.globs[g + 2] = r.z - dz * f;
           r.globs[g + 3] = r.vx * keep;
           r.globs[g + 4] = r.vy * keep;
           r.globs[g + 5] = r.vz * keep;
-          r.globs[g + 6] = 0;
+          r.globs[g + 6] = r.acc - dt;
+          r.globs[g + 8] = r.floor;
           r.globs[g + 7] = 1;
           r.fired++;
         }
       }
       let any = fed;
-      const minY = r.floor + 0.01;
       for (let i = 0; i < cap; i++) {
         const g = i * G;
         if (r.globs[g + 7] === 0) continue;
-        r.globs[g + 6] = r.globs[g + 6]! + dt;
+        const floor = r.globs[g + 8]!;
+        const minY = floor + 0.01;
+        const step = Math.max(0, dt + Math.min(0, r.globs[g + 6]!));
+        r.globs[g + 6] = Math.max(0, r.globs[g + 6]! + dt);
         if (r.globs[g + 6]! > life) {
           r.globs[g + 7] = 0;
           continue;
         }
         if (r.globs[g + 1]! > minY) {
-          r.globs[g + 4] = r.globs[g + 4]! - gravity * dt;
-          r.globs[g] = r.globs[g]! + r.globs[g + 3]! * dt;
-          r.globs[g + 1] = r.globs[g + 1]! + r.globs[g + 4]! * dt;
-          r.globs[g + 2] = r.globs[g + 2]! + r.globs[g + 5]! * dt;
+          r.globs[g] = r.globs[g]! + r.globs[g + 3]! * step;
+          r.globs[g + 1] = r.globs[g + 1]! + (r.globs[g + 4]! - 0.5 * gravity * step) * step;
+          r.globs[g + 2] = r.globs[g + 2]! + r.globs[g + 5]! * step;
+          r.globs[g + 4] = r.globs[g + 4]! - gravity * step;
           if (r.globs[g + 1]! < minY) {
             const vx = r.globs[g + 3]!;
             const vy = r.globs[g + 4]!;
@@ -209,8 +221,8 @@ export class GibTrail {
             r.globs[g + 3] = 0;
             r.globs[g + 4] = 0;
             r.globs[g + 5] = 0;
-            if (r.fast && r.floor > -1e3) {
-              _o.set(r.globs[g]!, r.floor, r.globs[g + 2]!);
+            if (r.fast && floor > -1e3) {
+              _o.set(r.globs[g]!, floor, r.globs[g + 2]!);
               _vel.set(vx, vy, vz);
               this.ctx.fx.flurryRibbonStain?.(_o, _vel, r.serial);
             }
@@ -287,6 +299,8 @@ export class GibTrail {
   }
 
   clear(): void {
+    this.frame = -1;
+    this.used = 0;
     for (const r of this.ribbons) {
       r.live = false;
       r.owner = null;

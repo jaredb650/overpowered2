@@ -224,7 +224,6 @@ export interface BleedWoundOptions {
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
 interface SurfaceCharHost extends CharacterInstance {
-  readonly bloodiness?: number;
   readonly a?: {
     readonly walkMesh: WalkMesh | null;
     readonly interior: THREE.BufferGeometry | null;
@@ -524,6 +523,7 @@ const _rimPicked = new Float32Array(MAX_SLICE_EMITTERS * 3);
 export class SurfaceBloodField {
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
   private readonly byChar = new Map<object, number>();
+  private readonly byRoot = new Map<THREE.Object3D, number>();
   private readonly droplets: SurfaceDroplet[] = Array.from({ length: SurfaceBloodTuning.maxDroplets }, makeDroplet);
   private dropCursor = 0;
   private readonly sliceTracks: SliceTrack[] = Array.from({ length: MAX_SLICE_TRACKS }, makeSliceTrack);
@@ -646,6 +646,8 @@ export class SurfaceBloodField {
     }
     this.findGear(t, host);
     this.byChar.set(char, idx);
+    this.byRoot.set(char.root, idx);
+    this.bodyDropCount[idx] = 0;
     this.syncBloodLayer(t, 0);
     // A far body never gets a streak, not even its first.
     if (DevFlags.bloodFlow) this.rankNear();
@@ -985,6 +987,7 @@ export class SurfaceBloodField {
   forget(char: CharacterInstance): void {
     const idx = this.byChar.get(char);
     if (idx !== undefined) this.dropTrack(idx, true);
+    else this.pours?.forget(char);
   }
 
   private dropTrack(idx: number, releaseLayer: boolean): void {
@@ -1008,6 +1011,7 @@ export class SurfaceBloodField {
     if (char) {
       this.pours?.forget(char);
       this.byChar.delete(char);
+      this.byRoot.delete(char.root);
       char.setBloodMapLayer?.(0, 0, 0);
       if (releaseLayer) this.resolvePool(char)?.release(char);
     }
@@ -1395,7 +1399,6 @@ export class SurfaceBloodField {
         continue;
       }
 
-      let anyActive = false;
       let loudest: BleedEmitter | null = null;
       if (flow) {
         // Blood the game put on the body in other ways (a blown-open chest, lying in a pool) spreads its soaks too; and
@@ -1414,7 +1417,6 @@ export class SurfaceBloodField {
           }
           continue;
         }
-        anyActive = true;
         if (!loudest || em.tier > loudest.tier) loudest = em;
 
         if (flow) {
@@ -1469,7 +1471,7 @@ export class SurfaceBloodField {
         }
       }
 
-      const activeTier = anyActive ? this.maxActiveTier(t) / 3 : 0;
+      const activeTier = loudest ? loudest.tier / 3 : 0;
       this.syncBloodLayer(t, activeTier);
     }
 
@@ -1762,15 +1764,15 @@ export class SurfaceBloodField {
         if (this.pours && DevFlags.bloodFlow && t.char && gearBone) {
           _invBoneMat.copy(gearBone.matrixWorld).invert();
           _v.copy(_ga).applyMatrix4(_invBoneMat);
-          this.pours.feed(t.char, gearBone, ref.bone, _v.x, _v.y, _v.z, clamp(d.volume * 0.48, 0.38, 0.68), d.tier);
-          d.active = false;
-          this.ends.gearDrips++;
-          return;
-        } else {
-          // No random draw here: the streak's own wobble sways it (a seeded run elsewhere stays the same run).
-          _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
-          this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+          if (this.pours.feed(t.char, gearBone, ref.bone, _v.x, _v.y, _v.z, clamp(d.volume * 0.48, 0.38, 0.68), d.tier)) {
+            d.active = false;
+            this.ends.gearDrips++;
+            return;
+          }
         }
+        // A distant plate may lose the last stream slot to a nearer one.
+        _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
+        this.blood.drip(_ga, _worldVel, d.detachedDropSize);
         this.ends.gearDrips++;
       }
     }
@@ -2117,16 +2119,18 @@ export class SurfaceBloodField {
     const lx = px - bindPos.x + outX;
     const ly = py - bindPos.y + outY;
     const lz = pz - bindPos.z + outZ;
-    if (this.pours && DevFlags.bloodFlow && track.char) {
-      this.pours.feed(track.char, bone, boneIdx, lx, ly, lz, amount, d.tier);
+    if (this.pours && DevFlags.bloodFlow && track.char
+      && this.pours.feed(track.char, bone, boneIdx, lx, ly, lz, amount, d.tier)) {
       this.dropletsDetached++;
       return;
     }
     _v.set(lx, ly, lz);
     _worldPos.copy(_v).applyMatrix4(bone.matrixWorld);
     _worldVel.set(rand(-0.18, 0.18), -0.4, rand(-0.18, 0.18));
-    this.blood.drip(_worldPos, _worldVel, d.detachedDropSize);
-    this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    }
     const now = this.ctx.time.elapsed;
     if (d.detachedDropSize >= 1 && now - this.lastSplashAudioAt >= 0.45) {
       const listener = this.ctx.player?.position;
@@ -2260,7 +2264,7 @@ export class SurfaceBloodField {
   /** Computes unit world gravity (0, -1, 0) pulled into `boneIdx`'s bind space for either a rigid or ragdolled half. */
   private sliceGravity(track: SliceTrack, h: SliceHalfHost, boneIdx: number, out: THREE.Vector3): boolean {
     if (boneIdx < 0 || boneIdx >= track.boneCount) return false;
-    if (h.rag?.active && h.ragBones) {
+    if (h.rag && h.ragBones) {
       const rb = h.ragBones[boneIdx];
       if (rb) {
         const me = rb.matrixWorld.elements;
@@ -2563,14 +2567,16 @@ export class SurfaceBloodField {
     const bindPos = track.bindPositions?.[boneIdx];
     if (!bindPos) return;
     _v.set(px - bindPos.x, py - bindPos.y, pz - bindPos.z);
-    if (h.rag?.active && h.ragBones && h.ragBones[boneIdx]) {
+    if (h.rag && h.ragBones && h.ragBones[boneIdx]) {
       _worldPos.copy(_v).applyMatrix4(h.ragBones[boneIdx]!.matrixWorld);
     } else {
       _worldPos.copy(_v).applyMatrix4(track.boneCutMat[boneIdx]!).sub(h.side.origin).applyQuaternion(h.mesh.quaternion).add(h.mesh.position);
     }
     _worldVel.set(this.sliceRand(-0.16, 0.16), -0.45, this.sliceRand(-0.16, 0.16));
-    this.blood.drip(_worldPos, _worldVel, d.detachedDropSize);
-    this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    }
     this.dropletsDetached++;
   }
 
@@ -2603,15 +2609,12 @@ export class SurfaceBloodField {
   /** True when `SurfaceBloodField` is actively walking streaks/pouring for `owner` this frame (within the near set). */
   isRunningFor(owner: THREE.Object3D): boolean {
     if (!DevFlags.bloodFlow || !this.pours) return false;
-    for (let i = 0; i < this.bodies.length; i++) {
-      const t = this.bodies[i]!;
-      if (!t.active || !t.near || !t.char || t.char.root !== owner) continue;
-      if (this.bodyDropCount[i]! > 0) return true;
-      for (let j = 0; j < t.emitters.length; j++) {
-        if (t.emitters[j]!.active) return true;
-      }
-      return false;
-    }
+    const i = this.byRoot.get(owner);
+    if (i === undefined) return false;
+    const t = this.bodies[i]!;
+    if (!t.near) return false;
+    if (this.bodyDropCount[i]! > 0) return true;
+    for (const em of t.emitters) if (em.active) return true;
     return false;
   }
 
@@ -2640,6 +2643,7 @@ export class SurfaceBloodField {
     }
     for (const d of this.droplets) d.active = false;
     this.byChar.clear();
+    this.byRoot.clear();
     this.dropCursor = 0;
     for (let i = 0; i < this.sliceTracks.length; i++) {
       if (this.sliceTracks[i]!.active) this.dropSliceTrack(i, false);

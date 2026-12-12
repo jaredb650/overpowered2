@@ -320,8 +320,6 @@ describe('SliceSeamBleed — dynamic progressive cut-seam bleeding', () => {
   });
 
   it('6. detaches real falling world drops (BloodField.drip / droplet) off overhanging cut lips', () => {
-    const dripSpy = vi.spyOn(gore.blood, 'drip');
-    const dropletSpy = vi.spyOn(gore.blood, 'droplet');
     const c = spawnTrooper();
     const cutPt = new THREE.Vector3(0, 1.08, 0);
     const halves = gore.sliced.cut(c, cutPt, new THREE.Vector3(0, 1, 0), makeDamage(cutPt));
@@ -330,12 +328,18 @@ describe('SliceSeamBleed — dynamic progressive cut-seam bleeding', () => {
       h.ragAt = 0;
     }
 
+    // Step only the seam so the separation spray and organ trails don't enter
+    // these counts. Allow one visible drip, then force the overflow path.
+    const dripSpy = vi.spyOn(gore.blood, 'drip').mockReturnValueOnce(true).mockReturnValue(false);
+    const dropletSpy = vi.spyOn(gore.blood, 'droplet');
     const sb = gore.sliced.seamBleed;
-    stepSim(0.5, 1 / 60);
+    for (let i = 0; i < 30; i++) sb.update(1 / 60);
 
     expect(sb.worldDropsDetached).toBeGreaterThan(0);
     expect(dripSpy.mock.calls.length).toBeGreaterThan(0);
-    expect(dropletSpy.mock.calls.length).toBeGreaterThan(0);
+    const skipped = dripSpy.mock.results.filter(r => r.value === false).length;
+    expect(skipped).toBeGreaterThan(0);
+    expect(dropletSpy.mock.calls.length).toBe(skipped);
     dripSpy.mockRestore();
     dropletSpy.mockRestore();
   });

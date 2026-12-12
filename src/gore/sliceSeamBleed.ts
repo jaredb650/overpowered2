@@ -1830,8 +1830,12 @@ export class SliceSeamBleed {
     const rng = track.group.rng;
     this.toWorld(track.half, hasRag, boneIdx, lx, ly, lz, _wPos);
     _wVel.set((rng() * 2 - 1) * spread, -0.35 - rng() * 0.35, (rng() * 2 - 1) * spread);
-    this.blood.drip(_wPos, _wVel, size);
-    withRng(rng, () => this.blood.droplet(_wPos.x, _wPos.y, _wPos.z, _wVel.x, _wVel.y, _wVel.z, 0.048 + 0.042 * size));
+    // Keep the seam's seeded sequence independent of the shared FX budget. A
+    // visible bead already books its landing. Simulate only the overflow here.
+    const phase = rng();
+    if (!this.blood.drip(_wPos, _wVel, size)) {
+      this.blood.droplet(_wPos.x, _wPos.y, _wPos.z, _wVel.x, _wVel.y, _wVel.z, 0.048 + 0.042 * size, phase);
+    }
     this.worldDropsDetached++;
   }
 

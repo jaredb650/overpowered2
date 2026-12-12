@@ -898,6 +898,11 @@ describe('the far batch', () => {
     });
     // Their fixed capsules are still in the world: a baked body is still part of its heap.
     expect(gore.mess.stats().resting).toBe(drawn + 6);
+    // Even with a large distance difference, trading two remote bodies buys no detail at the player.
+    player.position.set(-35, 0, -35);
+    const swaps = gore.mess.stats().stoodUp;
+    looks(6);
+    expect(gore.mess.stats().stoodUp).toBe(swaps);
   });
 
   it('bakes nothing with ?messfar=0, nor a body younger than it should be, nor one that is held', () => {

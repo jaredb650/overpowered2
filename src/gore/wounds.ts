@@ -647,6 +647,28 @@ export class WoundPlanner {
     this.blastCount = 0;
   }
 
+  /** Pending pellets belong to the original skeleton until the end of this frame. */
+  forgetPellets(on: Flesh, mask?: Uint8Array): void {
+    for (let b = 0; b < this.blastCount; b++) {
+      const blast = this.blasts[b]!;
+      if (blast.on !== on) continue;
+      if (mask) {
+        for (let i = blast.count - 1; i >= 0; i--) {
+          const h = blast.hits[i]!;
+          if (!mask[h.bone]) continue;
+          blast.hits[i] = blast.hits[--blast.count]!;
+          blast.hits[blast.count] = h;
+        }
+        if (blast.count) return;
+      }
+      blast.on = null;
+      blast.info = null;
+      this.blasts[b] = this.blasts[--this.blastCount]!;
+      this.blasts[this.blastCount] = blast;
+      return;
+    }
+  }
+
   /** Pellets kept for a swell are dropped (gore's `clear`). */
   clearPellets(): void {
     for (let b = 0; b < this.blastCount; b++) { this.blasts[b]!.on = null; this.blasts[b]!.info = null; }
