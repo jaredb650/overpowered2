@@ -2107,7 +2107,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
   zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
   (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
   Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
-  (bright amber dart with a faint double helix fading within 0.85 s), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
+  (bright amber dart with a faint double helix fading within 0.42 s), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
 - **Fragments** (`ShotSpec.spall`, `Spall` in augerFire.ts, owned by `Combat`): at every body the round passes (from 0.35 m past
   where it went in, 8 in 0.30 rad to 5 m) and every wall it goes through (from 5 cm past the far face, 10 in 0.55 rad to 6 m), a
   cone of `pellet` rays of source `auger`, 30 at the mouth falling to 15 at the end of their range, force 20, head x1.5, tracer
