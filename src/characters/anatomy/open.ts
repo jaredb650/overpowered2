@@ -69,6 +69,10 @@ export const OpenShape = {
   band: 1,
   /** A tunnel along a shot's line, a little wider where it comes out. `h` runs along the shot. */
   bore: 2,
+  /** Clear core of a paired head wound. */
+  channel: 3,
+  /** A bounded fracture across the head. h points towards the missing section. */
+  section: 4,
 } as const;
 export type OpenShapeId = (typeof OpenShape)[keyof typeof OpenShape];
 
@@ -230,7 +234,7 @@ export class OpenBook {
     d[o] = w.cx; d[o + 1] = w.cy; d[o + 2] = w.cz; d[o + 3] = Math.hypot(half + OPEN_MARGIN, side) + OPEN_MARGIN * 0.5 + (w.shape === OpenShape.band ? 0 : OPEN_UNDER);
     d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
     // Over 1 (to `DEPTH_MOST`) a bore's wall is steeper: it reaches "right through" nearer its edge (`op2OpenDepth` caps what it gives at 1).
-    d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape === OpenShape.bore ? DEPTH_MOST : 1);
+    d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape >= OpenShape.bore ? DEPTH_MOST : 1);
     // The tag: never read by the shaders.
     d[o + 9] = w.tag ?? 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
@@ -290,6 +294,8 @@ export class OpenBook {
     let small = 0;
     let size = Infinity;
     for (let i = 0; i < this.count; i++) {
+      // These have matching cut surfaces on the body. Keep them as long as those exist.
+      if (this.shape(i) >= OpenShape.channel) continue;
       const s = (this.halfLength(i) + this.radius(i)) * this.depth(i);
       if (s < size) { size = s; small = i; }
     }

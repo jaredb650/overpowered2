@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { registerFarPropGeometry } from '../../characters/Character';
+import { cookable } from '../cooked';
 import { bakeSeenAttributes } from './far';
 import {
   eyeball, headAt, headGrid, neckColumn, NECK_AXIS_Z, SCALP, scrap,
@@ -368,22 +369,26 @@ const VEIN = new THREE.Color(0x9a1418);
  * streaked iris and a pupil blown wide, blood from the socket running down over the top of it, and a thicker stalk in a
  * sheath of torn muscle. So it reads as an eye and not as a white ball.
  */
-function hangingEye(s: Soup, at: THREE.Vector3, look: THREE.Vector3, root: THREE.Vector3, r: number): void {
+export function eyeGlobe(s: Soup, at: THREE.Vector3, look: THREE.Vector3, r: number, detail = 1): void {
   const l = look.clone().normalize();
-  blob(s, 14, 10, (d, out) => {
+  // In close-ups align the mesh rings with the pupil, so the iris stays round as the eye swings.
+  const orient = detail > 1 ? new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), l) : null;
+  blob(s, 14 * detail, orient ? 32 : 10, (d, out) => {
+    if (orient) d.applyQuaternion(orient);
     const a = d.dot(l);
     // Longer front to back than across, and the cornea stands out of the front of it.
     out.copy(at).addScaledVector(d, r * (0.96 + 0.05 * a * a + 0.06 * sstep(0.8, 0.97, a)));
   }, (p, out) => {
     const a = _eyeD.copy(p).sub(at).normalize().dot(l);
-    if (a > 0.95) return out.set(PUPIL, 1);
-    if (a > 0.79) {
+    if (a > (orient ? 0.978 : 0.95)) return out.set(PUPIL, 1);
+    if (a > (orient ? 0.87 : 0.79)) {
       // The iris: streaked out from the pupil, dark at its rim.
-      const rim = 1 - sstep(0.79, 0.83, a);
+      const rim = 1 - (orient ? sstep(0.88, 0.92, a) : sstep(0.79, 0.83, a));
       const streak = 0.5 + 0.5 * noise(p.x * 900, p.y * 900, p.z * 900);
       return out.set(IRIS, 1).tint(IRIS_DARK, clamp01(rim * 0.85 + (1 - streak) * 0.45));
     }
     out.set(SCLERA, 1);
+    if (orient) out.tint(VEIN, 0.20 + 0.13 * Math.sin(p.y * 260 + p.z * 100));
     // Veins: thin branching lines of red, more of them and wider toward the back of it.
     const back = sstep(0.7, -0.6, a);
     const n = noise(p.x * 430, p.y * 430, p.z * 430);
@@ -392,11 +397,16 @@ function hangingEye(s: Soup, at: THREE.Vector3, look: THREE.Vector3, root: THREE
     // Blood from the socket has run down over the top of it and gathers under it.
     const up = (p.y - at.y) / r;
     const run = noise(p.x * 150, 2.7, p.z * 150);
-    const film = clamp01(sstep(0.15, 0.85, up) * (0.55 + 0.45 * run) + sstep(-0.7, -1, up) * 0.6);
+    const film = clamp01(sstep(orient ? -0.16 : 0.15, 0.85, up) * (0.55 + 0.45 * run) + sstep(-0.7, -1, up) * 0.6);
     if (film > 0.04) out.blood(film * 0.9, 0.55);
     out.wet = 1;
     return out;
   });
+}
+
+function hangingEye(s: Soup, at: THREE.Vector3, look: THREE.Vector3, root: THREE.Vector3, r: number): void {
+  const l = look.clone().normalize();
+  eyeGlobe(s, at, l, r);
   // The stalk: from the socket, sagging, to the back of the eye. Thick where it leaves the socket, wet and red.
   const back = at.clone().addScaledVector(l, -r * 0.88);
   const mid = back.clone().lerp(root, 0.5);
@@ -555,6 +565,7 @@ export function eyeballGibAsset(): { geometry: THREE.BufferGeometry; material: T
       clearcoat: 1,
       clearcoatRoughness: 0.08,
     });
+    cookable(gibMatCache);
     gibMatCache.name = 'gib:eyeballMat';
   }
   const bb = gibGeoCache.boundingBox!;

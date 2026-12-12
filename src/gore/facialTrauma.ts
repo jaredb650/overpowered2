@@ -1,0 +1,477 @@
+import * as THREE from 'three';
+import { jawDentition } from '../characters/anatomy/teeth';
+import { strikeTeeth } from './dentition';
+import { FacePart } from '../characters/anatomy/build';
+import { OpenDepth } from '../characters/anatomy/open';
+import { HumanoidBone as B } from '../characters/rig';
+import { CG, isDart, type CharacterInstance, type Ctx, type DamageInfo, type FaceFit, type RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import type { ChunkField } from './chunks';
+import { cookable } from './cooked';
+import { breakShell, channelGeometry, cranialCut, cutSlot, flapSites, MAX_CUTS, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
+import { CrownSpill, SPILLED } from './crownSpill';
+import { HeadBleed, type HeadBloodFields } from './headBleed';
+import { SkullFlap } from './skullFlap';
+import { FaceStrand } from './faceMotion';
+import { exitLining, faceWall, jawGeometry } from './faceParts';
+import { epochOf, type SliceField } from './sliced';
+import { eyeballGibAsset } from './stumps/faceDent';
+import { stumpMaterial, type StumpPatch } from './stumps/material';
+import { WoundTuning, type WoundPlanner } from './wounds';
+
+const V = THREE.Vector3;
+const down = new V(0, -1, 0), front = new V(0, 0, 1);
+const entry = new V(), world = new V(), local = new V(), vel = new V(), turn = new THREE.Quaternion(), inverse = new THREE.Matrix4();
+const floorHit: RayHit = { point: new V(), normal: new V(), distance: 0, surface: 'concrete', collider: null };
+const EYES = [FacePart.leftEye, FacePart.rightEye] as const;
+const BOTH_EYES = (1 << FacePart.leftEye) | (1 << FacePart.rightEye);
+const MOVING = [...EYES, 0];
+const TONGUE = 1; // Local effects mask, separate from the character's missing-part mask.
+const MOUTH = 2;
+const JAW = 1 << FacePart.jaw;
+const MAX_ACTIVE = 16;
+
+/** Head-local surface contact. The centre of the opening, not the weapon name, selects the feature. */
+export function faceContact(f: FaceFit, point: THREE.Vector3, radius: number): number {
+  const s = f.scale;
+  if (radius < 0.014 * s || point.z < f.eyeZ - 0.014 * s) return 0;
+  const x = Math.abs(point.x);
+  const dy = point.y - f.mouthY;
+  let eyes = 0;
+  for (const id of EYES) {
+    const dx = point.x - (id === FacePart.leftEye ? f.eyeX : -f.eyeX);
+    if (Math.hypot(dx, point.y - f.eyeY) < Math.min(0.05 * s, radius * 0.83 + 0.006 * s)) eyes |= 1 << id;
+  }
+  if (eyes) return eyes;
+  if (x > 0.053 * s + radius * 0.4 || dy > 0.025 * s + radius * 0.25 || dy < -0.055 * s) return 0;
+  if (dy <= -0.015 * s && radius >= 0.019 * s) return MOUTH | JAW | (x < 0.032 * s ? TONGUE : 0);
+  return MOUTH | (x < 0.029 * s && radius >= 0.025 * s && dy < 0.009 * s ? TONGUE : 0);
+}
+
+interface Lip {
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  radius: number;
+}
+export interface FaceSnapshot {
+  features: number;
+  released: number;
+  lips: Lip[];
+  cuts: CranialCut[];
+  flaps: FlapSite[];
+  spillSlot: number;
+  spilled: number;
+  disturbed: boolean;
+  /** Initial lateral pull at the tongue and each socket, retained across corpse LOD changes. */
+  bias: number[];
+}
+interface Face extends FaceSnapshot {
+  epoch: number;
+  head: THREE.Bone;
+  skin: THREE.SkinnedMesh;
+  fit: FaceFit;
+  group: THREE.Group;
+  strands: Map<number, FaceStrand>;
+  hinges: Map<FlapSite, SkullFlap>;
+  spill?: CrownSpill;
+  bleed?: HeadBleed;
+  restored: boolean;
+  tearing: boolean;
+  floorAt: THREE.Vector3;
+  floor: number;
+  lastFrame: number;
+  dirty: boolean;
+  cranialDirty: boolean;
+  pendingBrain?: CranialCut;
+  pendingShell?: CranialCut;
+  distance: number;
+  pendingJaw: boolean;
+  pendingEyes: number;
+  impulse: THREE.Vector3;
+}
+
+/** Pooled characters keep only missing-part bits and openings. Rebuild the moving
+ * pieces from small local descriptors after a distant corpse comes back into range. */
+export class FacialTrauma {
+  private readonly faces = new Map<CharacterInstance, Face>();
+  private readonly nearby: Face[] = [];
+  private jawMaterial?: THREE.MeshPhysicalMaterial;
+
+  constructor(private readonly ctx: Ctx, private readonly chunks: ChunkField, private readonly patch: () => StumpPatch | undefined,
+    private readonly sliced?: SliceField, private readonly bleeding?: HeadBloodFields) {}
+
+  private make(char: CharacterInstance): Face {
+    const head = char.bones[B.head]!;
+    const group = new THREE.Group();
+    group.name = 'wound:face';
+    head.add(group);
+    const f: Face = {
+      epoch: epochOf(char), head, skin: char.mesh, group, fit: char.faceFit!, features: 0, released: 0, bias: [], strands: new Map(), lips: [], cuts: [],
+      flaps: [], hinges: new Map(), spillSlot: -1, spilled: 0, disturbed: false, restored: false, tearing: false,
+      dirty: true, cranialDirty: true, distance: Infinity, floorAt: new V(1e6, 0, 0), floor: -Infinity, lastFrame: -1, pendingJaw: false, pendingEyes: 0, impulse: new V(),
+    };
+    this.faces.set(char, f);
+    return f;
+  }
+
+  /** Called immediately after the planner, while the two surface samples still belong to this hit. */
+  hit(char: CharacterInstance, d: DamageInfo, point: THREE.Vector3, wounds: WoundPlanner, corpse = false): void {
+    if (!DevFlags.underSkin || WoundTuning.level === 0 || d.bone !== B.head || d.vaporize || isDart(d.load)
+      || (d.type !== 'bullet' && d.type !== 'pellet') || !wounds.entryRadius || char.severed.has('head')) return;
+    const fit = char.faceFit;
+    if (!fit) return;
+    const head = char.bones[B.head]!;
+    head.updateWorldMatrix(true, false);
+    inverse.copy(head.matrixWorld).invert();
+    const near = faceContact(fit, entry.copy(point).applyMatrix4(inverse), wounds.entryRadius);
+    const exiting = wounds.exitPlaced && wounds.exitBone === B.head;
+    const far = exiting ? faceContact(fit, local.copy(wounds.exitPoint).applyMatrix4(inverse), wounds.exitRadius) : 0;
+    let features = near | far;
+    const s = fit.scale;
+    const frontSide = !exiting || !!(near & MOUTH) || (!far && entry.z > fit.eyeZ);
+    const at = frontSide ? entry : local;
+    const r = frontSide ? wounds.entryRadius : wounds.exitRadius;
+    if ((features & MOUTH) || (r > 0 && Math.abs(at.y - fit.mouthY) < 0.023 * s && at.z > fit.eyeZ)) {
+      if (exiting) vel.subVectors(local, entry).normalize();
+      else vel.copy(d.dir).transformDirection(inverse);
+      if (!frontSide) vel.negate();
+      const broken = strikeTeeth(char, fit, at, vel, r, exiting ? entry.distanceTo(local) : 0.15 * s);
+      if (broken) {
+        features |= MOUTH;
+        if (DevFlags.boneShards) {
+          world.copy(at).applyMatrix4(head.matrixWorld);
+          this.ctx.fx?.boneFlecks?.(world, vel.negate().transformDirection(head.matrixWorld), 5);
+        }
+      }
+    }
+    const lip = exiting && wounds.exitRadius >= 0.036 * fit.scale && local.y > fit.mouthY + 0.035 * fit.scale
+      && local.z < fit.eyeZ;
+    const frame = this.ctx.time.frame ?? this.ctx.time.elapsed;
+    let f = this.faces.get(char);
+    if (f && f.epoch !== epochOf(char)) { this.forget(char); f = undefined; }
+    const repeated = exiting && !!f && f.lastFrame !== frame && (f.lips.some(l => l.point.distanceTo(local) < l.radius * 0.8)
+      || f.cuts.some(c => c.section && vel.subVectors(local, c.centre).dot(c.half) > 0));
+    const cut = exiting && char.openCranium
+      ? cranialCut(fit, entry, local, wounds.entryRadius, wounds.exitRadius, repeated) : undefined;
+    if (!features && !lip && !cut && !f?.flaps.length) return;
+    f ??= this.make(char);
+    const slot = cut ? cutSlot(f.cuts, cut, s) : -1;
+    const opened = cut && slot < MAX_CUTS && char.openCranium?.(cut.centre, cut.half, cut.radius, cut.section, slot);
+    // A surviving strip can be shot loose, or lose its anchor to a later break.
+    for (let i = f.flaps.length - 1; i >= 0; i--) {
+      const { root } = f.flaps[i]!;
+      const torn = root.distanceTo(entry) < wounds.entryRadius + 0.012 * s
+        || (exiting && root.distanceTo(local) < wounds.exitRadius + 0.008 * s)
+        || (opened && cut?.section && vel.subVectors(root, cut.centre).dot(cut.half) > 0.003 * s * cut.half.length());
+      if (!torn) continue;
+      f.flaps.splice(i, 1);
+      f.tearing = true;
+      f.impulse.copy(d.dir);
+    }
+    if (cut && opened) {
+      if (cut.section && !f.cuts.length) f.pendingShell = cut;
+      if (f.spillSlot >= 0) f.disturbed = true;
+      if (cut.section && slot === f.cuts.length) {
+        if (f.spillSlot < 0) f.spillSlot = slot;
+        for (const site of flapSites(f.skin, cut, s)) {
+          if (f.flaps.length >= 2) break;
+          if (f.cuts.some(c => c.section && vel.subVectors(site.root, c.centre).dot(c.half) > 0)) continue;
+          if (f.flaps.every(other => other.root.distanceTo(site.root) > 0.05 * s)) f.flaps.push(site);
+        }
+      }
+      f.cuts[slot] = cut;
+      f.cranialDirty = f.dirty = true;
+      f.pendingBrain = cut;
+      // Remove the old circular exit when it becomes part of a larger tear.
+      f.lips = f.lips.filter(l => cut.section
+        ? vel.subVectors(l.point, cut.centre).dot(cut.half) < -l.radius * cut.half.length()
+        : l.point.distanceTo(local) > l.radius);
+    }
+    // Missing eyes that have already fallen free stay missing.
+    features &= ~((char.organsGone ?? 0) & ~f.features);
+    const fresh = features & ~f.features;
+    if (fresh) {
+      f.dirty = true;
+      const sideways = vel.copy(d.dir).transformDirection(inverse).x;
+      for (const id of MOVING) {
+        if (!(fresh & (1 << id))) continue;
+        const at = near & (1 << id) ? entry : local;
+        const x = id === 0 ? 0 : (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
+        const pull = (at.x - x) / (0.027 * fit.scale) + sideways * 0.6;
+        f.bias[id] = THREE.MathUtils.clamp(pull + 0.44 * Math.sin(at.y * 217 + at.z * 118 + id), -1, 1);
+      }
+    }
+    if (features) f.impulse.copy(d.dir);
+    if (f.lastFrame !== frame) {
+      // A second hit in an already open socket can release the hanging eye.
+      for (const id of EYES) if (features & f.features & ~f.released & (1 << id)) f.pendingEyes |= 1 << id;
+    }
+    f.lastFrame = frame;
+    f.features |= features;
+    if (fresh & TONGUE && !(f.features & JAW)) char.markFacePart?.(FacePart.gape);
+    if (fresh & JAW) {
+      char.markFacePart?.(FacePart.jaw);
+      f.pendingJaw = true;
+    }
+    for (const id of EYES) if (fresh & (1 << id)) {
+      char.markFacePart?.(id);
+      const x = (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
+      const onEntry = near & (1 << id);
+      const hit = onEntry ? entry : local;
+      const size = onEntry ? wounds.entryRadius : wounds.exitRadius;
+      world.set(x + (hit.x - x) * 0.24, fit.eyeY + (hit.y - fit.eyeY) * 0.26, fit.brow).applyMatrix4(head.matrixWorld);
+      char.openPatch?.(B.head, world, THREE.MathUtils.clamp(size * 0.62 + 0.013 * s, 0.021 * s, 0.037 * s), OpenDepth.toBone);
+    }
+    if (features & MOUTH) {
+      const lost = !!(features & JAW);
+      const x = THREE.MathUtils.clamp(at.x, -0.046 * s, 0.046 * s) * (lost ? 0.24 : 0.76);
+      const y = THREE.MathUtils.lerp(fit.mouthY - (lost ? 0.022 : 0.006) * s, at.y, 0.42);
+      const size = lost ? 0.032 * s + r * 0.83 : 0.015 * s + r * 0.88;
+      world.set(x, y, THREE.MathUtils.lerp(fit.front, at.z, 0.55)).applyMatrix4(head.matrixWorld);
+      char.openPatch?.(B.head, world, Math.min(size, (lost ? 0.068 : 0.05) * s), OpenDepth.toBone);
+    }
+    const newLip = lip && !cut?.section && f.lips.length < 2 && f.lips.every(l => l.point.distanceTo(local) > l.radius)
+      && !f.cuts.some(c => c.section && vel.subVectors(local, c.centre).dot(c.half) > -wounds.exitRadius * c.half.length());
+    if (newLip) {
+      const normal = wounds.exitNormal.lengthSq() > 0 ? wounds.exitNormal.clone() : d.dir.clone().transformDirection(inverse);
+      if (cut) normal.copy(cut.half).normalize();
+      f.cranialDirty = f.dirty = true;
+      f.lips.push({ point: local.clone(), normal, radius: wounds.exitRadius });
+    }
+    if (!this.bleeding || !(opened || fresh || newLip || f.tearing || f.pendingEyes)) return;
+    f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
+    if (cut && opened) {
+      vel.copy(cut.half).normalize();
+      if (cut.section) vel.addScaledVector(world.copy(d.dir).transformDirection(inverse), 0.7).normalize();
+      f.bleed.queue(cut.section ? cut.centre : local, vel, cut.section ? 1 : 0.78, corpse, cut);
+    } else {
+      const power = fresh & JAW ? 0.86 : (fresh & BOTH_EYES) === BOTH_EYES ? 0.68
+        : newLip || f.tearing ? 0.56 : (fresh & BOTH_EYES) || f.pendingEyes ? 0.45 : 0.35;
+      const onExit = exiting && (newLip || (!!far && !near));
+      vel.copy(d.dir).transformDirection(inverse);
+      if (!onExit) vel.negate();
+      f.bleed.queue(onExit ? local : entry, vel, power, corpse);
+    }
+  }
+
+  private build(f: Face, fit: FaceFit, skin: THREE.SkinnedMesh): void {
+    const mat = stumpMaterial({ head: 0xffffff, neck: 0xffffff, rest: true, limb: true }, this.patch());
+    const s = fit.scale;
+    const jaw = !!(f.features & JAW);
+    const wall = (name: string, eye: boolean, x: number, y: number, z: number, inner: number) => {
+      if (f.group.getObjectByName(name)) return;
+      const mesh = new THREE.Mesh(faceWall(eye, jaw, Math.max(z - inner, 0.012 * s), s), mat);
+      mesh.name = name;
+      mesh.position.set(x, y, z);
+      f.group.add(mesh);
+    };
+    if (f.features & MOUTH) {
+      const old = jaw && f.group.getObjectByName('wound:gums');
+      if (old instanceof THREE.Mesh) { old.removeFromParent(); old.geometry.dispose(); }
+      wall(jaw ? 'wound:jaw' : 'wound:gums', false, 0, fit.mouthY - (jaw ? 0.016 : 0.008) * s,
+        Math.min(fit.front - 0.017 * s, fit.mouthZ + 0.033 * s), fit.mouthZ - 0.012 * s);
+    }
+    for (const id of MOVING) {
+      const tongue = id === 0;
+      if (!(f.features & (1 << id)) || f.strands.has(id)) continue;
+      const x = (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
+      if (!tongue) wall('wound:socket' + id, true, x, fit.eyeY, fit.brow - 0.017 * s, fit.eyeZ);
+      if (f.released & (1 << id)) continue;
+      const base = tongue
+        ? new V(0, fit.mouthY - 0.017 * s, Math.max(fit.mouthZ - 0.008 * s, Math.min(fit.front - 0.012 * s, fit.mouthZ + 0.021 * s)))
+        : new V(x, fit.eyeY, Math.max(fit.eyeZ, fit.brow - 0.012 * s));
+      const outside = tongue ? Math.min(fit.front, fit.mouthZ + 0.025 * s) : Math.max(fit.brow, fit.front);
+      const clearance = Math.max(0, Math.min(0.042 * s, outside - base.z + 0.003 * s));
+      f.strands.set(id, new FaceStrand(base, s, tongue, mat, f.group, clearance, (tongue ? fit.mouthZ : fit.eyeZ) - 0.014 * s, f.bias[id]!));
+    }
+    f.dirty = false;
+    if (!f.cranialDirty) return;
+    f.cranialDirty = false;
+    for (const site of f.flaps) if (!f.hinges.has(site)) {
+      f.hinges.set(site, new SkullFlap(site, mat, f.group, f.restored));
+    }
+    f.restored = false;
+    const cavity = f.cuts[f.spillSlot];
+    if (cavity && f.spilled !== SPILLED && f.spill?.cut !== cavity) {
+      f.spill?.dispose();
+      f.spill = new CrownSpill(cavity, s, f.spilled, mat, f.group, skin);
+    }
+    for (const mesh of [...f.group.children]) {
+      if (mesh instanceof THREE.Mesh && (mesh.name === 'wound:lining' || mesh.name === 'wound:section' || mesh.name === 'wound:channel')) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+      }
+    }
+    for (const cut of f.cuts) {
+      const g = cut.section ? sectionGeometry(skin, cut, s) : channelGeometry(cut, s);
+      if (f.cuts.length > 1) trimSection(g, cut, f.cuts);
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.name = cut.section ? 'wound:section' : 'wound:channel';
+      f.group.add(mesh);
+    }
+    for (const lip of f.lips) {
+      const depth = Math.min(lip.radius * 0.85, 0.037 * s);
+      const geo = exitLining(lip.radius, depth, lip.point.x * 223 + lip.point.y * 53);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'wound:lining';
+      mesh.position.copy(lip.point);
+      mesh.quaternion.setFromUnitVectors(front, lip.normal);
+      f.group.add(mesh);
+    }
+  }
+
+  private release(f: Face, fit: FaceFit, char: CharacterInstance): void {
+    f.head.getWorldQuaternion(turn);
+    if (f.tearing) {
+      for (const [site, flap] of f.hinges) if (!f.flaps.includes(site)) {
+        flap.detach(this.sliced, f.impulse);
+        f.hinges.delete(site);
+      }
+      f.tearing = false;
+    }
+    if (f.pendingShell) {
+      const cut = f.pendingShell;
+      f.pendingShell = undefined;
+      world.setFromMatrixPosition(f.head.matrixWorld);
+      if (this.sliced && this.ctx.render.camera.position.distanceToSquared(world) < 24 * 24) {
+        const piece = breakShell(f.skin, cut);
+        if (piece) {
+          world.copy(piece.origin).applyMatrix4(f.head.matrixWorld);
+          vel.copy(cut.half).normalize().applyQuaternion(turn).multiplyScalar(2.9);
+          vel.y += 0.85;
+          const half = this.sliced.throwPiece(piece, char.skinMaterial, world, turn, vel, 13);
+          half.shared = false;
+        }
+      }
+    }
+    if (f.pendingBrain) {
+      const cut = f.pendingBrain;
+      f.pendingBrain = undefined;
+      const out = local.copy(cut.half).normalize();
+      world.copy(cut.centre).addScaledVector(out, cut.section ? 0.026 * fit.scale : cut.half.length()).applyMatrix4(f.head.matrixWorld);
+      out.applyQuaternion(turn);
+      for (let i = 0; i < (cut.section ? 3 : 1); i++) {
+        vel.set(Math.cos(i * 2.4), 0.7 + 0.3 * i, Math.sin(i * 2.4)).addScaledVector(out, 1.45 + 0.48 * i);
+        this.chunks.spawn('brain', world.x, world.y, world.z, vel.x, vel.y, vel.z,
+          fit.scale * (cut.section ? 0.048 - i * 0.01 : 0.022), turn, 17);
+      }
+    }
+    if (f.pendingJaw) {
+      f.pendingJaw = false;
+      const geo = jawGeometry();
+      const half = geo.boundingBox!.getSize(new V()).multiplyScalar(0.5);
+      // ChunkField packs birth time into instanceColor.g. Its loose pieces must
+      // decode that channel instead of multiplying the colour by world time.
+      if (!this.jawMaterial) {
+        const mat = cookable(new THREE.MeshPhysicalMaterial({
+          vertexColors: true, roughness: 0.42, clearcoat: 0.32, clearcoatRoughness: 0.28,
+        }));
+        const compile = mat.onBeforeCompile;
+        mat.onBeforeCompile = (shader, renderer) => {
+          compile.call(mat, shader, renderer);
+          shader.vertexShader = 'attribute vec2 aDental;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+            #include <begin_vertex>
+            #ifdef USE_INSTANCING_COLOR
+            if (aDental.x > 0.0) {
+              int state = (int(instanceColor.b) / int(aDental.x)) % 3;
+              if (state == 2) transformed = vec3(0.0);
+              if (state == 1) transformed.y += aDental.y;
+            }
+            #endif`);
+        };
+        this.jawMaterial = this.patch()?.(mat) ?? mat;
+      }
+      this.chunks.register('part:mandible', geo, this.jawMaterial, half, 16);
+      world.set(0, fit.mouthY - 0.016 * fit.scale, fit.mouthZ - 0.035 * fit.scale).applyMatrix4(f.head.matrixWorld);
+      vel.copy(f.impulse).multiplyScalar(1.6).addScaledVector(local.copy(front).applyQuaternion(turn), 2.4);
+      vel.y -= 0.75;
+      this.chunks.spawn('part:mandible', world.x, world.y, world.z, vel.x, vel.y, vel.z, fit.scale, turn, 14,
+        jawDentition(char.missingTeeth ?? 0, char.chippedTeeth ?? 0));
+    }
+    for (const id of EYES) if (f.pendingEyes & (1 << id)) {
+      const strand = f.strands.get(id);
+      if (strand?.eye) strand.eye.getWorldPosition(world);
+      else {
+        // The socket can be hit again before its owner ever approaches the camera.
+        const x = (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
+        world.set(x, fit.eyeY, fit.brow).applyMatrix4(f.head.matrixWorld);
+      }
+      const asset = eyeballGibAsset();
+      this.chunks.register('part:eyeball', asset.geometry, asset.material, asset.half, 24);
+      vel.copy(f.impulse).multiplyScalar(1.7);
+      this.chunks.spawn('part:eyeball', world.x, world.y, world.z, vel.x, vel.y, vel.z, fit.scale, turn, 16);
+      strand?.dispose();
+      f.strands.delete(id);
+      f.released |= 1 << id;
+    }
+    f.pendingEyes = 0;
+  }
+
+  update(dt: number, gone: (char: CharacterInstance) => boolean): void {
+    this.nearby.length = 0;
+    for (const [char, f] of this.faces) {
+      const fit = char.faceFit;
+      if (!fit || epochOf(char) !== f.epoch || char.severed.has('head') || gone(char)) {
+        this.forget(char);
+        continue;
+      }
+      f.head.updateWorldMatrix(true, false);
+      const matrix = f.head.matrixWorld;
+      if (f.pendingJaw || f.pendingEyes || f.pendingBrain || f.tearing) this.release(f, fit, char);
+      world.setFromMatrixPosition(matrix);
+      f.distance = this.ctx.render.camera.position.distanceToSquared(world);
+      f.bleed?.impact(f.head, fit.scale, f.cuts, f.distance < 24 * 24);
+      f.group.visible = false;
+      if (f.distance < 24 * 24) this.nearby.push(f);
+    }
+    if (this.nearby.length > MAX_ACTIVE) this.nearby.sort((a, b) => a.distance - b.distance);
+    for (let i = 0; i < Math.min(MAX_ACTIVE, this.nearby.length); i++) {
+      const f = this.nearby[i]!, matrix = f.head.matrixWorld;
+      f.group.visible = true;
+      if (f.dirty) {
+        f.group.updateWorldMatrix(false, false);
+        this.build(f, f.fit, f.skin);
+      }
+      const before = f.spilled;
+      if (f.spill && f.spilled !== SPILLED) f.spilled = f.spill.update(matrix, dt, this.chunks, f.disturbed);
+      f.bleed?.drain(matrix, f.spilled !== before);
+      if (!f.strands.size && !f.hinges.size) continue;
+      world.setFromMatrixPosition(matrix);
+      if (world.distanceToSquared(f.floorAt) > 0.16) {
+        f.floorAt.copy(world);
+        f.floor = this.ctx.physics.raycastInto(world, down, 4, CG.World, floorHit) ? floorHit.point.y : -Infinity;
+      }
+      for (const strand of f.strands.values()) strand.update(matrix, dt, f.floor);
+      for (const flap of f.hinges.values()) flap.update(matrix, dt, f.floor);
+    }
+  }
+
+  snapshot(char: CharacterInstance): FaceSnapshot | undefined {
+    const f = this.faces.get(char);
+    return f && { features: f.features, released: f.released, lips: f.lips.slice(), cuts: f.cuts.slice(), bias: f.bias.slice(),
+      flaps: f.flaps.slice(), spillSlot: f.spillSlot, spilled: f.spilled, disturbed: f.disturbed };
+  }
+
+  restore(char: CharacterInstance, snap?: FaceSnapshot): void {
+    if (!snap || !char.faceFit) return;
+    this.forget(char);
+    Object.assign(this.make(char), snap, { restored: true, cuts: snap.cuts.slice(), flaps: snap.flaps.slice(),
+      lips: snap.lips.slice(), bias: snap.bias.slice() });
+  }
+
+  forget(char: CharacterInstance): void {
+    const f = this.faces.get(char);
+    if (!f) return;
+    f.bleed?.stop();
+    f.spill?.dispose();
+    for (const strand of f.strands.values()) strand.dispose();
+    for (const mesh of f.group.children) if (mesh instanceof THREE.Mesh) mesh.geometry.dispose();
+    f.group.removeFromParent();
+    this.faces.delete(char);
+  }
+
+  clear(): void {
+    this.nearby.length = 0;
+    for (const char of this.faces.keys()) this.forget(char);
+  }
+}

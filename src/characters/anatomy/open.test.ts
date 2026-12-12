@@ -19,6 +19,16 @@ const patch = (x: number, radius: number, over: Partial<OpenSpec> = {}): OpenSpe
 });
 
 describe('where the skin is open', () => {
+  it('keeps matched cranial openings when normal wounds fill the book', () => {
+    const b = book().book;
+    b.add(patch(0, 0.012, { shape: OpenShape.channel, depth: 2, tag: -1 }));
+    b.add(patch(0, 0.15, { shape: OpenShape.section, depth: 2, tag: -2 }));
+    for (let i = 0; i < MAX_OPENS + 5; i++) b.add(patch(i, 0.09));
+    expect(b.count).toBe(MAX_OPENS);
+    expect(b.removeTag(-1)).toBe(1);
+    expect(b.removeTag(-2)).toBe(1);
+  });
+
   it('writes an opening where the shaders read it: the count in the head texel, three texels a slot', () => {
     const b = book();
     const slot = b.book.add(band(0.3, 0.08, { char: 0.4, ragged: 0.5 }));

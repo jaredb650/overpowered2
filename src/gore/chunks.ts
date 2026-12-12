@@ -558,7 +558,7 @@ export class ChunkField {
   /** Throws one piece. Oldest in its kind is reclaimed when the slots are full. */
   spawn(
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
-    rotation?: THREE.Quaternion, spin = 30,
+    rotation?: THREE.Quaternion, spin = 30, instanceData = 0,
   ): void {
     if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
@@ -580,7 +580,7 @@ export class ChunkField {
     if (c.alive && ORGAN_SET.has(kind) && c.restedAt >= 0) this.burst(c, _up);
     else if (c.alive) this.retire(c);
     // Burnt (`char`): toward black, unevenly, so a heap of them is not one flat colour.
-    tinted.setColorAt(c.slot, burnTint(_tint, this.char, 0.18, this.ctx.time.elapsed));
+    tinted.setColorAt(c.slot, burnTint(_tint, this.char, 0.18, this.ctx.time.elapsed, instanceData));
     markRange(tinted.instanceColor!, c.slot, 3);
     c.dry = this.char >= FireTuning.sootFrom;
 

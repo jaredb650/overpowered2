@@ -9,6 +9,7 @@
  * The grain, folds and pitting are drawn per pixel from the position on the model, so a stump of two or three thousand
  * triangles still has detail up close and needs no texture. One draw call a stump.
  */
+import { TISSUE_NOISE } from '../../characters/anatomy/tissue';
 import * as THREE from 'three';
 import { registerCharredResolver } from '../../characters/material';
 
@@ -64,20 +65,7 @@ uniform float uStumpLimb;
 float stumpHeight = 0.0;
 float stumpFold = 0.0;
 float stumpWet = 0.0;
-float stumpHash(vec3 p) {
-  p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
-  p *= 17.0;
-  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float stumpNoise(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(stumpHash(i), stumpHash(i + vec3(1, 0, 0)), f.x), mix(stumpHash(i + vec3(0, 1, 0)), stumpHash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(stumpHash(i + vec3(0, 0, 1)), stumpHash(i + vec3(1, 0, 1)), f.x), mix(stumpHash(i + vec3(0, 1, 1)), stumpHash(i + vec3(1, 1, 1)), f.x), f.y),
-    f.z) * 2.0 - 1.0;
-}
+${TISSUE_NOISE}
 `;
 
 const FRAG_COLOR = /* glsl */ `
@@ -88,8 +76,7 @@ const FRAG_COLOR = /* glsl */ `
   diffuseColor.rgb *= mix(vec3(1.0), uStumpNeck, vStumpCoat.y) * mix(vec3(1.0), uStumpHead, vStumpCoat.z);
   // Brain: folds as thin dark lines where a warped noise crosses zero, the gyri between them swelling.
   float warp = stumpNoise(sp * 22.0 + 3.0);
-  float fold = 1.0 - abs(stumpNoise(vec3(sp.x * 78.0, sp.y * 64.0, sp.z * 78.0) + warp * 1.6));
-  float sulcus = smoothstep(0.74, 0.95, fold) * vStumpTis.y;
+  float sulcus = brainGroove(sp, warp) * vStumpTis.y;
   stumpFold = sulcus;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.004, 0.008), sulcus * 0.94);
   diffuseColor.rgb *= 1.0 + vStumpTis.y * 0.12 * stumpNoise(sp * 150.0);
@@ -223,6 +210,13 @@ export function stumpMaterial(look: StumpLook, patch?: StumpPatch): THREE.MeshPh
   };
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
+    // Loose folds keep this material when they enter ChunkField. Only the red
+    // instance channel is a tint. Green and blue carry time and per-piece data.
+    if (rest) shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
+      #include <color_vertex>
+      #ifdef USE_INSTANCING_COLOR
+        vColor.rgb = color.rgb * instanceColor.r;
+      #endif`);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}${rest ? 'attribute vec3 aRest;\n' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvStumpTis = aTis;\nvStumpCoat = aCoat;\nvStumpAt = ${rest ? 'aRest' : 'position'};`);

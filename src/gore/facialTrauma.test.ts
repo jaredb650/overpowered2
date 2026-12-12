@@ -1,0 +1,474 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { FacePart } from '../characters/anatomy/build';
+import { jawDentition, ROW, ROW_MASK } from '../characters/anatomy/teeth';
+import { HumanoidBone as B, humanoidRig } from '../characters/rig';
+import type { CharacterInstance, Ctx, DamageInfo, FaceFit } from '../core/contracts';
+import type { ChunkField } from './chunks';
+import { faceContact, FacialTrauma } from './facialTrauma';
+import type { SliceField } from './sliced';
+import { TestDummy } from './testDummy';
+import { WoundPlanner, WoundTuning } from './wounds';
+
+const V = THREE.Vector3;
+const fit: FaceFit = { scale: 1, eyeX: 0.022, eyeY: 0.092, eyeZ: 0.05, mouthY: 0.02, mouthZ: 0.07, brow: 0.13, front: 0.154 };
+const left = new V(fit.eyeX, fit.eyeY, fit.brow), right = new V(-fit.eyeX, fit.eyeY, fit.brow);
+const jaw = new V(0, fit.mouthY - 0.017, fit.front), mouth = new V(0, fit.mouthY, fit.front);
+const back = new V(0, fit.eyeY, -0.1);
+
+function setup() {
+  const time = { frame: 1, elapsed: 0 };
+  const camera = new THREE.PerspectiveCamera();
+  const fx = { headBurst: vi.fn(), bloodJet: vi.fn(), bloodMist: vi.fn(), bloodHit: vi.fn() };
+  const drops: THREE.Vector3[] = [];
+  const fields = {
+    blood: { fan: vi.fn(), spray: vi.fn(), splatterAlong: vi.fn(), bleed: vi.fn(),
+      drip: vi.fn((p: THREE.Vector3) => { drops.push(p.clone()); return true; }) },
+    spurts: { start: vi.fn(() => 17), stop: vi.fn() }, pours: { feed: vi.fn(() => true) },
+    surface: { bleedWound: vi.fn(() => true) },
+    heavy: vi.fn(),
+  };
+  const ctx = { time, fx, render: { camera }, physics: { raycastInto: () => false } } as unknown as Ctx;
+  const spawn = vi.fn(), register = vi.fn();
+  const throwPiece = vi.fn(() => ({ shared: true }));
+  const effects = new FacialTrauma(ctx, { register, spawn } as unknown as ChunkField, () => undefined,
+    { throwPiece } as unknown as SliceField, fields);
+  const c = Object.assign(new TestDummy(humanoidRig('test')), {
+    faceFit: fit, organsGone: 0, epoch: 1, openPatch: vi.fn(() => true), openCranium: vi.fn(() => true),
+    missingTeeth: 0, chippedTeeth: 0,
+    damageTeeth(missing: number, chipped: number) {
+      this.missingTeeth |= missing;
+      this.chippedTeeth = (this.chippedTeeth | chipped) & ~this.missingTeeth;
+    },
+    markFacePart(id: number) { this.organsGone |= 1 << id; },
+  });
+  c.root.rotation.y = 1.4;
+  c.root.updateMatrixWorld(true);
+  const head = c.bones[B.head]!;
+  const world = (local: THREE.Vector3) => local.clone().applyMatrix4(head.matrixWorld);
+  const hit = (at: THREE.Vector3, radius = 0.026, exit?: THREE.Vector3, opts: Partial<DamageInfo> = {}, exitRadius = 0.04,
+    corpse = false) => {
+    const plan = new WoundPlanner(ctx, () => false, () => {});
+    plan.entryRadius = radius;
+    if (exit) {
+      plan.exitPoint.copy(world(exit));
+      plan.exitNormal.set(0, 0, -1);
+      plan.exitRadius = exitRadius;
+      plan.exitPlaced = true;
+      plan.exitBone = B.head;
+    }
+    const point = world(at);
+    effects.hit(c, { point, dir: new V(0, 0, -1).transformDirection(head.matrixWorld),
+      amount: 50, type: 'bullet', force: 0, source: 'test', bone: B.head, ...opts }, point, plan, corpse);
+  };
+  const step = (gone = false) => {
+    effects.update(1 / 60, () => gone);
+    time.frame++;
+    time.elapsed += 1 / 60;
+  };
+  const find = (part: string) => head.getObjectByName('wound:' + part);
+  const crown = (corpse = false) => hit(new V(0.012, fit.eyeY + 0.068, 0.08), 0.029,
+    new V(0.012, fit.eyeY + 0.068, -0.088), {}, 0.06, corpse);
+  return { c, head, effects, hit, register, spawn, step, find, camera, crown, throwPiece, fx, fields, drops, time };
+}
+
+describe('facial trauma', () => {
+  it('keeps the temporary skin pulse close to fitted sockets while allowing larger body motion', () => {
+    const { c, head } = setup();
+    const ctx = { fx: { bloodHit() {} } } as unknown as Ctx;
+    const planner = new WoundPlanner(ctx, () => false, () => {});
+    const heights: number[] = [];
+    Object.assign(c, { cavitate(...args: Parameters<NonNullable<CharacterInstance['cavitate']>>) {
+      heights.push(args[4]);
+      return true;
+    } });
+    for (const bone of [B.head, B.chest]) {
+      const point = new V(0, 0.08, 0.1).applyMatrix4(c.bones[bone]!.matrixWorld);
+      planner.onBody(c, { point, dir: new V(0, 0, -1).transformDirection(head.matrixWorld),
+        amount: 80, type: 'bullet', force: 0, source: 'harrow', bone }, 1);
+    }
+    expect(heights[0]).toBeGreaterThan(0);
+    expect(heights[0]).toBeLessThan(0.018 * fit.scale);
+    expect(heights[1]).toBeGreaterThan(heights[0]!);
+  });
+
+  it('selects the contact side in the head frame and leaves grazes and the rear alone', () => {
+    expect(faceContact(fit, left, 0.022)).toBe(1 << FacePart.leftEye);
+    expect(faceContact(fit, right, 0.022)).toBe(1 << FacePart.rightEye);
+    expect(faceContact(fit, left, 0.01)).toBe(0);
+    expect(faceContact(fit, back, 0.05)).toBe(0);
+  });
+
+  it('can dislodge both eyes at once and release just one on a later contact', () => {
+    const { c, hit, step, find, spawn } = setup();
+    const eyes = () => find('face')!.children.filter(o => o.name === 'wound:eye');
+    hit(left.clone().setX(0), 0.034);
+    for (let i = 0; i < 50; i++) step();
+    expect(eyes()).toHaveLength(2);
+    expect(Math.abs(eyes()[0]!.position.y - eyes()[1]!.position.y)).toBeGreaterThan(0.004);
+    expect(c.organsGone).toBe((1 << FacePart.leftEye) | (1 << FacePart.rightEye));
+    hit(right, 0.02);
+    step();
+    expect(eyes()).toHaveLength(1);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['crown', 'eyes', 'together'])('keeps both eyes and the cranial opening together (%s)', order => {
+    const { hit, crown, step, find } = setup();
+    const eyes = () => hit(left.clone().setX(0), 0.032);
+    if (order === 'together') {
+      hit(new V(0, fit.eyeY + 0.014, 0.11), 0.029, new V(0, fit.eyeY + 0.102, -0.012), {}, 0.06);
+    } else {
+      if (order === 'crown') crown(); else eyes();
+      step();
+      if (order === 'crown') eyes(); else crown();
+    }
+    step();
+    expect(find('section')).toBeDefined();
+    expect(find('face')!.children.filter(o => o.name === 'wound:eye')).toHaveLength(2);
+  });
+
+  it('bends the flap at a fixed root, frees the actual plate once and preserves its loss on restore', () => {
+    const { c, crown, hit, head, step, find, effects, throwPiece } = setup();
+    crown();
+    step();
+    const flap = find('skull-flap') as THREE.Mesh;
+    const root = flap.position.clone(), g = flap.geometry;
+    const before = g.getAttribute('position').array.slice();
+    for (let i = 0; i < 16; i++) { head.rotateZ(0.02); step(); }
+    expect(flap.position.distanceTo(root)).toBeLessThan(1e-6);
+    const pos = g.getAttribute('position');
+    expect(pos.array.every(Number.isFinite)).toBe(true);
+    expect(pos.array.some((x, i) => Math.abs(x - before[i]!) > 0.003)).toBe(true);
+    hit(root, 0.017);
+    step();
+    expect(flap.parent).toBeNull();
+    expect(throwPiece).toHaveBeenCalledTimes(1);
+    expect(throwPiece.mock.results[0]!.value.shared).toBe(false);
+    const snap = effects.snapshot(c);
+    effects.restore(c, snap);
+    step();
+    expect(effects.snapshot(c)!.flaps.some(p => p.root.equals(root))).toBe(false);
+    hit(root, 0.017);
+    step();
+    expect(throwPiece).toHaveBeenCalledTimes(1);
+    g.dispose();
+  });
+
+  it('holds folds upright, spills progressively under gravity and never replaces lost tissue', () => {
+    const { c, head, crown, effects, step, spawn, find } = setup();
+    const folds = () => find('face')!.children.filter(o => o.name === 'wound:loose-fold');
+    crown();
+    for (let i = 0; i < 100; i++) step();
+    expect(folds()).toHaveLength(3);
+    spawn.mockClear();
+    head.rotateZ(-Math.PI / 2);
+    const counts = new Set<number>();
+    for (let i = 0; i < 70; i++) {
+      step();
+      counts.add(folds().length);
+    }
+    expect(counts.size).toBeGreaterThanOrEqual(3);
+    expect(folds()).toHaveLength(0);
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(Array(3).fill('part:brain-fold'));
+    const snap = effects.snapshot(c);
+    expect(snap!.spilled).toBe(7);
+    effects.restore(c, snap);
+    for (let i = 0; i < 60; i++) step();
+    expect(folds()).toHaveLength(0);
+    expect(spawn).toHaveBeenCalledTimes(3);
+  });
+
+  it('cancels pending motion when a scripted head takes over', () => {
+    const { c, crown, step, effects, spawn, find, fx, fields } = setup();
+    crown();
+    step(true);
+    expect(find('face')).toBeUndefined();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(fx.headBurst).not.toHaveBeenCalled();
+    expect(fields.surface.bleedWound).not.toHaveBeenCalled();
+    expect(fields.spurts.start).not.toHaveBeenCalled();
+    expect(effects.snapshot(c)).toBeUndefined();
+  });
+
+  it('shares one burst across simultaneous wounds, then bleeds from the rolling rim until it clots', () => {
+    const { crown, head, c, effects, hit, step, fields, fx, drops, time } = setup();
+    hit(left);
+    crown();
+    hit(jaw);
+    expect(fx.headBurst).not.toHaveBeenCalled();
+    step();
+    expect(fx.headBurst).toHaveBeenCalledTimes(1);
+    expect(fields.heavy).toHaveBeenCalledWith(c);
+    expect(fields.blood.fan).toHaveBeenCalledTimes(1);
+    expect(fields.spurts.start).toHaveBeenCalledTimes(1);
+    expect(fields.surface.bleedWound).toHaveBeenCalledTimes(2);
+    expect(fields.surface.bleedWound).toHaveBeenCalledWith(c, expect.objectContaining({ tier: 3, withSpurt: false }));
+    const centre = effects.snapshot(c)!.cuts[0]!.centre;
+    for (const angle of [-Math.PI / 2, Math.PI / 2]) {
+      head.rotation.z = angle;
+      const count = drops.length;
+      for (let i = 0; i < 60; i++) step();
+      expect(drops.length).toBeGreaterThan(count);
+      expect(drops.at(-1)!.y).toBeLessThan(centre.clone().applyMatrix4(head.matrixWorld).y - 0.03);
+    }
+    expect(fx.bloodHit).toHaveBeenCalled();
+    expect(fields.pours.feed).toHaveBeenCalled();
+    const count = drops.length;
+    time.elapsed = 13;
+    step();
+    expect(drops).toHaveLength(count);
+    effects.restore(c, effects.snapshot(c));
+    step();
+    expect(fields.spurts.stop).toHaveBeenCalledWith(17);
+    expect(fx.headBurst).toHaveBeenCalledTimes(1);
+    expect(drops).toHaveLength(count);
+  });
+
+  it('keeps small wounds local and allows a larger break on the following frame', () => {
+    const { hit, crown, step, fx, fields } = setup();
+    hit(left);
+    step();
+    expect(fx.bloodHit).toHaveBeenCalledTimes(1);
+    expect(fields.surface.bleedWound).toHaveBeenCalledTimes(1);
+    expect(fields.heavy).not.toHaveBeenCalled();
+    expect(fields.spurts.start).not.toHaveBeenCalled();
+    crown();
+    step();
+    expect(fx.headBurst).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives corpse wounds a shorter pulse', () => {
+    const { crown, step, fields, fx } = setup();
+    crown(true);
+    step();
+    expect(fx.headBurst).not.toHaveBeenCalled();
+    expect(fx.bloodJet).toHaveBeenCalledTimes(1);
+    expect(fields.spurts.start).toHaveBeenCalledTimes(1);
+    expect(fields.spurts.start).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(),
+      expect.anything(), 1.25, expect.any(Number), expect.any(Number));
+  });
+
+  it('keeps a large break draining through weaker follow-up hits', () => {
+    const { crown, hit, time, step, fields, drops, fx } = setup();
+    crown();
+    step();
+    time.elapsed = 0.4;
+    hit(jaw, 0.025, undefined, {}, 0, true);
+    step();
+    expect(fields.spurts.stop).not.toHaveBeenCalled();
+    expect(fields.surface.bleedWound).toHaveBeenCalledTimes(3);
+    time.elapsed = 0.8;
+    crown(true);
+    step();
+    expect(fx.headBurst).toHaveBeenCalledTimes(1);
+    const count = drops.length;
+    time.elapsed = 8;
+    step();
+    expect(drops.length).toBeGreaterThan(count);
+  });
+
+  it('breaks individual incisors, then removes the chipped neighbours while sparing the lower row', () => {
+    const { c, hit, step } = setup();
+    const top = mouth.clone().setY(fit.mouthY + 0.004);
+    hit(top, 0.019);
+    step();
+    expect(c.missingTeeth & 0xc0).toBe(0xc0);
+    expect(c.missingTeeth >>> ROW).toBe(0);
+    const chips = c.chippedTeeth;
+    expect(chips).toBeTruthy();
+    hit(top, 0.019);
+    expect(c.missingTeeth & chips).toBe(chips);
+    expect(c.chippedTeeth).toBe(0);
+    expect(c.missingTeeth & 1).toBe(0);
+  });
+
+  it('carries broken lower teeth on the detached jaw and leaves their state alone after release', () => {
+    const { c, hit, step, spawn } = setup();
+    hit(jaw);
+    step();
+    const mask = c.missingTeeth >>> ROW;
+    expect(mask & 0xc0).toBe(0xc0);
+    expect(spawn.mock.calls[0]!.at(-1)).toBe(jawDentition(c.missingTeeth, c.chippedTeeth));
+    expect(Math.fround(jawDentition(ROW_MASK << ROW, 0))).toBe(3 ** ROW - 1);
+    hit(jaw.clone().setX(0.02));
+    expect(c.missingTeeth >>> ROW).toBe(mask);
+  });
+
+  it('widens a repeated crossing without capping the tunnel or duplicating its walls', () => {
+    const { hit, step, find, c, effects } = setup();
+    const high = left.clone().set(0.006, fit.eyeY + 0.037, 0.1);
+    const far = high.clone().setZ(-0.1);
+    hit(high, 0.018, far, {}, 0.048);
+    step();
+    expect(find('channel')).toBeUndefined();
+    hit(high, 0.018, far, {}, 0.048);
+    step();
+    const channel = find('channel') as THREE.Mesh;
+    const pos = channel.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      expect(Math.hypot(pos.getX(i) - high.x, pos.getY(i) - high.y)).toBeGreaterThan(0.008);
+    }
+    hit(high, 0.028, far, {}, 0.048);
+    step();
+    expect(effects.snapshot(c)!.cuts).toHaveLength(1);
+    expect(find('face')!.children.filter(o => o.name === 'wound:channel')).toHaveLength(1);
+  });
+
+  it('takes out a whole section, trims a crossing opening and restores both without replaying debris', () => {
+    const { c, hit, step, find, effects, spawn } = setup();
+    for (const y of [0.038, 0.067, 0.067]) {
+      hit(new V(0.004, fit.eyeY + y, 0.1), 0.028, new V(0.004, fit.eyeY + y, -0.1), {}, 0.048);
+      step();
+    }
+    const snap = effects.snapshot(c)!;
+    expect(snap.cuts.map(c => c.section)).toEqual([false, true]);
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(Array(7).fill('brain'));
+    effects.forget(c);
+    spawn.mockClear();
+    effects.restore(c, snap);
+    step();
+    for (const name of ['section', 'channel']) {
+      const g = (find(name) as THREE.Mesh).geometry;
+      expect(g.index!.count).toBeGreaterThan(0);
+      expect(g.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('accepts an exit through the face, with one release on a later hit and no eye regrowth after restore', () => {
+    const { c, hit, step, effects, find, spawn } = setup();
+    hit(back, 0.011, left);
+    hit(left);
+    step();
+    expect(c.organsGone).toBe(1 << FacePart.leftEye);
+    expect(find('eye')).toBeDefined();
+    expect(spawn).not.toHaveBeenCalled();
+    hit(left);
+    step();
+    expect(find('eye')).toBeUndefined();
+    const snap = effects.snapshot(c);
+    effects.forget(c);
+    effects.restore(c, snap);
+    step();
+    hit(left);
+    step();
+    expect(find('eye')).toBeUndefined();
+    expect(find('socket' + FacePart.leftEye)).toBeDefined();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]![0]).toBe('part:eyeball');
+    hit(right);
+    step();
+    expect(find('eye')).toBeDefined();
+  });
+
+  it('decodes chunk birth time on both loose pieces so they do not turn yellow as the clock advances', () => {
+    const { hit, step, register } = setup();
+    hit(left);
+    step();
+    hit(left);
+    hit(jaw);
+    step();
+    expect(register).toHaveBeenCalledTimes(2);
+    for (const [, , material] of register.mock.calls) {
+      const shader = { uniforms: {}, vertexShader: '#include <color_vertex>', fragmentShader: '' };
+      material.onBeforeCompile(shader, {});
+      expect(shader.vertexShader).toContain('vBorn = instanceColor.g');
+    }
+  });
+
+  it('progresses from teeth to an open mouth to a detached mandible without doubling the tongue', () => {
+    const { c, hit, step, find, spawn } = setup();
+    hit(mouth, 0.019);
+    step();
+    expect(find('gums')).toBeDefined();
+    expect(find('tongue')).toBeUndefined();
+    expect(c.organsGone).toBe(0);
+    hit(mouth);
+    step();
+    const tongue = find('tongue');
+    expect(tongue).toBeDefined();
+    expect(c.organsGone).toBe(1 << FacePart.gape);
+    hit(jaw);
+    step();
+    hit(jaw);
+    step();
+    expect(find('tongue')).toBe(tongue);
+    expect(find('gums')).toBeUndefined();
+    expect(c.organsGone & (1 << FacePart.jaw)).toBeTruthy();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn.mock.calls[0]![0]).toBe('part:mandible');
+  });
+
+  it('keeps the eye attached through head movement, sleep, a teleport and a change of detail', () => {
+    const { hit, step, head, effects, find, camera } = setup();
+    hit(right, 0.022, back);
+    step();
+    expect(find('lining')).toBeDefined();
+    const eye = find('eye')!;
+    for (let i = 0; i < 160; i++) {
+      if (i === 105) camera.position.z = 40;
+      if (i === 115) { head.position.x += 2; camera.position.z = 0; }
+      if (i > 115) head.rotateX(0.08);
+      step();
+      expect(eye.position.distanceTo(right)).toBeLessThan(0.095);
+    }
+    expect(eye.position.z).toBeGreaterThan(fit.brow);
+    effects.clear();
+    expect(find('face')).toBeUndefined();
+  });
+
+  it('bounds strand length on a fast ragdoll and retains independent jaw and tongue outcomes', () => {
+    const { hit, step, head, find } = setup();
+    hit(left);
+    hit(jaw.clone().setX(0.04));
+    step();
+    expect(find('jaw')).toBeDefined();
+    expect(find('tongue')).toBeUndefined();
+    const eye = find('eye')!;
+    const anchor = new V(fit.eyeX, fit.eyeY, fit.brow - 0.012);
+    for (let i = 0; i < 15; i++) {
+      head.position.y -= 0.12;
+      head.rotateX(0.2);
+      step();
+      expect(eye.position.distanceTo(anchor)).toBeLessThanOrEqual(0.066 * 1.036);
+    }
+  });
+
+  it('releases an eye hit twice outside the simulation budget and returns with an empty socket', () => {
+    const { hit, step, find, camera, spawn } = setup();
+    camera.position.z = 50;
+    hit(left);
+    step();
+    hit(left);
+    step();
+    camera.position.z = 0;
+    step();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(find('eye')).toBeUndefined();
+    expect(find('socket' + FacePart.leftEye)).toBeDefined();
+  });
+
+  it('cancels pending pieces when a burst replaces the head and drops stale attachments on pool reuse', () => {
+    const { c, hit, step, find, spawn } = setup();
+    hit(jaw);
+    step(true);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(find('face')).toBeUndefined();
+    hit(left);
+    step();
+    c.epoch++;
+    step();
+    expect(find('face')).toBeUndefined();
+  });
+
+  it('skips paint-only, vaporized and non-head wounds', () => {
+    const { hit, step, find } = setup();
+    hit(jaw, 0.03, undefined, { vaporize: true });
+    hit(jaw, 0.03, undefined, { bone: B.neck });
+    const level = WoundTuning.level;
+    try { WoundTuning.level = 0; hit(left); } finally { WoundTuning.level = level; }
+    step();
+    expect(find('face')).toBeUndefined();
+  });
+});

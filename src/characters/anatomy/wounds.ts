@@ -36,13 +36,13 @@ export const WoundKind = {
 export type WoundKindId = (typeof WoundKind)[keyof typeof WoundKind];
 
 /** Which parts of the body a wound may touch. In the A-pose an arm lies inside a chest wound's slot, and a thigh inside the other's. */
-export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31 } as const;
+export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31, cranial: 32, channel: 64 } as const;
 
 /** One wound on its way in. All in bind space, and `axis` is a unit vector pointing into the body. */
 export interface WoundSpec {
   kind: WoundKindId;
   cx: number; cy: number; cz: number;
-  /** From the centre to the end of a gash. Zero for anything round. */
+  /** Gash half-vector or exit-to-entry vector for a channel. Zero for other wounds. */
   hx: number; hy: number; hz: number;
   nx: number; ny: number; nz: number;
   radius: number;
@@ -103,6 +103,15 @@ export class WoundBook {
 
   kind(i: number): number {
     return Math.floor(this.data[this.at(i) + 11]!) & 7;
+  }
+
+  /** A cranial exit can expose an entire hemisphere without ever promoting to a crater. */
+  get showsHeadInterior(): boolean {
+    for (let i = 0; i < this.count; i++) {
+      const code = Math.floor(this.data[this.at(i) + 11]!);
+      if ((code >> 3 & WoundRegion.cranial) && (code & 7) <= WoundKind.crater && this.radius(i) >= 0.016) return true;
+    }
+    return false;
   }
 
   radius(i: number): number {
@@ -229,7 +238,9 @@ export class WoundBook {
       kind = WoundKind.crater;
       this.lastPromoted = true;
     }
-    const regions = (code >> 3) | regions2;
+    // The original line no longer describes a merged crater. Clear its vector as well as the flag.
+    const regions = ((code >> 3) | regions2) & ~WoundRegion.channel;
+    if ((code >> 3) & WoundRegion.channel) d[o + 4] = d[o + 5] = d[o + 6] = 0;
     d[o] = cx; d[o + 1] = cy; d[o + 2] = cz; d[o + 3] = reachOf(radius, 0);
     d[o + 7] = radius;
     d[o + 8] = ax * depth; d[o + 9] = ay * depth; d[o + 10] = az * depth;

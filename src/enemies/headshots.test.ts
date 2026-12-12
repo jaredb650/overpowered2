@@ -10,22 +10,26 @@ describe('what a killing round does to a head', () => {
     }
   });
 
-  it('randomly splits every head burst (heavy or >= 40) 50/50 between partial and full burst on all fitted flesh humanoids', () => {
+  it('keeps most heads attached and still allows both scripted variants', () => {
     for (const id of Object.keys(STUMP_FITS)) {
-      expect(headOutcome(20, true, id, 0.2), id).toBe('partial');
-      expect(headOutcome(20, true, id, 0.7), id).toBe('burst');
-      expect(headOutcome(40, false, id, 0.49), id).toBe('partial');
-      expect(headOutcome(40, false, id, 0.5), id).toBe('burst');
-      expect(headOutcome(300, true, id, 0.0), id).toBe('partial');
-      expect(headOutcome(300, true, id, 0.99), id).toBe('burst');
+      expect(headOutcome(40, false, id, 0.899)).toBe('hole');
+      expect(headOutcome(40, false, id, 0.9)).toBe('partial');
+      expect(headOutcome(40, false, id, 0.99)).toBe('burst');
+      expect(headOutcome(20, true, id, 0.69)).toBe('hole');
+      expect(headOutcome(20, true, id, 0.7)).toBe('partial');
+      expect(headOutcome(20, true, id, 0.95)).toBe('burst');
+      expect(headOutcome(300, true, id, 0.2)).toBe('partial');
+      expect(headOutcome(300, true, id, 0.5)).toBe('burst');
+      expect(headOutcome(20, true, id, 0.54, 'pellet')).toBe('hole');
+      expect(headOutcome(20, true, id, 0.55, 'pellet')).toBe('partial');
+      expect(headOutcome(20, true, id, 0.9, 'pellet')).toBe('burst');
+      expect(headOutcome(100, true, id, 0.49, 'melee')).toBe('partial');
+      expect(headOutcome(100, true, id, 0.5, 'melee')).toBe('burst');
     }
   });
 
-  it('always full-bursts enemies without a generic stump fit', () => {
-    for (const id of ['skitter', 'drone', 'titan', 'tiamat', 'hound']) {
-      expect(headOutcome(20, true, id, 0.0), id).toBe('burst');
-      expect(headOutcome(40, false, id, 0.1), id).toBe('burst');
-      expect(headOutcome(300, true, id, 0.99), id).toBe('burst');
-    }
+  it('never chooses a partial model for an unfitted enemy', () => {
+    expect(headOutcome(40, false, 'skitter', 0.1)).toBe('hole');
+    expect(headOutcome(40, false, 'skitter', 0.91)).toBe('burst');
   });
 });

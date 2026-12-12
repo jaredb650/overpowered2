@@ -6,6 +6,8 @@
  * which is what stops the first game's ragdoll-and-dismember double solver from coming back.
  */
 import * as THREE from 'three';
+import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
+import { roundTrauma } from './headTrauma';
 import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
@@ -448,6 +450,7 @@ class DeadBody {
  * round into it had worn down.
  */
 class FarBody {
+  face?: FaceSnapshot;
   sinking = -1;
   readonly stakes: readonly Stake[] = [];
   /** It was smouldering when it was baked: its fire, smoking on where it lies until the body is stood up again. */
@@ -698,6 +701,9 @@ export class Gore implements GoreSystem {
   readonly breaks: BreakGore;
   /** The head split down the middle (headCanyon.ts, the `headChop` execution). */
   readonly canyon: HeadCanyonField;
+  readonly faces: FacialTrauma;
+  private readonly headReplaced = (char: CharacterInstance): boolean =>
+    this.headGoing(char) || this.fire.sooted(char) || WoundTuning.level === 0;
   /** See-through chest tunnel, rear spurts, and pouring front/back streams (chestHole.ts). */
   readonly chestHole: ChestHoleGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
@@ -773,6 +779,10 @@ export class Gore implements GoreSystem {
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
+    this.faces = new FacialTrauma(ctx, this.chunks, () => this.stumpPatch(), this.sliced, {
+      blood: this.blood, surface: this.surfaceBlood, spurts: this.spurts, pours: this.pours,
+      heavy: char => this.noteBleed(char, 'sever'),
+    });
     this.canyon = new HeadCanyonField(ctx, this.blood, this.chunks, this.spurts, this.surfaceBlood, () => this.stumpPatch());
     this.chestHole = new ChestHoleGore(ctx, this.breaks, this.blood, this.chunks, this.spurts, this.surfaceBlood);
     const gore = this;
@@ -2507,6 +2517,7 @@ export class Gore implements GoreSystem {
     const slot = this.far.add(source as FarSource);
     if (slot < 0) return false;
     const snap = source.snapshot();
+    const face = this.faces.snapshot(b.char);
     const parent = b.char.root.parent;
     const at = this.bodies.indexOf(b);
     this.mess.forget(b);
@@ -2519,6 +2530,7 @@ export class Gore implements GoreSystem {
     b.char.release();
     const far = new FarBody(rag, snap, slot, b.info, parent, b);
     far.fire = smoke;
+    far.face = face;
     this.farBodies.push(far);
     return true;
   }
@@ -2543,6 +2555,7 @@ export class Gore implements GoreSystem {
     }
     (f.parent ?? this.ctx.render.scene).add(char.root);
     source.restore(f.snap);
+    this.faces.restore(char, f.face);
     this.farBodies.splice(at, 1);
     this.far.remove(f.slot);
     const body = new DeadBody(char, f.info);
@@ -3238,11 +3251,24 @@ export class Gore implements GoreSystem {
   }
 
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
-    if (damage.surface && damage.surface.part !== -1) return false;
+    if (damage.surface && damage.surface.part !== -1) {
+      // A stopped round never reaches wound(). A penetrating helmet hit still carries
+      // the plate's local coordinates. Find the skin under it without changing the hit event.
+      if (damage.type !== 'bullet' || damage.region !== 'head' || !char.mesh?.isSkinnedMesh) return false;
+      const skin = nextCapsuleHit();
+      _ov.copy(damage.point).addScaledVector(damage.dir, -0.02);
+      if (!raySkin(char.mesh, char.rig, null, _ov, damage.dir, 0.32, skin) || skin.region !== 'head') return false;
+      damage = { ...damage, bone: skin.bone, point: skin.point, surface: skin.surface };
+    }
     // A rubber round or a flash shell: a bruise under the skin, nothing that shows (weapons/mattock.ts `isBlunt`).
     if (isBlunt(damage.load)) return false;
     if (!damage.vaporize) this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
+    if (damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
+      // As with blade gashes, an exposed rim has its own sources. The swarm can
+      // skip the generic entry stain even on a hit that turns out to be lethal.
+      this.faces.hit(char, damage, damage.point, this.wounds);
+    }
     const broke = this.wounds.broke;
     if (damage.bone !== undefined && damage.bone >= 0) this.boneFromHit(char, damage, broke);
     if (damage.bone !== undefined) this.openFromHit(char, damage, damage.bone, damage.point, opts?.holdOpen === true);
@@ -3768,6 +3794,10 @@ export class Gore implements GoreSystem {
       if (seize) m.startSeize(seize);
     }
     if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
+  }
+
+  shedShotGear(char: CharacterInstance, dir: THREE.Vector3): void {
+    if (WoundTuning.level > 0 && canStump(char)) this.breaks.knockHeadgear(char, dir);
   }
 
   private readonly headVolley = new Map<CharacterInstance, number>();
@@ -5100,6 +5130,7 @@ export class Gore implements GoreSystem {
     this.katana.forget(char);
     this.breaks.forget(char);
     this.canyon.forget(char);
+    this.faces.forget(char);
     this.sliced.dropJob(char);
     this.dropHeadGoing(char);
     this.stopStumpsFor(char.root);
@@ -5911,6 +5942,9 @@ export class Gore implements GoreSystem {
       damage.bone = hit.bone;
       if (isBlunt(damage.load)) return;
       this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
+      if (hit.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
+        this.faces.hit(char, damage, hit.point, this.wounds, true);
+      }
       this.openFromHit(char, damage, hit.bone, hit.point);
       if (!machine && !dry) {
         // Handles stab holes (e.g. katana flurry into a dead trunk/limb) plus pouring wound blood without double-boring.
@@ -5932,18 +5966,21 @@ export class Gore implements GoreSystem {
         target.damage[dmgSlot] = target.damage[dmgSlot]! + damage.amount * (damage.severMult ?? 1);
       }
       const lasts = b >= 0 && defs[b]!.region === 'abdomen' ? GoreTuning.corpseTrunkHealth : GoreTuning.corpseLimbHealth;
-      // A shotgun's blast is one hit on a head: a multi-pellet volley there (counting any that killed him) or pellets
-      // wearing it through burst it (50/50 partial vs full if intact; always full if already partial). Leftover pellets
-      // from the same blast that just rolled a partial head wound leave the partial head intact.
+      // Count the pellets that hit before death too. Roll only when the volley first crosses
+      // the threshold, even if the remaining pellets hit this body after the killing shot.
       const volley = head ? this.headPellets(char, damage) : 0;
-      const headBurstVolley = volley >= HEAD_VOLLEY || (volley >= 2 && damage.amount * volley >= GoreTuning.headBurstDamage);
       if (sameFramePartial) {
         // Keep the partial head wound mounted on this frame.
-      } else if (head && (headBurstVolley || (volley > 0 && target.damage[dmgSlot]! >= lasts))) {
-        target.damage[dmgSlot] = 0;
-        const canPartial = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
-        const partialChance = target.partialHeadAt < 0 ? 0.5 : 0.35;
-        this.headshot(char, damage, undefined, canPartial && Math.random() < partialChance ? 'partial' : 'burst');
+      } else if (head && !machine && (volley || damage.type === 'bullet')) {
+        const threshold = Math.min(HEAD_VOLLEY, Math.max(2, Math.ceil(GoreTuning.headBurstDamage / damage.amount)));
+        if (volley ? volley === threshold : target.damage[dmgSlot]! >= lasts) {
+          target.damage[dmgSlot] = 0;
+          const fitted = HEAD_PARTIAL_ENABLED && canStump(char) && target.partialHeadKind !== 'spike';
+          const result = target.partialHeadAt >= 0
+            ? (fitted && Math.random() < 0.35 ? 'partial' : 'burst')
+            : roundTrauma(damage.type, true, damage.amount, fitted, Math.random());
+          if (result !== 'hole') this.headshot(char, damage, undefined, result);
+        }
       } else if (b >= 0 && target.damage[dmgSlot]! >= lasts) {
         target.damage[dmgSlot] = 0;
         const jointRules = DevFlags.limbRules && !machine && canCrawl(char) && isLimbRound(damage);
@@ -6661,6 +6698,7 @@ export class Gore implements GoreSystem {
     // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
     this.breaks.update(dt);
     this.canyon.update(dt);
+    this.faces.update(dt, this.headReplaced);
     this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
@@ -7120,6 +7158,7 @@ export class Gore implements GoreSystem {
     this.katana.clear();
     this.breaks.clear();
     this.canyon.clear();
+    this.faces.clear();
     this.ropes.clear();
     this.trail.clear();
     this.spurts.clear();

@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { parseModel } from '../characters/model';
-import { buildInterior, measureBody, Organ, Part } from '../characters/anatomy/build';
+import { buildInterior, FacePart, measureBody, Organ, Part } from '../characters/anatomy/build';
 import { Character, type ArchetypeData } from '../characters/Character';
 import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
@@ -24,6 +24,7 @@ import type { Ctx, DamageInfo } from '../core/contracts';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
 import { cutMesh } from './cut';
+import { breakShell, cranialCut } from './cranial';
 import { buildCavityOptions, classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
 import { TestDummy } from './testDummy';
 
@@ -185,6 +186,113 @@ describe('katana slice internals (Step 1)', () => {
     expect(limb.spillRopes).toBe(0);
     expect(limb.brains).toBe(0);
 
+    c.root.removeFromParent();
+  });
+
+  it('keeps the same landmarks at both detail levels and omits detached face parts from later cuts', () => {
+    const c = spawnTrooper();
+    expect(c.faceFit).toEqual(trooperData.interior!.userData.face);
+    expect(c.faceFit!.brow).toBeGreaterThan(c.faceFit!.eyeZ);
+    const counts = (far: boolean) => {
+      const geo = c.bakeInteriorPose({ far })!;
+      const codes = geo.getAttribute('aPart');
+      const count = (part: number) => {
+        let n = 0;
+        for (let i = 0; i < codes.count; i++) if (codes.getX(i) === part) n++;
+        return n;
+      };
+      const result = { eyesAndOrgans: count(Part.organ), teeth: count(Part.tooth), bones: count(Part.bone) };
+      geo.dispose();
+      return result;
+    };
+    const full = counts(false), light = counts(true);
+    expect(full.teeth).toBeGreaterThan(light.teeth);
+    c.markFacePart(FacePart.leftEye);
+    c.markFacePart(FacePart.jaw);
+    for (const far of [false, true]) {
+      const before = far ? light : full, after = counts(far);
+      expect(after.eyesAndOrgans).toBeLessThan(before.eyesAndOrgans);
+      expect(after.teeth).toBe(before.teeth / 2);
+      expect(after.bones).toBeLessThan(before.bones);
+    }
+    c.reset();
+    expect(c.organsGone).toBe(0);
+    c.root.removeFromParent();
+  });
+
+  it('cuts the flying crown from the original head, with the matching surface and a sealed underside', () => {
+    const c = spawnTrooper();
+    const f = c.faceFit!;
+    for (const x of [-0.012, 0.012, 0.055]) {
+      const at = new THREE.Vector3(x, f.eyeY + (x > 0.05 ? 0.037 : 0.068), 0.08);
+      const cut = cranialCut(f, at, at.clone().setZ(-0.088), 0.029, 0.06, false)!;
+      const piece = breakShell(c.mesh, cut)!;
+      expect(piece).toBeDefined();
+      expect(piece.capArea).toBeGreaterThan(0);
+      expect(piece.capNormal.dot(cut.half)).toBeLessThan(0);
+      expect(piece.geometry.hasAttribute('aColor')).toBe(true);
+      expect(piece.geometry.hasAttribute('aSkinQuat')).toBe(true);
+      expect(piece.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+      expect(piece.origin.y).toBeGreaterThan(f.eyeY);
+      piece.geometry.dispose();
+    }
+    c.root.removeFromParent();
+  });
+
+  it('preserves a missing crown on a far corpse and across a snapshot restore', () => {
+    const c = spawnTrooper();
+    const n = trooperData.model.attributes.position.count;
+    const buffers = {
+      position: new Float32Array(n * 3), normal: new Int8Array(n * 4), color: new Uint8Array(n * 4),
+      mat: new Uint8Array(n * 4), index: new Uint32Array(trooperData.model.indices.length),
+    };
+    const height = () => {
+      const { verts } = c.bakeFar(buffers, 0, 0, n, buffers.index.length);
+      let top = -Infinity;
+      for (let i = 0; i < verts; i++) top = Math.max(top, buffers.position[3 * i + 1]!);
+      return top;
+    };
+    const intact = height();
+    const normal = new THREE.Vector3(0, 0.05, 0);
+    for (const y of [0.15, 0.127]) c.openCranium(new THREE.Vector3(0, y, 0), normal, 0.18, true, 0);
+    const cut = height();
+    expect(cut).toBeLessThan(intact - 0.03);
+    const snap = c.snapshot();
+    c.reset();
+    expect(height()).toBeCloseTo(intact);
+    c.restore(snap);
+    expect(height()).toBeCloseTo(cut);
+    c.root.removeFromParent();
+  });
+
+  it('keeps gaps on both dental arches at both detail levels and resets them on pool reuse', () => {
+    const c = spawnTrooper();
+    const teeth = (far: boolean) => {
+      const g = c.bakeInteriorPose({ far })!;
+      const a = g.getAttribute('aPart');
+      let count = 0;
+      for (let i = 0; i < a.count; i++) if (a.getX(i) === Part.tooth) count++;
+      g.dispose();
+      return count;
+    };
+    const before = [teeth(false), teeth(true)];
+    const missing = (1 << 6) | (1 << 21);
+    c.damageTeeth(0, (1 << 6) | (1 << 20));
+    c.damageTeeth(missing, 0);
+    expect(c.missingTeeth).toBe(missing);
+    expect(c.chippedTeeth).toBe(1 << 20);
+    for (const far of [false, true]) {
+      const total = before[Number(far)]!;
+      expect(teeth(far)).toBeLessThan(total);
+      expect(teeth(far)).toBeGreaterThan(total * 0.85);
+    }
+    const snap = c.snapshot();
+    c.reset();
+    expect(c.missingTeeth | c.chippedTeeth).toBe(0);
+    expect(teeth(true)).toBe(before[1]);
+    c.restore(snap);
+    expect(c.missingTeeth).toBe(missing);
+    expect(c.chippedTeeth).toBe(1 << 20);
     c.root.removeFromParent();
   });
 

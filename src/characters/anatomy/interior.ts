@@ -11,9 +11,10 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { EXTRA_FIRE, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
-import { Part } from './build';
+import { FacePart, Organ, Part } from './build';
+import { TISSUE_NOISE } from './tissue';
 import { DevFlags } from '../../core/devflags';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -78,6 +79,7 @@ varying float vOpenNear;
 // Fire's opening at the vertex (no noise), and how charred the body is here.
 varying vec2 vFire;
 flat varying int vPart;
+flat varying int vSub;
 flat varying int vRegion;
 `;
 
@@ -106,10 +108,9 @@ const VERT_MAIN = /* glsl */ `
   }
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
+  vSub = code >> 3;
   // Collapsed to one point until the joint it belongs to has gone.
   if (vPart == ${Part.shard} && ((int(op2Extra(OP2_INFO).z) >> (code >> 3)) & 1) == 0) transformed = vec3(0.0);
-  // An organ that has been thrown out of this body (Character.takeOrgan) is not also still in it.
-  if (vPart == ${Part.organ} && code > 7 && ((int(op2Extra(${EXTRA_FIRE + 1}).z + 0.5) >> (code >> 3)) & 1) == 1) transformed = vec3(0.0);
 
   vOpenNear = op2OpenNear(position, 0.05);
   // How charred the body is here: where fire has opened the skin, and where the char on the skin has reached.
@@ -167,10 +168,30 @@ const VERT_MAIN = /* glsl */ `
     // Organs shrivel.
     transformed += aIn * charV;
   }
+  int anatomy = int(op2Extra(${EXTRA_FIRE + 1}).z + 0.5);
+  bool jaw = vPart != ${Part.shard} && vSub == ${FacePart.jaw};
+  if (vPart == ${Part.tooth}) {
+    ivec4 teeth = ivec4(op2Extra(${EXTRA_TEETH}));
+    int bit = 1 << int(aFibre.z);
+    if (((jaw ? teeth.w : teeth.z) & bit) != 0) {
+      transformed.y += aIn.y;
+      vTint *= mix(vec3(1.0), vec3(0.61, 0.18, 0.11), smoothstep(0.002, 0.008, abs(aIn.y)));
+    }
+    if (((jaw ? teeth.y : teeth.x) & bit) != 0) {
+      transformed = vec3(0.0);
+      jaw = false;
+    }
+  }
+  if (jaw) {
+    vFibre.xy = vec2(0.5, 0.0);
+    if ((anatomy & ${1 << FacePart.gape}) != 0) transformed.yz += aFibre.xy;
+  }
+  if ((vPart == ${Part.organ} || jaw) && vSub > 0 && ((anatomy >> vSub) & 1) == 1) transformed = vec3(0.0);
 }
 `;
 
 const FRAG_PARS = /* glsl */ `
+${TISSUE_NOISE}
 #define OP2_COAL_MEAT ${COAL.meat.toFixed(3)}
 #define OP2_COAL_BONE ${COAL.bone.toFixed(3)}
 #define OP2_COAL_TOOTH ${COAL.tooth.toFixed(3)}
@@ -187,6 +208,7 @@ varying float vWoundNear;
 varying float vOpenNear;
 varying vec2 vFire;
 flat varying int vPart;
+flat varying int vSub;
 flat varying int vRegion;
 uniform mat3 normalMatrix;
 uniform sampler2D tDetail;
@@ -211,6 +233,7 @@ vec3 op2Bump(vec3 pos, vec3 n, float h, float face) {
 
 const FRAG_SURFACE = /* glsl */ `
 if (vWoundNear <= 0.0 && vOpenNear <= 0.0 && vPart != ${Part.shard}) discard;
+bool liningBone = vPart == ${Part.bone} && vSub == ${FacePart.lining};
 bool isBone = vPart == ${Part.bone} || vPart == ${Part.tooth} || vPart == ${Part.shard};
 vec3 sN = normalize(vBindN);
 vec3 tw = pow(abs(sN), vec3(4.0));
@@ -223,7 +246,7 @@ float tear = (macro.a - 0.5) * 2.0;
 float sLight = 0.04;
 // Nearest distance to the clean middle of a wound, which is where the layers have been taken away.
 float sCore = 1.0;
-float sGore = 0.0;
+float sGore = 0.0, sChannel = 0.0;
 // Whether this is under a hole at all. Nothing here is fitted so closely that it never comes through the skin.
 float sHole = 1.0;
 if (vWoundNear > 0.0) {
@@ -242,23 +265,51 @@ if (vWoundNear > 0.0) {
     vec3 axis = t2.xyz / max(depth, 1e-4);
     float along, radius;
     vec3 off;
-    float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+    float dist, past;
+    if ((code & OP2_CHANNEL) != 0) {
+      // The surface normal and the channel diverge on a grazing hit. Keep the tissue
+      // behind the entire lip visible, even beyond the narrower cut through the skull.
+      float mouth = length(vBind - t0.xyz);
+      float lining = 1.0 - smoothstep(t1.w * 0.82, t1.w * 1.68, mouth);
+      // Keep the interior under the unbroken scalp at the edge of the opening.
+      float inset = dot(vBind - t0.xyz, axis);
+      sHole = min(sHole, max(mouth - t1.w * 1.2, -inset - 0.002));
+      sLight = max(sLight, 0.84 * lining);
+      sGore = max(sGore, lining);
+      sChannel = max(sChannel, lining);
+      dist = op2Channel(vBind, t0, t1, along, radius, past);
+    } else {
+      dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      // Stop the entry cut short. The channel owns the far side.
+      float back = (code & OP2_CRANIAL) != 0 ? min(depth, 0.055) : depth + t1.w + 0.1;
+      past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
+    }
     float under = max(along, 0.0);
-    // A hit point is on a capsule, and on a thin body the capsule stands well clear of the flesh, so the wound starts late.
-    float past = op2SlotEnds(along, OP2_SKIN_ABOVE, depth + t1.w + 0.1);
-    float open = smoothstep(radius * 1.15, radius * 0.45, dist);
+    float open = smoothstep(radius * 1.15, radius * 0.45, dist + ((code & OP2_CRANIAL) != 0 ? past : 0.0));
     // Never all the way down to nothing, or a small hole shows as a black dot with no flesh in it.
     sLight = max(sLight, open * (0.8 + 0.5 * exp(-under / (radius * 1.5 + 0.015))));
     // Layers go by how far the wound reached. A gash only opens what it passes through.
     // A crater as wide as a partial head wound breaks the skull open most of the way out to its edge.
-    float reachShare = isBone ? mix(0.3, 0.62, smoothstep(0.035, 0.055, radius) * float(kind == OP2_CRATER)) : kind == OP2_CRATER || kind == OP2_EXIT ? 0.72 : 0.4;
-    float enough = vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && kind == OP2_CRATER ? step(0.075, depth) : 0.0;
+    bool breaksBone = kind == OP2_CRATER || (kind == OP2_EXIT && (code & OP2_CRANIAL) != 0);
+    float reachShare = isBone ? mix(0.3, 0.62, smoothstep(0.035, 0.055, radius) * float(breaksBone)) : kind == OP2_CRATER || kind == OP2_EXIT ? 0.72 : 0.4;
+    if (liningBone) reachShare *= 0.81;
+    bool brainCut = vPart == ${Part.organ} && vSub == ${Organ.brain} && (code & OP2_CHANNEL) != 0;
+    if (brainCut) {
+      // Tear neighbouring folds to different depths, widening towards the exit.
+      float spread = smoothstep(0.036, 0.062, t1.w);
+      float fold = stumpNoise(vBind * 63.0 + 1.7 * macro.a);
+      reachShare = (0.26 + spread * 0.57) * (1.0 + fold * 0.37);
+    }
+    float enough = brainCut ? 1.0 : vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && breaksBone ? step(0.075, depth) : 0.0;
     if (((code >> 3) & vRegion) != 0 && enough > 0.5) {
       float m = dist + past * 3.0 - radius * reachShare * (1.0 + tear * mix(0.15, 0.45, ragged));
       sCore = min(sCore, m);
     }
     sGore = max(sGore, smoothstep(radius * 2.2, radius * 0.6, dist + past));
-    if (((code >> 3) & vRegion) != 0) sHole = min(sHole, dist + past * 2.0 - radius * 1.5);
+    if (((code >> 3) & vRegion) != 0) {
+      float margin = (code & OP2_CRANIAL) != 0 ? 1.08 : 1.5;
+      sHole = min(sHole, dist + past * 2.0 - radius * margin);
+    }
   }
 }
 // Where the skin is open (glsl.ts, OPEN_COMMON): the openings in the body's list, and fire's.
@@ -272,7 +323,7 @@ float sOpen = max(sOpn.x, sFireO);
 // How much of what shows here shows through open skin and not down a wound's hole: under an opening as seen down its
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
-if (sCore < 0.0) discard;
+if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
 if (vPart != ${Part.shard}) {
   // Under no hole and no open skin: this is the inside poking through, or about to.
   if (sHole > 0.0 && sAir <= 0.0) discard;
@@ -374,6 +425,13 @@ if (vPart == ${Part.muscle}) {
   sAlb = mix(sAlb, vec3(0.24, 0.022, 0.02), threads * 0.9);
   sRough = mix(tooth ? 0.3 : 0.42, 0.2, film);
   sHeight = (micro.a - 0.5) * mix(0.0016, 0.0006, sAir);
+  if (isBone && sChannel > 0.0 && !tooth) {
+    float flecks = smoothstep(0.34, 0.67, micro.a * 0.7 + macro.r * 0.3);
+    vec3 table = liningBone ? mix(vec3(0.16, 0.019, 0.014), vec3(0.63, 0.37, 0.22), flecks)
+                            : mix(vec3(0.47, 0.30, 0.16), vec3(0.85, 0.73, 0.52), flecks);
+    sAlb = mix(sAlb, table, 0.8 * sChannel);
+    sHeight += (flecks - 0.5) * 0.0012;
+  }
   // Charred: sooty grey-brown, black in patches, never cream; a hollow stays a hollow. Teeth keep some of their pale.
   float soot = smoothstep(0.42, 0.74, macro.r * 0.6 + micro.a * 0.4);
   float shade = clamp(vTint.r / 0.66, 0.08, 1.2);
@@ -398,6 +456,15 @@ if (vPart == ${Part.muscle}) {
   sAlb = mix(sAlb, vec3(0.3, 0.02, 0.02), eye * step(0.5, vTint.g) * smoothstep(0.9, 0.98, 1.0 - abs(micro.a * 2.0 - 1.0)) * 0.6);
   sRough = mix(0.15 + micro.a * 0.14, 0.08, eye);
   sHeight = ((macro.a - 0.5) * 0.008 + (micro.a - 0.5) * 0.0012) * (1.0 - eye);
+  if (vSub == ${Organ.brain}) {
+    float warp = stumpNoise(vBind * 22.0 + 3.0);
+    float crease = brainGroove(vBind, warp);
+    float vessel = 1.0 - smoothstep(0.01, 0.065, abs(stumpNoise(vBind * 34.0 + warp * 0.42)));
+    sAlb = mix(sAlb * vec3(1.05, 0.85, 0.80), vec3(0.089, 0.004, 0.008), crease * 0.94);
+    sAlb = mix(sAlb, vec3(0.24, 0.007, 0.012), vessel * 0.75);
+    sHeight += 0.00055 * vessel - 0.0035 * crease;
+    sRough = 0.32 - 0.11 * crease;
+  }
   // Charred: shrivelled and black.
   sAlb = mix(sAlb, mix(vec3(0.022, 0.012, 0.009), vec3(0.008), macro.a), sChar);
   sRough = mix(sRough, 0.85, sChar);
@@ -433,6 +500,11 @@ const FRAG_AO = /* glsl */ `
   reflectedLight.indirectSpecular *= sLight;
   reflectedLight.directDiffuse *= sLight;
   reflectedLight.directSpecular *= sLight;
+  // Keep a wet highlight without blowing out the detail inside the cut under a bright key light.
+  if (sChannel > 0.0) {
+    vec3 spec = reflectedLight.directSpecular;
+    reflectedLight.directSpecular /= 1.0 + sChannel * 3.0 * max(spec.r, max(spec.g, spec.b));
+  }
   float op2Facing = saturate(dot(normal, normalize(vViewPosition)));
   float op2Raw = 1.0 - sChar;
   // Down a wound's hole: a warm light from the viewer's side. This map lights everything blue and dim, which turns red

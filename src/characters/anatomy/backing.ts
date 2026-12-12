@@ -96,6 +96,7 @@ if (vWoundNear > 0.0) {
     vec3 axis = t2.xyz / max(depth, 1e-4);
     float along, radius;
     vec3 off;
+    if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
     float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
     if (dist + op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w)) * 2.0 < radius) discard;
   }

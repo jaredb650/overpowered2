@@ -1,0 +1,320 @@
+/** Fractures on the fitted head. All descriptors stay in head space so the
+ * openings, their cut faces and the pose can survive a corpse LOD change. */
+import * as THREE from 'three';
+import { HumanoidBone as B } from '../characters/rig';
+import type { FaceFit } from '../core/contracts';
+import { cutMesh, weldTable, type CutSide } from './cut';
+import { blob, fan, loft, noise, Paint, Soup, tissue, tube } from './stumps/kit';
+
+const V = THREE.Vector3;
+const front = new V(0, 0, 1);
+const SIDES = 64;
+const OVERHANG = 0.021;
+export const MAX_CUTS = 3;
+export interface CranialCut {
+  centre: THREE.Vector3;
+  half: THREE.Vector3;
+  radius: number;
+  section: boolean;
+}
+
+export interface FlapSite {
+  root: THREE.Vector3;
+  outward: THREE.Vector3;
+  normal: THREE.Vector3;
+  length: number;
+  width: number;
+  phase: number;
+}
+
+/** Wide, off-centre crossings can carry the outline away. More central ones
+ * leave a clear core. An ordinary opening still exposes intact folds. */
+export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3, entryR: number,
+  exitR: number, repeated: boolean): CranialCut | undefined {
+  const s = f.scale;
+  const low = Math.min(entry.y, exit.y);
+  if (low < f.eyeY - 0.006 * s || exitR < 0.041 * s || entry.distanceTo(exit) < 0.068 * s) return;
+  if (entryR < 0.024 * s && !repeated) return;
+  const centre = new V().lerpVectors(entry, exit, 0.5);
+  const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
+  const offset = centre.clone().sub(vault);
+  const lateral = Math.hypot(offset.x, offset.z * 0.72);
+  if (offset.y > 0.038 * s || (offset.y > 0.009 * s && lateral > 0.042 * s)) {
+    const normal = new V(offset.x, Math.max(offset.y, lateral * 0.66), offset.z * 0.72).normalize();
+    const depth = THREE.MathUtils.clamp(offset.dot(normal) - exitR * (repeated ? 0.65 : 0.43), 0.009 * s, 0.056 * s);
+    return { centre: vault.addScaledVector(normal, depth), half: normal.multiplyScalar(0.05 * s), radius: 0.176 * s, section: true };
+  }
+  if (low < f.eyeY + 0.014 * s) return;
+  const half = new V().subVectors(exit, entry).multiplyScalar(0.5);
+  half.setLength(half.length() + OVERHANG * s);
+  return { centre, half, radius: Math.min(0.021 * s, exitR * (repeated ? 0.36 : 0.30)), section: false };
+}
+
+/** A second pass down the same opening widens it. Keep the previous axis so
+ * that points that were already missing do not grow back at the other edge. */
+export function cutSlot(cuts: readonly CranialCut[], next: CranialCut, scale: number): number {
+  const d = new V();
+  for (const [i, old] of cuts.entries()) {
+    if (old.section !== next.section || old.half.angleTo(next.half) > 0.085) continue;
+    d.subVectors(next.centre, old.centre);
+    if (next.section) {
+      // Both centres lie on a ray from the vault. Only advance into the retained part.
+      const shift = d.dot(old.half) / old.half.length();
+      next.centre.copy(old.centre).addScaledVector(old.half, Math.min(0, shift) / old.half.length());
+    } else {
+      if (d.length() > 0.006 * scale) continue;
+      next.centre.copy(old.centre);
+      next.radius = Math.max(old.radius, next.radius);
+    }
+    next.half.copy(old.half);
+    return i;
+  }
+  return cuts.length;
+}
+
+/** Lining of a through opening. The surface runs from the entry towards the
+ * exit with inward normals and no end caps, even at the smallest ring. */
+export function channelGeometry(cut: CranialCut, scale: number): THREE.BufferGeometry {
+  const s = new Soup();
+  const axis = cut.half.clone().normalize().negate();
+  const rot = new THREE.Quaternion().setFromUnitVectors(front, axis);
+  const span = cut.half.length() - OVERHANG * scale;
+  const phase = cut.centre.y * 164 + cut.centre.z * 239;
+  const rings = Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16;
+    const lip = i === 0 || i === 16;
+    return Array.from({ length: 32 }, (_, j) => {
+      const a = j * Math.PI / 16;
+      const fold = Math.sin(5 * a + phase + t * 4) * 0.078 + Math.sin(11 * a - i * 1.9) * 0.052;
+      const r = cut.radius * (0.77 + t * 0.45 + fold + (lip ? 0.47 : 0));
+      const z = THREE.MathUtils.lerp(span - 0.008 * scale, -span + 0.014 * scale, t);
+      return new V(Math.cos(a) * r, Math.sin(a) * r, z + Math.sin(7 * a + i) * 0.003 * scale);
+    });
+  });
+  loft(s, rings, (_, o, i, j) => {
+    const k = 0.5 + 0.42 * Math.sin(phase + j * 1.8 + i);
+    if (i === 1 || i === 15) return tissue.bone(o).stain(0.26 + k * 0.62);
+    if (i > 2 && i < 14) return tissue.brain(o, k).blood(0.42 + k * 0.31);
+    return tissue.muscle(o, k).blood(0.56);
+  });
+  return inHeadSpace(s, rot, cut);
+}
+
+function inHeadSpace(s: Soup, rot: THREE.Quaternion, cut: CranialCut): THREE.BufferGeometry {
+  const g = s.geometry();
+  g.setAttribute('aRest', g.getAttribute('position').clone());
+  g.applyQuaternion(rot).translate(cut.centre.x, cut.centre.y, cut.centre.z);
+  return g;
+}
+
+// The hood is rigid on the head bone. Keep only its triangles, once per source
+// geometry, for outline measurements and the blade slicer's loose piece.
+interface HeadShell { geometry: THREE.BufferGeometry; weld: Int32Array }
+const shells = new WeakMap<THREE.BufferGeometry, HeadShell>();
+function headShell(mesh: THREE.SkinnedMesh): HeadShell | undefined {
+  const src = mesh?.geometry, inverse = mesh?.skeleton?.boneInverses[B.head];
+  if (!inverse || !src?.hasAttribute('skinIndex')) return;
+  const cached = shells.get(src);
+  if (cached) return cached;
+  const position = src.getAttribute('position'), skin = src.getAttribute('skinIndex'), index = src.index;
+  const ids = new Map<number, number>(), triangles: number[] = [];
+  const count = index ? index.count : position.count;
+  for (let i = 0; i < count; i += 3) {
+    const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+    if (skin.getX(a) !== B.head || skin.getX(b) !== B.head || skin.getX(c) !== B.head) continue;
+    for (const j of [a, b, c]) {
+      if (!ids.has(j)) ids.set(j, ids.size);
+      triangles.push(ids.get(j)!);
+    }
+  }
+  if (!triangles.length) return;
+  const geometry = new THREE.BufferGeometry().setIndex(triangles);
+  for (const name of ['position', 'normal', 'aColor', 'aMat', 'uv']) {
+    const a = src.getAttribute(name);
+    if (!a) continue;
+    const size = name === 'position' || name === 'normal' ? 3 : a.itemSize;
+    const attr = name === 'uv' ? new THREE.Uint16BufferAttribute(ids.size * size, size, true)
+      : name === 'aColor' || name === 'aMat' ? new THREE.Uint8BufferAttribute(ids.size * size, size, true)
+      : new THREE.Float32BufferAttribute(ids.size * size, size);
+    for (const [from, to] of ids) {
+      for (let k = 0; k < size; k++) attr.setComponent(to, k, a.getComponent(from, k));
+    }
+    geometry.setAttribute(name, attr);
+  }
+  geometry.applyMatrix4(inverse);
+  const q = new THREE.Quaternion().setFromRotationMatrix(inverse);
+  const quat = new THREE.Float32BufferAttribute(ids.size * 4, 4);
+  for (let i = 0; i < ids.size; i++) quat.setXYZW(i, q.x, q.y, q.z, q.w);
+  geometry.setAttribute('aSkinQuat', quat);
+  const shell = { geometry, weld: weldTable(geometry) };
+  shells.set(src, shell);
+  return shell;
+}
+
+/** Only the first break has a complete shell to eject. Subsequent hits on
+ * exposed tissue must not throw another copy of the original head. */
+export function breakShell(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide | undefined {
+  const shell = headShell(mesh);
+  if (!shell || !shell.geometry.hasAttribute('aColor') || !cut.section) return;
+  const split = cutMesh(shell.geometry, cut.centre, cut.half.clone().normalize(), [], shell.weld, 1, { buildLining: false, shouldOpen: () => false });
+  const piece = split.above[0];
+  for (const rest of split.below) rest.geometry.dispose();
+  if (!piece) return;
+  if (!split.loops || !split.below.length || piece.capArea < 0.0004) {
+    piece.geometry.dispose();
+    return;
+  }
+  return piece;
+}
+
+// The moving folds, hinge roots and the stationary cut face share one measurement.
+const contours = new WeakMap<CranialCut, { source: THREE.BufferGeometry; radii: Float32Array }>();
+export function fractureRadii(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: THREE.Quaternion): Float32Array {
+  const cached = contours.get(cut);
+  if (cached && cached.source === mesh.geometry) return cached.radii;
+  const radii = outline(mesh, cut, scale, rot);
+  contours.set(cut, { source: mesh.geometry, radii });
+  return radii;
+}
+
+/** Trace the skinned model's bind triangles across this particular fracture.
+ * Sample its outer contour, skipping loose props, then tuck the surface just
+ * inside the hood. No replacement head or archetype-specific cut mesh. */
+function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: THREE.Quaternion): Float32Array {
+  const radii = new Float32Array(SIDES);
+  const geo = headShell(mesh)?.geometry;
+  if (!geo) return radii.fill(0.076 * scale);
+  const position = geo.getAttribute('position'), index = geo.index!;
+  const intoPlane = new THREE.Matrix4().makeRotationFromQuaternion(rot.clone().invert())
+    .multiply(new THREE.Matrix4().makeTranslation(-cut.centre.x, -cut.centre.y, -cut.centre.z));
+  const a = new V(), b = new V(), c = new V(), hit = new V();
+  const sample = (p: THREE.Vector3, q: THREE.Vector3) => {
+    if ((p.z < 0) === (q.z < 0)) return;
+    hit.lerpVectors(p, q, p.z / (p.z - q.z));
+    const r = Math.hypot(hit.x, hit.y);
+    if (r > cut.radius) return;
+    const j = (SIDES + Math.round(Math.atan2(hit.y, hit.x) * SIDES / (2 * Math.PI))) % SIDES;
+    radii[j] = Math.max(radii[j]!, r);
+  };
+  for (let i = 0; i < index.count; i += 3) {
+    a.fromBufferAttribute(position, index.getX(i)).applyMatrix4(intoPlane);
+    b.fromBufferAttribute(position, index.getX(i + 1)).applyMatrix4(intoPlane);
+    c.fromBufferAttribute(position, index.getX(i + 2)).applyMatrix4(intoPlane);
+    sample(a, b); sample(b, c); sample(c, a);
+  }
+  const raw = radii.slice();
+  for (let i = 0; i < SIDES; i++) {
+    let sum = 0, count = 0;
+    for (let j = -3; j <= 3; j++) {
+      const r = raw[(i + j + SIDES) % SIDES]!;
+      if (r > 0) { sum += r; count++; }
+    }
+    radii[i] = THREE.MathUtils.clamp(count ? sum / count : 0.078 * scale, 0.036 * scale, 0.138 * scale);
+  }
+  return radii;
+}
+
+/** Choose intact stretches of the fitted rim. Small changes in the break
+ * change which side keeps skin and the width of the surviving hinge. */
+export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number): FlapSite[] {
+  if (!cut.section) return [];
+  const phase = (cut.half.x * 67 + cut.half.z * 91 + cut.centre.y * 57) / scale;
+  const strength = Math.sin(phase);
+  if (strength < -0.8) return [];
+  const normal = cut.half.clone().normalize();
+  const rot = new THREE.Quaternion().setFromUnitVectors(front, normal);
+  const radii = fractureRadii(mesh, cut, scale, rot);
+  const sites: FlapSite[] = [];
+  for (let i = 0; i < (strength > 0.86 ? 2 : 1); i++) {
+    const seed = phase + i * 2.7;
+    const side = (i ? -1 : 1) * (normal.x < 0 ? -1 : 1);
+    const aim = new V(side, 0, (i ? -0.28 : 0.69) + 0.4 * Math.cos(seed)).projectOnPlane(normal).normalize();
+    aim.applyQuaternion(rot.clone().invert());
+    const j = (SIDES + Math.round(Math.atan2(aim.y, aim.x) * SIDES / (2 * Math.PI))) % SIDES;
+    const a = j * Math.PI * 2 / SIDES;
+    const outward = new V(Math.cos(a), Math.sin(a), 0).applyQuaternion(rot);
+    const root = cut.centre.clone().addScaledVector(outward, radii[j]! * 0.915);
+    const size = scale * (i ? 0.73 : 1);
+    sites.push({ root, outward, normal, phase: seed, length: size * (0.052 + 0.008 * Math.sin(seed)),
+      width: size * (0.023 + 0.005 * Math.cos(seed * 3)) });
+  }
+  return sites;
+}
+
+/** The cut edge turns from flesh through both bone tables into a recessed,
+ * irregular tissue bed. Its orientation and outline come from this body. */
+export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number): THREE.BufferGeometry {
+  const s = new Soup();
+  const rot = new THREE.Quaternion().setFromUnitVectors(front, cut.half.clone().normalize());
+  const radius = fractureRadii(mesh, cut, scale, rot);
+  const phase = cut.centre.x * 182 + cut.centre.y * 103;
+  const radii = [1.006, 0.958, 0.90, 0.84, 0.80, 0.75, 0.71, 0.68, 0.58, 0.43, 0.26, 0.12, 0.046];
+  const heights = [-0.015, -0.001, 0.002, 0.003, 0.001, 0.002, -0.006, -0.012, -0.019, -0.023, -0.018, -0.022, -0.021];
+  const rings = radii.map((k, i) => Array.from({length: SIDES}, (_, j) => {
+    const a = j * Math.PI * 2 / SIDES;
+    const fracture = Math.sin(3 * a + phase) * Math.cos(6 * a - phase);
+    const jag = Math.sin(13 * a + phase) * 0.003 + Math.sin(23 * a - phase) * 0.002 + fracture * 0.004;
+    const fold = Math.sin(6 * a + i * 1.4 + phase) * Math.cos(3 * a - i * 2.2);
+    const shift = (i === 2 || i === 3 ? 0.034 : 0.09) * fracture;
+    const r = radius[j]! * (k + (i > 1 && i < 9 ? shift : 0)) + scale * jag * (i > 1 ? 0.8 : 0.2) * Math.min(1, k * 4);
+    const z = heights[i]! + (jag * (i >= 3 && i <= 6 ? 1.6 : 0.56) + 0.006 * fold) * Math.min(1, k * 4);
+    return new V(r * Math.cos(a), r * Math.sin(a), z * scale);
+  }));
+  const ids = loft(s, rings, (_, o, i, j) => {
+    const stain = 0.48 + 0.34 * Math.cos(j * 0.52 + phase) + 0.16 * Math.sin(j * 1.83 + i);
+    if (i === 3 || i === 5) return tissue.bone(o).stain(stain);
+    if (i === 4) return tissue.sponge(o, 0.6).blood(stain * 0.52);
+    if (i >= 7) {
+      tissue.brain(o).blood(0.30 + stain * 0.34);
+      o.slice = 0.55;
+      return o;
+    }
+    return tissue.muscle(o, 0.55 + 0.3 * Math.sin(j)).blood(0.42);
+  });
+  fan(s, ids[ids.length - 1]!, new V(0, 0, -0.021 * scale), tissue.brain(new Paint()).blood(0.49));
+  for (let i = 0; i < 14; i++) {
+    const j = (i * 23) % SIDES;
+    const base = rings[4]![j]!, tip = base.clone().multiplyScalar(0.78 + 0.15 * Math.cos(1.7 * i));
+    tip.z += scale * (0.004 + 0.008 * Math.sin(phase + i));
+    tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
+      (_, o, k) => k ? tissue.bone(o).stain(0.37) : tissue.sponge(o), { sides: 4, squash: 0.53 });
+    // The middle is reserved for the mobile folds. Leave remnants around the rim.
+    if (i % 3 === 0) continue;
+    const at = rings[8 + i % 2]![j]!;
+    const turn = new THREE.Quaternion().setFromAxisAngle(front, i * 2.4 + phase);
+    blob(s, 14, 9, (n, out) => {
+      const crease = Math.abs(Math.sin(4 * n.y + 2 * n.x + i));
+      const r = (0.011 + 0.004 * Math.cos(i + phase) + 0.002 * noise(n.x * 2, n.y * 3, i) + 0.003 * crease) * scale;
+      out.set(n.x * r * 0.72, n.y * r * 1.37, n.z * r * 0.81).applyQuaternion(turn).add(at);
+    }, (p, o) => tissue.brain(o, 0.45 + 0.32 * Math.sin(160 * p.x)).stain(0.34 + 0.16 * Math.cos(j)));
+    if (i % 3 === 1) {
+      const mid = base.clone().lerp(at, 0.55);
+      mid.z += 0.008 * scale;
+      tube(s, [base, mid, at], (_, t) => (0.003 - 0.0016 * t) * scale,
+        (_, o) => tissue.vein(o).blood(0.32), { sides: 5 });
+    }
+  }
+  return inHeadSpace(s, rot, cut);
+}
+
+/** Trim auxiliary surfaces against later openings so crossing wounds do not
+ * leave an old lip or bridge of cut tissue suspended in the gap. */
+export function trimSection(g: THREE.BufferGeometry, cut: CranialCut, others: readonly CranialCut[]): void {
+  const idx = g.index!, pos = g.getAttribute('position');
+  const p = new V(), d = new V();
+  const keep: number[] = [];
+  for (let i = 0; i < idx.count; i += 3) {
+    p.setScalar(0);
+    for (let j = 0; j < 3; j++) p.add(d.fromBufferAttribute(pos, idx.getX(i + j)));
+    p.multiplyScalar(1 / 3);
+    const remove = others.some(o => {
+      if (o === cut) return false;
+      d.subVectors(p, o.centre);
+      if (o.section) return d.dot(o.half) > 0;
+      d.addScaledVector(o.half, -THREE.MathUtils.clamp(d.dot(o.half) / o.half.lengthSq(), -1, 1));
+      return d.lengthSq() < o.radius * o.radius;
+    });
+    if (!remove) keep.push(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2));
+  }
+  g.setIndex(keep);
+}

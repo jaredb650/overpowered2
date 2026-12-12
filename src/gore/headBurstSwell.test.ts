@@ -288,6 +288,27 @@ describe('every head burst swells, whatever burst it (owner, 2026-12-03)', () =>
     expect(bursts).toHaveLength(1);
   });
 
+  it('does not reroll an attached head when trailing pellets hit the same frame', () => {
+    const c = body();
+    const pellet = { ...hit(c, 'pellet', 'shotgun'), amount: 12 };
+    for (let i = 0; i < 4; i++) gore.headPellets(c, pellet);
+    gore.headshot(c, pellet, undefined, 'hole');
+    const from = c.bones[H.head]!.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0, 3));
+    const random = Math.random;
+    try {
+      Math.random = () => 0.99;
+      for (let i = 0; i < 8; i++) {
+        const h = gore.raycastCorpses(from, new THREE.Vector3(0, 0, -1), 6);
+        expect(h?.region).toBe('head');
+        gore.damageCorpse(h!, { ...pellet, point: h!.point.clone() });
+      }
+    } finally {
+      Math.random = random;
+    }
+    expect(gore.headGoing(c)).toBe(false);
+    expect(c.severed.has('head')).toBe(false);
+  });
+
   it('a pellet volley that bursts a corpse\'s head swells it too', () => {
     CavitationTuning.strength = 10;
     const c = body();

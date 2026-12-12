@@ -16,6 +16,17 @@ const at = (x: number, y: number, z: number, o: Partial<WoundSpec> = {}): WoundS
 };
 
 describe('WoundBook', () => {
+  it('asks for the detailed interior on a wide cranial exit even without a crater', () => {
+    const { book: b } = book();
+    const regions = WoundRegion.trunk | WoundRegion.cranial;
+    b.add(at(0, 0, 0, { kind: WoundKind.hole, radius: 0.01, regions }));
+    b.add(at(1, 0, 0, { kind: WoundKind.exit, radius: 0.05, regions: WoundRegion.trunk }));
+    b.add(at(2, 0, 0, { kind: WoundKind.graze, radius: 0.05, regions }));
+    expect(b.showsHeadInterior).toBe(false);
+    b.add(at(3, 0, 0, { kind: WoundKind.exit, radius: 0.03, regions }));
+    expect(b.showsHeadInterior).toBe(true);
+  });
+
   it('keeps wounds that are apart', () => {
     const { book: b, told } = book();
     b.add(at(0, 0, 0));
@@ -95,4 +106,17 @@ describe('WoundBook', () => {
     expect(b.book.count).toBe(1);
     expect(b.book.radius(0)).toBeGreaterThan(0.03);
   });
+});
+
+it('removes the old channel vector when two exits merge into a crater', () => {
+  const { book: b, data } = book();
+  const wound = at(0, 0, 0, { kind: WoundKind.exit, radius: 0.045, hz: 0.19,
+    regions: WoundRegion.trunk | WoundRegion.cranial | WoundRegion.channel });
+  b.add(wound);
+  expect(data[6]).toBeCloseTo(0.19);
+  b.add(wound);
+  expect(b.count).toBe(1);
+  expect(b.kind(0)).toBe(WoundKind.crater);
+  expect(data[6]).toBe(0);
+  expect(Math.floor(data[11]!) >> 3).toBe(WoundRegion.trunk | WoundRegion.cranial);
 });

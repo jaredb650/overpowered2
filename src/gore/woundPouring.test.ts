@@ -168,7 +168,7 @@ beforeAll(async () => {
     physics,
     characters: { bloodPool: pool } as unknown as Ctx['characters'],
     player: { position: new THREE.Vector3(0, 1.6, 2), eye: new THREE.Vector3(0, 1.6, 2) } as unknown as Ctx['player'],
-    render: { scene, lights: { flash() {} }, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'],
+    render: { scene, camera: new THREE.PerspectiveCamera(), lights: { flash() {} }, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'],
   });
   gore = createGoreSystem(ctx);
   gore.init();
@@ -177,6 +177,25 @@ beforeAll(async () => {
 });
 
 describe('Part B: Overgrowth-style blood pouring from every wound kind', () => {
+  it('bleeds from the retained rim even when the swarm skipped generic contact bleeding', () => {
+    gore.clear();
+    const c = Object.assign(spawnBody(), {
+      faceFit: { scale: 1, eyeX: 0.022, eyeY: 0.092, eyeZ: 0.05, mouthY: 0.02, mouthZ: 0.07, brow: 0.13, front: 0.154 },
+      openCranium: () => true,
+    });
+    const point = boneWorld(c, B.head, 0.12);
+    point.y += 0.16;
+    gore.wound(c, dmg({ source: 'awl', region: 'head', bone: B.head, amount: 105, point,
+      dir: new THREE.Vector3(0, 0, -1) }), 1, { skipSurfaceBleed: true });
+    expect(gore.surfaceBlood.activeEmittersOn(c)).toBe(0);
+    gore.faces.update(1 / 60, () => false);
+    expect(gore.faces.snapshot(c)?.cuts[0]?.section).toBe(true);
+    expect(gore.surfaceBlood.activeEmittersOn(c)).toBe(2);
+    expect(gore.spurts.pumping).toBe(1);
+    gore.faces.forget(c);
+    expect(gore.spurts.pumping).toBe(0);
+  });
+
   it('Reversal opens both surfaces and the interior on the same line as the armor hit', () => {
     gore.clear();
     const char = spawnBody();

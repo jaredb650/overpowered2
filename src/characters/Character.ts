@@ -1,14 +1,15 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
-import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
+import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
 import { CavitationTuning, cavityEnvelope, headRingRadius, type CavityHold } from '../gore/cavitation';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
-import { Organ, Part } from './anatomy/build';
+import { ROW, ROW_MASK } from './anatomy/teeth';
+import { FacePart, Organ, Part } from './anatomy/build';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
@@ -257,9 +258,17 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   spec.reach = hit.reach ?? 0;
   spec.regions = surface?.mask ?? woundRegions(a, boneIndex, hit.radius);
   const def = a.rig.bones[boneIndex]!;
+  // An extra flag above the five region bits. Still visible wherever the trunk mask applies.
+  if (a.def.rig === 'humanoid' && boneIndex === H.head) spec.regions |= WoundRegion.cranial;
   const boneLimit = (def.hit?.radius ?? 0.06) * (def.region === 'head' ? 0.8 : 1.5);
   spec.limit = hit.maxRadius !== undefined ? Math.min(boneLimit, hit.maxRadius) : boneLimit;
-  if (hit.along && hit.length) {
+  if (hit.channel && spec.kind === WoundKind.exit) {
+    // A round exit has no slot. Its three spare components locate the entry for the interior shader.
+    u.copy(hit.channel);
+    if (!surface) u.transformDirection(m).multiplyScalar(hit.channel.length());
+    spec.hx = u.x; spec.hy = u.y; spec.hz = u.z;
+    spec.regions |= WoundRegion.channel;
+  } else if (hit.along && hit.length) {
     // Square to the axis, so the slot's two ends lie in one plane across the body.
     u.copy(hit.along).transformDirection(m).addScaledVector(n, -u.dot(n)).normalize().multiplyScalar(hit.length);
     spec.hx = u.x; spec.hy = u.y; spec.hz = u.z;
@@ -314,15 +323,13 @@ const insideLod = (a: ArchetypeData): number => (a.interiorFar ? FAR_LOD : 1);
 const WIDE_WOUND = 0.045;
 
 /**
- * Which inner body an opened body draws. The full one (about 28,000 triangles) only up close and only where there is
- * something to see it through: skin that is open (a strip, a bore, a patch, a burn) or a wide crater. A body with
- * nothing but bullet holes draws the lighter one (about 11,000, near what the old inner body was) at any distance:
- * through a hole two centimetres wide they cannot be told apart, and most opened bodies in a fight are that.
+ * Reserve full anatomy for nearby open bodies, including facial wounds and exit holes.
+ * The global ranking and distance limits still apply.
  */
 function insideGeometry(a: ArchetypeData, lod: number, opens: OpenBook, book: WoundBook, full = true): THREE.BufferGeometry {
   if (!a.interiorFar) return a.interior!;
   if (lod >= 1 || !full) return a.interiorFar;
-  if (opens.any) return a.interior!;
+  if (opens.any || book.showsHeadInterior) return a.interior!;
   for (let i = 0; i < book.count; i++) if (book.kind(i) === WoundKind.crater && book.radius(i) >= WIDE_WOUND) return a.interior!;
   return a.interiorFar;
 }
@@ -626,7 +633,17 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
         const rx = dx - ax * t, ry = dy - ay * t, rz = dz - az * t;
         const rl = Math.hypot(rx, ry, rz);
         const r = d[o + 7]!;
-        const inside = band ? Math.min(hl - Math.abs(along), r * BAND_SIDE - rl) : r - rl;
+        // The far batch has only skin. Project the missing section onto its
+        // break so the silhouette still matches, with exposed tissue colour.
+        if ((code >> 5) === OpenShape.section) {
+          if (tb !== H.head || dx * dx + dy * dy + dz * dz > r * r || along <= 0) continue;
+          const pull = Math.max(0, (sx - d[o]!) * ax + (sy - d[o + 1]!) * ay + (sz - d[o + 2]!) * az);
+          sx -= ax * pull; sy -= ay * pull; sz -= az * pull;
+          openAt = 1;
+          continue;
+        }
+        const flare = (code >> 5) === OpenShape.channel ? 1 + 0.22 * t / Math.max(hl, 1e-4) : 1;
+        const inside = band ? Math.min(hl - Math.abs(along), r * BAND_SIDE - rl) : r * flare - rl;
         if (inside <= 0) continue;
         const depth = d[o + 8]!;
         const deep = Math.min(depth, OpenDepth.skin) + (depth - Math.min(depth, OpenDepth.skin)) * Math.min(1, inside / Math.min(0.04, Math.max(0.012, r * 0.45)));
@@ -660,7 +677,8 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
       // Below the wound counts for more: blood runs down.
       const dist = Math.hypot(dx, dy > 0 ? dy : dy * 0.55, dz);
       // The skin shader's own reach for a stain (`STAIN_RADII`, `STAIN_MARGIN`), and it runs further on a wetter body.
-      const reach = (r * STAIN_RADII + STAIN_MARGIN) * (1 + wet * 0.5);
+      const headCut = wKind <= WoundKind.crater && (Math.floor(d[o + 11]!) >> 3 & WoundRegion.cranial) !== 0;
+      const reach = (headCut ? r * 1.32 + 0.009 : r * STAIN_RADII + STAIN_MARGIN) * (1 + wet * 0.5);
       if (wKind !== WoundKind.sear && wKind !== WoundKind.burn && wKind !== WoundKind.dent && dist < reach) stain = Math.max(stain, 1 - dist / reach);
       if (dist < r) hole = Math.max(hole, 1 - dist / r);
     }
@@ -1610,7 +1628,57 @@ export class Character implements CharacterInstance {
    * Kept in the body's texels, so it goes with a baked body's snapshot and with a top half cut from it, and ends at reset.
    */
   takeOrgan(organ: 'lung' | 'heart' | 'liver' | 'stomach', left = false): void {
-    const id = organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ];
+    this.removeAnatomy(organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ]);
+  }
+
+  get faceFit(): FaceFit | undefined {
+    if (this.a.def.rig !== 'humanoid' || this.hidden[H.head] || this.standInBones.has(H.head)) return undefined;
+    return this.a.interiorFar?.userData.face;
+  }
+
+  openCranium(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number): boolean {
+    if (!this.faceFit || !DevFlags.underSkin) return false;
+    const bind = this.a.bindPositions[H.head]!;
+    const o = newOpenSpec();
+    o.shape = section ? OpenShape.section : OpenShape.channel;
+    o.cx = centre.x + bind.x; o.cy = centre.y + bind.y; o.cz = centre.z + bind.z;
+    o.hx = half.x; o.hy = half.y; o.hz = half.z;
+    o.regions = WoundRegion.trunk;
+    o.radius = radius;
+    o.depth = 2;
+    // Negative tags belong to fitted openings. Repeated hits replace their own slot.
+    o.tag = -1 - slot;
+    this.opens.removeTag(o.tag);
+    this.opens.add(o);
+    return this.opened(true);
+  }
+
+  get missingTeeth(): number {
+    const o = this.extras + EXTRA_TEETH * 4;
+    return this.data[o]! | (this.data[o + 1]! << ROW);
+  }
+
+  get chippedTeeth(): number {
+    const o = this.extras + EXTRA_TEETH * 4 + 2;
+    return this.data[o]! | (this.data[o + 1]! << ROW);
+  }
+
+  damageTeeth(missing: number, chipped: number): void {
+    const o = this.extras + EXTRA_TEETH * 4;
+    missing |= this.missingTeeth;
+    chipped = (this.chippedTeeth | chipped) & ~missing;
+    this.data[o] = missing & ROW_MASK;
+    this.data[o + 1] = missing >>> ROW;
+    this.data[o + 2] = chipped & ROW_MASK;
+    this.data[o + 3] = chipped >>> ROW;
+    this.skeletonDirty = true;
+  }
+
+  markFacePart(id: number): void {
+    if (id === FacePart.gape || id === FacePart.jaw || id === FacePart.leftEye || id === FacePart.rightEye) this.removeAnatomy(id);
+  }
+
+  private removeAnatomy(id: number): void {
     const at = this.extras + EXTRA_FIRE * 4 + 6;
     const prev = this.data[at]! | 0;
     const next = prev | (1 << id);
@@ -2023,6 +2091,9 @@ export class Character implements CharacterInstance {
     const tint = tintAttr.array as Uint8Array;
     const bm = this.skeleton.boneMatrices as Float32Array;
     const rigLen = this.bones.length;
+    const missing = this.missingTeeth, chipped = this.chippedTeeth;
+    const fibre = srcGeo.getAttribute('aFibre'), inward = srcGeo.getAttribute('aIn');
+    const toothBit = (i: number, sub: number) => 1 << ((sub === FacePart.jaw ? ROW : 0) + fibre.getZ(i));
     const skipMask = this.organsGone | (opts?.skipOrgans ?? 0) | (opts?.skipBrain ? (1 << Organ.brain) : 0);
 
     // Per-bone extremity & cavity-sightline culling when a cut plane is provided:
@@ -2117,7 +2188,9 @@ export class Character implements CharacterInstance {
       const code = tint[t4 + 3]!;
       const part = code & 7;
       const sub = code >> 3;
-      if (part === Part.organ && sub > 0 && ((skipMask >> sub) & 1) === 1) continue;
+      if (missing && part === Part.tooth && (missing & toothBit(i, sub))) continue;
+      if (part === Part.bone && sub === FacePart.lining) continue; // Blade cuts build a separate skull lining.
+      if ((part === Part.organ || (part !== Part.shard && sub === FacePart.jaw)) && sub > 0 && ((skipMask >> sub) & 1) === 1) continue;
 
       let collapsed = 0;
       let culledW = 0;
@@ -2179,7 +2252,13 @@ export class Character implements CharacterInstance {
 
       const d3 = dst * 3;
       const i3 = i * 3;
-      const x = src[i3]!, y = src[i3 + 1]!, z = src[i3 + 2]!;
+      const x = src[i3]!;
+      let y = src[i3 + 1]!, z = src[i3 + 2]!;
+      if (part === Part.tooth && chipped && (chipped & toothBit(i, sub))) y += inward.getY(i);
+      if (sub === FacePart.jaw && (this.organsGone & (1 << FacePart.gape))) {
+        y += fibre.getX(i);
+        z += fibre.getY(i);
+      }
       const nx = nrm[t4]! / 127, ny = nrm[t4 + 1]! / 127, nz = nrm[t4 + 2]! / 127;
 
       const w1 = sw[t4 + 1]!, w2 = sw[t4 + 2]!, w3 = sw[t4 + 3]!;

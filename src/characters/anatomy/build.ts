@@ -19,7 +19,9 @@
  * (`aFibre`: thin flesh burns away to the bone first). The surface is anatomy/interior.ts.
  */
 import * as THREE from 'three';
+import { TEETH } from './teeth';
 import { mulberry32 } from '../../core/math';
+import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
@@ -27,9 +29,11 @@ export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6 }
 /**
  * The organs that can be thrown out of a body (gore's blow-out), each with a number: it rides above the part in a vertex's
  * code as a broken joint's does for a shard, and the body's own texels say which have gone (`Character.takeOrgan`), so a
- * lung lying on the floor is not also still in the chest it came from. 0 is an organ that never leaves (the brain, an eye).
+ * lung lying on the floor is not also still in the chest it came from. 0 is an organ that never leaves.
  */
 export const Organ = { lungL: 1, lungR: 2, heart: 3, liver: 4, stomach: 5, brain: 6 } as const;
+/** Subcodes in aTint. The eyes and jaw share the per-body missing-organ mask. */
+export const FacePart = { leftEye: 7, rightEye: 8, jaw: 9, lining: 10, gape: 11 } as const;
 export type OrganName = keyof typeof Organ;
 
 /** Inside the skin, measured at the widest gear, with room left for what is on top of the ribs. */
@@ -281,7 +285,7 @@ class Builder {
       const p: V3 = [this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!];
       if (!keep(p, i)) continue;
       const n: V3 = [this.nor[i * 3]!, this.nor[i * 3 + 1]!, this.nor[i * 3 + 2]!];
-      map[i - fromVertex] = this.vertex(add(p, n, out), n, bind, Part.muscle, rgb, mul(n, -out * 0.85), 0.5, this.fibre[i * 3 + 1]!, thin);
+      map[i - fromVertex] = this.vertex(add(p, n, out), n, bind, this.part[i] === Part.bone + FacePart.jaw * 8 ? Part.muscle + FacePart.jaw * 8 : Part.muscle, rgb, mul(n, -out * 0.85), 0.5, this.fibre[i * 3 + 1]!, thin);
     }
     for (let i = fromIndex; i < toIndex; i += 3) {
       const a = map[this.index[i]! - fromVertex]!, b = map[this.index[i + 1]! - fromVertex]!, c = map[this.index[i + 2]! - fromVertex]!;
@@ -718,6 +722,38 @@ function addOrgans(g: Builder, slices: readonly Slice[], y0: number, y1: number,
 /** How near two directions are, as a bump: 1 where they agree, falling off over `sigma` radians. */
 const near = (n: V3, m: V3, sigma: number): number => Math.exp(-((Math.acos(Math.min(1, Math.max(-1, dot(n, m)))) / sigma) ** 2));
 
+/** Two closed hemispheres. The medial surface flattens into a fissure. Broad folds
+ * displace the silhouette and tint the grooves even when a blade bakes the pose. */
+function addBrain(g: Builder, centre: V3, w: number, h: number, d: number, bind: Bind, phase: number): void {
+  const rows = g.n(20, 9), cols = g.n(32, 14);
+  for (const side of [-1, 1]) {
+    const start = g.count, fi = g.index.length;
+    for (let i = 0; i <= rows; i++) {
+      const a = i * Math.PI / rows;
+      const x = Math.cos(a), radial = Math.sin(a);
+      for (let j = 0; j < cols; j++) {
+        const b = j * Math.PI * 2 / cols;
+        const y = radial * Math.cos(b), z = radial * Math.sin(b);
+        const wave = Math.sin(10 * z + 3 * y + 1.7 * Math.sin(5 * y + side + phase) + 3 * x);
+        const branch = Math.cos(9 * y - 2 * x + 2.2 * Math.sin(4 * z + phase));
+        const cleft = 1 - smooth(0, 0.58, Math.min(Math.abs(wave), Math.abs(branch) + 0.14));
+        const k = 1 - 0.105 * cleft;
+        // Round laterally, almost flat on the inside, with no overlap across the midline.
+        const lateral = 0.017 + 0.965 * (x > 0 ? x : -0.034 * x);
+        const off: V3 = [side * lateral * w * k, y * h * k, z * d * k];
+        g.vertex(add(centre, off), unit(off), bind, Part.organ + Organ.brain * 8,
+          lerp(BRAIN, [0.18, 0.038, 0.045], cleft * 0.74), mul(off, -0.25));
+      }
+    }
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const a = start + i * cols + j, b = start + i * cols + (j + 1) % cols;
+      if (side > 0) g.index.push(a, a + cols, b, b, a + cols, b + cols);
+      else g.index.push(a, b, a + cols, b, b + cols, a + cols);
+    }
+    g.smooth(start, fi);
+  }
+}
+
 /**
  * The skull, sculpted as one surface round a point between the ears: a brain case, a brow, two sockets sunk into it and
  * dark inside, the nose's opening, cheek bones with the hollows under them, and the upper jaw down to its teeth; then
@@ -726,7 +762,7 @@ const near = (n: V3, m: V3, sigma: number): number => Math.exp(-((Math.acos(Math
  * face shows its teeth. All of it on the head bone, so a head folded away for a stand-in (a partial head,
  * `Character.standIn`) takes it along. Fitted to the head's own skin: its top, its width and how deep it is.
  */
-function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V3, neck: V3, scale: number, rnd: () => number): void {
+function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V3, neck: V3, scale: number, rnd: () => number): FaceFit {
   const s = scale;
   const bind: Bind = [B.head, B.head, 0];
   const top0 = boneBox(pos, owner, B.head);
@@ -806,15 +842,13 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
     const a = u * 1.4;
     return [wide * Math.sin(a) / Math.sin(1.4), y, z0 - deep * (1 - Math.cos(a)) / (1 - Math.cos(1.4))];
   };
-  const archPath = (wide: number, deep: number, y: number, z0: number, n: number): V3[] => Array.from({ length: n + 1 }, (_v, i) => arch(-1 + (2 * i) / n, wide, deep, y, z0));
   // The front of the upper jaw at the level of its teeth, as the sculpted surface has it.
   const upZ = C[2] + shape(dirTo(0, -0.076, 0.082)).r * s * dirTo(0, -0.076, 0.082)[2] - 0.002 * s;
-  const upW = 0.03 * s, upD = 0.04 * s;
-  const loW = 0.0275 * s, loD = 0.037 * s, loZ = upZ - 0.0035 * s;
   /** An ellipse's radius at angle `a`: `along` at 0, `across` a quarter turn on. */
   const oval = (a: number, along: number, across: number): number => 1 / Math.sqrt((Math.cos(a) / along) ** 2 + (Math.sin(a) / across) ** 2);
 
   // Lower jaw. The body: a deep bar round from angle to angle, deepest and thickest at the chin, which juts.
+  const jawStart = g.count;
   const jawTop = yM - 0.0185 * s;
   const jawSteps = g.n(22, 12);
   const jawW = 0.046 * s, jawD = 0.078 * s, jawZ = upZ - 0.002 * s;
@@ -840,53 +874,46 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
     // An eye in its socket, half sunk.
     const e = sockets[side > 0 ? 0 : 1]!;
     const at = add(C, e, (shape(e).r + 0.001) * s);
-    g.blob(at, [0.0122 * s, 0.0122 * s, 0.0122 * s], g.n(7, 4), g.n(10, 6), bind, Part.organ, EYE, 0, rnd, 0.45, 0, n => (n[2] > 0.86 ? IRIS : EYE));
+    g.blob(at, [0.0122 * s, 0.0122 * s, 0.0122 * s], g.n(7, 4), g.n(10, 6), bind, Part.organ + (side > 0 ? FacePart.leftEye : FacePart.rightEye) * 8, EYE, 0, rnd, 0.45, 0, n => (n[2] > 0.86 ? IRIS : EYE));
   }
 
-  // Teeth. Near, each one is a tooth; a level out, each row is one pale band.
-  const upperBottom = yM - 0.0075 * s;
-  const lowerTop = yM - 0.0105 * s;
-  if (g.detail >= 1) {
-    const row = (count: number, wide: number, deep: number, z0: number, root: number, tip: number) => {
-      for (let i = 0; i < count; i++) {
-        const u = -0.93 + (1.86 * i) / (count - 1);
-        const p = arch(u, wide, deep, 0, z0);
-        const next = arch(u + 0.02, wide, deep, 0, z0);
-        const along = unit(sub(next, p));
-        const out = unit(cross(along, [0, 1, 0]));
-        // Front teeth are blades, back teeth are blocks.
-        const frontness = 1 - smooth(0.3, 0.7, Math.abs(u));
-        const w = mix(0.0044, 0.0037, frontness) * s;
-        const d = mix(0.0042, 0.0024, frontness) * s;
-        const first = g.count;
-        const fi = g.index.length;
-        for (const [y, k] of [[root, 0.8], [mix(root, tip, 0.55), 1], [mix(root, tip, 0.93), 0.78]] as const) {
-          for (const [ca, cb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-            g.vertex(add(add([p[0], y, p[2]], along, ca * w * k), out, cb * d * k), [0, 1, 0], bind, Part.tooth, TOOTH_RGB);
-          }
-        }
-        const tipV = g.vertex([p[0], tip, p[2]], [0, 1, 0], bind, Part.tooth, TOOTH_RGB);
-        const up = tip > root;
-        for (let ring = 0; ring < 2; ring++) {
-          for (let k = 0; k < 4; k++) {
-            const a = first + ring * 4 + k, b = first + ring * 4 + ((k + 1) % 4);
-            if (up) g.index.push(a, a + 4, b, b, a + 4, b + 4);
-            else g.index.push(a, b, a + 4, b, b + 4, a + 4);
-          }
-        }
-        for (let k = 0; k < 4; k++) {
-          const a = first + 8 + k, b = first + 8 + ((k + 1) % 4);
-          if (up) g.index.push(a, tipV, b);
-          else g.index.push(a, b, tipV);
-        }
-        g.smooth(first, fi);
-      }
+  // Each crown has its own vertices even at distance. aFibre.z holds its row
+  // index and aIn.y is the irregular shortening of a chipped crown.
+  for (const tooth of TEETH) {
+    const { lower, slot, u, dx, dz } = tooth;
+    const p: V3 = [tooth.x * s, yM, upZ + tooth.z * s];
+    const along = unit([dx, 0, dz]), out = unit(cross(along, [0, 1, 0]));
+    const frontness = 1 - smooth(0.3, 0.7, Math.abs(u));
+    const w = mix(0.0044, 0.0037, frontness) * s, d = mix(0.0042, 0.0024, frontness) * s;
+    const first = g.count, fi = g.index.length;
+    const root = yM + tooth.root * s, tip = yM + tooth.tip * s;
+    const code = Part.tooth + (lower ? FacePart.jaw * 8 : 0);
+    const vertex = (q: V3, corner: number) => {
+      const loss = 0.54 + 0.22 * Math.sin(tooth.id * 7.7 + corner * 2.4);
+      g.vertex(q, [0, 1, 0], bind, code, TOOTH_RGB, [0, (root - q[1]) * loss, 0], 0.5, 0, slot);
     };
-    row(14, upW, upD, upZ, yM + 0.005 * s, upperBottom);
-    row(14, loW, loD, loZ, jawTop - 0.003 * s, lowerTop);
-  } else {
-    g.loft(archPath(upW, upD, yM - 0.002 * s, upZ, 8), (_t, a) => oval(a, 0.0055 * s, 0.003 * s), 4, () => bind, Part.tooth, TOOTH_RGB, { front: [0, 1, 0] });
-    g.loft(archPath(loW, loD, yM - 0.0145 * s, loZ, 8), (_t, a) => oval(a, 0.0045 * s, 0.003 * s), 4, () => bind, Part.tooth, TOOTH_RGB, { front: [0, 1, 0] });
+    const rings = g.detail >= 1 ? [[0, 0.8], [0.55, 1], [0.93, 0.78]] as const : [[0, 0.9], [0.93, 0.85]] as const;
+    for (const [t, k] of rings) {
+      let corner = 0;
+      for (const [ca, cb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        vertex(add(add([p[0], mix(root, tip, t), p[2]], along, ca * w * k), out, cb * d * k), corner++);
+      }
+    }
+    const tipV = g.count;
+    vertex([p[0], tip, p[2]], 4);
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+      for (let k = 0; k < 4; k++) {
+        const a = first + ring * 4 + k, b = first + ring * 4 + ((k + 1) % 4);
+        if (lower) g.index.push(a, a + 4, b, b, a + 4, b + 4);
+        else g.index.push(a, b, a + 4, b, b + 4, a + 4);
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const a = tipV - 4 + k, b = tipV - 4 + ((k + 1) % 4);
+      if (lower) g.index.push(a, tipV, b);
+      else g.index.push(a, b, tipV);
+    }
+    g.smooth(first, fi);
   }
 
   // Flesh: over the bone, and the chewing muscle from cheek bone to jaw each side. Not in the sockets, not in the
@@ -895,15 +922,42 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
     if (g.tint[i * 3]! < BONE_RGB[0] * 0.8) return false;
     return !(p[1] < yM + 0.007 * s && p[1] > jawTop - 0.004 * s && p[2] > upZ - 0.034 * s);
   };
+  for (let i = jawStart; i < boneTo; i++) g.part[i]! += FacePart.jaw * 8;
   g.skinOver(fromBone, boneTo, fromIndex, indexTo, 0.0055 * s, bind, RED_MEAT, 1, bare);
+  // Jaw vertices don't use limb UVs. Store the hinge displacement there so the
+  // lower teeth, bone and muscle can open together without another vertex stream.
+  const c = Math.cos(0.32), sn = Math.sin(0.32);
+  for (let i = jawStart; i < g.count; i++) {
+    if (g.part[i]! >> 3 !== FacePart.jaw) continue;
+    const y = g.pos[i * 3 + 1]! - (yE - 0.016 * s), z = g.pos[i * 3 + 2]! - (jawZ - jawD - 0.012 * s);
+    g.fibre[i * 3] = (c - 1) * y - sn * z;
+    g.fibre[i * 3 + 1] = sn * y + (c - 1) * z;
+  }
+  // A second table under the cranial vault, inset from the same sculpt. The two
+  // surfaces open at different radii. Blade sections already generate their own lining.
+  if (g.detail >= 1) {
+    const offset = g.count - first;
+    const rings = Math.floor(rows * 0.61);
+    for (let i = first; i < first + (rings + 1) * cols; i++) {
+      const p: V3 = [g.pos[3 * i]!, g.pos[3 * i + 1]!, g.pos[3 * i + 2]!];
+      const n = unit(sub(p, C));
+      g.vertex(add(p, n, -0.0055 * s), n, bind, Part.bone + FacePart.lining * 8, [0.46, 0.26, 0.14]);
+    }
+    for (let i = fi; i < fi + rings * cols * 6; i++) g.index.push(g.index[i]! + offset);
+  }
   for (const side of [1, -1]) {
     g.blob([side * 0.05 * s, yM - 0.006 * s, zF - 0.062 * s], [0.0105 * s, 0.03 * s, 0.02 * s], g.n(6, 4), g.n(7, 5), bind, Part.muscle, RED_MEAT, 0.05, rnd, 0.55, 0.1);
   }
   // The neck's muscle, up to the base of the skull.
   const neckR = 0.055 * s;
   sleeve(g, neck, add(head, [0, 0.06 * s, 0]), neckR, 0.02 * s, B.neck, (t, a) => 0.86 + 0.14 * Math.sin(t * Math.PI) + 0.08 * (facing(a, 0.9, 2) + facing(a, -0.9, 2)), [1, 0, 0], 0.5, false);
-  // The brain, which a head blown partly open shows (docs/proposals/partial-head-wounds.md).
-  g.blob([0, C[1] + 0.024 * s, zc - 0.014 * s], [W * 0.86, 0.068 * s, D * 0.84], g.n(8, 6), g.n(12, 8), bind, Part.organ + Organ.brain * 8, BRAIN, 0.07, rnd, 0.25);
+  addBrain(g, [0, C[1] + 0.024 * s, zc - 0.012 * s], W * 0.87, 0.066 * s, D * 0.8, bind, rnd() * 6.28);
+  rnd(); // Keep subsequent limb variation independent of the change from a two-phase blob.
+  const brow = boneBox(pos, owner, B.head, y => Math.abs(y - yE) < 0.025 * s);
+  const mouth = boneBox(pos, owner, B.head, y => Math.abs(y - yM) < 0.036 * s);
+  const eye = add(C, sockets[0]!, (shape(sockets[0]!).r + 0.001) * s);
+  return { scale: s, eyeX: eye[0], eyeY: eye[1] - head[1], eyeZ: eye[2] - head[2],
+    mouthY: yM - head[1], mouthZ: upZ - head[2], front: (mouth?.max[2] ?? fore) - head[2], brow: (brow?.max[2] ?? fore) - head[2] };
 }
 
 /**
@@ -1034,7 +1088,7 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
   addSpine(g, hips, chest, neck, head, slices, y0, y1, scale);
   addPelvis(g, hips, sliceAt(slices, y0, y1, hips[1]), rnd, scale);
   addOrgans(g, slices, y0, y1, chest, neck, spine, hips, rnd, scale);
-  addSkull(g, pos, owner, head, neck, scale, rnd);
+  const face = addSkull(g, pos, owner, head, neck, scale, rnd);
 
   for (const side of [1, -1] as const) {
     const [upper, fore, hand] = side === 1 ? [B.upperArmL, B.foreArmL, B.handL] : [B.upperArmR, B.foreArmR, B.handR];
@@ -1126,6 +1180,7 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
     tints[i * 4 + 3] = g.part[i]!;
   }
   const out = new THREE.BufferGeometry();
+  out.userData.face = face;
   out.setAttribute('position', new THREE.BufferAttribute(new Float32Array(g.pos), 3));
   out.setAttribute('normal', new THREE.BufferAttribute(normals, 4, true));
   out.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(g.skin), 4));

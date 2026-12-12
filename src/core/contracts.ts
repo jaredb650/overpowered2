@@ -503,6 +503,18 @@ export interface TorsoTrauma {
   worse?: number; wf?: number; we?: number;
 }
 
+/** In head-bone space, measured from the same surface that fits the shared skull. */
+export interface FaceFit {
+  readonly scale: number;
+  readonly eyeX: number;
+  readonly eyeY: number;
+  readonly eyeZ: number;
+  readonly brow: number;
+  readonly mouthY: number;
+  readonly mouthZ: number;
+  readonly front: number;
+}
+
 /** One live character mesh: skinned model, skeleton, animation and gore state. Pooled per archetype. */
 export interface CharacterInstance {
   readonly archetype: string;
@@ -594,6 +606,14 @@ export interface CharacterInstance {
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
   /** Bitmask of organs already thrown out of this body (`1 << Organ.<name>`). */
   readonly organsGone?: number;
+  readonly faceFit?: FaceFit;
+  /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
+  markFacePart?(id: number): void;
+  readonly missingTeeth?: number;
+  readonly chippedTeeth?: number;
+  damageTeeth?(missing: number, chipped: number): void;
+  /** A fitted cranial opening. Its centre and half-vector are in head space. */
+  openCranium?(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number): boolean;
   /** Emissive flash on hit. */
   hitFlash(intensity: number): void;
   /** Attaches a prop (gun, shield, stump) to a bone. Falls with the bone when severed. */
@@ -661,6 +681,8 @@ export interface WoundHit {
   depth: number;
   /** 0 a clean edge, 1 torn. */
   ragged: number;
+  /** Through-wound entry relative to the exit, in bind space for precise hits, world space otherwise. */
+  channel?: THREE.Vector3;
   /** A gash: which way it runs, and half its length. */
   along?: THREE.Vector3;
   length?: number;
@@ -839,6 +861,8 @@ export interface GoreSystem extends GameSystem {
   headGoing?(char: CharacterInstance): boolean;
   /** Pellets of one blast (this frame) that have met this head so far, counting this one. 0 for anything not a pellet. */
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
+  /** Shed cosmetic headgear after a lethal hit clears armour. */
+  shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
   raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CorpseHit | null;
   /** Pushes, wounds and possibly cuts up a dead body. */

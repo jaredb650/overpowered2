@@ -12,7 +12,7 @@ class Marked extends TestDummy {
   readonly snapped: { bone: number; style: string }[] = [];
 
   override wound(hit: WoundHit): void {
-    this.hits.push({ ...hit, point: hit.point.clone(), dir: hit.dir.clone(), along: hit.along?.clone() });
+    this.hits.push({ ...hit, point: hit.point.clone(), dir: hit.dir.clone(), along: hit.along?.clone(), channel: hit.channel?.clone() });
   }
 
   override fracture(bone: number, style?: 'hyper' | 'limp'): boolean {
@@ -194,5 +194,50 @@ describe('the Gore setting', () => {
     const more = setup();
     more.planner.onBody(more.body, damage({}), 0.2);
     expect(more.body.hits[0]!.radius).toBeGreaterThan(full.body.hits[0]!.radius);
+  });
+});
+
+describe('local head trauma', () => {
+  it('opens deeper layers as severity rises, with a separate exit on the far side', () => {
+    const { body, planner } = setup();
+    const hit = damage({ source: 'harrow', bone: B.head, point: place(body, B.head, 0, 0.08, 0.1) });
+    planner.onBody(body, hit, 0.15);
+    const first = body.hits[0]!;
+    body.hits.length = 0;
+    planner.onBody(body, hit, 1);
+    const [entry, exit] = body.hits;
+    expect(entry!.kind).toBe(WoundKind.crater);
+    expect(entry!.radius).toBeGreaterThan(first.radius);
+    expect(entry!.depth).toBeGreaterThan(0.075);
+    expect(exit!.kind).toBe(WoundKind.exit);
+    expect(exit!.radius).toBeGreaterThan(entry!.radius);
+    expect(exit!.point.z).toBeLessThan(entry!.point.z);
+    expect(exit!.point.clone().add(exit!.channel!).distanceTo(entry!.point)).toBeLessThan(1e-6);
+    expect(entry!.radius).toBeLessThan(exit!.radius * 0.55);
+    planner.onBody(body, damage({}), 1);
+    expect(body.hits.at(-1)!.channel).toBeUndefined();
+  });
+
+  it('narrows the exit on a short crossing and leaves a stopped round with just an entry', () => {
+    const { body, planner } = setup();
+    const shot = (x: number) => damage({ source: 'harrow', bone: B.head, point: place(body, B.head, x, 0.08, 0.055) });
+    planner.onBody(body, shot(0), 1);
+    const wide = body.hits[1]!.radius;
+    body.hits.length = 0;
+    planner.onBody(body, shot(0.1), 1);
+    expect(body.hits[1]!.radius).toBeLessThan(wide);
+    body.hits.length = 0;
+    planner.onBody(body, { ...shot(0), source: 'smg' }, 1);
+    expect(body.hits).toHaveLength(1);
+    expect(body.hits[0]!.channel).toBeUndefined();
+  });
+
+  it('keeps paint-only mode and machine heads out of the deformation path', () => {
+    for (const machine of [false, true]) {
+      const { body, planner } = setup(machine);
+      WoundTuning.level = machine ? 1 : 0;
+      planner.onBody(body, damage({ bone: B.head, point: place(body, B.head) }), 1);
+      expect(body.hits[0]!.kind).toBe(machine ? WoundKind.hole : WoundKind.graze);
+    }
   });
 });

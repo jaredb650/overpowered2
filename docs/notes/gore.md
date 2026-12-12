@@ -87,14 +87,63 @@ Rules for callers:
   everything else.
 - **Waist cut:** `sever(char, 'abdomen', ...)` on a living character returns `result.torso`, a `TorsoHalf`. The instance becomes
   the legs: ragdoll it. The top half drags itself at the player for about 7 s. `setTarget`, `kill`, `position`, `alive`.
-- A killing headshot's `outcome` (`HeadOutcome`, decided by `headOutcome` in `src/enemies/damage.ts`, plan in
-  `docs/proposals/partial-head-wounds.md`): `hole`, the head stays on; `burst`; `partial`; `off`, whole. A bullet never
-  takes a head off: under 40 a hole, 40 or more a partial wound on the Trooper, Gunner, Husk and Brute and a burst on the
-  rest, and a burst for the very
-  damaging (autocannon, Sabot, the Judge within 8 m, 4 pellets of one blast on one head, `HEAD_VOLLEY`). Left out, the
-  outcome is a blast's: a burst at 40 or more, else off whole. On a body gore already has (down, rising, dead) a burst
-  cuts the head out of the ragdoll where it lies. A club leaves the head; the katana's slice plane still takes it.
-- A **partial** wound is a baked partial head standing in for the real one, on the archetypes in `PARTIAL_HEADS`
+- A lethal bullet keeps the head attached (`hole`) below 40 damage unless the hit qualifies as heavy.
+  For fitted humanoids the attached / partial / burst percentages are 90 / 9 / 1 for ordinary severe rounds,
+  70 / 25 / 5 for heavy rounds, 55 / 35 / 10 for qualifying pellet volleys and 20 / 30 / 50 for bullets
+  at 150 damage or above. The host sends the outcome. See `headOutcome` and `src/gore/headTrauma.ts`.
+  Trailing pellets count the hits before death and only roll at the volley threshold. Blasts and scripted
+  kills keep their own rules.
+- Attached heads use the existing wound slots. A cranial flag above the five region bits lets the skin and
+  backing deform together and deep exits break the skull. Each through-hit stores its exit-to-entry vector
+  in the exit slot's unused gash fields. The surface uses the local normal while the interior tapers along
+  that vector in bind space. Short crossings leave smaller openings. Merged craters drop the channel flag.
+  A penetrating helmet hit is traced again against skin. A stopped helmet hit leaves the head alone. See `tools/scripts/head-wounds.mjs` for inspection and `head-wounds-live.mjs` for a kill.
+- The shared skull has two folded brain hemispheres, a second layer under the crown at full detail and
+  separate tags for both eyes, the mandible and its lower teeth. Openings and wide cranial wounds request
+  the detailed interior from the existing character budget. Blade cuts keep their own skull lining and
+  omit any parts already lost. The temporary skin pulse on fitted heads is limited so it stays near the
+  sockets. Scripted bursts still use their own swell.
+- `src/gore/facialTrauma.ts` measures both ends of the wound against landmarks in head space. One opening
+  can reach either or both sockets. Each eye hangs independently and can come free on a later hit.
+  The mouth can open, hinge or detach. The short tongue bends with the head. `dentition.ts` tests the
+  path against the same 28 tooth positions used for both detail levels. The centre breaks teeth, the
+  edge chips them and the next contact can break a chipped tooth. The loose jaw carries lower tooth
+  damage in its instance data. Later blade cuts also omit missing teeth.
+- `src/gore/cranial.ts` uses paired contacts to clear tissue around a widening channel. Some crossings
+  leave an open centre. Broad crossings near the outline can take out a crown or side section on the
+  original head. Skin, backing and interior share the opening. The head triangles supply the outline
+  for a procedural broken edge with the existing stump materials. For a first section in range, the
+  blade slicer can also release the actual skin above the plane as a rigid piece if it can seal the cut.
+  Subsequent breaks trim existing cut faces and shed tissue without throwing the same hood twice.
+  There are three cut slots per head. A repeated crossing can enlarge an existing slot.
+- On a broad break, up to two plates can stay on strips of skin (`src/gore/skullFlap.ts`). Their roots
+  are measured on the remaining rim. The strips bend with a damped hinge driven by gravity and head
+  motion. A new hit at the attachment or a cut across it hands the plate to the loose-piece simulation.
+  `src/gore/crownSpill.ts` seats three loose folds in the first large opening. As the head rolls, gravity
+  and acceleration move the folds across the exposed surface. Each one can slip past the measured lip
+  or fall straight out when inverted. The chunk pool takes over with the same geometry. The remaining
+  bed is part of the cut face. Later hits and changes of detail cannot refill an emptied cavity.
+  The visual state lives on the local body and survives a round trip through the far corpse batch.
+  Far bodies approximate a missing section by folding the skin onto the cut plane. Up to 16 nearby
+  heads within 24 m run the extra geometry, with sleeping strands on settled bodies.
+  Their contact constraints approximate the face and floor. The strands do not collide with every prop.
+- `src/gore/headBleed.ts` waits for the head outcome before emitting. A large nearby break uses the
+  burst's liquid effect, two stains on the fitted rim and a pulse that follows the head. Smaller tears
+  scale down to local bleeding. Hits in one frame share the strongest effect. Scripted replacements
+  handle their own blood. The swarm's generic entry-stain suppression leaves rim bleeding enabled.
+  As the head rolls, the lowest intact edge feeds the existing pour and floor pool budgets. Loose folds
+  throw off drops as they leave. A fresh break pulses for 3.7 seconds and drains for up to 12 seconds.
+  Reopening a corpse gives a shorter pulse. Restoring a distant body never replays the impact.
+- `tools/scripts/face-detail.mjs` inspects six held poses in the range. `CRANIAL=1` selects seven further
+  cases, including a moving test card behind the open channel and two successive breaks on one head.
+  `MOTION=1` shows cumulative damage, a single combined hit, a controlled roll and a hinge breaking.
+  The motion sequence advances the simulation at 60 Hz and plays at half speed in a 30 fps recording.
+  `MOVIE=1` records each view at 30 fps. Set `FACE_CASE` to `eye`, `jaw` or `crown`
+  with `tools/scripts/head-wounds-live.mjs` for real damage and ragdoll
+  playback. Live cases keep the normal outcome roll, so check the script result for a burst or replacement.
+  Add `BLEED=1` to follow the fall with a level horizon, log stream counts and record four more seconds
+  of runoff. This mode ends a scripted take at the outcome roll. Add `REVERSE=1` for the opposite angle.
+- The separate scripted **partial** outcome uses a baked partial head on the archetypes in `PARTIAL_HEADS`
   (`src/gore/index.ts`: the Trooper, Gunner, Husk and Brute); the rest burst, as does one whose heads have not loaded yet, and `?headpartial=0`
   bursts them all. Two props per archetype, baked from his own head (`tools/bake/parts/headWreck.ts`, `partialHead` in
   `props.ts`): `<arch>HeadPartialSide`, his left side sheared off (mirrored for a round from his left), and

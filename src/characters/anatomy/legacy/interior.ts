@@ -112,17 +112,24 @@ if (vWoundNear > 0.0) {
     vec3 axis = t2.xyz / max(depth, 1e-4);
     float along, radius;
     vec3 off;
-    float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+    float dist, past;
+    if ((code & OP2_CHANNEL) != 0) {
+      dist = op2Channel(vBind, t0, t1, along, radius, past);
+    } else {
+      dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      // Stop the entry cut short. The channel owns the far side.
+      float back = (code & OP2_CRANIAL) != 0 ? min(depth, 0.055) : depth + t1.w + 0.1;
+      past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
+    }
     float under = max(along, 0.0);
-    // A hit point is on a capsule, and on a thin body the capsule stands well clear of the flesh, so the wound starts late.
-    float past = op2SlotEnds(along, OP2_SKIN_ABOVE, depth + t1.w + 0.1);
-    float open = smoothstep(radius * 1.15, radius * 0.45, dist);
+    float open = smoothstep(radius * 1.15, radius * 0.45, dist + ((code & OP2_CRANIAL) != 0 ? past : 0.0));
     // Never all the way down to nothing, or a small hole shows as a black dot with no flesh in it.
     sLight = max(sLight, open * (0.8 + 0.5 * exp(-under / (radius * 1.5 + 0.015))));
     // Layers go by how far the wound reached. A gash only opens what it passes through.
     // A crater as wide as a partial head wound breaks the skull open most of the way out to its edge.
-    float reachShare = vPart == ${Part.bone} ? mix(0.3, 0.62, smoothstep(0.035, 0.055, radius) * float(kind == OP2_CRATER)) : kind == OP2_CRATER || kind == OP2_EXIT ? 0.72 : 0.4;
-    float enough = vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : vPart == ${Part.bone} && kind == OP2_CRATER ? step(0.075, depth) : 0.0;
+    bool breaksBone = kind == OP2_CRATER || (code & OP2_CHANNEL) != 0;
+    float reachShare = vPart == ${Part.bone} ? mix(0.3, 0.62, smoothstep(0.035, 0.055, radius) * float(breaksBone)) : kind == OP2_CRATER || kind == OP2_EXIT ? 0.72 : 0.4;
+    float enough = vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : vPart == ${Part.bone} && breaksBone ? step(0.075, depth) : 0.0;
     if (((code >> 3) & vRegion) != 0 && enough > 0.5) {
       float m = dist + past * 3.0 - radius * reachShare * (1.0 + tear * mix(0.15, 0.45, ragged));
       sCore = min(sCore, m);

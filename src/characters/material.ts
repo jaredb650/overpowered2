@@ -319,11 +319,14 @@ const OPEN_DRIVER = /* glsl */ `
         float soak = smoothstep(-0.085 - macro.r * 0.05, -0.006, opn.z + (macro.a - 0.5) * 0.03 + (micro.r - 0.5) * 0.006);
         // Wider below: it runs.
         soak = max(soak, smoothstep(-0.13, -0.02, opn.z) * smoothstep(0.4, 0.58, texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a));
-        float shredW = mix(0.018, 0.045, macro.r);
+        float shredW = mix(0.018, 0.045, macro.r) * mix(1.0, 0.46, smoothstep(0.04, 0.10, vBind.y - op2Extra(OP2_OPEN).w));
         sShred = torn * smoothstep(-shredW, -0.003, opn.z + (micro.a - 0.5) * 0.007);
         shredGone = sShred * 0.2 - 0.1 + sShred * sShred * 0.05;
         #endif
-        soak *= torn;
+        // A hand-sized stain on the trunk would tint an entire face. Keep the lip
+        // and the surviving hood separate. Flowing blood still uses its own UV map.
+        float facial = smoothstep(0.04, 0.10, vBind.y - op2Extra(OP2_OPEN).w);
+        soak *= torn * mix(1.0, smoothstep(-0.028, -0.003, opn.z), facial);
         // Darker than the shredded pass first drew it (the owner, 2 Dec 2026: the old wounds' blood was darker and spread wider).
         sAlb = mix(sAlb, mix(vec3(0.13, 0.005, 0.006), vec3(0.055, 0.002, 0.003), soak * soak) * sDried, soak * 0.94);
         sRough = mix(sRough, mix(0.22, 0.62, sDry), soak);
@@ -710,7 +713,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float runBlood = hasBloodMap ? 0.0 : blood;
     float stainScale = hasBloodMap ? 0.55 : 1.0;
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
-    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0;
+    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0, headRim = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
@@ -738,6 +741,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       vec3 axis = t2.xyz / max(depth, 1e-4);
       float along, radius;
       vec3 off;
+      bool cranial = (code & OP2_CRANIAL) != 0 && kind <= OP2_CRATER;
+      if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
@@ -747,6 +752,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         float below = smoothstep(0.0, 0.05, -off.y) * runBlood;
         float rivulet = below > 0.001 ? texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5 : 0.0;
         float stainReach = (t1.w * OP2_STAIN_RADII + OP2_STAIN_MARGIN) * stainScale;
+        if (cranial) stainReach = (t1.w * 1.32 + 0.009) * stainScale;
         stain = max(stain, smoothstep(1.0, 0.25, (op2RunWet(off, runBlood) + past * 2.0) / stainReach + (tear + tearBig) * 0.2 * (1.0 - below) - rivulet * 1.6 * below));
       }
       if (kind == OP2_BURN) {
@@ -764,14 +770,30 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         float wander = mix(tear, tearBig, smoothstep(0.02, 0.06, t1.w));
         float m = dist + past * 2.0 - radius * (1.0 + wander * mix(0.1, 0.55, ragged)) + tearFine * mix(0.3, 1.0, ragged);
         if (kind == OP2_CRATER) m -= radius * op2Lobes(off, axis, t0.xyz) * smoothstep(0.035, 0.055, radius);
+        if ((code & OP2_CHANNEL) != 0) {
+          m -= radius * 0.62 * op2Lobes(off, axis, t0.xyz);
+          m = max(m, length(vBind - t0.xyz) - radius * 1.28);
+        }
         if (m < edge) {
           edge = m;
           edgeAt = t0.xyz;
           edgeAxis = axis;
           rimWidth = kind == OP2_GASH ? clamp(radius * 0.65, 0.011, 0.022) : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
+          headRim = cranial ? 1.0 : 0.0;
+          if (cranial) rimWidth = clamp(radius * 0.19, 0.003, 0.007);
           edgeGash = kind == OP2_GASH ? 1.0 : 0.0;
           edgeSear = kind == OP2_SEAR ? 1.0 : 0.0;
           funnel = kind == OP2_GASH ? min(radius * 0.85, 0.030) : min(radius * 0.6, 0.022);
+          if (cranial) funnel = min(radius * 0.35, 0.019);
+          // Carry the cut wall further around the turning silhouette. Otherwise the camera
+          // can look through the gap between a hood or mask and the smaller skull behind it.
+          if ((code & OP2_CHANNEL) != 0) {
+            float turn = 1.0 - smoothstep(0.40, 0.92, -dot(sN, axis));
+            vec3 eye = normalize(vViewPosition);
+            vec3 across = normalMatrix * (mat3(vSk0, vSk1, vSk2) * off);
+            float farLip = max(0.0, -dot(across, eye));
+            funnel += radius * 0.38 * turn + min(radius * 0.46, farLip * 0.85);
+          }
         }
       }
     }
@@ -842,6 +864,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), cookedRim);
       // A blade's cut (a gash): parted wet crimson-stained lips with a bright raised skin edge.
       raw = mix(raw, mix(vec3(0.42, 0.14, 0.11), vec3(0.26, 0.018, 0.018), smoothstep(0.42, 0.95, rim)), edgeGash * (1.0 - cookedRim));
+      // Narrow raised lip catches light, with a dark wall just inside the silhouette.
+      float lip = headRim * (1.0 - cookedRim) * smoothstep(0.54, 0.94, rim);
+      raw = mix(raw, mix(vec3(0.24, 0.025, 0.022), vec3(0.48, 0.15, 0.085), micro.a), lip);
+      sWoundH += lip * rimWidth;
       sAlb = mix(sAlb, raw, rim);
       sRough = mix(sRough, mix(mix(0.26, 0.19, edgeGash), 0.8, cookedRim), ring);
       sMetal *= 1.0 - rim;

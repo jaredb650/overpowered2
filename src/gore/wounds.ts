@@ -106,6 +106,7 @@ const _along = new THREE.Vector3();
 const _from = new THREE.Vector3();
 const _jitter = new THREE.Vector3();
 const _skip = new Uint8Array(MAX_BONES);
+const _channel = new THREE.Vector3();
 const _exitStart = new THREE.Vector3();
 const _cav = { height: 0, radius: 0 };
 
@@ -189,9 +190,19 @@ export function woundBloodTier(d: Pick<DamageInfo, 'type' | 'source' | 'load' | 
 interface Flesh {
   wound(hit: WoundHit): void;
   cavitate?: CharacterInstance['cavitate'];
+  readonly faceFit?: CharacterInstance['faceFit'];
   readonly bones: readonly THREE.Object3D[];
   readonly mesh?: THREE.SkinnedMesh;
   readonly lastWoundPromoted?: boolean;
+}
+
+/** The fitted skull holds the sockets still. Limit transient stretch around them,
+ * even at maximum cavitation. The scripted pre-burst swell has its own driver. */
+function pulseHeight(on: Flesh, bone: number, height: number): number {
+  const fit = bone === B.head && on.faceFit;
+  if (!fit) return height;
+  const limit = 0.018 * fit.scale;
+  return limit * height / (limit + height);
 }
 
 const isArmBone = (b: number): boolean => b >= B.upperArmL && b <= B.handR;
@@ -229,6 +240,9 @@ export class WoundPlanner {
   exitBone = -1;
   readonly exitPoint = new THREE.Vector3();
   exitRadius = 0;
+  entryRadius = 0;
+  /** Bind-space normal at a precise exit, zero for a capsule hit. */
+  readonly exitNormal = new THREE.Vector3();
   /** Bone and contact point struck by the last explosive blast (which has no bone on DamageInfo). */
   blastPlaced = false;
   blastBone = -1;
@@ -254,6 +268,7 @@ export class WoundPlanner {
       depth *= WoundTuning.excessiveScale;
       if (maxRadius !== undefined) maxRadius *= WoundTuning.excessiveScale;
     }
+    if (kind === WoundKind.hole || kind === WoundKind.crater) this.entryRadius = radius;
     _hit.kind = kind;
     _hit.surface = surface;
     _hit.bone = bone;
@@ -319,17 +334,22 @@ export class WoundPlanner {
     return out.set(0, 0, -1);
   }
 
-  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact, cavity = 0): void {
+  private bullet(on: Flesh, info: RigInfo, bite: Bite, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, machine: boolean, surface?: SurfaceImpact, cavity = 0, trauma = 0): void {
     const limb = isArmBone(bone) || isLegBone(bone);
     const smallCap = bite.entry <= 0.013 && bite.exit <= 0.018 ? 0.052 * size : undefined;
     if (surface && surface.part !== -1) return;
-    this.cut(on, bite.entry >= 0.03 ? WoundKind.crater : WoundKind.hole, bone, point, dir, bite.entry * size, bite.depth, Math.max(0.35, bite.ragged * 0.6), 0, smallCap, surface);
+    // Preserve the face around an entry. The far opening gets most of the variation in size.
+    const entry = trauma ? Math.min(0.029, bite.entry * 0.66 + 0.011 * trauma) : bite.entry;
+    const depth = trauma ? Math.max(bite.depth, 0.048 + trauma * 0.059) : bite.depth;
+    const crater = trauma ? entry >= 0.017 : entry >= 0.03;
+    this.cut(on, crater ? WoundKind.crater : WoundKind.hole, bone, point, dir, entry * size, depth,
+      trauma ? 0.48 : Math.max(0.35, bite.ragged * 0.6), 0, trauma ? undefined : smallCap, surface);
     // The temporary cavity: flesh only, and not on the Gore setting that leaves bodies whole.
     if (cavity > 0 && !machine && WoundTuning.level > 0 && CavitationTuning.strength > 0 && on.cavitate) {
       cavitySize(cavity, size, _cav);
       // The head keeps still on a body shot: a helmet is a rigid prop the skin would push through.
       const hold = isHumanoidRig(info.rig) && bone !== B.head && bone !== B.neck ? 'head' : 'none';
-      on.cavitate(bone, point, dir, surface, _cav.height, _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), hold);
+      on.cavitate(bone, point, dir, surface, pulseHeight(on, bone, _cav.height), _cav.radius, CavitationTuning.reach * size, cavityGirth(_cav.radius, capRadius(info, bone)), hold);
     }
     const exit = limb ? bite.limbExit : bite.exit;
     if (exit <= 0) return;
@@ -346,12 +366,25 @@ export class WoundPlanner {
     } else if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
     // Inward from the far side, so the slot starts at the skin it comes out of.
     _n.copy(dir).negate();
-    const exitR = exit * size;
-    this.cut(on, WoundKind.exit, bone, _q, _n, exitR, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
+    const torn = trauma > 0 && bone === B.head;
+    let exitR = exit * size;
+    if (torn) {
+      if (surface && exitSurface) _channel.subVectors(surface.point, exitSurface.point);
+      else _channel.subVectors(point, _q);
+      // A short crossing near the outline leaves a smaller tear. Never open the whole back of the head.
+      const span = _channel.length() / size;
+      if (span < 0.04) return;
+      const spread = clamp((span - 0.04) / 0.15, 0, 1);
+      exitR = size * Math.min(0.061, entry + (0.009 + exit * 0.36) * (0.5 + 0.5 * trauma) * (0.42 + 0.58 * spread));
+      _hit.channel = _channel;
+    }
+    this.cut(on, WoundKind.exit, bone, _q, _n, exitR, torn ? depth : bite.depth * 0.7, torn ? 0.91 : bite.ragged, 0, undefined, exitSurface);
+    _hit.channel = undefined;
     this.exitPlaced = true;
     this.exitBone = bone;
     this.exitPoint.copy(_q);
     this.exitRadius = exitR;
+    if (exitSurface) this.exitNormal.copy(exitSurface.normal);
     if (!machine) this.ctx.fx.bloodHit(_q, dir, exit > 0.05 ? 1.2 : 0.7);
   }
 
@@ -523,6 +556,8 @@ export class WoundPlanner {
     this.exitPlaced = false;
     this.exitBone = -1;
     this.exitRadius = 0;
+    this.exitNormal.setScalar(0);
+    this.entryRadius = 0;
     this.blastPlaced = false;
     this.blastBone = -1;
     const info = rigInfo(char.rig);
@@ -568,7 +603,9 @@ export class WoundPlanner {
       const bite = BITES[d.source] ?? SMALL;
       // A pellet gun whose pellets arrive one round each (an ally's shotgun): its swell is the blast's, merged.
       const pelletRound = d.type === 'bullet' && CAVITY[d.source] === undefined && PELLET_CAVITY[d.source] !== undefined;
-      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load));
+      const trauma = d.type === 'bullet' && bone === B.head && !machine && !d.vaporize && !isDart(d.load)
+        && WoundTuning.level > 0 && isHumanoidRig(info.rig) ? clamp(severity, 0.15, 1) : 0;
+      this.bullet(char, info, bite, bone, point, d.dir, size, machine, d.surface, pelletRound ? 0 : cavityOf(d.type, d.source, d.load), trauma);
       if (pelletRound && !machine) this.pelletCavity(char, info, d, bone, point, size);
       if (!machine) this.strain(char, info, bone, d.amount * bite.breaks, size);
     }
@@ -638,7 +675,7 @@ export class WoundPlanner {
           const w = _world[j]!;
           if ((w.x - s.x) ** 2 + (w.y - s.y) ** 2 + (w.z - s.z) ** 2 <= reach2) thick = Math.max(thick, capRadius(blast.info!, w.bone));
         }
-        on.cavitate!(s.bone, _p.set(s.x, s.y, s.z), _dir.set(s.dx, s.dy, s.dz), undefined, _cav.height, width,
+        on.cavitate!(s.bone, _p.set(s.x, s.y, s.z), _dir.set(s.dx, s.dy, s.dz), undefined, pulseHeight(on, s.bone, _cav.height), width,
           CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold);
       }
       blast.on = null;
