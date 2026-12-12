@@ -1033,12 +1033,14 @@ Rendered at load. x4 means four rendered variants behind one id.
 ### Impacts and destruction
 
 - **Surfaces:** `impact_concrete`, `impact_metal`, `impact_grate`, `impact_dirt`, `impact_glass`, `impact_flesh`, `impact_armor`, `impact_energy`, `impact_lava`, all x4
-- **Decal contacts.** `render/Decals.ts` calls `render/decalSound.ts` at placement. Drops, mist and wall runs use
-  `impact_decal_drop` (six takes). Pools, sprays, smears and prints use `impact_decal_wet`. Both use short filtered noise
-  bursts with no pitched bubbles, at gains of 0.135 and 0.18 respectively. Stone holes, exits and cracks
+- **Decal contacts.** `render/Decals.ts` calls `render/decalSound.ts` at placement. Final widths under 8 cm use
+  `impact_decal_drop_small` (7 takes), 8 to under 14 cm use `impact_decal_drop_medium` (7), and 14 cm up use
+  `impact_decal_drop_large` (6). Mist and wall runs use small, pools and broad splashes use large. All three packs
+  play at level 0.014 with ±2% pitch jitter, independent of slow motion. The engine avoids immediate repeats per size.
+  `impact_decal_drop_synth` covers loading. Smears and prints use `impact_decal_wet`. Stone holes, exits and cracks
   use `impact_decal_pop`, metal uses `impact_decal_ping`, glass uses `impact_decal_glass`, cuts and dirt craters use
   `impact_decal_scrape`, and hot residue uses `impact_decal_char`. Each plays in world space, including marks on moving
-  armor. The wet and hard families each get up to eight voices, with six starts per cue per frame. Pool growth, unchanged
+  armor. Both families allow eight voices. Wet cues get three starts per frame each and hard cues get six. Pool growth, unchanged
   crater refreshes, atlas maintenance and the sandbox sheet preview stay silent.
 - **Ricochet:** `ricochet` x4, `bullet_flyby` x3 (near miss, complements `bullet_whizz`)
 - **Explosions:** `explosion_barrel` x2, `explosion_tank`, `explosion_small` x3, `explosion_distant` x2, `explosion_debris` x3

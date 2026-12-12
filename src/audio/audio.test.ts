@@ -218,6 +218,15 @@ describe('sample packs', () => {
   const packs = [...CATALOG.values()].filter(d => d.files);
   const credits = readFileSync(join(__dirname, '../../docs/CREDITS.md'), 'utf8');
 
+  it('keeps every droplet take in its size pack close to recorded pitch', () => {
+    for (const [size, count] of [['small', 7], ['medium', 7], ['large', 6]] as const) {
+      const pack = lookup(`impact_decal_drop_${size}`)!;
+      expect(pack.files).toEqual(Array.from({ length: count }, (_, i) => `gore3/drop_${size}_${i + 1}.mp3`));
+      expect(pack.pitchJitter).toBeLessThanOrEqual(0.02);
+      expect(pack.exempt).toBe(true);
+    }
+  });
+
   it('exist on disk, are credited, and have a synthesized way out', () => {
     expect(packs.length).toBeGreaterThan(10);
     for (const def of packs) {

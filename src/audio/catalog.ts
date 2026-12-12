@@ -320,7 +320,20 @@ function gore3Pack(
   return { ...MIX[mix], ...over, critical: false, volume: level / 0.3, id, kind: 'sample', loop: false, fallback, files };
 }
 
+// Keep the recorded pitch across sizes. The bank avoids repeating the last take in each pack.
+function dropletPack(size: 'small' | 'medium' | 'large', count: number): SoundDef {
+  return gore3Pack(
+    `impact_decal_drop_${size}`,
+    Array.from({ length: count }, (_, i) => `gore3/drop_${size}_${i + 1}.mp3`),
+    'impact', 0.014, 'impact_decal_drop_synth',
+    { family: 'decalWet', familyMax: 8, maxVoices: 4, perFrame: 3, priority: 3, near: 2, far: 11, pitchJitter: 0.02, send: 0.025, exempt: true },
+  );
+}
+
 const bodyGoreSamples: SoundDef[] = [
+  dropletPack('small', 7),
+  dropletPack('medium', 7),
+  dropletPack('large', 6),
   // 7 active wet flesh bullet impacts (takes 1 and 5 disabled) for living and dead bodies, outside the `flesh` family so corpses stay audible.
   gore3Pack(
     'flesh_bullet_impact',

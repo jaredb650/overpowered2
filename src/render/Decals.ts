@@ -426,7 +426,7 @@ export class Decals implements DecalSystem {
 
   stampScorchFloor(x: number, y: number, z: number, radius: number, strength = 0.85, ash = false): void {
     if (this.scorchFloor.stamp(x, y, z, radius, strength, ash ? 0.72 : 0.18)) {
-      this.onSpawn?.('soot', _contact.set(x, y, z), radius * 2);
+      this.onSpawn?.('soot', _contact.set(x, y, z));
     }
   }
 
@@ -541,7 +541,7 @@ export class Decals implements DecalSystem {
     const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16);
     this.attached.set(slot, { object, version, local });
     _attachedMatrix.multiplyMatrices(object.matrixWorld, local).toArray(this.matrices, slot * 16);
-    this.onSpawn?.('bulletMetal', _contact.copy(point).applyMatrix4(object.matrixWorld), size);
+    this.onSpawn?.('bulletMetal', _contact.copy(point).applyMatrix4(object.matrixWorld));
   }
 
   addArmourMark(object: THREE.Object3D, owner: object, point: THREE.Vector3, normal: THREE.Vector3, size: number, mark: ArmourMark, along?: THREE.Vector3): void {
@@ -595,7 +595,7 @@ export class Decals implements DecalSystem {
     anchor.world[0] = NaN;
     _attachedMatrix.multiplyMatrices(object.matrixWorld, _local.fromArray(this.armourLocal, at * 16)).toArray(this.matrices, slot * 16);
     const kind = isScrape ? 'slash' : mark === ArmourMark.scorch ? 'scorch' : 'bulletMetal';
-    this.onSpawn?.(kind, _contact.copy(point).applyMatrix4(object.matrixWorld), size);
+    this.onSpawn?.(kind, _contact.copy(point).applyMatrix4(object.matrixWorld));
   }
 
   /** A body at `ARMOUR_MARKS_BODY` gives up its oldest mark on any piece. */
@@ -821,7 +821,7 @@ export class Decals implements DecalSystem {
       this.data[d] = cell + (p.refreshed ? Math.max(g, this.data[d]! % 1) : g);
       this.data[d + 1] = this.now;
       this.data[d + 2] = Flag.Crater + Math.floor(Math.random() * 4) * 8 + Math.random() * 0.99;
-      this.onSpawn?.(set === 'metal' ? 'bulletMetal' : set === 'dirt' ? 'dirt' : 'crack', position, size);
+      this.onSpawn?.(set === 'metal' ? 'bulletMetal' : set === 'dirt' ? 'dirt' : 'crack', position);
     }
     this.craterDirty = true;
     this.craterChanged(before);
@@ -844,12 +844,12 @@ export class Decals implements DecalSystem {
     const into = -(velocity.x * nx + velocity.y * ny + velocity.z * nz);
     let tx = velocity.x + nx * into, ty = velocity.y + ny * into, tz = velocity.z + nz * into;
     const skim = Math.hypot(tx, ty, tz);
-    this.onSpawn?.(how === 'mist' ? 'mist' : how === 'arc' ? 'splash' : 'blood', position, wideOverride ?? size);
     if (how === 'drop' || how === 'arc') this.feedRun(position, normal, ny, wideOverride ?? size);
     const pick = chooseSplat(size, skim < 0.01 ? 0 : speed, into, Math.random(), how);
     const long = pick.long;
     const wide = wideOverride !== undefined ? wideOverride : pick.wide;
     const cell = pick.cell;
+    this.onSpawn?.(how === 'mist' ? 'mist' : how === 'arc' ? 'splash' : 'blood', position, wide);
     if (speed < 0.01 || skim < 0.01) {
       this.lay(this.ringOf.blood, cell, Flag.Blood, position, normal, long, wide, Math.random() * Math.PI * 2);
       return;
@@ -870,7 +870,7 @@ export class Decals implements DecalSystem {
   big(kind: BigKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, dir?: THREE.Vector3, minor = false): void {
     const r = this.ring(minor ? 'blood' : 'big');
     const [first, variants] = BIG_CELLS[kind];
-    this.onSpawn?.(kind === 'drag' ? 'bloodSmear' : kind === 'soak' ? 'bloodPool' : 'splash', position, size);
+    this.onSpawn?.(kind === 'drag' ? 'bloodSmear' : kind === 'soak' ? 'bloodPool' : 'splash', position);
     const cell = first + Math.floor(Math.random() * variants);
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -920,7 +920,7 @@ export class Decals implements DecalSystem {
     tz /= tl;
     // Now and then the foot slid as it came down. The sole is a third as wide as it is long; the cell is square.
     const cell = CELL.print + (Math.random() < 0.2 ? 1 : 0);
-    this.onSpawn?.('print', position, size);
+    this.onSpawn?.('print', position);
     this.write(
       this.ringOf.blood, cell, Flag.Blood, position, nx, ny, nz,
       tx * size, ty * size, tz * size,
@@ -931,7 +931,7 @@ export class Decals implements DecalSystem {
 
   wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void {
     const [first, variants] = KIND_CELLS.bloodSmear;
-    this.onSpawn?.('bloodSmear', position, size);
+    this.onSpawn?.('bloodSmear', position);
     this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
   }
 
@@ -952,7 +952,7 @@ export class Decals implements DecalSystem {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     if (Math.abs(ny) > RUN_WALL) return;
-    this.onSpawn?.('run', position, size);
+    this.onSpawn?.('run', position);
     // Down the wall: gravity with the part into the wall taken out.
     let dx = ny * nx, dy = -1 + ny * ny, dz = ny * nz;
     const dl = Math.hypot(dx, dy, dz);
@@ -1057,7 +1057,7 @@ export class Decals implements DecalSystem {
     r.cursor = (r.cursor + 1) % r.limit;
     const gen = this.poolGenSeq = (this.poolGenSeq % 0x1ffff) + 1;
     this.poolGen[at] = gen;
-    this.onSpawn?.('bloodPool', position, diameter);
+    this.onSpawn?.('bloodPool', position);
     return (gen << 14) | at;
   }
 

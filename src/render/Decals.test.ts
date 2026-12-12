@@ -275,24 +275,43 @@ describe('positional decal sounds', () => {
   function setup() {
     const d = new Decals(patcher, atlas);
     const sounds: [string, number][] = [];
+    const options: PlayOptions[] = [];
     const audio = { play(id: string, opts: PlayOptions) {
       sounds.push([id, opts.position!.x]);
+      options.push(opts);
     } } as AudioSystem;
     d.onSpawn = decalSound({ audio });
-    return { d, sounds };
+    return { d, sounds, options };
   }
+
+  it('selects the recording pack by landed width without boosting or pitching down large drops', () => {
+    const { d, sounds, options } = setup();
+    for (const width of [0.079, 0.08, 0.139, 0.14]) d.add('blood', at(0), up, width);
+    d.splat(at(0), up, 0.65, at(3), 'trail', 0.04);
+    d.splat(at(0), up, 0.3, up.clone().negate());
+    expect(sounds.map(([id]) => id)).toEqual([
+      'impact_decal_drop_small', 'impact_decal_drop_medium', 'impact_decal_drop_medium',
+      'impact_decal_drop_large', 'impact_decal_drop_small', 'impact_decal_drop_large',
+    ]);
+    for (const o of options) expect(o).toMatchObject({ volume: 1, pitch: 1 });
+    d.splat(at(0), up, 0.4, at(1), 'mist');
+    d.run(at(0), at(1), 0.35);
+    d.add('bullet', at(0), up, 0.1);
+    expect(sounds.slice(-3).map(([id]) => id)).toEqual(['impact_decal_drop_small', 'impact_decal_drop_small', 'impact_decal_pop']);
+    expect(options.every(o => o.variant === undefined)).toBe(true);
+  });
 
   it('plays on the landing frame, including vertical and glancing drops', () => {
     const { d, sounds } = setup();
     const queue = new StainQueue();
     for (const vx of [0, 2]) {
-      queue.book(1, { time: 0, x: 3 + vx, y: 0, z: 0, vx, vy: -3, vz: 0, nx: 0, ny: 1, nz: 0 }, 0.08);
+      queue.book(1, { time: 0, x: 3 + vx, y: 0, z: 0, vx, vy: -3, vz: 0, nx: 0, ny: 1, nz: 0 }, 0.04);
     }
     queue.run(0.9, d);
     expect(sounds).toEqual([]);
     queue.run(1, d);
     queue.run(2, d);
-    expect(sounds.sort()).toEqual([['impact_decal_drop', 3], ['impact_decal_drop', 5]]);
+    expect(sounds.sort()).toEqual([['impact_decal_drop_small', 3], ['impact_decal_drop_small', 5]]);
   });
 
   it('distinguishes materials and transforms local contacts to the world once', () => {
@@ -325,7 +344,7 @@ describe('positional decal sounds', () => {
     d.wipe(at(5), up, 0.2, 0, 0.5);
     d.big('burst', at(6), up, 1);
     d.run(at(7), at(1), 0.2);
-    expect(sounds).toEqual([['impact_decal_wet', 1], ['impact_decal_scrape', 2], ['impact_decal_char', 3],
-      ['impact_decal_wet', 4], ['impact_decal_wet', 5], ['impact_decal_wet', 6], ['impact_decal_drop', 7]]);
+    expect(sounds).toEqual([['impact_decal_drop_large', 1], ['impact_decal_scrape', 2], ['impact_decal_char', 3],
+      ['impact_decal_wet', 4], ['impact_decal_wet', 5], ['impact_decal_drop_large', 6], ['impact_decal_drop_small', 7]]);
   });
 });

@@ -13,19 +13,16 @@ function plateClang(s: Synth): void {
 
 // Keep the contact layer out of the main impact and gore budgets. A spray can land in one frame.
 const hard = { family: 'decalHard', familyMax: 8, maxVoices: 6, perFrame: 6, priority: 3, near: 5, far: 48, volume: 0.26, pitchJitter: 0.13, send: 0.07 };
-const wet = { ...hard, family: 'decalWet', near: 3, far: 19, volume: 0.135, pitchJitter: 0.085 };
+const wet = { ...hard, family: 'decalWet', near: 2, far: 11, maxVoices: 4, perFrame: 3, volume: 0.047, pitchJitter: 0.02, send: 0.025 };
 
 export const impacts = [
-  // Drops land in clusters. Keep each contact unpitched so overlapping hits sound like patter.
-  r('impact_decal_drop', { dur: 0.065, n: 6, mix: 'impact', over: wet }, s => {
-    s.noise('pink', 0.05).bp(s.r(580, 920), 0.85).env(perc(0.034, 1)).out();
-    s.noise('white', 0.02).bp(s.r(1900, 3100), 0.75).env(perc(0.012, 0.42)).out();
-    s.at(s.r(0.005, 0.013), () => {
-      s.noise('pink', 0.035).bp(s.r(1200, 2100), 1).env(perc(0.024, 0.34)).out();
-    });
+  // A quiet contact while the recorded drops load.
+  r('impact_decal_drop_synth', { dur: 0.06, n: 3, mix: 'impact', over: wet }, s => {
+    s.noise('pink', 0.045).bp(s.r(1600, 2300), 0.85).env(perc(0.028, 1)).out();
+    s.noise('white', 0.02).bp(s.r(3600, 5100), 0.75).env(perc(0.012, 0.42)).out();
   }),
-  r('impact_decal_wet', { dur: 0.115, n: 4, mix: 'impact', over: { ...wet, volume: 0.18 } }, s => {
-    s.noise('pink', 0.09).bp(s.r(420, 660), 0.8).env(perc(0.068, 1, 0.0015)).out();
+  r('impact_decal_wet', { dur: 0.115, n: 4, mix: 'impact', over: { ...wet, volume: 0.085 } }, s => {
+    s.noise('pink', 0.09).bp(s.r(820, 1150), 0.8).env(perc(0.052, 0.58, 0.0015)).out();
     s.noise('pink', 0.06).bp(s.r(1400, 2000), 0.9).env(perc(0.038, 0.68)).out();
     s.grains(0.09, t => 440 * Math.exp(-t * 32), 0.003, t => 1 - t * 11).bp(1750, 0.75).out(0.38);
   }),

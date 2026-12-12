@@ -141,6 +141,14 @@ inside `.mp3` names (40 to 44.1 kHz stereo), copied and not moved: `male_shout_p
 `grunt_from_hit` 4. Lead-in and tail silence cut, mixed down to mono, levelled alike (`tools/audio/hit-grunts.py`) and encoded to 44.1 kHz
 MP3 at 160 kbps. Nothing in them is third-party material.
 
+The 20 user-supplied takes in `dropletSounds.zip` are trimmed to the impact, filtered below 110 Hz, level matched
+and encoded at their original pitch as mono 44.1 kHz MP3 at 160 kbps in `public/audio/sfx/gore3`.
+Small 5–7 are the original concrete take and takes 3 and 4. Medium 5–7 are the “(1)” files and large 5–6 are the “copy” files.
+
+- `drop_small_1.mp3`, `drop_small_2.mp3`, `drop_small_3.mp3`, `drop_small_4.mp3`, `drop_small_5.mp3`, `drop_small_6.mp3`, `drop_small_7.mp3`
+- `drop_medium_1.mp3`, `drop_medium_2.mp3`, `drop_medium_3.mp3`, `drop_medium_4.mp3`, `drop_medium_5.mp3`, `drop_medium_6.mp3`, `drop_medium_7.mp3`
+- `drop_large_1.mp3`, `drop_large_2.mp3`, `drop_large_3.mp3`, `drop_large_4.mp3`, `drop_large_5.mp3`, `drop_large_6.mp3`
+
 The sounds in `public/audio/sfx/gore3` are the owner's own positional gore, blood, and flesh-impact sounds (2026-11-22), deduplicated,
 mixed down to mono, level-matched, and encoded to 44.1 kHz MP3 at 160 kbps. Nothing in them is third-party material:
 `bullet_impact_1.mp3`, `bullet_impact_2.mp3`, `bullet_impact_3.mp3`, `bullet_impact_4.mp3`, `bullet_impact_5.mp3`,
