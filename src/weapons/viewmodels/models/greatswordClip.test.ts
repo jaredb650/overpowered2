@@ -4,7 +4,7 @@ import { CLAYMORE_FLIP } from '../../melee/claymoreFlip';
 import { CLAYMORE, KATANA_CHAIN_CANCEL, MELEE, type MeleeSwing } from '../../melee/data';
 import { Anim } from '../def';
 import { Kit } from '../kit/kit';
-import { greatswordDef } from './greatsword';
+import { CLAYMORE as CLAYMORE_GEO, greatswordDef } from './greatsword';
 import { claymorePose, CLAYMORE_REST, resetClaymoreClip } from './greatswordClip';
 
 const mat = new THREE.MeshStandardMaterial();
@@ -75,6 +75,26 @@ describe('Claymore arcs', () => {
           }
           last = tip;
         }
+      }
+    }
+  });
+
+  it('keeps both fists and the wheel pommel at the top of the view throughout overhead charge', () => {
+    a.swing = 'load';
+    a.load = 'overhead';
+    a.swingSeconds = 1;
+    a.dt = 1 / 60;
+    const tan = Math.tan(THREE.MathUtils.degToRad(58 / 2));
+    const screenY = (point: THREE.Vector3) => 0.5 - 0.5 * point.y / (-point.z * tan);
+    for (let i = 0; i <= 90; i++) {
+      a.charge = Math.min(1, i * a.dt / CLAYMORE.chargeSeconds);
+      frame(i * a.dt);
+      if (i * a.dt < 0.22) continue;
+      const pommel = root.localToWorld(new THREE.Vector3(0, 0, CLAYMORE_GEO.pommelEnd));
+      expect(screenY(pommel)).toBeGreaterThan(0);
+      expect(screenY(pommel)).toBeLessThan(0.25);
+      for (const grip of [sockets.gripR!, sockets.gripL!]) {
+        expect(screenY(grip.getWorldPosition(new THREE.Vector3()))).toBeLessThan(0.1);
       }
     }
   });

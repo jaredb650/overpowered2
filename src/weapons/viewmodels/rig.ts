@@ -36,6 +36,19 @@ import { Spring, Spring3 } from './spring';
  */
 export const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
 export const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
+const armOrigin = new THREE.Vector3();
+
+/**
+ * As the hilt rises overhead, let the elbows come out to the sides. With the low anchors the forearms
+ * would cross the sight line even with both fists above the screen. Follow the actual hilt height so
+ * a direction change or early release brings the arms down with the sword.
+ */
+export function bladeShoulder(base: THREE.Vector3, height: number, out: THREE.Vector3): THREE.Vector3 {
+  if (height <= 0.035) return base;
+  const lift = THREE.MathUtils.smoothstep(height, 0.035, 0.325);
+  return out.set(Math.sign(base.x) * 0.52, 0.34, 0.04).lerp(base, 1 - lift);
+}
+
 const POLE_R = new THREE.Vector3(0.75, -0.7, 0.1);
 const POLE_L = new THREE.Vector3(-0.55, -0.85, 0.1);
 
@@ -1708,6 +1721,8 @@ export class Rig implements ViewmodelRig {
     const a = this.a;
     const shown = this.gun.visible;
     const off = this.offhand;
+    const bladeHeight = (def.id === 'sword' || def.id === 'greatsword') && (a.swing === 'load' || a.swing === 'heavyOverhead')
+      ? this.gun.position.y : 0;
     const rightOk = shown && this.resolveHand(a.right, def.model, _a, _qa);
     const heldR = this.held;
     const mv = this.move;
@@ -1741,7 +1756,8 @@ export class Rig implements ViewmodelRig {
       }
       this.fingers(this.armR, hand, dt);
       this.armR.applyPose();
-      this.armR.solve(_a, _qa, SHOULDER_R, POLE_R, heldR * (1 - ww), null, def.id === 'greatsword');
+      const shoulder = bladeShoulder(SHOULDER_R, bladeHeight, armOrigin);
+      this.armR.solve(_a, _qa, shoulder, POLE_R, heldR * (1 - ww), null, def.id === 'greatsword');
     }
 
     let leftOk = shown && this.resolveHand(a.left, def.model, _b, _qb);
@@ -1812,7 +1828,8 @@ export class Rig implements ViewmodelRig {
     if (leftOk) {
       this.fingers(this.armL, hand, dt);
       this.armL.applyPose();
-      this.armL.solve(_b, _qb, SHOULDER_L, POLE_L, heldL * (1 - ow) * (1 - mw), null, def.id === 'greatsword');
+      const shoulder = bladeShoulder(SHOULDER_L, bladeHeight, armOrigin);
+      this.armL.solve(_b, _qb, shoulder, POLE_L, heldL * (1 - ow) * (1 - mw), null, def.id === 'greatsword');
     }
   }
 

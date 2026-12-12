@@ -11,8 +11,8 @@ import { Anim } from '../def';
 import { inView, sleeveEnd } from '../execution';
 import { Kit } from '../kit/kit';
 import type { VmMaterials } from '../kit/materials';
-import { SHOULDER_L, SHOULDER_R } from '../rig';
-import { swordDef } from './sword';
+import { bladeShoulder, SHOULDER_L, SHOULDER_R } from '../rig';
+import { KATANA, swordDef } from './sword';
 import {
   CHARGED_THRUSTS, clip, clipPose, clipTime, HEAVY_CHARGED_THRESHOLD, KATANA_BEATS, KATANA_CHARGED_BEATS,
   KATANA_CHARGED_CUTS, KATANA_CHARGED_POSES, KATANA_CUTS, KATANA_POSES, LOAD, REST, resetClip, THRUSTS,
@@ -252,6 +252,7 @@ function makeRealSwordArms(): {
   const qR = new THREE.Quaternion();
   const qL = new THREE.Quaternion();
   const palmPos = new THREE.Vector3();
+  const shoulder = new THREE.Vector3();
   const endR = new THREE.Vector3();
   const endL = new THREE.Vector3();
 
@@ -263,8 +264,8 @@ function makeRealSwordArms(): {
     def.model.sockets.gripR!.getWorldQuaternion(qR);
     def.model.sockets.gripL!.getWorldPosition(pL);
     def.model.sockets.gripL!.getWorldQuaternion(qL);
-    armR.solve(pR, qR, SHOULDER_R, POLE_R, 1);
-    armL.solve(pL, qL, SHOULDER_L, POLE_L, 1);
+    armR.solve(pR, qR, bladeShoulder(SHOULDER_R, gun.position.y, shoulder), POLE_R, 1);
+    armL.solve(pL, qL, bladeShoulder(SHOULDER_L, gun.position.y, shoulder), POLE_L, 1);
     armR.bones[3]!.updateMatrixWorld(true);
     armL.bones[3]!.updateMatrixWorld(true);
     armR.bones[3]!.getWorldPosition(palmPos);
@@ -280,8 +281,8 @@ function makeRealSwordArms(): {
     root.updateMatrixWorld(true);
     def.model.sockets.gripR!.getWorldPosition(pR);
     def.model.sockets.gripL!.getWorldPosition(pL);
-    sleeveEnd(pR, SHOULDER_R, endR);
-    sleeveEnd(pL, SHOULDER_L, endL);
+    sleeveEnd(pR, bladeShoulder(SHOULDER_R, gun.position.y, shoulder), endR);
+    sleeveEnd(pL, bladeShoulder(SHOULDER_L, gun.position.y, shoulder), endL);
     return {
       inViewR: inView(endR, TAN, W / H),
       inViewL: inView(endL, TAN, W / H),
@@ -291,7 +292,7 @@ function makeRealSwordArms(): {
 }
 
 function bladeInView(f: Frame, includeHilt = false): boolean {
-  const a = includeHilt ? f.h : guardPt(f);
+  const a = includeHilt ? f.h.clone().addScaledVector(f.b, -KATANA.pommelEnd) : guardPt(f);
   const t = tipPt(f);
   const p = new THREE.Vector3();
   for (let i = 0; i <= 20; i++) {
@@ -415,20 +416,25 @@ describe('four directional heavy cuts (Section 5.2)', () => {
     const { loadFrames, strikeFrames } = playHeavyFromLoad('heavyOverhead', 1.2, 60);
     const B = KATANA_BEATS.heavyOverhead;
 
-    // Throughout load hold (post-entry T >= 0.16 s), hilt stays near the top of the viewport,
-    // pommel (bottom of left hand, -0.158 m along blade) stays well above crosshair (50% Y),
-    // and blade pitches overhead (> 95 deg) with zero NaNs.
+    // The lower hand and forearm must clear the target even before the charge reaches full strength.
+    const { armL, armR, checkPalmErrCm } = makeRealSwordArms();
     const postEntry = loadFrames.filter(f => f.p >= 0.16);
     expect(postEntry.length).toBeGreaterThan(20);
     for (const f of postEntry) {
       for (const v of f.raw) expect(Number.isFinite(v)).toBe(true);
       const hiltYPct = (screen(f.h).y / H) * 100;
-      const pommel = f.h.clone().addScaledVector(f.b, -0.158);
+      const pommel = f.h.clone().addScaledVector(f.b, -KATANA.pommelEnd);
       const pommelYPct = (screen(pommel).y / H) * 100;
       const bladePitchDeg = Math.atan2(f.b.y, -f.b.z) * DEG;
-      expect(hiltYPct).toBeLessThanOrEqual(15);
-      expect(pommelYPct).toBeLessThanOrEqual(42);
-      expect(bladePitchDeg).toBeGreaterThanOrEqual(95);
+      expect(hiltYPct).toBeLessThan(0);
+      expect(pommelYPct).toBeLessThan(20);
+      expect(bladePitchDeg).toBeGreaterThan(110);
+      checkPalmErrCm(f.raw);
+      for (const arm of [armL, armR]) {
+        for (const bone of [1, 3]) { // elbow and palm
+          expect(screen(arm.bones[bone]!.position).y).toBeLessThan(0.2 * H);
+        }
+      }
     }
 
     // At stop/end, the chop drives steeply downward (blade pitch <= -32 deg, tip projected far below screen center).
@@ -897,7 +903,7 @@ describe('on-screen hilt depth and both hands on grip (Section 5.2)', () => {
     }
   });
 
-  it('keeps steel in view on every frame from load entry to set for heavyUp, heavyOverhead, and heavyThrust (v2)', () => {
+  it('keeps the overhead pommel or blade visible, and steel in view on the rising cut and thrust', () => {
     for (const move of ['heavyUp', 'heavyOverhead'] as const) {
       const { loadFrames, strikeFrames } = playHeavyFromLoad(move, 1.2, 60);
       const B = KATANA_BEATS[move];
