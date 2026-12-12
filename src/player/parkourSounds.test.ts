@@ -118,6 +118,7 @@ function makeFakePlayer() {
     pipeClimbing: false,
     pipeVy: 0,
     pipeNormal,
+    parked: false,
     dropAssassinating: false,
     dropKind: 'slam' as 'blade' | 'slam',
   };
@@ -361,6 +362,15 @@ describe('parkour sounds', () => {
     ctx.events.emit('player:dropkill', { kind: 'slam', position: new THREE.Vector3(1, 0, 2), fall: 6, targetUid: 2 });
     expect(plays.filter(p => p.id === 'parkour_drop_slam')).toHaveLength(1);
     expect(plays.filter(p => p.id === 'slam_impact' || p.id === 'land_hard' || p.id === 'hand_plant')).toHaveLength(0);
+  });
+
+  it('leaves the impact sounds to the aerial scene during the pin', () => {
+    const { ctx, player, plays } = makeHarness();
+    player.parked = true;
+    for (const kind of ['blade', 'slam'] as const) {
+      ctx.events.emit('player:dropkill', { kind, position: player.position, fall: 6, targetUid: 1 });
+    }
+    expect(plays).toEqual([]);
   });
 
   it('respects ?moveanim=0 (ANIM.enabled = false) for body-layer parkour sounds', () => {

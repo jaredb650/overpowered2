@@ -346,25 +346,28 @@ describe('air assassination: the trigger', () => {
 });
 
 describe('air assassination: the finishers', () => {
-  it('hands a real dive to the scene above the soldier and delays the slam until contact', () => {
+  it.each([
+    { height: 6, gap: 0.6 },
+    { height: 1.8, gap: 1.9 },
+  ])('takes over a $height m dive across a $gap m gap and delays the slam until contact', ({ height, gap }) => {
     reset();
     const p = game.player;
-    const target = enemy(0, 0, -0.6);
-    const neighbour = enemy(1.8, 0, -0.6);
+    const target = enemy(0, 0, -gap);
+    const neighbour = enemy(1.8, 0, -gap);
     const landings: AirLanding[] = [];
     p.airAssassinateExec = landing => {
       landings.push(landing);
       p.park(p.position);
       return true;
     };
-    airAt(0, 6, 0);
+    airAt(0, height, 0);
     press('slide');
     for (let i = 0; i < 30 && p.dropAssassinating; i++) game.frame(1 / 30);
     expect(p.parked).toBe(true);
     expect(p.position.y).toBeGreaterThan(0.4);
     expect(p.position.y).toBeLessThanOrEqual(MOVE.dropKillHitHeight);
     expect(landings).toHaveLength(1);
-    expect(landings[0]).toMatchObject({ enemy: target, weapon: 'smg', kind: 'slam' });
+    expect(landings[0]).toMatchObject({ enemy: target, kind: 'slam', fall: height });
     expect(hits).toEqual([]);
     expect(kills).toEqual([]);
     target.alive = false;

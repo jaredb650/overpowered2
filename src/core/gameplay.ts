@@ -318,7 +318,7 @@ export interface KatanaSlashIndicator {
 }
 
 export interface WeaponSystem extends GameSystem {
-  readonly katanaSheath?: { bloody: boolean; snapDrawn?(): void };
+  readonly katanaSheath?: { bloody: boolean };
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
    * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
@@ -1448,7 +1448,6 @@ export interface KillEvent {
 export interface AirLanding {
   enemy: EnemyInstance;
   kind: 'blade' | 'slam';
-  weapon: string | undefined;
   fall: number;
   onKill: () => void;
 }

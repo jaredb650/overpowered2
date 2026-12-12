@@ -18,7 +18,8 @@
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../../core/contracts';
-import { ease, playerAxes, span, type Span, type StepKey, type V3 } from './scene';
+import { landingPoint } from './air';
+import { GLIDE_AIR, ease, playerAxes, span, type Span, type StepKey, type V3 } from './scene';
 
 /** The physics queries placing needs. Rays write into one result (`raycastInto`), so a check every frame makes nothing. */
 export interface PlaceWorld {
@@ -267,15 +268,18 @@ export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: 
 /** The player's capsule standing with its feet at `feet` touches the world (the check every placement uses). */
 export const playerBlocked = (world: PlaceWorld, feet: THREE.Vector3): boolean => blocked(world, feet, PLAYER_RADIUS, PLAYER_HEIGHT);
 
-/** The player closes horizontally first, then descends vertically above the target. */
+/** Sweep the same curve as the dive. After the glide the rest is straight down. */
 export function diveClear(world: PlaceWorld, from: THREE.Vector3, feet: THREE.Vector3): boolean {
   if (playerBlocked(world, feet)) return false;
   const half = PLAYER_HEIGHT / 2 - PLAYER_RADIUS;
   _c.copy(from).y += PLAYER_HEIGHT / 2;
-  _motion.set(feet.x - from.x, 0, feet.z - from.z);
-  if (_motion.lengthSq() > 1e-6 && world.sweepCapsule(_c, PLAYER_RADIUS, half, _motion, MASK)) return false;
-  _c.add(_motion);
-  _motion.set(0, feet.y + 0.06 - from.y, 0);
+  for (let i = 1; i <= 4; i++) {
+    landingPoint(from, feet, GLIDE_AIR * i / 4, _motion).y += PLAYER_HEIGHT / 2;
+    _motion.sub(_c);
+    if (_motion.lengthSq() > 1e-6 && world.sweepCapsule(_c, PLAYER_RADIUS, half, _motion, MASK)) return false;
+    _c.add(_motion);
+  }
+  _motion.set(0, feet.y + PLAYER_HEIGHT / 2 + 0.06 - _c.y, 0);
   return !world.sweepCapsule(_c, PLAYER_RADIUS, half, _motion, MASK);
 }
 

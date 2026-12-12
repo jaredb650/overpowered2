@@ -22,8 +22,7 @@ export const CLAYMORE_IDS = [
   'claymoreBreaker', 'claymoreMillwheel', 'claymoreAnvil', 'claymoreStake',
 ] as const;
 
-export const AIR_IDS = ['airSkullCrush', 'airNeckSnap', 'airElbowDrop', 'airBladePlunge', 'airBladeCleave', 'airBladeBehead'] as const;
-export type ExecId = typeof AIR_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export type ExecId = 'airTakedown' | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -42,7 +41,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, ...AIR_IDS,
+  ...CLAYMORE_IDS, 'airTakedown',
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -364,8 +363,6 @@ export interface SceneApi {
   headSplit?(): HeadSplit | null;
 
   // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
-  /** The sword in hand for scenes shared by the two blades. */
-  readonly bladeProp?: 'katana' | 'claymore';
   /** The energy blade is fitted. */
   readonly energy: boolean;
   readonly katana: KatanaApi;

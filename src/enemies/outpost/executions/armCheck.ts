@@ -34,7 +34,7 @@ import { poseKatana } from '../../../weapons/viewmodels/katanaKit';
 import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
-import { landingHeight, landingPitch } from './air';
+import { landingEye, landingPitch, lean } from './air';
 import {
   GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
@@ -232,16 +232,23 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
 export function armCheck(
-  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; bladeProp?: 'katana' | 'claymore' } = {},
+  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean; airYaw?: number } = {},
 ): ArmReport {
   const dt = opts.dt ?? 1 / 120;
-  const bladeProp = opts.bladeProp ?? (scene.weapons?.includes('greatsword') ? 'claymore' : 'katana');
+  const bladeProp = scene.weapons?.includes('greatsword') ? 'claymore' : 'katana';
   const hands = realHands();
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
   if (!scene.framing[body]) notes.push(`the scene has no framing for ${body}: 0.6 m, aimed at his sternum, used`);
   const stage = stageStandIn(body, framing.dist, { type: opts.type, lie: opts.lie, anchor: scene.ground?.anchor ?? null });
   const char = stage.char;
+  if (scene.air) {
+    stage.pos.z = 0;
+    stage.yaw = opts.airYaw ?? 0;
+    char.root.position.copy(stage.pos);
+    char.root.rotation.y = stage.yaw;
+    char.root.updateMatrixWorld(true);
+  }
   const enemy = { alive: true, yaw: stage.yaw, position: char.root.position };
   // `posed`: the stand-in plays the scene's own posture keys through the real animator, as the core plays them on him,
   // instead of standing at his rest pose (sunk to kneeling height for `kneel`). On by default for a scene that puts him
@@ -289,8 +296,8 @@ export function armCheck(
     },
   };
   const real: Record<string, unknown> = {
-    ctx: new Proxy({ render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt } }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
-    enemy, char, body, bladeProp, energy: false, lane: null, limb: null, katana,
+    ctx: new Proxy({ player: scene.air ? { yaw: 0 } : nothing, render: { camera, viewCamera }, time: { dt, playerDt: dt, realDt: dt } }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
+    enemy, char, body, energy: false, lane: null, limb: null, katana,
     point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     topOf: (p: VictimPoint, out: THREE.Vector3) => topOf(char, p, out),
     bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(enemy.yaw, d, out),
@@ -488,14 +495,14 @@ export function armCheck(
     const delta = Number.isNaN(free.delta) ? wrapAngle(aim.yaw - free.yaw) : free.delta;
     const lookYaw = free.yaw + delta * (1 - f);
     const lookPitch = free.pitch + (aim.pitch - free.pitch) * (1 - f);
-    if (scene.air) eye.y += landingHeight(1.4, char.rig.height, t, scene.killAt);
+    if (scene.air) eye.set(0, landingEye(1.4 + EYE, char.rig, t) - cam.z, framing.dist * lean(t));
     camera.position.copy(eye);
-    const pitch = scene.air ? landingPitch(-1.2, cam.y, k, t, scene.killAt, scene.length) : lookPitch + cam.y;
+    const pitch = scene.air ? landingPitch(-1.2, cam.y, t) : lookPitch + cam.y;
     camera.rotation.set(pitch, (scene.air ? 0 : lookYaw) + cam.x, 0, 'YXZ');
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
-    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(p.prop === 'katana' ? bladeProp : p.prop, p.hand, p.show, p.socket);
+    for (const p of scene.props) if (p.t > prev && p.t <= t) hands.setProp(p.prop, p.hand, p.show, p.socket);
     for (const c of scene.cues) if ('call' in c && c.t > prev && c.t <= t) hook('cue', () => scene.hooks?.cue?.(api, c.call));
     if (!killed && t >= scene.killAt) {
       killed = true;

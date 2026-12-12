@@ -4,11 +4,12 @@
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
  *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaReversal|katanaDraw|katanaBehead|
- *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|whipSnap>&state=<stand|kneel|cower|panic|floor|downed>
+ *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|whipSnap|airTakedown>&state=<stand|kneel|cower|panic|floor|downed|air>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
- *     &weapon=<id>&energy=<0|1>&armed=<0|1>&behind=<0|1>
+ *     &weapon=<id>&energy=<0|1>&armed=<0|1>&behind=<0|1>&facing=<radians>
  *
  *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll/rising
+ *   air     triggers the real Crouch dive. `facing` sets the soldier's yaw in radians and overrides `behind`.
  *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
  *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
  *   squad   four troopers 12 m behind him (the grenade's friends)          fling  0: the kill's throw left out
@@ -88,6 +89,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const armed = params.get('armed') === '1';
   /** Turned away: the player is at his back, or at the feet of a man on the floor. */
   const away = params.get('behind') === '1';
+  const airYaw = Number(params.get('facing') ?? (away ? Math.PI : 0));
   const shield = params.get('shield');
   const blade = x.scenes.find(sc => sc.id === kind)?.blade === true;
 
@@ -221,7 +223,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.mode = 'hold';
     e.position.copy(victimAt);
     e.velocity.set(0, 0, state === 'flee' ? -6 : 0);
-    e.yaw = away || state === 'back' || state === 'flee' ? Math.PI : 0;
+    e.yaw = state === 'air' ? airYaw : away || state === 'back' || state === 'flee' ? Math.PI : 0;
     e.attack = null;
     // A man on his feet with his gun keeps it until the scene starts. A kill nearby (the warm-up's) still scares him and
     // the morale tick would break him about half a second later, dropping the gun (`Outpost.collapse`), and a scene that
@@ -377,7 +379,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
       }
       e.scriptedNpc = false;
       e.dummy = false;
-      if (away || state === 'back' || state === 'flee') e.yaw = Math.PI;
+      if (state === 'air') e.yaw = airYaw;
+      else if (away || state === 'back' || state === 'flee') e.yaw = Math.PI;
       if (state === 'flee') e.velocity.set(0, 0, -6);
       if (side && state !== 'downed') {
         // The spot check and the reach ask for the player's own view: a seat keeps the camera, not the player.

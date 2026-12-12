@@ -115,7 +115,7 @@ export class Player implements PlayerSystem {
   airAssassinateExec?: PlayerSystem['airAssassinateExec'];
   /** Diving onto a man below to finish him (parkour phase 2). Scripted only in where it steers: it falls and collides as air. */
   dropAssassinating = false;
-  /** The finisher the dive ends in: a plunge with a melee weapon out, a grab-and-slam with anything else. */
+  /** The equipped weapon selects the dive pose, nearby shock damage and the instant fallback. */
   dropKind: 'blade' | 'slam' = 'slam';
   alive = true;
   /** Co-op (src/net/team.ts): at 0 health but not out. Looks around and crawls until a teammate revives or the bleed-out ends. */
@@ -3059,7 +3059,7 @@ export class Player implements PlayerSystem {
     this.dropTarget = target;
     this.dropStartY = this.pos.y;
     this.dropT = 0;
-    // The weapon in hand at the start decides the finisher.
+    // Remember which kind of dive started even if the weapon changes during the fall.
     const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
     this.dropKind = typeof current === 'string' && isMelee(current) ? 'blade' : 'slam';
     this.v.y = Math.min(this.v.y, -T.dropKillSpeed);
@@ -3103,6 +3103,23 @@ export class Player implements PlayerSystem {
     }
     const d = Math.hypot(e.position.x - this.pos.x, e.position.z - this.pos.z);
     const dy = this.pos.y - e.position.y;
+    // A short diagonal drop can reach the floor inside the landing radius without
+    // ever crossing the tighter hit radius. Catch it here while still above him.
+    if (this.airAssassinateExec && !this.grounded && dy > 0.4 && dy <= T.dropKillHitHeight && d <= T.dropKillImpactRadius) {
+      const kind = this.dropKind;
+      this.position.copy(this.pos);
+      if (this.airAssassinateExec({
+        enemy: e, kind, fall: Math.max(0, this.dropStartY - e.position.y),
+        onKill: () => {
+          if (kind === 'slam') this.dropShock(this.ctx.enemies, e);
+        },
+      })) {
+        // The scene parked the player, resetting the dive and restoring the air moves.
+        this.sprung = true;
+        this.hopVx = this.hopVz = 0;
+        return;
+      }
+    }
     if (d <= T.dropKillHitDist && dy <= T.dropKillHitHeight && dy > -T.dropKillImpactHeight) {
       this.finishDrop(e);
       return;
@@ -3134,15 +3151,6 @@ export class Player implements PlayerSystem {
     this.hasLastWall = false;
     this.flung = false;
     this.sprung = true;
-    if (this.airAssassinateExec && this.pos.y - e.position.y > 0.4 && !this.grounded) {
-      this.position.copy(this.pos);
-      if (this.airAssassinateExec({
-        enemy: e, kind, weapon: this.ctx.weapons?.current, fall,
-        onKill: () => {
-          if (kind === 'slam' && enemies?.applyDamage && enemies.query) this.dropShock(enemies as Parameters<Player['dropShock']>[0], e);
-        },
-      })) return;
-    }
     const d = this.dropDamage;
     if (typeof enemies?.applyDamage === 'function') {
       const flatX = -Math.sin(this.simYaw);

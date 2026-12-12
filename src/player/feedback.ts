@@ -565,22 +565,25 @@ export class MovementFeedback {
    */
   private dropKill(kind: 'blade' | 'slam', at: THREE.Vector3): void {
     const { audio, fx, render } = this.ctx;
-    const cinematic = this.ctx.player.parked;
-    if (kind === 'blade') {
+    // The camera is still close to the ground throughout the pin. Keep debris
+    // out of the view and leave the landing sound and shake to the scene.
+    if (this.player.parked) {
+      fx.dust(at, UP, 0.55);
+      if (kind !== 'slam') return;
+    } else if (kind === 'blade') {
       audio.play('parkour_drop_blade', { position: at, volume: 1, pitchJitter: 0.04 });
       fx.dust(at, UP, 0.8);
-      if (!cinematic) render.post.chromatic(0.3, 0.16);
+      render.post.chromatic(0.3, 0.16);
       return;
-    }
-    audio.play('parkour_drop_slam', { position: at, volume: 1, pitchJitter: 0.04 });
-    const [ring, count, scale] = DROP_RING;
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      this.feet.set(at.x + Math.cos(a) * ring, at.y, at.z + Math.sin(a) * ring);
-      fx.dust(this.feet, UP, scale);
-    }
-    fx.chips(at, 0x6f6a63, 10);
-    if (!cinematic) {
+    } else {
+      audio.play('parkour_drop_slam', { position: at, volume: 1, pitchJitter: 0.04 });
+      const [ring, count, scale] = DROP_RING;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        this.feet.set(at.x + Math.cos(a) * ring, at.y, at.z + Math.sin(a) * ring);
+        fx.dust(this.feet, UP, scale);
+      }
+      fx.chips(at, 0x6f6a63, 10);
       render.post.radialBlur(0.4, 0.22);
       render.post.chromatic(0.4, 0.18);
     }

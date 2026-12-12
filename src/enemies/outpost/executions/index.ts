@@ -22,7 +22,7 @@
  */
 import * as THREE from 'three';
 import { moveToPose } from '../../movement';
-import { landingHeight, landingPitch } from './air';
+import { landingEye, landingPitch, landingPoint, lean } from './air';
 import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { AirLanding, EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
@@ -1377,26 +1377,18 @@ export class Executions {
 
   /** Continue along the incoming heading. Do not walk either participant to a face-to-face spot. */
   beginAirAssassinate(landing: AirLanding): boolean {
-    const { enemy, weapon } = landing;
-    const { player, weapons, physics } = this.w.ctx;
+    const { enemy } = landing;
+    const { player, physics } = this.w.ctx;
     if (this.run || !this.allowed() || !player.alive || player.parked || !enemy.alive || enemy.isBoss || enemy.machine) return false;
     const s = soldierOf(enemy);
     if (!s) return false;
     const e = s.e as Enemy;
     if (e.scriptedNpc || e.carried || e.pinned || e.downed || e.airborne || e.char.severed.has('head')) return false;
-    const blade = weapon === 'sword' || weapon === 'greatsword';
-    const pool = this.scenes.filter(sc => sc.air && (blade ? sc.weapons?.includes(weapon) : !sc.weapons));
-    const forced = this.force ?? EXEC_LAB.force;
-    const fresh = pool.filter(sc => !this.recent.includes(sc.id));
-    const choices = fresh.length ? fresh : pool;
-    const scene = pool.find(sc => sc.id === forced) ?? choices[Math.floor(Math.random() * choices.length)];
+    const scene = this.scenes.find(sc => sc.air);
     if (!scene || !diveClear(physics, player.position, e.position)) return false;
     _placement.spot.copy(e.position);
     _placement.victim.copy(e.position);
     _placement.yaw = player.yaw;
-    if (weapon === 'sword' && weapons.katanaDrawn === false) {
-      weapons.katanaSheath?.snapDrawn?.();
-    }
     this.start(s, 'hurt', scene, _placement, landing);
     return true;
   }
@@ -1451,8 +1443,8 @@ export class Executions {
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
       landing,
-      bladeProp: (landing ? landing.weapon === 'greatsword' : scene.weapons?.includes('greatsword')) ? 'claymore' : 'katana',
-      spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
+      bladeProp: scene.weapons?.includes('greatsword') ? 'claymore' : 'katana',
+      spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown || scene.air ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
       freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
     };
     // How far back there is to send him: from his spot, straight away from the player's.
@@ -1480,6 +1472,8 @@ export class Executions {
     // The player: parked (untouchable), the gun down, both arms to the scene.
     p.park(p.position);
     ctx.weapons.setHolstered(true);
+    // The brace starts as soon as the dive closes the gap.
+    if (scene.air) ctx.viewmodel.holster(GLIDE_AIR);
     ctx.viewmodel.execHands?.own(true);
     // After `own`, which resets the katana to steel: choose active sword prop and apply energy blade when fitted.
     const mh = ctx.viewmodel.execHands as MaybeHands | undefined;
@@ -1587,10 +1581,10 @@ export class Executions {
       eye.y = own + (run.aimPoint.y - own) * lvl * k - _cam.z * k;
     } else eye.y -= (drop + _cam.z) * k;
     if (sc.air) {
-      // The feet land on his centreline. Lean back just enough to keep the crown between the wrists.
-      const lean = fr.dist * k * (1 - smoothstep(sc.killAt + 0.08, sc.length, t));
-      eye.x += Math.sin(run.yaw0) * lean;
-      eye.z += Math.cos(run.yaw0) * lean;
+      const back = fr.dist * lean(t);
+      eye.x += Math.sin(run.yaw0) * back;
+      eye.z += Math.cos(run.yaw0) * back;
+      eye.y = run.spot.y + landingEye(run.from.y - run.spot.y + 1.62, run.char.rig, t) - _cam.z;
     }
     let aimYaw: number, aimPitch: number;
     if (!run.killed) {
@@ -1638,7 +1632,7 @@ export class Executions {
     p.pitch = run.pitch0 + (aimPitch - run.pitch0) * k + _cam.y;
     if (sc.air) {
       p.yaw = run.yaw0 + _cam.x;
-      p.pitch = landingPitch(run.pitch0, _cam.y, k, t, sc.killAt, sc.length);
+      p.pitch = landingPitch(run.pitch0, _cam.y, t);
     }
     const cp = Math.cos(p.pitch);
     (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
@@ -1693,11 +1687,8 @@ export class Executions {
 
   /** Where the player is carried at `t`: along the glide to the spot, then along the scene's steps (and the floor under them). */
   private carryPoint(run: Run, t: number, out: THREE.Vector3): THREE.Vector3 {
+    if (run.scene.air) return landingPoint(run.from, run.spot, t, out);
     out.lerpVectors(run.from, run.spot, smoothstep(0, glideOf(run.scene), t));
-    if (run.scene.air) {
-      out.y = run.spot.y + landingHeight(run.from.y - run.spot.y, run.char.rig.height, t, run.scene.killAt);
-      return out;
-    }
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
     stepsAt(run.scene, t, _st, undefined, run.spot.y, _span2);
@@ -1797,9 +1788,8 @@ export class Executions {
     // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
     if (hands) {
       for (const k of sc.props) {
-        const prop = k.prop === 'katana' ? run.bladeProp : k.prop;
-        if (!(k.t > lo && k.t <= t) || !hasProp(hands, prop)) continue;
-        hands.setProp(prop, k.hand, k.show && !(run.energy && prop === 'sheath'), k.socket);
+        if (!(k.t > lo && k.t <= t) || !hasProp(hands, k.prop)) continue;
+        hands.setProp(k.prop, k.hand, k.show && !(run.energy && k.prop === 'sheath'), k.socket);
       }
     }
     for (const c of sc.cues) {
@@ -2841,7 +2831,6 @@ class Api implements SceneApi {
   }
 
   // The katana's helpers: his body axes into the world, then E2's hands or E3's gore, each a no-op without them.
-  get bladeProp() { return this.r.bladeProp; }
   get energy(): boolean { return this.r.energy; }
   topOf(p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
     return topOf(this.r.char, p, out);

@@ -2542,17 +2542,20 @@ cheat panel's execution row can force it; with no room to swing, a forced press 
 
 ## Aerial assassinations
 
-Press Crouch above a soldier or from a ledge hang. The normal dive controls the approach. Once the player reaches head height,
-`Player.finishDrop` offers the rest of the fall to `Executions.beginAirAssassinate`. The player keeps the incoming heading and
-closes the last horizontal gap in 70 ms. The soldier stays in place. The framing distance moves only the eye, so the player's
-feet stay directly over the soldier at contact. The strike lands 190–210 ms into the scene, then the player sinks to the floor,
-looks up and regains control by 660 ms. Dash can interrupt recovery after the strike.
+Press Crouch above a soldier or from a ledge hang. The controller steers the dive. As the player crosses head height
+inside the landing radius, `Executions.beginAirAssassinate` checks the path and takes over the last part of the descent.
+Only eligible solo Outpost soldiers use `airTakedown`. Blocked paths, other targets and multiplayer keep the instant finish.
 
-- The bare-hand variations are `airSkullCrush`, `airNeckSnap` and `airElbowDrop`.
-- Katana and Claymore share `airBladePlunge`, `airBladeCleave` and `airBladeBehead`. The active prop appears on frame zero.
-- Only eligible solo Outpost soldiers use the scenes. Other targets, blocked paths and multiplayer keep the existing dive finish.
-  The slam affects nearby enemies once, at contact.
+The player keeps the incoming heading, stows the equipped weapon and catches a shoulder at 125 ms. The knees buckle,
+the hips drop and the player follows the torso to the floor. A soldier facing the player lands on his back. One facing
+away lands on his front. The left palm stays on the shoulder while the right hand drives the execution shiv down.
+The strike, kill and landing coincide at 405 ms. A slam also shoves nearby soldiers once. The player can dash out
+from impact or let the recovery play through 1.02 s.
 
-In the execution sandbox, open `/?sandbox=executions&state=air&exec=airBladeCleave&weapon=greatsword` and call
-`window.__exec.play()` when `window.__exec.ready` is true. Use `weapon=sword` for the katana or `weapon=smg` for the bare-hand set.
-The sandbox drives the actual Crouch input. The controller and scene tests cover the handoff, arm motion, placement and release.
+`AirFall` samples the exact impact pose before the kill even when a frame crosses that time. The scene calls
+`gore.handOver` with the body at rest against the floor so the standing animator cannot seed upward velocity.
+The hands track the settling torso until release.
+
+In the execution sandbox, open `/?sandbox=executions&state=air&exec=airTakedown&weapon=smg` and call
+`window.__exec.play()` when `window.__exec.ready` is true. Use `behind=1` for a rear approach or `facing=1.45`
+for an oblique one. Add `cam=side` to inspect the fall without the first-person arms.

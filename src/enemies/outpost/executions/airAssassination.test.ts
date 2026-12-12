@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
+import { HumanoidBone as B } from '../../../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, RayHit } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
 import { makeCtx } from '../../../sandbox/harness';
@@ -9,8 +10,9 @@ import type { Outpost } from '../index';
 import { enlist, type Soldier } from '../soldier';
 import { armCheck } from './armCheck';
 import { Executions, isSound } from './index';
-import { sceneById } from './registry';
-import { AIR_IDS, checkScene, type ExecId } from './scene';
+import { AirFall, CATCH, IMPACT } from './air';
+import { SCENES, sceneById } from './registry';
+import { checkScene } from './scene';
 
 const { stand } = vi.hoisted(() => ({
   stand: (name: string) => async () => {
@@ -22,9 +24,6 @@ vi.mock('../../../progression/callins/manager', stand('CallInManager'));
 vi.mock('../../../progression/pickups/pickups', stand('Pickups'));
 vi.mock('../../../progression/pickups/pods', stand('DropPods'));
 vi.mock('../../../progression/frost', stand('FrostNova'));
-
-const BARE_AIR_IDS: readonly ExecId[] = ['airSkullCrush', 'airNeckSnap', 'airElbowDrop'];
-const SWORD_AIR_IDS: readonly ExecId[] = ['airBladePlunge', 'airBladeCleave', 'airBladeBehead'];
 
 function makeCharacter(id: EnemyId): CharacterInstance {
   const rig = rigFor(archetypeById(id));
@@ -52,9 +51,7 @@ function makeHarness(weapon: string = 'smg') {
   const ctx = makeCtx() as unknown as Ctx;
   const pressedKeys = new Set<string>();
   const dropKills: { kind: string; fall: number; targetUid: number }[] = [];
-  const bladeProps: string[] = [];
   const killDamages: DamageInfo[] = [];
-  const snapDrawn = vi.fn();
 
   ctx.events.on('player:dropkill', e => {
     dropKills.push({ kind: e.kind, fall: e.fall, targetUid: e.targetUid });
@@ -99,7 +96,6 @@ function makeHarness(weapon: string = 'smg') {
     current: weapon,
     fitted: new Set<string>(),
     katanaDrawn: false,
-    katanaSheath: { snapDrawn },
     setHolstered: vi.fn(),
     meleeHold: null as unknown,
     instinctExec: null as unknown,
@@ -142,7 +138,7 @@ function makeHarness(weapon: string = 'smg') {
     R: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), pose: new Float32Array(20), shown: false },
     endL: new THREE.Vector3(0, -10, 0),
     endR: new THREE.Vector3(0, -10, 0),
-    own: vi.fn(),
+    own: vi.fn(() => shownProps.clear()),
     solve: vi.fn(),
     setHand: vi.fn(),
     setProp: vi.fn((id: string, _hand: string, show: boolean) => {
@@ -152,7 +148,7 @@ function makeHarness(weapon: string = 'smg') {
     propShown: (id: string) => shownProps.has(id),
     prop: (id: string) => propsMap[id]!,
     arm: () => ({ bones: [new THREE.Bone(), new THREE.Bone(), new THREE.Bone(), new THREE.Bone()] }),
-    setBladeProp: vi.fn((id: string) => { bladeProps.push(id); }),
+    setBladeProp: vi.fn(),
     setKatana: vi.fn(),
     clipBlade: vi.fn(),
     trail: vi.fn(),
@@ -162,6 +158,7 @@ function makeHarness(weapon: string = 'smg') {
     gripTarget: vi.fn(() => true),
   };
   (ctx as { viewmodel: unknown }).viewmodel = {
+    holster: vi.fn(),
     execHands,
     toView: (w: THREE.Vector3, out: THREE.Vector3) => out.copy(w),
   };
@@ -254,192 +251,150 @@ function makeHarness(weapon: string = 'smg') {
       executing: null,
       fake: null,
     } as unknown as Soldier;
+    char.root.rotation.y = e.yaw;
     enlist(e as never, s);
     soldiers.push(s);
     return { e, s };
   }
 
-  return { ctx, player, exec, pressedKeys, dropKills, bladeProps, shownProps, killDamages, snapDrawn, spawnSoldier };
+  return { ctx, player, exec, pressedKeys, dropKills, shownProps, killDamages, spawnSoldier };
 }
 
-describe('aerial assassination scenes — contract & arm-check', () => {
-  it('registers 6 brisk aerial scenes (3 bare-handed + 3 Katana/Claymore) passing checkScene', () => {
-    const sounds = { has: isSound } as unknown as ReadonlySet<string>;
-    expect(AIR_IDS).toHaveLength(6);
-    for (const id of AIR_IDS) {
-      const sc = sceneById(id);
-      expect(sc.air).toBe(true);
-      expect(sc.bodies).toEqual(['air']);
-      expect(sc.framing.air).toBeDefined();
-      expect(sc.length).toBeLessThanOrEqual(0.70);
-      expect(sc.killAt).toBeLessThanOrEqual(0.25);
-      expect(checkScene(sc, sounds), `${id} contract errors`).toEqual([]);
-    }
-    for (const id of BARE_AIR_IDS) {
-      const sc = sceneById(id);
-      expect(sc.weapons).toBeUndefined();
-    }
-    for (const id of SWORD_AIR_IDS) {
-      const sc = sceneById(id);
-      expect(sc.weapons).toEqual(['sword', 'greatsword']);
-    }
+const scene = sceneById('airTakedown');
+
+describe('aerial tackle', () => {
+  it('offers one scene with one fatal beat at ground contact', () => {
+    expect(SCENES.filter(s => s.air)).toEqual([scene]);
+    expect(scene.bodies).toEqual(['air']);
+    expect(scene.weapons).toBeUndefined();
+    expect(scene.killAt).toBe(IMPACT);
+    expect(checkScene(scene, { has: isSound } as unknown as ReadonlySet<string>)).toEqual([]);
   });
 
-  it('all 6 aerial scenes pass real armCheck with 0 warnings and no sleeve on screen (Katana & Claymore)', () => {
-    for (const id of AIR_IDS) {
-      const sc = sceneById(id);
-      const katanaReport = armCheck(sc, 'air', { bladeProp: 'katana' });
-      expect.soft(katanaReport.over, `${id} (katana) over limits`).toEqual([]);
-      expect(katanaReport.rows.some(r => r.sleeve), `${id} (katana) sleeve`).toBe(false);
+  for (const type of ['trooper', 'brute', 'warden'] as const) {
+    it.each([0, 1.5, -1.5, Math.PI])(`${type}, yaw %f keeps the arms in reach through the pin`, airYaw => {
+      const report = armCheck(scene, 'air', { type, airYaw });
+      expect(report.over).toEqual([]);
+      expect(report.notes).toEqual([]);
+      expect(report.rows.some(r => r.sleeve)).toBe(false);
+    });
 
-      if (SWORD_AIR_IDS.includes(id)) {
-        const claymoreReport = armCheck(sc, 'air', { bladeProp: 'claymore' });
-        expect.soft(claymoreReport.over, `${id} (claymore) over limits`).toEqual([]);
-        expect(claymoreReport.rows.some(r => r.sleeve), `${id} (claymore) sleeve`).toBe(false);
+    it.each([0, Math.PI])(`${type}, yaw %f falls continuously from the catch to a horizontal landing`, yaw => {
+      const char = makeCharacter(type);
+      char.root.rotation.y = yaw;
+      const fall = new AirFall(char, 0, yaw);
+      const chest = char.bones[B.chest]!;
+      const head = char.bones[B.head]!;
+      const at = new THREE.Vector3();
+      let y = Infinity;
+      for (let i = 0; i <= 30; i++) {
+        fall.pose(CATCH + (IMPACT - CATCH) * i / 30);
+        const next = chest.getWorldPosition(at).y;
+        expect(next).toBeLessThan(y);
+        if (!i) expect(next).toBeGreaterThan(1);
+        y = next;
       }
-    }
-  });
+      expect(y).toBeCloseTo(char.rig.bones[B.chest]!.hit!.radius + 0.018);
+      expect(head.getWorldPosition(at).z).toBeLessThan(-0.42);
+      expect(head.getWorldPosition(at).y).toBeLessThan(0.35);
+      // Face up when coming head on, face down when caught from behind.
+      expect(chest.getWorldDirection(at).y * Math.cos(yaw)).toBeGreaterThan(0.99);
+    });
+  }
 });
 
-describe('Executions.beginAirAssassinate runtime wiring', () => {
+function step(h: ReturnType<typeof makeHarness>, dt: number) {
+  h.ctx.time.playerDt = dt;
+  h.ctx.time.playerElapsed += dt;
+  h.exec.update();
+}
+
+describe('Executions.beginAirAssassinate', () => {
   it.each([
-    ...BARE_AIR_IDS.map(id => ({ id, weapon: 'smg' })),
-    ...SWORD_AIR_IDS.flatMap(id => ['sword', 'greatsword'].map(weapon => ({ id, weapon }))),
-  ])('$id with $weapon strikes directly above the soldier, then completes the descent', ({ id, weapon }) => {
+    { weapon: 'smg', yaw: 0, fps: 60 },
+    { weapon: 'sword', yaw: Math.PI, fps: 30 },
+    { weapon: 'greatsword', yaw: 1.2, fps: 144 },
+  ])('$weapon at $fps fps lands on the soldier, kills once and releases', ({ weapon, yaw, fps }) => {
     const h = makeHarness(weapon);
-    const { e } = h.spawnSoldier('trooper', { yaw: 1.2 });
+    const { e } = h.spawnSoldier('trooper', { yaw });
     const onKill = vi.fn();
-    h.exec.force = id;
-    h.player.yaw = -0.45;
     const kind = weapon === 'smg' ? 'slam' : 'blade';
-    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind, weapon, fall: 5, onKill })).toBe(true);
-    expect(h.exec.metrics.id).toBe(id);
-    if (kind === 'blade') expect(h.shownProps.has(weapon === 'sword' ? 'katana' : 'claymore')).toBe(true);
-    h.ctx.time.playerDt = 1 / 60;
-    for (let i = 0; i < 45; i++) {
+    h.player.yaw = -0.45;
+    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind, fall: 5, onKill })).toBe(true);
+    expect(h.exec.metrics.id).toBe('airTakedown');
+    expect(h.shownProps).toEqual(new Set(['knife']));
+    for (let i = 1; i <= Math.ceil(scene.length * fps) + 1; i++) {
       const alive = e.alive;
-      h.ctx.time.playerElapsed += h.ctx.time.playerDt;
-      h.exec.update();
+      step(h, 1 / fps);
+      if (i / fps < IMPACT) {
+        expect(e.alive).toBe(true);
+        expect(h.dropKills).toHaveLength(0);
+      }
       if (alive && !e.alive) {
-        expect(h.player.position.x).toBeCloseTo(e.position.x);
-        expect(h.player.position.z).toBeCloseTo(e.position.z);
-        expect(h.player.position.y - e.position.y).toBeGreaterThan(0.4);
+        expect(i).toBe(Math.ceil(IMPACT * fps));
+        expect(h.player.position.distanceTo(e.position)).toBeLessThan(0.01);
         expect(h.player.pitch).toBeLessThan(-1);
-        expect(e.yaw).toBeCloseTo(1.2);
+        expect(e.yaw).toBeCloseTo(yaw);
+        const chest = e.char.bones[B.chest]!.getWorldPosition(new THREE.Vector3());
+        expect(chest.y).toBeLessThan(0.23);
       }
     }
+    expect(h.killDamages).toHaveLength(1);
+    const hit = h.killDamages[0]!;
+    expect(hit).toMatchObject({ type: 'slash', region: 'chest', source: 'execute_airTakedown' });
+    expect(hit.gib || hit.headBurst || hit.vaporize || hit.slicePlaneNormal).toBeFalsy();
     expect(onKill).toHaveBeenCalledTimes(1);
-    expect(h.dropKills).toHaveLength(1);
+    expect(h.dropKills).toEqual([{ kind, targetUid: e.uid, fall: 5 }]);
     expect(h.player.parked).toBe(false);
     expect(h.player.position.y).toBeCloseTo(e.position.y);
     expect(h.player.yaw).toBeCloseTo(-0.45);
     expect(h.shownProps.size).toBe(0);
   });
 
+  it('allows dash to interrupt recovery once the body hits the floor', () => {
+    const h = makeHarness();
+    const { e } = h.spawnSoldier();
+    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind: 'slam', fall: 5, onKill: vi.fn() })).toBe(true);
+    h.pressedKeys.add('dash');
+    for (let i = 0; i < 24; i++) step(h, 1 / 60);
+    expect(h.exec.active).toBe(true);
+    expect(e.alive).toBe(true);
+    step(h, 1 / 60);
+    expect(h.exec.active).toBe(false);
+    expect(h.player.parked).toBe(false);
+    expect(h.shownProps.size).toBe(0);
+    expect(h.dropKills).toHaveLength(1);
+  });
+
   it('leaves the player in control if the path above the target crosses cover', () => {
     const h = makeHarness();
     const { e } = h.spawnSoldier();
-    vi.spyOn(h.ctx.physics, 'sweepCapsule').mockReturnValue({ fraction: 0.5 } as never);
-    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind: 'slam', weapon: 'smg', fall: 4, onKill: vi.fn() })).toBe(false);
+    // A lip under the first half of the glide blocks the diagonal descent.
+    vi.spyOn(h.ctx.physics, 'sweepCapsule').mockImplementation((_from, _radius, _half, delta) =>
+      delta.y < 0 && delta.z < 0 ? { fraction: 0.5 } as never : null);
+    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind: 'slam', fall: 4, onKill: vi.fn() })).toBe(false);
     expect(h.player.parked).toBe(false);
     expect(h.dropKills).toHaveLength(0);
-  });
-
-  it('picks bare-handed scenes for non-sword weapons, fires onKill + player:dropkill, and supports dash-cancel after kill', () => {
-    const h = makeHarness('smg');
-    const { e } = h.spawnSoldier('trooper');
-
-    const onKill = vi.fn();
-    const started = h.exec.beginAirAssassinate({
-      enemy: e as never,
-      kind: 'slam',
-      weapon: 'smg',
-      fall: 5.2,
-      onKill,
-    });
-
-    expect(started).toBe(true);
-    expect(h.exec.active).toBe(true);
-    expect(h.player.parked).toBe(true);
-    expect(BARE_AIR_IDS).toContain(h.exec.metrics.id);
-
-    // Advance past killAt (0.25 s > 0.21 s max killAt)
-    for (let i = 0; i < 16; i++) {
-      h.ctx.time.playerDt = 1 / 60;
-      h.ctx.time.playerElapsed += 1 / 60;
-      h.exec.update();
-    }
-    expect(e.alive).toBe(false);
-    expect(onKill).toHaveBeenCalledTimes(1);
-    expect(h.dropKills).toHaveLength(1);
-    expect(h.dropKills[0]).toMatchObject({ kind: 'slam', fall: 5.2, targetUid: e.uid });
-    expect(h.exec.active).toBe(true);
-
-    // Dash cancels recovery on the first input after contact.
-    h.pressedKeys.add('dash');
-    h.exec.update();
-    expect(h.exec.active).toBe(false);
-    expect(h.player.parked).toBe(false);
-  });
-
-  it('picks sword scenes for Katana (snap-drawing if sheathed) and Claymore (with claymore prop + instant bisect on cleave)', () => {
-    // Katana while sheathed
-    const hk = makeHarness('sword');
-    const tk = hk.spawnSoldier('trooper');
-    const okK = hk.exec.beginAirAssassinate({
-      enemy: tk.e as never,
-      kind: 'blade',
-      weapon: 'sword',
-      fall: 4,
-      onKill: vi.fn(),
-    });
-    expect(okK).toBe(true);
-    expect(SWORD_AIR_IDS).toContain(hk.exec.metrics.id);
-    expect(hk.bladeProps.at(-1)).toBe('katana');
-    expect(hk.snapDrawn).toHaveBeenCalledTimes(1);
-
-    // Claymore forced to airBladeCleave -> claymore prop + instant slice
-    const hc = makeHarness('greatsword');
-    hc.exec.force = 'airBladeCleave';
-    const tc = hc.spawnSoldier('trooper');
-    const okC = hc.exec.beginAirAssassinate({
-      enemy: tc.e as never,
-      kind: 'blade',
-      weapon: 'greatsword',
-      fall: 6,
-      onKill: vi.fn(),
-    });
-    expect(okC).toBe(true);
-    expect(hc.exec.metrics.id).toBe('airBladeCleave');
-    expect(hc.bladeProps.at(-1)).toBe('claymore');
-
-    for (let i = 0; i < 16; i++) {
-      hc.ctx.time.playerDt = 1 / 60;
-      hc.ctx.time.playerElapsed += 1 / 60;
-      hc.exec.update();
-    }
-    expect(tc.e.alive).toBe(false);
-    expect(hc.killDamages[0]?.sliceOpts?.instant).toBe(true);
   });
 
   it('leaves bosses, machines, pinned soldiers and multiplayer to the instant fallback', () => {
     const h = makeHarness('sword');
 
     const boss = h.spawnSoldier('trooper', { isBoss: true });
-    expect(h.exec.beginAirAssassinate({ enemy: boss.e as never, kind: 'blade', weapon: 'sword', fall: 4, onKill: vi.fn() })).toBe(false);
+    expect(h.exec.beginAirAssassinate({ enemy: boss.e as never, kind: 'blade', fall: 4, onKill: vi.fn() })).toBe(false);
 
     const mech = h.spawnSoldier('trooper', { machine: true });
-    expect(h.exec.beginAirAssassinate({ enemy: mech.e as never, kind: 'blade', weapon: 'sword', fall: 4, onKill: vi.fn() })).toBe(false);
+    expect(h.exec.beginAirAssassinate({ enemy: mech.e as never, kind: 'blade', fall: 4, onKill: vi.fn() })).toBe(false);
 
     const pinned = h.spawnSoldier('trooper', { pinned: true });
-    expect(h.exec.beginAirAssassinate({ enemy: pinned.e as never, kind: 'blade', weapon: 'sword', fall: 4, onKill: vi.fn() })).toBe(false);
+    expect(h.exec.beginAirAssassinate({ enemy: pinned.e as never, kind: 'blade', fall: 4, onKill: vi.fn() })).toBe(false);
 
     const normal = h.spawnSoldier('trooper');
     const network = h.ctx as unknown as { coop?: unknown; pvp?: unknown };
     network.pvp = { active: true };
-    expect(h.exec.beginAirAssassinate({ enemy: normal.e as never, kind: 'blade', weapon: 'sword', fall: 4, onKill: vi.fn() })).toBe(false);
+    expect(h.exec.beginAirAssassinate({ enemy: normal.e as never, kind: 'blade', fall: 4, onKill: vi.fn() })).toBe(false);
     network.pvp = undefined;
     network.coop = { world: {} };
-    expect(h.exec.beginAirAssassinate({ enemy: normal.e as never, kind: 'blade', weapon: 'sword', fall: 4, onKill: vi.fn() })).toBe(false);
+    expect(h.exec.beginAirAssassinate({ enemy: normal.e as never, kind: 'blade', fall: 4, onKill: vi.fn() })).toBe(false);
   });
 });
