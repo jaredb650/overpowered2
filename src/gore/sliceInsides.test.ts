@@ -28,6 +28,8 @@ import { cutMesh } from './cut';
 import { breakShell, cranialCut } from './cranial';
 import { buildCavityOptions, classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
 import { TestDummy } from './testDummy';
+import { Props } from '../enemies/commander/props';
+import { BREAKAWAY_VISOR, registerImpactPlate } from './surface';
 
 let physics: Physics;
 let ctx: Ctx;
@@ -127,6 +129,7 @@ beforeAll(async () => {
     render: {
       scene,
       camera,
+      materials: { patch: <T extends THREE.Material>(m: T): T => m },
       lights: { flash() {} },
       decals: { add() {}, splat() {}, clear() {} },
     } as unknown as Ctx['render'],
@@ -140,6 +143,61 @@ beforeAll(async () => {
 });
 
 describe('headgear on fitted characters', () => {
+  it('knocks the Commander visor off once on a stopped round and keeps the underlying plate', () => {
+    const c = spawnTrooper(), props = new Props(ctx);
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.02));
+    helmet.position.set(0, 0.06, 0.1);
+    helmet.scale.setScalar(1.1);
+    c.attachProp(B.head, helmet);
+    registerImpactPlate(helmet, 1);
+    props.fit(c, 'visor');
+    props.fit(c, 'whip');
+    c.root.updateMatrixWorld(true);
+    const head = c.bones[B.head]!;
+    const origin = new THREE.Vector3(0, 0.056, 1).applyMatrix4(head.matrixWorld);
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld);
+    const hit = gore.raycastCharacter(c, origin, dir, 2, true)!;
+    expect(hit.surface?.part).toBe(1);
+    expect(hit.surface!.point.clone().applyMatrix4(helmet.matrixWorld).distanceTo(hit.point)).toBeLessThan(1e-6);
+    expect(head.worldToLocal(hit.point.clone()).z).toBeCloseTo(0.125);
+    const damage = makeDamage(hit.point, dir, { type: 'bullet', bone: B.head, region: 'head', surface: hit.surface });
+    const before = gore.breaks.made.knocked;
+    gore.strikeVisor(c, damage);
+    gore.strikeVisor(c, damage);
+    expect(gore.breaks.made.knocked).toBe(before + 1);
+    expect(props.mask(c)).toBe(1); // Only the whip remains.
+    expect(helmet.visible).toBe(true);
+    expect(helmet.parent).toBe(head);
+    expect(c.snapshot().wounds.count).toBe(0);
+    c.setLod(3);
+    c.setLod(0);
+    expect(head.getObjectByName(BREAKAWAY_VISOR)).toBeUndefined();
+    props.strip(c);
+    c.root.removeFromParent();
+  });
+
+  it('keeps a restored corpse visor independent from a reissued body and sheds it on a flesh hit', () => {
+    const c = spawnTrooper(), restored = spawnTrooper(), props = new Props(ctx);
+    props.fit(c, 'visor');
+    const snap = c.snapshot();
+    c.reset();
+    restored.restore(snap);
+    props.strip(c);
+    props.fit(c, 'visor');
+    const original = restored.bones[B.head]!.getObjectByName(BREAKAWAY_VISOR)!;
+    expect(original.visible).toBe(true);
+    const point = new THREE.Vector3(0, 0.06, 0.1).applyMatrix4(restored.bones[B.head]!.matrixWorld);
+    gore.wound(restored, makeDamage(point, new THREE.Vector3(0, 0, -1), {
+      type: 'bullet', source: 'smg', amount: 14, region: 'head', bone: B.head,
+    }), 0.2);
+    expect(original.visible).toBe(false);
+    expect(c.bones[B.head]!.getObjectByName(BREAKAWAY_VISOR)!.visible).toBe(true);
+    props.strip(c);
+    gore.faces.forget(restored);
+    restored.root.removeFromParent();
+    c.root.removeFromParent();
+  });
+
   it('uses the model lens even when a crest offsets the eye fit, without wounding through a plate', () => {
     const c = spawnTrooper();
     const local = c.visorCentre!.clone();

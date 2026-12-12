@@ -29,6 +29,7 @@ import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
 import { LimpArm, type ArmSide } from './limpArm';
 import { epochOf } from './sliced';
+import { BREAKAWAY_VISOR } from './surface';
 
 /** Minimal view of a live Rag on Gore's owned map so a threaded forearm can attach its world collider to the head body. */
 interface RagHandle {
@@ -341,6 +342,16 @@ export class BreakGore {
     this.knockOff(char, dir, also);
   }
 
+  /** A hit can dislodge the face guard while the helmet underneath still works. */
+  knockVisor(char: CharacterInstance, dir: THREE.Vector3): void {
+    const visor = char.bones[B.head]?.children.find(o => o.name === BREAKAWAY_VISOR && o.visible);
+    if (!visor) return;
+    visor.visible = false;
+    _gear.push(visor);
+    this.throwGear(dir);
+    visor.removeFromParent();
+  }
+
   /** Everything he wears on his head comes off and is thrown along `dir`: a copy flies, his own is hidden until he is reset. */
   private knockOff(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): void {
     const head = char.bones[B.head]!;
@@ -355,6 +366,10 @@ export class BreakGore {
         _gear.push(o);
       }
     }
+    this.throwGear(dir);
+  }
+
+  private throwGear(dir: THREE.Vector3): void {
     const now = this.ctx.time.elapsed;
     let thrown = 0;
     for (const o of _gear) {

@@ -833,8 +833,14 @@ const PACKS = /^elite(Tanks|RocketPack)$/;
  */
 const CROWN: Readonly<Record<string, number>> = { eliteHelmetTrooper: 0.285, eliteHelmetSmg: 0.276 };
 
+/** The Commander's rectangular face guard clips onto the helmet or can be worn alone. */
+export const BREAKAWAY_VISOR = 'commanderVisor';
+
 export function kitIndex(mesh: THREE.Object3D, boneName: string): number | undefined {
-  return armour.get(mesh) ?? (boneName === 'head' && /helmet/i.test(mesh.name) ? -2 : boneName === 'chest' && PACKS.test(mesh.name) ? -2 : undefined);
+  const plate = armour.get(mesh);
+  if (plate !== undefined) return plate;
+  if (boneName === 'head' && (mesh.name === BREAKAWAY_VISOR || /helmet/i.test(mesh.name))) return -2;
+  return boneName === 'chest' && PACKS.test(mesh.name) ? -2 : undefined;
 }
 
 const raycaster = new THREE.Raycaster();
@@ -845,7 +851,7 @@ const over = new THREE.Vector3();
 /** Plates and helmets are rigid meshes, so their own coordinates are enough to carry a mark. */
 export function rayKit(
   bones: readonly THREE.Bone[], rig: RigDef, skip: Uint8Array | null,
-  origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: CapsuleHit,
+  origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: CapsuleHit, skinBone = -1,
 ): boolean {
   raycaster.set(origin, dir);
   let best = maxDist;
@@ -863,18 +869,26 @@ export function rayKit(
       contacts.length = 0;
       raycaster.far = best;
       mesh.raycast(raycaster, contacts);
+      if (contacts.length === 0) continue;
+      // A guard clips to a helmet and shares its plate. Worn alone, it leaves a genuine
+      // face hit on the skin and only catches the ray itself where it projects past the head.
+      const guard = mesh.name === BREAKAWAY_VISOR;
+      const plate = guard && bone.children.find(o => o.visible && armour.has(o));
+      if (guard && !plate && skinBone === i) continue;
       const crown = CROWN[mesh.name];
       for (const contact of contacts) {
         if (contact.distance >= best || !contact.face) continue;
         if (crown !== undefined && over.copy(contact.point).applyMatrix4(local.copy(mesh.matrixWorld).invert()).y > crown) continue;
         best = contact.distance;
         const impact = nextSurface();
-        impact.point.copy(contact.point).applyMatrix4(local.copy(mesh.matrixWorld).invert());
-        impact.normal.copy(contact.face.normal);
-        impact.part = part;
+        // Express the actual contact in the owning plate's space for wear, decals and co-op.
+        impact.point.copy(contact.point).applyMatrix4(local.copy(plate ? plate.matrixWorld : mesh.matrixWorld).invert());
+        out.normal.copy(contact.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(mesh.matrixWorld));
+        if (plate) impact.normal.copy(out.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(local));
+        else impact.normal.copy(contact.face.normal);
+        impact.part = plate ? armour.get(plate)! : part;
         impact.mask = 0;
         out.point.copy(contact.point);
-        out.normal.copy(contact.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(mesh.matrixWorld));
         out.surface = impact;
         out.bone = i;
         out.region = def.region;

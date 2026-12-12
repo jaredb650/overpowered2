@@ -996,7 +996,7 @@ export class Gore implements GoreSystem {
     if (precise && DevFlags.preciseHits && char.mesh?.isSkinnedMesh) {
       const hit = nextCapsuleHit();
       const skin = raySkin(char.mesh, char.rig, skip, origin, dir, maxDist, hit);
-      const kit = rayKit(char.bones, char.rig, skip, origin, dir, skin ? hit.distance : maxDist, hit);
+      const kit = rayKit(char.bones, char.rig, skip, origin, dir, skin ? hit.distance : maxDist, hit, skin ? hit.bone : -1);
       return skin || kit ? hit : null;
     }
     if (!rayBones(info, char.bones, skip, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist)) return null;
@@ -1070,7 +1070,7 @@ export class Gore implements GoreSystem {
       if (precise && DevFlags.preciseHits && mesh?.isSkinnedMesh) {
         const hit = nextCapsuleHit();
         const skin = raySkin(mesh, l.info.rig, l.skip, origin, dir, best, hit);
-        const kit = rayKit(l.piece.bones, l.info.rig, l.skip, origin, dir, skin ? hit.distance : best, hit);
+        const kit = rayKit(l.piece.bones, l.info.rig, l.skip, origin, dir, skin ? hit.distance : best, hit, skin ? hit.bone : -1);
         if (!skin && !kit) continue;
         best = hit.distance;
         bestHandle = l;
@@ -2919,6 +2919,7 @@ export class Gore implements GoreSystem {
   openTold(claim: number): void {
     const h = this.held.take(claim, this.ctx.time.elapsed);
     if (!h) return;
+    if (h.bone === HumanoidBone.head) this.dislodgeVisor(h.char, h.d);
     if (h.face && canStump(h.char) && !this.headReplaced(h.char)) {
       const corpse = this.owned.has(h.char);
       if (this.faces.hit(h.char, h.d, h.d.point, h.face, corpse)) this.shedShotGear(h.char, h.d.dir, corpse);
@@ -3262,6 +3263,7 @@ export class Gore implements GoreSystem {
   }
 
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
+    if (damage.bone === HumanoidBone.head && !(opts?.holdOpen && damage.claim)) this.dislodgeVisor(char, damage);
     if (damage.surface && damage.surface.part !== -1) {
       // A stopped round never reaches wound(). A penetrating helmet hit still carries
       // the plate's local coordinates. Find the skin under it without changing the hit event.
@@ -3812,7 +3814,12 @@ export class Gore implements GoreSystem {
     if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
   }
 
+  private dislodgeVisor(char: CharacterInstance, damage: DamageInfo): void {
+    if (damage.type === 'bullet' || damage.type === 'pellet') this.breaks.knockVisor(char, damage.dir);
+  }
+
   strikeVisor(char: CharacterInstance, damage: DamageInfo): void {
+    this.dislodgeVisor(char, damage);
     if (canStump(char)) this.faces.strikeVisor(char, damage);
   }
 
@@ -5828,6 +5835,7 @@ export class Gore implements GoreSystem {
       if (target.sinking >= 0 || target.skip[hit.bone] !== 0) return;
       if (target instanceof DeadBody ? target.vapor >= 0 || this.owned.get(target.char) !== target : !this.limbs.includes(target)) return;
       const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
+      if (target instanceof DeadBody && hit.bone === HumanoidBone.head) this.dislodgeVisor(target.char, damage);
       let plate: CorpsePlate | undefined;
       let localPt: THREE.Vector3 | undefined;
       let localN: THREE.Vector3 | undefined;

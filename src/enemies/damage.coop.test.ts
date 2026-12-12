@@ -11,6 +11,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, GameEvents } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import { SeizeState } from '../gore/seize';
+import { BREAKAWAY_VISOR } from '../gore/surface';
 import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
 import { newFacts, poolStrengths, type HitFacts } from './damage';
@@ -474,6 +475,21 @@ describe('a guest is shown a hit the host decided', () => {
 });
 
 describe('the deciding machine says what it found', () => {
+  it('breaks an exposed visor bracket without scoring a hit on the wearer', () => {
+    const { manager, spawn, gore } = world();
+    const e = spawn('trooper');
+    const visor = new THREE.Mesh();
+    visor.name = BREAKAWAY_VISOR;
+    e.char.attachProp(B.head, visor, true);
+    const hp = e.health;
+    const surface = { point: new THREE.Vector3(0.13, 0, 0), normal: new THREE.Vector3(0, 0, 1), part: -2, mask: 0 };
+    const res = manager.applyDamage(e, round('smg', 'head', { surface }));
+    expect(res).toMatchObject({ blocked: true, killed: false, headshot: false, dealt: 0, armour: 'broken' });
+    expect(manager.model.found).toMatchObject({ stop: 'plate', plate: -1, broke: true });
+    expect(e.health).toBe(hp);
+    expect(gore.wound).not.toHaveBeenCalled();
+  });
+
   it('records the amount, what stopped the round and what the body did, for the other screens', () => {
     const { manager, spawn } = world();
     const e = spawn('brute');

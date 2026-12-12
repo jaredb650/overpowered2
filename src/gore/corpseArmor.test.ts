@@ -4,6 +4,7 @@ import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import type { CorpsePlate, Ctx, DamageInfo } from '../core/contracts';
 import { bucklePlate, deformPlateLocal, plateContact, PlateDebris, plateGeometry, plateMaterial, type Plate, type PlatePaint, type PlateSpec } from '../enemies/armor';
 import { armourHit, classOf, plateShatterChance } from '../enemies/damage';
+import { Props } from '../enemies/commander/props';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, type Gore } from './index';
@@ -138,6 +139,26 @@ describe('dead body armor plates stay damageable, deformable, and shootable/slas
     mesh.getWorldPosition(platePos);
     return { char, plate, platePos };
   }
+
+  it('lets a pellet take the rectangular visor off a fallen soldier without touching his carrier', () => {
+    const { char, plate } = spawnArmoredCorpse();
+    const props = new Props(ctx);
+    props.fit(char, 'visor');
+    const head = char.bones[B.head]!;
+    head.updateWorldMatrix(true, true);
+    // Outside the face, through the visor's side bracket.
+    const origin = v(0.13, 0.06, 0.6).applyMatrix4(head.matrixWorld);
+    const dir = v(0, 0, -1).transformDirection(head.matrixWorld);
+    const hit = gore.raycastCorpses(origin, dir, 1, true)!;
+    expect(hit.bone).toBe(B.head);
+    expect(hit.surface?.part).toBe(-2);
+    const before = gore.breaks.made.knocked;
+    gore.damageCorpse(hit, { amount: 10, type: 'pellet', point: hit.point.clone(), dir, force: 5, source: 'shotgun' });
+    expect(gore.breaks.made.knocked).toBe(before + 1);
+    expect(props.mask(char)).toBe(0);
+    expect(plate.hp).toBe(45);
+    expect(gore.raycastCorpses(origin, dir, 1, true)?.surface?.part).not.toBe(-2);
+  });
 
   it('deforms and buckles a dead body chest plate on light hits, then shoots it off and exposes flesh underneath', () => {
     const { plate, platePos } = spawnArmoredCorpse(40);

@@ -32,7 +32,7 @@ import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRou
 import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
 import { isClaymoreSource, isBladeExecution, isKatanaSource, severSound } from '../audio/severSound';
-import { markKitImpact, markPlateMesh } from '../gore/surface';
+import { BREAKAWAY_VISOR, kitMesh, markKitImpact, markPlateMesh } from '../gore/surface';
 import { roundTrauma } from '../gore/headTrauma';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -1020,6 +1020,18 @@ export class DamageModel {
     let region: GoreRegion = d.region ?? 'chest';
     if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
     if (e.def.wholeLimbs) region = WHOLE_LIMB[region] ?? region;
+
+    // rayKit keeps the underlying skin or plate for a real head hit. An isolated
+    // visor bracket can fly off without turning a miss into a headshot.
+    if (region === 'head' && (d.type === 'bullet' || d.type === 'pellet') && (told
+      ? told.stop === 'plate' && told.plate < 0
+      : d.surface?.part === -2 && kitMesh(e.char.bones[B.head], 'head', -2)?.name === BREAKAWAY_VISOR)) {
+      if (facts || told) this.w.ctx.gore.strikeVisor?.(e.char, d);
+      found.stop = 'plate';
+      found.broke = true;
+      found.armour = res.armour = 'broken';
+      return this.blocked(e, d, res);
+    }
 
     // A tank going up is the host's blast: a guest hears of it as the kill and the explosion.
     if (facts && e.def.tank && !e.tankBlown && this.tankStruck(e, d, region)) {

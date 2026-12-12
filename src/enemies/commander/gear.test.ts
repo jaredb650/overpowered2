@@ -19,6 +19,7 @@ import { defaultDoctrine } from '../outpost/doctrine';
 import { Soldier } from '../outpost/soldier';
 import { Commander } from './index';
 import { GEAR_HEAVY, PROP_KINDS } from './props';
+import { BREAKAWAY_VISOR } from '../../gore/surface';
 
 const bit = (kind: (typeof PROP_KINDS)[number]): number => 1 << PROP_KINDS.indexOf(kind);
 
@@ -51,7 +52,10 @@ function man(rank: Soldier['rank'] = 'regular'): Soldier {
   const e = new Enemy();
   e.alive = true;
   const bones = Array.from({ length: 40 }, () => new THREE.Bone());
-  e.char = { bones, root: new THREE.Group() } as unknown as Enemy['char'];
+  e.char = {
+    bones, root: new THREE.Group(),
+    attachProp: (bone: number, prop: THREE.Object3D) => bones[bone]!.add(prop),
+  } as unknown as Enemy['char'];
   const helmet = { spec: { regions: ['head'] }, hp: 30, mesh: new THREE.Mesh(), worn: true };
   (e as unknown as { plates: unknown[] }).plates = [helmet];
   e.armor = 30;
@@ -143,5 +147,14 @@ describe('a co-op guest dresses its copy by the host\'s word', () => {
     expect(guest.gearOf(here)).toBe(bit('visor') | GEAR_HEAVY);
     const worn = here.e.char.bones.reduce((n, b) => n + b.children.length, 0);
     expect(worn).toBe(1);
+    // A shot takes just the visor. The next identity update must not put it back or thicken the helmet again.
+    const visor = there.e.char.bones.flatMap(b => b.children).find(o => o.name === BREAKAWAY_VISOR)!;
+    visor.visible = false;
+    host.props.remove(there.e.char, 'whip');
+    expect(host.gearOf(there)).toBe(GEAR_HEAVY);
+    guest.wear(here, host.gearOf(there));
+    expect(guest.gearOf(here)).toBe(GEAR_HEAVY);
+    expect(helmetOf(here).hp).toBe(90);
+    expect(here.e.char.bones.some(b => b.getObjectByName(BREAKAWAY_VISOR))).toBe(false);
   });
 });

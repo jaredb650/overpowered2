@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../../characters/rig';
 import type { CharacterInstance, Ctx } from '../../core/contracts';
+import { BREAKAWAY_VISOR } from '../../gore/surface';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 
 export type PropKind = 'whip' | 'mast' | 'designator' | 'visor' | 'foil' | 'grenade' | 'vest' | 'detonator' | 'cap';
@@ -75,15 +76,28 @@ const FITS: Record<PropKind, Fit> = {
 
 export class Props {
   private readonly materials: ModelMaterials;
-  private readonly spare = new Map<PropKind, THREE.Group[]>();
-  private readonly worn = new WeakMap<CharacterInstance, { kind: PropKind; model: THREE.Group }[]>();
+  private readonly spare = new Map<PropKind, THREE.Object3D[]>();
+  private readonly worn = new WeakMap<CharacterInstance, { kind: PropKind; model: THREE.Object3D }[]>();
+  private visorGeometry?: THREE.BufferGeometry;
 
   constructor(ctx: Ctx) {
     this.materials = new ModelMaterials(ctx);
   }
 
-  private build(kind: PropKind): THREE.Group {
+  private build(kind: PropKind): THREE.Object3D {
     const fit = FITS[kind];
+    if (kind === 'visor') {
+      // A rigid surface on the head, with its own lifetime through dismemberment and corpse snapshots.
+      if (!this.visorGeometry) {
+        const b = new ModelBuilder();
+        fit.build(b);
+        this.visorGeometry = b.solidGeometry()!;
+      }
+      const mesh = new THREE.Mesh(this.visorGeometry, this.materials.nearby);
+      mesh.name = BREAKAWAY_VISOR;
+      mesh.position.set(...fit.at);
+      return mesh;
+    }
     const b = new ModelBuilder();
     fit.build(b);
     const model = this.materials.group(b, this.materials.nearby);
@@ -98,8 +112,11 @@ export class Props {
     const model = list?.pop() ?? this.build(kind);
     const bone = char.bones[FITS[kind].bone];
     if (!bone) return;
-    bone.add(model);
-    model.visible = true;
+    if (kind === 'visor') char.attachProp(B.head, model, true);
+    else {
+      bone.add(model);
+      model.visible = true;
+    }
     let worn = this.worn.get(char);
     if (!worn) this.worn.set(char, (worn = []));
     worn.push({ kind, model });
@@ -111,7 +128,7 @@ export class Props {
     if (!worn) return;
     const i = worn.findIndex(w => w.kind === kind);
     if (i < 0) return;
-    this.shelve(worn[i]!.kind, worn[i]!.model);
+    this.shelve(char, worn[i]!.kind, worn[i]!.model);
     worn.splice(i, 1);
   }
 
@@ -119,7 +136,10 @@ export class Props {
   mask(char: CharacterInstance): number {
     const worn = this.worn.get(char);
     let bits = 0;
-    if (worn) for (let i = 0; i < worn.length; i++) bits |= 1 << PROP_KINDS.indexOf(worn[i]!.kind);
+    if (worn) for (const { kind, model } of worn) {
+      if (kind === 'visor' && (!model.visible || model.parent !== char.bones[B.head])) continue;
+      bits |= 1 << PROP_KINDS.indexOf(kind);
+    }
     return bits;
   }
 
@@ -134,11 +154,16 @@ export class Props {
   strip(char: CharacterInstance): void {
     const worn = this.worn.get(char);
     if (!worn) return;
-    for (const w of worn) this.shelve(w.kind, w.model);
+    for (const w of worn) this.shelve(char, w.kind, w.model);
     worn.length = 0;
   }
 
-  private shelve(kind: PropKind, model: THREE.Group): void {
+  private shelve(char: CharacterInstance, kind: PropKind, model: THREE.Object3D): void {
+    // The character owns temporary props until reset. A restored corpse may already own this one.
+    if (kind === 'visor') {
+      if (model.parent === char.bones[B.head]) model.removeFromParent();
+      return;
+    }
     model.removeFromParent();
     let list = this.spare.get(kind);
     if (!list) this.spare.set(kind, (list = []));
