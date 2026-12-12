@@ -11,7 +11,41 @@ function plateClang(s: Synth): void {
   thump(s, 120, 0.09, 0.5, 2);
 }
 
+// Keep the contact layer out of the main impact and gore budgets. A spray can land in one frame.
+const hard = { family: 'decalHard', familyMax: 8, maxVoices: 6, perFrame: 6, priority: 3, near: 5, far: 48, volume: 0.26, pitchJitter: 0.13, send: 0.07 };
+const wet = { ...hard, family: 'decalWet', near: 3, far: 19, volume: 0.17, pitchJitter: 0.18 };
+
 export const impacts = [
+  r('impact_decal_drop', { dur: 0.105, n: 6, mix: 'impact', over: wet }, s => {
+    s.noise('pink', 0.04).bp(s.r(1400, 2600), 1).env(perc(0.013, 1)).out();
+    bubble(s, s.r(460, 860), 0.018, 0.56);
+    wetBurst(s, 3, 0.036, 840, 0.38);
+  }),
+  r('impact_decal_wet', { dur: 0.19, n: 4, mix: 'impact', over: { ...wet, volume: 0.23 } }, s => {
+    slap(s, 0.75, s.r(950, 1550));
+    wetBurst(s, 10, 0.125, 550, 0.54);
+  }),
+  r('impact_decal_pop', { dur: 0.105, n: 5, mix: 'impact', over: hard }, s => {
+    snap(s, 4, 0.044, 1, 2400);
+    s.osc('sine', [[0, 650], [0.026, 155]], 0.045).env(perc(0.022, 0.85)).out();
+    s.noise('pink', 0.08).bp(1200, 0.8).env(perc(0.045, 0.55)).out();
+  }),
+  r('impact_decal_ping', { dur: 0.145, n: 4, mix: 'impact', over: hard }, s => {
+    snap(s, 2, 0.012);
+    modal(s, { f0: s.r(1400, 2050), decay: 0.075, level: 0.65, strike: 1 });
+  }),
+  r('impact_decal_glass', { dur: 0.16, n: 4, mix: 'impact', over: hard }, s => {
+    snap(s, 5, 0.056, 1, 3200);
+    modal(s, { f0: s.r(2850, 3700), modes: MODES.glass, decay: 0.085, level: 0.6 });
+  }),
+  r('impact_decal_scrape', { dur: 0.15, n: 3, mix: 'impact', over: hard }, s => {
+    s.noise('pink', 0.14).bp([[0, 3400], [0.12, 720]], 2).env(perc(0.115, 1)).out();
+    s.grains(0.12, () => 420, 0.0015, t => 1 - t * 8).hp(1600).out(0.5);
+  }),
+  r('impact_decal_char', { dur: 0.22, n: 4, mix: 'impact', over: { ...hard, volume: 0.16, far: 24 } }, s => {
+    s.noise('white', 0.2).hp(3100).env(perc(0.15, 0.4)).out();
+    s.grains(0.18, t => 140 * Math.exp(-t * 10), 0.002).bp(2100, 1).out();
+  }),
   r('impact_concrete', { dur: 0.42, n: 4, mix: 'impact', expect: { ...sharp, centroid: [500, 4500] } }, s => {
     s.noise('white', 0.04).bp(s.r(1700, 2500), 1.1).env(perc(0.012, 1)).drive(2).lp(6500).out();
     s.osc('sine', [[0, 340], [0.04, 130]], 0.08).env(perc(0.05, 0.9)).out();

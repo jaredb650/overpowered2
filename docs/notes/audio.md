@@ -1033,6 +1033,12 @@ Rendered at load. x4 means four rendered variants behind one id.
 ### Impacts and destruction
 
 - **Surfaces:** `impact_concrete`, `impact_metal`, `impact_grate`, `impact_dirt`, `impact_glass`, `impact_flesh`, `impact_armor`, `impact_energy`, `impact_lava`, all x4
+- **Decal contacts.** `render/Decals.ts` calls `render/decalSound.ts` at placement. Drops, mist and wall runs use
+  `impact_decal_drop` (six takes). Pools, sprays, smears and prints use `impact_decal_wet`. Stone holes, exits and cracks
+  use `impact_decal_pop`, metal uses `impact_decal_ping`, glass uses `impact_decal_glass`, cuts and dirt craters use
+  `impact_decal_scrape`, and hot residue uses `impact_decal_char`. Each plays in world space, including marks on moving
+  armor. The wet and hard families each get up to eight voices, with six starts per cue per frame. Pool growth, unchanged
+  crater refreshes, atlas maintenance and the sandbox sheet preview stay silent.
 - **Ricochet:** `ricochet` x4, `bullet_flyby` x3 (near miss, complements `bullet_whizz`)
 - **Explosions:** `explosion_barrel` x2, `explosion_tank`, `explosion_small` x3, `explosion_distant` x2, `explosion_debris` x3
 - **Debris:** `glass_break` x3, `metal_clang` x4 (doors, shutters, snares, rams, a wreck being shot), `machine_clang` x4 (the same plate

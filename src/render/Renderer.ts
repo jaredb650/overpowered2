@@ -7,6 +7,7 @@ import { WorldMaterials } from './materials/MaterialLibrary';
 import type { BakedSet } from './materials/TextureBaker';
 import { DynamicLightPool } from './DynamicLightPool';
 import { Decals } from './Decals';
+import { decalSound } from './decalSound';
 import { CRATER_ATLAS } from './craterAtlas';
 import { Sky, type Atmosphere } from './Sky';
 import { MoonShadows, type ShadowPassKind } from './MoonShadows';
@@ -281,6 +282,7 @@ export class Renderer implements RenderSystem {
 
   init(ctx: Ctx): void {
     this.ctx = ctx;
+    this.decalSystem.onSpawn = decalSound(ctx);
     // Game resets its update list on a new run, and the renderer is not in that list.
     ctx.events.on('run:start', () => this.reset());
   }

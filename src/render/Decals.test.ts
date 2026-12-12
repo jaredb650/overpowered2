@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DecalKind } from '../core/contracts';
+import { decalSound } from './decalSound';
+import { ArmourMark } from './decalSheet';
+import { StainQueue } from '../fx/stains';
+import type { AudioSystem, PlayOptions } from '../core/contracts';
 import { clearDecalAnchor, DECAL_RINGS, Decals, MAX_DECALS, RING_CAPACITY, RING_OF, type DecalRing } from './Decals';
 import type { MaterialPatcher } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
@@ -266,3 +270,62 @@ describe('the decal sheet baked again at another size (a quality change)', () =>
 });
 
 
+
+describe('positional decal sounds', () => {
+  function setup() {
+    const d = new Decals(patcher, atlas);
+    const sounds: [string, number][] = [];
+    const audio = { play(id: string, opts: PlayOptions) {
+      sounds.push([id, opts.position!.x]);
+    } } as AudioSystem;
+    d.onSpawn = decalSound({ audio });
+    return { d, sounds };
+  }
+
+  it('plays on the landing frame, including vertical and glancing drops', () => {
+    const { d, sounds } = setup();
+    const queue = new StainQueue();
+    for (const vx of [0, 2]) {
+      queue.book(1, { time: 0, x: 3 + vx, y: 0, z: 0, vx, vy: -3, vz: 0, nx: 0, ny: 1, nz: 0 }, 0.08);
+    }
+    queue.run(0.9, d);
+    expect(sounds).toEqual([]);
+    queue.run(1, d);
+    queue.run(2, d);
+    expect(sounds.sort()).toEqual([['impact_decal_drop', 3], ['impact_decal_drop', 5]]);
+  });
+
+  it('distinguishes materials and transforms local contacts to the world once', () => {
+    const { d, sounds } = setup();
+    d.add('bullet', at(1), up, 0.2);
+    d.add('bulletGlass', at(2), up, 0.2);
+    const plate = new THREE.Object3D();
+    plate.position.x = 10;
+    plate.updateMatrixWorld();
+    d.addAttachedMetal(plate, at(3), up, 0.2);
+    d.addArmourMark(plate, plate, at(4), up, 0.2, ArmourMark.scrape);
+    plate.position.x++;
+    plate.updateMatrixWorld();
+    uploaded(d);
+    expect(sounds).toEqual([['impact_decal_pop', 1], ['impact_decal_glass', 2],
+      ['impact_decal_ping', 13], ['impact_decal_scrape', 14]]);
+  });
+
+  it('sounds new marks, skipping invalid contacts, pool growth and crater refreshes', () => {
+    const { d, sounds } = setup();
+    d.run(at(0), up, 0.2);
+    d.print(at(0), up, 0.2, up, false, 0);
+    d.stampScorchFloor(0, 0, 0, 0.01);
+    const pool = d.placePool(at(1), up, 0.3);
+    d.updatePool(pool, 0.5, 1);
+    d.crater(at(2), up, 'grenade', 'dirt', 1);
+    d.crater(at(2), up, 'grenade', 'dirt', 1);
+    d.stampScorchFloor(3, 0, 0, 1);
+    d.print(at(4), up, 0.2, at(1), false, 0);
+    d.wipe(at(5), up, 0.2, 0, 0.5);
+    d.big('burst', at(6), up, 1);
+    d.run(at(7), at(1), 0.2);
+    expect(sounds).toEqual([['impact_decal_wet', 1], ['impact_decal_scrape', 2], ['impact_decal_char', 3],
+      ['impact_decal_wet', 4], ['impact_decal_wet', 5], ['impact_decal_wet', 6], ['impact_decal_drop', 7]]);
+  });
+});
