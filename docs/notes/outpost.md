@@ -56,7 +56,7 @@ squad.obey(drill, seconds);             // the Commander. False if the squad can
 | `suppression.ts` | What being shot at, and a flashbang, do to the player |
 | `prisoners.ts` | The signs, giving up, what a kneeling man does, and the E key |
 | `capture.ts` | The E key, the snatch's timing, the line, one capture as a state machine and the bounty paid once. No three.js |
-| `airlift.ts` | Cuffs, the drag out from under a roof, and the drone: model, the pass, the line and hook, the man on it as a ragdoll, the bounty |
+| `airlift.ts` | Cuffs, walking to open sky or the map edge, the drone and its hook, the ragdoll and the bounty |
 | `waves.ts` | The wave loop. `createWaves` hands this to the game on a squads contract |
 | `comms.ts`, `dropped.ts`, `soldier.ts` | Radio lines, guns on the floor, one man's state |
 | `src/characters/animation/postures.ts` | Crouch, cover, lean, hands up, kneel, cower, drag, revive, cuffed, bound |
@@ -336,10 +336,10 @@ dormant there; true brings back hold E = grab, and on the man held, tap E = let 
 ### Captured: the cuffs and the snatch
 
 `airlift.ts`, with `capture.ts` for the key (`gesture`), the timings, the line (`rope`) and the state machine: cuffing (0.7 s, clicks
-at 0.3 and 0.55) then cuffed, hooked, gone. A cuffed man is out of everything else: no refusing, rearming, bolting or release, the ally
+at 0.3 and 0.55) then cuffed, hooked, gone. On foot he goes straight from cuffed to gone at the edge. A cuffed man is out of everything else: no refusing, rearming, bolting or release, the ally
 orders and the kneeling prompt skip him, and `MAX_PRISONERS` never lets him go. He is still shootable, at the kneeling x5.
 
-- **The snatch.** 1.5 s after the cuffs go on (1.2 s after the first click) the hook takes him off the floor, on a fly-by. The drone
+- **The snatch.** With a clear pass, 1.5 s after the cuffs go on (1.2 s after the first click) the hook takes him off the floor, on a fly-by. The drone
   is in the picture from 1.2 s before: it dives in at about 50 degrees at 22 m/s with the hook trailing on a 9 m line (4 m behind,
   8 m under), the hook's path a parabola that bottoms out at his back (`SWOOP` 18 s², nearly 4 g at the bottom), and climbs out
   steeper still (`CLIMB`). It never stops. Gone 4.5 s after the snatch, or past 140 m from the player.
@@ -349,11 +349,11 @@ orders and the kneeling prompt skip him, and `MAX_PRISONERS` never lets him go. 
   (`GoreTuning.maxKnockdowns`) he hangs as he stands under a swinging weight instead.
 - **Clear passes.** Rays along the hook's path and the drone's, and from hook to drone where the line is low, pick a heading with
   nothing in the way: 16 tried, across the player's view first. The drone never flies through anything.
-- **Roofs.** With no clear pass over him, the nearest floor within 14 m that has open sky and a clear pass is found, and on the pass
-  he is dragged out to it along the line at 13 m/s as a ragdoll across the floor: straight if nothing is in the way at his height, or
-  along a route through the door (18 m at most). The snatch waits for the drag, which keeps it within 2 s of the first click. With no
-  such floor at all, the pass goes over him anyway (a shortcut; nothing on the maps does this).
-- **The bounty** is paid as he is yanked off the floor, once (`Capture.secure`): `BOUNTY` in `contracts/defense/data.ts`, 250, 300,
+- **Roofs.** A prisoner under cover walks in cuffs to open sky. `RouteFinder.reachable` searches outward over walkable floors,
+  spreading the ceiling and pass checks over frames. He uses the usual soldier waypoints in the standing `bound` posture.
+  The drone waits for a clear pass at his actual stopping point. With no reachable pickup he walks to the outermost reachable
+  floor at the map edge and leaves without a drone. Both exits count as captures. Only the drone triggers lift chatter.
+- **The bounty** is paid on pickup or arrival at the edge, once (`Capture.secure`): `BOUNTY` in `contracts/defense/data.ts`, 250, 300,
   350, 450 credits by rank (the owner raised them to about 300, 2026-11-17, from 120/180/270/450), into `ctx.contracts.wallet` (Outpost Defense's purse, or the
   supply-pod shop's in Endless Humans and the Crucible), with a `+N BOUNTY SECURED` float (the Hit text setting) and a
   `BOUNTY SECURED +N CREDITS` feed line. With no wallet, the feed line `BOUNTY SECURED` only. In Outpost Defense a player who kills
@@ -373,8 +373,8 @@ orders and the kneeling prompt skip him, and `MAX_PRISONERS` never lets him go. 
 | `planner.ts` `ACTIONS` | What each drill needs, gives and costs |
 | `suppression.ts` | `PER_ROUND`, `FADE`, `JOLT`, `BLUR`, `BLIND_*` |
 | `prisoners.ts` | The signs, `HIT_GRACE`, `HOLD_*`, `RESCUE_RANGE`, `SAFE_*`, `HOSTAGES` |
-| `capture.ts` | `CUFF_HOLD`, `CLICKS`, `CUFFING_SECONDS`, `SNATCH_AT`, `DRAG_SPEED` |
-| `airlift.ts` | `MAX_DRONES`, `SPEED`, `SWOOP`, `CLIMB`, `LEAD`, `AFTER`, `TRAIL`, `DROP`, `PULL`, `LIE`, `DRAG_REACH` |
+| `capture.ts` | `CUFF_HOLD`, `CLICKS`, `CUFFING_SECONDS`, `SNATCH_AT` |
+| `airlift.ts` | `MAX_DRONES`, `SPEED`, `SWOOP`, `CLIMB`, `LEAD`, `AFTER`, `TRAIL`, `DROP`, `PULL`, `LIE`, `SKY_CHECKS`, `PASS_CHECKS` |
 | `doctrine.ts` `ROLES` | Range band, magazine, reload, starting morale, fires on the move, base of fire |
 | `doctrine.ts` | `SQUAD_TEMPLATES`, `MAX_HOSTILE`, `waveStrength`, `fireRules`, `defaultDoctrine` |
 | `morale.ts` | State bars, `DREAD_LIFT`, `FEAR`, `DREAD_SPIKES`, `AIM_BY_STATE`, `PEEK_WAIT_BY_STATE`, `RAPID_*` |

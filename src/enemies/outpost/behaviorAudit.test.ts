@@ -10,7 +10,7 @@ import { SOLDIER_BEHAVIOURS } from './behaviours';
 import { CoverMap, type SpotQuery, type SpotReading } from './cover';
 import { Outpost } from './index';
 import { Prisoners } from './prisoners';
-import type { NavGrid } from './routes';
+import { RouteFinder, type NavGrid } from './routes';
 import { discharge, enlist, Soldier } from './soldier';
 import { OutpostSquad } from './squad';
 import { soldierAttacks } from './weapons';
@@ -545,5 +545,124 @@ describe('Batch C behavior audit', () => {
     discharge(sNear.e);
     discharge(sFarRadio.e);
     discharge(sFarMute.e);
+  });
+});
+
+describe('cuffed extraction', () => {
+  function setup(roofEndsAt: number) {
+    // A wall across the room with one door, and a roof high enough to clear the drone's low pass.
+    const grid = makeFlatGrid(36, (x, z) => x === 13 && z > 3);
+    const routes = new RouteFinder();
+    routes.build(grid);
+    const earn = vi.fn(), emit = vi.fn(), withdraw = vi.fn();
+    const overlapCapsule = vi.fn((p: THREE.Vector3) => p.x === 13.5);
+    const w = {
+      now: 0, player: { position: new THREE.Vector3() },
+      ctx: {
+        render: { scene: new THREE.Scene(), materials: { patch: (m: unknown) => m } },
+        physics: {
+          overlapCapsule,
+          raycast: (p: THREE.Vector3, dir: THREE.Vector3, distance: number) =>
+            p.x < roofEndsAt && dir.y === 1 && p.y + distance >= 40 ? {} : null,
+        },
+        world: { bounds: new THREE.Box3(new THREE.Vector3(), new THREE.Vector3(36, 50, 36)), nav: { groundHeight: () => 0 } },
+        audio: { play: vi.fn(), startLoop: vi.fn() }, events: { emit }, contracts: { wallet: { earn } },
+        hud: { feed: vi.fn(), floatText: vi.fn() }, gore: {},
+      },
+      enemies: { withdraw },
+    } as unknown as AiWorld;
+    const o: Outpost = Object.assign(Object.create(Outpost.prototype), { routes, w });
+    const s = makeSoldier(50, new OutpostSquad(5, 'Echo', o), 9.5, 18.5);
+    s.surrendered = true;
+    s.fate = 'surrender';
+    const e = s.e;
+    const setPosture = vi.fn();
+    Object.assign(e.char.anim, { setPosture });
+    e.def = { chest: 1.2 } as Enemy['def'];
+    const lift = new Prisoners(w, o).airlift;
+    const pass = vi.fn();
+    lift.onPass = pass;
+    withdraw.mockImplementation(() => { e.alive = false; lift.gone(s); });
+    const cuffed = SOLDIER_BEHAVIOURS.find(b => b.name === 'cuffed')!;
+    lift.cuff(s);
+    cuffed.enter!(e, w);
+    const step = () => {
+      lift.update(0.05);
+      if (e.alive) cuffed.frame!(e, w, 0.05);
+    };
+    return { s, e, lift, pass, earn, emit, withdraw, step, setPosture, overlapCapsule, closeRoof: () => { roofEndsAt = Infinity; } };
+  }
+
+  it('walks through the door beyond the old drag radius before requesting a pass', () => {
+    const { e, s, lift, pass, earn, step, setPosture } = setup(29);
+    for (let i = 0; i < 30; i++) step();
+    expect(e.mode).toBe('point');
+    expect(setPosture).toHaveBeenLastCalledWith('bound');
+    expect(s.dest.x).toBeGreaterThanOrEqual(29);
+    expect(lift.flying).toBe(0);
+    expect(earn).not.toHaveBeenCalled();
+    let crossedDoor = false;
+    for (let i = 0; i < 60 && !pass.mock.calls.length; i++) {
+      if (e.mode === 'point') e.position.copy(e.moveTarget);
+      if (e.position.z < 4) crossedDoor = true;
+      step();
+      if (e.position.x < 29) expect(pass).not.toHaveBeenCalled();
+    }
+    expect(crossedDoor).toBe(true);
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(e.mode).toBe('hold');
+    expect(earn).not.toHaveBeenCalled();
+    for (let i = 0; i < 30; i++) step();
+    expect(lift.of(s)?.phase).toBe('hooked');
+    expect(earn).toHaveBeenCalledTimes(1);
+  });
+
+  it('walks to the edge of enclosed floors, then withdraws and pays without a drone', () => {
+    const { e, lift, pass, earn, emit, withdraw, step } = setup(Infinity);
+    for (let i = 0; i < 30; i++) step();
+    expect(e.mode).toBe('point');
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(earn).not.toHaveBeenCalled();
+    for (let i = 0; i < 30; i++) {
+      if (e.mode === 'point') e.position.copy(e.moveTarget);
+      step();
+    }
+    expect(e.position.x).toBe(0.5);
+    expect(pass).not.toHaveBeenCalled();
+    expect(withdraw).toHaveBeenCalledExactlyOnceWith(e);
+    expect(lift.held).toHaveLength(0);
+    expect(emit).toHaveBeenCalledWith('prisoner:secured', { enemy: e, bounty: 300, onFoot: true });
+    expect(earn).toHaveBeenCalledExactlyOnceWith(300);
+  });
+
+  it('rechecks live door clearance after a stalled walk without treating the stall as arrival', () => {
+    const { e, s, pass, earn, withdraw, step, overlapCapsule } = setup(29);
+    for (let i = 0; i < 30; i++) step();
+    expect(s.dest.x).toBeGreaterThanOrEqual(29);
+    // The only door was closed after the grid was sampled. The soldier exhausts his usual retries.
+    s.stalls = 2;
+    s.route.clear();
+    for (let i = 0; i < 10; i++) step();
+    expect(overlapCapsule).toHaveBeenCalled();
+    expect(s.dest.x).toBe(0.5);
+    expect(earn).not.toHaveBeenCalled();
+    expect(withdraw).not.toHaveBeenCalled();
+    for (let i = 0; i < 10; i++) {
+      if (e.mode === 'point') e.position.copy(e.moveTarget);
+      step();
+    }
+    expect(pass).not.toHaveBeenCalled();
+    expect(withdraw).toHaveBeenCalledExactlyOnceWith(e);
+  });
+
+  it('dispatches immediately in the open but cancels if the sky becomes blocked', () => {
+    const { lift, pass, earn, step, closeRoof } = setup(0);
+    step();
+    expect(lift.flying).toBe(1);
+    closeRoof();
+    for (let i = 0; i < 30; i++) step();
+    expect(pass.mock.calls[1]?.[1]).toBeNull();
+    expect(lift.flying).toBe(0);
+    expect(earn).not.toHaveBeenCalled();
   });
 });

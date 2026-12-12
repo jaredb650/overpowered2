@@ -1,15 +1,14 @@
 /**
- * Taking a prisoner away. The player cuffs a man (prisoners.ts, hold E), and a second and a half later the Bureau's drone takes him: a
+ * Taking a prisoner away. The player cuffs a man (prisoners.ts, hold E), and under open sky the Bureau's drone takes him: a
  * squat matte quadcopter that dives in low and fast with a hook trailing under it on a long line, snatches him off the floor on the pass
  * without slowing, and climbs away with him on the end of the line, limp and flailing (the game's own ragdoll, alive, not a kill), until
  * it is out of sight. Where the game has credits (Outpost Defense's, or the Crucible's purse: `ctx.contracts.wallet`) that pays a bounty
- * (contracts/defense/data.ts `BOUNTY`), once, as he leaves the floor.
+ * (contracts/defense/data.ts `BOUNTY`), once, at extraction.
  *
  * The pass is a parabola: the hook's path bottoms out at his back with the drone `TRAIL` m ahead of it and `DROP` m over it. Rays along
  * the hook's path and the drone's pick a heading with nothing in the way, so it never flies through a wall or a roof.
  *
- * Roofs: with no clear heading over him, the nearest floor within 14 m that has one is found, and on the pass he is dragged out to it
- * along the line, a ragdoll pulled across the floor (straight, or along a route through the door), and snatched from there.
+ * Under cover he walks in cuffs to a reachable pickup. With no clear pass anywhere he can walk, he leaves at the map edge.
  *
  * The state machine and the arithmetic are capture.ts.
  */
@@ -25,7 +24,7 @@ import type { Ctx } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import type { AiWorld } from '../aiWorld';
 import { finishAttack } from '../brain';
-import { Capture, CLICKS, DRAG_SPEED, rope, snatchTime, type Wallet } from './capture';
+import { Capture, CLICKS, rope, SNATCH_AT, type Wallet } from './capture';
 import type { Outpost } from './index';
 import { pose, type Soldier } from './soldier';
 
@@ -54,11 +53,10 @@ const PULL = 9;
 const SNAG = 5;
 /** The column the pad search asks for before trying headings: the drone's span, from rotor height up. */
 const COLUMN = 1.6;
-const SKY = 30;
-/** Farthest he is dragged out from under a roof. */
-const DRAG_REACH = 14;
-const DRAG_ROUTE = 18;
-/** Seconds gore keeps him down: the whole drag and pass, and if he comes off the line, how long he lies there. */
+/** Spread the search over frames. Testing a full flight path costs many more rays than checking a ceiling. */
+const SKY_CHECKS = 192;
+const PASS_CHECKS = 3;
+/** Seconds gore keeps him down for the pass. */
 const LIE = 8;
 /** His back over the floor as he kneels, where the hook goes. */
 const BACK = 0.9;
@@ -129,14 +127,11 @@ interface Held {
   age: number;
   clicks: number;
   readonly cuffs: THREE.Group;
-  /** Where the hook takes him (his back, or the pad he is dragged to), the heading of the pass, and the snatch, in `age`. */
+  /** Where the hook takes him (his back), the heading of the pass, and the snatch, in `age`. */
   readonly at: THREE.Vector3;
   readonly dir: THREE.Vector3;
-  planned: boolean;
+  approach: Generator<void, 'pickup' | 'edge'> | null;
   snatchAt: number;
-  /** Out from under a roof: the floor he is dragged along, and its length. Empty in the open. */
-  readonly path: THREE.Vector3[];
-  drag: number;
   drone: Drone | null;
   /** Gore has him as a ragdoll. False when it had no room, and he hangs as he stands (`bob`). */
   limp: boolean;
@@ -155,7 +150,6 @@ const _d = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _yank = new THREE.Vector3();
-const _pad = new THREE.Vector3();
 const _padAt = new THREE.Vector3();
 const _padDir = new THREE.Vector3();
 
@@ -374,12 +368,14 @@ export class Airlift {
     return null;
   }
 
-  /** Hands behind his back and the cuffs on, and the drone on its way. */
+  /** Hands behind his back and the cuffs on. Discard any route left over from combat. */
   cuff(s: Soldier): void {
     const { ctx } = this.w;
     const e = s.e;
     const kit = this.prepare();
     s.cuffed = true;
+    s.cancelOrder();
+    s.route.clear();
     e.mode = 'hold';
     e.face = 'lock';
     e.velocity.set(0, 0, 0);
@@ -392,11 +388,10 @@ export class Airlift {
     cuffs.visible = false;
     ctx.render.scene.add(cuffs);
     const h: Held = {
-      c: new Capture(s), age: 0, clicks: 0, cuffs, at: new THREE.Vector3(), dir: new THREE.Vector3(), planned: false, snatchAt: 0, path: [], drag: 0,
+      c: new Capture(s), age: 0, clicks: 0, cuffs, at: new THREE.Vector3(), dir: new THREE.Vector3(), approach: null, snatchAt: 0,
       drone: null, limp: false, load: new THREE.Vector3(), bob: new THREE.Vector3(), bobVel: new THREE.Vector3(), snagged: 0,
     };
     this.held.push(h);
-    this.plan(h);
     ctx.hud.feed('PRISONER CUFFED', FEED_COLOR);
     ctx.events.emit('prisoner:cuffed', { enemy: e });
   }
@@ -407,9 +402,21 @@ export class Airlift {
       h.age += dt;
       h.c.step(dt);
       this.click(h);
-      if (!h.c.drone && h.c.phase !== 'hooked' && h.c.phase !== 'gone' && !h.c.s.e.downed && !h.c.s.e.airborne) {
-        if (!h.planned) this.plan(h);
-        if (this.flying < MAX_DRONES) this.dispatch(h);
+      const e = h.c.s.e;
+      if (!h.drone && !e.downed && !e.airborne) {
+        h.approach ??= this.approach(h);
+        const step = h.approach.next();
+        if (step.done) {
+          h.approach = null;
+          if (step.value === 'edge') {
+            if (h.c.walkOut()) {
+              this.secure(h);
+              this.w.enemies.withdraw(e);
+            }
+            continue;
+          }
+          this.dispatch(h);
+        }
       }
       if (h.drone && this.fly(h, h.drone, dt)) continue;
       this.placeCuffs(h);
@@ -514,66 +521,86 @@ export class Airlift {
     return false;
   }
 
-  /** Open sky over `p` from the drone's height up: a cheap look before the rays of a whole pass. */
+  /** Check directly above his feet first, including high ceilings. Invisible map containment lets air traffic through. */
   private openSky(p: THREE.Vector3): boolean {
-    const { physics } = this.w.ctx;
-    for (let i = 0; i < 5; i++) {
+    const { physics, world } = this.w.ctx;
+    const sky = Math.max(30, world.bounds.max.y - p.y);
+    _c.set(p.x, p.y + 0.4, p.z);
+    if (physics.raycast(_c, UP, sky, CG.World | CG.Air)) return false;
+    for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU;
-      const r = i === 4 ? 0 : COLUMN;
-      _c.set(p.x + Math.cos(a) * r, p.y + (i === 4 ? 0.4 : DROP - 1), p.z + Math.sin(a) * r);
-      if (physics.raycast(_c, UP, SKY, CG.World | CG.Air)) return false;
+      _c.set(p.x + Math.cos(a) * COLUMN, p.y + DROP - 1, p.z + Math.sin(a) * COLUMN);
+      if (physics.raycast(_c, UP, sky, CG.World | CG.Air)) return false;
     }
     return true;
   }
 
-  /** Where and how the pass takes him: over him, or over the nearest floor he can be dragged out to. */
-  private plan(h: Held): void {
-    const s = h.c.s;
-    const e = s.e;
-    h.planned = true;
-    h.path.length = 0;
-    h.drag = 0;
-    this.harness(s, h.at);
-    if (this.heading(h.at, 16, h.dir)) return;
-    const { nav } = this.w.ctx.world;
-    const { physics } = this.w.ctx;
-    for (let r = 2; r <= DRAG_REACH; r += 2) {
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TAU;
-        _pad.set(e.position.x + Math.cos(a) * r, e.position.y, e.position.z + Math.sin(a) * r);
-        if (!nav.nearest(_pad, 1.5, _pad) || !this.openSky(_pad)) continue;
-        _padAt.copy(_pad).setY(_pad.y + BACK);
-        if (!this.heading(_padAt, 8, _padDir)) continue;
-        // Straight out if nothing is in the way at his height, or along a route through the door.
-        _b.copy(e.position).setY(e.position.y + 0.6);
-        _c.copy(_pad).setY(_pad.y + 0.6).sub(_b);
-        const straight = _c.length();
-        if (!physics.raycast(_b, _c.divideScalar(straight), straight, CG.World)) {
-          h.path.push(e.position.clone().setY(e.position.y + BACK), _padAt.clone());
-        } else {
-          if (!this.o.routeTo(s, _pad) || s.route.length > DRAG_ROUTE) continue;
-          for (let i = 0; i < s.route.count; i++) h.path.push(new THREE.Vector3(s.route.x[i]!, s.route.y[i]! + BACK, s.route.z[i]!));
-          h.path.push(_padAt.clone());
-        }
-        for (let i = 1; i < h.path.length; i++) h.drag += h.path[i]!.distanceTo(h.path[i - 1]!);
-        h.at.copy(_padAt);
-        h.dir.copy(_padDir);
-        return;
-      }
-    }
-    // shortcut: no clear pass within 14 m of him: the drone takes him straight up through whatever is over him. Nothing on the maps does this.
-  }
+  /** A door or other obstacle may have been installed after the nav grid was sampled. On a stalled
+   * walk, recheck the clearance of reachable cells against the live world (same capsule as NavGraph). */
+  private readonly passable = (point: THREE.Vector3): boolean =>
+    !this.w.ctx.physics.overlapCapsule(_a.set(point.x, point.y + 1.1, point.z), 0.4, 0.35, CG.World);
 
-  /** The point `along` metres down the drag. */
-  private dragPoint(h: Held, along: number, out: THREE.Vector3): THREE.Vector3 {
-    let left = along;
-    for (let i = 1; i < h.path.length; i++) {
-      const a = h.path[i - 1]!, b = h.path[i]!;
-      const len = a.distanceTo(b);
-      if (left <= len) return out.lerpVectors(a, b, len > 0 ? left / len : 1);
-      left -= len;
+  /** Resume once per grounded frame. Only the actual position he stops at can authorize a drone or a withdrawal. */
+  private *approach(h: Held): Generator<void, 'pickup' | 'edge'> {
+    const s = h.c.s;
+    const p = s.e.position;
+    const { min, max } = this.w.ctx.world.bounds;
+    const edge = new THREE.Vector3();
+    const failed: THREE.Vector3[] = [];
+    let stalled = false;
+    let atEdge = false;
+    for (;;) {
+      this.harness(s, h.at);
+      if (this.openSky(p) && this.heading(h.at, 16, h.dir)) {
+        pose(s.e, 'cuffed');
+        if (this.flying < MAX_DRONES) return 'pickup';
+        while (this.flying >= MAX_DRONES) yield;
+        continue;
+      }
+
+      if (atEdge) return 'edge';
+
+      // A clear patch on another storey or behind a locked door is no use. Keep the outermost
+      // reachable floor as a fallback, preferring the shortest walk among equally close edges.
+      let margin = Infinity;
+      let pickup = false;
+      let checks = 0, passes = 0;
+      for (const pad of this.o.routes.reachable(p, stalled ? this.passable : undefined)) {
+        if (++checks > SKY_CHECKS || passes >= PASS_CHECKS) {
+          yield;
+          checks = 1;
+          passes = 0;
+        }
+        if (failed.some(at => at.distanceToSquared(pad) < 1)) continue;
+        const d = Math.min(pad.x - min.x, max.x - pad.x, pad.z - min.z, max.z - pad.z);
+        if (d < margin) {
+          margin = d;
+          edge.copy(pad);
+        }
+        if (pad.distanceToSquared(p) < 0.49 || !this.openSky(pad)) continue;
+        passes++;
+        _padAt.copy(pad).y += BACK;
+        if (!this.heading(_padAt, 16, _padDir)) continue;
+        while (!h.c.waiting) yield;
+        if (!this.o.routeTo(s, pad)) continue;
+        pickup = true;
+        break;
+      }
+      while (!h.c.waiting) yield;
+      if (!pickup && (!Number.isFinite(margin) || !this.o.routeTo(s, edge))) {
+        // Off the nav grid or the route changed while searching. Try again from his new position.
+        failed.length = 0;
+        const retry = h.age + 0.5;
+        while (h.age < retry) yield;
+        continue;
+      }
+      // The cuffed behaviour follows the same waypoints and stall recovery as a released prisoner.
+      while (!s.route.done) yield;
+      atEdge = !pickup && p.distanceTo(edge) < 1;
+      // A stalled walk or a pad that is obstructed at his actual stopping point needs another destination.
+      if (s.stalls > 0) stalled = true;
+      failed.push(s.dest.clone());
     }
-    return out.copy(h.path[h.path.length - 1]!);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -595,7 +622,7 @@ export class Airlift {
     d.busy = true;
     h.drone = d;
     h.c.drone = true;
-    h.snatchAt = Math.max(snatchTime(h.drag), h.age + LEAD);
+    h.snatchAt = Math.max(SNATCH_AT, h.age + LEAD);
     h.snagged = 0;
     this.onPass?.(h.c.s.e.uid, h.at, h.dir, h.snatchAt - h.age);
   }
@@ -610,15 +637,19 @@ export class Airlift {
     if (!d.hum) d.hum = ctx.audio.startLoop('liftdrone_rotor_loop', { position: d.pos, doppler: true, fadeIn: 0.2 }) ?? null;
     this.pose(d, h, s, dt);
     const win = d.frame.mount('winch', _d);
-    const dragFrom = -h.drag / DRAG_SPEED;
     if (h.c.phase === 'cuffed') {
-      if (h.drag > 0 && s >= dragFrom) {
-        // Out from under the roof on the line, dragged across the floor to where the pass takes him.
-        if (!h.limp && !e.downed) this.goLimp(h, _yank.copy(h.dir).multiplyScalar(4));
-        this.dragPoint(h, (s - dragFrom) * DRAG_SPEED, this.anchor);
-        this.tug(h, 0.25, dt);
-      } else hookAt(h.at, h.dir, s, h.load);
-      if (s >= 0) this.snatch(h);
+      hookAt(h.at, h.dir, s, h.load);
+      if (s >= 0) {
+        // A knock or a crowd may have moved him back under cover during the dive.
+        if (e.downed || e.airborne || this.harness(h.c.s, _a).distanceTo(h.at) > 0.75 || !this.openSky(e.position)) {
+          h.c.drop();
+          this.onPass?.(e.uid, null, h.dir, 0);
+          h.drone = null;
+          parkDrone(d);
+          return false;
+        }
+        this.snatch(h);
+      }
     }
     if (h.c.phase === 'hooked') {
       this.anchor.copy(win);
@@ -637,6 +668,12 @@ export class Airlift {
     if (!h.limp && !e.downed) this.goLimp(h, _yank.copy(h.dir).multiplyScalar(SPEED * 0.5).setY(7));
     ctx.audio.play('liftdrone_snatch', { position: h.at });
     ctx.audio.play('cuff_click', { position: h.at, pitch: 0.7, volume: 1.2 });
+    this.secure(h);
+  }
+
+  private secure(h: Held): void {
+    const { ctx } = this.w;
+    const e = h.c.s.e;
     const wallet: Wallet | null | undefined = ctx.contracts?.wallet;
     const paid = h.c.secure(wallet, captureBountyOf(h.c.s));
     if (paid === null) return;
@@ -645,7 +682,7 @@ export class Airlift {
       if (text) ctx.hud.floatText(e.center, text, FEED_COLOR);
       ctx.hud.feed(`BOUNTY SECURED +${paid} CREDITS`, FEED_COLOR);
     } else ctx.hud.feed('BOUNTY SECURED', FEED_COLOR);
-    ctx.events.emit('prisoner:secured', { enemy: e, bounty: paid });
+    ctx.events.emit('prisoner:secured', { enemy: e, bounty: paid, onFoot: h.c.phase === 'gone' });
   }
 
   /** Gore takes him: a living ragdoll, down for as long as he is on the line. With no room for one, he hangs as he stands. */
@@ -707,7 +744,6 @@ export class Airlift {
     h.c.drop();
     this.onPass?.(e.uid, null, h.dir, 0);
     h.limp = false;
-    h.planned = false;
     h.drone = null;
     parkDrone(d);
     return false;

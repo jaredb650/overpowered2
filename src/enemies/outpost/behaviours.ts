@@ -606,7 +606,7 @@ const held: Behaviour = {
   },
 };
 
-/** In cuffs, on his knees, until the drone takes him (airlift.ts). */
+/** Airlift gives him a route only when he needs to walk to a pickup or an exit. */
 const cuffed: Behaviour = {
   name: 'cuffed',
   score: e => (soldierOf(e)?.cuffed ? 8 : 0),
@@ -614,6 +614,21 @@ const cuffed: Behaviour = {
     e.mode = 'hold';
     e.face = 'lock';
     if (!e.pinned) pose(e, 'cuffed');
+  },
+  frame(e, w) {
+    const s = soldierOf(e)!;
+    if (e.pinned || s.route.done) return;
+    if (walkRoute(e, s, w) || s.route.done) {
+      s.route.clear();
+      e.mode = 'hold';
+      e.face = 'lock';
+      e.velocity.set(0, 0, 0);
+      return;
+    }
+    e.mode = 'point';
+    e.face = 'move';
+    e.pace = WALK_SHARE;
+    pose(e, 'bound');
   },
 };
 

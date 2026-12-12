@@ -14,8 +14,6 @@ export const CLICKS = [0.3, 0.55] as const;
 export const CUFFING_SECONDS = 0.7;
 /** Seconds from the cuffs going on to the hook taking him off the floor, when he is out in the open. */
 export const SNATCH_AT = 1.5;
-/** Metres a second he is dragged along the floor on the line, out from under a roof to where the drone can reach him. */
-export const DRAG_SPEED = 13;
 
 /** What a press of E on a kneeling man comes to: nothing yet, a question (or letting him go, once questioned), or cuffs. */
 export type Gesture = 'question' | 'letGo' | 'cuff' | null;
@@ -32,9 +30,6 @@ export function gesture(held: number, down: boolean, questioned: boolean): Gestu
 
 /** The capture ring's fill (ui/hud/holdRing.ts) for E held `held` seconds: 0 to 1 over `CUFF_HOLD`. */
 export const holdFill = (held: number): number => Math.min(1, held / CUFF_HOLD);
-
-/** Seconds from the cuffs going on to the snatch, for a man who has `drag` metres to be dragged first (0 in the open). */
-export const snatchTime = (drag: number): number => Math.max(SNATCH_AT, CUFFING_SECONDS + drag / DRAG_SPEED);
 
 export interface Vec {
   x: number;
@@ -69,7 +64,7 @@ export class Capture {
   t = 0;
   /** A drone is assigned to him. */
   drone = false;
-  /** Snatched off the floor and paid for. Once per man, whatever happens to him after. */
+  /** Extracted and paid for. Once per man, whatever happens to him after. */
   secured = false;
 
   constructor(readonly s: Soldier) {}
@@ -102,6 +97,13 @@ export class Capture {
     if (this.phase === 'hooked') this.to('cuffed');
   }
 
+  /** Reached the map edge in cuffs, with no drone available on this map. */
+  walkOut(): boolean {
+    if (!this.waiting) return false;
+    this.to('gone');
+    return true;
+  }
+
   /** Carried out of sight. */
   leave(): boolean {
     if (this.phase !== 'hooked') return false;
@@ -110,11 +112,11 @@ export class Capture {
   }
 
   /**
-   * His feet have left the floor. Pays `bounty` into `wallet` the first time only. Null when it was already paid or he is not on
-   * the hook; otherwise what was paid, which is 0 where there are no credits.
+   * He has been lifted or walked out. Pays `bounty` into `wallet` the first time only. Null when it was already paid or he is still
+   * waiting; otherwise what was paid, which is 0 where there are no credits.
    */
   secure(wallet: Wallet | null | undefined, bounty: number): number | null {
-    if (this.secured || this.phase !== 'hooked') return null;
+    if (this.secured || (this.phase !== 'hooked' && this.phase !== 'gone')) return null;
     this.secured = true;
     if (!wallet) return 0;
     wallet.earn(bounty);

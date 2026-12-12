@@ -202,6 +202,36 @@ export class RouteFinder {
     return Math.abs(nav.slopeX[i]!) + Math.abs(nav.slopeZ[i]!) > 0.05;
   }
 
+  /**
+   * Walkable destinations in breadth-first order. A caller looking for open sky can pause between
+   * frames without tying up the A* scratch arrays. The yielded position is reused.
+   */
+  *reachable(from: THREE.Vector3, passable?: (point: THREE.Vector3) => boolean): Generator<THREE.Vector3> {
+    const nav = this.nav;
+    if (!nav) return;
+    const first = nav.locate(from, 4);
+    if (first < 0) return;
+    const seen = new Uint8Array(nav.nodeCount);
+    const queue = new Int32Array(nav.nodeCount);
+    const point = new THREE.Vector3();
+    queue[0] = first;
+    seen[first] = 1;
+    let count = 1;
+    for (let i = 0; i < count; i++) {
+      const u = queue[i]!;
+      if (u !== first && (this.closed[u] || nav.blocked?.[u])) continue;
+      point.set(nav.px[u]!, nav.py[u]!, nav.pz[u]!);
+      if (u !== first && passable && !passable(point)) continue;
+      yield point;
+      for (let l = this.start[u]!; l < this.start[u + 1]!; l++) {
+        const v = this.to[l]!;
+        if (seen[v]) continue;
+        seen[v] = 1;
+        queue[count++] = v;
+      }
+    }
+  }
+
   private push(node: number, key: number, gVal: number): void {
     let i = this.heapSize++;
     if (i >= this.heapNode.length) {

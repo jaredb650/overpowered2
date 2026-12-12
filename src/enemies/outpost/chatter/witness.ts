@@ -133,7 +133,7 @@ export class Witness {
       }
     });
     ev.on('prisoner:freed', p => this.prisoner('released', p.enemy, 40, 'prisonerAsk'));
-    ev.on('prisoner:secured', p => this.prisoner('lifted', p.enemy, 60, 'prisonerAsk'));
+    ev.on('prisoner:secured', p => { if (!p.onFoot) this.prisoner('lifted', p.enemy, 60, 'prisonerAsk'); });
     ev.on('prisoner:questioned', p => {
       if (p.truthful) this.prisoner('talked', p.enemy, 35, 'prisonerAnswer');
     });

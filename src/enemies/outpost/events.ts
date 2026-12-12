@@ -176,9 +176,9 @@ declare module '../../core/contracts' {
     'prisoner:refused': { enemy: EnemyInstance };
     /** He got hold of a gun and is back in the fight. */
     'prisoner:rearmed': { enemy: EnemyInstance };
-    /** The player cuffed him. A drone is coming for him. */
+    /** The player cuffed him for extraction. */
     'prisoner:cuffed': { enemy: EnemyInstance };
-    /** The drone lifted him off the floor. `bounty` is the credits it paid, 0 in a mode without them. Once per man. */
-    'prisoner:secured': { enemy: EnemyInstance; bounty: number };
+    /** The drone lifted him or he left on foot. `bounty` is the credits it paid, 0 in a mode without them. Once per man. */
+    'prisoner:secured': { enemy: EnemyInstance; bounty: number; onFoot?: boolean };
   }
 }

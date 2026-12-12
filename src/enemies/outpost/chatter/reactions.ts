@@ -80,7 +80,8 @@ export function listenForWounds(w: AiWorld, comms: Comms): void {
     const s = soldierOf(enemy);
     if (s?.e.alive) comms.say('cuffed', s);
   });
-  events.on('prisoner:secured', ({ enemy }) => {
+  events.on('prisoner:secured', ({ enemy, onFoot }) => {
+    if (onFoot) return;
     const s = soldierOf(enemy);
     if (s?.e.alive) comms.say('lifted', s);
   });

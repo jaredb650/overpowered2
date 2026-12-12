@@ -343,19 +343,20 @@ const CASES: Record<string, () => void> = {
       hold();
       const lift = outpost.captives.airlift;
       const c = lift.of(s);
-      const held = lift.held.find((x: any) => x.c === c);
       const seen: string[] = [];
-      let last = '', peak = e.position.y, dragged = 0;
+      let last = '', peak = e.position.y, walked = 0;
+      let roofAtHook: boolean | null = null;
       const from = e.position.clone();
-      for (let f = 0; f < 60 * 12 && e.alive; f++) {
+      for (let f = 0; f < 60 * 60 && e.alive; f++) {
         run(1 / 60);
         const phase = `${c?.phase}`;
         if (phase !== last) seen.push(`${phase} +${(ctx.time.elapsed - t0).toFixed(2)}s`);
         last = phase;
         peak = Math.max(peak, e.position.y);
-        if (c?.phase === 'cuffed') dragged = Math.max(dragged, Math.hypot(e.position.x - from.x, e.position.z - from.z));
+        if (c?.phase === 'hooked' && roofAtHook === null) roofAtHook = !!ctx.physics.raycast(e.position.clone().addScaledVector(up, 0.4), up, 100, CG.World | CG.Air);
+        if (c?.phase === 'cuffed') walked = Math.max(walked, Math.hypot(e.position.x - from.x, e.position.z - from.z));
       }
-      return { cuffed: c !== null, seen, drag: held ? +held.drag.toFixed(1) : null, dragged: +dragged.toFixed(1), rose: +(peak - from.y).toFixed(1), gone: !e.alive, flying: lift.flying };
+      return { cuffed: c !== null, seen, walked: +walked.toFixed(1), roofAtHook, rose: +(peak - from.y).toFixed(1), gone: !e.alive, flying: lift.flying };
     };
     // Somewhere on the map with a roof over it.
     const up = new THREE.Vector3(0, 1, 0);

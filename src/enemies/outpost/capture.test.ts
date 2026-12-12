@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOUNTY } from '../../contracts/defense/data';
-import { Capture, CLICKS, CUFF_HOLD, CUFFING_SECONDS, gesture, holdFill, rope, snatchTime, type Wallet } from './capture';
+import { Capture, CLICKS, CUFF_HOLD, CUFFING_SECONDS, gesture, holdFill, rope, SNATCH_AT, type Wallet } from './capture';
 import type { Soldier } from './soldier';
 
 const man = {} as Soldier;
@@ -38,13 +38,10 @@ describe('the E key on a kneeling man', () => {
 });
 
 describe('the snatch', () => {
-  it('takes him off the floor within 2 s of the cuffs clicking, in the open and dragged out from under a roof', () => {
-    expect(snatchTime(0) - CLICKS[0]).toBeGreaterThanOrEqual(1);
-    expect(snatchTime(0) - CLICKS[0]).toBeLessThanOrEqual(2);
-    // The farthest drag the airlift asks for (a route of 18 m).
-    expect(snatchTime(18) - CLICKS[0]).toBeLessThanOrEqual(2);
-    // Never before the cuffs are on.
-    expect(snatchTime(0)).toBeGreaterThan(CUFFING_SECONDS);
+  it('takes him off the floor within 2 s of the cuffs clicking in the open', () => {
+    expect(SNATCH_AT - CLICKS[0]).toBeGreaterThanOrEqual(1);
+    expect(SNATCH_AT - CLICKS[0]).toBeLessThanOrEqual(2);
+    expect(SNATCH_AT).toBeGreaterThan(CUFFING_SECONDS);
   });
 
   it('holds him on the line as a ragdoll: past its length he is pulled back and nothing carries him further out', () => {
@@ -83,6 +80,21 @@ describe('capture', () => {
     expect(c.leave()).toBe(true);
     expect(c.phase).toBe('gone');
     expect(c.leave()).toBe(false);
+  });
+
+  it('can leave on foot only in cuffs without a drone, paying the same bounty once', () => {
+    const c = new Capture(man);
+    const w = wallet();
+    expect(c.walkOut()).toBe(false);
+    c.step(CUFFING_SECONDS);
+    expect(c.secure(w, 60)).toBeNull();
+    expect(c.walkOut()).toBe(true);
+    expect(c.phase).toBe('gone');
+    expect(c.secure(w, 60)).toBe(60);
+    expect(c.walkOut()).toBe(false);
+    expect(c.secure(w, 60)).toBeNull();
+    expect(w.credits).toBe(60);
+    expect(cuffed().walkOut()).toBe(false);
   });
 
   it('puts a man who comes off the line back on the floor to wait for another pass', () => {
