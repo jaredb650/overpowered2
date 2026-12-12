@@ -14,7 +14,9 @@ export const LEVEL = { gallery: -5, ground: 0, upper: 5, command: 10, roof: 14 }
 export const ZONES: Readonly<Record<string, Zone>> = {
   // Outside
   lzCut: box(-49, -4, 73, -15, -0.5, 99),
-  gateApproach: box(-40, -1, 14, 40, 12, 34),
+  gateApproach: box(-40, -1, 12, 40, 12, 34),
+  // Include the full depth of a player standing between the closing leaves.
+  gateOverrun: box(-30, -1, -14, 30, 12, 12.6),
   easternApron: box(44, -1, 40, 110, 30, 110),
   wreckDeck: box(74, PARKOUR.doubleJump.ledge - 0.4, 80, 94, 9, 88),
   hullFoot: box(68, -1, 72, 100, PARKOUR.doubleJump.ledge - 0.5, 96),
@@ -160,6 +162,8 @@ export const DOORS: Readonly<Record<string, DoorDef>> = {
   sallyWest: { look: 'panel', at: [-10, 0, -17.5], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
   /** From Sally Hall into the Plate Hall's west end. Shut until the Commander sends men through it behind the player. */
   sallyEast: { look: 'panel', at: [12, 0, -20], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
+  /** The Guard Room also leads straight into the Stack. Open the loop with Plate Hall. */
+  guardNorth: { look: 'panel', at: [20, 0, -40.5], yaw: 0, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
   /** The Armoury's door to the Plate Hall, which opens once the player has had their breath. */
   armourySouth: { look: 'panel', at: [44, 0, -32.5], yaw: 0, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
   /** War Room to the roof stairs, in the partition across its west end. He opens it himself when he runs. */

@@ -235,6 +235,49 @@ describe('the Outpost', () => {
     }
   });
 
+  it('catches a run along the face of the wall and clears the closing leaves', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('lockout');
+    host.feet = { x: 38, y: 0, z: 13.9 };
+    run.update(FRAME);
+    expect(host.doorStates.mainGate).toBe(0);
+    host.feet = { x: 0, y: 0, z: 12.3 };
+    run.update(FRAME);
+    expect(host.log).toContain('place 0,0,22');
+  });
+
+  it('gives a late arrival the same blast door cycle as a sprint from the checkpoint', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('breach');
+    host.feet = { x: 0, y: 0, z: 22 };
+    run.update(30);
+    expect(host.doorStates.blastDoor).toBe(1);
+    host.feet.z = 6;
+    run.update(FRAME);
+    run.update(5.9);
+    expect(host.doorStates.blastDoor).toBe(0);
+    run.update(0.2);
+    expect(host.doorStates.blastDoor).toBe(0.4);
+  });
+
+  it('locks both paths to the Stack until the rack is taken and restores the loop on retry', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('armoury');
+    run.update(30);
+    expect(host.doorStates).toMatchObject({ guardNorth: 0, armourySouth: 0, sallyEast: 0 });
+    host.racks[0]!();
+    run.update(FRAME);
+    run.update(5);
+    expect(run.beat?.id).toBe('plates');
+    expect(host.doorStates).toMatchObject({ guardNorth: 1, armourySouth: 1, sallyEast: 1 });
+    run.down();
+    run.redeploy();
+    expect(host.doorStates).toMatchObject({ guardNorth: 1, armourySouth: 1, sallyEast: 1 });
+  });
+
   it('brings the blast door back up for as long as the player keeps missing it', () => {
     const host = new FakeHost();
     const run = new MissionRunner(OUTPOST, host);

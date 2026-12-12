@@ -255,6 +255,7 @@ export function moveToPose(e: Enemy, w: AiWorld, target: THREE.Vector3, prone = 
 
 /** A nearby nav cell can still be on the far side of a wall. */
 export function reachableStep(e: Enemy, w: AiWorld, to: THREE.Vector3): boolean {
+  if (e.combatBounds && !e.combatBounds.containsPoint(to)) return false;
   if (Math.abs(to.y - e.position.y) > STEP_UP) return false;
   const h = heightOf(e);
   return !sweepBody(w.ctx.physics, e.position, h, travel.subVectors(to, e.position), Math.min(h * 0.42, STEP_UP));

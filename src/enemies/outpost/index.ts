@@ -360,10 +360,12 @@ export class Outpost {
   }
 
   /**
-   * True when an Overtime non-breach fighting soldier currently outside the player's indoor room
+   * Blocks a step out of a mission encounter, or when an Overtime non-breach soldier outside the player's indoor room
    * would step across the room boundary onto `(nx, e.position.y, nz)` without a grenade-led breach.
    */
   blocksRoomEntry(e: Enemy, nx: number, nz: number): boolean {
+    const bounds = e.combatBounds;
+    if (bounds && (nx < bounds.min.x || nx > bounds.max.x || nz < bounds.min.z || nz > bounds.max.z)) return true;
     if (!this.overtimeActive || !this.platoon.graph.built) return false;
     const s = soldierOf(e);
     // A twin in his frenzy (elite/specialists.ts) waits at no door.
@@ -1265,7 +1267,7 @@ export class Outpost {
   }
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Intel | null): boolean {
-    if (!this.routes.find(s.e.position, to, s.route, avoid)) return false;
+    if (!this.routes.find(s.e.position, to, s.route, avoid, undefined, s.e.combatBounds)) return false;
     if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
       if (pRoom && pRoom.isIndoorRoom) {
@@ -1374,19 +1376,20 @@ export class Outpost {
     return this.singleEye;
   }
 
-  private fleePlaces(): readonly THREE.Vector3[] {
+  private fleePlaces(bounds: THREE.Box3 | null): readonly THREE.Vector3[] {
     const out = this.fleePlacesBuf;
     out.length = 0;
     const spots = this.cover.spots;
-    for (let i = 0; i < spots.length; i++) out.push(spots[i]!.position);
-    for (let i = 0; i < this.gates.length; i++) out.push(this.gates[i]!);
+    // Filter before ranking, or the best few can all be beyond a locked door.
+    for (const { position } of spots) if (!bounds || bounds.containsPoint(position)) out.push(position);
+    for (const gate of this.gates) if (!bounds || bounds.containsPoint(gate)) out.push(gate);
     return out;
   }
 
   /** Somewhere to run: far from every player and out of their sight (flight.ts). False if there is nowhere he can get to. */
   fleeTo(s: Soldier): boolean {
     const eyes = this.playerEyes();
-    const runs = bestRuns(s.e.position, this.fleePlaces(), eyes, this.runs);
+    const runs = bestRuns(s.e.position, this.fleePlaces(s.e.combatBounds), eyes, this.runs);
     for (let i = 0; i < runs.length; i++) {
       const r = runs[i]!;
       _a.copy(r.at).y += 1.3;

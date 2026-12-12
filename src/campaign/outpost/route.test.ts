@@ -37,6 +37,14 @@ describe('Outpost directions', () => {
     expect(route('gallery', -15, -5, -76)).toBeUndefined();
   });
 
+  it('recovers the route after falling back off a completed crossing or the War Room landing', () => {
+    expect(route('gallery', -34, -6, -59)).toEqual([-51, -6, -48]);
+    expect(route('gallery', -34, 0, -48)).toEqual([-34, 0, -72]);
+    expect(route('mess', 4, -12, -76)).toEqual([3, -12, -72.5]);
+    expect(route('mess', -16, -5, -76)).toEqual([18, -5, -74.5]);
+    expect(route('boss', 0, -5, -48, 'warRoom')).toEqual([0, 0, -58]);
+  });
+
   it('distinguishes the kitchen from the gallery directly below it', () => {
     expect(route('mess', 17, -5, -74)).toEqual([24, -5, -74.5]);
     expect(route('mess', 34, 0, -74.5)).toEqual([35, 0, -74.5]);

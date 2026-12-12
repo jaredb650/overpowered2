@@ -16,6 +16,8 @@ const coolantTurn = turn('COOLANT', -34, 0, -42.5);
 const coolant = turn('COOLANT', -34, 0, -46);
 const pit = turn('RETURN STAIRS', -51, -6, -48);
 const platform = turn('RUN-UP', -37, 0, -48);
+const farPlatform = turn('DASH', -34, 0, -72);
+const farDeck = turn('WALL RUN', 18, -5, -74.5);
 const descent = turn('DOWNSTAIRS', -13, -5, -69.5);
 const gallery = turn('GALLERY', -13, -5, -74);
 const trench = turn('RETURN STAIRS', 3, -12, -72.5);
@@ -54,6 +56,15 @@ const roof = turn('ROOF ACCESS', -12, 10, -76.4);
 const climb = turn('COMMS ROOF', -13.7, 14, -65);
 
 export function nextTurn(id: string, target: Mark, { x, y, z }: { x: number; y: number; z: number }): Turn | null {
+  // The checkpoint stays earned when someone backs off a landing, but
+  // the way out still depends on which of the two pits they fell into.
+  if ((id === 'gallery' || id === 'mess' || id === 'arm') && x < -12 && z >= -68 && z < -46) {
+    if (y < -1) return z >= -50 && x <= -39 ? platform : pit;
+    return farPlatform;
+  }
+  if ((id === 'mess' || id === 'arm') && x < 11 && z < -68 && y < -1) {
+    return nextTurn('gallery', target, { x, y, z }) ?? farDeck;
+  }
   switch (id) {
     case 'gate': return y < -0.5 ? rim : null;
     case 'citadel': return z > 13 ? gate : z > -12 ? shutter : null;
@@ -111,6 +122,7 @@ export function nextTurn(id: string, target: Mark, { x, y, z }: { x: number; y: 
       if (y > 5.2 && z < -48) return westTop;
       return y >= 4.7 || y > 0.2 && z < -36 ? second : stairs;
     case 'boss':
+      if (z > -58 && y < 13) return nextTurn('climb', target, { x, y, z });
       if (target.at[1] < 14) return null;
       if (z > -66 && y < 13) return glass;
       if (x < -11.5 || y >= 13) return climb;

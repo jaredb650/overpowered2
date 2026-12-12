@@ -8,7 +8,7 @@
 // PLAY takes a comma list of stretches: film, ride, lockout, soft, heavy, wreck, turn, breach, barracks, coolant, gallery, mess, armoury,
 // plates, stack, boss, ending, again. `full` is all of them, and `again` goes through the end screen's Play again and fast-forwards a
 // second mission to its end. `quick,again` wins by dev skip first, for the second mission alone. Add &beat=<id> to the URL to start a
-// stretch cold. PLAY_DIE=1 kills the player once in every beat and checks what the checkpoint gives back.
+// stretch cold. PLAY_DIE=1 tests checkpoint deaths and damage protection during the ending.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -199,7 +199,9 @@ function driver() {
       const t = pick(tags);
       if (!t) {
         stop();
-        if (!test && tags && tags.every(tag => runner().spawned(tag) > 0 && runner().left(tag) === 0)) return 'cleared';
+        // Low ammo is an additional stop condition. A destroyed vehicle
+        // still ends the fight while there are rockets left.
+        if (tags && tags.every(tag => runner().spawned(tag) > 0 && runner().left(tag) === 0)) return 'cleared';
         return undefined;
       }
       if (!t.seen || t.d > reach) {
@@ -689,7 +691,8 @@ export default async function play(page, h) {
       await h.sleep(1500);
       await snap('mess');
       log.push({ mess: await hud(), s: await state(), quiet: await page.evaluate(() => window.__op2.ctx.enemies.outpost.soldiers.filter(s => s.silent).length) });
-      await page.waitForFunction(() => document.querySelector('.ms-radio.on')?.textContent.includes('Now.'), null, { timeout: 16000 }).catch(() => cheats.push({ what: 'never heard Now' }));
+      // The short order can finish while the bot is still walking out of the kitchen.
+      await page.waitForFunction(() => window.__op2.campaign.runner.heard.has('mission.cmd.mess.now'), null, { timeout: 16000 }).catch(() => cheats.push({ what: 'never heard Now' }));
       await h.sleep(1400);
       await snap('ambush');
       const out = await fight(['mess.floor', 'mess.west', 'mess.east'], { seconds: 60 });
@@ -768,9 +771,19 @@ export default async function play(page, h) {
     async ending() {
       await beatIs('ending', 40);
       await h.sleep(2500);
-      await dieHere('the roof');
       await snap('end-box');
       await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 45000 });
+      if (DIE) {
+        // The film parks the player. A late impact should leave the ending uninterrupted.
+        const protectedDuringFilm = await page.evaluate(() => {
+          const p = window.__op2.ctx.player;
+          const hp = p.health;
+          p.takeDamage({ amount: 1e6, from: p.position, type: 'true', source: 'test' });
+          return p.parked && p.alive && p.health === hp;
+        });
+        if (!protectedDuringFilm) throw new Error('player vulnerable during ending');
+        log.push({ protectedDuringFilm });
+      }
       await h.sleep(4000);
       await snap('end-film');
       await page.keyboard.press('KeyE');

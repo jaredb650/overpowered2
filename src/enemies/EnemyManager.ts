@@ -1557,7 +1557,7 @@ export class EnemyManager implements EnemySystem {
     if (this.w.now < this.nextRescueAt) return;
     this.nextRescueAt = this.w.now + RESCUE_GAP;
     const point = this.spawner.pick(['ground', 'gate'], RESCUE_MIN_PATH, RESCUE_MAX_PATH);
-    if (!point) return;
+    if (!point || (e.combatBounds && !e.combatBounds.containsPoint(point.position))) return;
     this.rescues++;
     if (e.attack) finishAttack(e, this.w, true);
     if (e.physical) {

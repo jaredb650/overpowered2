@@ -290,8 +290,9 @@ export class RouteFinder {
    * Writes a route into `out`. False when there is none. With `avoid`, ground it can see costs EXPOSED_COST times more. `budget` is the
    * most nodes it opens: enough for a building, not for the way round a fort's walls, which asks for more (contracts/defense/siege.ts).
    */
-  find(from: THREE.Vector3, to: THREE.Vector3, out: Route, avoid: Exposure | null = null, budget = MAX_EXPANSIONS): boolean {
+  find(from: THREE.Vector3, to: THREE.Vector3, out: Route, avoid: Exposure | null = null, budget = MAX_EXPANSIONS, bounds?: THREE.Box3 | null): boolean {
     out.clear();
+    if (bounds && !bounds.containsPoint(to)) return false;
     const nav = this.nav;
     if (!nav) return false;
     const a = nav.locate(from, 4);
@@ -321,6 +322,8 @@ export class RouteFinder {
       for (let l = start[u]!, end = start[u + 1]!; l < end; l++) {
         const v = links[l]!;
         if (this.closed[v] || nav.blocked?.[v]) continue;
+        if (bounds && (px[v]! < bounds.min.x || px[v]! > bounds.max.x || pz[v]! < bounds.min.z || pz[v]! > bounds.max.z ||
+          py[v]! < bounds.min.y || py[v]! > bounds.max.y)) continue;
         const seen = stamp[v] === pass;
         if (seen && gu >= g[v]!) continue;
         let step = cost[l]!;

@@ -158,7 +158,7 @@ const BEATS: readonly Beat[] = [
       { when: { zone: 'lzCut', outside: true }, run: [{ do: 'release', tag: 'lz.rim' }] },
       { when: { after: 20 }, run: [{ do: 'release', tag: 'lz.rim' }] },
       // Only a strafe-jump at the top of its speed beats the gate. The story needs them outside it.
-      { when: { zone: 'gateYard' }, run: [{ do: 'place', at: 'gateMouth' }] },
+      { when: { zone: 'gateOverrun' }, repeat: true, run: [{ do: 'place', at: 'gateMouth' }] },
       {
         when: { zone: 'gateApproach' },
         run: [
@@ -402,10 +402,11 @@ const BEATS: readonly Beat[] = [
       },
       // They still have men out here, so it comes up again: only as far as a body on the floor, so the lesson stands.
       {
-        when: { all: [{ signal: 'sealing' }, { after: 6 }] },
+        // Start the retry clock at the trigger, even if they spent a minute outside.
+        when: { signal: 'sealing' },
         repeat: true,
         // The signal goes again at the end because a repeating cue is armed afresh, and a miss must never be the last chance.
-        run: [{ do: 'door', door: 'blastDoor', open: 0.4, seconds: 1.2 }, { do: 'hint', text: 'Run at the opening and press {slide} to slide under the door.', seconds: 5 }, { do: 'wait', seconds: 4 }, { do: 'door', door: 'blastDoor', open: 0, seconds: 1.2 }, { do: 'signal', name: 'sealing' }],
+        run: [{ do: 'wait', seconds: 6 }, { do: 'door', door: 'blastDoor', open: 0.4, seconds: 1.2 }, { do: 'hint', text: 'Run at the opening and press {slide} to slide under the door.', seconds: 5 }, { do: 'wait', seconds: 4 }, { do: 'door', door: 'blastDoor', open: 0, seconds: 1.2 }, { do: 'signal', name: 'sealing' }],
       },
     ],
     until: { zone: 'sallyHall' },
@@ -589,6 +590,7 @@ const BEATS: readonly Beat[] = [
       { do: 'threat', level: 7 },
       commander('plate.walk'),
       { do: 'door', door: 'armourySouth', open: 1 },
+      { do: 'door', door: 'guardNorth', open: 1 },
       { do: 'door', door: 'sallyEast', open: 1 },
       { do: 'objective', id: 'plates', text: 'Break Second Platoon in Plate Hall', at: 'plateWest' },
       { do: 'hint', text: 'Hit armoured soldiers directly with rockets. The blast catches nearby enemies.', seconds: 10 },

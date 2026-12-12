@@ -646,16 +646,19 @@ function noWayRound(world: World) {
     const a = MARKS[from]!.at, b = MARKS[to]!.at;
     return finder.find(_o.set(a[0], a[1] + 0.1, a[2]), _d.set(b[0], b[1] + 0.1, b[2]), route);
   };
-  for (const id of ['mainGate', 'blastDoor', 'sallyEast', 'armourySouth']) shut(id, true);
+  const locked = ['mainGate', 'blastDoor', 'sallyEast', 'armourySouth', 'guardNorth'];
+  for (const id of locked) shut(id, true);
   const out = {
     'the apron has no way past the shut gate': !open('gateMouth', 'gateInside'),
     'the yard has no way past the shut blast door': !open('gateInside', 'sallyHall'),
     'the barracks have no way to the far platform': !open('coolantNear', 'coolantFar'),
+    'the mess still leads to the rack': open('messFloor', 'autocannonRack'),
+    'no shortcut past the rack through the Guard Room': !open('messFloor', 'stackFloor'),
     'the barracks have no way to the mess': !open('sallyHall', 'messFloor'),
     'the near deck has no way to the far deck': !open('galleryNear', 'galleryFar'),
   };
-  for (const id of ['mainGate', 'blastDoor', 'sallyEast', 'armourySouth']) shut(id, false);
-  return out;
+  shut('guardNorth', false);
+  return { ...out, 'the Guard Room loop opens for Second Platoon': open('messFloor', 'stackFloor') };
 }
 
 /** Rays and sweeps that only a barrier or a wall can stop, from outside each line to inside it. */

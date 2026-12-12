@@ -36,6 +36,17 @@ Use a development build. Starting at a checkpoint supplies its kit and reconstru
 
 Repeat the indoor turns and the roof checkpoint in co-op with players on different floors. Test with a narrow window and remapped movement keys as well.
 
+## Try to break progression
+
+After the blind run, try these at the checkpoints above. If you get stuck, record the objective text, where you were standing and what the last remaining marker pointed at.
+
+- Sprint along the outside wall and dash into the closing main gate. You should still be on the apron when the convoy arrives.
+- Stop a convoy as soon as it appears. Chase the last crew member toward either end of the road. You should be able to reach them without crossing an invisible wall.
+- Stay low on rockets for several resupply cycles. Leave one box untouched and collect another twice. Each station should hold one box and refill after collection.
+- Wait in front of the wreck for 30 seconds before entering the yard. Miss two shutter openings, slide through the third and immediately try to dash back outside. You should still be able to reach the bunks.
+- Fall back into each pit after reaching the far side. Follow the return markers and check that the checkpoint stays earned.
+- Rush the mess hall, then back into the kitchen. Try the Guard Room shortcut before taking the autocannon and again once Plate Hall opens. The flanking route should open with Plate Hall. Try drawing the last defender into the Stack or back into Sally Hall.
+
 ## What the automation covers
 
 The campaign tests exercise beat order, dialogue, checkpoints, doors and encounter logic. The Outpost map tests check geometry limits, navigation, collisions and traversal. The Chromium scripts cover different parts of the experience.

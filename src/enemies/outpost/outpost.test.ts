@@ -95,6 +95,19 @@ describe('routes', () => {
   /** A wall across the map with one gap at x 2..3. */
   const walled = (x: number, z: number) => x < 0 || z < 0 || x >= 20 || z >= 20 || (z === 10 && (x < 2 || x > 3));
 
+  it('rejects a detour outside the fight even if the destination is inside', () => {
+    const r = new RouteFinder();
+    r.build(grid(20, walled));
+    const route = new Route();
+    const inside = new THREE.Box3(v(5, 0), v(20, 20));
+    const from = v(15.5, 5.5);
+    expect(r.find(from, v(6.5, 5.5), route, null, undefined, inside)).toBe(true);
+    expect(r.find(from, v(15.5, 15.5), route, null, undefined, inside)).toBe(false);
+    expect(route.done).toBe(true);
+    expect(r.find(from, v(2.5, 5.5), route, null, undefined, inside)).toBe(false);
+    expect(r.find(from, v(15.5, 15.5), route)).toBe(true);
+  });
+
   it('finds the way round', () => {
     const r = new RouteFinder();
     r.build(grid(20, walled));

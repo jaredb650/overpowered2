@@ -248,6 +248,15 @@ export class OutpostDirector {
 
   update(dt: number): void {
     if (this.disposed || !this.boss) return;
+    // A reverse dash under the sealing shutter, or the world's fall
+    // recovery back at the LZ, can strand a solo player outside forever.
+    // Co-op has its own regroup on the player who reached Sally Hall.
+    const { player } = this.ctx;
+    const checkpoint = this.runner.beat?.checkpoint;
+    if (checkpoint && !this.ctx.coop?.world && player.alive && !player.parked && player.position.z > -11.4) {
+      const mark = this.runner.mission.marks[checkpoint.at]!;
+      if (mark.at[2] < -12) this.runner.host.place(mark);
+    }
     this.boss.update(dt);
     this.updateHud(this.boss.hudState);
     // The lethal frame can precede the camera release, or follow it for a delayed execution.
