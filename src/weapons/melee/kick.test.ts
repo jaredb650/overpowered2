@@ -1156,7 +1156,7 @@ function makeDamageWorld() {
     e.inView = true;
     return e;
   };
-  return { manager, gore, knockdownCalls, headshotCalls, spawn };
+  return { ctx, manager, gore, knockdownCalls, headshotCalls, spawn };
 }
 
 describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
@@ -1412,7 +1412,10 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
       armorPiercing: true,
       pierces: true,
     };
+    const killed = vi.fn();
+    w.ctx.events.on('enemy:killed', killed);
     const res = w.manager.applyDamage(trooper, stompDmg);
+    expect(killed).toHaveBeenCalledWith(expect.objectContaining({ headshot: false }));
     expect(res.killed).toBe(true);
     expect(res.headshot).toBe(true);
     expect(trooper.alive).toBe(false);

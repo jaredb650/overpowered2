@@ -286,7 +286,25 @@ describe('Grenade Throwback & Deflection', () => {
     expect(punted).toBe(2);
   });
 
-  it('awards RETURN TO SENDER callout, feed line, and +150 bonus score on throwback kill', () => {
+  it('identifies the original thrower separately from other kills by the same punt', () => {
+    const { combat, aliveEnemy, ctx, applyDamage } = makeThrowbackCtx();
+    const bystander = { ...aliveEnemy, uid: 78 };
+    vi.spyOn(ctx.enemies, 'query').mockImplementation((_point, _radius, out) => {
+      out[0] = aliveEnemy as never;
+      out[1] = bystander as never;
+      return 2;
+    });
+    enemyGrenade(combat, 'frag', new THREE.Vector3(0, 1.5, -2), 1, aliveEnemy.uid);
+    combat.batGrenade(ctx.player.eye, ctx.player.forward, 4, undefined, true, 'kick');
+    const p = combat.projectiles.active[0]!;
+    p.position.copy(aliveEnemy.center);
+    p.fuse = 0.01;
+    combat.update();
+    expect(applyDamage).toHaveBeenCalledWith(aliveEnemy, expect.objectContaining({ trick: 'puntReturn' }));
+    expect(applyDamage).toHaveBeenCalledWith(bystander, expect.objectContaining({ trick: 'punt' }));
+  });
+
+  it('keeps the throwback callout but leaves the one feed line and bonus to the score keeper', () => {
     const { combat, award, callout, feed } = makeThrowbackCtx();
 
     combat.explode(new THREE.Vector3(0, 1, -10), {
@@ -299,8 +317,36 @@ describe('Grenade Throwback & Deflection', () => {
     });
 
     expect(callout).toHaveBeenCalledWith('RETURN TO SENDER');
-    expect(feed).toHaveBeenCalledWith(`RETURN TO SENDER (+${THROWBACK.bonusScore})`, '#ffb347');
-    expect(award).toHaveBeenCalledWith(THROWBACK.bonusScore, 'RETURN TO SENDER', expect.any(THREE.Vector3));
+    expect(feed).not.toHaveBeenCalled();
+    expect(award).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['kick', false, 'punt'], ['slice', false, 'bat'], ['throw', false, 'throwBack'],
+    ['kick', true, 'puntShot'], ['slice', true, 'batShot'], ['throw', true, 'throwShot'],
+    ['air', true, 'airShot'], ['ground', true, 'groundShot'],
+  ] as const)('keeps the %s setup through detonation (shot = %s) and clears the pooled projectile', (how, shot, trick) => {
+    const { combat, applyDamage, aliveEnemy } = makeThrowbackCtx();
+    const eye = new THREE.Vector3(0, 1.6, 0);
+    const forward = new THREE.Vector3(0, 0, -1);
+    const spawn = () => combat.spawnProjectile({
+      origin: new THREE.Vector3(0, 1.5, -2), velocity: forward, kind: 'grenade', team: 'enemy',
+      damage: 0, source: 'frag', fuse: 1, explosion: { radius: 5, damage: 85, kind: 'grenade' },
+    });
+    spawn();
+    const p = combat.projectiles.active[0]!;
+    if (how === 'throw') combat.throwBackGrenade(eye, forward, new THREE.Vector3());
+    if (how === 'kick' || how === 'slice') combat.batGrenade(eye, forward, 4, undefined, true, how);
+    p.position.copy(aliveEnemy.center);
+    p.resting = how === 'ground';
+    if (shot) combat.fireRay(eye, p.position.clone().sub(eye).normalize(), { source: 'smg', team: 'player', damage: 25 });
+    else {
+      p.fuse = 0.01;
+      combat.update();
+    }
+    expect(applyDamage).toHaveBeenCalledWith(aliveEnemy, expect.objectContaining({ trick, type: 'explosive' }));
+    spawn();
+    expect(combat.projectiles.active[0]!.trick).toBeUndefined();
   });
 });
 

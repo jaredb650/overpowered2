@@ -2222,8 +2222,8 @@ export class Kick {
       // The knock-up chain (C14): an air kick on a man in the air juggles him; a grounded Sparta kick or roundhouse launches.
       let damage = baseDamage;
       let force = baseForce;
+      const launch = air && this.pressGrounded && (move === 'kick' || move === 'roundhouseL' || move === 'roundhouseR');
       if (air) {
-        const launch = this.pressGrounded && (move === 'kick' || move === 'roundhouseL' || move === 'roundhouseR');
         if (launch) {
           damage *= J.launchDamage;
           force *= J.launchForce;
@@ -2236,6 +2236,9 @@ export class Kick {
       }
 
       const o = this.combat.strikeOptions('melee', spec.source);
+      if (air && !this.pressGrounded) o.trick = 'juggle';
+      else if (launch) o.trick = 'launch';
+      else if (move === 'backKick') o.trick = 'backKick';
       o.force = force;
       o.severMult = 0;
       o.headshotMult = 1;

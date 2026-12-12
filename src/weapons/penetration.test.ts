@@ -140,6 +140,27 @@ describe('hitscan', () => {
     expect(dealt[2]).toBeGreaterThan(100 * PENETRATION.keep);
   });
 
+  it('only rewards collateral after a kill on the same ray', () => {
+    const first = r.enemies.add(0, -10, 1);
+    const second = r.enemies.add(0, -14);
+    fire({ pierce: 1 });
+    expect(first.hits[0]!.trick).toBeUndefined();
+    expect(second.hits[0]!.trick).toBe('collateral');
+    fire();
+    expect(second.hits[1]!.trick).toBeUndefined();
+  });
+
+  it('keeps the gun as source while naming barrel, chained and direct damage separately', () => {
+    const target = r.enemies.add(0, -10);
+    const blast = { position: target.center.clone(), kind: 'barrel' as const, radius: 5, damage: 100, source: 'smg' };
+    r.ctx.events.emit('world:explosion', blast);
+    r.ctx.events.emit('world:explosion', { ...blast, chained: true });
+    fire({ source: 'smg' });
+    expect(target.hits.map(hit => [hit.source, hit.trick])).toEqual([
+      ['smg', 'barrel'], ['smg', 'chainBlast'], ['smg', undefined],
+    ]);
+  });
+
   it('a free body cost passes everyone in line', () => {
     const line = Array.from({ length: 12 }, (_, i) => r.enemies.add(0, -10 - i * 3));
     fire({ penetrate: 1, bodyCost: 0 });

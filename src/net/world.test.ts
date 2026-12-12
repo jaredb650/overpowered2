@@ -931,23 +931,23 @@ describe('stage 3: the team, the economy and what else crosses the wire', () => 
     const game = pair();
     const enemy = game.host.manager.spawn('husk', new THREE.Vector3(0, 0, -10));
     game.hw.update(); game.relay.flush();
-    const guestKills: unknown[] = [];
+    const guestKills: GameEvents['enemy:killed'][] = [];
     game.guest.ctx.events.on('enemy:killed', e => guestKills.push(e));
     // The host applies the guest's claim; the kill it causes is attributed to the guest.
     let duringKill: boolean | null = null;
-    game.host.manager.applyDamage.mockImplementation((target: Enemy) => {
+    game.host.manager.applyDamage.mockImplementation((target: Enemy, damage: DamageInfo) => {
       target.alive = false;
-      game.host.ctx.events.emit('enemy:killed', { enemy: target, damage: { source: 'smg', point: target.center, dir: new THREE.Vector3(0, 0, -1), amount: 99, type: 'bullet', force: 1 }, headshot: true, gibbed: false } as never);
+      game.host.ctx.events.emit('enemy:killed', { enemy: target, damage, headshot: true, gibbed: false } as never);
     });
     game.host.ctx.events.on('enemy:killed', e => { duringKill = game.hw.notMine(e.enemy); });
     game.guest.ctx.events.emit('weapon:fired', { weapon: 'smg', origin: new THREE.Vector3(0, 1.6, -5), dir: new THREE.Vector3(0, 0, -1) } as never);
     game.relay.flush();
-    game.gw.claim(game.guest.ctx.enemies.alive[0]!, { amount: 99, type: 'bullet', source: 'smg', point: game.guest.ctx.enemies.alive[0]!.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 1 });
+    game.gw.claim(game.guest.ctx.enemies.alive[0]!, { amount: 99, type: 'bullet', source: 'smg', trick: 'collateral', point: game.guest.ctx.enemies.alive[0]!.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 1 });
     game.relay.flush();
     expect(game.host.manager.applyDamage).toHaveBeenCalledOnce();
     expect(duringKill).toBe(true);
     expect(guestKills).toHaveLength(1);
-    expect((guestKills[0] as { headshot: boolean }).headshot).toBe(true);
+    expect(guestKills[0]).toMatchObject({ headshot: true, damage: { source: 'smg', trick: 'collateral' } });
     // The host's own kill is its own, and is not replayed as a guest's.
     const own = game.host.manager.spawn('husk', new THREE.Vector3(0, 0, -12));
     game.host.ctx.events.emit('enemy:killed', { enemy: own, damage: { source: 'smg', point: own.center, dir: new THREE.Vector3(), amount: 1, type: 'bullet', force: 1 }, headshot: false, gibbed: false } as never);

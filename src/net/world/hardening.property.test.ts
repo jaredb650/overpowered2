@@ -91,7 +91,7 @@ describe('the enemy snapshot, by property', () => {
 
 // ---------------------------------------------------------------------------------------------
 
-const ALLOWED = new Set(['amount', 'type', 'point', 'dir', 'force', 'source', 'region', 'bone', 'slicePlaneNormal', 'gib', 'pierces', 'armorPiercing',
+const ALLOWED = new Set(['trick', 'throughWall', 'amount', 'type', 'point', 'dir', 'force', 'source', 'region', 'bone', 'slicePlaneNormal', 'gib', 'pierces', 'armorPiercing',
   'vaporize', 'severMult', 'headshotMult', 'reach', 'blastKind', 'load', 'armour', 'explosionId', 'claim']);
 const TYPES = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
 const anything = fc.anything({ maxDepth: 2 });
@@ -102,6 +102,7 @@ const hostile = fc.record({
   amount: fc.oneof(wild, anything), type: fc.oneof(fc.constantFrom(...TYPES), anything), point: vecish, dir: vecish,
   force: fc.oneof(wild, anything), source: fc.oneof(fc.string({ maxLength: 80 }), anything),
   region: fc.oneof(fc.constantFrom(...REGIONS), anything), bone: fc.oneof(fc.integer({ min: -5, max: 400 }), wild, anything),
+  trick: fc.oneof(fc.constantFrom('punt', 'airShot', 'selfPistol', 'constructor', '__proto__'), anything), throughWall: anything,
   slicePlaneNormal: vecish, gib: anything, pierces: anything, armorPiercing: anything, vaporize: anything,
   severMult: fc.oneof(wild, anything), headshotMult: fc.oneof(wild, anything), reach: fc.oneof(wild, anything),
   blastKind: fc.oneof(fc.constantFrom('rocket', 'shell', 'nuke', 'constructor', '__proto__', 'toString'), anything),
@@ -126,7 +127,8 @@ describe('a claim\'s damage, by property', () => {
       if (d.region !== undefined) expect(REGIONS).toContain(d.region);
       if (d.bone !== undefined) expect(Number.isInteger(d.bone) && d.bone >= 0 && d.bone <= 255).toBe(true);
       if (d.slicePlaneNormal) expect(d.slicePlaneNormal.length()).toBeCloseTo(1, 5);
-      for (const flag of [d.gib, d.pierces, d.armorPiercing, d.vaporize]) expect(flag === undefined || flag === true).toBe(true);
+      if (d.trick !== undefined) expect(['punt', 'airShot']).toContain(d.trick);
+      for (const flag of [d.throughWall, d.gib, d.pierces, d.armorPiercing, d.vaporize]) expect(flag === undefined || flag === true).toBe(true);
       for (const n of [d.severMult, d.headshotMult, d.reach]) expect(n === undefined || (Number.isFinite(n) && n >= 0 && n <= 1000)).toBe(true);
       if (d.blastKind !== undefined) expect(['rocket', 'grenade', 'hellfire', 'hellfireBullet', 'shell', 'plasma', 'plasmaBurst', 'enemy', 'barrel', 'nuke', 'finisher', 'howitzer']).toContain(d.blastKind);
       if (d.load !== undefined) expect(['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon']).toContain(d.load);

@@ -325,7 +325,11 @@ describe('enemy projectiles and flashes outside an attack', () => {
     expect(game.guest.combat.spawnCopy).toHaveBeenCalledTimes(2);
     game.hw.projectileGone(id); game.relay.flush();
     expect(game.guest.combat.dropProjectileCopy).toHaveBeenCalledWith(id);
+    game.host.combat.detonateProjectile.mockImplementationOnce(() => {
+      expect(game.hw.crediting).toBe(game.guestLobby.you);
+    });
     game.gw.projectileShot(id); game.relay.flush();
+    expect(game.hw.crediting).toBeNull();
     expect(game.host.combat.detonateProjectile).toHaveBeenCalledWith(id);
     // A guest never sends these itself.
     expect(game.gw.projectile(rocket)).toBe(0);

@@ -51,7 +51,7 @@ export interface SurfaceImpact {
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
   /** How this hit was made when the weapon name alone cannot say. */
-  trick?: 'bayonetHook' | 'bayonetDrive' | 'bayonetCharge';
+  trick?: import('../progression/skillshots').KillTrick;
   amount: number;
   type: DamageType;
   /** World-space hit position. */
@@ -2021,7 +2021,7 @@ export interface GameEvents {
   /** A window pane or structural glass panel actually shattered. */
   'world:glassBreak': { position: THREE.Vector3 };
   /** An explosive went off. The combat system applies `damage` with falloff over `radius` to enemies and the player. */
-  'world:explosion': { position: THREE.Vector3; radius: number; damage: number; kind: 'barrel' | 'tank'; source: string };
+  'world:explosion': { position: THREE.Vector3; radius: number; damage: number; kind: 'barrel' | 'tank'; source: string; chained?: boolean };
   'world:pad': { position: THREE.Vector3; velocity: THREE.Vector3 };
   /** A structure or structural cluster collapsed and was liquidated for asset value. */
   'world:liquidated': { label: string; value: number; position: THREE.Vector3; kind: string };

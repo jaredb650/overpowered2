@@ -279,7 +279,7 @@ describe('running', () => {
     expect(killOutright).toHaveBeenCalledOnce();
     const shot = killOutright.mock.calls[0]![1] as { region: string; amount: number; type: string; force: number };
     // A head shot that leaves a hole, not a burst head (damage.ts HEAD_BURST_DAMAGE 40), and throws him.
-    expect(shot.region).toBe('head');
+    expect(shot).toMatchObject({ region: 'head', trick: 'selfPistol' });
     expect(shot.type).toBe('bullet');
     expect(shot.amount).toBeLessThan(40);
     expect(shot.force).toBeGreaterThanOrEqual(100);

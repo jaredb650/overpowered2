@@ -331,6 +331,7 @@ export class KickFlight {
       f.struck[f.count++] = e.uid;
       const info = this.info;
       info.source = 'bodyBowl';
+      info.trick = f.corpse.handle ? 'corpseBowl' : undefined;
       info.type = 'crush';
       info.amount = bowlDamage(speed);
       info.force = bowlForce(speed);
@@ -417,6 +418,7 @@ export class KickFlight {
       // `force` carries the impact speed (tenths of m/s) so every screen scales the splatter and extra damage alike.
       const info = this.info;
       info.source = 'wallSplat';
+      info.trick = f.knee ? 'kneeSplat' : undefined;
       info.type = 'crush';
       const rawDamage = f.knee ? kneeImpactDamage(impactSpeed, e) : splatDamage(impactSpeed);
       info.amount = bossHit(e.isBoss, rawDamage);

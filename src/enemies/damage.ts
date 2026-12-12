@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, isArmRegion, isLegRegion, type GoreRegion } from '../characters/rig';
 import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
+import { countsAsHeadshot, type ArmourOutcome, type DamageResult, type KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
 import { ACTIVE } from '../contracts/select';
@@ -2360,6 +2360,7 @@ export class DamageModel {
     ctx.combat.explode(e.center, {
       radius: t.radius * (stray ? STRAY_TANK_RADIUS : 1), damage: t.damage * e.damageMul * (stray ? STRAY_TANK_DAMAGE : 1),
       kind: t.kind ?? (stray ? 'enemy' : 'barrel'), source: stray ? e.id : d.source, team: stray ? 'enemy' : 'player', selfDamage: TANK_SELF_DAMAGE,
+      trick: 'fuelTank',
     });
     this.blowing--;
     if (kept) copyFacts(this.found, kept);
@@ -2380,6 +2381,9 @@ export class DamageModel {
     const { ctx, player } = this.w;
     const facts = this.facts;
     const told = this.toldKill;
+    // Sample a launched body before detaching it. Keep derived tags local to the event, off reusable damage records.
+    const pinned = facts && e.shieldPinned && d.source === 'gaff';
+    const airborneTarget = facts && e.downed && !d.trick && countsAsHeadshot(d) && inTheAir(ctx.gore, e.char);
     e.alive = false;
     e.health = 0;
     this.m.detach(e);
@@ -2559,8 +2563,8 @@ export class DamageModel {
 
     const ev: KillEvent = {
       enemy: e,
-      damage: d,
-      headshot,
+      damage: pinned ? { ...d, trick: 'shieldPin' } : airborneTarget ? { ...d, trick: 'airborneTarget' } : d,
+      headshot: headshot && countsAsHeadshot(d),
       gibbed,
       sliced,
       // A head swelling to burst is off as far as the kill is concerned (gore `headGoing`).

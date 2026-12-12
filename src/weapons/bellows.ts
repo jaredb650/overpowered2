@@ -386,6 +386,7 @@ export class Bellows {
       const t = clamp(d / BELLOWS.range);
       const info = this.info;
       info.type = BELLOWS.puntType;
+      info.trick = undefined;
       info.amount = def.damage * lerp(1, BELLOWS.edgeDamage, t) * damage;
       info.force = def.force * lerp(1, BELLOWS.edgeForce, t);
       info.point.copy(e.center);
@@ -541,6 +542,7 @@ export class Bellows {
     if (!ctx.gore.downed?.(enemy.char)) {
       const info = this.info;
       info.type = BELLOWS.seizeType;
+      info.trick = undefined;
       info.amount = BELLOWS.seizeDamage;
       info.force = 0;
       info.point.copy(enemy.center);
@@ -671,6 +673,7 @@ export class Bellows {
       // co-op the host does the same with its own.
       const info = this.info;
       info.type = BELLOWS.puntType;
+      info.trick = 'bellowsLaunch';
       info.amount = BELLOWS.launchDamage * damage;
       info.force = BELLOWS.launchForce;
       info.point.copy(e.center);
@@ -761,6 +764,7 @@ export class Bellows {
         f.struck[f.count++] = e.uid;
         const info = this.info;
         info.type = BELLOWS.puntType;
+        info.trick = f.self ? 'bellowsBowl' : 'corpseBowl';
         info.amount = BELLOWS.bowlDamage;
         info.force = BELLOWS.bowlForce;
         info.point.copy(e.center);

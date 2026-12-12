@@ -14,6 +14,7 @@ import type { DamageInfo } from '../core/contracts';
 import type {
   ActiveEffect, CallInId, DamageResult, EnemyInstance, KillEvent, PerkId, PickupKind, PowerupId, ProgressionSystem, StreakProgress,
 } from '../core/gameplay';
+import { countsAsHeadshot } from '../core/gameplay';
 import type { Flight } from '../vehicles/flight';
 import { ALLY_SOURCE } from '../allies/data';
 import { ACTIVE } from '../contracts/select';
@@ -404,7 +405,7 @@ class Progression implements ProgressionSystem {
     if (!ASSIST_SOURCES.test(damage.source)) {
       this.streaksV2.onHit(enemy, damage, result, now);
     }
-    if (!result.headshot || result.killed || ASSIST_SOURCES.test(damage.source)) return;
+    if (!result.headshot || result.killed || !countsAsHeadshot(damage) || ASSIST_SOURCES.test(damage.source)) return;
     this.noteHeadshot(enemy, now);
     this.scoreKeeper.onHeadshotHit(enemy, this.combo, result);
   }

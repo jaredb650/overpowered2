@@ -511,6 +511,7 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
       expect(kills[0]!.k.damage.source).toBe('execute_stomp');
+      expect(kills[0]!.k.headshot).toBe(false);
       expect(kills[0]!.k.damage.type).toBe('melee');
       expect(kills[0]!.k.damage.region).toBe('head');
       expect(kills[0]!.k.damage.dir.y).toBeCloseTo(-1, 5);

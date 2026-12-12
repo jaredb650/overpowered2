@@ -229,6 +229,8 @@ export interface Projectile {
   lastClinkAt: number;
   /** True once the player has snatched or batted this enemy grenade back. */
   thrownBack: boolean;
+  /** Kept on this projectile until it explodes, even across a co-op return verdict. */
+  trick?: ExplosionSpec['trick'];
   /** An enemy's grenade: the uid of the man who threw it (ProjectileSpec.thrower), 0 for none. */
   thrower: number;
   /**
@@ -342,7 +344,7 @@ export class Projectiles {
   /** The rocket fuse's look ahead (`solidAhead`): its own, so it never overwrites `wallHit` mid-step. */
   private readonly aheadHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
   private readonly steerTargets: import('../core/gameplay').VehicleRadarTarget[] = [];
-  private readonly blastSpec = {
+  private readonly blastSpec: ExplosionSpec = {
     radius: 0, damage: 0, kind: 'rocket' as ExplosionKind, source: '', team: 'player' as Team,
     instakill: undefined as boolean | undefined, selfDamage: undefined as number | undefined,
     playerPush: undefined as number | undefined, normal: undefined as THREE.Vector3 | undefined,
@@ -468,6 +470,7 @@ export class Projectiles {
     p.initialFuse = p.fuse;
     p.lastClinkAt = -Infinity;
     p.thrownBack = false;
+    p.trick = undefined;
     p.thrower = spec.thrower ?? 0;
     p.returnedNet = 0;
     p.awaiting = false;
@@ -1129,6 +1132,7 @@ export class Projectiles {
     const chargeMult = forceCharge && o.charge ? o.charge.direct : 1;
     o.bossDamage = p.bossDamage !== undefined ? p.bossDamage * chargeMult : undefined;
     o.throughWall = p.throughWall;
+    if (p.lastHit >= 0 && p.lastHit !== enemy.uid) o.trick = 'throughBody';
     const owner = p.creditOwner;
     const world = owner ? this.ctx.coop?.world : null;
     if (!world) return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
@@ -2316,6 +2320,7 @@ export class Projectiles {
               p.velocity.addScaledVector(n, 2.5);
             }
             c.audio.play('riot_shield_hit', { position: p.position, volume: 0.78, pitch: 1.08, pitchJitter: 0.08 });
+            p.trick ??= 'shieldBounce';
             this.playGrenadeClink(p, -into, 1.2, 10);
             c.fx.sparks?.(hit.point, n, 8, 0xffe0a0);
             continue;
@@ -2422,6 +2427,7 @@ export class Projectiles {
     const c = this.ctx;
     const at = this.end.copy(p.position);
     const isRocket = p.kind === 'rocket';
+    p.trick = 'airburst';
     if (p.explosive) this.explode(p, undefined);
     c.fx.ring(at, UP, '#ffaa38', Math.max(isRocket ? 5.2 : 3.6, p.blastRadius * 1.15));
     c.fx.sparks(at, dir, isRocket ? 36 : 26, '#ffc864');
@@ -2554,6 +2560,11 @@ export class Projectiles {
     b.damage = p.blastDamage;
     b.kind = p.blastKind;
     b.source = p.source;
+    b.trick = p.trick;
+    if (!b.trick && p.sticky && p.stuckEnemy) {
+      b.trick = !p.stuckEnemy.alive || p.stuckEnemy.uid !== p.stuckEnemyUid ? 'corpseStick'
+        : p.stuckOnShield ? 'shieldStick' : 'stick';
+    }
     b.team = p.team;
     b.instakill = p.blastInstakill;
     b.selfDamage = p.blastSelf;
@@ -2563,6 +2574,7 @@ export class Projectiles {
     b.cosmetic = p.ghost;
     b.mirrored = p.blastMirrored;
     // Still the man's own grenade only while it is his: kicked or caught back, it is the player's.
+    b.thrower = p.kind === 'grenade' && p.thrower > 0 ? p.thrower : undefined;
     b.throwTag = p.team === 'enemy' && p.blastTag > 0 ? p.blastTag : undefined;
     b.normal = normal;
     b.worldObject = undefined;
@@ -2814,6 +2826,13 @@ export class Projectiles {
       if (copy >= 0) this.retire(copy);
       return;
     }
+    // Read the flight state before changing teams or waiting for the host. A resting grenade is a different shot.
+    if (p.kind === 'rocket') p.trick = 'rocketShot';
+    else if (p.resting) p.trick = 'groundShot';
+    else if (p.trick === 'punt' || p.trick === 'framePunt') p.trick = 'puntShot';
+    else if (p.trick === 'bat') p.trick = 'batShot';
+    else if (p.trick === 'throwBack') p.trick = 'throwShot';
+    else p.trick = 'airShot';
     // A guest's own returned grenade the host has not yet given them: shot, it goes off when the host says so, if it does.
     if (p.awaiting) {
       p.fuse = 0;
@@ -2980,7 +2999,10 @@ export class Projectiles {
     const r2 = radius * radius;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (p.kind === 'grenade' && !p.cosmetic && p.fuse > 0.08 && p.position.distanceToSquared(center) < r2) p.fuse = 0.08;
+      if (p.kind === 'grenade' && !p.cosmetic && p.fuse > 0.08 && p.position.distanceToSquared(center) < r2) {
+        p.fuse = 0.08;
+        p.trick ??= 'grenadeChain';
+      }
     }
   }
 
@@ -3285,6 +3307,7 @@ export class Projectiles {
     p.team = 'player';
     p.resting = false;
     p.thrownBack = true;
+    p.trick = how === 'kick' ? 'punt' : how === 'slice' ? 'bat' : 'throwBack';
     p.fuse = safeThrowbackFuse(p.fuse);
     p.initialFuse = Math.max(p.initialFuse, p.fuse);
     p.life = p.fuse + 1;
@@ -3386,6 +3409,7 @@ export class Projectiles {
       this.convertToPlayerGrenade(best, this.ctx.weapons?.modifiers.damage ?? 1, how);
     } else {
       best.resting = false;
+      best.trick = how === 'kick' ? 'punt' : 'bat';
       best.fuse = safeThrowbackFuse(best.fuse);
       best.life = best.fuse + 1;
       if (how === 'kick' || how === 'slice') {
@@ -3417,6 +3441,7 @@ export class Projectiles {
       if (p.cosmetic && p.netId === 0) continue;
       if (p.position.distanceToSquared(center) > r2) continue;
       this.convertToPlayerGrenade(p, 1.35, 'kick');
+      p.trick = 'framePunt';
       const dir = this.w.subVectors(p.position, awayFrom);
       dir.y = 0;
       if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);

@@ -27,7 +27,7 @@ import { AUGER } from './auger';
 import { PressureWaves, waveReach, type WaveTally } from './pressure';
 import { Projectiles } from './Projectiles';
 import { spotterReset, spotterUpdate } from './quiverSpotter';
-import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
+import { isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 import type { DecoyTarget } from '../core/targets';
 import { cutPoint, toView } from './melee/deflect';
@@ -79,6 +79,8 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.cosmetic = from.cosmetic;
   to.mirrored = from.mirrored;
   to.throwTag = from.throwTag;
+  to.thrower = from.thrower;
+  to.trick = from.trick;
 }
 
 interface HitSlot {
@@ -324,6 +326,7 @@ export class Combat implements CombatSystem {
       blast.radius = e.radius;
       blast.damage = e.damage;
       blast.source = e.source;
+      blast.trick = e.chained ? 'chainBlast' : e.kind;
       const execBlast = e.source.startsWith('execute_');
       blast.selfDamage = execBlast ? 0 : undefined;
       blast.playerPush = execBlast ? 0 : undefined;
@@ -830,6 +833,9 @@ export class Combat implements CombatSystem {
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
         o.throughWall = throughWall;
+        if (bounces < (spec.ricochet ?? 0)) o.trick = 'bank';
+        else if (r.kills > 0) o.trick = 'collateral';
+        else if (r.hitEnemy) o.trick = 'throughBody';
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
@@ -1183,6 +1189,7 @@ export class Combat implements CombatSystem {
       o.shieldMode = spec.shieldMode;
       o.load = spec.load;
       o.armour = spec.armour;
+      o.trick = 'headHop';
       this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
       this.feel.stop(HIT_STOP.judgeHeadshot, true);
       at.copy(head);
@@ -1230,6 +1237,7 @@ export class Combat implements CombatSystem {
       o.force = spec.force ?? 0;
       o.severMult = spec.severMult ?? 1;
       o.load = spec.load;
+      o.trick = 'bank';
       this.strike(target, to, this.vA.copy(dir).negate(), dir, undefined, undefined, dealt, o);
       at.copy(to);
       dealt *= 0.8;
@@ -1252,6 +1260,7 @@ export class Combat implements CombatSystem {
       const dir = this.vF.subVectors(to, from).normalize();
       c.fx.arc(from, to, 0x88ddff);
       const o = this.strikeOptions('shock', spec.source);
+      o.trick = 'arc';
       o.quiet = true;
       this.strike(e, to, this.vA.copy(dir).negate(), dir, undefined, undefined, damage, o);
     }
@@ -1695,9 +1704,8 @@ export class Combat implements CombatSystem {
 
     if (hit.count > 0) c.hud.hitMarker(hit.kills > 0 ? 'kill' : 'body');
     if (hit.kills > 0 && spec.team === 'player' && isThrowbackSource(spec.source)) {
+      // ScoreKeeper pays the specific throw, kick, bat or trick shot once per victim.
       c.hud.callout?.('RETURN TO SENDER');
-      c.hud.feed(`RETURN TO SENDER (+${THROWBACK.bonusScore})`, '#ffb347');
-      c.progression?.award?.(THROWBACK.bonusScore, 'RETURN TO SENDER', center);
     }
     const near = closeness > 0.5 && def.fovPunch > 0 ? HIT_STOP.explosionNear : 0;
     const stop = Math.min(HIT_STOP.explosionMax, near + hit.kills * HIT_STOP.explosionKills);
@@ -1765,6 +1773,16 @@ export class Combat implements CombatSystem {
     o.vaporize = spec.vaporize === true;
     o.explosionId = id;
     o.throwTag = spec.throwTag;
+    o.trick = spec.trick;
+    if (spec.thrower === e.uid) {
+      if (spec.trick === 'throwBack') o.trick = 'signedFor';
+      else if (spec.trick === 'punt') o.trick = 'puntReturn';
+      else if (spec.trick === 'bat') o.trick = 'batReturn';
+      else if (!spec.trick && spec.team === 'enemy') o.trick = 'ownGoal';
+    }
+    if (spec.kind === 'lanceCombo' || spec.kind === 'lanceComboSticky' || spec.kind === 'lanceComboArc' || spec.kind === 'lanceComboImplosion') {
+      o.trick = spec.kind;
+    }
     o.quiet = true;
     const res = this.strike(e, e.center, UP, dir, undefined, undefined, amount, o);
     // A co-op guest's blast on a body its own contact already killed: in single player that body was gone by now.

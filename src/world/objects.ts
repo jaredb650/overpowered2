@@ -520,12 +520,12 @@ export class Objects implements WorldObjects {
     }
   }
 
-  private hurt(e: Explosive, amount: number, source: string): void {
+  private hurt(e: Explosive, amount: number, source: string, chained = false): void {
     if (!e.alive) return;
     e.hp -= amount;
     if (e.hp > 0) return;
     if (this.link?.guest) this.link.guessed('x', e.id);
-    this.detonate(e, source);
+    this.detonate(e, source, chained);
   }
 
   // ---- co-op: a guest's hits on the host, and the host's word on a guest (net/world/props.ts) -------------------
@@ -569,7 +569,7 @@ export class Objects implements WorldObjects {
     }
   }
 
-  private detonate(e: Explosive, source: string): void {
+  private detonate(e: Explosive, source: string, chained = false): void {
     const { fx, render, audio, camera, events, player } = this.ctx;
     const barrel = e.kind === 'barrel';
     const spec = barrel ? BARREL : TANK;
@@ -587,7 +587,7 @@ export class Objects implements WorldObjects {
     if (this.link?.guest) return this.link.feel(c, spec.radius, spec.damage, e.kind, source);
     this.link?.broke('x', e.id, source);
     this.fire.spillFuel(e.pos, UP, barrel ? 1.5 : 2.6, 'oil', 0.75);
-    events.emit('world:explosion', { position: c, radius: spec.radius, damage: spec.damage, kind: e.kind, source });
+    events.emit('world:explosion', { position: c, radius: spec.radius, damage: spec.damage, kind: e.kind, source, chained });
     // Combat skips the world for a blast the world set off, so a barrel against a wall wears it here.
     const chainSource = barrel ? 'barrel' : 'hazard_chain';
     this.walls.blast(c, spec.radius, spec.damage, chainSource);
@@ -641,8 +641,8 @@ export class Objects implements WorldObjects {
       if (now < c.at) continue;
       this.chain.splice(i, 1);
       // Co-op host: the chain is still the doing of whoever set off the first one.
-      if (this.link) this.link.as(c.owner, () => this.hurt(c.e, 1e6, c.source));
-      else this.hurt(c.e, 1e6, c.source);
+      if (this.link) this.link.as(c.owner, () => this.hurt(c.e, 1e6, c.source, true));
+      else this.hurt(c.e, 1e6, c.source, true);
     }
     for (const e of this.explosives) {
       if (e.alive) {

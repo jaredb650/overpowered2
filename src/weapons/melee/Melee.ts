@@ -2626,6 +2626,8 @@ export class Melee {
 
     const point = hit ? hit.point : near;
     const o = this.combat.strikeOptions(type, source);
+    if (this.drawingSlash) o.trick = 'draw';
+    else if (this.swing.move === 'heavyThrust') o.trick = this.claymore ? 'claymoreThrust' : 'thrust';
     o.force = force ?? swing.force ?? row.force;
     // The flurry holds him on the blade (FLURRY_SINK): stabs 1 to N-1 push nothing, and the last lets a man it does not kill go
     // toward the player, the way the blade comes out. A kill is held and thrown off by the pull-out (flurryPull).

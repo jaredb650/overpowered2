@@ -761,6 +761,7 @@ export class Harpoon {
       dmg.dir.copy(dir);
       dmg.force = HARPOON.force;
       dmg.source = this.source;
+      dmg.trick = this._skeweredCount > 0 ? 'skewer' : undefined;
       dmg.region = h.region;
       dmg.bone = h.bone;
       dmg.severMult = HARPOON.severMult;
@@ -1267,6 +1268,7 @@ export class Harpoon {
       dmg.dir.copy(dir);
       dmg.force = HARPOON.force;
       dmg.source = s.source;
+      dmg.trick = s.skeweredCount > 0 ? 'skewer' : undefined;
       dmg.region = h.region;
       dmg.bone = h.bone;
       dmg.severMult = HARPOON.severMult;

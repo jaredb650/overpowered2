@@ -779,6 +779,8 @@ export interface ShotResult {
 }
 
 export interface ExplosionSpec {
+  /** Carried to each victim, including when the blast is queued. */
+  trick?: DamageInfo['trick'];
   radius: number;
   damage: number;
   kind: ExplosionKind;
@@ -812,6 +814,8 @@ export interface ExplosionSpec {
    * to every hit it makes (DamageInfo.throwTag), so a death is put down to the right thrower however many frags are in the air.
    */
   throwTag?: number;
+  /** Original thrower's uid, retained after a return to recognize his own grenade killing him. */
+  thrower?: number;
   /**
    * Co-op: another player's blast, played here by this screen's copy of what made it (a call-in flown on every screen). Drawn,
    * heard and felt, and nothing more: it hurts nobody, breaks nothing and is never sent on.
@@ -1429,6 +1433,12 @@ export interface HudSystem extends GameSystem {
 // ---------------------------------------------------------------------------------------------
 // Events and context
 // ---------------------------------------------------------------------------------------------
+
+// Physical head hits still drive hit reactions. Only shots count toward accuracy, score and headshot streaks.
+export function countsAsHeadshot(d: DamageInfo): boolean {
+  return (d.type === 'bullet' || d.type === 'pellet') && d.trick !== 'selfPistol'
+    && d.source !== 'scramble_pistol' && !d.source.startsWith('execute_');
+}
 
 export interface KillEvent {
   enemy: EnemyInstance;

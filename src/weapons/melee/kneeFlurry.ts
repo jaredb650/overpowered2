@@ -505,6 +505,7 @@ export class KneeFlurry {
     const wasAlive = e.alive;
     if (wasAlive) {
       const o = combat.strikeOptions('slash', 'sword');
+      o.trick = 'kneeFlurry';
       o.force = 0;
       o.headshotMult = 1;
       o.severMult = 0;
@@ -519,6 +520,7 @@ export class KneeFlurry {
       // If a frontal shield blocked the strike, cut from behind so the draw slash ALWAYS hits and kills him.
       if (e.alive && res.blocked) {
         const o2 = combat.strikeOptions('slash', 'sword');
+        o2.trick = 'kneeFlurry';
         o2.force = 0;
         o2.headshotMult = 1;
         o2.severMult = 0;

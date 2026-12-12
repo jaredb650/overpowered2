@@ -4,7 +4,8 @@
 
 | File | What it is |
 |---|---|
-| `data.ts` | Every number. Tune here |
+| `data.ts` | Ladder, multipliers, general styles and multi-kill rewards |
+| `skillshots.ts` | Kill feed names, move bonuses and the rules that select one per victim |
 | `implants.ts` | The Implants v2 catalogue & `Loadout`: 3 families (`streak`, `hardware`, `chip`), 20 Streak Implants (Mk I/II/III), 18 Hardware & Off-Label units, 9 Maker Sets, 2→4 slot tracks, `CORE` (`adrenaline`, `geneva`; `slowmo` is now a fittable Streak Implant). Pure, no three.js. See "Implants" below |
 | `hardware.ts` | Runtime controller for all 19 Hardware & Off-Label units (Jump Jet, Blast Boots, Dermal Plating, Second Heart, Mag Boots, Surge Thruster, Recoil Thrusters, Hydraulic Arm, Blast Lining, Steady Hand, Glare Shutters, Kinetic Plating, Cloak Weave, Slide Spikes, Voice Box, Field Medic, Glass Jaw, Bleeder, Heavy Frame) |
 | `streaksV2.ts` | Runtime controller for the 12 new v2 Streak Implants, Mk I/II/III scaling, all 9 Maker Set 2pc/3pc bonuses, all 10 cross-item synergies, and HUD trigger progress pills |
@@ -144,6 +145,38 @@ SLOWMO: hits on one head inside 0.35 s count once. At 10 rounds a second a burst
 **Geneva Suggestion.** `enemy:executed` pays `STYLE.geneva` on top of the kill, through the usual multipliers, and starts the `geneva` effect, which stacks to 5 and scales damage and fire rate per stack (`STACK.geneva*`). It has no grade and borrows `style_bonus` for its sound. See `docs/notes/contracts.md`.
 
 **Grades.** One grade shows at a time, the highest in `GRADE_RANK`: Berserk, SLOWMO, Time Warp, Hellfire, Overdrive, Chain Storm, Blood Thirst, Butcher, Chain Reaction, Skyfall, Adrenaline. The capsules have no grade. SLOWMO outranks Hellfire on purpose: see Known limitations. Death sets the `death` grade, which nothing else did.
+
+## Skillshots
+
+Each enemy kill gets one primary name. The feed shows the total for that victim. Add the move bonus to the enemy's base value and any qualifying headshot, movement, range, status and multi-kill bonuses, then multiply by combo, speed and Overtime. Ordinary gun kills keep their base value. Executions still grant their separate once-per-scene reward.
+
+| How the kill happened | Feed name | Move bonus |
+|---|---|---:|
+| Stomp a downed enemy's head | HEADSTOMP | +150 |
+| Perform the stomp execution | CURB STOMP | +100 |
+| A cornered soldier turns his pistol on himself | LAST RESORT | +250 |
+| Scramble causes the sidearm outcome | OVERRIDE | +225 |
+| Throw a grenade back by hand | RETURN TO SENDER | +150 |
+| Hit the original thrower with the throwback | SIGNED FOR | +250 |
+| Bat a grenade with a melee weapon | HOME RUN | +225 |
+| Punt a grenade | FIELD GOAL | +250 |
+| Kill the original thrower with the punt | PUNT RETURN | +350 |
+| Shoot a resting grenade | SHORT FUSE | +125 |
+| Shoot a grenade in flight | SKEET SHOOTER | +300 |
+| Shoot a thrown-back grenade in flight | HOT POTATO | +400 |
+| Shoot a batted grenade in flight | LINE DRIVE | +425 |
+| Shoot a punted grenade in flight | DROP GOAL | +450 |
+| Shoot down an incoming rocket | INTERCEPTOR | +350 |
+| Knock an enemy into another enemy | HUMAN BOWLING | +200 |
+| Punt a corpse into another enemy | DEAD WEIGHT | +250 |
+| Shoot a launched enemy before landing | CLAY PIGEON | +175 |
+| Land a headshot on that launched enemy | PULL! | +250 |
+| Hit a head through cover | X-RAY VISION | +200 |
+| Trigger a second barrel or fuel tank in a chain | DOMINO EFFECT | +200 |
+
+A punt that kills the thrower and a bystander gives the thrower **PUNT RETURN** and the bystander **FIELD GOAL**. Shooting the same punt in flight earns **DROP GOAL** for each victim instead. A grenade interaction that kills nobody earns no kill bonus.
+
+Use `damage.source` for moves with their own source and `damage.trick` when multiple actions share a source. Carry the latter on the projectile or blast and clear it on reuse. Co-op sends the key with the host's kill confirmation. The credited player applies their own multipliers. Physical head hits still drive damage reactions, while only eligible shots count as scoring headshots.
 
 ## Call-ins
 

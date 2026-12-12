@@ -16,6 +16,7 @@
  * Whose kill it was is credit.ts's word (`by`), so each player's own browser pays and scores only their kills.
  */
 import * as THREE from 'three';
+import { isKillTrick, killTrick } from '../../progression/skillshots';
 import type { DamageInfo } from '../../core/contracts';
 import type { DamageResult, EnemyId, EnemyInstance, KillEvent } from '../../core/gameplay';
 import type { GoreRegion } from '../../characters/rig';
@@ -48,7 +49,7 @@ export type HitEvent =
    * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round. `kg`: packed kick-kill gore
    * and/or wall-splat outcome (weapons/melee/kickGore.ts `packKickWire`), left out when none.
    */
-  | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; d: WireHit }
+  | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; trick?: DamageInfo['trick']; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
   /**
@@ -158,7 +159,9 @@ export class Hits implements WorldModule {
       w.listen('enemy:killed', event => {
         const by = this.credit.slot(event.enemy.uid);
         const found = w.manager.model.foundKill;
+        const trick = killTrick(event);
         w.send({ t: 'kill', uid: event.enemy.uid, id: event.enemy.id, at: event.enemy.position.toArray() as Vec, yaw: event.enemy.yaw,
+          ...(trick && { trick }),
           gib: event.gibbed, by, head: event.headshot, k: packKill(found), ...(found.kickGore ? { kg: found.kickGore } : {}), d: packHit(event.damage) });
       });
       // With each plate's bone, lowest bit first: a guest's copy of a soldier wears another list (damage.ts `armourCutShown`).
@@ -618,7 +621,7 @@ export class Hits implements WorldModule {
       const damage = unpackHit(value.d, 256);
       if (damage && value.by !== undefined && value.by === session.lobby.me?.slot) {
         // The enemy's own object may be another enemy by now (the pool): a stand-in carries what a kill's listeners read.
-        this.ownKill(standIn(foretold, value), damage, value.gib === true, value.head === true);
+        this.ownKill(standIn(foretold, value), damage, value);
       }
     } finally {
       ctx.events.emit('coop:kill', { by: Number.isInteger(value.by) ? value.by! : -1, id: value.id, boss: foretold.boss === true, head: value.head === true });
@@ -657,7 +660,7 @@ export class Hits implements WorldModule {
         const then = this.onKill.get(value.uid);
         if (then) for (const run of then) run(enemy);
         // My own kill: my browser pays, scores and counts it, as the host's does its own.
-        this.ownKill(enemy, damage, value.gib === true, value.head === true);
+        this.ownKill(enemy, damage, value);
       } else {
         // Somebody else's killing round, where it landed: blood and the thud of it, or for a head its red mist. And what
         // the death sounds like there, which this player's own kills get from their `enemy:killed`.
@@ -669,7 +672,9 @@ export class Hits implements WorldModule {
     }
   }
 
-  private ownKill(enemy: Enemy, damage: DamageInfo, gibbed: boolean, headshot: boolean): void {
+  private ownKill(enemy: Enemy, damage: DamageInfo, value: Extract<HitEvent, { t: 'kill' }>): void {
+    if (isKillTrick(value.trick)) damage.trick = value.trick;
+    const gibbed = value.gib === true, headshot = value.head === true;
     const { ctx } = this.w;
     const p = ctx.player;
     const event: KillEvent = { enemy, damage, headshot, gibbed, sliced: !!damage.slicePlaneNormal, severedCount: enemy.char.severed.size + (ctx.gore.headGoing?.(enemy.char) ? 1 : 0),

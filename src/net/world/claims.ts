@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { CG, type DamageInfo, type ExplosionKind } from '../../core/contracts';
+import { isKillTrick } from '../../progression/skillshots';
 import { DevFlags } from '../../core/devflags';
 import { kitMesh, moveKitImpact } from '../../gore/surface';
 import type { DamageResult, EnemyInstance, ExplosionSpec } from '../../core/gameplay';
@@ -98,6 +99,11 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
   if (validVec(w.slicePlaneNormal) && Math.hypot(w.slicePlaneNormal[0], w.slicePlaneNormal[1], w.slicePlaneNormal[2]) > 1e-3) {
     d.slicePlaneNormal = new THREE.Vector3(w.slicePlaneNormal[0], w.slicePlaneNormal[1], w.slicePlaneNormal[2]).normalize();
   }
+  if (isKillTrick(w.trick) && w.trick !== 'selfPistol') {
+    const bayonet = w.trick === 'bayonetHook' || w.trick === 'bayonetDrive' || w.trick === 'bayonetCharge';
+    if (!bayonet || (d.source === 'furrow' && d.type === 'slash')) d.trick = w.trick;
+  }
+  if (w.throughWall === true) d.throughWall = true;
   if (w.gib === true) d.gib = true;
   if (w.pierces === true) d.pierces = true;
   if (w.armorPiercing === true) d.armorPiercing = true;
@@ -106,8 +112,6 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
   if (within(w.headshotMult, 0, 1000)) d.headshotMult = w.headshotMult;
   if (within(w.reach, 0, 1000)) d.reach = w.reach;
   if (typeof w.blastKind === 'string' && Object.hasOwn(EXPLOSIONS, w.blastKind)) d.blastKind = w.blastKind as ExplosionKind;
-  if (d.source === 'furrow' && d.type === 'slash' &&
-      (w.trick === 'bayonetHook' || w.trick === 'bayonetDrive' || w.trick === 'bayonetCharge')) d.trick = w.trick;
   if (LOADS.includes(w.load as NonNullable<DamageInfo['load']>)) d.load = w.load as DamageInfo['load'];
   if (ARMOURS.includes(w.armour as NonNullable<DamageInfo['armour']>)) d.armour = w.armour as DamageInfo['armour'];
   if (typeof w.shieldMode === 'string' && SHIELD_MODES.has(w.shieldMode as ShieldMode)) d.shieldMode = w.shieldMode as ShieldMode;

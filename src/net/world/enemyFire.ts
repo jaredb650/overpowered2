@@ -125,7 +125,10 @@ export class EnemyFire {
     });
     w.router.host('projhit', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || w.life(from).down) return;
-      (w.ctx.combat as unknown as { detonateProjectile?(id: number): void }).detonateProjectile?.(value.id);
+      const world = w.ctx.coop?.world;
+      const before = world?.creditAs(from);
+      try { (w.ctx.combat as unknown as { detonateProjectile?(id: number): void }).detonateProjectile?.(value.id); }
+      finally { world?.creditAs(before ?? null); }
     });
     w.router.host('projret', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how)) return;

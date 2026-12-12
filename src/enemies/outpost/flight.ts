@@ -323,7 +323,7 @@ const _head = new THREE.Vector3();
 const _left = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _back = new THREE.Vector3();
-const SHOT: DamageInfo = { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '', region: 'head' };
+const SHOT: DamageInfo = { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '', region: 'head', trick: 'selfPistol' };
 
 /** Each frame of the cornered stand-offs that are not a surrender. False once he is running again. */
 export function standOff(o: Outpost, s: Soldier, now: number): boolean {

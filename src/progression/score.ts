@@ -9,6 +9,7 @@ import type { DamageResult, EnemyInstance, KillEvent } from '../core/gameplay';
 import { rulesCustom } from '../contracts/crucible';
 import { readHighScore, writeHighScore } from '../contracts/scores';
 import { ACTIVE } from '../contracts/select';
+import { basicKill, skillshot } from './skillshots';
 import { Combo } from './counters';
 import { overtimeRate } from './overtime';
 import { GIFT_SOURCES, HEADSHOT_COLOR, MULTI_KILLS, SCORE, STYLE, STYLE_COLOR, hitText } from './data';
@@ -110,10 +111,14 @@ export class ScoreKeeper {
     this.label = '';
     let color: string | undefined;
 
+    const move = skillshot(e, this.ctx.player.parked);
+    if (move) this.style(move);
     if (e.headshot) {
       this.bonus += SCORE.headshot;
-      this.label = 'HEADSHOT';
-      color = HEADSHOT_COLOR;
+      if (!move) {
+        this.label = 'HEADSHOT';
+        color = HEADSHOT_COLOR;
+      }
     }
     if (e.enemy.frozen > 0) this.style(STYLE.shatter);
     if (e.sliced) this.style(STYLE.sliced);
@@ -151,8 +156,10 @@ export class ScoreKeeper {
     }
     if (bonus > 0 && label && label !== 'HEADSHOT') audio.play('style_bonus');
 
-    this.float(e.enemy, hitText(label, points), color ?? (label ? STYLE_COLOR : undefined));
-    hud.feed(label ? `${label} +${points}` : `Enemy eliminated +${points}`, color ?? (label ? STYLE_COLOR : undefined));
+    const name = label || basicKill(e.damage.source);
+    if (label) color ??= STYLE_COLOR;
+    this.float(e.enemy, hitText(name, points), color);
+    hud.feed(`${name} +${points}`, color);
     return points;
   }
 
