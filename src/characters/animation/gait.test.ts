@@ -5,6 +5,7 @@ import { ARCHETYPES, archetypeById, rigFor } from '../archetypes';
 import { ELITE_CARRY } from '../elite/carry';
 import { isEliteId } from '../elite/ids';
 import { readModelHeader } from '../format';
+import { parseModel } from '../model';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
 import { HumanoidAnimator } from './HumanoidAnimator';
 
@@ -205,6 +206,22 @@ describe('co-op katana', () => {
 describe('humanoid pose clearance', () => {
   const sockets = (id: string) => readModelHeader(readFileSync(`public/assets/characters/${id}.bin`)).meta.sockets;
 
+  // Rigid chest plate vertices stay fixed in chest space. Check the sleeve radius against
+  // the actual plate, since the elbow joint alone can clear the ribs while the arm clips.
+  function chestPlate(id: string, scale: number): THREE.Vector3[] {
+    const bytes = readFileSync(`public/assets/characters/${id}.bin`);
+    const { meta, attributes } = parseModel(new Uint8Array(bytes).buffer);
+    const chest = new THREE.Vector3(...meta.skeleton[H.chest]!.pos);
+    const plate: THREE.Vector3[] = [];
+    for (let i = 0; i < meta.vertexCount; i++) {
+      if (attributes.skinIndex!.getX(i) !== H.chest || attributes.skinWeight!.getX(i) < 0.99) continue;
+      const p = new THREE.Vector3().fromBufferAttribute(attributes.position, i).sub(chest);
+      if (p.z > 0.06 * scale && p.y < 0.21 * scale && p.y > -0.14 * scale) plate.push(p);
+    }
+    expect(plate.length, id).toBeGreaterThan(50);
+    return plate;
+  }
+
   it('keeps both elbows outside the ribs and the supporting palm on the prop across the cast', () => {
     let checked = 0;
     for (const def of ARCHETYPES) {
@@ -212,8 +229,11 @@ describe('humanoid pose clearance', () => {
       if (!prop || def.stance === 'blades') continue;
       const grip = sockets(prop.model).foregrip;
       if (!grip) continue;
-      const { root, bones, anim } = body(def.id);
+      const { root, bones, anim, rig } = body(def.id);
       const scale = def.proportions.scale;
+      const plate = def.stance === 'heavy' ? chestPlate(def.id, scale) : null;
+      const segment = new THREE.Line3(), nearest = new THREE.Vector3();
+      let margin = Infinity;
       const { handL, handR } = sockets(def.id);
       const socketPos = new THREE.Vector3(...handR!.pos);
       const socketRot = new THREE.Quaternion(...handR!.rot);
@@ -238,10 +258,23 @@ describe('humanoid pose clearance', () => {
         for (const elbow of [H.foreArmL, H.foreArmR]) {
           const p = new THREE.Vector3().setFromMatrixPosition(bones[elbow]!.matrixWorld).applyMatrix4(local);
           closest = Math.min(closest, Math.hypot(p.x / (0.2 * def.proportions.bulk), p.z / 0.16) / scale);
+          if (!plate) continue;
+          for (const bone of [elbow - 1, elbow]) {
+            segment.start.setFromMatrixPosition(bones[bone]!.matrixWorld).applyMatrix4(local);
+            segment.end.setFromMatrixPosition(bones[bone + 1]!.matrixWorld).applyMatrix4(local);
+            // The top of the sleeve merges into the shoulder by design.
+            if (bone !== elbow) segment.start.lerp(segment.end, 0.45);
+            const radius = rig.bones[bone]!.hit!.radius;
+            for (const vertex of plate) {
+              segment.closestPointToPoint(vertex, true, nearest);
+              margin = Math.min(margin, (nearest.distanceTo(vertex) - radius) / scale);
+            }
+          }
         }
       }
       expect(worstGap, def.id).toBeLessThan(0.005);
       expect(closest, def.id).toBeGreaterThan(1);
+      if (plate) expect(margin, def.id).toBeGreaterThan(0);
       checked++;
     }
     expect(checked).toBeGreaterThanOrEqual(18);

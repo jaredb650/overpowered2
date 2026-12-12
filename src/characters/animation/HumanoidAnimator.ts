@@ -293,6 +293,8 @@ export interface CarryPose {
   runPitch?: number;
   /** Extra forward bend of the trunk: negative leans back against a weight. */
   bend?: number;
+  /** Chest turn in radians to bring the support shoulder forward, overriding the stance. */
+  turn?: number;
   /** Share of the gait's twist and roll the trunk keeps: under a shield or a heavy gun it swings less. */
   steady?: number;
   /** Where the elbows go (right, left), in body axes. */
@@ -734,7 +736,12 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly weaponPos = new THREE.Vector3();
   private readonly weaponQ = new THREE.Quaternion();
   private readonly support = new SupportGrip();
-  private carryTurn = 0;
+  private carryReach = 0;
+
+  private get carryTurn(): number {
+    const turn = this.stance === 'heavy' ? 0.68 : this.stance === 'shoulder' ? 0.58 : 0.42;
+    return this.carryReach * (this.carry?.turn ?? turn);
+  }
 
   constructor(
     private readonly bones: readonly THREE.Bone[],
@@ -1194,7 +1201,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.stepAside = 0;
     this.needsHome = true;
-    this.moveBlend = this.runBlend = this.carryTurn = 0;
+    this.moveBlend = this.runBlend = this.carryReach = 0;
     this.vel.set(0, 0, 0);
     this.speed = 0;
     this.clearHitState();
@@ -1258,7 +1265,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.stepAside = 0;
     this.needsHome = true;
-    this.moveBlend = this.runBlend = this.carryTurn = 0;
+    this.moveBlend = this.runBlend = this.carryReach = 0;
     this.vel.set(0, 0, 0);
     this.speed = 0;
     this.clearHitState();
@@ -1325,7 +1332,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.blockHold = 0;
     this.stepAside = 0;
-    this.moveBlend = this.runBlend = this.carryTurn = 0;
+    this.moveBlend = this.runBlend = this.carryReach = 0;
     this.leanFwd = this.leanSide = 0;
     this.fwdAccel = this.lastFwd = 0;
     this.speed = 0;
@@ -1333,6 +1340,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.spine.clear(); this.chest.clear(); this.head.clear(); this.pelvis.clear();
     this.armLS.clear(); this.armRS.clear(); this.recoil.clear(); this.landing.clear();
     this.clearHitState();
+    for (const h of this.hands) h.limb?.a.position.copy(h.shoulderOffset);
     this.hands[0]!.planted.set(0, 0, 0);
     this.hands[1]!.planted.set(0, 0, 0);
     this.reel = this.flail = this.flailW = this.buckle = this.buckleW = 0;
@@ -2016,8 +2024,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Lead with the support shoulder so a two-handed reach runs forward of the ribs.
     // Ease back to square when letting go. The head and the prop keep their heading.
     const twoHands = this.grip?.foregrip && !this.armGoneL && !this.armGoneR;
-    const lead = twoHands ? (this.stance === 'shoulder' ? 0.58 : 0.42) * this.posture.carryWeight * (1 - this.planBlend) : 0;
-    this.carryTurn = damp(this.carryTurn, lead, 14, dt);
+    const lead = twoHands ? this.posture.carryWeight * (1 - this.planBlend) : 0;
+    this.carryReach = damp(this.carryReach, lead, 14, dt);
     twist -= this.carryTurn;
     headYaw += this.carryTurn * 0.5;
     twist += this.aimYaw * 0.6 * aimOn;
@@ -2138,11 +2146,19 @@ export class HumanoidAnimator implements CharacterAnimation {
       && (!this.action || this.action.kind === 'attackMelee' || this.action.kind === 'attackHeavy' || this.action.kind === 'block');
     if (armed) this.computeWeapon();
     else if (katana) this.computeKatana();
+    // The rig has no collarbones. Let the shoulders come forward around the
+    // vest with the carry, with more room for thicker sleeves and plates.
+    const s = this.L / 1.85;
+    const broad = clamp((this.shoulderX / s - 0.19) / 0.11);
+    const shoulderRoom = s * this.carryReach;
     let fitErr = 0, fitN = 0;
     for (const h of this.hands) {
       if (!h.limb) continue;
       if (this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
-      vA.copy(h.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos);
+      const pivot = h.limb.a.position.copy(h.shoulderOffset);
+      pivot.x += h.side * (0.025 + 0.035 * broad) * shoulderRoom;
+      pivot.z += (h.side > 0 ? 0.06 + 0.02 * clamp(2 * broad) : 0.025 + 0.035 * clamp(2 * broad)) * shoulderRoom;
+      vA.copy(pivot).applyQuaternion(this.chestQ).add(this.chestPos);
       const shoulder = vA;
       if (katana) {
         // Blade prop +Y runs up the grip. Offset the wrists from the shared
@@ -2395,9 +2411,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Leave room for the rear wrist in front of the vest, even on a broad build.
     if (this.grip!.foregrip) {
       const heavy = st === 'heavy';
-      wx = Math.max(wx, st === 'shoulder' ? -0.16 : heavy ? -0.08 : -0.1);
-      wz = Math.max(wz, 0.23 + 0.55 * this.shoulderX / s);
-      if (heavy) wy = Math.max(wy, -0.16);
+      wx = Math.max(wx, st === 'shoulder' ? -0.16 : heavy ? -0.07 : -0.09);
+      wz = Math.max(wz, 0.308 + 0.34 * this.shoulderX / s);
+      if (heavy) wy = Math.max(wy, -0.025);
     }
     // Sprinting drops the muzzle, so a charging soldier looks like one (above). Reloading brings the gun in.
     const re = this.reloadEnvelope();
@@ -2496,14 +2512,17 @@ export class HumanoidAnimator implements CharacterAnimation {
       // Grip hand sits so that its socket reaches the weapon's origin.
       this.gripToHand(vB);
       h.target.copy(vB);
-      h.pole.set(-0.7, -0.85, -0.4).applyQuaternion(this.chestQ);
+      if (!this.grip!.foregrip) h.pole.set(-1, -0.58, -0.25);
+      else if (this.stance === 'heavy') h.pole.set(-1, -0.22, 0.25);
+      else h.pole.set(-1, -0.62, -0.08);
+      h.pole.applyQuaternion(this.chestQ);
       return;
     }
     if (armed && side > 0 && this.grip!.foregrip && !this.armGoneL) {
       this.support.contact(vB, h.limb!, shoulder, this.grip!.foregrip, this.weaponPos, this.weaponQ, s);
       if (this.reloadFor > 0 && this.carry?.reload && this.carry.reload.kind !== 'pistol') this.reloadHand(this.carry.reload, vB);
       h.target.copy(vB);
-      h.pole.set(0.85, -0.85, 0.6).applyQuaternion(this.chestQ);
+      h.pole.set(1, this.stance === 'heavy' ? -0.22 : -0.5, 0.32).applyQuaternion(this.chestQ);
       return;
     }
 
@@ -2524,7 +2543,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         lerp(0.34, -0.1, sb) * s,
       ).applyQuaternion(this.chestQ).add(this.chestPos);
       h.target.copy(vB);
-      h.pole.set(lerp(0.9, 0.85, sb), lerp(-0.5, -0.35, sb), lerp(-0.3, -0.85, sb));
+      h.pole.set(lerp(1, 0.85, sb), lerp(-0.4, -0.35, sb), lerp(0.36, -0.85, sb));
       return;
     }
 
@@ -2533,7 +2552,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const bendFwd = lerp(0.05, 0.2, run) * mv;
     const sw = lerp(0.1, 0.27, run) * mv;
     const elbowLift = lerp(0.03, 0.2, run) * mv * s;
-    const spread = (0.075 + st.armsOut * 0.22) * s;
+    const spread = (0.075 + st.armsOut * 0.22 + (armed && this.stance === 'staff' ? 0.03 : 0)) * s;
     const armLen = (h.limb!.l1 + h.limb!.l2);
     const armScale = armLen / 0.56;
     // The low shoulder in a lean still needs room for the arm under it.
@@ -2814,7 +2833,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (const h of this.hands) {
       if (!h.limb || this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
       const leading = h.side === flip;
-      vA.copy(h.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos);
+      vA.copy(h.limb.a.position).applyQuaternion(this.chestQ).add(this.chestPos);
       const armLen = h.limb.l1 + h.limb.l2;
       // A hand with a gun in it cannot push on anything, so it hugs the weapon in and the other arm does the work.
       if (armed && h.side < 0) h.target.set(-0.1 * s, 0.1 * s, 0.26 * s).applyQuaternion(this.chestQ).add(this.chestPos);

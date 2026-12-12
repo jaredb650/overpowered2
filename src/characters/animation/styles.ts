@@ -8,7 +8,7 @@ export interface MoveStyle {
   crouch: number;
   /** Stance half-width multiplier. */
   stance: number;
-  /** Arm spread at rest, 0 tight, 1 wide. */
+  /** Arm spread at rest, 0 tight, 1 wide. The Bloater needs extra room for its belly. */
   armsOut: number;
   /** Multiplies step frequency. */
   cadence: number;
@@ -44,7 +44,7 @@ export const STYLES: Record<string, MoveStyle> = {
   // Campaign Mission 8 — The Sump (Form 7743-R) new enemy & boss styles
   spitter: { ...base, hunch: 0.75, gazeLift: 1.0, crouch: 0.84, stance: 1.15, armsOut: 0.15, cadence: 0.85, bounce: 0.7, twitch: 0.1 },
   butcher: { ...base, hunch: 0.3, crouch: 0.92, stance: 1.35, armsOut: 0.6, cadence: 0.85, bounce: 1.15, armLift: 0.1 },
-  bloater: { ...base, hunch: 0.12, crouch: 0.95, stance: 1.7, armsOut: 0.9, cadence: 0.6, bounce: 1.5, twitch: 0.25, armLift: 0.25 },
+  bloater: { ...base, hunch: 0.12, crouch: 0.95, stance: 1.7, armsOut: 1.67, cadence: 0.6, bounce: 1.5, twitch: 0.25, armLift: 0.44 },
   clone_haywire: { ...base, hunch: 0.2, crouch: 0.9, stance: 0.85, armsOut: 0.25, cadence: 1.35, bounce: 1.3, twitch: 0.6 },
   howler: { ...base, hunch: 0.4, gazeLift: 1.1, crouch: 0.86, stance: 0.8, armsOut: 0.15, cadence: 1.25, bounce: 1.1, twitch: 0.45 },
   lurker: { ...base, hunch: 0.85, gazeLift: 1.2, crouch: 0.72, stance: 1.1, armsOut: 0.45, cadence: 1.3, bounce: 0.6, twitch: 0.25 },
@@ -55,7 +55,7 @@ export const STYLES: Record<string, MoveStyle> = {
   ot_item9: { ...base, hunch: 0.14, gazeLift: 1.05, crouch: 0.94, stance: 1.28, armsOut: 0.38, cadence: 0.76, bounce: 0.62 },
   ot_linked: { ...base, hunch: 0.10, crouch: 0.94, stance: 0.98, armsOut: 0.20, cadence: 1.06, bounce: 0.82 },
   ot_rook: { ...base, hunch: 0.10, crouch: 0.95, stance: 0.92, armsOut: 0.18, cadence: 1.08, bounce: 0.88 },
-  ot_provost_coat: { ...base, hunch: 0.02, gazeLift: 0.6, crouch: 0.99, stance: 1.06, armsOut: 0.20, cadence: 0.88, bounce: 0.52 },
+  ot_provost_coat: { ...base, hunch: 0.02, gazeLift: 0.6, crouch: 0.99, stance: 1.06, armsOut: 0.5, cadence: 0.88, bounce: 0.52 },
   ot_provost_tunic: { ...base, hunch: 0.04, gazeLift: 0.7, crouch: 0.98, stance: 1.08, armsOut: 0.24, cadence: 0.96, bounce: 0.62 },
   ot_mp: { ...base, hunch: 0.14, crouch: 0.93, stance: 1.20, armsOut: 0.28, cadence: 0.90, bounce: 0.85 },
   // The Elite Troops: a lower, more deliberate gait than the militia's, each by its weight. The Advisor is the lightest on

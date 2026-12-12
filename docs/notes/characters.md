@@ -167,6 +167,11 @@ For a two-handed carry, `HumanoidAnimator` brings the support shoulder forward a
 Both gait and `MovePlayer` use `SupportGrip` in `ik.ts`. It accounts for the distance from wrist to palm and lets the
 support hand slide along the prop when the nominal contact is beyond a comfortable reach. The arm bones keep their lengths.
 
+The rig has no collarbones. During a two-handed carry, the upper arm pivots shift forward and outward from their bind
+positions according to shoulder width. The shift eases out as the character releases the carry. Keyed moves blend back
+to the authored shoulder positions so that planted hands stay put. For both Brutes, `gait.test.ts` checks the arm radii
+against vertices on the baked chest plate as the character turns and runs.
+
 `clearTorso` steers free reaches around a rounded chest scaled to the shoulders and guides the elbow forward when the
 hand crosses the body. Scripted posture targets, planted palms and intentional wound contact take priority. The chest
 approximation does not include individual armour plates or pouches.

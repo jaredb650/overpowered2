@@ -427,7 +427,9 @@ export class MovePlayer {
       const lower = h.side > 0 ? H.foreArmL : H.foreArmR;
       const hand = h.side > 0 ? H.handL : H.handR;
       if (!limb || body.hidden(upper)) continue;
-      _shoulder.copy(h.shoulderOffset).applyQuaternion(_chestQ).add(_chestPos);
+      // Keyed contacts use the authored shoulder position, including during a vault.
+      limb.a.position.lerp(h.shoulderOffset, arms);
+      _shoulder.copy(limb.a.position).applyQuaternion(_chestQ).add(_chestPos);
       const left = h.side > 0;
       const free = left ? HL : HR;
       this.resolve(body, left ? a.hl : a.hr, left ? b.hl : b.hr, u, free, 'chest', s, 1, cos, sin, _hand);
