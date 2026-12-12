@@ -591,6 +591,8 @@ carbine, the rail the length of the upper and the handguard, a curved polymer th
 (muzzle `muzzleCan`), `gl` (the launcher, its barrel `glTube` sliding forward on its reload, `glRound` in the hand, muzzle socket
 `muzzle1`), `irons`, `reddot`, `acog`. `Anim.alt` is the launcher up (`weapons.launcherUp`): the clip rolls the gun onto its side and
 lifts the muzzle, and plays the launcher's reload; `Anim.mods` puts the off hand on the launcher's barrel while it is fitted.
+Both rifle reloads tuck the stock 32 mm back and 32 mm down. The Gimlet pivots around the fitted stock's pad, pitching up
+14° and tilting 27° to the right. The front settles 1.4° during the swap and takes the contact without moving the pad.
 Stills: `tools/out/carbine/`.
 
 **Scope.** The gun lifts and hides past `scopeW` 0.9. The overlay arrives before that, so the gun can be seen inside it for about 100 ms. The reticle in the overlay is per gun (`RETICLES` in `src/ui/hud/overlays.ts`, see `docs/notes/weapons.md`); the small glowing one in each model's eyepiece is drawn to match it.

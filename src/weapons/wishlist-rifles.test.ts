@@ -194,8 +194,9 @@ describe('first-person rifle reloads', () => {
     ['gimlet', false, 0.63],
   ] as const)('%s (empty=%s) reacts after contact and settles back to rest', (id, empty, contact) => {
     const def = defs[id]!;
-    const sample = (progress: number) => {
+    const sample = (progress: number, mods: ReadonlySet<ModId> | null = null) => {
       const a = new Anim();
+      a.mods = mods;
       a.model = def.model;
       a.parts = def.model.parts;
       a.mag = empty ? 0 : 8;
@@ -242,10 +243,48 @@ describe('first-person rifle reloads', () => {
     const hit = sample(contact);
     expect(hit.parts.mag!.position.distanceTo(home)).toBeLessThan(1e-6);
     expect(hit.parts.magRound!.visible).toBe(true);
-    const rebound = sample(contact + 0.035);
-    expect(rebound.gunP.y).toBeGreaterThan(hit.gunP.y);
-    expect(rebound.gunR.x).toBeGreaterThan(hit.gunR.x);
-    expect(sample(0.935).gunR.x).toBeLessThan(rest.gunR.x);
+    const pressed = sample(contact + 0.035);
+    expect(pressed.gunP.y).toBeGreaterThan(hit.gunP.y);
+    expect(pressed.gunR.x).toBeGreaterThan(hit.gunR.x);
+    if (id === 'gimlet') {
+      // Reconstruct each pad in view space. It stays tucked while the front
+      // rises, settles and takes the contact, including with the longer stock.
+      for (const fixed of [false, true]) {
+        const mods = fixed ? new Set<ModId>(['gimletStock']) : null;
+        const pad = fixed ? new THREE.Vector3(0, 0.021, 0.365) : new THREE.Vector3(0, 0.035, 0.358);
+        const homePad = pad.clone().applyEuler(new THREE.Euler(...def.rot));
+        for (let i = 34; i <= (empty ? 77 : 66); i++) {
+          const pose = sample(i / 100, mods);
+          const r = pose.gunR;
+          const rotation = new THREE.Euler(def.rot[0] + r.x, def.rot[1] + r.y, def.rot[2] + r.z);
+          const offset = pad.clone().applyEuler(rotation).add(pose.gunP).sub(homePad);
+          expect(Math.abs(offset.x)).toBeLessThan(0.001);
+          expect(offset.y).toBeCloseTo(-0.032, 3);
+          expect(offset.z).toBeCloseTo(0.032, 3);
+          expect(r.x).toBeGreaterThan(0.2);
+        }
+      }
+      // The hand leads the front, which takes weight before contact.
+      const early = sample(0.13);
+      const raised = sample(0.31);
+      expect(early.gunP.z).toBeGreaterThan(0.02);
+      expect(early.gunR.x).toBeLessThan(raised.gunR.x * 0.4);
+      expect(raised.gunR.x - hit.gunR.x).toBeGreaterThan(0.015);
+      expect(raised.gunR.x - hit.gunR.x).toBeLessThan(0.035);
+      expect(pressed.gunP.y - hit.gunP.y).toBeGreaterThan(0.005);
+      expect(pressed.gunP.y - hit.gunP.y).toBeLessThan(0.01);
+      // Absorb contact without a second swing or a dip past rest.
+      let prev = sample(contact + 0.045);
+      for (let i = Math.ceil((contact + 0.05) * 100); i <= 100; i++) {
+        const pose = sample(i / 100);
+        expect(pose.gunP.y).toBeLessThanOrEqual(prev.gunP.y);
+        expect(pose.gunR.x).toBeLessThanOrEqual(prev.gunR.x);
+        expect(pose.gunR.z).toBeGreaterThanOrEqual(prev.gunR.z);
+        prev = pose;
+      }
+    } else {
+      expect(sample(0.935).gunR.x).toBeLessThan(rest.gunR.x);
+    }
     const end = sample(1);
     expect(end.gunP.distanceTo(rest.gunP)).toBeLessThan(1e-6);
     expect(end.gunR.distanceTo(rest.gunR)).toBeLessThan(1e-6);
