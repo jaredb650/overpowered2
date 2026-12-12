@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { parseModel } from '../characters/model';
 import { buildInterior, FacePart, measureBody, Organ, Part } from '../characters/anatomy/build';
-import { MASK, VISOR } from '../characters/anatomy/faceGear';
+import { lensContact, MASK, VISOR } from '../characters/anatomy/faceGear';
 import { Character, type ArchetypeData } from '../characters/Character';
 import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
@@ -140,6 +140,20 @@ beforeAll(async () => {
 });
 
 describe('headgear on fitted characters', () => {
+  it('uses the model lens even when a crest offsets the eye fit, without wounding through a plate', () => {
+    const c = spawnTrooper();
+    const local = c.visorCentre!.clone();
+    const off = { ...c.faceFit!, eyeY: local.y + 0.09 };
+    expect(lensContact(trooperData.model, off, local, 0.01)).toBe(true);
+    expect(lensContact(trooperData.model, off, local.clone().setZ(-0.12), 0.01)).toBe(false);
+    const point = local.applyMatrix4(c.bones[B.head]!.matrixWorld);
+    gore.strikeVisor(c, makeDamage(point, new THREE.Vector3(0, 0, -1), { type: 'bullet', bone: B.head, region: 'head' }));
+    expect(c.organsGone).toBe(VISOR);
+    expect(gore.faces.snapshot(c)).toBeUndefined();
+    expect(c.snapshot().wounds.count).toBe(0);
+    c.root.removeFromParent();
+  });
+
   it('shatters the built-in visor once, across detail levels and restores, without changing another wearer', () => {
     const c = spawnTrooper(), other = spawnTrooper();
     const original = c.mesh.geometry;

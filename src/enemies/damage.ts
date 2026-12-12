@@ -1111,6 +1111,7 @@ export class DamageModel {
       found.broke = broken;
       found.armour = res.armour;
       if (through <= 0) {
+        if (region === 'head' && (facts || told)) this.w.ctx.gore.strikeVisor?.(e.char, d);
         res.blocked = true;
         res.headshot = false;
         res.dealt = amount;

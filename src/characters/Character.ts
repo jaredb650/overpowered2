@@ -10,7 +10,8 @@ import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK } from './anatomy/teeth';
 import { FacePart, Organ, Part } from './anatomy/build';
-import { brokenFaceGeometry, FACE_GEAR, wornFaceGear } from './anatomy/faceGear';
+import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
+import { fractureHeight } from './anatomy/cranialProfile';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
@@ -532,7 +533,7 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   const far = farTable(skin);
   const A = model.attributes;
   const src = skin.getAttribute('position').array as Float32Array;
-  const nrm = A.normal.array as Int8Array;
+  const nrm = skin.getAttribute('normal').array as Int8Array;
   const col = skin.getAttribute('aColor').array as Uint8Array;
   const mat = skin.getAttribute('aMat').array as Uint8Array;
   const si = A.skinIndex!.array as Uint8Array;
@@ -641,8 +642,10 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
         // The far batch has only skin. Project the missing section onto its
         // break so the silhouette still matches, with exposed tissue colour.
         if ((code >> 5) === OpenShape.section) {
-          if (tb !== H.head || dx * dx + dy * dy + dz * dz > r * r || along <= 0) continue;
-          const pull = Math.max(0, (sx - d[o]!) * ax + (sy - d[o + 1]!) * ay + (sz - d[o + 2]!) * az);
+          if (tb !== H.head || dx * dx + dy * dy + dz * dz > r * r) continue;
+          const floorAt = fractureHeight(dx, dy, dz, ax, ay, az, r, hl, (d[o + 11]! - code) / 0.99);
+          if (along <= floorAt) continue;
+          const pull = Math.max(0, (sx - d[o]!) * ax + (sy - d[o + 1]!) * ay + (sz - d[o + 2]!) * az - floorAt);
           sx -= ax * pull; sy -= ay * pull; sz -= az * pull;
           openAt = 1;
           continue;
@@ -1646,6 +1649,16 @@ export class Character implements CharacterInstance {
     return this.a.interiorFar?.userData.face;
   }
 
+  visorAt(point: THREE.Vector3, radius: number): boolean {
+    const fit = this.faceFit;
+    return !!fit && lensContact(this.a.model, fit, point, radius);
+  }
+
+  get visorCentre(): THREE.Vector3 | undefined {
+    const fit = this.faceFit;
+    return fit && lensCentre(this.a.model, fit);
+  }
+
   breakFaceGear(bits: number): number {
     const fit = this.faceFit;
     if (!fit) return 0;
@@ -1657,11 +1670,12 @@ export class Character implements CharacterInstance {
     return fresh;
   }
 
-  openCranium(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number): boolean {
+  openCranium(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number, roll = 0.5): boolean {
     if (!this.faceFit || !DevFlags.underSkin) return false;
     const bind = this.a.bindPositions[H.head]!;
     const o = newOpenSpec();
     o.shape = section ? OpenShape.section : OpenShape.channel;
+    if (section) o.ragged = roll;
     o.cx = centre.x + bind.x; o.cy = centre.y + bind.y; o.cz = centre.z + bind.z;
     o.hx = half.x; o.hy = half.y; o.hz = half.z;
     o.regions = WoundRegion.trunk;

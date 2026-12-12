@@ -4,6 +4,7 @@
  */
 import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
+import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
@@ -382,6 +383,7 @@ vec4 op2Wear() {
  * at the pixel: skin, flesh and far wall are at different places, and must still agree where the edge is.
  */
 export const OPEN_COMMON = /* glsl */ `
+${CRANIAL_PROFILE}
 #define OP2_OPEN ${EXTRA_OPEN}
 #define OP2_MAX_OPENS ${MAX_OPENS}
 #define OP2_OPEN_SKIN ${OpenDepth.skin.toFixed(2)}
@@ -442,9 +444,8 @@ float op2OpenInside(vec3 p, vec4 t0, vec4 t1, vec4 t2, float flesh, out vec3 rad
   }
   if (shape == ${OpenShape.section}) {
     radial = d - ax * along;
-    vec3 u = d / t1.w;
-    float split = sin(dot(u, vec3(27.0, 18.0, 23.0))) + 0.54 * sin(dot(u, vec3(-44.0, 51.0, 36.0)));
-    return min(along + split * t1.w * 0.019, t1.w - length(d));
+    float depth = op2FractureHeight(d, ax, t1.w, hl, ragged / 0.99);
+    return min(along - depth, t1.w - length(d));
   }
   float t = clamp(along, -hl, hl);
   radial = d - ax * t;
@@ -606,10 +607,11 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
     if ((code & region & 31) == 0) continue;
     vec4 t1 = op2Extra(base + 1);
     if ((code >> 5) >= ${OpenShape.channel}) {
-      // Far skin has no interior. Fold the removed section onto the cut plane as in bakeSkin.
+      // Far skin has no interior. Fold onto the same broken surface as bakeSkin.
       if (far > 0.5 && (code >> 5) == ${OpenShape.section} && dot(d, d) < t1.w * t1.w) {
         vec3 axis = normalize(t1.xyz);
-        push -= axis * max(dot(d + push, axis), 0.0);
+        float floorAt = op2FractureHeight(d, axis, t1.w, length(t1.xyz), fract(t2.w) / 0.99);
+        push -= axis * max(dot(d + push, axis) - floorAt, 0.0);
       }
       continue;
     }

@@ -766,9 +766,11 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
   const s = scale;
   const bind: Bind = [B.head, B.head, 0];
   const top0 = boneBox(pos, owner, B.head);
-  const yT = (top0 ? top0.max[1] : head[1] + 0.2 * s) - 0.008 * s;
+  // A high crest (especially the Warden's) is part of the skinned mesh,
+  // but does not move the entire skull above the eyes.
+  const yT = Math.min(top0?.max[1] ?? head[1] + 0.2 * s, head[1] + 0.226 * s) - 0.008 * s;
   // Depth from the top of the head only: a snout, a respirator or a jaw says nothing about the skull.
-  const upper = boneBox(pos, owner, B.head, y => y > yT - 0.1 * s);
+  const upper = boneBox(pos, owner, B.head, y => y > yT - 0.1 * s && y <= yT + 0.009 * s);
   const back = upper ? upper.min[2] : head[2] - 0.09 * s;
   const fore = Math.min(upper ? upper.max[2] : head[2] + 0.09 * s, back + 0.21 * s);
   const zc = (back + fore) * 0.5;

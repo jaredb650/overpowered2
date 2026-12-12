@@ -68,6 +68,7 @@ const _c = new THREE.Color();
 class PlateBuilder {
   private readonly pos: number[] = [];
   private readonly col: number[] = [];
+  get vertexCount(): number { return this.pos.length / 3; }
 
   /** One flat triangle. */
   tri(a: readonly number[], b: readonly number[], c: readonly number[], color: number): void {
@@ -153,7 +154,7 @@ function sleevePoint(u: number, v: number, w: number, h: number, depth: number):
 }
 
 /** Full-face Brute helmet. Cross sections in millimetres relative to the visor, +Z forward. */
-function bruteHelmet(b: PlateBuilder, paint: PlatePaint): void {
+function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
   const { body, rib, edge, bolt, stripe } = paint;
   const iron = 0x28272b, rubber = 0x111218, glass = 0x090c13;
   const point = (x: number, y: number, z: number) => [x / 1000, y / 1000, z / 1000];
@@ -184,7 +185,10 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): void {
   band(hem, jaw, iron);
   band(jaw, cheek, body, rib);
   band(cheek, chin, edge);
-  band(chin, brow, iron, glass);
+  // Two central panes belong to the removable optics below.
+  for (let i = 1; i < chin.length - 1; i++) {
+    b.quad(chin[i], chin[i + 1], brow[i + 1], brow[i], i === 1 || i === chin.length - 2 ? glass : iron);
+  }
   band(brow, peak, rubber);
   band(peak, brim, edge);
   band(brim, dome, body);
@@ -216,12 +220,6 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): void {
   for (let i = 0; i < inside.length; i++) b.tri(inside[(i + 1) % inside.length], inside[i], point(0, 124, 0), iron);
 
   for (const s of [-1, 1]) {
-    // Split red optics, with a narrow hot edge beneath the brow.
-    const lens = (y: number, h: number, z: number, color: number) =>
-      b.quad(point(s * 5, y, z), point(s * 70, y + 9, z - 8), point(s * 70, y + 9 + h, z - 8), point(s * 5, y + h, z), color);
-    lens(-8, 13, 175, 0xff3015);
-    lens(1, 3, 176, 0xffad63);
-
     // Vertical breathing slots follow the slope of the chin.
     for (let i = 0; i < 4; i++) {
       const x = 6 + i * 15;
@@ -243,6 +241,20 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): void {
     for (let i = 0; i < 8; i++) b.tri(spindle[i], spindle[(i + 1) % 8], point(s * 171, -16, 12), bolt);
     b.quad(point(s * 165, -23, -31), point(s * 165, -23, -14), point(s * 165, -9, -14), point(s * 165, -9, -31), stripe);
   }
+  // Keep the optics last so the damaged instance can drop them as one piece
+  // while the metal housing still renders and receives armour hits.
+  const lensStart = b.vertexCount;
+  for (const i of [0, chin.length - 1]) {
+    const j = (i + 1) % chin.length;
+    b.quad(chin[i], chin[j], brow[j], brow[i], glass);
+  }
+  for (const s of [-1, 1]) {
+    const lens = (y: number, h: number, z: number, color: number) =>
+      b.quad(point(s * 5, y, z), point(s * 70, y + 9, z - 8), point(s * 70, y + 9 + h, z - 8), point(s * 5, y + h, z), color);
+    lens(-8, 13, 175, 0xff3015);
+    lens(1, 3, 176, 0xffad63);
+  }
+  return lensStart;
 }
 
 const geometries = new WeakMap<PlateSpec, THREE.BufferGeometry>();
@@ -252,8 +264,9 @@ export function plateGeometry(spec: PlateSpec): THREE.BufferGeometry {
   if (g) return g;
   const b = new PlateBuilder();
   if (spec.shape === 'helmet') {
-    bruteHelmet(b, spec.paint);
+    const lensStart = bruteHelmet(b, spec.paint);
     g = b.build();
+    g.userData.lensStart = lensStart;
     geometries.set(spec, g);
     return g;
   }
@@ -1081,6 +1094,7 @@ function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
   if (cache) {
     if (mesh.geometry !== cache.deformGeo) {
       // Recycled after resetPlateDeform: restore pristine vertex data from base snapshot and swap in deformGeo.
+      cache.deformGeo.setDrawRange(cache.baseGeo.drawRange.start, cache.baseGeo.drawRange.count);
       const posAttr = cache.deformGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
       if (posAttr && posAttr.array instanceof Float32Array) {
         posAttr.array.set(cache.basePos);
@@ -1221,6 +1235,12 @@ export function deformPlateLocal(
   const maxIndent = Math.min(0.034, plateSpan * 0.11);
 
   let changed = false;
+  const lensStart = geo.userData.lensStart;
+  if (lensStart !== undefined && localPoint.z > 0.14 && Math.abs(localPoint.x) < 0.094 &&
+      Math.abs(localPoint.y - Math.abs(localPoint.x) * 0.13) < 0.026 && geo.drawRange.count > lensStart) {
+    geo.setDrawRange(0, lensStart);
+    changed = true;
+  }
 
   if (isSlash) {
     // Compute the cut line direction on the plate's face in local space.

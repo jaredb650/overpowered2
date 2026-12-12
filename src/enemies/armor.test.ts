@@ -274,6 +274,23 @@ describe('all-armor shattering (PlateDebris)', () => {
 });
 
 describe('locational armor plate deformation, scraping, and buckling', () => {
+  it('drops the Brute optics on direct contact and restores them when the helmet is reused', () => {
+    const { ctx } = makeCtx();
+    const spec: PlateSpec = { ...HELMET_SPEC, shape: 'helmet' };
+    const { plate } = makePlate(spec, ctx, false);
+    const original = plate.mesh.geometry;
+    const strike = (y: number) => deformPlateLocal(plate.mesh, new THREE.Vector3(0.025, y, 0.171),
+      new THREE.Vector3(0, 0, 1), { amount: 14, type: 'bullet', source: 'smg', dir: new THREE.Vector3(0, 0, -1), force: 8 });
+    strike(0.081);
+    expect(plate.mesh.geometry.drawRange.count).toBe(Infinity);
+    strike(0.003);
+    expect(plate.mesh.geometry.drawRange.count).toBe(original.getAttribute('position').count - 36);
+    expect(original.drawRange.count).toBe(Infinity);
+    resetPlateDeform(plate.mesh);
+    strike(0.081);
+    expect(plate.mesh.geometry.drawRange.count).toBe(Infinity);
+  });
+
   it('dents vertices locally around bullet hits without mutating the shared base plateGeometry and resets cleanly for pooling', () => {
     const { ctx } = makeCtx();
     const sharedGeo = plateGeometry(BRUTE_CHEST_SPEC);

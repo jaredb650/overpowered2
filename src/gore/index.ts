@@ -3281,7 +3281,8 @@ export class Gore implements GoreSystem {
     if (!(opts?.holdOpen && damage.claim) && damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
       // As with blade gashes, an exposed rim has its own sources. The swarm can
       // skip the generic entry stain even on a hit that turns out to be lethal.
-      if (this.faces.hit(char, damage, damage.point, this.wounds)) this.shedShotGear(char, damage.dir, false);
+      if (!DevFlags.underSkin || WoundTuning.level === 0) this.strikeVisor(char, damage);
+      else if (this.faces.hit(char, damage, damage.point, this.wounds)) this.shedShotGear(char, damage.dir, false);
     }
     const broke = this.wounds.broke;
     if (damage.bone !== undefined && damage.bone >= 0) this.boneFromHit(char, damage, broke);
@@ -3809,6 +3810,10 @@ export class Gore implements GoreSystem {
       if (seize) m.startSeize(seize);
     }
     if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
+  }
+
+  strikeVisor(char: CharacterInstance, damage: DamageInfo): void {
+    if (canStump(char)) this.faces.strikeVisor(char, damage);
   }
 
   shedShotGear(char: CharacterInstance, dir: THREE.Vector3, lethal = true): void {
@@ -5857,6 +5862,7 @@ export class Gore implements GoreSystem {
           markPlateMesh(this.ctx.render.decals, plate.mesh, bones[0] ?? plate.mesh, localPt, localN, damage);
         }
         const res = plate.hit(damage, localPt, localN);
+        if (target instanceof DeadBody && hit.bone === HumanoidBone.head) this.strikeVisor(target.char, damage);
         fx.impact(hit.point, hit.normal, 'armor');
         if (damage.type === 'slash') fx.sparks(hit.point, hit.normal, 12, 0xfff2cc);
         if (!res.broken) this.ctx.audio.play('impact_armor', { position: hit.point });
@@ -5973,7 +5979,8 @@ export class Gore implements GoreSystem {
       if (isBlunt(damage.load)) return;
       this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
       if (hit.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
-        if (this.faces.hit(char, damage, hit.point, this.wounds, true)) this.shedShotGear(char, damage.dir);
+        if (!DevFlags.underSkin || WoundTuning.level === 0) this.strikeVisor(char, damage);
+        else if (this.faces.hit(char, damage, hit.point, this.wounds, true)) this.shedShotGear(char, damage.dir);
       }
       this.openFromHit(char, damage, hit.bone, hit.point);
       if (!machine && !dry) {

@@ -6,7 +6,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
-import { fractureRadii, type CranialCut } from './cranial';
+import { fractureRadii, rimHeight, sectionDistance, type CranialCut } from './cranial';
 import type { PourField } from './pour';
 import type { SpurtField } from './spurt';
 import type { SurfaceBloodField } from './surfaceBlood';
@@ -66,9 +66,10 @@ export class HeadBleed {
       const j = (i + (this.normal.x < 0 ? 8 : 10)) % 12;
       const a = 2 * Math.PI * j / 12;
       const r = radii[Math.round(j * radii.length / 12) % radii.length]! * 0.98;
-      local.set(Math.cos(a) * r, Math.sin(a) * r, 0.003 * scale).applyQuaternion(rotation).add(cut.centre);
+      local.set(Math.cos(a) * r, Math.sin(a) * r, 0.003 * scale).applyQuaternion(rotation);
+      local.addScaledVector(this.normal, rimHeight(cut, local)).add(cut.centre);
       // A second break can leave part of this rim in empty space.
-      if (cuts.some(other => other !== cut && other.section && side.subVectors(local, other.centre).dot(other.half) > 0)) continue;
+      if (cuts.some(other => other !== cut && other.section && sectionDistance(other, local) > 0)) continue;
       (this.rim[count++] ??= new V()).copy(local);
     }
     this.rim.length = count;

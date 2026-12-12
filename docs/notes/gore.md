@@ -104,6 +104,9 @@ Rules for callers:
 - Face contacts can shatter the visor or mask built into the skin. `characters/anatomy/faceGear.ts`
   shares a recessed, unlit surface per model and break state, including distant and restored bodies.
   The two flags live above the organ bits. A lost section also throws off remaining head equipment on death.
+  Lit lenses are measured from the model, since their placement can differ from the eye sockets.
+  A plate that stops a hit can still lose its glass. The Brute's separate optics and the front panes
+  of its helmet sit at the end of the draw range so the damaged instance can shed them together.
 - The shared skull has two folded brain hemispheres, a second layer under the crown at full detail and
   separate tags for both eyes, the mandible and its lower teeth. Openings and wide cranial wounds request
   the detailed interior from the existing character budget. Blade cuts keep their own skull lining and
@@ -117,9 +120,11 @@ Rules for callers:
   damage in its instance data. Later blade cuts also omit missing teeth.
 - `src/gore/cranial.ts` uses paired contacts to clear tissue around a widening channel. Some crossings
   leave an open centre. Broad crossings near the outline can take out a crown or side section on the
-  original head. Skin, backing and interior share the opening. The head triangles supply the outline
-  for a procedural broken edge with the existing stump materials. For a first section in range, the
-  blade slicer can also release the actual skin above the plane as a rigid piece if it can seal the cut.
+  original head. The profile in `characters/anatomy/cranialProfile.ts` bends from a long split to a
+  deeper local crater. Section half length controls the shape and the raggedness field carries the
+  orientation. The skin, interior, fragment, lining, flap roots and rim bleeding use that surface.
+  The head triangles supply the contour. For the first section in range, the blade slicer works on a
+  flattened copy of the skin, then the released piece and its physics hull regain their original curve.
   Subsequent breaks trim existing cut faces and shed tissue without throwing the same hood twice.
   There are three cut slots per head. A repeated crossing can enlarge an existing slot.
 - On a broad break, up to two plates can stay on strips of skin (`src/gore/skullFlap.ts`). Their roots

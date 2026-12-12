@@ -611,11 +611,13 @@ export interface CharacterInstance {
   markFacePart?(id: number): void;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */
   breakFaceGear?(bits: number): number;
+  visorAt?(point: THREE.Vector3, radius: number): boolean;
+  readonly visorCentre?: THREE.Vector3;
   readonly missingTeeth?: number;
   readonly chippedTeeth?: number;
   damageTeeth?(missing: number, chipped: number): void;
   /** A fitted cranial opening. Its centre and half-vector are in head space. */
-  openCranium?(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number): boolean;
+  openCranium?(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number, roll?: number): boolean;
   /** Emissive flash on hit. */
   hitFlash(intensity: number): void;
   /** Attaches a prop (gun, shield, stump) to a bone. Falls with the bone when severed. */
@@ -865,6 +867,7 @@ export interface GoreSystem extends GameSystem {
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Shed cosmetic headgear after a lethal hit clears armour. */
   shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
+  strikeVisor?(char: CharacterInstance, damage: DamageInfo): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
   raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CorpseHit | null;
   /** Pushes, wounds and possibly cuts up a dead body. */

@@ -6,6 +6,7 @@ import { HumanoidBone as B, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, FaceFit } from '../core/contracts';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
+import { cranialCut, rimHeight, sectionDistance } from './cranial';
 import type { SliceField } from './sliced';
 import { TestDummy } from './testDummy';
 import { WoundPlanner, WoundTuning } from './wounds';
@@ -73,6 +74,31 @@ function setup() {
 }
 
 describe('facial trauma', () => {
+  it('leaves two raised, uneven sides and cuts down through the middle along the contact path', () => {
+    for (const direction of [new V(0, 0, 1), new V(1, 0, 0), new V(0.6, 0, -0.8)]) {
+      const at = new V(0, fit.eyeY + 0.066, 0);
+      const cut = cranialCut(fit, at.clone().addScaledVector(direction, 0.09),
+        at.clone().addScaledVector(direction, -0.09), 0.027, 0.054, false)!;
+      const side = new V().crossVectors(cut.half, direction).setLength(0.057);
+      const floor = rimHeight(cut, new V());
+      expect(cut.section).toBe(true);
+      expect(rimHeight(cut, side)).toBeGreaterThan(floor + 0.021);
+      expect(rimHeight(cut, side.negate())).toBeGreaterThan(floor + 0.021);
+      expect(sectionDistance(cut, cut.centre)).toBeGreaterThan(0);
+      expect(sectionDistance(cut, cut.centre.clone().add(side))).toBeLessThan(0);
+    }
+  });
+
+  it('keeps a central channel but scoops a bounded crater off centre at the same height', () => {
+    const get = (x: number) => cranialCut(fit, new V(x, fit.eyeY + 0.025, 0.112),
+      new V(x, fit.eyeY + 0.025, -0.09), 0.026, 0.053, false)!;
+    expect(get(0).section).toBe(false);
+    const pocket = get(0.026);
+    expect(pocket.section).toBe(true);
+    expect(rimHeight(pocket, new V(0, 0.06, 0))).toBeGreaterThan(rimHeight(pocket, new V()) + 0.016);
+    expect(sectionDistance(pocket, new V(0, fit.eyeY, -0.09))).toBeLessThan(0);
+  });
+
   it('keeps the temporary skin pulse close to fitted sockets while allowing larger body motion', () => {
     const { c, head } = setup();
     const ctx = { fx: { bloodHit() {} } } as unknown as Ctx;

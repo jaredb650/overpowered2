@@ -2,6 +2,7 @@
  * openings, their cut faces and the pose can survive a corpse LOD change. */
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../characters/rig';
+import { fractureHeight } from '../characters/anatomy/cranialProfile';
 import type { FaceFit } from '../core/contracts';
 import { cutMesh, weldTable, type CutSide } from './cut';
 import { blob, fan, loft, noise, Paint, Soup, tissue, tube } from './stumps/kit';
@@ -16,6 +17,27 @@ export interface CranialCut {
   half: THREE.Vector3;
   radius: number;
   section: boolean;
+  /** Orientation around the cut normal, in turns. Half length sets the
+   * transition from a long split to a bowl without another shader slot. */
+  roll?: number;
+}
+
+function cutRoll(n: THREE.Vector3, path: THREE.Vector3): number {
+  const u = (Math.abs(n.z) < 0.94 ? new V(n.y, -n.x, 0) : new V(0, n.z, -n.y)).normalize();
+  const side = new V().crossVectors(n, path);
+  return 0.5 + Math.atan2(side.dot(new V().crossVectors(n, u)), side.dot(u)) / (Math.PI * 2);
+}
+
+/** Height above the reference plane. The input is an offset from cut.centre. */
+export function rimHeight(cut: CranialCut, d: THREE.Vector3): number {
+  const h = cut.half, l = h.length();
+  return fractureHeight(d.x, d.y, d.z, h.x / l, h.y / l, h.z / l, cut.radius, l, cut.roll ?? 0.5);
+}
+
+const delta = new V();
+export function sectionDistance(cut: CranialCut, p: THREE.Vector3): number {
+  delta.subVectors(p, cut.centre);
+  return Math.min(cut.radius - delta.length(), delta.dot(cut.half) / cut.half.length() - rimHeight(cut, delta));
 }
 
 export interface FlapSite {
@@ -31,14 +53,15 @@ export interface FlapSite {
  * sample. Keep the break shallow and pointed at that actual contact. */
 export function crownChip(f: FaceFit, point: THREE.Vector3, radius: number): CranialCut | undefined {
   const s = f.scale;
-  if (radius < 0.0185 * s || point.y < f.eyeY + 0.03 * s) return;
+  if (radius < 0.0185 * s || point.y < f.eyeY + (radius > 0.023 * s ? 0.012 : 0.026) * s) return;
   const centre = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
   const out = point.clone().sub(centre);
   out.z *= 0.62;
   if (out.lengthSq() < (0.045 * s) ** 2) return;
   out.normalize();
-  centre.addScaledVector(out, THREE.MathUtils.clamp(0.086 * s - radius, 0.032 * s, 0.061 * s));
-  return { centre, half: out.multiplyScalar(0.05 * s), radius: 0.176 * s, section: true };
+  centre.addScaledVector(out, THREE.MathUtils.clamp(0.078 * s - radius, 0.035 * s, 0.058 * s));
+  const bowl = THREE.MathUtils.clamp(0.083 * s - radius * 0.68, 0.045 * s, 0.07 * s);
+  return { centre, roll: cutRoll(out, front), half: out.multiplyScalar(bowl), radius: 0.176 * s, section: true };
 }
 
 /** Wide, off-centre crossings can carry the outline away. More central ones
@@ -54,14 +77,29 @@ export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3
   const offset = centre.clone().sub(vault);
   const lateral = Math.hypot(offset.x, offset.z * 0.72);
   if (offset.y > 0.026 * s || (offset.y > -0.014 * s && lateral > 0.033 * s)) {
+    const path = new V().subVectors(exit, entry).normalize();
     const normal = new V(offset.x, Math.max(offset.y, lateral * 0.66), offset.z * 0.72).normalize();
-    const depth = THREE.MathUtils.clamp(offset.dot(normal) - exitR * (repeated ? 0.65 : 0.43), 0.009 * s, 0.056 * s);
-    return { centre: vault.addScaledVector(normal, depth), half: normal.multiplyScalar(0.05 * s), radius: 0.176 * s, section: true };
+    const skew = Math.abs(path.dot(normal));
+    const depth = THREE.MathUtils.clamp(offset.dot(normal) - exitR * (repeated ? 0.62 : 0.37), 0.012 * s, 0.051 * s);
+    const bowl = THREE.MathUtils.clamp(0.037 * s + 0.042 * skew * s + 0.28 * (0.05 * s - exitR), 0.035 * s, 0.07 * s);
+    return { centre: vault.addScaledVector(normal, depth), roll: cutRoll(normal, path),
+      half: normal.multiplyScalar(bowl), radius: 0.176 * s, section: true };
   }
   if (low < f.eyeY && exitR < 0.043 * s) return;
+  // Between the centre and the outline, the near wall can collapse into a
+  // deep pocket while the opposite side and most of the crown survive.
+  const edge = Math.abs(entry.x) + (entry.y - f.eyeY) * 0.52;
+  if (!repeated && entryR >= 0.022 * s && exitR >= 0.043 * s && edge > 0.031 * s && entry.y > f.eyeY) {
+    const normal = entry.clone().sub(vault);
+    normal.y = Math.max(normal.y, 0.02 * s);
+    normal.normalize();
+    const depth = THREE.MathUtils.clamp(0.088 * s - exitR * 0.57, 0.042 * s, 0.064 * s);
+    return { centre: vault.addScaledVector(normal, depth), roll: cutRoll(normal, exit.clone().sub(entry)),
+      half: normal.multiplyScalar(0.07 * s), radius: 0.176 * s, section: true };
+  }
   const half = new V().subVectors(exit, entry).multiplyScalar(0.5);
   half.setLength(half.length() + OVERHANG * s);
-  return { centre, half, radius: Math.min(0.021 * s, exitR * (repeated ? 0.36 : 0.30)), section: false };
+  return { centre, half, radius: Math.min(0.031 * s, exitR * (repeated ? 0.5 : 0.39)), section: false };
 }
 
 /** A second pass down the same opening widens it. Keep the previous axis so
@@ -75,6 +113,7 @@ export function cutSlot(cuts: readonly CranialCut[], next: CranialCut, scale: nu
       // Both centres lie on a ray from the vault. Only advance into the retained part.
       const shift = d.dot(old.half) / old.half.length();
       next.centre.copy(old.centre).addScaledVector(old.half, Math.min(0, shift) / old.half.length());
+      next.roll = old.roll;
     } else {
       if (d.length() > 0.006 * scale) continue;
       next.centre.copy(old.centre);
@@ -170,7 +209,18 @@ function headShell(mesh: THREE.SkinnedMesh): HeadShell | undefined {
 export function breakShell(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide | undefined {
   const shell = headShell(mesh);
   if (!shell || !shell.geometry.hasAttribute('aColor') || !cut.section) return;
-  const split = cutMesh(shell.geometry, cut.centre, cut.half.clone().normalize(), [], shell.weld, 1, { buildLining: false, shouldOpen: () => false });
+  // Flatten the curved boundary for the existing slicer and invert that
+  // transform on the loose piece. Never modify the shared bind mesh.
+  const normal = cut.half.clone().normalize(), p = new V(), offset = new V();
+  const flat = shell.geometry.clone();
+  const pos = flat.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    p.addScaledVector(normal, -rimHeight(cut, offset.subVectors(p, cut.centre)));
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  const split = cutMesh(flat, cut.centre, normal, [], shell.weld, 1, { buildLining: false, shouldOpen: () => false });
+  flat.dispose();
   const piece = split.above[0];
   for (const rest of split.below) rest.geometry.dispose();
   if (!piece) return;
@@ -178,6 +228,18 @@ export function breakShell(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide | 
     piece.geometry.dispose();
     return;
   }
+  const restore = (v: THREE.Vector3) => v.addScaledVector(normal, rimHeight(cut, offset.copy(v).add(piece.origin).sub(cut.centre)));
+  const vertices = piece.geometry.getAttribute('position');
+  for (let i = 0; i < vertices.count; i++) {
+    restore(p.fromBufferAttribute(vertices, i));
+    vertices.setXYZ(i, p.x, p.y, p.z);
+  }
+  for (let i = 0; i < piece.hull.length; i += 3) restore(p.fromArray(piece.hull, i)).toArray(piece.hull, i);
+  restore(piece.capCenter);
+  piece.geometry.computeBoundingBox();
+  piece.geometry.computeBoundingSphere();
+  piece.min.copy(piece.geometry.boundingBox!.min);
+  piece.max.copy(piece.geometry.boundingBox!.max);
   return piece;
 }
 
@@ -202,6 +264,10 @@ function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: T
   const intoPlane = new THREE.Matrix4().makeRotationFromQuaternion(rot.clone().invert())
     .multiply(new THREE.Matrix4().makeTranslation(-cut.centre.x, -cut.centre.y, -cut.centre.z));
   const a = new V(), b = new V(), c = new V(), hit = new V();
+  const heights = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    heights[i] = rimHeight(cut, hit.fromBufferAttribute(position, i).sub(cut.centre));
+  }
   const sample = (p: THREE.Vector3, q: THREE.Vector3) => {
     if ((p.z < 0) === (q.z < 0)) return;
     hit.lerpVectors(p, q, p.z / (p.z - q.z));
@@ -214,6 +280,9 @@ function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: T
     a.fromBufferAttribute(position, index.getX(i)).applyMatrix4(intoPlane);
     b.fromBufferAttribute(position, index.getX(i + 1)).applyMatrix4(intoPlane);
     c.fromBufferAttribute(position, index.getX(i + 2)).applyMatrix4(intoPlane);
+    a.z -= heights[index.getX(i)]!;
+    b.z -= heights[index.getX(i + 1)]!;
+    c.z -= heights[index.getX(i + 2)]!;
     sample(a, b); sample(b, c); sample(c, a);
   }
   const raw = radii.slice();
@@ -248,6 +317,7 @@ export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: numbe
     const a = j * Math.PI * 2 / SIDES;
     const outward = new V(Math.cos(a), Math.sin(a), 0).applyQuaternion(rot);
     const root = cut.centre.clone().addScaledVector(outward, radii[j]! * 0.915);
+    root.addScaledVector(normal, rimHeight(cut, root.clone().sub(cut.centre)));
     const size = scale * (i ? 0.73 : 1);
     sites.push({ root, outward, normal, phase: seed, length: size * (0.052 + 0.008 * Math.sin(seed)),
       width: size * (0.023 + 0.005 * Math.cos(seed * 3)) });
@@ -263,7 +333,7 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
   const radius = fractureRadii(mesh, cut, scale, rot);
   const phase = cut.centre.x * 182 + cut.centre.y * 103;
   const radii = [1.006, 0.958, 0.90, 0.84, 0.80, 0.75, 0.71, 0.68, 0.58, 0.43, 0.26, 0.12, 0.046];
-  const heights = [-0.015, -0.001, 0.002, 0.003, 0.001, 0.002, -0.006, -0.012, -0.019, -0.023, -0.018, -0.022, -0.021];
+  const heights = [-0.014, -0.002, 0.004, 0.006, 0.003, 0.002, -0.005, -0.015, -0.023, -0.031, -0.027, -0.034, -0.032];
   const rings = radii.map((k, i) => Array.from({length: SIDES}, (_, j) => {
     const a = j * Math.PI * 2 / SIDES;
     const fracture = Math.sin(3 * a + phase) * Math.cos(6 * a - phase);
@@ -285,10 +355,10 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
     }
     return tissue.muscle(o, 0.55 + 0.3 * Math.sin(j)).blood(0.42);
   });
-  fan(s, ids[ids.length - 1]!, new V(0, 0, -0.021 * scale), tissue.brain(new Paint()).blood(0.49));
+  fan(s, ids[ids.length - 1]!, new V(0, 0, -0.032 * scale), tissue.brain(new Paint()).blood(0.49));
   for (let i = 0; i < 14; i++) {
     const j = (i * 23) % SIDES;
-    const base = rings[4]![j]!, tip = base.clone().multiplyScalar(0.78 + 0.15 * Math.cos(1.7 * i));
+    const base = rings[4]![j]!, tip = base.clone().multiplyScalar(0.85 + 0.092 * Math.cos(1.7 * i));
     tip.z += scale * (0.004 + 0.008 * Math.sin(phase + i));
     tube(s, [base, base.clone().lerp(tip, 0.45), tip], (_, t) => scale * (0.005 - t * 0.0045),
       (_, o, k) => k ? tissue.bone(o).stain(0.37) : tissue.sponge(o), { sides: 4, squash: 0.53 });
@@ -308,7 +378,17 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
         (_, o) => tissue.vein(o).blood(0.32), { sides: 5 });
     }
   }
-  return inHeadSpace(s, rot, cut);
+  const g = inHeadSpace(s, rot, cut);
+  const axis = cut.half.clone().normalize(), p = new V();
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).sub(cut.centre);
+    p.addScaledVector(axis, rimHeight(cut, p)).add(cut.centre);
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
 }
 
 /** Trim auxiliary surfaces against later openings so crossing wounds do not
@@ -324,7 +404,7 @@ export function trimSection(g: THREE.BufferGeometry, cut: CranialCut, others: re
     const remove = others.some(o => {
       if (o === cut) return false;
       d.subVectors(p, o.centre);
-      if (o.section) return d.dot(o.half) > 0;
+      if (o.section) return sectionDistance(o, p) > 0;
       d.addScaledVector(o.half, -THREE.MathUtils.clamp(d.dot(o.half) / o.half.lengthSq(), -1, 1));
       return d.lengthSq() < o.radius * o.radius;
     });

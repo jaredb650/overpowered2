@@ -2,7 +2,7 @@
  * slide in the head frame. Once clear they become independent physics chunks. */
 import * as THREE from 'three';
 import type { ChunkField } from './chunks';
-import { fractureRadii, type CranialCut } from './cranial';
+import { fractureRadii, rimHeight, type CranialCut } from './cranial';
 import { blob, noise, Soup, tissue, tube } from './stumps/kit';
 
 const V = THREE.Vector3;
@@ -67,7 +67,7 @@ export class CrownSpill {
       mesh.scale.setScalar(scale * (1.14 - i * 0.14 + 0.12 * Math.sin(a * 1.7)));
       const offset = new V(Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.003 - i * 0.002).multiplyScalar(scale).applyQuaternion(rotation);
       mesh.quaternion.copy(rotation).multiply(orientation.setFromAxisAngle(front, a + 0.37));
-      mesh.position.copy(cut.centre).add(offset);
+      mesh.position.copy(cut.centre).add(offset).addScaledVector(this.normal, rimHeight(cut, offset));
       mesh.name = 'wound:loose-fold';
       group.add(mesh);
       this.folds.push({ id: i, mesh, offset, travel: new V(), slide: new V(), age: 0, sliding: false });
@@ -113,7 +113,8 @@ export class CrownSpill {
       const rim = this.radius[(count + Math.round(angle)) % count]!;
       const edge = Math.hypot(radial.x, radial.y) / Math.max(0.046 * s, rim * 0.94);
       const ramp = THREE.MathUtils.smoothstep(edge, 0.38, 0.92);
-      mesh.position.copy(centre).add(offset).add(travel).addScaledVector(this.normal, 0.027 * s * ramp);
+      const rise = rimHeight(this.cut, radial.copy(offset).add(travel));
+      mesh.position.copy(centre).add(radial).addScaledVector(this.normal, rise + 0.027 * s * ramp);
       mesh.rotateX(delta * slide.length() * (4.8 + id));
       if (edge < 1 && lift < 0.045 * s) continue;
       p.copy(mesh.position).applyMatrix4(matrix);
