@@ -1,7 +1,5 @@
 # Builds the game and publishes it to GitHub Pages on every push to dev.
-# The public site plays no music at all (owner's decision, 2026-11-10). The owner's placeholder songs are never in the
-# repo, and the game's own tracks under public/audio/ost are kept out of the published build: both lists are emptied here
-# and the track files are removed before the build. Local builds are unaffected. See docs/notes/audio.md, "Music".
+# The Pages build skips both music folders and writes empty playlists into dist (tools/build/assets.ts).
 name: Pages
 
 on:
@@ -28,14 +26,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: No music on the public site
-        run: |
-          echo '{"menu":[],"easy":[],"hard":[]}' > public/audio/music/manifest.json
-          echo '{"menu":[],"easy":[],"hard":[]}' > public/audio/ost/manifest.json
-          find public/audio/ost -type f ! -name manifest.json -delete
+      - name: Test release assets, version IDs and startup recovery
+        run: npm test -- tools/build server/__tests__/buildId.test.ts src/audio/music.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
       - run: npm run build
         env:
           OP2_DEMO_BUILD: '1'
+      - name: Check the published files
+        run: |
+          test -f dist/index.html
+          for list in music ost; do
+            test "$(ls -A "dist/audio/$list")" = manifest.json
+            test "$(cat "dist/audio/$list/manifest.json")" = '{"menu":[],"easy":[],"hard":[]}'
+          done
+          oversized=$(find dist -type f -size +5000000c)
+          if [ -n "$oversized" ]; then
+            echo "Files over 5 MB"
+            echo "$oversized"
+            exit 1
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

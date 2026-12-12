@@ -149,7 +149,7 @@ if (!absolute) {
   if (!up) {
     const { createServer } = await import('vite');
     devServer = await createServer({
-      server: { host: '127.0.0.1', port: 5199, strictPort: false, hmr: false },
+      server: { host: '127.0.0.1', port: 5199, strictPort: false, hmr: false, watch: null },
       logLevel: 'error',
     });
     await devServer.listen();

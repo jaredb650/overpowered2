@@ -273,6 +273,13 @@ export class Synth {
   get channels(): number { return this.ctx.destination.channelCount; }
   get sr(): number { return this.ctx.sampleRate; }
 
+  /** Bring the first transient forward when a later layer would otherwise mask it. Applied before peak normalization. */
+  accentAttack(gain: number): void {
+    this.bus.gain.setValueAtTime(gain, 0);
+    this.bus.gain.setValueAtTime(gain, 0.005);
+    this.bus.gain.linearRampToValueAtTime(1, 0.007);
+  }
+
   /** Uniform random in [lo, hi). */
   r(lo = 0, hi = 1): number { return lo + this.rng() * (hi - lo); }
 

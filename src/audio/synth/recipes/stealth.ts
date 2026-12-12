@@ -102,6 +102,7 @@ export const stealth = [
     over: { volume: 0.44, priority: 7, maxVoices: 4, perFrame: 1, near: 6, far: 48, send: 0.08, pitchJitter: 0 },
     expect: { centroid: [1000, 7000], attackMs: [0, 10] },
   }, s => {
+    s.accentAttack(1.4);
     s.osc('square', 2150, 0.055).lp(5200).env(perc(0.045, 0.65, 0.0008)).out();
     s.osc('sine', 4300, 0.03).env(perc(0.022, 0.2, 0.0006)).out();
     s.at(0.062, () => {

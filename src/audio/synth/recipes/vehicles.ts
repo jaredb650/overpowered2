@@ -264,7 +264,8 @@ export const vehicles = [
   // IR Flare countermeasure salvo pops.
   r('veh_flare_pop', { dur: 0.95, n: 2, mix: 'machine', over: { volume: 0.82, near: 12, far: 220, send: 0.22 }, expect: { attackMs: [0, 8] } }, s => {
     for (let i = 0; i < 4; i++) {
-      s.at(i * 0.11 + s.r(0, 0.015), () => {
+      const jitter = s.r(0, 0.015);
+      s.at(i === 0 ? 0 : i * 0.11 + jitter, () => {
         thump(s, s.r(120, 160), 0.08, 0.75, 2.4);
         s.noise('white', 0.18).bp([[0, 3400], [0.16, 1100]], 1.2).env(perc(0.14, 0.85, 0.002)).drive(2.4).out(0.65);
       });
@@ -289,12 +290,14 @@ export const vehicles = [
   }),
   // Crisp mechanical latch & servo click when switching vehicle seats.
   r('veh_seat_click', { dur: 0.24, mix: 'foley', over: { volume: 0.7, priority: 7, near: 6, far: 40 }, expect: { attackMs: [0, 8] } }, s => {
+    s.accentAttack(1.15);
     click(s, 2200, 0.85, 0.008);
     s.at(0.04, () => clank(s, 960, 0.55, 0.045));
     s.at(0.09, () => click(s, 3100, 0.7, 0.007));
   }),
   // Heavy mechanical pylon shackle & ejector-rack "KA-CHUNK" when releasing an aerial bomb.
   r('bomb_release', { dur: 0.46, n: 2, mix: 'machine', over: { volume: 0.92, priority: 7, near: 14, far: 165, send: 0.16, maxVoices: 6 }, expect: { attackMs: [0, 10] } }, s => {
+    s.accentAttack(1.9);
     // "KA-" — solenoid unlatch snap + sharp shackle hook release
     click(s, 2950, 0.95, 0.009);
     clank(s, 1240, 0.68, 0.045);

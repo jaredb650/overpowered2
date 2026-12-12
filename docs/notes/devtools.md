@@ -15,6 +15,21 @@ About 2.6 MB in all. No agent skill pack and no MCP server was installed (the re
 All browser tools run through `tools/shot.mjs`, so they share its GPU flags, its private Vite, and its machine-wide browser slots.
 **Always pass your own `--port`.**
 
+## Builds
+
+Use Node 22 and `npm ci`. Run `npm test` and `npm run build` locally. The build type-checks the client, server and TypeScript tools,
+then bundles the game. Each required system in `src/core/Game.ts` has a typed dynamic import. Keep imports parallel and call factories
+in dependency order. Sandboxes can still use `core/stubs.ts` for systems they leave out.
+
+For a local copy of the Pages artifact, run `OP2_DEMO_BUILD=1 npm run build`. This omits source maps and writes empty music
+playlists into the output. Local builds retain source maps and local music. Run the full suite locally before publishing.
+Pages checks assets, version IDs and startup recovery before the build, then checks for stray tracks and files over 5 MB. Rapier is a separate 4.33 MB chunk because its package contains the
+physics WebAssembly. It accounts for the current Vite size warning.
+
+Vite watches the source tree but ignores scratch checkouts in `tools/out`. The temporary server started by `tools/shot.mjs`
+runs without a watcher. Restart it between source changes. The client and dedicated server use the same seven-character Git
+prefix, even in clones where Git chooses a longer default abbreviation.
+
 ## 1. Picture difference: `tools/diff.mjs`
 
 ```sh
@@ -389,9 +404,8 @@ not the server: stop a server by the pid that holds its port (`ss -ltnp`).
 `tools/test-setup.ts` (Vitest `setupFiles`) replaces `Math.random` with a seeded generator, restarted before every test from
 the test's full name and before each file's top-level code from the file's path. Game code draws from `Math.random` on purpose
 (a body's idle phase, a stumble's side), so a test on real ragdolls used to check a different case every run. `OP2_TEST_SEED=<n>`
-draws other numbers; `OP2_TEST_SEED=random` leaves `Math.random` alone. Hooks have 60 s (`hookTimeout`), as tests do with
-`--testTimeout=60000`: `weapons/viewmodels/hands.test.ts` builds every gun model in `beforeAll`, a second alone, and overran
-the default 10 s on a busy machine at the suite's low priority.
+draws other numbers. `OP2_TEST_SEED=random` leaves `Math.random` alone. Tests and hooks each have 60 seconds by default.
+Vitest uses up to eight workers, bounded by available CPUs. Set `OP2_TEST_WORKERS` to override the worker count.
 
 **Tests whose bounds are tighter than the game's real spread** (the whole suite under seeds 2 to 21; the default seed 1 passes
 all). These are not machine load: they fail alone, on an idle machine, for the same seeds.

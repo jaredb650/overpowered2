@@ -19,11 +19,11 @@
  * `startServer` is the same thing without the command line, for a test or another program: it returns once the port is
  * open and hands back a `close()`.
  */
-import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { PVP_PROTOCOL_VERSION } from '../src/net/pvpWire';
+import { commitId } from './buildId';
 import { createAdminHandler } from './admin';
 import { parseServerConfig, USAGE, type ServerConfig } from './config';
 import { WsServer } from './net/wsServer';
@@ -70,13 +70,7 @@ export interface RunningServer {
 
 /** This checkout's commit, for the browser's version check. 'dev' where there is no git (the Docker image). */
 export function readBuildId(): string {
-  if (process.env.PVP_BUILD) return process.env.PVP_BUILD.slice(0, 16);
-  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
-  try {
-    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).toString().trim() || 'dev';
-  } catch {
-    return 'dev';
-  }
+  return process.env.PVP_BUILD?.slice(0, 16) || commitId();
 }
 
 /** The addresses of this machine on its networks, for the "connect from the LAN" line. */

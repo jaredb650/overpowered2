@@ -1,17 +1,10 @@
 import { reportSolo } from './report';
 import { createFrameGuard } from './capture';
-/**
- * Composition root and main loop.
- *
- * Systems are found by convention: src/<dir>/index.ts exports a factory. A missing module becomes a
- * no-op stub, so the game boots with whatever has been built so far.
- */
 import { loadingScreen, showLoading } from '../ui/boot';
 import type { Crawl } from '../ui/screens/loading';
 import { DEV_TOOLS, ON_RANGE } from './devflags';
 import { EventBus } from './events';
 import { GameTime } from './time';
-import { noop } from './stubs';
 import { cheatsOn, onCheats } from './cheats';
 import { importRetry } from './chunkRetry';
 import { clockDue, drawGate, proofSwitches } from './proofmode';
@@ -21,10 +14,7 @@ import type { Regroup, Room } from '../net';
 import { forgetRoom, handoffUsed, reconnectMatch, resumeFailed, resumedLobby, resumedMatch, roomToRejoin } from '../net/session';
 import { PVP } from '../contracts/select';
 
-type Factory = (...args: never[]) => unknown;
 type Progress = (fraction: number, label: string, crawl?: Crawl) => void;
-
-const modules = import.meta.glob<Record<string, Factory>>(['../*/index.ts', '../*/*/index.ts']);
 
 /**
  * Lets the loading screen paint between boot steps that would otherwise run back to back. A hidden tab never fires
@@ -37,33 +27,6 @@ const breathe = () => new Promise<void>(done => {
     setTimeout(done, 0);
   });
 });
-
-const moduleCache = new Map<string, Promise<Record<string, Factory> | null>>();
-
-function preloadModule(dir: string): Promise<Record<string, Factory> | null> {
-  const key = `../${dir}/index.ts`;
-  let cached = moduleCache.get(key);
-  if (!cached) {
-    const load = modules[key];
-    cached = load ? importRetry(load).catch(err => { moduleCache.delete(key); throw err; }) : Promise.resolve(null);
-    moduleCache.set(key, cached);
-  }
-  return cached;
-}
-
-async function factory(dir: string, name: string): Promise<Factory | null> {
-  const mod = await preloadModule(dir);
-  return mod?.[name] ?? null;
-}
-
-async function build<T extends object>(dir: string, name: string, label: string, ...args: unknown[]): Promise<T> {
-  const make = await factory(dir, name);
-  if (!make) {
-    console.warn(`[boot] ${label}: not built yet, using a stub`);
-    return noop<T>(label);
-  }
-  return (await (make as unknown as (...a: unknown[]) => T | Promise<T>)(...args)) as T;
-}
 
 export class Game {
   readonly ctx: Ctx;
@@ -380,26 +343,43 @@ const BOOT = { physics: 0.02, render: 0.06, audio: 0.24, gameplay: 0.27, systems
 const WORLD_LIGHT_STEP = 0.87;
 const LIGHT_SECONDS = 1.6;
 
-const SYSTEM_DIRS = [
-  'render', 'input', 'audio', 'fx', 'world', 'characters', 'gore',
-  'player', 'weapons', 'weapons/viewmodels', 'enemies', 'allies',
-  'progression', 'contracts', 'ui', 'campaign',
-] as const;
+/**
+ * Start imports together but consume each result in construction order. A fast failure can arrive while an earlier
+ * system is still loading. Observe it immediately and let the original promise throw when its turn comes.
+ */
+function preload<T>(load: () => Promise<T>): Promise<T> {
+  const ready = importRetry(load);
+  void ready.catch(() => {});
+  return ready;
+}
 
 export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress = () => {}): Promise<Ctx> {
-  // Start fetching & parsing every system chunk and Rapier WASM in parallel right away, before yielding to paint.
+  // Only game systems are entry points. Static import paths and factory names let tsc catch missing systems at build time.
   const physicsPromise = importRetry(() => import('../physics/Physics')).then(({ Physics }) => Physics.create());
-  for (const dir of SYSTEM_DIRS) void preloadModule(dir).catch(() => {});
-  const coopPromise = resumedLobby && resumedMatch ? importRetry(() => import('../net')) : null;
+  const renderer = preload(() => import('../render'));
+  const inputs = preload(() => import('../input'));
+  const audio = preload(() => import('../audio'));
+  const fx = preload(() => import('../fx'));
+  const world = preload(() => import('../world'));
+  const characters = preload(() => import('../characters'));
+  const gore = preload(() => import('../gore'));
+  const player = preload(() => import('../player'));
+  const weapons = preload(() => import('../weapons'));
+  const viewmodels = preload(() => import('../weapons/viewmodels'));
+  const enemies = preload(() => import('../enemies'));
+  const allies = preload(() => import('../allies'));
+  const progression = preload(() => import('../progression'));
+  const contracts = preload(() => import('../contracts'));
+  const ui = preload(() => import('../ui'));
+  const campaign = preload(() => import('../campaign'));
+  const coopPromise = resumedLobby && resumedMatch ? preload(() => import('../net')) : null;
 
   onProgress(BOOT.physics, 'Loading the engine');
-  await breathe();
-
-  onProgress(BOOT.render, 'Mixing materials');
+  const painted = breathe().then(() => onProgress(BOOT.render, 'Mixing materials'));
   const [physics, render, input] = await Promise.all([
     physicsPromise,
-    build<Ctx['render']>('render', 'createRenderSystem', 'render', canvas),
-    build<Ctx['input']>('input', 'createInput', 'input', canvas),
+    painted.then(async () => (await renderer).createRenderSystem(canvas)),
+    painted.then(async () => (await inputs).createInput(canvas)),
   ]);
   const ctx = {
     time: new GameTime(),
@@ -410,25 +390,25 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
   } as unknown as Ctx;
 
   onProgress(BOOT.audio, 'Tuning the mix');
-  ctx.audio = await build('audio', 'createAudio', 'audio', ctx);
-  ctx.fx = await build('fx', 'createFx', 'fx', ctx);
-  ctx.world = await build('world', 'createWorld', 'world', ctx);
-  ctx.characters = await build('characters', 'createCharacterLibrary', 'characters', ctx);
-  ctx.gore = await build('gore', 'createGoreSystem', 'gore', ctx);
+  ctx.audio = (await audio).createAudio(ctx);
+  ctx.fx = (await fx).createFx(ctx);
+  ctx.world = await (await world).createWorld(ctx);
+  ctx.characters = (await characters).createCharacterLibrary(ctx);
+  ctx.gore = (await gore).createGoreSystem(ctx);
 
   onProgress(BOOT.gameplay, 'Loading the armoury');
-  ctx.player = await build('player', 'createPlayer', 'player', ctx);
-  ctx.camera = await build('player', 'createCameraRig', 'camera', ctx);
-  ctx.combat = await build('weapons', 'createCombat', 'combat', ctx);
-  ctx.viewmodel = await build('weapons/viewmodels', 'createViewmodels', 'viewmodel', ctx);
-  ctx.weapons = await build('weapons', 'createWeapons', 'weapons', ctx);
-  ctx.enemies = await build('enemies', 'createEnemies', 'enemies', ctx);
-  ctx.waves = await build('enemies', 'createWaves', 'waves', ctx);
-  ctx.allies = await build('allies', 'createAllies', 'allies', ctx);
-  ctx.progression = await build('progression', 'createProgression', 'progression', ctx);
-  ctx.contracts = await build('contracts', 'createContracts', 'contracts', ctx);
-  ctx.hud = await build('ui', 'createHud', 'hud', ctx);
-  ctx.campaign = await build('campaign', 'createCampaign', 'campaign', ctx);
+  ctx.player = (await player).createPlayer(ctx);
+  ctx.camera = (await player).createCameraRig(ctx);
+  ctx.combat = (await weapons).createCombat(ctx);
+  ctx.viewmodel = (await viewmodels).createViewmodels(ctx);
+  ctx.weapons = (await weapons).createWeapons(ctx);
+  ctx.enemies = (await enemies).createEnemies(ctx);
+  ctx.waves = (await enemies).createWaves(ctx);
+  ctx.allies = (await allies).createAllies(ctx);
+  ctx.progression = (await progression).createProgression(ctx);
+  ctx.contracts = (await contracts).createContracts(ctx);
+  ctx.hud = (await ui).createHud(ctx);
+  ctx.campaign = await (await campaign).createCampaign(ctx);
   if (coopPromise && resumedLobby && resumedMatch) {
     const { CoopSession } = await coopPromise;
     ctx.coop = new CoopSession(ctx, resumedLobby, resumedMatch);
@@ -479,7 +459,8 @@ export async function startGame(params: URLSearchParams): Promise<void> {
   const loadLab = async () => {
     if (labLoaded) return;
     labLoaded = true;
-    await build('lab', 'createLab', 'lab', ctx, game);
+    const { createLab } = await importRetry(() => import('../lab'));
+    createLab(ctx, game);
   };
   if (DEV_TOOLS || cheatsOn()) await loadLab();
   onCheats(on => { if (on) loadLab().catch(() => { labLoaded = false; }); });

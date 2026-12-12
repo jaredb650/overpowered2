@@ -1,0 +1,13 @@
+# The headless server needs only its runtime sources and package metadata.
+# Keep local server configuration, public assets, scratch builds and Git out of the build context.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!server/**/*.ts
+!src/**/*.ts
+!src/**/*.json
+!src/**/*.css
+**/*.test.ts
+**/__tests__/**
+src/sandbox/**

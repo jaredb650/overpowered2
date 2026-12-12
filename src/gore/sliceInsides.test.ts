@@ -684,9 +684,9 @@ describe('katana slice internals (Step 1)', () => {
     const prevInsides = SliceTuning.insides;
     SliceTuning.insides = true;
 
-    // Warm weld caches and V8 JIT on 3 sacrificial cuts first so measurements reflect steady-state combat slices.
+    // Warm weld caches and V8 JIT on 10 sacrificial cuts first so measurements reflect steady-state combat slices.
     camera.position.set(0, 1.5, 4);
-    for (let w = 0; w < 3; w++) {
+    for (let w = 0; w < 10; w++) {
       const warmC = spawnHusk(0, 0);
       gore.sliced.cut(warmC, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
       warmC.root.removeFromParent();
@@ -696,14 +696,21 @@ describe('katana slice internals (Step 1)', () => {
 
     // 1) Measure single FULL cut (distance 4 m <= 14 m).
     camera.position.set(0, 1.5, 4);
-    const cFull = spawnHusk(0, 0);
-    gore.sliced.cut(cFull, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.25, 1, 0.12).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
-    const fullTotalMs = gore.sliced.lastCutMs;
-    const fullIntMs = gore.sliced.lastInteriorCutMs;
-    const fullTris = gore.sliced.lastInteriorTriangles;
-    expect(gore.sliced.lastInteriorLod).toBe('full');
-    expect(fullTris).toBeGreaterThan(200);
-    cFull.root.removeFromParent();
+    // One timed frame can include a GC or scheduler pause. Check every result, then budget the median full cut.
+    const samples = [];
+    for (let i = 0; i < 7; i++) {
+      const cFull = spawnHusk(0, 0);
+      gore.sliced.cut(cFull, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.25, 1, 0.12).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+      expect(gore.sliced.lastInteriorLod).toBe('full');
+      expect(gore.sliced.lastInteriorTriangles).toBeGreaterThan(200);
+      samples.push({ total: gore.sliced.lastCutMs, interior: gore.sliced.lastInteriorCutMs, tris: gore.sliced.lastInteriorTriangles });
+      cFull.root.removeFromParent();
+      gore.sliced.clear();
+      ctx.time.tick(1 / 60);
+    }
+    samples.sort((a, b) => a.total - b.total);
+    const timings = samples.map(s => s.total.toFixed(2)).join(', ');
+    const { total: fullTotalMs, interior: fullIntMs, tris: fullTris } = samples[Math.floor(samples.length / 2)];
 
     // 2) Measure single FAR cut (distance 18 m -> 14..26 m).
     ctx.time.tick(1 / 60);
@@ -748,13 +755,13 @@ describe('katana slice internals (Step 1)', () => {
     expect(flurryLods).toEqual(['full', 'full', 'far', 'far', 'flat']);
 
     console.log(
-      `[sliceInsides bench] full=${fullTotalMs.toFixed(2)}ms (int=${fullIntMs.toFixed(2)}ms, tris=${fullTris}) | `
+      `[sliceInsides bench] median full=${fullTotalMs.toFixed(2)}ms (int=${fullIntMs.toFixed(2)}ms, tris=${fullTris}) | `
       + `far=${farTotalMs.toFixed(2)}ms (int=${farIntMs.toFixed(2)}ms, tris=${farTris}) | `
       + `flat=${flatTotalMs.toFixed(2)}ms | 5-kill-flurry=${flurryTotalMs.toFixed(2)}ms (${flurryLods.join(',')})`,
     );
 
-    // Budget assertion: single full cut stays well within budget while reporting exact ms.
-    expect(fullTotalMs).toBeLessThan(20);
+    // Keep the same 20 ms target for a typical warmed-up frame.
+    expect(fullTotalMs, `full cut samples (ms): ${timings}`).toBeLessThan(20);
 
     for (const ch of flurryChars) ch.root.removeFromParent();
     gore.sliced.clear();

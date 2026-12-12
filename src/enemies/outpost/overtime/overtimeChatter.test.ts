@@ -7,7 +7,7 @@
  *  4. Strict Rounds 1–10 gating: Overtime flags and concepts stay inactive before Round 11.
  *  5. End-to-end live `OvertimeNet` + `OutpostNetVoice` simulation producing a full Overtime net log with zero unresolved `{...}`.
  */
-import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommsKind } from '../events';
@@ -25,7 +25,8 @@ import { OutpostNetVoice } from './netVoice';
 vi.mock('../../attacks', async original => ({ ...(await original<object>()), say: vi.fn(), shout: vi.fn() }));
 afterEach(() => vi.restoreAllMocks());
 
-const BASE_COMMIT = '9a8a10211';
+// SHA-256 of JSON.stringify(JSON.parse(lines.json)) from 9a8a10211. Pages checks out only the current commit.
+const BASE_HASH = '0fa056233836263bfbcfd09782b7bed210286855aa8920629bca85e89d6290af';
 const BASE_COUNT = 3387;
 const OVERTIME_END = 4006;
 const PERSONALITIES: readonly Personality[] = ['veteran', 'stickler', 'rookie', 'wiseguy'];
@@ -37,14 +38,9 @@ const facts = (flags: Record<string, boolean>, personality: Personality | null =
 describe('1. append-only integrity of chatter/lines.json', () => {
   it('preserves every pre-existing row 0..3386 byte-for-byte against commit 9a8a10211', () => {
     const current = JSON.parse(readFileSync('src/enemies/outpost/chatter/lines.json', 'utf8')) as unknown[];
-    const base = JSON.parse(
-      execSync(`git show ${BASE_COMMIT}:src/enemies/outpost/chatter/lines.json`, { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 }),
-    ) as unknown[];
-    expect(base).toHaveLength(BASE_COUNT);
     expect(current.length).toBeGreaterThan(BASE_COUNT + 500);
-    for (let i = 0; i < BASE_COUNT; i++) {
-      expect(JSON.stringify(current[i]), `row index ${i} changed`).toBe(JSON.stringify(base[i]));
-    }
+    const prefix = JSON.stringify(current.slice(0, BASE_COUNT));
+    expect(createHash('sha256').update(prefix).digest('hex')).toBe(BASE_HASH);
   });
 
   it('gives every newly appended Overtime row valid schema fields, strict boolean criteria, length < 110, and a condition class', () => {

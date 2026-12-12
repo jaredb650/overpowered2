@@ -58,10 +58,7 @@ const sumpHalfSquare = (b: { x0: number; z0: number; x1: number; z1: number }): 
  */
 export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
   async crucible() {
-    const [{ authorMap, MAP_STAGES }, { LEVEL, RING }] = await Promise.all([
-      importRetry(() => import('./crucible')),
-      importRetry(() => import('./layout')),
-    ]);
+    const { authorMap, MAP_STAGES, LEVEL, RING } = await importRetry(() => import('./crucible'));
     return {
       id: 'crucible',
       bounds: box(-172, -18, -172, 172, 110, 172),

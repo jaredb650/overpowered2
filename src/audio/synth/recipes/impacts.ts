@@ -7,6 +7,7 @@ const sharp = { attackMs: [0, 8] } as const;
 
 /** A struck plate and its 120 Hz thump. */
 function plateClang(s: Synth): void {
+  s.accentAttack(1.08);
   modal(s, { f0: s.r(340, 760), modes: MODES.plate, decay: 0.6, level: 0.9, strike: 0.7, damping: 0.84 });
   thump(s, 120, 0.09, 0.5, 2);
 }
@@ -81,6 +82,7 @@ export const impacts = [
     s.grains(0.18, t => 220 * Math.exp(-t * 18), 0.001).hp(3600).out(0.7);
   }),
   r('impact_energy', { dur: 0.36, n: 4, mix: 'impact', expect: sharp }, s => {
+    s.accentAttack(1.12);
     zap(s, 0.17, 0.75, s.r(160, 240));
     s.osc('sine', [[0, 2500], [0.2, 800]], 0.22).env(perc(0.18, 0.5)).out();
   }),
@@ -102,6 +104,7 @@ export const impacts = [
   }),
 
   r('explosion_barrel', { dur: 3.1, n: 2, mix: 'blast', expect: { attackMs: [0, 6], minSub: 0.08 } }, s => {
+    s.accentAttack(1.3);
     blast(s, { size: 1.05, crackle: 0.7, tail: 0.6 });
     s.at(0.01, () => modal(s, { f0: s.r(240, 300), modes: MODES.barrel, decay: 0.6, level: 0.5, strike: 0 }));
   }),
@@ -199,6 +202,7 @@ export const bodies = [
     }
   }),
   r('frozen_shatter', { dur: 1.3, n: 3, mix: 'gore', over: { volume: 0.72, family: undefined, send: 0.24 }, expect: { attackMs: [0, 6], centroid: [1800, 12000] } }, s => {
+    s.accentAttack(1.55);
     s.noise('white', 0.05).hp(1800).env(perc(0.02, 1)).drive(4).out();
     thump(s, 150, 0.08, 0.7, 2);
     for (let i = 0; i < 10; i++) s.at(s.r(0, 0.5), () => modal(s, { f0: s.r(1800, 5200), modes: MODES.glass, decay: s.r(0.06, 0.2), level: s.r(0.2, 0.5), strike: 0.4, damping: 0.6 }));
