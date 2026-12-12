@@ -14,26 +14,37 @@ const clamp = THREE.MathUtils.clamp;
 // Local Y runs up the broken plate. Its negative Z face is exposed bone.
 // Rings at the root form the soft hinge. Above that the whole plate swings rigidly.
 function plate(site: FlapSite): THREE.BufferGeometry {
-  const s = new Soup(), { length, width, phase } = site;
-  const profile = [0.65, 0.54, 0.29, 0.41, 0.85, 0.94, 1, 0.91, 0.83, 0.75, 0.48, 0.18];
+  const s = new Soup(), { length, width, phase, soft } = site;
+  const split = Math.sin(phase * 3.9), lean = Math.cos(phase * 2.3);
+  const profile = soft ? [1, 0.96, 0.93, 0.84, 0.92, 0.83, 0.78, 0.64, 0.6, 0.48, 0.28, 0.10]
+    : split > 0.36 ? [0.8, 0.6, 0.44, 0.51, 0.74, 0.96, 1, 0.96, 0.86, 0.87, 0.78, 0.55]
+    : split < -0.36 ? [0.52, 0.31, 0.23, 0.38, 0.73, 1, 0.88, 0.64, 0.57, 0.38, 0.28, 0.1]
+    : [0.65, 0.54, 0.29, 0.41, 0.85, 0.94, 1, 0.91, 0.83, 0.75, 0.48, 0.18];
+  const thickness = Math.min(width * 0.29, soft ? 0.0034 : 0.0076);
   const rings = profile.map((w, i) => Array.from({ length: 24 }, (_, j) => {
     const a = j * Math.PI / 12, t = i / (profile.length - 1);
     const x = Math.cos(a), z = -Math.sin(a);
     const jag = Math.sin(phase + 15 * x) * 0.061 + Math.cos(phase + 7 * x + i) * 0.049;
-    const y = t + (i < 4 ? 0 : jag * t + x * 0.17 * t + t * t * Math.sin(x * 9 + phase) * 0.082);
+    const y = t + (i < 4 ? 0 : jag * t + x * 0.17 * t * lean + t * t * Math.sin(x * 9 + phase) * 0.082);
     const r = w + (i > 3 ? Math.sin(phase + i * 2.2 + x * 3.6) * 0.14 : 0);
-    return new V(width * (x * r + t * t * 0.34), y * length,
-      width * (Math.sign(z) * Math.sqrt(Math.abs(z)) * (i < 4 ? 0.12 : 0.26) - 0.25 * x * x * w + 0.06 * Math.cos(i + phase)));
+    return new V(width * (x * r + t * t * 0.43 * lean), y * length,
+      thickness * Math.sign(z) * Math.sqrt(Math.abs(z)) * (i < 4 ? 0.54 : 1)
+      + width * (-0.25 * x * x * w + 0.055 * Math.cos(i + phase) - t * t * (soft ? 0.52 : 0.29)));
   }));
   const ids = loft(s, rings, (_, o, i, j) => {
     const k = 0.46 + 0.25 * Math.cos(j * 0.74 + phase) + 0.18 * Math.sin(i * 1.37 + j);
+    if (j > 13 && j < 23 && i < 10 && (soft || i < 6 + 3 * Math.sin(phase + j))) {
+      return tissue.head(o, k).stain(0.18 + 0.32 * k);
+    }
+    if (soft) return j === 0 || j === 12 ? tissue.fat(o, k).blood(0.52) : tissue.muscle(o, k).blood(0.38);
     if (i < 4) return tissue.muscle(o, k).blood(0.47);
     if (j === 0 || j === 12 || i === 11) return tissue.sponge(o, k);
     if (j < 12) return tissue.bone(o, k).stain(k).blood(0.13 + 0.33 * k);
     return tissue.muscle(o, k).blood(0.42 + 0.28 * k);
   });
   fan(s, ids[0]!, new V(), tissue.muscle(new Paint()), true);
-  fan(s, ids.at(-1)!, new V(width * 0.22, length * 1.04, 0), tissue.bone(new Paint()).stain(0.4));
+  const tip = rings.at(-1)!.reduce((p, q) => p.add(q), new V()).divideScalar(24);
+  fan(s, ids.at(-1)!, tip, (soft ? tissue.muscle : tissue.sponge)(new Paint()).stain(0.4));
   for (let i = 0; i < 3; i++) {
     const j = 2 + 4 * i;
     const path = rings.slice(0, i === 1 ? 8 : i + 4).map((r, k) => {
@@ -46,6 +57,9 @@ function plate(site: FlapSite): THREE.BufferGeometry {
       ? tissue.vein(o).blood(0.38) : tissue.muscle(o).blood(0.52), { sides: 5 });
   }
   const g = s.geometry();
+  // A conservative sphere about the hinge stays valid as the plate rotates.
+  g.boundingSphere = new THREE.Sphere(new V(), length * 1.6 + width);
+  g.boundingBox = null;
   g.setAttribute('aRest', g.getAttribute('position').clone());
   return g;
 }
@@ -63,7 +77,7 @@ export class SkullFlap {
   constructor(readonly site: FlapSite, mat: THREE.Material, parent: THREE.Group, settled = false) {
     const { normal, outward, root, phase } = site;
     this.mesh = new THREE.Mesh(plate(site), mat);
-    this.mesh.name = 'wound:skull-flap';
+    this.mesh.name = site.soft ? 'wound:skin-flap' : 'wound:skull-flap';
     this.mesh.position.copy(root);
     this.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V().crossVectors(normal, outward), normal, outward));
     this.mesh.frustumCulled = false;
@@ -78,11 +92,12 @@ export class SkullFlap {
     const g = this.mesh.geometry, rest = g.getAttribute('aRest'), pos = g.getAttribute('position');
     const { length, phase } = this.site;
     const joint = length * 0.31;
-    const twist = 0.16 * Math.sin(phase) + 0.011 * this.rate;
+    const twist = (this.site.soft ? 0.42 : 0.19) * Math.sin(phase) + 0.011 * this.rate;
     for (let i = 0; i < rest.count; i++) {
       const t = clamp(rest.getY(i) / joint, 0, 1);
       // Leave the root buried in the rim as the strip curls over the edge.
-      const angle = THREE.MathUtils.lerp(1.14, this.angle, t * t);
+      const flex = this.site.soft ? clamp(rest.getY(i) / length, 0, 1) : 0;
+      const angle = THREE.MathUtils.lerp(1.14, this.angle, t * t) + flex * (0.34 + 0.016 * this.rate);
       const x = rest.getX(i), y = rest.getY(i) - joint * t, z = rest.getZ(i);
       const bend = t * twist;
       const across = x * Math.cos(bend) - z * Math.sin(bend);
@@ -116,7 +131,7 @@ export class SkullFlap {
     accel.y -= 9.81;
     this.velocity.copy(speed);
     this.carry += Math.min(dt, 0.066);
-    const spring = 18 + 5 * Math.sin(phase);
+    const spring = (this.site.soft ? 10 : 18) + 5 * Math.sin(phase);
     while (this.carry >= tick) {
       this.carry -= tick;
       const sn = Math.sin(this.angle), cs = Math.cos(this.angle);
@@ -145,6 +160,7 @@ export class SkullFlap {
     mesh.removeFromParent();
     if (!sliced) { g.dispose(); return; }
     g.computeBoundingBox();
+    g.computeBoundingSphere();
     const origin = g.boundingBox!.getCenter(new V());
     at.copy(origin).applyMatrix4(mesh.matrixWorld);
     mesh.matrixWorld.decompose(dir, turn, speed);

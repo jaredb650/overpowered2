@@ -3,10 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { FacePart } from '../characters/anatomy/build';
 import { jawDentition, ROW, ROW_MASK } from '../characters/anatomy/teeth';
 import { HumanoidBone as B, humanoidRig } from '../characters/rig';
-import type { CharacterInstance, Ctx, DamageInfo, FaceFit } from '../core/contracts';
+import type { CharacterInstance, CorpseHit, Ctx, DamageInfo, FaceFit } from '../core/contracts';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
-import { cranialCut, rimHeight, sectionDistance } from './cranial';
+import { cranialCut, flapSites, rimHeight, sectionDistance } from './cranial';
+import { facePeel } from './facePeel';
+import { hingedJawGeometry, jawGeometry } from './faceParts';
+import { OpenDepth } from '../characters/anatomy/open';
 import type { SliceField } from './sliced';
 import { TestDummy } from './testDummy';
 import { WoundPlanner, WoundTuning } from './wounds';
@@ -74,6 +77,117 @@ function setup() {
 }
 
 describe('facial trauma', () => {
+  it('fits different sized groups of plates to different parts of the rim without rerolling a contact', () => {
+    const { c } = setup();
+    const counts = new Set<number>();
+    let largest = 0;
+    for (let i = -12; i <= 12; i++) {
+      const p = new V(i * 0.004, fit.eyeY + 0.063, 0.08);
+      const cut = cranialCut(fit, p, p.clone().setZ(-0.09), 0.029, 0.061, false)!;
+      const sites = flapSites(c.mesh, cut, 1, 0.031);
+      expect(flapSites(c.mesh, cut, 1, 0.031)).toEqual(sites);
+      counts.add(sites.length);
+      for (const site of sites) {
+        expect(sectionDistance(cut, site.root)).toBeCloseTo(0, 5);
+        expect(site.normal.dot(site.outward)).toBeCloseTo(0, 5);
+        largest = Math.max(largest, site.length);
+      }
+    }
+    expect(counts.has(2)).toBe(true);
+    expect(counts.has(3)).toBe(true);
+    expect(largest).toBeGreaterThan(0.09);
+  });
+
+  it('exposes the nasal recess from either surface, without treating a hit behind the head as a face peel', () => {
+    const bridge = new V(0.004, fit.mouthY + 0.036, 0.119);
+    expect(facePeel(fit, bridge, 0.022)?.zone).toBe('nose');
+    expect(facePeel(fit, bridge.clone().setX(-0.05), 0.022)?.zone).toBe('cheek');
+    expect(facePeel(fit, bridge, 0.009)).toBeUndefined();
+    expect(facePeel(fit, back, 0.05)).toBeUndefined();
+    for (const exit of [false, true]) {
+      const { hit, c, effects } = setup();
+      if (exit) hit(back, 0.015, bridge, {}, 0.03);
+      else hit(bridge, 0.026);
+      expect(effects.snapshot(c)?.exposed).toBe(true);
+      expect(c.openPatch).toHaveBeenCalledWith(B.head, expect.any(V), expect.any(Number), OpenDepth.toBone);
+      expect(c.organsGone & (1 << FacePart.jaw)).toBe(0);
+    }
+  });
+
+  it.each([-1, 1])('exposes then unseats one branch, keeps its opposite hinge through a roll and loses it once (%i)', side => {
+    const { hit, c, effects, head, step, find, spawn, crown } = setup();
+    const point = jaw.clone().setX(0.035 * side);
+    hit(point, 0.017);
+    step();
+    expect(effects.snapshot(c)?.exposed).toBe(true);
+    expect(find('hinged-jaw')).toBeUndefined();
+    hit(point, 0.017);
+    step();
+    const piece = find('hinged-jaw')!;
+    const start = piece.position.clone(), q = piece.quaternion.clone();
+    expect(Math.sign(start.x)).toBe(-side);
+    expect(spawn).not.toHaveBeenCalled();
+    for (let i = 0; i < 28; i++) { head.rotateZ(0.06); step(); }
+    expect(piece.position.equals(start)).toBe(true);
+    expect(piece.quaternion.angleTo(q)).toBeGreaterThan(0.2);
+    crown();
+    step();
+    const snap = effects.snapshot(c)!;
+    expect(snap.hinge).toBe(-side);
+    expect(snap.flaps.length).toBeGreaterThan(0);
+    effects.restore(c, snap);
+    step();
+    expect(find('hinged-jaw')!.quaternion.angleTo(piece.quaternion)).toBeLessThan(0.05);
+    expect(find('section')).toBeDefined();
+    hit(point.clone().setX(-0.039 * side), 0.026, undefined, {}, 0, true);
+    step();
+    hit(point);
+    step();
+    expect(find('jaw-hinge')).toBeUndefined();
+    expect(find('hinged-jaw')).toBeUndefined();
+    expect(spawn.mock.calls.filter(call => call[0] === 'part:mandible')).toHaveLength(1);
+    expect(effects.snapshot(c)?.hinge).toBe(0);
+  });
+
+  it('leaves the shared jaw intact when the suspended row has missing and chipped teeth', () => {
+    const stock = jawGeometry(), full = stock.index!.count;
+    const g = hingedJawGeometry(-1, jawDentition(1 << (ROW + 4), 1 << (ROW + 6)));
+    expect(g.index!.count).toBeLessThan(full);
+    expect(g.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+    expect(hingedJawGeometry(1, 0).index!.count).toBe(full);
+    expect(stock.index!.count).toBe(full);
+    g.dispose();
+  });
+
+  it.each(['hinged-jaw', 'skull-flap'])('a direct follow-up takes the rendered %s once at its current pose', name => {
+    const { c, effects, hit, step, find, spawn, crown, throwPiece } = setup();
+    if (name === 'hinged-jaw') hit(jaw.clone().setX(0.034));
+    else crown();
+    for (let i = 0; i < 20; i++) step();
+    const mesh = find(name) as THREE.Mesh;
+    mesh.updateWorldMatrix(true, false);
+    const g = mesh.geometry, p = g.getAttribute('position');
+    const tri = new THREE.Triangle(...[0, 1, 2].map(i => new V().fromBufferAttribute(p, g.index!.getX(i)).applyMatrix4(mesh.matrixWorld)));
+    const dir = tri.getNormal(new V()).negate(), origin = tri.getMidpoint(new V()).addScaledVector(dir, -0.005);
+    const out = { point: new V(), normal: new V() } as CorpseHit;
+    expect(effects.raycastAttached(c, origin, dir, 0.001, out)).toBe(false);
+    expect(effects.raycastAttached(c, origin, dir, 0.01, out)).toBe(true);
+    // A fold can stand in front of the triangle used to aim this ray.
+    const nearest = new THREE.Raycaster(origin, dir, 0, 0.01).intersectObject(mesh, false)[0]!;
+    expect(out.distance).toBeCloseTo(nearest.distance, 6);
+    expect(out.point.distanceTo(nearest.point)).toBeLessThan(1e-6);
+    const d = { type: 'bullet', point: out.point, dir } as DamageInfo;
+    spawn.mockClear();
+    throwPiece.mockClear();
+    effects.detachAttached(out.handle, d);
+    step();
+    effects.detachAttached(out.handle, d);
+    step();
+    expect(mesh.parent).toBeNull();
+    if (name === 'hinged-jaw') expect(spawn).toHaveBeenCalledTimes(1);
+    else expect(throwPiece).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves two raised, uneven sides and cuts down through the middle along the contact path', () => {
     for (const direction of [new V(0, 0, 1), new V(1, 0, 0), new V(0.6, 0, -0.8)]) {
       const at = new V(0, fit.eyeY + 0.066, 0);

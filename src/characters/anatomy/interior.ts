@@ -320,6 +320,12 @@ if (vOpenNear > 0.0) {
   sFireO = op2FireOpen(vBind, op2Patches(vBind));
 }
 float sOpen = max(sOpn.x, sFireO);
+// In a broad facial peel, keep the strands and the darkest blood at the
+// perimeter. Leave the original sculpt and socket shading visible in the middle.
+float peeled = 0.0;
+if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Extra(OP2_OPEN).w) {
+  peeled = smoothstep(0.012, 0.036, sOpn.z) * smoothstep(OP2_OPEN_MUSCLE, 0.77, sOpn.x) * (1.0 - sOpn.y);
+}
 // How much of what shows here shows through open skin and not down a wound's hole: under an opening as seen down its
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
@@ -339,7 +345,7 @@ if (vPart != ${Part.shard}) {
     float raw = 1.0 - sOpn.y;
     if (sOpn.x > OP2_OPEN_MUSCLE) {
       bool burntOn = lump >= mix(1.5, OP2_CLING_MOST, sOpn.y * sOpn.w);
-      bool clings = raw > 0.5 && shreds > mix(0.5, 0.58, smoothstep(0.01, 0.08, sOpn.z));
+      bool clings = raw > 0.5 && shreds > mix(0.5, 0.58, smoothstep(0.01, 0.08, sOpn.z)) + 0.34 * peeled;
       if (!burntOn && !clings) discard;
     } else if (raw > 0.5 && shreds < smoothstep(OP2_OPEN_SKIN + 0.06, OP2_OPEN_MUSCLE, sOpn.x) * 0.44) discard;
     if (lump < op2Gone(vFire.x, vFibre.z)) discard;
@@ -418,7 +424,9 @@ if (vPart == ${Part.muscle}) {
   // In the open it has mostly run off: stains, not a coat.
   // Near where it was torn from the meat (within a few centimetres of a round's opening's edge) it is coated.
   float coat = (1.0 - sOpn.y) * (1.0 - smoothstep(0.03, 0.09, sOpn.z)) * step(-0.5, sOpn.z) * (tooth ? 0.3 : 1.0);
+  coat *= 1.0 - peeled * 0.92;
   float film = smoothstep(mix(0.34, 0.36, sAir) - coat * 0.22, mix(0.62, 0.7, sAir) - coat * 0.12, macro.a * 0.55 + micro.a * 0.45) * (tooth ? 0.4 : 1.0);
+  film *= 1.0 - peeled * 0.6;
   sAlb = mix(vTint * (0.6 + micro.r * 0.22 + macro.r * 0.14), vec3(0.11, 0.011, 0.009), film * mix(0.82, 0.74, sAir));
   // Torn meat stuck to it in threads, by its own grain, where it was torn from the meat.
   float threads = smoothstep(0.52, 0.66, texture2D(tDetail, vec2(vBind.x * 31.0 + vBind.z * 23.0, vBind.y * 6.0 + 0.4)).a) * coat;

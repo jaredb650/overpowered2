@@ -1013,6 +1013,7 @@ export class Gore implements GoreSystem {
     let best = maxDist;
     let bestHandle: DeadBody | LooseLimb | null = null;
     let bestBone = -1;
+    let attached = false;
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -1031,6 +1032,12 @@ export class Gore implements GoreSystem {
       if (precise && DevFlags.preciseHits) {
         if (b.char.mesh?.isSkinnedMesh) {
           const hit = this.raycastCharacter(b.char, origin, dir, best, true);
+          if (this.faces.raycastAttached(b.char, origin, dir, hit?.distance ?? best, out)) {
+            best = out.distance;
+            bestHandle = null;
+            attached = true;
+            continue;
+          }
           if (!hit) continue;
           best = hit.distance;
           bestHandle = b;
@@ -1109,7 +1116,7 @@ export class Gore implements GoreSystem {
       out.region = 'chest';
       return out;
     }
-    if (!bestHandle) return null;
+    if (!bestHandle) return attached ? out : null;
     out.distance = best;
     out.handle = bestHandle;
     out.bone = bestBone;
@@ -5827,6 +5834,7 @@ export class Gore implements GoreSystem {
   damageCorpse(hit: CorpseHit, damage: DamageInfo): void {
     const target = hit.handle;
     const { fx } = this.ctx;
+    if (this.faces.detachAttached(target, damage)) return;
     // A loose organ: it bursts, and that is all of it.
     if (this.chunks.burstHit(target, damage.dir)) return;
     damage.surface = hit.surface;
