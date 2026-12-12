@@ -10,8 +10,9 @@ import { Model } from '../kit/model';
 import { bakeAo } from '../kit/ao';
 import { bakeModAo, pruned } from './modAo';
 import { F } from '../kit/finishes';
-import type { Finish, Mesher } from '../kit/mesher';
+import type { Finish, Mesher, V3 } from '../kit/mesher';
 import { circle, curve, poly, rect, slot, type P2, type V2 } from '../kit/shapes';
+import { Solid } from '../kit/solid';
 import { hexX, knurl, screwX, screwY, serrations } from '../kit/details';
 import { damp } from '../../../core/math';
 import { bump, hold, inOut, inQuad, outCubic, seg } from '../curves';
@@ -55,6 +56,7 @@ const IRONS = 0.106;
 /** Classic detachable carry handle + A2 front sight post sight line, rear aperture Z, and top-mounted optic lift. */
 const CARRY_SIGHT_Y = 0.125;
 const CARRY_REAR_Z = 0.07;
+const FSP_POST_DZ = -0.018;
 const CARRY_OPTIC_DY = 0.048;
 const CARRY_OPTIC_DZ = -0.025;
 /** Where an optic clamps on the rail, over the port. */
@@ -227,45 +229,134 @@ function gasBlockAt(m: Mesher, gasZ: number, name: string, heavy = false): void 
 }
 
 /**
- * Classic A2 triangular front sight base (`gimletCarry`): twin forged barrel rings with taper pins, bayonet lug (clear of the
- * M203 launcher tube at y = 0.0185), A-frame tower with triangular cut-out window, protective ears, and centered front sight
- * post leveled at `CARRY_SIGHT_Y`. Built at each fore-end's gas block Z so every barrel and Heat Shield lines up flush.
+ * Classic M16A2 / M4A1 forged triangular front sight base (`gimletCarry`): twin barrel-clamping collars with open arch
+ * between them, cross taper pins, stepped bayonet lug (clear of the M203 launcher tube at y = 0.0185), rear sling-swivel
+ * boss, right-angled A-frame tower tapering smoothly in width from the barrel collars up to a slim sight shelf (no
+ * overhanging T-bar), integral subtly-flared protective ears with rounded front crowns, and centered square post leveled
+ * at `CARRY_SIGHT_Y`. Built at each fore-end's gas block Z so every barrel and Heat Shield lines up flush.
  */
 function frontSightPost(m: Mesher, gasZ: number, name: string): void {
   m.part(name, [0, 0, 0], () => {
+    const dzFrontC = -0.0212;
+    const dzRearC = 0.0126;
+
+    // Front and rear cylindrical barrel-clamping collars with open barrel span between them.
     m.use(F.barrelBlack);
-    // Front and rear barrel-clamping collars and lower pin bridge.
-    for (const dz of [0.0135, -0.0135]) {
-      m.at([0, BORE, gasZ + dz], null, () => m.cyl(0.0132, 0.0095, 18));
-    }
-    m.at([0, 0.0335, gasZ], null, () => m.box(0.014, 0.011, 0.036, 0.0015));
-    // Bayonet lug under the front collar (bottom y = 0.0225, strictly above M203 launcher tube y = 0.0185) and rear sling ear.
-    m.at([0, 0.0262, gasZ - 0.012], null, () => m.box(0.0082, 0.0072, 0.012, 0.001));
-    m.at([0, 0.0265, gasZ + 0.011], null, () => m.box(0.007, 0.006, 0.009, 0.001));
-    // Steel cross taper pins clamping the FSB to the barrel.
+    m.at([0, BORE, gasZ + dzFrontC], null, () => m.cyl(0.0132, 0.011, 20));
+    m.at([0, BORE, gasZ + dzRearC], null, () => m.cyl(0.0132, 0.0104, 20));
+
+    // Separate lower taper-pin bosses under each collar (open daylight under the barrel between them).
+    m.at([0, 0.0328, gasZ + dzFrontC], null, () => m.box(0.0126, 0.0095, 0.0104, 0.0012));
+    // Stepped bayonet lug jutting forward under the front collar (bottom y = 0.0218, strictly above M203 tube y = 0.0185).
+    m.at([0, 0.0274, gasZ - 0.0227], null, () => m.box(0.0074, 0.0042, 0.011, 0.0007));
+    m.at([0, 0.0237, gasZ - 0.0245], null, () => m.box(0.0102, 0.0038, 0.0126, 0.0008));
+    // Rear lower taper-pin / sling-swivel lug with rounded lower ear.
+    m.at([0, 0.0302, gasZ + dzRearC], null, () => m.side(poly([
+      [0.0046, 0.007], [0.0046, -0.0045, 0.0022], [0.0022, -0.0074, 0.0022],
+      [-0.0022, -0.0074, 0.0022], [-0.0046, -0.0045, 0.0022], [-0.0046, 0.007],
+    ], 0.0012), 0.0108, { bevel: 0.0009 }));
+
+    // Steel cross taper pins clamping the FSB to the barrel + dark sling-swivel rivet recess on the rear ear.
     m.use(F.steel);
-    for (const dz of [0.012, -0.012]) {
-      m.at([0, 0.0325, gasZ + dz], [0, Math.PI / 2, 0], () => m.cyl(0.0017, 0.016, 8));
+    m.at([0, 0.0322, gasZ + dzFrontC], [0, Math.PI / 2, 0], () => m.cyl(0.0017, 0.014, 10));
+    m.at([0, 0.0322, gasZ + dzRearC], [0, Math.PI / 2, 0], () => m.cyl(0.0017, 0.0124, 10));
+    m.use(F.black);
+    m.at([0, 0.026, gasZ + dzRearC], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.0112, 10, 0));
+
+    // Asymmetric right-angled A-frame tower tapering continuously in width X from barrel collar (22.8 mm) to sight shelf (12.4 mm).
+    const yBase = 0.0525;
+    const yShelf = 0.1162;
+    const hwBase = 0.0114;
+    const hwShelf = 0.0062;
+    const halfW = (y: number): number => hwBase + ((y - yBase) / (yShelf - yBase)) * (hwShelf - hwBase);
+    const pt = (side: 1 | -1, p: readonly [number, number]): V3 => [side * halfW(p[1]), p[1], gasZ + p[0]];
+
+    const O_bf: readonly [number, number] = [-0.0265, yBase];
+    const O_af: readonly [number, number] = [-0.016, yBase];
+    const O_af2: readonly [number, number] = [-0.0138, 0.057];
+    const O_ar2: readonly [number, number] = [0.0062, 0.057];
+    const O_ar: readonly [number, number] = [0.008, yBase];
+    const O_br: readonly [number, number] = [0.0176, yBase];
+    const O_mr: readonly [number, number] = [0.0176, 0.0655];
+    const O_tr: readonly [number, number] = [-0.0098, yShelf];
+    const O_tf: readonly [number, number] = [-0.0252, yShelf];
+    const outer = [O_bf, O_af, O_af2, O_ar2, O_ar, O_br, O_mr, O_tr, O_tf];
+
+    const I_bf: readonly [number, number] = [-0.0182, 0.0675];
+    const I_br: readonly [number, number] = [0.0082, 0.0675];
+    const I_tr: readonly [number, number] = [-0.0108, 0.105];
+    const I_step: readonly [number, number] = [-0.0154, 0.105];
+    const I_notch: readonly [number, number] = [-0.0154, 0.0975];
+    const I_mid: readonly [number, number] = [-0.0182, 0.0935];
+    const inner = [I_bf, I_br, I_tr, I_step, I_notch, I_mid];
+
+    const tower = new Solid();
+    const panels: readonly (readonly (readonly [number, number])[])[] = [
+      [O_bf, O_af, O_af2, O_ar2, O_ar, O_br, O_mr, I_br, I_bf],
+      [O_mr, O_tr, I_tr, I_br],
+      [O_tr, O_tf, I_step, I_tr],
+      [O_tf, O_bf, I_bf, I_mid, I_notch, I_step],
+    ];
+    for (const side of [1, -1] as const) {
+      for (const panel of panels) tower.face(panel.map(p => pt(side, p)), [side, 0, 0]);
     }
-    // Classic triangular A-frame tower with cut-out lightening window.
+    for (let i = 0; i < outer.length; i++) {
+      const a = outer[i]!;
+      const b = outer[(i + 1) % outer.length]!;
+      tower.face([pt(1, a), pt(1, b), pt(-1, b), pt(-1, a)], [0, -(b[0] - a[0]), b[1] - a[1]]);
+    }
+    for (let i = 0; i < inner.length; i++) {
+      const a = inner[i]!;
+      const b = inner[(i + 1) % inner.length]!;
+      tower.face([pt(1, a), pt(-1, a), pt(-1, b), pt(1, b)], [0, b[0] - a[0], -(b[1] - a[1])]);
+    }
+    tower.build(m, F.barrelBlack, 0.0009);
+
+    // Subtle gas-tube roll pin through the horizontal bridge above the barrel arch.
+    m.use(F.steel);
+    m.at([0, 0.0618, gasZ + 0.0035], [0, Math.PI / 2, 0], () => m.cyl(0.0012, halfW(0.0618) * 2 + 0.0008, 8, 0.0002));
+
+    // Integral slim protective ears rising directly from the narrow sight shelf with gentle outward flare and rounded crowns.
+    const earTiers: readonly (readonly [number, number, number, number, number])[] = [
+      // [y, xIn, xOut, dzFront, dzRear]
+      [yShelf - 0.0004, 0.0038, hwShelf, -0.0252, -0.0098],
+      [0.1268, 0.0051, 0.007, -0.0246, -0.015],
+      [0.1292, 0.0055, 0.0072, -0.0218, -0.0176],
+    ];
+    m.mirror(() => {
+      const ear = new Solid();
+      const ring = (t: readonly [number, number, number, number, number]): readonly [V3, V3, V3, V3] => [
+        [t[1], t[0], gasZ + t[3]],
+        [t[2], t[0], gasZ + t[3]],
+        [t[2], t[0], gasZ + t[4]],
+        [t[1], t[0], gasZ + t[4]],
+      ];
+      const rings = earTiers.map(ring);
+      ear.face([rings[0]![0], rings[0]![3], rings[0]![2], rings[0]![1]], [0, -1, 0]);
+      const top = rings[rings.length - 1]!;
+      ear.face([top[0], top[1], top[2], top[3]], [0, 1, 0]);
+      for (let k = 0; k < rings.length - 1; k++) {
+        const a = rings[k]!;
+        const b = rings[k + 1]!;
+        ear.face([a[0], a[1], b[1], b[0]], [0, 0, -1]);
+        ear.face([a[1], a[2], b[2], b[1]], [1, 0, 0]);
+        ear.face([a[2], a[3], b[3], b[2]], [0, 0, 1]);
+        ear.face([a[3], a[0], b[0], b[3]], [-1, 0, 0]);
+      }
+      ear.build(m, F.barrelBlack, 0.00045);
+    });
+
+    // Recessed elevation detent wheel, detent pin, and centered square front sight post leveled at CARRY_SIGHT_Y.
+    const postZ = gasZ + FSP_POST_DZ;
     m.use(F.barrelBlack);
-    const outerA = poly([
-      [gasZ + 0.02, 0.052], [gasZ + 0.0075, 0.114], [gasZ - 0.0075, 0.114], [gasZ - 0.02, 0.052],
-    ], 0.0018);
-    const triHole = poly([
-      [gasZ + 0.0112, 0.062], [gasZ + 0.0032, 0.102], [gasZ - 0.0032, 0.102], [gasZ - 0.0112, 0.062],
-    ], 0.0016);
-    m.side(outerA, 0.0105, { bevel: 0.001, holes: [triHole] });
-    // Upper sight shelf, twin tapered protective ears, and centered front sight post leveled at CARRY_SIGHT_Y.
-    m.at([0, 0.114, gasZ], null, () => m.box(0.018, 0.0046, 0.016, 0.001));
-    const ear = poly([[gasZ + 0.0072, 0.114], [gasZ + 0.0042, 0.1325], [gasZ - 0.0042, 0.1325], [gasZ - 0.0072, 0.114]], 0.0014);
-    m.mirror(() => m.at([0.0075, 0, 0], null, () => m.side(ear, 0.0028, { bevel: 0.0006 })));
-    m.use(F.barrelBlack);
-    m.at([0, 0.117, gasZ], [Math.PI / 2, 0, 0], () => m.cyl(0.0032, 0.0022, 10));
-    m.at([0, 0.1204, gasZ], null, () => m.box(0.002, 0.0092, 0.002, 0.0003));
+    m.at([0, yShelf + 0.0007, postZ], [Math.PI / 2, 0, 0], () => m.cyl(0.0031, 0.0015, 12, 0.0003));
+    m.at([0, yShelf + 0.0006, postZ + 0.0038], [Math.PI / 2, 0, 0], () => m.cyl(0.0009, 0.0014, 8, 0.0002));
+    const postH = CARRY_SIGHT_Y - (yShelf + 0.001);
+    m.at([0, yShelf + 0.001 + postH / 2, postZ], null, () => m.box(0.0019, postH, 0.0019, 0.00025));
     // Machined satin-steel crown on the post tip: crisp in carry-handle irons and properly masked inside the ACOG eyepiece.
     m.use(F.steel);
-    m.at([0, CARRY_SIGHT_Y - 0.0005, gasZ + 0.0008], null, () => m.box(0.0014, 0.0012, 0.0008, 0));
+    m.at([0, CARRY_SIGHT_Y - 0.0005, postZ + 0.0007], null, () => m.box(0.0013, 0.0011, 0.0007, 0));
+
     // Stainless gas tube running back into the upper receiver.
     m.use(F.steel);
     m.at([0, 0.0615, (gasZ + GUARD_REAR) / 2], null, () => m.cyl(0.0024, GUARD_REAR - gasZ, 10));
@@ -962,9 +1053,9 @@ function buildGimlet(kit: Kit): Built {
           { part: 'reddot', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
           { part: 'holo', y: CARRY_OPTIC_DY, z: CARRY_OPTIC_DZ },
         ],
-        sight: [0, CARRY_SIGHT_Y, GAS],
+        sight: [0, CARRY_SIGHT_Y, GAS + FSP_POST_DZ],
         rear: [0, CARRY_SIGHT_Y, CARRY_REAR_Z],
-        relief: 0.63,
+        relief: 0.63 - FSP_POST_DZ,
       },
       gimletHeatShield: {
         part: 'hsRegular',
