@@ -36,8 +36,8 @@ export interface PlateSpec {
   tilt?: readonly [number, number, number];
   /** Only stops hits arriving from this side of the bone, in character space. */
   facing?: 'front' | 'back';
-  /** 'slab' is a shallow curved plate. 'sleeve' wraps most of the way round a limb. */
-  shape: 'slab' | 'sleeve';
+  /** Slabs face +Z, sleeves wrap a limb, and the Brute's helmet surrounds the head. */
+  shape: 'slab' | 'sleeve' | 'helmet';
   paint: PlatePaint;
   /**
    * The socket of a baked prop he already wears there (a helmet on 'head'). When his archetype mounts one, that prop is the
@@ -152,12 +152,111 @@ function sleevePoint(u: number, v: number, w: number, h: number, depth: number):
   return [Math.sin(a) * r, v * (h / 2) * (1 - 0.05 * v), Math.cos(a) * r];
 }
 
+/** Full-face Brute helmet. Cross sections in millimetres relative to the visor, +Z forward. */
+function bruteHelmet(b: PlateBuilder, paint: PlatePaint): void {
+  const { body, rib, edge, bolt, stripe } = paint;
+  const iron = 0x28272b, rubber = 0x111218, glass = 0x090c13;
+  const point = (x: number, y: number, z: number) => [x / 1000, y / 1000, z / 1000];
+  // A broad, almost flat face with clipped temples and a rounded nape.
+  const ring = (y: number, width: number, front: number, back: number, rake = 0) => {
+    const half = [[0, 1], [0.54, 0.94], [0.87, 0.62], [1, 0.18], [0.96, -0.4], [0.67, -0.84], [0, -1]];
+    return [...half, ...half.slice(1, -1).reverse().map(([x, z]) => [-x, z])].map(([x, z]) =>
+      point(x * width, y + rake * Math.abs(x), z * (z > 0 ? front : back)));
+  };
+  const band = (lower: number[][], upper: number[][], color: number, face = color) => {
+    for (let i = 0; i < lower.length; i++) {
+      const j = (i + 1) % lower.length;
+      b.quad(lower[i], lower[j], upper[j], upper[i], i < 2 || i >= lower.length - 2 ? face : color);
+    }
+  };
+
+  // The jaw steps back under the visor. The peaked brow projects over the glass.
+  const hem = ring(-112, 110, 147, 116, 22);
+  const jaw = ring(-93, 133, 176, 139, 16);
+  const cheek = ring(-25, 142, 185, 151, 10);
+  const chin = ring(-18, 136, 171, 148, 10);
+  const brow = ring(17, 138, 174, 149, 14);
+  const peak = ring(20, 155, 197, 162, 14);
+  const brim = ring(33, 156, 195, 163, 14);
+  const dome = ring(81, 144, 160, 151);
+  const crown = ring(129, 102, 111, 112);
+  const top = ring(146, 63, 68, 71);
+  band(hem, jaw, iron);
+  band(jaw, cheek, body, rib);
+  band(cheek, chin, edge);
+  band(chin, brow, iron, glass);
+  band(brow, peak, rubber);
+  band(peak, brim, edge);
+  band(brim, dome, body);
+  band(dome, crown, rib);
+  band(crown, top, edge);
+  for (let i = 0; i < top.length; i++) b.tri(top[i], top[(i + 1) % top.length], point(0, 148, 0), rib);
+
+  // A raised reinforcing strip runs over the crown and down to the back of the brim.
+  const ridge = [[32, 195], [81, 160], [129, 111], [146, 68], [148, 0], [146, -71], [129, -112], [81, -151], [33, -163]];
+  const rail = ridge.map(([y, z]) => {
+    const dz = Math.sign(z) * Math.min(1, Math.abs(z) / 130);
+    const dy = 1 - 0.65 * Math.abs(dz);
+    return [-24, -17, -9, 9, 17, 24].map(x => {
+      const lift = Math.abs(x) === 24 ? -7 : 9;
+      return point(x, y + dy * lift, z + dz * lift);
+    });
+  });
+  for (let i = 1; i < rail.length; i++) {
+    const a = rail[i - 1], c = rail[i];
+    for (let j = 0; j < 5; j++) b.quad(a[j], a[j + 1], c[j + 1], c[j], j === 2 ? stripe : j === 0 || j === 4 ? edge : iron);
+  }
+  for (const end of [rail[0], rail[rail.length - 1]]) b.quad(end[0], end[1], end[4], end[5], iron);
+
+  // Recessed liner visible through the neck opening when the helmet comes off.
+  const liner = ring(-95, 96, 130, 103, 22);
+  const inside = ring(82, 111, 129, 125);
+  band(liner, hem, rubber);
+  band(inside, liner, rubber);
+  for (let i = 0; i < inside.length; i++) b.tri(inside[(i + 1) % inside.length], inside[i], point(0, 124, 0), iron);
+
+  for (const s of [-1, 1]) {
+    // Split red optics, with a narrow hot edge beneath the brow.
+    const lens = (y: number, h: number, z: number, color: number) =>
+      b.quad(point(s * 5, y, z), point(s * 70, y + 9, z - 8), point(s * 70, y + 9 + h, z - 8), point(s * 5, y + h, z), color);
+    lens(-8, 13, 175, 0xff3015);
+    lens(1, 3, 176, 0xffad63);
+
+    // Vertical breathing slots follow the slope of the chin.
+    for (let i = 0; i < 4; i++) {
+      const x = 6 + i * 15;
+      const vent = (dx: number, y: number) => point(s * (x + dx), y, 190 + 0.135 * y - 0.14 * (x + dx));
+      b.quad(vent(0, -81 + i * 5), vent(8, -81 + i * 5), vent(8, -37), vent(0, -37), rubber);
+    }
+
+    // Stepped octagonal hinges, inset steel spindle and a painted locking tab.
+    const disc = (x: number, r: number) => Array.from({ length: 8 }, (_, i) => {
+      const a = (i + 0.5) * TAU / 8;
+      return point(s * x, -16 + Math.cos(a) * r, 12 + Math.sin(a) * r);
+    });
+    const base = disc(128, 62), rim = disc(155, 62), cap = disc(164, 49), hub = disc(165, 25);
+    band(base, rim, iron);
+    band(rim, cap, edge);
+    band(cap, hub, body);
+    const spindle = disc(170, 18);
+    band(hub, spindle, iron);
+    for (let i = 0; i < 8; i++) b.tri(spindle[i], spindle[(i + 1) % 8], point(s * 171, -16, 12), bolt);
+    b.quad(point(s * 165, -23, -31), point(s * 165, -23, -14), point(s * 165, -9, -14), point(s * 165, -9, -31), stripe);
+  }
+}
+
 const geometries = new WeakMap<PlateSpec, THREE.BufferGeometry>();
 
 export function plateGeometry(spec: PlateSpec): THREE.BufferGeometry {
   let g = geometries.get(spec);
   if (g) return g;
   const b = new PlateBuilder();
+  if (spec.shape === 'helmet') {
+    bruteHelmet(b, spec.paint);
+    g = b.build();
+    geometries.set(spec, g);
+    return g;
+  }
   const [w, h, depth] = spec.size;
   const point = spec.shape === 'sleeve' ? sleevePoint : slabPoint;
   const at = (i: number, j: number): number[] => point((i / GRID_U) * 2 - 1, (j / GRID_V) * 2 - 1, w, h, depth);
@@ -170,6 +269,17 @@ export function plateGeometry(spec: PlateSpec): THREE.BufferGeometry {
       const color = rim ? edge : !middle ? body : j === 1 ? stripe : rib;
       b.quad(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), color);
     }
+  }
+  // A recessed backing seats the rigid rim against curved clothing and packs, even at grazing angles.
+  if (spec.shape === 'slab' && spec.facing) {
+    const rim = [at(0, 0), at(GRID_U, 0), at(GRID_U, GRID_V), at(0, GRID_V)];
+    const backing = rim.map(p => [p[0]! * 0.78, p[1]! * 0.8, -depth * 0.45]);
+    const liner = darkenHex(body, 0.45);
+    for (let i = 0; i < 4; i++) {
+      const next = (i + 1) % 4;
+      b.quad(rim[i]!, backing[i]!, backing[next]!, rim[next]!, liner);
+    }
+    b.quad(backing[3]!, backing[2]!, backing[1]!, backing[0]!, liner);
   }
   // Studs in the four corners and along the shoulder of the rim.
   for (const [i, j] of [[1, 1], [GRID_U - 1, 1], [1, GRID_V - 1], [GRID_U - 1, GRID_V - 1]] as const) {
@@ -1347,5 +1457,3 @@ export function dentPlateWorld(
   if (plate.hp > 0) bucklePlate(plate, maxHp, lp);
   return deformed;
 }
-
-

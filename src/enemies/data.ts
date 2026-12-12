@@ -9,7 +9,7 @@
  *
  * Health keeps the first game's arithmetic on purpose: a Husk is 50, so one SMG headshot (25 x 2) always pops it.
  */
-import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
+import { DroneBone, HumanoidBone as B, upperArmPlateTilt, type GoreRegion } from '../characters/rig';
 import type { ExplosionKind } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import type { PlatePaint, PlateSpec } from './armor';
@@ -205,12 +205,12 @@ const brute: EnemyDef = {
   // Half what they were before the one armour rule (2026-11-13): a light round now wears a plate by half its damage, so
   // this keeps the SMG rounds it takes to strip a Brute where they were.
   plates: [
-    { regions: ['chest'], bone: B.chest, hp: 0.15, shape: 'slab', paint: BRUTE_PAINT, size: [0.56, 0.4, 0.09], offset: [0, 0.02, 0.27], tilt: [-0.06, 0, 0], facing: 'front' },
-    { regions: ['chest', 'abdomen'], bone: B.chest, hp: 0.14, shape: 'slab', paint: BRUTE_PAINT, size: [0.62, 0.56, 0.09], offset: [0, 0.03, -0.47], tilt: [0.04, Math.PI, 0], facing: 'back' },
-    { regions: ['abdomen'], bone: B.spine, hp: 0.11, shape: 'slab', paint: BRUTE_PAINT, size: [0.46, 0.24, 0.07], offset: [0, 0.03, 0.22], facing: 'front' },
-    { regions: ['armL'], bone: B.upperArmL, hp: 0.07, shape: 'sleeve', paint: BRUTE_PAINT, size: [0.2, 0.26, 0.03], offset: [0.1, -0.2, 0], tilt: [0, Math.PI / 2, 0.34] },
-    { regions: ['armR'], bone: B.upperArmR, hp: 0.07, shape: 'sleeve', paint: BRUTE_PAINT, size: [0.2, 0.26, 0.03], offset: [-0.1, -0.2, 0], tilt: [0, -Math.PI / 2, -0.34] },
-    { regions: ['head'], bone: B.head, hp: 0.08, shape: 'slab', paint: BRUTE_PAINT, size: [0.17, 0.3, 0.07], offset: [0, 0.2, 0.03], tilt: [-Math.PI / 2, 0, 0] },
+    { regions: ['chest'], bone: B.chest, hp: 0.15, shape: 'slab', paint: BRUTE_PAINT, size: [0.56, 0.4, 0.09], offset: [0, 0.105, 0.2], tilt: [-0.06, 0, 0], facing: 'front' },
+    { regions: ['chest', 'abdomen'], bone: B.chest, hp: 0.14, shape: 'slab', paint: BRUTE_PAINT, size: [0.47, 0.46, 0.09], offset: [0, 0.11, -0.375], tilt: [0, Math.PI, 0], facing: 'back' },
+    { regions: ['abdomen'], bone: B.spine, hp: 0.11, shape: 'slab', paint: BRUTE_PAINT, size: [0.46, 0.24, 0.07], offset: [0, 0.005, 0.17], facing: 'front' },
+    { regions: ['armL'], bone: B.upperArmL, hp: 0.07, shape: 'sleeve', paint: BRUTE_PAINT, size: [0.15, 0.26, 0.03], offset: [0.071, -0.2, 0], tilt: upperArmPlateTilt(1) },
+    { regions: ['armR'], bone: B.upperArmR, hp: 0.07, shape: 'sleeve', paint: BRUTE_PAINT, size: [0.15, 0.26, 0.03], offset: [-0.071, -0.2, 0], tilt: upperArmPlateTilt(-1) },
+    { regions: ['head'], bone: B.head, hp: 0.08, shape: 'helmet', paint: BRUTE_PAINT, size: [0.34, 0.26, 0.197], offset: [0, 0.12, 0] },
   ],
 };
 
@@ -370,14 +370,14 @@ const juggernaut: EnemyDef = {
   attacks: JUGGERNAUT_ATTACKS,
   boss: juggernautController,
   plates: [
-    { regions: ['chest'], bone: B.chest, hp: 0.13, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.9, 0.62, 0.16], offset: [0, 0.16, 0.42], tilt: [-0.08, 0, 0], facing: 'front' },
-    { regions: ['chest', 'abdomen'], bone: B.chest, hp: 0.13, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.9, 0.72, 0.14], offset: [0, 0.2, -0.42], tilt: [0.08, Math.PI, 0], facing: 'back' },
-    { regions: ['abdomen'], bone: B.spine, hp: 0.09, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.74, 0.38, 0.12], offset: [0, 0.08, 0.38], facing: 'front' },
-    { regions: ['armL', 'forearmL'], bone: B.upperArmL, hp: 0.07, shape: 'sleeve', paint: JUGGERNAUT_PAINT, size: [0.34, 0.46, 0.05], offset: [0.18, -0.26, 0], tilt: [0, Math.PI / 2, 0.34] },
-    { regions: ['armR', 'forearmR'], bone: B.upperArmR, hp: 0.07, shape: 'sleeve', paint: JUGGERNAUT_PAINT, size: [0.34, 0.46, 0.05], offset: [-0.18, -0.26, 0], tilt: [0, -Math.PI / 2, -0.34] },
+    { regions: ['chest'], bone: B.chest, hp: 0.13, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.9, 0.62, 0.16], offset: [0, 0.16, 0.32], tilt: [-0.08, 0, 0], facing: 'front' },
+    { regions: ['chest', 'abdomen'], bone: B.chest, hp: 0.13, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.9, 0.72, 0.14], offset: [0, 0.16, -0.55], tilt: [0.08, Math.PI, 0], facing: 'back' },
+    { regions: ['abdomen'], bone: B.spine, hp: 0.09, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.74, 0.38, 0.12], offset: [0, 0.04, 0.285], facing: 'front' },
+    { regions: ['armL', 'forearmL'], bone: B.upperArmL, hp: 0.07, shape: 'sleeve', paint: JUGGERNAUT_PAINT, size: [0.24, 0.41, 0.05], offset: [0.107, -0.3, 0], tilt: upperArmPlateTilt(1) },
+    { regions: ['armR', 'forearmR'], bone: B.upperArmR, hp: 0.07, shape: 'sleeve', paint: JUGGERNAUT_PAINT, size: [0.24, 0.41, 0.05], offset: [-0.107, -0.3, 0], tilt: upperArmPlateTilt(-1) },
     { regions: ['legL', 'shinL'], bone: B.thighL, hp: 0.07, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.34, 0.5, 0.1], offset: [0, -0.3, 0.26], facing: 'front' },
     { regions: ['legR', 'shinR'], bone: B.thighR, hp: 0.07, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.34, 0.5, 0.1], offset: [0, -0.3, 0.26], facing: 'front' },
-    { regions: ['head'], bone: B.head, hp: 0.06, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.26, 0.46, 0.1], offset: [0, 0.34, 0.03], tilt: [-Math.PI / 2, 0, 0] },
+    { regions: ['head'], bone: B.head, hp: 0.06, shape: 'slab', paint: JUGGERNAUT_PAINT, size: [0.26, 0.46, 0.1], offset: [0, 0.315, 0.03], tilt: [-Math.PI / 2, 0, 0] },
   ],
 };
 

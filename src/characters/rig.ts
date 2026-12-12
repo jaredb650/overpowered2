@@ -97,6 +97,11 @@ export const HumanoidBone = {
   thighL: 11, shinL: 12, footL: 13,
   thighR: 14, shinR: 15, footR: 16,
 } as const;
+
+/** XYZ Euler angles for a +Z-facing plate along the upper arm's (±0.1, -0.28, 0) bind axis. */
+export function upperArmPlateTilt(side: 1 | -1): [number, number, number] {
+  return [-Math.PI / 2, side * Math.atan2(0.28, 0.1), side * Math.PI / 2];
+}
 export type HumanoidBoneName = keyof typeof HumanoidBone;
 
 export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): RigDef {

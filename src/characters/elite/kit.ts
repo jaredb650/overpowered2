@@ -20,7 +20,7 @@ import type { Ctx } from '../../core/contracts';
 import type { Character } from '../Character';
 import type { ArchetypeDef } from '../archetypes';
 import type { Socket } from '../format';
-import { HumanoidBone as B } from '../rig';
+import { HumanoidBone as B, upperArmPlateTilt } from '../rig';
 import type { HumanoidAnimator } from '../animation/index';
 import { lampCeiling } from '../material';
 import { capeGeometry, layCape } from './cape';
@@ -300,13 +300,13 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
     const w = (heavy ? 0.36 : light ? 0.235 : 0.27) * wide * scale;
     const h = (heavy ? 0.2 : light ? 0.19 : 0.225) * scale;
     const y = (heavy ? 0.135 : 0.14) * scale;
-    mount('front', B.chest, piece(`front:${id}`, () => carrierFront(w, h, light)), [0, y, m.chestFront + 0.002 * scale], [-0.07, 0, 0], [w, h, 0.06 * scale]);
+    mount('front', B.chest, piece(`front:${id}`, () => carrierFront(w, h, light)), [0, y, m.chestFront - 0.004 * scale], [-0.07, 0, 0], [w, h, 0.06 * scale]);
   }
   if (heavy) {
-    mount('back', B.chest, piece('back:brute', () => carrierBack(0.4 * scale, 0.3 * scale)), [0, 0.13 * scale, m.chestBack - 0.012 * scale], [0.05, Math.PI, 0], [0.4 * scale, 0.3 * scale, 0.05 * scale]);
-    mount('abdomen', B.spine, piece('abdomen:brute', () => abdomenPlate(0.3 * scale, 0.14 * scale)), [0, 0.05 * scale, m.bellyFront + 0.018 * scale], [0, 0, 0], [0.3 * scale, 0.14 * scale, 0.07 * scale]);
+    mount('back', B.chest, piece('back:brute', () => carrierBack(0.4 * scale, 0.3 * scale)), [0, 0.13 * scale, m.chestBack + 0.004 * scale], [0.05, Math.PI, 0], [0.4 * scale, 0.3 * scale, 0.05 * scale]);
+    mount('abdomen', B.spine, piece('abdomen:brute', () => abdomenPlate(0.3 * scale, 0.14 * scale)), [0, 0.05 * scale, m.bellyFront + 0.004 * scale], [0, 0, 0], [0.3 * scale, 0.14 * scale, 0.07 * scale]);
     for (const [slot, bone, s] of [['armL', B.upperArmL, 1], ['armR', B.upperArmR, -1]] as const) {
-      mount(slot, bone, piece('arm:brute', () => armPlate(0.14 * scale, 0.2 * scale)), [s * (0.135 * scale), -0.17 * scale, 0], [0, s * (Math.PI / 2), s * 0.34], [0.14 * scale, 0.2 * scale, 0.06 * scale]);
+      mount(slot, bone, piece('arm:brute', () => armPlate(0.14 * scale, 0.2 * scale)), [s * 0.16 * scale, -0.21 * scale, 0], upperArmPlateTilt(s), [0.14 * scale, 0.2 * scale, 0.06 * scale]);
     }
   }
 

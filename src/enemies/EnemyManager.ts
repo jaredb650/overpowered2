@@ -567,7 +567,7 @@ export class EnemyManager implements EnemySystem {
         if (prop instanceof THREE.Mesh) return prop;
         const mesh = new THREE.Mesh(plateGeometry(spec), plateMaterial(this.ctx));
         // Blood from wounds under its face is painted on it (gore/gearBlood.ts), so it does not run hidden beneath.
-        if (spec.shape === 'slab') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
+        if (spec.shape !== 'sleeve') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
         mesh.castShadow = true;
         this.ctx.render.registerBatchedProp?.(mesh);
         e.char.attachProp(spec.bone, mesh);
