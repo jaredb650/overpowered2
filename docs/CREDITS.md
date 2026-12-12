@@ -68,11 +68,12 @@ owner’s account, layered with short wood resonances, level-matched and encoded
 `door_hit_1.mp3`, `door_hit_2.mp3`, `door_hit_3.mp3`, `door_split_1.mp3`, `door_split_2.mp3`, `door_split_3.mp3`,
 `door_land_1.mp3`, `door_land_2.mp3` and `door_land_3.mp3`.
 
-`auger_shot.mp3` (updated 2026-12-10), `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot,
+The 2026-12-10 source for `auger_shot.mp3`, `auger_action.mp3`, and `auger_shell_eject.mp3` (the AUGER 20 mm anti-tank rifle's shot,
 bolt ka-chunk, and ringing 20 mm brass shell ejection, 2026-12-05) in `public/audio/sfx/guns`, and
 `auger_impact_{concrete,metal,armor,dirt,flesh,glass}_{1,2,3}.mp3` (the AUGER's 20 mm small-explosion surface impact packs,
 2026-12-10) in `public/audio/sfx/auger` were generated via ElevenLabs Sound Generation under the owner's account, curated and
-encoded to mono 44.1 kHz 160 kbit/s MP3.
+encoded to mono 44.1 kHz 160 kbit/s MP3. The December 11 AUGER shot remix combines that source with the owner’s
+Awl .50 recording and two new ElevenLabs Sound Generation layers (dry crack and steel impact).
 `awl50_shot.mp3` (the .50 Cal Awl conversion, `Awl50MoreHi.mp3`, 2026-12-03, replacing `awl50NewShot.mp3` of the same day and `50_cal_shot__3_.mp3` of 2026-11-23), `awl50_suppressed_shot.mp3` (the .50 Cal Awl conversion through its suppressor, `awl50SuppressedNewShot.mp3`, 2026-12-03, replacing `awl50silence.mp3` of 2026-11-23), `pump_shotgun_suppressed_shot.mp3` (the Breacher pump shotgun through its suppressor, `suppressorPump.mp3`, 2026-11-23), `billhook_shot.mp3` (the Billhook SPAS-12, `billhookShot.mp3`, 2026-11-23), `gaff_shot.mp3` (the Gaff harpoon cannon, `gaffShot.mp3`, 2026-11-23), `billhook_bolt_release.mp3` (`billHookBoltRelease.mp3`, 2026-11-23), `gimlet_bolt_release.mp3` (`gimletBoltRelease.mp3`, 2026-11-23), `deuce_open.mp3` (`deuceOpen.mp3`, 2026-11-23), `deuce_shell_in.mp3` (`deuceInsertShell.mp3`, 2026-11-23), `deuce_close.mp3` (`deuceClose.mp3`, 2026-11-23), and `mgl_shot.mp3` (the Milkor MGL 40 mm
 revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed and encoded to 44.1 kHz MP3.
 `autoraffica_shot.mp3` (the Autoraffica machine pistol, always suppressed) in `public/audio/sfx/guns` is the owner's own sound too

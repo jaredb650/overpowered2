@@ -984,11 +984,11 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
-  // The AUGER, the 20 mm anti-tank rifle (ElevenLabs Sound Generation, mono 44.1 kHz 160 kbit/s MP3s):
-  // Shot (`auger_shot`, 2026-12-10, dur 5.069 s, loud 0.4030 — heavy cannon bark + 5 s outdoor echo tail), followed by the
+  // The AUGER, the 20 mm anti-tank rifle (owner + ElevenLabs, mono 44.1 kHz 160 kbit/s MP3s):
+  // Shot (`auger_shot`, 2026-12-11, 2.65 s — Awl .50 at 73% speed with a 76 ms full-speed attack layer), followed by the
   // heavy industrial steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass
   // shell ejection (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
-  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.4030, { send: 0.26, duck: [0.28, 0.4] }),
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.87, 0.4196, { send: 0.26, duck: [0.28, 0.4] }),
   shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
   shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
   // AUGER 20 mm small-explosion surface impacts (6 surfaces x 3 takes in public/audio/sfx/auger/, ElevenLabs Sound Generation,

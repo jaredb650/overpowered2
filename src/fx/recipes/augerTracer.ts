@@ -12,9 +12,9 @@ import { VaporBudget } from './sabot';
  * No full-length straight line or static beam: what the player sees is a short incandescent 20 mm slug ripping
  * through the air and leaving a rifled, double-braided condensation corkscrew that twists, expands, sheds
  * Mach condensation rings and swirling lit mist billows, refracts the air behind it, and shreds into wisps
- * over ~1.35 s.
+ * in under a second.
  *
- * - Dart (`LineLayer.bolt`): short 2.4 m tapered molten streak + 0.55 m white-hot nose at 560 m/s.
+ * - Dart (`LineLayer.bolt`): short 2.8 m tapered molten streak + 0.7 m white-hot nose at 460 m/s.
  * - Braided helix (`VaporLayer`, negative `sOffset` = helix radius): two opposing-phase helical ribbons plus a
  *   wider turbulent slipstream core, glowing warm amber right behind the shell then cooling to silvery-blue vapor.
  * - Mach condensation rings (`RingLayer` `trailRings` + `ShimmerLayer.hoop`): pop open sequentially along the
@@ -32,17 +32,17 @@ export const AUGER_TRACER = {
   bolt: { speed: 460, length: 2.8, width: 0.03, core: 8, minPx: 1.6 },
   nose: { length: 0.7, width: 0.055, core: 11, minPx: 2.2 },
   /** Primary & counter-phase helical condensation ribbons + darker smoky slipstream for figure-ground contrast. */
-  helixA: { radius: 0.22, width: 0.105, wander: 0.26, linger: 2.0, alpha: 0.92 },
-  helixB: { radius: 0.18, width: 0.082, wander: 0.32, linger: 2.2, alpha: 0.80 },
-  slipstream: { width: 0.15, wander: 0.36, linger: 1.75, alpha: 0.56 },
+  helixA: { radius: 0.12, width: 0.049, wander: 0.12, linger: 0.85, alpha: 0.32 },
+  helixB: { radius: 0.10, width: 0.038, wander: 0.14, linger: 0.78, alpha: 0.22 },
+  slipstream: { width: 0.085, wander: 0.16, linger: 0.75, alpha: 0.24 },
   /** Spatial angular velocity matching VaporLayer's `s * 1.65` helix twist (rad/m). */
   twistRadPerM: 1.65,
   /** Sequential Mach condensation rings along the path (pushed downrange so they never crowd the sight). */
-  rings: { first: 5.0, every: 4.5, clear: 1.2, max: 7, radius: 0.56, life: 0.42, alpha: 0.74, band: 0.13 },
+  rings: { first: 5.0, every: 4.5, clear: 1.2, max: 7, radius: 0.35, life: 0.25, alpha: 0.24, band: 0.085 },
   /** Supersonic air refraction wake. */
-  shimmer: { tubeRadius: 0.18, tubeLinger: 0.65, tubeStrength: 1.45, hoopRadius: 0.52, hoopLife: 0.28, hoopStrength: 0.9, thumpRadius: 0.65, thumpLife: 0.2, thumpStrength: 1.1 },
+  shimmer: { tubeRadius: 0.12, tubeLinger: 0.36, tubeStrength: 0.55, hoopRadius: 0.33, hoopLife: 0.2, hoopStrength: 0.35, thumpRadius: 0.65, thumpLife: 0.2, thumpStrength: 1.1 },
   /** Budgeted swirling mist billows shed along the vortex wake. */
-  puffs: { cap: 200, lifeMax: 1.95, perSegment: 34 },
+  puffs: { cap: 200, lifeMax: 0.92, perSegment: 34 },
 } as const;
 
 const BOLT_COLOR = hot(0xffe0a8, 3.4);
@@ -50,9 +50,9 @@ const NOSE_COLOR = hot(0xfff4d8, 3.8);
 const VAPOR_A = hot(0xf4f9ff, 1.35);
 const VAPOR_B = hot(0xc4e6ff, 1.18);
 const VAPOR_CORE = hot(0x52606e, 0.85);
-const HEAT_A = hot(0xffe29a, 3.6);
-const HEAT_B = hot(0x9ce2ff, 2.4);
-const HEAT_CORE = hot(0xffc978, 2.2);
+const HEAT_A = hot(0xffe29a, 0.82);
+const HEAT_B = hot(0x9ce2ff, 0.48);
+const HEAT_CORE = hot(0xffc978, 0.78);
 const RING_COLOR = hot(0xf0f7ff, 2.2);
 const PUFF_COLOR = hot(0xebf4fc, 1.08);
 
@@ -171,15 +171,15 @@ export function augerTracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3
     const eyeClear = Math.min(Math.max((eye.distanceTo(_p) - 2.6) / 7, 0), 1);
     const scale = 0.34 + 0.66 * eyeClear;
     const nearMuzzle = Math.exp(-d / 28);
-    const life = (1.2 + 0.5 * nearMuzzle) * rand(0.88, 1.15) * (0.7 + 0.3 * eyeClear);
+    const life = (0.56 + 0.23 * nearMuzzle) * rand(0.88, 1.15) * (0.7 + 0.3 * eyeClear);
     const size0 = 0.075 * scale;
-    const size1 = (0.28 + 0.09 * nearMuzzle) * rand(0.85, 1.2) * scale;
+    const size1 = (0.18 + 0.06 * nearMuzzle) * rand(0.85, 1.2) * scale;
     const radialOff = helixA.radius * 0.85 * scale;
     const out = rand(0.08, 0.18) * scale;
     const swirl = rand(0.16, 0.28) * scale;
     const drag = rand(0.14, 0.30) * nearMuzzle;
 
-    s.begin(PUFF_COLOR, 0.46 * (0.55 + 0.45 * eyeClear), birth + d / bolt.speed, life, size0, size1, 1.4, 0.055, 0.65, SmokeMode.Lit);
+    s.begin(PUFF_COLOR, 0.18 * (0.55 + 0.45 * eyeClear), birth + d / bolt.speed, life, size0, size1, 1.4, 0.055, 0.65, SmokeMode.Lit);
     s.add(
       _p.x + ux * radialOff,
       _p.y + uy * radialOff,

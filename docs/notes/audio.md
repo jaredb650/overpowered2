@@ -945,8 +945,11 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 **The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
 Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
 `harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
-- `auger_shot` (`guns/auger_shot.mp3`, updated 2026-12-10, dur 5.069 s, peak 0.8683, loudness 0.4030): crisp heavy cannon report
-  with a long natural outdoor mountain echo tail. Catalog: `gunHeavy`, level 0.46 over loudness 0.4030, `send` 0.26,
+- `auger_shot` (`guns/auger_shot.mp3`, updated 2026-12-11, dur 2.65 s, peak 0.8798, loudness 0.4196). The owner’s full Awl .50
+  take plays at 73% speed (about 5.45 semitones down). The ElevenLabs crack and steel layers play at 69% and 76% speed.
+  The December 10 take at 78% speed adds a short thump and filtered outdoor reflections.
+  A high-passed layer of the full-speed Awl .50 and steel impact fades out by 76 ms. The level preserves the body gain.
+  Catalog: `gunHeavy`, level 0.87 over loudness 0.4196, `send` 0.26,
   `duck` [0.28, 0.4], `pitchJitter` 0.02 on the weapon row.
 - `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
   each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
@@ -955,7 +958,7 @@ Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replace
   0.25 s after each shot (`AUGER.shellEject`, pitch 1). Catalog: `foley`, level 0.175 over loudness 0.2872 (`priority` 5, `near` 5,
   `far` 40, `send` 0.14, `pitchJitter` 0.04) — sits ~8.0 dB under the shot so the brass ring sails cleanly over the tail.
 
-Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms, master 1.0): `auger_shot` -9.2 /
+Historical measurements before the December 11 remix (`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms, master 1.0): `auger_shot` -9.2 /
 -8.1 dB (limiter takes 4.7 dB, clean with no pumping), `auger_action` -21.4 / -13.0 dB (0 dB limiting), `auger_shell_eject` -20.3 /
 -15.1 dB (0 dB limiting); alongside `howitzer_shot` -8.9 / -4.8 dB (4.6 dB limiting), `autocannon_boom` -5.7 / -3.9 dB (1.1 dB
 limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
