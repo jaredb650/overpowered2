@@ -3,7 +3,9 @@
  * Bare ground from the cut to the gate, with towers looking down it, is what makes the first walk north feel as bad as it should.
  */
 import { FACE } from '../../kit/geo';
-import { barrier, container, rubble, signPanel, truck, tyres } from '../../kit/props';
+import { mulberry32 } from '../../../core/math';
+import { coffee, drain, firePoint, notices, papers, shipment } from './fittings';
+import { cable, pipe, vent, barrier, container, rubble, signPanel, truck, tyres } from '../../kit/props';
 import { signId } from '../../kit/signs';
 import {
   carveAll, CITADEL, COVER_A, COVER_B, COVER_C, EDGE, LZ, LZ_RAMP, rect, type Rgb, SITE, SKY, WALL, WRECK,
@@ -208,8 +210,8 @@ function lzCut(s: Site): void {
 function guardhouse(s: Site): void {
   const g = s.k.geo;
   const x0 = 18, x1 = 30, z0 = 20, z1 = 28, top = 3.4, slab = 0.3, t = 0.4, door = { w: 3, y1: 2.5 };
-  s.wall({ x0, z0, x1, z1: z0 + t, y1: top - slab, outside: 'poured' });
-  s.wall({ x0, z0: z1 - t, x1, z1, y1: top - slab, outside: 'poured', openings: [{ at: 26, ...door }] });
+  s.wall({ x0, z0, x1, z1: z0 + t, y1: top - slab, outside: 'poured', openings: [{ at: 24, w: 4, y0: 1.05, y1: 2.45 }] });
+  s.wall({ x0, z0: z1 - t, x1, z1, y1: top - slab, outside: 'poured', openings: [{ at: 22.9, w: 2.2, y0: 1.05, y1: 2.45 }, { at: 26, ...door }] });
   s.wall({ x0, z0: z0 + t, x1: x0 + t, z1: z1 - t, y1: top - slab, outside: 'poured', openings: [{ at: 24, ...door }] });
   s.wall({ x0: x1 - t, z0: z0 + t, x1, z1: z1 - t, y1: top - slab, outside: 'poured', openings: [{ at: 24, ...door }] });
   // Flush with the walls: an overhang would stop the mantle this roof is for.
@@ -220,16 +222,25 @@ function guardhouse(s: Site): void {
   s.crate(x1 - 3.1, z0 + t + 0.06, x1 - 0.5, z0 + t + 0.9, 1, [0.5, 0.54, 0.6]);
   // The watch has been abandoned mid-shift. A pair of monitors and the
   // dispatch log sit on the existing shelves clear of the shotgun pickup.
-  for (const x of [19.35, 20.46]) {
-    g.use('steelDark').box(x, 1.17, 20.78, 0.06, 0.17, 0.07);
-    g.box(x, 1.5, 20.78, 0.52, 0.29, 0.09);
-    s.monitor(x, 1.5, 20.88, 0.47, 0.24);
-    g.use('steel').box(x, 1.025, 21.1, 0.32, 0.025, 0.1);
+  for (const [x, z, w] of [[24, 20.2, 4], [22.9, 27.8, 2.2]] as const) {
+    for (const side of [-1, 1]) {
+      s.spec.breakable('pane', x + side * w / 4, 1.75, z, 0, w / 2 - 0.04, 1.38);
+      g.use('steelDark').box(x, 1.75 + side * 0.7, z, w / 2, 0.036, 0.26);
+    }
+    g.box(x, 1.75, z, 0.026, 0.7, 0.045);
   }
-  for (let i = 0; i < 6; i++) {
-    g.use('paintWhite').tint(0.8).box(27.7 + Math.sin(i) * 0.04, 1.01 + i * 0.022, 20.9, 0.32, 0.01, 0.26);
+  for (const x of [19.35, 20.28]) {
+    s.spec.breakable('monitor', x, 1, 20.78, x < 20 ? 0.21 : -0.16);
+    g.use('steel').box(x, 1.025, 21.1, 0.29, 0.025, 0.092);
   }
-  g.tint(1).use('steel').cyl(28.45, 1, 21, 28.45, 1.24, 21, 0.087, 0.09, 8);
+  notices(s, 28.2, 1.96, 20.49, 0);
+  papers(s, 27.65, 1, 20.93, 0.26);
+  coffee(s, 28.5, 1, 21);
+  s.spec.breakable('chair', 19.7, 0, 21.95, 2.6);
+  s.spec.breakable('cooler', 29.2, 0, 27.18, -2.4);
+  firePoint(s, 29.51, 1.35, 25.98, -Math.PI / 2);
+  papers(s, 22.6, 0.014, 26, 1.6, 7);
+  signPanel(s.k, 20, 2.35, 28.1, 0, 2.56, 0.64, signId('CHECKPOINT'));
   s.fill(20, 1.6, 21.5, 7, 4, 'cyan');
   s.bar(24, top - slab, 24, 0, 3, 'white', 24, 8);
   g.use('emissiveRed').box(26, 2.8, z1 + 0.06, 0.8, 0.05, 0.02, FACE.pz);
@@ -388,8 +399,13 @@ function wreck(s: Site): void {
     s.words('ARROW', x, 2.1, z0 - 0.03, 1.7, -1, [1, 0.64, 0.14]);
   }
   s.sideWords('ARROW', x0 - 0.04, 2.2, mz, 2, -1, [1, 0.64, 0.14]);
-  g.use('emissiveOrange').box(x1 - 3.5, deck + 0.06, mz + 1.5, 1, 0.05, 0.7, FACE.py);
-  g.use('emissiveOrange').box(x1 - 6.5, deck + 0.05, mz - 2, 0.7, 0.04, 0.5, FACE.py);
+  // Exposed hot grilles in the damaged deck.
+  for (const [x, z] of [[90.5, 85.5], [87.5, 82]] as const) {
+    g.use('steelDark').box(x, deck + 0.03, z, 0.94, 0.03, 0.57);
+    for (let i = -4; i <= 4; i++) {
+      g.use('emissiveOrange').box(x + i * 0.18, deck + 0.061, z, 0.029, 0.002, 0.38 + Math.sin(i * 5) * 0.08, FACE.py);
+    }
+  }
   s.plan.fills.push({ x0, z0, x1, z1, rgb: [0.95, 0.5, 0.15], label: '' });
 }
 
@@ -455,4 +471,149 @@ export function authorApron(s: Site): void {
   craters(s);
   scatter(s);
   slideCover(s);
+  flightLine(s);
+  depot(s);
+  crashSite(s);
+  verges(s);
+}
+
+/** Tie-downs, edge drains and inset runway lights. Keep the pad walls absolutely clear for the climb. */
+function flightLine(s: Site): void {
+  const k = s.k, g = k.geo, y = LZ.floor;
+  for (let i = 0; i < 64; i++) {
+    k.push(-32, y, 86, i * Math.PI / 32);
+    g.use('paintWhite').tint(...LINE).box(0, 0.018, 8.1, 0.39, 0.001, 0.13, FACE.py);
+    g.tint(1);
+    if (i % 4 === 0) {
+      g.use('steelDark').cyl(0, 0, 8.6, 0, 0.025, 8.6, 0.17, 0.16, 8);
+      g.use('steel').box(0, 0.029, 8.6, 0.14, 0.006, 0.026);
+    }
+    k.pop();
+  }
+  for (const z of [73.04, 98.96]) {
+    const dir = z < 80 ? 1 : -1;
+    drain(s, -32, y, z + dir * 0.52, 0, 31);
+    for (let x = -47; x <= -17; x += 3) {
+      if (dir > 0 && x >= -35 && x <= -23) continue;
+      g.use('steelDark').box(x, -1.54, z, 0.11, 1.46, 0.04);
+      for (const h of [-2.65, -2.41, -0.42]) g.use('paintYellow').box(x, h, z, 0.112, 0.06, 0.048);
+      g.use('emissiveDim').box(x, -0.18, z, 0.09, 0.034, 0.05);
+    }
+  }
+  for (const [x, z] of [[-40.7, 80], [-24.9, 91], [-38.7, 92.8], [-22.9, 79.6]] as const) {
+    s.spec.breakable('fieldCase', x, y + 1.15, z, x * 0.17);
+    s.spec.breakable('carton', x + 0.3, y, z + 1.42, z * 0.2);
+  }
+  s.spec.breakable('carton', -39.49, y, 81.63, 0.28);
+  papers(s, -38, y + 0.02, 82.3, 1.9, 8);
+  papers(s, -25, y + 0.02, 89, 1.45);
+  for (const x of [-40, -22]) {
+    s.fill(x, -0.75, 81.8, 18, 8, x < -30 ? 'cyan' : 'orange');
+    s.words('INSIGNIA', x < -30 ? -39.5 : -18.5, -1.45, 73.02, 2.1, 1, LINE);
+  }
+  // The generators and cargo belong to the work lights, away from the lines across the road.
+  for (const [x, z, yaw] of [[-10, 78, 0.18], [36, 77, 1.65], [-76, 60, 1.6]] as const) {
+    s.spec.breakable('generator', x, 0, z, yaw);
+  }
+  for (const [x, z, yaw] of [[-44, 68.55, 0], [-26, 55.4, 0], [8, 71.44, 0], [18, 52.56, 3.14],
+    [53, 71.46, 0], [-14, 25.55, 3.14], [37, 24.58, 3.14], [25, 95, 0.3]] as const) shipment(s, x, 0, z, yaw, 1.04);
+  // Utility spans frame the gate lane; cable runs stay well above the trucks.
+  for (const side of [-1, 1]) {
+    for (const [x, z, bx, bz] of [[30, 46, 76, 62], [30, 46, 40, 12], [76, 62, 96, 46]] as const) {
+      for (const sag of [2, 2.7]) cable(k, side * x, 8.65, z, side * bx, 8.65, bz, sag, 0.044);
+    }
+  }
+  // Worn wheel paths into the gate. Short, broken strips keep the paint and asphalt showing through.
+  for (const x of [-2.1, -1.75, 1.75, 2.1]) for (let i = 0; i < 44; i++) {
+    const z = 14 + i * 0.36, u = x + Math.sin(z * 0.29) * 0.15;
+    if (Math.sin(x * 41 + i * 17) < -0.6) continue;
+    s.line(u - 0.14, z, u + 0.14, z + 0.19, [0.29, 0.27, 0.28], 0.017, 'asphalt');
+  }
+}
+
+/** Pump maintenance bay and the refuelling manifold. */
+function depot(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const x of [-65, -55]) {
+    vent(k, x, 1.85, 55.1, 0, 2.3, 1.5);
+    pipe(k, [x - 1.5, 0, 55.14, x - 1.5, 3.22, 55.14, x + 1.5, 3.22, 55.14, x + 1.5, 0, 55.14], 0.12, 'steel', 1.6);
+  }
+  for (const z of [47.5, 52.5]) {
+    g.use('steelDark').cyl(-53, 0.8, z, -52.5, 0.8, z, 0.49, 0.49, 12);
+    g.use('paintRed').cyl(-51, 0.8, z, -51, 1.48, z, 0.14, 0.14, 8);
+    g.lathe([0.25, 0, 0.29, 0.04, 0.25, 0.08, 0.21, 0.04, 0.25, 0], -51, 1.46, z, 12, false);
+    g.box(-51, 1.5, z, 0.23, 0.024, 0.027);
+    vent(k, -52.96, 2.48, z, Math.PI / 2, 2.5, 0.87);
+  }
+  s.fill(-50, 2.8, 50, 36, 10, 'cyan');
+  s.spec.breakable('gasline', -53.8, 0, 44.75, Math.PI);
+  shipment(s, -65, 0, 56.14, -0.11, 1.27);
+  for (const [x, z, r, h] of [[57, 58, 4.2, 7], [67, 57, 3.4, 5.6]] as const) {
+    g.use('paintRed').cyl(x, h - 1.4, z, x, h - 0.72, z, r + 0.035, r + 0.035, 20, false, false);
+    const front = z - r - 0.27, top = h + r * 0.26;
+    for (const u of [-0.36, 0.36]) g.use('steel').cyl(x + u, 0, front, x + u, h + 0.68, front, 0.04, 0.04, 6);
+    for (let y = 0.24; y < h + 0.7; y += 0.34) g.box(x, y, front, 0.37, 0.026, 0.026);
+    pipe(k, [x, top, z, x, top + 0.53, z, x, top + 0.53, z + r + 0.36, x, 0, z + r + 0.36], 0.21, 'steel', 3);
+    g.use('emissiveRed').box(x, h + 0.66, front, 0.38, 0.045, 0.05);
+    signPanel(k, x, h * 0.53, z + r + 0.7, 0, 2.82, 0.72, signId('NO SMOKING'));
+  }
+  s.frameFloor(rect(50, 44, 72, 66), 0.01, 0.4, 0.14, LINE);
+  drain(s, 61, 0.008, 51.2, 0, 20);
+  s.fill(64, 4, 64, 32, 11, 'orange');
+}
+
+/** Torn engine bells, split wiring and the trail where the hull ploughed into the apron. */
+function crashSite(s: Site): void {
+  const k = s.k, g = k.geo, y = WRECK.deck;
+  for (const z of [81.57, 86.43]) {
+    for (let i = 0; i < 34; i++) {
+      const x = 95 + i * 0.65;
+      g.use('dirt').tint(0.24, 0.2, 0.18).box(x, 0.022, z + i * 0.065, 0.32, 0.001, 1.1 + 0.28 * Math.cos(i), FACE.py);
+    }
+    g.tint(1).use('steelDark').cyl(93, 2.27, z, 94.04, 2.27, z, 1.5, 1.18, 14);
+    g.use('rust').cyl(94.04, 2.27, z, 94.11, 2.27, z, 1.18, 1.22, 14);
+    g.use('rubber').cyl(94.11, 2.27, z, 94.13, 2.27, z, 1.06, 1.06, 14);
+    cable(k, 87, y + 1.57, z, 93.4, y + 1.57, z, 1.42, 0.057);
+  }
+  for (let i = 0; i < 6; i++) {
+    k.push(81.4 + i * 1.84, 2.72, 79.94, 0, Math.sin(i * 4) * 0.13);
+    g.use('rubber').box(0, 0, 0, 0.68, 0.43, 0.03);
+    g.use('steel').box(0, 0.42, 0, 0.71, 0.037, 0.06);
+    if (i % 3) g.use('emissiveOrange').box(0, -0.37, 0, 0.38, 0.022, 0.04);
+    k.pop();
+  }
+  s.spec.breakable('fieldCase', 90.8, y, 81.64, -0.5);
+  s.spec.breakable('fieldCase', 78.4, y, 86.74, 0.4);
+  papers(s, 81, y + 0.012, 86, 1.45, 6);
+  s.fill(81, 3, 78, 32, 10, 'orange');
+}
+
+/** Windblown scrub and ballast collect against basket ends and at the toe
+ * of the berm. Keep the road, cut and wheel paths swept. */
+function verges(s: Site): void {
+  const g = s.k.geo, rng = mulberry32(0x675e);
+  const patch = (x: number, z: number, scale: number) => {
+    for (let i = 0; i < 8; i++) {
+      const cx = x + (rng() - 0.5) * 3.4, cz = z + (rng() - 0.5) * 1.1;
+      const h = (0.22 + rng() * 0.56) * scale;
+      for (let j = 0; j < 3; j++) {
+        g.push(cx, -0.05, cz, j * 2.09 + rng(), 0, rng() * 0.88);
+        g.use('foliage').tint(0.39, 0.35 + rng() * 0.1, 0.14).quadRect(-h * 0.44, 0, 0, h * 0.44, h, 0, 0, 1, 1);
+        g.pop();
+      }
+      const r = 0.04 + rng() * 0.18;
+      g.push(cx + 0.4, 0, cz - 0.25, rng() * 6, rng() * 0.45);
+      g.use('concrete').tint(0.37 + rng() * 0.34).box(0, 0, 0, r, r * 0.43, r * 0.72, FACE.noBottom);
+      g.pop();
+    }
+    g.tint(1);
+  };
+  for (const [x, z] of [[-59, 71], [-43, 71], [-36, 71], [-4, 71], [11, 71], [43, 71], [65, 69],
+    [-37, 55], [-27, 53], [-16, 55], [20, 55], [39, 55], [-46, 43], [-23, 43], [28, 43], [42, 43],
+    [-43, 27], [-25, 23], [-13, 28], [36, 27], [50, 21], [-53, 56], [-67, 54], [73, 53], [73, 60],
+    [-25, 14], [15, 14], [-52, 14], [57, 14], [30, 27], [9, 48], [20, 99], [57, 86]] as const) patch(x, z, 1);
+  for (const side of [-1, 1]) {
+    for (let z = 44; z < 101; z += 3 + rng() * 5) patch(side * 103, z, 1.75);
+    for (let x = 3; x < 103; x += 3 + rng() * 4) patch(side * x, 103, 1.5);
+  }
 }

@@ -15,7 +15,7 @@ const WORD_W = 1024;
 const WORD_H = 128;
 const WORD_TOP = CELL * 2;
 
-const SYMBOLS = ['ARROW', 'CHEVRON', 'BULLSEYE', 'TARGET'] as const;
+const SYMBOLS = ['ARROW', 'CHEVRON', 'BULLSEYE', 'TARGET', 'INSIGNIA', 'ROTA'] as const;
 const GLYPHS = [...'0123456789', ...SYMBOLS] as const;
 const WORDS = [
   'TYRES', 'LANES', 'CRATES', 'STREET', 'SANDBAGS', 'PLYWOOD', 'TILES', 'PLANT', 'COURT', 'GATE',
@@ -109,6 +109,38 @@ function drawSymbol(c: CanvasRenderingContext2D, name: (typeof SYMBOLS)[number],
   c.translate(x + m, y + m);
   c.beginPath();
   switch (name) {
+    case 'INSIGNIA':
+      // Winged watchtower, cut from one plate.
+      for (const side of [-1, 1]) {
+        c.save();
+        c.scale(side, 1);
+        for (let i = 0; i < 3; i++) {
+          const x = 118 - i * 19, y = -77 + i * 35;
+          c.beginPath();
+          c.moveTo(30, y + 26); c.lineTo(x, y); c.lineTo(x - 14, y + 27); c.lineTo(30, y + 50);
+          c.fill();
+        }
+        c.restore();
+      }
+      c.fillRect(-32, -72, 64, 21);
+      c.fillRect(-20, -44, 40, 98);
+      c.beginPath();
+      c.moveTo(-60, 43); c.lineTo(0, 67); c.lineTo(60, 43); c.lineTo(0, 104);
+      c.fill();
+      break;
+    case 'ROTA':
+      c.font = 'bold 23px monospace';
+      c.fillText('NIGHT WATCH', 0, -101);
+      c.font = 'bold 16px monospace';
+      c.textAlign = 'left';
+      for (const [i, name] of ['NOVAK', 'REYES', 'DENNIS', 'OKAFOR', 'MARSH', 'SULLY'].entries()) {
+        const y = -65 + i * 32;
+        c.fillRect(-112, y - 16, 224, 2);
+        c.fillText(name, -108, y);
+        c.fillText(String((22 + i * 2) % 24).padStart(2, '0') + '00', 4, y);
+        if (i < 4) c.fillRect(74, y - 6, 12, 12);
+      }
+      break;
     case 'ARROW':
       c.moveTo(0, -104); c.lineTo(84, -12); c.lineTo(34, -12); c.lineTo(34, 104); c.lineTo(-34, 104); c.lineTo(-34, -12); c.lineTo(-84, -12);
       c.closePath();

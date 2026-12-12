@@ -3,7 +3,9 @@
  * because a gap in between is a nook that catches a body. Each piece is one or two box colliders, and every detail inside it has none.
  */
 import { FACE, type Mat } from '../../kit/geo';
-import { cable, machine, pipe, signPanel } from '../../kit/props';
+import { bedside, corridor, nightShift, reception } from './quarters';
+import { banner, coffee, drain, firePoint, notices, papers, shipment } from './fittings';
+import { cable, machine, pipe, signPanel, vent } from '../../kit/props';
 import { signId } from '../../kit/signs';
 import { DOORS } from '../../../campaign/missions/outpost.places';
 import {
@@ -73,12 +75,15 @@ function sally(s: Site): void {
   for (const x of [-5.6, 5.6]) s.bar(x, r.ceil, -20, Math.PI / 2, 4, 'white', 46, 15);
   s.lamp(-8.5, 3.2, -14 - SKIN, Math.PI, 'red', 18, 9);
   s.lamp(8.5, 3.2, -14 - SKIN, Math.PI, 'red', 18, 9);
+  s.fill(0, 2.45, -17.2, 16, 7, 0xffd6af);
+  reception(s);
   s.spec.pickup(-7, 0.3, -17);
 }
 
 /** A straight line with a gun at the end of it. The sandbags are the first thing you see and the last thing you want to walk at. */
 function southCorridor(s: Site): void {
   const r = SOUTH_CORRIDOR;
+  corridor(s, r);
   s.dressRoom(r);
   s.line(r.x0, -17.56, r.x1, -17.44, r.paint, 0.012);
   for (let x = -50; x < -12; x += 8.4) {
@@ -94,6 +99,7 @@ function southCorridor(s: Site): void {
 
 function northCorridor(s: Site): void {
   const r = NORTH_CORRIDOR;
+  corridor(s, r);
   s.dressRoom(r);
   s.line(r.x0, -42.56, r.x1, -42.44, r.paint, 0.012);
   for (let x = -52; x < -14; x += 9.5) {
@@ -123,24 +129,35 @@ function bedRow(s: Site, x: number, dir: number, z0: number, z1: number, tint: R
       g.tint(0.25 + 0.1 * (i % 3), 0.34, 0.28).box(cx, y + 0.211, z + 0.58, 0.405, 0.036, 0.27);
       g.tint(1);
     }
+    bedside(s, cx, dir, z, i);
     g.use('panel').box(cx, 0.17, z + 0.36, 0.36, 0.17, 0.45);
     g.use('steel').box(cx + dir * 0.364, 0.2, z + 0.36, 0.01, 0.046, 0.12);
   }
   s.cover(Math.min(x, x + dir * depth), z0, Math.max(x, x + dir * depth), z1, 1.8);
 }
 
-/** A bank of lockers, flush with a wall. */
-function lockers(s: Site, x0: number, z0: number, x1: number, z1: number, h: number, tint: Rgb): void {
+/** A bank of lockers. Front faces along Z, or both ways for the freestanding barricade. */
+function lockers(s: Site, x0: number, z0: number, x1: number, z1: number, h: number, tint: Rgb, front: -1 | 0 | 1 = 1): void {
   const k = s.k, g = k.geo;
-  const alongX = x1 - x0 > z1 - z0;
-  const n = Math.max(1, Math.round((alongX ? x1 - x0 : z1 - z0) / 0.62));
+  const n = Math.max(1, Math.round((x1 - x0) / 0.62));
   g.use('panel').tint(tint[0], tint[1], tint[2]);
   g.bevel((x0 + x1) / 2, h / 2, (z0 + z1) / 2, (x1 - x0) / 2, h / 2, (z1 - z0) / 2, 0.02);
   g.tint(1).use('steelDark');
   for (let i = 1; i < n; i++) {
     const f = i / n;
-    if (alongX) g.box(x0 + (x1 - x0) * f, h / 2, z1 + 0.002, 0.012, h / 2 - 0.05, 0.002, FACE.pz);
-    else g.box(x1 + 0.002, h / 2, z0 + (z1 - z0) * f, 0.002, h / 2 - 0.05, 0.012, FACE.px);
+    g.box(x0 + (x1 - x0) * f, h / 2, (z0 + z1) / 2, 0.012, h / 2 - 0.05, (z1 - z0) / 2 + 0.002, FACE.pz | FACE.nz);
+  }
+  for (let i = 0; i < n; i++) {
+    const cx = x0 + (i + 0.5) * (x1 - x0) / n;
+    for (const side of [-1, 1]) {
+      if (front !== 0 && side !== front) continue;
+      k.push(cx, 0, side > 0 ? z1 : z0, side > 0 ? 0 : Math.PI);
+      g.use('steelDark').box(0.18, 0.97, 0.014, 0.036, 0.11, 0.022);
+      for (let j = 0; j < 4; j++) g.box(0, h - 0.17 - j * 0.05, 0.008, 0.17, 0.012, 0.012);
+      g.use('paintWhite').tint(0.76).box(0, h - 0.46, 0.004, 0.104, 0.037, 0.003);
+      g.tint(1);
+      k.pop();
+    }
   }
   s.cover(x0, z0, x1, z1, h, 0, 'metal');
 }
@@ -161,17 +178,18 @@ function bunks(s: Site): void {
   // One: made beds and a wall of lockers, the way the place is meant to look.
   bedRow(s, one.x1 - SKIN, -1, -35, -24, SHEET);
   bedRow(s, one.x0 + SKIN, 1, -35, -24, SHEET);
+  lockers(s, -16.86, -20.72, -13.45, -20.07, 1.94, [0.34, 0.47, 0.45], -1);
   s.floorWords('1', -17, 0, -30, 0, 2.4, one.paint);
   // Two: the barricade. Lockers pushed together across the middle, with room to walk round both ends.
   bedRow(s, two.x1 - SKIN, -1, -37, -27, WOOL);
-  lockers(s, -31.5, -33.8, -27.5, -33, 1.9, [0.34, 0.42, 0.4]);
+  lockers(s, -31.5, -33.8, -27.5, -33, 1.9, [0.34, 0.42, 0.4], 0);
   s.floorWords('2', -28, 0, -25, 0, 2.4, two.paint);
   // Three: showers. Tile stalls down the west wall, far enough apart to walk into.
   for (const z of [-36, -31, -26]) {
     const x0 = three.x0 + SKIN, x1 = x0 + 3;
     s.k.geo.use('tile').bevel((x0 + x1) / 2, 1, z, (x1 - x0) / 2, 1, 0.1, 0.02);
     s.cover(x0, z - 0.1, x1, z + 0.1, 2);
-    s.k.geo.use('steel').cyl(x0 + 0.5, 1.9, z + 1.4, x0 + 0.5, 2.2, z + 1.4, 0.04, 0.04, 5);
+    s.k.geo.use('steel').box(x1 - 0.05, 1, z, 0.056, 1, 0.11);
   }
   s.floorWords('3', -38, 0, -30, 0, 2.4, three.paint);
   // Four: stores. It is where the second squad waits, so it is the room with the most to hide behind.
@@ -179,6 +197,7 @@ function bunks(s: Site): void {
   s.crate(-55.9, -24.6, -53.4, -22.1, 1.3, [0.46, 0.42, 0.34]);
   s.crate(-51.6, -33.2, -49, -30.8, 1.3, [0.42, 0.4, 0.34]);
   s.crate(-45.1 - 2.5, -26.4, -45.1, -23.9, 1.9, [0.4, 0.42, 0.34]);
+  nightShift(s);
   s.floorWords('4', -49, 0, -25.5, 0, 2.4, four.paint);
 }
 
@@ -201,9 +220,7 @@ function tableUp(s: Site, x: number, z: number): void {
   for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(x + a * 1.1, 0.36, z + b * 0.34, 0.03, 0.36, 0.03, FACE.sides);
   for (let i = 0; i < 5; i++) {
     const px = x + (i - 2) * 0.46 + k.rand(-0.04, 0.04), pz = z + (i % 2 ? 0.21 : -0.21) + k.rand(-0.04, 0.04);
-    g.use('steel').tint(0.6).box(px, 0.782, pz, 0.21, 0.012, 0.155);
-    g.use('paintWhite').tint(0.85).cyl(px - 0.05, 0.795, pz, px - 0.05, 0.84, pz, 0.085, 0.12, 8);
-    if (i % 2) g.use('paintRed').cyl(px + 0.13, 0.795, pz, px + 0.13, 0.93, pz, 0.041, 0.053, 8);
+    s.spec.breakable('meal', px, 0.77, pz, i % 2 ? 0.05 : Math.PI - 0.05);
   }
   g.tint(1);
   s.solid(x - 1.3, 0, z - 0.5, x + 1.3, 0.77, z + 0.5);
@@ -222,6 +239,7 @@ function mess(s: Site): void {
   for (const x of [20, 36, 50]) s.bar(x, r.ceil, -63, 0, 5, 'orange', 40, 15);
   for (const x of [20, 36, 50]) s.bar(x, r.ceil, -51, 0, 5, 'orange', 40, 15);
   s.words('MESS', 36, 3.6, -69 + 0.08, 1.1, 1, r.paint);
+  dining(s);
   s.spec.pickup(16, 0.3, -48);
   s.spec.pickup(54, 0.3, -67);
 }
@@ -259,11 +277,37 @@ function kitchen(s: Site): void {
   const { foot, top, north, south } = KITCHEN_STAIR;
   k.rail([foot, 0, north, top, 0, north]);
   k.rail([foot, 0, south, top, 0, south]);
+  // A stainless extraction hood over the cook line, with vents and the warm strip below the lip.
+  g.use('steel').box(38, 2.94, -77.38, 3.05, 0.45, 0.56);
+  g.use('steelDark').box(38, 2.48, -77.22, 3.21, 0.108, 0.74);
+  for (const x of [36, 38, 40]) {
+    vent(k, x, 2.91, -76.79, 0, 1.73, 0.51);
+    g.use('emissiveDim').box(x, 2.36, -76.66, 0.81, 0.024, 0.044);
+  }
+  s.fill(38, 2.06, -76.34, 15, 6, 0xffcf91);
+  for (let x = 38.5; x < 45; x++) {
+    g.use('panel').box(x, 0.47, -74.755, 0.47, 0.365, 0.013);
+    g.use('steel').box(x, 0.72, -74.79, 0.21, 0.018, 0.031);
+  }
+  for (const x of [39, 41, 43]) {
+    g.use('paintWhite').tint(0.52, 0.19, 0.047).cyl(x, 1.31, -74, x, 1.312, -74, 0.22, 0.22, 12);
+    g.tint(1);
+  }
+  for (const x of [30, 34, 38, 42]) {
+    g.use('steel').box(x, 1.12, -69.5, 2, 0.04, 0.62);
+    s.spec.breakable('meal', x + 0.25, 1.16, -69.45, 0.1);
+  }
+  drain(s, 40.5, 0, -76.52, 0, 11);
+  firePoint(s, 46.6, 1.35, -77.9);
+  s.spec.breakable('microwave', 44.31, 0.96, -74.14, -0.14);
+  s.spec.breakable('carton', 43.75, 0.96, -77.49, 0.21);
+  shipment(s, 17.2, 0, -76.92, 0, 1.1);
   s.spec.pickup(52, 0.3, -72);
 }
 
 function eastCorridor(s: Site): void {
   const r = EAST_CORRIDOR;
+  corridor(s, r);
   s.dressRoom(r);
   s.line(r.x0, -42.56, r.x1, -42.44, r.paint, 0.012);
   for (let x = 16; x < 54; x += 9.5) s.bar(x, r.ceil, -42.5, 0, 2.4, 'white', 20, 8);
@@ -288,6 +332,22 @@ function armoury(s: Site): void {
   s.solid(46.6, 0, -40 + SKIN, 56 - SKIN, 2.4, -39.46, 'metal');
   s.crate(30.2, -34.8, 33, -33 - SKIN, 1.3, [0.3, 0.42, 0.34]);
   s.crate(53.2, -34.8, 55.9, -33 - SKIN, 1.3, [0.3, 0.42, 0.34]);
+  for (const x of [31.6, 54.6]) s.spec.breakable('fieldCase', x, 1.3, -33.89, -0.13);
+  for (const x of [35, 50]) {
+    // Cages of numbered bins flanking the shutter. Keep the pickup floor open.
+    g.use('steelDark').box(x, 1.12, -33.32, 1.8, 1.12, 0.23);
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+      const u = x + (i - 2) * 0.69, y = 0.35 + j * 0.52;
+      if ((i + j * 3) % 7 === 2) continue;
+      g.use('panel').tint(0.38, 0.49, 0.4).box(u, y, -33.58, 0.325, 0.235, 0.13);
+      g.tint(1).use('steel').box(u, y, -33.72, 0.105, 0.037, 0.024);
+      g.use('paintYellow').box(u + 0.23, y + 0.16, -33.72, 0.046, 0.02, 0.013);
+    }
+    s.cover(x - 1.8, -33.74, x + 1.8, -33.06, 2.24, 0, 'metal');
+  }
+  notices(s, 39.3, 1.73, -33.09, Math.PI);
+  firePoint(s, 46.45, 1.32, -33.1, Math.PI);
+  papers(s, 38, 0.019, -34.2, 0.93);
   s.bar(37, r.ceil, -36.5, 0, 4, 'cyan', 26, 10);
   s.bar(51, r.ceil, -36.5, 0, 4, 'cyan', 26, 10);
   s.fill(44, 2.6, -36.5, 34, 10, 0x8cffc0);
@@ -303,6 +363,14 @@ function guardRoom(s: Site): void {
   s.crate(12.2, -39.9, 15, -38.6, 1.15, DARK);
   s.crate(25.6, -34.2, 28.9, -33 - SKIN, 1.15, DARK);
   lockers(s, 24.4, -40 + SKIN, 28.9, -39.4, 2.1, [0.4, 0.42, 0.34]);
+  notices(s, 27, 2.01, -33.1, Math.PI);
+  s.spec.breakable('monitor', 26.46, 1.15, -33.72, 2.84);
+  s.spec.breakable('chair', 26.67, 0, -34.74, 0.46);
+  s.spec.breakable('fieldCase', 13.7, 1.15, -39.21, -0.15);
+  coffee(s, 27.45, 1.15, -33.87);
+  papers(s, 27.95, 1.15, -33.69, 0.21);
+  s.spec.breakable('cooler', 12.46, 0, -33.63, 2.3);
+  s.fill(26.32, 2.21, -35.1, 12, 6, 'cyan');
   s.bar(20.5, r.ceil, -36.5, 0, 3, 'white', 28, 11);
   s.spec.pickup(16, 0.3, -35);
 }
@@ -329,6 +397,7 @@ function plateHall(s: Site): void {
   s.crate(50, -16 - SKIN - 1, 55.9, -16 - SKIN, 1.2, DARK);
   s.crate(51.4, -32 + SKIN, 55.9, -30.6, 1.2, DARK);
   cable(k, 14, 4.2, -31.8, 54, 4.2, -31.8, 0.3, 0.05);
+  plateBays(s);
   s.spec.pickup(54, 0.3, -24);
   s.spec.pickup(14, 0.3, -24);
 }
@@ -347,4 +416,71 @@ export function authorRooms(s: Site): void {
   plateHall(s);
   signPanel(s.k, 0, 4.2, -12 + SKIN + 0.04, 0, 5, 1.2, signId('BLAST DOOR'), true);
   s.paintFloor('steelDark', rect(-3, -14, 3, -12), 0.012, [0.7, 0.7, 0.74], 2);
+}
+
+/** Canteen at changeover. Queue rails are painted so the ambush still has its full width. */
+function dining(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const [x, z, yaw] of [[35.5, -64.5, 0.1], [36.77, -62.72, 2.9], [43.44, -54.66, 3.7], [27.36, -57.79, -0.28], [28.53, -55.88, 3.08]] as const) {
+    s.spec.breakable('chair', x, 0, z, yaw);
+  }
+  for (const [x, z] of [[19, -64.5], [30.5, -66], [40.8, -50.4], [51, -55.7], [31, -48.9]] as const) {
+    // The spill where the squad upended the tables.
+    g.use('paintWhite').tint(0.25, 0.085, 0.022).cyl(x, 0.001, z, x, 0.007, z, 0.36, 0.36, 10);
+    g.tint(1).use('steel').box(x + 0.1, 0.023, z, 0.19, 0.016, 0.146);
+    g.use('paintRed').cyl(x - 0.23, 0.061, z + 0.16, x - 0.38, 0.061, z + 0.19, 0.041, 0.056, 8);
+  }
+  const west = -Math.PI / 2;
+  for (const z of [-61.5, -55, -49.5]) banner(s, 55.9, 4.34, z, west, 2.45, 3.6);
+  for (const z of [-57, -50]) {
+    pipe(k, [14, 4.27, z, 56, 4.27, z], 0.185, 'steel', 5);
+    cable(k, 14, 4.32, z + 0.36, 36, 4.25, z + 0.36, 0.47, 0.042);
+    cable(k, 36, 4.25, z + 0.36, 56, 4.32, z + 0.36, 0.29, 0.04);
+    g.use('steelDark').box(36, 4.32, z + 0.36, 0.06, 0.28, 0.09);
+  }
+  for (const x of [26, 46]) for (const z of [-52, -62]) {
+    g.use('paintYellow').box(x, 1.36, z, 0.46, 0.136, 0.46, FACE.sides);
+    g.use('steelDark').box(x, 4.36, -57, 0.21, 0.24, 11.92);
+  }
+  for (const x of [29, 42]) {
+    s.spec.breakable('vending', x, 0, -46.63, Math.PI);
+    s.spec.breakable('cooler', x - 0.93, 0, -46.45, Math.PI);
+    s.fill(x, 2.22, -47.8, 19, 7, 'cyan');
+  }
+  notices(s, 35, 1.76, -46.1, Math.PI);
+  papers(s, 34, 0.021, -47.6, 1.72, 8);
+  signPanel(k, 35, 3.44, -46.14, Math.PI, 5.4, 1.16, signId('MORALE IS MONITORED'));
+  firePoint(s, 27.6, 1.35, -68.9);
+  firePoint(s, 44.6, 1.35, -68.9);
+  for (const x of [16, 54]) s.fill(x, 2.65, -57, 34, 13, 0xffdec1);
+  s.fill(36, 2.28, -66.8, 16, 9, 0xffdec2);
+  s.fill(34, 2.62, -56, 27, 11, 0xffdbb3);
+  for (const x of [29, 43]) s.line(x - 0.054, -68.9, x + 0.054, -63, MESS.paint);
+}
+
+/** The long hall doubles as a marshalling area. Reinforced bays around a clear central aisle. */
+function plateBays(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const z of [-30, -18]) {
+    pipe(k, [12, 4.06, z, 56, 4.06, z], 0.178, 'steel', 4);
+    for (let x = 16; x < 56; x += 8) {
+      const edge = z < -24 ? -31.85 : -16.15;
+      k.beam(x, 2.92, edge, x, 4.36, z, 0.13, 0.14, 'steelDark');
+      for (let j = 0; j < 3; j++) g.use('paintYellow').box(x, 1.14 + j * 0.21, edge, 0.208, 0.052, 0.051);
+      g.use('steelDark').box(x, 2.2, edge, 0.272, 2.2, 0.05);
+      g.use('emissiveOrange').box(x, 2.67, edge, 0.067, 0.26, 0.078);
+      for (let i = 0; i < 4; i++) s.line(x + i * 1.95, z - 0.34, x + 0.19 + i * 1.95, z + 0.34, GOLD);
+    }
+  }
+  for (const [i, x] of [20, 28, 36, 44, 52].entries()) {
+    s.words((['1', '2', '3', '4', '5'] as const)[i]!, x, 2.68, -16.1, 1.7, -1, GOLD);
+    vent(k, x + 2.1, 2.6, -16.14, Math.PI, 1.76, 1.1);
+  }
+  for (const x of [28, 36, 52]) banner(s, x, 3.91, -31.9, 0, 2.46, 2.54);
+  for (const [x, y, z] of [[32.4, 1.2, -27.1], [24.9, 1.05, -19.86], [53, 1.2, -31.3]] as const) s.spec.breakable('fieldCase', x, y, z, 0.14);
+  for (const x of [14.4, 51, 52.13]) s.spec.breakable('carton', x, 1.2, -16.58, 0.18);
+  firePoint(s, 40.76, 1.3, -31.9);
+  s.spec.breakable('generator', 55.14, 0, -20, -Math.PI / 2);
+  signPanel(k, 12.1, 2.81, -26.36, Math.PI / 2, 3.4, 0.85, signId('HQ'));
+  for (const x of [19, 34, 52]) s.fill(x, 2.7, -18.4, 22, 9, 'orange');
 }

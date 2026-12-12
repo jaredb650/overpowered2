@@ -3,7 +3,8 @@
  * side is ever seen from the ground. The other three are for the fly-in, so they cost next to nothing.
  */
 import { FACE } from '../../kit/geo';
-import { container, fence, signPanel } from '../../kit/props';
+import { banner, firePoint, shipment } from './fittings';
+import { cable, container, fence, signPanel, vent } from '../../kit/props';
 import { signId } from '../../kit/signs';
 import { GATE, rect, type Rgb, SKY, TOWER, WALL, YARD } from './plan';
 import type { Site } from './site';
@@ -191,4 +192,67 @@ export function authorWall(s: Site): void {
   outerWalls(s);
   gateYard(s);
   ringYard(s);
+  checkpoint(s);
+}
+
+/** The same unit colours identify the perimeter and the command block from the air. */
+function checkpoint(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const side of [-1, 1]) {
+    const x = side * 8.5;
+    banner(s, x, 4.1, Z1 + 0.59, 0, 2.04, 3.65);
+    for (const dx of [-1.27, 1.27]) {
+      g.use('steelDark').box(x + dx, 4, Z1 + 0.56, 0.135, 4, 0.095);
+      for (let i = 0; i < 5; i++) g.use('emissiveRed').box(x + dx, 1 + i * 1.1, Z1 + 0.66, 0.086, 0.24, 0.018);
+    }
+    // Signal poles and paired cables above the gate machinery.
+    const pole = side * 11.5;
+    g.use('steelDark').cyl(pole, 5.9, 13, pole, 11.6, 13, 0.15, 0.09, 8);
+    g.box(pole, 10.3, 13, 1, 0.07, 0.09);
+    g.use('emissiveRed').box(pole, 11.68, 13, 0.09, 0.09, 0.09);
+    for (const dz of [0, 0.23]) cable(k, pole, 10.3, 13 + dz, side * 40, TOWER.cap, 13 + dz, 2 + dz * 3, 0.043);
+    for (const u of [13, 29, 49, 70]) {
+      const cx = side * u;
+      g.use('steelDark').box(cx, 2.85, Z1 + 0.11, 0.36, 2.85, 0.12);
+      for (const y of [0.35, 4.28, 5.4]) g.use('panel').box(cx, y, Z1 + 0.14, 0.46, 0.13, 0.15);
+      g.use('emissiveDim').box(cx, 4.78, Z1 + 0.24, 0.19, 0.055, 0.016);
+    }
+    s.spec.breakable('fieldCase', side * 22, 1.3, 2.1, 0.13 * side);
+    s.spec.breakable('carton', side * 24, 1.3, -7, -0.27);
+    shipment(s, side * 27.7, 0, -9.8, 0, 1.33);
+    firePoint(s, side * 6.35, 1.32, -11.91);
+    banner(s, side * 9, 4.88, -11.89, 0, 2.7, 4.4);
+    for (const u of [5, 13, 21]) {
+      const cx = side * u;
+      g.use('steelDark').box(cx, 2.54, -11.91, 0.33, 2.54, 0.11);
+      g.use('hazard').box(cx, 0.85, -11.78, 0.31, 0.74, 0.03);
+      s.lamp(cx, 3.76, -11.79, 0, u === 5 ? 'orange' : 'white', 19, 9);
+    }
+    // Recessed observation strip and louvres overlooking the yard.
+    for (let j = 0; j < 6; j++) {
+      const cx = side * (2 + j * 3.8);
+      g.use('steelDark').box(cx, 9.6, -25.95, 1.89, 1.1, 0.15);
+      g.use('paintWhite').tint(0.11, 0.19, 0.24).box(cx, 9.7, -25.77, 1.76, 0.66, 0.04, FACE.pz);
+      if ((j + side) % 3 !== 0) g.use('emissiveDim').box(cx, 10.21, -25.72, 1.6, 0.055, 0.002, FACE.pz);
+      g.tint(1).use('steel').box(cx, 9.7, -25.69, 0.06, 0.7, 0.09);
+      g.box(cx, 9.8, -25.69, 1.82, 0.045, 0.09);
+      g.use('steelDark').box(cx, 10.75, -25.6, 1.9, 0.09, 0.5);
+    }
+    g.use('steelDark').box(side * 16.8, 10.1, -25.64, 1.82, 3.94, 0.46);
+    banner(s, side * 16.8, 13.94, -25.12, 0, 3.28, 7.7);
+    s.fill(side * 16.8, 10, -21, 64, 12, 'white');
+    for (const u of [15, 24]) vent(k, side * u, 2.9, -11.86, 0, 3.4, 1.47);
+    // Feed the watch towers from the ring yard.
+    for (const z of [-72, -32, -12]) {
+      g.use('panel').box(side * 73, 1.37, z, 1.5, 1.37, 4);
+      g.use('steelDark').box(side * 73, 2.78, z, 1.59, 0.06, 4.09);
+      for (let u = -3.6; u <= 3.6; u += 0.4) g.box(side * 73, 1.38, z + u, 1.54, 1.34, 0.046);
+    }
+  }
+  for (const h of [10.25, 10.58]) cable(k, -11.5, h, 13, 11.5, h, 13, 1.6, 0.043);
+  g.use('steelDark').box(0, 8.04, 12, 10.16, 0.12, 1.86);
+  for (const x of [-4, 4]) {
+    g.use('steel').box(x, 8.27, 13.4, 0.93, 0.19, 0.29);
+    g.use('emissiveWhite').box(x, 8.27, 13.71, 0.78, 0.104, 0.03);
+  }
 }

@@ -125,3 +125,41 @@ describe('at a run', () => {
     expect(fuzz.wedged).toEqual([]);
   });
 });
+
+describe('Outpost props', () => {
+  beforeAll(() => {
+    // The movement sweeps can knock over chairs or burst through glass.
+    world.objects.props.reset();
+    game.ctx.physics.step(1 / 60);
+  });
+
+  it('fits the breakables clear of the shell, furniture and each other', () => {
+    const { physics } = game.ctx;
+    for (const p of world.objects.props.props) {
+      const c = p.collider!;
+      const h = c.halfExtents()!;
+      // Resting contact with a shelf or floor is allowed.
+      const inside = new physics.R.Cuboid(h.x * 0.95, h.y * 0.95, h.z * 0.95);
+      physics.world.intersectionsWithShape(c.translation(), c.rotation(), inside, other => {
+        expect(other.handle, p.kind + ' at ' + p.p.toArray()).toBe(c.handle);
+        return true;
+      });
+    }
+  });
+
+  it('breaks freight, personal effects and glazing and restores their colliders on reset', () => {
+    const props = world.objects.props;
+    const samples = (['carton', 'fieldCase', 'meal', 'pane', 'monitor'] as const)
+      .map(kind => props.props.find(p => p.kind === kind)!);
+    for (const p of samples) {
+      expect(props.hit(p.collider, 100, 'test')).toBe(true);
+      expect(p.alive).toBe(false);
+      expect(p.collider).toBeNull();
+    }
+    props.reset();
+    for (const p of samples) {
+      expect(p.alive).toBe(true);
+      expect(p.collider?.isValid()).toBe(true);
+    }
+  });
+});

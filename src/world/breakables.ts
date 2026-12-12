@@ -65,6 +65,9 @@ interface KindDef {
 }
 
 const KINDS: Record<BreakKind, KindDef> = {
+  carton: { hp: 9, blast: 1.5, half: [0.33, 0.23, 0.24], cy: 0.23, surface: 'dirt', blocks: false, keep: false, wreck: false, sound: 'body_thud', pitch: 1.6 },
+  fieldCase: { hp: 36, blast: 1, half: [0.54, 0.29, 0.35], cy: 0.29, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang' },
+  meal: { hp: 4, blast: 2, half: [0.21, 0.08, 0.155], cy: 0.08, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang', pitch: 1.7 },
   monitor: { hp: 12, blast: 1, half: [0.28, 0.22, 0.09], cy: 0.24, surface: 'metal', blocks: false, keep: false, wreck: true, sound: 'electric_zap' },
   chair: { hp: 60, blast: 0.4, half: [0.3, 0.45, 0.3], cy: 0.45, surface: 'metal', blocks: false, keep: false, wreck: false, sound: 'metal_clang', pitch: 1.4 },
   plant: { hp: 10, blast: 1, half: [0.24, 0.6, 0.24], cy: 0.6, surface: 'dirt', blocks: false, keep: false, wreck: true, sound: 'frozen_shatter', pitch: 0.7 },
@@ -125,6 +128,33 @@ const BEIGE: Rgb = [0.78, 0.76, 0.7];
 const CANS: readonly Rgb[] = [[0.8, 0.1, 0.1], [0.1, 0.4, 0.8], [0.9, 0.7, 0.1], [0.2, 0.7, 0.3]];
 
 const MODELS: Record<BreakKind, Model> = {
+  carton(g) {
+    // Kraft board, parcel tape over the seam and a consignment label.
+    tint(g.use('plaster'), 0.82, 0.63, 0.39).box(0, 0.23, 0, 0.33, 0.23, 0.24);
+    tint(g, 0.61, 0.42, 0.24).box(0, 0.42, 0, 0.332, 0.042, 0.04);
+    for (const side of [-1, 1]) {
+      tint(g, 0.94, 0.91, 0.79).box(0.09, 0.25, side * 0.24, 0.16, 0.095, 0.002);
+      tint(g, 0.2).box(0.07, 0.27, side * 0.243, 0.11, 0.018, 0.002);
+      g.box(0.03, 0.22, side * 0.243, 0.07, 0.009, 0.002);
+    }
+  },
+  fieldCase(g) {
+    B(g, 'plaster', [0.36, 0.42, 0.34], -0.53, 0, -0.34, 0.53, 0.57, 0.34, 0.045);
+    tint(g, 0.16, 0.18, 0.17).box(0, 0.42, 0, 0.535, 0.022, 0.345);
+    for (const x of [-0.37, 0.37]) {
+      tint(g, 0.22, 0.26, 0.23).box(x, 0.29, 0, 0.047, 0.29, 0.35);
+      tint(g, 0.78, 0.73, 0.57).box(x, 0.4, 0, 0.036, 0.07, 0.356);
+    }
+    tint(g, 0.94, 0.61, 0.14).box(0, 0.24, 0, 0.19, 0.041, 0.345);
+    tint(g, 0.13).box(0, 0.56, 0, 0.16, 0.018, 0.042);
+  },
+  meal(g) {
+    tint(g.use('plaster'), 0.55, 0.59, 0.57).box(0, 0.012, 0, 0.21, 0.012, 0.155);
+    tint(g, 0.93, 0.88, 0.78).cyl(-0.056, 0.024, 0, -0.056, 0.071, 0, 0.084, 0.12, 10);
+    tint(g, 0.66, 0.32, 0.1).cyl(-0.056, 0.071, 0, -0.056, 0.075, 0, 0.1, 0.1, 10);
+    tint(g, 0.78, 0.18, 0.1).cyl(0.13, 0.024, -0.06, 0.13, 0.16, -0.06, 0.04, 0.053, 8);
+    tint(g, 0.14, 0.08, 0.05).cyl(0.13, 0.16, -0.06, 0.13, 0.162, -0.06, 0.046, 0.046, 8);
+  },
   monitor(g, w) {
     if (w) g.push(0, 0.02, -0.05, 0, -1.2, 0.15);
     B(g, 'plaster', PLASTIC, -0.28, 0.12, -0.03, 0.28, 0.46, 0.03);
@@ -663,6 +693,7 @@ export class Breakables {
         case 'microwave':
           mul = 13;
           break;
+        case 'carton':
         case 'plant':
         case 'divider':
           mul = 16;
@@ -840,6 +871,19 @@ export class Breakables {
   private shatter(p: Prop, c: THREE.Vector3): void {
     const fx = this.ctx.fx;
     switch (p.kind) {
+      case 'carton':
+        fx.chips(c, 0xc6985f, 16);
+        this.pieces('plaster', c, 6, 0.105, [0.8, 0.57, 0.35], 3);
+        break;
+      case 'fieldCase':
+        this.piece('steelDark', c, p.q, _h.set(0.49, 0.045, 0.32), 4, [0.58, 0.64, 0.52]);
+        this.pieces('steelDark', c, 6, 0.14, [0.5, 0.54, 0.44], 4);
+        break;
+      case 'meal':
+        fx.chips(c, 0xc48042, 12);
+        this.pieces('plaster', c, 4, 0.046, BEIGE, 3);
+        this.piece('steelDark', c, p.q, _h.set(0.21, 0.012, 0.155), 3, [0.8, 0.83, 0.82]);
+        break;
       case 'monitor':
         this.sparks(p, 16);
         this.pieces('glass', c, 4, 0.06, [1, 1, 1], 3);

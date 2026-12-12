@@ -3,7 +3,8 @@
  * that reaches over a gap is paint or steel with no collider, and it hangs below the lip, so nothing can be stood on to shorten a jump.
  */
 import { FACE } from '../../kit/geo';
-import { machine, pipe, signPanel } from '../../kit/props';
+import { drain, firePoint, papers } from './fittings';
+import { cable, machine, pipe, signPanel, vent } from '../../kit/props';
 import { signId } from '../../kit/signs';
 import { stencil } from '../../kit/stencil';
 import {
@@ -168,4 +169,93 @@ function gallery(s: Site): void {
 export function authorDeep(s: Site): void {
   coolantHall(s);
   gallery(s);
+  pumpingStation(s);
+  cableRuns(s);
+}
+
+/** A pair of heat exchangers behind the landing, with gauges visible from the doorway.
+ * The central stripe stays open down to the recovery stairs. */
+function pumpingStation(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const [i, x] of [-51.8, -41.5, -26.5, -17.5].entries()) {
+    const z = -76;
+    g.use('steel').tint(0.44, 0.64, 0.7).lathe([1.45, 0, 1.45, 0.6, 1.12, 0.86, 1.12, 7.2, 0.8, 7.6, 0.44, 7.78], x, 0, z, 16, true);
+    g.tint(1);
+    for (const y of [1.25, 2.38, 5.8, 6.84]) {
+      g.use('steelDark').cyl(x, y - 0.14, z, x, y + 0.14, z, 1.21, 1.21, 16);
+      g.use('emissiveCyan').cyl(x, y, z, x, y + 0.046, z, 1.222, 1.222, 16, false, false);
+    }
+    pipe(k, [x, 7.5, z, x, 10.4, z, x, 10.4, -74], 0.46, 'steel', 2, 10);
+    pipe(k, [x + 1.16, 0, z + 0.66, x + 1.16, 4.9, z + 0.66, x, 4.9, z], 0.11, 'paintYellow', 1.4);
+    g.use('panel').box(x, 4.08, z + 1.12, 0.69, 1.01, 0.06);
+    s.words((['1', '2', '3', '4'] as const)[i]!, x, 4.08, z + 1.2, 1.64, 1, COLD);
+    s.cover(x - 1.32, z - 1.32, x + 1.32, z + 1.32, 7.72, 0, 'metal');
+    s.fill(x, 4.5, z + 3.72, 40, 11, 0x89e6ff);
+  }
+  for (const x of [-46.8, -30.2]) {
+    s.spec.breakable('rack', x, 0, -77.36);
+    vent(k, x, 3.49, -77.84, 0, 2.4, 1.42);
+  }
+  firePoint(s, -37.47, 1.31, -77.9);
+  drain(s, -34, 0, -76.7, 0, 6);
+  papers(s, -37, 0.02, -75, 1.33);
+  // Hoist rails, utility drops and hanging remnants of the broken span.
+  for (const x of [-37.4, -30.6]) {
+    k.ibeam(x, 8.61, -78, x, 8.61, -46, 0.53, 0.34);
+    for (const z of [-74, -65, -56, -48]) {
+      k.ibeam(x, 8.81, z, x, 12, z, 0.24, 0.16);
+      g.use('emissiveDim').box(x, 8.3, z, 0.12, 0.05, 0.77);
+    }
+    cable(k, x, 8.44, -66, x, 8.44, -54, 1.65, 0.054);
+  }
+  for (const [lip, dir] of [[COOLANT.nearLip, -1], [COOLANT.farLip, 1]] as const) {
+    for (const side of [-1, 1]) {
+      const x = -34 + side * 1.6;
+      k.beam(x, -1.86, lip, x, -0.57, lip + dir * 1.81, 0.065, 0.082, 'rust');
+      cable(k, x, -0.55, lip + dir * 2.16, x + side, -3.22, lip, 1.68, 0.043);
+      g.use('emissiveOrange').box(x, -0.33, lip + dir * 0.19, 0.62, 0.062, 0.21);
+    }
+    for (let i = 0; i < 4; i++) g.use('grate').box(-34, -0.23, lip + dir * (0.18 + i * 0.29), 1.7, 0.042, 0.134);
+  }
+  for (const x of [-54, -44, -24, -16]) {
+    k.ibeam(x, -6, -67.78, x, 0, -67.78, 0.41, 0.47);
+    g.use('emissiveCyan').box(x, -2.6, -67.53, 0.05, 2.25, 0.035);
+  }
+  s.fill(-34, 6.9, -60, 62, 17, 'cyan');
+  s.fill(-33, 1.89, -69.9, 19, 8, 'orange');
+  s.lamp(-50, -3.33, -46.12, Math.PI, 'orange', 15, 10);
+  s.spec.breakable('gasline', -55.7, COOLANT.pit, -57, Math.PI / 2);
+}
+
+function cableRuns(s: Site): void {
+  const k = s.k, g = k.geo, { floor, south, north, trench, nearLip, farLip } = GALLERY;
+  // Cabinets at the stairs. The north wall remains completely flush.
+  for (let x = -23; x <= -15; x += 2) {
+    g.use('steelDark').box(x, floor + 1.42, south - 0.963, 0.76, 0.5, 0.018);
+    for (let j = 0; j < 7; j++) {
+      g.use('steel').box(x - 0.6 + j * 0.2, floor + 1.32, south - 0.997, 0.057, 0.14, 0.026);
+      g.use(j === 4 ? 'emissiveOrange' : 'emissiveCyan').box(x - 0.6 + j * 0.2, floor + 1.68, south - 0.993, 0.04, 0.022, 0.012);
+    }
+    vent(k, x, floor + 0.48, south - 0.99, Math.PI, 1.3, 0.6);
+  }
+  firePoint(s, -22, floor + 1.29, south - 0.99, Math.PI);
+  s.spec.breakable('fieldCase', 22.8, floor, -71.71, -0.12);
+  s.spec.breakable('carton', 21.67, floor, -71.55, 0.08);
+  for (let i = 0; i < 8; i++) {
+    const z = north + 0.53 + 0.67 * i;
+    cable(k, nearLip, floor - 0.61, z, farLip, floor - 0.61, z, 1.4 + 1.12 * Math.sin(i * 1.33), 0.085);
+  }
+  for (let x = -10; x <= 22; x += 4) {
+    g.use('steel').box(x, floor + 2.06, south - 0.099, 0.078, 0.76, 0.064);
+    g.use('paintYellow').box(x, floor + 1.64, south - 0.17, 0.081, 0.08, 0.018);
+    g.use('steelDark').box(x, floor + 2.94, south - 3.5, 0.08, 0.06, 3.49);
+    g.use('emissiveDim').box(x, floor + 2.86, south - 1.1, 0.049, 0.021, 0.54);
+    if (x < farLip) {
+      g.use('steelDark').box(x, trench + 3.41, north + 0.12, 0.13, 3.4, 0.12);
+      g.use('emissiveRed').box(x, trench + 4.64, north + 0.25, 0.069, 0.58, 0.023);
+    }
+  }
+  s.fill(-18.8, floor + 1.65, -73.5, 13, 6, 0xffb363);
+  s.fill(21.5, floor + 1.75, -73, 14, 7, 'orange');
+  s.fill(-8.3, trench + 2, -75.8, 16, 8, 'white');
 }

@@ -47,7 +47,7 @@ export interface ExplosiveSpec {
 /** Props that break: world/breakables.ts has what each one does. */
 export type BreakKind =
   | 'monitor' | 'chair' | 'plant' | 'divider' | 'pane' | 'copier' | 'rack' | 'cooler' | 'extinguisher' | 'vending' | 'microwave'
-  | 'generator' | 'gasline';
+  | 'generator' | 'gasline' | 'carton' | 'fieldCase' | 'meal';
 
 /** One breakable prop: its foot (a pane's middle), turn, and for dividers and panes the width and height. `flat` lays a pane down. */
 export interface BreakableSpec {

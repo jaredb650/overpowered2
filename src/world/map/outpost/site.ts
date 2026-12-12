@@ -110,7 +110,7 @@ export class Site {
 
   private panel(face: Face, axisX: boolean, side: number, c: number, t: number, a: number, b: number, lo: number, hi: number): void {
     const g = this.k.geo;
-    const u = (a + b) / 2, y = (lo + hi) / 2, hu = (b - a) / 2, hy = (hi - lo) / 2, n = c + side * (t + 0.026);
+    const u = (a + b) / 2, y = (lo + hi) / 2, hu = (b - a) / 2, hy = (hi - lo) / 2, n = c + side * (t + 0.05);
     const s = 0.82 + this.k.rng() * 0.26;
     switch (face) {
       case 'poured': g.use('concrete').tint(s * 0.96, s * 0.98, s); break;
@@ -119,8 +119,16 @@ export class Site {
       case 'plate': g.use('panel').tint(0.66 * s, 0.72 * s, 0.8 * s); break;
       case 'raw': return;
     }
-    if (axisX) g.bevel(u, y, n, hu, hy, 0.024, 0.012);
-    else g.bevel(n, y, u, 0.024, hy, hu, 0.012);
+    // The back sits in solid concrete. Only model the face and the four sloped returns
+    // into the joint (10 triangles per panel), leaving the budget for things in the room.
+    g.push(axisX ? u : n, y, axisX ? n : u, axisX ? (side > 0 ? 0 : Math.PI) : side * Math.PI / 2);
+    const w = hu - 0.012, h = hy - 0.012, back = -0.05;
+    g.quad(-w, -h, 0, w, -h, 0, w, h, 0, -w, h, 0);
+    g.quad(-hu, -hy, back, hu, -hy, back, w, -h, 0, -w, -h, 0);
+    g.quad(w, h, 0, hu, hy, back, -hu, hy, back, -w, h, 0);
+    g.quad(w, -h, 0, hu, -hy, back, hu, hy, back, w, h, 0);
+    g.quad(-hu, -hy, back, -w, -h, 0, -w, h, 0, -hu, hy, back);
+    g.pop();
     g.tint(1);
   }
 
@@ -317,36 +325,43 @@ export class Site {
     g.bevel((x0 + x1) / 2, y + h / 2, (z0 + z1) / 2, (x1 - x0) / 2, h / 2, (z1 - z0) / 2, 0.05);
     g.tint(1).use('steelDark');
     for (const cx of [x0 + 0.09, x1 - 0.09]) for (const cz of [z0 + 0.09, z1 - 0.09]) g.bevel(cx, y + h / 2, cz, 0.09, h / 2, 0.09, 0.02);
+    const w = (x1 - x0) / 2, d = (z1 - z0) / 2;
+    g.push(x0 + w, y + h, z0 + d);
+    g.box(0, -0.18, 0, w + 0.009, 0.029, d + 0.009, FACE.sides);
+    for (const side of [-1, 1]) {
+      g.use('steel').box(side * w * 0.61, -0.19, 0, 0.073, 0.116, d + 0.017, FACE.pz | FACE.nz);
+      g.use('rubber').box(0, -0.41, side * d, 0.26, 0.084, 0.024);
+      g.use('steel').box(0, -0.39, side * (d + 0.03), 0.18, 0.027, 0.022);
+      g.use('paintWhite').tint(0.7, 0.64, 0.49).box(side * w, -0.5, 0, 0.012, 0.15, 0.27, FACE.px | FACE.nx);
+      g.tint(1).use('steelDark').box(side * w, -0.45, 0, 0.016, 0.034, 0.19, FACE.px | FACE.nx);
+    }
+    g.pop();
     this.cover(x0, z0, x1, z1, h, y, 'metal');
   }
 
-  /** Staggered bags round a rectangle, all under one box. */
+  /** Two courses across the depth of a nest. Alternate half bags at the ends
+   * so the joints overlap without drifting beyond the collision box. */
   sandbags(x0: number, z0: number, x1: number, z1: number, h = 1.15, y = 0): void {
     const k = this.k, g = k.geo;
-    const bagL = 0.62, bagW = 0.32;
-    const courses = Math.round(h / 0.17);
-    const sides: [number, number, number, number, number][] = [
-      [x0, z0, x1, z0, 0], [x1, z0, x1, z1, Math.PI / 2], [x1, z1, x0, z1, 0], [x0, z1, x0, z0, Math.PI / 2],
-    ];
+    const alongX = x1 - x0 >= z1 - z0;
+    const length = alongX ? x1 - x0 : z1 - z0, depth = alongX ? z1 - z0 : x1 - x0;
+    const courses = Math.round(h / 0.18), rise = h / courses;
+    const bags = Math.max(1, Math.round(length / 0.71)), width = length / bags;
+    k.push((x0 + x1) / 2, y, (z0 + z1) / 2, alongX ? 0 : Math.PI / 2);
     for (let c = 0; c < courses; c++) {
-      const cy = y + (c + 0.5) * (h / courses);
-      for (const [ax, az, bx, bz, yaw] of sides) {
-        const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / bagL));
-        for (let i = 0; i < n; i++) {
-          const f = (i + (c & 1 ? 0.25 : 0.75)) / n;
-          const s = k.rand(0.72, 1);
-          const px = ax + (bx - ax) * f, pz = az + (bz - az) * f;
-          // Pulled in from the box edge, so the wobble cannot put a bag outside the collider.
-          const inX = px + Math.sign((x0 + x1) / 2 - px) * (yaw === 0 ? 0 : bagW / 2), inZ = pz + Math.sign((z0 + z1) / 2 - pz) * (yaw === 0 ? bagW / 2 : 0);
-          k.push(inX, cy, inZ, yaw + k.rand(-0.04, 0.04));
-          g.use('paintWhite').tint(0.46 * s, 0.42 * s, 0.32 * s);
-          g.box(0, 0, 0, bagL * 0.5, (h / courses) * 0.56, bagW / 2, FACE.noBottom);
+      for (const side of [-1, 1]) {
+        const offset = (c + (side > 0 ? 1 : 0)) % 2 * 0.5;
+        for (let i = 0; i < bags + offset; i++) {
+          const a = Math.max(0, i - offset) * width, b = Math.min(bags, i + 1 - offset) * width;
+          const shade = k.rand(0.72, 1);
+          k.push((a + b - length) / 2, (c + 0.5) * rise, side * (depth / 4 - 0.011), k.rand(-0.046, 0.046));
+          g.use('carpet').tint(0.86 * shade, 0.71 * shade, 0.48 * shade);
+          g.bevel(0, 0, 0, (b - a) / 2, rise * 0.54, depth / 4, 0.064);
           k.pop();
         }
       }
     }
-    g.use('paintWhite').tint(0.36, 0.33, 0.26);
-    g.slab((x0 + x1) / 2, y + h - 0.02, (z0 + z1) / 2, (x1 - x0) / 2 - 0.02, 0.02, (z1 - z0) / 2 - 0.02, 1, FACE.py);
+    k.pop();
     g.tint(1);
     this.cover(x0, z0, x1, z1, h, y);
   }

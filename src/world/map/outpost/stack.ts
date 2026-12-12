@@ -5,7 +5,8 @@
  */
 import { DOORS } from '../../../campaign/missions/outpost.places';
 import { FACE } from '../../kit/geo';
-import { machine, pipe, vent } from '../../kit/props';
+import { banner, coffee, drain, firePoint, notices, papers } from './fittings';
+import { cable, machine, pipe, vent } from '../../kit/props';
 import {
   carveAll, COMMS, LEVEL, rect, type Rect, ROOF, ROOF_PLANT, ROOF_STAIR, type Rgb, SKIN, SKY, STACK, STACK_ROOM, WAR, WAR_CEIL, WAR_ROOM,
 } from './plan';
@@ -179,12 +180,7 @@ function warRoom(s: Site): void {
     g.tint(1);
     s.cover(x - 2.2, -73.3, x + 2.2, -70.7, 0.96, r.y, 'metal');
   }
-  // The wall map, a plot of the site in lit lines: what the player sees through the glass from the bottom of the Stack.
-  g.use('paintRed').tint(0.26).box(2, r.y + 2.6, -78 + 0.02, 7, 0.76, 0.01, FACE.pz);
-  g.tint(1).use('emissiveRed');
-  for (const [ox, oy, w, h] of [[-3, 0.1, 2.4, 0.03], [2.5, 0.4, 3.4, 0.03], [0, -0.12, 5.6, 0.02], [-1, 0.4, 0.03, 0.34], [4.2, 0, 0.03, 0.5], [-4.6, -0.1, 0.03, 0.5]] as const) {
-    g.box(2 + ox, r.y + 2.6 + oy, -78 + 0.04, w, h, 0.004, FACE.pz);
-  }
+  commandPost(s);
   for (const x of [-6, 2, 10]) s.bar(x, WAR_CEIL, -72, 0, 4, 'red', 44, 14);
   s.fill(0, 12, -68, 25, 13, 'red');
   s.fill(1.6, 12.45, -66.38, 10, 5, 'white');
@@ -192,6 +188,11 @@ function warRoom(s: Site): void {
   const { x, w, foot, top } = ROOF_STAIR;
   s.stairs(x, foot, r.y, x, top, ROOF, w, 'concrete');
   s.fill(x, 12, -76.2, 20, 9, 'white');
+  for (const side of [-1, 1]) {
+    const u = x + side * (w / 2 - 0.078);
+    k.beam(u, r.y + 0.065, foot, u, ROOF + 0.065, top, 0.058, 0.046, 'paintYellow');
+    for (let i = 0; i < 4; i++) g.use('emissiveOrange').box(u, 10.64 + i, foot + 1 + i * 2, 0.061, 0.038, 0.115);
+  }
 }
 
 /** The end of the climb: open sky, the whole apron burning to the south, and the mast he calls his mortars from. */
@@ -309,6 +310,167 @@ export function authorStack(s: Site): void {
   floors(s);
   kickShaft(s);
   dress(s);
+  serviceCore(s);
   warRoom(s);
   roof(s);
+  transmitters(s);
+}
+
+/** Tie the open galleries together with vertical services, level markings
+ * and light at the landings. Keep the shaft and both stair loops clear. */
+function serviceCore(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const side of [-1, 1]) {
+    const x = side * 3.91;
+    for (const z of [-56, -46, -36]) {
+      k.ibeam(x, LEVEL.gallery, z, x, WAR_CEIL, z, 0.24, 0.27);
+      for (const y of [0, LEVEL.upper, LEVEL.command]) {
+        g.use('steel').box(x, y - 0.17, z, 0.21, 0.23, 0.21);
+        g.use('paintYellow').box(x, y + 1.24, z, 0.15, 0.106, 0.15);
+      }
+    }
+    for (const y of [0, LEVEL.upper, LEVEL.command]) {
+      for (let z = -55; z < -34; z += 4) {
+        g.use(y === 10 ? 'emissiveRed' : y === 5 ? 'emissiveOrange' : 'emissiveDim').box(x, y - 0.18, z, 0.08, 0.025, 1.28);
+      }
+    }
+    // Pipe banks and end-wall returns.
+    for (const dx of [0, 0.44, 0.88]) {
+      const u = side * (6.46 + dx);
+      pipe(k, [u, 0, -28.3, u, 13, -28.3, u, 13, -34], 0.15, dx ? 'steel' : 'paintRed', 2.4);
+    }
+    banner(s, side * 2.21, 13.21, -28.12, Math.PI, 2.4, 6.93);
+    g.use('steelDark').box(side * 9.79, 12.91, -46, 0.16, 0.13, 12);
+    for (const z of [-55, -48, -41]) cable(k, side * 9.75, 12.86, z, side * 9.75, 12.86, z + 7, 0.51, 0.046);
+    for (const y of [0, 5, 10]) {
+      const z = side < 0 ? -32 : -57.3;
+      g.use('paintWhite').tint(0.39, 0.022, 0.014).box(side * 9.91, y + 1.79, z, 0.018, 1.3, 1.08);
+      g.tint(1);
+      s.sideWords(y === 0 ? '1' : y === 5 ? '2' : '3', side * 9.86, y + 1.79, z, 1.93, -side, [1, 0.89, 0.78]);
+    }
+    for (let z = -54; z <= -38; z += 4) {
+      g.use('hazard').box(side * 3.97, -1.04, z, 0.02, 0.164, 1.8);
+      g.use('panel').box(side * 3.95, -3, z, 0.048, 1.5, 1.82);
+      vent(k, side * 3.89, -2.7, z, -side * Math.PI / 2, 2.68, 1.32);
+    }
+  }
+  for (const z of [-52, -40]) {
+    k.ibeam(-10, 13.03, z, 10, 13.03, z, 0.58, 0.4);
+    for (const x of [-2.8, 2.8]) {
+      g.use('steelDark').cyl(x, 12.74, z, x, 12.42, z, 0.12, 0.48, 12);
+      g.use('emissiveRed').cyl(x, 12.42, z, x, 12.36, z, 0.38, 0.38, 12);
+    }
+  }
+  for (const y of [0, 5, 10]) {
+    firePoint(s, -5.41, y + 1.37, -28.11, Math.PI);
+    s.fill(-4, y + 2.18, -30.61, 15, 9, y === 10 ? 'red' : 'white');
+  }
+  s.spec.breakable('rack', -8.92, 0, -62.52, Math.PI / 2);
+  s.spec.breakable('rack', -8.92, 5, -62.52, Math.PI / 2);
+  s.spec.breakable('fieldCase', 2.88, LEVEL.gallery, -46.3, 0.29);
+  s.spec.breakable('carton', 2.93, LEVEL.gallery, -47.4);
+  // Repeated height marks on the kick walls are paint, never footholds.
+  for (let i = 1; i <= 19; i++) {
+    g.use('paintYellow').box(6.13, i * 0.5, -63.92, i % 2 ? 0.16 : 0.41, 0.032, 0.003, FACE.pz);
+    if (i % 4 === 0) s.words('CHEVRON', 7.5, i * 0.5, -63.9, 1.05, 1, [0.35, 0.86, 0.93]);
+  }
+}
+
+/** The Commander's situation board mirrors the site: the walled keep, two
+ * wings, road, gate and landing pad, viewed from the south. */
+function commandPost(s: Site): void {
+  const k = s.k, g = k.geo;
+  k.push(1, 12.62, -77.88);
+  g.use('steel').box(0, 0, 0, 6.4, 0.78, 0.076);
+  g.use('paintWhite').tint(0.018, 0.036, 0.051).box(0, 0, 0.079, 6.29, 0.72, 0.01);
+  g.tint(1).use('screen');
+  for (let i = -12; i <= 12; i++) g.box(i * 0.48, 0, 0.091, 0.003, 0.66, 0.001, FACE.pz);
+  for (let i = -3; i <= 3; i++) g.box(0, i * 0.2, 0.092, 5.86, 0.003, 0.001, FACE.pz);
+  const outline = (x: number, y: number, w: number, h: number) => {
+    for (const side of [-1, 1]) {
+      g.box(x, y + h * side, 0.102, w, 0.014, 0.002, FACE.pz);
+      g.box(x + w * side, y, 0.102, 0.014, h, 0.002, FACE.pz);
+    }
+  };
+  g.use('screen');
+  outline(0, 0.2, 2.14, 0.41);
+  outline(0, 0.24, 0.5, 0.27);
+  for (const side of [-1, 1]) outline(side * 1.12, 0.23, 0.5, 0.24);
+  outline(-0.92, -0.52, 0.36, 0.085);
+  g.box(0, -0.34, 0.1, 3, 0.012, 0.003);
+  for (const x of [-2.14, -1.09, 0, 1.09, 2.14]) g.use('emissiveOrange').box(x, -0.21, 0.12, 0.061, 0.041, 0.004);
+  for (const side of [-1, 1]) {
+    s.monitor(side * 4.48, 0, 0.111, 1.23, 0.62);
+    for (let i = 0; i < 6; i++) g.use('steelDark').box(side * (6.93 + i * 0.19), 0, 0, 0.068, 0.82, 0.12);
+  }
+  k.pop();
+  for (const x of [-7, 7]) {
+    const dir = Math.sign(x);
+    s.spec.breakable('monitor', x + dir * 1.64, 10.98, -72.62, -dir * 0.64);
+    s.spec.breakable('chair', x, 10, -70.02, Math.PI + dir * 0.48);
+    papers(s, x + 0.83, 10.988, -71.37, 0.21);
+    coffee(s, x - 0.68, 10.98, -71.29);
+    s.fill(x, 12.08, -71.68, 12, 6, 'cyan');
+  }
+  for (const z of [-75.3, -74.35, -69.18]) s.spec.breakable('rack', 15.33, 10, z, -Math.PI / 2);
+  notices(s, 15.9, 11.82, -71.95, -Math.PI / 2);
+  papers(s, 12.7, 10.02, -72, 1.8, 9);
+  s.spec.breakable('chair', 10.3, 10, -76.25, 3.64);
+  s.spec.breakable('plant', 14.62, 10, -77.17);
+  s.fill(13.46, 12.15, -73, 24, 9, 0xb0d5e2);
+  firePoint(s, -10.9, 11.31, -73.95, Math.PI / 2);
+  banner(s, -10.9, 13.38, -69.13, Math.PI / 2, 2.06, 3.07);
+  s.fill(0, 12.51, -75.91, 12, 8, 0x85c4da);
+}
+
+/** Parapet comms arrays frame the skyline without entering the suit's movement area. */
+function transmitters(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (const side of [-1, 1]) {
+    const x = side * 23.74;
+    for (const z of [-71, -47, -33]) {
+      const h = z === -47 ? 9 : 5.5;
+      g.use('steelDark').cyl(x, ROOF, z, x, ROOF + h, z, 0.159, 0.08, 8);
+      for (const dir of [-1, 1]) {
+        g.box(x, ROOF + h - 1.75, z + dir * 0.41, 0.057, 0.063, 0.41);
+        g.use('panel').bevel(x, ROOF + h - 1.69, z + dir * 0.81, 0.14, 1.18, 0.28, 0.06);
+        g.use('steelDark');
+      }
+      g.use('emissiveRed').box(x, ROOF + h, z, 0.125, 0.13, 0.125);
+    }
+    for (const dz of [0, 0.16]) {
+      cable(k, x, ROOF + 4.3, -71 + dz, x, ROOF + 6.5, -47 + dz, 1.15 + dz * 3, 0.036);
+      cable(k, x, ROOF + 6.5, -47 + dz, x, ROOF + 4.3, -33 + dz, 0.88 + dz * 3, 0.036);
+    }
+    drain(s, side * 21.48, ROOF, -52.5, Math.PI / 2, 48);
+    firePoint(s, side * 23.38, ROOF + 0.58, -54, -side * Math.PI / 2);
+    s.spec.breakable('fieldCase', side * 6.8, ROOF, -78.86, 0.12);
+    s.spec.breakable('carton', side * 8, ROOF, -78.96, 0.26);
+    s.spec.breakable('fieldCase', side * 15, ROOF, -27.15, -0.16);
+  }
+  // Fan insets and isolators are flush to the existing plant cover.
+  for (const { cx, cz, hx, hz, h } of ROOF_PLANT) {
+    const y = ROOF + h;
+    for (const side of [-1, 1]) {
+      const x = cx + side * hx * 0.46, r = Math.min(hx * 0.39, hz * 0.74);
+      g.use('steelDark').cyl(x, y, cz, x, y + 0.04, cz, r, r, 16);
+      for (let i = 0; i < 6; i++) {
+        g.push(x, y + 0.047, cz, i * Math.PI / 3);
+        g.use('steel').box(r * 0.48, 0, 0, r * 0.4, 0.007, r * 0.12);
+        g.pop();
+      }
+      g.use('grate').cyl(x, y + 0.058, cz, x, y + 0.067, cz, r, r, 16);
+      g.use('steelDark').box(cx + side * hx, y - h * 0.44, cz, 0.047, 0.4, 0.33);
+      for (let i = 0; i < 3; i++) g.use(i ? 'emissiveDim' : 'emissiveOrange').box(cx + side * hx, y - h * 0.44 + 0.17, cz - 0.16 + i * 0.16, 0.063, 0.048, 0.042);
+    }
+    s.frameFloor(rect(cx - hx - 0.38, cz - hz - 0.38, cx + hx + 0.38, cz + hz + 0.38), ROOF, 0, 0.06, [0.55, 0.54, 0.42]);
+  }
+  for (const y of [6, 11, 16]) {
+    const side = y === 11 ? -1 : 1;
+    g.use('steel').box(side * 0.91, ROOF + y, -74, 0.92, 0.09, 0.09);
+    g.use('panel').cyl(side * 1.71, ROOF + y, -74, side * 1.71, ROOF + y, -73.38, 0.76, 0.94, 16);
+    g.use('paintWhite').tint(0.47, 0.49, 0.5).cyl(side * 1.71, ROOF + y, -73.38, side * 1.71, ROOF + y, -73.34, 0.84, 0.84, 16);
+    g.tint(1);
+  }
+  s.fill(0, ROOF + 8, -70, 90, 14, 'white');
 }

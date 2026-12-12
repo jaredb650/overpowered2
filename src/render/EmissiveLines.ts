@@ -30,11 +30,14 @@ export class EmissiveLines {
     });
     const staticMeshes: THREE.Mesh[] = [];
     for (const mesh of found) {
+      // A plain child would draw the untransformed prototype at the batch origin,
+      // even after its individual lights were destroyed. Leave instanced props to their own material.
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh) continue;
       let underStatic = false;
       for (let p = mesh.parent; p; p = p.parent) {
         if (p === worldStatic) { underStatic = true; break; }
       }
-      if (underStatic && worldStatic && !(mesh as THREE.InstancedMesh).isInstancedMesh) {
+      if (underStatic && worldStatic) {
         staticMeshes.push(mesh);
         continue;
       }
