@@ -36,20 +36,17 @@ const POSE = {
   elbowR: new THREE.Vector3(-0.7, -0.3, -0.6),
   /** Elbow poles for the cigar arm: resting on the knee, and coming up under the hand at the lips. */
   elbowL: new THREE.Vector3(0.5, -0.8, -0.3),
-  elbowLips: new THREE.Vector3(0.3, -1, 0.2),
-  /** From the left knee to the left hand at rest. */
-  restHand: new THREE.Vector3(0.0, 0.03, 0.13),
-  /**
-   * The cigar's direction at rest, and the hand's roll about it: out to his left and a little up, square to the menu
-   * camera's line, so its length shows instead of foreshortening to the ember.
-   */
-  restCigar: new THREE.Vector3(0.85, 0.35, -0.4),
-  restRoll: new THREE.Vector3(0, -1, 0),
-  /** At the lips: the cigar's direction in head space, out of the left corner of the mouth so the hand is off to the side and not over the mouth, and the roll that keeps the fist under it. */
-  lipCigar: new THREE.Vector3(0.8, -0.35, 0.5),
-  lipRoll: new THREE.Vector3(0, 0, 1),
-  /** Head yaw and pitch: down the cabin, out of the door, and on the exhale. */
+  elbowLips: new THREE.Vector3(0.65, -1, 0.55),
+  /** Wrist just past the knee, fingers hanging down and in. The roll hints point toward the thumb. */
+  restHand: new THREE.Vector3(-0.035, 0.055, 0.13),
+  restCigar: new THREE.Vector3(0.95, 0.14, -0.23),
+  restRoll: new THREE.Vector3(0, 1, 0.54),
+  /** At the lips, in head space. Keep the wrist below and to the side of the jaw. */
+  lipCigar: new THREE.Vector3(0.04, -0.44, 0.9),
+  lipRoll: new THREE.Vector3(0.56, 0.85, 0),
+  /** Head yaw and pitch at rest, on a drag, looking out of the door, and on the exhale. */
   gaze: { yaw: 0.22, pitch: 0.22 },
+  drag: { yaw: -0.1, pitch: 0.03 },
   door: { yaw: -1.05, pitch: -0.04 },
   breathe: { yaw: -0.45, pitch: -0.2 },
 } as const;
@@ -57,7 +54,7 @@ const POSE = {
 /** The cigar, butt at the origin, lit end along +Y. */
 export const CIGAR_LENGTH = 0.13;
 /** How far up the cigar from the mouth end the fingers hold it. */
-const GRIP = 0.04;
+const GRIP = 0.055;
 
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
@@ -109,16 +106,14 @@ export class Smoker {
     this.legR = new Limb(b[H.thighR]!, b[H.shinR]!, b[H.footR]!, new THREE.Vector3(0, 0, 1));
     this.mouth = new THREE.Vector3(...(mouthSocket ?? [0.012, 0.027, 0.104]));
 
-    // The cigar sits in the left fist, the way the baked hand grips: across the palm, out on the thumb's side.
-    const fore = this.bindPos(H.foreArmL);
-    const hand = this.bindPos(H.handL);
-    const fingers = _v.subVectors(hand, fore).normalize();
+    // Match handFrame in the baker. Seat the cigar between the index and middle fingers, ember angled toward the wrist.
+    const fingers = _v.copy(this.offsets[H.handL]!).normalize();
     const thumb = _v2.set(0, 0, 1).addScaledVector(fingers, -fingers.z).normalize();
-    const palm = new THREE.Vector3().crossVectors(fingers, thumb);
-    this.inHandPos.copy(fingers).multiplyScalar(0.085).addScaledVector(palm, 0.02).addScaledVector(thumb, -0.035);
-    basisQuat(this.inHandQ, thumb, palm.clone().negate());
-    // Held a little way up its length, not by the end, so at the lips the fist sits off to the side of the mouth.
-    this.inHandPos.addScaledVector(_v.set(0, 1, 0).applyQuaternion(this.inHandQ), -GRIP);
+    const back = new THREE.Vector3().crossVectors(thumb, fingers);
+    this.inHandPos.copy(fingers).multiplyScalar(0.158).addScaledVector(back, -0.016).addScaledVector(thumb, 0.0225);
+    const axis = back.addScaledVector(fingers, -0.48).normalize();
+    basisQuat(this.inHandQ, axis, thumb);
+    this.inHandPos.addScaledVector(axis, -GRIP);
 
     const leaf = new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: 0.75 });
     const band = new THREE.MeshStandardMaterial({ color: 0x6b1712, roughness: 0.5, metalness: 0.2 });
@@ -141,12 +136,6 @@ export class Smoker {
 
     body.root.position.copy(SEAT);
     body.root.rotation.set(0, Math.PI, 0);
-  }
-
-  private bindPos(i: number): THREE.Vector3 {
-    const out = new THREE.Vector3();
-    for (let k = i; k >= 0; k = this.body.rig.bones[k]!.parent) out.add(this.offsets[k]!);
-    return out;
   }
 
   /** Head direction as yaw and pitch, split between neck and head. */
@@ -183,13 +172,14 @@ export class Smoker {
     this.chestQ.copy(spineQ).multiply(b[H.chest]!.quaternion);
     this.chestPos.copy(this.offsets[H.chest]!).applyQuaternion(spineQ).add(spinePos);
 
-    // Head: down the cabin at rest, out of the door on a look, up and away on the exhale, down to the hand on a drag.
+    // Lift his chin a little on the draw so the extended fingers clear the visor and the wrist clears his vest.
     const drift = Math.sin(t * 0.37) * 0.05 + Math.sin(t * 0.91 + 1) * 0.025;
     let yaw = P.gaze.yaw + drift + (P.door.yaw - P.gaze.yaw) * p.look;
-    let pitch = P.gaze.pitch + sh * 0.12 + (P.door.pitch - P.gaze.pitch) * p.look + Math.sin(t * 0.53) * 0.02;
+    yaw += (P.drag.yaw - P.gaze.yaw) * p.hand;
+    const restPitch = P.gaze.pitch + sh * 0.12;
+    let pitch = restPitch + (P.drag.pitch - restPitch) * p.hand + (P.door.pitch - P.gaze.pitch) * p.look + Math.sin(t * 0.53) * 0.02;
     yaw += (P.breathe.yaw - yaw) * p.exhale * 0.85;
     pitch += (P.breathe.pitch - pitch) * p.exhale * 0.85;
-    pitch += p.hand * 0.06;
     this.look(yaw, pitch, sway.x * 0.4 - p.look * 0.08);
 
     // Legs first: the left hand rests on the left knee.

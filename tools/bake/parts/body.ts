@@ -16,7 +16,7 @@ export interface BodyOptions {
   mass?: number;
   skin: Mat;
   hands?: HandPose;
-  handsL?: HandPose;
+  handsL?: HandPose | 'cigar';
   /** Claw length for 'claw' hands. */
   nails?: number;
   nailMat?: Mat;
@@ -106,7 +106,7 @@ function fingerChain(fr: Frame, base: V3, lens: readonly number[], curl: readonl
   return { pts: pts.map(toW), dirs: dirs.map(d => norm(add(add(scale(fr.x, d[0]), scale(fr.y, d[1])), scale(fr.z, d[2])))) };
 }
 
-export function hand(m: Model, sk: Sk, side: Side, pose: HandPose, mat: Mat, nails = 0, nailMat?: Mat): void {
+export function hand(m: Model, sk: Sk, side: Side, pose: HandPose | 'cigar', mat: Mat, nails = 0, nailMat?: Mat): void {
   const bone = sk.armBones(side).hand;
   const fr = handFrame(sk, side);
   const toW = (p: V3): V3 => add(fr.o, add(add(scale(fr.x, p[0]), scale(fr.y, p[1])), scale(fr.z, p[2])));
@@ -120,12 +120,21 @@ export function hand(m: Model, sk: Sk, side: Side, pose: HandPose, mat: Mat, nai
     claw: [0.5, 0.75, 0.75],
     open: [0.28, 0.32, 0.25],
   };
+  // Leave a cigar-width gap between the gloved index and middle fingers. The other two curl loosely underneath.
+  const cigar = [
+    { curl: [0.12, 0.22, 0.16], splay: 0.145 },
+    { curl: [0.16, 0.27, 0.2], splay: -0.13 },
+    { curl: [0.44, 0.74, 0.48], splay: -0.2 },
+    { curl: [0.55, 0.84, 0.56], splay: -0.26 },
+  ];
   const lensBase = pose === 'claw' ? 1.28 : 1;
   const zs = [0.031, 0.011, -0.01, -0.03];
   const scaleF = [0.98, 1.06, 1, 0.82];
   for (let f = 0; f < 4; f++) {
     const l = lensBase * scaleF[f]!;
-    const { pts, dirs } = fingerChain(fr, [0.002, 0.098, zs[f]!], [0.04 * l, 0.028 * l, 0.022 * l], curls[pose], 0.01, (f - 1.5) * (pose === 'claw' ? 0.13 : 0.03));
+    const curl = pose === 'cigar' ? cigar[f]!.curl : curls[pose];
+    const splay = pose === 'cigar' ? cigar[f]!.splay : (f - 1.5) * (pose === 'claw' ? 0.13 : 0.03);
+    const { pts, dirs } = fingerChain(fr, [0.002, 0.098, zs[f]!], [0.04 * l, 0.028 * l, 0.022 * l], curl, 0.01, splay);
     const r = 0.0098 * (f === 3 ? 0.88 : 1);
     for (let i = 0; i < 3; i++) m.add(cone(pts[i]!, pts[i + 1]!, r * (1 - i * 0.09), r * (0.9 - i * 0.09)), mat, bone, { k: 0.005 });
     if (nails > 0 && nailMat) {
@@ -136,8 +145,10 @@ export function hand(m: Model, sk: Sk, side: Side, pose: HandPose, mat: Mat, nai
   }
   const tc = pose === 'open' ? 0.2 : pose === 'claw' ? 0.35 : 0.8;
   const t0 = toW([0.01, 0.03, 0.04]);
-  const t1 = add(t0, add(add(scale(fr.x, 0.012 * (1 + tc)), scale(fr.y, 0.03)), scale(fr.z, 0.026)));
-  const t2 = add(t1, add(add(scale(fr.x, 0.016 * tc + 0.004), scale(fr.y, 0.028)), scale(fr.z, 0.008 - 0.012 * tc)));
+  const t1 = pose === 'cigar' ? toW([0.034, 0.062, 0.052])
+    : add(t0, add(add(scale(fr.x, 0.012 * (1 + tc)), scale(fr.y, 0.03)), scale(fr.z, 0.026)));
+  const t2 = pose === 'cigar' ? toW([0.045, 0.092, 0.036])
+    : add(t1, add(add(scale(fr.x, 0.016 * tc + 0.004), scale(fr.y, 0.028)), scale(fr.z, 0.008 - 0.012 * tc)));
   m.add(cone(t0, t1, 0.0145, 0.0115), mat, bone, { k: 0.008 });
   m.add(cone(t1, t2, 0.0112, 0.0095), mat, bone, { k: 0.004 });
   if (nails > 0 && nailMat) m.add(cone(t2, add(t2, scale(norm(sub(t2, t1)), nails)), 0.0066, 0.0012), nailMat, bone, { k: 0.002 });

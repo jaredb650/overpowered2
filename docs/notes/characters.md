@@ -70,13 +70,13 @@ armoured bracers with the wrist computer on the left (lit red and dim, so it nev
 plate carrier with a rubber half mask hung on its right shoulder strap. On the head, `helmetAndVisor`: a high-cut grey shell with a red
 stripe over the crown, a red status light on a left rail box and a chin strap, and a smoked visor hinged at the temples, down over the eyes and the bridge of the
 nose. It stops above the upper lip, so the jaw, the stubble and the mouth stay free for the cigar. Under it is the bake's `humanHead` with
-a squarer jaw, a lip line and an earpiece. The visor is 14 mm thick: thinner, and the bake's 5 mm voxels break it into holes. Left hand
-baked in a grip, right hand open.
+a squarer jaw, a lip line and an earpiece. The visor is 14 mm thick: thinner, and the bake's 5 mm voxels break it into holes.
+The left glove holds the cigar between the index and middle fingers, with the other fingers loosely curled. The right hand stays open.
 Accent `#ff2a22`, the Bureau's red (the HUD keeps its orange). A `mouth` socket on the head is where the menu's cigar sits.
 
 It is marked `onRequest`, so `load()` with no list and `archetypes()` (which read `CAST`) leave it out: no run pays for it, and nothing
 spawns it as an enemy. Load it by name. `ARCHETYPES` still lists it, so the baker, `archetypeById` and `/?sandbox=models&archetype=contractor`
-see it. 13.8k triangles, 725 KB plus two atlases of 0.5 and 0.9 MB. It has a `STYLES` row but has never been walked by the animator.
+see it. 13.8k triangles, 764 KB plus two atlases of 0.5 and 0.9 MB. It has a `STYLES` row but has never been walked by the animator.
 The first-person arms match (`weapons/viewmodels`): `F.fabric` is near-black `#17181b` (the legs share it), the bracer's dorsal plate has a
 `F.bureauRed` stripe down its outer edge, and the wrist readout is red, amber below 30% health.
 

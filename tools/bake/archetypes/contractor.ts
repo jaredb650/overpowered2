@@ -54,7 +54,7 @@ export function contractor(m: Model, sk: Sk, def: ArchetypeDef): Record<string, 
   const P = headP(sk);
 
   const { body, sockets } = clothedBody(m, sk, {
-    suit: sleeve, mass: 1.06, folds: 1.1, glove: leather(0x25272b), bootMat: leather(0x18191c), hands: 'open', handsL: 'grip',
+    suit: sleeve, mass: 1.06, folds: 1.1, glove: leather(0x25272b), bootMat: leather(0x18191c), hands: 'open', handsL: 'cigar',
   });
   const under = m.snapshot();
 
@@ -115,7 +115,7 @@ export function contractor(m: Model, sk: Sk, def: ArchetypeDef): Record<string, 
   // and on the side away from the cigar hand.
   halfMaskOnChest(m, under, carbon);
 
-  // Bone-local, for the menu's cigar: between the lips, and in the left hand's grip.
+  // Bone-local, for the menu's cigar: between the lips.
   sockets.mouth = { bone: B.head, pos: [0.012, 0.027, 0.104], rot: [0, 0, 0, 1] };
   return sockets;
 }

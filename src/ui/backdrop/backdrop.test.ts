@@ -3,7 +3,9 @@
  * and freeing it leaves nothing behind. Runs in Node with a stand-in body built from the real rig, so the pose maths is
  * the real thing and only the skin is missing.
  */
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { parseModel } from '../../characters/model';
 import { describe, expect, it, vi } from 'vitest';
 import { humanoidRig, HumanoidBone as H } from '../../characters/rig';
 import type { Ctx } from '../../core/contracts';
@@ -161,6 +163,31 @@ describe('Smoker', () => {
     // And the lit end is the far end of a cigar's length from the butt.
     expect(tip.distanceTo(new THREE.Vector3().applyMatrix4(smoker.cigar.matrix))).toBeCloseTo(CIGAR_LENGTH, 3);
     smoker.dispose();
+  });
+
+  it('holds the cigar between two gloved fingers throughout the lift', () => {
+    const raw = readFileSync('public/assets/characters/contractor.bin');
+    const model = parseModel(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+    const mesh = new THREE.Mesh(model.lods[0]!, new THREE.MeshBasicMaterial());
+    const body = standIn();
+    const smoker = new Smoker(body as never, model.meta.sockets.mouth!.pos);
+    const wrist = new THREE.Vector3(...model.meta.skeleton[H.handL]!.pos);
+    for (const hand of [0, 0.5, 1]) {
+      smoker.update({ hand, draw: hand, ember: 1, look: 0, exhale: 0, shift: 0 }, 3, new THREE.Vector2());
+      // Bring the cigar into the baked mesh's bind pose. The grip is past the knuckles, with a finger
+      // one cigar radius away on either side of the shaft along its local Z axis.
+      const local = body.bones[H.handL]!.matrixWorld.clone().invert().multiply(smoker.cigar.matrix);
+      const grip = new THREE.Vector3(0, 0.055, 0).applyMatrix4(local);
+      expect(grip.length()).toBeGreaterThan(0.14);
+      grip.add(wrist);
+      for (const side of [-1, 1]) {
+        const dir = new THREE.Vector3(0, 0, side).transformDirection(local);
+        const hit = new THREE.Raycaster(grip, dir, 0, 0.012).intersectObject(mesh)[0];
+        expect(hit?.distance).toBeGreaterThan(0.006);
+      }
+    }
+    smoker.dispose();
+    mesh.material.dispose();
   });
 
   it('keeps him on the cabin floor and his right boot outside the door', () => {

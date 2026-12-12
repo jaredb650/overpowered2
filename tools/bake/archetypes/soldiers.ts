@@ -3,7 +3,7 @@ import type { ArchetypeDef } from '../../../src/characters/archetypes';
 import type { Socket } from '../../../src/characters/format';
 import type { Mat, Model } from '../model';
 import { blend, capsule, cone, cut, cyl, ellipsoid, frustum, rbox, sphere, spline, strap, torus, add, noise, type Shape, type V3 } from '../sdf';
-import { buildBody, type HandPose } from '../parts/body';
+import { buildBody, type BodyOptions, type HandPose } from '../parts/body';
 import {
   antenna, belt, boot, bracer, cuirass, drape, elbowPad, feet, groove, handsAndHead, headP, helmet, hood, hosePath, kneePad, lineH, lineV, padOn,
   panelLine, pauldron, plate, pouch, respirator, rivets, shinGuard, stencil, suit, surfaceHit, thighPlate, visorSlit,
@@ -27,7 +27,7 @@ interface BaseOptions {
   bootMat?: Mat;
   mass?: number;
   hands?: HandPose;
-  handsL?: HandPose;
+  handsL?: BodyOptions['handsL'];
   folds?: number;
 }
 
@@ -39,7 +39,9 @@ export function clothedBody(m: Model, sk: Sk, o: BaseOptions): Clothed {
   const glove = o.glove ?? leather(0x1a1818);
   for (const s of BOTH) {
     const { hand } = sk.armBones(s);
-    m.add(padOn(body, 0.003, sphere(sk.p(hand, s * 0.02, -0.0, 0), 0.17)), glove, -1);
+    // Follow the extended fingertips without moving the cuff further up the forearm.
+    const center = s > 0 && o.handsL === 'cigar' ? sk.on(B.foreArmL, hand, 1.16) : sk.p(hand, s * 0.02, 0, 0);
+    m.add(padOn(body, 0.003, sphere(center, 0.17)), glove, -1);
     boot(m, sk, s, o.bootMat ?? leather(0x16161a));
   }
   return { body, sockets: standardSockets(sk) };
