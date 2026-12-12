@@ -12,8 +12,6 @@ import { kRate } from './voices';
 
 const NYQUIST_CAP = 20000;
 const ROOM_SEED = 100;
-/** Default music level. The first game's soundtrack sat at twice the SMG's level. */
-const MUSIC_TRIM = 0.42;
 /** Duck changes smaller than this are not worth an automation event on every frame. */
 const DUCK_STEP = 0.002;
 /** Tail seconds after a room crossfade before its convolver is disconnected from the send bus. */
@@ -49,8 +47,7 @@ export class Mixer {
   private readonly roomReturn: GainNode;
 
   private room: RoomId | null = null;
-  private duckAmount = 0;
-  private duckHold = 0;
+  private readonly ducks: { amount: number; remaining: number }[] = [];
   private duckLevel = 0;
   private duckWritten = 0;
   private slowAmount = 0;
@@ -75,7 +72,7 @@ export class Mixer {
     this.reverbIn = gain();
     this.sfxLevel = gain();
     this.pauseGate = gain();
-    this.musicLevel = gain(MUSIC_TRIM);
+    this.musicLevel = gain();
     this.musicDuck = gain();
     this.musicSlowGain = gain();
     this.roomReturn = gain();
@@ -186,13 +183,23 @@ export class Mixer {
     this.master.gain.setTargetAtTime(clamp(master, 0, 2), now, 0.02);
     this.sfxLevel.gain.setTargetAtTime(clamp(sfx, 0, 2), now, 0.02);
     this.uiIn.gain.setTargetAtTime(clamp(sfx, 0, 2), now, 0.02);
-    this.musicLevel.gain.setTargetAtTime(clamp(music, 0, 2) * MUSIC_TRIM, now, 0.02);
+    this.musicLevel.gain.setTargetAtTime(clamp(music, 0, 2), now, 0.02);
   }
 
-  /** The strongest request wins for as long as any request holds. */
+  /** Each dip expires independently. A quieter sound must never prolong a deeper dip. */
   duck(amount: number, seconds: number): void {
-    this.duckAmount = Math.max(this.duckHold > 0 ? this.duckAmount : 0, clamp(amount));
-    this.duckHold = Math.max(this.duckHold, seconds);
+    amount = clamp(amount);
+    if (amount <= 0 || seconds <= 0) return;
+    for (const hold of this.ducks) {
+      if (hold.amount >= amount && hold.remaining >= seconds) return;
+      // Reuse a shorter, weaker hold, including when a continuous effect refreshes every frame.
+      if (hold.amount <= amount && hold.remaining <= seconds) {
+        hold.amount = amount;
+        hold.remaining = seconds;
+        return;
+      }
+    }
+    this.ducks.push({ amount, remaining: seconds });
   }
 
   /** Mutes game sound on pause while menus keep theirs. */
@@ -215,8 +222,13 @@ export class Mixer {
       }
     }
 
-    this.duckHold = Math.max(0, this.duckHold - realDt);
-    const duckTarget = this.duckHold > 0 ? this.duckAmount : 0;
+    let duckTarget = 0;
+    for (let i = this.ducks.length - 1; i >= 0; i--) {
+      const hold = this.ducks[i];
+      hold.remaining -= realDt;
+      if (hold.remaining <= 0) this.ducks.splice(i, 1);
+      else duckTarget = Math.max(duckTarget, hold.amount);
+    }
     // Dips in a couple of frames so it beats the transient, returns over about a second.
     this.duckLevel = damp(this.duckLevel, duckTarget, duckTarget > this.duckLevel ? 60 : 1.6, realDt);
     if (Math.abs(this.duckLevel - this.duckWritten) > DUCK_STEP) {

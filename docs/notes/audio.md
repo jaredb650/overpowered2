@@ -1217,7 +1217,7 @@ Nothing blocks the boot, and nothing has to wait for a sound.
 | Pool sizes, HRTF | `VOICES_3D`, `VOICES_2D`, `VOICES_UI`, `HRTF_VOICES`, `HRTF_RANGE` in `AudioEngine.ts` |
 | What must never drop | `critical` on a class in `mix.ts`, or in `over` on one sound |
 | How many landings are heard | `LANDING_RATE`, `LANDING_BURST`, `LANDING_RANGE` in `reactions.ts`, `flesh` in `mix.ts` |
-| Limiter, music level | `limiter` settings and `MUSIC_TRIM` in `mixer.ts` |
+| Limiter, music level | `limiter` settings and `Mixer.setVolumes` in `mixer.ts`. Music reaches unity at 100%. Each duck expires independently. |
 | Slow-mo filter, duck speed | `Mixer.update` |
 | Room size | `ROOMS` in `reverb.ts`. `t60` is low, mid, high. `MAX_IMPULSE` is the longest tail |
 | Distance | `attenuation`, `airCutoff`, `wetness` in `voices.ts`. Per sound: `near`, `far`, `send` |
@@ -1542,7 +1542,7 @@ which acts above the 120 Hz mono split), which took the correlation from 0.85 an
   renderer measures the MP3 against the WAV and encodes again with the scale that cancels it. Without that every track comes out
   0.45 LU quieter than its master.
 - **MP3 peaks overshoot a limited master by 2 to 3 dB.** A ceiling of -1.4 dBFS gave +1.7 and +1.8 dBFS true peak in the file, the
-  same as the placeholder. The game plays music at 0.42 x 0.7 in float, so nothing clips.
+  same as the placeholder. The music slider defaults to 0.7. The master limiter and clipper handle peaks after the mix.
 - **Bitrate follows length**, to stay under 3.4 MB: 144 kbps at 3:01, 136 at 3:10. Past about 3:20 it drops under 128.
 - **A line written for a minor chord plays wrong notes under a major one.** Both songs pick bass and acid notes as the chord's root
   plus an interval. Clerical Violence first did that with minor pentatonic steps under F and G as well, so its acid played Ab, Bb and
