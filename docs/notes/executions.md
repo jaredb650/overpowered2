@@ -2472,3 +2472,70 @@ into the next wind-up and use the second edge on the return swing.
 For a repeatable playtest, load `/?sandbox=executions&weapon=greatsword&exec=claymoreMillwheel&state=stand` and
 call `window.__exec.play()` once `window.__exec.ready` is true. Substitute any scene above and a supported state
 (`stand`, `kneel`, `floor` or `downed`). Run `node tools/arm-check.mjs claymoreMillwheel` for the hand and blade measurements.
+
+## The whip snap (`scenes/whipSnap.ts`, 2026-12-08)
+
+The owner's idea: only from behind a man crawling on his stomach, grab one leg, swing him out to the side so his body curls
+like a wet towel being whipped; at the crack his whole body gibs off his bones, flying flat the way of the snap; the held leg,
+with its meat, stays on a bare pelvis with a piece of spine; the other leg goes; the leftover is thrown to the other side.
+Bare right hand only. Damage source `execute_whipSnap`. Single player, tap F, no slow motion or hit-stop. No new sounds: catalog ids only.
+
+**Who.** `floor` bodies only (floored or crawling prone, never a `downed` ragdoll), with `PickFacts.behind` (the rear
+takedown's cone, 125 degrees and more off his heading) and `PickFacts.legs` (both legs whole, hip to foot), never with the
+katana out. Weight 2 against the floor pistol, floor knife (1 each) and stomp (1.6): 36 percent on a first pick from behind.
+All types, Brutes and Wardens included. A floored man faces the way
+he crawls (or the player while he shoots), so this plays on one crawling away or busy elsewhere.
+
+**Length 2.25 s** (`long`), field of view 80, framing 1.58 m back from his place at a 1.85 m man (times his height for a taller
+one), the eye 0.9 m low at the grab.
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.02 to 0.22 | right hand down to his right ankle | squared up straight, face down, heading away | down on one knee |
+| 0.22 | the hand shuts on his shin above the boot | | `exec_spear_grab`, `gear_rustle` |
+| 0.34 | dragged back and up | elbows leave the floor last | `exec_spear_pull`, `vox_scream` |
+| 0.59 to 0.705 | standing, hauled up and wound to the left | hangs off the floor, trailing to the right | the look goes level and left |
+| 0.85 | the hand crosses to the right | curled back behind it to the left (a C) | `spade_swing` |
+| 0.935 to 0.992 | out on the right | the curl runs out along him | `kick_swing` |
+| 1.055 | **the snap**: the hand jerked back, stopped dead | straight out to the right; he bursts | `bullet_crack` low, `exec_neck_snap`, `bone_snap`, `flesh_tear`, `torso_gib`; shake 0.48, kick, FOV punch |
+| 1.13 to 1.26 | the leftover swings back under the fist | | the view comes back left |
+| 1.43 to 1.56 | held up: leg, bare pelvis, spine | | looking down at it; `gib_rain`, drips |
+| 1.68 | drawn right | | `club_swing` |
+| 1.80 | **thrown to the left**, 7.2 m/s | a loose limb from here | |
+| 2.055 / 2.25 | gun back / free | | level by the end |
+
+### How it is made
+
+- **His body is the table's, not his animation's** (`scenes/whipSnapBody.ts`). From the grab on, every bone is laid each frame
+  from the held ankle outward: for each part a bearing and a climb in the player's frame, one smooth curve through
+  `BODY_KEYS`. Hands and the free foot are turned up where they would go through the floor (`clearFloor`).
+- **Before the grab he is squared up** into the first key (blended from his live animation), because a floored man's legs can
+  lie 40 degrees off his heading, which twisted the grabbing arm to 118 degrees.
+- **The hand leads**: the grip is keyed in the player's frame, the right hand is put round the shin there, and his ankle is
+  7.5 cm up the leg from it. One hand; the left is not in the scene.
+- **The leftover** (`src/gore/whipSnap.ts`, `gore.whip`; model `src/gore/whipSnapModel.ts`): the leg leaves him as a severed
+  piece of his own skin and gear with a torn top, **held, not physical**; on it a bare pelvis (iliac wings, sockets, pubis,
+  ischium, sacrum, the held side's thigh-bone ball and neck; the other socket empty and torn) and 7 vertebrae with the cord,
+  the spine a verlet chain. At the throw it becomes an ordinary loose limb with a ball on the pelvis; the spine swings 3 s more.
+  Under 12,000 triangles. Cut short with it in hand, it drops; cut short before the crack, there is none.
+- **The burst**: the ordinary gib thrown one way (`gibCone.ts`, `execute_whipSnap`: 9 to 19 m/s, almost no climb, and
+  `cloud: false`, so no standing red cloud hides the pieces), his head to pieces first (no mist), and strips of meat and bone
+  from hips to head (`gore.whip.burst`). The gib skips the held leg because it has already gone; the other leg and both arms
+  leave as whole limbs.
+- **Engine, all opt-in** (`scene.ts`): `ExecScene.behind` (stand at his feet, he keeps his heading), `room` (lines that must be
+  clear of walls, or it is not placed), `freeLevel` (the let-go look is level from the spot); `VictimPoint` `ankleL`/`ankleR`;
+  `PickFacts.behind`/`legs`.
+
+### Replaying the scene
+
+Tests: `scenes/whipSnap.test.ts` (9). Test page: `/?sandbox=executions&exec=whipSnap&state=floor&behind=1`;
+`tools/scripts/whip-snap-look.mjs` takes stills at its moments (`WS_AT`, `WS_SEAT` for a fixed outside camera). In play, the
+cheat panel's execution row can force it; with no room to swing, a forced press does nothing.
+
+### Limits
+
+- The held boot is large in the view and covers part of him at moments of the lift and swing.
+- The Warden rolls his hips during the lift to keep the hem below the camera. The individual robe panels can still fan out at the turn.
+- Seen from behind, he bursts nearly along the line of the pieces' flight, so they look bunched for the first few frames.
+- His feet and hands do not drag on the floor or react; nothing of him collides with the world while he is swung (the room
+  lines only keep it out of walls).

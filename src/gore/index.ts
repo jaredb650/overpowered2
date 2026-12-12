@@ -79,6 +79,7 @@ import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
 import { HeadCanyonField } from './headCanyon';
 import { ChestHoleGore } from './chestHole';
+import { WhipSnapGore } from './whipSnap';
 import type { CutPlane } from './sliced';
 import { isClaymoreSource, isBladeExecution, isKatanaSource } from '../audio/severSound';
 
@@ -706,6 +707,8 @@ export class Gore implements GoreSystem {
     this.headGoing(char) || this.fire.sooted(char) || WoundTuning.level === 0;
   /** See-through chest tunnel, rear spurts, and pouring front/back streams (chestHole.ts). */
   readonly chestHole: ChestHoleGore;
+  /** The whip snap's leftover: a leg torn off with a bare pelvis and spine on it, and the flesh leaving one way (whipSnap.ts). */
+  readonly whip: WhipSnapGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
   readonly surfaceBlood: SurfaceBloodField;
   /** The blood a flying piece trails (trail.ts): one budget for trunk pieces, limbs and loose pieces. */
@@ -785,6 +788,12 @@ export class Gore implements GoreSystem {
     });
     this.canyon = new HeadCanyonField(ctx, this.blood, this.chunks, this.spurts, this.surfaceBlood, () => this.stumpPatch());
     this.chestHole = new ChestHoleGore(ctx, this.breaks, this.blood, this.chunks, this.spurts, this.surfaceBlood);
+    this.whip = new WhipSnapGore(ctx, {
+      takeSnap: (char, bone) => this.takeSnap(char, bone),
+      throwSnap: (rig, archetype, piece, bone) => this.throwSnap(rig, archetype, piece, bone),
+      burstHeadOf: (char, dir) => this.burstHeadOf(char, dir),
+      snapPatch: () => this.stumpPatch(),
+    }, this.blood, this.chunks);
     const gore = this;
     this.far = new FarBatch(ctx);
     this.farLimbs = new FarBatch(ctx, FarTuning.limb.slots, FarTuning.limb, 'gore.farLimbs');
@@ -3221,7 +3230,59 @@ export class Gore implements GoreSystem {
   /** The `gore:limb` event's one object, filled again for each limb. */
   private readonly limbOff = { char: null as unknown as CharacterInstance, limb: null as unknown as SeveredLimb, mask: null as unknown as Uint8Array };
 
-  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false): LooseLimb {
+  /**
+   * The whip snap's leg (whipSnap.ts): it leaves him posed as he is, torn at the top as a limb shot off is, but nothing moves
+   * it yet: the scene has it in the hand until `throwSnap`.
+   */
+  private takeSnap(char: CharacterInstance, bone: number): SeveredLimb {
+    const info = rigInfo(char.rig);
+    const at = new THREE.Vector3().setFromMatrixPosition(char.bones[bone]!.matrixWorld);
+    const piece = this.takePiece(char, bone);
+    markSubtree(info, bone, _mask);
+    const damage: DamageInfo = { amount: 0, type: 'melee', point: at, dir: new THREE.Vector3(1, 0, 0), force: 40, source: 'execute_whipSnap', bone, region: char.rig.bones[bone]!.region };
+    if (!this.tearLimb(char, piece, bone, damage)) char.hideLimb(bone);
+    this.fire.split(char, piece, _mask);
+    this.noteBleed(char, 'sever');
+    const told = this.limbOff;
+    told.char = char;
+    told.limb = piece;
+    told.mask = _mask;
+    this.ctx.events?.emit?.('gore:limb', told);
+    return piece;
+  }
+
+  /** The held leg becomes a loose limb like any other, from where it was held. The man it came off may be long gone. */
+  private throwSnap(rig: CharacterInstance['rig'], archetype: string, piece: SeveredLimb, bone: number): readonly { bone: number; body: RagPart['body'] }[] {
+    const stand = { rig, archetype } as unknown as CharacterInstance;
+    const info = rigInfo(rig);
+    markSubtree(info, bone, _mask);
+    fillVelocity(info.count, null, _seeds);
+    const limb = this.addLimb(stand, piece, bone, _mask, _seeds, false, false, true);
+    this.enforceBudget();
+    return limb.rag.parts;
+  }
+
+  /** His head goes to pieces along `dir`: skull, brain and meat thrown that way, with no standing cloud (whipSnap.ts). */
+  private burstHeadOf(char: CharacterInstance, dir: THREE.Vector3): void {
+    const info = rigInfo(char.rig);
+    const neck = info.severBone.get('head');
+    if (neck === undefined || isMachine(char) || char.severed.has('head')) return;
+    this.dropHeadGoing(char);
+    char.root.updateMatrixWorld(true);
+    const at = this.headAt(char, neck);
+    const r = char.rig.bones[info.children[neck]![0] ?? neck]!.hit?.radius ?? 0.1;
+    char.root.getWorldQuaternion(_q);
+    this.chunks.burstHead(at, _q, r * 1.15, dir);
+    for (let i = 0; i < 4; i++) {
+      scatter(dir, 3, 7, 11, _v);
+      this.chunks.spawn(i < 2 ? 'brain' : 'meat', at.x, at.y, at.z, _v.x, _v.y, _v.z, rand(0.035, 0.06));
+    }
+    this.hideNeck(char, neck);
+    this.blood.spray(at, dir, 10, 10, 0.2, 0.09);
+    this.blood.splatterAlong(at, dir, 5, 8, 0.55);
+  }
+
+  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false, quiet = false): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
       chainRoot: bone,
@@ -3253,12 +3314,15 @@ export class Gore implements GoreSystem {
       limb.ribbon = this.trail.open(limb);
     }
     this.limbs.push(limb);
-    // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts).
-    const told = this.limbOff;
-    told.char = char;
-    told.limb = piece;
-    told.mask = mask;
-    this.ctx.events?.emit?.('gore:limb', told);
+    // Whatever was stuck to those bones goes with the limb (a planted charge, weapons/hold.ts). `quiet`: the leg of a whip
+    // snap was told of when it left him, and there may be no him by now.
+    if (!quiet) {
+      const told = this.limbOff;
+      told.char = char;
+      told.limb = piece;
+      told.mask = mask;
+      this.ctx.events?.emit?.('gore:limb', told);
+    }
     return limb;
   }
 
@@ -4471,6 +4535,7 @@ export class Gore implements GoreSystem {
     const deferRest = this.ctx.game?.state === 'boot';
     // The torn limb stumps (gore overhaul 2c): pure CPU geometries (no unique shaders), so defer to idle warm during boot.
     if (DevFlags.tornStumps && !deferRest) warmLimbStumps();
+    if (!deferRest) this.whip.warm();
     const library = this.ctx.characters;
     if (!library?.archetypes) return;
     let warmed = false;
@@ -4558,6 +4623,7 @@ export class Gore implements GoreSystem {
     const begin = () => {
       if (started) return;
       started = true;
+      enqueueIdle(() => this.whip.warm());
       if (warmStumps) {
         for (const joint of LIMB_JOINTS) {
           enqueueIdle(() => warmLimbStumpsForJoint(joint));
@@ -5010,7 +5076,7 @@ export class Gore implements GoreSystem {
       this.ashPuff(hips, 3);
       this.fire.sootAt(hips, rand(1.5, 2));
     } else {
-      fx.gibBurst(chest, blastDir, clamp(push / 40, 6, 20));
+      if (this.gibCone?.cloud !== false) fx.gibBurst(chest, blastDir, clamp(push / 40, 6, 20));
       // Three spurts away from the blast, each slightly off the others, as the first game fired them.
       for (let i = 0; i < 3; i++) {
         randomInCone(blastDir, 0.32, _v2);
@@ -6753,6 +6819,7 @@ export class Gore implements GoreSystem {
     this.breaks.update(dt);
     this.canyon.update(dt);
     this.faces.update(dt, this.headReplaced);
+    this.whip.update(dt);
     this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
@@ -7213,6 +7280,7 @@ export class Gore implements GoreSystem {
     this.breaks.clear();
     this.canyon.clear();
     this.faces.clear();
+    this.whip.clear();
     this.ropes.clear();
     this.trail.clear();
     this.spurts.clear();

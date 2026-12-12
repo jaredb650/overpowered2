@@ -112,7 +112,8 @@ describe('who can be executed (A4, spec section 2)', () => {
     const combos: Partial<PickFacts>[] = [
       { body: 'stand', state: 'mortal', weapon: 'smg' },
       { body: 'kneel', state: 'surrendered', weapon: 'smg' },
-      { body: 'floor', state: 'floor', weapon: 'smg' },
+      // From behind a crawling man with both legs on (the whip snap's own facts).
+      { body: 'floor', state: 'floor', weapon: 'smg', behind: true, legs: true },
       { body: 'downed', state: 'downed', weapon: 'smg' },
       { body: 'back', state: 'takedown', weapon: 'smg' },
       { body: 'stand', state: 'mortal', weapon: 'sword' },

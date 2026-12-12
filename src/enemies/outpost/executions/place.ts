@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../../core/contracts';
-import { ease, playerAxes, span, type Span, type StepKey } from './scene';
+import { ease, playerAxes, span, type Span, type StepKey, type V3 } from './scene';
 
 /** The physics queries placing needs. Rays write into one result (`raycastInto`), so a check every frame makes nothing. */
 export interface PlaceWorld {
@@ -241,6 +241,22 @@ const _feet = new THREE.Vector3();
 /** How a placement asks whether a spot's steps are clear (the default tests afresh; the core passes its memo). */
 export type StepTest = (world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[]) => boolean;
 const clearPath: StepTest = (world, spot, yaw, steps) => carryPath(world, spot, yaw, steps, null, null);
+
+/**
+ * The room a scene asks for (`ExecScene.room`) is there: every line, given in the player's frame at `spot` facing `yaw` (x
+ * right, y up, z ahead), is clear of the world.
+ */
+export function roomClear(world: PlaceWorld, spot: THREE.Vector3, yaw: number, room: readonly { from: V3; to: V3 }[]): boolean {
+  playerAxes(yaw, _sf, _sr);
+  for (const line of room) {
+    _pa.copy(spot).addScaledVector(_sr, line.from[0]).addScaledVector(_sf, line.from[2]);
+    _pa.y += line.from[1];
+    _pb.copy(spot).addScaledVector(_sr, line.to[0]).addScaledVector(_sf, line.to[2]);
+    _pb.y += line.to[1];
+    if (!clear(world, _pa, _pb)) return false;
+  }
+  return true;
+}
 
 /** Where step key `k` puts the player's feet (before its floor is found), from the spot and the yaw at the spot. */
 export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: number, out: THREE.Vector3): THREE.Vector3 {

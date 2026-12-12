@@ -4046,3 +4046,10 @@ a brain or helmet half falls through other bodies (floor only).
 Use the gore sandbox with `scenario=spurt`, `blooddrip`, `limbs`, `slice`, `explosion`, `ragdoll` and `stairs`. To check late growth, use `hold=1` and `__gore.sheet([60,240,720,1740],2)`. The trail tests compare positions, ages and counts at 20, 60 and 144 Hz. The spurt tests include twelve simultaneous jets crossing a thin wall.
 
 In a local Node CPU benchmark, rebuilding 40 eight-point blood ribbons took a median of 41 μs per draw after the change and 107 μs before it. Each run used one warmup batch and nine timed batches of 1,000 draws. A separate 120-frame test at 60 Hz with twelve jets over empty space measured peak jet queries falling from 32 to 20 per frame. These figures cover the mesh builder and ray counts only. They exclude GPU time and the rest of the game.
+
+## The whip snap's leftover (`whipSnap.ts`, `whipSnapModel.ts`, 2026-12-08)
+
+`gore.whip`, single player: a leg torn off as a held (not yet physical) severed piece with a bare pelvis and a hanging spine
+mounted on it (`SeveredPart.mountEnd`, so it goes back with the piece), thrown later as an ordinary loose limb; plus the flesh
+leaving a man one way, and the `execute_whipSnap` cone in `gibCone.ts` (`cloud: false` skips the gib's standing cloud). What it
+is for: `docs/notes/executions.md`, "The whip snap".

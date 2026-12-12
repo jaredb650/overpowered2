@@ -20,6 +20,8 @@ export interface GibCone {
   lift: number;
   /** A limb's spin, rad/s. */
   spin: Range;
+  /** False: no standing cloud of blood where the trunk was (`fx.gibBurst`), so the pieces are seen leaving. */
+  cloud?: boolean;
   /** Each class: m/s along the floor, and m/s upward, each a range a piece is drawn from. */
   speed: Readonly<Record<ConeClass, readonly [out: Range, up: Range]>>;
 }
@@ -40,6 +42,26 @@ export const GIB_CONES: Readonly<Record<string, GibCone>> = {
       slab: [[7, 12], [2.5, 5.5]],
       meat: [[6, 13], [1.5, 6]],
       gut: [[6, 10], [3, 5]],
+    },
+  },
+  // The whip snap: everything leaves him sideways with the crack, flat and fast. Almost no climb: it is thrown by the snap, not
+  // blown up.
+  execute_whipSnap: {
+    along: 0.94,
+    fan: 0.26,
+    rise: 0.03,
+    lift: 0.5,
+    spin: [8, 18],
+    cloud: false,
+    speed: {
+      trunk: [[10, 13], [0.4, 1.6]],
+      half: [[10, 13], [0.4, 1.6]],
+      limb: [[10.5, 14], [0.8, 2]],
+      ribs: [[11, 17], [0.2, 1.8]],
+      organ: [[10, 16], [0.4, 2]],
+      slab: [[11, 18], [0, 1.8]],
+      meat: [[10, 19], [-0.2, 1.8]],
+      gut: [[9, 14], [0.6, 2]],
     },
   },
 };

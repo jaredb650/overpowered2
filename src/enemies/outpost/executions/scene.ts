@@ -27,7 +27,7 @@ export type ExecId = typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
-  | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop'
+  | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop' | 'whipSnap'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
@@ -39,7 +39,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
-  'boneSpear', 'spearHand', 'faceDent', 'headChop',
+  'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownSlit', 'takedownBrute',
   ...CLAYMORE_IDS,
 ];
@@ -57,7 +57,9 @@ export type VictimPoint = 'crown' | 'head' | 'chin' | 'collar' | 'sternum' | 'be
   // The katana's: the chest bone itself; the back and front of the neck; the sides of the belly; midway between his hands.
   | 'core' | 'midChest' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun'
   // Back of the knees (`takedownBrute` hamstring slash).
-  | 'kneeL' | 'kneeR';
+  | 'kneeL' | 'kneeR'
+  // The ankles: the foot bones' own origins (the whip snap's grip).
+  | 'ankleL' | 'ankleR';
 
 /** `view`: metres in view space (x right, y up, -z ahead), fixed to the screen.
  *  `on`: a point on him plus an offset in his body axes (x his left, y up, z his front), found again every frame. */
@@ -219,6 +221,10 @@ export interface PickFacts {
   readonly energy?: boolean;
   /** He still holds his long gun (the disarm needs one to knock away). Optional as `energy`; the core always sets it. */
   readonly armed?: boolean;
+  /** He lies face down and the player is behind him, at his feet end. Optional as `energy`; the core always sets it. */
+  readonly behind?: boolean;
+  /** Both his legs are whole, hip to foot. Optional as `energy`; the core always sets it. */
+  readonly legs?: boolean;
 }
 
 /** A window of a scene where the blade cuts, for the measurements (`metrics()`: edgeLead, windup, cutTip, stop, planeErr). */
@@ -272,6 +278,22 @@ export interface ExecScene {
   long?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
   takedown?: boolean;
+  /**
+   * Played from behind a man lying face down: the player is put at his feet end (`framing.dist` back from where he lies, for
+   * a 1.85 m man; more for a taller one), and his body keeps its place and heading. Offer it with `allowed: f => f.behind`.
+   * Uses FRAMING_RANGE_BEHIND.
+   */
+  behind?: boolean;
+  /**
+   * Straight lines that must be clear of the world for the scene to be placed, in the player's frame at the stand spot (x
+   * right, y up from its floor, z ahead): the room a swing needs.
+   */
+  room?: readonly { from: V3; to: V3 }[];
+  /**
+   * The look let go (`CamKey.free`) goes level, straight ahead from the stand spot, instead of holding the direction it had:
+   * the camera keys then say where to look, whatever his size or where his body is.
+   */
+  freeLevel?: boolean;
   /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
   steps?: readonly StepKey[];
   /**
@@ -429,6 +451,8 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
   downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
   back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },
 };
+/** A `behind` scene stands back at his feet: his position is near his chest, and his legs lie more than a metre behind it. */
+export const FRAMING_RANGE_BEHIND: { dist: readonly [number, number]; drop: readonly [number, number] } = { dist: [1.2, 1.9], drop: [0, 0.95] };
 /** Most extra slice planes a kill may carry. */
 export const MAX_MORE = 3;
 /**
@@ -722,6 +746,8 @@ export const VICTIM_POINTS: Readonly<Record<VictimPoint, PointDef>> = {
   // Back of the knees (`takedownBrute` hamstring slash).
   kneeL: { bone: HB.shinL, off: [0, 0, -0.06 / H] },
   kneeR: { bone: HB.shinR, off: [0, 0, -0.06 / H] },
+  ankleL: { bone: HB.footL, off: [0, 0, 0] },
+  ankleR: { bone: HB.footR, off: [0, 0, 0] },
 };
 
 /**
@@ -853,6 +879,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   };
   planes(s.kill);
   if (s.ground && !s.bodies.every(b => b === 'floor' || b === 'downed')) out.push(`${s.id}: ground on a body that is not lying down`);
+  if (s.behind && !s.bodies.every(b => b === 'floor')) out.push(`${s.id}: behind on a body that is not lying face down`);
   if (!(s.drawAt < s.length)) out.push(`${s.id}: drawAt ${s.drawAt} not before length ${s.length}`);
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
   if (s.ragdollAt !== undefined) {
@@ -876,7 +903,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   for (const b of s.bodies) {
     const f = s.framing[b];
     if (!f) { out.push(`${s.id}: body ${b} has no framing`); continue; }
-    const r = (s.blade ? FRAMING_RANGE_BLADE : FRAMING_RANGE)[b];
+    const r = s.behind ? FRAMING_RANGE_BEHIND : (s.blade ? FRAMING_RANGE_BLADE : FRAMING_RANGE)[b];
     if (f.dist < r.dist[0] - 1e-6 || f.dist > r.dist[1] + 1e-6) out.push(`${s.id}: ${b} dist ${f.dist} outside ${r.dist.join('..')}`);
     if (f.drop < r.drop[0] - 1e-6 || f.drop > r.drop[1] + 1e-6) out.push(`${s.id}: ${b} drop ${f.drop} outside ${r.drop.join('..')}`);
   }

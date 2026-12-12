@@ -51,7 +51,7 @@ import {
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
-import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, roomBehind, stepPoint, type Placement } from './place';
+import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
@@ -62,7 +62,7 @@ import {
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
 } from './scene';
-import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
+import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, isTakedownRear, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
 
 const glideOf = (sc: Pick<ExecScene, 'takedown'>): number => (sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
@@ -872,8 +872,11 @@ export class Executions {
     const f = sc.framing[body];
     if (!f) return false;
     const { ctx } = this.w;
-    if (body === 'back' || sc.takedown) {
-      return findRearSpot(ctx.physics, s.e.position, s.e.yaw, ctx.player.position, f.dist, f.side ?? 0, out, sc.steps, this.stepMemo.test);
+    if (body === 'back' || sc.takedown || sc.behind) {
+      // Behind a man lying down, the distance is to his feet end: his legs are as long as he is tall.
+      const dist = sc.behind ? f.dist * ((s.e.char?.rig?.height ?? 1.85) / 1.85) : f.dist;
+      return findRearSpot(ctx.physics, s.e.position, s.e.yaw, ctx.player.position, dist, f.side ?? 0, out, sc.steps, this.stepMemo.test)
+        && (!sc.room || roomClear(ctx.physics, out.spot, out.yaw, sc.room));
     }
     if (sc.ground || state === 'downed') {
       // A man lying where he fell (`ground`: the stomp at his head, the stab at his chest) and every physics ragdoll: the
@@ -1349,6 +1352,7 @@ export class Executions {
 
   private pickFacts(s: Soldier, state: ExecState): PickFacts {
     const sev = s.e.char.severed;
+    const p = this.w.ctx.player.position;
     return {
       body: BODY_OF[state], state, headWhole: !sev.has('head'),
       // His left arm is at the player's right hand.
@@ -1356,6 +1360,9 @@ export class Executions {
       // An Elite is the shape of the man he is built on (outpost/elite): the scenes that care are about shape.
       lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: bodyTypeOf(s.e.id),
       energy: this.energyOn(), armed: s.weapon === 'primary',
+      // Face down on the floor, and the player in the cone behind him (the same cone a rear takedown is taken in).
+      behind: state === 'floor' && isTakedownRear(s.e.yaw, p.x - s.e.position.x, p.z - s.e.position.z),
+      legs: !(sev.has('abdomen') || sev.has('legL') || sev.has('legR') || sev.has('shinL') || sev.has('shinR') || sev.has('footL') || sev.has('footR')),
     };
   }
 
@@ -1404,7 +1411,7 @@ export class Executions {
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.
     if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;
-    const keepBodyInPlace = ragdoll || scene.ground !== undefined || scene.takedown === true;
+    const keepBodyInPlace = ragdoll || scene.ground !== undefined || scene.takedown === true || scene.behind === true;
     const run: Run = {
       scene, s, e, char: e.char, state, body, ragdoll, t: 0, prev: -1,
       from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
@@ -1562,7 +1569,12 @@ export class Executions {
     // The look let go (`free`), alive or dead: it keeps the direction it had while `free` was last 0. Coming back, the turn
     // is followed frame to frame from where the blend starts, so it never flips side when he crosses the bearing behind.
     const f = freeAt(sc, t, _span);
-    if (f <= 0) {
+    if (sc.freeLevel) {
+      // Let go to level, straight ahead from the spot: the camera keys say where to look from there.
+      run.freeYaw = run.spotYaw;
+      run.freePitch = 0;
+      run.freeDelta = NaN;
+    } else if (f <= 0) {
       run.freeYaw = run.aimYaw;
       run.freePitch = run.aimPitch;
       run.freeDelta = NaN;
@@ -2671,8 +2683,8 @@ function regionOf(p: VictimPoint): GoreRegion {
     case 'shoulderR': return 'armR';
     case 'forearmL': case 'wristL': return 'forearmL';
     case 'forearmR': case 'wristR': return 'forearmR';
-    case 'kneeL': return 'shinL';
-    case 'kneeR': return 'shinR';
+    case 'kneeL': case 'ankleL': return 'shinL';
+    case 'kneeR': case 'ankleR': return 'shinR';
     default: return 'chest';
   }
 }
