@@ -5,11 +5,8 @@ import { FxCore } from '../core';
 import { impact } from './impacts';
 import { SLUG_CAPS, SLUG_LOOKS, SLUG_PER_FRAME, slugImpact } from './slugImpact';
 
-/** Each core starts at its own time: the recipe's per-frame budget and crowd memory are module state keyed by the clock. */
-let clock = 10;
-
 function makeCore(): { core: FxCore; time: { elapsed: number }; decals: string[] } {
-  clock += 100;
+  const clock = 10;
   const time = { elapsed: clock, playerElapsed: clock, paused: false, realDt: 1 / 60, slowmo: 1, dt: 1 / 60 };
   const decals: string[] = [];
   const ctx = {
@@ -53,6 +50,7 @@ const WALL = new THREE.Vector3(0, 0, 1);
 describe('slug impact', () => {
   it('is a function the slug code can call, with a look for every stony, earthy and metal surface', () => {
     expect(typeof slugImpact).toBe('function');
+    expect(SLUG_LOOKS.dirt?.decal).toBe('bulletDirt');
     for (const k of ['concrete', 'dirt', 'metal', 'grate', 'armor', 'glass'] as SurfaceKind[]) expect(SLUG_LOOKS[k]).not.toBeNull();
   });
 

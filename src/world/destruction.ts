@@ -11,6 +11,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import {
   CG,
   type Ctx,
+  type RadialListener,
   type DestructionManagerLike,
   type DestructionTier,
   type StructuralClusterLike,
@@ -992,8 +993,20 @@ function buildRubbleMoundGeometry(radius: number, height: number, colorHex: numb
 export type SecondaryBlastHook = (center: THREE.Vector3, radius: number, amount: number, source: string) => void;
 
 export class DestructionManager implements DestructionManagerLike {
+  /** Identifiers survive collider recreation and changes in unrelated fracture grids. */
+  private readonly panes = new Map<string, { cluster: StructuralCluster; node: StructuralNode }>();
+  private readonly predictedPanes = new Set<string>();
+  glassLink: {
+    guest: boolean;
+    request(key: string, at: THREE.Vector3, amount?: number, source?: string): boolean;
+    guessed(key: string): void;
+    broke(key: string): void;
+  } | null = null;
+
   readonly root = new THREE.Group();
-  readonly splinters = new SplinterPool(MAX_SPLINTERS);
+  readonly splinters: SplinterPool;
+  private readonly scatter: RadialListener = (at, radius, strength, band) =>
+    this.splinters.scatter(at, radius, strength * 0.18, band);
   private nav: NavGraph | null = null;
   private readonly clusters: StructuralCluster[] = [];
   private readonly byTag = new Map<string, StructuralCluster>();
@@ -1028,6 +1041,9 @@ export class DestructionManager implements DestructionManagerLike {
     private readonly material: (m: Mat) => THREE.Material,
     private readonly onSecondaryBlast?: SecondaryBlastHook,
   ) {
+    this.splinters = new SplinterPool(MAX_SPLINTERS, ctx.physics);
+    ctx.physics.radialListeners?.add(this.scatter);
+    ctx.physics.bandListeners?.add(this.scatter);
     this.root.name = 'destruction';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
@@ -1161,6 +1177,11 @@ export class DestructionManager implements DestructionManagerLike {
       this.rubbleMounds.splice(i, 1);
     }
     for (const node of cluster.nodes) {
+      if (node.structuralMaterial === 'glass') {
+        const key = this.paneKey(node);
+        this.panes.delete(key);
+        this.predictedPanes.delete(key);
+      }
       const impl = node as StructuralNodeImpl;
       if (node.navBlocked) this.setNodeNavBlocked(node, false);
       if (node.dynamicBody) {
@@ -1337,6 +1358,7 @@ export class DestructionManager implements DestructionManagerLike {
 
     cluster.nodes.push(node);
     cluster.byId.set(node.id, node);
+    if (structuralMaterial === 'glass') this.panes.set(this.paneKey(node), { cluster, node });
     cluster.adjacency.set(node.id, new Set());
     if (staticCollider) {
       this.byCollider.set(staticCollider.handle, { cluster, node });
@@ -1379,8 +1401,10 @@ export class DestructionManager implements DestructionManagerLike {
       const materialClass = inferMaterialClass(ns.mat, ns.materialClass);
       const structuralMaterial = resolveStructuralMaterial(ns.tier, ns.mat, ns.structuralMaterial);
       const surface = surfaceForMat(ns.mat);
-      const useLazy = ns.lazyFracture === true;
-      const gridPlan = useLazy ? null : resolveFractureGrid(ns, parentHalf, false);
+      // A lazy glass sheet shatters as one. Impact-centred subdivision would give each
+      // peer a different set of pieces. Grids authored at map load keep their stable IDs.
+      const useLazy = ns.lazyFracture === true && structuralMaterial !== 'glass';
+      const gridPlan = ns.lazyFracture ? null : resolveFractureGrid(ns, parentHalf, false);
 
       if (gridPlan) {
         const cells = planPanelFracture(ns, parentHalf, gridPlan);
@@ -1652,6 +1676,127 @@ export class DestructionManager implements DestructionManagerLike {
     return this.clusters;
   }
 
+  /** True when `collider` belongs to an intact destructible glass node (skylights, glass storefronts, hatches). */
+  isGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    const entry = this.byCollider.get(collider.handle);
+    return !!entry && entry.node.state === 'intact' && entry.node.structuralMaterial === 'glass';
+  }
+
+  private paneKey(n: StructuralNode): string {
+    return n.clusterId.length + ':' + n.clusterId + n.id;
+  }
+
+  /** A swept player contact must take out the actual contacted pane, including lazy panels. */
+  shatterPane(collider: RAPIER.Collider, at: THREE.Vector3 | undefined, source: string): boolean {
+    const entry = this.byCollider.get(collider.handle);
+    if (!entry || entry.node.state !== 'intact' || entry.node.structuralMaterial !== 'glass') return false;
+    const broke = this.contactPane(entry.cluster, entry.node, at ?? entry.node.basePos, source);
+    this.flushDirtyBatches();
+    return broke;
+  }
+
+  private contactPane(cluster: StructuralCluster, node: StructuralNode, at: THREE.Vector3, source: string): boolean {
+    if (!this.glassLink?.guest) return this.applyNodeDamage(cluster, node, node.hp + 1, at, source);
+    if (!this.glassLink.request(this.paneKey(node), at)) return false;
+    this.predictPane(node);
+    return true;
+  }
+
+  private predictPane(node: StructuralNode): void {
+    const key = this.paneKey(node);
+    this.predictedPanes.add(key);
+    this.glassLink?.guessed(key);
+    this.hidePane(node, true);
+  }
+
+  /** Host verifies the contact on the oriented surface, even if its centre is many metres away. */
+  hostPane(key: string, at: THREE.Vector3, amount?: number, source?: string): boolean {
+    const entry = this.panes.get(key);
+    if (!entry) return false;
+    const { cluster, node } = entry;
+    if (node.state !== 'intact' || distanceToOrientedBox(at, node.basePos, node.half, node.baseQuat) > 0.8) return false;
+    if (amount !== undefined && source) return this.damageCollider(node.staticCollider, amount, source, at);
+    const broke = this.applyNodeDamage(cluster, node, node.hp + 1, at, 'glass_breach');
+    this.flushDirtyBatches();
+    return broke;
+  }
+
+  brokenPanes(): string[] {
+    const keys: string[] = [];
+    for (const [key, { node }] of this.panes) if (node.state !== 'intact') keys.push(key);
+    return keys;
+  }
+
+  /** Guest replicas remove the collision and surface only. Support and rewards stay on the host. */
+  private hidePane(node: StructuralNode, live: boolean): void {
+    this.removeStaticCollider(node);
+    this.onNodeLostNavSync(node);
+    node.state = 'gone';
+    if (node.batched) this.unregisterBatchedNode(node as StructuralNodeImpl);
+    else if (node.mesh) node.mesh.visible = false;
+    if (live) {
+      this.glassEffects(node);
+      if (this.glassLink && !this.glassLink.guest) this.glassLink.broke(this.paneKey(node));
+    }
+  }
+
+  adoptPanes(keys: readonly string[], snapshot: boolean): void {
+    for (const key of keys) {
+      this.predictedPanes.delete(key);
+      const node = this.panes.get(key)?.node;
+      if (node?.state === 'tilting') {
+        const index = this.tilting.findIndex(item => item.node === node);
+        if (index >= 0) this.tilting.splice(index, 1);
+        this.hidePane(node, !snapshot);
+      } else if (node?.state === 'intact') this.hidePane(node, !snapshot);
+    }
+    if (snapshot) {
+      // Restore only predictions the host declined. Other destroyed nodes can belong to a mission.
+      for (const key of this.predictedPanes) {
+        const entry = this.panes.get(key);
+        if (!entry) continue;
+        const { node } = entry;
+        node.state = 'intact';
+        node.staticCollider = this.ctx.physics.addStaticBox(node.basePos, node.half, node.baseQuat, surfaceForMat(node.mat));
+        this.byCollider.set(node.staticCollider.handle, entry);
+        this.setNodeNavBlocked(node, node.navBlock);
+        if (node.batched) this.registerBatchedNode(node as StructuralNodeImpl);
+        else if (node.mesh) node.mesh.visible = true;
+      }
+      this.predictedPanes.clear();
+    }
+    this.flushDirtyBatches();
+  }
+
+  private glassEffects(node: StructuralNode): void {
+    const mesh = node.batched ? null : node.mesh;
+    const position = mesh?.position ?? node.basePos;
+    this.ctx.fx?.glassBreak?.(position, mesh?.quaternion ?? node.baseQuat, node.half);
+    this.ctx.audio?.play?.('glass_break', { position, volume: 0.72, pitchJitter: 0.12 });
+    this.ctx.events?.emit?.('world:glassBreak', { position });
+  }
+
+  /** Shatters every intact destructible glass node within `radius` of `center`. */
+  shatterGlassInRadius(center: THREE.Vector3, radius: number, source: string): number {
+    if (radius <= 0) return 0;
+    let broken = 0;
+    for (let ci = 0; ci < this.clusters.length; ci++) {
+      const cluster = this.clusters[ci]!;
+      const reach = radius + cluster.radius;
+      if (center.distanceToSquared(cluster.center) > reach * reach) continue;
+      for (let ni = 0; ni < cluster.nodes.length; ni++) {
+        const node = cluster.nodes[ni]!;
+        if (node.state !== 'intact' || node.structuralMaterial !== 'glass') continue;
+        if (distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat) <= radius) {
+          if (this.contactPane(cluster, node, center, source)) broken++;
+        }
+      }
+    }
+    if (broken > 0) this.flushDirtyBatches();
+    return broken;
+  }
+
   /** Direct weapon/projectile/melee hit against a collider. Returns true if it hit a structural node. */
   damageCollider(
     collider: RAPIER.Collider | null,
@@ -1670,6 +1815,15 @@ export class DestructionManager implements DestructionManagerLike {
     const mult = nodeDamageMultiplier(node, source);
     if (mult <= 0) {
       this.emitBlockedHit(node.structuralMaterial, source, pt, true);
+      return true;
+    }
+
+    if (node.structuralMaterial === 'glass' && this.glassLink?.guest) {
+      // The host adds up partial hits. A hit that breaks a fresh pane opens it immediately.
+      if (this.glassLink.request(this.paneKey(node), pt, amount, source) && amount * mult >= node.hp) {
+        this.predictPane(node);
+        this.flushDirtyBatches();
+      }
       return true;
     }
 
@@ -1782,12 +1936,13 @@ export class DestructionManager implements DestructionManagerLike {
     amount: number,
     source: string,
     excludeClusterId?: string,
+    panesOnly = false,
   ): void {
-    if (radius <= 0 || amount <= 0) return;
+    if (radius <= 0 || amount <= 0 || (panesOnly && !this.panes.size)) return;
 
     // Pre-pass: lazily fracture any large untouched panel hit by a damaging blast so explosives
     // blow irregular jagged holes right where the shell landed instead of popping whole walls off!
-    for (let ci = 0; ci < this.clusters.length; ci++) {
+    for (let ci = 0; !panesOnly && ci < this.clusters.length; ci++) {
       const cluster = this.clusters[ci]!;
       if (excludeClusterId && cluster.id === excludeClusterId) continue;
       const reach = radius + cluster.radius;
@@ -1823,6 +1978,7 @@ export class DestructionManager implements DestructionManagerLike {
       if (center.distanceToSquared(cluster.center) > reach * reach) continue;
       for (let ni = 0; ni < cluster.nodes.length; ni++) {
         const node = cluster.nodes[ni]!;
+        if (panesOnly && node.structuralMaterial !== 'glass') continue;
         if (node.state === 'tilting') {
           const d = distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat);
           if (d <= radius && nodeDamageMultiplier(node, source) > 0) {
@@ -1848,6 +2004,11 @@ export class DestructionManager implements DestructionManagerLike {
 
         const falloff = 1 - (d / radius) * (1 - BLAST_EDGE);
         const dealt = source === 'nuke' ? node.hp + 1 : amount * falloff * mult;
+        if (node.structuralMaterial === 'glass' && this.glassLink?.guest) {
+          // The existing blast event carries all panes in its radius in a single message.
+          if (dealt >= node.hp) this.predictPane(node);
+          continue;
+        }
         hits.push({ cluster, node, damage: dealt });
       }
     }
@@ -1950,6 +2111,12 @@ export class DestructionManager implements DestructionManagerLike {
     source: string,
     deferSupportCheck = false,
   ): boolean {
+    if (node.structuralMaterial === 'glass' && damage >= node.hp) {
+      // Leave batched glass in the batch until removal. No new mesh is needed for a
+      // surface that immediately turns into shards.
+      this.breakNode(cluster, node, origin, source === 'nuke', deferSupportCheck);
+      return true;
+    }
     this.promoteNodeFromBatch(cluster, node);
 
     // Transform impact point and push direction into node local space
@@ -2079,19 +2246,20 @@ export class DestructionManager implements DestructionManagerLike {
     deferSupportCheck = false,
   ): void {
     if (node.state !== 'intact') return;
-    this.promoteNodeFromBatch(cluster, node);
-    this.removeStaticCollider(node);
-    this.onNodeLostNavSync(node);
-
-    if (node.mesh) {
-      applyBreakFractureDeform(node.mesh.geometry, node.half, node.materialClass);
-    }
-
     const { fx, audio } = this.ctx;
     const chipCol = chipColorFor(node.mat, node.spec.color);
-    fx?.chips?.(node.basePos, chipCol, isNuke ? 22 : 16);
-    fx?.dust?.(node.basePos, UP, isNuke ? 3.0 : 2.2);
-    fx?.smoke?.(node.basePos, 0x8a8478, isNuke ? 4.2 : 2.8, isNuke ? 3.2 : 2.2);
+    if (node.structuralMaterial === 'glass') {
+      node.hp = 0;
+      this.hidePane(node, true);
+    } else {
+      this.promoteNodeFromBatch(cluster, node);
+      this.removeStaticCollider(node);
+      this.onNodeLostNavSync(node);
+      if (node.mesh) applyBreakFractureDeform(node.mesh.geometry, node.half, node.materialClass);
+      fx?.chips?.(node.basePos, chipCol, isNuke ? 22 : 16);
+      fx?.dust?.(node.basePos, UP, isNuke ? 3.0 : 2.2);
+      fx?.smoke?.(node.basePos, 0x8a8478, isNuke ? 4.2 : 2.8, isNuke ? 3.2 : 2.2);
+    }
 
     if (blastOrigin) {
       _v4.subVectors(node.basePos, blastOrigin);
@@ -2104,8 +2272,6 @@ export class DestructionManager implements DestructionManagerLike {
     if (node.structuralMaterial === 'glass') {
       const count = isNuke ? 5 : 6;
       this.splinters.spawnBurst(node.basePos, _v4, 'metal', count, 0xb8d4e6, 9.0);
-      audio?.play?.('glass_break', { position: node.basePos, volume: 0.72, pitchJitter: 0.12 });
-      this.ctx.events?.emit?.('world:glassBreak', { position: node.basePos });
     } else if (node.structuralMaterial === 'drywall') {
       const count = isNuke ? 5 : 7;
       this.splinters.spawnBurst(node.basePos, _v4, 'concrete', count, chipCol, 8.2);
@@ -2155,7 +2321,7 @@ export class DestructionManager implements DestructionManagerLike {
       });
     }
 
-    this.spawnDynamicBody(cluster, node, blastOrigin, isNuke, false);
+    if (node.structuralMaterial !== 'glass') this.spawnDynamicBody(cluster, node, blastOrigin, isNuke, false);
 
     if (node.spec.value && node.spec.value > 0) {
       this.ctx.events?.emit?.('world:liquidated', {
@@ -2312,6 +2478,7 @@ export class DestructionManager implements DestructionManagerLike {
       const last = this.tilting.pop()!;
       if (idx < this.tilting.length) this.tilting[idx] = last;
     }
+    if (node.structuralMaterial === 'glass') return this.hidePane(node, true);
     this.removeStaticCollider(node);
     this.spawnDynamicBody(cluster, node, blastOrigin ?? node.tiltBlastOrigin, isNuke || node.tiltIsNuke, true);
   }
@@ -2881,11 +3048,14 @@ export class DestructionManager implements DestructionManagerLike {
         node.mesh.quaternion.multiplyQuaternions(_q2, node.baseQuat);
 
         _v.copy(node.tiltHingeOffset).negate().applyQuaternion(_q2).add(node.tiltHingeOffset).add(node.basePos);
-        const jitter = (1 - t * 0.65) * 0.035;
+        // Increasing strain shakes the hinge, easing out into the free fall. Sample on the
+        // world clock so slow motion reveals a continuous vibration instead of frame noise.
+        const tremor = Math.sin(t * Math.PI) * 0.018;
+        const phase = node.tiltElapsed * 46 + node.basePos.x * 3 + node.basePos.z;
         node.mesh.position.set(
-          _v.x + (Math.random() - 0.5) * jitter,
+          _v.x + Math.sin(phase) * tremor,
           _v.y - ease * 0.24,
-          _v.z + (Math.random() - 0.5) * jitter,
+          _v.z + Math.cos(phase * 1.37) * tremor,
         );
 
         if (!node.tiltBendApplied && !node.tiltIsNuke && t >= 0.4) {
@@ -2926,6 +3096,11 @@ export class DestructionManager implements DestructionManagerLike {
       if (node.tiltElapsed >= node.tiltDuration) {
         const last = this.tilting.pop()!;
         if (i < this.tilting.length) this.tilting[i] = last;
+        // The pane follows its supporting wall until release, then breaks at the visible pose.
+        if (node.structuralMaterial === 'glass') {
+          this.hidePane(node, true);
+          continue;
+        }
         this.removeStaticCollider(node);
         if (node.mesh) {
           applyBreakFractureDeform(node.mesh.geometry, node.half, node.materialClass);
@@ -3103,6 +3278,8 @@ export class DestructionManager implements DestructionManagerLike {
     }
     this.byCollider.clear();
     this.byTag.clear();
+    this.panes.clear();
+    this.predictedPanes.clear();
     this.clusters.length = 0;
 
     for (const g of this.geometries) g.dispose();
@@ -3113,6 +3290,8 @@ export class DestructionManager implements DestructionManagerLike {
 
   dispose(): void {
     this.clear();
+    this.ctx.physics.radialListeners?.delete(this.scatter);
+    this.ctx.physics.bandListeners?.delete(this.scatter);
     this.splinters.dispose();
   }
 }

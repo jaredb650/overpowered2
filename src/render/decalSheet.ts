@@ -51,6 +51,7 @@ export const CELL = {
   armour: 38,
   /** What a burnt body leaves under it: melted fat and charred residue, dark and greasy, shining where it pooled. */
   grease: 44,
+  bulletDirt: 46,
   /** A tile of fine detail the decal shader repeats at real size: dried cracks, blotches, mist specks. */
   detail: 47,
   burst: 48,
@@ -123,6 +124,7 @@ export const KIND_CELLS: Record<DecalKind, readonly [number, number]> = {
   bullet: [CELL.bulletConcrete, 2],
   bulletMetal: [CELL.bulletMetal, 2],
   bulletGlass: [CELL.bulletGlass, 2],
+  bulletDirt: [CELL.bulletDirt, 1],
   exit: [CELL.exit, 2],
   scorch: [CELL.scorch, 3],
   soot: [CELL.soot, 2],

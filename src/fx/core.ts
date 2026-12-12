@@ -19,6 +19,7 @@ import { SmokeLayer } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
 import { VaporLayer } from './layers/vapor';
 import { FlurryStainBudget } from './flurryStains';
+import { ImpactHistory } from './impactHistory';
 import { StainQueue } from './stains';
 
 /**
@@ -47,6 +48,24 @@ interface Tinkle {
 
 /** Everything a recipe needs: the layers plus clock and floor helpers. */
 export class FxCore {
+  /** Simultaneous secondary blasts share a detail budget. The first always has its full silhouette. */
+  private blastLoad = 0;
+  private glassShards = 0;
+  takeGlassShards(count: number): number {
+    const n = Math.min(count, 240 - this.glassShards);
+    this.glassShards += n;
+    return n;
+  }
+
+  blastDetail(radius: number): number {
+    const detail = Math.max(0.32, 1 / (1 + this.blastLoad));
+    this.blastLoad += Math.min(0.68, radius * radius * 0.0035);
+    return detail;
+  }
+
+  readonly impacts = new ImpactHistory(24);
+  readonly slugImpacts = new ImpactHistory(8);
+  readonly augerImpacts = new ImpactHistory(8);
   readonly uniforms: FxUniforms;
   readonly chips: ChipLayer;
   readonly blood: BloodLayer;
@@ -281,6 +300,7 @@ export class FxCore {
   }
 
   syncFrame(): void {
+    this.blastLoad = this.glassShards = 0;
     const now = this.now;
     const u = this.uniforms;
     u.uTime.value = now;
@@ -429,6 +449,10 @@ export class FxCore {
   }
 
   clear(): void {
+    this.blastLoad = this.glassShards = 0;
+    this.impacts.clear();
+    this.slugImpacts.clear();
+    this.augerImpacts.clear();
     this.activeImpactTag = 0;
     this.chips.clear();
     this.blood.ring.clear();

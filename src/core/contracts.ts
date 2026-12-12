@@ -272,10 +272,10 @@ export interface DynamicLights {
 
 /** `exit` is where a round came out of a wall: a pale spall crater, the one light mark among dark ones. */
 /**
- * `bullet` is a round into stone (the default); `bulletMetal` a dent in plate, `bulletGlass` a star in glass. `soot` is what a
+ * `bullet` is a round into stone (the default); `bulletMetal` a dent in plate, `bulletGlass` a star in glass, `bulletDirt` a divot in soil. `soot` is what a
  * fire leaves under what burned: a scorch with no blast in it.
  */
-export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'scorch' | 'soot' | 'grease' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
+export type DecalKind = 'bullet' | 'bulletMetal' | 'bulletGlass' | 'bulletDirt' | 'scorch' | 'soot' | 'grease' | 'blood' | 'bloodPool' | 'bloodSmear' | 'slash' | 'crack' | 'exit';
 
 /** How big a blast's lasting mark is (`render/craters.ts`): a hand grenade's scorch up to a nuke's crater. */
 export type CraterTier = 'grenade' | 'rocket' | 'shell' | 'bomb' | 'huge';
@@ -1136,6 +1136,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** Shards across the disappearing pane, in its own frame. */
+  glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void;
   /**
    * A really hard kick landing on a man (fx/recipes/kickBurst.ts): a pop, a puff of cold dust blown on along `dir`, a ring of air
    * square to it and a few bits of grit at `position`, sized by the throw `speed` (m/s). False when its caps drew nothing.
@@ -1913,6 +1915,10 @@ export interface DestructionManagerLike {
   nukeSweep(epicenter: THREE.Vector3, maxRadius?: number): void;
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   damageCollider(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
+  /** True when `collider` belongs to an intact destructible glass node. */
+  isGlass?(collider: RAPIER.Collider | null): boolean;
+  /** Shatters intact destructible glass nodes within `radius` of `center`. */
+  shatterGlassInRadius?(center: THREE.Vector3, radius: number, source: string): number;
   addThermalHeat?(center: THREE.Vector3, radius: number, energy: number, source?: string): void;
   extinguishRadius?(center: THREE.Vector3, radius: number): void;
   tryVehicleRam?(
@@ -1932,6 +1938,10 @@ export interface DestructionManagerLike {
  * damage on their own; they raise 'world:explosion' and the combat system resolves it.
  */
 export interface WorldObjects {
+  /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
+  scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
+  /** A fast player physically met a light prop. True only after its solid collider is gone. */
+  bumpProp?(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean;
   /** Moving timber makes its own splinters and dust instead of fixed marks and sparks. */
   isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
   readonly water?: { readonly washing: boolean; readonly wetness: number };
@@ -1939,6 +1949,10 @@ export interface WorldObjects {
   readonly killY?: number | null;
   /** True when `collider` belongs to an explosive barrel or tank. */
   isExplosive(collider: RAPIER.Collider | null): boolean;
+  /** True when `collider` belongs to an intact breakable glass pane or destructible glass node (not static decorative glass). */
+  isBreakableGlass?(collider: RAPIER.Collider | null): boolean;
+  /** Instantly shatters a breakable glass collider (and optionally adjacent glass panes within `adjacentRadius`). */
+  shatterGlass?(collider: RAPIER.Collider | null, hitPoint?: THREE.Vector3, source?: string, adjacentRadius?: number): boolean;
   /** Damages the explosive owning `collider`. Returns true if the collider was an explosive. */
   damageExplosive(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
   /** Damages every explosive in range, with distance falloff. Rockets and grenades call this so barrels chain. */

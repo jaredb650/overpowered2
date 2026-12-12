@@ -9,6 +9,7 @@
  * (zero per-frame idle cost, zero per-hit geometry or material allocations).
  */
 import * as THREE from 'three';
+import { CG, type PhysicsSystem, type RadialBand, type RayHit } from '../core/contracts';
 import { clamp } from '../core/math';
 import type { Mat } from './kit/geo';
 import type { StructuralNodeKind, StructuralNodeSpec } from './destruction';
@@ -1086,6 +1087,9 @@ export function applyBreakFractureDeform(
 export type SplinterKind = 'wood' | 'metal' | 'concrete';
 
 interface SplinterSlot {
+  readonly lastProbe: THREE.Vector3;
+  resting: boolean;
+  wave: number;
   active: boolean;
   kind: SplinterKind;
   px: number;
@@ -1222,7 +1226,13 @@ export class SplinterPool {
   private readonly metalMesh: THREE.InstancedMesh;
   private readonly concreteMesh: THREE.InstancedMesh;
 
-  constructor(private readonly cap = MAX_SPLINTERS) {
+  private probeCursor = 0;
+  private readonly dir = new THREE.Vector3();
+  private readonly hit: RayHit = {
+    point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null,
+  };
+
+  constructor(private readonly cap = MAX_SPLINTERS, private readonly physics?: PhysicsSystem) {
     this.root.name = 'destruction-splinters';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
@@ -1272,6 +1282,7 @@ export class SplinterPool {
 
     for (let i = 0; i < this.cap; i++) {
       this.slots.push({
+        lastProbe: new THREE.Vector3(), resting: false, wave: -1,
         active: false,
         kind: 'wood',
         px: 0,
@@ -1345,6 +1356,9 @@ export class SplinterPool {
       slot.py = pos.y + (Math.random() - 0.5) * 0.45;
       slot.pz = pos.z + (Math.random() - 0.5) * 0.45;
 
+      slot.lastProbe.set(slot.px, slot.py, slot.pz);
+      slot.resting = false;
+      slot.wave = -1;
       const sp = speed * (0.55 + Math.random() * 0.85);
       slot.vx = (bx + (Math.random() - 0.5) * 1.45) * sp;
       slot.vy = Math.max(1.2, (by + 0.35 + Math.random() * 0.9) * sp);
@@ -1387,6 +1401,69 @@ export class SplinterPool {
     this.colorsDirty = true;
   }
 
+  /** Reuse the same fragments for the next blast or footfall. Never prolong their lifetime. */
+  scatter(at: THREE.Vector3, radius: number, speed: number, band?: RadialBand): void {
+    if (radius <= 0 || speed <= 0) return;
+    for (const i of this.activeList) {
+      const s = this.slots[i]!;
+      const dx = s.px - at.x, dy = s.py - at.y, dz = s.pz - at.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= radius * radius) continue;
+      const d = Math.sqrt(d2);
+      if (band && (s.wave === band.id || d < band.inner || d >= band.outer)) continue;
+      const kick = Math.min(15 * (band?.top ?? 1), speed * (1 - d / radius));
+      if (kick < 0.35) continue;
+      if (band) s.wave = band.id;
+      const out = kick / Math.max(0.05, d);
+      s.vx += dx * out;
+      s.vz += dz * out;
+      s.vy += kick * 0.62;
+      s.az += kick;
+      s.resting = false;
+    }
+  }
+
+  /** Sweep the segment since this slot's last turn. Limit queries even during a whole building collapse. */
+  private contacts(): void {
+    const physics = this.physics;
+    if (!physics?.raycastInto) return;
+    const active = this.activeList;
+    let budget = 12;
+    for (let n = 0; n < active.length && budget > 0; n++) {
+      if (this.probeCursor >= active.length) this.probeCursor = 0;
+      const s = this.slots[active[this.probeCursor++]!]!;
+      if (s.resting) continue;
+      const dir = this.dir.set(s.px, s.py, s.pz).sub(s.lastProbe);
+      const len = dir.length();
+      if (len < 0.001) continue;
+      budget--;
+      const hit = this.hit;
+      if (physics.raycastInto(s.lastProbe, dir.multiplyScalar(1 / len), len, CG.World, hit) && hit.distance > 0) {
+        const normal = hit.normal;
+        const vn = s.vx * normal.x + s.vy * normal.y + s.vz * normal.z;
+        s.px = hit.point.x + normal.x * 0.045;
+        s.py = hit.point.y + normal.y * 0.045;
+        s.pz = hit.point.z + normal.z * 0.045;
+        if (vn < 0) {
+          // Lose sliding speed on contact. Metal skips farther than broken masonry.
+          const bounce = s.kind === 'metal' ? 0.38 : s.kind === 'wood' ? 0.26 : 0.19;
+          const impulse = vn * (0.58 + bounce);
+          s.vx = s.vx * 0.58 - impulse * normal.x;
+          s.vy = s.vy * 0.58 - impulse * normal.y;
+          s.vz = s.vz * 0.58 - impulse * normal.z;
+          s.ax *= 0.45;
+          s.ay *= 0.45;
+          s.az *= 0.45;
+          if (normal.y > 0.7 && s.vx * s.vx + s.vy * s.vy + s.vz * s.vz < 0.49) {
+            s.resting = true;
+            s.vx = s.vy = s.vz = 0;
+          }
+        }
+      }
+      s.lastProbe.set(s.px, s.py, s.pz);
+    }
+  }
+
   update(dt: number): void {
     if (this._activeCount === 0 && !this.dirty) return;
     if (dt <= 0) {
@@ -1398,6 +1475,7 @@ export class SplinterPool {
     }
 
     const gravity = -19;
+    let moving = false, fading = false;
     const active = this.activeList;
     for (let a = active.length - 1; a >= 0; a--) {
       const s = this.slots[active[a]!]!;
@@ -1410,37 +1488,24 @@ export class SplinterPool {
         continue;
       }
 
+      if (s.resting) {
+        if (s.age > s.maxAge - 0.35) fading = true;
+        continue;
+      }
+      moving = true;
+      s.py += (s.vy + gravity * dt * 0.5) * dt;
       s.vy += gravity * dt;
       s.px += s.vx * dt;
-      s.py += s.vy * dt;
       s.pz += s.vz * dt;
-
-      if (s.py < 0.05) {
-        s.py = 0.05;
-        if (s.vy < -0.8) {
-          s.vy = -s.vy * 0.28;
-          s.vx *= 0.6;
-          s.vz *= 0.6;
-          s.ax *= 0.45;
-          s.ay *= 0.45;
-          s.az *= 0.45;
-        } else {
-          s.vy = 0;
-          s.vx *= 0.82;
-          s.vz *= 0.82;
-          s.ax *= 0.7;
-          s.ay *= 0.7;
-          s.az *= 0.7;
-        }
-      }
 
       s.rx += s.ax * dt;
       s.ry += s.ay * dt;
       s.rz += s.az * dt;
     }
 
+    if (moving) this.contacts();
     this._activeCount = active.length;
-    this.syncInstances();
+    if (moving || fading || this.dirty || this.colorsDirty) this.syncInstances();
     this.dirty = false;
   }
 
@@ -1502,6 +1567,7 @@ export class SplinterPool {
       this.slots[i]!.active = false;
     }
     this.activeList.length = 0;
+    this.probeCursor = 0;
     this._activeCount = 0;
     this.cursor = 0;
     this.dirty = false;

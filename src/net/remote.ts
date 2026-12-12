@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import type { HumanoidAnimator } from '../characters/animation';
-import { MOVE } from '../player/tuning';
+import { scatterLanding, scatterStep } from '../player/debrisResponse';
+import { FEEDBACK, MOVE } from '../player/tuning';
 import { FRIEND_TORCH, Watcher, type Doing, type Gesture, type Shooter } from '../weapons/watch';
 import type { LobbyPlayer } from './lobby';
 import { DOING, PoseBuffer, type Pose } from './pose';
@@ -88,6 +89,8 @@ export class RemotePlayer implements Shooter {
   private prop = '';
   /** Seconds to the next puff of a friend's Jump Jet. */
   private jetIn = 0;
+  private stepDistance = 0;
+  private fallingSpeed = 0;
   /** Set by the team rules (team.ts): this friend is down, and is drawn on the floor whatever their pose says. */
   downed = false;
   /** Set by the call-ins (world/callins.ts): this friend is in a Frame, which is drawn in their place. The body still moves, unseen. */
@@ -193,12 +196,15 @@ export class RemotePlayer implements Shooter {
     const p = this.buffer.sample(now);
     if (!p || this.buffer.stale(now)) {
       this.char.root.visible = false;
+      this.stepDistance = this.fallingSpeed = 0;
       // What they had already fired still flies, pours and goes off; what followed their body (a light, a laser, a hum) stops.
       this.watcher.away();
       this.watcher.update(dt);
       return;
     }
     const c = this.char;
+    const dx = p.position[0] - c.root.position.x, dz = p.position[2] - c.root.position.z;
+    const travel = c.root.visible ? dx * dx + dz * dz : 0;
     c.root.visible = !this.hidden && !this.inVehicle;
     c.root.userData.weapon = p.weapon;
     this.arm(p.weapon);
@@ -209,6 +215,27 @@ export class RemotePlayer implements Shooter {
     const cos = Math.cos(c.root.rotation.y), sin = Math.sin(c.root.rotation.y);
     const anim = c.anim as HumanoidAnimator;
     const down = this.downed || p.move === 'downed';
+    // Distance between interpolated poses keeps a stopped or stale teammate from repeatedly
+    // disturbing the same pile. A teleport, vehicle or downed teammate makes no footsteps.
+    if (!c.root.visible || down || travel > 25) {
+      this.stepDistance = this.fallingSpeed = 0;
+    } else if (p.move === 'airborne') {
+      this.fallingSpeed = Math.max(0, -p.velocity[1], this.fallingSpeed);
+    } else if (p.move === 'sprint' || p.move === 'walk' || p.move === 'slide' || p.move === 'crouch') {
+      const slide = p.move === 'slide';
+      if (this.fallingSpeed > FEEDBACK.landDust) {
+        scatterLanding(this.ctx, c.root.position, this.fallingSpeed);
+        this.stepDistance = 0;
+      } else if (travel > 0 && speed > 4 && p.move !== 'crouch') {
+        this.stepDistance += Math.sqrt(travel);
+        const stride = slide ? FEEDBACK.slideDustEvery : MOVE.strideBase + MOVE.strideFromSpeed * speed;
+        if (this.stepDistance >= stride) {
+          scatterStep(this.ctx, c.root.position, speed, slide);
+          this.stepDistance %= stride;
+        }
+      }
+      this.fallingSpeed = 0;
+    } else this.fallingSpeed = 0;
     anim.setPosture(down ? 'downed' : p.move === 'revive' ? 'revive' : p.move === 'slide' || p.move === 'crouch' || p.move === 'mantle' ? 'crouch'
       : p.move === 'wallrun' ? 'leanLeft' : p.move === 'wallrunR' ? 'leanRight' : 'stand');
     // A slide is a crouch carried at speed; a jump, a mantle and a wall run are the airborne gait.

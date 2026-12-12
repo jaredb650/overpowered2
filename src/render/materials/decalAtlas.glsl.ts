@@ -582,24 +582,29 @@ void bulletConcrete(vec2 p, uint seed, inout Surf s) {
   vec3 w = worley(p * 0.5 + 0.5, ivec2(7), seed);
   float wob = angularNoise(ang, 7, seed) * 0.22 + angularNoise(ang, 15, seed + 1u) * 0.1;
   // Each chip came off whole, so the rim is in facets.
-  float reach = 0.34 * (1.0 + wob) + (w.z - 0.5) * 0.12;
+  float reach = 0.39 * (1.0 + wob) + (w.z - 0.5) * 0.19;
   float crater = 1.0 - smoothstep(reach - 0.035, reach, r);
-  float hole = 1.0 - smoothstep(0.075, 0.105, r * (1.0 + wob * 0.6));
+  float hole = 1.0 - smoothstep(0.105, 0.135, r * (1.0 + wob * 0.6));
   float bowl = smoothstep(0.0, reach, r);
   float grit = fbm(p * 0.5 + 0.5, ivec2(40), 4, seed + 2u);
   float past = step(reach, r);
   float flakes = smoothstep(0.62, 0.72, fbm(p * 0.5 + 0.5, ivec2(26), 3, seed + 3u)) * (1.0 - smoothstep(reach, reach + 0.3, r)) * past;
   float dust = (1.0 - smoothstep(reach * 0.8, 0.9, r)) * (0.35 + 0.65 * fbm(p * 0.5 + 0.5, ivec2(9), 4, seed + 4u));
-  float spokes = pow(max(angularNoise(ang, 22, seed + 5u) * 0.5 + 0.5, 0.0), 9.0) * (1.0 - smoothstep(reach, reach + 0.35, r)) * past;
-  s.height = 0.5 - hole * 0.45 - crater * (0.2 - 0.12 * bowl) * (0.8 + 0.4 * grit) + past * exp(-pow((r - reach) / 0.03, 2.0)) * 0.03
-    - spokes * 0.06 - flakes * 0.05;
-  vec3 broken = vec3(0.46, 0.45, 0.43) * (0.6 + 0.6 * grit) * mix(0.55, 1.0, bowl);
-  vec3 col = mix(vec3(0.5, 0.49, 0.47), broken, max(crater, flakes));
-  col = mix(col, vec3(0.03), spokes * (1.0 - crater));
-  s.albedo = mix(col, vec3(0.006), max(hole, (1.0 - smoothstep(0.08, 0.2, r)) * 0.6));
+  // Jagged radial splits narrow towards their tips. The bright broken lip faces the dark bore.
+  float warp = (grit - 0.5) * 0.04 + (w.z - 0.5) * 0.08;
+  float split = abs(angularNoise(ang + warp, 6, seed + 5u));
+  float spokes = (1.0 - smoothstep(0.008, 0.072, split)) * (1.0 - smoothstep(reach, 0.88, r)) * past;
+  float lip = 1.0 - smoothstep(0.0, 0.058, abs(r - reach));
+  float aggregate = clamp(0.38 + grit * 0.68 + (w.z - 0.5) * 0.44, 0.2, 1.0);
+  s.height = 0.5 - hole * 0.27 - crater * (0.21 - 0.14 * bowl) + lip * 0.045
+    + (aggregate - 0.6) * crater * 0.09 - spokes * 0.055 + flakes * 0.04;
+  vec3 broken = vec3(0.84, 0.83, 0.79) * aggregate * mix(0.24, 1.0, bowl);
+  vec3 col = mix(vec3(0.54, 0.52, 0.5), broken, max(crater, flakes)) + 0.22 * lip;
+  col = mix(col, vec3(0.012), spokes);
+  s.albedo = mix(col, vec3(0.002), max(hole, (1.0 - smoothstep(0.11, 0.25, r)) * 0.76));
   s.rough = 0.92;
   s.metal = 0.0;
-  s.extra = clamp(max(max(hole, crater * 0.97), max(max(flakes * 0.85, spokes * 0.7), dust * 0.3)), 0.0, 1.0);
+  s.extra = clamp(max(max(hole, crater * 0.97), max(max(flakes * 0.94, spokes * 0.9), dust * 0.36)), 0.0, 1.0);
 }
 
 // A round into steel plate: a dished dent with a raised rim, the paint burst off round it to bare bright metal in
@@ -608,27 +613,44 @@ void bulletMetal(vec2 p, uint seed, int v, inout Surf s) {
   float r = length(p);
   float ang = atan(p.y, p.x);
   float wob = angularNoise(ang, 6, seed) * 0.12;
-  float edge = 0.2 * (1.0 + wob);
+  float edge = 0.23 * (1.0 + wob);
   float dent = 1.0 - smoothstep(0.0, edge, r);
-  float hole = v == 0 ? 1.0 - smoothstep(0.045, 0.07, r) : 0.0;
+  float hole = v == 0 ? 1.0 - smoothstep(0.08, 0.105, r * (1.0 + wob)) : 0.0;
   float petal = pow(max(angularNoise(ang, 11, seed + 1u) * 0.5 + 0.5, 0.0), 1.5);
   float bare = 1.0 - smoothstep(0.2 + 0.16 * petal, 0.24 + 0.2 * petal, r);
   float scratch = pow(max(angularNoise(ang, 40, seed + 2u) * 0.5 + 0.5, 0.0), 6.0) * (1.0 - smoothstep(0.25, 0.62, r));
   float soot = (1.0 - smoothstep(0.25, 0.8, r + (fbm(p * 0.5 + 0.5, ivec2(8), 3, seed + 3u) - 0.5) * 0.3)) * 0.45;
-  float rim = exp(-pow((r - edge) / 0.035, 2.0));
+  float rim = 1.0 - smoothstep(0.0, 0.055, abs(r - edge));
   float shine = max(bare, scratch) * (1.0 - hole);
-  s.height = 0.5 - dent * dent * 0.4 + rim * 0.07;
+  s.height = 0.5 - dent * 0.26 - hole * 0.19 + rim * (0.04 + 0.1 * petal) - scratch * 0.032;
   s.albedo = mix(mix(vec3(0.02), vec3(0.62, 0.64, 0.66) * (0.75 + 0.5 * petal), max(bare, scratch)), vec3(0.008), hole);
-  s.rough = mix(0.8, 0.28, shine);
-  s.metal = shine;
+  s.albedo *= (1.0 - 0.92 * smoothstep(0.06, 0.56, dent)) + rim * 0.6;
+  s.rough = mix(0.8, 0.34, shine);
+  s.metal = shine * 0.74;
   s.extra = clamp(max(max(bare, hole), max(scratch * 0.9, soot)), 0.0, 1.0);
+}
+
+// A divot of turned soil. Clods on the raised edge break up into loose grains.
+void bulletDirt(vec2 p, uint seed, inout Surf s) {
+  vec2 uv = p * 0.5 + 0.5;
+  float grain = fbm(uv, ivec2(38), 3, seed);
+  vec3 clod = worley(uv, ivec2(16), seed + 1u);
+  float d = length(p * vec2(1.0, 1.15)) + (clod.z - 0.5) * 0.14 + (grain - 0.5) * 0.17;
+  float pit = 1.0 - smoothstep(0.12, 0.42, d);
+  float rim = 1.0 - smoothstep(0.0, 0.17, abs(d - 0.43));
+  float grit = (1.0 - smoothstep(0.06, 0.31, clod.x)) * smoothstep(0.34, 0.58, grain);
+  s.height = 0.5 - pit * 0.36 + rim * (0.05 + 0.11 * grain) + grit * 0.08;
+  s.albedo = mix(vec3(0.37, 0.26, 0.15) * (0.34 + grain + grit * 0.38), vec3(0.009, 0.006, 0.004), pit);
+  s.rough = 0.98;
+  s.metal = 0.0;
+  s.extra = max(1.0 - smoothstep(0.36, 0.59, d), grit * (1.0 - smoothstep(0.6, 0.93, d)));
 }
 
 // A round through glass: a crushed white eye, long kinked cracks out from it and a broken ring or two between them.
 void bulletGlass(vec2 p, uint seed, inout Surf s) {
   float r = length(p);
   float ang = atan(p.y, p.x);
-  float eye = 1.0 - smoothstep(0.03, 0.07, r * (1.0 + angularNoise(ang, 9, seed) * 0.3));
+  float eye = 1.0 - smoothstep(0.052, 0.115, r * (1.0 + angularNoise(ang, 9, seed) * 0.55));
   float line = 0.0;
   const int m = 13;
   int k0 = int(floor(fract(ang / 6.2831853 + 1.0) * float(m)));
@@ -640,7 +662,7 @@ void bulletGlass(vec2 p, uint seed, inout Surf s) {
     float along = dot(p, dir);
     float across = dot(p, vec2(-dir.y, dir.x)) + 0.03 * sin(along * 14.0 + h.x * 30.0) * along;
     float len = 0.35 + 0.58 * h.y;
-    float wide = 0.008 * (1.0 - 0.6 * clamp(along / len, 0.0, 1.0));
+    float wide = 0.013 * (1.0 - 0.72 * clamp(along / len, 0.0, 1.0));
     line = max(line, (1.0 - smoothstep(wide * 0.5, wide * 1.6, abs(across))) * step(0.0, along) * (1.0 - smoothstep(len * 0.9, len, along)));
   }
   float ring = 0.0;
@@ -1147,6 +1169,7 @@ ${part === MARK_PART ? /* glsl */ `
   else if (cell < 38) sootMark(p, seed, cell - 36, s);
   else if (cell < 44) armourMark(p, seed, cell - 38, s);
   else if (cell < 46) greaseMark(p, seed, cell - 44, s);
+  else if (cell == 46) bulletDirt(p, seed, s);
   else if (cell < 65) return s;
   else scorchMark(p, seed, cell - 65, s);
   float edge = max(abs(p.x), abs(p.y));

@@ -1563,10 +1563,15 @@ A drop is how players share guns. It carries the gun's mods (held and fitted), i
   where they really stand: damage, push and shake, through a blast marked `playerOnly` (`Combat` skips enemies, vehicles and the
   world for it). That includes the player who shot the barrel, and teammates standing beside it: a barrel is the world's, not a
   player's weapon. (Decision; see the owner question in the overhaul log.)
-- **Chairs** fly on the host and every guest is told (`knock`, 90 a second at most), then where each came to rest (`rest`), so they
-  end in the same place. A guest never throws one by itself.
+- **Movement** can send a chair tumbling or break a monitor or plant during a dash or slide. A guest predicts the contact and
+  sends `bump`. The host checks the distance, prop, speed and player state before applying the same rules. The guest suppresses
+  the repeat impact when the host confirms the throw (`knock`, up to 90 per second). Every screen takes the final pose from `rest`.
+  Teammates stir loose debris locally using the distance their visible bodies travel and how hard they land.
+- **Structural glass** uses the cluster and node IDs. A guest sends `pane` for contact or a direct hit. The host checks the hit
+  against the oriented pane and applies area damage from the existing `blast` event. The host groups up to 64 broken panes
+  per message. Predictions let the player cross immediately. An unconfirmed break triggers the same state request as a prop.
 - **Barrels come back** on the host's clock only (`restore`), and never within 20 m of any player.
-- **A late guest** gets `state`: explosives gone, props broken, moved chairs, applied without a sound.
+- **A late guest** silently applies the host's `state` for missing explosives, broken props, structural glass and moved chairs.
 - **The map's machinery.** Crushers, live plates and gantries are a function of the world clock; a guest adds `clockSkew` so they are
   in the host's phase (`clock`, every 2 s; eased, or snapped past 0.75 s). The reactor's state is set by the host's waves and
   rides the same message.

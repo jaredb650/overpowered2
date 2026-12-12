@@ -14,8 +14,8 @@ uniform float uSoft;
 uniform float uSpeed;
 uniform float uLow;
 uniform vec3 uFlash;
-uniform vec4 uDamage[${MAX_DAMAGE_MARKS / 2}];
-uniform float uDamageActive;
+uniform vec3 uDamage[${MAX_DAMAGE_MARKS}];
+uniform int uDamageCount;
 
 uniform float uExposure;
 uniform float uContrast;
@@ -127,18 +127,36 @@ void main() {
   // Speed smears only the edges so the crosshair stays sharp; a blast pulse smears everything.
   float blur = uRadial + uSpeed * uSpeed * edge * 0.09 + uSoft * 0.035;
   vec3 color;
-  if (blur > 0.0008 || uSoft > 0.0) {
+  if (uSoft <= 0.0 && blur > 0.0008 && blur * r * uResolution.y <= 10.0) {
+    // Pure speed/blast blur follows one ray. Short movements need only four taps,
+    // with no spiral or per-tap trigonometry. Keep the first tap on the silhouette.
+    vec2 stepUv = fromCentre * blur;
+    color = hdrTap(uv) * 0.34 + hdrTap(uv - stepUv * 0.28) * 0.28
+          + hdrTap(uv - stepUv * 0.56) * 0.22 + hdrTap(uv - stepUv * 0.84) * 0.16;
+  } else if (uSoft <= 0.0 && blur > 0.0008) {
+    // A long dash needs more coverage. Dither along the ray without evaluating a spiral.
+    vec2 stepUv = fromCentre * (blur / 8.0);
+    float start = hash12(gl_FragCoord.xy + fract(uTime) * 61.0);
+    color = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float w = 1.0 - float(i) * 0.075;
+      color += hdrTap(uv - stepUv * (float(i) + start)) * w;
+    }
+    color *= 1.0 / 5.9;
+  } else if (uSoft > 0.0) {
     float jitter = hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
     vec3 sum = vec3(0.0);
     float total = 0.0;
     // Radial blur leaves the middle sharp. Under fire the crosshair goes too, so the taps also walk a small spiral.
     float spin = jitter * 6.2832;
     vec2 disc = vec2(1.0 / aspect, 1.0) * uSoft * 0.0065;
+    vec2 spiral = vec2(cos(spin), sin(spin));
+    const mat2 turn = mat2(-0.737369, 0.675490, -0.675490, -0.737369);
     for (int i = 0; i < 9; i++) {
       float t = (float(i) + 0.5 + jitter) / 9.0;
       float w = 1.0 - t * 0.6;
-      float a = spin + float(i) * 2.39996;
-      sum += hdrTap(uv - fromCentre * blur * t + vec2(cos(a), sin(a)) * disc * sqrt(t)) * w;
+      sum += hdrTap(uv - fromCentre * blur * t + spiral * disc * sqrt(t)) * w;
+      spiral = turn * spiral;
       total += w;
     }
     color = sum / total;
@@ -146,8 +164,8 @@ void main() {
     color = sceneFetch(uv);
   }
 
-  // Lens fringing grows toward the corners and the pulse adds to it.
-  float caMix = clamp(uChroma * 40.0 + edge, 0.0, 1.0);
+  // Keep peripheral silhouettes sharp at rest. Only pay for two extra HDR taps during a pulse.
+  float caMix = clamp(uChroma * (40.0 + edge * 28.0), 0.0, 1.0);
   if (caMix > 0.001) {
     float ca = uChroma + 0.0005 + edge * 0.001;
     vec2 o = fromCentre * ca;
@@ -198,26 +216,18 @@ void main() {
   }
 
   // Directional damage: a hot red bloom that hugs the screen edge the hit came from.
-  if (uDamageActive > 0.0) {
+  if (uDamageCount > 0) {
     float dmg = 0.0;
     vec2 dir = q / max(r, 1e-4);
     float e = smoothstep(0.2, 1.05, r);
-    for (int i = 0; i < ${MAX_DAMAGE_MARKS / 2}; i++) {
-      vec4 pair = uDamage[i];
-      if (pair.y > 0.0) {
-        vec2 d0 = vec2(sin(pair.x), cos(pair.x));
-        float k0 = max(dot(dir, d0), 0.0);
-        float k02 = k0 * k0;
-        dmg += pair.y * (k02 * k02 * k0) * e;
-      }
-      if (pair.w > 0.0) {
-        vec2 d1 = vec2(sin(pair.z), cos(pair.z));
-        float k1 = max(dot(dir, d1), 0.0);
-        float k12 = k1 * k1;
-        dmg += pair.w * (k12 * k12 * k1) * e;
-      }
+    for (int i = 0; i < ${MAX_DAMAGE_MARKS}; i++) {
+      if (i >= uDamageCount) break;
+      vec3 mark = uDamage[i];
+      float k = max(dot(dir, mark.xy), 0.0);
+      float k2 = k * k;
+      dmg += mark.z * k2 * k2 * k;
     }
-    c = mix(c, vec3(1.0, 0.035, 0.02), clamp(dmg * 1.15, 0.0, 0.9));
+    c = mix(c, vec3(1.0, 0.035, 0.02), clamp(dmg * e * 1.15, 0.0, 0.9));
   }
 
   // Speed lines: thin bright streaks that race outward from the screen centre.
@@ -269,8 +279,8 @@ export class Composite {
     uSpeed: { value: 0 },
     uLow: { value: 0 },
     uFlash: { value: new THREE.Color(0, 0, 0) },
-    uDamage: { value: Array.from({ length: MAX_DAMAGE_MARKS / 2 }, () => new THREE.Vector4()) },
-    uDamageActive: { value: 0 },
+    uDamage: { value: Array.from({ length: MAX_DAMAGE_MARKS }, () => new THREE.Vector3()) },
+    uDamageCount: { value: 0 },
     uExposure: { value: 1 },
     uContrast: { value: 1 },
     uSaturation: { value: 1 },
@@ -328,14 +338,12 @@ export class Composite {
     u.uLow.value = state.lowHealth;
     u.uFlash.value.copy(state.flashColor);
     const dmg = u.uDamage.value;
-    let dmgActive = 0;
-    for (let i = 0; i < dmg.length; i++) {
-      const a = state.damage[i * 2]!;
-      const b = state.damage[i * 2 + 1]!;
-      dmg[i]!.set(a.x, a.y, b.x, b.y);
-      if (a.y > 0 || b.y > 0) dmgActive = 1;
+    // All pixels see the same directions. Compute each active pair of sin/cos once.
+    let count = 0;
+    for (const mark of state.damage) {
+      if (mark.y > 0) dmg[count++]!.set(Math.sin(mark.x), Math.cos(mark.x), mark.y);
     }
-    u.uDamageActive.value = dmgActive;
+    u.uDamageCount.value = count;
     u.uExposure.value = this.exposure * g.exposure * (1 + state.exposureAdd);
     u.uContrast.value = g.contrast;
     u.uSaturation.value = g.saturation;

@@ -52,7 +52,8 @@ void main() {
   vec2 corner = position.xy;
   vec2 q = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c) * size;
 
-  if (aR.w > 2.5) {
+  bool flame = aR.w == 3.0;
+  if (flame) {
     // Fast fire pulls into tongues along its motion instead of flying as round balls.
     vec3 moving = mat3(viewMatrix) * vel;
     float across = length(moving.xy);
@@ -75,15 +76,21 @@ void main() {
   gl_Position = projectionMatrix * view;
 
   // Fire takes the torn row of the atlas, everything else the billows.
-  float column = floor(hash11(float(gl_InstanceID) * 0.73 + aP.w) * 2.0);
-  vCell = vec2(column, aR.w > 2.5 ? 1.0 : 0.0) * 0.5;
+  float column = floor(hash11(aR.x * 0.73 + aP.w) * 2.0);
+  vCell = vec2(column, flame ? 1.0 : 0.0) * 0.5;
   vUv = (corner * 0.5 + 0.5);
   vRot = vec2(c, s);
   // Eases in slowly so the body holds, then collapses at the end of life.
   vErode = vec3(mix(0.03, 1.0, k * k * (0.45 + 0.55 * k)), aR.z, aR.w);
   // Slight per-sprite value shift, so overlapping lobes separate instead of merging into one cut-out.
-  float vary = aR.w > 2.5 ? 0.9 + 0.2 * hash11(float(gl_InstanceID) * 1.31) : 1.0;
-  vColor = vec4(applyFog(aC.rgb * vary, -view.z), alpha);
+  float vary = flame ? 0.9 + 0.2 * hash11(aR.x * 1.31) : 1.0;
+  // Fade the warm spill from the fireball as the smoke rolls away.
+  vec3 tint = aC.rgb * vary;
+  if (aR.w == 4.0) {
+    float heat = 1.0 - smoothstep(0.035, 0.38, age);
+    tint += vec3(1.10, 0.31, 0.052) * heat * heat;
+  }
+  vColor = vec4(applyFog(tint, -view.z), alpha);
 }
 `;
 
@@ -114,7 +121,7 @@ void main() {
     float density = t.r + (t.a - 0.5) * 0.1 * (1.0 - t.r);
     a = smoothstep(thr, thr + vErode.y, density);
     if (a <= 0.004) discard;
-    if (vErode.z < 0.5) {
+    if (vErode.z < 0.5 || vErode.z > 3.5) {
       vec2 slope = (t.gb - 0.5) * 2.0;
       vec2 world = vec2(slope.x * vRot.x - slope.y * vRot.y, slope.x * vRot.y + slope.y * vRot.x);
       // Overhead light on billows with a lifted ambient floor so shaded undersides stay grey under pbrNeutral.
@@ -128,7 +135,9 @@ void main() {
       float band2 = smoothstep(thr + 0.46 - aa, thr + 0.46 + aa, density);
       float top = max(col.r, col.b);
       col.g = min(col.g + abs(col.r - col.b) * (0.22 * band1 + 0.5 * band2), top * 0.85);
-      col *= 1.0 + 0.55 * band2;
+      // A dark torn edge and hot ridges separate overlapping tongues, in the same atlas fetch.
+      float ridge = (t.g - 0.5) * vRot.y + (t.b - 0.5) * vRot.x;
+      col *= 0.68 + 0.36 * band1 + 0.62 * band2 - 0.35 * ridge + (t.a - 0.5) * 0.22;
     }
   }
 
@@ -147,6 +156,8 @@ export enum SmokeMode {
   Glow = 2,
   /** Torn outline with hot cel bands. Everything that burns. */
   Fire = 3,
+  /** Dust rolling off a hot front, briefly lit from inside. */
+  Backlit = 4,
 }
 
 export class SmokeLayer {
@@ -167,7 +178,7 @@ export class SmokeLayer {
   private mode = 0;
 
   constructor(scene: THREE.Scene, uniforms: FxUniforms, atlas: THREE.Texture, cap = 2000) {
-    this.ring = new InstanceRing(quad(), cap, ATTRS);
+    this.ring = new InstanceRing(quad(), cap, ATTRS, false, true);
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,

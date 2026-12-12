@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { AudioPlayHandle, Ctx, DamageInfo, LoopHandle, PlayOptions } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, lerp, smoothstep } from '../core/math';
+import { scatterLanding, scatterStep } from './debrisResponse';
 import { ANIM } from './moveAnim';
 import type { Player } from './Player';
 import { FEEDBACK, MOVE } from './tuning';
@@ -131,7 +132,10 @@ export class MovementFeedback {
         audio.play(e.impact > FEEDBACK.hardLanding ? 'land_hard' : 'player_land', {
           volume: FEEDBACK.landVolume * k, pitch: 1.08 - 0.25 * k, pitchJitter: 0.05,
         });
-        if (e.impact > FEEDBACK.landDust) fx.dust(p.position, UP, 0.5 + k);
+        if (e.impact > FEEDBACK.landDust) {
+          fx.dust(p.position, UP, 0.5 + k);
+          scatterLanding(this.ctx, p.position, e.impact);
+        }
         if (e.impact > FEEDBACK.hardLanding) this.body('gear_rustle', { volume: FEEDBACK.bodyVolume * k, pitch: 0.9, pitchJitter: 0.1 });
       }),
       events.on('player:dashed', e => {
@@ -527,6 +531,7 @@ export class MovementFeedback {
     this.trailDistance = 0;
     if (p.sliding) {
       fx.dust(p.position, UP, clamp(speed / 30, 0.4, 1));
+      if (p.grounded) scatterStep(this.ctx, p.position, speed, true);
       return;
     }
     const inv = speed > 0.1 ? 1 / speed : 0;
@@ -623,6 +628,10 @@ export class MovementFeedback {
     const surface = p.wallRunning ? p.wallSurface : p.groundSurface;
     if (!surface || surface === 'concrete') audio.playOneOf(FOOTSTEPS, options);
     else audio.play(`footstep_${surface}`, options);
+    if (!p.wallRunning && !p.crouched && !p.sliding && p.speed > 4) {
+      this.feet.copy(p.position).addScaledVector(p.velocity, 0.024);
+      scatterStep(this.ctx, this.feet, p.speed, false);
+    }
     if (!p.wallRunning && this.onGore()) {
       this.squelchOpts.volume = options.volume * GIB_STEP_VOLUME;
       audio.play('wet_squelch', this.squelchOpts);

@@ -11,7 +11,7 @@
  * Co-op (`net`, set by net/world/props.ts): the host decides what breaks, by the prop's number (its place in `props`). A guest
  * tells the host what its own shots and blasts hit, breaks what its own hit breaks at once (a guess the host confirms), and
  * draws every other break when the host says so, with the same pieces. On a guest a prop that explodes is only drawn and felt
- * (`PropLink.feel`): the host's copy hurt the enemies and set off the chain. Chairs move on the host's word alone.
+ * (`PropLink.feel`). Guests predict direct chair bumps. The host sends the final resting pose.
  *
  * Caps for an 8 GB machine: CHAIRS chairs tumbling at once (the oldest settles where it is), CHAIN queued blasts, one burning-wreck
  * spark every SPARK_EVERY seconds, and the flying pieces share a capped debris pool. Wrecks stay for the run.
@@ -232,7 +232,6 @@ interface Prop {
   readonly def: KindDef;
   readonly spec: BreakableSpec;
   readonly slot: number;
-  wreckSlot: number;
   hp: number;
   alive: boolean;
   sparking: boolean;
@@ -259,10 +258,12 @@ export interface PropLink {
   readonly guest: boolean;
   /** Guest: my round, blade or flame hit that one. */
   hit(set: 'x' | 'b', id: number, amount: number, source: string): void;
+  /** Request a contact on a light prop. Predict only when the host can receive it. */
+  requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean;
   /** Guest: my blast reached the world here. */
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   /** Guest: my own hit broke that one here, ahead of the host's word. */
-  guessed(set: 'x' | 'b', id: number): void;
+  guessed(set: 'x' | 'b' | 'chair', id: number): void;
   /** Guest: a world object's blast, drawn here: this player feels it (damage, push, shake), and loose bodies are thrown. */
   feel(center: THREE.Vector3, radius: number, damage: number, kind: 'barrel' | 'tank', source: string): void;
   /** Host: that one broke, or went off. */
@@ -282,15 +283,16 @@ export interface PropLink {
 }
 
 /** What a guest who arrives late is told of the props: the broken ones, and the chairs that are not where the map put them. */
-export interface PropState { dead: number[]; chairs: [number, number[], number[]][] }
+export interface PropState { dead: number[]; chairs: [number, number[], number[]][]; moving?: number[] }
 
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _kick = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _h = new THREE.Vector3();
-const _hide = new THREE.Matrix4().makeScale(0, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function meshParts(geo: Geo): { mat: Mat; geometry: THREE.BufferGeometry }[] {
@@ -331,10 +333,15 @@ const _bRayHit = {
 
 class Look {
   readonly meshes: THREE.InstancedMesh[] = [];
-  activeCount = 0;
+  // Prop slots stay stable for co-op. Only the dense draw indices change when something breaks.
+  private readonly index: Int32Array;
+  private readonly slots: Int32Array;
+  private activeCount = 0;
   private dirtyMin = Infinity;
   private dirtyMax = -1;
-  constructor(root: THREE.Group, model: Model, private readonly wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string) {
+  constructor(root: THREE.Group, model: Model, wreck: boolean, count: number, material: (m: Mat) => THREE.Material, name: string) {
+    this.index = new Int32Array(count).fill(-1);
+    this.slots = new Int32Array(count);
     const geo = new Geo();
     model(geo, wreck);
     for (const p of meshParts(geo)) {
@@ -342,28 +349,35 @@ class Look {
       mesh.name = `breakable:${name}${wreck ? ':wreck' : ''}`;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
-      if (wreck) {
-        mesh.count = 0;
-        mesh.visible = false;
-      } else {
-        for (let i = 0; i < count; i++) mesh.setMatrixAt(i, _hide);
-        mesh.instanceMatrix.needsUpdate = true;
-      }
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       root.add(mesh);
       this.meshes.push(mesh);
     }
   }
-  set(i: number, m: THREE.Matrix4): void {
-    const shown = m !== _hide;
-    if (this.wreck && shown && i + 1 > this.activeCount) {
-      this.activeCount = i + 1;
-      for (const mesh of this.meshes) mesh.count = this.activeCount;
+  set(slot: number, m: THREE.Matrix4 | null): void {
+    let i = this.index[slot]!;
+    if (m) {
+      if (i < 0) {
+        i = this.activeCount++;
+        this.index[slot] = i;
+        this.slots[i] = slot;
+      }
+    } else {
+      if (i < 0) return;
+      const last = this.slots[--this.activeCount]!;
+      this.slots[i] = last;
+      this.index[last] = i;
+      this.index[slot] = -1;
     }
     for (const mesh of this.meshes) {
-      mesh.setMatrixAt(i, m);
-      // A wreck mesh draws nothing until the first wreck: hidden slots still cost their triangles.
-      if (shown) mesh.visible = true;
+      mesh.visible = this.activeCount > 0;
+      mesh.count = this.activeCount;
+      if (m) mesh.setMatrixAt(i, m);
+      else if (i < mesh.count) mesh.instanceMatrix.array.copyWithin(i * 16, mesh.count * 16, mesh.count * 16 + 16);
     }
+    if (i >= this.activeCount) return;
     if (i < this.dirtyMin) this.dirtyMin = i;
     if (i > this.dirtyMax) this.dirtyMax = i;
   }
@@ -372,19 +386,18 @@ class Look {
     const offset = this.dirtyMin * 16;
     const count = (this.dirtyMax - this.dirtyMin + 1) * 16;
     for (const mesh of this.meshes) {
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(offset, count);
+      // A culled batch may still have an upload pending from an earlier break.
+      const attr = mesh.instanceMatrix;
+      const pending = attr.updateRanges[0];
+      if (pending) {
+        const start = Math.min(offset, pending.start);
+        pending.count = Math.max(offset + count, pending.start + pending.count) - start;
+        pending.start = start;
+      } else attr.addUpdateRange(offset, count);
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.dirtyMin = Infinity;
     this.dirtyMax = -1;
-  }
-  hideAll(): void {
-    if (this.wreck) this.activeCount = 0;
-    for (const mesh of this.meshes) {
-      if (this.wreck) mesh.count = 0;
-      mesh.visible = false;
-    }
   }
   /** Bounds over every slot, so a kind that does not move can be culled as a whole. */
   fit(moves: boolean): void {
@@ -401,11 +414,14 @@ export class Breakables {
   private readonly looks = new Map<BreakKind, { whole: Look; wreck: Look | null }>();
   private readonly byCollider = new Map<number, Prop>();
   private readonly moving: Prop[] = [];
+  private readonly chairs: Prop[] = [];
+  private readonly hear: RadialListener = (c, r, s, band) => this.shove(c, r, s, band);
   private readonly pending: Pending[] = [];
   private readonly burning: Prop[] = [];
   readonly debris: Debris;
   private nav: NavGraph | null = null;
   private attached = false;
+  private looksDirty = false;
   private time = 0;
   private nextSpark = 0;
   /** Co-op: the wire (net/world/props.ts). Null solo. */
@@ -433,7 +449,7 @@ export class Breakables {
       const q = new THREE.Quaternion().setFromEuler(_e.set(s.flat ? -Math.PI / 2 : 0, s.yaw, 0, 'YXZ'));
       const sc = new THREE.Vector3(s.w ?? 1, s.h ?? 1, 1);
       this.props.push({
-        kind: s.kind, def, spec: s, slot, wreckSlot: -1, hp: def.hp, alive: true, sparking: false, burnUntil: 0, collider: null, blocked: false,
+        kind: s.kind, def, spec: s, slot, hp: def.hp, alive: true, sparking: false, burnUntil: 0, collider: null, blocked: false,
         p: new THREE.Vector3(s.x, s.y, s.z), q, s: sc, body: null, still: 0, thrownAt: 0,
       });
     }
@@ -443,19 +459,22 @@ export class Breakables {
       const wreck = def.wreck ? new Look(this.root, MODELS[kind], true, n, material, kind) : null;
       this.looks.set(kind, { whole, wreck });
     }
-    for (const p of this.props) this.show(p);
+    for (const p of this.props) {
+      if (p.kind === 'chair') this.chairs.push(p);
+      this.show(p);
+    }
     this.flushLooks();
-    for (const l of this.looks.values()) l.wreck?.hideAll();
     // Wrecks start hidden, so their bounds are unknown: they are never culled. Nothing whole moves but a chair.
     for (const [kind, l] of this.looks) { l.whole.fit(kind === 'chair'); l.wreck?.fit(true); }
-    if (specs.length) {
-      const hear: RadialListener = (c, r, s, band) => this.shove(c, r, s, band);
-      ctx.physics.radialListeners?.add(hear);
-      ctx.physics.bandListeners?.add(hear);
+    if (this.chairs.length) {
+      ctx.physics.radialListeners?.add(this.hear);
+      ctx.physics.bandListeners?.add(this.hear);
     }
   }
 
   private flushLooks(): void {
+    if (!this.looksDirty) return;
+    this.looksDirty = false;
     for (const l of this.looks.values()) {
       l.whole.flush();
       l.wreck?.flush();
@@ -475,17 +494,11 @@ export class Breakables {
   }
 
   private show(p: Prop): void {
+    this.looksDirty = true;
     const l = this.looks.get(p.kind)!;
     _m.compose(p.p, p.q, p.s);
-    l.whole.set(p.slot, p.alive ? _m : _hide);
-    if (l.wreck) {
-      if (p.alive) {
-        if (p.wreckSlot >= 0) l.wreck.set(p.wreckSlot, _hide);
-      } else {
-        if (p.wreckSlot < 0) p.wreckSlot = l.wreck.activeCount;
-        l.wreck.set(p.wreckSlot, _m);
-      }
-    }
+    l.whole.set(p.slot, p.alive ? _m : null);
+    l.wreck?.set(p.slot, p.alive ? null : _m);
   }
 
   /** The prop's collider where it stands now, and its nav block. */
@@ -525,6 +538,41 @@ export class Breakables {
     return !!collider && this.byCollider.has(collider.handle);
   }
 
+  /** True when `collider` belongs to an intact glass breakable (window pane, skylight, glass partition). */
+  isGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    const p = this.byCollider.get(collider.handle);
+    return !!p && p.alive && p.def.surface === 'glass';
+  }
+
+  /** Shatters every intact glass pane whose oriented box comes within `radius` of `center`. */
+  shatterGlassInRadius(center: THREE.Vector3, radius: number, source: string): number {
+    if (radius <= 0) return 0;
+    const r2 = radius * radius;
+    let broken = 0;
+    for (let i = 0; i < this.props.length; i++) {
+      const p = this.props[i]!;
+      if (!p.alive || p.def.surface !== 'glass') continue;
+      const hx = p.def.half[0] * p.s.x;
+      const hy = p.def.half[1] * p.s.y;
+      const hz = p.def.half[2];
+      // Transform `center - p.p` into the pane's local frame (p.q^-1) and measure exact distance to the pane OBB.
+      _v.subVectors(center, p.p);
+      _w.set(0, p.def.cy * p.s.y, 0).applyQuaternion(p.q);
+      _v.sub(_w);
+      _v.applyQuaternion(_qInv.copy(p.q).invert());
+      const dx = Math.max(0, Math.abs(_v.x) - hx);
+      const dy = Math.max(0, Math.abs(_v.y) - hy);
+      const dz = Math.max(0, Math.abs(_v.z) - hz);
+      if (dx * dx + dy * dy + dz * dz <= r2) {
+        if (this.net?.guest) this.net.hit('b', i, p.hp + 10, source);
+        this.hurt(p, p.hp + 10, source);
+        broken++;
+      }
+    }
+    return broken;
+  }
+
   /** A round, a blade or a flame on one prop. True if it was one. */
   hit(collider: RAPIER.Collider | null, amount: number, source: string): boolean {
     const p = collider ? this.byCollider.get(collider.handle) : undefined;
@@ -541,8 +589,30 @@ export class Breakables {
     if (p?.alive) this.strike(p, amount, source, from);
   }
 
+  /** A run sends a chair skidding. Only a committed slide or dash smashes fragile furnishings. */
+  bump(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean {
+    const p = collider && this.byCollider.get(collider.handle);
+    if (!p?.alive || !p.collider) return false;
+    if (p.kind !== 'chair' && !(rush && (p.kind === 'plant' || p.kind === 'monitor'))) return false;
+    const speed = Math.hypot(velocity.x, velocity.z);
+    if (!(speed >= 5)) return false;
+    if (this.net?.guest) {
+      const id = this.props.indexOf(p);
+      if (!this.net.requestBump(id, velocity, rush)) return false;
+      if (p.kind === 'chair') this.net.guessed('chair', id);
+    }
+    if (p.kind === 'chair') {
+      const kick = Math.min(12, speed * (rush ? 0.82 : 0.52));
+      _w.set(velocity.x, 0, velocity.z).multiplyScalar(kick / speed).setY(kick * (rush ? 0.38 : 0.18));
+      this.knock(p, _w);
+      return true;
+    }
+    this.hurt(p, p.hp, 'player_rush');
+    return true;
+  }
+
   private strike(p: Prop, amount: number, source: string, from: THREE.Vector3 | undefined): void {
-    // A chair is thrown by the host alone in co-op: a guest sees it fly when the host says so (`knockById`).
+    // Hits from a distance wait for the host's throw (`knockById`).
     if (p.kind === 'chair' && !this.net?.guest) {
       // Away from whoever is shooting: the player, near enough for anyone else.
       _w.subVectors(p.p, from ?? p.p).setY(0);
@@ -560,8 +630,9 @@ export class Breakables {
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void {
     for (const p of this.props) {
       if (!p.alive) continue;
-      const d = p.p.distanceTo(center) - 0.4;
-      if (d > radius) continue;
+      const d2 = p.p.distanceToSquared(center);
+      if (d2 > (radius + 0.4) ** 2) continue;
+      const d = Math.sqrt(d2) - 0.4;
       const share = this.behindWall(p, center) ? BreakTuning.throughWall : 1;
       this.hurt(p, amount * (1 - (Math.max(0, d) / radius) * 0.6) * p.def.blast * share, source);
     }
@@ -626,11 +697,13 @@ export class Breakables {
 
   /** Physics.radialImpulse's listener: chairs at rest in a blast are thrown out of it. */
   private shove(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
-    if (strength <= 0 || this.net?.guest) return;
-    for (const p of this.props) {
-      if (p.kind !== 'chair' || !p.alive || p.body) continue;
-      const d = p.p.distanceTo(center);
-      if (d > radius) continue;
+    if (strength <= 0 || radius <= 0 || this.net?.guest) return;
+    const r2 = radius * radius;
+    for (const p of this.chairs) {
+      if (!p.alive || p.body) continue;
+      const d2 = p.p.distanceToSquared(center);
+      if (d2 > r2) continue;
+      const d = Math.sqrt(d2);
       // A travelling wave (Physics.radialBand) knocks a chair over when its front gets there.
       if (band && (d < band.inner || d >= band.outer)) continue;
       const speed = Math.min(14 * (band?.top ?? 1), strength * 0.12 * (1 - d / radius));
@@ -712,10 +785,11 @@ export class Breakables {
 
   /** Host: what a guest arriving now must be told: which props are broken, and where the moved chairs lie. */
   state(): PropState {
-    const out: PropState = { dead: [], chairs: [] };
+    const out: PropState = { dead: [], chairs: [], moving: [] };
     this.props.forEach((p, id) => {
       if (!p.alive) out.dead.push(id);
-      else if (p.kind === 'chair' && !p.body && (Math.abs(p.p.x - p.spec.x) > 0.01 || Math.abs(p.p.y - p.spec.y) > 0.01 || Math.abs(p.p.z - p.spec.z) > 0.01)) {
+      else if (p.body) out.moving!.push(id);
+      else if (p.kind === 'chair' && (Math.abs(p.p.x - p.spec.x) > 0.01 || Math.abs(p.p.y - p.spec.y) > 0.01 || Math.abs(p.p.z - p.spec.z) > 0.01)) {
         out.chairs.push([id, p.p.toArray().map(n => Math.round(n * 1000) / 1000), p.q.toArray().map(n => Math.round(n * 10000) / 10000)]);
       }
     });
@@ -739,11 +813,26 @@ export class Breakables {
         p.alive = true;
         p.hp = p.def.hp;
         p.sparking = false;
+        p.burnUntil = 0;
         if (!p.collider && this.attached) this.stand(p);
       }
       this.show(p);
     });
-    for (const [id, at, q] of state.chairs) this.restById(id, _v.fromArray(at), _q.fromArray(q));
+    // A rejected chair prediction has no entry in the sparse list of moved chairs.
+    // Restore its original collider unless the host is still simulating the throw.
+    const moved = new Set(state.moving);
+    for (const [id, at, q] of state.chairs) {
+      moved.add(id);
+      this.restById(id, _v.fromArray(at), _q.fromArray(q));
+    }
+    this.props.forEach((p, id) => {
+      if (p.kind !== 'chair' || !p.alive || moved.has(id)) return;
+      const { x, y, z, yaw } = p.spec;
+      _v.set(x, y, z);
+      if (p.body || p.p.distanceToSquared(_v) > 0.0001) {
+        this.restById(id, _v, _q.setFromEuler(_e.set(0, yaw, 0, 'YXZ')));
+      }
+    });
     this.flushLooks();
   }
 
@@ -778,10 +867,17 @@ export class Breakables {
       }
       case 'pane': {
         const area = p.s.x * p.s.y;
-        const normal = _w.set(0, 0, 1).applyQuaternion(p.q);
-        fx.impact(c, normal, 'glass', 1.4);
-        fx.impact(c.clone().addScaledVector(normal, -0.05), normal.clone().negate(), 'glass', 1.4);
-        this.pieces('glass', c, Math.min(12, Math.ceil(area * 3)), Math.min(0.18, 0.05 + area * 0.02), [1, 1, 1], 2.5, p.s.x * 0.4, p.s.y * 0.4);
+        fx.glassBreak?.(c, p.q, _h.set(p.s.x * 0.5, p.s.y * 0.5, 0.012));
+        // The large shards tumble and can be kicked again. Start on the pane, even on skylights.
+        const n = Math.min(7, Math.ceil(area * 2));
+        const size = Math.min(0.17, 0.06 + area * 0.02);
+        for (let i = 0; i < n; i++) {
+          _w.set(((i + 0.5) / n - 0.5) * p.s.x * 0.85, (Math.random() - 0.5) * p.s.y * 0.84, 0).applyQuaternion(p.q).add(c);
+          _h.set(size * (0.42 + Math.random() * 0.52), size * (0.78 + Math.random() * 0.64), 0.012);
+          _q.setFromEuler(_e.set(0, 0, Math.random() * 6.283)).premultiply(p.q);
+          _pVel.set(Math.random() - 0.5, Math.random() * 1.4, (i % 2 ? 1 : -1) * (1 + Math.random() * 2)).applyQuaternion(p.q);
+          this.debris.throw('glass', _w, _q, _h, _pVel, 13, 1.65);
+        }
         break;
       }
       case 'cooler':
@@ -876,6 +972,8 @@ export class Breakables {
   /** A chair takes a hit: it becomes a body, and tumbles until it settles. */
   private knock(p: Prop, vel: THREE.Vector3): void {
     const { R, world } = this.ctx.physics;
+    // Settling another chair reuses the shared scratch vectors.
+    _kick.copy(vel);
     if (!p.body) {
       if (this.moving.length >= BreakTuning.chairs) this.settle(this.moving[0]!);
       this.unstand(p, false);
@@ -893,10 +991,10 @@ export class Breakables {
       p.thrownAt = this.time;
       this.moving.push(p);
     }
-    p.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
+    p.body.setLinvel(_kick, true);
     p.body.setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 }, true);
     this.ctx.audio.play('body_thud', { position: p.p, pitch: 1.5, volume: 0.6, pitchJitter: 0.1 });
-    if (this.net && !this.net.guest) this.net.knocked(this.props.indexOf(p), vel);
+    if (this.net && !this.net.guest) this.net.knocked(this.props.indexOf(p), _kick);
   }
 
   /** A tumbling chair stops where it is: its body goes, a static collider stands in its place. */
@@ -950,6 +1048,12 @@ export class Breakables {
     this.flushLooks();
   }
 
+  dispose(): void {
+    this.ctx.physics.radialListeners?.delete(this.hear);
+    this.ctx.physics.bandListeners?.delete(this.hear);
+    this.debris.dispose();
+  }
+
   reset(): void {
     this.pending.length = 0;
     this.burning.length = 0;
@@ -958,7 +1062,6 @@ export class Breakables {
       this.unstand(p, true);
       p.hp = p.def.hp;
       p.alive = true;
-      p.wreckSlot = -1;
       p.sparking = false;
       p.p.set(p.spec.x, p.spec.y, p.spec.z);
       p.q.setFromEuler(_e.set(p.spec.flat ? -Math.PI / 2 : 0, p.spec.yaw, 0, 'YXZ'));
@@ -966,7 +1069,6 @@ export class Breakables {
       if (this.attached) this.stand(p);
     }
     this.flushLooks();
-    for (const l of this.looks.values()) l.wreck?.hideAll();
     this.debris.clear();
   }
 }

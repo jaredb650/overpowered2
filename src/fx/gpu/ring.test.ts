@@ -156,4 +156,37 @@ describe('InstanceRing', () => {
     expect(r2.active).toBe(false);
     expect(r2.geometry.instanceCount).toBe(0);
   });
+
+  it('keeps alpha order, tags and staggered births through an expiry pass', () => {
+    const r = new InstanceRing(new THREE.BufferGeometry(), 300, ['aP', 'aV'], false, true);
+    r.object = new THREE.Mesh(r.geometry);
+    for (let i = 0; i < 300; i++) {
+      r.setAllocTag(i === 155 ? 9 : 0);
+      const offset = spawn(r, i === 155 ? 5 : 0, i % 2 ? 10 : 1);
+      r.data[offset] = i;
+    }
+    r.sync(0);
+    const version = buffer(r).data.version;
+    r.sync(0.1);
+    expect(buffer(r).data.version).toBe(version);
+    r.sync(2);
+    expect(r.highCount).toBe(150);
+    expect(r.countLive(2)).toBe(149);
+    for (let i = 0; i < 150; i++) expect(r.data[i * r.stride]).toBe(2 * i + 1);
+    expect(r.killTag(9)).toBe(1);
+    r.sync(2);
+    expect(r.countLive(6)).toBe(149);
+    expect(spawn(r, 2, 1)).toBe(150 * r.stride);
+  });
+
+  it('refills the expired tail after wrapping without overwriting the first survivor', () => {
+    const r = make(3);
+    spawn(r, 0, 10);
+    spawn(r, 0, 10);
+    spawn(r, 0, 1);
+    r.sync(2);
+    expect(spawn(r, 2, 5)).toBe(2 * r.stride);
+    r.sync(2);
+    expect(r.countLive(2)).toBe(3);
+  });
 });

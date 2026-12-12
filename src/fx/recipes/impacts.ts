@@ -86,7 +86,7 @@ const BASE: SurfaceFx = {
   spark: SPARK.yellow,
   pop: null,
   decal: 'bullet',
-  decalSize: 0.13,
+  decalSize: 0.17,
 };
 
 const POP_HOT = hot(0xffdd88, 9);
@@ -95,9 +95,9 @@ const POP_COLD = hot(0xbfeaff, 7);
 
 export const SURFACES: Record<SurfaceKind, SurfaceFx> = {
   concrete: { ...BASE, chunks: 4, grit: 8, gritColor: hot(0xa0a8b0, 0.85), sparks: 3, spark: hot(0xffe2b0, 3), pop: hot(0xdfe6ee, 3) },
-  metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletMetal', decalSize: 0.14 },
+  metal: { ...BASE, chunks: 2, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 16, pop: POP_HOT, decal: 'bulletMetal', decalSize: 0.16 },
   grate: { ...BASE, chunks: 1, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: null, sparks: 10, spark: SPARK.amber, pop: POP_HOT, decal: null },
-  dirt: { ...BASE, chunks: 6, chunk: CHIP.dirt, shape: 'gem', grit: 10, gritColor: hot(0x9a8a72, 0.9), dust: EARTH_DUST, decalSize: 0.15 },
+  dirt: { ...BASE, chunks: 6, chunk: CHIP.dirt, shape: 'gem', grit: 10, gritColor: hot(0x9a8a72, 0.9), dust: EARTH_DUST, decal: 'bulletDirt', decalSize: 0.19 },
   glass: { ...BASE, chunks: 12, chunk: CHIP.glass, shape: 'shard', grit: 6, gritColor: CHIP.glass, dust: GLASS_DUST, sparks: 3, spark: SPARK.white, pop: POP_COLD, decal: 'bulletGlass', decalSize: 0.3 },
   flesh: { ...BASE },
   armor: { ...BASE, chunks: 3, chunk: CHIP.steel, shape: 'plate', grit: 0, dust: SOOT_WISP, sparks: 12, spark: SPARK.white, pop: hot(0xffffff, 9), decal: null },
@@ -111,7 +111,6 @@ export const PER_FRAME_DUST = 12;
 /** How near and how recent another impact must be to count as the same spot (the haze and crown thin out there). */
 export const CROWD_RADIUS = 0.9;
 export const CROWD_WINDOW = 0.6;
-const CROWD_SLOTS = 24;
 
 export interface ImpactPlan {
   jet: number;
@@ -147,33 +146,11 @@ export function impactPlan(surface: SurfaceKind, scale: number, inFrame: number,
   return out;
 }
 
-/** Where recent impacts were, for `crowd`. Fixed slots, written round-robin. */
-const recent = { x: new Float32Array(CROWD_SLOTS), y: new Float32Array(CROWD_SLOTS), z: new Float32Array(CROWD_SLOTS), t: new Float64Array(CROWD_SLOTS).fill(-1e9), next: 0 };
-const frame = { now: -1, count: 0 };
 const plan: ImpactPlan = { jet: 0, crown: 0, haze: false, thin: 1, size: 1, chunks: 0, grit: 0, sparks: 0 };
 
-function crowdAt(x: number, y: number, z: number, now: number): number {
-  let n = 0;
-  const r2 = CROWD_RADIUS * CROWD_RADIUS;
-  for (let i = 0; i < CROWD_SLOTS; i++) {
-    const age = now - recent.t[i]!;
-    // A time ahead of now is from before an fx clear, when the clock went back.
-    if (age < 0 || age > CROWD_WINDOW) continue;
-    const dx = recent.x[i]! - x, dy = recent.y[i]! - y, dz = recent.z[i]! - z;
-    if (dx * dx + dy * dy + dz * dz < r2) n++;
-  }
-  const k = recent.next;
-  recent.x[k] = x;
-  recent.y[k] = y;
-  recent.z[k] = z;
-  recent.t[k] = now;
-  recent.next = (k + 1) % CROWD_SLOTS;
-  return n;
-}
-
-/** A hole's offset per impact already at that spot (`crowd`), metres, and the most it counts. */
-export const CHEW_STEP = 0.012;
-export const CHEW_CROWD = 7;
+/** Overlapping hits widen the chip without moving it outside the crater. */
+export const CHEW_STEP = 0.003;
+export const CHEW_CROWD = 5;
 const _chew = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -185,21 +162,22 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   }
   const f = SURFACES[surface];
   const now = core.now;
-  if (frame.now !== now) {
-    frame.now = now;
-    frame.count = 0;
-  }
   const x = position.x + normal.x * 0.02;
   const y = position.y + normal.y * 0.02;
   const z = position.z + normal.z * 0.02;
-  const crowd = crowdAt(x, y, z, now);
-  const p = impactPlan(surface, scale, frame.count++, crowd, plan);
+  const frameIndex = core.impacts.inFrame(now);
+  const crowd = core.impacts.record(x, y, z, now, CROWD_RADIUS, CROWD_WINDOW, 0.055);
+  const repeats = Math.min(core.impacts.overlaps, CHEW_CROWD);
+  const p = impactPlan(surface, scale, frameIndex, crowd, plan);
   const floor = core.floorAt(x, y, z);
   tangents(normal, _t, _b);
   const nx = normal.x, ny = normal.y, nz = normal.z;
   const k = p.size;
   const b = core.birth;
 
+  if (crowd === 0 && frameIndex < PER_FRAME_FULL && f.decal) {
+    core.ctx.world?.objects?.scatterLoose?.(position, 0.48 * k, 5 * k);
+  }
   const d = f.dust;
   if (d && (p.jet || p.crown || p.haze)) {
     const s = core.smoke;
@@ -285,15 +263,39 @@ export function impact(core: FxCore, position: THREE.Vector3, normal: THREE.Vect
   // The crack where it struck: small and quick, two frames, four points, so it is a glint and not a cartoon star.
   if (f.pop) core.flashes.star(x, y, z, f.pop, (surface === 'concrete' ? 0.1 : 0.16) * k, core.now, 0.03, 4, 0.3, 0.7, 0.5, 8);
   if (f.decal) {
-    // Rounds that keep landing on one spot chew it out: each new hole there lies a little off the last, up to `CHEW_MAX` out,
-    // so a burst from a gun with no spread leaves a ragged cluster instead of seventeen holes stacked into one. The round
-    // itself struck where it struck; only its mark moves.
-    const chew = Math.min(crowd, CHEW_CROWD) * CHEW_STEP;
+    const chew = repeats * CHEW_STEP * k;
     let at = position;
     if (chew > 0) {
       const a = rand(0, 6.2832), r = chew * Math.sqrt(Math.random());
       at = _chew.copy(position).addScaledVector(_t, Math.cos(a) * r).addScaledVector(_b, Math.sin(a) * r);
     }
-    core.ctx.render.decals.add(f.decal, at, normal, f.decalSize * Math.sqrt(scale), rand(0, 6.2832));
+    core.ctx.render.decals.add(f.decal, at, normal, f.decalSize * k * (1 + repeats * 0.04), rand(0, 6.2832));
+  }
+}
+
+const _glassPoint = new THREE.Vector3();
+const _glassSpeed = new THREE.Vector3();
+const GLASS_SHADE = hot(0x6899b9, 0.85);
+
+/** Scatter a sheet across its two longer axes. Removed glass has no face left to carry a crack. */
+export function glassBreak(core: FxCore, center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
+  const normal = half.x < half.y && half.x < half.z ? 0 : half.y < half.z ? 1 : 2;
+  const u = (normal + 1) % 3, v = (normal + 2) % 3;
+  const w = half.getComponent(u), h = half.getComponent(v);
+  const n = core.takeGlassShards(Math.min(44, Math.ceil(12 + 24 * w * h)));
+  if (!n) return;
+  const floor = core.floorAt(center.x, center.y, center.z);
+  const pieces = core.chips.begin('shard', CHIP.glass, core.birth, 1.1, -19, floor, 0.26, 0.61, 0.45);
+  for (let i = 0; i < n; i++) {
+    const x = 2 * (i + Math.random()) / n - 1;
+    const y = 2 * ((i * 0.618034 + Math.random() * 0.22) % 1) - 1;
+    const pos = _glassPoint.setComponent(u, x * w).setComponent(v, y * h).setComponent(normal, 0).applyQuaternion(rotation).add(center);
+    const vel = _glassSpeed.setComponent(u, x * 0.6).setComponent(v, y * 0.65)
+      .setComponent(normal, (i % 2 ? 1 : -1) * rand(0.4, 4.3)).applyQuaternion(rotation);
+    pieces.setColor(i % 3 ? CHIP.glass : GLASS_SHADE);
+    pieces.setLife(rand(0.68, 1.36));
+    pieces.add(pos.x, pos.y, pos.z, vel.x, vel.y + rand(0, 1.65), vel.z, rand(0.018, 0.068),
+      rand(-15, 15), rand(-16, 16), rand(-11, 11));
+    if (i % 9 === 0) core.flashes.star(pos.x, pos.y, pos.z, POP_COLD, 0.12, core.now + rand(0, 0.065), 0.055, 4, 0.2, 0.62, 0.45, 6);
   }
 }

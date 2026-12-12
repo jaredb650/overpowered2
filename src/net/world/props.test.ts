@@ -266,6 +266,139 @@ describe('barrels and props are one world in co-op', () => {
     game.dispose();
   });
 
+  it('a running guest moves a chair immediately, with one kick on each screen and no damage', async () => {
+    const { game, all, run, a } = await table();
+    const chair = (s: Side) => s.objects.props.props[2]!;
+    stand(a, 10, 6);
+    const hp = chair(a).hp;
+    expect(a.objects.bumpProp(chair(a).collider, V(0, 0, -10), false)).toBe(true);
+    expect(chair(a).body).not.toBeNull();
+    expect(chair(a).collider).toBeNull();
+    run(0.15);
+    for (const s of all) {
+      expect(chair(s).body!.linvel().z).toBeCloseTo(-5.2);
+      expect(chair(s).hp).toBe(hp);
+      expect(s.r.record.sounds.filter(id => id === 'body_thud')).toHaveLength(1);
+    }
+    expect(game.relay.sent('prop').filter(p => p.op === 'bump')).toHaveLength(1);
+    expect(game.relay.sent('prop').filter(p => p.op === 'knock')).toHaveLength(game.guests.length);
+    run(3);
+    expect(a.seat.world.propStats.asks).toBe(0);
+    game.dispose();
+  });
+
+  it('a guest rush breaks a monitor, while a run and a remote bump on a copier do nothing', async () => {
+    const { game, all, run, a } = await table();
+    stand(a, 14, 5.8);
+    const monitor = a.objects.props.props[3]!;
+    expect(a.objects.bumpProp(monitor.collider, V(0, 0, -10), false)).toBe(false);
+    expect(a.objects.bumpProp(monitor.collider, V(0, 0, -22), true)).toBe(true);
+    expect(monitor.alive).toBe(false);
+    run(0.15);
+    expect(all.every(s => !whole(s)[3])).toBe(true);
+    stand(a, -20, -19);
+    game.guests[0]!.room.channel('action').send(batchOf('shared-test', [
+      { t: 'prop', op: 'bump', id: 1, rush: true, v: [0, 0, -24] },
+    ]));
+    run(0.15);
+    expect(all.every(s => whole(s)[1])).toBe(true);
+    game.dispose();
+  });
+
+  it('restores a refused chair prediction and its collider from a sparse snapshot', async () => {
+    const { game, run, a, host } = await table(1);
+    const chair = a.objects.props.props[2]!;
+    expect(a.objects.bumpProp(chair.collider, V(0, 0, -20), true)).toBe(true);
+    run(0.15);
+    expect(host.objects.props.props[2]!.body).toBeNull();
+    expect(host.seat.world.propStats.refused).toBe(1);
+    run(3);
+    expect(chair.body).toBeNull();
+    expect(chair.collider).not.toBeNull();
+    expect(chair.p.toArray()).toEqual([10, 0, 5]);
+    game.dispose();
+  });
+
+  it('structural glass opens once on every screen, with a silent late join and no intact falling sheet', async () => {
+    const { game, all, run, host, a, b } = await table(2, false);
+    const add = (s: Side) => s.objects.destruction.addCluster({
+      id: 'test-glass', kind: 'storefront', batched: true, nodes: [
+        { id: 'pane', pos: [10, 1.4, 25], half: [8, 1.4, 0.03], lazyFracture: true, mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'wall' },
+      ],
+    }).nodes[0]!;
+    const nodes = all.map(add);
+    a.seat.world.begin();
+    game.relay.flush();
+    stand(a, 17.8, 26);
+    expect(a.objects.shatterGlass(nodes[1]!.staticCollider, V(17.8, 1, 25), 'player_rush', 0.6)).toBe(true);
+    expect(nodes[1]!.staticCollider).toBeNull();
+    expect(nodes[0]!.staticCollider).not.toBeNull();
+    run(0.2);
+    expect(nodes[0]!.staticCollider).toBeNull();
+    expect(host.objects.destruction.activeDynamicBodies).toBe(0);
+    expect(nodes[2]!.staticCollider).not.toBeNull();
+    b.seat.world.begin();
+    game.relay.flush();
+    expect(nodes.every(n => n.staticCollider === null)).toBe(true);
+    expect(all.map(s => s.r.record.sounds.filter(id => id === 'glass_break').length)).toEqual([1, 1, 0]);
+    game.dispose();
+  });
+
+  it('combines hits from different players on a large pane and never makes a second break', async () => {
+    const { game, all, run, a, b } = await table();
+    const nodes = all.map(s => s.objects.destruction.addCluster({
+      id: 'storefront', kind: 'storefront', batched: true, nodes: [
+        { id: 'glass', pos: [10, 1.4, 25], half: [8, 1.4, 0.03], lazyFracture: true, mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'wall' },
+      ],
+    }).nodes[0]!);
+    const at = V(17, 1, 25);
+    a.objects.damageExplosive(nodes[1]!.staticCollider, 6, 'smg', at);
+    run(0.2);
+    expect(nodes[0]!.hp).toBeGreaterThan(0);
+    expect(nodes[0]!.hp).toBeLessThan(15);
+    b.objects.damageExplosive(nodes[2]!.staticCollider, 6, 'smg', at);
+    run(0.2);
+    expect(nodes.every(n => n.state === 'gone' && !n.staticCollider)).toBe(true);
+    expect(all.map(s => s.r.record.sounds.filter(id => id === 'glass_break').length)).toEqual([1, 1, 1]);
+    game.dispose();
+  });
+
+  it('shares panes from overlapping guest blasts without relaying each shard or damaging distant glass', async () => {
+    const { game, all, run, a, b } = await table();
+    const rows = all.map(s => s.objects.destruction.addCluster({
+      id: 'windows', kind: 'storefront', batched: true,
+      nodes: [0, 2, 20].map(x => ({
+        id: 'pane-' + x, pos: [x, 1, 25], half: [0.95, 1, 0.03], mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'wall',
+      })),
+    }).nodes);
+    a.objects.damageExplosivesInRadius(V(1, 1, 26), 3, 100, 'grenade');
+    b.objects.damageExplosivesInRadius(V(1, 1, 24), 3, 100, 'grenade');
+    expect(rows[0]![0]!.staticCollider).not.toBeNull();
+    expect(rows[1]![0]!.staticCollider).toBeNull();
+    run(3);
+    for (const row of rows) expect(row.map(n => n.state)).toEqual(['gone', 'gone', 'intact']);
+    expect(all.map(s => s.r.record.sounds.filter(id => id === 'glass_break').length)).toEqual([2, 2, 2]);
+    expect(game.relay.sent('prop').filter(p => p.op === 'pane')).toHaveLength(2);
+    expect(a.seat.world.propStats.asks + b.seat.world.propStats.asks).toBe(0);
+    game.dispose();
+  });
+
+  it('restores rejected structural glass after the host corrects a guest', async () => {
+    const { game, all, run, a } = await table(1);
+    const nodes = all.map(s => s.objects.destruction.addCluster({
+      id: 'test-skylight', kind: 'skylight', batched: true, nodes: [
+        { id: 'pane', pos: [10, 4, 7], half: [2, 0.03, 1], mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'slab' },
+      ],
+    }).nodes[0]!);
+    expect(a.objects.shatterGlass(nodes[1]!.staticCollider, V(10, 4, 7), 'slam')).toBe(true);
+    expect(nodes[1]!.staticCollider).toBeNull();
+    run(3);
+    expect(nodes.every(n => n.state === 'intact' && n.staticCollider)).toBe(true);
+    a.r.physics.flushQueries();
+    expect(a.objects.isBreakableGlass(under(a, 10, 7))).toBe(true);
+    game.dispose();
+  });
+
   it('a barrel comes back on the host and on every guest together, never on its own clock on a guest', async () => {
     const { game, all, run, host } = await table(1);
     shoot(host, 60, 0);

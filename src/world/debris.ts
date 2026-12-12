@@ -15,7 +15,7 @@ export type DebrisMat = 'plywood' | 'rust' | 'steelDark' | 'concrete' | 'plaster
 const MATS: readonly DebrisMat[] = ['plywood', 'rust', 'steelDark', 'concrete'];
 
 export const DebrisTuning = {
-  /** Bodies moving at once. Past this a new piece freezes the oldest moving one where it is. */
+  /** Bodies moving at once. Past this a new piece retires an old one instead of suspending it in midair. */
   maxBodies: 90,
   /** Pieces per material, moving or still. */
   capacity: 160,
@@ -36,6 +36,7 @@ interface Piece {
   body: RAPIER.RigidBody | null;
   alive: boolean;
   born: number;
+  sequence: number;
   still: number;
   restedAt: number;
   restingIndex: number;
@@ -50,6 +51,7 @@ interface Piece {
   readonly v: THREE.Vector3;
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -69,20 +71,43 @@ export class Debris {
   private readonly all: Piece[] = [];
   private time = 0;
   private ready = false;
+  private sequence = 0;
+  private nextContact = 0;
+  private wakes = 0;
+  private readonly hear: RadialListener = (c, r, s, band) => this.blast(c, r, s, band);
 
   /** `mats` are the materials this pool throws; the walls' own four by default. */
   constructor(private readonly ctx: Ctx, private readonly material: (m: Mat) => THREE.Material, private readonly mats: readonly DebrisMat[] = MATS) {
     this.root.name = 'debris';
     this.root.matrixAutoUpdate = false;
     this.root.updateMatrix();
-    const hear: RadialListener = (c, r, s, band) => this.blast(c, r, s, band);
-    ctx.physics.radialListeners?.add(hear);
-    ctx.physics.bandListeners?.add(hear);
+    ctx.physics.radialListeners?.add(this.hear);
+    ctx.physics.bandListeners?.add(this.hear);
   }
 
   /** Pre-builds instanced meshes during world load so the first explosion doesn't stall on allocation/compile. */
   warm(): void {
     this.ensure();
+  }
+
+  /** Disturb loose scraps only. Reserve body slots for destruction and never relight old fuel. */
+  scatter(at: THREE.Vector3, radius: number, speed: number): void {
+    if (!this.resting.length || radius <= 0 || speed <= 0) return;
+    for (let i = this.resting.length - 1; i >= 0; i--) {
+      if (this.wakes >= 3 || this.moving.length >= DebrisTuning.maxBodies - 8) break;
+      const c = this.resting[i]!;
+      if (c.burnTimer > 0 || this.time - c.restedAt < 0.18 || this.time - c.restedAt >= DebrisTuning.linger) continue;
+      const d2 = c.p.distanceToSquared(at);
+      if (d2 >= radius * radius) continue;
+      const mass = 8 * c.half.x * c.half.y * c.half.z * DebrisTuning.density[c.mat];
+      if (mass > 12) continue;
+      const impulse = speed * (1 - Math.sqrt(d2) / radius) / Math.sqrt(1 + mass * 0.45);
+      if (impulse < 0.65) continue;
+      _v.subVectors(c.p, at).setY(0).normalize().multiplyScalar(impulse);
+      _v.y = impulse * 0.62;
+      this.throw(c.mat, c.p, c.q, c.half, _v, 12, undefined, c);
+      this.wakes++;
+    }
   }
 
   /** Throws again every resting piece in the blast, out from its middle and up, harder the nearer. */
@@ -98,26 +123,48 @@ export class Debris {
       if (band && (d < band.inner || d >= band.outer)) continue;
       const speed = Math.min(16 * (band?.top ?? 1), strength * 0.15 * (1 - d / radius));
       if (speed < 1) continue;
+      if (this.moving.length >= DebrisTuning.maxBodies) break;
       _v.subVectors(c.p, center).setY(0).normalize().multiplyScalar(speed);
       _v.y = speed * (0.5 + Math.random() * 0.4);
       this.throw(c.mat, c.p, c.q, c.half, _v, 10, undefined, c);
     }
   }
 
-  /** A unit box per material, with the map's uv and colour channels so the world's materials draw it as they draw a wall. */
+  /** One instanced shape per material, with the same UV and colour channels as the walls. */
   private ensure(): void {
     if (this.ready) return;
     this.ready = true;
     for (const mat of this.mats) {
       const geo = new Geo();
-      geo.use(mat).box(0, 0, 0, 0.5, 0.5, 0.5);
+      geo.use(mat);
+      if (mat === 'glass') {
+        // A broken pane narrows to a point instead of throwing square tiles.
+        geo.tri(-0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
+        geo.tri(0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.18, 0.5, -0.5);
+        geo.quad(-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5);
+        geo.quad(0.5, -0.5, -0.5, -0.18, 0.5, -0.5, -0.18, 0.5, 0.5, 0.5, -0.5, 0.5);
+        geo.quad(-0.18, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
+      } else {
+        const rough = mat === 'dirt' || mat === 'plaster' || mat === 'concrete';
+        geo.bevel(0, 0, 0, 0.5, 0.5, 0.5, rough ? 0.14 : 0.035);
+      }
       const b = [...geo.buckets.values()][0]!;
+      // Break the symmetry of the bevel without splitting shared corners.
+      if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') {
+        for (let i = 0; i < b.nv * 3; i += 3) {
+          const x = b.p[i]!, y = b.p[i + 1]!, z = b.p[i + 2]!;
+          b.p[i] = x * (0.84 + y * 0.31);
+          b.p[i + 1] = y * (0.88 - x * z * 0.46);
+          b.p[i + 2] = z * (0.80 - x * 0.37);
+        }
+      }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, b.nv * 3), 3));
       g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 3), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(b.uv.slice(0, b.nv * 2), 2));
       g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
       g.setIndex(new THREE.BufferAttribute(b.nv <= 65535 ? new Uint16Array(b.idx.subarray(0, b.ni)) : b.idx.slice(0, b.ni), 1));
+      if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') g.computeVertexNormals();
       const cap = DebrisTuning.capacity;
       const mesh = new THREE.InstancedMesh(g, this.material(mat), cap);
       mesh.name = `debris:${mat}`;
@@ -141,7 +188,7 @@ export class Debris {
       this.dirtyMax.set(mat, -1);
       this.colorDirty.set(mat, false);
       const pool: Piece[] = Array.from({ length: cap }, () => ({
-        mat, slot: -1, body: null, alive: false, born: 0, still: 0, restedAt: -1, restingIndex: -1,
+        mat, slot: -1, body: null, alive: false, born: 0, sequence: 0, still: 0, restedAt: -1, restingIndex: -1,
         r: 1, g: 1, b: 1, burnTimer: 0, heatClock: 0,
         half: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
       }));
@@ -218,7 +265,7 @@ export class Debris {
         // Evict the oldest live piece of this material.
         let oldest = active[0]!;
         for (let i = 1; i < active.length; i++) {
-          if (active[i]!.born < oldest.born) oldest = active[i]!;
+          if (active[i]!.sequence < oldest.sequence) oldest = active[i]!;
         }
         this.retire(oldest);
       }
@@ -227,7 +274,14 @@ export class Debris {
       active.push(c);
       mesh.count = active.length;
     }
-    if (this.moving.length >= DebrisTuning.maxBodies) this.freeze(this.moving[0]!);
+    if (this.moving.length >= DebrisTuning.maxBodies) {
+      // Removal swaps the tail into the free slot. Pick by age, otherwise each new piece
+      // immediately evicts its predecessor and leaves a stack of frozen boards in the sky.
+      let oldest = this.moving[0]!;
+      for (const other of this.moving) if (other.sequence < oldest.sequence) oldest = other;
+      if (oldest.still > 0.12) this.freeze(oldest);
+      else this.retire(oldest);
+    }
     // A thin board would slip through the floor's contact in one step at speed; it is thrown a little thicker than it looks.
     const hx = Math.max(half.x, 0.03), hy = Math.max(half.y, 0.03), hz = Math.max(half.z, 0.03);
     const body = world.createRigidBody(
@@ -250,10 +304,12 @@ export class Debris {
     c.body = body;
     c.alive = true;
     c.born = this.time;
+    c.sequence = ++this.sequence;
     c.still = 0;
     c.restedAt = -1;
     c.burnTimer = Math.max(again ? c.burnTimer : 0, burnSeconds);
     c.heatClock = 0;
+    c.v.copy(vel);
     c.half.copy(half);
     c.p.copy(pos);
     c.q.copy(q);
@@ -347,8 +403,9 @@ export class Debris {
   }
 
   update(dt: number): void {
-    if (!this.ready) return;
+    if (!this.ready || (!this.moving.length && !this.resting.length)) return;
     this.time += dt;
+    this.wakes = 0;
     const t = DebrisTuning;
     const fx = this.ctx.fx;
     let burnTrails = 0;
@@ -359,7 +416,15 @@ export class Debris {
       const body = c.body!;
       body.translation(c.p);
       body.rotation(c.q);
+      const falling = -c.v.y;
       body.linvel(c.v);
+      if (falling > 5 && c.v.y > -falling * 0.25 && this.time >= this.nextContact) {
+        // A sharp change in velocity marks contact with the actual floor, at any elevation.
+        // Limit a shower to one small response per pool per 90 ms.
+        this.nextContact = this.time + 0.09;
+        if (c.mat === 'steelDark' || c.mat === 'rust') fx?.sparks?.(c.p, UP, 4, 0xffbf76);
+        else if (c.mat !== 'glass') fx?.dust?.(c.p, UP, Math.min(0.85, falling * 0.048));
+      }
       this.write(c, 1);
       if (c.burnTimer > 0) {
         c.burnTimer = Math.max(0, c.burnTimer - dt);
@@ -417,7 +482,19 @@ export class Debris {
     return this.moving.length + this.resting.length;
   }
 
+  dispose(): void {
+    this.ctx.physics.radialListeners?.delete(this.hear);
+    this.ctx.physics.bandListeners?.delete(this.hear);
+    this.clear();
+    for (const mesh of this.meshes.values()) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+  }
+
   clear(): void {
+    this.wakes = 0;
+    this.sequence = this.nextContact = 0;
     if (!this.ready) return;
     for (const c of this.all) if (c.alive) this.retire(c);
     this.flushDirty();

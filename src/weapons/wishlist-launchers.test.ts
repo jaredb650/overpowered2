@@ -249,6 +249,7 @@ describe('Howitzer artillery explosion recipe and mech 105 mm arm wiring', () =>
       const core = {
         birth: 0,
         now: 0,
+        blastDetail: () => 1,
         shockColor: { r: 1, g: 1, b: 1 },
         waveColor: { r: 1, g: 1, b: 1 },
         floorAt: () => 0,

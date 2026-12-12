@@ -498,7 +498,7 @@ function randomInBall(radius: number): void {
 
 /**
  * Three flat-coloured layers at one origin instead of a colour ramp: red body, orange inside it, a
- * yellow-white heart that burns out first. All of it is at full size on frame one.
+ * yellow-white heart that burns out first. The flash leads the expanding outer lobes.
  */
 export function fireball(
   core: FxCore, x: number, y: number, z: number, R: number, pal: FirePalette, floor: number, density = 1, lifeScale = 1,
@@ -511,12 +511,12 @@ export function fireball(
   s.add(x, y, z, 0, 0, 0, 0);
   // Lobes sit well apart, so as each one erodes toward its own centre the ball breaks up instead of
   // staying a solid disc in front of the target.
-  s.begin(pal.outer, 1, b, 0.24 * lifeScale, 0.26 * R, 0.4 * R, 7, 0.6, 0.03, SmokeMode.Fire);
+  s.begin(pal.outer, 1, b, 0.28 * lifeScale, 0.16 * R, 0.38 * R, 7, 0.6, 0.03, SmokeMode.Fire);
   lobes(s, x, y, z, R, Math.ceil(8 * density), 0.34, push, 0.4, floor + 0.3 * R);
-  s.begin(pal.mid, 1, b, 0.18 * lifeScale, 0.2 * R, 0.31 * R, 7, 0.4, 0.03, SmokeMode.Fire);
-  lobes(s, x, y, z, R, Math.ceil(7 * density), 0.22, push, 0.3, floor + 0.24 * R);
+  s.begin(pal.mid, 1, b, 0.21 * lifeScale, 0.17 * R, 0.3 * R, 7, 0.4, 0.03, SmokeMode.Fire);
+  lobes(s, x, y, z, R, Math.ceil(6 * density), 0.22, push, 0.3, floor + 0.24 * R);
   s.begin(pal.inner, 1, b, 0.11 * lifeScale, 0.15 * R, 0.22 * R, 7, 0, 0.03, SmokeMode.Fire);
-  lobes(s, x, y, z, R, Math.ceil(5 * density), 0.11, push * 1.6, 0, floor + 0.17 * R);
+  lobes(s, x, y, z, R, Math.ceil(4 * density), 0.11, push * 1.6, 0, floor + 0.17 * R);
 }
 
 /**
@@ -528,20 +528,27 @@ function lobes(
 ): void {
   for (let i = 0; i < count; i++) {
     randomInBall(spread * R);
-    s.add(x + _p.x, Math.max(y + _p.y, minY), z + _p.z, _p.x * push, _p.y * push + rise * R, _p.z * push, rand(-1.5, 1.5));
+    // Start tightly grouped. Uneven radial kicks pull the silhouette apart as the core burns out.
+    const drive = push * rand(1.35, 2.15);
+    const lift = Math.abs(_p.y);
+    s.add(x + _p.x * 0.62, Math.max(y + _p.y * 0.72, minY), z + _p.z * 0.62,
+      _p.x * drive, lift * drive + rise * R, _p.z * drive, rand(-2.4, 2.4));
   }
 }
 
 /** Cold, thin, and gone inside two seconds. Spread wide and capped so overlapping quads never turn black. */
-export function smokeColumn(core: FxCore, x: number, y: number, z: number, R: number, count: number): void {
+export function smokeColumn(core: FxCore, x: number, y: number, z: number, R: number, count: number, hotFront = false): void {
   const b = core.birth;
   const s = core.smoke;
   const n = Math.min(count, 10);
   for (let i = 0; i < n; i++) {
-    const life = rand(0.85, 1.45);
-    s.begin(i % 3 ? SMOKE.mid : SMOKE.dark, 0.26, b, life, 0.14 * R, 0.31 * R, 2.2, 1.1 + 0.1 * R, 0.28, SmokeMode.Lit);
-    randomInBall(0.38 * R);
-    s.add(x + _p.x, y + Math.abs(_p.y) * 0.65, z + _p.z, _p.x * 1.75, rand(0.9, 1.6) * R * 0.5, _p.z * 1.75, rand(-0.5, 0.5));
+    // Keep the roots together and separate the tops. The last wisps arrive after the flash.
+    const a = i * 2.4 + rand(-0.5, 0.5);
+    const k = rand(0.68, 1.15);
+    const dx = Math.cos(a) * R, dz = Math.sin(a) * R;
+    s.begin(i % 3 ? SMOKE.mid : SMOKE.dark, 0.32 / k, b + i * 0.028, rand(0.8, 1.55),
+      0.10 * R, 0.34 * R * k, 2.5, 1.1 + 0.1 * R, 0.51, hotFront ? SmokeMode.Backlit : SmokeMode.Lit);
+    s.add(x + dx * 0.08, y + 0.11 * R, z + dz * 0.08, dx * 0.6 * k, rand(0.62, 1.44) * R, dz * 0.6 * k, rand(-1, 1));
   }
 }
 
@@ -555,8 +562,11 @@ export function groundDust(core: FxCore, x: number, floorY: number, z: number, R
     const a = (i / n) * 6.2832 + rand(-0.2, 0.2);
     const c = Math.cos(a);
     const d = Math.sin(a);
-    s.begin(SMOKE.dust, 0.3, b, rand(0.45, 0.8), 0.11 * R, 0.22 * R, 4, 0.5, 0.22, SmokeMode.Lit);
-    s.add(x + c * 0.22 * R, floorY + 0.12 * R * 0.4, z + d * 0.22 * R, c * speed, rand(0.4, 1.2), d * speed, rand(-1, 1));
+    const size = R * rand(0.13, 0.23);
+    const out = speed * rand(0.74, 1.12);
+    s.begin(i % 3 ? SMOKE.dust : SMOKE.mid, 0.23, b + rand(0, 0.055), rand(0.45, 0.86),
+      size * 0.42, size, 4, 0.5, 0.56, SmokeMode.Lit);
+    s.add(x + c * 0.16 * R, floorY + size * 0.42, z + d * 0.16 * R, c * out, size * rand(0.5, 1.4), d * out, rand(-1.6, 1.6));
   }
 }
 
@@ -586,6 +596,29 @@ function darkDebris(core: FxCore, x: number, y: number, z: number, count: number
   const v = 11 * speed;
   for (let i = 0; i < count; i++) {
     c.add(x, y, z, rand(-h, h), rand(1, v), rand(-h, h), rand(0.08, 0.2) * Math.max(speed, 0.8), rand(-12, 12), rand(-12, 12), rand(-12, 12));
+  }
+}
+
+/** A few coherent fingers of debris break through the flash. Smaller knots follow the leading shard. */
+function ejecta(core: FxCore, x: number, floor: number, z: number, R: number, scale: number, face?: THREE.Vector3): void {
+  const n = Math.min(6, Math.ceil(4 * scale));
+  const size = Math.min(12, R);
+  const turn = rand(0, Math.PI * 2);
+  const s = core.smoke;
+  const c = core.chips.begin('shard', CHIP.debris, core.birth, 1.4, -20, floor, 0.25, 0.5);
+  for (let i = 0; i < n; i++) {
+    const a = turn + (i + rand(-0.23, 0.23)) * 6.2832 / n;
+    const vx = (Math.cos(a) + (face?.x ?? 0)) * size;
+    const vz = (Math.sin(a) + (face?.z ?? 0)) * size;
+    const vy = rand(0.72, 1.55) * size;
+    c.add(x, floor + 0.15, z, vx * 1.6, vy * 1.8, vz * 1.6, size * 0.028, rand(-13, 13), 8, -11);
+    for (let j = 0; j < 3; j++) {
+      const drive = 2.35 - j * 0.61;
+      const width = size * (0.105 + j * 0.042);
+      s.begin(j === 0 ? SMOKE.dark : SMOKE.mid, 0.44 - j * 0.08, core.birth + 0.012 * j,
+        rand(0.36, 0.61), width * 0.32, width, 4.2, -4.5, 0.46, SmokeMode.Backlit);
+      s.add(x, floor + width * 0.44, z, vx * drive, vy * drive, vz * drive, rand(-2, 2));
+    }
   }
 }
 
@@ -736,11 +769,13 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   const floor = core.floorAt(x, y, z);
   const reach = clamp(R / r.base, 0.4, 2.5);
 
-  if (r.smoke) smokeColumn(core, x, y, z, R * (r.hellfire ? 0.62 : 1), Math.ceil(r.smoke * scale));
+  // Thin overlapping secondary particles, keeping flash, light, shock radius, duration and crater intact.
+  const density = scale * core.blastDetail(R);
+  if (r.smoke) smokeColumn(core, x, y, z, R * (r.hellfire ? 0.62 : 1), Math.ceil(r.smoke * density), r.fire === FLAME);
   const nearFloor = y - floor < R * 0.75;
-  if (r.dust && nearFloor) groundDust(core, x, floor, z, R, Math.ceil((kind === 'thermobaric' ? 24 : 12) * scale));
+  if (r.dust && nearFloor) groundDust(core, x, floor, z, R, Math.ceil((kind === 'thermobaric' ? 24 : 12) * density));
   if (r.fountain && nearFloor) {
-    fountain(core, x, z, floor, R, scale, r.fountain, r.base, core.surfaceAt(x, y, z));
+    fountain(core, x, z, floor, R, density, r.fountain, r.base, core.surfaceAt(x, y, z));
     groundDust(core, x, floor, z, R * 1.5, 16);
   }
   const wall = SHOCK_WALLS[kind];
@@ -749,11 +784,11 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   if (r.fire) {
     // Hellfire's radius is huge, but the fireball should sit inside a chip storm, not swallow it.
     const fireR = (r.hellfire ? 0.5 : 1) * R * r.fireScale * Math.sqrt(scale);
-    fireball(core, x, y, z, fireR, r.fire, floor, scale, r.fireLife ?? 1);
+    fireball(core, x, y, z, fireR, r.fire, floor, density, r.fireLife ?? 1);
     if (r.lingerFlames) {
       const s = core.smoke;
       const birth = core.birth;
-      const count = Math.ceil(r.lingerFlames * Math.min(scale, 1.6));
+      const count = Math.ceil(r.lingerFlames * Math.min(density, 1.6));
       for (let i = 0; i < count; i++) {
         const t = i / count;
         const pick = Math.random();
@@ -777,22 +812,23 @@ export function explosion(core: FxCore, position: THREE.Vector3, options: Omit<E
   const speed = Math.sqrt(reach) * 1.3;
   const sizeK = Math.sqrt(scale);
   for (const [color, count] of r.chips) {
-    const n = Math.round(count * scale);
+    const n = Math.round(count * density);
     if (r.hellfire) hellfireBurst(core, x, y, z, color, n, floor, speed, sizeK);
     else chipBurst(core, x, y, z, color, n, floor, speed, sizeK * 1.5);
   }
   if (r.debris) {
-    darkDebris(core, x, y, z, Math.ceil(r.debris * scale), speed, floor);
-    debrisStreaks(core, x, y, z, Math.ceil(r.debris * 1.4 * scale), 26 * speed, floor);
+    darkDebris(core, x, y, z, Math.ceil(r.debris * density), speed, floor);
+    if (r.fire === FLAME && !r.fountain && nearFloor && y - floor < R * 0.25 && R >= 3) ejecta(core, x, floor, z, R, density, options.normal);
+    debrisStreaks(core, x, y, z, Math.ceil(r.debris * 1.4 * density), 26 * speed, floor);
   }
   if (r.sparks) {
     const s = core.streaks.begin(r.sparkColor, core.birth, 0.5, -20, floor, 0.028, 1.3);
-    const n = Math.round(r.sparks * scale);
+    const n = Math.round(r.sparks * density);
     const h = 13 * speed;
     const v = 18 * speed;
     for (let i = 0; i < n; i++) s.add(x, y, z, rand(-h, h), rand(0, v), rand(-h, h), rand(0.02, 0.04));
   }
-  if (r.embers) embers(core, x, y, z, Math.max(1, R * 0.3), Math.ceil(r.embers * scale));
+  if (r.embers) embers(core, x, y, z, Math.max(1, R * 0.3), Math.ceil(r.embers * density));
 
   if (r.shockReach > 0) shockSphere(core, x, y, z, R, r);
 

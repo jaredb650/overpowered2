@@ -412,6 +412,42 @@ export class Objects implements WorldObjects {
     return !!collider && this.byCollider.has(collider.handle);
   }
 
+  scatterLoose(at: THREE.Vector3, radius: number, speed: number): void {
+    this.walls.debris.scatter(at, radius, speed);
+    this.props.debris.scatter(at, radius, speed);
+    this.destruction.splinters.scatter(at, radius, speed);
+  }
+
+  bumpProp(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean {
+    return this.props.bump(collider, velocity, rush);
+  }
+
+  isBreakableGlass(collider: RAPIER.Collider | null): boolean {
+    if (!collider) return false;
+    return this.props.isGlass(collider) || this.destruction.isGlass(collider);
+  }
+
+  shatterGlass(
+    collider: RAPIER.Collider | null,
+    hitPoint?: THREE.Vector3,
+    source = 'glass_breach',
+    adjacentRadius = 0,
+  ): boolean {
+    if (!collider) return false;
+    let broke = false;
+    if (this.props.isGlass(collider)) {
+      broke = this.props.hit(collider, 999, source);
+    } else if (this.destruction.isGlass(collider)) {
+      broke = this.destruction.shatterPane(collider, hitPoint, source);
+    }
+    if (!broke) return false;
+    if (adjacentRadius > 0 && hitPoint) {
+      this.props.shatterGlassInRadius(hitPoint, adjacentRadius, source);
+      this.destruction.shatterGlassInRadius(hitPoint, adjacentRadius, source);
+    }
+    return true;
+  }
+
   damageExplosive(
     collider: RAPIER.Collider | null,
     amount: number,
@@ -501,8 +537,9 @@ export class Objects implements WorldObjects {
     if (e) this.hurt(e, amount, source);
   }
 
-  /** Host: a guest's blast on the barrels and the props. The walls are not this lane's (world/structures.ts). */
+  /** Host resolves the glass in a guest's blast alongside barrels and props. */
   hostBlast(center: THREE.Vector3, radius: number, amount: number, source: string): void {
+    this.destruction.blast(center, radius, amount, source, undefined, true);
     this.blastOwn(center, radius, amount, source);
   }
 
@@ -1039,6 +1076,8 @@ export class Objects implements WorldObjects {
   dispose(): void {
     this.doors?.dispose();
     this.water?.dispose();
+    this.walls.debris.dispose();
+    this.props.dispose();
     this.fire.dispose();
     this.destruction.dispose();
   }

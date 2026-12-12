@@ -32,6 +32,12 @@ varying vec3 vOpB;
 `;
 
 export const DECAL_VERT_MAIN = /* glsl */ `
+// A single mark can follow thousands of unused stain slots. Skip all transforms and
+// lighting varyings for those slots, including the normal transform of a zero matrix.
+if (instanceMatrix[3].w == 0.0) {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  return;
+}
 vOpDecal = aDecal;
 float opCell = floor(aDecal.x);
 vOpRect = opCell < ${f(SMALL_CELLS)}
@@ -444,15 +450,34 @@ if (opKind > 5.5) {
     opA = vec4(1.0, 1.0, 1.0, alpha);
   }
 } else {
+  // Keep the mip footprint inside this cell at range. A fleck beside glass cannot sample its neighbour.
+  vec2 dx = dFdx(opP), dy = dFdy(opP);
+  vec2 uvADx = dx * min(1.0, 0.22 / max(length(dx), 1e-5)) * vOpRect.zw;
+  vec2 uvADy = dy * min(1.0, 0.22 / max(length(dy), 1e-5)) * vOpRect.zw;
+  // Analytic relief in the centre of a small impact. Anchor the rim and move the
+  // bottom away from the eye. Disappear smoothly before the cavity is subpixel.
+  float cell = floor(vOpDecal.x);
+  bool soil = cell == ${f(CELL.bulletDirt)};
+  bool pit = cell < 4.0 || soil;
+  if (pit) {
+    vec2 q = opP - 0.5;
+    float bowl = 1.0 - smoothstep(0.02, soil ? 0.19 : 0.14, length(q));
+    float relief = 1.0 - smoothstep(0.012, 0.05, max(length(dx), length(dy)));
+    vec3 eye = normalize(vViewPosition);
+    vec2 slope = vec2(dot(eye, vOpT), dot(eye, vOpB)) / max(vOpSize, vec2(0.001));
+    opP -= slope * (0.028 * relief * bowl / max(0.5, dot(eye, opN)));
+  }
   vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
-  vec2 uvADx = dFdx(uvA);
-  vec2 uvADy = dFdy(uvA);
   if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
   opA = textureGrad(opDecalA, uvA, uvADx, uvADy);
   if (opA.a < 0.004) discard;
   opS = textureGrad(opDecalS, uvA, uvADx, uvADy);
   opTilt = opS.xy * 2.0 - 1.0;
   opRough = opS.z;
+  // Freshly exposed faces catch scattered skylight, including the fine white glass edges.
+  if (cell < 6.0 || soil) {
+    opGlow = opA.rgb * vec3(0.012, 0.018, 0.027) * (0.65 + 0.35 * abs(opTilt.y));
+  }
 }
 float opDry = 0.0;
 bool opIsPourPool = opBlood && opKind < 1.5 && floor(vOpDecal.x) >= 26.5 && floor(vOpDecal.x) < 29.5;

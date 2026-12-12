@@ -23,7 +23,7 @@ import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion, kneeBoom } from './recipes/explosions';
-import { impact } from './recipes/impacts';
+import { glassBreak, impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
 import { KneeTrailPool, type KneeTrailStats } from './recipes/kneeTrail';
@@ -117,6 +117,10 @@ class Fx implements FxSystem {
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
     impact(this.core, position, normal, surface, scale);
+  }
+
+  glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
+    glassBreak(this.core, center, rotation, half);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {

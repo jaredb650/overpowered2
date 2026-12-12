@@ -60,6 +60,7 @@ export const RING_OF: Readonly<Record<DecalKind, DecalRing>> = {
   bullet: 'mark',
   bulletMetal: 'mark',
   bulletGlass: 'mark',
+  bulletDirt: 'mark',
   exit: 'mark',
   slash: 'mark',
   crack: 'mark',

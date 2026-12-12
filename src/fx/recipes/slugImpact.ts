@@ -62,7 +62,7 @@ interface SlugLook {
   sparks: number;
   spark: Rgb;
   /** Bullet-hole decal and its quad edge, metres; a crack round it on stone. */
-  decal: 'bullet' | 'bulletMetal' | 'bulletGlass' | null;
+  decal: 'bullet' | 'bulletMetal' | 'bulletGlass' | 'bulletDirt' | null;
   decalSize: number;
   crack: boolean;
 }
@@ -86,7 +86,7 @@ export const SLUG_LOOKS: Readonly<Record<SurfaceKind, SlugLook | null>> = {
   dirt: {
     ...STONE_LOOK, tones: EARTH, jet: 13, speed: 18, size: 1, lift: -2.6, alpha: 0.5, ring: 16, ringAlpha: 0.24, life: 1.3,
     grit: 44, gritColor: hot(0x7d6c57, 0.85), chunks: 12, chunk: CHIP.dirt, shape: 'gem', chunkSize: 0.09, crack: false,
-    decalSize: 0.38,
+    decal: 'bulletDirt', decalSize: 0.38,
   },
   metal: {
     ...STONE_LOOK, tones: SOOT, jet: 6, speed: 8, size: 0.8, lift: 0.3, alpha: 0.4, ring: 10, ringAlpha: 0.12, haze: 1, life: 1,
@@ -121,70 +121,28 @@ export const SLUG_CROWD_WINDOW = 0.8;
 /** The `impactScale` the fallbacks use: the slug's own (mods.ts `mattockSlug`). */
 export const SLUG_FALLBACK_SCALE = 2.2;
 
-const CROWD_SLOTS = 8;
-
-/**
- * Whose caps a burst counts against: the hits this frame (`SLUG_PER_FRAME`) and the spots struck lately (`SLUG_CROWD_WINDOW`).
- * The slug has its own; the AUGER's burst (augerImpact.ts) brings another, so neither thins the other's.
- */
-export interface SlugBudget {
-  readonly recent: { readonly x: Float32Array; readonly y: Float32Array; readonly z: Float32Array; readonly t: Float64Array; next: number };
-  readonly frame: { now: number; count: number };
-}
-
-export function makeSlugBudget(): SlugBudget {
-  return {
-    recent: { x: new Float32Array(CROWD_SLOTS), y: new Float32Array(CROWD_SLOTS), z: new Float32Array(CROWD_SLOTS), t: new Float64Array(CROWD_SLOTS).fill(-1e9), next: 0 },
-    frame: { now: -1, count: 0 },
-  };
-}
-
-/** The Mattock slug's own. */
-const SLUG_BUDGET = makeSlugBudget();
-
-function crowded(recent: SlugBudget['recent'], x: number, y: number, z: number, now: number): boolean {
-  let hit = false;
-  const r2 = SLUG_CROWD_RADIUS * SLUG_CROWD_RADIUS;
-  for (let i = 0; i < CROWD_SLOTS; i++) {
-    const age = now - recent.t[i]!;
-    if (age < 0 || age > SLUG_CROWD_WINDOW) continue;
-    const dx = recent.x[i]! - x, dy = recent.y[i]! - y, dz = recent.z[i]! - z;
-    if (dx * dx + dy * dy + dz * dz < r2) hit = true;
-  }
-  const k = recent.next;
-  recent.x[k] = x;
-  recent.y[k] = y;
-  recent.z[k] = z;
-  recent.t[k] = now;
-  recent.next = (k + 1) % CROWD_SLOTS;
-  return hit;
-}
-
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 export function slugImpact(
-  core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1, budget: SlugBudget = SLUG_BUDGET,
+  core: FxCore, point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale = 1, budget = core.slugImpacts,
 ): void {
-  const frame = budget.frame;
   if (surface === 'flesh') {
     bloodHit(core, point, normal, 2);
     return;
   }
   const f = SLUG_LOOKS[surface];
   const now = core.now;
-  if (frame.now !== now) {
-    frame.now = now;
-    frame.count = 0;
-  }
-  if (!f || frame.count++ >= SLUG_PER_FRAME) {
+  const frameIndex = budget.inFrame(now);
+  if (!f || frameIndex >= SLUG_PER_FRAME) {
     impact(core, point, normal, surface, SLUG_FALLBACK_SCALE);
     return;
   }
   const k = Math.sqrt(clamp(scale, 0.5, 2));
   const nx = normal.x, ny = normal.y, nz = normal.z;
   const x = point.x + nx * 0.03, y = point.y + ny * 0.03, z = point.z + nz * 0.03;
-  const again = crowded(budget.recent, x, y, z, now);
+  const again = budget.record(x, y, z, now, SLUG_CROWD_RADIUS, SLUG_CROWD_WINDOW) > 0;
+  if (!again) core.ctx.world?.objects?.scatterLoose?.(point, 0.95 * k, 8 * k);
   const floor = core.floorAt(x, y, z);
   tangents(normal, _t, _b);
   const b = core.birth;

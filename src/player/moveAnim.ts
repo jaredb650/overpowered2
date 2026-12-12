@@ -328,7 +328,11 @@ export class MoveAnim {
     if (this.plant.t === 0 || this.fists.t === 0 || this.plunge.t === 0 || this.drive.t === 0) return;
     const k = smoothstep(ANIM.landFrom, ANIM.landFull, impact);
     if (k <= 0) return;
-    start(this.crunch, 0.22 + 0.26 * k, k);
+    // Let the hands carry their downward momentum through contact on this frame.
+    // The springs brake the impulse even if the player immediately jumps again.
+    this.gy.v -= 1.12 * k;
+    this.gp.v -= 3.6 * k;
+    start(this.crunch, 0.20 + 0.18 * k, k);
     this.cy.v -= 1.1 * k;
   }
 
@@ -635,8 +639,8 @@ export class MoveAnim {
       gr -= 0.1 * b;
     }
     // A long fall: the arms float up.
-    gy += 0.022 * this.fallW;
-    gp += 0.1 * this.fallW;
+    gy += 0.029 * this.fallW;
+    gp += 0.115 * this.fallW;
     gr -= 0.05 * this.fallW;
     if (tuckP >= 0) {
       const b = Math.sin(Math.PI * tuckP);
@@ -646,12 +650,12 @@ export class MoveAnim {
       gr -= 0.08 * b;
     }
     if (crunchP >= 0) {
-      // Down hard in the first fifth, then a slow recovery: the weight of the landing is in how long it takes to come back.
-      const b = hold(crunchP, 0, 0.18, 0.3, 1) * this.crunch.k;
-      gy -= 0.07 * b;
-      gp -= 0.3 * b;
-      gr += 0.12 * b;
-      gz += 0.015 * b;
+      // Load immediately, then release. The elbows take the weight before the wrists unwind.
+      const b = (1 - inOut(seg(crunchP, 0.06, 0.92))) * this.crunch.k;
+      gy -= 0.055 * b;
+      gp -= 0.235 * b;
+      gr += 0.07 * b;
+      gz += 0.018 * hold(crunchP, 0, 0.12, 0.24, 1) * this.crunch.k;
     }
 
     // --- The left hand. One target at a time, the most committed move first.

@@ -40,7 +40,11 @@ const base: Grade = {
 };
 
 export const GRADES: Record<GradeName, Grade> = {
-  default: base,
+  // Preserve cool blacks but keep the unlit side of cover legible through the contrast curve.
+  default: {
+    ...base, exposure: 1.04, contrast: 1.05, lift: [0.001, 0.002, 0.0035],
+    shadowTint: [0.48, 0.51, 0.56], grain: 0.014, vignette: 0.22,
+  },
   // The mains are off. What a white room looks like once the only light left is a red bulb down a corridor.
   blackout: {
     ...base,

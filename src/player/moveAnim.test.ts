@@ -441,4 +441,20 @@ describe('move animation layer', () => {
     s.sliding = false;
     expect(run(a, s, 0.3).step).toBe(0);
   });
+
+  it('starts the heavy landing on contact and releases the hands promptly at low and high frame rates', () => {
+    for (const fps of [30, 60, 144, 240]) {
+      const a = new MoveAnim();
+      const s = source();
+      a.landed(26);
+      let low = 0, time = 0;
+      for (let i = 1; i <= fps / 2; i++) {
+        a.update(1 / fps, s);
+        if (i === 1) expect(a.gunY).toBeLessThan(-0.002);
+        if (a.gunY < low) { low = a.gunY; time = i / fps; }
+      }
+      expect(time).toBeLessThanOrEqual(0.15);
+      expect(Math.abs(a.gunY)).toBeLessThan(0.002);
+    }
+  });
 });

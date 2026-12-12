@@ -280,6 +280,33 @@ describe('support-graph BFS collapse and physics', () => {
     manager.clear();
   });
 
+  it('a supported window tilts with its frame and shatters at release without dropping an intact sheet', () => {
+    const { manager, events } = makeEnv();
+    const cluster = manager.addCluster({
+      id: 'tilting-glass', kind: 'test', batched: true,
+      nodes: [
+        { id: 'frame', pos: [60, 2, 0], half: [0.5, 2, 0.5], mat: 'concrete', hp: 50, tier: 0, anchored: true, kind: 'column' },
+        { id: 'pane', pos: [60, 5, 0], half: [1, 1, 0.03], mat: 'glass', hp: 15, tier: 0, anchored: false, kind: 'wall' },
+      ],
+      links: [['frame', 'pane']],
+    });
+    const breaks: THREE.Vector3[] = [];
+    events.on('world:glassBreak', e => breaks.push(e.position.clone()));
+    const pane = cluster.getNode('pane')!;
+    manager.blast(V(60, 2, 0), 1, 200, 'rocket');
+    stepPhysics(manager, 10);
+    expect(pane.state).toBe('tilting');
+    expect(pane.staticCollider).not.toBeNull();
+    expect(breaks).toHaveLength(0);
+    stepPhysics(manager, 60);
+    expect(pane.state).toBe('gone');
+    expect(pane.staticCollider).toBeNull();
+    expect(pane.dynamicBody).toBeNull();
+    expect(breaks).toEqual([pane.mesh!.position]);
+    expect(breaks[0]!.distanceTo(pane.basePos)).toBeGreaterThan(0.1);
+    manager.clear();
+  });
+
   it('deals lethal kinetic crush damage when a fast falling chunk hits a living enemy', () => {
     const { manager, livingEnemies, applyDamage } = makeEnv();
     const enemy = { uid: 42, alive: true, position: V(60, 0, 0), center: V(60, 1.0, 0) };

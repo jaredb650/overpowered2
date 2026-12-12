@@ -23,7 +23,8 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
   private readonly buffer: THREE.InstancedInterleavedBuffer;
   private head = 0;
   private high = 0;
-  private lastDeath = -Infinity;
+  private nextDeath = Infinity;
+  private nextPack = -Infinity;
   private pendingStart = 0;
   private pendingCount = 0;
   private tags: Uint32Array | null = null;
@@ -36,6 +37,8 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     readonly cap: number,
     attributes: readonly string[],
     orderIndependent = false,
+    /** For alpha layers whose appearance is independent of slot number. */
+    private readonly packInOrder = false,
   ) {
     this.stride = attributes.length * 4;
     this.data = new Float32Array(cap * this.stride);
@@ -125,7 +128,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     if (slot >= this.high) this.high = slot + 1;
     this.deaths[slot] = death;
     if (this.tags) this.tags[slot] = this.allocTag;
-    if (death > this.lastDeath) this.lastDeath = death;
+    if (death < this.nextDeath) this.nextDeath = death;
     if (this.pendingCount === 0) this.pendingStart = slot;
     this.pendingCount++;
     return slot * this.stride;
@@ -143,6 +146,9 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.dirtyMin = this.cap;
     this.dirtyMax = -1;
     const hasDirty = dirtyMax >= dirtyMin;
+    // A tagged edit can shorten a lifetime. Otherwise bursts with matching lifetimes
+    // need no scan at all between birth and the first expiration.
+    if (hasDirty) this.nextDeath = -Infinity;
 
     // Trim trailing dead slots for every ring (preserves draw order for order-dependent layers).
     let high = this.high;
@@ -151,7 +157,8 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     // For additive/opaque order-independent layers, swap-compact dead holes with the live tail.
     let compactMin = this.cap;
     let compactMax = -1;
-    if (this.orderIndependent && high > 1) {
+    if (this.orderIndependent && high > 1 && now >= this.nextDeath) {
+      this.nextDeath = Infinity;
       const data = this.data;
       let i = 0;
       while (i < high) {
@@ -171,13 +178,35 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
           high--;
           while (high > i && deaths[high - 1]! <= now) high--;
         }
+        if (i < high && deaths[i]! < this.nextDeath) this.nextDeath = deaths[i]!;
         i++;
       }
-      this.head = high === this.cap ? 0 : high;
-    } else if (this.head > high) {
-      // Slots [high .. oldHigh) are all dead; pull head back to avoid leaving dead gaps.
-      this.head = high;
+    } else if (this.packInOrder && high >= 256 && now >= this.nextPack && now >= this.nextDeath) {
+      // A steady stream of short puffs otherwise draws the entire historical ring.
+      // Repack only occasionally, retaining transparent draw order and staggered births.
+      this.nextPack = now + 0.25;
+      let write = 0;
+      this.nextDeath = Infinity;
+      for (let read = 0; read < high; read++) {
+        const death = deaths[read]!;
+        if (death <= now) continue;
+        if (death < this.nextDeath) this.nextDeath = death;
+        if (write !== read) {
+          this.data.copyWithin(write * s, read * s, (read + 1) * s);
+          deaths[write] = death;
+          if (tags) tags[write] = tags[read]!;
+          if (write < compactMin) compactMin = write;
+          compactMax = write;
+        }
+        write++;
+      }
+      if (write < high) {
+        deaths.fill(-Infinity, write, high);
+        high = write;
+      }
     }
+    // A full ring wraps its head to zero. Reuse any trimmed tail before overwriting live slots.
+    if (high < this.cap) this.head = high;
 
     this.high = high;
 
@@ -187,7 +216,8 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
         this.object.visible = false;
         this.geometry.instanceCount = 0;
         this.head = 0;
-        this.lastDeath = -Infinity;
+        this.nextDeath = Infinity;
+        this.nextPack = -Infinity;
         b.clearUpdateRanges();
       }
       return;
@@ -242,7 +272,8 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.head = 0;
     this.high = 0;
     this.pendingCount = 0;
-    this.lastDeath = -Infinity;
+    this.nextDeath = Infinity;
+    this.nextPack = -Infinity;
     this.allocTag = 0;
     this.dirtyMin = this.cap;
     this.dirtyMax = -1;

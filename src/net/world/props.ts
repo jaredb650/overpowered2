@@ -25,14 +25,16 @@ import type { Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
 
 /**
- * Guest to host: `hit` (set 'x' explosive or 'b' prop, by `id`), `blast`, `ask` (send me your state).
+ * Guest to host: `hit` (set 'x' explosive or 'b' prop, by `id`), `blast`, `bump` (movement), `pane` (structural glass), `ask`.
+ * The host sends structural glass breaks by cluster and node key, grouped in `panes`.
  * Host to guests: `break`, `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
  * `p`, turned `q`), `state` (`x`: explosives gone, `b`: props broken, `chairs`: moved chairs), `clock` (`now`: the host's world
  * clock in seconds, `reactor`: its state).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'door' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock';
-  side?: number; doors?: DoorState[];
+  t: 'prop'; op: 'door' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock';
+  pane?: string; panes?: string[];
+  side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
   now?: number; reactor?: string;
   set?: 'x' | 'b'; id?: number; amount?: number; source?: string; at?: Vec; r?: number; v?: Vec; p?: Vec; q?: number[];
   x?: number[]; b?: number[]; chairs?: [number, number[], number[]][];
@@ -49,6 +51,9 @@ const MOST = 5000;
 const REACH = 450;
 /** Host: chair throws told to guests a second, at most (a blast in an office moves dozens). */
 const KNOCKS_PER_SECOND = 90;
+/** Includes the pose interpolation delay and a fast dash between pose updates. */
+const CONTACT_REACH = 7;
+const BUMPS_PER_SECOND = 24;
 /** Host: how often guests are told its world clock, and how far a guest's may be off before it jumps instead of easing. */
 const CLOCK_MS = 2000;
 const CLOCK_SNAP = 0.75;
@@ -58,6 +63,8 @@ const LIST = 4096;
 
 interface Felt { at: THREE.Vector3; radius: number; damage: number; kind: 'barrel' | 'tank'; source: string }
 
+const validPanes = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= LIST && v.every(id => typeof id === 'string' && id.length <= 256);
 const ints = (list: unknown): number[] | null =>
   (Array.isArray(list) && list.length <= LIST && list.every(n => Number.isInteger(n) && n >= 0 && n < 1e6) ? list as number[] : null);
 const nums = (list: unknown, n: number): list is number[] => Array.isArray(list) && list.length === n && list.every(v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5);
@@ -75,11 +82,12 @@ export class Props implements WorldModule, PropLink {
   private readonly felt: Felt[] = [];
   private lastAsk = -Infinity;
   /** Host: each guest's allowance this second. */
-  private readonly spent = new Map<string, { second: number; hits: number; blasts: number; asks: number }>();
+  private readonly spent = new Map<string, { second: number; hits: number; blasts: number; asks: number; bumps: number }>();
   private knocks = 0;
   private knockSecond = 0;
   private nextClock = 0;
   private readonly spot = new THREE.Vector3();
+  private readonly brokenGlass: string[] = [];
 
   constructor(private readonly w: WorldContext, private readonly credit: Credit, private readonly targeting: Targeting) {
     w.router.both('prop', (value, from, now) => (w.hosting ? this.hostIn(value, from, now) : this.guestIn(value)));
@@ -93,6 +101,19 @@ export class Props implements WorldModule, PropLink {
     if (!objects || !('net' in objects)) return;
     this.objects = objects;
     objects.net = this;
+    if (objects.destruction) objects.destruction.glassLink = {
+      guest: this.guest,
+      request: (pane, at, amount, source) => {
+        if (!this.w.ready) return false;
+        this.tell({ t: 'prop', op: 'pane', pane, at: at.toArray() as Vec, amount, source: source?.slice(0, 32) });
+        return true;
+      },
+      guessed: pane => {
+        this.stats.guesses++;
+        this.guesses.set('pane' + pane, performance.now());
+      },
+      broke: pane => this.brokenGlass.push(pane),
+    };
     if (objects.doors) objects.doors.link = {
       guest: this.guest,
       remotes: this.w.session.remotes,
@@ -106,6 +127,7 @@ export class Props implements WorldModule, PropLink {
   dispose(): void {
     if (this.objects) {
       if (this.objects.doors) this.objects.doors.link = null;
+      if (this.objects.destruction) this.objects.destruction.glassLink = null;
       this.objects.net = null;
       this.objects.clockSkew = 0;
     }
@@ -127,7 +149,15 @@ export class Props implements WorldModule, PropLink {
     this.w.send({ t: 'prop', op: 'blast', at: center.toArray() as Vec, r: radius, amount, source });
   }
 
-  guessed(set: 'x' | 'b', id: number): void {
+  requestBump(id: number, velocity: THREE.Vector3, rush: boolean): boolean {
+    if (!this.guest || !this.w.ready) return false;
+    // Only horizontal direction and speed matter. Higher speeds already saturate a chair's kick.
+    const scale = Math.min(1, 40 / Math.hypot(velocity.x, velocity.z));
+    this.tell({ t: 'prop', op: 'bump', id, v: [velocity.x * scale, 0, velocity.z * scale], rush });
+    return true;
+  }
+
+  guessed(set: 'x' | 'b' | 'chair', id: number): void {
     this.stats.guesses++;
     this.guesses.set(set + id, performance.now());
   }
@@ -187,6 +217,10 @@ export class Props implements WorldModule, PropLink {
 
   update(now: number): void {
     if (this.w.hosting) {
+      if (this.brokenGlass.length) {
+        for (let i = 0; i < this.brokenGlass.length; i += 64) this.tell({ t: 'prop', op: 'pane', panes: this.brokenGlass.slice(i, i + 64) });
+        this.brokenGlass.length = 0;
+      }
       if (now >= this.nextClock) {
         this.nextClock = now + CLOCK_MS;
         this.clock();
@@ -232,14 +266,14 @@ export class Props implements WorldModule, PropLink {
     if (!o) return;
     const props: PropState = o.props.state();
     this.stats.states++;
-    this.tell({ t: 'prop', op: 'state', x: o.deadExplosives(), b: props.dead, chairs: props.chairs, doors: o.doors?.doors.map(d => d.state()) }, id);
+    this.tell({ t: 'prop', op: 'state', x: o.deadExplosives(), b: props.dead, chairs: props.chairs, moving: props.moving, panes: o.destruction?.brokenPanes(), doors: o.doors?.doors.map(d => d.state()) }, id);
     this.clock(id);
   }
 
   private allowance(from: string, now: number) {
     const second = Math.floor(now / 1000);
     let a = this.spent.get(from);
-    if (!a || a.second !== second) this.spent.set(from, a = { second, hits: 0, blasts: 0, asks: 0 });
+    if (!a || a.second !== second) this.spent.set(from, a = { second, hits: 0, blasts: 0, asks: 0, bumps: 0 });
     return a;
   }
 
@@ -255,7 +289,29 @@ export class Props implements WorldModule, PropLink {
     const amount = typeof value.amount === 'number' && Number.isFinite(value.amount) && value.amount > 0 ? Math.min(MOST, value.amount) : 0;
     const source = typeof value.source === 'string' ? value.source.slice(0, 32) : '';
     const body = sender.char.root.position;
-    if (!amount || !source || this.w.life(from).down) return void this.stats.refused++;
+    if (this.w.life(from).down) return void this.stats.refused++;
+    if (value.op === 'pane') {
+      const key = value.pane;
+      const contact = value.amount === undefined && value.source === undefined;
+      const reach = contact ? CONTACT_REACH : REACH;
+      if (++allowance.hits > HITS_PER_SECOND || typeof key !== 'string' || key.length > 256 || !validVec(value.at)
+        || (!contact && (!amount || !source)) || body.distanceToSquared(this.spot.set(...value.at)) > reach ** 2
+        || !this.as(from, () => o.destruction.hostPane(key, this.spot, contact ? undefined : amount, source))) return void this.stats.refused++;
+      this.stats.got++;
+      return;
+    }
+    if (value.op === 'bump') {
+      const prop = Number.isInteger(value.id) ? o.props.props[value.id!] : undefined;
+      if (++allowance.bumps > BUMPS_PER_SECOND || !prop?.alive || !prop.collider || typeof value.rush !== 'boolean'
+        || !validVec(value.v) || value.v[1] !== 0 || Math.hypot(value.v[0], value.v[2]) > 40.01
+        || body.distanceToSquared(prop.p) > CONTACT_REACH ** 2) return void this.stats.refused++;
+      const velocity = this.spot.set(...value.v);
+      // The host computes the kick and decides which props give way using the same rules as solo.
+      if (!this.as(from, () => o.props.bump(prop.collider, velocity, value.rush!))) return void this.stats.refused++;
+      this.stats.got++;
+      return;
+    }
+    if (!amount || !source) return void this.stats.refused++;
     if (value.op === 'door') {
       if (!o.doors || !Number.isInteger(value.id) || !validVec(value.at) || ![-1, 0, 1].includes(value.side!) || ++allowance.hits > HITS_PER_SECOND) return;
       o.doors.hostRequest(value.id!, value.side!, this.spot.set(...value.at), body, amount, source);
@@ -284,18 +340,35 @@ export class Props implements WorldModule, PropLink {
       for (const row of value.doors) o.doors.adopt(row, value.op === 'state');
     }
     switch (value.op) {
+      case 'pane': {
+        if (!validPanes(value.panes)) return;
+        for (const key of value.panes) this.guesses.delete('pane' + key);
+        o.destruction?.adoptPanes(value.panes, false);
+        return;
+      }
       case 'break': {
         if (id < 0 || (value.set !== 'x' && value.set !== 'b')) return;
         this.stats.got++;
         this.guesses.delete(value.set + id);
+        if (value.set === 'b') this.guesses.delete('chair' + id);
         const source = typeof value.source === 'string' ? value.source.slice(0, 32) : '';
         if (value.set === 'x') o.detonateById(id, source);
         else o.props.breakById(id, source);
         return;
       }
       case 'restore': if (id >= 0) o.restoreById(id); return;
-      case 'knock': if (id >= 0 && validVec(value.v) && value.v.every(n => Math.abs(n) <= 40)) o.props.knockById(id, this.spot.set(...value.v)); return;
-      case 'rest': if (id >= 0 && validVec(value.p) && nums(value.q, 4)) o.props.restById(id, this.spot.set(...value.p), new THREE.Quaternion().fromArray(value.q).normalize()); return;
+      case 'knock': {
+        if (id < 0 || !validVec(value.v) || value.v.some(n => Math.abs(n) > 40)) return;
+        // The initiating player already heard and simulated this kick. The host supplies its final pose.
+        if (!this.guesses.delete('chair' + id)) o.props.knockById(id, this.spot.set(...value.v));
+        return;
+      }
+      case 'rest': {
+        if (id < 0 || !validVec(value.p) || !nums(value.q, 4)) return;
+        this.guesses.delete('chair' + id);
+        o.props.restById(id, this.spot.set(...value.p), new THREE.Quaternion().fromArray(value.q).normalize());
+        return;
+      }
       case 'clock': {
         if (typeof value.now !== 'number' || !Number.isFinite(value.now) || value.now < 0) return;
         // Ease onto the host's clock (the message's own delay jitters by a few ms); a real gap (a late join, a stall) jumps.
@@ -311,7 +384,8 @@ export class Props implements WorldModule, PropLink {
         this.stats.states++;
         this.guesses.clear();
         o.adoptExplosives(x);
-        o.props.adopt({ dead: b, chairs });
+        if (validPanes(value.panes)) o.destruction?.adoptPanes(value.panes, true);
+        o.props.adopt({ dead: b, chairs, moving: ints(value.moving) ?? [] });
         return;
       }
     }
