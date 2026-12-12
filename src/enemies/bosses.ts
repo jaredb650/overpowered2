@@ -20,6 +20,8 @@ export interface BossController {
   phase: number;
   /** How long the body plays out after the killing blow. */
   readonly deathSeconds: number;
+  /** A finisher owns the final pose until the blast. */
+  readonly holdDeathPose?: boolean;
   filter(e: Enemy, w: AiWorld, amount: number, d: DamageInfo, region: GoreRegion): number;
   onPlateLost?(e: Enemy, w: AiWorld): void;
   onLimbLost(e: Enemy, w: AiWorld, region: GoreRegion): void;
@@ -310,6 +312,7 @@ export class Juggernaut implements BossController {
   private fullArmor = 1;
   private clock = 0;
   private tiamatKill = false;
+  holdDeathPose = false;
 
   constructor(e: Enemy) {
     this.fullArmor = Math.max(e.armor, 1);
@@ -345,6 +348,13 @@ export class Juggernaut implements BossController {
   }
 
   onDeath(e: Enemy, w: AiWorld, d?: DamageInfo): void {
+    if (d?.source === 'execute_deadWeight' || d?.source === 'execute_backBreaker') {
+      // Leave the player time to get clear. The normal final blast still ends the death.
+      this.holdDeathPose = true;
+      e.dying = 1.12;
+      w.ctx.audio.play('boss_death');
+      return;
+    }
     // Juggernaut kills by TIAMAT must NOT trigger the global boss defeated stinger nor slowmo.
     this.tiamatKill = typeof d?.source === 'string' && d.source.startsWith('ally_tiamat');
     if (!this.tiamatKill) {
@@ -362,6 +372,7 @@ export class Juggernaut implements BossController {
   }
 
   dying(e: Enemy, w: AiWorld, dt: number): void {
+    if (this.holdDeathPose) return;
     this.clock -= dt;
     if (this.clock > 0) return;
     this.clock = 0.24;
@@ -373,7 +384,7 @@ export class Juggernaut implements BossController {
 
   finish(e: Enemy, w: AiWorld): void {
     if (!this.tiamatKill) {
-      w.ctx.time.popScale('bossDeath');
+      if (!this.holdDeathPose) w.ctx.time.popScale('bossDeath');
       w.ctx.render.post.flash(0xffa060, 0.6, 0.3);
       w.ctx.camera.addTrauma(0.7);
     }

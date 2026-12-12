@@ -901,6 +901,10 @@ export class HumanoidAnimator implements CharacterAnimation {
     return true;
   }
 
+  get crawling(): boolean {
+    return this.plan === 'crawl' && this.planBlend >= 0.92;
+  }
+
   get prone(): boolean {
     return this.posture.prone;
   }

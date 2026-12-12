@@ -1422,6 +1422,26 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
 });
 
 describe('First-person viewmodel Legs kick & stomp animation', () => {
+  it('keeps a planted execution boot level through a high knee bend on either side', () => {
+    const mat = new THREE.MeshStandardMaterial();
+    const legs = new Legs(new Kit(new Proxy({}, { get: () => mat }) as never));
+    const v = () => new THREE.Vector3();
+    const out = { hip: v(), knee: v(), ankle: v(), sole: v() };
+    const soleUp = v().set(0, 0.65, 0.76).normalize();
+    for (const s of [-1, 1]) {
+      const boot = legs.root.children[s < 0 ? 2 : 5]!;
+      const hip = v().set(s * 0.31, -0.62, -0.17);
+      const pole = v().set(s * 0.86, -0.12, -0.53);
+      const toe = v().set(-s * 0.16, soleUp.z, -soleUp.y);
+      for (let i = 0; i <= 40; i++) {
+        const sole = v().set(s * (0.32 - 0.007 * i), 0.08 - 0.004 * i, -0.68 - 0.01 * i);
+        legs.poseExecLeg(s < 0 ? 'L' : 'R', hip, sole, pole, toe, out, soleUp);
+        expect(out.sole.distanceTo(sole)).toBeLessThan(1e-6);
+        expect(v().set(0, 1, 0).applyQuaternion(boot.quaternion).dot(soleUp)).toBeGreaterThan(0.999);
+      }
+    }
+  });
+
   it('animates all 15 kick moves with finite poses, dual legs on diveKick/slideTackle, one long leg on the sweep, and keeps head-stomp boot clearly inside viewport', () => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });

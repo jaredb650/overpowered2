@@ -227,5 +227,7 @@ declare module '../../core/contracts' {
     poseGetUpAt?(kind: GetUpKind, u: number, hips: THREE.Vector3, flip?: number): void;
     /** On the floor to stay. A body handed back to this animator takes up its crawl and does not get up. */
     readonly prone?: boolean;
+    /** The crawl gait has settled onto the ground, including pauses between pulls. */
+    readonly crawling?: boolean;
   }
 }

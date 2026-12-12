@@ -31,6 +31,7 @@ import { armourHit, classOf, DamageModel, PILEDRIVER_SHRED, plateShatterChance, 
 import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
+import { JuggernautExecutions } from './juggernaut/executions';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
@@ -248,6 +249,7 @@ export class EnemyManager implements EnemySystem {
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */
   readonly outpost: Outpost | null;
+  readonly juggernautExecutions: JuggernautExecutions;
   /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
   readonly linkedPairs: LinkedPairSystem;
   /** Overtime Item 9 cyborg controller (runs in Overtime and on the Test Range). */
@@ -328,6 +330,7 @@ export class EnemyManager implements EnemySystem {
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
+    this.juggernautExecutions = new JuggernautExecutions(this.w);
     this.linkedPairs = new LinkedPairSystem(ctx, this);
     setActiveLinkedPairSystem(this.linkedPairs);
     this.item9 = new Item9System(ctx, this);
@@ -348,6 +351,7 @@ export class EnemyManager implements EnemySystem {
     // A bayonet's stab or charge is not a round past anyone's head (weapons/bayonet.ts).
     ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.onShot(e.origin, e.dir, e.weapon); });
     this.outpost?.init();
+    this.juggernautExecutions.init();
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
     // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
@@ -377,6 +381,7 @@ export class EnemyManager implements EnemySystem {
   }
 
   reset(): void {
+    this.juggernautExecutions.reset();
     for (let i = this.alive.length - 1; i >= 0; i--) {
       const e = this.alive[i]!;
       this.stopEffects(e);
@@ -789,6 +794,7 @@ export class EnemyManager implements EnemySystem {
     director.beginFrame();
     director.updateSight(this.alive);
     this.outpost?.update(dt);
+    this.juggernautExecutions.update();
     updateOpticGlows(this.ctx);
     this.linkedPairs.update(dt);
     this.item9.update(dt);
@@ -820,7 +826,7 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
       // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
-      if (e.alive) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
+      if (e.alive && e !== this.juggernautExecutions.victim) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;
@@ -1690,7 +1696,7 @@ export class EnemyManager implements EnemySystem {
           e.dying = this.updateCrash(e, dt) ? 0 : 1;
         } else if (e.dyingKind === 'boss') {
           e.boss!.dying(e, w, dt);
-          e.char.anim.update(dt, 0);
+          if (!e.boss!.holdDeathPose) e.char.anim.update(dt, 0);
         }
       } catch (error) {
         // A death that throws every frame would never reach its last act, and a boss's slow-mo would never end: go to it now.
@@ -2339,8 +2345,14 @@ export class EnemyManager implements EnemySystem {
   }
 
   private flushRecycle(): void {
-    for (const e of this.recycle) this.pool.release(e);
-    this.recycle.length = 0;
+    // The player can still be recovering after the blast. Keep the event subject stable through execution:end.
+    const held = this.juggernautExecutions.victim;
+    let keep = 0;
+    for (const e of this.recycle) {
+      if (e === held) this.recycle[keep++] = e;
+      else this.pool.release(e);
+    }
+    this.recycle.length = keep;
   }
 
   /** For the sandbox and contact: staggers by the same rule as a hit. `dir` sends it stepping that way. */

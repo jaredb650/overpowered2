@@ -645,7 +645,7 @@ export interface ViewmodelRig extends GameSystem {
   /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
   toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
   /** An execution poses one first-person leg itself (viewmodels/legs.ts `poseExecLeg`): view space, the sole's middle on `sole`. */
-  poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }): void;
+  poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }, soleUp?: THREE.Vector3): void;
   /** Poses the first-person right leg as a knee strike landing its kneecap at `kneecapView` (view space); `drive` 0..1 is
    *  how far through the strike it is (viewmodels/legs.ts). */
   poseExecKnee?(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number, straight?: boolean): void;

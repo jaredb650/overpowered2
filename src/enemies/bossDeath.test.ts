@@ -15,6 +15,8 @@ import { GameTime, SCALE_CAPS } from '../core/time';
 import { makeCtx } from '../sandbox/harness';
 import { noop } from '../core/stubs';
 import { EnemyManager } from './EnemyManager';
+import { RIP, SNAP, SPIKE } from './juggernaut/direction';
+import { NeckChain } from '../gore/stumps/neckChain';
 import type { Enemy } from './Enemy';
 
 function character(id: EnemyId): CharacterInstance {
@@ -181,5 +183,279 @@ describe('death slow-mo has a hard cap', () => {
     time.pushScale('slowmo', 0.25, 0.18, 0.4);
     for (let i = 0; i < 30 * 60; i++) time.tick(1 / 60);
     expect(time.slowmo).toBeCloseTo(0.25, 5);
+  });
+});
+
+describe('crawler executions', () => {
+  function setup(front: boolean) {
+    const g = world();
+    const { ctx, manager } = g;
+    const e = g.spawn('juggernaut', 0);
+    const p = ctx.player;
+    Object.assign(p, {
+      state: 'ground', parked: false, health: 70, maxHealth: 100, armor: 0, pitch: -0.4, yaw: front ? 0 : Math.PI / 2,
+      park() { this.parked = true; }, unpark() { this.parked = false; },
+      carry(at: THREE.Vector3) { p.position.copy(at); p.eye.copy(at); p.eye.y += 1.63; },
+      addArmor: vi.fn(), heal: vi.fn(),
+    });
+    p.carry(new THREE.Vector3(front ? 0 : 2, 0, front ? 2 : 0));
+    p.forward.copy(p.eye).negate().normalize();
+    Object.assign(ctx, {
+      hud: { follow: () => () => {}, feed: vi.fn() },
+      weapons: { setHolstered: vi.fn() }, viewmodel: { execHands: { own: vi.fn() } },
+      render: { viewCamera: new THREE.PerspectiveCamera(), beforeDraw: new Set(), post: noop('post') },
+      physics: { overlapCapsule: () => false, raycastInto: (_o: THREE.Vector3, d: THREE.Vector3) => d.y === -1 },
+    });
+    e.behaviour = e.behaviours.find(b => b.name === 'crawl')!;
+    Object.assign(e.char.anim, { crawling: true });
+    e.char.bones.forEach((bone, i) => bone.position.fromArray(e.char.rig.bones[i]!.offset));
+    e.char.bones[B.hips]!.position.set(0, 0.3, -0.6);
+    e.char.bones[B.hips]!.rotation.x = 1.4;
+    e.char.root.updateMatrixWorld(true);
+    const cuts = e.char.severed as Set<string>;
+    cuts.add('legL');
+    cuts.add('shinR');
+    manager.model.updateMaim(e);
+    e.plates.length = 0;
+    manager.juggernautExecutions.init();
+    const kills: string[] = [];
+    ctx.events.on('execution:kill', ev => kills.push(ev.kind));
+    const tick = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        ctx.time.tick(1 / 60);
+        manager.juggernautExecutions.update();
+      }
+    };
+    return { ...g, e, p, cuts, kills, tick, key: ctx.weapons.meleeHold! };
+  }
+
+  it('requires both cuts and a settled crawl again at the tap', () => {
+    const { e, key, cuts, manager } = setup(true);
+    expect(key.offer()).toBe(true);
+    for (const cut of ['legL', 'shinR']) {
+      cuts.delete(cut);
+      cuts.add(cut === 'legL' ? 'footL' : 'footR');
+      manager.model.updateMaim(e);
+      expect(e.maim.legs).toBe(0);
+      expect(key.offer()).toBe(false);
+      cuts.add(cut);
+    }
+    e.airborne = true;
+    expect(key.offer()).toBe(false);
+    e.airborne = false;
+    e.behaviour = null;
+    expect(key.offer()).toBe(false);
+    e.behaviour = e.behaviours.find(b => b.name === 'crawl')!;
+    expect(key.offer()).toBe(true);
+    Object.assign(e.char.anim, { crawling: false });
+    expect(key.begin()).toBe(false);
+  });
+
+  it.each([
+    [0, 2, 'backBreaker'],
+    [2, 0, 'deadWeight'],
+    [-2, 0, 'deadWeight'],
+    [0, -2, 'deadWeight'],
+  ] as const)('selects the public execution at keypress from (%i, %i) for %s', (x, z, kind) => {
+    vi.stubEnv('PROD', true);
+    try {
+      const { p, key, kills, tick } = setup(kind !== 'backBreaker');
+      expect(key.offer()).toBe(true);
+      p.carry(new THREE.Vector3(x, 0, z));
+      p.forward.copy(p.eye).negate().normalize();
+      expect(key.offer()).toBe(true);
+      expect(key.begin()).toBe(true);
+      tick(255);
+      expect(kills).toEqual([kind]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('catches, recoils and opens the collar further before the rip, and can abort at full extension', () => {
+    const { e, ctx, key, tick, kills, gore } = setup(false);
+    const head = e.char.bones[B.head]!, neck = e.char.bones[B.neck]!;
+    const rest = neck.position.clone();
+    expect(key.begin()).toBe(true);
+    const column = head.children.find(child => child instanceof NeckChain)!;
+    expect(column.visible).toBe(false);
+    tick(185);
+    expect(column.visible).toBe(true);
+    const catchAt = neck.position.distanceTo(rest);
+    tick(12);
+    expect(neck.position.distanceTo(rest)).toBeLessThan(catchAt);
+    tick(32);
+    expect(neck.position.distanceTo(rest)).toBeGreaterThan(catchAt + 0.1);
+    expect(column.children.every(part => part.visible)).toBe(true);
+    expect(e.alive).toBe(true);
+    expect(gore.sever).not.toHaveBeenCalled();
+    ctx.events.emit('execution:abort', { reason: 'cutscene' });
+    expect(column.parent).toBeNull();
+    expect(neck.position.distanceTo(rest)).toBeLessThan(1e-6);
+    expect(kills).toEqual([]);
+    expect(key.locked?.()).toBe(false);
+  });
+
+  it('prepares the victim depth pass once when the prompt appears, before the first lunge', () => {
+    const { e, ctx, key, tick } = setup(false);
+    const warm = vi.fn();
+    ctx.render.warmViewOccluder = warm;
+    tick(3);
+    expect(warm).toHaveBeenCalledWith(e.char.root);
+    expect(key.begin()).toBe(true);
+    expect(warm).toHaveBeenCalledTimes(1);
+  });
+
+  it('lands two distinct nonfatal stomps before the climb and keeps the clock running', () => {
+    const { e, ctx, key, tick, kills } = setup(true);
+    const sound = vi.spyOn(ctx.audio, 'play');
+    const hits = () => sound.mock.calls.filter(([id]) => id === 'stomp_hit');
+    const head = e.char.bones[B.head]!;
+    expect(key.begin()).toBe(true);
+    tick(29);
+    expect(head.scale.y).toBe(1);
+    expect(hits()).toHaveLength(0);
+    tick(6);
+    const first = head.scale.y;
+    expect(first).toBeCloseTo(0.69);
+    expect(hits()).toHaveLength(1);
+    tick(28);
+    expect(head.scale.y).toBe(first);
+    tick(6);
+    expect(head.scale.y).toBeCloseTo(0.31);
+    expect(hits()).toHaveLength(2);
+    expect(kills).toEqual([]);
+    expect(e.alive).toBe(true);
+    expect(ctx.time.scale).toBe(1);
+  });
+
+  it('keeps the torn helmet in hand through the slam, then releases it once', () => {
+    const { gore, key, ctx, tick, kills } = setup(false);
+    const hold = vi.fn((_part: unknown, target: THREE.Vector3 | null, velocity?: THREE.Vector3) => {
+      if (!target) expect(velocity!.length()).toBeGreaterThan(4);
+      return true;
+    });
+    const sound = vi.spyOn(ctx.audio, 'play');
+    const slams = () => sound.mock.calls.filter(([id]) => id === 'exec_skull_puncture');
+    const releases = () => hold.mock.calls.filter(([, at]) => at === null);
+    const dent = vi.fn();
+    Object.assign(gore, { holdPart: hold, damageCorpse: dent, sever: () => ({ limb: { bone: B.neck } }) });
+    expect(key.begin()).toBe(true);
+    tick(Math.floor(SPIKE * 60));
+    expect(kills).toEqual(['deadWeight']);
+    expect(hold).toHaveBeenCalled();
+    expect(slams()).toHaveLength(0);
+    expect(dent).not.toHaveBeenCalled();
+    tick(2);
+    expect(slams()).toHaveLength(1);
+    expect(releases()).toHaveLength(0);
+    tick(65);
+    expect(slams()).toHaveLength(1);
+    expect(releases()).toHaveLength(1);
+    expect(dent).toHaveBeenCalledExactlyOnceWith({ bone: B.head }, expect.objectContaining({ source: 'execute_deadWeight' }));
+    expect(kills).toEqual(['deadWeight']);
+  });
+
+  it('takes the pull at the collar without stretching the jaw below the visor', () => {
+    const { e, key, tick } = setup(false);
+    const head = e.char.bones[B.head]!;
+    const rest = head.position.clone();
+    expect(key.begin()).toBe(true);
+    for (let i = 0; i < Math.floor(RIP * 60); i++) {
+      tick(1);
+      expect(head.position.distanceTo(rest)).toBeLessThan(1e-6);
+    }
+  });
+
+  it.each(['deadWeight', 'backBreaker'])('%s kills at contact, explodes once and releases after the blast', kind => {
+    const front = kind === 'backBreaker';
+    const { e, ctx, key, kills, tick, frames, blasts, gore } = setup(front);
+    expect(key.begin()).toBe(true);
+    const head = e.char.bones[B.head]!;
+    tick(60);
+    const first = head.scale.y;
+    tick(64);
+    if (front) {
+      expect(first).toBeLessThan(1);
+      expect(head.scale.y).toBeLessThan(first);
+    }
+    tick(Math.ceil((front ? SNAP : RIP) * 60) - 1 - 124);
+    expect(e.alive).toBe(true);
+    expect(kills).toEqual([]);
+    tick(3);
+    expect(kills).toEqual([kind]);
+    expect(gore.sever).toHaveBeenCalledTimes(front ? 0 : 1);
+    expect(key.locked?.()).toBe(true);
+    frames(0.98);
+    expect(key.locked?.()).toBe(true);
+    expect(blasts).toEqual([]);
+    frames(1);
+    expect(key.locked?.()).toBe(false);
+    expect(ctx.player.parked).toBe(false);
+    expect(blasts).toEqual(['juggernaut']);
+    expect(ctx.time.scale).toBe(1);
+    expect(kills).toEqual([kind]);
+  });
+
+  it.each(['deadWeight', 'backBreaker'])('%s keeps the player eye and first-person limbs through the blast', kind => {
+    const front = kind === 'backBreaker';
+    const { ctx, p, key, frames, blasts } = setup(front);
+    const camera = new THREE.PerspectiveCamera(77);
+    const viewScene = new THREE.Scene();
+    const lights = { addFixture: vi.fn(() => 1), removeFixture: vi.fn(), flash: vi.fn() };
+    const hand = () => ({ shown: false, pose: new Float32Array(20) });
+    const L = hand(), R = hand();
+    const spawn = vi.fn();
+    const boot = vi.fn();
+    Object.assign(ctx.render, { scene: new THREE.Scene(), camera, viewScene, lights });
+    Object.assign(ctx.characters, { has: () => true, spawn });
+    Object.assign(ctx.viewmodel.execHands!, { L, R, setHand: vi.fn(), solve: vi.fn() });
+    Object.assign(ctx.viewmodel, {
+      poseExecLeg: boot, toView: (at: THREE.Vector3, out: THREE.Vector3) => out.copy(at).applyMatrix4(camera.matrixWorldInverse),
+    });
+    const armsFov = ctx.render.viewCamera.fov;
+    const last = p.eye.clone();
+    let maxStep = 0, both = 0;
+    expect(key.begin()).toBe(true);
+    const draw = () => {
+      camera.position.copy(p.eye);
+      camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+      camera.fov = 77;
+      camera.updateMatrixWorld(true);
+      for (const settle of ctx.render.beforeDraw!) settle();
+      expect(camera.position.distanceTo(p.eye)).toBeLessThan(1e-6);
+      expect(camera.getWorldDirection(new THREE.Vector3()).dot(p.forward)).toBeGreaterThan(0.999);
+      expect(viewScene.visible).toBe(true);
+      maxStep = Math.max(maxStep, last.distanceTo(p.eye));
+      last.copy(p.eye);
+      if (L.shown && R.shown) {
+        both++;
+        expect(ctx.render.viewCamera.fov).toBe(camera.fov);
+      }
+    };
+    frames(front ? 5.5 : 5.2, draw);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(boot).toHaveBeenCalled();
+    expect(both).toBeGreaterThan(150);
+    expect(maxStep).toBeLessThan(0.17);
+    expect(blasts).toEqual(['juggernaut']);
+    expect(key.locked?.()).toBe(true);
+    frames(0.75, draw);
+    expect(key.locked?.()).toBe(false);
+    expect(ctx.render.viewCamera.fov).toBe(armsFov);
+    expect(camera.fov).toBe(77);
+    expect(lights.removeFixture).toHaveBeenCalledTimes(lights.addFixture.mock.calls.length);
+  });
+
+  it('can interrupt a climb without a kill or leaving the head or input altered', () => {
+    const { e, ctx, key, kills, tick } = setup(true);
+    expect(key.begin()).toBe(true);
+    tick(220);
+    ctx.events.emit('execution:abort', { reason: 'cutscene' });
+    expect(key.locked?.()).toBe(false);
+    expect(e.char.bones[B.head]!.scale.y).toBe(1);
+    expect(e.damageFilter).toBeNull();
+    expect(e.scriptedNpc).toBe(false);
+    expect(kills).toEqual([]);
   });
 });

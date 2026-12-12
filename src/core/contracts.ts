@@ -658,6 +658,8 @@ export interface SeveredLimb {
   readonly mesh: THREE.SkinnedMesh;
   /** Same indexing as the source rig. Only the severed chain is meaningful. */
   readonly bones: readonly THREE.Bone[];
+  /** Mount a replacement cut surface for the lifetime of this loose part. */
+  mountEnd?(bone: number, prop: THREE.Object3D, tuck?: THREE.Vector3): void;
   /** A loose limb keeps taking wounds. */
   wound(hit: WoundHit): void;
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
@@ -922,6 +924,8 @@ export interface GoreSystem extends GameSystem {
    * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /** Late render correction for a loose piece held rigidly between both hands. */
+  poseHeldPart?(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void;
   /**
    * His feet kicked out from under him, on a body just knocked down (gore/index.ts `sweepFeet`): both shins and feet driven
    * along `dir` at `speed` m/s, the thighs at `thigh` of it, the chest and head `counter` m/s the other way and down. `out`

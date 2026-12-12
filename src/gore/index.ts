@@ -70,6 +70,9 @@ import {
   buildFaceDent, buildKneeStump, buildStump, eyeballGibAsset, fitFor, leftEyeSocket, STUMP_KINDS,
   stumpFarGeometry, stumpGeometry, stumpMaterial, type PartialStumpKind, type StumpPatch,
 } from './stumps';
+import { chinGuard, helmetShell } from './stumps/helmet';
+import { dentedHelmet } from './stumps/helmetDamage';
+import { NeckChain } from './stumps/neckChain';
 import { buildLimbStump, chooseLimbTear, LIMB_JOINTS, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, warmLimbStumpsForJoint, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
 import { HangingParts, HangTuning } from './hang';
@@ -1864,6 +1867,18 @@ export class Gore implements GoreSystem {
     v.subVectors(this.holdAt, p).divideScalar(dt).clampLength(0, 40);
   };
 
+  poseHeldPart(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void {
+    const limb = this.handled(hit.handle);
+    if (!(limb instanceof LooseLimb) || !limb.rag.active || limb.rag.parts.length !== 1) return;
+    const body = limb.rag.partFor(hit.bone).body;
+    body.setTranslation(at, true);
+    body.setRotation(rotation, true);
+    body.setLinvel(_tugV.setScalar(0), true);
+    body.setAngvel(_tugV, true);
+    limb.rag.poseFresh = false;
+    limb.rag.drive();
+  }
+
   holdPart(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean {
     this.holdOn = at !== null;
     if (at) this.holdAt.copy(at);
@@ -2970,6 +2985,25 @@ export class Gore implements GoreSystem {
     char.root.updateMatrixWorld(true);
     const stump = new THREE.Vector3().setFromMatrixPosition(char.bones[bone]!.matrixWorld);
     const piece = this.takePiece(char, bone);
+    if (damage.source === 'execute_deadWeight' && char.archetype === 'juggernaut' && bone === HumanoidBone.neck && piece.mountEnd) {
+      const chain = piece.mesh.geometry;
+      // Carry the exact vertices of the crushed face onto the loose piece.
+      const shell = helmetShell(char.mesh.geometry);
+      // The skin and its optional wound backing share an index. Leave the pooled
+      // source intact for regular severing and for the other Juggernauts.
+      for (const mesh of piece.root.children) {
+        if (mesh instanceof THREE.SkinnedMesh && mesh.geometry === chain) mesh.geometry = shell;
+      }
+      const end = buildStump('neckhole', this.fitForChar(char), this.stumpPatch());
+      end.rotation.z = Math.PI;
+      end.position.set(0, 0.112, -0.005);
+      end.scale.set(1.64, 1.01, 1.64);
+      const guard = chinGuard();
+      guard.add(end);
+      const spine = char.bones[HumanoidBone.head]!.children.find(child => child instanceof NeckChain);
+      if (spine) guard.add(spine);
+      piece.mountEnd(HumanoidBone.head, guard);
+    }
     markSubtree(info, bone, _mask);
     const absent = body?.skip ?? _skip;
     for (let i = bone + 1; i < info.count; i++) if (absent[i] === 1) _mask[i] = 0;
@@ -5911,6 +5945,18 @@ export class Gore implements GoreSystem {
       // Several contacts can be collected before the first one cuts a limb or removes the body.
       if (target.sinking >= 0 || target.skip[hit.bone] !== 0) return;
       if (target instanceof DeadBody ? target.vapor >= 0 || this.owned.get(target.char) !== target : !this.limbs.includes(target)) return;
+      if (damage.source === 'execute_deadWeight' && target instanceof LooseLimb &&
+          target.archetype === 'juggernaut' && hit.bone === HumanoidBone.head) {
+        // The player's hand still owns the rebound. Crumple the crown without
+        // applying a second impulse or bursting the piece out of the grip.
+        const { mesh, root } = target.piece;
+        const src = mesh.geometry;
+        const dent = dentedHelmet(src, mesh, 'slammed', 1);
+        for (const layer of root.children) {
+          if (layer instanceof THREE.SkinnedMesh && layer.geometry === src) layer.geometry = dent;
+        }
+        return;
+      }
       const bones = target instanceof DeadBody ? target.char.bones : target.piece.bones;
       if (target instanceof DeadBody && hit.bone === HumanoidBone.head) this.dislodgeVisor(target.char, damage);
       let plate: CorpsePlate | undefined;

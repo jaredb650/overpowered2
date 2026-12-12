@@ -831,8 +831,8 @@ export class Rig implements ViewmodelRig {
     this.legs.cancelKick();
   }
 
-  poseExecLeg(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }): void {
-    this.legs.poseExecLeg(side, hip, sole, pole, toe, out);
+  poseExecLeg(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }, soleUp?: THREE.Vector3): void {
+    this.legs.poseExecLeg(side, hip, sole, pole, toe, out, soleUp);
   }
 
   poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number, straight?: boolean): void {
