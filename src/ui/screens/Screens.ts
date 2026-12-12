@@ -160,8 +160,8 @@ export class Screens {
     this.returnCb = onBack;
   }
 
-  playMenu(): void {
-    (this.screens.menu as MainMenu).returnToPlay();
+  multiplayerMenu(mode: 'coop' | 'pvp'): void {
+    (this.screens.menu as MainMenu).returnToMultiplayer(mode);
     this.show('menu');
   }
 

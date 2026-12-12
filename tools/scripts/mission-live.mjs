@@ -95,7 +95,7 @@ export default async function missionLive(page, h) {
     }
     return { men: ctx.enemies.alive.length, range: Math.round(near), belt: s.left };
   });
-  /** Clicks down the menu tree, as in menuPath('Play', 'Campaign'). */
+  /** Clicks down the menu tree, as in menuPath('Singleplayer', 'Campaign'). */
   const menuPath = async (...labels) => {
     for (const label of labels) {
       await page.locator('.scr-menu .mm-list .mi').filter({ has: page.getByText(label, { exact: true }) }).click();
@@ -529,12 +529,12 @@ export default async function missionLive(page, h) {
       await page.locator('.scr-complete').getByText('Menu', { exact: true }).click();
       await h.sleep(1200);
       await h.shot('unlock-1');
-      await menuPath('Play', 'Campaign');
+      await menuPath('Singleplayer', 'Campaign');
       log.push({ campaign: await page.evaluate(() => [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('off') ? ' [locked]' : ''}`)) });
-      await menuPath('Back', 'Survival', 'Kill House');
+      await menuPath('Back', 'Survival');
       log.push({ killHouse: await page.evaluate(() => [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('off') ? ' [locked]' : ''}`)) });
       await h.shot('unlock-2');
-      await menuPath('Endless Humans mode');
+      await menuPath('Kill House', 'Deploy');
       await page.waitForURL(/contract=outpost/, { timeout: 15000 });
       await page.waitForFunction(() => document.querySelector('.sp-go')?.textContent.includes('Endless') && document.querySelector('.scr-splash')?.style.display === '', null, { timeout: 60000 });
       await h.shot('unlock-3');
@@ -550,17 +550,16 @@ export default async function missionLive(page, h) {
       await page.waitForFunction(() => document.querySelector('.scr-menu')?.style.display === '', null, { timeout: 8000 });
       await h.sleep(800);
       await h.shot('menu-0');
-      await menuPath('Play', 'Survival', 'Kill House');
+      await menuPath('Singleplayer', 'Survival');
       log.push({ killHouse: await page.evaluate(() => [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('off') ? ' [locked]' : ''}`)) });
       await h.shot('menu-1');
-      await menuPath('Endless Humans mode');
+      await menuPath('Kill House');
       await h.sleep(600);
       log.push({ stayed: await page.evaluate(() => location.search) });
       await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
       await menuPath('Campaign');
       log.push({ campaign: await page.evaluate(() => [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('off') ? ' [locked]' : ''}`)) });
-      await menuPath('1 The Outpost');
+      await menuPath('1 The Outpost', 'Deploy');
       await page.waitForURL(/contract=campaign/, { timeout: 15000 });
       await page.waitForFunction(() => document.querySelector('.sp-go')?.textContent.includes('The Outpost') && document.querySelector('.scr-splash')?.style.display === '', null, { timeout: 90000 });
       await h.shot('menu-2');

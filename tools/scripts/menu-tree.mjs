@@ -8,7 +8,7 @@ export default async function menuTree(page, { sleep, shot }) {
     crumb: document.querySelector('.mm-crumb')?.style.display === 'none' ? '' : document.querySelector('.mm-crumb')?.textContent,
     list: [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('off') ? ' [off]' : ''}${t.classList.contains('focus') ? ' [focus]' : ''}`),
     notice: document.querySelector('.mm-brief')?.style.display === 'none' ? null : document.querySelector('.nt-subject')?.textContent ?? null,
-    rules: getComputedStyle(document.querySelector('.mm-brief > .mi')).display !== 'none',
+    rules: getComputedStyle(document.querySelector('.mm-brief-actions > .mi')).display !== 'none',
   }));
   const click = async label => {
     await page.locator('.scr-menu .mm-list .mi').filter({ has: page.getByText(label, { exact: true }) }).click();
@@ -31,8 +31,8 @@ export default async function menuTree(page, { sleep, shot }) {
   }
   await sleep(1500);
   await note('root', 'root');
-  await click('Play');
-  await note('play', 'play');
+  await click('Singleplayer');
+  await note('singleplayer', 'singleplayer');
   await click('Campaign');
   await note('campaign', 'campaign');
   await key('ArrowDown');
@@ -41,41 +41,31 @@ export default async function menuTree(page, { sleep, shot }) {
   await note('escFromCampaign');
   await click('Survival');
   await note('survival', 'survival');
-  for (const map of ['Crucible', 'Kill House', 'Outpost']) {
-    await click(map);
-    await note(map, `survival-${map.toLowerCase().replace(' ', '')}`);
-    await click('Back');
-    await note(`backFrom${map}`);
-  }
-  await key('ArrowDown');
-  await key('ArrowDown');
-  await key('ArrowDown');
-  await note('survivalWalk');
+  await click('Office');
+  await note('office', 'office');
   await click('Back');
-  await note('backFromSurvival');
+  await note('backFromOffice');
   await key('Escape');
-  await note('escFromPlay');
   await key('Escape');
-  await note('escAtRoot');
-  // Keys only: Play, Down to Multiplayer and Enter on it, then Up to Survival, the Crucible, and its rules and back.
-  await key('Enter');
-  await key('ArrowDown');
   await key('ArrowDown');
   await key('Enter');
-  await note('multiplayerEnter');
-  await key('ArrowUp');
+  await note('multiplayer', 'multiplayer');
   await key('Enter');
-  await key('Enter');
-  await key('ArrowDown');
+  await key('Escape');
+  await note('backFromCoop');
+  await key('Escape');
+  await click('Singleplayer');
+  await click('Survival');
+  await key('ArrowRight');
   await note('onRules');
   await key('Enter');
-  await sleep(500);
   await note('rulesOpen');
   await key('Escape');
-  await sleep(500);
   await note('backFromRules');
-  await key('ArrowUp');
+  await key('ArrowLeft');
   await key('Enter');
+  await click('Deploy');
+  await page.locator('.scr-splash .sp-go').filter({ hasText: 'Click to deploy' }).click({ timeout: 90000 });
   await page.waitForFunction(() => window.__op2?.game?.state === 'playing', null, { timeout: 15000 });
   log.push({ started: await page.evaluate(() => ({ state: window.__op2.game.state, url: location.search })) });
   return log;

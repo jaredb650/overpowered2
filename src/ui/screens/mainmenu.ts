@@ -1,12 +1,8 @@
 /**
  * Main menu, over the live flythrough. A tree, one level on screen at a time:
  *
- *   Play > Campaign > the missions, in order
- *        > Training, the tutorial (docs/design/tutorial.md). A first launch's Play goes straight there; an invite link never does
- *        > Survival > a map > what plays on it
- *        > Multiplayer, the co-op lobby (coop.ts)
- *   Arbitration (PVP), the server browser: join a server or host a quick match (pvpScreens.ts)
- *   Frame, the Distraint Frame's loadout (frameLoadout.ts)
+ *   Singleplayer > Training, Campaign, Survival and Sandbox
+ *   Multiplayer > Co-op lobby or PvP server browser
  *   Guide, Settings
  *
  * Esc, Backspace or Back goes up a level. A mission or mode shows the Council's notice for it while it has focus, and choosing
@@ -23,7 +19,6 @@ import { readHighScore } from '../../contracts/scores';
 import { ACTIVE, contractSearch, playsOn } from '../../contracts/select';
 import { isShut, missionModsUnlocked, missionWins } from '../../contracts/unlocks';
 import { isFirstLaunch, markPlayed } from '../../contracts/firstLaunch';
-import { INVITE } from './coop';
 import { hasStarter, saveStarter, selectedStarter, starterModsAvailable, startersFor, type StarterGun } from '../../contracts/starter';
 import { starterCards, starterModConfig, updateStarterCard } from './starter';
 import { WEAPONS } from '../../weapons/data';
@@ -41,6 +36,8 @@ export const CAMPAIGN: readonly ContractDef[] = CONTRACTS.filter(c => c.mission 
 /** Retraining, the tutorial. */
 export const TRAINING: ContractDef = CONTRACTS.find(c => c.training)!;
 
+export const SANDBOX = CONTRACTS.find(c => c.id === 'proving_ground')!;
+
 /** Survival's maps, in menu order. "Outpost" is the fort, Outpost Defense's map: the owner's name for it. */
 export const SURVIVAL_MAPS: readonly { name: string; map: MapId }[] = [
   { name: 'Crucible', map: 'crucible' },
@@ -51,7 +48,6 @@ export const SURVIVAL_MAPS: readonly { name: string; map: MapId }[] = [
   { name: 'Dogfight', map: 'dogfight' },
   { name: 'Outpost', map: 'fort' },
   { name: 'Office', map: 'office' },
-  { name: 'The Sandbox', map: 'proving_ground' },
 ];
 
 /** The survival modes that play on a map: every contract there, or also there (`alsoOn`), that is not a mission. */
@@ -76,6 +72,9 @@ const here = (m: Mode): boolean => sameContractMap(m) && !officeTimeNeedsReload(
 
 const isCrucible = (contract: ContractDef | null): boolean => contract?.id === 'crucible';
 
+interface Help { title: string; description: string; tip?: string; caption?: string }
+type Preview = Mode | Help;
+
 interface Level {
   crumb: string;
   items: NavItem[];
@@ -83,7 +82,7 @@ interface Level {
   up: Level | null;
   /** The item focused when the player went down from here, to land on again coming back up. */
   at: number;
-  /** Set on a survival map's mode-picker level (`Play / Survival / <Map>`). */
+  /** Set on a survival map's mode-picker level (`Singleplayer / Survival / <Map>`). */
   map?: MapId;
   /** Index of the Crucible mode row inside `items`, if this map offers Crucible mode. */
   crucibleAt?: number;
@@ -110,8 +109,8 @@ export class MainMenu implements Screen {
   /** Back from the rules screen, so focus lands on the exact map menu that opened it. */
   private fromRules = false;
   private rulesReturn: { level: Level; mode: Mode } | null = null;
-  private fromCoop = false;
-  private playLevel!: Level;
+  private multiplayer: Level;
+  private returnMode: 'coop' | 'pvp' | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly hud: Hud) {
     const crucibleDef = CONTRACTS.find(isCrucible)!;
@@ -137,37 +136,89 @@ export class MainMenu implements Screen {
     };
     this.refreshOfficeTimeLabel();
 
-    this.root = this.makeLevel('', null, [
-      [menuButton('Play', () => (!INVITE && isFirstLaunch() ? this.play(mode(TRAINING)) : this.enter(play))), null],
-      // ARBITRATION (PVP): the server browser (pvpScreens.ts). Joining or hosting from it is a page load onto the match's map.
-      [menuButton('Arbitration (PVP)', () => this.hud.screens.show('pvp')), null],
-      [menuButton('Frame', () => this.hud.screens.show('frame')), null],
-      [menuButton('Guide', () => this.hud.screens.show('guide')), null],
-      [menuButton('Settings', () => this.hud.screens.show('settings')), null],
-    ]);
-    const play: Level = this.makeLevel('Play', this.root, []);
-    this.playLevel = play;
-    const campaign = this.makeLevel('Play / Campaign', play, CAMPAIGN.map((c, i) => [this.leaf(`${i + 1} ${c.name}`, mode(c)), mode(c)]));
-    const survival = this.makeLevel('Play / Survival', play, []);
+    this.root = this.makeLevel('', null, []);
+    const solo = this.makeLevel('Singleplayer', this.root, []);
+    this.multiplayer = this.makeLevel('Multiplayer', this.root, []);
+    const campaign = this.makeLevel('Singleplayer / Campaign', solo, CAMPAIGN.map((c, i) => [this.leaf(`${i + 1} ${c.name}`, mode(c)), mode(c)]));
+    const survival = this.makeLevel('Singleplayer / Survival', solo, []);
+    const choice = (level: Level, label: string, action: () => void, help: Help) => {
+      const item = menuButton(label, () => {
+        level.at = level.items.indexOf(item);
+        action();
+      });
+      if (help.caption) {
+        item.el.setAttribute('data-caption', help.caption);
+        item.el.setAttribute('aria-label', label);
+      }
+      item.el.setAttribute('aria-description', help.description);
+      this.addItem(level, item, help);
+      return item;
+    };
+    choice(this.root, 'Singleplayer', () => this.enter(solo), {
+      title: 'Play on your own', description: 'Follow the story, survive waves of enemies or experiment in the Sandbox.',
+      tip: 'New here? Choose Training to learn the controls.',
+    });
+    choice(this.root, 'Multiplayer', () => this.enter(this.multiplayer), {
+      title: 'Play with others', description: 'Team up with friends in Co-op or compete against other players in PvP.',
+      tip: 'Have a lobby code? Choose Co-op, then Join a lobby.',
+    });
+    choice(this.root, 'Guide', () => this.hud.screens.show('guide'), {
+      title: 'How to play', description: 'Look up controls, movement, equipment and enemies. You can open the Guide during a game from the pause menu.',
+    }).el.classList.add('mm-secondary');
+    choice(this.root, 'Settings', () => this.hud.screens.show('settings'), {
+      title: 'Game settings', description: 'Change controls, mouse sensitivity, sound and graphics.',
+    }).el.classList.add('mm-secondary');
+
+    const first = isFirstLaunch();
+    const training = () => choice(solo, 'Training', () => this.play(mode(TRAINING)), {
+      caption: first ? 'Start here' : undefined,
+      title: 'Learn the basics', description: 'Start a guided practice session. Learn to move, aim and fight at your own pace.',
+      tip: 'Recommended for new players. You can leave at any time.',
+    });
+    if (first) training();
+    choice(solo, 'Campaign', () => this.enter(campaign), {
+      title: 'Play the story', description: 'Choose a mission. Start with The Outpost to unlock more missions.',
+    });
+    choice(solo, 'Survival', () => this.enter(survival), {
+      title: 'See how long you last', description: 'Choose a map and face waves of enemies. Each map has its own challenges and high score.',
+    });
+    choice(solo, 'Sandbox', () => this.play(mode(SANDBOX)), {
+      title: 'Practice freely', description: 'Explore a testing ground, try vehicles and practice movement. Enemies only appear when you request them.',
+      tip: 'No scores or unlocks are recorded here.',
+    });
+    if (!first) training();
+
+    choice(this.multiplayer, 'Co-op', () => this.hud.screens.show('coop'), {
+      caption: 'Play together', title: 'Fight together', description: 'Team up with up to three friends against computer-controlled enemies.',
+      tip: 'Host a lobby to invite friends, or join with a code and password.',
+    });
+    choice(this.multiplayer, 'PvP', () => this.hud.screens.show('pvp'), {
+      caption: 'Play against others', title: 'Player vs. player', description: 'Compete against other players. Join a server or host your own match.',
+      tip: 'Choose Loadout to change your gear before joining.',
+    });
+
     const mapLevels: Level[] = [];
     for (const { name, map } of SURVIVAL_MAPS) {
       const modes = modesOn(map);
+      if (modes.length === 1) {
+        const m = mode(modes[0]!, map);
+        if (isCrucible(m.contract)) survival.crucibleAt = survival.items.length;
+        this.addItem(survival, this.leaf(name, m), m);
+        continue;
+      }
       const rows: [NavItem, Mode][] = modes.map(c => [this.leaf(modeName(c), mode(c, map)), mode(c, map)]);
-      const level = this.makeLevel(`Play / Survival / ${name}`, survival, rows);
+      const level = this.makeLevel(`Singleplayer / Survival / ${name}`, survival, rows);
       level.map = map;
       const crucibleAt = modes.findIndex(isCrucible);
       if (crucibleAt >= 0) level.crucibleAt = crucibleAt;
       level.modeItems = new Map(rows.map(([row, m]) => [m.contract.id, row]));
       mapLevels.push(level);
-      const item = menuButton(name, () => this.enter(level));
+      const item = choice(survival, name, () => this.enter(level), {
+        title: name, description: `Choose a mode on this map. Options include ${modes.map(modeName).join(' and ')}.`,
+        tip: map === 'office' ? 'You can also switch between day and night.' : undefined,
+      });
       this.playable.push({ item, contracts: modes });
-      this.addItem(survival, item, modes[0] ? mode(modes[0], map) : null);
     }
-    const multiplayer = menuButton('Multiplayer', () => this.hud.screens.show('coop'));
-    for (const item of [menuButton('Campaign', () => this.enter(campaign)), menuButton('Survival', () => this.enter(survival)), multiplayer]) {
-      this.addItem(play, item, null);
-    }
-    this.addItem(play, this.leaf('Training', mode(TRAINING)), mode(TRAINING));
     // Anything played at all is a returning player from then on (contracts/firstLaunch.ts).
     let played = false;
     ctx.events.on('game:state', e => {
@@ -175,7 +226,7 @@ export class MainMenu implements Screen {
       played = true;
       markPlayed();
     });
-    for (const level of [play, campaign, survival, ...mapLevels]) this.addItem(level, this.backButton(level), undefined);
+    for (const level of [solo, this.multiplayer, campaign, survival, ...mapLevels]) this.addItem(level, this.backButton(level), undefined);
     this.level = this.root;
 
     this.list = div('mm-list');
@@ -192,21 +243,28 @@ export class MainMenu implements Screen {
     this.officeTime.el.classList.toggle('is-day', day);
   }
 
-  private makeLevel(crumb: string, up: Level | null, items: [NavItem, Mode | null][]): Level {
+  private makeLevel(crumb: string, up: Level | null, items: [NavItem, Preview][]): Level {
     const level: Level = { crumb, up, items: [], at: 0 };
     for (const [item, shows] of items) this.addItem(level, item, shows);
     return level;
   }
 
-  /** Focus by keyboard or the mouse passing over shows the item's notice, or none. Undefined, as on Back, leaves the notice as it is. */
-  private addItem(level: Level, item: NavItem, shows: Mode | null | undefined): void {
-    if (shows !== undefined) {
-      item.focused = () => this.show(shows);
-      // pointermove, as Nav takes focus on it: a list redrawn under a resting mouse must not change the notice.
-      item.el.addEventListener('pointermove', () => {
-        if (this.level === level) this.show(shows);
-      });
-    }
+  private addItem(level: Level, item: NavItem, preview?: Preview): void {
+    item.hover = true;
+    if (preview) item.focused = () => {
+      if ('contract' in preview) {
+        this.show(preview);
+        return;
+      }
+      this.shown = null;
+      this.brief.style.display = '';
+      this.notice.replaceChildren(
+        div('nt-head', span('nt-title', preview.title)),
+        h('p', 'nt-p mm-description', preview.description),
+        ...(preview.tip ? [div('mm-tip', preview.tip)] : []),
+      );
+      this.syncBrief(null);
+    };
     level.items.push(item);
   }
 
@@ -229,7 +287,8 @@ export class MainMenu implements Screen {
   }
 
   private enter(level: Level): void {
-    this.level.at = this.nav?.index ?? 0;
+    const current = this.nav?.items[this.nav.index];
+    this.level.at = current ? Math.max(0, this.level.items.indexOf(current)) : 0;
     this.level = level;
     this.paintLevel(0);
   }
@@ -237,7 +296,7 @@ export class MainMenu implements Screen {
   /** Updates the visibility and keyboard order of the notice-footer buttons for the active level and highlighted mode. */
   private syncBrief(m: Mode | null): void {
     const level = this.level;
-    const { rules, officeTime } = briefButtonsFor(level.map, m?.contract.id ?? null);
+    const { rules, officeTime } = briefButtonsFor(level.map ?? (level.crucibleAt !== undefined ? m?.map : undefined), m?.contract.id ?? null);
     this.rules.el.style.display = rules ? '' : 'none';
     this.officeTime.el.style.display = officeTime ? '' : 'none';
     this.briefActions.style.display = rules || officeTime ? '' : 'none';
@@ -277,7 +336,7 @@ export class MainMenu implements Screen {
         if (bi < 0) return;
         const target = bi > 0
           ? briefBtns[bi - 1]
-          : (this.shown ? level.modeItems?.get(this.shown.contract.id) : undefined) ?? level.items[0];
+          : (this.shown ? level.modeItems?.get(this.shown.contract.id) : undefined) ?? level.items[level.crucibleAt ?? 0];
         if (!target) return;
         const ti = nav.items.indexOf(target);
         if (ti >= 0) nav.focus(ti);
@@ -332,9 +391,9 @@ export class MainMenu implements Screen {
     );
     if (high > 0) this.notice.append(div('nt-high', span('nt-high-k', 'High score'), span('nt-high-v', high.toLocaleString('en-US'))));
     if (isCrucible(contract) && storedRulesCustom()) this.notice.append(div('nt-rules', 'Custom rules are on. Runs on them are unranked and set no record.'));
-    if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Finish the Campaign to open this account.'));
-    else if (sameContractMap(m) && officeTimeNeedsReload(m.map)) this.notice.append(div('nt-move', 'Starting it reloads the page to switch lighting.'));
-    else if (!sameContractMap(m)) this.notice.append(div('nt-move', 'Starting it reloads the page to reach this site.'));
+    if (isShut(contract)) this.notice.append(div('nt-lock', 'Locked. Complete The Outpost, the first Campaign mission, to unlock this.'));
+    else if (this.shown) this.notice.append(div('nt-move', hasStarter(contract.id)
+      ? 'Select to choose your starting gear.' : 'Select to start playing.'));
   }
 
   /** A contract's map cannot be built under a running world, so another contract means another page load. */
@@ -354,7 +413,8 @@ export class MainMenu implements Screen {
       const wins = freeMods ? missionWins(contract.id) : 0;
       const canMod = (g: StarterGun) => Boolean(contract.mission && starterModsAvailable(contract.id, g, freeMods));
       const anyMod = guns.some(canMod);
-      const level = this.makeLevel(`${this.level.crumb} / Starter gun`, this.level, []);
+      const path = this.level.map ? this.level.crumb : `${this.level.crumb} / ${contract.name}`;
+      const level = this.makeLevel(`${path} / Starter gun`, this.level, []);
       if (anyMod) {
         level.header = div(
           'starter-unlock-note',
@@ -370,7 +430,7 @@ export class MainMenu implements Screen {
             const idx = guns.indexOf(gun);
             if (idx >= 0) updateStarterCard(cards[idx]!.el, gun, canMod(gun));
           });
-          const modLevel = this.makeLevel(`${level.crumb} / ${WEAPONS[gun].name} mods`, level, []);
+          const modLevel = this.makeLevel(`${path} / ${WEAPONS[gun].name} mods`, level, []);
           modLevel.header = cfg.header;
           modLevel.items.push(...cfg.items, menuButton('Deploy', deploy), this.backButton(modLevel));
           this.enter(modLevel);
@@ -407,18 +467,17 @@ export class MainMenu implements Screen {
     else location.search = contractSearch(contract.id, location.search, map);
   }
 
-  returnToPlay(): void { this.fromCoop = true; }
+  returnToMultiplayer(mode: 'coop' | 'pvp'): void { this.returnMode = mode; }
 
   open(nav: Nav): void {
     for (const { item, contracts } of this.playable) item.el.classList.toggle('off', contracts.every(isShut));
     this.refreshOfficeTimeLabel();
     this.nav = nav;
     nav.left = nav.right = null;
-    this.root.at = 0;
+
     if (this.fromRules && this.rulesReturn) {
       const saved = this.rulesReturn;
       this.fromRules = false;
-      this.fromCoop = false;
       this.rulesReturn = null;
       this.level = saved.level;
       this.paintLevel(0);
@@ -427,9 +486,14 @@ export class MainMenu implements Screen {
       if (ri >= 0) nav.focus(ri, true);
       return;
     }
-    this.level = this.fromCoop ? this.playLevel : this.root;
-    this.paintLevel(0);
-    this.fromRules = false;
-    this.fromCoop = false;
+    if (this.returnMode) {
+      this.root.at = 1;
+      this.level = this.multiplayer;
+      this.paintLevel(this.returnMode === 'coop' ? 0 : 1);
+      this.returnMode = null;
+    } else {
+      this.level = this.root;
+      this.paintLevel(this.root.at);
+    }
   }
 }

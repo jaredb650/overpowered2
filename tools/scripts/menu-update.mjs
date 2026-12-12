@@ -5,7 +5,7 @@
 // of the pause menu with no "click" message left up.
 //   node tools/shot.mjs --port 5281 --url "/?autostart=1" --script tools/scripts/menu-update.mjs --wait 500 --timeout 240 --dpr 2 --w 1440 --h 900 --out tools/out/menu-update/shop.png
 //
-// MENU_STEP=frame: the Frame's loadout screen from the main menu, fitted by keys and mouse, kept in storage; then the Test Range
+// MENU_STEP=frame: the Frame's loadout screen from pause, fitted by keys and mouse, kept in storage; then the Test Range
 // with `?frame=1` boards a Frame built from it, and the arms fire as fitted.
 //   MENU_STEP=frame node tools/shot.mjs --port 5281 --url "/" --script tools/scripts/menu-update.mjs --wait 500 --timeout 240 --dpr 2 --w 1440 --h 900 --out tools/out/menu-update/frame.png
 export default async function menuUpdate(page, h) {
@@ -159,12 +159,13 @@ async function frame(page, h) {
   await h.sleep(2500);
   const menuItems = await page.evaluate(() => [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(e => e.textContent));
   out.menuItems = menuItems;
-  const frameBtn = await page.evaluate(() => {
-    const el = [...document.querySelectorAll('.scr-menu .mi')].find(e => e.textContent === 'Frame');
-    const b = el?.getBoundingClientRect();
-    return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
-  });
-  await page.mouse.click(frameBtn.x, frameBtn.y);
+  for (const name of ['Singleplayer', 'Survival', 'Crucible', 'Deploy']) {
+    await page.getByRole('button', { name, exact: true }).click();
+  }
+  await page.locator('.scr-splash .sp-go').filter({ hasText: 'Click to deploy' }).click({ timeout: 90000 });
+  await page.waitForFunction(() => window.__op2?.game?.state === 'playing');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mech loadout', exact: true }).click();
   await h.sleep(800);
   const read = () => page.evaluate(() => ({
     screen: window.__op2.ctx.hud.screens.name,

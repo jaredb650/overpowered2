@@ -39,7 +39,7 @@ export default async function crucibleRulesLive(page, h) {
     return f ? (f.querySelector('.row-k')?.textContent ?? f.textContent).trim() : null;
   });
   const menuState = () => page.evaluate(() => {
-    const b = [...document.querySelectorAll('.mm-brief > .mi')].find(e => /rules/i.test(e.textContent));
+    const b = [...document.querySelectorAll('.mm-brief-actions > .mi')].find(e => /rules/i.test(e.textContent));
     return {
       crumb: document.querySelector('.mm-crumb')?.textContent ?? null,
       list: [...document.querySelectorAll('.scr-menu .mm-list .mi')].map(t => `${t.textContent}${t.classList.contains('focus') ? ' [focus]' : ''}`),
@@ -76,7 +76,7 @@ export default async function crucibleRulesLive(page, h) {
   };
   const sideButton = text => page.locator('.scr-rules .sh-side .mi').filter({ hasText: text });
   const menuButtonNamed = text => page.locator('.scr-menu .mm-list .mi').filter({ has: page.getByText(text, { exact: true }) });
-  /** Clicks down the menu tree, as in menuPath('Play', 'Survival', 'Crucible'). */
+  /** Clicks down the menu tree, as in menuPath('Singleplayer', 'Survival'). */
   const menuPath = async (...labels) => {
     for (const label of labels) {
       await menuButtonNamed(label).click();
@@ -244,9 +244,10 @@ export default async function crucibleRulesLive(page, h) {
   };
 
   const startCrucibleFromMenu = async () => {
-    await menuPath('Play', 'Survival', 'Crucible');
+    await menuPath('Crucible', 'Deploy');
+    await waitScreen('splash');
     await record();
-    await menuButtonNamed('Crucible mode').click();
+    await page.locator('.scr-splash .sp-go').filter({ hasText: 'Click to deploy' }).click({ timeout: 90000 });
     await page.waitForFunction(() => window.__op2.game.state === 'playing', null, { timeout: 15000 });
     await page.waitForFunction(() => window.__rec.starts.length > 0, null, { timeout: 20000 });
     await h.sleep(300);
@@ -258,16 +259,12 @@ export default async function crucibleRulesLive(page, h) {
       await toMenu();
       await h.shot('menu-0');
       log.push({ menuAtStart: await menuState(), layout: await layout('.scr-menu') });
-      // Play, Survival, Crucible by keys: Enter, Down, Enter, Enter.
-      await key('Enter');
-      await key('ArrowDown');
-      await key('Enter');
-      await key('Enter');
+      await menuPath('Singleplayer', 'Survival');
       await h.sleep(300);
       const crucibleMenu = await menuState();
       await h.shot('menu-crucible');
       log.push({ crucibleModes: crucibleMenu, layout: await layout('.scr-menu') });
-      // Down through the Crucible's level: the mode, the rules button, Back, and round.
+      // Walk through the map list and back to the rules button.
       const walk = [];
       for (let i = 0; i < 4; i++) {
         await key('ArrowDown');
@@ -275,7 +272,7 @@ export default async function crucibleRulesLive(page, h) {
         walk.push(`${m.focus} | notice ${m.notice} | rules ${m.rulesButton}`);
       }
       log.push({ downWalk: walk });
-      for (let i = 0; i < 4 && (await focusText()) !== 'Crucible rules'; i++) await key('ArrowDown');
+      for (let i = 0; i < 12 && (await focusText()) !== 'Crucible rules'; i++) await key('ArrowDown');
       const onButton = await focusText();
       await key('Enter');
       await h.sleep(500);
@@ -427,7 +424,7 @@ export default async function crucibleRulesLive(page, h) {
       log.push({ back: b });
 
       // The settings sheet, for the look beside it.
-      await menuButtonNamed('Settings').click();
+      await menuPath('Back', 'Back', 'Settings');
       await h.sleep(500);
       await h.shot('settings');
       log.push({ settingsScreen: await screenName() });
@@ -439,8 +436,8 @@ export default async function crucibleRulesLive(page, h) {
       await page.evaluate(k => localStorage.setItem(k, '50'), HIGH);
       await page.reload({ waitUntil: 'load' });
       await toMenu();
-      await menuPath('Play', 'Survival', 'Crucible');
-      await page.locator('.mm-brief > .mi').filter({ hasText: 'Crucible rules' }).click();
+      await menuPath('Singleplayer', 'Survival');
+      await page.locator('.mm-brief-actions > .mi').filter({ hasText: 'Crucible rules' }).click();
       await waitScreen('rules');
       await h.sleep(300);
       for (let i = 0; i < 3; i++) await rowOf('Juggernaut from').locator('.st-arrow').nth(0).click();
@@ -488,9 +485,9 @@ export default async function crucibleRulesLive(page, h) {
         await page.reload({ waitUntil: 'load' });
       }
       await toMenu();
-      await menuPath('Play', 'Survival', 'Crucible');
+      await menuPath('Singleplayer', 'Survival');
       const menuBefore = await menuState();
-      await page.locator('.mm-brief > .mi').filter({ hasText: 'Crucible rules' }).click();
+      await page.locator('.mm-brief-actions > .mi').filter({ hasText: 'Crucible rules' }).click();
       await waitScreen('rules');
       await h.sleep(300);
       const before = { side: await side(), stored: await stored() };

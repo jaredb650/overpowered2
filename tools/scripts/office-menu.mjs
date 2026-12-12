@@ -1,4 +1,4 @@
-// Play / Survival / Office in the real menu: both modes listed, each with its own notice, and choosing one loads the Office.
+// Singleplayer / Survival / Office in the real menu: both modes listed, each with its own notice, and choosing one loads the Office.
 //   node tools/shot.mjs --port 5293 --url "/" --script tools/scripts/office-menu.mjs --dpr 2 --w 1440 --h 900 --wait 500 --out tools/out/office/menu.png
 export default async function officeMenu(page, { sleep, shot }) {
   const read = () => page.evaluate(() => ({
@@ -14,7 +14,7 @@ export default async function officeMenu(page, { sleep, shot }) {
     await page.mouse.click(720, 450);
   }
   const out = {};
-  for (const label of ['Play', 'Survival']) { await item(label).click(); await sleep(300); }
+  for (const label of ['Singleplayer', 'Survival']) { await item(label).click(); await sleep(300); }
   await item('Office').hover(); await sleep(300);
   out.survival = await read();
   await shot('survival');

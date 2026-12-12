@@ -96,7 +96,7 @@ export default async function (page, { sleep, outDir }) {
     await page.locator('.scr-splash').waitFor({ state: 'visible', timeout: 60000 });
     await page.locator('.scr-splash').click();
     await sleep(400);
-    for (const name of ['Play', 'Multiplayer', 'Host a lobby']) { await page.getByRole('button', { name, exact: true }).click(); await sleep(250); }
+    for (const name of ['Multiplayer', 'Co-op', 'Host a lobby']) { await page.getByRole('button', { name, exact: true }).click(); await sleep(250); }
     await page.locator('input[type=password]').fill('gates');
     await press('Open lobby');
     await page.waitForFunction(() => !!window.__op2?.net, null, { timeout: 30000 });
