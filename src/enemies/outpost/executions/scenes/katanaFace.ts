@@ -519,6 +519,7 @@ function cue(api: SceneApi, name: string): void {
       edgeAt(api, GO, _dir, _edge);
       // No plate burst: the point goes in under the helmet's dome, and a helmet blown off (its flash, its flying shell)
       // is a bang where the owner asked for something clinical.
+      api.burstStabPlates?.(_at, _dir);
       slot(api, _at, _dir, _edge, HB.head, true);
       _in.copy(_dir).negate();
       if (energy) {

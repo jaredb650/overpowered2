@@ -692,6 +692,7 @@ function cue(api: SceneApi, name: string): void {
     case CALL.impale:
       api.point('belly', _c);
       api.bodyDir(BACK_SPRAY_DIR, _d).normalize();
+      api.burstStabPlates?.(_c, _d);
       ctx.gore.wound(api.char, {
         amount: 0, type: 'slash', point: _c.clone(), dir: _d.clone(), force: 0,
         source: 'execute_katanaSkewer', region: 'abdomen', bone: HB.spine,

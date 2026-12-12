@@ -165,7 +165,7 @@ function toBind(a: ArchetypeData, bone: THREE.Bone, boneIndex: number, point: TH
  * Opens the skin of a body (gore overhaul 2, stage 1; anatomy/open.ts): what the three calls on a body and on a loose
  * limb share. Nothing on a machine, on anything that is not a humanoid, or with the layer switched off (`?underskin=0`).
  */
-function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, tag = 0): boolean {
+function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, tag = 0, travel?: number): boolean {
   if (!bone || !a.interior || a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
   toBind(a, bone, boneIndex, point);
   const o = openSpec;
@@ -197,8 +197,11 @@ function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undef
     // stands farther out than that.
     n.copy(dir).transformDirection(m);
     const lead = 0.14;
-    const reach = Math.min(0.58, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12 + lead - 0.06);
-    o.shape = OpenShape.bore;
+    // A finite channel has a closed end. The shader keeps both the opening and the interior cut inside this segment.
+    const reach = travel === undefined
+      ? Math.min(0.58, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12 + lead - 0.06)
+      : lead + travel;
+    o.shape = travel === undefined ? OpenShape.bore : OpenShape.channel;
     o.hx = n.x * reach * 0.5; o.hy = n.y * reach * 0.5; o.hz = n.z * reach * 0.5;
     o.cx += n.x * (reach * 0.5 - lead); o.cy += n.y * (reach * 0.5 - lead); o.cz += n.z * (reach * 0.5 - lead);
   } else {
@@ -1200,10 +1203,10 @@ export class Character implements CharacterInstance {
    * over 1 (to 2) makes the wall steeper, so the hole is open nearly to its edge. `ragged` 0 a clean edge to 1 torn (a
    * round's is 0.6): a scripted tunnel (gore/breaks.ts) asks for a clean, steep one.
    */
-  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6, tag = 0): boolean {
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6, tag = 0, travel?: number): boolean {
     if (this.hidden[boneIndex]) return false;
     // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner. `tag`: whose it is, to close it by.
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, tag));
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, tag, travel));
   }
 
   /** Closes the openings tagged `tag` (a stab hole's two bores, gore/stabHole.ts): the skin is whole there again. */

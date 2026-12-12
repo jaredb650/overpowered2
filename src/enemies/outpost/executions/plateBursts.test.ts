@@ -448,6 +448,39 @@ describe('katana execution plate bursts (scenes 1-4, energy blade, blade-line AP
     }
   });
 
+  it('leaves the opposite plate on a short entry and skips empty corners of the mesh bounds', () => {
+    const rig = buildRig('brute');
+    try {
+      const front = rig.e.plates[0]!.mesh;
+      front.geometry = new THREE.SphereGeometry(0.1, 24, 16);
+      front.updateWorldMatrix(true, false);
+      const stab = (x: number, y: number) => rig.manager.model.burstPlatesAlong(rig.e,
+        front.localToWorld(new THREE.Vector3(x, y, 0.16)), front.localToWorld(new THREE.Vector3(x, y, 0)));
+      expect(stab(0.08, 0.08)).toBe(0);
+      expect(stab(0, 0)).toBe(1);
+      expect(rig.e.plates[0]!.hp).toBe(0);
+      expect(rig.e.plates[1]!.hp).toBeGreaterThan(0);
+    } finally {
+      rig.clear();
+    }
+  });
+
+  it.each(['sword_stab', 'greatsword_flurry'])('%s reports only the two crossed plates', source => {
+    const rig = buildRig('brute');
+    try {
+      const point = rig.e.plates[0]!.mesh.getWorldPosition(new THREE.Vector3());
+      const dir = new THREE.Vector3(0, 0, -1);
+      const masks: number[] = [];
+      rig.ctx.events.on('enemy:armourCut', ev => masks.push(ev.plates));
+      const d: DamageInfo = { amount: 1, force: 0, type: 'slash', source, point, dir, bone: B.chest, region: 'chest', pierces: true, armorPiercing: true };
+      expect(rig.manager.applyDamage(rig.e, d).armour).toBe('broken');
+      expect(masks).toEqual([3]);
+      expect(rig.e.plates[5]!.hp).toBeGreaterThan(0);
+    } finally {
+      rig.clear();
+    }
+  });
+
   it('fight katana kills stay unchanged: burst immediately and emit enemy:armourCut for co-op', () => {
     const rig = buildRig('brute');
     try {

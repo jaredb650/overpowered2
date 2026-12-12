@@ -35,6 +35,7 @@ import { isClaymoreSource, isBladeExecution, isKatanaSource, severSound } from '
 import { BREAKAWAY_VISOR, kitMesh, markKitImpact, markPlateMesh } from '../gore/surface';
 import { roundTrauma } from '../gore/headTrauma';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
+import { isBladeThrust } from '../gore/stabHole';
 import { bladeSoak } from '../gore/bladeGash';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
@@ -592,6 +593,33 @@ const _route = newCutRoute();
 const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
 const _piecesOn: (ArmourPiece | null)[] = [];
 const _lineDir = new THREE.Vector3();
+const _stabFrom = new THREE.Vector3();
+const _stabTo = new THREE.Vector3();
+const _plateRay = new THREE.Raycaster();
+const _plateHits: THREE.Intersection[] = [];
+
+/** A sloped plate or an open helmet leaves empty space inside its box. Check the drawn faces from both sides. */
+function confirmPlateHits(plates: readonly Plate[], mask: number, from: THREE.Vector3, to: THREE.Vector3): number {
+  if (!mask) return 0;
+  _plateRay.far = from.distanceTo(to);
+  if (_plateRay.far < 1e-6) return 0;
+  let hits = 0;
+  for (let i = 0; i < plates.length; i++) {
+    if (!(mask & (1 << i))) continue;
+    const mesh = plates[i]!.mesh;
+    _plateRay.ray.origin.copy(from);
+    _plateRay.ray.direction.subVectors(to, from).normalize();
+    mesh.raycast(_plateRay, _plateHits);
+    if (!_plateHits.length) {
+      _plateRay.ray.origin.copy(to);
+      _plateRay.ray.direction.negate();
+      mesh.raycast(_plateRay, _plateHits);
+    }
+    if (_plateHits.length) hits |= 1 << i;
+    _plateHits.length = 0;
+  }
+  return hits;
+}
 const _negDir = new THREE.Vector3();
 const _guestBones: number[] = [];
 const _cutBones: number[] = [];
@@ -1608,29 +1636,13 @@ export class DamageModel {
    * mask is told (`enemy:armourCut`: the host sends it to the guests ahead of its cuts); a guest's own guess breaks its own.
    */
   private cutArmour(e: Enemy, d: DamageInfo, route: CutRoute): void {
-    const plates = e.plates;
-    if (plates.length === 0) return;
-    _piecesOn.length = 0;
-    let any = false;
-    for (let i = 0; i < plates.length; i++) {
-      const p = plates[i]!;
-      const mesh = p.mesh;
-      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
-        _piecesOn.push(null);
-        continue;
-      }
-      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      mesh.updateWorldMatrix(true, false);
-      piece.bone = p.spec.bone;
-      piece.matrixWorld.copy(mesh.matrixWorld);
-      piece.box.copy(mesh.geometry.boundingBox!);
-      _piecesOn.push(piece);
-      any = true;
-    }
-    if (!any) return;
+    if (!this.collectLivePlates(e)) return;
     const mask = armourCut(e.char.rig, _piecesOn, d.point, d.slicePlaneNormal!, route);
-    if (mask === 0) return;
+    if (mask) this.breakCrossedPlates(e, mask, d);
+  }
+
+  private breakCrossedPlates(e: Enemy, mask: number, d: DamageInfo): void {
+    const plates = e.plates;
     if (this.facts) {
       _cutBones.length = 0;
       for (let i = 0; i < plates.length; i++) if (mask & 1 << i) _cutBones.push(plates[i]!.spec.bone);
@@ -1649,35 +1661,22 @@ export class DamageModel {
     }
   }
 
-  /**
-   * Bursts any armour plate still worn on `e` whose bounding box is pierced by a stab ray along `dir` through `point`
-   * (`armourStab`), reusing the same `platesCut` / `shootOff` burst as a katana cut. Returns the bitmask of burst plates.
-   */
+  /** Long thrusts can cross more than one plate. The short execution prop uses burstPlatesAlong instead. */
   stabArmour(e: Enemy, point: THREE.Vector3, dir: THREE.Vector3, d: DamageInfo): number {
-    const plates = e.plates;
-    if (plates.length === 0) return 0;
-    _piecesOn.length = 0;
-    let any = false;
-    for (let i = 0; i < plates.length; i++) {
-      const p = plates[i]!;
-      const mesh = p.mesh;
-      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
-        _piecesOn.push(null);
-        continue;
-      }
-      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      mesh.updateWorldMatrix(true, false);
-      piece.bone = p.spec.bone;
-      piece.matrixWorld.copy(mesh.matrixWorld);
-      piece.box.copy(mesh.geometry.boundingBox!);
-      _piecesOn.push(piece);
-      any = true;
+    if (!this.collectLivePlates(e)) return 0;
+    const lead = 0.15, travel = 0.65;
+    const candidates = armourStab(_piecesOn, point, dir, 0, -lead, travel);
+    _lineDir.copy(dir).normalize();
+    _stabFrom.copy(point).addScaledVector(_lineDir, -lead);
+    _stabTo.copy(point).addScaledVector(_lineDir, travel);
+    let mask = confirmPlateHits(e.plates, candidates, _stabFrom, _stabTo);
+    // A precise hit on a visor can belong to the plate carrying it.
+    const direct = d.surface?.part;
+    if (direct !== undefined && direct >= 0 && _piecesOn[direct]) mask |= 1 << direct;
+    if (mask) {
+      if (isBladeThrust(d)) this.breakCrossedPlates(e, mask, d);
+      else this.platesCut(e, mask, d);
     }
-    if (!any) return 0;
-    const mask = armourStab(_piecesOn, point, dir);
-    if (mask === 0) return 0;
-    this.platesCut(e, mask, d);
     return mask;
   }
 
@@ -1808,7 +1807,7 @@ export class DamageModel {
    */
   burstPlatesAlong(e: Enemy, from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3, vaporize = false): number {
     if (e.plates.length === 0 || !this.collectLivePlates(e)) return 0;
-    const mask = armourCutLine(_piecesOn, from, to);
+    const mask = confirmPlateHits(e.plates, armourCutLine(_piecesOn, from, to, 0), from, to);
     if (mask === 0) return 0;
     if (dir && dir.lengthSq() >= 1e-6) _lineDir.copy(dir).normalize();
     else {
@@ -1949,6 +1948,11 @@ export class DamageModel {
 
   /** An armour-piercing round or a shaped charge on the body: the armour in its way is gone, and the round lands in full. */
   private tearOff(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult): void {
+    if (!e.isBoss && !e.machine && isBladeThrust(d)) {
+      // Guests receive the host's plate mask separately, ahead of the hit.
+      if (this.told || this.stabArmour(e, d.point, d.dir, d)) res.armour = 'broken';
+      return;
+    }
     const tandem = d.armorPiercing && d.type === 'explosive';
     const all = (!d.armorPiercing || tandem) && !e.isBoss;
     // A dart only takes what covers the spot it hit; a charge (or tandem precursor) on a boss takes the nearest plate it can find.

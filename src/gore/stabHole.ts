@@ -105,6 +105,13 @@ export const STAB_BLADES: Readonly<Record<StabBlade, StabBladeSpec>> = {
   },
 };
 
+const CLAYMORE_THRUST: StabBladeSpec = {
+  ...STAB_HOLE,
+  slot: { half: 0.042, radius: 0.019, depth: 0.11 },
+  exit: { half: 0.046, radius: 0.022 },
+  radius: 0.021, offset: 0.019,
+};
+
 export interface StabConfig {
   blade: StabBlade;
   spec: StabBladeSpec;
@@ -119,9 +126,13 @@ const _cfg: StabConfig = { blade: 'katana', spec: STAB_HOLE, through: true, ener
 
 /** A stab of the katana or claymore: its thrust, or one of the flurry's stabs. Not the energy blade: it cauterizes. */
 export function isKatanaThrust(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize'>): boolean {
-  return d.type === 'slash' && !d.vaporize && (
-    d.source === 'sword_stab' || d.source === 'sword_flurry' || d.source === 'greatsword_stab' || d.source === 'greatsword_flurry'
-  );
+  return !d.vaporize && isBladeThrust(d);
+}
+
+/** All combat thrusts share the same contact rules, including the energy variant. */
+export function isBladeThrust(d: Pick<DamageInfo, 'type' | 'source'>): boolean {
+  return d.type === 'slash' && (d.source === 'sword_stab' || d.source === 'sword_flurry'
+    || d.source === 'greatsword_stab' || d.source === 'greatsword_flurry');
 }
 
 /** The trunk's bones on a man: hips, spine, chest (where the flurry aims, Melee `trunkAim`). */
@@ -167,9 +178,10 @@ export function stabConfigOf(
     out.edge = d.stab.edge;
     return out;
   }
-  if ((d.source === 'sword_stab' || d.source === 'sword_flurry') && isStabBone(d.bone)) {
-    out.blade = 'katana';
-    out.spec = STAB_HOLE;
+  if (isBladeThrust(d) && isStabBone(d.bone)) {
+    out.blade = d.source.startsWith('greatsword_') ? 'claymore' : 'katana';
+    // The much larger torn opening in claymoreStake belongs only to its scripted twist.
+    out.spec = out.blade === 'claymore' ? CLAYMORE_THRUST : STAB_HOLE;
     out.through = true;
     out.energy = d.vaporize === true;
     out.snap = false;
@@ -357,8 +369,8 @@ export function snapStabToSkin(
   return true;
 }
 
-/** Floats a hole takes in `StabBook.at`: bone, x, y, z and its tag. */
-const SLOT = 5;
+/** Floats per hole in `StabBook.at` for the bone, local position, tag and through flag. */
+const SLOT = 6;
 
 /**
  * The holes a body has, oldest first, in the struck bone's frame: a stab within `STAB_HOLE.same` of one is the same hole.
@@ -370,23 +382,23 @@ export class StabBook {
   count = 0;
   /** The tag of the hole the last `add` pushed out (the oldest, the body being full), to close it by; 0 for none. */
   evicted = 0;
-  /** bone, x, y, z, tag a hole. */
+  /** Bone, x, y, z, tag and through flag for each hole. */
   readonly at = new Float32Array(STAB_HOLE.perBody * SLOT);
   private serial = 0;
 
   /** Index of the hole near (`bone`, local point), or -1. `scale`: the body's height over 1.85 m. */
-  near(bone: number, x: number, y: number, z: number, scale: number): number {
+  near(bone: number, x: number, y: number, z: number, scale: number, through = true): number {
     const r = STAB_HOLE.same * scale;
     for (let i = 0; i < this.count; i++) {
       const o = i * SLOT;
-      if (this.at[o] !== bone) continue;
+      if (this.at[o] !== bone || (through && !this.at[o + 5])) continue;
       if (Math.hypot(this.at[o + 1]! - x, this.at[o + 2]! - y, this.at[o + 3]! - z) <= r) return i;
     }
     return -1;
   }
 
   /** Adds a hole and answers its tag (never 0). Full, the oldest goes first: its tag is left in `evicted`. */
-  add(bone: number, x: number, y: number, z: number): number {
+  add(bone: number, x: number, y: number, z: number, through = true): number {
     this.evicted = 0;
     if (this.count >= STAB_HOLE.perBody) {
       this.evicted = this.at[4]!;
@@ -400,6 +412,7 @@ export class StabBook {
     this.at[o + 2] = y;
     this.at[o + 3] = z;
     this.at[o + 4] = tag;
+    this.at[o + 5] = through ? 1 : 0;
     return tag;
   }
 

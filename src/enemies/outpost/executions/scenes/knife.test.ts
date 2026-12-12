@@ -417,7 +417,7 @@ function game() {
     audio: { play: (id: string) => { log.push({ what: id, t: ctx.time.playerElapsed - started }); }, playOneOf: () => {}, startLoop: () => null } as unknown as Ctx['audio'],
     physics: physics as unknown as Ctx['physics'],
   });
-  (ctx as { fx: unknown }).fx = { ...(ctx.fx as object), bloodHit: vi.fn(() => { bloods.push(ctx.time.playerElapsed - started); }) };
+  (ctx as { fx: unknown }).fx = { ...(ctx.fx as object), sparks: vi.fn(), ring: vi.fn(), bloodHit: vi.fn(() => { bloods.push(ctx.time.playerElapsed - started); }) };
   (ctx as { camera: unknown }).camera = new Proxy({}, { get: (_t, name) => (...a: number[]) => { log.push({ what: `camera.${String(name)}(${a.join(',')})`, t: ctx.time.playerElapsed - started }); } });
   const player = {
     position: new THREE.Vector3(0, 0, 6), eye: new THREE.Vector3(0, 1.62, 6), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
@@ -539,6 +539,7 @@ describe('the knife scene on the real Outpost', () => {
       expect(at('knife_swing')).toBeLessThan(WINDUP + 1 / 60 + 1e-6);
       expect(at('exec_knife_stab')).toBeGreaterThanOrEqual(THRUST - 1e-6);
       expect(at('exec_knife_stab')).toBeLessThan(THRUST + 1 / 60 + 1e-6);
+      expect(Math.abs(at('armor_plate_off') - THRUST)).toBeLessThanOrEqual(1 / 60 + 1e-6);
       expect(at('bone_crack')).toBeGreaterThanOrEqual(THRUST - 1e-6);
       expect(at('bone_crack')).toBeLessThan(THRUST + 1 / 60 + 1e-6);
       expect(at('vox_choke')).toBeGreaterThanOrEqual(THRUST - 1e-6);

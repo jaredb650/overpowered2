@@ -54,7 +54,7 @@ import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeA
 import { coneThrow, gibConeOf, resetConeLog, type GibCone } from './gibCone';
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
-import { alignStabFrame, isTrunkBone, snapStabToSkin, StabBook, stabConfigOf, stabHoles, stabScale } from './stabHole';
+import { alignStabFrame, isBladeThrust, isTrunkBone, snapStabToSkin, StabBook, stabConfigOf, stabHoles, stabScale } from './stabHole';
 import { bladeGashes, bladeSoak, GASH } from './bladeGash';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
@@ -3336,15 +3336,16 @@ export class Gore implements GoreSystem {
   wound(char: CharacterInstance, damage: DamageInfo, severity: number, opts?: { skipSurfaceBleed?: boolean; holdOpen?: boolean }): boolean {
     if (damage.bone === HumanoidBone.head && !(opts?.holdOpen && damage.claim)) this.dislodgeVisor(char, damage);
     if (damage.surface && damage.surface.part !== -1) {
-      // A stopped round never reaches wound(). A penetrating helmet hit still carries
-      // the plate's local coordinates. Find the skin under it without changing the hit event.
-      if ((damage.type !== 'bullet' && damage.type !== 'pellet') || damage.region !== 'head' || !char.mesh?.isSkinnedMesh) return false;
-      if (damage.surface.part === -2 && !opts?.holdOpen && !isBlunt(damage.load) && !damage.vaporize) {
+      // A penetrating hit still carries plate-local coordinates. Find the skin behind it without changing the hit event.
+      const thrust = isBladeThrust(damage);
+      const helmetHit = damage.region === 'head' && (damage.type === 'bullet' || damage.type === 'pellet');
+      if (!char.mesh?.isSkinnedMesh || (!thrust && !helmetHit)) return false;
+      if (damage.region === 'head' && damage.surface.part === -2 && !opts?.holdOpen && !isBlunt(damage.load) && !damage.vaporize) {
         this.shedShotGear(char, damage.dir, false);
       }
       const skin = nextCapsuleHit();
       _ov.copy(damage.point).addScaledVector(damage.dir, -0.02);
-      if (!raySkin(char.mesh, char.rig, null, _ov, damage.dir, 0.32, skin) || skin.region !== 'head') return false;
+      if (!raySkin(char.mesh, char.rig, null, _ov, damage.dir, 0.32, skin) || (!thrust && skin.region !== 'head')) return false;
       damage = { ...damage, bone: skin.bone, point: skin.point, surface: skin.surface };
     }
     // A rubber round or a flash shell: a bruise under the skin, nothing that shows (weapons/mattock.ts `isBlunt`).
@@ -3506,15 +3507,17 @@ export class Gore implements GoreSystem {
       else _stabExit.copy(_stabPt).addScaledVector(_stabIn, 0.28 * scale);
     }
     // A co-op guest's own guess on a man in plate (`hold`) bleeds but bores nothing: a plate may have stopped it.
-    if (!hold && cfg.through && book.near(bone, local.x, local.y, local.z, scale) < 0) {
+    if (!hold && book.near(bone, local.x, local.y, local.z, scale, cfg.through) < 0) {
       // Each its own hole, its two bores tagged with its number; a body full of them closes its oldest first.
-      const tag = book.add(bone, local.x, local.y, local.z);
+      const tag = book.add(bone, local.x, local.y, local.z, cfg.through);
       if (book.evicted) char.closeOpenings?.(book.evicted);
       if (DevFlags.openWounds && DevFlags.underSkin && WoundTuning.level > 0) {
         const burn = cfg.energy ? 1 : this.burnOf(char);
+        // Entry-only stabs open the clothing and the layers underneath without cutting an exit.
+        const travel = cfg.through ? undefined : Math.min(spec.slot.depth * scale, char.rig.bones[bone]!.hit?.radius ?? spec.slot.depth);
         for (const side of [-1, 1]) {
           _stabAt.copy(_stabPt).addScaledVector(_stabEdge, side * spec.offset * scale);
-          char.boreThrough?.(bone, _stabAt, _stabIn, spec.radius * scale, burn, undefined, spec.ragged, tag);
+          char.boreThrough?.(bone, _stabAt, _stabIn, spec.radius * scale, burn, cfg.through ? undefined : 2, spec.ragged, tag, travel);
         }
       }
     }

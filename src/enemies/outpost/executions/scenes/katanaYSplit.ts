@@ -478,6 +478,7 @@ function cue(api: SceneApi, name: string): void {
       entryPoint(api, _at);
       thrustDir(api, _dir);
       edgeAt(api, GO, _v);
+      api.burstStabPlates?.(_at, _dir);
       // The slot the point leaves in his throat, wider than it is tall.
       ctx.gore.wound(api.char, {
         amount: 0, type: 'slash', point: _at.clone(), dir: _dir.clone(), force: 0, source: 'execute_katanaYSplit', region: 'chest', bone: HB.neck,

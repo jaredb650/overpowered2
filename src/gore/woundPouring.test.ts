@@ -237,6 +237,42 @@ describe('Part B: Overgrowth-style blood pouring from every wound kind', () => {
     expect(gore.surfaceBlood.dropletsSpawned).toBeGreaterThan(0);
   });
 
+  it('opens a bounded channel for a shiv without making an exit or duplicating the channel', () => {
+    gore.clear();
+    const c = spawnBody();
+    const bores = vi.spyOn(c as CharacterInstance, 'boreThrough');
+    const hit = boneWorld(c, B.chest, 0.14);
+    const d = dmg({
+      type: 'slash', source: 'execute_airTakedown', bone: B.chest, point: hit, dir: new THREE.Vector3(0, 0, -1),
+      stab: { blade: 'knife', through: false, edge: new THREE.Vector3(1, 0, 0) },
+    });
+    gore.wound(c, d, 0.75);
+    expect(bores).toHaveBeenCalledTimes(2);
+    for (const args of bores.mock.calls) {
+      expect(args[8]).toBeGreaterThan(0);
+      expect(args[8]).toBeLessThan(c.rig.bones[B.chest]!.hit!.radius);
+    }
+    expect(gore.surfaceBlood.activeEmittersOn(c)).toBe(1);
+    gore.wound(c, d, 0.75);
+    expect(bores).toHaveBeenCalledTimes(2);
+    // A later through hit in the same place must still open the far side.
+    gore.wound(c, { ...d, stab: { blade: 'katana', through: true } }, 0.8);
+    expect(bores).toHaveBeenCalledTimes(4);
+    expect(bores.mock.calls[2]![8]).toBeUndefined();
+  });
+
+  it.each(['greatsword_stab', 'greatsword_flurry'])('%s opens a channel with an exit', source => {
+    gore.clear();
+    const c = spawnBody();
+    const bores = vi.spyOn(c as CharacterInstance, 'boreThrough');
+    gore.wound(c, dmg({
+      type: 'slash', source, bone: B.chest, point: boneWorld(c, B.chest, 0.14), dir: new THREE.Vector3(0, 0, -1),
+    }), 0.8);
+    expect(bores).toHaveBeenCalledTimes(2);
+    expect(bores.mock.calls[0]![8]).toBeUndefined();
+    expect(gore.surfaceBlood.activeEmittersOn(c)).toBeGreaterThanOrEqual(2);
+  });
+
   it('gives katana gashes pouring emitters along the cut', () => {
     gore.clear();
     const c = spawnBody();

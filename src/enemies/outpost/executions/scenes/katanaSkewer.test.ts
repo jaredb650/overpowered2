@@ -773,7 +773,12 @@ describe('gut and rip on the real Outpost', () => {
       } else {
         expect(g.katana.indexOf('blood:1')).toBeGreaterThan(-1);
         expect(g.katana.indexOf('blood:0')).toBeGreaterThan(g.katana.indexOf('blood:1'));
-        expect(g.log.some(l => l.what.startsWith('fx.sparks'))).toBe(false);
+        // Steel sparks only at the crossed plate, with no energy trail or sear.
+        const sparks = g.log.filter(l => l.what.startsWith('fx.sparks'));
+        expect(sparks).toHaveLength(1);
+        expect(sparks[0]!.what).toBe(`fx.sparks(18,${0xffe0a0})`);
+        expect(Math.abs(sparks[0]!.t - IN)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+        expect(g.log.some(l => l.what === 'armor_plate_off' && l.t === sparks[0]!.t)).toBe(true);
       }
       expect(g.gore.flickLine).toHaveBeenCalledTimes(1);
       expect(ends).toHaveLength(1);

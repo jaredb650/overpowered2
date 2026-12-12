@@ -1824,6 +1824,11 @@ export class Executions {
       const d = this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0);
       if (c.bone !== undefined) d.bone = c.bone;
       if (c.stab) {
+        // The mark and the armour contact share a line. A short entry cannot reach a second plate behind the body.
+        if (run.e.alive) {
+          if (c.stab.through) run.api.burstStabPlates?.(d.point, d.dir);
+          else run.api.burstPlatesAlong?.(_a.copy(d.point).addScaledVector(d.dir, -0.08), _b.copy(d.point).addScaledVector(d.dir, 0.15), d.dir);
+        }
         d.stab = {
           blade: c.stab.blade,
           through: c.stab.through,

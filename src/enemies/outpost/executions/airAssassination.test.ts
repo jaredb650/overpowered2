@@ -337,6 +337,8 @@ describe('Executions.beginAirAssassinate', () => {
     const h = makeHarness(weapon);
     const { e } = h.spawnSoldier('trooper', { yaw });
     const onKill = vi.fn();
+    const wound = vi.fn<Ctx['gore']['wound']>(() => false);
+    (h.ctx as { gore: unknown }).gore = { wound };
     const kind = weapon === 'smg' ? 'slam' : 'blade';
     h.player.yaw = -0.45;
     expect(h.exec.beginAirAssassinate({ enemy: e as never, kind, fall: 5, onKill })).toBe(true);
@@ -348,6 +350,8 @@ describe('Executions.beginAirAssassinate', () => {
       if (i / fps < IMPACT) {
         expect(e.alive).toBe(true);
         expect(h.dropKills).toHaveLength(0);
+        expect(h.outpost.burstPlatesAlong).not.toHaveBeenCalled();
+        expect(wound).not.toHaveBeenCalled();
       }
       if (alive && !e.alive) {
         expect(i).toBe(Math.ceil(IMPACT * fps));
@@ -358,6 +362,14 @@ describe('Executions.beginAirAssassinate', () => {
         expect(chest.y).toBeLessThan(0.23);
       }
     }
+    expect(h.outpost.burstPlatesAlong).toHaveBeenCalledTimes(1);
+    expect(wound).toHaveBeenCalledTimes(1);
+    const mark = wound.mock.calls[0]![1];
+    const [, start, end] = vi.mocked(h.outpost.burstPlatesAlong).mock.calls[0]!;
+    expect(mark).toMatchObject({ bone: B.chest, stab: { blade: 'knife', through: false } });
+    expect(mark.stab!.edge!.dot(mark.dir)).toBeCloseTo(0);
+    expect(new THREE.Line3(start, end).closestPointToPoint(mark.point, true, new THREE.Vector3()).distanceTo(mark.point)).toBeLessThan(1e-5);
+    expect(end.distanceTo(mark.point)).toBeCloseTo(0.16);
     expect(h.killDamages).toHaveLength(1);
     const hit = h.killDamages[0]!;
     expect(hit).toMatchObject({ type: 'slash', region: 'chest', source: 'execute_airTakedown' });

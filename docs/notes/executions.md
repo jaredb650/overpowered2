@@ -2550,7 +2550,9 @@ The player keeps the incoming heading. The equipped model disappears as the hand
 The soldier keeps hold of his gun until the shoulder catch at 125 ms, then drops it down and to the side. The knees buckle,
 the hips drop and the player follows the torso to the floor. A soldier facing the player lands on his back. One facing
 away lands on his front. The left palm stays on the shoulder while the right hand drives the execution shiv down.
-The strike, kill and landing coincide at 405 ms. A slam also shoves nearby soldiers once. The player can dash out
+The strike, kill and landing coincide at 405 ms. At impact the shiv uses its locked pose and the incoming view
+to test the worn plates and locate the entry on the skinned mesh. A short stab opens a bounded channel through
+the clothing. A plate beyond the tip stays attached. A slam also shoves nearby soldiers once. The player can dash out
 from impact or let the recovery play through 1.02 s. The equipped weapon regains both hands when the draw
 starts at 860 ms, or immediately on a dash cancel.
 

@@ -69,7 +69,7 @@ export const OpenShape = {
   band: 1,
   /** A tunnel along a shot's line, a little wider where it comes out. `h` runs along the shot. */
   bore: 2,
-  /** Clear core of a paired head wound. */
+  /** Bounded opening along a stab or a paired head wound. */
   channel: 3,
   /** A bounded fracture across the head. h points towards the missing section. */
   section: 4,
