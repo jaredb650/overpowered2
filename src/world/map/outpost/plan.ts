@@ -89,6 +89,17 @@ export const WAR = { x0: -16, x1: 16, north: -78, south: -66, floor: LEVEL.comma
 export const ROOF_STAIR = { x: -13.7, w: 3.2, foot: -75, top: -67 } as const;
 export const COMMS = rect(-24, -80, 24, -26);
 
+/** Shared with the suit's movement. Full-height plant breaks sight lines on
+ * arrival. Lower units on the south side can be vaulted during a charge. */
+export const ROOF_PLANT = [
+  { cx: -12, cz: -60, hx: 2, hz: 1.5, h: 2.25 },
+  { cx: 12, cz: -60, hx: 2, hz: 1.5, h: 2.25 },
+  { cx: 0, cz: -50, hx: 2.4, hz: 1.4, h: 2.4 },
+  { cx: -12, cz: -36, hx: 1.6, hz: 2, h: 1.3 },
+  { cx: 12, cz: -36, hx: 1.6, hz: 2, h: 1.3 },
+  { cx: 0, cz: -34, hx: 2.4, hz: 1.2, h: 1.3 },
+] as const;
+
 export type Face = 'poured' | 'plate' | 'ply' | 'tile' | 'raw';
 
 export interface Room extends Rect {

@@ -20,6 +20,7 @@ import { Courier } from './courier';
 import { CutscenePlayer } from './cutscene';
 import { Doors } from './doors';
 import type { CampaignHud } from './hud';
+import { nextTurn, type Turn } from './outpost/route';
 import { Racks } from './racks';
 import { WEAPONS } from '../weapons/data';
 import type { MissionRunner } from './runner';
@@ -31,6 +32,12 @@ const MAN_GAP = 0.55;
 /** A squad spreads over this much ground when it arrives, so nobody spawns inside anybody. */
 const SPREAD = 1.6;
 const SPAWN_SEARCH = 4;
+// Only tag enemies whose survival actually holds up the next objective.
+const CLEAR_TAGS: Readonly<Record<string, readonly string[]>> = {
+  softskins: ['lz.rim', 'soft.first', 'soft.second'],
+  mess: ['mess.floor', 'mess.west', 'mess.east'],
+  plates: ['plate.front', 'plate.back', 'plate.round'],
+};
 const INTERMISSION = 8;
 /** Share of the score the Council keeps for each replacement. */
 const REDEPLOY_FEE = 0.1;
@@ -39,7 +46,7 @@ const MARKER_COLOR = '#ffc14a';
 const LIGHTS_OUT = 0.12;
 const LIGHTS_BACK = 1.4;
 /** Seconds of black after the Packmule goes in. */
-const CRASH_SECONDS = 2.4;
+const CRASH_SECONDS = 1.6;
 /** How long a squad is held to a drill it was told to run. */
 const DRILL_SECONDS = 14;
 const DEPLOY_GRACE = 2.5;
@@ -47,6 +54,7 @@ const DEPLOY_GRACE = 2.5;
 const PANE_BURSTS = 5;
 /** A sniper's round into one of the player's own men (`wound`, `lose`): from this high over a mark, and what it does. */
 const SNIPED = { height: 3.5, wound: 1, kill: 3 } as const;
+const CRASH_UP = new THREE.Vector3(0, 1, 0);
 /** Towards the player, who is on the Stack's side of it. */
 const THROUGH_GLASS = new THREE.Vector3(0, 0, 1);
 
@@ -72,7 +80,8 @@ export class GameHost implements MissionHost {
   private readonly tagOf = new Map<number, string>();
   private readonly arrivals: Arrival[] = [];
   private readonly held = new Map<string, OutpostSquad[]>();
-  private readonly markers = new Map<string, { at: Mark; off: () => void }>();
+  private readonly markers = new Map<string, { at: Mark; turn?: Turn | null; off: () => void }>();
+  private readonly stragglers = new Map<number, () => void>();
   private arrivalClock = 0;
   /** Tag for the next body to appear. */
   private tagging: string | null = null;
@@ -137,6 +146,8 @@ export class GameHost implements MissionHost {
       if (killed) this.runner.noteKill(null, source);
       return;
     }
+    this.stragglers.get(e.uid)?.();
+    this.stragglers.delete(e.uid);
     this.tagOf.delete(e.uid);
     this.runner.unitGone(tag, killed, source);
   }
@@ -162,7 +173,6 @@ export class GameHost implements MissionHost {
 
   objectives(list: readonly ObjectiveState[]): void {
     this.ui.objectives(list);
-    const { hud } = this.ctx;
     for (const [id, marker] of this.markers) {
       if (list.some(o => o.id === id && !o.done && o.at === marker.at)) continue;
       marker.off();
@@ -170,7 +180,42 @@ export class GameHost implements MissionHost {
     }
     for (const o of list) {
       if (o.done || !o.at || this.markers.has(o.id)) continue;
-      this.markers.set(o.id, { at: o.at, off: hud.marker(_v.set(...o.at.at).clone(), '', MARKER_COLOR) });
+      this.markers.set(o.id, { at: o.at, off: () => {} });
+    }
+    this.updateMarkers();
+  }
+
+  private markStragglers(): void {
+    const tags = CLEAR_TAGS[this.runner.beat?.id ?? ''];
+    let left = 0;
+    if (tags) for (const tag of tags) left += this.runner.left(tag);
+    if (!tags || left === 0 || left > 2) {
+      if (this.stragglers.size) this.clearStragglers();
+      return;
+    }
+    for (const e of this.manager.alive) {
+      if (this.stragglers.has(e.uid) || !tags.includes(this.tagOf.get(e.uid) ?? '')) continue;
+      this.stragglers.set(e.uid, this.ctx.hud.follow(e.center, 'REMAINING', '#ff7048', false, true));
+    }
+  }
+
+  private clearStragglers(): void {
+    for (const off of this.stragglers.values()) off();
+    this.stragglers.clear();
+  }
+
+  private updateMarkers(): void {
+    const routed = this.runner.mission.id === 'outpost';
+    for (const [id, m] of this.markers) {
+      const turn = routed ? nextTurn(id, m.at, this.ctx.player.position) : null;
+      if (m.turn === turn) continue;
+      m.off();
+      m.turn = turn;
+      const point = _v.set(...(turn?.at ?? m.at.at)).clone();
+      if (routed) point.y += 0.65;
+      // Leave the glass clear for the reveal. Restore the route pin when the Commander retreats.
+      const persistent = routed && (id !== 'boss' || turn !== null);
+      m.off = this.ctx.hud.marker(point, turn?.label ?? '', MARKER_COLOR, persistent);
     }
   }
 
@@ -264,7 +309,8 @@ export class GameHost implements MissionHost {
     if (!body) this.runner.unitGone(head.tag, false, '');
     else if (head.light) this.strip(body as Enemy);
     head.seat++;
-    this.arrivalClock = head.men.length >= 10 ? 0.14 : MAN_GAP;
+    this.arrivalClock = head.tag.startsWith('in.') && this.runner.mission.id === 'outpost'
+      ? 0.17 : head.men.length >= 10 ? 0.14 : MAN_GAP;
     if (head.seat >= head.men.length) this.arrivals.shift();
   }
 
@@ -447,6 +493,16 @@ export class GameHost implements MissionHost {
         this.ui.curtain(1);
         this.ui.lift(CRASH_SECONDS);
         ctx.camera.addTrauma(1);
+        // Throw dust across the wake-up view, away from the rim the player needs to read.
+        const wake = this.runner.mission.marks.lzWake;
+        if (wake) {
+          for (const side of [-1, 1]) {
+            _v.set(wake.at[0] + 4 * side, wake.at[1] + 0.25, wake.at[2] - 2);
+            ctx.fx.dust(_v, CRASH_UP, 2);
+            ctx.fx.smoke(_v, 0x65574c, 2.4, 3.2);
+            ctx.fx.embers(_v, 12, 2.2);
+          }
+        }
         ctx.audio.play('wreck_land', { unaffectedByTime: true });
         ctx.audio.play('ear_ring', { volume: 0.5, duration: CRASH_SECONDS * 2, unaffectedByTime: true });
         return;
@@ -541,6 +597,7 @@ export class GameHost implements MissionHost {
         return;
       case 'op.stageCommander':
       case 'op.commanderIntro':
+      case 'op.rooftop':
       case 'op.hideBoss':
         this.outpostCall?.(name, arg);
         return;
@@ -711,6 +768,10 @@ export class GameHost implements MissionHost {
 
   update(dt: number): void {
     this.spawnNext(dt);
+    if (this.runner.mission.id === 'outpost') {
+      if (this.markers.size) this.updateMarkers();
+      this.markStragglers();
+    }
     this.doors.update(dt);
     this.racks.update(dt);
     this.film.update(this.ctx.time.realDt);
@@ -727,6 +788,7 @@ export class GameHost implements MissionHost {
 
   /** A new run has emptied the map, so nothing that was tracking it can be right any more. */
   clear(): void {
+    this.clearStragglers();
     this.tagOf.clear();
     this.arrivals.length = 0;
     this.held.clear();

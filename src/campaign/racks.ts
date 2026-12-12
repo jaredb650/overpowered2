@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
 import { WEAPONS } from '../weapons/data';
+import { MISSION_ID } from './select';
 import type { Mark } from './types';
 
 /** Metres from the feet. */
 const REACH = 1.9;
-const SPIN = 1.1;
+const CASES = MISSION_ID === 'outpost';
+const SPIN = CASES ? 0.68 : 1.1;
 const BOB_HEIGHT = 0.9;
 const COLOR = '#ffc14a';
 
@@ -23,6 +25,27 @@ interface Rack {
   took: () => void;
 }
 
+function equipmentCase(ctx: Ctx): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.36, 0.46), ctx.render.materials.world('panel'));
+  // A sealed equipment case with a lit seam and twin straps. Share the
+  // geometry so each pickup still has just one resource to release.
+  const seam = new THREE.Mesh(mesh.geometry, ctx.render.materials.world('emissiveOrange'));
+  seam.scale.set(1.017, 0.115, 1.06);
+  seam.position.y = 0.05;
+  mesh.add(seam);
+  for (const side of [-1, 1]) {
+    const band = new THREE.Mesh(mesh.geometry, ctx.render.materials.world('steelDark'));
+    band.scale.set(0.095, 1.12, 1.12);
+    band.position.x = 0.43 * side;
+    mesh.add(band);
+  }
+  const handle = new THREE.Mesh(mesh.geometry, ctx.render.materials.world('steel'));
+  handle.scale.set(0.26, 0.23, 0.18);
+  handle.position.y = 0.214;
+  mesh.add(handle);
+  return mesh;
+}
+
 export class Racks {
   private readonly racks: Rack[] = [];
 
@@ -30,7 +53,8 @@ export class Racks {
 
   add(weapon: WeaponId, at: Mark, took: () => void, mods?: readonly ModId[], label?: string, hidden?: boolean): void {
     const { ctx } = this;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.26, 0.3), ctx.render.materials.world('emissiveOrange'));
+    const mesh = CASES ? equipmentCase(ctx)
+      : new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.26, 0.3), ctx.render.materials.world('emissiveOrange'));
     mesh.position.set(at.at[0], at.at[1] + BOB_HEIGHT, at.at[2]);
     ctx.render.scene.add(mesh);
     const unmark = hidden ? () => {} : ctx.hud.marker(mesh.position, label ?? WEAPONS[weapon].name);

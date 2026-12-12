@@ -7,7 +7,6 @@ import { PARKOUR } from '../parkour';
 
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Zone => ({ min: [x0, y0, z0], max: [x1, y1, z1] });
 const at = (x: number, y: number, z: number, yaw?: number): Mark => ({ at: [x, y, z] as Vec3, yaw });
-const hold = (x: number, y: number, z: number, seconds: number): Mark => ({ at: [x, y, z] as Vec3, hold: seconds });
 
 /** The citadel's levels. */
 export const LEVEL = { gallery: -5, ground: 0, upper: 5, command: 10, roof: 14 } as const;
@@ -35,8 +34,11 @@ export const ZONES: Readonly<Record<string, Zone>> = {
   galleryNear: box(-24, -7, -78, -11, -1, -71),
   galleryFar: box(11, -7, -78, 24, -1, -71),
   galleryTrench: box(-11, -13, -78, 11, -6, -71),
+  diningRoom: box(14, -1, -69, 56, 6, -46),
+  plateFloor: box(12, -1, -32, 56, 6, -16),
   messHall: box(14, -1, -78, 56, 6, -46),
-  stackTop: box(-10, 9, -64, 10, 13, -28),
+  commsRoof: box(-24, 13.9, -80, 24, 40, -26),
+  stackTop: box(-4.4, 9.7, -66, 4.4, 13.5, -58),
 };
 
 export const MARKS: Readonly<Record<string, Mark>> = {
@@ -45,7 +47,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   lzWake: at(-26.5, -3, 81, 0.3),
   apronRally: at(-8, 0, 62, 0),
   wreckDeck: at(84, PARKOUR.doubleJump.ledge, 84),
-  wreckFoot: at(70, 0, 76, Math.PI / 2),
+  wreckFoot: at(70, 0, 76, -2.09),
   gateMouth: at(0, 0, 22, 0),
   sallyHall: at(0, 0, -18, Math.PI / 2),
   coolantNear: at(-34, 0, -48, 0),
@@ -85,8 +87,6 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   towerOne: at(-40, 9, 12),
   towerTwo: at(40, 9, 12),
   yardWest: at(-18, 0, 2),
-  ringEast: at(66, 0, -30),
-  ringWest: at(-66, 0, -30),
   apronEast: at(44, 0, 46),
   guardPost: at(24, 0, 30),
   lzRim: at(-14, 0, 70),
@@ -108,6 +108,7 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   warRoom: at(0, LEVEL.command, -72),
   roofWest: at(-18, LEVEL.roof, -40),
   roofEast: at(18, LEVEL.roof, -40),
+  roofEntry: at(-13.7, LEVEL.roof, -65, -1.38),
   roofMast: at(0, LEVEL.roof, -70),
 
   // Roads. East and west roads meet in front of the gate; a truck stops short of it and the men get out.
@@ -132,12 +133,12 @@ export const MARKS: Readonly<Record<string, Mark>> = {
   skyEast: at(60, 34, 40),
 
   // The Packmule's way down, once its circle over the fight comes about. South down the west side, so the left door faces the wire
-  // and the roof the missile comes off. fly7 to fly8 is the hot zone: the lock starts as it turns onto it, and it waits on fly8 for
+  // and the roof the missile comes off. fly7 to fly8 is the hot zone: the lock starts as it turns onto it, and it flies through fly8 on
   // the hit, so the burning run to the cut always starts there.
   fly7: at(-98, 34, -22),
-  fly8: { ...hold(-92, 30, 40, 1), hit: true },
+  fly8: { ...at(-92, 30, 40), hit: true },
   fly9: at(-52, 18, 80),
-  fly10: at(-32, 2, 86),
+  fly10: at(-32, -1.3, 86),
 };
 
 export const ROUTES: Readonly<Record<string, readonly string[]>> = {
@@ -152,17 +153,17 @@ export const ROUTES: Readonly<Record<string, readonly string[]>> = {
 
 export const DOORS: Readonly<Record<string, DoorDef>> = {
   /** The main gate: wide enough for a tank, and the first thing that shuts in the player's face. */
-  mainGate: { at: [0, 0, 12], yaw: 0, width: 14, height: 6, kind: 'split', seconds: 3.5, start: 1 },
+  mainGate: { look: 'panel', at: [0, 0, 12], yaw: 0, width: 14, height: 6, kind: 'split', seconds: 3.5, start: 1 },
   /** The citadel's blast door. The slide lesson, so its numbers are PARKOUR's. */
-  blastDoor: { at: [0, 0, -12], yaw: 0, width: 6, height: PARKOUR.slide.doorHeight, kind: 'shutter', seconds: PARKOUR.slide.closeSeconds, start: 1 },
+  blastDoor: { look: 'panel', at: [0, 0, -12], yaw: 0, width: 6, height: PARKOUR.slide.doorHeight, kind: 'shutter', seconds: PARKOUR.slide.closeSeconds, start: 1 },
   /** From Sally Hall to the bunks. Opens for the raid. */
-  sallyWest: { at: [-10, 0, -17.5], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
+  sallyWest: { look: 'panel', at: [-10, 0, -17.5], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
   /** From Sally Hall into the Plate Hall's west end. Shut until the Commander sends men through it behind the player. */
-  sallyEast: { at: [12, 0, -20], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
+  sallyEast: { look: 'panel', at: [12, 0, -20], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1.2, start: 0 },
   /** The Armoury's door to the Plate Hall, which opens once the player has had their breath. */
-  armourySouth: { at: [44, 0, -32.5], yaw: 0, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
+  armourySouth: { look: 'panel', at: [44, 0, -32.5], yaw: 0, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
   /** War Room to the roof stairs, in the partition across its west end. He opens it himself when he runs. */
-  warRoomStairs: { at: [-11.2, LEVEL.command, -76.4], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
+  warRoomStairs: { look: 'panel', at: [-11.2, LEVEL.command, -76.4], yaw: Math.PI / 2, width: 3, height: 3, kind: 'shutter', seconds: 1, start: 0 },
   /** The middle pane of the War Room's glass: how the player gets at him. It goes when the fight starts. */
   warGlass: { at: [0, LEVEL.command, -66], yaw: 0, width: 6, height: 3.2, kind: 'shutter', seconds: 0.25, start: 0, look: 'glass' },
 };

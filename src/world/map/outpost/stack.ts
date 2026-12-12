@@ -7,7 +7,7 @@ import { DOORS } from '../../../campaign/missions/outpost.places';
 import { FACE } from '../../kit/geo';
 import { machine, pipe, vent } from '../../kit/props';
 import {
-  carveAll, COMMS, LEVEL, rect, type Rect, ROOF, ROOF_STAIR, type Rgb, SKIN, SKY, STACK, STACK_ROOM, WAR, WAR_CEIL, WAR_ROOM,
+  carveAll, COMMS, LEVEL, rect, type Rect, ROOF, ROOF_PLANT, ROOF_STAIR, type Rgb, SKIN, SKY, STACK, STACK_ROOM, WAR, WAR_CEIL, WAR_ROOM,
 } from './plan';
 import type { Site } from './site';
 
@@ -95,7 +95,18 @@ function dress(s: Site): void {
   for (const y of [1.6, 6.6]) s.k.geo.use('emissiveRed').box(SX0 + 0.02, y + 0.4, -38, 0.012, 0.04, 6, FACE.px);
   s.words('STACK', 0, 3.2, SS - SKIN, 1.6, -1, ALARM);
   s.words('WAR ROOM', 0, 7.6, SN + SKIN, 1.5, 1, ALARM);
-  s.floorWords('ARROW', 0, 0, -31, Math.PI, 2, ALARM);
+  const gold: Rgb = [1, 0.64, 0.14];
+  s.floorWords('ARROW', 0, 0, -31, Math.PI / 2, 2, gold);
+  for (const side of [-1, 1]) {
+    const x = side * (SX1 - stairW / 2), yaw = side < 0 ? 0 : Math.PI;
+    for (const [y, z] of [[0, -46 - side * 10], [5, -46 + side * 2]] as const) {
+      s.floorWords('CHEVRON', x, y, z - side, yaw, 1.25, gold);
+      k.beam(side * 9.88, y + 0.55, z, side * 9.88, y + 5.55, z + side * 10, 0.042, 0.036, 'emissiveOrange');
+    }
+    s.floorWords('CHEVRON', side * 5.6, 10, -54, 0, 1.5, gold);
+  }
+  s.floorWords('ARROW', -3, 10, -75.5, Math.PI / 2, 1.6, gold);
+  s.floorWords('CHEVRON', -13.7, 10, -76.2, Math.PI, 1.2, gold);
   // White at the bottom, red at the top: the climb is toward him.
   s.fill(0, -2.2, -46, 46, 13, 'orange');
   s.fill(-7, 3.4, -32, 40, 13, 'white');
@@ -149,22 +160,34 @@ function warRoom(s: Site): void {
   for (const x of [-6, 2, 10]) {
     g.use('steelDark').bevel(x, r.y + 0.6, -77.5, 2.8, 0.6, 0.44, 0.04);
     g.use('emissiveRed').box(x, r.y + 1.24, -77.4, 2.5, 0.02, 0.2, FACE.py);
+    for (const dx of [-1.8, 0, 1.8]) {
+      g.use('steelDark').box(x + dx, 11.52, -77.72, 0.74, 0.31, 0.07);
+      s.monitor(x + dx, 11.52, -77.64, 0.68, 0.26);
+      for (let i = 0; i < 3; i++) g.use(i ? 'emissiveDim' : 'emissiveOrange').box(x + dx - 0.6 + i * 0.11, 11.24, -77.13, 0.04, 0.014, 0.025);
+    }
     s.solid(x - 2.8, r.y, -78, x + 2.8, r.y + 1.2, -77.06, 'metal');
   }
   for (const x of [-7, 7]) {
     g.use('steelDark').bevel(x, r.y + 0.48, -72, 2.2, 0.48, 1.3, 0.04);
     g.use('paintWhite').tint(0.05, 0.26, 0.34).box(x, r.y + 0.97, -72, 2, 0.01, 1.1, FACE.py);
     g.tint(1).use('emissiveCyan').box(x, r.y + 0.98, -72, 1.7, 0.004, 0.03, FACE.py);
+    for (let i = -3; i <= 3; i++) {
+      g.use('emissiveDim').box(x + i * 0.47, 10.982, -72, 0.008, 0.002, 1, FACE.py);
+      g.use(i < 0 ? 'emissiveRed' : 'emissiveCyan').box(x + i * 0.38, 11.015, -72 + 0.55 * Math.sin(i + x), 0.072, 0.03, 0.072);
+    }
+    g.use('paintWhite').tint(0.7).box(x - 1.72, 10.99, -71.36, 0.22, 0.008, 0.32, FACE.py);
+    g.tint(1);
     s.cover(x - 2.2, -73.3, x + 2.2, -70.7, 0.96, r.y, 'metal');
   }
   // The wall map, a plot of the site in lit lines: what the player sees through the glass from the bottom of the Stack.
   g.use('paintRed').tint(0.26).box(2, r.y + 2.6, -78 + 0.02, 7, 0.76, 0.01, FACE.pz);
   g.tint(1).use('emissiveRed');
-  for (const [ox, oy, w, h] of [[-3, 0.1, 2.4, 0.03], [2.5, 0.4, 3.4, 0.03], [0, -0.3, 5.6, 0.02], [-1, 0.4, 0.03, 0.34], [4.2, 0, 0.03, 0.5], [-4.6, -0.1, 0.03, 0.5]] as const) {
+  for (const [ox, oy, w, h] of [[-3, 0.1, 2.4, 0.03], [2.5, 0.4, 3.4, 0.03], [0, -0.12, 5.6, 0.02], [-1, 0.4, 0.03, 0.34], [4.2, 0, 0.03, 0.5], [-4.6, -0.1, 0.03, 0.5]] as const) {
     g.box(2 + ox, r.y + 2.6 + oy, -78 + 0.04, w, h, 0.004, FACE.pz);
   }
   for (const x of [-6, 2, 10]) s.bar(x, WAR_CEIL, -72, 0, 4, 'red', 44, 14);
-  s.fill(0, 12, -68, 40, 13, 'red');
+  s.fill(0, 12, -68, 25, 13, 'red');
+  s.fill(1.6, 12.45, -66.38, 10, 5, 'white');
   // The way to the roof.
   const { x, w, foot, top } = ROOF_STAIR;
   s.stairs(x, foot, r.y, x, top, ROOF, w, 'concrete');
@@ -193,7 +216,8 @@ function roof(s: Site): void {
   s.barrier(x0, h, z1 - p, x1, SKY, z1);
   s.barrier(x0, h, z0, x0 + p, SKY, z1);
   s.barrier(x1 - p, h, z0, x1, SKY, z1);
-  k.rail([hole.x0, ROOF, hole.z0, hole.x1, ROOF, hole.z0, hole.x1, ROOF, hole.z1, hole.x0, ROOF, hole.z1, hole.x0, ROOF, hole.z0]);
+  k.rail([hole.x0, ROOF, hole.z1, hole.x0, ROOF, hole.z0, hole.x1, ROOF, hole.z0, hole.x1, ROOF, hole.z1]);
+  deckLights(s);
   // The mast stands just north of the mark he runs to, so he fights with it behind him.
   const mx = 0, mz = -74;
   g.use('concreteDark').bevel(mx, ROOF + 0.4, mz, 1.4, 0.4, 1.4, 0.06);
@@ -201,17 +225,69 @@ function roof(s: Site): void {
   g.use('steelDark').cyl(mx, ROOF, mz, mx, ROOF + 22, mz, 0.26, 0.08, 8, false, false);
   for (const y of [8, 14, 19]) g.use('steelDark').box(mx, ROOF + y, mz, 1.8 - y * 0.05, 0.03, 0.03, FACE.py | FACE.ny | FACE.pz | FACE.nz);
   g.use('emissiveRed').box(mx, ROOF + 22.2, mz, 0.12, 0.12, 0.12, FACE.all);
+  // Braced repeater tower. Its lights give the north end a distinct silhouette from anywhere on the apron.
+  for (let side = 0; side < 4; side++) {
+    k.push(mx, ROOF + 0.8, mz, side * Math.PI / 2);
+    k.beam(-1, 0, 1, -0.2, 16, 0.2, 0.075, 0.075, 'steel');
+    for (let i = 0; i < 8; i++) {
+      const a = 1 - i / 10, b = a - 0.1, dir = i % 2 ? 1 : -1;
+      k.beam(a * dir, i * 2, a, -b * dir, i * 2 + 2, b, 0.04, 0.04, 'steel');
+      if (i % 3 === 0) g.use('emissiveRed').box(0, i * 2, a, a, 0.045, 0.05);
+    }
+    k.pop();
+  }
+  s.fill(0, ROOF + 1.6, -72, 48, 11, 'red');
   // Air plant and dishes: the only cover up here, three metres clear of everything so a mortar round has something to chase him from.
-  for (const [cx, cz, hx, hz] of [[-12, -60, 2, 1.5], [12, -60, 2, 1.5], [0, -50, 2.4, 1.4], [-12, -36, 1.6, 2], [12, -36, 1.6, 2], [0, -34, 2.4, 1.2]] as const) {
-    g.use('panel').tint(0.44, 0.48, 0.54).bevel(cx, ROOF + 0.65, cz, hx, 0.65, hz, 0.06);
-    g.tint(1);
-    vent(k, cx, ROOF + 0.72, cz + hz + 0.02, 0, hx * 1.4, 0.8);
-    s.cover(cx - hx, cz - hz, cx + hx, cz + hz, 1.3, ROOF, 'metal');
+  for (const { cx, cz, hx, hz, h } of ROOF_PLANT) {
+    g.use('panel').tint(0.64, 0.7, 0.76).bevel(cx, ROOF + h / 2, cz, hx, h / 2, hz, 0.06);
+    g.tint(1).use('hazard').box(cx, ROOF + 0.18, cz, hx + 0.015, 0.12, hz + 0.015, FACE.sides);
+    for (const side of [-1, 1]) {
+      vent(k, cx, ROOF + h * 0.58, cz + side * (hz + 0.02), side === 1 ? 0 : Math.PI, hx * 1.35, h * 0.56);
+      for (const sign of [-1, 1]) {
+        const x = cx + sign * (hx - 0.16);
+        g.use('steelDark').box(x, ROOF + h / 2, cz + side * hz, 0.09, h / 2, 0.04);
+        g.use(h > 2 ? 'emissiveCyan' : 'emissiveOrange').box(x, ROOF + h - 0.28, cz + side * hz, 0.055, 0.18, 0.055);
+      }
+    }
+    s.cover(cx - hx, cz - hz, cx + hx, cz + hz, h, ROOF, 'metal');
   }
   machine(k, 18, ROOF, -74, 0.3, 2.6, 1.4, 1.6);
   for (const [cx, cz, yaw] of [[-18, -74, 0.6], [19, -30, -2.2]] as const) dish(s, cx, cz, yaw);
   s.fill(0, ROOF + 2.6, -62, 44, 18, 'red');
   s.fill(0, ROOF + 2.6, -38, 40, 18, 'white');
+}
+
+/** A worn landing circle, service lanes, and matching lit collars on the three supply bays. */
+function deckLights(s: Site): void {
+  const k = s.k, g = k.geo;
+  for (let i = 0; i < 64; i++) {
+    k.push(0, ROOF, -50, Math.PI * i / 32);
+    const tick = i % 8 === 0;
+    g.use('paintWhite').tint(0.86, 0.75, 0.5).box(0, 0.015, 10, tick ? 0.16 : 0.477, 0.002, tick ? 0.76 : 0.13, FACE.py);
+    g.tint(1);
+    if (tick) g.use('emissiveOrange').box(0, 0.03, 9, 0.2, 0.025, 0.07);
+    k.pop();
+  }
+  for (const sign of [-1, 1]) {
+    const x = sign * 20;
+    for (let z = -69; z < -33; z += 4) s.line(x - 0.08, z, x + 0.08, z + 2.6, [0.97, 0.68, 0.27], 14.015);
+    for (let z = -74; z <= -30; z += 11) {
+      g.use('steelDark').box(sign * 23.46, 14.82, z, 0.1, 0.14, 0.73);
+      g.use('emissiveCyan').box(sign * 23.36, 14.82, z, 0.02, 0.065, 0.64);
+      s.fill(sign * 22.4, 15, z, 20, 8, 'cyan');
+    }
+    for (const z of [-60, -36]) s.fill(sign * 10, 17.4, z + 2.4, 42, 13, 'white');
+  }
+  for (const [x, z] of [[-16, -50], [16, -50], [-18, -40]] as const) {
+    g.use('steelDark').box(x, ROOF + 0.016, z, 1.25, 0.015, 1.25, FACE.py);
+    for (let i = 0; i < 4; i++) {
+      k.push(x, ROOF, z, Math.PI * i / 2);
+      g.use('hazard').box(0, 0.034, 1.1, 0.94, 0.002, 0.13, FACE.py);
+      g.use('emissiveWhite').box(0, 0.043, 1.11, 0.33, 0.006, 0.044);
+      k.pop();
+    }
+    s.fill(x, 15.5, z, 22, 7, 'cyan');
+  }
 }
 
 function dish(s: Site, x: number, z: number, yaw: number): void {

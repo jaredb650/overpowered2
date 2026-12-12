@@ -171,6 +171,7 @@ export interface MapMarker {
 }
 
 interface Marker extends MapMarker {
+  persistent: boolean;
   el: HTMLElement;
   arrow: HTMLElement;
   label: HTMLElement;
@@ -228,7 +229,7 @@ export class WorldLayer {
       this.el.append(el);
       this.markers.push({
         el, arrow, label, dist: new Num(dist), pos: new THREE.Vector3(), color: '', live: false, target: null,
-        labelText: '', alwaysWorld: false, pulse: 0,
+        labelText: '', persistent: false, alwaysWorld: false, pulse: 0,
         clock: 0, offscreen: null, use: 0, tag: false, chars: 0, row: 0, shown: false, opacity: -1,
         qx: NaN, qy: NaN, qa: NaN,
       });
@@ -274,16 +275,16 @@ export class WorldLayer {
     f.el.style.display = '';
   }
 
-  marker(position: THREE.Vector3, label: string, color?: string): () => void {
-    return this.place(position, null, label, color);
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void {
+    return this.place(position, null, label, color, false, persistent);
   }
 
   /** A marker that tracks `target`, which must stay valid until the returned remover is called. */
-  follow(target: THREE.Vector3, label: string, color?: string, tag = false): () => void {
-    return this.place(target, target, label, color, tag);
+  follow(target: THREE.Vector3, label: string, color?: string, tag = false, persistent = false): () => void {
+    return this.place(target, target, label, color, tag, persistent);
   }
 
-  private place(position: THREE.Vector3, target: THREE.Vector3 | null, label: string, color?: string, tag = false): () => void {
+  private place(position: THREE.Vector3, target: THREE.Vector3 | null, label: string, color?: string, tag = false, persistent = false): () => void {
     const m = this.markers.find(x => !x.live) ?? this.markers[0]!;
     const use = ++m.use;
     if (!m.live) this.activeMarkers++;
@@ -297,6 +298,7 @@ export class WorldLayer {
     m.live = true;
     m.labelText = label;
     m.alwaysWorld = alwaysWorld;
+    m.persistent = persistent;
     m.pulse = alwaysWorld ? 0 : COMPASS_PULSE_SECONDS;
     m.offscreen = null;
     m.clock = 0;
@@ -306,9 +308,9 @@ export class WorldLayer {
     if (m.row !== 0) { m.row = 0; m.el.style.removeProperty('--row'); }
     m.label.textContent = label;
     m.el.style.setProperty('--c', m.color);
-    const visibleNow = alwaysWorld || this.reveal.opacity > 0;
+    const visibleNow = alwaysWorld || persistent || this.reveal.opacity > 0;
     m.shown = visibleNow;
-    m.opacity = visibleNow ? (alwaysWorld ? 1 : this.reveal.opacity) : 0;
+    m.opacity = visibleNow ? (alwaysWorld || persistent ? 1 : this.reveal.opacity) : 0;
     m.el.style.opacity = visibleNow ? m.opacity.toFixed(2) : '';
     m.el.style.display = visibleNow ? '' : 'none';
     return () => {
@@ -378,13 +380,13 @@ export class WorldLayer {
       if (!m.live) continue;
       if (m.target) m.pos.copy(m.target);
       if (m.pulse > 0) m.pulse = Math.max(0, m.pulse - dt);
-      const show = m.alwaysWorld || revealQ > 0;
+      const show = m.alwaysWorld || m.persistent || revealQ > 0;
       if (show !== m.shown) {
         m.shown = show;
         m.el.style.display = show ? '' : 'none';
       }
       if (!show) continue;
-      const alphaQ = m.alwaysWorld ? 100 : revealQ;
+      const alphaQ = m.alwaysWorld || m.persistent ? 100 : revealQ;
       if (alphaQ !== m.opacity) {
         m.opacity = alphaQ;
         m.el.style.opacity = alphaQ === 100 ? '1' : (alphaQ / 100).toFixed(2);

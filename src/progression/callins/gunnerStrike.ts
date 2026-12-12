@@ -408,6 +408,7 @@ export abstract class GunnerStrike<M extends string> implements Aircraft {
     if (this.clock < plan.boardSeconds) return;
     seat.sit(this.fight, _pivot);
     gun.snap(seat.yaw, seat.pitch);
+    if (this.scripted && seat.noWayOut) return;
     radio.say('GUNS FREE. YOUR TRIGGER.');
     this.kit.ctx.hud.banner(plan.callsign, 'ON STATION', plan.color);
   }

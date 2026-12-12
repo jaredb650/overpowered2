@@ -621,6 +621,7 @@ export class GunnerHud implements SeatPanel {
             : RETICLES[plan.tone];
       this.reticleHost.replaceChildren(markup(retSvg));
     }
+    this.el.classList.toggle('mission-door', seat.noWayOut && plan.tone === 'door');
     this.label.set(plan.label);
     const out = seat.noWayOut ? '' : ` // ${this.key('interact')} ${plan.tone === 'mount' ? 'LEAVE' : plan.tone === 'frame' || plan.tone === 'vehicle' ? 'EXIT' : 'HAND TO AI'}`;
     const flares = plan.tone === 'gunship' || plan.tone === 'thermal' ? ` // ${this.key('jump')} FLARES` : '';
@@ -667,6 +668,7 @@ export class GunnerHud implements SeatPanel {
     this.tagBody();
     if (seat.stage !== 'seated') return;
     const { plan } = seat;
+    this.el.classList.toggle('bracing', plan.tone === 'door' && seat.noWayOut && !seat.boxes);
     this.label.set(seat.status ? `${plan.label} // ${seat.status}` : plan.label);
     this.refreshHint(seat, visionOn);
     this.seconds.set(Math.ceil(seat.left));

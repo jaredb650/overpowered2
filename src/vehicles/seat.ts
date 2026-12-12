@@ -278,7 +278,7 @@ export class GunnerSeat {
     else if (!this.parkAt || !world.nav.nearest(this.parkAt, PARK_SEARCH, _spot)) restingPlace(this.ctx, _spot);
     player.park(_spot, exposed);
     this.rig.seat = this;
-    if (!exposed) this.rig.shell.show(_spot);
+    if (!exposed && !this.noWayOut) this.rig.shell.show(_spot);
     camera.setSeat(this.view);
     this.rig.hud.open(this);
     hud.seat(this.rig.hud);
@@ -318,7 +318,7 @@ export class GunnerSeat {
     if (this.stage !== 'seated') return;
     this.left = Math.max(0, this.left - dt);
     this.zoom();
-    if (this.locked || this.spotted) this.holdGround(pivot);
+    if (!this.guide && (this.locked || this.spotted)) this.holdGround(pivot);
     this.steer(frame, dt);
     this.placeEye(pivot);
     this.horizon(frame);
@@ -367,7 +367,7 @@ export class GunnerSeat {
   private zoom(): void {
     const { camera, input } = this.ctx;
     const p = this.plan;
-    if (p.aimZooms) this.zoomed = input.isDown('aim');
+    if (p.aimZooms) this.zoomed = !this.guide && input.isDown('aim');
     else if (input.pressed('weaponNext') || input.pressed('weaponPrev')) this.zoomed = !this.zoomed;
     camera.setZoom(this.zoomed ? p.zoomFov : p.fov);
   }
@@ -428,6 +428,6 @@ export class GunnerSeat {
     if (this.grade) this.rig.holdGrade(null);
     if (this.filter) render.renderer.domElement.style.filter = '';
     player.unpark(quiet ? 0 : this.plan.grace);
-    if (!quiet && !this.plan.exposed) render.post.flash('#ffffff', CUT_FLASH, CUT_SECONDS);
+    if (!quiet && !this.plan.exposed && !this.guide) render.post.flash('#ffffff', CUT_FLASH, CUT_SECONDS);
   }
 }

@@ -1398,10 +1398,10 @@ export interface HudSystem extends GameSystem {
   /** Score text that floats up from a world position. */
   floatText(position: THREE.Vector3, text: string, color?: string): void;
   /** A world position marker, e.g. a weapon cache or powerup. Returns a remover. */
-  marker(position: THREE.Vector3, label: string, color?: string): () => void;
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void;
   /** The same, on something that moves. `target` must stay valid until the remover is called. */
   /** `tag`: a co-op friend's name tag. Tags that would be printed over each other are stacked, one line under the other. */
-  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean): () => void;
+  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean): () => void;
   /** Loading screen progress. */
   loading(fraction: number, label: string): void;
   showScreen(screen: 'splash' | 'menu' | 'pause' | 'gameover' | 'guide' | 'settings' | 'none'): void;

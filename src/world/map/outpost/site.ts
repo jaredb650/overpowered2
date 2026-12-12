@@ -277,6 +277,21 @@ export class Site {
     wallLamp(this.k, x, y, z, yaw, color, intensity, radius);
   }
 
+  /** Console facing south. Only the readout emits light, keeping the officer in silhouette against the panel. */
+  monitor(x: number, y: number, z: number, w: number, h: number): void {
+    const g = this.k.geo;
+    g.use('paintWhite').tint(0.018, 0.048, 0.07).box(x, y, z, w, h, 0.008, FACE.pz);
+    g.tint(1).use('screen').box(x - w * 0.44, y + h * 0.7, z + 0.013, w * 0.44, h * 0.045, 0.002, FACE.pz);
+    for (let i = 0; i < 6; i++) {
+      const level = 0.33 + 0.21 * Math.sin(x * 1.7 + i * 1.2);
+      g.box(x + w * (i * 0.18 - 0.82), y + h * (level - 0.72), z + 0.013, w * 0.055, h * level, 0.002, FACE.pz);
+    }
+    g.use('emissiveOrange').box(x + w * 0.64, y + h * 0.68, z + 0.013, w * 0.21, h * 0.065, 0.002, FACE.pz);
+    for (let i = 0; i < 3; i++) {
+      g.use('screen').box(x + w * 0.64, y - h * (0.01 + 0.28 * i), z + 0.013, w * 0.21, h * 0.042, 0.002, FACE.pz);
+    }
+  }
+
   /** Words on a wall that runs along X at `z`, facing `dir` (+1 is south). */
   words(name: StencilName, x: number, y: number, z: number, h: number, dir: number, rgb: Rgb): void {
     this.k.push(x, 0, z, dir > 0 ? 0 : Math.PI);

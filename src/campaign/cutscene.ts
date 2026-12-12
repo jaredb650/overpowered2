@@ -139,9 +139,14 @@ export class CutscenePlayer {
 
   private frame(): void {
     const shot = this.scene!.shots[this.index]!;
-    const t = smoothstep(0, 1, clamp(this.clock / shot.seconds));
+    const u = clamp(this.clock / shot.seconds);
+    const t = shot.via ? u : smoothstep(0, 1, u);
     const v = this.view;
     v.position.lerpVectors(_a.set(...shot.from), _b.set(...shot.to), t);
+    if (shot.via) {
+      // Quadratic Bézier. Keep the look target independent of the camera arc.
+      v.position.addScaledVector(_a.lerp(_b, 0.5).sub(_eye.set(...shot.via)), -2 * t * (1 - t));
+    }
     _eye.lerpVectors(_a.set(...shot.lookFrom), _b.set(...shot.lookTo), t);
     _to.subVectors(_eye, v.position);
     v.yaw = Math.atan2(-_to.x, -_to.z);

@@ -85,6 +85,8 @@ export interface Checkpoint {
 /** One camera move. The camera eases from the first pair to the second over `seconds`, and cuts to the next shot unless it fades. */
 export interface Shot {
   from: Vec3;
+  /** Optional control point for a moving camera that carries speed through a cut. */
+  via?: Vec3;
   to: Vec3;
   lookFrom: Vec3;
   lookTo: Vec3;

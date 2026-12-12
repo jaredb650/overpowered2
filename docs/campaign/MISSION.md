@@ -17,31 +17,20 @@ Two ideas carry the whole thing:
 
 ### Pacing
 
-First-time play, without deaths, is about 28 minutes. Deaths add a few minutes, and a strong player will do it in about 20. Intensity out of 10, so the rises and the breaths can be seen:
+These are pacing goals. The ride responds to the player's shooting. On foot, retries, exploration and fights determine the time.
 
-```
- min  beat                 intensity
- 0:00 briefing             ##                   dread, dry comedy
- 1:00 insertion            #######              the power trip
- 3:15 lockout               ####                suddenly small
- 4:45 softskins             ######              you can do this
- 7:45 breather              ##                  breath
- 8:15 heavy                 #########           you cannot do this
- 9:45 wreck                 ######              the run for it
-11:00 turn                  ##########          payback, the peak of the outside
-14:00 breach                #####               the sprint
-15:00 barracks              #######             it got quiet and dark
-17:30 coolant               ###                 breath, a puzzle
-18:15 gallery               ####                alone, a wall
-19:15 mess                  ########            the held breath, then all of it
-20:45 armoury               ##                  breath, a reward
-21:25 plates                ########            the wall of steel
-23:10 stack                 #########           up
-24:55 commander             ##########          the peak of everything
-27:40 ending                #                   the invoice
-```
+| Stretch | How the pressure changes |
+|---|---|
+| `briefing` → `insertion` | Establish the gate, the officer and the wreck. Give the player the door gun, then take it away. |
+| `lockout` → `softskins` → `breather` | Recover in the crater, race the gate, fend off two convoys, then resupply. |
+| `heavy` → `wreck` → `turn` | Cross the exposed apron under fire, reach the old contractor and turn the fight around. |
+| `breach` → `barracks` | Vault the wreck, slide under the door and lose the lights. |
+| `coolant` → `gallery` | Let the noise drop. Give each traversal move its own space and a way back up. |
+| `mess` → `armoury` → `plates` | Surprise the player, give them time to rearm, then let them test it. |
+| `stack` → `commander` → `rooftop` | Climb under fire, see the Commander mount up, pursue him and bring the suit down. |
+| `ending` | A beat of silence, the Council's invoice and a last look at the wreck. |
 
-Rule for anyone tuning this: never two 8s without a 4 between them, except the last climb, and the climb is short.
+Keep recovery time between big fights. The final climb feeds directly into the confrontation.
 
 ## 2. The site on paper
 
@@ -209,19 +198,16 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 >
 > **Council** *(deadpan)*: The door gun is a courtesy. The Council thanks you for your continued compliance.
 
-### Door gunner: `insertion`
+### Door gunner (`insertion`)
 
-- **Where:** the Packmule's left door. It flies the Door Gunner call-in's own circle (`ride` with `circle`): the left-hand lap over the thickest knot of men, sliding after them as they move, so the gun is always on somebody and it never parks. When every man of the ride is down it comes about onto `routes.insertion` from wherever it is: `fly7` north-west of the wall, south down the west side to `fly8`, then burning down `fly9` into the cut at `fly10`.
-- **Player:** mows down the defenders. Infinite belt, no way to die, no way to leave.
-- **Enemies:** 27, in four lots, each sent as the last thins out (kills 6, 13 and 19), or on its clock (30, 55 and 80 s) for a player who is not shooting. `in.wall` 4 on the south wall, holding, and `in.apron` 6. `in.yard` 4 and `in.road` 4 at the gate. `in.ring` 4 with a rocketeer. `in.north` 5.
-- **The hot zone:** the leg from `fly7` into `fly8`. It cannot be flown before every man of the six squads is gone (`cleared`), because the aircraft only comes about then. As it turns onto the leg the lock tone starts (2.4 s) from a launcher on the citadel roof (`roofWest`), then anti-air's own missile, the bright one with the heavy smoke trail, goes up off the roof nearly straight, bends over and hits it 2.5 s later as it comes to a hover on `fly8`: a column of smoke seen side-on, not a dot coming head-on. It waits on `fly8` for the hit, so the burning run to the cut always starts from the same place, and calls the hit itself after 5 s if the missile is lost. Through the lock and the flight the sight is drawn (not locked) onto the launcher and then the missile, and may rise over the gun's own stop to follow it; the left door faces the roof on that leg, so the player sees it come. The pilot's flares go, too late.
-- **Fallback:** at 1:40 anyone still alive is hiding. The circle is already over them, the seat shows them through walls, the last three carry the HUD's straggler markers (`stragglers.ts`), and the pilot says so. At 2:05 they are given up (`sweep`), which clears the ride and brings the aircraft about: it can never wait on a man nobody can reach. Both are `{ not: { signal: 'in.about' } }`, so neither fires once it has come about.
-- **Next:** the ride ends at the cut.
-- **Teaches:** that these men scatter, drag each other and shoot back; and that bullets do nothing to the tank parked in the yard at (20, -6). That tank is Bulwark. The player will remember the spark, and will meet it again in the gate.
-- **Length:** as long as the shooting takes: 1:14 and 1:37 in two bot runs with the gun always on someone, 2:48 in one where nobody fired (the sweep at 2:05, then the way down). The come-about to the cut is 20 to 30 s, depending on how far the circle is from `fly7`. Men who surrender count as gone, so a prisoner can still be standing, marked, while it comes about.
-- **Job:** the power trip, so that losing it hurts. A missile takes it away, in plain sight.
+- The Packmule turns over the defenders. The gunner has an endless belt. A flight status replaces the timed call-in display.
+- Ten defenders start on the wall and apron. Eight more appear around the gate at four kills or 11 seconds. Four join the east side at 11 kills or 21 seconds. The final five appear at the tower at 16 kills or 30 seconds.
+- Clearing all six groups starts the turn immediately. At 23 kills or 41 seconds the pilot gives the player five seconds to finish the pass. The player can keep firing through the turn. Hidden survivors cannot hold up the flight.
+- The camera picks up the launcher on the roof as the aircraft banks. The lock lasts 2.4 seconds and the hit lands 2.35 seconds after launch. The aircraft keeps moving through `fly8`. The sight swings toward the crater as the aircraft loses altitude.
+- The crash clears the old fight, leaves a burning wreck in the cut and puts the player below the striped rim. The three guards on the rim give the player time to recover.
+- In scripted runs the ride took about 24 seconds for a clean sweep and about a minute with no shots fired. The starting point of the turn varies.
 
-> **Pilot** *(urgent)*: Two minutes to the wire. Door's yours, contractor. Anything on that compound is billable.
+> **Pilot** *(urgent)*: Door's yours, contractor. Anything on that compound is billable.
 >
 > **Commander** *(smug)*: Good afternoon. This is the Commander of this outpost. You are firing on a recognised military installation.
 >
@@ -231,7 +217,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 >
 > **Commander** *(smug)*: That is a main battle tank. You are not scratching the paint. Do carry on.
 >
-> **Pilot** *(urgent)*: Rest of them have gone to ground. They show through walls. Bringing us round on them. *(the fallback, at 1:40)*
+> **Pilot** *(urgent)*: Rest of them have gone to ground. They show through walls. Bringing us round on them. *(as the last pass winds down)*
 >
 > **Pilot** *(urgent)*: That's the lot. Taking her round to the drop. *(the last man is down: it comes about)*
 >
@@ -267,10 +253,11 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 - **Where:** the apron, from the gate south to the road. Two trucks from the east, then two from the west.
 - **Player:** fights in the open under Tower Two, takes the Guardhouse and the shotgun, stops the trucks. Trucks die to bullets: shoot the driver, or a barrel at the Fuel Farm.
-- **Enemies:** all conscripts, with one frag per squad, held by its leader. `soft.truck1` humvee with 3, once "Send the trucks" has been said: about 8 s in on the first go, at once after a restart. `soft.truck2` truck with 5 after two kills or 24 s from the first truck. `soft.tower` one machine gun on T2 45 s after the first truck. When two of the first eight are left, `soft.truck3` with 3, then `soft.truck4` with 3 including a rocketeer 14 s later. 15 men and 4 vehicles, plus any left from `lz.rim`. The Guardhouse holds two armour and a health pickup.
-- **Next:** both waves cleared. `breather` then holds with pickups on the apron while the Commander reads his first between-rounds box (`adapt`): at least 18 s, and until the box is done, because `heavy` opens by closing it.
+- **Enemies:** all conscripts, with one frag per squad, held by its leader. `soft.truck1` humvee with 3, once "Send the trucks" has been said: about 8 s in on the first go, at once after a restart. `soft.truck2` truck with 5 after two kills or 24 s from the first truck. `soft.tower` one machine gun on T2 29 s after the first truck. When two of the first eight are left, `soft.truck3` with 3, then `soft.truck4` with 3 including a rocketeer when one of the three remains or after 10 seconds. 15 men and 4 vehicles, plus any left from `lz.rim`. The Guardhouse holds two armour and a health pickup.
+- After both convoys and the rim guards are clear, the tower falls silent. Resupply on the apron while the Commander assesses the fight. The pause lasts 10 to 24 seconds.
+
 - **Teaches:** cover, the machine-gun lanes, and being flanked, by telling the player it is about to happen. Crews are people. The shotgun, by arriving as the first rush does.
-- **Length:** 3:00, then 0:20 to 0:40, as long as his box runs.
+- **Length:** Allow about three minutes for the fight plus the resupply pause.
 - **Job:** you can do this. This is the easiest fight on the map: the player has the least here, on the longest sightlines, so green troops and one truck at a time. The fear starts indoors.
 
 > **Commander** *(smug)*: Two trucks on the east road. Light work. Try to keep up with them.
@@ -291,8 +278,8 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 - **Where:** the whole apron. Tanks stop on the road at x 48 and -48, looking north and south along the lanes. A hit on cover at a lane's end should bring cover down.
 - **Player:** has no answer. Bullets spark off the armour. They survive, and move.
-- **Enemies:** `heavy.tank1` from the east, `heavy.tank2` 16 s later from the west. `heavy.truck1` with 4. `heavy.towers` a brute. Threat 4, conscripts.
-- **Next:** 8 s in the Council mentions the wreck. The beat ends when the player reaches the eastern apron. The knocking and the burial wait for the salvage line, which matters more, and a player already on the way to the wreck goes without them.
+- **Enemies:** `heavy.tank1` from the east, `heavy.tank2` 11 s later from the west. `heavy.truck1` with 4. `heavy.towers` a brute. Threat 4, conscripts.
+- **Next:** The first objective points southeast immediately. Five seconds in the Council mentions the wreck. The beat ends when the player reaches the eastern apron. The knocking and the burial wait for the salvage line, which matters more, and a player already on the way to the wreck goes without them.
 - **Teaches:** that nothing the player owns works on armour. There is no way to win this beat, and the level says so through the hit marker and the Commander, so that **finding the explosive weapon matters**.
 - **Length:** 1:30.
 - **Job:** you cannot do this. The low point of the outside: the Commander stops pretending to be polite, and then the Council, of all people, helps.
@@ -349,7 +336,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** G1, past Bulwark's wreck, across the Gate Yard to the blast door.
 - **Player:** breaks the sandbag nests and runs for the door, which starts to close as they cross the line 22 m out. Slides under.
 - **Enemies:** `breach.west` trooper, brute, trooper. `breach.east` gunner, trooper, riot.
-- **Next:** the player reaches Sally Hall, and anyone left in the yard is swept. If they miss, the door comes up to 40% (1.4 m) every 9 s, because the Commander still has men outside: never high enough to stand.
+- **Next:** the player reaches Sally Hall, and anyone left in the yard is swept. If they miss, the door comes up to 40% (1.4 m) for repeated slide attempts, because the Commander still has men outside: never high enough to stand.
 - **Teaches:** **slide**. Running and dashing both meet a leaf too low to stand under.
 - **Length:** 1:00.
 - **Job:** the sprint. The first time he panics, and the player is getting under the door as it shuts.
@@ -416,7 +403,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 - **Where:** up the stairs into the kitchen, out onto the Mess Hall floor.
 - **Player:** walks in. Nobody fires. Tables, a meal half eaten. They hear him tell the men to wait.
-- **Enemies:** `mess.floor` 4 lying among the tables, `mess.west` 3, `mess.east` 3, under `orders: 'ambush'`. Ten men, all holding through being seen and walked past until "Now." Only a bullet or a man at arm's length breaks it early. The floor springs as he finishes the word, however long the lines before it ran, and the sides 1.5 s later. He gives the order to wait as the player leaves the gallery, because a line said in the room is still going when a running player reaches the first man.
+- **Enemies:** `mess.floor` 4 lying among the tables, `mess.west` 3, `mess.east` 3, under `orders: 'ambush'`. Ten men, all holding through being seen and walked past until "Now." Only a bullet or a man at arm's length breaks it early. The floor springs as he finishes the word, however long the lines before it ran, the west side follows 1.4 seconds later, then the east side after another 1.6 seconds. He gives the order to wait as the player leaves the gallery, because a line said in the room is still going when a running player reaches the first man.
 - **Next:** all three cleared.
 - **Teaches:** that sonar and patience beat walking in. A ping shows them. A grenade before the word gets a head start. Those who go round by the kitchen find the Kiln and a flank.
 - **Length:** 1:30.
@@ -433,9 +420,8 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** East Corridor, the Armoury.
 - **Player:** takes the autocannon, heals, reads the Commander's box.
 - **Enemies:** none.
-- **Next:** 4 s after the player takes it, once the Commander's box is done. Taking it interrupts the box, which picks up again after the two lines. The south door opens.
-- **Teaches:** nothing. It is a reward.
-- **Length:** 0:30 to 0:50, as long as his box runs.
+- Taking the autocannon starts a five-second countdown to the south shutter opening. Point the player at the shutter immediately, even if the Commander is speaking.
+
 - **Job:** the breath before the last push.
 
 > **Commander** *(rattled)*: That's my armoury. Those are signed for. Put those back.
@@ -446,7 +432,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 
 - **Where:** the Plate Hall. West door and Sally Hall's east door open.
 - **Player:** faces a line of men walking down a long hall, and works out what a rocket does to them.
-- **Enemies:** `plate.front` 2 brutes abreast. `plate.back` 2 riflemen, a medic and a shotgun behind them, all `light`. 12 s later `plate.round` brute, trooper, gunner through the Guard Room, on the player's flank.
+- **Enemies:** `plate.front` 2 brutes abreast. `plate.back` 2 riflemen, a medic and a shotgun behind them, all `light`. When one brute falls or nine seconds pass, `plate.round` flanks through the Guard Room with a brute, trooper and gunner.
 - **Next:** all three cleared.
 - **Teaches:** **explosives against armour**, stage 3. Direct on the plate, splash on the rest.
 - **Length:** 1:45.
@@ -463,7 +449,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** the Stack, from the floor at y 0 up the landings to y 10. The way down to y -5 is open but only holds men.
 - **Player:** climbs a shaft full of men firing down and across it.
 - **Enemies:** `stack.base` 3 from below, `stack.lower` 4 with a rocketeer on the y 5 landing, `stack.upper` 4 with a sniper and a riot man at y 10. Each landing wakes as the one below falls. Threat 8.
-- **Next:** the player reaches the top landing.
+- **Next:** the player rounds the well and reaches the centre of the north landing.
 - **Teaches:** nothing new. It tests all of it: stairs for the careful, the wall-kick shaft for those who learned.
 - **Length:** 1:45.
 - **Job:** up. He is cracking, and he has stopped talking to anyone but you.
@@ -474,15 +460,14 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 >
 > **Commander** *(cracked)*: Fourteen months. I had fourteen months left. Do you know what a pension is?
 
-### The Commander: `commander`
+### The Commander (`commander` and `rooftop`)
 
-- **Where:** the War Room, then the Comms Roof.
-- **Player:** reaches the top landing behind intact `warGlass` and watches the Commander on foot walk up to his dormant Mk-IV Bastion Exo combat mech, climb into the windowed cockpit, seal the canopy, power the suit up, and unleash a rotary minigun burst straight through `warGlass` that shatters it before retreating behind his ballistic shield up the northwest stairs to the Comms Roof. Follow him up for a three-phase rooftop boss battle: rockets stagger and shatter his ballistic shield (exposing the armored cockpit window where he visibly pilots inside), flanking behind exposes his 2.25×–2.5× rear thermal reactor, his dorsal 6-tube mortar rack calls Pin & Flush shells and marching lane barrages, and in Phase 3 (*Broken Arrow*) he drops danger-close self-mortars you can bait him into for bonus damage and stagger.
-- **Enemies:** the Commander in his bespoke Mk-IV Bastion Exo (`src/campaign/outpost/commanderBoss.ts`, `OutpostDirector`). When he retreats to the roof, `boss.west` and `boss.east` (3 men each, one with a rocket) reinforce the rooftop. Reactive lines from `IN_PERSON` play on shield break, phase transitions, and self-mortar hits.
-- **Next:** he dies. Every man left breaks.
-- **Teaches:** nothing. The roof shows the player the whole apron, burning: that is the point of having it.
-- **Length:** 2:45.
-- **Job:** the peak of everything — an officer climbing into a bespoke military combat mech behind glass, blowing his own window out with a rotary minigun, and calling mortars on himself atop his burning outpost.
+- The Commander is already visible from the Stack. At the north landing he crosses the War Room, climbs into the suit, seals the canopy and breaks the glass. Follow him through the left bay and up the stairs. The turn markers use each player's own position.
+- The rooftop checkpoint activates once the suit is ready and the player reaches the deck. A retry starts at the roof entrance with the full kit. The fight stays on the roof.
+- **First phase.** The Bastion starts with 4,800 hull and 700 shield. Cross its aim during a rotary burst or break sight with the plant housings. Use the pause after a burst to hit the cockpit, or circle behind for a reactor hit.
+- **At 65% hull** three reinforcements enter from the east dish. The suit commits to a marked charge lane. Sidestep near solid cover to make it collide and expose the cockpit. The barrage now walks across the deck.
+- **At 35% hull** the Commander calls strikes close enough to hit his own suit. Lure him into the circles, then dash out. At close range jump as the raised foot comes down.
+- When the suit falls, pending strikes and remaining troops clear. The final radio exchange plays over the view back across the site.
 
 > **Commander** *(cracked)*: Right. I've had this sent up from stores. Stay exactly where you are.
 >
@@ -493,7 +478,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 ### The ending: `ending`
 
 - **Where:** the roof, then the camera lifts away.
-- **Player:** watches. His last words have the box to themselves, and at least 8 s pass before the Council speaks. The Kill House's own Council receipt is not read here: the notice below is the receipt.
+- **Player:** watches. The Council waits for his last words, with a minimum pause of 2.5 seconds and a nine-second fallback. The Kill House's own Council receipt is not read here: the notice below is the receipt.
 - **Next:** the shots end and the last line has been said. Mission complete, the score screen, and **Endless humans on the Kill House** unlocks.
 - **Length:** 0:50.
 - **Job:** the invoice. A man has been removed from a register. The last line is the reason he is still talking to you in Endless.
@@ -638,12 +623,8 @@ What a player has found that the plan has not caught up with is in docs/NEXT.md.
 
 **How the mission keeps its word.**
 - `adapt` is the Commander's box with his read of the player, and the only answers it can announce are the ones that change men already in the fight (`WORKS_IN_FIGHT` in `commander/index.ts`). Mortars, snipers, mines and the rest are built into a wave, and a mission has no waves, so he does not promise them.
-- His own shells come only on the roof and only on a player under open sky: `person.ts`. The staged fight also takes away the Juggernaut's charge, which runs straight and went over the Stack's rail and the roof's waist-high parapet in testing.
-- The Commander stands his ground, so nothing takes him out of his arena, and one hit takes at most 2.5% of him, half the swarm's cap, or the autocannon ends the last fight in seconds. Whether a man who stands still is enough of a last boss is a question for a person: `docs/campaign/PLAYTEST.md`.
-
-**Still placeholder.**
-- Doors are hazard paint. Racks are a glowing bar, and the launcher is not the shape of a launcher.
-- The pilot's voice has not been chosen. `docs/voice/mission-script.md` has every take, and any line with no take stays a subtitle.
-- `plate.front` walks at a brute's pace because a brute is slow. Nothing makes it march abreast.
+- The rooftop suit uses the same cover footprints as the level. A charge into a housing creates an opening and the suit stays inside the parapet.
+- The HUD marks the last two surviving opponents only in groups that block progress. Crossing a gap leaves optional enemies behind without pointing the player back across it.
+- Panel doors and equipment cases have illuminated trim. The broken route through the interior uses arrows, floor labels and local waypoints. Run the playtest checklist after moving a doorway, stair, landing or pickup.
 
 **To add a take.** A file goes in `public/audio/voice/<line id>.mp3` and its name in `manifest.json`. `tools/scripts/voice-script.ts` rebuilds the script from `outpost.lines.ts`.

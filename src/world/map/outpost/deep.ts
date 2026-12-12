@@ -73,6 +73,12 @@ function coolantHall(s: Site): void {
   s.words('CLEAR RIGHT', -22, 2.6, -78 + SKIN, 0.9, 1, COLD);
   s.spec.pickup(-50, 0.3, -74);
   // Marks the way down to the gallery: the only thing on this side that is lit from below.
+  for (const x of [-36.8, -31.2]) {
+    g.use('emissiveCyan').box(x, 0.02, farLip - 0.25, 0.72, 0.018, 0.05);
+    s.fill(x, 1, farLip - 1, 12, 7, 'cyan');
+  }
+  s.floorWords('CHEVRON', -34, 0, farLip - 1.4, 0, 1.55, [1, 0.64, 0.14]);
+  s.floorWords('CHEVRON', -52, pit, -50.8, Math.PI, 1.4, [1, 0.64, 0.14]);
   s.floorWords('ARROW', -28, 0, -69.9, -Math.PI / 2, 2.2, CABLE_GALLERY.paint);
   k.rail([GALLERY_STAIR.top, 0, GALLERY_STAIR.north, -14, 0, GALLERY_STAIR.north]);
   k.rail([GALLERY_STAIR.top, 0, GALLERY_STAIR.south, -14, 0, GALLERY_STAIR.south]);
@@ -131,6 +137,8 @@ function gallery(s: Site): void {
   s.line(farLip, north, farLip + 0.6, south, [0.86, 0.72, 0.16], floor + 0.012, 'hazard');
   s.paintFloor('concreteDark', rect(nearEnd, north, nearLip, south), floor, r.floorTint);
   s.paintFloor('concreteDark', rect(farLip, north, farEnd, south), floor, r.floorTint);
+  s.floorWords('CHEVRON', -18, floor, -76.7, -Math.PI / 2, 1.5, [1, 0.64, 0.14]);
+  s.floorWords('CHEVRON', 21, floor, -74.5, -Math.PI / 2, 1.5, [1, 0.64, 0.14]);
   s.words('GALLERY', -19, floor + 2.4, south - 0.952, 0.7, -1, r.paint);
   s.spec.pickup(20, floor + 0.3, -75);
 

@@ -24,10 +24,34 @@ function ground(s: Site): void {
   }
   // Past the berms nobody walks: a big dim plane, so the fly-in does not float in the sky.
   const g = s.k.geo.use('dirt').tint(0.42, 0.44, 0.48);
-  for (const [x, z, w, d] of [[-300, -300, 600, 182], [-300, EDGE, 600, 182], [-300, -EDGE, 182, EDGE * 2], [EDGE, -EDGE, 182, EDGE * 2]] as const) {
-    g.gridStep(x, -0.02, z + d, w, 0, 0, 0, 0, -d, 20);
+  const far = 760, span = far - EDGE;
+  for (const [x, z, w, d] of [[-far, -far, far * 2, span], [-far, EDGE, far * 2, span], [-far, -EDGE, span, EDGE * 2], [EDGE, -EDGE, span, EDGE * 2]] as const) {
+    g.gridStep(x, -0.02, z + d, w, 0, 0, 0, 0, -d, 48);
   }
   g.tint(1);
+  // A freight depot beyond the perimeter. Keep silhouettes below the skyline
+  // and leave the approach along the east-west road open for the convoy.
+  for (const side of [-1, 1]) {
+    const x = side * 152;
+    g.use('concreteDark').box(side * 177, 0, ROAD_Z, 59, 0.015, ROAD_HALF, FACE.py);
+    for (let i = 0; i < 10; i++) {
+      for (const z of [29, 39]) g.use('emissiveOrange').box(side * (121 + i * 9), 0.12, z, 0.32, 0.12, 0.1);
+    }
+    for (const z of [-85, -62, -39, 86]) {
+      const h = z === -62 ? 14 : 9;
+      g.use('steel').tint(0.52).cyl(x, 0, z, x, h, z, 9, 9, 12);
+      g.tint(1).use('steelDark').cyl(x, h - 1, z, x, h - 0.4, z, 9.1, 9.1, 12, false, false);
+      g.use('emissiveRed').box(x, h + 0.18, z, 0.2, 0.18, 0.2);
+    }
+    for (const [cx, z, h] of [[side * 52, -152, 9], [side * 104, -165, 14], [side * 60, 157, 7], [side * 173, -5, 10]] as const) {
+      g.use('panel').box(cx, h / 2, z, 21, h / 2, 14);
+      g.use('steelDark').box(cx, h, z, 21.5, 0.28, 14.5);
+      for (let i = -4; i <= 4; i++) {
+        const face = z < 0 ? 1 : -1;
+        g.use(i % 3 ? 'emissiveDim' : 'emissiveOrange').box(cx + i * 4.2, h - 2, z + face * 14, 1.5, 0.28, 0.06);
+      }
+    }
+  }
 }
 
 /** A berm from toe to crest with a flat top behind it. `n` points out of the site along X or Z, and the span is the other axis. */
@@ -147,6 +171,14 @@ function lzCut(s: Site): void {
   s.words('ARROW', -32, -1.5, LZ.z0 + 0.012, 2, 1, [0.86, 0.72, 0.16]);
   s.words('EYES UP', -26, -1.4, LZ.z0 + 0.012, 0.6, 1, [0.86, 0.72, 0.16]);
 
+  for (const x of [-34, -23]) {
+    g.use('hazard').box(x, -1.48, LZ.z0 + 0.018, 0.16, 1.48, 0.008, FACE.pz);
+    for (const y of [-2, -1.25, -0.5]) g.use('emissiveOrange').box(x, y, LZ.z0 + 0.04, 0.18, 0.05, 0.018);
+  }
+  g.use('emissiveOrange').box(-28.5, -0.1, LZ.z0 + 0.02, 5.4, 0.032, 0.012, FACE.pz);
+  s.fill(-29, -0.25, 74, 20, 8, 'orange');
+  s.floorWords('CHEVRON', -29, 0, 71.2, 0, 1.8, LINE);
+
   // Low cover on the pad, well off the walls, so it never gives a leg up.
   s.crate(-42, 79, -39.6, 81, 1.15, [0.6, 0.56, 0.42], y);
   s.crate(-26, 90, -23.6, 92, 1.15, [0.42, 0.5, 0.56], y);
@@ -186,6 +218,19 @@ function guardhouse(s: Site): void {
   // Shelf along the north wall, flush, with a lamp over the one thing worth stopping for.
   s.crate(x0 + 0.5, z0 + t + 0.06, x0 + 3.1, z0 + t + 0.9, 1, [0.5, 0.54, 0.6]);
   s.crate(x1 - 3.1, z0 + t + 0.06, x1 - 0.5, z0 + t + 0.9, 1, [0.5, 0.54, 0.6]);
+  // The watch has been abandoned mid-shift. A pair of monitors and the
+  // dispatch log sit on the existing shelves clear of the shotgun pickup.
+  for (const x of [19.35, 20.46]) {
+    g.use('steelDark').box(x, 1.17, 20.78, 0.06, 0.17, 0.07);
+    g.box(x, 1.5, 20.78, 0.52, 0.29, 0.09);
+    s.monitor(x, 1.5, 20.88, 0.47, 0.24);
+    g.use('steel').box(x, 1.025, 21.1, 0.32, 0.025, 0.1);
+  }
+  for (let i = 0; i < 6; i++) {
+    g.use('paintWhite').tint(0.8).box(27.7 + Math.sin(i) * 0.04, 1.01 + i * 0.022, 20.9, 0.32, 0.01, 0.26);
+  }
+  g.tint(1).use('steel').cyl(28.45, 1, 21, 28.45, 1.24, 21, 0.087, 0.09, 8);
+  s.fill(20, 1.6, 21.5, 7, 4, 'cyan');
   s.bar(24, top - slab, 24, 0, 3, 'white', 24, 8);
   g.use('emissiveRed').box(26, 2.8, z1 + 0.06, 0.8, 0.05, 0.02, FACE.pz);
   s.lamp(24, 2.6, z1 + 0.05, 0, 'orange', 24, 10);
@@ -337,6 +382,12 @@ function wreck(s: Site): void {
   // The only warm light for a hundred metres, so the eye finds it from the far side of the apron.
   s.fill(84, deck + 2.6, 84, 70, 18, 'orange');
   s.fill(70, 3.4, 76, 30, 14, 'orange');
+  for (const x of [76, 80]) {
+    g.use('hazard').box(x, deck - 0.25, z0 - 0.015, 1.24, 0.2, 0.008, FACE.nz);
+    g.use('emissiveOrange').box(x, deck, z0, 0.84, 0.045, 0.045);
+    s.words('ARROW', x, 2.1, z0 - 0.03, 1.7, -1, [1, 0.64, 0.14]);
+  }
+  s.sideWords('ARROW', x0 - 0.04, 2.2, mz, 2, -1, [1, 0.64, 0.14]);
   g.use('emissiveOrange').box(x1 - 3.5, deck + 0.06, mz + 1.5, 1, 0.05, 0.7, FACE.py);
   g.use('emissiveOrange').box(x1 - 6.5, deck + 0.05, mz - 2, 0.7, 0.04, 0.5, FACE.py);
   s.plan.fills.push({ x0, z0, x1, z1, rgb: [0.95, 0.5, 0.15], label: '' });

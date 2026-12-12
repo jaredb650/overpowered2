@@ -11,6 +11,8 @@ export interface FlightMark {
   x: number;
   y: number;
   z: number;
+  /** Timed moving shot ending here, traversed at even speed, including through impact. */
+  travel?: number;
   /** Seconds it hovers here. */
   hold: number;
   /** The mission's name for it. */
@@ -38,6 +40,7 @@ interface Leg {
   seconds: number;
   easeIn: boolean;
   easeOut: boolean;
+  byDistance: boolean;
 }
 
 /** A leg that has to slow down takes this much longer than its length at full speed. */
@@ -49,6 +52,7 @@ const AHEAD = 0.004;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
+const _heading = new THREE.Vector3();
 const _c = new THREE.Vector3();
 
 export class FlightPath {
@@ -62,6 +66,11 @@ export class FlightPath {
   constructor(marks: readonly FlightMark[], speed: number, moving = false) {
     this.curve = new THREE.CatmullRomCurve3(marks.map(m => new THREE.Vector3(m.x, m.y, m.z)), false, 'centripetal');
     const last = Math.max(marks.length - 1, 1);
+    // Include each mark exactly in the arc-length table. Unequal spacing otherwise
+    // makes the last few metres of a crash look like the pilot applied the brakes.
+    this.curve.arcLengthDivisions = last * 64;
+    const lengths = marks.some(m => m.travel !== undefined) ? this.curve.getLengths() : null;
+    const fraction = (i: number) => lengths![i * 64]! / lengths![last * 64]!;
     let clock = 0;
     this.arrivals.push(0);
     for (let i = 0; i + 1 < marks.length; i++) {
@@ -70,9 +79,14 @@ export class FlightPath {
       const easeIn = a.hold > 0 || (i === 0 && !moving);
       const easeOut = b.hold > 0 || i + 2 === marks.length;
       const metres = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-      const seconds = (metres / speed) * (easeIn || easeOut ? EASED : 1);
+      const seconds = b.travel ?? (metres / speed) * (easeIn || easeOut ? EASED : 1);
       clock += a.hold;
-      this.legs.push({ from: i / last, to: (i + 1) / last, start: clock, seconds, easeIn, easeOut });
+      const byDistance = b.travel !== undefined;
+      this.legs.push({
+        from: byDistance ? fraction(i) : i / last,
+        to: byDistance ? fraction(i + 1) : (i + 1) / last,
+        start: clock, seconds, byDistance, easeIn: !byDistance && easeIn, easeOut: !byDistance && easeOut,
+      });
       clock += seconds;
       this.arrivals.push(clock);
     }
@@ -92,7 +106,8 @@ export class FlightPath {
       if (t < leg.start) continue;
       const s = clamp((t - leg.start) / leg.seconds);
       const eased = leg.easeIn && leg.easeOut ? s * s * (3 - 2 * s) : leg.easeOut ? 1 - (1 - s) * (1 - s) : leg.easeIn ? s * s : s;
-      return leg.from + (leg.to - leg.from) * eased;
+      const u = leg.from + (leg.to - leg.from) * eased;
+      return leg.byDistance ? this.curve.getUtoTmapping(u, 0) : u;
     }
     return 0;
   }
@@ -111,9 +126,9 @@ export class FlightPath {
 
   /** Into the bend. Negative dips the left wing, as `Airframe.fly` takes it. */
   roll(t: number): number {
-    this.heading(t, _a);
+    this.heading(t, _heading);
     this.heading(t + 0.5, _c);
-    const turn = Math.atan2(_a.z * _c.x - _a.x * _c.z, _a.x * _c.x + _a.z * _c.z) / 0.5;
+    const turn = Math.atan2(_heading.z * _c.x - _heading.x * _c.z, _heading.x * _c.x + _heading.z * _c.z) / 0.5;
     return clamp(-turn * BANK, -MAX_ROLL, MAX_ROLL);
   }
 }

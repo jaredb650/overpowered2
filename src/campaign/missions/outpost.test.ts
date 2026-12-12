@@ -90,7 +90,7 @@ function playThrough(die: (beat: string) => boolean): { host: FakeHost; run: Mis
       host.feet = { x: (zone.min[0] + zone.max[0]) / 2, y: (zone.min[1] + zone.max[1]) / 2, z: (zone.min[2] + zone.max[2]) / 2 };
     }
     for (const [tag, left] of Object.entries(run.describe().tags as Record<string, string>)) if (!left.startsWith('0/')) run.unitGone(tag, true, 'rocket');
-    if (beat.id === 'commander') {
+    if (beat.id === 'commander' || beat.id === 'rooftop') {
       for (const sig of ['op:glassShattered', 'op:retreat', 'op:rooftopReady', 'op:phase3', 'op:bossDead']) {
         if (want.signals.has(sig)) run.signal(sig);
       }
@@ -106,6 +106,20 @@ function playThrough(die: (beat: string) => boolean): { host: FakeHost; run: Mis
 describe('the Outpost', () => {
   it('has no dangling names', () => {
     expect(validateMission(OUTPOST)).toEqual([]);
+  });
+
+  it('waits until the player is past the well and on the War Room landing', () => {
+    const host = new FakeHost();
+    const run = new MissionRunner(OUTPOST, host);
+    run.start('stack');
+    for (const [x, z] of [[8.75, -33], [-8.75, -59], [5.9, -58.5]] as const) {
+      host.feet = { x, y: 10, z };
+      run.update(FRAME);
+      expect(run.beat?.id).toBe('stack');
+    }
+    host.feet = { x: 0, y: 10, z: -60 };
+    run.update(FRAME);
+    expect(run.beat?.id).toBe('commander');
   });
 
   it('keeps War Room glass intact until the Commander minigun burst shatters it, then progresses to the roof', () => {
@@ -129,6 +143,16 @@ describe('the Outpost', () => {
 
     run.signal('op:rooftopReady');
     run.update(FRAME);
+    expect(run.beat?.id).toBe('commander');
+    host.feet = { x: -13, y: 14, z: -65 };
+    run.update(FRAME);
+    expect(run.beat?.id).toBe('rooftop');
+    run.down();
+    run.redeploy();
+    expect(host.deployed?.at).toBe(OUTPOST.marks.roofEntry!.at.join(','));
+    expect(host.calls.at(-1)).toEqual(['op.rooftop', undefined]);
+    expect(host.doorStates.warGlass).toBe(1);
+    expect(host.doorStates.warRoomStairs).toBe(1);
     expect(host.said).toContain('mission.cmd.boss.roof');
 
     run.signal('op:phase3');
@@ -369,14 +393,14 @@ describe('the Outpost', () => {
       return { host, run, tick: s => { for (let t = 0; t < s; t += FRAME) run.update(FRAME); } };
     };
 
-    it('keeps the hot zone shut until every man of it is dead, then comes about once', () => {
+    it('rewards a clean sweep with an immediate turn, exactly once', () => {
       const { host, run, tick } = ride();
-      // Kill them as they come, one every few seconds, all but the last.
+      // Kill them as they come, one every second, all but the last.
       for (let i = 0; i < 26; i++) {
-        tick(3);
+        tick(1);
         expect(killOne(run), `man ${i}`).toBe(true);
       }
-      tick(2);
+      tick(0.5);
       expect(INTRO.every(tag => books(run)[tag])).toBe(true);
       expect(host.log).not.toContain('call comeAbout');
       expect(killOne(run)).toBe(true);
@@ -384,29 +408,38 @@ describe('the Outpost', () => {
       tick(1);
       expect(host.log.filter(l => l === 'call comeAbout').length).toBe(1);
       expect(host.said).toContain('mission.radio.in.clear');
-      expect(host.said).not.toContain('mission.radio.in.ground');
       tick(60);
       expect(host.log.filter(l => l === 'call comeAbout').length).toBe(1);
       expect(host.log).not.toContain('sweep');
     });
 
-    it('says the stragglers, then gives them up, so the ride can never wait on a man nobody can reach', () => {
+    it('turns after 46 seconds even when no one shoots or the spawn queue is blocked', () => {
       const { host, run, tick } = ride();
       // Nobody shoots. Every lot still comes on, on its clock.
-      tick(99);
+      tick(40);
       expect(INTRO.every(tag => books(run)[tag])).toBe(true);
       expect(host.said).not.toContain('mission.radio.in.ground');
-      tick(2);
+      tick(3);
       expect(host.said).toContain('mission.radio.in.ground');
       expect(host.log).not.toContain('sweep');
-      // The sweep takes everyone off the books, as the real one does.
-      host.sweep = () => {
-        host.log.push('sweep');
-        for (const [tag, left] of Object.entries(books(run))) for (let n = Number(left.split('/')[0]); n > 0; n--) run.unitGone(tag, false, '');
-      };
-      tick(25);
-      expect(host.log).toContain('sweep');
+      expect(host.log).not.toContain('call comeAbout');
+      tick(4);
       expect(host.log).toContain('call comeAbout');
+      host.rideDone?.();
+      tick(1);
+      expect(run.beat?.id).toBe('lockout');
+      expect(host.said).not.toContain('mission.radio.in.clear');
+    });
+
+    it('does not orbit indefinitely for the last hidden squad', () => {
+      const { host, tick, run } = ride();
+      for (let i = 0; i < 23; i++) {
+        tick(0.8);
+        expect(killOne(run)).toBe(true);
+      }
+      tick(6);
+      expect(host.log).toContain('call comeAbout');
+      expect(killOne(run)).toBe(true);
     });
 
     it('says the lock, the missile and the hit as the aircraft raises them, cutting in, once each', () => {

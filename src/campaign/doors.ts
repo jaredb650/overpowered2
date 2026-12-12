@@ -36,6 +36,24 @@ interface Part {
   side: number;
 }
 
+// Trim is in leaf space so the bottom stripe rides the rising edge of a
+// shutter and both halves of the gate keep their lights when they part.
+function panelTrim(leaf: THREE.Mesh, ctx: Ctx): void {
+  const ribs = new THREE.InstancedMesh(leaf.geometry, ctx.render.materials.world('steelDark'), 7);
+  const matrix = new THREE.Matrix4();
+  for (let i = 0; i < 5; i++) {
+    ribs.setMatrixAt(i, matrix.makeScale(1, 0.018, 1.15).setPosition(0, -0.32 + i * 0.18, 0));
+  }
+  for (let i = 0; i < 2; i++) ribs.setMatrixAt(5 + i, matrix.makeScale(0.04, 1, 1.2).setPosition(i ? -0.45 : 0.45, 0, 0));
+  const stripe = new THREE.Mesh(leaf.geometry, ctx.render.materials.world('hazard'));
+  stripe.scale.set(1, 0.11, 1.22);
+  stripe.position.y = -0.43;
+  const light = new THREE.Mesh(leaf.geometry, ctx.render.materials.world('emissiveOrange'));
+  light.scale.set(0.46, 0.022, 1.12);
+  light.position.y = -0.36;
+  leaf.add(ribs, stripe, light);
+}
+
 class Door {
   readonly parts: Part[] = [];
   open: number;
@@ -53,11 +71,17 @@ class Door {
     this.through.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     this.across.set(Math.cos(yaw), 0, -Math.sin(yaw));
     _q.setFromAxisAngle(UP, yaw);
+    // A mirror finish on the central pane reflects the player's light
+    // straight into the camera and completely masks the boarding animation.
+    if (def.look === 'glass') {
+      material = new THREE.MeshBasicMaterial({ color: 0x416575, transparent: true, opacity: 0.12, depthWrite: false });
+    }
     const sides = kind === 'split' ? [-1, 1] : [1];
     for (const side of sides) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+      if (def.look === 'panel') panelTrim(mesh, ctx);
       mesh.quaternion.copy(_q);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = def.look !== 'glass';
       ctx.render.scene.add(mesh);
       _c.set(...def.at);
       _h.set(def.width / 2, def.height / 2, THICK / 2);
@@ -84,6 +108,7 @@ class Door {
         const shift = (open + (def.kind === 'split' ? 0.5 : 0)) * width * p.side;
         _c.addScaledVector(this.across, shift);
       }
+      p.mesh.visible = def.kind !== 'shutter' || open < 1;
       p.mesh.position.copy(_c);
       p.mesh.scale.set(width, height, THICK);
       p.collider.setTranslation(_c);

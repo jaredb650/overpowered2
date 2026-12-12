@@ -113,6 +113,7 @@ export const CALLS: Readonly<Record<string, OpRule>> = {
   'dp.orionStage3': shared('Engages ORION-0 Stage 3 (Spire Leap, 3 Grid Conduits, Upload Timer, EMP Eject & Neural Core)'),
   'op.stageCommander': shared('Stages the on-foot Commander and dormant Mk-IV Bastion Exo behind the War Room glass'),
   'op.commanderIntro': shared('Plays the Commander climb-in, suit power-up, glass-shattering minigun burst, stair retreat, and rooftop boss battle'),
+  'op.rooftop': shared('Continues the pursuit or stages a fresh exosuit at the roof checkpoint'),
   'op.hideBoss': shared('Hides the Commander Mk-IV Bastion Exo boss integrity HUD bar'),
   'dp.hideBoss': shared('Clears ORION-0 boss HUD, grapple beacons, and Boulevard civilians on mission completion'),
 };

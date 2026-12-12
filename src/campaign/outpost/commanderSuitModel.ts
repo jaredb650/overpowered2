@@ -27,6 +27,7 @@ export type CommanderSuitMode =
   | 'sprint_stairs'
   | 'minigun_fire'
   | 'shield_brace'
+  | 'stomp'
   | 'shield_bash'
   | 'mortar_call'
   | 'stagger'
@@ -241,6 +242,7 @@ interface Pose {
   meta: number;
   footZL: number;
   footZR: number;
+  footYR: number;
   toeR: number;
   hatch: number;
   rack: number;
@@ -266,7 +268,7 @@ interface Pose {
 }
 
 const POSE_KEYS: readonly (keyof Pose)[] = [
-  'hipY', 'pelvisZ', 'pelvisRoll', 'lift', 'pitch', 'roll', 'yawAdd', 'splay', 'meta', 'footZL', 'footZR', 'toeR',
+  'hipY', 'pelvisZ', 'pelvisRoll', 'lift', 'pitch', 'roll', 'yawAdd', 'splay', 'meta', 'footZL', 'footZR', 'footYR', 'toeR',
   'hatch', 'rack', 'louver', 'sx', 'sy', 'sz', 'sYaw', 'sPitch', 'sRoll', 'armR', 'gunPitch', 'aimW',
   'optic', 'hot', 'cabin', 'dash', 'strip', 'spin',
 ];
@@ -284,6 +286,7 @@ function standPose(p: Pose): void {
   p.meta = 0.45;
   p.footZL = 0;
   p.footZR = 0;
+  p.footYR = 0;
   p.toeR = 0;
   p.hatch = 0;
   p.rack = RACK_READY;
@@ -1226,6 +1229,19 @@ export class CommanderSuitModel {
         tg.aimW = 0.2;
         break;
       }
+      case 'stomp': {
+        const lift = smoothstep(0, 0.55, p) * (1 - smoothstep(0.78, 1, p));
+        tg.hipY = STAND_HIP - 0.22 * (1 - lift);
+        tg.roll = -0.14 * lift;
+        tg.pitch = 0.28 - 0.38 * lift;
+        tg.footZR = 0.46 * lift;
+        tg.footYR = 0.64 * lift;
+        tg.splay = 0.18;
+        tg.gunPitch = -0.5;
+        tg.louver = 1;
+        rate = 25;
+        break;
+      }
       case 'mortar_call':
         tg.hipY = 1;
         tg.splay = 0.16;
@@ -1350,7 +1366,7 @@ export class CommanderSuitModel {
     this.hipFrame.rotation.z = c.pelvisRoll;
 
     this.solveLeg(this.legL, 1, hipY, c.footZL - c.pelvisZ + fwd * sinP, liftL, c.splay + (side * sinP) / hipY, c.meta, liftL > 0 ? (0.14 * liftL) / Math.max(liftH, 0.01) : 0);
-    this.solveLeg(this.legR, -1, hipY, c.footZR - c.pelvisZ - fwd * sinP, liftR, c.splay + (side * sinP) / hipY, c.meta, c.toeR + (liftR > 0 ? (0.14 * liftR) / Math.max(liftH, 0.01) : 0));
+    this.solveLeg(this.legR, -1, hipY, c.footZR - c.pelvisZ - fwd * sinP, liftR + c.footYR, c.splay + (side * sinP) / hipY, c.meta, c.toeR + (liftR > 0 ? (0.14 * liftR) / Math.max(liftH, 0.01) : 0));
 
     // ---- Torso: rides the waist column, counter-sways against the legs, takes the flinch.
     const pitch = c.pitch + this.bounce * 0.9 - flinch * 0.07 + (mode === 'minigun_fire' ? Math.sin(t * 61) * 0.004 * (state.muzzleFlash ?? 0.5) : 0);
