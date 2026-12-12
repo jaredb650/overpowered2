@@ -1,13 +1,8 @@
 /**
- * The Furrow's bayonet (docs/proposals/furrow-rifle.md section 4). With `furrowBayonet` fitted and the Furrow in hand, the melee
- * key is the bayonet's, always: in place of every kick.
+ * Furrow in bayonet stance. Tap fire to chain jab, reaping cut and piercing drive, or load a
+ * charge. A timed secondary check turns a frontal hit into an instant charge on the next tap.
+ * All clocks run on player time. The rifle stays equipped, so swings keep their co-op shot IDs.
  *
- * - **Tap: the stab.** The press starts a hold. Let go before `BAYONET.armAt` and it stabs on the release: the one man nearest
- *   the crosshair in a narrow cone within reach, 150, a slash that takes no limb. On a man on the floor it is a downward stab
- *   with the stomp's kill. A live grenade in reach is batted away, as the kick does. Into a wall: sparks, the clang, a cut.
- * - **Hold: the charge.** Held to `armAt` it is armed (a click, the view widens); let go and the player lunges, the speed
- *   written to their velocity every frame as the katana's pull is (`Melee.holdLunge`). A man in the lock cone is steered at,
- *   and the lunge ends `stop` from his front. The first body the blade meets takes 600 through plates and shields.
  * - **Runs a man through.** A man-sized body the charge kills is carried on the blade (`gore.carry`) for `carry.seconds`, then
  *   pinned to a wall within `carry.pinWall` ahead of him (`gore.pin`), or thrown off forward and down (`gore.fling`).
  *
@@ -21,7 +16,7 @@ import * as THREE from 'three';
 import { HumanoidBone } from '../characters/rig';
 import { CG, type CharacterInstance, type CorpseHit, type Ctx, type RayHit } from '../core/contracts';
 import { isGuest } from '../core/coop';
-import { toldKill, type DamageResult, type EnemyInstance, type FireNote, type WeaponModifiers } from '../core/gameplay';
+import { toldKill, type DamageResult, type EnemyInstance, type FireNote, type KatanaSlashIndicator, type WeaponModifiers } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import { extraDamage } from '../progression/implants';
 import { BAYONET } from './bayonetData';
@@ -29,10 +24,12 @@ import type { Combat, StrikeOptions } from './Combat';
 import { KICK, STOMP, isGroundedOpponent } from './melee/Kick';
 import { BODY_RADIUS, DOWNED_HEIGHT, isMelee } from './melee/data';
 import { MeleeShow } from './melee/show';
-import { swingTouches, type BodyShape, type SwingFrame, type SwingShape } from './melee/sweep';
+import { pullFx, STAB_SINK, StabHold } from './melee/stabSink';
+import { sweepDirection, swingTouches, type BodyShape, type SwingFrame, type SwingShape } from './melee/sweep';
 
 /** The bayonet's blows are the rifle's. */
 const SOURCE = 'furrow';
+const HOOK_Y = -Math.tan(BAYONET.hook.sideDeg * Math.PI / 180);
 /** Held seconds compared with `armAt` allow for the frames' float sum (21 frames of 1/60 is a hair under 0.35). */
 const ARM_EPS = 1e-6;
 /** Steepest the charge goes up in the air, radians: down onto a man from a jump, never a rocket off the floor. */
@@ -110,15 +107,14 @@ export interface BayonetHost {
   fitted(): boolean;
   /** The long barrel is fitted: the blade sits `BAYONET.longReach` further out. */
   longBarrel(): boolean;
-  /** Clears what the gun was doing, as `startKick` does before a kick: bolt paid for, reload cancelled, scope and aim dropped. */
-  clearHands(): void;
   /** The muzzle's point in the world, this frame. */
   muzzle(): THREE.Vector3;
   /** A grenade is cooking in the off hand: the bayonet does not start. */
   cooking(): boolean;
 }
 
-type Phase = 'idle' | 'hold' | 'stab' | 'floor' | 'lunge' | 'recover';
+type Light = 'stab' | 'hook' | 'drive';
+type Phase = 'idle' | 'hold' | 'check' | Light | 'floor' | 'lunge' | 'recover';
 
 /**
  * A bayonet blow's `weapon:fired`: a swing note from a gun that is not a melee weapon. Not a shot: it wakes no camp, counts as no
@@ -143,10 +139,28 @@ export class Bayonet {
   /** The air lunge of this time off the ground is spent. */
   private airUsed = false;
 
-  // The stab.
+  // Light chain and one buffered press through recovery.
+  private next: Light = 'stab';
+  private chainLeft = 0;
+  private buffered = false;
+  private speed = 1;
+  private readonly struck: EnemyInstance[] = [];
+  private counterLeft = 0;
+  private checked = false;
+  private primed = false;
   private landed = false;
-  private stabHit = false;
+  private hitLimit = false;
+  private trail = 0;
+  private readonly aim: KatanaSlashIndicator = { active: true, mode: 'thrust', angleDeg: 0, tier: 'light', charge: 0 };
   private floorTarget: EnemyInstance | null = null;
+  private readonly stabHold: StabHold;
+  private embedded: EnemyInstance | null = null;
+  private embeddedUid = 0;
+  private readonly entry = new THREE.Vector3();
+  private readonly entryOffset = new THREE.Vector3();
+  private entryScale = 1;
+  private pulled = false;
+  private fatal = false;
 
   // The lunge.
   private readonly dir = new THREE.Vector3();
@@ -238,19 +252,20 @@ export class Bayonet {
     private readonly host: BayonetHost,
   ) {
     this.show = new MeleeShow(ctx);
+    this.stabHold = new StabHold(ctx);
   }
 
-  /** The gun in hand has the bayonet on: F is the bayonet's. */
+  /** The gun in hand has the bayonet fitted. */
   get fitted(): boolean {
     return this.host.fitted();
   }
 
-  /** Anything under way that owns the hands: a hold, a stab, a lunge, or the lockout after it. The trigger and F wait. */
+  /** Any move in progress, including anticipation and recovery. */
   get busy(): boolean {
     return this.phase !== 'idle';
   }
 
-  /** F winding up a charge. */
+  /** Primary fire winding up a charge. */
   get holding(): boolean {
     return this.phase === 'hold';
   }
@@ -260,17 +275,57 @@ export class Bayonet {
     return this.phase === 'lunge';
   }
 
-  /** The bayonet has the hands: a hold, a blow, a lunge or its lockout, or a body still on the blade. A dry gun's swap waits. */
   get ownsHands(): boolean {
-    return this.phase !== 'idle' || this.carryEnemy !== null || this.carryChar !== null;
+    return this.busy || this.carryEnemy !== null || this.carryChar !== null;
   }
 
-  /**
-   * A press may start the bayonet now. Without the bayonet fitted nothing here stands in the kick's way. A cooking grenade
-   * holds the off hand: no hold starts under it (the kick, on other guns, is as it always was).
-   */
-  get canStart(): boolean {
-    return !this.fitted || (this.phase === 'idle' && this.cooldownLeft <= 0 && !this.host.cooking());
+  get committed(): boolean {
+    return this.busy && !this.holding;
+  }
+
+  get counterReady(): boolean {
+    return this.counterLeft > 0;
+  }
+
+  private get charge(): number {
+    return this.holding ? (this.primed ? 1 : clamp(this.holdT / BAYONET.armAt)) : 0;
+  }
+
+  /** Preview the next tap in the chain. The same indicator draws the swords' cutting paths. */
+  get indicator(): KatanaSlashIndicator {
+    const ind = this.aim;
+    const move = this.holding || !this.busy ? this.next : this.phase;
+    ind.charge = this.charge;
+    ind.instantReady = this.counterReady;
+    const charged = this.counterReady || ind.charge >= 1 || move === 'lunge';
+    ind.mode = !charged && (move === 'hook' || move === 'floor') ? 'slash' : 'thrust';
+    ind.angleDeg = move === 'floor' ? 90 : 180 - BAYONET.hook.sideDeg;
+    ind.tier = charged ? 'charged' : move === 'drive' || move === 'floor' || ind.charge > 0.34 ? 'heavy' : 'light';
+    return ind;
+  }
+
+  checkMelee(from: THREE.Vector3): boolean {
+    const p = this.ctx.player;
+    const incoming = this.vA.subVectors(p.position, from).normalize();
+    if (!this.check(incoming)) return false;
+    this.show.deflect(this.vB.copy(p.eye).addScaledVector(p.forward, 0.6), incoming, true, true);
+    return true;
+  }
+
+  /** A short frontal catch, with no passive guard or reflected shot. */
+  check(incoming: THREE.Vector3): boolean {
+    const c = this.ctx;
+    if (this.phase !== 'check' || this.t > BAYONET.check.live || -incoming.dot(c.player.forward) < 0.55) return false;
+    if (!this.checked) {
+      this.checked = true;
+      this.counterLeft = BAYONET.check.counter;
+      c.viewmodel.swing('block', 0.16);
+      c.hud.callout?.('COUNTER · FIRE');
+      c.audio.play('furrow_bayonet_ready', { pitch: 1.25 });
+      c.camera.fovPunch?.(3, 0.15);
+      this.combat.feel.stop(0.045, true);
+    }
+    return true;
   }
 
   /** The phase, for the tests and the probe. */
@@ -278,23 +333,13 @@ export class Bayonet {
     return this.phase;
   }
 
-  /** The F press, when the bayonet owns it (`Weapons.meleePress`): the hold begins, and the rifle starts to draw back. */
-  press(): void {
-    if (!this.canStart) return;
-    this.host.clearHands();
+  private press(): void {
     this.phase = 'hold';
-    this.t = 0;
-    this.holdT = 0;
-    this.armed = false;
+    this.t = this.holdT = 0;
+    this.primed = this.counterReady;
+    this.counterLeft = 0;
+    this.armed = this.primed;
     this.ctx.viewmodel.setCharge(0);
-  }
-
-  /** A tap decided elsewhere (executions' tap branch, through `Weapons.quickMelee`): the stab at once, no hold. */
-  stabNow(): void {
-    if ((this.phase !== 'idle' && this.phase !== 'hold') || this.host.cooking()) return;
-    this.host.clearHands();
-    this.ctx.viewmodel.setCharge(0);
-    this.tap();
   }
 
   /**
@@ -308,8 +353,12 @@ export class Bayonet {
       this.guessed = false;
       this.loseCarry();
     }
+    this.next = 'stab';
+    this.buffered = false;
+    this.counterLeft = this.chainLeft = 0;
     if (this.phase === 'idle') return;
-    if (this.phase === 'lunge') this.last.ended = 'cancel';
+    if (this.phase === 'lunge') this.endLunge('cancel');
+    this.clearContact();
     this.phase = 'idle';
     this.t = 0;
     this.lockTarget = null;
@@ -326,6 +375,8 @@ export class Bayonet {
 
   /** Every frame, the bayonet in hand or not: the cooldown, the air lunge back on landing, and a body still on the blade. */
   tick(dt: number): void {
+    if (this.counterLeft > 0) this.counterLeft -= dt;
+    if (this.next !== 'stab' && this.phase === 'idle' && (this.chainLeft -= dt) <= 0) this.next = 'stab';
     if (this.cooldownLeft > 0) this.cooldownLeft = Math.max(0, this.cooldownLeft - dt);
     const p = this.ctx.player;
     if (p.grounded || p.wallRunning) this.airUsed = false;
@@ -335,15 +386,49 @@ export class Bayonet {
     else this.carry(dt);
   }
 
-  /** The frame of whatever is under way (`busy`). The gun does nothing else while it runs. */
+  /** Keep a late click through recovery, including one fully released before the next move. */
   update(dt: number): void {
+    const c = this.ctx;
+    const input = c.input;
+    const fire = input.pressed('fire');
+    const aim = input.pressed('aim');
+    const free = !this.host.cooking() && this.cooldownLeft <= 0;
+    if (free && aim && (this.holding || !this.busy)) {
+      const load = this.charge;
+      this.cancel();
+      this.phase = 'check';
+      this.t = 0;
+      this.checked = false;
+      c.viewmodel.swing('parryWhiff', BAYONET.check.seconds, 0, load);
+      c.audio.play('katana_swing_light', { pitch: 1.28, volume: 0.65 });
+      return;
+    }
     switch (this.phase) {
       case 'hold': this.updateHold(dt); return;
-      case 'stab': this.updateStab(dt); return;
+      case 'stab': case 'hook': case 'drive': {
+        const s = BAYONET[this.phase];
+        this.t += dt * this.speed;
+        if (free && fire && (s.seconds - this.t) / this.speed <= BAYONET.buffer) this.buffered = true;
+        this.updateLight(this.phase);
+        break;
+      }
+      case 'check':
+        this.t += dt;
+        if (free && fire) this.buffered = true;
+        if (this.t >= BAYONET.check.seconds || (this.checked && this.buffered)) this.phase = 'idle';
+        break;
       case 'floor': this.updateFloor(dt); return;
       case 'lunge': this.updateLunge(dt); return;
-      case 'recover': this.updateRecover(dt); return;
-      default:
+      case 'recover':
+        if (free && fire && this.recoverLeft <= BAYONET.buffer) this.buffered = true;
+        this.updateRecover(dt);
+        break;
+      case 'idle': this.buffered = free && fire; break;
+    }
+    if (this.phase === 'idle' && this.buffered && free) {
+      this.buffered = false;
+      this.press();
+      if (!input.isDown('fire')) this.release();
     }
   }
 
@@ -353,16 +438,16 @@ export class Bayonet {
 
   private updateHold(dt: number): void {
     const c = this.ctx;
-    // The hold is the player's time from the frame F went down to the frame it came up: this frame counts either way, so a
+    // The hold is the player's time from the frame fire went down to the frame it came up: this frame counts either way, so a
     // 0.35 s press is 0.35 s at any frame rate (a one-frame tap is one frame).
     this.holdT += dt;
-    if (!c.input.isDown('melee')) {
+    if (!c.input.isDown('fire')) {
       this.release();
       return;
     }
     const b = BAYONET;
-    c.viewmodel.setCharge(clamp(this.holdT / b.armAt));
-    if (this.holdT >= b.ringFrom) c.hud.hold?.(clamp((this.holdT - b.ringFrom) / (b.armAt - b.ringFrom)));
+    c.viewmodel.setCharge(clamp(this.holdT / (this.primed ? b.check.load : b.armAt)));
+    if (!this.primed && this.holdT >= b.ringFrom) c.hud.hold?.(clamp((this.holdT - b.ringFrom) / (b.armAt - b.ringFrom)));
     if (!this.armed && this.holdT >= b.armAt - ARM_EPS) {
       this.armed = true;
       c.audio.play('furrow_bayonet_ready', { pitchJitter: 0.03 });
@@ -373,7 +458,7 @@ export class Bayonet {
   private release(): void {
     const p = this.ctx.player;
     this.ctx.viewmodel.setCharge(0);
-    const armed = this.holdT >= BAYONET.armAt - ARM_EPS;
+    const armed = this.primed || this.holdT >= BAYONET.armAt - ARM_EPS;
     if (armed && (p.grounded || p.wallRunning || !this.airUsed)) this.beginLunge();
     else this.tap();
   }
@@ -395,58 +480,93 @@ export class Bayonet {
         }
       }
     }
-    this.beginStab();
+    this.beginLight(this.next);
   }
 
-  private beginStab(): void {
+  private beginLight(move: Light): void {
     const c = this.ctx;
-    const s = BAYONET.stab;
-    this.phase = 'stab';
+    const s = BAYONET[move];
+    this.phase = move;
     this.t = 0;
-    this.landed = false;
-    this.stabHit = false;
-    c.viewmodel.swing('stab', s.seconds);
-    c.audio.play('furrow_bayonet_stab', { pitch: 1, pitchJitter: 0.05 });
-    c.camera.kick(-0.012, 0, -0.01);
-    this.emitFired('furrow_bayonet_stab', 1, false);
+    this.landed = this.hitLimit = false;
+    this.trail = 0;
+    this.struck.length = 0;
+    this.speed = Math.sqrt(Math.max(0.1, this.modifiers.fireRate)) * Math.max(0.1, this.modifiers.meleeSpeed ?? 1);
+    const sound = move === 'hook' ? 'katana_swing_light' : 'furrow_bayonet_stab';
+    const pitch = move === 'stab' ? 1.08 : move === 'hook' ? 0.94 : 0.82;
+    c.viewmodel.swing(move === 'hook' ? 'light2' : move === 'drive' ? 'heavyThrust' : 'stab',
+      s.seconds / this.speed, s.impactAt / s.seconds, clamp(this.holdT / BAYONET.armAt));
+    c.audio.play(sound, { pitch, pitchJitter: 0.04 });
+    c.camera.kick(move === 'drive' ? -0.04 : -0.012, move === 'hook' ? -0.025 : 0, -0.01);
+    this.emitFired(sound, pitch, move === 'drive');
   }
 
-  private updateStab(dt: number): void {
-    const s = BAYONET.stab;
-    this.t += dt;
-    if (this.t >= s.impactAt && !this.stabHit && (this.t <= s.liveEnd || !this.landed)) {
-      const first = !this.landed;
+  private updateLight(move: Light): void {
+    const s = BAYONET[move];
+    const first = !this.landed;
+    if (this.t >= s.impactAt && !this.hitLimit && (first || this.t <= s.liveEnd)) {
       this.landed = true;
-      this.stabScan();
-      if (first) this.batGrenade();
-      if (first && !this.stabHit) this.wallHit(this.reach(s.reach), BAYONET.stab.damage);
+      if (first && move === 'hook') this.hookTrail();
+      this.lightScan(move);
+      if (first) {
+        this.batGrenade();
+        if (this.struck.length === 0) this.wallHit(this.reach(s.reach), s.damage);
+      }
     }
+    if (move !== 'hook') this.updateContact(move, this.t / s.seconds);
     if (this.t >= s.seconds) {
       this.phase = 'idle';
-      this.cooldownLeft = s.cooldown;
+      this.clearContact();
+      this.next = move === 'stab' ? 'hook' : move === 'hook' ? 'drive' : 'stab';
+      this.chainLeft = BAYONET.chainGrace;
     }
   }
 
-  /** The one man nearest along the blade inside the stab's cone and reach, in sight: struck once. */
-  private stabScan(): void {
-    const s = BAYONET.stab;
+  private lightScan(move: Light): void {
+    const s = BAYONET[move];
     const c = this.ctx;
-    const e = this.nearestOnBlade(c.player.forward, this.reach(s.reach), s.cone, s.width);
-    if (!e) return;
-    this.stabHit = true;
-    const dmg = s.damage * this.meleeMult();
-    const res = this.blow(e, this.best, dmg, s.force, false);
-    const killed = toldKill(res);
-    this.hitFeel(e, res, this.best);
-    this.combat.feel.shake(s.shake);
-    this.combat.feel.stop(killed ? s.killStop : s.hitStop, true);
-    c.camera.kick(0.03, rand(-0.01, 0.01), 0.02);
-    c.hud.hitMarker(killed ? 'kill' : res.blocked ? (res.armour === 'broken' ? 'armorBroken' : 'armor') : 'body');
+    const cap = move === 'hook' ? BAYONET.hook.targets : 1;
+    while (this.struck.length < cap) {
+      const e = this.nearestOnBlade(c.player.forward, this.reach(s.reach), s.cone, s.width, move === 'hook');
+      if (!e) return;
+      this.struck.push(e);
+      const res = this.blow(e, this.best, s.damage * this.meleeMult(), s.force, move === 'drive');
+      const killed = toldKill(res);
+      this.hitFeel(e, res, this.best);
+      if (this.trail && !res.blocked && !e.machine) {
+        const to = this.vA.subVectors(this.best, c.player.eye);
+        const angle = Math.atan2(to.dot(this.frame.sweep), to.dot(c.player.forward));
+        c.fx.stainSlash?.(this.trail, clamp(0.42 + angle / s.cone));
+      }
+      if (this.struck.length === 1) {
+        this.combat.feel.shake(s.shake);
+        this.combat.feel.stop(killed ? s.killStop : s.hitStop, true);
+        c.camera.kick(move === 'drive' ? 0.065 : 0.03, move === 'hook' ? 0.045 : rand(-0.01, 0.01), 0.02);
+        if (move === 'drive') {
+          c.camera.fovPunch?.(5, 0.18);
+        }
+      }
+      c.hud.hitMarker(killed ? 'kill' : res.blocked ? (res.armour === 'broken' ? 'armorBroken' : 'armor') : 'body');
+    }
+    this.hitLimit = true;
+  }
+
+  /** Open the cut toward the camera, with the apex on the crosshair. */
+  private hookTrail(): void {
+    const p = this.ctx.player;
+    const sweep = sweepDirection(p.forward, -1, HOOK_Y, this.frame.sweep);
+    const reach = this.vA.crossVectors(p.forward, sweep).multiplyScalar(0.46).add(p.forward).normalize();
+    const normal = this.normal.crossVectors(reach, sweep);
+    const center = this.vB.copy(p.eye).addScaledVector(p.forward, 1.5).addScaledVector(reach, -1.7);
+    const half = BAYONET.hook.cone / 2;
+    const start = this.contact.copy(reach).multiplyScalar(Math.cos(half)).addScaledVector(sweep, -Math.sin(half));
+    this.trail = this.show.slash(center, normal, start, half * 2, 1.7, 'sweep');
   }
 
   private beginFloor(man: EnemyInstance): void {
     const c = this.ctx;
     const f = BAYONET.floor;
+    this.next = 'stab';
     this.phase = 'floor';
     this.t = 0;
     this.landed = false;
@@ -464,7 +584,9 @@ export class Bayonet {
       this.landed = true;
       this.landFloor();
     }
+    this.updateContact('floor', this.t / f.seconds);
     if (this.t >= f.seconds) {
+      this.clearContact();
       this.phase = 'idle';
       this.floorTarget = null;
       this.cooldownLeft = STOMP.cooldown;
@@ -491,6 +613,8 @@ export class Bayonet {
     const o = this.options(BAYONET.floor.force);
     o.pierces = true;
     const res = this.combat.strike(e, head, UP, this.strikeDir, HumanoidBone.head, 'head', BAYONET.floor.damage * this.meleeMult(), o);
+    c.viewmodel.contact?.(res.blocked || e.machine ? 'hard' : toldKill(res) ? 'kill' : 'flesh');
+    if (!res.blocked && !e.machine) this.embed(e, head, toldKill(res));
     c.audio.play('stake_hit_flesh', { position: head, pitchJitter: 0.05 });
     c.audio.play('knife_flesh', { position: head, pitchJitter: 0.05 });
     c.fx.bloodHit(head, this.strikeDir, 2.2);
@@ -523,6 +647,7 @@ export class Bayonet {
       this.lockAt.copy(this.lockTarget.center);
       this.lockStop = L.stop + this.radiusOf(this.lockTarget);
     }
+    this.next = 'stab';
     this.phase = 'lunge';
     this.t = 0;
     this.lungeLeft = L.seconds;
@@ -539,7 +664,7 @@ export class Bayonet {
       last.carry = '';
       last.carriedFor = 0;
     }
-    c.viewmodel.swing('heavy', L.seconds + L.hitRecover);
+    c.viewmodel.swing('heavy', L.seconds + L.hitRecover, 0, this.primed ? clamp(this.holdT / BAYONET.check.load) : 1);
     c.audio.play('furrow_bayonet_stab', { pitch: 0.92, volume: 1.15, pitchJitter: 0.04 });
     c.audio.play('blade_dash', { pitchJitter: 0.04 });
     this.show.sound('blade_dash');
@@ -714,7 +839,7 @@ export class Bayonet {
     return along <= POINT_IN;
   }
 
-  private endLunge(why: 'time' | 'arrived' | 'stopped' | 'wall' | 'dash' | 'jump'): void {
+  private endLunge(why: 'cancel' | 'time' | 'arrived' | 'stopped' | 'wall' | 'dash' | 'jump'): void {
     const p = this.ctx.player;
     const L = BAYONET.lunge;
     // Afterwards the player keeps run speed along the charge, so it flows into a run. A dash is the player's own.
@@ -741,7 +866,7 @@ export class Bayonet {
     if (this.meet && !this.hit) this.recoverLeft = L.hitRecover;
   }
 
-  /** The lockout after a charge: F and the trigger do nothing. The blade is still live for `liveAfter` of it. */
+  /** The blade remains live for the first few frames of recovery. */
   private updateRecover(dt: number): void {
     if (this.liveLeft > 0) {
       this.liveLeft -= dt;
@@ -755,7 +880,12 @@ export class Bayonet {
     this.t += dt;
     this.recoverLeft -= dt;
     // Half a frame of slack so a lockout of whole frames ends on the frame it should, not one late on a float's say.
-    if (this.recoverLeft <= 1e-6) this.phase = 'idle';
+    const l = BAYONET.lunge;
+    this.updateContact('lunge', (l.seconds + this.t) / (l.seconds + l.hitRecover));
+    if (this.recoverLeft <= 1e-6) {
+      this.clearContact();
+      this.phase = 'idle';
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -935,25 +1065,24 @@ export class Bayonet {
    * The body nearest the eye that a thrust along `forward` reaches (surface within `reach`, inside the `cone`), in sight. Its
    * struck point is left in `best`.
    */
-  private nearestOnBlade(forward: THREE.Vector3, reach: number, cone: number, width: number): EnemyInstance | null {
+  private nearestOnBlade(forward: THREE.Vector3, reach: number, cone: number, width: number, hook = false): EnemyInstance | null {
     const c = this.ctx;
     const eye = c.player.eye;
     const s = this.shape;
     s.reach = reach;
     s.arc = cone;
     s.width = width;
+    s.thrust = !hook;
     const f = this.frame;
     f.eye.copy(eye);
     f.forward.copy(forward);
-    f.sweep.set(-forward.z, 0, forward.x);
-    if (f.sweep.lengthSq() < 1e-8) f.sweep.set(1, 0, 0);
-    f.sweep.normalize();
+    sweepDirection(forward, hook ? -1 : 1, hook ? HOOK_Y : 0, f.sweep);
     const n = Math.min(c.enemies.query(eye, reach + 3, this.list) || 0, MAX_LIST);
     let best: EnemyInstance | null = null;
     let bestDist = Infinity;
     for (let i = 0; i < n; i++) {
       const e = this.list[i]!;
-      if (!e.alive) continue;
+      if (!e.alive || (hook && this.struck.includes(e))) continue;
       const b = this.body;
       b.base.copy(e.position);
       const low = (e as unknown as Balance).downed === true && c.gore.downed?.(e.char)?.standing !== true;
@@ -979,6 +1108,14 @@ export class Bayonet {
     this.normal.copy(dir).negate();
     const o = this.options(force);
     o.pierces = pierces;
+    if (this.phase === 'hook') {
+      o.trick = 'bayonetHook';
+      dir.addScaledVector(this.frame.sweep, 1.25).normalize();
+    } else if (this.phase === 'drive') {
+      o.trick = 'bayonetDrive';
+      dir.y += 0.55;
+      dir.normalize();
+    } else if (pierces) o.trick = 'bayonetCharge';
     return this.combat.strike(e, at, this.normal, dir, HumanoidBone.chest, 'chest', amount, o);
   }
 
@@ -991,9 +1128,64 @@ export class Bayonet {
     return o;
   }
 
+  /** Match the body silhouette to the viewmodel's reach. Only the depth of this
+   * character's mask changes. The world, hit location and weapon keep their scale. */
+  private embed(e: EnemyInstance, at: THREE.Vector3, killed: boolean): void {
+    const p = this.ctx.player;
+    this.embedded = e;
+    this.embeddedUid = e.uid;
+    this.entry.copy(at);
+    this.entryOffset.subVectors(at, e.position);
+    this.fatal = killed;
+    this.pulled = false;
+    const z = this.vA.subVectors(e.center, p.eye).dot(p.forward);
+    const depth = this.reach(BAYONET.embedDepth);
+    this.entryScale = depth / Math.max(depth, z);
+    if (e.char.root) this.ctx.viewmodel.setStabBody?.(e.char.root, this.entryScale);
+    // The dash has its own carry. Keep a short stab kill in the contact pose
+    // only until the arms pull free, using the same ragdoll hold as the sword.
+    if ((this.phase === 'stab' || this.phase === 'drive') && killed && !e.alive && this.manSized(e)) {
+      this.stabHold.start(e.char);
+      this.show.held(at, p.forward, STAB_SINK.held.cap);
+    }
+  }
+
+  private updateContact(move: keyof typeof BAYONET.pull, progress: number): void {
+    const e = this.embedded;
+    if (!e) return;
+    if (e.uid !== this.embeddedUid) return this.clearContact();
+    const c = this.ctx, p = c.player;
+    const [pull, free] = BAYONET.pull[move];
+    const t = c.viewmodel.a?.swingP ?? progress;
+    if (e.char.root && this.entryScale < 1 && t > pull) {
+      c.viewmodel.setStabBody?.(e.char.root, this.entryScale + (1 - this.entryScale) * clamp((t - pull) / (free - pull)));
+    }
+    if (this.pulled || move === 'lunge' || move === 'floor') return;
+    // Follow a surviving target through its hit reaction until the withdrawal.
+    if (e.alive) this.entry.addVectors(e.position, this.entryOffset);
+    if (t < pull && progress < 1) {
+      this.stabHold.tick(c.time.playerDt, p.eye, p.forward);
+      return;
+    }
+    this.pulled = true;
+    const back = this.vA.copy(p.forward).negate();
+    this.stabHold.release(back);
+    pullFx(c, this.entry, back, this.fatal);
+    this.show.pull(this.entry, back, this.fatal);
+    c.viewmodel.spatter?.(this.entry, this.fatal ? STAB_SINK.blade.kill : STAB_SINK.blade.hit, true);
+  }
+
+  private clearContact(): void {
+    if (!this.embedded) return;
+    this.stabHold.drop();
+    this.embedded = null;
+    this.ctx.viewmodel.setStabBody?.(null);
+  }
+
   /** What a blow sounds and looks like: steel into a man, a plate, a shield or a machine. */
   private hitFeel(e: EnemyInstance, res: DamageResult, at: THREE.Vector3): void {
     const c = this.ctx;
+    c.viewmodel.contact?.(e.machine || res.blocked ? 'hard' : toldKill(res) ? 'kill' : 'flesh');
     if (e.machine) {
       c.fx.sparks(at, this.normal, 12, 0xfff2cc);
       c.audio.play('machine_clang', { position: at, volume: 0.85, pitchJitter: 0.06 });
@@ -1004,7 +1196,9 @@ export class Bayonet {
       c.audio.play('impact_armor', { position: at, pitchJitter: 0.08 });
       return;
     }
-    c.audio.play('knife_flesh', { position: at, pitchJitter: 0.05 });
+    if (this.phase !== 'hook') this.embed(e, at, toldKill(res));
+    const sound = this.phase === 'hook' ? 'katana_flesh_hit' : this.phase === 'lunge' || this.phase === 'recover' ? 'knife_flesh' : 'katana_stab_in_out';
+    c.audio.play(sound, { position: at, pitchJitter: 0.05 });
     c.fx.bloodHit(at, this.strikeDir, toldKill(res) ? 1.5 : 1);
   }
 
@@ -1029,6 +1223,7 @@ export class Bayonet {
     const wall = this.ray;
     if (!c.physics.raycastInto(c.player.eye, c.player.forward, reach, CG.World, wall)) return;
     c.world.objects?.damageExplosive(wall.collider, damage * this.modifiers.damage, SOURCE, wall.point);
+    c.viewmodel.contact?.('hard');
     c.render.decals.add('slash', wall.point, wall.normal, rand(0.35, 0.5), Math.PI / 2);
     c.fx.sparks(wall.point, wall.normal, 10, 0xfff2cc);
     c.audio.play('sword_hit2', { position: wall.point, volume: 0.75, pitchJitter: 0.08 });

@@ -3,18 +3,31 @@
  * and the logic (weapons/bayonet.ts). Seconds, metres, radians, damage and push as the rest of the game counts them.
  */
 export const BAYONET = {
-  /** Seconds of F held at which the charge is armed. Let go sooner and it is a stab. */
+  switchHold: 0.3,
+  readyTime: 0.22,
+  chainGrace: 0.46,
+  buffer: 0.18,
+  /** Maximum view-space depth of the struck body's centre while the blade is in. */
+  embedDepth: 1.36,
+  /** Shares of each clip where a successful thrust starts to withdraw and comes free. */
+  pull: { stab: [0.56, 0.80], drive: [0.55, 0.74], lunge: [0.67, 0.90], floor: [0.58, 0.82] },
+  check: { seconds: 0.36, live: 0.15, counter: 0.85, load: 0.09 },
+  /** Seconds of primary fire held to arm a charge. A shorter press advances the light chain. */
   armAt: 0.35,
   /** The ring fills from here to armAt, so a tap never flashes it. */
   ringFrom: 0.12,
-  stab:  { seconds: 0.34, impactAt: 0.06, liveEnd: 0.14, cooldown: 0.08, reach: 2.1, cone: 0.30, width: 0.25,
+  stab:  { seconds: 0.34, impactAt: 0.06, liveEnd: 0.14, reach: 2.1, cone: 0.30, width: 0.25,
            damage: 150, force: 120, hitStop: 0.05, killStop: 0.08, shake: 0.30 },
+  hook: { seconds: 0.38, impactAt: 0.12, liveEnd: 0.19, reach: 2.05, cone: 1.95, width: 0.28, targets: 3, sideDeg: 14,
+          damage: 130, force: 165, hitStop: 0.045, killStop: 0.065, shake: 0.26 },
+  drive: { seconds: 0.48, impactAt: 0.15, liveEnd: 0.23, reach: 2.6, cone: 0.43, width: 0.28,
+           damage: 340, force: 320, hitStop: 0.07, killStop: 0.095, shake: 0.42 },
   /** A tap on a man on the floor: the stomp's kill, done with the blade. */
   floor: { seconds: 0.42, impactAt: 0.14, damage: 1000, force: 150 },
   lunge: { speed: 24, lockSpeed: 28, seconds: 0.22, lockRange: 7, lockCone: 0.9, stop: 1.2, keep: 12.5,
            reach: 2.3, cone: 0.35, width: 0.30, damage: 600, force: 300, liveAfter: 0.06,
            hitRecover: 0.20, missRecover: 0.30, hitStop: 0.09, shake: 0.5, fov: 7 },
   carry: { seconds: 0.35, ahead: 0.55, throwSpeed: 6, pinWall: 1.2 },
-  /** Extra reach of both with the long barrel fitted. */
+  /** Extra reach with the long barrel fitted. */
   longReach: 0.16,
 } as const;

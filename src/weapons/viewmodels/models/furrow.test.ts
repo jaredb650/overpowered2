@@ -10,8 +10,6 @@ import {
   BAYONET_BLADE_END,
   BAYONET_BLADE_START,
   BORE,
-  LUNGE_REACH,
-  STAB_REACH,
   boltPose,
   furrowDef,
 } from './furrow';
@@ -232,11 +230,12 @@ describe('Furrow viewmodel', () => {
     const peakP = BAYONET.stab.impactAt / BAYONET.stab.seconds;
     const stabPeak = stepAnim(a => {
       a.mods = new Set<ModId>(['furrowBayonet']);
+      a.bayonet = 1;
       a.swing = 'stab';
       a.swingP = peakP;
       a.swingSeconds = BAYONET.stab.seconds;
     });
-    expect(stabPeak.gunP.z).toBeCloseTo(-STAB_REACH, 3);
+    expect(stabPeak.gunP.z).toBeCloseTo(-0.12, 3);
 
     // Without `furrowBayonet`, bayonet moves are ignored.
     const noBayo = stepAnim(a => {
@@ -249,37 +248,119 @@ describe('Furrow viewmodel', () => {
     expect(noBayo.gunP.z).toBe(0);
     expect(noBayo.gunR.x).toBe(0);
 
-    // The lunge's wrench pulls the blade back from the thrust, never behind rest, so the stock never comes back through the
-    // camera.
+    // The full wind-up draws back by up to 16 cm before the 16 cm forward extension.
     let fwdMin = 0;
     let backMax = 0;
     for (let i = 0; i <= 100; i++) {
       const a = stepAnim(anim => {
         anim.mods = new Set<ModId>(['furrowBayonet']);
+        anim.bayonet = 1;
         anim.swing = 'heavy';
+        anim.heavyCharge = 1;
         anim.swingP = i / 100;
         anim.swingSeconds = 0.42;
       });
       fwdMin = Math.min(fwdMin, a.gunP.z);
       backMax = Math.max(backMax, a.gunP.z);
     }
-    expect(fwdMin).toBeCloseTo(-LUNGE_REACH, 2);
-    expect(backMax).toBeLessThanOrEqual(0.0001);
+    expect(fwdMin).toBeCloseTo(-0.16, 2);
+    expect(backMax).toBeLessThanOrEqual(0.16);
   });
 
-  it('never rolls or twists the rifle (gunR.y === 0, gunR.z === 0) and keeps at least one hand on the rifle in every clip', () => {
+  it('puts the blade at the reticle on each live frame and clears it again at rest', () => {
+    // Camera-space projection with the rig's idle sway and player motion removed.
+    function tip(swing: Anim['swing'], progress: number, long: boolean) {
+      const a = stepAnim(anim => {
+        anim.mods = new Set<ModId>(long ? ['furrowBayonet', 'furrowLong'] : ['furrowBayonet']);
+        anim.bayonet = 1;
+        anim.swing = swing;
+        anim.swingP = progress;
+        anim.heavyCharge = swing === 'heavy' ? 1 : 0;
+      });
+      const rotation = new THREE.Euler(def.rot[0] + a.gunR.x, def.rot[1] + a.gunR.y, def.rot[2] + a.gunR.z);
+      return new THREE.Vector3(0, BORE - 0.028, BAYONET_BLADE_END - (long ? BAYONET.longReach : 0))
+        .applyEuler(rotation).add(new THREE.Vector3(...def.pos)).add(a.gunP);
+    }
+    const { stab, hook, drive } = BAYONET;
+    for (const long of [false, true]) {
+      const rest = tip(null, 0, long);
+      expect(rest.x).toBeGreaterThan(0.06);
+      expect(rest.y).toBeGreaterThan(0.08);
+      for (const [move, p] of [
+        ['stab', stab.impactAt / stab.seconds], ['light2', hook.impactAt / hook.seconds],
+        ['heavyThrust', drive.impactAt / drive.seconds], ['heavy', 0.3],
+      ] as const) {
+        const point = tip(move, p, long);
+        expect(Math.hypot(point.x, point.y) / -point.z, move).toBeLessThan(0.025);
+        expect(tip(move, 1, long).distanceTo(rest), move).toBeLessThan(1e-5);
+      }
+    }
+  });
+
+  it('leads with the edge through the sweep and chop, including the follow-through', () => {
+    function sample(move: 'light2' | 'cleave', progress: number) {
+      const a = stepAnim(anim => {
+        anim.mods = new Set<ModId>(['furrowBayonet']);
+        anim.bayonet = 1;
+        anim.swing = move;
+        anim.swingP = progress;
+      });
+      const r = new THREE.Euler(def.rot[0] + a.gunR.x, def.rot[1] + a.gunR.y, def.rot[2] + a.gunR.z);
+      return {
+        tip: new THREE.Vector3(0, BORE - 0.028, BAYONET_BLADE_END).applyEuler(r).add(a.gunP),
+        axis: new THREE.Vector3(0, 0, -1).applyEuler(r),
+        edge: new THREE.Vector3(0, -1, 0).applyEuler(r),
+      };
+    }
+    for (const [move, end] of [['light2', 0.53], ['cleave', 0.46]] as const) {
+      const delta = sample(move, end).tip.sub(sample(move, 0.15).tip);
+      expect(move === 'light2' ? -delta.x : -delta.y).toBeGreaterThan(0.85);
+      for (let p = 0.16; p < end - 0.005; p += 0.01) {
+        const { axis, edge } = sample(move, p);
+        const motion = sample(move, p + 0.001).tip.sub(sample(move, p - 0.001).tip);
+        // Ignore sliding along the blade. Across it the edge must lead, even past the reticle.
+        expect(motion.projectOnPlane(axis).normalize().dot(edge), `${move} at ${p}`).toBeGreaterThan(0.999);
+      }
+    }
+  });
+
+  it('extends and holds a thrust only on body contact, then clears the pose', () => {
+    const z = (p: number, contact: Anim['contactKind'], depth: boolean) => stepAnim(a => {
+      a.mods = new Set<ModId>(['furrowBayonet']);
+      a.bayonet = 1;
+      a.swing = 'stab';
+      a.swingP = p;
+      a.stabDepth = depth;
+      a.contact = depth ? 0.09 : -1;
+      a.contactKind = contact;
+    }).gunP.z;
+    const miss = z(0.5, 'flesh', false);
+    expect(z(0.5, 'hard', true)).toBe(miss);
+    expect(z(0.5, 'flesh', true)).toBeLessThan(miss - 0.08);
+    expect(z(1, 'kill', true)).toBeCloseTo(z(1, 'flesh', false), 6);
+  });
+
+  it('keeps both grips through melee and reserves extra yaw and roll for cuts', () => {
     const check = (label: string, setup: (t: number, a: Anim) => void, steps = 60, mods: ModId[] = []) => {
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = stepAnim(anim => {
           anim.mods = new Set<ModId>(mods);
+          anim.bayonet = mods.includes('furrowBayonet') ? 1 : 0;
           setup(t, anim);
         });
-        expect(a.gunR.y, `${label} t=${t.toFixed(3)} gunR.y`).toBe(0);
-        expect(a.gunR.z, `${label} t=${t.toFixed(3)} gunR.z`).toBe(0);
+        if (a.swing !== 'light2' && a.swing !== 'cleave') {
+          expect(a.gunR.y, `${label} t=${t.toFixed(3)} gunR.y`).toBe(0);
+          expect(a.gunR.z, `${label} t=${t.toFixed(3)} gunR.z`).toBe(0);
+        }
         const sawn = mods.includes('furrowSawn');
         const rightOff = handOffRifle(a.right, sawn ? 'gripRSawn' : 'gripR');
-        const leftOff = handOffRifle(a.left, sawn ? 'gripLSawn' : 'gripL');
+        const leftOff = handOffRifle(a.left, a.bayonet ? 'gripLBlade' : sawn ? 'gripLSawn' : 'gripL');
+        if (a.bayonet) {
+          expect(a.left.base).toBe('gripLBlade');
+          expect(a.right.base).toBe('gripR');
+          expect(rightOff || leftOff).toBe(false);
+        }
         expect(rightOff && leftOff, `${label} t=${t.toFixed(3)} both hands off rifle`).toBe(false);
       }
     };
@@ -303,9 +384,13 @@ describe('Furrow viewmodel', () => {
       a.reloadStep = 0.36 / 1.88;
     }, 100);
     check('draw', (t, a) => { a.draw = t; });
+    for (const move of ['light2', 'heavyThrust', 'parryWhiff'] as const) {
+      check(move, (t, a) => { a.swing = move; a.swingP = t; }, 80, ['furrowBayonet', 'furrowScope', 'furrowLong']);
+    }
     check('bayonet wind-up', (t, a) => { a.charge = t; }, 40, ['furrowBayonet']);
     check('bayonet stab', (t, a) => {
       a.charge = 0.3;
+      a.bayonet = 1;
       a.swing = 'stab';
       a.swingP = t;
       a.swingSeconds = BAYONET.stab.seconds;

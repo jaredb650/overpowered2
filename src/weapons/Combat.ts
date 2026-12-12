@@ -138,6 +138,7 @@ export interface StrikeOptions {
   explosionId: number | undefined;
   /** An enemy's own grenade's tag (ExplosionSpec.throwTag). */
   throwTag: number | undefined;
+  trick?: DamageInfo['trick'];
   /** Hit-stop on a kill, 0 for none. */
   killStop: number;
   /** Per-hit sound, marker and blood stay off. The caller summarises instead. */
@@ -374,6 +375,7 @@ export class Combat implements CombatSystem {
     d.severMult = undefined;
     d.explosionId = undefined;
     d.throwTag = undefined;
+    d.trick = undefined;
     d.headshotMult = undefined;
     d.reach = undefined;
     d.blastKind = undefined;
@@ -450,6 +452,7 @@ export class Combat implements CombatSystem {
     o.slicePlaneNormal = undefined;
     o.explosionId = undefined;
     o.throwTag = undefined;
+    o.trick = undefined;
     o.killStop = 0;
     o.quiet = false;
     o.reach = undefined;
@@ -491,6 +494,7 @@ export class Combat implements CombatSystem {
     d.slicePlaneNormal = o.slicePlaneNormal;
     d.explosionId = o.explosionId;
     d.throwTag = o.throwTag;
+    d.trick = o.trick;
     d.reach = o.reach;
     d.blastKind = o.blastKind;
     d.shieldMode = o.shieldMode;
@@ -1477,6 +1481,12 @@ export class Combat implements CombatSystem {
       return;
     }
 
+    if (c.weapons?.bayonetUp) {
+      const cut = cutPoint(point, incoming, c.player.eye, c.player.forward, this.cutAt);
+      this.show.deflect(cut, incoming, true, true);
+      return;
+    }
+
     // Riot shield (or non-katana guard): untouched.
     this.play('sword_deflect', undefined, 1, 0.08);
     c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
@@ -1498,7 +1508,7 @@ export class Combat implements CombatSystem {
    */
   private guardCut(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
     const c = this.ctx;
-    if (c.weapons?.current !== 'sword' && c.weapons?.current !== 'greatsword') return null;
+    if (c.weapons?.current !== 'sword' && c.weapons?.current !== 'greatsword' && !c.weapons?.bayonetUp) return null;
     return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 

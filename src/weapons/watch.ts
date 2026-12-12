@@ -255,7 +255,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },
   mglTrigger: { look: 'rate', sees: 'the faster rate only' },
   awlBolt: { look: 'rate', sees: 'the faster bolt only' },
-  furrowBayonet: { look: 'blade', sees: 'their stab and their charge: the swing on their body, its sound, the dash streaks' },
+  furrowBayonet: { look: 'blade', sees: 'their chain and charge, with swing gestures, sound, sweep arc and dash streaks' },
   furrowScope: { look: 'none', sees: SIGHT },
   furrowSawn: { look: 'report', sees: 'the short barrel\'s bigger flash and louder report' },
   furrowLong: { look: 'round', sees: 'the fast round\'s wake' },

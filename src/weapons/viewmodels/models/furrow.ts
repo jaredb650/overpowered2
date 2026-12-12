@@ -6,12 +6,10 @@
  * origin. Overall lengths: 1,110 mm plain (butt plate +0.330 to muzzle -0.780), 1,270 mm with the long barrel (-0.940),
  * 470 mm cut-down (+0.110 to -0.360), and a 400 mm fullered bayonet blade (-0.775 to -1.175; 1,505 mm fitted).
  *
- * All animations (bolt cycle, five-round strip reload, single-round top-up reload, draw, and the four bayonet moves read from
- * `BAYONET`) move the rifle in position and pitch only: `gunR.y` and `gunR.z` remain strictly zero, and at least one hand
- * stays on the rifle in every frame.
+ * Gun handling uses position and pitch. The melee hook sets the cutting edge on the swing plane.
  */
 import * as THREE from 'three';
-import { BAYONET } from '../../bayonetData';
+import { FURROW_HIP, FURROW_ROT, furrowBlade } from './furrowBlade';
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
@@ -42,13 +40,6 @@ export const POST_H = 0.026;
 export const EYE_Z = 0.22;
 export const BAYONET_BLADE_START = -0.775;
 export const BAYONET_BLADE_END = -1.175;
-/** How far the rifle travels in the stab and the lunge, and the lunge's wrench back (the plan's 22 / 30 / 12 cm were start
- *  values: at those the stock's end came into the middle of the view). */
-export const STAB_REACH = 0.12;
-export const LUNGE_REACH = 0.16;
-export const LUNGE_WRENCH = 0.07;
-/** Muzzle lift through a thrust: stands the blade up into the view so its length reads, and drops the stock's end. */
-export const THRUST_LIFT = 0.14;
 /** Where both reloads carry the rifle: toward the middle, low and near, the muzzle tipped down (position and pitch only). */
 const LOAD_X = 0.10;
 const LOAD_Y = 0.045;
@@ -1146,6 +1137,9 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const scopeLook = scopePart(m);
 
   // Zero glow on this rifle: `stadia` is pure black [0x000000, 1] so the mechanical reticle renders unmasked inside the scope.
+  // Let the fore-end turn in the palm during the hook, about its own centre.
+  const foreAxis = 0.032;
+  m.part('bladeSupport', [0, foreAxis, 0], () => {});
   const model = new Model(m, kit.mats, { glows: { stadia: [0x000000, 1] } });
   eyepieceShade(model, 'scope', [0, 0, SCOPE_EYE_BACK], SCOPE_EYE_R);
 
@@ -1159,6 +1153,7 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   // left palm cradling the fore-end right under the finger grooves (clear of the lower band at -0.42).
   model.hand('gripR', [0.0165, -0.022, 0.044], [0.04, -0.94, 0.34], [-0.28, -0.10, -0.95]);
   model.support('gripL', [0, 0.0015, -0.32]);
+  model.support('gripLBlade', [0, 0.0085 - foreAxis, -0.497], 'bladeSupport');
   // Cut-down hand sockets: right palm on the cloth-taped stub grip, left palm under the sawn fore-end well behind the muzzle.
   model.hand('gripRSawn', [0.0185, -0.025, 0.046], [0.04, -0.94, 0.34], [-0.28, -0.10, -0.95]);
   model.support('gripLSawn', [0, -0.004, -0.26]);
@@ -1202,10 +1197,6 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
 
 /**
  * Per-frame animation clip.
- * Strict invariants:
- * - `a.gunR.y` and `a.gunR.z` are NEVER modified (zero roll, zero twist in every clip).
- * - At least one hand remains on the rifle in every frame of every clip.
- * - All bayonet motions read `BAYONET` timings directly and are ignored when `furrowBayonet` is not fitted.
  */
 function clip(a: Anim): void {
   const P = a.parts;
@@ -1227,7 +1218,7 @@ function clip(a: Anim): void {
   let boltLift = 0;
   let boltBack = 0;
   let boltHand = 0;
-  if (a.reload < 0) {
+  if (a.reload < 0 && !a.bayonet) {
     const boltTime = a.sinceCycle >= 0 ? a.sinceCycle : a.sinceFire;
     const b = boltPose(boltTime);
     boltLift = b.lift;
@@ -1380,58 +1371,8 @@ function clip(a: Anim): void {
     a.right.shape(HANDS.grip, boltHand);
   }
 
-  // --- Bayonet poses (only when `furrowBayonet` is fitted; position and pitch only) --------------
-  if (bayonetOn && a.reload < 0) {
-    const sw = a.swing;
-    const sp = Math.min(1, Math.max(0, a.swingP));
-    const swingOn = sw === 'stab' || sw === 'heavy' || sw === 'cleave';
+  if (bayonetOn && a.reload < 0 && a.bayonet > 0) furrowBlade(a);
 
-    // Wind-up (`a.charge` 0..1): back 9 cm, down 3 cm, levelled. Fades smoothly into any triggered thrust.
-    const ch = swingOn ? a.charge * (1 - seg(sp, 0, 0.08)) : a.charge;
-    if (ch > 0) {
-      a.gunP.z += ch * 0.09;
-      a.gunP.y -= ch * 0.03;
-      a.gunR.x -= ch * 0.03;
-    }
-
-    if (sw === 'stab') {
-      // Forward peaking at `BAYONET.stab.impactAt` (0.06 s -> 0.1765 of 0.34 s), held to 0.40, back by 1.0. Only 12 cm of it is
-      // travel; the rest is the muzzle lifted THRUST_LIFT on a lower, right-hand line, so the blade rises into the middle of the view
-      // and the stock's end stays down at the right, out of it.
-      const peak = BAYONET.stab.impactAt / BAYONET.stab.seconds;
-      const thrust = hold(sp, 0, peak, 0.40, 1.0);
-      a.gunP.z -= thrust * STAB_REACH;
-      a.gunP.x += thrust * 0.035;
-      a.gunP.y -= thrust * 0.02;
-      a.gunR.x += thrust * THRUST_LIFT;
-    } else if (sw === 'heavy') {
-      // Lunge: forward LUNGE_REACH in the first 0.08 s, held through the lunge, then wrenched back LUNGE_WRENCH & to rest.
-      const dur = Math.max(a.swingSeconds, BAYONET.lunge.seconds + 0.1);
-      const lungeIn = Math.min(0.25, 0.08 / dur);
-      const lungeHoldEnd = Math.min(0.62, BAYONET.lunge.seconds / dur);
-      const wrenchPeak = Math.min(0.8, lungeHoldEnd + 0.12);
-      // In fast, held through the lunge, then a hard wrench back (the blade pulled out) and an easy return to rest. The travel is
-      // short and the muzzle lifts on a lower, right-hand line, as the stab's, so the stock stays out of the middle of the view.
-      const thrustIn = inOut(seg(sp, 0, lungeIn));
-      const wrench = outCubic(seg(sp, lungeHoldEnd, wrenchPeak));
-      const home = 1 - inOut(seg(sp, wrenchPeak, 1.0));
-      const reach = thrustIn * (LUNGE_REACH - LUNGE_WRENCH * wrench) * home;
-      a.gunP.z -= reach;
-      a.gunP.x += thrustIn * 0.04 * home;
-      a.gunP.y -= thrustIn * 0.025 * home;
-      a.gunR.x += thrustIn * THRUST_LIFT * home - Math.sin(wrench * Math.PI) * 0.05;
-    } else if (sw === 'cleave') {
-      // Downward stab on a floored target: pitched down 0.5 rad and driven 20 cm along its pitched barrel length.
-      const peak = BAYONET.floor.impactAt / BAYONET.floor.seconds;
-      const downPitch = hold(sp, 0, peak * 0.75, 0.58, 1.0);
-      const drive = hold(sp, peak * 0.2, peak, 0.52, 0.92);
-      const angle = 0.5 * downPitch;
-      a.gunR.x -= angle;
-      // 20 cm driven along the pitched -Z axis: dz = -0.20 * cos(0.5), dy = -0.20 * sin(0.5).
-      a.gunP.z -= drive * 0.20 * Math.cos(0.5);
-      a.gunP.y -= drive * 0.20 * Math.sin(0.5);
-    }
-  }
 }
 
 export function furrowDef(kit: Kit): ViewDef {
@@ -1440,8 +1381,8 @@ export function furrowDef(kit: Kit): ViewDef {
     id: 'furrow',
     model,
     mods,
-    pos: [0.145, -0.125, -0.41],
-    rot: [0.02, 0.075, 0],
+    pos: [...FURROW_HIP],
+    rot: [...FURROW_ROT],
     // Iron sights: the compact hooded post's tip seen in the folded tangent leaf's notch, the eye EYE_Z behind the wrist.
     sight: [0, BORE + POST_H, FRONT_SIGHT_Z],
     rear: [0, BORE + SIGHT_H, REAR_SIGHT_Z],
@@ -1451,6 +1392,7 @@ export function furrowDef(kit: Kit): ViewDef {
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.04,
+    drag: { flesh: [0.38, 32], kill: [0.3, 48], hard: [0.2, 55] },
     animate: clip,
     dress(root) {
       // The rig dresses the live model every frame after the clip, which shows these parts while it loads: leave it alone.

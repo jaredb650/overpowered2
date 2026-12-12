@@ -107,7 +107,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   furrow: {
     name: 'Furrow', key: '4',
     role: `Bolt-action service rifle. ${def.furrow.damage} damage, ${def.furrow.magSize} rounds, a body shot kills`,
-    note: 'Key 4 after the Awl. Right click aims over the iron sights. Every shot needs the bolt worked. Shot dry, five go in from a strip; otherwise one round at a time. Bayonet, trench scope, cut-down, long barrel and AP/HP/+P in Procurement.',
+    note: 'Key 4 after the Awl. Right click aims over the iron sights. Every shot needs the bolt worked. Shot dry, five go in from a strip; otherwise one round at a time. With the bayonet fitted, hold R to switch stances. Tap fire for jab, sweep and drive. Hold and release to charge. Right-click to parry, then tap fire to countercharge. F still kicks.',
   },
   auger: {
     name: 'Auger', key: '4',

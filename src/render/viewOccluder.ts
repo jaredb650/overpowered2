@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
-/** Use the world's on-screen silhouette and the viewmodel's depth encoding at the same eye-space Z. */
-export function stabProjection(out: THREE.Matrix4, world: THREE.Matrix4, view: THREE.Matrix4): void {
+/** Preserve the exact world silhouette. In perspective, only the 1/Z term needs
+ * adjusting to bring a contact beyond the visible tip into the viewmodel's reach. */
+export function stabProjection(out: THREE.Matrix4, world: THREE.Matrix4, view: THREE.Matrix4, depthScale = 1): void {
   out.copy(world);
   out.elements[10] = view.elements[10];
-  out.elements[14] = view.elements[14];
+  out.elements[14] = view.elements[14] / depthScale;
 }
 
 /**

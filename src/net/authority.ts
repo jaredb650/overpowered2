@@ -145,28 +145,21 @@ export function limitsOf(weapon: string): GunLimits | null {
 // The Furrow's bayonet: a blade on a gun, checked as a blade
 // ---------------------------------------------------------------------------------------------
 
-/** What a bayonet blow is (weapons/bayonet.ts): the tap's stab, the charge's lunge, the downward stab into a man on the floor. */
-export type BladeKind = 'stab' | 'lunge' | 'floor';
+export type BladeKind = 'stab' | 'hook' | 'drive' | 'lunge' | 'floor';
 
-/**
- * A claim that is the bayonet's (source `furrow`, type `slash`; the rifle's rounds are never a slash), and which blow it is, by
- * what that blow alone sends: the downward stab is the only one into the head, the lunge the only one that goes through
- * plates. A claim that lies about its kind gains nothing: its damage and its pierce are then that kind's, at that kind's rate.
- */
-export function bladeKind(damage: { source: string; type: string; region?: string; pierces?: boolean; armorPiercing?: boolean }): BladeKind | null {
+/** The two chain follow-ups carry their move tag on the wire. */
+export function bladeKind(damage: { source: string; type: string; trick?: string; region?: string; pierces?: boolean; armorPiercing?: boolean }): BladeKind | null {
   if (damage.source !== 'furrow' || damage.type !== 'slash') return null;
+  if (damage.trick === 'bayonetHook') return 'hook';
+  if (damage.trick === 'bayonetDrive') return 'drive';
   if (damage.region === 'head') return 'floor';
   return damage.pierces === true || damage.armorPiercing === true ? 'lunge' : 'stab';
 }
 
-/**
- * Each blow's reach (metres from the eye to his surface, the long barrel's extra included), its damage before perks, whether it
- * goes through a plate, and the least time one can follow another (the stab: its move and cooldown; the lunge: the wind-up,
- * the lunge and the lockout after a hit; the downward stab: the stomp's). The floor stab's reach is the stomp's impact reach,
- * which is measured flat from the feet: the eye stands over it, so it is larger still from the eye, and the slack covers that.
- */
 export const BLADE: Readonly<Record<BladeKind, { reach: number; damage: number; pierces: boolean; every: number }>> = {
-  stab: { reach: BAYONET.stab.reach + BAYONET.longReach, damage: BAYONET.stab.damage, pierces: false, every: BAYONET.stab.seconds + BAYONET.stab.cooldown },
+  stab: { reach: BAYONET.stab.reach + BAYONET.longReach, damage: BAYONET.stab.damage, pierces: false, every: BAYONET.stab.seconds },
+  hook: { reach: BAYONET.hook.reach + BAYONET.longReach, damage: BAYONET.hook.damage, pierces: false, every: BAYONET.hook.seconds },
+  drive: { reach: BAYONET.drive.reach + BAYONET.longReach, damage: BAYONET.drive.damage, pierces: true, every: BAYONET.drive.seconds },
   lunge: { reach: BAYONET.lunge.reach + BAYONET.longReach, damage: BAYONET.lunge.damage, pierces: true, every: BAYONET.armAt + BAYONET.lunge.seconds + BAYONET.lunge.hitRecover },
   floor: { reach: STOMP.impactReach, damage: BAYONET.floor.damage, pierces: true, every: BAYONET.floor.seconds + STOMP.cooldown },
 };
@@ -416,7 +409,7 @@ export class ClaimValidator {
 
   /**
    * A bayonet blow (`bladeKind`), checked as a blade and not as the rifle's round: the man is within that blow's reach of the
-   * eye the claim names (with `BLADE_SLACK` and his own movement over the link), the point is on him, one man a swing (a swing
+   * eye the claim names (with `BLADE_SLACK` and his own movement over the link), the point is on him, one target per thrust or three distinct targets per hook (a swing
    * is one shot id: one `weapon:fired`), no more blows of the kind than it can be made, and its damage and pierce are the kind's
    * (the claim's amount is kept up to the kind's damage with every perk at once, `IMPLANT_CAPS.damage`; its pierce flags are
    * set from the kind, whatever the claim said).
@@ -432,12 +425,21 @@ export class ClaimValidator {
     if (distance(claim.origin, scene.target) - body > b.reach + slack) return this.no('range');
     if (distance(damage.point, scene.target) > body + slack) return this.no('point');
     const key = `blade#${claim.shot}`;
-    if (peer.shots.has(key)) return this.no('hits');
-    const at = this.clock(peer, claim.at, now);
-    if (!take(this.bucket(peer, `blade:${kind}`, BLADE_BURST), at, BLADE_PACE / b.every, BLADE_BURST)) return this.no('rate');
-    peer.shots.set(key, 1);
-    peer.order.push(key);
-    if (peer.order.length > SHOTS_KEPT) peer.shots.delete(peer.order.shift()!);
+    // A hook spends one rate token for the whole arc. Remember its distinct targets in
+    // the same bounded history, and keep the shot unavailable to any other kind of blow.
+    const count = peer.shots.get(key) ?? 0;
+    const target = `${key}:${claim.target}`;
+    if (count === 0) {
+      const at = this.clock(peer, claim.at, now);
+      if (!take(this.bucket(peer, `blade:${kind}`, BLADE_BURST), at, BLADE_PACE / b.every, BLADE_BURST)) return this.no('rate');
+      peer.order.push(key);
+    } else if (kind !== 'hook' || count >= BAYONET.hook.targets || peer.shots.has(target)) return this.no('hits');
+    if (kind === 'hook') {
+      peer.shots.set(target, 1);
+      peer.order.push(target);
+    }
+    peer.shots.set(key, kind === 'hook' ? count + 1 : BAYONET.hook.targets);
+    while (peer.order.length > SHOTS_KEPT) peer.shots.delete(peer.order.shift()!);
     const cap = b.damage * IMPLANT_CAPS.damage;
     if (damage.amount > cap) {
       damage.amount = cap;

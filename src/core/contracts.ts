@@ -50,6 +50,8 @@ export interface SurfaceImpact {
 
 /** A single application of damage to an enemy. */
 export interface DamageInfo {
+  /** How this hit was made when the weapon name alone cannot say. */
+  trick?: 'bayonetHook' | 'bayonetDrive' | 'bayonetCharge';
   amount: number;
   type: DamageType;
   /** World-space hit position. */
@@ -372,8 +374,8 @@ export interface RenderSystem extends GameSystem {
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
-  /** Depth-test the first-person blade against this character at its world position. */
-  setStabOccluder?(root: THREE.Object3D | null): void;
+  /** Depth-test the blade against the character. Only the depth pass scales for extended melee reach. */
+  setStabOccluder?(root: THREE.Object3D | null, depthScale?: number): void;
   /** Execution victims take priority over ordinary stab contacts. */
   setViewOccluder?(root: THREE.Object3D | null): void;
   /**

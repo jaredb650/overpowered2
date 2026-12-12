@@ -251,6 +251,21 @@ describe('ViewOccluderBatch', () => {
   });
 });
 
+it('brings a distant contact inside blade reach without moving its silhouette or hiding the hands', () => {
+  const world = new THREE.PerspectiveCamera(88, 1.6, 0.08, 500);
+  const view = new THREE.PerspectiveCamera(58, 1.6, 0.01, 12);
+  const projection = new THREE.Matrix4();
+  stabProjection(projection, world.projectionMatrix, view.projectionMatrix, 0.5);
+  const point = new THREE.Vector3(0.32, -0.26, -2.8);
+  const screen = point.clone().project(world);
+  const mask = point.applyMatrix4(projection);
+  expect(mask.x).toBeCloseTo(screen.x, 8);
+  expect(mask.y).toBeCloseTo(screen.y, 8);
+  expect(mask.z).toBeCloseTo(new THREE.Vector3(0, 0, -1.4).project(view).z, 8);
+  expect(new THREE.Vector3(0, 0, -1.65).project(view).z).toBeGreaterThan(mask.z);
+  expect(new THREE.Vector3(0, 0, -1.05).project(view).z).toBeLessThan(mask.z);
+});
+
 it('preserves the world silhouette at a different FOV without moving the target along the depth axis', () => {
   const world = new THREE.PerspectiveCamera(88, 1.6, 0.08, 500);
   const view = new THREE.PerspectiveCamera(58, 1.6, 0.01, 12);

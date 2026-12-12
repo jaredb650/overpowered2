@@ -406,6 +406,10 @@ export interface WeaponSystem extends GameSystem {
   readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
+  /** Furrow in its melee stance. The underlying rifle retains its ammunition. */
+  readonly bayonetUp?: boolean;
+  /** Timed melee interception for an attack arriving from a world position. */
+  parryMelee?(from: THREE.Vector3): boolean;
   /**
    * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
    * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
@@ -600,7 +604,7 @@ export interface ViewmodelRig extends GameSystem {
   /** Authored penetration used for the hand animation and floor clips. */
   setSink?(metres: number): void;
   /** Keep the character in the depth pass through the whole thrust, including withdrawal. */
-  setStabBody?(body: THREE.Object3D | null): void;
+  setStabBody?(body: THREE.Object3D | null, depthScale?: number): void;
   /**
    * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
    * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.

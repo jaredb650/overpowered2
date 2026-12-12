@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BLADE, ClaimValidator, DAMAGE_ROOM, INSTAKILL, NUKE, bladeKind, claimClass, claimKind, limitsOf, selectTarget, type ClaimScene } from './authority';
 import { BLEED_MS, TeamLife, cleanCard, wiped } from './team';
+import { claimedDamage } from './world/claims';
 import type { HitClaim, Vec } from './worldProtocol';
 import { WEAPONS } from '../weapons/data';
 import { KATA } from '../weapons/kata';
@@ -463,6 +464,26 @@ describe('the Furrow\'s bayonet: a blade on a gun, checked as a blade', () => {
     expect(bladeKind({ source: 'furrow', type: 'slash', region: 'head', pierces: true })).toBe('floor');
     expect(bladeKind({ source: 'furrow', type: 'bullet', region: 'chest' })).toBeNull();
     expect(bladeKind({ source: 'sword', type: 'slash', region: 'chest' })).toBeNull();
+  });
+
+  it('accepts three distinct hook targets, then a separate piercing drive', () => {
+    const v = new ClaimValidator();
+    const hook = blow(1, 'stab');
+    hook.damage.trick = 'bayonetHook';
+    hook.damage.amount = 130;
+    expect(claimedDamage(hook.damage)?.trick).toBe('bayonetHook');
+    for (const target of [42, 43, 44]) {
+      expect(v.check('guest', { ...hook, target }, 1000, here()).ok).toBe(true);
+      expect(v.check('guest', { ...hook, target }, 1000, here())).toEqual({ ok: false, why: 'hits' });
+    }
+    expect(v.check('guest', { ...hook, target: 45 }, 1000, here())).toEqual({ ok: false, why: 'hits' });
+    const drive = blow(2, 'lunge', near, 340);
+    drive.damage.trick = 'bayonetDrive';
+    expect(claimedDamage(drive.damage)?.trick).toBe('bayonetDrive');
+    expect(bladeKind(drive.damage)).toBe('drive');
+    expect(v.check('guest', drive, 1300, here()).ok).toBe(true);
+    expect(drive.damage.pierces).toBe(true);
+    expect(v.check('guest', { ...hook, shot: 2, target: 46 }, 1300, here()).ok).toBe(false);
   });
 
   it('lets an honest stab, lunge and downward stab through as blows', () => {

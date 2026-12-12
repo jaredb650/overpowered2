@@ -1425,16 +1425,16 @@ begun 350 ms in), which is what lag does; those checks now allow for it, but tha
 the one miss a fixed spark count that a 2 fps page could not reach (now relative to the shooter's). Not run: four players,
 real WebRTC (`COOP_NET=rtc`), and any mode but the Crucible.
 
-**The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Nothing new on the wire. Each stab and each charge is a
-`weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` `katana_stab`,
-`heavy` for the charge and the downward stab): the watcher plays the swing on the friend's body and its sound from them. The
+**The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Each offensive swing is a
+`weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` from the swing,
+`heavy` for the drive, charge and downward stab): the watcher plays the swing on the friend's body and its sound from them. The
 charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is a hit
 claim, source `furrow`, type `slash`, and **the host checks it as a blade, not as the rifle's round** (`net/authority.ts`
-`bladeKind`, `BLADE`): the blow's kind is read from what only it sends (a head is the downward stab, a pierce the lunge, else
-the stab); the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
+`bladeKind`, `BLADE`): the hook and drive carry the `bayonetHook` and `bayonetDrive` move tags. For other
+blows a head is the downward stab, a pierce the lunge, else the jab; the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
 the downward stab the stomp's 4.2 m) plus half his height, `BLADE_SLACK` 1 m (a snapshot's lag, a lunge frame of eye travel)
 and his own speed over the round trip, measured to the host's body only (a man who is down gets 2.5 m more for his ragdoll,
-which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one man a swing (one shot id); each kind no faster than it can be made (1.5 times its
+which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one target per shot id except the hook, which takes up to three distinct targets; each kind no faster than it can be made (1.5 times its
 pace, three at once); and its damage (capped at the kind's damage times the perks' cap, 6) and pierce (set, or taken off) are
 the kind's, whatever the claim said; no head multiplier rides on it (`headshotMult` 1: a head is a body to the blade). So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
 Carrying and pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); others see the body thrown

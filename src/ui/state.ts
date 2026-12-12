@@ -176,7 +176,8 @@ export class HudState {
     this.weapon = str(w.current, 'smg');
     const ammo = typeof w.ammo === 'function' ? ctx.weapons.ammo() : undefined;
     this.mag = num(ammo?.mag, 0);
-    this.magSize = num(ammo?.magSize, 0);
+    // Shield the melee HUD from the rifle's empty-mag warnings without touching the real ammo.
+    this.magSize = w.bayonetUp ? 0 : num(ammo?.magSize, 0);
     this.reserve = num(ammo?.reserve, 0);
     this.maxReserve = num(ammo?.maxReserve, 0);
     // A gun with no magazine to count (the satchel pack) reads as the perk does: no count, no reload, never dry.

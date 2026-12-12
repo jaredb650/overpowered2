@@ -170,6 +170,7 @@ export class Renderer implements RenderSystem {
   /** Execution-only victim subtree whose opaque meshes hide viewmodel pixels behind them. */
   private viewOccluderRoot: THREE.Object3D | null = null;
   private stabRoot: THREE.Object3D | null = null;
+  private stabDepthScale = 1;
   private occWorldDepth: THREE.WebGLRenderTarget | null = null;
   private occPreDepth: THREE.WebGLRenderTarget | null = null;
   private viewOccDepthFix: FullscreenPass | null = null;
@@ -303,8 +304,9 @@ export class Renderer implements RenderSystem {
     this.viewOccluderRoot = root;
   }
 
-  setStabOccluder(root: THREE.Object3D | null): void {
+  setStabOccluder(root: THREE.Object3D | null, depthScale = 1): void {
     this.stabRoot = root;
+    this.stabDepthScale = depthScale;
   }
 
   private readonly warmedOccluders = new WeakSet<THREE.Object3D>();
@@ -1014,7 +1016,7 @@ export class Renderer implements RenderSystem {
       cam.projectionMatrix.copy(viewCamera.projectionMatrix);
       cam.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
     } else {
-      stabProjection(cam.projectionMatrix, camera.projectionMatrix, viewCamera.projectionMatrix);
+      stabProjection(cam.projectionMatrix, camera.projectionMatrix, viewCamera.projectionMatrix, this.stabDepthScale);
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     }
     cam.layers.set(OCCLUDER_LAYER);

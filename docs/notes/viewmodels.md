@@ -873,11 +873,16 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   0.79, the empty strip knocked up and right and hidden by 0.90. Both reloads carry the rifle 10 cm toward the middle, 4.5 cm
   down, 5 cm nearer and 0.22 rad muzzle-down (`LOAD_*`), so the eye looks down into the open action. Single rounds read
   `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in the fingers and is carried nose-up so its
-  length shows. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab peaking at `BAYONET.stab`'s 0.06 s and
-  lunge in 0.08 s, held, wrenched back (never behind rest) and home. The plan's 22 and 30 cm of travel brought the stock's end
-  into the middle of the view, so the travel is `STAB_REACH` 12 cm and `LUNGE_REACH` 16 cm (wrench 7) and the rest is
-  `THRUST_LIFT` 0.14 rad of muzzle lift on a line 3.5–4 cm right and 2–2.5 cm lower: the blade stands up into the view and the
-  stock stays at the lower right. Downward stab pitched 0.5 rad and driven 20 cm.
+  length shows.
+- **Bayonet.** `models/furrowBlade.ts` uses the forward-facing silhouettes in the owner's December 12 references.
+  The rig blends `Anim.bayonet` from `Weapons.bayonetUp` over 0.22 s in either direction. The left glove changes between
+  `gripL` and `gripLBlade` while the right stays on `gripR`. The sleeve stays anchored through the high parry.
+  Guard, parry and thrusts add no yaw or roll. The hook and floor chop use `swordCut.ts` to keep the edge leading
+  through contact and follow-through. The fore-end turns in the support palm during the hook. The blade rests
+  above and right of the reticle and crosses it on live frames. On a body hit, the victim's depth pass preserves
+  its screen silhouette while bringing distant contacts into blade reach. The mask returns to true depth as the
+  hands pull away. Review all moves with `FS_DO=blade` and `--frames 88 --every 48`
+  using the motion-sheet script below. Add `FS_MODS=furrowScope,furrowLong` to check the longer silhouette.
 - **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
   hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
   copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.

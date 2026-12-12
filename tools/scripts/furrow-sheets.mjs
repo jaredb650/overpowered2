@@ -1,5 +1,6 @@
 // Triggers for tools/sheet.mjs motion sheets and videos M1–M6 of The Furrow (docs/proposals/furrow-rifle.md section 9).
-// Selected by FS_DO: m1 | m2 | m3 | m4 | m5 | m6 (optional FS_MODS="furrowScope" adds mods for scope-clearance runs).
+// Selected by FS_DO: m1 | m2 | m3 | m4 | m5 | m6 | blade. Use blade for a full stance review (--frames 88 --every 48).
+// FS_MODS="furrowLong,furrowScope" adds mods for scope-clearance runs.
 //   FS_DO=m1 node tools/sheet.mjs --port 5291 --dpr 2 --w 1440 --h 900 \
 //     --url "/?sandbox=viewmodels&engine=1&weapon=furrow" --until "!!window.__vm" \
 //     --script tools/scripts/furrow-sheets.mjs --frames 70 --every 16 --pick 12 \
@@ -10,12 +11,13 @@ const EXTRA_MODS = (process.env.FS_MODS ?? '').split(',').filter(Boolean);
 export default async function furrowSheets(page, helpers) {
   await page.waitForFunction(() => !!window.__vm, { timeout: 60000 });
   const mods = [...EXTRA_MODS];
-  if ((DO === 'm4' || DO === 'm5') && !mods.includes('furrowBayonet')) mods.push('furrowBayonet');
+  if (['m4', 'm5', 'blade'].includes(DO) && !mods.includes('furrowBayonet')) mods.push('furrowBayonet');
 
   await page.evaluate(([mode, fitted]) => {
     const v = window.__vm;
     v.ctx.render.renderer.setPixelRatio(2);
     v.fakeWeapons.fitted = new Set(fitted);
+    v.fakeWeapons.bayonetUp = mode === 'm4' || mode === 'm5';
     v.fakeWeapons.fittedVersion = (v.fakeWeapons.fittedVersion ?? 0) + 1;
     v.ammo.magSize = 5;
     v.ammo.mag = mode === 'm2' ? 0 : mode === 'm3' ? 2 : 5;
@@ -50,13 +52,11 @@ export default async function furrowSheets(page, helpers) {
       v.rig.update = (...args) => {
         const dt = v.ctx.time.elapsed - t0;
         if (dt < 0.10) {
-          v.rig.setCharge(Math.min(1, Math.max(0, dt / 0.10)));
+          v.rig.setCharge(Math.max(0, dt / 0.35));
         } else if (!swung) {
           swung = true;
-          v.rig.setCharge(1);
-          v.rig.swing('stab', 0.34);
-        } else if (dt > 0.16) {
           v.rig.setCharge(0);
+          v.rig.swing('stab', 0.34, 0.06 / 0.34, 0.10 / 0.35);
         }
         return origUpdate(...args);
       };
@@ -72,12 +72,30 @@ export default async function furrowSheets(page, helpers) {
           v.rig.setCharge(1);
         } else if (!swung) {
           swung = true;
-          v.rig.setCharge(1);
-          v.rig.swing('heavy', 0.42);
-        } else if (dt > 0.54) {
           v.rig.setCharge(0);
+          v.rig.swing('heavy', 0.42, 0, 1);
         }
         return origUpdate(...args);
+      };
+    } else if (mode === 'blade') {
+      const update = v.rig.update.bind(v.rig);
+      const cues = [
+        [0.40, 'stab', 0.34, 0.06, 0.06 / 0.35],
+        [0.76, 'light2', 0.38, 0.12, 0],
+        [1.16, 'heavyThrust', 0.48, 0.15, 0],
+        [1.76, 'parryWhiff', 0.36, 0, 0],
+        [2.60, 'heavy', 0.42, 0, 1],
+        [3.14, 'cleave', 0.42, 0.14, 0],
+      ];
+      v.rig.update = (...args) => {
+        const t = v.ctx.time.elapsed - t0;
+        v.fakeWeapons.bayonetUp = t < 3.76;
+        v.rig.setCharge(t >= 2.20 && t < 2.60 ? Math.min(1, (t - 2.20) / 0.35) : 0);
+        if (cues.length && t >= cues[0][0]) {
+          const [, move, seconds, impact, charge] = cues.shift();
+          v.rig.swing(move, seconds, impact / seconds, charge);
+        }
+        return update(...args);
       };
     } else if (mode === 'm6') {
       // Off another gun so the rig runs the full bring-up. Film it with a short window (--frames 40): it is 0.30 s.

@@ -230,6 +230,8 @@ export class Anim {
   /** Seconds since the draw finished. */
   sinceDraw = 99;
   charge = 0;
+  /** Linear progress into the Furrow melee stance. */
+  bayonet = 0;
   /** Accumulated spin angle, radians. */
   spin = 0;
   /** Current spin rate, radians per second. */

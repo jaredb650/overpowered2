@@ -3695,6 +3695,7 @@ export class Player implements PlayerSystem {
     if (!this.alive || this.modifiers.invulnerable || (this.parked && !this.exposed) || this.parkGrace > 0) return;
     if (this.interceptor?.(damage)) return;
     if (this.shotBlocker?.(damage)) return;
+    if (damage.type === 'melee' && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
     const amount = damage.amount * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;

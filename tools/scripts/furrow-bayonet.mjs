@@ -1,7 +1,7 @@
 // The Furrow's bayonet on the Test Range (docs/proposals/furrow-rifle.md, views M7 to M10 and finish line "Piece 3"): the real
 // stab and the real charge on a real Trooper, with the game's own player, physics and gore. One script, two uses:
 //
-// - **A sheet's trigger.** It sets the scene, winds up, and lets go of F as it returns, so the sheet's frames are the blow:
+// - **A sheet's trigger.** It selects the stance, winds up, and releases fire as it returns, so the sheet's frames are the blow:
 //     node tools/sheet.mjs --port <yours> --url "/?map=range" --script tools/scripts/furrow-bayonet.mjs --frames 150 \
 //       --every 16 --pick 12 --dpr 2 --w 1440 --h 900 --video tools/out/furrow/bayonet/m8-charge.mp4 \
 //       --out tools/out/furrow/bayonet/m8-charge.png          (FB_DO=charge)
@@ -35,13 +35,13 @@ const SCENES = {
   brute: { at: [0, 0, 18], man: 12.4, id: 'brute' },
 };
 
-export async function setup(page, h) {
+export async function setup(page, h, kind = DO) {
   for (let i = 0; i < 400; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing').catch(() => false)) break;
     await h.sleep(250);
   }
-  const scene = SCENES[DO];
-  if (!scene) throw new Error(`FB_DO=${DO}: not one of ${Object.keys(SCENES).join(', ')}`);
+  const scene = SCENES[kind];
+  if (!scene) throw new Error(`FB_DO=${kind}: not one of ${Object.keys(SCENES).join(', ')}`);
   return page.evaluate(({ scene, kind, long }) => {
     const { ctx } = window.__op2;
     const lab = window.__lab;
@@ -173,30 +173,40 @@ export async function setup(page, h) {
       };
     }
     return { manAt, wallZ, radius: window.__fb.radius, health: window.__fb.health, id: man?.id ?? null };
-  }, { scene, kind: DO, long: LONG });
+  }, { scene, kind, long: LONG });
 }
 
 const sim = (page, action, down) => page.evaluate(([a, d]) => window.__op2.ctx.input.simulate(a, d), [action, down]);
+
+async function selectBlade(page, sleep) {
+  if (await page.evaluate(() => window.__op2.ctx.weapons.bayonetUp)) return;
+  await sim(page, 'reload', true);
+  await sleep(500);
+  await sim(page, 'reload', false);
+  await sleep(250);
+  if (!await page.evaluate(() => window.__op2.ctx.weapons.bayonetUp)) throw new Error('Bayonet stance did not engage');
+}
 
 export default async function furrowBayonet(page, h) {
   if (DO === 'guest') return guestCharge(page, h);
   const placed = await setup(page, h);
   await h.sleep(900);
+  await selectBlade(page, h.sleep);
   await page.evaluate(([t, t2]) => { window.__fb.recording = true; window.__fbTrace = t; window.__fbTrace2 = t2; }, [process.env.FB_TRACE === '1', process.env.FB_TRACE2 === '1']);
   if (DO === 'stab') {
-    await sim(page, 'melee', true);
+    await sim(page, 'fire', true);
     await h.sleep(60);
-    await sim(page, 'melee', false);
+    await sim(page, 'fire', false);
   } else if (DO === 'miss') {
-    // Running, as the charge is meant: F held a run-up's worth, let go into open ground.
+    // Running, as the charge is meant: Fire held a run-up's worth, let go into open ground.
     await sim(page, 'forward', true);
-    await sim(page, 'melee', true);
+    await sim(page, 'fire', true);
     await h.sleep(600);
-    await sim(page, 'melee', false);
+    await sim(page, 'fire', false);
   } else {
-    // The run-up: F held while running at him, let go when he is 6 m off (eye to his middle, flat).
+    // The run-up: Fire held while running at him, let go when he is 6 m off (eye to his middle, flat).
     await sim(page, 'forward', true);
-    await sim(page, 'melee', true);
+    await sim(page, 'fire', true);
     for (let i = 0; i < 200; i++) {
       const d = await page.evaluate(() => {
         const { ctx } = window.__op2;
@@ -207,7 +217,7 @@ export default async function furrowBayonet(page, h) {
       if (d <= 6 + (placed.radius ?? 0.4)) break;
       await h.sleep(16);
     }
-    await sim(page, 'melee', false);
+    await sim(page, 'fire', false);
   }
   if (!PROBE) return { do: DO, placed };
   await h.sleep(2600);
@@ -367,11 +377,12 @@ const faceFrom = (page, uid, metres) => page.evaluate(([uid, metres]) => {
   return true;
 }, [uid, metres]);
 
-/** A charge on a page: F held 0.55 s and let go. */
+/** A charge on a page: Fire held 0.55 s and let go. */
 async function charge(page, sleep) {
-  await page.evaluate(() => window.__op2.ctx.input.simulate('melee', true));
+  await selectBlade(page, sleep);
+  await page.evaluate(() => window.__op2.ctx.input.simulate('fire', true));
   await sleep(550);
-  await page.evaluate(() => window.__op2.ctx.input.simulate('melee', false));
+  await page.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
   await sleep(1300);
 }
 

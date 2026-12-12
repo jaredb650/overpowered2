@@ -270,7 +270,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
       ...(d.load === 'ap' ? { armorPiercing: true } : {}),
     }),
   },
-  // The Furrow's (FURROW_* above). The bayonet changes nothing in the row: it gives the melee key to the blade
+  // The Furrow's (FURROW_* above). The bayonet changes nothing in the row: hold R switches the rifle to melee
   // (weapons/bayonetData.ts). The cut-down has no lug, so it shuts the muzzle slot and the bayonet with it.
   furrowBayonet: { id: 'furrowBayonet', weapon: 'furrow', name: 'Bayonet', slot: 'muzzle', patch: {} },
   furrowScope: { id: 'furrowScope', weapon: 'furrow', name: 'Trench scope', slot: 'sight', patch: { ads: FURROW_SCOPE } },

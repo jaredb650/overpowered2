@@ -106,6 +106,8 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
   if (within(w.headshotMult, 0, 1000)) d.headshotMult = w.headshotMult;
   if (within(w.reach, 0, 1000)) d.reach = w.reach;
   if (typeof w.blastKind === 'string' && Object.hasOwn(EXPLOSIONS, w.blastKind)) d.blastKind = w.blastKind as ExplosionKind;
+  if (d.source === 'furrow' && d.type === 'slash' &&
+      (w.trick === 'bayonetHook' || w.trick === 'bayonetDrive' || w.trick === 'bayonetCharge')) d.trick = w.trick;
   if (LOADS.includes(w.load as NonNullable<DamageInfo['load']>)) d.load = w.load as DamageInfo['load'];
   if (ARMOURS.includes(w.armour as NonNullable<DamageInfo['armour']>)) d.armour = w.armour as DamageInfo['armour'];
   if (typeof w.shieldMode === 'string' && SHIELD_MODES.has(w.shieldMode as ShieldMode)) d.shieldMode = w.shieldMode as ShieldMode;

@@ -5,6 +5,7 @@
  * layers, let the weapon's clip move parts and queue hand targets, then solve both arms against the result.
  */
 import * as THREE from 'three';
+import { BAYONET } from '../bayonetData';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
 import { enqueueIdle } from '../../core/idleBudget';
@@ -540,6 +541,7 @@ export class Rig implements ViewmodelRig {
     this.a.sinceCycle = 99;
     this.a.heat = 0;
     this.a.charge = 0;
+    this.a.bayonet = 0;
     this.a.spinRate = 0;
     this.a.swing = null;
     this.a.load = null;
@@ -610,6 +612,7 @@ export class Rig implements ViewmodelRig {
     }
     def.model.root.visible = true;
     const a = this.a;
+    a.bayonet = 0;
     a.parts = def.model.parts;
     a.model = def.model;
     a.reload = -1;
@@ -793,14 +796,16 @@ export class Rig implements ViewmodelRig {
   }
 
   private stabBody: THREE.Object3D | null = null;
+  private stabDepthScale = 1;
 
-  setStabBody(body: THREE.Object3D | null): void {
+  setStabBody(body: THREE.Object3D | null, depthScale = 1): void {
     const render = this.ctx.render;
-    if (!render.setStabOccluder || body === this.stabBody) return;
-    if (body) render.warmViewOccluder?.(body);
+    if (!render.setStabOccluder || (body === this.stabBody && depthScale === this.stabDepthScale)) return;
+    if (body && body !== this.stabBody) render.warmViewOccluder?.(body);
     this.stabBody = body;
+    this.stabDepthScale = depthScale;
     this.a.stabDepth = body !== null;
-    render.setStabOccluder(body);
+    render.setStabOccluder(body, depthScale);
   }
 
   setSink(metres: number): void {
@@ -1126,6 +1131,13 @@ export class Rig implements ViewmodelRig {
     a.mods = this.ctx.weapons.fitted ?? null;
     this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
+    if (def.id === 'furrow') {
+      const up = this.ctx.weapons.bayonetUp;
+      if (up || a.bayonet > 0) {
+        a.bayonet = clamp(a.bayonet + (up ? dt : -dt) / BAYONET.readyTime);
+        if (!up && a.bayonet === 0) a.swing = null;
+      }
+    }
     a.frenzy = this.ctx.weapons.searLevel ?? 0;
     a.aim = this.aimW;
     this.readSmart(a, dt);
@@ -1766,7 +1778,10 @@ export class Rig implements ViewmodelRig {
       _b.lerp(this.flickLeft, w);
       _qb.slerp(this.flickLeftQ, w);
     }
-    let heldL = this.held;
+    // Both ends of the Furrow's grip change are supports. Keep the elbow smooth
+    // across the switch, then straighten the sleeve as the hand extends.
+    const bladeGrip = def.id === 'furrow' && a.left.base === 'gripLBlade';
+    let heldL = bladeGrip ? 1 - 0.58 * smoothstep(0, 0.16, -a.gunP.z) : this.held;
     let hand = a.left;
     const gw = smoothstep(0.15, 0.6, sw);
     if (gw > 0) {
@@ -1829,7 +1844,7 @@ export class Rig implements ViewmodelRig {
       this.fingers(this.armL, hand, dt);
       this.armL.applyPose();
       const shoulder = bladeShoulder(SHOULDER_L, bladeHeight, armOrigin);
-      this.armL.solve(_b, _qb, shoulder, POLE_L, heldL * (1 - ow) * (1 - mw), null, def.id === 'greatsword');
+      this.armL.solve(_b, _qb, shoulder, POLE_L, heldL * (1 - ow) * (1 - mw), null, def.id === 'greatsword' || bladeGrip);
     }
   }
 

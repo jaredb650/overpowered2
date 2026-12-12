@@ -37,7 +37,8 @@ import { TrommelRounds } from './trommelSound';
 import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
 import { KneeFlurry } from './melee/kneeFlurry';
-import { Bayonet } from './bayonet';
+import { Bayonet, bladeHit } from './bayonet';
+import { BAYONET } from './bayonetData';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
 import { ROCKET_LASER } from './laser';
@@ -118,7 +119,8 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly kicker: Kick;
   /** Single-player katana Knee Flurry follow-up during the flying-knee slow-mo beat (kneeFlurry.ts). */
   readonly kneeFlurry: KneeFlurry;
-  /** The Furrow's bayonet (bayonet.ts): with `furrowBayonet` fitted, F on that gun is its stab and its charge, never the kick. */
+  private bayonetMode = false;
+  get bayonetUp(): boolean { return this.bayonetMode && this.bayonet.fitted; }
   private readonly bayonet: Bayonet;
   /** Slot 7's gun: tap for a plasma ball, hold for a beam. `?lance=old` leaves it idle and `updateCharge` fires instead. */
   readonly lance: Lance;
@@ -421,7 +423,6 @@ export class Weapons implements WeaponSystem, Guard {
     this.bayonet = new Bayonet(ctx, this.combat, this.modifiers, {
       fitted: () => this.current === 'furrow' && this.fitted.has('furrowBayonet'),
       longBarrel: () => this.fitted.has('furrowLong'),
-      clearHands: () => this.clearForBayonet(),
       muzzle: () => this.muzzle(false),
       cooking: () => this.cooking,
     });
@@ -499,7 +500,7 @@ export class Weapons implements WeaponSystem, Guard {
       }
     });
     events.on('enemy:killed', e => {
-      if ((e.damage.source.startsWith('sword') || isMelee(e.damage.source)) && !this.ctx.coop?.world?.notMine(e.enemy)) this.feedGun();
+      if ((e.damage.source.startsWith('sword') || isMelee(e.damage.source) || bladeHit(e.damage.source, e.damage.type)) && !this.ctx.coop?.world?.notMine(e.enemy)) this.feedGun();
     });
     // Outpost Defense sells ammunition, so a wave's end gives none.
     events.on('wave:clear', () => { if (!ACTIVE.def.economy) this.liftReserves(); });
@@ -550,6 +551,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.kicker.reset();
     this.kneeFlurry.reset();
     this.bayonet.reset();
+    this.bayonetMode = false;
     this.lance.reset();
     this.bellows.reset();
     this.harpoon.reset();
@@ -673,6 +675,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   get katanaSlashIndicator(): KatanaSlashIndicator | null {
+    if (this.bayonetUp && !this.kicker.active && !this.holstered && !this.occupied) return this.bayonet.indicator;
     return this.current === 'sword' || this.current === 'greatsword' ? this.sword.slashAim : null;
   }
 
@@ -823,6 +826,7 @@ export class Weapons implements WeaponSystem, Guard {
    * its launcher or its bursts; an ammo mod's is AP or HP; Metal Storm's is its active electronic RPM setting.
    */
   get ammoMode(): string {
+    if (this.bayonetUp) return this.bayonet.counterReady ? 'COUNTER' : 'BAYONET';
     const def = this.slots[this.current].def;
     const alt = def.altAmmo;
     if (this.glUp) {
@@ -924,6 +928,11 @@ export class Weapons implements WeaponSystem, Guard {
     const wasTank = !!this.slots[weapon].def.packFed;
     const nextDef = moddedDef(weapon, this.fitted);
     this.slots[weapon].def = nextDef;
+    if (weapon === 'furrow' && this.current === weapon && !this.bayonet.fitted) {
+      this.bayonet.cancel();
+      this.bayonetMode = false;
+      this.rHeld = -1;
+    }
     if (weapon === 'bodkin') {
       // Keep the 20 mm launcher's TA/FCS ADS magnification synced with the Bodkin's fitted optic (e.g. 4x ACOG).
       this.oicwSlot.def = { ...OICW_LAUNCHER, ads: nextDef.ads ?? OICW_LAUNCHER.ads };
@@ -1106,7 +1115,7 @@ export class Weapons implements WeaponSystem, Guard {
   /** The drop key's part: the gun in hand, unless the hands are busy with it (a reload, a draw, a swing, a grenade, a Gun Kata). */
   dropHeld(): GunKit | null {
     const busy = this.reloading || this.drawLeft > 0 || this.holstered || this.occupied > 0 || this.cooking || this.glUp || this.pendingSwitch !== null
-      || this.sword.committed || this.kicker.active || this.bayonet.busy || this.salvoLeft > 0 || this.kataQueue.length > 0 || this._allowedSlot !== null;
+      || this.sword.committed || this.kicker.active || this.bayonet.ownsHands || this.salvoLeft > 0 || this.kataQueue.length > 0 || this._allowedSlot !== null;
     return busy ? null : this.part(this.current);
   }
 
@@ -1191,7 +1200,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.current === 'mgl') this.detonateStickies('mgl', true);
       if (this.cooking) this.throwGrenade(this.cookLeft, 1);
       this.kicker.abortKneeBeat();
-      this.stopEverything();
+      this.stopEverything(true);
       this.ctx.viewmodel.holster(0.18);
     } else {
       this.beginDraw(this.current);
@@ -1279,7 +1288,7 @@ export class Weapons implements WeaponSystem, Guard {
       return;
     }
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
-    this.stopEverything();
+    this.stopEverything(true);
     this.occupied = seconds;
     if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
   }
@@ -1289,7 +1298,12 @@ export class Weapons implements WeaponSystem, Guard {
     return this.riotShield.getState();
   }
 
+  parryMelee(from: THREE.Vector3): boolean {
+    return this.bayonetUp && this.bayonet.checkMelee(from);
+  }
+
   guard(incoming: THREE.Vector3, damage = 20, opts?: GuardOptions): GuardResult {
+    if (this.bayonetUp && !opts?.explosive && this.bayonet.check(incoming)) return 'block';
     if (this.bladeOut) return this.sword.guard(incoming);
     if (this.riotShield.active) {
       const res = this.riotShield.tryBlock(incoming, this.ctx.player.forward, damage, opts);
@@ -1311,7 +1325,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   /** Stops every continuous thing. Called on death, pause and holster, so nothing keeps roaring in a menu. */
-  private stopEverything(): void {
+  private stopEverything(keepStance = false): void {
     this.flushBoltPending();
     this.aimOn = false;
     this.kataQueue.length = 0;
@@ -1322,6 +1336,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.sword.cancel();
     this.kicker.cancel();
     this.bayonet.cancel();
+    if (!keepStance) this.bayonetMode = false;
     this.meleeHeldT = -1;
     this.cooking = false;
     this.chargeLevel = 0;
@@ -1413,6 +1428,11 @@ export class Weapons implements WeaponSystem, Guard {
     }
     this.kneeFlurry.update(c.time.realDt, id => this.returnFromKneeFlurry(id));
     this.sword.tick(this.kneeFlurry.swordDt() ?? dt);
+    if (this.bayonetMode && (c.player.parked || this._allowedSlot !== null || !this.bayonet.fitted)) {
+      this.bayonet.cancel();
+      this.bayonetMode = false;
+      this.rHeld = -1;
+    }
     this.bayonet.tick(dt);
     const heldDef = this.slots[this.current].def;
     const rumbleSpec = this.searAuto(heldDef) ? heldDef.sear!.rumble : heldDef.rumble;
@@ -1508,28 +1528,19 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
       return;
     }
-    // The bayonet's hold, stab, charge or lockout: the gun fires, aims and reloads nothing meanwhile. A seat ends it.
-    if (this.bayonet.busy) {
-      if (c.player.parked === true) this.bayonet.cancel();
-      else {
-        this.bayonet.update(dt);
-        this.endContinuous();
-        return;
-      }
-    }
 
     if (this.drawLeft > 0) {
       this.drawLeft -= dt;
       if (this.drawLeft > 0) {
         // Let a late tap finish the draw. Charge, stream and melee inputs have their own hold/release rules.
         const mode = this.held.def.mode;
-        if (mode === 'auto' || mode === 'semi') this.bufferPress(dt);
+        if (!this.bayonetUp && (mode === 'auto' || mode === 'semi')) this.bufferPress(dt);
         return;
       }
     }
 
     if (!flurryTriggered && !this.kneeFlurry.active && this._allowedSlot === null && c.input.pressed('melee')
-      && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
+      && this.kicker.canStart && !this.bayonet.committed && !this.sword.committed) {
       this.meleePress();
       return;
     }
@@ -1547,7 +1558,13 @@ export class Weapons implements WeaponSystem, Guard {
       this.updateKata(dt);
       return;
     }
+    const wasBlade = this.bayonetUp;
     this.updateReload(dt);
+    if (this.bayonetUp) {
+      this.bayonet.update(dt);
+      return;
+    }
+    if (wasBlade) return; // No shot on the switch back, even with a held trigger.
     this.updateGun(dt);
     this.applyHandling(dt);
   }
@@ -1588,6 +1605,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.kicker.cancel();
     this.ctx.viewmodel.cancelKick?.();
     this.bayonet.cancel();
+    this.bayonetMode = false;
     this.chargeLevel = 0;
     this.chargeFull = false;
     this.spin = 0;
@@ -1765,6 +1783,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.sword.cancel();
     this.kicker.cancel();
     this.bayonet.cancel();
+    this.bayonetMode = false;
     this.chargeLevel = 0;
     this.chargeFull = false;
     this.spin = 0;
@@ -1838,7 +1857,7 @@ export class Weapons implements WeaponSystem, Guard {
   private startReload(): boolean {
     const s = this.held;
     const a = s.ammo;
-    if (s.def.mode === 'melee' || this.reloading || a.mag >= a.magSize || a.reserve <= 0) return false;
+    if (this.bayonetUp || s.def.mode === 'melee' || this.reloading || a.mag >= a.magSize || a.reserve <= 0) return false;
     if (s.def.cycleTime && s.cooldown > 0) return false;
     if (this.modifiers.bottomlessMag) return false;
     if (s.def.packFed) return false;
@@ -1912,11 +1931,12 @@ export class Weapons implements WeaponSystem, Guard {
     const def = this.slots[this.current].def;
     // A `select`, `smart`, `rateSelect`, held `altAmmo` or Lance gun reads R on its release: held past `hold` it switches
     // (`select`), let go sooner it reloads.
-    const hold = (def.select ?? def.smart ?? def.altAmmo ?? def.rateSelect)?.hold
+    const fitted = this.bayonet.fitted && this.ctx.player.parked !== true && this._allowedSlot === null;
+    const hold = fitted ? BAYONET.switchHold : (def.select ?? def.smart ?? def.altAmmo ?? def.rateSelect)?.hold
       ?? (def.mode === 'charge' && LANCE_ON ? TUNING.lance.modeHold : undefined);
     let tap = false;
     if (hold !== undefined) {
-      if (input.pressed('reload') && !this.reloading) this.rHeld = 0;
+      if (input.pressed('reload') && (!this.reloading || fitted)) this.rHeld = 0;
       // The Auto Sear: a hold the reload caught (begun as the last round left, the auto reload after it) is dropped, so the
       // selector never steps mid-reload. Other guns keep their hold through it.
       if (this.rHeld >= 0 && this.reloading && def.sear) this.rHeld = -1;
@@ -1924,12 +1944,17 @@ export class Weapons implements WeaponSystem, Guard {
         if (!input.isDown('reload')) {
           this.rHeld = -1;
           tap = true;
-        } else if ((this.rHeld += dt) >= hold) {
+        } else if ((this.rHeld += dt) >= (fitted ? hold - 1e-6 : hold)) {
           this.rHeld = -1;
+          if (fitted) {
+            if (!this.cooking) this.toggleBayonet();
+            return;
+          }
           this.select();
         }
       }
     } else tap = input.pressed('reload');
+    if (this.bayonetUp) return;
     if (this.reloading) {
       // A bottomless mag makes the wait pointless. The first game made you sit through it.
       if (this.modifiers.bottomlessMag) {
@@ -1959,7 +1984,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.startReload();
       return;
     }
-    if (this.autoReload >= 0) {
+    if (this.autoReload >= 0 && !(fitted && this.rHeld >= 0)) {
       this.autoReload -= dt;
       if (this.autoReload <= 0) {
         this.autoReload = -1;
@@ -2238,8 +2263,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.drySwap < 0) return;
     this.drySwap -= dt;
     if (this.drySwap > 0) return;
-    // The bayonet has the hands (a hold, a lunge, a body on the blade): the dry gun is swapped once it lets go.
-    if (this.bayonet.ownsHands) {
+    // A dry rifle still has a usable blade. Give the selector time to engage it.
+    if (this.bayonetUp || (this.bayonet.fitted && (this.rHeld >= 0 || this.ctx.input.pressed('reload')))) {
       this.drySwap = 0;
       return;
     }
@@ -4134,7 +4159,7 @@ export class Weapons implements WeaponSystem, Guard {
     // The row as fitted: an optic changes the zoom.
     const def = this.slots[this.current].def;
     const p = c.player;
-    const busy = this.holstered || this.occupied > 0 || p.alive === false || this.inputLocked();
+    const busy = this.holstered || this.occupied > 0 || p.alive === false || this.inputLocked() || this.bayonetUp;
     const moving = p.dashing === true || p.sliding === true;
     // Riot shield (owner Q6): held down at rest, raised while holding right click behind the narrow armoured viewing slit.
     if (def.shield) {
@@ -4299,25 +4324,34 @@ export class Weapons implements WeaponSystem, Guard {
   // Kick / Head stomp
   // -------------------------------------------------------------------------------------------
 
-  /** The ONE place F is decided. Order: executions, bayonet, kick. */
+  /** F keeps the same execution / kick priority in either stance. */
   private meleePress(): void {
-    // 1. An execution target in focus: tapping F immediately starts the finisher (Doom-style).
+    if (this.bayonetUp) this.bayonet.cancel();
+    // An execution target in focus: tapping F immediately starts the finisher (Doom-style).
     if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
       if (this.meleeHold.begin() !== false) return;
     }
-    // 2. The bayonet, when the gun in hand has it fitted.
-    if (this.bayonet.fitted) { this.bayonet.press(); return; }
-    // 3. Everything else: today's kick.
     this.startKick();
   }
 
-  /** What a tap does, for any code that has decided "this was a tap": the stab with the bayonet fitted, else the kick. */
   quickMelee(): void {
-    if (this.bayonet.fitted) this.bayonet.stabNow(); else this.startKick();
+    this.startKick();
   }
 
-  /** What a bayonet press does to the gun, as `startKick` does before a kick: the pending bolt paid for, reload, scope and charge dropped. */
-  private clearForBayonet(): void {
+  private toggleBayonet(): void {
+    this.bayonet.cancel();
+    this.bayonetMode = !this.bayonetMode;
+    this.cycleAt = -1;
+    this.clearForMelee();
+    this.aimOn = false;
+    this.aimHeld = false;
+    this.aimSuppress = this.ctx.input.isDown('aim');
+    this.ctx.audio.play(this.bayonetMode ? 'furrow_bayonet_ready' : 'furrow_draw');
+    this.ctx.hud.callout?.(this.bayonetMode ? 'BAYONET' : 'RIFLE');
+  }
+
+  private clearForMelee(): void {
+    if (this.bayonet.fitted) this.rHeld = -1;
     this.pressBuffer = 0;
     this.flushBoltPending();
     this.kataQueue.length = 0;
@@ -4326,7 +4360,6 @@ export class Weapons implements WeaponSystem, Guard {
     this.cancelReload();
     this.clearScope(false);
     this.sword.cancel();
-    this.aimOn = false;
     if (this.chargeLevel > 0 || this.chargeFull) {
       this.chargeLevel = 0;
       this.chargeFull = false;
@@ -4335,20 +4368,9 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private startKick(): void {
-    this.pressBuffer = 0;
-    this.flushBoltPending();
-    this.kataQueue.length = 0;
-    this.stopPaint();
-    this.endContinuous();
-    this.cancelReload();
-    this.clearScope(false);
-    this.sword.cancel();
+    if (this.bayonet.busy) this.bayonet.cancel();
+    this.clearForMelee();
     if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
-    if (this.chargeLevel > 0 || this.chargeFull) {
-      this.chargeLevel = 0;
-      this.chargeFull = false;
-      this.ctx.viewmodel.setCharge(0);
-    }
     this.kicker.start();
   }
 
