@@ -23,6 +23,7 @@ import { floors, newFacts, type HitFacts, type KillFacts } from '../../enemies/d
 import type { Enemy } from '../../enemies/Enemy';
 import type { ReactionLevel } from '../../enemies/reactions';
 import { killSounds } from '../../audio/reactions';
+import { seizureVoice } from '../../enemies/hitVoice';
 import { severSound } from '../../audio/severSound';
 import { COOP_FEEL } from '../feel';
 import type { Claims, NackEvent } from './claims';
@@ -661,7 +662,9 @@ export class Hits implements WorldModule {
         // Somebody else's killing round, where it landed: blood and the thud of it, or for a head its red mist. And what
         // the death sounds like there, which this player's own kills get from their `enemy:killed`.
         if ((told.wound ?? 0) > 0 && !WORLD_SOURCES.includes(damage.source)) ctx.combat.remoteHit?.(enemy, damage, value.head === true ? HEAD_KILL : BODY_KILL);
-        if (enemy.def?.machine !== true && (value.gib === true || value.head === true)) killSounds(ctx.audio, enemy.center, value.gib === true);
+        if (enemy.def?.machine !== true && (value.gib === true || value.head === true)) {
+          killSounds(ctx.audio, enemy.center, value.gib === true, seizureVoice(ctx.gore, enemy));
+        }
       }
     }
   }

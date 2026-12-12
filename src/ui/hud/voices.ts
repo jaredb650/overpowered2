@@ -6,7 +6,7 @@
  *   one voice per man   the line carries his voice for life (chatter/voices.ts); co-op guests get the same index from the host
  *   shouts              from his body: louder close, quieter out to EARSHOT, panned left and right; past EARSHOT, not heard
  *   radio               map-wide, through a band-pass (300 Hz to 3.2 kHz) and a soft clip: one dry take serves both
- *   cut-offs            a man killed or hit mid-word stops at once (`cut`), in a 30 ms fade so it does not click
+ *   cut-offs            damage stops the element immediately, even while loading. Scripted interruptions fade over 30 ms.
  *   warnings            a critical line (frag, flash, rocket, a pulled pin) plays at full level and pushes the rest down while it lasts;
  *                       a full pool gives up its lowest, oldest line for a higher one, and never for a lower one
  *
@@ -18,7 +18,10 @@ import type { EnemyInstance } from '../../core/gameplay';
 import { RULES } from '../../enemies/outpost/chatter/lines';
 import { NAME_LIST } from '../../enemies/outpost/chatter/names';
 import { RANK, airtime } from '../../enemies/outpost/chatter/rules';
-import { BURN_CONCEPTS, burnVoiceGate } from '../../enemies/burnt';
+import { BURN_CONCEPTS, burnMuted, burnVoiceGate } from '../../enemies/burnt';
+import { soldierOf } from '../../enemies/outpost/soldier';
+import { conceptOpen } from '../../enemies/outpost/chatter/condition';
+import { SpeechInterrupts, woundLine } from '../../enemies/outpost/chatter/interrupt';
 import { VOICED, clipFor, relayClip } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import type { Settings } from '../settings';
@@ -74,6 +77,8 @@ interface Slot {
   dry: GainNode | null;
   wet: GainNode | null;
   enemy: EnemyInstance | null;
+  uid: number | undefined;
+  kind: CommsLine['kind'];
   speaker: string | null;
   clip: string | null;
   rank: number;
@@ -104,17 +109,27 @@ export class ChatterVoices {
   private unlockBound = false;
   private clock = 0;
   private activeCount = 0;
+  private readonly interrupts: SpeechInterrupts | null;
 
   constructor(private readonly ctx: Ctx, private readonly settings: Settings, private readonly deps: VoiceDeps = PAGE) {
     for (let i = 0; i < VOICE_POOL; i++) {
       const audio = deps.audio();
       audio.preload = 'auto';
       const slot: Slot = {
-        audio, gain: null, pan: null, dry: null, wet: null, enemy: null, speaker: null, clip: null, rank: 0, radio: false,
+        audio, gain: null, pan: null, dry: null, wet: null, enemy: null, uid: undefined, kind: 'order', speaker: null, clip: null, rank: 0, radio: false,
         bornAt: 0, playing: false, fade: 0, gen: 0, pausedByGame: false, off: null, lastGain: NaN, lastPan: NaN,
       };
       this.pool.push(slot);
     }
+    this.interrupts = ctx.events ? new SpeechInterrupts(ctx.events, () => this.clock, (enemy, hard) => {
+      if (!this.activeCount) return;
+      for (const p of this.pool) {
+        if (!p.playing || p.enemy !== enemy) continue;
+        if (!hard && p.bornAt === this.clock && woundLine(p.kind)) continue;
+        // Also invalidates a pending play() and clears pausedByGame, even if the frame clock is stopped.
+        this.free(p);
+      }
+    }) : null;
     // Fetch the manifest up front when voices are audible so opening lines do not drop while the first request is in flight.
     // When muted (settings.voices === 0), defer populating VOICED.clips so named text lines stay unrestricted.
     if (this.level > 0) void this.load();
@@ -138,9 +153,22 @@ export class ChatterVoices {
     return s.master * s.sfx * s.voices;
   }
 
+  /** Also applies to late network lines and relays which bypass the squad's condition checks. */
+  canSpeak({ enemy, kind }: Pick<CommsLine, 'enemy' | 'kind'>): boolean {
+    if (!enemy || kind === 'burnLast') return true;
+    if (enemy.alive === false || this.interrupts?.allows(enemy, kind) === false) return false;
+    const injuries = soldierOf(enemy)?.injuries;
+    if (injuries?.mute || this.ctx.gore?.seizure?.(enemy.char)?.driving) return false;
+    if (BURN_CONCEPTS.has(kind)) return true;
+    if (burnMuted(enemy)) return false;
+    if (injuries?.condition === 'mortal') return conceptOpen(kind, 'dying');
+    if (injuries?.condition === 'downed') return conceptOpen(kind, 'down');
+    return true;
+  }
+
   /** A line said aloud. Plays his take if there is one and he can be heard. */
   say(line: CommsLine): boolean {
-    if (this.level <= 0) return false;
+    if (this.level <= 0 || !this.canSpeak(line)) return false;
     void this.load();
     const voice = line.voice !== undefined && line.voice >= 0 ? line.voice : 0;
     let radio: boolean;
@@ -197,6 +225,8 @@ export class ChatterVoices {
     const wasPlaying = slot.playing;
     slot.audio.pause();
     slot.enemy = line.enemy ?? null;
+    slot.uid = line.enemy?.uid;
+    slot.kind = line.kind;
     slot.speaker = speakerTag;
     slot.clip = clip;
     slot.rank = rank;
@@ -247,7 +277,7 @@ export class ChatterVoices {
     if (this.activeCount === 0) return;
     for (const p of this.pool) {
       if (!p.playing) continue;
-      if (p.audio.ended === true) {
+      if (p.audio.ended === true || (p.enemy && (p.enemy.uid !== p.uid || !this.canSpeak(p)))) {
         this.free(p);
         continue;
       }
@@ -421,6 +451,7 @@ export class ChatterVoices {
   }
 
   reset(): void {
+    this.interrupts?.reset();
     for (const p of this.pool) if (p.playing) this.free(p);
   }
 }

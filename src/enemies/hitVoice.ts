@@ -1,10 +1,22 @@
 /**
- * Which hits make a man cry out and stop mid-word (squad chatter 2, soldier pain grunts): a round, a blade, a blow or a blast
- * that did him damage and is not a tick of something already on him. The same test is audio's grunt (audio/hitGrunts.ts) and the
- * comms' cut of whatever he was saying (outpost/comms.ts), so a man never grunts without his line stopping, nor the other way.
+ * Voice rules shared by damage, positional reactions and squad chatter.
  */
-import type { DamageInfo } from '../core/contracts';
-import type { DamageResult } from '../core/gameplay';
+import type { DamageInfo, GoreSystem } from '../core/contracts';
+import type { DamageResult, EnemyInstance } from '../core/gameplay';
+import { burnHuman, burnMuted } from './burnt';
+import { isEliteId } from './outpost/elite/plan';
+
+/** Room for the longest pitched groan and its onset before speech or a second stun take can start. */
+export const HEAD_STUN_HOLD = 1.8;
+
+export function hasGroanVoice(e: EnemyInstance): boolean {
+  return !e.machine && !e.isBoss && (burnHuman(e) || isEliteId(e.id)) && !(e.burning > 0) && !burnMuted(e);
+}
+
+/** Only replace the generic death vocal for a body that has a matching seizure voice. */
+export function seizureVoice(gore: GoreSystem, e: EnemyInstance): boolean {
+  return hasGroanVoice(e) && !!gore.seizure?.(e.char);
+}
 
 /** Rounds, blades, blows and blasts. Fire, shock and the rest have voices of their own (burning men scream: audio/burnVoices.ts). */
 const HURTS: ReadonlySet<string> = new Set(['bullet', 'pellet', 'explosive', 'melee', 'slash', 'crush']);

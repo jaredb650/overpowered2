@@ -237,6 +237,7 @@ const VOICE_LINE: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2
 export const PAIN_KINDS = ['grunt', 'oof', 'yelp', 'cut'] as const;
 /** The four ground soldier voices (chatter/voices.ts `VOICES` 0..3, the same order); each has a pack of every kind. */
 export const PAIN_VOICES = ['t2', 't3', 't4', 't5'] as const;
+export const GROAN_VOICES = [...PAIN_VOICES, 'el1', 'el2', 'el3', 'el4'] as const;
 /** Takes in each pack. */
 export const PAIN_TAKES = 5;
 /**
@@ -303,6 +304,13 @@ const woundSamples: SoundDef[] = [
   // Each soldier voice's own pain grunts (audio/hitGrunts.ts), made with Breeze TTS 2 in his chatter voice (docs/notes/voices.md,
   // "Pain grunts"), levelled by the game's meter to the owner's takes. One family with them.
   ...PAIN_KINDS.flatMap(kind => PAIN_VOICES.map(v => painPack(kind, v))),
+  // Longer, quieter than the impact grunts. Only two nearby bodies can hold this layer at once.
+  ...GROAN_VOICES.map((voice): SoundDef => ({
+    ...MIX.voice, id: `agonal_${voice}`, kind: 'sample', loop: false, critical: false,
+    files: [1, 2, 3].map(i => `pain/agonal_${voice}_${i}.mp3`), fallback: 'vox_choke',
+    family: 'agonal', familyMax: 2, maxVoices: 2, perFrame: 1, priority: 5, near: 7, far: 36,
+    pitchJitter: 0.025, volume: 0.21 / 0.3,
+  })),
   takes('limb_rip', 2, 'gore', 0.2, 'limb_sever', { priority: 5, maxVoices: 3 }),
   takes('blood_spray', 2, 'gore', 0.12, 'blood_spurt', { priority: 4, maxVoices: 2, perFrame: 1, near: 4, far: 40 }),
   shot('gib_rain', 'gore2/gib_rain.mp3', 'gore', 0.16, 0.075, { priority: 4, maxVoices: 2, perFrame: 1, near: 8, far: 80, pitchJitter: 0.06 }),

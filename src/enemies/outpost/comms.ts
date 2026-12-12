@@ -24,7 +24,7 @@ import { VOICED, VOICE_COUNT, VOICES, clipFor } from './chatter/voices';
 import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
 import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
-import { painfulHit } from '../hitVoice';
+import { SpeechInterrupts, woundLine } from './chatter/interrupt';
 import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance } from '../../core/gameplay';
 import { pickBurnRow } from './chatter/burnRows';
@@ -249,8 +249,6 @@ const ANSWER_WAIT = 2.5;
  */
 const BUSY_LINES = 30;
 const BUSY_SECONDS = 30;
-/** A hit this big stops a sentence whatever hit it was: a share of his health, or a limb. */
-const BIG_HIT = 0.3;
 /** Metres of height that make "above us" or "under us", and the speeds that make "charging" and "too fast". */
 const CLIMB = 2.5;
 /** Metres above that make it a roof rather than an upper floor ("Where is he?"). */
@@ -376,6 +374,7 @@ export class Comms {
   /** Who is talking for each squad (null for Command), and until when. */
   private readonly talks = new Map<OutpostSquad | null, Talk>();
   private readonly pending: Pending[] = [];
+  private readonly interrupts: SpeechInterrupts;
   private readonly timers: { at: number; run: () => void }[] = [];
   private readonly facts: ChatterFacts = { faction: FACTION, tier: 'high', role: null, flags: {} };
   private readonly slots: Record<string, string> = {};
@@ -423,20 +422,20 @@ export class Comms {
   constructor(private readonly w: AiWorld) {
     this.talk = new Conversations(this, w);
     const events = w.ctx.events;
+    this.interrupts = new SpeechInterrupts(events, () => w.now, (enemy, hard) => {
+      // Do not resume a queued callout after the impact, even if the squad's turn comes much later.
+      for (let i = this.pending.length - 1; i >= 0; i--) {
+        if (this.pending[i]!.s.e === enemy) this.pending.splice(i, 1);
+      }
+      this.silence(enemy, !hard);
+    });
     events.on('enemy:killed', k => {
       // His soldier leaves the roster a frame later: keep what his last words need.
       const s = soldierOf(k.enemy);
       if (s && s.e === k.enemy && burnMuted(k.enemy)) this.lastWords.set(k.enemy.uid, { at: this.w.now, who: burnSpeaker(s) });
-      this.silence(k.enemy);
       this.manAt.delete(k.enemy.uid);
     });
     burnSpeech.say = (concept, e) => this.burnLine(concept, e);
-    // New lines first (stage 6): a row is heard when this screen shows or plays it (ui/Hud.ts, chatter/heard.ts `presented`),
-    // on the host and on a guest alike; what the picker said this run is its own (`memory.said`).
-    events.on('enemy:hit', h => {
-      // Any hit that damages him cuts his line mid-word (and audio's grunt comes as it stops); a lost limb or a very big one always.
-      if (painfulHit(h.damage, h.result) || h.result.dealt >= BIG_HIT * h.enemy.maxHealth || h.result.severed.length > 0) this.silence(h.enemy);
-    });
   }
 
   reset(): void {
@@ -447,6 +446,7 @@ export class Comms {
     this.recentTextAt.clear();
     this.memory.reset();
     this.talks.clear();
+    this.interrupts.reset();
     this.pending.length = 0;
     this.timers.length = 0;
     this.relayVoice = 0;
@@ -484,7 +484,7 @@ export class Comms {
    * (chatter/condition.ts). Conversations ask before casting him; the fixed answers (`CHAIN`) pass over a man who cannot.
    */
   canSay(kind: CommsKind, s: Soldier, quiet = false): boolean {
-    if (!s.e.alive || s.injuries.mute || (s.silent && !quiet)) return false;
+    if (!s.e.alive || s.injuries.mute || (s.silent && !quiet) || !this.interrupts.allows(s.e, kind)) return false;
     const cond = conditionOf(s, this.w.now);
     return cond !== 'burnt' && cond !== 'mute' && conceptOpen(kind, cond);
   }
@@ -526,8 +526,11 @@ export class Comms {
   }
 
   /** Whoever is saying something with this body stops, mid-word. */
-  silence(enemy: unknown): void {
-    for (const [key, talk] of this.talks) if (talk.s?.e === enemy) this.cut(key, talk);
+  silence(enemy: unknown, keepFreshCry = false): void {
+    for (const [key, talk] of this.talks) {
+      if (talk.s?.e !== enemy || (keepFreshCry && talk.from === this.w.now && woundLine(talk.kind))) continue;
+      this.cut(key, talk);
+    }
     const burn = this.burnTalks.get(enemy);
     if (!burn) return;
     this.burnTalks.delete(enemy);
@@ -648,6 +651,7 @@ export class Comms {
     // Physical AI reactions (dodging frags/flashes/backblast, medics responding to downed/scream, squad holding on gunDown)
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
+    if (s && !this.interrupts.allows(s.e, kind)) return this.refuse('condition');
     // An Elite never says a garrison line: his own words for the same moment, or nothing (elite/chatter.ts).
     if (s?.elite) {
       const key = ELITE_FOR[kind];
@@ -854,7 +858,7 @@ export class Comms {
     }
     if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
-    if (!conceptOpen(rule.concept, conditionOf(s, now))) return this.refuse('condition');
+    if (!this.interrupts.allows(s.e, rule.concept) || !conceptOpen(rule.concept, conditionOf(s, now))) return this.refuse('condition');
     const squad = s.squad;
     const talk = this.talks.get(squad);
     let cut = false;
@@ -1125,7 +1129,7 @@ export class Comms {
   relay(text: string, s: Soldier | null, who: string | null, clip: string | null = null, radio = false): void {
     const { w, line } = this;
     const now = w.now;
-    if (this.deaf || s?.injuries.mute || s?.silent || (s && !s.e.alive) || (s && burnMuted(s.e))) return;
+    if (this.deaf || s?.injuries.mute || s?.silent || (s && !this.interrupts.allows(s.e, 'order')) || (s && burnMuted(s.e))) return;
     if (radio && this.textDuplicate(text, SAME_RELAY_TEXT_GAP, now)) return;
     if (s) {
       const prev = this.talks.get(s.squad);

@@ -1736,6 +1736,12 @@ export class Gore implements GoreSystem {
     return true;
   }
 
+  seizure(char: CharacterInstance) {
+    const rag = this.owned.get(char)?.rag;
+    if (!rag?.active) return null;
+    return rag.muscle?.seize ?? rag.muscle?.reflex?.seize ?? null;
+  }
+
   /** Starts a seizure on a dead man's ragdoll on purpose (an execution's man convulsing once he is down on his back). */
   seizeBody(char: CharacterInstance, options: SeizeOptions): boolean {
     if (isMachine(char)) return false;
@@ -6605,6 +6611,15 @@ export class Gore implements GoreSystem {
       }
       const bodyMat = ragdollMaterialOf(b.char.archetype);
       const bodyWet = bodyMat !== 'machine' && !this.sealed.has(b.char) && !this.fire.sooted(b.char);
+      // Head wounds get the groan on the lock itself. A clonic-only fall waits for the floor.
+      const seizure = rag.muscle?.seize ?? rag.muscle?.reflex?.seize;
+      if (seizure && !seizure.voiceCued && seizure.driving && seizure.phase !== 'fade'
+        && seizure.age >= (seizure.kind === 'spine' || seizure.kind === 'shock' ? 0.65 : 0.14)) {
+        seizure.voiceCued = true;
+        if (bodyWet && !this.fire.flaming(b.char) && !this.headGoing(b.char) && !b.char.severed.has('head')) {
+          this.ctx.events.emit('gore:seize', { char: b.char, position: rag.center, state: seizure });
+        }
+      }
       if (rag.muscle?.seize?.foleyPending) {
         rag.muscle.seize.foleyPending = false;
         if (bodyMat !== 'machine' && now >= rag.nextRustleAt) {

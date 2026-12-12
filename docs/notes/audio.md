@@ -1747,13 +1747,14 @@ burn rows.
 
 ## Squad comms voices
 
-The enemy soldiers' spoken lines are not catalogue sounds and have no ids here. They live in `public/audio/chatter/` (one MP3 per row,
-blank values and voice: `<row id>[~<values>].t2.mp3`), listed in its `manifest.json`, and play through `src/ui/hud/voices.ts`: three
-pooled `<audio>` elements, fetched only when a line is said, routed into their own small Web Audio graph (a 300 Hz to 3.2 kHz band and a
-soft clip for radio lines, level and pan by distance for shouts out to 45 m). A cut-off stops a clip in 30 ms; a critical line (frag,
-flash, rocket, a pulled pin) plays over the rest, which drop to 35%. The level is Settings > Audio > Enemy voices, under master and
-effects. Where a line has a take, the synth grunt the comms used to make for it (`vox_scream` or the archetype's attack voice) is not
-played, so a man never has two voices.
+The enemy soldiers' spoken lines live in `public/audio/chatter/`. Its `manifest.json` lists one MP3 per row, blank values and voice
+using the pattern `<row id>[~<values>].t2.mp3`. When that take is available it replaces the fallback scream or attack bark.
+Five pooled `<audio>` elements in `src/ui/hud/voices.ts` fetch each clip on demand. Radio uses a 300 Hz to 3.2 kHz band and a soft
+clip. Shouts pan and fall off with distance out to 65 m. A critical warning lowers other voices to 38%. The level is under
+Settings > Audio > Enemy voices, with master and effects applied.
+
+Damage and death stop the speaker's element immediately, including a pending start or a paused line. Scripted interruptions
+use a 30 ms fade. The same damage events cancel the speaker's queued calls. See “A hit cuts a talking man” in `chatter.md`.
 
 **Four soldier voices (squad chatter 2, 2026-12-02).** A man is dealt one of four voices for life, and each voice is one personality:
 `t2` Veteran, `t3` Stickler, `t4` Rookie, `t5` Wiseguy (`src/enemies/outpost/chatter/personalities.json`: personality, suffix and Breeze
@@ -1767,6 +1768,23 @@ chatter 2". A clip that never passed the take check is not shipped, so that voic
 (488, and 30 of the specialists'), 5.81 MiB, `ch.elite.<key>.<voice>.<n>.<voice>.mp3`, mono 24 kHz 32 kbit/s, -18 LUFS (screams -16), with a helmet filter baked in.
 They play like any chatter row; the adaptation calls and "the Advisors are dead" are radio rows, heard across the map. Made by
 `tools/voice/elite-voice.py` (`docs/notes/voices.md`, "Elite Troops"). No catalogue ids changed, so the audio report is as it was.
+
+## Soldier groans on head stuns and seizures
+
+Each voice has three tight, wordless groans with a clenched onset and quick release. The Veteran, Stickler, Rookie and Wiseguy use `agonal_t2`, `agonal_t3`, `agonal_t4` and
+`agonal_t5`. The Elite Preacher, Assault, Heavy and Advisor use `agonal_el1`, `agonal_el2`, `agonal_el3` and `agonal_el4`.
+The local damage model sends `enemy:deathVoice` before recycling the enemy on each screen. Audio saves his voice against the
+character, so a later convulsion still sounds like him. A living soldier keeps his current voice.
+
+When a head hit stuns a living soldier, `enemy:pained` carries `result.headStun`. A stagger or KO without a seizure plays one
+groan after 60 ms. Another pellet in the same burst cannot add a second groan or a pain grunt. A fatal follow-up stops it.
+
+When a posture takes over, `gore:seize` cues the groan once, 140 ms into a head lock or 650 ms into a spine or shock seizure.
+A fall that skips the initial lock waits for the first convulsion on the ground. A seizing headshot keeps the impact and
+replaces the generic gurgle and choke. Other fatal seizures replace the ordinary dying sample. Living stuns play at 80%.
+The voice follows the body and fades on release. A missing head, a burning body and a plain limp death get no groan.
+Two voices can play at once across all eight packs, at level 0.21 to 7 m and fading to silence at 36 m.
+See `src/audio/seizeVoices.ts` and “Soldier groans” in `voices.md`.
 
 ## Soldier pain grunts (chatter 2, 2026-12-02; in each man's own voice since 2026-12-05)
 
@@ -1873,8 +1891,8 @@ same moment as a hit gets the shorter 0.35 s gap, so a man who has just grunted 
 
 **Co-op.** Nothing new on the wire. A guest showing a hit the host decided emits no `enemy:hit` (`damage.ts` `emitHit` skips told hits), so the
 grunt is driven by `enemy:pained`, which `react` emits on every screen for the host's hits, a guest's own guess and a hit shown from the host's
-findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
-not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
+findings. Each screen plays the grunt and cuts speech locally. The host's `chatcut` still tells guests where to cut the text.
+Guests can miss the zone of another player's throat or lung hit and may still hear a grunt from a mute soldier.
 
 ## Kick kills (the owner's sounds, 2026-12-06)
 

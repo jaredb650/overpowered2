@@ -86,8 +86,9 @@ export class Chatter {
     // A burnt man's last words come after his kill, when his copy has left the drawn ones.
     const enemy = value.uid ? this.replicas.enemy(value.uid) ?? (row && BURN_CONCEPTS.has(row.concept) ? this.replicas.body(value.uid) : undefined) ?? null : null;
     const radio = (row?.radio === true) || value.radio === true;
-    // Drop non-radio local shouts when the speaker replica is missing on the guest instead of playing them at the guest's ear.
-    if (value.uid && !enemy && !radio) return;
+    // An unseen soldier can transmit over the radio. A known casualty cannot become a bodiless radio voice.
+    if (value.uid && !enemy && (!radio || this.replicas.dead.has(value.uid))) return;
+    if (enemy?.alive === false && row?.concept !== 'burnLast') return;
     const rank = RANK_IDS[value.rank];
     const name = nameId(value.name);
     const dead = nameId(value.dead);

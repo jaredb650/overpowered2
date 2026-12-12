@@ -1083,6 +1083,8 @@ export interface DamageResult {
   armour?: ArmourOutcome;
   /** The armour in the way was a helmet (only with `armour` from a plate). Chatter says helmet lines for it, not plate lines. */
   helmet?: boolean;
+  /** A surviving head hit actually dazed or felled him, including a round his helmet stopped. */
+  headStun?: boolean;
   /**
    * Co-op guest only: this hit should kill by the guest's own reckoning. The body dies on the host's word, so `killed` stays
    * false; what tells the shooter of a kill (the marker, the headshot's sound, hit-stop) goes by this, at once.
@@ -1482,6 +1484,8 @@ declare module './contracts' {
      * that a guest only shows (which emits no `enemy:hit`). Audio's soldier pain grunts (audio/hitGrunts.ts) follow it. Local, never sent.
      */
     'enemy:pained': { enemy: EnemyInstance; damage: DamageInfo; result: DamageResult };
+    /** Local death on every screen, before recycling the soldier, even when a guest gets no kill credit. */
+    'enemy:deathVoice': EnemyInstance;
     'enemy:killed': KillEvent;
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */

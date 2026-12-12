@@ -78,6 +78,8 @@ export interface GruntWho {
   pitch(e: EnemyInstance): number;
   /** He went mortal or down (this frame or before): his dying line is playing or due, so no grunt over it. */
   dying?(e: EnemyInstance): boolean;
+  /** A stun or seizure already has his voice, even if a different pellet hit him first. */
+  groaning?(e: EnemyInstance): boolean;
 }
 
 /** The voice pack a man's grunts come from: his own chatter voice, else one of the four by his uid. */
@@ -115,7 +117,7 @@ export class HitGrunts {
 
   /** `enemy:pained`. */
   hit({ enemy, damage, result }: GameEvents['enemy:pained']): void {
-    if (!painfulHit(damage, result) || result.killed || result.killSoon || result.doomed || result.sure) return;
+    if (result.headStun || !painfulHit(damage, result) || result.killed || result.killSoon || result.doomed || result.sure) return;
     const kind = painKind(enemy, damage, result, this.random);
     const now = this.clock();
     for (const p of this.pending) {
@@ -158,7 +160,7 @@ export class HitGrunts {
   }
 
   private cry(e: EnemyInstance, now: number, kind: PainKind, gap: number): void {
-    if (!e.alive || e.isBoss || e.machine || !burnHuman(e) || burnMuted(e)) return;
+    if (!e.alive || e.isBoss || e.machine || !burnHuman(e) || burnMuted(e) || this.who.groaning?.(e)) return;
     // A man a wound has taken the voice from (a lung, the throat) cannot speak or shout, but a round still gets a grunt or the
     // wind knocked out of him: his yelp is an `oof`. Every chest hit is a lung (enemies/wounds/zones.ts), so until 2026-12-05
     // most men went silent for good at their first centre-mass hit. He has no dying line either (reactions.ts marks him voiced),

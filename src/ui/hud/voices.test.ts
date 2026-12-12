@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { Ctx } from '../../core/contracts';
+import type { Ctx, GameEvents } from '../../core/contracts';
+import { EventBus } from '../../core/events';
 import type { EnemyInstance } from '../../core/gameplay';
 import { RULES } from '../../enemies/outpost/chatter/lines';
 import { burnVoiceGate } from '../../enemies/burnt';
+import { discharge, enlist, Soldier } from '../../enemies/outpost/soldier';
 import { VOICED, VOICE_INDEX, clipFor } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import type { Settings } from '../settings';
@@ -30,7 +32,8 @@ const FIX = RULES.findIndex(r => r.concept === 'fix' && r.radio);
 function setup() {
   const camera = new THREE.PerspectiveCamera();
   camera.updateMatrixWorld();
-  const ctx = { render: { camera }, player: { eye: new THREE.Vector3() } } as unknown as Ctx;
+  const events = new EventBus<GameEvents>();
+  const ctx = { events, render: { camera }, player: { eye: new THREE.Vector3() } } as unknown as Ctx;
   const settings = { master: 1, sfx: 1, voices: 1 } as Settings;
   const audios: FakeAudio[] = [];
   const voices = new ChatterVoices(ctx, settings, {
@@ -38,7 +41,7 @@ function setup() {
     list: async () => ({ clips: [] }),
     context: () => null,
   });
-  return { voices, audios, settings };
+  return { voices, audios, settings, events };
 }
 
 const man = (z: number) => ({ center: new THREE.Vector3(0, 1.6, -z) }) as unknown as EnemyInstance;
@@ -85,6 +88,93 @@ it('stops a man cut off mid-word, in a fade too short to click', () => {
   expect(voices.pool[0]!.playing).toBe(true);
   voices.update(0.05, false);
   expect(voices.pool[0]!.playing).toBe(false);
+});
+
+it('cuts a recording past its text airtime on the injury event, including radio and uninterruptible warnings', () => {
+  for (const event of ['hit', 'wound', 'downed', 'mortal', 'sever', 'guestHit', 'guestKill', 'killed']) {
+    const { voices, audios, events } = setup();
+    const enemy = man(4);
+    const radio = line(RADIO, enemy, 0, { squad: 'Charlie' });
+    expect(voices.say(event === 'hit' ? line(FRAG, enemy, 0) : radio)).toBe(true);
+    expect(voices.say(line(MOVING, man(7), 1))).toBe(true);
+    voices.update(6, false);
+    expect(audios[0]!.paused).toBe(false);
+    switch (event) {
+      case 'wound': events.emit('enemy:wounded', { enemy, zone: 'gut' } as never); break;
+      case 'sever': events.emit('enemy:severed', { enemy, region: 'armR' } as never); break;
+      case 'downed': case 'mortal': events.emit('enemy:condition', { enemy, condition: event }); break;
+      case 'guestKill': events.emit('enemy:deathVoice', enemy); break;
+      case 'killed': events.emit('enemy:killed', { enemy } as never); break;
+      default: events.emit(event === 'guestHit' ? 'enemy:pained' : 'enemy:hit', {
+        enemy, damage: { source: 'smg', type: 'bullet' }, result: { dealt: 8, severed: [] },
+      } as never);
+    }
+    // No comms:cut or further HUD tick needed.
+    expect(audios[0]!.paused, event).toBe(true);
+    expect(audios[1]!.paused, event).toBe(false);
+    expect(voices.pool[0]!.playing).toBe(false);
+  }
+});
+
+it('invalidates a loading clip on a helmet stun and holds new words until the groan has passed', async () => {
+  const { voices, audios, events } = setup();
+  const enemy = man(5);
+  let reject!: (error: Error) => void;
+  audios[0]!.play.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+  expect(voices.say(line(MOVING, enemy, 0))).toBe(true);
+  events.emit('enemy:pained', { enemy, damage: { type: 'bullet' }, result: { blocked: true, headStun: true } } as never);
+  expect(voices.pool[0]!.playing).toBe(false);
+  expect(voices.say(line(HIT, enemy, 0))).toBe(false);
+  expect(voices.say(line(MOVING, enemy, 0))).toBe(false);
+  expect(voices.say(line(MOVING, man(3), 1))).toBe(true);
+  reject(new Error('interrupted'));
+  await Promise.resolve();
+  expect(audios[0]!.paused).toBe(false);
+  voices.update(2, false);
+  expect(voices.say(line(MOVING, enemy, 0))).toBe(true);
+});
+
+it('stops paused dialogue on death and rejects late lines until respawn, including silent pool reuse', () => {
+  const { voices, audios, events } = setup();
+  const enemy = Object.assign(man(7), { uid: 44, alive: true });
+  const call = line(MOVING, enemy, 1);
+  voices.say(call);
+  voices.update(0.1, true);
+  enemy.alive = false;
+  events.emit('enemy:deathVoice', enemy);
+  voices.update(0.1, false);
+  expect(audios[0]!.play).toHaveBeenCalledTimes(1);
+  expect(voices.say(call)).toBe(false);
+  enemy.alive = true;
+  events.emit('enemy:spawned', { enemy });
+  expect(voices.say(call)).toBe(true);
+  enemy.uid++;
+  voices.update(0.01, false);
+  expect(audios[0]!.paused).toBe(true);
+});
+
+it('allows fresh pain but keeps callouts off the radio while dying, even after the initial interruption', () => {
+  const { voices, events } = setup();
+  const s = new Soldier();
+  s.e = man(4) as Soldier['e'];
+  s.e.alive = true;
+  enlist(s.e, s);
+  try {
+    s.injuries.condition = 'mortal';
+    events.emit('enemy:condition', { enemy: s.e, condition: 'mortal' });
+    expect(voices.say(line(HIT, s.e, 0))).toBe(true);
+    voices.update(3, false);
+    const radio = line(RADIO, s.e, 0, { squad: 'Charlie' });
+    expect(voices.say(radio)).toBe(false);
+    s.injuries.mute = true;
+    voices.update(0, false);
+    expect(voices.pool[0]!.playing).toBe(false);
+    s.injuries.mute = false;
+    s.injuries.condition = 'healthy';
+    expect(voices.say(radio)).toBe(true);
+  } finally {
+    discharge(s.e);
+  }
 });
 
 it('mixes a warning over the chatter, and a full pool gives way to a higher line, never to a lower one', () => {

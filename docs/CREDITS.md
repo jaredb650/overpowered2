@@ -182,6 +182,18 @@ written for the game and generated locally with Breeze TTS 2 (weights licensed f
 `elite_preacher`, `elite_assault`, `elite_heavy` and `elite_advisor`, each designed from a text prompt: no sample of any person.
 A helmet filter, -18 LUFS (screams -16), mono MP3 24 kHz 32 kbps (`docs/notes/voices.md`, "Elite Troops").
 
+**Soldier groans** (2026-12-12) — 24 original wordless takes in `public/audio/sfx/pain/agonal_*.mp3`, generated locally
+with Breeze TTS 2 from the four saved trooper voices and four Elite voices above. Elite takes use their chatter helmet filters.
+
+- `agonal_t2_1.mp3`, `agonal_t2_2.mp3`, `agonal_t2_3.mp3`
+- `agonal_t3_1.mp3`, `agonal_t3_2.mp3`, `agonal_t3_3.mp3`
+- `agonal_t4_1.mp3`, `agonal_t4_2.mp3`, `agonal_t4_3.mp3`
+- `agonal_t5_1.mp3`, `agonal_t5_2.mp3`, `agonal_t5_3.mp3`
+- `agonal_el1_1.mp3`, `agonal_el1_2.mp3`, `agonal_el1_3.mp3`
+- `agonal_el2_1.mp3`, `agonal_el2_2.mp3`, `agonal_el2_3.mp3`
+- `agonal_el3_1.mp3`, `agonal_el3_2.mp3`, `agonal_el3_3.mp3`
+- `agonal_el4_1.mp3`, `agonal_el4_2.mp3`, `agonal_el4_3.mp3`
+
 **Soldier pain grunts** (2026-12-05): `public/audio/sfx/pain/`, 80 clips, short wordless pain sounds (grunt, oof, yelp, cut-off cry) in
 the four soldier chatter voices, generated locally with Breeze TTS 2 in the saved voices `trooper1` to `trooper4` (above), from
 interjection texts such as "Ugh!" and "Agh!". No third-party recording. Levelled by the game's own loudness meter, mono MP3 24 kHz 32 kbps

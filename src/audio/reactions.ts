@@ -19,8 +19,10 @@ import { RagdollAudio } from './ragdollAudio';
 import { BurnVoices, GUEST_LAST_WORDS_WAIT } from './burnVoices';
 import { isGuest } from '../core/coop';
 import { burnMuted } from '../enemies/burnt';
+import { seizureVoice } from '../enemies/hitVoice';
 import { ENEMIES } from '../enemies/data';
 import { HitGrunts } from './hitGrunts';
+import { SeizeVoices } from './seizeVoices';
 import { DevFlags } from '../core/devflags';
 import { severSound } from './severSound';
 
@@ -54,14 +56,14 @@ const isMachine = (e: EnemyInstance) => e.id === 'skitter' || e.id === 'drone';
  * What a gib or a killing headshot sounds like where it happened: heard by everyone near, whoever's kill it was. A co-op
  * guest plays it for a teammate's kill, which is never its own `enemy:killed` (net/world/hits.ts).
  */
-export function killSounds(audio: AudioSystem, at: Vector3, gibbed: boolean): void {
+export function killSounds(audio: AudioSystem, at: Vector3, gibbed: boolean, seizing = false): void {
   if (gibbed) {
     audio.play('blood_splatter', killSound(at, 1, 1, 0.03));
     // What went up coming down.
     audio.play('gib_rain', killSound(at, 1, 1, 0.15));
   } else {
     audio.play('head_pop', killSound(at, 1, 1, 0));
-    audio.play('vox_gurgle', killSound(at, 0.8, rand(0.9, 1.1), 0.18));
+    if (!seizing) audio.play('vox_gurgle', killSound(at, 0.8, rand(0.9, 1.1), 0.18));
   }
 }
 
@@ -178,6 +180,7 @@ export class Reactions {
   readonly burnVoices: BurnVoices;
   /** Soldiers crying out when a hit hurts them (hitGrunts.ts). */
   readonly hitGrunts: HitGrunts;
+  private readonly groans: SeizeVoices;
   /** The worst wound named this frame, played at its end in place of the crunch, unless he died of it. */
   private wound: 'wound_minor' | 'wound_crippling' | null = null;
   private woundEnemy: EnemyInstance | null = null;
@@ -198,11 +201,13 @@ export class Reactions {
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {
     this.ragdoll = new RagdollAudio(ctx, audio);
     this.burnVoices = new BurnVoices(audio);
+    this.groans = new SeizeVoices(ctx, audio);
     this.hitGrunts = new HitGrunts(audio, () => ctx.time.realElapsed, () => ctx.player.position, {
       voice: e => soldierOf(e)?.voice ?? -1,
       voiceless: e => soldierOf(e)?.injuries.mute === true || this.silent.has(e.uid),
       pitch: e => ENEMIES[e.id]?.voice.pitch ?? 1,
       dying: e => this.fallen.has(e.uid) || this.dying.includes(e),
+      groaning: e => this.groans.busy(e),
     });
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
@@ -382,7 +387,7 @@ export class Reactions {
     const mine = !this.ctx.coop?.world?.notMine(enemy);
     if (mine && !notPlayers(damage.source)) this.play('hit_marker_kill');
     if (isMachine(enemy)) return;
-    if (gibbed || headshot) killSounds(this.audio, enemy.center, gibbed);
+    if (gibbed || headshot) killSounds(this.audio, enemy.center, gibbed, seizureVoice(this.ctx.gore, enemy));
     // The body shot's partner to `headshot_puff`: a round from the player's gun that killed.
     else if (mine && BODY_HIT_TYPES.has(damage.type) && Object.hasOwn(WEAPONS, damage.source)) this.play('kill_body');
   }
@@ -406,6 +411,7 @@ export class Reactions {
     this.landBodyHit();
     // The frame's grunts before its dying lines: a man going down this frame gets the dying line, not both.
     this.hitGrunts.flush();
+    this.groans.update();
     if (this.dying.length > 0) this.sayDying();
     const { enemies, player } = this.ctx;
     this.armor = player.armor;
@@ -494,6 +500,7 @@ export class Reactions {
     this.fallen.clear();
     this.silent.clear();
     this.hitGrunts.reset();
+    this.groans.reset();
     this.lastSpray = -SPRAY_GAP;
   }
 }

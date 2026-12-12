@@ -482,6 +482,7 @@ export class AudioEngine implements AudioSystem {
     const handle = new VoiceHandle(voice, sound.def.volume * sound.trim, 0.02);
     return {
       startedAt,
+      setPosition: position => handle.setPosition(position),
       stop: (fade = 0.02) => handle.stop(fade),
     };
   }

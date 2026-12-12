@@ -193,6 +193,32 @@ describe('seize pure helpers', () => {
 });
 
 describe('seize ragdoll physics', () => {
+  it('cues one groan after the impact on living and fatal seizures, skipping an interrupted one', () => {
+    const living = spawnLiving(-4);
+    const dead = spawnLiving(0);
+    const interrupted = spawnLiving(4);
+    const cues: string[] = [];
+    const off = ctx.events.on('gore:seize', ({ char, position, state }) => {
+      expect(gore.seizure(char)).toBe(state);
+      expect(position).toBe(ragOf(char as TestDummy).center);
+      cues.push(state.kind);
+    });
+    try {
+      gore.knockdown(living, { knockout: true, lie: 1.5, posture: { kind: 'fencing', side: 1, hold: 1.5 } });
+      gore.ragdoll(dead, { limp: true, seize: { kind: 'headshot', tonic: 0.9, clonic: 2 } });
+      gore.ragdoll(interrupted, { limp: true, seize: { kind: 'shock' } });
+      stepFrames(5);
+      expect(cues).toEqual([]);
+      ragOf(interrupted).goLimp();
+      stepFrames(10);
+      expect(cues.sort()).toEqual(['fencing', 'headshot']);
+      stepFrames(110);
+      expect(cues.sort()).toEqual(['fencing', 'headshot']);
+    } finally {
+      off();
+    }
+  });
+
   it('drives asymmetric fencing elbows on a living KO and fades back to hand-back', () => {
     const c = spawnLiving(0, 0, 0);
     const ok = gore.knockdown(c, {

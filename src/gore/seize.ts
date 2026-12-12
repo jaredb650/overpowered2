@@ -430,6 +430,7 @@ export class SeizeState {
   private foleyCd = 0;
   /** One-shot flag consumed by `Gore` to emit a subtle grounded boot/gear scrape sound. */
   foleyPending = false;
+  voiceCued = false;
   /** Fade start multiplier when cancelled mid-seize. */
   private cancelStart = 1;
   private cancelled = false;

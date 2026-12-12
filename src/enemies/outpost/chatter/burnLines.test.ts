@@ -215,7 +215,7 @@ describe('a burnt man\'s last words on a co-op guest', () => {
     const body = { uid: 7, center: new THREE.Vector3(3, 1, 3), alive: false };
     new Chatter(
       { hosting: false, ctx: { events, player: { position: new THREE.Vector3(50, 0, 50) } }, listen: () => {}, send: () => {}, router: { guest: (t: string, fn: (v: unknown) => void) => handlers.set(t, fn) } } as never,
-      { enemy: () => undefined, body: (uid: number) => (uid === 7 ? body : undefined) } as never,
+      { enemy: () => undefined, dead: new Set([7]), body: (uid: number) => (uid === 7 ? body : undefined) } as never,
     );
     const heard: CommsLine[] = [];
     events.on('comms:line', l => heard.push(l));

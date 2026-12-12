@@ -27,7 +27,7 @@ function field() {
   soldiers.push(s);
   const hit = (type: string, source: string, dealt: number, over: Record<string, unknown> = {}) =>
     events.emit('enemy:hit', { enemy: s.e, damage: { type, source, amount: dealt }, result: { dealt, killed: false, blocked: false, severed: [], ...over } } as never);
-  return { w, comms, s, cuts, hit };
+  return { w, comms, s, cuts, hit, events };
 }
 
 describe('a hit cuts a talking man mid-word', () => {
@@ -61,5 +61,34 @@ describe('a hit cuts a talking man mid-word', () => {
     f.w.now = 0.3;
     f.hit('fire', 'kiln', 40);
     expect(f.cuts).toHaveLength(1);
+  });
+
+  it('a wound transition alone cancels active and waiting calls, leaving room for a fresh pain line', () => {
+    const { comms, w, events, s, cuts } = field();
+    expect(comms.say('cutoff', s)).toBeGreaterThan(0);
+    comms.say('moving', s);
+    expect(comms.hasPending('moving')).toBe(true);
+    w.now = 0.2;
+    events.emit('enemy:condition', { enemy: s.e, condition: 'mortal' });
+    expect(cuts).toHaveLength(1);
+    expect(comms.hasPending('moving')).toBe(false);
+    expect(comms.say('moving', s, null, { force: true })).toBe(-1);
+    expect(comms.canSay('hit', s)).toBe(true);
+    expect(comms.say('hit', s, null, { force: true })).toBeGreaterThan(0);
+    events.emit('enemy:wounded', { enemy: s.e, zone: 'gut' } as never);
+    expect(cuts).toHaveLength(1);
+    events.emit('enemy:killed', { enemy: s.e } as never);
+    expect(cuts).toHaveLength(2);
+  });
+
+  it('cuts a blocked head stun and keeps helmet comments out of the groan', () => {
+    const { comms, w, s, cuts, hit } = field();
+    comms.say('cutoff', s);
+    w.now = 0.2;
+    hit('bullet', 'smg', 5, { blocked: true, helmet: true, headStun: true });
+    expect(cuts).toHaveLength(1);
+    expect(comms.canSay('helmetHeld', s)).toBe(false);
+    w.now = 3;
+    expect(comms.canSay('moving', s)).toBe(true);
   });
 });

@@ -39,8 +39,8 @@ getting up sets `dazedUntil`; going dazed says `dazed` (60 %, unless he just spo
 `recruitSorry` to his old squad. A man inside a conversation answers in it instead.
 
 **Helmet apart from plate.** `DamageResult.helmet` (set in `enemies/damage.ts` when the plate in the way `isHelmetPlate`).
-`reactions.ts`: a helmet stop says `helmetHeld`, a helmet knocked off says `helmetGone` (both written dazed: that hit rings his bell
-in `wounds/index.ts onPlate` before the event); a round through a helmet is the head wound's to voice. A chest plate keeps
+`reactions.ts` requests `helmetHeld` or `helmetGone` for a helmet stop or break. A head stun takes priority and gives
+the soldier his own groan, including when the helmet absorbed the hit. A chest plate keeps
 `plateHeld`/`plateGone`/`pierced`; its cocky rows only while Fine, and a hurt man has his own `plateHeld` rows. The riot shield and
 the ward keep the plate lines (their own small sets were optional and are not built).
 
@@ -426,13 +426,15 @@ predicted kill does.
 
 ## A hit cuts a talking man (soldier pain grunts, 2026-12-02)
 
-Any hit that damages a man while he is speaking cuts his line mid-word (`comms:cut`, as before for a death), on the radio and in a
-conversation as well. Before, it took a hit of 30% of his health (`BIG_HIT`) or a lost limb; both still cut, whatever the damage type.
-The test is `painfulHit` (`src/enemies/hitVoice.ts`): a round, pellet, blade, blow, crush or blast that got past his plate (`dealt > 0`,
-not `blocked`), not a tick of fire, a bleed, a hazard or a trampling (his burn words would be cut a frame after they began). A man
-whose line has finished by the feed's reading speed is not cut. After the cut his own pain and wound kinds follow as they did, and a
-man's own pain kind still cuts his own line. The grunt (`vox_hit_human`, docs/notes/audio.md, "Soldier pain grunts") plays as the line
-stops. A guest hears the cut as `chatcut`, as for every cut. Tests: `chatter/hitCut.test.ts`, `audio/hitGrunts.test.ts`.
+`chatter/interrupt.ts` listens for injury and death in both Comms and the local audio player. Comms drops the speaker's
+queued calls and sends `comms:cut` for the active text. The player stops the actual recording even if the text has
+finished, the clip is loading, or the speaker used a custom relay. This applies to local shouts, conversations and radio.
+
+Direct painful hits and shock leave 0.55 s before ordinary chatter can resume. A named wound, a change to wounded,
+mortal or downed, a lost limb or damage of at least 30% of maximum health leaves 1.2 s. Fresh wound reactions can still
+play. A head stun reserves 1.8 s for the soldier's groan. A seizure keeps speech off while the body is locked.
+Death stops any current line, including a pain cry. The separate `burnLast` cue remains available for a burned casualty.
+Guests react to local damage and death even when the shooter gets the only hit or kill event.
 
 ## Testing
 

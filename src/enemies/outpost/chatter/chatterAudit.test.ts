@@ -510,7 +510,7 @@ describe('Batch D audit: Co-op Chatter sync', () => {
         send: vi.fn(),
         router: { guest: (t: string, fn: (v: unknown) => void) => guestHandlers.set(t, fn) },
       } as never,
-      { enemy: (uid: number) => (uid === 42 ? guestEnemy : undefined) } as never,
+      { enemy: (uid: number) => (uid === 42 ? guestEnemy : undefined), dead: new Set([43]) } as never,
     );
 
     const heard: CommsLine[] = [];
@@ -547,6 +547,10 @@ describe('Batch D audit: Co-op Chatter sync', () => {
     onGuest({ t: 'chatter', uid: 999, line: radioRow, name: 20, dead: -1, rank: 0, squad: 'Alpha', voice: 0, radio: true });
     expect(heard).toHaveLength(2);
     expect(heard[1]!.radio).toBe(true);
+
+    // A late transmission from a known casualty must not play as bodiless radio.
+    onGuest({ t: 'chatter', uid: 43, line: radioRow, name: 20, dead: -1, rank: 0, squad: 'Alpha', voice: 0, radio: true });
+    expect(heard).toHaveLength(2);
   });
 });
 

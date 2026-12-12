@@ -1395,6 +1395,8 @@ export interface SoundLayer {
 export interface AudioPlayHandle {
   /** AudioContext.currentTime at which the one-shot was scheduled to start. */
   readonly startedAt: number;
+  /** Move a spatial one-shot with its source while it plays. */
+  setPosition?(position: THREE.Vector3): void;
   /** Stops the playing voice early (fades out over `fadeSeconds`). Safe to call twice. */
   stop(fadeSeconds?: number): void;
 }

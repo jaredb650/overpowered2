@@ -48,6 +48,7 @@ import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } fro
 import type { WeaponId } from '../core/gameplay';
 import { say } from './attacks';
 import { burnHuman, burnMuted } from './burnt';
+import { seizureVoice } from './hitVoice';
 import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
@@ -920,7 +921,7 @@ export class DamageModel {
     r.dealt = 0;
     r.killed = r.headshot = r.blocked = false;
     r.armour = undefined;
-    r.helmet = undefined;
+    r.helmet = r.headStun = undefined;
     r.killSoon = r.doomed = undefined;
     r.sure = undefined;
     r.severed.length = 0;
@@ -2476,7 +2477,7 @@ export class DamageModel {
       }
       if (burst || (!down && !body)) {
         ctx.gore.headshot(e.char, d, down ? undefined : deathVelocity(e, _dying, this.w.now), outcome);
-        if (!burst) ctx.audio.play('vox_choke', { position: e.center, pitch: e.def.voice.pitch });
+        if (!burst && !seizureVoice(ctx.gore, e)) ctx.audio.play('vox_choke', { position: e.center, pitch: e.def.voice.pitch });
       } else {
         // A man keeps the death a light round gives him; one half up or lying down falls where it lies.
         const side = fencingSideFromHit(e.yaw, d.dir, Math.random());
@@ -2554,10 +2555,14 @@ export class DamageModel {
       distance: e.position.distanceTo(player.position),
       explosionId: d.explosionId ?? null,
     };
+    // Audio needs his voice after the soldier has left the roster, including on a guest watching somebody else's kill.
+    const humanVoice = e.def.voice.die === 'vox_dying_human' && !e.machine && !e.isBoss;
+    if (humanVoice) ctx.events.emit('enemy:deathVoice', e);
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
     if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
+    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)
+      && !seizureVoice(ctx.gore, e)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
     if (facts) ctx.events.emit('enemy:killed', ev);
@@ -2833,6 +2838,12 @@ export class DamageModel {
 
   /** Non-lethal hits always answer, on the same frame. This is the first game's biggest missing feel. */
   private react(e: Enemy, d: DamageInfo, region: GoreRegion, amount: number, res: DamageResult, throws = false): void {
+    this.reactBody(e, d, region, amount, res, throws);
+    // Wait for the actual stagger / KO choice. A guest showing somebody else's hit never emits enemy:hit.
+    if (e.alive && (burnHuman(e) || isEliteId(e.id))) this.w.ctx.events.emit('enemy:pained', { enemy: e, damage: d, result: res });
+  }
+
+  private reactBody(e: Enemy, d: DamageInfo, region: GoreRegion, amount: number, res: DamageResult, throws: boolean): void {
     this.reconcileGore(e);
     const char = e.char;
     const frac = clamp(amount / e.maxHealth, 0, 1);
@@ -2843,8 +2854,6 @@ export class DamageModel {
     }
     const bone = d.bone ?? (e.def.machine ? DroneBone.body : REGION_BONE[region] ?? 0);
     const armoured = res.blocked;
-    // A soldier's grunt (audio/hitGrunts.ts) goes by this, because a guest showing the host's hit never emits `enemy:hit`.
-    if (burnHuman(e)) this.w.ctx.events.emit('enemy:pained', { enemy: e, damage: d, result: res });
     const flinch = flinchSize(frac, e.def.machine === true, d.force || DEFAULT_FORCE[d.type], d.type);
     const profile = profileOf(e);
 
@@ -2954,7 +2963,7 @@ export class DamageModel {
       // A hit spoils his aim (R3b): decided here alone, by the machine that decides the hit.
       if (this.facts && DevFlags.aimspoil && profile.pain > 0 && ROUNDS.has(d.type)) this.spoilAim(e, region, flinch, frac, armoured);
       this.carryHurt(e, profile);
-      this.respond(e, d, profile, region, amount, pushForce, bone, armoured, throws, flinch);
+      this.respond(e, d, profile, region, amount, pushForce, bone, res, throws, flinch);
       return;
     }
     e.poise += amount;
@@ -3029,8 +3038,9 @@ export class DamageModel {
   }
 
   /** The rule in reactions.ts, carried out. */
-  private respond(e: Enemy, d: DamageInfo, profile: ReactionProfile, region: GoreRegion, amount: number, force: number, bone: number, armoured: boolean, throws: boolean, flinch: number): void {
+  private respond(e: Enemy, d: DamageInfo, profile: ReactionProfile, region: GoreRegion, amount: number, force: number, bone: number, res: DamageResult, throws: boolean, flinch: number): void {
     const anim = e.char.anim;
+    const armoured = res.blocked;
     // A co-op guest's own hit (drawn here now, or being decided on the host): both machines roll the same for it.
     const r = chooseReaction(e, d, profile, region, amount, force, this.w.now, d.claim ? reactionSeed(d.claim, e.uid) : 0);
     // Only a head hit goes to the floor through the cooldown or a get-up (`chooseReaction`), where anything else flinches.
@@ -3060,6 +3070,11 @@ export class DamageModel {
       return;
     }
     const felt = profile.pain > 0;
+    // A helmet stop or grazing head wound can ring his bell even during the stagger cooldown.
+    if (felt && region === 'head' && bone !== B.neck && !AREA_TYPES.has(d.type)
+      && !res.killSoon && !res.doomed && (r.level !== 'flinch' || res.helmet || (this.m.outpost?.wounds.bodyOf(e)?.ringingUntil ?? 0) > this.w.now)) {
+      res.headStun = true;
+    }
     const blast = d.type === 'explosive';
     const slash = d.type === 'slash';
     const hasWounds = Boolean(this.m.outpost?.wounds.bodyOf(e));
@@ -3093,7 +3108,7 @@ export class DamageModel {
       }
       return;
     }
-    if (felt && !armoured && !burnHuman(e)) say(e, this.w, e.def.voice.pain, 0.7);
+    if (felt && !armoured && !burnHuman(e) && !(res.headStun && isEliteId(e.id))) say(e, this.w, e.def.voice.pain, 0.7);
     const reactAt = e.reactAt;
     e.reactAt = this.w.now + profile.cooldown;
     if (r.level === 'thrown' || r.level === 'felled') {

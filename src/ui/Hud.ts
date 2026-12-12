@@ -414,7 +414,7 @@ export class Hud implements HudSystem {
     events.on('comms:line', e => {
       const isAlly = e.kind === 'ally' || e.ally === true;
       // A once-ever gag this profile has heard is not shown or played again, whoever picked it (a co-op host who never heard it).
-      const fresh = isAlly || presentable(e.row);
+      const fresh = (isAlly || presentable(e.row)) && this.voices.canSpeak(e);
       const chatter = isAlly ? 0 : this.settings.chatter;
       let shown = false;
       if (fresh && chatter !== CHATTER_OFF) {

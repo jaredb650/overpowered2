@@ -150,6 +150,10 @@ export interface DownedBody {
 
 // Added the way core/gameplay.ts adds to the contracts, so the shared file stays out of this system's changes.
 declare module '../core/contracts' {
+  interface GameEvents {
+    /** Once per active seizure, after the initial impact. */
+    'gore:seize': { char: CharacterInstance; position: THREE.Vector3; state: SeizeState };
+  }
   interface RagdollOptions {
     /** The hit that caused this, so limbs react too. Left out, it is worked out from `impulses`. */
     impact?: { dir: THREE.Vector3; strength: number };
@@ -166,6 +170,8 @@ declare module '../core/contracts' {
     limp?: boolean;
   }
   interface GoreSystem {
+    /** The actual posture on a living or dead body, until it is interrupted or the body is released. */
+    seizure?(char: CharacterInstance): SeizeState | null;
     /**
      * A death with time in it. Takes ownership, like ragdoll, but muscles hold the live animation and fade out:
      * upper body first, then the legs give way. Falls back to a plain ragdoll past `GoreTuning.maxCollapses`.

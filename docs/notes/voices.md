@@ -560,6 +560,22 @@ reworded to "Great. Taking turns to die." and made at once. The two `{squad}` ro
 
 `--check-plan` after rebuilding `public/audio/chatter/manifest.json`: 23,580 planned, 23,578 on disk (only the same two old never-passed clips missing), 0 extra files. `--audit-levels` on `ch.garrison.exec`: 52 measured, 0 off-level. Manifest total: 23,939 clips.
 
+## Soldier groans (2026-12-12)
+
+The current set uses 24 clenched groans selected from 480 Breeze TTS 2 candidates. The four saved trooper voices
+in `personalities.json` each got 72 takes, the four Elite voices in `tools/voice/elite-lines.json` each got 48.
+Breeze used a 28-frame cap (2.24 s) and guidance 2.15–2.6. Directions asked for one sustained involuntary grunt through
+locked teeth, with the whole body rigid. Prompts included “Nnngggghhh!”, “Hnggggh!” and “Hrrrrngh!”.
+
+The first set trailed off into breath. This pass keeps the continuous voiced part of the contraction and adds a small
+irregular tremor in pitch and volume, then cuts off with a short taper. Praat found pitch in 95% of frames on average
+across the new set, up from 52% in the first set. Average duration fell from 1.71 s to 1.09 s. Elite takes keep their
+chatter helmet filters. All 24 files are mono 24 kHz 32 kbps MP3, levelled against the game's loudest 50 ms meter.
+Checks used pitch, harmonicity, the amplitude envelope and faster-whisper large-v3 on the final MP3s.
+
+The working checkout has the sampler, full reel and take index in `tools/out/agonal-tight/`, alongside the generation
+and mastering scripts, chosen take IDs in `picks.json` and the earlier clips in `first/`.
+
 ## Pain grunts (2026-12-05)
 
 Short wordless pain sounds in the four soldier voices (`trooper1` to `trooper4` = `t2` to `t5`): 80 clips, five per kind per voice, in

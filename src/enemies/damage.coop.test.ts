@@ -4,16 +4,19 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { Reactions } from '../audio/reactions';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import type { GoreRegion } from '../characters/rig';
 import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo, GameEvents } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
+import { SeizeState } from '../gore/seize';
 import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
 import { newFacts, poolStrengths, type HitFacts } from './damage';
 import type { Enemy } from './Enemy';
 import { EnemyManager } from './EnemyManager';
+import { discharge, enlist, Soldier } from './outpost/soldier';
 
 function character(id: EnemyId): CharacterInstance {
   const rig = rigFor(archetypeById(id));
@@ -294,6 +297,27 @@ describe('a guest draws its own hit with nothing decided', () => {
     expect(gore.wound).toHaveBeenCalledOnce();
   });
 
+  it('a helmet stun voices one personality groan instead of the grunt from an earlier pellet', () => {
+    const { ctx, manager, sounds, spawn } = world();
+    manager.tune({ healthPct: 100, damagePct: 100, helmetsFrom: 1 });
+    const e = spawn('gunner');
+    const s = new Soldier();
+    s.e = e;
+    s.voice = 2;
+    enlist(e, s);
+    const reactions = new Reactions(ctx, ctx.audio);
+    try {
+      manager.applyDamage(e, round('smg', 'chest', { amount: 2, force: 1 }));
+      const d = round('smg', 'head', { amount: 2, force: 25 });
+      d.surface = { point: d.point, normal: new THREE.Vector3(0, 0, 1), part: 0, mask: 0 };
+      expect(manager.applyDamage(e, d)).toMatchObject({ blocked: true, helmet: true, headStun: true, killed: false });
+      reactions.hitGrunts.flush();
+      expect(sounds.filter(id => id.startsWith('agonal_') || id.startsWith('pain_'))).toEqual(['agonal_t4']);
+    } finally {
+      discharge(e);
+    }
+  });
+
   it('reacts on the frame of the hit: a round to the head that the body lives through puts it on the floor', () => {
     const { manager, gore, spawn } = world();
     const e = spawn('husk');
@@ -307,6 +331,20 @@ describe('a guest draws its own hit with nothing decided', () => {
 });
 
 describe('a guest is shown a hit the host decided', () => {
+  it('cues the matching voice on a surviving head stagger or KO, excluding flinches and body staggers', () => {
+    for (const [region, level, expected] of [
+      ['head', 'stagger', true], ['head', 'felled', true], ['head', 'flinch', false], ['chest', 'stagger', false],
+    ] as const) {
+      const { ctx, manager, events, spawn } = world();
+      const enemy = spawn('trooper');
+      const stunned: boolean[] = [];
+      ctx.events.on('enemy:pained', e => stunned.push(e.result.headStun === true));
+      manager.showDamage(enemy, round('smg', region), told({ amount: 20, level, headshot: region === 'head' }), null);
+      expect(stunned).toEqual([expected]);
+      expect(events.hits).toHaveLength(0);
+    }
+  });
+
   it('wounds at the host\'s severity, with the host\'s headshot verdict, and tells nobody it was theirs', () => {
     const { manager, gore, events, spawn } = world();
     const e = spawn('trooper');
@@ -389,6 +427,21 @@ describe('a guest is shown a hit the host decided', () => {
     // Twice told is once cut.
     manager.showSever(e, 'legR', round('shotgun', 'legR'), null, true);
     expect(gore.sever).toHaveBeenCalledTimes(2);
+  });
+
+  it('captures the guest’s local voice and skips generic dying audio only when the body actually seizes', () => {
+    for (const active of [false, true]) {
+      const { ctx, manager, spawn, events, sounds } = world();
+      const enemy = spawn('trooper');
+      const voice = vi.fn();
+      ctx.events.on('enemy:deathVoice', voice);
+      const state = new SeizeState({ kind: 'shock' }, false, () => 0.5);
+      ctx.gore.seizure = char => active && char === enemy.char ? state : null;
+      manager.replayDeath(enemy, round('smg', 'chest', { type: 'shock' }), false, { blast: null, shatter: false, heavyHead: false });
+      expect(events.kills).toBe(0);
+      expect(voice).toHaveBeenCalledWith(enemy);
+      expect(sounds.includes('vox_dying_human')).toBe(!active);
+    }
   });
 
   it('dies the death the host found: a frozen body shatters, a blast\'s roll is the host\'s, and nothing is cut on the way', () => {
