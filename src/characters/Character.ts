@@ -53,8 +53,6 @@ function identities(n: number): Float32Array {
   }
   return m;
 }
-/** Hit flash intensity lost per second of world time. */
-const FLASH_DECAY = 7;
 
 export interface ArchetypeData {
   id: string;
@@ -82,7 +80,7 @@ export interface ArchetypeData {
   interiorMaterial: THREE.Material | null;
   /** The inside of an opened body's skin, which is also what it casts its shadow with. */
   backingMaterial: THREE.Material | null;
-  /** World clock, read lazily so hit flash fades on corpses that nothing ticks any more. */
+  /** World clock, read lazily so blood keeps soaking into bodies at rest. */
   time: { elapsed: number };
   /** Skeleton bone count, rig bones plus cap bones. */
   boneCount: number;
@@ -109,6 +107,7 @@ function poseSum(bones: readonly THREE.Bone[]): number {
 const _wornProps: THREE.Object3D[] = [];
 let _poseChain = new Uint8Array(64);
 const SURFACE_EPS = 1e-4;
+const BODY_SOAK_SECONDS = 3;
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 function makeBones(a: ArchetypeData): THREE.Bone[] {
@@ -829,8 +828,8 @@ export class Character implements CharacterInstance {
   private readonly activeCaps = new Set<THREE.Bone>();
   /** Bones carrying a stand-in prop (distinct from `fold()`-only bones like the neck under a partial head stump). */
   private readonly standInBones = new Set<number>();
-  private flash = 0;
-  private flashAt = 0;
+  private bloodTarget = 0;
+  private bloodAt = 0;
   private readonly book: SurfaceWoundBook;
   /** How far through its skin each region is (anatomy/wear.ts). Only a humanoid with flesh under its skin wears. */
   private readonly worn: WearBook;
@@ -948,6 +947,7 @@ export class Character implements CharacterInstance {
         // The swells' heights for this frame, written before the upload so the frame drawn shows them (three updates a
         // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
         if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
+        if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
         const sum = poseSum(bones);
         if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
         this.skeletonDirty = false;
@@ -1359,17 +1359,31 @@ export class Character implements CharacterInstance {
   }
 
   setBloodiness(amount: number): void {
-    // Machines do not bleed, whoever asks.
-    const next = this.a.interior ? amount : 0;
+    const next = this.a.interior ? Math.fround(Math.min(1, Math.max(0, amount))) : 0;
+    if (Math.abs(this.bloodTarget - next) <= SURFACE_EPS) return;
+    // Hits add to the full amount immediately. Only the surface takes time to absorb it.
+    this.stepBlood();
+    this.bloodTarget = next;
     const idx = this.extras + EXTRA_PARAMS * 4;
-    if (Math.abs(this.data[idx]! - next) <= SURFACE_EPS) return;
+    if (this.data[idx]! <= next) return;
     this.data[idx] = next;
     this.skeletonDirty = true;
   }
 
-  /** How wet the body is (`setBloodiness`), 0 for a machine. */
+  private stepBlood(): void {
+    const now = this.a.time.elapsed;
+    const idx = this.extras + EXTRA_PARAMS * 4;
+    const wet = this.data[idx]!;
+    const next = Math.min(this.bloodTarget, wet + Math.max(0, now - this.bloodAt) / BODY_SOAK_SECONDS);
+    this.bloodAt = now;
+    if (next === wet) return;
+    this.data[idx] = next;
+    this.skeletonDirty = true;
+  }
+
+  /** Total blood deposited, including what is still soaking in. */
   get bloodiness(): number {
-    return this.data[this.extras + EXTRA_PARAMS * 4]!;
+    return this.bloodTarget;
   }
 
   /** Sets the pooled dynamic UV blood layer (`layer` is 1-based; 0 = clean/skip). Machines stay clean. */
@@ -1377,6 +1391,11 @@ export class Character implements CharacterInstance {
     const o = this.extras + EXTRA_BLOOD_MAP * 4;
     if (!this.a.interior || layer <= 0) {
       if (this.data[o] === 0 && this.data[o + 1] === 0 && this.data[o + 2] === 0 && this.data[o + 3] === 0) return;
+      // When the pool reclaims a nearby body's map, ease in the previously hidden fallback patches.
+      if (this.data[o] > 0 && DevFlags.bloodFlow && this.lod < FAR_LOD) {
+        this.data[this.extras + EXTRA_PARAMS * 4] = 0;
+        this.bloodAt = this.a.time.elapsed;
+      }
       this.data[o] = 0;
       this.data[o + 1] = 0;
       this.data[o + 2] = 0;
@@ -1859,6 +1878,7 @@ export class Character implements CharacterInstance {
 
   /** Copies this instance's surface state onto a severed part, so wounds and burn follow the limb. */
   copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook, opens?: OpenBook): void {
+    this.stepBlood();
     dst.set(this.data.subarray(this.extras, this.extras + EXTRA_TEXELS * 4), dstOffset);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
@@ -1877,6 +1897,7 @@ export class Character implements CharacterInstance {
    * cut off it, its wounds and blood, and what it wears. For a body about to be baked into the far batch (gore/far.ts).
    */
   snapshot(): CorpseSnapshot {
+    this.stepBlood();
     const n = this.bones.length;
     const pose = new Float32Array(n * 7);
     const cut: number[] = [];
@@ -1952,7 +1973,8 @@ export class Character implements CharacterInstance {
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.data[this.extras + EXTRA_BLOOD_MAP * 4] = 0;
-    this.flash = 0;
+    this.bloodTarget = this.data[this.extras + EXTRA_PARAMS * 4]!;
+    this.bloodAt = this.a.time.elapsed;
     this.book.load(snap.wounds);
     this.worn.adopt(snap.worn as WearBook);
     this.opens.load();
@@ -2458,7 +2480,7 @@ export class Character implements CharacterInstance {
     this.skeleton.boneInverses = this.a.bindInverses;
     this.standInBones.clear();
     this.severed.clear();
-    this.flash = 0;
+    this.bloodTarget = this.bloodAt = 0;
     this.book.clear();
     this.worn.clear();
     this.opens.clear();

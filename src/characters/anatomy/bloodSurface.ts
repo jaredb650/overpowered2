@@ -446,9 +446,15 @@ interface LayerSlot {
   minFreshByte: number;
   maxFreshByte: number;
   lastDecayAt: number;
+  /** Floor contact captured in UV space. Each texel holds target coverage, freshness and ticks remaining. */
+  floor: Uint8Array | null;
+  floorTick: number;
 }
 
 const LAYER_BYTES = BLOOD_MAP_SIZE * BLOOD_MAP_SIZE * 2;
+// 2.4 seconds to saturate, plus up to 1.7 seconds to wick up from the floor. Fits in one byte.
+const SOAK_HZ = 60;
+const SATURATE_TICKS = Math.round(2.4 * SOAK_HZ);
 const BFS_CAP = 512;
 /** The old collar walked at most this many triangles (kept for `?bloodflow=0`). */
 const OLD_BFS_CAP = 128;
@@ -505,7 +511,7 @@ export class BloodSurfacePool {
 
   private readonly slots: LayerSlot[] = Array.from({ length: BLOOD_MAP_LAYERS }, () => ({
     owner: null, dirty: false, lastActive: -1, priority: 0, hasFresh: false,
-    minFreshByte: LAYER_BYTES, maxFreshByte: -1, lastDecayAt: 0,
+    minFreshByte: LAYER_BYTES, maxFreshByte: -1, lastDecayAt: 0, floor: null, floorTick: -1,
   }));
   private readonly ownerLayer = new Map<object, number>();
   private gpuReady = false;
@@ -585,6 +591,8 @@ export class BloodSurfacePool {
       }
     }
     const slot = this.slots[pick]!;
+    if (slot.floorTick >= 0) slot.floor!.fill(0);
+    slot.floorTick = -1;
     slot.owner = owner;
     slot.lastActive = now;
     slot.priority = priority;
@@ -716,17 +724,16 @@ export class BloodSurfacePool {
     return changed;
   }
 
-  /** As `stampPixel`, but a soak only ever raises a texel to what it asks (it never piles up into a flat block). */
-  private stampMax(slot: LayerSlot, base: number, px: number, py: number, cov: number, fresh: number): boolean {
-    const local = (py * BLOOD_MAP_SIZE + px) * 2;
+  /** Raise coverage and freshness to the requested byte values without piling up repeated soaks. */
+  private stampMax(slot: LayerSlot, base: number, local: number, cov: number, fresh: number): boolean {
     const o = base + local;
     let changed = false;
-    const r = Math.min(255, (cov * 255) | 0);
+    const r = Math.min(255, cov | 0);
     if (r > this.data[o]!) {
       this.data[o] = r;
       changed = true;
     }
-    const g = Math.min(255, (fresh * 255) | 0);
+    const g = Math.min(255, fresh | 0);
     if (g > this.data[o + 1]!) {
       this.data[o + 1] = g;
       changed = true;
@@ -862,7 +869,7 @@ export class BloodSurfacePool {
         // Thick only near the middle; most of it is blood the cloth has wicked, thinning to the edge.
         const t = Math.min(1, (1 - k) / 0.85);
         const cov = amount * (0.1 + 0.9 * t * t);
-        if (cov > 0.02 && this.stampMax(slot, base, px, py, cov, fresh * t)) changed = true;
+        if (cov > 0.02 && this.stampMax(slot, base, ti * 2, cov * 255, fresh * t * 255)) changed = true;
       }
     }
     return changed;
@@ -1107,15 +1114,16 @@ export class BloodSurfacePool {
   }
 
   /**
-   * Soaks the underside/floor-contact side of a downed, crawling, or settled body lying in a wet blood pool.
+   * Capture contact once in the current pose. The stain then travels with the cloth even as the body rolls.
    */
   paintFloorSoak(
     layer: number, mesh: WalkMesh,
     bones: readonly THREE.Bone[], bindPositions: readonly THREE.Vector3[],
     floorY: number, maxHeight: number, amount: number, fresh: number,
   ): boolean {
-    if (layer < 0 || layer >= BLOOD_MAP_LAYERS || maxHeight <= 1e-4) return false;
+    if (layer < 0 || layer >= BLOOD_MAP_LAYERS || maxHeight <= 1e-4 || amount <= 0) return false;
     const slot = this.slots[layer]!;
+    slot.floor ??= new Uint8Array(BLOOD_MAP_SIZE * BLOOD_MAP_SIZE * 3);
     const base = layer * LAYER_BYTES;
     const c = mesh.triCenter;
     const extents = this.getBoneExtents(mesh, bindPositions);
@@ -1142,17 +1150,16 @@ export class BloodSurfacePool {
         const wy = e1 * (c[t3]! - bx) + e5 * (c[t3 + 1]! - by) + e9 * (c[t3 + 2]! - bz) + e13;
         const h = wy - floorY;
         if (h > maxHeight) continue;
-        const k = 1 - Math.max(0, h) * invMaxH;
-        if (this.rasterizeTriUniform(slot, base, mesh, t, amount * (0.45 + 0.55 * k), fresh * k)) changed = true;
+        if (this.rasterizeTriUniform(slot, base, mesh, t, amount, fresh, Math.max(0, h) * invMaxH)) changed = true;
       }
     }
 
-    if (changed) slot.dirty = true;
+    if (changed && slot.floorTick < 0) slot.floorTick = Math.floor(this.decayClock * SOAK_HZ);
     return changed;
   }
 
-  /** Rasterizes one triangle uniformly with subtle organic cloth absorption variation. */
-  private rasterizeTriUniform(slot: LayerSlot, base: number, mesh: WalkMesh, tri: number, amount: number, fresh: number): boolean {
+  /** Hands pick up blood immediately. For a pool, height is the fraction of the way up the stain. */
+  private rasterizeTriUniform(slot: LayerSlot, base: number, mesh: WalkMesh, tri: number, amount: number, fresh: number, height = -1): boolean {
     const S = BLOOD_MAP_SIZE - 1;
     const u = tri * 6;
     const x0 = mesh.triUv[u]! * S, y0 = mesh.triUv[u + 1]! * S;
@@ -1174,10 +1181,44 @@ export class BloodSurfacePool {
         const w2 = 1 - w0 - w1;
         if (w0 < pad || w1 < pad || w2 < pad) continue;
         const grain = 0.72 + 0.45 * hashTexel(px, py);
-        if (this.stampPixel(slot, base, px, py, Math.min(1, amount * grain), fresh)) changed = true;
+        if (height < 0) {
+          if (this.stampPixel(slot, base, px, py, Math.min(1, amount * grain), fresh)) changed = true;
+          continue;
+        }
+        // Low folds take the pool first. Vary the leading edge with the same weave as wound stains.
+        const ti = py * BLOOD_MAP_SIZE + px;
+        const f = slot.floor!, i = ti * 3;
+        const edge = soakEdgeTable()[ti]!;
+        const wick = 1 - height * (1 + edge * 0.7);
+        const target = Math.min(255, Math.floor(amount * grain * wick * 255));
+        if (target <= this.data[base + ti * 2]! || (f[i + 2] && target <= f[i]!)) continue;
+        f[i] = target;
+        f[i + 1] = fresh * wick * 255;
+        const delay = Math.max(0, height * 1.4 + edge * 0.9);
+        f[i + 2] = SATURATE_TICKS + Math.round(delay * SOAK_HZ);
+        changed = true;
       }
     }
     return changed;
+  }
+
+  /** Raise only the floor stain. Wounds and fresh drops can still paint over it at full strength. */
+  private advanceFloor(slot: LayerSlot, base: number): void {
+    const tick = Math.floor(this.decayClock * SOAK_HZ);
+    const elapsed = tick - slot.floorTick;
+    if (elapsed < 2) return;
+    const f = slot.floor!;
+    slot.floorTick = -1;
+    for (let i = 0, local = 0; i < f.length; i += 3, local += 2) {
+      if (!f[i + 2]) continue;
+      const left = Math.max(0, f[i + 2]! - elapsed);
+      f[i + 2] = left;
+      if (left > 0) slot.floorTick = tick;
+      if (left >= SATURATE_TICKS) continue;
+      const t = 1 - left / SATURATE_TICKS;
+      const soak = t * t * (3 - 2 * t);
+      if (this.stampMax(slot, base, local, f[i]! * soak, f[i + 1]! * soak)) slot.dirty = true;
+    }
   }
 
   /**
@@ -1238,6 +1279,7 @@ export class BloodSurfacePool {
     for (let k = 0; k < BLOOD_MAP_LAYERS && n < maxLayers; k++) {
       const i = (this.flushCursor + k) & (BLOOD_MAP_LAYERS - 1);
       const s = this.slots[i]!;
+      if (s.owner && s.floorTick >= 0) this.advanceFloor(s, i * LAYER_BYTES);
       if (!s.dirty) continue;
       s.dirty = false;
       n++;

@@ -18,6 +18,7 @@ import { CG, type CorpseHit, type Ctx, type DamageInfo } from '../core/contracts
 import { toldKill, type EnemyInstance } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import { clamp } from '../core/math';
+import { canHijackVehicles } from '../vehicles/drive/types';
 import { bodyTypeOf } from '../enemies/outpost/elite/plan';
 
 export type HarpoonState = 'ready' | 'flying' | 'anchored_wall' | 'anchored_enemy' | 'anchored_vehicle';
@@ -684,7 +685,7 @@ export class Harpoon {
           this.ctx.fx?.sparks?.(vh.point, vh.normal, 18, 0xffd066);
           this.ctx.audio?.play('metal_clang', { position: vh.point, volume: 1.0, pitch: 0.92 });
           this.ctx.audio?.play('stake_twang', { position: vh.point, volume: 0.95, pitch: 1.05 });
-          this.ctx.hud?.floatText?.(vh.point, 'GRAPPLED — REEL TO HIJACK', '#ffd166');
+          this.ctx.hud?.floatText?.(vh.point, canHijackVehicles(this.ctx) ? 'GRAPPLED — REEL TO HIJACK' : 'GRAPPLED', '#ffd166');
         }
         return;
       }
@@ -1015,8 +1016,13 @@ export class Harpoon {
     const toAnchor = this.tmpA.subVectors(this.anchorPos, eye);
     const dist = toAnchor.length();
 
-    // Allow manual [E] hijack while reeling within generous reach, or automatic grapple-hijack on arrival.
-    const wantsHijack = !this.cosmetic && (
+    // A locked hull remains a moving grapple anchor. Release at the hull like a wall.
+    const canHijack = canHijackVehicles(this.ctx);
+    if (!canHijack && reelHeld && dist <= HARPOON.pullMinDist) {
+      this.detach(true);
+      return;
+    }
+    const wantsHijack = canHijack && !this.cosmetic && (
       dist <= HARPOON.vehicleHijackDist
       || (reelHeld && dist <= HARPOON.vehicleHijackDist + 3.2 && Boolean(this.ctx.input?.pressed?.('interact')))
     );

@@ -22,8 +22,8 @@ playwright-core (screenshots). No other runtime deps without a strong reason. De
   `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 22` first (the system node is 18).
 - Dev server: `npm run dev` (Vite, 127.0.0.1, port 5173, `strictPort: false`). Agents use their own port, see Safety.
 - Build: `npm run build` (= `tsc --noEmit && vite build`). Typecheck alone: `npx tsc --noEmit`.
-- Tests: run the **whole suite** (`npx vitest run --testTimeout=60000`; it runs at low priority on 8 workers, set in
-  `vite.config.ts`, because the machine is shared: about half a minute), or one file while
+- Tests: run the **whole suite** (`npm test`, at low priority on up to 8 workers, set in
+  `vite.config.ts`, because the machine is shared), or one file while
   iterating (`npx vitest run src/weapons/flail.test.ts`). No test is known to fail. `Math.random` is seeded per test
   (`tools/test-setup.ts`), so a run is the same every time; `OP2_TEST_SEED=<n>` draws other numbers (six gore tests have bounds
   tighter than the game's real spread and fail for some seeds: `docs/notes/devtools.md`, "The test suite"). Judge a failure in
@@ -31,8 +31,8 @@ playwright-core (screenshots). No other runtime deps without a strong reason. De
 - Screenshots: `npx playwright-core install chromium` once, then `tools/shot.mjs` (see Tools).
 - **Music:** `public/audio/music/` (the owner's placeholder songs, commercial releases, ~360 MB) is git-ignored and absent in a
   clone. Only its `manifest.json` is tracked. The game runs fine without it. **Never commit or ship those files.** The game's own
-  tracks live in `public/audio/ost/` (tracked). The public site plays no music at all: `.github/workflows/pages.yml` empties both
-  manifests before building. See `docs/notes/audio.md`, "Music".
+  tracks live in `public/audio/ost/` (tracked). The public site plays no music at all.
+  `OP2_DEMO_BUILD=1 npm run build` skips both music folders and emits empty playlists in the build output. See `docs/notes/audio.md`, "Music".
 - URLs: `/` is the game; `/?sandbox=<name>` loads `src/sandbox/<name>.ts` (one isolated test page per system).
 
 ## The owner

@@ -3,6 +3,8 @@ import type { Hud } from '../Hud';
 import { Nav } from './nav';
 import { FakeElement } from './__tests__/fakeDom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeLoadout } from '../../contracts/customLoadout';
+import { WEAPON_ORDER } from '../../weapons/data';
 import { CONTRACTS } from '../../contracts/data';
 import { MainMenu, CAMPAIGN, SANDBOX, SURVIVAL_MAPS, TRAINING, briefButtonsFor, modeName, modesOn } from './mainmenu';
 
@@ -102,6 +104,92 @@ describe('main menu navigation', () => {
     expect(root.all('.starter-card').length).toBeGreaterThan(0);
     key('Escape');
     expect(focused()).toBe('Rooftop');
+  });
+
+  it('offers custom gear on every campaign mission without replacing normal deployment', () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'op2_campaign_beaten' ? '1' : null });
+    vi.stubGlobal('location', { search: '?starter=custom:rocket' });
+    const { click, list, key, focused } = open();
+    click('Singleplayer');
+    click('Campaign');
+    for (const [i, mission] of CAMPAIGN.entries()) {
+      click(`${i + 1} ${mission.name}`);
+      expect(list()).toContain('Custom loadout');
+      click('Custom loadout');
+      key('Escape');
+      expect(focused()).toBe('Custom loadout');
+      click(list().find(label => label.startsWith('Deploy'))!);
+      const params = new URLSearchParams(location.search);
+      expect(params.get('contract')).toBe(mission.id);
+      expect(params.get('starter') ?? '').not.toContain('custom:');
+      key('Escape');
+    }
+    key('Escape');
+    click('Survival');
+    click('Rooftop');
+    expect(list()).not.toContain('Custom loadout');
+  });
+
+  it('builds, saves and deploys three independently modded weapons with zero wins', () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
+    vi.stubGlobal('location', { search: '?unlock=0' });
+    const { root, click, list, key } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    click('Custom loadout');
+    const weapon = (id: string) => root.all('.cl-weapon').find(el => el.dataset.weapon === id)!.click();
+    const mod = (id: string) => root.all('.starter-mod-btn').find(el => el.dataset.mod === id)!;
+    expect(root.all('.cl-weapon')).toHaveLength(WEAPON_ORDER.length);
+    expect(list()).not.toContain('Deploy');
+    weapon('harrow');
+    mod('harrowHolo').click();
+    mod('harrowAcog').click();
+    expect(mod('harrowHolo').getAttribute('aria-pressed')).toBe('false');
+    mod('harrowMag').click();
+    weapon('awl');
+    mod('awlAp').click();
+    weapon('knife');
+    expect(root.one('.starter-mod-note').textContent).toContain('no attachments');
+    weapon('rocket');
+    expect(root.one('.cl-hint').textContent).toContain('full');
+    click('Remove SHIV');
+    weapon('flail');
+    mod('flailBox').click();
+    key('Escape');
+    key('Enter');
+    root.all('.cl-slot')[0]!.click();
+    expect(mod('harrowAcog').getAttribute('aria-pressed')).toBe('true');
+    expect(mod('harrowMag').getAttribute('aria-pressed')).toBe('true');
+    click('Deploy');
+    const params = new URLSearchParams(location.search);
+    expect(params.get('deploy')).toBe('1');
+    expect(params.get('contract')).toBe('campaign');
+    expect(decodeLoadout(params.get('starter'))).toEqual([
+      { weapon: 'harrow', mods: ['harrowAcog', 'harrowMag'] },
+      { weapon: 'awl', mods: ['awlAp'] },
+      { weapon: 'flail', mods: ['flailBox'] },
+    ]);
+    expect(data.has('op2_starter_mods')).toBe(false);
+  });
+
+  it('can deploy a single custom weapon by keyboard with storage blocked', () => {
+    vi.stubGlobal('localStorage', { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } });
+    vi.stubGlobal('location', { search: '' });
+    const { click, key, focused } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    click('Custom loadout');
+    key('ArrowRight');
+    key('Enter');
+    key('ArrowUp');
+    expect(focused()).toBe('Deploy');
+    key('Enter');
+    expect(decodeLoadout(new URLSearchParams(location.search).get('starter'))).toEqual([
+      { weapon: 'gimlet', mods: ['gimletAcog', 'gimletCan'] },
+    ]);
   });
 
   it('keeps rules on the map list and restores Office after its mode picker', () => {

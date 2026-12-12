@@ -248,6 +248,7 @@ export const weapons = [
   }),
   // Overcharge Capacitor thermal vent: pressurized plasma hiss dumping out of the side gills + lockout relay clunk.
   r('lance_vent', { dur: 1.15, mix: 'gun', over: { volume: 0.72 }, expect: { attackMs: [0, 12] } }, s => {
+    s.accentAttack(2.1);
     click(s, 1200, 0.8, 0.012);
     s.osc('sawtooth', [[0, 1800], [0.18, 420], [0.95, 110]], 1.0).lp(2600).env(perc(0.9, 0.7, 0.004)).out(0.55);
     s.noise('white', 1.05).bp([[0, 3200], [0.5, 1400], [1.0, 620]], 1.6).env([[0, 0.001], [0.02, 1], [0.45, 0.65], [1.05, 0.001]]).drive(2.2).out(0.95);
@@ -346,7 +347,7 @@ export const weapons = [
     s.noise('pink', 1.3).bp([[0, 900], [1.2, 250]], 0.7).env([[0, 0.5], [0.8, 0.12], [1.25, 0.0001]]).out(1);
     s.grains(1.3, t => 50 * Math.exp(-t * 2.2) + 3, 0.004, t => 1 - t / 1.4).bp([[0, 1300], [1.2, 500]], 1.4).drive(2).out(1.3);
     // A knock with nothing bright in it: the last third has to be the darkest.
-    s.at(1.22, () => thump(s, 70, 0.1, 0.5, 2));
+    s.at(1.22, () => thump(s, 70, 0.1, 0.32, 2));
   }),
   // The last round of a burst and its roll-off, played as the barrage stops, so it ends on a report and not on a fade.
   r('minigun_fire', { dur: 0.9, n: 3, mix: 'gun', over: { volume: 0.8, send: 0.3 }, expect: { attackMs: [0, 6], minSub: 0.03 } }, s => {

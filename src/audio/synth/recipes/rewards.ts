@@ -414,6 +414,7 @@ export const ui = [
   }),
   r('ui_tick', { dur: 0.04, mix: 'ui', over: { volume: 0.16 }, expect: uiBlip }, s => click(s, 3000, 0.8, 0.004)),
   r('ui_toggle', { dur: 0.1, mix: 'ui', over: { volume: 0.28 }, expect: uiBlip }, s => {
+    s.accentAttack(1.3);
     click(s, 1500, 0.9, 0.006);
     s.at(0.025, () => click(s, 2500, 0.6, 0.005));
   }),

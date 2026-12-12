@@ -1113,14 +1113,12 @@ shape, `{ "menu": [{ "file", "title" }], "easy": [...], "hard": [...] }`:
 
 | Manifest | What it lists | In the repo | On the public site |
 |---|---|---|---|
-| `public/audio/ost/manifest.json` | The game's own soundtrack, `public/audio/ost/<list>/<slug>.mp3` | Yes, with the files | No: emptied, and the files removed, by `.github/workflows/pages.yml` before the build |
-| `public/audio/music/manifest.json` | The owner's placeholder songs, which are commercial releases | The manifest only. `.gitignore` ignores everything else under `public/audio/music` | Emptied by `.github/workflows/pages.yml` before the build |
+| `public/audio/ost/manifest.json` | The game's own soundtrack, `public/audio/ost/<list>/<slug>.mp3` | Yes, with the files | Empty playlist, no tracks |
+| `public/audio/music/manifest.json` | The owner's placeholder songs, which are commercial releases | The manifest only. `.gitignore` ignores everything else under `public/audio/music` | Empty playlist, no tracks |
 
-So this machine plays both and a push carries only the game's own tracks. **The public site plays no music at all**: the owner decided
-on 2026-11-10 that it ships silent until the soundtrack is finished and heard, so the Pages build empties both manifests and deletes
-the track files from the build. To let the public site play the game's own tracks again, take the two `ost` lines out of the
-"No music on the public site" step. Vite copies `public/`
-as it is and the player asks for both manifests under `import.meta.env.BASE_URL` (`./`), so the Pages build needs nothing else.
+**The public site plays no music** until the owner approves the finished soundtrack. The Pages workflow sets
+`OP2_DEMO_BUILD=1`. In this mode `tools/build/assets.ts` skips both folders when copying assets and writes empty
+playlists to the output. Local source files stay intact. An ordinary local build keeps both playlists.
 
 Rules that must stay true:
 
@@ -1252,7 +1250,8 @@ thread and read as 99% capacity on an idle game. `tools/shot.mjs` runs Chrome wi
 but nobody can hear them.
 
 The tests read `tools/out/audio-report.json` for the level and envelope of every real render, and skip that part if the file is missing.
-Run the report after changing a recipe.
+Run the report after changing a recipe. For a layered sound where a later note masks its first attack,
+`Synth.accentAttack(gain)` emphasizes the first 5 ms and returns to unity by 7 ms before normalization.
 
 ## What was failing, and how it was found
 

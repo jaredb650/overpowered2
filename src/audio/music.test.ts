@@ -194,18 +194,9 @@ describe('what ships', () => {
     expect(tracked).toEqual(['public/audio/music/manifest.json']);
   });
 
-  // The owner's decision of 2026-11-10 (docs/NEXT.md): the public site plays no music at all, so the Pages build empties
-  // both lists and drops the soundtrack's files. Local builds keep both.
-  it('builds the public site with both lists emptied and the soundtrack files dropped', () => {
+  // tools/build/assets.test.ts exercises the file filtering with both local playlists populated.
+  it('selects the public build before uploading the Pages artifact', () => {
     const workflow = readFileSync(resolve(root, '.github/workflows/pages.yml'), 'utf8');
-    const build = workflow.indexOf('npm run build');
-    const at = (line: string): number => {
-      const i = workflow.indexOf(line);
-      expect(i, line).toBeGreaterThan(-1);
-      return i;
-    };
-    expect(at(`echo '{"menu":[],"easy":[],"hard":[]}' > public/audio/music/manifest.json`)).toBeLessThan(build);
-    expect(at(`echo '{"menu":[],"easy":[],"hard":[]}' > public/audio/ost/manifest.json`)).toBeLessThan(build);
-    expect(at('find public/audio/ost -type f ! -name manifest.json -delete')).toBeLessThan(build);
+    expect(workflow).toMatch(/npm run build\s+env:\s+OP2_DEMO_BUILD: '1'[\s\S]+upload-pages-artifact/);
   });
 });

@@ -85,6 +85,8 @@ export interface Checkpoint {
 /** One camera move. The camera eases from the first pair to the second over `seconds`, and cuts to the next shot unless it fades. */
 export interface Shot {
   from: Vec3;
+  /** Optional control point for a moving camera that carries speed through a cut. */
+  via?: Vec3;
   to: Vec3;
   lookFrom: Vec3;
   lookTo: Vec3;
@@ -296,6 +298,8 @@ export interface Mission {
   fronts?: Readonly<Record<string, { name: string; place: string }>>;
   /** Stealth mission: skip automatic tag-wide squad release on a single `enemy:hit` so stealth AI handles local squad alerts. */
   stealth?: boolean;
+  /** Defaults to true. Scripted rides and friendly seats are independent of enemy takeovers. */
+  allowVehicleHijack?: boolean;
   /** Optional simultaneous hostile infantry cap for large-scale combined-arms assaults (defaults to Outpost MAX_HOSTILE). */
   maxHostile?: number;
 }

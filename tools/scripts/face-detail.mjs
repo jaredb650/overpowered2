@@ -7,10 +7,13 @@ import { join } from 'node:path';
 const cranial = !!process.env.CRANIAL;
 // MOTION=1 plays the stacked wounds and controlled head roll at half speed.
 const motion = !!process.env.MOTION;
-const scenes = motion ? ['stack','single','spill','release'] : cranial ? ['teeth','tongue','eyes','through','crown','side','progression'] : ['eye', 'teeth', 'jaw', 'tongue', 'vault', 'combo'];
+// VARIANTS=1 inspects the moving pieces and both stages of a follow-up hit.
+const variants = !!process.env.VARIANTS;
+const scenes = variants ? ['bridge', 'arch', 'hinge', 'cheek', 'lateral', 'stacked'] :
+  motion ? ['stack','single','spill','release'] : cranial ? ['teeth','tongue','eyes','through','crown','side','progression'] : ['eye', 'teeth', 'jaw', 'tongue', 'vault', 'combo'];
 export default async function capture(page, h) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const info = await page.evaluate(async ({cranial, motion, scenes}) => {
+  const info = await page.evaluate(async ({cranial, motion, variants, scenes}) => {
     const three = performance.getEntriesByType('resource').find(e => e.name.includes('/deps/three.js?'));
     const T = cranial ? await import(/* @vite-ignore */ three?.name ?? '/node_modules/.vite/deps/three.js') : null;
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
@@ -20,7 +23,8 @@ export default async function capture(page, h) {
     lab.settings.overlay = false;
     const canvas = document.querySelector('canvas#game');
     ctx.enemies.reset();
-    const models = motion ? scenes.map(() => 'trooper') : cranial ? ['gunner','husk','trooper','gunner','trooper','gunner','trooper'] : ['trooper', 'gunner', 'trooper', 'husk', 'gunner', 'trooper'];
+    const models = variants ? ['trooper', 'trooper', 'trooper', 'gunner', 'trooper', 'trooper'] :
+      motion ? scenes.map(() => 'trooper') : cranial ? ['gunner','husk','trooper','gunner','trooper','gunner','trooper'] : ['trooper', 'gunner', 'trooper', 'husk', 'gunner', 'trooper'];
     const actors = models.map((id, i) =>
       lab.spawner.place(id, new V(motion ? i * 2 - 1 : (cranial && i < 2 ? 1 - i : i) * 2 - 5, 0, 2), 'off'));
     for (let i = 0; i < 16; i++) await new Promise(requestAnimationFrame);
@@ -57,7 +61,10 @@ export default async function capture(page, h) {
       const center = i === 4 ? local(0, f.eyeY + 0.029, -0.05) : local(0, f.eyeY - 0.029, 0.04);
       const cam = r.camera;
       cam.position.copy(local(0.64 * Math.sin(angle), f.eyeY + (i === 4 ? 0.16 : -0.018), 0.04 + 0.64 * Math.cos(angle)));
-      if (motion) {
+      if (variants) {
+        center.copy(local(0, f.eyeY - (i === 4 ? -0.024 : 0.04), 0.04));
+        cam.position.copy(local(.655 * Math.sin(angle), f.eyeY + (i === 4 ? 0.32 : i === 5 ? 0.105 : -0.036), 0.04 + .655 * Math.cos(angle)));
+      } else if (motion) {
         center.copy(local(0, f.eyeY + (i === 2 ? .028 : .006), .032));
         cam.position.copy(local(.57 * Math.sin(angle), f.eyeY + (i === 2 ? .31 : .169), .032 + .57 * Math.cos(angle)));
       } else if (cranial) {
@@ -81,7 +88,14 @@ export default async function capture(page, h) {
       ctx.time.frame++;
       let contact;
       if (fire) {
-        const [x,y,source] = (motion ? [
+        const [x,y,source] = (variants ? [
+          [0, f.mouthY + .037, 'harrow'],
+          [.029, f.mouthY - .016, 'smg'],
+          [fire === 1 ? .043 : -.035, f.mouthY - .017, 'awl'],
+          [.052, f.mouthY + .032, 'awl'],
+          [.057, f.eyeY + .043, 'furrow'],
+          fire === 1 ? [.012, f.eyeY + .068, 'awl'] : fire === 2 ? [0, f.eyeY, 'awl'] : [-.031, f.mouthY - .018, 'awl'],
+        ] : motion ? [
           fire === 2 ? [0, f.eyeY, 'awl'] : [.012, f.eyeY + .068, 'awl'],
           [0, f.eyeY + .002, 'awl'], [.012, f.eyeY + .068, 'awl'],
           [.012, f.eyeY + .068, fire===2 ? 'harrow' : 'awl']
@@ -113,8 +127,9 @@ export default async function capture(page, h) {
       }
       const steps = motion ? 1 : n === -1 ? 45 : 2;
       if (n === -1) ctx.time.elapsed += steps / 60;
-      for (let j = 0; j < steps; j++) ctx.gore.faces.update(1 / 60, () => false);
-      if (motion) {
+      for (let j = 0; j < steps; j++) {
+        ctx.gore.faces.update(1 / 60, () => false);
+        if (!motion && !variants) continue;
         ctx.physics.step(1 / 60);
         ctx.gore.chunks.update(1 / 60);
         ctx.gore.sliced.update(1 / 60);
@@ -123,11 +138,11 @@ export default async function capture(page, h) {
       for (const piece of ctx.gore.sliced.halves) piece.mesh.visible = motion && piece.mesh.geometry.hasAttribute('aRest');
       r.render();
       return { jpg: canvas.toDataURL('image/jpeg', 0.96).split(',')[1], contact, spilled:ctx.gore.faces.snapshot(c)?.spilled,
-        missing: c.missingTeeth, chipped: c.chippedTeeth, cuts: ctx.gore.faces.snapshot(c)?.cuts,
+        hinge: ctx.gore.faces.snapshot(c)?.hinge, missing: c.missingTeeth, chipped: c.chippedTeeth, cuts: ctx.gore.faces.snapshot(c)?.cuts,
         visible: b.getObjectByName('wound:face')?.children.map(o => o.name), gone: c.organsGone };
     };
     return actors.map(e => e.char.faceFit);
-  }, {cranial, motion, scenes});
+  }, {cranial, motion, variants, scenes});
   const result = [];
   let index = 0;
   for (const [i, name] of scenes.entries()) {
@@ -141,7 +156,17 @@ export default async function capture(page, h) {
     const a = cranial ? [0.03,0.07,0.05,0,0.38,0.69,0.46][i] : i === 4 ? Math.PI - 0.25 : 0.16;
     const combo = cranial ? i === 6 : i === 5;
     const travel = cranial && i === 3 ? 0.086 : i === 4 ? 0.32 : 0.46;
-    if (motion) {
+    if (variants) {
+      const angle = [0, .24, -.12, .36, .53, .11][i];
+      const times = i === 5 ? [9, 36, 65] : i === 1 || i === 2 ? [9, 54] : [9];
+      if (process.env.MOVIE) {
+        for (let n = 0; n < 96; n++) await frame(n, times.indexOf(n) + 1,
+          angle + .31 * Math.sin(n * .061), [22, 45, 81].includes(n) ? '-' + n : '');
+      } else {
+        for (let j = 1; j <= times.length; j++) await frame(-1, j, angle, '-' + j);
+        await frame(-1, 0, angle + .48, '-side');
+      }
+    } else if (motion) {
       for (let n = 0; n < 120; n++) await frame(n, n === 10 ? 1 : (i === 0 || i === 3) && n === 56 ? 2 : 0,
         (i === 2 ? .3 : i === 3 ? .74 : .14) + .24 * Math.sin(n * .058), [27,48,73,84,95,116].includes(n) ? '-' + n : '');
     } else if (process.env.MOVIE) {

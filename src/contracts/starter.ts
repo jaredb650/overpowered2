@@ -54,17 +54,17 @@ export function starterModsAvailable(mode: ContractId, gun: StarterGun, missionU
 export const STARTER_MODS_KEY = 'op2_starter_mods';
 
 /** Every mod that fits `gun`, in canonical `MOD_ORDER`. */
-export function starterGunMods(gun: StarterGun): ModId[] {
+export function starterGunMods(gun: WeaponId): ModId[] {
   return MOD_ORDER.filter(id => MODS[id].weapon === gun);
 }
 
 /** Default starter mods for `gun` when the player has not saved a custom configuration (matches `ISSUED`). */
-export function defaultStarterMods(gun: StarterGun): ModId[] {
+export function defaultStarterMods(gun: WeaponId): ModId[] {
   return ISSUED.filter(id => MODS[id].weapon === gun);
 }
 
 /** Keeps only valid mods belonging to `gun`, enforcing slot exclusion (`modsClash`, later wins) in canonical `MOD_ORDER`. */
-export function sanitizeStarterMods(gun: StarterGun, raw: unknown): ModId[] {
+export function sanitizeStarterMods(gun: WeaponId, raw: unknown): ModId[] {
   if (!Array.isArray(raw)) return [];
   const kept: ModId[] = [];
   for (const item of raw) {
@@ -113,7 +113,7 @@ export function saveStarterMods(gun: StarterGun, mods: readonly ModId[]): void {
  * Toggles `mod` on `gun` starting from `current`.
  * Fitting a mod replaces any mod it clashes with (`modsClash`: the same slot, or one it shuts); mods without a slot toggle freely.
  */
-export function toggleStarterMod(current: readonly ModId[], gun: StarterGun, mod: ModId): ModId[] {
+export function toggleStarterMod(current: readonly ModId[], gun: WeaponId, mod: ModId): ModId[] {
   const next = sanitizeStarterMods(gun, current);
   if (!Object.hasOwn(MODS, mod) || MODS[mod].weapon !== gun) return next;
   const idx = next.indexOf(mod);

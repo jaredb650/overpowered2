@@ -1009,7 +1009,8 @@ export class Hud implements HudSystem {
     if (this.commander) s.enemies = this.commander.radar(seen);
     this.minimap.update(s, dt, this.readPickupsBound);
     s.enemies = seen;
-    this.stragglers.update(s);
+    // The Outpost mission marks just the squads blocking the current objective.
+    if (MISSION_ID !== 'outpost') this.stragglers.update(s);
     this.scoreboard.update(input.isDown?.('scoreboard') === true, dt);
     this.updateDeath(dt);
   }
@@ -1079,12 +1080,12 @@ export class Hud implements HudSystem {
     this.worldLayer.float(position, text, color);
   }
 
-  marker(position: THREE.Vector3, label: string, color?: string): () => void {
-    return this.worldLayer.marker(position, label, color);
+  marker(position: THREE.Vector3, label: string, color?: string, persistent?: boolean): () => void {
+    return this.worldLayer.marker(position, label, color, persistent);
   }
 
-  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean): () => void {
-    return this.worldLayer.follow(target, label, color, tag);
+  follow(target: THREE.Vector3, label: string, color?: string, tag?: boolean, persistent?: boolean): () => void {
+    return this.worldLayer.follow(target, label, color, tag, persistent);
   }
 
   loading(fraction: number, label: string): void {

@@ -23,6 +23,7 @@ import { CommanderBoss, type CommanderBossHudState } from './commanderBoss';
 export const OUTPOST_CALLS: ReadonlySet<string> = new Set([
   'op.stageCommander',
   'op.commanderIntro',
+  'op.rooftop',
   'op.hideBoss',
 ]);
 
@@ -65,7 +66,7 @@ export class OutpostDirector {
     const phaseEl = span('fc-phase', '');
     const pctEl = span('fc-pct', '100%');
     const clauseEl = div('fc-clause');
-    this.hudFill = div('fc-fill');
+    this.hudFill = div('fc-fill op-health');
 
     this.shieldPip = span('fc-pip', 'BALLISTIC SHIELD');
     this.mortarPip = span('fc-pip', 'MORTAR RACK');
@@ -74,7 +75,7 @@ export class OutpostDirector {
     this.hudPipRow = div('fc-pips', this.shieldPip, this.mortarPip, this.reactorPip);
 
     this.hudEl = div(
-      'fc-bar fc-boss',
+      'fc-bar fc-boss op-boss',
       div('fc-head', titleEl, phaseEl, pctEl),
       div('fc-track', this.hudFill),
       this.hudPipRow,
@@ -131,6 +132,7 @@ export class OutpostDirector {
       },
       onPhaseChange: (phase) => {
         if (phase === 2) {
+          this.runner.signal('op:phase2');
           this.bark('cmd.person.pension');
         } else if (phase === 3) {
           this.bark('cmd.person.callIt');
@@ -180,6 +182,17 @@ export class OutpostDirector {
         this.boss?.startWarRoomIntro();
         return;
 
+      case 'op.rooftop':
+        this.ensureBuilt();
+        // A continuous pursuit keeps the damage done on the stairs. Only
+        // redeploys and direct starts need to create a new combat state.
+        if (!this.boss?.onRooftop) {
+          this.resetSignals();
+          this.boss?.startRooftopDirect();
+        }
+        this.hudForcedHidden = false;
+        return;
+
       case 'op.hideBoss':
         this.hudForcedHidden = true;
         this.setHudVisible(false);
@@ -214,7 +227,7 @@ export class OutpostDirector {
     this.hudTitle.set(s.label);
     const pct = Math.round(clamp((s.health / Math.max(s.maxHealth, 1)) * 100, 0, 100));
     this.hudPct.set(`${pct}%`);
-    this.hudFill.style.width = `${pct}%`;
+    this.hudFill.style.transform = `scaleX(${s.health / s.maxHealth})`;
 
     // Shield pip
     if (s.shieldState === 'sheared') {
@@ -236,42 +249,22 @@ export class OutpostDirector {
     this.mortarPip.classList.toggle('hot', s.mortarActive);
     this.reactorPip.classList.toggle('hot', s.reactorHot);
 
-    // Phase subtitle & live tactical guidance
-    if (s.stage === 'intro_powerup' || s.stage === 'intro_burst') {
-      this.hudPhase.set('WAR ROOM · MK-IV POWERING UP');
-      this.hudClause.set('TAKE COVER — ROTARY MINIGUN SPINNING UP BEHIND THE GLASS!');
-    } else if (s.stage === 'intro_retreat') {
-      this.hudPhase.set('PURSUIT · FALLING BACK TO ROOF');
-      this.hudClause.set('GLASS SHATTERED — FOLLOW HIM UP THE NORTHWEST STAIRS TO THE COMMS ROOF');
-    } else if (s.staggered) {
-      this.hudPhase.set(`PHASE ${s.phase} · STAGGERED!`);
-      this.hudClause.set('SHIELD KNOCKED WIDE — SHOOT THE ARMORED COCKPIT WINDOW OR REAR REACTOR!');
-    } else if (s.phase === 3) {
-      this.hudPhase.set('PHASE 3 · BROKEN ARROW');
-      this.hudClause.set(
-        s.mortarActive
-          ? 'DANGER-CLOSE MORTARS INBOUND — BAIT HIM INTO HIS OWN BLAST RINGS TO STAGGER!'
-          : 'SHIELD SHEARED — FOCUS COCKPIT WINDOW (1.5×) OR FLANK REAR REACTOR (2.5×)!',
-      );
-    } else if (s.phase === 2) {
-      this.hudPhase.set(
-        s.mortarActive ? 'PHASE 2 · ROLLING BARRAGE' : 'PHASE 2 · SHIELD ASSAULT',
-      );
-      this.hudClause.set(
-        s.shieldState === 'sheared'
-          ? 'SHIELD DESTROYED — DODGE THE SHIELD BASH & FOCUS THE COCKPIT OR REAR REACTOR!'
-          : 'ROCKETS STAGGER & SHATTER THE SHIELD · SIDESTEP MARCHING MORTAR LANES',
-      );
-    } else {
-      this.hudPhase.set(
-        s.shieldState === 'sheared' ? 'PHASE 1 · SHIELD BROKEN' : 'PHASE 1 · SHIELD WALL',
-      );
-      this.hudClause.set(
-        s.shieldState === 'sheared'
-          ? 'SHIELD SHEARED OFF — HAMMER THE COCKPIT WINDOW OR REAR THERMAL REACTOR!'
-          : 'SMALL ARMS RICOCHET OFF SHIELD · BLAST WITH ROCKETS OR FLANK REAR REACTOR (2.25×)',
-      );
+    const intro = s.stage.startsWith('intro_');
+    this.hudPipRow.hidden = intro;
+    this.hudEl.classList.toggle('op-danger', !!s.warning && !s.opening && !intro);
+    this.hudEl.classList.toggle('op-open', s.opening > 0);
+    if (intro) {
+      const retreat = s.stage === 'intro_retreat';
+      this.hudPhase.set(retreat ? 'PURSUIT' : 'POWERING UP');
+      this.hudClause.set(retreat ? 'Through the broken pane · Stairs in the left bay' : 'Get clear of the centre pane');
+      return;
     }
+
+    const phase = s.phase === 1 ? 'SHIELD WALL' : s.phase === 2 ? 'OVERRUN' : 'BROKEN ARROW';
+    this.hudPhase.set(s.opening > 0 ? `EXPOSED · ${s.opening.toFixed(1)}s` : `0${s.phase} / ${phase}`);
+    this.hudClause.set(s.warning || (s.mortarActive
+      ? s.phase === 3 ? 'Draw him into his own blast circles' : 'Move clear of the marked blast zones'
+      : s.shieldState === 'sheared' ? 'Hit the cockpit or flank for the reactor' : 'Break his shield with heavy fire or flank him'));
   }
 
   // -----------------------------------------------------------------------------------------------

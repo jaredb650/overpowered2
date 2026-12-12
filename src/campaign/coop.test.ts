@@ -150,7 +150,7 @@ describe('co-op: reading a mission', () => {
   });
 
   it('finds the zones that end a section: where the team regroups', () => {
-    expect(arrivalZones(OUTPOST)).toEqual(['easternApron', 'sallyHall', 'northCorridor', 'coolantNear', 'coolantFar', 'galleryFar', 'stackTop']);
+    expect(arrivalZones(OUTPOST)).toEqual(['easternApron', 'sallyHall', 'northCorridor', 'coolantNear', 'coolantFar', 'galleryFar', 'stackTop', 'commsRoof']);
     expect(arrivalZones(FORECLOSURE)).toEqual(['westGate']);
   });
 

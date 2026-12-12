@@ -160,10 +160,15 @@ function driver() {
     let best = null, score = Infinity;
     const look = (x, y, z, kind, thing) => {
       const d = Math.hypot(x - p.x, y - p.y, z - p.z);
-      const seen = clearLine(x, y, z, kind === 'man' ? 0.8 : 6);
+      const seen = clearLine(x, y, z, kind === 'man' ? 0.8 : kind === 'suit' ? 2.2 : 6);
       const s = d + (seen ? 0 : 500);
       if (s < score) { score = s; best = { x, y, z, d, seen, kind, thing }; }
     };
+    const boss = op.campaign.director?.commanderBoss;
+    if (tags?.includes('commander') && boss?.onRooftop) {
+      const cockpit = boss.zones.find(z => z.id === 'cockpit').center;
+      look(cockpit.x, cockpit.y, cockpit.z, 'suit', boss);
+    }
     for (const e of ctx.enemies.alive) if (tagged(tags, e)) look(e.center.x, e.center.y, e.center.z, 'man', e);
     for (const v of ctx.enemies.vehicles?.live ?? []) {
       if (!v.alive || (tags && !tags.includes(v.tag)) || !v.tag) continue;
@@ -389,6 +394,21 @@ export default async function play(page, h) {
   await page.waitForFunction(() => window.__op2?.campaign?.runner?.beat, null, { timeout: 90000 });
   await page.evaluate(driver);
 
+  const skipBoss = async () => {
+    await until(d => d.doors.warRoomStairs === 1 || d.beat === 'rooftop', 24, 'roof access');
+    await tp(-13.7, 14, -65);
+    await beatIs('rooftop', 14);
+    await page.evaluate(async () => {
+      const b = window.__op2.campaign.director.commanderBoss;
+      const zone = b.zones.find(z => z.id === 'reactor');
+      for (let i = 0; i < 80 && b.alive; i++) {
+        b.direct(zone.collider, zone.center, 900, 'rocket', 'autocannon');
+        await new Promise(r => setTimeout(r, 50));
+      }
+    });
+    await beatIs('ending', 12);
+  };
+
   const stretches = {
     async film() {
       await beatIs('briefing', 60);
@@ -406,12 +426,13 @@ export default async function play(page, h) {
         const { ctx } = window.__op2;
         window.__rideGun = setInterval(() => {
           const s = ctx.progression.callInsManager.seats.seat;
-          if (!s) return;
+          if (!s || s.guide) return;
           const eye = s.view.position;
           let best = null, near = 300;
           for (const e of ctx.enemies.alive) { const d = e.center.distanceTo(eye); if (d < near) { near = d; best = e; } }
           if (!best) return;
           const dx = best.center.x - eye.x, dy = best.center.y - eye.y, dz = best.center.z - eye.z;
+          s.point.copy(best.center);
           s.yaw = Math.atan2(-dx, -dz);
           s.pitch = Math.atan2(dy, Math.hypot(dx, dz));
         }, 120);
@@ -716,28 +737,27 @@ export default async function play(page, h) {
       await h.sleep(2500);
       await snap('boss');
       log.push({ boss: await hud(), s: await state() });
-      const body = () => page.evaluate(() => {
-        const b = window.__op2.ctx.enemies.outpost.commander.person.body;
-        return b ? { at: b.position.toArray().map(Math.round), hp: Math.round(b.health), max: Math.round(b.maxHealth), armor: Math.round(b.armor) } : null;
-      });
-      log.push({ him: await body() });
-      const first = await fight(['commander'], { seconds: 40, gun: 'autocannon', heavy: 'rocket', until: 'op.campaign.runner.describe().doors.warRoomStairs === 1' });
-      log.push({ first, him: await body(), s: await state() });
-      if (first !== 'ended') { await cheat('the first 40% of him did not come off in 40 s'); await page.evaluate(() => { const { ctx } = window.__op2; const b = ctx.enemies.outpost.commander.person.body; for (let i = 0; i < 80 && b.health / b.maxHealth > 0.56; i++) ctx.enemies.applyDamage(b, { amount: 400, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' }); }); }
-      await until(d => d.doors.warRoomStairs === 1, 8, 'he runs');
-      await h.sleep(2000);
+      await until(d => d.doors.warRoomStairs === 1, 23, 'he runs');
       await snap('he-runs');
-      log.push({ fled: await hud(), him: await body() });
-      await walk(0, 10, -72, { seconds: 10, within: 2.5 });
-      await walk(-13.7, 14, -65.8, { seconds: 14, within: 2 });
-      await snap('roof');
-      const roof = await fight(['commander', 'boss.west', 'boss.east'], { seconds: 60, gun: 'autocannon', heavy: 'rocket', until: 'op.campaign.runner.beat?.id !== "commander"' });
-      log.push({ roof, him: await body(), s: await state() });
-      if (roof !== 'ended') {
-        await cheat('he did not die in a minute');
-        await page.evaluate(async () => { const { ctx } = window.__op2; const b = ctx.enemies.outpost.commander.person.body; for (let i = 0; i < 200 && b.alive; i++) { ctx.enemies.applyDamage(b, { amount: 1e6, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' }); await new Promise(r => setTimeout(r, 30)); } });
+      await walk(0, 10, -75.6, { seconds: 8, within: 1 });
+      await walk(-13.7, 10, -76, { seconds: 8, within: 1 });
+      if (!(await walk(-13.7, 14, -65.8, { seconds: 10, within: 1 }))) {
+        await cheat('missed the roof stair');
+        await tp(-13.7, 14, -65);
       }
-      await beatIs('ending', 12);
+      await beatIs('rooftop', 12);
+      await stretches.rooftop();
+    },
+    async rooftop() {
+      await beatIs('rooftop', 40);
+      await dieHere('the roof entrance');
+      await snap('roof');
+      const roof = await fight(['commander'], { seconds: 65, gun: 'autocannon', heavy: 'autocannon', until: 'op.campaign.runner.beat?.id === "ending"' });
+      log.push({ roof, him: await page.evaluate(() => window.__op2.campaign.director.commanderBoss.hudState), s: await state() });
+      if (roof !== 'ended') {
+        await cheat('could not finish the exosuit in 65 seconds');
+        await skipBoss();
+      }
     },
     async ending() {
       await beatIs('ending', 40);
@@ -760,9 +780,7 @@ export default async function play(page, h) {
         window.__op2.campaign.host.film.reset();
         window.__op2.campaign.runner.start('commander');
       });
-      await page.waitForFunction(() => window.__op2.ctx.enemies.outpost.commander.person.body, null, { timeout: 10000 });
-      await page.evaluate(async () => { const { ctx } = window.__op2; const b = ctx.enemies.outpost.commander.person.body; for (let i = 0; i < 400 && b.alive; i++) { ctx.enemies.applyDamage(b, { amount: 1e6, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' }); await new Promise(r => setTimeout(r, 30)); } });
-      await beatIs('ending', 12);
+      await skipBoss();
       await stretches.ending();
     },
     /** Play again on the same page, and every beat fast-forwarded: what a first win leaves behind is what breaks a second. */
@@ -795,8 +813,7 @@ export default async function play(page, h) {
       }
       log.push({ secondCommander: await read(), s: await state() });
       await h.sleep(1500);
-      await page.evaluate(async () => { const { ctx } = window.__op2; for (let i = 0; i < 300; i++) { const b = ctx.enemies.outpost.commander.person.body; if (b?.alive) ctx.enemies.applyDamage(b, { amount: 1e6, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' }); await new Promise(r => setTimeout(r, 30)); if (window.__op2.campaign.runner.beat?.id === 'ending') break; } });
-      await beatIs('ending', 10);
+      await skipBoss();
       await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 45000 });
       await page.keyboard.press('KeyE');
       await page.waitForFunction(() => document.querySelector('.scr-complete')?.style.display === '', null, { timeout: 30000 });

@@ -22,7 +22,7 @@ export const OUTPOST_LINES: readonly Line[] = [
   council('brief.thanks', 'The door gun is a courtesy. The Council thanks you for your continued compliance.'),
 
   // Insertion
-  pilot('in.wire', 'Two minutes to the wire. Door\'s yours, contractor. Anything on that compound is billable.'),
+  pilot('in.wire', 'Door\'s yours, contractor. Anything on that compound is billable.'),
   pilot('in.armour', 'That\'s armour in the yard. Save your belt, it just bounces.'),
   pilot('in.ground', 'Rest of them have gone to ground. They show through walls. Bringing us round on them.'),
   pilot('in.clear', 'That\'s the lot. Taking her round to the drop.'),

@@ -261,7 +261,10 @@ export class PvpSession {
   private readonly predicted = new Map<number, { slot: number; zone: PvpHitZone }>();
   /** The loadout guns' rows with their mods on, made when first asked for. */
   private readonly modded = new Map<WeaponId, PvpWeaponStats>();
-  private readonly requests: { kind: PvpPickupState['kind']; id: number; age: number; capsule: PvpCapsuleKind | null; hand: WeaponId | null }[] = [];
+  private readonly requests: {
+    kind: PvpPickupState['kind']; id: number; age: number; capsule: PvpCapsuleKind | null;
+    hand: WeaponId | null; weapon: WeaponId | null; ammo?: number;
+  }[] = [];
   private swapHintIn = 0;
   private readonly lastPos: [number, number, number] = [0, 0, 0];
   private readonly ownPos: [number, number, number] = [0, 0, 0];
@@ -296,7 +299,7 @@ export class PvpSession {
         onShot: (_p, muzzle) => this.bridge.playAudio('pvp.remote.shot', [muzzle.x, muzzle.y, muzzle.z]),
       });
       this.pickups = new PvpPickupVisuals(scene, {
-        onPickupRequest: (kind, id) => this.requestPickup(kind, id),
+        onPickupRequest: (kind, id, weapon, ammo) => this.requestPickup(kind, id, weapon, ammo),
         onJumpPad: (_pad, v) => {
           this.bridge.applyLocalImpulse([v.x, v.y, v.z], 'jump_pad');
           this.bridge.playAudio('pvp.jumppad');
@@ -542,7 +545,14 @@ export class PvpSession {
     // A power weapon in this player's own record that they do not have yet was just handed to them.
     const w = own.weaponId;
     if (w && Object.hasOwn(PVP_PICKUP_WEAPONS, w) && !this.carried.has(w)) {
-      const asked = this.requests.find(r => r.kind !== 'capsule');
+      // A pad disappearing can precede this snapshot (and can also mean another player got it).
+      // Match the grant to the requested item, keeping the last retry and consuming any earlier ones.
+      let asked: typeof this.requests[number] | undefined;
+      for (let i = this.requests.length - 1; i >= 0; i--) {
+        if (this.requests[i].weapon !== w) continue;
+        asked ??= this.requests[i];
+        this.requests.splice(i, 1);
+      }
       if (this.carried.size >= PVP_VITALS.maxCarriedPickups) {
         // Both hands were full, so this was a swap. The server put down the power weapon that was in hand when it was asked
         // for, or failing that the first one carried (server/sim/pickups.ts `give`): the same one is taken off here.
@@ -554,8 +564,7 @@ export class PvpSession {
         }
       }
       this.carried.add(w);
-      const dropped = asked?.kind === 'dropped' ? this.pickups?.dropped.get(asked.id)?.ammo : undefined;
-      this.bridge.grantWeapon(w, dropped ?? PVP_PICKUP_WEAPONS[w as keyof typeof PVP_PICKUP_WEAPONS].ammo);
+      this.bridge.grantWeapon(w, asked?.ammo ?? PVP_PICKUP_WEAPONS[w as keyof typeof PVP_PICKUP_WEAPONS].ammo);
       this.bridge.playAudio('pvp.pickup.weapon');
     }
     const over = (own.flags & PVP_PLAYER_FLAG.overcharged) !== 0;
@@ -613,14 +622,14 @@ export class PvpSession {
     this.feedHud();
   }
 
-  /** A pad this player asked for has gone on its wait: it was theirs. Weapons arrive by the snapshot; capsules are told here. */
+  /** Only capsules use the pad state as confirmation. Weapon requests live until the snapshot or timeout. */
   private granted(states: readonly PvpPickupState[]): void {
     for (let i = this.requests.length - 1; i >= 0; i--) {
       const r = this.requests[i];
+      if (r.kind !== 'capsule' || !r.capsule) continue;
       const s = states.find(x => x.kind === r.kind && x.id === r.id);
       if (!s || (s.state !== 'respawning' && s.state !== 'gone')) continue;
       this.requests.splice(i, 1);
-      if (r.kind !== 'capsule' || !r.capsule) continue;
       const def = PVP_CAPSULES[r.capsule];
       if (r.capsule === 'speed') this.speedSec = def.durationSec;
       // Overcharge is announced by the player's own flag in the snapshot, which cannot be someone else's.
@@ -737,7 +746,7 @@ export class PvpSession {
     return this.link.send({ op: C2S_GADGET, seq: ++this.shotSeq, tick: this.serverTick, kind, origin: [eye[0], eye[1], eye[2]], dir: [fwd[0], fwd[1], fwd[2]], charge: Math.min(1, Math.max(0, charge)) });
   }
 
-  private requestPickup(kind: PvpPickupState['kind'], id: number): void {
+  private requestPickup(kind: PvpPickupState['kind'], id: number, weapon: WeaponId | null, ammo?: number): void {
     if (!this.alive) return;
     // Both hands full: asking would swap the weapon in hand for this one, so it is only asked on purpose, with E held.
     // (Standing on a pile of dropped weapons would otherwise swap, and swap back, for as long as the player stood there.)
@@ -750,7 +759,7 @@ export class PvpSession {
     }
     if (!this.link.send({ op: C2S_PICKUP_REQ, kind, id })) return;
     const capsule = kind === 'capsule' ? this.pickups?.capsules.find(c => c.id === id)?.kind ?? null : null;
-    this.requests.push({ kind, id, age: 0, capsule, hand: this.local?.weaponId ?? null });
+    this.requests.push({ kind, id, age: 0, capsule, weapon, ammo, hand: this.local?.weaponId ?? null });
     if (this.requests.length > 8) this.requests.shift();
   }
 

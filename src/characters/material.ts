@@ -651,6 +651,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // When a character owns a live dynamic UV blood map, global blotches step back so localized wound bleeding leads.
     float t = mix(0.9, 0.7, gBlood);
     float m = smoothstep(t, t + 0.2, grain * 0.7 + macro.a * 0.14 + micro.r * 0.16 + (1.0 - vColorAO.a) * 0.3);
+    // Even the deepest creases start dry, then darken as the stain spreads out of them.
+    m *= smoothstep(0.0, 0.45, gBlood);
     sAlb = mix(sAlb, mix(vec3(0.15, 0.004, 0.005), vec3(0.07, 0.002, 0.004), macro.a) * sDried, m * 0.9);
     sRough = mix(sRough, mix(0.2, 0.62, sDry), m);
     sMetal *= 1.0 - m;

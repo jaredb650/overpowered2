@@ -12,6 +12,8 @@ import { authorScrapyard } from './scrapyard';
 import { authorTransit } from './transit';
 import * as THREE from 'three';
 
+export { LEVEL, RING } from './layout';
+
 export interface MapStage {
   label: string;
   run(k: Kit, spec: MapSpec): void;

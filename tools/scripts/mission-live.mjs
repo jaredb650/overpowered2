@@ -80,7 +80,7 @@ export default async function missionLive(page, h) {
     const { ctx } = window.__op2;
     const rig = ctx.progression.callInsManager.seats;
     const s = rig.seat;
-    if (!s) return null;
+    if (!s || s.guide) return null;
     const eye = s.view.position;
     let best = null;
     let near = 400;
@@ -90,6 +90,9 @@ export default async function missionLive(page, h) {
     }
     if (best) {
       const dx = best.center.x - eye.x, dy = best.center.y - eye.y, dz = best.center.z - eye.z;
+      // Feed the new point to the stabilizer too. Otherwise it corrects
+      // most of the test input back to the previous ground point every frame.
+      s.point.copy(best.center);
       s.yaw = Math.atan2(-dx, -dz);
       s.pitch = Math.atan2(dy, Math.hypot(dx, dz));
     }
@@ -113,7 +116,7 @@ export default async function missionLive(page, h) {
       await until(d => d.beat === 'insertion', 60, 'insertion');
       await h.sleep(4000);
       await seat(true);
-      const shots = [12, 30, 55, 80, 105, 122];
+      const shots = [6, 15, 25, 36, 48, 54];
       const start = Date.now();
       let next = 0;
       for (;;) {
@@ -127,7 +130,7 @@ export default async function missionLive(page, h) {
           next++;
         }
         if (t > 175) throw new Error('ride never ended');
-        await h.sleep(200);
+        await h.sleep(110);
       }
       await seat(false);
       log.push({ rideSeconds: Math.round((Date.now() - start) / 1000) + 4 });
@@ -172,8 +175,12 @@ export default async function missionLive(page, h) {
       await note('at the guardhouse');
       await until(d => d.tags['soft.first']?.endsWith('/8') && !d.tags['soft.first'].startsWith('0'), 25, 'crew booked');
       await h.sleep(8000);
-      await kill('soft.first', 'soft.truck1', 'soft.truck2', 'lz.rim');
-      await until(d => d.tags['soft.truck3'], 12, 'west road');
+      // Destroyed transports can still unload their crew over the next few frames.
+      for (let n = 0; n < 16 && !(await read()).tags['soft.truck3']; n++) {
+        await kill('soft.first', 'soft.truck1', 'soft.truck2', 'lz.rim');
+        await h.sleep(750);
+      }
+      await until(d => d.tags['soft.truck3'], 4, 'west road');
       await h.shot('soft-2');
       await h.sleep(14000);
       await note('second wave');
@@ -379,41 +386,35 @@ export default async function missionLive(page, h) {
       await h.sleep(3000);
       await h.shot('boss-0');
       const at = () => page.evaluate(() => {
-        const b = window.__op2.ctx.enemies.outpost.commander.person.body;
-        return b ? { at: b.position.toArray().map(Math.round), hp: Math.round(b.health), max: Math.round(b.maxHealth), armor: Math.round(b.armor) } : null;
+        const b = window.__op2.campaign.director.commanderBoss;
+        const fill = document.querySelector('.op-boss .fc-fill');
+        return { at: b.position.toArray().map(Math.round), ...b.hudState, bar: fill?.getBoundingClientRect().width };
       });
       log.push({ boss: await at(), hud: await hud() });
-      // He is in the heavy suit, so it takes the plates first, as it would a player.
-      await page.evaluate(async () => {
-        const { ctx } = window.__op2;
-        const b = ctx.enemies.outpost.commander.person.body;
-        for (let i = 0; i < 120 && b.health / b.maxHealth > 0.56; i++) {
-          ctx.enemies.applyDamage(b, { amount: 120, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' });
-          await new Promise(r => setTimeout(r, 30));
-        }
-      });
-      await until(d => d.doors.warRoomStairs === 1, 12, 'he runs');
-      await h.sleep(3000);
+      await until(d => d.doors.warRoomStairs === 1, 22, 'he runs');
       await h.shot('boss-1');
-      log.push({ boss: await at(), hud: await hud() });
-      await tp(-14, 14, -62, Math.PI);
-      await h.sleep(1500);
-      await face(0, 15, -70);
-      await h.sleep(600);
+      await tp(-13.7, 14, -65, -1.38);
+      await until(d => d.beat === 'rooftop', 15, 'roof checkpoint');
+      await h.sleep(2500);
       await h.shot('boss-2');
-      await page.waitForFunction(() => window.__op2.ctx.enemies.outpost.commander.mortars.stage !== 'idle', null, { timeout: 24000 });
-      await h.sleep(1500);
+      log.push({ boss: await at(), hud: await hud() });
+      await page.waitForFunction(() => window.__op2.campaign.director.commanderBoss.hudState.mortarActive, null, { timeout: 24000 });
+      await h.sleep(900);
       await h.shot('boss-3');
-      log.push({ boss: await at(), hud: await hud(), mortar: await page.evaluate(() => window.__op2.ctx.enemies.outpost.commander.mortars.stage) });
-      // A boss takes only so much from one hit, whatever the hit.
-      await page.evaluate(async () => {
-        const { ctx } = window.__op2;
-        const b = ctx.enemies.outpost.commander.person.body;
-        for (let i = 0; i < 200 && b.alive; i++) {
-          ctx.enemies.applyDamage(b, { amount: 1e6, type: 'true', point: b.center.clone(), dir: b.center.clone().set(0, 0, -1), force: 0, source: 'rocket' });
-          await new Promise(r => setTimeout(r, 30));
+      const damageTo = fraction => page.evaluate(async stop => {
+        const boss = window.__op2.campaign.director.commanderBoss;
+        const zone = boss.zones.find(z => z.id === 'reactor');
+        for (let i = 0; i < 60 && boss.health > boss.maxHealth * stop; i++) {
+          boss.direct(zone.collider, zone.center, 900, 'rocket', 'autocannon');
+          await new Promise(r => setTimeout(r, 100));
         }
-      });
+      }, fraction);
+      for (const threshold of [0.62, 0.31, 0]) {
+        await damageTo(threshold);
+        await h.sleep(threshold ? 2400 : 600);
+        log.push({ boss: await at(), hud: await hud() });
+        await h.shot('boss-hp-' + Math.round(threshold * 100));
+      }
       await until(d => d.beat === 'ending', 12, 'ending');
     },
     /** His last words, the receipt, the film, the screen with the bill on it, and back round to the top. */
@@ -422,11 +423,11 @@ export default async function missionLive(page, h) {
       await h.sleep(2000);
       await h.shot('end-0');
       log.push({ hud: await hud(), box: await page.evaluate(() => document.querySelector('.cmd-box.on:not(.ms-radio)')?.textContent ?? null) });
-      await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 15000 });
+      await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 43000 });
       await h.sleep(5000);
       await h.shot('end-1');
       log.push({ hud: await hud() });
-      await seek(1, 13);
+      await seek(3, 10);
       await page.waitForFunction(() => window.__op2.campaign.result !== null, null, { timeout: 30000 });
       await page.waitForFunction(() => document.querySelector('.scr-complete')?.style.display === '', null, { timeout: 20000 });
       await h.sleep(1600);
@@ -520,8 +521,8 @@ export default async function missionLive(page, h) {
         window.__op2.campaign.host.film.reset();
         window.__op2.campaign.runner.start('ending');
       });
-      await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 15000 });
-      await seek(1, 13);
+      await page.waitForFunction(() => window.__op2.campaign.host.film.playing, null, { timeout: 43000 });
+      await seek(3, 10);
       await page.waitForFunction(() => document.querySelector('.scr-complete')?.style.display === '', null, { timeout: 30000 });
       await h.sleep(2500);
       await h.shot('unlock-0');
@@ -573,7 +574,7 @@ export default async function missionLive(page, h) {
       await until(d => d.beat === 'briefing', 60, 'briefing');
       await h.sleep(700);
       await h.shot('film-0');
-      for (const [i, c, name] of [[0, 11, 'film-1'], [1, 6, 'film-2'], [2, 6, 'film-3'], [3, 2, 'film-4'], [3, 7, 'film-5']]) {
+      for (const [i, c, name] of [[0, 5, 'film-1'], [1, 6, 'film-2'], [2, 4, 'film-3'], [3, 8, 'film-4'], [4, 7, 'film-5'], [5, 4, 'film-6']]) {
         await seek(i, c);
         await h.sleep(500);
         await h.shot(name);

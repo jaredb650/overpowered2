@@ -11,6 +11,24 @@ import {
 } from './plan';
 import type { Site } from './site';
 
+const GOLD: Rgb = [1, 0.64, 0.14];
+
+/** Follow the amber paint through the raid. Red lamps still mean a shutter the Commander controls. */
+function wayfinding(s: Site): void {
+  const west = Math.PI / 2, south = Math.PI;
+  for (const [x, z, yaw] of [
+    [-5, -17.5, west], [-8.5, -17.5, west],
+    [-19, -18, 0], [-26, -18, 0], [-41, -18, 0], [-48, -18, 0],
+    [-15, -39, 0], [-30, -39, 0], [-37, -39, 0], [-53, -39, 0],
+    [-23, -42.5, west], [-46, -42.5, -west], [-34, -43, 0],
+    [22, -71.2, south], [50, -71.2, south], [24, -47.4, south], [46, -47.4, south],
+    [44, -42, south], [44, -34.4, south], [20, -29.5, west], [14, -30, west],
+  ] as const) s.floorWords('CHEVRON', x, 0, z, yaw, 1.25, GOLD);
+  for (const [x, z] of [[-15, -39], [-30, -39], [-37, -39], [-53, -39], [44, -41.5], [13, -30]] as const) {
+    s.fill(x, 2.2, z, 14, 6, 'orange');
+  }
+}
+
 const DARK: Rgb = [0.24, 0.26, 0.3];
 
 /** Red lamp and a hazard band over a door that the Commander works himself, so a shut one reads as shut and not as a wall. */
@@ -100,8 +118,13 @@ function bedRow(s: Site, x: number, dir: number, z0: number, z1: number, tint: R
       g.use('steelDark').bevel(cx, y, z, 0.44, 0.03, 0.94, 0.01);
       const t = k.rand(0.7, 1);
       g.use('paintWhite').tint(tint[0] * t, tint[1] * t, tint[2] * t).bevel(cx, y + 0.1, z, 0.4, 0.075, 0.9, 0.03);
+      // Faded pillows at the head, folded blankets and footlockers at the other end.
+      g.tint(0.82, 0.78, 0.67).box(cx, y + 0.225, z - 0.66, 0.31, 0.05, 0.17);
+      g.tint(0.25 + 0.1 * (i % 3), 0.34, 0.28).box(cx, y + 0.211, z + 0.58, 0.405, 0.036, 0.27);
       g.tint(1);
     }
+    g.use('panel').box(cx, 0.17, z + 0.36, 0.36, 0.17, 0.45);
+    g.use('steel').box(cx + dir * 0.364, 0.2, z + 0.36, 0.01, 0.046, 0.12);
   }
   s.cover(Math.min(x, x + dir * depth), z0, Math.max(x, x + dir * depth), z1, 1.8);
 }
@@ -177,8 +200,10 @@ function tableUp(s: Site, x: number, z: number): void {
   g.tint(1).use('steelDark');
   for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(x + a * 1.1, 0.36, z + b * 0.34, 0.03, 0.36, 0.03, FACE.sides);
   for (let i = 0; i < 5; i++) {
-    const ox = k.rand(-1, 1), oz = k.rand(-0.32, 0.32);
-    g.use('paintWhite').tint(0.7).cyl(x + ox, 0.77, z + oz, x + ox, 0.79, z + oz, 0.11, 0.1, 8);
+    const px = x + (i - 2) * 0.46 + k.rand(-0.04, 0.04), pz = z + (i % 2 ? 0.21 : -0.21) + k.rand(-0.04, 0.04);
+    g.use('steel').tint(0.6).box(px, 0.782, pz, 0.21, 0.012, 0.155);
+    g.use('paintWhite').tint(0.85).cyl(px - 0.05, 0.795, pz, px - 0.05, 0.84, pz, 0.085, 0.12, 8);
+    if (i % 2) g.use('paintRed').cyl(px + 0.13, 0.795, pz, px + 0.13, 0.93, pz, 0.041, 0.053, 8);
   }
   g.tint(1);
   s.solid(x - 1.3, 0, z - 0.5, x + 1.3, 0.77, z + 0.5);
@@ -214,6 +239,20 @@ function kitchen(s: Site): void {
   counter(35, -78 + SKIN, 46, -77);
   counter(14 + SKIN, -78 + SKIN, 16, -71);
   counter(38, -74.8, 45, -73.2);
+  for (const x of [36.2, 38, 39.8]) {
+    g.use('steel').box(x, 1.36, -77.56, 0.78, 0.4, 0.34);
+    g.use('steelDark').box(x, 1.4, -77.2, 0.65, 0.26, 0.022);
+    g.use('emissiveOrange').box(x, 1.064, -77.2, 0.26, 0.016, 0.03);
+    g.use('steel').box(x, 1.59, -77.125, 0.48, 0.03, 0.035);
+  }
+  for (const x of [41.5, 42.4, 45]) {
+    for (let i = 0; i < 7; i++) g.use('steel').box(x, 0.979 + i * 0.048, -77.5, 0.36, 0.018, 0.27);
+  }
+  for (const x of [39, 41, 43]) {
+    g.use('steel').cyl(x, 0.96, -74, x, 1.3, -74, 0.24, 0.28, 10);
+    g.use('steelDark').cyl(x, 1.3, -74, x, 1.31, -74, 0.24, 0.24, 10);
+    g.box(x, 1.2, -74, 0.36, 0.03, 0.05);
+  }
   machine(k, 54, 0, -76.8, Math.PI, 3, 1.7, 1.4);
   for (const x of [20, 40, 52]) s.bar(x, r.ceil, -74, 0, 3, 'white', 26, 10);
   // A rail round the stairs up from the gallery, so the hole in the floor is not a surprise.
@@ -268,7 +307,7 @@ function guardRoom(s: Site): void {
   s.spec.pickup(16, 0.3, -35);
 }
 
-/** The one long room inside: ribs, bar lights and nothing to stand behind, so a line of men walking down it has time to mean it. */
+/** Offset cover leaves the advancing line visible along the full length of Plate Hall. */
 function plateHall(s: Site): void {
   const r = PLATE, k = s.k, g = k.geo;
   s.dressRoom(r);
@@ -282,7 +321,10 @@ function plateHall(s: Site): void {
   s.line(13, -24.1, 55, -23.9, r.paint, 0.012);
   s.line(13, -30.2, 55, -30.08, [0.5, 0.52, 0.56], 0.012);
   s.line(13, -18, 55, -17.88, [0.5, 0.52, 0.56], 0.012);
-  // Flush along the south wall, and only at the ends: two places to duck, neither in the middle of the hall.
+  // Two offset firing positions leave a clean centre lane and a route along each wall.
+  s.crate(31, -28, 34, -26, 1.2, [0.46, 0.54, 0.56]);
+  s.crate(23, -21, 26, -19, 1.05, [0.58, 0.47, 0.3]);
+  s.floorWords('STACK', 31, 0, -30.8, Math.PI / 2, 0.8, GOLD);
   s.crate(13, -16 - SKIN - 1, 17, -16 - SKIN, 1.2, DARK);
   s.crate(50, -16 - SKIN - 1, 55.9, -16 - SKIN, 1.2, DARK);
   s.crate(51.4, -32 + SKIN, 55.9, -30.6, 1.2, DARK);
@@ -292,6 +334,7 @@ function plateHall(s: Site): void {
 }
 
 export function authorRooms(s: Site): void {
+  wayfinding(s);
   sally(s);
   southCorridor(s);
   bunks(s);

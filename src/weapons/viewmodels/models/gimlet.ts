@@ -5,6 +5,7 @@
  * in the ACOG's place and an M203-style launcher under the handguard. Its flip-up irons show only with no optic on.
  * Origin at the top of the grip.
  */
+import { Euler, Vector3 } from 'three';
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { bakeAo } from '../kit/ao';
@@ -18,7 +19,7 @@ import { damp } from '../../../core/math';
 import { bump, hold, inOut, inQuad, outCubic, seg } from '../curves';
 import { fill, pullTrigger } from './common';
 import type { Anim, ViewDef } from '../def';
-import { impact, moveMagazine } from './rifleSwap';
+import { moveMagazine } from './rifleSwap';
 import { HANDS } from '../poses';
 import { OPTIC_GLOWS, acog, acogShade, holoSight, redDot } from './optics';
 import { TORCH, weaponLight } from './light';
@@ -1080,6 +1081,13 @@ function buildGimlet(kit: Kit): Built {
 }
 
 const BOLT_TRAVEL = 0.05;
+const REST_ROT = [0.022, 0.08, 0] as const;
+const stockRotation = new Euler(...REST_ROT);
+const stockPoint = new Vector3();
+const stockStd = new Vector3(0, 0.035, 0.358);
+const stockPoly = new Vector3(0, 0.021, 0.365);
+const restStd = stockStd.clone().applyEuler(stockRotation);
+const restPoly = stockPoly.clone().applyEuler(stockRotation);
 /** How far the launcher's barrel slides forward to take a round. */
 const GL_SLIDE = 0.085;
 /** 0 rifle, 1 launcher up: eased, so the gun rolls over onto it. Module state, as there is one Gimlet in the hands. */
@@ -1140,22 +1148,31 @@ function clip(a: Anim): void {
   h.shape(HANDS.open, hold(p, 0, 0.055, 0.105, rise));
   h.shape(HANDS.cup, hold(p, rise * 0.73, rise, seat + 0.02, seat + 0.09));
 
-  // A short inward draw starts the turn. The front comes up late and sinks under its
-  // own weight before contact. Unwind the roll before the arm finishes extending.
-  const gather = hold(p, 0, 0.052, 0.052, 0.145);
-  const lift = hold(p, 0.02, 0.211, fromEmpty ? 0.722 : 0.652, 0.912);
-  const turn = hold(p, 0.04, 0.246, seat - 0.084, fromEmpty ? 0.806 : 0.884);
-  const pitch = hold(p, 0.066, 0.274, fromEmpty ? 0.77 : 0.71, 0.94);
-  const sag = hold(p, 0.22, seat - 0.04, seat - 0.04, seat + 0.084);
-  const punch = impact(p, seat, 0.204);
-  const settle = hold(p, 0.838, 0.908, 0.908, 0.989);
-  a.gunR.z -= 0.218 * lift + 0.409 * turn - 0.055 * sag - 0.062 * punch - 0.048 * settle;
-  a.gunR.x += 0.166 * pitch - 0.039 * gather - 0.066 * sag
-    + 0.044 * impact(p, seat + 0.012, 0.215) - 0.034 * hold(p, 0.868, 0.934, 0.934, 1);
-  a.gunR.y += 0.107 * turn + 0.038 * pitch - 0.017 * punch;
-  a.gunP.x += 0.018 * turn - 0.009 * punch - 0.012 * sag;
-  a.gunP.y += 0.093 * lift - 0.008 * gather - 0.016 * sag + 0.012 * punch - 0.009 * settle;
-  a.gunP.z += 0.041 * hold(p, 0, 0.144, 0.61, 0.875) - 0.033 * turn - 0.013 * settle;
+  // Tuck the stock back under the arm before the front finishes rising.
+  const release = fromEmpty ? 0.778 : 0.665;
+  const draw = hold(p, 0, rise * 0.94, release, 0.935);
+  const turn = hold(p, 0.035, rise + 0.085, fromEmpty ? 0.72 : release, 0.945);
+  const lift = hold(p, 0.045, rise + 0.125, release + 0.012, 1);
+
+  // Take the weight in one hand, then absorb the seat in one short stroke.
+  // Keep the small follow-through on the same side of rest throughout.
+  const load = inOut(seg(p, rise + 0.125, seat));
+  const press = hold(p, seat, seat + 0.042, seat + 0.042, seat + 0.18);
+  const pitch = (0.245 - 0.024 * load + 0.019 * press) * lift;
+  const yaw = 0.055 * turn;
+  const roll = -0.47 * turn;
+  a.gunR.x += pitch;
+  a.gunR.y += yaw;
+  a.gunR.z += roll;
+
+  // Pivot around the pad, including the rig's resting angles. Only the tuck
+  // moves the pad itself, even when the rest of the model reacts to contact.
+  const fixed = mods?.has('gimletStock');
+  stockRotation.set(REST_ROT[0] + pitch, REST_ROT[1] + yaw, roll);
+  stockPoint.copy(fixed ? stockPoly : stockStd).applyEuler(stockRotation);
+  a.gunP.add(fixed ? restPoly : restStd).sub(stockPoint);
+  a.gunP.y -= 0.032 * lift;
+  a.gunP.z += 0.032 * draw;
 
   if (p >= out) {
     // The two meshes overlap in time. Cancel the wrist roll on the fall so gravity
@@ -1180,21 +1197,18 @@ function clip(a: Anim): void {
   if (fromEmpty) {
     P.bolt!.position.z += (1 - outCubic(seg(p, 0.76, 0.81))) * BOLT_TRAVEL;
     P.boltCatch!.position.x += bump(p, 0.735, 0.795) * 0.0026;
-    const tap = impact(p, 0.757, 0.16);
-    a.gunR.z += 0.048 * tap;
-    a.gunR.x -= 0.027 * tap;
-    a.gunP.x += 0.008 * tap;
     h.to('boltReleaseHold', inOut(seg(p, 0.57, 0.757)));
     h.shape(HANDS.open, hold(p, 0.56, 0.68, 0.773, 0.86));
-    h.nudge.x -= 0.069 * hold(p, 0.56, 0.687, 0.695, 0.757);
+    h.nudge.x -= 0.038 * hold(p, 0.56, 0.687, 0.695, 0.757);
   } else {
     h.shape(HANDS.open, hold(p, 0.665, 0.739, 0.746, 0.86));
   }
-  const release = fromEmpty ? 0.778 : 0.665;
-  h.to(gl ? 'glHold' : 'gripL', inOut(seg(p, release, 0.945)));
-  const reach = hold(p, release, release + 0.072, release + 0.072, 0.945);
-  h.nudge.x -= 0.047 * reach;
-  h.nudge.y -= 0.035 * reach;
+  const reach = inOut(seg(p, release, 0.945));
+  h.to(gl ? 'glHold' : 'gripL', reach);
+  // The higher empty-reload pose already clears the magazine on the way forward.
+  const arc = 4 * reach * (1 - reach);
+  h.nudge.x -= (fromEmpty ? 0.032 : 0.047) * arc;
+  h.nudge.y -= (fromEmpty ? 0.018 : 0.035) * arc;
 }
 
 /** The launcher's: the barrel forward, the empty case out, a round from the pouch into the breech, the barrel home. */
@@ -1225,7 +1239,7 @@ export function gimletDef(kit: Kit): ViewDef {
     id: 'gimlet',
     model,
     pos: [0.135, -0.13, -0.42],
-    rot: [0.022, 0.08, 0],
+    rot: REST_ROT,
     // ADS with no optic: the post through the aperture, level. An optic brings its own (`mods`).
     sight: [0, IRONS, POST], rear: [0, IRONS, 0.088], relief: 0.6,
     recoil: { back: 0.028, lift: 0.002, pitch: 0.011, yaw: 0.006, roll: 0.009, omega: 46, zeta: 0.58 },

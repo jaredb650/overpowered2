@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { EventBus } from '../../core/events';
+import { OUTPOST } from '../../campaign/missions/outpost';
 import type { Ctx, GameEvents } from '../../core/contracts';
 import type { AiCombatJet } from '../../enemies/dogfight/aiJet';
 import type { DogfightNetBridge, DogfightWaves } from '../../enemies/dogfight/waves';
@@ -423,6 +424,31 @@ describe('Driveables co-op sync (13 vehicles + Badlands Motor Pool + guest hijac
       1.25,
     );
 
+    hostDrive.dispose();
+    guestDrive.dispose();
+  });
+
+  it('blocks Outpost guest takeovers on both peers, including requests from an older client', () => {
+    const { host, guest, deliver } = makeWorldPair();
+    for (const peer of [host, guest]) Object.assign(peer.w.ctx, { campaign: { runner: { mission: OUTPOST } } });
+    const hostVehicles = new Vehicles(host.w, makeFakeReplicas());
+    const guestVehicles = new Vehicles(guest.w, makeFakeReplicas());
+    const hostDrive = new Driveables(host.w, hostVehicles);
+    const guestDrive = new Driveables(guest.w, guestVehicles);
+    const position = new THREE.Vector3(10, 0, 20);
+    const hull = { uid: 77, def: { kind: 'humvee' }, alive: true, health: 220, position, quaternion: new THREE.Quaternion() };
+    (host.w.ctx.enemies.vehicles as unknown as { live: unknown[] }).live.push(hull);
+    hostVehicles.update(1000);
+    const id = guestVehicles.findHijackable(position, 10)!.id;
+    expect(guestDrive.findGuestHijackable(position, 10)).toBeNull();
+    guestDrive.requestVehicleHijack(id, true);
+    expect(guest.sent.some(m => m.event.t === 'vhijack')).toBe(false);
+    guest.w.send({ t: 'vhijack', vid: id, g: 1 });
+    deliver(guest, host, 1500);
+    expect(host.w.ctx.enemies.vehicles?.hijack).not.toHaveBeenCalled();
+    host.w.send({ t: 'vhijackok', kind: 'humvee', p: [10, 0, 20], y: 0, v: [0, 0, 0], hp: 1 });
+    deliver(host, guest, 1510);
+    expect(guest.completeHijack).not.toHaveBeenCalled();
     hostDrive.dispose();
     guestDrive.dispose();
   });

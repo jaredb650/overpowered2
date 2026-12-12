@@ -33,7 +33,7 @@ import { shockwave } from '../../enemies/bosses';
 import type { EnemyManager } from '../../enemies/EnemyManager';
 import type { ExtraTarget, VehicleSystem } from '../../enemies/vehicles';
 import { EXPLOSIONS } from '../../weapons/data';
-import { COMMS, LEVEL, ROOF_STAIR } from '../../world/map/outpost/plan';
+import { COMMS, LEVEL, ROOF_PLANT, ROOF_STAIR } from '../../world/map/outpost/plan';
 import { CommanderOfficerModel, type CommanderOfficerPose } from './commanderModel';
 import { CommanderSuitModel, type CommanderSuitMode, type SuitShieldState } from './commanderSuitModel';
 
@@ -88,14 +88,16 @@ export interface CommanderBossHudState {
   readonly staggered: boolean;
   readonly mortarActive: boolean;
   readonly reactorHot: boolean;
+  readonly warning: string;
+  readonly opening: number;
   readonly currentAttack: CommanderAttackKind;
 }
 
 export const COMMANDER_BOSS_CONFIG = {
   label: 'THE COMMANDER // MK-IV BASTION EXO',
-  maxHealth: 3400,
+  maxHealth: 4800,
   /** Cap per single damage instance so direct rockets hit hard without deleting the boss in 2 shots. */
-  maxHitShare: 0.085,
+  maxHitShare: 0.068,
   shieldMaxHealth: 700,
   phase2Frac: 0.65,
   phase3Frac: 0.35,
@@ -121,7 +123,7 @@ export const COMMANDER_BOSS_CONFIG = {
   maxTorsoRelYaw: 0.92,
 
   // Stagger & damage rules
-  staggerDuration: 2.6,
+  staggerDuration: 1.65,
   staggerExplosiveThreshold: 95,
   shieldSmallArmsMult: 0.12,
   shieldExplosiveMult: 1.25,
@@ -134,23 +136,22 @@ export const COMMANDER_BOSS_CONFIG = {
   legsMult: 0.85,
 
   // Minigun bursts
-  minigunCooldown: 4.8,
-  minigunCooldownP3: 3.4,
+  minigunCooldown: 3.1,
+  minigunCooldownP3: 2.4,
   minigunWindup: 0.62,
   minigunDuration: 1.7,
   minigunRate: 0.082,
-  minigunDamage: 12,
-  minigunSpread: 0.045,
+  minigunDamage: 9,
 
   // Mortar strikes (dorsal 6-tube rack)
-  mortarCooldown: 10.5,
-  mortarCooldownP3: 8.5,
+  mortarCooldown: 8.3,
+  mortarCooldownP3: 6.9,
   mortarCallDuration: 1.4,
   mortarLeadSeconds: 2.15,
   mortarRingLead: 1.25,
   mortarShellGap: 0.58,
   mortarRadius: 5.6,
-  mortarDamage: 52,
+  mortarDamage: 43,
   selfMortarRadius: 6.4,
   selfMortarDamage: 115,
   selfMortarStagger: 1.85,
@@ -158,18 +159,18 @@ export const COMMANDER_BOSS_CONFIG = {
   // Shield brace & bash
   braceCooldown: 9.5,
   braceDuration: 2.7,
-  bashCooldown: 10.0,
-  bashWindup: 0.62,
-  bashLungeDuration: 0.55,
+  bashCooldown: 6.4,
+  bashWindup: 0.88,
+  bashLungeDuration: 0.72,
   bashRecoverDuration: 1.45,
-  bashSpeed: 19.5,
-  bashReach: 3.0,
+  bashSpeed: 26,
+  bashReach: 2.4,
   bashDamage: 46,
   bashKnock: 15,
 
   // Phase 3 Overpressure Stomp
   stompCooldown: 7.5,
-  stompWindup: 0.45,
+  stompWindup: 0.85,
   stompTriggerDist: 8.5,
   stompRadius: 9.8,
   stompDamage: 42,
@@ -211,12 +212,10 @@ const ROOF_MAX_Z = COMMS.z1 - 2.6;
 
 /** Rooftop HVAC blocks, Comms Mast plinth, and stairwell hole to keep the suit cleanly outside of. */
 const ROOF_OBSTACLES: readonly { cx: number; cz: number; hx: number; hz: number }[] = [
-  { cx: -12, cz: -60, hx: 2.0, hz: 1.5 },
-  { cx: 12, cz: -60, hx: 2.0, hz: 1.5 },
-  { cx: 0, cz: -50, hx: 2.4, hz: 1.4 },
-  { cx: -12, cz: -36, hx: 1.6, hz: 2.0 },
-  { cx: 12, cz: -36, hx: 1.6, hz: 2.0 },
-  { cx: 0, cz: -34, hx: 2.4, hz: 1.2 },
+  ...ROOF_PLANT,
+  { cx: 18, cz: -74, hx: 1.5, hz: 1.1 },
+  { cx: -18, cz: -74, hx: 1.2, hz: 1.2 },
+  { cx: 19, cz: -30, hx: 1.2, hz: 1.2 },
   // Comms Mast plinth
   { cx: 0, cz: -74, hx: 1.5, hz: 1.5 },
   // Stairwell opening + rail
@@ -324,6 +323,9 @@ export class CommanderBoss implements ExtraTarget {
 
   // Rooftop AI timers & active attack state
   private strafeDir = 1;
+  private engaged = false;
+  private recovery = 0;
+  private readonly burstTarget = new THREE.Vector3();
   private strafeFlipIn = 4.2;
   private minigunCooldown = 1.6;
   private mortarCooldown = 4.5;
@@ -411,7 +413,35 @@ export class CommanderBoss implements ExtraTarget {
     return this.stage === 'rooftop_p1' || this.stage === 'rooftop_p2' || this.stage === 'rooftop_p3';
   }
 
+  /** A dodge opens the same weak points as interrupting the suit. Use the
+   * actual follow-through clock so animation, damage and HUD end together. */
+  private get opening(): number {
+    const c = COMMANDER_BOSS_CONFIG;
+    if (this.attack === 'shield_bash') {
+      const t = this.attackClock - c.bashWindup - c.bashLungeDuration;
+      if (t >= 0) return Math.max(0, c.bashRecoverDuration - t);
+    }
+    if (this.attack === 'shockwave_stomp' && this.stompDone)
+      return Math.max(0, c.stompWindup + 0.65 - this.attackClock);
+    return Math.max(this.staggerLeft, this.recovery);
+  }
+
+  private warning(inBlastZone: boolean): string {
+    const c = COMMANDER_BOSS_CONFIG;
+    if (this.onRooftop && !this.engaged) return 'Follow him up the stairs in the left bay';
+    if (this.attack === 'shield_bash' && this.attackClock < c.bashWindup + c.bashLungeDuration)
+      return 'CHARGE  /  Sidestep the red lane · Lure him into cover';
+    if (this.attack === 'shockwave_stomp' && !this.stompDone) return 'SHOCKWAVE  /  Jump as his foot comes down';
+    if (inBlastZone) return 'IMPACT  /  Dash out of the red circle';
+    if (this.opening > 0) return 'EXPOSED  /  Hit the cockpit or the glowing rear vents';
+    if (this.attack === 'minigun_burst') return 'ROTARY BURST  /  Move across his aim or get behind cover';
+    if (this.attack === 'shield_brace') return 'BRACED  /  Circle behind him for a reactor hit';
+    return '';
+  }
+
   get hudState(): CommanderBossHudState {
+    const p = this.ctx.player.position;
+    const inBlastZone = this.shells.some(s => s.live && s.ringed && s.point.distanceToSquared(p) < COMMANDER_BOSS_CONFIG.mortarRadius ** 2);
     return {
       visible:
         this.stage === 'intro_powerup' ||
@@ -430,7 +460,10 @@ export class CommanderBoss implements ExtraTarget {
       mortarActive:
         this.attack === 'mortar_strike' ||
         this.attack === 'walking_barrage' ||
-        this.attack === 'danger_close_mortars',
+        this.attack === 'danger_close_mortars' || this.shells.some(s => s.live),
+      warning: this.warning(inBlastZone),
+      // Keep the danger colour until the player is clear, even if the suit is vulnerable.
+      opening: inBlastZone ? 0 : this.opening,
       reactorHot: this.reactorHeat > 0.58 || this.staggerLeft > 0,
       currentAttack: this.attack,
     };
@@ -449,8 +482,8 @@ export class CommanderBoss implements ExtraTarget {
 
     this.detachPilotToWorld();
     this.officer.root.position.copy(WAR_OFFICER_START);
-    this.officer.root.rotation.set(0, 0, 0);
     this.officer.root.visible = true;
+    this.officer.root.rotation.set(0, 0, 0);
 
     this.suit.root.position.copy(this.position);
     this.suit.root.rotation.set(0, this.legYaw, 0);
@@ -493,6 +526,7 @@ export class CommanderBoss implements ExtraTarget {
     this.suit.root.visible = true;
     this.mountPilotInSeat();
     this.enterRooftopBattle();
+    this.engaged = true;
   }
 
   /** Resets everything off-screen and clears pending shells/beacons. */
@@ -523,6 +557,10 @@ export class CommanderBoss implements ExtraTarget {
 
   private resetCommon(): void {
     this.clock = 0;
+    this.engaged = false;
+    this.recovery = 0;
+    this.strafeDir = 1;
+    this.strafeFlipIn = 3;
     this.stageClock = 0;
     this.phase = 1;
     this.health = this.maxHealth;
@@ -578,11 +616,11 @@ export class CommanderBoss implements ExtraTarget {
   }
 
   private mountPilotInSeat(): void {
+    this.officer.root.visible = true;
     if (this.pilotMounted) return;
     this.suit.pilotMount.add(this.officer.root);
     this.officer.root.position.set(0, 0, 0);
     this.officer.root.rotation.set(0, 0, 0);
-    this.officer.root.visible = true;
     this.pilotMounted = true;
   }
 
@@ -925,13 +963,25 @@ export class CommanderBoss implements ExtraTarget {
     this.syncColliders();
 
     this.clearMarker();
-    this.hudUnmark = this.ctx.hud.marker(this.paintCenter, 'COMMANDER', '#ff5238');
+    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, 'COMMANDER', '#ff5238');
     this.callbacks.onRooftopReady?.();
   }
 
   // ---- Stage 2: Rooftop Boss Combat (3 Phases) -------------------------------------------------------------------
 
   private updateRooftopCombat(dt: number): void {
+    // Hold the reveal for the player. The pursuit can finish several seconds
+    // before they find the stairs, and fire must never pass through the slab.
+    const player = this.ctx.player;
+    if (player.position.y < ROOF_Y - 0.1) {
+      this.attack = 'none';
+      this.minigunCooldown = 1;
+      this.suit.update(dt, { mode: 'idle', mortarRackDeploy: 1 });
+      this.syncColliders();
+      return;
+    }
+    this.engaged = true;
+    this.recovery = Math.max(0, this.recovery - dt);
     // Check phase transitions by HP fraction
     const hpFrac = this.health / this.maxHealth;
     if (this.phase === 1 && hpFrac <= COMMANDER_BOSS_CONFIG.phase2Frac) {
@@ -947,14 +997,13 @@ export class CommanderBoss implements ExtraTarget {
     this.bashCooldown = Math.max(0, this.bashCooldown - dt);
     this.stompCooldown = Math.max(0, this.stompCooldown - dt);
 
-    const player = this.ctx.player;
     const dx = player.position.x - this.position.x;
     const dz = player.position.z - this.position.z;
     const dist = Math.hypot(dx, dz);
     const toPlayerYaw = Math.atan2(dx, dz);
 
     // Handle active Stagger (shield flung wide open exposing cockpit & chest!)
-    if (this.staggerLeft > 0) {
+    if (this.staggerLeft > 0 || this.recovery > 0) {
       this.staggerLeft = Math.max(0, this.staggerLeft - dt);
       this.spinRate = damp(this.spinRate, 0, 7, dt);
       this.reactorHeat = damp(this.reactorHeat, 0.92, 6, dt);
@@ -979,7 +1028,7 @@ export class CommanderBoss implements ExtraTarget {
 
     // Select a new attack if idle
     if (this.attack === 'none') {
-      this.chooseNextAttack(dist, player.position.y >= ROOF_Y - 1.5);
+      this.chooseNextAttack(dist, toPlayerYaw);
     }
 
     // Run active attack & movement
@@ -1021,7 +1070,7 @@ export class CommanderBoss implements ExtraTarget {
         this.braceCooldown = COMMANDER_BOSS_CONFIG.braceCooldown;
       }
     } else if (this.attack === 'shield_bash') {
-      const res = this.tickShieldBash(dt, toPlayerYaw);
+      const res = this.tickShieldBash(dt);
       mode = res.mode;
       progress = res.progress;
       moveSpeed = res.moveSpeed;
@@ -1029,6 +1078,7 @@ export class CommanderBoss implements ExtraTarget {
       this.spinRate = damp(this.spinRate, 0, 6, dt);
     } else if (this.attack === 'shockwave_stomp') {
       const res = this.tickShockwaveStomp(dt, toPlayerYaw);
+      progress = clamp(this.attackClock / COMMANDER_BOSS_CONFIG.stompWindup);
       mode = res.mode;
       targetReactorHeat = 0.85;
       this.spinRate = damp(this.spinRate, 0, 6, dt);
@@ -1083,7 +1133,9 @@ export class CommanderBoss implements ExtraTarget {
     this.phase = 2;
     this.stage = 'rooftop_p2';
     this.suit.setDamageStage(1);
-    this.bashCooldown = 2.0;
+    this.attack = 'none';
+    this.bashCooldown = 0;
+    this.phaseBreak();
     this.mortarCooldown = Math.min(this.mortarCooldown, 2.5);
     this.callbacks.onPhaseChange?.(2);
   }
@@ -1095,27 +1147,39 @@ export class CommanderBoss implements ExtraTarget {
     if (this.shieldState !== 'sheared') {
       this.shearShield();
     }
-    this.mortarCooldown = 1.2;
+    this.attack = 'none';
+    this.phaseBreak();
+    this.mortarCooldown = 0;
+    this.bashCooldown = 1.6;
     this.minigunCooldown = 1.5;
     this.stompCooldown = 2.0;
     this.callbacks.onPhaseChange?.(3);
   }
 
-  private chooseNextAttack(dist: number, playerOnRoof: boolean): void {
-    // Wait until player actually climbs up to the Comms Roof before bombarding them (still shoots if they peek stairs!)
-    if (!playerOnRoof && dist > 26) return;
+  private phaseBreak(): void {
+    this.strafeDir *= -1;
+    this.ctx.audio.play('boss_intro', { pitch: this.phase === 2 ? 1 : 0.8, volume: 0.7 });
+    this.ctx.camera.addTrauma(0.3);
+    this.suit.getReactorWorldCenter(_v0);
+    this.ctx.fx.sparks(_v0, _up, 24, 0xff8530);
+    this.ctx.render.lights.flash(_v0, 0xff5024, 18, 26, 0.45);
+  }
 
+  private chooseNextAttack(dist: number, yaw: number): void {
+    const c = COMMANDER_BOSS_CONFIG;
+    const warnings = (this.ctx.enemies as EnemyManager).aiWorld.telegraphs;
     // Phase 3: Overpressure Stomp if player rushes close without his shield
     if (this.phase === 3 && this.stompCooldown <= 0 && dist <= COMMANDER_BOSS_CONFIG.stompTriggerDist) {
       this.attack = 'shockwave_stomp';
       this.attackClock = 0;
       this.stompDone = false;
+      warnings.zone(this.position, c.stompRadius, c.stompWindup, 0xffaa30);
       this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.75, volume: 0.8 });
       return;
     }
 
     // Signature Mortar Strikes (available in all phases, escalating pattern!)
-    if (this.mortarCooldown <= 0 && playerOnRoof) {
+    if (this.mortarCooldown <= 0) {
       this.attack =
         this.phase === 3
           ? 'danger_close_mortars'
@@ -1127,14 +1191,12 @@ export class CommanderBoss implements ExtraTarget {
       return;
     }
 
-    // Phase 2 Hydraulic Shield Bash if shield intact and mid/close range
-    if (
-      this.phase === 2 &&
-      this.shieldState !== 'sheared' &&
-      this.bashCooldown <= 0 &&
-      dist <= 16.5 &&
-      dist >= 4.5
-    ) {
+    // The suit still has its shoulder when the shield is gone. Commit to the
+    // indicated lane immediately, so a late dodge can set up a collision.
+    if (this.phase >= 2 && this.bashCooldown <= 0 && dist >= 3 && dist <= 22) {
+      this.bashDir.set(Math.sin(yaw), 0, Math.cos(yaw));
+      warnings.lane(this.position, yaw, c.bashSpeed * c.bashLungeDuration * 0.85 + c.bashReach,
+        c.bashReach * 2, c.bashWindup);
       this.attack = 'shield_bash';
       this.attackClock = 0;
       this.bashHitDealt = false;
@@ -1162,6 +1224,7 @@ export class CommanderBoss implements ExtraTarget {
       this.minigunShotIn = 0;
       this.minigunWindupPlayed = false;
       this.minigunSweepSeed = rand(-1, 1);
+      this.burstTarget.copy(this.ctx.player.position);
     }
   }
 
@@ -1185,7 +1248,9 @@ export class CommanderBoss implements ExtraTarget {
 
     // Compute clean aimPitch (+ = UP, - = DOWN per suit convention)
     this.suit.getMuzzleWorldPos(_v0);
-    const p = this.ctx.player.position;
+    const p = this.burstTarget;
+    // The rotating assembly has inertia. Lateral movement can beat the sweep.
+    p.lerp(this.ctx.player.position, 1 - Math.exp(-dt * (this.phase === 3 ? 6.5 : 4.2)));
     const targetY = p.y + 1.15;
     const horiz = Math.max(0.5, Math.hypot(p.x - _v0.x, p.z - _v0.z));
     const aimPitch = clamp(Math.atan2(targetY - _v0.y, horiz), -0.55, 0.55);
@@ -1205,6 +1270,7 @@ export class CommanderBoss implements ExtraTarget {
 
     if (this.attackClock >= windup + duration) {
       this.attack = 'none';
+      this.recovery = this.phase === 1 ? 1.15 : 0.75;
       this.minigunCooldown =
         this.phase === 3 ? COMMANDER_BOSS_CONFIG.minigunCooldownP3 : COMMANDER_BOSS_CONFIG.minigunCooldown;
       this.ctx.audio.play('minigun_spindown', { position: this.position, volume: 0.6 });
@@ -1226,9 +1292,9 @@ export class CommanderBoss implements ExtraTarget {
     const rightZ = -Math.sin(this.torsoYaw);
 
     _v1.set(
-      player.position.x + rightX * sweepOffset + rand(-0.4, 0.4),
+      this.burstTarget.x + rightX * sweepOffset + rand(-0.4, 0.4),
       targetY + rand(-0.25, 0.25),
-      player.position.z + rightZ * sweepOffset + rand(-0.4, 0.4),
+      this.burstTarget.z + rightZ * sweepOffset + rand(-0.4, 0.4),
     );
     _dir.subVectors(_v1, muzzle).normalize();
 
@@ -1269,8 +1335,7 @@ export class CommanderBoss implements ExtraTarget {
     this.torsoYaw = dampAngle(this.torsoYaw, toPlayerYaw, COMMANDER_BOSS_CONFIG.torsoTurnRate * 0.7, dt);
     this.legYaw = dampAngle(this.legYaw, toPlayerYaw, COMMANDER_BOSS_CONFIG.legTurnRate * 0.5, dt);
 
-    const shellCount =
-      this.attack === 'danger_close_mortars' ? 5 : this.attack === 'walking_barrage' ? 5 : 4;
+    const shellCount = this.attack === 'mortar_strike' ? 4 : 5;
     const launchInterval = 0.18;
     const desiredLaunched = Math.min(
       shellCount,
@@ -1328,7 +1393,7 @@ export class CommanderBoss implements ExtraTarget {
     } else {
       // Phase 3 Broken Arrow: Danger-close ring right around the Commander AND the player (baitable!)
       canHitBoss = true;
-      if (idx < 2) {
+      if (idx === 0) {
         const a = rand(0, TAU);
         const r = rand(1.0, 3.8);
         tx = clamp(this.position.x + Math.sin(a) * r, ROOF_MIN_X, ROOF_MAX_X);
@@ -1422,7 +1487,7 @@ export class CommanderBoss implements ExtraTarget {
     audio.play('explosion_tank', { position: s.point, pitch: rand(0.92, 1.08), volume: 0.85 });
 
     // Damage player if within blast radius
-    if (player.alive) {
+    if (player.alive && player.position.y >= ROOF_Y - 0.1) {
       const pd = player.position.distanceTo(s.point);
       if (pd < COMMANDER_BOSS_CONFIG.mortarRadius) {
         const falloff = 1 - (pd / COMMANDER_BOSS_CONFIG.mortarRadius) * 0.55;
@@ -1458,7 +1523,6 @@ export class CommanderBoss implements ExtraTarget {
 
   private tickShieldBash(
     dt: number,
-    toPlayerYaw: number,
   ): { mode: CommanderSuitMode; progress: number; moveSpeed: number; reactorHeat: number } {
     this.attackClock += dt;
     const windup = COMMANDER_BOSS_CONFIG.bashWindup;
@@ -1471,19 +1535,29 @@ export class CommanderBoss implements ExtraTarget {
     let reactorHeat = 0.5;
 
     if (this.attackClock < windup) {
-      // Lock aim during windup
+      const toPlayerYaw = Math.atan2(this.bashDir.x, this.bashDir.z);
       this.torsoYaw = dampAngle(this.torsoYaw, toPlayerYaw, 8, dt);
       this.legYaw = dampAngle(this.legYaw, toPlayerYaw, 7, dt);
-      this.bashDir.set(Math.sin(this.legYaw), 0, Math.cos(this.legYaw));
+
       progress = (this.attackClock / windup) * 0.4;
       reactorHeat = 0.65;
     } else if (this.attackClock < windup + lunge) {
       const t = (this.attackClock - windup) / lunge;
       progress = 0.4 + t * 0.35;
       moveSpeed = COMMANDER_BOSS_CONFIG.bashSpeed * (1 - t * 0.3);
-      this.position.x += this.bashDir.x * moveSpeed * dt;
-      this.position.z += this.bashDir.z * moveSpeed * dt;
+      const travel = moveSpeed * dt;
+      const x = this.position.x + this.bashDir.x * travel;
+      const z = this.position.z + this.bashDir.z * travel;
+      this.position.set(x, ROOF_Y, z);
       this.constrainToRoof();
+      if (Math.hypot(this.position.x - x, this.position.z - z) > 0.01) {
+        this.ctx.audio.play('slam_impact', { position: this.position });
+        this.ctx.camera.addTrauma(0.45);
+        this.ctx.fx.sparks(this.position, _up, 40, 0xffb245);
+        this.bashCooldown = COMMANDER_BOSS_CONFIG.bashCooldown;
+        this.triggerStagger(2.25, this.position);
+        return { mode: 'stagger', progress: 0, moveSpeed: 0, reactorHeat: 1 };
+      }
 
       // Check bash impact against player
       const player = this.ctx.player;
@@ -1552,7 +1626,7 @@ export class CommanderBoss implements ExtraTarget {
       this.stompCooldown = COMMANDER_BOSS_CONFIG.stompCooldown;
     }
 
-    return { mode: 'mortar_call' };
+    return { mode: 'stomp' };
   }
 
   // ---- Rooftop Locomotion & Obstacle Avoidance -------------------------------------------------------------------
@@ -1571,13 +1645,13 @@ export class CommanderBoss implements ExtraTarget {
       this.strafeFlipIn = rand(3.2, 5.8);
     }
 
-    const fwd =
+    const fwd = this.phase === 3 && dist > 6 ? 1.25 :
       dist > COMMANDER_BOSS_CONFIG.preferredDistMax
         ? 1.0
         : dist < COMMANDER_BOSS_CONFIG.preferredDistMin
           ? -0.45
           : 0.2;
-    const lat = this.strafeDir * 0.75;
+    const lat = this.strafeDir * (this.phase === 3 ? 0.38 : 0.75);
 
     const dirX = dist > 0.01 ? dx / dist : 0;
     const dirZ = dist > 0.01 ? dz / dist : 1;
@@ -1591,9 +1665,15 @@ export class CommanderBoss implements ExtraTarget {
     if (mag > 0.01) {
       vx = (vx / mag) * speed;
       vz = (vz / mag) * speed;
+      const x = this.position.x;
+      const z = this.position.z;
       this.position.x += vx * dt;
       this.position.z += vz * dt;
       this.constrainToRoof();
+      if (Math.hypot(this.position.x - x, this.position.z - z) < speed * dt * 0.42 && this.strafeFlipIn < 3.8) {
+        this.strafeDir *= -1;
+        this.strafeFlipIn = 4.1;
+      }
     }
 
     this.legYaw = dampAngle(this.legYaw, toPlayerYaw, COMMANDER_BOSS_CONFIG.legTurnRate, dt);
@@ -1648,6 +1728,8 @@ export class CommanderBoss implements ExtraTarget {
   private triggerDeath(): void {
     const { audio, camera, fx, hud, progression, render } = this.ctx;
     this.stage = 'dying';
+    for (const s of this.shells) s.live = false;
+    for (const b of this.beacons) b.live = false;
     this.stageClock = 0;
     this.health = 0;
     this.attack = 'none';
@@ -1766,7 +1848,9 @@ export class CommanderBoss implements ExtraTarget {
     if (d > spec.radius) return 0;
     const def = EXPLOSIONS[spec.kind];
     const falloff = 1 - (d / spec.radius) * (1 - def.edgeDamage);
-    const raw = spec.instakill ? this.maxHealth * COMMANDER_BOSS_CONFIG.maxHitShare : spec.damage * falloff;
+    // Projectiles report direct contact and radial damage separately. Reserve
+    // weak-point bonuses for actual contact, not the overlapping splash.
+    const raw = Math.min(36, spec.instakill ? 36 : spec.damage) * falloff;
 
     // Determine whether blast hit front shield or flanked behind into rear reactor!
     const toBlastX = center.x - this.position.x;
@@ -1837,9 +1921,9 @@ export class CommanderBoss implements ExtraTarget {
       }
 
       // Explosives / heavy autocannon crack the shield, push shock-through damage, and STAGGER it wide open!
-      const shieldDmg = rawAmount * COMMANDER_BOSS_CONFIG.shieldExplosiveMult;
+      const shieldDmg = Math.min(rawAmount, 200) * COMMANDER_BOSS_CONFIG.shieldExplosiveMult;
       this.shieldHealth = Math.max(0, this.shieldHealth - shieldDmg);
-      const shockHull = Math.min(cap, rawAmount * COMMANDER_BOSS_CONFIG.shieldShockThrough);
+      const shockHull = Math.min(200, rawAmount) * COMMANDER_BOSS_CONFIG.shieldShockThrough;
       this.applyHullDamage(shockHull);
       this.hitFlinch = 0.85;
       this.pilotJolt = 0.75;
@@ -1879,7 +1963,10 @@ export class CommanderBoss implements ExtraTarget {
           : COMMANDER_BOSS_CONFIG.smallArmsArmorMult;
     }
 
-    const dealt = Math.min(cap, rawAmount * mult);
+    // Cap before the multiplier. The mission cannon would otherwise hit the
+    // exact same cap on a leg, the viewport and the vent during a stagger.
+    const exposed = this.opening > 0;
+    const dealt = Math.min(cap, Math.min(rawAmount, 115) * mult * (exposed && crit ? 1.25 : 1));
     this.applyHullDamage(dealt);
     this.hitFlinch = Math.min(1, this.hitFlinch + (crit ? 0.55 : 0.25));
     this.pilotJolt = Math.min(1, this.pilotJolt + (crit ? 0.7 : 0.25));
@@ -1902,7 +1989,7 @@ export class CommanderBoss implements ExtraTarget {
 
   private applyHullDamage(amount: number): void {
     const floor =
-      this.stage === 'intro_retreat' ? this.maxHealth * COMMANDER_BOSS_CONFIG.retreatMinHpFrac : 0;
+      (this.stage === 'intro_retreat' || !this.engaged) ? this.maxHealth * COMMANDER_BOSS_CONFIG.retreatMinHpFrac : 0;
     this.health = Math.max(floor, this.health - amount);
   }
 

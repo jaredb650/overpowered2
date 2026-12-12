@@ -66,7 +66,20 @@ export interface ModelMeta {
   triangles: number;
 }
 
+export function readModelHeader(bytes: Uint8Array): { meta: ModelMeta; base: number } {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (dv.getUint32(0, true) !== MODEL_MAGIC) throw new Error('Not a character model file');
+  const version = dv.getUint32(4, true);
+  if (version !== MODEL_VERSION) throw new Error(`Model version ${version}, expected ${MODEL_VERSION}. Re-run tools/bake.`);
+  const jsonBytes = dv.getUint32(8, true);
+  if (jsonBytes > bytes.byteLength - 12) throw new Error('Truncated character model header');
+  const base = 12 + jsonBytes;
+  return { meta: JSON.parse(new TextDecoder().decode(bytes.subarray(12, base))) as ModelMeta, base };
+}
+
 export interface Manifest {
+  /** Build output only. Keys are relative to assets/characters, including militia/. */
+  hashes?: Record<string, string>;
   version: number;
   models: Record<string, { file: string; bytes: number; triangles: number; kind: 'character' | 'prop' }>;
 }

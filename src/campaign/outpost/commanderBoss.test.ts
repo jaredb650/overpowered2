@@ -27,6 +27,7 @@ function makeMockCtx() {
   let nextHandle = 1;
   const colliders: MockCollider[] = [];
   const sounds: string[] = [];
+  const lane = vi.fn();
   const tracers: { from: THREE.Vector3; to: THREE.Vector3; kind: string }[] = [];
   const explosions: { at: THREE.Vector3; radius: number }[] = [];
   const floatTexts: string[] = [];
@@ -91,6 +92,7 @@ function makeMockCtx() {
       alive: true,
       takeDamage: (d: { amount: number; source: string; type: string }) => playerDamage.push(d),
       push: vi.fn(),
+      launch: vi.fn(),
     },
     audio: {
       play: (id: string) => sounds.push(id),
@@ -115,6 +117,7 @@ function makeMockCtx() {
     },
     hud: {
       marker: () => vi.fn(),
+      follow: () => vi.fn(),
       hitMarker: vi.fn(),
       floatText: (_at: THREE.Vector3, text: string) => floatTexts.push(text),
       feed: (text: string) => feeds.push(text),
@@ -132,6 +135,7 @@ function makeMockCtx() {
         ctx: null as unknown as Ctx,
         player: null as unknown,
         telegraphs: {
+          lane,
           zone: (at: THREE.Vector3, radius: number) => {
             telegraphZones.push({ at: at.clone(), radius });
           },
@@ -162,6 +166,7 @@ function makeMockCtx() {
     feeds,
     playerDamage,
     events,
+    lane,
     telegraphZones,
     brokeNerve,
   };
@@ -241,6 +246,14 @@ describe('CommanderBoss (MK-IV Bastion Exo)', () => {
     stepSeconds(boss, 8.0);
     expect(boss.stage).toBe('rooftop_p1');
     expect(rooftopReadies).toBe(1);
+    const shots = m.tracers.length;
+    stepSeconds(boss, 10);
+    expect(boss.hudState.currentAttack).toBe('none');
+    expect(m.tracers.length).toBe(shots);
+    expect(m.telegraphZones).toHaveLength(0);
+    m.ctx.player.position.set(-13, LEVEL.roof, -65);
+    stepSeconds(boss, 1.5);
+    expect(boss.hudState.currentAttack).toBe('minigun_burst');
     expect(boss.position.y).toBe(LEVEL.roof);
 
     boss.dispose();
@@ -297,6 +310,62 @@ describe('CommanderBoss (MK-IV Bastion Exo)', () => {
     expect(cockpitDmg).toBeGreaterThan(torsoDmg);
     expect(reactorDmg).toBeGreaterThan(cockpitDmg);
 
+    boss.dispose();
+  });
+
+  it('locks a charge to its warning lane and exposes the suit when the player dodges behind cover', () => {
+    const m = makeMockCtx();
+    const boss = new CommanderBoss(m.ctx, m.vehicles);
+    boss.startRooftopDirect();
+    m.ctx.player.position.set(0, LEVEL.roof, -48);
+    boss.health = boss.maxHealth * 0.6;
+    boss.update(0.016);
+    expect(boss.hudState.warning).toContain('CHARGE');
+    expect(m.lane).toHaveBeenCalledOnce();
+    const z = boss.position.z;
+    m.ctx.player.position.x = 10;
+    stepSeconds(boss, 0.7);
+    expect(boss.position.z).toBe(z);
+    stepSeconds(boss, 0.85);
+    expect(boss.position.x).toBeCloseTo(0);
+    expect(boss.position.z).toBeCloseTo(-52.65);
+    expect(boss.hudState.opening).toBeGreaterThan(1.5);
+    expect(boss.hudState.warning).toContain('EXPOSED');
+    expect(m.playerDamage).toHaveLength(0);
+    boss.dispose();
+  });
+
+  it('preserves the weak point reward even for the campaign autocannon', () => {
+    const m = makeMockCtx();
+    const boss = new CommanderBoss(m.ctx, m.vehicles);
+    boss.startRooftopDirect();
+    const hit = (index: number) => {
+      const hp = boss.health, zone = m.colliders[index]!;
+      boss.direct(zone as never, zone.pos, 99999, 'rocket', 'autocannon');
+      return hp - boss.health;
+    };
+    const hull = hit(3), cockpit = hit(1), reactor = hit(2);
+    expect(hull).toBeGreaterThan(0);
+    expect(cockpit).toBeGreaterThan(hull);
+    expect(reactor).toBeGreaterThan(cockpit);
+    expect(boss.health).toBeGreaterThan(boss.maxHealth * 0.8);
+    boss.dispose();
+  });
+
+  it('cancels pending impacts when the suit collapses', () => {
+    const m = makeMockCtx();
+    const boss = new CommanderBoss(m.ctx, m.vehicles);
+    boss.startRooftopDirect();
+    m.ctx.player.position.set(14, LEVEL.roof, -50);
+    for (let i = 0; i < 300 && m.telegraphZones.length === 0; i++) boss.update(0.05);
+    expect(m.telegraphZones.length).toBeGreaterThan(0);
+    boss.health = 1;
+    boss.direct(m.colliders[2] as never, boss.position, 120, 'rocket', 'rocket');
+    expect(boss.hudState.mortarActive).toBe(false);
+    const damage = m.playerDamage.length;
+    stepSeconds(boss, 6);
+    expect(boss.stage).toBe('dead');
+    expect(m.playerDamage).toHaveLength(damage);
     boss.dispose();
   });
 

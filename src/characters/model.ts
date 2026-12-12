@@ -1,7 +1,7 @@
 /** Parses baked model files into shared GPU-ready geometry. */
 import * as THREE from 'three';
 import { addExtremityCaps } from './extremityCaps';
-import { MODEL_MAGIC, MODEL_VERSION, type CapRef, type ModelMeta, type SectionName } from './format';
+import { readModelHeader, type CapRef, type ModelMeta, type SectionName } from './format';
 
 export interface LoadedModel {
   meta: ModelMeta;
@@ -54,13 +54,7 @@ function longestEdges(pos: Float32Array, lods: readonly (Uint16Array | Uint32Arr
 }
 
 export function parseModel(buf: ArrayBuffer): LoadedModel {
-  const dv = new DataView(buf);
-  if (dv.getUint32(0, true) !== MODEL_MAGIC) throw new Error('Not a character model file');
-  const version = dv.getUint32(4, true);
-  if (version !== MODEL_VERSION) throw new Error(`Model version ${version}, expected ${MODEL_VERSION}. Re-run tools/bake.`);
-  const jsonBytes = dv.getUint32(8, true);
-  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jsonBytes))) as ModelMeta;
-  const base = 12 + jsonBytes;
+  const { meta, base } = readModelHeader(new Uint8Array(buf));
   const u8 = (n: SectionName) => view(buf, base, meta, n, Uint8Array, 1);
   const position = new THREE.BufferAttribute(view(buf, base, meta, 'position', Float32Array, 4)!, 3);
   const normal = new THREE.BufferAttribute(view(buf, base, meta, 'normal', Int8Array, 1)!, 4, true);

@@ -1,3 +1,4 @@
+import type { CampaignHud } from '../campaign/hud';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
@@ -53,4 +54,25 @@ it('keeps the cheat panel Give all weapons action unrestricted', async () => {
   const lab = Object.assign(Object.create(Lab.prototype), { ctx: range.ctx }) as InstanceType<typeof Lab>;
   lab.giveAll();
   expect([...range.weapons.owned].sort()).toEqual(WEAPON_ORDER.filter(inPlay).sort());
+});
+
+it('deploys a custom campaign kit with its exact attachments and cycles shared keys', async () => {
+  vi.stubGlobal('location', { search: '?contract=campaign&starter=custom:harrow,harrowMag,harrowHolo:flail,flailBox:knife' });
+  const { makeRange } = await import('../weapons/testkit');
+  const { missionForDeployment } = await import('../campaign/starter');
+  const { OUTPOST } = await import('../campaign/missions/outpost');
+  const { GameHost } = await import('../campaign/host');
+  const range = await makeRange();
+  const mission = missionForDeployment(OUTPOST);
+  const host = new GameHost(range.ctx, {} as CampaignHud);
+  host.deploy(null, mission.loadout);
+  expect([...range.weapons.owned]).toEqual(['harrow', 'flail', 'knife']);
+  expect(range.weapons.fitted).toEqual(new Set(['harrowMag', 'harrowHolo', 'flailBox']));
+  expect(range.weapons.current).toBe('harrow');
+  range.tap('weapon1');
+  range.run(0.6);
+  expect(range.weapons.current).toBe('flail');
+  range.tap('weapon5');
+  range.run(0.6);
+  expect(range.weapons.current).toBe('knife');
 });

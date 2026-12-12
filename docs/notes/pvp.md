@@ -68,6 +68,8 @@ Wire conventions (the same from both hosts):
 - A streak's `active` event: for an airstrike or Warthog, a point 10 m along the run (its direction); for the Orbital
   Lance, where the beam is now; for a drone or the gunship, where it is in the sky (drawn there, so it can be shot down).
 - A power weapon just handed over is named in the taker's own snapshot record (`ServerPlayer.handed`).
+  The client keeps the requested item, what the player held and the remaining rounds until that snapshot or a timeout.
+  A pad update can arrive first and remove the item from the map before the inventory changes.
 - A Tier 3 pad is kind `orbital`, with the pad's index.
 - The server leaves players further than 90 m, and the dead, out of every other snapshot, and sends parked vehicles in
   turns. The client keeps a player 600 ms and a vehicle 8 s after its last snapshot.

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../core/math';
 import { Hub } from '../../net/fakeHub';
 import {
-  C2S_FIRE, C2S_INPUT, C2S_VOTE, PVP_BUTTON, S2C_HIT_CONFIRM, S2C_MATCH_STATE, S2C_SNAPSHOT, S2C_VOTE_STATE, WIRE_BRAIN_CHIPS, WIRE_CAPSULES, WIRE_NO_SLOT,
+  C2S_FIRE, C2S_INPUT, C2S_VOTE, PVP_BUTTON, S2C_HIT_CONFIRM, S2C_MATCH_STATE, S2C_PICKUP_STATE, S2C_SNAPSHOT, S2C_VOTE_STATE, WIRE_BRAIN_CHIPS, WIRE_CAPSULES, WIRE_NO_SLOT,
   type C2SMessage, type S2CMatchState, type S2CMessage, type S2CSnapshot,
 } from '../../net/pvpWire';
 import { PVP_BRAIN_CHIPS, PVP_DISABLED_FEATURES, PVP_PLAYER_MAX_HP, PVP_STRAFE_RUNS, PVP_ZERO_SLOWMO, pvpModdedStats } from '../balance';
@@ -1659,6 +1659,7 @@ function seat(make: (bridge: Partial<PvpEngineBridge>, onMessage: (msg: S2CMessa
     openLoadoutOverlay: () => note('overlay'),
     onMapChange: (map, mode, layout) => note('map', map, mode, layout?.mapId ?? null),
     grantWeapon: (w, ammo) => note('grant', w, ammo),
+    revokeWeapon: w => note('revoke', w),
     applyCapsule: (kind, seconds) => note('capsule', kind, seconds),
     setLocalVitals: (hp, armor) => note('vitals', hp, armor),
     time: clock,
@@ -1668,6 +1669,36 @@ function seat(make: (bridge: Partial<PvpEngineBridge>, onMessage: (msg: S2CMessa
 }
 
 describe('PvpSession on a Quick Host (client.ts + p2pHost.ts)', () => {
+  it.each(['pickup first', 'snapshot first'])('keeps the requested swap and remaining ammo with %s', order => {
+    const host = new PvpP2pHost({ mapId: 'test_arena', layout: ARENA, mode: 'tdm', warmupSec: 0 });
+    const { session, state, calls } = seat(bridge => new PvpSession({
+      link: host.connectLocal({ name: 'ALPHA' }, { pingIntervalMs: 0 }), scene: new THREE.Scene(), hud: null, bridge, layoutOf: () => ARENA,
+    }), 'harrow');
+    try {
+      session.connect();
+      host.authority.emit(session.slot, snapshot(1, 33, [player(session.slot, session.team, [0, 0, 0])]), false);
+      expect(session.alive).toBe(true);
+      session.carried.add('awl');
+      session.carried.add('rocket');
+      state.weaponId = 'rocket';
+      const drop: PvpPickupState = { id: 42, kind: 'dropped', state: 'ready', pos: [0, 0, 0], weapon: 'lance', ammo: 2, timerMs: 5000, capsule: null };
+      const send = (msg: S2CMessage) => host.authority.emit(session.slot, msg, false);
+      send({ op: S2C_PICKUP_STATE, pickups: [drop] });
+      session.setKeys({ useHeld: true });
+      session.update(DT, state);
+      state.weaponId = 'awl'; // Switched while the server's replies were in flight.
+      const gone = () => send({ op: S2C_PICKUP_STATE, pickups: [{ ...drop, state: 'gone', ammo: 0, timerMs: 0 }] });
+      if (order === 'pickup first') gone();
+      send(snapshot(2, 66, [player(session.slot, session.team, [0, 0, 0], { weaponId: 'lance' })]));
+      if (order === 'snapshot first') gone();
+      expect(calls.revoke).toEqual([['rocket']]);
+      expect(calls.grant).toEqual([['lance', 2]]);
+    } finally {
+      session.dispose();
+      host.close();
+    }
+  });
+
   it('plays a match end to end through memory, frame for frame as on the wire, and never slows time', () => {
     const doc = new FakeDoc();
     const hud = new PvpHud({ document: doc as unknown as Document, parent: doc.body as unknown as HTMLElement });

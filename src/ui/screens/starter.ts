@@ -4,9 +4,9 @@ import {
   type StarterGun,
 } from '../../contracts/starter';
 import { MISSION_MOD_WINS } from '../../contracts/unlocks';
-import type { ModId } from '../../core/gameplay';
+import type { ModId, WeaponId } from '../../core/gameplay';
 import { WEAPONS } from '../../weapons/data';
-import { MODS, moddedDef } from '../../weapons/mods';
+import { MODS, moddedDef, modsClash } from '../../weapons/mods';
 import { div, h, span } from '../dom';
 import { weaponIcon } from '../icons';
 import type { NavItem } from './nav';
@@ -34,8 +34,9 @@ const slotLabel = (mod: ModId): string => {
   return slot ? (SLOT_LABEL[slot] ?? slot.toUpperCase()) : 'OPEN';
 };
 
-function statsLine(gun: StarterGun, mods: readonly ModId[]): string {
+function statsLine(gun: WeaponId, mods: readonly ModId[]): string {
   const def = moddedDef(gun, new Set(mods));
+  if (def.mode === 'melee') return 'MELEE';
   const parts = [
     `${Math.round(def.damage)} DMG`,
     `${Math.round(60 / def.interval)} RPM`,
@@ -122,18 +123,24 @@ const DEFAULT_NOTE = 'Every attachment for this weapon is free with no point lim
 
 /** Step 2 on the starter screen once free mods are unlocked (2+ mission clears, or Flail on Desert Raid). */
 export function starterModConfig(gun: StarterGun, wins: number, onChange?: (mods: ModId[]) => void): StarterModConfig {
+  const badge = wins >= MISSION_MOD_WINS ? `CLEARED ${wins}× · FREE MODS · NO LIMIT` : 'DESERT RAID · FREE MODS · NO LIMIT';
+  return weaponModConfig(gun, selectedStarterMods(gun), badge, mods => {
+    saveStarterMods(gun, mods);
+    onChange?.(mods);
+  });
+}
+
+/** Shared attachment editor. Each loadout owns its selection and persistence. */
+export function weaponModConfig(gun: WeaponId, initial: ModId[], badge: string, onChange: (mods: ModId[]) => void): StarterModConfig {
   const all = starterGunMods(gun);
-  let mods = selectedStarterMods(gun);
+  let mods = initial;
 
   const icon = span('starter-mod-icon');
   icon.innerHTML = weaponIcon(gun);
   const countEl = span('starter-mod-count');
   const statsEl = span('starter-mod-stats');
-  const noteEl = div('starter-mod-note', DEFAULT_NOTE);
-  const badgeEl = span(
-    'starter-mod-badge',
-    wins >= MISSION_MOD_WINS ? `CLEARED ${wins}× · FREE MODS · NO LIMIT` : 'DESERT RAID · FREE MODS · NO LIMIT',
-  );
+  const noteEl = div('starter-mod-note', all.length ? DEFAULT_NOTE : 'This weapon has no attachments.');
+  const badgeEl = span('starter-mod-badge', badge);
 
   const header = div('starter-mod-head',
     div('starter-mod-titlebar', icon, div('starter-mod-heading',
@@ -147,22 +154,18 @@ export function starterModConfig(gun: StarterGun, wins: number, onChange?: (mods
 
   const setNote = (id: ModId) => {
     const lore = MOD_WARES[id]?.lore;
-    noteEl.textContent = lore ? `${MODS[id].name}: ${lore}` : DEFAULT_NOTE;
+    const replaced = mods.filter(other => modsClash(id, other)).map(other => MODS[other].name);
+    const change = replaced.length ? `Replaces ${replaced.join(' and ')}. ` : '';
+    noteEl.textContent = change + (lore ? `${MODS[id].name}: ${lore}` : DEFAULT_NOTE);
   };
 
   const paint = () => {
     const fitted = new Set(mods);
-    const bySlot = new Map<string, ModId>();
-    for (const id of mods) {
-      const slot = MODS[id].slot;
-      if (slot) bySlot.set(slot, id);
-    }
     countEl.textContent = mods.length ? `${mods.length} FITTED` : 'STOCK';
     statsEl.textContent = statsLine(gun, mods);
     for (const row of rows) {
       const on = fitted.has(row.id);
-      const slot = MODS[row.id].slot;
-      const occupant = !on && slot ? bySlot.get(slot) : undefined;
+      const occupant = mods.find(id => modsClash(row.id, id));
       row.el.classList.toggle('fitted', on);
       row.el.classList.toggle('conflict', Boolean(occupant));
       row.el.setAttribute('aria-pressed', String(on));
@@ -191,10 +194,9 @@ export function starterModConfig(gun: StarterGun, wins: number, onChange?: (mods
     el.addEventListener('pointermove', () => setNote(id));
     const activate = () => {
       mods = toggleStarterMod(mods, gun, id);
-      saveStarterMods(gun, mods);
       paint();
       setNote(id);
-      onChange?.(mods);
+      onChange(mods);
     };
     return { el, activate, focused: () => setNote(id) };
   });

@@ -11,7 +11,7 @@
  * A mission's ride is either a fixed flight along its marks, or (`Flight.loiter`) this same circle over the fight, crewed by the
  * player with no way out, until the mission says come about: then it flies its marks from wherever it is. The leg into the `hit`
  * mark is the hot zone: as it turns onto it, anti-air's own missile locks on from the mission's launcher, comes up and hits, and the
- * rest of the marks are flown burning. It waits on the hit mark for the missile, so the crash always starts from the same place.
+ * rest of the marks are flown burning. The timed pass keeps moving through the hit and into the crash.
  */
 import * as THREE from 'three';
 import type { EmitterHandle, LoopHandle } from '../../core/contracts';
@@ -36,9 +36,9 @@ const PATH_AHEAD = 1.5;
 const FOREVER = 1e6;
 /** Metres ahead of the aircraft the come-about's second mark is put, so the new flight leaves along the old one's heading. */
 const ABOUT_AHEAD = 15;
-/** Seconds of lock tone on the mission's missile, and longest it may wait on the hit mark for it before the hit is called anyway. */
+/** Sync the launch warning and impact to the pilot recording. */
 const MISSION_LOCK = 2.4;
-const MISSION_WAIT = 5;
+const HIT_PASS = MISSION_LOCK + 2.35;
 /** How fast the roll follows the flight on a mission's circle, so the come-about does not snap the horizon. */
 const ROLL_RATE = 3;
 
@@ -54,6 +54,12 @@ const SHOT: ShotSpec = {
   force: G.force, severMult: G.severMult, impactScale: G.impactScale,
   // Both at once, on this gun alone: the burst of the rotary cannon and the heavy machine gun's way through walls.
   burst: G.burst ?? undefined, penetrate: G.penetrate, bodyCost: G.bodyCost,
+};
+// A short, low pass over closely spaced squads. Let near misses register
+// from altitude and keep the gunner's aim readable through sustained fire.
+const INSERTION_SHOT: ShotSpec = {
+  ...SHOT, skipCorpses: true,
+  burst: G.burst ? { ...G.burst, radius: 1.35, damage: 25 } : undefined,
 };
 /** The spin loop's pitch with the barrels barely turning. */
 const SPIN_PITCH = 0.45;
@@ -73,7 +79,9 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
   private hunt: Hunt | null = null;
   private launched = false;
   private missileHit = false;
-  private waited = 0;
+  private hitTime = 0;
+  private readonly brace = new THREE.Vector3();
+  private readonly nose = new THREE.Vector3();
   private rolled = 0;
   private sunk = 0;
   private burning: EmitterHandle | null = null;
@@ -96,7 +104,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     private readonly antiAir: AntiAir | null = null,
     net: StrikeNet = {},
   ) {
-    super(kit, rig, D, ride, 'door', 'door_gun', ai, net);
+    super(kit, rig, flight?.loiter ? { ...D, boardSeconds: 1.85 } : D, ride, 'door', 'door_gun', ai, net);
     const { bounds } = kit.ctx.world;
     const small = (bounds.max.x - bounds.min.x) / 2 < SMALL_MAP;
     this.limit = small ? D.limit.small : D.limit.large;
@@ -110,7 +118,10 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
       this.scripted = flight !== null;
       // A copy, because the hold is cut short the moment the aircraft heads home.
       const holdSeconds = flight ? FOREVER : D.aiSeconds + D.boardSeconds;
-      this.orbit = this.path = new OrbitPath({ ...(small ? D.small : D.large), holdSeconds });
+      const orbit = small ? D.small : D.large;
+      this.orbit = this.path = new OrbitPath(flight?.loiter
+        ? { ...orbit, holdSeconds, entrySeconds: 2.5, entryReach: 105, bank: 0.18 }
+        : { ...orbit, holdSeconds });
       const { center } = this.orbit;
       center.set(clamp(this.fight.x, -this.limit, this.limit), 0, clamp(this.fight.z, -this.limit, this.limit));
       this.orbit.begin(center, Math.atan2(center.z, center.x) + 2.4);
@@ -147,13 +158,24 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     if (this.orbit && this.flight) this.comeAbout();
     const { frame, path, seat, orbit } = this;
     if (orbit && !this.homebound) this.drift(orbit, dt);
-    const t = orbit ? this.clock : this.waitForHit(dt);
+    const t = orbit ? this.clock : this.clock - this.since;
     path.at(t, _pos);
     path.heading(t, _fwd);
     if (seat.stage === 'left' && !orbit) this.settle(dt);
     // A mission's ride changes paths in the air, and the roll follows rather than snapping to the new one.
     this.rolled = this.flight?.loiter ? damp(this.rolled, path.roll(t), ROLL_RATE, dt) : path.roll(t);
-    frame.fly(_pos, _fwd, this.rolled);
+    if (this.launcher) {
+      // A tight turn off the orbit can reverse the spline tangent in a single frame.
+      // Limit the airframe's yaw, including the door's mechanical stops.
+      const yaw = Math.atan2(this.nose.x, this.nose.z);
+      const turn = Math.atan2(_fwd.x * this.nose.z - _fwd.z * this.nose.x, _fwd.dot(this.nose));
+      const next = yaw + clamp(turn, -1.65 * dt, 1.65 * dt);
+      _fwd.set(Math.sin(next), 0, Math.cos(next));
+    }
+    this.nose.copy(_fwd);
+    const fall = this.missileHit ? this.clock - this.hitTime : 0;
+    const bank = Math.min(1, fall * 2) * (0.32 + 0.12 * Math.sin(fall * 4));
+    frame.fly(_pos, _fwd, this.rolled - bank);
     if (!orbit) this.follow(t);
     this.guideSight();
   }
@@ -165,11 +187,17 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     const { position } = this.frame.root;
     this.orbit!.heading(this.clock, _fwd).setY(0).normalize();
     const here = (x: number, y: number, z: number): FlightMark => ({ x, y, z, hold: 0, name: '', hit: false });
-    this.marks = [
-      here(position.x, position.y, position.z),
-      here(position.x + _fwd.x * ABOUT_AHEAD, position.y, position.z + _fwd.z * ABOUT_AHEAD),
-      ...this.flight!.marks,
-    ];
+    const lead = here(position.x + _fwd.x * ABOUT_AHEAD, position.y, position.z + _fwd.z * ABOUT_AHEAD);
+    const marks = [here(position.x, position.y, position.z), lead];
+    lead.travel = 0.85;
+    for (const point of this.flight!.marks) {
+      const prev = marks[marks.length - 1]!;
+      const metres = Math.hypot(point.x - prev.x, point.y - prev.y, point.z - prev.z);
+      // Quick reposition, slower tracking pass, then accelerating descent.
+      const travel = point.hit ? HIT_PASS : metres / (prev.hit ? 17 : point === this.flight!.marks[0] ? 30 : 22);
+      marks.push({ ...point, travel: Math.max(0.35, travel) });
+    }
+    this.marks = marks;
     this.path = new FlightPath(this.marks, D.flightSpeed, true);
     this.orbit = null;
     this.since = this.clock;
@@ -177,33 +205,28 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     this.launcher = from.clone();
   }
 
-  /**
-   * Seconds into the fixed flight. On a mission's ride it stops on the hit mark until the missile lands, so the rest of the flight
-   * starts from there whatever the missile did, and calls the hit itself if the missile is lost.
-   */
-  private waitForHit(dt: number): number {
-    let t = this.clock - this.since;
-    const hit = this.launcher ? this.marks.findIndex(m => m.hit) : -1;
-    if (hit < 0 || this.missileHit) return t;
-    const path = this.path as FlightPath;
-    const holdEnd = path.arrival(hit) + this.marks[hit]!.hold;
-    if (t <= holdEnd) return t;
-    this.since += t - holdEnd;
-    t = holdEnd;
-    this.waited += dt;
-    if (this.waited >= MISSION_WAIT) this.hitBy();
-    return t;
-  }
-
   /** The sight goes to the launcher through the lock, then rides the missile in. */
   private guideSight(): void {
     const { hunt, seat } = this;
+    if (this.flight?.loiter) {
+      seat.status = this.missileHit ? 'BRACE' : this.launched ? 'MISSILE INBOUND' : hunt ? 'LOCK WARNING' :
+        this.launcher ? 'TURNING TO LZ' : 'CLEAR THE WIRE';
+    }
+    if (this.missileHit) {
+      // Look out of the left door at the approaching rim, not back at the launcher.
+      const end = this.marks[this.marks.length - 1]!;
+      seat.guide = this.brace.set(end.x + 6, 0, end.z - 14);
+      return;
+    }
     if (!hunt) return;
     if (hunt.missile && !this.launched) {
       this.launched = true;
       this.flight!.reached('launch');
     }
-    seat.guide = this.missileHit ? null : hunt.missile?.body.position ?? hunt.enemy.center;
+    // Stop tracking before the missile passes the eye and flips the sight around.
+    const incoming = hunt.missile?.body.position;
+    if (!incoming || incoming.distanceToSquared(this.position) > 100) this.brace.copy(incoming ?? hunt.enemy.center);
+    seat.guide = this.brace;
   }
 
   /** Down the last of the way, onto whatever the flight ended over. */
@@ -219,13 +242,25 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     const path = this.path as FlightPath;
     while (this.nextMark < marks.length && t >= path.arrival(this.nextMark)) {
       const mark = marks[this.nextMark++]!;
-      if (mark.hit && launcher) continue;
+      if (mark.hit && launcher) {
+        if (!this.hunt) this.hitBy();
+        continue;
+      }
       if (mark.hit) this.struckDown();
       flight!.reached(mark.name);
       // Onto the leg into the hit mark: the hot zone.
       if (launcher && !this.hunt && marks[this.nextMark]?.hit) this.lockOn(launcher);
     }
-    if (t >= path.ends && seat.stage === 'seated') seat.leave();
+    const hit = marks.findIndex(m => m.hit);
+    if (launcher && !this.missileHit && hit >= 0 && t >= path.arrival(hit) + 0.65) this.hitBy();
+    if (t >= path.ends && seat.stage === 'seated') {
+      if (launcher) {
+        const { fx, render } = this.kit.ctx;
+        fx.explosion(this.position, { radius: 6, kind: 'rocket', scale: 1.4 });
+        render.post.flash('#ffc080', 0.8, 0.24);
+      }
+      seat.leave();
+    }
   }
 
   /** The lock from the launcher, and the missile after it. With no anti-air to fire it, the hit is called on the hit mark. */
@@ -239,6 +274,8 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
   private hitBy(): void {
     if (this.missileHit) return;
     this.missileHit = true;
+    this.seat.boxes = false;
+    this.hitTime = this.clock;
     this.seat.guide = null;
     this.struckDown();
     const mark = this.marks.find(m => m.hit);
@@ -267,8 +304,8 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     const { gun, seat } = this;
     // A mission's ride never runs dry, and a co-op copy fires for as long as its caller's does.
     if (this.scripted || this.puppet) this.belt.ammo = this.belt.max;
-    const held = this.trigger.fire && this.belt.ammo > 0;
-    seat.spin = clamp(seat.spin + (held ? dt / G.spinUp : -dt / G.spinDown));
+    const held = !this.missileHit && this.trigger.fire && this.belt.ammo > 0;
+    seat.spin = clamp(seat.spin + (held ? dt / (this.flight?.loiter ? G.spinUp * 0.55 : G.spinUp) : -dt / G.spinDown));
     gun.turn(seat.spin * G.barrelRate * dt);
     if (held && !this.spinning) {
       this.spinning = true;
@@ -315,7 +352,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     // A short frame's debt is paid above. A long frame's is forgiven, so the rate never bursts to catch up.
     if (this.shotIn < 0) this.shotIn = 0;
     if (this.ai) return;
-    camera.addTrauma(G.trauma);
+    camera.addTrauma(this.flight?.loiter ? G.trauma * 0.45 : G.trauma);
     camera.kick(rand(-G.kick, G.kick), rand(-G.kick, G.kick));
   }
 
@@ -327,8 +364,9 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     gun.muzzle(_muzzle);
     gun.bore(_bore);
     randomInCone(seat.aim, G.spread, _dir);
-    SHOT.tracer = this.fired % G.tracerEvery === 0 ? 'heavy' : undefined;
-    combat.fireRay(seat.view.position, _dir, SHOT);
+    const spec = this.flight?.loiter ? INSERTION_SHOT : SHOT;
+    spec.tracer = this.fired % G.tracerEvery === 0 ? 'heavy' : undefined;
+    combat.fireRay(seat.view.position, _dir, spec);
     if (this.fired % G.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, G.flash);
     if (this.fired % G.casingEvery === 0) {
       _casing.copy(_bore).multiplyScalar(-1.5);

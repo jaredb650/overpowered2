@@ -22,36 +22,87 @@ export function eyeGeometry(): THREE.BufferGeometry {
   return globe;
 }
 
+const arch = (a: number) => new V(0.046 * Math.sin(a), -0.018 + 0.007 * Math.abs(a), 0.044 - 0.08 * (1 - Math.cos(a)) / 0.83);
+export function jawJoint(side: number): THREE.Vector3 {
+  return arch(side * 1.4).add(new V(side * 0.007, 0.052, -0.008));
+}
+
 /** A loose mandible with the arch, two ascending branches and a full row of individual teeth.
  * Its origin is near the centre of the physics box. All archetypes scale this one mesh. */
 let mandible: THREE.BufferGeometry | undefined;
 export function jawGeometry(): THREE.BufferGeometry {
   if (mandible) return mandible;
   const s = new Soup();
-  const arch = (a: number) => new V(0.046 * Math.sin(a), -0.018 + 0.007 * Math.abs(a), 0.044 - 0.08 * (1 - Math.cos(a)) / 0.83);
   const path = Array.from({ length: 21 }, (_, i) => arch((i - 10) * 0.14));
-  tube(s, path, (_, t) => 0.011 + 0.004 * Math.sin(Math.PI * t),
-    (p, o) => tissue.bone(o).blood(0.36 + 0.32 * Math.cos(p.x * 180), 0.45), { sides: 9, side: new V(0, 1, 0), squash: 0.58 });
+  tube(s, path, (i, t) => 0.011 + 0.004 * Math.sin(Math.PI * t) + 0.0012 * Math.sin(i * 2.6),
+    (p, o, i, j) => {
+      const k = noise(p.x * 110, p.y * 235, p.z * 134);
+      const coat = 0.39 + 0.26 * k + 0.13 * Math.cos(i * 1.8 + j);
+      return tissue.bone(o).blood(coat, 0.63).shade(0.66 + k * 0.17).stain(coat + 0.07);
+    }, { sides: 12, side: new V(0, 1, 0), squash: 0.51 });
   for (const side of [-1, 1]) {
     const end = arch(side * 1.4);
-    tube(s, [end, end.clone().add(new V(side * 0.004, 0.026, 0.002)), end.clone().add(new V(side * 0.007, 0.052, -0.008))],
-      (_, t) => 0.014 - t * 0.006, (_, o, i) => i > 1 ? tissue.sponge(o) : tissue.bone(o).blood(0.5),
-      { sides: 8, side: new V(0, 0, 1), squash: 0.42 });
+    const branch = Array.from({ length: 9 }, (_, i) => end.clone().lerp(jawJoint(side), i / 8)
+      .add(new V(0, 0, 0.006 * Math.sin(i * 0.46))));
+    tube(s, branch, (i, t) => 0.015 - t * 0.007 + 0.002 * Math.cos(i * 2),
+      (_, o, i, j) => i >= 7 ? tissue.sponge(o).blood(0.48) : tissue.bone(o).shade(0.59)
+        .blood(0.26 + 0.18 * Math.cos(j + i), 0.54).stain(0.5 + 0.22 * Math.sin(j + 1.2 * i)),
+      { sides: 10, side: new V(0, 0, 1), squash: 0.46 });
+    // Vary the broken margin along each angle and keep some chewing muscle on
+    // the outside. Individual fibres taper at different points on the branch.
+    for (let k = 0; k < 5; k++) {
+      const edge = branch.slice(0, 5 + k).map((p, i) => p.clone().add(new V(
+        side * (0.005 + 0.002 * Math.cos(k + i)), 0.001 * Math.sin(k + i * 4), (k - 2) * 0.005)));
+      edge.unshift(arch(side * (1.01 + k * 0.05)).add(new V(side * 0.006, -0.004, 0)));
+      tube(s, edge, (_, t) => (0.0047 + 0.0013 * Math.sin(k * 2)) * (1 - 0.84 * t * t),
+        (_, o, i) => (k === 1 ? tissue.cord(o) : tissue.muscle(o, 0.52 + 0.32 * Math.sin(i + k)))
+          .blood(k === 1 ? 0.59 : 0.34, 0.5).stain(0.39), { sides: 5 });
+    }
+    const rim = Array.from({ length: 12 }, (_, i) => arch(side * (0.085 * i + (side > 0 ? 0.19 : 0.38)))
+      .add(new V(side * 0.005, -0.01 + 0.003 * Math.sin(i + side), 0.002)));
+    tube(s, rim, (i, t) => (0.004 + 0.002 * Math.sin(i * 2)) * Math.sin(0.2 + t * 2.8),
+      (_, o, i) => tissue.muscle(o, 0.35 + 0.3 * Math.sin(i)).blood(0.46), { sides: 7 });
   }
   const gum = path.slice(3, 18).map(p => new V(p.x * 0.78, p.y + 0.012, p.z));
-  tube(s, gum, () => 0.006, (_, o) => tissue.gum(o), { sides: 7 });
+  tube(s, gum, i => 0.0058 + 0.001 * Math.sin(i * 4), (_, o, i) =>
+    tissue.gum(o).shade(0.57).blood(0.51, 0.52).stain(0.46 + 0.2 * Math.sin(i * 3.5)), { sides: 8 });
   const dental: number[] = new Array(s.pos.length / 3 * 2).fill(0);
   for (let i = 0; i < ROW; i++) {
     const p = gum[i]!.clone().lerp(gum[i + 1]!, 0.5);
     p.y += 0.007;
     const start = s.pos.length / 3;
-    blob(s, 6, 4, (n, out) => out.set(n.x * 0.0042, n.y * 0.006, n.z * 0.0038).add(p),
-      (_, o) => tissue.tooth(o).blood(i % 3 === 1 ? 0.23 : 0.04));
+    const flat = Math.abs(i - 6.5) < 3;
+    blob(s, 8, 5, (n, out) => out.set(n.x * 0.004, n.y * (flat ? 0.006 : 0.005),
+      n.z * (flat ? 0.0027 : 0.0045)).add(p), (q, o) =>
+      tissue.tooth(o).shade(0.69).blood(q.y < p.y ? 0.38 : 0.09, 0.62).stain(0.29 + 0.17 * Math.sin(i)));
     for (let j = start; j < s.pos.length / 3; j++) dental.push(3 ** i, (p.y - 0.005 - s.pos[j * 3 + 1]!) * 0.58);
   }
   mandible = s.geometry();
   mandible.setAttribute('aDental', new THREE.Float32BufferAttribute(dental, 2));
   return mandible;
+}
+
+/** Copy only this wearer's lower row. The shared chunk has the same tooth codes
+ * but reads them per instance, and must stay intact for the next wearer. */
+export function hingedJawGeometry(side: number, teeth: number): THREE.BufferGeometry {
+  const g = jawGeometry().clone();
+  const pos = g.getAttribute('position'), dental = g.getAttribute('aDental');
+  const index = g.index!, kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const code = dental.getX(index.getX(i));
+    if (code && Math.floor(teeth / code) % 3 === 2) continue;
+    kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const code = dental.getX(i);
+    if (code && Math.floor(teeth / code) % 3 === 1) pos.setY(i, pos.getY(i) + dental.getY(i));
+  }
+  g.setIndex(kept);
+  g.computeVertexNormals();
+  const joint = jawJoint(side);
+  g.translate(-joint.x, -joint.y, -joint.z);
+  g.setAttribute('aRest', pos.clone());
+  return g;
 }
 
 /** Vascular wall around the inside of an exit. Local +Z points out. The centre

@@ -29,6 +29,7 @@ import { Airframe } from '../../progression/callins/airframe';
 import { GroundProbe } from '../../progression/callins/ground';
 import { hitText } from '../../progression/data';
 import { ModelMaterials } from '../../progression/modelkit';
+import { canHijackVehicles } from '../../vehicles/drive/types';
 import { Gun, type GunSpec } from '../../vehicles/guns';
 import { Skyline } from '../../vehicles/skyline';
 import { VehicleVision } from '../../vehicles/vision';
@@ -1055,6 +1056,7 @@ export class VehicleSystem implements VehicleTargets {
 
   /** Nearest live enemy vehicle within `maxDist` m that can be hijacked on foot or mid-air. */
   findHijackable(point: THREE.Vector3, maxDist: number): HijackableVehicle | null {
+    if (!canHijackVehicles(this.ctx)) return null;
     let best: Vehicle | null = null;
     let bestDist = maxDist;
     for (let i = 0; i < this.live.length; i++) {
@@ -1122,6 +1124,7 @@ export class VehicleSystem implements VehicleTargets {
    * retires the enemy hull, and returns its transform + velocity + health fraction for player takeover.
    */
   hijack(vehicleId: number): HijackClaim | null {
+    if (!canHijackVehicles(this.ctx)) return null;
     const idx = this.live.findIndex(v => v.uid === vehicleId);
     if (idx < 0) return null;
     const v = this.live[idx]!;

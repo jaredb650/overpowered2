@@ -571,3 +571,7 @@
   color: #7df3ff;
   box-shadow: 0 0 0.8rem rgba(56, 232, 255, 0.4);
 }
+
+/* Campaign flights end on a mission cue. The call-in timer never counts down. */
+.gn.mission-door .gn-time, .gn.mission-door .gn-body { display: none; }
+.gn.mission-door.bracing :is(.gn-reticle, .gn-spin, .gn-arms, .gn-hint, .gn-read) { display: none; }

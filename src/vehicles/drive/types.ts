@@ -4,7 +4,7 @@
  */
 import type * as THREE from 'three';
 import type { VehicleKind } from '../../campaign/types';
-import type { ExplosionKind, MuzzleKind } from '../../core/contracts';
+import type { Ctx, ExplosionKind, MuzzleKind } from '../../core/contracts';
 
 export type DriveVehicleId =
   | 'jackal'
@@ -344,6 +344,11 @@ export interface VehicleHudData {
   readonly lockWorld: readonly [number, number, number] | null;
   readonly lockLabel: string;
   readonly leadPips: readonly (readonly [number, number, number])[];
+}
+
+/** The mission is shared by the host and guests, even when only the host advances the script. */
+export function canHijackVehicles(ctx: Ctx): boolean {
+  return ctx.campaign?.runner?.mission?.allowVehicleHijack !== false;
 }
 
 /** Maps enemy vehicle kinds to their corresponding player-driveable equivalent on hijack. */

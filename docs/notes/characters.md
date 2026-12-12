@@ -3,6 +3,11 @@
 Baked models, skinned instances and procedural animation. Everything is generated from code: `tools/bake/` turns
 signed-distance edit lists into binary meshes and texture atlases, `src/characters/` plays them.
 
+The production build checks model sizes against the manifest and verifies each referenced atlas beside its model.
+`tools/build/assets.ts` adds a hash per model and texture to the built manifest, including the `militia/` variants.
+The browser requests the manifest by build ID and each file by content hash. Development and older manifests
+without hashes use the build ID for every request.
+
 ## Using it
 
 ```ts

@@ -107,16 +107,20 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const manifest = await this.getManifest();
         const file = MILITIA.has(id) ? `militia/${id}.bin` : (manifest.models[id]?.file ?? `${id}.bin`);
         if (!file) throw new Error(`Model "${id}" is not baked. Run tools/bake/bake.ts ${id}`);
-        const model = parseModel(await fetchAsset(`${BASE}${file}${VERSION_QS}`, r => r.arrayBuffer()));
+        const url = (path: string): string => {
+          const hash = manifest.hashes?.[path];
+          return BASE + path + (hash ? `?v=${hash}` : VERSION_QS);
+        };
+        const model = parseModel(await fetchAsset(url(file), r => r.arrayBuffer()));
         const glRenderer = this.ctx?.render?.renderer;
         if (!this.detail) {
           this.detail = createDetailTexture();
           glRenderer?.initTexture(this.detail);
         }
         const atlas = model.meta.atlas;
-        const dir = BASE + file.slice(0, file.lastIndexOf('/') + 1);
+        const dir = file.slice(0, file.lastIndexOf('/') + 1);
         const [atlasA, atlasB] = atlas
-          ? await Promise.all([loadTexture(dir + atlas.albedo + VERSION_QS, true), loadTexture(dir + atlas.normal + VERSION_QS, false)])
+          ? await Promise.all([loadTexture(url(dir + atlas.albedo), true), loadTexture(url(dir + atlas.normal), false)])
           : [null, null];
         if (atlasA) glRenderer?.initTexture(atlasA);
         if (atlasB) glRenderer?.initTexture(atlasB);

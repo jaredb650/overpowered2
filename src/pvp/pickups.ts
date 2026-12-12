@@ -131,7 +131,7 @@ export interface PvpPickupLocal {
 export interface PvpPickupVisualsOptions {
   layout?: PvpMapLayout | null;
   /** The local player stands on something that is ready: ask the server for it (`C2S_PICKUP_REQ`). */
-  onPickupRequest?: (kind: PvpPickupState['kind'], id: number) => void;
+  onPickupRequest?: (kind: PvpPickupState['kind'], id: number, weapon: WeaponId | null, ammo?: number) => void;
   /** The local player stepped on a jump pad: launch them now, with the pad's velocity. */
   onJumpPad?: (pad: JumpPadDef, velocity: THREE.Vector3) => void;
   /** A Tier 3 pod was announced: 15 s to the landing. For the Council's announcement and the HUD's banner. */
@@ -543,7 +543,7 @@ export class PvpPickupVisuals {
       this.rings.add(x, y + 0.1, z, IDENTITY_Q, 0.74, 1, 0.74, color, ready ? 0.8 + 0.2 * Math.sin(t * 3 + pad.id) : 0.18);
       if (ready) {
         this.gun(pad.weapon, x, y + 0.95 + Math.sin(t * 1.7 + pad.id) * 0.07, z, t * 1.3 + pad.id, 1.25);
-        if (you && this.near(you, x, y, z, PAD_REACH_M) && this.due(pad, dt)) this.options.onPickupRequest?.('weapon', pad.id);
+        if (you && this.near(you, x, y, z, PAD_REACH_M) && this.due(pad, dt)) this.options.onPickupRequest?.('weapon', pad.id, pad.weapon);
       } else {
         this.arc(x, y + 0.12, z, 1, pad.totalMs > 0 ? 1 - pad.timerMs / pad.totalMs : 0, color);
       }
@@ -559,7 +559,7 @@ export class PvpPickupVisuals {
       if (ready) {
         _q.setFromEuler(_e.set(0.35, t * 1.6 + cap.id, 0));
         this.pills.add(x, y + 0.75 + Math.sin(t * 2.1 + cap.id) * 0.06, z, _q, 1.15, 1.15, 1.15, color, 1);
-        if (you && this.near(you, x, y, z, PAD_REACH_M * 0.8) && this.due(cap, dt)) this.options.onPickupRequest?.('capsule', cap.id);
+        if (you && this.near(you, x, y, z, PAD_REACH_M * 0.8) && this.due(cap, dt)) this.options.onPickupRequest?.('capsule', cap.id, null);
       } else {
         this.arc(x, y + 0.1, z, 0.68, cap.totalMs > 0 ? 1 - cap.timerMs / cap.totalMs : 0, color);
       }
@@ -607,7 +607,7 @@ export class PvpPickupVisuals {
       this.pod(o, x, y, z, o.open);
       this.rings.add(x, y + 0.06, z, IDENTITY_Q, 1.5, 1, 1.5, ember, 0.8 + 0.2 * Math.sin(t * 4));
       if (o.open > 0.6) this.gun(o.weapon, x, y + 1.75 + Math.sin(t * 1.5) * 0.08, z, t * 1.1, 1.5);
-      if (you && o.open >= 1 && this.near(you, x, y, z, POD_REACH_M) && this.due(o, dt)) this.options.onPickupRequest?.('orbital', o.id);
+      if (you && o.open >= 1 && this.near(you, x, y, z, POD_REACH_M) && this.due(o, dt)) this.options.onPickupRequest?.('orbital', o.id, o.weapon);
     }
 
     // What the dead dropped: lying on its side under a thin beam for as long as it stays.
@@ -622,7 +622,7 @@ export class PvpPickupVisuals {
       this.gun(d.weapon, x, y + 0.14, z, d.id * 1.9, 1, Math.PI / 2);
       this.beams.add(x, y, z, IDENTITY_Q, 0.05, 7, 0.05, PVP_TIER_COLOR[2], 0.7 * fade);
       this.rings.add(x, y + 0.04, z, IDENTITY_Q, 0.45, 1, 0.45, PVP_TIER_COLOR[2], 0.6 * fade);
-      if (you && this.near(you, x, y, z, DROP_REACH_M) && this.due(d, dt)) this.options.onPickupRequest?.('dropped', d.id);
+      if (you && this.near(you, x, y, z, DROP_REACH_M) && this.due(d, dt)) this.options.onPickupRequest?.('dropped', d.id, d.weapon, d.ammo);
     }
 
     // Jump pads: three chevrons climbing the way the pad throws.

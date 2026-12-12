@@ -297,6 +297,7 @@ export const enemyGear = [
     thump(s, 34, 0.9, 1, 2.6);
   }),
   r('titan_limb_break', { dur: 2.2, mix: 'blast', over: { volume: 0.95, duck: [0.45, 1], airDelay: false }, expect: { attackMs: [0, 8] } }, s => {
+    s.accentAttack(1.65);
     clank(s, 180, 1, 0.5);
     s.noise('white', 0.08).hp(1000).env(perc(0.03, 1)).drive(5).out();
     thump(s, 42, 0.6, 1, 3);

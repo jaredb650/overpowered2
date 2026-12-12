@@ -14,7 +14,7 @@ The file is the line id, so a take goes in as `public/audio/voice/<file>.mp3` wi
 | `mission.council.brief.task` | council | [deadpan] | You will remove him, and everyone who reports to him. Transport is included one way. |
 | `mission.council.brief.previous` | council | [deadpan] | A previous contractor was assigned to this account. That file is closed. Please do not ask about the deposit. |
 | `mission.council.brief.thanks` | council | [deadpan] | The door gun is a courtesy. The Council thanks you for your continued compliance. |
-| `mission.radio.in.wire` | radio | [urgent] | Two minutes to the wire. Door's yours, contractor. Anything on that compound is billable. |
+| `mission.radio.in.wire` | radio | [urgent] | Door's yours, contractor. Anything on that compound is billable. |
 | `mission.radio.in.armour` | radio | [urgent] | That's armour in the yard. Save your belt, it just bounces. |
 | `mission.radio.in.ground` | radio | [urgent] | Rest of them have gone to ground. They show through walls. Bringing us round on them. |
 | `mission.radio.in.clear` | radio | [urgent] | That's the lot. Taking her round to the drop. |

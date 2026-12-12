@@ -47,6 +47,8 @@ export interface FlapSite {
   length: number;
   width: number;
   phase: number;
+  /** Only the folded covering survives at a facial margin. */
+  soft?: boolean;
 }
 
 /** A wide surface crater can tear off an edge even without a second surface
@@ -204,6 +206,26 @@ function headShell(mesh: THREE.SkinnedMesh): HeadShell | undefined {
   return shell;
 }
 
+/** Fit the hinge to the remaining hood after any lenses and mask have broken.
+ * Evaluated once per new tear, in the same head space as the fitted skull. */
+export function fitFlapRoot(mesh: THREE.SkinnedMesh, root: THREE.Vector3): boolean {
+  const g = headShell(mesh)?.geometry;
+  if (!g?.index) return false;
+  const pos = g.getAttribute('position'), tri = new THREE.Triangle(), nearest = new V(), p = new V();
+  let best = 0.03 ** 2;
+  for (let i = 0; i < g.index.count; i += 3) {
+    tri.a.fromBufferAttribute(pos, g.index.getX(i));
+    tri.b.fromBufferAttribute(pos, g.index.getX(i + 1));
+    tri.c.fromBufferAttribute(pos, g.index.getX(i + 2));
+    tri.closestPointToPoint(root, p);
+    const d = p.distanceToSquared(root);
+    if (d < best) { best = d; nearest.copy(p); }
+  }
+  if (best >= 0.03 ** 2) return false;
+  root.copy(nearest);
+  return true;
+}
+
 /** Only the first break has a complete shell to eject. Subsequent hits on
  * exposed tissue must not throw another copy of the original head. */
 export function breakShell(mesh: THREE.SkinnedMesh, cut: CranialCut): CutSide | undefined {
@@ -299,28 +321,34 @@ function outline(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, rot: T
 
 /** Choose intact stretches of the fitted rim. Small changes in the break
  * change which side keeps skin and the width of the surviving hinge. */
-export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number): FlapSite[] {
+export function flapSites(mesh: THREE.SkinnedMesh, cut: CranialCut, scale: number, radius: number): FlapSite[] {
   if (!cut.section) return [];
-  const phase = (cut.half.x * 67 + cut.half.z * 91 + cut.centre.y * 57) / scale;
-  const strength = Math.sin(phase);
-  if (strength < -0.8) return [];
+  const phase = (cut.half.x * 67 + cut.half.z * 91 + cut.centre.y * 57) / scale + (cut.roll ?? 0.5) * 5;
+  const strength = THREE.MathUtils.clamp((radius / scale - 0.018) / 0.013, 0, 1);
+  const spread = strength + 0.44 * Math.sin(phase * 2.73);
+  if (spread < -0.19) return [];
+  const count = spread > 1.21 ? 3 : spread > 0.53 ? 2 : 1;
   const normal = cut.half.clone().normalize();
   const rot = new THREE.Quaternion().setFromUnitVectors(front, normal);
   const radii = fractureRadii(mesh, cut, scale, rot);
   const sites: FlapSite[] = [];
-  for (let i = 0; i < (strength > 0.86 ? 2 : 1); i++) {
-    const seed = phase + i * 2.7;
-    const side = (i ? -1 : 1) * (normal.x < 0 ? -1 : 1);
-    const aim = new V(side, 0, (i ? -0.28 : 0.69) + 0.4 * Math.cos(seed)).projectOnPlane(normal).normalize();
-    aim.applyQuaternion(rot.clone().invert());
-    const j = (SIDES + Math.round(Math.atan2(aim.y, aim.x) * SIDES / (2 * Math.PI))) % SIDES;
+  // Follow the surviving rim. A narrow ledge carries less bone than a broad
+  // one. Avoid hanging the largest plate directly over the open centre.
+  const start = new V(normal.x < 0 ? -1 : 1, 0.1, 0.55).applyQuaternion(rot.clone().invert());
+  const angle = Math.atan2(start.y, start.x) + 0.76 * Math.sin(phase);
+  for (let i = 0; i < count; i++) {
+    const seed = phase + i * 2.47;
+    const theta = angle + i * Math.PI * 2 / count + 0.24 * Math.cos(seed * 2);
+    const j = (SIDES + Math.round(theta * SIDES / (2 * Math.PI))) % SIDES;
     const a = j * Math.PI * 2 / SIDES;
     const outward = new V(Math.cos(a), Math.sin(a), 0).applyQuaternion(rot);
     const root = cut.centre.clone().addScaledVector(outward, radii[j]! * 0.915);
     root.addScaledVector(normal, rimHeight(cut, root.clone().sub(cut.centre)));
-    const size = scale * (i ? 0.73 : 1);
-    sites.push({ root, outward, normal, phase: seed, length: size * (0.052 + 0.008 * Math.sin(seed)),
-      width: size * (0.023 + 0.005 * Math.cos(seed * 3)) });
+    const size = scale * (1 - i * 0.17);
+    const length = size * (0.051 + 0.043 * strength + 0.014 * Math.sin(seed * 1.7));
+    const width = size * (0.021 + 0.014 * strength + 0.008 * Math.cos(seed * 3));
+    sites.push({ root, outward, normal, phase: seed, length: Math.min(length, radii[j]! * 1.38),
+      width: Math.min(width, radii[j]! * 0.49) });
   }
   return sites;
 }
