@@ -55,7 +55,8 @@ describe('main menu navigation', () => {
     if (first) vi.stubGlobal('localStorage', { length: 0, getItem: () => null });
     const show = vi.fn();
     const ctx = { events: { on: vi.fn() }, audio: {}, progression: {} } as unknown as Ctx;
-    const menu = new MainMenu(ctx, { screens: { show } } as unknown as Hud);
+    const gunStage = { active: false, show: vi.fn(), focusSlot: vi.fn() };
+    const menu = new MainMenu(ctx, { screens: { show, gunStage } } as unknown as Hud);
     const nav = new Nav(ctx);
     menu.open(nav);
     const root = menu.el as unknown as FakeElement;
@@ -63,7 +64,7 @@ describe('main menu navigation', () => {
     const click = (label: string) => root.all('.mi').find(el => el.textContent === label)!.click();
     const key = (code: string) => nav.key({ code } as KeyboardEvent);
     const focused = () => nav.items[nav.index]?.el.textContent;
-    return { menu, nav, root, show, list, click, key, focused };
+    return { menu, nav, root, show, gunStage, list, click, key, focused };
   }
 
   it('recommends Training without starting a session and separates Sandbox from Survival', () => {
@@ -140,7 +141,7 @@ describe('main menu navigation', () => {
     click('1 The Outpost');
     click('Custom loadout');
     const weapon = (id: string) => root.all('.cl-weapon').find(el => el.dataset.weapon === id)!.click();
-    const mod = (id: string) => root.all('.starter-mod-btn').find(el => el.dataset.mod === id)!;
+    const mod = (id: string) => root.all('.cl-editor .pc-tile').find(el => el.dataset.mod === id)!;
     expect(root.all('.cl-weapon')).toHaveLength(WEAPON_ORDER.length);
     expect(list()).not.toContain('Deploy');
     weapon('harrow');
@@ -151,7 +152,7 @@ describe('main menu navigation', () => {
     weapon('awl');
     mod('awlAp').click();
     weapon('knife');
-    expect(root.one('.starter-mod-note').textContent).toContain('no attachments');
+    expect(root.one('.cl-note').textContent).toContain('no attachments');
     weapon('rocket');
     expect(root.one('.cl-hint').textContent).toContain('full');
     click('Remove SHIV');
@@ -172,6 +173,55 @@ describe('main menu navigation', () => {
       { weapon: 'flail', mods: ['flailBox'] },
     ]);
     expect(data.has('op2_starter_mods')).toBe(false);
+  });
+
+  it('previews a swap on the fitted build without saving, then restores it on pointer exit or removal', () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => key === 'op2_campaign_loadout' ? 'custom:harrow,harrowHolo,harrowMag:gimlet,gimletCan' : null,
+      setItem,
+    });
+    const { root, gunStage, click, nav, key } = open();
+    click('Singleplayer');
+    click('Campaign');
+    click('1 The Outpost');
+    click('Custom loadout');
+    const fitted = new Set(['harrowHolo', 'harrowMag']);
+    const swap = new Set(['harrowAcog', 'harrowMag']);
+    expect(gunStage.active).toBe(true);
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', fitted);
+    const acog = root.all('.cl-editor .pc-tile').find(el => el.dataset.mod === 'harrowAcog')!;
+    acog.fire('pointermove');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', swap);
+    expect(gunStage.focusSlot).toHaveBeenLastCalledWith('sight');
+    expect(root.one('.pc-chip.new').textContent).toContain('ACOG');
+    expect(root.one('.pc-chip.out').textContent).toBe('Holo sight');
+    expect(root.one('.pc-chip.fit').textContent).toBe('Extended magazine');
+    expect(root.has('.pc-gain')).toBe(true);
+    expect(root.has('.pc-loss')).toBe(true);
+    acog.fire('pointerleave');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', fitted);
+    expect(root.has('.pc-chip.new')).toBe(false);
+    key('ArrowLeft');
+    key('ArrowRight');
+    expect(nav.items[nav.index].el.dataset.mod).toBe('harrowAcog');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', swap);
+    root.all('.cl-weapon')[0]!.fire('pointermove');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', fitted);
+    acog.fire('pointermove');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', swap);
+    expect(setItem).not.toHaveBeenCalled();
+    key('Enter');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', swap);
+    expect(root.has('.pc-chip.out')).toBe(false);
+    expect(acog.getAttribute('aria-pressed')).toBe('true');
+    key('Enter');
+    expect(gunStage.show).toHaveBeenLastCalledWith('harrow', new Set(['harrowMag']));
+    root.all('.cl-slot')[1]!.click();
+    expect(gunStage.show).toHaveBeenLastCalledWith('gimlet', new Set(['gimletCan']));
+    key('Escape');
+    expect(gunStage.active).toBe(false);
+    expect(gunStage.focusSlot).toHaveBeenLastCalledWith(null);
   });
 
   it('can deploy a single custom weapon by keyboard with storage blocked', () => {

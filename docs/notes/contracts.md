@@ -538,6 +538,10 @@ distinct weapons in draw order and fit any compatible attachments for free, even
 the same number key cycle with repeated presses. The first pick starts in hand. Mission grenades, chips and later
 pickups still apply, including on checkpoint restarts.
 
+Custom loadout shares Procurement’s 3D weapon preview, attachment tiles, fitted labels and stat bars. Hovering
+or focusing a tile previews the change on the current build and marks any attachments it would replace. Click or
+press Enter to fit or remove an attachment. Only those choices change the saved build.
+
 The editor remembers the last kit in `op2_campaign_loadout`. Deploy sends a snapshot in `?starter=custom:gun,mod:gun,mod`
 so the run works with storage blocked. Crossfire and The Sump carry it between chapters. Starting a new mission with
 standard gear clears that snapshot and leaves the saved custom kit available for next time.

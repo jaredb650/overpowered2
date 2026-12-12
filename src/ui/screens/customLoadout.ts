@@ -1,25 +1,65 @@
 import { CUSTOM_LIMIT, encodeLoadout, savedLoadout, saveLoadout } from '../../contracts/customLoadout';
-import { defaultStarterMods } from '../../contracts/starter';
-import type { WeaponId } from '../../core/gameplay';
+import { MOD_WARES } from '../../contracts/shop/data';
+import { defaultStarterMods, starterGunMods, toggleStarterMod } from '../../contracts/starter';
+import type { ModId, WeaponId } from '../../core/gameplay';
 import { WEAPONS, WEAPON_ORDER } from '../../weapons/data';
+import { MODS, moddedDef } from '../../weapons/mods';
+import type { GunStage } from '../backdrop/gunstage';
 import { div, h, span } from '../dom';
 import { weaponIcon } from '../icons';
 import type { Nav, NavItem } from './nav';
 import { menuButton } from './parts';
-import { weaponModConfig } from './starter';
+import { describeModEffect, slotRank, slotTitle, weaponKind } from './catalogue';
+import { modTile, renderBars, showBuild } from './weaponPreview';
 
 /** The first pick is drawn on deploy. Number keys still follow the game's weapon families. */
-export function customLoadout(nav: Nav, deploy: (starter: string) => void, back: () => void): HTMLElement {
+export function customLoadout(nav: Nav, stage: GunStage, deploy: (starter: string) => void, back: () => void) {
   const kit = savedLoadout();
   let active = 0;
   const count = span('cl-count');
   const hint = span('cl-hint');
   hint.setAttribute('aria-live', 'polite');
   const slots = div('cl-slots');
+  const viewport = div('cl-stage');
+  const title = span('cl-gun');
+  const status = span('cl-status');
+  const chips = div('cl-chips');
+  const detail = span('pc-cat-cname');
+  const role = div('pc-cat-crole');
+  const stats = div('pc-cat-stats');
+  const note = div('cl-note');
   const editor = div('cl-editor');
   const actions = div('cl-actions');
   const go = menuButton('Deploy', () => { if (kit.length) deploy(encodeLoadout(kit)); });
   const cancel = menuButton('Back', back);
+
+  // Browsing an empty kit shows the issued build without adding it to the deployment.
+  function inspect(gun: WeaponId, mods: ModId[], mod: ModId | null = null) {
+    const current = new Set(mods);
+    const { preview, replaces } = showBuild(stage, chips, gun, current, mod);
+    const trying = mod !== null && !current.has(mod);
+    const before = trying ? moddedDef(gun, current) : WEAPONS[gun];
+    const after = moddedDef(gun, preview);
+    title.textContent = WEAPONS[gun].name;
+    status.textContent = !kit.length ? 'Arsenal preview' : trying ? 'Preview' : mods.length ? 'Fitted' : 'Stock';
+    status.classList.toggle('preview', trying || !kit.length);
+    detail.textContent = mod ? MODS[mod].name : weaponKind(gun);
+    if (WEAPONS[gun].mode === 'melee') stats.replaceChildren();
+    else renderBars(stats, before, after);
+    if (mod) {
+      role.textContent = replaces.length ? `Replaces ${replaces.map(id => MODS[id].name).join(' and ')}`
+        : trying ? 'Select to fit' : 'Fitted · Select to remove';
+      // The compact card has room for the effect or the catalogue's opening sentence.
+      const summary = MOD_WARES[mod].lore.split(/(?<=[.!?])\s/, 1)[0];
+      note.textContent = describeModEffect(mod, before, after, summary);
+    } else {
+      role.textContent = `Key ${WEAPONS[gun].slot} · ${mods.length} fitted`;
+      note.textContent = !kit.length ? 'Select a weapon to add it to your loadout.'
+        : starterGunMods(gun).length ? 'Hover or focus an attachment to preview it. Select to fit or remove it.'
+        : 'This weapon has no attachments.';
+    }
+    return replaces;
+  }
 
   function select(weapon: WeaponId): void {
     const index = kit.findIndex(pick => pick.weapon === weapon);
@@ -42,7 +82,7 @@ export function customLoadout(nav: Nav, deploy: (starter: string) => void, back:
     const el = h('button', 'cl-weapon', icon, div('cl-copy', span('cl-name', def.name), span('cl-key', `KEY ${def.slot}`)));
     el.type = 'button';
     el.dataset.weapon = weapon;
-    return { el, activate: () => select(weapon) };
+    return { el, activate: () => select(weapon), hover: true };
   });
 
   // Move across columns with Left/Right and through rows with Up/Down. Edges lead to the next group.
@@ -82,7 +122,7 @@ export function customLoadout(nav: Nav, deploy: (starter: string) => void, back:
       sizes[i]!.textContent = mods.length ? `${mods.length} MOD${mods.length === 1 ? '' : 'S'}` : 'STOCK';
     });
     updateCounts();
-    const tabs = kit.map(({ weapon }, i) => {
+    const tabs: NavItem[] = kit.map(({ weapon }, i) => {
       const el = h('button', 'cl-slot', span('cl-index', `0${i + 1}`),
         div('cl-copy', span('cl-name', WEAPONS[weapon].name), sizes[i]));
       el.type = 'button';
@@ -93,14 +133,59 @@ export function customLoadout(nav: Nav, deploy: (starter: string) => void, back:
     slots.replaceChildren(...tabs.map(tab => tab.el));
     for (let i = kit.length; i < CUSTOM_LIMIT; i++) slots.append(div('cl-slot empty', span('cl-index', `0${i + 1}`), 'EMPTY'));
 
-    const mods = pick && weaponModConfig(pick.weapon, pick.mods, `KEY ${WEAPONS[pick.weapon].slot}`, next => {
-      pick.mods = next;
-      saveLoadout(kit);
-      updateCounts();
+    const ids = pick ? starterGunMods(pick.weapon).sort((a, b) => slotRank(MODS[a].slot) - slotRank(MODS[b].slot)) : [];
+    const tiles = ids.map(id => {
+      const { el, foot } = modTile(id);
+      el.setAttribute('aria-description', MOD_WARES[id].lore);
+      const slot = MODS[id].slot;
+      const state = span('pc-tile-v');
+      foot.append(span('pc-tile-w', slotTitle(slot, ids.filter(other => MODS[other].slot === slot))), state);
+      return { id, el, state };
+    });
+
+    let focused: ModId | null = null;
+    const preview = (mod: ModId | null) => {
+      if (!pick) return;
+      focused = mod;
+      const leaving = inspect(pick.weapon, pick.mods, mod);
+      for (const { id, el, state } of tiles) {
+        const fitted = pick.mods.includes(id);
+        el.classList.toggle('fitted', fitted);
+        el.classList.toggle('leaving', leaving.includes(id));
+        el.setAttribute('aria-pressed', String(fitted));
+        state.textContent = leaving.includes(id) ? 'Comes off' : fitted ? 'Fitted' : '';
+      }
+    };
+    const clearPreview = () => { if (focused) preview(null); };
+    const mods: NavItem[] = tiles.map(({ id, el }) => {
+      // Nav retains focus on pointer exit. Preview once per visit, including a return to the same tile.
+      let over = false;
+      el.addEventListener('pointermove', () => {
+        if (!over || (focused && focused !== id)) preview(id);
+        over = true;
+      });
+      el.addEventListener('pointerleave', () => {
+        over = false;
+        if (focused === id) clearPreview();
+      });
+      return {
+        el, focused: () => preview(id),
+        activate: () => {
+          pick.mods = toggleStarterMod(pick.mods, pick.weapon, id);
+          saveLoadout(kit);
+          updateCounts();
+          preview(null);
+        },
+      };
     });
     editor.scrollTop = 0;
-    if (mods) editor.replaceChildren(mods.header, ...mods.items.map(item => item.el));
-    else editor.replaceChildren(div('cl-empty', 'Choose a weapon to see its attachments.'));
+    editor.replaceChildren(...mods.map(item => item.el));
+    const browse = (gun: WeaponId) => inspect(gun, defaultStarterMods(gun));
+    weapons.forEach((item, i) => {
+      item.focused = pick ? clearPreview : () => browse(WEAPON_ORDER[i]!);
+    });
+    if (pick) preview(null);
+    else browse(WEAPON_ORDER[focus]!);
 
     const buttons = [cancel];
     if (pick) {
@@ -114,20 +199,48 @@ export function customLoadout(nav: Nav, deploy: (starter: string) => void, back:
     }
     actions.replaceChildren(...buttons.map(item => item.el));
     grid(tabs, CUSTOM_LIMIT);
-    grid(mods?.items ?? [], 2);
+    grid(mods, 4);
     grid(buttons, buttons.length);
-    nav.set([...weapons, ...tabs, ...(mods?.items ?? []), ...buttons], focus);
+    for (const item of [...tabs, ...buttons]) {
+      item.hover = true;
+      item.focused = clearPreview;
+    }
+    nav.set([...weapons, ...tabs, ...mods, ...buttons], focus);
   }
 
   nav.back = back;
   nav.left = nav.right = null;
+  stage.active = true;
   render(0);
-  return div('cl',
+  const el = div('cl',
     div('cl-arsenal',
       div('cl-heading', span('cl-title', 'Arsenal'), span('cl-free', 'ALL UNLOCKED · NO BUDGET')),
       div('cl-grid', ...weapons.map(item => item.el))),
     div('cl-kit',
-      div('cl-heading', span('cl-title', 'Your loadout'), count),
-      hint, slots, editor, actions),
+      div('cl-heading', span('cl-title', 'Your loadout'), hint, count),
+      slots,
+      div('cl-showcase',
+        div('cl-display', div('cl-heading', title, status), viewport),
+        div('pc-cat-card', detail, role, stats, note)),
+      chips, editor, actions),
   );
+
+  let width = 0, height = 0;
+  function update(dt: number): void {
+    if (width !== innerWidth || height !== innerHeight) {
+      width = innerWidth;
+      height = innerHeight;
+      const rect = viewport.getBoundingClientRect();
+      stage.setArea({
+        x: (rect.left + rect.width / 2) / width, y: (rect.top + rect.height / 2) / height,
+        w: rect.width / width, h: rect.height / height, spanW: 0.96, spanH: 0.94,
+      });
+    }
+    stage.update(dt);
+  }
+  function closed(): void {
+    stage.focusSlot(null);
+    stage.active = false;
+  }
+  return { el, update, closed };
 }

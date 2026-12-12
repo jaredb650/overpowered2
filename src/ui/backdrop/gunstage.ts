@@ -144,6 +144,8 @@ export class GunStage {
     return this.ctx.render as unknown as RendererHook;
   }
 
+  get active(): boolean { return this.on; }
+
   /** Puts the studio up in place of the world, or takes it down. */
   set active(on: boolean) {
     if (on === this.on) return;

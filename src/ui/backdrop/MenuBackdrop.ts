@@ -128,7 +128,9 @@ export class MenuBackdrop {
     if (want && !this.built) this.build();
     if (want !== this.shown) {
       this.shown = want;
-      this.renderHook.backdrop = want && this.built ? this.hook : null;
+      // A studio may already have taken over the renderer between menu frames.
+      if (want && this.built) this.renderHook.backdrop = this.hook;
+      else if (this.renderHook.backdrop === this.hook) this.renderHook.backdrop = null;
     }
     if (!want) {
       this.stopSound();

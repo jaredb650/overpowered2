@@ -1,5 +1,6 @@
 /** Screen stack: one visible at a time, hard cuts between them, and a return path for guide and settings. */
 import type { Ctx } from '../../core/contracts';
+import { GunStage } from '../backdrop/gunstage';
 import { adoptLoading } from '../boot';
 import { makeDemoSticker } from '../demo';
 import { div } from '../dom';
@@ -67,6 +68,7 @@ function isTextTarget(target: EventTarget | null): boolean {
 
 export class Screens {
   readonly el: HTMLElement;
+  readonly gunStage: GunStage;
   private screens: Record<Exclude<ScreenName, 'none'>, Screen>;
   private loadingScreen: LoadingScreen;
   private pauseScreen: PauseScreen;
@@ -78,6 +80,7 @@ export class Screens {
 
   constructor(ctx: Ctx, hud: Hud, settings: Settings) {
     this.nav = new Nav(ctx);
+    this.gunStage = new GunStage(ctx);
     this.loadingScreen = adoptLoading();
     this.pauseScreen = new PauseScreen(hud, () => !!ctx.coop, () => !!ctx.coop?.hosting);
     this.shopScreen = new ShopScreen(ctx, hud);
@@ -93,7 +96,7 @@ export class Screens {
       rules: new RulesScreen(ctx, hud),
       loadout: new LoadoutScreen(ctx, hud),
       shop: this.shopScreen,
-      procurement: new ProcurementScreen(ctx, hud),
+      procurement: new ProcurementScreen(ctx, hud, this.gunStage),
       overtime: new OvertimeForm(hud),
       coop: new CoopScreen(ctx, hud),
       frame: new FrameLoadoutScreen(ctx, hud),

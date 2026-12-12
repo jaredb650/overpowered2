@@ -1019,7 +1019,7 @@ export class Hud implements HudSystem {
   private updateBackdrop(dt: number, state: GameState | undefined): void {
     if (state === 'playing' && !this.backdrop.built && !this.flythrough.active) return;
     const screen = this.screens.name;
-    const menu = state === 'menu';
+    const menu = state === 'menu' && !this.screens.gunStage.active;
     const heli = menu && HELI_SCREENS.has(screen);
     const mode = backdropMode(MENU_BG, REDUCED_MOTION?.matches ?? false, this.settings.quality);
     // The splash click is what lets audio start, so the cabin is heard from the menu on.

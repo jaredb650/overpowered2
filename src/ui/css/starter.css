@@ -197,10 +197,11 @@
 
 /* Campaign custom loadout. Both panels stay in view while changing weapons. */
 .scr-menu:has(.cl) :is(.wm, .mm-sub) { display: none; }
-.scr-menu .mm-list:has(> .cl) { left: 3.4rem; right: 3.4rem; top: 7rem; bottom: 2.5rem; }
+.scr-menu:has(.cl) .mm-crumb { top: 2rem; }
+.scr-menu .mm-list:has(> .cl) { left: 3.4rem; right: 3.4rem; top: 6rem; bottom: 1.5rem; }
 .cl {
   display: grid;
-  grid-template-columns: 1fr 1.05fr;
+  grid-template-columns: 44rem minmax(0, 1fr);
   gap: 1.4rem;
   width: 100%;
   height: 100%;
@@ -242,20 +243,35 @@
 .cl-copy { display: flex; flex-direction: column; gap: .25rem; }
 .cl-name { font: 1.25rem/1.1 var(--display); color: var(--ink); }
 .cl-key { font-size: .8rem; letter-spacing: .08em; }
-.cl-slot { padding: .75rem 1rem; }
+.cl-weapon .cl-name { line-height: 1; }
+.cl-weapon .cl-copy { gap: .14rem; }
+.cl-slot { padding: .55rem 1rem; }
 .cl-index { font: 1.8rem/1 var(--display); }
 .cl-slot.empty { cursor: inherit; border-style: dashed; color: var(--dim); background: transparent; }
 .cl-weapon.selected, .cl-slot.editing { border-color: #d9a34d; color: #f4c56b; background: #332817; }
 .cl .editing { box-shadow: inset .24rem 0 var(--amber); }
 .cl :is(.cl-weapon, .cl-slot):is(.focus, :focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
-.cl-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
-.cl-editor .starter-mod-head { position: sticky; top: 0; background: #0a1016; z-index: 1; }
-.cl-editor .starter-mod-btn { padding: .58rem .65rem; scroll-margin-top: 9rem; }
-.cl-editor .starter-mod-state { display: none; }
-.cl-editor .starter-mod-name { font-size: 1.05rem; }
-.cl-editor .starter-mod-btn.conflict .starter-mod-mark { color: #d98a4d; }
-.cl-editor .starter-mod-note { min-height: 2.4rem; font-size: .9rem; }
-.cl-empty { grid-column: 1 / -1; margin-top: 10rem; color: var(--steel); text-align: center; font-size: 1.25rem; }
+/* Leave a window onto the same renderer backdrop as Procurement. */
+.cl-kit { background: transparent; gap: .52rem; }
+.cl-kit > .cl-heading { gap: 1rem; }
+.cl-showcase { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 1rem; height: 19.8rem; flex: none; }
+.cl-display { display: flex; flex-direction: column; }
+.cl-stage { flex: 1; }
+.cl-gun { font: 2.6rem/1.1 var(--display); }
+.cl-status { color: var(--friend); text-transform: uppercase; letter-spacing: .1em; }
+.cl-status.preview { color: var(--cold); }
+.cl-showcase .pc-cat-card { align-self: stretch; border-color: var(--amber); }
+.cl-showcase .pc-cat-cname { font-size: 1.8rem; }
+.cl-showcase .pc-stat { grid-template-columns: 6.2rem 1fr 10.5rem; }
+.cl-showcase .pc-cat-crole { color: var(--amber); }
+.cl-note { margin-top: .65rem; color: var(--steel); font-size: .9rem; line-height: 1.28; }
+.cl-chips { display: flex; flex-wrap: wrap; gap: .35rem; align-content: center; min-height: 3.4rem; }
+.cl-editor { grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: start; gap: .34rem; }
+.cl-editor .pc-tile { margin: 0; height: 3.1rem; padding: .21rem .62rem; }
+.cl-editor .pc-tile-k { font-size: 1.15rem; line-height: 1.2; }
+.cl-editor .pc-tile-v { font: 700 .8rem/1.1 var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+.cl-editor .leaving .pc-tile-v { color: var(--cold); }
+.cl-editor .pc-tile-w { font-size: .82rem; }
 .scr-menu .cl-actions .mi { font-size: 2rem; padding: .3rem .9rem; }
 .scr-menu .cl-actions .mi:last-child:not(:first-child) { font-size: 2.7rem; background: var(--amber); color: #000; text-shadow: none; }
 .scr-menu .cl-actions .mi.focus:last-child { background: var(--hot); }

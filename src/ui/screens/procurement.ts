@@ -16,7 +16,7 @@ import type { ModId, WeaponId } from '../../core/gameplay';
 import { ACTIVE } from '../../contracts/select';
 import { SHOP_COPY, SHOP_FREE, SUPPLY_WARES, lockWave, priceOf, type SupplyId } from '../../contracts/shop/data';
 import { issued, type ShopAct, type ShopOffer } from '../../contracts/shop/rules';
-import { WEAPONS as DEFS, type WeaponDef } from '../../weapons/data';
+import { WEAPONS as DEFS } from '../../weapons/data';
 import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
 import { PICKUP_LOOK, implantColor } from '../../progression/data';
 import {
@@ -26,7 +26,7 @@ import {
 import { activeMakerSets, activeSynergies, makerCount } from '../../progression/synergies';
 import { CHIPS, CHIP_SLOTS, CHIP_SLOT_WARES } from '../../contracts/chips';
 import { BodyStage } from '../backdrop/bodystage';
-import { GunStage, type StageArea } from '../backdrop/gunstage';
+import type { GunStage, StageArea } from '../backdrop/gunstage';
 import { WEAPONS as INFO } from '../data';
 import { Label, div, h, markup, span } from '../dom';
 import type { Hud } from '../Hud';
@@ -41,13 +41,13 @@ import {
   ownedGunsInOrder,
   railCounts,
   railGuns,
-  previewMods,
   clashNote,
   replacedMods,
   slotTitle,
   weaponKind,
   type SlotColumn,
 } from './catalogue';
+import { modTile, renderBars, showBuild } from './weaponPreview';
 import { ConfirmBox } from './confirm';
 import type { Nav, NavItem } from './nav';
 import { implantName, offerName, orderOffers, standing, type Standing } from './order';
@@ -110,7 +110,6 @@ export class ProcurementScreen implements Screen {
   readonly el: HTMLElement;
   private nav: Nav | null = null;
   private page: Page = 'weapons';
-  private readonly stage: GunStage;
   private readonly body: BodyStage;
   private readonly list: HTMLElement;
   /** The implant pages' head: the active family's 4 slots, active maker sets / synergies, and the core line. */
@@ -157,9 +156,8 @@ export class ProcurementScreen implements Screen {
   private lastLayoutW = 0;
   private lastLayoutH = 0;
 
-  constructor(private readonly ctx: Ctx, private readonly hud: Hud) {
+  constructor(private readonly ctx: Ctx, private readonly hud: Hud, private readonly stage: GunStage) {
     this.confirm = new ConfirmBox(id => this.ctx.audio.play?.(id));
-    this.stage = new GunStage(ctx);
     this.body = new BodyStage(ctx);
     const tab = (p: Page, label: string): HTMLElement => {
       const t = h('button', 'tab pc-tab', label);
@@ -634,9 +632,7 @@ export class ProcurementScreen implements Screen {
         for (let rIdx = 0; rIdx < col.offers.length; rIdx++) {
           const o = col.offers[rIdx]!;
           const modId = o.act.id as ModId;
-          const foot = div('pc-tile-foot');
-          const tileEl = div('pc-tile', span('pc-tile-k', MODS[modId].name), foot);
-          tileEl.dataset.mod = modId;
+          const { el: tileEl, foot } = modTile(modId);
           this.paintTile(tileEl, foot, o, false);
           const navIndex = items.length;
           const entry: TileEntry = { col: cIdx, row: rIdx, offer: o, el: tileEl, foot, navIndex };
@@ -743,32 +739,6 @@ export class ProcurementScreen implements Screen {
     }
   }
 
-  /** Renders the build chips under the floating gun on the Mods page. */
-  private renderBuildChips(gun: WeaponId, current: ReadonlySet<ModId>, hoverMod: ModId | null, replaces: readonly ModId[], hoverFitted: boolean): void {
-    const chips: HTMLElement[] = [];
-    const preview = hoverMod ? previewMods(current, hoverMod) : current;
-
-    if (hoverMod && !hoverFitted) {
-      for (const r of replaces) chips.push(span('pc-chip out', MODS[r].name));
-      chips.push(span('pc-chip new', `+ ${MODS[hoverMod].name}`));
-    }
-    for (const m of MOD_ORDER) {
-      if (!current.has(m)) continue;
-      if (!hoverFitted && replaces.includes(m)) continue;
-      chips.push(span('pc-chip fit', MODS[m].name));
-    }
-    for (const col of this.slotCols) {
-      if (col.slot === null) continue;
-      const occupied = [...preview].some(m => MODS[m]?.weapon === gun && MODS[m]?.slot === col.slot);
-      // A slot another mod shuts (the SD barrel's muzzle) has nothing on it, not the stock part.
-      const shut = occupied ? undefined : [...preview].find(m => MODS[m]?.weapon === gun && MODS[m]?.excludes?.includes(col.slot!));
-      if (shut) chips.push(span('pc-chip', `${col.title}: none (${MODS[shut].name})`));
-      else if (!occupied) chips.push(span('pc-chip', `${col.title}: stock`));
-    }
-    this.cat.chips.replaceChildren(...chips);
-    this.syncStageArea();
-  }
-
   /** Gun row focused in left column on Mods page: shows whole fitted build, gentle drift, no swap. */
   private selectGunOverview(gun: WeaponId): void {
     this.focusAct = { kind: 'weapon', id: gun };
@@ -777,20 +747,19 @@ export class ProcurementScreen implements Screen {
     this.markLeaving([]);
     this.studio(true);
     const current = fittedForGun(gun, this.ctx.weapons.fitted ?? new Set());
-    this.stage.focusSlot(null);
-    this.stage.show(gun, current);
+    showBuild(this.stage, this.cat.chips, gun, current, null, this.slotCols);
     const built = moddedDef(gun, current);
     const sum = gunModSummary(gun, this.modOffersCache);
 
     this.cat.gunName.set(INFO[gun].name);
     this.cat.gunSub.set(`${weaponKind(gun)} · key ${DEFS[gun].slot} · fitted build now`);
-    this.renderBuildChips(gun, current, null, [], false);
+    this.syncStageArea();
 
     this.cat.cardName.set(INFO[gun].name);
     this.cat.cardRole.set(sum.total > 0
       ? `${sum.fitted} of ${sum.total} mods fitted${sum.toBuy > 0 ? `, ${sum.toBuy} to buy` : ''}${sum.locked > 0 ? `, ${sum.locked} later` : ''}. Press → or hover any slot to preview.`
       : `Key ${DEFS[gun].slot}. ${INFO[gun].role}`);
-    this.renderBars(this.cat.cardStats, DEFS[gun], built);
+    renderBars(this.cat.cardStats, DEFS[gun], built);
     this.cat.cardLore.set(INFO[gun].note);
     this.cat.cardPrice.set(sum.fitted > 0 ? `${sum.fitted} fitted` : 'Stock');
     this.cat.cardState.set(sum.total > 0 ? 'Enter / →: Browse slots' : '');
@@ -813,16 +782,13 @@ export class ProcurementScreen implements Screen {
     this.studio(true);
 
     const current = fittedForGun(gun, this.ctx.weapons.fitted ?? new Set());
-    const replaces = replacedMods(current, mod);
+    const { preview, replaces } = showBuild(this.stage, this.cat.chips, gun, current, mod, this.slotCols);
     const replacing = names(replaces);
-    const preview = previewMods(current, mod);
     this.markLeaving(replaces);
-    this.stage.show(gun, preview);
-    this.stage.focusSlot(def.slot ?? 'free');
 
     this.cat.gunName.set(INFO[gun].name);
     this.cat.gunSub.set(`${weaponKind(gun)} · key ${DEFS[gun].slot} · ${o.fitted ? 'fitted now' : 'as it will be after Enter'}`);
-    this.renderBuildChips(gun, current, mod, replaces, o.fitted);
+    this.syncStageArea();
 
     // Card header & slot rule
     const col = this.slotCols.find(c => c.slot === (def.slot ?? null));
@@ -847,7 +813,7 @@ export class ProcurementScreen implements Screen {
     const afterSet = o.fitted ? new Set([...current].filter(m => m !== mod)) : preview;
     const afterDef = moddedDef(gun, afterSet);
     const cmp = compareBuildStats(beforeDef, afterDef);
-    this.renderBars(this.cat.cardStats, beforeDef, afterDef, cmp.anyChanged ? undefined : describeModEffect(mod, beforeDef, afterDef, o.ware.lore));
+    renderBars(this.cat.cardStats, beforeDef, afterDef, cmp.anyChanged ? undefined : describeModEffect(mod, beforeDef, afterDef, o.ware.lore));
     this.cat.cardLore.set(o.ware.lore);
 
     // Price & action line
@@ -1236,7 +1202,7 @@ export class ProcurementScreen implements Screen {
     }
 
     c.lore.set(o.ware.lore);
-    this.renderBars(c.stats, DEFS[id], built);
+    renderBars(c.stats, DEFS[id], built);
 
     c.price.set(o.owned ? (issued(o.ware) ? 'Issued' : 'Owned') : credits(priceOf(o.ware)));
     const canConfigure = o.owned && sum.total > 0;
@@ -1287,48 +1253,6 @@ export class ProcurementScreen implements Screen {
     this.note.set(why ?? `Sold: ${name}, +${pay}`);
     this.ctx.audio.play?.(why ? 'ui_error' : 'ui_confirm');
     this.refresh(Math.max(0, this.offers.indexOf(o)), o.act, standing(o.why));
-  }
-
-  /**
-   * Renders stat comparison bars from `before` (current build) to `after` (build after Enter).
-   * Gains are green (`.pc-gain`), losses are red (`.pc-loss`). If `plainLine` is given (when no bar moves),
-   * renders the plain-English effect line alongside the build stats.
-   */
-  private renderBars(container: HTMLElement, before: WeaponDef, after: WeaponDef, plainLine?: string): void {
-    const cmp = compareBuildStats(before, after);
-    const nodes: HTMLElement[] = [];
-    if (plainLine) nodes.push(div('pc-effect', plainLine));
-    for (const r of cmp.rows) {
-      const minP = Math.min(r.fromBar, r.toBar) * 100;
-      const diffP = Math.abs(r.toBar - r.fromBar) * 100;
-      const fill = span('pc-fill');
-      fill.style.width = `${minP.toFixed(1)}%`;
-
-      const barKids: HTMLElement[] = [fill];
-      if (r.changed && r.sign > 0) {
-        const gain = span('pc-gain');
-        gain.style.left = `${minP.toFixed(1)}%`;
-        gain.style.width = `${Math.max(2, diffP).toFixed(1)}%`;
-        barKids.push(gain);
-      } else if (r.changed && r.sign < 0) {
-        const loss = span('pc-loss');
-        loss.style.left = `${minP.toFixed(1)}%`;
-        loss.style.width = `${Math.max(2, diffP).toFixed(1)}%`;
-        barKids.push(loss);
-      }
-
-      const val = span('pc-stat-v');
-      if (r.changed && r.fromText !== r.toText) {
-        val.append(
-          `${r.fromText} → `,
-          span(r.sign > 0 ? 'pc-val-gain' : r.sign < 0 ? 'pc-val-loss' : '', r.toText),
-        );
-      } else {
-        val.textContent = r.toText;
-      }
-      nodes.push(div('pc-stat', span('pc-stat-k', r.label), div('pc-bar', ...barKids), val));
-    }
-    container.replaceChildren(...nodes);
   }
 
   /**

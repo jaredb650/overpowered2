@@ -93,6 +93,7 @@ interface Level {
 
 export class MainMenu implements Screen {
   readonly el: HTMLElement;
+  private loadout?: ReturnType<typeof customLoadout>;
   private list: HTMLElement;
   private crumb: HTMLElement;
   private brief: HTMLElement;
@@ -414,10 +415,12 @@ export class MainMenu implements Screen {
           const at = level.items.indexOf(custom);
           this.crumb.textContent = `${contract.name} / Custom loadout`;
           this.brief.style.display = 'none';
-          this.list.replaceChildren(customLoadout(this.nav!, launch, () => {
+          this.loadout = customLoadout(this.nav!, this.hud.screens.gunStage, launch, () => {
+            this.closed();
             this.paintLevel(at);
             this.show(m);
-          }));
+          });
+          this.list.replaceChildren(this.loadout.el);
         });
         level.items.push(custom);
       }
@@ -493,7 +496,17 @@ export class MainMenu implements Screen {
 
   returnToMultiplayer(mode: 'coop' | 'pvp'): void { this.returnMode = mode; }
 
+  update(dt: number): void {
+    this.loadout?.update(dt);
+  }
+
+  closed(): void {
+    this.loadout?.closed();
+    this.loadout = undefined;
+  }
+
   open(nav: Nav): void {
+    this.closed();
     for (const { item, contracts } of this.playable) item.el.classList.toggle('off', contracts.every(isShut));
     this.refreshOfficeTimeLabel();
     this.nav = nav;
