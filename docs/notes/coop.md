@@ -3805,6 +3805,7 @@ how it reaches a guest anyway. `coop.test.ts` fails (and a new `MissionHost` met
 | `crowd` | Host's | Every living player's feet, read on the host from the pose lane |
 | `listen` | Host's | The host's own events, plus every guest's player actions, forwarded (`EVENTS`) |
 | `speak` | Mirrored | The line: its box, its portrait and its voice, as the host's radio starts it |
+| `isSpeaking` | Host's | The host picks the reply to an interruption and sends the chosen line to everyone |
 | `hush` | Mirrored | The radio cut off |
 | `objectives` | Shared, with catch-up | The whole list, with its world markers |
 | `hint` | Mirrored | A teaching prompt, with each player's own keys |

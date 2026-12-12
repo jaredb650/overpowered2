@@ -53,28 +53,32 @@ export const OUTPOST_LINES: readonly Line[] = [
 
   // The heavy assault
   commander('heavy.roll', 'irritated', 'Enough. All armour, roll out.'),
+  council('heavy.salvage', 'The previous contractor left a rocket launcher on the wreck. Marking it now.'),
   commander('heavy.look', 'smug', 'That is a tank. I\'d like you to look at it. Now look at your little gun.'),
   commander('heavy.knock', 'smug', 'You\'re knocking. Nobody\'s home.'),
-  council('heavy.salvage', 'Contractor. Our records place a previous contractor\'s equipment in the south-east corner of the site. Retrieval is at your own risk. It is not covered.'),
   commander('heavy.buried', 'irritated', 'I know where you\'re going. We buried him. We didn\'t bury his kit. I have always regretted that.'),
 
   // The wreck
   commander('wreck.boots', 'smug', 'That one lasted nine days. I kept his boots. They didn\'t fit.'),
   commander('wreck.changes', 'irritated', 'Ah. Well. That does change the conversation.'),
+  commander('wreck.regret', 'irritated', "I took the boots. Should've taken the launcher."),
   council('wreck.balance', 'Item recovered. Its previous owner\'s balance has been transferred to you.'),
 
   // Turning it round
   commander('turn.spread', 'irritated', 'All units, he has a launcher. Spread out. Do not bunch up.'),
   commander('turn.forty', 'irritated', 'That was forty tonnes. That was signed out in my name.'),
   commander('turn.bird', 'irritated', 'Get the bird up. Put it on his head.'),
+  commander('turn.already', 'rattled', "One down already? Get the bird up!"),
   commander('turn.form', 'rattled', 'Do you know what one of those costs? I do. It\'s on a form.'),
   commander('turn.bulwark', 'rattled', 'Back Bulwark into the gate. Nothing gets past Bulwark.'),
   commander('turn.jammed', 'rattled', 'It\'s in the gate. The gate won\'t close. The gate will not close.'),
+  commander('turn.doorstop', 'rattled', "You've turned my best tank into a doorstop."),
   council('turn.fine', 'The Council reminds you that wreckage left in a public gateway may incur a fine.'),
 
   // The breach
   commander('breach.seal', 'rattled', 'Seal the citadel! Drop the blast door! Now, now, now!'),
   commander('breach.under', 'rattled', 'He went under it. Who taught him that?'),
+  commander('breach.floor', 'irritated', "Under it. Right. Raise the floor."),
   commander('breach.locked', 'smug', 'You\'ve spent twenty minutes trying to get in here. Let\'s see how you like it.'),
 
   // The raid
@@ -82,15 +86,20 @@ export const OUTPOST_LINES: readonly Line[] = [
   commander('bar.circle', 'smug', 'Every corridor in this block goes round in a circle. My men know that. You don\'t.'),
   commander('bar.pin', 'orders', 'Contact south corridor. Pin him. Second team, through the bunks.'),
   commander('bar.tired', 'irritated', 'You\'re still going. I\'d hoped you\'d be tired. Do you get tired?'),
-  commander('cool.audit', 'irritated', 'The bridge went in the last audit. Nobody signed for the repair. Do enjoy the view.'),
+  commander('cool.audit', 'smug', 'Nobody gets across. The bridge went in the last audit. Do enjoy the view.'),
+  commander('cool.exception', 'rattled', 'Oh. I see. Nobody else, then.'),
   council('cool.dash', 'Your movement suite includes a lateral burst. This is not a recommendation. It is a reminder that you were billed for it.'),
+  council('cool.demonstrated', 'Demonstration accepted.'),
   commander('gal.walkway', 'hushed', 'Nobody comes down here. I had the walkway taken out. There is no way across.'),
   council('gal.walls', 'Your boots are rated for vertical surfaces. The Council accepts no liability for walls.'),
   commander('gal.what', 'rattled', 'That was a wall. You ran on the wall. What are you?'),
+  commander('gal.remove', 'rattled', 'Fine. Take the wall out too.'),
+  commander('gal.boots', 'hushed', 'Wait. Can his boots do that?'),
   commander('mess.hold', 'hushed', 'Everybody hold your fire. Let him come in. Let him sit down.'),
   commander('mess.now', 'orders', 'Now.'),
   commander('mess.yesterday', 'rattled', 'They were eating in here yesterday.'),
   commander('arm.mine', 'rattled', 'That\'s my armoury. Those are signed for. Put those back.'),
+  commander('arm.inventory', 'rattled', "Are you looting my armoury while I'm talking?"),
   council('arm.take', 'Ordnance recovered on site is not deducted from your fee. Take what you can carry.'),
   commander('plate.walk', 'rattled', 'Second Platoon. Full plate. Walk, do not run. Let him empty that thing into your chests.'),
   commander('plate.cost', 'rattled', 'Those plates cost more than you do.'),

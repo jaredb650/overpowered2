@@ -167,6 +167,10 @@ export class GameHost implements MissionHost {
     this.ui.speak(line, done);
   }
 
+  isSpeaking(): boolean {
+    return this.ui.isSpeaking();
+  }
+
   hush(): void {
     this.ui.hush();
   }

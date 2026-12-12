@@ -28,11 +28,12 @@ jobs:
       - run: npm ci
       - name: Test release assets, version IDs and startup recovery
         run: npm test -- tools/build tools/music/worker server/__tests__/buildId.test.ts src/audio/music.test.ts src/audio/campaignMusic.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
-      - name: Test skillshot rewards and co-op kill credit
+      - name: Test Mission 1 dialogue, skillshot rewards and co-op kill credit
         env:
           OP2_DEMO_BUILD: '1'
         run: >-
-          npm test -- src/progression/skillshots.test.ts src/weapons/melee/kick.test.ts
+          npm test -- src/campaign/missions/outpost.test.ts
+          src/progression/skillshots.test.ts src/weapons/melee/kick.test.ts
           src/weapons/throwback.test.ts src/enemies/outpost/flight.test.ts
           src/enemies/outpost/executions/scenes/stomp.test.ts src/net/world.test.ts
       - run: npm run build
@@ -43,6 +44,7 @@ jobs:
         run: |
           test -f dist/index.html
           test ! -e dist/soundtrack
+          diff -qr public/audio/voice dist/audio/voice
           for list in music ost; do
             test "$(ls -A "dist/audio/$list")" = manifest.json
             test "$(cat "dist/audio/$list/manifest.json")" = '{"menu":[],"easy":[],"hard":[]}'

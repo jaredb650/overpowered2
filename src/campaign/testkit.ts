@@ -57,6 +57,9 @@ export class FakeHost implements MissionHost {
     if (this.autoSpeak) done();
     else this.speaking = done;
   }
+  isSpeaking(): boolean {
+    return this.speaking !== null;
+  }
   hush(): void {
     this.speaking = null;
   }

@@ -4,7 +4,7 @@
  */
 import { MAX_HOSTILE } from '../enemies/outpost/doctrine';
 import { WEAPONS } from '../weapons/data';
-import type { Mission, Script, Step, Trigger } from './types';
+import type { Mission, RadioReplies, Script, Step, Trigger } from './types';
 
 function eachStep(script: Script | undefined, fn: (step: Step) => void): void {
   for (const step of script ?? []) fn(step);
@@ -34,12 +34,22 @@ export function validateMission(m: Mission): string[] {
   for (const beat of m.beats) for (const id of beat.redeployLines ?? []) if (!lineIds.has(id)) problems.push(`beat ${beat.id}: redeploy line ${id} does not exist`);
   for (const [id, route] of Object.entries(m.routes)) for (const mark of route) if (!m.marks[mark]) problems.push(`route ${id} names no mark ${mark}`);
 
+  const checkReplies = (where: string, replies: RadioReplies): void => {
+    for (const [source, reply] of Object.entries(replies)) {
+      if (!lineIds.has(source)) problems.push(`${where}: no interrupted line ${source}`);
+      if (!lineIds.has(reply)) problems.push(`${where}: no reply ${reply}`);
+    }
+  };
+
   const checkStep = (where: string, step: Step): void => {
     const need = (ok: unknown, what: string): void => {
       if (!ok) problems.push(`${where}: no ${what}`);
     };
     switch (step.do) {
-      case 'say': need(lineIds.has(step.line), `line ${step.line}`); break;
+      case 'say':
+        need(lineIds.has(step.line), `line ${step.line}`);
+        if (typeof step.now === 'object') checkReplies(where, step.now);
+        break;
       case 'drill': if (step.line) need(lineIds.has(step.line), `line ${step.line}`); break;
       case 'objective': if (step.at) need(m.marks[step.at], `mark ${step.at}`); break;
       case 'door': need(m.doors[step.door], `door ${step.door}`); break;
@@ -158,6 +168,11 @@ export function validateMission(m: Mission): string[] {
 
   m.beats.forEach((beat, index) => {
     const where = `beat ${beat.id}`;
+    if (typeof beat.cutRadio === 'object') {
+      const { replies, otherwise } = beat.cutRadio;
+      checkReplies(where, replies);
+      if (otherwise !== undefined && !lineIds.has(otherwise)) problems.push(`${where}: no line ${otherwise}`);
+    }
     if (beat.checkpoint) {
       if (!m.marks[beat.checkpoint.at]) problems.push(`${where}: no mark ${beat.checkpoint.at}`);
       const weapons = beat.checkpoint.loadout.weapons;

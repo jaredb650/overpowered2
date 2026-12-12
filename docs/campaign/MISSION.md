@@ -32,6 +32,22 @@ These are pacing goals. The ride responds to the player's shooting. On foot, ret
 
 Keep recovery time between big fights. The final climb feeds directly into the confrontation.
 
+### When the player beats the radio
+
+The line still being spoken determines the reply. Finishing after the line ends gives the usual exchange. A reply replaces the usual response and drops the rest of the old conversation.
+
+| What the player interrupts | Speaker | Reply |
+|---|---|---|
+| Takes the launcher during the burial or boots story | Commander | I took the boots. Should've taken the launcher. |
+| Destroys a tank during the Commander's response to the pickup or the order to spread out | Commander | One down already? Get the bird up! |
+| Destroys Bulwark during its orders | Commander | You've turned my best tank into a doorstop. |
+| Slides under the blast door during the order to seal it | Commander | Under it. Right. Raise the floor. |
+| Crosses Coolant Hall during the bridge boast | Commander | Oh. I see. Nobody else, then. |
+| Crosses during the dash reminder | Council | Demonstration accepted. |
+| Crosses the gallery during the walkway taunt | Commander | Fine. Take the wall out too. |
+| Crosses during the Council's explanation of the boots | Commander | Wait. Can his boots do that? |
+| Takes the autocannon while the Commander remembers the mess hall | Commander | Are you looting my armoury while I'm talking? |
+
 ## 2. The site on paper
 
 x runs east, z runs south, y is up, the apron's floor is y 0, and north is -z. A yaw of 0 looks north. The site is 220 m across, and everything a player walks on is inside it. `outpost.places.ts` holds every coordinate below as data.
@@ -281,16 +297,16 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Where:** the whole apron. Tanks stop on the road at x 48 and -48, looking north and south along the lanes. A hit on cover at a lane's end should bring cover down.
 - **Player:** has no answer. Bullets spark off the armour. They survive, and move.
 - **Enemies:** `heavy.tank1` from the east, `heavy.tank2` 11 s later from the west. `heavy.truck1` with 4. `heavy.towers` a brute. Threat 4, conscripts.
-- **Next:** The first objective points southeast immediately. Five seconds in the Council mentions the wreck. The beat ends when the player reaches the eastern apron. The knocking waits for the salvage line. The Commander mentions the burial at the wreck.
+- **Next:** The first objective is simply to evade the tanks. After the rollout order the Council identifies the launcher. Only when that line finishes does the wreck appear on the HUD and minimap. A player already on the eastern apron advances to the wreck at that point. A death during the reveal replays the Council line.
 - **Teaches:** that nothing the player owns works on armour. There is no way to win this beat, and the level says so through the hit marker and the Commander, so that **finding the explosive weapon matters**.
 - **Length:** 1:30.
 - **Job:** you cannot do this. The low point of the outside: the Commander stops pretending to be polite, and then the Council, of all people, helps.
 
 > **Commander** *(irritated)*: Enough. All armour, roll out.
 >
-> **Commander** *(smug)*: That is a tank. I'd like you to look at it. Now look at your little gun.
+> **Council** *(deadpan)*: The previous contractor left a rocket launcher on the wreck. Marking it now.
 >
-> **Council** *(deadpan)*: Contractor. Our records place a previous contractor's equipment in the south-east corner of the site. Retrieval is at your own risk. It is not covered.
+> **Commander** *(smug)*: That is a tank. I'd like you to look at it. Now look at your little gun.
 >
 > **Commander** *(smug)*: You're knocking. Nobody's home.
 >
@@ -368,6 +384,8 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 > **Commander** *(smug)*: Every corridor in this block goes round in a circle. My men know that. You don't.
 >
 > **Commander** *(orders)*: Contact south corridor. Pin him. Second team, through the bunks.
+>
+> **Commander** *(irritated)*: You're still going. I'd hoped you'd be tired. Do you get tired?
 
 ### The raid, part two: `coolant`
 
@@ -379,9 +397,7 @@ Each beat's id is what `?beat=` takes. Lengths are for a first-time player. Men 
 - **Length:** 0:45.
 - **Job:** a breath, and a change of scale. A big dark room after the corridors.
 
-> **Commander** *(irritated)*: You're still going. I'd hoped you'd be tired. Do you get tired?
->
-> **Commander** *(irritated)*: The bridge went in the last audit. Nobody signed for the repair. Do enjoy the view.
+> **Commander** *(smug)*: Nobody gets across. The bridge went in the last audit. Do enjoy the view.
 >
 > **Council** *(deadpan)*: Your movement suite includes a lateral burst. This is not a recommendation. It is a reminder that you were billed for it.
 
@@ -552,7 +568,7 @@ const beat: Beat = {
 
 A beat opens by saving its checkpoint, then runs `start`. `cues` fire once each, or every time with `repeat`. `until` moves on to the next row. A script's steps run back to back, and only `wait`, `until`, a `say` with `wait`, a `door` with `wait`, `cutscene` and `ride` hold it up. Scripts stop with their beat. A beat with `cutRadio` also stops active and queued speech on entry.
 
-**The radio** says one line at a time, in turn. A line holds it for its recording or for its reading time (2.6 words a second, 2 s at least), whichever is longer, then 0.35 s of breath: `airtime.ts`. A line counts as heard once it has started. The mission is not won until the last line has been said, so the complete screen never cuts one off. The Outpost uses scripted dialogue only. The crash call can continue into the pit. Other beat changes clear the channel, and short combat reactions expire after three seconds.
+**The radio** says one line at a time, in turn. A line holds it for its recording or for its reading time (2.6 words a second, 2 s at least), whichever is longer, then 0.35 s of breath: `airtime.ts`. A line counts as heard once it has started. The mission is not won until the last line has been said, so the complete screen never cuts one off. The Outpost uses scripted dialogue only. The crash call can continue into the pit. Other beat changes clear the channel, and short combat reactions expire after three seconds. A beat can set `cutRadio` to `{ replies, otherwise }` to choose its opening line by the interrupted line ID. An order within a beat can use the same reply map for `now`, with `line` as its fallback. Queued lines and the breath after a line never trigger replies.
 
 **Triggers.** Clocks and counts start when the trigger is armed, and a repeating cue is armed afresh each time it fires, so a `signal` it waits on has to be raised again by its own script. `validateMission` says so if it is not.
 

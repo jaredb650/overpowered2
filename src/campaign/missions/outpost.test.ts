@@ -268,26 +268,149 @@ describe('the Outpost', () => {
     expect(behind).toMatchObject({ light: true });
   });
 
-  it('uses scripted radio only and discards even a fresh exchange when the player crosses the gap', () => {
+  it('uses scripted radio only', () => {
     for (const beat of OUTPOST.beats) {
       expect([...(beat.start ?? []), ...(beat.cues ?? []).flatMap(c => c.run)].some(s => s.do === 'adapt')).toBe(false);
     }
-    const host = new FakeHost();
-    host.autoSpeak = false;
-    const run = new MissionRunner(OUTPOST, host);
-    run.start('gallery');
-    const reach = (name: string) => {
-      const { min, max } = OUTPOST.zones[name]!;
-      host.feet = { x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: (min[2] + max[2]) / 2 };
+  });
+
+  describe('playing ahead of the radio', () => {
+    function listen(beat: string) {
+      const host = new FakeHost();
+      host.autoSpeak = false;
+      const run = new MissionRunner(OUTPOST, host);
+      run.start(beat);
+      const reach = (name: string) => {
+        const { min, max } = OUTPOST.zones[name]!;
+        host.feet = { x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: (min[2] + max[2]) / 2 };
+        run.update(FRAME);
+      };
+      const finishLine = () => {
+        const done = host.speaking!;
+        host.speaking = null;
+        done();
+        run.update(FRAME);
+      };
+      return { host, run, reach, finishLine };
+    }
+
+    it('ships the reveal and the lines that can replace interrupted dialogue', () => {
+      const manifest = JSON.parse(readFileSync('public/audio/voice/manifest.json', 'utf8')) as { clips: string[] };
+      const ids = new Set(['mission.council.heavy.salvage', 'mission.cmd.cool.audit']);
+      for (const beat of OUTPOST.beats) {
+        if (typeof beat.cutRadio === 'object') for (const id of Object.values(beat.cutRadio.replies)) ids.add(id);
+        for (const step of [...(beat.start ?? []), ...(beat.cues ?? []).flatMap(c => c.run)]) {
+          if (step.do === 'say' && typeof step.now === 'object') for (const id of Object.values(step.now)) ids.add(id);
+        }
+      }
+      for (const id of ids) {
+        expect(manifest.clips).toContain(id);
+        expect(readFileSync(`public/audio/voice/${id}.mp3`).length, id).toBeGreaterThan(0);
+      }
+    });
+
+    it('waits for the Council to finish naming the launcher, even over a long rollout', () => {
+      const { host, run, finishLine, reach } = listen('heavy');
+      const hidden = () => {
+        expect(run.objectives).toEqual([{ id: 'wreck', text: 'Evade the tanks', at: null, done: false }]);
+        expect(host.log.join(' ')).not.toMatch(/southeast|launcher|wreck/i);
+        expect(host.rackGuns).not.toContain('rocket');
+      };
+      hidden();
+      run.update(12);
+      expect(run.spawned('heavy.tank2')).toBe(1);
+      expect(run.describe().radio).toBe('mission.cmd.heavy.roll');
+      hidden();
+      finishLine();
+      expect(run.describe().radio).toBe('mission.council.heavy.salvage');
+      expect(OUTPOST.lines.find(l => l.id === run.describe().radio)?.text).toContain('rocket launcher');
+      run.update(15);
+      hidden();
+      finishLine();
+      expect(run.objectives[0]?.at).toBe(OUTPOST.marks.wreckFoot);
+      reach('easternApron');
+      expect(run.beat?.id).toBe('wreck');
+      expect(run.spawned('heavy.tank2')).toBe(1);
+      expect(host.rackGuns).toContain('rocket');
+    });
+
+    it('holds an early arrival through the reveal, including a death in the middle of it', () => {
+      const { host, run, finishLine, reach } = listen('heavy');
+      reach('easternApron');
+      finishLine();
+      const interrupted = host.speaking!;
+      run.down();
+      run.redeploy();
+      interrupted();
+      run.update(12);
+      expect(run.describe()).toMatchObject({ beat: 'heavy', radio: 'mission.council.heavy.salvage' });
+      expect(run.objectives[0]?.at).toBeNull();
+      expect(host.racks).toHaveLength(0);
+      finishLine();
+      expect(run.beat?.id).toBe('wreck');
+      expect(run.objectives[0]?.at).toBe(OUTPOST.marks.rocketRack);
+    });
+
+    it.each([
+      ['coolant', 0, 'mission.cmd.cool.exception'],
+      ['coolant', 1, 'mission.council.cool.demonstrated'],
+      ['coolant', 2, null],
+      ['gallery', 0, 'mission.cmd.gal.remove'],
+      ['gallery', 1, 'mission.cmd.gal.boots'],
+      ['gallery', 2, 'mission.cmd.gal.what'],
+    ] as const)('crossing %s after %i lines selects only the appropriate reply', (beat, count, reply) => {
+      const { host, run, reach, finishLine } = listen(beat);
+      reach(beat + 'Near');
+      for (let i = 0; i < count; i++) finishLine();
+      const old = host.speaking;
+      reach(beat + 'Far');
+      old?.();
+      expect(run.describe()).toMatchObject({ radio: reply, waiting: beat === 'gallery' ? ['mission.cmd.mess.hold'] : [] });
+      if (!count) expect(host.said.some(id => id.startsWith('mission.council.'))).toBe(false);
+      run.down();
+      run.redeploy();
+      // The ambush order was still queued on death, so it gets its first airing on the retry.
+      expect(run.describe().radio).toBe(beat === 'gallery' ? 'mission.cmd.mess.hold' : 'mission.council.redeploy.fee');
+    });
+
+    it('does not answer a finished line during the breath before the next one', () => {
+      const { host, run, reach } = listen('coolant');
+      reach('coolantNear');
+      host.isSpeaking = () => false;
+      reach('coolantFar');
+      expect(run.describe()).toMatchObject({ radio: null, waiting: [] });
+    });
+
+    it('keeps the urgent orders when the player interrupts several exchanges in a row', () => {
+      const { host, run, reach } = listen('wreck');
+      reach('wreckDeck');
+      host.racks[0]!();
       run.update(FRAME);
-    };
-    reach('galleryNear');
-    const old = host.speaking!;
-    expect(run.describe().waiting).toContain('mission.council.gal.walls');
-    reach('galleryFar');
-    old();
-    expect(run.describe().radio).toBe('mission.cmd.gal.what');
-    expect(host.said).not.toContain('mission.council.gal.walls');
+      expect(run.describe().radio).toBe('mission.cmd.wreck.regret');
+      run.unitGone('heavy.tank1', true, 'rocket');
+      run.update(FRAME);
+      expect(run.describe().radio).toBe('mission.cmd.turn.already');
+      expect(run.spawned('turn.chopper')).toBe(1);
+      run.unitGone('heavy.tank2', true, 'rocket');
+      run.unitGone('turn.chopper', true, 'rocket');
+      run.update(FRAME);
+      expect(run.describe().radio).toBe('mission.cmd.turn.bulwark');
+      run.unitGone('turn.bulwark', true, 'rocket');
+      run.update(FRAME);
+      expect(run.describe().radio).toBe('mission.cmd.turn.doorstop');
+      reach('blastLine');
+      reach('sallyHall');
+      expect(run.describe()).toMatchObject({ radio: 'mission.cmd.breach.floor', waiting: ['mission.cmd.breach.locked'] });
+    });
+
+    it('lets a rushed pickup change the line without delaying the south shutter', () => {
+      const { host, run } = listen('armoury');
+      host.racks[0]!();
+      run.update(FRAME);
+      expect(run.describe().radio).toBe('mission.cmd.arm.inventory');
+      run.update(5);
+      expect(run.beat?.id).toBe('plates');
+    });
   });
 
   it('waits for the pilot, drops late reactions and never pleads after the finisher begins', () => {

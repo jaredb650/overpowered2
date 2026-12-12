@@ -23,7 +23,8 @@ in dependency order. Sandboxes can still use `core/stubs.ts` for systems they le
 
 For a local copy of the Pages artifact, run `OP2_DEMO_BUILD=1 npm run build`. This omits source maps and writes empty music
 playlists into the output. Local builds retain source maps and local music. Run the full suite locally before publishing.
-Pages checks assets, version IDs and startup recovery before the build, then checks for stray tracks and files over 5 MB. Rapier is a separate 4.33 MB chunk because its package contains the
+Pages tests Mission 1 dialogue, assets, version IDs and startup recovery before building. It then compares the packaged voice
+recordings and manifest with `public/audio/voice` and checks for stray tracks and files over 5 MB. Rapier is a separate 4.33 MB chunk because its package contains the
 physics WebAssembly. It accounts for the current Vite size warning.
 
 Vite watches the source tree but ignores scratch checkouts in `tools/out`. The temporary server started by `tools/shot.mjs`

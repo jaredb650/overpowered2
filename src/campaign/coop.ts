@@ -35,6 +35,7 @@ export const OPS = {
   crowd: host('Every living player\'s feet, read on the host from the pose lane'),
   listen: host('The host\'s own events, plus every guest\'s player actions, forwarded (`EVENTS`)'),
   speak: mirrored('The line: its box, its portrait and its voice, as the host\'s radio starts it'),
+  isSpeaking: host('The host picks the reply to an interruption and sends the chosen line to everyone'),
   hush: mirrored('The radio cut off'),
   objectives: shared('The whole list, with its world markers'),
   hint: mirrored('A teaching prompt, with each player\'s own keys'),

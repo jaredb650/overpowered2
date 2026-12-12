@@ -133,6 +133,7 @@ export class CampaignHud {
 
   /** `{jump}` and the like become a key cap with the player's own binding on it. */
   hint(text: string, seconds: number): void {
+    if (!text) return this.clearHint();
     const { input } = this.ctx;
     // A split on a captured group leaves the words at even places and the actions at odd ones.
     this.hintEl.replaceChildren(...text.split(/\{(\w+)\}/).map((part, i) => (i % 2 === 1 ? span('ms-key', input.labelFor(part as Action)) : part)));
@@ -189,6 +190,10 @@ export class CampaignHud {
   /** A mission line has the radio, from its first word to the breath after the last line of a run. The Commander's own box gives way. */
   get talking(): boolean {
     return this.airtime.held;
+  }
+
+  isSpeaking(): boolean {
+    return this.airtime.talking;
   }
 
   speak(line: Line, done: () => void): void {

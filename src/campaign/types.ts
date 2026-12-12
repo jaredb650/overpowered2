@@ -140,6 +140,9 @@ export type Trigger =
 // Steps: what the mission does. A script runs its steps in order, and only a waiting step holds it up.
 // -------------------------------------------------------------------------------------------------
 
+/** Alternate lines keyed by the line actually being interrupted. Queued lines have not been heard yet. */
+export type RadioReplies = Readonly<Record<string, string>>;
+
 export type Step =
   /**
    * Queues a line on the radio, where lines are said one at a time, in turn. Heard once per mission, so a restart does not repeat a
@@ -147,16 +150,17 @@ export type Step =
    * restart. `wait` holds the script until it has been said.
    *
    * `now` is an order that cannot wait, given as a door shuts: the line on the radio is cut off, anything still waiting is dropped, and
-   * this is said at once. `within` drops the line unsaid if it has not started this many seconds after it was asked for, for a reaction
+   * this is said at once. A reply map in place of `true` can override the order's wording.
+   * `within` drops the line unsaid if it has not started this many seconds after it was asked for, for a reaction
    * that would rather not be heard than be heard late. `unless` drops the line unsaid if any listed signal has already fired before it
    * goes on air (e.g. an enemy wave or target was already cleared while earlier radio lines were still playing).
    */
-  | { do: 'say'; line: string; wait?: boolean; again?: boolean; now?: boolean; within?: number; unless?: string | readonly string[] }
+  | { do: 'say'; line: string; wait?: boolean; again?: boolean; now?: boolean | RadioReplies; within?: number; unless?: string | readonly string[] }
   /** Puts an objective on the HUD. `at` is a mark for a world marker. */
   | { do: 'objective'; id: string; text: string; at?: string }
   /** Ticks one off. */
   | { do: 'done'; id: string }
-  /** A teaching prompt. `{jump}` and the like become the player's own key. */
+  /** A teaching prompt. `{jump}` and the like become the player's own key. Empty text clears it. */
   | { do: 'hint'; text: string; seconds?: number }
   | { do: 'banner'; text: string; sub?: string }
   /** `open` is a share of fully open. `wait` holds the script until it stops moving. */
@@ -249,8 +253,8 @@ export interface Cue {
 }
 
 export interface Beat {
-  /** Cut the previous beat's speech and pending reactions on entry. */
-  cutRadio?: boolean;
+  /** Cut the previous beat's speech and queue. Optionally open with a reply or the usual line if nothing matched. */
+  cutRadio?: boolean | { replies: RadioReplies; otherwise?: string };
   id: string;
   title: string;
   /** Saves as the beat opens. A death comes back to the last one saved, with the beat played again from its top. */
@@ -332,6 +336,8 @@ export interface MissionHost {
 
   /** Starts `line` and calls `done` when it has been said and the breath after it taken. The next line may be spoken from inside `done`. */
   speak(line: Line, done: () => void): void;
+  /** Excludes the quiet gap after a line and any extra reading time after the recording. */
+  isSpeaking?(): boolean;
   /** Stops what is being said. */
   hush(): void;
   objectives(list: readonly ObjectiveState[]): void;

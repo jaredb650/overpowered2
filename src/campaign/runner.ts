@@ -13,7 +13,7 @@
 import type { ModId, WeaponId } from '../core/gameplay';
 import type { Line } from '../enemies/commander/lines';
 import { arm, type Watch, type WatchFacts } from './watch';
-import type { Beat, Cue, Loadout, Mark, Mission, MissionHost, ObjectiveState, Script, Step, Zone } from './types';
+import type { Beat, Cue, Loadout, Mark, Mission, MissionHost, ObjectiveState, RadioReplies, Script, Step, Zone } from './types';
 
 export type RunnerState = 'idle' | 'running' | 'down' | 'won';
 
@@ -147,6 +147,7 @@ export class MissionRunner implements WatchFacts {
   start(beatId?: string): void {
     const { mission } = this;
     this.closeBeat();
+    this.index = -1;
     this.tags.clear();
     this.heard.clear();
     this.seenSignals.clear();
@@ -305,8 +306,12 @@ export class MissionRunner implements WatchFacts {
   private open(index: number): void {
     this.closeBeat();
     const beat = this.mission.beats[index]!;
+    // Decide before hush discards the speaker. A checkpoint retry isn't another crossing.
+    const cut = beat.cutRadio;
+    const opening = typeof cut === 'object' && this.index !== index
+      ? this.reply(cut.replies) ?? cut.otherwise : undefined;
     if (this.index >= 0 && this.index !== index) {
-      if (beat.cutRadio) this.hush();
+      if (cut) this.hush();
       else this.flushStaleRadio();
     }
     this.index = index;
@@ -317,6 +322,7 @@ export class MissionRunner implements WatchFacts {
     }
     for (const cue of beat.cues ?? []) this.cues.push({ watch: arm(cue.when, this), cue });
     this.until = beat.until ? arm(beat.until, this) : null;
+    if (opening) this.say(opening, false, null);
     if (beat.start) this.begin(beat.start);
   }
 
@@ -430,9 +436,11 @@ export class MissionRunner implements WatchFacts {
   private perform(step: Step, run: ScriptRun): void {
     const { host } = this;
     switch (step.do) {
-      case 'say':
-        this.say(step.line, step.again === true, step.wait ? this.hold(run) : null, step.now === true, step.within, step.unless);
+      case 'say': {
+        const reply = typeof step.now === 'object' ? this.reply(step.now) : undefined;
+        this.say(reply ?? step.line, step.again === true, step.wait ? this.hold(run) : null, !!step.now, step.within, step.unless);
         return;
+      }
       case 'objective':
         this.objectiveList = this.objectiveList.filter(o => o.id !== step.id);
         this.objectiveList.push({ id: step.id, text: step.text, at: step.at ? this.mark(step.at) : null, done: false });
@@ -601,6 +609,12 @@ export class MissionRunner implements WatchFacts {
 
   private get busy(): boolean {
     return this.onAir !== null || this.radio.length > 0;
+  }
+
+  private reply(replies: RadioReplies): string | undefined {
+    if (!this.onAir || this.host.isSpeaking?.() === false) return;
+    const id = this.onAir.line.id;
+    return Object.hasOwn(replies, id) ? replies[id] : undefined;
   }
 
   private say(
