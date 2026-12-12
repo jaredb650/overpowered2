@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as H } from '../rig';
-import type { Limb } from './ik';
+import { clearTorso, type Limb, type SupportGrip } from './ik';
 
 export type Space = 'root' | 'hips' | 'chest' | 'world';
 type V3 = readonly [number, number, number];
@@ -100,6 +100,7 @@ export interface MoveBody {
   readonly height: number;
   readonly feet: readonly { readonly side: 1 | -1; readonly limb: Limb | null; readonly hipOffset: THREE.Vector3 }[];
   readonly hands: readonly { readonly side: 1 | -1; readonly limb: Limb | null; readonly shoulderOffset: THREE.Vector3 }[];
+  readonly support: SupportGrip;
   readonly grip: { readonly socketPos: THREE.Vector3; readonly socketRot: THREE.Quaternion; readonly foregrip: THREE.Vector3 | null } | null;
   /** The gait's phase, 0..1, and how much he is moving, 0..1. */
   readonly phase: number;
@@ -431,25 +432,28 @@ export class MovePlayer {
       const free = left ? HL : HR;
       this.resolve(body, left ? a.hl : a.hr, left ? b.hl : b.hr, u, free, 'chest', s, 1, cos, sin, _hand);
       _pole.set(h.side * 0.75, -0.55, -0.55).applyQuaternion(_chestQ);
+      const support = left && grip?.foregrip ? clamp01(_pose[OFF]!) : 0;
       if (grip && !left) {
         // The right hand sits so its socket reaches the weapon's origin.
         _qb.copy(_weaponQ).multiply(_qc.copy(grip.socketRot).invert());
         _hand.copy(_weaponPos).sub(_grip.copy(grip.socketPos).applyQuaternion(_qb));
         _pole.set(-0.7, -0.65, -0.35).applyQuaternion(_chestQ);
-      } else if (grip && left && grip.foregrip) {
-        const on = clamp01(_pose[OFF]!);
-        if (on > 0.001) {
-          _grip.copy(grip.foregrip).applyQuaternion(_weaponQ).add(_weaponPos);
-          _qb.copy(_weaponQ).multiply(_qc.copy(grip.socketRot).invert());
-          _grip.sub(_v.copy(grip.socketPos).applyQuaternion(_qb));
-          _hand.lerp(_grip, on);
-        }
+      } else if (support > 0 && grip?.foregrip) {
+        body.support.contact(_grip, limb, _shoulder, grip.foregrip, _weaponPos, _weaponQ, s);
+        _hand.lerp(_grip, support);
+        _pole.lerp(_v.set(0.85, -0.85, 0.6).applyQuaternion(_chestQ), support);
       }
-      limb.solve(_shoulder, _chestQ, _hand, _pole);
-      const on = left ? clamp01(_pose[OFF]!) : 1;
-      if (grip && (!left || on > 0.5)) {
-        _qb.copy(_weaponQ).multiply(_qc.copy(grip.socketRot).invert());
+      if (left || !grip) {
+        const pinned = support > 0 || (left ? a.hl : a.hr)?.s === 'world' || (left ? b.hl : b.hr)?.s === 'world';
+        clearTorso(_hand, _pole, h.shoulderOffset, _chestPos, _chestQ, s, pinned);
+      }
+      limb.solve(_shoulder, _chestQ, _hand, _pole, body.support.length * support);
+      if (grip && !left) {
         limb.setHand(_qb);
+      } else if (support > 0) {
+        // Turn the palm onto the grip late, once the arm has swung up from
+        // the floor and the thumb has an unambiguous up direction.
+        body.support.orient(limb, _weaponQ, smooth(clamp01(2 * support - 1)));
       } else if (left && this.opts.leftSocket && hasTarget && aim > 0.5) {
         // Something held in the off hand points where he is looking.
         _v.copy(_target).sub(_hand);
@@ -503,8 +507,11 @@ export class MovePlayer {
       limb.solve(_hip, _pelvisQ, _hand, _pole);
       const pitch = _pose[left ? FLP : FRP]!;
       // A planted or floor-bound sole stays flat to the floor; one in the air turns with the pelvis.
-      if ((sa.s ?? 'root') === 'root') qEuler(_q, pitch, 0, 0);
-      else qEuler(_q, pitch, 0, 0).premultiply(_pelvisQ);
+      const from = (sa.s ?? 'root') === 'root' ? 0 : 1;
+      const to = (sb.s ?? 'root') === 'root' ? 0 : 1;
+      const follow = from + (to - from) * smooth(u);
+      qEuler(_q, pitch, 0, 0);
+      if (follow > 0) _q.premultiply(_qb.identity().slerp(_pelvisQ, follow));
       limb.setEnd(_q);
       if (legs < 0.999) {
         bones[thigh]!.quaternion.slerp(this.saved[thigh]!, 1 - legs);

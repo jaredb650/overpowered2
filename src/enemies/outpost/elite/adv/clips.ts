@@ -49,7 +49,7 @@ export const KICK_CLIP: MoveClip = {
       fl: plant(0.12, 0.32), fr: at(-0.22, 0.14, -0.5, 0.8), gun: [-0.28, -0.06, 0.1], gunRot: [0.4, 0.55, 0], aim: 0, off: 0,
       hl: arm(-0.14, 0.05, 0.3), look: 1 },
     // TAKEOFF: the left leg drives, the right knee comes up, the arms whip across.
-    { t: KICK.takeoff, hips: [0.02, 1.12, 0.1], rot: [-0.05, 0.9, 0], spine: [0, 0.35, 0], head: [0, -0.6, 0],
+    { t: KICK.takeoff, hips: [0.02, 0.91, 0.1], rot: [-0.05, 0.9, 0], spine: [0, 0.35, 0], head: [0, -0.6, 0],
       fl: plant(0.12, 0.32, 1.1), fr: at(-0.1, 0.55, 0.2, 0.4), gun: [-0.04, 0.12, 0.18], gunRot: [-0.3, 0.9, 0], off: 0,
       hl: arm(0.4, 0.05, 0.18), look: 0.4 },
     // TUCK: his back to the player, knees under him, the head already coming round.
@@ -58,7 +58,7 @@ export const KICK_CLIP: MoveClip = {
       hl: arm(0.08, 0.04, 0.2), look: 0 },
     // CHAMBER: knee up and out to the side, left arm back, eyes first.
     { t: 0.8, hips: [0, 1.15, 0.02], rot: [-0.05, 5.0, -0.2], spine: [0, 0.1, -0.2], head: [0, 0.5, 0],
-      fl: tuck(0.1, -0.56, -0.14, 0.8), fr: tuck(-0.46, -0.08, 0.18, 0.6), gun: [-0.28, -0.04, 0.1], gunRot: [0.6, -0.3, 0], off: 0,
+      fl: tuck(0.1, -0.56, -0.14, 0.8), fr: tuck(-0.46, -0.23, 0.26, 0.6), gun: [-0.28, -0.04, 0.1], gunRot: [0.6, -0.3, 0], off: 0,
       hl: arm(0.5, 0, -0.2), look: 1 },
     // STRIKE: the right leg straight out at chest height into the player, the trunk leaning away.
     { t: KICK.strike, hips: [0, 1.02, 0.08], rot: [-0.1, TAU + 0.75, -0.5], spine: [-0.06, -0.2, -0.3], head: [0.1, 0, 0.35],
@@ -111,10 +111,10 @@ export const DIVE_CLIP: MoveClip = {
     { t: 0.72, hips: [0, 0.93, 0], rot: [-0.12, 0, -1.5], spine: [-0.05, 0, 0], head: [0.1, 0, 0.85],
       fl: tuck(0.1, -0.7, 0.28, 0.7), fr: tuck(-0.18, -0.66, -0.28, 0.9), gun: [-0.07, 0.17, 0.52], aim: 1, off: 0, hl: arm(0.15, 0.14, 0.56), look: 1 },
     // TOUCH: the floor takes him; everything comes in.
-    { t: DIVE.touch, hips: [0, 0.42, 0], rot: [0.2, 0, -1.85], spine: [0.62, 0, 0], head: [0.35, 0, 0.35],
+    { t: DIVE.touch, hips: [0, 0.48, 0], rot: [0.2, 0, -1.85], spine: [0.62, 0, 0], head: [0.35, 0, 0.35],
       fl: tuck(0.12, -0.44, 0.28, 0.4), fr: tuck(-0.12, -0.5, 0.2, 0.4), gun: [-0.06, 0.04, 0.28], aim: 0.2, off: 0, hl: arm(0.1, 0.02, 0.28), look: 0.2 },
     // OVER: upside down, fully tucked.
-    { t: 1.11, hips: [0, 0.5, 0], rot: [0.35, 0, -3.3], spine: [1.25, 0, 0], head: [0.55, 0, 0],
+    { t: 1.11, hips: [0, 0.6, 0], rot: [0.35, 0, -3.3], spine: [1.25, 0, 0], head: [0.55, 0, 0],
       fl: tuck(0.12, -0.32, 0.3, 0.2), fr: tuck(-0.12, -0.32, 0.3, 0.2), gun: [-0.08, 0, 0.24], off: 0, hl: arm(0.13, -0.06, 0.26) },
     // UNDER: the feet reach for the floor.
     { t: 1.25, hips: [0, 0.47, 0], rot: [0.2, 0, -4.8], spine: [0.9, 0, 0], head: [0.3, 0, 0],
@@ -141,7 +141,7 @@ export const VAULT_CLIP: MoveClip = {
       fl: at(0.12, 0.07, 0.2), fr: at(-0.16, 0.12, -0.3, 0.9), gun: [-0.14, 0.08, 0.22], gunRot: [-0.25, 0.2, 0], aim: 0.2, off: 0,
       hl: world('hand'), look: 0.6 },
     // SWING: the whole body clears the top, laid over onto the planted hand, both legs swung out to his right and forward.
-    { t: 0.25, hips: [-0.1, 0.42, 0], lift: 1, rot: [-0.12, -0.45, -0.95], spine: [0.34, 0.25, -0.16], head: [0.1, 0.2, 0.7],
+    { t: 0.25, hips: [-0.13, 0.38, 0.03], lift: 1, rot: [-0.12, -0.45, -0.95], spine: [0.34, 0.25, -0.16], head: [0.1, 0.2, 0.7],
       fl: tuck(-0.48, -0.36, 0.34, 0.2), fr: tuck(-0.76, -0.1, 0.18, 0.2), gun: [-0.2, 0.08, 0.24], gunRot: [-0.1, 0, 0], aim: 0.5, off: 0,
       hl: world('hand'), look: 0.8 },
     // CLEAR: the legs lead down past the far side.
@@ -166,7 +166,7 @@ export const LEAP_CLIP: MoveClip = {
   keys: [
     { ...start(0), body: 0.3 },
     { t: 0.12, hips: [0, 0.84, 0], rot: [0.25, 0, 0], spine: [0.35, 0, 0],
-      fl: at(0.12, 0.3, 0.16), fr: at(-0.14, 0.1, -0.36, 1.0), gun: [-0.22, 0.05, 0.16], gunRot: [0.2, 0.2, 0], off: 0, hl: arm(0.26, -0.1, -0.2), look: 1 },
+      fl: at(0.12, 0.3, 0.16), fr: at(-0.14, 0.1, -0.36, 1.0), gun: [-0.22, 0.05, 0.16], gunRot: [0.2, 0.2, 0], off: 0, hl: arm(0.39, -0.1, -0.15), look: 1 },
     { t: 0.3, hips: [0, 1.0, 0], rot: [0.16, 0.12, 0], spine: [0.2, -0.1, 0],
       fl: tuck(0.12, -0.3, 0.36, 0.2), fr: tuck(-0.12, -0.84, -0.32, 0.9), gun: [-0.12, 0.1, 0.34], aim: 0.8, off: 0, hl: arm(0.34, 0.1, 0.14), look: 1 },
     { t: 0.55, hips: [0, 1.02, 0], rot: [0.1, 0, 0], spine: [0.28, 0, 0],
@@ -180,12 +180,12 @@ export const LEAP_CLIP: MoveClip = {
 
 export const LAND_CLIP: MoveClip = {
   name: 'advisorLand',
-  fadeIn: 0,
+  fadeIn: 0.055,
   fadeOut: 0.16,
   keys: [
     { t: 0, hips: [0, 0.86, 0], rot: [0.08, 0, 0], spine: [0.25, 0, 0], fl: plant(0.15, 0.14), fr: plant(-0.15, 0.04), gun: READY, aim: 1, off: 1, look: 1 },
     { t: 0.13, stop: true, hips: [0, 0.58, 0], rot: [0.2, 0, 0], spine: [0.55, 0, 0], fl: plant(0.15, 0.14), fr: plant(-0.15, 0.04),
-      gun: [-0.2, 0.08, 0.26], aim: 1, off: 0, hl: at(0.36, 0.1, 0.32), look: 1 },
+      gun: [-0.2, 0.08, 0.26], aim: 1, off: 0, hl: at(0.36, 0.46, 0.42), look: 1 },
     { t: 0.45, hips: [0, 0.95, 0], rot: [0, 0, 0], spine: [0.05, 0, 0], arms: 0.4, fl: plant(0.15, 0.14), fr: plant(-0.15, 0.04), gun: READY, aim: 1, off: 1, look: 1 },
   ],
 };
@@ -202,10 +202,10 @@ export const SMOKE_CLIP: MoveClip = {
   fadeOut: 0.18,
   keys: [
     start(0),
-    { t: 0.17, hips: [0, 0.9, 0], rot: [0, 0.1, 0], spine: [0.1, 0.22, 0], ...smokeFeet, gun: [-0.22, 0, 0.3], aim: 1, off: 0, hl: at(0.28, 0.92, 0), look: 1 },
+    { t: 0.17, hips: [0, 0.9, 0], rot: [0, 0.1, 0], spine: [0.1, 0.22, 0], ...smokeFeet, gun: [-0.22, 0, 0.3], aim: 1, off: 0, hl: at(0.32, 0.92, 0.19), look: 1 },
     // PULL: the can up by the far shoulder, where the pin is torn out: a clear silhouette before the throw.
-    { t: 0.3, stop: true, hips: [0, 0.94, 0], rot: [0, -0.18, 0], spine: [-0.06, -0.5, -0.1], head: [-0.08, 0, 0], ...smokeFeet, gun: [-0.26, -0.08, 0.24], aim: 0.9, off: 0, hl: arm(-0.14, 0.4, 0.16), look: 1 },
-    { t: SMOKE.release, hips: [0, 0.72, 0.05], rot: [0.16, 0.05, 0], spine: [0.5, 0.16, 0], ...smokeFeet, gun: [-0.2, 0.04, 0.26], aim: 1, off: 0, hl: at(0.26, 0.62, 0.62), look: 1 },
+    { t: 0.3, stop: true, hips: [0, 0.94, 0], rot: [0, -0.18, 0], spine: [-0.06, -0.5, -0.1], head: [-0.08, 0, 0], ...smokeFeet, gun: [-0.26, -0.08, 0.24], aim: 0.9, off: 0, hl: arm(-0.14, 0.4, 0.25), look: 1 },
+    { t: SMOKE.release, hips: [0, 0.72, 0.05], rot: [0.16, 0.05, 0], spine: [0.5, 0.16, 0], ...smokeFeet, gun: [-0.2, 0.04, 0.26], aim: 1, off: 0, hl: at(0.26, 0.75, 0.51), look: 1 },
     { t: 0.62, stop: true, hips: [0, 0.56, 0], rot: [0.2, 0, 0], spine: [0.55, 0.05, 0], head: [-0.1, 0, 0], ...smokeFeet, gun: [-0.16, 0.1, 0.3], aim: 1, off: 0, hl: at(0.38, 0.15, 0.34), look: 1 },
     { t: SMOKE.end, hips: [0, 0.78, 0], rot: [0.1, 0, 0], spine: [0.3, 0, 0], arms: 0.3, ...smokeFeet, gun: READY, aim: 1, off: 1, look: 1 },
   ],
@@ -223,7 +223,7 @@ export const ROLL_CLIP: MoveClip = {
     start(0),
     { t: 0.08, hips: [0.08, 0.7, 0], rot: [0.2, 0, -0.4], spine: [0.4, 0, 0], head: [0, 0, 0.2], fl: at(0.22, 0.07, 0.05), fr: plant(-0.22, 0), gun: [-0.1, 0.08, 0.3], aim: 1, off: 1, look: 1 },
     { t: 0.17, hips: [0, 0.5, 0], rot: [0.3, 0, -1.65], spine: [1.1, 0, 0], head: [0.5, 0, 0], fl: tuck(0.12, -0.34, 0.3), fr: tuck(-0.12, -0.4, 0.26), gun: [-0.08, 0, 0.24], off: 0, hl: arm(0.12, -0.05, 0.26) },
-    { t: 0.28, hips: [0, 0.5, 0], rot: [0.32, 0, -3.25], spine: [1.25, 0, 0], head: [0.55, 0, 0], fl: tuck(0.12, -0.3, 0.3), fr: tuck(-0.12, -0.3, 0.3), gun: [-0.08, 0, 0.24], off: 0, hl: arm(0.12, -0.05, 0.26) },
+    { t: 0.28, hips: [0, 0.56, 0], rot: [0.32, 0, -3.25], spine: [1.25, 0, 0], head: [0.55, 0, 0], fl: tuck(0.12, -0.3, 0.3), fr: tuck(-0.12, -0.3, 0.3), gun: [-0.08, 0, 0.24], off: 0, hl: arm(0.12, -0.05, 0.26) },
     { t: 0.38, hips: [0, 0.47, 0], rot: [0.2, 0, -4.85], spine: [0.9, 0, 0], head: [0.3, 0, 0], fl: tuck(0.15, -0.46, 0.14), fr: tuck(-0.17, -0.4, 0.24), gun: [-0.1, 0.06, 0.28], aim: 0.5, off: 0.5, hl: arm(0.14, 0, 0.28), look: 0.5 },
     { t: 0.47, stop: true, hips: [0, 0.62, 0], rot: [0.05, 0, -TAU], spine: [0.2, 0, 0], fl: plant(0.16, -0.3, 1.0, 0.12), fr: plant(-0.18, 0.28), gun: [-0.12, 0.16, 0.34], aim: 1, off: 1, look: 1 },
     { t: 0.6, hips: [0, 0.95, 0], rot: [0, 0, -TAU], spine: [0.05, 0, 0], arms: 0.3, fl: at(0.13, 0.07, -0.06), fr: at(-0.13, 0.07, 0.06), gun: READY, aim: 1, off: 1, look: 1 },
@@ -248,7 +248,7 @@ export const SLIP_CLIP: MoveClip = {
 // Patching a teammate: the injector hand works at the 'neck' anchor.
 // ---------------------------------------------------------------------------------------------------------------------------
 
-const kneeling = { fl: plant(0.14, -0.34, 1.0, 0.12), fr: plant(-0.18, 0.3) };
+const kneeling = { fl: plant(0.14, -0.34, 1.0, 0.115), fr: plant(-0.18, 0.3) };
 const low: V3 = [-0.28, -0.22, 0.26];
 const lowRot: V3 = [0.55, 0.1, 0];
 const needle = (t: number, back: number, stop = false): MoveKey => ({
@@ -261,7 +261,7 @@ export const PATCH_CLIP: MoveClip = {
   fadeIn: 0.14,
   fadeOut: 0.2,
   keys: [
-    start(0),
+    { ...start(0), fl: at(0.12, 0.07, 0.04), fr: at(-0.12, 0.07, -0.02) },
     { t: 0.26, hips: [0, 0.55, 0], rot: [0.12, 0, 0], spine: [0.25, 0.1, 0], ...kneeling, gun: low, gunRot: lowRot, off: 0, hl: arm(0.12, 0, 0.4), look: 1 },
     needle(0.44, 0, true),
     needle(0.62, 0),
@@ -279,7 +279,7 @@ export const PATCH_CLIP: MoveClip = {
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** The carbine laid back on his right shoulder, muzzle up and behind. */
-const shouldered = { gun: [-0.2, 0.2, 0.08] as V3, gunRot: [-2.15, -0.12, 0] as V3, aim: 0, off: 0 };
+const shouldered = { gun: [-0.25, 0.15, 0.16] as V3, gunRot: [-2.15, -0.12, 0] as V3, aim: 0, off: 0 };
 const stroll = (t: number, side: number): MoveKey => ({
   t, hips: [0, 0.95, 0], rot: [0, 0, 0], spine: [-0.08, 0.24 * side, 0.07 * side], head: [-0.14, 0, -0.06 * side], body: 0, legs: 0,
   fl: plant(0.12, 0), fr: plant(-0.12, 0), ...shouldered, hl: arm(0.36, -0.32, 0.04 + 0.2 * side), look: 0.55,

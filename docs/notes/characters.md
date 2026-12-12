@@ -161,6 +161,20 @@ over the child cap. Props on the chain are cloned onto the limb, because a limb 
 
 None of these exist on skitters and drones, which is how gore and the enemies know not to ask.
 
+### Arm clearance and kneeling
+
+For a two-handed carry, `HumanoidAnimator` brings the support shoulder forward and keeps the eyes and prop on aim.
+Both gait and `MovePlayer` use `SupportGrip` in `ik.ts`. It accounts for the distance from wrist to palm and lets the
+support hand slide along the prop when the nominal contact is beyond a comfortable reach. The arm bones keep their lengths.
+
+`clearTorso` steers free reaches around a rounded chest scaled to the shoulders and guides the elbow forward when the
+hand crosses the body. Scripted posture targets, planted palms and intentional wound contact take priority. The chest
+approximation does not include individual armour plates or pouches.
+
+For a standard kneel, the thigh length and resting hip height set the drop. As the shin folds, the heel lifts around
+the toe. Scripted scenes retain their own drop and foot positions. `gait.test.ts` checks elbow clearance and palm contact
+against baked sockets during movement, and checks knee height on several builds.
+
 ### On hands and knees: the `braced` posture (2026-12-06)
 
 `postures.ts` has a `braced` row and four numbers any scripted shape (`Postures.script`, an execution's victim keys) can

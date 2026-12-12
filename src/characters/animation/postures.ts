@@ -89,8 +89,8 @@ const SHAPES: Record<PostureName, Shape> = {
   kneel: { ...FLAT, drop: 0.25, shift: 0.01, bend: 0.08, head: 0.24, kneel: 1, hands: 1, x: 0.32, y: 0.78, z: 0.2, flare: 1, tremble: 1 },
   cower: { ...FLAT, drop: 0.3, shift: -0.03, bend: 0.85, head: 0.5, brace: 1, hands: 1, x: -0.12, y: 0.62, z: 0.34, flare: 0.8, tremble: 0.7 },
   flee: { ...FLAT, bend: 0.22, head: -0.1 },
-  drag: { ...FLAT, drop: 0.14, shift: -0.05, bend: 0.72, head: -0.42, hands: 1, x: 0.12, y: -0.62, z: 0.72 },
-  revive: { ...FLAT, drop: 0.26, bend: 0.5, head: 0.22, kneel: 0.8, hands: 1, x: 0.08, y: -0.52, z: 0.62, pump: 1 },
+  drag: { ...FLAT, drop: 0.14, shift: -0.05, bend: 0.72, head: -0.42, hands: 1, x: -0.04, y: -0.32, z: 0.88 },
+  revive: { ...FLAT, drop: 0.26, bend: 0.5, head: 0.22, kneel: 1, hands: 1, x: -0.25, y: -0.53, z: 0.69, pump: 1 },
   // Its own object: a posture of exactly FLAT counts as being finished with, and this one is not.
   downed: { ...FLAT },
   // Folded over a hole in the belly. Hips back and low, because that is what takes the pull off it.
@@ -116,7 +116,7 @@ const SHAPES: Record<PostureName, Shape> = {
   searedKneel: { ...FLAT, drop: 0.25, shift: 0.02, bend: 0.62, head: 0.45, kneel: 1, hands: 1, x: -0.1, y: -0.24, z: 0.28, flare: 0.5, pump: 0.8, tremble: 2.8, droop: 1.5, claw: 1 },
   // Rolled his fire out and lived (enemies/slowBurn.ts): stooped over his burns, knees soft, head down, the arms held in
   // off the raw skin with the hands up and open before his chest, shaking. No gun in them.
-  scorched: { ...FLAT, drop: 0.07, shift: 0.01, bend: 0.42, roll: 0.05, head: 0.32, hands: 1, x: -0.06, y: -0.12, z: 0.26, flare: 0.5, pump: 0.05, tremble: 1.6, droop: 1.4 },
+  scorched: { ...FLAT, drop: 0.07, shift: 0.01, bend: 0.42, roll: 0.05, head: 0.32, hands: 1, x: -0.06, y: -0.12, z: 0.36, flare: 0.5, pump: 0.05, tremble: 1.6, droop: 1.4 },
   // A cornered man's end (enemies/outpost/flight.ts `self`): knees soft and shoulders in, the left hand a shaking fist before his
   // belly. The right hand, the pistol in it and his head are the animator's, from the timeline in selfShot.ts.
   selfShot: { ...FLAT, drop: 0.04, bend: 0.16, hands: 1, x: -0.02, y: -0.36, z: 0.3, flare: 0.25, tremble: 1.5, leftOnly: 1 },
@@ -161,6 +161,9 @@ const CLAW_RAKE = 0.22;
 const _at = new THREE.Vector3();
 
 export class Postures {
+  /** Maximum drop from this body's resting stance to both knees on the floor. */
+  constructor(private readonly kneeDrop = 0.25) {}
+
   private name: PostureName = 'stand';
   private target: Shape = FLAT;
   private readonly now: Shape = { ...FLAT };
@@ -202,6 +205,14 @@ export class Postures {
 
   get head(): number {
     return this.now.head;
+  }
+
+  get scriptedPose(): boolean {
+    return this.name === 'scripted';
+  }
+
+  get carryWeight(): number {
+    return (1 - this.now.hands) * (1 - this.now.fours);
   }
 
   get droop(): number {
@@ -280,7 +291,13 @@ export class Postures {
     let left = 0;
     for (let i = 0; i < KEYS.length; i++) {
       const key = KEYS[i]!;
-      now[key] += (target[key] - now[key]) * k;
+      let value = target[key];
+      if (key === 'drop' && !this.scriptedPose && !target.fours) {
+        if (target.kneel) value = this.kneeDrop;
+        else if (target.brace === 1) value = this.kneeDrop + 0.035;
+        else if (target.brace) value = Math.min(value, this.kneeDrop);
+      }
+      now[key] += (value - now[key]) * k;
       left = Math.max(left, Math.abs(now[key]));
     }
     if (target === FLAT && left < SETTLED) this.reset();
@@ -290,11 +307,16 @@ export class Postures {
   foot(side: 1 | -1, height: number, moving: number, ankle: THREE.Vector3): void {
     const n = this.now;
     const still = 1 - moving;
-    if (n.brace > 0.01) ankle.z += n.brace * still * height * (side > 0 ? 0.15 : -0.17);
+    // Roll onto the toe as the shin folds back. Pitching about a fixed ankle
+    // drives the front half of the boot through the floor.
+    const fit = this.scriptedPose ? 0 : 1 - n.fours;
+    const pitch = this.toe(side, moving) * fit;
+    if (pitch > 0) ankle.y += height * (0.087 * Math.sin(pitch) - 0.027 * (1 - Math.cos(pitch)));
+    if (n.brace > 0.01) ankle.z += n.brace * still * height * (side > 0 ? 0.15 : -0.17 + 0.026 * fit);
     if (n.kneel > 0.01) {
       const k = n.kneel * still;
       ankle.x += (side * 0.06 * height - ankle.x) * k;
-      ankle.z += (-0.24 * height - ankle.z) * k;
+      ankle.z += (-(0.24 - 0.036 * fit) * height - ankle.z) * k;
     }
   }
 
@@ -307,7 +329,8 @@ export class Postures {
   /** Moves a wrist target, in body space. */
   hand(side: 1 | -1, arm: number, chest: THREE.Quaternion, shoulder: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3): void {
     const n = this.now;
-    if (n.hands < 0.01 || (side < 0 && n.leftOnly > 0.5) || (side > 0 && n.rightOnly > 0.5)) return;
+    const weight = Math.max(0, n.hands - (side < 0 ? n.leftOnly : n.rightOnly));
+    if (weight < 0.001) return;
     // A planted hand does not shake on the floor; its arm shakes over it (the trunk's `quake`, the animator's plant).
     const shake = Math.sin(this.clock * TREMBLE_RATE + side) * TREMBLE_SIZE * n.tremble * (1 - n.fours);
     const pump = Math.abs(Math.sin(this.clock * PUMP_RATE + (n.claw > 0.01 ? side * 1.3 : 0))) * PUMP_SIZE * n.pump;
@@ -333,8 +356,16 @@ export class Postures {
       z += (from[2] + (to[2] - from[2]) * m - 0.05 * Math.sin(rake * Math.PI) - z) * n.claw;
     }
     _at.set(side * x + shake, y + shake - pump, z).multiplyScalar(arm).applyQuaternion(chest).add(shoulder);
-    target.lerp(_at, n.hands);
+    target.lerp(_at, weight);
+    // A straight lift from the hip to the head folds the wrist into the shoulder.
+    // Swing forward during the lift, leaving both endpoints where they were authored.
+    if (!this.scriptedPose && y > 0 && weight < 1) {
+      const arc = 1.25 * weight * (1 - weight) * THREE.MathUtils.smoothstep(y, 0, 0.2);
+      target.addScaledVector(_at.set(0, 0, 1).applyQuaternion(chest), arm * arc);
+    }
     // Elbows out to the sides, or they fold through the chest.
-    pole.lerp(_at.set(side, 0.1 * n.flare, -0.2), n.hands * n.flare);
+    _at.set(side, 0.1 * n.flare, -0.2);
+    if (!this.scriptedPose) _at.applyQuaternion(chest);
+    pole.lerp(_at, weight * n.flare);
   }
 }

@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { archetypeById, rigFor } from '../archetypes';
+import { ARCHETYPES, archetypeById, rigFor } from '../archetypes';
+import { ELITE_CARRY } from '../elite/carry';
+import { isEliteId } from '../elite/ids';
+import { readModelHeader } from '../format';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
 import { HumanoidAnimator } from './HumanoidAnimator';
 
@@ -194,6 +198,112 @@ describe('co-op katana', () => {
       }
       const extent = arc.getSize(tip);
       expect(kind === 'attackHeavy' ? extent.y : extent.x).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe('humanoid pose clearance', () => {
+  const sockets = (id: string) => readModelHeader(readFileSync(`public/assets/characters/${id}.bin`)).meta.sockets;
+
+  it('keeps both elbows outside the ribs and the supporting palm on the prop across the cast', () => {
+    let checked = 0;
+    for (const def of ARCHETYPES) {
+      const prop = def.props.find(p => p.socket === 'handR');
+      if (!prop || def.stance === 'blades') continue;
+      const grip = sockets(prop.model).foregrip;
+      if (!grip) continue;
+      const { root, bones, anim } = body(def.id);
+      const scale = def.proportions.scale;
+      const { handL, handR } = sockets(def.id);
+      const socketPos = new THREE.Vector3(...handR!.pos);
+      const socketRot = new THREE.Quaternion(...handR!.rot);
+      const foregrip = new THREE.Vector3(...grip.pos).multiplyScalar(scale);
+      anim.setGrip({ socketPos, socketRot, foregrip });
+      if (isEliteId(def.id)) anim.setCarry(ELITE_CARRY[def.id]);
+      anim.treadmill = true;
+      let worstGap = 0, closest = Infinity;
+      for (let frame = 0; frame < 180; frame++) {
+        const move = frame >= 60;
+        anim.setLocomotion({ speed: move ? 5 : 0, moveX: 0, moveZ: 1, grounded: true,
+          aimYaw: move ? 0.6 * Math.sin(frame / 30) : 0, aimPitch: move ? 0.4 * Math.cos(frame / 30) : 0 });
+        anim.update(1 / 60, 0);
+        if (frame < 30) continue;
+        root.updateMatrixWorld(true);
+        // Measure the baked palm in the mounted prop's frame, independently of the IK targets.
+        const palm = new THREE.Vector3(...handL!.pos).applyMatrix4(bones[H.handL]!.matrixWorld)
+          .applyMatrix4(bones[H.handR]!.matrixWorld.clone().invert()).sub(socketPos).applyQuaternion(socketRot.clone().invert());
+        const z = THREE.MathUtils.clamp(palm.z, 0.11 * scale, foregrip.z);
+        worstGap = Math.max(worstGap, Math.hypot(palm.x - foregrip.x, palm.y - foregrip.y, palm.z - z) / scale);
+        const local = bones[H.chest]!.matrixWorld.clone().invert();
+        for (const elbow of [H.foreArmL, H.foreArmR]) {
+          const p = new THREE.Vector3().setFromMatrixPosition(bones[elbow]!.matrixWorld).applyMatrix4(local);
+          closest = Math.min(closest, Math.hypot(p.x / (0.2 * def.proportions.bulk), p.z / 0.16) / scale);
+        }
+      }
+      expect(worstGap, def.id).toBeLessThan(0.005);
+      expect(closest, def.id).toBeGreaterThan(1);
+      checked++;
+    }
+    expect(checked).toBeGreaterThanOrEqual(18);
+  });
+
+  it.each(['trooper', 'elite_smg', 'brute', 'sniper'])('rests %s on both knees without burying the shins', id => {
+    const { anim, bones, rig, root } = body(id);
+    for (const pose of ['kneel', 'cuffed', 'revive', 'fumble', 'searedKneel'] as const) {
+      anim.setPosture(pose);
+      for (let i = 0; i < 80; i++) anim.update(1 / 60, 0);
+      root.updateMatrixWorld(true);
+      for (const knee of [H.shinL, H.shinR]) {
+        const height = bones[knee]!.matrixWorld.elements[13]! / rig.height;
+        expect(height, pose).toBeGreaterThan(0.01);
+        expect(height, pose).toBeLessThan(0.055);
+      }
+    }
+  });
+
+  it('keeps free forearms outside the chest through changes of posture', () => {
+    for (const id of ['trooper', 'elite_brute', 'civilian']) {
+      const { anim, bones, rig, root } = body(id);
+      const scale = rig.height / 1.85;
+      const width = Math.abs(bones[H.upperArmL]!.position.x) / scale;
+      for (const pose of ['handsUp', 'cower', 'stand', 'revive', 'scorched', 'fumble', 'stand'] as const) {
+        anim.setPosture(pose);
+        let closest = Infinity;
+        for (let frame = 0; frame < 50; frame++) {
+          anim.update(1 / 60, 0);
+          root.updateMatrixWorld(true);
+          const local = bones[H.chest]!.matrixWorld.clone().invert();
+          const point = (i: number) => new THREE.Vector3().setFromMatrixPosition(bones[i]!.matrixWorld).applyMatrix4(local).divideScalar(scale);
+          for (const [elbow, hand] of [[H.foreArmL, H.handL], [H.foreArmR, H.handR]] as const) {
+            const a = point(elbow), b = point(hand);
+            for (let j = 0; j <= 4; j++) {
+              const p = a.clone().lerp(b, j / 4);
+              // Sample the whole forearm against a rounded rib cage, including the approach.
+              const y = Math.max(0, p.y - 0.15, -0.12 - p.y);
+              closest = Math.min(closest, Math.hypot(p.x / width, p.z / (0.14 + 0.2 * width), y / 0.16));
+            }
+          }
+        }
+        expect(closest, `${id} ${pose}`).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('sweeps a raised hand past the shoulder without folding the elbow shut', () => {
+    for (const pose of ['handsUp', 'kneel', 'temple'] as const) {
+      const { anim, bones, root } = body('ot_provost_coat');
+      for (let i = 0; i < 50; i++) anim.update(1 / 60, 0);
+      anim.setPosture(pose);
+      let peak = 0;
+      for (let i = 0; i < 60; i++) {
+        anim.update(1 / 60, 0);
+        root.updateMatrixWorld(true);
+        const shoulder = new THREE.Vector3().setFromMatrixPosition(bones[H.upperArmL]!.matrixWorld);
+        const elbow = new THREE.Vector3().setFromMatrixPosition(bones[H.foreArmL]!.matrixWorld);
+        const wrist = new THREE.Vector3().setFromMatrixPosition(bones[H.handL]!.matrixWorld);
+        peak = Math.max(peak, wrist.sub(elbow).angleTo(elbow.sub(shoulder)));
+      }
+      expect(THREE.MathUtils.radToDeg(peak), pose).toBeLessThan(155);
     }
   });
 });

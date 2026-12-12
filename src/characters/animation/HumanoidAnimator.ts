@@ -12,7 +12,7 @@ import { DevFlags } from '../../core/devflags';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
-import { Limb } from './ik';
+import { clearTorso, Limb, SupportGrip } from './ik';
 import { rootYaw } from './impact';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
@@ -331,6 +331,8 @@ interface Foot {
   phaseOffset: number;
   lastPsi: number;
   ground: number;
+  /** Pitch at lift-off, for a continuous transition from toe roll to swing. */
+  liftPitch: number;
   /** Non-zero while the toe is rolling off, in radians. */
   roll: number;
 }
@@ -490,18 +492,18 @@ const C = {
   deathStumble2: [[0, 0], [0.5, 0.3], [1, 0.8]],
   attackMelee6: [[0, 0], [0.16, 1], [0.8, 1], [1, 0]],
   attackMelee7: [[0, 0.1], [0.32, 0.24], [0.52, -0.2], [0.8, -0.3], [1, 0.1]],
-  attackMelee8: [[0, -0.2], [0.32, 0.26], [0.52, -0.06], [0.8, -0.3], [1, -0.4]],
-  attackMelee9: [[0, 0.1], [0.32, -0.12], [0.52, 0.56], [0.8, 0.42], [1, 0.1]],
+  attackMelee8: [[0, -0.2], [0.32, 0.26], [0.52, -0.06], [0.8, -0.23], [1, -0.4]],
+  attackMelee9: [[0, 0.24], [0.15, 0.1], [0.32, -0.05], [0.52, 0.56], [0.8, 0.38], [1, 0.1]],
   attackHeavy5: [[0, 0], [0.2, 1], [0.85, 1], [1, 0]],
   attackHeavy6: [[0, 0], [0.42, 0.62], [0.58, -0.08], [0.75, -0.3], [1, -0.3]],
-  attackHeavy7: [[0, 0.1], [0.42, 0.04], [0.58, 0.48], [0.75, 0.42], [1, 0.1]],
+  attackHeavy7: [[0, 0.26], [0.2, 0.29], [0.42, 0.11], [0.58, 0.48], [0.75, 0.42], [1, 0.1]],
   throw6: [[0, 0], [0.3, 1], [0.8, 1], [1, 0]],
   throw7: [[0, 0], [0.2, 1], [0.8, 1], [1, 0]],
   throw8: [[0, 0], [0.4, 0.42], [0.6, 0.2], [1, -0.3]],
-  throw9: [[0, 0.1], [0.4, -0.26], [0.6, 0.6], [1, 0.2]],
+  throw9: [[0, 0.2], [0.18, 0.15], [0.4, -0.26], [0.6, 0.6], [1, 0.2]],
   leap4: [[0, -0.4], [0.25, -0.4], [0.42, 0.34], [1, 0.05]],
-  leap5: [[0, 0], [0.25, -0.34], [0.42, 0.44], [1, 0.34]],
-  leap6: [[0, 0], [0.15, 1], [1, 1]],
+  leap5: [[0, 0], [0.21, -0.26], [0.32, 0.2], [0.42, 0.42], [1, 0.34]],
+  leap6: [[0, 0], [0.15, 1], [0.8, 1], [1, 0]],
   land3: [[0, -0.28], [0.4, -0.38], [1, -0.46]],
   land4: [[0, 1], [0.6, 1], [1, 0]],
   roar5: [[0, 0.16], [0.32, 0.3], [1, 0.16]],
@@ -686,7 +688,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Seconds the riot shield is kicked wide open, and its smoothed 0..1 pose weight. */
   private shieldBreakFor = 0;
   private shieldBreakW = 0;
-  private readonly posture = new Postures();
+  private readonly posture: Postures;
   /** Opt-in toggle for late-stance planted-foot toe roll (disabled only by scenes that need flat planted feet). */
   private toeRoll = true;
   /** What `disarm` took out of his hands, for the next body the pool makes of him. */
@@ -731,6 +733,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly chestPos = new THREE.Vector3();
   private readonly weaponPos = new THREE.Vector3();
   private readonly weaponQ = new THREE.Quaternion();
+  private readonly support = new SupportGrip();
+  private carryTurn = 0;
 
   constructor(
     private readonly bones: readonly THREE.Bone[],
@@ -751,7 +755,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.neckLevel = Math.PI / 2 - Math.atan2(bones[H.head]!.position.z, Math.max(1e-4, bones[H.head]!.position.y));
     const leg = (side: 1 | -1, t: number, s: number, f: number, phaseOffset: number): Foot => ({
       planted: true, pos: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), yaw: 0, fromYaw: 0, t: 1, dur: 0.3, pitch: 0,
-      side, limb: new Limb(bones[t]!, bones[s]!, bones[f]!, new THREE.Vector3(0, 0, 1)), hipOffset: bones[t]!.position.clone(), phaseOffset, lastPsi: phaseOffset, ground: 0, roll: 0,
+      side, limb: new Limb(bones[t]!, bones[s]!, bones[f]!, new THREE.Vector3(0, 0, 1)), hipOffset: bones[t]!.position.clone(), phaseOffset, lastPsi: phaseOffset, ground: 0, liftPitch: 0, roll: 0,
     });
     this.feet = [leg(1, H.thighL, H.shinL, H.footL, 0), leg(-1, H.thighR, H.shinR, H.footR, 0.5)];
     const arm = (side: 1 | -1, u: number, f: number, h: number): Hand => ({
@@ -761,6 +765,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     });
     this.hands = [arm(1, H.upperArmL, H.foreArmL, H.handL), arm(-1, H.upperArmR, H.foreArmR, H.handR)];
     this.limbL = this.feet[0]!.limb;
+    const kneeHeight = this.limbL!.l1 - this.feet[0]!.hipOffset.y + this.L * 0.025;
+    this.posture = new Postures((this.hipY * this.style.crouch - kneeHeight) / this.L);
     this.limbR = this.feet[1]!.limb;
     this.snapQ = bones.map(() => new THREE.Quaternion());
     this.restQ = bones.map(() => new THREE.Quaternion());
@@ -775,6 +781,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   setGrip(grip: WeaponGrip | null): void {
     this.grip = grip;
+    if (grip?.foregrip) this.support.bind(grip.socketPos, grip.socketRot);
   }
 
   /** Socket rotation of a shield held in the left hand. */
@@ -837,6 +844,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       const self = this;
       this.moveView = {
         bones: this.bones, root: this.root, height: this.L, feet: this.feet, hands: this.hands,
+        support: this.support,
         get grip() { return self.grip; },
         get phase() { return self.phase; },
         get moving() { return self.moveBlend; },
@@ -1182,7 +1190,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.stepAside = 0;
     this.needsHome = true;
-    this.moveBlend = this.runBlend = 0;
+    this.moveBlend = this.runBlend = this.carryTurn = 0;
     this.vel.set(0, 0, 0);
     this.speed = 0;
     this.clearHitState();
@@ -1246,7 +1254,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.stepAside = 0;
     this.needsHome = true;
-    this.moveBlend = this.runBlend = 0;
+    this.moveBlend = this.runBlend = this.carryTurn = 0;
     this.vel.set(0, 0, 0);
     this.speed = 0;
     this.clearHitState();
@@ -1313,7 +1321,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.action = null;
     this.blockHold = 0;
     this.stepAside = 0;
-    this.moveBlend = this.runBlend = 0;
+    this.moveBlend = this.runBlend = this.carryTurn = 0;
     this.leanFwd = this.leanSide = 0;
     this.fwdAccel = this.lastFwd = 0;
     this.speed = 0;
@@ -1714,6 +1722,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     f.from.copy(f.pos);
     f.to.copy(to);
     f.fromYaw = f.yaw;
+    f.liftPitch = f.roll;
     f.t = 0;
     f.dur = Math.max(0.05, dur);
     f.ground = lod <= 1 ? this.groundHeight(to.x, this.frame.y, to.z) : this.frame.y;
@@ -1746,8 +1755,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     f.pos.lerpVectors(f.from, f.to, e);
     f.pos.y += arc * h;
     f.yaw = f.fromYaw + wrap(this.yaw - f.fromYaw) * e;
-    f.pitch = lerp(key(s, PITCH_STILL), key(s, PITCH_STRIDE), this.moveBlend);
-    f.roll = 0;
+    // Carry the raised heel into the swing instead of dropping it to the
+    // ground and snapping the ankle to the first swing key in one frame.
+    const release = smooth(clamp(s / 0.24));
+    f.pitch = lerp(f.liftPitch, lerp(key(s, PITCH_STILL), key(s, PITCH_STRIDE), this.moveBlend), release);
+    f.roll = f.liftPitch * (1 - release);
     if (s >= 1) {
       f.planted = true;
       f.pitch = 0;
@@ -1863,7 +1875,9 @@ export class HumanoidAnimator implements CharacterAnimation {
           actYaw = act.flip * key(t, C.attackMelee3);
           break;
         case 'attackHeavy':
-          y -= key(t, C.attackHeavy1) * L;
+          // Long-armed creatures start in a deep crouch. Leave the trailing
+          // knee room as the pelvis lunges past the planted foot.
+          y -= key(t, C.attackHeavy1) * L * clamp((st.crouch - 0.53) / 0.37);
           z += key(t, C.attackHeavy2) * L;
           break;
         case 'throw':
@@ -1876,7 +1890,7 @@ export class HumanoidAnimator implements CharacterAnimation {
           z += key(t, C.leap2) * L;
           break;
         case 'land':
-          y -= key(t, C.land1) * L;
+          y -= key(t, C.land1) * L * Math.min(1, st.crouch / 0.84);
           break;
         case 'roar':
           y -= key(t, C.roar1) * L;
@@ -1891,7 +1905,7 @@ export class HumanoidAnimator implements CharacterAnimation {
           y -= key(t, C.block1) * L;
           break;
         case 'deathStumble':
-          y -= key(t, C.deathStumble1) * L;
+          y -= key(t, C.deathStumble1) * L * Math.min(1, st.crouch / 0.9);
           z += Math.sin(this.time * 5) * 0.03 * L;
           break;
         default:
@@ -1995,6 +2009,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     // A man down on his hands does not turn his trunk or lift his head to where he aims: on all fours it fades out (his
     // aim still swung his shoulders 30 cm sideways in the game, off his planted palms).
     const aimOn = 1 - this.posture.fours;
+    // Lead with the support shoulder so a two-handed reach runs forward of the ribs.
+    // Ease back to square when letting go. The head and the prop keep their heading.
+    const twoHands = this.grip?.foregrip && !this.armGoneL && !this.armGoneR;
+    const lead = twoHands ? (this.stance === 'shoulder' ? 0.58 : 0.42) * this.posture.carryWeight * (1 - this.planBlend) : 0;
+    this.carryTurn = damp(this.carryTurn, lead, 14, dt);
+    twist -= this.carryTurn;
+    headYaw += this.carryTurn * 0.5;
     twist += this.aimYaw * 0.6 * aimOn;
     bend += -this.aimPitch * 0.3 * aimW * aimOn;
     headYaw += this.aimYaw * 0.4 * aimOn;
@@ -2131,6 +2152,12 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (h.side < 0) this.selfHand(h, armed);
       if (this.planBlend <= 0.5) this.protect(h, armed, shoulder, katana);
       else this.clutch(h);
+      const reaching = this.posture.carryWeight < 0.999 || (!armed && (this.action || this.posture.roll !== 0))
+        || (h.side > 0 && this.reloading);
+      if (reaching && !katana && this.planBlend < 0.01 && !this.posture.scriptedPose && this.posture.fours < 0.01
+        && !this.shieldRot && this.clutchW < 0.01 && this.posture.selfClock < 0) {
+        clearTorso(h.target, h.pole, h.shoulderOffset, this.chestPos, this.chestQ, this.L / 1.85);
+      }
       const spring = h.side > 0 ? this.armLS : this.armRS;
       h.target.x += spring.x * 0.05 * this.L;
       h.target.z += spring.z * 0.05 * this.L;
@@ -2144,8 +2171,10 @@ export class HumanoidAnimator implements CharacterAnimation {
         }
       } else h.floorOn = false;
       const pole = this.carry ? (h.side > 0 ? this.carry.poleL : this.carry.poleR) : undefined;
-      if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(pole[0], pole[1], pole[2]);
-      h.limb.solve(shoulder, this.chestQ, h.target, h.pole);
+      if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(...pole).applyQuaternion(this.chestQ);
+      const supporting = armed && h.side > 0 && this.grip!.foregrip && !this.armGoneL && this.planBlend <= 0.5;
+      const extension = supporting ? this.support.length * this.posture.carryWeight : 0;
+      h.limb.solve(shoulder, this.chestQ, h.target, h.pole, extension);
       if (katana) {
         // Fingers down the prop's +Z, palms facing in from opposite sides.
         frameQuat(qB, vB.set(0, 0, 1), vC.set(-h.side, 0, 0)).multiply(h.palmRest).premultiply(this.weaponQ);
@@ -2154,9 +2183,8 @@ export class HumanoidAnimator implements CharacterAnimation {
         // Hand orientation: the socket on the hand must line up with the weapon.
         qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
         h.limb.setHand(qB);
-      } else if (armed && h.side > 0 && this.grip!.foregrip) {
-        qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
-        h.limb.setHand(qB);
+      } else if (extension > 0) {
+        this.support.orient(h.limb, this.weaponQ, this.posture.carryWeight);
       } else if (h.side > 0 && this.shieldRot) {
         const sb = this.shieldBreakW;
         qEuler(qB, 0.18 * sb, (this.aimYaw * 0.7 + this.cant) * (1 - sb) + 1.35 * sb, -0.22 * sb).multiply(qC.copy(this.shieldRot).invert());
@@ -2271,7 +2299,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       this.clutch(h);
       return;
     }
-    const reach = ((h.limb!.l1 + h.limb!.l2) / 0.56) * s;
+    const reach = (h.limb!.l1 + h.limb!.l2) / 0.56;
     const gun = armed && side < 0;
     if (this.flailW > 0.02) {
       const n = this.time * 11 + side * 2.1 + this.seed;
@@ -2360,6 +2388,13 @@ export class HumanoidAnimator implements CharacterAnimation {
       wz -= run * 0.03;
       pitch += run * (carry.runPitch ?? 0.24);
     } else if (st === 'rifle') { wy -= run * 0.09; wz -= run * 0.04; pitch += run * 0.32; }
+    // Leave room for the rear wrist in front of the vest, even on a broad build.
+    if (this.grip!.foregrip) {
+      const heavy = st === 'heavy';
+      wx = Math.max(wx, st === 'shoulder' ? -0.16 : heavy ? -0.08 : -0.1);
+      wz = Math.max(wz, 0.23 + 0.55 * this.shoulderX / s);
+      if (heavy) wy = Math.max(wy, -0.16);
+    }
     // Sprinting drops the muzzle, so a charging soldier looks like one (above). Reloading brings the gun in.
     const re = this.reloadEnvelope();
     if (re > 0) {
@@ -2386,7 +2421,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.weaponPos.set(wx * s, wy * s, wz * s).applyQuaternion(this.chestQ).add(this.chestPos);
     this.weaponPos.addScaledVector(vB.set(0, 0, 1).applyQuaternion(this.chestQ), R.z * 0.07 * s);
     // The muzzle follows the aim, with a little of the torso's stride sway left in so the gun feels held.
-    qEuler(this.weaponQ, pitch + R.z * 0.4, this.aimYaw + (this.chestYaw() - this.aimYaw * 0.6) * 0.3 + weaponYawOff, 0);
+    qEuler(this.weaponQ, pitch + R.z * 0.4, this.aimYaw + (this.chestYaw() + this.carryTurn - this.aimYaw * 0.6) * 0.3 + weaponYawOff, 0);
     if (st === 'staff') qEuler(this.weaponQ, 0.05, this.chestYaw(), -0.05);
     const selfT = this.posture.selfClock;
     if (selfT >= 0) {
@@ -2457,17 +2492,14 @@ export class HumanoidAnimator implements CharacterAnimation {
       // Grip hand sits so that its socket reaches the weapon's origin.
       this.gripToHand(vB);
       h.target.copy(vB);
-      h.pole.set(-0.7, -0.6, -0.4);
+      h.pole.set(-0.7, -0.85, -0.4).applyQuaternion(this.chestQ);
       return;
     }
     if (armed && side > 0 && this.grip!.foregrip && !this.armGoneL) {
-      vB.copy(this.grip!.foregrip).applyQuaternion(this.weaponQ).add(this.weaponPos);
+      this.support.contact(vB, h.limb!, shoulder, this.grip!.foregrip, this.weaponPos, this.weaponQ, s);
       if (this.reloadFor > 0 && this.carry?.reload && this.carry.reload.kind !== 'pistol') this.reloadHand(this.carry.reload, vB);
-      // The socket offset is the hand's palm. Back the target off so the palm meets the foregrip.
-      qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
-      vC.copy(this.grip!.socketPos).applyQuaternion(qB);
-      h.target.copy(vB).sub(vC);
-      h.pole.set(0.8, -0.7, -0.2);
+      h.target.copy(vB);
+      h.pole.set(0.85, -0.85, 0.6).applyQuaternion(this.chestQ);
       return;
     }
 
@@ -2495,15 +2527,17 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Free arm: relaxed hang with swing. Runners pump with bent elbows; walkers just let it go.
     const swing = -Math.sin(ph) * side;
     const bendFwd = lerp(0.05, 0.2, run) * mv;
-    const sw = lerp(0.1, 0.27, run) * mv * s;
+    const sw = lerp(0.1, 0.27, run) * mv;
     const elbowLift = lerp(0.03, 0.2, run) * mv * s;
-    const spread = (0.12 + st.armsOut * 0.2) * s;
+    const spread = (0.075 + st.armsOut * 0.22) * s;
     const armLen = (h.limb!.l1 + h.limb!.l2);
     const armScale = armLen / 0.56;
+    // The low shoulder in a lean still needs room for the arm under it.
+    const lean = Math.max(0, -side * this.posture.roll) * armLen * 0.8;
     h.target.set(
-      shoulder.x + side * spread - side * run * mv * 0.08 * s,
+      shoulder.x + side * (spread + lean) - side * run * mv * 0.045 * s,
       shoulder.y - armLen * (lerp(0.94, 0.62, run * mv) - st.armLift) + elbowLift * (0.5 + 0.5 * swing),
-      shoulder.z + (swing * sw + bendFwd * s) * armScale + 0.03 * s,
+      shoulder.z + (swing * sw + bendFwd) * armScale + 0.03 * s,
     );
     if (st.twitch > 0) {
       h.target.x += noise1(this.time * 5 + side * 9 + this.seed) * 0.02 * s * st.twitch;
@@ -2523,6 +2557,12 @@ export class HumanoidAnimator implements CharacterAnimation {
       h.target.lerp(vB, clamp(this.blockHold * 2));
     }
     if (a) this.actionHand(h, a, at, shoulder);
+    // Outward stays relative to the ribs through a twist. A fixed rearward
+    // elbow pole flips when an overhead wind-up passes through it.
+    if (a || this.blockHold > 0.01) {
+      const windup = a?.kind === 'throw' || a?.kind === 'leap';
+      h.pole.set(side, windup ? -0.85 : -0.45, windup ? -1.1 : -0.32).applyQuaternion(this.chestQ);
+    }
   }
 
   /** 0..1 how far the gun has been brought in for the reload: up over the first sixth, back down over the last. */
@@ -2545,11 +2585,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     const charge = onGun(r.charge ?? r.at, _reload[2]!);
     const pulled = onGun(r.charge ?? r.at, _reload[3]!, -0.07);
     const pouch = _reload[4]!.set(0.2 * s, 0.0, 0.17 * s).applyQuaternion(this.pelvisQ).add(this.pelvisPos);
-    const back = _reload[5]!.set(0.2 * s, 0.3 * s, -0.2 * s).applyQuaternion(this.chestQ).add(this.chestPos);
+    const back = _reload[5]!.set(0.36 * s, 0.5 * s, -0.16 * s).applyQuaternion(this.chestQ).add(this.chestPos);
     const pushed = onGun(r.at, _reload[6]!, -0.17);
     const go = (from: THREE.Vector3, to: THREE.Vector3, a: number, b: number): boolean => {
       if (u >= b) return false;
-      hand.lerpVectors(from, to, smooth(clamp((u - a) / (b - a))));
+      const t = smooth(clamp((u - a) / (b - a)));
+      hand.lerpVectors(from, to, t);
+      // Sweep over the shoulder on the way to the pack and back.
+      if (to === back || from === back) hand.addScaledVector(_palmF.set(0.08, 0.26, 0).applyQuaternion(this.chestQ), 4 * t * (1 - t) * s);
       return true;
     };
     switch (r.kind) {
@@ -2582,9 +2625,9 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   private actionHand(h: Hand, a: ActionState, t: number, shoulder: THREE.Vector3): void {
-    const s = this.L / 1.85;
     const side = h.side;
-    const reach = (h.limb!.l1 + h.limb!.l2) / 0.56 * s;
+    // The limb is already scaled to this character.
+    const reach = (h.limb!.l1 + h.limb!.l2) / 0.56;
     const striker = side === a.flip;
     switch (a.kind) {
       case 'attackMelee': {
@@ -2612,7 +2655,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
       case 'leap':
         // Arms load behind the body in the crouch, then drive up and forward with the jump.
-        this.reachTo(h, shoulder, reach, side * 0.14, key(t, C.leap4), key(t, C.leap5), key(t, C.leap6));
+        this.reachTo(h, shoulder, reach, side * 0.2, key(t, C.leap4), key(t, C.leap5), key(t, C.leap6));
         break;
       case 'land':
         this.reachTo(h, shoulder, reach, side * 0.24, key(t, C.land3), 0.14, key(t, C.land4));
