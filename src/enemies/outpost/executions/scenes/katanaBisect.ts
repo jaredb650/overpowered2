@@ -5,7 +5,7 @@
  *   2. THE BEAT     the blade stays dead still in him; his head and upper chest start to split open.
  *   3. THE SLAM     the right hand stays on the hilt. The left hand draws back, open, and holds cocked over the blade for a
  *                   breath; then the heel of the palm strikes down flat on the spine and slams it through: out of his groin
- *                   in one stroke of 0.1 s, stopped hard. Nothing moves the blade before the hit. He stays standing, whole.
+ *                   in one 83 ms stroke, stopped hard. Nothing moves the blade before the hit. He stays standing, whole.
  *   4. THE PEEL     a short hold with the blade at the bottom, it is drawn out, the player steps back, and he comes apart
  *                   down the middle. Then the blood shake.
  *
@@ -40,11 +40,11 @@ export const SHOW = 0.1;
 /** Top of the wind-up, overhead; hangs there only until `CHOP`. */
 export const WIND = 0.37;
 /** The chop starts. */
-export const CHOP = 0.392;
+export const CHOP = 0.408;
 /** The cutting part meets the top of his head. */
 export const CROWN = 0.45;
 /** Dead stop at his sternum: he is cut (the kill). The halves hang where he stood. */
-export const KILL = 0.52;
+export const KILL = 0.49;
 /** The cut is worked out ahead while he is frozen. */
 export const PRE_CUT = 0.345;
 /** The left hand leaves the hilt and draws back. */
@@ -56,7 +56,7 @@ export const STRIKE = 0.93;
 /** The heel of the palm hits the spine: the blade jumps. Nothing of it moves before this. */
 export const CONTACT = 1.0;
 /** Out through his groin: dead stop under him. */
-export const EXIT = 1.1;
+export const EXIT = 1.083;
 /** After a short hold at the bottom, the blade starts back out of him and the left palm comes off it. */
 export const WITHDRAW = 1.28;
 /** The player steps back. */
@@ -97,7 +97,7 @@ export const HEEL = 0.012;
  */
 export const COCK = { up: 0.27, back: 0.12, left: 0.18, creep: 0.015, swing: 0.05 };
 /** The stroke's speed at the hit over its mean speed: it is gone at once under the palm and is stopped hard. 1 is even. */
-export const SLAM_LEAD = 1.2;
+export const SLAM_LEAD = 1.25;
 /** The jolt through him as the palm lands: radians both halves rock back about their feet, metres they give downward. */
 export const JOLT = { rock: 0.022, dip: 0.018, peak: 0.045 };
 
@@ -271,7 +271,7 @@ function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: n
 export function chopThrough(t: number, v0: number, v1: number, v2: number, v3: number): number {
   if (t <= CHOP) return v0;
   if (t >= KILL) return v3;
-  const FACE = (CROWN + KILL) / 2 - 0.006;
+  const FACE = CROWN + (KILL - CROWN) * 0.42;
   const d0 = (v1 - v0) / (CROWN - CHOP), d1 = (v2 - v1) / (FACE - CROWN), d2 = (v3 - v2) / (KILL - FACE);
   const mean = (a: number, b: number): number => (a * b > 0 ? (2 * a * b) / (a + b) : 0);
   const m1 = mean(d0, d1), m2 = mean(d1, d2);

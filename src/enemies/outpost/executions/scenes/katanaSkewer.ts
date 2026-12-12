@@ -132,7 +132,7 @@ export const MONO_ALONG = 0.668;
 export const MONO_EDGE = 0.0131;
 export const TIP_ALONG = 0.8687;
 /** Point gap in front of his belly button at the top of the stab load (metres). */
-export const WIND_GAP = 0.08;
+export const WIND_GAP = 0.14;
 /** Stand framing distance, metres feet-to-feet (inside FRAMING_RANGE_BLADE [0.5, 1.5]). */
 export const STAND_DIST = 1.26;
 /** Victim push-back on thrust (metres, negative pull). */
@@ -256,7 +256,7 @@ export const PARAMS = {
   /** Forward distance the guard pulls back during the 0.18..0.34 stab load (metres; starts low-right, tip short of belly). */
   loadPull: 0.18,
   /** Distance the guard drives straight forward along the thrust line during 0.38..0.46 (metres). */
-  thrustTravel: 0.38,
+  thrustTravel: WIND_GAP + 0.30,
   /** Subtle hand tremor amplitude during the 0.46..0.56 beat in him (metres). */
   tremorAmp: 0.004,
   /** Lateral sawing sweep amplitude across his lower stomach during the 0.56..0.72 twist & saw (metres). */
@@ -375,10 +375,11 @@ export function ripThrough(t: number, v0: number, v1: number, v2: number, v3: nu
   const d1 = (v2 - v1) / (KILL - CHEST);
   const d2 = (v3 - v2) / (RIP_END - KILL);
   const m1 = d0 * d1 > 0 ? (2 * d0 * d1) / (d0 + d1) : 0;
-  const m2 = d1 * d2 > 0 ? (2 * d1 * d2) / (d1 + d2) : 0;
+  // Carry the rip through the shoulder, then brake into the high stop.
+  const m2 = d1 * d2 > 0 ? (2.6 * d1 * d2) / (d1 + d2) : 0;
   if (t < CHEST) return hermite(((t - RIP_START) / (CHEST - RIP_START)) ** SOFT, CHEST - RIP_START, v0, v1, 0, m1 / SOFT);
   if (t < KILL) return hermite((t - CHEST) / (KILL - CHEST), KILL - CHEST, v1, v2, m1, m2);
-  return hermite((t - KILL) / (RIP_END - KILL), RIP_END - KILL, v2, v3, m2, d2);
+  return hermite((t - KILL) / (RIP_END - KILL), RIP_END - KILL, v2, v3, m2, d2 * 0.55);
 }
 
 /**

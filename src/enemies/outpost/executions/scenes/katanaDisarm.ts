@@ -163,28 +163,28 @@ export const TUNE = {
    * curve would come to rest; the guard at those times, metres from where it is at the contact (`da`, `db`); the lift off
    * the plane at the top (it comes down onto the plane at the contact); and the speeds through the contact.
    */
-  topTh: rad(165), batTh: rad(112), end1Th: rad(62), rest1Th: rad(46),
+  topTh: rad(172), batTh: rad(112), end1Th: rad(58), rest1Th: rad(46),
   top: { da: -0.4, db: -0.08, up: 0.05 },
   end1: { da: 0.12, db: 0.02 },
   rest1: { da: 0.16, db: 0.03 },
   /** rad/s the blade is already turning back and m/s the guard is already going right at the top of the rise (no hold). */
   topRate: rad(260), topSpeed: 1.7,
   /** rad/s the blade turns (angle falling) and m/s the guard goes right and ahead as the flat meets the rifle. */
-  batRate: rad(1100), batSpeed: 6.5, batAhead: 1.2,
+  batRate: rad(1470), batSpeed: 6.5, batAhead: 1.2,
   /** The same at the end of the window (still moving: the coil takes it from here). */
   end1Rate: rad(350), end1Speed: 1.5,
   /**
    * The throat cut. The blade's angle where its curve starts, at the back of the coil, on his throat and at the stop; the
    * guard at those times from where it is at the contact; and the speeds through the contact.
    */
-  rest0Th: rad(34), wind2Th: rad(14), throatTh: rad(78), end2Th: rad(125),
+  rest0Th: rad(34), wind2Th: rad(9), throatTh: rad(76), end2Th: rad(128),
   rest0: { da: 0.44, db: 0 },
-  wind2: { da: 0.5, db: -0.08 },
-  end2: { da: -0.14, db: -0.02 },
+  wind2: { da: 0.56, db: -0.17 },
+  end2: { da: -0.255, db: 0.035 },
   /** rad/s the blade turns (angle rising) and m/s the guard goes left as the point crosses his throat. */
-  throatRate: rad(1000), throatSpeed: 6.5, throatAhead: 1.0,
+  throatRate: rad(1450), throatSpeed: 12.5, throatAhead: 2.6,
   /** m/s the guard is already going left at the back of the coil (the blade turns round there; the hand has started). */
-  wind2Speed: 0.3,
+  wind2Speed: 0.9,
   /** The settle after the stop: metres the guard sinks and radians the point dips, over `SETTLE`. */
   settleDrop: 0.015, settleDip: rad(2),
 } as const;
@@ -830,8 +830,8 @@ const cues: readonly Cue[] = ([
   { t: +(THROAT - 0.1).toFixed(3), sound: BRIGHT.ring.id, volume: BRIGHT.ring.volume },
   { t: WIND2 + 0.02, call: CALL.trailOn },
   { t: +(THROAT - NECK_LEAD).toFixed(3), call: CALL.neck },
-  { t: THROAT, shake: 0.15 },
-  { t: THROAT, kick: [0.012, 0.015] },
+  { t: THROAT, shake: 0.18 },
+  { t: THROAT, kick: [0.016, 0.022] },
   { t: THROAT, call: CALL.throat },
   { t: THROAT + 0.03, sound: 'vox_choke' },
   { t: ARTERY, shake: 0.2 },
@@ -864,7 +864,8 @@ const scene: ExecScene = {
     { t: TOP, yaw: 0.03, ease: 'inOut' },
     { t: END1 + 0.04, yaw: -0.035, ease: 'inOut' },
     { t: WIND2, yaw: -0.04, ease: 'inOut' },
-    { t: END2, yaw: 0.025, ease: 'inOut' },
+    { t: THROAT, yaw: -0.026, ease: 'inOut' },
+    { t: END2, yaw: 0.039, ease: 'inOut' },
     { t: ARTERY, yaw: 0.02, pitch: 0 },
     // Down a little more than his collar as he goes to his knees (the look follows his collar while he lives), so his
     // chest and the blood running down it stay in the picture; level again as the katana comes back up.

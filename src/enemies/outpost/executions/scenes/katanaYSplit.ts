@@ -7,15 +7,15 @@
  *
  * Two hands, straight ahead of him.
  *
- *   0.14–0.30  THE LOAD: the katana comes up low in the middle, edge to the player's right, the point 1 cm off his throat.
- *   0.30–0.36  still.
- *   0.36–0.45  THE THRUST: straight into his throat, the body lunging with it; 43 cm of point past the front of his neck.
+ *   0.14–0.30  THE LOAD: the katana comes up low in the middle, edge to the player's right, the point 8.5 cm off his throat.
+ *   0.30–0.356 still.
+ *   0.356–0.42 THE THRUST: straight into his throat, the body lunging with it; 43 cm of point past the front of his neck.
  *              0.39 the point meets him (the fatal blow). Dead stop.
- *   0.45–0.80  THE BEAT: held. His throat opens (0.50) and pumps (the disarm's heartbeat bleed); he gags and grabs.
+ *   0.42–0.80  THE BEAT: held. His throat opens (0.50) and pumps (the disarm's heartbeat bleed); he gags and grabs.
  *   0.80–0.90  THE TWIST: the edge rolls a quarter turn, from the side to straight up.
- *   0.90–1.02  THE SPLIT: one stroke straight up, out through the crown; the head comes apart behind it (`api.headSplit`,
+ *   0.90–0.976 THE SPLIT: one stroke straight up, out through the crown; the head comes apart behind it (`api.headSplit`,
  *              gore/ysplit.ts) from the throat up and peels open in a Y.
- *   1.02–1.12  the blade is carried off high to the player's right, out of the way of him, as the halves fall open.
+ *   0.976–1.12 the blade is carried off high to the player's right, out of the way of him, as the halves fall open.
  *   1.06–1.40  the player steps back (65 cm from the end of the lunge); he stands with his head open.
  *   1.20–1.40  his knees give; he drops onto them, the halves bobbing as he lands.
  *   1.34–1.99  the blood shake (katanaShake.ts).
@@ -44,21 +44,21 @@ import {
 /** The scene's katana comes in once the player's own is nearly down (any sooner and there are two swords on screen). */
 export const SHOW = 0.14;
 export const LOAD = 0.3;
-export const GO = 0.36;
+export const GO = 0.356;
 /** The point meets his throat: the fatal blow. */
 export const IN = 0.376;
-export const DEEP = 0.45;
+export const DEEP = 0.42;
 /** His throat opens and starts to pump. */
 export const OPENS = 0.5;
 export const TWIST = 0.8;
 export const CUT = 0.9;
 /** The stroke up, start to stop: one motion. */
-export const SWIPE = 0.12;
+export const SWIPE = 0.076;
 export const OUT = CUT + SWIPE;
 /** His head comes apart: the blade is into the root of it. */
-export const SPLIT = CUT + 0.028;
+export const SPLIT = CUT + 0.018;
 /** The blade is out of the top of his head. */
-export const CROWN = CUT + 0.07;
+export const CROWN = CUT + 0.044;
 export const BACK_FROM = 1.06;
 export const BACK_TO = 1.4;
 export const KNEES_GIVE = 1.2;
@@ -87,9 +87,9 @@ const HEAD_HALF_DEPTH = 0.135;
 export const ENTRY: V3 = [0, 0.012, 0];
 /** Radians the thrust's line rises from the hands up into his throat (any flatter and the fists cover it). */
 export const RISE = (12 * Math.PI) / 180;
-/** Metres the point waits off his throat in the load, and goes past the front of it at full depth. */
-export const SHORT = 0.012;
+/** Metres past the front of his throat at full depth. Solve the starting gap for contact exactly at IN. */
 export const PAST = 0.43;
+export const SHORT = PAST * thrust(IN) / (1 - thrust(IN));
 /** Metres the body lunges with the thrust. */
 export const LUNGE = 0.2;
 /** Metres the player ends behind where they stood to begin, after stepping back. */
@@ -144,7 +144,7 @@ export function turnAt(t: number): KatanaTurn {
  * shoulder, so nothing is between the eye and him.
  */
 export const CARRY = {
-  guard: new THREE.Vector3(0.28, 0.03, -0.46),
+  guard: new THREE.Vector3(0.3, 0.035, -0.46),
   dir: new THREE.Vector3(0.2, 0.4, -0.6).normalize(),
 };
 

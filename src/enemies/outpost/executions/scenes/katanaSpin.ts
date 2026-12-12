@@ -183,7 +183,10 @@ export function bladeAlpha(t: number): number {
   if (t < CUT_START) return TRAIL_ALPHA;
   if (t < KILL) {
     const u = clamp((t - CUT_START) / (KILL - CUT_START));
-    return TRAIL_ALPHA + (KILL_ALPHA - TRAIL_ALPHA) * (u * Math.sqrt(u));
+    // Keep the point behind the turn, then match the speed of the outgoing arc exactly at contact.
+    const rate = 2 * (END_ALPHA - KILL_ALPHA) / (CUT_END - KILL);
+    const power = rate * (KILL - CUT_START) / (KILL_ALPHA - TRAIL_ALPHA);
+    return TRAIL_ALPHA + (KILL_ALPHA - TRAIL_ALPHA) * u ** power;
   }
   if (t < CUT_END) {
     const u = clamp((t - KILL) / (CUT_END - KILL));

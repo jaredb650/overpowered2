@@ -6,9 +6,9 @@
  *
  * The file is in the order it plays:
  *
- *   1. THE LOAD     (0 to 0.30)      the sheathed sword, from where the game really carries it (katanaDraw's `HIP`), swung up
+ *   1. THE LOAD     (0 to 0.325)      the sheathed sword, from where the game really carries it (katanaDraw's `HIP`), swung up
  *                                    until the end of its hilt points at his face, and drawn back a finger
- *   2. THE BASH     (0.30 to 0.38)   a straight thrust: both hands and a lunge, the end of the hilt leading, the blade still in
+ *   2. THE BASH     (0.325 to 0.38)   a straight thrust: both hands and a lunge, the end of the hilt leading, the blade still in
  *                                    the sheath. It stops dead in his face
  *   3. THE STAGGER  (0.38 to 0.72)   his head snaps back and he goes back `STAGGER` metres, a hand to his broken face; the
  *                                    sheathed sword comes down to the left hip
@@ -63,7 +63,7 @@ export const RISE = 0.14;
 /** The end of the hilt points at his face. */
 export const LOADED = 0.26;
 /** The thrust starts. */
-export const STRIKE = 0.3;
+export const STRIKE = 0.325;
 /** The end of the hilt is in his face. */
 export const BASH = 0.38;
 /** The hands come off it. */
@@ -175,7 +175,7 @@ function setLine(out: Line, p: V3, d: V3, e: V3): Line {
 /** Where the seated guard is at the load: low in front of the chest. The line through it goes to his face. */
 export const LOAD_AT = new THREE.Vector3(-0.07, -0.23, -0.23);
 /** Metres drawn back along the line before the thrust, and recoiling off his face after it. */
-const COCK = 0.03;
+const COCK = 0.043;
 const REBOUND = 0.07;
 /** At the left hip again: the hilt pointing forward, right and a little up, the sheath's edge turned toward the cut. */
 export const READY = setLine(line(), [-0.13, -0.28, -0.39], [-0.9, -0.3, 0.3], [-0.082, 0.966, -0.246]);
@@ -747,7 +747,7 @@ const cues: readonly Cue[] = ([
   { t: BASH, sound: 'bone_crack', at: 'head', volume: 0.75 },
   { t: BASH, sound: 'kick_impact', at: 'head', volume: 0.55, pitch: 1.15 },
   // A hard jolt of the look (the shake kept small: its roll, with the hilt end-on to the eye, reads as the sword rolling).
-  { t: BASH, shake: 0.08 },
+  { t: BASH, shake: 0.12 },
   { t: BASH, kick: [-0.032, 0.004] },
   { t: BASH + 0.02, call: CALL.stagger },
   { t: BASH + 0.05, sound: 'exec_takedown_gasp', at: 'head', volume: 0.7 },

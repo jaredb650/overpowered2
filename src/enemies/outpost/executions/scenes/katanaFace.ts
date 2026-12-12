@@ -6,16 +6,16 @@
  * behind him, which was not wanted). The blade only rises a little, from the hands under the eye to his face. The victim
  * already hides the arms' layer where it is inside him (`Renderer.setViewOccluder`), so the blade really goes in.
  *
- *   0.04–0.30  THE LOAD: the katana comes up in the middle, low, edge down, the point 4 cm off his visor.
+ *   0.04–0.30  THE LOAD: the katana comes up in the middle, low, edge down, the point 11 cm off his visor.
  *   0.30–0.44  still.
- *   0.44–0.54  THE THRUST: the body lunges with it, straight through his face; 31 cm of blade (a third) out the back.
+ *   0.44–0.504 THE THRUST: the body lunges with it, straight through his face; 31 cm of blade (a third) out the back.
  *              0.46 the point meets the visor (the fatal blow). Dead stop.
- *   0.54–0.74  held. His arms drop. He hangs on the steel.
+ *   0.504–0.74 held. His arms drop. He hangs on the steel.
  *   0.74–0.84  THE TWIST: the edge rolls from down out to the side, and his head is wrenched over with it.
  *   0.84–0.90  the wrist winds into the swipe (`WIND_IN`): no beat between.
- *   0.90–1.02  THE EXIT: one swipe, an arc down and out through the right side of his neck and wide on the left. At 0.95 his
+ *   0.90–0.992 THE EXIT: one swipe, an arc down and out through the right side of his neck and wide on the left. At 0.938 his
  *              head is half off, hanging by the left side (`api.halfSever`, gore/hang.ts). Stopped there.
- *   1.02–1.36  he is still on his feet, head hanging off to his left, the neck pumping.
+ *   0.992–1.36 he is still on his feet, head hanging off to his left, the neck pumping.
  *   1.36       he drops, the head still on him by one side.
  *   1.42–2.07  the blood shake (katanaShake.ts).
  *
@@ -43,14 +43,14 @@ export const SHOW = 0.04;
 export const LOAD = 0.3;
 export const GO = 0.44;
 export const IN = 0.46;
-export const DEEP = 0.54;
+export const DEEP = 0.504;
 export const TWIST = 0.74;
 export const TWISTED = 0.84;
 export const CUT = 0.9;
 /** The swipe out, start to stop: one motion (owner: "swift, in one fluid motion"). */
-export const SWIPE = 0.12;
+export const SWIPE = 0.092;
 export const OUT = CUT + SWIPE;
-export const NECK = CUT + 0.05;
+export const NECK = CUT + 0.038;
 /** The edge turns into the swipe from this long before the hands move to this long after: the wrist starts the cut and the
  *  arm follows it, with no beat between. */
 export const WIND_IN = { before: 0.065, after: 0.018 } as const;
@@ -72,8 +72,8 @@ export const HEAD_THROUGH = 0.265;
 /** Metres of blade out the back at full depth: a third of it. */
 export const PAST = 0.31;
 const DEEP_S = HEAD_THROUGH + PAST;
-/** Metres the point waits off his face in the load. */
-export const SHORT = 0.04;
+/** Solve the starting gap so the point meets his face exactly at IN as the thrust accelerates. */
+export const SHORT = DEEP_S * thrust(IN) / (1 - thrust(IN));
 /** Metres the body lunges with the thrust, along the blade's line (its flat part; the eye rises or sinks with the rest). */
 export const LUNGE = 0.37;
 /** How much the blade rises per metre toward him: from the hands under the eye up into his face (any flatter and the fists
@@ -99,7 +99,7 @@ export const IN_HEAD = BLADE - DEEP_S + HEAD_THROUGH / 2;
  * sets off down (so the blade leaves through the side of his neck), comes round without a corner, and finishes wide on the
  * left. The finish is the hands', not only the point's: a blade merely turned out ends behind his body, where it is hidden.
  */
-export const CUT_PATH = { right1: 0.045, down1: 0.15, right2: 0.11, down2: 0.29, right3: 0.32, down3: 0.28, back: 0.042 } as const;
+export const CUT_PATH = { right1: 0.045, down1: 0.15, right2: 0.12, down2: 0.28, right3: 0.32, down3: 0.28, back: 0.042 } as const;
 /** Metres to his right that count as out of his neck's side. */
 export const NECK_SIDE = 0.065;
 /** Radians the look dips under his face from the load to the cut, and metres the eye settles into the stance (it brings the
@@ -694,7 +694,7 @@ const cues: Cue[] = ([
   { t: TWIST + 0.02, kick: [0, -0.02] },
   ...swingCues(NECK, 'katana_swing_light'),
   { t: CUT, call: CALL.trailOn },
-  { t: NECK - 0.025, call: CALL.gash },
+  { t: NECK - 0.019, call: CALL.gash },
   { t: NECK, call: CALL.cut },
   { t: NECK, kick: [0.04, 0.035] },
   { t: NECK, shake: 0.38 },

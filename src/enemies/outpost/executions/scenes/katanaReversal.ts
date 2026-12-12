@@ -9,7 +9,7 @@ import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { ExecScene, SceneApi } from '../scene';
 import { OUT_L, OUT_R } from './katanaShake';
 
-const SHOW = 0.16, CATCH = 0.52, DROP = 0.614, HIT = 0.69, STOP = 0.746;
+const SHOW = 0.16, CATCH = 0.52, DROP = 0.62, HIT = 0.665, STOP = 0.70;
 const PULL = 0.875, CLEAR = 1.018, HIDE = 1.28;
 const framing = { dist: 0.76, aim: 'midChest', drop: 0.25 } as const;
 const axis = new THREE.Vector3(0, 0, 1);
@@ -169,10 +169,10 @@ const scene: ExecScene = {
   cues: [
     { t: SHOW, sound: 'katana_draw' },
     { t: CATCH, sound: 'katana_guard_raise' },
-    { t: DROP, sound: 'katana_stab' },
+    { t: HIT - 0.076, sound: 'katana_stab' },
     { t: HIT, call: 'hit' },
-    { t: STOP + 0.025, shake: 0.32 },
-    { t: STOP + 0.025, kick: [-0.039, 0.016] },
+    { t: STOP + 0.01, shake: 0.32 },
+    { t: STOP + 0.01, kick: [-0.039, 0.016] },
     { t: PULL + 0.04, call: 'pull' },
     { t: CLEAR, sound: 'gear_rustle' },
   ],
