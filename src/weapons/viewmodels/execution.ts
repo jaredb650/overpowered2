@@ -218,13 +218,14 @@ export class ExecHands {
   private readonly slideRefs = new Map<string, { q: THREE.Quaternion; axis: THREE.Vector3 }>();
 
   constructor(
-    kit: Kit,
+    readonly kit: Kit,
     private readonly armR: Arm,
     private readonly armL: Arm,
     private readonly shoulderR: THREE.Vector3,
     private readonly shoulderL: THREE.Vector3,
     private readonly poleR: THREE.Vector3,
     private readonly poleL: THREE.Vector3,
+    readonly equipped?: () => import('./def').ViewDef | null,
   ) {
     this.root.name = 'executionProps';
     const pistol = ultramagDef(kit);

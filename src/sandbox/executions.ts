@@ -4,11 +4,12 @@
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
  *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaReversal|katanaDraw|katanaBehead|
- *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop>&state=<stand|kneel|cower|panic|floor|downed>
+ *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|
+ *     foursFace|foursRibs|foursStock|foursPistol|katanaFours|claymoreFours>&state=<stand|kneel|cower|panic|floor|downed|fours>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
  *     &weapon=<id>&energy=<0|1>&armed=<0|1>
  *
- *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll/rising
+ *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll; fours: braced get-up
  *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
  *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
  *   squad   four troopers 12 m behind him (the grenade's friends)          fling  0: the kill's throw left out
@@ -47,7 +48,7 @@ const SETTLE_FRAMES = 150;
 /** Frames his brain stays off and the player is held in place, before both are let settle. */
 const HOLD_FRAMES = 30;
 
-type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'back' | 'flee';
+type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'fours' | 'back' | 'flee';
 
 export default async function executions(params: URLSearchParams): Promise<void> {
   // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
@@ -107,7 +108,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   if (params.get('vm') === '0') ctx.render.viewScene.visible = false;
   p.teleport(playerAt, 0);
   p.yaw = 0;
-  p.pitch = state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+  p.pitch = state === 'floor' || state === 'downed' || state === 'fours' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
 
   const mat = new THREE.MeshStandardMaterial({ color: 0x6a7480, roughness: 0.85 });
   const box = (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number) => {
@@ -161,6 +162,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   /** His own `holdout` from before the hold, while the hold stands in for it (null: not standing in). */
   let heldOut: boolean | null = null;
   const hold = (): void => {
+    if (s.executing) holding = false;
     if (!holding || !e.alive) return;
     if (state === 'downed') {
       // Knock him into a real physics ragdoll on the floor (as a Sparta kick does) once the player is on the ground.
@@ -244,12 +246,12 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (!side && frames < HOLD_FRAMES) {
       p.teleport(playerAt, 0);
       p.yaw = 0;
-      p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+      p.pitch = state === 'floor' || state === 'fours' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
     }
   };
 
   const POSTURE: Record<State, PostureName> = {
-    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', back: 'stand', flee: 'flee',
+    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', fours: 'stand', back: 'stand', flee: 'flee',
   };
   const putInState = (st: State): void => {
     state = st;
@@ -279,6 +281,12 @@ export default async function executions(params: URLSearchParams): Promise<void>
       if (weapon === 'sword' && !armed && shield !== '1' && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'floor') {
       b.floored = true;
+    } else if (st === 'fours') {
+      // Start inside the real prone recovery and hold it for the sandbox's settle time.
+      e.health = Math.max(1, Math.round(e.maxHealth * .45));
+      e.rising = e.stagger = 120;
+      e.char.anim.getUp?.('prone', 120, .5, .32);
+      if (shield !== '1') o.dropWeapon(s, false);
     } else if (st === 'downed') {
       knockedDown = false;
     } else if (st === 'back') {
@@ -377,7 +385,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       if (side && state !== 'downed') {
         // The spot check and the reach ask for the player's own view: a seat keeps the camera, not the player.
         p.yaw = 0;
-        p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+        p.pitch = state === 'floor' || state === 'fours' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
         const cp = Math.cos(p.pitch);
         (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
       }
