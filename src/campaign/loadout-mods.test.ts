@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChipRack } from '../contracts/chips';
 import type { Ctx, SurfaceKind } from '../core/contracts';
 import type { ModId, WeaponId } from '../core/gameplay';
-import { ISSUED, moddedDef } from '../weapons/mods';
+import { ISSUED, MODS, moddedDef } from '../weapons/mods';
 import { makeRange, type Range } from '../weapons/testkit';
 import { GameHost } from './host';
 import type { CampaignHud } from './hud';
+import { OUTPOST } from './missions/outpost';
 import { Racks } from './racks';
 import { MissionRunner } from './runner';
 import { FakeHost } from './testkit';
@@ -37,6 +38,16 @@ describe('moddedDef for stealth .50 Cal suppressed AWL', () => {
 });
 
 describe('Weapons.setLoadout with mods and exclusiveMods', () => {
+  it('issues a suppressed SMG with light and a stock Sprig throughout The Outpost', () => {
+    const kits = [OUTPOST.loadout, ...OUTPOST.beats.flatMap(b => b.checkpoint ? [b.checkpoint.loadout] : [])];
+    for (const kit of kits) {
+      expect(kit.weapons).toEqual(expect.arrayContaining(['smg', 'sprig']));
+      r.weapons.setLoadout(kit.weapons, kit.grenades, kit);
+      expect([...r.weapons.fitted]).toEqual(expect.arrayContaining(['suppressor', 'smgLight']));
+      expect([...r.weapons.fitted].some(id => MODS[id].weapon === 'sprig')).toBe(false);
+    }
+  });
+
   it('strips ISSUED mods when exclusiveMods is true and fits the requested stealth kit', () => {
     expect(r.weapons.fitted.has('gimletAcog')).toBe(true);
     expect(r.weapons.fitted.has('smgLight')).toBe(true);

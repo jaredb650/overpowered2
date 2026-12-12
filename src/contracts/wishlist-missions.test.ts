@@ -234,7 +234,7 @@ describe('missionWithStarter with custom starter mods', () => {
       expect(checkpointsChecked).toBeGreaterThan(0);
 
       // Source mission is never mutated.
-      expect(source.loadout.mods).toBeUndefined();
+      expect(source.loadout.mods).toEqual(id === 'outpost' ? ['suppressor'] : undefined);
       expect(source.loadout.exclusiveMods).toBeUndefined();
     }
   });

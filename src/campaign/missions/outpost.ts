@@ -22,13 +22,13 @@ const INTRO = ['in.wall', 'in.apron', 'in.yard', 'in.road', 'in.ring', 'in.north
 
 /** The kit a checkpoint promises, as the player gets further. */
 const KIT = {
-  issued: { weapons: ['smg', 'sword'], grenades: 0 },
-  shotgun: { weapons: ['smg', 'shotgun', 'sword'], grenades: 2 },
-  launcher: { weapons: ['rocket', 'smg', 'shotgun', 'sword'], grenades: 2 },
-  raid: { weapons: ['smg', 'shotgun', 'rocket', 'sword'], grenades: 3 },
+  issued: { weapons: ['smg', 'sprig', 'sword'], grenades: 0, mods: ['suppressor'] },
+  shotgun: { weapons: ['smg', 'shotgun', 'sprig', 'sword'], grenades: 2, mods: ['suppressor'] },
+  launcher: { weapons: ['rocket', 'smg', 'shotgun', 'sprig', 'sword'], grenades: 2, mods: ['suppressor'] },
+  raid: { weapons: ['smg', 'shotgun', 'rocket', 'sprig', 'sword'], grenades: 3, mods: ['suppressor'] },
   // The armoury's rack hands out the autocannon, and so does this. The Sabot is first on key 4 in a wave run, but it does
   // not come with the autocannon, so the Outpost's key 4 stays the explosive cannon it was written for.
-  full: { weapons: ['smg', 'shotgun', 'rocket', 'autocannon', 'sword'], grenades: 3 },
+  full: { weapons: ['smg', 'shotgun', 'rocket', 'autocannon', 'sprig', 'sword'], grenades: 3, mods: ['suppressor'] },
 } as const satisfies Record<string, Loadout>;
 
 /** The armour that is on the apron from the heavy assault on. `ensure` brings it back after a restart, and leaves it alone otherwise. */

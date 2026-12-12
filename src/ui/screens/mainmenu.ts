@@ -39,7 +39,7 @@ export const CAMPAIGN: readonly ContractDef[] = CONTRACTS.filter(c => c.mission 
 
 // The briefing stays lightweight. mainmenu.test.ts checks these previews against the lazy mission files.
 const OPENING_WEAPONS: Partial<Record<ContractDef['id'], readonly WeaponId[]>> = {
-  campaign: ['smg', 'sword'],
+  campaign: ['smg', 'sprig', 'sword'],
   foreclosure: ['smg', 'shotgun', 'sword'],
   quiet_title: ['ultramag', 'gimlet', 'knife'],
   bank_run: ['smg', 'ultramag', 'satchel', 'knife'],
