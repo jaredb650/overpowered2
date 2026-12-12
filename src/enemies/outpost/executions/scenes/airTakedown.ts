@@ -66,7 +66,7 @@ function frame(api: SceneApi, t: number): void {
 }
 
 const scene: ExecScene = {
-  id: 'airTakedown', bodies: ['air'], air: true, smooth: true,
+  id: 'airTakedown', bodies: ['air'], air: true, smooth: true, keepsGun: true,
   length: END, fov: 79, killAt: IMPACT, drawAt: DRAW,
   framing: { air: { dist: 0.14, aim: 'midChest', drop: 0 } },
   camera: [
@@ -83,6 +83,7 @@ const scene: ExecScene = {
   props: [{ t: 0, prop: 'knife', hand: 'R', show: true }, { t: OUT, prop: 'knife', hand: 'R', show: false }],
   victim: [],
   cues: [
+    { t: CATCH, call: 'disarm' },
     { t: CATCH, sound: 'gear_rustle', at: 'midChest', volume: 0.9 },
     { t: CATCH + 0.02, sound: 'exec_takedown_gasp', at: 'head', volume: 0.6 },
     { t: WIND + 0.035, sound: 'knife_swing', at: 'player', volume: 0.72 },
@@ -102,9 +103,15 @@ const scene: ExecScene = {
     },
     frame,
     cue(api, name) {
-      if (name !== 'land' || !api.enemy.alive) return;
-      // Kill runs before the render hook. Sample the exact ground pose even on a skipped frame.
+      if (!api.enemy.alive) return;
       const fall = falls.get(api)!;
+      // Cues precede the render hook. Sample the grip and impact even on a skipped frame.
+      if (name === 'disarm') {
+        fall.pose(CATCH);
+        api.dropGun([-0.85, -1, 0.16], 5.2);
+        return;
+      }
+      if (name !== 'land') return;
       fall.pose(IMPACT);
       fall.contact(false, target);
       api.ctx.gore.wound(api.char, {

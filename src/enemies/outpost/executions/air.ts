@@ -127,9 +127,14 @@ export class AirFall {
       bones[leg + 2]!.rotation.set(-0.26 * p, 0, 0);
     }
     const blend = smoothstep(0, CATCH, t);
-    if (blend < 1) {
+    // Hold the original grip through contact. Only the empty arms can spread.
+    const arms = smoothstep(CATCH, CATCH + 0.095, t);
+    if (arms < 1) {
       hips.position.lerp(this.start, 1 - blend);
-      for (let i = 0; i <= B.footR; i++) bones[i]!.quaternion.slerp(this.rotations[i]!, 1 - blend);
+      for (let i = 0; i <= B.footR; i++) {
+        const weight = i >= B.upperArmL && i <= B.handR ? arms : blend;
+        bones[i]!.quaternion.slerp(this.rotations[i]!, 1 - weight);
+      }
     }
     root.updateMatrixWorld(true);
   }

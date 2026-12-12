@@ -2546,11 +2546,13 @@ Press Crouch above a soldier or from a ledge hang. The controller steers the div
 inside the landing radius, `Executions.beginAirAssassinate` checks the path and takes over the last part of the descent.
 Only eligible solo Outpost soldiers use `airTakedown`. Blocked paths, other targets and multiplayer keep the instant finish.
 
-The player keeps the incoming heading, stows the equipped weapon and catches a shoulder at 125 ms. The knees buckle,
+The player keeps the incoming heading. The equipped model disappears as the hands switch to the shiv.
+The soldier keeps hold of his gun until the shoulder catch at 125 ms, then drops it down and to the side. The knees buckle,
 the hips drop and the player follows the torso to the floor. A soldier facing the player lands on his back. One facing
 away lands on his front. The left palm stays on the shoulder while the right hand drives the execution shiv down.
 The strike, kill and landing coincide at 405 ms. A slam also shoves nearby soldiers once. The player can dash out
-from impact or let the recovery play through 1.02 s.
+from impact or let the recovery play through 1.02 s. The equipped weapon regains both hands when the draw
+starts at 860 ms, or immediately on a dash cancel.
 
 `AirFall` samples the exact impact pose before the kill even when a frame crosses that time. The scene calls
 `gore.handOver` with the body at rest against the floor so the standing animator cannot seed upward velocity.

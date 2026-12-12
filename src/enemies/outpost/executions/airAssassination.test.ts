@@ -138,7 +138,7 @@ function makeHarness(weapon: string = 'smg') {
     R: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), pose: new Float32Array(20), shown: false },
     endL: new THREE.Vector3(0, -10, 0),
     endR: new THREE.Vector3(0, -10, 0),
-    own: vi.fn(() => shownProps.clear()),
+    own: vi.fn((_on: boolean) => shownProps.clear()),
     solve: vi.fn(),
     setHand: vi.fn(),
     setProp: vi.fn((id: string, _hand: string, show: boolean) => {
@@ -184,10 +184,15 @@ function makeHarness(weapon: string = 'smg') {
   const manager = new EnemyManager(ctx);
   (ctx as { enemies: unknown }).enemies = manager;
   const soldiers: Soldier[] = [];
+  const dropVelocity = new THREE.Vector3();
   const outpost = {
     soldiers,
     comms: { silence: vi.fn() },
-    dropWeapon: vi.fn(),
+    dropped: { fling: (_at: THREE.Vector3, v: THREE.Vector3) => dropVelocity.copy(v) },
+    dropWeapon: vi.fn((s: Soldier) => {
+      s.weapon = 'none';
+      s.droppedAt = new THREE.Vector3();
+    }),
     burstPlatesAlong: vi.fn(() => 0),
     burstStabPlates: vi.fn(() => 0),
     killOutright: vi.fn((e: { alive: boolean; uid: number; health: number }, d: DamageInfo) => {
@@ -257,7 +262,7 @@ function makeHarness(weapon: string = 'smg') {
     return { e, s };
   }
 
-  return { ctx, player, exec, pressedKeys, dropKills, shownProps, killDamages, spawnSoldier };
+  return { ctx, player, exec, execHands, weapons, outpost, dropVelocity, pressedKeys, dropKills, shownProps, killDamages, spawnSoldier };
 }
 
 const scene = sceneById('airTakedown');
@@ -269,6 +274,20 @@ describe('aerial tackle', () => {
     expect(scene.weapons).toBeUndefined();
     expect(scene.killAt).toBe(IMPACT);
     expect(checkScene(scene, { has: isSound } as unknown as ReadonlySet<string>)).toEqual([]);
+  });
+
+  it('keeps both arms in the starting grip until the shoulder catch', () => {
+    const char = makeCharacter('trooper');
+    const arms = char.bones.slice(B.upperArmL, B.handR + 1);
+    for (const bone of arms) bone.rotation.set(-0.7, 0.15, 0.1);
+    const grip = arms.map(bone => bone.quaternion.clone());
+    const fall = new AirFall(char, 0, 0);
+    for (const t of [CATCH / 2, CATCH]) {
+      fall.pose(t);
+      arms.forEach((bone, i) => expect(bone.quaternion.angleTo(grip[i]!)).toBeCloseTo(0));
+    }
+    fall.pose(IMPACT);
+    expect(arms[0]!.quaternion.angleTo(grip[0]!)).toBeGreaterThan(0.1);
   });
 
   for (const type of ['trooper', 'brute', 'warden'] as const) {
@@ -351,6 +370,31 @@ describe('Executions.beginAirAssassinate', () => {
     expect(h.shownProps.size).toBe(0);
   });
 
+  it('swaps the held models on takeover and redraw, and drops the soldier’s gun at the grab', () => {
+    const h = makeHarness('knife');
+    const { e, s } = h.spawnSoldier();
+    expect(h.exec.beginAirAssassinate({ enemy: e as never, kind: 'blade', fall: 5, onKill: vi.fn() })).toBe(true);
+    expect(h.ctx.viewmodel.holster).toHaveBeenCalledWith(0);
+    expect(h.shownProps).toEqual(new Set(['knife']));
+    step(h, CATCH - 0.005);
+    expect(h.outpost.dropWeapon).not.toHaveBeenCalled();
+    step(h, 0.01);
+    expect(h.outpost.dropWeapon).toHaveBeenCalledWith(s, false);
+    expect(h.dropVelocity.y).toBeLessThan(0);
+
+    while (h.ctx.time.playerElapsed + 1 / 60 < scene.drawAt) step(h, 1 / 60);
+    expect(h.execHands.own.mock.calls).toEqual([[true]]);
+    expect(h.weapons.setHolstered.mock.calls).toEqual([[true]]);
+    step(h, 1 / 60);
+    expect(h.exec.active).toBe(true);
+    expect(h.shownProps.size).toBe(0);
+    expect(h.execHands.own.mock.invocationCallOrder[1]).toBeLessThan(h.weapons.setHolstered.mock.invocationCallOrder[1]!);
+    while (h.ctx.time.playerElapsed < scene.length) step(h, 1 / 60);
+    expect(h.execHands.own.mock.calls).toEqual([[true], [false]]);
+    expect(h.weapons.setHolstered.mock.calls).toEqual([[true], [false]]);
+    expect(h.outpost.dropWeapon).toHaveBeenCalledTimes(1);
+  });
+
   it('allows dash to interrupt recovery once the body hits the floor', () => {
     const h = makeHarness();
     const { e } = h.spawnSoldier();
@@ -363,6 +407,8 @@ describe('Executions.beginAirAssassinate', () => {
     expect(h.exec.active).toBe(false);
     expect(h.player.parked).toBe(false);
     expect(h.shownProps.size).toBe(0);
+    expect(h.execHands.own.mock.calls).toEqual([[true], [false]]);
+    expect(h.weapons.setHolstered.mock.calls).toEqual([[true], [false]]);
     expect(h.dropKills).toHaveLength(1);
   });
 

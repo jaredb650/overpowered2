@@ -1417,8 +1417,7 @@ export class Executions {
       e.physical = false;
     }
     if (e.attack) finishAttack(e, this.w, true);
-    // His gun goes to the floor: it is no use to him now, and it would sweep across the player's view. A scene that keeps it
-    // (the katana's disarm) knocks it away itself (`api.dropGun`).
+    // Scenes with a timed disarm keep his grip until contact and release it with api.dropGun.
     if (s.weapon !== 'none' && !scene.keepsGun) this.o.dropWeapon(s, false);
     e.scriptedNpc = e.carried = e.pinned = true;
     e.mode = 'hold';
@@ -1472,8 +1471,9 @@ export class Executions {
     // The player: parked (untouchable), the gun down, both arms to the scene.
     p.park(p.position);
     ctx.weapons.setHolstered(true);
-    // The brace starts as soon as the dive closes the gap.
-    if (scene.air) ctx.viewmodel.holster(GLIDE_AIR);
+    // Aerial hands take over on frame zero. The usual lowering animation would leave
+    // the equipped model hanging in view after both hands have left it.
+    if (scene.air) ctx.viewmodel.holster(0);
     ctx.viewmodel.execHands?.own(true);
     // After `own`, which resets the katana to steel: choose active sword prop and apply energy blade when fitted.
     const mh = ctx.viewmodel.execHands as MaybeHands | undefined;
@@ -1669,6 +1669,9 @@ export class Executions {
     // The gun back up, then the player free.
     if (!run.drawn && t >= sc.drawAt) {
       run.drawn = true;
+      // The aerial recovery continues after the weapon comes up. Return its hands
+      // on the same frame so the first visible draw already has a grip.
+      if (sc.air) ctx.viewmodel.execHands?.own(false);
       ctx.weapons.setHolstered(false);
     }
     if (t >= sc.length) {
@@ -2021,7 +2024,7 @@ export class Executions {
     const { ctx } = this.w;
     if (run.freed) return;
     run.freed = true;
-    ctx.viewmodel.execHands?.own(false);
+    if (!run.scene.air || !run.drawn) ctx.viewmodel.execHands?.own(false);
     ctx.render.setViewOccluder?.(null);
     if (!run.drawn) {
       run.drawn = true;
@@ -2143,6 +2146,7 @@ export class Executions {
       view.updateProjectionMatrix();
     }
     render.setViewOccluder?.(handsActive ? run.char.root : null);
+    if (sc.air && run.drawn) return;
     // Inside a `turns` window a palm on the pommel slides round it (`ExecHands.slideOnEnds`); everywhere else it is rigid.
     (hands as unknown as MaybeHands).slideOnEnds?.(inWindows(sc.turns, t));
     this.handTargets(run, hands);
