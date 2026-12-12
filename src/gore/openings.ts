@@ -15,6 +15,7 @@
  */
 import * as THREE from 'three';
 import type { DamageInfo } from '../core/contracts';
+import type { WoundPlanner } from './wounds';
 
 /** A bore's radius (metres, on a 1.85 m body) by gun: half the hole's width where it goes in. It flares 30% at the exit. */
 export const BORE = {
@@ -175,6 +176,7 @@ export function addCavityWeight(trauma: { wf?: number; we?: number; worse?: numb
 export const HOLD_SECONDS = 2;
 
 const _hm = new THREE.Matrix4();
+export type HeadSample = Pick<WoundPlanner, 'entryRadius' | 'exitPlaced' | 'exitBone' | 'exitRadius' | 'exitPoint' | 'exitNormal'>;
 
 /**
  * A co-op guest's own hits on a man wearing plates: the bore or worse wound each would open, held in the struck bone's
@@ -184,11 +186,12 @@ const _hm = new THREE.Matrix4();
 export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] }> {
   private readonly ring = Array.from({ length: 8 }, () => ({
     claim: 0, char: null as C | null, bone: 0, at: 0,
+    face: undefined as HeadSample | undefined,
     d: { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '' } as DamageInfo,
   }));
   private next = 0;
 
-  hold(char: C, d: DamageInfo, bone: number, point: THREE.Vector3, now: number): void {
+  hold(char: C, d: DamageInfo, bone: number, point: THREE.Vector3, now: number, face?: HeadSample): void {
     const b = char.bones[bone];
     if (!b || !d.claim) return;
     const h = this.ring[this.next]!;
@@ -205,6 +208,11 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
     _hm.copy(b.matrixWorld).invert();
     k.point.copy(point).applyMatrix4(_hm);
     k.dir.copy(d.dir).transformDirection(_hm);
+    // Like the entry, save the far sample in bone space. The planner is reused on the next hit.
+    h.face = face && {
+      entryRadius: face.entryRadius, exitPlaced: face.exitPlaced, exitBone: face.exitBone, exitRadius: face.exitRadius,
+      exitPoint: face.exitPoint.clone().applyMatrix4(_hm), exitNormal: face.exitNormal.clone(),
+    };
   }
 
   /** A host reply cannot apply to a severed bone or the next occupant of a pooled character. */
@@ -215,7 +223,7 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
   }
 
   /** The hit held for `claim`, its point and direction back in the world where the bone is now; once. Null if none. */
-  take(claim: number, now: number): { char: C; bone: number; d: DamageInfo } | null {
+  take(claim: number, now: number): { char: C; bone: number; d: DamageInfo; face?: HeadSample } | null {
     for (let i = 0; i < this.ring.length; i++) {
       const h = this.ring[i]!;
       const char = h.char;
@@ -226,7 +234,8 @@ export class HeldOpenings<C extends { readonly bones: readonly THREE.Object3D[] 
       b.updateWorldMatrix(true, false);
       h.d.point.applyMatrix4(b.matrixWorld);
       h.d.dir.transformDirection(b.matrixWorld);
-      return { char, bone: h.bone, d: h.d };
+      h.face?.exitPoint.applyMatrix4(b.matrixWorld);
+      return { char, bone: h.bone, d: h.d, face: h.face };
     }
     return null;
   }

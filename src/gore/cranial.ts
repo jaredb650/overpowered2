@@ -27,24 +27,38 @@ export interface FlapSite {
   phase: number;
 }
 
+/** A wide surface crater can tear off an edge even without a second surface
+ * sample. Keep the break shallow and pointed at that actual contact. */
+export function crownChip(f: FaceFit, point: THREE.Vector3, radius: number): CranialCut | undefined {
+  const s = f.scale;
+  if (radius < 0.0185 * s || point.y < f.eyeY + 0.03 * s) return;
+  const centre = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
+  const out = point.clone().sub(centre);
+  out.z *= 0.62;
+  if (out.lengthSq() < (0.045 * s) ** 2) return;
+  out.normalize();
+  centre.addScaledVector(out, THREE.MathUtils.clamp(0.086 * s - radius, 0.032 * s, 0.061 * s));
+  return { centre, half: out.multiplyScalar(0.05 * s), radius: 0.176 * s, section: true };
+}
+
 /** Wide, off-centre crossings can carry the outline away. More central ones
  * leave a clear core. An ordinary opening still exposes intact folds. */
 export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3, entryR: number,
   exitR: number, repeated: boolean): CranialCut | undefined {
   const s = f.scale;
   const low = Math.min(entry.y, exit.y);
-  if (low < f.eyeY - 0.006 * s || exitR < 0.041 * s || entry.distanceTo(exit) < 0.068 * s) return;
-  if (entryR < 0.024 * s && !repeated) return;
+  if (low < f.eyeY - 0.015 * s || exitR < 0.034 * s || entry.distanceTo(exit) < 0.058 * s) return;
+  if (entryR < 0.0185 * s && !repeated) return;
   const centre = new V().lerpVectors(entry, exit, 0.5);
   const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
   const offset = centre.clone().sub(vault);
   const lateral = Math.hypot(offset.x, offset.z * 0.72);
-  if (offset.y > 0.038 * s || (offset.y > 0.009 * s && lateral > 0.042 * s)) {
+  if (offset.y > 0.026 * s || (offset.y > -0.014 * s && lateral > 0.033 * s)) {
     const normal = new V(offset.x, Math.max(offset.y, lateral * 0.66), offset.z * 0.72).normalize();
     const depth = THREE.MathUtils.clamp(offset.dot(normal) - exitR * (repeated ? 0.65 : 0.43), 0.009 * s, 0.056 * s);
     return { centre: vault.addScaledVector(normal, depth), half: normal.multiplyScalar(0.05 * s), radius: 0.176 * s, section: true };
   }
-  if (low < f.eyeY + 0.014 * s) return;
+  if (low < f.eyeY && exitR < 0.043 * s) return;
   const half = new V().subVectors(exit, entry).multiplyScalar(0.5);
   half.setLength(half.length() + OVERHANG * s);
   return { centre, half, radius: Math.min(0.021 * s, exitR * (repeated ? 0.36 : 0.30)), section: false };

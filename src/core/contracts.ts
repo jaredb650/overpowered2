@@ -609,6 +609,8 @@ export interface CharacterInstance {
   readonly faceFit?: FaceFit;
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
+  /** Newly broken parts of a visor or breathing mask baked into the skin. */
+  breakFaceGear?(bits: number): number;
   readonly missingTeeth?: number;
   readonly chippedTeeth?: number;
   damageTeeth?(missing: number, chipped: number): void;

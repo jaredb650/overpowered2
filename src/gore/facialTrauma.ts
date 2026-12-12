@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { jawDentition } from '../characters/anatomy/teeth';
+import { FACE_GEAR, MASK, VISOR } from '../characters/anatomy/faceGear';
 import { strikeTeeth } from './dentition';
 import { FacePart } from '../characters/anatomy/build';
 import { OpenDepth } from '../characters/anatomy/open';
@@ -8,7 +9,7 @@ import { CG, isDart, type CharacterInstance, type Ctx, type DamageInfo, type Fac
 import { DevFlags } from '../core/devflags';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
-import { breakShell, channelGeometry, cranialCut, cutSlot, flapSites, MAX_CUTS, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
+import { breakShell, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
 import { CrownSpill, SPILLED } from './crownSpill';
 import { HeadBleed, type HeadBloodFields } from './headBleed';
 import { SkullFlap } from './skullFlap';
@@ -17,7 +18,8 @@ import { exitLining, faceWall, jawGeometry } from './faceParts';
 import { epochOf, type SliceField } from './sliced';
 import { eyeballGibAsset } from './stumps/faceDent';
 import { stumpMaterial, type StumpPatch } from './stumps/material';
-import { WoundTuning, type WoundPlanner } from './wounds';
+import { WoundTuning } from './wounds';
+import type { HeadSample } from './openings';
 
 const V = THREE.Vector3;
 const down = new V(0, -1, 0), front = new V(0, 0, 1);
@@ -30,6 +32,13 @@ const TONGUE = 1; // Local effects mask, separate from the character's missing-p
 const MOUTH = 2;
 const JAW = 1 << FacePart.jaw;
 const MAX_ACTIVE = 16;
+
+function gearContact(f: FaceFit, p: THREE.Vector3, r: number): number {
+  if (p.z < 0.032 * f.scale || Math.abs(p.x) > 0.104 * f.scale) return 0;
+  const reach = r + 0.022 * f.scale;
+  return (Math.abs(p.y - f.eyeY) < reach ? VISOR : 0)
+    | (Math.abs(p.y - f.mouthY) < reach + 0.012 * f.scale ? MASK : 0);
+}
 
 /** Head-local surface contact. The centre of the opening, not the weapon name, selects the feature. */
 export function faceContact(f: FaceFit, point: THREE.Vector3, radius: number): number {
@@ -94,6 +103,7 @@ interface Face extends FaceSnapshot {
  * pieces from small local descriptors after a distant corpse comes back into range. */
 export class FacialTrauma {
   private readonly faces = new Map<CharacterInstance, Face>();
+  private impacts = new WeakMap<CharacterInstance, { epoch: number; at: THREE.Vector3; radius: number }>();
   private readonly nearby: Face[] = [];
   private jawMaterial?: THREE.MeshPhysicalMaterial;
 
@@ -114,23 +124,47 @@ export class FacialTrauma {
     return f;
   }
 
-  /** Called immediately after the planner, while the two surface samples still belong to this hit. */
-  hit(char: CharacterInstance, d: DamageInfo, point: THREE.Vector3, wounds: WoundPlanner, corpse = false): void {
+  hasSection(char: CharacterInstance): boolean {
+    const face = this.faces.get(char);
+    return !!face && face.epoch === epochOf(char) && face.cuts.some(c => c.section);
+  }
+
+  /** Precise surface marks have separate slots even when they overlap. Combine
+   * their area for a local break without inventing an exit on the far side. */
+  private contactRadius(char: CharacterInstance, radius: number, s: number): number {
+    const prev = this.impacts.get(char);
+    const epoch = epochOf(char);
+    if (radius < 0.032 * s && prev && prev.epoch === epoch && prev.at.distanceToSquared(entry) < (prev.radius + radius + 0.008 * s) ** 2) {
+      radius = Math.min(0.032 * s, Math.hypot(prev.radius, radius));
+    }
+    if (radius >= 0.032 * s) this.impacts.delete(char);
+    else if (prev) {
+      prev.epoch = epoch;
+      prev.at.copy(entry);
+      prev.radius = radius;
+    } else this.impacts.set(char, { epoch, at: entry.clone(), radius });
+    return radius;
+  }
+
+  /** Use the planner's two samples immediately. True when a face attachment was struck. */
+  hit(char: CharacterInstance, d: DamageInfo, point: THREE.Vector3, wounds: HeadSample, corpse = false): boolean {
     if (!DevFlags.underSkin || WoundTuning.level === 0 || d.bone !== B.head || d.vaporize || isDart(d.load)
-      || (d.type !== 'bullet' && d.type !== 'pellet') || !wounds.entryRadius || char.severed.has('head')) return;
+      || (d.type !== 'bullet' && d.type !== 'pellet') || !wounds.entryRadius || char.severed.has('head')) return false;
     const fit = char.faceFit;
-    if (!fit) return;
+    if (!fit) return false;
     const head = char.bones[B.head]!;
     head.updateWorldMatrix(true, false);
     inverse.copy(head.matrixWorld).invert();
-    const near = faceContact(fit, entry.copy(point).applyMatrix4(inverse), wounds.entryRadius);
+    entry.copy(point).applyMatrix4(inverse);
     const exiting = wounds.exitPlaced && wounds.exitBone === B.head;
+    const entryR = exiting || entry.y < fit.eyeY ? wounds.entryRadius : this.contactRadius(char, wounds.entryRadius, fit.scale);
+    const near = faceContact(fit, entry, entryR);
     const far = exiting ? faceContact(fit, local.copy(wounds.exitPoint).applyMatrix4(inverse), wounds.exitRadius) : 0;
     let features = near | far;
     const s = fit.scale;
     const frontSide = !exiting || !!(near & MOUTH) || (!far && entry.z > fit.eyeZ);
     const at = frontSide ? entry : local;
-    const r = frontSide ? wounds.entryRadius : wounds.exitRadius;
+    const r = frontSide ? entryR : wounds.exitRadius;
     if ((features & MOUTH) || (r > 0 && Math.abs(at.y - fit.mouthY) < 0.023 * s && at.z > fit.eyeZ)) {
       if (exiting) vel.subVectors(local, entry).normalize();
       else vel.copy(d.dir).transformDirection(inverse);
@@ -151,9 +185,18 @@ export class FacialTrauma {
     if (f && f.epoch !== epochOf(char)) { this.forget(char); f = undefined; }
     const repeated = exiting && !!f && f.lastFrame !== frame && (f.lips.some(l => l.point.distanceTo(local) < l.radius * 0.8)
       || f.cuts.some(c => c.section && vel.subVectors(local, c.centre).dot(c.half) > 0));
-    const cut = exiting && char.openCranium
-      ? cranialCut(fit, entry, local, wounds.entryRadius, wounds.exitRadius, repeated) : undefined;
-    if (!features && !lip && !cut && !f?.flaps.length) return;
+    // A volley can still break eyes or teeth independently, but only opens
+    // one large section in the same frame.
+    const sameBlast = d.type === 'pellet' && f?.lastFrame === frame && f.pendingBrain?.section;
+    const cut = !sameBlast && char.openCranium
+      ? (exiting ? cranialCut(fit, entry, local, entryR, wounds.exitRadius, repeated) : undefined)
+        ?? crownChip(fit, entry, entryR)
+      : undefined;
+    const gear = cut?.section ? FACE_GEAR : (gearContact(fit, entry, entryR)
+      | (exiting ? gearContact(fit, local, wounds.exitRadius) : 0) | (features & JAW ? MASK : 0));
+    const broken = gear && char.breakFaceGear?.(gear);
+    if (broken) this.shatter(head, fit, broken, d.dir);
+    if (!features && !lip && !cut && !f?.flaps.length) return !!gear;
     f ??= this.make(char);
     const slot = cut ? cutSlot(f.cuts, cut, s) : -1;
     const opened = cut && slot < MAX_CUTS && char.openCranium?.(cut.centre, cut.half, cut.radius, cut.section, slot);
@@ -218,7 +261,7 @@ export class FacialTrauma {
       const x = (id === FacePart.leftEye ? 1 : -1) * fit.eyeX;
       const onEntry = near & (1 << id);
       const hit = onEntry ? entry : local;
-      const size = onEntry ? wounds.entryRadius : wounds.exitRadius;
+      const size = onEntry ? entryR : wounds.exitRadius;
       world.set(x + (hit.x - x) * 0.24, fit.eyeY + (hit.y - fit.eyeY) * 0.26, fit.brow).applyMatrix4(head.matrixWorld);
       char.openPatch?.(B.head, world, THREE.MathUtils.clamp(size * 0.62 + 0.013 * s, 0.021 * s, 0.037 * s), OpenDepth.toBone);
     }
@@ -238,7 +281,7 @@ export class FacialTrauma {
       f.cranialDirty = f.dirty = true;
       f.lips.push({ point: local.clone(), normal, radius: wounds.exitRadius });
     }
-    if (!this.bleeding || !(opened || fresh || newLip || f.tearing || f.pendingEyes)) return;
+    if (!this.bleeding || !(opened || fresh || newLip || f.tearing || f.pendingEyes)) return !!gear;
     f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
     if (cut && opened) {
       vel.copy(cut.half).normalize();
@@ -251,6 +294,21 @@ export class FacialTrauma {
       vel.copy(d.dir).transformDirection(inverse);
       if (!onExit) vel.negate();
       f.bleed.queue(onExit ? local : entry, vel, power, corpse);
+    }
+    return !!gear;
+  }
+
+  private shatter(head: THREE.Bone, fit: FaceFit, broken: number, direction: THREE.Vector3): void {
+    head.getWorldQuaternion(turn);
+    for (const part of [VISOR, MASK]) {
+      if (!(broken & part)) continue;
+      const upper = part === VISOR;
+      for (let i = 0; i < (upper ? 6 : 4); i++) {
+        const x = (i / (upper ? 5 : 3) - 0.5) * 0.11;
+        world.set(x * fit.scale, upper ? fit.eyeY : fit.mouthY, upper ? fit.brow : fit.front).applyMatrix4(head.matrixWorld);
+        vel.set(x * 45, 0.4 + Math.cos(i * 2.4), 1.7 + 0.6 * Math.sin(i * 4)).applyQuaternion(turn).addScaledVector(direction, 0.6);
+        this.chunks.spawn('scrap', world.x, world.y, world.z, vel.x, vel.y, vel.z, (upper ? 0.014 : 0.019) * fit.scale, turn, 27);
+      }
     }
   }
 
@@ -460,6 +518,7 @@ export class FacialTrauma {
   }
 
   forget(char: CharacterInstance): void {
+    this.impacts.delete(char);
     const f = this.faces.get(char);
     if (!f) return;
     f.bleed?.stop();
@@ -471,6 +530,7 @@ export class FacialTrauma {
   }
 
   clear(): void {
+    this.impacts = new WeakMap();
     this.nearby.length = 0;
     for (const char of this.faces.keys()) this.forget(char);
   }

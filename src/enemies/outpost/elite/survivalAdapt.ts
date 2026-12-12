@@ -153,6 +153,7 @@ export class Adaptations {
       if (i >= 0) {
         e.armor = Math.max(0, e.armor - e.plates[i]!.hp);
         e.plates.splice(i, 1);
+        this.core.w.ctx.enemies?.attachCorpsePlates?.(e);
       }
       hideVisor(e.char);
       return;
@@ -183,6 +184,7 @@ export function fitVisor(ctx: Ctx, e: Enemy): void {
   e.plates.push(plate);
   e.armor += plate.hp;
   registerImpactPlate(mesh, e.plates.length - 1);
+  ctx.enemies?.attachCorpsePlates?.(e);
 }
 
 declare module '../../../core/contracts' {

@@ -2807,7 +2807,7 @@ export class Gore implements GoreSystem {
     if ((damage.type !== 'bullet' && damage.type !== 'pellet') || damage.vaporize) return;
     if (damage.surface && damage.surface.part !== -1) return;
     if (hold && damage.claim) {
-      this.held.hold(char, damage, bone, point, this.ctx.time.elapsed);
+      this.held.hold(char, damage, bone, point, this.ctx.time.elapsed, bone === HumanoidBone.head ? this.wounds : undefined);
       return;
     }
     const scale = char.rig.height / 1.85;
@@ -2912,7 +2912,12 @@ export class Gore implements GoreSystem {
 
   openTold(claim: number): void {
     const h = this.held.take(claim, this.ctx.time.elapsed);
-    if (h) this.openFromHit(h.char, h.d, h.bone, h.d.point);
+    if (!h) return;
+    if (h.face && canStump(h.char) && !this.headReplaced(h.char)) {
+      const corpse = this.owned.has(h.char);
+      if (this.faces.hit(h.char, h.d, h.d.point, h.face, corpse)) this.shedShotGear(h.char, h.d.dir, corpse);
+    }
+    this.openFromHit(h.char, h.d, h.bone, h.d.point);
   }
 
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
@@ -3254,7 +3259,10 @@ export class Gore implements GoreSystem {
     if (damage.surface && damage.surface.part !== -1) {
       // A stopped round never reaches wound(). A penetrating helmet hit still carries
       // the plate's local coordinates. Find the skin under it without changing the hit event.
-      if (damage.type !== 'bullet' || damage.region !== 'head' || !char.mesh?.isSkinnedMesh) return false;
+      if ((damage.type !== 'bullet' && damage.type !== 'pellet') || damage.region !== 'head' || !char.mesh?.isSkinnedMesh) return false;
+      if (damage.surface.part === -2 && !opts?.holdOpen && !isBlunt(damage.load) && !damage.vaporize) {
+        this.shedShotGear(char, damage.dir, false);
+      }
       const skin = nextCapsuleHit();
       _ov.copy(damage.point).addScaledVector(damage.dir, -0.02);
       if (!raySkin(char.mesh, char.rig, null, _ov, damage.dir, 0.32, skin) || skin.region !== 'head') return false;
@@ -3264,10 +3272,10 @@ export class Gore implements GoreSystem {
     if (isBlunt(damage.load)) return false;
     if (!damage.vaporize) this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
-    if (damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
+    if (!(opts?.holdOpen && damage.claim) && damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
       // As with blade gashes, an exposed rim has its own sources. The swarm can
       // skip the generic entry stain even on a hit that turns out to be lethal.
-      this.faces.hit(char, damage, damage.point, this.wounds);
+      if (this.faces.hit(char, damage, damage.point, this.wounds)) this.shedShotGear(char, damage.dir, false);
     }
     const broke = this.wounds.broke;
     if (damage.bone !== undefined && damage.bone >= 0) this.boneFromHit(char, damage, broke);
@@ -3694,6 +3702,7 @@ export class Gore implements GoreSystem {
     const what = !wet && outcome !== 'hole' ? 'off' : outcome ?? (damage.amount >= GoreTuning.headBurstDamage ? 'burst' : 'off');
     const partial = what === 'partial' && HEAD_PARTIAL_ENABLED && canStump(char);
     const burst = what === 'burst' || (what === 'partial' && !partial);
+    if ((burst || partial) && neck !== undefined && !char.severed.has('head')) this.clearHeadgear(char, damage.dir, true);
     const down = this.owned.get(char);
     const isStomp = damage.source === 'stomp' || damage.source === 'execute_stomp';
     // A body standing in a collapse keeps its head to a blast, as it always has; told what to do, it does it.
@@ -3796,8 +3805,20 @@ export class Gore implements GoreSystem {
     if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
   }
 
-  shedShotGear(char: CharacterInstance, dir: THREE.Vector3): void {
-    if (WoundTuning.level > 0 && canStump(char)) this.breaks.knockHeadgear(char, dir);
+  shedShotGear(char: CharacterInstance, dir: THREE.Vector3, lethal = true): void {
+    if (WoundTuning.level > 0 && canStump(char)) this.clearHeadgear(char, dir, lethal && this.faces.hasSection(char));
+  }
+
+  /** Only a dead head that lost its support can throw a still-functional plate.
+   * Let the registered plate own the debris, then remove the remaining props. */
+  private clearHeadgear(char: CharacterInstance, dir: THREE.Vector3, lostSupport: boolean): void {
+    const plates = this.owned.get(char)?.plates ?? this.charPlates.get(char) ?? EMPTY_PLATES;
+    for (const p of plates) {
+      if (p.bone !== HumanoidBone.head || p.hp <= 0 || !p.mesh.visible || p.mesh.parent !== char.bones[p.bone]) continue;
+      if (!lostSupport) return;
+      if (!p.blast?.(1.2, dir)) p.mesh.visible = false;
+    }
+    this.breaks.knockHeadgear(char, dir);
   }
 
   private readonly headVolley = new Map<CharacterInstance, number>();
@@ -5843,6 +5864,9 @@ export class Gore implements GoreSystem {
         damage.amount = res.through > 0 ? res.through : damage.amount * 0.35;
       } else if (hit.surface && hit.surface.part !== -1) {
         markKitImpact(this.ctx.render.decals, bones, target.info.rig, hit.bone, hit.surface, damage);
+        if (target instanceof DeadBody && hit.bone === HumanoidBone.head && hit.surface.part === -2) {
+          this.shedShotGear(target.char, damage.dir);
+        }
         if (target.rag && !target.rag.active) this.wake(target);
         if (target.rag) this.push(target.rag, hit.bone, hit.point, _v.copy(damage.dir).multiplyScalar(forceOf(damage)));
         fx.impact(hit.point, hit.normal, 'armor');
@@ -5943,7 +5967,7 @@ export class Gore implements GoreSystem {
       if (isBlunt(damage.load)) return;
       this.wounds.onBody(char, damage, damage.amount / CORPSE_HEALTH, hit.bone, hit.point);
       if (hit.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {
-        this.faces.hit(char, damage, hit.point, this.wounds, true);
+        if (this.faces.hit(char, damage, hit.point, this.wounds, true)) this.shedShotGear(char, damage.dir);
       }
       this.openFromHit(char, damage, hit.bone, hit.point);
       if (!machine && !dry) {

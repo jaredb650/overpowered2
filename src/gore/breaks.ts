@@ -356,9 +356,16 @@ export class BreakGore {
       }
     }
     const now = this.ctx.time.elapsed;
+    let thrown = 0;
     for (const o of _gear) {
       const src = o as THREE.Mesh;
-      if (!src.isMesh) continue;
+      // Compound headsets, optics and caps are groups. Throw their visible
+      // pieces within the same fixed pool as single-mesh helmets.
+      if (!src.isMesh) {
+        for (const child of o.children) if (child.visible) _gear.push(child);
+        continue;
+      }
+      if (thrown++ >= this.loose.length) break;
       const l = this.loose[this.nextLoose]!;
       this.nextLoose = (this.nextLoose + 1) % this.loose.length;
       // Shown for the copy only: it was hidden with his own.

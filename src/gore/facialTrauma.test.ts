@@ -99,6 +99,27 @@ describe('facial trauma', () => {
     expect(faceContact(fit, back, 0.05)).toBe(0);
   });
 
+  it('combines small local marks without creating a tunnel or carrying damage between pooled lives', () => {
+    const { c, hit, effects } = setup();
+    const at = new V(0.01, fit.eyeY + 0.062, 0.08);
+    hit(at, 0.016);
+    c.epoch++;
+    hit(at, 0.016);
+    hit(at.clone().setX(-0.062), 0.016);
+    expect(effects.hasSection(c)).toBe(false);
+    hit(at.clone().setX(-0.053), 0.016);
+    expect(effects.snapshot(c)?.cuts.map(cut => cut.section)).toEqual([true]);
+  });
+
+  it('limits a shower of surface craters to one new section in the frame', () => {
+    const { c, hit, effects } = setup();
+    for (const x of [0.04, -0.042, 0.002]) {
+      hit(new V(x, fit.eyeY + 0.068, 0.08), 0.032, undefined, { type: 'pellet' });
+    }
+    expect(effects.snapshot(c)?.cuts.map(cut => cut.section)).toEqual([true]);
+    expect(c.openCranium).toHaveBeenCalledTimes(1);
+  });
+
   it('can dislodge both eyes at once and release just one on a later contact', () => {
     const { c, hit, step, find, spawn } = setup();
     const eyes = () => find('face')!.children.filter(o => o.name === 'wound:eye');

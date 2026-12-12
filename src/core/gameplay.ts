@@ -1193,6 +1193,8 @@ export interface VehicleTargets {
 
 export interface EnemySystem extends GameSystem {
   readonly alive: readonly EnemyInstance[];
+  /** Refresh the damageable gear after a late change to a soldier's plates. */
+  attachCorpsePlates?(enemy: EnemyInstance): void;
   /** Null on any page with no vehicles, which is every page of the swarm. */
   readonly vehicles?: VehicleTargets | null;
   /** Spawned enemies not yet killed in this wave, including those queued. */

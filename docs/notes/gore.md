@@ -88,8 +88,8 @@ Rules for callers:
 - **Waist cut:** `sever(char, 'abdomen', ...)` on a living character returns `result.torso`, a `TorsoHalf`. The instance becomes
   the legs: ragdoll it. The top half drags itself at the player for about 7 s. `setTarget`, `kill`, `position`, `alive`.
 - A lethal bullet keeps the head attached (`hole`) below 40 damage unless the hit qualifies as heavy.
-  For fitted humanoids the attached / partial / burst percentages are 90 / 9 / 1 for ordinary severe rounds,
-  70 / 25 / 5 for heavy rounds, 55 / 35 / 10 for qualifying pellet volleys and 20 / 30 / 50 for bullets
+  For fitted humanoids the attached / partial / burst percentages are 95 / 4 / 1 for ordinary severe rounds,
+  91 / 6 / 3 for heavy rounds, 87 / 8 / 5 for qualifying pellet volleys and 80 / 12 / 8 for bullets
   at 150 damage or above. The host sends the outcome. See `headOutcome` and `src/gore/headTrauma.ts`.
   Trailing pellets count the hits before death and only roll at the volley threshold. Blasts and scripted
   kills keep their own rules.
@@ -98,6 +98,12 @@ Rules for callers:
   in the exit slot's unused gash fields. The surface uses the local normal while the interior tapers along
   that vector in bind space. Short crossings leave smaller openings. Merged craters drop the channel flag.
   A penetrating helmet hit is traced again against skin. A stopped helmet hit leaves the head alone. See `tools/scripts/head-wounds.mjs` for inspection and `head-wounds-live.mjs` for a kill.
+  A sufficiently wide crater near the top can also remove an edge without an exit.
+  Overlapping small impacts on the upper head combine their areas for this check.
+  A volley can remove one such section per frame while still damaging multiple face parts.
+- Face contacts can shatter the visor or mask built into the skin. `characters/anatomy/faceGear.ts`
+  shares a recessed, unlit surface per model and break state, including distant and restored bodies.
+  The two flags live above the organ bits. A lost section also throws off remaining head equipment on death.
 - The shared skull has two folded brain hemispheres, a second layer under the crown at full detail and
   separate tags for both eyes, the mandible and its lower teeth. Openings and wide cranial wounds request
   the detailed interior from the existing character budget. Blade cuts keep their own skull lining and

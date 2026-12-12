@@ -616,7 +616,7 @@ export class EnemyManager implements EnemySystem {
    * Registers this enemy's live plates with GoreSystem so they stay damageable, locational-deformable,
    * and shootable/slashable/blastable off after death, carrying over any wear taken while alive.
    */
-  private attachCorpsePlates(e: Enemy): void {
+  attachCorpsePlates(e: Enemy): void {
     const attach = this.ctx.gore?.attachPlates;
     if (!attach) return;
     if (e.plates.length === 0) {

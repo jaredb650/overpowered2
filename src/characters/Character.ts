@@ -10,6 +10,7 @@ import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK } from './anatomy/teeth';
 import { FacePart, Organ, Part } from './anatomy/build';
+import { brokenFaceGeometry, FACE_GEAR, wornFaceGear } from './anatomy/faceGear';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
@@ -524,12 +525,16 @@ function interiorSliceTable(srcGeo: THREE.BufferGeometry): InteriorSliceTable | 
 function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, maxVerts: number, maxIndices: number): { verts: number; indices: number; burn: number } {
   const model = s.a.model;
   const set = s.caps ? model.lodsWithCaps : model.lods;
-  const far = farTable(set[Math.min(FAR_LOD, set.length - 1)]!);
+  const base = set[Math.min(FAR_LOD, set.length - 1)]!;
+  const gear = s.data[s.extras + EXTRA_FIRE * 4 + 6]! & FACE_GEAR;
+  const fit: FaceFit | undefined = gear && s.a.interiorFar ? s.a.interiorFar.userData.face : undefined;
+  const skin = fit ? brokenFaceGeometry(model, base, fit, gear) : base;
+  const far = farTable(skin);
   const A = model.attributes;
-  const src = A.position.array as Float32Array;
+  const src = skin.getAttribute('position').array as Float32Array;
   const nrm = A.normal.array as Int8Array;
-  const col = A.aColor.array as Uint8Array;
-  const mat = A.aMat.array as Uint8Array;
+  const col = skin.getAttribute('aColor').array as Uint8Array;
+  const mat = skin.getAttribute('aMat').array as Uint8Array;
   const si = A.skinIndex!.array as Uint8Array;
   const sw = A.skinWeight!.array as Uint8Array;
   const bm = s.bm;
@@ -1563,6 +1568,11 @@ export class Character implements CharacterInstance {
    */
   shedHeadgear(out: THREE.Object3D[]): number {
     this.headgearOn(out);
+    // Temporary helmet attachments (including elite visors and restored
+    // corpse gear) share the head bone with scripted replacement heads.
+    if (!this.standInBones.has(H.head)) for (const p of this.props) {
+      if (p.bone === H.head && p.untilReset && p.object.parent === this.bones[H.head] && p.object.visible) out.push(p.object);
+    }
     for (const o of out) o.visible = false;
     return out.length;
   }
@@ -1634,6 +1644,17 @@ export class Character implements CharacterInstance {
   get faceFit(): FaceFit | undefined {
     if (this.a.def.rig !== 'humanoid' || this.hidden[H.head] || this.standInBones.has(H.head)) return undefined;
     return this.a.interiorFar?.userData.face;
+  }
+
+  breakFaceGear(bits: number): number {
+    const fit = this.faceFit;
+    if (!fit) return 0;
+    const fresh = bits & ~this.organsGone & wornFaceGear(this.a.model, fit);
+    if (!fresh) return 0;
+    this.data[this.extras + EXTRA_FIRE * 4 + 6] = this.organsGone | fresh;
+    this.skeletonDirty = true;
+    this.setLod(this.lod, true);
+    return fresh;
   }
 
   openCranium(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number): boolean {
@@ -1797,7 +1818,9 @@ export class Character implements CharacterInstance {
     this.setBonesFrozen(level >= 3);
     const set = this.activeCaps.size ? this.a.model.lodsWithCaps : this.a.model.lods;
     const i = Math.min(level, set.length - 1);
-    this.mesh.geometry = set[i]!;
+    const gear = this.organsGone & FACE_GEAR;
+    const fit = gear && this.faceFit;
+    this.mesh.geometry = fit ? brokenFaceGeometry(this.a.model, set[i]!, fit, gear) : set[i]!;
     // The last LOD indexes welded vertices, so its UVs are meaningless and it paints from vertex colour.
     this.mesh.material = this.skinMaterialFor(i);
     if (this.inside) this.showInside(this.holed ? i : FAR_LOD);
@@ -1911,6 +1934,7 @@ export class Character implements CharacterInstance {
     const noCap = snap.noCap ? new Set(snap.noCap) : null;
     for (const bone of snap.cut) this.hideLimb(bone, !noCap?.has(bone));
     this.data.set(snap.surface, this.extras);
+    if (this.organsGone & FACE_GEAR) this.setLod(this.lod, true);
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.data[this.extras + EXTRA_BLOOD_MAP * 4] = 0;
@@ -2795,10 +2819,11 @@ export class SeveredPart implements SeveredLimb {
       c.position.set(0, 0, 0);
       c.quaternion.identity();
       c.scale.setScalar(1);
-      this.mesh.geometry = a.model.chains.get(boneIndex)!;
-    } else {
-      this.mesh.geometry = a.model.lods[0]!;
     }
+    const base = cap ? a.model.chains.get(boneIndex)! : a.model.lods[0]!;
+    const gear = chain[H.head] && (src.organsGone & FACE_GEAR);
+    const fit = gear && src.faceFit;
+    this.mesh.geometry = fit ? brokenFaceGeometry(a.model, base, fit, gear) : base;
 
     src.copySurfaceTo(this.data, this.extras, this.book, this.worn, this.opens);
     // A limb has nothing fading its flash, so a value copied mid-hit would stay lit for good.

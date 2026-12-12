@@ -338,8 +338,9 @@ export class WoundPlanner {
     const limb = isArmBone(bone) || isLegBone(bone);
     const smallCap = bite.entry <= 0.013 && bite.exit <= 0.018 ? 0.052 * size : undefined;
     if (surface && surface.part !== -1) return;
-    // Preserve the face around an entry. The far opening gets most of the variation in size.
-    const entry = trauma ? Math.min(0.029, bite.entry * 0.66 + 0.011 * trauma) : bite.entry;
+    // Preserve the small entry on a surface hit. A severe crossing has to be
+    // able to reach the fitted fracture range even with the common wound sizes.
+    const entry = trauma ? Math.min(0.029, bite.entry * 0.66 + (bite.exit >= 0.028 ? 0.016 : 0.011) * trauma) : bite.entry;
     const depth = trauma ? Math.max(bite.depth, 0.048 + trauma * 0.059) : bite.depth;
     const crater = trauma ? entry >= 0.017 : entry >= 0.03;
     this.cut(on, crater ? WoundKind.crater : WoundKind.hole, bone, point, dir, entry * size, depth,
@@ -383,7 +384,7 @@ export class WoundPlanner {
     this.exitPlaced = true;
     this.exitBone = bone;
     this.exitPoint.copy(_q);
-    this.exitRadius = exitR;
+    this.exitRadius = WoundTuning.level === 2 ? exitR * WoundTuning.excessiveScale : exitR;
     if (exitSurface) this.exitNormal.copy(exitSurface.normal);
     if (!machine) this.ctx.fx.bloodHit(_q, dir, exit > 0.05 ? 1.2 : 0.7);
   }

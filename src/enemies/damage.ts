@@ -2471,8 +2471,7 @@ export class DamageModel {
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;
       if (burst) this.throwHelmet(e, d);
-      else if ((d.type === 'bullet' || d.type === 'pellet') && !d.vaporize
-        && !e.plates.some(p => p.hp > 0 && p.spec.regions.includes('head'))) {
+      else if ((d.type === 'bullet' || d.type === 'pellet') && !d.vaporize) {
         ctx.gore.shedShotGear?.(e.char, d.dir);
       }
       if (burst || (!down && !body)) {

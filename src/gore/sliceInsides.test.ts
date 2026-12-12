@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { parseModel } from '../characters/model';
 import { buildInterior, FacePart, measureBody, Organ, Part } from '../characters/anatomy/build';
+import { MASK, VISOR } from '../characters/anatomy/faceGear';
 import { Character, type ArchetypeData } from '../characters/Character';
 import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
@@ -136,6 +137,94 @@ beforeAll(async () => {
   gore.init();
   physics.addStaticBox(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
   physics.flushQueries();
+});
+
+describe('headgear on fitted characters', () => {
+  it('shatters the built-in visor once, across detail levels and restores, without changing another wearer', () => {
+    const c = spawnTrooper(), other = spawnTrooper();
+    const original = c.mesh.geometry;
+    const lit = (character: Character) => {
+      const geo = character.mesh.geometry;
+      const mat = geo.getAttribute('aMat'), skin = geo.getAttribute('skinIndex');
+      for (let i = 0; i < mat.count; i++) if (skin.getX(i) === B.head && mat.getZ(i) > 0.025) return true;
+      return false;
+    };
+    expect(lit(c)).toBe(true);
+    expect(c.breakFaceGear(VISOR)).toBe(VISOR);
+    expect(c.breakFaceGear(VISOR)).toBe(0);
+    expect(c.organsGone & MASK).toBe(0);
+    for (const level of [0, 1, 3, 0]) {
+      c.setLod(level);
+      expect(lit(c)).toBe(false);
+    }
+    expect(lit(other)).toBe(true);
+    expect(c.breakFaceGear(MASK)).toBe(MASK);
+    const broken = c.mesh.geometry;
+    const snap = c.snapshot();
+    c.reset();
+    expect(c.mesh.geometry).toBe(original);
+    expect(lit(c)).toBe(true);
+    c.restore(snap);
+    expect(c.mesh.geometry).toBe(broken);
+    expect(lit(c)).toBe(false);
+    c.root.removeFromParent();
+    other.root.removeFromParent();
+  });
+
+  it('sheds temporary attachments while preserving replacement heads and body gear', () => {
+    const c = spawnTrooper();
+    const visor = new THREE.Group(), chest = new THREE.Group(), head = new THREE.Group();
+    visor.add(new THREE.Mesh());
+    c.attachProp(B.head, visor, true);
+    c.attachProp(B.chest, chest, true);
+    gore.shedShotGear(c, new THREE.Vector3(0, 0, -1));
+    expect(visor.visible).toBe(false);
+    expect(chest.visible).toBe(true);
+    expect(c.standIn(B.head, head)).toBe(true);
+    gore.shedShotGear(c, new THREE.Vector3(0, 0, -1));
+    expect(head.visible).toBe(true);
+    c.root.removeFromParent();
+  });
+
+  it('waits for host approval before breaking a visor and follows the head through the delay', () => {
+    const c = spawnTrooper();
+    const point = new THREE.Vector3(0.01, c.faceFit!.eyeY + 0.062, 0.09).applyMatrix4(c.bones[B.head]!.matrixWorld);
+    const hit = makeDamage(point, new THREE.Vector3(0, 0, -1),
+      { region: 'head', bone: B.head, type: 'bullet', source: 'gimlet', amount: 80, claim: 123 });
+    gore.wound(c, hit, 1, { holdOpen: true });
+    expect(c.organsGone).toBe(0);
+    expect(gore.faces.hasSection(c)).toBe(false);
+    c.root.position.x += 1;
+    c.root.rotateY(1);
+    gore.openTold(123);
+    expect(gore.faces.hasSection(c)).toBe(true);
+    expect(c.organsGone & VISOR).toBe(VISOR);
+    gore.faces.forget(c);
+    c.root.removeFromParent();
+  });
+
+  it('keeps working armour until the section that supports it is gone on death', () => {
+    const c = spawnTrooper();
+    const helmet = new THREE.Mesh();
+    c.attachProp(B.head, helmet);
+    const blast = vi.fn(() => { helmet.visible = false; return true; });
+    gore.attachPlates(c, [{ mesh: helmet, part: 0, bone: B.head, helmet: true, hp: 1,
+      hit: () => ({ broken: false, through: 0 }), blast }]);
+    const dir = new THREE.Vector3(0, 0, -1);
+    gore.shedShotGear(c, dir);
+    expect(helmet.visible).toBe(true);
+    const point = new THREE.Vector3(0.01, c.faceFit!.eyeY + 0.062, 0.09).applyMatrix4(c.bones[B.head]!.matrixWorld);
+    gore.wound(c, makeDamage(point, dir, { region: 'head', bone: B.head, type: 'bullet', source: 'gimlet', amount: 80 }), 1);
+    expect(gore.faces.hasSection(c)).toBe(true);
+    expect(c.organsGone & (VISOR | MASK)).toBe(VISOR | MASK);
+    expect(helmet.visible).toBe(true);
+    gore.shedShotGear(c, dir);
+    expect(blast).toHaveBeenCalledTimes(1);
+    expect(helmet.visible).toBe(false);
+    gore.attachPlates(c, []);
+    gore.faces.forget(c);
+    c.root.removeFromParent();
+  });
 });
 
 describe('katana slice internals (Step 1)', () => {
