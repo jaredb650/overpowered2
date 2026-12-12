@@ -412,7 +412,7 @@ export interface PhysicsSystem extends GameSystem {
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask?: number): RayHit | null;
   /** Sweep a vertical capsule through the world. Returns the first hit, or null. */
   sweepCapsule(
-    from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask?: number,
+    from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask?: number, stopAtPenetration?: boolean,
   ): { fraction: number; point: THREE.Vector3; normal: THREE.Vector3; collider: RAPIER.Collider } | null;
   /** True when a vertical capsule at `center` overlaps anything in `mask`. */
   overlapCapsule(center: THREE.Vector3, radius: number, halfHeight: number, mask?: number): boolean;
@@ -448,7 +448,7 @@ export interface PhysicsSystem extends GameSystem {
    */
   readonly bandListeners?: Set<RadialListener>;
   /** Allocation-free raycast for hot paths. Writes into `out`, whose vectors must already exist. */
-  raycastInto(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number, out: RayHit): boolean;
+  raycastInto(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number, out: RayHit, filterFlags?: number): boolean;
   /** One fixed body at the origin, used as the far side of world-anchored joints such as stakes. */
   readonly anchorBody: RAPIER.RigidBody;
   /** Wall time of the last step() in milliseconds. Diagnostic only. */

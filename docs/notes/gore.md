@@ -1638,11 +1638,15 @@ and at the breaks, ribs about 2 cm by 1.2 cm so they read on the floor. Scaled t
 streaks, smooth-shaded and wet; gut a pale bent sausage; bone a splinter, marrow red at the break. Bursts throw mostly small
 meat now (3 to 10 cm, most near 3), six of them with a broken trunk, so the pieces, ribs and organs carry the read.
 
-**Guts** are verlet strands, 11 points 11.5 cm apart, drawn together as one tube mesh updated in place (`RopeField`). A strand
-finds the floor under its middle four times a second, slides on it, and drops blood as its end drags. A loose one lies
-14 s and shrinks away; a hanging one goes when its body leaves the scene. A gut-shot loop is held at both ends 28 cm apart
-across the belly with 1.25 times the slack (`loopSlack`), so it hangs as a heavy U to the shins, and sways a little
-(`sway`), most at its bottom.
+**Guts** use Verlet strands with 11 points 11.5 cm apart, drawn together as one tube mesh (`RopeField`).
+A loose strand probes the floor under several points each frame, lies for 30 s and shrinks away. A hanging loop
+uses 1.25 times the ordinary length. Before and after solving, a strand bursts at its last good position if any
+link exceeds 2.8 times its rest length or the whole strand exceeds 1.55 times its fully extended length.
+Invalid coordinates and sudden anchor jumps over 75 cm also break it.
+
+Sleeping strands and snags check their support every half second. If the prop or body underneath goes away,
+they fall again. Settled chunks check for support a few at a time each frame. Loose limbs and sliced pieces
+that run out of simulation time in midair sink away. Deliberately pinned pieces can stay suspended.
 
 **Spurts** (`SpurtField`) fire globs at 34 a second that fall under gravity, drawn by `fx.bloodHose` (`HoseLayer` with
 `BLOOD_HOSE`, 7-float `BLOOD_STRIDE` carrying per-glob pulse `push` while leaving the Kiln's 6-float path untouched). The

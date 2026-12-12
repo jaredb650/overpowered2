@@ -6,6 +6,7 @@
  * No slow motion anywhere: a move is as fast as it looks.
  */
 import * as THREE from 'three';
+import { sweepBody } from '../../../../characters/bodyCollision';
 import type { MoveClip, MoveOpts } from '../../../../characters/animation/moveClip';
 import { postureShape, type PostureShape } from '../../../../characters/animation/postures';
 import { HumanoidBone as H } from '../../../../characters/rig';
@@ -481,7 +482,16 @@ export class Moves {
       case 'patch': this.stepPatch(s, m, dt); break;
     }
     if (m.kind === null) return;
-    if (dt > 0) m.vel.subVectors(e.position, _b).divideScalar(dt);
+    // Check the actual keyed step, including its final snap and any obstacles that moved since planning.
+    const delta = m.vel.subVectors(e.position, _b);
+    const hit = sweepBody(this.w.ctx.physics, _b, e.char.rig?.height ?? 1.85, delta, e.airborne ? 0.05 : 0.4);
+    if (hit) {
+      e.position.copy(_b).addScaledVector(delta, Math.max(0, hit.fraction - 0.01 / delta.length()));
+      m.vel.setScalar(0);
+      this.finish(s, true);
+      return;
+    }
+    if (dt > 0) m.vel.divideScalar(dt);
     e.velocity.set(m.vel.x, 0, m.vel.z);
     e.verticalSpeed = e.airborne ? m.vel.y : 0;
     e.attackReadyAt = Math.max(e.attackReadyAt, m.kind === 'slip' ? 0 : this.w.now + 0.05);

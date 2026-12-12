@@ -149,10 +149,10 @@ export class Physics implements PhysicsSystem {
   }
 
   sweepCapsule(
-    from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask: number = CG.World,
+    from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask: number = CG.World, stopAtPenetration = true,
   ): { fraction: number; point: THREE.Vector3; normal: THREE.Vector3; collider: RAPIER.Collider } | null {
     const hit = this.world.castShape(
-      from, this.identity, motion, this.capsule(radius, halfHeight), 0, 1, true, undefined, queryGroups(mask),
+      from, this.identity, motion, this.capsule(radius, halfHeight), 0, 1, stopAtPenetration, undefined, queryGroups(mask),
     );
     if (!hit) return null;
     // World.castShape reports witness1/normal1 on the hit collider, in world space.

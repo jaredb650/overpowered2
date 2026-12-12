@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
+import { supported } from './support';
 import { groups } from '../physics/Physics';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, mulberry32, rand, TAU } from '../core/math';
@@ -340,6 +341,7 @@ export class ChunkField {
   private readonly live: Chunk[] = [];
   /** Compact list of currently alive chunks across all kinds (swap-removed on retire). */
   private readonly aliveList: Chunk[] = [];
+  private supportCursor = 0;
   /** Compact list of currently alive organ chunks (swap-removed on retire). */
   private readonly aliveOrgans: Chunk[] = [];
   /** Count of currently alive pieces per kind (for toggling `mesh.visible` when empty). */
@@ -558,6 +560,7 @@ export class ChunkField {
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
     rotation?: THREE.Quaternion, spin = 30,
   ): void {
+    if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
     const ring = this.ring.get(kind)!;
     const slots = this.slots.get(kind)!;
@@ -703,9 +706,12 @@ export class ChunkField {
       c.speed = 0;
       c.v.set(0, 0, 0);
       if (this.live.length >= ChunkTuning.maxBodies) {
-        // No room for another body: it drops straight to the world's floor by itself, or stays where it is over none.
+        // Drop to the next floor without a body. Removing a piece swaps another into this slot.
         _o.set(p.x, p.y + 0.1, p.z);
-        if (this.ctx.physics.raycastInto(_o, _downward, 40, CG.World, _floor) && p.y > _floor.point.y + 0.1) {
+        if (!this.ctx.physics.raycastInto(_o, _downward, 40, CG.World, _floor)) {
+          this.retire(c);
+          i--;
+        } else if (p.y > _floor.point.y + 0.1) {
           c.floorY = _floor.point.y + Math.min(0.08, c.bulk * 0.6);
           this.ghosts.push(c);
         } else c.restedAt = c.simAt;
@@ -717,7 +723,7 @@ export class ChunkField {
     return n;
   }
 
-  private dropBody(c: Chunk): void {
+  private dropBody(c: Chunk, retiring = false): void {
     if (c.body) {
       c.body.translation(c.p);
       c.body.rotation(c.q);
@@ -725,7 +731,7 @@ export class ChunkField {
       c.body = null;
       // On the world's own floor, or on something else: a ray from its middle as long as the piece could reach lying any
       // way up, and a few centimetres more.
-      c.perched = !this.ctx.physics.raycastInto(c.p, _downward, Math.max(c.hx, c.hy, c.hz) + 0.06, CG.World, _floor);
+      c.perched = !retiring && !this.ctx.physics.raycastInto(c.p, _downward, Math.max(c.hx, c.hy, c.hz) + 0.06, CG.World, _floor);
     }
     c.restedAt = this.ctx.time.elapsed;
     const at = this.live.indexOf(c);
@@ -733,7 +739,7 @@ export class ChunkField {
       this.live[at] = this.live[this.live.length - 1]!;
       this.live.pop();
     }
-    this.write(c, 1);
+    if (!retiring) this.write(c, 1);
   }
 
   /**
@@ -748,7 +754,10 @@ export class ChunkField {
     this.dropBody(c);
     _o.copy(c.p);
     _o.y += 0.1;
-    if (!this.ctx.physics.raycastInto(_o, _downward, 40, CG.World, _floor)) return;
+    if (!this.ctx.physics.raycastInto(_o, _downward, 40, CG.World, _floor)) {
+      this.retire(c);
+      return;
+    }
     c.floorY = _floor.point.y + Math.min(0.08, c.bulk * 0.6);
     if (c.p.y <= c.floorY + 0.08 && c.v.lengthSq() < 1.5) return;
     if (c.p.y <= c.floorY + 0.02) return;
@@ -760,7 +769,7 @@ export class ChunkField {
   private readonly ghosts: Chunk[] = [];
 
   private retire(c: Chunk): void {
-    if (c.body) this.dropBody(c);
+    if (c.body) this.dropBody(c, true);
     const flying = this.ghosts.indexOf(c);
     if (flying >= 0) this.ghosts.splice(flying, 1);
     if (c.alive) {
@@ -857,6 +866,10 @@ export class ChunkField {
       body.rotation(c.q);
       body.linvel(c.v);
       const speed = c.v.length();
+      if (!Number.isFinite(c.p.lengthSq() + c.q.lengthSq() + speed) || speed > 120 || c.p.y < -100) {
+        this.retire(c);
+        continue;
+      }
       if (c.ccd && speed < CHUNK_CCD_SPEED) {
         body.enableCcd(false);
         c.ccd = false;
@@ -897,7 +910,10 @@ export class ChunkField {
       this.write(c, 1);
       if (speed < 0.25) c.still += dt;
       else c.still = 0;
-      if (c.still > t.settle || now - c.simAt > 7) this.dropBody(c);
+      if (c.still > t.settle || now - c.simAt > 7) {
+        this.dropBody(c);
+        if (c.perched && !this.hasSupport(c)) this.retire(c);
+      }
     }
     if (this.ghosts.length > 0) {
       const p = this.ctx.physics as { gravityY?: number; world: { gravity: { y: number } } };
@@ -906,7 +922,22 @@ export class ChunkField {
         const c = this.ghosts[i]!;
         c.v.y += g * dt;
         c.p.addScaledVector(c.v, dt);
+        if (!Number.isFinite(c.p.lengthSq()) || now - c.simAt > 10) {
+          this.retire(c);
+          continue;
+        }
         if (c.p.y <= c.floorY) {
+          // It may have flown off the platform it started above.
+          _o.set(c.p.x, c.floorY + 0.1, c.p.z);
+          if (!this.ctx.physics.raycastInto(_o, _downward, 40, CG.World, _floor)) {
+            this.retire(c);
+            continue;
+          }
+          c.floorY = _floor.point.y + Math.min(0.08, c.bulk * 0.6);
+          if (c.p.y > c.floorY) {
+            this.write(c, 1);
+            continue;
+          }
           c.p.y = c.floorY;
           this.land(c, -c.v.y, c.v.length());
           c.restedAt = now;
@@ -915,6 +946,14 @@ export class ChunkField {
         }
         this.write(c, 1);
       }
+    }
+    // Props can disappear long after a piece gave up its physics body. Bound the checks even
+    // on Everything, where thousands of instances may live until their slot is reused.
+    const checks = Math.min(5, this.aliveList.length);
+    for (let i = 0; i < checks && this.aliveList.length; i++) {
+      if (this.supportCursor >= this.aliveList.length) this.supportCursor = 0;
+      const c = this.aliveList[this.supportCursor++]!;
+      if (c.restedAt >= 0 && now - c.restedAt > 0.5 && !this.hasSupport(c)) this.retire(c);
     }
     this.updateOrgans(dt, now);
     if (Number.isFinite(t.linger) || this.dismissed > -Infinity) {
@@ -929,6 +968,10 @@ export class ChunkField {
         else this.write(c, 1 - age / t.shrink);
       }
     }
+  }
+
+  private hasSupport(c: Chunk): boolean {
+    return supported(this.ctx.physics, c.p, Math.hypot(c.hx, c.hy, c.hz) + 0.09);
   }
 
   /** Physics bodies and pieces past the body cap both land where the player sees them. */

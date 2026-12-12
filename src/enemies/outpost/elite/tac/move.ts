@@ -15,6 +15,7 @@ import { ADAPT, FORM } from './numbers';
 import type { Tac } from './tac';
 import type { TacticsState } from './state';
 import * as THREE from 'three';
+import { reachableStep } from '../../../movement';
 
 const SPRINT_SPEED = 6;
 const WALK_SHARE = 0.62;
@@ -172,7 +173,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
       const floor = nav.groundHeight(e.position.x, e.position.y + 1, e.position.z);
       _n.copy(e.position);
       if (!Number.isNaN(floor)) _n.y = floor;
-      if ((Number.isNaN(floor) || Math.abs(floor - e.position.y) > 0.8) && nav.nearest(_n, 3, _n)) {
+      if ((Number.isNaN(floor) || Math.abs(floor - e.position.y) > 0.8) && nav.nearest(_n, 3, _n) && reachableStep(e, w, _n)) {
         e.position.copy(_n);
         e.groundY = _n.y;
         e.groundSampleAt.set(_n.x, _n.z);
@@ -183,7 +184,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
       t.routeAt = 0;
       t.walkAt = now + 1.2;
       // Shoved against geometry: back onto the floor, as the soldiers' own reroute does.
-      if (t.stalls === 2 && w.ctx.world.nav.nearest(e.position, 2, _n)) {
+      if (t.stalls === 2 && w.ctx.world.nav.nearest(e.position, 2, _n) && reachableStep(e, w, _n)) {
         e.position.copy(_n);
         e.groundY = _n.y;
         e.groundSampleAt.set(_n.x, _n.z);

@@ -118,9 +118,12 @@ changes what is available on the next think.
   seconds without sight, or `STRANDED_SIGHTED` with it for melee, re-enters through a spawn point if it also stayed put, or if it
   is more than `STRAGGLER_PATH` behind. Route gain alone is not enough: a player moving away lengthens the route of a body
   walking straight at them. Ranged enemies with sight, anything not in flow mode, and crawlers are exempt. `enemies.rescues` counts these.
-- **A leap ends where it was aimed.** `leapTo` records the target, and when the flight time runs out the body stops over that
-  spot and falls. Otherwise a long leap in a slow frame steps over a narrow landing and flies off the map. A body that falls
-  past `FELL_OUT_Y` with no ground in reach is rescued, because nothing else would ever end it.
+- **Movement checks the whole step.** Walkers slide along walls. A leap sweeps through its final correction to the
+  landing spot, and a collision cancels the target. The leading end of the capsule checks ceilings and floors in flight.
+  Indoor drops start beneath the local ceiling. A body below `FELL_OUT_Y` with no ground in reach still gets rescued.
+- **Animation uses the same world colliders.** `characters/animation/poseCollision.ts` checks the torso and bends the
+  limbs along nearby surfaces. Before a ragdoll starts a get-up clip, `characters/bodyCollision.ts` checks for a floor,
+  room to stand and a clear path from the hips. If the space is blocked the body stays on physics and retries every 0.25 s.
 - **A tank the player did not set off is small** (`STRAY_TANK_*`). A chain of full tanks at the player's feet was a one-frame
   death for a kill they had no part in.
 - **Bosses ignore hazards**, and an enemy in the air is above them. Lava and crushers kill through `DamageModel.kill` with the
@@ -273,7 +276,13 @@ A shot leg at 2.2 m/s or more trips a body by `profile.trip`: it keeps its speed
 
 **A head hit that does not kill puts it on the floor** if it came from a real gun: a shotgun pellet, a heavy round (60 raw damage or more, the Judge), or anything that pushes with `HEAD_KNOCK_FORCE` (15 N·s) or more, which takes in the SMG (20). That is the owner's rule; raise `HEAD_KNOCK_FORCE` past 20 to leave the SMG out again. One SMG round to a Trooper's head is 50 of its 59.5 head pool, so the first floors it and the second kills. A pellet or a heavy round knocks it cold (`KnockdownOptions.knockout`, strength 0.7): the head snaps back on its neck, the neck and arms go slack, it lies half as long again and gets up dazed for its whole `daze`. Anything else tips it over at 1.7 m/s (strength 0.5). It goes down with no flinch and no guard on the animator first, since the ragdoll would start with their speed (an SMG round's flinch had the head spinning 15.5 rad/s against its parent; now about 1). A head hit goes down through the cooldown and a get-up only when gore takes the body: with no room (twelve down, or `?muscles=0`) it staggers, or inside the cooldown or a get-up flinches, so an SMG cannot hold a body in a stagger round after round. The Kiln (1) staggers as before, and so did the Buzzsaw at 6 N·s; reworked into the Trommel it pushes with 34 and floors a body like any real gun, by that number alone (`docs/notes/weapons.md`, "Key 8"; the comment in `reactions.ts` still names the Buzzsaw), a body with no legs only flinches, and bosses and machines keep `poise`. In the Campaign a clean head hit always kills, so this only meets glances and helmets there. `?knock=0` puts back the old rule: only a pellet or a heavy round floors a body, and nothing knocks it cold.
 
-**Getting up.** Gore has the body fight its way up on its muscles first, up on straight arms or sat up, and hurt it can give out and try again (`docs/notes/gore.md`, Knockdown and getting up); the clip then only finishes the rise, so `knockDown` gives a body with all four limbs, none broken at the shoulder, elbow, hip or knee, 0.73 of the rise it had (`RISE_PUSHED` 0.27). On the floor a hit adds up against `ReflexTuning.struggleKnock`: one SMG round rocks it, a shell puts it back down. On its feet in the clip (`e.rising`), a hit that takes its shock to `profile.fall` fells it, at strength 0.4 or more: four pellets of a shell in a Trooper's chest at 8 m (2.1 of shock), not one SMG round (0.66). Those four pellets are 80 damage, more than a first wave's Trooper starts with, so with the shotgun the rule shows on bodies with health to spare, as later waves have (a Gunner on 72 of 90 died to one shell in the game). It goes over from the clip's pose with no topple and no flinch on the animator first; a head hit on a rising body goes over as any head hit does, with its topple. Anything else on a rising body only flinches, a body with no legs included, and a blast, a head hit or being run into puts it down as before. `?struggle=0` puts back the old get-up: the clip does all of it over the whole rise, and only a blast, a head hit or being run into interrupts it.
+**Getting up.** Recovery uses the biggest hit in the past 0.8 s, measured as a share of maximum health after armour.
+Up to 10% gives a quick recovery. From 10% to 50% the time on the floor, effort to push up, rise and daze increase
+smoothly with damage and pain sensitivity. A healthy trooper who can push up finishes the clip in about 0.69 s after
+a graze and 2.1 s after a heavy hit. Knockouts and involuntary postures use full pain sensitivity. Incapacitating
+wounds still decide whether the character can stand. The table below gives base timings before these adjustments.
+
+Gore has the body fight its way up on its muscles first, up on straight arms or sat up, and hurt it can give out and try again (`docs/notes/gore.md`, Knockdown and getting up); the clip then only finishes the rise, so `knockDown` gives a body with all four limbs, none broken at the shoulder, elbow, hip or knee, 0.73 of the rise it had (`RISE_PUSHED` 0.27). On the floor a hit adds up against `ReflexTuning.struggleKnock`: one SMG round rocks it, a shell puts it back down. On its feet in the clip (`e.rising`), a hit that takes its shock to `profile.fall` fells it, at strength 0.4 or more: four pellets of a shell in a Trooper's chest at 8 m (2.1 of shock), not one SMG round (0.66). Those four pellets are 80 damage, more than a first wave's Trooper starts with, so with the shotgun the rule shows on bodies with health to spare, as later waves have (a Gunner on 72 of 90 died to one shell in the game). It goes over from the clip's pose with no topple and no flinch on the animator first; a head hit on a rising body goes over as any head hit does, with its topple. Anything else on a rising body only flinches, a body with no legs included, and a blast, a head hit or being run into puts it down as before. `?struggle=0` puts back the old get-up: the clip does all of it over the whole rise, and only a blast, a head hit or being run into interrupts it.
 
 | Profile | Stagger | Fall | Thrown | Lie, s | Rise, s | Cooldown |
 |---|---|---|---|---|---|---|
@@ -487,10 +496,9 @@ attacks, `wave:clear`) ran before its floor-sink fix. Only its pose after losing
   copies the flash texel in `copySurfaceTo` and nothing fades it. It is one line in `src/characters/Character.ts`.
 - **Spawns can be seen.** 1 of 243 at the real rate. A spawn takes the fallback when every hidden point in range is cold.
 - **Many spawns land past `PATH_MAX`.** Points inside the band run out or are in view, and the fallback prefers far to near.
-- **Bodies clip big geometry.** Enemies are points on the nav graph, so a Titan in a tunnel goes through the ceiling. Landing
-  sites need open sky, but the walk after that does not check.
+- **Routes use shared nav clearance.** A route can still take a Titan to a tunnel it cannot fit through. The movement
+  sweep can stop it at the entrance.
 - **Enemies do not avoid hazards.** Routes cross crushers and electric floors, so a wave loses the odd body on the way.
-- **Pad and jump flights have no collision.** Pad arcs were swept for the player. Leaps are short, but one can clip a corner.
 - **Not played by a human.** All of this comes from bots and scripted runs, and nobody has listened to the audio.
 - **Written but never seen running:** burn panic, the Ghost `lost` behaviour, sniper relocation, a drone surviving a hit, the
   Warden buff fading, and the falling-body rescue.

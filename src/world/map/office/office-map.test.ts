@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Action, CG, type Ctx } from '../../../core/contracts';
+import type { AiWorld } from '../../../enemies/aiWorld';
 
 type WorldT = import('../../World').World;
 type Plan = typeof import('./plan');
@@ -162,6 +163,46 @@ describe('The Office', () => {
       world.objects.damageExplosive(hit.collider, 25, source, hit.point);
       tick();
     }
+
+    it('blocks a scripted NPC at the closed copy-room door and keeps a leap under the floor above', async () => {
+      const { Enemy } = await import('../../../enemies/Enemy');
+      const { ENEMIES } = await import('../../../enemies/data');
+      const { leapTo, moveToPose, updateMovement } = await import('../../../enemies/movement');
+      const { humanoidRig } = await import('../../../characters/rig');
+      const { TestDummy } = await import('../../../gore/testDummy');
+      const { placeRecovery } = await import('../../../characters/bodyCollision');
+      const w = { ctx: rig.ctx, enemies: {} } as unknown as AiWorld;
+      const e = new Enemy();
+      e.def = ENEMIES.trooper;
+      e.char = new TestDummy(humanoidRig('human'));
+      const doors = world.objects.doors!;
+      doors.reset();
+      flush();
+      const start = V(-9.6, 0, -4.55);
+      const target = V(-9.6, 0, -6.65);
+      e.position.copy(start);
+      const stop = copyDoor()!.point.z;
+      moveToPose(e, w, target);
+      expect(e.position.z).toBeGreaterThan(stop + 0.25);
+      const stand = target.clone().setY(plan.LV.f2);
+      expect(placeRecovery(physics, e.position.clone().setY(0.3), e.char.rig.height, stand)).toBe(true);
+      expect(stand.z).toBeGreaterThan(stop);
+      expect(stand.y).toBeCloseTo(0, 2);
+      e.position.copy(start);
+      leapTo(e, start.clone().setY(plan.LV.f2), 0.75);
+      for (let i = 0; e.airborne && i < 120; i++) {
+        updateMovement(e, w, 1 / 60, [e]);
+        expect(e.position.y + e.char.rig.height).toBeLessThanOrEqual(plan.CEIL.g + 0.01);
+      }
+      expect(e.airborne).toBe(false);
+      expect(e.position.y).toBeCloseTo(0, 2);
+      for (const door of doors.doors) doors.adopt([door.id, 1, -1, -1], true);
+      tick();
+      moveToPose(e, w, target);
+      expect(e.position.distanceTo(target)).toBeLessThan(0.01);
+      doors.reset();
+      flush();
+    });
 
     it('keeps every door clear of fixed props on both sides, including the two ends of the bridge', () => {
       const doors = world.objects.doors!;

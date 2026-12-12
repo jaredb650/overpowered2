@@ -6,6 +6,8 @@
  * which is what stops the first game's ragdoll-and-dismember double solver from coming back.
  */
 import * as THREE from 'three';
+import { supported } from './support';
+import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
 import { HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
@@ -477,6 +479,7 @@ class Knockdown implements DownedBody {
   gap = 0;
   landed = false;
   groundY = 0;
+  retryAt = 0;
   constructor(public rise: number, public hurt: number) {}
 }
 
@@ -1315,7 +1318,7 @@ export class Gore implements GoreSystem {
     const drive = stumble ? new CollapseDrive(char.anim, char.root, char.bones, clamp(stumble.seconds, 0.2, 3), options.velocity) : null;
     const strength = options?.strength;
     if (drive && catching) {
-      const stand = drive.stand = new Stand(stumble!.budget! * (strength ? strengthBudget(strength, hurt >= ReflexTuning.painFrom) : 1));
+      const stand = drive.stand = new Stand(stumble!.budget! * (strength ? strengthBudget(strength, (options?.painSensitivity ?? hurt) >= ReflexTuning.painFrom) : 1));
       // Led (stage 4a): its owner goes on running it. The balancer has no animation for an owner to lead.
       if (stumble!.led && !DevFlags.balancer) {
         stand.led = true;
@@ -1385,7 +1388,7 @@ export class Gore implements GoreSystem {
     const stumble = options.stumble;
     const strength = options.strength;
     if (stumble?.budget !== undefined) {
-      stand.budget = Math.min(stand.budget, stumble.budget * (strength ? strengthBudget(strength, down.hurt >= ReflexTuning.painFrom) : 1));
+      stand.budget = Math.min(stand.budget, stumble.budget * (strength ? strengthBudget(strength, (options.painSensitivity ?? down.hurt) >= ReflexTuning.painFrom) : 1));
       stand.reel(true);
       return false;
     }
@@ -1504,6 +1507,11 @@ export class Gore implements GoreSystem {
   private strikeDown(body: DeadBody, rag: Rag, options: KnockdownOptions | undefined, fresh = false): void {
     const muscle = rag.muscle;
     if (options?.strength && !fresh) muscle?.strengthen(options.strength);
+    if (!fresh && body.down && muscle?.reflex && options?.cost !== undefined) {
+      if (options.rise !== undefined) body.down.rise = options.rise;
+      if (options.hurt !== undefined) body.down.hurt = muscle.reflex.hurt = options.hurt;
+      if (options.lie !== undefined) muscle.reflex.lie = options.lie;
+    }
     const stumble = muscle?.collapse?.alive ? muscle.collapse : null;
     // Health loss belongs to the hit, even when its impulse is split over several parts or absent.
     let cost = options?.cost ?? 0;
@@ -2090,14 +2098,19 @@ export class Gore implements GoreSystem {
     }
     _v2.copy(hips.p);
     _q.copy(hips.q);
-    rag.destroy();
-    this.release(b);
-
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
     const start = reflex.startHips;
     const root = char.root;
-    root.position.set(_v2.x - (start.x * c + start.z * s), reflex.groundY, _v2.z - (-start.x * s + start.z * c));
+    _v.set(_v2.x - (start.x * c + start.z * s), reflex.groundY, _v2.z - (-start.x * s + start.z * c));
+    const height = char.rig.height * (reflex.kind === 'crawl' ? 0.36 : 1);
+    if (!placeRecovery(this.ctx.physics, _v2, height, _v)) {
+      b.down!.retryAt = this.ctx.time.elapsed + 0.25;
+      return;
+    }
+    rag.destroy();
+    this.release(b);
+    root.position.copy(_v);
     root.rotation.set(0, yaw, 0);
     _v3.copy(_v2).sub(root.position).applyAxisAngle(_up, -yaw);
     char.bones[0]!.position.copy(_v3);
@@ -2650,6 +2663,11 @@ export class Gore implements GoreSystem {
   }
 
   private freezeLimb(l: LooseLimb): void {
+    // A busy frame can reclaim the physics budget even while a limb is flying.
+    if (!l.stakes.length && !this.hanging.charOf(l) && !l.rag.parts.some(p => supported(this.ctx.physics, p.p, 0.55))) {
+      this.sinkLimb(l);
+      return;
+    }
     this.hanging.slept(l);
     l.restedAt = this.ctx.time.elapsed;
     l.rag.freeze(leavesCapsules() && l.stakes.length === 0);
@@ -6558,7 +6576,7 @@ export class Gore implements GoreSystem {
         b.down.landed = reflex ? reflex.phase !== 'fall' : !b.down.standing && rag.calm > 0;
         b.down.groundY = reflex ? reflex.groundY : b.down.center.y;
         if (drive?.stand?.caught) this.handStanding(b, drive);
-        else if (rag.muscle?.reflex?.ready) this.handBack(b);
+        else if (rag.muscle?.reflex?.ready && now >= b.down.retryAt) this.handBack(b);
         continue;
       }
       if (

@@ -3,6 +3,7 @@
  * ground through nav height. Every frame this does a little arithmetic per enemy; anything costlier is cached.
  */
 import * as THREE from 'three';
+import { clearRise, slideBody, sweepBody } from '../characters/bodyCollision';
 import { CG, type DamageInfo, type RayHit } from '../core/contracts';
 import { clamp, damp, dampAngle } from '../core/math';
 import { moveShare } from '../gore/stand';
@@ -233,38 +234,78 @@ function separate(e: Enemy, w: AiWorld, alive: readonly Enemy[]): void {
   }
 }
 
+const travel = new THREE.Vector3();
+
+function heightOf(e: Enemy): number {
+  return (e.char.rig?.height ?? e.def.eyeHeight + 0.2) * (e.maim?.legs === 0 || e.char.anim?.prone ? 0.36 : 1);
+}
+
+/** Scripted poses, rescues and carries can move the root outside the steering update. */
+export function moveToPose(e: Enemy, w: AiWorld, target: THREE.Vector3, prone = false): void {
+  const height = prone ? e.char.rig.height * 0.36 : heightOf(e);
+  // A downward key on a planted foot must still allow travel along the floor.
+  travel.subVectors(target, e.position).setY(0);
+  slideBody(w.ctx.physics, e.position, height, travel, 0.06);
+  e.position.add(travel);
+  const dy = target.y - e.position.y;
+  if (dy === 0) return;
+  const hit = sweepBody(w.ctx.physics, e.position, height, travel.set(0, dy, 0));
+  e.position.y += dy * (hit?.fraction ?? 1);
+}
+
+/** A nearby nav cell can still be on the far side of a wall. */
+export function reachableStep(e: Enemy, w: AiWorld, to: THREE.Vector3): boolean {
+  if (Math.abs(to.y - e.position.y) > STEP_UP) return false;
+  const h = heightOf(e);
+  return !sweepBody(w.ctx.physics, e.position, h, travel.subVectors(to, e.position), Math.min(h * 0.42, STEP_UP));
+}
+
 function integrateAir(e: Enemy, w: AiWorld, dt: number): void {
   const pushDecay = Math.exp(-7 * dt);
   const reelDecay = Math.exp(-2.6 * dt);
   e.push.multiplyScalar(pushDecay);
   e.reel.multiplyScalar(reelDecay);
   e.verticalSpeed += GRAVITY * dt;
-  const airNx = e.position.x + (e.velocity.x + e.push.x + e.reel.x) * dt;
-  const airNz = e.position.z + (e.velocity.z + e.push.z + e.reel.z) * dt;
+  const height = heightOf(e);
+  const physics = w.ctx.physics;
   const outpost = w.enemies?.outpost;
-  if (outpost && outpost.blocksRoomEntry(e, airNx, airNz)) {
-    e.velocity.x = e.velocity.z = 0;
-    e.push.x = e.push.z = 0;
-  } else {
-    e.position.x = airNx;
-    e.position.z = airNz;
-  }
-  e.position.y += e.verticalSpeed * dt;
+  travel.set((e.velocity.x + e.push.x + e.reel.x) * dt, 0, (e.velocity.z + e.push.z + e.reel.z) * dt);
   if (e.flightLeft > 0) {
     e.flightLeft -= dt;
-    // A leap ends over the spot it was aimed at. A long one moves far enough in a slow frame to step over a narrow
-    // landing, and with nothing to stop it, it would carry on off the edge of the map.
     if (e.flightLeft <= 0) {
-      if (!outpost || !outpost.blocksRoomEntry(e, e.leapTarget.x, e.leapTarget.z)) {
-        e.position.x = e.leapTarget.x;
-        e.position.z = e.leapTarget.z;
-      }
+      // Include the landing correction in the sweep. Never warp to a target after hitting a wall.
+      travel.subVectors(e.leapTarget, e.position).setY(0);
       e.velocity.x = e.velocity.z = 0;
     }
   }
+  if (outpost?.blocksRoomEntry(e, e.position.x + travel.x, e.position.z + travel.z)) {
+    travel.setScalar(0);
+    e.velocity.x = e.velocity.z = e.push.x = e.push.z = e.flightLeft = 0;
+  } else if (slideBody(physics, e.position, height, travel, 0.04)) {
+    e.flightLeft = 0;
+  }
+  e.position.add(travel);
+  const before = e.position.y;
+  travel.set(0, e.verticalSpeed * dt, 0);
+  // Cast just the leading cap vertically. A flank already brushing a wall at takeoff
+  // must not be mistaken for a ceiling.
+  const r = height * 0.17;
+  _p.copy(e.position);
+  _p.y += e.verticalSpeed > 0 ? height - r : r + 0.02;
+  const hit = physics?.sweepCapsule?.(_p, r, 0, travel, CG.World, false);
+  e.position.y += travel.y * (hit?.fraction ?? 1);
   if (fellBelowKillPlane(e, w)) return;
-  if (e.verticalSpeed > 0) return;
-  const ground = w.ctx.world.nav.groundHeight(e.position.x, e.position.y + 1, e.position.z);
+  if (e.verticalSpeed > 0) {
+    if (hit) {
+      e.position.y -= 0.012;
+      e.verticalSpeed = e.flightLeft = 0;
+    }
+    return;
+  }
+  // groundHeight itself allows half a metre above the query. Only land on floors crossed on the way down.
+  let ground = hit && hit.normal.y > 0.45 ? e.position.y + 0.02
+    : w.ctx.world.nav.groundHeight(e.position.x, before - 0.45, e.position.z);
+  if (ground > before + 0.06) ground = NaN;
   if (Number.isNaN(ground)) {
     // Over a hole with no floor below. Nearest ground if there is any, or a body that can never land stalls the wave.
     if (e.position.y >= FELL_OUT_Y) return;
@@ -296,6 +337,8 @@ function tryJumpUp(e: Enemy, w: AiWorld, dir: THREE.Vector3): boolean {
   if (rise < STEP_UP || rise > JUMP_HEIGHT) return false;
   const outpost = w.enemies?.outpost;
   if (outpost && outpost.blocksRoomEntry(e, x, z)) return false;
+  // An upper storey is not a ledge if the ceiling is in the way.
+  if (clearRise(w.ctx.physics, e.position, heightOf(e), rise) < rise) return false;
   _q.set(x, landing, z);
   e.char.anim.play('leap');
   leapTo(e, _q, clamp(0.45 + rise * 0.07, 0.45, 0.9), 1);
@@ -441,6 +484,12 @@ function moveOnGround(e: Enemy, w: AiWorld, stepX: number, stepZ: number, dt: nu
     }
   }
 
+  const height = heightOf(e);
+  travel.set(nx - e.position.x, 0, nz - e.position.z);
+  if (slideBody(w.ctx.physics, e.position, height, travel, Math.min(height * 0.42, STEP_UP))) {
+    nx = e.position.x + travel.x;
+    nz = e.position.z + travel.z;
+  }
   const gdx = nx - e.groundSampleAt.x;
   const gdz = nz - e.groundSampleAt.y;
   if (gdx * gdx + gdz * gdz >= GROUND_SAMPLE_STEP_SQ) {
@@ -463,6 +512,11 @@ function moveOnGround(e: Enemy, w: AiWorld, stepX: number, stepZ: number, dt: nu
       e.verticalSpeed = 0;
       e.position.x = nx;
       e.position.z = nz;
+      return;
+    }
+    const rise = ground - e.position.y;
+    if (rise > 0.01 && clearRise(w.ctx.physics, _q.set(nx, e.position.y, nz), height, rise) < rise) {
+      blocked(e, w, dt, wanted);
       return;
     }
     e.groundY = ground;
@@ -502,7 +556,7 @@ function trackProgress(e: Enemy, w: AiWorld, dt: number, wanted: number): void {
   e.stuck = 0;
   e.lastProgress.copy(e.position);
   if (e.mode === 'flow' || w.now < e.flowUntil) {
-    if (w.ctx.world.nav.nearest(e.position, 3, _p)) {
+    if (w.ctx.world.nav.nearest(e.position, 3, _p) && reachableStep(e, w, _p)) {
       const outpost = w.enemies?.outpost;
       if (outpost && outpost.blocksRoomEntry(e, _p.x, _p.z)) return;
       e.position.copy(_p);

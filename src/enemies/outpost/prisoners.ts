@@ -12,6 +12,7 @@
  */
 import { fireGives } from './fireFear';
 import * as THREE from 'three';
+import { moveToPose } from '../movement';
 import type { PlayerDamage } from '../../core/contracts';
 import { chance, clamp } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
@@ -442,8 +443,9 @@ export class Prisoners {
       }
       _b.copy(holder.forward).setY(0).normalize();
       const p = holder.position;
-      e.position.set(p.x + _b.x * HOLD_FORWARD + _b.z * HOLD_SIDE, p.y, p.z + _b.z * HOLD_FORWARD - _b.x * HOLD_SIDE);
-      e.groundY = p.y;
+      _a.set(p.x + _b.x * HOLD_FORWARD + _b.z * HOLD_SIDE, p.y, p.z + _b.z * HOLD_FORWARD - _b.x * HOLD_SIDE);
+      moveToPose(e, this.w, _a);
+      e.groundY = e.position.y;
       e.yaw = Math.atan2(_b.x, _b.z);
     }
   }
@@ -463,8 +465,9 @@ export class Prisoners {
     const e = h.e;
     _b.copy(player.forward).setY(0).normalize();
     // Off to one side of the view, the way a man holds someone he means to shoot past.
-    e.position.set(player.position.x + _b.x * HOLD_FORWARD + _b.z * HOLD_SIDE, player.position.y, player.position.z + _b.z * HOLD_FORWARD - _b.x * HOLD_SIDE);
-    e.groundY = player.position.y;
+    _a.set(player.position.x + _b.x * HOLD_FORWARD + _b.z * HOLD_SIDE, player.position.y, player.position.z + _b.z * HOLD_FORWARD - _b.x * HOLD_SIDE);
+    moveToPose(e, w, _a);
+    e.groundY = e.position.y;
     e.yaw = Math.atan2(_b.x, _b.z);
     const v = player.velocity;
     const speed = Math.hypot(v.x, v.z);

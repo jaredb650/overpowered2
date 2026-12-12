@@ -261,6 +261,9 @@ export class Enemy implements EnemyInstance {
   bodyStrength = 1;
   /** Seconds of get-up left once it has. */
   rising = 0;
+  /** Largest recent share of health lost. A stagger can take a few steps before it becomes a fall. */
+  fallDamage = 0;
+  fallDamageAt = -Infinity;
   /** How long this get-up runs, and how long it stands there after, for when gore gives it back. */
   riseSeconds = 0;
   dazeSeconds = 0;
@@ -418,6 +421,8 @@ export class Enemy implements EnemyInstance {
     this.downed = false;
     this.physical = false;
     this.bodyStrength = 1;
+    this.fallDamage = 0;
+    this.fallDamageAt = -Infinity;
     this.rising = this.riseSeconds = this.dazeSeconds = 0;
     this.owed = 0;
     this.predead = 0;

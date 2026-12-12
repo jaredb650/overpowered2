@@ -5,8 +5,10 @@
  * a frame cap, sight on the director's ray budget, and animation at a distance-based LOD.
  */
 import * as THREE from 'three';
+import { clearRise, slideBody } from '../characters/bodyCollision';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { CG, type CharacterInstance, type CorpsePlate, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
+import { constrainPose } from '../characters/animation/poseCollision';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
 import { mayAim, StandTuning } from '../gore/stand';
@@ -743,7 +745,7 @@ export class EnemyManager implements EnemySystem {
     if (!e) return null;
     e.entrance = 'boss';
     e.airborne = true;
-    e.position.y += 42;
+    e.position.y += clearRise(this.ctx.physics, e.position, e.char.rig.height, 42);
     e.verticalSpeed = -46;
     this.telegraphs.zone(landing, id === 'titan' ? 16 : 9, 0.9, 0xff5a1e);
     return e;
@@ -1537,10 +1539,16 @@ export class EnemyManager implements EnemySystem {
     const { w, ctx } = this;
     if (e.entrance === 'gate') {
       e.entranceTime -= dt;
-      e.position.addScaledVector(e.entranceDir, e.def.speed * 0.6 * dt);
-      e.velocity.copy(e.entranceDir).multiplyScalar(e.def.speed * 0.6);
-      const ground = ctx.world.nav.groundHeight(e.position.x, e.position.y + 1, e.position.z);
-      if (!Number.isNaN(ground)) e.position.y = ground;
+      const step = _a.copy(e.entranceDir).setY(0).multiplyScalar(e.def.speed * 0.6 * dt);
+      slideBody(ctx.physics, e.position, e.char.rig.height, step, 0.4);
+      e.velocity.copy(step).multiplyScalar(dt > 0 ? 1 / dt : 0);
+      e.position.add(step);
+      const ground = ctx.world.nav.groundHeight(e.position.x, e.position.y + 0.25, e.position.z);
+      const rise = ground - e.position.y;
+      if (Math.abs(rise) <= 0.75 && (rise <= 0 || clearRise(ctx.physics, e.position, e.char.rig.height, rise) === rise)) {
+        e.position.y = e.groundY = ground;
+        e.groundSampleAt.set(e.position.x, e.position.z);
+      }
       if (e.entranceTime <= 0) e.entrance = 'none';
       return;
     }
@@ -1622,6 +1630,9 @@ export class EnemyManager implements EnemySystem {
     if (!e.physical) e.char.anim.update(dt, drawn);
     // A motion of the whole body over the animation (an Elite's roll, outpost/elite/survivalStunts.ts).
     if (!e.physical) e.eliteBody?.stunt?.(e, dt, this.ctx);
+    if (!e.physical && drawn < 3) {
+      constrainPose(this.ctx.physics, e.char, e.rising > 0 || e.pinned || e.maim.legs === 0 || e.char.anim.prone === true);
+    }
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);
   }

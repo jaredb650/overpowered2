@@ -26,7 +26,8 @@ import { ENEMIES } from '../enemies/data';
 import type { Director } from '../enemies/director';
 import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
-import { updateMovement } from '../enemies/movement';
+import { constrainPose } from '../characters/animation/poseCollision';
+import { reachableStep, updateMovement } from '../enemies/movement';
 import { ACTIVE } from '../contracts/select';
 import { CoverMap, type CoverSpot, type SpotQuery, type SpotReading } from '../enemies/outpost/cover';
 import { RouteFinder, type NavGrid, type Route } from '../enemies/outpost/routes';
@@ -932,7 +933,7 @@ export class AllySystem implements GameSystem {
       if (moved < STALL_METRES && e.stagger <= 0) {
         if (++a.stalls >= 3) {
           a.stalls = 0;
-          if (this.ctx.world.nav.nearest(e.position, 3, _a)) {
+          if (this.ctx.world.nav.nearest(e.position, 3, _a) && reachableStep(e, this.w, _a)) {
             e.position.copy(_a);
             e.groundY = _a.y;
             e.groundSampleAt.set(_a.x, _a.z);
@@ -1062,6 +1063,7 @@ export class AllySystem implements GameSystem {
     l.grounded = !e.airborne;
     e.char.anim.setLocomotion(l);
     e.char.anim.update(dt, e.lod);
+    if (e.lod < 3) constrainPose(this.ctx.physics, e.char, a.state === 'down');
     e.char.setLod?.(e.lod);
     e.char.setShadowActive?.(dist < 54);
   }

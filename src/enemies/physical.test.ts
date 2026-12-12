@@ -404,6 +404,27 @@ describe('hit again while it is on its muscles', () => {
     expect(gore.unpresent).toHaveBeenCalledTimes(1);
   });
 
+  it('the same knockback gets a quick recovery for a graze and a slow one for a painful hit', () => {
+    told.level = 'felled';
+    const { manager, spawn, knockdown } = world();
+    const recover = (amount: number) => {
+      const e = spawn('gunner');
+      manager.applyDamage(e, round(amount));
+      expect(e.downed).toBe(true);
+      const o = knockdown.mock.calls.at(-1)![1]!;
+      expect(e.riseSeconds).toBe(o.rise);
+      return { rise: o.rise!, hurt: o.hurt!, lie: o.lie!, daze: e.dazeSeconds };
+    };
+    const light = recover(4);
+    const heavy = recover(48);
+    expect(light.hurt).toBeLessThan(0.2);
+    expect(light.rise).toBeLessThan(1);
+    expect(light.lie).toBeLessThan(heavy.lie);
+    expect(light.daze).toBeLessThan(heavy.daze);
+    expect(heavy.rise).toBeGreaterThan(2 * light.rise);
+    expect(heavy.hurt).toBeGreaterThan(0.8);
+  });
+
   it('a hit that fells it takes it off its feet: downed, on the same body', () => {
     const { manager, spawn, calls, bodies } = world();
     const e = spawn('gunner');

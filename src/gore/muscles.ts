@@ -12,6 +12,7 @@
  * about 5% more spin than hard limits at worst, and a drift of around 0.1 m/s.
  */
 import * as THREE from 'three';
+import { slideBody } from '../characters/bodyCollision';
 import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
@@ -72,6 +73,8 @@ export interface KnockdownOptions {
   rise?: number;
   /** 0 feels nothing and gets straight up, 1 is badly hurt. */
   hurt?: number;
+  /** Pain sensitivity governs balance even when the current injury is minor. */
+  painSensitivity?: number;
   /** Where a hand should go. */
   wound?: { bone: number; point: THREE.Vector3 };
   /**
@@ -2282,7 +2285,9 @@ export class MuscleState {
       drive.ghost.copy(drive.leadAt);
       drive.facing.set(0, Math.sin(drive.leadYaw / 2), 0, Math.cos(drive.leadYaw / 2));
     } else {
-      drive.ghost.addScaledVector(drive.drift, dt);
+      _a.copy(drive.drift).multiplyScalar(dt);
+      if (drive.alive) slideBody(this.rag.physics, drive.ghost, this.rag.source.rig.height, _a, 0.35);
+      drive.ghost.add(_a);
       drive.drift.multiplyScalar(Math.exp(-t.driftDecay * dt));
     }
 

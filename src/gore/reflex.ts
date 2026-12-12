@@ -691,7 +691,7 @@ export class Reflex {
       }
       return;
     }
-    const push = this.hurt < t.painFrom ? t.pushUnhurt : t.pushSeconds;
+    const push = lerp(t.pushUnhurt, t.pushSeconds, this.hurt);
     this.effort = Math.min(1, this.effort + dt / push);
     const hips = this.rag.parts[0]!;
     const chest = this.spine ?? hips;
@@ -719,7 +719,7 @@ export class Reflex {
       }
     }
     // It has not got there. The clip does it all, as it did before.
-    if (this.time > t.upPatience) {
+    if (this.time > lerp(1.4, t.upPatience, this.hurt)) {
       this.startU = 0;
       this.enter('gather');
     }
@@ -810,7 +810,9 @@ export class Reflex {
     this.groundIn = ReflexTuning.groundEvery;
     _origin.copy(chest.p);
     _origin.y += 0.2;
-    if (this.rag.physics.raycastInto(_origin, DOWN, 40, CG.World, _ray)) this.groundY = _ray.point.y;
+    if (this.rag.physics.raycastInto(_origin, DOWN, 40, CG.World, _ray) && _ray.distance > 0 && _ray.normal.y > 0.45) {
+      this.groundY = _ray.point.y;
+    }
   }
 
   private advance(hips: RagPart, dt: number): void {
@@ -828,7 +830,7 @@ export class Reflex {
         if (!this.canPush()) this.abortStruggle();
         else this.push(dt);
       }
-    } else if (this.dying < 0 && !this.seize?.active && this.time > (this.pushed ? t.upGather : t.gatherSeconds)) {
+    } else if (this.dying < 0 && !this.seize?.active && this.time > (this.pushed ? t.upGather : lerp(0.22, t.gatherSeconds, this.hurt))) {
       this.ready = true;
     }
   }

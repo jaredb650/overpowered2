@@ -96,7 +96,7 @@ export interface AlwaysOnHost {
 
 const _v = new THREE.Vector3();
 const _stumble: NonNullable<KnockdownOptions['stumble']> = { seconds: 1, budget: 1, led: true, told: false, keep: true };
-const _take: KnockdownOptions = { velocity: _v, stumble: _stumble, hurt: 0.4, lie: 0.8, rise: 1.6 };
+const _take: KnockdownOptions = { velocity: _v, stumble: _stumble, hurt: 0, lie: 0.15, rise: 0.7 };
 
 interface Slot extends Candidate {
   e: Enemy | null;
@@ -210,8 +210,8 @@ export class AlwaysOn {
     e.physical = true;
     e.bodyStrength = 1;
     // A fall it then takes by itself (in a crowd, off a ledge) lies and gets up as a light knockdown does.
-    e.riseSeconds = 1.6;
-    e.dazeSeconds = 0.5;
+    e.riseSeconds = _take.rise!;
+    e.dazeSeconds = 0;
     this.taken++;
     this.hold(e);
   }

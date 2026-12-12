@@ -4,6 +4,7 @@
  * happened to him.
  */
 import * as THREE from 'three';
+import { moveToPose } from '../movement';
 import { chance, dampAngle, rand } from '../../core/math';
 import type { AiWorld } from '../aiWorld';
 import { bolted, panic, scorched } from '../behaviours';
@@ -33,6 +34,7 @@ const MAX_STALLS = 2;
 const KNEEL_DELAY = 0.75;
 const DRAG_SPEED = 1.7;
 const DRAG_OFFSET = 1.1;
+const dragTarget = new THREE.Vector3();
 const REACH_PATIENT = 1.6;
 const TREAT_SECONDS = 4.5;
 const MEDIC_TREAT_SECONDS = 2.6;
@@ -732,11 +734,11 @@ function beginTreatment(e: Enemy, w: AiWorld, s: Soldier): void {
 }
 
 /** Hauls the casualty along behind him, keeping the distance of a pair of arms. */
-function haul(e: Enemy, patient: Enemy): void {
+function haul(e: Enemy, patient: Enemy, w: AiWorld): void {
   const dx = patient.position.x - e.position.x, dz = patient.position.z - e.position.z;
   const d = Math.hypot(dx, dz) || 1;
-  patient.position.x = e.position.x + (dx / d) * DRAG_OFFSET;
-  patient.position.z = e.position.z + (dz / d) * DRAG_OFFSET;
+  dragTarget.set(e.position.x + (dx / d) * DRAG_OFFSET, patient.position.y, e.position.z + (dz / d) * DRAG_OFFSET);
+  moveToPose(patient, w, dragTarget, true);
   patient.yaw = Math.atan2(-dx, -dz);
 }
 
@@ -790,7 +792,7 @@ const aid: Behaviour = {
       } else beginTreatment(e, w, s);
     } else if (s.aidStage === 'drag') {
       lookAt(e, patient.e.position, dt);
-      haul(e, patient.e);
+      haul(e, patient.e, w);
       if (walkRoute(e, s, w)) beginTreatment(e, w, s);
     } else if (w.now >= s.aidUntil) {
       o.wounds.revive(patient, patient.e.maxHealth * REVIVE_HEALTH);

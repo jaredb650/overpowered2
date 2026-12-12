@@ -23,6 +23,7 @@
  * What a hit does to one of them is ../wounds, which this owns and calls ahead of every man's frame.
  */
 import * as THREE from 'three';
+import { reachableStep } from '../movement';
 import { HumanoidBone as B } from '../../characters/rig';
 import { CG, type DamageInfo, type PlayerSystem, type RayHit } from '../../core/contracts';
 import type { DamageResult, EnemyId, EnemyInstance, KillEvent, WeaponId } from '../../core/gameplay';
@@ -1119,7 +1120,7 @@ export class Outpost {
    * the flow field. Soldiers do not use it, so this does the same job: back to the nearest floor.
    */
   private unstick(e: Enemy): void {
-    if (!this.w.ctx.world.nav.nearest(e.position, 3, _a)) return;
+    if (!this.w.ctx.world.nav.nearest(e.position, 3, _a) || !reachableStep(e, this.w, _a)) return;
     e.position.copy(_a);
     e.groundY = _a.y;
     e.groundSampleAt.set(_a.x, _a.z);

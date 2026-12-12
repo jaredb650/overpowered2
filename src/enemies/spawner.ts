@@ -3,6 +3,7 @@
  * always comes to the player, and the bigger map never turns into a long walk with nothing on it.
  */
 import * as THREE from 'three';
+import { clearRise } from '../characters/bodyCollision';
 import type { SpawnPoint } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import { rand, randInt } from '../core/math';
@@ -167,7 +168,7 @@ export class Spawner {
   private drop(e: Enemy): void {
     e.entrance = 'drop';
     e.airborne = true;
-    e.position.y += DROP_HEIGHT;
+    e.position.y += clearRise(this.w.ctx.physics, e.position, e.char.rig.height, DROP_HEIGHT);
     e.verticalSpeed = -rand(16, 24);
     e.velocity.set(0, 0, 0);
   }

@@ -2,7 +2,7 @@
  * The gore update's G1 and G2 on real Rapier: a rocket's kill cracks the trunk, the pieces are thrown up and out of where
  * the fireball is at full weight, they trail blood, the mid-size slabs are there, and it all comes down near.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { droneRig, humanoidRig, HumanoidBone as B, skitterRig } from '../characters/rig';
 import type { Ctx, DamageInfo } from '../core/contracts';
@@ -422,5 +422,62 @@ describe('a machine bursts into its own hull (the volume audit, for machines)', 
     expect(chunks().filter(c => c.kind === 'scrap').length).toBe(7);
     step(240);
     for (const piece of halves()) expect(piece.mesh.position.y).toBeLessThan(1);
+  });
+});
+
+describe('airborne debris safeguards', () => {
+  it('bursts once for a single bad link, distributed stretch, and a corrupt point without drawing a spike', () => {
+    const spray = vi.spyOn(gore.blood, 'spray');
+    try {
+      for (let k = 0; k < 3; k++) {
+        gore.ropes.spill(v(0, 1, 0), v(0, 0, 0));
+        const x = gore.ropes.loosePoints()[0]!;
+        if (k === 0) x[13] = 20;
+        if (k === 1) for (let i = 0; i < x.length; i += 3) x.set([0, 1 + i / 15, 0], i);
+        if (k === 2) x[13] = NaN;
+        step(2);
+        expect(gore.ropes.live).toBe(0);
+        expect(spray).toHaveBeenCalledTimes(k + 1);
+        expect(Number.isFinite(spray.mock.calls[k]![0].lengthSq())).toBe(true);
+      }
+    } finally {
+      spray.mockRestore();
+    }
+  });
+
+  it('removes a hanging strand when its anchor shoots into the sky', () => {
+    const owner = new THREE.Group();
+    scene.add(owner);
+    owner.position.y = 1;
+    gore.ropes.hang(owner, v(0, 0, 0), owner);
+    step(1);
+    expect(gore.ropes.live).toBe(1);
+    owner.position.y += 10;
+    step(1);
+    expect(gore.ropes.live).toBe(0);
+    owner.removeFromParent();
+  });
+
+  it('cleans a sleeping piece and releases the strand after their platform disappears, preserving grounded debris', () => {
+    const platform = physics.addStaticBox(v(30, 2, 0), v(3, 0.2, 3), null, 'concrete');
+    physics.flushQueries();
+    gore.chunks.spawn('meat', 30, 2.3, 0, 0, 0, 0, 0.06);
+    gore.chunks.spawn('meat', 10, 0.1, 0, 0, 0, 0, 0.06);
+    gore.ropes.spill(v(30, 2.4, 0), v(0, 0, 0));
+    step(150);
+    expect(gore.chunks.aliveOf('meat')).toBe(2);
+    expect(gore.ropes.loosePoints()[0]![1]).toBeGreaterThan(2);
+    physics.world.removeCollider(platform, false);
+    physics.flushQueries();
+    step(150);
+    expect(gore.chunks.aliveOf('meat')).toBe(1);
+    expect(chunks()[0]!.p.y).toBeLessThan(0.2);
+    expect(gore.ropes.loosePoints()[0]![1]).toBeLessThan(0.2);
+  });
+
+  it('retires an unsupported piece when the physics budget runs out over a void', () => {
+    gore.chunks.spawn('heart', 80, 5, 0, 0, 0, 0, 0.05);
+    for (let i = 0; i < ChunkTuning.maxBodies; i++) gore.chunks.spawn('meat', 0, 1, 0, 0, 0, 0, 0.04);
+    expect(gore.chunks.aliveOf('heart')).toBe(0);
   });
 });

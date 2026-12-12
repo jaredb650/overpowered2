@@ -18,6 +18,9 @@ export const RopeTuning = {
   segment: 0.115,
   /** Thick enough to read at 10 m: a loop of bowel is about this, swollen. */
   radius: 0.04,
+  /** Relative to the fully paid-out strand. Check local tears as well as distributed stretch. */
+  maxLinkStretch: 2.8,
+  maxStretch: 1.55,
   gravity: 14,
   iterations: 6,
   /** Velocity kept a step in the air, and the share of its sideways motion a point on the floor keeps. */
@@ -83,6 +86,7 @@ class Rope {
   born = 0;
   /** World time it stopped moving for good, or -1. */
   restAt = -1;
+  checkAt = 0;
   serial = 0;
   readonly x = new Float32Array(RopeTuning.points * 3);
   readonly px = new Float32Array(RopeTuning.points * 3);
@@ -212,6 +216,7 @@ export class RopeField {
     r.alive = true;
     r.serial = ++this.serial;
     r.born = this.ctx.time.elapsed;
+    r.checkAt = r.born + 0.5;
     r.restAt = -1;
     r.target = null;
     r.owner = null;
@@ -495,6 +500,54 @@ export class RopeField {
     return r ? out.set(r.x[i * 3]!, r.x[i * 3 + 1]!, r.x[i * 3 + 2]!) : null;
   }
 
+  private burst(r: Rope): void {
+    // Last good position, never a corrupt point or a newly teleported anchor.
+    if (Number.isFinite(r.last.lengthSq())) {
+      this.blood.spray(r.last, _down, 12, 3.5, 2.2, 0.075 * r.thick);
+      this.blood.burst(r.last, _down, 0.45 * r.thick);
+    }
+    r.owner = r.target = null;
+    r.alive = false;
+    this.dirty = r.dirty = true;
+  }
+
+  private stretched(r: Rope): boolean {
+    const x = r.x;
+    const limit = r.targetSegment * RopeTuning.maxLinkStretch;
+    let length = 0;
+    for (let i = 3; i < x.length; i += 3) {
+      const dx = x[i]! - x[i - 3]!, dy = x[i + 1]! - x[i - 2]!, dz = x[i + 2]! - x[i - 1]!;
+      const link = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(link <= limit)) return true; // Includes NaN.
+      length += link;
+    }
+    return length > (RopeTuning.points - 1) * r.targetSegment * RopeTuning.maxStretch;
+  }
+
+  /** Sleeping strands and fixed snags can outlive the prop or corpse they landed on. */
+  private checkSupport(r: Rope): void {
+    let supported = false;
+    let released = false;
+    for (let i = 0; i < RopeTuning.points; i++) {
+      if (!r.held[i] && (r.restAt < 0 || supported)) continue;
+      _p.fromArray(r.x, i * 3);
+      _p.y += 0.03;
+      if (this.under(_p, 0.08 + RopeTuning.radius * r.thick * 1.2, true)
+        || this.ctx.physics.overlapCapsule?.(_p, 0.1 * r.thick, 0, DRAPE_ON)) {
+        supported = true;
+      } else if (r.held[i]) {
+        r.held[i] = 0;
+        r.snags--;
+        released = true;
+        r.restAt = -1;
+      }
+    }
+    if (!released && supported) return;
+    r.restAt = -1;
+    r.still = 0;
+    r.floors.fill(-1e4);
+  }
+
   update(dt: number): void {
     if (!this.mesh || dt <= 0) return;
     const now = this.ctx.time.elapsed;
@@ -518,6 +571,14 @@ export class RopeField {
         r.dirty = true;
         this.dirty = true;
         continue;
+      }
+      if (this.stretched(r)) {
+        this.burst(r);
+        continue;
+      }
+      if (loose && now >= r.checkAt && (r.restAt >= 0 || r.snags > 0)) {
+        r.checkAt = now + 0.5;
+        this.checkSupport(r);
       }
       anyAlive = true;
       if (r.restAt >= 0) {
@@ -550,17 +611,9 @@ export class RopeField {
         const dy = pinY - r.anchorY;
         const dz = pinZ - r.anchorZ;
         const dSq = dx * dx + dy * dy + dz * dz;
-        if (dSq > 0.75 * 0.75) {
-          // Anchor was launched at high speed (> ~45 m/s at 60 Hz): tear the gut loose instead of stretching a straight rod.
-          r.target = null;
-          r.owner = null;
-          r.looped = false;
-          r.restAt = -1;
-          r.born = now;
-          r.anchorX = NaN;
-          r.anchorY = NaN;
-          r.anchorZ = NaN;
-          r.floorsSeeded = 0;
+        if (!Number.isFinite(pinX + pinY + pinZ + endX + endY + endZ) || dSq > 0.75 * 0.75) {
+          this.burst(r);
+          continue;
         } else {
           const stillAnchor = dSq < 1e-4;
           if (stillAnchor && r.floorsSeeded >= P) {
@@ -576,30 +629,21 @@ export class RopeField {
       const camPos = (this.ctx.render?.camera as { position?: THREE.Vector3 } | undefined)?.position;
       const farRope = camPos !== undefined
         && ((x[0]! - camPos.x) ** 2 + (x[1]! - camPos.y) ** 2 + (x[2]! - camPos.z) ** 2 > 75 * 75);
-      if (farRope && r.floors[0]! > -1e3) {
-        skipGround = true;
-      }
       if (!skipGround) {
-        // From above the strand's highest point, so a point already pushed under a floor still finds that floor.
+        // Look from above the coil so a fast falling point can find a ledge it just passed.
+        // Reject hits inside solids and overhead surfaces, or each probe lifts the next one.
         let top = -Infinity;
-        for (let i = 1; i < P * 3; i += 3) top = Math.max(top, x[i]!);
-        if (farRope) {
-          // Far away (>75m): seed once with a single floor raycast across the strand instead of per-node raycasting every frame.
-          _p.set(x[0]!, top + 0.4, x[2]!);
-          const fy = this.under(_p, top + 4 - x[1]!, false) ? _hit.point.y : 0;
-          r.floors.fill(fy);
-          if (r.target) r.floorsSeeded = P;
-        } else {
-          for (let k = 0; k < t.groundPerFrame; k++) {
-            const i = r.groundAt;
-            r.groundAt = (r.groundAt + 1) % P;
-            _p.set(x[i * 3]!, top + 0.4, x[i * 3 + 2]!);
-            // A loose strand lies on whatever is under it: the world, and bodies (`DRAPE_ON`). One still hanging from a body
-            // finds only the world, or it would be held up by the body it hangs out of.
-            if (this.under(_p, top + 4 - x[i * 3 + 1]!, loose)) r.floors[i] = _hit.point.y;
-          }
-          if (r.target) r.floorsSeeded += t.groundPerFrame;
+        for (let i = 1; i < x.length; i += 3) top = Math.max(top, x[i]!);
+        const probes = farRope ? 1 : t.groundPerFrame;
+        for (let k = 0; k < probes; k++) {
+          const i = r.groundAt;
+          r.groundAt = (i + 1) % P;
+          _p.fromArray(x, i * 3);
+          _p.y = top + 0.4;
+          r.floors[i] = this.under(_p, top + 4 - x[i * 3 + 1]!, loose) && _hit.distance > 0
+            && _hit.normal.y > 0.2 && _hit.point.y <= x[i * 3 + 1]! + 0.08 ? _hit.point.y : -1e4;
         }
+        if (r.target) r.floorsSeeded += probes;
       }
       // In flight, a point or two a frame are tested along their own step: what a thrown strand hits, it slaps and stops at.
       if (loose && !farRope) {
@@ -721,6 +765,11 @@ export class RopeField {
         px[o + 2] = x[o + 2]! + (px[o + 2]! - x[o + 2]!) * floorDrag;
       }
       r.prevDt = h;
+      // Never upload even one frame of a long spike to the shared tube mesh.
+      if (this.stretched(r)) {
+        this.burst(r);
+        continue;
+      }
       // The free end (a loop's bottom) paints the floor it is dragged over.
       const e = (r.looped ? P >> 1 : P - 1) * 3;
       _p.set(x[e]!, x[e + 1]!, x[e + 2]!);
@@ -756,12 +805,8 @@ export class RopeField {
   private under(from: THREE.Vector3, max: number, drape: boolean): boolean {
     const physics = this.ctx.physics;
     if (!drape) return physics.raycastInto(from, _down, max, CG.World, _hit);
-    const excludeDynamic = (physics as { R?: { QueryFilterFlags?: { EXCLUDE_DYNAMIC?: number } } }).R?.QueryFilterFlags?.EXCLUDE_DYNAMIC;
-    if (excludeDynamic !== undefined) {
-      return (physics.raycastInto as (o: THREE.Vector3, d: THREE.Vector3, m: number, mask: number, out: RayHit, flags?: number) => boolean)(
-        from, _down, max, DRAPE_ON, _hit, excludeDynamic,
-      );
-    }
+    const excludeDynamic = physics.R?.QueryFilterFlags?.EXCLUDE_DYNAMIC;
+    if (excludeDynamic !== undefined) return physics.raycastInto(from, _down, max, DRAPE_ON, _hit, excludeDynamic);
     if (!physics.raycastInto(from, _down, max, DRAPE_ON, _hit)) return false;
     const body = (_hit.collider as { parent?(): { isFixed(): boolean } | null } | null)?.parent?.();
     if (!body || body.isFixed()) return true;

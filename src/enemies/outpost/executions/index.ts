@@ -21,6 +21,7 @@
  * into a history and worked out per cut in `readMetrics` (cutMetrics.ts).
  */
 import * as THREE from 'three';
+import { moveToPose } from '../../movement';
 import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
@@ -1511,10 +1512,11 @@ export class Executions {
             yaw = (f.yaw ?? 0) * w0;
           }
         }
-        e.position.lerpVectors(run.vFrom, run.vAt, k);
+        _b.lerpVectors(run.vFrom, run.vAt, k);
         _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
-        e.position.addScaledVector(_a, Math.max(pull, -run.backRoom));
-        e.position.y += lift;
+        _b.addScaledVector(_a, Math.max(pull, -run.backRoom));
+        _b.y += lift;
+        moveToPose(e, this.w, _b);
         e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
         e.velocity.set(0, 0, 0);
         e.mode = 'hold';

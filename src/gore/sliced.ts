@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type RayHit, type SliceFxKind, type SlicePlate } from '../core/contracts';
+import { supported } from './support';
 import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
@@ -4892,15 +4893,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   private makeRoom(want: number): number {
     let live = 0;
     for (const h of this.halves) if (h.sinking < 0) live++;
-    const now = this.ctx.time.elapsed;
     for (let i = 0; i < this.halves.length && live + want > SliceTuning.hardCap; i++) {
       const h = this.halves[i]!;
       if (h.sinking >= 0 || h.vapor >= 0) continue;
-      this.freeze(h);
-      this.onDrop?.(h.mesh);
-      if (h.ragRoot) this.onDrop?.(h.ragRoot);
-      h.root.matrixAutoUpdate = true;
-      h.sinking = now;
+      this.sink(h);
       live--;
     }
     return Math.max(0, Math.min(want, SliceTuning.hardCap - live));
@@ -5341,11 +5337,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (h.sinking >= 0 || h.vapor >= 0) continue;
       if (h.still && h.releaseAt > 0 && live <= SliceTuning.hardCap) continue;
       if (now - h.born < SliceTuning.minShown && live <= SliceTuning.hardCap) break;
-      this.freeze(h);
-      this.onDrop?.(h.mesh);
-      if (h.ragRoot) this.onDrop?.(h.ragRoot);
-      h.root.matrixAutoUpdate = true;
-      h.sinking = this.ctx.time.elapsed;
+      this.sink(h);
       live--;
     }
   }
@@ -5424,6 +5416,25 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       list[i] = list[list.length - 1]!;
       list.pop();
     }
+  }
+
+  /** Budget eviction and the simulation deadline can both arrive in midair. */
+  private settle(h: Half): void {
+    const floating = !h.pins.length && !h.peel && h.releaseAt === 0 && h.vapor < 0 && (h.rag
+      ? !h.rag.parts.some(p => supported(this.ctx.physics, p.p, 0.55))
+      : !supported(this.ctx.physics, h.mesh.position, h.side.min.distanceTo(h.side.max) * 0.5 + 0.12));
+    if (floating) {
+      h.pooled = true;
+      this.sink(h);
+    } else this.freeze(h);
+  }
+
+  private sink(h: Half): void {
+    this.freeze(h);
+    this.onDrop?.(h.mesh);
+    if (h.ragRoot) this.onDrop?.(h.ragRoot);
+    h.root.matrixAutoUpdate = true;
+    h.sinking = this.ctx.time.elapsed;
   }
 
   private freeze(h: Half): void {
@@ -5566,7 +5577,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
           this.checkFlurryLanding(h, rv, vecSpeed);
         }
         h.age += dt;
-        if (h.rag.calm > t.ragSettle || h.age > t.maxRagSimTime) this.freeze(h);
+        if (h.rag.calm > t.ragSettle || h.age > t.maxRagSimTime) this.settle(h);
         continue;
       }
       const body = h.body;
@@ -5659,7 +5670,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       else h.calm = 0;
       // A burning half floats until it is gone.
       // A peel's pieces are frozen together, once all of them lie calm: the base frozen first would let the tops go.
-      if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
+      if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.settle(h);
     }
     this.seamBleed.update(dt);
   }
@@ -6096,11 +6107,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.held.length = 0;
     for (const h of this.halves) {
       if (h.sinking >= 0 || h.vapor >= 0) continue;
-      this.freeze(h);
-      this.onDrop?.(h.mesh);
-      if (h.ragRoot) this.onDrop?.(h.ragRoot);
-      h.root.matrixAutoUpdate = true;
-      h.sinking = this.ctx.time.elapsed;
+      this.sink(h);
     }
   }
 

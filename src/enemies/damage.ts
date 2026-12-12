@@ -295,6 +295,8 @@ const KNOCKOUT_LIE = 1.5;
  * which the clip then does not have to: the mean of the two frames it pushes for, 0.24 face down and 0.3 face up.
  */
 const RISE_PUSHED = 0.27;
+/** Keep the hit that started a stumble until the delayed fall, even through smaller follow-ups. */
+const FALL_MEMORY = 0.8;
 
 /** How a knockdown goes over, where the default from its direction and strength will not do. */
 interface Knock {
@@ -2832,6 +2834,11 @@ export class DamageModel {
     this.reconcileGore(e);
     const char = e.char;
     const frac = clamp(amount / e.maxHealth, 0, 1);
+    const loss = res.blocked ? 0 : frac;
+    if (loss >= e.fallDamage || this.w.now - e.fallDamageAt > FALL_MEMORY) {
+      e.fallDamage = loss;
+      e.fallDamageAt = this.w.now;
+    }
     const bone = d.bone ?? (e.def.machine ? DroneBone.body : REGION_BONE[region] ?? 0);
     const armoured = res.blocked;
     // A soldier's grunt (audio/hitGrunts.ts) goes by this, because a guest showing the host's hit never emits `enemy:hit`.
@@ -3821,6 +3828,33 @@ export class DamageModel {
     }
   }
 
+  private recoveryPain(e: Enemy, profile: ReactionProfile, incapacitated = false): number {
+    const share = this.w.now - e.fallDamageAt <= FALL_MEMORY ? e.fallDamage : 0;
+    return profile.pain * (incapacitated ? 1 : smoothstep(0.1, 0.5, share));
+  }
+
+  private riseTime(e: Enemy, profile: ReactionProfile, hurt: number): number {
+    // With all four limbs the physical push has already played part of the clip.
+    const rest = STRUGGLE_PASS && pushesUp(e) ? 1 - RISE_PUSHED : 1;
+    return lerp(Math.min(0.95, profile.rise), profile.rise * 1.15, hurt) * rest;
+  }
+
+  /** The same hit can topple a body already on physics. A follow-up mustn't shorten a painful recovery. */
+  private updateRecovery(e: Enemy, led: boolean): void {
+    const o = this.m.knockOptions;
+    o.lie = o.rise = o.hurt = undefined;
+    const profile = profileOf(e);
+    o.painSensitivity = profile?.pain;
+    if (!profile || (!led && e.riseSeconds === 0)) return;
+    const hurt = this.recoveryPain(e, profile);
+    const rise = this.riseTime(e, profile, hurt);
+    if (!led && rise <= e.riseSeconds) return;
+    o.hurt = hurt;
+    o.rise = e.riseSeconds = rise;
+    e.dazeSeconds = profile.daze * hurt;
+    if (led) o.lie = this.facts ? lerp(0.15, profile.lie[1], hurt) : REPLICA_LIE;
+  }
+
   /** False if gore has no room for another body on the floor. */
   private knockDown(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, thrown: boolean, how?: Knock, impulseDir = dir): boolean {
     const { ctx } = this.w;
@@ -3896,17 +3930,17 @@ export class DamageModel {
     const floored = wounds?.bodyOf(e)?.floored ?? false;
     // Before gore has the body: what it hands back at the end depends on this.
     if (floored) wounds!.stayDown(e);
-    o.hurt = floored ? 1 : profile.pain * (0.5 + strength * 0.5);
+    // Impulse controls the fall, but a hard shove that barely grazed him shouldn't leave him in agony.
+    const hurt = floored ? 1 : this.recoveryPain(e, profile, cold || !!o.posture);
+    o.hurt = hurt;
+    o.painSensitivity = profile.pain;
     o.lie = floored
       ? wounds!.lieSeconds(wounds!.bodyOf(e)!)
-      : (how?.lie ?? rand(profile.lie[0], profile.lie[1]) * (0.7 + strength * 0.6) * (cold ? KNOCKOUT_LIE : 1)) * (o.posture ? SeizeTuning.livingLieMult : 1);
+      : (how?.lie ?? rand(profile.lie[0], profile.lie[1]) * lerp(0.16, 1.15, hurt) * (cold ? KNOCKOUT_LIE : 1)) * (o.posture ? SeizeTuning.livingLieMult : 1);
     // A guest's copy lies until the host's own gets up (net/world/replicas.ts rouses it), not by a clock of its own.
     if (!this.facts) o.lie = REPLICA_LIE;
-    // With all four limbs it pushes itself part of the way up on the floor, and the clip plays the rest in the rest of the time.
-    const pushes = STRUGGLE_PASS && pushesUp(e);
-    const rest = pushes ? 1 - RISE_PUSHED : 1;
-    e.riseSeconds = floored ? 0 : Math.max(0.4 * rest, profile.rise * (0.85 + strength * 0.4) * rest);
-    e.dazeSeconds = floored ? 0 : profile.daze * (thrown || cold ? 1 : strength);
+    e.riseSeconds = floored ? 0 : this.riseTime(e, profile, hurt);
+    e.dazeSeconds = floored ? 0 : profile.daze * hurt;
     o.rise = e.riseSeconds;
     if (!ctx.gore.knockdown(e.char, o)) {
       e.fallIn = 0;
@@ -3957,9 +3991,7 @@ export class DamageModel {
     const o = m.knockOptions;
     o.velocity = undefined;
     o.maxThrow = undefined;
-    o.lie = undefined;
-    o.rise = undefined;
-    o.hurt = undefined;
+    this.updateRecovery(e, true);
     // A blast reaches the body by itself (`Physics.radialImpulse`), and fire and shock push nothing.
     if (AREA_TYPES.has(d.type)) o.impulses = undefined;
     else {
@@ -4000,9 +4032,7 @@ export class DamageModel {
     const o = m.knockOptions;
     o.velocity = undefined;
     o.maxThrow = undefined;
-    o.lie = undefined;
-    o.rise = undefined;
-    o.hurt = undefined;
+    this.updateRecovery(e, false);
     const i = m.knockImpulses[0]!;
     i.bone = bone;
     i.point.copy(d.point);

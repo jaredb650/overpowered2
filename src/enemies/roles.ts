@@ -1,5 +1,6 @@
 /** Behaviours and attacks unique to one enemy: the leaper's wall game, the suicide runners, the drone's flight. */
 import * as THREE from 'three';
+import { clearRise, sweepBody } from '../characters/bodyCollision';
 import { DroneBone } from '../characters/rig';
 import { CG, type PhysicsSystem, type RayHit } from '../core/contracts';
 import { clamp, damp, dampAngle, rand } from '../core/math';
@@ -28,6 +29,7 @@ const CLING_LEAP_SECONDS = 0.8;
 
 /** Casts sideways around the leaper at head height over the floor, looking for a wall it can reach. */
 function findWall(e: Enemy, w: AiWorld, out: THREE.Vector3): boolean {
+  if (clearRise(w.ctx.physics, e.position, e.char.rig.height, CLING_HEIGHT) < CLING_HEIGHT) return false;
   const toPlayer = Math.atan2(w.player.position.x - e.position.x, w.player.position.z - e.position.z);
   for (let i = 0; i < 3; i++) {
     if (!w.director.spendRay()) return false;
@@ -73,6 +75,12 @@ export function wallCling(): Behaviour {
     },
     frame(e, w) {
       if (e.stage === 1 && w.now >= e.timerB) {
+        // A blocked flight can finish far from the planned grip.
+        if (!e.airborne || sweepBody(w.ctx.physics, e.position, e.char.rig.height, _dir.subVectors(e.scratchPoint, e.position), 0.04)) {
+          e.stage = 0;
+          e.flightLeft = 0;
+          return;
+        }
         e.stage = 2;
         e.airborne = e.ballistic = false;
         e.velocity.set(0, 0, 0);
@@ -264,8 +272,19 @@ export function hover(radius: number): Behaviour {
       e.velocity.x = damp(e.velocity.x, _dir.x * speed, e.def.accel, dt);
       e.velocity.z = damp(e.velocity.z, _dir.z * speed, e.def.accel, dt);
       e.velocity.y = damp(e.velocity.y, climb, e.def.accel, dt);
-      e.position.addScaledVector(e.velocity, dt);
-      e.position.addScaledVector(e.push, dt);
+      // The hover root is the centre of the rotors. Keep orbiting along a ceiling or wall.
+      _dir.addVectors(e.velocity, e.push).multiplyScalar(dt);
+      for (let pass = 0; pass < 2 && _dir.lengthSq() > 1e-12; pass++) {
+        const hit = w.ctx.physics.sweepCapsule?.(e.position, e.def.radius, 0, _dir, CG.World, false);
+        if (!hit) {
+          e.position.add(_dir);
+          break;
+        }
+        const fraction = Math.max(0, hit.fraction - 0.012 / _dir.length());
+        e.position.addScaledVector(_dir, fraction);
+        _dir.multiplyScalar(1 - fraction).projectOnPlane(hit.normal);
+        e.velocity.projectOnPlane(hit.normal);
+      }
       const fade = Math.exp(-5 * dt);
       e.push.multiplyScalar(fade);
       const root = e.char.root;
