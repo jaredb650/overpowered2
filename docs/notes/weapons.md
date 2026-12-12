@@ -752,7 +752,8 @@ One change outside this system: `Player.rideGround` in `src/player/Player.ts` ad
 1. Its id in the `WeaponId` union in `src/core/gameplay.ts`.
 2. One row in `WEAPONS`, placed after its base, with the family's `slot` and `base: '<the base>'`. Where the row sits is its place on the key and on the wheel.
 3. A viewmodel, and one line for it in `viewmodels/models/index.ts`.
-4. `tsc` then names three UI rows it wants: `ui/data.ts` (guide text), `ui/icons.ts`, `ui/hud/crosshair.ts`.
+4. Add the guide text in `ui/data.ts` and the crosshair in `ui/hud/crosshair.ts`.
+5. Run `npx tsx tools/bake/weaponIcons.ts` after adding or reshaping a model. Commit the updated `src/ui/weaponProfiles.ts`. The bake projects the shop’s stock models into the 96 × 32 SVGs used by the HUD and menus. Pass `--check` to check for stale icons without writing files.
 
 A member with no `base` is earned on its own (the autocannon): it needs its own place in `CACHE_ORDER` and in `TUNING.ammo.fallback`. A loadout (`setLoadout`) sets each key to the first weapon it names there, so a mission written for the autocannon still draws it on 4.
 

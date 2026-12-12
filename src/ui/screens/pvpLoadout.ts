@@ -45,7 +45,7 @@ import type { PvpBrainChipId, PvpImplantId, PvpLoadout, PvpStarterWeaponId, PvpS
 import { WEAPONS } from '../../weapons/data';
 import { MODS, moddedDef, modsClash } from '../../weapons/mods';
 import { div, h, span, type Kid } from '../dom';
-import { weaponIcon } from '../icons';
+import { weaponProfile } from '../icons';
 import '../css/pvp.css';
 
 // ---------------------------------------------------------------------------------------------
@@ -365,11 +365,8 @@ function svg(tag: string, attrs: Record<string, string | number> = {}, ...kids: 
   return el;
 }
 
-/** The silhouette icons.ts draws for a weapon, as the path alone: side-on, 96 by 32, muzzle to the right. */
-const weaponPath = (id: WeaponId): string => / d="([^"]+)"/.exec(weaponIcon(id))?.[1] ?? '';
-
 function gunGlyph(id: WeaponId, cls: string): SVGElement {
-  return svg('svg', { class: cls, viewBox: '0 0 96 32', 'aria-hidden': 'true' }, svg('path', { d: weaponPath(id) }));
+  return svg('svg', { class: cls, viewBox: '0 0 96 32', 'aria-hidden': 'true' }, svg('path', { d: weaponProfile(id).d }));
 }
 
 const secs = (s: number): string => (Number.isFinite(s) ? `${s.toFixed(2)} s` : '—');
@@ -1018,13 +1015,15 @@ export class PvpLoadoutScreen {
     const gun = gunOf(l, this.gunSlot);
     const mods = gunModsOf(l, this.gunSlot);
     const X = 12, Y = 9;
+    const { d, width, height } = weaponProfile(gun);
+    const left = X + (96 - width) / 2, right = left + width;
     const g = svg('svg', { class: 'pvp-bp', viewBox: '0 0 120 50', role: 'img', 'aria-label': `${WEAPONS[gun].name} with ${mods.length} mods fitted` });
     for (let x = 0; x <= 120; x += 10) g.append(svg('line', { class: 'pvp-bp-grid', x1: x, y1: 0, x2: x, y2: 50 }));
     for (let y = 0; y <= 50; y += 10) g.append(svg('line', { class: 'pvp-bp-grid', x1: 0, y1: y, x2: 120, y2: y }));
     g.append(
       svg('line', { class: 'pvp-bp-axis', x1: 4, y1: Y + 12.5, x2: 116, y2: Y + 12.5 }),
-      svg('path', { class: 'pvp-bp-gun', d: weaponPath(gun), transform: `translate(${X} ${Y})` }),
-      svg('path', { class: 'pvp-bp-dim', d: `M${X + 1} 46V44M${X + 1} 45H${X + 95}M${X + 95} 46V44` }),
+      svg('path', { class: 'pvp-bp-gun', d, transform: `translate(${X} ${Y})` }),
+      svg('path', { class: 'pvp-bp-dim', d: `M${left} 46V44M${left} 45H${right}M${right} 46V44` }),
       svg('text', { class: 'pvp-bp-label', x: 4, y: 5 }, `${WEAPONS[gun].name} · KEY ${PVP_GUN_SLOTS.find(s => s.slot === this.gunSlot)!.key}`),
       svg('text', { class: 'pvp-bp-label pvp-bp-label--r', x: 116, y: 5, 'text-anchor': 'end' }, mods.length ? `${mods.length} FITTED` : 'STOCK'),
     );
@@ -1032,8 +1031,9 @@ export class PvpLoadoutScreen {
     const placed: [number, number][] = [];
     mods.forEach((m, i) => {
       const [ax, ay] = modAnchor(m);
-      let cx = X + ax;
-      const cy = Y + ay;
+      // The model fills either the width or height of the icon. Fit the anchors to its actual bounds.
+      let cx = left + (ax - 1) * width / 94;
+      const cy = Y + 16 + (ay - 16) * height / 30;
       for (let tries = 0; tries < 16 && placed.some(([px, py]) => Math.hypot(px - cx, py - cy) < 5.4); tries++) cx -= 5.6;
       placed.push([cx, cy]);
       const cls = `pvp-bp-mark${this.swap?.fitted === m ? ' pvp-swap-in' : ''}`;

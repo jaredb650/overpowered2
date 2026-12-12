@@ -176,7 +176,7 @@
 .arm-gren .ico.full { display: block; }
 .arm-tag { display: flex; align-items: center; gap: 0.8rem; }
 .arm-who { display: flex; flex-direction: column; align-items: flex-end; gap: 0.15rem; padding-bottom: 0.2rem; }
-.arm-icon .ico { width: 13.5rem; height: 4.5rem; color: var(--ink); stroke: #000; stroke-width: 1.1; paint-order: stroke; }
+.arm-icon .ico { width: 13.5rem; height: 4.5rem; color: var(--ink); stroke: #000; stroke-width: 1.1; stroke-linejoin: round; paint-order: stroke; }
 .arm-name { font: 1.65rem/1.1 var(--display); text-shadow: var(--edge); }
 .arm-family { display: flex; align-items: baseline; gap: 0.5rem; min-height: 1rem; font: 0.95rem/1 var(--display); text-shadow: var(--edge); }
 .arm-fam { color: var(--steel); }
