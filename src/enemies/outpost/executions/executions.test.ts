@@ -1100,6 +1100,9 @@ describe('Claymore scenes on the execution core', () => {
   for (const scene of claymoreScenes) it(`${scene.id} kills once and hands control back`, () => {
     const g = game();
     bladeCameras(g);
+    const play = vi.fn<Ctx['audio']['play']>();
+    const duck = vi.fn<Ctx['audio']['duck']>();
+    Object.assign(g.ctx.audio, { play, duck });
     const bloodJet = vi.fn<Ctx['fx']['bloodJet']>();
     const bleedWound = vi.fn<NonNullable<Ctx['gore']['bleedWound']>>();
     g.ctx.fx = Object.create(g.ctx.fx, { bloodJet: { value: bloodJet } });
@@ -1123,6 +1126,12 @@ describe('Claymore scenes on the execution core', () => {
     expect(g.events['execution:end']).toBe(1);
     expect(g.player.parked).toBe(false);
     expect(hands.owns).toBe(false);
+    expect(duck).toHaveBeenCalledOnce();
+    expect(duck.mock.calls[0]![1]).toBeGreaterThan(scene.killAt);
+    const swing = scene.id === 'claymoreStake' ? 'claymore_thrust' : 'claymore_swing_heavy';
+    const hit = scene.id === 'claymoreStake' ? 'claymore_flesh_hit' : 'claymore_chop_bisect';
+    expect(play).toHaveBeenCalledWith(swing, expect.objectContaining({ position: undefined }));
+    expect(play).toHaveBeenCalledWith(hit, expect.objectContaining({ position: expect.any(THREE.Vector3) }));
     if (scene.kill?.slice) {
       expect(g.gore.slice).toHaveBeenCalledOnce();
       const opts = (g.gore.slice.mock.calls[0]![3] as DamageInfo).sliceOpts!;

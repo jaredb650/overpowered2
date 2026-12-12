@@ -25,7 +25,7 @@ import { SWORD, WEAPONS } from '../data';
 import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import {
-  BLADE_OLD, BODY_RADIUS, CLAYMORE, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED,
+  BLADE_OLD, BODY_RADIUS, CLAYMORE, CLAYMORE_SWING_PEAK, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, FULL_CHARGE_EPS, FULL_CHARGE_SWING_SPEED,
   HEAVY_CHARGE_LUNGE, HEAVY_CHARGE_SECONDS, HEAVY_RHYTHM_GRACE, HEAVY_RHYTHM_START, HOLD_THRESHOLD, KATANA,
   KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
   MELEE, PARRY_INSTANT_CHARGE_SECONDS, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
@@ -95,7 +95,7 @@ const SIDE_BLOW = [0.55, 0.3] as const;
  * started early enough to peak as the blow lands. A sound loudest later than the blow starts on the click: its start is never cut.
  */
 const SOUND_PEAK: Readonly<Record<string, number>> = {
-  claymore_swing_light: 0.225, claymore_swing_heavy: 0.15, claymore_thrust: 0.14,
+  ...CLAYMORE_SWING_PEAK,
   katana_swing_light: 0.09, katana_swing_heavy: 0.095, katana_stab: 0.03, katana_cleave: 0.05, katana_tornado: 0.09, katana_wave: 0.08,
 };
 

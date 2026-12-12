@@ -135,7 +135,7 @@ export interface VictimKey {
 }
 
 export type Cue =
-  | { t: number; sound: string; at?: VictimPoint; volume?: number; pitch?: number }   // catalog id, played at him
+  | { t: number; sound: string; at?: VictimPoint | 'player'; volume?: number; pitch?: number } // defaults to the sternum
   | { t: number; shake: number } | { t: number; kick: readonly [number, number] } | { t: number; fov: readonly [number, number] }
   | { t: number; blood: VictimPoint; amount: number; dir?: V3 }                       // fx only
   | {

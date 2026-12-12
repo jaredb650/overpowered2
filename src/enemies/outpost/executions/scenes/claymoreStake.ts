@@ -1,5 +1,6 @@
 /** Stake. Haul the point back over a fallen body, drive it home, wrench it loose and cast off the blood. */
 import * as THREE from 'three';
+import { CLAYMORE_SWING_PEAK } from '../../../../weapons/melee/data';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { bladePose, carryBlade } from '../../../../weapons/viewmodels/katanaKit';
 import { CLAYMORE } from '../../../../weapons/viewmodels/models/greatsword';
@@ -64,20 +65,25 @@ const stake: ExecScene = {
   cuts: [{ from: LOAD, to: STOP, thrust: true, tip: 0.38 }],
   turns: [{ from: SHOW, to: LOAD }, { from: STOP, to: HIDE }],
   cues: [
-    { t: SHOW, sound: 'claymore_guard_raise' },
-    { t: HIT - 0.11, sound: 'claymore_thrust' },
+    { t: SHOW, sound: 'claymore_guard_raise', at: 'player' },
+    { t: HIT - CLAYMORE_SWING_PEAK.claymore_thrust - 0.033, sound: 'claymore_thrust', at: 'player', volume: 1.08 },
     { t: HIT, call: 'drive' },
-    { t: HIT, sound: 'claymore_flesh_hit', pitch: 0.85 },
+    { t: HIT, sound: 'claymore_flesh_hit', at: 'core', pitch: 0.85, volume: 1.48 },
+    { t: HIT, sound: 'exec_knife_stab', at: 'core', volume: 0.56, pitch: 0.83 },
+    { t: HIT, sound: 'stomp_sub', at: 'player', volume: 0.95 },
     { t: HIT, shake: 0.34 }, { t: HIT, kick: [-0.045, 0.012] },
     { t: HIT, blood: 'core', amount: 1.12, dir: [0, 1, 0] },
-    { t: STOP, sound: 'claymore_cleave_land', volume: 0.67 },
-    { t: PULL - 0.07, sound: 'claymore_blood_slide', pitch: 0.76 },
-    { t: PULL + 0.07, sound: 'claymore_flesh_hit', pitch: 1.14 },
+    { t: STOP, sound: 'claymore_cleave_land', at: 'core', volume: 1.05 },
+    { t: PULL - 0.07, sound: 'claymore_blood_slide', at: 'player', pitch: 0.76, volume: 1.15 },
+    { t: PULL + 0.07, sound: 'claymore_flesh_hit', at: 'core', pitch: 1.14, volume: 1.12 },
     { t: CLEAR - 0.04, shake: 0.17 }, { t: CLEAR, blood: 'core', amount: 1.65, dir: [0.4, 1, 0] },
     { t: CLEAR + 0.12, call: 'cast' },
   ],
   hooks: {
-    begin(api) { contacts.set(api, new THREE.Vector3()); },
+    begin(api) {
+      contacts.set(api, new THREE.Vector3());
+      api.ctx.audio.duck(0.65, CLEAR);
+    },
     frame,
     cue(api, name) {
       if (name === 'cast') { api.flick(1.05); return; }

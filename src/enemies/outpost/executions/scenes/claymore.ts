@@ -1,5 +1,6 @@
 /** Highland Claymore ground set. Every impact is a crossed-time cue, including the nonlethal blows. */
 import * as THREE from 'three';
+import { CLAYMORE_SWING_PEAK } from '../../../../weapons/melee/data';
 import type { CamKey, CLAYMORE_IDS, Cue, ExecScene, KillSpec, SceneApi, VictimKey } from '../scene';
 import { stroke, Swing, type Stroke } from './claymoreArc';
 import stake from './claymoreStake';
@@ -32,32 +33,36 @@ function impact(api: SceneApi, s: Stroke, last: boolean): void {
 }
 
 function soundsAndHits(strokes: readonly Stroke[], kill: KillSpec): Cue[] {
-  const cues: Cue[] = [{ t: 0.095, sound: 'claymore_draw', volume: 0.85 }, { t: 0.21, say: 'victim' }];
+  const cues: Cue[] = [{ t: 0.095, sound: 'claymore_draw', at: 'player' }, { t: 0.21, say: 'victim' }];
   for (const [i, s] of strokes.entries()) {
     const t = s.hit;
     const last = i === strokes.length - 1;
     const [x, y] = s.sweep;
-    const pitch = last ? 1.02 : 1.1 + 0.075 * i;
-    // Raw peaks are 245 and 192 ms into the swings. Place them just ahead of the transient.
+    const sound = last ? 'claymore_swing_heavy' : 'claymore_swing_light';
+    const pitch = last ? 0.93 : 1.04 + 0.065 * i;
+    // Leave two frames between the strongest rush of air and the impact at 60 fps.
     cues.push(
-      { t: t - (last ? 0.245 : 0.192) / pitch - 0.018, sound: last ? 'claymore_swing_heavy' : 'claymore_swing_light', volume: 1.3, pitch },
+      { t: t - CLAYMORE_SWING_PEAK[sound] / pitch - 0.033, sound, at: 'player', volume: last ? 1.22 : 1.12, pitch },
+      { t, sound: 'stomp_sub', at: 'player', volume: last ? 0.95 : 0.48, pitch: last ? 0.94 : 1.12 },
       { t, call: String(i) },
       { t, shake: last ? 0.44 : 0.22 },
       { t, kick: [y * (last ? 0.057 : 0.026), -x * (last ? 0.051 : 0.028)] },
       { t, fov: last ? [5, 0.14] : [2, 0.09] },
     );
     if (s.effect === 'flat') {
-      cues.push({ t, sound: 'claymore_hit_armor', at: s.plane.at, pitch: 0.82 },
+      cues.push({ t, sound: 'claymore_hit_armor', at: s.plane.at, pitch: 0.82, volume: 1.42 },
+        { t, sound: 'kick_impact', at: s.plane.at, pitch: 0.86, volume: 0.52 },
         { t, mark: s.plane.at, type: 'melee', severity: 0.55 });
     } else {
       cues.push({ t, blood: s.plane.at, dir: [x, y + 0.32, 0.33], amount: last ? 1.65 : 0.75 },
-        { t, sound: last ? 'claymore_chop_bisect' : 'claymore_flesh_hit', at: s.plane.at, pitch: last ? 0.91 : 1.02, volume: last ? 1.14 : 0.94 });
+        { t, sound: last ? 'claymore_chop_bisect' : 'claymore_flesh_hit', at: s.plane.at, pitch: last ? 0.91 : 1.02, volume: last ? 1.55 : 1.35 });
+      if (last) cues.push({ t, sound: s.effect === 'crush' ? 'stomp_crunch' : 'exec_chop_break', at: s.plane.at, volume: 0.62 });
       if (s.effect === 'line') cues.push({ t, mark: 'sternum', type: 'slash', severity: 0.94, dir: s.sweep });
     }
-    if (last && y < -0.65) cues.push({ t: t + 0.025, sound: 'claymore_cleave_land', volume: 0.78, pitch: 0.87 });
+    if (last && y < -0.65) cues.push({ t: t + 0.025, sound: 'claymore_cleave_land', volume: 1.04, pitch: 0.87 });
   }
   if (kill.hinge || kill.more) cues.push({ t: strokes[strokes.length - 1]!.hit - 0.095, call: 'prepare' });
-  cues.push({ t: strokes[strokes.length - 1]!.to + 0.055, sound: 'claymore_blood_slide', volume: 0.78 });
+  cues.push({ t: strokes[strokes.length - 1]!.to + 0.055, sound: 'claymore_blood_slide', at: 'player', volume: 0.92 });
   return cues.sort((a, b) => a.t - b.t);
 }
 
@@ -97,7 +102,10 @@ function move({ id, strokes, length, camera, fov, victim, finish, allowed }: Mov
     cuts: strokes.map(s => ({ from: s.from, to: s.to, flat: s.effect === 'flat', backEdge: s.backEdge })),
     turns: [...strokes.map((s, i) => ({ from: strokes[i - 1]?.to ?? SHOW, to: s.from })), { from: last.to, to: hide }],
     hooks: {
-      begin(api) { runs.set(api, new Swing(strokes, SHOW, hide)); },
+      begin(api) {
+        runs.set(api, new Swing(strokes, SHOW, hide));
+        api.ctx.audio.duck(0.65, last.hit + 0.14);
+      },
       frame(api, t) { runs.get(api)?.frame(api, t); },
       cue(api, name) {
         if (name === 'prepare') {

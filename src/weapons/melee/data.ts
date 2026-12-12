@@ -535,6 +535,11 @@ export const ENERGY = {
   hum: { id: 'katana_energy_hum', volume: 0.1, rest: 1, swing: 1.12 },
 } as const;
 
+/** Seconds to the loudest part of the swing at normal pitch, shared by melee and finishers. */
+export const CLAYMORE_SWING_PEAK = {
+  claymore_swing_light: 0.225, claymore_swing_heavy: 0.15, claymore_thrust: 0.14,
+} as const;
+
 /**
  * The Claymore's own two-handed greatsword moveset (same input grammar as KATANA: light chain, S+tap lunges,
  * directional charged heavies, guard/parry, and 4 combo finishers — slower, wider arcs, heavier damage & force,

@@ -1744,8 +1744,9 @@ export class Executions {
   private cue(run: Run, c: Cue): void {
     const { ctx } = this.w;
     if ('sound' in c) {
-      victimPoint(run.char, c.at ?? 'sternum', undefined, _c);
-      ctx.audio.play(c.sound, { position: _c, volume: c.volume, pitch: c.pitch });
+      // Player foley stays in the foreground as the camera moves past the victim.
+      const position = c.at === 'player' ? undefined : victimPoint(run.char, c.at ?? 'sternum', undefined, _c);
+      ctx.audio.play(c.sound, { position, volume: c.volume, pitch: c.pitch });
     } else if ('shake' in c) ctx.camera.addTrauma(c.shake);
     else if ('kick' in c) ctx.camera.kick(c.kick[0], c.kick[1]);
     else if ('fov' in c) ctx.camera.fovPunch(c.fov[0], c.fov[1]);

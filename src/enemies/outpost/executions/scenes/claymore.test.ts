@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { CLAYMORE_SWING_PEAK } from '../../../../weapons/melee/data';
 import { armCheck, armText, LIES } from '../armCheck';
 import { isSound } from '../index';
 import { allowedScenes, pickScene } from '../pick';
@@ -46,6 +47,33 @@ const openingHits: Partial<Record<ExecScene['id'], VictimPoint[]>> = {
   claymoreReaper: ['shoulderL'], claymoreSaltire: ['core'], claymoreBreaker: ['head'],
   claymoreMillwheel: ['shoulderR', 'shoulderL'],
 };
+
+describe('Claymore execution sound', () => {
+  for (const scene of claymoreScenes) {
+    it(`${scene.id} peaks just before each blow and layers the hit at contact`, () => {
+      const sounds = scene.cues.filter(c => 'sound' in c);
+      const swings = sounds.filter(c => Object.hasOwn(CLAYMORE_SWING_PEAK, c.sound));
+      const hits = scene.cues.filter(c => 'call' in c && c.call !== 'prepare' && c.t <= scene.killAt);
+      expect(swings).toHaveLength(hits.length);
+      for (const [i, { t }] of hits.entries()) {
+        const swing = swings[i]!;
+        expect(swing.at).toBe('player');
+        expect(swing.volume ?? 1).toBeGreaterThan(1);
+        const peak = CLAYMORE_SWING_PEAK[swing.sound as keyof typeof CLAYMORE_SWING_PEAK];
+        const lead = t - (swing.t + peak / (swing.pitch ?? 1));
+        expect(lead).toBeGreaterThan(0.015);
+        expect(lead).toBeLessThan(0.05);
+
+        const layers = sounds.filter(c => c.t === t);
+        expect(layers.filter(c => c.sound === 'stomp_sub' && c.at === 'player')).toHaveLength(1);
+        const contact = layers.filter(c => c.sound.startsWith('claymore_'));
+        expect(contact).toHaveLength(1);
+        expect(contact[0]!.at).toBe(openingHits[scene.id]?.[i] ?? scene.kill!.at);
+        expect(contact[0]!.volume ?? 1).toBeGreaterThan(1);
+      }
+    });
+  }
+});
 
 describe('Claymore choreography on the two-hand rig', () => {
   for (const scene of claymoreScenes) for (const body of scene.bodies) {
