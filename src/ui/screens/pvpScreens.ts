@@ -75,7 +75,7 @@ export class PvpBrowserWrap implements Screen {
         // The address stops asking for the browser, so a refresh on the menu is the menu.
         try { history.replaceState(null, '', `${location.pathname}${pvpLeaveSearch(location.search)}`); } catch { /* a test page */ }
         this.ctx.audio.play?.('ui_back');
-        this.hud.screens.show('menu');
+        this.hud.screens.multiplayerMenu('pvp');
       },
     });
   }

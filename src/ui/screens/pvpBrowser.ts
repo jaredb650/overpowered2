@@ -520,7 +520,7 @@ export class PvpBrowserScreen {
       'pvp-root pvp-br',
       div(
         'pvp-head',
-        div('pvp-head-id', span('pvp-form', 'Form 19-B · Section 19: Jurisdictional Dispute Resolution'), span('pvp-title', 'Arbitration')),
+        div('pvp-head-id', span('pvp-form', 'Multiplayer / PvP · Server browser'), span('pvp-title', 'Arbitration')),
         this.tabs,
         div('pvp-head-actions', mark(button('pvp-btn pvp-back', () => this.back(), 'Back [Esc]'), { 'data-action': 'back' })),
       ),
@@ -835,8 +835,8 @@ export class PvpBrowserScreen {
 
   private render(): void {
     const tabs: readonly { id: PvpBrowserTab; label: string }[] = [
-      { id: 'servers', label: 'Servers' },
-      { id: 'host', label: `Quick host · ${PVP_QUICK_HOST_MAX} players` },
+      { id: 'servers', label: 'Join a server' },
+      { id: 'host', label: `Host a match · ${PVP_QUICK_HOST_MAX} players` },
       { id: 'dedicated', label: 'Dedicated server · 32 players' },
     ];
     fill(this.tabs, ...tabs.map(t => mark(button(`pvp-tab${t.id === this.tab ? ' on' : ''}`, () => this.selectTab(t.id), t.label), { 'data-tab': t.id, 'aria-pressed': t.id === this.tab })));
@@ -979,7 +979,7 @@ export class PvpBrowserScreen {
         span('pvp-host-sum-n', `Up to ${host.maxPlayers} · host ${this.playerName}`),
         big ? span('pvp-note', `${map.name} is built for ${map.players} players: it will be quiet with ${host.maxPlayers}. A dedicated server seats 32.`) : null,
       ), { 'data-host-summary': `${host.mapId}:${host.modeId}:${host.maxPlayers}` }),
-      mark(button('pvp-btn pvp-btn--hot pvp-btn--big pvp-launch', () => this.launchHost(), 'Launch quick host'), { 'data-action': 'launch' }),
+      mark(button('pvp-btn pvp-btn--hot pvp-btn--big pvp-launch', () => this.launchHost(), 'Start match'), { 'data-action': 'launch' }),
       span('pvp-note', 'Peer to peer, up to 8. Your browser is the server: the match ends if you close it. No slow motion in Arbitration.'),
     );
     return [maps, modes, settings];
@@ -1002,13 +1002,13 @@ export class PvpBrowserScreen {
           'Run it in the repository. Change the map and the mode to taste; add --max-players 24 or --bots 6.',
           '--tunnel opens a free Cloudflare Quick Tunnel: no account, no router settings, no port forwarding.',
           'The server prints a ready invite link, this game’s address with ?server=wss://… on the end. Send it to your friends: it opens the game on your server.',
-          'Or paste the https:// address it prints into Direct Connect on the Servers page.',
+          'Or paste the https:// address it prints into Direct Connect on the Join a server tab.',
         ]),
         command('docker', 'On any machine with Docker', [
           'Builds the image and starts the server on port 8080. Settings are environment variables: PVP_MAP, PVP_MODE, PVP_MAX_PLAYERS.',
           `On the same network, players join ${PVP_LOCAL_SERVER.replace('127.0.0.1', '<that machine>')}. This page asks ${PVP_LOCAL_SERVER} by itself.`,
           'For players on the public site, put it behind https (Caddy, Fly.io): the site is https, so it needs a wss:// address.',
-          'A server started with a public address appears on the Servers page for everyone.',
+          'A server started with a public address appears on the Join a server tab for everyone.',
         ]),
       ),
       div('pvp-note', 'Admins: /login, then /map, /mode, /bots, /kick, /scramble and /instagib in the match chat.'),

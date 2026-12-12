@@ -175,7 +175,7 @@ export class ProcurementScreen implements Screen {
       chips: tab('chips', 'Brain chips'),
     };
     // The Frame's loadout is its own screen (frameLoadout.ts); its Back comes back here.
-    const frameTab = h('button', 'tab pc-tab', 'Frame');
+    const frameTab = h('button', 'tab pc-tab', 'Mech Garage');
     frameTab.type = 'button';
     frameTab.addEventListener('click', () => {
       this.ctx.audio.play?.('ui_hover');

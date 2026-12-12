@@ -2,7 +2,7 @@ import { errorPanel } from '../errorReport';
 import { coopErrorCode, type ErrorCode } from '../../core/errors';
 import { report, reportLobby, reportSolo } from '../../core/report';
 /**
- * Play > Multiplayer: host or join a co-op lobby (src/net/). The main menu's look: the crumb, the list on the left, a
+ * Multiplayer > Co-op: host or join a co-op lobby (src/net/). The main menu's look: the crumb, the list on the left, a
  * notice on the right. Four pages: start, host (pick a password), join (code and password), and the lobby itself.
  *
  * An invite link (`?join=CODE`) skips the splash and opens on a page that only asks for the password.
@@ -242,6 +242,7 @@ export class CoopScreen implements Screen {
 
   /** `message` is why the player landed here, when it was not their choice. */
   private go(page: Page, message = ''): void {
+    const previous = this.page;
     this.page = page;
     this.message = message;
     if (!message) this.reportCode = null;
@@ -254,20 +255,20 @@ export class CoopScreen implements Screen {
     };
     let items: NavItem[];
     if (page === 'start') {
-      this.crumb.textContent = 'Play / Multiplayer';
+      this.crumb.textContent = 'Multiplayer / Co-op';
       items = [
         menuButton('Host a lobby', () => this.go('host')),
         menuButton('Join a lobby', () => this.go('join')),
-        back('Back', () => this.hud.screens.playMenu()),
+        back('Back', () => this.hud.screens.multiplayerMenu('coop')),
       ];
     } else if (page === 'host') {
-      this.crumb.textContent = 'Play / Multiplayer / Host';
+      this.crumb.textContent = 'Multiplayer / Co-op / Host';
       items = [menuButton('Open lobby', () => this.submit()), back('Back', () => this.go('start'))];
     } else if (page === 'join') {
-      this.crumb.textContent = 'Play / Multiplayer / Join';
+      this.crumb.textContent = 'Multiplayer / Co-op / Join';
       items = [menuButton('Join', () => this.submit()), back('Back', () => this.go('start'))];
     } else {
-      this.crumb.textContent = `Play / Multiplayer / ${this.code}`;
+      this.crumb.textContent = `Multiplayer / Co-op / ${this.code}`;
       // The host does not ready up; Force start is there only while someone is not ready.
       const hosting = this.lobby?.hosting;
       items = [...(hosting ? [this.startItem, ...(this.lobby!.notReady.length ? [this.forceItem] : [])] : []), ...(this.lobby?.awayFrom ? [this.rejoinItem] : []),
@@ -275,8 +276,8 @@ export class CoopScreen implements Screen {
     }
     this.list.replaceChildren(...items.map(i => i.el));
     if (this.nav) {
-      this.nav.set(items, 0);
-      this.nav.back = page === 'start' ? () => this.hud.screens.playMenu() : page === 'lobby' ? () => this.leave() : () => this.go('start');
+      this.nav.set(items, page === 'start' && previous === 'join' ? 1 : 0);
+      this.nav.back = page === 'start' ? () => this.hud.screens.multiplayerMenu('coop') : page === 'lobby' ? () => this.leave() : () => this.go('start');
     }
     this.paint();
     if (page === 'host') this.password.focus();
@@ -290,7 +291,7 @@ export class CoopScreen implements Screen {
     if (this.page === 'start') {
       this.panel.replaceChildren(
         span('nt-office', 'Co-op'),
-        div('nt-head', span('nt-title', 'Multiplayer')),
+        div('nt-head', span('nt-title', 'Play together')),
         p('Play with up to three friends, browser to browser. One of you hosts a lobby and picks a password. The others join with its code, or the invite link, and that password.'),
         p('The host picks the mode and starts it. Each of you keeps your own guns, credits and loot; enemies, waves and the bosses are shared.'),
         err,

@@ -1,6 +1,5 @@
 /**
- * Has this browser ever played? A bare link's first Play goes to Retraining (docs/design/tutorial.md, section 1.4); an invite link
- * never does. No three.js, no DOM beyond localStorage, so the menu and tests can ask.
+ * The menu recommends Training on a first visit. Starting any run counts as having played.
  */
 
 /** Written when Retraining is seen at all: started, left by the door, or finished. */

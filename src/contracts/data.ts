@@ -77,7 +77,7 @@ export interface ContractDef {
    * cache, kill drop or wave-end ammo floor hands out what the shops sell.
    */
   economy?: boolean;
-  /** The tutorial (docs/design/tutorial.md): reached from Play > Training and a first launch, never listed with the missions. */
+  /** The tutorial (docs/design/tutorial.md): available under Singleplayer > Training, never listed with the missions. */
   training?: boolean;
   /** Multi-part campaign continuation contracts reached via handoff transitions rather than direct menu selection. */
   hidden?: boolean;

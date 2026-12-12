@@ -187,7 +187,6 @@ export function harness(fps = 0) {
 export const quiet = () => localStorage.setItem('op2.settings.v1', JSON.stringify({ quality: 0, music: 0 }));
 
 /**
- * A fresh browser profile's first Play goes to Retraining (src/contracts/firstLaunch.ts), never to the menu the kit drives.
  * A test page is a returning player: this writes the key the game itself writes on any first run.
  */
 export const returning = () => localStorage.setItem('op2.played.v1', '1');
@@ -369,7 +368,7 @@ export async function startParty(host, options) {
   await host.waitForFunction(() => !!window.__op2?.ctx.render, null, { timeout: 120000 });
   await host.locator('.scr-splash').waitFor({ state: 'visible', timeout: 120000 });
   await host.locator('.scr-splash').click();
-  await button(host, 'Play').click(); await button(host, 'Multiplayer').click(); await button(host, 'Host a lobby').click();
+  await button(host, 'Multiplayer').click(); await button(host, 'Co-op').click(); await button(host, 'Host a lobby').click();
   await host.locator('input[type=password]').fill(password); await button(host, 'Open lobby').click();
   await host.locator('.co-code').waitFor({ state: 'visible' });
   const link = await host.locator('.co-link').textContent();

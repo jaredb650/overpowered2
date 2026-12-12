@@ -8,7 +8,7 @@
  *   Right panel  Live comparative chassis telemetry bars (Hull HP, Walk Speed, Boost/Fuel, Energy Power, Lock Range,
  *                Shoulder Slots, Core Expansion Q) and detailed numerical technical specs for the focused part.
  *
- * Reached from the main menu (Frame), the pause menu (Frame loadout), and Procurement's Frame tab; Esc or Back returns
+ * Reached from the pause menu (Mech loadout) and Procurement's Mech Garage tab; Esc or Back returns
  * to whichever opened it and disposes the preview WebGL context cleanly.
  */
 import '../css/frameGarage.css';

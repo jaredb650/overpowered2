@@ -134,7 +134,7 @@ export default async function (host, { sleep, outDir }) {
     await sleep(800);
     await shot(guest, 'back-in-lobby', true);
     const lobby = await guest.evaluate(() => ({ crumb: document.querySelector('.scr-coop .mm-crumb')?.textContent, players: document.querySelectorAll('.co-player').length }));
-    check(lobby.players === 2 && /Multiplayer \/ [A-Z0-9]{6}/.test(lobby.crumb), 'After the wipe both land in the same lobby, ready for another', lobby);
+    check(lobby.players === 2 && /Multiplayer \/ Co-op \/ [A-Z0-9]{6}/.test(lobby.crumb), 'After the wipe both land in the same lobby, ready for another', lobby);
     check(out.errors.length === 0, 'No page exceptions on either page', out.errors);
     return out;
   } catch (error) {
