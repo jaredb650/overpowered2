@@ -90,7 +90,10 @@ export default async function furrowSheets(page, helpers) {
       v.rig.update = (...args) => {
         const t = v.ctx.time.elapsed - t0;
         v.fakeWeapons.bayonetUp = t < 3.76;
-        v.rig.setCharge(t >= 2.20 && t < 2.60 ? Math.min(1, (t - 2.20) / 0.35) : 0);
+        // The opening tap starts loading before release. The two buffered taps
+        // flow straight from the preceding recovery with no extra hold time.
+        const held = t >= 0.34 && t < 0.40 ? t - 0.34 : t >= 2.20 && t < 2.60 ? t - 2.20 : 0;
+        v.rig.setCharge(Math.min(1, held / 0.35));
         if (cues.length && t >= cues[0][0]) {
           const [, move, seconds, impact, charge] = cues.shift();
           v.rig.swing(move, seconds, impact / seconds, charge);

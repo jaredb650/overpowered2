@@ -1,16 +1,17 @@
 import { BAYONET } from '../../bayonetData';
-import { bump, hold, inOut, seg } from '../curves';
+import { bump, hold, inOut, outQuad, seg } from '../curves';
 import type { Anim } from '../def';
 import { HANDS } from '../poses';
-import { cutPose, cutThrough, type Cut } from './swordCut';
+import { cutReach, cutThrough, leverPose, type Cut } from './swordCut';
+import { carryPose } from './swordMotion';
 
 // View-space offsets from the hip pose. Only a cutting stroke turns the edge.
 // The two hands travel together, with the blade just to the right of the reticle at rest.
 type Pose = readonly [x: number, y: number, z: number, pitch: number];
 const READY: Pose = [0.032, -0.123, 0.092, 0.288];
-const LOAD: Pose = [0.050, -0.144, 0.151, 0.147];
+const LOAD: Pose = [0.082, -0.169, 0.158, 0.105];
 const JAB: Pose = [-0.055, -0.048, -0.12, 0.116];
-const LOW: Pose = [0.032, -0.163, 0.118, 0.109];
+const LOW: Pose = [0.102, -0.195, 0.159, 0.056];
 const DRIVE: Pose = [-0.056, -0.082, -0.15, 0.147];
 const RISE: Pose = [-0.147, -0.020, 0.047, 0.419];
 const CHARGE: Pose = [-0.055, -0.066, -0.16, 0.131];
@@ -20,35 +21,81 @@ const CHECK: Pose = [-0.023, -0.021, -0.036, 0.393];
 // edge. Set the edge during anticipation, then ride one plane through contact.
 const HOOK = cutThrough({
   side: BAYONET.hook.sideDeg, off: 0.255, aim: 1.68, pivot: [-0.26, 0],
-  hilt: [[0.42, 0.18], [0.53, 0], [0.44, -0.21]], blade: [23, 0, -27], whip: 1,
+  hilt: [[0.34, 0.216], [0.53, 0], [0.45, -0.224]], blade: [32, 0, -39],
 });
 const CHOP = cutThrough({
   side: 90, off: 0.145, aim: 1.73, pivot: [-0.26, 0],
-  hilt: [[0.33, -0.068], [0.56, -0.18], [0.55, -0.24]], blade: [22, -12, -19], whip: 1,
+  hilt: [[0.30, 0.008], [0.56, -0.18], [0.55, -0.24]], blade: [29, -12, -25],
 });
 const cut = new Float64Array(6);
+const base = new Float64Array(6);
 
 export const FURROW_HIP = [0.145, -0.125, -0.41] as const;
 export const FURROW_ROT = [0.02, 0.075, 0] as const;
 
-function toward(a: Anim, pose: Pose, w: number): void {
+function toward(a: Anim, pose: Pose, w: number, turn = w): void {
   const p = a.gunP, r = a.gunR;
   p.x += (pose[0] - p.x) * w;
   p.y += (pose[1] - p.y) * w;
   p.z += (pose[2] - p.z) * w;
-  r.x += (pose[3] - r.x) * w;
+  r.x += (pose[3] - r.x) * turn;
 }
 
-function stroke(a: Anim, arc: Cut, p: number, hit: number, end: number, release: number): void {
-  const angle = p < hit ? arc.from * (1 - seg(p, 0.15, hit) ** 2)
-    : arc.to * (1 - (1 - seg(p, hit, end)) ** 2);
-  cutPose(cut, arc, angle);
-  const swing = hold(p, 0, 0.15, release, 1);
-  const pos = a.gunP, rot = a.gunR;
-  for (let i = 0; i < 3; i++) {
-    pos.setComponent(i, pos.getComponent(i) * (1 - swing) + (cut[i]! - FURROW_HIP[i]!) * swing);
-    rot.setComponent(i, rot.getComponent(i) * (1 - swing) + (cut[i + 3]! - FURROW_ROT[i]!) * swing);
+// Carry speed across the contact frame. A smoothstep here would already have
+// stopped the hands before the rig applies contact drag.
+function extension(p: number, start: number, hit: number, pull: number, free: number): number {
+  const t = seg(p, start, hit);
+  return t * t * (1.65 - 0.65 * t) * (1 - inOut(seg(p, pull, free)));
+}
+
+// The rear grip starts the withdrawal before the nose lifts. On a miss the
+// remaining momentum carries the whole model past contact, then dies away.
+function thrust(a: Anim, pose: Pose, p: number, start: number, hit: number, pull: number, free: number): number {
+  const reach = extension(p, start, hit, pull, free);
+  const pitch = extension(p, start, hit, pull + 0.055, free + 0.07);
+  toward(a, pose, reach, pitch * (0.58 + 0.42 * pitch));
+  return reach;
+}
+
+function follow(p: number, hit: number, end: number): number {
+  const t = seg(p, hit, end);
+  // Peak at one third, then take twice as long to settle.
+  return 6.75 * t * (1 - t) ** 2;
+}
+
+// Match incoming angular speed at the crossing, then spend the remaining arc
+// braking. A short follow-through needs a steeper brake to avoid reversing.
+function travel(p: number, hit: number, end: number, from: number, to: number, speed: number): number {
+  if (p < hit) {
+    const u = seg(p, 0.15, hit);
+    return from * (1 - u * u * (3 - speed + (speed - 2) * u));
   }
+  const u = seg(p, hit, end);
+  const rate = -from / to * speed * (end - hit) / (hit - 0.15);
+  // Above slope 3 the cubic would overshoot. Keep its initial speed and
+  // zero end speed, but spread the last few degrees across the whole tail.
+  if (rate > 3) return to * (1 - (1 - u) ** 3 / (1 + (rate - 3) * u));
+  return to * (inOut(u) + rate * u * (1 - u) ** 2);
+}
+
+function stroke(a: Anim, arc: Cut, p: number, hit: number, brake: number, end: number): void {
+  // The hands lead in, then brake first. The tip keeps rotating about them.
+  // Both angles stay in the same plane so the edge still leads throughout.
+  const hand = travel(p, hit, brake, arc.from, arc.to, 1.18);
+  const [load, contact, finish] = arc.wrist;
+  const blade = travel(p, hit, end, arc.from + load - contact, arc.to + finish - contact, 1.88);
+  leverPose(cut, arc, hand, cutReach(arc, hand), contact + blade - hand);
+  const pos = a.gunP, rot = a.gunR;
+  if (p < 0.15 || p > end) {
+    for (let i = 0; i < 3; i++) {
+      base[i] = FURROW_HIP[i]! + pos.getComponent(i);
+      base[i + 3] = FURROW_ROT[i]! + rot.getComponent(i);
+    }
+    if (p < 0.15) carryPose(cut, base, cut, inOut(p / 0.15), 0.018, 0.027, 0.075);
+    else carryPose(cut, cut, base, inOut(seg(p, end, 1)), -0.065, 0.059, 0.17);
+  }
+  pos.set(cut[0]! - FURROW_HIP[0], cut[1]! - FURROW_HIP[1], cut[2]! - FURROW_HIP[2]);
+  rot.set(cut[3]! - FURROW_ROT[0], cut[4]! - FURROW_ROT[1], cut[5]! - FURROW_ROT[2]);
 }
 
 /** The rig owns the transition and swing clocks. */
@@ -65,53 +112,62 @@ export function furrowBlade(a: Anim): void {
   a.left.nudge.y -= 0.024 * loose;
   a.left.shape(HANDS.open, 0.26 * loose);
   a.gunR.x -= 0.059 * bump(a.bayonet, 0, 1);
-  // Preserve the loaded pose at release until the extension takes over.
-  const released = a.heavyCharge;
-  toward(a, LOAD, w * inOut(Math.max(a.charge, a.swing ? released * (1 - inOut(seg(p, 0.1, 0.22))) : 0)));
+  // A quick tap needs a visible pickup during the press. Reserve the rest of
+  // the draw for a held charge. Carry that pose into the release unchanged.
+  const held = Math.max(a.charge, a.swing ? a.heavyCharge : 0);
+  const load = 0.62 * inOut(seg(held, 0, 0.24)) + 0.38 * inOut(seg(held, 0.18, 1));
+  toward(a, LOAD, w * load * (a.swing ? 1 - inOut(seg(p, 0.18, 0.32)) : 1));
   // A body arrests the hands briefly. Finish the push under the contact drag,
-  // then wrench free. A miss or hard stop keeps the shorter original motion.
+  // then wrench free. A hard stop kicks back into the hands.
   const buried = a.stabDepth && a.contact >= 0 && a.contactKind !== 'hard';
-  const press = buried ? inOut(seg(a.contact, 0, 0.045)) : 0;
+  const press = buried ? outQuad(seg(a.contact, 0, 0.045)) : 0;
+  // A late contact takes over the remaining follow-through without a jump.
+  const stop = a.contact >= 0 && a.contactKind === 'hard';
+  const coast = stop ? 1 - outQuad(seg(a.contact, 0, 0.024)) : 1 - press;
+  const recoil = stop ? follow(a.contact, 0, 0.125) * (1 - inOut(seg(p, 0.85, 1))) : 0;
   switch (a.swing) {
     case 'stab': {
       const pull = buried ? b.pull.stab[0] : 0.32;
-      const out = hold(p, 0, b.stab.impactAt / b.stab.seconds, pull, b.pull.stab[1]);
-      toward(a, JAB, out);
-      a.gunP.z -= 0.085 * press * out;
-      a.gunP.z += (buried ? 0.064 : 0.033) * bump(p, pull + 0.09, 0.96);
-      a.gunR.x -= 0.048 * bump(p, pull, 0.9);
+      const hit = b.stab.impactAt / b.stab.seconds;
+      const out = thrust(a, JAB, p, 0, hit, pull, b.pull.stab[1]);
+      const carry = coast * follow(p, hit, 0.45);
+      a.gunP.x -= 0.019 * carry;
+      a.gunP.z -= 0.085 * press * out + 0.063 * carry - 0.043 * recoil;
+      a.gunP.z += (buried ? 0.064 : 0.033) * bump(p, pull + 0.09, 0.96) ** 2;
+      a.gunR.x += 0.045 * recoil - 0.046 * bump(p, pull, 0.86) ** 2 + 0.022 * bump(p, 0.83, 1) ** 2;
       break;
     }
     case 'light2': {
-      stroke(a, HOOK, p, b.hook.impactAt / b.hook.seconds, 0.53, 0.58);
+      stroke(a, HOOK, p, b.hook.impactAt / b.hook.seconds, 0.49, 0.62);
       a.parts.bladeSupport!.rotation.z = -a.gunR.z * 0.86;
-      const dip = bump(p, 0.58, 1) ** 2;
-      a.gunP.y -= 0.07 * dip;
-      a.gunR.x -= 0.08 * dip;
       break;
     }
     case 'heavyThrust': {
       const hit = b.drive.impactAt / b.drive.seconds;
-      toward(a, LOW, hold(p, 0, 0.16, hit, 0.46));
+      toward(a, LOW, hold(p, 0, 0.14, hit, 0.46), hold(p, 0.025, 0.17, hit, 0.46));
       const pull = buried ? b.pull.drive[0] : 0.46;
-      const out = hold(p, 0.17, hit, pull, b.pull.drive[1]);
-      toward(a, DRIVE, out);
-      a.gunP.z -= 0.088 * press * out;
-      toward(a, RISE, hold(p, pull, 0.73, 0.76, 1));
+      const out = thrust(a, DRIVE, p, 0.17, hit, pull, b.pull.drive[1]);
+      const carry = coast * follow(p, hit, 0.55);
+      a.gunP.x -= 0.031 * carry;
+      a.gunP.y += 0.024 * carry;
+      a.gunP.z -= 0.088 * press * out + 0.078 * carry - 0.054 * recoil;
+      a.gunR.x += 0.049 * recoil + 0.021 * carry;
+      toward(a, RISE, hold(p, pull, 0.715, 0.715, 0.96), hold(p, pull + 0.058, 0.79, 0.79, 1));
       break;
     }
     case 'heavy': {
       const end = buried ? b.pull.lunge[0] : b.lunge.seconds / (b.lunge.seconds + b.lunge.hitRecover);
-      const out = hold(p, 0, 0.18, end, b.pull.lunge[1]);
-      toward(a, CHARGE, out);
-      a.gunP.z -= 0.075 * press * out;
-      a.gunP.z += 0.076 * bump(p, end, 0.98);
-      a.gunR.x -= 0.045 * bump(p, end, 0.96);
+      const out = thrust(a, CHARGE, p, 0, 0.18, end, b.pull.lunge[1]);
+      // Ease through the initial extension into the travelling pose instead of
+      // cutting off all forward speed while the player is still moving.
+      a.gunP.z += (0.048 * (1 - outQuad(seg(p, 0.18, 0.25))) - 0.075 * press) * out;
+      a.gunP.z += 0.076 * bump(p, end, 0.98) ** 2 + 0.06 * recoil;
+      a.gunR.x += 0.063 * recoil - 0.045 * bump(p, end, 0.96) ** 2;
       break;
     }
     case 'cleave': {
       const hit = b.floor.impactAt / b.floor.seconds;
-      stroke(a, CHOP, p, hit, 0.46, b.pull.floor[0]);
+      stroke(a, CHOP, p, hit, 0.42, b.pull.floor[0]);
       const depth = 0.06 * press * hold(p, 0.15, hit, b.pull.floor[0], b.pull.floor[1]);
       a.gunP.x += depth * CHOP.d[0];
       a.gunP.y += depth * CHOP.d[1];

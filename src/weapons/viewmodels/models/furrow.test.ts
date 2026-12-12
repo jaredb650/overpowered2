@@ -297,7 +297,7 @@ describe('Furrow viewmodel', () => {
     }
   });
 
-  it('leads with the edge through the sweep and chop, including the follow-through', () => {
+  it('leads with the edge, carries speed through contact and lets the tip outlast the grip', () => {
     function sample(move: 'light2' | 'cleave', progress: number) {
       const a = stepAnim(anim => {
         anim.mods = new Set<ModId>(['furrowBayonet']);
@@ -307,13 +307,26 @@ describe('Furrow viewmodel', () => {
       });
       const r = new THREE.Euler(def.rot[0] + a.gunR.x, def.rot[1] + a.gunR.y, def.rot[2] + a.gunR.z);
       return {
+        grip: a.gunP,
         tip: new THREE.Vector3(0, BORE - 0.028, BAYONET_BLADE_END).applyEuler(r).add(a.gunP),
         axis: new THREE.Vector3(0, 0, -1).applyEuler(r),
         edge: new THREE.Vector3(0, -1, 0).applyEuler(r),
       };
     }
-    for (const [move, end] of [['light2', 0.53], ['cleave', 0.46]] as const) {
-      const delta = sample(move, end).tip.sub(sample(move, 0.15).tip);
+    for (const [move, timing, brake, end] of [
+      ['light2', BAYONET.hook, 0.49, 0.62],
+      ['cleave', BAYONET.floor, 0.42, BAYONET.pull.floor[0]],
+    ] as const) {
+      const hit = timing.impactAt / timing.seconds;
+      const before = sample(move, hit - 0.001).tip;
+      const crossing = sample(move, hit).tip;
+      const after = sample(move, hit + 0.001).tip;
+      const ratio = after.distanceTo(crossing) / crossing.distanceTo(before);
+      expect(Math.abs(1 - ratio), move).toBeLessThan(0.05);
+      const braking = sample(move, brake), finish = sample(move, end);
+      expect(braking.grip.distanceTo(finish.grip), move).toBeLessThan(1e-5);
+      expect(braking.tip.distanceTo(finish.tip), move).toBeGreaterThan(0.02);
+      const delta = finish.tip.sub(sample(move, 0.15).tip);
       expect(move === 'light2' ? -delta.x : -delta.y).toBeGreaterThan(0.85);
       for (let p = 0.16; p < end - 0.005; p += 0.01) {
         const { axis, edge } = sample(move, p);
@@ -324,18 +337,40 @@ describe('Furrow viewmodel', () => {
     }
   });
 
-  it('extends and holds a thrust only on body contact, then clears the pose', () => {
-    const z = (p: number, contact: Anim['contactKind'], depth: boolean) => stepAnim(a => {
+  it('shows the load on a short tap and carries speed up to the gameplay contact frame', () => {
+    const jab = (ms: number) => stepAnim(a => {
+      a.mods = new Set<ModId>(['furrowBayonet']);
+      a.bayonet = 1;
+      if (ms < 0) a.charge = (60 + ms) / (BAYONET.armAt * 1000);
+      else {
+        a.swing = 'stab';
+        a.heavyCharge = 0.06 / BAYONET.armAt;
+        a.swingP = ms / (BAYONET.stab.seconds * 1000);
+      }
+    }).gunP;
+    const load = jab(0);
+    expect(load.z - jab(-60).z).toBeGreaterThan(0.025);
+    expect(load.distanceTo(jab(-0.01))).toBeLessThan(0.0001);
+    const hit = 1000 * BAYONET.stab.impactAt;
+    expect(jab(hit).distanceTo(jab(hit - 16))).toBeGreaterThan(jab(16).distanceTo(load) * 2);
+  });
+
+  it('coasts on a miss, stops on a block and holds a body hit before clearing the pose', () => {
+    const z = (p: number, contact: Anim['contactKind'], depth: boolean, elapsed = 0.09) => stepAnim(a => {
       a.mods = new Set<ModId>(['furrowBayonet']);
       a.bayonet = 1;
       a.swing = 'stab';
       a.swingP = p;
       a.stabDepth = depth;
-      a.contact = depth ? 0.09 : -1;
+      a.contact = depth ? elapsed : -1;
       a.contactKind = contact;
     }).gunP.z;
     const miss = z(0.5, 'flesh', false);
-    expect(z(0.5, 'hard', true)).toBe(miss);
+    const coast = z(0.26, 'flesh', false);
+    expect(z(0.26, 'hard', true, 0)).toBeCloseTo(coast, 6);
+    expect(z(0.26, 'hard', true, 0.04)).toBeGreaterThan(coast + 0.05);
+    expect(z(0.5, 'hard', true)).toBeGreaterThan(miss + 0.01);
+    expect(z(0.5, 'hard', true, 0.14)).toBeCloseTo(miss, 6);
     expect(z(0.5, 'flesh', true)).toBeLessThan(miss - 0.08);
     expect(z(1, 'kill', true)).toBeCloseTo(z(1, 'flesh', false), 6);
   });

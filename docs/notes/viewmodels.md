@@ -867,7 +867,7 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   (rides `bolt`, the Awl's frame). `stripHold` and `roundHold` hold the strip and a round from their left side, palm toward them
   and fingers up and forward (`model.grasp`), so the forearm comes in from below and the brass faces the eye; `stripPush` rides
   `rounds` down.
-- **Clip.** Position and pitch only: `gunR.y` and `gunR.z` stay 0 in every clip (tested). Bolt cycle on `boltPose` (lift
+- **Clip.** Rifle handling uses position and pitch only. Bolt cycle on `boltPose` (lift
   0.085–0.20, pull to 0.34, push 0.47–0.62, lock 0.66–0.76 s). Strip reload: bolt open by 0.14 and the hand back by 0.18; left
   hand to the pouch 0.20–0.245 and on the strip by 0.27, carried in to seat at 0.39; rounds down 50 mm 0.44–0.60; bolt shut at
   0.79, the empty strip knocked up and right and hidden by 0.90. Both reloads carry the rifle 10 cm toward the middle, 4.5 cm
@@ -877,12 +877,19 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
 - **Bayonet.** `models/furrowBlade.ts` uses the forward-facing silhouettes in the owner's December 12 references.
   The rig blends `Anim.bayonet` from `Weapons.bayonetUp` over 0.22 s in either direction. The left glove changes between
   `gripL` and `gripLBlade` while the right stays on `gripR`. The sleeve stays anchored through the high parry.
-  Guard, parry and thrusts add no yaw or roll. The hook and floor chop use `swordCut.ts` to keep the edge leading
-  through contact and follow-through. The fore-end turns in the support palm during the hook. The blade rests
+  Guard, parry and thrust poses add no yaw or roll. In guard the rig amplifies the pitch and yaw springs on turns.
+  This extra lag fades out before contact and returns during recovery. The hook and floor chop use `swordCut.ts`
+  to keep the edge leading. The hands slow first while the tip carries through for another 49 ms on the hook
+  and 67 ms on the chop. The fore-end turns in the support palm during the hook. The blade rests
   above and right of the reticle and crosses it on live frames. On a body hit, the victim's depth pass preserves
   its screen silhouette while bringing distant contacts into blade reach. The mask returns to true depth as the
-  hands pull away. Review all moves with `FS_DO=blade` and `--frames 88 --every 48`
-  using the motion-sheet script below. Add `FS_MODS=furrowScope,furrowLong` to check the longer silhouette.
+  hands pull away.
+  The first part of the draw happens during the press, including a short tap. The jab and drive build speed
+  into the contact frame. A miss coasts past it, a hard hit kicks back and a body hit takes over the
+  remaining travel. The grip starts back before the tip lifts. Keep the original contact times when adjusting these curves.
+  Review the combo with `FS_DO=blade` and `--frames 118 --every 16` using the motion-sheet script below.
+  The opening tap starts 60 ms before the first swing. Use `--frames 130 --every 32` for the full sequence
+  and add `FS_MODS=furrowScope,furrowLong` to check the longer silhouette.
 - **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
   hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
   copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.

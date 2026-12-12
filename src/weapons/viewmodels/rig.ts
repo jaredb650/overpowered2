@@ -1603,8 +1603,16 @@ export class Rig implements ViewmodelRig {
     p.x += (this.lookP.x.x + this.moveP.x.x) * sway;
     p.y += (this.lookP.y.x + this.moveP.y.x) * sway;
     p.z += this.moveP.z.x * sway;
-    r.x += (this.lookR.x.x + this.moveR.x.x) * sway;
-    r.y += (this.lookR.y.x + this.moveR.y.x) * sway;
+    // In bayonet guard the long end trails a turn around the grip. Use the
+    // existing damped look springs so the motion survives a sudden reversal.
+    // Give that extra travel back before contact and leave rifle aim alone.
+    let lookWeight = 1;
+    if (def.id === 'furrow' && a.bayonet > 0) {
+      const free = a.swing ? 1 - smoothstep(0, 0.15, a.swingP) + smoothstep(0.72, 1, a.swingP) : 1;
+      lookWeight += 0.72 * free * a.bayonet * (1 - aim);
+    }
+    r.x += (this.lookR.x.x * lookWeight + this.moveR.x.x) * sway;
+    r.y += (this.lookR.y.x * lookWeight + this.moveR.y.x) * sway;
     r.z += (this.lookR.z.x + this.moveR.z.x) * sway;
 
     // Recoil and clip motion.
