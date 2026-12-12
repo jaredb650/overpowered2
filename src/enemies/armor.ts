@@ -7,6 +7,9 @@
  * to the body, chamfered, ribbed and bolted, in the suit's own paint. The mesh is built once per spec and shared.
  */
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { paintedPlate } from '../characters/plateFinish';
+import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { rand, TAU } from '../core/math';
 import type { CharacterInstance, Ctx } from '../core/contracts';
@@ -19,7 +22,7 @@ export interface PlatePaint {
   edge: number;
   /** Bare metal studs. */
   bolt: number;
-  /** A short warning mark low on the plate, so it reads as a separate piece of kit. */
+  /** Identification bars on the raised panels. */
   stripe: number;
 }
 
@@ -38,6 +41,8 @@ export interface PlateSpec {
   facing?: 'front' | 'back';
   /** Slabs face +Z, sleeves wrap a limb, and the Brute's helmet surrounds the head. */
   shape: 'slab' | 'sleeve' | 'helmet';
+  /** Special front panels on the soldier's carrier and Juggernaut's furnace. */
+  face?: 'carrier' | 'furnace';
   paint: PlatePaint;
   /**
    * The socket of a baked prop he already wears there (a helmet on 'head'). When his archetype mounts one, that prop is the
@@ -56,13 +61,6 @@ export interface Plate {
   worn?: boolean;
 }
 
-/** Facets across and down a plate. Coarse on purpose: flat shading is what makes it read as forged. */
-const GRID_U = 8;
-const GRID_V = 5;
-/** Outer ring of facets that falls away to the rim. */
-const CHAMFER = 0.16;
-const BOLT = 0.018;
-
 const _c = new THREE.Color();
 
 class PlateBuilder {
@@ -80,19 +78,6 @@ class PlateBuilder {
   quad(a: readonly number[], b: readonly number[], c: readonly number[], d: readonly number[], color: number): void {
     this.tri(a, b, c, color);
     this.tri(a, c, d, color);
-  }
-
-  /** A four-sided stud standing off the surface along its normal. */
-  bolt(p: readonly number[], n: readonly number[], color: number): void {
-    const up = Math.abs(n[1]!) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-    const tx = new THREE.Vector3(up[0], up[1], up[2]).cross(new THREE.Vector3(n[0], n[1], n[2])).normalize();
-    const ty = new THREE.Vector3(n[0], n[1], n[2]).cross(tx);
-    const corner = (sx: number, sy: number): number[] => [
-      p[0]! + (tx.x * sx + ty.x * sy) * BOLT, p[1]! + (tx.y * sx + ty.y * sy) * BOLT, p[2]! + (tx.z * sx + ty.z * sy) * BOLT,
-    ];
-    const tip = [p[0]! + n[0]! * BOLT, p[1]! + n[1]! * BOLT, p[2]! + n[2]! * BOLT];
-    const c = [corner(1, 1), corner(-1, 1), corner(-1, -1), corner(1, -1)];
-    for (let i = 0; i < 4; i++) this.tri(c[i]!, c[(i + 1) % 4]!, tip, color);
   }
 
   build(): THREE.BufferGeometry {
@@ -135,24 +120,6 @@ function darkenHex(hex: number, factor: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/** Point on a slab: u, v in -1..1. The rim sits at z = 0 and the crown at `depth`. */
-function slabPoint(u: number, v: number, w: number, h: number, depth: number): number[] {
-  const edge = Math.max(Math.abs(u), Math.abs(v));
-  const fall = edge > 1 - CHAMFER ? (1 - edge) / CHAMFER : 1;
-  const crown = 0.55 + 0.45 * (1 - u * u) * (1 - 0.4 * v * v);
-  // Tapers in at the top so a breastplate sits under the collar rather than fighting it.
-  const taper = 1 - 0.12 * (v * 0.5 + 0.5);
-  return [u * (w / 2) * taper, v * (h / 2), depth * crown * fall];
-}
-
-/** Point on a sleeve: u sweeps round the limb, v runs along it. */
-function sleevePoint(u: number, v: number, w: number, h: number, depth: number): number[] {
-  const a = u * 1.95;
-  const edge = Math.abs(v);
-  const r = w / 2 + depth * (edge > 1 - CHAMFER * 1.4 ? (1 - edge) / (CHAMFER * 1.4) * 0.6 + 0.4 : 1);
-  return [Math.sin(a) * r, v * (h / 2) * (1 - 0.05 * v), Math.cos(a) * r];
-}
-
 /** Full-face Brute helmet. Cross sections in millimetres relative to the visor, +Z forward. */
 function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
   const { body, rib, edge, bolt, stripe } = paint;
@@ -160,7 +127,7 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
   const point = (x: number, y: number, z: number) => [x / 1000, y / 1000, z / 1000];
   // A broad, almost flat face with clipped temples and a rounded nape.
   const ring = (y: number, width: number, front: number, back: number, rake = 0) => {
-    const half = [[0, 1], [0.54, 0.94], [0.87, 0.62], [1, 0.18], [0.96, -0.4], [0.67, -0.84], [0, -1]];
+    const half = [[0, 1], [0.54, 0.94], [0.73, 0.81], [0.87, 0.62], [0.96, 0.41], [1, 0.18], [1, -0.12], [0.96, -0.4], [0.85, -0.65], [0.67, -0.84], [0.36, -0.96], [0, -1]];
     return [...half, ...half.slice(1, -1).reverse().map(([x, z]) => [-x, z])].map(([x, z]) =>
       point(x * width, y + rake * Math.abs(x), z * (z > 0 ? front : back)));
   };
@@ -190,14 +157,20 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
     b.quad(chin[i], chin[i + 1], brow[i + 1], brow[i], i === 1 || i === chin.length - 2 ? glass : iron);
   }
   band(brow, peak, rubber);
-  band(peak, brim, edge);
-  band(brim, dome, body);
-  band(dome, crown, rib);
-  band(crown, top, edge);
-  for (let i = 0; i < top.length; i++) b.tri(top[i], top[(i + 1) % top.length], point(0, 148, 0), rib);
+  const trim = ring(25, 157, 198, 164, 14);
+  band(peak, trim, iron);
+  band(trim, brim, edge);
+  const temple = ring(58, 153, 177, 160, 7);
+  const skull = ring(107, 127, 136, 135);
+  band(brim, temple, body);
+  band(temple, dome, body);
+  band(dome, skull, body);
+  band(skull, crown, body);
+  band(crown, top, body);
+  for (let i = 0; i < top.length; i++) b.tri(top[i], top[(i + 1) % top.length], point(0, 148, 0), body);
 
   // A raised reinforcing strip runs over the crown and down to the back of the brim.
-  const ridge = [[32, 195], [81, 160], [129, 111], [146, 68], [148, 0], [146, -71], [129, -112], [81, -151], [33, -163]];
+  const ridge = [[32, 195], [58, 177], [81, 160], [107, 136], [129, 111], [146, 68], [148, 0], [146, -71], [129, -112], [107, -135], [81, -151], [58, -160], [33, -163]];
   const rail = ridge.map(([y, z]) => {
     const dz = Math.sign(z) * Math.min(1, Math.abs(z) / 130);
     const dy = 1 - 0.65 * Math.abs(dz);
@@ -227,9 +200,9 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
       b.quad(vent(0, -81 + i * 5), vent(8, -81 + i * 5), vent(8, -37), vent(0, -37), rubber);
     }
 
-    // Stepped octagonal hinges, inset steel spindle and a painted locking tab.
-    const disc = (x: number, r: number) => Array.from({ length: 8 }, (_, i) => {
-      const a = (i + 0.5) * TAU / 8;
+    // Stepped hinges, inset steel spindle and a painted locking tab.
+    const disc = (x: number, r: number) => Array.from({ length: 16 }, (_, i) => {
+      const a = (i + 0.5) * TAU / 16;
       return point(s * x, -16 + Math.cos(a) * r, 12 + Math.sin(a) * r);
     });
     const base = disc(128, 62), rim = disc(155, 62), cap = disc(164, 49), hub = disc(165, 25);
@@ -238,7 +211,7 @@ function bruteHelmet(b: PlateBuilder, paint: PlatePaint): number {
     band(cap, hub, body);
     const spindle = disc(170, 18);
     band(hub, spindle, iron);
-    for (let i = 0; i < 8; i++) b.tri(spindle[i], spindle[(i + 1) % 8], point(s * 171, -16, 12), bolt);
+    for (let i = 0; i < spindle.length; i++) b.tri(spindle[i], spindle[(i + 1) % spindle.length], point(s * 171, -16, 12), bolt);
     b.quad(point(s * 165, -23, -31), point(s * 165, -23, -14), point(s * 165, -9, -14), point(s * 165, -9, -31), stripe);
   }
   // Keep the optics last so the damaged instance can drop them as one piece
@@ -262,49 +235,14 @@ const geometries = new WeakMap<PlateSpec, THREE.BufferGeometry>();
 export function plateGeometry(spec: PlateSpec): THREE.BufferGeometry {
   let g = geometries.get(spec);
   if (g) return g;
-  const b = new PlateBuilder();
   if (spec.shape === 'helmet') {
+    const b = new PlateBuilder();
     const lensStart = bruteHelmet(b, spec.paint);
-    g = b.build();
+    g = toCreasedNormals(b.build(), 0.85);
     g.userData.lensStart = lensStart;
-    geometries.set(spec, g);
-    return g;
+  } else {
+    g = armorShell(spec);
   }
-  const [w, h, depth] = spec.size;
-  const point = spec.shape === 'sleeve' ? sleevePoint : slabPoint;
-  const at = (i: number, j: number): number[] => point((i / GRID_U) * 2 - 1, (j / GRID_V) * 2 - 1, w, h, depth);
-  const { body, rib, edge, bolt, stripe } = spec.paint;
-  for (let j = 0; j < GRID_V; j++) {
-    for (let i = 0; i < GRID_U; i++) {
-      const rim = i === 0 || j === 0 || i === GRID_U - 1 || j === GRID_V - 1;
-      // A rib down the middle and a mark across it: enough structure to stop it reading as a lump.
-      const middle = i === GRID_U / 2 - 1 || i === GRID_U / 2;
-      const color = rim ? edge : !middle ? body : j === 1 ? stripe : rib;
-      b.quad(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), color);
-    }
-  }
-  // A recessed backing seats the rigid rim against curved clothing and packs, even at grazing angles.
-  if (spec.shape === 'slab' && spec.facing) {
-    const rim = [at(0, 0), at(GRID_U, 0), at(GRID_U, GRID_V), at(0, GRID_V)];
-    const backing = rim.map(p => [p[0]! * 0.78, p[1]! * 0.8, -depth * 0.45]);
-    const liner = darkenHex(body, 0.45);
-    for (let i = 0; i < 4; i++) {
-      const next = (i + 1) % 4;
-      b.quad(rim[i]!, backing[i]!, backing[next]!, rim[next]!, liner);
-    }
-    b.quad(backing[3]!, backing[2]!, backing[1]!, backing[0]!, liner);
-  }
-  // Studs in the four corners and along the shoulder of the rim.
-  for (const [i, j] of [[1, 1], [GRID_U - 1, 1], [1, GRID_V - 1], [GRID_U - 1, GRID_V - 1]] as const) {
-    const p = at(i, j);
-    const q = at(i + 1 > GRID_U ? i - 1 : i + 1, j);
-    const r = at(i, j + 1 > GRID_V ? j - 1 : j + 1);
-    const n = new THREE.Vector3(q[0]! - p[0]!, q[1]! - p[1]!, q[2]! - p[2]!)
-      .cross(new THREE.Vector3(r[0]! - p[0]!, r[1]! - p[1]!, r[2]! - p[2]!)).normalize();
-    if (spec.shape === 'slab' && n.z < 0) n.negate();
-    b.bolt(p, [n.x, n.y, n.z], bolt);
-  }
-  g = b.build();
   geometries.set(spec, g);
   return g;
 }
@@ -485,8 +423,7 @@ function platePatches(count: number, wide: boolean): PatchBounds[] {
 /** Builds 2–4 jagged faceted ceramic/steel armor shards matching the plate's outer vertex colors and curved silhouette. */
 function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
   const [w, h, depth] = spec.size;
-  const sleeve = spec.shape === 'sleeve';
-  const outerFn = sleeve ? sleevePoint : slabPoint;
+  const { sleeve, surface } = plateSurface(spec);
   const thick = Math.max(0.015, Math.min(depth * 0.45, 0.032));
   const { body, rib, edge, stripe } = spec.paint;
   const core = darkenHex(body, 0.32);
@@ -522,7 +459,7 @@ function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
         let u = patch.uMin(v) + (patch.uMax(v) - patch.uMin(v)) * tu;
         v = patch.vMin(u) + (patch.vMax(u) - patch.vMin(u)) * tv;
         u = patch.uMin(v) + (patch.uMax(v) - patch.uMin(v)) * tu;
-        const op = outerFn(u, v, w, h, depth);
+        const op = surface(u, v, 0);
         oRow.push(op);
         iRow.push(innerOf(op));
         uvRow.push([u, v]);
@@ -591,13 +528,9 @@ export function plateShards(spec: PlateSpec, count: number): readonly ShardVaria
 
 let material: THREE.MeshStandardMaterial | null = null;
 
-/** One material for every plate. Local UVs would need a texture; vertex paint and flat facets carry it instead. */
+/** Shared by all intact plates and their debris for prop batching. */
 export function plateMaterial(ctx: Ctx): THREE.Material {
-  if (material) return material;
-  material = ctx.render.materials.patch(new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide,
-  }));
-  return material;
+  return material ??= ctx.render.materials.patch(paintedPlate());
 }
 
 interface Flying {
@@ -1042,9 +975,7 @@ export function attachPinnedShield(
     });
     group.add(clone);
   } else {
-    fallbackShieldMat ??= new THREE.MeshStandardMaterial({
-      vertexColors: true, flatShading: true, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide,
-    });
+    fallbackShieldMat ??= paintedPlate();
     const fallback = new THREE.Mesh(plateGeometry(militia ? MILITIA_SHIELD_SPEC : RIOT_SHIELD_SPEC), fallbackShieldMat);
     group.add(fallback);
   }
@@ -1397,7 +1328,8 @@ export function deformPlateLocal(
   if (changed) {
     posAttr.needsUpdate = true;
     if (colAttr) colAttr.needsUpdate = true;
-    geo.computeVertexNormals();
+    if (lensStart !== undefined) toCreasedNormals(geo, 0.85);
+    else geo.computeVertexNormals();
   }
   return changed;
 }

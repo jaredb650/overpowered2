@@ -10,6 +10,7 @@
  * once; a plate gets its slot (and its own material, so its own batch) at its first blood and gives it back with the body.
  */
 import * as THREE from 'three';
+import { paintedPlate, plateFinish } from '../characters/plateFinish';
 import type { Ctx } from '../core/contracts';
 
 /** Texels across and down a plate's map (a 34 x 30 cm carrier: about 5 mm a texel). */
@@ -79,7 +80,7 @@ metalnessFactor *= 1.0 - gearBlood * 0.92;`;
 
 function gearMaterial(ctx: Ctx | null): THREE.MeshStandardMaterial {
   // The plate's own material (armor.ts plateMaterial), with the blood over it.
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide });
+  const m = paintedPlate();
   m.name = 'gear-blood';
   const patched = ctx?.render?.materials?.patch ? ctx.render.materials.patch(m) : m;
   patched.onBeforeCompile = shader => {
@@ -92,6 +93,7 @@ function gearMaterial(ctx: Ctx | null): THREE.MeshStandardMaterial {
       .replace('#include <color_fragment>', GEAR_COLOR)
       .replace('#include <roughnessmap_fragment>', GEAR_ROUGH)
       .replace('#include <metalnessmap_fragment>', GEAR_METAL);
+    plateFinish(shader);
   };
   patched.customProgramCacheKey = () => 'op2-gear-blood';
   return patched;

@@ -129,7 +129,7 @@ export class Parts {
  */
 export function carrierFront(w: number, h: number, light = false): ElitePiece {
   const p = new Parts();
-  const d = light ? 0.022 : 0.032;
+  const d = light ? 0.038 : 0.054;
   const chine = 0.26;
   for (const s of [1, -1]) {
     const half: [number, number][] = [
@@ -142,7 +142,11 @@ export function carrierFront(w: number, h: number, light = false): ElitePiece {
     p.bolt([s * w * 0.36, h * 0.34, d / 2 - Math.sin(chine) * w * 0.36], 0.0085);
     p.bolt([s * w * 0.28, -h * 0.32, d / 2 - Math.sin(chine) * w * 0.28], 0.0085);
     // A mag cell on the lower half of each side.
-    if (!light) p.add(block(w * 0.24, h * 0.24, 0.026), RIB, EDGE, [s * w * 0.2, -h * 0.2, d / 2 - 0.008], [0, s * chine, 0]);
+    if (!light) {
+      const cellZ = d / 2 - Math.sin(chine) * w * 0.2 + 0.009;
+      p.add(block(w * 0.26, h * 0.27, 0.038), RIB, EDGE, [s * w * 0.2, -h * 0.22, cellZ], [0, s * chine, 0]);
+      p.add(block(w * 0.22, h * 0.075, 0.011), BODY, RIB, [s * w * 0.22, -h * 0.18, cellZ + 0.019], [0, s * chine, 0]);
+    }
   }
   p.add(block(0.034, h * (light ? 0.62 : 0.76), 0.022), RIB, EDGE, [0, -h * 0.06, d / 2]);
   p.line(0.008, h * 0.2, [0, h * 0.1, d / 2 + 0.0125]);

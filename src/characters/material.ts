@@ -1137,6 +1137,12 @@ const FRAG_AO = /* glsl */ `
 }
 `;
 
+let detail: THREE.DataTexture | undefined;
+
+export function characterDetail(): THREE.DataTexture {
+  return detail ??= createDetailTexture();
+}
+
 /** Tileable noise, one kind per channel: skin pores, cloth weave, metal scratches, rubber pebbling. */
 export function createDetailTexture(): THREE.DataTexture {
   const N = 256;

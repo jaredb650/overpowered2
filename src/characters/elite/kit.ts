@@ -23,6 +23,7 @@ import type { Socket } from '../format';
 import { HumanoidBone as B, upperArmPlateTilt } from '../rig';
 import type { HumanoidAnimator } from '../animation/index';
 import { lampCeiling } from '../material';
+import { plateFinish } from '../plateFinish';
 import { capeGeometry, layCape } from './cape';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD_WORLD } from './dims';
@@ -92,18 +93,21 @@ const redMaterial = (): THREE.MeshBasicMaterial => (glowMaterial ??= new THREE.M
 export const ELITE_SURFACE = { spec: 0.24, rim: 0.4, most: 1.2 } as const;
 
 /** A flat-faceted material for the code-built pieces, its shine cut as the models' is. */
-function matte(ctx: Ctx, roughness: number, metalness: number): THREE.Material {
+function matte(ctx: Ctx, roughness: number, metalness: number, armor = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness, metalness });
   m.onBeforeCompile = shader => {
+    if (armor) plateFinish(shader);
     const held = lampCeiling(ELITE_SURFACE.most.toFixed(2));
     shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.directSpecular *= ${ELITE_SURFACE.spec.toFixed(3)};\n${held}`);
   };
+  if (armor) m.customProgramCacheKey = () => 'elite-armor';
   return ctx.render.materials.patch(m);
 }
 
 let plate: THREE.Material | null = null;
 const eliteMaterial = (ctx: Ctx): THREE.Material => (plate ??= matte(ctx, 0.74, 0.35));
 
+let armorMaterial: THREE.Material | null = null;
 let coat: THREE.Material | null = null;
 /** The fire suit: a duller, paler weave over the black plate. */
 const coatedMaterial = (ctx: Ctx): THREE.Material => (coat ??= matte(ctx, 0.88, 0.2));
@@ -283,7 +287,7 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
   const m = measure(c, id, bind, helmet, scale);
 
   const mount = (slot: EliteSlot, bone: number, p: ElitePiece, offset: [number, number, number], tilt: [number, number, number], size: [number, number, number]) => {
-    const mesh = pieceMesh(ctx, p, `elitePlate_${slot}`);
+    const mesh = pieceMesh(ctx, p, `elitePlate_${slot}`, armorMaterial ??= matte(ctx, 0.68, 0.35, true));
     // Blood from wounds under its face is painted on it (gore/gearBlood.ts), as on the game's own plates.
     mesh.userData.bloodGear = { w: size[0], h: size[1], depth: size[2] };
     ctx.render.registerBatchedProp?.(mesh);
@@ -297,8 +301,8 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
   if (!NO_CARRIER.has(id)) {
     const light = LIGHT.has(id);
     const wide = 1 + (bulk - 1) * 0.55;
-    const w = (heavy ? 0.36 : light ? 0.235 : 0.27) * wide * scale;
-    const h = (heavy ? 0.2 : light ? 0.19 : 0.225) * scale;
+    const w = (heavy ? 0.385 : light ? 0.26 : 0.30) * wide * scale;
+    const h = (heavy ? 0.225 : light ? 0.21 : 0.25) * scale;
     const y = (heavy ? 0.135 : 0.14) * scale;
     mount('front', B.chest, piece(`front:${id}`, () => carrierFront(w, h, light)), [0, y, m.chestFront - 0.004 * scale], [-0.07, 0, 0], [w, h, 0.06 * scale]);
   }

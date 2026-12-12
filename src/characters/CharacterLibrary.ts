@@ -10,7 +10,7 @@ import { BloodSurfacePool, buildWalkMesh } from './anatomy/bloodSurface';
 import { createInteriorMaterial } from './anatomy/interior';
 import { createBackingMaterial } from './anatomy/backing';
 import { WoundKind } from './anatomy/wounds';
-import { createCharacterMaterial, createDetailTexture, type SurfaceOptions } from './material';
+import { createCharacterMaterial, characterDetail, type SurfaceOptions } from './material';
 import { parseModel, type LoadedModel } from './model';
 import type { HumanoidAnimator } from './animation/index';
 import type { Manifest, Socket } from './format';
@@ -114,7 +114,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const model = parseModel(await fetchAsset(url(file), r => r.arrayBuffer()));
         const glRenderer = this.ctx?.render?.renderer;
         if (!this.detail) {
-          this.detail = createDetailTexture();
+          this.detail = characterDetail();
           glRenderer?.initTexture(this.detail);
         }
         const atlas = model.meta.atlas;

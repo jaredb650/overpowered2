@@ -25,6 +25,15 @@ it.each(['brute', 'juggernaut', 'trooper'] as const)('seats the %s plates agains
     const label = spec.regions[0] + ' ' + spec.facing;
     expect(hits[0]!.distance, label).toBeLessThan(surface);
     expect(hits[hits.length - 1]!.distance, label).toBeGreaterThan(surface);
+    if (spec.facing === 'front' && spec.regions[0] === 'chest') {
+      // Both rails need to stand proud of the suit, even where the chest curves away.
+      for (const side of [-1, 1]) {
+        ray.ray.origin.copy(plate.localToWorld(new THREE.Vector3(side * spec.size[0] * 0.35, 0, 1)));
+        const suit = ray.intersectObject(body)[0]!.distance;
+        const rail = ray.intersectObject(plate)[0]!.distance;
+        expect(suit - rail, label).toBeGreaterThan(spec.size[2] * 0.35);
+      }
+    }
   }
 });
 
