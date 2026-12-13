@@ -2812,6 +2812,14 @@ export class DamageModel {
       hit.point.copy(d.point);
       hit.dir.copy(d.dir);
       hit.force = force;
+      // The death drive is also used by special scenes. Only pass a bias for
+      // ordinary gameplay, and always erase the previous value in this slot.
+      hit.across = undefined;
+      if (DevFlags.directionalFalls && d.type === 'bullet' && !d.source?.startsWith('execute_') && !d.headBurst) {
+        const x = d.surface?.part === -1 ? d.surface.point.x :
+          (d.point.x - e.position.x) * Math.cos(e.yaw) - (d.point.z - e.position.z) * Math.sin(e.yaw);
+        hit.across = x / Math.max(0.05, e.char.rig.height * 0.11);
+      }
       o.hit = hit;
     }
     this.w.ctx.gore.collapse(e.char, o);

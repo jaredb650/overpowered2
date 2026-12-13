@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { slideBody } from '../characters/bodyCollision';
 import type { ContactProfile } from '../characters/animation/impact';
+import type { FallPose } from '../characters/animation/fall';
 import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
@@ -51,7 +52,7 @@ export interface CollapseOptions {
   /** Death twitching once it is down, 0..1. */
   twitch?: number;
   /** The shot that did it: where it goes in, and which way it was going. The body staggers on along it. */
-  hit?: { bone: number; point: THREE.Vector3; dir: THREE.Vector3; force: number };
+  hit?: { bone: number; point: THREE.Vector3; dir: THREE.Vector3; force: number; across?: number };
   /** What its wounds left it. The weaker leg gives first. */
   strength?: LimbStrength;
 }
@@ -660,6 +661,8 @@ export class CollapseDrive {
   stumbleSpread = 1;
   toppleSpread = 1;
   weakLeg = 1;
+  /** Ordinary upright deaths only. The drive owns this until the body is limp. */
+  fall?: FallPose;
   /** The leg that was shot goes first. Zero if it does not matter. */
   shotLeg = 0;
   /**
@@ -2293,7 +2296,11 @@ export class MuscleState {
       drive.facing.set(0, Math.sin(drive.leadYaw / 2), 0, Math.cos(drive.leadYaw / 2));
     } else {
       _a.copy(drive.drift).multiplyScalar(dt);
-      if (drive.alive) slideBody(this.rag.physics, drive.ghost, this.rag.source.rig.height, _a, 0.35);
+      // A collapsing body's animation can still pull it sideways. Sweep only
+      // while actively taking weight, so it stops pushing its feet into walls.
+      if (drive.alive || (drive.fall && u < 0.72 && drive.drift.lengthSq() > 0.04)) {
+        slideBody(this.rag.physics, drive.ghost, this.rag.source.rig.height, _a, 0.35);
+      }
       drive.ghost.add(_a);
       drive.drift.multiplyScalar(Math.exp(-t.driftDecay * dt));
     }
@@ -2405,6 +2412,13 @@ export class MuscleState {
       drive.away.set(Math.cos(a), 0, Math.sin(a));
     }
     drive.stumbleSpread = this.spread();
+    if (drive.fall) {
+      // Guide the existing step toward the giving side. Keep the strength
+      // roll and the body's momentum. Running bodies favour their heading.
+      _a.set(1, 0, 0).applyQuaternion(drive.facing);
+      drive.away.addScaledVector(_a, drive.fall.side * (0.42 / (1 + speed))).normalize();
+      drive.stumbleSpread *= 1 - drive.fall.sink * 3;
+    }
     drive.stumbleLeft = MuscleTuning.stumbleSeconds;
   }
 
@@ -2505,7 +2519,8 @@ export class MuscleState {
       if (m.role === 'leg') {
         const side = this.rag.info.bind[part.bone * 3]! >= 0 ? 1 : -1;
         // Catching itself, not by strength: a weak leg is the knee it gives at (`buckleLeg`), which a weak drive would not follow.
-        m.drive = catching ? s.legDrive : m.strength * fade(stand ? stand.leg : t.legFade, u, side === drive.weakLeg ? t.weakLegLead : 0);
+        const lead = side === drive.weakLeg ? t.weakLegLead + (drive.fall?.sink ?? 0) : 0;
+        m.drive = catching ? s.legDrive : m.strength * fade(stand ? stand.leg : t.legFade, u, lead);
       } else if (catching) {
         m.drive = m.strength * catching.upper * (1 - m.slack);
       } else if (stand) {

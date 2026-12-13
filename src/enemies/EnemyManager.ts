@@ -239,7 +239,7 @@ export class EnemyManager implements EnemySystem {
   };
   /** The same for a body dying on its feet, and one knocked off them. */
   readonly collapseOptions: CollapseOptions & { velocity: THREE.Vector3 } = { velocity: new THREE.Vector3() };
-  readonly collapseHit = { bone: 0, point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0 };
+  readonly collapseHit: NonNullable<CollapseOptions['hit']> = { bone: 0, point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0 };
   readonly knockOptions: KnockdownOptions = {};
   readonly knockVelocity = new THREE.Vector3();
   readonly knockImpact = { dir: new THREE.Vector3(), strength: 0 };

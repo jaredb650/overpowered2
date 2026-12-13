@@ -52,6 +52,7 @@ const presentation = {
   followThrough: gore3('followThrough'),
   contactWave: next('contactWave'),
   catchBalance: next('catchBalance'),
+  directionalFalls: next('directionalFalls'),
 };
 /** Keep scene regression checks in sync when new presentation options are added. */
 export const GORE3_KEYS = Object.keys(presentation) as (keyof typeof presentation)[];

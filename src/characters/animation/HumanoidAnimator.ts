@@ -14,6 +14,7 @@ import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
 import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
+import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
@@ -524,6 +525,7 @@ const PITCH_STRIDE: Curve = [[0, 0.75], [0.55, 0.25], [0.9, -0.28], [1, -0.05]];
 
 interface ActionState {
   kind: AnimAction;
+  fall?: FallPose;
   t: number;
   duration: number;
   flip: number;
@@ -885,6 +887,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
     this.follow.clear();
     this.wave?.clear();
+    if (this.action) this.action.fall = undefined;
     this.cancelBalanceStep();
     const was = this.posture.prone;
     this.posture.script(shape, rate, prone);
@@ -963,6 +966,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const duration = DURATION[action] / speed;
     if (action === 'attackMelee') this.meleeFlip = -this.meleeFlip;
     const slot = this.actionSlot;
+    slot.fall = undefined;
     slot.kind = action;
     slot.t = 0;
     slot.duration = duration;
@@ -972,6 +976,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (action === 'attackMelee' || action === 'attackHeavy' || action === 'throw') this.stepAside = 0.3;
     else if (action === 'stagger') this.stepAside = -0.26;
     return duration;
+  }
+
+  beginFall(pose: FallPose): boolean {
+    if (this.action?.kind !== 'deathStumble' || this.posture.scriptedPose || this.posture.prone ||
+        this.posture.selfClock >= 0 || this.clipKind || this.mover?.clip || this.plan !== 'biped') return false;
+    this.action.fall = pose;
+    return true;
   }
 
   flinch(bone: number, worldDir: THREE.Vector3, magnitude: number, worldPoint?: THREE.Vector3): void {
@@ -2019,7 +2030,13 @@ export class HumanoidAnimator implements CharacterAnimation {
           break;
         case 'deathStumble':
           y -= key(t, C.deathStumble1) * L * Math.min(1, st.crouch / 0.9);
-          z += Math.sin(this.time * 5) * 0.03 * L;
+          if (act.fall) {
+            const load = smooth(clamp(t / 0.34)) * L;
+            x += act.fall.side * load * 0.058;
+            y -= act.fall.sink * load;
+            z += act.fall.forward * load * 0.036;
+            actYaw += act.fall.turn * 0.35 * smooth(clamp(t / 0.43));
+          } else z += Math.sin(this.time * 5) * 0.03 * L;
           break;
         default:
           break;
@@ -2206,7 +2223,13 @@ export class HumanoidAnimator implements CharacterAnimation {
           break;
         case 'deathStumble':
           bend += key(at, C.deathStumble2);
-          roll += Math.sin(this.time * 6) * 0.25 * at;
+          if (a.fall) {
+            const tip = smooth(clamp(at / 0.23));
+            bend += a.fall.pitch * tip;
+            roll -= a.fall.side * 0.39 * tip;
+            twist += a.fall.turn * tip;
+            headPitch += 0.21 * smooth(clamp((at - 0.08) / 0.33));
+          } else roll += Math.sin(this.time * 6) * 0.25 * at;
           break;
         default:
           break;
@@ -2868,7 +2891,17 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.reachTo(h, shoulder, reach, -side * 0.18, 0.12, 0.28, key(t, C.block2));
         break;
       case 'deathStumble':
-        this.reachTo(h, shoulder, reach, side * (0.2 + Math.sin(this.time * 9 + side) * 0.08), -0.34 + Math.sin(this.time * 7) * 0.1, 0.16, key(t, C.deathStumble3));
+        if (a.fall) {
+          const brace = side * a.fall.side > 0;
+          // Reach with the falling side while the far arm counterbalances.
+          // Clutching a wound can still take over this target.
+          const arc = smooth(clamp(t / 0.36));
+          const across = brace ? 0.36 + arc * 0.13 : 0.60 - arc * 0.36;
+          const down = brace ? -0.57 - 0.21 * arc : -0.02 - 0.44 * arc;
+          this.reachTo(h, shoulder, reach, side * across, down, 0.23 + a.fall.forward * 0.37, key(t, C.deathStumble3));
+        } else {
+          this.reachTo(h, shoulder, reach, side * (0.2 + Math.sin(this.time * 9 + side) * 0.08), -0.34 + Math.sin(this.time * 7) * 0.1, 0.16, key(t, C.deathStumble3));
+        }
         break;
       default:
         break;

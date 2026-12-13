@@ -13,6 +13,7 @@ import { placeRecovery } from '../characters/bodyCollision';
 import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
 import { HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
+import { fallPose } from '../characters/animation/fall';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
@@ -1246,9 +1247,24 @@ export class Gore implements GoreSystem {
       drive.away.set(hit.dir.x, 0, hit.dir.z).normalize();
       const region = info.rig.bones[hit.bone]!.region;
       if (isLegRegion(region)) drive.shotLeg = drive.weakLeg = region.endsWith('L') ? 1 : -1;
+      this.directFall(body, drive, hit, options?.strength);
     }
     if ((options?.twitch ?? 0) > 0 && !isMachine(char)) muscle.startTwitch(options!.twitch!);
     return true;
+  }
+
+  /** Both entry paths keep the same chain, contact impulse and release time.
+   * Choose the failing side after the normal variation roll, never instead of it. */
+  private directFall(body: DeadBody, drive: CollapseDrive, hit: NonNullable<CollapseOptions['hit']>, strength?: LimbStrength): void {
+    if (hit.across === undefined || drive.balancer || !drive.anim.beginFall || !isHumanoidRig(body.info) || isMachine(body.char)) return;
+    const region = body.info.rig.bones[hit.bone]!.region;
+    const weak = strength && strength.legL !== strength.legR ? (strength.legL < strength.legR ? 1 : -1) : 0;
+    const side = drive.shotLeg || weak || (Math.abs(hit.across) > 0.24 ? Math.sign(hit.across) : drive.weakLeg);
+    const pose = fallPose(region, hit.across, hit.dir, drive.drift, yawOf(drive.facing), side);
+    if (drive.anim.beginFall(pose)) {
+      drive.fall = pose;
+      drive.weakLeg = side;
+    }
   }
 
   private beginCollapse(body: DeadBody, duration: number, velocity?: THREE.Vector3, twitch?: number, hit?: CollapseOptions['hit'], strength?: LimbStrength): void {
@@ -1300,6 +1316,7 @@ export class Gore implements GoreSystem {
       }
       if (hit && drive.balancer) drive.balancer.onHit(hit.bone, hit.point, hit.dir, (hit.force * DevFlags.force) / info.mass);
       muscle.startCollapse(drive);
+      if (hit) this.directFall(body, drive, hit, strength);
       body.holding = true;
     }
     // Under DynamicBalancer, real r x J + localized partShock own the impact whip; legacy random jolt() would fight it.

@@ -11,6 +11,7 @@ import { HitShape, HumanoidAnimator, palmPoint } from './HumanoidAnimator';
 import { HitSpring } from './springs';
 import { ContactWave, ImpactRecovery, type ContactProfile } from './impact';
 import { postureShape } from './postures';
+import { fallPose } from './fall';
 
 const DT = 1 / 60;
 /** A shot from in front of a body facing +Z. */
@@ -40,6 +41,20 @@ function body(id: string) {
 }
 
 type Body = ReturnType<typeof body>;
+it('a directional fall can only own one ordinary stumble and yields to a scripted pose', () => {
+  const { anim, step } = body('trooper');
+  const fall = fallPose('chest', 0.8, FRONT, new THREE.Vector3(), 0, 1);
+  expect(anim.beginFall(fall)).toBe(false);
+  anim.play('deathStumble');
+  expect(anim.beginFall(fall)).toBe(true);
+  step(6);
+  anim.play('stagger');
+  expect(anim.beginFall(fall)).toBe(false);
+  anim.play('deathStumble');
+  anim.scriptPosture(postureShape('braced'));
+  expect(anim.beginFall(fall)).toBe(false);
+});
+
 const worldQ = (b: Body, bone: number) => b.bones[bone]!.getWorldQuaternion(new THREE.Quaternion());
 const worldP = (b: Body, bone: number) => b.bones[bone]!.getWorldPosition(new THREE.Vector3());
 /** A world direction carried by a bone: where its own `axis` points now. */

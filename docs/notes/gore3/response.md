@@ -24,3 +24,13 @@ Run the studio from a checkout with the animation tools, targeting the private g
 npm run anim -- sheet --port 57561 --url '/?map=range' --script tools/scripts/gore3-reaction.mjs --frames 16 --every 48 --out tools/out/gore3-motion/after
 npx tsx tools/scripts/gore3-arms.ts
 ```
+
+## 2. From the last step to the ground
+
+Ordinary upright collapses can now turn around the marked side, give way at a damaged leg, or carry on in the direction the body was already moving. A low strike pulls the torso forward over a sinking knee. A higher one leaves the head behind the shoulder and opens the far arm. The drive steers the existing step and sweeps its target past nearby walls while it has weight. It adds no impulse, extra body or random roll. A living stumble continues on the same physical joints. The alternate balancer, machines, scripted poses, immediate ragdolls and authored executions keep their existing paths. Use `directionalFalls=0` to isolate the difference.
+
+Top row off, bottom row on. The same range Trooper started at 21 HP to isolate one low contact, with a fixed idle phase, camera and simulation rate. These frames show one tick before, then 133, 333, 567, 717 and 883 ms after. At 567 ms the head is 96 cm and 70 cm above the floor respectively. This measures this particular fall, with a shared starting point and the same duration. Six paired takes covered both shoulders, centre, low, rear and leg. First contacts landed within 0.4 mm in the same region on each pair.
+
+![Earlier fold and the committed side of the fall](fold.webp)
+
+The separate [fabric](materials.md), [pool](pools.md) and [sound](sound.md) notes cover the other response checkpoints.
