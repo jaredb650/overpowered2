@@ -45,7 +45,7 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
     let free = false;
     for (let i = edge.start; i < edge.end; i++) {
       const code = aTint!.getW(i) >> 3, t = aFibre!.getX(i);
-      const factor = code === 1 || code === 2 ? 0.65 : code === 3 ? 1 : code === 4 || code === 5 ? 0.47 : 0;
+      const factor = code === 1 || code === 2 ? 0.65 : code === 3 ? 1 : code >= 4 && code <= 6 ? 0.47 : 0;
       if (factor && t > 0) { gain[i] = factor * t * t; free = true; }
     }
     if (!free) continue;

@@ -204,7 +204,7 @@ class TearBuilder {
       const f = Math.sin(phase * 19 + i * 47.31) * 794.73;
       return f - Math.floor(f);
     };
-    const roots: (Root | null)[] = [], wall: number[] = [];
+    const roots: (Root | null)[] = [], wall: number[] = [], lining: number[] = [];
     const dir = new V(), at = new V();
     // Recess along the combined outline. The core remains open to the body's muscle,
     // bone and backing. The root enters the skin from underneath to hide the join.
@@ -226,17 +226,34 @@ class TearBuilder {
       // Successive loss removes the lining first, then draws the ragged
       // wall back to reveal the interior. Neighbouring openings share a lip.
       const gone = m.cell ? 1 - m.cell.muscle : 0;
-      for (const t of [1, 0.74 + 0.08 * shade + gone * 0.07, 0.41 + 0.19 * shade + gone * 0.19, 0.12 + 0.18 * shade + gone * 0.43]) {
+      const lip = 0.12 + 0.18 * shade + gone * 0.43;
+      for (const t of [1, 0.74 + 0.08 * shade + gone * 0.07, 0.41 + 0.19 * shade + gone * 0.19, lip]) {
         at.copy(centre).lerp(root.bind, t);
         const inset = THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);
         at.addScaledVector(outward, -0.0032 - inset * (0.015 + 0.009 * shade));
         const id = this.vertex(t < 0.5 + gone * 0.28 ? middle : root, at, 0, inset, shade);
         if (t === 1) wall[i] = id;
       }
+      // As the outer wall recedes, pleat its deep edge towards the ribs.
+      // Stop at the edge of an overlapping cut and leave an open core.
+      if (gone > 0.25 && radius >= 0.012 && roots[i] && edge(root.bind, m, all) >= -0.003) {
+        const depth = Math.min(0.024, radius * 0.55) * (0.61 + 0.39 * shade);
+        // At a partial opening, limit the fold to the available lip so
+        // opposite sides never meet on the central axis.
+        const width = radius * Math.min(1, lip * 1.9);
+        lining[i] = this.vertex(lip < 0.5 + gone * 0.28 ? middle : root, at, 7, 0, shade);
+        at.addScaledVector(outward, -depth * 0.35).addScaledVector(dir, -width * (0.09 + 0.13 * shade));
+        this.vertex(middle, at, 7, 0.35, shade);
+        at.addScaledVector(outward, -depth * 0.28).addScaledVector(dir, 0.056 * width);
+        this.vertex(middle, at, 7, 0.6, shade);
+        at.addScaledVector(outward, -depth * 0.37).addScaledVector(dir, -width * (0.08 + 0.08 * noise(i + 7)));
+        this.vertex(middle, at, 7, 1, shade);
+      }
     }
     for (let i = 0; i < STEPS; i++) {
       const j = (i + 1) % STEPS, a = roots[i], b = roots[j];
       if (wall[i] !== undefined && wall[j] !== undefined) this.strip(wall[i]!, wall[j]!, 4);
+      if (lining[i] !== undefined && lining[j] !== undefined) this.strip(lining[i]!, lining[j]!, 4);
       if (!a || !b || a.bind.distanceToSquared(b.bind) > (radius * 0.56 + 0.004) ** 2) continue;
       const r = noise(19 + i);
       if (r < 0.56 || edge(a.bind, m, all) < 0.002 || edge(b.bind, m, all) < 0.002) continue;

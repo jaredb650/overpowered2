@@ -84,6 +84,43 @@ export function layStrata(m: Surface, c: DamageCell, add: Vertex, strip: Strip):
   // The deeper plane is built from curved, separately fraying bands. At
   // first both attachments hold. Repeated strain pulls the centre apart.
   const loss = 1 - c.muscle;
+  // The thin fascia outlasts the heavy bands. Keep a chord anchored on
+  // both walls until its own threshold, then recoil each end separately.
+  // Use the site's frame, so a returning hit fractures the existing fibres.
+  if (loss > 0.25 && c.fracture < 0.96 && r >= 0.018) {
+    for (let j = 0; j < 3; j++) {
+      const pattern = rand(133 + j);
+      const phi = (pattern - 0.5) * 0.47 + 0.42 + 0.29 * j;
+      const dx = Math.cos(phi), dy = Math.sin(phi);
+      const offset = (j - 1) * 0.33 + 0.23 * (rand(141 + j) - 0.5);
+      const span = Math.sqrt(0.82 ** 2 - offset ** 2);
+      const strain = 1 - c.boneIntegrity;
+      const broken = strain >= 0.17 + 0.27 * j + 0.15 * pattern;
+      const width = r * (0.034 + 0.046 * rand(155 + j));
+      for (let side = -1; side <= (broken ? 1 : -1); side += 2) {
+        const steps = broken ? 4 : 8;
+        const pull = broken ? 0.24 + rand(167 + 2 * j + side) * 0.36 + 0.22 * strain : 1.0;
+        let last = -1;
+        for (let k = 0; k <= steps; k++) {
+          const t = k / steps, flex = broken ? t : 4 * t * (1 - t);
+          const along = side * span * (1 - (broken ? pull : 2) * t);
+          const fold = Math.sin(t * 6.6 + phase + 1.6 * j) * flex;
+          const across = offset + flex * (0.38 * pattern - 0.10) + 0.073 * fold;
+          const h = -0.009 + r * (0.057 * fold + flex * (broken ? 0.18 * pattern : 0.09 * strain - 0.13 * pattern));
+          const w = width * (1 - flex * (broken ? 0.74 : 0.50 + 0.20 * strain) + 0.19 * fold);
+          const v = (edge: number) => {
+            const u = across + w / r * edge;
+            return add(at(along * dx - u * dy, along * dy + u * dx, h + (1 - Math.abs(edge)) * w * 0.78),
+              6, flex * (broken ? 1 : 0.54), edge === 0 ? 0.86 + 0.14 * pattern : 0.14 + 0.27 * pattern);
+          };
+          const first = v(-1);
+          v(0); v(1);
+          if (last !== -1) strip(last, first, 3);
+          last = first;
+        }
+      }
+    }
+  }
   for (let j = 0; j < 9; j++) {
     const seed = rand(j + 50);
     const y = (j - 4) * 0.183 + (seed - 0.5) * 0.043;

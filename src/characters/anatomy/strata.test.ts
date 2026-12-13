@@ -57,6 +57,24 @@ describe('material left at the edge of a changing wound', () => {
     expect(inside.children.length).toBe(0);
     expect(data.subarray(EXTRA_STRATA * 4).some(v => v !== 0)).toBe(false);
   });
+  it('pleats the receding wall without placing a cap across the exposed core', () => {
+    const { hit, sub, geometry, inside } = sample();
+    hit(); hit();
+    for (let k = 0; k < 6; k++) {
+      hit();
+      const g = geometry(), p = g.attributes.position!, tag = g.attributes.aTint!;
+      expect(inside.children).toHaveLength(1);
+      expect(sub(7)).toBe(80);
+      // A flat surface of one bone faces +Z with the bore along the Z axis.
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        if ((tag.getW(i) >> 3) !== 7) continue;
+        v.fromBufferAttribute(p, i);
+        expect(v.z).toBeLessThan(0);
+        expect(Math.hypot(v.x, v.y)).toBeGreaterThan(0.002);
+      }
+    }
+  });
   it('moves free ends with the body, never the attachment, even on a clock jump or two passes per tick', () => {
     const { hit, geometry, inside, bone } = sample();
     hit(); hit();
@@ -82,6 +100,29 @@ describe('material left at the edge of a changing wound', () => {
         expect(gap).toBeLessThan(0.0311);
       }
     }
+  });
+  it('keeps two fixed ends per strand, recoils in stages, then clears the centre', () => {
+    const { hit, sub, geometry } = sample();
+    hit(); hit();
+    expect(sub(6)).toBe(0);
+    hit();
+    // Three triangular ridges with nine sections each. A broken ridge
+    // keeps two five-section halves. No new object or physics owner.
+    expect(sub(6)).toBe(81);
+    const countAnchors = () => {
+      const { aTint: tag, aFibre: flex } = geometry().attributes;
+      let count = 0;
+      for (let i = 0; i < tag!.count; i++)
+        if ((tag!.getW(i) >> 3) === 6 && !flex!.getX(i)) count++;
+      return count;
+    };
+    expect(countAnchors()).toBe(18);
+    hit(); hit();
+    expect(sub(6)).toBeGreaterThan(81);
+    expect(sub(6)).toBeLessThan(90);
+    expect(countAnchors()).toBe(18);
+    hit(); hit(); hit();
+    expect(sub(6)).toBe(0);
   });
 });
 

@@ -38,3 +38,11 @@ In [the repeatable range test](../../../tools/scripts/gore4-strata.mjs), the fir
 The skinned edge, inner flaps, connective strands and muscle bands use the same near draw. A small spring per opening carries the free ends along when the body changes velocity. Repeated hits reset the impulse but retain the previous displacement. A new opening on the other side has independent motion. Teleports and long gaps drop the inherited velocity. The highest detail fits six openings. At the next level the material loss still cuts an irregular path through the interior using spare texels in the same bone texture. Distant bodies keep their existing cheaper treatment.
 
 This is spatial material loss on a skinned mesh. The skeleton and organ meshes are cut visually where the opening intersects them. These cuts do not change joint constraints, calculate organ function or add physical collision surfaces. The strips use shared inertia and can intersect clothing on tight bends. Existing scripted cuts, burns and large openings take precedence. A purely cosmetic crater no longer erases the bone early inside a developing tear. Gameplay damage remains with the existing damage model.
+
+## Continuity on a moving target
+
+![The same opening after the third, fourth, sixth and eighth contacts](lining.webp)
+
+These are four crops from the follow camera. One 70 HP Trooper falls at contact three. Physics and body effects advance five simulated minutes before contact four. An intact bundle has two fixed ends and a mobile centre. With further damage it frays into two loose ends, then disappears. A corrugated wall recedes around the opening while its core stays open. Both use the existing skinned mesh and material. The bridges are small spring-driven strips, with no separate physics bodies. Their fracture follows the site's remaining strength. The brighter marks at left are new sites reached as the body turned.
+
+A test of forcing the highest-detail interior whenever muscle was depleted took the same character from 35,460 to 97,587 indices with little change inside the opening. The previous distance and detail selector remains in use.

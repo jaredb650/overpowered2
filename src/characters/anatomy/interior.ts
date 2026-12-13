@@ -264,6 +264,7 @@ float sRecess = 0.0;
 #ifdef OP2_STRATA
 float sExposed = 0.0;
 float sBroken = 0.0;
+float sAperture = 0.0;
 #endif
 #endif
 if (vWoundNear > 0.0) {
@@ -314,6 +315,7 @@ if (vWoundNear > 0.0) {
       vec4 loss = op2Extra(${EXTRA_STRATA} + i);
       if (loss.w > 0.5 && along >= 0.0) {
         float radial = dist / max(0.001, radius);
+        sAperture = max(sAperture, opening * loss.x * smoothstep(0.014, 0.041, radius));
         float cut = radial + (micro.a - 0.5) * 0.16 + (macro.r - 0.5) * 0.22;
         if (vPart == ${Part.muscle} && cut < 0.28 + 0.61 * loss.x) discard;
         if (isBone && loss.x > 0.24 && cut < 1.10) {
@@ -505,6 +507,20 @@ if (vPart == ${Part.tear}) {
       if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
       sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
       sLight = 0.46;
+    } else if (vSub == 6) {
+      // A slim convex ridge on a translucent strand. A red meniscus at
+      // the edge lets the centre catch a glint even inside a dark recess.
+      float centre = smoothstep(0.21, 0.87, vFibre.y + (fibre - 0.5) * 0.46);
+      sAlb = mix(vec3(0.10, 0.002, 0.005), vec3(0.52, 0.104, 0.067), centre);
+      sAlb += vec3(0.18, 0.105, 0.072) * highlight * centre;
+      sAlb *= 0.61 + 0.47 * ridges;
+      sLight = 0.37 + 0.27 * centre;
+    } else if (vSub == 7) {
+      // Ridges break up the transition from the lip into the deeper shadow.
+      float crest = 1.0 - smoothstep(0.03, 0.43, abs(t - 0.38 + (fibre - 0.5) * 0.25));
+      sAlb = mix(vec3(0.086, 0.001, 0.004), vec3(0.39, 0.018, 0.014), ridges);
+      sAlb += vec3(0.22, 0.059, 0.036) * crest * highlight;
+      sLight = 0.20 + 0.31 * crest + 0.10 * ridges - 0.17 * t;
     } else {
       sAlb = mix(vec3(0.043, 0.001, 0.004), vec3(0.46, 0.026, 0.021), 0.20 + 0.61 * ridges);
       sAlb += vec3(0.18, 0.056, 0.032) * highlight;
@@ -514,7 +530,7 @@ if (vPart == ${Part.tear}) {
     }
     sAlb *= 0.58 + 0.58 * vFibre.y;
     sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
-    sRough = mix(0.28, 0.43, 1.0 - highlight);
+    sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
     sAir = 0.16;
   } else
   #endif
@@ -659,6 +675,13 @@ if (vPart == ${Part.muscle}) {
 sAlb = mix(sAlb, vec3(0.11, 0.005, 0.006), sGore * 0.4 * (isBone ? 0.5 : 1.0) * (1.0 - sChar));
 // Dried (Character.setDry): darker, browner and dull, as on the skin. Not for bone, which only loses the wet on it.
 #ifdef OP2_STRATA
+// With the inner lining gone, light reaches the exposed folds. Leave
+// punctures, sealed tissue, bare outside surfaces and bone to their own paths.
+if (sAperture > 0.0 && !isBone && vPart != ${Part.tear}) {
+  float through = sAperture * (1.0 - sAir) * (1.0 - sChar);
+  sRecess *= 1.0 - 0.64 * through;
+  sLight = max(sLight, 0.47 * through);
+}
 if (sExposed > 0.0) {
   float breakLine = clamp(sBroken, 0.0, 1.0);
   sAlb = mix(sAlb, vec3(0.34, 0.21, 0.11) * (0.45 + 0.85 * micro.a), 0.47 * sExposed * (1.0 - sChar));
