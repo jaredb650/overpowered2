@@ -232,6 +232,7 @@ export class BloodField {
   printed = 0;
   private bleederAt = 0;
   private drips = 0;
+  private released = 0;
   private sprays = 0;
   private sheets = 0;
   /** Drops let fall since the last `clear`. For checks. */
@@ -665,6 +666,20 @@ export class BloodField {
     return true;
   }
 
+  /** The same ray budget as a drip. Leave capacity for the other bleeders. */
+  shed(point: THREE.Vector3, velocity: THREE.Vector3, size: number): boolean {
+    const r = this.ctx.render;
+    const cheap = r.qualityLevel === 0 || r.dynamicResolution?.starved;
+    if (!DevFlags.shedDrops || !this.ctx.fx?.bloodDrip || this.released >= (cheap ? 1 : 2) ||
+        this.drips >= BloodTuning.dripsPerFrame || !r.camera?.position ||
+        point.distanceToSquared(r.camera.position) > (cheap ? 25 : 81)) return false;
+    this.released++;
+    this.drips++;
+    this.dripped++;
+    this.ctx.fx.bloodDrip(point, velocity, cheap ? Math.min(1.3, size) : size, true);
+    return true;
+  }
+
   /**
    * A wound that drips for `seconds`: `point` in world space is pinned to `target` (a bone), so the drops follow it as
    * the body moves, falls and lies. `every` is the seconds between drops at first; the wound slows as it clots. It
@@ -834,7 +849,7 @@ export class BloodField {
 
     this.updateDroplets(dt);
 
-    this.drips = 0;
+    this.released = this.drips = 0;
     this.sprays = 0;
     this.sheets = 0;
     this.splashes = 0;
@@ -1091,7 +1106,7 @@ export class BloodField {
     this.rays = 0;
     this.raysUsed = 0;
     this.budgetReset = false;
-    this.drips = 0;
+    this.released = this.drips = 0;
     this.sprays = 0;
     this.sheets = 0;
     this.splashes = 0;

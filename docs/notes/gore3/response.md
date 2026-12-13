@@ -60,3 +60,13 @@ The permanent dent and the settled bend keep their old transforms. For up to 280
 ![Brute armor in the same five-hit range test](rock.webp)
 
 The edge movement is intentionally smaller than the actor reaction. Off above, on below. The stock 260 HP Brute test stopped four contacts and broke one plate, leaving 260 HP. With the idle phase and per-tick random inputs fixed, all five hit records matched exactly across both runs. A point sampled in plate space moved up to 25.4 mm during a draw. A separate one-contact run measured 4.8 mm there. Changing the random input can also change the underlying stumble, including on the old build.
+
+## 6. A bead can outlive the hand motion
+
+When a wet hand pulls away, the short thread still shrinks back into the two contact points. Its centre can now break free into a world drop, follow gravity after the hand returns to its grip and leave a small spot. On other nearby wounds, a sudden change in velocity can throw off a drop in the old direction of travel. One active surface point per body is tracked. Small wounds can shed once, large ones twice. Steady movement, changing bones, teleporting or reusing a body does not trigger a release. Use `shedDrops=0` to compare.
+
+![One detached bead, followed with the same camera in both passes](bead.webp)
+
+Top row off, bottom row on. The camera follows the recorded release point and velocity in both shots. This is a magnified high-health range fixture. Release was at tick 105 and the quiet mark landed at tick 137. In the ordinary 70 HP test a bead left at tick 150 and landed at 181. These are small details that are easiest to see in slow motion.
+
+These drops use up to two of the existing six drip slots per frame, or one with graphics pressure. A declined release keeps the old short-lived thread effect. There is one nav or ray query under the projected endpoint, so falling around a ledge or corner remains approximate. Only the main bead makes a mark. The supporting satellite and secondary splashes never create more drops. Seeded variations avoid extra gameplay random draws.

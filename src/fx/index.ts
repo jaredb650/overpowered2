@@ -280,8 +280,8 @@ class Fx implements FxSystem {
     bloodSpray(this.core, position, dir, weight, radial);
   }
 
-  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void {
-    bloodDrip(this.core, position, velocity, size);
+  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void {
+    bloodDrip(this.core, position, velocity, size, released);
   }
 
   bloodPourSplash(position: THREE.Vector3, isStream = false): void {

@@ -203,6 +203,7 @@ declare module '../core/contracts' {
     /** One wet foot plant or sliding contact, in world space. */
     disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
     tireMark?(point: THREE.Vector3, normal: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void;
+    bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
   }
 }
 
@@ -744,7 +745,7 @@ export class Decals implements DecalSystem {
   /** A quad of `wide` by `long` lying on the surface, its +X turned `rotation` from the surface's own tangent. */
   private lay(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, normal: THREE.Vector3, long: number, wide: number, rotation: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1,
+    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
   ): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -767,7 +768,7 @@ export class Decals implements DecalSystem {
       r, cell, flag, position, nx, ny, nz,
       (tx * c + bx * s) * long, (ty * c + by * s) * long, (tz * c + bz * s) * long,
       (-tx * s + bx * c) * wide, (-ty * s + by * c) * wide, (-tz * s + bz * c) * wide,
-      lipOf(cell, Math.min(long, wide)), thin, flips,
+      lipOf(cell, Math.min(long, wide)), thin, flips, seed,
     );
   }
 
@@ -953,6 +954,12 @@ export class Decals implements DecalSystem {
     const [first, variants] = KIND_CELLS.bloodSmear;
     this.onSpawn?.('bloodSmear', position);
     this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
+  }
+
+  /** A quiet spot from a moving wound or glove. No impact voice or new wet source. */
+  bead(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void {
+    this.lay(this.ringOf.blood, CELL.drop + (seed > 0.66 ? 1 : 0), Flag.Blood,
+      point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
   }
 
   /** A wheel picks up narrow, broken parallel streaks. Project the actual

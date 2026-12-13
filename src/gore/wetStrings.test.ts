@@ -26,6 +26,22 @@ function contact(strings = new WetStrings()) {
 }
 
 describe('release of a wet glove', () => {
+  it('hands the falling bead to the world exactly once and keeps both recoiling ends', () => {
+    const c = contact();
+    let sent = 0;
+    c.strings.release = (p, v) => {
+      expect(p.x).toBeCloseTo(0.12);
+      expect(v.x).toBeGreaterThan(0);
+      sent++;
+      return true;
+    };
+    c.release();
+    c.draw(0.1);
+    expect(c.draw(0.24, 2.04).count).toBe(6);
+    expect(c.draw(0.32, 2.15).count).toBe(0);
+    expect(sent).toBe(1);
+  });
+
   it('uses the two moving surface points only during release and thins in between', () => {
     const c = contact();
     expect(c.draw(0.1, 1.9).count).toBe(0);

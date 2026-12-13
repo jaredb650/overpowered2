@@ -560,8 +560,21 @@ function sprayFan(
  * One drop falling from a wound, a gib or a body: a short bead that lands and leaves a spot a few centimetres across.
  * `velocity` is what it leaves with, which off a still body is next to nothing. One floor ray.
  */
-export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1): void {
+export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1, released = false): void {
   const { x, y, z } = position;
+  if (released && velocity) {
+    // Keep cast-off droplets independent of the game's random sequence.
+    // One ray or nav sample beneath the estimated endpoint of the short arc.
+    const { x: vx, y: vy, z: vz } = velocity;
+    const floor = core.floorAt(x + 0.34 * vx, y, z + 0.34 * vz);
+    const seed = Math.abs(x * 5.1 - z * 9.7 + y * 7.3) % 1;
+    const half = DRIP_HALF * clamp(size, 0.8, 2.2);
+    const b = core.blood.begin(core.bloodNow, floor, null, BLOOD_TONE.venous, -9.81);
+    const l = b.add(x, y, z, vx, vy, vz, half, 0.046, 0.38, 0, 1.3, 0.50 + seed * 0.23);
+    core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * DRIP_STAIN, 'drop', seed);
+    if (size > 1.35) b.add(x, y, z, vx * 0.69, vy * 0.77, vz * 0.69, half * 0.56, 0.023, 1, 0.016, 1.3, seed);
+    return;
+  }
   const half = DRIP_HALF * clamp(size, 0.3, 3) * rand(0.75, 1.25);
   const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, strandTone(BLOOD_TONE.venous, half));
   const l = b.add(x, y, z, velocity?.x ?? 0, (velocity?.y ?? 0) - 0.2, velocity?.z ?? 0, half, 0.035, 0.3);

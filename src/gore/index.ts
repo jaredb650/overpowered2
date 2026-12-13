@@ -782,6 +782,7 @@ export class Gore implements GoreSystem {
     this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
     this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
+    this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);
     this.blood.isPouring = owner => this.surfaceBlood.isRunningFor(owner) || this.pours.isPouringFor(owner);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);

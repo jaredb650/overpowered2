@@ -12,6 +12,7 @@ export interface Stain {
   at: number;
   floor: number;
   captured: boolean;
+  beadSeed?: number;
   live: boolean;
   position: THREE.Vector3;
   normal: THREE.Vector3;
@@ -39,7 +40,7 @@ export class StainQueue {
   }
 
   /** Oldest-out. A strand that ran out of life in the air leaves nothing. `how`: what made the stain (`decals.splat`). */
-  book(at: number, l: Landing, size: number, how: SplatHow = 'drop'): void {
+  book(at: number, l: Landing, size: number, how: SplatHow = 'drop', beadSeed?: number): void {
     if (!Number.isFinite(at) || (l.nx === 0 && l.ny === 0 && l.nz === 0)) return;
     const s = this.stains[this.head]!;
     this.head = (this.head + 1) % CAP;
@@ -47,15 +48,18 @@ export class StainQueue {
     s.at = at;
     s.floor = l.floor ?? -1e6;
     s.captured = this.capturing;
+    s.beadSeed = beadSeed;
     s.live = true;
-    s.position.set(l.x, l.y, l.z);
+    // The bisection stops just inside the surface. Keep tiny spots on the
+    // actual flat plane so a fast bead cannot disappear underneath it.
+    s.position.set(l.x, beadSeed !== undefined && l.ny === 1 ? l.floor ?? l.y : l.y, l.z);
     s.normal.set(l.nx, l.ny, l.nz);
     s.velocity.set(l.vx, l.vy, l.vz);
     s.size = size;
     s.how = how;
   }
 
-  run(now: number, decals: Pick<DecalSystem, 'splat'>, respond?: (now: number, stain: Readonly<Stain>) => void): void {
+  run(now: number, decals: Pick<DecalSystem, 'splat' | 'bead'>, respond?: (now: number, stain: Readonly<Stain>) => void): void {
     if (now < this.nextAt) return;
     this.nextAt = Infinity;
     for (let i = 0; i < CAP; i++) {
@@ -66,7 +70,8 @@ export class StainQueue {
         continue;
       }
       s.live = false;
-      decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
+      if (s.beadSeed !== undefined && decals.bead) decals.bead(s.position, s.normal, s.size, s.beadSeed);
+      else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
       if (!s.captured && s.how === 'drop') respond?.(now, s);
     }
   }

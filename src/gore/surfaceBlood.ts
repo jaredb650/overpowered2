@@ -29,6 +29,7 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
+import { CastOff } from './castOff';
 import { CutBleedTuning } from './cutBleed';
 import { GearBlood, type BloodGearInfo, type GearSlot } from './gearBlood';
 import type { PourField } from './pour';
@@ -266,6 +267,7 @@ interface BleedEmitter {
 }
 
 interface BodyTrack {
+  readonly motion: CastOff;
   active: boolean;
   char: SurfaceCharHost | null;
   mesh: WalkMesh | null;
@@ -370,6 +372,7 @@ function resetEmitter(em: BleedEmitter): void {
 
 function makeBody(): BodyTrack {
   return {
+    motion: new CastOff(),
     active: false, char: null, mesh: null, bindPositions: null,
     layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false, bled: 0, near: true,
     nextTouchAt: 0, touchHand: -1, touches: 0,
@@ -639,6 +642,7 @@ export class SurfaceBloodField {
     t.lastSoakAt = -10;
     t.nextDribbleAt = now + rand(0.35, 1.1);
     t.touchHand = -1;
+    t.motion.reset();
     t.touches = t.nextTouchAt = 0;
     t.nextSquishAt = -10;
     t.dead = false;
@@ -1460,6 +1464,15 @@ export class SurfaceBloodField {
       }
 
       if (DevFlags.handTransfer && loudest && t.near && !t.dead) this.touchWound(t, char, pool, now);
+
+      if (DevFlags.shedDrops && loudest && t.near && stepDt > 0 && !loudest.held &&
+          now - loudest.started < 3 && this.ctx.player?.eye?.distanceToSquared(char.root.position) < 10 ** 2) {
+        const bone = char.bones[loudest.bone], pivot = t.bindPositions?.[loudest.bone];
+        if (bone && pivot) {
+          _worldPos.set(loudest.bx, loudest.by, loudest.bz).sub(pivot).applyMatrix4(bone.matrixWorld);
+          t.motion.follow(this.blood, _worldPos, loudest.bone, loudest.started, loudest.tier, now);
+        }
+      }
 
       // Intimate 3D blood trickling/dribbling right from actively bleeding wounds within earshot.
       if (loudest && now >= t.nextDribbleAt && now - this.lastDribbleAudioAt >= 0.8) {

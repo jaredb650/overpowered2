@@ -16,6 +16,7 @@ class Contact {
   touched = 0;
   released = -1;
   broken = -1;
+  shed = false;
   readonly onBody = new Vector3();
   readonly onHand = new Vector3();
   readonly drop = new Vector3();
@@ -37,6 +38,7 @@ function point(out: Float32Array, n: number, p: Vector3, serial: number, start: 
 }
 
 export class WetStrings {
+  release?: (point: Vector3, velocity: Vector3) => boolean;
   private readonly contacts = Array.from({ length: 4 }, () => new Contact());
   private readonly a = new Vector3();
   private readonly b = new Vector3();
@@ -56,6 +58,7 @@ export class WetStrings {
     slot.onHand.copy(onHand);
     slot.touched = now;
     slot.released = slot.broken = -1;
+    slot.shed = false;
   }
 
   forget(char: CharacterInstance, mask?: Uint8Array): void {
@@ -102,6 +105,7 @@ export class WetStrings {
         s.drop.lerpVectors(a, b, 0.5);
         s.drop.y -= sag;
         s.drift.subVectors(b, a).multiplyScalar(1.6);
+        s.shed = !!(DevFlags.shedDrops && this.release?.(s.drop, s.drift));
       }
       const t = now - s.broken;
       if (t >= FALL) { s.char = null; continue; }
@@ -119,7 +123,7 @@ export class WetStrings {
           point(out, count++, p, 12.6, 0, 0.0045 + 0.0012 * k);
         }
       }
-      if (count + 2 > limit) continue;
+      if (s.shed || count + 2 > limit) continue;
       p.copy(s.drop).addScaledVector(s.drift, t);
       p.y -= 4.905 * t * t;
       const diameter = 0.009 * Math.min(1, (FALL - t) / 0.05);

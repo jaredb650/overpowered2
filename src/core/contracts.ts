@@ -1190,7 +1190,7 @@ export interface FxSystem extends GameSystem {
    */
   bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean): void;
   /** One drop falling from a wound or gib, leaving a small spot where it lands. `size` 1 is a plain drop. */
-  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void;
+  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void;
   /**
    * A strand of blood left in the path of a flying piece of a body at `position` moving at `velocity`: gore calls it every
    * few hundredths of a second for each piece in flight, and together they draw its arc. `size` 1 is a trunk piece's.

@@ -44,6 +44,7 @@ const presentation = {
   wetTransfer: gore3('wetTransfer'),
   handTransfer: gore3('handTransfer'),
   wetStrings: gore3('wetStrings'),
+  shedDrops: next('shedDrops'),
   closeSpatter: gore3('closeSpatter'),
   returnSpray: gore3('returnSpray'),
   warmContacts: gore3('warmContacts'),
