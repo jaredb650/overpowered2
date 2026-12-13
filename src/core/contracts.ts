@@ -2031,6 +2031,8 @@ export interface GameEvents {
   'player:landed': { impact: number; slam?: boolean };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };
+  /** A planted boot or the leading edge of a slide. Load follows the print, 0 (dry) to 1. */
+  'player:wetStep': { load: number; left: boolean; sliding: boolean; inPool: boolean };
   'player:wallrun': { active: boolean };
   /** `impact` is the height fallen in meters. `radius` is the shockwave reach in meters. `big`: a big slam (`MOVE.bigSlamHeight`). */
   'player:slam': { impact: number; position: THREE.Vector3; radius: number; big?: boolean };

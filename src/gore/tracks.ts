@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
+import { Gore4 } from '../core/gore4';
 import type { BloodField } from './blood';
 
 export const TrackTuning = {
@@ -91,6 +92,15 @@ export class Tracks {
     if (this.blood.contacts) w.until = this.ctx.time.elapsed + (w.borrowed ? 4 : 18);
   }
 
+  // Emit from the same plant that rippled the surface or left a print.
+  // Never test a second point at the centre of the player for the sound.
+  private footSound(left: number, inPool: boolean, sliding = false): void {
+    if (!Gore4.sound || !this.blood.contacts || left <= 0) return;
+    this.ctx.events.emit('player:wetStep', {
+      load: left / TrackTuning.steps, left: this.me.leftFoot, inPool, sliding,
+    });
+  }
+
   /**
    * A foot came down at (x, y, z), its owner facing along (fx, fz). In wet blood it is wet again; out of it, a wet foot
    * leaves a print and is a step drier. Returns true when a print was laid.
@@ -100,15 +110,20 @@ export class Tracks {
     if (this.inSpill(x, y, z)) {
       this.wet(walker, TrackTuning.steps);
       this.ctx.render.decals.disturbPool?.(x, y, z, fx, fz, false);
+      if (walker === this.me) this.footSound(walker.left, true);
       return false;
     }
     if (walker.until !== undefined && this.ctx.time.elapsed >= walker.until) walker.left = 0;
     if (walker.left <= 0) {
       const steps = this.blood.contacts?.boot(who, x, y, z);
-      if (steps) this.wet(walker, steps);
+      if (steps) {
+        this.wet(walker, steps);
+        if (walker === this.me) this.footSound(steps, false);
+      }
       return false;
     }
     const fade = printFade(walker.left);
+    if (walker === this.me) this.footSound(walker.left, false);
     walker.left--;
     _at.set(x, y + 0.2, z);
     _dir.set(fx, 0, fz);
@@ -168,6 +183,7 @@ export class Tracks {
       const wet = this.inSpill(p.position.x, p.position.y, p.position.z);
       if (wet) {
         this.wet(me, t.steps);
+        if (!this.inWetSlide) this.footSound(me.left, true, true);
         // Leave a moving front across the pool. Don't pulse again when stopped.
         if (!this.inWetSlide || this.wakeFrom.distanceToSquared(p.position) >= 0.25 ** 2) {
           this.wakeFrom.copy(p.position);

@@ -56,3 +56,9 @@ npx vitest run --no-fs-module-cache --maxWorkers=2 src/audio/contactSound.test.t
 ```
 
 All 115 targeted tests and the scoped TypeScript check passed. The tests include stale ownership, pressure, scene takeover and remote-hit controls. The browser run was local single-player.
+
+## Carrying a sound out of the pool
+
+A planted foot already prints, disturbs a pool or lifts film from another walker's tread. That same decision now cues the player's wet step. The ordinary surface recording stays. The added voice starts on contact in a pool. On dry ground the boot lifts with a short delay, higher pitch and less volume as less film remains. A moving slide sounds once on entry. The nearby gib cue takes priority on footfalls. Water, walls, rest and an active execution suppress the additional step. This requires both the sound and transfer switches.
+
+A Test Range walk with a placed pool sounded at ticks 26, 45, 65, 84 and 104. Volume multipliers fell from 0.68 to 0.21 as the player slowed and left four prints. Moving the pool 2.8 m sideways or setting `sound4=0` silenced the five added voices. The latter kept the same positions, print count and surface step choices. Instrumenting buffer selection and start showed zero additional random draws per wet step. A three-draw difference between two whole recordings came from the existing camera shake, before the first plant. This test measured starts on the real audio engine. The six-contact clip above covers combat only.

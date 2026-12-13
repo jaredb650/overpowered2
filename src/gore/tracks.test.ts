@@ -49,10 +49,45 @@ function stage() {
   };
   blood.pool(new THREE.Vector3(0, 0.1, 0), 2, 3);
   run(0.1);
-  return { blood, tracks, prints, wipes, run, player, time, wakes };
+  return { blood, tracks, prints, wipes, run, player, time, wakes, events: ctx.events };
 }
 
 describe('blood on feet', () => {
+  it('sounds only the planted boot and tracks the same declining film as the print', () => {
+    const { events, player, tracks, run, time } = stage();
+    const steps: number[] = [];
+    events.on('player:wetStep', e => steps.push(e.inPool ? -e.load : e.load));
+    const plant = (z: number) => {
+      player.position.z = z;
+      player.stridePhase++;
+      run(0.04);
+    };
+    tracks.footfall({}, 0, 0, 0, 1, 0);
+    plant(2);
+    player.grounded = false;
+    plant(0);
+    expect(steps).toEqual([]);
+    player.grounded = true;
+    plant(0);
+    plant(-1);
+    plant(-2);
+    expect(steps).toEqual([-1, 1, 11 / 12]);
+    time.elapsed += 19;
+    plant(-3);
+    expect(steps).toHaveLength(3);
+  });
+
+  it('sounds a slide on entry only, even as it pushes the same pool', () => {
+    const { events, player, run } = stage();
+    const wakes: boolean[] = [];
+    events.on('player:wetStep', e => wakes.push(e.sliding));
+    player.sliding = true;
+    for (const z of [-0.22, 0.1, 0.1, 0.1, 0.37]) {
+      player.position.z = z;
+      run(0.04);
+    }
+    expect(wakes).toEqual([true]);
+  });
   it('only wet plants disturb the surface and the next dry step still transfers a full print', () => {
     const { tracks, run, prints, wakes } = stage();
     const walker = {};
