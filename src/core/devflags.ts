@@ -34,6 +34,7 @@ export const DevFlags = {
   wallBrace: gore3('wallBrace'),
   wetTransfer: gore3('wetTransfer'),
   handTransfer: gore3('handTransfer'),
+  wetStrings: gore3('wetStrings'),
   closeSpatter: gore3('closeSpatter'),
   returnSpray: gore3('returnSpray'),
   warmContacts: gore3('warmContacts'),

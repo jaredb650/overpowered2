@@ -1148,6 +1148,12 @@ export class HumanoidAnimator implements CharacterAnimation {
     return this.hidden(hand) ? -1 : hand;
   }
 
+  get leavingWound(): number {
+    if (this.clutchFor > 0 || this.clutchW < 0.015 || this.posture.scriptedPose || this.posture.selfClock >= 0) return -1;
+    const hand = this.clutchHand > 0 ? H.handL : H.handR;
+    return this.hidden(hand) ? -1 : hand;
+  }
+
   holdWound(bone: number, worldPoint: THREE.Vector3, seconds: number, delay = 0): void {
     if (this.hidden(bone)) return;
     // A hand already on a wound goes straight to the new one. Otherwise it waits out the flinch.

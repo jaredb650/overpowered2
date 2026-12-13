@@ -448,8 +448,13 @@ describe('a hand to the wound, and a hurt posture', () => {
     expect(b.anim.woundHand).toBe(H.handL);
     const palm = palmPoint(b.bones[H.handL]!, 1, b.rig.height, new THREE.Vector3());
     expect(palm.distanceTo(chest.localToWorld(local))).toBeLessThan(0.032);
+    expect(b.anim.leavingWound).toBe(-1);
+    b.step(58);
+    expect(b.anim.woundHand).toBe(-1);
+    expect(b.anim.leavingWound).toBe(H.handL);
     b.anim.scriptPosture(postureShape('braced'));
     expect(b.anim.woundHand).toBe(-1);
+    expect(b.anim.leavingWound).toBe(-1);
   });
 
   it('lets the flinch go first when asked to wait, then puts a hand on the wound', () => {

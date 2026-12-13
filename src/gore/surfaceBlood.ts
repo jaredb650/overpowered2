@@ -936,6 +936,7 @@ export class SurfaceBloodField {
     if (idx === undefined) return;
     const track = this.bodies[idx]!;
     track.dead = true;
+    this.pours?.strings?.forget(char);
     const now = this.ctx.time.elapsed;
     for (const em of track.emitters) {
       if (!em.active) continue;
@@ -1569,6 +1570,19 @@ export class SurfaceBloodField {
     if (pool.paintCollar(t.layer, mesh, tri, x, y, z, r, 0.85, wound.fresh, 0.22)) {
       t.touches++;
       t.nextTouchAt = now + 0.18;
+      const pivot = t.bindPositions?.[wound.bone];
+      const eye = this.ctx.player?.eye;
+      if (DevFlags.wetStrings && this.pours?.strings && pivot && eye && char.root.position.distanceToSquared(eye) < 6.5 ** 2) {
+        // Anchor the other end to the nearest point on the glove, not
+        // the wrist joint. Store both points in their own bone frames.
+        const p = mesh.triPos, a = tri * 9;
+        const u = _bary[0]!, v = _bary[1]!, w = _bary[2]!;
+        _localOff.set(p[a]! * u + p[a + 3]! * v + p[a + 6]! * w,
+          p[a + 1]! * u + p[a + 4]! * v + p[a + 7]! * w,
+          p[a + 2]! * u + p[a + 5]! * v + p[a + 8]! * w).sub(origin);
+        _v.set(wound.bx, wound.by, wound.bz).sub(pivot);
+        this.pours.strings.touch(char, wound.bone, _v, handId, _localOff, now);
+      }
     }
   }
 

@@ -133,3 +133,13 @@ The same impact and same pose are rendered twice with the material switch disabl
 In a 9×9 pixel patch around the projected forearm contact at 7 m, mean grey level fell by 18 of 255 across the four poses. At 12 m it fell by 5. A second pass at 1024 × 640 measured 11 and 2 respectively. These are estimates from JPEGs. Type checking, 64 focused tests and both WebGL runs passed.
 
 On the preceding production build `1686ba64c`, two new pages measured 9.4 and 9.5 ms for the first hit with the loading change enabled. A third, with only that change disabled, measured 26.9 ms. No new programs linked during the hit. These are synchronous call timings, and the rest of that frame still has work to do.
+
+## 12. A wet glove pulls away
+
+`wetStrings=0` turns off this detail. It requires an ordinary wet handprint inside 6.5 m. The glove and the wound are sampled in their respective moving bone frames. Surface tension is approximated by a curved strip thinning with separation, a pinch, two unequal recoils and a short falling bead. The position of the bead after separation is ballistic. It fades without a collision test or a new stain. This is a small close-up effect, often hidden by the forearm from the player's view.
+
+The frames show the end of a hold, the two ends moving apart, the break and return. The first thin strand lasted four frames on the 60 Hz test. These frames use a tracking camera.
+
+![The contact, release and break](lift.webp)
+
+Up to four contacts can use the spare portion of the existing stream budget, after the normal streams and drops. The fixed buffer size stays the same. The material can draw a finer neck than a normal stream. No new render pass or independent update loop. Only a releasing hand can show it. A scene, cut, death or detached body clears the reference. Type checking and 79 focused tests passed, including cancellation and a saturated buffer.

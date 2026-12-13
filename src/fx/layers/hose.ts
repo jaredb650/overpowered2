@@ -622,7 +622,9 @@ export class HoseLayer {
           // Pour stream / hanging bead / falling drop: exact physical diameter in metres (`-push`), no arterial taper.
           w = -push * 0.5;
           const camDist = _e.length();
-          w = Math.max(w, camDist * 0.00055);
+          // A contact thread (-3) must be able to neck down to a hair
+          // before breaking. Keep normal streams legible at distance.
+          w = Math.max(w, age < -2.5 ? Math.min(0.0013, camDist * 0.00021) : camDist * 0.00055);
           const capR = Math.max(Math.min(w * 1.15, totalLen * 0.49), 1e-4);
           dStart = distStart / capR;
           dEnd = distEnd / capR;
