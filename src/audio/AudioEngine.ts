@@ -206,7 +206,15 @@ export class AudioEngine implements AudioSystem {
       this.sounds.set(def.id, { def, buffers: null, trim: 1, loudSum: 0, lastPick: -1, lastFrame: -1, frameCount: 0, wanted: false });
     }
     this.foley = new PlayerFoley(this.ctx, this);
-    this.reactions = new Reactions(this.ctx, this);
+    this.reactions = new Reactions(this.ctx, this, (gear, point) => {
+      if (this.priorityVoice || this.governor.step > 0 || this.active >= 0.6 * this.governor.budget) return false;
+      // Reuse the real sustained wound sound when one is already present.
+      if (!gear) for (const v of this.pool3d.all) {
+        if (v.soundId === 'blood_dribble' && !v.releasing
+          && (point.x - v.x) ** 2 + (point.y - v.y) ** 2 + (point.z - v.z) ** 2 < 1.5 ** 2) return false;
+      }
+      return true;
+    });
     this.wireEvents();
 
     // Browsers need a gesture before audio starts. Listening here means nobody else has to remember to, and it never
@@ -669,8 +677,13 @@ export class AudioEngine implements AudioSystem {
     }
 
     const position = def.bus === 'ui' ? undefined : options.position;
+    // Combat's material takes have very different lead-ins. Cut the chosen
+    // recording in place, without selecting another take or adding a voice.
+    const edit = position && def.kind === 'sample' && this.reactions?.contacts?.current
+      ? this.reactions.contacts.material(def.id, frame, position, sound.lastPick, sound.buffers!.length) : null;
     let delay = (options as PlayOptions).delay ?? 0;
     delay += layer.delay ?? 0;
+    if (edit) delay += edit.delay;
     let attenuated = 1;
     let distance = 0;
     const canCull = !def.loop && !def.critical;
@@ -693,7 +706,7 @@ export class AudioEngine implements AudioSystem {
     const jitter = (options as PlayOptions).pitchJitter ?? def.pitchJitter;
     let pitch = (options.pitch ?? 1) * (layer.pitch ?? 1);
     if (jitter > 0) pitch *= 1 + rand(-jitter, jitter);
-    const gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1);
+    const gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
     // The param setters and start() throw on these, which would leave a voice claimed and never started.
     if (!Number.isFinite(gain + pitch + delay + attenuated + (position ? position.x + position.y + position.z : 0))) {
       this.counts.invalid++;
@@ -705,6 +718,12 @@ export class AudioEngine implements AudioSystem {
       return null;
     }
     const now = ac.currentTime;
+    // After take selection, pitch jitter and ordinary culling. A dense fan
+    // of decal contacts keeps its draw count without retriggering the pool.
+    if (position && def.family === 'decalWet' && this.reactions?.contacts?.foldDrop(def.id, position)) {
+      this.counts.thinnedRepeat++;
+      return null;
+    }
     if (canCull && this.thin(def, attenuated * gain, now)) return null;
 
     const ui = def.bus === 'ui';
@@ -716,9 +735,9 @@ export class AudioEngine implements AudioSystem {
 
     const exempt = options.unaffectedByTime === true || def.exempt;
     const when = sharedWhen > 0 ? sharedWhen + delay : now + delay;
-    const offset = (options as PlayOptions).offset ?? layer.offset ?? 0;
-    const duration = (options as PlayOptions).duration ?? layer.duration ?? 0;
-    const fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : 0;
+    const offset = (options as PlayOptions).offset ?? layer.offset ?? edit?.offset ?? 0;
+    const duration = (options as PlayOptions).duration ?? layer.duration ?? edit?.duration ?? 0;
+    const fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : edit?.offset ? 0.003 : 0;
 
     voice.begin(def, buffer, gain, pitch, this.slowmo, exempt, ++this.order, when, offset, duration, fadeIn);
     voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send;

@@ -25,6 +25,8 @@ import { ENEMIES } from '../enemies/data';
 import { HitGrunts } from './hitGrunts';
 import { SeizeVoices } from './seizeVoices';
 import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
+import { ContactSound } from './contactSound';
 import { severSound } from './severSound';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
@@ -182,6 +184,7 @@ export class Reactions {
   private lastCombo = 0;
   private armor = 0;
   private readonly ragdoll: RagdollAudio;
+  readonly contacts: ContactSound | null;
   /** Burning men screaming and burnt men sobbing (burnVoices.ts). */
   readonly burnVoices: BurnVoices;
   /** Soldiers crying out when a hit hurts them (hitGrunts.ts). */
@@ -204,7 +207,9 @@ export class Reactions {
   private readonly silent = new Set<number>();
   private lastSpray = -SPRAY_GAP;
 
-  constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {
+  constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem,
+    roomForDetail: (gear: boolean, point: Vector3) => boolean = () => true) {
+    this.contacts = Gore4.sound ? new ContactSound(ctx, audio, roomForDetail) : null;
     this.ragdoll = new RagdollAudio(ctx, audio);
     this.burnVoices = new BurnVoices(audio);
     this.groans = new SeizeVoices(ctx, audio);
@@ -223,8 +228,14 @@ export class Reactions {
     events.on('comms:cut', e => this.hitGrunts.cut(e.enemy));
     events.on('enemy:severed', e => this.onSevered(e));
     events.on('enemy:killed', e => this.onKilled(e));
-    events.on('gore:impact', e => this.ragdoll.onImpact(e));
-    events.on('gore:rustle', e => this.ragdoll.onRustle(e));
+    events.on('gore:impact', e => {
+      this.contacts?.landing(e);
+      this.ragdoll.onImpact(e, this.contacts?.enabled);
+    });
+    events.on('gore:rustle', e => {
+      this.contacts?.landing(e);
+      this.ragdoll.onRustle(e);
+    });
     events.on('enemy:wounded', e => this.onWounded(e));
     events.on('enemy:condition', ({ enemy, condition }) => {
       this.burnVoices.condition(enemy, condition);
@@ -248,6 +259,7 @@ export class Reactions {
     events.on('game:state', ({ from, to }) => {
       // A hit held over a pause would land after it, out of time with its shot.
       if (to === 'paused') {
+        this.contacts?.clear();
         this.held = false;
         this.wound = null;
         this.play('ui_open');
@@ -258,12 +270,13 @@ export class Reactions {
   }
 
   /** No position means 2D. The options object is shared, because this can run many times a frame. */
-  private play(id: string, position?: Vector3, volume = 1, pitch = 1, delay = 0): void {
+  private play(id: string, position?: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number): void {
     const o = this.o;
     o.position = position;
     o.volume = volume;
     o.pitch = pitch;
     o.delay = delay;
+    o.duration = duration;
     this.audio.play(id, o);
   }
 
@@ -308,6 +321,7 @@ export class Reactions {
     // Combat already supplies the dry thud for the two blunt loads.
     if (DevFlags.impactLayers && isBlunt(damage.load)) return;
     if (result.headshot) {
+      this.contacts?.clear();
       // Pellets land in any order, so a body pellet ahead of this one on the frame is let go as well.
       this.held = false;
       this.lastBodyHit = now;
@@ -317,9 +331,17 @@ export class Reactions {
     if (this.held && killed) this.heldKill = true;
     if (this.held && this.pelletCount > 0 && damage.type === 'pellet' && this.lastBodyHit === now
       && this.lastFleshUid === enemy.uid && !isMachine(enemy)) this.pelletCount++;
-    const levels = bodyHitLevels(hitWeight(damage.amount, damage.type, damage.force));
+    const weight = hitWeight(damage.amount, damage.type, damage.force);
+    const levels = bodyHitLevels(weight);
     // Same frame counts too: the rest of a shotgun's pellets, or a pierce through a line, are the same hit.
-    if (now - this.lastBodyHit < levels.gap) return;
+    if (now - this.lastBodyHit < levels.gap) {
+      // A fast round in the gap still plays Combat's material. Keep its cut
+      // short and move the release to the end of the run, once per frame.
+      if (this.contacts && !this.held && this.lastBodyHit !== now && !this.contacts.current && !isMachine(enemy)) {
+        this.contacts.contact(enemy, damage, result, weight, this.lastFleshUid === enemy.uid ? this.burst + 1 : 0);
+      }
+      return;
+    }
     this.lastBodyHit = now;
     this.held = true;
     this.heldMachine = isMachine(enemy);
@@ -342,6 +364,8 @@ export class Reactions {
     }
     this.heldLevels = levels;
     this.heldAt.copy(damage.point);
+    if (this.heldMachine) this.contacts?.clear();
+    else this.contacts?.contact(enemy, damage, result, weight, DevFlags.impactMix ? this.burst : 0);
   }
 
   /**
@@ -365,14 +389,20 @@ export class Reactions {
     // the release of the shot, then expose the wet attack in the gap
     // before the longer body sample. All on the existing audio clock.
     const split = held && this.splitLayers;
+    const contact = held && this.contacts?.current ? this.contacts : null;
     if (held && this.heldMachine) this.play('hit_punch', this.heldAt, l.punchVolume * MACHINE_PUNCH, l.punchPitch * MACHINE_PITCH);
+    else if (contact) this.play('hit_punch', this.heldAt, l.punchVolume,
+      l.punchPitch * contact.thudPitch, contact.thudDelay, contact.thudLength);
     else if (held) this.play('hit_punch', this.heldAt, l.punchVolume,
       split ? l.punchPitch * 0.9 : l.punchPitch, split ? 0.014 : 0);
     if (wound) this.play(wound);
     // The kill marker is a kill's 2D confirmation, as it is the plain marker's.
     else if (held && !this.heldMachine && !this.heldKill) {
-      this.play('hit_confirm', undefined, l.confirmVolume, l.confirmPitch, split ? 0.026 : 0);
+      if (contact) this.play('hit_confirm', undefined, l.confirmVolume * contact.confirmGain,
+        l.confirmPitch, contact.confirmDelay, contact.confirmLength);
+      else this.play('hit_confirm', undefined, l.confirmVolume, l.confirmPitch, split ? 0.026 : 0);
     }
+    if (contact && (this.heldKill || wound)) contact.stop();
   }
 
   /** `enemy:wounded` comes once per man per zone, so each tier says something new. */
@@ -455,6 +485,7 @@ export class Reactions {
     const { enemies, player } = this.ctx;
     this.armor = player.armor;
     this.ragdoll.update(dt);
+    this.contacts?.update();
     this.noiseClock -= dt;
     if (this.noiseClock <= 0) this.roomNoise(room, player.position);
     const alive = enemies.alive;
@@ -526,6 +557,7 @@ export class Reactions {
   reset(): void {
     for (const slot of this.fires) if (slot.enemy) this.release(slot);
     this.ragdoll.reset();
+    this.contacts?.reset();
     this.burnVoices.reset();
     this.noiseClock = NOISE_EVERY[0];
     this.lastFlesh = this.lastFleshUid = -1;

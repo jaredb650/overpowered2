@@ -147,7 +147,7 @@ export class RagdollAudio {
   }
 
   /** Handles `gore:impact` events. Payload is reused by Gore, so nothing is retained. */
-  onImpact(e: GameEvents['gore:impact']): void {
+  onImpact(e: GameEvents['gore:impact'], separateGear = false): void {
     const { position, strength, kind } = e;
     if (!Number.isFinite(strength)) return;
     const distSq = this.listenerDistSq(position);
@@ -241,9 +241,15 @@ export class RagdollAudio {
         }
         // Armored gear thud & tactical rattle layer.
         if (material === 'armored' && strength >= 0.32) {
-          this.play('ragdoll_armor_thud', position, volume * 0.72, pitch, 0.008);
+          // Let the floor speak, then the loaded plate, then the loose fittings.
+          // Keep the original pair of starts and draw once for the rattle as before.
+          const separate = separateGear && close && DevFlags.landingSound;
+          const lag = separate ? 0.038 + 0.087 * strength : 0;
+          this.play('ragdoll_armor_thud', position, volume * 0.72, pitch, separate ? 0.022 : 0.008,
+            separate ? 0.205 : undefined);
           if (close && strength >= 0.52) {
-            this.play('ragdoll_gear_rattle', position, volume * 0.5, rand(0.92, 1.08), 0.055);
+            this.play('ragdoll_gear_rattle', position, volume * (separate ? 0.65 : 0.5),
+              rand(0.92, 1.08) * (separate ? massPitch : 1), 0.055 + lag, separate ? 0.39 : undefined);
           }
         }
         // The floor takes the first transient. The wet layer is softer on dirt, brighter on metal.
