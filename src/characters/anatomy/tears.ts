@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { SurfaceWoundBook } from '../surfaceWounds';
 import type { DamageCell } from './damageMemory';
+import type { FibreSpan } from './fibreMotion';
 import { nearbyTriangles } from './bindPatches';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
@@ -128,9 +129,10 @@ function bindRim(g: THREE.BufferGeometry, m: Mouth, root: Root, at: THREE.Vector
     const next = rootAt(g, probe.lerpVectors(m.centre, at, t), m.outward, reach);
     if (!next) { hi = t; continue; }
     const slip = Math.max(0, Math.abs(joint(next) - pin) - 0.03) * 0.125;
-    if (t * t * r * r + slip * slip <= r * r) lo = t;
-    else hi = t;
-    root = next;
+    // Preserve the last supported root if the final probe falls across
+    // the bend. Without one, retain the closest available surface.
+    if (t * t * r * r + slip * slip <= r * r) { lo = t; root = next; }
+    else { hi = t; if (!lo) root = next; }
   }
   return root;
 }
@@ -274,7 +276,12 @@ class TearBuilder {
     if (Gore4.tissue && m.region > 1 && m.region < WoundRegion.all && m.cell) m.pin = joint(middle);
     const x = new V().crossVectors(outward, Math.abs(outward.y) < 0.9 ? n.set(0, 1, 0) : n.set(1, 0, 0)).normalize();
     const y = new V().crossVectors(outward, x);
-    const phase = centre.x * 41.7 + centre.y * 17.23 + centre.z * 69.1;
+    const cell = Gore4.tissue ? m.cell : undefined;
+    const spans: FibreSpan[] | undefined = cell ? [] : undefined;
+    // A glancing return can move the aperture. Keep the notches and strip
+    // identities in their original angular order while the fitted roots move.
+    const phase = cell ? cell.cx * 41.7 + cell.cy * 17.23 + cell.cz * 69.1 :
+      centre.x * 41.7 + centre.y * 17.23 + centre.z * 69.1;
     const noise = (i: number) => {
       const f = Math.sin(phase * 19 + i * 47.31) * 794.73;
       return f - Math.floor(f);
@@ -337,7 +344,12 @@ class TearBuilder {
       if (!a || !b || a.bind.distanceToSquared(b.bind) > (radius * 0.56 + 0.004) ** 2) continue;
       const r = noise(19 + i);
       if (r < 0.56 || edge(a.bind, m, all) < 0.002 || edge(b.bind, m, all) < 0.002) continue;
-      const rise = (0.004 + 0.013 * noise(i + 31) + 0.0015 * stage) * (a.kind === 2 ? 0.55 : 1);
+      dir.lerpVectors(a.bind, b.bind, 0.5).sub(centre).projectOnPlane(outward).normalize();
+      const cut = cell ? splitAt(cell, dir) : 0;
+      const lost = cell ? splitAt(cell, dir, true) * (1 - cell.muscle) : 0;
+      if (cell && (cell.fracture >= 0.96 || lost * cut * (1 - 0.5 * cell.boneIntegrity) > 0.38 + 0.46 * r)) continue;
+      const freed = cell ? (0.76 + 0.57 * cut) * (1 - 0.47 * lost) : 1;
+      const rise = (0.004 + 0.013 * noise(i + 31) + 0.0015 * stage) * (a.kind === 2 ? 0.55 : 1) * freed;
       const across = offset.subVectors(b.bind, a.bind);
       // Fold an uneven tongue back on itself. A few threads continue beyond the torn edge.
       const flap = (root: Root, k: number, side: number) => {
@@ -351,11 +363,13 @@ class TearBuilder {
       const left = flap(a, 0.47 + noise(i + 8) * 0.96, 1);
       const right = flap(b, 0.33 + noise(i + 5) * 0.90, -1);
       this.strip(left, right, 4);
+      spans?.push({ key: `rim${i}`, first: left, rows: 4, width: 2,
+        thread: a.kind === 1 ? right + 4 : undefined });
       if (a.kind !== 1) continue;
       dir.subVectors(b.bind, a.bind).normalize();
       const thread = (width: number) => {
         at.fromArray(this.position, (left + 2) * 3).addScaledVector(dir, width);
-        const id = this.vertex(a, at, 2, 0, r);
+        const id = this.vertex(a, at, 2, spans ? 0.84 : 0, r);
         this.vertex(a, at.addScaledVector(dir, 0.004).addScaledVector(outward, 0.004), 2, 0.5, r);
         this.vertex(a, at.addScaledVector(dir, 0.008 * r - width * 0.9).addScaledVector(outward, -0.003 * r), 2, 1, r);
         return id;
@@ -376,9 +390,10 @@ class TearBuilder {
           if (anchor === middle) shift.multiplyScalar(0.53);
         }
         return this.vertex(anchor, at.add(shift), sub, freedom, shade);
-      }, (a, b, rows) => this.strip(a, b, rows));
+      }, (a, b, rows) => this.strip(a, b, rows), spans);
       const hems = this.garment(m, all, roots);
-      this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot, start, end: this.position.length / 3, hems });
+      this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
+        start, end: this.position.length / 3, hems, spans, cell });
     }
   }
 

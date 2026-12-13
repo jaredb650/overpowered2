@@ -107,6 +107,11 @@ export class ClothStrip {
         v.subVectors(q[i]!, v).multiplyScalar(1 / h).clampLength(0, 2.6);
       }
     }
+    return this.write(out);
+  }
+
+  write(out: BufferAttribute | InterleavedBufferAttribute): boolean {
+    const q = this.point;
     let changed = false;
     for (let i = 1; i < count; i++) {
       if (fixed(i)) continue;
