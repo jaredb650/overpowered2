@@ -70,3 +70,29 @@ When a wet hand pulls away, the short thread still shrinks back into the two con
 Top row off, bottom row on. The camera follows the recorded release point and velocity in both shots. This is a magnified high-health range fixture. Release was at tick 105 and the quiet mark landed at tick 137. In the ordinary 70 HP test a bead left at tick 150 and landed at 181. These are small details that are easiest to see in slow motion.
 
 These drops use up to two of the existing six drip slots per frame, or one with graphics pressure. A declined release keeps the old short-lived thread effect. There is one nav or ray query under the projected endpoint, so falling around a ledge or corner remains approximate. Only the main bead makes a mark. The supporting satellite and secondary splashes never create more drops. Seeded variations avoid extra gameplay random draws.
+
+## 7. Combined private release
+
+The game in the private player is `11e7f2c26`. The previous release is `b34bf8664`. The [pool tests](pools.md), [fabric tests](materials.md) and [landing audio](sound.md) ran alongside the six changes above. The ten builds remain available at their pinned addresses. The gallery is separate from the game and only the private demo host serves it.
+
+![Private film index with the new comparison selected](response-films.webp)
+
+In the private gallery, open **Contact and aftermath** for a short phone edit, **All 12 comparisons** for the full tests or **Crucible in real time** for regular health, damage, game sound and automated player input. In the range, Space starts the take, C changes cameras and I holds the action for inspection. While held, drag to orbit, use the arrows to change contacts or press the period key to advance a frame. The Burst and Sleeve presets give the actor extra health.
+
+The split comparisons keep the new pass below. Read the label at upper left. **Gore 3 off** uses the master switch in this build. **Previous** disables this round with `gore3Next=0`. Some panels isolate a single effect. The plate test uses the entire previous response in its upper frame. The fabric study replays two measured points after a real contact. The splash and tire tests place the liquid deliberately. Every cut uses game frames, with the clock relative to contact. The camera can magnify the replay.
+
+A moving pose matters for follow-up hits. In the raised-health side test, the first two strikes hit the arm. With the new motion the third registered on the chest instead of the arm. The damage tables stayed the same. This is a reason to test the response during normal play before a wider rollout.
+
+### Checks on the combined build
+
+- Type checking, the production demo build and 10,345 tests passed. Six tests were skipped and one was marked todo.
+- The execution pose comparison covered 53 scenes, 103 variants and 20,155 samples. It found no changes. Existing reach warnings remain in the front floor views of `floorKnife` and `whipSnap` and the rear view of `takedownBrute`.
+- The two live execution checks kept kill timing and the jump at the physics handoff. The standing pistol case measured 0.70 s and 0.50 cm. The floor case measured 0.48 s and 1.53 cm. Peak speed after the floor handoff varied between runs, including with the same settings.
+- The production co-op harness passed 341 checks over loopback and 341 with 120 ms of simulated delay, 40 ms jitter and 5% loss. Three browser pages simulated play. The harness skips most drawing and suspends sound.
+- All eight range presets passed the hold, step and resume checks. All 21 gallery entries started and sought near the end. The three new films also played from start to finish on the private host with no frames dropped in the local browser.
+
+### Rendering budget
+
+At 1280 × 800, one grouped sleeve tear added one draw with 302 triangles at the closest detail. It disappeared at the two lower levels, returned after snapshot restoration, moved with a detached sleeve and cleared when the character returned to the pool. Repeatedly forcing 100 refits in a row measured a 0.4 ms median, 0.6 ms at the 90th percentile and a 9.2 ms outlier. Normal rendering only refits on a change.
+
+A separate stress test put eight close characters in view with 16 pools. It stamped one surface contact per frame for 40 frames and then held five on each actor. Eight visible tears added eight draws and 2,304 triangles. We ran the same scene with the new pass off, on, on and off, waiting for the GPU after each frame. The median while stamping was 3.2 ms off and 3.5 ms on across 80 frames per setting. During the next 320 measured frames per setting it was 3.0 ms off and 2.8 ms on. The gap changed direction, so a speedup would be a poor conclusion. This was a controlled range test on an RTX 4090. A sustained MacBook Air run and a real remote co-op session are still open.

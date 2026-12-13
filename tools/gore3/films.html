@@ -30,6 +30,8 @@
   button { height:34px; width:40px; border:1px solid var(--line); background:transparent; font-size:19px }
   video { width:100%; aspect-ratio:16/9; display:block; background:#000; max-height:62vh; object-fit:contain }
   .screen { position:relative; background:#000 }
+  .screen.portrait { max-width:min(100%,40.5vh); margin-inline:auto }
+  .portrait video { aspect-ratio:9/16; max-height:72vh }
   #poster { position:absolute; inset:0; width:100%; height:100%; border:none; padding:0; background: #000 center / contain no-repeat }
   #poster span {
     position:absolute; left:50%; top:74%; transform:translate(-50%,-50%);
@@ -47,6 +49,7 @@
   nav { overflow:auto; max-height:calc(100vh - 215px); border-top:1px solid var(--line); scrollbar-color:#455266 #10161f; scrollbar-width:thin }
   nav a { gap:14px; justify-content:flex-start; padding:12px; border-bottom:1px solid var(--line) }
   nav img { width:34%; aspect-ratio:16/9; object-fit:cover; background:#080a0d }
+  nav a[data-portrait] img { object-position:50% 26% }
   nav span { font:600 15px/1.3 system-ui,sans-serif }
   small { display:block; color:var(--muted); margin-bottom:4px; font:550 11px Jet,monospace }
   [aria-current] { background:#251d1c; box-shadow:inset 3px 0 var(--orange) }
@@ -94,6 +97,9 @@
 <script>
   const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
   const films = [
+    ['response', 'Contact and aftermath', 'Phone cut', 'Watch the lower frame for the new response. The upper label identifies the original game, the previous pass or the effect turned off. Includes controlled detail tests.', 'burst'],
+    ['response-full', 'All 12 comparisons', 'Full cut', 'New pass below. Watch the foot catch, the glove release and the marks left by the rear tires. Some tests use raised health, repeated cloth contacts or placed drops. The last side burst lands differently as the pose changes.', 'sleeve'],
+    ['response-live', 'Crucible in real time', live, 'The new build with game audio and standard health and damage. A test controller supplied the movement, aim and inputs. Music is muted.', 'close'],
     ['burst', 'Three-hit burst', shots, 'Follow the openings across the chest as the body turns. The target has extra health so the third contact stays visible.', 'burst'],
     ['inspect', 'Hold the burst', live, 'Watch three hits land on the right sleeve, then move around the held pose. Try it with Space, drag to orbit and use the arrows to select each hit. Raised health.', 'sleeve'],
     ['lining', 'Inside the sleeve', compare, 'Both sides draw the same three contacts on b34bf8664. The right side keeps the inside of each opening dark as the camera moves. Raised health.', 'sleeve'],
@@ -121,6 +127,7 @@
   const links = films.map(([id, title, type], i) => {
     const a = document.createElement('a');
     a.href = '#' + id;
+    if (isPortrait(id)) a.dataset.portrait = '';
     a.innerHTML = '<img alt="" src="/films/' + id + '.webp"><span><small>' + number(i) + ' / ' + type + '</small>' + title + '</span>';
     a.onclick = e => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -130,6 +137,9 @@
     nav.append(a);
     return a;
   });
+  function isPortrait(id) {
+    return id === 'response' || id === 'response-full';
+  }
   function select(i, play) {
     selected = (i + films.length) % films.length;
     const [id, title, type, caption, take] = films[selected];
@@ -142,17 +152,19 @@
       else if (top + active.offsetHeight > nav.clientHeight) nav.scrollTop += top + active.offsetHeight - nav.clientHeight;
     } else if (play) $('article').scrollIntoView({block:'start'});
     $('#position').textContent = number(selected) + ' / ' + films.length;
-    $('#format').textContent = type === live ? 'Game audio  /  60 fps' :
+    $('.screen').classList.toggle('portrait', isPortrait(id));
+    $('#format').textContent = isPortrait(id) ? 'New pass below  /  30 fps  /  silent' :
+      type === live ? 'Game audio  /  60 fps' :
       id === 'landings' ? '1/6× then 1×  /  silent' :
       id === 'lining' ? '0.25× then hold  /  silent' : '1× then 0.25×  /  silent';
     $('#title').textContent = title;
     $('#caption').textContent = caption;
-    const inspect = ['burst', 'first', 'sleeve', 'single', 'inspect', 'lining'].includes(id);
+    const inspect = isPortrait(id) || ['burst', 'first', 'sleeve', 'single', 'inspect', 'lining'].includes(id);
     const camera = id === 'inspect' ? '' : '&cam=detail';
     $('#try').href = '/?map=range&gore3=1&take=' + take + camera + '&slow=1' + (inspect ? '&inspect=1' : '');
     $('#try').textContent = id === 'play' ? 'Open lab ↗' : 'Try in lab ↗';
     if (inspect) $('#try').textContent = 'Inspect hits ↗';
-    if (id === 'arena') {
+    if (id === 'arena' || id === 'response-live') {
       $('#try').href = '/?contract=crucible&autostart=1&gore3=1';
       $('#try').textContent = 'Play Crucible ↗';
     }
