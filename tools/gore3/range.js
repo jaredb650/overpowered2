@@ -4,6 +4,7 @@
   'use strict';
   const { version, first, live } = document.currentScript.dataset;
   const params = new URLSearchParams(location.search);
+  const previous = '11e7f2c26';
   const setups = [
     { id: 'single', title: 'Single hit', range: 3.85, y: 1.29, rounds: 1 },
     { id: 'burst', title: 'Burst', range: 3.85, y: 1.31, rounds: 3, tough: true },
@@ -13,13 +14,15 @@
     { id: 'far', title: 'Distance', range: 12, y: 1.30, rounds: 1 },
     { id: 'sleeve', title: 'Sleeve', range: 4.4, y: 1.25, rounds: 3, tough: true, side: true },
     { id: 'spread', title: 'Spread', range: 3.4, y: 1.26, rounds: 1, tough: true, gun: 'shotgun' },
+    { id: 'layers', title: 'Layers', range: 3.85, y: 1.31, rounds: 1, tough: true },
+    { id: 'carry', title: 'Continue', range: 3.85, y: 1.31, rounds: 1 },
   ];
   let selected = setups.find(s => s.id === params.get('take')) || setups[0];
   let close = params.get('cam') === 'detail';
   let slow = params.get('slow') === '1';
   let inspect = params.get('inspect') === '1';
   const pinned = location.pathname.startsWith('/v/');
-  const branch = pinned && version === first ? 'first' : pinned && version !== live ? 'pinned' :
+  const branch = pinned && version === previous ? 'previous' : pinned && version === first ? 'first' : pinned && version !== live ? 'pinned' :
     params.get('gore3') === '0' ? 'off' : 'live';
   // Register before the game's capture listeners. Escape and the range
   // editor shortcuts would otherwise pause a scene behind hidden controls.
@@ -42,7 +45,7 @@
     document.body.append(host);
     const view = host.attachShadow({ mode: 'open' });
     const query = mode => {
-      const url = new URL(mode === 'first' ? '/v/' + first + '/' : mode === 'pinned' ? location.pathname : '/', location.origin);
+      const url = new URL(mode === 'previous' ? '/v/' + previous + '/' : mode === 'first' ? '/v/' + first + '/' : mode === 'pinned' ? location.pathname : '/', location.origin);
       url.searchParams.set('map', 'range');
       url.searchParams.set('gore3', mode === 'off' ? '0' : '1');
       url.searchParams.set('take', selected.id);
@@ -60,7 +63,7 @@
       <header>
         <div class="title"><b aria-hidden="true"></b> IMPACT LAB <small>OP2 &nbsp;/&nbsp; PRIVATE</small></div>
         <nav aria-label="Compare builds">
-          <a data-mode="live">Latest</a><a data-mode="first">First pass</a><a data-mode="off">Gore 3 off</a>
+          <a data-mode="live">Latest</a><a data-mode="previous">Previous</a><a data-mode="first">First</a><a data-mode="off">All off</a>
         </nav>
         <div class="meta"><span id="rate"></span><a class="films" href="/films">Films</a><a class="exit" href="/?map=range&gore3=1">Free play ↗</a></div>
       </header>
@@ -68,6 +71,7 @@
         <div class="small" id="target"></div>
         <div id="event"></div>
         <div class="small" id="model"></div>
+        <div id="detail" hidden></div>
         <div id="review" hidden>
           <div class="transport">
             <button id="prev" aria-label="Previous contact" title="Previous contact (left arrow)">←</button>
@@ -81,7 +85,7 @@
       <footer>
         <div class="row">
           <div class="banks" role="group" aria-label="Shot setup">
-            ${setups.map((s, i) => '<button data-setup="' + s.id + '"><kbd>' + (i+1) + '</kbd>' + s.title + '</button>').join('')}
+            ${setups.map((s, i) => '<button data-setup="' + s.id + '"><kbd>' + ((i+1)%10) + '</kbd>' + s.title + '</button>').join('')}
           </div>
           <button class="trigger" id="fire"><span>FIRE</span><kbd>SPACE</kbd></button>
         </div>
@@ -122,6 +126,9 @@
       $('#hint').textContent = close ? 'Drag to orbit · Scroll to zoom' : 'C for contact camera';
       $('.exit').href = location.pathname + '?map=range&gore3=' + (params.get('gore3') === '0' ? 0 : 1);
       const current = new URL(query(branch), location.origin);
+      // Keep an investigator's feature switches on the current URL only.
+      // Latest always returns to the complete build.
+      for (const [key, value] of params) if (key === 'gore3Next' || key.endsWith('4')) current.searchParams.set(key, value);
       if (pinned) current.pathname = location.pathname;
       if (params.get('gore3') === '0') current.searchParams.set('gore3', '0');
       history.replaceState(null, '', current);
@@ -131,10 +138,14 @@
     const V = player.position.constructor;
     const origin = new V(0, 0.1, 9);
     const target = new V(), aim = new V();
-    let actor, follow, hits, shots, phase, since, queued, gun;
+    let actor, subject, bodyPress, follow, hits, shots, phase, since, queued, gun;
     const contacts = [];
     let held = false, index = 0, yaw = 0, pitch = 0, zoom = 1, drag;
-    let latest = null;
+    let latest = null, probe = null, repeats = 0;
+    function status(text) {
+      $('#detail').hidden = !text;
+      $('#detail').textContent = text;
+    }
     lab.settings.overlay = false;
     lab.paused = false;
     player.modifiers.invulnerable = true;
@@ -148,7 +159,11 @@
       drag = null;
       yaw = pitch = index = 0;
       zoom = 1;
-      follow = latest = null;
+      follow = latest = probe = null;
+      repeats = 0;
+      bodyPress = null;
+      status(selected.id === 'layers' ? 'First hit live. Space repeats its surface point.' :
+        selected.id === 'carry' ? 'Space fires once. R replaces the body.' : '');
       shots = hits = 0;
       lab.settings.speed = 1;
       ctx.enemies.reset();
@@ -161,6 +176,7 @@
       weapons.refillMagazines();
       const pos = new V(0, 0, origin.z - selected.range);
       actor = lab.spawner.place(selected.who || 'trooper', pos, 'off');
+      subject = actor.char;
       actor.yaw = selected.back ? Math.PI : selected.side ? 1.5 : 0;
       if (selected.tough) {
         actor.health = actor.maxHealth = 3000;
@@ -180,12 +196,38 @@
       player.yaw = Math.atan2(-d.x, -d.z);
       player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
     }
+    // Only this optional range study replays a point. There is no new
+    // combat event or HP change for a sample. Continue uses live input.
+    function layerReadout() {
+      const cells = actor.char.book?.cells;
+      const cell = cells?.find(c => c.bone === probe.bone && c.surface &&
+        Math.hypot(c.cx - probe.surface.point.x, c.cy - probe.surface.point.y, c.cz - probe.surface.point.z) < 0.004);
+      const material = !cell ? 'Surface' : cell.fracture > 0.85 ? 'Fractured' : cell.fracture > 0 ? 'Cracking' :
+        cell.muscle <= 0 ? 'Bone depth' : cell.skin <= 0 ? 'Muscle depth' : 'Outer layer';
+      status(material + '  ·  ' + (repeats ? repeats + (repeats === 1 ? ' fixed repeat' : ' fixed repeats') : 'Press Space to repeat this point'));
+      $('#fire span').textContent = repeats < 8 ? 'REPEAT' : 'RESTART';
+    }
     function fire() {
       ctx.audio.unlock?.();
       if (phase === 'settle') { queued = true; return; }
       if (phase === 'firing') return;
-      if (phase === 'spent') { reset(true); return; }
+      if (phase === 'spent') {
+        if (selected.id === 'layers' && probe && repeats < 8) {
+          actor.char.wound(probe);
+          repeats++;
+          if (held) lab.step(1);
+          layerReadout();
+          return;
+        }
+        if (selected.id !== 'carry' || !follow?.bone || !follow.bone.parent || shots >= 12) { reset(true); return; }
+        held = lab.paused = false;
+        drag = null;
+        controls();
+        aim.copy(follow.local).applyMatrix4(follow.bone.matrixWorld);
+        if (!Number.isFinite(aim.lengthSq()) || aim.distanceToSquared(origin) > 20 * 20) { reset(true); return; }
+      }
       look();
+      if (selected.id === 'carry' && !actor.alive) bodyPress = { revision: subject.book?.damageRevision };
       phase = 'firing';
       since = time.realElapsed;
       $('#fire span').textContent = 'FIRING';
@@ -194,11 +236,19 @@
     function release() {
       input.simulate('fire', false);
       phase = 'spent';
+      if (selected.id === 'carry') since = time.elapsed;
       $('#fire span').textContent = 'REPLAY';
+      if (selected.id === 'carry' && latest) {
+        $('#fire span').textContent = shots < 12 ? 'CONTINUE' : 'RESTART';
+        status('Live input  ·  ' + shots + ' of 12  ·  R resets');
+      }
+      if (selected.id === 'layers' && probe) layerReadout();
       if (!latest) $('#event').textContent = shots ? 'Miss' : 'Try again';
     }
     ctx.events.on('weapon:fired', e => {
-      if (e.weapon === gun && phase === 'firing' && ++shots >= selected.rounds) release();
+      if (e.weapon === gun && phase === 'firing' && ++shots >= selected.rounds) {
+        release();
+      }
     });
     ctx.events.on('enemy:hit', ({ enemy, damage, result }) => {
       if (actor !== enemy || damage.source !== gun) return;
@@ -211,6 +261,16 @@
       if (bone) {
         contacts.push(latest);
         follow ??= latest;
+      }
+      if (selected.id === 'layers' && !probe && damage.surface?.part === -1 && !result.killed) {
+        const { normal, point, mask } = damage.surface;
+        probe = { kind: 0, bone: damage.bone, point: damage.point.clone(), dir: damage.dir.clone(),
+          radius: 0.0125, depth: 0.05, ragged: 0.4,
+          surface: { point: point.clone(), normal: normal.clone(), part: -1, mask } };
+        layerReadout();
+      } else if (selected.id === 'carry') {
+        status('Live input  ·  ' + shots + ' of 12  ·  R resets');
+        $('#fire span').textContent = 'CONTINUE';
       }
       describe(latest);
     });
@@ -273,7 +333,9 @@
         }
         cam.position.copy(target);
         cam.position.x += selected.id === 'plate' ? -0.3 : 0.19;
-        cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, aim.y - target.y) * 0.8);
+        // Continue re-aims at the moving point. Keep the original standing
+        // height as the reference so the lens can still see over a fallen body.
+        cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, selected.y - target.y) * 1.08);
         cam.position.z += 1.13;
         if (held) {
           const dx = cam.position.x - target.x, dy = cam.position.y - target.y;
@@ -285,7 +347,7 @@
             target.z + Math.cos(az) * planar);
         }
         cam.lookAt(target);
-        cam.fov = selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
+        cam.fov = selected.id === 'layers' && follow ? 15 : selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
         cam.updateProjectionMatrix();
         cam.updateMatrixWorld();
         render.viewScene.visible = false;
@@ -318,7 +380,7 @@
     keys = e => {
       const cmd = { Space: fire, KeyS: speed, KeyR: () => reset(), KeyC: camera, KeyI: inspection,
         Period: advance, ArrowLeft: () => focus(-1), ArrowRight: () => focus(1), Escape: inspect && inspection }[e.code];
-      const preset = setups[Number(e.key) - 1];
+      const preset = /^\d$/.test(e.key) ? setups[(Number(e.key) + 9) % 10] : undefined;
       if (!cmd && !preset) return;
       e.preventDefault();
       if (cmd) cmd(); else choose(preset);
@@ -340,9 +402,15 @@
             if (queued) fire();
           }
         } else if (phase === 'firing' && time.realElapsed - since > 2.4) release();
+        if (bodyPress && phase === 'spent' && time.elapsed - since >= 0.06) {
+          const detail = bodyPress.revision == null ? 'Body follow-up' :
+            subject.book.damageRevision !== bodyPress.revision ? 'New mark on body' : 'No new mark';
+          status(detail + '  ·  ' + shots + ' of 12  ·  R resets');
+          bodyPress = null;
+        }
         // Wait until the volley has finished and the spray has begun to clear.
         // Use the range's own pause and step. Never leave the trigger held.
-        if (inspect && !held && phase === 'spent' && contacts.length && time.elapsed - latest.time >= 0.125) {
+        if (inspect && !held && phase === 'spent' && contacts.length && time.elapsed - (selected.id === 'carry' ? Math.max(latest.time, since) : latest.time) >= 0.125) {
           held = lab.paused = true;
           close = true;
           focus(0);

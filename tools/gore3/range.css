@@ -79,7 +79,7 @@ nav a[aria-current]::after { content: ''; position: absolute; bottom: 0; width: 
 #hint { letter-spacing: .02em }
 footer { position: absolute; inset: auto var(--pad) 20px }
 .banks { flex: 1; border: 1px solid var(--edge); background: var(--panel) }
-.banks button { height: 58px; flex: 1; color: #bcc5cf; gap: 10px; padding: 0 12px }
+.banks button { height: 58px; flex: 1; color: #bcc5cf; gap: 7px; padding: 0 8px }
 .banks button + button { border-left: 1px solid var(--edge) }
 .banks button[aria-pressed=true] { color: white; box-shadow: inset 0 3px var(--accent); background: #ff643118 }
 kbd { color: #a6b3c4; font: 500 12px var(--mono); border: 1px solid var(--edge); min-width: 22px; padding: 2px 4px; text-align: center }
@@ -116,7 +116,7 @@ button[aria-pressed=true] kbd { color: #ff946f; border-color: #ff663c91 }
   .receipt { max-width: 66%; padding: 8px 15px; top: 101px }
   #event { font-size: 23px }
   .small { font-size: 10px }
-  .banks { display: grid; grid-template-columns: repeat(4,1fr) }
+  .banks { display: grid; grid-template-columns: repeat(5,1fr) }
   .banks button { height: 38px; font-size: 10px }
   .trigger { height: 78px; width: 84px; font-size: 16px }
   .options { width: 100%; justify-content: space-between }
@@ -139,4 +139,17 @@ button[aria-pressed=true] kbd { color: #ff946f; border-color: #ff663c91 }
   #event { font-size: 21px; margin-block: 2px }
   .options { padding-top: 2px }
   footer { bottom: 3px }
+}
+
+#detail { margin-top: 9px; font: 600 12px/1.35 var(--mono); color: #ffac89; max-width: 34ch }
+@media (max-width: 1240px) {
+  .banks kbd, .title small { display: none }
+}
+@media (max-width: 970px) {
+  .banks { display: grid; grid-template-columns: repeat(5,1fr) }
+  .banks button { justify-content: center; height: 36px; padding: 0 3px }
+}
+@media (max-width: 620px) {
+  #detail { margin-top: 3px; font-size: 10px; max-width: 29ch }
+  nav a { padding-inline: 4px }
 }
