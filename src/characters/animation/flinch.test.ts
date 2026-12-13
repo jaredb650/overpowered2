@@ -9,6 +9,8 @@ import { archetypeById, rigFor } from '../archetypes';
 import { HumanoidBone as H, type GoreRegion } from '../rig';
 import { HitShape, HumanoidAnimator } from './HumanoidAnimator';
 import { HitSpring } from './springs';
+import { ImpactRecovery } from './impact';
+import { postureShape } from './postures';
 
 const DT = 1 / 60;
 /** A shot from in front of a body facing +Z. */
@@ -58,6 +60,56 @@ const shoulder = (b: Body, side: 1 | -1) => worldP(b, H.chest).add(new THREE.Vec
 
 afterEach(() => {
   DevFlags.flinch = true;
+});
+
+describe('recovering from a physics-led hit', () => {
+  it('peaks in order, limits a volley and settles independently of frame rate', () => {
+    function sample(rate: number) {
+      const r = new ImpactRecovery();
+      for (let i = 0; i < 24; i++) r.hit(1, -1, -1, 0.85);
+      expect(r.snap.x).toBe(0);
+      let fast = 0, slow = 0, atFast = 0, atSlow = 0;
+      for (let i = 1; i <= rate * 3; i++) {
+        r.step(1 / rate);
+        if (r.snap.x > fast) { fast = r.snap.x; atFast = i / rate; }
+        if (r.settle.x > slow) { slow = r.settle.x; atSlow = i / rate; }
+        expect(Math.abs(r.snap.y)).toBeLessThanOrEqual(1);
+        expect(Math.abs(r.settle.z)).toBeLessThanOrEqual(1);
+      }
+      expect(atFast).toBeLessThan(0.08);
+      expect(atSlow - atFast).toBeGreaterThan(0.06);
+      expect(r.snap.active || r.settle.active).toBe(false);
+      return [fast, slow];
+    }
+    const low = sample(30), high = sample(120);
+    expect(low[0]).toBeCloseTo(high[0]!, 1);
+    expect(low[1]).toBeCloseTo(high[1]!, 1);
+  });
+
+  it('drops the support wrist early, then leaves scripted poses entirely to the scene', () => {
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0.43);
+    const was = DevFlags.followThrough;
+    const sample = (enabled: boolean, scene: boolean) => {
+      DevFlags.followThrough = enabled;
+      const b = body('trooper');
+      b.anim.setGrip({ socketPos: new THREE.Vector3(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: new THREE.Vector3(0, 0, 0.22) });
+      b.step(30);
+      if (scene) b.anim.scriptPosture(postureShape('braced'), 14);
+      const p = shoulder(b, 1);
+      const before = worldP(b, H.handL);
+      b.anim.braceImpact(H.chest, FRONT, 1.05, p);
+      expect(worldP(b, H.handL).distanceTo(before)).toBe(0);
+      b.step(8);
+      return worldP(b, H.handL);
+    };
+    try {
+      expect(sample(true, false).y).toBeLessThan(sample(false, false).y - 0.05);
+      expect(sample(true, true).distanceTo(sample(false, true))).toBeLessThan(1e-6);
+    } finally {
+      DevFlags.followThrough = was;
+      rng.mockRestore();
+    }
+  });
 });
 
 describe('the spring a hit rides on', () => {

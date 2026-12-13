@@ -9,6 +9,32 @@ export function rootYaw(root: THREE.Object3D): number {
   return Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
 }
 
+/**
+ * The torso leads a protective curl. The hands lose their line first and the
+ * chin dips after the shoulder turns. Both springs limit simultaneous hits.
+ * Values are pose weights, never impulses applied to the physics world.
+ */
+export class ImpactRecovery {
+  readonly snap = new HitSpring(28, 18, 0.69);
+  readonly settle = new HitSpring(7.6, 7, 0.75);
+
+  hit(size: number, side: number, forward: number, fold: number): void {
+    this.snap.hit(size, size * side, size * forward, 1);
+    this.settle.hit(size, size * side, size * fold, 1);
+  }
+
+  step(dt: number): void {
+    if (!this.snap.active && !this.settle.active) return;
+    this.snap.step(dt);
+    this.settle.step(dt);
+  }
+
+  clear(): void {
+    this.snap.clear();
+    this.settle.clear();
+  }
+}
+
 /** Compact rigs bank as a unit. X and Z drive pitch and roll, Y moves the centre of mass vertically. */
 export class BodyImpact extends HitSpring {
   private priority = 0;

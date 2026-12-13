@@ -13,7 +13,7 @@ import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigD
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
-import { rootYaw } from './impact';
+import { ImpactRecovery, rootYaw } from './impact';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
@@ -715,6 +715,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly hitHips = new HitSpring(14, 7, 0.7);
   /** A slower protective movement under an active ragdoll. The real body supplies the initial snap. */
   private readonly brace = new HitSpring(12, 7, 0.65);
+  private readonly follow = new ImpactRecovery();
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
   /** The parts of the body a hit has put on physics (`sway.ts`), made the first time one is asked for. */
@@ -878,6 +879,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** A scene's own shape (postures.ts `Postures.script`): an execution's victim. Any `setPosture` afterwards ends it. */
   scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
+    this.follow.clear();
     const was = this.posture.prone;
     this.posture.script(shape, rate, prone);
     if (was !== this.posture.prone) this.severedCount = -1;
@@ -1082,6 +1084,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     const turn = -side * dz * (leg ? 0.04 : 0.16);
     const dip = -side * (arm ? 0.14 : 0.08) * (1 - Math.abs(dx)) - dx * 0.12;
     this.brace.hit(fold * size, turn * size, dip * size, 0.32);
+    if (DevFlags.followThrough && !this.posture.scriptedPose && !this.posture.prone) {
+      // On a physics-led body the joints already take the blow. Change only
+      // what the muscles try to recover to, without a second hit on the limb.
+      const strength = size * (leg ? 0.54 : arm ? 0.85 : 1);
+      const lead = leg || region === 'abdomen' ? 0 : dz;
+      this.follow.hit(strength, clamp(side - dx * 0.55, -1, 1), lead, arm ? 0.45 : leg ? 0.60 : 1);
+      this.hitPriority = Math.max(this.hitPriority, 0.12);
+    }
   }
 
   sway(part: SwayPart, worldDir: THREE.Vector3, magnitude: number, bone: number): void {
@@ -1192,6 +1202,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hitHead.clear();
     this.hitHips.clear();
     this.brace.clear();
+    this.follow.clear();
     this.hitStep = this.hitPriority = this.catchSide = 0;
     this.hitSideAt = -1;
     this.hitSide = 1;
@@ -1584,6 +1595,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hitTrunk.step(hitDt + lead * (this.armLead ? 0.12 : 0.42));
     this.hitHead.step(hitDt); this.hitHips.step(hitDt);
     this.brace.step(hitDt);
+    this.follow.step(hitDt);
     for (let i = 0; i < 2; i++) {
       this.hitArm[i]!.step(hitDt + (this.armLead === (i === 0 ? 1 : -1) ? lead * 0.5 : 0));
       this.hitFore[i]!.step(hitDt);
@@ -2003,6 +2015,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     roll += this.posture.roll + this.brace.z;
     twist += this.brace.y;
     headPitch += this.brace.x * 0.6;
+    const { snap, settle } = this.follow;
+    if (snap.active || settle.active) {
+      const upright = 1 - this.planBlend;
+      const tuck = Math.max(0, settle.x - 0.62 * snap.x);
+      bend += (snap.z * 0.18 + settle.z * 0.126) * upright;
+      twist += (snap.y * 0.106 - settle.y * 0.048) * upright;
+      roll -= (snap.y * 0.081 - settle.y * 0.036) * upright;
+      headPitch += (0.18 * tuck - 0.078 * snap.z) * upright;
+      headYaw -= (0.155 * snap.y - 0.057 * settle.y) * upright;
+    }
     // Breathing in lifts the back (on all fours, the shoulders rise over the planted hands); the shake runs up the trunk.
     const heave = this.posture.heave;
     bend += -heave * BREATH_BEND + this.posture.shiver(2) * 0.5 + this.fourFit * this.posture.fours;
@@ -2369,6 +2391,15 @@ export class HumanoidAnimator implements CharacterAnimation {
     const dx = vB.x - this.root.position.x, dz = vB.z - this.root.position.z;
     vB.set(dx * c - dz * sn, vB.y - this.root.position.y, dx * sn + dz * c);
     h.target.lerp(vB, this.clutchW);
+    // Reach around the vest, approaching the contact from below. The arc
+    // vanishes at both ends so it changes neither the hold nor its timing.
+    if (DevFlags.followThrough && this.plan === 'biped' && !this.posture.scriptedPose &&
+        !this.clutchLow && this.follow.settle.active) {
+      const sweep = this.clutchW * (1 - this.clutchW) * this.follow.settle.x * this.L;
+      h.target.x += side * sweep * 0.15;
+      h.target.y -= sweep * 0.26;
+      h.target.z += sweep * 0.15;
+    }
     h.pole.set(side * 0.8, -0.3, -0.7);
   }
 
@@ -2445,6 +2476,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     // A posture that has stopped aiming it (on fire): the muzzle hangs.
     pitch += this.posture.droop;
     let weaponYawOff = 0;
+    // Shift the shared two-hand target before IK, keeping both wrists on
+    // their grips. Scripted poses, reloads and shields keep their own path.
+    const { snap, settle } = this.follow;
+    if ((snap.active || settle.active) && !this.shieldRot && !this.action &&
+        !this.posture.scriptedPose && this.posture.selfClock < 0 && this.planBlend < 0.01) {
+      wy -= 0.057 * snap.x + 0.106 * settle.x;
+      wx -= 0.042 * settle.x;
+      pitch += 0.17 * snap.x + 0.20 * settle.x;
+      weaponYawOff -= 0.13 * snap.y;
+    }
     if (this.shieldBreakW > 0.01 && (st === 'shield' || this.shieldRot !== null)) {
       const sb = this.shieldBreakW;
       // Staggered off-balance: right-hand sidearm drops and swings wide off-aim.

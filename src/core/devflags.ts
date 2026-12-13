@@ -36,6 +36,7 @@ export const DevFlags = {
   impactMix: gore3('impactMix'),
   compression: gore3('compression'),
   impactTiming: gore3('impactTiming'),
+  followThrough: gore3('followThrough'),
   /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
   executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */

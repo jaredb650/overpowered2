@@ -53,3 +53,21 @@ The Brute's sleeve under the same inputs with this feature disabled above, enabl
 ![Warm light and shadow on the outer plate](steel.webp)
 
 42 targeted armour, decal and corpse checks passed. The WebGL capture recorded no browser errors.
+
+## 5. Shoulder, hands and recovery
+
+`followThrough=0` disables the new reaction. The instrumented range Trooper used `braceImpact` on a standing physics body. Its ordinary flinch spring stayed at zero. A fast and a slower damped spring now move the body's recovery targets. The shoulders turn, the hands drop together and the head tucks into a protective curl. The reach goes around the vest from below and comes back to the existing contact. Scripted poses clear both springs. This does not add a physics impulse or move the hold timer.
+
+Top row before and bottom row after a single hit. These close-camera frames follow the actual combat contact at 133, 200, 267, 350 and 533 ms. The hand clears the opening for longer, then covers it. The simulation recorded identical initial contact coordinates. On the three-hit runs, the subsequent world positions differed by up to 18.3 mm as the actor moved. The hit counts, regions, frames and damage matched on the three tested inputs. Animated bodies are targets, so this cannot guarantee identical follow-up contacts everywhere.
+
+![Single-hit reaction and reach](reach.webp)
+
+The separate Animation Studio trigger drives animation targets without combat or spray. This oblique view shows 48, 144, 240, 384 and 576 ms. Lowering the shared grip target kept the two hands together on the way down. Type checking and 135 targeted tests passed. The new checks compare 30 and 120 Hz, a volley, wrist movement and the braced scene pose.
+
+![Recovery in Animation Studio](recover.webp)
+
+Run this in a checkout with Animation Studio, with the feature build on a private port. Change the output directory for each pass. Skip `REACTION_SIDE` for a front view. Set `REACTION_LED=0` to see the ordinary flinch path.
+
+```sh
+REACTION_SIDE=1 npm run anim -- sheet --port 57413 --url '/?map=range&gore3=1' --script tools/scripts/gore3-reaction.mjs --frames 19 --every 48 --out tools/out/gore3-reactions/oblique
+```
