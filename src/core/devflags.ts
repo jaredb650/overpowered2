@@ -31,6 +31,7 @@ export const DevFlags = {
   layeredWounds: gore3('layeredWounds'),
   distanceMarks: gore3('distanceMarks'),
   recessLight: gore3('recessLight'),
+  punctureLining: gore3('punctureLining'),
   rivulets: gore3('rivulets'),
   plateWear: gore3('plateWear'),
   wallBrace: gore3('wallBrace'),

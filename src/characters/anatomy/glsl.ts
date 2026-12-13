@@ -151,6 +151,14 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_SEAR ${K.sear}
 #define OP2_STAIN_RADII ${STAIN_RADII.toFixed(3)}
 #define OP2_STAIN_MARGIN ${STAIN_MARGIN.toFixed(3)}
+#ifdef OP2_PUNCTURE_LINING
+// Narrow punctures in a limb can look past the interior mesh and
+// straight onto another layer of cloth. Leave stump caps open.
+float op2LimbLining(int region, float radius) {
+  if (region == ${WoundRegion.trunk} || region == ${WoundRegion.all}) return 0.0;
+  return 1.0 - smoothstep(0.023, 0.035, radius);
+}
+#endif
 // Every model's bone texture is the same size, which spares each fetch an integer divide.
 vec4 op2Extra(int i) {
   int t = uExtraBase + i;

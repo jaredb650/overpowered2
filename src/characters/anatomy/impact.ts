@@ -6,6 +6,9 @@
 export const IMPACT_EDGE = /* glsl */ `
   float splitTip = 0.0, splitWall = 0.0, splitSeed = 0.0;
   float unresolved = 0.0;
+  #ifdef OP2_PUNCTURE_LINING
+  float lining = 0.0, farWall = 0.0;
+  #endif
   #ifdef OP2_DISTANCE_MARKS
   // Estimate the pixel footprint before the edge branch. The shorter
   // derivative is less sensitive to steeply angled silhouettes.
@@ -30,6 +33,15 @@ export const IMPACT_EDGE = /* glsl */ `
     edge -= min(impactSize, 0.035) * gain * (splitTip * 0.22 + splitWall * 0.17 - 0.05);
     rimWidth = clamp(impactSize * 0.62, 0.008, 0.026);
     funnel = min(impactSize * (0.54 - 0.10 * impactWear), 0.021);
+    #ifdef OP2_PUNCTURE_LINING
+    // Only extend the wall inside the existing cut.
+    if (pinhole && edge < 0.0 && wCooked < 0.01) lining = op2LimbLining(vRegion, impactSize);
+    if (lining > 0.0) {
+      vec3 lateral = radial - edgeAxis * dot(radial, edgeAxis);
+      vec3 across = normalMatrix * (mat3(vSk0, vSk1, vSk2) * lateral);
+      farWall = clamp(-dot(across, normalize(vViewPosition)) / max(impactSize, 0.001), -1.0, 1.0);
+    }
+    #endif
     #ifdef OP2_DISTANCE_MARKS
     // Filter just the saturated fibres. The opening, its wall and all
     // discard decisions must stay at the same world-space contact.
@@ -55,6 +67,16 @@ export const IMPACT_SURFACE = /* glsl */ `
   vec3 pool = mix(vec3(0.068, 0.0018, 0.0038), vec3(0.205, 0.006, 0.009), grain) * sDried;
   vec3 crease = mix(vec3(0.028, 0.0016, 0.003), vec3(0.003, 0.0002, 0.0006), deep);
   vec3 inner = mix(pool * (0.92 + 0.48 * splitWall), crease, smoothstep(0.0, 0.78, deep + fray * 0.28));
+  #ifdef OP2_PUNCTURE_LINING
+  if (lining > 0.0) {
+    // The near lip casts into the opening. A sliver of the far side
+    // catches the light as the arm rotates. Keep fibres fixed to the cut.
+    float trench = -edge / impactSize - farWall * 0.44;
+    float fold = 1.0 - smoothstep(0.27, 0.80, trench + fray * 0.43 + splitWall * 0.2);
+    float filament = smoothstep(0.36, 0.77, micro.a + 0.29 * tear - splitTip * 0.45);
+    inner += pool * lining * deep * (0.012 + fold * (0.09 + filament * 0.26)) * (1.0 - unresolved);
+  }
+  #endif
   vec3 outside = mix(sAlb, pool * (0.45 + 0.63 * grain), damp * 0.96);
   // Fibres run beyond the torn weave. Chipped painted surfaces catch a few
   // narrow glints of steel. Both leave the recessed centre open to the backing.

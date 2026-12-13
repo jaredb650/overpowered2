@@ -205,3 +205,15 @@ The private [range director](../../../tools/gore3/range.js) now supports **I** o
 The camera follows each impact relative to its recorded bone. Bending, the underlying surface deformation and detached pieces can shift the mark from the centre of the frame. Overlapping entries can share an opening. There is no painted locator. This uses the range's pause function, so the world holds while UI, audio and player effects can continue. Ordinary game pages do not load the director.
 
 On `a419fa6a0`, its off mode and `3f6144878`, all eight tests held with the trigger released and no pointer lock. The contact counts were 1, 3, 3, 5, 1, 1, 3 and 6. Each left arrow wrapped to the last contact without advancing world time. Each step advanced about 16.6 ms on the test machine. The controls fit all six tested widths from 340 to 1280 px. The full nine-case co-op run on the local production host also passed all 341 checks with 120 ms delay, 40 ms jitter and 5% loss. The initial page was the local gallery to avoid aborting a duplicate game boot during lobby navigation.
+
+## 19. Close the gap inside a turning sleeve
+
+The new inspection view exposed a light grey surface inside three small punctures on a raised arm. Rendering the uniform, interior and back faces in different diagnostic colours showed the uniform through the gap. The interior highlight could also form a bright circular ring. The first attempt to suppress it lost too much separation between the openings.
+
+The skin now carries the cut wall further into narrow limb punctures. The near side shades the core, the far side catches light as it turns, and the existing grain varies the little portions of the interior showing through. This surface treatment tapers out between 23 and 35 mm radius. It keeps the existing edge and stops a small opening from seeing straight through a sleeve. The trunk, head, cuts, craters, exit marks and stump caps keep their old handling. The mark data, contacts and simulation are unchanged. Use `punctureLining=0` to disable this pass on both materials.
+
+Both rows are the same held three-contact pose, viewed from three angles. Above is the previous treatment and below is the revised one. Only the two shader switches changed within each pair.
+
+![The original and revised centres on the same pose at three angles](lining.webp)
+
+The 1440 × 900 and 1024 × 640 inspections ran without browser errors. The change adds arithmetic on the character with no new render passes, textures or buffers. Type checking and 1,269 character and gore tests passed, including coverage of the material switches. The execution reports matched across 20,155 samples again.

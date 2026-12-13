@@ -721,6 +721,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0, headRim = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     float impactSize = 0.0, impactWear = 0.0;
+    #ifdef OP2_PUNCTURE_LINING
+    bool pinhole = false;
+    #endif
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
     // the body lies flat to it, because this is only ever the wobble in an edge.
@@ -787,6 +790,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           #ifdef OP2_LAYERED_WOUNDS
           impactSize = (code & OP2_IMPACT) != 0 ? t1.w : 0.0;
           impactWear = ragged;
+          #ifdef OP2_PUNCTURE_LINING
+          pinhole = kind == OP2_HOLE;
+          #endif
           #endif
           rimWidth = kind == OP2_GASH ? clamp(radius * 0.65, 0.011, 0.022) : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
           headRim = cranial ? 1.0 : 0.0;
@@ -813,7 +819,11 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // Flesh lies a few centimetres behind gear and a hole is narrow, so from most angles a small hole would look past it
     // to the dark. The last of the skin inside the tear is drawn as the wall of the wound instead, falling away into it.
     #ifdef OP2_WOUND_DISCARD
+    #ifdef OP2_PUNCTURE_LINING
+    if (edge < -funnel - lining * impactSize * 1.25) discard;
+    #else
     if (edge < -funnel) discard;
+    #endif
     #endif
 
     if (scorch > 0.0) {
@@ -1306,6 +1316,9 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
+  if (o.wounds && o.woundDiscard && !o.far && DevFlags.layeredWounds && DevFlags.punctureLining) {
+    material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
+  }
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
   if (o.wounds && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_KIT_HOLES: 1 };

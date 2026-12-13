@@ -291,10 +291,17 @@ if (vWoundNear > 0.0) {
     // Limit the key and the wet fill together. A wider tear or a missing
     // section can light the same spot through its own opening below.
     bool puncture = (code & OP2_IMPACT) != 0 && kind == OP2_HOLE;
+    #ifdef OP2_PUNCTURE_LINING
+    float lining = puncture ? op2LimbLining(vRegion, radius) : 0.0;
+    #endif
     if (puncture) {
       float aperture = smoothstep(0.013, 0.041, radius);
       float shade = (0.145 + aperture * 0.5) / (1.0 + 0.38 * under / max(radius, 0.001));
       open *= mix(shade * (0.57 + 0.76 * micro.a), 1.0, aperture * aperture);
+      #ifdef OP2_PUNCTURE_LINING
+      // The folded wall occludes the bright light on the circular inner lip.
+      open *= mix(1.0, 0.38 + 0.53 * micro.a, lining);
+      #endif
     }
     #endif
     // Never all the way down to nothing, or a small hole shows as a black dot with no flesh in it.
@@ -328,6 +335,10 @@ if (vWoundNear > 0.0) {
       // not let the low detail body's larger muscle cross the sleeve.
       if (puncture) {
         float lip = (0.66 + tear * 0.27 + (micro.a - 0.5) * 0.28) * radius;
+        #ifdef OP2_PUNCTURE_LINING
+        // Let a few fibres break through. Keep the rest under the lip.
+        lip -= lining * radius * (0.063 + 0.21 * (micro.g - 0.5));
+        #endif
         hole = max(hole, dist - lip - under * 0.75);
       }
       #endif
@@ -569,6 +580,7 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
+  if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: detail };
     shader.uniforms.uExtraBase = { value: extraBase };
