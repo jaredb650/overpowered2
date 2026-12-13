@@ -183,3 +183,15 @@ The same 18 inputs were presented to the range twice. Top is the previous render
 ![The same 18 droplet contacts on a range tile](landing.webp)
 
 Type checking and 58 tests on the sheet, decal rings, floor map and pouring passed. The new check compares placement, data, upload ranges and random state with the setting on and off. Both game tests and the grid ran without WebGL errors. There are no extra decal instances, buffers or textures. The added fragment arithmetic still needs to be judged on the Mac.
+
+## 17. Check the production demo
+
+The new default is `a419fa6a0`. The [private player](../../../tools/gore3/films.html) has 16 clips. The floor comparison uses 18 matching inputs at one sixth speed and then in real time. The Crucible recording shows part of wave one from the normal player camera with game audio. A test controller shortened the first break, supplied the SMG and controlled the player. Health and damage used the game defaults. The source recorded 26 firing events, 17 contacts and 15 kills. The 8.18-second cut comes from a 1440 × 900 recording at 60 fps with a peak of −0.4 dB. The link alongside this film starts the regular Crucible demo with its own loadout.
+
+![Player camera in wave one on the production build](crucible.webp)
+
+All 16 films played and sought to the last quarter second through the live private address. All 120 route assertions passed with eight pinned builds. The live range presets registered 1, 3, 3, 5, 1, 1, 3 and 6 contacts. The demo front page and the ordinary Crucible link had no test controls.
+
+Type checking and 10,297 tests passed in the final game revision, with six skipped and one todo. The execution pose reports again matched for all 53 scenes, 103 variants and 20,155 samples. The same three reach warnings remain. In a separate floorKnife pair on `63fbce3df`, both variants recorded one kill at 0.48 s, zero player damage and no wall penetration. The handoff jump measured 1.53 and 1.71 cm, a difference of 1.8 mm. The live co-op harness passed all 341 checks across nine cases and 167 checks across four cases with 120 ms simulated delay, 40 ms jitter and 5% loss. These are local pages with sparse rendering and audio suspended.
+
+For the floor change I alternated the live shader on the same new atlas at 1440 × 900, using a stationary view and a one-pixel GPU readback after each draw. Each pass sampled 80 draws per mode after warmup. The three pairs of median draw times with 64 drops were 1.3 → 1.3, 1.5 → 1.4 and 1.4 → 1.6 ms. With 960 they were 1.5 → 1.8, 1.6 → 1.5 and 1.3 → 1.4 ms. No WebGL errors. These Linux desktop measurements cover one fixed view. The MacBook Air remains unmeasured.

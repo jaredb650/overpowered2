@@ -95,13 +95,15 @@
   const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
   const films = [
     ['burst', 'Three-hit burst', shots, 'Follow the openings across the chest as the body turns. The target has extra health so the third contact stays visible.', 'burst'],
+    ['arena', 'The Crucible', live, 'A real wave on build a419fa6a0. A test controller moved the camera and supplied inputs with the SMG equipped. Standard health and damage. Play starts with the usual loadout.', 'arena'],
     ['single', 'One hit, one mark', shots, 'One hit at 3.85 m on a standard target. Watch the hand reach the mark, cover it and pull away.', 'single'],
     ['sleeve', 'Across the sleeve', shots, 'The first two contacts hit the right sleeve. The third hits the chest. The target has extra health.', 'sleeve'],
-    ['first', 'First pass vs. latest', compare, 'The same burst input in the first private build and the revised build. Poses and individual contacts vary. Both targets have extra health.', 'burst'],
+    ['first', 'Burst comparison', compare, 'The same input on the first pass and build 63fbce3df, just before the floor update. Contacts vary as the target moves. Both targets have extra health.', 'burst'],
     ['normal', 'Close kill', shots, 'The third contact drops a standard target. Both cameras follow the same encounter.', 'close'],
     ['armour', 'Five stopped hits', shots, 'The left arm stops the first hit. The next four hit the chest plate. The Brute has extra health.', 'plate'],
     ['back', 'Runoff', shots, 'A single mark on the back panel. Watch the wet edge below it. The target has extra health.', 'back'],
     ['back-compare', 'Runoff over time', compare, 'One contact from behind, repeated on both builds with extra health. Compare the trail on the light fabric.', 'back'],
+    ['landings', 'Drops hitting the floor', compare, 'A controlled grid of 18 contacts on both builds. The right side shows the new shape and how it settles. In the lab, try a close kill and follow the fall.', 'close'],
     ['spread', 'Heavy impact', shots, 'Six contacts from a single spread. A target with extra health makes the debris and the fall easier to see.', 'spread'],
     ['spread-compare', 'Clearing the view', compare, 'Compare how quickly the heavy spray clears. Two independent takes with extra health and different spreads.', 'spread'],
     ['tour', 'Camera and replay', live, 'A real-time tour of the range on the checkpoint before the sleeve fix. Watch a single contact and a burst at two speeds.', 'burst'],
@@ -138,11 +140,16 @@
       else if (top + active.offsetHeight > nav.clientHeight) nav.scrollTop += top + active.offsetHeight - nav.clientHeight;
     } else if (play) $('article').scrollIntoView({block:'start'});
     $('#position').textContent = number(selected) + ' / ' + films.length;
-    $('#format').textContent = type === live ? 'Game audio  /  60 fps' : '1× then 0.25×  /  silent';
+    $('#format').textContent = type === live ? 'Game audio  /  60 fps' :
+      id === 'landings' ? '1/6× then 1×  /  silent' : '1× then 0.25×  /  silent';
     $('#title').textContent = title;
     $('#caption').textContent = caption;
     $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&slow=1';
     $('#try').textContent = id === 'play' ? 'Open lab ↗' : 'Try in lab ↗';
+    if (id === 'arena') {
+      $('#try').href = '/?contract=crucible&autostart=1&gore3=1';
+      $('#try').textContent = 'Play Crucible ↗';
+    }
     document.title = title + ' / Impact Lab';
     history.replaceState(null, '', '#' + id);
     $('#poster').style.backgroundImage = 'url(/films/' + id + '.webp)';
