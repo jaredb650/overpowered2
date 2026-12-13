@@ -337,6 +337,38 @@ describe('SurfaceBloodField', () => {
     expect(straightDown).toBeLessThan(0.15);
   });
 
+  it('leaves a local print only after a reaching glove comes into contact', () => {
+    const mesh = buildWalkMesh(makeSeamedModel())!;
+    const pool = new BloodSurfacePool();
+    const { field, advance } = makeHarness(pool);
+    const soldier = makeMockChar(mesh, pool);
+    const pose = { woundHand: 1 };
+    Object.assign(soldier, { anim: pose });
+    const hand = soldier.bones[1]!;
+    field.bleedWound(soldier, { bone: 0, point: new THREE.Vector3(0, 1.65, 0.15), tier: 1 });
+    const layer = soldier.lastLayer - 1;
+    const palm = () => pool.sampleUv(layer, 0.7, 0.2)[0];
+    advance(0.2);
+    expect(palm()).toBe(0);
+    hand.position.set(0, 1.65, 0);
+    soldier.root.updateMatrixWorld(true);
+    pose.woundHand = -1;
+    advance(0.2);
+    expect(palm()).toBe(0);
+    pose.woundHand = 1;
+    advance(0.28);
+    expect(palm()).toBeGreaterThan(0.4);
+    expect(pool.sampleUv(layer, 0.58, 0.08)[0]).toBe(0);
+    const held = palm();
+    advance(0.8);
+    expect(palm()).toBe(held);
+    pose.woundHand = -1;
+    hand.position.set(0.5, 1, 0);
+    soldier.root.updateMatrixWorld(true);
+    advance(0.2);
+    expect(palm()).toBe(held);
+  });
+
   it('damps arterial spurt and stains clutching hand, stops on dressing, and clamps spurt on death', () => {
     const mesh = buildWalkMesh(makeSeamedModel())!;
     const pool = new BloodSurfacePool();

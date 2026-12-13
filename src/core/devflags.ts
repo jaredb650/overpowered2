@@ -32,6 +32,7 @@ export const DevFlags = {
   plateWear: gore3('plateWear'),
   wallBrace: gore3('wallBrace'),
   wetTransfer: gore3('wetTransfer'),
+  handTransfer: gore3('handTransfer'),
   closeSpatter: gore3('closeSpatter'),
   impactMix: gore3('impactMix'),
   compression: gore3('compression'),

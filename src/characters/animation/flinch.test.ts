@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
 import { archetypeById, rigFor } from '../archetypes';
 import { HumanoidBone as H, type GoreRegion } from '../rig';
-import { HitShape, HumanoidAnimator } from './HumanoidAnimator';
+import { HitShape, HumanoidAnimator, palmPoint } from './HumanoidAnimator';
 import { HitSpring } from './springs';
 import { ImpactRecovery } from './impact';
 import { postureShape } from './postures';
@@ -434,6 +434,23 @@ describe('a hit on a body that stays on its feet', () => {
 
 describe('a hand to the wound, and a hurt posture', () => {
   const dist = (b: Body, bone: number, to: THREE.Vector3) => worldP(b, bone).distanceTo(to);
+
+  it('puts the palm against a frontal chest hold and retires the contact for a scene', () => {
+    const b = body('trooper');
+    b.anim.setGrip({ socketPos: new THREE.Vector3(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: new THREE.Vector3(0, 0, 0.22) });
+    b.step(30);
+    const chest = b.bones[H.chest]!;
+    const local = new THREE.Vector3(0.06, 0.12, 0.15);
+    b.anim.holdWound(H.chest, chest.localToWorld(local.clone()), 1.5, 0.2);
+    b.step(10);
+    expect(b.anim.woundHand).toBe(-1);
+    b.step(45);
+    expect(b.anim.woundHand).toBe(H.handL);
+    const palm = palmPoint(b.bones[H.handL]!, 1, b.rig.height, new THREE.Vector3());
+    expect(palm.distanceTo(chest.localToWorld(local))).toBeLessThan(0.032);
+    b.anim.scriptPosture(postureShape('braced'));
+    expect(b.anim.woundHand).toBe(-1);
+  });
 
   it('lets the flinch go first when asked to wait, then puts a hand on the wound', () => {
     const b = body('husk');

@@ -1142,6 +1142,12 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.buckle = Math.max(this.buckle, clamp(amount));
   }
 
+  get woundHand(): number {
+    if (this.clutchW < 0.61 || this.clutchFor <= 0 || this.posture.scriptedPose || this.posture.selfClock >= 0) return -1;
+    const hand = this.clutchHand > 0 ? H.handL : H.handR;
+    return this.hidden(hand) ? -1 : hand;
+  }
+
   holdWound(bone: number, worldPoint: THREE.Vector3, seconds: number, delay = 0): void {
     if (this.hidden(bone)) return;
     // A hand already on a wound goes straight to the new one. Otherwise it waits out the flinch.
@@ -2231,7 +2237,8 @@ export class HumanoidAnimator implements CharacterAnimation {
       const pole = this.carry ? (h.side > 0 ? this.carry.poleL : this.carry.poleR) : undefined;
       if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(...pole).applyQuaternion(this.chestQ);
       const supporting = armed && h.side > 0 && this.grip!.foregrip && !this.armGoneL && this.planBlend <= 0.5;
-      const extension = supporting ? this.support.length * this.posture.carryWeight : 0;
+      const press = this.chestPress(h);
+      const extension = supporting ? this.support.length * this.posture.carryWeight * (1 - press) : 0;
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole, extension);
       if (katana) {
         // Fingers down the prop's +Z, palms facing in from opposite sides.
@@ -2249,6 +2256,12 @@ export class HumanoidAnimator implements CharacterAnimation {
         h.limb.setHand(qB);
       } else if (lod <= 1) {
         h.limb.relaxEnd();
+      }
+      if (press > 0) {
+        // Rotate the palm onto the vest instead of retaining its grip pose.
+        frameQuat(qB, this.pressFingers(h.side), vC.set(0, 0, -1)).multiply(h.palmRest).premultiply(this.chestQ);
+        qC.copy(h.limb.lowerQ).multiply(h.limb.c.quaternion).slerp(qB, press);
+        h.limb.setHand(qC);
       }
       if (fours > 0.001 && !armed && !(h.side > 0 && this.shieldRot)) this.palmDown(h, Math.min(1, fours / PLANT_LAND));
       this.swingArm(h);
@@ -2380,6 +2393,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.clutch(h);
   }
 
+  private chestPress(h: Hand): number {
+    if (!DevFlags.handTransfer || this.clutchW <= 0.01 || h.side !== this.clutchHand ||
+        this.clutchBone < 0 || this.clutchAt.z < 0.03 || this.hidden(this.clutchBone) ||
+        this.posture.scriptedPose || this.posture.selfClock >= 0 || this.plan !== 'biped' ||
+        this.shieldRot || (h.side < 0 && this.grip) || this.stance === 'blades') return 0;
+    const region = this.rig.bones[this.clutchBone]?.region;
+    return region === 'chest' || region === 'abdomen' ? smooth(this.clutchW) : 0;
+  }
+
+  private pressFingers(side: 1 | -1): THREE.Vector3 {
+    return _palmF.set(-side * 0.73, 0.68, 0).normalize();
+  }
+
   /** A hand on a wound. Crawling keeps this and nothing else from `protect`: the other hand does the hauling. */
   private clutch(h: Hand): void {
     const side = h.side;
@@ -2391,6 +2417,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     const dx = vB.x - this.root.position.x, dz = vB.z - this.root.position.z;
     vB.set(dx * c - dz * sn, vB.y - this.root.position.y, dx * sn + dz * c);
     h.target.lerp(vB, this.clutchW);
+    const press = this.chestPress(h);
+    if (press > 0) {
+      // The target is the visible palm. Solve the wrist behind it.
+      const offset = this.pressFingers(side).multiplyScalar(-PALM_ALONG);
+      offset.z += PALM_DROP;
+      h.target.addScaledVector(offset.applyQuaternion(this.chestQ), this.L * press);
+    }
     // Reach around the vest, approaching the contact from below. The arc
     // vanishes at both ends so it changes neither the hold nor its timing.
     if (DevFlags.followThrough && this.plan === 'biped' && !this.posture.scriptedPose &&

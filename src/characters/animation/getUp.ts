@@ -179,6 +179,8 @@ declare module '../../core/contracts' {
      * With `delay`, it starts that many seconds on (a flinch first, then the hand), unless a hand is already on a wound.
      */
     holdWound?(bone: number, worldPoint: THREE.Vector3, seconds: number, delay?: number): void;
+    /** Candidate hand reaching a wound. Surface contact is checked on the posed body. */
+    readonly woundHand?: number;
     /**
      * How the body carries itself from now on: `hurt` 0..1 bends it over and lowers it, and it keeps going back to its last
      * wound with a hand; `limp` is a weak leg, -1..1 with + the left, which the hips dip on at each step. Both ease in.

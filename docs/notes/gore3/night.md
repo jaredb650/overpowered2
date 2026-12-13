@@ -71,3 +71,17 @@ Run this in a checkout with Animation Studio, with the feature build on a privat
 ```sh
 REACTION_SIDE=1 npm run anim -- sheet --port 57413 --url '/?map=range&gore3=1' --script tools/scripts/gore3-reaction.mjs --frames 19 --every 48 --out tools/out/gore3-reactions/oblique
 ```
+
+## 6. Leave a print
+
+`handTransfer=0` disables the new palm alignment and the ordinary contact prints. On a front torso hold the wrist now approaches behind the palm, and the glove turns in to press the vest. The top row is the earlier wrist target, the bottom row is the new one. This model has fixed curled fingers. The grip can still hide the opening while the actor is holding it.
+
+![Wrist and glove during the hold](grip.webp)
+
+A close, living actor may transfer up to two prints per reach to the nearest glove surface. The mark uses the same wetness layer and drying model as other stains. It needs actual coverage of the glove within the print radius. A distant hand stays clean. Dedicated held-wound emitters already have their own contact path.
+
+The camera follows the same glove from underneath before contact, on release and back at the grip. The measured palm error was below 3.2 cm in the rig test. The range capture went from zero sampled wet triangle centres on the glove to nine and then fifteen, and retained all fifteen through release. This is a close detail. The player across the range mostly sees the back of the glove.
+
+![Surface transfer on the palm](palm.webp)
+
+Type checking and 40 focused tests passed, including a miss, the print limit, release and scripted poses.

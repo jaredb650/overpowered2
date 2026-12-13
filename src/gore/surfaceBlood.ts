@@ -274,6 +274,9 @@ interface BodyTrack {
   soakLevel: number;
   lastSoakAt: number;
   nextDribbleAt: number;
+  nextTouchAt: number;
+  touchHand: number;
+  touches: number;
   nextSquishAt: number;
   dead: boolean;
   /** 0..1: how much this body has bled (wounds and seconds of bleeding); spreads every soak on it further. */
@@ -369,6 +372,7 @@ function makeBody(): BodyTrack {
   return {
     active: false, char: null, mesh: null, bindPositions: null,
     layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false, bled: 0, near: true,
+    nextTouchAt: 0, touchHand: -1, touches: 0,
     sentLayer: -1, sentActive: -1, sentSoak: -1,
     emitters: Array.from({ length: SurfaceBloodTuning.maxEmittersPerBody }, makeEmitter),
     gear: Array.from({ length: MAX_GEAR }, () => ({ mesh: null, bone: 0, info: { w: 0, h: 0, depth: 0 }, slot: null, inv: new THREE.Matrix4() })),
@@ -634,6 +638,8 @@ export class SurfaceBloodField {
     t.soakLevel = 0;
     t.lastSoakAt = -10;
     t.nextDribbleAt = now + rand(0.35, 1.1);
+    t.touchHand = -1;
+    t.touches = t.nextTouchAt = 0;
     t.nextSquishAt = -10;
     t.dead = false;
     t.bled = 0;
@@ -1452,6 +1458,8 @@ export class SurfaceBloodField {
         }
       }
 
+      if (DevFlags.handTransfer && loudest && t.near && !t.dead) this.touchWound(t, char, pool, now);
+
       // Intimate 3D blood trickling/dribbling right from actively bleeding wounds within earshot.
       if (loudest && now >= t.nextDribbleAt && now - this.lastDribbleAudioAt >= 0.8) {
         const bone = char.bones[loudest.bone];
@@ -1522,6 +1530,46 @@ export class SurfaceBloodField {
     // 4. Upload only dirty layers to GPU.
     pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS);
     this.gear.flush();
+  }
+
+  /** Two prints per ordinary reach, on the nearest side of the actual
+   * glove. The special wound hold already paints the hand and forearm. */
+  private touchWound(t: BodyTrack, char: SurfaceCharHost, pool: BloodSurfacePool, now: number): void {
+    const handId = char.anim?.woundHand ?? -1;
+    if (handId !== t.touchHand) {
+      t.touchHand = handId;
+      t.nextTouchAt = t.touches = 0;
+    }
+    if (handId < 0 || t.touches >= 2 || now < t.nextTouchAt) return;
+    t.nextTouchAt = now + 0.074;
+    const hand = char.bones[handId], origin = t.bindPositions?.[handId], mesh = t.mesh;
+    if (!hand || !origin || !mesh?.boneTris[handId]?.length || char.isHidden?.(handId)) return;
+    _inv.copy(hand.matrixWorld).invert();
+    let nearest = 0.19 * 0.19;
+    let wound: BleedEmitter | undefined;
+    for (const em of t.emitters) {
+      if (!em.active || em.held || em.bone === handId) continue;
+      const bone = char.bones[em.bone], pivot = t.bindPositions?.[em.bone];
+      if (!bone || !pivot) continue;
+      _v.set(em.bx, em.by, em.bz).sub(pivot).applyMatrix4(bone.matrixWorld).applyMatrix4(_inv);
+      const dist = _v.lengthSq();
+      if (dist >= nearest) continue;
+      nearest = dist;
+      _localOff.copy(_v);
+      wound = em;
+    }
+    if (!wound) return;
+    _localOff.add(origin);
+    const { x, y, z } = _localOff;
+    const tri = findNearestTri(mesh, handId, x, y, z, _bary);
+    if (tri < 0 || mesh.triBone[tri] !== handId) return;
+    // paintCollar tests actual distances at texel centres. A near miss
+    // leaves no mark, even if the wrist crossed the broad-phase sphere.
+    const r = Math.min(0.067, 0.039 + wound.soakRadius * 0.58);
+    if (pool.paintCollar(t.layer, mesh, tri, x, y, z, r, 0.85, wound.fresh, 0.22)) {
+      t.touches++;
+      t.nextTouchAt = now + 0.18;
+    }
   }
 
   /** Marks the nearest few bleeding bodies within `nearRange` of the player as near: only they get walking streaks. */
