@@ -487,7 +487,20 @@ export interface LocomotionInput {
 export type AnimAction =
   | 'attackMelee' | 'attackHeavy' | 'shoot' | 'throw' | 'leap' | 'land' | 'roar' | 'stagger' | 'block' | 'deathStumble';
 
+/** A recovering body's free hand. The target is a point on the supporting surface in world space. */
+export interface BalancePlant {
+  readonly grip: THREE.Quaternion;
+  readonly side: 1 | -1;
+  readonly point: THREE.Vector3;
+  readonly blend: number;
+  readonly load: number;
+  readonly lift: number;
+}
+
 export interface CharacterAnimation {
+  canPlantHand?(side: 1 | -1): boolean;
+  /** Only set during the physical stumble's animation sample. */
+  balancePlant?: BalancePlant | null;
   setLocomotion(input: LocomotionInput): void;
   /** Plays an action layer on top of locomotion. Returns its duration in seconds. */
   play(action: AnimAction, speed?: number): number;

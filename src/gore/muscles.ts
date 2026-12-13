@@ -17,6 +17,7 @@ import type { ContactProfile } from '../characters/animation/impact';
 import type { FallPose } from '../characters/animation/fall';
 import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
 import type { JointRole } from '../characters/rig';
 import { GRAVITY, OWN_BLAST } from '../physics/Physics';
@@ -25,6 +26,7 @@ import type { Reflex, ReflexLift } from './reflex';
 import { StandTuning, type Stand } from './stand';
 import { HUMAN_HEIGHT } from './rigInfo';
 import type { DynamicBalancer } from './balancer';
+import { HandSupport } from './handSupport';
 import { canSeizeRig, SeizeState, type KoPosture, type SeizeOptions } from './seize';
 export type { KoPosture, SeizeKind, KoPostureKind, SeizeOptions } from './seize';
 
@@ -672,6 +674,8 @@ export class CollapseDrive {
   alive = false;
   /** Alive and able to catch itself: what it has left to do it with (`stand.ts`). Null on a stumble that can only end in a fall. */
   stand: Stand | null = null;
+  /** One attempt per stagger, owned by the living balance drive. */
+  handSupport?: HandSupport;
   /** Closed-loop Euphoria/RDR2 dynamic balancer (`balancer.ts`), replacing open-loop ghost animation playback. */
   balancer: DynamicBalancer | null = null;
   /** Catching itself: where the animation has each foot and the chest (`MuscleState.readPins`), how fast it moves them, and whether each foot is in the air. */
@@ -737,6 +741,8 @@ export class CollapseDrive {
     this.leadAt.copy(at);
     this.leadYaw = yaw;
     this.steered = true;
+    // An always-physical actor can reel again without a new Stand or a direct hit.
+    if (reeling && !this.stand?.reeling && this.handSupport?.phase === 'done') this.handSupport = undefined;
     this.stand?.reel(reeling);
   }
 
@@ -2318,7 +2324,18 @@ export class MuscleState {
       const weak = this.weakestLeg();
       if (weak.side !== 0) drive.anim.buckleLeg?.(weak.side, 1 - weak.strength);
     }
-    drive.anim.update(dt, 0);
+    if (Gore4.balance && drive.stand && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
+      const stand = drive.stand;
+      if (stand.reeling && (!drive.handSupport || (drive.handSupport.phase === 'done' && stand.since <= dt + 1e-6))) {
+        drive.handSupport = new HandSupport();
+      }
+      if (drive.handSupport?.phase !== 'done') drive.anim.balancePlant = drive.handSupport?.sample(this.rag, drive, dt) ?? null;
+      try {
+        drive.anim.update(dt, 0);
+      } finally {
+        drive.anim.balancePlant = null;
+      }
+    } else drive.anim.update(dt, 0);
     for (let i = 0; i < local.length; i++) local[i]!.copy(bones[i]!.quaternion);
     drive.hipsLocal.copy(bones[0]!.position);
     root.quaternion.identity();
@@ -2823,6 +2840,12 @@ export class MuscleState {
       this.pull(part, feet[i]!.at, drive.pinAt[i]!, drive.pinV[i]!, leg, rate, s.footDamping, leg, a, a * (1 - stand.yielded * s.footYield), dt);
     }
     if (chest) this.pull(chest.part, chest.at, drive.pinAt[feet.length]!, drive.pinV[feet.length]!, this.totalMass * s.chestHold, MuscleTuning.hipRate, MuscleTuning.hipDamping, chest.part.mass, a, a * (1 - stand.yielded), dt);
+    const plant = drive.handSupport;
+    if (plant && stand.since > 0 && (plant.phase === 'reach' || plant.phase === 'hold')) {
+      const mass = plant.fore.mass * 0.62;
+      const weight = a * plant.fore.muscle!.strength * (1 - stand.yielded);
+      this.pull(plant.fore, plant.offset, plant.wrist, plant.velocity, mass, 68, 1, mass, weight, weight, dt);
+    }
   }
 
   /**

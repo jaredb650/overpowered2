@@ -1502,6 +1502,11 @@ export class Rag {
     return this.parts[0]!;
   }
 
+  /** The hand shares a lower arm's rigid body, but has its own capsule. */
+  handCollider(bone: number): RAPIER.Collider | null {
+    return this.mergedCutColliders.get(bone) ?? null;
+  }
+
   /** Largest distance between the two sides of any joint, in meters. A diagnostic: bones never show it. */
   jointGap(): number {
     let worst = 0;

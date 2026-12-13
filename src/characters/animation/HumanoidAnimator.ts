@@ -7,7 +7,7 @@
  * Actions layer on top, flinches ride on springs, and everything reads the severed set to pick a body plan.
  */
 import * as THREE from 'three';
-import type { AnimAction, CharacterAnimation, LocomotionInput } from '../../core/contracts';
+import type { AnimAction, BalancePlant, CharacterAnimation, LocomotionInput } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
@@ -552,6 +552,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly hipY: number;
   private readonly ankleY: number;
   private readonly weight: number;
+  private readonly machine: boolean;
+  balancePlant: BalancePlant | null = null;
 
   private readonly feet: Foot[];
   private readonly hands: Hand[];
@@ -764,6 +766,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stance = def.stance;
     this.L = rig.height;
     this.weight = def.weight;
+    this.machine = def.stumps === 'machine';
     this.hipY = bones[H.hips]!.position.y;
     this.ankleY = bindAnkle(bones);
     this.legLength = bones[H.shinL]!.position.length() + bones[H.footL]!.position.length();
@@ -983,6 +986,17 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.posture.selfClock >= 0 || this.clipKind || this.mover?.clip || this.plan !== 'biped') return false;
     this.action.fall = pose;
     return true;
+  }
+
+  /** A stagger can let go with the support hand. Leave authored motion, occupied hands and primary grips alone. */
+  canPlantHand(side: 1 | -1): boolean {
+    if (this.machine || this.airborne || this.plan !== 'biped' || this.planBlend > 0.01 ||
+        this.posture.scriptedPose || this.posture.prone || this.posture.fours > 0.01 || this.posture.selfClock >= 0 ||
+        this.mover?.clip || this.clipKind || (this.action && this.action.kind !== 'stagger') ||
+        this.stance === 'blades' || this.reloading || this.guardW > 0.1 || this.dazeW > 0.1 ||
+        (this.clutchHand === side && this.clutchW > 0.1)) return false;
+    if (side > 0 ? this.shieldRot || this.armGoneL : this.grip || this.armGoneR) return false;
+    return !this.hidden(side > 0 ? H.handL : H.handR);
   }
 
   flinch(bone: number, worldDir: THREE.Vector3, magnitude: number, worldPoint?: THREE.Vector3): void {
@@ -1403,6 +1417,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Back to a whole body, for reuse from the pool. */
   reset(): void {
+    this.balancePlant = null;
     this.lookYaw = this.lookPitch = this.lookTilt = this.duck = 0;
     this.feet[0]!.limb = this.limbL;
     this.feet[1]!.limb = this.limbR;
@@ -2060,6 +2075,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       y += load.y * share;
       z += load.z * share;
     }
+    const plant = this.balancePlant;
+    if (plant) {
+      x += plant.side * plant.load * L * 0.013;
+      y -= plant.load * L * 0.034;
+    }
     const hh = this.hitHips;
     this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend), z + this.pelvis.z * 0.08 * L + hh.z * L);
 
@@ -2111,6 +2131,12 @@ export class HumanoidAnimator implements CharacterAnimation {
     bend += this.posture.bend + this.hurtW * HurtShape.bend + this.brace.x;
     roll += this.posture.roll + this.brace.z;
     twist += this.brace.y;
+    const support = this.balancePlant;
+    if (support) {
+      bend += 0.13 * support.blend + 0.12 * support.load;
+      roll -= support.side * (0.14 * support.blend + 0.12 * support.load);
+      twist -= support.side * 0.13 * support.blend;
+    }
     headPitch += this.brace.x * 0.6;
     const wave = this.wave?.shoulder;
     if (wave?.active) {
@@ -2345,7 +2371,17 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(...pole).applyQuaternion(this.chestQ);
       const supporting = armed && h.side > 0 && this.grip!.foregrip && !this.armGoneL && this.planBlend <= 0.5;
       const press = this.chestPress(h);
-      const extension = supporting ? this.support.length * this.posture.carryWeight * (1 - press) : 0;
+      const plant = this.balancePlant?.side === h.side ? this.balancePlant : null;
+      const reach = plant?.blend ?? 0;
+      if (plant) {
+        const yaw = this.yaw, c = Math.cos(yaw), sn = Math.sin(yaw);
+        const dx = plant.point.x - this.root.position.x, dz = plant.point.z - this.root.position.z;
+        vB.set(dx * c - dz * sn, plant.point.y - this.root.position.y + PALM_DROP * this.L + plant.lift, dx * sn + dz * c);
+        vB.addScaledVector(plantFingers(h.side, vC), -PALM_ALONG * this.L);
+        h.target.lerp(vB, reach);
+        h.pole.lerp(vC.set(h.side * 0.6, -0.05, -1), reach);
+      }
+      const extension = supporting ? this.support.length * this.posture.carryWeight * (1 - press) * (1 - reach) : 0;
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole, extension);
       if (katana) {
         // Fingers down the prop's +Z, palms facing in from opposite sides.
@@ -2371,6 +2407,10 @@ export class HumanoidAnimator implements CharacterAnimation {
         h.limb.setHand(qC);
       }
       if (fours > 0.001 && !armed && !(h.side > 0 && this.shieldRot)) this.palmDown(h, Math.min(1, fours / PLANT_LAND));
+      if (plant) {
+        this.palmDown(h, reach);
+        h.limb.c.quaternion.slerp(plant.grip, reach);
+      }
       this.swingArm(h);
     }
     const fours = this.posture.fours;
