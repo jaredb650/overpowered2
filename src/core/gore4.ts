@@ -7,6 +7,7 @@ export const Gore4 = {
   anatomy: on('anatomy4'),
   contact: on('contact4'),
   liquid: on('liquid4'),
+  parting: on('liquid4') && on('parting4'),
   balance: on('balance4'),
   propagation: on('propagation4'),
   identity: on('identity4'),

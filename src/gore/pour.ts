@@ -22,6 +22,7 @@ import { CG, type CharacterInstance, type Ctx, type RayHit } from '../core/contr
 import { DevFlags } from '../core/devflags';
 import { clamp, lerp } from '../core/math';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
+import { PartingFilm } from './partingFilm';
 import { WetStrings } from './wetStrings';
 
 export const PourTuning = {
@@ -348,6 +349,7 @@ export function poolDiameterForVolume(volume: number): number {
 export class PourField {
   readonly points = POUR_MAX_POINTS;
   readonly strings = new WetStrings();
+  readonly parting: PartingFilm;
 
   private readonly lips: PourPoint[] = Array.from({ length: PourTuning.maxPoints }, makePoint);
   private readonly drops: FallingDrop[] = Array.from({ length: PourTuning.maxDrops }, makeDrop);
@@ -376,7 +378,7 @@ export class PourField {
   /** Optional callback to register cohesive pour pools as wet floor spots (footprints & body soaking). */
   onWetSpot: ((x: number, y: number, z: number, radius: number) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx) {}
+  constructor(private readonly ctx: Ctx) { this.parting = new PartingFilm(ctx); }
 
   private nextRand(): number {
     let x = this.rng | 0;
@@ -586,6 +588,7 @@ export class PourField {
   /** Drops any pour points belonging to a removed/reclaimed character (floor pools remain). */
   forget(char: CharacterInstance, mask?: Uint8Array): void {
     this.strings.forget(char, mask);
+    if (!mask) this.parting.forget(char.root);
     for (let i = 0; i < this.lips.length; i++) {
       const p = this.lips[i]!;
       if (p.active && p.owner === char.root && (!mask || mask[p.boneIdx])) this.retirePoint(p);
@@ -1291,7 +1294,8 @@ export class PourField {
     }
 
     // Lower priority than every pour and confined to unused pour slots.
-    return this.strings.append(chain, count, limit, now);
+    count = this.strings.append(chain, count, limit, now);
+    return this.parting.append(chain, count, limit, now);
   }
 
   /** True when `PourField` holds at least one active pour lip for `owner` this frame. */
@@ -1371,6 +1375,7 @@ export class PourField {
 
   clear(): void {
     this.strings.clear();
+    this.parting.clear();
     for (let i = 0; i < this.lips.length; i++) this.retirePoint(this.lips[i]!);
     for (let i = 0; i < this.drops.length; i++) this.drops[i]!.active = false;
     for (let i = 0; i < this.drySeeds.length; i++) this.drySeeds[i]!.active = false;

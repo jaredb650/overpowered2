@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
+import type { FlyingPiece } from './partingFilm';
 import { supported } from './support';
 import { groups } from '../physics/Physics';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -89,6 +90,7 @@ const GIB_DRIP_FOR = 2.5;
 const GIB_DRIPS = 3;
 
 interface Chunk {
+  generation: number;
   kind: ChunkKind;
   slot: number;
   body: RAPIER.RigidBody | null;
@@ -463,7 +465,7 @@ export class ChunkField {
     this.ring.set(kind, 0);
     this.kindAlive.set(kind, 0);
     const slots: Chunk[] = Array.from({ length: cap }, (_, slot) => ({
-      kind, slot, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
+      kind, slot, generation: 0, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
       p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
     }));
     this.slots.set(kind, slots);
@@ -559,7 +561,7 @@ export class ChunkField {
   spawn(
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
     rotation?: THREE.Quaternion, spin = 30, instanceData = 0,
-  ): void {
+  ): FlyingPiece | void {
     if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
     const ring = this.ring.get(kind)!;
@@ -641,7 +643,9 @@ export class ChunkField {
       this.aliveOrgans.push(c);
     }
     if (c.organIdx >= 0 || kind === 'viscera') this.slosh(c, 1);
+    c.generation++;
     this.live.push(c);
+    return c;
   }
 
   /** One slosh for a spill spread over several frames. Distant spills must not silence a nearby one. */

@@ -790,6 +790,7 @@ export class Gore implements GoreSystem {
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
     this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
     this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);
+    this.pours.parting.release = (at, velocity) => this.blood.shed(at, velocity, 1.65);
     this.blood.isPouring = owner => this.surfaceBlood.isRunningFor(owner) || this.pours.isPouringFor(owner);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
@@ -850,8 +851,14 @@ export class Gore implements GoreSystem {
       },
     });
     this.sliced.inView = (at, radius) => this.mess.sees(at, radius);
-    this.sliced.onDrop = owner => this.ropes.drop(owner);
-    this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => this.ropes.reanchor(oldOwner, newTarget, newOwner);
+    this.sliced.onDrop = owner => {
+      this.ropes.drop(owner);
+      this.pours.parting.forget(owner);
+    };
+    this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => {
+      this.ropes.reanchor(oldOwner, newTarget, newOwner);
+      this.pours.parting.reanchor(oldOwner, newTarget);
+    };
     this.sliced.onSpill = event => this.spillSlice(event);
     this.sliced.onRemove = half => this.surfaceBlood.forgetSliceHalf(half);
     this.fire = new FireField(ctx, char => {
@@ -3086,6 +3093,14 @@ export class Gore implements GoreSystem {
     }
     // A limb shot off is torn off (gore overhaul 2c): a torn stump on the body and a torn end on the limb, not the cap.
     const torn = region === 'head' ? null : this.tearLimb(char, piece, bone, damage);
+    if (Gore4.liquid && torn && !dry && !damage.flurrySlice && !damage.source.startsWith('execute_')) {
+      // The joint location belongs to the moving parent once its child is hidden.
+      const parent = char.bones[char.rig.bones[bone]!.parent], loose = piece.bones[bone];
+      if (parent && loose) {
+        const axis = _v4.setFromMatrixPosition(parent.matrixWorld).sub(stump);
+        this.pours.parting.join(parent, loose, stump, axis, Math.min(0.057, char.rig.bones[bone]!.hit?.radius ?? 0.038));
+      }
+    }
     if (region === 'head') this.hideNeck(char, bone);
     else if (!torn) char.hideLimb(bone);
     this.fire.split(char, piece, _mask);
@@ -5101,7 +5116,9 @@ export class Gore implements GoreSystem {
     const organ: OrganKind = belly ? (rnd() < 0.5 ? 'liver' : 'stomach') : rnd() < 0.7 ? 'lung' : 'heart';
     randomInCone(dir, 0.3, _v4).multiplyScalar(3 + rnd() * 2);
     _v4.y += 1.2;
-    this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+    const loose = this.chunks.spawn(organ, exit.x, exit.y, exit.z, _v4.x, _v4.y, _v4.z, ORGAN_SIZE[organ] * scale, undefined, 9);
+    if (Gore4.liquid && loose && !damage.vaporize && !damage.source.startsWith('execute_') && !this.fire.sooted(char))
+      this.pours.parting.join(char.bones[bone]!, loose, exit, dir, 0.035 * scale);
     // And it is gone from the chest it came out of: the lung on the side the round left by.
     char.takeOrgan?.(organ, side === 'L');
     // More of his cage goes with it than two of its fragments (gore overhaul 2c, bonekit.ts): another rib piece or the
@@ -5640,6 +5657,16 @@ export class Gore implements GoreSystem {
       return true;
     };
 
+    const pulls = Gore4.liquid && upper.pullsFilm && lower.pullsFilm;
+    if (pulls) {
+      // Resolve both faces in their current poses. A held group may have moved.
+      const a = upper.mesh, b = lower.mesh;
+      const centre = _v.copy(upper.side.capCenter).applyQuaternion(a.quaternion).add(a.position);
+      const other = _v2.copy(lower.side.capCenter).applyQuaternion(b.quaternion).add(b.position);
+      if (centre.distanceToSquared(other) < 0.24 ** 2)
+        this.pours.parting.join(a, b, centre.lerp(other, 0.5), cutNorm, (plan.region === 'head' ? 0.053 : 0.116) * scale);
+    }
+
     // 1. Coiled hanging gut ropes anchored recessed inside the open cavity halves (+0.00 s, paying out over 0.26 s).
     for (let i = 0; i < plan.hangRopes; i++) {
       // Alternate upper & lower halves (for 3 ropes: upper, lower, upper; for 2: upper, lower).
@@ -5754,7 +5781,11 @@ export class Gore implements GoreSystem {
           vel.y = vy;
           _q.setFromEuler(new THREE.Euler(rx, ry, rz));
           this.chunks.char = burn;
-          this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+          const piece = this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+          if (pulls && piece) {
+            const anchor = host.ragBones?.[host.anchorBone] ?? host.mesh;
+            this.pours.parting.join(anchor, piece, p, _v2, 0.037 * scale);
+          }
           this.chunks.char = 0;
         },
       });
@@ -6404,7 +6435,9 @@ export class Gore implements GoreSystem {
       if (!has(part.bone)) return;
       placeAt(src, part.bone, part.side.origin, _v3, _q);
       scatter(damage.dir, 3, 2.5, 5, _v);
-      this.chunks.spawn(`part:${limb.archetype}:${li}:${k}`, _v3.x, _v3.y, _v3.z, _v.x, _v.y + 1.5, _v.z, 1, _q, 12);
+      const fragment = this.chunks.spawn(`part:${limb.archetype}:${li}:${k}`, _v3.x, _v3.y, _v3.z, _v.x, _v.y + 1.5, _v.z, 1, _q, 12);
+      if (fragment && part.bone === limb.rootBone && !damage.vaporize)
+        this.pours.parting.fragment(limb.piece.bones[part.bone]!, fragment);
       n++;
     }));
     // A top half: the chest in its two pieces, the ribcage, two organs, and the head in the pieces a burst head is.
@@ -6445,6 +6478,7 @@ export class Gore implements GoreSystem {
     this.fire.forget(limb.piece);
     this.mess.woke(limb.piece as never);
     this.mess.forgetLimb(limb);
+    this.pours.parting.forget(limb.piece.root);
     limb.piece.release();
     const at = this.limbs.indexOf(limb);
     if (at >= 0) this.limbs.splice(at, 1);
@@ -6915,6 +6949,7 @@ export class Gore implements GoreSystem {
           this.fire.forget(l.piece);
           this.mess.woke(l.piece as never);
           this.mess.forgetLimb(l);
+          this.pours.parting.forget(l.piece.root);
           l.piece.release();
           this.limbs.splice(i, 1);
           continue;
@@ -6945,6 +6980,7 @@ export class Gore implements GoreSystem {
             l.parent = null;
             this.fire.forget(l.piece);
             l.rag.destroy();
+            this.pours.parting.forget(l.piece.root);
             l.piece.release();
             this.limbs.splice(i, 1);
           }
@@ -7391,6 +7427,7 @@ export class Gore implements GoreSystem {
       this.stopLimbEmitters(l);
       this.mess.woke(l.piece as never);
       this.mess.forgetLimb(l);
+      this.pours.parting.forget(l.piece.root);
       l.piece.release();
     }
     this.limbs = [];
