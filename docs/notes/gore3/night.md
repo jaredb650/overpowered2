@@ -143,3 +143,13 @@ The frames show the end of a hold, the two ends moving apart, the break and retu
 ![The contact, release and break](lift.webp)
 
 Up to four contacts can use the spare portion of the existing stream budget, after the normal streams and drops. The fixed buffer size stays the same. The material can draw a finer neck than a normal stream. No new render pass or independent update loop. Only a releasing hand can show it. A scene, cut, death or detached body clears the reference. Type checking and 79 focused tests passed, including cancellation and a saturated buffer.
+
+## 13. Play it side by side
+
+The private host includes an [optional comparison page](../../../tools/gore3/range.js) on `/lab`. Its [server](../../../tools/gore3/playtest.mjs) loads the director for range pages with the `take` parameter only. The same production build serves ordinary sessions without the director. The asset folders, audio, entry point and two lab resources are the only content routes. The bind address and one permitted client address are supplied on launch. This has no effect on the Pages workflow.
+
+Use **1–6** for one hit, a burst, a close kill, armour, runoff and a 12 m target. **Space** fires or resets and replays. **C** switches to a close view of the first contact, **S** changes between real time and quarter speed, and **R** resets without firing. The contact camera replaces the normal draw for that frame. It hides the viewmodel and restores the player camera before simulation resumes. The readout reports the last contact and count. The burst target has extra health. Replays use fresh input and may land differently. Switching tabs between Latest, First pass and Gore 3 off retains the preset, speed and camera. Free play leaves the director.
+
+![The private controls in player and contact views](lab.webp)
+
+The game at `caf9fea73` passed type checking and 10,296 tests, with six skipped and one marked todo. The 20,155 sample execution reports matched again and all 341 co-op checks passed. In Chromium, the private page recorded one, three, three, five, one and one round in the six presets. The third setup ended in a kill and the fourth stopped all five contacts. Blurring mid-burst released the trigger. Reset, replay and keyboard navigation worked without mouse capture. HTTP checks verified all six pinned builds, range requests, rejected requests and that ordinary game pages still matched the original files. Results here are on the Linux host.

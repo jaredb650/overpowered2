@@ -1,0 +1,267 @@
+// Optional director for the private range. Loaded only by playtest.mjs.
+// No game imports. The controls send actual input and read game events.
+(() => {
+  'use strict';
+  const { version, first, live } = document.currentScript.dataset;
+  const params = new URLSearchParams(location.search);
+  const setups = [
+    { id: 'single', title: 'Single hit', range: 3.85, y: 1.29, rounds: 1 },
+    { id: 'burst', title: 'Burst', range: 3.85, y: 1.31, rounds: 3, tough: true },
+    { id: 'close', title: 'Close kill', range: 2.35, y: 1.32, rounds: 3 },
+    { id: 'plate', title: 'Armour', range: 4.25, y: 1.55, rounds: 5, who: 'brute' },
+    { id: 'back', title: 'Runoff', range: 3.35, y: 1.29, rounds: 1, back: true },
+    { id: 'far', title: 'Distance', range: 12, y: 1.30, rounds: 1 },
+  ];
+  let selected = setups.find(s => s.id === params.get('take')) || setups[0];
+  let close = params.get('cam') === 'detail';
+  let slow = params.get('slow') === '1';
+  const pinned = location.pathname.startsWith('/v/');
+  const branch = pinned && version === first ? 'first' : pinned && version !== live ? 'pinned' :
+    params.get('gore3') === '0' ? 'off' : 'live';
+  // Register before the game's capture listeners. Escape and the range
+  // editor shortcuts would otherwise pause a scene behind hidden controls.
+  let keys;
+  window.addEventListener('keydown', e => {
+    if (!keys) return;
+    e.stopImmediatePropagation();
+    if (e.metaKey || e.altKey || e.ctrlKey || e.repeat) return;
+    keys(e);
+  }, true);
+  const whenReady = () => {
+    if (window.__op2?.game.state === 'playing' && window.__lab) start(window.__op2, window.__lab);
+    else requestAnimationFrame(whenReady);
+  };
+  window.addEventListener('DOMContentLoaded', whenReady, { once: true });
+
+  function start({ ctx, game }, lab) {
+    const host = document.createElement('div');
+    host.id = 'impact-lab';
+    document.body.append(host);
+    const view = host.attachShadow({ mode: 'open' });
+    const query = mode => {
+      const url = new URL(mode === 'first' ? '/v/' + first + '/' : mode === 'pinned' ? location.pathname : '/', location.origin);
+      url.searchParams.set('map', 'range');
+      url.searchParams.set('gore3', mode === 'off' ? '0' : '1');
+      url.searchParams.set('take', selected.id);
+      if (close) url.searchParams.set('cam', 'detail');
+      if (slow) url.searchParams.set('slow', '1');
+      return url.pathname + url.search;
+    };
+    const $ = selector => view.querySelector(selector);
+    const all = selector => view.querySelectorAll(selector);
+    document.title = 'OP2  /  Impact lab';
+    view.innerHTML = `
+      <link rel="stylesheet" href="/impact-lab.css">
+      <header>
+        <div class="title"><b aria-hidden="true"></b> IMPACT LAB <small>OP2 &nbsp;/&nbsp; PRIVATE</small></div>
+        <nav aria-label="Compare builds">
+          <a data-mode="live">Latest</a><a data-mode="first">First pass</a><a data-mode="off">Gore 3 off</a>
+        </nav>
+        <div class="meta"><span id="rate"></span><a class="exit" href="/?map=range&gore3=1">Free play ↗</a></div>
+      </header>
+      <section class="receipt" aria-live="polite">
+        <div class="small" id="target"></div>
+        <div id="event"></div>
+        <div class="small" id="model"></div>
+      </section>
+      <footer>
+        <div class="row">
+          <div class="banks" role="group" aria-label="Shot setup">
+            ${setups.map((s, i) => '<button data-setup="' + s.id + '"><kbd>' + (i+1) + '</kbd>' + s.title + '</button>').join('')}
+          </div>
+          <button class="trigger" id="fire"><span>FIRE</span><kbd>SPACE</kbd></button>
+        </div>
+        <div class="row">
+          <div class="options">
+            <button id="camera" title="Change camera"><kbd>C</kbd><span></span></button>
+            <button id="speed" title="Toggle slow motion"><kbd>S</kbd><span></span></button>
+            <button id="clean"><kbd>R</kbd>Reset</button>
+          </div>
+          <div class="stamp">RANGE &nbsp;/&nbsp; ${version}</div>
+        </div>
+      </footer>`;
+
+    // Keep the normal surface for audio gestures but do not let a button
+    // press also fire a shot or ask for pointer lock.
+    const ui = document.createElement('style');
+    ui.textContent = 'body > #ui,body > .lab-hint {visibility:hidden !important}';
+    document.head.append(ui);
+    for (const name of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'wheel']) {
+      host.addEventListener(name, e => e.stopPropagation());
+    }
+    function controls() {
+      for (const a of all('[data-mode]')) {
+        a.href = query(a.dataset.mode);
+        if (a.dataset.mode === branch) a.setAttribute('aria-current', 'page');
+      }
+      for (const b of all('[data-setup]')) b.setAttribute('aria-pressed', String(selected.id === b.dataset.setup));
+      $('#camera span').textContent = close ? 'Contact camera' : 'Player view';
+      $('#speed span').textContent = slow ? '¼ speed' : 'Real time';
+      $('#camera').setAttribute('aria-pressed', String(close));
+      $('#speed').setAttribute('aria-pressed', String(slow));
+      $('.exit').href = location.pathname + '?map=range&gore3=' + (params.get('gore3') === '0' ? 0 : 1);
+      const current = new URL(query(branch), location.origin);
+      if (pinned) current.pathname = location.pathname;
+      if (params.get('gore3') === '0') current.searchParams.set('gore3', '0');
+      history.replaceState(null, '', current);
+    }
+
+    const { player, weapons, render, time, input } = ctx;
+    const V = player.position.constructor;
+    const origin = new V(0, 0.1, 9);
+    const target = new V(), aim = new V();
+    let actor, follow, hits, shots, phase, since, queued;
+    let latest = null;
+    lab.settings.overlay = false;
+    lab.paused = false;
+    player.modifiers.invulnerable = true;
+    function reset(auto = false) {
+      input.simulate('fire', false);
+      since = time.realElapsed;
+      phase = 'settle';
+      queued = auto;
+      follow = latest = null;
+      shots = hits = 0;
+      lab.settings.speed = 1;
+      ctx.enemies.reset();
+      lab.spawner.clearBodies();
+      ctx.viewmodel.cleanBlood?.();
+      player.teleport(origin.clone(), 0);
+      weapons.give('smg');
+      weapons.switchTo('smg');
+      weapons.refillMagazines();
+      const pos = new V(0, 0, origin.z - selected.range);
+      actor = lab.spawner.place(selected.who || 'trooper', pos, 'off');
+      actor.yaw = selected.back ? Math.PI : 0;
+      if (selected.tough) {
+        actor.health = actor.maxHealth = 3000;
+        for (const key of actor.limbHp.keys()) actor.limbHp.set(key, 1e6);
+      }
+      aim.copy(pos);
+      aim.y = selected.y;
+      look();
+      $('#target').textContent = 'SMG  /  ' + selected.range + ' M  /  ' + (selected.who ? 'BRUTE' : 'TROOPER');
+      $('#model').textContent = selected.tough ? 'Raised health for repeated hits' : 'Standard health';
+      $('#event').textContent = selected.title;
+      $('#fire span').textContent = auto ? 'RESETTING' : 'FIRE';
+      controls();
+    }
+    function look() {
+      const d = target.copy(aim).sub(player.eye);
+      player.yaw = Math.atan2(-d.x, -d.z);
+      player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    }
+    function fire() {
+      ctx.audio.unlock?.();
+      if (phase === 'settle') { queued = true; return; }
+      if (phase === 'firing') return;
+      if (phase === 'spent') { reset(true); return; }
+      look();
+      phase = 'firing';
+      since = time.realElapsed;
+      $('#fire span').textContent = 'FIRING';
+      input.simulate('fire', true);
+    }
+    function release() {
+      input.simulate('fire', false);
+      phase = 'spent';
+      $('#fire span').textContent = 'REPLAY';
+      if (!latest) $('#event').textContent = shots ? 'Miss' : 'Try again';
+    }
+    ctx.events.on('weapon:fired', e => {
+      if (e.weapon === 'smg' && phase === 'firing' && ++shots >= selected.rounds) release();
+    });
+    ctx.events.on('enemy:hit', ({ enemy, damage, result }) => {
+      if (actor !== enemy || damage.source !== 'smg') return;
+      const location = damage.region || 'body';
+      const where = location.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ L$/, ' · left').replace(/ R$/, ' · right');
+      const bone = actor.char.bones[damage.bone];
+      if (!follow && bone) follow = { bone, local: bone.worldToLocal(damage.point.clone()) };
+      const outcome = result.killed ? 'KILL' : result.blocked ? 'STOPPED' : result.armour === 'broken' ? 'BROKEN' : 'HIT';
+      latest = true;
+      hits++;
+      $('#event').textContent = where;
+      $('#model').textContent = outcome + '  /  ' + hits + (hits === 1 ? ' CONTACT' : ' CONTACTS') + (selected.tough ? '  /  RAISED HEALTH' : '');
+    });
+
+    // This is the game's single draw. The detail camera follows the first
+    // measured point. Restore the original camera before the next simulation.
+    const draw = render.render.bind(render), cam = render.camera;
+    const savedPos = cam.position.clone(), savedQ = cam.quaternion.clone();
+    render.render = function(...args) {
+      if (!close || !actor || game.state !== 'playing') return draw(...args);
+      const fov = cam.fov, visible = render.viewScene.visible;
+      savedPos.copy(cam.position);
+      savedQ.copy(cam.quaternion);
+      try {
+        target.copy(aim);
+        if (follow) {
+          target.copy(follow.local).applyMatrix4(follow.bone.matrixWorld);
+          if (target.distanceToSquared(aim) > 25) target.copy(aim);
+        }
+        cam.position.copy(target);
+        cam.position.x += selected.id === 'plate' ? -0.3 : 0.19;
+        cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, aim.y - target.y) * 0.8);
+        cam.position.z += 1.13;
+        cam.lookAt(target);
+        cam.fov = selected.id === 'close' ? 49 : 28;
+        cam.updateProjectionMatrix();
+        cam.updateMatrixWorld();
+        render.viewScene.visible = false;
+        return draw(...args);
+      } finally {
+        cam.position.copy(savedPos);
+        cam.quaternion.copy(savedQ);
+        cam.fov = fov;
+        cam.updateProjectionMatrix();
+        cam.updateMatrixWorld();
+        render.viewScene.visible = visible;
+      }
+    };
+    function choose(s) { selected = s; reset(); }
+    function camera() { close = !close; controls(); }
+    function speed() {
+      slow = !slow;
+      if (phase !== 'settle') lab.settings.speed = slow ? 0.25 : 1;
+      controls();
+    }
+    $('#camera').onclick = camera;
+    $('#speed').onclick = speed;
+    $('#fire').onclick = fire;
+    $('#clean').onclick = () => reset();
+    all('[data-setup]').forEach((b, i) => b.onclick = () => choose(setups[i]));
+    keys = e => {
+      const cmd = { Space: fire, KeyS: speed, KeyR: () => reset(), KeyC: camera }[e.code];
+      const preset = setups[Number(e.key) - 1];
+      if (!cmd && !preset) return;
+      e.preventDefault();
+      if (cmd) cmd(); else choose(preset);
+    };
+    function stopFiring() {
+      queued = false;
+      if (phase === 'firing') release();
+    }
+    window.addEventListener('blur', stopFiring);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopFiring(); });
+    let last = -1;
+    function tick() {
+      if (game.state === 'playing') {
+        if (phase === 'settle') {
+          look();
+          if (time.realElapsed - since > 0.54 && weapons.current === 'smg') {
+            phase = 'ready';
+            lab.settings.speed = slow ? 0.25 : 1;
+            if (queued) fire();
+          }
+        } else if (phase === 'firing' && time.realElapsed - since > 2.4) release();
+        if (time.realElapsed - last > 0.45) {
+          last = time.realElapsed;
+          $('#rate').textContent = game.stats().fps + ' FPS';
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+    reset();
+    requestAnimationFrame(tick);
+  }
+})();
