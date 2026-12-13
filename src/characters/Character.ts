@@ -5,7 +5,7 @@ import { CavitationTuning, cavityEnvelope, CONTACT_END, contactHeight, contactRa
 import { Gore4 } from '../core/gore4';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import { reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
@@ -133,7 +133,7 @@ function makeBones(a: ArchetypeData): THREE.Bone[] {
 function makeSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): { skeleton: THREE.Skeleton; extras: number } {
   const skeleton = new THREE.Skeleton(bones, inverses);
   const size = BONE_TEXTURE_SIZE;
-  if (bones.length * 4 + EXTRA_ALL > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
+  if (bones.length * 4 + EXTRA_DRAW > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
   const data = new Float32Array(size * size * 4);
   data.set(skeleton.boneMatrices!);
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
@@ -246,7 +246,7 @@ function woundRegions(a: ArchetypeData, bone: number, radius: number): number {
 }
 
 /** Puts a wound given in world space into a body's bind space. `v` is left on its centre. */
-function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
+function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit, close = true): void {
   // World to bone local, then bone local to bind space: bind rotations are identity, so that is one add.
   const surface = DevFlags.preciseHits && hit.surface?.part === -1 ? hit.surface : undefined;
   if (surface) {
@@ -289,7 +289,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
   const travel = hit.family ? u.copy(hit.along ?? hit.travel ?? hit.dir).transformDirection(m) : undefined;
-  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel);
+  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close);
 }
 
 interface AttachedProp {
@@ -962,6 +962,7 @@ export class Character implements CharacterInstance {
         // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
         if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
+        if (this.book.stepTissue(this.a.time.elapsed, this.lod === 0)) this.skeletonDirty = true;
         const sum = poseSum(bones);
         if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;
@@ -1071,7 +1072,7 @@ export class Character implements CharacterInstance {
   wound(hit: WoundHit): void {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
-    placeWound(this.a, this.book, bone, hit.bone, hit);
+    placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0);
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
@@ -2532,7 +2533,7 @@ export class Character implements CharacterInstance {
     this.mesh.castShadow = true;
     if (this.inside) this.showInside(FAR_LOD);
     this.a.bloodPool?.release(this);
-    this.data.fill(0, this.extras, this.extras + EXTRA_ALL * 4);
+    this.data.fill(0, this.extras, this.extras + EXTRA_DRAW * 4);
     this.cavHeight.fill(0);
     this.cavSlow.fill(1);
     this.cavLive = 0;
@@ -2658,6 +2659,7 @@ export class SeveredPart implements SeveredLimb {
       const skel = this.skeleton;
       const bones = this.allBones;
       this.skeletonUpdateFn = () => {
+        if (this.book.stepTissue(this.a.time.elapsed)) this.skeletonDirty = true;
         const sum = poseSum(bones);
         if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;

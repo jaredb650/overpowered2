@@ -30,6 +30,8 @@ export interface DamageCell {
   slot: number;
   visible: boolean;
   tear: number;
+  /** Broken radial links. Surface in the low byte, deeper layer in the high byte. */
+  breaks: number;
 }
 
 // Work needed to remove each successive layer. An ordinary contact spends
@@ -85,14 +87,14 @@ export class DamageMemory {
   /** Spend the original contact's work, never the already enlarged visual
    * mark's. Older slots at this opening are now safe to recycle first. */
   strike(prior: DamageCell | undefined, w: WoundSpec, surface: boolean, bone: number,
-         slot: number, kind: WoundKindId, radius: number, depth: number): void {
+         slot: number, kind: WoundKindId, radius: number, depth: number): DamageCell {
     let c = prior;
     if (!c) {
       if (this.cells.length === MAX_DAMAGE_CELLS) this.makeRoom();
       c = {
         cx: f(w.cx), cy: f(w.cy), cz: f(w.cz), nx: f(w.nx), ny: f(w.ny), nz: f(w.nz),
         bone, regions: w.regions & mask, surface,
-        kind, radius: 0, depth: 0, slot: -1, visible: false, tear: 0, hits: 0, loss: 0,
+        kind, radius: 0, depth: 0, slot: -1, visible: false, tear: 0, breaks: 0, hits: 0, loss: 0,
         cloth: 1, skin: 1, muscle: 1, boneIntegrity: 1, fracture: 0,
       };
       this.cells.push(c);
@@ -108,6 +110,7 @@ export class DamageMemory {
     this.slots[slot] = c;
     c.slot = slot;
     c.visible = true;
+    return c;
   }
 
   /** At pressure retire a shallow, already-hidden opening. No averaging
@@ -166,7 +169,9 @@ export class DamageMemory {
       out[i++] = c.nx; out[i++] = c.ny; out[i++] = c.nz;
       out[i++] = c.regions; out[i++] = c.bone; out[i++] = +c.surface;
       out[i++] = c.kind; out[i++] = c.radius; out[i++] = c.depth;
-      out[i++] = c.hits; out[i++] = c.loss; out[i++] = c.slot; out[i++] = c.tear;
+      // The old 0..3 tear stage occupies the low two bits. All 18 bits
+      // together remain exact in a float. Old snapshots start fully linked.
+      out[i++] = c.hits; out[i++] = c.loss; out[i++] = c.slot; out[i++] = c.tear | (c.breaks << 2);
     }
     return out;
   }
@@ -184,7 +189,7 @@ export class DamageMemory {
           regions: source[i + 6]!, bone: source[i + 7]!, surface: !!source[i + 8],
           kind: source[i + 9]! as WoundKindId, radius: source[i + 10]!, depth: source[i + 11]!,
           hits: source[i + 12]!, loss: source[i + 13]!, slot: source[i + 14]!,
-          visible: source[i + 14]! >= 0, tear: source[i + 15]!,
+          visible: source[i + 14]! >= 0, tear: source[i + 15]! & 3, breaks: source[i + 15]! >>> 2,
           cloth: 1, skin: 1, muscle: 1, boneIntegrity: 1, fracture: 0,
         };
         erode(c, c.loss);

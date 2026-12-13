@@ -9,6 +9,7 @@ import type { DamageCell } from './damageMemory';
 import { nearbyTriangles } from './bindPatches';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
+import { splitAt } from './tissueField';
 import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
 import { TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
@@ -211,7 +212,9 @@ class TearBuilder {
     for (let i = 0; i < STEPS; i++) {
       const a = phase + (i + 0.68 * noise(i)) * 2 * Math.PI / STEPS;
       dir.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
-      at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006);
+      const part = m.cell && Gore4.tissue ? splitAt(m.cell, dir) : 0;
+      const deep = m.cell && Gore4.tissue ? splitAt(m.cell, dir, true) : 0;
+      at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006 + part * Math.min(0.009, radius * 0.31));
       let root = rootAt(g, at, outward, Math.min(0.025, radius * 0.67));
       roots.push(root);
       if (!root) {
@@ -226,7 +229,7 @@ class TearBuilder {
       // Successive loss removes the lining first, then draws the ragged
       // wall back to reveal the interior. Neighbouring openings share a lip.
       const gone = m.cell ? 1 - m.cell.muscle : 0;
-      const lip = 0.12 + 0.18 * shade + gone * 0.43;
+      const lip = Math.min(0.76, 0.12 + 0.18 * shade + gone * 0.43 + part * 0.09 + deep * 0.12);
       for (const t of [1, 0.74 + 0.08 * shade + gone * 0.07, 0.41 + 0.19 * shade + gone * 0.19, lip]) {
         at.copy(centre).lerp(root.bind, t);
         const inset = THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);

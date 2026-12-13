@@ -25,7 +25,7 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
     data[o] = 1 - cell.muscle;
     data[o + 1] = cell.fracture;
     data[o + 2] = cell.boneIntegrity;
-    data[o + 3] = 1;
+    data[o + 3] = 1 + (Gore4.tissue ? cell.breaks : 0);
   }
 }
 

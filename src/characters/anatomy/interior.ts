@@ -88,7 +88,7 @@ const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
-${Gore4.contact && DevFlags.compression && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
+${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
 `;
@@ -314,6 +314,9 @@ if (vWoundNear > 0.0) {
       // A torn opening can look down to the next layer before it cuts that layer.
       vec4 loss = op2Extra(${EXTRA_STRATA} + i);
       if (loss.w > 0.5 && along >= 0.0) {
+        #ifdef OP2_TISSUE
+        if (loss.w > 256.0) radius += op2Split(int(loss.w - 1.0) >> 8, off, axis) * min(0.012, radius * 0.38);
+        #endif
         float radial = dist / max(0.001, radius);
         sAperture = max(sAperture, opening * loss.x * smoothstep(0.014, 0.041, radius));
         float cut = radial + (micro.a - 0.5) * 0.16 + (macro.r - 0.5) * 0.22;

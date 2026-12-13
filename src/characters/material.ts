@@ -812,6 +812,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         if (layer > 0.0 && vRegion != 31 && dot(sN, axis) < -0.10 &&
             abs(along) < radius * 0.62 + 0.014 && wCooked < 0.01) {
           m = dist - radius - layer * OP2_TEAR_STEP - wander * 0.005 + tearFine;
+          #ifdef OP2_TISSUE
+          float seams = op2Extra(OP2_STRATA_BASE + i).w;
+          if (seams > 1.0) m -= op2Split(int(seams - 1.0), off, axis) * min(0.009, (radius + layer * OP2_TEAR_STEP) * 0.31);
+          #endif
         } else layer = 0.0;
         #endif
         if (m < edge) {

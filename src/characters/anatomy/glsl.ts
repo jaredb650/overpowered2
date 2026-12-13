@@ -9,6 +9,7 @@ import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenSha
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
+import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
 /** Extra texels after the bone matrices. */
@@ -77,6 +78,8 @@ export const EXTRA_IDENTITY = EXTRA_STRATA + MAX_WOUNDS;
 export const EXTRA_REOPEN = EXTRA_IDENTITY + MAX_WOUNDS;
 export const REOPEN_SITES = 4;
 export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
+/** Transient offsets follow all copied records. Never bake a moving frame. */
+export const EXTRA_DRAW = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -152,6 +155,21 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_IMPACT ${WoundRegion.impact * 8}
 #define OP2_TEAR_SHIFT ${TEAR_SHIFT}
 #define OP2_TEAR_STEP ${TEAR_STEP.toFixed(4)}
+${Gore4.tissue ? '#define OP2_TISSUE' : ''}
+#ifdef OP2_TISSUE
+#define OP2_STRATA_BASE ${EXTRA_STRATA}
+// Same fixed winding as tissueField.frame. At the centre atan(0,0) is undefined.
+float op2Sector(vec3 off, vec3 axis) {
+  vec3 x = normalize(cross(abs(axis.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0), axis));
+  vec2 d = vec2(dot(off, x), dot(off, cross(x, axis)));
+  return dot(d, d) > 1e-12 ? mod(atan(d.y, d.x) * 1.273239545 + 8.0, 8.0) : 0.0;
+}
+float op2Split(int bits, vec3 off, vec3 axis) {
+  float f = op2Sector(off, axis);
+  int i = int(f);
+  return mix(float((bits >> i) & 1), float((bits >> ((i + 1) & 7)) & 1), smoothstep(0.0, 1.0, fract(f)));
+}
+#endif
 #define OP2_EXIT ${K.exit}
 #define OP2_CRATER ${K.crater}
 #define OP2_GASH ${K.gash}
@@ -682,6 +700,39 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
  */
 export const CAVITY_VERTEX = /* glsl */ `
 #define OP2_CAV ${EXTRA_CAV}
+#ifdef OP2_TISSUE
+vec3 op2Disk(int base, float ring, float f) {
+  int i = int(f);
+  vec3 a = op2Extra(base + 1 + i).xyz;
+  vec3 b = op2Extra(base + 1 + ((i + 1) & 7)).xyz;
+  return mix(op2Extra(base).xyz, mix(a, b, fract(f)), ring);
+}
+vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
+  vec3 push = vec3(0.0);
+  for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
+    int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
+    vec4 root = op2Extra(base);
+    if (root.w <= 0.0) continue;
+    vec3 d = (p - root.xyz) / root.w;
+    if (dot(d,d) >= 2.0) continue;
+    vec3 axis = op2Extra(base + 1).xyz;
+    float depth = dot(d, axis);
+    vec3 off = d - axis * depth;
+    float r = length(off);
+    if (depth < -0.56 || depth >= 1.0 || r >= 1.0) continue;
+    float f = op2Sector(off, axis);
+    float ring = min(r / 0.54, 1.0);
+    vec3 skin = op2Disk(base + 2, ring, f);
+    vec3 under = op2Disk(base + 11, ring, f);
+    float fall = (1.0 - smoothstep(0.54, 1.0, r)) * (1.0 - smoothstep(0.55, 1.0, depth))
+      * smoothstep(-0.56, -0.12, depth) * (1.0 - 0.7 * plate);
+    vec3 move = mix(skin, under, clamp(depth / 0.55, 0.0, 1.0)) * fall;
+    push += move;
+    tilt -= off * (dot(move, axis) * 3.6 / root.w);
+  }
+  return push * min(1.0, 0.027 / max(length(push), 1e-6));
+}
+#endif
 ${Gore4.contact && DevFlags.compression ? '#define OP2_PRESS' : ''}
 #ifdef OP2_PRESS
 float op2Strain = 0.0;
@@ -765,6 +816,9 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     tilt += foldSlope * inv;
     op2Strain = min(1.0, op2Strain * inv);
   }
+  #endif
+  #ifdef OP2_TISSUE
+  push += op2Tissue(p, plate, tilt);
   #endif
   return push;
 }

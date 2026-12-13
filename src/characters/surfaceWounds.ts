@@ -2,7 +2,8 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import type { Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
-import { EXTRA_IDENTITY, EXTRA_WOUNDS } from './anatomy/glsl';
+import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_WOUNDS } from './anatomy/glsl';
+import { canLoad, TissueField } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
@@ -17,6 +18,10 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   private damage?: DamageMemory;
+  private tissue?: TissueField;
+  stepTissue(now: number, close = true): boolean {
+    return this.tissue?.update(now, close) ?? false;
+  }
   private identity?: Float32Array;
 
   /** A view into the skeleton's existing upload. The snapshot prefix stops
@@ -33,7 +38,7 @@ export class SurfaceWoundBook extends WoundBook {
     return this.damage?.cells ?? EMPTY;
   }
 
-  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3): void {
+  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3, close = true): void {
     const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
     const prior = memory?.find(wound, surface, bone);
     const count = this.count;
@@ -50,9 +55,13 @@ export class SurfaceWoundBook extends WoundBook {
     const i = this.lastSlot;
     const marks = family ? this.marks() : this.identity;
     if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
-    memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    if (Gore4.tissue && cell && canLoad(cell, wound)) {
+      this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
+      this.tissue.hit(cell, wound, family, now, close && DevFlags.cavitation > 0, travel);
+    }
     this.struck = memory ? i : -1;
-    if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
+    if (surface && (this.count > 1 || (cell && (cell.breaks & 255)))) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
   }
 
@@ -68,6 +77,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.tissue?.clear();
     this.identity?.fill(0);
     this.damage = undefined;
     this.damageRevision++;
@@ -77,6 +87,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override adopt(from: WoundBook): void {
     super.adopt(from);
+    this.tissue?.clear();
     this.identity?.fill(0);
     if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
@@ -94,6 +105,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override load(saved: SurfaceSnapshot): void {
     super.load(saved);
+    this.tissue?.clear();
     this.identity?.fill(0);
     if (saved.identity) this.marks()?.set(saved.identity);
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
@@ -158,8 +170,9 @@ export class SurfaceWoundBook extends WoundBook {
       const a = this.first + cell.slot * step;
       const code = Math.floor(d[a + 11]!);
       cell.tear = code >> TEAR_SHIFT;
-      if (!enabled || cell.hits < 2 || !canTear(d, a, code, 0.06)) continue;
-      const stage = Math.min(3, cell.hits - 1);
+      const parted = Gore4.tissue && (cell.breaks & 255) !== 0;
+      if (!enabled || (!parted && cell.hits < 2) || !canTear(d, a, code, 0.06)) continue;
+      const stage = Math.min(3, Math.max(parted ? 1 : 0, cell.hits - 1));
       if (stage <= cell.tear) continue;
       d[a + 11] += (stage - cell.tear) << TEAR_SHIFT;
       cell.tear = stage;
