@@ -2,7 +2,7 @@
  * How a hit shows on a body that stays on its feet (the gore update's R1): every hit, sideways and down, strong on the struck
  * limb, and never past rest on the way back.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
 import { archetypeById, rigFor } from '../archetypes';
@@ -488,4 +488,26 @@ describe('a soldier in a fire team', () => {
     expect(worldQ(b, H.head).angleTo(head)).toBeLessThan(0.05);
     expect(worldQ(b, H.chest).angleTo(chest)).toBeLessThan(0.05);
   });
+});
+
+it('leads with the shoulder in the first frame, without kicking the hips harder', () => {
+  const was = DevFlags.impactTiming;
+  const random = vi.spyOn(Math, "random").mockReturnValue(0.4);
+  function first(enabled: boolean) {
+    DevFlags.impactTiming = enabled;
+    const b = body('trooper');
+    const look = () => axisOf(b, H.chest, new THREE.Vector3(0, 0, 1)).x;
+    const rest = look(), hips = worldP(b, H.hips);
+    b.anim.flinch(H.chest, FRONT, 1.05, shoulder(b, 1));
+    b.step(1);
+    return { turn: look() - rest, shift: hips.distanceTo(worldP(b, H.hips)) };
+  }
+  try {
+    const off = first(false), on = first(true);
+    expect(on.turn).toBeGreaterThan(off.turn * 1.15);
+    expect(on.shift).toBeCloseTo(off.shift, 4);
+  } finally {
+    DevFlags.impactTiming = was;
+    random.mockRestore();
+  }
 });

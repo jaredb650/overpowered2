@@ -1099,7 +1099,10 @@ export class Character implements CharacterInstance {
     const scale = this.rig.height / 1.85;
     d[o + 9] = humanoid ? this.a.bindPositions[H.neck]!.y : 0;
     d[o + 10] = !humanoid ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
-    d[o + 11] = 0;
+    // Keep the signed first beat local to real skin contacts. Never change a scripted
+    // swell or head burst. The last component was spare on all three pulses.
+    d[o + 11] = DevFlags.compression && DevFlags.preciseHits && surface?.part === -1
+      && boneIndex !== H.head && boneIndex !== H.neck && hold !== 'body' ? 1 : 0;
     // Only the wounded program draws a swell: a body with no wound yet goes on it while the pulse lives (`marked`).
     this.showWounds();
     return true;
@@ -1151,7 +1154,13 @@ export class Character implements CharacterInstance {
         this.cavLive--;
         d[o] = 0;
       } else {
-        d[o] = h * cavityEnvelope(t);
+        // Compress on the contact frame, release through rest at 12ms, rejoin
+        // the original peak at 40ms. No frame counting or second mesh upload.
+        if (d[o + 8] && t < CavitationTuning.rise) {
+          const u = Math.max(0, t / CavitationTuning.rise);
+          const press = Math.min(0.018, h * 0.65);
+          d[o] = u < 0.3 ? -press * (1 - (u / 0.3) ** 2) : h * (1 - ((1 - u) / 0.7) ** 2);
+        } else d[o] = h * cavityEnvelope(t);
       }
     }
     // Goes up with this frame's bones: one upload a frame, never two.

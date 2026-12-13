@@ -15,3 +15,17 @@ HIT_FRAMES=0,1,2,4,7,12,18,24 HIT=smg:trooper:chest:5:oL:x3:hp3 node tools/shot.
 ```
 
 Keep the existing damage decisions, co-op packets, scene scripts, frame hooks, and handoff to a single physics owner. Compare execution contact and release on the same scene and state. Reject changes that mask the target or interfere with control. Measure frame times separately on real hardware.
+
+## 1. First frame
+
+The feature branch enables the changes. Add `?gore3=0` (or `&gore3=0` after other parameters) for original behaviour. Individual comparisons use `compression=0` and `impactTiming=0`.
+
+Precise non-head skin hits compress by up to 18 mm on contact and return to the existing peak at 40 ms. The shoulder leads the hips, wrist and forearm during the first 36 ms. Bones still move through springs. No additional simulation bodies, wound slots or render passes.
+
+The original suite passed 3,218 tests with one skipped across 216 files. The standing pistol baseline killed once at 0.70 seconds with a 0.504 cm handoff jump. The four impact suites passed 73 tests after the change. A matched idle phase test checks more than 15% additional first-frame torso turn with unchanged hip travel. Independent live runs vary in armour and knockdown even with the switch off. All three dealt 25 per hit. Use the pose test for timing.
+
+![Range reaction](impact.webp)
+
+The second baseline below is the actual Harrow trigger in Transit Hall. Frames 1, 2, 3, 4, 6, 9, 14, 24 at 2.5 m, with no font errors.
+
+![Original contact](contact.webp)

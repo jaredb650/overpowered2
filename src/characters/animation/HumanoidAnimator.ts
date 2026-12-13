@@ -598,6 +598,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly catchStep = new THREE.Vector2();
   private catchSide = 0;
   private hitPriority = 0;
+  private impactLead = 0;
+  private armLead = 0;
 
   private get yaw(): number {
     return rootYaw(this.root);
@@ -979,6 +981,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       // Where across the body it landed, in shoulder widths: his left is +X.
       const across = worldPoint ? ((worldPoint.x - this.root.position.x) * c - (worldPoint.z - this.root.position.z) * s) / this.shoulderX : 0;
       const depth = worldPoint ? ((worldPoint.x - this.root.position.x) * s + (worldPoint.z - this.root.position.z) * c) / this.shoulderX : 0;
+      if (DevFlags.impactTiming) {
+        this.impactLead = isLegRegion(name) ? 0 : 0.036;
+        this.armLead = isArmRegion(name) ? (name.endsWith('L') ? 1 : -1) : 0;
+      }
       this.takeHit(name, dx, dy, dz, m, across, depth);
       return;
     }
@@ -1181,6 +1187,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   }
 
   private clearHitState(): void {
+    this.impactLead = this.armLead = 0;
     this.hitTrunk.clear();
     this.hitHead.clear();
     this.hitHips.clear();
@@ -1569,9 +1576,18 @@ export class HumanoidAnimator implements CharacterAnimation {
   private stepSprings(dt: number, hitDt: number): void {
     this.spine.step(dt); this.chest.step(dt); this.head.step(dt); this.pelvis.step(dt);
     this.armLS.step(dt); this.armRS.step(dt); this.recoil.step(dt); this.landing.step(dt);
-    this.hitTrunk.step(hitDt); this.hitHead.step(hitDt); this.hitHips.step(hitDt);
+    // The struck shoulder leads the hips and hands. Integrate the extra time
+    // only in the first 36ms, including when a slow frame spans that boundary.
+    // Never change the gameplay clock or jump a bone at ragdoll handoff.
+    const lead = Math.min(hitDt, this.impactLead);
+    this.impactLead -= lead;
+    this.hitTrunk.step(hitDt + lead * (this.armLead ? 0.12 : 0.42));
+    this.hitHead.step(hitDt); this.hitHips.step(hitDt);
     this.brace.step(hitDt);
-    for (let i = 0; i < 2; i++) { this.hitArm[i]!.step(hitDt); this.hitFore[i]!.step(hitDt); }
+    for (let i = 0; i < 2; i++) {
+      this.hitArm[i]!.step(hitDt + (this.armLead === (i === 0 ? 1 : -1) ? lead * 0.5 : 0));
+      this.hitFore[i]!.step(hitDt);
+    }
   }
 
   private stepAction(dt: number, probing: boolean, hitDt: number): void {

@@ -21,7 +21,11 @@ export const DEV_TOOLS = DEV_ASKED || (typeof location !== 'undefined' && import
 /** A switch that a URL parameter turns off (`?name=0`), for comparing the game with and without one change. */
 const on = (name: string): boolean => query?.get(name) !== '0';
 
+// Each presentation change can be compared in isolation. The master always wins.
+const gore3 = (name: string) => on('gore3') && on(name);
 export const DevFlags = {
+  compression: gore3('compression'),
+  impactTiming: gore3('impactTiming'),
   /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
   executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */

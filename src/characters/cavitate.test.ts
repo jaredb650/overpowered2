@@ -224,3 +224,20 @@ describe('a head swelling to burst (owner, 2026-12-03)', () => {
     expect((c as unknown as { ringHead: number }).ringHead).toBe(0);
   });
 });
+
+it('compresses a precise skin contact immediately and rejoins the normal peak without changing the pulse budget', () => {
+  const a = archetype(), c = new Character(a);
+  const point = new THREE.Vector3(0, 1.3, 0.15), normal = new THREE.Vector3(0, 0, 1);
+  const offset = a.boneCount * 16 + EXTRA_CAV * 4 + 3;
+  const sample = (t: number) => {
+    a.time.elapsed = t;
+    c.skeleton.update();
+    return c.skeleton.boneMatrices![offset]!;
+  };
+  c.cavitate(B.chest, point, normal.clone().negate(), { point, normal, part: -1, mask: 1 }, 0.2, 0.1, 0.3, 0.35, 'head');
+  expect(sample(0)).toBeCloseTo(-0.018, 6);
+  expect(sample(0.012)).toBeCloseTo(0, 6);
+  expect(sample(1 / 60)).toBeGreaterThan(0);
+  expect(sample(CavitationTuning.rise)).toBeCloseTo(0.2, 6);
+  expect(sample(CavitationTuning.life)).toBe(0);
+});
