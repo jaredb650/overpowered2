@@ -10,6 +10,8 @@ A small frontal contact in the test moved the centre about 9 mm and the outer ri
 
 This is a local game effect. It leaves the distant skeleton, actual collisions, authored separation paths, hit outcomes and multiplayer messages alone. It does not remesh the whole body or solve arbitrary cuts between volumes. Head sections have a separate fitted response. Region fallback marks with no measured surface have no local volume. Use `tissue4=0` for the earlier layered surfaces or `gore4=0` for the base comparison.
 
+The surface shader can show an individual broken connection on the very first contact. The fitted wall still forms when contacts overlap. This keeps the first split from allocating a Three.js mesh inside a group of simultaneous impacts. Each mesh consumes random draws for its ID, which used to change where later contacts landed in the same frame.
+
 ## A sleeve under repeated load
 
 ![Close view of the same sleeve at one, two, three, four and five contacts](sleeve.webp)

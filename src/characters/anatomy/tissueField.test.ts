@@ -41,6 +41,18 @@ describe('local deformable volume', () => {
     expect(book.stepTissue(0.52)).toBe(false);
   });
 
+  it('sends a first split to the existing skin without allocating a wall during the contact', () => {
+    const { book, data, strike } = fixture();
+    strike(0, 0.72, true, Family.heavy);
+    const c = book.cells[0]!;
+    expect(c.breaks & 255).toBeGreaterThan(0);
+    expect(book.hasPatches).toBe(false);
+    writeStrata(data, EXTRA_WOUNDS * 4, book.cells);
+    expect(data[(EXTRA_STRATA + c.slot) * 4 + 3]).toBe(1 + (c.breaks & 255));
+    strike(0.03);
+    expect(book.hasPatches).toBe(true);
+  });
+
   it('yields on the loaded side, then opens the backing and retains connectivity through sleep and severing', () => {
     const a = fixture(), b = fixture(), far = fixture();
     for (let i = 0; i < 2; i++) {

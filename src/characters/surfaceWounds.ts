@@ -64,7 +64,7 @@ export class SurfaceWoundBook extends WoundBook {
       this.tissue.hit(cell, wound, family, now, close && DevFlags.cavitation > 0, travel);
     }
     this.struck = memory ? i : -1;
-    if (surface && (this.count > 1 || (cell && (cell.breaks & 255)))) this.markTears(count < MAX_WOUNDS);
+    if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
   }
 
@@ -173,9 +173,10 @@ export class SurfaceWoundBook extends WoundBook {
       const a = this.first + cell.slot * step;
       const code = Math.floor(d[a + 11]!);
       cell.tear = code >> TEAR_SHIFT;
-      const parted = Gore4.tissue && (cell.breaks & 255) !== 0;
-      if (!enabled || (!parted && cell.hits < 2) || !canTear(d, a, code, 0.06)) continue;
-      const stage = Math.min(3, Math.max(parted ? 1 : 0, cell.hits - 1));
+      // A lone split uses the existing surface shader. Moving the creation
+      // of THREE meshes earlier changes UUID draws during a multi-hit event.
+      if (!enabled || cell.hits < 2 || !canTear(d, a, code, 0.06)) continue;
+      const stage = Math.min(3, cell.hits - 1);
       if (stage <= cell.tear) continue;
       d[a + 11] += (stage - cell.tear) << TEAR_SHIFT;
       cell.tear = stage;

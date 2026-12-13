@@ -20,8 +20,14 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
   if (base + MAX_WOUNDS * 4 > data.length) return;
   data.fill(0, base, base + MAX_WOUNDS * 4);
   for (const cell of cells) {
-    if (!cell.tear || cell.slot < 0 || !cell.surface || cell.regions & WoundRegion.cranial) continue;
+    if (cell.slot < 0 || !cell.surface || cell.regions & WoundRegion.cranial) continue;
     const o = base + 4 * cell.slot;
+    if (!cell.tear) {
+      // A single contact can part the skin before enough of the wall
+      // has come loose to warrant an additional mesh.
+      if (Gore4.tissue && (cell.breaks & 255)) data[o + 3] = 1 + (cell.breaks & 255);
+      continue;
+    }
     data[o] = 1 - cell.muscle;
     data[o + 1] = cell.fracture;
     data[o + 2] = cell.boneIntegrity;
