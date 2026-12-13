@@ -5,8 +5,9 @@ import { CavitationTuning, cavityEnvelope, CONTACT_END, contactHeight, contactRa
 import { Gore4 } from '../core/gore4';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
+import { reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK } from './anatomy/teeth';
@@ -778,7 +779,9 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     out.color[c] = r8; out.color[c + 1] = g8; out.color[c + 2] = b8; out.color[c + 3] = col[i * 4 + 3]!;
     // Wet blood shines, char does not; bloodied metal is no longer bare metal; bared flesh is wet unless it is cooked.
     const rough = mat[i * 4]!;
-    const dull = rough + (70 - rough) * blood * (1 - charred) + (235 - rough) * charred;
+    if (Gore4.aging) out.normal[c + 3] = Math.round(127 * blood * (1 - hole) * (1 - charred) * (1 - gone));
+    const bloodRough = Gore4.aging ? 70 + 88 * dry * (1 - hole) : 70;
+    const dull = rough + (bloodRough - rough) * blood * (1 - charred) + (235 - rough) * charred;
     out.mat[c] = dull + ((cooked > 0.5 ? 150 : 80) - dull) * gone;
     out.mat[c + 1] = mat[i * 4 + 1]! * (1 - Math.max(blood, charred, gone));
     out.mat[c + 2] = mat[i * 4 + 2]! * (1 - Math.max(charred, gone));
@@ -1069,6 +1072,7 @@ export class Character implements CharacterInstance {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
     placeWound(this.a, this.book, bone, hit.bone, hit);
+    if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
   }
@@ -1914,6 +1918,7 @@ export class Character implements CharacterInstance {
   copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook, opens?: OpenBook): void {
     this.stepBlood();
     dst.set(this.data.subarray(this.extras, this.extras + EXTRA_TEXELS * 4), dstOffset);
+    if (Gore4.aging) dst.set(this.data.subarray(this.extras + EXTRA_REOPEN * 4, this.extras + EXTRA_ALL * 4), dstOffset + EXTRA_REOPEN * 4);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
     book.adopt(this.book);
@@ -1985,6 +1990,7 @@ export class Character implements CharacterInstance {
       torsoTrauma: { ...this.torsoTrauma },
       gear, standIns,
     };
+    if (Gore4.aging) snap.reopened = saveReopened(this.data, this.extras, this.a.time.elapsed);
     if (noCap.length > 0) snap.noCap = noCap;
     if (folded.length > 0) snap.folded = folded;
     return snap;
@@ -2003,6 +2009,7 @@ export class Character implements CharacterInstance {
     const noCap = snap.noCap ? new Set(snap.noCap) : null;
     for (const bone of snap.cut) this.hideLimb(bone, !noCap?.has(bone));
     this.data.set(snap.surface, this.extras);
+    if (Gore4.aging && snap.reopened) this.data.set(snap.reopened, this.extras + EXTRA_REOPEN * 4);
     if (this.organsGone & FACE_GEAR) this.setLod(this.lod, true);
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
@@ -2666,6 +2673,7 @@ export class SeveredPart implements SeveredLimb {
     const bone = this.bones[hit.bone];
     if (!bone) return;
     placeWound(this.a, this.book, bone, hit.bone, hit);
+    if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
   }

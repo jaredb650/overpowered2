@@ -11,6 +11,7 @@ import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { REOPEN_MASK, REOPEN_FINISH } from './anatomy/aging';
 import { IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
@@ -179,7 +180,7 @@ uniform float uRim;
 uniform float uFill;
 uniform float uSpec;
 uniform float uMost;
-#ifdef OP2_IMPRINT
+#if defined(OP2_IMPRINT) || defined(OP2_REOPEN)
 uniform float uImprintTime;
 #endif
 #ifdef OP2_ATLAS
@@ -607,6 +608,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   // Drying (Character.setDry; gore dries the dead where they lie): the blood on the skin and the flesh a wound or wear
   // has bared go darker, browner and dull, as the blood on the floor round the body does.
   float sDry = op2Extra(${EXTRA_FIRE + 1}).w;
+  ${REOPEN_MASK}
   vec3 sDried = mix(vec3(1.0), vec3(0.58, 0.44, 0.44), sDry);
   float seed = info.y;
   float grain = macro.r * 0.6 + macro.a * 0.4;
@@ -1042,6 +1044,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sWoundH -= pit * 0.012;
     }
     ${IMPRINT_FINISH}
+    ${REOPEN_FINISH}
   }
   #endif
 
@@ -1348,6 +1351,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.wounds && !o.far && Gore4.identity) material.defines = { ...material.defines, OP2_IMPRINT: 1 };
+  if (o.wounds && !o.far && Gore4.aging) material.defines = { ...material.defines, OP2_REOPEN: 1 };
   if (o.wounds && !o.far && CAVITY && Gore4.contact && DevFlags.compression) material.defines = { ...material.defines, OP2_CONTACT: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
@@ -1368,7 +1372,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
     shader.uniforms.uRim = { value: o.rim ?? 0.3 };
     shader.uniforms.uSpec = { value: o.spec ?? 1 };
     shader.uniforms.uMost = { value: o.most ?? 0 };
-    if (o.wounds && !o.far && Gore4.identity) shader.uniforms.uImprintTime = { get value() { return ctx.time.elapsed; } };
+    if (o.wounds && !o.far && (Gore4.identity || Gore4.aging)) shader.uniforms.uImprintTime = { get value() { return ctx.time.elapsed; } };
     shader.uniforms.uFill = { value: 0.75 };
     if (atlas) {
       shader.uniforms.tAtlasA = { value: o.atlasA };

@@ -29,6 +29,8 @@ const render = { scene, camera: null as THREE.PerspectiveCamera | null, decals: 
 /** A dummy the far batch can take: it bakes to one triangle at its hips, and stands up again from its pose. */
 class BakeDummy extends TestDummy {
   readonly farMaterial = new THREE.MeshBasicMaterial();
+  skinDry = 0;
+  setDry(amount: number): void { this.skinDry = amount; }
   bakeFar(out: FarBuffers, vertex: number, index: number): { verts: number; indices: number } {
     const at = hips(this);
     for (let k = 0; k < 3; k++) out.position.set([at.x + k * 0.1, at.y, at.z + (k === 1 ? 0.1 : 0)], (vertex + k) * 3);
@@ -943,6 +945,27 @@ describe('the far batch', () => {
     expect(gore.stats().ragdolls).toBe(0);
     gore.damageCorpse(hit!, pellet(hit!.point));
     expect(gore.stats().ragdolls).toBe(1);
+  });
+
+  it('ages while baked, leaves the released character alone and restores dryness before the waking hit', () => {
+    const old = field(messBudget().drawn + 1)[0]!;
+    expect(gore.owns(old)).toBe(false);
+    const origin = hips(old).add(v(0, 1.5, 0));
+    // Skip five minutes between budget visits. A ray can ask for the
+    // character back before the next periodic skin write.
+    for (let i = 0; i < 6000; i++) ctx.time.tick(0.05);
+    frame();
+    expect(old.skinDry).toBe(0);
+    const hit = gore.raycastCorpses(origin, v(0, -1, 0), 4)!;
+    const body = hit.handle as { char: BakeDummy; rag: Rag; pooled: boolean; looseFilm?: unknown };
+    expect(body.rag.active).toBe(false);
+    expect(body.char).not.toBe(old);
+    expect(body.char.skinDry).toBe(1);
+    gore.damageCorpse(hit, pellet(hit.point));
+    expect(body.rag.active).toBe(true);
+    expect(body.char.skinDry).toBe(1);
+    expect(body.looseFilm).toBeDefined();
+    expect(body.pooled).toBe(true);
   });
 
   /** One body past the number drawn, the oldest of them burnt and burning, every other held: the burnt one is the one to bake. */

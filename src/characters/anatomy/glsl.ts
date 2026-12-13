@@ -73,7 +73,10 @@ export const EXTRA_STRATA = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
 // Derived at a surface edit or restore, using existing space after the transient swells.
 /** Per-mark tangent, material family, repeat stage and world contact time. */
 export const EXTRA_IDENTITY = EXTRA_STRATA + MAX_WOUNDS;
-export const EXTRA_ALL = EXTRA_IDENTITY + MAX_WOUNDS;
+/** Reopened dry surface. Four contact times followed by a point/radius and inward normal/region per site. */
+export const EXTRA_REOPEN = EXTRA_IDENTITY + MAX_WOUNDS;
+export const REOPEN_SITES = 4;
+export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
