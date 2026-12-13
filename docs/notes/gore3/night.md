@@ -217,3 +217,15 @@ Both rows are the same held three-contact pose, viewed from three angles. Above 
 ![The original and revised centres on the same pose at three angles](lining.webp)
 
 The 1440 × 900 and 1024 × 640 inspections ran without browser errors. The change adds arithmetic on the character with no new render passes, textures or buffers. Type checking and 1,269 character and gore tests passed, including coverage of the material switches. The execution reports matched across 20,155 samples again.
+
+## 20. Final private playtest
+
+The private demo is pinned to `b34bf8664`. Eight earlier builds remain playable. In **Hold the burst**, the first-person shot becomes a close look at three contacts on a raised-health sleeve. The test driver used the inspection controls. The recording averaged 59.5 drawn frames per second over 10.6 seconds and peaked at −0.5 dB. **Inside the sleeve** renders both treatments from the same fixed simulation and then orbits a held pose. It recorded three right-arm contacts at steps 24, 29 and 34. World time and the wound list stayed fixed from step 65 through step 232.
+
+![The private 18-film player showing the inspection recording](inspect-film.webp)
+
+The isolated full suite on six workers passed 10,300 tests with six skipped and one todo in 108.24 seconds. All 18 films played and sought near the end through the private address. The host passed 130 route checks. All eight presets held and stepped on this build. Switching to the first pass, disabling Gore 3, returning to Latest and leaving for free play preserved the selected setup until exit. Switching pages immediately cancelled nine audio preloads. Each fetched successfully afterwards, and the round trip after waiting for the downloads finished without errors.
+
+For the final sleeve change, early draw times fell sharply as the GPU warmed up. I repeated the test with 216 warmup draws for each view in a fresh tab. Four runs alternated the starting setting. Each sampled 192 draws per setting with a one-pixel readback on the same held pose. At 1440 × 900 the four pairs of median times in the player view were 1.3 → 1.4, 1.4 → 1.4, 1.3 → 1.4 and 1.3 → 1.3 ms. In the contact view they were 1.3 → 1.4, 1.6 → 1.6, 1.3 → 1.3 and 1.4 → 1.4 ms. The 90th percentile varied in both directions. No WebGL errors. This measures a single effect on a Linux desktop with an RTX 4090. Full gameplay on the MacBook Air is still unmeasured.
+
+Both final co-op runs on the production demo passed the same 341 checks across nine cases. Three local tabs ran as the host, a second player and an observer. The second run simulated 120 ms delay, 40 ms jitter and 5% loss. Mean confirmation time rose from 25 to 376 ms. The guest still saw the immediate local hit in the firing frame. These checks use sparse drawing and suspended audio. They cover event agreement under simulated conditions.

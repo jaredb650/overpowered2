@@ -95,6 +95,8 @@
   const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
   const films = [
     ['burst', 'Three-hit burst', shots, 'Follow the openings across the chest as the body turns. The target has extra health so the third contact stays visible.', 'burst'],
+    ['inspect', 'Hold the burst', live, 'Watch three hits land on the right sleeve, then move around the held pose. Try it with Space, drag to orbit and use the arrows to select each hit. Raised health.', 'sleeve'],
+    ['lining', 'Inside the sleeve', compare, 'Both sides draw the same three contacts on b34bf8664. The right side keeps the inside of each opening dark as the camera moves. Raised health.', 'sleeve'],
     ['arena', 'The Crucible', live, 'A real wave on build a419fa6a0. A test controller moved the camera and supplied inputs with the SMG equipped. Standard health and damage. Play starts with the usual loadout.', 'arena'],
     ['single', 'One hit, one mark', shots, 'One hit at 3.85 m on a standard target. Watch the hand reach the mark, cover it and pull away.', 'single'],
     ['sleeve', 'Across the sleeve', shots, 'The first two contacts hit the right sleeve. The third hits the chest. The target has extra health.', 'sleeve'],
@@ -141,11 +143,13 @@
     } else if (play) $('article').scrollIntoView({block:'start'});
     $('#position').textContent = number(selected) + ' / ' + films.length;
     $('#format').textContent = type === live ? 'Game audio  /  60 fps' :
-      id === 'landings' ? '1/6× then 1×  /  silent' : '1× then 0.25×  /  silent';
+      id === 'landings' ? '1/6× then 1×  /  silent' :
+      id === 'lining' ? '0.25× then hold  /  silent' : '1× then 0.25×  /  silent';
     $('#title').textContent = title;
     $('#caption').textContent = caption;
-    const inspect = ['burst', 'first', 'sleeve', 'single'].includes(id);
-    $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&slow=1' + (inspect ? '&inspect=1' : '');
+    const inspect = ['burst', 'first', 'sleeve', 'single', 'inspect', 'lining'].includes(id);
+    const camera = id === 'inspect' ? '' : '&cam=detail';
+    $('#try').href = '/?map=range&gore3=1&take=' + take + camera + '&slow=1' + (inspect ? '&inspect=1' : '');
     $('#try').textContent = id === 'play' ? 'Open lab ↗' : 'Try in lab ↗';
     if (inspect) $('#try').textContent = 'Inspect hits ↗';
     if (id === 'arena') {
