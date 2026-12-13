@@ -65,6 +65,76 @@ it('wet landings keep the same contact locations, slot data, upload size and ran
   }
 });
 
+/** Two 12-bit directions and reaches in the otherwise unused w of the quad normal. */
+function links(d: Decals, i: number): number {
+  return d.mesh.instanceMatrix.array[(d.base('blood') + i) * 16 + 11]!;
+}
+
+it('growing together updates both neighbours without changing slots, clocks or the random stream', () => {
+  const random = Math.random, previous = DevFlags.poolFlow;
+  const sample = (on: boolean) => {
+    DevFlags.poolFlow = on;
+    const d = new Decals(patcher, atlas);
+    expect((d.mesh.material as THREE.MeshStandardMaterial).defines?.OP2_POOL_FLOW).toBe(on ? 1 : undefined);
+    Math.random = mulberry32(912);
+    d.placePool(at(-0.6), up, 0.5);
+    const mid = d.placePool(at(0), up, 0.25, 0.73, 1, 'death');
+    d.placePool(at(0.6), up, 0.5);
+    expect(links(d, 1)).toBe(0);
+    uploaded(d);
+    expect(d.updatePool(mid, 0.7, 2)).toBe(true);
+    expect(d.live('blood')).toBe(3);
+    const first = d.base('blood');
+    if (on) {
+      expect(links(d, 0)).toBeGreaterThan(0);
+      expect(links(d, 1) >> 12).toBeGreaterThan(0);
+      expect(links(d, 2)).toBeGreaterThan(0);
+      expect(uploaded(d)).toEqual([[first, 3]]);
+    } else {
+      expect(links(d, 0) + links(d, 1) + links(d, 2)).toBe(0);
+      expect(uploaded(d)).toEqual([[first + 1, 1]]);
+    }
+    d.disturbPool(0, 0, 0, 1, 0, false);
+    const attributes = d.mesh.geometry.getAttribute('aDecal').array;
+    return { data: attributes.slice(first * 4, (first + 3) * 4), next: Math.random() };
+  };
+  try {
+    expect(sample(true)).toEqual(sample(false));
+  } finally {
+    DevFlags.poolFlow = previous;
+    Math.random = random;
+  }
+});
+
+it('only connects wet neighbours on the same plane, including an incline', () => {
+  const slope = new THREE.Vector3(0.3, 1, 0).normalize();
+  for (const [n, m, rise, time, connects] of [
+    [up, up, 0.14, 2, false], [up, slope, 0, 2, false],
+    [up, up, 0, 76, false], [slope, slope, -0.15, 2, true],
+  ] as const) {
+    const d = new Decals(patcher, atlas);
+    d.placePool(at(0), n, 0.52);
+    d.update(time, null as unknown as THREE.Texture, new THREE.PerspectiveCamera());
+    d.placePool(new THREE.Vector3(0.5, rise, 0), m, 0.52);
+    expect(links(d, 0) > 0).toBe(connects);
+    expect(links(d, 1) > 0).toBe(connects);
+  }
+});
+
+it('a recycled pool slot leaves no link on its replacement or a new pool after clear', () => {
+  const d = new Decals(patcher, atlas);
+  d.setLimit('blood', 2);
+  const old = d.placePool(at(0), up, 0.5);
+  d.placePool(at(0.5), up, 0.5);
+  expect(links(d, 0)).toBeGreaterThan(0);
+  d.add('blood', at(0), up, 0.5);
+  expect(d.updatePool(old, 0.6, 1)).toBe(false);
+  expect(links(d, 0)).toBe(0);
+  d.clear();
+  d.placePool(at(0), up, 0.5);
+  expect(links(d, 0)).toBe(0);
+});
+
 it('carries a metal mark with its plate and clears it on reuse', () => {
   const d = new Decals(patcher, atlas);
   const plate = new THREE.Object3D();

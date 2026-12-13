@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { DevFlags } from '../core/devflags';
 import { FullscreenPass } from './fullscreen';
 import { CELL, Flag, cellRect, isBloodCell } from './decalSheet';
+import { POOL_DIRECTIONS, POOL_JOIN } from './poolFlow.glsl';
 
 export const MapTuning = {
   /** Tiles across the texture, and pixels across a tile. */
@@ -90,6 +91,8 @@ uniform vec4 uQuad;
 uniform vec4 uAxes;
 uniform vec3 uHow;
 uniform vec4 uPool;
+${POOL_DIRECTIONS}
+${POOL_JOIN}
 in vec2 vUv;
 out vec4 outColor;
 void main() {
@@ -129,7 +132,9 @@ void main() {
         + 0.009 * cos(ang * 5.0 - s0 * 0.71);
       edgeR = 0.70 + wobble;
     }
-    f = clamp(0.5 + (edgeR - r) * 5.0, 0.0, 1.0);
+    float poolField = edgeR - r;
+    if (uPool.w > 0.0) poolField = opJoined(poolField, fromC, opNecks(uPool.w));
+    f = clamp(0.5 + poolField * 5.0, 0.0, 1.0);
   } else {
     float field = texture(tSheet, uCell.xy + q * uCell.zw).a;
     // The tile keeps the outline as the sheet does: 0.5 is the edge.
@@ -366,7 +371,7 @@ export class BloodMap {
         isPourPool ? (fracX > 0.68 ? 2 : 1) : 0,
         isPourPool ? seed * 57 + cell * 7.3 : 0,
         kind === Flag.Grow ? 4 : 1,
-        0,
+        isPourPool ? q[o + 11]! : 0,
       );
       const iy = Math.round(cy / t.level);
       for (let ix = Math.floor((cx - hx) / TILE_SPAN); ix <= Math.floor((cx + hx) / TILE_SPAN); ix++) {

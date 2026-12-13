@@ -16,12 +16,22 @@ import { MapTuning } from './BloodMap';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_FADE, CRATER_GLOW } from './craters';
 import { ArmourMark, CELL, SHEET, SMALL_CELLS } from './decalSheet';
+import { POOL_DIRECTIONS, POOL_JOIN } from './poolFlow.glsl';
+import { POOL_WET_SECONDS, WAKE_COUNT, WAKE_SECONDS } from './poolFlow';
 
 const rows = SHEET.smallRows + SHEET.bigRows * 2;
 const f = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 export const DECAL_VERT_PARS = /* glsl */ `
 attribute vec4 aDecal;
+#ifdef OP2_POOL_FLOW
+uniform float opWorldTime;
+uniform float opWakeUntil;
+uniform vec4 opPoolWake[${WAKE_COUNT}];
+uniform vec2 opPoolDir[${WAKE_COUNT}];
+flat varying vec4 vOpWake;
+${POOL_DIRECTIONS}
+#endif
 uniform vec4 opCraterRect[${CRATER_ATLAS.rects.length}];
 varying vec2 vOpUv;
 flat varying vec4 vOpDecal;
@@ -64,6 +74,30 @@ if (opKindV > 5.5) {
 vOpSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
 vOpT = mat3(viewMatrix) * instanceMatrix[0].xyz * opFlip.x;
 vOpB = mat3(viewMatrix) * instanceMatrix[1].xyz * opFlip.y;
+#ifdef OP2_POOL_FLOW
+if (opKindV == 1.0 && opCell >= ${f(CELL.pool)} && opCell < ${f(CELL.pool + 3)}) {
+  // The procedural pools have no atlas rectangle. Reuse it for two necks.
+  // Plane vertices have z=0, so the normal column's w cannot move a vertex.
+  vOpRect = opNecks(instanceMatrix[2].w);
+  vOpWake = vec4(0.0);
+  if (opWorldTime < opWakeUntil && opWorldTime - aDecal.y < ${f(POOL_WET_SECONDS)}) {
+    float newest = ${f(WAKE_SECONDS)};
+    for (int i = 0; i < ${WAKE_COUNT}; i++) {
+      vec4 contact = opPoolWake[i];
+      float age = opWorldTime + 1.0 - abs(contact.w);
+      if (age < 0.0 || age >= newest) continue;
+      vec3 dp = contact.xyz - instanceMatrix[3].xyz;
+      if (abs(dot(dp, instanceMatrix[2].xyz)) > 0.08) continue;
+      vec2 offset = vec2(dot(dp, instanceMatrix[0].xyz), dot(dp, instanceMatrix[1].xyz)) / vOpSize;
+      if (length(offset / vOpSize) >= 0.49) continue;
+      newest = age;
+      vec2 fwd = opFlip * vec2(dot(opPoolDir[i], instanceMatrix[0].xz), dot(opPoolDir[i], instanceMatrix[1].xz)) / vOpSize;
+      // Length carries the contact's age and kind, zero means still.
+      vOpWake = vec4(opFlip * offset, normalize(fwd) * (age + (contact.w < 0.0 ? 2.0 : 1.0)));
+    }
+  }
+}
+#endif
 `;
 
 const detail = [(CELL.detail % SHEET.smallCols) / SHEET.smallCols, Math.floor(CELL.detail / SHEET.smallCols) / rows, 1 / SHEET.smallCols, 1 / rows];
@@ -77,6 +111,20 @@ uniform sampler2D opCraterA;
 uniform highp sampler2D opDepth;
 uniform vec2 opProj;
 uniform float opWorldTime;
+#ifdef OP2_POOL_FLOW
+flat varying vec4 vOpWake;
+${POOL_JOIN}
+
+// Where the neighbour covers the tip, the meniscus flattens into the
+// interior. Retain both exposed sides of the neck.
+float opInterior(vec2 p, vec2 neck) {
+  float reach = length(neck);
+  vec2 axis = neck / max(reach, 0.001);
+  float along = dot(p, axis);
+  float side = abs(dot(p, vec2(-axis.y, axis.x)));
+  return smoothstep(0.32, 0.75, reach) * smoothstep(0.2, 0.51, along) * (1.0 - smoothstep(0.20, 0.36, side));
+}
+#endif
 varying vec2 vOpUv;
 flat varying vec4 vOpDecal;
 flat varying vec4 vOpRect;
@@ -168,6 +216,10 @@ float opThick = 0.0;
 float opLip = 0.0;
 float opRim = 0.0;
 float opCrack = 0.0;
+#ifdef OP2_POOL_FLOW
+float opCrest = 0.0;
+float opPoolDepth = 0.0;
+#endif
 #ifdef OP2_WET_LANDINGS
 float opDrop = 0.0, opBody = 0.0;
 #endif
@@ -314,7 +366,12 @@ if (opKind > 5.5) {
       ) * 0.070;
     }
     float opR = length(opWarpC);
+    #ifdef OP2_POOL_FLOW
+    bool joined = dot(vOpRect.xy, vOpRect.xy) > 0.0;
+    if (!joined && opR > (opDeathPool ? 0.94 : 0.84)) discard;
+    #else
     if (opR > (opDeathPool ? 0.94 : 0.84)) discard;
+    #endif
     float ang = atan(opWarpC.y, opWarpC.x);
     float wobble;
     float edgeR;
@@ -334,14 +391,50 @@ if (opKind > 5.5) {
       edgeR = 0.70 + wobble + (det.y - 0.5) * 0.016 * near;
     }
     float field = edgeR - opR;
+    #ifdef OP2_POOL_FLOW
+    if (joined) field = opJoined(field, opFromC, vOpRect);
+    // A foot presses the surface out, then the shallow wave runs ahead of
+    // a weaker return. Project in metres so a broad ellipse doesn't distort it.
+    float wake = length(vOpWake.zw);
+    if (wake > 0.0 && near > 0.0) {
+      float slide = step(1.9, wake);
+      float wakeAge = max(0.0, wake - slide - 1.0);
+      vec2 fwd = vOpWake.zw / wake;
+      vec2 delta = opFromC * vOpSize * 0.5 - vOpWake.xy;
+      float along = dot(delta, fwd);
+      // Pressure rolls from heel to toe. The leading front carries forward.
+      delta -= fwd * (clamp(along, -0.063, 0.097 + 0.07 * slide) + wakeAge * (0.19 + 0.17 * slide));
+      float dist = length(delta);
+      vec2 outDir = delta / max(dist, 0.001);
+      float front = 0.034 + slide * 0.046 + wakeAge * (1.10 - wakeAge * 0.58);
+      float phase = (dist - front + (det.y - 0.5) * 0.028) / (0.036 + slide * 0.018);
+      float strength = near * smoothstep(0.0, 0.026, wakeAge) * (1.0 - smoothstep(0.035, ${f(WAKE_SECONDS)}, wakeAge));
+      strength *= 0.80 + 0.32 * dot(outDir, fwd);
+      float pressure = (1.0 - smoothstep(0.15, 2.6, abs(phase))) * strength;
+      opCrest = sin(phase * 2.2) * pressure;
+      opTilt += outDir * opCrest * 0.46;
+      // Push at most 3 cm out past the margin before it settles back.
+      field += pressure * min(0.064, 0.06 / min(vOpSize.x, vOpSize.y));
+    }
+    vec2 df = vec2(dFdx(field), dFdy(field));
+    #endif
     float aa = max(fwidth(field) * 0.85, 0.003);
     float cover = clamp(field / aa + 0.5, 0.0, 1.0);
     if (cover < 0.004) discard;
     // Match lipOf(CELL.pool, size) field units (gain = 1.5, span = 2.16 -> 1.62 per unit quad radius) so lipW is ~3.5 mm.
     float inside = field * 1.62;
+    #ifdef OP2_POOL_FLOW
+    if (joined) {
+      float inner = max(opInterior(opFromC, vOpRect.xy), opInterior(opFromC, vOpRect.zw));
+      inside = max(inside, 0.68 * inner);
+    }
+    #endif
     float lipW = vOpDecal.w;
     float edgeDist = max(inside, 0.0);
     float depthNorm = clamp(edgeDist / max(edgeR * 1.62, 0.1), 0.0, 1.0);
+    #ifdef OP2_POOL_FLOW
+    opPoolDepth = smoothstep(0.035, 0.52, depthNorm) * (1.0 + (det.y - 0.5) * near * 0.32);
+    #endif
     if (opDeathPool) {
       // Thick, rich, solid dark blood right up to the physical ~4-8 mm wet meniscus rim (no broad translucent pink border),
       // with subtle organic depth variation across the interior so wide pools read as real liquid rather than a flat fill.
@@ -356,6 +449,12 @@ if (opKind > 5.5) {
     vec2 radDir = opR > 1e-4 ? opWarpC / opR : vec2(1.0, 0.0);
     float poolMinDim = min(vOpSize.x, vOpSize.y);
     if (opLip > 0.0) {
+      #ifdef OP2_POOL_FLOW
+      // Derive the wet lip normal from the new boundary. dmx and dmy
+      // already measure the UV tangents in physical units.
+      vec2 grad = dmx * df.y - dmy * df.x;
+      vec2 outN = vec2(grad.y, -grad.x) * sign(dmx.x * dmy.y - dmx.y * dmy.x) * inversesqrt(max(dot(grad, grad), 1e-18));
+      #else
       float dWobble = opDeathPool
         ? (0.270 * cos(ang * 2.0 + s0)
          - 0.345 * sin(ang * 3.0 - s0 * 1.37)
@@ -369,8 +468,9 @@ if (opKind > 5.5) {
          - 0.045 * sin(ang * 5.0 - s0 * 0.71));
       vec2 tanDir = vec2(-radDir.y, radDir.x);
       vec2 outN = normalize(radDir - tanDir * (dWobble / max(opR, 0.18)));
+      #endif
       float lipScale = clamp(poolMinDim * 4.5, 0.45, 1.0);
-      opTilt = outN * pow(opLip, 1.45) * 0.46 * lipScale;
+      opTilt += outN * pow(opLip, 1.45) * 0.46 * lipScale;
     }
     // Subtle convex surface-tension dome (flatter on wide death pools so concrete floor pools don't catch bright glare washes)
     // plus gentle organic wave across the liquid surface.
@@ -382,8 +482,7 @@ if (opKind > 5.5) {
       cos(opFromC.x * 2.4 - opFromC.y * 3.3 + s0 * 1.3) * 0.016
     ) * (1.0 - opLip);
     opTilt += (radDir * dome + gentleWave) * cover;
-    // Ripples appear ONLY inside an existing sufficiently large pour pool (>= ~10 cm) when a drop/stream lands;
-    // never on lone drops, tiny decals, or death pools.
+    // Stream ripples only occur on existing pour pools of at least 10 cm.
     bool opAllowRipple = !opDeathPool && opPoolFrac > 0.35 && opPoolFrac < 0.68 && poolMinDim >= 0.14;
     if (opAllowRipple && opAge < 0.62) {
       float ringR = 0.04 + opAge * 1.15;
@@ -563,6 +662,13 @@ if (opBlood) {
   vec3 dryC = mix(OP_DRY_MID, OP_DRY_RIM, max(max(opLip, opRim * 0.85), 1.0 - smoothstep(0.12, 0.5, opThick)));
   dryC *= 1.0 - 0.6 * opCrack * smoothstep(0.45, 0.8, opThick);
   opTint = mix(wetC, dryC, opDry);
+  #ifdef OP2_POOL_FLOW
+  if (opIsPourPool) {
+    float wet = 1.0 - opDry;
+    opTint *= 1.0 + wet * (0.68 * opCrest + opRim * 0.30 - opPoolDepth * 0.32);
+    opTint += vec3(0.072, 0.020, 0.018) * (max(opCrest, 0.0) * wet);
+  }
+  #endif
   #ifdef OP2_WET_LANDINGS
   opTint *= 1.0 - opDrop * (1.0 - opDry) * (0.10 + opBody * 0.60);
   #endif

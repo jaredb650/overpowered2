@@ -56,6 +56,8 @@ export class Tracks {
   private readonly me: Walker = { left: 0, leftFoot: false };
   private lastStride = 0;
   private readonly slideFrom = new THREE.Vector3();
+  private readonly wakeFrom = new THREE.Vector3();
+  private inWetSlide = false;
   private wasSliding = false;
   /** Enemy prints still allowed this second. */
   private allowance = TrackTuning.perSecond;
@@ -82,6 +84,7 @@ export class Tracks {
     walker.leftFoot = !walker.leftFoot;
     if (this.blood.wetAt(x, y, z)) {
       walker.left = TrackTuning.steps;
+      this.ctx.render.decals.disturbPool?.(x, y, z, fx, fz, false);
       return false;
     }
     if (walker.left <= 0) return false;
@@ -125,16 +128,26 @@ export class Tracks {
     if (this.ctx.world?.objects?.water?.washing === true) {
       me.left = 0;
       this.wasSliding = false;
+      this.inWetSlide = false;
       return;
     }
     const sliding = !!p.sliding && p.grounded;
     if (sliding) {
       if (!this.wasSliding) this.slideFrom.copy(p.position);
       // A slide through blood picks it up along the whole body, and lays it back down as a smear.
-      if (this.blood.wetAt(p.position.x, p.position.y, p.position.z)) me.left = t.steps;
+      const wet = this.blood.wetAt(p.position.x, p.position.y, p.position.z);
+      if (wet) {
+        me.left = t.steps;
+        // Leave a moving front across the pool. Don't pulse again when stopped.
+        if (!this.inWetSlide || this.wakeFrom.distanceToSquared(p.position) >= 0.25 ** 2) {
+          this.wakeFrom.copy(p.position);
+          this.ctx.render.decals.disturbPool?.(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.z, true);
+        }
+      }
+      this.inWetSlide = wet;
       const moved = Math.hypot(p.position.x - this.slideFrom.x, p.position.z - this.slideFrom.z);
       if (moved >= t.slideEvery) {
-        if (me.left > 0 && !this.blood.wetAt(p.position.x, p.position.y, p.position.z)) {
+        if (me.left > 0 && !wet) {
           _at.copy(this.slideFrom).lerp(p.position, 0.5);
           this.blood.smear(_at, p.position.x - this.slideFrom.x, p.position.z - this.slideFrom.z, Math.min(moved * 1.5, 1.2), printFade(me.left));
           me.left = Math.max(0, me.left - t.slideCost);
@@ -142,7 +155,7 @@ export class Tracks {
         }
         this.slideFrom.copy(p.position);
       }
-    }
+    } else this.inWetSlide = false;
     this.wasSliding = sliding;
     const stride = Math.floor(p.stridePhase ?? 0);
     if (stride === this.lastStride) return;
@@ -160,6 +173,7 @@ export class Tracks {
     this.me.leftFoot = false;
     this.lastStride = 0;
     this.wasSliding = false;
+    this.inWetSlide = false;
     this.allowance = TrackTuning.perSecond;
     this.laid = 0;
   }

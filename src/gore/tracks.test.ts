@@ -9,6 +9,7 @@ import { Tracks, TrackTuning, printFade } from './tracks';
 function stage() {
   const prints: { at: THREE.Vector3; dir: THREE.Vector3; left: boolean; fade: number }[] = [];
   const wipes: { at: THREE.Vector3; size: number; thin: number }[] = [];
+  const wakes: { x: number; z: number; fx: number; fz: number; sliding: boolean }[] = [];
   const time = { elapsed: 0 };
   const player = { position: new THREE.Vector3(0, 0, 3), velocity: new THREE.Vector3(), yaw: 0, grounded: true, sliding: false, stridePhase: 0 };
   const ctx = makeCtx({
@@ -27,6 +28,9 @@ function stage() {
     render: {
       decals: {
         add() {}, splat() {}, clear() {}, big() {},
+        disturbPool(x: number, _y: number, z: number, fx: number, fz: number, sliding: boolean) {
+          wakes.push({ x, z, fx, fz, sliding });
+        },
         print: (at: THREE.Vector3, _n: THREE.Vector3, _size: number, dir: THREE.Vector3, left: boolean, fade: number) =>
           prints.push({ at: at.clone(), dir: dir.clone(), left, fade }),
         wipe: (at: THREE.Vector3, _n: THREE.Vector3, size: number, _rot: number, thin: number) => wipes.push({ at: at.clone(), size, thin }),
@@ -45,10 +49,34 @@ function stage() {
   };
   blood.pool(new THREE.Vector3(0, 0.1, 0), 2, 3);
   run(0.1);
-  return { blood, tracks, prints, wipes, run, player, time };
+  return { blood, tracks, prints, wipes, run, player, time, wakes };
 }
 
 describe('blood on feet', () => {
+  it('only wet plants disturb the surface and the next dry step still transfers a full print', () => {
+    const { tracks, run, prints, wakes } = stage();
+    const walker = {};
+    for (const x of [-1, -0.08, 1]) tracks.footfall(walker, x, 0, 0, 0.8, 0.6);
+    run(0.05);
+    expect(wakes).toEqual([{ x: -0.08, z: 0, fx: 0.8, fz: 0.6, sliding: false }]);
+    expect(prints.map(p => p.fade)).toEqual([0]);
+  });
+
+  it('a slide disturbs the pool by distance, with no repeated pulse at rest', () => {
+    const { run, player, wakes } = stage();
+    player.position.set(-0.4, 0, 0);
+    player.sliding = true;
+    player.velocity.set(4, 0, 0);
+    for (let step = 0; step < 4; step++) {
+      run(1 / 60);
+      if (step < 3) player.position.x += 0.27;
+    }
+    expect(wakes).toHaveLength(4);
+    expect(wakes.every(w => w.sliding && w.fx === 4 && w.fz === 0)).toBe(true);
+    run(1);
+    expect(wakes).toHaveLength(4);
+  });
+
   it('a pool is wet to step in, for a while, and the floor beside it is not', () => {
     const { blood, time } = stage();
     expect(blood.wetAt(0.3, 0, 0.2)).toBe(true);

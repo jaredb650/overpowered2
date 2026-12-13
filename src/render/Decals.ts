@@ -5,6 +5,7 @@ import type { CraterSet, CraterTier, DecalKind, DecalSystem } from '../core/cont
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
+import { joinPools, POOL_WET_SECONDS, WAKE_COUNT, WAKE_SECONDS } from './poolFlow';
 import { SCORCH_TILES, ScorchMap } from './ScorchMap';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_CAPACITY, CRATER_CELLS, CRATER_DEPTH, CRATER_TIERS, CraterPool } from './craters';
@@ -199,6 +200,8 @@ declare module '../core/contracts' {
      * Returns false if the slot was cleared or retired by ring wrap.
      */
     updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
+    /** One wet foot plant or sliding contact, in world space. */
+    disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
   }
 }
 
@@ -226,6 +229,13 @@ export class Decals implements DecalSystem {
   /** Per slot of the blood ring: non-zero generation tag for active in-place growing pour pools (`placePool` / `updatePool`). */
   private readonly poolGen = new Uint32Array(RING_CAPACITY.blood);
   private poolGenSeq = 0;
+  private readonly poolFlow = DevFlags.poolFlow;
+  private readonly recentPools = new Int32Array(40).fill(-1);
+  private poolCursor = 0;
+  private readonly wakes = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector4(0, 0, 0, 0));
+  private readonly wakeDirs = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector2());
+  private readonly wakeUntil = { value: 0 };
+  private wakeCursor = 0;
   private readonly bloodRing: RingState;
   /** Slots rewritten out of turn since the last upload (a soaked spot's or growing pour pool's), each sent as a range of its own. */
   private readonly loose = new Int32Array(48);
@@ -294,6 +304,7 @@ export class Decals implements DecalSystem {
     });
     if (DevFlags.plateWear && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_PLATE_WEAR: 1 };
     if (DevFlags.wetLandings) material.defines = { ...material.defines, OP2_WET_LANDINGS: 1 };
+    if (this.poolFlow) material.defines = { ...material.defines, OP2_POOL_FLOW: 1 };
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;
@@ -305,6 +316,7 @@ export class Decals implements DecalSystem {
     const own = {
       opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opScorchMap: scorchMap, opDepth: this.depth, opProj: this.proj,
       opWorldTime: this.time, opFade: this.fade, opCraterA: this.craterMap, opCraterRect: { value: craterRects },
+      opPoolWake: { value: this.wakes }, opPoolDir: { value: this.wakeDirs }, opWakeUntil: this.wakeUntil,
     };
     const hook: ShaderHook = shader => {
       Object.assign(shader.uniforms, own);
@@ -1064,8 +1076,14 @@ export class Decals implements DecalSystem {
     r.cursor = (r.cursor + 1) % r.limit;
     const gen = this.poolGenSeq = (this.poolGenSeq % 0x1ffff) + 1;
     this.poolGen[at] = gen;
+    const handle = (gen << 14) | at;
+    if (this.poolFlow) {
+      this.recentPools[this.poolCursor] = handle;
+      this.poolCursor = (this.poolCursor + 1) % this.recentPools.length;
+      this.connectPool(i, diameter, this.now);
+    }
     this.onSpawn?.('bloodPool', position);
-    return (gen << 14) | at;
+    return handle;
   }
 
   /**
@@ -1101,9 +1119,33 @@ export class Decals implements DecalSystem {
     this.data[d] = cell + (isDeath ? 0.85 : ripple ? 0.50 : 0.15);
     this.data[d + 1] = wetTime;
     this.data[d + 3] = lipOf(cell, curB * scale);
+    if (this.poolFlow) this.connectPool(i, diameter, wetTime);
     if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
     else r.flush = Math.max(r.flush, r.live);
     return true;
+  }
+
+  private connectPool(slot: number, diameter: number, now: number): void {
+    if (diameter < 0.1) return;
+    const r = this.bloodRing;
+    for (const handle of this.recentPools) {
+      const at = handle & 0x3fff;
+      const other = r.base + at;
+      if (at >= r.live || slot === other || this.poolGen[at] !== (handle >>> 14)) continue;
+      if (now - this.data[other * 4 + 1]! >= POOL_WET_SECONDS) continue;
+      if (!joinPools(this.matrices, this.data, slot, other)) continue;
+      if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = other;
+      else r.flush = Math.max(r.flush, r.live);
+    }
+  }
+
+  disturbPool(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void {
+    if (!this.poolFlow) return;
+    // Positive time for a foot, negative for a heavier sliding contact, zero for unused.
+    this.wakeUntil.value = this.now + WAKE_SECONDS;
+    this.wakes[this.wakeCursor]!.set(x, y, z, (this.now + 1) * (sliding ? -1 : 1));
+    this.wakeDirs[this.wakeCursor]!.set(fx, fx === 0 && fz === 0 ? 1 : fz);
+    this.wakeCursor = (this.wakeCursor + 1) % this.wakes.length;
   }
 
   /**
@@ -1268,6 +1310,9 @@ export class Decals implements DecalSystem {
     this.armourOf.fill(null);
     this.slotCell.fill(0);
     this.poolGen.fill(0);
+    this.recentPools.fill(-1);
+    this.wakeUntil.value = 0;
+    for (const wake of this.wakes) wake.w = 0;
     this.soaked = 0;
     this.looseCount = 0;
     this.looseMatCount = 0;
