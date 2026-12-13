@@ -30,7 +30,8 @@ export interface DamageCell {
   slot: number;
   visible: boolean;
   tear: number;
-  /** Broken radial links. Surface in the low byte, deeper layer in the high byte. */
+  /** Broken radial links, or longitudinal stations for a line cut.
+   * Surface in the low byte, deeper layer in the high byte. */
   breaks: number;
 }
 
@@ -67,7 +68,7 @@ export class DamageMemory {
   /** Nearest existing opening on the same sheet. Never use a loose capsule
    * estimate to erode a different, measured surface. At bends the chord lies
    * across the average normal. This also rejects stacked parallel surfaces. */
-  find(w: WoundSpec, surface: boolean, bone: number): DamageCell | undefined {
+  find(w: WoundSpec, surface: boolean, bone: number, eligible?: (c: DamageCell) => boolean): DamageCell | undefined {
     let best: DamageCell | undefined;
     let distance = Infinity;
     for (const c of this.cells) {
@@ -78,6 +79,7 @@ export class DamageMemory {
       if (d >= distance || d > r * r || w.nx * c.nx + w.ny * c.ny + w.nz * c.nz < 0.6) continue;
       const gap = x * (c.nx + w.nx) + y * (c.ny + w.ny) + z * (c.nz + w.nz);
       if (Math.abs(gap) > 0.005 + 0.36 * Math.sqrt(d)) continue;
+      if (eligible && !eligible(c)) continue;
       best = c;
       distance = d;
     }

@@ -16,6 +16,8 @@ export interface FibreSpan {
   /** A shared strip can receive a contact on either side. */
   neighbour?: DamageCell;
   outer?: boolean;
+  /** Short travel time from the leading end of a long incision. */
+  delay?: number;
 }
 
 type Attribute = BufferAttribute | InterleavedBufferAttribute;
@@ -49,10 +51,12 @@ export class FibreMotion {
   private quiet = 0;
   private parted: boolean;
   neighbourHit = false;
+  private delayed = -1;
 
   constructor(readonly span: FibreSpan, cell: DamageCell, normal: V, source: Float32Array, old?: FibreMotion) {
     const last = span.rows - 1, bridge = span.side === 0, deep = span.side !== undefined && !span.outer;
     const split = old?.span.side === 0 && !bridge;
+    this.delayed = old?.delayed ?? -1;
     // Most of the mesh survives a refit. Keep its point storage and velocity.
     // A split needs the original chord intact until both halves have sampled it.
     const reuse = old && old.span.side === span.side && old.line.length === span.rows;
@@ -81,8 +85,8 @@ export class FibreMotion {
     this.lever.subVectors(this.line[bridge ? last >> 1 : last]!.rest, centre);
     this.radial.subVectors(this.line[0]!.rest, centre).projectOnPlane(normal).normalize();
     this.breaks = cell.breaks;
-    this.exposure = splitAt(cell, this.radial, deep);
-    if (bridge) {
+    this.exposure = cell.surface ? splitAt(cell, this.radial, deep) : (bridge ? 0.22 : 0.49);
+    if (bridge && cell.surface) {
       const far = delta.subVectors(this.line[last]!.rest, centre).projectOnPlane(normal);
       this.exposure = (this.exposure + splitAt(cell, far, deep)) * 0.5;
     }
@@ -98,6 +102,15 @@ export class FibreMotion {
   step(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): boolean {
     impulse ||= this.neighbourHit;
     this.neighbourHit = false;
+    if (this.span.delay !== undefined) {
+      if (reset) this.delayed = -1;
+      if (impulse) this.delayed = this.span.delay;
+      if (this.delayed >= 0) {
+        this.delayed -= dt;
+        impulse = this.delayed <= 0;
+        if (impulse) this.delayed = -1;
+      }
+    }
     // A rotating limb can accelerate one rim while the opposite rim is still.
     load.copy(this.lever).applyMatrix3(spin).add(change).applyQuaternion(inv).clampLength(0, 1.65);
     if (reset || impulse || this.parted || load.lengthSq() > 1e-6 || down.distanceToSquared(this.gravity) > 1e-5) {

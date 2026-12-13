@@ -5,6 +5,7 @@ import { Family, type DamageFamily } from '../gore/damageFamily';
 import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_WOUNDS } from './anatomy/glsl';
 import { canLoad, TissueField } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
+import { crossCut, incision, sameCut } from './anatomy/incision';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
 
@@ -43,7 +44,10 @@ export class SurfaceWoundBook extends WoundBook {
 
   override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3, close = true): void {
     const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
-    const prior = memory?.find(wound, surface, bone);
+    const line = Gore4.tissue && !surface && wound.kind === WoundKind.gash && family === Family.edge;
+    const prior = memory?.find(wound, surface, bone, line
+      ? c => sameCut(c, wound.hx, wound.hy, wound.hz, this.texels, this.first)
+      : this.incisions && !surface ? c => !this.incisions!.includes(c) : undefined);
     const count = this.count;
     if (this.damage) this.damageRevision++;
     if (!surface) {
@@ -66,6 +70,25 @@ export class SurfaceWoundBook extends WoundBook {
     this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
+    if (line || this.incisions) this.score(cell, line || count === this.count);
+  }
+
+  incisions?: DamageCell[];
+  lineRefit = false;
+  private score(contact?: DamageCell, refresh = true): void {
+    const refitting = this.refit;
+    if (refresh) {
+      const lines = Gore4.tissue && DevFlags.underSkin && DevFlags.tornSurfaces && DevFlags.layeredWounds && this.identity
+        ? this.cells.filter(c => incision(c, this.identity, this.texels, this.first)) : undefined;
+      this.incisions = lines?.length ? lines.sort((a, b) => b.slot - a.slot) : undefined;
+      if (this.incisions) this.refit = true;
+    }
+    if (this.incisions && contact) for (const c of this.incisions) {
+      if (c === contact) {
+        for (const other of this.cells) crossCut(c, other, this.texels, this.first);
+      } else if (crossCut(c, contact, this.texels, this.first)) this.refit = true;
+    }
+    if (this.refit && !refitting) this.lineRefit = true;
   }
 
   /** Which of the current precise openings have lost the strip of material between them.
@@ -76,13 +99,15 @@ export class SurfaceWoundBook extends WoundBook {
   archived = false;
   /** An impulse belongs to a contact, never to adopting or restoring a book. */
   struck = -1;
-  get hasPatches(): boolean { return this.torn || this.archived; }
+  get hasPatches(): boolean { return this.torn || this.archived || !!this.incisions; }
 
   override clear(): void {
     super.clear();
     this.tissue?.clear();
     this.identity?.fill(0);
     this.damage = undefined;
+    this.incisions = undefined;
+    this.lineRefit = false;
     this.damageRevision++;
     this.struck = -1;
     this.archived = this.torn = this.refit = false;
@@ -97,6 +122,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.damageRevision++;
     this.struck = -1;
     this.markTears();
+    this.score();
   }
 
   override save(): SurfaceSnapshot {
@@ -115,6 +141,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.damageRevision++;
     this.struck = -1;
     this.markTears();
+    this.score();
   }
 
   protected override remove(i: number, ordered = false): void {
@@ -128,6 +155,7 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   private markTears(appended = false): void {
+    this.lineRefit = false;
     const enabled = DevFlags.underSkin && DevFlags.layeredWounds && DevFlags.tornSurfaces;
     if (!enabled && !this.hasPatches && appended) return;
     const d = this.texels;

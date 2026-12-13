@@ -9,6 +9,9 @@ import type { DamageCell } from './damageMemory';
 import type { FibreSpan } from './fibreMotion';
 import { nearbyTriangles } from './bindPatches';
 import { matchBridges, spanBridge } from './bridge';
+import { cutLips } from './cutLips';
+import { DRAW_CUTS } from './incision';
+import { mulberry32 } from '../../core/math';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
 import { splitAt } from './tissueField';
@@ -21,6 +24,8 @@ import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './
 const MAX_PATCHES = 6;
 const STEPS = 20;
 const V = THREE.Vector3;
+const geometryIds = mulberry32(0x3838d149);
+const lineMeshes = new WeakSet<THREE.SkinnedMesh>();
 
 interface Mouth {
   centre: THREE.Vector3;
@@ -407,6 +412,24 @@ class TearBuilder {
     }
   }
 
+  incision(g: THREE.BufferGeometry, d: Float32Array, start: number, c: DamageCell, hidden?: Uint8Array): void {
+    if (hidden?.[c.bone]) return;
+    const o = start + c.slot * WOUND_TEXELS * 4;
+    const centre = new V().fromArray(d, o), half = new V().fromArray(d, o + 4);
+    const normal = new V().fromArray(d, o + 8).normalize().negate();
+    const region = c.bone <= 4 ? 1 : c.bone <= 7 ? 2 : c.bone <= 10 ? 4 : c.bone <= 13 ? 8 : 16;
+    if (!(c.regions & region)) return;
+    nearby(g, { centre, outward: normal, region, stage: 0, radius: half.length() + 0.063 }, hidden);
+    const at = new V(), spans: FibreSpan[] = [];
+    const first = this.position.length / 3;
+    cutLips(c, centre, normal, half,
+      target => rootAt(g, at.copy(target).addScaledVector(normal, 0.032), normal, 0.092),
+      (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade),
+      (a, b, width) => this.strip(a, b, width), spans);
+    if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
+      start: first, end: this.position.length / 3, spans });
+  }
+
   scar(scar: Scar): void {
     const points = scar.points;
     if (!points.length) return;
@@ -444,7 +467,8 @@ class TearBuilder {
 
 /** Newest distinct patches first. All openings still take part in the shader and edge test. */
 export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
-                             cells?: readonly DamageCell[], edges?: LooseEdge[]): THREE.BufferGeometry | null {
+                             cells?: readonly DamageCell[], edges?: LooseEdge[],
+                             lines?: readonly DamageCell[]): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -470,6 +494,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
   const live = mouths.slice(0, MAX_PATCHES);
   const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells) : undefined;
   for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
+  if (lines) for (let j = 0; j < Math.min(lines.length, DRAW_CUTS); j++) mesh.incision(g, d, first, lines[j]!, hidden);
   const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
   if (Gore4.tissue && base + MAX_WOUNDS <= d.length) {
     for (let i = 0; i < MAX_WOUNDS; i++) d[base + i] = pins[i]?.pin ?? 0;
@@ -503,12 +528,31 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
   if (patch) patch.visible = close;
   if (!book.hasPatches || (close && book.refit)) {
     const edges: LooseEdge[] = [];
-    const g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges) : null;
+    const onlyLines = !!book.incisions && !book.torn && !book.archived;
+    const isolate = onlyLines || book.lineRefit;
+    const previous = Math.random;
+    let g: THREE.BufferGeometry | null;
+    // Three's geometry IDs normally advance the gameplay random stream.
+    // Only the new draws and refits get private IDs.
+    try {
+      if (isolate) Math.random = geometryIds;
+      g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions) : null;
+    } finally { Math.random = previous; }
+    book.lineRefit = false;
     book.refit = false;
     if (patch) patch.geometry.dispose();
     if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
+    if (patch && !onlyLines && lineMeshes.has(patch)) {
+      // The first ordinary torn surface would have constructed a mesh now.
+      patch.removeFromParent();
+      patch = undefined;
+    }
     if (patch) { patch.geometry = g; bindEdges(inside, patch, edges, struck); return; }
-    patch = new THREE.SkinnedMesh(g, inside.material);
+    try {
+      if (onlyLines) Math.random = geometryIds;
+      patch = new THREE.SkinnedMesh(g, inside.material);
+    } finally { Math.random = previous; }
+    if (onlyLines) lineMeshes.add(patch);
     patch.name = 'torn-surface';
     patch.receiveShadow = true;
     patch.renderOrder = inside.renderOrder;

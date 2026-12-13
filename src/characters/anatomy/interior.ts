@@ -537,6 +537,17 @@ if (vPart == ${Part.tear}) {
       if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
       sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
       sLight = 0.46;
+    } else if (vSub == 10) {
+      // The sliced exterior rolls into a darker, pleated recess. Narrow
+      // edges take the colour of the remaining cloth or exposed plating.
+      float metal = step(1.5, vFibre.z);
+      float raw = smoothstep(0.14, 0.38 + 0.11 * metal, t + 0.08 * fibre);
+      float line = 1.0 - smoothstep(0.0, 0.09, abs(t - 0.37 - 0.06 * fibre));
+      vec3 rim = mix(vTint * 0.51, vec3(0.21, 0.17, 0.14), 0.36 + metal * 0.48);
+      sAlb = mix(rim, vec3(0.26, 0.008, 0.017) * (0.4 + 0.99 * ridges), raw);
+      sAlb += vec3(0.33, 0.15, 0.09) * line * (0.31 + 0.69 * highlight);
+      sAlb *= 1.0 - 0.78 * smoothstep(0.59, 0.99, t);
+      sLight = 0.68 - t * 0.36;
     } else if (vSub == 9) {
       // Wet raised edges around a stretched strip. Keep the centre darker
       // than the folded edge and let the narrow cord underneath show through.
