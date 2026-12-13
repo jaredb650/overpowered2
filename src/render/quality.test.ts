@@ -38,7 +38,7 @@ describe('the gore update on the quality presets', () => {
     expect(savedQuality()).toBe(DEFAULT_QUALITY);
     const kept = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
-    saveSettings({ ...DEFAULTS, quality: 0 });
+    saveSettings({ ...DEFAULTS, autoQuality: false, quality: 0 });
     expect([...kept.keys()]).toEqual([SETTINGS_KEY]);
     expect(savedQuality()).toBe(0);
     kept.set(SETTINGS_KEY, JSON.stringify({ quality: 99 }));

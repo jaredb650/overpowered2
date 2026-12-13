@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { softwareRendering } from '../core/perfDevice';
+import { rendererModel } from '../core/perfDevice';
 import type { Ctx, DecalSystem, DynamicLights, LightVolumeBakeInput, MaterialLibrary, PostFx, RenderSystem } from '../core/contracts';
 import { createEngineUniforms, VIEW_DEPTH_MAX, type EngineUniforms } from './engine';
-import { DEFAULT_QUALITY, QUALITY, savedQuality, type QualityPreset } from './quality';
+import { graphicsProfile, QUALITY, savedQuality, type GraphicsProfile, type QualityPreset } from './quality';
 import { MaterialPatcher } from './materials/patch';
 import { WorldMaterials } from './materials/MaterialLibrary';
 import type { BakedSet } from './materials/TextureBaker';
@@ -158,6 +158,7 @@ export class Renderer implements RenderSystem {
   private readonly depthRegion = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2());
   private quality: QualityPreset;
   readonly softwareRendering: boolean;
+  readonly graphicsProfile: GraphicsProfile;
   private listMode: ListMode = 'all';
   private readonly visibleWorldLights: THREE.Object3D[] = [];
   private readonly visibleViewLights: THREE.Object3D[] = [];
@@ -186,8 +187,10 @@ export class Renderer implements RenderSystem {
     });
     // Select before creating lights, shadows and render targets. Previously even a saved
     // Low preset allocated High buffers first, then replaced them when the HUD started.
-    this.softwareRendering = softwareRendering(this.renderer.getContext());
-    this.quality = QUALITY[savedQuality(this.softwareRendering ? 0 : DEFAULT_QUALITY)]!;
+    this.graphicsProfile = graphicsProfile(rendererModel(this.renderer.getContext()), navigator.hardwareConcurrency,
+      (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+    this.softwareRendering = this.graphicsProfile.gpu === 'Software';
+    this.quality = QUALITY[savedQuality(this.graphicsProfile.level)]!;
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.info.autoReset = false;

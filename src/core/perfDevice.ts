@@ -6,12 +6,12 @@ export function gpuModel(renderer: string): string {
   return match?.[0].trim() ?? clean.match(/\b(?:NVIDIA|Radeon|AMD|Intel|Apple|Adreno|Mali)\b/i)?.[0] ?? 'Unknown';
 }
 
-/** Detect only known CPU rasterizers. Hidden renderer information is a normal hardware default. */
-export function softwareRendering(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+/** Never infer software rendering from a private WebGL context. */
+export function rendererModel(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
   try {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    return gpuModel(String(gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER))) === 'Software';
-  } catch { return false; }
+    return gpuModel(String(gl.getParameter(ext?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)));
+  } catch { return 'Unknown'; }
 }
 
 export function platform(ua: string) {

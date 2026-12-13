@@ -44,6 +44,8 @@ import { HoldRing } from './hud/holdRing';
 import { GrenadeWarn } from './hud/grenadeWarn';
 import { InstinctHud } from './hud/instinctHud';
 import { Screens, type ScreenName } from './screens/Screens';
+import { PerformanceGuide } from './performance';
+import type { FrameSample } from '../core/frameHealth';
 import { Flythrough } from './screens/flythrough';
 import { MenuBackdrop } from './backdrop/MenuBackdrop';
 import { backdropMode } from './backdrop/rhythm';
@@ -103,6 +105,7 @@ const COMMS_FEAR: ReadonlySet<CommsKind> = new Set<CommsKind>(['fear', 'panic', 
 export class Hud implements HudSystem {
   readonly state = new HudState();
   readonly settings: Settings = loadSettings();
+  readonly performance: PerformanceGuide;
   readonly report: RunReport;
   readonly screens: Screens;
 
@@ -188,6 +191,7 @@ export class Hud implements HudSystem {
   constructor(private readonly ctx: Ctx) {
     // The renderer already resolved the stored preset or the first-run fallback.
     this.settings.quality = ctx.render?.qualityLevel ?? this.settings.quality;
+    this.performance = new PerformanceGuide(ctx, this.settings);
     this.report = new RunReport(ctx);
     this.root = document.getElementById('ui') ?? document.body.appendChild(div());
     this.root.classList.add('op');
@@ -473,6 +477,7 @@ export class Hud implements HudSystem {
   }
 
   private onState(_from: GameState, to: GameState): void {
+    if (this.performance.atRest(to)) applyQuality(this.ctx, this.settings);
     // The HUD hides for pause too: the stats table must not fight a dimmed copy of itself.
     this.hud.style.display = to === 'playing' ? '' : 'none';
     // The gun must not hang in the flythrough, or over the body on the game over screen.
@@ -1057,6 +1062,11 @@ export class Hud implements HudSystem {
   }
 
   // --- HudSystem -----------------------------------------------------------------------------------------------
+
+  performanceSample(sample: FrameSample): void {
+    const notice = this.performance.record(sample);
+    if (notice) this.feed(notice, 'var(--amber)');
+  }
 
   banner(text: string, subtext?: string, color?: string): void {
     if (/^WAVE\b/.test(text)) this.bannerLanes.showBand('wave', text, subtext, color);
