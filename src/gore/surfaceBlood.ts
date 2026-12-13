@@ -1035,7 +1035,7 @@ export class SurfaceBloodField {
     if (!track || (bone === H.chest && z <= origin.z)) return true;
     for (let i = 0; i < track.gearCount; i++) {
       const ref = track.gear[i]!;
-      if (ref.bone !== bone || !this.gearReady(ref) || !this.toGear(track, ref, x, y, z, _ga)) continue;
+      if (ref.bone !== bone || ref.mesh?.parent !== joint || !this.gearReady(ref) || !this.toGear(track, ref, x, y, z, _ga)) continue;
       const slot = this.gearSlot(ref);
       if (!slot) continue;
       if (slip && slip < 0.25 && this.toGear(track, ref, _sv.x, _sv.y, _sv.z, _gb)) {

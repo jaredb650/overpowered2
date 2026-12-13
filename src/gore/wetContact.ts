@@ -91,6 +91,7 @@ class Carrier {
   peerAt = -1;
   receivedFrom = 0;
   receivedAt = -1;
+  repaint = false;
   support: Collider | null = null;
   touched = -1;
   wet = 0;
@@ -219,6 +220,7 @@ export class WetContacts {
     c.until = this.ctx.time.elapsed + seconds;
     c.peer = c.receivedFrom = 0;
     c.receivedAt = -1;
+    c.repaint = false;
     c.touched = -1;
     c.borrowed = false;
     c.origin = null;
@@ -258,8 +260,11 @@ export class WetContacts {
       this.carries.delete(to);
       const c = from && this.carries.get(from);
       if (from) this.carries.delete(from);
-      if (c && now < c.until && c.wet >= 0.06) this.carries.set(to, c);
-      else if (fresh && bone === rag.build.chainRoot) {
+      if (c && now < c.until && c.wet >= 0.06) {
+        // The piece cannot sample the old character's pooled UV layer.
+        c.repaint = true;
+        this.carries.set(to, c);
+      } else if (fresh && bone === rag.build.chainRoot) {
         this.charge(to, 0.78, 6).reach = broad(bone) ? 0.185 : 0.14;
       }
     }
@@ -298,11 +303,18 @@ export class WetContacts {
         if (!chain.rag.active || (!chain.near && budget < 10)) continue;
         const extra = chain.areas[chain.cursor];
         for (const area of chain.areas) {
+          if (!chain.near && budget < 10) break;
           const { bone } = area;
-          const c = this.carries.get(chain.host.bones[bone]!);
+          const joint = chain.host.bones[bone]!;
+          const c = this.carries.get(joint);
           if (area.probed === now || c?.receivedAt === now) continue;
           const loaded = c && c.until > now && c.wet >= 0.06;
           if (pass === 0 ? !loaded : loaded || (!hand(bone) && bone !== H.chest && area !== extra)) continue;
+          if (loaded && c.repaint && this.paints < 6) {
+            c.repaint = false;
+            this.paints++;
+            blood.paintContact(chain.host, bone, atBone.copy(c.localHit).applyMatrix4(joint.matrixWorld), c.wet);
+          }
           this.pairs.probe(area, !!loaded && !c.borrowed && this.paints < 6);
           const { actor, world } = this.pairs;
           if (actor.target && c) this.exchange(area, c, actor.target, blood);
@@ -327,7 +339,7 @@ export class WetContacts {
     // A second-generation film may leave a final world mark but cannot
     // pass back, jump to a third actor, or mix with a different donor.
     const occupied = old && old.until > now && old.wet >= 0.06;
-    if (c.origin?.owner === owner || (occupied && old.receivedFrom !== area.chain.owner)) return;
+    if (c.receivedFrom === owner || (occupied && (!old.borrowed || old.receivedFrom !== area.chain.owner))) return;
     inverse.copy(joint.matrixWorld).invert();
     onBone.copy(b).applyMatrix4(inverse);
     face.copy(normal).negate().transformDirection(inverse);
@@ -381,7 +393,7 @@ export class WetContacts {
     // The receiver may have moved since the last render. In particular,
     // a hand riding a moving door without slipping leaves just one mark.
     if (collider) this.supports.get(collider)?.update();
-    const source = this.find(owner, p, n, collider, 0);
+    const source = now < this.pickupUntil ? this.find(owner, p, n, collider, 0) : null;
     if (!source && !old) return;
     const c = old ?? new Carrier();
     if (!old) this.carries.set(joint, c);
@@ -414,7 +426,8 @@ export class WetContacts {
       c.localNormal.copy(face);
       c.localHit.copy(atBone);
       c.reach = hand(bone) ? 0 : chest ? 0.17 : 0.115;
-      c.receivedFrom = c.peer = 0;
+      c.receivedFrom = source.owner;
+      c.peer = 0;
       c.borrowed = source.secondary;
       c.origin = source;
       if (c.borrowed) this.relays++;

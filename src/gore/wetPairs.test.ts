@@ -169,12 +169,14 @@ describe('transfer between loaded Rapier contacts', () => {
   });
 
   it('moves a wet glove to its loose chain, rejects the original owner and dries without refilling', async () => {
-    const { physics, time, wet, glove, vest, step } = await stage(true);
+    const { physics, time, wet, glove, vest, pool, step } = await stage(true);
     wet.glove(vest.char, H.handL, 1);
     wet.split(vest.char, glove.piece, glove.rag, false);
     wet.forget(vest.char, glove.rag.mask);
     step(0);
     expect(wet.exchanges).toBe(0);
+    expect(pool.layerOf(glove.piece)).toBeGreaterThanOrEqual(0);
+    expect(pool.layerOf(vest.char)).toBe(-1);
     wet.forget(vest.char);
     step(0, 0, 0.18, true);
     expect(wet.exchanges).toBe(1);
