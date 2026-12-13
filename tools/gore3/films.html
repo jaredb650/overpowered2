@@ -144,8 +144,10 @@
       id === 'landings' ? '1/6× then 1×  /  silent' : '1× then 0.25×  /  silent';
     $('#title').textContent = title;
     $('#caption').textContent = caption;
-    $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&slow=1';
+    const inspect = ['burst', 'first', 'sleeve', 'single'].includes(id);
+    $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&slow=1' + (inspect ? '&inspect=1' : '');
     $('#try').textContent = id === 'play' ? 'Open lab ↗' : 'Try in lab ↗';
+    if (inspect) $('#try').textContent = 'Inspect hits ↗';
     if (id === 'arena') {
       $('#try').href = '/?contract=crucible&autostart=1&gore3=1';
       $('#try').textContent = 'Play Crucible ↗';

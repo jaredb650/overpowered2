@@ -17,6 +17,7 @@
   let selected = setups.find(s => s.id === params.get('take')) || setups[0];
   let close = params.get('cam') === 'detail';
   let slow = params.get('slow') === '1';
+  let inspect = params.get('inspect') === '1';
   const pinned = location.pathname.startsWith('/v/');
   const branch = pinned && version === first ? 'first' : pinned && version !== live ? 'pinned' :
     params.get('gore3') === '0' ? 'off' : 'live';
@@ -47,6 +48,7 @@
       url.searchParams.set('take', selected.id);
       if (close) url.searchParams.set('cam', 'detail');
       if (slow) url.searchParams.set('slow', '1');
+      if (inspect) url.searchParams.set('inspect', '1');
       return url.pathname + url.search;
     };
     const $ = selector => view.querySelector(selector);
@@ -54,6 +56,7 @@
     document.title = 'OP2  /  Impact lab';
     view.innerHTML = `
       <link rel="stylesheet" href="/impact-lab.css">
+      <div id="orbit" hidden></div>
       <header>
         <div class="title"><b aria-hidden="true"></b> IMPACT LAB <small>OP2 &nbsp;/&nbsp; PRIVATE</small></div>
         <nav aria-label="Compare builds">
@@ -65,6 +68,15 @@
         <div class="small" id="target"></div>
         <div id="event"></div>
         <div class="small" id="model"></div>
+        <div id="review" hidden>
+          <div class="transport">
+            <button id="prev" aria-label="Previous contact" title="Previous contact (left arrow)">←</button>
+            <span id="index"></span>
+            <button id="next" aria-label="Next contact" title="Next contact (right arrow)">→</button>
+            <button id="advance" title="Advance the simulation one step"><kbd>.</kbd>Step</button>
+          </div>
+          <div class="small" id="hint"></div>
+        </div>
       </section>
       <footer>
         <div class="row">
@@ -77,6 +89,7 @@
           <div class="options">
             <button id="camera" title="Change camera"><kbd>C</kbd><span></span></button>
             <button id="speed" title="Toggle slow motion"><kbd>S</kbd><span></span></button>
+            <button id="inspect" title="Hold after the last hit to inspect individual contacts"><kbd>I</kbd><span></span></button>
             <button id="clean"><kbd>R</kbd>Reset</button>
           </div>
           <div class="stamp">RANGE &nbsp;/&nbsp; ${version}</div>
@@ -101,6 +114,12 @@
       $('#speed span').textContent = slow ? '¼ speed' : 'Real time';
       $('#camera').setAttribute('aria-pressed', String(close));
       $('#speed').setAttribute('aria-pressed', String(slow));
+      $('#inspect span').textContent = held ? 'Resume' : inspect ? 'Auto hold' : 'Inspect';
+      $('#inspect').title = held ? 'Resume (I or Esc)' : inspect ? 'Cancel automatic hold' : 'Hold after the last hit to inspect individual contacts';
+      $('#inspect').setAttribute('aria-pressed', String(inspect));
+      $('#review').hidden = !held;
+      $('#orbit').hidden = !held || !close;
+      $('#hint').textContent = close ? 'Drag to orbit · Scroll to zoom' : 'C for contact camera';
       $('.exit').href = location.pathname + '?map=range&gore3=' + (params.get('gore3') === '0' ? 0 : 1);
       const current = new URL(query(branch), location.origin);
       if (pinned) current.pathname = location.pathname;
@@ -113,6 +132,8 @@
     const origin = new V(0, 0.1, 9);
     const target = new V(), aim = new V();
     let actor, follow, hits, shots, phase, since, queued, gun;
+    const contacts = [];
+    let held = false, index = 0, yaw = 0, pitch = 0, zoom = 1, drag;
     let latest = null;
     lab.settings.overlay = false;
     lab.paused = false;
@@ -122,6 +143,11 @@
       since = time.realElapsed;
       phase = 'settle';
       queued = auto;
+      held = lab.paused = false;
+      contacts.length = 0;
+      drag = null;
+      yaw = pitch = index = 0;
+      zoom = 1;
       follow = latest = null;
       shots = hits = 0;
       lab.settings.speed = 1;
@@ -179,13 +205,56 @@
       const location = damage.region || 'body';
       const where = location.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ L$/, ' · left').replace(/ R$/, ' · right');
       const bone = actor.char.bones[damage.bone];
-      if (!follow && bone) follow = { bone, local: bone.worldToLocal(damage.point.clone()) };
       const outcome = result.killed ? 'KILL' : result.blocked ? 'STOPPED' : result.armour === 'broken' ? 'BROKEN' : 'HIT';
-      latest = true;
       hits++;
-      $('#event').textContent = where;
-      $('#model').textContent = outcome + '  /  ' + hits + (hits === 1 ? ' CONTACT' : ' CONTACTS') + (selected.tough ? '  /  RAISED HEALTH' : '');
+      latest = { where, outcome, time: time.elapsed, bone, local: bone?.worldToLocal(damage.point.clone()) };
+      if (bone) {
+        contacts.push(latest);
+        follow ??= latest;
+      }
+      describe(latest);
     });
+    function describe(contact) {
+      $('#event').textContent = contact.where;
+      $('#model').textContent = contact.outcome + '  /  ' + (held ? 'HELD' : hits + (hits === 1 ? ' CONTACT' : ' CONTACTS')) +
+        (selected.tough ? '  /  RAISED HEALTH' : '');
+    }
+    function focus(delta) {
+      if (!held) return;
+      index = (index + delta + contacts.length) % contacts.length;
+      follow = contacts[index];
+      describe(follow);
+      $('#index').textContent = (index + 1) + ' / ' + contacts.length;
+      $('#prev').disabled = $('#next').disabled = contacts.length === 1;
+    }
+    function inspection() {
+      inspect = !inspect;
+      if (held) {
+        held = lab.paused = false;
+        drag = null;
+        follow = contacts[0];
+        describe(latest);
+      }
+      controls();
+    }
+    function advance() { if (held) lab.step(1); }
+    const orbit = $('#orbit');
+    const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    orbit.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      orbit.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, yaw, pitch };
+    };
+    orbit.onpointermove = e => {
+      if (!drag || !orbit.hasPointerCapture(e.pointerId)) return;
+      yaw = clamp(drag.yaw + (drag.x - e.clientX) * 0.005, -1.24, 1.24);
+      pitch = clamp(drag.pitch + (e.clientY - drag.y) * 0.005, -0.64, 0.78);
+    };
+    orbit.onlostpointercapture = () => { drag = null; };
+    orbit.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = clamp(zoom * Math.exp(e.deltaY * (e.deltaMode === 0 ? 0.0015 : 0.04)), 0.5, 1.9);
+    }, { passive: false });
 
     // This is the game's single draw. The detail camera follows the first
     // measured point. Restore the original camera before the next simulation.
@@ -206,6 +275,15 @@
         cam.position.x += selected.id === 'plate' ? -0.3 : 0.19;
         cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, aim.y - target.y) * 0.8);
         cam.position.z += 1.13;
+        if (held) {
+          const dx = cam.position.x - target.x, dy = cam.position.y - target.y;
+          const radius = Math.hypot(dx, dy, 1.13) * zoom;
+          const az = Math.atan2(dx, 1.13) + yaw;
+          const el = clamp(Math.atan2(dy, Math.hypot(dx, 1.13)) + pitch, -1.1, 1.45);
+          const planar = radius * Math.cos(el);
+          cam.position.set(target.x + Math.sin(az) * planar, Math.max(0.09, target.y + Math.sin(el) * radius),
+            target.z + Math.cos(az) * planar);
+        }
         cam.lookAt(target);
         cam.fov = selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
         cam.updateProjectionMatrix();
@@ -229,12 +307,17 @@
       controls();
     }
     $('#camera').onclick = camera;
+    $('#inspect').onclick = inspection;
+    $('#prev').onclick = () => focus(-1);
+    $('#next').onclick = () => focus(1);
+    $('#advance').onclick = advance;
     $('#speed').onclick = speed;
     $('#fire').onclick = fire;
     $('#clean').onclick = () => reset();
     all('[data-setup]').forEach((b, i) => b.onclick = () => choose(setups[i]));
     keys = e => {
-      const cmd = { Space: fire, KeyS: speed, KeyR: () => reset(), KeyC: camera }[e.code];
+      const cmd = { Space: fire, KeyS: speed, KeyR: () => reset(), KeyC: camera, KeyI: inspection,
+        Period: advance, ArrowLeft: () => focus(-1), ArrowRight: () => focus(1), Escape: inspect && inspection }[e.code];
       const preset = setups[Number(e.key) - 1];
       if (!cmd && !preset) return;
       e.preventDefault();
@@ -257,6 +340,14 @@
             if (queued) fire();
           }
         } else if (phase === 'firing' && time.realElapsed - since > 2.4) release();
+        // Wait until the volley has finished and the spray has begun to clear.
+        // Use the range's own pause and step. Never leave the trigger held.
+        if (inspect && !held && phase === 'spent' && contacts.length && time.elapsed - latest.time >= 0.125) {
+          held = lab.paused = true;
+          close = true;
+          focus(0);
+          controls();
+        }
         if (time.realElapsed - last > 0.45) {
           last = time.realElapsed;
           $('#rate').textContent = game.stats().fps + ' FPS';
