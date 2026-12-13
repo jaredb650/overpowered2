@@ -237,6 +237,7 @@ export function bloodPuff(
   const z = position.z - dir.z * off;
   const v = PUFF.drift * (0.75 + 0.65 * w);
   const arterial = kind === 'headshot' || kind === 'headburst' || kind === 'limb' || major;
+  const moving = scale >= 0.9 && core.liquid?.launch(position, dir, w, half, kind);
   const b = core.blood.begin(core.bloodNow, -1e6, null, arterial ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
 
   if (kind === 'gib') {
@@ -355,7 +356,8 @@ export function bloodPuff(
   const sheet = DevFlags.liquidSheets && (kind === 'bullet' || kind === 'shotgun') && scale >= 0.9;
   const fanScale = sheet && kind === 'shotgun' ? 1.12 : 1.05;
   // Primary entry burst: crisp liquid blood tendrils tearing outward (Record 0) + wispy dark-oxblood mist behind it.
-  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5), half * fanScale, life * 0.72, PUFF.drag * 0.9, 0.94, 0, sheet);
+  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
+    half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0, sheet);
   b.setTone(BLOOD_TONE.wound);
   b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70, mistOpacity * (sheet ? 0.68 : 1), 0.006);
 
@@ -417,7 +419,8 @@ export function bloodPuff(
     const ex = position.x + dir.x * 0.20;
     const ey = position.y + dir.y * 0.20;
     const ez = position.z + dir.z * 0.20;
-    b.splash(ex, ey, ez, dir.x * (v * 2.3), dir.y * (v * 2.3) + 0.45, dir.z * (v * 2.3), half * 1.24, life * 0.85, 4.4, 0.94, 0.008);
+    b.splash(ex, ey, ez, dir.x * (v * 2.3), dir.y * (v * 2.3) + 0.45, dir.z * (v * 2.3),
+      half * (moving ? 0.91 : 1.24), life * (moving ? 0.55 : 0.85), 4.4, moving ? 0.69 : 0.94, 0.008);
     b.setTone(BLOOD_TONE.venous);
     b.puff(ex, ey, ez, dir.x * (v * 1.7), dir.y * (v * 1.7) + 0.45, dir.z * (v * 1.7), half * 1.38, life * 1.48, 3.4, mistOpacity * 0.90, 0.014);
     b.setTone(BLOOD_TONE.wound);

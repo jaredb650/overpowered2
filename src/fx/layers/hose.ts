@@ -181,7 +181,46 @@ float bhShape;
 float bhThick;
 vec3 bhTint;
 float bhAlpha;
-if (bhPour) {
+if (vS.w < -0.5) {
+  // A membrane joins two moving fingers. Holes grow in material coordinates
+  // so they follow a deflection. The thicker lip lasts longer than the centre.
+  vec2 uv = vec2(vS.x, vS.y) + vS.w * vec2(8.2, 13.6);
+  float coarse = bhNoise(uv * vec2(1.8, 4.6));
+  float fine = bhNoise(uv * vec2(4.7, 10.3));
+  float d = vS.y - 0.97 + (1.0 - vS.x * vS.x) * (0.32 - 0.22 * coarse - 0.06 * fine);
+  float lip = 1.0 - smoothstep(0.0, 0.11, abs(d + 0.04));
+  float density = 0.58 * coarse + 0.42 * fine + 0.23 * lip;
+  float field = min(min(0.01 - d, vS.y - 0.18 * fine), density - vS.z * (0.80 + 0.52 * vS.z));
+  float aa = clamp(fwidth(field), 0.016, 0.14);
+  bhShape = smoothstep(-aa, aa, field);
+  bhThick = clamp(0.08 + 0.52 * density + 0.43 * lip, 0.0, 1.0);
+  bhTint = mix(uThin, uCore, bhThick);
+  bhAlpha = bhShape * vEnd.x * (0.42 + 0.50 * bhThick);
+  if (bhAlpha <= 0.01) discard;
+  bhCapS = 0.0;
+  bhCapE = lip * 0.78;
+  bhX = 0.24 * vS.x + 0.66 * (coarse - 0.5);
+} else if (vS.w < 0.0) {
+  // Ligaments pinch from the middle. The rounded mass at either end
+  // stays attached until the two parcels are handed to the particle layer.
+  float seed = -vS.w;
+  float t = vS.y;
+  float inner = smoothstep(0.0, 0.13, t) * (1.0 - smoothstep(0.78, 0.96, t));
+  float lump = bhNoise(vec2(t * 13.0, seed * 74.0));
+  float bead = 0.5 + 0.5 * sin(t * (24.0 + 40.0 * seed) + seed * 141.0 + 2.6 * lump);
+  float neck = 0.73 * bead + 0.27 * lump;
+  float split = smoothstep(0.04, 0.74, vS.z) * inner;
+  float r = mix(0.84 + 0.15 * lump, 0.12 + 0.88 * smoothstep(0.15, 0.85, neck), split);
+  bhX = vS.x / r;
+  bhR2 = bhX * bhX + bhCap * bhCap;
+  float edge = clamp(fwidth(bhR2), 0.05, 0.8);
+  bhShape = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, bhR2))
+    * smoothstep(-0.1, 0.06, neck + 0.42 - 1.10 * split);
+  if (bhShape <= 0.01) discard;
+  bhThick = sqrt(max(0.0, 1.0 - bhR2)) * (0.42 + 0.58 * r);
+  bhTint = mix(uThin, uCore, bhThick);
+  bhAlpha = bhShape * (0.65 + 0.34 * bhThick);
+} else if (bhPour) {
   // Pour stream / hanging bead / falling drop: smooth dark venous liquid cylinder or teardrop with subtle surface ripple.
   float bhMicro = (bhNoise(vec2(vS.y * 2.2 - uTime * 3.0, 2.7)) - 0.5) * 0.07;
   bhX = vS.x / (0.94 + bhMicro);
@@ -408,9 +447,13 @@ export class HoseLayer {
   private readonly line: Float32Array;
   private readonly width: (age: number, param?: number) => number;
   private count = 0;
+  private baseVerts = 0;
+  private baseTris = 0;
+  private filmVerts = 0;
+  private filmTris = 0;
 
-  constructor(scene: THREE.Scene, uniforms: FxUniforms, style?: HoseStyle, materials?: MaterialLibrary) {
-    const MAX_OUT = (this.maxOut = (this.maxIn = style?.points ?? MAX_IN) * SUB);
+  constructor(scene: THREE.Scene, uniforms: FxUniforms, style?: HoseStyle, materials?: MaterialLibrary, extraPairs = 0) {
+    const MAX_OUT = (this.maxOut = (this.maxIn = style?.points ?? MAX_IN) * SUB + extraPairs);
     this.stride = style?.stride ?? STRIDE;
     this.lit = style?.lit === true;
     this.lineStride = this.stride >= 7 ? 6 : 5;
@@ -515,6 +558,50 @@ export class HoseLayer {
       }
       s = e;
     }
+    this.baseVerts = verts;
+    this.baseTris = tris;
+    this.publish(verts, tris);
+  }
+
+  /** Append after the gore update. aS.w encodes film (< -0.5) or filament
+   * (-0.5..0) and seed. Positive widths still belong to the original rope. */
+  filmPair(
+    a: THREE.Vector3, b: THREE.Vector3, side: THREE.Vector3, first: boolean,
+    u: number, progress: number, seed: number, start: number, end: number,
+  ): void {
+    const v = this.baseVerts + this.filmVerts;
+    if (!this.lit || v + 2 > this.maxOut * 2) return;
+    for (let j = 0; j < 2; j++) {
+      const i = v + j, p = j ? b : a;
+      p.toArray(this.pos, 3 * i);
+      this.strip[i * 4] = j ? 1 : -1;
+      this.strip[i * 4 + 1] = u;
+      this.strip[i * 4 + 2] = progress;
+      this.strip[i * 4 + 3] = seed;
+      this.endBuf![i * 2] = start;
+      this.endBuf![i * 2 + 1] = end;
+      side.toArray(this.sideBuf!, 3 * i);
+    }
+    this.filmVerts += 2;
+    if (first) return;
+    const o = (this.baseTris + this.filmTris) * 3;
+    this.index[o] = v - 2;
+    this.index[o + 1] = v - 1;
+    this.index[o + 2] = v;
+    this.index[o + 3] = v - 1;
+    this.index[o + 4] = v + 1;
+    this.index[o + 5] = v;
+    this.filmTris += 2;
+  }
+
+  finishFilm(): void {
+    if (this.filmVerts || this.count !== this.baseTris) {
+      this.publish(this.baseVerts + this.filmVerts, this.baseTris + this.filmTris);
+    }
+    this.filmVerts = this.filmTris = 0;
+  }
+
+  private publish(verts: number, tris: number): void {
     this.count = tris;
     const g = this.geometry;
     g.setDrawRange(0, tris * 3);
@@ -695,6 +782,7 @@ export class HoseLayer {
 
   clear(): void {
     this.count = 0;
+    this.baseVerts = this.baseTris = this.filmVerts = this.filmTris = 0;
     this.geometry.setDrawRange(0, 0);
     this.mesh.visible = false;
   }

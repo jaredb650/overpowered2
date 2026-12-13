@@ -124,7 +124,9 @@ class Fx implements FxSystem {
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
-    return kickBurst(this.core, position, dir, speed);
+    const drawn = kickBurst(this.core, position, dir, speed);
+    if (drawn) this.core.liquid?.pressure(position, dir, 0.88, speed * 0.22);
+    return drawn;
   }
 
   kneeBoom(position: THREE.Vector3): void {
@@ -175,6 +177,7 @@ class Fx implements FxSystem {
   }
 
   explosion(position: THREE.Vector3, options: ExplosionOptions): void {
+    this.core.liquid?.pressure(position, null, options.radius, options.radius * 1.6);
     explosion(this.core, position, options);
   }
 

@@ -22,7 +22,9 @@ import { FlurryStainBudget } from './flurryStains';
 import { ImpactHistory } from './impactHistory';
 import { StainQueue } from './stains';
 import { Splashback } from './splashback';
+import { LiquidSheets } from './liquid';
 import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
 
 /**
  * One frame of pre-roll. The first game's particles got a physics step before their first render, so
@@ -111,6 +113,7 @@ export class FxCore {
   readonly hose: HoseLayer;
   /** Gore's arterial spurts: the same rope in blood, every strand of them in one chain. */
   readonly bloodHose: HoseLayer;
+  readonly liquid?: LiquidSheets;
 
   /** Colours the layers use on every shock or ring, kept here so recipes do not build one. */
   readonly shockColor = hot(0xdfeeff, 0.22);
@@ -175,7 +178,8 @@ export class FxCore {
     this.walls = new ShockWallLayer(scene, u);
     this.realWalls = new ShockWallLayer(scene, { ...u, uTime: u.uTimeReal }, 6);
     this.hose = new HoseLayer(scene, u);
-    this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE, materials);
+    if (Gore4.liquid && DevFlags.liquidSheets) this.liquid = new LiquidSheets(this);
+    this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE, materials, this.liquid?.maxPairs);
 
     // A stubbed render has a proxy here. Only a real scene can hold objects.
     const hasView = viewScene instanceof THREE.Scene;
@@ -339,6 +343,7 @@ export class FxCore {
     }
 
     this.chips.sync(now);
+    this.liquid?.sync(this.bloodNow);
     this.blood.sync(this.bloodNow);
     this.streaks.sync(now);
     this.smoke.sync(now);
@@ -489,6 +494,7 @@ export class FxCore {
     this.realWalls.ring.clear();
     this.hose.clear();
     this.bloodHose.clear();
+    this.liquid?.clear();
     this.lens?.clear();
     for (const e of this.events) e.live = false;
     this.booked = 0;

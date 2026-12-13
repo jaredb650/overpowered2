@@ -1,0 +1,313 @@
+import * as THREE from 'three';
+import { CG, type BloodPuffKind, type RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
+import { clamp, smoothstep } from '../core/math';
+import type { FxCore } from './core';
+import { crossing, type BloodWall, type Landing } from './layers/blood';
+import { BLOOD_TONE } from './palette';
+
+const SHEETS = 6, FINGERS = 8, SECTIONS = 7;
+const GRAVITY = -14, DRAG = 2.2;
+const right = new THREE.Vector3(), up = new THREE.Vector3(), axis = new THREE.Vector3();
+const radial = new THREE.Vector3(), eye = new THREE.Vector3(), side = new THREE.Vector3();
+const left = new THREE.Vector3(), other = new THREE.Vector3(), tangent = new THREE.Vector3();
+
+function noise(n: number): number {
+  const x = Math.sin(n * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Integrate up to the *instant* of pinch even if it falls between frames.
+ * Same drag solution used by BloodLayer for the remainder of the flight. */
+class Parcel {
+  readonly p = new THREE.Vector3();
+  readonly v = new THREE.Vector3();
+
+  advance(dt: number): void {
+    const e = Math.exp(-DRAG * dt), f = (1 - e) / DRAG;
+    this.p.addScaledVector(this.v, f);
+    this.p.y += GRAVITY * (dt - f) / DRAG;
+    this.v.multiplyScalar(e);
+    this.v.y += GRAVITY * f;
+  }
+
+  /** Hand off just before an early impact. The particle solver then owns contact. */
+  freeTime(floor: number, wall: BloodWall | null, limit: number): number {
+    const { p, v } = this;
+    let t = crossing(p.y - floor, v.y, GRAVITY, DRAG, limit);
+    if (wall) {
+      const { nx, ny, nz } = wall;
+      t = Math.min(t, crossing((p.x - wall.x) * nx + (p.y - wall.y) * ny + (p.z - wall.z) * nz,
+        v.x * nx + v.y * ny + v.z * nz, GRAVITY * ny, DRAG, limit));
+    }
+    return t < limit ? Math.max(0, t - 0.008) : limit;
+  }
+}
+
+class Finger {
+  readonly tip = new Parcel();
+  readonly root = new Parcel();
+  readonly bend = new THREE.Vector3();
+  readonly path = Array.from({ length: SECTIONS }, () => new THREE.Vector3());
+  seed = 0;
+  width = 0;
+  tear = 0;
+  pinch = 0;
+  trace = false;
+  struck = false;
+  free = false;
+}
+
+class Sheet {
+  readonly fingers = Array.from({ length: FINGERS }, () => new Finger());
+  readonly plane: BloodWall = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0 };
+  wall: BloodWall | null = null;
+  floor = 0;
+  birth = 0;
+  age = 0;
+  count = 0;
+  tone = 0;
+
+  limit(f: Finger): void {
+    const t = f.pinch - this.age;
+    f.pinch = this.age + Math.min(f.tip.freeTime(this.floor, this.wall, t), f.root.freeTime(this.floor, this.wall, t));
+    f.tear = Math.min(f.tear, f.pinch);
+  }
+}
+
+/** A local surface, not another emitter. Each pair of moving fingers holds a
+ * perforating film. The two ends of a loose finger become its actual drops. */
+export class LiquidSheets {
+  readonly maxPairs = SHEETS * (FINGERS * 2 - 1) * SECTIONS;
+  readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0 };
+  private readonly sheets = Array.from({ length: SHEETS }, () => new Sheet());
+  private readonly probe = new THREE.Vector3();
+  private readonly hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+  private launches = 0;
+  private pulses = 0;
+  private checks = 0;
+
+  constructor(private readonly core: FxCore) {}
+
+  private get enabled(): boolean {
+    return Gore4.liquid && DevFlags.liquidSheets && !this.core.stains.capturing;
+  }
+
+  launch(point: THREE.Vector3, dir: THREE.Vector3, weight: number, half: number, kind: BloodPuffKind): boolean {
+    if (!this.enabled || half < 0.12 || dir.lengthSq() < 1e-8) return false;
+    const { ctx, bloodNow } = this.core;
+    const r = ctx.render;
+    eye.setFromMatrixPosition(r.camera.matrixWorld);
+    const distance = eye.distanceToSquared(point);
+    const cheap = r.qualityLevel === 0 || !!r.dynamicResolution?.starved;
+    if (distance > (cheap ? 36 : 144)) return false;
+    const close = !cheap && distance < 25;
+    const wide = kind === 'shotgun' || kind === 'blowout' || kind === 'gib';
+
+    // First push an earlier sheet. Same-frame pellets never push one another.
+    this.pressure(point, dir, wide ? 1.05 : 0.73, 2.4 + 2.2 * weight);
+    if (this.launches >= (close ? 2 : 1) || (!close && this.stats.live >= 2)) return false;
+    const s = this.sheets.find(sheet => !sheet.count);
+    if (!s) return false;
+    this.launches++;
+    this.stats.probes += 2; // Upper bound. floorAt can be a nav lookup.
+    s.floor = this.core.floorAt(point.x, point.y, point.z);
+    if (point.y - s.floor < 0.10) return false;
+    axis.copy(dir).normalize().negate();
+    const w = this.core.wallAlong(point.x, point.y, point.z, axis.x, axis.y, axis.z);
+    s.wall = w ? Object.assign(s.plane, w) : null;
+    if (w && point.distanceToSquared(this.probe.set(w.x, w.y, w.z)) < 0.01) return false;
+    right.set(0, 1, 0).cross(axis);
+    if (right.lengthSq() < 1e-5) right.set(1, 0, 0).cross(axis);
+    right.normalize();
+    up.crossVectors(axis, right);
+
+    s.birth = bloodNow;
+    s.age = 0;
+    s.count = close ? FINGERS : 4;
+    s.tone = kind === 'bullet' || kind === 'shotgun' ? BLOOD_TONE.wound : BLOOD_TONE.arterial;
+    const seed = noise(point.x * 3.1 + point.z * 17 + point.y + bloodNow * 2.8);
+    const scale = clamp(half / 0.46, 0.55, 1.48);
+    const tilt = (seed - 0.5) * 1.45;
+    for (let i = 0; i < s.count; ++i) {
+      const f = s.fingers[i]!;
+      const q = f.seed = noise(seed + i * 1.37);
+      const u = (2 * i - s.count + 1) / (s.count - 1);
+      const angle = tilt + (wide ? 1.93 : 1.52) * u + (noise(q + 3) - 0.5) * 0.38;
+      radial.copy(right).multiplyScalar(Math.sin(angle)).addScaledVector(up, Math.cos(angle));
+      const speed = (2.75 + 2.90 * q) * scale;
+      const out = 0.72 + noise(q) * 1.08;
+      f.tip.p.copy(point).addScaledVector(axis, 0.055).addScaledVector(radial, 0.035 * scale);
+      f.root.p.copy(point).addScaledVector(axis, 0.04);
+      f.tip.v.copy(radial).multiplyScalar(speed).addScaledVector(axis, out);
+      f.root.v.copy(radial).multiplyScalar(speed * (0.20 + 0.32 * noise(q + 2))).addScaledVector(axis, out * 0.68);
+      const curl = (0.036 + 0.07 * noise(q + 4)) * (q < 0.48 ? -1 : 1);
+      f.bend.crossVectors(radial, axis).multiplyScalar(curl).addScaledVector(axis, 0.03);
+      f.width = (0.007 + 0.005 * q) * Math.sqrt(scale);
+      f.tear = 0.105 + noise(q + 1) * 0.056;
+      f.pinch = f.tear + 0.061 + q * 0.042;
+      // Reserve the same lips at 30 and 120 Hz, even if several detach in one tick.
+      f.trace = i === 1 || (close && (i === 3 || i === 6));
+      f.struck = f.free = false;
+      s.limit(f);
+    }
+    this.stats.live++;
+    this.stats.launched++;
+    return true;
+  }
+
+  /** Local shear at the current span, never at the old emission point.
+   * A strand can be redirected once, without spawning another sheet. */
+  pressure(point: THREE.Vector3, dir: THREE.Vector3 | null, radius: number, strength: number): void {
+    if (!this.stats.live || !this.enabled || this.pulses >= 3 || !(radius > 0 && strength > 0)) return;
+    this.pulses++;
+    const range = Math.min(2.4, radius);
+    if (dir) axis.copy(dir).normalize();
+    for (const s of this.sheets) {
+      if (!s.count || s.age < 0.012) continue;
+      const w = s.wall;
+      if (w && (point.x - w.x) * w.nx + (point.y - w.y) * w.ny + (point.z - w.z) * w.nz < -0.02) continue;
+      let spare: Finger | undefined, touched: Finger | undefined, hasTrace = false;
+      for (let i = 0; i < s.count; ++i) {
+        const f = s.fingers[i]!;
+        if (f.free || f.struck) continue;
+        if (f.trace) spare = f;
+        tangent.subVectors(f.tip.p, f.root.p);
+        radial.subVectors(point, f.root.p);
+        const u = clamp(radial.dot(tangent) / Math.max(1e-6, tangent.lengthSq()));
+        radial.negate().addScaledVector(tangent, u);
+        const d = radial.length();
+        if (d >= range) continue;
+        if (d < 1e-6) radial.set(0, 1, 0);
+        else radial.multiplyScalar(1 / d);
+        if (dir) radial.multiplyScalar(0.36).addScaledVector(axis, 0.83);
+        const dv = Math.min(5, strength) * (1 - d * d / (range * range));
+        f.tip.v.addScaledVector(radial, dv * (0.72 + 0.34 * u));
+        f.root.v.addScaledVector(radial, dv * (0.94 - 0.50 * u));
+        f.tear = Math.min(f.tear, s.age + 0.012 + 0.012 * f.seed);
+        f.pinch = Math.min(f.pinch, s.age + 0.047 + 0.035 * f.seed);
+        f.struck = true;
+        touched ??= f;
+        if (f.trace) hasTrace = true;
+        s.limit(f);
+        this.stats.redirected++;
+      }
+      // A grazing hit gets one of the remaining marks, never another slot.
+      if (touched && spare && !hasTrace) {
+        spare.trace = false;
+        touched.trace = true;
+      }
+    }
+  }
+
+  sync(now: number): void {
+    this.launches = this.pulses = this.checks = 0;
+    if (!this.stats.live) return;
+    const hose = this.core.bloodHose;
+    eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
+    this.stats.films = this.stats.strands = 0;
+    for (const s of this.sheets) {
+      if (!s.count) continue;
+      const age = now - s.birth;
+      let live = false;
+      for (let i = 0; i < s.count; ++i) {
+        const f = s.fingers[i]!;
+        if (f.free) continue;
+        const dt = Math.max(0, Math.min(age, f.pinch) - s.age);
+        f.tip.advance(dt);
+        f.root.advance(dt);
+        if (age >= f.pinch) {
+          f.free = true;
+          if (age - f.pinch < 0.95 && !this.core.stains.capturing) {
+            this.drop(s, f, f.tip);
+            // A pressure wave may change the flight, never the number of drops.
+            if (s.count === FINGERS && i % 2 === 0) this.drop(s, f, f.root);
+          }
+          continue;
+        }
+        live = true;
+        this.strand(f, age);
+        this.stats.strands++;
+        const prev = s.fingers[i - 1];
+        if (!prev || prev.free || age >= Math.min(prev.tear, f.tear)) continue;
+        const tear = Math.min(prev.tear, f.tear);
+        const progress = smoothstep(Math.min(0.032, tear * 0.42), tear, age);
+        const fade = smoothstep(0.35, 0.92, eye.distanceTo(f.tip.p));
+        for (let j = 0; j < SECTIONS; ++j) {
+          const a = prev.path[j]!, b = f.path[j]!;
+          side.subVectors(b, a).normalize();
+          if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+          hose.filmPair(a, b, side, !j, j / (SECTIONS - 1), progress, -1 - f.seed, fade, 1);
+        }
+        this.stats.films++;
+      }
+      s.age = age;
+      if (!live) {
+        s.count = 0;
+        this.stats.live--;
+      }
+    }
+    hose.finishFilm();
+  }
+
+  private strand(f: Finger, age: number): void {
+    const peel = smoothstep(f.tear * 0.32, f.pinch, age);
+    tangent.subVectors(f.tip.p, f.root.p);
+    const length = tangent.length();
+    const bend = smoothstep(0.032, 0.15, age) * (1 - peel * 0.54);
+    side.subVectors(eye, f.root.p).cross(tangent).normalize();
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    const fade = smoothstep(0.21, 0.69, eye.distanceTo(f.tip.p));
+    for (let j = 0; j < SECTIONS; ++j) {
+      const t = j / (SECTIONS - 1);
+      const curl = Math.sin(t * Math.PI) * (1 + 0.42 * Math.sin(t * 6 - age * 18 + f.seed * 4));
+      const p = f.path[j]!.copy(f.root.p).addScaledVector(tangent, t).addScaledVector(f.bend, bend * curl);
+      const belly = 0.44 + 0.56 * Math.sin(11.4 * t + f.seed * 8);
+      const lip = smoothstep(0.68, 1, t) + 0.66 * (1 - smoothstep(0, 0.17, t));
+      const w = f.width * fade * (0.66 + 0.32 * belly + lip * 0.58) * (1 - peel * (1 - lip * 0.77));
+      left.copy(p).addScaledVector(side, -w);
+      other.copy(p).addScaledVector(side, w);
+      const cap = length / Math.max(1e-4, f.width);
+      this.core.bloodHose.filmPair(left, other, side, !j, t, peel, -0.1 - 0.3 * f.seed, cap * t, cap * (1 - t));
+    }
+  }
+
+  private drop(s: Sheet, f: Finger, parcel: Parcel): void {
+    const at = s.birth + f.pinch, tip = parcel === f.tip;
+    const { p, v } = parcel;
+    const half = f.width * (tip ? 1.72 : 0.88);
+    const landing = this.core.blood.begin(at, s.floor, s.wall, s.tone).add(
+      p.x, p.y, p.z, v.x, v.y, v.z, half, tip ? 0.049 : 0.028, tip ? 1.28 : 2.05,
+      0, 0.95, (tip ? 0.51 : 0.26) + 0.23 * f.seed,
+    );
+    this.stats.drops++;
+    if (tip && f.trace && this.checks < 6 && this.supported(landing)) {
+      this.core.stains.book(at + landing.time, landing, half * 10, 'drop', f.seed);
+      this.stats.booked++;
+    }
+  }
+
+  /** Validate the predicted spot against actual static geometry. Don't leave
+   * traces in mid-air across stair edges, or fall back to unseeded decals. */
+  private supported(l: Landing): boolean {
+    if ((!l.nx && !l.ny && !l.nz) || !this.core.ctx.render.decals.bead) return false;
+    this.checks++;
+    this.stats.probes++;
+    axis.set(-l.nx, -l.ny, -l.nz);
+    this.probe.set(l.x, l.y, l.z).addScaledVector(axis, -0.055);
+    if (!this.core.ctx.physics.raycastInto(this.probe, axis, 0.086, CG.World, this.hit)
+      || this.hit.normal.dot(axis) >= -0.92) return false;
+    const { point } = this.hit;
+    l.x = point.x; l.y = point.y; l.z = point.z;
+    if (l.ny === 1) l.floor = point.y;
+    return true;
+  }
+
+  clear(): void {
+    for (const s of this.sheets) s.count = 0;
+    this.launches = this.pulses = this.checks = 0;
+    this.stats.live = this.stats.films = this.stats.strands = 0;
+    this.stats.launched = this.stats.redirected = this.stats.drops = this.stats.booked = this.stats.probes = 0;
+  }
+}
