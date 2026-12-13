@@ -153,3 +153,13 @@ Use **1–6** for one hit, a burst, a close kill, armour, runoff and a 12 m targ
 ![The private controls in player and contact views](lab.webp)
 
 The game at `caf9fea73` passed type checking and 10,296 tests, with six skipped and one marked todo. The 20,155 sample execution reports matched again and all 341 co-op checks passed. In Chromium, the private page recorded one, three, three, five, one and one round in the six presets. The third setup ended in a kill and the fourth stopped all five contacts. Blurring mid-burst released the trigger. Reset, replay and keyboard navigation worked without mouse capture. HTTP checks verified all six pinned builds, range requests, rejected requests and that ordinary game pages still matched the original files. Results here are on the Linux host.
+
+## 14. The layer under the sleeve
+
+The side camera revealed two bright, round discs. The simplified inner model could protrude through the sleeve, and a narrow hole received the same fill as a much larger opening. `recessLight=0` restores that path. The revised shader limits the inner edge at the measured surface, lets it widen with depth, and attenuates the light according to the opening. Its core follows the existing fine grain. The separate shading for large openings still contributes light to exposed areas.
+
+Left and right are two draws of the same posed scene with the switch off and on. The rows show the sleeve with the player light, the sleeve in shadow and a close group of chest hits. All were captured 383 ms after the first contact. This applies to precise punctures. The entry location, outer silhouette, plate, head channel, gashes and sizes in the gameplay record are unchanged.
+
+![Interior comparison on the same frames](recess.webp)
+
+Six WebGL cases with two draws per sample reported no browser errors. Type checking and 63 focused tests passed. The [private lab walkthrough](#13-play-it-side-by-side) was recorded on the previous build. The release comparison videos document this correction.

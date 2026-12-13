@@ -6,7 +6,7 @@ import { LIES, armCheck, type Lie } from '../../src/enemies/outpost/executions/a
 import { DevFlags } from '../../src/core/devflags';
 import { mulberry32 } from '../../src/core/math';
 
-const keys = ['compression', 'impactTiming', 'followThrough', 'liquidSheets', 'fluidDrops', 'woundGrowth', 'layeredWounds', 'distanceMarks', 'rivulets', 'plateWear', 'wallBrace', 'wetTransfer', 'handTransfer', 'wetStrings', 'closeSpatter', 'returnSpray', 'warmContacts', 'impactMix', 'impactLayers'] as const;
+const keys = ['compression', 'impactTiming', 'followThrough', 'liquidSheets', 'fluidDrops', 'woundGrowth', 'layeredWounds', 'distanceMarks', 'recessLight', 'rivulets', 'plateWear', 'wallBrace', 'wetTransfer', 'handTransfer', 'wetStrings', 'closeSpatter', 'returnSpray', 'warmContacts', 'impactMix', 'impactLayers'] as const;
 const random = Math.random;
 const original = { ...DevFlags };
 let variants = 0, samples = 0;

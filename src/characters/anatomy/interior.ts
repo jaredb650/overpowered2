@@ -286,6 +286,17 @@ if (vWoundNear > 0.0) {
     }
     float under = max(along, 0.0);
     float open = smoothstep(radius * 1.15, radius * 0.45, dist + ((code & OP2_CRANIAL) != 0 ? past : 0.0));
+    #ifdef OP2_RECESS_LIGHT
+    // A pinhole in a sleeve cannot pass as much light as an open surface.
+    // Limit the key and the wet fill together. A wider tear or a missing
+    // section can light the same spot through its own opening below.
+    bool puncture = (code & OP2_IMPACT) != 0 && kind == OP2_HOLE;
+    if (puncture) {
+      float aperture = smoothstep(0.013, 0.041, radius);
+      float shade = (0.145 + aperture * 0.5) / (1.0 + 0.38 * under / max(radius, 0.001));
+      open *= mix(shade * (0.57 + 0.76 * micro.a), 1.0, aperture * aperture);
+    }
+    #endif
     // Never all the way down to nothing, or a small hole shows as a black dot with no flesh in it.
     sLight = max(sLight, open * (0.8 + 0.5 * exp(-under / (radius * 1.5 + 0.015))));
     // Layers go by how far the wound reached. A gash only opens what it passes through.
@@ -303,12 +314,24 @@ if (vWoundNear > 0.0) {
     float enough = brainCut ? 1.0 : vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && breaksBone ? step(0.075, depth) : 0.0;
     if (((code >> 3) & vRegion) != 0 && enough > 0.5) {
       float m = dist + past * 3.0 - radius * reachShare * (1.0 + tear * mix(0.15, 0.45, ragged));
+      #ifdef OP2_RECESS_LIGHT
+      if (puncture) m += (micro.r - 0.5) * min(0.008, radius * 0.48);
+      #endif
       sCore = min(sCore, m);
     }
     sGore = max(sGore, smoothstep(radius * 2.2, radius * 0.6, dist + past));
     if (((code >> 3) & vRegion) != 0) {
       float margin = (code & OP2_CRANIAL) != 0 ? 1.08 : 1.5;
-      sHole = min(sHole, dist + past * 2.0 - radius * margin);
+      float hole = dist + past * 2.0 - radius * margin;
+      #ifdef OP2_RECESS_LIGHT
+      // Precise hits have an actual surface point and inward normal. Do
+      // not let the low detail body's larger muscle cross the sleeve.
+      if (puncture) {
+        float lip = (0.66 + tear * 0.27 + (micro.a - 0.5) * 0.28) * radius;
+        hole = max(hole, dist - lip - under * 0.75);
+      }
+      #endif
+      sHole = min(sHole, hole);
     }
   }
 }
@@ -545,6 +568,7 @@ const FRAG_AO = /* glsl */ `
 export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: number): THREE.MeshStandardMaterial {
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: detail };
     shader.uniforms.uExtraBase = { value: extraBase };
