@@ -168,6 +168,9 @@ float opThick = 0.0;
 float opLip = 0.0;
 float opRim = 0.0;
 float opCrack = 0.0;
+#ifdef OP2_WET_LANDINGS
+float opDrop = 0.0, opBody = 0.0;
+#endif
 vec3 opGlow = vec3(0.0);
 if (opKind > 5.5) {
   // Keep the original gradients across occlusion edges. Fade out the trace for small, distant marks.
@@ -406,11 +409,30 @@ if (opKind > 5.5) {
     // Growing pools (Flag.Grow) use a low-gain smooth field (gain = 1.5) that spreads from the centre; keep their exact threshold.
     float opFar = opKind > 2.5 ? 0.0 : smoothstep(0.025, 0.14, opCellStep);
     vec2 q = opP * 2.0 - 1.0;
+    float wobble = 0.012;
+    #ifdef OP2_WET_LANDINGS
+    if (opKind < 1.5 && opCell >= ${f(CELL.drop)} && opCell < ${f(CELL.mist)}) {
+      // A quick flattening at contact. The tail and loose satellites
+      // settle after the body. Fade the live variation before BloodMap
+      // takes over at 100 s. The stamp itself is in the shared sheet.
+      opDrop = (1.0 - opFar) * (1.0 - smoothstep(20.0, 65.0, opAge));
+      float moving = 1.0 - smoothstep(0.0, 0.095, opAge);
+      q *= 1.0 + opDrop * moving * (0.29 + 0.68 * dot(q, q));
+      wobble += opDrop * (opCell > ${f(CELL.oval)} ? 0.006 : 0.022 + 0.020 * opSeed);
+      if (opCell == ${f(CELL.oval)}) {
+        // Distort only the forward splash. Keep the heel on the contact
+        // and let the seeds spread the trailing liquid to either side.
+        float head = smoothstep(-0.2, 0.62, q.x) * opDrop;
+        q.y += (opSeed - 0.5) * head * 0.42;
+        q.x += head * (0.62 * fract(opSeed * 7.31) - 0.1);
+      }
+    }
+    #endif
     // No two stains quite match: each is pulled a little out of shape its own way (tamed at distance to avoid shimmer).
     q += vec2(
       sin(q.y * 7.0 + seed) + 0.5 * sin(q.y * 17.0 - seed * 1.7),
       sin(q.x * 8.0 - seed * 0.7) + 0.5 * sin(q.x * 19.0 + seed * 1.3)
-    ) * (0.012 * (1.0 - opFar * 0.85));
+    ) * (wobble * (1.0 - opFar * 0.85));
     opP = q * 0.5 + 0.5;
     vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
     // Cap max mip footprint within the cell so tiny distant drops never bleed from neighbouring atlas cells.
@@ -430,6 +452,9 @@ if (opKind > 5.5) {
     vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
     // The floor's grain breaks the outline.
     th += (det.g - 0.5) * 0.09 * near;
+    #ifdef OP2_WET_LANDINGS
+    th += opDrop * ((det.g - 0.5) * 0.36 + smoothstep(0.0, 0.65, q.x) * (0.50 * fract(opSeed * 4.17) - 0.16));
+    #endif
     float hardCover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
     float softCover = smoothstep(softLo, softHi, field);
     float cover = mix(hardCover, softCover, opFar);
@@ -455,6 +480,16 @@ if (opKind > 5.5) {
       // A small drop's lip is slight; a pool's stands up.
       opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, 1.3) * 0.46 * clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0) : vec2(0.0);
     }
+    #ifdef OP2_WET_LANDINGS
+    if (opDrop > 0.0) {
+      // Use the existing grain and thickness. Thin liquid shows more
+      // of the pores while the centre forms a shallow reflective dome.
+      float grain = det.g - 0.5;
+      opDrop *= cover * near;
+      opBody = smoothstep(0.16, 1.15, a.r + grain * 0.83 - opRim * 0.38);
+      opTilt += opDrop * (q * (0.14 + 0.16 * opRim) + vec2(grain, det.r - 0.5) * 0.092);
+    }
+    #endif
     opA = vec4(1.0, 1.0, 1.0, alpha);
   }
 } else {
@@ -528,6 +563,9 @@ if (opBlood) {
   vec3 dryC = mix(OP_DRY_MID, OP_DRY_RIM, max(max(opLip, opRim * 0.85), 1.0 - smoothstep(0.12, 0.5, opThick)));
   dryC *= 1.0 - 0.6 * opCrack * smoothstep(0.45, 0.8, opThick);
   opTint = mix(wetC, dryC, opDry);
+  #ifdef OP2_WET_LANDINGS
+  opTint *= 1.0 - opDrop * (1.0 - opDry) * (0.10 + opBody * 0.60);
+  #endif
   opTilt *= 1.0 - 0.85 * opDry;
   opRough = opIsPourPool
     ? mix(mix(0.14, 0.085, smoothstep(0.08, 0.50, opThick)), 0.82, opDry)
@@ -584,6 +622,11 @@ if (opBlood) {
     reflectedLight.indirectSpecular *= 0.4;
     // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
     reflectedLight.directSpecular /= 1.0 + opLight * 0.7;
+    #ifdef OP2_WET_LANDINGS
+    float wet = opDrop * (1.0 - opDry);
+    reflectedLight.indirectSpecular *= 1.0 + wet * (0.7 + opRim * 1.1);
+    reflectedLight.directSpecular *= 1.0 + wet * (0.78 + opRim * 0.83);
+    #endif
   }
 }
 `;

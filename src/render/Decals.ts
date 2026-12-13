@@ -293,6 +293,7 @@ export class Decals implements DecalSystem {
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     if (DevFlags.plateWear && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_PLATE_WEAR: 1 };
+    if (DevFlags.wetLandings) material.defines = { ...material.defines, OP2_WET_LANDINGS: 1 };
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;

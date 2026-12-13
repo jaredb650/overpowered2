@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DecalKind } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { mulberry32 } from '../core/math';
 import { decalSound } from './decalSound';
 import { ArmourMark } from './decalSheet';
 import { StainQueue } from '../fx/stains';
@@ -35,6 +37,33 @@ function uploaded(d: Decals): [number, number][] {
   d.update(0, null as unknown as THREE.Texture, new THREE.PerspectiveCamera());
   return d.mesh.instanceMatrix.updateRanges.map(r => [r.start / 16, r.count / 16] as [number, number]);
 }
+
+it('wet landings keep the same contact locations, slot data, upload size and random stream', () => {
+  const previous = DevFlags.wetLandings;
+  const random = Math.random;
+  const sample = (on: boolean) => {
+    DevFlags.wetLandings = on;
+    const d = new Decals(patcher, atlas);
+    const material = d.mesh.material as THREE.MeshStandardMaterial;
+    expect(material.defines?.OP2_WET_LANDINGS).toBe(on ? 1 : undefined);
+    Math.random = mulberry32(349);
+    const first = baseOf('blood');
+    const velocities = [new THREE.Vector3(0, -3, 0), new THREE.Vector3(0, -3, -3.04), new THREE.Vector3(2.11, -2, -5.6)];
+    for (const [i, v] of velocities.entries()) d.splat(at(i), up, 0.124, v);
+    const ranges = uploaded(d);
+    expect(ranges).toEqual([[first, velocities.length]]);
+    const end = first + velocities.length;
+    const data = d.mesh.geometry.getAttribute('aDecal').array.slice(first * 4, end * 4);
+    const transforms = d.mesh.instanceMatrix.array.slice(first * 16, end * 16);
+    return { data, transforms, ranges, next: Math.random() };
+  };
+  try {
+    expect(sample(true)).toEqual(sample(false));
+  } finally {
+    Math.random = random;
+    DevFlags.wetLandings = previous;
+  }
+});
 
 it('carries a metal mark with its plate and clears it on reuse', () => {
   const d = new Decals(patcher, atlas);

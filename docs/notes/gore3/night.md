@@ -173,3 +173,13 @@ The live game is `63fbce3df`. The private host adds [a film index](../../../tool
 Use **7** for the side view of the sleeve and **8** for the wider spread. These two fixtures have extra health. Picking a preset places a new target. Input and hit events are still the game's. In Chromium the three modes each registered 1, 3, 3, 5, 1, 1, 3 and 1 firing events, with six contacts on the last. A separate round trip through the three versions retained the burst, camera and speed and returned to ordinary free play. All 14 films played and sought to the last quarter second. The player and thumbnails fit at widths of 390, 840, 1140 and 1280 px.
 
 Type checking and all 341 co-op checks passed. The 53 execution scenes, 103 variants and 20,155 samples again matched. With simultaneous capture and co-op testing the existing 12 ms precut assertion took 13.92 ms. That file passed three times in isolation. One suite retry was interrupted. A full run on six workers with no capture jobs passed 10,296 tests with six skipped and one todo in 124.77 seconds. No timing limit or test was relaxed. No change to the public deployment.
+
+## 16. Let drops settle
+
+The overhead view after a close encounter exposed rows of very similar, solid red ovals. The smallest spines disappeared in the first mip level. The common short oval now has an uneven front and a denser heel baked into the same atlas cell. This uses the same sheet as the map of older stains. Each live drop flattens over 95 ms. Its existing seed controls the leading edge. The fine variation fades out at distance and before the 100-second transfer to the map. The lighting uses the existing thickness, grain and normal. Growing pools, boot prints, smears and plate marks keep their own treatments. Use `wetLandings=0` to compare the previous version after reloading.
+
+The same 18 inputs were presented to the range twice. Top is the previous rendering and bottom is the revision. The rows are small, medium and glancing contacts. The input transforms, layer and mirror bits, sizes, cell choices and next random state matched. The controlled capture also covers first contact, 45 ms, 210 ms, 22 and 96 seconds, a low view and a pair of distant views. The test grid is artificial. A separate close encounter was used for the natural spread.
+
+![The same 18 droplet contacts on a range tile](landing.webp)
+
+Type checking and 58 tests on the sheet, decal rings, floor map and pouring passed. The new check compares placement, data, upload ranges and random state with the setting on and off. Both game tests and the grid ran without WebGL errors. There are no extra decal instances, buffers or textures. The added fragment arithmetic still needs to be judged on the Mac.
