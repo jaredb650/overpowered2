@@ -4,10 +4,12 @@
 import { SCENES } from '../../src/enemies/outpost/executions/registry';
 import { LIES, armCheck, type Lie } from '../../src/enemies/outpost/executions/armCheck';
 import { DevFlags, GORE3_KEYS } from '../../src/core/devflags';
+import { Gore4 } from '../../src/core/gore4';
 import { mulberry32 } from '../../src/core/math';
 
 const random = Math.random;
 const original = { ...DevFlags };
+const continuity = { ...Gore4 };
 let variants = 0, samples = 0;
 const existingWarnings: string[] = [];
 const changed: string[] = [];
@@ -18,6 +20,7 @@ try {
       for (const lie of lies) {
         const sample = (on: boolean) => {
           for (const key of GORE3_KEYS) DevFlags[key] = on;
+          for (const key of Object.keys(Gore4) as (keyof typeof Gore4)[]) Gore4[key] = on;
           Math.random = mulberry32(71);
           return armCheck(scene, body, { lie, type: scene.id === 'takedownBrute' ? 'brute' : 'trooper' });
         };
@@ -32,6 +35,7 @@ try {
 } finally {
   Math.random = random;
   Object.assign(DevFlags, original);
+  Object.assign(Gore4, continuity);
 }
 console.log(JSON.stringify({ scenes: SCENES.length, variants, samples, existingWarnings, changed }));
 if (changed.length) process.exitCode = 1;

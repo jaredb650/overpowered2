@@ -41,7 +41,7 @@ export interface CorpseSnapshot {
   folded?: number[];
   /** The texels after the bones: wounds, blood, burn, breaks. */
   surface: Float32Array;
-  wounds: { count: number; open: number; limits: Float32Array };
+  wounds: ReturnType<import('../characters/surfaceWounds').SurfaceWoundBook['save']>;
   /** The wear on its limbs, as the characters keep count of it (theirs to read). */
   worn: object;
   stress: Float32Array;

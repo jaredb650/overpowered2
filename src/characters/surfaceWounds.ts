@@ -1,5 +1,10 @@
 import { DevFlags } from '../core/devflags';
-import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundSpec } from './anatomy/wounds';
+import { Gore4 } from '../core/gore4';
+import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
+import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
+
+const EMPTY: readonly DamageCell[] = [];
+type SurfaceSnapshot = ReturnType<WoundBook['save']> & { damage?: Float32Array };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
@@ -7,19 +12,31 @@ export class SurfaceWoundBook extends WoundBook {
     super(texels, first, onCount);
   }
 
-  override add(wound: WoundSpec, surface = false): void {
+  private damage?: DamageMemory;
+  damageRevision = 0;
+
+  get cells(): readonly DamageCell[] {
+    return this.damage?.cells ?? EMPTY;
+  }
+
+  override add(wound: WoundSpec, surface = false, bone = -1): void {
+    const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
+    const prior = memory?.find(wound, surface, bone);
+    const count = this.count;
+    if (this.damage) this.damageRevision++;
     if (!surface) {
-      const count = this.count;
+      // Keep gameplay merging and promotion on the original fallback path.
       super.add(wound);
-      if (this.torn && count === this.count) this.markTears();
-      return;
+    } else {
+      const mark = this.weather(wound, memory ? prior?.loss ?? 0 : undefined, prior);
+      if (this.count === MAX_WOUNDS) this.recycle();
+      this.lastPromoted = false;
+      this.append(mark);
     }
-    const mark = this.weather(wound);
-    const recycled = this.count === MAX_WOUNDS;
-    if (recycled) this.recycle();
-    this.lastPromoted = false;
-    this.append(mark);
-    if (this.count > 1) this.markTears(!recycled);
+    const i = this.lastSlot;
+    memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
+    else if (this.torn && count === this.count) this.markTears();
   }
 
   /** Which of the current precise openings have lost the strip of material between them.
@@ -30,17 +47,34 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.damage = undefined;
+    this.damageRevision++;
     this.torn = this.refit = false;
   }
 
   override adopt(from: WoundBook): void {
     super.adopt(from);
+    this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
+    this.damageRevision++;
     this.markTears();
   }
 
-  override load(saved: ReturnType<WoundBook['save']>): void {
+  override save(): SurfaceSnapshot {
+    const saved: SurfaceSnapshot = super.save();
+    if (this.damage) saved.damage = this.damage.save();
+    return saved;
+  }
+
+  override load(saved: SurfaceSnapshot): void {
     super.load(saved);
+    this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
+    this.damageRevision++;
     this.markTears();
+  }
+
+  protected override remove(i: number, ordered = false): void {
+    super.remove(i, ordered);
+    this.damage?.remove(i, this.count, ordered);
   }
 
   private markTears(appended = false): void {
@@ -77,6 +111,20 @@ export class SurfaceWoundBook extends WoundBook {
         this.torn = this.refit = true;
       }
     }
+    // A once-detached edge stays detached when duplicate marks are recycled.
+    // A neighbour alone does not count as another strike at this opening.
+    for (const cell of this.cells) {
+      if (cell.slot < 0) continue;
+      const a = this.first + cell.slot * step;
+      const code = Math.floor(d[a + 11]!);
+      cell.tear = code >> TEAR_SHIFT;
+      if (!enabled || cell.hits < 2 || !canTear(d, a, code, 0.06)) continue;
+      const stage = Math.min(3, cell.hits - 1);
+      if (stage <= cell.tear) continue;
+      d[a + 11] += (stage - cell.tear) << TEAR_SHIFT;
+      cell.tear = stage;
+      this.torn = this.refit = true;
+    }
   }
 
   private readonly worn = newWoundSpec();
@@ -84,12 +132,13 @@ export class SurfaceWoundBook extends WoundBook {
   /** Use prior openings on the same face of the same body part. Working in
    * bind space makes this survive pose changes, severing and corpse baking.
    * Only the new visual cut grows. Nothing reports a gameplay promotion. */
-  private weather(w: WoundSpec): WoundSpec {
+  private weather(w: WoundSpec, loss?: number, prior?: DamageCell): WoundSpec {
     if (w.depth <= 0 || w.hx || w.hy || w.hz || w.regions & (WoundRegion.cranial | WoundRegion.channel)) return w;
     const layers = DevFlags.layeredWounds;
     if (w.kind === WoundKind.crater && layers) {
       const out = Object.assign(this.worn, w);
       out.regions |= WoundRegion.impact;
+      if (prior && DevFlags.woundGrowth) this.grow(out, prior.loss, prior);
       return out;
     }
     if (w.kind !== WoundKind.hole || (!layers && !DevFlags.woundGrowth)) return w;
@@ -103,6 +152,11 @@ export class SurfaceWoundBook extends WoundBook {
       out.ragged = Math.max(0.56, w.ragged);
     }
     if (!DevFlags.woundGrowth) return out;
+    if (loss !== undefined) {
+      if (loss > 0) this.grow(out, loss, prior);
+      return out;
+    }
+    // Original 32-mark comparison when structural memory is switched off.
     let wear = 0;
     const d = this.texels;
     for (let i = 0; i < this.count && wear < 4; i++) {
@@ -120,13 +174,16 @@ export class SurfaceWoundBook extends WoundBook {
       if (ax * w.nx + ay * w.ny + az * w.nz <= 0.55 * Math.hypot(ax, ay, az)) continue;
       wear += 1 - dist2 / (reach * reach);
     }
-    if (wear === 0) return out;
-    const load = Math.min(1, wear / 4);
-    out.radius = Math.max(out.radius, Math.min(w.limit, out.radius * (1 + 1.35 * load)));
-    out.ragged += (1 - out.ragged) * load;
-    out.depth = w.depth + Math.min(0.035, Math.max(0, 0.2 - w.depth)) * load;
-    if (wear >= 2.5 && out.radius >= 0.024) out.kind = WoundKind.crater;
+    if (wear > 0) this.grow(out, wear);
     return out;
+  }
+
+  private grow(out: WoundSpec, wear: number, prior?: DamageCell): void {
+    const load = Math.min(1, wear / 4);
+    out.radius = Math.max(out.radius, Math.min(out.limit, Math.max(prior?.radius ?? 0, out.radius * (1 + 1.35 * load))));
+    out.ragged += (1 - out.ragged) * load;
+    out.depth = Math.max(prior?.depth ?? 0, out.depth + Math.min(0.035, Math.max(0, 0.2 - out.depth)) * load);
+    if (wear >= 2.5 && out.radius >= 0.024) out.kind = WoundKind.crater;
   }
 
   private recycle(): void {
@@ -136,23 +193,18 @@ export class SurfaceWoundBook extends WoundBook {
       const kind = this.kind(i);
       // Keep torn-open wounds and cuts before small paint and punctures. Equal sizes keep their age order.
       const priority = kind === WoundKind.graze ? 0 : kind === WoundKind.hole || kind === WoundKind.dent ? 1 : 2;
-      const score = priority + this.radius(i);
+      const score = priority + this.radius(i) + (this.damage?.priority(i) ?? 0);
       if (score >= best) continue;
       oldest = i;
       best = score;
     }
-    const saved = this.save();
-    const stride = WOUND_TEXELS * 4;
-    this.texels.copyWithin(this.first + oldest * stride, this.first + (oldest + 1) * stride, this.first + saved.count * stride);
-    saved.limits.copyWithin(oldest, oldest + 1, saved.count);
-    saved.count--;
-    super.load(saved);
+    this.remove(oldest, true);
   }
 }
 
-function canTear(d: Float32Array, i: number, code: number): boolean {
+function canTear(d: Float32Array, i: number, code: number, limit = 0.042): boolean {
   const kind = code & 7, region = code >> 3;
   return (kind === WoundKind.hole || kind === WoundKind.crater) && !!(region & WoundRegion.impact)
     && !(region & (WoundRegion.cranial | WoundRegion.channel)) && (region & WoundRegion.all) !== WoundRegion.all
-    && d[i + 7]! >= 0.008 && d[i + 7]! <= 0.042 && !d[i + 4] && !d[i + 5] && !d[i + 6];
+    && d[i + 7]! >= 0.008 && d[i + 7]! <= limit && !d[i + 4] && !d[i + 5] && !d[i + 6];
 }
