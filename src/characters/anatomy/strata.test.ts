@@ -31,6 +31,43 @@ function sample() {
 }
 
 describe('material left at the edge of a changing wound', () => {
+  it('hangs fabric from three supported roots and loses it when the last links part', () => {
+    const { hit, sub, geometry, inside, bone } = sample();
+    hit(); hit(); hit();
+    expect(sub(8)).toBeGreaterThan(0);
+    expect(sub(8)).toBeLessThanOrEqual(30);
+    const g = geometry(), pos = g.attributes.position!, t = g.attributes.aTint!, f = g.attributes.aFibre!;
+    const rest = Array.from(pos.array);
+    let moving = 0, held = 0;
+    for (let j = 0; j < 40; j++) {
+      bone.rotation.z = Math.sin(j * 0.12);
+      bone.position.y = Math.cos(j * 0.12) * 0.09;
+      bone.updateMatrixWorld(true);
+      inside.skeleton.update();
+      stepEdges(inside, j / 60);
+      for (let i = 0; i < pos.count; i++) {
+        if ((t.getW(i) >> 3) !== 8) continue;
+        const q = new THREE.Vector3().fromBufferAttribute(pos, i);
+        const delta = q.distanceTo(new THREE.Vector3().fromArray(rest, 3 * i));
+        if (f.getX(i) === 0) {
+          expect(delta).toBe(0);
+          held++;
+        } else {
+          const edge = q.distanceTo(new THREE.Vector3().fromBufferAttribute(pos, i - 1));
+          expect(edge).toBeLessThan(0.028);
+          moving = Math.max(moving, delta);
+        }
+      }
+    }
+    expect(held).toBe(40 * sub(8) / 5);
+    expect(moving).toBeGreaterThan(0.01);
+    for (let i = 0; i < 6; i++) hit();
+    expect(sub(8)).toBe(0);
+    const plate = sample();
+    plate.skin.attributes.aMat!.array.fill(2);
+    plate.hit(); plate.hit(); plate.hit();
+    expect(plate.sub(8)).toBe(0);
+  });
   it('opens a continuous bundle, frays it and cuts into the hard layer only after repeated contacts', () => {
     const { book, hit, data, inside, sub, geometry, show } = sample();
     hit();

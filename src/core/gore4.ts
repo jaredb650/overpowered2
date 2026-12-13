@@ -6,6 +6,7 @@ const on = (key: string) => enabled && query?.get(key) !== '0';
 export const Gore4 = {
   anatomy: on('anatomy4'),
   tissue: on('anatomy4') && on('tissue4'),
+  garment: on('anatomy4') && on('tissue4') && on('garment4'),
   viscera: on('anatomy4') && on('viscera4'),
   contact: on('contact4'),
   liquid: on('liquid4'),

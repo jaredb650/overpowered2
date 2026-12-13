@@ -79,7 +79,8 @@ export const EXTRA_REOPEN = EXTRA_IDENTITY + MAX_WOUNDS;
 export const REOPEN_SITES = 4;
 export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
 /** Transient offsets follow all copied records. Never bake a moving frame. */
-export const EXTRA_DRAW = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
+export const EXTRA_BEND = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
+export const EXTRA_DRAW = EXTRA_BEND + MAX_WOUNDS / 4;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -158,6 +159,9 @@ export const WOUND_COMMON = /* glsl */ `
 ${Gore4.tissue ? '#define OP2_TISSUE' : ''}
 #ifdef OP2_TISSUE
 #define OP2_STRATA_BASE ${EXTRA_STRATA}
+#ifdef OP2_TORN_SURFACES
+varying float vLimbBlend;
+#endif
 // Same fixed winding as tissueField.frame. At the centre atan(0,0) is undefined.
 float op2Sector(vec3 off, vec3 axis) {
   vec3 x = normalize(cross(abs(axis.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0), axis));
@@ -204,6 +208,16 @@ float op2RunWet(vec3 d, float wet) {
 // Distance from the wound's line, in metres and measured square to its axis, so that a gash follows a curved body
 // when its two ends are only a chord across it. Writes how far below the entry point p lies, and the offset from
 // the line. The radius narrows to nothing at the ends of a gash.
+#if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+// A small patch near a bent joint can span both independently rotating
+// segments. Measure distance along the binding as well as in the rest pose.
+float op2BoundRadius(int mark, float dist) {
+  float pin = op2Extra(${EXTRA_BEND} + (mark >> 2))[mark & 3];
+  if (pin <= 0.0) return dist;
+  float slip = max(0.0, abs(pin - vLimbBlend) - 0.03) * 0.125;
+  return sqrt(dist * dist + slip * slip);
+}
+#endif
 float op2Slot(vec3 p, vec4 t0, vec4 t1, vec3 axis, out float along, out vec3 off, out float radius) {
   vec3 d = p - t0.xyz;
   along = dot(d, axis);
@@ -290,6 +304,9 @@ vec3 op2BurnShrink(vec3 p, vec3 n, float plate) {
 export const WOUND_REGION = /* glsl */ `
 attribute float aEdge;
 int op2Region() {
+  #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+  vLimbBlend = dot(skinIndex, skinWeight);
+  #endif
   float bone = skinIndex.x, weight = skinWeight.x;
   if (skinWeight.y > weight) { bone = skinIndex.y; weight = skinWeight.y; }
   if (skinWeight.z > weight) { bone = skinIndex.z; weight = skinWeight.z; }

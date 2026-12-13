@@ -10,9 +10,11 @@ import { nearbyTriangles } from './bindPatches';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
 import { splitAt } from './tissueField';
+import { ROWS, type Hem } from './garment';
+import { EXTRA_BEND, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
-import { TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
+import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
 const MAX_PATCHES = 6;
 const STEPS = 20;
@@ -24,6 +26,7 @@ interface Mouth {
   radius: number;
   stage: number;
   cell?: DamageCell;
+  pin?: number;
   region: number;
 }
 
@@ -103,6 +106,33 @@ function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vecto
   if (!sum) return null;
   while (indices.length < 4) { indices.push(0); weights.push(0); }
   return { bind: pick.clone(), indices, weights: weights.map(w => w / sum), tint, kind };
+}
+
+function joint(r: Root): number {
+  let b = 0;
+  for (let i = 0; i < r.weights.length; i++) b += r.indices[i]! * r.weights[i]!;
+  return b;
+}
+
+/** Follow the same curved boundary as op2BoundRadius. Only the few
+ * directions crossing a joint need more than the original surface fit. */
+function bindRim(g: THREE.BufferGeometry, m: Mouth, root: Root, at: THREE.Vector3, reach: number): Root {
+  const pin = m.pin;
+  if (!pin) return root;
+  const r = at.distanceTo(m.centre);
+  if (Math.abs(joint(root) - pin) < 0.16) return root;
+  const probe = new V();
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 4; k++) {
+    const t = (lo + hi) / 2;
+    const next = rootAt(g, probe.lerpVectors(m.centre, at, t), m.outward, reach);
+    if (!next) { hi = t; continue; }
+    const slip = Math.max(0, Math.abs(joint(next) - pin) - 0.03) * 0.125;
+    if (t * t * r * r + slip * slip <= r * r) lo = t;
+    else hi = t;
+    root = next;
+  }
+  return root;
 }
 
 /** Signed distance to the union. Retire the old lip where a later opening took it away. */
@@ -192,12 +222,56 @@ class TearBuilder {
     }
   }
 
+  /** Take material only from a frayed cloth boundary with three real
+   * anchors. The exposed run grows with the opening, then loses its hold
+   * as the backing under that particular side parts. */
+  private garment(m: Mouth, all: Mouth[], roots: (Root | null)[]): Hem[] | undefined {
+    const c = m.cell;
+    if (!Gore4.garment || !c || c.hits < 2 || !(c.breaks & 255) || c.fracture >= 0.91) return;
+    const hems: Hem[] = [], dir = new V(), at = new V(), tangent = new V();
+    const seed = c.cx * 27 + c.cy * 17 + c.cz * 61;
+    for (let k = 0; k < STEPS && hems.length < 2; k++) {
+      const i = (k + Math.floor(Math.abs(seed) * 14)) % STEPS;
+      const a = roots[i], b = roots[(i + 1) % STEPS], d = roots[(i + 2) % STEPS];
+      if (!a || !b || !d || a.kind !== 1 || b.kind !== 1 || d.kind !== 1) continue;
+      const width = d.bind.distanceTo(a.bind);
+      if (width < 0.009 || width > 0.052 || b.bind.distanceToSquared(a.bind) > width * width ||
+          b.bind.distanceToSquared(d.bind) > width * width) continue;
+      if (edge(a.bind, m, all) < 0.002 || edge(b.bind, m, all) < 0.002 || edge(d.bind, m, all) < 0.002) continue;
+      dir.subVectors(b.bind, m.centre).projectOnPlane(m.outward).normalize();
+      const split = splitAt(c, dir), deep = splitAt(c, dir, true);
+      if (split < 0.4 || deep > 0.79) continue;
+      const azimuth = i * 2 * Math.PI / STEPS;
+      if (hems.some(h => Math.cos(h.azimuth - azimuth) > 0.2)) continue;
+      const freed = 0.019 + 0.021 * (c.hits - 2);
+      const length = Math.min(0.081, freed, m.radius * (0.91 + 0.45 * split)) * (1 - deep * 0.59);
+      const start = this.position.length / 3;
+      tangent.subVectors(d.bind, a.bind).normalize();
+      for (let j = 0; j < 3; j++) {
+        const root = j === 0 ? a : j === 1 ? b : d;
+        const wear = Math.sin(seed + 4.83 * j + i);
+        for (let h = 0; h < ROWS; h++) {
+          const t = h / (ROWS - 1);
+          const run = t * length * (0.87 + 0.13 * wear);
+          at.copy(root.bind).addScaledVector(m.outward, -0.0024 + run * (1.24 - 0.68 * t))
+            .addScaledVector(dir, run * (t - 0.36))
+            .addScaledVector(tangent, width * t * (0.16 * (1 - j) + 0.12 * wear));
+          this.vertex(root, at, 8, t, j * 0.5);
+        }
+        if (j > 0) this.strip(start + (j - 1) * ROWS, start + j * ROWS, ROWS);
+      }
+      hems.push({ start, azimuth });
+    }
+    return hems.length ? hems : undefined;
+  }
+
   add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array): void {
     const { centre, outward, stage, radius } = m;
     const start = this.position.length / 3;
     nearby(g, m, hidden);
     const middle = rootAt(g, centre, outward, 0.009);
     if (!middle) return;
+    if (Gore4.tissue && m.region > 1 && m.region < WoundRegion.all && m.cell) m.pin = joint(middle);
     const x = new V().crossVectors(outward, Math.abs(outward.y) < 0.9 ? n.set(0, 1, 0) : n.set(1, 0, 0)).normalize();
     const y = new V().crossVectors(outward, x);
     const phase = centre.x * 41.7 + centre.y * 17.23 + centre.z * 69.1;
@@ -215,7 +289,9 @@ class TearBuilder {
       const part = m.cell && Gore4.tissue ? splitAt(m.cell, dir) : 0;
       const deep = m.cell && Gore4.tissue ? splitAt(m.cell, dir, true) : 0;
       at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006 + part * Math.min(0.009, radius * 0.31));
-      let root = rootAt(g, at, outward, Math.min(0.025, radius * 0.67));
+      const reach = Math.min(0.025, radius * 0.67);
+      let root = rootAt(g, at, outward, reach);
+      if (root) root = bindRim(g, m, root, at, reach);
       roots.push(root);
       if (!root) {
         // At a silhouette the tangent plane can miss the edge entirely. Stop at
@@ -223,6 +299,7 @@ class TearBuilder {
         at.lerp(centre, 0.32);
         root = rootAt(g, at, outward, 0.023);
         if (!root) continue;
+        root = bindRim(g, m, root, at, 0.023);
         root.bind.addScaledVector(outward, -0.008);
       }
       const shade = noise(i * 5);
@@ -232,7 +309,7 @@ class TearBuilder {
       const lip = Math.min(0.76, 0.12 + 0.18 * shade + gone * 0.43 + part * 0.09 + deep * 0.12);
       for (const t of [1, 0.74 + 0.08 * shade + gone * 0.07, 0.41 + 0.19 * shade + gone * 0.19, lip]) {
         at.copy(centre).lerp(root.bind, t);
-        const inset = THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);
+        const inset = t === 1 && m.pin ? 0 : THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);
         at.addScaledVector(outward, -0.0032 - inset * (0.015 + 0.009 * shade));
         const id = this.vertex(t < 0.5 + gone * 0.28 ? middle : root, at, 0, inset, shade);
         if (t === 1) wall[i] = id;
@@ -294,12 +371,14 @@ class TearBuilder {
           // Anchor each fold to the closest sampled surface at its own edge
           // instead of floating in the tangent plane on sloping clothes.
           anchor = rootAt(g, at, outward, 0.026) ?? middle;
+          if (anchor !== middle) anchor = bindRim(g, m, anchor, at, 0.026);
           shift.subVectors(anchor.bind, at).addScaledVector(outward, -0.007);
           if (anchor === middle) shift.multiplyScalar(0.53);
         }
         return this.vertex(anchor, at.add(shift), sub, freedom, shade);
       }, (a, b, rows) => this.strip(a, b, rows));
-      this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot, start, end: this.position.length / 3 });
+      const hems = this.garment(m, all, roots);
+      this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot, start, end: this.position.length / 3, hems });
     }
   }
 
@@ -343,6 +422,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
                              cells?: readonly DamageCell[], edges?: LooseEdge[]): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
+  const pins: Mouth[] = [];
   for (let i = count - 1; i >= 0; i--) {
     const o = first + i * WOUND_TEXELS * 4, code = Math.floor(d[o + 11]!);
     const stage = code >> TEAR_SHIFT;
@@ -354,13 +434,19 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     const adjacent = mouths.find(m => m.region === region && m.outward.dot(outward) > 0.75
       && centre.distanceTo(m.centre) < Math.max(0.005, m.radius - radius + 0.004));
     if (adjacent) {
+      pins[i] = adjacent;
       if (cell && !adjacent.cell) adjacent.cell = cell;
       continue;
     }
-    mouths.push({ centre, outward, radius, stage, region, cell });
+    pins[i] = { centre, outward, radius, stage, region, cell };
+    mouths.push(pins[i]!);
   }
   const mesh = new TearBuilder();
   for (let i = 0; i < Math.min(MAX_PATCHES, mouths.length); i++) mesh.add(g, mouths[i]!, mouths, hidden);
+  const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
+  if (Gore4.tissue && base + MAX_WOUNDS <= d.length) {
+    for (let i = 0; i < MAX_WOUNDS; i++) d[base + i] = pins[i]?.pin ?? 0;
+  }
   if (cells?.length) {
     let mask = 0;
     if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) mask |= 1 << i;
@@ -378,6 +464,11 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
                          first: number, close: boolean, hidden?: Uint8Array): void {
   const cells = Gore4.anatomy ? book.cells : undefined;
   if (cells) writeStrata(data, first, cells);
+  if (Gore4.tissue && (!book.hasPatches || book.refit)) {
+    // A recycled slot must not inherit a binding from a retired opening.
+    const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
+    data.fill(0, base, base + MAX_WOUNDS);
+  }
   const struck = close ? book.struck : -1;
   book.struck = -1;
   if (!book.hasPatches && inside.children.length === 0) return;

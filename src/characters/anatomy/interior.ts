@@ -133,6 +133,12 @@ const VERT_MAIN = /* glsl */ `
   }
   float charV = max(smoothstep(OP2_OPEN_SKIN - 0.15, OP2_OPEN_SKIN + 0.1, fire), burnt);
   vFire = vec2(fire, charV);
+  #ifdef OP2_STRATA
+  if (vPart == ${Part.tear} && vSub == 8) {
+    // Turn back the remaining warp toward its underside as the ends char.
+    transformed += normal * (0.018 * charV * aFibre.x * aFibre.x);
+  }
+  #endif
   // Flesh is drawn in to the bone (aIn): to nothing at the end of a stripped band, and by about two fifths, in lumps,
   // where it is charred. Where the fire is about to take a lump off the bone, the flesh round it has sunk to the bone.
   float pull = 0.0;
@@ -298,6 +304,9 @@ if (vWoundNear > 0.0) {
       dist = op2Channel(vBind, t0, t1, along, radius, past);
     } else {
       dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+      if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
+      #endif
       // Stop the entry cut short. The channel owns the far side.
       float back = (code & OP2_CRANIAL) != 0 ? min(depth, 0.055) : depth + t1.w + 0.1;
       past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
@@ -423,7 +432,7 @@ if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <=
 #ifdef OP2_TORN_SURFACES
 if (vPart == ${Part.tear}) {
   // Stripping, fire and a separate deep opening take the hanging edge with the skin.
-  if (sOpen > OP2_OPEN_SKIN || vFire.y > 0.15) discard;
+  if (sOpen > OP2_OPEN_SKIN || vFire.y > (vSub == 8 ? 0.81 - vFibre.x * 0.58 : 0.15)) discard;
 } else
 #endif
 if (vPart != ${Part.shard}) {
@@ -498,6 +507,24 @@ if (vPart == ${Part.tear}) {
     sRough = 0.68 - 0.44 * fibreEdge + sDry * 0.16;
     sAir = 0.03;
     sLight = 0.25 + 0.29 * smoothstep(0.51, 0.79, r) + 0.42 * fibreEdge;
+  } else if (vSub == 8) {
+    float u = vFibre.y;
+    // Fixed fabric coordinates keep the weave attached while the strip twists.
+    vec2 st = vec2(u * 9.0, t * 19.0);
+    float thread = sin(st.x * 6.283) * sin(st.y * 6.283);
+    float weave = thread * (1.0 - smoothstep(0.18, 0.89, length(fwidth(st))));
+    float fibre = texture2D(tDetail, vec2(u * 0.81, t * 0.082)).g;
+    float hem = abs(u - 0.5) * 2.0;
+    if (t > 0.81 + fibre * 0.25 || hem > 0.92 + 0.18 * fibre) discard;
+    float wet = 1.0 - smoothstep(0.08, 0.95, t + (fibre - 0.5) * 0.66);
+    float fray = smoothstep(0.72, 0.98, max(t, hem)) * (0.29 + 0.68 * fibre);
+    vec3 fabric = mix(vTint * (gl_FrontFacing ? 0.93 : 0.64), vec3(0.41, 0.30, 0.245), fray);
+    sAlb = mix(fabric, vec3(0.091, 0.0028, 0.007), 0.85 * wet) * (0.77 + 0.14 * weave + 0.34 * fibre);
+    sAlb = mix(sAlb, vec3(0.012, 0.006, 0.003), smoothstep(0.05, 0.34, vFire.y));
+    sHeight = weave * 0.00024 + fibre * 0.00051;
+    sLight = 0.42 + t * 0.54;
+    sAir = 0.86;
+    sRough = 0.79 - 0.49 * wet;
   } else if (vSub >= 3) {
     float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
     float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);

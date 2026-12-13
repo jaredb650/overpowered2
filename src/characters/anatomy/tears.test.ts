@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DevFlags } from '../../core/devflags';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { Part } from './build';
+import { EXTRA_BEND, EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
 import { fitTears, tearGeometry } from './tears';
 import { MAX_WOUNDS, newWoundSpec, TEAR_SHIFT, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 
@@ -33,6 +34,41 @@ function skin() {
 }
 
 describe('intersecting surface contacts', () => {
+  it('keeps a bent sleeve on its measured attachment through overlapping marks and recycling', () => {
+    const data = new Float32Array(EXTRA_DRAW * 4), base = EXTRA_WOUNDS * 4;
+    const book = new SurfaceWoundBook(data, base, () => {});
+    const g = new THREE.PlaneGeometry(0.23, 0.23, 4, 10);
+    const si: number[] = [], sw: number[] = [], mat: number[] = [];
+    const p = g.attributes.position!;
+    for (let i = 0; i < p.count; i++) {
+      const forearm = p.getY(i) < -0.018 ? 1 : 0;
+      si.push(8, 9, 0, 0);
+      sw.push(1 - forearm, forearm, 0, 0);
+      mat.push(0, 0, 0, 1);
+    }
+    g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.setAttribute('aMat', new THREE.Uint8BufferAttribute(mat, 4, true));
+    g.setAttribute('aColor', new THREE.Uint8BufferAttribute(mat.map(() => 196), 4, true));
+    for (let i = 0; i < 3; i++) book.add({ ...hit, regions: WoundRegion.armR }, true, 8);
+    const inside = new THREE.SkinnedMesh();
+    inside.bind(new THREE.Skeleton(Array.from({ length: 10 }, () => new THREE.Bone())), new THREE.Matrix4());
+    fitTears(inside, g, book, data, base, true);
+    expect(Array.from(data.slice(EXTRA_BEND * 4, EXTRA_BEND * 4 + 3))).toEqual([8, 8, 8]);
+    const attr = (inside.children[0] as THREE.SkinnedMesh).geometry.attributes;
+    let farthest = 0;
+    for (let i = 0; i < attr.position!.count; i++) {
+      if ((attr.aTint!.getW(i) >> 3) !== 0) continue;
+      for (let k = 0; k < 4; k++) if (attr.skinIndex!.getComponent(i, k) === 9) {
+        farthest = Math.max(farthest, attr.skinWeight!.getComponent(i, k));
+      }
+    }
+    expect(farthest).toBeGreaterThan(0);
+    expect(farthest).toBeLessThan(0.57);
+    book.clear();
+    fitTears(inside, g, book, data, base, false);
+    expect(data.slice(EXTRA_BEND * 4).some(Boolean)).toBe(false);
+  });
   const { tornSurfaces, layeredWounds, underSkin } = DevFlags;
   afterEach(() => { Object.assign(DevFlags, { tornSurfaces, layeredWounds, underSkin }); });
 

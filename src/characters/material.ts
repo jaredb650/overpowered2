@@ -774,6 +774,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       bool cranial = (code & OP2_CRANIAL) != 0 && kind <= OP2_CRATER;
       if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+      if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
+      #endif
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
       ${IMPRINT_FIND}
