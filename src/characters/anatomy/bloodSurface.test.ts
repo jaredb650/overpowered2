@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import {
   BLOOD_MAP_LAYERS,
+  BLOOD_MAP_SIZE,
   BloodSurfacePool,
   buildWalkMesh,
   findNearestTri,
@@ -204,6 +205,25 @@ describe('WalkMesh & BloodSurfacePool', () => {
     const [below] = pool.sampleUv(layer, 0.75, 0.57);
     expect(above).toBeGreaterThan(0.2);
     expect(below).toBeGreaterThan(0.2);
+  });
+
+  it('leaves a narrow continuous run without saturating the edge on repeated steps', () => {
+    const pool = new BloodSurfacePool();
+    const layer = pool.acquire({}, 2, 0);
+    const uv = (x: number) => (x + 0.5) / BLOOD_MAP_SIZE;
+    const paint = () => pool.paintRun(layer, uv(37), uv(31), uv(37), uv(45), 0.85, 0.87, 1);
+    expect(paint()).toBe(true);
+    for (let y = 31; y <= 45; y++) expect(pool.sampleUv(layer, uv(37), uv(y))[0]).toBeGreaterThan(0.64);
+    const skirt = pool.sampleUv(layer, uv(38), uv(37))[0];
+    expect(skirt).toBeGreaterThan(0);
+    expect(skirt).toBeLessThan(0.25);
+    expect(paint()).toBe(false);
+    expect(pool.sampleUv(layer, uv(38), uv(37))[0]).toBe(skirt);
+    expect(pool.sampleUv(layer, uv(39), uv(37))[0]).toBe(0);
+    expect(pool.paintRun(layer, 0, 0, 0, 0, 0.5, 1, 1)).toBe(true);
+    expect(pool.sampleUv(layer, 0, 0)[0]).toBeGreaterThan(0.1);
+    expect(pool.sampleUv(layer, 1, 1)[0]).toBe(0);
+    expect(pool.paintRun(-1, 0, 0, 0, 0, 1, 1, 1)).toBe(false);
   });
 
   it('allocates up to BLOOD_MAP_LAYERS, evicts lowest-priority oldest layer, and decays freshness without erasing coverage', () => {

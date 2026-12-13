@@ -28,6 +28,7 @@ export const DevFlags = {
   fluidDrops: gore3('fluidDrops'),
   woundGrowth: gore3('woundGrowth'),
   layeredWounds: gore3('layeredWounds'),
+  rivulets: gore3('rivulets'),
   wallBrace: gore3('wallBrace'),
   wetTransfer: gore3('wetTransfer'),
   closeSpatter: gore3('closeSpatter'),

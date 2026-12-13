@@ -1966,12 +1966,19 @@ export class SurfaceBloodField {
       const minW = flow ? 0.74 : 1.05;
       const taperRate = flow ? 2.8 : 0.25;
       const paintFresh = flow ? Math.max(0.85, d.fresh) : d.fresh;
+      // Swell at low points and leave finer threads between beads. The
+      // existing walker still owns speed, gravity, detachment and transfer.
+      const run = flow && DevFlags.rivulets;
+      const bead = run ? 0.5 + 0.5 * Math.sin(d.wobble * 2.3 + d.age * 3.0) : 0;
+      const radius = d.width * (0.32 + 0.15 * bead * bead + 0.14 * (1 - fl));
+      const deposit = 0.76 + 0.24 * bead;
 
       if (inside) {
         const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
         const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
         const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
-        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
+        if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
+        else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
         if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
@@ -2003,7 +2010,8 @@ export class SurfaceBloodField {
       const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
       const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
       const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
-      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
+      if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
+      else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
       if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
       d.volume -= segDist * (flow ? 0.5 : 0.42);
       d.width = Math.max(minW, d.width - segDist * taperRate);

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
-import { IMPACT_EDGE, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
+import { IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
 export { FIRE_REACH };
@@ -683,14 +683,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       vec3 arterial = vec3(0.36, 0.010, 0.012);
       vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.85), thick) * sDried;
       damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
-      #ifdef OP2_LAYERED_WOUNDS
-      // Weave breaks the edge of a fresh stain. Keep thin films translucent
-      // and let the dark, wet middle take a small moving highlight.
-      sFilm = damp;
-      stainCol *= mix(vec3(0.74, 0.75, 0.80), vec3(0.45, 0.50, 0.57), thick) * (0.85 + grain * 0.3);
-      sEmis *= 1.0 - damp * 0.86;
-      sWoundH += thick * (0.00040 + 0.00044 * micro.a) * (1.0 - sDry);
-      #endif
+      ${IMPACT_FILM}
       sAlb = mix(sAlb, stainCol, damp * mix(mix(0.88, 0.97, hard), 0.99, thick));
       #else
       vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
@@ -1062,6 +1055,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       vec3 arterial = vec3(0.36, 0.010, 0.012);
       vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.85), thick);
       damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
+      ${IMPACT_FILM}
       sAlb = mix(sAlb, stainCol, damp * mix(mix(0.88, 0.97, hard), 0.99, thick));
       float wetRough = mix(mix(0.30, 0.18, hard), mix(0.13, 0.07, bFresh), thick);
       #else
@@ -1159,7 +1153,7 @@ const FRAG_AO = /* glsl */ `
     float op2Lum = min(dot(op2Lit, vec3(0.2126, 0.7152, 0.0722)), OP2_BARE_MOST);
     reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sBare * OP2_BARE_GAIN);
   }
-  #ifdef OP2_LAYERED_WOUNDS
+  #if defined(OP2_LAYERED_WOUNDS) || defined(OP2_RIVULETS)
   ${IMPACT_LIGHT}
   #endif
   ${lampCeiling('uMost')}
@@ -1307,6 +1301,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (atlas) material.defines = { ...material.defines, OP2_ATLAS: 1 };
   if (bloodMap) material.defines = { ...material.defines, OP2_BLOOD_MAP: 1 };
   if (bloodMap && DevFlags.bloodFlow) material.defines = { ...material.defines, OP2_BLOOD_FLOW: 1 };
+  if (bloodMap && DevFlags.rivulets) material.defines = { ...material.defines, OP2_RIVULETS: 1 };
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };

@@ -33,3 +33,13 @@ The heavy spread triggered a primary cloud, three smaller clouds and a blowout t
 ![Mist and visibility during a heavy hit](curtain.webp)
 
 All 101 FX tests passed. The new A/B check compares the landing, draw record data and random call count for a representative burst. The range captures compiled the shader in a real game with no browser errors.
+
+## 3. Gravity and contact with cloth
+
+`rivulets=0` selects the earlier trail painter and pouring streams. A moving drop now lays a variable-width line between texel centres. Revisiting a slow section preserves a soft fringe. The walker still chooses its route on the posed triangles, splits at UV seams and sheds drops at a lip. Wet film uses the same shading on the live character and the rigid fragments. The suspended column thins under gravity and the separated drops fall in elapsed seconds. There are no extra emitters, rays or atlas layers.
+
+A controlled view from behind the target with `clutch=0` shows one contact above and a burst below at 350, 1,100 and 1,767 ms. These are high-health fixtures. The atlas still has only 256 pixels on a side, so separate runs can blend on small UV islands. On the side view a sleeve can visibly stretch around a fully bent elbow.
+
+![Separate paths forming on the back of the vest](runoff.webp)
+
+Type checking and 60 targeted tests passed, including coverage on repeated, stationary and boundary samples. This revision also fixes an optional field access in the drop test from `2c60cc3cd`.

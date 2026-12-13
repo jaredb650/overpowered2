@@ -74,3 +74,25 @@ export const IMPACT_LIGHT = /* glsl */ `
     reflectedLight.indirectSpecular *= 1.0 - 0.56 * sCut;
   }
 `;
+
+/** The film keeps its edge and light response when handed to a detached mesh. */
+export const IMPACT_FILM = /* glsl */ `
+  #ifdef OP2_RIVULETS
+    // Recover an uneven edge from the 256 px coverage map. A thin run leaves
+    // the weave visible under it. The thicker middle reflects a narrow light.
+    float wick = bCov + ((macro.r - 0.5) * 0.15 + edgeNoise * 1.18) * (1.0 - bCov);
+    damp = smoothstep(0.044, 0.60 - 0.08 * hard, wick) * (1.0 - sCoal * 0.75);
+    float body = smoothstep(0.08, 0.80, bCov);
+    vec3 tint = mix(vec3(0.071, 0.0021, 0.0034), vec3(0.174, 0.004, 0.007), bFresh);
+    float grainLift = 0.64 + 0.48 * grain + 0.21 * (micro.b - 0.5);
+    stainCol = mix(stainCol * vec3(0.33, 0.23, 0.22), tint * 0.86, body) * grainLift;
+    sWoundH += (0.00031 * body + 0.0016 * body * body) * bFresh;
+  #elif defined(OP2_LAYERED_WOUNDS) && defined(OP2_SKINNED)
+    stainCol *= mix(vec3(0.74, 0.75, 0.80), vec3(0.45, 0.50, 0.57), thick) * (0.85 + grain * 0.3);
+    sWoundH += thick * (0.00040 + 0.00044 * micro.a) * (1.0 - sDry);
+  #endif
+  #if defined(OP2_RIVULETS) || defined(OP2_LAYERED_WOUNDS)
+    sFilm = damp;
+    sEmis *= 1.0 - damp * 0.86;
+  #endif
+`;

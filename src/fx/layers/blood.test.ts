@@ -49,7 +49,7 @@ describe('the impact puff', () => {
         DevFlags.fluidDrops = enabled;
         const b = layer();
         const mat = (b.ring.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
-        expect(!!mat.defines.OP2_FLUID_DROPS).toBe(enabled);
+        expect(!!mat.defines?.OP2_FLUID_DROPS).toBe(enabled);
         rng.mockClear();
         const landing = { ...b.begin(1, 0, null, 0.8).add(0, 1.2, 0, 2.5, 1, -4.5, 0.029, 0.05, 0.6) };
         bloodPuff(core(b, 2), at, dir, 1, 1.15, 'shotgun');

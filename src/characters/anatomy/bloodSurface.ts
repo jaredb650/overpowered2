@@ -695,6 +695,45 @@ export class BloodSurfacePool {
     return out;
   }
 
+  /**
+   * Lay one continuous rivulet along a triangle. Use the strongest deposit at
+   * each texel, so a slow drop or a seam crossing cannot paint the same fringe
+   * to saturation every step. The caller splits the path at UV seams.
+   */
+  paintRun(layer: number, u0: number, v0: number, u1: number, v1: number, radius: number, amount: number, fresh: number): boolean {
+    if (layer < 0 || layer >= BLOOD_MAP_LAYERS || amount <= 0 || radius <= 0) return false;
+    const slot = this.slots[layer]!;
+    const size = BLOOD_MAP_SIZE, base = layer * LAYER_BYTES;
+    const x = u0 * size - 0.5, y = v0 * size - 0.5;
+    const dx = (u1 - u0) * size, dy = (v1 - v0) * size;
+    const inv = 1 / Math.max(1e-8, dx * dx + dy * dy);
+    const r = Math.max(1.12, Math.min(3, radius + 0.49));
+    const r2 = r * r;
+    const left = Math.max(0, Math.ceil(x + Math.min(dx, 0) - r));
+    const right = Math.min(size - 1, Math.floor(x + Math.max(dx, 0) + r));
+    const top = Math.max(0, Math.ceil(y + Math.min(dy, 0) - r));
+    const bottom = Math.min(size - 1, Math.floor(y + Math.max(dy, 0) + r));
+    // A malformed chart can span the whole atlas in one step. Bound the
+    // cost of that case with the existing 24-sample fallback.
+    if ((right - left + 1) * (bottom - top + 1) > 256) {
+      return this.paintStreak(layer, u0, v0, u1, v1, r, amount, fresh);
+    }
+    let dirty = false;
+    for (let py = top; py <= bottom; py++) {
+      for (let px = left; px <= right; px++) {
+        const k = Math.max(0, Math.min(1, ((px - x) * dx + (py - y) * dy) * inv));
+        const ax = px - x - dx * k, ay = py - y - dy * k;
+        const fall = 1 - (ax * ax + ay * ay) / r2;
+        if (fall <= 0) continue;
+        const wet = fall * fall;
+        const density = wet * (0.84 + 0.23 * hashTexel(px, py));
+        if (this.stampMax(slot, base, 2 * (px + py * size), amount * density * 255, fresh * wet * 255)) dirty = true;
+      }
+    }
+    if (dirty) slot.dirty = true;
+    return dirty;
+  }
+
   /** Stamps a single pixel with smooth coverage accumulation and fresh arterial highlight. Returns true iff a byte changed. */
   private stampPixel(slot: LayerSlot, base: number, px: number, py: number, cov: number, fresh: number): boolean {
     if (px < 0 || px >= BLOOD_MAP_SIZE || py < 0 || py >= BLOOD_MAP_SIZE) return false;

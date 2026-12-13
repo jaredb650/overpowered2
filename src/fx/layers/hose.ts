@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/contracts';
+import { DevFlags } from '../../core/devflags';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { FIRE } from '../palette';
 import { ORDER, type FxUniforms } from './shared';
@@ -290,6 +291,14 @@ const BLOOD_FRAG_LIGHT = /* glsl */ `
   reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (bhPour ? 1.65 : (1.35 - bhK * 0.35));
   reflectedLight.directSpecular += (bhPour ? vec3(0.55, 0.38, 0.38) : vec3(0.32, 0.16, 0.16)) * bhSpecGlint * (1.0 - bhK * 0.35);
   reflectedLight.indirectSpecular *= bhPour ? 0.85 : 0.45;
+  #ifdef OP2_RIVULETS
+    if (bhPour) {
+      float damp = 1.0 / (1.0 + 0.84 * bhLit);
+      reflectedLight.indirectDiffuse *= damp;
+      reflectedLight.directSpecular *= damp * 0.75;
+      reflectedLight.indirectSpecular *= 0.46;
+    }
+  #endif
 }
 `;
 
@@ -437,6 +446,7 @@ export class HoseLayer {
         depthWrite: false,
         side: THREE.DoubleSide,
       });
+      if (DevFlags.rivulets) std.defines = { ...std.defines, OP2_RIVULETS: 1 };
       const own = style!.uniforms;
       std.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms, own);
