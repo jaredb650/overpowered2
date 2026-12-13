@@ -132,6 +132,7 @@
   const study = id => id === 'continuity' || id === 'classic';
   const films = [
     ['continuity', 'Previous vs new', '27 s / phone', 'The previous release is on top. The new build is below. Follow the first mark through the burst or jump straight to a layer. The fabric study repeats one measured point after the first live hit.', 'layers'],
+    ['onebody', 'One body, five minutes', 'Two cameras', 'Both views follow one 70 HP Trooper. Watch the chest during the fall. The test advances body physics by five minutes before the fourth hit. The close camera follows the same spot as the body moves.', 'carry', 'Half speed  /  silent'],
     ['classic', 'Original look vs new', '27 s / phone', 'The upper view uses the saved game with Gore 3 switched off. The lower view has the new effects. Both follow the same input and camera sequence. Labels identify the raised-health and fixed-point studies.', 'carry'],
     ['arena4', 'A wave in the Crucible', live, 'The new build in real time with the game mix. A test controller supplies player movement and camera input. Regular health, damage and physics apply.', 'carry'],
     ['tether4', 'The last fastening', 'Armour study', 'Four chest hits break the plate. Watch the next hit reach the exposed chest, then follow the same scarred panel through a spill placed on the range floor. In the lab the panel can also shatter immediately.', 'plate', '1× then 0.25×  /  silent'],
@@ -193,7 +194,7 @@
     return a;
   });
   function isPortrait(id) {
-    return study(id) || id === 'response' || id === 'response-full';
+    return study(id) || id === 'onebody' || id === 'response' || id === 'response-full';
   }
   const bar = $('#chapters');
   const buttons = chapters.map(([frame, label]) => {
@@ -217,7 +218,7 @@
   function select(i, play, from = 0) {
     selected = (i + films.length) % films.length;
     const [id, title, type, caption, take, format] = films[selected];
-    $('article').classList.toggle('study', study(id));
+    $('article').classList.toggle('study', study(id) || id === 'onebody');
     bar.hidden = !study(id);
     $('#issue').hidden = true;
     $('#direct').href = '/films/' + id + '.mp4';

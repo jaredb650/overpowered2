@@ -20,3 +20,7 @@ With **4 · Armour** and inspection enabled, press Space. A spent panel can shat
 ## Films
 
 Open `/films#continuity` for the short comparison with the previous release. `#classic` uses the preserved build with Gore 3 switched off for its upper view. Each has eight jump points. `#arena4` is a match with game audio. `#tether4`, `#age4` and `#mix4` show the panel follow-up, five-minute test and combat mix. The studies identify fixed fixtures or raised health. The range links open corresponding inputs where possible. The archive keeps its earlier takes and URLs.
+
+### One body, five minutes
+
+Open `/films#onebody` for a follow camera and the first-person camera on the same simulation tick. The [two-camera range capture](../../../tools/scripts/gore4-passage.mjs) records all eight inputs and checks the receiver's epoch, surface history, sleep, dryness and subsequent wake. It uses ordinary health with fixed idle, controlled aim and seeded events. The pause advances body physics and gore by 18,000 ticks. It skips the rest of the level and most of the transient effects during that gap. The visible action plays at half speed.
