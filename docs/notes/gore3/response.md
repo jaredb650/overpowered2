@@ -34,3 +34,13 @@ Top row off, bottom row on. The same range Trooper started at 21 HP to isolate o
 ![Earlier fold and the committed side of the fall](fold.webp)
 
 The separate [fabric](materials.md), [pool](pools.md) and [sound](sound.md) notes cover the other response checkpoints.
+
+## 3. Secondary splashes
+
+The first landing already has a scheduled time, a normal, the incoming velocity and a mark size. At that instant, a close, heavy drop now throws up a crown. Longer fingers alternate with beads. A glancing landing carries the crown along the floor. A wall impact pushes it away from the wall, retaining the original floor as a clipping plane. These secondary arcs are visual. They share the blood instance buffer and light response, spend no extra raycasts, never schedule another stain and skip tagged execution bursts. The result is a local approximation. A bead cannot discover a second nearby wall.
+
+![Prior and new landing at 0, 33, 100 and 150 milliseconds](splashback.webp)
+
+Top row off, bottom row on. The range test directly emitted five known strands using the normal renderer, landing queue and decals. Both passes returned identical trajectories, five primary marks at frames 9, 36, 56, 80 and 82, and the same random state at the end of each landing tick. A second trial with a slanting velocity checks forward carry. Use `splashback=0` to compare.
+
+At most three groups can fire together, with at most eight instances each. The budget replenishes by 16 groups per simulation second. Low quality and a starved dynamic resolution controller use a single three-drop group, at most seven refills per simulation second. Fine specks, grazing arrivals, old events after a pause, distant impacts and bursts already tagged by a scene keep the original stain only.

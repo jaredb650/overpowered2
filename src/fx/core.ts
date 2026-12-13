@@ -21,6 +21,8 @@ import { VaporLayer } from './layers/vapor';
 import { FlurryStainBudget } from './flurryStains';
 import { ImpactHistory } from './impactHistory';
 import { StainQueue } from './stains';
+import { Splashback } from './splashback';
+import { DevFlags } from '../core/devflags';
 
 /**
  * One frame of pre-roll. The first game's particles got a physics step before their first render, so
@@ -70,6 +72,7 @@ export class FxCore {
   readonly chips: ChipLayer;
   readonly blood: BloodLayer;
   readonly stains = new StainQueue();
+  readonly splashback: Splashback;
   readonly streaks: StreakLayer;
   readonly smoke: SmokeLayer;
   readonly puffs: PuffLayer;
@@ -148,6 +151,7 @@ export class FxCore {
 
     this.chips = new ChipLayer(scene, u);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
+    this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
     this.smoke = new SmokeLayer(scene, u, atlas);
     this.puffs = new PuffLayer(scene, u);
@@ -389,7 +393,8 @@ export class FxCore {
 
   /** Puts down every stain whose drop arrived this frame. */
   runStains(): void {
-    this.stains.run(this.bloodNow, this.ctx.render.decals);
+    const respond = DevFlags.splashback && !this.activeImpactTag ? this.splashback.land : undefined;
+    this.stains.run(this.bloodNow, this.ctx.render.decals, respond);
   }
 
   /** Starts tagging newly allocated impact particles (blood, smoke, puffs, streaks, chips) for surgical despawn. */
@@ -431,6 +436,7 @@ export class FxCore {
 
   private setImpactTag(tag: number): void {
     this.blood.ring.setAllocTag(tag);
+    this.stains.capturing = tag !== 0;
     this.smoke.ring.setAllocTag(tag);
     this.puffs.ring.setAllocTag(tag);
     this.streaks.ring.setAllocTag(tag);
@@ -457,6 +463,7 @@ export class FxCore {
     this.chips.clear();
     this.blood.ring.clear();
     this.stains.clear();
+    this.splashback.clear();
     this.flurryStains = null;
     this.streaks.ring.clear();
     this.smoke.ring.clear();

@@ -688,6 +688,8 @@ export interface BloodWall {
 export interface Landing {
   /** Seconds in flight. */
   time: number;
+  /** Retain the original floor underneath a wall hit. */
+  floor?: number;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   /** Surface normal, or all zero when the strand ran out of life in the air. */
@@ -766,9 +768,10 @@ export class BloodLayer {
    */
   add(
     x: number, y: number, z: number, vx: number, vy: number, vz: number,
-    half: number, trail: number, drag: number, delay = 0, maxLife = MAX_FLIGHT,
+    half: number, trail: number, drag: number, delay = 0, maxLife = MAX_FLIGHT, seed?: number,
   ): Landing {
     const l = this.landing;
+    l.floor = this.floor;
     const g = this.gravity;
     const k = Math.max(drag, 0.001);
     let stop = crossing(y - this.floor, vy, g, k, maxLife);
@@ -807,7 +810,7 @@ export class BloodLayer {
     d[o + 12] = g;
     d[o + 13] = k;
     d[o + 14] = stop;
-    d[o + 15] = Math.random();
+    d[o + 15] = seed ?? Math.random();
 
     const e = Math.exp(-k * stop);
     const f = (1 - e) / k;
