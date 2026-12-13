@@ -264,7 +264,9 @@ export class SettingsScreen implements Screen {
       new Stepper('Mess', MESS_NAMES, () => s.mess, v => { s.mess = v; }, effectsTick),
     ] as const;
     const [quality, bodies, gore, mess] = makePerformanceControls();
-    const performanceControls = makePerformanceControls();
+    const adaptive = new Stepper('Adaptive optimization', ['Off', 'On'], () => Number(guide.adaptive),
+      value => guide.setAdaptive(value === 1), qualityTick);
+    const performanceControls = [adaptive, ...makePerformanceControls()];
     const panel = performancePanel(guide, s, [...performanceControls], effectsTick);
     const videoWarning = warningText();
     const goreWarning = warningText();

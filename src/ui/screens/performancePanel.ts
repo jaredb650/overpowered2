@@ -57,7 +57,9 @@ export function performancePanel(guide: PerformanceGuide, settings: Settings, co
       ' · ' + sample.cpuMs + ' ms per frame in the game loop. ' : '';
     const reason = guide.recommended < profile.level ? 'Based on recent frame times.' : profile.reason;
     summary.textContent = source + 'Auto recommends ' + QUALITY_LEVELS[guide.recommended] + '. ' +
-      (reason && profile.gpu !== 'Software' ? reason + ' ' : '') + 'Auto can lower quality when you pause solo play or return to the menu.';
+      (reason && profile.gpu !== 'Software' ? reason + ' ' : '') +
+      (guide.adaptive ? 'Adaptive can scale resolution and effects. Auto can lower the preset at a solo pause or in the menu.'
+        : 'Auto picks a starting preset. With adaptive optimization off, quality stays fixed during play.');
     warning.textContent = [guide.advice, ...guide.videoWarnings(), ...guide.goreWarnings()].filter(Boolean).join('\n');
     const next = guide.lighter();
     changes.textContent = 'Reduced effects · Physical bodies ' + PHYSICAL_BODY_LABELS[next.bodies] +

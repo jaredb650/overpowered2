@@ -9,6 +9,7 @@ import type { Regroup, Room } from '../../net';
 import type { RoomNote } from '../../net/session';
 import type { Settings } from '../settings';
 import { Nav } from './nav';
+import { AdaptivePrompt } from './adaptivePrompt';
 import { GameOverScreen } from './gameover';
 import { GuideScreen } from './guide';
 import type { LoadingScreen } from './loading';
@@ -74,6 +75,7 @@ export class Screens {
   private pauseScreen: PauseScreen;
   private shopScreen: ShopScreen;
   private nav: Nav;
+  private readonly adaptive: AdaptivePrompt;
   private current: ScreenName = 'none';
   private returnStack: ScreenName[] = [];
   private returnCb: (() => void) | null = null;
@@ -108,10 +110,12 @@ export class Screens {
       s.el.style.display = 'none';
       this.el.append(s.el);
     }
+    this.adaptive = new AdaptivePrompt(hud.performance);
+    this.el.append(this.adaptive.el);
     const demoSticker = makeDemoSticker();
     if (demoSticker) this.el.append(demoSticker);
     addEventListener('keydown', e => {
-      if (this.current === 'none' || this.current === 'loading' || e.repeat) return;
+      if (this.adaptive.el.open || this.current === 'none' || this.current === 'loading' || e.repeat) return;
       // Typing in text fields must not drive the menu; Escape blurs a focused text field cleanly.
       if (isTextTarget(e.target)) {
         if (e.code === 'Escape') {
@@ -133,6 +137,7 @@ export class Screens {
   }
 
   show(name: ScreenName): void {
+    this.adaptive.close();
     if (ASIDE.includes(name)) {
       if (this.current !== name) {
         this.returnStack.push(this.current === 'none' ? 'menu' : this.current);
@@ -155,6 +160,7 @@ export class Screens {
     const screen = this.screens[name];
     screen.el.style.display = '';
     screen.open(this.nav);
+    this.adaptive.offer(name);
   }
 
   /** Opens an aside screen (e.g. Frame loadout from a field terminal) and calls `onBack` when dismissed. */

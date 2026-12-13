@@ -134,7 +134,7 @@ export class Renderer implements RenderSystem {
   /** The baked decal atlas, for inspection. */
   decalAtlas!: BakedSet;
   /** Automatic resolution scaling. Set `.enabled = false` to pin the preset's resolution. */
-  readonly dynamicResolution = new DynamicResolution();
+  dynamicResolution = new DynamicResolution();
   /** Drawn instead of the world while set. See `Backdrop`. */
   backdrop: Backdrop | null = null;
   private backdropDraws = 0;
@@ -768,6 +768,14 @@ export class Renderer implements RenderSystem {
   }
 
   get qualityLevel(): number { return QUALITY.indexOf(this.quality); }
+
+  setAdaptive(enabled: boolean): void {
+    if (this.dynamicResolution.enabled === enabled) return;
+    const scaled = this.dynamicResolution.scale !== 1;
+    // Discard old timings and cooldowns. Restore the selected preset's full viewport immediately.
+    this.dynamicResolution = new DynamicResolution(enabled);
+    if (scaled) this.applyResolution();
+  }
 
   setQuality(level: number): void {
     const next = QUALITY[Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1)]!;

@@ -464,3 +464,35 @@
 .perf-actions .mi.focus { border-color: var(--hot); }
 .perf-copy { background: var(--plate-solid); color: var(--ink); font: 1.1rem/1.4 var(--mono); min-height: 7rem; user-select: text; }
 .pz-performance { max-width: 48rem; line-height: 1.35; }
+
+.adaptive-prompt {
+  width: min(47rem, 92vw);
+  margin: auto;
+  padding: 2.2rem 2.5rem;
+  border: 0;
+  border-top: 0.28rem solid var(--amber);
+  background: var(--plate-solid);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: 0 1rem 5rem #0009;
+}
+.adaptive-prompt::backdrop { background: rgba(3, 7, 11, 0.76); }
+.adaptive-prompt h2 { margin: 0; font: 3rem/1.1 var(--display); }
+.adaptive-prompt p { margin: 1.25rem 0; font-size: 1.18rem; line-height: 1.5; }
+.adaptive-prompt .adaptive-note { color: var(--steel); }
+.adaptive-actions { display: flex; gap: 1rem; margin-top: 1.8rem; }
+.adaptive-actions button {
+  flex: 1;
+  padding: 0.6rem;
+  border: 1px solid var(--steel);
+  background: transparent;
+  color: var(--ink);
+  font: 2rem/1.2 var(--display);
+  cursor: pointer;
+}
+.adaptive-actions button:focus-visible, .adaptive-actions button:hover {
+  background: var(--hot);
+  border-color: var(--hot);
+  color: #000;
+  outline: none;
+}

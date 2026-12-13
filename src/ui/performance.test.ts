@@ -47,6 +47,7 @@ describe('Auto and manual graphics', () => {
   });
   it('applies a single step at a safe break and leaves active play alone', () => {
     const { guide, settings } = setup();
+    guide.setAdaptive(true);
     guide.record(graphics);
     expect(guide.atRest('playing')).toBe(false);
     expect(settings.quality).toBe(2);
@@ -61,10 +62,12 @@ describe('Auto and manual graphics', () => {
   it('does not lower quality in a live multiplayer menu or override a manual preference', () => {
     for (const extra of [{ coop: {} }, { pvp: { active: true } }]) {
       const { guide } = setup('RTX 4090', extra);
+      guide.setAdaptive(true);
       guide.record(graphics);
       expect(guide.atRest('paused')).toBe(false);
     }
     const { guide, settings } = setup();
+    guide.setAdaptive(true);
     settings.autoQuality = false;
     guide.record(graphics);
     expect(guide.atRest('paused')).toBe(false);
@@ -76,6 +79,7 @@ describe('Auto and manual graphics', () => {
     for (const patch of [{ sustained: false }, { issue: 'stutter' }, { issue: 'limit' }, { issue: 'busy' },
       { issue: 'smooth', highPing: true, ping: 240 }] as const) {
       const { guide } = setup();
+      guide.setAdaptive(true);
       guide.record({ ...graphics, ...patch });
       expect(guide.atRest('paused')).toBe(false);
     }
@@ -105,5 +109,102 @@ describe('performance guidance', () => {
     expect(guide.details()).toContain('slowest guest 225 ms');
     expect(guide.details()).not.toContain('OPR/');
     expect(setup('Software').guide.videoWarnings().join(' ')).toContain('acceleration');
+  });
+});
+
+describe('adaptive optimization consent', () => {
+  function storage() {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    return saved;
+  }
+
+  it('does not treat old Auto graphics or a performance warning as permission', () => {
+    storage().set('op2.settings.v1', '{"autoQuality":true,"quality":2}');
+    const { guide, settings } = setup();
+    guide.record(graphics);
+    expect(guide.adaptive).toBe(false);
+    expect(guide.atRest('paused')).toBe(false);
+    expect(guide.atRest('menu')).toBe(false);
+    expect(settings.quality).toBe(2);
+  });
+
+  it('skips transients, single hitches, network problems and stable caps, then allows sustained low FPS', () => {
+    storage();
+    const { guide } = setup();
+    for (const patch of [{ sustained: false }, { issue: 'smooth', highPing: true, ping: 200 },
+      { issue: 'limit' }, { issue: 'stutter', spikes: 1 }] as const) {
+      guide.record({ ...graphics, ...patch });
+      expect(guide.claimOffer()).toBe(false);
+    }
+    // The normal symptom with adaptive resolution off is "slow", not "graphics".
+    guide.record({ ...graphics, issue: 'slow' });
+    expect(guide.claimOffer()).toBe(true);
+    expect(guide.adaptive).toBe(false);
+  });
+
+  it('remembers dismissal across resets, reloads and other open tabs', () => {
+    storage();
+    const { guide } = setup();
+    const other = setup().guide;
+    guide.record({ ...graphics, issue: 'busy' });
+    expect(guide.claimOffer()).toBe(true);
+    expect(guide.claimOffer()).toBe(false);
+    guide.reset();
+    for (const g of [guide, other, setup().guide]) {
+      g.record(graphics);
+      expect(g.claimOffer()).toBe(false);
+      expect(g.adaptive).toBe(false);
+    }
+  });
+
+  it('allows a later manual opt-in, remembers both choices and restores the original Auto preset', () => {
+    storage();
+    const setAdaptive = vi.fn();
+    const ctx = { render: { setAdaptive } };
+    const { guide } = setup('Unknown', ctx);
+    guide.record(graphics);
+    expect(guide.claimOffer()).toBe(true);
+    guide.setAdaptive(true);
+    expect(setAdaptive).toHaveBeenLastCalledWith(true);
+    const loaded = setup('Unknown', ctx);
+    expect(loaded.guide.adaptive).toBe(true);
+    loaded.guide.record(graphics);
+    expect(loaded.guide.atRest('paused')).toBe(true);
+    expect(loaded.settings.quality).toBe(1);
+    loaded.guide.setAdaptive(false);
+    expect(loaded.settings.quality).toBe(2);
+    expect(setAdaptive).toHaveBeenLastCalledWith(false);
+    const later = setup().guide;
+    later.record(graphics);
+    expect(later.adaptive).toBe(false);
+    expect(later.claimOffer()).toBe(false);
+  });
+
+  it('never interrupts a live multiplayer menu and does not spend the offer there', () => {
+    storage();
+    for (const extra of [{ coop: {} }, { pvp: { active: true } }]) {
+      const { guide } = setup('Unknown', extra);
+      guide.record(graphics);
+      expect(guide.claimOffer()).toBe(false);
+    }
+    const { guide } = setup();
+    guide.record(graphics);
+    expect(guide.claimOffer()).toBe(true);
+  });
+
+  it('skips the prompt when browser storage cannot remember a refusal', () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem() { throw Error('denied'); } });
+    const { guide } = setup();
+    guide.record(graphics);
+    expect(guide.claimOffer()).toBe(false);
+    expect(guide.adaptive).toBe(false);
+    guide.setAdaptive(true);
+    expect(guide.adaptive).toBe(true);
+    guide.reset();
+    expect(guide.adaptive).toBe(false);
   });
 });

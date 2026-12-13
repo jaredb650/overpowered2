@@ -2,10 +2,14 @@ import type { Ctx, GameState } from '../core/contracts';
 import type { FrameSample } from '../core/frameHealth';
 import { platform } from '../core/perfDevice';
 import { ACTIVE } from '../contracts/select';
+import { resetLoad } from '../gore/load';
 import { PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
 import { BUILD } from '../net/build';
 import { graphicsProfile, type GraphicsProfile } from '../render/quality';
 import { GORE_LEVELS, MESS_NAMES, QUALITY_LEVELS, type Settings } from './settings';
+
+// Independent of saved graphics preferences. A pre-existing Auto preset is not consent.
+const ADAPTIVE_KEY = 'op2.adaptive.v1';
 
 /** Separate the browser's hints from observed trouble. This stays on the device. */
 export class PerformanceGuide {
@@ -13,6 +17,7 @@ export class PerformanceGuide {
   readonly browser = platform(navigator.userAgent);
   sample?: FrameSample;
   private autoLevel: number;
+  private choice?: boolean;
   private warned = false;
   private sampledSettings = '';
   change = '';
@@ -20,13 +25,46 @@ export class PerformanceGuide {
   constructor(private readonly ctx: Ctx, private readonly settings: Settings) {
     this.profile = ctx.render?.graphicsProfile ?? graphicsProfile('Unknown');
     this.autoLevel = this.profile.level;
+    try {
+      const stored = localStorage.getItem(ADAPTIVE_KEY);
+      if (stored !== null) this.choice = stored === 'on';
+    } catch { /* Leave adaptation off when storage is blocked. */ }
+    if (this.choice !== undefined) ctx.render?.setAdaptive?.(this.choice);
+  }
+
+  get adaptive(): boolean { return this.choice === true; }
+
+  /** Claim the single offer before showing it. Escape, a reload, and closing the tab
+   * all leave it declined. If we cannot remember a refusal, only offer the Settings switch. */
+  claimOffer(): boolean {
+    const s = this.sample;
+    if (this.choice !== undefined || !s?.sustained || this.ctx.coop || this.ctx.pvp?.active) return false;
+    if (s.issue !== 'graphics' && s.issue !== 'busy' && s.issue !== 'slow' && !(s.issue === 'stutter' && s.spikes >= 4)) return false;
+    try {
+      if (localStorage.getItem(ADAPTIVE_KEY) !== null) return false;
+      localStorage.setItem(ADAPTIVE_KEY, 'off');
+      this.choice = false;
+      return true;
+    } catch { return false; }
+  }
+
+  setAdaptive(enabled: boolean): void {
+    this.choice = enabled;
+    try { localStorage.setItem(ADAPTIVE_KEY, enabled ? 'on' : 'off'); } catch { /* Session only. */ }
+    this.ctx.render?.setAdaptive?.(enabled);
+    if (!enabled) {
+      resetLoad();
+      this.autoLevel = this.profile.level;
+      if (this.settings.autoQuality) this.settings.quality = this.autoLevel;
+      this.change = '';
+    }
   }
 
   get recommended(): number {
     const s = this.sample;
     // Only try a lower preset after two bad windows despite substantial downscaling.
     // Never chase clock caps, busy game frames, a single hitch or a network problem.
-    if (s?.sustained && s.issue === 'graphics') {
+    if (this.adaptive && s?.sustained && s.issue === 'graphics') {
       return Math.min(this.autoLevel, Math.max(0, s.quality - 1));
     }
     return this.autoLevel;
@@ -48,7 +86,7 @@ export class PerformanceGuide {
   /** Rebuilding buffers and shaders during a fight makes the next frame worse. */
   atRest(state: GameState): boolean {
     const s = this.settings;
-    if (!s.autoQuality || (state !== 'paused' && state !== 'menu') || this.ctx.coop || this.ctx.pvp?.active) return false;
+    if (!this.adaptive || !s.autoQuality || (state !== 'paused' && state !== 'menu') || this.ctx.coop || this.ctx.pvp?.active) return false;
     const level = this.recommended;
     if (level >= s.quality) return false;
     this.autoLevel = s.quality = level;
@@ -63,6 +101,7 @@ export class PerformanceGuide {
   }
 
   reset(): void {
+    if (this.adaptive) this.setAdaptive(false);
     this.sample = undefined;
     this.sampledSettings = '';
     this.autoLevel = this.settings.quality = this.profile.level;
@@ -122,7 +161,7 @@ export class PerformanceGuide {
 
   private options(): string {
     const s = this.settings;
-    return [(s.autoQuality ? 'Auto ' : '') + QUALITY_LEVELS[s.quality], PHYSICAL_BODY_COUNTS[s.bodies] + ' physical bodies',
+    return [(s.autoQuality ? 'Auto ' : '') + QUALITY_LEVELS[s.quality], this.adaptive ? 'Adaptive on' : 'Adaptive off', PHYSICAL_BODY_COUNTS[s.bodies] + ' physical bodies',
       'Mess ' + MESS_NAMES[s.mess], 'Gore ' + GORE_LEVELS[s.gore], 'FOV ' + s.fov].join(' · ');
   }
 

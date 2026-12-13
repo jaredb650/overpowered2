@@ -173,7 +173,7 @@ On `LightVolumeBakeInput` in `contracts.ts`: `voxelSize?`. The rest live on the 
 | `passes` | `{ ao, fog, bloom, shadows, decals, ssr }` booleans |
 | `moon` | The world's directional light. Colour changes also need `opMoonColor` |
 | `volume` | `LightVolume`: `stats`, `skyZenith`, `skyHorizon`, `bounce` |
-| `dynamicResolution` | `.enabled`, `.scale`. `?drs=1` forces it on under automation, `?drs=0` off |
+| `dynamicResolution` | `.enabled`, `.scale`. Off until the player enables adaptive optimization. A fresh automated benchmark can opt in with `?drs=1`. |
 | `measurePasses()` | Isolated GPU cost of each post pass |
 | `refreshStaticShadows()` | Re-render the static map once |
 | `renderSize()` | Internal size after quality and dynamic resolution |
