@@ -8,6 +8,7 @@ import type { SurfaceWoundBook } from '../surfaceWounds';
 import type { DamageCell } from './damageMemory';
 import type { FibreSpan } from './fibreMotion';
 import { nearbyTriangles } from './bindPatches';
+import { matchBridges, spanBridge } from './bridge';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
 import { splitAt } from './tissueField';
@@ -267,7 +268,7 @@ class TearBuilder {
     return hems.length ? hems : undefined;
   }
 
-  add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array): void {
+  add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array, partner?: Mouth): void {
     const { centre, outward, stage, radius } = m;
     const start = this.position.length / 3;
     nearby(g, m, hidden);
@@ -391,6 +392,15 @@ class TearBuilder {
         }
         return this.vertex(anchor, at.add(shift), sub, freedom, shade);
       }, (a, b, rows) => this.strip(a, b, rows), spans);
+      if (partner && spans) {
+        spanBridge(m, partner, at => {
+          const root = rootAt(g, at, outward, 0.015);
+          if (!root || edge(root.bind, m, all) < -0.001) return null;
+          if (m.pin && Math.abs(joint(root) - m.pin) > 0.14) return null;
+          return root;
+        }, (root, p, sub, flex, tone) => this.vertex(root, p, sub, flex, tone),
+        (a, b, rows) => this.strip(a, b, rows), spans);
+      }
       const hems = this.garment(m, all, roots);
       this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
         start, end: this.position.length / 3, hems, spans, cell });
@@ -457,7 +467,9 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     mouths.push(pins[i]!);
   }
   const mesh = new TearBuilder();
-  for (let i = 0; i < Math.min(MAX_PATCHES, mouths.length); i++) mesh.add(g, mouths[i]!, mouths, hidden);
+  const live = mouths.slice(0, MAX_PATCHES);
+  const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells) : undefined;
+  for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
   const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
   if (Gore4.tissue && base + MAX_WOUNDS <= d.length) {
     for (let i = 0; i < MAX_WOUNDS; i++) d[base + i] = pins[i]?.pin ?? 0;

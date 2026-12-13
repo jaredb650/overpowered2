@@ -537,6 +537,17 @@ if (vPart == ${Part.tear}) {
       if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
       sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
       sLight = 0.46;
+    } else if (vSub == 9) {
+      // Wet raised edges around a stretched strip. Keep the centre darker
+      // than the folded edge and let the narrow cord underneath show through.
+      vec2 grain = vec2(vFibre.y * 0.49 + sin(t * 11.0) * 0.05, t * 0.14);
+      float thread = texture2D(tDetail, grain).g;
+      float lip = smoothstep(0.25, 0.47, abs(vFibre.y - 0.5) + (thread - 0.5) * 0.16);
+      float tension = 4.0 * t * (1.0 - t);
+      sAlb = mix(vec3(0.083, 0.001, 0.003), vec3(0.39, 0.022, 0.015), tension * 0.62);
+      sAlb += vec3(0.33, 0.107, 0.065) * (lip * 0.85 + 0.43 * smoothstep(0.55, 0.88, thread));
+      sAlb *= 0.40 + 0.69 * thread + 0.39 * ridges;
+      sLight = 0.49 + 0.20 * tension;
     } else if (vSub == 6) {
       // A slim convex ridge on a translucent strand. A red meniscus at
       // the edge lets the centre catch a glint even inside a dark recess.

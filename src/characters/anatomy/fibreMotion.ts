@@ -13,6 +13,9 @@ export interface FibreSpan {
   /** Zero for a bridge, -1 and 1 for its two ends after separation. */
   side?: number;
   thread?: number;
+  /** A shared strip can receive a contact on either side. */
+  neighbour?: DamageCell;
+  outer?: boolean;
 }
 
 type Attribute = BufferAttribute | InterleavedBufferAttribute;
@@ -45,9 +48,10 @@ export class FibreMotion {
   private readonly travel: number;
   private quiet = 0;
   private parted: boolean;
+  neighbourHit = false;
 
   constructor(readonly span: FibreSpan, cell: DamageCell, normal: V, source: Float32Array, old?: FibreMotion) {
-    const last = span.rows - 1, bridge = span.side === 0, deep = span.side !== undefined;
+    const last = span.rows - 1, bridge = span.side === 0, deep = span.side !== undefined && !span.outer;
     const split = old?.span.side === 0 && !bridge;
     // Most of the mesh survives a refit. Keep its point storage and velocity.
     // A split needs the original chord intact until both halves have sampled it.
@@ -92,6 +96,8 @@ export class FibreMotion {
   }
 
   step(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): boolean {
+    impulse ||= this.neighbourHit;
+    this.neighbourHit = false;
     // A rotating limb can accelerate one rim while the opposite rim is still.
     load.copy(this.lever).applyMatrix3(spin).add(change).applyQuaternion(inv).clampLength(0, 1.65);
     if (reset || impulse || this.parted || load.lengthSq() > 1e-6 || down.distanceToSquared(this.gravity) > 1e-5) {
@@ -101,7 +107,7 @@ export class FibreMotion {
 
     const line = this.line, last = line.length - 1, end = this.span.side === 0 ? last - 1 : last;
     if (impulse) {
-      const outer = this.span.side === undefined;
+      const outer = this.span.side === undefined || this.span.outer;
       load.addScaledVector(n, this.release * (outer ? 0.63 : 1))
         .addScaledVector(this.radial, this.release * (outer ? 1.42 : 0.79));
     }
@@ -116,7 +122,7 @@ export class FibreMotion {
       s.v.addScaledVector(load, s.flex).clampLength(0, 2.1);
     }
     if (reset && !impulse) return true;
-    const steps = Math.min(8, Math.ceil(dt * 120 - 1e-7)), h = Math.min(1 / 120, dt / steps);
+    const steps = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 1e-7))), h = Math.min(1 / 120, dt / steps);
     const weight = 3.4 + 4.6 * this.exposure;
     for (let step = 0; step < steps; step++) {
       for (let i = 1; i <= end; i++) {

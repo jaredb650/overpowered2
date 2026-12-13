@@ -59,6 +59,7 @@ describe('load across neighbouring openings', () => {
     expect(book.cells.map(c => c.hits)).toEqual([1, 1]);
     tick(1);
     const b = fixture();
+    b.data.set(data);
     b.book.load(book.save());
     expect(b.book.cells.map(c => c.breaks)).toEqual([0x10, 1]);
     b.hit(1.5, 0.03, -0.25);

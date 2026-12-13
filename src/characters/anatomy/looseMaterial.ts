@@ -64,6 +64,7 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
       fibres = edge.spans.map(span => {
         const before = old?.fibres?.find(f => f.span.key === span.key && (f.span.side === span.side || f.span.side === 0));
         const fibre = new FibreMotion(span, edge.cell!, edge.normal, source, before);
+        fibre.neighbourHit = !!before?.neighbourHit || (struck >= 0 && span.neighbour?.slot === struck);
         // A refit can happen between two passes of the same tick. Keep the
         // previous bend on the new mesh without advancing the solver twice.
         if (before) fibre.write(position!, normal!, source, restNormals!);

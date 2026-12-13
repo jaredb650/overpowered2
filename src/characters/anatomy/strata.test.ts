@@ -470,3 +470,86 @@ describe('local tissue motion', () => {
     expect(peak).toBeLessThan(0.024);
   });
 });
+
+describe('the bridge between openings', () => {
+  function pair(gap: number, cx = 0, z = 0) {
+    const s = sample();
+    const apply = (x: number, time: number, cz: number) => {
+      s.book.add({ ...s.mark, cx: x, cz, radius: 0.0125, depth: 0.05 }, true, 0, undefined, time);
+      s.show();
+    };
+    apply(cx, 0, 0);
+    apply(cx + 0.03, gap, z);
+    return s;
+  }
+
+  it('holds a tapered lip at two real anchors until the facing links fail', () => {
+    const held = pair(1 / 60), torn = pair(0.5);
+    expect(rows(held, 9)).toHaveLength(11 * 5);
+    expect(rows(torn, 9)).toHaveLength(2 * 6 * 5);
+    for (const s of [held, torn]) {
+      expect(s.inside.children).toHaveLength(1);
+      expect(rows(s, 6)).toHaveLength(11 * 3);
+      const pos = s.geometry().attributes.position!;
+      const rest = pos.array.slice();
+      const ids = rows(s, 9);
+      const centre = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, ids[i * 5 + 2]!);
+      if (s === held) expect(centre(5).distanceTo(centre(6))).toBeLessThan(0.01);
+      else expect(centre(5).distanceTo(centre(11))).toBeGreaterThan(0.01);
+      advance(s, 0);
+      advance(s, 1 / 60);
+      for (const i of [...rows(s, 9, 0), ...rows(s, 9, 1)]) expect(movement(s, rest, i).length()).toBe(0);
+      expect(movement(s, rest, ids[27]!).length()).toBeGreaterThan(0.0001);
+      const copy = sample();
+      copy.data.set(s.data);
+      copy.book.load(s.book.save());
+      copy.show();
+      expect(rows(copy, 9)).toHaveLength(ids.length);
+      expect(rows(copy, 6)).toHaveLength(33);
+      expect(copy.geometry().attributes.position!.array).toEqual(rest);
+    }
+  });
+
+  it('keeps ownership across a return to the first opening and retires exhausted material', () => {
+    const s = pair(1 / 60);
+    const initial = s.inside.children[0]!;
+    const hit = (time: number) => {
+      s.book.add({ ...s.mark, radius: 0.0125, depth: 0.05 }, true, 0, undefined, time);
+      s.show();
+      advance(s, time);
+    };
+    advance(s, 1 / 60);
+    hit(0.27);
+    expect(s.book.cells[0]!.slot).toBeGreaterThan(s.book.cells[1]!.slot);
+    expect(rows(s, 9)).toHaveLength(60);
+    expect(s.inside.children[0]).toBe(initial);
+    for (let i = 1; i < 5; i++) hit(0.27 + i / 30);
+    expect(rows(s, 9)).toHaveLength(0);
+    expect(s.inside.children[0]).toBe(initial);
+  });
+
+  it('leaves a missing root or stacked surface clear and uses no extra random draws', () => {
+    expect(rows(pair(1 / 60, 0.106), 9)).toHaveLength(55);
+    expect(rows(pair(1 / 60, 0, 0.009), 9)).toHaveLength(0);
+    const clipped = sample();
+    for (const cx of [0, 0.03]) {
+      clipped.book.add({ ...clipped.mark, cx, cy: 0.145, radius: 0.0125, depth: 0.05 }, true, 0);
+    }
+    clipped.show();
+    expect(rows(clipped, 9)).toHaveLength(0);
+    const saved = Gore4.tissue;
+    const draws = vi.spyOn(Math, 'random');
+    try {
+      pair(1 / 60);
+      const calls = draws.mock.calls.length;
+      draws.mockClear();
+      Gore4.tissue = false;
+      const base = pair(1 / 60);
+      expect(rows(base, 9)).toHaveLength(0);
+      expect(draws.mock.calls.length).toBe(calls);
+    } finally {
+      draws.mockRestore();
+      Gore4.tissue = saved;
+    }
+  });
+});
