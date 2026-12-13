@@ -97,3 +97,11 @@ Top row before, bottom row after. Left to right, one surviving hit at 1.32 m, si
 ![First-person gear at three exposure levels](return.webp)
 
 Type checking and 882 viewmodel and melee tests passed with one existing to-do. The new tests cover accumulation mid-flight, stability after layer reordering and clearing during flight. The five recorded cases, including a pellet spread, ran without browser errors.
+
+## 8. Separate the sound of the contact
+
+`impactLayers=0` disables the timing change. In 5 ms RMS windows, the range SMG sample peaked at 10 ms and all five thuds peaked at 5–10 ms. The longer body samples have much later peaks. The first two layers competed for the same instant. Now the shot, hit marker and Combat's initial material sound keep their original timing. A flesh thud starts 14 ms later at 90% of the previous pitch, followed by the wet confirmation at 26 ms for survivors. There are no extra voices or timers. Machines, blocked contacts and head hits keep their existing paths. The two blunt loads have a dry sound in Combat and no longer get the extra wet confirmation or new gear spatter.
+
+Two full-speed Web Audio captures of the same range input each recorded one arm hit, three chest hits and one kill. The original ran at 59.7 captured frames per second and peaked at −0.4 dB. The revision ran at 59.8 and peaked at −0.5 dB. These are independent real-time takes on Linux with music off. Sample choices and frame timing can vary. The recordings and unit checks verify the signal and scheduling. Perceived balance on laptop speakers still needs a listening pass.
+
+Type checking and 152 audio and viewmodel tests passed. The checks include one confirmation for a group of pellets, successive hits, pause, kill, blunt loads and machine hits.

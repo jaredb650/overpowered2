@@ -36,6 +36,7 @@ export const DevFlags = {
   closeSpatter: gore3('closeSpatter'),
   returnSpray: gore3('returnSpray'),
   impactMix: gore3('impactMix'),
+  impactLayers: gore3('impactLayers'),
   compression: gore3('compression'),
   impactTiming: gore3('impactTiming'),
   followThrough: gore3('followThrough'),

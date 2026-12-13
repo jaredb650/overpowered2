@@ -431,18 +431,18 @@ describe('casing impacts', () => {
 });
 
 describe('body hit reactions', () => {
-  interface Played { id: string; volume: number; pitch: number; spatial: boolean }
+  interface Played { id: string; volume: number; pitch: number; spatial: boolean; delay: number }
   const rig = () => {
     const ctx = makeCtx({ enemies: { alive: [] } as unknown as Ctx['enemies'] });
     const plays: Played[] = [];
     const audio = {
-      play: (id: string, o: PlayOptions = {}) => plays.push({ id, volume: o.volume ?? 1, pitch: o.pitch ?? 1, spatial: o.position !== undefined }),
+      play: (id: string, o: PlayOptions = {}) => plays.push({ id, volume: o.volume ?? 1, pitch: o.pitch ?? 1, spatial: o.position !== undefined, delay: o.delay ?? 0 }),
     } as unknown as AudioSystem;
     const reactions = new Reactions(ctx, audio);
-    const hit = (source: string, type: DamageType, amount: number, force: number, over: Partial<DamageResult> = {}, enemy = 'trooper') => {
+    const hit = (source: string, type: DamageType, amount: number, force: number, over: Partial<DamageResult> = {}, enemy = 'trooper', load?: DamageInfo['load']) => {
       ctx.events.emit('enemy:hit', {
         enemy: { id: enemy, machine: enemy === 'drone', center: new Vector3() } as unknown as EnemyInstance,
-        damage: { amount, type, point: new Vector3(4, 1, 20), dir: new Vector3(0, 0, 1), force, source },
+        damage: { amount, type, point: new Vector3(4, 1, 20), dir: new Vector3(0, 0, 1), force, source, load },
         result: { dealt: amount, killed: false, headshot: false, severed: [], blocked: false, ...over },
       });
     };
@@ -482,6 +482,34 @@ describe('body hit reactions', () => {
     expect(r.plays.find(p => p.id === 'hit_punch')!.spatial).toBe(true);
     expect(r.plays.find(p => p.id === 'hit_confirm')!.spatial).toBe(false);
     expect(r.count('hit_marker')).toBe(10);
+  });
+
+  it('keeps the marker immediate, staggers the two body layers and leaves machines alone', () => {
+    const r = rig();
+    r.hit('smg', 'bullet', 25, 0);
+    expect(r.plays.find(p => p.id === 'hit_marker')!.delay).toBe(0);
+    r.endFrame();
+    const thud = r.plays.find(p => p.id === 'hit_punch')!.delay;
+    const wet = r.plays.find(p => p.id === 'hit_confirm')!.delay;
+    expect(thud).toBeGreaterThan(0);
+    expect(wet).toBeGreaterThan(thud);
+    expect(wet).toBeLessThan(0.03);
+    const machine = rig();
+    machine.hit('smg', 'bullet', 25, 0, {}, 'drone');
+    machine.endFrame();
+    expect(machine.plays.find(p => p.id === 'hit_punch')!.delay).toBe(0);
+    expect(machine.count('hit_confirm')).toBe(0);
+  });
+
+  it('keeps the hit marker without wet confirmation or a second punch for blunt loads', () => {
+    for (const load of ['rubber', 'flash'] as const) {
+      const r = rig();
+      r.hit('smg', 'bullet', 25, 0, {}, 'trooper', load);
+      r.endFrame();
+      expect(r.count('hit_marker')).toBe(1);
+      expect(r.count('hit_confirm')).toBe(0);
+      expect(r.count('hit_punch')).toBe(0);
+    }
   });
 
   it('hears six pellets on one frame as one heavier hit', () => {

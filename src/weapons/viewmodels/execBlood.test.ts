@@ -59,6 +59,10 @@ it('keeps close spatter off the scene, protected hits and distant targets and li
   r.onStrike({}, { ...hit, surface: { part: 1 } }, result);
   r.onStrike({}, { ...hit, point: new THREE.Vector3(0, 0, 4) }, result);
   r.onStrike({ machine: true }, hit, result);
+  for (const load of ['rubber', 'flash']) {
+    r.onStrike({}, { ...hit, load }, result);
+    r.onKill({ enemy: {}, damage: { ...hit, load } });
+  }
   r.onStrike({}, { ...hit, source: 'other' }, result);
   expect(coats).toBe(0);
   for (let i = 0; i < 8; i++) r.onStrike({}, hit, result);

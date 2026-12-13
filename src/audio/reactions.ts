@@ -11,6 +11,7 @@ import type { DamageResult, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { ZoneId } from '../enemies/wounds/rules';
 import { clamp, lerp, rand } from '../core/math';
 import { WEAPONS } from '../weapons/data';
+import { isBlunt } from '../weapons/mattock';
 import { ALLY_SOURCE } from '../allies/data';
 import { soldierOf } from '../enemies/outpost/soldier';
 import type { RoomId } from './reverb';
@@ -170,6 +171,7 @@ export class Reactions {
   private held = false;
   private heldMachine = false;
   private heldKill = false;
+  private splitLayers = false;
   private lastFlesh = -1;
   private lastFleshUid = -1;
   private burst = 0;
@@ -303,6 +305,8 @@ export class Reactions {
   private bodyHit(enemy: EnemyInstance, damage: DamageInfo, result: DamageResult, now: number): void {
     // The player's own guns only. Sentries and call-ins hit with Combat's sound, and must not spend the gap a trigger pull needs.
     if (result.blocked || !BODY_HIT_TYPES.has(damage.type) || !Object.hasOwn(WEAPONS, damage.source)) return;
+    // Combat already supplies the dry thud for the two blunt loads.
+    if (DevFlags.impactLayers && isBlunt(damage.load)) return;
     if (result.headshot) {
       // Pellets land in any order, so a body pellet ahead of this one on the frame is let go as well.
       this.held = false;
@@ -320,6 +324,8 @@ export class Reactions {
     this.held = true;
     this.heldMachine = isMachine(enemy);
     this.heldKill = killed;
+    this.splitLayers = DevFlags.impactLayers && !this.heldMachine && !damage.vaporize &&
+      (!damage.surface || damage.surface.part === -1);
     this.pelletCount = 0;
     if (DevFlags.impactMix && !this.heldMachine) {
       // Keep the first transient crisp. Successive hits on this body trade
@@ -354,11 +360,19 @@ export class Reactions {
       l.punchPitch *= 1 - 0.13 * spread;
       l.confirmPitch *= 1 - 0.07 * spread;
     }
+    // The shot and the marker speak immediately. The thuds in our pack
+    // peak 5–10 ms in, right on top of the shot. Place their low end on
+    // the release of the shot, then expose the wet attack in the gap
+    // before the longer body sample. All on the existing audio clock.
+    const split = held && this.splitLayers;
     if (held && this.heldMachine) this.play('hit_punch', this.heldAt, l.punchVolume * MACHINE_PUNCH, l.punchPitch * MACHINE_PITCH);
-    else if (held) this.play('hit_punch', this.heldAt, l.punchVolume, l.punchPitch);
+    else if (held) this.play('hit_punch', this.heldAt, l.punchVolume,
+      split ? l.punchPitch * 0.9 : l.punchPitch, split ? 0.014 : 0);
     if (wound) this.play(wound);
     // The kill marker is a kill's 2D confirmation, as it is the plain marker's.
-    else if (held && !this.heldMachine && !this.heldKill) this.play('hit_confirm', undefined, l.confirmVolume, l.confirmPitch);
+    else if (held && !this.heldMachine && !this.heldKill) {
+      this.play('hit_confirm', undefined, l.confirmVolume, l.confirmPitch, split ? 0.026 : 0);
+    }
   }
 
   /** `enemy:wounded` comes once per man per zone, so each tier says something new. */

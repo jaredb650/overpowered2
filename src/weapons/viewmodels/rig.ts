@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { BAYONET } from '../bayonetData';
+import { isBlunt } from '../mattock';
 import { clamp, damp, lerp, mulberry32, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
 import { enqueueIdle } from '../../core/idleBudget';
@@ -998,7 +999,7 @@ export class Rig implements ViewmodelRig {
   }
 
   private onKill(e: KillEvent): void {
-    if (e.enemy.machine) return;
+    if (e.enemy.machine || (DevFlags.closeSpatter && isBlunt(e.damage.load))) return;
     const d = e.damage;
     const from = e.enemy.center;
     const amount = killBlood(d.type, e.gibbed, e.headshot, e.sliced, d.vaporize === true) * closeness(from.distanceTo(this.ctx.player.eye));
@@ -1006,7 +1007,7 @@ export class Rig implements ViewmodelRig {
   }
 
   private onStrike(enemy: EnemyInstance, d: DamageInfo, result: DamageResult): void {
-    if (enemy.machine || !(result.dealt > 0)) return;
+    if (enemy.machine || !(result.dealt > 0) || isBlunt(d.load)) return;
     if (this.byBlade(d)) {
       this.spatter(d.point, VmBloodTuning.blow * closeness(d.point.distanceTo(this.ctx.player.eye)), true);
       return;
