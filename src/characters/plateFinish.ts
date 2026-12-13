@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { characterDetail } from './material';
+import { DevFlags } from '../core/devflags';
+import { characterDetail, lampCeiling } from './material';
 
 /** Same paint grain as the baked suit, in plate space so it follows the bone and instanced props.
  * uv.x is the exposure of a rolled edge to abrasion (zero on plain faces and debris). */
 export function plateFinish(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.uniforms.tPlateDetail = { value: characterDetail() };
+  if (DevFlags.plateWear && DevFlags.armourMarks) {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${lampCeiling('3.5')}`);
+  }
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec4 vPlate;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlate = vec4(position, uv.x);');

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DevFlags } from '../core/devflags';
 import type { DecalSound } from './decalSound';
 import type { CraterSet, CraterTier, DecalKind, DecalSystem } from '../core/contracts';
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
@@ -291,6 +292,7 @@ export class Decals implements DecalSystem {
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
+    if (DevFlags.plateWear && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_PLATE_WEAR: 1 };
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;

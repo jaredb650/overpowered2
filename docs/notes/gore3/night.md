@@ -43,3 +43,13 @@ A controlled view from behind the target with `clutch=0` shows one contact above
 ![Separate paths forming on the back of the vest](runoff.webp)
 
 Type checking and 60 targeted tests passed, including coverage on repeated, stationary and boundary samples. This revision also fixes an optional field access in the drop test from `2c60cc3cd`.
+
+## 4. Stopped on a plate
+
+`plateWear=0` restores the earlier response to the lamp and metal marks. The plate finish now rolls off strong direct light. The existing decal renders the original flakes around a darker dent with a raised metal crescent. A tighter projection depth reduces paint spilling over an edge. No changes to the contact, the plate's health, the deformation model or the break roll.
+
+The Brute's sleeve under the same inputs with this feature disabled above, enabled below. These are crops from a camera tracking the marked mesh. From left to right, an edge contact, direct light, and the player light hidden. Each one was stopped. Part of a mark on the lip can be lost at the edge. In the separate five-hit burst the chest plate came off and shattered. Its marks are retired with it.
+
+![Warm light and shadow on the outer plate](steel.webp)
+
+42 targeted armour, decal and corpse checks passed. The WebGL capture recorded no browser errors.
