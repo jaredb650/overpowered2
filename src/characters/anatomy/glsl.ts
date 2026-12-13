@@ -141,6 +141,7 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_HOLE ${K.hole}
 #define OP2_CHANNEL ${WoundRegion.channel * 8}
 #define OP2_CRANIAL ${WoundRegion.cranial * 8}
+#define OP2_IMPACT ${WoundRegion.impact * 8}
 #define OP2_EXIT ${K.exit}
 #define OP2_CRATER ${K.crater}
 #define OP2_GASH ${K.gash}

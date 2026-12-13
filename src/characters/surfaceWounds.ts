@@ -12,7 +12,7 @@ export class SurfaceWoundBook extends WoundBook {
       super.add(wound);
       return;
     }
-    const mark = DevFlags.woundGrowth ? this.weather(wound) : wound;
+    const mark = this.weather(wound);
     if (this.count === MAX_WOUNDS) this.recycle();
     this.lastPromoted = false;
     this.append(mark);
@@ -24,7 +24,24 @@ export class SurfaceWoundBook extends WoundBook {
    * bind space makes this survive pose changes, severing and corpse baking.
    * Only the new visual cut grows. Nothing reports a gameplay promotion. */
   private weather(w: WoundSpec): WoundSpec {
-    if (w.kind !== WoundKind.hole || w.hx || w.hy || w.hz || w.regions & WoundRegion.cranial) return w;
+    if (w.hx || w.hy || w.hz || w.regions & (WoundRegion.cranial | WoundRegion.channel)) return w;
+    const layers = DevFlags.layeredWounds;
+    if (w.kind === WoundKind.crater && layers) {
+      const out = Object.assign(this.worn, w);
+      out.regions |= WoundRegion.impact;
+      return out;
+    }
+    if (w.kind !== WoundKind.hole || (!layers && !DevFlags.woundGrowth)) return w;
+    // The outer material breaks back a few millimetres beyond a small contact.
+    // Keep the input immutable: gameplay, the exit and the blood walker each use it.
+    const out = Object.assign(this.worn, w);
+    if (layers) {
+      out.regions |= WoundRegion.impact;
+      const breakBack = Math.min(w.radius * 0.42, 0.0055, Math.max(0, (0.031 - w.radius) * 0.5));
+      out.radius = Math.max(w.radius, Math.min(w.limit, w.radius + breakBack));
+      out.ragged = Math.max(0.56, w.ragged);
+    }
+    if (!DevFlags.woundGrowth) return out;
     let wear = 0;
     const d = this.texels;
     for (let i = 0; i < this.count && wear < 4; i++) {
@@ -36,17 +53,16 @@ export class SurfaceWoundBook extends WoundBook {
       if (d[o + 4] || d[o + 5] || d[o + 6]) continue;
       const dx = w.cx - d[o]!, dy = w.cy - d[o + 1]!, dz = w.cz - d[o + 2]!;
       const dist2 = dx * dx + dy * dy + dz * dz;
-      const reach = Math.min(0.065, w.radius + d[o + 7]! + 0.012);
+      const reach = Math.min(0.065, out.radius + d[o + 7]! + 0.012);
       if (dist2 >= reach * reach) continue;
       const ax = d[o + 8]!, ay = d[o + 9]!, az = d[o + 10]!;
       if (ax * w.nx + ay * w.ny + az * w.nz <= 0.55 * Math.hypot(ax, ay, az)) continue;
       wear += 1 - dist2 / (reach * reach);
     }
-    if (wear === 0) return w;
-    const out = Object.assign(this.worn, w);
+    if (wear === 0) return out;
     const load = Math.min(1, wear / 4);
-    out.radius = Math.max(w.radius, Math.min(w.limit, w.radius * (1 + 1.35 * load)));
-    out.ragged = w.ragged + (1 - w.ragged) * load;
+    out.radius = Math.max(out.radius, Math.min(w.limit, out.radius * (1 + 1.35 * load)));
+    out.ragged += (1 - out.ragged) * load;
     out.depth = w.depth + Math.min(0.035, Math.max(0, 0.2 - w.depth)) * load;
     if (wear >= 2.5 && out.radius >= 0.024) out.kind = WoundKind.crater;
     return out;

@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { IMPACT_EDGE, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
 export { FIRE_REACH };
@@ -573,6 +574,7 @@ sRough = clamp(sRough + sH * 0.26, 0.05, 1.0);
 float sBumpScale = dot(vDetailW, vec4(0.00035, 0.0005, 0.00011, 0.0004));
 vec3 sGlow = vec3(0.0);
 float sWoundH = 0.0;
+float sCut = 0.0, sFilm = 0.0;
 // How much of this pixel is raw flesh laid bare (SKIN_GONE): it is lit warm from the eye, or red would be black here.
 float sBare = 0.0;
 // How much of this pixel is burnt (char, soot, cooked flesh), and the most light such a pixel gives back whatever is
@@ -681,6 +683,14 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       vec3 arterial = vec3(0.36, 0.010, 0.012);
       vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.85), thick) * sDried;
       damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
+      #ifdef OP2_LAYERED_WOUNDS
+      // Weave breaks the edge of a fresh stain. Keep thin films translucent
+      // and let the dark, wet middle take a small moving highlight.
+      sFilm = damp;
+      stainCol *= mix(vec3(0.74, 0.75, 0.80), vec3(0.45, 0.50, 0.57), thick) * (0.85 + grain * 0.3);
+      sEmis *= 1.0 - damp * 0.86;
+      sWoundH += thick * (0.00040 + 0.00044 * micro.a) * (1.0 - sDry);
+      #endif
       sAlb = mix(sAlb, stainCol, damp * mix(mix(0.88, 0.97, hard), 0.99, thick));
       #else
       vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
@@ -717,6 +727,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
     float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0, headRim = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
+    float impactSize = 0.0, impactWear = 0.0;
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
     // the body lies flat to it, because this is only ever the wobble in an edge.
@@ -780,6 +791,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edge = m;
           edgeAt = t0.xyz;
           edgeAxis = axis;
+          #ifdef OP2_LAYERED_WOUNDS
+          impactSize = (code & OP2_IMPACT) != 0 ? t1.w : 0.0;
+          impactWear = ragged;
+          #endif
           rimWidth = kind == OP2_GASH ? clamp(radius * 0.65, 0.011, 0.022) : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
           headRim = cranial ? 1.0 : 0.0;
           if (cranial) rimWidth = clamp(radius * 0.19, 0.003, 0.007);
@@ -799,6 +814,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         }
       }
     }
+    #ifdef OP2_LAYERED_WOUNDS
+    ${IMPACT_EDGE}
+    #endif
     // Flesh lies a few centimetres behind gear and a hole is narrow, so from most angles a small hole would look past it
     // to the dark. The last of the skin inside the tear is drawn as the wall of the wound instead, falling away into it.
     #ifdef OP2_WOUND_DISCARD
@@ -836,6 +854,11 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     }
     float ring = 1.0 - smoothstep(0.0, rimWidth * 3.0, edge);
     float rim = 1.0 - smoothstep(0.0, rimWidth, edge);
+    #ifdef OP2_LAYERED_WOUNDS
+    if (impactSize > 0.0 && ring > 0.0 && wCooked < 0.01) {
+      ${IMPACT_SURFACE}
+    } else {
+    #endif
     #ifdef OP2_KIT_HOLES
     vec3 kitAlb = sAlb;
     float kitBare = sBare, kitWoundH = sWoundH, kitRough = sRough;
@@ -971,6 +994,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       }
     }
     #endif
+    #ifdef OP2_LAYERED_WOUNDS
+    }
+    #endif
     if (pit > 0.0 || torn > 0.0) {
       sAlb = mix(sAlb, vec3(0.3, 0.3, 0.32), torn);
       sMetal = mix(sMetal, 1.0, torn);
@@ -992,7 +1018,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   }
 
   // A dull red pulse: a bright full-body flash read as cartoonish. Hit markers carry the confirmation.
-  sGlow += vec3(0.5, 0.05, 0.03) * flash * 0.45;
+  sGlow += vec3(0.5, 0.05, 0.03) * flash * 0.45 * (1.0 - sCut);
 }
 #endif
 #ifdef OP2_CHARRED
@@ -1082,7 +1108,7 @@ const FRAG_EMISSIVE = /* glsl */ `
   ${OPENS ? `// On char the rim is taken off the surface as built: off the bumped one it drew a pale blue line along every split
   // in the crust, so a burnt body looked chalked on (seen in stage 1's close-ups).
   float op2Rim = pow(1.0 - saturate(dot(normalize(mix(normal, sFlat, sCoal)), normalize(vViewPosition))), 3.0);` : 'float op2Rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);'}
-  totalEmissiveRadiance += sAlb * sEmis * uEmissive + sGlow + vec3(0.32, 0.48, 0.72) * (op2Rim * uRim * vColorAO.a);
+  totalEmissiveRadiance += sAlb * sEmis * uEmissive + sGlow + vec3(0.32, 0.48, 0.72) * (op2Rim * uRim * vColorAO.a * (1.0 - sCut));
 }
 `;
 
@@ -1133,6 +1159,9 @@ const FRAG_AO = /* glsl */ `
     float op2Lum = min(dot(op2Lit, vec3(0.2126, 0.7152, 0.0722)), OP2_BARE_MOST);
     reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sBare * OP2_BARE_GAIN);
   }
+  #ifdef OP2_LAYERED_WOUNDS
+  ${IMPACT_LIGHT}
+  #endif
   ${lampCeiling('uMost')}
 }
 `;
@@ -1280,6 +1309,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (bloodMap && DevFlags.bloodFlow) material.defines = { ...material.defines, OP2_BLOOD_FLOW: 1 };
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
+  if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
   if (o.wounds && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_KIT_HOLES: 1 };

@@ -26,6 +26,7 @@ const gore3 = (name: string) => on('gore3') && on(name);
 export const DevFlags = {
   liquidSheets: gore3('liquidSheets'),
   woundGrowth: gore3('woundGrowth'),
+  layeredWounds: gore3('layeredWounds'),
   wallBrace: gore3('wallBrace'),
   wetTransfer: gore3('wetTransfer'),
   closeSpatter: gore3('closeSpatter'),

@@ -1,0 +1,76 @@
+/**
+ * Wound-local tearing on precise surface contacts. Evaluate once after the
+ * closest-edge search, in bind space. No new textures, varyings or passes.
+ * The angular coordinate wraps a whole number of cells, including the seam.
+ */
+export const IMPACT_EDGE = /* glsl */ `
+  float splitTip = 0.0, splitWall = 0.0, splitSeed = 0.0;
+  if (impactSize > 0.0 && edge < 0.07) {
+    vec3 radial = vBind - edgeAt;
+    vec3 tangent = normalize(cross(edgeAxis, abs(edgeAxis.y) < 0.9 ? vec3(0,1,0) : vec3(1,0,0)));
+    vec2 plane = vec2(dot(radial, tangent), dot(radial, cross(edgeAxis, tangent)));
+    float phase = fract(dot(edgeAt, vec3(41.7, 17.23, 69.1)));
+    float turn = atan(plane.y, plane.x + 1e-7) * 0.15915494 + phase + 0.5;
+    // Eight divergent splits of unequal length. Splitting only a few sectors
+    // keeps the silhouette from turning into a gear at the smaller sizes.
+    float cell = fract(turn) * 8.0;
+    vec2 noise = fract((floor(cell) + phase * 9.0) * vec2(0.618034, 0.754878));
+    float notch = abs(fract(cell) - mix(0.29, 0.71, noise.y) + 0.09 * tear);
+    splitSeed = noise.x;
+    splitTip = (1.0 - smoothstep(0.0, 0.18 + 0.13 * noise.y, notch)) * smoothstep(0.23, 0.93, noise.x);
+    splitWall = (1.0 - smoothstep(0.0, 0.48, notch)) * noise.y;
+    float gain = 0.54 + 0.46 * impactWear;
+    edge -= min(impactSize, 0.035) * gain * (splitTip * 0.22 + splitWall * 0.17 - 0.05);
+    rimWidth = clamp(impactSize * 0.62, 0.008, 0.026);
+    funnel = min(impactSize * (0.54 - 0.10 * impactWear), 0.021);
+  }
+`;
+
+/** Wet cut wall, irregular raised crest, and crushed or fraying substrate. */
+export const IMPACT_SURFACE = /* glsl */ `
+  float d = edge / rimWidth;
+  float weave = vDetailW.y;
+  float shell = vDetailW.z;
+  float fray = 0.32 * tear + 0.24 * tearBig + 0.16 * (micro.g - 0.5);
+  float wetEdge = d + fray - 0.38 * splitTip - 0.34 * splitWall;
+  float damp = 1.0 - smoothstep(0.27, 1.48 + 0.49 * impactWear, wetEdge);
+  float ridge = (1.0 - smoothstep(0.03, 0.45, abs(d - 0.11 + fray * 0.38)));
+  float nick = (1.0 - smoothstep(0.14, 1.65, d)) * splitTip;
+  float deep = smoothstep(0.01, 0.97, -edge / max(funnel, 0.0001));
+  float inside = 1.0 - smoothstep(-0.28, 0.07, d);
+  // A darker contact shadow under the lifted fold, with blood at the base.
+  vec3 pool = mix(vec3(0.068, 0.0018, 0.0038), vec3(0.205, 0.006, 0.009), grain) * sDried;
+  vec3 crease = mix(vec3(0.028, 0.0016, 0.003), vec3(0.003, 0.0002, 0.0006), deep);
+  vec3 inner = mix(pool * (0.92 + 0.48 * splitWall), crease, smoothstep(0.0, 0.78, deep + fray * 0.28));
+  vec3 outside = mix(sAlb, pool * (0.45 + 0.63 * grain), damp * 0.96);
+  // Fibres run beyond the torn weave. Chipped painted surfaces catch a few
+  // narrow glints of steel. Both leave the recessed centre open to the backing.
+  float chip = smoothstep(0.26, 0.76, micro.g * 0.5 + 0.52 * splitSeed + tear * 0.37);
+  float burr = min(1.0, ridge * (0.16 + 0.72 * chip) + nick * 0.23) * shell;
+  float fibre = weave * (ridge * chip + nick * smoothstep(0.45, 0.8, micro.g));
+  vec3 scraped = mix(sAlb * 0.16 + vec3(0.016, 0.006, 0.005), vec3(0.34, 0.28, 0.22), chip);
+  outside = mix(outside, mix(vec3(0.022, 0.016, 0.018), scraped, chip * 0.32), shell * damp);
+  outside = mix(outside, vec3(0.31, 0.28, 0.25), min(0.75, burr));
+  outside = mix(outside, sAlb * 0.52 + vec3(0.11, 0.071, 0.037), min(0.84, fibre));
+  vec3 bevel = mix(vec3(0.24, 0.009, 0.012), vec3(0.43, 0.048, 0.027), grain);
+  outside = mix(outside, bevel * sDried, ridge * (0.94 - 0.55 * weave) * (1.0 - shell));
+  sAlb = mix(outside, inner, inside);
+  sRough = mix(sRough, mix(0.24 + 0.38 * sDry, 0.60, deep), damp);
+  sMetal = mix(sMetal, burr * 0.77, damp);
+  sEmis *= 1.0 - damp;
+  sWoundH += rimWidth * (ridge * 0.28 + 0.22 * nick - 0.14 * damp - 0.58 * deep - 0.16 * inside);
+  sBare = mix(sBare, 0.56 * (1.0 - deep) * (1.0 - sDry * 0.78) * (1.0 - shell), damp);
+  sCut = max(sCut, damp * (1.0 - 0.36 * burr));
+`;
+
+/** Keep the opening dark even when the light by the eye blows the uniform out. */
+export const IMPACT_LIGHT = /* glsl */ `
+  if (sCut + sFilm > 0.0) {
+    float direct = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
+    float alb = max(0.001, dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722)));
+    float soft = mix(1.0, 1.0 / (1.0 + 0.48 * direct / alb), max(sCut, sFilm * 0.95));
+    reflectedLight.directDiffuse *= soft;
+    reflectedLight.directSpecular *= soft * (1.0 - 0.62 * sCut);
+    reflectedLight.indirectSpecular *= 1.0 - 0.56 * sCut;
+  }
+`;

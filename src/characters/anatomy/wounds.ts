@@ -36,7 +36,7 @@ export const WoundKind = {
 export type WoundKindId = (typeof WoundKind)[keyof typeof WoundKind];
 
 /** Which parts of the body a wound may touch. In the A-pose an arm lies inside a chest wound's slot, and a thigh inside the other's. */
-export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31, cranial: 32, channel: 64 } as const;
+export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31, cranial: 32, channel: 64, impact: 128 } as const;
 
 /** One wound on its way in. All in bind space, and `axis` is a unit vector pointing into the body. */
 export interface WoundSpec {
