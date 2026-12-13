@@ -9,11 +9,13 @@
 import * as THREE from 'three';
 import type { AnimAction, BalancePlant, CharacterAnimation, LocomotionInput } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
+import { Gore4 } from '../../core/gore4';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
 import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
+import { ImpactChain } from './propagation';
 import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
@@ -724,6 +726,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly brace = new HitSpring(12, 7, 0.65);
   private readonly follow = new ImpactRecovery();
   private wave?: ContactWave;
+  private chain?: ImpactChain;
+  private chainPending = 0;
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
   /** The parts of the body a hit has put on physics (`sway.ts`), made the first time one is asked for. */
@@ -890,6 +894,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
     this.follow.clear();
     this.wave?.clear();
+    this.chain?.clear();
     if (this.action) this.action.fall = undefined;
     this.cancelBalanceStep();
     const was = this.posture.prone;
@@ -1042,7 +1047,7 @@ export class HumanoidAnimator implements CharacterAnimation {
    * on this frame: every part is a kick to a spring, or the knee's ease, because gore reads a jump as speed if the same burst
    * kills (gore.md, "Nothing a hit does to the animation may land in one frame").
    */
-  private takeHit(name: string, dx: number, dy: number, dz: number, m: number, across: number, depth: number): void {
+  private takeHit(name: GoreRegion, dx: number, dy: number, dz: number, m: number, across: number, depth: number): void {
     const S = HitShape;
     const arm = isArmRegion(name);
     const leg = isLegRegion(name);
@@ -1070,8 +1075,13 @@ export class HumanoidAnimator implements CharacterAnimation {
       // The head would hold level over a dropped shoulder (`poseUpperBody` counters the trunk): it goes part of the way with it.
       this.hitHead.hit(0, 0, roll * S.headFollow * m, S.headMax);
     }
-    this.hitTrunk.hit(lean * m, twist * m, roll * m, S.trunkMax);
-    this.hitHips.hit(shift * m, -sink * m, back * m, S.hipsMax);
+    // Keep the local strike. Divert some of the simultaneous trunk and hip
+    // response into the linked joints, especially on a distant limb hit.
+    const travels = this.transmit(name, m, side, dx, dz);
+    const trunk = m * (travels ? arm ? 0.64 : leg ? 0.74 : 0.83 : 1);
+    const hips = m * (travels && !leg ? 0.72 : 1);
+    this.hitTrunk.hit(lean * trunk, twist * trunk, roll * trunk, S.trunkMax);
+    this.hitHips.hit(shift * hips, -sink * hips, back * hips, S.hipsMax);
 
     if (leg) {
       if (this.plan === 'biped') this.buckleLeg(side, Math.min(S.knee * m, S.kneeMax));
@@ -1089,14 +1099,39 @@ export class HumanoidAnimator implements CharacterAnimation {
     const armed = this.grip !== null && !this.armGoneR;
     for (let i = 0; i < 2; i++) {
       const own = i === 0 ? 1 : -1;
+      // A post-IK swing would break a two-hand grip or pull the palm off
+      // its support. Their elbow and shared target already take this hit.
+      if (travels && (this.balancePlant?.side === own || (armed && this.grip?.foregrip && !this.armGoneL))) continue;
       let share = arm ? (own === side ? 1 : 0) : name === 'head' ? 0 : own * side > 0 ? S.armFollow * Math.abs(side) : S.armOther;
       if (armed && i === 1) share *= S.gunArm;
       if (arm && armed && i === 0 && side < 0 && this.grip!.foregrip) share = S.gunArm * S.gunFollow;
+      if (travels && arm) share *= 0.74;
       if (share <= 0) continue;
       const swing = -dz * S.armSwing * share * m, out = (own * S.armOut - dx * S.armSwing) * share * m;
       this.hitArm[i]!.hit(swing, 0, out, S.armMax);
       this.hitFore[i]!.hit(Math.hypot(swing, out), 0, 0, S.armMax);
     }
+  }
+
+  private canTransmit(): boolean {
+    return !this.machine && this.plan === 'biped' && this.planBlend < 0.01 && !this.posture.scriptedPose &&
+      !this.posture.prone && this.posture.fours < 0.01 && this.posture.selfClock < 0 && !this.clipKind &&
+      !this.mover?.clip && !this.reloading && !this.shieldRot && this.stance !== 'blades' &&
+      (!this.action || this.action.kind === 'stagger');
+  }
+
+  private transmit(region: GoreRegion, size: number, side: number, dx: number, dz: number, kind?: ContactProfile['kind']): boolean {
+    if (!Gore4.propagation || size <= 0 || !this.canTransmit()) return false;
+    if (!this.chain) {
+      this.chain = new ImpactChain();
+      // An earlier velocity probe may have compiled the plan before a hit.
+      this.probePlan = null;
+    }
+    // Spend skipped animation frames on the earlier pressure only.
+    this.chain.step(this.chainPending);
+    this.chainPending = 0;
+    this.chain.push(region, size, side, dx, dz, kind);
+    return true;
   }
 
   braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile): void {
@@ -1116,7 +1151,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const dip = -side * (arm ? 0.14 : 0.08) * (1 - Math.abs(dx)) - dx * 0.12;
     this.brace.hit(fold * size, turn * size, dip * size, 0.32);
     const kind = profile?.kind;
-    if ((DevFlags.contactWave || DevFlags.catchBalance) && !this.posture.scriptedPose && !this.posture.prone &&
+    if ((DevFlags.contactWave || DevFlags.catchBalance || Gore4.propagation) && !this.posture.scriptedPose && !this.posture.prone &&
         !this.clipKind && !this.mover?.clip && this.posture.selfClock < 0 && kind !== 'fire' && kind !== 'shock' && kind !== 'true') {
       // Centreline hits still break the stance. The side alternates only between
       // distinct simulation steps, so the contacts in a single spread agree.
@@ -1126,12 +1161,16 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.hitSideAt = this.time;
         leadSide = this.hitSide * 0.46;
       }
+      const travels = this.transmit(region, size, leadSide, dx, dz, kind);
       if (DevFlags.contactWave) {
         const depth = ((point.z - this.root.position.z) * c + (point.x - this.root.position.x) * s) / this.shoulderX;
-        this.wave ??= new ContactWave();
-        this.wave.push(kind, region, size, leadSide, dx, dz, clamp(depth, -1, 1));
+        if (!this.wave) {
+          this.wave = new ContactWave();
+          this.probePlan = null;
+        }
+        this.wave.push(kind, region, travels ? size * 0.46 : size, leadSide, dx, dz, clamp(depth, -1, 1));
       }
-      if (DevFlags.contactWave) this.hitPriority = Math.max(this.hitPriority, 0.16);
+      if (DevFlags.contactWave || travels) this.hitPriority = Math.max(this.hitPriority, 0.16);
       // The ordinary flinch already has a larger catch. Here the body is on
       // physics. Move just one foot, only when locomotion is not taking over.
       // A low hit folds the torso forward over both knees. Sending a foot
@@ -1279,6 +1318,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.brace.clear();
     this.follow.clear();
     this.wave?.clear();
+    this.chain?.clear();
     this.catchDelay = this.catchHold = 0;
     this.hitStep = this.hitPriority = this.catchSide = 0;
     this.hitSideAt = -1;
@@ -1536,6 +1576,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       return;
     }
     this.onTick?.(dt);
+    if (this.chain?.active) this.chainPending += dt;
     if (lod >= 3) {
       this.hitPriority = Math.max(0, this.hitPriority - dt);
       this.lastLod = lod;
@@ -1593,6 +1634,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stepSprings(step, hitDt);
     this.stepAction(step, probing, hitDt);
     this.posture.step(step);
+    if (this.chain?.active) {
+      if (this.canTransmit()) this.chain.step(probing ? step : this.chainPending);
+      else this.chain.clear();
+      this.chainPending = 0;
+    }
 
     this.planBlend = damp(this.planBlend, this.plan === 'crawl' || this.plan === 'writhe' || this.posture.prone ? 1 : 0, 6, step);
     this.hopBlend = damp(this.hopBlend, this.plan === 'hop' ? 1 : 0, 7, step);
@@ -2075,6 +2121,16 @@ export class HumanoidAnimator implements CharacterAnimation {
       y += load.y * share;
       z += load.z * share;
     }
+    const chain = this.chain;
+    if (chain?.active) {
+      // A low contact compresses over the loaded leg first. A higher one
+      // arrives from above and puts the weight over the opposite foot.
+      const { hips, down } = chain;
+      const share = L * (1 - 0.55 * mv);
+      x += (0.009 * hips.side - 0.014 * down.side) * share;
+      y -= Math.min(0.023, 0.019 * hips.pressure + 0.022 * down.pressure) * share;
+      z += (0.009 * hips.forward + 0.017 * down.forward) * share;
+    }
     const plant = this.balancePlant;
     if (plant) {
       x += plant.side * plant.load * L * 0.013;
@@ -2286,6 +2342,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     const chestQ = this.bones[H.chest]!.quaternion;
     qEuler(spineQ, bend * 0.45 + sp.x * 0.5 + ht.x * 0.45, twist * 0.42 + sp.y * 0.5 + ht.y * 0.45 * turn, roll * 0.5 + sp.z * 0.5 + ht.z * 0.45 * turn);
     qEuler(chestQ, bend * 0.55 + ch.x * 0.6 + ht.x * 0.55, twist * 0.58 + ch.y * 0.6 + ht.y * 0.55 * turn, roll * 0.5 + ch.z * 0.6 + ht.z * 0.55 * turn);
+    const chain = this.chain;
+    if (chain?.active) {
+      const { ribs, belly, up, down, chin, elbow } = chain;
+      // Local rotation of the upper ribs precedes the lower back. A hit
+      // from below reverses that order. No rotation is put on the root.
+      spineQ.multiply(qEuler(qB, 0.105 * belly.pressure + 0.035 * down.forward,
+        0.057 * down.side, -0.054 * down.side));
+      chestQ.multiply(qEuler(qB, 0.052 * ribs.forward + 0.08 * up.pressure,
+        (0.058 - 0.16 * ribs.forward) * ribs.side + 0.078 * up.side, -0.105 * ribs.side - 0.074 * up.side));
+      headPitch += 0.155 * chin.forward + 0.22 * elbow.pressure;
+      headYaw += 0.15 * chin.side - 0.11 * ribs.side + 0.13 * down.side;
+      headRoll -= 0.105 * chin.side;
+    }
 
     this.chestQ.copy(this.pelvisQ).multiply(spineQ).multiply(chestQ);
     this.chestPos.copy(this.bones[H.spine]!.position).applyQuaternion(this.pelvisQ).add(this.pelvisPos);
@@ -2328,6 +2397,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const s = this.L / 1.85;
     const broad = clamp((this.shoulderX / s - 0.19) / 0.11);
     const shoulderRoom = s * this.carryReach;
+    const chain = this.chain?.active ? this.chain : null;
     let fitErr = 0, fitN = 0;
     for (const h of this.hands) {
       if (!h.limb) continue;
@@ -2335,6 +2405,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       const pivot = h.limb.a.position.copy(h.shoulderOffset);
       pivot.x += h.side * (0.025 + 0.035 * broad) * shoulderRoom;
       pivot.z += (h.side > 0 ? 0.06 + 0.02 * clamp(2 * broad) : 0.025 + 0.035 * clamp(2 * broad)) * shoulderRoom;
+      // A hand bearing on the world retains the whole of its plant.
+      const free = chain && h.side !== this.balancePlant?.side && !(h.side > 0 ? this.armGoneL : this.armGoneR);
+      const give = free ? this.posture.carryWeight * (1 - this.guardW) * (1 - this.dazeW)
+        * (this.clutchHand === h.side ? 1 - this.clutchW : 1) : 0;
       vA.copy(pivot).applyQuaternion(this.chestQ).add(this.chestPos);
       const shoulder = vA;
       if (katana) {
@@ -2370,6 +2444,23 @@ export class HumanoidAnimator implements CharacterAnimation {
       const pole = this.carry ? (h.side > 0 ? this.carry.poleL : this.carry.poleR) : undefined;
       if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(...pole).applyQuaternion(this.chestQ);
       const supporting = armed && h.side > 0 && this.grip!.foregrip && !this.armGoneL && this.planBlend <= 0.5;
+      const holding = armed && (h.side < 0 || supporting);
+      if (chain && give) {
+        const { collar, forearm, elbow, wrist } = chain;
+        const take = Math.max(0, collar.pressure + h.side * collar.side) * 0.5 * give;
+        const local = Math.max(0, forearm.pressure + h.side * forearm.side) * 0.5;
+        const open = clamp(0.66 * local + elbow.pressure + 0.55 * h.side * elbow.side, 0, 1.45) * give;
+        // Opening the elbow around its reach axis lets both palms stay put
+        // on a shared prop. An empty hand can swing through a wider arc.
+        h.pole.x += h.side * (0.28 * take + 0.56 * open);
+        h.pole.y += 0.28 * open - 0.24 * take;
+        if (!holding) {
+          const trail = clamp(wrist.pressure + 0.66 * h.side * wrist.side, 0, 1.15) * give;
+          h.target.x += h.side * (trail * 0.15 + 0.027 * take) * s;
+          h.target.y += (0.046 * open + 0.079 * trail) * s;
+          h.target.z += (0.04 * take * collar.forward + 0.077 * local * give * forearm.forward + 0.19 * trail) * s;
+        }
+      }
       const press = this.chestPress(h);
       const plant = this.balancePlant?.side === h.side ? this.balancePlant : null;
       const reach = plant?.blend ?? 0;
@@ -2397,8 +2488,10 @@ export class HumanoidAnimator implements CharacterAnimation {
         const sb = this.shieldBreakW;
         qEuler(qB, 0.18 * sb, (this.aimYaw * 0.7 + this.cant) * (1 - sb) + 1.35 * sb, -0.22 * sb).multiply(qC.copy(this.shieldRot).invert());
         h.limb.setHand(qB);
-      } else if (lod <= 1) {
+      } else if (lod <= 1 || this.chain) {
+        // A near pose may have left this wrist bent before a change in LOD.
         h.limb.relaxEnd();
+        if (lod <= 1 && chain && give) qEuler(h.limb.c.quaternion, Math.min(0.48, 0.56 * chain.prop.pressure) * give, 0, -0.25 * chain.prop.side * give);
       }
       if (press > 0) {
         // Rotate the palm onto the vest instead of retaining its grip pose.
@@ -2411,7 +2504,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.palmDown(h, reach);
         h.limb.c.quaternion.slerp(plant.grip, reach);
       }
-      this.swingArm(h);
+      this.swingArm(h, chain ? 1 - reach : 1);
     }
     const fours = this.posture.fours;
     // Faster while a pinned hand is out of reach (it would hang off the floor), slow otherwise (under the breath).
@@ -2497,15 +2590,15 @@ export class HumanoidAnimator implements CharacterAnimation {
    * then the elbow folded and the wrist let back behind it. Laid over the solved arm, so a hand leaves what it was holding
    * for as long as the swing lasts, and the gun in it goes with it.
    */
-  private swingArm(h: Hand): void {
+  private swingArm(h: Hand, weight: number): void {
     const i = h.side > 0 ? 0 : 1;
     const a = this.hitArm[i]!, f = this.hitFore[i]!;
     if (!a.active && !f.active) return;
     const limb = h.limb!;
-    limb.a.quaternion.premultiply(qEuler(qB, a.x, 0, a.z));
+    limb.a.quaternion.premultiply(qEuler(qB, a.x * weight, 0, a.z * weight));
     // The elbow only folds one way (the rig's hinge: about its own X, toward the front).
-    limb.b.quaternion.multiply(qEuler(qB, -Math.abs(f.x) * HitShape.elbow, 0, 0));
-    limb.c.quaternion.multiply(qEuler(qB, Math.abs(f.x) * HitShape.wrist, 0, 0));
+    limb.b.quaternion.multiply(qEuler(qB, -Math.abs(f.x) * HitShape.elbow * weight, 0, 0));
+    limb.c.quaternion.multiply(qEuler(qB, Math.abs(f.x) * HitShape.wrist * weight, 0, 0));
   }
 
   /** What a hand does for the body's sake, over whatever it was doing: out for balance, to a wound, up to the face. */
@@ -2665,6 +2758,16 @@ export class HumanoidAnimator implements CharacterAnimation {
       wx -= 0.042 * settle.x;
       pitch += 0.17 * snap.x + 0.20 * settle.x;
       weaponYawOff -= 0.13 * snap.y;
+    }
+    if (this.chain?.active) {
+      // The wrists carry the rigid prop down. Its far end keeps travelling
+      // as they brake. Solve both palms against this one target, before IK.
+      const { wrist, prop } = this.chain;
+      const grip = this.posture.carryWeight * (1 - this.guardW) * (1 - this.dazeW);
+      wx += (0.105 * wrist.side - 0.085 * prop.side) * grip;
+      wy -= 0.115 * wrist.pressure * grip;
+      wz -= 0.043 * wrist.pressure * grip;
+      pitch += clamp(0.54 * prop.pressure - 0.24 * wrist.pressure, -0.18, 0.32) * grip;
     }
     if (this.shieldBreakW > 0.01 && (st === 'shield' || this.shieldRot !== null)) {
       const sb = this.shieldBreakW;
@@ -3014,6 +3117,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       const footYaw = wrap(f.yaw - yaw) * 0.7;
       // Knees point where the foot points, splayed outward a touch.
       vC.set(Math.sin(footYaw) + f.side * 0.14, 0.16, Math.cos(footYaw));
+      if (this.chain?.active) {
+        const { knee, down } = this.chain;
+        const local = Math.max(0, knee.pressure + f.side * knee.side) * 0.5;
+        vC.x += f.side * (0.39 * local + 0.17 * down.pressure) * (1 - 0.5 * this.moveBlend);
+      }
       limb.solve(vA, this.pelvisQ, vB, vC);
       const pitch = (f.planted ? f.roll : f.pitch) + this.posture.toe(f.side, this.moveBlend);
       qEuler(qD, pitch, footYaw, 0);
