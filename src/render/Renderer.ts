@@ -755,6 +755,8 @@ export class Renderer implements RenderSystem {
     }
   }
 
+  get qualityLevel(): number { return QUALITY.indexOf(this.quality); }
+
   setQuality(level: number): void {
     const next = QUALITY[Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1)]!;
     if (next === this.quality) return;

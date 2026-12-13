@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "perf:report": "node tools/performance/report.mjs",
     "music:prepare": "node tools/music/publish.mjs",
     "music:publish": "node tools/music/publish.mjs --remote",
     "music:local": "node tools/music/publish.mjs --local",

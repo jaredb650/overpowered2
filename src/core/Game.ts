@@ -1,3 +1,4 @@
+import { startPerformanceReports } from './performanceReports';
 import { reportSolo } from './report';
 import { createFrameGuard } from './capture';
 import { loadingScreen, showLoading } from '../ui/boot';
@@ -244,6 +245,7 @@ export class Game {
   }
 
   run(): void {
+    const measure = this.proof ? undefined : startPerformanceReports(this.ctx);
     let last = performance.now();
     let windowStart = last;
     let frames = 0;
@@ -262,6 +264,7 @@ export class Game {
         this.guard('frame', i === steps ? this.runFrameDraw : this.runFrameStep);
       }
       this.cpuMs = performance.now() - t0;
+      measure?.(now, this.state === 'playing', this.cpuMs);
       frames++;
       if (now - windowStart >= 500) {
         this.fps = (frames * 1000) / (now - windowStart);

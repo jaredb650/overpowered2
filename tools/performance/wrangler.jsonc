@@ -1,0 +1,9 @@
+{
+  "name": "op2-performance",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "r2_buckets": [{ "binding": "REPORTS", "bucket_name": "op2-performance" }],
+  "ratelimits": [{ "name": "WRITES", "namespace_id": "2120612", "simple": { "limit": 30, "period": 60 } }]
+}

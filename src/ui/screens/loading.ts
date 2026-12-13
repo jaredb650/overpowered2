@@ -5,7 +5,8 @@
  * is alive is a compositor transform, so it keeps moving through them: the stripes run forever, and after each report
  * the bar eases past it toward a limit it can only cross when the next report really arrives.
  */
-import { Label, div, span } from '../dom';
+import { performancePrivacy, performanceSite } from '../../core/perfPrivacy';
+import { Label, div, h, span } from '../dom';
 import { wordmark } from './parts';
 import type { Screen } from './Screens';
 
@@ -42,6 +43,12 @@ export class LoadingScreen implements Screen {
       div('ld-row', label, pct),
       this.log,
     );
+    if (performanceSite && performancePrivacy.enabled()) {
+      const off = h('button', 'ld-report-off', 'Turn off');
+      const notice = div('ld-reports', 'This demo shares device specs and gameplay stats to diagnose lag. Change in Settings → Privacy. ', off);
+      off.onclick = () => { performancePrivacy.set(false); notice.textContent = 'Performance reports off.'; };
+      this.el.append(notice);
+    }
     this.label = new Label(label);
     this.pct = new Label(pct);
     this.set(0, 'Starting');
