@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { CAVITY_VERTEX, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
 import { TISSUE_NOISE } from './tissue';
@@ -88,6 +88,7 @@ const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
+${Gore4.contact && DevFlags.compression && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
 `;
@@ -107,6 +108,14 @@ const VERT_MAIN = /* glsl */ `
     vec4 t0 = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS);
     vWoundNear = max(vWoundNear, t0.w + 0.32 - op2Run(position - t0.xyz));
   }
+  #ifdef OP2_PRESS_INSIDE
+  // The near wall and its folded scraps must follow the cup while under load.
+  // Leave the underlying structure in place during the outward swell.
+  if (vWoundNear > 0.0) {
+    vec3 ignored = vec3(0.0);
+    transformed += op2Cavity(position, normal, 0.0, ignored);
+  }
+  #endif
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
   vSub = code >> 3;

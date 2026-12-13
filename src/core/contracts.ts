@@ -565,7 +565,7 @@ export interface CharacterInstance {
    * width if not given), `hold` keeping the head still (a body shot) or the body below the neck (a head swell), and it falls back within half a second of world
    * time. Cosmetic only. False if no pulse was placed (a far body, a hidden bone, nothing to swell).
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number): boolean;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number, merged?: boolean): boolean;
   /**
    * A head swelling to burst tears open where the round went in (gore/cavitation.ts `headRingRadius`): a hole in the skin
    * at `point` (world) whose ragged, bloody rim grows until the burst. `headRadius` is the head's hit radius. Cosmetic.

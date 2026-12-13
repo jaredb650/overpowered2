@@ -8,6 +8,7 @@ import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
+import { Gore4 } from '../../core/gore4';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
 /** Extra texels after the bone matrices. */
@@ -676,6 +677,10 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
  */
 export const CAVITY_VERTEX = /* glsl */ `
 #define OP2_CAV ${EXTRA_CAV}
+${Gore4.contact && DevFlags.compression ? '#define OP2_PRESS' : ''}
+#ifdef OP2_PRESS
+float op2Strain = 0.0;
+#endif
 // Two parts. The bump: the skin round where the round went in stands out along its normal (toward the shooter), and its
 // slope catches the light. The balloon: everything round the round's path is pushed straight away from the path, as the
 // cavity pushes the flesh away on every side, so the part struck widens and its outline grows on both sides, seen from
@@ -686,9 +691,17 @@ export const CAVITY_VERTEX = /* glsl */ `
 // Mirrored in TypeScript by cavityPush (gore/cavitation.ts), which the tests run.
 vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   vec3 push = vec3(0.0);
+  #ifdef OP2_PRESS
+  vec3 fold = vec3(0.0), foldSlope = vec3(0.0);
+  float weight = 0.0;
+  #endif
   for (int i = 0; i < ${CAV_PULSES}; i++) {
     vec4 t0 = op2Extra(OP2_CAV + i * ${CAV_TEXELS});
+    #ifdef OP2_PRESS_INSIDE
+    if (t0.w >= 0.0) continue;
+    #else
     if (t0.w == 0.0) continue;
+    #endif
     vec4 t1 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 1);
     vec4 t2 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 2);
     float girth = max(t2.x, t1.w);
@@ -698,16 +711,36 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     float along = dot(d, axis);
     vec3 off = d - axis * along;
     float rr = dot(off, off);
+    // Fade through the neck for either part of the movement.
+    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
+      : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
+    #ifdef OP2_PRESS
+    if (t2.w < 0.0 && t0.w < 0.0) {
+      // A shallow local cup, with material pulled inward and lifted at
+      // the shoulder. Shared bind coordinates keep the back face attached.
+      float radius = -t2.w;
+      float u = rr / (radius * radius);
+      float side = abs(along) / radius;
+      if (u >= 4.0 || side >= 1.1) continue;
+      float field = -t0.w * moves * exp(-1.25 * u) * (1.0 - smoothstep(3.0, 4.0, u)) * (1.0 - smoothstep(0.24, 1.1, side));
+      float load = field / radius;
+      // Overlapping cups share a displacement budget. Separate centres
+      // retain their own depth and clock, even in a burst.
+      float w = load * load;
+      fold += (axis * ((1.0 - 1.6 * u) * field) - off * (1.17 * load)) * w;
+      foldSlope -= off * (2.0 * load * (2.85 - 2.0 * u) / radius) * w;
+      op2Strain += load * 2.7 * w;
+      weight += w;
+      continue;
+    }
+    #endif
+    #ifndef OP2_PRESS_INSIDE
     float w2 = t1.w * t1.w;
     float g2 = girth * girth;
     float r2 = rr / w2;
     float s2 = rr / g2;
     if ((r2 > 9.0 && s2 > ${CavitationTuning.girthCut.toFixed(3)}) || along > reach) continue;
     float deep = (1.0 - smoothstep(reach * 0.75, reach, along)) * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
-    // A fade round the base of the neck (y: its height in bind space, z: half the fade): over 0 the head keeps still above
-    // it (a body shot), under 0 the body keeps still below it (a head swelling to burst), 0 none.
-    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
-      : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
     // The bump, along the normal, kept low enough for its width that it never makes a spike.
     float h = moves * clamp(t0.w * ${CavitationTuning.bump.toFixed(3)}, -${CavitationTuning.bumpCap.toFixed(3)} * t1.w, ${CavitationTuning.bumpCap.toFixed(3)} * t1.w)
       * smoothstep(-t1.w, 0.0, along) * deep * exp(-r2);
@@ -718,7 +751,16 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     float amp = clamp(t0.w * ${CavitationTuning.balloon.toFixed(3)}, -${CavitationTuning.foldCap.toFixed(3)} * girth, ${CavitationTuning.foldCap.toFixed(3)} * girth)
       * smoothstep(-girth, 0.0, along) * deep;
     push += off * (amp / (${BALLOON_PEAK.toFixed(5)} * girth) * exp(-s2) * (1.0 - smoothstep(${(CavitationTuning.girthCut * 0.5).toFixed(3)}, ${CavitationTuning.girthCut.toFixed(3)}, s2)) * moves);
+    #endif
   }
+  #ifdef OP2_PRESS
+  if (weight > 0.0) {
+    float inv = 1.0 / max(weight, 1e-8);
+    push += fold * inv;
+    tilt += foldSlope * inv;
+    op2Strain = min(1.0, op2Strain * inv);
+  }
+  #endif
   return push;
 }
 `;

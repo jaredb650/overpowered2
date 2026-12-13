@@ -1,3 +1,21 @@
+/** A gathered crease catches light beside the dark cup. Ride the same strain
+ * as the geometry, preserving the weave and the permanent cut underneath. */
+export const CONTACT_FOLD = /* glsl */ `
+  #ifdef OP2_CONTACT
+  float strain = vWoundTilt.w;
+  if (strain > 0.0) {
+    float pressure = smoothstep(0.09, 0.75, strain);
+    float stretch = smoothstep(0.02, 0.16, strain) * (1.0 - smoothstep(0.16, 0.43, strain));
+    float soft = 1.0 - 0.6 * (vDetailW.z + vDetailW.w);
+    float lint = 0.7 * micro.g + 0.3 * macro.a;
+    float crease = stretch * soft * (0.48 + 0.64 * lint);
+    sAlb *= 1.0 - 0.74 * pressure + 0.23 * crease;
+    sRough = clamp(sRough + 0.17 * pressure - 0.21 * crease, 0.06, 1.0);
+    sWoundH += 0.005 * crease - 0.009 * pressure;
+  }
+  #endif
+`;
+
 /**
  * Wound-local tearing on precise surface contacts. Evaluate once after the
  * closest-edge search, in bind space. No new textures, varyings or passes.
@@ -26,6 +44,19 @@ export const IMPACT_EDGE = /* glsl */ `
     float cell = fract(turn) * 8.0;
     vec2 noise = fract((floor(cell) + phase * 9.0) * vec2(0.618034, 0.754878));
     float notch = abs(fract(cell) - mix(0.29, 0.71, noise.y) + 0.09 * tear);
+    #ifdef OP2_CONTACT
+    if (strain > 0.0 && edge > 0.0) {
+      // Narrow radial furrows gather in cloth. Fade before the edge search's
+      // distance limit, and through the rim before it opens.
+      float pinch = smoothstep(0.0, 0.01, edge) * (1.0 - smoothstep(0.03, 0.068, edge));
+      pinch *= smoothstep(0.025, 0.32, strain) * (0.28 + 0.72 * vDetailW.y);
+      float bend = clamp(0.13 * tearBig + edge * (noise.y - 0.5) * 2.3, -0.15, 0.15);
+      float line = abs(fract(cell) - 0.5 + bend);
+      float furrow = (1.0 - smoothstep(0.03, 0.19 + 0.13 * noise.y, line)) * pinch * smoothstep(0.31, 0.78, noise.x);
+      sWoundH -= 0.005 * furrow;
+      sAlb *= 1.0 - 0.48 * furrow;
+    }
+    #endif
     splitSeed = noise.x;
     splitTip = (1.0 - smoothstep(0.0, 0.18 + 0.13 * noise.y, notch)) * smoothstep(0.23, 0.93, noise.x);
     splitWall = (1.0 - smoothstep(0.0, 0.48, notch)) * noise.y;
@@ -111,6 +142,12 @@ export const IMPACT_SURFACE = /* glsl */ `
 
 /** Keep the opening dark even when the light by the eye blows the uniform out. */
 export const IMPACT_LIGHT = /* glsl */ `
+  #ifdef OP2_CONTACT
+  // Keep the recess readable during the brief bright light at contact.
+  float shade = smoothstep(0.12, 0.59, vWoundTilt.w);
+  reflectedLight.directDiffuse *= 1.0 - 0.72 * shade;
+  reflectedLight.directSpecular *= 1.0 - 0.81 * shade;
+  #endif
   if (sCut + sFilm > 0.0) {
     float direct = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
     float alb = max(0.001, dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722)));

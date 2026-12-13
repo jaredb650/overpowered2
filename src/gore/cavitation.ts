@@ -446,22 +446,48 @@ export function cavityGirth(radius: number, capRadius: number): number {
 
 type V3 = readonly [number, number, number];
 
+/** World seconds. The local fold lasts across a 30 Hz frame. Only the visual
+ * rebound runs late, catching the old wave again at 132 ms. */
+const PRESS_END = 0.043, RELEASE_PEAK = 0.067;
+export const CONTACT_END = 0.132;
+
+function ease(from: number, to: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Keep even a small contact wide enough to catch several vertices. The
+ * compressed patch is independent of the broad swell that follows it. */
+export function contactRadius(width: number, scale: number, t: number): number {
+  return Math.min(0.143 * scale, 0.078 * scale + width * 0.68) * (0.91 + 0.19 * ease(0, 0.028, t));
+}
+
+/** Signed displacement in metres. A small hit can still pull in a sleeve.
+ * The bound on depth / radius also limits lateral strain where it gathers. */
+export function contactHeight(t: number, height: number, radius: number): number {
+  if (t < 0 || height <= 0 || radius <= 0) return 0;
+  if (t < PRESS_END) {
+    const depth = Math.min(radius * 0.39, Math.sqrt(height * radius) * 0.93);
+    return -depth * (0.86 + 0.14 * ease(0, 0.017, t)) * (1 - ease(0.022, PRESS_END, t));
+  }
+  if (t < RELEASE_PEAK) return height * ease(PRESS_END, RELEASE_PEAK, t);
+  const lag = (RELEASE_PEAK - CavitationTuning.rise) * (1 - ease(RELEASE_PEAK, CONTACT_END, t));
+  return height * cavityEnvelope(t - lag);
+}
+
 /**
  * Where one pulse moves the skin at bind-space point `p` with normal `nrm`, written to `out` (metres, bind space), as the
  * shader does (`op2Cavity` in characters/anatomy/glsl.ts; keep the two the same). `point`: where the round went in;
  * `path`: its way in, as long as the swell reaches; `height` the pulse's height now; `still` and `fade`: the bind-space
  * height round which it fades, and half that fade: over 0 the head keeps still above it, under 0 the body below it, 0 none.
- * Plate in the skin moves with it.
+ * Plate in the skin moves with it. A positive `pressRadius` with negative
+ * displacement denotes a local indentation before release, not the late wobble.
  */
 export function cavityPush(
   p: V3, nrm: V3, point: V3, path: V3, width: number, girth: number, height: number, still = 0, fade = 0,
-  out: [number, number, number] = [0, 0, 0],
+  out: [number, number, number] = [0, 0, 0], pressRadius = 0,
 ): [number, number, number] {
   const c = CavitationTuning;
-  const smooth = (a: number, b: number, x: number): number => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
   const clamp = (x: number, a: number): number => Math.min(a, Math.max(-a, x));
   out[0] = out[1] = out[2] = 0;
   girth = Math.max(girth, width);
@@ -471,14 +497,26 @@ export function cavityPush(
   const along = dx * ax + dy * ay + dz * az;
   const ox = dx - ax * along, oy = dy - ay * along, oz = dz - az * along;
   const rr = ox * ox + oy * oy + oz * oz;
+  const moves = fade > 0 ? 1 - ease(still - fade, still + fade, p[1]) : fade < 0 ? ease(still + fade, still - fade, p[1]) : 1;
+  if (pressRadius > 0 && height < 0) {
+    const u = rr / (pressRadius * pressRadius);
+    const side = Math.abs(along) / pressRadius;
+    if (u >= 4 || side >= 1.1) return out;
+    const field = -height * moves * Math.exp(-1.25 * u) * (1 - ease(3, 4, u)) * (1 - ease(0.24, 1.1, side));
+    const cup = (1 - 1.6 * u) * field;
+    const gather = -1.17 * field / pressRadius;
+    out[0] = ax * cup + ox * gather;
+    out[1] = ay * cup + oy * gather;
+    out[2] = az * cup + oz * gather;
+    return out;
+  }
   const r2 = rr / (width * width);
   const s2 = rr / (girth * girth);
   if ((r2 > 9 && s2 > c.girthCut) || along > reach) return out;
-  const deep = (1 - smooth(reach * 0.75, reach, along)) * (1 + (c.exitShare - 1) * Math.min(1, Math.max(0, along / reach)));
-  const moves = fade > 0 ? 1 - smooth(still - fade, still + fade, p[1]) : fade < 0 ? smooth(still + fade, still - fade, p[1]) : 1;
-  const h = moves * clamp(height * c.bump, c.bumpCap * width) * smooth(-width, 0, along) * deep * Math.exp(-r2);
-  const amp = clamp(height * c.balloon, c.foldCap * girth) * smooth(-girth, 0, along) * deep;
-  const k = (amp / (BALLOON_PEAK * girth)) * Math.exp(-s2) * (1 - smooth(c.girthCut * 0.5, c.girthCut, s2)) * moves;
+  const deep = (1 - ease(reach * 0.75, reach, along)) * (1 + (c.exitShare - 1) * Math.min(1, Math.max(0, along / reach)));
+  const h = moves * clamp(height * c.bump, c.bumpCap * width) * ease(-width, 0, along) * deep * Math.exp(-r2);
+  const amp = clamp(height * c.balloon, c.foldCap * girth) * ease(-girth, 0, along) * deep;
+  const k = (amp / (BALLOON_PEAK * girth)) * Math.exp(-s2) * (1 - ease(c.girthCut * 0.5, c.girthCut, s2)) * moves;
   out[0] = nrm[0] * h + ox * k;
   out[1] = nrm[1] * h + oy * k;
   out[2] = nrm[2] * h + oz * k;

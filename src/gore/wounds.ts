@@ -676,8 +676,9 @@ export class WoundPlanner {
           const w = _world[j]!;
           if ((w.x - s.x) ** 2 + (w.y - s.y) ** 2 + (w.z - s.z) ** 2 <= reach2) thick = Math.max(thick, capRadius(blast.info!, w.bone));
         }
+        // The cluster centre spans several surfaces. Use it for a single contact without claiming a precise skin hit.
         on.cavitate!(s.bone, _p.set(s.x, s.y, s.z), _dir.set(s.dx, s.dy, s.dz), undefined, pulseHeight(on, s.bone, _cav.height), width,
-          CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold);
+          CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold, 1, true);
       }
       blast.on = null;
       blast.info = null;

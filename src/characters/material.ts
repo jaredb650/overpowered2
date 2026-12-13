@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
-import { IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
+import { Gore4 } from '../core/gore4';
+import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
 export { FIRE_REACH };
@@ -46,7 +47,11 @@ varying vec3 vSk2;
 varying vec2 vAtlasUv;
 #endif
 #ifdef OP2_WOUNDS
+#ifdef OP2_CONTACT
+varying vec4 vWoundTilt;
+#else
 varying vec3 vWoundTilt;
+#endif
 varying float vWoundNear;
 #endif
 // Wear (anatomy/glsl.ts WEAR_VERTEX): on a body with wounds or worn skin, and on any skinned body far off.
@@ -82,7 +87,11 @@ const VERT_MAIN = /* glsl */ `
   op2Push += op2Cavity(position, normal, aMat.g, op2Tilt);
   #endif` : ''}
   vWoundNear = op2Near;
+  #ifdef OP2_CONTACT
+  vWoundTilt = vec4(op2Tilt, op2Strain);
+  #else
   vWoundTilt = op2Tilt;
+  #endif
   transformed += op2Push;
 }
 #endif
@@ -191,7 +200,11 @@ ${OPEN_COMMON}
 ${OPEN_PATCHES}` : ''}
 #endif
 #ifdef OP2_WOUNDS
+#ifdef OP2_CONTACT
+varying vec4 vWoundTilt;
+#else
 varying vec3 vWoundTilt;
+#endif
 varying float vWoundNear;
 // A crater as big as a partial head wound tears out in a few lobes round its line, so it is not a round hole. A share
 // of its radius, from where it sits, so each wound keeps its own shape.
@@ -711,6 +724,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   #endif
 
   #ifdef OP2_WOUNDS
+  ${CONTACT_FOLD}
   if (vWoundNear > 0.0) {
     int wounds = int(info.x);
     // When the dynamic UV blood walker is active, keep the wound shader's own stain tight to the puncture rim
@@ -1102,7 +1116,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
 }
 #endif
 #ifdef OP2_WOUNDS
-sN = normalize(sN + vWoundTilt);
+sN = normalize(sN + vWoundTilt.xyz);
 #endif
 diffuseColor.rgb = sAlb;
 `;
@@ -1326,6 +1340,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (bloodMap && DevFlags.rivulets) material.defines = { ...material.defines, OP2_RIVULETS: 1 };
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
+  if (o.wounds && !o.far && CAVITY && Gore4.contact && DevFlags.compression) material.defines = { ...material.defines, OP2_CONTACT: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
   if (o.wounds && o.woundDiscard && !o.far && DevFlags.layeredWounds && DevFlags.punctureLining) {

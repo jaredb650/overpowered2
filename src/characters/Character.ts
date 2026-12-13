@@ -1,7 +1,8 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
-import { CavitationTuning, cavityEnvelope, headRingRadius, type CavityHold } from '../gore/cavitation';
+import { CavitationTuning, cavityEnvelope, CONTACT_END, contactHeight, contactRadius, headRingRadius, type CavityHold } from '../gore/cavitation';
+import { Gore4 } from '../core/gore4';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
@@ -1071,7 +1072,7 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1): boolean {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
@@ -1106,10 +1107,12 @@ export class Character implements CharacterInstance {
     const scale = this.rig.height / 1.85;
     d[o + 9] = humanoid ? this.a.bindPositions[H.neck]!.y : 0;
     d[o + 10] = !humanoid ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
-    // Keep the signed first beat local to real skin contacts. Never change a scripted
-    // swell or head burst. The last component was spare on all three pulses.
-    d[o + 11] = DevFlags.compression && DevFlags.preciseHits && surface?.part === -1
-      && boneIndex !== H.head && boneIndex !== H.neck && hold !== 'body' ? 1 : 0;
+    // Third texel w < 0 is minus the contact radius. A merged cluster has a
+    // measured centre but no single surface. Keep scripted and head pulses alone.
+    const eligible = DevFlags.compression && boneIndex !== H.head && boneIndex !== H.neck && hold !== 'body';
+    const precise = DevFlags.preciseHits && surface?.part === -1;
+    if (eligible && Gore4.contact && (precise || merged)) d[o + 11] = -contactRadius(radius, scale, 0);
+    else d[o + 11] = eligible && precise ? 1 : 0;
     // Only the wounded program draws a swell: a body with no wound yet goes on it while the pulse lives (`marked`).
     this.showWounds();
     return true;
@@ -1160,10 +1163,16 @@ export class Character implements CharacterInstance {
         this.cavHeight[i] = 0;
         this.cavLive--;
         d[o] = 0;
+        d[o + 8] = 0;
       } else {
-        // Compress on the contact frame, release through rest at 12ms, rejoin
-        // the original peak at 40ms. No frame counting or second mesh upload.
-        if (d[o + 8] && t < CavitationTuning.rise) {
+        const contact = d[o + 8]!;
+        if (contact < 0) {
+          const r = contactRadius(d[o + 4]!, this.rig.height / 1.85, t);
+          d[o] = contactHeight(t, h, r);
+          // The ordinary negative wobble is a broad contraction, never a second indentation.
+          d[o + 8] = t >= CONTACT_END ? 0 : -r;
+        } else if (contact > 0 && t < CavitationTuning.rise) {
+          // Legacy 12 ms compression and 40 ms peak.
           const u = Math.max(0, t / CavitationTuning.rise);
           const press = Math.min(0.018, h * 0.65);
           d[o] = u < 0.3 ? -press * (1 - (u / 0.3) ** 2) : h * (1 - ((1 - u) / 0.7) ** 2);
