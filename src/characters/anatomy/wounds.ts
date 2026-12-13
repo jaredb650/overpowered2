@@ -126,6 +126,11 @@ export class WoundBook {
   add(w: WoundSpec): void {
     this.lastPromoted = false;
     if (this.mergeInto(w)) return;
+    this.append(w);
+  }
+
+  /** A measured surface contact must stay centred on its own triangle. */
+  protected append(w: WoundSpec): void {
     if (this.count === MAX_WOUNDS) this.makeRoom();
     this.write(this.count, w);
     this.limits[this.count] = w.limit;

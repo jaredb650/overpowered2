@@ -25,6 +25,7 @@ const on = (name: string): boolean => query?.get(name) !== '0';
 const gore3 = (name: string) => on('gore3') && on(name);
 export const DevFlags = {
   liquidSheets: gore3('liquidSheets'),
+  woundGrowth: gore3('woundGrowth'),
   compression: gore3('compression'),
   impactTiming: gore3('impactTiming'),
   /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */

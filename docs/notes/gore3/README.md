@@ -39,3 +39,11 @@ Same capture settings as the second baseline. Run `tools/scripts/blood-puff-shot
 ![Harrow after](liquid-harrow.webp)
 ![Wide burst before](before-shotgun.webp)
 ![Wide burst after](liquid-shotgun.webp)
+
+## 3. Repeated damage
+
+With `woundGrowth=0` every precise mark stays its original size. With growth enabled the new opening grows deeper and rougher in a cluster, within its part's radius limit. It reads at most 32 existing slots, never changes older centres, and needs no additional per-frame search. Opposing faces, unrelated regions, head damage, slots for blade cuts, and paint are excluded. The mark follows the existing skin, interior and corpse data. This is visual wear, with no new gameplay promotion or damage multiplier.
+
+The renderer probe `tools/scripts/gore3-wear.mjs` places five identical marks at the same point on a posed Trooper. It deliberately bypasses combat rolls, spray and movement. The ray met the raised forearm. Marks 1, 3 and 5 measured 14, 23.45 and 32.9 mm in radius. The fourth exposed a crater. Four suites passed 40 tests covering contacts, handoff of stored wounds, region boundaries and recycling.
+
+![One, three and five marks at the same location](wear.webp)

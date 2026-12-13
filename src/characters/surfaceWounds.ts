@@ -1,4 +1,5 @@
-import { MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, type WoundSpec } from './anatomy/wounds';
+import { DevFlags } from '../core/devflags';
+import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, type WoundSpec } from './anatomy/wounds';
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
@@ -11,14 +12,44 @@ export class SurfaceWoundBook extends WoundBook {
       super.add(wound);
       return;
     }
+    const mark = DevFlags.woundGrowth ? this.weather(wound) : wound;
     if (this.count === MAX_WOUNDS) this.recycle();
-    const regions = wound.regions;
-    // An empty region mask prevents the ordinary overlap search. Restore the region bits in the written slot.
-    wound.regions = 0;
-    super.add(wound);
-    wound.regions = regions;
-    const code = this.first + this.count * WOUND_TEXELS * 4 - 1;
-    this.texels[code] = this.texels[code]! + regions * 8;
+    this.lastPromoted = false;
+    this.append(mark);
+  }
+
+  private readonly worn = newWoundSpec();
+
+  /** Use prior openings on the same face of the same body part. Working in
+   * bind space makes this survive pose changes, severing and corpse baking.
+   * Only the new visual cut grows. Nothing reports a gameplay promotion. */
+  private weather(w: WoundSpec): WoundSpec {
+    if (w.kind !== WoundKind.hole || w.hx || w.hy || w.hz || w.regions & WoundRegion.cranial) return w;
+    let wear = 0;
+    const d = this.texels;
+    for (let i = 0; i < this.count && wear < 4; i++) {
+      const o = this.first + i * WOUND_TEXELS * 4;
+      const code = Math.floor(d[o + 11]!);
+      if ((code & 7) !== WoundKind.hole && (code & 7) !== WoundKind.crater) continue;
+      const regions = code >> 3;
+      if (!(regions & w.regions & WoundRegion.all) || regions & WoundRegion.cranial) continue;
+      if (d[o + 4] || d[o + 5] || d[o + 6]) continue;
+      const dx = w.cx - d[o]!, dy = w.cy - d[o + 1]!, dz = w.cz - d[o + 2]!;
+      const dist2 = dx * dx + dy * dy + dz * dz;
+      const reach = Math.min(0.065, w.radius + d[o + 7]! + 0.012);
+      if (dist2 >= reach * reach) continue;
+      const ax = d[o + 8]!, ay = d[o + 9]!, az = d[o + 10]!;
+      if (ax * w.nx + ay * w.ny + az * w.nz <= 0.55 * Math.hypot(ax, ay, az)) continue;
+      wear += 1 - dist2 / (reach * reach);
+    }
+    if (wear === 0) return w;
+    const out = Object.assign(this.worn, w);
+    const load = Math.min(1, wear / 4);
+    out.radius = Math.max(w.radius, Math.min(w.limit, w.radius * (1 + 1.35 * load)));
+    out.ragged = w.ragged + (1 - w.ragged) * load;
+    out.depth = w.depth + Math.min(0.035, Math.max(0, 0.2 - w.depth)) * load;
+    if (wear >= 2.5 && out.radius >= 0.024) out.kind = WoundKind.crater;
+    return out;
   }
 
   private recycle(): void {
