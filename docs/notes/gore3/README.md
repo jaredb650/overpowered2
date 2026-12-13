@@ -47,3 +47,13 @@ With `woundGrowth=0` every precise mark stays its original size. With growth ena
 The renderer probe `tools/scripts/gore3-wear.mjs` places five identical marks at the same point on a posed Trooper. It deliberately bypasses combat rolls, spray and movement. The ray met the raised forearm. Marks 1, 3 and 5 measured 14, 23.45 and 32.9 mm in radius. The fourth exposed a crater. Four suites passed 40 tests covering contacts, handoff of stored wounds, region boundaries and recycling.
 
 ![One, three and five marks at the same location](wear.webp)
+
+## 4. Bracing a fall
+
+`wallBrace=0` disables the reach. Early in a living fall each eligible shoulder checks the direction of motion on the existing 100 ms floor probe cadence. A near wall can attract that arm's muscle target. Guard, seizure, unconsciousness and death take precedence. No physical pin or extra solver. A stale target expires within 160 ms. At most two extra short rays per check on a human.
+
+40 knockdown tests passed, including a real Rapier wall beside just the left shoulder. The side capture shows the change is subtle when the arms already start extended. The hand slides down and releases. The carried prop still passes through the thin pillar in both runs. This is a muscle target, not exact palm or prop collision.
+
+Animation Studio sheet with `tools/scripts/gore3-wall.mjs` on the Outpost range, 10 samples every 64 ms. Top row is disabled, bottom enabled. Times 64, 128, 192, 256 and 512 ms.
+
+![Pillar comparison](wall.webp)
