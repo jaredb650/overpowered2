@@ -77,3 +77,35 @@ node tools/clip.mjs --port 57391 --url '/?map=range' --until 'window.__lab&&wind
 ```
 
 ![Three close contacts](close.webp)
+
+## 7. Execution checks
+
+The rig comparison in `tools/scripts/gore3-arms.ts` runs the same seed and stand-in through each registered scene twice. It compares every field of the arm reports at 120 Hz, including wrist poses and reach warnings. All 53 scenes, 103 variants and 20,155 samples per pass matched. The existing reach warnings are floorKnife on a prone target, whipSnap on a prone target, and the back approach to takedownBrute. This test exercises the authored motion. It does not test every live enemy, map, camera or physics outcome.
+
+The live standing pistol check used `tools/scripts/exec-measure.mjs`. Before and after, there was one kill at 0.70 s, a 0.504 cm handoff jump, no player damage and no wall penetration in the scene. The roll reading varied by about 0.021. The two views below show 64, 192, 320 and 512 ms after the half-second start. The first-person capture uses the development build and the side view uses the production bundle.
+
+![Execution contact and release in first person and from the side](handoff.webp)
+
+Run the pose comparison in the game checkout. Run the second command in a checkout with Animation Studio, targeting the game on a private port. Repeat with `--cam side` and a new output path.
+
+```sh
+npx tsx tools/scripts/gore3-arms.ts
+EXEC_FROM=0.5 npm run anim -- scene pistol --state stand --cam fp --port 57391 --frames 10 --every 64 --out tools/out/gore3-pass/pistol-fp
+```
+
+### Performance and scope
+
+Type checking and the production demo build passed. Vite warned about large bundles. The full run on the final game code passed 10,262 tests across 762 files, with 6 tests skipped and 1 todo. An earlier run caught the build ID changing during a commit. The repeat held the commit fixed.
+
+On Linux with a desktop RTX 4090, a 20-enemy range run with 151 fixed physics steps measured a 90th percentile of 1.6 ms both ways. Median step time was 1.0 ms with the changes off and 0.9 ms on. Maximum rose from 2.3 to 3.2 ms. Peak body counts were 12 and 13. This measures the physics step alone.
+
+In a separate 1280 × 800 production test with GPU synchronisation, the first simulated hit call took 38.9 ms off and 53.5 ms on. The next four calls took 1.5–3.2 ms off and 1.3–2.8 ms on. Both versions can hitch on first use. One cold sample per version on a shared machine cannot establish how much of that difference came from the effects. GPU synchronisation changes frame pacing. Check cold hits and sustained frame times on a MacBook Air before release.
+
+```sh
+npm run typecheck
+npx vitest run --no-fs-module-cache
+HIT_CROWD=20 node tools/shot.mjs --port 57391 --url '/?map=range&contract=outpost&gore3=1' --script tools/scripts/hit-seq.mjs --out tools/out/gore3-pass/crowd.png
+BB_REPS=5 BB_EVENTS=hit BB_SYNC=1 node tools/shot.mjs --port 57391 --url '/?autostart=1&dev=1&gore3=1' --w 1280 --h 800 --wait 500 --timeout 180 --script tools/scripts/blood-bench.mjs
+```
+
+Repeat both probes with `gore3=0` and a fresh output path. The pass changes presentation and fall reactions. It leaves authored execution timing, combat balance and the network protocol in place. Wetness and liquid sheets use local approximations with fixed budgets.
