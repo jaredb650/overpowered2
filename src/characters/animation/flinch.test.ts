@@ -9,7 +9,7 @@ import { archetypeById, rigFor } from '../archetypes';
 import { HumanoidBone as H, type GoreRegion } from '../rig';
 import { HitShape, HumanoidAnimator, palmPoint } from './HumanoidAnimator';
 import { HitSpring } from './springs';
-import { ImpactRecovery } from './impact';
+import { ContactWave, ImpactRecovery, type ContactProfile } from './impact';
 import { postureShape } from './postures';
 
 const DT = 1 / 60;
@@ -63,6 +63,87 @@ afterEach(() => {
 });
 
 describe('recovering from a physics-led hit', () => {
+  it('keeps the early turn, lower-body load and material response distinct at different frame rates', () => {
+    function run(hz: number, kind: ContactProfile['kind']) {
+      const wave = new ContactWave();
+      wave.push(kind, 'chest', 1, 0.75, 0, -1, 1);
+      expect(wave.shoulder.y).toBe(0);
+      let twist = 0, sink = 0, turnAt = 0, sinkAt = 0;
+      for (let i = 1; i < 3 * hz; i++) {
+        wave.step(1 / hz);
+        if (wave.shoulder.y > twist) { twist = wave.shoulder.y; turnAt = i / hz; }
+        if (-wave.load.y > sink) { sink = -wave.load.y; sinkAt = i / hz; }
+      }
+      expect(turnAt).toBeLessThan(0.05);
+      expect(sinkAt - turnAt).toBeGreaterThan(0.05);
+      expect(wave.shoulder.active || wave.load.active).toBe(false);
+      return { twist, sink };
+    }
+    const hit = run(120, 'bullet');
+    expect(run(30, 'bullet').twist).toBeCloseTo(hit.twist, 1);
+    expect(run(60, 'bullet').sink).toBeCloseTo(hit.sink, 3);
+    expect(run(60, 'plate').sink).toBeLessThan(hit.sink / 2);
+    expect(run(60, 'slash').twist).toBeGreaterThan(hit.twist * 1.3);
+    expect(run(60, 'melee').sink).toBeGreaterThan(hit.sink * 1.25);
+  });
+
+  it('absorbs simultaneous contacts and reverses a moving shoulder without a pose jump', () => {
+    const wave = new ContactWave();
+    for (let i = 0; i < 40; i++) wave.push('pellet', 'chest', 1, -1, 0, -1, 1);
+    wave.step(1 / 30);
+    const before = wave.shoulder.y;
+    expect(before).toBeLessThan(-0.2);
+    expect(before).toBeGreaterThanOrEqual(-0.37);
+    for (let i = 0; i < 10; i++) wave.push('pellet', 'chest', 1, 1, 0, -1, 1);
+    expect(wave.shoulder.y).toBe(before);
+    wave.step(1 / 30);
+    expect(wave.shoulder.y).toBeGreaterThan(0);
+    expect(Math.abs(wave.load.y)).toBeLessThanOrEqual(0.034);
+    wave.clear();
+    expect(wave.shoulder.active || wave.load.active).toBe(false);
+  });
+
+  it('uses the struck side of the skin, waits through contact, catches with one foot and walks it back', () => {
+    for (const side of [1, -1]) {
+      const b = body('trooper');
+      const foot = side > 0 ? H.footL : H.footR, other = side > 0 ? H.footR : H.footL;
+      const ankle = worldP(b, foot), planted = worldP(b, other);
+      const at = shoulder(b, side > 0 ? -1 : 1);
+      b.anim.braceImpact(H.chest, FRONT, 1.05, at, { kind: 'bullet', lateral: 0.105 * side });
+      b.step(3);
+      expect(worldP(b, foot).distanceTo(ankle)).toBeLessThan(0.015);
+      b.step(5);
+      expect(worldP(b, foot).y).toBeGreaterThan(ankle.y + 0.03);
+      expect(worldP(b, other).distanceTo(planted)).toBeLessThan(0.02);
+      b.step(11);
+      expect(worldP(b, foot).z).toBeLessThan(ankle.z - 0.1);
+      b.step(60);
+      expect(worldP(b, foot).distanceTo(ankle)).toBeLessThan(0.02);
+    }
+  });
+
+  it('declines a missing floor and yields to scripts, a plate stop and the comparison switch', () => {
+    const old = DevFlags.catchBalance;
+    try {
+      for (const reason of ['ledge', 'missing', 'script', 'plate', 'disabled', 'burn']) {
+        const b = body('trooper');
+        const before = worldP(b, H.footL);
+        if (reason === 'ledge') b.anim.groundAt = () => -0.65;
+        if (reason === 'missing') b.anim.groundAt = () => NaN;
+        DevFlags.catchBalance = reason !== 'disabled';
+        const kind = reason === 'plate' ? 'plate' : reason === 'burn' ? 'fire' : 'bullet';
+        b.anim.braceImpact(H.chest, FRONT, 1.05, shoulder(b, 1), { kind });
+        b.step(1);
+        // The script owns a standing pose. A kneeling script would move this ankle itself.
+        if (reason === 'script') b.anim.scriptPosture(postureShape('stand'), 14);
+        b.step(9);
+        expect(worldP(b, H.footL).distanceTo(before), reason).toBeLessThan(0.025);
+      }
+    } finally {
+      DevFlags.catchBalance = old;
+    }
+  });
+
   it('peaks in order, limits a volley and settles independently of frame rate', () => {
     function sample(rate: number) {
       const r = new ImpactRecovery();

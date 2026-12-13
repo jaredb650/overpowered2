@@ -23,7 +23,8 @@ const on = (name: string): boolean => query?.get(name) !== '0';
 
 // Each presentation change can be compared in isolation. The master always wins.
 const gore3 = (name: string) => on('gore3') && on(name);
-export const DevFlags = {
+const next = (name: string) => gore3(name) && on('gore3Next');
+const presentation = {
   liquidSheets: gore3('liquidSheets'),
   fluidDrops: gore3('fluidDrops'),
   wetLandings: gore3('wetLandings'),
@@ -46,6 +47,13 @@ export const DevFlags = {
   compression: gore3('compression'),
   impactTiming: gore3('impactTiming'),
   followThrough: gore3('followThrough'),
+  contactWave: next('contactWave'),
+  catchBalance: next('catchBalance'),
+};
+/** Keep scene regression checks in sync when new presentation options are added. */
+export const GORE3_KEYS = Object.keys(presentation) as (keyof typeof presentation)[];
+export const DevFlags = {
+  ...presentation,
   /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
   executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */

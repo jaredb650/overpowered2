@@ -3,10 +3,9 @@
  * This detects a change in choreography, not prop clipping in the live map. */
 import { SCENES } from '../../src/enemies/outpost/executions/registry';
 import { LIES, armCheck, type Lie } from '../../src/enemies/outpost/executions/armCheck';
-import { DevFlags } from '../../src/core/devflags';
+import { DevFlags, GORE3_KEYS } from '../../src/core/devflags';
 import { mulberry32 } from '../../src/core/math';
 
-const keys = ['compression', 'impactTiming', 'followThrough', 'liquidSheets', 'fluidDrops', 'wetLandings', 'woundGrowth', 'layeredWounds', 'distanceMarks', 'recessLight', 'punctureLining', 'rivulets', 'plateWear', 'wallBrace', 'wetTransfer', 'handTransfer', 'wetStrings', 'closeSpatter', 'returnSpray', 'warmContacts', 'impactMix', 'impactLayers'] as const;
 const random = Math.random;
 const original = { ...DevFlags };
 let variants = 0, samples = 0;
@@ -18,7 +17,7 @@ try {
       const lies: readonly (Lie | undefined)[] = body === 'downed' ? LIES : [body === 'floor' ? 'front' : undefined];
       for (const lie of lies) {
         const sample = (on: boolean) => {
-          for (const key of keys) DevFlags[key] = on;
+          for (const key of GORE3_KEYS) DevFlags[key] = on;
           Math.random = mulberry32(71);
           return armCheck(scene, body, { lie, type: scene.id === 'takedownBrute' ? 'brute' : 'trooper' });
         };

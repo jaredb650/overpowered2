@@ -688,10 +688,12 @@ function seedUnit(seed: number, salt: number): number {
 }
 
 /** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
-function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number, delay = 0): React {
+function reactOf(bone: number, d: DamageInfo, blocked: boolean, flinch: number, hold: number, guard: number, delay = 0): React {
   _react.bone = bone;
-  _react.dir.copy(dir);
-  _react.point.copy(point);
+  _react.dir.copy(d.dir);
+  _react.point.copy(d.point);
+  _react.kind = blocked ? 'plate' : d.type;
+  _react.lateral = d.surface?.part === -1 ? d.surface.point.x : undefined;
   _react.flinch = flinch;
   _react.hold = hold;
   _react.delay = delay;
@@ -3112,7 +3114,7 @@ export class DamageModel {
       }
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = clamp(amount / e.maxHealth) * (slash ? SLASH_STAND_COST : 1);
-      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d.dir, d.point, flinch, hold, guard, CLUTCH.delay));
+      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d, armoured, flinch, hold, guard, CLUTCH.delay));
       if (!armoured) this.cryOut(e);
       return;
     }
@@ -3208,7 +3210,7 @@ export class DamageModel {
         this.stagger(e, seconds, _v.normalize(), r.strength, bone, 0);
       } else this.stagger(e, seconds, d.dir, r.strength, bone, profile.reel);
       e.shock *= SHOCK_AFTER_STAGGER;
-      const react = reactOf(bone, d.dir, d.point, flinch, hold, guard);
+      const react = reactOf(bone, d, armoured, flinch, hold, guard);
       const share = clamp(amount / e.maxHealth);
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = share * (slash ? SLASH_STAND_COST : 1);
@@ -3281,7 +3283,7 @@ export class DamageModel {
     }
     // A trip goes the way it was running, which the stagger above left in `reel`.
     const stumbleDir = r.tripped ? e.reel : this.towardWeakLeg(e, d.dir);
-    const react = follow ? reactOf(bone, d.dir, d.point, flinch, hold, guard) : undefined;
+    const react = follow ? reactOf(bone, d, armoured, flinch, hold, guard) : undefined;
     let took = false;
     if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
     else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce, react);

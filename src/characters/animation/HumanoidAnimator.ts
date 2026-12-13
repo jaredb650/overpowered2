@@ -13,7 +13,7 @@ import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigD
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
-import { ImpactRecovery, rootYaw } from './impact';
+import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
@@ -597,6 +597,9 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Local offset for a catch step. This must not change which arm makes the next melee swing. */
   private readonly catchStep = new THREE.Vector2();
   private catchSide = 0;
+  /** Leave both soles down through contact, then keep the catching foot loaded before walking it home. */
+  private catchDelay = 0;
+  private catchHold = 0;
   private hitPriority = 0;
   private impactLead = 0;
   private armLead = 0;
@@ -716,6 +719,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** A slower protective movement under an active ragdoll. The real body supplies the initial snap. */
   private readonly brace = new HitSpring(12, 7, 0.65);
   private readonly follow = new ImpactRecovery();
+  private wave?: ContactWave;
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
   /** The parts of the body a hit has put on physics (`sway.ts`), made the first time one is asked for. */
@@ -880,6 +884,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** A scene's own shape (postures.ts `Postures.script`): an execution's victim. Any `setPosture` afterwards ends it. */
   scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
     this.follow.clear();
+    this.wave?.clear();
+    this.cancelBalanceStep();
     const was = this.posture.prone;
     this.posture.script(shape, rate, prone);
     if (was !== this.posture.prone) this.severedCount = -1;
@@ -1068,7 +1074,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
   }
 
-  braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3): void {
+  braceImpact(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile): void {
     if (!DevFlags.flinch || magnitude <= 0 || this.hidden(bone) || this.plan !== 'biped') return;
     const region = this.rig.bones[bone]?.region ?? 'chest';
     const size = magnitude * (1.4 - this.weight * 0.9);
@@ -1084,6 +1090,37 @@ export class HumanoidAnimator implements CharacterAnimation {
     const turn = -side * dz * (leg ? 0.04 : 0.16);
     const dip = -side * (arm ? 0.14 : 0.08) * (1 - Math.abs(dx)) - dx * 0.12;
     this.brace.hit(fold * size, turn * size, dip * size, 0.32);
+    const kind = profile?.kind;
+    if ((DevFlags.contactWave || DevFlags.catchBalance) && !this.posture.scriptedPose && !this.posture.prone &&
+        !this.clipKind && !this.mover?.clip && this.posture.selfClock < 0 && kind !== 'fire' && kind !== 'shock' && kind !== 'true') {
+      // Centreline hits still break the stance. The side alternates only between
+      // distinct simulation steps, so the contacts in a single spread agree.
+      let leadSide = !leg && !arm && profile?.lateral !== undefined ? clamp(profile.lateral / this.shoulderX, -1, 1) : side;
+      if (!leg && !arm && Math.abs(leadSide) < 0.22) {
+        if (this.time !== this.hitSideAt) this.hitSide = -this.hitSide;
+        this.hitSideAt = this.time;
+        leadSide = this.hitSide * 0.46;
+      }
+      if (DevFlags.contactWave) {
+        const depth = ((point.z - this.root.position.z) * c + (point.x - this.root.position.x) * s) / this.shoulderX;
+        this.wave ??= new ContactWave();
+        this.wave.push(kind, region, size, leadSide, dx, dz, clamp(depth, -1, 1));
+      }
+      if (DevFlags.contactWave) this.hitPriority = Math.max(this.hitPriority, 0.16);
+      // The ordinary flinch already has a larger catch. Here the body is on
+      // physics. Move just one foot, only when locomotion is not taking over.
+      // A low hit folds the torso forward over both knees. Sending a foot
+      // backwards at the same time pulls the support out from under it.
+      if (DevFlags.catchBalance && region === 'chest' && kind !== 'plate' && size >= 0.84 &&
+          this.hitStep <= 0 && !this.airborne && this.moveBlend < 0.2 && this.stepAside === 0 && !this.action &&
+          !this.carry && this.reel <= 0 && this.feet[0]!.planted && this.feet[1]!.planted && dx * dx + dz * dz > 0.22) {
+        this.catchSide = Math.abs(dx) > 0.22 ? Math.sign(dx) : Math.sign(leadSide);
+        this.catchStep.set(dx + 0.22 * this.catchSide, dz).normalize().multiplyScalar(clamp(size * 0.099, 0.084, 0.123));
+        this.catchDelay = 0.056;
+        this.hitStep = 0.85;
+        this.hitPriority = Math.max(this.hitPriority, 0.24);
+      }
+    }
     if (DevFlags.followThrough && !this.posture.scriptedPose && !this.posture.prone) {
       // On a physics-led body the joints already take the blow. Change only
       // what the muscles try to recover to, without a second hit on the limb.
@@ -1118,6 +1155,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.reel = Math.max(this.reel, REEL.seconds * (0.45 + s * 0.55));
     if (arms === 'free') this.flail = Math.max(this.flail, s);
     this.stepAside = this.catchSide = 0;
+    this.catchDelay = this.catchHold = 0;
     const region = this.rig.bones[bone]?.region ?? 'chest';
     if (isLegRegion(region)) {
       this.buckleLeg(region.endsWith('L') ? 1 : -1, 0.35 + s * 0.65);
@@ -1215,6 +1253,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hitHips.clear();
     this.brace.clear();
     this.follow.clear();
+    this.wave?.clear();
+    this.catchDelay = this.catchHold = 0;
     this.hitStep = this.hitPriority = this.catchSide = 0;
     this.hitSideAt = -1;
     this.hitSide = 1;
@@ -1413,6 +1453,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.severedCount = this.severed.size;
     const legL = this.hidden(H.thighL) || this.hidden(H.shinL) || this.hidden(H.footL);
     const legR = this.hidden(H.thighR) || this.hidden(H.shinR) || this.hidden(H.footR);
+    if (legL || legR || this.posture.prone) this.cancelBalanceStep();
     this.armGoneL = this.hidden(H.upperArmL) || this.hidden(H.foreArmL) || this.hidden(H.handL);
     this.armGoneR = this.hidden(H.upperArmR) || this.hidden(H.foreArmR) || this.hidden(H.handR);
     this.headGone = this.hidden(H.neck) || this.hidden(H.head);
@@ -1608,6 +1649,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hitHead.step(hitDt); this.hitHips.step(hitDt);
     this.brace.step(hitDt);
     this.follow.step(hitDt);
+    this.wave?.step(hitDt);
     for (let i = 0; i < 2; i++) {
       this.hitArm[i]!.step(hitDt + (this.armLead === (i === 0 ? 1 : -1) ? lead * 0.5 : 0));
       this.hitFore[i]!.step(hitDt);
@@ -1671,6 +1713,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     return 1 / (f * lerp(1, REEL.cadence, clamp(this.reel * 4)));
   }
 
+  private cancelBalanceStep(): void {
+    if (this.catchDelay > 0) this.catchSide = this.hitStep = 0;
+    this.catchDelay = this.catchHold = 0;
+  }
+
   private stepGait(dt: number, lod: number, hitDt: number): void {
     const moving = this.speed > 0.25 * Math.sqrt(this.L / 1.85);
     const norm = this.speed / Math.sqrt(9.8 * this.legLength);
@@ -1682,13 +1729,21 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stride = this.speed * T;
     if (moving) this.phase = (this.phase + dt / T) % 1;
 
-    if (moving || this.airborne || this.action) this.catchSide = 0;
+    if (moving || this.airborne || this.action) {
+      this.cancelBalanceStep();
+      this.catchSide = 0;
+    } else if (this.catchDelay > 0 && (this.posture.scriptedPose || this.mover?.clip)) {
+      this.cancelBalanceStep();
+    }
     if (this.airborne) {
       this.stepAirborne(dt);
       return;
     }
     let catching: Foot | null = null;
-    if ((this.stepAside !== 0 || (this.catchSide !== 0 && hitDt > 0)) && !moving) {
+    const balanced = this.catchDelay > 0;
+    if (balanced) this.catchDelay = Math.max(0, this.catchDelay - hitDt);
+    if (this.catchHold > 0) this.catchHold = Math.max(0, this.catchHold - hitDt);
+    if ((this.stepAside !== 0 || (this.catchSide !== 0 && hitDt > 0 && this.catchDelay === 0)) && !moving) {
       const lead = this.feet[(this.catchSide || -this.meleeFlip) > 0 ? 0 : 1]!;
       if (lead.planted) {
         if (this.catchSide) catching = lead;
@@ -1698,7 +1753,13 @@ export class HumanoidAnimator implements CharacterAnimation {
         const z = this.catchSide ? this.catchStep.y : this.stepAside;
         vA.x += (Math.cos(yaw) * x + Math.sin(yaw) * z) * this.L;
         vA.z += (Math.cos(yaw) * z - Math.sin(yaw) * x) * this.L;
-        this.liftTo(lead, vA, 0.2 * Math.sqrt(this.L / 1.85), lod);
+        // A corrective step is optional. Decline a missing floor, an obstacle
+        // or a large drop instead of pinning the ankle at an unreachable height.
+        const floor = balanced && this.groundAt && lod <= 1 ? this.groundAt(vA.x, this.frame.y + 1, vA.z) : undefined;
+        if (floor === undefined || (Number.isFinite(floor) && Math.abs(floor - this.frame.y) < 0.10 * this.L)) {
+          this.liftTo(lead, vA, (balanced ? 0.16 : 0.2) * Math.sqrt(this.L / 1.85), lod, floor);
+          if (balanced) this.catchHold = lead.dur + 0.16;
+        }
       }
       this.stepAside = this.catchSide = 0;
     }
@@ -1715,7 +1776,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         const off = Math.hypot(vA.x - f.pos.x, vA.z - f.pos.z);
         const other = this.feet[f.side > 0 ? 1 : 0]!;
         const yawErr = Math.abs(wrap(this.yaw - f.yaw));
-        const busy = this.action !== null && this.action.t < 0.8;
+        const busy = this.catchHold > 0 || (this.action !== null && this.action.t < 0.8);
         if (!busy && other.planted && (off > this.L * 0.075 || yawErr > 0.5) && off >= this.homeOffset(other)) {
           this.liftTo(f, vA, 0.3 * Math.sqrt(this.L / 1.85) * (1 + this.weight * 0.6), lod);
         }
@@ -1769,7 +1830,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.liftTo(f, vA, swing, lod);
   }
 
-  private liftTo(f: Foot, to: THREE.Vector3, dur: number, lod: number): void {
+  private liftTo(f: Foot, to: THREE.Vector3, dur: number, lod: number, floor?: number): void {
     f.planted = false;
     f.from.copy(f.pos);
     f.to.copy(to);
@@ -1777,7 +1838,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     f.liftPitch = f.roll;
     f.t = 0;
     f.dur = Math.max(0.05, dur);
-    f.ground = lod <= 1 ? this.groundHeight(to.x, this.frame.y, to.z) : this.frame.y;
+    f.ground = floor ?? (lod <= 1 ? this.groundHeight(to.x, this.frame.y, to.z) : this.frame.y);
     f.to.y = f.ground + this.ankleY;
   }
 
@@ -1975,6 +2036,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     x += this.posture.shiver(0) * 0.12 * L;
     z += this.posture.shiver(6) * 0.1 * L;
     // A hit shifts the hips over planted feet. On the floor there is nothing under them to sink into.
+    const load = this.wave?.load;
+    if (load?.active) {
+      const share = (1 - this.planBlend) * L * (1 - 0.55 * mv);
+      x += load.x * share;
+      y += load.y * share;
+      z += load.z * share;
+    }
     const hh = this.hitHips;
     this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend), z + this.pelvis.z * 0.08 * L + hh.z * L);
 
@@ -2027,6 +2095,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     roll += this.posture.roll + this.brace.z;
     twist += this.brace.y;
     headPitch += this.brace.x * 0.6;
+    const wave = this.wave?.shoulder;
+    if (wave?.active) {
+      const up = 1 - this.planBlend;
+      bend += wave.x * up;
+      twist += wave.y * up;
+      roll += wave.z * up;
+      // The eyes lag the turn, but the protective curl below still brings the chin in.
+      headYaw -= wave.y * 0.74 * up;
+      headRoll -= wave.z * 0.34 * up;
+    }
     const { snap, settle } = this.follow;
     if (snap.active || settle.active) {
       const upright = 1 - this.planBlend;

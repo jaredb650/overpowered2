@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { slideBody } from '../characters/bodyCollision';
+import type { ContactProfile } from '../characters/animation/impact';
 import type { CharacterAnimation, CharacterInstance } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
@@ -119,7 +120,7 @@ export interface KnockdownOptions {
    * the arms up. Given to the animator before gore takes the body, the flinch's first step is read as body speed
    * (`measureAnimVelocity`) and throws a hard stagger off its feet; given after, it reaches the body through its joints.
    */
-  react?: { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number; delay?: number };
+  react?: ContactProfile & { bone: number; dir: THREE.Vector3; point: THREE.Vector3; flinch: number; hold: number; guard: number; delay?: number };
 }
 
 /** What the owner of a knocked-down character reads each frame. */
@@ -778,7 +779,7 @@ export class CollapseDrive {
     } else if (this.anim.braceImpact) {
       this.present();
       try {
-        this.anim.braceImpact(r.bone, r.dir, size, r.point);
+        this.anim.braceImpact(r.bone, r.dir, size, r.point, r);
       } finally {
         this.unpresent();
       }

@@ -1,0 +1,26 @@
+# Gore 3 · Contact, balance and aftermath
+
+This pass continues the [private test](night.md) on `feat/gore3-1212`. The previous playable release is `b34bf8664`. On the new release, `gore3Next=0` turns off this group of effects. The existing `gore3=0` switch turns off the whole family. Each change also has its own comparison switch. Reload after changing the URL.
+
+## 1. A hit carries into the stance
+
+A centreline hit used to pass zero turn to a standing actor. A moving actor also presents a different part of the chest to the same point in world space. Where a precise surface contact exists, the animator now reads which side of the skin was marked. The existing physics impulse stays in charge. The animation target turns the shoulder and leaves the gaze behind it, then shifts the weight at the hips. Sweeps carry more turn. Body checks borrow more weight from the legs. Plate stops are short and stiff. Repeated impacts add to velocity with a limit, including several on one frame. Use `contactWave=0` to compare.
+
+With `catchBalance` enabled, a strong chest contact on a stationary upright body can now unplant one foot after 56 ms. It loads the sole for a moment, then steps home. Walking, a stagger, lost footing, a scripted pose or another action has priority. A known gap or large height change rejects the step. The body keeps both feet for a low fold. The contact adds no damage, stun, forced root movement or new physics body.
+
+The top row uses the previous response and the bottom row the revision. A single hit on a 70 HP Trooper left 45 HP in both runs. These are 60 Hz game captures at 17, 50, 100, 167, 233 and 467 ms after first contact. They use a fixed oblique camera. In this pair the struck shoulder moved back 62 and 117 mm respectively over the first nine ticks. The left ankle lifted 93 mm in the revision. The other foot stayed down.
+
+![Shoulder, grip, weight transfer and catch](balance.webp)
+
+This second comparison removes damage rolls and spray via the Animation Studio trigger. Samples are 48, 144, 240, 336 and 480 ms. A first version over-rotated the torso and moved an arm in front of the second hit. Using the signed skin location and reducing the twist kept all three test burst contacts on the chest. Different poses can still change where later contacts land.
+
+![Visible weight transfer without spray](catch.webp)
+
+The new physical-body test checks that this extra step spends no second balance cost. The first version allowed a back step even when folding over a low hit. That version also exposed a later self-contact failure in a shared physics world. The final chest-only step passed all 240 selected animation, damage and physics tests without changing existing assertions. Type checking passed. All 20,155 sampled poses over 103 execution variants matched. The existing three reach warnings remain. The comparison script now picks up the entire list of Gore 3 switches automatically.
+
+Run the studio from a checkout with the animation tools, targeting the private game port. Capture once with `&contactWave=0&catchBalance=0` added to the URL and once without, using a fresh output path each time.
+
+```sh
+npm run anim -- sheet --port 57561 --url '/?map=range' --script tools/scripts/gore3-reaction.mjs --frames 16 --every 48 --out tools/out/gore3-motion/after
+npx tsx tools/scripts/gore3-arms.ts
+```
