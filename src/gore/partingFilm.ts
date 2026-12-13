@@ -8,6 +8,7 @@ import type { Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
+import { LimbSeparation } from './stumps/separation';
 
 export interface FlyingPiece {
   readonly p: Vector3;
@@ -64,8 +65,11 @@ function point(buf: Float32Array, count: number, at: Vector3, offset: number, wi
 /** Four simultaneous openings, up to 180 points, in spare pour buffer space. */
 export class PartingFilm {
   private readonly films = Array.from({ length: 4 }, () => new Film());
+  private readonly tissue?: LimbSeparation;
   private live = 0;
-  constructor(private readonly ctx: Ctx) {}
+  constructor(private readonly ctx: Ctx) {
+    if (Gore4.parting) this.tissue = new LimbSeparation(ctx);
+  }
   release?: (at: Vector3, speed: Vector3) => boolean;
 
   /** Register points shared at the instant of separation. The radial fan
@@ -82,10 +86,11 @@ export class PartingFilm {
     if (d2 > (reduced ? 36 : 144)) return;
     const close = !reduced && d2 <= 36;
     if (!close && this.live >= 2) return;
-    const film = this.films.find(f => !f.size);
-    if (!film) return;
     const mesh = free instanceof Object3D ? free : null;
     if (mesh && !mesh.parent) return;
+    if (mesh && close) this.tissue?.join(fixed, mesh, at, this.ctx.time.elapsed);
+    const film = this.films.find(f => !f.size);
+    if (!film) return;
     fixed.updateWorldMatrix(true, false);
     inverse.copy(fixed.matrixWorld).invert();
     if (mesh) {
@@ -144,7 +149,9 @@ export class PartingFilm {
   /** A cut can hit the detached part again in the same tick. Keep the end
    * on the fragment made from that bone, at its original world location. */
   fragment(old: Object3D, piece: FlyingPiece): void {
-    if (!this.live || !piece.alive || piece.dry) return;
+    if (!piece.alive || piece.dry) return;
+    this.tissue?.fragment(old, piece);
+    if (!this.live) return;
     for (const film of this.films) {
       if (film.free !== old) continue;
       old.updateWorldMatrix(true, false);
@@ -159,6 +166,7 @@ export class PartingFilm {
 
   /** A recycled bone or retired piece cannot pull on its previous occupant. */
   forget(root: Object3D): void {
+    this.tissue?.forget(root);
     if (!this.live) return;
     for (const f of this.films) {
       if (!f.size) continue;
@@ -176,11 +184,13 @@ export class PartingFilm {
   }
 
   clear(): void {
+    this.tissue?.clear();
     for (const f of this.films) f.clear();
     this.live = 0;
   }
 
   append(buf: Float32Array, count: number, limit: number, now: number): number {
+    this.tissue?.draw(now);
     if (!this.live) return count;
     for (const film of this.films) {
       const { fixed, free, piece } = film;
