@@ -1305,6 +1305,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
+  if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
   if (o.wounds && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_KIT_HOLES: 1 };

@@ -121,3 +121,15 @@ For the 20-enemy range sweep, the production page lacks the test harness's TypeS
 `warmContacts=0` leaves first-wave preparation on the old schedule. The GPU-synchronised production probe initially measured 27.4 ms off and 27.7 ms on for the first hit call. Subsequent calls took 1.3–1.8 ms. The CPU profile showed substantial time building the near skin index, inner surfaces and blood map adjacency. The first wave can start before the idle queue reaches those models.
 
 During boot, prepare only the intact near geometry and shared anatomy of the Husk and Trooper. Other levels of detail and capped meshes keep their existing idle jobs. Campaign cast plans are unchanged. The caches are reused and there is no extra body or artificial hit. A development run with the new switch off measured 27.9 ms for the first hit. Two with it on measured 9.9 and 13.4 ms. The two characters took about 65–69 ms of work during loading in those runs, some of which already happened there for shader preparation. Overall startup was noisy. These Linux results cannot predict Mac frame time. Type checking and 65 anatomy, ray and boot tests passed.
+
+## 11. Keep moving contacts readable at distance
+
+`distanceMarks=0` disables the pixel-footprint filter inside `layeredWounds`. It broadens the damp fibres by at most 16 mm and fades fine highlights as they become smaller than a pixel. The edge used for the cut, discard and contact data is unchanged. No extra textures, draws or sampler calls.
+
+The same impact and same pose are rendered twice with the material switch disabled and enabled. These are 2× crops from the 1440 × 900 player view. The three pairs show 3.85 m on a chest, then 7 m and 12 m on the forearm that crossed the player's line of sight. The forearm swings away at the end of the sequence. The four samples are 117, 167, 217 and 267 ms after the event. At 12 m this is still a small mark, and a covering arm or a turn away can hide it.
+
+![Player camera with the filter off then on, near to far](pixels.webp)
+
+In a 9×9 pixel patch around the projected forearm contact at 7 m, mean grey level fell by 18 of 255 across the four poses. At 12 m it fell by 5. A second pass at 1024 × 640 measured 11 and 2 respectively. These are estimates from JPEGs. Type checking, 64 focused tests and both WebGL runs passed.
+
+On the preceding production build `1686ba64c`, two new pages measured 9.4 and 9.5 ms for the first hit with the loading change enabled. A third, with only that change disabled, measured 26.9 ms. No new programs linked during the hit. These are synchronous call timings, and the rest of that frame still has work to do.

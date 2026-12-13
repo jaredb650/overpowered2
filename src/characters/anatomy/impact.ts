@@ -5,6 +5,13 @@
  */
 export const IMPACT_EDGE = /* glsl */ `
   float splitTip = 0.0, splitWall = 0.0, splitSeed = 0.0;
+  float unresolved = 0.0;
+  #ifdef OP2_DISTANCE_MARKS
+  // Estimate the pixel footprint before the edge branch. The shorter
+  // derivative is less sensitive to steeply angled silhouettes.
+  vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition);
+  float pixelSpan = sqrt(min(dot(dx, dx), dot(dy, dy)));
+  #endif
   if (impactSize > 0.0 && edge < 0.07) {
     vec3 radial = vBind - edgeAt;
     vec3 tangent = normalize(cross(edgeAxis, abs(edgeAxis.y) < 0.9 ? vec3(0,1,0) : vec3(1,0,0)));
@@ -23,6 +30,12 @@ export const IMPACT_EDGE = /* glsl */ `
     edge -= min(impactSize, 0.035) * gain * (splitTip * 0.22 + splitWall * 0.17 - 0.05);
     rimWidth = clamp(impactSize * 0.62, 0.008, 0.026);
     funnel = min(impactSize * (0.54 - 0.10 * impactWear), 0.021);
+    #ifdef OP2_DISTANCE_MARKS
+    // Filter just the saturated fibres. The opening, its wall and all
+    // discard decisions must stay at the same world-space contact.
+    unresolved = smoothstep(0.33, 1.05, pixelSpan / impactSize);
+    rimWidth = min(0.027, rimWidth + unresolved * min(0.016, pixelSpan));
+    #endif
   }
 `;
 
@@ -54,11 +67,14 @@ export const IMPACT_SURFACE = /* glsl */ `
   outside = mix(outside, sAlb * 0.52 + vec3(0.11, 0.071, 0.037), min(0.84, fibre));
   vec3 bevel = mix(vec3(0.24, 0.009, 0.012), vec3(0.43, 0.048, 0.027), grain);
   outside = mix(outside, bevel * sDried, ridge * (0.94 - 0.55 * weave) * (1.0 - shell));
+  // Tiny fibres and metal chips alias to white on a moving arm. Keep
+  // their darker underlying colour as they drop below one pixel.
+  outside = mix(outside, pool * (1.06 - 0.65 * shell), unresolved * damp * 0.91);
   sAlb = mix(outside, inner, inside);
   sRough = mix(sRough, mix(0.24 + 0.38 * sDry, 0.60, deep), damp);
   sMetal = mix(sMetal, burr * 0.77, damp);
   sEmis *= 1.0 - damp;
-  sWoundH += rimWidth * (ridge * 0.28 + 0.22 * nick - 0.14 * damp - 0.58 * deep - 0.16 * inside);
+  sWoundH += rimWidth * (1.0 - 0.9 * unresolved) * (ridge * 0.28 + 0.22 * nick - 0.14 * damp - 0.58 * deep - 0.16 * inside);
   sBare = mix(sBare, 0.56 * (1.0 - deep) * (1.0 - sDry * 0.78) * (1.0 - shell), damp);
   sCut = max(sCut, damp * (1.0 - 0.36 * burr));
 `;
