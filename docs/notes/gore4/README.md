@@ -1,5 +1,7 @@
 # Continuity
 
+**Current game checkpoint** [96f70d5f7](checkpoint.md) adds connected tissue, fitted blade cuts, independent facial strips, limb connections and loose organ motion. Earlier captures below refer to the older pinned build.
+
 ## What has to survive the next contact
 
 Start at private release 11e7f2c26 and source a6bab97a4. The test is a continuous sequence from first impact, through successive strikes on a moving actor and collapse, to a later disturbance of the same body. Reuse the game's anatomy, animation and physics ownership. Track visible state across that sequence, including what happened on the floor. A still image of an isolated effect cannot establish continuity.
@@ -24,7 +26,7 @@ Use close, middle and distant detail. Defer background cost before dropping a fi
 
 ## Playtest results
 
-The playable game is pinned at `ae16bca2c`. Later film index and documentation commits leave the game files unchanged. The twelve chapters compare that build to `11e7f2c26`. The separate Original Look film runs the previous build with the earlier overhaul switched off. The private player keeps all 40 films and the live director. The Mac package includes the game and director with no video library.
+The earlier private player and first offline Mac package remain pinned at `ae16bca2c`. The twelve chapters compare that build to `11e7f2c26`. The separate Original Look film runs the previous build with the earlier overhaul switched off. The private player keeps all 40 films and the live director. The Mac package includes the game and director with no video library.
 
 **Start with [Fabric](tissue.md).** One contact comes from live input. Space then reuses the measured point so movement cannot take the next contact somewhere else. F changes the sample to the chest. [Live scenes](director.md) use unmodified 70 HP Troopers. B moves between the two sets. R resets. C changes camera. Use I to hold the result, then drag to turn and scroll to zoom. Use the normal game for uncontrolled encounters.
 
@@ -52,4 +54,4 @@ The playable game is pinned at `ae16bca2c`. Later film index and documentation c
 - Across 12 rounds of eight actors, damaging and clearing them consistently returned the renderer to 264 geometries, 175 textures and 200 programs. These counts cover renderer resources only.
 - Four counterbalanced 1280 × 800 Chromium runs on an RTX 4090 used eight actors, 16 pools and 40 contacts per run. A single-pixel read waited for the GPU on each tick. During the contact phase, median time was 3.4 ms with the new pass disabled and 4.2 ms enabled. The 95th percentiles were 4.3 and 5.3 ms. Once settled, the medians were 2.8 and 3.2 ms. This is a controlled range workload on the host. MacBook Air frame time remains unmeasured.
 
-Use [the detail notes](detail.md) for the active limits. The pinned release keeps the old simulation owners and bounds the new work near contacts. The next tissue problem is how two distinct sites share load while one is still moving.
+Use [the detail notes](detail.md) for the active limits. The pinned release keeps the old simulation owners and bounds the new work near contacts. The later [shared tension pass](coupling.md) addresses how two distinct sites share load while one is still moving.
