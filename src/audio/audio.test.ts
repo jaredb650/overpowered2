@@ -7,6 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { DevFlags } from '../core/devflags';
 import type { DamageResult, EnemyInstance, PerkId, PickupKind, PowerupId } from '../core/gameplay';
 import type { AudioSystem, Ctx, DamageInfo, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
@@ -725,7 +726,7 @@ describe('ragdoll audio', () => {
     raycast?: (origin: Vector3, dir: Vector3, maxDist: number, mask: number, out: RayHit) => boolean,
     slides: RagdollSlide[] = [],
   ) => {
-    const plays: { id: string; volume: number; pitch: number }[] = [];
+    const plays: { id: string; volume: number; pitch: number; delay: number; duration: number }[] = [];
     const loops: LoopRec[] = [];
     const ctx = makeCtx({
       player: { position: new Vector3() } as unknown as Ctx['player'],
@@ -734,7 +735,9 @@ describe('ragdoll audio', () => {
       gore: { slidingRagdolls: () => slides } as unknown as Ctx['gore'],
     });
     const audio = {
-      play: (id: string, o: PlayOptions = {}) => plays.push({ id, volume: o.volume ?? 1, pitch: o.pitch ?? 1 }),
+      play: (id: string, o: PlayOptions = {}) => plays.push({
+        id, volume: o.volume ?? 1, pitch: o.pitch ?? 1, delay: o.delay ?? 0, duration: o.duration ?? 0,
+      }),
       startLoop: (id: string, o: LoopOptions = {}): LoopHandle => {
         const rec: LoopRec = {
           id,
@@ -960,6 +963,103 @@ describe('ragdoll audio', () => {
       expect(attenuation(50, def.near, def.far), id).toBeGreaterThan(0.1);
     }
     expect(lookup('ragdoll_bump')!.family).toBe('ragdollKnock');
+  });
+
+  it('shapes just the near wet layer by weight and floor, without another start or random draw', () => {
+    const r = rig();
+    const land = (surface: SurfaceKind, massScale: number, at = 3, wet = true) => {
+      r.plays.length = 0;
+      r.ctx.events.emit('gore:impact', {
+        position: new Vector3(0, 0, at), strength: 0.65, kind: 'body', wet, surface, massScale,
+      });
+      return r.plays.slice();
+    };
+    const draw = vi.spyOn(Math, 'random');
+    try {
+      const light = land('concrete', 0.5);
+      const heavy = land('concrete', 2);
+      const metal = land('metal', 2);
+      const dirt = land('dirt', 2);
+      const far = land('concrete', 2, 30);
+      const dry = land('concrete', 2, 3, false);
+      expect(draw).not.toHaveBeenCalled();
+      expect(heavy.map(p => p.id)).toEqual(['body_fall_concrete', 'flesh_slosh']);
+      expect(dry).toEqual([heavy[0]]);
+      expect(heavy[1]!.delay).toBe(0.03);
+      expect(heavy[1]!.volume).toBeGreaterThan(light[1]!.volume);
+      expect(heavy[1]!.pitch).toBeLessThan(light[1]!.pitch);
+      expect(metal[1]!.pitch).toBeGreaterThan(dirt[1]!.pitch);
+      expect(dirt[1]!.volume).toBeLessThan(heavy[1]!.volume);
+      expect(far[1]!.volume).toBeCloseTo(far[0]!.volume * 0.6);
+    } finally { draw.mockRestore(); }
+  });
+
+  it('leaves the sustained drag to the moving voice and clears the cut for the next sound', () => {
+    const r = rig();
+    const draw = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    const before = DevFlags.landingSound;
+    try {
+      const hit = () => r.ctx.events.emit('gore:impact', {
+        position: new Vector3(0, 0, 4), strength: 0.8, kind: 'body', wet: true, surface: 'concrete',
+      });
+      hit();
+      const first = r.plays.slice();
+      expect(first.at(-1)).toMatchObject({ id: 'body_drag', duration: 0.32, delay: 0.12 });
+      DevFlags.landingSound = false;
+      r.plays.length = 0;
+      hit();
+      expect(draw).toHaveBeenCalledTimes(2);
+      expect(r.plays.map(p => p.id)).toEqual(first.map(p => p.id));
+      expect(r.plays.every(p => p.duration === 0)).toBe(true);
+      expect(r.plays[0]).toEqual(first[0]);
+    } finally { draw.mockRestore(); DevFlags.landingSound = before; }
+  });
+
+  it('bends an existing wet skid into its stop, follows its position and forgets it on slot reuse', () => {
+    const slide: RagdollSlide = { id: 1, position: new Vector3(0, 0, 3), speed: 6, material: 'flesh', wet: true };
+    const slides = [slide];
+    const r = rig(undefined, slides);
+    r.step(1, 0.1);
+    slide.speed = 3;
+    slide.position.x = 1;
+    r.step(1, 0.1);
+    expect(r.loops).toHaveLength(1);
+    const loop = r.loops[0]!;
+    expect(loop.pos).toEqual(slide.position);
+    const slowingPitch = loop.pitch, slowingVolume = loop.volume;
+    slides.length = 0;
+    r.step(1, 0.04);
+    expect(loop.pitch).toBeLessThan(slowingPitch);
+    expect(loop.alive).toBe(true);
+    r.step(2, 0.04);
+    expect(loop.alive).toBe(false);
+    slides.push({ ...slide, id: 2 });
+    r.step(2, 0.1);
+    expect(r.loops).toHaveLength(2);
+    expect(r.loops[1]!.pitch).toBeGreaterThan(slowingPitch);
+    expect(r.loops[1]!.volume).toBeLessThan(slowingVolume);
+  });
+
+  it('leaves dry and mechanical slides alone and restores the previous wet response with the switch off', () => {
+    const before = DevFlags.landingSound;
+    const skid = (enabled: boolean, material: RagdollSlide['material'], wet: boolean) => {
+      DevFlags.landingSound = enabled;
+      const slides: RagdollSlide[] = [{ id: 1, position: new Vector3(0, 0, 4), speed: 6, material, wet }];
+      const r = rig(undefined, slides);
+      r.step(1, 0.1);
+      slides[0]!.speed = 3;
+      r.step(1, 0.1);
+      slides.length = 0;
+      r.step(1, 0.04);
+      const { pitch, volume } = r.loops[0]!;
+      return { pitch, volume };
+    };
+    try {
+      const old = skid(false, 'flesh', true);
+      expect(skid(true, 'flesh', false)).toEqual(old);
+      expect(skid(true, 'machine', true)).toEqual(old);
+      expect(skid(true, 'flesh', true).pitch).toBeLessThan(old.pitch);
+    } finally { DevFlags.landingSound = before; }
   });
 
   it('drives a 3-slot continuous scrape loop pool with surface swaps and clean shutdown', () => {

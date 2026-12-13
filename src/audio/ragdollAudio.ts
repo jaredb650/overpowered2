@@ -13,6 +13,7 @@ import {
   type RagdollSlide, type RayHit, type SurfaceKind,
 } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
+import { DevFlags } from '../core/devflags';
 import { DEAD_HANDLE } from './voices';
 
 /**
@@ -81,6 +82,7 @@ interface ScrapeSlot {
   loopId: string;
   handle: LoopHandle;
   hold: number;
+  wetPeak: number;
   readonly pos: Vector3;
 }
 
@@ -102,18 +104,19 @@ export class RagdollAudio {
   private foleyTokens = FOLEY_BURST;
 
   private readonly scrapes: ScrapeSlot[] = Array.from({ length: SCRAPE_SLOTS }, () => ({
-    uid: -1, loopId: '', handle: DEAD_HANDLE, hold: 0, pos: new Vector3(),
+    uid: -1, loopId: '', handle: DEAD_HANDLE, hold: 0, wetPeak: 0, pos: new Vector3(),
   }));
   private scrapeClock = 0;
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {}
 
-  private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0): void {
+  private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number): void {
     const o = this.playOpts;
     o.position = position;
     o.volume = volume;
     o.pitch = pitch;
     o.delay = delay;
+    o.duration = duration;
     this.audio.play(id, o);
   }
 
@@ -243,10 +246,19 @@ export class RagdollAudio {
             this.play('ragdoll_gear_rattle', position, volume * 0.5, rand(0.92, 1.08), 0.055);
           }
         }
-        if (isWet) this.play('flesh_slosh', position, volume * 0.6, pitch, 0.03);
+        // The floor takes the first transient. The wet layer is softer on dirt, brighter on metal.
+        const detail = DevFlags.landingSound && close;
+        if (isWet) {
+          const soft = surface === 'dirt' || surface === 'flesh';
+          const weight = clamp((massScale - 0.45) / 1.75);
+          const level = detail ? (soft ? 0.4 : 0.72) + 0.22 * weight : 0.6;
+          const rate = detail ? (isMetal ? 1.12 : soft ? 0.84 : 1) : 1;
+          this.play('flesh_slosh', position, volume * level, pitch * rate, 0.03);
+        }
         if (surface === 'lava') this.play('char_sizzle', position, volume * 0.8, rand(0.9, 1.1), 0.02);
         if (e.wet !== false && strength > DRAG_AT && Math.random() < DRAG_CHANCE) {
-          this.play('body_drag', position, volume * 0.65, 1, 0.12);
+          // This accent can last 1.2 s. Leave the sustained sound to the moving scrape below.
+          this.play('body_drag', position, volume * 0.65, 1, 0.12, detail ? 0.32 : undefined);
         }
         break;
       }
@@ -334,29 +346,16 @@ export class RagdollAudio {
       const slide = this.findSlide(slides, slot.uid);
       const valid = slide !== null && slide.speed >= SCRAPE_STOP_SPEED && this.listenerDistSq(slide.position) <= maxDistSq;
       if (!valid) {
+        // Let the last bit of wet friction pitch down in the existing hold, even on a sudden stop.
+        if (DevFlags.landingSound && slot.wetPeak > 0 && slot.hold === SCRAPE_HOLD_SECONDS) {
+          slot.handle.setPitch(0.62, SCRAPE_HOLD_SECONDS);
+          slot.handle.setVolume(0.12, SCRAPE_HOLD_SECONDS);
+        }
         slot.hold -= dt;
         if (slot.hold <= 0) this.releaseScrape(slot);
         continue;
       }
-      slot.hold = SCRAPE_HOLD_SECONDS;
-      slot.pos.copy(slide.position);
-
-      const t = clamp((slide.speed - SCRAPE_STOP_SPEED) / (SCRAPE_FULL_SPEED - SCRAPE_STOP_SPEED));
-      const vol = lerp(0.15, 0.95, t);
-      const pitch = lerp(0.82, 1.24, t);
-
-      if (scan) {
-        const wanted = this.scrapeLoopId(slide);
-        if (wanted !== slot.loopId || !slot.handle.alive) {
-          slot.handle.stop(0.12);
-          slot.loopId = wanted;
-          slot.handle = this.startScrape(wanted, slot.pos, vol, pitch);
-          continue;
-        }
-      }
-      slot.handle.setPosition(slot.pos);
-      slot.handle.setVolume(vol, 0.06);
-      slot.handle.setPitch(pitch, 0.06);
+      this.driveScrape(slot, slide, scan);
     }
 
     // 2. On scan ticks, assign nearest sliding ragdolls to any free slots.
@@ -376,16 +375,38 @@ export class RagdollAudio {
         }
       }
       if (!best) break;
-      const t = clamp((best.speed - SCRAPE_STOP_SPEED) / (SCRAPE_FULL_SPEED - SCRAPE_STOP_SPEED));
-      const vol = lerp(0.15, 0.95, t);
-      const pitch = lerp(0.82, 1.24, t);
-      const loopId = this.scrapeLoopId(best);
       slot.uid = best.id;
-      slot.loopId = loopId;
-      slot.hold = SCRAPE_HOLD_SECONDS;
-      slot.pos.copy(best.position);
-      slot.handle = this.startScrape(loopId, slot.pos, vol, pitch);
+      slot.wetPeak = 0;
+      this.driveScrape(slot, best, true);
     }
+  }
+
+  private driveScrape(slot: ScrapeSlot, slide: RagdollSlide, scan: boolean): void {
+    slot.hold = SCRAPE_HOLD_SECONDS;
+    slot.pos.copy(slide.position);
+    const wanted = scan ? this.scrapeLoopId(slide) : slot.loopId;
+    const t = clamp((slide.speed - SCRAPE_STOP_SPEED) / (SCRAPE_FULL_SPEED - SCRAPE_STOP_SPEED));
+    let vol = lerp(0.15, 0.95, t);
+    let pitch = lerp(0.82, 1.24, t);
+    if (DevFlags.landingSound && slide.wet && slide.material !== 'machine') {
+      // At the same speed a fresh nudge should sound lighter than the end of a long skid.
+      // Carry the pressure through the wet-to-concrete swap without starting another voice.
+      slot.wetPeak = Math.max(slot.wetPeak, slide.speed);
+      const slowing = (slot.wetPeak - slide.speed) / Math.max(3, slot.wetPeak);
+      pitch *= 1 - 0.22 * slowing;
+      // The wet recording has a very quiet attack. Lift short skids, never the full-speed ceiling.
+      const lift = wanted === 'ragdoll_scrape_wet_loop' ? 0.26 : 0;
+      vol += (1 - t) * (lift + 0.18 * slowing);
+    } else slot.wetPeak = 0;
+    if (scan && (wanted !== slot.loopId || !slot.handle.alive)) {
+      slot.handle.stop(0.12);
+      slot.loopId = wanted;
+      slot.handle = this.startScrape(wanted, slot.pos, vol, pitch);
+      return;
+    }
+    slot.handle.setPosition(slot.pos);
+    slot.handle.setVolume(vol, 0.06);
+    slot.handle.setPitch(pitch, 0.06);
   }
 
   private scrapeLoopId(slide: RagdollSlide): string {
@@ -402,7 +423,7 @@ export class RagdollAudio {
     o.position = position;
     o.volume = volume;
     o.pitch = pitch;
-    o.fadeIn = 0.08;
+    o.fadeIn = DevFlags.landingSound && id === 'ragdoll_scrape_wet_loop' ? 0.03 : 0.08;
     return this.audio.startLoop(id, o);
   }
 

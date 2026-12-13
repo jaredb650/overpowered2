@@ -46,6 +46,7 @@ const presentation = {
   warmContacts: gore3('warmContacts'),
   impactMix: gore3('impactMix'),
   impactLayers: gore3('impactLayers'),
+  landingSound: next('landingSound'),
   compression: gore3('compression'),
   impactTiming: gore3('impactTiming'),
   followThrough: gore3('followThrough'),
