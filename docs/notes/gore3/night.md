@@ -105,3 +105,19 @@ Type checking and 882 viewmodel and melee tests passed with one existing to-do. 
 Two full-speed Web Audio captures of the same range input each recorded one arm hit, three chest hits and one kill. The original ran at 59.7 captured frames per second and peaked at −0.4 dB. The revision ran at 59.8 and peaked at −0.5 dB. These are independent real-time takes on Linux with music off. Sample choices and frame timing can vary. The recordings and unit checks verify the signal and scheduling. Perceived balance on laptop speakers still needs a listening pass.
 
 Type checking and 152 audio and viewmodel tests passed. The checks include one confirmation for a group of pellets, successive hits, pause, kill, blunt loads and machine hits.
+
+## 9. Regression checks on 6e3b540d8
+
+The 120 Hz comparison of 53 execution scenes produced identical reports at 20,155 samples in 103 variants per pass. The existing reach warnings cover prone floorKnife, prone whipSnap and rear takedownBrute. Both frozen-clock runs of the standing pistol scene recorded a single kill at 0.70 s, 0.482 cm handoff, zero player damage and no wall penetration. The roll metric differed by 0.006. This pair of views comes from Animation Studio against the production demo on a private local port.
+
+![Standing pistol from the player and side cameras](stand.webp)
+
+Three local pages in a Crucible lobby passed all 341 co-op checks, including both shooters and the spectator. No page or request errors. These are local event checks with sparse rendering and suspended audio. The real-time audio runs above are separate.
+
+For the 20-enemy range sweep, the production page lacks the test harness's TypeScript import. The test wrapper supplied just the harness data from the matching checkout. The game ran unmodified. Across 151 physics steps the median was 0.8 ms either way. The 90th percentile rose from 1.3 to 1.4 ms and the maximum from 2.1 to 2.3 ms. Peak body counts were 11 and 10. These times do not cover drawing or full frames.
+
+## 10. First contact
+
+`warmContacts=0` leaves first-wave preparation on the old schedule. The GPU-synchronised production probe initially measured 27.4 ms off and 27.7 ms on for the first hit call. Subsequent calls took 1.3–1.8 ms. The CPU profile showed substantial time building the near skin index, inner surfaces and blood map adjacency. The first wave can start before the idle queue reaches those models.
+
+During boot, prepare only the intact near geometry and shared anatomy of the Husk and Trooper. Other levels of detail and capped meshes keep their existing idle jobs. Campaign cast plans are unchanged. The caches are reused and there is no extra body or artificial hit. A development run with the new switch off measured 27.9 ms for the first hit. Two with it on measured 9.9 and 13.4 ms. The two characters took about 65–69 ms of work during loading in those runs, some of which already happened there for shader preparation. Overall startup was noisy. These Linux results cannot predict Mac frame time. Type checking and 65 anatomy, ray and boot tests passed.

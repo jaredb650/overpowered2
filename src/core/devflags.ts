@@ -35,6 +35,7 @@ export const DevFlags = {
   handTransfer: gore3('handTransfer'),
   closeSpatter: gore3('closeSpatter'),
   returnSpray: gore3('returnSpray'),
+  warmContacts: gore3('warmContacts'),
   impactMix: gore3('impactMix'),
   impactLayers: gore3('impactLayers'),
   compression: gore3('compression'),
