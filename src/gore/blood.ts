@@ -166,8 +166,8 @@ interface BigRay {
   /** A footprint: how faint, 0..1, and whether it is the left foot's. */
   fade: number;
   left: boolean;
-  /** Positive for primary boot prints, negative for spent second-hand prints. */
-  walker: number;
+  /** Maker of a drag or boot print. Negative for a spent second-hand print. */
+  owner: number;
 }
 
 const BIG_KINDS: ReadonlySet<string> = new Set<BigKind>(['burst', 'fan', 'soak', 'sheet', 'drag', 'ring']);
@@ -201,7 +201,7 @@ export class BloodField {
   private queueHead = 0;
   private queueLen = 0;
   private readonly bigs: BigRay[] = Array.from({ length: BloodTuning.maxBig }, () => ({
-    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false, walker: 0,
+    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false, owner: 0,
   }));
   private bigLen = 0;
   /** Big stains laid since the last `clear`. For checks. */
@@ -377,6 +377,7 @@ export class BloodField {
     q.minor = minor;
     q.fade = 0;
     q.left = false;
+    q.owner = 0;
   }
 
   /**
@@ -390,7 +391,7 @@ export class BloodField {
     const q = this.bigs[n]!;
     q.fade = fade;
     q.left = left;
-    q.walker = walker;
+    q.owner = walker;
   }
 
   /** True where a foot would come down in wet blood: inside a pool, a soaked patch or a fresh burst. */
@@ -414,7 +415,7 @@ export class BloodField {
 
   /** The wet centre of a drag follows its projected decal, including on slopes.
    * Use the existing ray result. Prints and player slides never re-wet themselves. */
-  private transfer(point: THREE.Vector3, normal: THREE.Vector3, x: number, z: number, length: number, drag: boolean): void {
+  private transfer(point: THREE.Vector3, normal: THREE.Vector3, x: number, z: number, length: number, drag: boolean, owner = 0): void {
     if (!DevFlags.wetTransfer || normal.y < 0.7 || length < 0.1) return;
     const into = normal.x * x + normal.z * z;
     const tx = x - normal.x * into, tz = z - normal.z * into;
@@ -434,7 +435,7 @@ export class BloodField {
     w.width = Math.min(0.29, length * (drag ? 0.32 / DRAG_ASPECT : 0.18));
     const seconds = BloodTuning.wetFor * (drag ? 0.42 : 0.22);
     w.until = this.ctx.time.elapsed + seconds;
-    this.contacts?.source(w.x, w.y, w.z, w.width, normal, seconds, _splat.set(x, 0, z), length * 0.32);
+    this.contacts?.source(w.x, w.y, w.z, w.width, normal, seconds, _splat.set(x, 0, z), length * 0.32, owner);
   }
 
   /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
@@ -560,10 +561,12 @@ export class BloodField {
   }
 
   /** The long smear of a body sliding `length` metres along (moveX, moveZ), from under `at`. */
-  drag(at: THREE.Vector3, moveX: number, moveZ: number, length: number): void {
+  drag(at: THREE.Vector3, moveX: number, moveZ: number, length: number, maker?: object): void {
     this.o.copy(at);
     this.o.y += 0.15;
+    const n = this.bigLen;
     this.bigRay('drag', this.o, DOWN, 0.9, length, this.t.set(moveX, 0, moveZ).normalize());
+    if (maker && this.contacts && this.bigLen > n) this.bigs[n]!.owner = this.contacts.id(maker);
   }
 
   /**
@@ -807,11 +810,11 @@ export class BloodField {
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
-  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0, fromBody = false): void {
+  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0, fromBody = false, maker?: object): void {
     if (!this.budgetLeft) return;
     if (!this.cast(point.x, point.y + 0.15, point.z, 0, -1, 0, 0.75)) return;
     const decals = this.ctx.render.decals;
-    if (fromBody) this.transfer(this.hit.point, this.hit.normal, moveX, moveZ, size, false);
+    if (fromBody) this.transfer(this.hit.point, this.hit.normal, moveX, moveZ, size, false, maker && this.contacts ? this.contacts.id(maker) : 0);
     // `fade`: how much of the blood was already gone from what dragged it (a slide on wet boots), 0..1.
     if (fade > 0 && decals.wipe) decals.wipe(this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), 0.5 + 0.4 * fade);
     else decals.add('bloodSmear', this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ));
@@ -900,13 +903,13 @@ export class BloodField {
     const along = this.t.set(q.ax, q.ay, q.az);
     if (q.kind === 'print') {
       if (hit.normal.y < 0.5) return;
-      if (q.walker && Math.abs(q.oy - hit.point.y - 0.2) > 0.095) return;
-      if (q.walker < 0) {
+      if (q.owner && Math.abs(q.oy - hit.point.y - 0.2) > 0.095) return;
+      if (q.owner < 0) {
         // A transferred print has its own seed and no extra impact sound.
         decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade, Math.abs(q.ox * 2.37 + q.oz * 4.19) % 1);
       } else {
         decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade);
-        if (q.walker) this.contacts?.impression(q.walker, hit.point, hit.normal, along, q.size * 0.275, q.size * 0.115, 0.34 * (1 - q.fade));
+        if (q.owner) this.contacts?.impression(q.owner, hit.point, hit.normal, along, q.size * 0.275, q.size * 0.115, 0.34 * (1 - q.fade));
       }
       this.printed++;
       return;
@@ -934,7 +937,7 @@ export class BloodField {
     if (!q.minor && kind !== 'drag' && hit.normal.y > -0.55) {
       this.contacts?.source(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.2), hit.normal, floor ? 75 : 22);
     }
-    if (kind === 'drag' && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true);
+    if (kind === 'drag' && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true, q.owner);
     // A kill's stain on a floor is wet to step in; on a ceiling it can only drip.
     if (floor && !q.minor && kind !== 'drag') this.wetSpot(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.22));
     else if (hit.normal.y < -0.6) this.dripFrom(_at.copy(hit.point).addScaledVector(hit.normal, 0.02), 10 + 12 * Math.random(), 0.45);

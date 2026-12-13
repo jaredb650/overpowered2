@@ -1120,6 +1120,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       (!this.action || this.action.kind === 'stagger');
   }
 
+  /** A shoulder can take weight with both hands occupied. Authored poses still own the whole body. */
+  canBraceCollision(): boolean {
+    return !this.airborne && this.canTransmit();
+  }
+
   private transmit(region: GoreRegion, size: number, side: number, dx: number, dz: number, kind?: ContactProfile['kind']): boolean {
     if (!Gore4.propagation || size <= 0 || !this.canTransmit()) return false;
     if (!this.chain) {

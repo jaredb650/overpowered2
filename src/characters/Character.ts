@@ -1701,6 +1701,8 @@ export class Character implements CharacterInstance {
     this.removeAnatomy(organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ]);
   }
 
+  get woundCells() { return this.book.cells; }
+
   get faceFit(): FaceFit | undefined {
     if (this.a.def.rig !== 'humanoid' || this.hidden[H.head] || this.standInBones.has(H.head)) return undefined;
     return this.a.interiorFar?.userData.face;
@@ -2778,6 +2780,15 @@ export class SeveredPart implements SeveredLimb {
     this.skeletonDirty = true;
   }
 
+  /** Loose pieces borrow their own layer only after a loaded contact.
+   * A recycled layer must stop being sampled even on a frozen skeleton. */
+  setBloodMapLayer(layer: number): void {
+    const i = this.extras + EXTRA_BLOOD_MAP * 4;
+    this.data.fill(0, i, i + 4);
+    this.data[i] = this.a.interior ? layer : 0;
+    this.skeletonDirty = true;
+  }
+
   /** The material a baked copy of this piece is drawn with (gore/far.ts), as a body's. */
   get farMaterial(): THREE.Material {
     return this.a.farMaterial;
@@ -2931,6 +2942,7 @@ export class SeveredPart implements SeveredLimb {
   }
 
   release(): void {
+    this.a.bloodPool?.release(this);
     for (const c of this.clones) c.removeFromParent();
     this.clones.length = 0;
     this.kitCharred = false;

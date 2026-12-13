@@ -173,7 +173,18 @@ export class SurfaceWoundBook extends WoundBook {
    * bind space makes this survive pose changes, severing and corpse baking.
    * Only the new visual cut grows. Nothing reports a gameplay promotion. */
   private weather(w: WoundSpec, loss?: number, prior?: DamageCell): WoundSpec {
-    if (w.depth <= 0 || w.hx || w.hy || w.hz || w.regions & (WoundRegion.cranial | WoundRegion.channel)) return w;
+    if (w.depth <= 0 || w.hx || w.hy || w.hz || w.regions & WoundRegion.channel) return w;
+    if (w.regions & WoundRegion.cranial) {
+      // Recede around a measured entry without turning it into a torso tear.
+      // The fitted face owns the outline, depth, exit and any missing pieces.
+      if (!prior || !DevFlags.woundGrowth || (w.kind !== WoundKind.hole && w.kind !== WoundKind.crater)
+        || (prior.kind !== WoundKind.hole && prior.kind !== WoundKind.crater)) return w;
+      const out = Object.assign(this.worn, w);
+      const margin = 0.004 * (1 - prior.skin) + 0.006 * (1 - prior.muscle) + 0.004 * (1 - prior.boneIntegrity);
+      out.radius = Math.max(w.radius, Math.min(w.limit, Math.max(prior.radius, w.radius + margin)));
+      out.ragged += (1 - out.ragged) * Math.min(1, prior.loss / 4);
+      return out;
+    }
     const layers = DevFlags.layeredWounds;
     if (w.kind === WoundKind.crater && layers) {
       const out = Object.assign(this.worn, w);

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { FacePart } from '../characters/anatomy/build';
+import { MAX_WOUNDS, newWoundSpec, WOUND_TEXELS, WoundKind, WoundRegion } from '../characters/anatomy/wounds';
+import { SurfaceWoundBook } from '../characters/surfaceWounds';
 import { jawDentition, ROW, ROW_MASK } from '../characters/anatomy/teeth';
 import { HumanoidBone as B, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, CorpseHit, Ctx, DamageInfo, FaceFit } from '../core/contracts';
+import { Gore4 } from '../core/gore4';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
 import { cranialCut, flapSites, rimHeight, sectionDistance } from './cranial';
@@ -77,6 +80,114 @@ function setup() {
 }
 
 describe('facial trauma', () => {
+  it('inherits local wear from two earlier contacts when a larger section first opens', () => {
+    const open = (prior: boolean) => {
+      const { c, crown, hit, effects, step, find } = setup();
+      const book = new SurfaceWoundBook(new Float32Array(MAX_WOUNDS * WOUND_TEXELS * 4), 0, () => {});
+      Object.defineProperty(c, 'woundCells', { get: () => book.cells });
+      const point = new V(0.012, fit.eyeY + 0.068, 0.08);
+      const p = point.clone().applyMatrix4(c.mesh.skeleton.boneInverses[B.head]!.clone().invert());
+      const w = { ...newWoundSpec(), regions: WoundRegion.trunk | WoundRegion.cranial,
+        cx: p.x, cy: p.y, cz: p.z, nz: -1, radius: 0.011, depth: 0.067 };
+      if (prior) for (let i = 0; i < 2; i++) {
+        book.add(w, true, B.head);
+        hit(point, w.radius);
+        step();
+        expect(effects.hasSection(c)).toBe(false);
+      }
+      book.add({ ...w, kind: WoundKind.crater, radius: 0.029, depth: 0.109 }, true, B.head);
+      crown();
+      step();
+      const section = (find('section') as THREE.Mesh).geometry;
+      return { cuts: effects.snapshot(c)!.cuts, section };
+    };
+    const fresh = open(false), worn = open(true);
+    expect(worn.cuts).toEqual(fresh.cuts);
+    expect(worn.section.index!.count).toBe(fresh.section.index!.count);
+    const before = fresh.section.getAttribute('position').array;
+    const after = worn.section.getAttribute('position').array;
+    expect(after.every(Number.isFinite)).toBe(true);
+    expect(after.filter((v, i) => Math.abs(v - before[i]!) > 0.004).length).toBeGreaterThan(12);
+  });
+
+  it('retains the fitted opening and progressively loses its lining across motion, restoration and later hits', () => {
+    const socket = 'socket' + FacePart.leftEye;
+    const book = new SurfaceWoundBook(new Float32Array(MAX_WOUNDS * WOUND_TEXELS * 4), 0, () => {});
+    const original = Gore4.anatomy;
+    let old: THREE.BufferGeometry;
+    try {
+      Gore4.anatomy = false;
+      const baseline = setup();
+      baseline.hit(left);
+      baseline.step();
+      old = (baseline.find(socket) as THREE.Mesh).geometry;
+      const w = { ...newWoundSpec(), regions: WoundRegion.trunk | WoundRegion.cranial, radius: 0.026 };
+      for (let i = 0; i < 4; i++) book.add(w, true, B.head);
+      expect(book.radius(3)).toEqual(book.radius(0));
+      expect(book.cells).toHaveLength(0);
+      book.clear();
+    } finally { Gore4.anatomy = original; }
+    const { c, hit, step, find, head, effects, spawn } = setup();
+    Object.defineProperty(c, 'woundCells', { get: () => book.cells });
+    const bind = c.mesh.skeleton.boneInverses[B.head]!.clone().invert();
+    const p = left.clone().applyMatrix4(bind);
+    const spec = { ...newWoundSpec(), regions: WoundRegion.trunk | WoundRegion.cranial, kind: WoundKind.crater,
+      cx: p.x, cy: p.y, cz: p.z, nz: -1, radius: 0.026, depth: 0.096 };
+    const settle = () => { for (let i = 0; i < 82; i++) step(); };
+    const contact = () => {
+      book.add(spec, true, B.head);
+      hit(left, spec.radius, undefined, {}, 0, book.count > 1);
+      settle();
+    };
+    const wall = () => (find(socket) as THREE.Mesh).geometry;
+    const first = old.getAttribute('position').count;
+    const tips = () => wall().getAttribute('position').array.slice(first * 3);
+    const a = new V(), b = new V(), d = new V();
+    const area = () => {
+      const g = wall(), pos = g.getAttribute('position'), index = g.index!;
+      let sum = 0;
+      for (let i = old.index!.count; i < index.count; i += 3) {
+        a.fromBufferAttribute(pos, index.getX(i));
+        b.fromBufferAttribute(pos, index.getX(i + 1));
+        d.fromBufferAttribute(pos, index.getX(i + 2));
+        sum += b.sub(a).cross(d.sub(a)).length() / 2;
+      }
+      return sum;
+    };
+    contact();
+    const initial = area(), before = tips();
+    expect(initial).toBeGreaterThan(0.0001);
+    expect(book.radius(0)).toBeCloseTo(spec.radius);
+    head.position.y -= 0.069;
+    step();
+    expect(tips().some((v, i) => Math.abs(v - before[i]!) > 0.002)).toBe(true);
+    expect(wall().getAttribute('position').array.slice(0, first * 3)).toEqual(old.getAttribute('position').array);
+    // A precise mark on the other side of the moving head must leave this wall intact.
+    book.add({ ...spec, cz: p.z - 0.20, nz: 1 }, true, B.head);
+    hit(back, 0.013);
+    settle();
+    expect(area()).toBeCloseTo(initial, 6);
+    contact();
+    const worn = area();
+    expect(worn).toBeLessThan(initial * 0.66);
+    expect(worn).toBeGreaterThan(0);
+    expect(book.radius(2)).toBeGreaterThan(book.radius(0));
+    expect(book.lastPromoted).toBe(false);
+    expect(book.torn).toBe(false);
+    const state = book.save(), snap = effects.snapshot(c);
+    spawn.mockClear();
+    book.load(state);
+    effects.restore(c, snap);
+    settle();
+    expect(area()).toBeCloseTo(worn, 6);
+    expect(spawn).not.toHaveBeenCalled();
+    contact();
+    contact();
+    expect(area()).toBeLessThan(worn * 0.03);
+    expect(tips().every(Number.isFinite)).toBe(true);
+    expect(find('eye')).toBeUndefined();
+  });
+
   it('fits different sized groups of plates to different parts of the rim without rerolling a contact', () => {
     const { c } = setup();
     const counts = new Set<number>();

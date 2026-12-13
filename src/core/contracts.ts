@@ -630,6 +630,8 @@ export interface CharacterInstance {
   /** Bitmask of organs already thrown out of this body (`1 << Organ.<name>`). */
   readonly organsGone?: number;
   readonly faceFit?: FaceFit;
+  /** Read-only bind-space damage used to fit the remaining material in a facial opening. */
+  readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */

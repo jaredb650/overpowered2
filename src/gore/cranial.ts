@@ -5,6 +5,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import { fractureHeight } from '../characters/anatomy/cranialProfile';
 import type { FaceFit } from '../core/contracts';
 import { cutMesh, weldTable, type CutSide } from './cut';
+import { layCranialRim } from './cranialMaterial';
 import { blob, fan, loft, noise, Paint, Soup, tissue, tube } from './stumps/kit';
 
 const V = THREE.Vector3;
@@ -406,6 +407,10 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
         (_, o) => tissue.vein(o).blood(0.32), { sides: 5 });
     }
   }
+  // Reopening the same section can recess its centre. Its retained axis and
+  // roll keep the same attachments around the edge as it moves.
+  const seed = (cut.half.y * 154 + cut.half.z * 321 + cut.half.x * 167) / scale + (cut.roll ?? 0.5) * 23;
+  const rim = layCranialRim(s, rings[3]!, 'section', scale, seed);
   const g = inHeadSpace(s, rot, cut);
   const axis = cut.half.clone().normalize(), p = new V();
   const pos = g.getAttribute('position');
@@ -416,6 +421,7 @@ export function sectionGeometry(mesh: THREE.SkinnedMesh, cut: CranialCut, scale:
   }
   g.computeVertexNormals();
   g.computeBoundingSphere();
+  rim?.(g);
   return g;
 }
 

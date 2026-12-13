@@ -1,6 +1,7 @@
 /** Rest geometry for attached wounds. Same tissue channels and paints as the head-chop execution. */
 import * as THREE from 'three';
 import { ROW } from '../characters/anatomy/teeth';
+import { layCranialRim } from './cranialMaterial';
 import { eyeGlobe } from './stumps/faceDent';
 import { blob, BLOOD, fan, loft, noise, Paint, Soup, tissue, tube } from './stumps/kit';
 
@@ -116,7 +117,8 @@ export function exitLining(radius: number, depth: number, phase: number): THREE.
     const inset = [0.48, 0.42, 0.48, 0.56, 0.64, 0.86][i]!;
     return new V(Math.cos(a) * r, Math.sin(a) * r, -depth * inset - radius * 0.048 * Math.cos(a * 7 + phase));
   };
-  loft(s, layers.map((_, i) => Array.from({ length: 37 }, (_, j) => ring(j * Math.PI * 2 / 37, i))),
+  const rings = layers.map((_, i) => Array.from({ length: 37 }, (_, j) => ring(j * Math.PI * 2 / 37, i)));
+  loft(s, rings,
     (_, o, i, j) => {
       if (i === 2 || i === 4) return tissue.bone(o).stain(0.22 + 0.19 * Math.sin(j));
       if (i === 3) return tissue.sponge(o);
@@ -130,7 +132,10 @@ export function exitLining(radius: number, depth: number, phase: number): THREE.
     tube(s, [start, mid, tip], (_, t) => radius * (0.075 - t * 0.066),
       (_, o, k) => k === 0 ? tissue.sponge(o) : tissue.bone(o).stain(0.15), { sides: 4, squash: 0.48 });
   }
-  return rested(s);
+  const rim = layCranialRim(s, rings[2]!, 'exit', depth / 0.037, phase);
+  const g = rested(s);
+  rim?.(g);
+  return g;
 }
 
 export const LINKS = 10, ROOTS = 3, SIDES = 16;
@@ -161,7 +166,7 @@ export function strandGeometry(tongue: boolean): THREE.BufferGeometry {
 
 /** Join the outside of a hood to the recessed sockets and dental arch. The inner loop
  * frames the existing teeth and the empty socket. Torn strands span individual folds. */
-export function faceWall(eye: boolean, jaw: boolean, depth: number, scale: number): THREE.BufferGeometry {
+export function faceWall(eye: boolean, jaw: boolean, depth: number, scale: number, x = 0): THREE.BufferGeometry {
   const s = new Soup();
   const sides = 40;
   const width = eye ? 0.032 : jaw ? 0.055 : 0.043;
@@ -202,5 +207,8 @@ export function faceWall(eye: boolean, jaw: boolean, depth: number, scale: numbe
     tube(s, points, (_, t) => (0.0006 + 0.0009 * Math.abs(2 * t - 1)) * scale,
       (_, o, i) => (j % 2 ? tissue.vein(o) : tissue.cord(o)).blood(0.54, 0.78).stain(0.45 + 0.18 * Math.sin(j + i)), { sides: 5 });
   }
-  return rested(s);
+  const rim = layCranialRim(s, rings[3]!, eye ? 'socket' : 'mouth', scale, depth * 289 + x * 241);
+  const g = rested(s);
+  rim?.(g);
+  return g;
 }

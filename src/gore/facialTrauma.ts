@@ -7,6 +7,8 @@ import { OpenDepth } from '../characters/anatomy/open';
 import { HumanoidBone as B } from '../characters/rig';
 import { CG, isDart, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type FaceFit, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
+import { CranialMaterial } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
 import { breakShell, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
@@ -98,6 +100,7 @@ interface Face extends FaceSnapshot {
   hinges: Map<FlapSite, SkullFlap>;
   swing?: HangingJaw;
   spill?: CrownSpill;
+  material?: CranialMaterial;
   bleed?: HeadBleed;
   restored: boolean;
   tearing: boolean;
@@ -132,6 +135,7 @@ export class FacialTrauma {
     head.add(group);
     const f: Face = {
       epoch: epochOf(char), head, char, group, fit: char.faceFit!, features: 0, released: 0, bias: [], strands: new Map(), lips: [], cuts: [],
+      material: Gore4.anatomy ? new CranialMaterial() : undefined,
       flaps: [], hinges: new Map(), hinge: 0, exposed: false, lifted: 0, spillSlot: -1, spilled: 0, disturbed: false, restored: false, tearing: false,
       dirty: true, cranialDirty: true, distance: Infinity, floorAt: new V(1e6, 0, 0), floor: -Infinity, lastFrame: -1, pendingJaw: false, pendingEyes: 0, impulse: new V(),
     };
@@ -295,8 +299,12 @@ export class FacialTrauma {
         char.openPatch?.(B.head, wounds.exitPoint, Math.min(0.066 * s, wounds.exitRadius * 1.22), OpenDepth.toBone);
       }
     }
-    if (!features && !lip && !cut && !peel && !f?.flaps.length && !f?.hinge) return !!gear;
+    if (!features && !lip && !cut && !peel && !f?.flaps.length && !f?.hinge) {
+      f?.material?.hit(entry, exiting ? local : undefined, this.ctx.time.elapsed);
+      return !!gear;
+    }
     f ??= this.make(char);
+    f.material?.hit(entry, exiting ? local : undefined, this.ctx.time.elapsed);
     const slot = cut ? cutSlot(f.cuts, cut, s) : -1;
     const opened = cut && slot < MAX_CUTS && char.openCranium?.(cut.centre, cut.half, cut.radius, cut.section, slot, cut.roll);
     const strip = peel && peelFace(char, fit, peel, !(f.lifted & peel.bit));
@@ -456,7 +464,7 @@ export class FacialTrauma {
     }
     const wall = (name: string, eye: boolean, x: number, y: number, z: number, inner: number) => {
       if (f.group.getObjectByName(name)) return;
-      const mesh = new THREE.Mesh(faceWall(eye, jaw, Math.max(z - inner, 0.012 * s), s), mat);
+      const mesh = new THREE.Mesh(faceWall(eye, jaw, Math.max(z - inner, 0.012 * s), s, x), mat);
       mesh.name = name;
       mesh.position.set(x, y, z);
       f.group.add(mesh);
@@ -631,7 +639,9 @@ export class FacialTrauma {
       if (f.dirty) {
         f.group.updateWorldMatrix(false, false);
         this.build(f, f.fit, f.char.mesh);
+        f.material?.bind(f.group);
       }
+      f.material?.update(f.char, matrix, this.ctx.time.elapsed, dt, f.distance < 12 * 12);
       const before = f.spilled;
       if (f.spill && f.spilled !== SPILLED) f.spilled = f.spill.update(matrix, dt, this.chunks, f.disturbed);
       f.bleed?.drain(matrix, f.spilled !== before);

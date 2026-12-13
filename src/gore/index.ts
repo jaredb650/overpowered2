@@ -25,6 +25,7 @@ import { isLimbRound, limbCut } from './limbDamage';
 import { clamp, lerp, rand, randomInCone, randomUnit } from '../core/math';
 import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
+import { CrowdContacts } from './crowd';
 import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
@@ -678,6 +679,7 @@ const hideProp = (o: THREE.Object3D): void => {
 
 export class Gore implements GoreSystem {
   private bodies: DeadBody[] = [];
+  private readonly crowd = new CrowdContacts();
   private readonly owned = new Map<CharacterInstance, DeadBody>();
   private charBleed = new WeakMap<CharacterInstance, DeathBleedKind>();
   /** A cauterized cut alone cannot start a pool. A subsequent open wound can. */
@@ -3085,8 +3087,11 @@ export class Gore implements GoreSystem {
     const dry = this.fire.sooted(char) || cauterized;
     if (!dry && !isMachine(char)) this.noteBleed(char, 'sever');
     else if (cauterized && !this.charBleed.has(char)) this.sealed.add(char);
-    this.stopCutSources(char, _mask);
-    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
+    // Move wet film off the old joints before forgetting them. Finish both
+    // operations before listeners can reuse the shared cut mask.
+    const carry = !!this.blood.contacts && !dry && !isMachine(char);
+    if (!carry) this.stopCutSources(char, _mask);
+    const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry, false, carry);
     if (body?.rag?.active && limb?.rag?.active) {
       const parentBone = char.rig.bones[bone]!.parent >= 0 ? char.rig.bones[bone]!.parent : 0;
       body.rag.suppressContact(limb.rag, parentBone, bone, 0.22);
@@ -3384,7 +3389,7 @@ export class Gore implements GoreSystem {
     this.blood.splatterAlong(at, dir, 5, 8, 0.55);
   }
 
-  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false, quiet = false): LooseLimb {
+  private addLimb(char: CharacterInstance, piece: SeveredLimb, bone: number, mask: Uint8Array, seeds: Float32Array, lofted?: boolean, dry = false, quiet = false, carry = false): LooseLimb {
     const info = rigInfo(char.rig);
     const rag = new Rag(this.ctx.physics, { rig: char.rig, root: piece.root, bones: piece.bones, isFractured: b => piece.isFractured(b) }, {
       chainRoot: bone,
@@ -3413,6 +3418,8 @@ export class Gore implements GoreSystem {
     limb.machine = isMachine(char);
     limb.material = ragdollMaterialOf(char.archetype);
     limb.sealed = dry;
+    if (!limb.machine && !dry) this.blood.contacts?.split(char, piece, rag, !filmHasSet(limb.dry));
+    if (carry) this.stopCutSources(char, mask);
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -6906,8 +6913,8 @@ export class Gore implements GoreSystem {
           // Thrown hard, it leaves one long drag ahead of it in place of the next few marks.
           if (rag.speed > 3.2 && b.smearLeft > 3) {
             b.smearLeft -= 3;
-            this.blood.drag(rag.center, moved.x, moved.z, clamp(rag.speed * 0.45, 1.4, 3.2));
-          } else this.blood.smear(rag.center, moved.x, moved.z, rand(0.5, 0.8), 0, true);
+            this.blood.drag(rag.center, moved.x, moved.z, clamp(rag.speed * 0.45, 1.4, 3.2), b.char);
+          } else this.blood.smear(rag.center, moved.x, moved.z, rand(0.5, 0.8), 0, true, b.char);
         }
       }
       if (b.down) {
@@ -6933,6 +6940,7 @@ export class Gore implements GoreSystem {
       }
       if (((rag.calm > t.settleTime && !rag.muscle?.seizing) || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
     }
+    if (Gore4.balance && dt > 0 && stepped && this.bodies.length > 1) this.crowd.update(this.bodies, now, dt);
     // After every body's `rag.drive()` has updated `chest.matrixWorld` for the current frame.
     if (this.hanging.count > 0) this.hanging.update(char => this.owned.get(char), limb => this.limbs.includes(limb));
     this.capActiveSeizes();
@@ -7039,7 +7047,9 @@ export class Gore implements GoreSystem {
     // As fast as it would be going at full gravity, so a landing under the tempo dial splats and sounds as it did.
     const speed = rag.speed / rag.throwScale;
     const now = this.ctx.time.elapsed;
-    const wetFlesh = !l.machine && !l.sealed && !this.fire.sooted(l.piece) && !filmHasSet(l.dry);
+    const canCarry = !l.machine && !l.sealed && !this.fire.sooted(l.piece);
+    const wetFlesh = canCarry && !filmHasSet(l.dry);
+    if (canCarry) this.blood.contacts?.body(l.piece, rag, this.surfaceBlood);
 
     // A hard stop against anything means it just hit something: leave a splat there.
     if (l.prevSpeed - speed > 2.2) {
@@ -7084,7 +7094,7 @@ export class Gore implements GoreSystem {
       l.smearAt.copy(rag.center);
       if (wetFlesh && l.smear > BloodTuning.smearSpacing) {
         l.smear = 0;
-        this.blood.smear(rag.center, crawler.target.x - rag.center.x, crawler.target.z - rag.center.z, rand(0.45, 0.7), 0, true);
+        this.blood.smear(rag.center, crawler.target.x - rag.center.x, crawler.target.z - rag.center.z, rand(0.45, 0.7), 0, true, l.piece);
       }
       return;
     }

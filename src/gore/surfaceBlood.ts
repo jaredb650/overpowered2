@@ -29,6 +29,7 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
+import type { ContactHost } from './wetPairs';
 import { HumanoidBone as H } from '../characters/rig';
 import { CastOff } from './castOff';
 import { CutBleedTuning } from './cutBleed';
@@ -234,6 +235,12 @@ interface SurfaceCharHost extends CharacterInstance {
   };
   isHidden?(boneIndex: number): boolean;
   setBloodMapLayer?(layer: number, active: number, soak: number): void;
+}
+
+/** A loose part can sample the shared atlas but never owns emitters. */
+interface ContactPiece {
+  readonly a?: SurfaceCharHost['a'];
+  setBloodMapLayer?(layer: number): void;
 }
 
 interface BleedEmitter {
@@ -576,7 +583,7 @@ export class SurfaceBloodField {
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
-  private resolvePool(host?: SurfaceCharHost): BloodSurfacePool | null {
+  private resolvePool(host?: Pick<ContactPiece, 'a'>): BloodSurfacePool | null {
     if (!this.pool) {
       const lib = this.ctx.characters as unknown as { bloodPool?: BloodSurfacePool } | undefined;
       this.pool = lib?.bloodPool ?? host?.a?.bloodPool ?? null;
@@ -596,6 +603,7 @@ export class SurfaceBloodField {
     }
     const sidx = this.bySliceToken.get(owner);
     if (sidx !== undefined) this.dropSliceTrack(sidx, false);
+    else (owner as ContactPiece).setBloodMapLayer?.(0);
   }
 
   /** True if `char` is a flesh humanoid eligible for dynamic blood staining (excludes machines/drones/skitters/Titan). */
@@ -623,6 +631,8 @@ export class SurfaceBloodField {
       return { idx, track: t, pool };
     }
 
+    // A pressure mark must never evict an active bleed.
+    if (contact && pool.activeCount >= BLOOD_MAP_LAYERS) return null;
     const layer = pool.acquire(char, priority, now);
     idx = -1;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -800,6 +810,9 @@ export class SurfaceBloodField {
     em.nextDrop = now + 0.04;
     em.nextSoak = now + 0.25;
     em.collarDone = false;
+    if ((!wasActive || upgrade) && em.soakRadius > 0) {
+      this.blood.contacts?.wound(char, opts.bone, _localOff, keepTier, em.ends - now, opts.normal);
+    }
 
     // Immediate visible wound collar + initial trickle seed (budgeted per frame so shotgun/blast multi-hits don't spike).
     if (DevFlags.bloodFlow) {
@@ -966,28 +979,87 @@ export class SurfaceBloodField {
     this.resolvePool(track.char ?? undefined)?.setPriority(char, 1);
   }
 
-  /** One real pressure point, restricted to the contacting glove or
-   * chest shell and any plate immediately covering it. No new wound. */
-  paintContact(char: CharacterInstance, bone: number, point: THREE.Vector3, ink: number): void {
-    if ((char as SurfaceCharHost).isHidden?.(bone)) return;
-    const res = this.ensureTrack(char, 1, true);
-    if (!res) return;
-    const { track, pool } = res;
-    const origin = track.bindPositions?.[bone], mesh = track.mesh;
-    if (!origin || !mesh?.boneTris[bone]?.length || track.layer < 0) return;
-    _localOff.copy(point).applyMatrix4(_inv.copy(char.bones[bone]!.matrixWorld).invert()).add(origin);
+  /** A pressure point restricted to the contacting bone and plate.
+   * Slip is measured in the recipient's frame, so carrying two bodies
+   * together leaves one spot. No emitter or wound is created. */
+  paintContact(host: ContactHost, bone: number, point: THREE.Vector3, ink: number, from?: THREE.Vector3, fingers?: THREE.Vector3): boolean {
+    const joint = host.bones[bone];
+    const part = host as ContactPiece;
+    const a = part.a, mesh = a?.walkMesh, origin = a?.bindPositions[bone];
+    if (!joint || !origin || !a?.interior || !mesh?.boneTris[bone]?.length || (host as SurfaceCharHost).isHidden?.(bone)) return false;
+    const pool = this.resolvePool(part);
+    if (!pool) return false;
+    _localOff.copy(point).applyMatrix4(_inv.copy(joint.matrixWorld).invert()).add(origin);
     const { x, y, z } = _localOff;
     const tri = findNearestTri(mesh, bone, x, y, z, _bary);
-    if (tri < 0 || mesh.triBone[tri] !== bone) return;
-    const radius = (bone === H.chest ? 0.125 : 0.072) * (0.65 + 0.35 * ink);
-    pool.paintCollar(track.layer, mesh, tri, x, y, z, radius, Math.sqrt(ink), 0.85);
-    if (bone !== H.chest || z <= origin.z) return;
+    if (tri < 0 || mesh.triBone[tri] !== bone) return false;
+    // Capsules need not fit the render mesh exactly. Snap to the actual
+    // skin within a small allowance, never through to a distant shell.
+    const p = mesh.triPos, i = tri * 9;
+    const u = _bary[0]!, v = _bary[1]!, w = _bary[2]!;
+    const sx = p[i]! * u + p[i + 3]! * v + p[i + 6]! * w;
+    const sy = p[i + 1]! * u + p[i + 4]! * v + p[i + 7]! * w;
+    const sz = p[i + 2]! * u + p[i + 5]! * v + p[i + 8]! * w;
+    if ((sx - x) ** 2 + (sy - y) ** 2 + (sz - z) ** 2 > 0.10 ** 2) return false;
+
+    let track: BodyTrack | null = null;
+    let layer: number;
+    if ('rig' in host) {
+      track = this.ensureTrack(host, 1, true)?.track ?? null;
+      if (!track || track.layer < 0) return false;
+      layer = track.layer;
+    } else {
+      if (!part.setBloodMapLayer) return false;
+      layer = pool.layerOf(host);
+      if (layer < 0) {
+        if (pool.activeCount >= BLOOD_MAP_LAYERS) return false;
+        layer = pool.acquire(host, 0, this.ctx.time.elapsed);
+        part.setBloodMapLayer(layer + 1);
+      }
+    }
+
+    const wide = bone === H.chest || bone === H.spine || bone === H.hips;
+    const radius = (wide && !fingers ? 0.125 : 0.072) * (0.65 + 0.35 * ink);
+    const amount = Math.sqrt(ink);
+    const slip = from && _sv.copy(from).applyMatrix4(_inv).add(origin).distanceTo(_localOff);
+    if (slip && slip < 0.25) {
+      _sv2.subVectors(_sv, _localOff).normalize();
+      _soak.radius = radius * 0.7;
+      _soak.amount = amount;
+      _soak.fresh = 0.85;
+      _soak.gx = _sv2.x; _soak.gy = _sv2.y; _soak.gz = _sv2.z;
+      _soak.stretch = slip / _soak.radius;
+      pool.paintSoak(layer, mesh, tri, sx, sy, sz, _soak);
+    } else pool.paintCollar(layer, mesh, tri, sx, sy, sz, radius, amount, 0.85);
+
+    if (!track || (bone === H.chest && z <= origin.z)) return true;
     for (let i = 0; i < track.gearCount; i++) {
       const ref = track.gear[i]!;
       if (ref.bone !== bone || !this.gearReady(ref) || !this.toGear(track, ref, x, y, z, _ga)) continue;
       const slot = this.gearSlot(ref);
-      if (slot) this.gear.paintSoak(slot, _ga.x, _ga.y, radius, 0, -1, 0.24, Math.sqrt(ink), 0.85);
+      if (!slot) continue;
+      if (slip && slip < 0.25 && this.toGear(track, ref, _sv.x, _sv.y, _sv.z, _gb)) {
+        this.gear.paintLine(slot, _gb.x, _gb.y, _ga.x, _ga.y, radius * 0.87, amount, 0.85);
+      }
+      // Keep the pad short of the fingers even on a saturated glove.
+      const pad = fingers ? radius * 0.78 : slip ? radius * 0.69 : radius;
+      this.gear.paintSoak(slot, _ga.x, _ga.y, pad, 0, -1, fingers ? 0 : 0.24, amount, 0.85);
+      if (fingers) {
+        // The glove axis is projected onto the plate in its own frame.
+        // A wrist-on press presents no usable finger direction.
+        _gb.copy(fingers).transformDirection(_inv).transformDirection(ref.inv);
+        const length = Math.hypot(_gb.x, _gb.y);
+        if (length < 0.45) continue;
+        const dx = _gb.x / length, dy = _gb.y / length;
+        for (let j = 0; j < 4; j++) {
+          const offset = (j - 1.5) * 0.02;
+          const x0 = _ga.x - dy * offset, y0 = _ga.y + dx * offset;
+          const reach = 0.103 - Math.abs(offset) * 0.57;
+          this.gear.paintLine(slot, x0 + 0.03 * dx, y0 + 0.03 * dy, x0 + reach * dx, y0 + reach * dy, 0.014, amount * 0.82, 0.81);
+        }
+      }
     }
+    return true;
   }
 
   /**
@@ -1414,6 +1486,7 @@ export class SurfaceBloodField {
 
   /** Steps all active wound emitters, walking surface droplets, freshness decay, and GPU partial layer uploads. */
   update(dt: number): void {
+    this.blood.contacts?.resolve();
     const pool = this.resolvePool();
     if (!pool) return;
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
