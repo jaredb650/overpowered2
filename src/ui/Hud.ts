@@ -186,6 +186,8 @@ export class Hud implements HudSystem {
   private readonly touchHint: HTMLElement;
 
   constructor(private readonly ctx: Ctx) {
+    // The renderer already resolved the stored preset or the first-run fallback.
+    this.settings.quality = ctx.render?.qualityLevel ?? this.settings.quality;
     this.report = new RunReport(ctx);
     this.root = document.getElementById('ui') ?? document.body.appendChild(div());
     this.root.classList.add('op');

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { softwareRendering } from '../core/perfDevice';
 import type { Ctx, DecalSystem, DynamicLights, LightVolumeBakeInput, MaterialLibrary, PostFx, RenderSystem } from '../core/contracts';
 import { createEngineUniforms, VIEW_DEPTH_MAX, type EngineUniforms } from './engine';
 import { DEFAULT_QUALITY, QUALITY, savedQuality, type QualityPreset } from './quality';
@@ -155,7 +156,8 @@ export class Renderer implements RenderSystem {
   private width = 2;
   private height = 2;
   private readonly depthRegion = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2());
-  private quality: QualityPreset = QUALITY[DEFAULT_QUALITY]!;
+  private quality: QualityPreset;
+  readonly softwareRendering: boolean;
   private listMode: ListMode = 'all';
   private readonly visibleWorldLights: THREE.Object3D[] = [];
   private readonly visibleViewLights: THREE.Object3D[] = [];
@@ -182,6 +184,10 @@ export class Renderer implements RenderSystem {
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance',
     });
+    // Select before creating lights, shadows and render targets. Previously even a saved
+    // Low preset allocated High buffers first, then replaced them when the HUD started.
+    this.softwareRendering = softwareRendering(this.renderer.getContext());
+    this.quality = QUALITY[savedQuality(this.softwareRendering ? 0 : DEFAULT_QUALITY)]!;
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.info.autoReset = false;
@@ -263,13 +269,14 @@ export class Renderer implements RenderSystem {
   /** Bakes textures, atlas and environment, yielding between sets so a loading screen can paint. */
   async ready(): Promise<void> {
     // Sized by the quality the player last chose, so a machine on Low or Medium never holds the full sheet (89 MB).
-    this.worldMaterials.sheetScale = QUALITY[savedQuality()]!.decalSheet;
+    this.worldMaterials.sheetScale = this.quality.decalSheet;
     this.decalAtlas = await this.worldMaterials.bakeAll();
     this.decalSystem = new Decals(this.patcher, this.decalAtlas);
     this.decals = this.decalSystem;
     this.decalSystem.mesh.layers.set(DECAL_LAYER);
     this.scene.add(this.decalSystem.mesh);
-    const saved = QUALITY[savedQuality()]!;
+    const saved = this.quality;
+    this.decalSystem.floor.tileLimit = this.decalSystem.scorchFloor.tileLimit = saved.bloodTiles;
     this.decalSystem.setCraterLimit(saved.craters);
     // Not waited for: until it arrives a blast's mark is simply not seen.
     void this.loadCraterAtlas(saved.craterFull);
@@ -517,8 +524,10 @@ export class Renderer implements RenderSystem {
     // with the image it reads. Only whole ratios are allowed. At 1.8x, say, the bilinear stretch sharpens and
     // softens in a repeating pattern, which grain and wet floors show as a faint grid.
     const dpr = devicePixelRatio || 1;
-    const fits = (d: number) => cssW * cssH * (dpr / d) ** 2 <= this.quality.maxPixels;
-    const density = dpr / (STRETCHES.find(fits) ?? STRETCHES[STRETCHES.length - 1]!);
+    // Software rasterizers pay for every composited pixel even at minimum dynamic resolution.
+    const budget = this.softwareRendering && this.quality === QUALITY[0] ? 640 * 360 : this.quality.maxPixels;
+    const fits = (d: number) => cssW * cssH * (dpr / d) ** 2 <= budget;
+    const density = dpr / (STRETCHES.find(fits) ?? Math.ceil(dpr * Math.sqrt(cssW * cssH / budget)));
     this.renderer.setDrawingBufferSize(even(cssW * density), even(cssH * density), 1);
     // Resizing clears the canvas, so a still backdrop has to be drawn again.
     this.backdropDraws = 0;
@@ -649,7 +658,7 @@ export class Renderer implements RenderSystem {
         this.compileScene(true),
         this.gtao.warm(this.renderer),
         this.fogPass.warm(this.renderer),
-        this.ssr.warm(this.renderer),
+        this.quality.ssrSteps ? this.ssr.warm(this.renderer) : undefined,
         this.combine.warm(this.renderer, this.hdrTarget),
         this.bloom.warm(this.renderer),
         this.composite.warm(this.renderer),
@@ -780,6 +789,7 @@ export class Renderer implements RenderSystem {
     // Kick off parallel shader pre-compilation for any newly selected GTAO/post variant.
     void Promise.all([
       this.gtao.warm(this.renderer),
+      next.ssrSteps ? this.ssr.warm(this.renderer) : undefined,
       this.combine.warm(this.renderer, this.hdrTarget),
       this.composite.warm(this.renderer),
     ]).catch(() => {});
@@ -1072,7 +1082,7 @@ export class Renderer implements RenderSystem {
     this.fallbackClock.update();
     const realDt = this.ctx ? this.ctx.time.realDt : Math.min(this.fallbackClock.getDelta(), 0.05);
     const time = this.ctx ? this.ctx.time.realElapsed : this.fallbackClock.getElapsed();
-    if (this.dynamicResolution.update(realDt)) this.applyResolution();
+    if (this.dynamicResolution.update(this.ctx?.time.displayDt || realDt)) this.applyResolution();
     renderer.info.reset();
     this.postState.update(realDt);
     // The scene target is the size of the HDR one and resolves its own MSAA, so bloom and the composite read it directly.
@@ -1238,7 +1248,7 @@ export class Renderer implements RenderSystem {
     const worldDt = this.ctx ? this.ctx.time.dt : realDt;
     const time = this.ctx ? this.ctx.time.realElapsed : this.fallbackClock.getElapsed();
 
-    if (this.dynamicResolution.update(realDt)) this.applyResolution();
+    if (this.dynamicResolution.update(this.ctx?.time.displayDt || realDt)) this.applyResolution();
 
     renderer.info.reset();
     if (camera.parent === null) camera.updateMatrixWorld();

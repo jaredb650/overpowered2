@@ -57,7 +57,7 @@ export const SETTINGS_KEY = 'op2.settings.v1';
  * The quality level the player last chose, read straight from storage, or the default. For what is sized once at load,
  * before the settings are applied: the decal sheet (a Low or Medium machine never allocates the full one).
  */
-export function savedQuality(): number {
+export function savedQuality(fallback: number = DEFAULT_QUALITY): number {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SETTINGS_KEY);
     const level = raw ? (JSON.parse(raw) as { quality?: unknown }).quality : undefined;
@@ -65,5 +65,5 @@ export function savedQuality(): number {
   } catch {
     // Blocked or corrupt storage: the default.
   }
-  return DEFAULT_QUALITY;
+  return fallback;
 }

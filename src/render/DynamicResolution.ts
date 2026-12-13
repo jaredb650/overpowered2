@@ -34,12 +34,14 @@ export class DynamicResolution {
   enabled = drsFlag() ?? !navigator.webdriver;
   private index = 0;
   private smoothed = 16.7;
+  private previous = 16.7;
   private overFor = 0;
   private underFor = 0;
   private cooldown = 0;
   private climbWait = UP_AFTER_S;
   private sinceClimb = Infinity;
   private descentFrom = 0;
+  private testingFloor = false;
   private giveUp = 0;
 
   get scale(): number {
@@ -57,25 +59,36 @@ export class DynamicResolution {
 
   /** Returns true when the scale changed. */
   update(realDt: number): boolean {
-    if (!this.enabled || realDt <= 0) return false;
-    this.smoothed += (realDt * 1000 - this.smoothed) * (1 - Math.exp(-realDt * 6));
+    if (!this.enabled || !Number.isFinite(realDt) || realDt <= 0) return false;
+    // A single long shader stall should not blur the next few seconds at 60 Hz. Limit the
+    // weight of outliers, but use the full interval when consecutive frames are slow.
+    // The game clock would make 55 ms and 90 ms indistinguishable here.
+    realDt = Math.min(realDt, 0.25);
+    const ms = realDt * 1000;
+    const sample = Math.min(ms, 2 * Math.max(this.previous, this.smoothed));
+    this.previous = ms;
+    this.smoothed += (sample - this.smoothed) * (1 - Math.exp(-sample * 0.006));
     this.cooldown -= realDt;
     this.giveUp -= realDt;
     this.sinceClimb += realDt;
-    this.overFor = this.smoothed > MISS_MS ? this.overFor + realDt : 0;
+    this.overFor = this.smoothed > MISS_MS ? this.overFor + sample / 1000 : 0;
     this.underFor = this.smoothed < HOLD_MS ? this.underFor + realDt : 0;
     if (this.cooldown > 0 || this.giveUp > 0) return false;
-    if (this.overFor > DOWN_AFTER_S && this.index === STEPS.length - 1) {
-      if (this.smoothed < this.descentFrom - FLOOR_GAIN_MS) return false;
+    if (this.testingFloor) {
+      // Judge the reduction once after settling. A heavier encounter minutes later
+      // cannot tell us whether the earlier resolution change helped.
+      this.testingFloor = false;
+      if (this.smoothed < this.descentFrom - FLOOR_GAIN_MS || this.smoothed <= MISS_MS) return false;
       // A CPU-bound frame or a capped frame rate looks like a slow GPU until the whole range has been tried.
       this.index = 0;
       this.giveUp = GIVE_UP_S;
       return true;
     }
-    if (this.overFor > DOWN_AFTER_S) {
+    if (this.overFor > DOWN_AFTER_S && this.index < STEPS.length - 1) {
       if (this.index === 0) this.descentFrom = this.smoothed;
       if (this.sinceClimb < 3) this.climbWait = Math.min(this.climbWait * 2, 60);
       this.index = Math.min(this.index + (this.smoothed > HALF_RATE_MS ? 2 : 1), STEPS.length - 1);
+      this.testingFloor = this.index === STEPS.length - 1;
       this.overFor = this.underFor = 0;
       this.cooldown = COOLDOWN_S;
       return true;

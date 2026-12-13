@@ -42,3 +42,30 @@ describe('dynamic resolution says when resolution was not the cause', () => {
     expect(d.scale).toBe(1);
   });
 });
+
+it('keeps a steady display sharp across isolated shader stalls and a tab suspension', async () => {
+  const d = await make();
+  for (const ms of [16.7, 66, 220, 2000, 100, 33]) {
+    d.update(ms / 1000);
+    expect(run(d, 2, 16.7)).toBe(0);
+    expect(d.scale).toBe(1);
+  }
+});
+
+it('keeps a beneficial downscale even when both rates are slower than the simulation limit', async () => {
+  const d = await make();
+  for (let i = 0; i < 120; i++) d.update(0.11 * d.scale);
+  expect(d.scale).toBe(0.62);
+  expect(d.starved).toBe(false);
+  run(d, 30, 16.67);
+  expect(d.scale).toBe(1);
+});
+
+it('does not jump to full resolution if a later fight costs more than the opening scene', async () => {
+  const d = await make();
+  for (let i = 0; i < 160; i++) d.update(d.scale * 0.06);
+  expect(d.scale).toBe(0.62);
+  run(d, 5, 82);
+  expect(d.scale).toBe(0.62);
+  expect(d.starved).toBe(false);
+});

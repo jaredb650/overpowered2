@@ -49,3 +49,12 @@ describe('the gore update on the quality presets', () => {
     expect(savedQuality()).toBe(DEFAULT_QUALITY);
   });
 });
+
+it('applies the software fallback only in the absence of a saved preset', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  expect(savedQuality(0)).toBe(0);
+  vi.stubGlobal('localStorage', { getItem: () => '{"quality":2}' });
+  expect(savedQuality(0)).toBe(2);
+  vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked'); } });
+  expect(savedQuality(0)).toBe(0);
+});

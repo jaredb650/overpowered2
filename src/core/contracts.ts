@@ -373,6 +373,7 @@ export interface RenderSystem extends GameSystem {
   /** Quality preset 0 (low) to 3 (ultra). */
   setQuality(level: number): void;
   readonly qualityLevel?: number;
+  readonly softwareRendering?: boolean;
   renderSize?(): { width: number; height: number; scale: number };
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;

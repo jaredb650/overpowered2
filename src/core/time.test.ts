@@ -163,3 +163,14 @@ describe('the game clock', () => {
     expect(time.playerElapsed).toBeCloseTo(4, 5);
   });
 });
+
+it('preserves the display interval for the renderer when simulation time is clamped or split', () => {
+  const t = new GameTime();
+  play(t, 10, 1);
+  expect(t.displayDt).toBe(0.1);
+  expect(t.realDt).toBe(MAX_STEP);
+  t.hostSteps = true;
+  expect(play(t, 10, 1)).toBeGreaterThan(10);
+  expect(t.displayDt).toBe(0.1);
+  expect(t.realDt).toBeLessThan(t.displayDt);
+});

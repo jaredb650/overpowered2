@@ -49,6 +49,8 @@ interface ScaleRequest {
 }
 
 export class GameTime {
+  /** One browser frame before physics clamps it or splits it into catch-up steps. Rendering only. */
+  displayDt = 0;
   realDt = 0;
   dt = 0;
   playerDt = 0;
@@ -155,6 +157,7 @@ export class GameTime {
    * are fewer and each is longer (up to HOST_STEP), which still keeps real speed down to 8 fps.
    */
   split(rawSeconds: number, frameMs: number): number {
+    this.displayDt = rawSeconds;
     if (!this.hostSteps) return 1;
     const raw = Math.min(Math.max(rawSeconds, 0), HOST_FRAME);
     const want = Math.min(HOST_STEPS, Math.max(1, Math.ceil(raw / MAX_STEP - 1e-6)));

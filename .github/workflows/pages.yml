@@ -27,12 +27,12 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test release assets, version IDs and startup recovery
-        run: npm test -- tools/build tools/performance tools/music/worker server/__tests__/buildId.test.ts src/audio/music.test.ts src/audio/campaignMusic.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
+        run: npm test -- --no-fs-module-cache src/core/perfDevice.test.ts src/core/time.test.ts src/render/quality.test.ts src/render/DynamicResolution.test.ts tools/build tools/performance tools/music/worker server/__tests__/buildId.test.ts src/audio/music.test.ts src/audio/campaignMusic.test.ts src/core/chunkRetry.test.ts src/core/fetchAsset.test.ts
       - name: Test Mission 1 dialogue, skillshot rewards and co-op kill credit
         env:
           OP2_DEMO_BUILD: '1'
         run: >-
-          npm test -- src/campaign/missions/outpost.test.ts
+          npm test -- --no-fs-module-cache src/campaign/missions/outpost.test.ts
           src/progression/skillshots.test.ts src/weapons/melee/kick.test.ts
           src/weapons/throwback.test.ts src/enemies/outpost/flight.test.ts
           src/enemies/outpost/executions/scenes/stomp.test.ts src/net/world.test.ts
