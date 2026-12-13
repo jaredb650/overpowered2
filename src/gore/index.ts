@@ -914,8 +914,8 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.soakPool(char, floorY, amount);
   }
 
-  wetAt(x: number, y: number, z: number): boolean {
-    return this.blood.wetAt(x, y, z);
+  wetAt(x: number, y: number, z: number, clearance?: number): boolean {
+    return this.blood.wetAt(x, y, z, clearance);
   }
 
   init(): void {

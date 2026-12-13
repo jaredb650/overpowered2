@@ -27,6 +27,14 @@ function field() {
   return { blood: new BloodField(ctx), ctx, calls };
 }
 
+it('allows wheel-height sampling without changing the normal walking envelope', () => {
+  const { blood } = field();
+  blood.addWetSpot(0, 0, 0, 0.4);
+  expect(blood.wetAt(0, 0.03, 0, 0.12)).toBe(true);
+  expect(blood.wetAt(0, 0.16, 0, 0.12)).toBe(false);
+  expect(blood.wetAt(0, 0.16, 0)).toBe(true);
+});
+
 function body(): CharacterInstance {
   const root = new THREE.Group();
   new THREE.Scene().add(root);

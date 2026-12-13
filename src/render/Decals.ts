@@ -202,6 +202,7 @@ declare module '../core/contracts' {
     updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
     /** One wet foot plant or sliding contact, in world space. */
     disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
+    tireMark?(point: THREE.Vector3, normal: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void;
   }
 }
 
@@ -954,6 +955,24 @@ export class Decals implements DecalSystem {
     this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
   }
 
+  /** A wheel picks up narrow, broken parallel streaks. Project the actual
+   * travel onto the support plane so reversing and skids follow the ground. */
+  tireMark(point: THREE.Vector3, n: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void {
+    const dot = dx * n.x + dz * n.z;
+    const x = dx - n.x * dot, y = -n.y * dot, z = dz - n.z * dot;
+    const len = Math.hypot(x, y, z);
+    if (len < 0.05) return;
+    const scale = width * 2.6 / len;
+    const cell = CELL.wipe + 2;
+    const seed = Math.abs(point.x * 5.59 + point.z * 1.73) % 1;
+    // The same rolling sound spans the trail. Don't fire another wet
+    // impact voice for every segment of a single tire.
+    this.write(this.ringOf.blood, cell, Flag.Blood, point, n.x, n.y, n.z,
+      x * 1.54, y * 1.54, z * 1.54,
+      (n.y * z - n.z * y) * scale, (n.z * x - n.x * z) * scale, (n.x * y - n.y * x) * scale,
+      lipOf(cell, width), 0.2 + 0.76 * fade, seed > 0.5 ? 2 : 0, seed);
+  }
+
   /** A big enough stain on a wall runs. Bigger stains feed more runs. */
   private feedRun(position: THREE.Vector3, normal: THREE.Vector3, ny: number, size: number): void {
     if (Math.abs(ny) > RUN_WALL || size < RUN_FROM) return;
@@ -1156,7 +1175,7 @@ export class Decals implements DecalSystem {
   private write(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, nx: number, ny: number, nz: number,
     ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1,
+    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
   ): void {
     let at = r.cursor;
     let spot: SoakCell | undefined;
@@ -1232,7 +1251,7 @@ export class Decals implements DecalSystem {
     this.data[d] = cell + Math.min(Math.max(thin, 0), 1) * 0.9;
     this.data[d + 1] = this.now;
     // Whole part: what it is and how it is mirrored. Fraction: this decal's own seed for the shader.
-    this.data[d + 2] = flag + flips * 8 + Math.random() * 0.99;
+    this.data[d + 2] = flag + flips * 8 + (seed ?? Math.random()) * 0.99;
     this.data[d + 3] = w;
     // Fresh blood landing on dried stains in the same cell re-wets them so they catch light again.
     if (spot && (flag === Flag.Blood || flag === Flag.Grow)) {

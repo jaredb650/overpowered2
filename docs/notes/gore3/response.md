@@ -44,3 +44,11 @@ The first landing already has a scheduled time, a normal, the incoming velocity 
 Top row off, bottom row on. The range test directly emitted five known strands using the normal renderer, landing queue and decals. Both passes returned identical trajectories, five primary marks at frames 9, 36, 56, 80 and 82, and the same random state at the end of each landing tick. A second trial with a slanting velocity checks forward carry. Use `splashback=0` to compare.
 
 At most three groups can fire together, with at most eight instances each. The budget replenishes by 16 groups per simulation second. Low quality and a starved dynamic resolution controller use a single three-drop group, at most seven refills per simulation second. Fine specks, grazing arrivals, old events after a pause, distant impacts and bursts already tagged by a scene keep the original stain only.
+
+## 4. A vehicle leaves the scene changed
+
+The rearmost tires on a driven or coasting ground vehicle sample wet ground independently. On tracked chassis the samples sit near each track's trailing end. While wet, the contact displaces the pool. After the tire rolls out, it transfers a diminishing load along the measured wheel path for at most 2.55 m or two seconds. Each mark checks the road beneath that wheel. Losing support, jumping or teleporting clears the load. The streaks use existing blood decals, with no extra sound per stripe. They do not seed more wet ground or affect traction, vehicle physics or network messages. Dry road costs no additional rays. Distant, hovering and flying vehicles are excluded. Use `tireTransfer=0` to compare.
+
+![The same Jackal crossing with and without wet transfer](wheels.webp)
+
+Top row off, bottom row on. Two overlapping pools on the right and one farther ahead on the left. A coasting Jackal followed exactly the same path and grounded state for 115 ticks in both runs. There were ten wake updates and thirteen fading marks in the second run. The range deliberately places pools along the path for this check. This is an approximation from the rear contact patches. It does not simulate suspension or rotating tread blocks.

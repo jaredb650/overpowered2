@@ -30,6 +30,7 @@ const presentation = {
   wetLandings: gore3('wetLandings'),
   splashback: next('splashback'),
   poolFlow: next('poolFlow'),
+  tireTransfer: next('tireTransfer'),
   woundGrowth: gore3('woundGrowth'),
   layeredWounds: gore3('layeredWounds'),
   distanceMarks: gore3('distanceMarks'),

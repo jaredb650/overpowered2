@@ -1000,7 +1000,7 @@ export interface GoreSystem extends GameSystem {
   /** Soaks the floor-facing side of a downed, crawling, or resting body lying in wet blood. */
   soakPool?(char: CharacterInstance, floorY: number, amount?: number): void;
   /** True where the floor is currently wet with blood (pools, fresh bursts). */
-  wetAt?(x: number, y: number, z: number): boolean;
+  wetAt?(x: number, y: number, z: number, clearance?: number): boolean;
   /** Drops any ragdoll, knockdown or surface-blood ownership for a character about to return to its pool. */
   releaseChar?(char: CharacterInstance): void;
   /** Registers a floor blood pool at (x, y, z) so footsteps, splashes and body soaking see it as wet blood. */

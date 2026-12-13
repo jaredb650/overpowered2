@@ -383,19 +383,19 @@ export class BloodField {
   }
 
   /** True where a foot would come down in wet blood: inside a pool, a soaked patch or a fresh burst. */
-  wetAt(x: number, y: number, z: number): boolean {
+  wetAt(x: number, y: number, z: number, clearance = 0.6): boolean {
     const now = this.ctx.time.elapsed;
     for (const w of this.wetSpots) {
       if (now >= w.until) continue;
       const dx = x - w.x, dz = z - w.z;
-      if (dx * dx + dz * dz < w.r * w.r && Math.abs(y - w.y) < 0.6) return true;
+      if (dx * dx + dz * dz < w.r * w.r && Math.abs(y - w.y) < clearance) return true;
     }
     if (DevFlags.wetTransfer) {
       for (const w of this.transfers) {
         if (now >= w.until) continue;
         const dx = x - w.x, dz = z - w.z;
         const t = clamp(dx * w.dx + dz * w.dz, -w.half, w.half);
-        if (Math.abs(y - w.y - t * w.dy) < 0.18 && (dx - t * w.dx) ** 2 + (dz - t * w.dz) ** 2 < w.width ** 2) return true;
+        if (Math.abs(y - w.y - t * w.dy) < Math.min(0.18, clearance) && (dx - t * w.dx) ** 2 + (dz - t * w.dz) ** 2 < w.width ** 2) return true;
       }
     }
     return false;
