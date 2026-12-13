@@ -34,3 +34,21 @@ describe('puncture lining', () => {
     expect(lined(surface())).toBe(false);
   });
 });
+
+describe('clustered tears', () => {
+  const { layeredWounds, tornSurfaces } = DevFlags;
+  afterEach(() => { Object.assign(DevFlags, { layeredWounds, tornSurfaces }); });
+
+  it('only compiles into the open skin and the matching inner material', () => {
+    const torn = (m: THREE.MeshStandardMaterial) => m.defines?.OP2_TORN_SURFACES === 1;
+    expect(torn(surface()) && torn(inside())).toBe(true);
+    expect(torn(surface({ wounds: false, woundDiscard: false }))).toBe(false);
+    expect(torn(surface({ woundDiscard: false }))).toBe(false);
+    expect(torn(surface({ far: true }))).toBe(false);
+    DevFlags.tornSurfaces = false;
+    expect(torn(surface()) || torn(inside())).toBe(false);
+    DevFlags.tornSurfaces = true;
+    DevFlags.layeredWounds = false;
+    expect(torn(surface()) || torn(inside())).toBe(false);
+  });
+});

@@ -249,6 +249,9 @@ float sCore = 1.0;
 float sGore = 0.0, sChannel = 0.0;
 // Whether this is under a hole at all. Nothing here is fitted so closely that it never comes through the skin.
 float sHole = 1.0;
+#ifdef OP2_TORN_SURFACES
+float sRecess = 0.0;
+#endif
 if (vWoundNear > 0.0) {
   int count = int(op2Extra(OP2_INFO).x);
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
@@ -284,6 +287,15 @@ if (vWoundNear > 0.0) {
       float back = (code & OP2_CRANIAL) != 0 ? min(depth, 0.055) : depth + t1.w + 0.1;
       past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
     }
+    #ifdef OP2_TORN_SURFACES
+    if ((code >> OP2_TEAR_SHIFT) > 0 && ((code >> 3) & vRegion) != 0 && along > -0.027 && along < depth + 0.025) {
+      radius += float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+      // Do not let a broad, low-detail muscle poke through the fitted wall.
+      float opening = 1.0 - smoothstep(0.71, 1.15, dist / radius);
+      if (vPart != ${Part.tear} && opening > 0.02 && along < 0.012 + opening * 0.006) discard;
+      sRecess = max(sRecess, opening);
+    }
+    #endif
     float under = max(along, 0.0);
     float open = smoothstep(radius * 1.15, radius * 0.45, dist + ((code & OP2_CRANIAL) != 0 ? past : 0.0));
     #ifdef OP2_RECESS_LIGHT
@@ -364,6 +376,12 @@ if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Ex
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
+#ifdef OP2_TORN_SURFACES
+if (vPart == ${Part.tear}) {
+  // Stripping, fire and a separate deep opening take the hanging edge with the skin.
+  if (sOpen > OP2_OPEN_SKIN || vFire.y > 0.15) discard;
+} else
+#endif
 if (vPart != ${Part.shard}) {
   // Under no hole and no open skin: this is the inside poking through, or about to.
   if (sHole > 0.0 && sAir <= 0.0) discard;
@@ -413,6 +431,49 @@ float sMost = OP2_COAL_MEAT;
 vec3 sFlat = vec3(0.0, 0.0, 1.0);
 // Splits in a crust, as the skin's char has them (material.ts, op2Crack).
 float crack = 1.0 - smoothstep(0.006, 0.022, abs(macro.a - 0.5 + (micro.a - 0.5) * 0.05));
+#ifdef OP2_TORN_SURFACES
+if (vPart == ${Part.tear}) {
+  float t = vFibre.x;
+  sChannel = 0.86;
+  sGore = 0.0;
+  if (vSub == 0) {
+    // The inner wall is fitted to the skin. Keep the wet grooves aligned across
+    // overlapping mouths and let the body's actual anatomy show in the core.
+    float vein = texture2D(tDetail, vec2(vBind.x * 32.0 + vBind.z * 26.0, vBind.y * 4.0 + vBind.x * 2.0)).a;
+    float strand = smoothstep(0.32, 0.72, vein * 0.34 + micro.r * 0.32 + macro.r * 0.34);
+    float deep = smoothstep(0.06, 0.89, t + (micro.a - 0.5) * 0.24 + (macro.r - 0.5) * 0.28);
+    sAlb = mix(vec3(0.025, 0.0009, 0.002), vec3(0.23, 0.010, 0.012), strand) * (0.54 + vFibre.y * 0.72);
+    float strandTip = smoothstep(0.60, 0.78, vein * 0.51 + micro.g * 0.49);
+    sAlb += vec3(0.21, 0.049, 0.03) * strandTip * (0.23 + strand);
+    // A tattered, lighter seam is only exposed on the shallowest ridges.
+    float seam = 1.0 - smoothstep(0.015, 0.095, abs(t - 0.17 + (macro.r - 0.5) * 0.16));
+    sAlb += vec3(0.14, 0.043, 0.021) * strand * seam;
+    sAlb *= 1.0 - deep * 0.81;
+    sHeight = (vein - 0.5) * 0.00058 + (micro.b - 0.5) * 0.00063 + (macro.a - 0.5) * 0.003 + 0.00056 * seam;
+    sLight = mix(0.51, 0.057, deep);
+    sRough = 0.28 + 0.22 * deep;
+  } else {
+    // The front keeps some of the original colour. Red wicks into the underside.
+    float fibre = smoothstep(0.14, 0.90, micro.g * 0.7 + micro.r * 0.3);
+    vec3 raw = vec3(0.049, 0.0019, 0.003) * (0.6 + fibre);
+    vec3 face = vFibre.z < 0.5 ? vec3(0.19, 0.013, 0.008) : vTint * (0.3 + fibre * 0.45);
+    bool paint = vFibre.z > 1.5 && vFibre.z < 2.5;
+    if (paint) face = mix(face, vec3(0.39, 0.40, 0.43), 0.37 + 0.32 * fibre);
+    else if (vFibre.z > 0.5) face = mix(face, vec3(0.46, 0.35, 0.28), 0.18 + 0.42 * fibre);
+    if (vSub == 1 && t > 0.85 + 0.20 * fibre) discard;
+    float worn = vSub == 2 ? 0.79 : clamp(0.14 + 0.83 * t + 0.38 * (fibre - 0.5), 0.0, 1.0);
+    sAlb = mix(raw, face, worn * (gl_FrontFacing ? 0.82 : 0.54));
+    sAlb += vec3(0.12, 0.095, 0.069) * smoothstep(0.73, 1.0, t) * fibre;
+    sRough = paint ? 0.28 : 0.34 + 0.34 * worn;
+    sAlb *= 0.55 + 0.69 * vFibre.y;
+    if (!paint) sAlb = mix(sAlb, raw, 0.74 * (1.0 - smoothstep(0.54, 1.0, t + (micro.r - 0.5) * 0.56)));
+    if (vSub == 2) sAlb += vec3(0.13, 0.08, 0.055) * (0.41 + fibre);
+    sHeight = (fibre - 0.5) * 0.0008;
+    sLight = mix(0.41, 0.85, t);
+    sAir = 0.84;
+  }
+} else
+#endif
 if (vPart == ${Part.muscle}) {
   // Long along the muscle, the way its fibres run: round a limb's sleeve fast and along it slow; anything else by the
   // body's own up and down.
@@ -538,6 +599,15 @@ totalEmissiveRadiance += sGlow + vec3(0.32, 0.48, 0.72) * (pow(1.0 - saturate(do
 
 const FRAG_AO = /* glsl */ `
 {
+  #ifdef OP2_TORN_SURFACES
+  if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
+  if (vPart == ${Part.tear} || sRecess > 0.0) {
+    float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
+    float wet = vPart == ${Part.tear} ? (vSub == 0 ? 0.32 : 0.085) : sRecess * 0.41;
+    reflectedLight.directDiffuse /= 1.0 + direct * wet;
+    reflectedLight.directSpecular /= 1.0 + direct * wet * 1.2;
+  }
+  #endif
   reflectedLight.indirectDiffuse *= sLight;
   reflectedLight.indirectSpecular *= sLight;
   reflectedLight.directDiffuse *= sLight;
@@ -579,6 +649,7 @@ const FRAG_AO = /* glsl */ `
 export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: number): THREE.MeshStandardMaterial {
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
   material.onBeforeCompile = shader => {

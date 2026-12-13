@@ -33,9 +33,17 @@ export const IMPACT_EDGE = /* glsl */ `
     edge -= min(impactSize, 0.035) * gain * (splitTip * 0.22 + splitWall * 0.17 - 0.05);
     rimWidth = clamp(impactSize * 0.62, 0.008, 0.026);
     funnel = min(impactSize * (0.54 - 0.10 * impactWear), 0.021);
+    #ifdef OP2_TORN_SURFACES
+    if (tornLayer > 0.0) {
+      // Roll a short wall around the actual aperture. Beyond that the folded mesh and
+      // weighted interior should show, even when the original mark was a pinhole.
+      funnel = 0.0038;
+      rimWidth = min(0.022, rimWidth + 0.004);
+    }
+    #endif
     #ifdef OP2_PUNCTURE_LINING
     // Only extend the wall inside the existing cut.
-    if (pinhole && edge < 0.0 && wCooked < 0.01) lining = op2LimbLining(vRegion, impactSize);
+    if (pinhole && tornLayer == 0.0 && edge < 0.0 && wCooked < 0.01) lining = op2LimbLining(vRegion, impactSize);
     if (lining > 0.0) {
       vec3 lateral = radial - edgeAxis * dot(radial, edgeAxis);
       vec3 across = normalMatrix * (mat3(vSk0, vSk1, vSk2) * lateral);

@@ -2,7 +2,7 @@
  * Wound maths shared by the skin and by what lies under it. The skin decides where it stops. The inside decides how
  * dark it is, and which layer shows.
  */
-import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
+import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
@@ -142,6 +142,8 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_CHANNEL ${WoundRegion.channel * 8}
 #define OP2_CRANIAL ${WoundRegion.cranial * 8}
 #define OP2_IMPACT ${WoundRegion.impact * 8}
+#define OP2_TEAR_SHIFT ${TEAR_SHIFT}
+#define OP2_TEAR_STEP ${TEAR_STEP.toFixed(4)}
 #define OP2_EXIT ${K.exit}
 #define OP2_CRATER ${K.crater}
 #define OP2_GASH ${K.gash}
@@ -281,6 +283,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
   int op2Count = int(op2Extra(OP2_INFO).x);
   float op2Wet = op2Extra(${EXTRA_PARAMS}).x;
   int op2Bit = op2Region();
+  float tornSink = 0.0;
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= op2Count) break;
     int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -307,7 +310,15 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
       float s = k * k * (3.0 - 2.0 * k);
       // An exit wound bursts outward.
       float sink = (kind == OP2_EXIT ? -0.28 : 1.0) * min(depth, t1.w * 1.4);
-      if ((code & OP2_CRANIAL) != 0 && kind != OP2_DENT) {
+      if ((code >> OP2_TEAR_SHIFT) > 0) {
+        // The fitted lining owns the recess. Repeated craters on the same patch cannot
+        // add up to a displacement through the opposite side of a limb.
+        if (dot(normal, axis) >= -0.1 || abs(along) > 0.035) continue;
+        sink = min(sink, 0.009);
+        float next = max(tornSink, sink * s);
+        op2Push += axis * (next - tornSink);
+        tornSink = next;
+      } else if ((code & OP2_CRANIAL) != 0 && kind != OP2_DENT) {
         // A skewed lip fixed in bind space. Keep stacked hits from pulling the face through the skull.
         vec3 rim = off / max(dist, 0.001);
         float skew = dot(rim, vec3(0.66, -0.52, 0.54));

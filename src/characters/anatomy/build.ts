@@ -25,7 +25,7 @@ import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
-export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6 } as const;
+export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6, tear: 7 } as const;
 /**
  * The organs that can be thrown out of a body (gore's blow-out), each with a number: it rides above the part in a vertex's
  * code as a broken joint's does for a shard, and the body's own texels say which have gone (`Character.takeOrgan`), so a

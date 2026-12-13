@@ -1,0 +1,268 @@
+/**
+ * Fit a short inner wall and curling scraps to the real surface around intersecting
+ * contacts. Everything is built in the bind pose and skinned with the body's existing
+ * bone texture. A wound edit, never a frame tick, changes the geometry.
+ */
+import * as THREE from 'three';
+import type { SurfaceWoundBook } from '../surfaceWounds';
+import { Part } from './build';
+import { TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS } from './wounds';
+
+const MAX_PATCHES = 6;
+const STEPS = 20;
+const V = THREE.Vector3;
+
+interface Mouth {
+  centre: THREE.Vector3;
+  outward: THREE.Vector3;
+  radius: number;
+  stage: number;
+  region: number;
+}
+
+interface Root {
+  bind: THREE.Vector3;
+  indices: number[];
+  weights: number[];
+  tint: number[];
+  kind: number;
+}
+
+const tri = new THREE.Triangle(), ray = new THREE.Ray(), point = new V(), bary = new V();
+const n = new V(), offset = new V(), pick = new V();
+const blend = new Float32Array(256);
+const candidates: number[] = [];
+
+/** Match the skin's flat vRegion, from the last corner of an indexed triangle. */
+function regionOf(g: THREE.BufferGeometry, i: number, hidden?: Uint8Array): number {
+  const si = g.attributes.skinIndex!, sw = g.attributes.skinWeight!;
+  let k = 0;
+  for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j;
+  const b = si.getComponent(i, k);
+  if (hidden?.[b]) return 0;
+  return b <= 4 ? 1 : b <= 7 ? 2 : b <= 10 ? 4 : b <= 13 ? 8 : b <= 16 ? 16 : 0;
+}
+
+/** Cull in the actual mesh's bind space, so a severed chain only builds detail on itself. */
+function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): void {
+  candidates.length = 0;
+  const index = g.index!.array, p = g.attributes.position!.array, { x, y, z } = mouth.centre;
+  const r = mouth.radius + 0.021;
+  for (let i = 0; i < index.length; i += 3) {
+    const a = index[i]! * 3, b = index[i + 1]! * 3, c = index[i + 2]! * 3;
+    if (Math.min(p[a + 1]!, p[b + 1]!, p[c + 1]!) > y + r || Math.max(p[a + 1]!, p[b + 1]!, p[c + 1]!) < y - r
+      || Math.min(p[a]!, p[b]!, p[c]!) > x + r || Math.max(p[a]!, p[b]!, p[c]!) < x - r
+      || Math.min(p[a + 2]!, p[b + 2]!, p[c + 2]!) > z + r || Math.max(p[a + 2]!, p[b + 2]!, p[c + 2]!) < z - r) continue;
+    if (regionOf(g, index[i + 2]!, hidden) !== mouth.region) continue;
+    tri.a.fromArray(p, a); tri.b.fromArray(p, b); tri.c.fromArray(p, c);
+    if (tri.getNormal(n).dot(mouth.outward) > 0.3) candidates.push(i);
+  }
+}
+
+/** Keep the closest same-facing surface to this tangent plane, interpolating all
+ * three corners' influences. Do not reach through a sleeve to find a missing edge. */
+function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number): Root | null {
+  const { position, skinIndex, skinWeight, aColor, aMat } = g.attributes, index = g.index!.array;
+  ray.origin.copy(at).addScaledVector(outward, reach);
+  ray.direction.copy(outward).negate();
+  let best = reach * reach, hit = -1;
+  for (const i of candidates) {
+    tri.a.fromBufferAttribute(position!, index[i]!);
+    tri.b.fromBufferAttribute(position!, index[i + 1]!);
+    tri.c.fromBufferAttribute(position!, index[i + 2]!);
+    if (!ray.intersectTriangle(tri.a, tri.b, tri.c, true, point)) continue;
+    const d = point.distanceToSquared(at);
+    if (d >= best) continue;
+    best = d; hit = i;
+    tri.getBarycoord(point, bary);
+    pick.copy(point);
+  }
+  if (hit < 0) return null;
+  const bones: number[] = [], tint = [0, 0, 0];
+  let dominant = 0, kind = 0;
+  for (let i = 0; i < 3; i++) {
+    const idx = index[hit + i]!, f = Math.max(0, bary.getComponent(i));
+    if (f > dominant) { dominant = f; kind = Math.round(aMat!.getW(idx) * 255) & 3; }
+    for (let k = 0; k < 3; k++) tint[k] += 255 * f * aColor!.getComponent(idx, k) ** 2.2;
+    for (let k = 0; k < 4; k++) {
+      const bone = skinIndex!.getComponent(idx, k), w = skinWeight!.getComponent(idx, k) * f;
+      if (w <= 0) continue;
+      if (blend[bone] === 0) bones.push(bone);
+      blend[bone] += w;
+    }
+  }
+  bones.sort((a, b) => blend[b]! - blend[a]!);
+  const indices = bones.slice(0, 4);
+  const weights = indices.map(i => blend[i]!);
+  for (const i of bones) blend[i] = 0;
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (!sum) return null;
+  while (indices.length < 4) { indices.push(0); weights.push(0); }
+  return { bind: pick.clone(), indices, weights: weights.map(w => w / sum), tint, kind };
+}
+
+/** Signed distance to the union. Retire the old lip where a later opening took it away. */
+function edge(at: THREE.Vector3, own: Mouth, mouths: Mouth[]): number {
+  let nearest = Infinity;
+  for (const m of mouths) {
+    if (m.region !== own.region || m.outward.dot(own.outward) < 0.55) continue;
+    offset.subVectors(at, m.centre);
+    const along = offset.dot(m.outward);
+    if (Math.abs(along) > m.radius * 0.62 + 0.014) continue;
+    nearest = Math.min(nearest, offset.addScaledVector(m.outward, -along).length() - m.radius);
+  }
+  return nearest;
+}
+
+class TearBuilder {
+  private readonly position: number[] = [];
+  private readonly tint: number[] = [];
+  private readonly fibre: number[] = [];
+  private readonly index: number[] = [];
+  private readonly bones: number[] = [];
+  private readonly weights: number[] = [];
+
+  private vertex(root: Root, p: THREE.Vector3, sub: number, profile: number, shade: number): number {
+    const id = this.position.length / 3;
+    this.position.push(p.x, p.y, p.z);
+    this.bones.push(...root.indices);
+    this.weights.push(...root.weights);
+    this.tint.push(...root.tint, Part.tear | (sub << 3));
+    this.fibre.push(profile, shade, root.kind);
+    return id;
+  }
+
+  private strip(a: number, b: number, rows: number): void {
+    for (let k = 0; k < rows - 1; k++) {
+      this.index.push(a + k, b + k, a + k + 1, b + k, b + k + 1, a + k + 1);
+    }
+  }
+
+  add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array): void {
+    const { centre, outward, stage, radius } = m;
+    nearby(g, m, hidden);
+    const middle = rootAt(g, centre, outward, 0.009);
+    if (!middle) return;
+    const x = new V().crossVectors(outward, Math.abs(outward.y) < 0.9 ? n.set(0, 1, 0) : n.set(1, 0, 0)).normalize();
+    const y = new V().crossVectors(outward, x);
+    const phase = centre.x * 41.7 + centre.y * 17.23 + centre.z * 69.1;
+    const noise = (i: number) => {
+      const f = Math.sin(phase * 19 + i * 47.31) * 794.73;
+      return f - Math.floor(f);
+    };
+    const roots: (Root | null)[] = [], wall: number[] = [];
+    const dir = new V(), at = new V();
+    // Recess along the combined outline. The core remains open to the body's muscle,
+    // bone and backing. The root enters the skin from underneath to hide the join.
+    for (let i = 0; i < STEPS; i++) {
+      const a = phase + (i + 0.68 * noise(i)) * 2 * Math.PI / STEPS;
+      dir.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
+      at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006);
+      let root = rootAt(g, at, outward, Math.min(0.025, radius * 0.67));
+      roots.push(root);
+      if (!root) {
+        // At a silhouette the tangent plane can miss the edge entirely. Stop at
+        // the last supported surface and turn the lining inwards there.
+        at.lerp(centre, 0.32);
+        root = rootAt(g, at, outward, 0.023);
+        if (!root) continue;
+        root.bind.addScaledVector(outward, -0.008);
+      }
+      const shade = noise(i * 5);
+      for (const t of [1, 0.74 + 0.08 * shade, 0.41 + 0.19 * shade, 0.12 + 0.18 * shade]) {
+        at.copy(centre).lerp(root.bind, t);
+        const inset = THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);
+        at.addScaledVector(outward, -0.0032 - inset * (0.015 + 0.009 * shade));
+        const id = this.vertex(t < 0.5 ? middle : root, at, 0, inset, shade);
+        if (t === 1) wall[i] = id;
+      }
+    }
+    for (let i = 0; i < STEPS; i++) {
+      const j = (i + 1) % STEPS, a = roots[i], b = roots[j];
+      if (wall[i] !== undefined && wall[j] !== undefined) this.strip(wall[i]!, wall[j]!, 4);
+      if (!a || !b || a.bind.distanceToSquared(b.bind) > (radius * 0.56 + 0.004) ** 2) continue;
+      const r = noise(19 + i);
+      if (r < 0.56 || edge(a.bind, m, all) < 0.002 || edge(b.bind, m, all) < 0.002) continue;
+      const rise = (0.004 + 0.013 * noise(i + 31) + 0.0015 * stage) * (a.kind === 2 ? 0.55 : 1);
+      const across = offset.subVectors(b.bind, a.bind);
+      // Fold an uneven tongue back on itself. A few threads continue beyond the torn edge.
+      const flap = (root: Root, k: number, side: number) => {
+        dir.subVectors(centre, root.bind).normalize();
+        const start = this.vertex(root, at.copy(root.bind).addScaledVector(outward, -0.003), 1, 0, r);
+        this.vertex(root, at.addScaledVector(dir, 0.004 + 0.004 * k).addScaledVector(outward, 0.004 + rise * 0.33 * k), 1, 0.47, r);
+        this.vertex(root, at.addScaledVector(dir, 0.007 * k).addScaledVector(outward, rise * 0.55 * k).addScaledVector(across, side * 0.18), 1, 0.84, r);
+        this.vertex(root, at.addScaledVector(dir, 0.016 * (0.68 - k)).addScaledVector(outward, 0.003 * k).addScaledVector(across, 0.22 * k), 1, 1, r);
+        return start;
+      };
+      const left = flap(a, 0.47 + noise(i + 8) * 0.96, 1);
+      const right = flap(b, 0.33 + noise(i + 5) * 0.90, -1);
+      this.strip(left, right, 4);
+      if (a.kind !== 1) continue;
+      dir.subVectors(b.bind, a.bind).normalize();
+      const thread = (width: number) => {
+        at.fromArray(this.position, (left + 2) * 3).addScaledVector(dir, width);
+        const id = this.vertex(a, at, 2, 0, r);
+        this.vertex(a, at.addScaledVector(dir, 0.004).addScaledVector(outward, 0.004), 2, 0.5, r);
+        this.vertex(a, at.addScaledVector(dir, 0.008 * r - width * 0.9).addScaledVector(outward, -0.003 * r), 2, 1, r);
+        return id;
+      };
+      this.strip(thread(0), thread(0.001), 3);
+    }
+  }
+
+  finish(): THREE.BufferGeometry | null {
+    if (!this.index.length) return null;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(this.index);
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
+    geometry.setAttribute('aTint', new THREE.Uint8BufferAttribute(this.tint, 4));
+    geometry.setAttribute('aFibre', new THREE.Float32BufferAttribute(this.fibre, 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(this.bones, 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weights, 4));
+    geometry.setAttribute('aIn', geometry.attributes.aFibre!); // Unused by Part.tear.
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+}
+
+/** Newest distinct patches first. All openings still take part in the shader and edge test. */
+export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array): THREE.BufferGeometry | null {
+  if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
+  const mouths: Mouth[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const o = first + i * WOUND_TEXELS * 4, code = Math.floor(d[o + 11]!);
+    const stage = code >> TEAR_SHIFT;
+    if (!stage) continue;
+    const centre = new V().fromArray(d, o), outward = new V().fromArray(d, o + 8).normalize().negate();
+    const radius = d[o + 7]! + stage * TEAR_STEP;
+    const region = (code >> 3) & 31;
+    if (mouths.some(m => m.region === region && m.outward.dot(outward) > 0.75
+      && centre.distanceTo(m.centre) < Math.max(0.005, m.radius - radius + 0.004))) continue;
+    mouths.push({ centre, outward, radius, stage, region });
+  }
+  const mesh = new TearBuilder();
+  for (let i = 0; i < Math.min(MAX_PATCHES, mouths.length); i++) mesh.add(g, mouths[i]!, mouths, hidden);
+  return mesh.finish();
+}
+
+/** One extra draw on a torn near body. Parent visibility, culling and skeleton are the interior's. */
+export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
+                         first: number, close: boolean, hidden?: Uint8Array): void {
+  if (!book.torn && inside.children.length === 0) return;
+  let patch = inside.children.find(o => o.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
+  if (patch) patch.visible = close;
+  if (!book.torn || (close && book.refit)) {
+    const g = book.torn ? tearGeometry(skin, data, first, book.count, hidden) : null;
+    book.refit = false;
+    if (patch) patch.geometry.dispose();
+    if (!g) { patch?.removeFromParent(); return; }
+    if (patch) { patch.geometry = g; return; }
+    patch = new THREE.SkinnedMesh(g, inside.material);
+    patch.name = 'torn-surface';
+    patch.receiveShadow = true;
+    patch.renderOrder = inside.renderOrder;
+    patch.bind(inside.skeleton, new THREE.Matrix4());
+    Object.defineProperty(patch, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
+    inside.add(patch);
+  }
+}

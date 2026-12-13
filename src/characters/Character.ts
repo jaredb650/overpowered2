@@ -16,6 +16,7 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
+import { fitTears } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
@@ -984,11 +985,13 @@ export class Character implements CharacterInstance {
     if (this.bonesFrozen) this.bones[boneIndex]!.updateMatrix();
     this.skeletonDirty = true;
     this.markChain(boneIndex, 1);
+    if (this.book.torn) this.book.refit = true;
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
     }
     const cap = this.a.model.capByBone.get(boneIndex);
     if (showCap && cap && def.parent >= 0) this.showCap(cap.parentCap, this.bones[def.parent]!);
+    else if (this.book.torn && this.inside) this.showInside(this.lod);
     for (const p of this.props) {
       // A prop already off the bone (a helmet shot off and flying) is not on the limb any more.
       if (this.hidden[p.bone] && p.object.parent === this.bones[p.bone]) p.object.visible = false;
@@ -1025,6 +1028,7 @@ export class Character implements CharacterInstance {
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
+    if (this.book.torn) this.book.refit = true;
     this.severed.clear();
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
@@ -1347,6 +1351,7 @@ export class Character implements CharacterInstance {
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !open;
     this.backing!.castShadow = casts && open;
+    fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
   }
 
   /**
@@ -2698,6 +2703,7 @@ export class SeveredPart implements SeveredLimb {
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !on;
     this.backing!.castShadow = casts && on;
+    fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, on);
   }
 
   /** As the body's: the limb goes on burning after it has left it. */

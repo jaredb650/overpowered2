@@ -720,7 +720,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
     float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0, headRim = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
-    float impactSize = 0.0, impactWear = 0.0;
+    float impactSize = 0.0, impactWear = 0.0, tornLayer = 0.0;
     #ifdef OP2_PUNCTURE_LINING
     bool pinhole = false;
     #endif
@@ -783,6 +783,15 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           m -= radius * 0.62 * op2Lobes(off, axis, t0.xyz);
           m = max(m, length(vBind - t0.xyz) - radius * 1.28);
         }
+        #ifdef OP2_TORN_SURFACES
+        // Remove the unsupported material, retaining the lip on the far side of thin kit.
+        // The underlying slot and its blood footprint are unchanged.
+        float layer = float(code >> OP2_TEAR_SHIFT);
+        if (layer > 0.0 && vRegion != 31 && dot(sN, axis) < -0.10 &&
+            abs(along) < radius * 0.62 + 0.014 && wCooked < 0.01) {
+          m = dist - radius - layer * OP2_TEAR_STEP - wander * 0.005 + tearFine;
+        } else layer = 0.0;
+        #endif
         if (m < edge) {
           edge = m;
           edgeAt = t0.xyz;
@@ -790,6 +799,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           #ifdef OP2_LAYERED_WOUNDS
           impactSize = (code & OP2_IMPACT) != 0 ? t1.w : 0.0;
           impactWear = ragged;
+          #ifdef OP2_TORN_SURFACES
+          tornLayer = layer;
+          #endif
           #ifdef OP2_PUNCTURE_LINING
           pinhole = kind == OP2_HOLE;
           #endif
@@ -1318,6 +1330,9 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
   if (o.wounds && o.woundDiscard && !o.far && DevFlags.layeredWounds && DevFlags.punctureLining) {
     material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
+  }
+  if (o.wounds && o.woundDiscard && !o.far && DevFlags.layeredWounds && DevFlags.tornSurfaces) {
+    material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   }
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
