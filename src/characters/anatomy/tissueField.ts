@@ -13,7 +13,8 @@ import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
 
 export const TISSUE_PATCHES = 2;
 export const TISSUE_TEXELS = 20; // centre/radius, inward axis, two disks of nine offsets
-const STEP = 1 / 120, SETTLE = 0.39;
+const STEP = 1 / 120;
+export const TISSUE_SETTLE = 0.39;
 const R = 0.54, D = 0.55;
 const rest: V[] = [];
 const links: { a: number; b: number; len: number; k: number; cut: number }[] = [];
@@ -184,7 +185,7 @@ class Patch {
 
   step(now: number): boolean {
     if (!this.cell) return false;
-    if (now - this.born >= SETTLE || now < this.now - 0.00001 || !this.cell.visible) {
+    if (now - this.born >= TISSUE_SETTLE || now < this.now - 0.00001 || !this.cell.visible) {
       this.cell = undefined;
       return false;
     }
@@ -209,7 +210,7 @@ class Patch {
     data[at++] = c.cx; data[at++] = c.cy; data[at++] = c.cz; data[at++] = this.radius;
     z.toArray(data, at);
     at += 4;
-    const size = this.radius * Math.min(1, (SETTLE + this.born - now) * 16);
+    const size = this.radius * Math.min(1, (TISSUE_SETTLE + this.born - now) * 16);
     for (let i = 0; i < rest.length; i++) {
       u.subVectors(this.p[i]!, rest[i]!);
       v.copy(x).multiplyScalar(u.x).addScaledVector(y, u.y).addScaledVector(z, u.z);
@@ -226,6 +227,7 @@ export function canLoad(c: DamageCell, hit: WoundSpec): boolean {
 
 /** Actual motion is local and short-lived. Only torn connectivity persists. */
 export class TissueField {
+  lastTissueAt = -Infinity;
   private readonly patches: Patch[] = [];
   private next = 0;
   private dirty = false;
@@ -245,6 +247,7 @@ export class TissueField {
       this.next = (this.patches.indexOf(patch) + 1) % TISSUE_PATCHES;
     }
     patch.hit(c, radius, now);
+    this.lastTissueAt = now;
     this.dirty = true;
   }
 
@@ -262,10 +265,12 @@ export class TissueField {
         this.data[at + 3] = 0;
       }
     }
+    if (!this.dirty) this.lastTissueAt = -Infinity;
     return true;
   }
 
   clear(): void {
+    this.lastTissueAt = -Infinity;
     for (const p of this.patches) p.cell = undefined;
     if (this.patches.length) this.data.fill(0, this.first, this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES);
     this.dirty = false;

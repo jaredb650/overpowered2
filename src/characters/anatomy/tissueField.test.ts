@@ -24,6 +24,7 @@ describe('local deformable volume', () => {
   it('compresses on contact, draws the rim in later and settles without a perpetual upload', () => {
     const { book, strike, read, data } = fixture();
     strike(0);
+    expect(book.lastTissueAt).toBe(0);
     const one = data.slice(at);
     expect(book.cells[0]!.breaks).toBe(0);
     expect(read(0).z).toBeLessThan(-0.006);
@@ -35,6 +36,7 @@ describe('local deformable volume', () => {
     expect(read(1).z).toBeLessThan(start - 0.001);
     expect(read(0).z).toBeGreaterThan(one[10]!);
     expect(book.stepTissue(0.5)).toBe(true);
+    expect(book.lastTissueAt).toBe(-Infinity);
     expect(data[at + 3]).toBe(0);
     expect(book.stepTissue(0.52)).toBe(false);
   });
@@ -69,6 +71,7 @@ describe('local deformable volume', () => {
     far.book.load(saved);
     for (const copy of [b, far]) {
       expect(copy.book.cells[0]).toEqual(c);
+      expect(copy.book.lastTissueAt).toBe(-Infinity);
       expect(copy.data.slice(at).some(Boolean)).toBe(false);
       expect(copy.book.stepTissue(360)).toBe(false);
       copy.strike(360, 0.3);
@@ -113,6 +116,7 @@ describe('local deformable volume', () => {
       }
     }
     book.stepTissue(0.017, false);
+    expect(book.lastTissueAt).toBe(-Infinity);
     expect(book.stepTissue(0.02)).toBe(false);
     book.clear();
     expect(data.slice(at).some(Boolean)).toBe(false);

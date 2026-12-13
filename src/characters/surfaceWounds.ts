@@ -19,6 +19,9 @@ export class SurfaceWoundBook extends WoundBook {
 
   private damage?: DamageMemory;
   private tissue?: TissueField;
+  get lastTissueAt(): number {
+    return this.tissue?.lastTissueAt ?? -Infinity;
+  }
   stepTissue(now: number, close = true): boolean {
     return this.tissue?.update(now, close) ?? false;
   }

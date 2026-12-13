@@ -7010,9 +7010,9 @@ export class Gore implements GoreSystem {
     this.mess.update();
     stepLoad(this.ctx, this.mess);
     this.updateBodyLod();
-    // The full inner body on the nearest few opened bodies only (characters/insideCap.ts).
+    // Prioritize visible recent contact within the existing detail caps.
     const eye = this.ctx.player?.position;
-    if (eye) rankInsides(eye, DevFlags.insideCap);
+    if (eye) rankInsides(eye, DevFlags.insideCap, undefined, this.ctx.render?.camera);
     this.updateStumps();
     this.fire.update(dt);
     this.ropes.update(dt);

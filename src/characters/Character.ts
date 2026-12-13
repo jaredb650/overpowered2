@@ -865,6 +865,7 @@ export class Character implements CharacterInstance {
   readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
   /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
   private fullInside = true;
+  private tissueStepAt = -Infinity;
   /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
   private readonly cavAt = new Float64Array(CAV_PULSES);
   private readonly cavHeight = new Float32Array(CAV_PULSES);
@@ -962,7 +963,7 @@ export class Character implements CharacterInstance {
         // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
         if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
-        if (this.book.stepTissue(this.a.time.elapsed, this.lod === 0)) this.skeletonDirty = true;
+        this.stepTissue();
         const sum = poseSum(bones);
         if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
           this.skeletonDirty = false;
@@ -1072,7 +1073,9 @@ export class Character implements CharacterInstance {
   wound(hit: WoundHit): void {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
-    placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0);
+    placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
+    // A second contact can arrive after this frame's first draw.
+    if (this.book.lastTissueAt === this.a.time.elapsed) this.tissueStepAt = -Infinity;
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
@@ -1347,6 +1350,23 @@ export class Character implements CharacterInstance {
       insideBodies.push(this);
     }
     this.showInside(this.lod);
+  }
+
+  /** A live patch can be smaller than the opening needed for the full interior. */
+  get tissueAge(): number | undefined {
+    const at = this.book.lastTissueAt;
+    if (at === -Infinity) return;
+    return this.lod === 0 && this.inside?.visible && this.root.visible && this.root.parent ? this.a.time.elapsed - at : Infinity;
+  }
+
+  /** Called on upload, including at rest. Ranking can retire a patch without stepping it or touching permanent damage. */
+  stepTissue(admitted = true): boolean {
+    const now = this.a.time.elapsed;
+    if (this.book.lastTissueAt === -Infinity || (admitted && this.tissueStepAt === now)) return false;
+    this.tissueStepAt = now;
+    if (!this.book.stepTissue(now, admitted && Gore4.tissue && this.lod === 0 && DevFlags.insideCap > 0)) return false;
+    this.skeletonDirty = true;
+    return true;
   }
 
   /** On the scene, opened, drawing its inner body up close, with something to see the full one through (`rankInsides`). */
@@ -2504,6 +2524,7 @@ export class Character implements CharacterInstance {
     this.torsoTrauma.worse = this.torsoTrauma.we = 0;
     this.torsoTrauma.wf = -1;
     this.fullInside = true;
+    this.tissueStepAt = -Infinity;
     this.setBonesFrozen(false);
     this.setShadowActive(true);
     for (const cap of this.activeCaps) {
