@@ -6,11 +6,11 @@
  */
 import * as THREE from 'three';
 import { BAYONET } from '../bayonetData';
-import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
+import { clamp, damp, lerp, mulberry32, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
 import { enqueueIdle } from '../../core/idleBudget';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
-import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
+import type { CallInId, DamageResult, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
 import { inQuad, outBack, outCubic } from './curves';
 import { Anim, HandCtl, ironsUp, movedSight, type BladeContact, type ModLook, type Tuple3, type ViewDef } from './def';
@@ -354,6 +354,8 @@ export class Rig implements ViewmodelRig {
   private readonly handCoats: readonly [BloodCoat, BloodCoat] = [new BloodCoat(), new BloodCoat()];
   /** Player time since the rig was made: what the blood dries by. */
   private bloodClock = 0;
+  private nextSpray = 0;
+  private readonly sprayRandom = mulberry32(0xb10d);
   /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
   private iaidoView: KatanaIaidoView | null = null;
   // Interrupting the flick hands the blade straight to a normal attack.
@@ -464,7 +466,7 @@ export class Rig implements ViewmodelRig {
       on('thermal:tap', () => this.offhand.tap()),
       on('stim:inject', () => this.offhand.inject()),
       on('enemy:killed', e => this.onKill(e)),
-      on('enemy:hit', e => this.onStrike(e.enemy, e.damage, e.result.dealt)),
+      on('enemy:hit', e => this.onStrike(e.enemy, e.damage, e.result)),
       on('run:start', () => this.cleanBlood()),
       on('game:state', e => {
         if (e.to !== 'boot' && e.to !== 'playing') this.startIdleWarm();
@@ -530,6 +532,7 @@ export class Rig implements ViewmodelRig {
   }
 
   reset(): void {
+    this.nextSpray = 0;
     this.recoilP.reset();
     this.recoilR.reset();
     this.recoilLP.reset();
@@ -1002,27 +1005,40 @@ export class Rig implements ViewmodelRig {
     this.spatter(from, amount, this.byBlade(d));
   }
 
-  /** Every blow of a blade that lands leaves blood on it, kill or not. */
-  private onStrike(enemy: EnemyInstance, d: DamageInfo, dealt: number): void {
-    if (enemy.machine || !(dealt > 0) || !this.byBlade(d)) return;
-    this.spatter(d.point, VmBloodTuning.blow * closeness(d.point.distanceTo(this.ctx.player.eye)), true);
+  private onStrike(enemy: EnemyInstance, d: DamageInfo, result: DamageResult): void {
+    if (enemy.machine || !(result.dealt > 0)) return;
+    if (this.byBlade(d)) {
+      this.spatter(d.point, VmBloodTuning.blow * closeness(d.point.distanceTo(this.ctx.player.eye)), true);
+      return;
+    }
+    // A close surviving hit leaves a lighter coat than the dedicated kill event.
+    // Limit one per volley and keep presentation randomness off the combat stream.
+    if (!DevFlags.closeSpatter || !DevFlags.vmBlood || this.execHands?.owns || this.bloodClock < this.nextSpray
+      || (d.type !== 'bullet' && d.type !== 'pellet') || d.source !== this.def?.id
+      || result.blocked || result.killed || result.killSoon || result.doomed || d.vaporize
+      || d.surface?.part !== -1 || this.ctx.coop?.world?.notMine()) return;
+    const distance = d.point.distanceTo(this.ctx.player.eye);
+    const amount = (1 - smoothstep(0.85, 3.1, distance)) * (d.type === 'pellet' ? 0.24 : clamp(result.dealt * 0.004, 0.08, 0.24));
+    if (amount <= 0.004) return;
+    this.nextSpray = this.bloodClock + 0.12;
+    this.spatter(d.point, amount, false, this.sprayRandom);
   }
 
   /**
    * Blood thrown at the player from `from`, a world position: `amount` 0 to 1 of it lands on the weapon in the hands, and a
    * share on the gloves. `blade`: the weapon was in the body, so it is covered more evenly along its length.
    */
-  spatter(from: THREE.Vector3, amount: number, blade = false): void {
+  spatter(from: THREE.Vector3, amount: number, blade = false, random = Math.random): void {
     if (!DevFlags.vmBlood || !(amount > 0.004)) return;
     const render = this.ctx.render;
     _bd.copy(from).sub(this.ctx.player.eye);
     if (_bd.lengthSq() < 1e-6) _bd.set(0, 0, -1);
     else _bd.normalize().transformDirection(render.camera.matrixWorldInverse).transformDirection(render.viewCamera.matrixWorld);
-    this.spatterView(_bd, amount, blade);
+    this.spatterView(_bd, amount, blade, random);
   }
 
   /** The same, from a direction in the view's own space (-Z ahead, +X right). */
-  spatterView(dir: THREE.Vector3, amount: number, blade = false): void {
+  spatterView(dir: THREE.Vector3, amount: number, blade = false, random = Math.random): void {
     if (!DevFlags.vmBlood || !(amount > 0.004)) return;
     const T = VmBloodTuning;
     const now = this.bloodClock;
@@ -1046,7 +1062,7 @@ export class Rig implements ViewmodelRig {
         _be.z -= 1;
         _be.normalize();
       }
-      coat.add(_be.x, _be.y, _be.z, amount, now, blade ? T.evenShareMelee : T.evenShare, Math.random, blade ? 1 : 0);
+      coat.add(_be.x, _be.y, _be.z, amount, now, blade ? T.evenShareMelee : T.evenShare, random, blade ? 1 : 0);
     }
     const share = amount * (blade ? T.handsMelee : T.hands);
     const arms = [this.armR, this.armL];
@@ -1054,7 +1070,7 @@ export class Rig implements ViewmodelRig {
       // A glove's blood is kept in the hand's own frame: it stays where it landed however the fingers move after.
       arms[i]!.bones[HAND_BONE]!.getWorldQuaternion(_bq).invert();
       _be.copy(_bd).applyQuaternion(_bq);
-      this.handCoats[i]!.add(_be.x, _be.y, _be.z, share, now, T.evenShare, Math.random);
+      this.handCoats[i]!.add(_be.x, _be.y, _be.z, share, now, T.evenShare, random);
     }
   }
 

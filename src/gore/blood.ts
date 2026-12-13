@@ -891,7 +891,7 @@ export class BloodField {
     }
     decals.big?.(kind, hit.point, hit.normal, size, along, q.minor);
     this.bigLaid++;
-    if (kind === 'drag' && decals.big && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true);
+    if (kind === 'drag' && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true);
     // A kill's stain on a floor is wet to step in; on a ceiling it can only drip.
     if (floor && !q.minor && kind !== 'drag') this.wetSpot(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.22));
     else if (hit.normal.y < -0.6) this.dripFrom(_at.copy(hit.point).addScaledVector(hit.normal, 0.02), 10 + 12 * Math.random(), 0.45);

@@ -500,6 +500,20 @@ describe('body hit reactions', () => {
     expect(pellets.pitch).toBeLessThan(smg.pitch);
   });
 
+  it('deepens a burst and leaves the first hit clear again after a pause', () => {
+    const r = rig();
+    for (const gap of [5, 5, 18, 1]) {
+      r.hit('smg', 'bullet', 25, 0);
+      r.frames(gap);
+    }
+    const punch = r.plays.filter(p => p.id === 'hit_punch');
+    const confirm = r.plays.filter(p => p.id === 'hit_confirm');
+    expect(punch).toHaveLength(4);
+    expect(punch[2]!.pitch).toBeLessThan(punch[0]!.pitch);
+    expect(confirm[2]!.volume).toBeLessThan(confirm[0]!.volume);
+    expect(punch[3]!.pitch).toBe(punch[0]!.pitch);
+  });
+
   it('turns a stream of light rounds into a beat', () => {
     // The old Buzzsaw's round, 13 damage pushing with 6, one a frame: no gun fires it now, and the rule still holds.
     const r = rig();

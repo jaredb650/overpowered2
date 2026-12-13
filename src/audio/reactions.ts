@@ -170,6 +170,10 @@ export class Reactions {
   private held = false;
   private heldMachine = false;
   private heldKill = false;
+  private lastFlesh = -1;
+  private lastFleshUid = -1;
+  private burst = 0;
+  private pelletCount = 0;
   private heldLevels: BodyHitLevels = bodyHitLevels(0);
   private readonly heldAt = new Vector3();
   private lastRegen = -1;
@@ -307,6 +311,8 @@ export class Reactions {
     }
     const killed = result.killed || result.killSoon === true;
     if (this.held && killed) this.heldKill = true;
+    if (this.held && this.pelletCount > 0 && damage.type === 'pellet' && this.lastBodyHit === now
+      && this.lastFleshUid === enemy.uid && !isMachine(enemy)) this.pelletCount++;
     const levels = bodyHitLevels(hitWeight(damage.amount, damage.type, damage.force));
     // Same frame counts too: the rest of a shotgun's pellets, or a pierce through a line, are the same hit.
     if (now - this.lastBodyHit < levels.gap) return;
@@ -314,6 +320,20 @@ export class Reactions {
     this.held = true;
     this.heldMachine = isMachine(enemy);
     this.heldKill = killed;
+    this.pelletCount = 0;
+    if (DevFlags.impactMix && !this.heldMachine) {
+      // Keep the first transient crisp. Successive hits on this body trade
+      // the high, centred confirmation for a lower positional thump.
+      const interval = now - this.lastFlesh;
+      this.burst = this.lastFleshUid === enemy.uid && interval > 0 && interval < 0.18 ? Math.min(4, this.burst + 1) : 0;
+      this.lastFlesh = now;
+      this.lastFleshUid = enemy.uid;
+      this.pelletCount = damage.type === 'pellet' ? 1 : 0;
+      levels.punchPitch *= 1 - this.burst * 0.027;
+      levels.confirmVolume *= 1 - this.burst * 0.085;
+      if (damage.region === 'abdomen') levels.punchPitch *= 0.93;
+      else if (damage.region && damage.region !== 'chest') levels.punchPitch *= 1.045;
+    }
     this.heldLevels = levels;
     this.heldAt.copy(damage.point);
   }
@@ -329,6 +349,11 @@ export class Reactions {
     const held = this.held;
     this.held = false;
     const l = this.heldLevels;
+    if (held && this.pelletCount > 1) {
+      const spread = Math.min(1, (this.pelletCount - 1) / 6);
+      l.punchPitch *= 1 - 0.13 * spread;
+      l.confirmPitch *= 1 - 0.07 * spread;
+    }
     if (held && this.heldMachine) this.play('hit_punch', this.heldAt, l.punchVolume * MACHINE_PUNCH, l.punchPitch * MACHINE_PITCH);
     else if (held) this.play('hit_punch', this.heldAt, l.punchVolume, l.punchPitch);
     if (wound) this.play(wound);
@@ -489,6 +514,8 @@ export class Reactions {
     this.ragdoll.reset();
     this.burnVoices.reset();
     this.noiseClock = NOISE_EVERY[0];
+    this.lastFlesh = this.lastFleshUid = -1;
+    this.burst = this.pelletCount = 0;
     this.lastBodyHit = -1;
     this.held = false;
     this.lastCombo = 0;

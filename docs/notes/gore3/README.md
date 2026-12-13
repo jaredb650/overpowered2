@@ -63,3 +63,17 @@ Animation Studio sheet with `tools/scripts/gore3-wall.mjs` on the Outpost range,
 `wetTransfer=0` disables pickup from body smears and drag marks. A long drag now wets a narrow strip following its projected decal, so stepping across the far end can leave tracks. A ragdoll or crawler smear wets a smaller patch. These dry after 31.5 and 16.5 seconds respectively at the default tuning. Existing footprints and player slides cannot replenish themselves. A separate 16-entry ring preserves all 32 existing wet pool slots. No extra rays.
 
 The 82 blood, tracks and persistent mess tests passed. New checks cover expiry, height separation, sideways misses, clearing and avoiding self-replenishment. Wetness follows a decal projection, so it can overestimate coverage near a ledge. This is floor transfer, not a general liquid solver.
+
+## 6. Close feedback and sound
+
+`impactMix=0` restores the original audio mix. Successive hits on one character lower the local thump and soften the centred confirmation until a 180 ms gap. Pellets on the same body deepen one impact together. The mixer requests no additional voices. Armour, headshot and machine sounds keep their priority.
+
+`closeSpatter=0` disables the new light coat on a surviving close hit. It requires a measured skin contact within 3.1 m, uses its own random stream and is limited to one application per 120 ms. It skips blocked hits, other players, machines, predicted kills and execution-owned hands. Existing blade and kill rules still run. Fixed a TypeScript guard on drag decals during this check.
+
+All 88 targeted tests passed and type checking passed. The four-second three-Trooper clip at 960 by 600 recorded 238 desktop frames with a longest gap of 50 ms. The script measured 0.506 final coat intensity. This includes kill effects. The earlier isolated single-survivor run reached 0.094. The audio track was captured and checked for signal. Mix preference still needs listening in game.
+
+```sh
+node tools/clip.mjs --port 57391 --url '/?map=range' --until 'window.__lab&&window.__op2?.game.state==="playing"' --script tools/scripts/gore3-contact.mjs --seconds 4 --w 960 --h 600 --out tools/out/gore3-pass/range.mp4
+```
+
+![Three close contacts](close.webp)
