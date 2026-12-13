@@ -9,10 +9,11 @@
 import { Vector3 as V } from 'three';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
+import { adjacentSite, TissueCoupling } from './tissueCoupling';
 import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
 
 export const TISSUE_PATCHES = 2;
-export const TISSUE_TEXELS = 20; // centre/radius, inward axis, two disks of nine offsets
+export const TISSUE_TEXELS = 20; // centre/radius, inward axis/breaks, two disks of nine offsets
 const STEP = 1 / 120;
 export const TISSUE_SETTLE = 0.39;
 const R = 0.54, D = 0.55;
@@ -80,12 +81,14 @@ export function splitAt(c: DamageCell, dir: V, deep = false): number {
 }
 
 const load = rest.map(() => new V());
-/** Prescribed contact displacement before the constraints react. Use this
- * same trial strain at every LOD. A culled actor, a second render pass or
- * different frame rate must never change which links have been severed. */
-function stress(c: DamageCell, hit: WoundSpec, family: DamageFamily, travel?: V): number {
+const patchRadius = (c: DamageCell) => Math.min(0.144, 0.058 + 1.42 * c.radius);
+
+/** Displace the current material, including the incoming motion left
+ * from a recent contact. Use the same steps at every detail level. */
+function stress(c: DamageCell, hit: WoundSpec, family: DamageFamily, moving: Patch, travel?: V): number {
   frame(c);
-  const radius = Math.min(0.144, 0.058 + 1.42 * c.radius);
+  const radius = patchRadius(c);
+  const residual = moving.cell === c ? moving.radius / radius : 0;
   const dx = travel ? travel.dot(x) : 0, dy = travel ? travel.dot(y) : 0;
   u.set(hit.cx - c.cx, hit.cy - c.cy, hit.cz - c.cz);
   const ox = u.dot(x) / radius, oy = u.dot(y) / radius;
@@ -107,7 +110,18 @@ function stress(c: DamageCell, hit: WoundSpec, family: DamageFamily, travel?: V)
       q.y += p.y * spread;
       const bit = 1 << (i + j * 8);
       if (!(c.breaks & bit)) {
-        const stretch = Math.hypot(p.x + q.x - centre.x, p.y + q.y - centre.y, q.z - centre.z) / R - 1;
+        u.set(p.x + q.x - centre.x, p.y + q.y - centre.y, q.z - centre.z);
+        if (residual) {
+          const n = base + i + 1;
+          // The leading deformation is the current edge relative to its
+          // centre plus a fraction of the most recent relative motion.
+          v.subVectors(moving.p[n]!, moving.p[base]!);
+          w.subVectors(moving.prev[n]!, moving.prev[base]!);
+          u.addScaledVector(v, 1.5 * residual).addScaledVector(w, -0.5 * residual);
+          u.x -= p.x * residual;
+          u.y -= p.y * residual;
+        }
+        const stretch = u.length() / R - 1;
         // Sample material variation at the original site. An intact face
         // can take a light load without opening a whole unsupported lip.
         const grain = Math.sin(2.39 * i + 1.85 * j + c.cx * 96.1 + c.cy * 62.9 + c.cz * 54.7);
@@ -132,30 +146,42 @@ function stress(c: DamageCell, hit: WoundSpec, family: DamageFamily, travel?: V)
 class Patch {
   cell?: DamageCell;
   radius = 0;
-  private born = 0;
-  private now = 0;
-  private readonly p = rest.map(r => r.clone());
-  private readonly prev = rest.map(r => r.clone());
+  born = 0;
+  readonly axes: [V, V, V] = [new V(), new V(), new V()];
+  readonly p = rest.map(r => r.clone());
+  readonly prev = rest.map(r => r.clone());
 
-  hit(c: DamageCell, radius: number, now: number): void {
-    if (c !== this.cell || !this.step(now)) {
+  bind(c: DamageCell, radius: number, now: number): void {
+    if (c !== this.cell) {
       for (let i = 0; i < rest.length; i++) {
         this.p[i]!.copy(rest[i]!);
         this.prev[i]!.copy(rest[i]!);
       }
+      frame(c);
+      this.axes[0].copy(x);
+      this.axes[1].copy(y);
+      this.axes[2].copy(z);
+    } else if (this.radius !== radius) {
+      // Growth changes the domain, not the displacement or momentum in metres.
+      for (let i = 0; i < rest.length; i++) {
+        this.p[i]!.lerp(rest[i]!, 1 - this.radius / radius);
+        this.prev[i]!.lerp(rest[i]!, 1 - this.radius / radius);
+      }
     }
     this.cell = c;
-    this.born = this.now = now;
+    this.born = now;
     this.radius = radius;
+  }
+
+  impulse(): void {
     for (let i = 0; i < rest.length; i++) {
       const q = load[i]!;
       this.p[i]!.addScaledVector(q, 0.47);
       this.prev[i]!.addScaledVector(q, 0.27);
     }
-    this.project();
   }
 
-  private project(): void {
+  project(): void {
     const p = this.p, mask = this.cell!.breaks;
     for (const l of links) {
       if (l.cut & mask) continue;
@@ -183,25 +209,13 @@ class Patch {
     }
   }
 
-  step(now: number): boolean {
-    if (!this.cell) return false;
-    if (now - this.born >= TISSUE_SETTLE || now < this.now - 0.00001 || !this.cell.visible) {
-      this.cell = undefined;
-      return false;
+  predict(): void {
+    for (let i = 0; i < rest.length; i++) {
+      const q = this.p[i]!, prev = this.prev[i]!;
+      u.subVectors(q, prev);
+      prev.copy(q);
+      q.addScaledVector(u, 0.88).lerp(rest[i]!, i % 9 ? 0.055 : 0.029);
     }
-    // Do not pay for intermediate frames after a long pause or cull.
-    if (now - this.now > 8 * STEP) this.now = now - 8 * STEP;
-    while (this.now + STEP <= now + 1e-8) {
-      this.now += STEP;
-      for (let i = 0; i < rest.length; i++) {
-        const q = this.p[i]!, prev = this.prev[i]!;
-        u.subVectors(q, prev);
-        prev.copy(q);
-        q.addScaledVector(u, 0.88).lerp(rest[i]!, i % 9 ? 0.055 : 0.029);
-      }
-      this.project();
-    }
-    return true;
   }
 
   write(data: Float32Array, at: number, now: number): void {
@@ -209,6 +223,7 @@ class Patch {
     frame(c);
     data[at++] = c.cx; data[at++] = c.cy; data[at++] = c.cz; data[at++] = this.radius;
     z.toArray(data, at);
+    data[at + 3] = c.breaks;
     at += 4;
     const size = this.radius * Math.min(1, (TISSUE_SETTLE + this.born - now) * 16);
     for (let i = 0; i < rest.length; i++) {
@@ -230,23 +245,55 @@ export class TissueField {
   lastTissueAt = -Infinity;
   private readonly patches: Patch[] = [];
   private next = 0;
+  private clock = -Infinity;
+  private readonly coupling = new TissueCoupling();
   private dirty = false;
   constructor(private readonly data: Float32Array, private readonly first: number) {}
 
-  hit(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number, close: boolean, travel?: V): void {
-    const radius = stress(c, hit, family, travel);
-    if (!close || this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES > this.data.length) return;
-    let patch = this.patches.find(p => p.cell === c);
-    if (!patch) {
-      const free = this.patches.findIndex(p => !p.cell);
-      const i = free < 0 ? this.next : free;
-      this.next = (i + 1) % TISSUE_PATCHES;
-      patch = this.patches[i] ??= new Patch();
-    } else if (this.patches.length === TISSUE_PATCHES) {
-      // Repeated loading protects this contact from the next eviction.
-      this.next = (this.patches.indexOf(patch) + 1) % TISSUE_PATCHES;
+  /** The material clock is shared by both sides of a bridge. Hidden
+   * patches skip presentation entirely. Only a later contact during their
+   * brief lifetime can require catching up a missed step. */
+  private advance(now: number): void {
+    let moving = false;
+    for (const p of this.patches) {
+      if (now < this.clock - 0.00001 || !p.cell?.visible || now - p.born >= TISSUE_SETTLE) p.cell = undefined;
+      else moving = true;
     }
-    patch.hit(c, radius, now);
+    if (!moving) { this.clock = now; return; }
+    while (this.clock + STEP <= now + 1e-8) {
+      this.clock += STEP;
+      for (const p of this.patches) if (p.cell) p.predict();
+      this.coupling.solve(rest, false);
+      for (const p of this.patches) if (p.cell) p.project();
+    }
+  }
+
+  hit(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number, close: boolean, travel?: V,
+      cells?: readonly DamageCell[]): void {
+    this.advance(now);
+    const other = cells && cells.length > 1 ? adjacentSite(c, cells) : undefined;
+    let i = this.patches.findIndex(p => p.cell === c);
+    if (i < 0) {
+      const free = this.patches.findIndex(p => !p.cell);
+      i = free < 0 ? this.next : free;
+      if (other && this.patches[i]?.cell === other) i = 1 - i;
+    }
+    const p = this.patches[i] ??= new Patch();
+    this.next = 1 - i;
+    const radius = stress(c, hit, family, p, travel);
+    p.bind(c, radius, now);
+    p.impulse();
+    if (other) {
+      const b = this.patches[this.next] ??= new Patch();
+      b.bind(other, patchRadius(other), now);
+      this.coupling.bind(p, b);
+      this.coupling.solve(rest, true);
+      b.project();
+    } else {
+      this.coupling.bind();
+    }
+    p.project();
+    if (!close || this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES > this.data.length) return;
     this.lastTissueAt = now;
     this.dirty = true;
   }
@@ -254,14 +301,14 @@ export class TissueField {
   update(now: number, close = true): boolean {
     if (!this.dirty) return false;
     this.dirty = false;
+    if (close) this.advance(now);
     for (let i = 0; i < this.patches.length; i++) {
       const at = this.first + 4 * TISSUE_TEXELS * i;
       const patch = this.patches[i]!;
-      if (close && patch.step(now)) {
+      if (close && patch.cell) {
         patch.write(this.data, at, now);
         this.dirty = true;
       } else {
-        patch.cell = undefined;
         this.data[at + 3] = 0;
       }
     }
@@ -274,6 +321,8 @@ export class TissueField {
     for (const p of this.patches) p.cell = undefined;
     if (this.patches.length) this.data.fill(0, this.first, this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES);
     this.dirty = false;
+    this.clock = -Infinity;
+    this.coupling.bind();
     this.next = 0;
   }
 }

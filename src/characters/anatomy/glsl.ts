@@ -168,10 +168,12 @@ float op2Sector(vec3 off, vec3 axis) {
   vec2 d = vec2(dot(off, x), dot(off, cross(x, axis)));
   return dot(d, d) > 1e-12 ? mod(atan(d.y, d.x) * 1.273239545 + 8.0, 8.0) : 0.0;
 }
-float op2Split(int bits, vec3 off, vec3 axis) {
-  float f = op2Sector(off, axis);
+float op2SplitAt(int bits, float f) {
   int i = int(f);
   return mix(float((bits >> i) & 1), float((bits >> ((i + 1) & 7)) & 1), smoothstep(0.0, 1.0, fract(f)));
+}
+float op2Split(int bits, vec3 off, vec3 axis) {
+  return op2SplitAt(bits, op2Sector(off, axis));
 }
 #endif
 #define OP2_EXIT ${K.exit}
@@ -718,35 +720,47 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
 export const CAVITY_VERTEX = /* glsl */ `
 #define OP2_CAV ${EXTRA_CAV}
 #ifdef OP2_TISSUE
-vec3 op2Disk(int base, float ring, float f) {
+vec3 op2Disk(int base, float ring, float f, int broken) {
   int i = int(f);
   vec3 a = op2Extra(base + 1 + i).xyz;
   vec3 b = op2Extra(base + 1 + ((i + 1) & 7)).xyz;
+  // A parted edge follows the rim. The unsupported centre no longer
+  // drags the remaining material back through the opening.
+  if ((broken & 255) != 0) ring = mix(ring, 1.0, op2SplitAt(broken, f) * smoothstep(0.0, 0.30, ring));
   return mix(op2Extra(base).xyz, mix(a, b, fract(f)), ring);
 }
 vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
-  vec3 push = vec3(0.0);
+  vec3 push = vec3(0.0), slope = vec3(0.0);
+  float total = 0.0;
   for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
     int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
     vec4 root = op2Extra(base);
     if (root.w <= 0.0) continue;
     vec3 d = (p - root.xyz) / root.w;
     if (dot(d,d) >= 2.0) continue;
-    vec3 axis = op2Extra(base + 1).xyz;
+    vec4 normalAndLinks = op2Extra(base + 1);
+    vec3 axis = normalAndLinks.xyz;
     float depth = dot(d, axis);
     vec3 off = d - axis * depth;
     float r = length(off);
     if (depth < -0.56 || depth >= 1.0 || r >= 1.0) continue;
     float f = op2Sector(off, axis);
     float ring = min(r / 0.54, 1.0);
-    vec3 skin = op2Disk(base + 2, ring, f);
-    vec3 under = op2Disk(base + 11, ring, f);
+    int broken = int(normalAndLinks.w);
+    vec3 skin = op2Disk(base + 2, ring, f, broken);
+    vec3 under = op2Disk(base + 11, ring, f, broken >> 8);
     float fall = (1.0 - smoothstep(0.54, 1.0, r)) * (1.0 - smoothstep(0.55, 1.0, depth))
       * smoothstep(-0.56, -0.12, depth) * (1.0 - 0.7 * plate);
     vec3 move = mix(skin, under, clamp(depth / 0.55, 0.0, 1.0)) * fall;
     push += move;
-    tilt -= off * (dot(move, axis) * 3.6 / root.w);
+    slope -= off * (dot(move, axis) * 3.6 / root.w);
+    total += fall;
   }
+  // Each side samples its own moving layer at the shared seam. Blend
+  // overlapping support so the common strip does not move twice as far.
+  float share = 1.0 / max(1.0, total);
+  tilt += slope * share;
+  push *= share;
   return push * min(1.0, 0.027 / max(length(push), 1e-6));
 }
 #endif

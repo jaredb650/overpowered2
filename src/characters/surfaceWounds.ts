@@ -61,7 +61,7 @@ export class SurfaceWoundBook extends WoundBook {
     const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
     if (Gore4.tissue && cell && canLoad(cell, wound)) {
       this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
-      this.tissue.hit(cell, wound, family, now, close && DevFlags.cavitation > 0, travel);
+      this.tissue.hit(cell, wound, family, now, close && DevFlags.cavitation > 0, travel, this.cells);
     }
     this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
