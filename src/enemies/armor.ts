@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { stressFinish } from '../characters/plateStress';
 import { paintedPlate } from '../characters/plateFinish';
 import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
@@ -1036,6 +1037,11 @@ function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
         colAttr.array.set(cache.baseCol);
         colAttr.needsUpdate = true;
       }
+      if (cache.deformGeo.userData.shellFinish) {
+        const uv = cache.deformGeo.attributes.uv!;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, 0);
+        uv.needsUpdate = true;
+      }
       mesh.geometry = cache.deformGeo;
     }
     mesh.userData.deformed = true;
@@ -1159,6 +1165,7 @@ export function deformPlateLocal(
 
   const amount = Math.max(damage.amount, 1);
   const strength = Math.min(1, Math.max(0.28, amount / 75));
+  stressFinish(geo, localPoint, _defLocalN, plateSpan, strength);
   const isSlash = damage.type === 'slash';
   const isBlast = damage.type === 'explosive';
 

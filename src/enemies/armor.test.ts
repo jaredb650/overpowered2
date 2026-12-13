@@ -339,6 +339,43 @@ describe('locational armor plate deformation, scraping, and buckling', () => {
     expect(plate.mesh.geometry).toBe(sharedGeo);
   });
 
+  it('accumulates local fractures in the private shell finish, without touching wear, neighbours or reuse', () => {
+    const { ctx } = makeCtx();
+    const { plate } = makePlate(BRUTE_CHEST_SPEC, ctx, false);
+    const base = plate.mesh.geometry;
+    const face = new THREE.Vector3(0.094, 0.057, 0.072);
+    const strike = (x: number) => {
+      face.x = x;
+      deformPlateLocal(plate.mesh, face, new THREE.Vector3(0, 0, 1),
+        { amount: 40, type: 'bullet', source: 'smg', dir: new THREE.Vector3(0, 0, -1), force: 8 });
+    };
+    const pressure = () => {
+      const uv = plate.mesh.geometry.attributes.uv!;
+      return Array.from({ length: uv.count }, (_, k) => Math.max(0, -uv.getY(k) - 2));
+    };
+    const wear = () => {
+      const uv = plate.mesh.geometry.attributes.uv!;
+      return Array.from({ length: uv.count }, (_, k) => uv.getX(k));
+    };
+    const pristine = wear();
+    strike(0.094);
+    const first = pressure();
+    expect(Math.max(...first)).toBeGreaterThan(0.38);
+    expect(first.filter(v => v > 0).length).toBeLessThan(first.length / 2);
+    strike(0.075);
+    const second = pressure();
+    expect(second.some((v, k) => first[k]! > 0 && v > first[k]!)).toBe(true);
+    expect(second.every((v, k) => v >= first[k]!)).toBe(true);
+    expect(wear()).toEqual(pristine);
+    resetPlateDeform(plate.mesh);
+    expect(plate.mesh.geometry).toBe(base);
+    expect(Math.max(...pressure())).toBe(0);
+    strike(0.094);
+    expect(pressure()).toEqual(first);
+    for (let k = 0; k < 8; k++) strike(0.094);
+    expect(Math.max(...pressure())).toBeCloseTo(1.9, 5);
+  });
+
   it('carves a directional blade crease with bare-steel scraping tint on katana slashes and buckles plates toward the struck quadrant', () => {
     const { ctx } = makeCtx();
     const { plate } = makePlate(BRUTE_CHEST_SPEC, ctx, false);
