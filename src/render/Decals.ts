@@ -217,6 +217,7 @@ declare module '../core/contracts' {
     /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
     contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
     bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
+    plateScrape?(point: THREE.Vector3, normal: THREE.Vector3, along: THREE.Vector3, length: number): void;
   }
 }
 
@@ -1017,6 +1018,17 @@ export class Decals implements DecalSystem {
   bead(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void {
     this.lay(this.ringOf.blood, CELL.drop + (seed > 0.66 ? 1 : 0), Flag.Blood,
       point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
+  }
+
+  /** A loose plate skims the ground. Keep the edge aligned with its slide. */
+  plateScrape(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, length: number): void {
+    const seed = Math.abs(p.x * 5.59 + p.z * 1.73) % 1;
+    const cell = CELL.slash + (seed > 0.5 ? 1 : 0);
+    _stamp.copy(p).addScaledVector(along, length * 0.36);
+    _across.crossVectors(n, along).multiplyScalar(length * 0.48);
+    this.write(this.ringOf.slash, cell, Flag.Mark, _stamp, n.x, n.y, n.z,
+      along.x * length, along.y * length, along.z * length,
+      _across.x, _across.y, _across.z, lipOf(cell, length * 0.48), 0.38, 0, seed);
   }
 
   /** A wheel picks up narrow, broken parallel streaks. Project the actual

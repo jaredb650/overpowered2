@@ -1046,6 +1046,7 @@ export class DamageModel {
     const shieldRes = this.handleShield(e, d, res, told, bypassArmour);
     if (shieldRes === 'stopped') return res;
     const gaffShieldKill = shieldRes === 'gaffKill';
+    this.m.debris.disturb(e, d);
 
     let region: GoreRegion = d.region ?? 'chest';
     if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
@@ -2044,7 +2045,8 @@ export class DamageModel {
     plate.mesh.getWorldPosition(_v);
     if (dir) _n.copy(dir);
     else _n.copy(d.dir).negate();
-    this.m.debris.launch(plate, _n, shatterChance);
+    const ordinary = d.type === 'bullet' && !d.pierces && !d.armorPiercing && !d.source?.startsWith('execute_');
+    this.m.debris.launch(plate, _n, shatterChance, ordinary ? e : undefined);
     ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
     ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
     ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
