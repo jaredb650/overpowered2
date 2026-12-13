@@ -23,3 +23,20 @@ Two 3 × 5 strips appeared after the second contact on this sleeve. Each has thr
 The sleeve crosses an elbow. A nearby triangle can be mostly attached to the forearm, so a short distance in the rest pose can become a long streak when the arm bends. The skin cut, underlying aperture and fitted rim now account for changing joint weights. They still stretch with the limb. This is a local bind-space correction and a small cloth grid. There is no full garment collision mesh. A released strip disappears into the opening and does not become a separate object on the floor.
 
 Use `garment4=0` to leave only the earlier frayed edges. The [garment check](../../../src/characters/anatomy/strata.test.ts) measures stationary roots, link limits, release and hard-panel exclusion. The [bent sleeve check](../../../src/characters/anatomy/tears.test.ts) measures the attachment boundary and clears it on reuse.
+
+## Reading the six-contact film
+
+On the private Films page choose **One patch, six contacts**. The upper image is the sleeve at the same game tick as the 18 points below. Each diagram shows one layer, with depth motion enlarged. A short orange stub has lost its connection to the centre. The percentages show material still present at that location. They are unrelated to player or enemy HP.
+
+This take uses build ae16bca2c, raised health, a live first contact and five fixed samples of its surface point and direction. Each sample is 21 ticks after the preceding one. The film holds each of 127 game frames for four output frames at 30 fps. The initial material trial sets the breaks, then the moving points relax under the surviving constraints. Counts depend on where and how the first load lands.
+
+| Contact | Outer links parted | Deep links parted | Skin left | Muscle left | Bone integrity |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0 | 61% | 100% | 100% |
+| 2 | 4 | 0 | 0% | 84% | 100% |
+| 3 | 4 | 2 | 0% | 31% | 100% |
+| 4 | 4 | 5 | 0% | 0% | 88% |
+| 5 | 5 | 5 | 0% | 0% | 59% |
+| 6 | 6 | 6 | 0% | 0% | 31% |
+
+**Try in the lab** opens Fabric. Space produces the first contact. Each subsequent Space reapplies the recorded surface sample. Press F to inspect the same process on the chest. The lab shows the count of parted links. The two diagrams are a recording overlay and carry no game runtime cost.

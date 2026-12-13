@@ -138,11 +138,13 @@
     [424, 'Crown', 'top2'], [478, 'Sword', 'sweep'], [582, 'Slash', 'part'],
     [648, 'Organ spill', 'organs'], [730, 'Split', 'split'], [820, 'Landing', 'broad'],
   ];
+  const tissueCuts = Array.from({ length: 6 }, (_, i) => [84 * i, i === 0 ? 'Live hit' : 'Repeat ' + i]);
   const reel = id => id === 'compare' || id === 'variety';
-  const study = id => reel(id) || id === 'continuity' || id === 'classic';
+  const study = id => reel(id) || id === 'continuity' || id === 'classic' || id === 'tissue';
   const films = [
     ['compare', 'Twelve hits, two builds', '31 s / phone', 'The previous release is above and the new build is below. Both use the same inputs and 70 HP targets. Pick a chapter to compare the motion, then try that scene in the lab.', 'sidearm', 'Half speed  /  silent'],
     ['variety', 'Player and close camera', '31 s / phone', 'Both views show the very same contact in the new build. The upper view follows the player. The lower one follows the target. The lab link tracks the chapter you are watching.', 'sidearm', 'Half speed  /  silent'],
+    ['tissue', 'One patch, six contacts', '17 s / phone', 'The dots follow the two layers of the simulated patch. Orange ends mark parted links. The first hit is live. Five repeats load the same spot on a raised-health target. The percentages show remaining material at this spot.', 'fabric', 'Eighth speed  /  silent'],
     ['continuity', 'Previous vs new', '27 s / phone', 'The previous release is on top. The new build is below. Follow the first mark through the burst or jump straight to a layer. The fabric study repeats one measured point after the first live hit.', 'layers'],
     ['onebody', 'One body, five minutes', 'Two cameras', 'Both views follow one 70 HP Trooper. Watch the chest during the fall. The test advances body physics by five minutes before the fourth hit. The close camera follows the same spot as the body moves.', 'carry', 'Half speed  /  silent'],
     ['classic', 'Original look vs new', '27 s / phone', 'The upper view uses the saved game with Gore 3 switched off. The lower view has the new effects. Both follow the same input and camera sequence. Labels identify the raised-health and fixed-point studies.', 'carry'],
@@ -245,7 +247,7 @@
     bar.hidden = !study(id);
     $('#issue').hidden = true;
     $('#direct').href = '/films/' + id + '.mp4';
-    setChapters(reel(id) ? sceneCuts : studyCuts);
+    setChapters(reel(id) ? sceneCuts : id === 'tissue' ? tissueCuts : studyCuts);
     for (const a of links) a.removeAttribute('aria-current');
     const active = links[selected];
     active.setAttribute('aria-current', 'true');
