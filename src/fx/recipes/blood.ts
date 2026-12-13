@@ -1,3 +1,4 @@
+import { DevFlags } from '../../core/devflags';
 import * as THREE from 'three';
 import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
@@ -225,7 +226,8 @@ export function bloodPuff(
   const mult = bloodPuffMult(kind);
   const spreadMult = clamp(0.45 + 0.55 * mult, 0.45, 1.85);
   const w = clamp(weight, 0, 1);
-  const half = (PUFF.half + PUFF.heavy * w) * scale * mult;
+  const pellet = DevFlags.liquidSheets && kind === 'shotgun' && scale < 0.9;
+  const half = (PUFF.half + PUFF.heavy * w) * scale * mult * (pellet ? 0.62 : 1);
   const life = PUFF.life + PUFF.lifeHeavy * w;
   const mistOpacity = clamp((0.44 + 0.14 * w) * clamp(scale, 0.85, 1.15), 0.36, 0.60);
   // Stand slightly off the skin toward the gun so the body mesh never clips half of the entry burst.
@@ -348,10 +350,14 @@ export function bloodPuff(
     return;
   }
 
+  // Small satellite puffs and scripted effects keep their old web. Open the
+  // primary sheet across the silhouette and clear the centre faster.
+  const sheet = DevFlags.liquidSheets && (kind === 'bullet' || kind === 'shotgun') && scale >= 0.9;
+  const fanScale = sheet && kind === 'shotgun' ? 1.12 : 1.05;
   // Primary entry burst: crisp liquid blood tendrils tearing outward (Record 0) + wispy dark-oxblood mist behind it.
-  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5), half * 1.05, life * 0.72, PUFF.drag * 0.9, 0.94);
+  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5), half * fanScale, life * 0.72, PUFF.drag * 0.9, 0.94, 0, sheet);
   b.setTone(BLOOD_TONE.wound);
-  b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * 1.18, life * 1.25, PUFF.drag * 0.70, mistOpacity, 0.006);
+  b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70, mistOpacity * (sheet ? 0.68 : 1), 0.006);
 
   if (kind === 'headshot' || kind === 'headburst' || kind === 'limb') {
     // Headshots, head bursts, and limb bursts erupt in a sharp arterial tendril crown + billowing oxblood mist + directional exit cone.
@@ -380,15 +386,18 @@ export function bloodPuff(
     if (scale >= 0.9) {
       for (let i = 0; i < 2; i++) {
         b.setTone(i === 0 ? BLOOD_TONE.wound : BLOOD_TONE.venous);
+        // Peel the two lobes apart in world space, leaving a sightline
+        // through the middle as the first sheet breaks.
+        const side = sheet ? (i === 0 ? -3.4 : 3.4) : 0;
         b.splash(
           x + rand(-0.16, 0.16), y + rand(-0.12, 0.16), z + rand(-0.16, 0.16),
-          -dir.x * (v * 0.95) + rand(-1.6, 1.6), 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6),
-          half * rand(0.98, 1.32), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1),
+          -dir.x * (v * 0.95) + rand(-1.6, 1.6) + dir.z * side, 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6) - dir.x * side,
+          half * rand(0.98, 1.32) * (sheet ? 0.78 : 1), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1), sheet,
         );
         b.puff(
           x + rand(-0.18, 0.18), y + rand(-0.14, 0.18), z + rand(-0.18, 0.18),
           -dir.x * (v * 0.85) + rand(-1.5, 1.5), 0.48 + rand(-0.35, 0.85), -dir.z * (v * 0.85) + rand(-1.5, 1.5),
-          half * rand(1.05, 1.44), life * rand(1.35, 1.75), 3.6, mistOpacity * 0.86, 0.014 * (i + 1),
+          half * rand(1.05, 1.44) * (sheet ? 0.74 : 1), life * rand(1.35, 1.75) * (sheet ? 0.68 : 1), 3.6, mistOpacity * (sheet ? 0.43 : 0.86), 0.014 * (i + 1),
         );
       }
       b.setTone(BLOOD_TONE.wound);

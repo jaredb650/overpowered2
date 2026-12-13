@@ -29,3 +29,13 @@ The original suite passed 3,218 tests with one skipped across 216 files. The sta
 The second baseline below is the actual Harrow trigger in Transit Hall. Frames 1, 2, 3, 4, 6, 9, 14, 24 at 2.5 m, with no font errors.
 
 ![Original contact](contact.webp)
+
+## 2. Liquid sheets
+
+`liquidSheets=0` switches off this pass. The first splash now forms a thin irregular sheet with thicker edges. Thin parts break first and leave beads. The broad impact sends two lobes out sideways. Smaller satellite splashes take less screen space. The first prototype covered the torso for too long. Tightening the film and reducing mist preserves more of the reaction. The effect uses the same blood ring and existing noise samples. No new draw or simulation pass. All 12 blood layer tests passed, including a check on instance counts and random draws. Scripted limb effects keep their original web.
+
+Same capture settings as the second baseline. Run `tools/scripts/blood-puff-shots.mjs` with `BP_DIST=2.5 BP_GUNS=harrow,shotgun BP_CELL=432` at 1440 by 900 and DPR 1, setting BP_DIR to a fresh output folder. These real trigger pulls vary in pellet placement. No console errors in the final run.
+
+![Harrow after](liquid-harrow.webp)
+![Wide burst before](before-shotgun.webp)
+![Wide burst after](liquid-shotgun.webp)

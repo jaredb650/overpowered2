@@ -1,3 +1,4 @@
+import { DevFlags } from '../../core/devflags';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary } from '../../core/contracts';
@@ -55,6 +56,30 @@ describe('the impact puff', () => {
     // Record 1 is the billowing mist cloud (aC.z = -1, negative opacity).
     expect(d[16 + 10]).toBe(-1);
     expect(d[16 + 11]).toBeLessThan(0);
+  });
+
+  it('uses the same records and random draws with the sheet switch on and off', () => {
+    const was = DevFlags.liquidSheets;
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      for (const kind of ['bullet', 'shotgun', 'limb'] as const) {
+        const a = layer(), b = layer();
+        rng.mockClear();
+        DevFlags.liquidSheets = false;
+        bloodPuff(core(a, 100), at, dir, 0.6, 1, kind);
+        const count = rng.mock.calls.length;
+        rng.mockClear();
+        DevFlags.liquidSheets = true;
+        bloodPuff(core(b, 101), at, dir, 0.6, 1, kind);
+        expect(rng.mock.calls).toHaveLength(count);
+        expect(a.ring.countLive(100.06)).toBe(b.ring.countLive(101.06));
+        expect(a.ring.data[10]).toBe(-2);
+        expect(b.ring.data[10]).toBe(kind === 'limb' ? -2 : -3);
+      }
+    } finally {
+      rng.mockRestore();
+      DevFlags.liquidSheets = was;
+    }
   });
 
   it('scales dramatically from light rounds to heavy hits, torso blowouts, and gigantic pasted gib clouds', () => {

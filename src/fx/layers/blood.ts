@@ -187,7 +187,7 @@ if (bSplash) {
     transformed += bScreenAlong * ((0.5 - bU) * bWidth * 2.30 * bLenStretch);
   }
 }
-vStrand = vec4(bCloud ? position.x : position.x * ${PAD.toFixed(2)}, bU, bSplash ? -3.0 : bPuff ? -2.0 : bMist ? -1.0 : aC.z * length(aV.xyz) / max(aC.y * 7.0, 0.01), aF.w);
+vStrand = vec4(bCloud ? position.x : position.x * ${PAD.toFixed(2)}, bU, bSplash ? (aC.z < -2.5 ? -4.0 : -3.0) : bPuff ? -2.0 : bMist ? -1.0 : aC.z * length(aV.xyz) / max(aC.y * 7.0, 0.01), aF.w);
 vLook = vec4(aC.x, bOpacity, bK, bMist ? bShear : bFatness);
 vSide = mat3(viewMatrix) * bSide;
 `;
@@ -301,6 +301,22 @@ if (vStrand.z < -2.5) {
   float pinch = bloodCloud(qw * 11.5 + sOff * 1.3) * (0.45 + 0.55 * bloodCloud(qw * 6.4 + sOff * 2.1 + vec2(3.1, 7.4)));
   float breakup = mix(1.0, smoothstep(0.26, 0.68, pinch), smoothstep(0.08, 0.52, k));
   float webField = max(coreMask * 1.12, filaments) * breakup;
+  // Fold the existing noise field into a lopsided membrane. The thin parts
+  // perforate first, leaving a rolled edge that pinches into the same beads.
+  // No additional noise lookups, layers, random draws or particle records.
+  if (vStrand.z < -3.5) {
+    float fan = clamp(0.52 + 0.56 * qr.x + 0.34 * qr.y + warp.x, 0.0, 1.0);
+    float rim = (0.23 + 0.36 * fan + 0.19 * spoke) * (0.8 + 0.2 * bSeed);
+    float radius = rEll + 0.29 * warp.y - 0.12 * warp.x;
+    float edge = 1.0 - smoothstep(rim - 0.13, rim, radius);
+    float strength = 0.54 * n2 + 0.34 * coreCut + 0.34 * pinch;
+    float tear = 0.37 + 0.57 * smoothstep(0.03, 0.39, k);
+    float film = smoothstep(tear, tear + 0.11, strength);
+    float curl = 1.0 - smoothstep(0.012, 0.055, abs(radius - rim + 0.075));
+    float clearCentre = smoothstep(0.04, 0.27, rEll + 0.16 - 0.77 * min(k, 0.35));
+    webField = max(webField, edge * clearCentre * (film * 0.78 + curl * breakup)
+      * (1.0 - smoothstep(0.24, 0.55, k)));
+  }
   float webThresh = 0.26 + 0.36 * k;
   float webAlpha = smoothstep(webThresh, webThresh + 0.04, webField);
   // Crisp detached cellular splatter droplets flung outward and hanging after the tendrils snap (3 scales for organic spray).
@@ -512,6 +528,10 @@ if (vStrand.z >= 0.0 && vLook.w >= 0.01) {
 } else if (vStrand.z < -2.5) {
   vec2 bGrad = vec2(dFdx(bLiquid), dFdy(bLiquid));
   normal = normalize(normal + vec3(bGrad * 2.0, 0.0));
+  if (vStrand.z < -3.5) {
+    float lip = smoothstep(0.09, 0.43, dot(bGrad, vec2(0.48, 0.88)));
+    bGlint = vec3(0.14, 0.055, 0.045) * lip * (1.0 - smoothstep(0.08, 0.38, vLook.z));
+  }
 }
 `;
 
@@ -772,7 +792,7 @@ export class BloodLayer {
    * A sharp liquid blood splash web & tendrils (`aC.z = -2`): jagged branching fluid filaments that tear
    * outward on frame 1 and pinch via surface tension into crisp scattered droplets. One record.
    */
-  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0): void {
+  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0, sheet = false): void {
     const ring = this.ring;
     const d = ring.data;
     const birth = this.birth + delay;
@@ -787,7 +807,7 @@ export class BloodLayer {
     d[o + 7] = life;
     d[o + 8] = this.tone;
     d[o + 9] = half;
-    d[o + 10] = -2;
+    d[o + 10] = sheet ? -3 : -2;
     d[o + 11] = -opacity;
     d[o + 12] = this.gravity * 0.22;
     d[o + 13] = drag;
