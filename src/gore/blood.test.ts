@@ -242,6 +242,30 @@ describe('big stains', () => {
   const chest = (x = 0, z = 0) => new THREE.Vector3(x, 1.2, z);
   const along = new THREE.Vector3(1, 0, 0);
 
+  it('picks up a fresh drag only along its length, then lets it dry', () => {
+    const { blood, run, laid } = stage();
+    blood.drag(new THREE.Vector3(0, 0.28, 0), 1, 0, 2);
+    run(0.1);
+    expect(laid[0]?.kind).toBe('drag');
+    expect(blood.wetAt(1.25, 0, 0)).toBe(true);
+    expect(blood.wetAt(1.25, 0, 0.5)).toBe(false);
+    expect(blood.wetAt(1.25, 0.4, 0)).toBe(false);
+    expect(blood.wetAt(-0.6, 0, 0)).toBe(false);
+    run(BloodTuning.wetFor * 0.45);
+    expect(blood.wetAt(1.25, 0, 0)).toBe(false);
+  });
+
+  it('does not let a player slide replenish its own trail', () => {
+    const { blood } = stage();
+    const point = new THREE.Vector3(0, 0.1, 0);
+    blood.smear(point, 1, 0, 0.6);
+    expect(blood.wetAt(0, 0, 0)).toBe(false);
+    blood.smear(point, 1, 0, 0.6, 0, true);
+    expect(blood.wetAt(0, 0, 0)).toBe(true);
+    blood.clear();
+    expect(blood.wetAt(0, 0, 0)).toBe(false);
+  });
+
   it('lays the primary burst immediately despite a full queue of minor impacts', () => {
     const { blood, run } = stage();
     for (let i = 0; i < BloodTuning.maxQueued; i++) blood.splatRay(chest(), along, 4, 0.1);

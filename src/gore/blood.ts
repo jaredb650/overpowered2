@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
 import { CG, isDart, type BloodPuffKind, type CharacterInstance, type Ctx, type DamageInfo, type DecalKind, type RayHit } from '../core/contracts';
+import { BIG_ROOT, DRAG_ASPECT } from '../render/decalSheet';
 import { DevFlags } from '../core/devflags';
 import { clamp, TAU, randomInCone } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
@@ -219,6 +220,11 @@ export class BloodField {
   isPouring: ((owner: THREE.Object3D) => boolean) | null = null;
   private readonly drippers: Dripper[] = Array.from({ length: BloodTuning.maxDrippers }, () => ({ x: 0, y: 0, z: 0, start: 0, until: -1, next: 0, every: 1 }));
   private dripperAt = 0;
+  // Independent from the pool budget so dragging bodies never evict pools.
+  private readonly transfers = Array.from({ length: 16 }, () => ({
+    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, half: 0, width: 0, until: -1,
+  }));
+  private transferAt = 0;
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
   private splashes = 0;
   /** Splashes thrown and footprints laid since the last `clear`. For checks. */
@@ -384,7 +390,38 @@ export class BloodField {
       const dx = x - w.x, dz = z - w.z;
       if (dx * dx + dz * dz < w.r * w.r && Math.abs(y - w.y) < 0.6) return true;
     }
+    if (DevFlags.wetTransfer) {
+      for (const w of this.transfers) {
+        if (now >= w.until) continue;
+        const dx = x - w.x, dz = z - w.z;
+        const t = clamp(dx * w.dx + dz * w.dz, -w.half, w.half);
+        if (Math.abs(y - w.y - t * w.dy) < 0.18 && (dx - t * w.dx) ** 2 + (dz - t * w.dz) ** 2 < w.width ** 2) return true;
+      }
+    }
     return false;
+  }
+
+  /** The wet centre of a drag follows its projected decal, including on slopes.
+   * Use the existing ray result. Prints and player slides never re-wet themselves. */
+  private transfer(point: THREE.Vector3, normal: THREE.Vector3, x: number, z: number, length: number, drag: boolean): void {
+    if (!DevFlags.wetTransfer || normal.y < 0.7 || length < 0.1) return;
+    const into = normal.x * x + normal.z * z;
+    const tx = x - normal.x * into, tz = z - normal.z * into;
+    const horizontal = Math.hypot(tx, tz);
+    if (horizontal < 1e-4) return;
+    const w = this.transfers[this.transferAt]!;
+    this.transferAt = (this.transferAt + 1) % this.transfers.length;
+    w.dx = tx / horizontal;
+    w.dz = tz / horizontal;
+    w.dy = -normal.y * into / horizontal;
+    const projected = length / Math.sqrt(1 + w.dy * w.dy);
+    const offset = drag ? BIG_ROOT.drag * projected : 0;
+    w.x = point.x + offset * w.dx;
+    w.y = point.y + offset * w.dy;
+    w.z = point.z + offset * w.dz;
+    w.half = projected * 0.32;
+    w.width = Math.min(0.29, length * (drag ? 0.32 / DRAG_ASPECT : 0.18));
+    w.until = this.ctx.time.elapsed + BloodTuning.wetFor * (drag ? 0.42 : 0.22);
   }
 
   /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
@@ -740,10 +777,11 @@ export class BloodField {
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
-  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0): void {
+  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0, fromBody = false): void {
     if (!this.budgetLeft) return;
     if (!this.cast(point.x, point.y + 0.15, point.z, 0, -1, 0, 0.75)) return;
     const decals = this.ctx.render.decals;
+    if (fromBody) this.transfer(this.hit.point, this.hit.normal, moveX, moveZ, size, false);
     // `fade`: how much of the blood was already gone from what dragged it (a slide on wet boots), 0..1.
     if (fade > 0 && decals.wipe) decals.wipe(this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), 0.5 + 0.4 * fade);
     else decals.add('bloodSmear', this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ));
@@ -853,6 +891,7 @@ export class BloodField {
     }
     decals.big?.(kind, hit.point, hit.normal, size, along, q.minor);
     this.bigLaid++;
+    if (kind === 'drag' && decals.big && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true);
     // A kill's stain on a floor is wet to step in; on a ceiling it can only drip.
     if (floor && !q.minor && kind !== 'drag') this.wetSpot(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.22));
     else if (hit.normal.y < -0.6) this.dripFrom(_at.copy(hit.point).addScaledVector(hit.normal, 0.02), 10 + 12 * Math.random(), 0.45);
@@ -1033,6 +1072,8 @@ export class BloodField {
     }
     for (const d of this.drippers) d.until = -1;
     for (const w of this.wetSpots) w.until = -1;
+    for (const w of this.transfers) w.until = -1;
+    this.transferAt = 0;
     for (const p of this.pools) {
       p.nextAt = Infinity;
       p.pending = false;

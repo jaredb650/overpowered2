@@ -57,3 +57,9 @@ The renderer probe `tools/scripts/gore3-wear.mjs` places five identical marks at
 Animation Studio sheet with `tools/scripts/gore3-wall.mjs` on the Outpost range, 10 samples every 64 ms. Top row is disabled, bottom enabled. Times 64, 128, 192, 256 and 512 ms.
 
 ![Pillar comparison](wall.webp)
+
+## 5. Blood transfer
+
+`wetTransfer=0` disables pickup from body smears and drag marks. A long drag now wets a narrow strip following its projected decal, so stepping across the far end can leave tracks. A ragdoll or crawler smear wets a smaller patch. These dry after 31.5 and 16.5 seconds respectively at the default tuning. Existing footprints and player slides cannot replenish themselves. A separate 16-entry ring preserves all 32 existing wet pool slots. No extra rays.
+
+The 82 blood, tracks and persistent mess tests passed. New checks cover expiry, height separation, sideways misses, clearing and avoiding self-replenishment. Wetness follows a decal projection, so it can overestimate coverage near a ledge. This is floor transfer, not a general liquid solver.
