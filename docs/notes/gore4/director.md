@@ -24,3 +24,13 @@ Open `/films#continuity` for the short comparison with the previous release. `#c
 ### One body, five minutes
 
 Open `/films#onebody` for a follow camera and the first-person camera on the same simulation tick. The [two-camera range capture](../../../tools/scripts/gore4-passage.mjs) records all eight inputs and checks the receiver's epoch, surface history, sleep, dryness and subsequent wake. It uses ordinary health with fixed idle, controlled aim and seeded events. The pause advances body physics and gore by 18,000 ticks. It skips the rest of the level and most of the transient effects during that gap. The visible action plays at half speed.
+
+## Live scenes
+
+Choose **12 scenes** or press **B** to change banks. The twelve buttons match the comparison reel, from Pistol to Fall. Each take uses one in-game input and a standard Trooper. The two charged swings release on the simulation clock. Switching speed preserves the charge. **R** starts the scene over. Actual contacts, severed regions, clipped sections and active strands supply the readout. Idle pose, animation and physics timing can change the outcome between live attempts.
+
+Enable **Inspect** to pause after contact. Drag to orbit, scroll to zoom or press **.** to step. The rear camera in Spill follows the hanging loop. Fall follows one moving strand through the landing. Split and Cannon keep the separated pieces in view as a group. **C** returns to the player's view.
+
+For the fitted sleeve, press **F** or choose **Layers** and then **Fabric**. This study uses increased health. The first contact is live. Each repeat reuses its measured surface point without applying new game damage. The count shows how many of the 16 radial connections in the two-layer patch have parted. Use **B** to return to the live scenes.
+
+The two 12-chapter videos on the private Films page share an edit. Compare shows two saved builds. Player and close camera shows two angles on the same take. The lab link follows the playing chapter. These controls are served only on private range URLs with a `take` parameter.

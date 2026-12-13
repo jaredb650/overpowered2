@@ -83,6 +83,9 @@
     .study #chapters:not([hidden]) { grid-template-columns:1fr; gap:0; margin-top:28px }
     .study #chapters button { border:0; border-bottom:1px solid var(--line); padding:10px 14px; font-size:15px }
     .study #chapters button span { margin-right:16px; font-size:12px }
+    .study #chapters.reel:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; margin-top:20px }
+    .study #chapters.reel button { padding:11px 3px; font-size:13px }
+    .study #chapters.reel button span { margin-right:8px }
   }
   @media (max-width:400px) {
     #chapters button { font-size:12px }
@@ -124,13 +127,22 @@
 </main>
 <script>
   const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
-  // The two short cuts have identical edit points, in 30 fps output frames.
-  const chapters = [
+  // Both pairs share edit points in 30 fps output frames.
+  const studyCuts = [
     [0, 'Three hits'], [43, 'First contact'], [163, 'Under the fabric'], [294, 'Force and recovery'],
     [385, 'Paint and metal'], [491, 'Sheet breakup'], [597, 'First person'], [669, 'Into the fall'],
   ];
-  const study = id => id === 'continuity' || id === 'classic';
+  const sceneCuts = [
+    [0, 'Pistol', 'sidearm'], [72, 'Rifle', 'rifle'], [148, 'Heavy', 'heavy'],
+    [220, 'Reverse', 'exit'], [282, 'Cannon', 'cannon'], [367, 'Helmet', 'top'],
+    [424, 'Crown', 'top2'], [478, 'Sword', 'sweep'], [582, 'Slash', 'part'],
+    [648, 'Organ spill', 'organs'], [730, 'Split', 'split'], [820, 'Landing', 'broad'],
+  ];
+  const reel = id => id === 'compare' || id === 'variety';
+  const study = id => reel(id) || id === 'continuity' || id === 'classic';
   const films = [
+    ['compare', 'Twelve hits, two builds', '31 s / phone', 'The previous release is above and the new build is below. Both use the same inputs and 70 HP targets. Pick a chapter to compare the motion, then try that scene in the lab.', 'sidearm', 'Half speed  /  silent'],
+    ['variety', 'Player and close camera', '31 s / phone', 'Both views show the very same contact in the new build. The upper view follows the player. The lower one follows the target. The lab link tracks the chapter you are watching.', 'sidearm', 'Half speed  /  silent'],
     ['continuity', 'Previous vs new', '27 s / phone', 'The previous release is on top. The new build is below. Follow the first mark through the burst or jump straight to a layer. The fabric study repeats one measured point after the first live hit.', 'layers'],
     ['onebody', 'One body, five minutes', 'Two cameras', 'Both views follow one 70 HP Trooper. Watch the chest during the fall. The test advances body physics by five minutes before the fourth hit. The close camera follows the same spot as the body moves.', 'carry', 'Half speed  /  silent'],
     ['classic', 'Original look vs new', '27 s / phone', 'The upper view uses the saved game with Gore 3 switched off. The lower view has the new effects. Both follow the same input and camera sequence. Labels identify the raised-health and fixed-point studies.', 'carry'],
@@ -197,17 +209,28 @@
     return study(id) || id === 'onebody' || id === 'response' || id === 'response-full';
   }
   const bar = $('#chapters');
-  const buttons = chapters.map(([frame, label]) => {
-    const b = document.createElement('button');
-    const seconds = String(Math.floor(frame / 30)).padStart(2, '0');
-    b.innerHTML = '<span>0:' + seconds + '</span>' + label;
-    b.onclick = () => select(selected, true, frame / 30);
-    bar.append(b);
-    return b;
-  });
+  let chapters, buttons;
+  function setChapters(cuts) {
+    if (cuts === chapters) return;
+    chapters = cuts;
+    bar.classList.toggle('reel', cuts === sceneCuts);
+    buttons = chapters.map(([frame, label]) => {
+      const b = document.createElement('button');
+      const seconds = String(Math.floor(frame / 30)).padStart(2, '0');
+      b.innerHTML = '<span>0:' + seconds + '</span>' + label;
+      b.onclick = () => select(selected, true, frame / 30);
+      return b;
+    });
+    bar.replaceChildren(...buttons);
+  }
   function showChapter(t) {
     if (bar.hidden) return;
     const active = chapters.findLastIndex(([frame]) => frame <= t * 30 + 0.1);
+    if (chapters === sceneCuts && active >= 0) {
+      const [, label, take] = chapters[active];
+      $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&inspect=1';
+      $('#try').textContent = 'Try ' + label + ' ↗';
+    }
     buttons.forEach((b, j) => {
       if (j === active) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
@@ -222,7 +245,7 @@
     bar.hidden = !study(id);
     $('#issue').hidden = true;
     $('#direct').href = '/films/' + id + '.mp4';
-    showChapter(from);
+    setChapters(reel(id) ? sceneCuts : studyCuts);
     for (const a of links) a.removeAttribute('aria-current');
     const active = links[selected];
     active.setAttribute('aria-current', 'true');
@@ -244,6 +267,7 @@
     $('#try').href = '/?map=range&gore3=1&take=' + take + camera + '&slow=1' + (inspect ? '&inspect=1' : '');
     $('#try').textContent = id === 'play' || id.endsWith('4') ? 'Open lab ↗' : 'Try in lab ↗';
     if (inspect) $('#try').textContent = 'Inspect hits ↗';
+    showChapter(from);
     if (id === 'arena4' || id === 'arena' || id === 'response-live') {
       $('#try').href = '/?contract=crucible&autostart=1&gore3=1';
       $('#try').textContent = 'Play Crucible ↗';
