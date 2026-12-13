@@ -10,3 +10,13 @@ Use the private playtest host with `/?map=range&take=layers&gore3=1&inspect=1&ca
 * **Previous** selects the saved build from immediately before this project (`11e7f2c26`). **First** selects the earliest pinned build. **All off** sets `gore3=0` on the latest release. The navigation keeps the study, camera and speed. Latest clears experimental switches.
 
 During the initial local study, 9 surface samples left HP unchanged after the first action. Continue produced three live contacts and three subsequent changes to the fallen body's damage revision. Reset restored standard health. The test checked automatic pause, released input, desktop, tablet and 390px layout. This image records an intermediate development build. Later checkpoints can change the response.
+
+## Follow the loose plate
+
+![The same buckled surface hanging by one corner, coming free and landing on the range floor](panel.webp)
+
+With **4 · Armour** and inspection enabled, press Space. A spent panel can shatter, come loose immediately or hang on the actor. If the receipt says **Hanging**, Space sends one more live input before the camera holds again. I resumes motion. R clears the subject. The new camera follows a caught panel through the fall and a landing. Use the arrows to return to any of the recorded body contacts. No shatter roll is changed, and the range does not place a spill for you.
+
+## Films
+
+Open `/films#continuity` for the short comparison with the previous release. `#classic` uses the preserved build with Gore 3 switched off for its upper view. Each has eight jump points. `#arena4` is a match with game audio. `#tether4`, `#age4` and `#mix4` show the panel follow-up, five-minute test and combat mix. The studies identify fixed fixtures or raised health. The range links open corresponding inputs where possible. The archive keeps its earlier takes and URLs.

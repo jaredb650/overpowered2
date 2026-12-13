@@ -142,6 +142,8 @@
     const contacts = [];
     let held = false, index = 0, yaw = 0, pitch = 0, zoom = 1, drag;
     let latest = null, probe = null, repeats = 0;
+    let panelState, onPanel = false, browsingHits = false;
+    const panelPoint = new V();
     function status(text) {
       $('#detail').hidden = !text;
       $('#detail').textContent = text;
@@ -160,6 +162,8 @@
       yaw = pitch = index = 0;
       zoom = 1;
       follow = latest = probe = null;
+      onPanel = browsingHits = false;
+      panelState = undefined;
       repeats = 0;
       bodyPress = null;
       status(selected.id === 'layers' ? 'First hit live. Space repeats its surface point.' :
@@ -207,6 +211,24 @@
       status(material + '  ·  ' + (repeats ? repeats + (repeats === 1 ? ' fixed repeat' : ' fixed repeats') : 'Press Space to repeat this point'));
       $('#fire span').textContent = repeats < 8 ? 'REPEAT' : 'RESTART';
     }
+    // The normal break can shatter the panel immediately. Only offer a
+    // follow-up when the actual chest mesh is still caught on the actor.
+    function chestTether() {
+      const mesh = actor?.plates?.[0]?.mesh;
+      return mesh && ctx.enemies.debris?.active?.find(f => f.mesh === mesh)?.tether;
+    }
+    function panelReadout() {
+      const tether = chestTether();
+      const state = !tether ? 'none' : tether.hanging ? 'held' : tether.settled ? 'rest' :
+        tether.landed ? 'slide' : 'free';
+      if (state === panelState) return;
+      panelState = state;
+      const again = state === 'held' && shots === selected.rounds;
+      $('#fire span').textContent = again ? 'CONTINUE' : 'REPLAY';
+      status(again ? 'Hanging  ·  Space to continue' :
+        state === 'held' ? 'Still hanging' : state === 'rest' ? 'Plate at rest' :
+        state === 'slide' ? 'Plate sliding' : state === 'free' ? 'Plate released' : '');
+    }
     function fire() {
       ctx.audio.unlock?.();
       if (phase === 'settle') { queued = true; return; }
@@ -219,11 +241,13 @@
           layerReadout();
           return;
         }
-        if (selected.id !== 'carry' || !follow?.bone || !follow.bone.parent || shots >= 12) { reset(true); return; }
+        const panel = selected.id === 'plate' && shots === selected.rounds && chestTether()?.hanging;
+        const anchor = panel ? latest : follow;
+        if ((!panel && selected.id !== 'carry') || !anchor?.bone?.parent || shots >= 12) { reset(true); return; }
         held = lab.paused = false;
         drag = null;
         controls();
-        aim.copy(follow.local).applyMatrix4(follow.bone.matrixWorld);
+        aim.copy(anchor.local).applyMatrix4(anchor.bone.matrixWorld);
         if (!Number.isFinite(aim.lengthSq()) || aim.distanceToSquared(origin) > 20 * 20) { reset(true); return; }
       }
       look();
@@ -236,7 +260,8 @@
     function release() {
       input.simulate('fire', false);
       phase = 'spent';
-      if (selected.id === 'carry') since = time.elapsed;
+      if (selected.id === 'carry' || selected.id === 'plate') since = time.elapsed;
+      panelState = undefined;
       $('#fire span').textContent = 'REPLAY';
       if (selected.id === 'carry' && latest) {
         $('#fire span').textContent = shots < 12 ? 'CONTINUE' : 'RESTART';
@@ -275,12 +300,14 @@
       describe(latest);
     });
     function describe(contact) {
-      $('#event').textContent = contact.where;
-      $('#model').textContent = contact.outcome + '  /  ' + (held ? 'HELD' : hits + (hits === 1 ? ' CONTACT' : ' CONTACTS')) +
+      const panel = onPanel && (!held || !browsingHits);
+      $('#event').textContent = panel ? 'Chest panel' : contact.where;
+      $('#model').textContent = (panel ? 'BROKEN' : contact.outcome) + '  /  ' + (held ? 'HELD' : hits + (hits === 1 ? ' CONTACT' : ' CONTACTS')) +
         (selected.tough ? '  /  RAISED HEALTH' : '');
     }
     function focus(delta) {
       if (!held) return;
+      browsingHits = delta !== 0;
       index = (index + delta + contacts.length) % contacts.length;
       follow = contacts[index];
       describe(follow);
@@ -327,15 +354,27 @@
       savedQ.copy(cam.quaternion);
       try {
         target.copy(aim);
-        if (follow) {
+        // Frame the plate itself through a release. The first contact can
+        // be on a sleeve. Arrows still inspect each recorded contact.
+        if (selected.id === 'plate' && chestTether()) {
+          actor.plates[0].mesh.getWorldPosition(panelPoint);
+          if (!onPanel) {
+            onPanel = true;
+            if (latest) describe(latest);
+          }
+        }
+        const track = onPanel && (!held || !browsingHits);
+        if (track) target.copy(panelPoint);
+        else if (follow && (selected.id !== 'plate' || held)) {
           target.copy(follow.local).applyMatrix4(follow.bone.matrixWorld);
           if (target.distanceToSquared(aim) > 25) target.copy(aim);
         }
         cam.position.copy(target);
-        cam.position.x += selected.id === 'plate' ? -0.3 : 0.19;
+        cam.position.x += track ? 0.09 : selected.id === 'plate' ? -0.3 : 0.19;
         // Continue re-aims at the moving point. Keep the original standing
         // height as the reference so the lens can still see over a fallen body.
-        cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, selected.y - target.y) * 1.08);
+        cam.position.y += 0.14 + (track ? Math.max(0, 1.33 - target.y) * 0.52 :
+          actor.alive ? 0 : Math.max(0, selected.y - target.y) * 1.08);
         cam.position.z += 1.13;
         if (held) {
           const dx = cam.position.x - target.x, dy = cam.position.y - target.y;
@@ -347,7 +386,7 @@
             target.z + Math.cos(az) * planar);
         }
         cam.lookAt(target);
-        cam.fov = selected.id === 'layers' && follow ? 15 : selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
+        cam.fov = track ? 38 : selected.id === 'layers' && follow ? 15 : selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
         cam.updateProjectionMatrix();
         cam.updateMatrixWorld();
         render.viewScene.visible = false;
@@ -410,7 +449,9 @@
         }
         // Wait until the volley has finished and the spray has begun to clear.
         // Use the range's own pause and step. Never leave the trigger held.
-        if (inspect && !held && phase === 'spent' && contacts.length && time.elapsed - (selected.id === 'carry' ? Math.max(latest.time, since) : latest.time) >= 0.125) {
+        if (phase === 'spent' && selected.id === 'plate') panelReadout();
+        const lastInput = selected.id === 'carry' || selected.id === 'plate' ? since : 0;
+        if (inspect && !held && phase === 'spent' && contacts.length && time.elapsed - Math.max(latest.time, lastInput) >= 0.125) {
           held = lab.paused = true;
           close = true;
           focus(0);
