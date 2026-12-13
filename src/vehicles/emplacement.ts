@@ -909,6 +909,13 @@ export class Emplacement {
       }
     }
 
+    // A gun can tick between the physics step and the next crew order.
+    if (this.hostile && !this.remote && this.occupant && this.occupant !== 'player') {
+      const man = this.occupant as EnemyInstance & { downed?: boolean; carried?: boolean };
+      if (!man.alive || man.downed || man.carried || !man.position || man.position.distanceToSquared(this.standAt) > 1.1 ** 2) {
+        this.vacate(man);
+      }
+    }
     const { input } = this.ctx;
     const { seat } = this;
     let firing = false;

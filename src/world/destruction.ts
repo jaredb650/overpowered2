@@ -11,6 +11,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import {
   CG,
   type Ctx,
+  type NukeSweepOptions,
   type RadialListener,
   type DestructionManagerLike,
   type DestructionTier,
@@ -136,6 +137,8 @@ export interface StructuralNodeSpec {
   geometry?: () => THREE.BufferGeometry;
   /** A hollow shell or laminated span can tear into smaller physical debris when it lands. */
   breakup?: 'sheet' | 'slab';
+  /** A permanent traversal surface that comes off only in the final sweep. */
+  sweepOnly?: boolean;
   /** A deliberately exposed weak spot, e.g. a hoist release or a pressure valve. */
   breakaway?: boolean;
   /** A suspended load drops vertically from its sling and crushes vehicles on contact. */
@@ -315,6 +318,20 @@ export class StructuralCluster implements StructuralClusterLike {
     return (this.nodes.length - this.intactCount) / this.nodes.length;
   }
 
+  /** Prefer intact load paths on the near face, never a missing cell or a decorative child. */
+  demolitionPoint(from: THREE.Vector3): StructuralNode | undefined {
+    let best: StructuralNode | undefined;
+    let score = Infinity;
+    for (const n of this.nodes) {
+      if (n.state !== 'intact' || n.hp <= 0 || n.kind === 'roof' || (n.supportRole === 'infill' && !n.keyNode)) continue;
+      const rank = n.keyNode || (n.anchored && n.supportRole === 'load_bearing') ? 0
+        : n.anchored || n.supportRole === 'load_bearing' ? 1 : 2;
+      const d = rank * 1000 + from.distanceTo(n.basePos);
+      if (d < score) { best = n; score = d; }
+    }
+    return best;
+  }
+
   /**
    * Matches an exact node ID (including `${origId}#k`), or returns the first surviving intact cell
    * (or first cell if none are intact) when queried by a subdivided parent's original ID.
@@ -344,6 +361,7 @@ interface DynamicEntry {
   node: StructuralNode;
   body: RAPIER.RigidBody;
   age: number;
+  flightPriority: number;
   stillTime: number;
   lastSpeed: number;
   impactRadius: number;
@@ -363,6 +381,7 @@ interface BucklingEntry {
 interface RubbleMound {
   mesh: THREE.Mesh;
   geom: THREE.BufferGeometry;
+  radius: number;
   collider: RAPIER.Collider | null;
   /** The cluster whose collapse left it (`removeCluster` takes it with the cluster). */
   clusterId: string;
@@ -378,11 +397,16 @@ interface PendingHazard {
   vent: number;
 }
 
+type Wreckage =
+  | { d2: number; cluster: StructuralCluster; node: StructuralNode }
+  | { d2: number; mound: RubbleMound };
+
 interface NukeSweepState {
   epicenter: THREE.Vector3;
   radius: number;
   maxRadius: number;
   speed: number;
+  wreckage?: Wreckage[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -584,6 +608,7 @@ function fracturePlan(cluster: StructuralCluster, node: StructuralNode): Fractur
 
 /** Computes damage multiplier for a structural node, keeping Tier-0 volatile hazards (ammo crates) shootable by rifles. */
 function nodeDamageMultiplier(node: StructuralNode, source: string): number {
+  if (node.spec.sweepOnly) return 0;
   const mult = damageMultiplierForMaterial(node.structuralMaterial, source);
   if (mult > 0) return mult;
   if (node.spec.breakaway || (node.kind === 'hazard' && node.tier === 0)) return 1.0;
@@ -1945,7 +1970,7 @@ export class DestructionManager implements DestructionManagerLike {
 
     const mat = node.structuralMaterial;
     const ramSource = ramSourceFor(ramClass);
-    if (!canVehicleRamMaterial(mat, ramClass, speed)) {
+    if (node.spec.sweepOnly || !canVehicleRamMaterial(mat, ramClass, speed)) {
       if (speed >= 4.0) {
         this.emitBlockedHit(mat, ramSource, hitPoint, true);
       }
@@ -2124,15 +2149,89 @@ export class DestructionManager implements DestructionManagerLike {
     this.flushDirtyBatches();
   }
 
-  /** Starts an expanding nuke shockwave ring (115 m/s) shattering all structural nodes outward. */
-  nukeSweep(epicenter: THREE.Vector3, maxRadius = 340): void {
-    this.sweeps.push({
-      epicenter: epicenter.clone(),
-      radius: 0,
-      maxRadius,
-      speed: NUKE_SWEEP_SPEED,
-    });
-    this.ctx.render?.sweep?.(epicenter, 0xffaa44, NUKE_SWEEP_SPEED, maxRadius);
+  /** Take one inventory at impact. Pieces can lie a street away from their cluster
+   * and nothing settling behind the passing wave should be thrown a second time. */
+  nukeSweep(epicenter: THREE.Vector3, maxRadius = 340, options?: NukeSweepOptions): void {
+    const speed = options?.speed ?? NUKE_SWEEP_SPEED;
+    const sweep: NukeSweepState = { epicenter: epicenter.clone(), radius: 0, maxRadius, speed };
+    if (options?.liftWreckage) {
+      const wreckage: Wreckage[] = [];
+      const reach = maxRadius * maxRadius;
+      for (const cluster of this.clusters) for (const node of cluster.nodes) {
+        if (node.state !== 'settled' || !node.mesh?.visible) continue;
+        const d2 = node.mesh.position.distanceToSquared(epicenter);
+        if (d2 <= reach) wreckage.push({ d2, cluster, node });
+      }
+      for (const mound of this.rubbleMounds) {
+        const d2 = mound.mesh.position.distanceToSquared(epicenter);
+        if (d2 <= reach) wreckage.push({ d2, mound });
+      }
+      sweep.wreckage = wreckage.sort((a, b) => b.d2 - a.d2);
+    } else {
+      // The harbour strike renders its own front on simulation time. The
+      // screen-space highlight runs in real time and would overtake it.
+      this.ctx.render?.sweep?.(epicenter, 0xffaa44, speed, maxRadius);
+    }
+    this.sweeps.push(sweep);
+  }
+
+  private liftWreckage(sw: NukeSweepState, rSq: number): void {
+    const queue = sw.wreckage!;
+    while (queue.length && queue[queue.length - 1]!.d2 <= rSq) {
+      const piece = queue.pop()!;
+      if ('mound' in piece) {
+        this.disperseMound(piece.mound, sw.epicenter);
+        continue;
+      }
+      const { node, cluster } = piece;
+      if (node.state !== 'settled' || !node.mesh?.visible || node.mesh.parent !== this.root) continue;
+      // Reuse the fallen mesh, orientation and convex hull. Going back through
+      // breakNode here would award the district again or restart a tank's fuse.
+      this.spawnDynamicBody(cluster, node, sw.epicenter, true, false);
+      const at = node.mesh.position;
+      _v3.subVectors(at, sw.epicenter).setY(0).normalize().setY(0.55);
+      this.ctx.fx?.dust?.(at, _v3, clamp(node.half.length(), 0.5, 2.4));
+      if (node.materialClass === 'metal') this.ctx.fx?.sparks?.(at, _v3, 7, 0xffbd60);
+    }
+  }
+
+  /** Strip the walkable contact and free the slabs under a plume of finer scree.
+   * Heavy pieces start in the centre, the thin stones at the skirt fly farther. */
+  private disperseMound(mound: RubbleMound, epicenter: THREE.Vector3): void {
+    const index = this.rubbleMounds.indexOf(mound);
+    if (index < 0) return; // The cluster may have left while the front was travelling.
+    const { mesh, geom, radius, collider } = mound;
+    this.rubbleMounds.splice(index, 1);
+    if (collider) this.ctx.physics.world.removeCollider(collider, false);
+    this.root.remove(mesh);
+    geom.dispose();
+    this.requestStaticShadowRefresh();
+
+    const p = mesh.position;
+    const seed = Math.round(p.x * 733 + p.z * 4703);
+    const count = Math.round(4 + 2.5 * radius);
+    const bearing = Math.atan2(p.z - epicenter.z, p.x - epicenter.x);
+    const power = clamp(1.05 - p.distanceTo(epicenter) / 580, 0.58, 1);
+    for (let i = 0; i < count; i++) {
+      const t = Math.sqrt((i + 0.2) / count);
+      const k = 19 * i;
+      const angle = i * 2.39996 + noise(seed, k) * 0.45;
+      const reach = radius * t * 0.92;
+      const width = radius * (0.33 - t * 0.23) * (0.8 + 0.42 * noise(seed, k + 1));
+      _v.set(width, width * (0.46 + noise(seed, k + 2) * 0.33), width * 0.34);
+      _v2.set(p.x + Math.cos(angle) * reach, p.y + _v.z + 0.38 * (1 - t), p.z + Math.sin(angle) * reach);
+      _q.setFromEuler(_e.set(Math.PI / 2 + noise(seed, k + 3) * 0.48 - 0.24, 0, -angle));
+      const direction = bearing + 0.37 * Math.sin(angle - bearing) + (noise(seed, k + 4) - 0.5) * 0.23;
+      const speed = (18 + 13 * t + noise(seed, k + 5) * 8) * power;
+      _v4.set(Math.cos(direction) * speed, speed * (0.45 + noise(seed, k + 6) * 0.48), Math.sin(direction) * speed);
+      this.debris?.throw('concrete', _v2, _q, _v, _v4, 5 + 9 * t, 0xc5b5a3);
+    }
+    _v2.copy(p).y += 0.34;
+    _v3.set(Math.cos(bearing), 0.5, Math.sin(bearing));
+    this.splinters.spawnBurst(_v2, _v3, 'concrete', count * 2, 0x927966, 17 * power);
+    this.ctx.fx?.dust?.(_v2, _v3, radius * 1.7);
+    this.ctx.fx?.smoke?.(_v2, 0x99765e, radius * 1.65, 1.7);
+    this.ctx.audio?.play?.('concrete_crumble', { position: _v2, volume: 0.85, pitch: 0.71, pitchJitter: 0.09 });
   }
 
   private emitBlockedHit(
@@ -2616,6 +2715,7 @@ export class DestructionManager implements DestructionManagerLike {
     isNuke: boolean,
     fromTilt: boolean,
   ): void {
+    const relaunched = node.state === 'settled';
     node.state = 'falling';
     if (!node.mesh) return;
     if (node.mesh.parent !== this.root) this.root.add(node.mesh);
@@ -2635,6 +2735,15 @@ export class DestructionManager implements DestructionManagerLike {
     if (drop) {
       // Weight on a parted cable. A hit releases the load without throwing it sideways.
       _vel.set(0, -2, 0);
+    } else if (relaunched && blastOrigin) {
+      // The front scoops up loose panels faster than bridge piers. Give each
+      // body a slightly different angle and let Rapier resolve the collisions.
+      const d = pos.distanceTo(blastOrigin);
+      const a = Math.atan2(pos.z - blastOrigin.z, pos.x - blastOrigin.x) + (Math.random() - 0.5) * 0.38;
+      const exposure = clamp(1.05 - d / 580, 0.58, 1);
+      const inertia = clamp((550 / Math.max(1, node.mass)) ** 0.13, 0.64, 1.17);
+      const speed = (27 + Math.random() * 9) * exposure * inertia;
+      _vel.set(Math.cos(a) * speed, 5 + (0.38 + Math.random() * 0.29) * speed, Math.sin(a) * speed);
     } else if (isNuke && blastOrigin) {
       _vel.subVectors(pos, blastOrigin);
       const dist = Math.max(1, _vel.length());
@@ -2689,7 +2798,8 @@ export class DestructionManager implements DestructionManagerLike {
       _v3.set(0, 0, 0).setComponent(node.piece.plan.nAxis, -node.piece.strikeSide).applyQuaternion(quat);
       _vel.multiplyScalar(inertia * 0.52).addScaledVector(_v3, 5 * inertia);
     }
-    const spin = drop ? 0.08 : (isNuke ? 5.5 : fromTilt ? 1.8 : 3.8) * inertia + woodWhipSpin;
+    const spin = drop ? 0.08 : relaunched ? clamp(10 / node.half.length(), 3.5, 12)
+      : (isNuke ? 5.5 : fromTilt ? 1.8 : 3.8) * inertia + woodWhipSpin;
     const tiltOmega = fromTilt && !drop ? clamp((2.2 * node.tiltMaxAngle) / Math.max(0.15, node.tiltDuration), 1.0, 3.2) : 0;
     const angX = (Math.random() - 0.5) * spin + (fromTilt ? node.tiltAxis.x * tiltOmega : 0);
     const angY = (Math.random() - 0.5) * spin * 0.7;
@@ -2728,10 +2838,17 @@ export class DestructionManager implements DestructionManagerLike {
     // Splitting a single roof must not multiply its available impact energy.
     const fraction = node.piece?.fraction ?? 1;
     const impactRadius = defaultImpactRadius(node) * Math.sqrt(fraction);
+    // Hundreds of neighbours may come down in two tenths of a second. Keep
+    // a spread of large, distinctive pieces airborne long enough to tumble
+    // across the pressure front without increasing the physics budget.
+    const wave = isNuke && this.sweeps.some(sw => sw.wreckage);
+    const flightPriority = relaunched ? 0.85 : wave && node.half.lengthSq() > 2.25 &&
+      noise(Math.round(pos.x * 733 + pos.z * 4703), Math.round(pos.y * 257)) < 0.085 ? 0.68 : 0;
     this.dynamicPool.push({
       cluster,
       node,
       body,
+      flightPriority,
       age: 0,
       stillTime: 0,
       lastSpeed: _vel.length(),
@@ -2747,9 +2864,12 @@ export class DestructionManager implements DestructionManagerLike {
     const len = this.dynamicPool.length;
     if (len === 0) return;
     let oldestIdx = 0;
-    let maxAge = this.dynamicPool[0]!.age;
-    for (let i = 1; i < len; i++) {
-      const a = this.dynamicPool[i]!.age;
+    let maxAge = -Infinity;
+    for (let i = 0; i < len; i++) {
+      const entry = this.dynamicPool[i]!;
+      // Leave the uprooted rubble long enough to clear the smoke when an
+      // adjacent facade eats the rest of the pool in the same frame.
+      const a = entry.age - entry.flightPriority;
       if (a > maxAge) {
         maxAge = a;
         oldestIdx = i;
@@ -2765,6 +2885,8 @@ export class DestructionManager implements DestructionManagerLike {
   private spawnRubbleMound(cluster: StructuralCluster, radius: number, colorHex: number): void {
     const { center, id: clusterId } = cluster;
     const irregular = cluster.spec.fracture === 'irregular';
+    // Let the front reach pre-existing piles before spending their slots.
+    if (this.rubbleMounds.length >= MAX_RUBBLE_MOUNDS && this.sweeps.some(s => s.wreckage?.length)) return;
     while (this.rubbleMounds.length >= MAX_RUBBLE_MOUNDS) {
       const oldest = this.rubbleMounds.shift()!;
       this.root.remove(oldest.mesh);
@@ -2808,13 +2930,23 @@ export class DestructionManager implements DestructionManagerLike {
     const colPos = new THREE.Vector3(center.x, baseY + h * 0.34, center.z);
     const colHalf = new THREE.Vector3(r * 0.65, h * 0.34, r * 0.65);
     const collider = this.ctx.physics.addStaticBox(colPos, colHalf, null, 'concrete');
-    this.rubbleMounds.push({ mesh, geom, collider, clusterId });
+    this.rubbleMounds.push({ mesh, geom, collider, clusterId, radius: r });
     this.requestStaticShadowRefresh();
   }
 
   private settleDynamicEntry(entry: DynamicEntry, recycledByCap: boolean): void {
     const { node, body } = entry;
     if (!node.dynamicBody) return;
+    if (recycledByCap && entry.stillTime < 0.12 && this.sweeps.some(sw => sw.wreckage)) {
+      // A flying awning two metres above the street can be within its own
+      // width of the ground. Proximity is not a landing. Relinquish it in
+      // the dust instead of baking a moving body into the skyline.
+      if (node.mesh) node.mesh.visible = false;
+      node.state = 'gone';
+      this.ctx.physics.world.removeRigidBody(body);
+      node.dynamicBody = null;
+      return;
+    }
     const t = body.translation(this._t);
     const r = body.rotation(this._r);
 
@@ -3141,8 +3273,9 @@ export class DestructionManager implements DestructionManagerLike {
     // 1. Expanding Nuke shockwave sweeps
     for (let i = this.sweeps.length - 1; i >= 0; i--) {
       const sw = this.sweeps[i]!;
-      sw.radius += sw.speed * dt;
+      sw.radius = Math.min(sw.maxRadius, sw.radius + sw.speed * dt);
       const rSq = sw.radius * sw.radius;
+      if (sw.wreckage?.length) this.liftWreckage(sw, rSq);
       let dirtyClusters: Set<StructuralCluster> | null = null;
       for (let ci = 0; ci < this.clusters.length; ci++) {
         const cluster = this.clusters[ci]!;

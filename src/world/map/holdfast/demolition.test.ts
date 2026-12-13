@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLACES } from '../../../campaign/missions/foreclosure.places';
 import type { Ctx } from '../../../core/contracts';
+import { mulberry32 } from '../../../core/math';
 import { VehicleSystem } from '../../../enemies/vehicles';
 import { TANK } from '../../../enemies/vehicles/data';
 import { GroundVehicle } from '../../../enemies/vehicles/ground';
 import { Physics } from '../../../physics/Physics';
+import { NUKE } from '../../../progression/data';
 import { WEAPONS } from '../../../weapons/data';
 import { Debris, DebrisTuning } from '../../debris';
 import { DestructionManager, MAX_DYNAMIC_BODIES } from '../../destruction';
@@ -88,9 +90,46 @@ describe('Foreclosure demolition', () => {
     expect(node(tag, 'bench.east').state).toBe('intact');
   });
 
+  it('fits the volatile points to round vessels and retains the barracks chain reaction', () => {
+    for (const [tag, id] of [
+      ['barracks.flats', 'ammo_hazard'], ['munitions.west', 'munitions_core'], ['marketHall.west', 'gen_hazard'],
+      ['cannery', 'boiler_east'], ['emplacement.flats', 'ammo_crate'], ['watchtower.west', 'ammo_box'], ['pillbox.south', 'ammo'],
+    ] as const) {
+      const vessel = node(tag, id);
+      expect(vessel.spec.geometry, tag).toBeDefined();
+      const p = vessel.mesh!.geometry.getAttribute('position');
+      const depths = new Set(Array.from({ length: p.count }, (_, i) => Math.round(100 * p.getZ(i))));
+      expect(depths.size, tag).toBeGreaterThan(8);
+    }
+    const tag = 'barracks.flats';
+    expect(strike(tag, 'ammo_hazard', 'rifle')).toBe(true);
+    tick(18);
+    expect(explode).toHaveBeenCalledTimes(1);
+    expect(node(tag, 'lockers').state).not.toBe('intact');
+    d.reset();
+    expect(node(tag, 'lockers').state).toBe('intact');
+    strike(tag, 'lintel_front');
+    expect(node(tag, 'bunk.light').state).not.toBe('intact');
+  });
+
+  it('keeps stairs walkable when the gun platform loses its piers and deck', () => {
+    const tag = 'wallGunPad.west';
+    for (const id of ['deck', 'pier_w', 'pier_e', 'stair']) {
+      const part = node(tag, id);
+      expect(part.spec.geometry, id).toBeDefined();
+      expect(part.materialClass, id).toBe('metal');
+    }
+    strike(tag, 'pier_w');
+    strike(tag, 'pier_e');
+    for (const id of ['deck', 'cheek_w', 'cheek_e']) expect(node(tag, id).state).not.toBe('intact');
+    expect(node(tag, 'stair').state).toBe('intact');
+    expect(node(tag, 'stair').staticCollider).not.toBeNull();
+  });
+
   it('drops only the rig on the broken fish market mast', () => {
     strike('sail.southWest', 'mast');
     expect(node('sail.southWest', 'sail').state).not.toBe('intact');
+    expect(node('sail.southWest', 'tradeSign').state).not.toBe('intact');
     tick(165);
     expect(node('sail.southWest', 'sail').staticCollider).toBeNull();
     expect(node('sail.southEast', 'sail').state).toBe('intact');
@@ -159,14 +198,49 @@ describe('Foreclosure demolition', () => {
     expect(cells.some(c => c.state === 'intact')).toBe(true);
   });
 
-  it('peels one four-high column off the stack without erasing its neighbours', () => {
-    const t = 'cargo.C1';
-    strike(t, '2.0.0');
-    for (let i = 1; i < 4; i++) expect(node(t, '2.0.' + i).state).toBe('tilting');
-    for (let i = 0; i < 4; i++) expect(node(t, '2.1.' + i).state).toBe('intact');
-    tick(65);
-    expect(node(t, '2.0.3').staticCollider).toBeNull();
-    expect(node(t, '2.1.3').staticCollider).not.toBeNull();
+  it.each([
+    ['marketHall.west', 22, 36, 'pier_fm'],
+    ['marketHall.east', 132, 36, 'pier_fm'],
+    ['cannery', 124, -18, 'col_fm'],
+    ['gantryCrane', 68, -20, 'east_leg_low'],
+  ] as const)('marks the near support at %s and moves off the broken piece', (tag, x, z, id) => {
+    const site = cluster(tag), eye = new THREE.Vector3(x, 5, z);
+    const first = site.demolitionPoint(eye)!;
+    expect(first.origId).toBe(id);
+    expect(first.anchored).toBe(true);
+    expect(first.supportRole).toBe('load_bearing');
+    expect(first.state).toBe('intact');
+    expect(first.staticCollider).not.toBeNull();
+    d.damageCollider(first.staticCollider, 400, 'frame_40mm');
+    expect(first.state).not.toBe('intact');
+    const next = site.demolitionPoint(eye)!;
+    expect(next.id).not.toBe(first.id);
+    expect(next.basePos.equals(first.basePos)).toBe(false);
+    expect(next.state).toBe('intact');
+    expect(next.staticCollider).not.toBeNull();
+    expect(next.supportRole).toBe('load_bearing');
+    expect(next.anchored || next.keyNode).toBe(true);
+  });
+
+  // These trajectories previously propagated from C1 into C2 and back through
+  // an untouched lane. Exercise actual contact resolution, including secondary hits.
+  it.each([16, 26, 50])('peels off a four-high column without erasing its neighbours (seed %i)', seed => {
+    const random = vi.spyOn(Math, 'random').mockImplementation(mulberry32(seed));
+    try {
+      const t = 'cargo.C1';
+      strike(t, '2.0.0');
+      for (let i = 1; i < 4; i++) expect(node(t, '2.0.' + i).state).toBe('tilting');
+      for (let i = 0; i < 4; i++) expect(node(t, '2.1.' + i).state).toBe('intact');
+      tick(65);
+      expect(impacts.length).toBeGreaterThan(0);
+      for (let i = 0; i < 4; i++) {
+        expect(node(t, '2.0.' + i).staticCollider).toBeNull();
+        expect(node(t, '2.1.' + i).staticCollider).not.toBeNull();
+        expect(node(t, '2.1.' + i).state).toBe('intact');
+      }
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it('drops suspended cargo on a shot to the hoist and shreds it into loose painted sheets on impact', () => {
@@ -314,13 +388,18 @@ describe('Foreclosure demolition', () => {
   });
 
   it('keeps the final liquidation within the rigid body budget, including secondary impacts', () => {
-    d.nukeSweep(new THREE.Vector3(65, 0, -10));
+    const guide = node('gantry.chimney', 'guide.0');
+    strike('gantry.chimney', 'guide.0', 'frame_howitzer');
+    expect(guide.state).toBe('intact');
+    expect(guide.staticCollider).not.toBeNull();
+    d.nukeSweep(new THREE.Vector3(65, 0, -10), 360, { speed: NUKE.holdfastFrontSpeed, liftWreckage: true });
     for (let i = 0; i < 16; i++) {
       tick(15);
       expect(d.activeDynamicBodies).toBeLessThanOrEqual(MAX_DYNAMIC_BODIES);
       expect(debris.bodies).toBeLessThanOrEqual(DebrisTuning.maxBodies);
     }
-    for (const tag of ['gantryCrane', 'cargo.C2', 'tower.portOffice', 'farm.2', 'cannery']) expect(d.isClusterAlive(tag)).toBe(false);
+    for (const tag of ['gantry.chimney', 'gantryCrane', 'cargo.C2', 'tower.portOffice', 'farm.2', 'cannery']) expect(d.isClusterAlive(tag)).toBe(false);
+    expect(guide.staticCollider).toBeNull();
     expect(d.brokenPanes().length).toBeGreaterThanOrEqual(20);
   });
 });

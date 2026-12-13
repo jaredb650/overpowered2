@@ -127,12 +127,18 @@ export class MarkerReveal {
  * any earlier tag it would touch. Nothing is made.
  */
 export function stackTags(n: number, x: ArrayLike<number>, y: ArrayLike<number>, half: ArrayLike<number>, rowHeight: number, row: { [i: number]: number }): void {
+  const rem = rowHeight / TAG_ROW;
   for (let i = 0; i < n; i++) {
     row[i] = 0;
     for (let j = 0; j < i; j++) {
-      if (Math.abs(x[i]! - x[j]!) >= half[i]! + half[j]!) continue;
+      const dx = Math.abs(x[i]! - x[j]!);
+      if (dx >= half[i]! + half[j]!) continue;
       const other = y[j]! + row[j]! * rowHeight;
-      if (Math.abs(y[i]! + row[i]! * rowHeight - other) >= rowHeight) continue;
+      const line = y[i]! + row[i]! * rowHeight;
+      // The label starts 1rem below its anchor and extends about 1.3rem.
+      // Also keep it off the diamond of a lower marker (another 1rem).
+      const hitsPin = dx < half[i]! + rem && line < y[j]! && line > y[j]! - 3.4 * rem;
+      if (!hitsPin && Math.abs(line - other) >= rowHeight) continue;
       // The first line that is a whole line under the other tag's. Always further down than it was, so this ends.
       const next = Math.ceil((other - y[i]!) / rowHeight - 1e-9) + 1;
       if (next <= row[i]!) continue;
@@ -191,9 +197,6 @@ interface Marker extends MapMarker {
   qa: number;
 }
 
-/** Most name tags stacked at once: three friends. */
-const MAX_TAGS = 4;
-
 export class WorldLayer {
   readonly el: HTMLElement;
   readonly markers: Marker[] = [];
@@ -206,10 +209,10 @@ export class WorldLayer {
   private height = 1;
   private rem = 16;
   private readonly tags: Marker[] = [];
-  private readonly tagX = new Float32Array(MAX_TAGS);
-  private readonly tagY = new Float32Array(MAX_TAGS);
-  private readonly tagHalf = new Float32Array(MAX_TAGS);
-  private readonly tagRow = new Int8Array(MAX_TAGS);
+  private readonly tagX = new Float32Array(MAX_MARKERS);
+  private readonly tagY = new Float32Array(MAX_MARKERS);
+  private readonly tagHalf = new Float32Array(MAX_MARKERS);
+  private readonly tagRow = new Int16Array(MAX_MARKERS);
 
   constructor(private readonly ctx: Ctx) {
     this.el = div('wl');
@@ -424,7 +427,7 @@ export class WorldLayer {
         m.qy = qy;
         m.el.style.transform = `translate3d(${(qx / 10).toFixed(1)}px,${(qy / 10).toFixed(1)}px,0)`;
       }
-      if (m.tag && tags < MAX_TAGS) {
+      if (m.tag || m.persistent) {
         this.tags[tags] = m;
         this.tagX[tags] = x; this.tagY[tags] = y; this.tagHalf[tags] = tagHalfWidth(m.chars) * this.rem;
         tags++;
@@ -435,7 +438,8 @@ export class WorldLayer {
         m.dist.set(Math.round(eye.distanceTo(m.pos)));
       }
     }
-    // Co-op: friends' name tags that would be printed over each other go on lines of their own. Alone there are none.
+    // Permanent waypoints can share a bearing with a moving actor, especially on
+    // the edge of the ring. Keep their pins in place and stack just the text.
     if (tags > 0) {
       // Lowest on the screen first: it keeps its line, right under its own pin, and a tag whose pin is higher has its
       // text set under that. The other way round the lower pin sat on the upper tag's text. A tag that has its own line

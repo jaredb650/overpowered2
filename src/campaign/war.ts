@@ -31,7 +31,7 @@ const GROUND = 9;
 /** A gunner: how near the gun a man booked for it has to be to be picked, and to take it. */
 const CREW = { pick: 14, take: 1.1, reach: 85, burst: [1.2, 2] as const, rest: [0.7, 1.3] as const, gap: 0.16, damage: 9, miss: 1.4 } as const;
 /** The breaching charge: seconds kneeling at the wall once he is there, how near counts as there, and what it does to the wall. */
-export const CHARGE = { seconds: 10, there: 1.6, retry: 5, reach: 3.5, wall: 900, radius: 6, damage: 160 } as const;
+export const CHARGE = { seconds: 10, there: 1.6, retry: 2, reach: 3.5, wall: 900, radius: 6, damage: 160 } as const;
 /** Seconds between any two call-outs, and between two of one front's. Only fights within EARSHOT are heard. */
 const CALL_GAP = 2.6;
 const FRONT_GAP = 7;
@@ -75,11 +75,20 @@ interface Crew {
   shotAt: number;
 }
 
+// Sent over the existing charge cue. A positive value is the live fuse.
+const APPROACH = -2, REMOVE = -1;
+const chargeText = (left: number) => left <= 3 ? `STAND CLEAR · ${left}s` : `COVER BAILIFF · ${left}s`;
+
 interface Charge {
   at: THREE.Vector3;
   man: Ally | null;
   setAt: number;
   retryAt: number;
+  lastMan: Ally | null;
+  best: number;
+  stalledAt: number;
+  nextCue: number;
+  warned: boolean;
   label: (() => void) | null;
   shown: number;
   done: boolean;
@@ -146,6 +155,13 @@ export class War {
     this.fronts.delete(id);
   }
 
+  /** Dedicated platform crews arrive behind the shield. A nearest-nav
+   * lookup can pick a stair or even the ground below a narrow balcony. */
+  crewPost(tag: string): THREE.Vector3 | undefined {
+    const c = this.crews.find(c => c.tag === tag);
+    return c && !c.gun.destroyed && !c.gun.occupant ? c.gun.standAt : undefined;
+  }
+
   /** `tag`'s nearest man to `gun` mans it for as long as he lives. */
   crew(gun: Emplacement, tag: string): void {
     if (this.crews.some(c => c.gun === gun)) return;
@@ -155,7 +171,10 @@ export class War {
   /** One of the player's own sets a charge on `at`: the wall there goes CHARGE.seconds after he gets to it, if he lives that long. */
   breach(at: Mark): void {
     if (this.charge && !this.charge.done) return;
-    this.charge = { at: new THREE.Vector3(...at.at), man: null, setAt: 0, retryAt: 0, label: null, shown: -1, done: false };
+    this.charge = {
+      at: new THREE.Vector3(...at.at), man: null, setAt: -1, retryAt: 0, lastMan: null, best: Infinity,
+      stalledAt: 0, nextCue: 0, warned: false, label: null, shown: -1, done: false,
+    };
   }
 
   /** Any opening in this front counts, including one made during overwatch. */
@@ -164,6 +183,8 @@ export class War {
     const breached = (): void => {
       if (raised) return;
       raised = true;
+      // An opening anywhere along this front supersedes a run already in progress.
+      if (this.charge && !this.charge.done) this.releaseCharge(this.charge, true);
       this.host.signal('war:breached');
     };
     for (const piece of this.ctx.world.objects.structures ?? []) {
@@ -195,10 +216,11 @@ export class War {
     this.fronts.clear();
     for (const c of this.crews) if (c.man) c.gun.vacate(c.man);
     this.crews.length = 0;
-    this.charge?.label?.();
+    if (this.charge) this.releaseCharge(this.charge, true);
     this.charge = null;
     this.shownCharge?.();
     this.shownCharge = null;
+    this.guestPlanting = false;
     for (const off of this.watching) off();
     this.watching.length = 0;
     this.calledAt = -99;
@@ -293,11 +315,16 @@ export class War {
     const o = (this.ctx.enemies as EnemyManager).outpost;
     if (!o) return;
     const s = c.man ? soldierOf(c.man) : undefined;
-    if (c.man && (!c.man.alive || !s?.fighting)) {
+    if (c.man && (!c.man.alive || !s?.fighting || this.host.tagOf(c.man.uid) !== c.tag || c.gun.destroyed)) {
       c.gun.vacate(c.man);
+      if (s && c.man.alive && this.host.tagOf(c.man.uid) === c.tag) {
+        s.silent = false;
+        s.squad.directed = false;
+      }
       c.man = null;
       c.target = null;
     }
+    if (c.gun.destroyed) return;
     if (!c.man) {
       let best: Enemy | null = null;
       let bestD: number = CREW.pick;
@@ -373,6 +400,26 @@ export class War {
   private work(c: Crew, now: number): void {
     const { gun } = c;
     if (!c.man || gun.occupant !== c.man) return;
+    const e = c.man;
+    // The AI may be knocked off the parapet, reassigned or recycled between
+    // crew ticks. A reservation alone must never keep an empty mount firing.
+    if (!e.alive || e.downed || e.carried || e.rising > 0 || gun.destroyed ||
+        !soldierOf(e)?.fighting || this.host.tagOf(e.uid) !== c.tag ||
+        e.position.distanceToSquared(gun.standAt) > CREW.take ** 2) {
+      gun.vacate(e);
+      const soldier = soldierOf(e);
+      if (soldier && e.alive && this.host.tagOf(e.uid) === c.tag) {
+        soldier.silent = false;
+        soldier.squad.directed = false;
+      }
+      c.man = c.other = c.target = null;
+      c.burstUntil = c.restUntil = 0;
+      return;
+    }
+    e.mode = 'hold';
+    e.face = 'lock';
+    e.position.copy(gun.standAt);
+    e.yaw = gun.aimYaw + Math.PI;
     const t = c.target;
     if (!t || (t !== 'player' && t.state !== 'up')) {
       gun.trigger(false);
@@ -397,77 +444,116 @@ export class War {
   // The breaching charge
   // -------------------------------------------------------------------------------------------
 
-  private setCharge(c: Charge, now: number): void {
-    if (c.done) return;
-    const allies = this.ctx.allies;
-    if (!allies) return;
-    if (c.man && c.man.state !== 'up') {
-      // Down or dead with it in his hands: someone else goes when it is safe to.
-      c.man = null;
-      c.setAt = 0;
-      c.retryAt = now + CHARGE.retry;
-      this.unlabel(c);
-    }
-    if (!c.man) {
-      if (now < c.retryAt) return;
-      c.man = this.host.squadMen.find(a => a.state === 'up' && a.def.label !== 'Medic') ?? this.host.squadMen.find(a => a.state === 'up') ?? null;
-      if (!c.man) return;
-      c.man.post.copy(c.at);
-      // No radius: straight to the wall, not into the nearest cover by it.
-      c.man.postRadius = 0;
-      allies.setOrder(c.man, 'post');
+  /** While the countdown occupies the bay it replaces the route diamond. */
+  get planting(): boolean {
+    return this.guestPlanting || !!this.charge && !this.charge.done && this.charge.setAt >= 0;
+  }
+
+  /** A nearby squadmate first. A surviving flank squad can take over after
+   * casualties. Never pull a gunner out of his seat or a medic off a patient. */
+  private carrier(c: Charge): Ally | null {
+    let best: Ally | null = null, score = Infinity;
+    const consider = (men: readonly Ally[], penalty: number) => {
+      for (const a of men) {
+        if (a.state !== 'up' || a.inTransit || a.mount || a.patient || a.scriptedGoal) continue;
+        const d = a.body.position.distanceTo(c.at) + penalty + (a === c.lastMan ? 80 : 0) + (a.type === 'medic' ? 35 : 0);
+        if (d < score) { best = a; score = d; }
+      }
+    };
+    consider(this.host.squadMen, 0);
+    for (const f of this.fronts.values()) consider(f.men, 22);
+    return best;
+  }
+
+  private releaseCharge(c: Charge, done: boolean): void {
+    if (c.man?.scriptedGoal === c.at) {
+      c.man.scriptedGoal = null;
       c.man.thinkAt = 0;
-      this.say('bureau', 'charge', c.man.body.center, '', c.man.def.label, '14th', true);
-      return;
     }
-    // His job, whatever the player has told him since.
-    if (c.man.order !== 'post') allies.setOrder(c.man, 'post');
-    if (c.setAt === 0) {
-      if (c.man.body.position.distanceTo(c.at) > CHARGE.there) return;
-      c.setAt = now;
-      this.ctx.audio.play('grenade_pin', { position: c.at });
-    }
-    const left = Math.ceil(CHARGE.seconds - (now - c.setAt));
-    if (left !== c.shown) {
-      c.shown = left;
-      this.unlabel(c);
-      c.label = this.ctx.hud.follow(_a.copy(c.at).setY(c.at.y + 2.2), `CHARGE ${Math.max(0, left)}   KEEP HIM ALIVE`, '#ff5a3a');
-      this.ctx.audio.play('bomber_beep', { position: c.at, volume: 0.7 });
-      this.host.cue?.('charge', c.at.toArray(), Math.max(0, left));
-    }
-    if (now - c.setAt < CHARGE.seconds) return;
-    this.blow(c);
-  }
-
-  private blow(c: Charge): void {
-    const { ctx } = this;
-    c.done = true;
-    this.unlabel(c);
-    _a.copy(c.at).setY(c.at.y + 0.8);
-    ctx.combat.explode(_a, { radius: CHARGE.radius, damage: CHARGE.damage, kind: 'rocket', source: 'ally_charge', team: 'player', selfDamage: 0.4, scale: 1.6 });
-    ctx.world.objects.damageExplosivesInRadius(c.at, CHARGE.reach, CHARGE.wall, 'satchel');
-    if (c.man) {
-      c.man.postRadius = 4;
-      ctx.allies?.setOrder(c.man, 'follow');
-    }
-    this.say('bureau', 'breach', c.at, '', c.man?.def.label ?? '', '14th', true);
-  }
-
-  private unlabel(c: Charge): void {
-    if (c.label) this.host.cue?.('charge', c.at.toArray(), -1);
+    c.lastMan = c.man;
+    c.man = null;
+    c.setAt = -1;
+    c.done = done;
+    c.retryAt = this.now + CHARGE.retry;
+    if (c.label) this.host.cue?.('charge', c.at.toArray(), REMOVE);
     c.label?.();
     c.label = null;
     c.shown = -1;
   }
 
-  /** Co-op, on a guest: the host's charge counting down over its man. Below 0 takes the label off. */
+  private setCharge(c: Charge, now: number): void {
+    if (c.done) return;
+    if (c.man && (c.man.state !== 'up' || c.man.scriptedGoal !== c.at)) this.releaseCharge(c, false);
+    if (!c.man) {
+      if (now < c.retryAt) return;
+      c.man = this.carrier(c);
+      if (!c.man) {
+        c.retryAt = now + CHARGE.retry;
+        if (!c.warned) this.host.signal('war:noBreacher');
+        c.warned = true;
+        return;
+      }
+      // Scripted steering runs straight to this exact anchor, including
+      // while the rest of the squad is changing orders or taking cover.
+      c.man.scriptedGoal = c.at;
+      c.man.thinkAt = 0;
+      c.best = Infinity;
+      c.nextCue = 0;
+      c.label = this.ctx.hud.follow(c.man.body.center, 'BAILIFF · BREACHER', '#58e9ff', false, true);
+    }
+    const d = c.man.body.position.distanceTo(c.at);
+    if (c.setAt < 0 && d > CHARGE.there) {
+      if (d < c.best - 0.75) { c.best = d; c.stalledAt = now + 6; }
+      if (now >= c.stalledAt) {
+        // Do not keep pointing at a soldier stranded behind new wreckage.
+        this.releaseCharge(c, false);
+        return;
+      }
+      if (now >= c.nextCue) {
+        this.host.cue?.('charge', c.man.body.center.toArray(), APPROACH);
+        c.nextCue = now + 0.4;
+      }
+      return;
+    }
+    if (c.setAt < 0) {
+      c.setAt = now;
+      this.say('bureau', 'charge', c.man.body.center, '', c.man.def.label, '14th', true);
+      this.ctx.audio.play('grenade_pin', { position: c.at });
+    }
+    const left = Math.ceil(CHARGE.seconds - (now - c.setAt));
+    if (left <= 0) {
+      const name = c.man.def.label;
+      this.releaseCharge(c, true);
+      const { ctx } = this;
+      _a.copy(c.at).setY(c.at.y + 0.8);
+      ctx.combat.explode(_a, { radius: CHARGE.radius, damage: CHARGE.damage, kind: 'rocket', source: 'ally_charge', team: 'player', selfDamage: 0.4, scale: 1.6 });
+      ctx.world.objects.damageExplosivesInRadius(c.at, CHARGE.reach, CHARGE.wall, 'satchel');
+      this.say('bureau', 'breach', c.at, '', name, '14th', true);
+      return;
+    }
+    if (left === c.shown) return;
+    // Replacing text must not reset the fuse cache or beep on every frame.
+    c.shown = left;
+    c.label?.();
+    c.label = this.countdown(c.at, left);
+    this.host.cue?.('charge', c.at.toArray(), left);
+  }
+
+  private countdown(at: THREE.Vector3, left: number): () => void {
+    this.ctx.audio.play('bomber_beep', { position: at, volume: 0.7 });
+    return this.ctx.hud.follow(at.clone().setY(at.y + 2.2), chargeText(left), left <= 3 ? '#ff5a3a' : '#ffc14a', false, true);
+  }
+
   private shownCharge: (() => void) | null = null;
+  private guestPlanting = false;
+
+  /** Mirror the host's moving marker and countdown without running another fuse. */
   showCharge(at: THREE.Vector3, left: number): void {
     this.shownCharge?.();
     this.shownCharge = null;
-    if (left < 0) return;
-    this.shownCharge = this.ctx.hud.follow(at.clone().setY(at.y + 2.2), `CHARGE ${Math.min(99, Math.round(left))}   KEEP HIM ALIVE`, '#ff5a3a');
-    this.ctx.audio.play('bomber_beep', { position: at, volume: 0.7 });
+    this.guestPlanting = left >= 0;
+    if (left === APPROACH) this.shownCharge = this.ctx.hud.follow(at, 'BAILIFF · BREACHER', '#58e9ff', false, true);
+    else if (left >= 0) this.shownCharge = this.countdown(at, Math.min(99, Math.round(left)));
   }
 
   /** Co-op, on a guest: one of the host's call-outs, on this player's feed if the fight is in their earshot. */
@@ -498,6 +584,7 @@ export class War {
   // -------------------------------------------------------------------------------------------
 
   private onAlly(a: Ally, kind: 'down' | 'up' | 'dead'): void {
+    if (kind !== 'up' && this.charge?.man === a) this.releaseCharge(this.charge, false);
     for (const f of this.fronts.values()) {
       if (!f.men.includes(a)) continue;
       this.say('bureau', kind, a.body.center, f.id, a.def.label, f.name, kind !== 'up');

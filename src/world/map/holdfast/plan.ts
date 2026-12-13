@@ -53,7 +53,7 @@ export const WALL_X1 = 163;
 export const MAIN_GATE = { x: 70, half: 3 } as const;
 /** The marked bay is narrow enough for the 14th's charge to take down the whole pour. */
 export const BREACH = { x: 55, z: WALL_Z, half: 2.08 } as const;
-/** The wall guns: a timber pad behind the wall, the gun facing south over it. */
+/** The wall guns: a braced steel platform behind the wall, the gun facing south over it. */
 export const WALL_GUNS: readonly { x: number; z: number }[] = [{ x: 40, z: 48.2 }, { x: 100, z: 48.2 }];
 /** The pad's half-width along the wall, and its north and south edges. */
 export const PAD = { half: 2.2, z0: 44.6, z1: 49.4 } as const;
@@ -235,6 +235,14 @@ export const SLIP_RAMPS = {
   east: { z0: -90, z1: -78, top: 152, foot: 136 },
 } as const;
 
+/** Twin maintenance bays line up with the two lanes on each end ramp. dir points out of the shutters. */
+export const SLIP_BAYS = [
+  { side: 'West', back: 63.4, door: 75.8, start: 69, dir: 1, ramp: SLIP_RAMPS.west },
+  { side: 'East', back: 162.6, door: 152.55, start: 157.55, dir: -1, ramp: SLIP_RAMPS.east },
+] as const;
+export const SLIP_LANES = { scout: -81.25, freight: -86.75 } as const;
+export const BAY_OPENING = { width: 4.96, height: 4.85 } as const;
+
 /** The quay crane at the Slip's west end: a deck on four legs, stairs up from the apron. The checkpoint over the quay. */
 export const QUAY_CRANE = { ...rect(66, -64, 78, -57), deck: LEVEL.quayDeck, stair: { z: -58.6, foot: 54, top: 66, w: 2.4 } } as const;
 
@@ -286,7 +294,7 @@ export const ROADS: readonly { id: string; points: readonly (readonly [number, n
 /** Where men come from when nothing names a mark: the town's back lanes and yards, the shanties, the harbour. Helicopters from the sea. */
 export const HOLDFAST_SPAWNS = {
   foot: [
-    [12, 0, 29], [150, 0, 29], [83, 0, -20], [140, 0, 4], [-2, 0, -70], [100, 0, -98], [157, 0, -80], [4, 0, 62], [156, 0, 82],
+    [12, 0, 29], [150, 0, 29], [83, 0, -20], [140, 0, 4], [-2, 0, -70], [100, 0, -98], [157, 0, -69], [4, 0, 62], [156, 0, 82],
     [2, 0, 118], [80, 0, 118], [-2, 0, 2],
   ],
   air: [[60, 30, -108], [130, 30, -108], [-60, 30, 0], [80, 30, 120]],

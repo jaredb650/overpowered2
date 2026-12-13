@@ -37,8 +37,8 @@ export type RivalHitZoneId = 'torso' | 'cockpit' | 'legs' | 'rotary' | 'cannon';
 export const RIVAL_FRAME = {
   label: 'HARBOURMASTER // IRONCLAD FRAME',
   // The issued rotary alone does 1,632 damage/s, before the shoulder salvo and siege arm.
-  maxHealth: 13500,
-  armHealth: 950,
+  maxHealth: 17300,
+  armHealth: 1280,
   ramWindup: 1.1,
   ramDuration: 0.78,
   ramRadius: 4.5,
@@ -47,7 +47,7 @@ export const RIVAL_FRAME = {
   ramCooldown: 7.5,
   height: 6.2,
   walkSpeed: 10.5,
-  strafeSpeed: 8.5,
+  strafeSpeed: 9.6,
   preferredMin: 22,
   preferredMax: 55,
   torsoTurnRate: 4.5,
@@ -374,7 +374,7 @@ export class RivalFrame implements ExtraTarget {
     this.torsoYaw = yaw;
     this.rotaryCooldown = 2.4;
     this.cannonCooldown = 4.2;
-    this.missileCooldown = 9.0;
+    this.missileCooldown = 6.9;
     this.jumpCooldown = 11.5;
     this.syncWorld();
     this.ctx.fx.slam(this.position, 2.8);
@@ -461,11 +461,15 @@ export class RivalFrame implements ExtraTarget {
     const { player } = this.ctx;
     this.lastPosition.copy(this.position);
     this.staggerGuard = Math.max(0, this.staggerGuard - dt);
-    this.ramCooldown = Math.max(0, this.ramCooldown - dt);
-    this.rotaryCooldown = Math.max(0, this.rotaryCooldown - dt);
-    this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
-    this.missileCooldown = Math.max(0, this.missileCooldown - dt);
-    this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
+    // Recover systems faster under pressure without shortening dodge windows.
+    // Once disarmed she closes the gap with her jets instead of circling idle.
+    const rearm = dt * (1 + (this.stage - 1) * 0.16);
+    const stripped = this.rotaryBroken && this.cannonBroken;
+    this.ramCooldown = Math.max(0, this.ramCooldown - rearm);
+    this.rotaryCooldown = Math.max(0, this.rotaryCooldown - rearm);
+    this.cannonCooldown = Math.max(0, this.cannonCooldown - rearm);
+    this.missileCooldown = Math.max(0, this.missileCooldown - rearm);
+    this.jumpCooldown = Math.max(0, this.jumpCooldown - rearm * (stripped ? 1.12 : 1));
     this.cannonRecoil = damp(this.cannonRecoil, 0, 9, dt);
     this.cannonBarrel.position.z = -this.cannonRecoil * 0.65;
 
@@ -1290,6 +1294,10 @@ export class RivalFrame implements ExtraTarget {
     if (crit && this.vents.visible) amount *= 1.75;
     const severed = arm?.hit(this.ctx, amount, this.torsoYaw);
     if (severed) {
+      if (this.rotaryBroken && this.cannonBroken) {
+        this.jumpCooldown = Math.min(this.jumpCooldown, 2.8);
+        this.missileCooldown = Math.min(this.missileCooldown, 0.9);
+      }
       zone.collider.setTranslation(_p.set(0, -1000, 0));
       if (zone.id === this.attack) {
         this.cannonGlow.visible = false;
@@ -1312,7 +1320,7 @@ export class RivalFrame implements ExtraTarget {
     if (triggerStagger && this.attack !== 'jump' && this.attack !== 'ram' && this.staggerGuard <= 0) {
       // Let the pilot recover between repeated siege shells. A committed jet move
       // always reaches the telegraphed spot unless the hull is destroyed.
-      this.staggerGuard = 3.8;
+      this.staggerGuard = 3.8 + (this.stage - 1) * 0.7;
       this.vents.visible = true;
       this.staggerLeft = RIVAL_FRAME.staggerDuration;
       this.attack = 'none';

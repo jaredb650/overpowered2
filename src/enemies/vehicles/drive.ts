@@ -7,6 +7,7 @@
  * neither is instant. And the chassis sits on a spring, so braking dips the nose and a corner rolls the body, late and heavily.
  */
 import { clamp, damp, wrapAngle } from '../../core/math';
+import type { Vec3 } from '../../campaign/types';
 import type { DriveDef } from './data';
 
 export interface RoutePoint {
@@ -14,6 +15,24 @@ export interface RoutePoint {
   z: number;
   /** Seconds to wait here. */
   hold: number;
+}
+
+// Project a wheel onto the nearest leg. The ends extend level beyond the
+// route, so a rear axle can stay in the garage while the nose rolls downhill.
+export function roadHeight(road: readonly Vec3[], x: number, z: number): number {
+  let y = road[0]?.[1] ?? 0;
+  let nearest = Infinity;
+  for (let i = 1; i < road.length; i++) {
+    const a = road[i - 1]!, b = road[i]!;
+    const dx = b[0] - a[0], dz = b[2] - a[2];
+    const t = clamp(((x - a[0]) * dx + (z - a[2]) * dz) / Math.max(1e-6, dx * dx + dz * dz));
+    const d2 = (x - a[0] - t * dx) ** 2 + (z - a[2] - t * dz) ** 2;
+    if (d2 < nearest) {
+      nearest = d2;
+      y = a[1] + t * (b[1] - a[1]);
+    }
+  }
+  return y;
 }
 
 /** Springs need a short step to stay stable, whatever the frame rate. */

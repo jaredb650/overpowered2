@@ -886,9 +886,11 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
   const s = core.smoke;
 
   const render = core.ctx.render;
-  render.post.flash(0xffffff, 2.4, 1.5);
-  render.post.chromatic(0.03, 0.7);
-  render.post.radialBlur(0.12, 0.6);
+  if (!options.externalFront) {
+    render.post.flash(0xffffff, 2.4, 1.5);
+    render.post.chromatic(0.03, 0.7);
+    render.post.radialBlur(0.12, 0.6);
+  }
   render.lights.flash(position, 0xffe2b0, 40, R * 4, 2.2);
 
   groundDust(core, x, floor, z, R * 1.6, 40);
@@ -927,10 +929,12 @@ function nuke(core: FxCore, position: THREE.Vector3, options: ExplosionOptions):
   sparkCone(core, x, y, z, 0, 1, 0, SPARK.yellow, 400, floor, 70, 0.8, 0.09, 1.4);
   embers(core, x, y + 0.2 * R, z, R * 0.4, 300);
 
-  core.shock.add(x, y, z, core.shockColor, n, 0.5, 0.5, R * 1.2, 1, 0.5);
-  core.shock.add(x, y, z, core.shockColor, n + 0.14, 0.7, 0.5, R * 2.2, 0.8, 0.8);
-  core.waves.add(x, floor + 0.1, z, 0, 1, 0, core.waveColor, 0.6, n, 1.1, R * 2.6, 0.01, 1, 0);
-  core.waves.add(x, floor + 0.1, z, 0, 1, 0, CHIP.amber, 0.7, n + 0.12, 1.5, R * 2, 0.012, 1, 0);
+  if (!options.externalFront) {
+    core.shock.add(x, y, z, core.shockColor, n, 0.5, 0.5, R * 1.2, 1, 0.5);
+    core.shock.add(x, y, z, core.shockColor, n + 0.14, 0.7, 0.5, R * 2.2, 0.8, 0.8);
+    core.waves.add(x, floor + 0.1, z, 0, 1, 0, core.waveColor, 0.6, n, 1.1, R * 2.6, 0.01, 1, 0);
+    core.waves.add(x, floor + 0.1, z, 0, 1, 0, CHIP.amber, 0.7, n + 0.12, 1.5, R * 2, 0.012, 1, 0);
+  }
 
   core.flashes.star(x, y, z, FIRE.core, R * 0.8, n, 0.3, 0, 0, 0.6, 0.7, 60);
   core.flashes.star(x, y, z, FIRE.amber, R * 2, n, 0.16, 16, 0.05, 0.7, 0.4, 20);

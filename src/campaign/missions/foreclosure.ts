@@ -3,7 +3,7 @@ import type { AllyType } from '../../allies/data';
 import type { EnemyId } from '../../core/gameplay';
 import type { Beat, Cue, Loadout, Mission, Step } from '../types';
 import { CALLS, FORECLOSURE_LINES, FRONTS } from './foreclosure.lines';
-import { BATTLES, MARKS, OVERWATCH, ROUTES, SKY_ROUTES, ZONES } from './foreclosure.places';
+import { BATTLES, MARKS, OVERWATCH, ROUTES, SKY_ROUTES, SLIP_DOORS, SLIP_ROUTES, ZONES } from './foreclosure.places';
 
 const say = (id: string, wait = false): Step => ({ do: 'say', line: `mission.foreclosure.${id}`, wait });
 const council = (id: string, wait = false): Step => say(`council.${id}`, wait);
@@ -124,12 +124,12 @@ const BEATS: readonly Beat[] = [
       { do: 'sweep', tag: 'ow.aaEast' },
       squadOf(6, 'lz'),
       battle('flats', ['rifleman', 'gunner', 'medic'], ['trooper', 'gunner'], true),
-      { do: 'rack', weapon: 'satchel', at: 'satchelRack' },
+      { do: 'rack', weapon: 'satchel', at: 'satchelRack', label: 'SATCHEL CHARGES' },
       { do: 'call', name: 'fc.sappers', arg: 'barracks:barracks.flats,barracks.shantiesWest,barracks.shantiesEast,barracks.shantiesNorth' },
       { do: 'objective', id: 'shanties', text: 'Clear the shanties and both patrol vehicles', at: 'outerShacks' },
       harbour('landing'),
       council('satchel'),
-      { do: 'hint', text: 'Satchels at the LZ. Drop a barracks to stop its reinforcements.', seconds: 10 },
+      { do: 'hint', text: 'Walk over the cyan satchel kit ahead. Clear the shanties before moving up to the wall.', seconds: 10 },
       ...TECHNICALS,
       { do: 'call', name: 'mark', arg: 'technical.west' },
       { do: 'call', name: 'mark', arg: 'technical.east' },
@@ -139,6 +139,13 @@ const BEATS: readonly Beat[] = [
     ],
     cues: [
       { when: { after: 10 }, run: [harbour('barracks.flats')] },
+      { when: { all: [{ cleared: ['shacks', 'sniper'] }, { not: { cleared: ['technical.west', 'technical.east'] } }] },
+        run: [{ do: 'objective', id: 'shanties', text: 'Destroy the marked patrol vehicles' }] },
+      { when: { all: [{ cleared: ['technical.west', 'technical.east'] }, { not: { cleared: ['shacks', 'sniper'] } }] },
+        run: [{ do: 'objective', id: 'shanties', text: 'Clear the remaining shanty defenders', at: 'outerShacks' }] },
+      { when: { zone: 'wallFoot' }, run: [
+        { do: 'hint', text: 'The wall team needs the flats secured first. Clear the marked targets outside.', seconds: 7 },
+      ] },
       // The sniper's first round puts one of the six down: the revive, taught on a man who needs it.
       {
         when: { all: [{ after: 16 }, { not: { cleared: 'sniper' } }] },
@@ -167,8 +174,8 @@ const BEATS: readonly Beat[] = [
       { do: 'sweep', tag: 'ow.roofWest' },
       { do: 'sweep', tag: 'ow.roofEast' },
       { do: 'call', name: 'fc.sappers', arg: 'barracks:stop' },
-      { do: 'objective', id: 'wall', text: 'Silence both wall guns and breach the wall', at: 'gate' },
-      { do: 'rack', weapon: 'rocket', at: 'breachKit' },
+      { do: 'objective', id: 'wall', text: 'Silence the two wall gunners and open a way in', at: 'breach' },
+      { do: 'rack', weapon: 'rocket', at: 'breachKit', label: 'ROCKET LAUNCHER' },
       // The painted segment and the gate: whichever goes first, by the charge, satchels, or rockets, is the way in.
       { do: 'call', name: 'watch', arg: 'frontWall' },
       harbour('wall'),
@@ -177,20 +184,27 @@ const BEATS: readonly Beat[] = [
       EAST_STREET,
       ...gunner('wallGun.west', 'wallGunWest', 0),
       ...gunner('wallGun.east', 'wallGunEast', 1),
-      { do: 'hint', text: 'The launcher is on the 14th\'s breaching kit. Rockets or Satchel Charges blow the gate and wall.', seconds: 8 },
+      { do: 'hint', text: 'Walk over the cyan launcher kit. Open the orange chevrons or cover the Bailiff.', seconds: 8 },
     ],
     cues: [
-      { when: { signal: 'war:breached' }, run: [{ do: 'objective', id: 'wall', text: 'Silence the wall gunners' }] },
-      { when: { cleared: ['wallGun.west', 'wallGun.east'] }, run: [{ do: 'objective', id: 'wall', text: 'Breach the gate or any front wall panel', at: 'gate' }] },
-      // Under the wall, or after a while: a Bailiff goes for the painted segment with the charge.
+      { when: { signal: 'war:breached' }, run: [
+        { do: 'hint', text: '' },
+        { do: 'objective', id: 'wall', text: 'Way open. Finish the marked wall gunners' },
+      ] },
+      { when: { all: [{ cleared: ['wallGun.west', 'wallGun.east'] }, { not: { signal: 'war:breached' } }] },
+        run: [{ do: 'objective', id: 'wall', text: 'Cover the Bailiff or breach the orange chevrons', at: 'breach' }] },
+      // The squad advances even if its player covers it from the flats.
       {
-        when: { all: [{ not: { signal: 'war:breached' } }, { any: [{ zone: 'wallFoot' }, { after: 30 }] }] },
+        when: { all: [{ not: { signal: 'war:breached' } }, { any: [{ zone: 'wallFoot' }, { after: 4 }, { cleared: ['wallGun.west', 'wallGun.east'] }] }] },
         run: [
           council('breach'),
           { do: 'call', name: 'charge', arg: 'breach' },
-          { do: 'hint', text: 'A Bailiff is setting a charge on the painted segment. Keep him alive for ten seconds.', seconds: 8 },
+          { do: 'hint', text: 'Cover the Bailiff at the orange chevrons. His ten-second countdown starts at the wall.', seconds: 8 },
         ],
       },
+      { when: { signal: 'war:noBreacher' }, run: [
+        { do: 'hint', text: 'No Bailiff available. Revive a squadmate or use the launcher or satchels on the chevrons.', seconds: 8 },
+      ] },
       counter('westWall', ['trooper', 'trooper']),
     ],
     until: { all: [{ cleared: ['wallGun.west', 'wallGun.east'] }, { signal: 'war:breached' }] },
@@ -208,7 +222,7 @@ const BEATS: readonly Beat[] = [
       EAST_STREET,
       battle('marketCorner', ['rifleman', 'gunner', 'medic'], ['trooper', 'gunner'], true),
       { do: 'call', name: 'fc.sappers', arg: 'barracks:barracks.market' },
-      { do: 'objective', id: 'square', text: 'Clear the market lanes and rooftop guards', at: 'square' },
+      { do: 'objective', id: 'square', text: 'Enter through the breach and clear the market guards', at: 'square' },
       harbour('market'),
       // Riot shields in the lane with a Warden behind them, riflemen on the roofs over it.
       posted('lanes', ['riot', 'trooper', 'riot', 'warden'], 'lanes'),
@@ -351,12 +365,13 @@ const BEATS: readonly Beat[] = [
         when: { signal: 'fc:bootStarted' },
         run: [
           { do: 'done', id: 'initBoot' },
-          { do: 'objective', id: 'hold', text: 'Hold the Slip  /  1 of 3  ·  Infantry' },
+          { do: 'objective', id: 'hold', text: 'Hold the Slip  /  1 of 3  ·  Scout cars' },
           council('boot'),
-          { do: 'hint', text: 'Use the door gun beside the wreck. Clear each wave to speed up the boot.', seconds: 9 },
-          { do: 'squad', tag: 'slip.north', men: ['trooper', 'trooper', 'gunner'], at: 'slipNorth' },
-          { do: 'squad', tag: 'slip.east', men: ['trooper', 'rocketeer', 'trooper'], at: 'slipEast' },
-          { do: 'squad', tag: 'slip.west', men: ['trooper', 'brute', 'gunner'], at: 'slipWest' },
+          { do: 'hint', text: 'Both ramps! Use the door gun by the wreck. Clear the wave to speed up the boot.', seconds: 9 },
+          { do: 'vehicle', tag: 'slip.techWest', kind: 'humvee', at: 'scoutWest', route: 'scoutWest', followGrade: true, crew: ['trooper', 'brute', 'gunner'], crewTag: 'slip.west' },
+          { do: 'vehicle', tag: 'slip.techEast', kind: 'humvee', at: 'scoutEast', route: 'scoutEast', followGrade: true, crew: ['trooper', 'rocketeer', 'trooper'], crewTag: 'slip.east' },
+          { do: 'door', door: 'scoutWest', open: 1 },
+          { do: 'door', door: 'scoutEast', open: 1 },
         ],
       },
       {
@@ -365,9 +380,11 @@ const BEATS: readonly Beat[] = [
           { do: 'objective', id: 'hold', text: 'Hold the Slip  /  2 of 3  ·  Trucks' },
           { do: 'drop', item: 'ammo', at: 'doorGun' },
           harbour('slip.trucks'),
-          { do: 'vehicle', tag: 'slip.tech', kind: 'humvee', at: 'slipWest', crew: ['trooper', 'gunner'], crewTag: 'slip.w2' },
-          { do: 'vehicle', tag: 'slip.truck1', kind: 'truck', at: 'slipEast', crew: ['trooper', 'rocketeer'], crewTag: 'slip.w2' },
-          { do: 'vehicle', tag: 'slip.truck2', kind: 'truck', at: 'slipNorth', crew: ['trooper', 'gunner'], crewTag: 'slip.w2' },
+          { do: 'hint', text: 'Cargo trucks in the next bays. Watch for troops at the tailgates.', seconds: 7 },
+          { do: 'vehicle', tag: 'slip.truck1', kind: 'truck', at: 'freightEast', route: 'freightEast', followGrade: true, crew: ['trooper', 'rocketeer', 'trooper', 'gunner'], crewTag: 'slip.w2' },
+          { do: 'vehicle', tag: 'slip.truck2', kind: 'truck', at: 'freightWest', route: 'freightWest', followGrade: true, crew: ['trooper', 'gunner', 'brute'], crewTag: 'slip.w2' },
+          { do: 'door', door: 'freightEast', open: 1 },
+          { do: 'door', door: 'freightWest', open: 1 },
         ],
       },
       {
@@ -377,9 +394,8 @@ const BEATS: readonly Beat[] = [
           { do: 'drop', item: 'health', at: 'frame' },
           harbour('slip.ropes'),
           harbour('slip.bird'),
-          { do: 'call', name: 'fc.slipWreck', arg: 'fastRope:slipNorth:doorGun' },
-          { do: 'vehicle', tag: 'slip.chopper', kind: 'chopper', at: 'slipNorth' },
-          { do: 'squad', tag: 'slip.jug', men: ['juggernaut', 'trooper'], at: 'slipWest' },
+          { do: 'vehicle', tag: 'slip.rope', kind: 'transport', at: 'slipRopeIn', route: 'slipRope', crew: ['juggernaut', 'trooper', 'gunner', 'trooper'], crewTag: 'slip.jug' },
+          { do: 'vehicle', tag: 'slip.chopper', kind: 'chopper', at: 'slipAirIn', route: 'slipPursuit' },
         ],
       },
     ],
@@ -393,14 +409,14 @@ const BEATS: readonly Beat[] = [
       { do: 'done', id: 'initBoot' },
       { do: 'done', id: 'hold' },
       { do: 'music', state: 'outpost' },
-      { do: 'sweep' },
+      // Leave the surviving assault force in the dock for the Frame.
       { do: 'call', name: 'fc.slipBootOff' },
       { do: 'call', name: 'fc.slipWreck', arg: 'doorGun' },
       squadOf(4, 'slip'),
       { do: 'callins', held: true },
       harbour('boot'),
       { do: 'objective', id: 'board', text: 'Board the Distraint Frame', at: 'frame' },
-      { do: 'hint', text: 'Walk up to the kneeling Distraint Frame and press {interact} to climb into the cockpit.', seconds: 9 },
+      { do: 'hint', text: 'Press {interact} at the Frame to board. Finish off any survivors from the cockpit.', seconds: 9 },
       { do: 'frame', act: 'kneel', at: 'frame' },
       { do: 'done', id: 'board' },
       { do: 'signal', name: 'mounted' },
@@ -422,9 +438,9 @@ const BEATS: readonly Beat[] = [
       { do: 'call', name: 'fc.sappers', arg: 'on' },
       { do: 'call', name: 'fc.sappers', arg: 'barracks:barracks.cannery,barracks.stacks,barracks.market' },
       { do: 'call', name: 'fc.sappers', arg: 'rampage' },
-      { do: 'objective', id: 'back', text: 'Demolish marked sites and stop the counterattack', at: 'backStreet' },
+      { do: 'objective', id: 'back', text: 'Bring down the marked buildings and crane', at: 'backStreet' },
       council('foreclosure.rampage'),
-      { do: 'hint', text: 'Charge through walls with {dash}. Aim for supports. Use {jump} to jet over the stacks.', seconds: 11 },
+      { do: 'hint', text: 'Follow the gold DEMOLISH marker. Ram supports with {dash} or shoot them. {jump} jets over the stacks.', seconds: 11 },
       { do: 'squad', tag: 'back.aisle', men: ['trooper', 'rocketeer', 'trooper', 'gunner'], at: 'stacks' },
       { do: 'squad', tag: 'back.men', men: ['rocketeer', 'trooper', 'riot', 'trooper', 'rocketeer'], at: 'backStreet' },
       { do: 'vehicle', tag: 'back.technical', kind: 'humvee', at: 'aisleNorth', crew: ['trooper', 'gunner'], crewTag: 'back.crew' },
@@ -435,7 +451,7 @@ const BEATS: readonly Beat[] = [
       { do: 'call', name: 'mark', arg: 'back.truck' },
     ],
     cues: [
-      { when: { signal: 'fc:rampageDone' }, run: [{ do: 'objective', id: 'back', text: 'Finish the counterattack' }] },
+      { when: { signal: 'fc:rampageDone' }, run: [{ do: 'objective', id: 'back', text: 'Destroy the remaining vehicles and infantry' }] },
       { when: { after: 6 }, run: [harbour('foreclosure.start')] },
       { when: { after: 18 }, run: [harbour('foreclosure.sappers')] },
       { when: { after: 28 }, run: [council('foreclosure.stalls')] },
@@ -660,8 +676,8 @@ export const FORECLOSURE: Mission = {
   loadout: KIT.issued,
   zones: ZONES,
   marks: MARKS,
-  routes: { ...ROUTES, ...SKY_ROUTES },
-  doors: {},
+  routes: { ...ROUTES, ...SKY_ROUTES, ...SLIP_ROUTES },
+  doors: SLIP_DOORS,
   cutscenes: {
     // Over Holdfast: in from the sea over the flak tower and the stacks, then down over the wall to the Flats where the 14th land.
     briefing: {
@@ -688,7 +704,10 @@ export const FORECLOSURE: Mission = {
     },
     ending: {
       shots: [
-        { from: [-154, 8, -34], via: [-111, 14, -68], to: [-64, 26, -86], lookFrom: [65, 24, -10], lookTo: [65, 58, -10], seconds: 6.6, fov: 62 },
+        // Hold the street through the arrival of the shock front, then pull
+        // back over the salt to catch the trailing metal crossing the wall.
+        { from: [49, 7.4, 74], via: [43, 7.8, 84], to: [38, 5.8, 97], lookFrom: [56, 5, 41], lookTo: [62, 9, 33], seconds: 3.7, fov: 76 },
+        { from: [18, 14, 116], via: [-14, 23, 127], to: [-48, 36, 125], lookFrom: [62, 10, 33], lookTo: [65, 50, -10], seconds: 2.9, fov: 62 },
         { from: [164, 22, -143], via: [148, 17, -135], to: [110, 15, -119], lookFrom: [115, -2, -83], lookTo: [86, -2, -79], seconds: 5.6, fov: 56, caption: 'Holdfast  //  Dry dock' },
         { from: [15, 4, 117], via: [48, 8, 111], to: [83, 13, 98], lookFrom: [50, 3, 68], lookTo: [98, 2, 56], seconds: 5.4, fov: 60, caption: 'Notice served  //  7742-F' },
         { from: [-95, 10, -28], via: [-161, 35, 26], to: [-243, 87, 81], lookFrom: [67, 56, -10], lookTo: [65, 119, -10], seconds: 10.4, fov: 66, fadeOut: 2.8, caption: 'Free Port of Holdfast  //  Closed' },

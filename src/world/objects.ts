@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { clamp, lerp, smoothstep, TAU } from '../core/math';
-import type { Ctx, HazardKind, HazardState, ReactorState, Structure, WorldObjects } from '../core/contracts';
+import type { Ctx, HazardKind, HazardState, NukeSweepOptions, ReactorState, Structure, WorldObjects } from '../core/contracts';
 import { FACE, Geo, type Mat } from './kit/geo';
 import type { Kit } from './kit/kit';
 import { Breakables, type PropLink } from './breakables';
@@ -508,9 +508,9 @@ export class Objects implements WorldObjects {
   }
 
   /** Launches an expanding shockwave ring that shatters structural clusters and walls/pillars/gates sequentially by distance. */
-  nukeSweep(center: THREE.Vector3, maxRadius = 340): void {
-    this.destruction.nukeSweep(center, maxRadius);
-    this.walls.nukeSweep(center, maxRadius);
+  nukeSweep(center: THREE.Vector3, maxRadius = 340, options?: NukeSweepOptions): void {
+    this.destruction.nukeSweep(center, maxRadius, options);
+    this.walls.nukeSweep(center, maxRadius, options?.speed);
   }
 
   /** A blast on the props and the explosives (not the walls). */

@@ -22,8 +22,8 @@ import { headworks } from './headworks';
 import { fuelStore, shopFronts } from './demolition';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { barrier, signPanel, tyres } from '../../kit/props';
-import { signId } from '../../kit/signs';
+import { barrier, tyres } from '../../kit/props';
+import { stencil } from '../../kit/stencil';
 import { Site } from '../outpost/site';
 import { papers } from '../outpost/fittings';
 import type { MapSpec } from '../spec';
@@ -225,7 +225,8 @@ function fuelFarm(k: Kit, site: Site): void {
   }
   site.spec.barrels(147, 0, 68.5, 4);
   for (const dx of [2.7, 5.3]) k.geo.use('steelDark').box(berm.x0 + dx, 1.2, berm.z1, 0.06, 1.2, 0.06);
-  signPanel(k, berm.x0 + 4, 2.4, berm.z1 + 0.2, 0, 3.2, 0.8, signId('TANK FARM'));
+  k.geo.use('paintWhite').tint(0.92, 0.8, 0.52).bevel(berm.x0 + 4, 2.27, berm.z1 + 0.096, 1.55, 0.39, 0.047, 0.031);
+  stencil(k, 'NO SMOKING', berm.x0 + 4, 2.27, berm.z1 + 0.155, 0.426, [0.48, 0.032, 0.01]);
   k.light(FUEL.x, 7, FUEL.z, 'orange', 30, 16);
 }
 

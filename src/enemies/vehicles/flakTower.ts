@@ -419,7 +419,7 @@ export class FlakTower implements ExtraTarget {
       }
     }
 
-    fx.explosion(center, { radius: 22, kind: 'nuke', scale: 2.6 });
+    fx.explosion(center, { radius: 22, kind: 'nuke', scale: 2.6, externalFront: true });
     fx.ring(center, _up, 0xffaa44, 28);
     render.lights.flash(center, 0xffd080, 40, 80, 0.7);
     audio.play('explosion_debris', { position: center, volume: 1 });

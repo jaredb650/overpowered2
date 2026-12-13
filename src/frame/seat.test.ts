@@ -33,6 +33,7 @@ function stub<T>(o: Record<string, unknown>): T {
 let physics: Physics;
 let frame: Frame;
 let rig: SeatRig;
+const campaign = { runner: { mission: { id: '' } } };
 const keys = { down: new Set<string>(), pressed: new Set<string>() };
 const look = { x: 0, y: 0 };
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
@@ -54,6 +55,7 @@ beforeAll(async () => {
   physics.flushQueries();
   const ctx = stub<Ctx>({
     physics,
+    campaign,
     player,
     input: {
       frameLook: look, isDown: (a: string) => keys.down.has(a), pressed: (a: string) => keys.pressed.has(a), labelFor: (a: string) => a,
@@ -75,6 +77,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   frame.clear();
+  campaign.runner.mission.id = '';
   keys.down.clear();
   keys.pressed.clear();
   look.x = look.y = 0;
@@ -89,6 +92,27 @@ const frames = (n: number) => {
 };
 
 describe('boarding', () => {
+  it('reserves interaction for the Holdfast cockpit and protects the hull until startup finishes', () => {
+    frame.clear();
+    campaign.runner.mission.id = 'foreclosure';
+    player.position.set(0, 0, 3);
+    let online = false;
+    frame.kneel(new THREE.Vector3(), 0, () => { online = true; });
+    frames(1);
+    expect(frame.claimsInteract).toBe(true);
+    keys.pressed.add('interact');
+    frames(1);
+    keys.pressed.clear();
+    expect(online && frame.occupied).toBe(true);
+    expect(frame.claimsInteract).toBe(false);
+    const hit = () => player.interceptor!({ amount: 500, type: 'bullet', source: 'test' });
+    hit();
+    expect(frame.health).toBe(FRAME.hull.maxHealth);
+    frames(300);
+    hit();
+    expect(frame.health).toBeLessThan(FRAME.hull.maxHealth);
+  });
+
   it('parks the body where the hits still reach it, and routes hits into the 4000 HP armored hull', () => {
     expect(log.parked).toHaveLength(1);
     expect(log.parked[0]!.exposed).toBe(true);

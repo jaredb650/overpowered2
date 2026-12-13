@@ -32,6 +32,8 @@ export interface Flung {
   velocity: THREE.Vector3;
   spin: THREE.Vector3;
   floor: number;
+  /** Height above grade to preserve if a blast carries this across the port. */
+  groundOffset?: number;
   collider: RAPIER.Collider | null;
   flying: boolean;
 }
@@ -169,6 +171,24 @@ export class Wreck {
     this.tumble.set(rand(-3.2, 3.2), rand(-2.2, 2.2), rand(-3.2, 3.2));
   }
 
+  /** A passing pressure front lifts the hull and its detached pieces, including
+   * pieces that settled long before the strike. A heavier hull travels less. */
+  scatterFrom(origin: THREE.Vector3): void {
+    if (this.carried) return;
+    _p.subVectors(this.root.position, origin).setY(0);
+    const distance = _p.length();
+    const speed = Math.max(18, 43 - 0.085 * distance - 2.2 * this.halfLength);
+    this.toss(_p.normalize().multiplyScalar(speed).setY(speed * 0.56));
+    for (const f of this.flung) {
+      f.velocity.subVectors(f.mesh.position, origin).setY(0).normalize().multiplyScalar(speed * 1.28);
+      f.velocity.y = speed * 0.74;
+      f.spin.set(rand(-6, 6), rand(-4, 4), rand(-6, 6));
+      f.flying = true;
+      f.groundOffset = Math.max(0.12, Math.min(1, f.floor - this.sys.groundUnder(f.mesh.position)));
+      f.collider?.setEnabled(false);
+    }
+  }
+
   /** Physically shoves a wreck along the ground when bumped by a player vehicle, sliding & spinning with realistic weight. */
   shove(pushVel: THREE.Vector3, lift = 1.4, yawSpin = 0): void {
     if (this.carried) return;
@@ -254,8 +274,10 @@ export class Wreck {
       this.rest.set(rand(-0.12, 0.12), root.rotation.y, rand(-0.2, 0.2));
       root.rotation.copy(this.rest);
       this.syncColliders();
-      this.sys.closeGround(root.position, this.rest.y, this.halfWidth, this.halfLength, true);
-      this.blocking = true;
+      if (!this.flattened) {
+        this.sys.closeGround(root.position, this.rest.y, this.halfWidth, this.halfLength, true);
+        this.blocking = true;
+      }
     } else {
       root.rotation.copy(this.rest);
     }
@@ -276,6 +298,9 @@ export class Wreck {
       f.mesh.rotation.x += f.spin.x * dt;
       f.mesh.rotation.y += f.spin.y * dt;
       f.mesh.rotation.z += f.spin.z * dt;
+      if (f.groundOffset !== undefined && f.velocity.y <= 0) {
+        f.floor = this.sys.groundUnder(f.mesh.position) + f.groundOffset;
+      }
       if (f.mesh.position.y > f.floor) continue;
       f.mesh.position.y = f.floor;
       f.flying = false;
@@ -284,6 +309,7 @@ export class Wreck {
       this.thud(f.mesh.position, 9);
       if (f.collider) {
         f.collider.setTranslation(f.mesh.position);
+        if (f.groundOffset !== undefined) f.collider.setEnabled(true);
         f.collider.setRotation(f.mesh.quaternion);
       }
     }
@@ -345,7 +371,8 @@ export class Wreck {
     if (this.flattened) {
       const y = Math.max(0.14, this.root.scale.y - 4 * dt);
       this.root.scale.set(1 + 0.15 * (1 - y), y, 1.04);
-    } else this.fall(dt);
+    }
+    if (!this.flattened || this.airborne || this.velXZ.lengthSq() > 0.04) this.fall(dt);
     if (this.flung.length > 0) this.flight(dt);
     this.cook();
     if (!this.cold) this.smoke(dt);

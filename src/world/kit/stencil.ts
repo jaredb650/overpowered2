@@ -23,7 +23,11 @@ const WORDS = [
   'SALLY', 'GALLERY', 'MESS', 'ARMOURY', 'STACK', 'WAR ROOM',
 ] as const;
 
-export type StencilName = (typeof GLYPHS)[number] | (typeof WORDS)[number];
+// Additional words are included only in an active map's compacted atlas.
+// The full fallback sheet is already occupied by the original Kill House set.
+type PortStencil = 'BONDED QUAY' | 'SALT MARKET' | 'PANS ROAD' | 'TIDE WORKS' | 'PORT CREW' | 'HARBOUR' |
+  'SLIP 02' | 'KEEP CLEAR' | 'NO SMOKING' | 'COLD STORE' | 'WEIGHBRIDGE';
+export type StencilName = (typeof GLYPHS)[number] | (typeof WORDS)[number] | PortStencil;
 
 interface Cell { u0: number; v0: number; u1: number; v1: number; aspect: number }
 interface StencilLayout {

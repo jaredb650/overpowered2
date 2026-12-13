@@ -124,6 +124,7 @@ export class FastRopeHeli extends Vehicle {
     hoverY: number,
     squadIds: readonly EnemyId[],
     tag: string | null,
+    private readonly crewTag: string | null = null,
   ) {
     super(sys, TRANSPORT, tag);
     this.speaker = makeAirSpeaker('transport');
@@ -283,12 +284,20 @@ export class FastRopeHeli extends Vehicle {
     }
   }
 
+  // Campaign orders book every passenger separately from the carrier. Endless waves
+  // instead count seats in manager.queued, including men ejected in a shoot-down.
+  private releaseSeat(enemy: Enemy | null | undefined): void {
+    const { ctx, manager } = this.sys;
+    if (this.crewTag === null) manager.queued = Math.max(0, manager.queued - 1);
+    else if (enemy) ctx.campaign.enlist(enemy, this.crewTag);
+    else ctx.campaign.unitGone(this.crewTag, false, '');
+  }
+
   private launchRappeller(): void {
     const id = this.onboard.shift();
     if (!id) return;
     const { manager } = this.sys;
     const o = manager.outpost;
-    manager.queued = Math.max(0, manager.queued - 1);
 
     const ropeIndex = this.nextRope;
     this.nextRope = ropeIndex === 0 ? 1 : 0;
@@ -304,6 +313,7 @@ export class FastRopeHeli extends Vehicle {
     const spawnAt = _top.clone();
     spawnAt.y -= 1.2;
     const enemy = o && this.squad ? o.enlistInto(this.squad, id, spawnAt) : manager.spawn(id, spawnAt);
+    this.releaseSeat(enemy);
     if (!enemy) return;
 
     enemy.position.copy(spawnAt);
@@ -321,6 +331,7 @@ export class FastRopeHeli extends Vehicle {
     _diff.subVectors(this.egressTarget, this.position);
     const dist = _diff.length();
     if (dist < 6 || this.position.distanceTo(this.hoverPos) > EGRESS_DIST) {
+      if (this.tag !== null) this.sys.ctx.campaign.unitGone(this.tag, false, '');
       this.remove();
       return;
     }
@@ -415,10 +426,10 @@ export class FastRopeHeli extends Vehicle {
     }
     rappelling.length = 0;
     for (const [i, id] of onboard.entries()) {
-      manager.queued = Math.max(0, manager.queued - 1);
       const at = new THREE.Vector3(i % 2 ? -1.75 : 1.75, -1.1, 0.85 - Math.floor(i / 2) * 0.9)
         .applyQuaternion(this.quaternion).add(this.position);
       const e = o && this.squad ? o.enlistInto(this.squad, id, at) : manager.spawn(id, at);
+      this.releaseSeat(e);
       if (e) men.push(e);
     }
     onboard.length = 0;
@@ -588,7 +599,7 @@ export class FastRopeHeli extends Vehicle {
   remove(): void {
     if (this.retired) return;
     if (this.onboard.length > 0) {
-      this.sys.manager.queued = Math.max(0, this.sys.manager.queued - this.onboard.length);
+      for (let i = 0; i < this.onboard.length; i++) this.releaseSeat(null);
       this.onboard.length = 0;
     }
     for (const r of this.rappelling) r.enemy.pinned = false;

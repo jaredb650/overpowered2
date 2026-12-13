@@ -463,7 +463,7 @@ export class CallInManager implements CallinLink {
     this.frameRig?.update(this.ctx.time.playerDt);
     this.tiamatRig?.update(this.ctx.time.dt);
     this.badlandsTerminal?.update(!this.steering && !this.targeting.id && !this.seats.occupied);
-    const canInteract = !this.steering && !this.targeting.id && !this.badlandsTerminal?.open;
+    const canInteract = !this.steering && !this.targeting.id && !this.badlandsTerminal?.open && !this.frameRig?.claimsInteract;
     this.driveables.update(this.ctx.time.playerDt, canInteract);
     this.emplacements.update(dt, canInteract);
     if (this.holstered && !this.aiming && !this.seats.occupied && !this.ctx.player.parked) {

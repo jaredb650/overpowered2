@@ -45,6 +45,34 @@ function canvas(g: Geo, length: number, depth: number, cloth: Rgb): void {
   }
 }
 
+/** Carved fish hung on a timber bracket, a trade sign visible from the
+ * gate and from the square. Rings and white fins are painted on both faces. */
+function tradeSign(g: Geo, paint: Rgb): void {
+  g.tint(...ROPE).cyl(-1.82, 0.96, 0, 1.52, 0.96, 0, 0.081, 0.074, 8);
+  g.cyl(-1.82, 0.18, 0, -1.08, 0.96, 0, 0.071, 0.068, 6);
+  for (const x of [-0.68, 0.62]) {
+    g.tint(...IRON).cyl(x, 0.19, 0, x, 1.04, 0, 0.021, 0.021, 5);
+    g.tint(...TRIM).cyl(x - 0.041, 0.96, 0, x + 0.041, 0.96, 0, 0.089, 0.089, 7);
+  }
+  g.push(0, 0, 0, 0, -Math.PI / 2);
+  g.tint(...paint).lathe([0.12, -0.98, 0.27, -0.61, 0.46, -0.11, 0.49, 0.43, 0.36, 0.85, 0.045, 1.22],
+    0, 0, 0, 12, true);
+  for (const x of [-0.49, -0.23]) {
+    const r = 0.27 + (x + 0.61) * 0.38;
+    g.tint(...TRIM).lathe([r + 0.004, x, r + 0.044, x + 0.104], 0, 0, 0, 12);
+  }
+  g.pop();
+  for (const s of [-1, 1]) {
+    g.tint(...TRIM).cyl(0.77, 0.074, s * 0.32, 0.77, 0.074, s * 0.431, 0.143, 0.133, 10);
+    g.tint(...IRON).cyl(0.785, 0.074, s * 0.43, 0.785, 0.074, s * 0.445, 0.079, 0.079, 10);
+    // Reverse the winding for the back of both fins.
+    const z = s * 0.012;
+    g.tint(...paint).tri(-0.79, 0, z, -1.4, s * 0.55, z, -1.226, 0, z);
+    g.tri(-0.79, 0, z, -1.226, 0, z, -1.4, -s * 0.55, z);
+    g.tint(...TRIM).tri(-0.53 * s, 0.32, z, 0.53 * s, 0.32, z, -0.24, 0.72, z);
+  }
+}
+
 export function fishMarketRig(west: boolean, south: boolean): StructuralClusterSpec {
   const dir = west ? 1 : -1, x = west ? 59.1 : 80.9, z = south ? 35.4 : 20.9;
   const warm = west === south;
@@ -98,6 +126,11 @@ export function fishMarketRig(west: boolean, south: boolean): StructuralClusterS
       }),
     },
   ];
+  if (south) nodes.push({
+    id: 'tradeSign', pos: [x + dir * 1.82, 3.64, z], half: [1.45, 0.68, 0.42], yaw: west ? 0 : Math.PI,
+    kind: 'wall', mat: 'paintWhite', materialClass: 'wood', structuralMaterial: 'timber', hp: 22, tier: 0,
+    anchored: false, supports: ['mast'], supportRole: 'infill', geometry: () => skin(g => tradeSign(g, paint)),
+  });
   return {
     kind: 'sail', tag: 'sail.' + (south ? 'south' : 'north') + (west ? 'West' : 'East'), label: 'MARKET SAIL',
     value: 4500, nodes,

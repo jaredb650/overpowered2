@@ -170,6 +170,19 @@ describe('Destructible Emplaced Machine Guns (Emplacement & Emplacements)', () =
     expect(e3.maxHp).toBe(450);
   });
 
+  it('drops a held trigger the moment its gunner falls off the platform', () => {
+    const env = makeMockEnv();
+    const gun = env.emplacements.place({ pos: new THREE.Vector3(4, 0, 4), yaw: 0, arc: 1.2, level: 1 });
+    const man = { alive: true, position: gun.standAt.clone() };
+    gun.occupy(man, true);
+    gun.aimAt(new THREE.Vector3(4, 1, -16));
+    gun.trigger(true);
+    man.position.y -= 3;
+    gun.update(1 / 60);
+    expect(gun.occupant).toBeNull();
+    expect(gun.shooting).toBe(false);
+  });
+
   it('breaks from gunfire & heavy ordnance, kills hostile gunner, emits world:liquidated, disables interaction, and restores on clear()', () => {
     const env = makeMockEnv();
     const gun = env.emplacements.place({ pos: new THREE.Vector3(4, 0, 4), yaw: 0, arc: 1.2, level: 1 });

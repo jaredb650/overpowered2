@@ -1,10 +1,12 @@
+import type { Structure } from '../../core/contracts';
 import { FRAME } from '../../frame/data';
+import { BREACH, WALL_X0, WALL_X1, WALL_Z } from '../../world/map/holdfast/plan';
 import type { Turn } from '../outpost/route';
 
 // Stable objects let the HUD change pins only at a turn, including on a retreat.
 const pin = (label: string, x: number, y: number, z: number): Turn => ({ label, at: [x, y, z] });
 const shacks = pin('SHANTIES', 96, 0, 67);
-const gate = pin('BREACH', 70, 1, 50);
+const breach = pin('BREACH HERE', BREACH.x, 1.35, BREACH.z + 0.7);
 const square = pin('MARKET', 70, 0, 28);
 const mouth = pin('CRANE AISLE', 56.5, 0, 10);
 const east = pin('QUAY STREET', 117.5, 0, 12);
@@ -24,12 +26,33 @@ const port = pin('HOLDFAST', 65, 7, -10);
 export const SLIP_BOOT_REACH = 7.2;
 type Feet = { x: number; y: number; z: number };
 
+const gaps = new WeakMap<Structure, Turn>();
+
+/** Once the fight ends the route must actually fit through the wall. Each
+ * player takes their nearest opening, including holes made during overwatch. */
+export function marketEntry(x: number, pieces: readonly Structure[] = []): Turn {
+  let nearest = Infinity, turn = square;
+  for (const piece of pieces) {
+    if (piece.stage !== 'breached' || (piece.kind !== 'wall' && piece.kind !== 'gate')) continue;
+    const spec = (piece as Structure & { spec?: { x: number; z: number } }).spec;
+    if (!spec || spec.x < WALL_X0 || spec.x > WALL_X1 || Math.abs(spec.z - WALL_Z) > 0.5 || Math.abs(spec.x - x) >= nearest) continue;
+    nearest = Math.abs(spec.x - x);
+    let gap = gaps.get(piece);
+    if (!gap) {
+      gap = pin('ENTER HERE', spec.x, 0.65, WALL_Z - 1);
+      gaps.set(piece, gap);
+    }
+    turn = gap;
+  }
+  return turn;
+}
+
 /** A null result leaves the screen to the live targets or the interaction prompt. */
-export function portTurn(id: string, { x, y, z }: Feet, seated = false): Turn | null {
+export function portTurn(id: string, { x, y, z }: Feet, seated = false, pieces?: readonly Structure[]): Turn | null {
   switch (id) {
-    case 'shanties': return x < 71 && z > 53 ? shacks : null;
-    case 'wall': return gate;
-    case 'square': return z > 39 ? square : null;
+    case 'shanties': return x < 71 || z < 55 ? shacks : null;
+    case 'wall': return breach;
+    case 'square': return z >= WALL_Z - 1 ? marketEntry(x, pieces) : z > 39 ? square : null;
     case 'smoke':
       if (x > 108 && z < 12 && z > -42) return road;
       return z > 12 || z > 7 && (x < 50 || x > 63) ? mouth : null;

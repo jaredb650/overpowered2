@@ -17,8 +17,8 @@ import {
 } from '../../destruction';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { container, pipe, signPanel, truck } from '../../kit/props';
-import { signId } from '../../kit/signs';
+import { container, pipe, truck } from '../../kit/props';
+import { stencil } from '../../kit/stencil';
 import { Site } from '../outpost/site';
 import type { MapSpec } from '../spec';
 import {
@@ -27,6 +27,7 @@ import {
 } from './props';
 import { freightStack, loadGantry } from './demolition';
 import { dockworks } from './dockworks';
+import { slipGarages } from './garage';
 import { clearOf } from './town';
 import {
   AISLE, APRON, BARRACKS, BOX, CANNERY, CHIMNEY, DYES, E1_STAIR, FLAK, GANTRY, HARBOUR, HARBOUR_STAIRS, LEVEL, QUAY_CRANE,
@@ -86,17 +87,20 @@ function chimney(k: Kit): void {
   g.tint(1);
 }
 
-/** The gantry crane over the west stacks and the aisle: its west leg a static parkour chimney; girder, cab & east leg destructible. */
+/** The west chimney stays climbable through the mission, until the final pressure front. */
 function gantry(k: Kit, site: Site): void {
-  const { z0, z1, x0, x1, under, deck, leg, east, cab } = GANTRY, g = k.geo, zc = (z0 + z1) / 2, hz = (z1 - z0) / 2;
-  // West leg: two static climbable plates from the ground to the girder's top, keeping the parkour chimney climb intact.
-  for (const [a, b] of [[leg.x0, leg.gap0], [leg.gap1, leg.x1]] as const) {
-    g.use('paintYellow').tint(0.62, 0.5, 0.2);
-    g.box((a + b) / 2, deck / 2, zc, (b - a) / 2, deck / 2, hz, FACE.all);
-    g.tint(1);
-    k.collide((a + b) / 2, deck / 2, zc, (b - a) / 2, deck / 2, hz, 'metal');
-  }
-  g.use('hazard').box(leg.gap0 + 0.75, 2.2, z1 + 0.01, 0.75, 0.12, 0.01, FACE.pz);
+  const { z0, z1, x0, x1, under, deck, leg, east, cab } = GANTRY, zc = (z0 + z1) / 2, hz = (z1 - z0) / 2;
+  // Keep each liner one continuous climb face, including during nav sampling.
+  const plates = [[leg.x0, leg.gap0], [leg.gap1, leg.x1]] as const;
+  site.spec.cluster({
+    kind: 'chimney', tag: 'gantry.chimney', label: 'GANTRY LIFT SHAFT',
+    navProxies: plates.map(([a, b]) => k.collide((a + b) / 2, deck / 2, zc, (b - a) / 2, deck / 2, hz, 'metal')),
+    nodes: plates.map(([a, b], i) => ({
+      id: 'guide.' + i, kind: 'column', mat: 'steel', color: [0.62, 0.5, 0.2],
+      pos: [(a + b) / 2, deck / 2, zc], half: [(b - a) / 2, deck / 2, hz],
+      sweepOnly: true, tier: 2, hp: 420, anchored: true, breakup: 'sheet',
+    })),
+  });
 
   // Destructible Gantry Crane superstructure (Tier 2 — Frame ordnance / Howitzer / Nuke topples it across the aisle).
   const e1 = stackTop(stack('E1'));
@@ -236,7 +240,8 @@ function quay(k: Kit, site: Site): void {
   k.stairs(c.stair.foot, c.stair.z, 0, c.stair.top, c.stair.z, d, c.stair.w, 'steel');
   k.light(cx, d + 2.6, cz, 'white', 18, 10);
   site.plan.decks.push({ x0: c.x0, z0: c.z0, x1: c.x1, z1: c.z1 });
-  signPanel(k, cx, d + 2.55, c.z1 + 0.24, 0, 4.4, 1.1, signId('QUAY'));
+  g.use('paintWhite').tint(0.1, 0.22, 0.25).box(cx, d + 2.73, c.z1 - 0.21, 2.82, 0.392, 0.053);
+  stencil(k, 'TIDE WORKS', cx, d + 2.73, c.z1 - 0.14, 0.72, [0.99, 0.87, 0.62]);
 
   // Destructible Quay Crane tower & cantilevered boom cantilevered east over the Slip dockside (Frame/Howitzer ONLY).
   site.spec.cluster(buildQuayCraneCluster([cx, 0, -68.5], {
@@ -322,7 +327,7 @@ function slip(k: Kit, site: Site): void {
     for (const z of [-87, -70, -62]) {
       const px = x + k.rand(-1, 1);
       if (!clearOf(px, z, 1.2) || (z > -78 && ((px > 82 && px < 102 && z < -76) || (px > 109 && px < 127)))) continue;
-      if ((px < 101 && z < -76) || (px > 135 && z < -76)) continue;
+      if ((px < 111 || px > 125) && z < -76) continue;
       g.use('concrete').tint(0.5, 0.48, 0.44);
       k.block('concrete', px - 0.8, y, z - 0.6, px + 0.8, y + 1.05, z + 0.6, 0.05);
       g.use('plywood').tint(0.5, 0.38, 0.26).box(px, y + 1.15, z, 0.85, 0.1, 0.65, FACE.noBottom);
@@ -330,20 +335,19 @@ function slip(k: Kit, site: Site): void {
     }
   }
   // Floods on the rim, the sign, the caisson in the harbour wall.
-  for (const [x, z, yaw] of [[SLIP.x0 + 2, SLIP.z0 - 2, -Math.PI * 0.75], [SLIP.x1 - 2, SLIP.z0 - 2, Math.PI * 0.75], [SLIP.x1 + 5, SLIP.z1 - 2, Math.PI * 0.25]] as const) {
+  for (const [x, z, yaw] of [[SLIP.x0 + 6, SLIP.z0 - 2, -Math.PI * 0.75], [SLIP.x1 - 2, SLIP.z0 - 2, Math.PI * 0.75], [SLIP.x1 + 5, SLIP.z1 - 2, Math.PI * 0.25]] as const) {
     k.mast(x, z, 0, 10, yaw, 'white', 80, 34);
   }
   // Work lights strung over the basin, so the hold is fought in light.
   for (const x of [98, 118, 138]) k.light(x, y + 7, -74, 'white', 46, 22);
   // The cable runs along the far wall, clear of the courier and the Frame.
-  bulbs(k, SLIP.x0 + 2, 6.5, SLIP.z0 - 2, SLIP.x1 - 2, 6.5, SLIP.z0 - 2, 'emissiveOrange', 0);
-  signPanel(k, 131, 3.2, SLIP.z1 + 0.4, 0, 4, 1, signId('DRY DOCK'));
-  k.geo.use('steelDark').cyl(131, 0, SLIP.z1 + 0.3, 131, 2.6, SLIP.z1 + 0.3, 0.08, 0.08, 6, false, true);
+  bulbs(k, SLIP.x0 + 6, 6.5, SLIP.z0 - 2, SLIP.x1 - 2, 6.5, SLIP.z0 - 2, 'emissiveOrange', 0);
+
   g.use('rust').tint(0.55);
   g.bevel(118, HARBOUR.walk / 2 + 0.3, HARBOUR.z1 + 0.05, 9, HARBOUR.walk / 2 + 0.3, 0.12, 0.05);
   g.tint(1);
-  // The 14th's way in: the south ramp. Barrels at the foot of the east one.
-  site.spec.barrels(140, y, -84, 3);
+  // The 14th's way in: the south ramp. Keep the barrels beside the east ramp, clear of the trucks.
+  site.spec.barrels(135, y, -73, 3);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -444,7 +448,7 @@ function livedInYard(k: Kit): void {
     bollard(k, x, SLIP.z1 + 0.8);
     bollard(k, x, SLIP.z0 - 0.8);
   }
-  for (const z of [-98, -86, -72, -60, -40, -28, -16, -4, 6]) {
+  for (const z of [-98, -72, -60, -40, -28, -16, -4, 6]) {
     bollard(k, SEA.eastX - 1.1, z);
   }
   for (const x of [0, 44, 68, 92, 116, 152]) {
@@ -479,7 +483,7 @@ function livedInYard(k: Kit): void {
   }
 
   const cageSpots: readonly (readonly [number, number, number])[] = [
-    [52, -96, 0.3], [64, -76, 1.1], [78, -88, 0.4], [158, -74, -0.5], [128, -4, 0.2], [86, -42, 0.8],
+    [52, -96, 0.3], [64, -76, 1.1], [78, -75, 0.4], [158, -74, -0.5], [128, -4, 0.2], [86, -42, 0.8],
   ];
   for (const [cx, cz, yaw] of cageSpots) {
     if (clearOf(cx, cz, 1.3)) lobsterCages(k, cx, cz, yaw);
@@ -493,7 +497,7 @@ function livedInYard(k: Kit): void {
   }
 
   const pallets: readonly (readonly [number, number])[] = [
-    [28, -74], [28, -86], [64, -84], [108, -4], [128, -12], [128, -26], [158, -56], [6, -86],
+    [28, -74], [28, -86], [67, -75], [108, -4], [128, -12], [128, -26], [158, -56], [6, -86],
   ];
   for (let i = 0; i < pallets.length; i++) {
     const [px, pz] = pallets[i]!;
@@ -502,13 +506,13 @@ function livedInYard(k: Kit): void {
     else drumCluster(k, px, pz, 3);
   }
 
-  // Signs are freestanding. Both the container yard and cannery can disappear.
-  for (const [x, z, yaw, sign] of [[108.5, -22, Math.PI / 2, 'CRANE 04'], [129.6, -10, -Math.PI / 2, 'CANNERY']] as const) {
-    k.push(x, 0, z, yaw);
-    for (const u of [-1.65, 1.65]) k.geo.use('steelDark').box(u, 2.4, -0.2, 0.075, 2.4, 0.075);
-    signPanel(k, 0, 4.4, 0, 0, 4, 1, signId(sign));
-    k.pop();
-  }
+  // Reserve loading space on the apron without leaving signs in midair
+  // if the neighbouring cannery comes down.
+  k.push(127.2, 0, -10, -Math.PI / 2);
+  for (const u of [-1.45, 1.45]) k.geo.use('steelDark').box(u, 1.1, -0.075, 0.057, 1.1, 0.061);
+  k.geo.use('paintWhite').tint(0.1, 0.25, 0.31).bevel(0, 2.03, 0, 1.8, 0.453, 0.041, 0.04);
+  stencil(k, 'COLD STORE', 0, 2.03, 0.061, 0.51, [0.95, 0.85, 0.66]);
+  k.pop();
 }
 
 export function authorYard(k: Kit, spec: MapSpec): void {
@@ -517,6 +521,7 @@ export function authorYard(k: Kit, spec: MapSpec): void {
   quay(k, site);
   slip(k, site);
   dockworks(site);
+  slipGarages(k, site);
   harbour(k, site);
   shed(k, site);
   yardClusters(site);

@@ -289,7 +289,7 @@ export class VehicleSystem implements VehicleTargets {
         : false;
       const drop = (sameAsSpawn ? route[1] : first) ?? at;
       const lz = new THREE.Vector3(...drop.at);
-      this.spawnTransport(_a.set(...at.at), lz, lz.y + 12, order.crew ?? [], crewTag ?? order.tag);
+      this.spawnTransport(_a.set(...at.at), lz, lz.y + 12, order.crew ?? [], order.tag, crewTag);
       return;
     }
     if (order.kind === 'doorGunner') {
@@ -308,6 +308,9 @@ export class VehicleSystem implements VehicleTargets {
     this.spawnGround(order.kind, {
       x: at.at[0], y: at.at[1], z: at.at[2],
       route: route.map(m => ({ x: m.at[0], z: m.at[2], hold: m.hold ?? 0 })),
+      grade: order.followGrade ? route.map(m => m.at) : undefined,
+      dormantFor: order.followGrade ? (route[0]?.hold ?? 0) + 2.1 : undefined,
+      maxHostile: this.ctx.campaign.runner?.mission.maxHostile,
       tag: order.tag, crew: order.crew ?? [], crewTag, holds: !!order.holds, holdYaw: hold?.yaw ?? NaN, parked: order.state === 'parked',
     });
   }
@@ -722,8 +725,8 @@ export class VehicleSystem implements VehicleTargets {
     return c;
   }
 
-  spawnTransport(from: THREE.Vector3, lz: THREE.Vector3, hoverY: number, squadIds: readonly EnemyId[], tag: string | null = null): FastRopeHeli {
-    const heli = new FastRopeHeli(this, this.materials, from, lz, hoverY, squadIds, tag);
+  spawnTransport(from: THREE.Vector3, lz: THREE.Vector3, hoverY: number, squadIds: readonly EnemyId[], tag: string | null = null, crewTag: string | null = null): FastRopeHeli {
+    const heli = new FastRopeHeli(this, this.materials, from, lz, hoverY, squadIds, tag, crewTag);
     this.live.push(heli);
     this.flag(heli);
     return heli;

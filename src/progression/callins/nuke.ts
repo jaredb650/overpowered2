@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
-import type { Ctx, DamageInfo, LoopHandle } from '../../core/contracts';
+import type { Ctx, DamageInfo, LoopHandle, RadialBand } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
 import { NUKE as N } from '../data';
@@ -16,6 +16,9 @@ import { GroundRing } from './ground';
 import { everyone, type Strike, type StrikeKit, type StrikeOrder } from './shared';
 
 const HOLDFAST = MISSION_ID === 'foreclosure';
+const HARBOUR_FRONT = { speed: N.holdfastFrontSpeed, liftWreckage: true };
+// Pressure waves number up from 1. Splinters reserve -1 for a fresh slot.
+let nextNukeBand = -1;
 
 /** A 32 KiB tile of overlapping, differently sized billows. Bake the ridges once
  * on mission load so the dock closeup takes four filtered samples per pixel. */
@@ -165,19 +168,32 @@ void main() {
 const FRONT_FRAG = /* glsl */ `
 precision highp float;
 uniform float uPower;
+#ifdef HOLDFAST
+uniform float uHeight;
+#endif
 varying vec3 vN;
 varying vec3 vView;
 varying float vY;
 void main() {
   float f = 1.0 - abs(dot(normalize(vN), normalize(vView)));
+#ifdef HOLDFAST
+  // A thin incandescent foot and the much fainter condensation wall above.
+  // Keep the bright part a few metres high as the arch crosses the harbour,
+  // so a slab can read in silhouette all the way through its tumble.
+  float y = vY * uHeight;
+  float wall = pow(f, 4.0) * 1.15;
+  float base = (1.0 - smoothstep(0.15, 2.8, y)) * 2.1 + 0.26 * exp(-y * 0.26);
+#else
   float wall = pow(f, 3.0) * 3.5;
   float base = smoothstep(0.32, 0.0, vY) * 2.6;
+#endif
   vec3 c = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.95, 0.88), f) * (wall + base);
   gl_FragColor = vec4(c * uPower, 1.0);
 }`;
 
 export const nukeFrontMaterial = (): THREE.ShaderMaterial => new THREE.ShaderMaterial({
-  vertexShader: FRONT_VERT, fragmentShader: FRONT_FRAG, uniforms: { uPower: { value: 1 } },
+  vertexShader: FRONT_VERT, fragmentShader: FRONT_FRAG, uniforms: { uPower: { value: 1 }, uHeight: { value: 0 } },
+  defines: HOLDFAST ? { HOLDFAST: 1 } : {},
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
 });
 
@@ -406,6 +422,7 @@ export class Nuke implements Strike {
     amount: 999999, type: 'true', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 90, source: 'nuke',
   };
   private readonly bodies: BodyQuery;
+  private readonly band: RadialBand = { id: --nextNukeBand, inner: 0, outer: 0, top: 2.3 };
   private wakeIn = 0;
 
   constructor(private readonly kit: StrikeKit, order: StrikeOrder, private readonly aftermath: NukeAftermath) {
@@ -447,7 +464,9 @@ export class Nuke implements Strike {
       return false;
     }
 
-    return this.expand(dt);
+    // The siren keeps real time. After impact the harbour's wall, loose bodies,
+    // camera and structural sweeps must cross each other on simulation time.
+    return this.expand(HOLDFAST ? this.kit.ctx.time.dt : dt);
   }
 
   private launch(): void {
@@ -463,6 +482,7 @@ export class Nuke implements Strike {
     const { audio, camera, fx, render, time } = this.kit.ctx;
     this.detonatedAt = this.t;
     this.zero.copy(p);
+    if (HOLDFAST) this.zero.y = Math.min(0, p.y);
     this.kit.ordnance.clear();
     this.siren?.stop(0.05);
     this.siren = null;
@@ -470,21 +490,21 @@ export class Nuke implements Strike {
 
     audio.play('nuke_blast', { unaffectedByTime: true });
     audio.play('nuke_tail', { unaffectedByTime: true, delay: 0.4 });
-    render.post.flash('#ffffff', N.whiteout, N.whiteoutSeconds);
-    render.post.chromatic(2, 1.6);
-    render.post.radialBlur(1, 1.1);
+    render.post.flash('#ffffff', N.whiteout, HOLDFAST ? N.holdfastWhiteoutSeconds : N.whiteoutSeconds);
+    render.post.chromatic(2, HOLDFAST ? 0.85 : 1.6);
+    render.post.radialBlur(1, HOLDFAST ? 0.66 : 1.1);
     render.lights.flash(p, '#ffe8c0', 400, 260, 1.4);
     camera.fovPunch(24, 1.4);
     camera.addTrauma(1);
     time.hitStop(0.16, 0.02);
-    fx.explosion(p, { radius: 60, kind: 'nuke', scale: 4 });
-    fx.ring(p, _up, '#ffffff', 120);
+    fx.explosion(p, { radius: 60, kind: 'nuke', scale: 4, externalFront: HOLDFAST });
+    if (!HOLDFAST) fx.ring(p, _up, '#ffffff', 120);
     fx.heatShimmer(p, 90, 6);
-    this.front.position.copy(p);
+    this.front.position.copy(this.zero);
     this.front.visible = true;
     this.aftermath.begin(p);
     if (!this.kit.cosmetic) {
-      (this.kit.ctx.world?.objects as { nukeSweep?: (c: THREE.Vector3, r?: number) => void } | undefined)?.nukeSweep?.(this.zero, 360);
+      this.kit.ctx.world?.objects?.nukeSweep?.(this.zero, 360, HOLDFAST ? HARBOUR_FRONT : undefined);
       this.kit.ctx.campaign?.signal?.('nuke:detonated');
       (this.kit.ctx.events as unknown as { emit?: (type: string, payload: unknown) => void })?.emit?.('nuke:detonated', { position: this.zero.clone() });
     }
@@ -492,11 +512,13 @@ export class Nuke implements Strike {
 
   /** Drives the shock front. Everything dies as it arrives, not on the same frame. */
   private expand(dt: number): boolean {
+    if (dt <= 0) return false;
     const { enemies, fx, player, render } = this.kit.ctx;
     const prev = this.frontRadius;
-    this.frontRadius = Math.min(N.maxRadius, this.frontRadius + N.frontSpeed * dt);
+    this.frontRadius = Math.min(N.maxRadius, this.frontRadius + (HOLDFAST ? HARBOUR_FRONT.speed : N.frontSpeed) * dt);
     const r = this.frontRadius;
     this.front.scale.set(r, r * 0.26, r);
+    this.frontMat.uniforms.uHeight!.value = this.front.scale.y;
     this.frontMat.uniforms.uPower!.value = clamp(1.3 - r / N.maxRadius);
 
     const count = enemies.query(this.zero, r, this.near);
@@ -538,6 +560,15 @@ export class Nuke implements Strike {
 
   /** Corpses and limbs take their shove from a band that travels with the front. */
   private launchBodies(prev: number, r: number, dt: number): void {
+    const { physics } = this.kit.ctx;
+    if (HOLDFAST && physics.radialBand) {
+      // The world listeners also know about sleeping, instanced debris which
+      // has no body to find in a Rapier query. Never push a second time here.
+      this.band.inner = prev;
+      this.band.outer = r;
+      physics.radialBand(this.zero, N.maxRadius, 360, this.band);
+      return;
+    }
     this.wakeIn -= dt;
     if (this.wakeIn <= 0) {
       this.wakeIn = 0.1;
@@ -564,7 +595,7 @@ export class Nuke implements Strike {
     player.launch(_vel.set(_dir.x * shove, 15, _dir.z * shove));
     camera.addTrauma(1);
     camera.kick(0.08, 0, 0.06);
-    render.post.flash('#ffb060', 1.2, 0.8);
+    render.post.flash('#ffb060', HOLDFAST ? 0.38 : 1.2, HOLDFAST ? 0.33 : 0.8);
     audio.play('explosion_debris');
   }
 

@@ -3,8 +3,8 @@
 import { buildGateTowerCluster, type StructuralClusterSpec, type StructuralNodeSpec } from '../../destruction';
 import type { Kit } from '../../kit/kit';
 import type { Site } from '../outpost/site';
-import { placard, skin } from './demolition';
-import { MAIN_GATE, WALL_Z, WEST_GATE, WEST_X } from './plan';
+import { skin } from './demolition';
+import { MAIN_GATE, type Vec, WALL_Z, WEST_GATE, WEST_X } from './plan';
 
 type Part = StructuralNodeSpec;
 const SALT = [0.84, 0.76, 0.59] as const;
@@ -129,6 +129,45 @@ function house(x: number, z: number, lift: number, tag: string, label: string, g
   return { ...tower, nodes };
 }
 
+/** Foundry lettering on a bolted, green-enamel casting. One plate comes
+ * away from each face of the bridge, with its lettering still attached. */
+function gateName(pos: Vec, yaw: number, w: number, h: number, supports: string[]): Part {
+  return {
+    id: 'placard', pos, yaw, half: [w / 2, h / 2, 0.09], hp: 52, tier: 1, kind: 'wall', mat: 'paintWhite',
+    materialClass: 'metal', supportRole: 'infill', anchored: false, supports, breakup: 'sheet',
+    geometry: () => skin(g => {
+      g.tint(0.045, 0.19, 0.21).bevel(0, 0, -0.025, w / 2, h / 2, 0.057, 0.042);
+      for (const side of [-1, 1]) {
+        g.tint(...OCHRE).box(0, side * h * 0.432, 0.041, w * 0.465, 0.023, 0.019);
+        for (const tier of [-1, 0, 1]) {
+          const x = side * w * 0.477, y = tier * h * 0.39;
+          g.tint(...SALT).cyl(x, y, 0.026, x, y, 0.084, 0.047, 0.047, 6);
+        }
+      }
+      const unit = w / 86, stroke = unit * 0.87;
+      g.tint(1.0, 0.91, 0.68);
+      // Each run uses a 6 by 10 grid. Chamfered corners echo the cast rim.
+      function line(letter: number, ...points: number[]): void {
+        for (let i = 2; i < points.length; i += 2) {
+          const a = points[i - 2]!, b = points[i - 1]!, c = points[i]!, d = points[i + 1]!;
+          const x = (letter - 3.5) * 9.66 + (a + c) / 2 - 3, y = (b + d) / 2 - 5;
+          g.push(x * unit, y * unit, 0.063, 0, Math.atan2(d - b, c - a));
+          g.box(0, 0, 0, Math.hypot(c - a, d - b) * unit / 2 + stroke * 0.56, stroke, 0.046);
+          g.pop();
+        }
+      }
+      line(0, 0, 0, 0, 10); line(0, 6, 0, 6, 10); line(0, 0, 5, 6, 5);
+      line(1, 1, 0, 0, 1, 0, 9, 1, 10, 5, 10, 6, 9, 6, 1, 5, 0, 1, 0);
+      line(2, 0, 10, 0, 0, 6, 0);
+      line(3, 0, 0, 0, 10, 4, 10, 6, 8, 6, 2, 4, 0, 0, 0);
+      line(4, 0, 0, 0, 10, 6, 10); line(4, 0, 5, 4.5, 5);
+      line(5, 0, 0, 2.5, 10, 3.5, 10, 6, 0); line(5, 1, 3, 5, 3);
+      line(6, 6, 9, 5, 10, 1, 10, 0, 9, 0, 6.5, 6, 3.5, 6, 1, 5, 0, 1, 0, 0, 1);
+      line(7, 0, 10, 6, 10); line(7, 3, 10, 3, 0);
+    }),
+  };
+}
+
 function bridge(tower: StructuralClusterSpec): StructuralClusterSpec {
   const x = MAIN_GATE.x, z = WALL_Z - 0.25, y = 9.49;
   const lintel: Part = {
@@ -145,8 +184,8 @@ function bridge(tower: StructuralClusterSpec): StructuralClusterSpec {
     }),
   };
   return { ...tower, nodes: [...tower.nodes, lintel,
-    placard('HOLDFAST', [x, y, z + 1.24], 0, 9.55, 2.12, ['lintel']),
-    { ...placard('HOLDFAST', [x, y, z - 1.24], Math.PI, 9.55, 2.12, ['lintel']), id: 'marketFace' },
+    gateName([x, y, z + 1.24], 0, 9.55, 2.12, ['lintel']),
+    { ...gateName([x, y, z - 1.24], Math.PI, 9.55, 2.12, ['lintel']), id: 'marketFace' },
   ] };
 }
 
@@ -171,7 +210,7 @@ function haulSpan(tower: StructuralClusterSpec): StructuralClusterSpec {
       g.tint(...INK).box(0, 0, -0.7, 3.89, 0.86, 0.24);
     }),
   };
-  return { ...tower, nodes: [...tower.nodes, truss, placard('HOLDFAST', [x - 1.016, y, z], -Math.PI / 2, 7.38, 1.49, ['hoist'])] };
+  return { ...tower, nodes: [...tower.nodes, truss, gateName([x - 1.016, y, z], -Math.PI / 2, 7.38, 1.49, ['hoist'])] };
 }
 
 export function headworks(k: Kit, site: Site): void {

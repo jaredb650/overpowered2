@@ -979,6 +979,13 @@ export class Frame {
     player.carry(_at);
   }
 
+  /** While a mission interaction owns E, a truck rolling into reach cannot
+   * hijack the same press or put a second interaction over the pilot prompt. */
+  get claimsInteract(): boolean {
+    const k = this.kneelState;
+    return !!(k && (k.unprompt || k.standing >= 0)) || !!this.interactionReserved?.();
+  }
+
   private updateKneel(dt: number): void {
     const ks = this.kneelState;
     if (!ks) return;
@@ -1835,6 +1842,8 @@ export class Frame {
    */
   private hit(damage: PlayerDamage): boolean {
     if (!this.deployed || this.health <= 0) return false;
+    // Foreclosure keeps the assault live through boarding. Absorb hits until the pilot has control.
+    if (this.boot < 1 && this.ctx.campaign?.runner?.mission.id === 'foreclosure') return true;
     if (routeOpenSeatHit(damage, this.walker.feet, this.walker.viewYaw, this.stats.openSeat)) {
       return false;
     }

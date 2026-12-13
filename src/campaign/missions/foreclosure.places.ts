@@ -3,8 +3,8 @@
  * mark and the map test holds it to that: marks on walkable ground, battles with a firing line and cover on both sides, the gunship's
  * targets in sight from its orbit, the Frame's routes clear at its width. x east, z south, the salt at y 0, north is -z.
  */
-import type { Mark, Zone } from '../types';
-import { AISLE, GANTRY, LEVEL, WALL_X0, WALL_X1, WALL_Z, stack, stackTop } from '../../world/map/holdfast/plan';
+import type { DoorDef, Mark, Zone } from '../types';
+import { AISLE, BAY_OPENING, GANTRY, LEVEL, SLIP_BAYS, SLIP_LANES, WALL_X0, WALL_X1, WALL_Z, stack, stackTop } from '../../world/map/holdfast/plan';
 
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Zone => ({ min: [x0, y0, z0], max: [x1, y1, z1] });
 /** yaw as a camera's: 0 looks north (-z), π/2 west, π south. */
@@ -38,7 +38,8 @@ export const PLACES: Readonly<Record<string, Mark>> = {
   wallGunWest: at(40, pad, 46.4, S),
   wallGunEast: at(100, pad, 46.4, S),
   breach: at(55, 0, 52, N),
-  breachKit: at(58, 0, 62, N),
+  // In front of the checkpoint, clear of the west gun's bearing and the Bailiff's run.
+  breachKit: at(63, 0, 60, N),
   eastBureau: at(118, 0, 66, N),
   eastMilitia: at(112, step, 48.6, S),
   lanes: at(48, 0, 29, E),
@@ -70,7 +71,7 @@ export const PLACES: Readonly<Record<string, Mark>> = {
   mother: at(-90, 0, -10, S),
   deckCrew: at(-86, 0, 0, W),
   deckGun: at(-92, 0, 2, W),
-  satchelRack: at(54, 0, 82, N),
+  satchelRack: at(44, 0, 89, N),
   howitzerPod: at(35, 0, -96, W),
   convoyTruck1: at(-66, 0, -44, E),
   convoyTruck2: at(-78, 0, 12, E),
@@ -148,6 +149,10 @@ export const ZONES: Readonly<Record<string, Zone>> = {
  * hit by the flak tower over the stacks, and burning down toward the Slip. It is in the ground in the dry dock by `courierWreck`.
  */
 export const SKY: Readonly<Record<string, Mark>> = {
+  slipAirIn: at(65, 43, -200),
+  slipAirNorth: at(95, 26, -96),
+  slipAirEast: at(138, 22, -61),
+  slipRopeIn: at(118, 48, -197),
   courierOffshore: at(224, 76, 166),
   courierIn: { at: [150, 70, 90], travel: 5.6 },
   courierTown: { at: [100, 60, 40], travel: 2.55 },
@@ -174,6 +179,7 @@ export const ROUTES: Readonly<Record<string, readonly string[]>> = {
 
 /** Lists the mission flies or fires along, kept out of ROUTES because the map keeps its dressing off every ROUTES line. */
 export const SKY_ROUTES: Readonly<Record<string, readonly string[]>> = {
+  slipPursuit: ['slipAirNorth', 'slipAirEast'],
   // `courier`: its flight (SKY), and the flak tower's four guns that shoot it down.
   courier: ['courierOffshore', 'courierIn', 'courierTown', 'courierSquare', 'courierHit', 'courierBurning', 'courierFall'],
   flak: ['flakGun1', 'flakGun2', 'flakGun3', 'flakGun4'],
@@ -182,8 +188,8 @@ export const SKY_ROUTES: Readonly<Record<string, readonly string[]>> = {
 /** The names the skeleton's beats use. A beat that starts naming another place adds it here. */
 const NAMED = [
   'lz', 'shanties', 'gate', 'square', 'quay', 'slip', 'frame', 'harbour', 'pans', 'outerShacks', 'breachKit',
-  'eastBureau', 'eastMilitia', 'lanes', 'stacks', 'hoist', 'quayRoad', 'craneCab', 'thresherRack', 'quayHealth', 'quayArmour', 'slipNorth',
-  'slipEast', 'slipWest', 'backStreet', 'backTank', 'flakTower', 'mother', 'deckCrew',
+  'eastBureau', 'eastMilitia', 'lanes', 'stacks', 'hoist', 'quayRoad', 'craneCab', 'thresherRack', 'quayHealth', 'quayArmour',
+  'backStreet', 'backTank', 'flakTower', 'mother', 'deckCrew',
   // Beats 1 to 6 (stage 9): the overwatch's targets, the wall, the market's roofs, the war's battles, the courier's wreck.
   'sniperShack', 'trench', 'fuelDepot', 'roofGunWest', 'roofGunEast', 'aaWest', 'aaEast', 'openGround', 'wallGunWest', 'wallGunEast',
   'breach', 'marketRoofWest', 'marketRoofEast', 'marketRoofNorth', 'courierWreck', 'flatsBureau', 'flatsMilitia', 'westBureau',
@@ -194,9 +200,29 @@ const NAMED = [
 ];
 
 /** The mission's marks: what its beats name and what its routes run through. */
+// Vehicle centres, including the enclosed, shuttered service bays. Only the end of a run has
+// room for a dismount. Carriers sit behind their own shutter until it has cleared the roof.
+const arrivals: Record<string, Mark> = { slipRopeDrop: at(118, slip, -75.8) };
+export const SLIP_DOORS: Record<string, DoorDef> = {};
+export const SLIP_ROUTES: Record<string, readonly string[]> = { slipRope: ['slipRopeDrop'] };
+for (const { side, start, dir, door, ramp } of SLIP_BAYS) {
+  for (const [lane, z] of Object.entries(SLIP_LANES)) {
+    const id = lane + side;
+    const scout = lane === 'scout';
+    const delay = (dir > 0) === scout ? 1.6 : 2.5;
+    SLIP_DOORS[id] = { at: [door, 0, z], yaw: dir * Math.PI / 2, ...BAY_OPENING, kind: 'shutter', seconds: 1.3, start: 0, look: 'panel' };
+    arrivals[id] = { ...at(start, 0, z), hold: delay };
+    arrivals[id + 'Top'] = at(ramp.top, 0, z);
+    arrivals[id + 'Foot'] = at(ramp.foot, slip, z);
+    arrivals[id + 'Stop'] = at(ramp.foot + dir * (scout ? 3.3 : 6.4), slip, z);
+    SLIP_ROUTES[id] = [id, id + 'Top', id + 'Foot', id + 'Stop'];
+  }
+}
+
 export const MARKS: Readonly<Record<string, Mark>> = {
   ...Object.fromEntries(Object.entries(PLACES).filter(([id]) => NAMED.includes(id) || Object.values(ROUTES).some(r => r.includes(id)))),
   ...SKY,
+  ...arrivals,
 };
 
 /** The Frame's routes, by id in ROUTES. */

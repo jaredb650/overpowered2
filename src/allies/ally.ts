@@ -52,6 +52,8 @@ export class Ally implements Vitals, Foe {
   mount: AllyMount | null = null;
   /** Another squad's man, fighting his own battle (a mission's `battle`): a held E is not his order. A tap still reaches him. */
   detached = false;
+  /** The campaign owns the body's motion until touchdown or dismount. */
+  inTransit = false;
   /** Scripted essential wingman (e.g. Viper-1/2): never downs or dies; clamps at 25% HP and regenerates. */
   essential = false;
   /** Frontline invasion troop: dies directly at 0 HP without a downed/revive state or HUD kill-feed spam. */
@@ -119,7 +121,7 @@ export class Ally implements Vitals, Foe {
     this.order = 'post';
     this.leader = null;
     this.mount = null;
-    this.detached = false;
+    this.detached = this.inTransit = false;
     this.essential = false;
     this.expendable = false;
     this.scriptedGoal = null;

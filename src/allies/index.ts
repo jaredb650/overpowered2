@@ -468,6 +468,7 @@ export class AllySystem implements GameSystem {
   }
 
   private updateUp(a: Ally, dt: number, now: number): void {
+    if (a.inTransit) return;
     const e = a.body;
     const inj = a.injuries;
     if (a.essential) {
@@ -770,13 +771,13 @@ export class AllySystem implements GameSystem {
    */
   manGun(a: Ally, now: number): boolean {
     const g = a.mount;
-    if (!g || a.order !== 'post' || a.patient || a.state !== 'up') {
+    if (!g || a.order !== 'post' || a.patient || a.state !== 'up' || a.body.downed || a.body.carried) {
       if (a.manning) this.dismount(a);
       return false;
     }
     const e = a.body;
     const p = this.ctx.player.position;
-    const seated = Math.hypot(e.position.x - g.standAt.x, e.position.z - g.standAt.z) < 0.75;
+    const seated = e.position.distanceToSquared(g.standAt) < 0.75 ** 2;
     const player = Math.hypot(p.x - g.standAt.x, p.z - g.standAt.z) < GUN_YIELD;
     if (!a.manning) {
       if (!seated || player || !g.occupy(a)) return false;
@@ -1132,7 +1133,7 @@ export class AllySystem implements GameSystem {
    * A head or heart hit is a hard hit rather than a death: he wears a helmet and he is worth reviving.
    */
   hurt(a: Ally, amount: number, point: THREE.Vector3, dir: THREE.Vector3, bone: number | undefined, region: GoreRegion, type: DamageType, source: string): void {
-    if (a.state === 'dead' || amount <= 0) return;
+    if (a.inTransit || a.state === 'dead' || amount <= 0) return;
     const { ctx } = this;
     const now = ctx.time.elapsed;
     const char = a.body.char;

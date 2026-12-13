@@ -103,6 +103,15 @@
 .fc-boss .fc-phase { color: #fff1c5; font-size: 1.02rem; letter-spacing: 0.025em; }
 /* Drop below the gunner/Frame seat title banner and leg-yaw compass so neither overlaps. */
 .hud:has(.gn) .fc-bar { top: 11.2rem; }
+/* The Juggernaut can now follow the pilot through the entire handoff.
+   Reserve a short line below the boot panel, then above the site orders. */
+.hud:has(.fc-bar) .boss { top: 5.9rem; width: 28rem; margin-left: -14rem; }
+.hud:has(.fc-bar) .boss .bs-name { font-size: 1.35rem; }
+.hud:has(.fc-bar) .boss .bs-bar { height: 0.82rem; }
+.hud:has(.fc-boot.on) .boss { top: 12.4rem; }
+.hud:has(.fc-bar):has(.gn) .boss { top: 8.1rem; }
+.hud:has(.fc-boot.on):has(.gn) .boss { top: 17.5rem; }
+.hud:has(.fc-bar):has(.ms-cinema) .boss { display: none !important; }
 
 .fc-head { display: flex; align-items: baseline; gap: 0.7rem; margin-bottom: 0.32rem; }
 .fc-title { font: 1.2rem/1 var(--display); letter-spacing: 0.05em; color: var(--amber); text-shadow: var(--edge); }
@@ -112,8 +121,15 @@
 
 .fc-track { height: 0.48rem; background: rgba(0, 0, 0, 0.65); border: 0.08rem solid rgba(255, 255, 255, 0.12); overflow: hidden; }
 .fc-fill { height: 100%; width: 100%; background: var(--amber); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.12s linear; }
-.fc-fill.boss, .fc-fill.op-health { background: linear-gradient(90deg, #c92a22, #ff6b3d); }
+.fc-fill.fc-health, .fc-fill.op-health { background: linear-gradient(90deg, #c92a22, #ff6b3d); }
 
+/* The Ironclad changes tactics at 68% and 34% integrity. */
+.fc-boss .fc-track { position: relative; height: 0.78rem; border-color: #f7e4d257; }
+.fc-ironclad .fc-track::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to right, transparent 34%, #180f0a 34% calc(34% + 2px),
+    transparent calc(34% + 2px) 68%, #180f0a 68% calc(68% + 2px), transparent calc(68% + 2px));
+}
 .fc-clause {
   margin-top: 0.34rem;
   font-size: 0.78rem;

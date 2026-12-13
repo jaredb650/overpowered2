@@ -305,6 +305,30 @@ describe('Holdfast', () => {
     expect(blocked).toEqual([]);
   });
 
+  it('keeps both garage lanes on each dry-dock ramp clear through to the dismount', async () => {
+    const { HUMVEE, TRUCK } = await import('../../../enemies/vehicles/data');
+    const { roadHeight } = await import('../../../enemies/vehicles/drive');
+    const blocked: string[] = [];
+    for (const id of Object.keys(places.SLIP_DOORS)) {
+      const road = places.SLIP_ROUTES[id]!.map(key => places.MARKS[key]!.at);
+      const [start, , z] = road[0]!, [stop] = road[road.length - 1]!;
+      const { halfWidth, halfLength } = id.startsWith('scout') ? HUMVEE : TRUCK;
+      const dir = Math.sign(stop - start);
+      // Sweep the width including mirrors and a roof gunner, right to each bumper.
+      const slice = new physics.R.Cuboid(0.16, 1.9, halfWidth + 0.25);
+      for (let d = -halfLength; d < Math.abs(stop - start) + halfLength; d += 0.3) {
+        const x = start + d * dir, y = roadHeight(road, x, z);
+        const floor = floorUnder(x, y, z);
+        if (floor === null || Math.abs(floor - y) > 0.08) blocked.push(id + ' missing road at ' + r2(x));
+        physics.world.intersectionsWithShape(V(x, y + 2.04, z), new THREE.Quaternion(), slice, () => {
+          blocked.push(id + ' blocked at ' + r2(x));
+          return false;
+        }, undefined, ((0xffff << 16) | CG.World) >>> 0);
+      }
+    }
+    expect(blocked.slice(0, 20)).toEqual([]);
+  });
+
   it('clears every Frame route at 3.6 m by a swept box, past nothing that does not break', () => {
     openTown();
     const { width, step, height } = plan.FRAME;

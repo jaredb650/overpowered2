@@ -2,8 +2,7 @@
  * the salt line in amber. The same signs have to work in both directions. */
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { placeKioskPlate } from '../../kit/neonSign';
-import { floorStencil, stencil } from '../../kit/stencil';
+import { floorStencil, stencil, type StencilName } from '../../kit/stencil';
 import { wallLamp } from '../../kit/props';
 import { coffee, drain, firePoint, papers } from '../outpost/fittings';
 import { Site } from '../outpost/site';
@@ -13,17 +12,36 @@ import { AISLE, BREACH, LEVEL, LZ, QUAY_CRANE, type Rgb, SLIP, SLIP_RAMPS, SQUAR
 const AMBER: Rgb = [1, 0.64, 0.12], AQUA: Rgb = [0.16, 0.93, 1], IVORY: Rgb = [0.96, 0.92, 0.78];
 const EAST = -Math.PI / 2, WEST = Math.PI / 2;
 
-/** A panel sitting on a surface (or its own legs). +Z is out of the sign. */
-function board(k: Kit, x: number, y: number, z: number, yaw: number, w: number, title: string, subtitle: string, color: string, legs = false): void {
-  const g = k.geo, h = w * 0.26;
+const INK: Rgb = [0.042, 0.18, 0.19], SUN: Rgb = [0.97, 0.64, 0.16];
+
+/** Bolted enamel signs share the faded paint atlas with freight markings.
+ * Only turns get arrows. Dock services use yellow safety plates. */
+function enamel(k: Kit, x: number, y: number, z: number, yaw: number, w: number,
+  name: StencilName, arrow: number, posts = false, warning = false): void {
+  const g = k.geo, h = w * 0.228;
   k.push(x, 0, z, yaw);
-  if (legs) for (const s of [-1, 1]) {
-    g.use('steelDark').box(w * 0.41 * s, y / 2, -0.16, 0.074, y / 2, 0.075);
-    g.use('hazard').box(w * 0.41 * s, 0.36, -0.16, 0.095, 0.29, 0.095);
+  if (posts) for (const s of [-1, 1]) {
+    g.use('steelDark').box(w * 0.36 * s, y / 2, -0.113, 0.057, y / 2, 0.059);
+    g.use('rust').box(w * 0.36 * s, 0.23, -0.113, 0.115, 0.23, 0.097);
   }
-  g.use('steelDark').box(0, y, -0.075, w / 2 + 0.1, h / 2 + 0.08, 0.075);
-  g.use('steel').box(0, y + h / 2 + 0.08, 0.02, w / 2 + 0.14, 0.04, 0.16);
-  placeKioskPlate(k, title, color, 0, y, 0.012, w, h, subtitle);
+  g.use('steelDark').bevel(0, y, -0.045, w / 2, h / 2, 0.045, 0.036);
+  g.use('paintWhite').tint(...(warning ? SUN : INK)).box(0, y, 0, w / 2 - 0.025, h / 2 - 0.023, 0.007, FACE.pz);
+  const paint = warning ? INK : IVORY;
+  for (const s of [-1, 1]) {
+    g.tint(...paint).box(0, y + s * h * 0.398, 0.012, w / 2 - 0.074, 0.012, 0.003, FACE.pz);
+    for (const u of [-1, 1]) {
+      g.tint(0.47).cyl(s * (w / 2 - 0.075), y + u * h * 0.274, 0,
+        s * (w / 2 - 0.075), y + u * h * 0.274, 0.026, 0.025, 0.025, 6);
+    }
+  }
+  g.tint(1);
+  if (arrow) {
+    const side = Math.sign(arrow);
+    g.push(side * w * 0.352, y, 0.015, 0, -arrow);
+    stencil(k, 'ARROW', 0, 0, 0, h * 0.71, paint);
+    g.pop();
+  }
+  stencil(k, name, -Math.sign(arrow) * w * 0.093, y, 0.021, h * (arrow ? 0.49 : 0.57), paint);
   k.pop();
 }
 
@@ -95,7 +113,7 @@ function compass(k: Kit): void {
   for (let i = 0; i < 48; i++) {
     k.push(0, 0, 0, i * Math.PI / 24);
     const side = Math.tan(Math.PI / 48);
-    g.use('tile').tint(i % 2 ? 0.72 : 0.92, 0.62, 0.31);
+    g.use('paintWhite').tint(i % 2 ? 0.72 : 0.92, 0.62, 0.31);
     g.quad(-side * 4.8, 0, -4.8, side * 4.8, 0, -4.8, side * 5.1, 0, -5.1, -side * 5.1, 0, -5.1);
     if (i % 3 === 0) {
       const r = i % 12 === 0 ? 4.56 : i % 6 === 0 ? 3.45 : 2.3;
@@ -131,9 +149,6 @@ function market(s: Site): void {
       if (i % 2) k.light(x, 3.5, z, i % 4 === 1 ? 'orange' : 0xff6492, 30, 11);
     }
   }
-  // Steel market signs on separate posts stand clear of the breakable booths.
-  board(k, 61.8, 3.92, 37.8, 0, 5.4, 'NIGHT MARKET', 'HOLDFAST   /   FISH & SALT', '#ff955d', true);
-  board(k, 78.4, 3.7, 37.8, 0, 4.5, 'LOW TIDE', 'NOODLES   /   OPEN LATE', '#fd82c4', true);
   floorStencil(k, 'CHEVRON', 70, 39, 0, 2.4, AMBER, 0.036);
 }
 
@@ -147,9 +162,8 @@ function freight(s: Site): void {
     g.use('emissiveCyan').box(x, 9, 6.6, 0.12, 0.12, 0.12);
   }
   g.use('steel').box(mid, 8.36, 6.6, 6.26, 0.16, 0.11);
-  board(k, mid, 8.16, 6.87, 0, 6.9, '04   QUAY ↑', 'CRANE AISLE   /   FREIGHT', '#3de7ff');
-  board(k, mid, 8.16, 6.33, Math.PI, 6.9, 'MARKET ↑', 'SALT STREET   /   CANNERY', '#ff955d');
-  board(k, 70.6, 4.4, 5.08, 0, 6.8, '←   QUAY', 'VIA CRANE AISLE   /   04', '#3de7ff');
+  enamel(k, mid, 8.31, 6.75, 0, 5.25, 'BONDED QUAY', 0);
+  enamel(k, mid, 8.31, 6.45, Math.PI, 5.25, 'SALT MARKET', 0);
   k.light(mid, 7.1, 7.1, 'cyan', 24, 14);
   for (const [x, z, yaw, length] of [
     [mid, -18, 0, 51], [79, -50, EAST, 136], [117.5, -15, 0, 58], [17, -76, 0, 36], [-3, -56, 0, 78],
@@ -184,9 +198,8 @@ function freight(s: Site): void {
   floorStencil(k, '0', mid - 0.98, 1, 0, 3.3, IVORY);
   floorStencil(k, '4', mid + 0.98, 1, 0, 3.3, IVORY);
   floorStencil(k, 'ARROW', 32, 10.3, 0, 2.4, AMBER, 0.034);
-  board(k, 37, 3.75, 8.17, 0, 4.9, '↑ HIGH WALK', 'GANTRY   /   SERVICE ACCESS', '#ffb559');
-  board(k, -8.1, 4.7, -25.8, WEST, 6.4, 'SALT PANS', 'WEST GATE   /   HAUL ROAD', '#ffb559', true);
-  board(k, -3, 8.1, -31, Math.PI, 7.4, 'SALT PANS →', 'WEST GATE   /   10 M', '#ffb559', true);
+  enamel(k, -3, 7.56, -31, Math.PI, 5.8, 'PANS ROAD', Math.PI / 2, true);
+  floorStencil(k, 'WEIGHBRIDGE', -3, -28, Math.PI, 0.85, IVORY, 0.032);
   floorStencil(k, 'CHEVRON', -6, -20, WEST, 3.8, AMBER, 0.04);
   for (const z of [-24.6, -15.4]) {
     for (const x of [-9, -12, -15]) g.use('emissiveOrange').box(x, 0.06, z, 0.3, 0.055, 0.12);
@@ -251,7 +264,7 @@ function quay(s: Site): void {
       for (let t = 0.02; t < 1; t += 0.12) g.use('emissiveOrange').box(len * t, 0.11, side * (stair.w / 2 + 0.06), 0.13, 0.023, 0.05);
     }
   });
-  board(k, 60, 1.56, -57.2, 0, 4.1, 'STAIRS  ↗', 'QUAY   /   CREW ACCESS', '#3de7ff', true);
+  enamel(k, 59.1, 1.36, -57.2, 0, 3.4, 'PORT CREW', Math.PI / 3, true);
   floorStencil(k, 'CHEVRON', 52, stair.z, EAST, 2, AQUA);
   k.light(stair.foot, 2.1, stair.z, 'cyan', 25, 11);
   k.light(66, deck - 1.7, -59, 'orange', 30, 14);
@@ -261,7 +274,7 @@ function quay(s: Site): void {
     wallLamp(k, xx, 3.1, -104.98, 0, 'orange', 18, 11);
     firePoint(s, xx, 1.25, -104.95);
   }
-  board(k, 49.6, 2.2, -104.84, 0, 6.8, '←  HARBOUR', 'WEST WALL   /   HAUL ROAD', '#ffb559');
+  stencil(k, 'HARBOUR', 49.6, 2.2, -104.96, 1.16, IVORY);
 }
 
 /** The dock's basin is a single collision slab. Everything bolted to the walls
@@ -328,8 +341,9 @@ function basin(s: Site): void {
       drain(s, xx, floor + 0.012, z + side * 2, 0, 14);
     }
   }
-  board(k, 118, -1.54, -91.82, 0, 10, 'SLIP 02', 'DRY DOCK   /   PUMPS OFFLINE', '#3de7ff');
-  board(k, 126.6, 2.9, -54.7, EAST * 0.5, 3.4, 'SLIP 02', 'RAMP   /   KEEP CLEAR', '#3de7ff', true);
+  // Cast wall lettering at the caisson. Keep the warning at driver height.
+  stencil(k, 'SLIP 02', 118, -1.76, -91.92, 1.94, IVORY);
+  enamel(k, 127.4, 1.93, -54.7, EAST * 0.5, 3.2, 'KEEP CLEAR', 0, true, true);
   for (const x of [108, 128]) {
     g.use('emissiveCyan').cyl(x, 0.735, -55.2, x, 0.83, -55.2, 0.19, 0.16, 8, false, true);
     k.light(x, 1.3, -55.8, 'cyan', 21, 10);

@@ -391,6 +391,9 @@ export const NUKE = {
   sirenTime: 6,
   /** Metres per second of the shock front. Slow enough to outlast the white, so it is seen coming across the map. */
   frontSpeed: 105,
+  /** The Holdfast finale tracks the harbour front with the camera, structures and debris on world time. */
+  holdfastFrontSpeed: 48,
+  holdfastWhiteoutSeconds: 0.75,
   maxRadius: 420,
   whiteout: 6,
   whiteoutSeconds: 2.3,

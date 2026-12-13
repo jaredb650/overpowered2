@@ -21,6 +21,7 @@ import { CutscenePlayer } from './cutscene';
 import { Doors } from './doors';
 import type { CampaignHud } from './hud';
 import { CLEAR_FIGHTS, confineDefender } from './outpost/encounters';
+import { Incursion } from './holdfast/incursion';
 import { PORT_FIGHTS, portBounds } from './holdfast/encounters';
 import { portTurn } from './holdfast/route';
 import { nextTurn, type Turn } from './outpost/route';
@@ -88,6 +89,7 @@ export class GameHost implements MissionHost {
   private level = 1;
   /** The player's Bailiffs, and each battle's. A man leaves these lists as he dies, before the pool can hand him out again. */
   readonly squadMen: Ally[] = [];
+  private insertion: Incursion | null = null;
   private readonly battles = new Map<string, Ally[]>();
 
   constructor(private readonly ctx: Ctx, private readonly ui: CampaignHud, calls: readonly Callout[] = [], fronts: Readonly<Record<string, { name: string; place: string }>> = {}) {
@@ -177,6 +179,9 @@ export class GameHost implements MissionHost {
 
   objectives(list: readonly ObjectiveState[]): void {
     this.ui.objectives(list);
+    if (this.runner.mission.id === 'foreclosure') {
+      this.racks.guide(list.find(o => !o.done && (o.id === 'shanties' || o.id === 'wall' && o.at))?.id);
+    }
     for (const [id, marker] of this.markers) {
       if (list.some(o => o.id === id && !o.done && o.at === marker.at)) continue;
       marker.off();
@@ -227,8 +232,12 @@ export class GameHost implements MissionHost {
     }
     for (const e of this.manager.alive) {
       if (many && this.stragglers.size) break;
-      if (this.stragglers.has(e.uid) || !tags.includes(this.tagOf.get(e.uid) ?? '')) continue;
-      this.stragglers.set(e.uid, this.ctx.hud.follow(e.center, 'REMAINING', '#ff7048', false, true));
+      const tag = this.tagOf.get(e.uid);
+      if (this.stragglers.has(e.uid) || !tag || !tags.includes(tag)) continue;
+      let label = 'REMAINING';
+      if (beat === 'wall') label = tag === 'wallGun.west' ? 'WEST GUNNER' : 'EAST GUNNER';
+      if (port && beat === 'landing') label = tag === 'sniper' ? 'SNIPER' : 'SHANTY GUARD';
+      this.stragglers.set(e.uid, this.ctx.hud.follow(e.center, label, '#ff7048', false, true));
     }
   }
 
@@ -241,7 +250,9 @@ export class GameHost implements MissionHost {
     const port = this.runner.mission.id === 'foreclosure';
     const routed = this.runner.mission.id === 'outpost';
     for (const [id, m] of this.markers) {
-      const turn = port ? portTurn(id, this.ctx.player.position, this.ctx.player.parked) : routed ? nextTurn(id, m.at, this.ctx.player.position) : null;
+      const { position, parked } = this.ctx.player;
+      let turn = port ? portTurn(id, position, parked, this.ctx.world.objects.structures) : routed ? nextTurn(id, m.at, position) : null;
+      if (port && id === 'wall' && this.war.planting) turn = null;
       if (m.turn === turn) continue;
       m.off();
       m.turn = turn;
@@ -338,7 +349,9 @@ export class GameHost implements MissionHost {
     const angle = head.seat * 2.4;
     const reach = head.seat === 0 ? 0 : SPREAD * Math.sqrt(head.seat);
     _v.set(head.at.x + Math.cos(angle) * reach, head.at.y, head.at.z + Math.sin(angle) * reach);
-    if (!this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) _v.copy(head.at);
+    const seat = head.seat === 0 && this.war.crewPost(head.tag);
+    if (seat) _v.copy(seat);
+    else if (!this.ctx.world.nav.nearest(_v, SPAWN_SEARCH, _v)) _v.copy(head.at);
     this.tagging = head.tag;
     const body = this.ctx.enemies.spawn(head.men[head.seat]!, _v);
     this.tagging = null;
@@ -465,7 +478,18 @@ export class GameHost implements MissionHost {
     if (missing.length === 0) return;
     const { player } = this.ctx;
     const center = at ? new THREE.Vector3(...at.at) : player.position.clone();
-    for (const a of allies.spawnSquad(missing.length, center, (at?.yaw ?? player.yaw) + Math.PI, 3, missing)) {
+    // Fill vacancies from the previous line, out of the player's approach.
+    if (this.insertion && at === this.runner.mission.marks.shanties) center.set(40, 0, 105);
+    if (this.insertion && at === this.runner.mission.marks.gate) center.set(49, 0, 78);
+    const reinforcements = allies.spawnSquad(missing.length, center, (at?.yaw ?? player.yaw) + Math.PI, 3, missing);
+    if (this.runner.mission.id === 'foreclosure' && at === this.runner.mission.marks.lz) {
+      if (!this.insertion) {
+        this.insertion = new Incursion(this.ctx);
+        this.battles.set('beachhead', this.insertion.stage(this.gun(4)));
+      }
+      this.insertion.jump(reinforcements);
+    }
+    for (const a of reinforcements) {
       allies.setOrder(a, 'follow');
       this.squadMen.push(a);
     }
@@ -478,13 +502,17 @@ export class GameHost implements MissionHost {
   /** The Bureau's side posted and detached from the player's orders, the militia's held on their ground by the war (war.ts). */
   battle(order: BattleOrder, at: Mark, from: Mark): void {
     const facing = Math.atan2(from.at[0] - at.at[0], from.at[2] - at.at[2]);
-    const men = this.ctx.allies?.spawnSquad(order.bailiffs.length, new THREE.Vector3(...at.at), facing, 4, order.bailiffs) ?? [];
+    const convoy = order.id === 'flats' ? this.insertion : null;
+    const men = convoy ? [] : this.ctx.allies?.spawnSquad(order.bailiffs.length, new THREE.Vector3(...at.at), facing, 4, order.bailiffs) ?? [];
+    convoy?.drive(order.bailiffs, men, new THREE.Vector3(...at.at));
+    if (order.id === 'westWall' || order.id === 'eastStreet') this.insertion?.flank(men);
     this.battles.set(order.id, men);
     this.war.front(order.id, at, from, men);
     this.squad({ do: 'squad', tag: order.id, men: order.militia, at: order.from, orders: 'hold' }, from);
   }
 
   stop(battle: string): void {
+    if (battle === 'flats') this.insertion?.stop();
     for (const a of this.battles.get(battle) ?? []) this.dismiss(a);
     this.battles.delete(battle);
     this.war.end(battle);
@@ -828,6 +856,7 @@ export class GameHost implements MissionHost {
     this.doors.update(dt);
     this.racks.update(dt);
     this.film.update(this.ctx.time.realDt);
+    this.insertion?.update(dt);
     this.war.update(dt);
     this.courier.update(dt);
     if (this.rideDone && !this.ctx.player.parked) {
@@ -842,6 +871,8 @@ export class GameHost implements MissionHost {
   /** A new run has emptied the map, so nothing that was tracking it can be right any more. */
   clear(): void {
     this.clearStragglers();
+    this.insertion?.clear();
+    this.insertion = null;
     this.tagOf.clear();
     this.outsideSince.clear();
     this.arrivals.length = 0;

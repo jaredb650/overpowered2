@@ -4,26 +4,13 @@ import {
   makeStairNode, type StructuralClusterSpec, type StructuralNodeSpec, type TerraceClusterOptions,
 } from '../../destruction';
 import type { Kit } from '../../kit/kit';
-import { FACE, Geo } from '../../kit/geo';
+import { FACE } from '../../kit/geo';
+import { fitHardware, skin } from './fittings';
+export { skin } from './fittings';
 import { finalizeSignUVs, signId, signRect, type SignName } from '../../kit/signs';
 import { AISLE, BOX, FUEL, GANTRY, type Rgb, type Stack, type Vec } from './plan';
 
 type Part = StructuralNodeSpec;
-
-/** Convert one skin without a permanent scene object. Keep the whole part in one local panel bucket. */
-export function skin(draw: (geo: Geo) => void): THREE.BufferGeometry {
-  const geo = new Geo();
-  geo.setChunkBounds(-20, 100);
-  draw(geo.use('panel'));
-  const [b] = geo.buckets.values();
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, 3 * b.nv), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, 3 * b.nv), 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(b.uv.slice(0, 2 * b.nv), 2));
-  g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, 4 * b.nv), 4, true));
-  g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.idx.subarray(0, b.ni)), 1));
-  return g;
-}
 
 /** Corrugations, ironwork and lock bars share one material so a row fits in one draw call.
  * Only tessellate the ribs. The roof and floor are each two triangles. */
@@ -61,9 +48,9 @@ function freight(id: string, pos: Vec, width: number, yaw: number, color: Rgb, b
     id, pos, half: [hx, hy, hz], yaw, color, mat: 'panel', kind: 'wall', hp: 205, tier: 1,
     geometry: () => freightSkin(hx, hy, hz, color), breakup: 'sheet',
     anchored: !below, supports: below ? [below] : [], navBlock: !below,
-    // A falling load can punch through a nearby shed or another pile. Damage doesn't propagate
-    // sideways inside its own stack, so cutting one lane still leaves the neighbouring lanes in play.
-    impactRadius: below ? 4.6 : 2.5, impactDamage: below ? 148 : 60,
+    // Concentrate crushing damage at the contact patch. A wider pulse can cross into
+    // the next stack and rebound through an untouched lane even without a direct hit.
+    impactRadius: below ? BOX.w / 2 : BOX.w / 3, impactDamage: below ? 148 : 60,
   };
 }
 
@@ -91,7 +78,7 @@ export function freightStack(s: Stack, palette: readonly Rgb[], rng: () => numbe
 
 /** Draw the sign from the same compacted atlas as the static map. Reserve the slot at authoring
  * time and resolve its final row at runtime once every district has registered its signs. */
-export function placard(name: SignName, pos: Vec, yaw: number, w: number, h: number, supports: string[]): Part {
+function placard(name: SignName, pos: Vec, yaw: number, w: number, h: number, supports: string[]): Part {
   const [u0, v0, u1, v1] = signRect(signId(name));
   return {
     id: 'placard', pos, yaw, half: [w / 2, h / 2, 0.065], hp: 52, tier: 1, kind: 'wall', mat: 'signs',
@@ -383,6 +370,7 @@ export function rigPort(k: Kit, clusters: readonly StructuralClusterSpec[]): voi
     c.fracture = 'irregular';
     if (c.kind === 'watchtower') lookout(k, c);
     if (c.kind === 'fountain') saltBasin(c);
+    fitHardware(c);
     for (const n of c.nodes) {
       if (n.kind === 'hazard' && c.kind === 'cannery') {
         n.breakaway = true;

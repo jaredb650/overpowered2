@@ -49,6 +49,17 @@ describe('friends\' name tags', () => {
     expect(clear(tags, row)).toBe(true);
   });
 
+  it('keeps a moving breacher, an equipment marker and the gunner on one bearing readable', () => {
+    const tags: [number, number, number][] = [[320, 383, 18], [320, 353, 15], [321, 352, 11], [960, 345, 11]];
+    const row: number[] = [];
+    stackTags(tags.length, tags.map(t => t[0]), tags.map(t => t[1]), tags.map(t => tagHalfWidth(t[2]) * 10), TAG_ROW * 10, row);
+    expect(row[0]).toBe(0);
+    expect(row[3]).toBe(0);
+    const y = tags.map((t, i) => t[1] + row[i]! * TAG_ROW * 10);
+    expect(y[1]! - y[0]!).toBeGreaterThanOrEqual(TAG_ROW * 10);
+    expect(y[2]! - y[1]!).toBeGreaterThanOrEqual(TAG_ROW * 10);
+  });
+
   it('a tag moved down a line does not land on a third tag that was already there', () => {
     const tags: [number, number, number][] = [[0, 0, 8], [0, ROW, 8], [4, 2, 8]];
     const row = rows(tags);

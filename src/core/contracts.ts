@@ -1122,6 +1122,8 @@ export type EmitterPreset =
 export interface ExplosionOptions {
   radius: number;
   kind?: ExplosionKind;
+  /** A travelling front already owns the screen flash and shock rings for this nuke. */
+  externalFront?: boolean;
   /** Multiplies particle counts and sizes. */
   scale?: number;
   /** Surface normal when the blast is on a wall, so the scorch lands there. */
@@ -1878,6 +1880,8 @@ export interface StructuralClusterLike {
   readonly collapsed: boolean;
   readonly destroyedFraction: number;
   readonly center: THREE.Vector3;
+  /** A live structural target, if the simulation exposes individual supports. */
+  demolitionPoint?(from: THREE.Vector3): { readonly basePos: THREE.Vector3; readonly state: string } | undefined;
 }
 
 export type FirePhase = 'unlit' | 'preheat' | 'igniting' | 'raging' | 'ember' | 'ash';
@@ -1916,13 +1920,19 @@ export interface WorldFireSystem {
   readonly activeCount: number;
 }
 
+/** A strike can synchronize the travelling rupture with its visible pressure front. */
+export interface NukeSweepOptions {
+  readonly speed: number;
+  readonly liftWreckage: boolean;
+}
+
 /** Physics-enabled structural destruction engine interface exposed on WorldObjects. */
 export interface DestructionManagerLike {
   addCluster(spec: unknown): StructuralClusterLike;
   isClusterAlive(tag: string): boolean;
   getCluster(tag: string): StructuralClusterLike | undefined;
   aliveClusters(kind?: string): StructuralClusterLike[];
-  nukeSweep(epicenter: THREE.Vector3, maxRadius?: number): void;
+  nukeSweep(epicenter: THREE.Vector3, maxRadius?: number, options?: NukeSweepOptions): void;
   blast(center: THREE.Vector3, radius: number, amount: number, source: string): void;
   damageCollider(collider: RAPIER.Collider | null, amount: number, source: string, hitPoint?: THREE.Vector3): boolean;
   /** True when `collider` belongs to an intact destructible glass node. */
@@ -1990,7 +2000,7 @@ export interface WorldObjects {
   /** Systemic wind/slope-driven world fire simulation. */
   readonly fire?: WorldFireSystem;
   /** Expanding nuke shockwave that shatters structural clusters and structures sequentially by distance. */
-  nukeSweep?(center: THREE.Vector3, maxRadius?: number): void;
+  nukeSweep?(center: THREE.Vector3, maxRadius?: number, options?: NukeSweepOptions): void;
   /** Optional runtime hook invoked when a shot/hit strikes a non-explosive collider. Return true if handled. */
   colliderHitHandler?: ((collider: RAPIER.Collider, amount: number, source: string) => boolean) | null;
   /** Optional runtime hook invoked when a radial blast occurs. */

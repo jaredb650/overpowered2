@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
+import { Site } from '../outpost/site';
 import { rigPort } from './demolition';
 import { authorGround } from './ground';
 import {
@@ -120,6 +121,12 @@ function views(spec: MapSpec): void {
 
 export function authorHoldfast(k: Kit, spec: MapSpec): void {
   rigPort(k, spec.destructionClusters);
+  // Fifth mount, looking into the trench. Keep the drop circle and the
+  // approach to the satchels open on the left side of the position.
+  const beachhead = new Site(k, spec);
+  beachhead.sandbags(48.6, 85.6, 52.6, 86.3, 0.74);
+  beachhead.sandbags(52, 86.3, 52.7, 89.4, 1.05);
+  spec.emplacement(50.4, 0, 87.1, 0, 1.22, 1);
   zones(spec);
   spawns(spec);
   spec.playerSpawns.push({ position: new THREE.Vector3(LZ.x, 0.1, LZ.z), yaw: 0 });

@@ -26,15 +26,18 @@ import { FlakTower } from '../enemies/vehicles/flakTower';
 import { OldMother } from '../enemies/vehicles/crawler';
 import { RIVAL_FRAME, RivalFrame } from '../enemies/vehicles/rivalFrame';
 import type { VehicleSystem } from '../enemies/vehicles';
+import type { Wreck } from '../enemies/vehicles/wreck';
 import type { Frame } from '../frame/seat';
+import { NUKE } from '../progression/data';
 import { ModelMaterials } from '../progression/modelkit';
 import { UpgradePod } from '../progression/pickups/upgradePod';
 import { div, Label, span } from '../ui/dom';
 import type { Emplacement, Emplacements } from '../vehicles/emplacement';
-import { PANS, WANTED_PLACES } from '../world/map/holdfast/plan';
+import { FLAK, PANS, WANTED_PLACES } from '../world/map/holdfast/plan';
 import { SLIP_BOOT_REACH } from './holdfast/route';
 import { downedPackmule } from './holdfast/wreck';
 import { bootRate } from './holdfast/boot';
+import { MarketEvacuation } from './holdfast/evacuation';
 import type { GameHost } from './host';
 import type { CampaignHud } from './hud';
 import type { MissionRunner } from './runner';
@@ -77,6 +80,7 @@ const LEDGER_ITEM_TTL = 6.5;
 
 /** Heart of Holdfast (Market/Stacks/Quay nexus): Ground Zero for the final Tactical Nuke liquidation. */
 const NUKE_TARGET = new THREE.Vector3(65, 0, -10);
+const TOWER_DISTANCE = new THREE.Vector3((FLAK.x0 + FLAK.x1) / 2, 0, (FLAK.z0 + FLAK.z1) / 2).distanceTo(NUKE_TARGET);
 
 /** Rampage target cluster tags tracked during the `foreclosure` Mech Rampage beat (Tier 1 & Tier 2 only, never Tier-3 quayCrane). */
 const RAMPAGE_TAGS: readonly string[] = [
@@ -162,6 +166,7 @@ export class Foreclosure {
   private wreckSmoke: EmitterHandle | null = null;
   private doorGun: Emplacement | null = null;
   private builtWorld = false;
+  private evacuation?: MarketEvacuation;
 
   // Slip interactive boot & progress HUD
   private readonly bootEl: HTMLElement;
@@ -203,6 +208,8 @@ export class Foreclosure {
   private nukeAuthorized = false;
   private nukeLaunched = false;
   private nukeDetonated = false;
+  private waveReach = -1;
+  private readonly wrecksAhead = new Set<Wreck>();
 
   // Sappers during `foreclosure`
   private sappersOn = false;
@@ -217,6 +224,11 @@ export class Foreclosure {
   private rampageActive = false;
   private rampageDoneSignalled = false;
   private readonly rampageTargets = new Map<string, StructuralClusterLike>();
+  private readonly siteName = span('fc-title');
+  private readonly siteProgress = span('fc-pct');
+  private readonly siteAction = div('fc-clause');
+  private readonly sitesEl = div('fc-bar fc-sites', div('fc-head', this.siteName, this.siteProgress), this.siteAction);
+  private support?: { readonly basePos: THREE.Vector3; readonly state: string };
   private focusTarget: StructuralClusterLike | null = null;
   private focusRemaining = 0;
   private clearFocus: (() => void) | null = null;
@@ -259,7 +271,7 @@ export class Foreclosure {
     const bossTitleEl = span('fc-title', 'OLD MOTHER // SALT CRAWLER');
     const bossPhaseEl = span('fc-phase', 'PHASE I — HUNT');
     const bossPctEl = span('fc-pct', '100%');
-    this.bossFill = div('fc-fill boss');
+    this.bossFill = div('fc-fill fc-health');
     this.bossPipRow = div('fc-pips');
     this.bossEl = div(
       'fc-bar fc-boss',
@@ -290,7 +302,7 @@ export class Foreclosure {
     );
     this.nukePromptText = new Label(nukeTextEl);
 
-    this.ui.el.append(this.bootEl, this.bossEl, this.ledgerEl, this.nukePromptEl);
+    this.ui.el.append(this.sitesEl, this.bootEl, this.bossEl, this.ledgerEl, this.nukePromptEl);
 
     // Track Harbourmaster kill, native cuffing, escape fallback, and sapper deaths
     ctx.events.on('enemy:killed', e => {
@@ -374,6 +386,7 @@ export class Foreclosure {
   ensureBuilt(): void {
     if (this.builtWorld) return;
     this.builtWorld = true;
+    this.evacuation = new MarketEvacuation(this.ctx, this.vehicles);
     this.flak = new FlakTower(this.ctx, this.vehicles);
     this.crawler = new OldMother(this.ctx, this.vehicles);
     this.crawler.setSeizeHook(() => {
@@ -387,7 +400,7 @@ export class Foreclosure {
     };
     this.upgradePod = new UpgradePod(this.ctx, this.materials);
     const frame = this.frame;
-    if (frame) frame.interactionReserved = () => !!this.upgradePod?.takesInteraction || this.canReachPilot();
+    if (frame) frame.interactionReserved = () => !!this.bootUnprompt || !!this.upgradePod?.takesInteraction || this.canReachPilot();
     this.buildWantedPosters();
     this.buildSlipWreck();
   }
@@ -530,6 +543,10 @@ export class Foreclosure {
 
   private setBossMode(mode: BossMode): void {
     this.bossMode = mode;
+    this.bossEl.classList.toggle('fc-ironclad', mode === 'rival');
+    // A fresh chassis starts a fresh bar, even when the wreck is still falling.
+    this.bossFill.style.transition = 'none';
+    this.bossFill.style.transform = 'scaleX(1)';
     this.bossPips.clear();
     this.bossPipRow.replaceChildren();
     if (mode === 'none') {
@@ -551,6 +568,8 @@ export class Foreclosure {
     }
     this.bossEl.classList.add('on');
     this.updateBossHud();
+    void this.bossFill.offsetWidth;
+    this.bossFill.style.removeProperty('transition');
   }
 
   private updateBossHud(): void {
@@ -812,7 +831,23 @@ export class Foreclosure {
   }
 
   private updateRampage(): void {
-    if (!this.rampageActive || this.rampageDoneSignalled) return;
+    if (!this.rampageActive) return;
+    if (this.runner.beat?.id !== 'foreclosure') {
+      this.clearRampage();
+      return;
+    }
+    if (this.rampageDoneSignalled) {
+      const troops = this.runner.left('back.aisle') + this.runner.left('back.men') + this.runner.left('back.crew');
+      const vehicles = this.runner.left('back.technical') + this.runner.left('back.truck') + this.runner.left('back.tank');
+      const counts = `${troops} TROOPS   ·   ${vehicles} VEHICLES`;
+      if (this.siteProgress.textContent !== counts) {
+        this.siteProgress.textContent = counts;
+        this.siteName.textContent = 'COUNTERATTACK';
+        this.siteAction.textContent = 'All sites down. Clear the remaining militia in the port.';
+        this.sitesEl.classList.add('on');
+      }
+      return;
+    }
     const destruction = this.ctx.world.objects?.destruction;
     if (!destruction) {
       this.rampageDoneSignalled = true;
@@ -840,14 +875,25 @@ export class Foreclosure {
         }
       }
     }
-    if (this.focusTarget !== next || this.focusRemaining !== alive) {
+    if (this.focusTarget !== next || (this.support && this.support.state !== 'intact')) {
       this.clearFocus?.();
       this.focusTarget = next;
+      this.support = next?.demolitionPoint?.(this.ctx.player.position);
+      this.clearFocus = null;
+      if (next) {
+        const name = next.kind === 'gantryCrane' ? 'GANTRY CRANE' : next.label.toUpperCase();
+        this.siteName.textContent = 'DEMOLISH  /  ' + name;
+        this.siteAction.textContent = next.kind === 'gantryCrane' ? 'Break the crane legs until the span falls.'
+          : next.kind === 'marketHall' ? 'Ram the columns to bring down this wing of the market.'
+          : next.kind === 'cannery' ? 'Break the supports or hit the boiler bank inside.'
+          : 'Charge through the walls to collapse the barracks.';
+        this.sitesEl.classList.add('on');
+        this.clearFocus = this.ctx.hud.marker(this.support?.basePos ?? next.center, 'DEMOLISH', '#ffc14a', true);
+      }
+    }
+    if (this.focusRemaining !== alive) {
       this.focusRemaining = alive;
-      this.clearFocus = next ? this.ctx.hud.marker(
-        next.center.clone().setY(next.center.y + 1),
-        `${next.label} · ${alive} LEFT`, '#ffc14a', true,
-      ) : null;
+      this.siteProgress.textContent = `${this.rampageTargets.size - alive} / ${this.rampageTargets.size} SITES`;
     }
     if (alive === 0) {
       this.rampageDoneSignalled = true;
@@ -862,6 +908,9 @@ export class Foreclosure {
     this.rampageTargets.clear();
     this.clearFocus?.();
     this.clearFocus = this.focusTarget = null;
+    this.support = undefined;
+    this.sitesEl.classList.remove('on');
+    this.siteProgress.textContent = '';
     this.focusRemaining = 0;
     for (const unmark of this.rampageMarkers.values()) unmark();
     this.rampageMarkers.clear();
@@ -875,7 +924,7 @@ export class Foreclosure {
     if (!this.vehicles) return;
     const [fromName, lzName] = arg.split(':');
     const lzMark = this.runner.mission.marks[lzName || fromName || 'doorGun'];
-    const fromMark = this.runner.mission.marks[fromName || lzName || 'slipNorth'];
+    const fromMark = this.runner.mission.marks[fromName || lzName || 'slipRopeIn'];
     if (!lzMark) return;
     const lz = _v.set(...lzMark.at);
     const dirX = fromMark ? fromMark.at[0] - lz.x : 0;
@@ -1417,9 +1466,8 @@ export class Foreclosure {
     this.nukeLaunched = true;
     this.nukePromptEl.classList.remove('on');
 
-    if (this.flak && !this.flak.flattened) {
-      this.flak.nukeFlatten();
-    }
+    this.waveReach = 0;
+    for (const w of this.vehicles?.wrecks ?? []) this.wrecksAhead.add(w);
 
     // Ensure the Bureau Asset Liquidation HUD Ledger rockets past $50M+ on Holdfast's total thermal liquidation.
     if (this.ledgerTarget < 50_000_000) {
@@ -1462,10 +1510,26 @@ export class Foreclosure {
     if (!this.builtWorld) return;
 
     // Tick persistent Holdfast entities owned by Foreclosure
+    if (this.waveReach >= 0) {
+      const prev = this.waveReach;
+      this.waveReach += dt * NUKE.holdfastFrontSpeed;
+      if (prev < TOWER_DISTANCE && this.waveReach >= TOWER_DISTANCE) this.flak?.nukeFlatten();
+      // Wrecks use vehicle physics, independent of the world's loose-body pool.
+      for (const w of this.wrecksAhead) {
+        if (w.root.position.distanceToSquared(NUKE_TARGET) > this.waveReach ** 2) continue;
+        this.wrecksAhead.delete(w);
+        if (this.vehicles?.wrecks.includes(w)) w.scatterFrom(NUKE_TARGET);
+      }
+      if (this.waveReach > NUKE.maxRadius) {
+        this.wrecksAhead.clear();
+        this.waveReach = -1;
+      }
+    }
     this.flak?.update(dt);
     this.crawler?.update(dt);
     this.rivalFrame?.update(dt);
     this.upgradePod?.update(dt);
+    this.evacuation?.update(dt, this.runner.beat?.id);
 
     if (this.awaitingWreck) this.showSlipWreck(true);
     if (this.wreckLight && this.wreckLight.intensity > 0) {
@@ -1507,6 +1571,7 @@ export class Foreclosure {
   }
 
   clear(): void {
+    this.evacuation?.clear();
     this.replacementIn = 0;
     this.stopSlipBoot();
     this.stopBarracks();
@@ -1517,6 +1582,8 @@ export class Foreclosure {
     this.nukeAuthorized = false;
     this.nukeLaunched = false;
     this.nukeDetonated = false;
+    this.waveReach = -1;
+    this.wrecksAhead.clear();
     this.nukePromptEl.classList.remove('on');
     this.sappersOn = false;
     this.clearSapperTrack();

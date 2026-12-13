@@ -104,6 +104,9 @@ export class CampaignHud {
     this.tag = new Label(tag);
     this.text = new Label(text);
     this.el = div('ms', this.curtainEl, this.box, this.hintEl, this.savedEl);
+    this.hintEl.addEventListener('transitionend', () => {
+      if (!this.hintEl.classList.contains('on')) this.hintEl.replaceChildren();
+    });
     this.objectiveList.append(this.beatEl);
     const skip = h('b');
     const skipKey = new Label(skip);

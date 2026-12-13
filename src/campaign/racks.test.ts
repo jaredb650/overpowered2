@@ -73,3 +73,23 @@ describe('Racks', () => {
     expect(took).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Holdfast field kit', () => {
+  it.each([['satchel', 'shanties'], ['rocket', 'wall']] as const)('pins the %s for its fight and equips it on contact', (weapon, objective) => {
+    const h = makeCtx();
+    const racks = new Racks(h.ctx, 'foreclosure');
+    const took = vi.fn();
+    racks.add(weapon, { at: [0, 0, 0] }, took);
+    racks.guide(objective);
+    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', true);
+    expect(h.scene.getObjectByName('field-kit:' + weapon)).toBeDefined();
+    racks.guide('square');
+    expect(h.marker).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), expect.any(String), '#53f1fe', false);
+    h.playerPos.set(0, 0, 0);
+    racks.update(0.016);
+    expect(h.scene.children).toHaveLength(0);
+    expect(h.give).toHaveBeenCalledWith(weapon);
+    expect(h.switchTo).toHaveBeenCalledWith(weapon);
+    expect(took).toHaveBeenCalledOnce();
+  });
+});

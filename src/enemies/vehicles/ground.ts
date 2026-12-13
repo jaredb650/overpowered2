@@ -18,7 +18,8 @@ import { Crew, fling } from './crew';
 import {
   DRIVER_HEALTH, ENGINE_FIRE_BLEED, ENGINE_FIRE_RELOAD, ENGINE_FIRE_SPEED, SOFT_FIRE_AT, SOFT_FIRE_SECONDS, type CannonDef, type GroundDef,
 } from './data';
-import { Driver, type RoutePoint } from './drive';
+import type { Vec3 } from '../../campaign/types';
+import { Driver, roadHeight, type RoutePoint } from './drive';
 import type { GroundTargetResult, VehicleSystem } from './index';
 import { CANNON_MUZZLE, PINTLE, PINTLE_GUN, TRUNNION, TURRET_RING, type GroundModel } from './models';
 import { Mount } from './mount';
@@ -33,6 +34,7 @@ export interface GroundOrder {
   y: number;
   z: number;
   route: readonly RoutePoint[];
+  grade?: readonly Vec3[];
   tag: string | null;
   crew: readonly EnemyId[];
   crewTag: string | null;
@@ -457,7 +459,16 @@ export class GroundVehicle extends Vehicle {
 
   private pose(dt: number): void {
     const { drive, model, def } = this;
-    if (!this.order.stationary) {
+    const { grade } = this.order;
+    let pitch = 0;
+    if (grade?.length && def.drive.wheelbase > 0) {
+      const half = def.drive.wheelbase / 2;
+      const dx = Math.sin(drive.yaw) * half, dz = Math.cos(drive.yaw) * half;
+      const front = roadHeight(grade, drive.x + dx, drive.z + dz);
+      const rear = roadHeight(grade, drive.x - dx, drive.z - dz);
+      this.y = (front + rear) / 2;
+      pitch = Math.atan2(rear - front, def.drive.wheelbase);
+    } else if (!this.order.stationary) {
       this.groundIn -= dt;
       if (this.groundIn <= 0) {
         this.groundIn = GROUND_EVERY;
@@ -467,7 +478,7 @@ export class GroundVehicle extends Vehicle {
       }
     }
     model.root.position.set(drive.x, this.y, drive.z);
-    model.root.rotation.set(0, drive.yaw, 0);
+    model.root.rotation.set(pitch, drive.yaw, 0, 'YXZ');
     model.body.rotation.set(drive.pitch, 0, drive.roll);
     model.body.position.y = Math.abs(drive.pitch) * def.halfLength * 0.4;
     this.position.copy(model.root.position);
