@@ -1144,7 +1144,14 @@ export class DamageModel {
       plate.hp -= wear;
       const broken = told ? told.broke : plate.hp <= 0;
       if (broken) this.shootOff(e, plate, d);
-      else bucklePlate(plate, plate.spec.hp * e.maxHealth, localPt);
+      else {
+        const full = plate.spec.hp * e.maxHealth;
+        bucklePlate(plate, full, localPt);
+        if (DevFlags.plateMotion && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
+            this.w.ctx.render?.camera?.position.distanceToSquared(d.point) <= 16 ** 2) {
+          this.w.ctx.render.rockPlate?.(plate.mesh, localPt, localN, 1 - plate.hp / Math.max(1, full), !!plate.worn);
+        }
+      }
       if (body && facts) wounds!.onPlate(e, plate, d, region);
       res.armour = broken ? 'broken' : through <= 0 ? 'stopped' : 'through';
       // Chatter tells a helmet from a chest plate (squad chatter 2, part A): the same hit rings his bell.

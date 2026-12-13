@@ -52,3 +52,11 @@ The rearmost tires on a driven or coasting ground vehicle sample wet ground inde
 ![The same Jackal crossing with and without wet transfer](wheels.webp)
 
 Top row off, bottom row on. Two overlapping pools on the right and one farther ahead on the left. A coasting Jackal followed exactly the same path and grounded state for 115 ticks in both runs. There were ten wake updates and thirteen fading marks in the second run. The range deliberately places pools along the path for this check. This is an approximation from the rear contact patches. It does not simulate suspension or rotating tread blocks.
+
+## 5. Attached armor moves on its own
+
+The permanent dent and the settled bend keep their old transforms. For up to 280 ms at close range, the renderer adds a brief damped tilt and compression about the plate centre. The location and normal of each contact determine the lever. Worn gear moves less. The plate, its surface marks and its shadow use that pose for the draw. A cleanup block restores the gameplay transform even if a draw throws. A detached, hidden or reset plate loses the motion, and the twelve slots cannot accumulate indefinitely. This pass skips scripted NPCs and execution sources. Use `plateMotion=0` to compare.
+
+![Brute armor in the same five-hit range test](rock.webp)
+
+The edge movement is intentionally smaller than the actor reaction. Off above, on below. The stock 260 HP Brute test stopped four contacts and broke one plate, leaving 260 HP. With the idle phase and per-tick random inputs fixed, all five hit records matched exactly across both runs. A point sampled in plate space moved up to 25.4 mm during a draw. A separate one-contact run measured 4.8 mm there. Changing the random input can also change the underlying stumble, including on the old build.

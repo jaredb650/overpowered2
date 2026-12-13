@@ -25,6 +25,7 @@ import { DynamicResolution } from './DynamicResolution';
 import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
+import { PlateMotion } from './PlateMotion';
 import { stabProjection, ViewOccluderBatch } from './viewOccluder';
 import { paintedPlate } from '../characters/plateFinish';
 import { warmFrameGrab } from '../fx/layers/frameGrab';
@@ -124,6 +125,7 @@ export class Renderer implements RenderSystem {
   private readonly emissiveLines = new EmissiveLines();
   private readonly xray = new XRay();
   private readonly propBatcher = new PropBatcher();
+  private readonly plateMotion = new PlateMotion();
   private worldStatic: THREE.Object3D | null = null;
   readonly volume: LightVolume;
   /** Live fog tuning. The world can change this per zone. */
@@ -265,6 +267,11 @@ export class Renderer implements RenderSystem {
     this.propBatcher.register(mesh);
   }
 
+  rockPlate(mesh: THREE.Mesh, point: THREE.Vector3, normal: THREE.Vector3, wear: number, worn: boolean): void {
+    if (!this.ctx) return;
+    this.plateMotion.kick(mesh, point, normal, wear, worn, this.ctx.time.elapsed);
+  }
+
   unregisterBatchedProp(mesh: THREE.Mesh): void {
     this.propBatcher.unregister(mesh);
   }
@@ -300,6 +307,7 @@ export class Renderer implements RenderSystem {
   }
 
   reset(): void {
+    this.plateMotion.clear();
     this.decalSystem.clear();
     this.pool.clear();
     this.postState.setGrade('default', 0);
@@ -1247,6 +1255,16 @@ export class Renderer implements RenderSystem {
   private readonly decalOnly: THREE.Object3D[] = [];
 
   render(): void {
+    if (!this.plateMotion.active || !this.ctx) return this.renderFrame();
+    try {
+      this.plateMotion.begin(this.ctx.time.elapsed);
+      this.renderFrame();
+    } finally {
+      this.plateMotion.end();
+    }
+  }
+
+  private renderFrame(): void {
     if (this.backdrop && this.frames >= BACKDROP_AFTER) {
       this.renderBackdrop(this.backdrop);
       return;

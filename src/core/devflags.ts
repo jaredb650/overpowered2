@@ -39,6 +39,7 @@ const presentation = {
   tornSurfaces: next('tornSurfaces'),
   rivulets: gore3('rivulets'),
   plateWear: gore3('plateWear'),
+  plateMotion: next('plateMotion'),
   wallBrace: gore3('wallBrace'),
   wetTransfer: gore3('wetTransfer'),
   handTransfer: gore3('handTransfer'),
