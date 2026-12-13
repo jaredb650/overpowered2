@@ -217,6 +217,8 @@ declare module '../core/contracts' {
     /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
     contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
     bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
+    /** The film left on a vertical face after a sheet bead has run its measured course. */
+    runoff?(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void;
     plateScrape?(point: THREE.Vector3, normal: THREE.Vector3, along: THREE.Vector3, length: number): void;
   }
 }
@@ -1018,6 +1020,16 @@ export class Decals implements DecalSystem {
   bead(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void {
     this.lay(this.ringOf.blood, CELL.drop + (seed > 0.66 ? 1 : 0), Flag.Blood,
       point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
+  }
+
+  /** No randomized reach, second growth animation or impact sound. The
+   * narrow wipe stays entirely inside the already traversed segment. */
+  runoff(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void {
+    _stamp.copy(point);
+    _stamp.y -= length * 0.5;
+    this.write(this.bloodRing, CELL.wipe, Flag.Blood, _stamp, normal.x, 0, normal.z,
+      0, -length, 0, normal.z * width, 0, -normal.x * width,
+      lipOf(CELL.wipe, width), 0.23, 0, seed);
   }
 
   /** A loose plate skims the ground. Keep the edge aligned with its slide. */

@@ -6,6 +6,7 @@ import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { crossing, type BloodWall, type Landing } from './layers/blood';
 import { BLOOD_TONE } from './palette';
+import { SheetRunoff } from './runoff';
 
 const SHEETS = 6, FINGERS = 8, SECTIONS = 7;
 const GRAVITY = -14, DRAG = 2.2;
@@ -80,6 +81,7 @@ class Sheet {
 /** A local surface, not another emitter. Each pair of moving fingers holds a
  * perforating film. The two ends of a loose finger become its actual drops. */
 export class LiquidSheets {
+  readonly runoff: SheetRunoff;
   readonly maxPairs = SHEETS * (FINGERS * 2 - 1) * SECTIONS;
   readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0 };
   private readonly sheets = Array.from({ length: SHEETS }, () => new Sheet());
@@ -89,7 +91,18 @@ export class LiquidSheets {
   private pulses = 0;
   private checks = 0;
 
-  constructor(private readonly core: FxCore) {}
+  // runStains precedes sync. Reserve at least four of the six support
+  // probes for airborne tips before verifying any departing drip.
+  private readonly takeProbe = (limit = 6): boolean => {
+    if (this.checks >= limit) return false;
+    this.checks++;
+    this.stats.probes++;
+    return true;
+  };
+
+  constructor(private readonly core: FxCore) {
+    this.runoff = new SheetRunoff(core, this.takeProbe);
+  }
 
   private get enabled(): boolean {
     return Gore4.liquid && DevFlags.liquidSheets && !this.core.stains.capturing;
@@ -209,8 +222,11 @@ export class LiquidSheets {
   }
 
   sync(now: number): void {
-    this.launches = this.pulses = this.checks = 0;
-    if (!this.stats.live) return;
+    this.launches = this.pulses = 0;
+    if (!this.stats.live && !this.runoff.stats.live) {
+      this.checks = 0;
+      return;
+    }
     const hose = this.core.bloodHose;
     eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
     this.stats.films = this.stats.strands = 0;
@@ -257,6 +273,10 @@ export class LiquidSheets {
         this.stats.live--;
       }
     }
+    if (this.runoff.stats.live) {
+      this.runoff.sync(now, this.maxPairs - (this.stats.films + this.stats.strands) * SECTIONS);
+    }
+    this.checks = 0;
     hose.finishFilm();
   }
 
@@ -291,8 +311,8 @@ export class LiquidSheets {
       0, 0.95, (tip ? 0.51 : 0.26) + 0.23 * f.seed,
     );
     this.stats.drops++;
-    if (tip && f.trace && this.checks < 6 && this.supported(landing)) {
-      this.core.stains.book(at + landing.time, landing, half * 10, 'drop', f.seed);
+    if (tip && f.trace && this.supported(landing)) {
+      this.core.stains.book(at + landing.time, landing, half * 10, 'drop', f.seed, this.hit.collider);
       this.stats.booked++;
     }
   }
@@ -300,20 +320,22 @@ export class LiquidSheets {
   /** Validate the predicted spot against actual static geometry. Don't leave
    * traces in mid-air across stair edges, or fall back to unseeded decals. */
   private supported(l: Landing): boolean {
-    if ((!l.nx && !l.ny && !l.nz) || !this.core.ctx.render.decals.bead) return false;
-    this.checks++;
-    this.stats.probes++;
+    if ((!l.nx && !l.ny && !l.nz) || !this.core.ctx.render.decals.bead || !this.takeProbe()) return false;
     axis.set(-l.nx, -l.ny, -l.nz);
     this.probe.set(l.x, l.y, l.z).addScaledVector(axis, -0.055);
     if (!this.core.ctx.physics.raycastInto(this.probe, axis, 0.086, CG.World, this.hit)
       || this.hit.normal.dot(axis) >= -0.92) return false;
-    const { point } = this.hit;
+    const { point, normal, collider } = this.hit;
+    const body = collider?.parent();
+    if (body && !body.isFixed()) return false;
     l.x = point.x; l.y = point.y; l.z = point.z;
     if (l.ny === 1) l.floor = point.y;
+    l.nx = normal.x; l.ny = normal.y; l.nz = normal.z;
     return true;
   }
 
   clear(): void {
+    this.runoff.clear();
     for (const s of this.sheets) s.count = 0;
     this.launches = this.pulses = this.checks = 0;
     this.stats.live = this.stats.films = this.stats.strands = 0;

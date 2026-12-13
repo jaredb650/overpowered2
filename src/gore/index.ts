@@ -787,6 +787,7 @@ export class Gore implements GoreSystem {
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone));
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
     this.ropes = new RopeField(ctx, this.blood);
+    if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
     this.ropes.ensure();
     this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
@@ -933,6 +934,11 @@ export class Gore implements GoreSystem {
 
   wetAt(x: number, y: number, z: number, clearance?: number): boolean {
     return this.blood.wetAt(x, y, z, clearance);
+  }
+
+  sheetDeposit(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number): void {
+    const contacts = this.blood.contacts;
+    if (contacts) contacts.impression(contacts.id(this), point, normal, _v.set(1, 0, 0), 0, radius, ink);
   }
 
   init(): void {
@@ -3459,6 +3465,10 @@ export class Gore implements GoreSystem {
     }
     // A rubber round or a flash shell: a bruise under the skin, nothing that shows (weapons/mattock.ts `isBlunt`).
     if (isBlunt(damage.load)) return false;
+    if (Gore4.viscera) {
+      const p = damage.point;
+      this.ropes.disturb(p.x, p.y, p.z, Math.min(1, 0.38 + severity));
+    }
     if (!damage.vaporize) this.gutShot(char, damage, severity);
     this.wounds.onBody(char, damage, severity);
     if (!(opts?.holdOpen && damage.claim) && damage.bone === HumanoidBone.head && canStump(char) && !this.headReplaced(char)) {

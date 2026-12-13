@@ -56,6 +56,8 @@ const _at = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 
 export class Tracks {
+  /** Foot plants disturb loose material even if the boot is dry. */
+  onPlant?: (x: number, y: number, z: number) => void;
   private walkers = new WeakMap<object, Walker>();
   private readonly me: Walker = { left: 0, leftFoot: false };
   private lastStride = 0;
@@ -135,6 +137,7 @@ export class Tracks {
 
   /** An enemy's foot plant, from its animator. `who` is anything that stands for the body (its character), facing along (fx, fz). */
   footfall(who: object, x: number, y: number, z: number, fx: number, fz: number): void {
+    this.onPlant?.(x, y, z);
     let w = this.walkers.get(who);
     if (!w) {
       // Most feet are never wet: a walker is only kept once it has stepped in blood.
@@ -210,7 +213,9 @@ export class Tracks {
     // The player faces -Z turned by yaw. The foot that just came down is to one side of that line.
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const side = me.leftFoot ? t.stance : -t.stance;
-    this.step(me, p.position.x - fz * side, p.position.y, p.position.z + fx * side, fx, fz);
+    const x = p.position.x - fz * side, z = p.position.z + fx * side;
+    this.onPlant?.(x, p.position.y, z);
+    this.step(me, x, p.position.y, z, fx, fz);
   }
 
   clear(): void {

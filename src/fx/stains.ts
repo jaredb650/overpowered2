@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DecalSystem } from '../core/contracts';
+import type { DecalSystem, RayHit } from '../core/contracts';
 import type { Landing } from './layers/blood';
 import type { SplatHow } from '../render/decalSheet';
 
@@ -8,11 +8,36 @@ const CAP = 256;
 /** Decal size against a strand's half width. The blot fills about a third of its quad. */
 export const STAIN_SCALE = 22;
 
+const position = new THREE.Vector3(), rotation = new THREE.Quaternion();
+
+/** Some world panels move without a rigid body. A predicted contact is
+ * only good while the original collider is still there in the same pose. */
+export class FixedSurface {
+  collider: RayHit['collider'] = null;
+  readonly center = new THREE.Vector3();
+  readonly rotation = new THREE.Quaternion();
+
+  hold(c: NonNullable<RayHit['collider']>): void {
+    this.collider = c;
+    c.translation(this.center);
+    c.rotation(this.rotation);
+  }
+
+  valid(): boolean {
+    const c = this.collider;
+    if (!c?.isValid() || !c.isEnabled()) return false;
+    c.translation(position);
+    c.rotation(rotation);
+    return this.center.equals(position) && this.rotation.equals(rotation);
+  }
+}
+
 export interface Stain {
   at: number;
   floor: number;
   captured: boolean;
   beadSeed?: number;
+  sheet?: FixedSurface;
   live: boolean;
   position: THREE.Vector3;
   normal: THREE.Vector3;
@@ -40,7 +65,7 @@ export class StainQueue {
   }
 
   /** Oldest-out. A strand that ran out of life in the air leaves nothing. `how`: what made the stain (`decals.splat`). */
-  book(at: number, l: Landing, size: number, how: SplatHow = 'drop', beadSeed?: number): void {
+  book(at: number, l: Landing, size: number, how: SplatHow = 'drop', beadSeed?: number, sheet?: RayHit['collider']): void {
     if (!Number.isFinite(at) || (l.nx === 0 && l.ny === 0 && l.nz === 0)) return;
     const s = this.stains[this.head]!;
     this.head = (this.head + 1) % CAP;
@@ -49,6 +74,8 @@ export class StainQueue {
     s.floor = l.floor ?? -1e6;
     s.captured = this.capturing;
     s.beadSeed = beadSeed;
+    if (sheet) (s.sheet ??= new FixedSurface()).hold(sheet);
+    else if (s.sheet) s.sheet.collider = null;
     s.live = true;
     // The bisection stops just inside the surface. Keep tiny spots on the
     // actual flat plane so a fast bead cannot disappear underneath it.
@@ -59,7 +86,8 @@ export class StainQueue {
     s.how = how;
   }
 
-  run(now: number, decals: Pick<DecalSystem, 'splat' | 'bead'>, respond?: (now: number, stain: Readonly<Stain>) => void): void {
+  run(now: number, decals: Pick<DecalSystem, 'splat' | 'bead'>, respond?: (now: number, stain: Readonly<Stain>) => void,
+    settle?: (now: number, stain: Readonly<Stain>, surface: FixedSurface) => void): void {
     if (now < this.nextAt) return;
     this.nextAt = Infinity;
     for (let i = 0; i < CAP; i++) {
@@ -70,6 +98,12 @@ export class StainQueue {
         continue;
       }
       s.live = false;
+      if (s.sheet?.collider) {
+        const present = s.sheet.valid();
+        if (present && !s.captured) settle?.(now, s, s.sheet);
+        s.sheet.collider = null;
+        if (!present) continue;
+      }
       if (s.beadSeed !== undefined && decals.bead) decals.bead(s.position, s.normal, s.size, s.beadSeed);
       else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
       if (!s.captured && s.how === 'drop') respond?.(now, s);
@@ -78,7 +112,10 @@ export class StainQueue {
 
   clear(): void {
     this.capturing = false;
-    for (const s of this.stains) s.live = false;
+    for (const s of this.stains) {
+      s.live = false;
+      if (s.sheet) s.sheet.collider = null;
+    }
     this.head = 0;
     this.nextAt = Infinity;
   }

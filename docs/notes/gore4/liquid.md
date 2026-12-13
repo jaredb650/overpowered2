@@ -2,14 +2,14 @@
 
 The existing impact puff already had an irregular camera-facing web, mist and streaks. The new surface lives in world space. Adjacent pairs of moving endpoints hold a perforating film. As its thin patches open, bent filaments stay attached to their own tips. Each tip hands its position and velocity at the exact pinch time to the existing dragged blood particles. At close range every other trailing end releases a smaller drop. All this uses the blood clock, the lit hose mesh, the blood instance ring and the original stain queue. A smaller entry web and exit splash leave space to see the tear. Gameplay contact remains immediate.
 
-A subsequent primary impact, kick burst or explosion tests the current spans. One impulse per finger changes its velocity and brings the break forward. A grazing hit can take one pending mark from an untouched strand. Equal drop counts and seeded quiet decals keep this finite. No new calls to gameplay randomness. No new network data. The marks do not feed fresh wet sources.
+A subsequent primary impact, kick burst or explosion tests the current spans. One impulse per finger changes its velocity and brings the break forward. A grazing hit can take one pending mark from an untouched strand. Equal drop counts and seeded quiet decals keep this finite. No new calls to gameplay randomness. No new network data. [Supported landings and runoff](runoff.md) can now leave a small, spendable impression. These never refill the pool or splash map.
 
 ## Limits
 
 - Use `liquid4=0`, `liquidSheets=0` or `gore4=0` for the previous path. The feature starts on primary blood puffs of scale at least 0.9 and half-size at least 0.12 m. Captured impacts, small pellet satellites and dedicated scripted flurry effects retain their existing behavior.
 - Under 5 m, eight fingers, seven connecting patches, twelve drops and at most three marks. Through 12 m, four fingers, four drops and one mark. Low or starved rendering uses that smaller version only through 6 m. Beyond those distances or at capacity, the original puff remains.
-- Six simultaneous sheets, with background launches limited to two active slots. Up to two launches, three pressure checks and ten world queries per frame. Those queries cover a shared floor and one forward plane per launch, then at most six short support checks. The floor usually comes from navigation. A failed support check leaves no mark.
-- Each sheet uses at most 180 triangles. Natural breaks finish by 264 ms. A released particle lives at most another 999 ms. These are local approximations. The shared plane can miss side obstacles, a burst can reach through unprobed geometry, and already detached particles continue independently. The contact test uses a chord through each curved strand.
+- Six simultaneous sheets, with background launches limited to two active slots. Up to two launches, three pressure checks and ten world queries per frame. Those queries cover a shared floor and one forward plane per launch, then at most six support checks shared with runoff. The floor usually comes from navigation. A failed support check leaves no mark.
+- Each airborne sheet uses at most 180 triangles. Natural breaks finish by 264 ms. Its original released particles live at most another 999 ms. A wall run can continue after these retire. These are local approximations. The shared plane can miss side obstacles, a burst can reach through unprobed geometry, and already detached particles continue independently. The contact test uses a chord through each curved strand.
 
 ## Evidence
 

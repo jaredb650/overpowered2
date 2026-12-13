@@ -399,7 +399,7 @@ export class FxCore {
   /** Puts down every stain whose drop arrived this frame. */
   runStains(): void {
     const respond = DevFlags.splashback && !this.activeImpactTag ? this.splashback.land : undefined;
-    this.stains.run(this.bloodNow, this.ctx.render.decals, respond);
+    this.stains.run(this.bloodNow, this.ctx.render.decals, respond, this.liquid?.runoff.land);
   }
 
   /** Starts tagging newly allocated impact particles (blood, smoke, puffs, streaks, chips) for surgical despawn. */
