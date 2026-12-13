@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { EXTRA_ALL, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
+import { nearbyTriangles } from './bindPatches';
 import { stepEdges } from './looseMaterial';
 import { fitTears } from './tears';
 import { newWoundSpec, WoundRegion } from './wounds';
@@ -26,7 +27,7 @@ function sample() {
     for (let i = 0; i < bits.count; i++) if ((bits.getW(i) >> 3) === code) count++;
     return count;
   };
-  return { data, inside, book, show, hit, geometry, sub, bone };
+  return { data, inside, book, show, hit, geometry, sub, bone, mark, skin };
 }
 
 describe('material left at the edge of a changing wound', () => {
@@ -81,5 +82,76 @@ describe('material left at the edge of a changing wound', () => {
         expect(gap).toBeLessThan(0.0311);
       }
     }
+  });
+});
+
+describe('retained surfaces', () => {
+  it('keeps old sites in the one skinned patch and promotes one without leaving its scar behind', () => {
+    const { data, inside, book, show, mark, geometry, sub, skin } = sample();
+    const grid = Array.from({ length: 36 }, (_, i) => ({
+      ...mark, cx: (i % 6 - 2.5) * 0.042, cy: (Math.floor(i / 6) - 2.5) * 0.042,
+    }));
+    for (const h of grid) book.add(h, true, 0);
+    expect(book.torn).toBe(false);
+    expect(book.archived).toBe(true);
+    show(false);
+    expect(inside.children.length).toBe(0);
+    show();
+    expect(sub(12)).toBe(4 * 21);
+    const g = geometry();
+    show(false); show();
+    expect(geometry()).toBe(g);
+    const old = book.cells.findIndex(c => !c.visible);
+    book.add(grid[old]!, true, 0);
+    show();
+    expect(book.cells[old]!.hits).toBe(2);
+    expect(book.cells[old]!.visible).toBe(true);
+    expect(sub(12)).toBe(4 * 21);
+    expect(sub(3)).toBeGreaterThan(0);
+    expect(inside.children.length).toBe(1);
+    book.refit = true;
+    fitTears(inside, skin, book, data, EXTRA_WOUNDS * 4, true, new Uint8Array([1]));
+    expect(inside.children.length).toBe(0);
+    book.refit = true;
+    show();
+    expect(sub(12)).toBe(4 * 21);
+    book.clear(); show();
+    expect(inside.children.length).toBe(0);
+    expect(book.archived).toBe(false);
+  });
+
+  it('does not replay a new impulse when an opening comes back from a snapshot', () => {
+    const source = sample(), restored = sample();
+    source.hit(); source.hit();
+    restored.data.set(source.data);
+    restored.book.load(source.book.save());
+    restored.show();
+    function motion(s: ReturnType<typeof sample>) {
+      const p = s.geometry().attributes.position!, z = Array.from(p.array);
+      s.bone.updateMatrixWorld(true);
+      s.inside.skeleton.update();
+      stepEdges(s.inside, 12);
+      return Math.max(...Array.from({ length: p.count }, (_, i) => p.getZ(i) - z[3 * i + 2]!));
+    }
+    expect(motion(source)).toBeGreaterThan(0.001);
+    expect(motion(restored)).toBeLessThan(0.00001);
+  });
+
+  it('preserves triangle order and sees position and index revisions in the bind-space cache', () => {
+    const g = new THREE.PlaneGeometry(1, 1, 49, 47), near: number[] = [];
+    nearbyTriangles(g, 0, 0, 0, 0.08, near);
+    expect(near.length).toBeGreaterThan(50);
+    expect(near.length).toBeLessThan(250);
+    expect(near).toEqual(Array.from(new Set(near)).sort((a, b) => a - b));
+    const before = near.slice();
+    g.translate(0, 0, 1);
+    nearbyTriangles(g, 0, 0, 0, 0.08, near);
+    expect(near).toEqual([]);
+    nearbyTriangles(g, 0, 0, 1, 0.08, near);
+    expect(near).toEqual(before);
+    g.index!.array.fill(0);
+    g.index!.needsUpdate = true;
+    nearbyTriangles(g, 0, 0, 1, 0.08, near);
+    expect(near).toEqual([]);
   });
 });

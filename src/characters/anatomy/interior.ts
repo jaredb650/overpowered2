@@ -242,7 +242,7 @@ vec3 op2Bump(vec3 pos, vec3 n, float h, float face) {
 `;
 
 const FRAG_SURFACE = /* glsl */ `
-if (vWoundNear <= 0.0 && vOpenNear <= 0.0 && vPart != ${Part.shard}) discard;
+if (vWoundNear <= 0.0 && vOpenNear <= 0.0 && vPart != ${Part.shard} && vPart != ${Part.tear}) discard;
 bool liningBone = vPart == ${Part.bone} && vSub == ${FacePart.lining};
 bool isBone = vPart == ${Part.bone} || vPart == ${Part.tooth} || vPart == ${Part.shard};
 vec3 sN = normalize(vBindN);
@@ -476,7 +476,24 @@ if (vPart == ${Part.tear}) {
   sChannel = 0.86;
   sGore = 0.0;
   #ifdef OP2_STRATA
-  if (vSub >= 3) {
+  if (vSub == 12) {
+    // Archived marks sit on intact skin only. A later active opening wins.
+    float radius = length(vFibre.xy);
+    float grain = (micro.a - 0.5) * 0.36 + (macro.a - 0.5) * 0.39;
+    float r = radius + grain;
+    if (sHole <= 0.0 || r > 1.42 + (micro.r - 0.32) * 0.77 + grain * 0.56) discard;
+    float fibreEdge = 1.0 - smoothstep(0.02, 0.17, abs(r - 0.89));
+    float torn = smoothstep(0.17, 0.74, micro.r * 0.56 + macro.a * 0.44);
+    float wall = smoothstep(0.47, 0.84, r) * (1.0 - smoothstep(0.85, 1.41, r));
+    sAlb = vec3(0.005, 0.0001, 0.0004) + vec3(0.087, 0.002, 0.006) * wall;
+    sAlb += (vTint * 0.58 + vec3(0.049, 0.032, 0.028)) * fibreEdge * torn;
+    sAlb += vec3(0.028, 0.001, 0.004) * smoothstep(1.06, 1.47, r);
+    sAlb *= 0.4 + 0.92 * macro.r;
+    sHeight = -0.002 * (1.0 - smoothstep(0.21, 0.82, radius)) + 0.00078 * fibreEdge;
+    sRough = 0.68 - 0.44 * fibreEdge + sDry * 0.16;
+    sAir = 0.03;
+    sLight = 0.25 + 0.29 * smoothstep(0.51, 0.79, r) + 0.42 * fibreEdge;
+  } else if (vSub >= 3) {
     float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
     float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
     float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);

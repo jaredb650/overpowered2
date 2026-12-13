@@ -51,8 +51,9 @@ export class SurfaceWoundBook extends WoundBook {
     const marks = family ? this.marks() : this.identity;
     if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
     memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
-    else if (this.torn && count === this.count) this.markTears();
+    else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
   }
 
   /** Which of the current precise openings have lost the strip of material between them.
@@ -60,13 +61,18 @@ export class SurfaceWoundBook extends WoundBook {
    * needs to refit the close-up folds. */
   torn = false;
   refit = false;
+  archived = false;
+  /** An impulse belongs to a contact, never to adopting or restoring a book. */
+  struck = -1;
+  get hasPatches(): boolean { return this.torn || this.archived; }
 
   override clear(): void {
     super.clear();
     this.identity?.fill(0);
     this.damage = undefined;
     this.damageRevision++;
-    this.torn = this.refit = false;
+    this.struck = -1;
+    this.archived = this.torn = this.refit = false;
   }
 
   override adopt(from: WoundBook): void {
@@ -75,6 +81,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
     this.damageRevision++;
+    this.struck = -1;
     this.markTears();
   }
 
@@ -91,6 +98,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (saved.identity) this.marks()?.set(saved.identity);
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
     this.damageRevision++;
+    this.struck = -1;
     this.markTears();
   }
 
@@ -106,14 +114,19 @@ export class SurfaceWoundBook extends WoundBook {
 
   private markTears(appended = false): void {
     const enabled = DevFlags.underSkin && DevFlags.layeredWounds && DevFlags.tornSurfaces;
-    if (!enabled && !this.torn && appended) return;
+    if (!enabled && !this.hasPatches && appended) return;
     const d = this.texels;
     const step = WOUND_TEXELS * 4;
     const end = this.first + this.count * step;
     // On append only compare the new mark. Merging, restoring and recycling have to
     // revisit the surviving pairs. An unrelated contact leaves the fitted mesh intact.
     const extend = appended && enabled;
-    if (!extend) this.torn = this.refit = false;
+    if (!extend) {
+      this.torn = false;
+      // Reconsider retired sites only on slot replacement or restore.
+      this.archived = enabled && this.cells.some(c => c.surface && !c.visible);
+      this.refit = this.archived;
+    }
     for (let a = extend ? end - step : this.first; a < end; a += step) {
       const code = Math.floor(d[a + 11]!);
       d[a + 11] -= (code >> TEAR_SHIFT) << TEAR_SHIFT;

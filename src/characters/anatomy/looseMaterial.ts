@@ -7,6 +7,7 @@ export interface LooseEdge {
   normal: THREE.Vector3;
   bone: number;
   hits: number;
+  slot: number;
   start: number;
   end: number;
 }
@@ -33,7 +34,7 @@ const anchor = new THREE.Vector3(), motion = new THREE.Vector3(), local = new TH
 
 /** Keep the inertia of an already hanging lip when a later hit rebuilds
  * the mesh. Another hit in the same place excites it again. */
-export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, edges?: LooseEdge[]): void {
+export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, edges?: LooseEdge[], struck = -1): void {
   const prev = moving.get(inside);
   moving.delete(inside);
   if (!mesh || !edges?.length) return;
@@ -51,11 +52,11 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
     const old = prev?.springs.find(s => s.bone === edge.bone && s.normal.dot(edge.normal) > 0.6 &&
       s.centre.distanceToSquared(edge.centre) < 0.00045);
     if (old) {
-      if (edge.hits > old.hits) old.impulse = 1;
+      if (edge.slot === struck && edge.hits > old.hits) old.impulse = 1;
       springs.push(Object.assign(old, edge));
     } else {
       springs.push({ ...edge, last: new THREE.Vector3(), movement: new THREE.Vector3(),
-        deflection: new THREE.Vector3(), velocity: new THREE.Vector3(), impulse: 1, valid: false });
+        deflection: new THREE.Vector3(), velocity: new THREE.Vector3(), impulse: +(edge.slot === struck), valid: false });
     }
   }
   if (!springs.length) return;

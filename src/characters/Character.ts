@@ -994,13 +994,13 @@ export class Character implements CharacterInstance {
     if (this.bonesFrozen) this.bones[boneIndex]!.updateMatrix();
     this.skeletonDirty = true;
     this.markChain(boneIndex, 1);
-    if (this.book.torn) this.book.refit = true;
+    if (this.book.hasPatches) this.book.refit = true;
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
     }
     const cap = this.a.model.capByBone.get(boneIndex);
     if (showCap && cap && def.parent >= 0) this.showCap(cap.parentCap, this.bones[def.parent]!);
-    else if (this.book.torn && this.inside) this.showInside(this.lod);
+    else if (this.book.hasPatches && this.inside) this.showInside(this.lod);
     for (const p of this.props) {
       // A prop already off the bone (a helmet shot off and flying) is not on the limb any more.
       if (this.hidden[p.bone] && p.object.parent === this.bones[p.bone]) p.object.visible = false;
@@ -1037,7 +1037,7 @@ export class Character implements CharacterInstance {
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
-    if (this.book.torn) this.book.refit = true;
+    if (this.book.hasPatches) this.book.refit = true;
     this.severed.clear();
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
