@@ -79,15 +79,16 @@ button[aria-pressed=true] kbd { color: #ff946f; border-color: #ff663c91 }
 .options { gap: 23px; padding-top: 10px }
 .options button { gap: 9px; font-size: 12px; padding: 7px 0; text-shadow: 0 1px 4px #000 }
 .stamp { padding-top: 10px; color: #bac1cc }
-@media (max-width: 1150px) {
+@media (max-width: 1350px) {
   small { display: none }
   nav a { padding-inline: 14px }
   .banks button { font-size: 12px; padding: 0 7px; gap: 6px }
   .trigger { width: 155px; gap: 12px }
 }
-@media (max-width: 930px) {
+@media (max-width: 1050px) {
   #rate,.banks kbd,.trigger kbd,.stamp { display: none }
-  .meta { gap: 0 }
+  .meta { gap: 14px }
+  .films { font-size: 11px }
   .title { font-size: 20px }
   nav a,.exit { font-size: 11px; padding-inline: 10px }
   .trigger { width: 118px; font-size: 19px }
@@ -95,7 +96,7 @@ button[aria-pressed=true] kbd { color: #ff946f; border-color: #ff663c91 }
   .trigger { height: 50px }
   .options { gap: 14px }
 }
-@media (max-width: 690px) {
+@media (max-width: 790px) {
   header { height: 91px; padding-top: 8px; display: grid; grid-template-columns: 1fr auto; gap: 3px }
   .meta { grid-column: 2; grid-row: 1 }
   nav { grid-column: 1 / -1 }
@@ -103,13 +104,20 @@ button[aria-pressed=true] kbd { color: #ff946f; border-color: #ff663c91 }
   .receipt { max-width: 66%; padding: 8px 15px; top: 101px }
   #event { font-size: 23px }
   .small { font-size: 10px }
-  .banks { display: grid; grid-template-columns: repeat(3,1fr) }
+  .banks { display: grid; grid-template-columns: repeat(4,1fr) }
   .banks button { height: 38px; font-size: 10px }
   .trigger { height: 78px; width: 84px; font-size: 16px }
   .options { width: 100%; justify-content: space-between }
   .options button { font-size: 10px }
   .row { gap: 6px }
   footer { bottom: 10px }
+}
+@media (max-width: 470px) {
+  .banks button { font-size: 9px; padding: 0 3px; white-space: normal }
+  .trigger { width: 72px; font-size: 13px }
+  .meta { gap: 7px }
+  .title { font-size: 16px; gap: 8px }
+  .options button { gap: 4px }
 }
 @media (max-height: 570px) {
   .receipt { top: 89px; padding: 6px 12px }

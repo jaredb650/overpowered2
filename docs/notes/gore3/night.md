@@ -163,3 +163,13 @@ Left and right are two draws of the same posed scene with the switch off and on.
 ![Interior comparison on the same frames](recess.webp)
 
 Six WebGL cases with two draws per sample reported no browser errors. Type checking and 63 focused tests passed. The [private lab walkthrough](#13-play-it-side-by-side) was recorded on the previous build. The release comparison videos document this correction.
+
+## 15. Review the release
+
+The live game is `63fbce3df`. The private host adds [a film index](../../../tools/gore3/films.html) on `/films`. The video itself loads on selection or play. The ten split videos use fixed steps at 60 Hz, exported at 30 fps with real-time and quarter-speed passes and no soundtrack. Seven pair a centre crop of the player view with another draw of the same scene. Three pair the first pass with this build. Those are separate takes. Four other videos are real-time 60 fps exports with game audio. The walkthrough predates the last lighting adjustment. The two-camera clips mark the target health where raised. The normal first-person run uses stock health.
+
+![The comparison player with the first build on the left and the release on the right](films.webp)
+
+Use **7** for the side view of the sleeve and **8** for the wider spread. These two fixtures have extra health. Picking a preset places a new target. Input and hit events are still the game's. In Chromium the three modes each registered 1, 3, 3, 5, 1, 1, 3 and 1 firing events, with six contacts on the last. A separate round trip through the three versions retained the burst, camera and speed and returned to ordinary free play. All 14 films played and sought to the last quarter second. The player and thumbnails fit at widths of 390, 840, 1140 and 1280 px.
+
+Type checking and all 341 co-op checks passed. The 53 execution scenes, 103 variants and 20,155 samples again matched. With simultaneous capture and co-op testing the existing 12 ms precut assertion took 13.92 ms. That file passed three times in isolation. One suite retry was interrupted. A full run on six workers with no capture jobs passed 10,296 tests with six skipped and one todo in 124.77 seconds. No timing limit or test was relaxed. No change to the public deployment.

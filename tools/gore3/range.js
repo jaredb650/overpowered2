@@ -11,6 +11,8 @@
     { id: 'plate', title: 'Armour', range: 4.25, y: 1.55, rounds: 5, who: 'brute' },
     { id: 'back', title: 'Runoff', range: 3.35, y: 1.29, rounds: 1, back: true },
     { id: 'far', title: 'Distance', range: 12, y: 1.30, rounds: 1 },
+    { id: 'sleeve', title: 'Sleeve', range: 4.4, y: 1.25, rounds: 3, tough: true, side: true },
+    { id: 'spread', title: 'Spread', range: 3.4, y: 1.26, rounds: 1, tough: true, gun: 'shotgun' },
   ];
   let selected = setups.find(s => s.id === params.get('take')) || setups[0];
   let close = params.get('cam') === 'detail';
@@ -57,7 +59,7 @@
         <nav aria-label="Compare builds">
           <a data-mode="live">Latest</a><a data-mode="first">First pass</a><a data-mode="off">Gore 3 off</a>
         </nav>
-        <div class="meta"><span id="rate"></span><a class="exit" href="/?map=range&gore3=1">Free play ↗</a></div>
+        <div class="meta"><span id="rate"></span><a class="films" href="/films">Films</a><a class="exit" href="/?map=range&gore3=1">Free play ↗</a></div>
       </header>
       <section class="receipt" aria-live="polite">
         <div class="small" id="target"></div>
@@ -110,7 +112,7 @@
     const V = player.position.constructor;
     const origin = new V(0, 0.1, 9);
     const target = new V(), aim = new V();
-    let actor, follow, hits, shots, phase, since, queued;
+    let actor, follow, hits, shots, phase, since, queued, gun;
     let latest = null;
     lab.settings.overlay = false;
     lab.paused = false;
@@ -127,12 +129,13 @@
       lab.spawner.clearBodies();
       ctx.viewmodel.cleanBlood?.();
       player.teleport(origin.clone(), 0);
-      weapons.give('smg');
-      weapons.switchTo('smg');
+      gun = selected.gun || 'smg';
+      weapons.give(gun);
+      weapons.switchTo(gun);
       weapons.refillMagazines();
       const pos = new V(0, 0, origin.z - selected.range);
       actor = lab.spawner.place(selected.who || 'trooper', pos, 'off');
-      actor.yaw = selected.back ? Math.PI : 0;
+      actor.yaw = selected.back ? Math.PI : selected.side ? 1.5 : 0;
       if (selected.tough) {
         actor.health = actor.maxHealth = 3000;
         for (const key of actor.limbHp.keys()) actor.limbHp.set(key, 1e6);
@@ -140,7 +143,7 @@
       aim.copy(pos);
       aim.y = selected.y;
       look();
-      $('#target').textContent = 'SMG  /  ' + selected.range + ' M  /  ' + (selected.who ? 'BRUTE' : 'TROOPER');
+      $('#target').textContent = gun.toUpperCase() + '  /  ' + selected.range + ' M  /  ' + (selected.who ? 'BRUTE' : 'TROOPER');
       $('#model').textContent = selected.tough ? 'Raised health for repeated hits' : 'Standard health';
       $('#event').textContent = selected.title;
       $('#fire span').textContent = auto ? 'RESETTING' : 'FIRE';
@@ -169,10 +172,10 @@
       if (!latest) $('#event').textContent = shots ? 'Miss' : 'Try again';
     }
     ctx.events.on('weapon:fired', e => {
-      if (e.weapon === 'smg' && phase === 'firing' && ++shots >= selected.rounds) release();
+      if (e.weapon === gun && phase === 'firing' && ++shots >= selected.rounds) release();
     });
     ctx.events.on('enemy:hit', ({ enemy, damage, result }) => {
-      if (actor !== enemy || damage.source !== 'smg') return;
+      if (actor !== enemy || damage.source !== gun) return;
       const location = damage.region || 'body';
       const where = location.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ L$/, ' · left').replace(/ R$/, ' · right');
       const bone = actor.char.bones[damage.bone];
@@ -204,7 +207,7 @@
         cam.position.y += 0.14 + (actor.alive ? 0 : Math.max(0, aim.y - target.y) * 0.8);
         cam.position.z += 1.13;
         cam.lookAt(target);
-        cam.fov = selected.id === 'close' ? 49 : 28;
+        cam.fov = selected.id === 'close' ? 49 : selected.id === 'spread' ? 41 : 28;
         cam.updateProjectionMatrix();
         cam.updateMatrixWorld();
         render.viewScene.visible = false;
@@ -248,7 +251,7 @@
       if (game.state === 'playing') {
         if (phase === 'settle') {
           look();
-          if (time.realElapsed - since > 0.54 && weapons.current === 'smg') {
+          if (time.realElapsed - since > 0.54 && weapons.current === gun) {
             phase = 'ready';
             lab.settings.speed = slow ? 0.25 : 1;
             if (queued) fire();

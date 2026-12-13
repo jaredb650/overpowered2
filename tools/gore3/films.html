@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Impact Lab / Films</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 4L2 28M19 4L11 28M28 4L20 28' stroke='%23ff7143' stroke-width='5'/%3E%3C/svg%3E">
+<style>
+  @font-face { font-family: Anton; src: url(/assets/anton-latin-400-normal-Byf51wtH.woff2); font-display:swap }
+  @font-face { font-family: Jet; src: url(/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2); font-display:swap }
+  :root { color-scheme:dark; --orange:#ff7143; --line:#303743; --muted:#9cabba; --pad:clamp(18px,3.5vw,70px) }
+  * { box-sizing:border-box }
+  body { margin:0; background:#0a0d12; color:#f7f6ef; font:14px/1.5 Jet,monospace }
+  header,main,.row,.logo,nav a,.notes { display:flex; align-items:center; justify-content:space-between }
+  header { border-bottom:1px solid var(--line); background:#0d1118; height:74px; padding:0 var(--pad) }
+  a,button { color:inherit; text-decoration:none; cursor:pointer; font:inherit }
+  a:hover,button:hover { background:#1c232d }
+  a:focus-visible,button:focus-visible { outline:2px solid white; outline-offset:-2px }
+  .logo,h1 { font:normal 25px/1.25 Anton,Impact,sans-serif; text-transform:uppercase; letter-spacing:.025em }
+  .logo b { width:16px; height:23px; margin:0 13px 0 5px; transform:skew(-19deg); background:repeating-linear-gradient(to right,var(--orange) 0 4px,transparent 4px 6px) }
+  .logo span { color:#8895a7; padding-left:13px }
+  .menu,.row,.tag,.notes a,small { font-weight:600; text-transform:uppercase; font-size:12px; letter-spacing:.04em }
+  .menu a { padding:10px 14px }
+  .menu a:last-child { border:1px solid #738094; margin-left:14px }
+  main { margin:auto; padding:clamp(18px,4vh,56px) var(--pad); align-items:flex-start; gap:clamp(22px,2.7vw,55px); max-width:1900px }
+  article { flex:1; min-width:0 }
+  .row { min-height:36px; color:var(--muted); margin-bottom:13px }
+  .tag { color:#ff926d }
+  .row b { color:white; font-weight:600 }
+  button { height:34px; width:40px; border:1px solid var(--line); background:transparent; font-size:19px }
+  video { width:100%; aspect-ratio:16/9; display:block; background:#000; max-height:62vh; object-fit:contain }
+  .screen { position:relative; background:#000 }
+  #poster { position:absolute; inset:0; width:100%; height:100%; border:none; padding:0; background: #000 center / contain no-repeat }
+  #poster span {
+    position:absolute; left:50%; top:74%; transform:translate(-50%,-50%);
+    width:clamp(44px,5vw,76px); aspect-ratio:1; border-radius:50%; border:2px solid #fff;
+    display:grid; place-items:center; background:#060910c9; box-shadow:0 3px 20px #0006;
+  }
+  #poster span::before { content:''; margin-left:7%; border-left:16px solid white; border-block:10px solid transparent }
+  #poster:hover span,#poster:focus-visible span { background:#fa6735; border-color:#fa6735 }
+  h1 { margin:0 0 9px; font-size:clamp(28px,2.5vw,44px) }
+  p { margin:0; font:16px/1.5 system-ui,sans-serif; color:#b8c3ce; max-width:61ch }
+  .notes { gap:24px; margin:23px 0 0; align-items:flex-start }
+  .notes a { padding:12px 17px; white-space:nowrap; background:var(--orange); color:#120d0b }
+  .notes a:hover { background:#ff996f }
+  aside { width:clamp(286px,24vw,390px) }
+  nav { overflow:auto; max-height:calc(100vh - 215px); border-top:1px solid var(--line); scrollbar-color:#455266 #10161f; scrollbar-width:thin }
+  nav a { gap:14px; justify-content:flex-start; padding:12px; border-bottom:1px solid var(--line) }
+  nav img { width:34%; aspect-ratio:16/9; object-fit:cover; background:#080a0d }
+  nav span { font:600 15px/1.3 system-ui,sans-serif }
+  small { display:block; color:var(--muted); margin-bottom:4px; font:550 11px Jet,monospace }
+  [aria-current] { background:#251d1c; box-shadow:inset 3px 0 var(--orange) }
+  [aria-current] small { color:#ff976e }
+  @media (max-width:920px) {
+    main { display:block } aside { width:100%; margin-top:28px } nav { max-height:none; display:grid; grid-template-columns:1fr 1fr }
+    nav a { padding:10px; gap:10px } .menu a:first-child { display:none }
+  }
+  @media (max-width:590px) {
+    nav { display:block } .logo { font-size:18px } .logo span { padding-left:8px }
+    .row,.menu a,.tag,.notes a { font-size:10px } .menu a:last-child { margin-left:0; padding:8px }
+    .notes { display:block; margin-top:16px } .notes a { display:inline-block; margin-top:14px }
+    p { font-size:15px } header { height:60px }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><b></b> Impact Lab <span>/ Films</span></div>
+  <div class="menu"><a href="/?map=range&gore3=1">Free play</a><a href="/lab">Open lab ↗</a></div>
+</header>
+<main>
+  <article>
+    <div class="row">
+      <div id="format" class="tag"></div>
+      <div>
+        <button id="prev" aria-label="Previous film">←</button>
+        <button id="next" aria-label="Next film">→</button>
+      </div>
+    </div>
+    <div class="screen">
+      <video controls playsinline preload="none" aria-labelledby="title"></video>
+      <button id="poster" aria-label="Play film"><span></span></button>
+    </div>
+    <div class="notes">
+      <div aria-live="polite"><h1 id="title"></h1><p id="caption"></p></div>
+      <a id="try">Try in lab ↗</a>
+    </div>
+  </article>
+  <aside>
+    <div class="row"><b>Film index</b><span id="position"></span></div>
+    <nav aria-label="Film index"></nav>
+  </aside>
+</main>
+<script>
+  const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
+  const films = [
+    ['burst', 'Three-hit burst', shots, 'Follow the openings across the chest as the body turns. The target has extra health so the third contact stays visible.', 'burst'],
+    ['single', 'One hit, one mark', shots, 'One hit at 3.85 m on a standard target. Watch the hand reach the mark, cover it and pull away.', 'single'],
+    ['sleeve', 'Across the sleeve', shots, 'The first two contacts hit the right sleeve. The third hits the chest. The target has extra health.', 'sleeve'],
+    ['first', 'First pass vs. latest', compare, 'The same burst input in the first private build and the revised build. Poses and individual contacts vary. Both targets have extra health.', 'burst'],
+    ['normal', 'Close kill', shots, 'The third contact drops a standard target. Both cameras follow the same encounter.', 'close'],
+    ['armour', 'Five stopped hits', shots, 'The left arm stops the first hit. The next four hit the chest plate. The Brute has extra health.', 'plate'],
+    ['back', 'Runoff', shots, 'A single mark on the back panel. Watch the wet edge below it. The target has extra health.', 'back'],
+    ['back-compare', 'Runoff over time', compare, 'One contact from behind, repeated on both builds with extra health. Compare the trail on the light fabric.', 'back'],
+    ['spread', 'Heavy impact', shots, 'Six contacts from a single spread. A target with extra health makes the debris and the fall easier to see.', 'spread'],
+    ['spread-compare', 'Clearing the view', compare, 'Compare how quickly the heavy spray clears. Two independent takes with extra health and different spreads.', 'spread'],
+    ['tour', 'Camera and replay', live, 'A real-time tour of the range on the checkpoint before the sleeve fix. Watch a single contact and a burst at two speeds.', 'burst'],
+    ['plate-live', 'Armour and runoff', live, 'The lab cycles between a Brute and a back panel, with the original game sound and the player light on.', 'plate'],
+    ['close-live', 'Close range replay', live, 'A normal target in the contact camera and player view. These are separate live replays.', 'close'],
+    ['play', 'First-person run', live, 'Two standard targets at close range. Full player view with game audio, no slow motion or director controls.', 'single']
+  ];
+  const $ = selector => document.querySelector(selector);
+  const video = $('video');
+  const nav = $('nav');
+  const number = n => String(n + 1).padStart(2, '0');
+  let selected = 0;
+  const links = films.map(([id, title, type], i) => {
+    const a = document.createElement('a');
+    a.href = '#' + id;
+    a.innerHTML = '<img alt="" src="/films/' + id + '.webp"><span><small>' + number(i) + ' / ' + type + '</small>' + title + '</span>';
+    a.onclick = e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      select(i, true);
+    };
+    nav.append(a);
+    return a;
+  });
+  function select(i, play) {
+    selected = (i + films.length) % films.length;
+    const [id, title, type, caption, take] = films[selected];
+    for (const a of links) a.removeAttribute('aria-current');
+    const active = links[selected];
+    active.setAttribute('aria-current', 'true');
+    if (nav.scrollHeight > nav.clientHeight) {
+      const top = active.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+      if (top < 0) nav.scrollTop += top;
+      else if (top + active.offsetHeight > nav.clientHeight) nav.scrollTop += top + active.offsetHeight - nav.clientHeight;
+    } else if (play) $('article').scrollIntoView({block:'start'});
+    $('#position').textContent = number(selected) + ' / ' + films.length;
+    $('#format').textContent = type === live ? 'Game audio  /  60 fps' : '1× then 0.25×  /  silent';
+    $('#title').textContent = title;
+    $('#caption').textContent = caption;
+    $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&slow=1';
+    $('#try').textContent = id === 'play' ? 'Open lab ↗' : 'Try in lab ↗';
+    document.title = title + ' / Impact Lab';
+    history.replaceState(null, '', '#' + id);
+    $('#poster').style.backgroundImage = 'url(/films/' + id + '.webp)';
+    $('#poster').hidden = play;
+    video.inert = !play;
+    if (play) {
+      const src = '/films/' + id + '.mp4';
+      if (video.getAttribute('src') !== src) video.src = src;
+      else video.currentTime = 0;
+      video.play().catch(() => {});
+    } else video.pause();
+  }
+  $('#poster').onclick = () => { select(selected, true); video.focus({preventScroll:true}); };
+  $('#prev').onclick = () => select(selected - 1, true);
+  $('#next').onclick = () => select(selected + 1, true);
+  const restore = () => select(Math.max(0, films.findIndex(([id]) => '#' + id === location.hash)), false);
+  window.addEventListener('hashchange', restore);
+  restore();
+</script>
+</body>
+</html>

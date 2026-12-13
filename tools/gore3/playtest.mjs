@@ -8,6 +8,7 @@ import { extname, resolve } from 'node:path';
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const [host, mac, port, root = dir] = process.argv.slice(2);
 const base = realpathSync(resolve(root, 'builds'));
+const films = resolve(realpathSync(root), 'films');
 const study = readFileSync(resolve(dir, 'range.js'));
 const css = readFileSync(resolve(dir, 'range.css'));
 const local = host === '127.0.0.1' && mac === host;
@@ -30,6 +31,7 @@ const mime = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.wav': 'audio/wav',
   '.webp': 'image/webp',
   '.png': 'image/png',
@@ -69,8 +71,12 @@ const server = createServer((req, res) => {
     if (hit && !builds.includes(hit[1])) return end(404);
     const key = hit ? hit[1] : live;
     const p = hit ? hit[2] : path;
-    const file = p === '/' ? '/index.html' : p;
-    if (file !== '/index.html' && !/^\/(?:assets|audio)\//.test(file)) return end(404);
+    // The film directory contains only the exported clips and posters.
+    // It is a sibling of builds. Source captures and logs stay private.
+    const gallery = !hit && (p === '/films' || p === '/films/');
+    const media = !hit && /^\/films\/[a-z0-9-]+\.(?:mp4|webp)$/.test(p);
+    const file = gallery ? '/films.html' : media ? p.slice('/films'.length) : p === '/' ? '/index.html' : p;
+    if (!gallery && !media && file !== '/index.html' && !/^\/(?:assets|audio)\//.test(file)) return end(404);
     if (file.includes('\\') || file.includes('\0') || file.split('/').some((part) => part.startsWith('.')))
       return end(404);
     const type = mime[extname(file)];
@@ -79,7 +85,7 @@ const server = createServer((req, res) => {
     const versions = !hit && /[-.][a-zA-Z0-9_-]{8}\.(js|css)$/.test(file) ? builds : [key];
     let source, stat;
     for (const v of versions) {
-      const root = resolve(base, v);
+      const root = gallery ? resolve(dir) : media ? films : resolve(base, v);
       const path = resolve(root, '.' + file);
       if (!path.startsWith(root + '/')) return end(404);
       if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
@@ -91,7 +97,7 @@ const server = createServer((req, res) => {
     if (!source) return end(404);
     const headers = {
       'content-type': type,
-      'cache-control': file === '/index.html' ? 'no-store' : 'private, max-age=0, must-revalidate',
+      'cache-control': gallery || file === '/index.html' ? 'no-store' : 'private, max-age=0, must-revalidate',
       'x-op2-checkpoint': key,
       'x-content-type-options': 'nosniff',
       'cross-origin-resource-policy': 'same-origin',
@@ -108,7 +114,7 @@ const server = createServer((req, res) => {
       return res.end(req.method === 'HEAD' ? undefined : data);
     }
     headers.etag = etag;
-    if (req.headers['if-none-match'] === etag && file !== '/index.html') {
+    if (req.headers['if-none-match'] === etag && !gallery && file !== '/index.html') {
       res.writeHead(304, headers);
       res.end();
       return;
