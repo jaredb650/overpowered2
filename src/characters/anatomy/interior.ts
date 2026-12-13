@@ -11,10 +11,11 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
 import { TISSUE_NOISE } from './tissue';
+import { Gore4 } from '../../core/gore4';
 import { DevFlags } from '../../core/devflags';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -251,6 +252,10 @@ float sGore = 0.0, sChannel = 0.0;
 float sHole = 1.0;
 #ifdef OP2_TORN_SURFACES
 float sRecess = 0.0;
+#ifdef OP2_STRATA
+float sExposed = 0.0;
+float sBroken = 0.0;
+#endif
 #endif
 if (vWoundNear > 0.0) {
   int count = int(op2Extra(OP2_INFO).x);
@@ -294,6 +299,26 @@ if (vWoundNear > 0.0) {
       float opening = 1.0 - smoothstep(0.71, 1.15, dist / radius);
       if (vPart != ${Part.tear} && opening > 0.02 && along < 0.012 + opening * 0.006) discard;
       sRecess = max(sRecess, opening);
+      #ifdef OP2_STRATA
+      // Use the actual muscle, bone and organ surfaces inside the skinned body.
+      // A torn opening can look down to the next layer before it cuts that layer.
+      vec4 loss = op2Extra(${EXTRA_STRATA} + i);
+      if (loss.w > 0.5 && along >= 0.0) {
+        float radial = dist / max(0.001, radius);
+        float cut = radial + (micro.a - 0.5) * 0.16 + (macro.r - 0.5) * 0.22;
+        if (vPart == ${Part.muscle} && cut < 0.28 + 0.61 * loss.x) discard;
+        if (isBone && loss.x > 0.24 && cut < 1.10) {
+          sExposed = max(sExposed, loss.x * smoothstep(1.10, 0.68, cut));
+          float splinter = abs(dot(vBind, vec3(14.3, 115.0, 27.0)) + 0.56 * micro.r - 0.27 * macro.r);
+          float crack = smoothstep(0.19, 0.02, abs(fract(splinter) - 0.5));
+          float gap = sqrt(loss.y) * (0.68 + 0.18 * crack + 0.09 * (1.0 - loss.z));
+          if (loss.y > 0.0 && cut < gap) discard;
+          sBroken = max(sBroken, (1.0 - loss.z) * (crack + 0.42 * smoothstep(0.13, 0.0, abs(cut - gap))));
+        }
+        if ((vPart == ${Part.organ} || vPart == ${Part.gut}) && loss.y > 0.74 && cut < 0.46 * loss.y &&
+            along < depth * 0.97) discard;
+      }
+      #endif
     }
     #endif
     float under = max(along, 0.0);
@@ -331,6 +356,11 @@ if (vWoundNear > 0.0) {
       reachShare = (0.26 + spread * 0.57) * (1.0 + fold * 0.37);
     }
     float enough = brainCut ? 1.0 : vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && breaksBone ? step(0.075, depth) : 0.0;
+    #ifdef OP2_STRATA
+    // A group of small contacts graduates to a crater before the hard layer
+    // breaks. Let the cell's fracture mask open that layer instead.
+    if (isBone && (code >> OP2_TEAR_SHIFT) > 0) enough = 0.0;
+    #endif
     if (((code >> 3) & vRegion) != 0 && enough > 0.5) {
       float m = dist + past * 3.0 - radius * reachShare * (1.0 + tear * mix(0.15, 0.45, ragged));
       #ifdef OP2_RECESS_LIGHT
@@ -436,6 +466,32 @@ if (vPart == ${Part.tear}) {
   float t = vFibre.x;
   sChannel = 0.86;
   sGore = 0.0;
+  #ifdef OP2_STRATA
+  if (vSub >= 3) {
+    float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
+    float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
+    float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);
+    if (vSub == 3) {
+      // A curved flap shows a narrow fatty edge and a darker underside.
+      float raw = smoothstep(0.04, 0.28, t + (fibre - 0.5) * 0.3);
+      sAlb = mix(vec3(0.092, 0.004, 0.009), vec3(0.41, 0.064, 0.038), raw * (gl_FrontFacing ? 0.81 : 0.35));
+      sAlb += vec3(0.29, 0.126, 0.061) * smoothstep(0.72, 1.03, t + (micro.g - 0.5) * 0.25);
+      if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
+      sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
+      sLight = 0.46;
+    } else {
+      sAlb = mix(vec3(0.043, 0.001, 0.004), vec3(0.46, 0.026, 0.021), 0.20 + 0.61 * ridges);
+      sAlb += vec3(0.18, 0.056, 0.032) * highlight;
+      if (vSub == 5) sAlb = mix(sAlb, vec3(0.51, 0.24, 0.17), 0.26 + 0.47 * ridges);
+      sLight = 0.29 + 0.25 * t;
+      sAlb *= 0.40 + 0.2 * macro.a;
+    }
+    sAlb *= 0.58 + 0.58 * vFibre.y;
+    sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
+    sRough = mix(0.28, 0.43, 1.0 - highlight);
+    sAir = 0.16;
+  } else
+  #endif
   if (vSub == 0) {
     // The inner wall is fitted to the skin. Keep the wet grooves aligned across
     // overlapping mouths and let the body's actual anatomy show in the core.
@@ -576,6 +632,17 @@ if (vPart == ${Part.muscle}) {
 // Everything near a wound has blood on it, unless it is burnt.
 sAlb = mix(sAlb, vec3(0.11, 0.005, 0.006), sGore * 0.4 * (isBone ? 0.5 : 1.0) * (1.0 - sChar));
 // Dried (Character.setDry): darker, browner and dull, as on the skin. Not for bone, which only loses the wet on it.
+#ifdef OP2_STRATA
+if (sExposed > 0.0) {
+  float breakLine = clamp(sBroken, 0.0, 1.0);
+  sAlb = mix(sAlb, vec3(0.34, 0.21, 0.11) * (0.45 + 0.85 * micro.a), 0.47 * sExposed * (1.0 - sChar));
+  sAlb *= 1.0 - 0.89 * breakLine;
+  sHeight -= 0.0022 * breakLine;
+  sLight = max(sLight, 0.86 * sExposed);
+  sRecess *= 1.0 - 0.59 * sExposed;
+  sChannel = max(sChannel, 0.85 * sExposed);
+}
+#endif
 sAlb *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.58, 0.44, 0.44), sDry), (isBone ? 0.4 : 1.0) * (1.0 - sChar));
 sRough = mix(sRough, max(sRough, 0.62), sDry * (1.0 - sChar));
 diffuseColor.rgb = sAlb;
@@ -603,7 +670,7 @@ const FRAG_AO = /* glsl */ `
   if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
   if (vPart == ${Part.tear} || sRecess > 0.0) {
     float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
-    float wet = vPart == ${Part.tear} ? (vSub == 0 ? 0.32 : 0.085) : sRecess * 0.41;
+    float wet = vPart == ${Part.tear} ? (vSub >= 3 ? 0.43 : vSub == 0 ? 0.32 : 0.085) : sRecess * 0.41;
     reflectedLight.directDiffuse /= 1.0 + direct * wet;
     reflectedLight.directSpecular /= 1.0 + direct * wet * 1.2;
   }
@@ -649,6 +716,7 @@ const FRAG_AO = /* glsl */ `
 export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: number): THREE.MeshStandardMaterial {
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  if (Gore4.anatomy && DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_STRATA: 1 };
   if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };

@@ -16,6 +16,7 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
+import { stepEdges } from './anatomy/looseMaterial';
 import { fitTears } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
@@ -281,7 +282,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
     spec.hx = spec.hy = spec.hz = 0;
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
-  book.add(spec, surface !== undefined);
+  book.add(spec, surface !== undefined, boneIndex);
 }
 
 interface AttachedProp {
@@ -953,11 +954,13 @@ export class Character implements CharacterInstance {
         if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
         const sum = poseSum(bones);
-        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-        this.skeletonDirty = false;
-        this.boneTextureUploaded = true;
-        this.lastPoseSum = sum;
-        protoSkeletonUpdate.call(skel);
+        if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+          this.skeletonDirty = false;
+          this.boneTextureUploaded = true;
+          this.lastPoseSum = sum;
+          protoSkeletonUpdate.call(skel);
+        }
+        if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
     }
     this.skeleton.update = this.skeletonUpdateFn;
@@ -2633,11 +2636,13 @@ export class SeveredPart implements SeveredLimb {
       const bones = this.allBones;
       this.skeletonUpdateFn = () => {
         const sum = poseSum(bones);
-        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-        this.skeletonDirty = false;
-        this.boneTextureUploaded = true;
-        this.lastPoseSum = sum;
-        protoSkeletonUpdate.call(skel);
+        if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+          this.skeletonDirty = false;
+          this.boneTextureUploaded = true;
+          this.lastPoseSum = sum;
+          protoSkeletonUpdate.call(skel);
+        }
+        if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
     }
     this.skeleton.update = this.skeletonUpdateFn;

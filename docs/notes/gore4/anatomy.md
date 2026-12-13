@@ -28,3 +28,13 @@ The following five suites passed 42 tests, including disabled behaviour, indepen
 ```sh
 npx vitest run --no-fs-module-cache --maxWorkers=2 src/characters/anatomy/damageMemory.test.ts src/characters/anatomy/wounds.test.ts src/characters/surfaceWounds.test.ts src/characters/anatomy/tears.test.ts src/gore/surface.test.ts
 ```
+
+## What lies beneath the opening
+
+![Top row previous, bottom row new, at one, two, three, four, six and eight contacts](layers.webp)
+
+In [the repeatable range test](../../../tools/scripts/gore4-strata.mjs), the first contact comes from gameplay. The fixture raises health and replays a measured surface point for the later contacts. Run with `?map=range&gore3=1&gore4=0` and again with `gore4=1` at 1200 × 900. The previous opening darkened and reached a similar outline on the last three frames. In the new one, narrow bundles give way and reveal the existing rib mesh. It stays intact until the hard layer breaks. Observe the shortening rib on the last two frames. The sleeve case uses game input throughout.
+
+The skinned edge, inner flaps, connective strands and muscle bands use the same near draw. A small spring per opening carries the free ends along when the body changes velocity. Repeated hits reset the impulse but retain the previous displacement. A new opening on the other side has independent motion. Teleports and long gaps drop the inherited velocity. The highest detail fits six openings. At the next level the material loss still cuts an irregular path through the interior using spare texels in the same bone texture. Distant bodies keep their existing cheaper treatment.
+
+This is spatial material loss on a skinned mesh. The skeleton and organ meshes are cut visually where the opening intersects them. These cuts do not change joint constraints, calculate organ function or add physical collision surfaces. The strips use shared inertia and can intersect clothing on tight bends. Existing scripted cuts, burns and large openings take precedence. A purely cosmetic crater no longer erases the bone early inside a developing tear. Gameplay damage remains with the existing damage model.

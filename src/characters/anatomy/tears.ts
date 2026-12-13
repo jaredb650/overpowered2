@@ -5,6 +5,10 @@
  */
 import * as THREE from 'three';
 import type { SurfaceWoundBook } from '../surfaceWounds';
+import type { DamageCell } from './damageMemory';
+import { bindEdges, type LooseEdge } from './looseMaterial';
+import { layStrata, writeStrata } from './strata';
+import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
 import { TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS } from './wounds';
 
@@ -17,6 +21,7 @@ interface Mouth {
   outward: THREE.Vector3;
   radius: number;
   stage: number;
+  cell?: DamageCell;
   region: number;
 }
 
@@ -115,6 +120,7 @@ function edge(at: THREE.Vector3, own: Mouth, mouths: Mouth[]): number {
 }
 
 class TearBuilder {
+  readonly edges: LooseEdge[] = [];
   private readonly position: number[] = [];
   private readonly tint: number[] = [];
   private readonly fibre: number[] = [];
@@ -140,6 +146,7 @@ class TearBuilder {
 
   add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array): void {
     const { centre, outward, stage, radius } = m;
+    const start = this.position.length / 3;
     nearby(g, m, hidden);
     const middle = rootAt(g, centre, outward, 0.009);
     if (!middle) return;
@@ -169,11 +176,14 @@ class TearBuilder {
         root.bind.addScaledVector(outward, -0.008);
       }
       const shade = noise(i * 5);
-      for (const t of [1, 0.74 + 0.08 * shade, 0.41 + 0.19 * shade, 0.12 + 0.18 * shade]) {
+      // Successive loss removes the lining first, then draws the ragged
+      // wall back to reveal the interior. Neighbouring openings share a lip.
+      const gone = m.cell ? 1 - m.cell.muscle : 0;
+      for (const t of [1, 0.74 + 0.08 * shade + gone * 0.07, 0.41 + 0.19 * shade + gone * 0.19, 0.12 + 0.18 * shade + gone * 0.43]) {
         at.copy(centre).lerp(root.bind, t);
         const inset = THREE.MathUtils.clamp(-edge(at, m, all) / radius, 0, 1);
         at.addScaledVector(outward, -0.0032 - inset * (0.015 + 0.009 * shade));
-        const id = this.vertex(t < 0.5 ? middle : root, at, 0, inset, shade);
+        const id = this.vertex(t < 0.5 + gone * 0.28 ? middle : root, at, 0, inset, shade);
         if (t === 1) wall[i] = id;
       }
     }
@@ -208,6 +218,22 @@ class TearBuilder {
       };
       this.strip(thread(0), thread(0.001), 3);
     }
+    if (m.cell && m.cell.bone >= 0 && !hidden?.[m.cell.bone]) {
+      const shift = new V();
+      let anchor = middle;
+      layStrata(m, m.cell, (at, sub, freedom, shade) => {
+        if (sub !== 3) return this.vertex(middle, at, sub, freedom, shade);
+        if (!freedom) {
+          // Anchor each fold to the closest sampled surface at its own edge
+          // instead of floating in the tangent plane on sloping clothes.
+          anchor = rootAt(g, at, outward, 0.026) ?? middle;
+          shift.subVectors(anchor.bind, at).addScaledVector(outward, -0.007);
+          if (anchor === middle) shift.multiplyScalar(0.53);
+        }
+        return this.vertex(anchor, at.add(shift), sub, freedom, shade);
+      }, (a, b, rows) => this.strip(a, b, rows));
+      this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, start, end: this.position.length / 3 });
+    }
   }
 
   finish(): THREE.BufferGeometry | null {
@@ -226,7 +252,8 @@ class TearBuilder {
 }
 
 /** Newest distinct patches first. All openings still take part in the shader and edge test. */
-export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array): THREE.BufferGeometry | null {
+export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
+                             cells?: readonly DamageCell[], edges?: LooseEdge[]): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   for (let i = count - 1; i >= 0; i--) {
@@ -236,27 +263,36 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     const centre = new V().fromArray(d, o), outward = new V().fromArray(d, o + 8).normalize().negate();
     const radius = d[o + 7]! + stage * TEAR_STEP;
     const region = (code >> 3) & 31;
-    if (mouths.some(m => m.region === region && m.outward.dot(outward) > 0.75
-      && centre.distanceTo(m.centre) < Math.max(0.005, m.radius - radius + 0.004))) continue;
-    mouths.push({ centre, outward, radius, stage, region });
+    const cell = cells?.find(c => c.slot === i && c.surface && c.tear > 0);
+    const adjacent = mouths.find(m => m.region === region && m.outward.dot(outward) > 0.75
+      && centre.distanceTo(m.centre) < Math.max(0.005, m.radius - radius + 0.004));
+    if (adjacent) {
+      if (cell && !adjacent.cell) adjacent.cell = cell;
+      continue;
+    }
+    mouths.push({ centre, outward, radius, stage, region, cell });
   }
   const mesh = new TearBuilder();
   for (let i = 0; i < Math.min(MAX_PATCHES, mouths.length); i++) mesh.add(g, mouths[i]!, mouths, hidden);
+  if (edges) edges.push(...mesh.edges);
   return mesh.finish();
 }
 
 /** One extra draw on a torn near body. Parent visibility, culling and skeleton are the interior's. */
 export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
                          first: number, close: boolean, hidden?: Uint8Array): void {
+  const cells = Gore4.anatomy ? book.cells : undefined;
+  if (cells) writeStrata(data, first, cells);
   if (!book.torn && inside.children.length === 0) return;
   let patch = inside.children.find(o => o.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
   if (patch) patch.visible = close;
   if (!book.torn || (close && book.refit)) {
-    const g = book.torn ? tearGeometry(skin, data, first, book.count, hidden) : null;
+    const edges: LooseEdge[] = [];
+    const g = book.torn ? tearGeometry(skin, data, first, book.count, hidden, cells, edges) : null;
     book.refit = false;
     if (patch) patch.geometry.dispose();
-    if (!g) { patch?.removeFromParent(); return; }
-    if (patch) { patch.geometry = g; return; }
+    if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
+    if (patch) { patch.geometry = g; bindEdges(inside, patch, edges); return; }
     patch = new THREE.SkinnedMesh(g, inside.material);
     patch.name = 'torn-surface';
     patch.receiveShadow = true;
@@ -264,5 +300,6 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     patch.bind(inside.skeleton, new THREE.Matrix4());
     Object.defineProperty(patch, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
     inside.add(patch);
+    bindEdges(inside, patch, edges);
   }
 }
