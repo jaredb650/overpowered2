@@ -33,3 +33,9 @@ npx vitest run --no-fs-module-cache --maxWorkers=2 src/fx/liquid.test.ts src/fx/
 ```
 
 All 40 checks passed, including trajectory handoff, 7 Hz versus 120 Hz marks, local misses, a single grazing strand, capture isolation, retained hose geometry and saturation. The local handoff in `tools/out/gore4-1213/liquid/` contains `liquid.mp4`, `range.json`, `probe.mjs` and `sheet.mjs`. Use the range URL `/?map=range&contract=outpost&dev=1&autostart=1` with the probe through `tools/shot.mjs`. In Animation Studio, use the sheet trigger with 30 frames every 32 ms, 2500 ms wait, and a private game port. Set `OP2_PRESS=1` to repeat the nearby kick.
+
+## Visibility through the first frames
+
+![Previous release above, new liquid below. Three rapid contacts at ticks 1, 3 and 19 and a broad event at ticks 5 and 12](readability.webp)
+
+The later integration pass uses a quieter film on light rapid contacts. A weak join can separate immediately, exposing the original mark through the spray. Individual ropes have narrower waists, the sheet tears earlier, and a less reflective core holds its colour over white cloth. Broad events retain all their initial joins. The mist around one large rupture spreads on either side of its real sheet, freeing the centre sooner. When no sheet is available, the existing fallback keeps its original coverage. The controlled raised-health bursts in these captures reached the same three chest locations by region, on the same frames and with the same recorded damage on the saved build and development build. Contact positions can differ as the actor moves. Use the video to see motion and the photographs to inspect visibility.

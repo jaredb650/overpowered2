@@ -189,17 +189,21 @@ if (vS.w < -0.5) {
   float fine = bhNoise(uv * vec2(4.7, 10.3));
   float d = vS.y - 0.97 + (1.0 - vS.x * vS.x) * (0.32 - 0.22 * coarse - 0.06 * fine);
   float lip = 1.0 - smoothstep(0.0, 0.11, abs(d + 0.04));
-  float density = 0.58 * coarse + 0.42 * fine + 0.23 * lip;
+  float density = 0.58 * coarse + 0.42 * fine + 0.19 * lip;
+  float ridge = sin(uv.y * 23.0 + fine * 5.0 + uv.x * 2.1);
+  density += 0.105 * ridge * coarse;
   float field = min(min(0.01 - d, vS.y - 0.18 * fine), density - vS.z * (0.80 + 0.52 * vS.z));
   float aa = clamp(fwidth(field), 0.016, 0.14);
   bhShape = smoothstep(-aa, aa, field);
   bhThick = clamp(0.08 + 0.52 * density + 0.43 * lip, 0.0, 1.0);
-  bhTint = mix(uThin, uCore, bhThick);
-  bhAlpha = bhShape * vEnd.x * (0.42 + 0.50 * bhThick);
+  // Preserve saturation over a bright surface. Thin film opens holes
+  // instead of turning an entire curtain pale as it stretches.
+  bhTint = mix(uThin, uCore * 0.38, smoothstep(0.14, 0.76, bhThick));
+  bhAlpha = bhShape * vEnd.x * (0.74 + 0.25 * smoothstep(0.19, 0.68, bhThick));
   if (bhAlpha <= 0.01) discard;
   bhCapS = 0.0;
   bhCapE = lip * 0.78;
-  bhX = 0.24 * vS.x + 0.66 * (coarse - 0.5);
+  bhX = 0.38 * vS.x + 0.86 * (coarse - 0.5) + 0.21 * ridge;
 } else if (vS.w < 0.0) {
   // Ligaments pinch from the middle. The rounded mass at either end
   // stays attached until the two parcels are handed to the particle layer.
@@ -218,8 +222,8 @@ if (vS.w < -0.5) {
     * smoothstep(-0.1, 0.06, neck + 0.42 - 1.10 * split);
   if (bhShape <= 0.01) discard;
   bhThick = sqrt(max(0.0, 1.0 - bhR2)) * (0.42 + 0.58 * r);
-  bhTint = mix(uThin, uCore, bhThick);
-  bhAlpha = bhShape * (0.65 + 0.34 * bhThick);
+  bhTint = mix(uThin, uCore * 0.32, smoothstep(0.1, 0.81, bhThick));
+  bhAlpha = bhShape * (0.86 + 0.14 * bhThick);
 } else if (bhPour) {
   // Pour stream / hanging bead / falling drop: smooth dark venous liquid cylinder or teardrop with subtle surface ripple.
   float bhMicro = (bhNoise(vec2(vS.y * 2.2 - uTime * 3.0, 2.7)) - 0.5) * 0.07;
@@ -330,6 +334,15 @@ const BLOOD_FRAG_LIGHT = /* glsl */ `
   reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (bhPour ? 1.65 : (1.35 - bhK * 0.35));
   reflectedLight.directSpecular += (bhPour ? vec3(0.55, 0.38, 0.38) : vec3(0.32, 0.16, 0.16)) * bhSpecGlint * (1.0 - bhK * 0.35);
   reflectedLight.indirectSpecular *= bhPour ? 0.85 : 0.45;
+  if (vS.w < 0.0) {
+    // Roll off the torch and broad room reflection on sheets and ropes.
+    // A small moving specular highlight survives at the curved edges.
+    float shine = smoothstep(0.32, 0.95, bhSpecGlint + 0.31 * abs(bhX));
+    float damp = 1.0 / (1.0 + 1.58 * bhLit);
+    reflectedLight.indirectDiffuse *= damp;
+    reflectedLight.indirectSpecular *= 0.19;
+    reflectedLight.directSpecular *= damp * (0.29 + 1.57 * shine);
+  }
   #ifdef OP2_RIVULETS
     if (bhPour) {
       float damp = 1.0 / (1.0 + 0.84 * bhLit);

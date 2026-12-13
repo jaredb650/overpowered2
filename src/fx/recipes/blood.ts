@@ -315,7 +315,11 @@ export function bloodPuff(
   if (kind === 'blowout') {
     // Torso blowout: huge directional arterial liquid rupture + billowing exit cloud erupting out the cavity.
     const bScale = clamp(scale, 1.0, 2.1) * mult;
-    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12, dir.x * 5.6 * spreadMult, dir.y * 5.6 * spreadMult + 0.65, dir.z * 5.6 * spreadMult, 0.82 * bScale, 0.44, 4.0, 0.96, 0);
+    // The actual sheet owns the dense middle when one was launched.
+    // Drive the lower-frequency mist to either side of it, with the
+    // same record count and random draws as the fallback.
+    const spread = moving ? 1 / Math.max(0.28, Math.hypot(dir.x, dir.z)) : 0;
+    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12, dir.x * 5.6 * spreadMult, dir.y * 5.6 * spreadMult + 0.65, dir.z * 5.6 * spreadMult, (moving ? 0.55 : 0.82) * bScale, moving ? 0.23 : 0.44, 4.0, moving ? 0.68 : 0.96, 0);
     for (let i = 0; i < 3; i++) {
       const spd = rand(4.0, 8.2) * spreadMult;
       b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
@@ -324,18 +328,22 @@ export function bloodPuff(
         position.y + (dir.y * rand(0.10, 0.38) + rand(-0.16, 0.22)) * spreadMult,
         position.z + (dir.z * rand(0.16, 0.54) + rand(-0.22, 0.22)) * spreadMult,
         dir.x * spd + rand(-2.4, 2.4) * spreadMult, dir.y * spd + rand(-0.4, 1.8) * spreadMult, dir.z * spd + rand(-2.4, 2.4) * spreadMult,
-        rand(0.56, 0.98) * bScale, rand(0.36, 0.58), rand(3.8, 5.2), rand(0.86, 0.96), i * 0.010,
+        rand(0.56, 0.98) * bScale * (moving ? 0.72 : 1), rand(0.36, 0.58) * (moving ? 0.67 : 1),
+        rand(3.8, 5.2), rand(0.86, 0.96) * (moving ? 0.72 : 1), i * 0.010,
       );
     }
     for (let i = 0; i < 8; i++) {
       const spd = rand(2.8, 7.2) * spreadMult;
+      const side = spread * (i % 2 === 0 ? 1 : -1) * (3.6 - i * 0.24);
       b.setTone(i < 2 ? BLOOD_TONE.venous : i < 5 ? BLOOD_TONE.wound : BLOOD_TONE.arterial);
       b.puff(
         position.x + (dir.x * rand(0.18, 0.82) + rand(-0.30, 0.30)) * spreadMult,
         position.y + (dir.y * rand(0.12, 0.60) + rand(-0.22, 0.36)) * spreadMult,
         position.z + (dir.z * rand(0.18, 0.82) + rand(-0.30, 0.30)) * spreadMult,
-        dir.x * spd + rand(-2.4, 2.4) * spreadMult, dir.y * spd + rand(0.15, 2.4) * spreadMult, dir.z * spd + rand(-2.4, 2.4) * spreadMult,
-        rand(0.70, 1.32) * bScale, rand(1.15, 1.85), rand(2.2, 3.4), rand(0.32, 0.48), i * 0.015,
+        dir.x * spd + rand(-2.4, 2.4) * spreadMult + dir.z * side, dir.y * spd + rand(0.15, 2.4) * spreadMult,
+        dir.z * spd + rand(-2.4, 2.4) * spreadMult - dir.x * side,
+        rand(0.70, 1.32) * bScale * (moving ? 0.52 : 1), rand(1.15, 1.85) * (moving ? 0.62 : 1),
+        rand(2.2, 3.4), rand(0.32, 0.48) * (moving ? 0.56 : 1), i * 0.015,
       );
     }
     b.setTone(BLOOD_TONE.arterial);

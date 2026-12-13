@@ -52,6 +52,7 @@ class Finger {
   readonly path = Array.from({ length: SECTIONS }, () => new THREE.Vector3());
   seed = 0;
   width = 0;
+  split = 0;
   tear = 0;
   pinch = 0;
   trace = false;
@@ -129,24 +130,30 @@ export class LiquidSheets {
     s.tone = kind === 'bullet' || kind === 'shotgun' ? BLOOD_TONE.wound : BLOOD_TONE.arterial;
     const seed = noise(point.x * 3.1 + point.z * 17 + point.y + bloodNow * 2.8);
     const scale = clamp(half / 0.46, 0.55, 1.48);
-    const tilt = (seed - 0.5) * 1.45;
+    // Small sheets shear off to one side. A short, thin ligament frees the
+    // fresh opening before another contact can cover it.
+    const light = kind === 'bullet' ? 1 - smoothstep(0.26, 0.60, weight) : 0;
+    const tilt = (seed - 0.5) * (1.45 + light * 0.96);
     for (let i = 0; i < s.count; ++i) {
       const f = s.fingers[i]!;
       const q = f.seed = noise(seed + i * 1.37);
       const u = (2 * i - s.count + 1) / (s.count - 1);
-      const angle = tilt + (wide ? 1.93 : 1.52) * u + (noise(q + 3) - 0.5) * 0.38;
+      const angle = tilt + (wide ? 1.93 : 1.52 - 0.40 * light) * u + (noise(q + 3) - 0.5) * 0.38;
       radial.copy(right).multiplyScalar(Math.sin(angle)).addScaledVector(up, Math.cos(angle));
-      const speed = (2.75 + 2.90 * q) * scale;
+      const speed = (2.75 + 2.90 * q) * scale * (1 - 0.15 * light);
       const out = 0.72 + noise(q) * 1.08;
       f.tip.p.copy(point).addScaledVector(axis, 0.055).addScaledVector(radial, 0.035 * scale);
       f.root.p.copy(point).addScaledVector(axis, 0.04);
       f.tip.v.copy(radial).multiplyScalar(speed).addScaledVector(axis, out);
-      f.root.v.copy(radial).multiplyScalar(speed * (0.20 + 0.32 * noise(q + 2))).addScaledVector(axis, out * 0.68);
+      f.root.v.copy(radial).multiplyScalar(speed * (0.20 + 0.32 * noise(q + 2) + 0.12 * light)).addScaledVector(axis, out * 0.68);
       const curl = (0.036 + 0.07 * noise(q + 4)) * (q < 0.48 ? -1 : 1);
       f.bend.crossVectors(radial, axis).multiplyScalar(curl).addScaledVector(axis, 0.03);
-      f.width = (0.007 + 0.005 * q) * Math.sqrt(scale);
-      f.tear = 0.105 + noise(q + 1) * 0.056;
-      f.pinch = f.tear + 0.061 + q * 0.042;
+      // A narrow fan breaks along the weakest joins first. An intact
+      // heavy sheet still begins with all its material connected.
+      f.split = light * (i === 1 + Math.floor(seed * (s.count - 1)) ? 1 : 0.13 + 0.61 * noise(q + 9));
+      f.width = (0.0063 + 0.0045 * q) * Math.sqrt(scale) * (1 - 0.51 * light);
+      f.tear = (0.105 + noise(q + 1) * 0.056) * (1 - 0.44 * light);
+      f.pinch = f.tear + (0.061 + q * 0.042) * (1 - 0.39 * light);
       // Reserve the same lips at 30 and 120 Hz, even if several detach in one tick.
       f.trace = i === 1 || (close && (i === 3 || i === 6));
       f.struck = f.free = false;
@@ -232,8 +239,10 @@ export class LiquidSheets {
         const prev = s.fingers[i - 1];
         if (!prev || prev.free || age >= Math.min(prev.tear, f.tear)) continue;
         const tear = Math.min(prev.tear, f.tear);
-        const progress = smoothstep(Math.min(0.032, tear * 0.42), tear, age);
-        const fade = smoothstep(0.35, 0.92, eye.distanceTo(f.tip.p));
+        const load = smoothstep(Math.min(0.032, tear * 0.42), tear, age);
+        const progress = load + (1 - load) * f.split;
+        if (progress >= 1) continue;
+        const fade = smoothstep(0.16, 0.49, eye.distanceTo(f.tip.p));
         for (let j = 0; j < SECTIONS; ++j) {
           const a = prev.path[j]!, b = f.path[j]!;
           side.subVectors(b, a).normalize();
@@ -255,7 +264,7 @@ export class LiquidSheets {
     const peel = smoothstep(f.tear * 0.32, f.pinch, age);
     tangent.subVectors(f.tip.p, f.root.p);
     const length = tangent.length();
-    const bend = smoothstep(0.032, 0.15, age) * (1 - peel * 0.54);
+    const bend = (0.16 * smoothstep(0, 0.029, age) + 0.84 * smoothstep(0.032, 0.15, age)) * (1 - peel * 0.54);
     side.subVectors(eye, f.root.p).cross(tangent).normalize();
     if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
     const fade = smoothstep(0.21, 0.69, eye.distanceTo(f.tip.p));
@@ -263,9 +272,9 @@ export class LiquidSheets {
       const t = j / (SECTIONS - 1);
       const curl = Math.sin(t * Math.PI) * (1 + 0.42 * Math.sin(t * 6 - age * 18 + f.seed * 4));
       const p = f.path[j]!.copy(f.root.p).addScaledVector(tangent, t).addScaledVector(f.bend, bend * curl);
-      const belly = 0.44 + 0.56 * Math.sin(11.4 * t + f.seed * 8);
+      const belly = 0.19 + 0.81 * Math.sin(11.4 * t + f.seed * 8);
       const lip = smoothstep(0.68, 1, t) + 0.66 * (1 - smoothstep(0, 0.17, t));
-      const w = f.width * fade * (0.66 + 0.32 * belly + lip * 0.58) * (1 - peel * (1 - lip * 0.77));
+      const w = f.width * fade * (0.57 + 0.39 * belly + lip * 0.68) * (1 - peel * (1 - lip * 0.77));
       left.copy(p).addScaledVector(side, -w);
       other.copy(p).addScaledVector(side, w);
       const cap = length / Math.max(1e-4, f.width);

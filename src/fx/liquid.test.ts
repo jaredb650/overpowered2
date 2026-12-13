@@ -55,6 +55,26 @@ function fixture(distance = 2.5, support = true) {
 }
 
 describe('moving sheets', () => {
+  it('breaks a small contact into narrower strands sooner while conserving its handoff budget', () => {
+    const slim = fixture(), broad = fixture();
+    slim.liquid.launch(source, dir, 0.24, 0.22, 'bullet');
+    broad.launch();
+    for (const f of [slim, broad]) f.tick(0.016);
+    const width = (f: ReturnType<typeof fixture>) => {
+      const p = f.hose.mesh.geometry.getAttribute('position');
+      return new THREE.Vector3().fromBufferAttribute(p, 12).distanceTo(new THREE.Vector3().fromBufferAttribute(p, 13));
+    };
+    expect(width(slim)).toBeGreaterThan(0.001);
+    expect(width(slim)).toBeLessThan(width(broad) * 0.5);
+    expect(slim.stats.films).toBeLessThan(broad.stats.films);
+    for (const f of [slim, broad]) f.tick(0.10);
+    expect(slim.stats.films).toBe(0);
+    expect(broad.stats.films).toBeGreaterThan(0);
+    for (const f of [slim, broad]) f.tick(0.35);
+    expect(slim.stats.drops).toBe(broad.stats.drops);
+    expect(slim.stats.live).toBe(0);
+  });
+
   it('hands the rendered lip to a seeded falling drop on its trajectory, even across a hitch', () => {
     const f = fixture();
     const rng = vi.spyOn(Math, 'random');
