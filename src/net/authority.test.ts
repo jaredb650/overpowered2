@@ -486,6 +486,23 @@ describe('the Furrow\'s bayonet: a blade on a gun, checked as a blade', () => {
     expect(v.check('guest', { ...hook, shot: 2, target: 46 }, 1300, here()).ok).toBe(false);
   });
 
+  it('keeps a heavy side cut on its own arc, with no pierce or extra targets', () => {
+    const v = new ClaimValidator();
+    const cut = blow(1, 'lunge', near, 1e6);
+    cut.damage.trick = 'bayonetHeavyHook';
+    expect(claimedDamage(cut.damage)?.trick).toBe('bayonetHeavyHook');
+    expect(claimedDamage({ ...cut.damage, source: 'sword' })?.trick).toBeUndefined();
+    expect(bladeKind(cut.damage)).toBe('heavyHook');
+    expect(v.check('guest', cut, 1000, here()).ok).toBe(true);
+    expect(cut.damage.amount).toBe(BLADE.heavyHook.damage * 6);
+    expect(cut.damage.pierces).toBeUndefined();
+    const light = blow(1, 'stab');
+    light.damage.trick = 'bayonetHook';
+    expect(v.check('guest', { ...light, target: 43 }, 1000, here()).ok).toBe(false);
+    for (const target of [44, 45]) expect(v.check('guest', { ...cut, target }, 1000, here()).ok).toBe(true);
+    expect(v.check('guest', { ...cut, target: 46 }, 1000, here()).ok).toBe(false);
+  });
+
   it('lets an honest stab, lunge and downward stab through as blows', () => {
     const validator = new ClaimValidator();
     expect(validator.check('guest', blow(1, 'stab'), 1000, here())).toEqual({ ok: true, kind: 'melee' });

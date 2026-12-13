@@ -100,7 +100,7 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
     d.slicePlaneNormal = new THREE.Vector3(w.slicePlaneNormal[0], w.slicePlaneNormal[1], w.slicePlaneNormal[2]).normalize();
   }
   if (isKillTrick(w.trick) && w.trick !== 'selfPistol') {
-    const bayonet = w.trick === 'bayonetHook' || w.trick === 'bayonetDrive' || w.trick === 'bayonetCharge';
+    const bayonet = w.trick === 'bayonetHook' || w.trick === 'bayonetHeavyHook' || w.trick === 'bayonetDrive' || w.trick === 'bayonetCharge';
     if (!bayonet || (d.source === 'furrow' && d.type === 'slash')) d.trick = w.trick;
   }
   if (w.throughWall === true) d.throughWall = true;

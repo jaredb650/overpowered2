@@ -2064,25 +2064,27 @@ through the same rule as sword kills. The HUD hides the round count and previews
 
 `Weapons` owns the selector. `Bayonet` runs the moves in player time with tuning from `bayonetData.ts`.
 
-- Tap primary fire to chain a jab (150, 2.1 m), a descending right-to-left hook (130 each, up to three targets in a 1.95 rad arc)
-  and a piercing drive (340, 2.6 m). The swing lengths scale with melee speed and the square root of fire rate. Each accepts
-  the next press in its last 0.18 s. The sequence resets after 0.46 s idle. A downed target takes a downward chop instead
-  (1,000 to the head). Light strikes can also bat grenades. The long barrel adds 0.16 m of reach.
-  The hook's hit arc, trail, HUD arrow and animation share the same 14° slope. A jab or drive briefly holds a
-  defeated human-sized target until the blade pulls free. A block or machine hit keeps the short recoil.
+- Press primary fire with neither strafe key held to stab. Forward, back and both strafe keys together also stab.
+  Three taps chain a jab (150, 2.1 m), a quicker high jab (175, 2.2 m) and a piercing drive (340, 2.6 m).
+  A downed target can take the downward finisher instead (1,000 to the head).
+- Strafe left or right, including diagonally, to swing from that side. A cut breaks the stab chain and can hit
+  three targets. A tap deals 130 per target. A heavy cut deals 208 to 320 with wider reach and keeps player movement free.
+  The animation, trail, HUD arrow and hit direction all follow the same descending 14° path.
+- Direction locks on the press. Recovery accepts taps in the last 0.18 s and counts the time spent holding a new press.
+  Stabs and cuts scale with melee speed and the square root of fire rate. The chain resets after 0.46 s idle.
+  The long barrel adds 0.16 m of reach.
+- Hold primary fire for 0.12 s to start a heavy, then release. The ready sound and FOV pulse mark full power at 0.35 s.
+  A heavy thrust launches the player for 0.22 s, from 14.4 to 24 m/s and 340 to 600 damage through armour.
+  A visible standing target within 7 m and dot 0.9 gets a guided dash up to 28 m/s. It aims to stop 1.2 m short of their front.
+  Jump or dash to break out. In the air, subsequent heavy thrusts use the piercing drive until landing or a wall run.
 - Tap secondary fire to parry a frontal melee blow or incoming round. The catch lasts 0.15 s, with 0.36 s total recovery
-  on a miss. A catch primes an instant countercharge for 0.85 s. Tap fire to take it. Explosives pass through.
-- Hold primary fire for 0.35 s and release to charge. The ring starts at 0.12 s. The ready sound and FOV pulse mark full
-  charge. A free dash travels at 24 m/s for 0.22 s. A visible standing target within 7 m and dot 0.9 gets a guided dash
-  up to 28 m/s. It stops 1.2 m short of their front. The first body struck takes 600 through armour. Recovery lasts 0.20 s
-  on contact and 0.30 s on a miss. Jump or dash to break out. One air charge resets on landing or a wall run.
+  on a miss. A catch primes an instant heavy for 0.85 s. Direction still chooses charge or cut. Explosives pass through.
 
-**Run through.** A man-sized body the charge kills rides the blade for 0.35 s (`gore.carry` on its chest, held 0.55 m past
-the muzzle by a spring, gravity taken off): callout `RUN THROUGH`, a jet of blood out of his back. On a guest the body is the
-host's word a moment later: the carry waits up to 0.25 s for it, then gives up. Then: a wall within 1.2 m ahead of his chest
-pins him (`gore.pin` by the chest, found by `raycastCorpses` as the Gaff finds its bodies; callout `PINNED`), early once he
-has ridden 0.26 s and is 0.45 m from it; otherwise he is thrown off forward and down at about 6 m/s (`gore.fling`, sized for
-the Trooper's ragdoll mass, 94 kg).
+**Run through.** On a kill, a jab or drive holds the body until withdrawal with the sword's `StabHold`.
+A charge carries a human-sized body at the chest, 0.22 m past the muzzle. The hands start back at 74% of the
+0.48 s move. Then the body pins to a facing wall within 1.2 m or flies forward and down. A sharp turn that separates
+the chest from the blade by over 1.5 m drops the body. A guest waits up to 0.25 s for confirmation, bounded by withdrawal.
+A charge that ends early on a kill still completes its withdrawal before the next swing.
 
 **A stab is not a shot.** Each stab and lunge emits `weapon:fired` (weapon `furrow`, a `swing` note) so co-op draws it and a
 guest's claim has its shot. `bladeNotShot(f)` (a swing note from a non-melee weapon) keeps it from counting as a gunshot in:

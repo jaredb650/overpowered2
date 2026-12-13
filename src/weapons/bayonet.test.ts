@@ -105,10 +105,10 @@ function framesToIdle(limit = 200): number {
   return n;
 }
 
-/** The player's own seconds (a hit-stop holds them still) from now until the bayonet is idle again. */
-function playerSecondsToIdle(limit = 200): number {
+/** The player's own seconds (a hit-stop holds them still) until the next press can load. */
+function recoverySeconds(limit = 200): number {
   let t = 0;
-  for (let n = 0; bay().busy && n < limit; n++) {
+  for (let n = 0; bay().state === 'recover' && n < limit; n++) {
     r.run(DT, FPS);
     t += r.ctx.time.playerDt;
   }
@@ -116,8 +116,8 @@ function playerSecondsToIdle(limit = 200): number {
 }
 
 describe('the Furrow selector and bayonet stance', () => {
-  it('a release before armAt stabs, at armAt and after it lunges', () => {
-    for (const [held, want] of [[0, 'stab'], [0.1, 'stab'], [0.34, 'stab'], [0.35, 'lunge'], [2, 'lunge']] as const) {
+  it('a tap stabs and a hold charges from the sword threshold', () => {
+    for (const [held, want] of [[0, 'stab'], [0.1, 'stab'], [0.11, 'stab'], [0.12, 'lunge'], [0.34, 'lunge'], [0.35, 'lunge'], [2, 'lunge']] as const) {
       setup();
       const kick = spyKick();
       hold(held);
@@ -127,14 +127,31 @@ describe('the Furrow selector and bayonet stance', () => {
     }
   });
 
-  it('a press of 0.35 s is armed at 60 and at 100 frames a second, and one frame less is a stab', () => {
+  it('shows charge on the directional reticle without requesting the interaction ring', () => {
+    setup();
+    const ring = vi.fn();
+    r.ctx.hud.hold = ring;
+    try {
+      r.input.simulate('fire', true);
+      r.run(0.4, FPS);
+      expect(bay().indicator).toMatchObject({ mode: 'thrust', tier: 'charged', charge: 1 });
+      expect(ring).not.toHaveBeenCalled();
+    } finally {
+      delete r.ctx.hud.hold;
+      r.input.simulate('fire', false);
+    }
+  });
+
+  it('a full charge is ready at 0.35 s, with a shorter burst one frame earlier', () => {
     for (const fps of [60, 100]) {
       setup();
       hold(0.35, false, fps);
       expect(bay().state, `0.35 s at ${fps} Hz`).toBe('lunge');
+      expect(r.player.velocity.length()).toBeCloseTo(BAYONET.lunge.speed);
       setup();
       hold(0.35 - 1 / fps, false, fps);
-      expect(bay().state, `one frame short at ${fps} Hz`).toBe('stab');
+      expect(r.player.velocity.length()).toBeLessThan(BAYONET.lunge.speed);
+      expect(r.player.velocity.length()).toBeGreaterThan(0);
     }
   });
 
@@ -212,27 +229,106 @@ describe('the Furrow selector and bayonet stance', () => {
     }
   });
 
-  it('chains buffered taps into a crowd cut and a longer piercing drive', () => {
+  it.each(['neutral', 'forward', 'back'] as const)('chains buffered %s taps into two jabs and a piercing drive', direction => {
     setup();
     const man = manAt(1.5, 5000);
     const side = manAt(1.1, 5000, 1.1);
+    if (direction !== 'neutral') r.input.simulate(direction, true);
     const mag = r.weapons.ammo().mag;
     hold(0.04);
     r.run(0.26, FPS);
     hold(0.03);
     r.run(0.3, FPS);
-    expect(bay().state).toBe('hook');
-    expect(side.hits.map(h => h.amount)).toEqual([BAYONET.hook.damage]);
+    expect(bay().state).toBe('stab2');
+    expect(side.hits).toHaveLength(0);
     framesToIdle();
     hold(0.05);
     expect(bay().state).toBe('drive');
     framesToIdle();
-    expect(man.hits.map(h => h.amount)).toEqual([150, 130, 340]);
+    expect(man.hits.map(h => h.amount)).toEqual([150, 175, 340]);
     expect(man.hits[2]!.armorPiercing).toBe(true);
     expect(r.weapons.ammo().mag).toBe(mag);
     r.run(0.5, FPS);
     hold(0.03);
     expect(bay().state).toBe('stab');
+  });
+
+  it.each(['left', 'right'] as const)('locks a %s cut on press, including on diagonals, and never dashes', side => {
+    for (const heavy of [false, true]) {
+      setup();
+      const swing = vi.spyOn(r.ctx.viewmodel, 'swing');
+      const center = manAt(1.4, 5000);
+      const crowd = [manAt(1.1, 5000, 1.1), manAt(1.1, 5000, -1.1)];
+      const mask = vi.fn();
+      r.ctx.viewmodel.setStabBody = mask;
+      r.input.simulate('forward', true);
+      r.input.simulate(side, true);
+      r.input.simulate('fire', true);
+      r.run(0.03, FPS);
+      r.input.simulate(side, false);
+      if (heavy) r.run(0.4, FPS);
+      expect(bay().indicator).toMatchObject({
+        mode: 'slash', tier: heavy ? 'charged' : 'light', angleDeg: side === 'left' ? 14 : 166,
+      });
+      r.input.simulate('fire', false);
+      r.run(DT, FPS);
+      expect(bay().state).toBe(heavy ? 'heavyHook' : 'hook');
+      expect(swing.mock.calls[0]![0]).toBe(side === 'left' ? (heavy ? 'heavyLeft' : 'light1') : (heavy ? 'heavyRight' : 'light2'));
+      framesToIdle();
+      expect(Math.sign(center.hits[0]!.dir.x)).toBe(side === 'left' ? 1 : -1);
+      for (const target of [center, ...crowd]) {
+        expect(target.hits.map(h => h.amount)).toEqual([heavy ? BAYONET.heavyHook.damage : BAYONET.hook.damage]);
+        expect(target.hits[0]!.pierces).toBeFalsy();
+      }
+      expect(r.player.velocity.length()).toBe(0);
+      expect(r.record.sounds).not.toContain('blade_dash');
+      expect(mask).not.toHaveBeenCalled();
+      delete r.ctx.viewmodel.setStabBody;
+      swing.mockRestore();
+    }
+  });
+
+  it('cancels opposing directions and keeps a charged thrust when strafing after the press', () => {
+    setup();
+    r.input.simulate('left', true);
+    r.input.simulate('right', true);
+    r.input.simulate('fire', true);
+    r.run(0.04, FPS);
+    r.input.simulate('right', false);
+    r.run(0.36, FPS);
+    expect(bay().indicator).toMatchObject({ mode: 'thrust', tier: 'charged', charge: 1 });
+    r.input.simulate('fire', false);
+    r.run(DT, FPS);
+    expect(bay().state).toBe('lunge');
+  });
+
+  it('remembers the side of a released buffered tap and counts held time through recovery', () => {
+    setup();
+    hold(0.03);
+    r.run(0.21, FPS);
+    r.input.simulate('left', true);
+    hold(0.05);
+    r.input.simulate('left', false);
+    r.run(0.12, FPS);
+    expect(bay().indicator).toMatchObject({ mode: 'slash', angleDeg: 14 });
+    hold(0.36);
+    expect(bay().state).toBe('lunge');
+    expect(r.player.velocity.length()).toBeCloseTo(BAYONET.lunge.speed);
+  });
+
+  it('takes a side counter as a heavy slash and leaves a downed target alone on a side press', () => {
+    setup();
+    floored(0, -1.4);
+    r.input.simulate('right', true);
+    hold(0.04);
+    expect(bay().state).toBe('hook');
+    framesToIdle();
+    r.tap('aim');
+    expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('block');
+    hold(0.02);
+    expect(bay().state).toBe('heavyHook');
+    expect(bay().indicator.tier).toBe('charged');
+    expect(r.player.velocity.length()).toBe(0);
   });
 
   it('a timed frontal check primes a countercharge, a whiff leaves an opening', () => {
@@ -259,8 +355,15 @@ describe('the Furrow selector and bayonet stance', () => {
     expect(r.weapons.katanaSlashIndicator?.mode).toBe('thrust');
     hold(0.04);
     framesToIdle();
+    expect(r.weapons.katanaSlashIndicator?.mode).toBe('thrust');
+    r.input.simulate('right', true);
     expect(r.weapons.katanaSlashIndicator?.mode).toBe('slash');
+    r.input.simulate('right', false);
+    hold(0.04);
+    framesToIdle();
+    expect(r.weapons.katanaSlashIndicator?.tier).toBe('heavy');
     r.run(BAYONET.chainGrace + DT, FPS);
+    expect(r.weapons.katanaSlashIndicator?.tier).toBe('light');
     expect(r.weapons.katanaSlashIndicator?.mode).toBe('thrust');
     r.input.simulate('fire', true);
     r.run(0.2, FPS);
@@ -346,6 +449,7 @@ describe('the stab', () => {
       expect(mask.mock.calls.some(([body, scale]) => body === root && scale > depth && scale < 1)).toBe(true);
       expect(mask).toHaveBeenLastCalledWith(null);
       mask.mockClear();
+      r.input.simulate('right', true);
       hold(0.04);
       expect(bay().state).toBe('hook');
       framesToIdle();
@@ -534,6 +638,21 @@ describe('the charge', () => {
     expect(flat).toBeLessThanOrEqual(1.4);
   });
 
+  it.each([20, 30, 60, 144])('stops a locked charge at the target even at %i Hz', fps => {
+    setup();
+    manAt(5.5, 100);
+    hold(0.4, false, fps);
+    const p = r.player;
+    for (let i = 0; i < fps && bay().lunging; i++) {
+      p.position.addScaledVector(p.velocity, 1 / fps);
+      p.eye.copy(p.position).setY(1.6);
+      r.run(1 / fps, fps);
+    }
+    expect(bay().last.locked).toBe(true);
+    expect(5.5 + bay().last.to.z).toBeGreaterThanOrEqual(BAYONET.lunge.stop - 0.001);
+    expect(5.5 + bay().last.to.z).toBeLessThan(1.42);
+  });
+
   it('the blow is 600, through a plate, and stops the lunge dead on a survivor', () => {
     setup();
     const man = manAt(0.6, 100000);
@@ -608,7 +727,7 @@ describe('the charge', () => {
     expect(bay().state).toBe('lunge');
     framesToIdle();
     hold(BAYONET.armAt);
-    expect(bay().state).toBe('stab');
+    expect(bay().state).toBe('drive');
     framesToIdle();
     r.player.grounded = true;
     r.run(DT, FPS);
@@ -654,7 +773,8 @@ describe('the charge', () => {
       expect(bay().state).toBe('recover');
       const mag = r.weapons.ammo().mag;
       r.input.simulate('fire', true);
-      const seconds = playerSecondsToIdle();
+      const seconds = recoverySeconds();
+      expect(bay().state).toBe('hold');
       r.input.simulate('fire', false);
       expect(Math.abs(seconds - want), `hit ${hit}`).toBeLessThanOrEqual(DT + 1e-9);
       expect(r.weapons.ammo().mag, 'no round leaves during the lockout').toBe(mag);
@@ -805,6 +925,74 @@ describe('the code check\'s cases (pass 3)', () => {
     } finally {
       ctx.coop = undefined;
       r.enemies.applyDamage = real;
+    }
+  });
+
+  it('lets go at withdrawal, before a buffered cut can pull the body sideways', () => {
+    setup();
+    const man = manAt(0.6);
+    const gore = r.ctx.gore;
+    const carry = vi.fn(() => new THREE.Vector3(0, 1.4, -1));
+    const fling = vi.fn();
+    r.ctx.gore = new Proxy(gore, { get: (t, k) => k === 'carry' ? carry : k === 'fling' ? fling : Reflect.get(t, k) });
+    try {
+      hold(BAYONET.armAt);
+      // A dead enemy is reset by the pool even when the ragdoll is still there.
+      man.center.set(0, 0, 0);
+      r.run(0.4, FPS);
+      expect(bay().last.carry).toBe('carried');
+      r.input.simulate('left', true);
+      hold(0.04);
+      r.run(0.18, FPS);
+      expect(bay().state).toBe('hook');
+      expect(bay().last.carry).toBe('thrown');
+      expect(fling).toHaveBeenCalledExactlyOnceWith(man.char, expect.any(THREE.Vector3), 0);
+      const calls = carry.mock.calls.length;
+      framesToIdle();
+      expect(carry.mock.calls.length).toBe(calls);
+    } finally {
+      r.ctx.gore = gore;
+    }
+  });
+
+  it('cannot hit a stale charge candidate that moved out of reach while the tip was travelling', () => {
+    setup();
+    const man = manAt(1.8);
+    hold(BAYONET.armAt);
+    man.position.x = man.center.x = 10;
+    framesToIdle();
+    expect(man.hits).toHaveLength(0);
+    expect(bay().last.carry).toBe('');
+  });
+
+  it('drops a separated ragdoll without dragging it through the camera or leaving the mask', () => {
+    setup();
+    const man = manAt(0.6);
+    Object.assign(man.char, { root: new THREE.Group() });
+    const gore = r.ctx.gore;
+    const mask = vi.fn();
+    r.ctx.viewmodel.setStabBody = mask;
+    const chest = new THREE.Vector3(0, 1.4, -1.1);
+    const velocity = new THREE.Vector3();
+    const carry: NonNullable<typeof gore.carry> = (_body, pull) => {
+      pull(chest, velocity);
+      return chest;
+    };
+    r.ctx.gore = new Proxy(gore, { get: (t, k) => k === 'carry' ? carry : Reflect.get(t, k) });
+    try {
+      hold(BAYONET.armAt);
+      r.run(DT, FPS);
+      expect(bay().last.carry).toBe('carried');
+      expect(velocity.length()).toBeGreaterThan(0);
+      velocity.setScalar(0);
+      r.player.forward.negate();
+      r.run(DT, FPS);
+      expect(bay().last.carry).toBe('lost');
+      expect(velocity.length()).toBe(0);
+      expect(mask).toHaveBeenLastCalledWith(null);
+    } finally {
+      r.ctx.gore = gore;
+      delete r.ctx.viewmodel.setStabBody;
     }
   });
 

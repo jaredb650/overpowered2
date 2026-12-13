@@ -61,7 +61,7 @@ export default async function furrowSheets(page, helpers) {
         return origUpdate(...args);
       };
     } else if (mode === 'm5') {
-      // Wind-up ramped to 1 over 0.35 s, brief hold (0.12 s), then lunge thrust and pull-back (0.42 s).
+      // Wind-up ramped to 1 over 0.35 s, brief hold (0.12 s), then lunge thrust and pull-back (0.48 s).
       const origUpdate = v.rig.update.bind(v.rig);
       let swung = false;
       v.rig.update = (...args) => {
@@ -73,7 +73,7 @@ export default async function furrowSheets(page, helpers) {
         } else if (!swung) {
           swung = true;
           v.rig.setCharge(0);
-          v.rig.swing('heavy', 0.42, 0, 1);
+          v.rig.swing('heavy', 0.48, 0, 1);
         }
         return origUpdate(...args);
       };
@@ -81,10 +81,10 @@ export default async function furrowSheets(page, helpers) {
       const update = v.rig.update.bind(v.rig);
       const cues = [
         [0.40, 'stab', 0.34, 0.06, 0.06 / 0.35],
-        [0.76, 'light2', 0.38, 0.12, 0],
-        [1.16, 'heavyThrust', 0.48, 0.15, 0],
+        [0.74, 'stab2', 0.29, 0.075, 0],
+        [1.03, 'heavyThrust', 0.48, 0.15, 0],
         [1.76, 'parryWhiff', 0.36, 0, 0],
-        [2.60, 'heavy', 0.42, 0, 1],
+        [2.60, 'heavy', 0.48, 0, 1],
         [3.14, 'cleave', 0.42, 0.14, 0],
       ];
       v.rig.update = (...args) => {

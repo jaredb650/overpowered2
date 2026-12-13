@@ -143,7 +143,7 @@ describe('the Furrow mods', () => {
 
   it('sell with the catalogue lines of section 3, at their prices and waves', () => {
     const want: Record<string, [number, number, string]> = {
-      furrowBayonet: [600, 3, 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Hold R to switch stances. Tap fire to chain attacks, hold and release to charge. Right-click to parry and prime a countercharge. Tap F at the prompt to finish an enemy in either stance.'],
+      furrowBayonet: [600, 3, 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Hold R to switch stances. Tap fire for three stabs. Strafe left or right to slash from that side. Hold and release for a charge or heavy slash. Right-click to parry and prime a heavy. Tap F at the prompt to finish an enemy in either stance.'],
       furrowScope: [650, 4, 'A long tube, two lenses and a post. Three-power. Mounted to one side so the rifle still loads from the top, as its designers, now deceased, intended.'],
       furrowSawn: [700, 5, 'The same rifle with most of it removed by hand. Quicker out, quicker up, louder about it, and shorter of breath past eighteen metres. The offcuts have been reclassified as kindling.'],
       furrowLong: [950, 6, 'More barrel than the stock was built for. The round leaves faster and keeps its appointments further down the queue.'],
@@ -166,13 +166,13 @@ describe('the Furrow mods', () => {
 });
 
 describe('the bayonet numbers', () => {
-  it('are section 4 as written', () => {
+  it('keeps the charge timing, attack and carry tuning', () => {
     expect(BAYONET.armAt).toBe(0.35);
-    expect(BAYONET.ringFrom).toBe(0.12);
+    expect(BAYONET.heavyAt).toBe(0.12);
     expect(BAYONET.stab).toMatchObject({ seconds: 0.34, impactAt: 0.06, reach: 2.1, damage: 150, force: 120 });
     expect(BAYONET.floor).toEqual({ seconds: 0.42, impactAt: 0.14, damage: 1000, force: 150 });
     expect(BAYONET.lunge).toMatchObject({ speed: 24, seconds: 0.22, lockRange: 7, damage: 600, force: 300, keep: 12.5, missRecover: 0.3, hitRecover: 0.2 });
-    expect(BAYONET.carry).toEqual({ seconds: 0.35, ahead: 0.55, throwSpeed: 6, pinWall: 1.2 });
+    expect(BAYONET.carry).toEqual({ ahead: 0.22, slip: 1.5, throwSpeed: 6, pinWall: 1.2 });
     expect(BAYONET.longReach).toBe(0.16);
   });
 });

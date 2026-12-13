@@ -11,6 +11,8 @@ type Pose = readonly [x: number, y: number, z: number, pitch: number];
 const READY: Pose = [0.032, -0.123, 0.092, 0.288];
 const LOAD: Pose = [0.082, -0.169, 0.158, 0.105];
 const JAB: Pose = [-0.055, -0.048, -0.12, 0.116];
+const HIGH: Pose = [-0.105, -0.055, 0.12, 0.23];
+const RETURN_JAB: Pose = [-0.055, 0.014, -0.143, 0.064];
 const LOW: Pose = [0.102, -0.195, 0.159, 0.056];
 const DRIVE: Pose = [-0.056, -0.082, -0.15, 0.147];
 const RISE: Pose = [-0.147, -0.020, 0.047, 0.419];
@@ -19,10 +21,17 @@ const CHECK: Pose = [-0.023, -0.021, -0.036, 0.393];
 
 // The blade and the katana share local -Z for length and -Y for the cutting
 // edge. Set the edge during anticipation, then ride one plane through contact.
-const HOOK = cutThrough({
-  side: BAYONET.hook.sideDeg, off: 0.255, aim: 1.68, pivot: [-0.26, 0],
-  hilt: [[0.34, 0.216], [0.53, 0], [0.45, -0.224]], blade: [32, 0, -39],
-});
+function hook(left: boolean, heavy: boolean): Cut {
+  // Reflect the plane and its offset together so both grips stay below the eye.
+  return cutThrough({
+    side: left ? 180 - BAYONET.hook.sideDeg : BAYONET.hook.sideDeg,
+    off: left ? -0.255 : 0.255, aim: 1.68, pivot: [-0.26, 0],
+    hilt: [[0.34, 0.216], [0.53, 0], [0.45, heavy ? -0.245 : -0.224]],
+    blade: [32, 0, heavy ? -49 : -39],
+  });
+}
+const RIGHT = hook(false, false), LEFT = hook(true, false);
+const HEAVY_RIGHT = hook(false, true), HEAVY_LEFT = hook(true, true);
 const CHOP = cutThrough({
   side: 90, off: 0.145, aim: 1.73, pivot: [-0.26, 0],
   hilt: [[0.30, 0.008], [0.56, -0.18], [0.55, -0.24]], blade: [29, -12, -25],
@@ -52,7 +61,7 @@ function extension(p: number, start: number, hit: number, pull: number, free: nu
 // remaining momentum carries the whole model past contact, then dies away.
 function thrust(a: Anim, pose: Pose, p: number, start: number, hit: number, pull: number, free: number): number {
   const reach = extension(p, start, hit, pull, free);
-  const pitch = extension(p, start, hit, pull + 0.055, free + 0.07);
+  const pitch = extension(p, start, hit, pull + 0.055, Math.min(1, free + 0.07));
   toward(a, pose, reach, pitch * (0.58 + 0.42 * pitch));
   return reach;
 }
@@ -78,20 +87,22 @@ export function furrowTravel(p: number, start: number, hit: number, end: number,
   return to * (inOut(u) + rate * u * (1 - u) ** 2);
 }
 
-function stroke(a: Anim, arc: Cut, p: number, hit: number, brake: number, end: number): void {
+function stroke(a: Anim, arc: Cut, p: number, hit: number, brake: number, end: number, loaded = 0): void {
   // The hands lead in, then brake first. The tip keeps rotating about them.
   // Both angles stay in the same plane so the edge still leads throughout.
-  const hand = furrowTravel(p, 0.15, hit, brake, arc.from, arc.to, 1.18);
+  // A held cut is already wound up. Spend its release moving into the arc.
+  const start = 0.15 - 0.13 * loaded;
+  const hand = furrowTravel(p, start, hit, brake, arc.from, arc.to, 1.18);
   const [load, contact, finish] = arc.wrist;
-  const blade = furrowTravel(p, 0.15, hit, end, arc.from + load - contact, arc.to + finish - contact, 1.88);
+  const blade = furrowTravel(p, start, hit, end, arc.from + load - contact, arc.to + finish - contact, 1.88);
   leverPose(cut, arc, hand, cutReach(arc, hand), contact + blade - hand);
   const pos = a.gunP, rot = a.gunR;
-  if (p < 0.15 || p > end) {
+  if (p < start || p > end) {
     for (let i = 0; i < 3; i++) {
       base[i] = FURROW_HIP[i]! + pos.getComponent(i);
       base[i + 3] = FURROW_ROT[i]! + rot.getComponent(i);
     }
-    if (p < 0.15) carryPose(cut, base, cut, inOut(p / 0.15), 0.018, 0.027, 0.075);
+    if (p < start) carryPose(cut, base, cut, loaded + (1 - loaded) * inOut(p / start), 0.018, 0.027, 0.075);
     else carryPose(cut, cut, base, inOut(seg(p, end, 1)), -0.065, 0.059, 0.17);
   }
   pos.set(cut[0]! - FURROW_HIP[0], cut[1]! - FURROW_HIP[1], cut[2]! - FURROW_HIP[2]);
@@ -116,6 +127,16 @@ export function furrowBlade(a: Anim): void {
   // the draw for a held charge. Carry that pose into the release unchanged.
   const held = Math.max(a.charge, a.swing ? a.heavyCharge : 0);
   const load = 0.62 * inOut(seg(held, 0, 0.24)) + 0.38 * inOut(seg(held, 0.18, 1));
+  const left = a.swing === 'light1' || a.swing === 'heavyLeft' || a.load === 'left';
+  if (left || a.swing === 'light2' || a.swing === 'heavyRight' || a.load === 'right') {
+    const heavy = a.swing === 'heavyLeft' || a.swing === 'heavyRight';
+    const arc = heavy ? (left ? HEAVY_LEFT : HEAVY_RIGHT) : (left ? LEFT : RIGHT);
+    const timing = heavy ? b.heavyHook : b.hook;
+    stroke(a, arc, a.swing === 'load' ? 0 : p, timing.impactAt / timing.seconds,
+      heavy ? 0.51 : 0.49, heavy ? 0.68 : 0.62, load);
+    a.parts.bladeSupport!.rotation.z = -a.gunR.z * 0.86;
+    return;
+  }
   toward(a, LOAD, w * load * (a.swing ? 1 - inOut(seg(p, 0.18, 0.32)) : 1));
   // A body arrests the hands briefly. Finish the push under the contact drag,
   // then wrench free. A hard stop kicks back into the hands.
@@ -137,9 +158,14 @@ export function furrowBlade(a: Anim): void {
       a.gunR.x += 0.045 * recoil - 0.046 * bump(p, pull, 0.86) ** 2 + 0.022 * bump(p, 0.83, 1) ** 2;
       break;
     }
-    case 'light2': {
-      stroke(a, HOOK, p, b.hook.impactAt / b.hook.seconds, 0.49, 0.62);
-      a.parts.bladeSupport!.rotation.z = -a.gunR.z * 0.86;
+    case 'stab2': {
+      const hit = b.stab2.impactAt / b.stab2.seconds;
+      const pull = buried ? b.pull.stab2[0] : 0.38;
+      toward(a, HIGH, hold(p, 0, 0.12, hit, 0.42));
+      const out = thrust(a, RETURN_JAB, p, 0.09, hit, pull, b.pull.stab2[1]);
+      a.gunP.z -= 0.075 * press * out + 0.053 * coast * follow(p, hit, 0.49) - 0.04 * recoil;
+      a.gunP.x -= 0.085 * bump(p, pull, 0.95) ** 2;
+      a.gunR.x += 0.04 * recoil + 0.065 * bump(p, pull, 1) ** 2;
       break;
     }
     case 'heavyThrust': {
@@ -156,11 +182,11 @@ export function furrowBlade(a: Anim): void {
       break;
     }
     case 'heavy': {
-      const end = buried ? b.pull.lunge[0] : b.lunge.seconds / (b.lunge.seconds + b.lunge.hitRecover);
-      const out = thrust(a, CHARGE, p, 0, 0.18, end, b.pull.lunge[1]);
+      const end = buried ? b.pull.lunge[0] : b.lunge.seconds / b.lunge.clip;
+      const out = thrust(a, CHARGE, p, 0, 0.16, end, b.pull.lunge[1]);
       // Ease through the initial extension into the travelling pose instead of
       // cutting off all forward speed while the player is still moving.
-      a.gunP.z += (0.048 * (1 - outQuad(seg(p, 0.18, 0.25))) - 0.075 * press) * out;
+      a.gunP.z += (0.048 * (1 - outQuad(seg(p, 0.16, 0.23))) - 0.075 * press) * out;
       a.gunP.z += 0.076 * bump(p, end, 0.98) ** 2 + 0.06 * recoil;
       a.gunR.x += 0.063 * recoil - 0.045 * bump(p, end, 0.96) ** 2;
       break;

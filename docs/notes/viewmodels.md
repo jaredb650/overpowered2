@@ -878,7 +878,10 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   The rig blends `Anim.bayonet` from `Weapons.bayonetUp` over 0.22 s in either direction. The left glove changes between
   `gripL` and `gripLBlade` while the right stays on `gripR`. The sleeve stays anchored through the high parry.
   Guard, parry and thrust poses add no yaw or roll. In guard the rig amplifies the pitch and yaw springs on turns.
-  This extra lag fades out before contact and returns during recovery. The hook and floor chop use `swordCut.ts`
+  This extra lag fades out before contact and returns during recovery. The three stabs use `stab`, `stab2`
+  and `heavyThrust`. The second jab comes in high and the drive starts low. Strafe presses load a mirrored
+  cut from the selected side. The heavy cuts carry the tip farther through contact and spend less time
+  on the initial pickup when already wound up. Both cuts and the floor chop use `swordCut.ts`
   to keep the edge leading. The hands slow first while the tip carries through for another 49 ms on the hook
   and 67 ms on the chop. The fore-end turns in the support palm during the hook. The blade rests
   above and right of the reticle and crosses it on live frames. On a body hit, the victim's depth pass preserves

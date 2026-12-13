@@ -317,7 +317,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The Furrow's (docs/proposals/furrow-rifle.md section 3). None before the rifle (wave 3).
   furrowBayonet: {
     price: 600, wave: 3,
-    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Hold R to switch stances. Tap fire to chain attacks, hold and release to charge. Right-click to parry and prime a countercharge. Tap F at the prompt to finish an enemy in either stance.',
+    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Hold R to switch stances. Tap fire for three stabs. Strafe left or right to slash from that side. Hold and release for a charge or heavy slash. Right-click to parry and prime a heavy. Tap F at the prompt to finish an enemy in either stance.',
   },
   furrowScope: {
     price: 650, wave: 4,

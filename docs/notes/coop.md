@@ -1427,14 +1427,14 @@ real WebRTC (`COOP_NET=rtc`), and any mode but the Crucible.
 
 **The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Each offensive swing is a
 `weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` from the swing,
-`heavy` for the drive, charge and downward stab): the watcher plays the swing on the friend's body and its sound from them. The
+`heavy` for the drive, heavy cut, charge and downward stab): the watcher plays the swing on the friend's body and its sound from them. The
 charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is a hit
 claim, source `furrow`, type `slash`, and **the host checks it as a blade, not as the rifle's round** (`net/authority.ts`
-`bladeKind`, `BLADE`): the hook and drive carry the `bayonetHook` and `bayonetDrive` move tags. For other
-blows a head is the downward stab, a pierce the lunge, else the jab; the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
+`bladeKind`, `BLADE`): the cuts carry `bayonetHook` or `bayonetHeavyHook`, and the drive carries `bayonetDrive`. For other
+blows a head is the downward stab, a pierce the lunge, else the jab; the man must be within that blow's reach of the claim's eye (both jabs bounded at 2.36 m, lunge 2.46 m with the long barrel's 0.16,
 the downward stab the stomp's 4.2 m) plus half his height, `BLADE_SLACK` 1 m (a snapshot's lag, a lunge frame of eye travel)
 and his own speed over the round trip, measured to the host's body only (a man who is down gets 2.5 m more for his ragdoll,
-which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one target per shot id except the hook, which takes up to three distinct targets; each kind no faster than it can be made (1.5 times its
+which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one target per shot id except the cuts, which take up to three distinct targets of the same swing; each kind no faster than it can be made (1.5 times its
 pace, three at once); and its damage (capped at the kind's damage times the perks' cap, 6) and pierce (set, or taken off) are
 the kind's, whatever the claim said; no head multiplier rides on it (`headshotMult` 1: a head is a body to the blade). So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
 Carrying and pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); others see the body thrown
@@ -1442,7 +1442,7 @@ by the hit. **A guest's guess of the kill:** a guest is told a man's death by th
 guest's own prediction (`killSoon`) is a guess like any other. For the 600 blade it also guesses from its copy of his health
 (dead if the blow is at least his health). Once the corpse is in hand it stays there even if the enemy object is reused. The guess
 keeps the charge riding on, as alone. `RUN THROUGH` is said at once only when the guess is near-certain (his health at most half
-the blow) or the kill is told; otherwise when the host's kill arrives. If the kill has not arrived 0.25 s after the blow, the
+the blow) or the kill is told; otherwise when the host's kill arrives. At withdrawal or after 0.25 s without confirmation, the
 guess is dropped: the carry lets go, the charge (if still running) stops on him as on a survivor, and it no longer counts as a
 kill. Hit-stop does nothing in co-op, as everywhere. The stab is no
 shot to anyone counting shots (`bladeNotShot`), including `crowd.ts`'s count for the villain. **Known limits:** the wind-up

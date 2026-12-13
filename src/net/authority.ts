@@ -145,22 +145,25 @@ export function limitsOf(weapon: string): GunLimits | null {
 // The Furrow's bayonet: a blade on a gun, checked as a blade
 // ---------------------------------------------------------------------------------------------
 
-export type BladeKind = 'stab' | 'hook' | 'drive' | 'lunge' | 'floor';
+export type BladeKind = 'stab' | 'hook' | 'heavyHook' | 'drive' | 'lunge' | 'floor';
 
-/** The two chain follow-ups carry their move tag on the wire. */
+/** The cuts and piercing finisher already carry their skillshot on the wire. */
 export function bladeKind(damage: { source: string; type: string; trick?: string; region?: string; pierces?: boolean; armorPiercing?: boolean }): BladeKind | null {
   if (damage.source !== 'furrow' || damage.type !== 'slash') return null;
   if (damage.trick === 'bayonetHook') return 'hook';
+  if (damage.trick === 'bayonetHeavyHook') return 'heavyHook';
   if (damage.trick === 'bayonetDrive') return 'drive';
   if (damage.region === 'head') return 'floor';
   return damage.pierces === true || damage.armorPiercing === true ? 'lunge' : 'stab';
 }
 
 export const BLADE: Readonly<Record<BladeKind, { reach: number; damage: number; pierces: boolean; every: number }>> = {
-  stab: { reach: BAYONET.stab.reach + BAYONET.longReach, damage: BAYONET.stab.damage, pierces: false, every: BAYONET.stab.seconds },
+  // Both jabs use the same claim. Bound them by the longer, faster second jab.
+  stab: { reach: BAYONET.stab2.reach + BAYONET.longReach, damage: BAYONET.stab2.damage, pierces: false, every: BAYONET.stab2.seconds },
   hook: { reach: BAYONET.hook.reach + BAYONET.longReach, damage: BAYONET.hook.damage, pierces: false, every: BAYONET.hook.seconds },
+  heavyHook: { reach: BAYONET.heavyHook.reach + BAYONET.longReach, damage: BAYONET.heavyHook.damage, pierces: false, every: BAYONET.heavyHook.seconds },
   drive: { reach: BAYONET.drive.reach + BAYONET.longReach, damage: BAYONET.drive.damage, pierces: true, every: BAYONET.drive.seconds },
-  lunge: { reach: BAYONET.lunge.reach + BAYONET.longReach, damage: BAYONET.lunge.damage, pierces: true, every: BAYONET.armAt + BAYONET.lunge.seconds + BAYONET.lunge.hitRecover },
+  lunge: { reach: BAYONET.lunge.reach + BAYONET.longReach, damage: BAYONET.lunge.damage, pierces: true, every: BAYONET.heavyAt + BAYONET.lunge.seconds + BAYONET.lunge.hitRecover },
   floor: { reach: STOMP.impactReach, damage: BAYONET.floor.damage, pierces: true, every: BAYONET.floor.seconds + STOMP.cooldown },
 };
 /**
@@ -429,16 +432,21 @@ export class ClaimValidator {
     // the same bounded history, and keep the shot unavailable to any other kind of blow.
     const count = peer.shots.get(key) ?? 0;
     const target = `${key}:${claim.target}`;
+    const hook = kind === 'hook' || kind === 'heavyHook';
     if (count === 0) {
       const at = this.clock(peer, claim.at, now);
       if (!take(this.bucket(peer, `blade:${kind}`, BLADE_BURST), at, BLADE_PACE / b.every, BLADE_BURST)) return this.no('rate');
       peer.order.push(key);
-    } else if (kind !== 'hook' || count >= BAYONET.hook.targets || peer.shots.has(target)) return this.no('hits');
-    if (kind === 'hook') {
+    } else if (!hook || !peer.shots.has(`${key}:${kind}`) || count >= BAYONET.hook.targets || peer.shots.has(target)) return this.no('hits');
+    if (hook) {
+      if (!count) {
+        peer.shots.set(`${key}:${kind}`, 1);
+        peer.order.push(`${key}:${kind}`);
+      }
       peer.shots.set(target, 1);
       peer.order.push(target);
     }
-    peer.shots.set(key, kind === 'hook' ? count + 1 : BAYONET.hook.targets);
+    peer.shots.set(key, hook ? count + 1 : BAYONET.hook.targets);
     while (peer.order.length > SHOTS_KEPT) peer.shots.delete(peer.order.shift()!);
     const cap = b.damage * IMPLANT_CAPS.damage;
     if (damage.amount > cap) {

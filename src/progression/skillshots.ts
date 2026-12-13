@@ -64,6 +64,7 @@ const TRICKS = {
   thrust: reward('LUNGE', 100),
   claymoreThrust: reward('PIKE THROUGH', 125),
   bayonetHook: reward('REAP', 100),
+  bayonetHeavyHook: reward('REAP', 125),
   bayonetDrive: reward('BREAKTHROUGH', 125),
   bayonetCharge: reward('CHARGE!', 150),
   bank: reward('BANK SHOT', 150),
