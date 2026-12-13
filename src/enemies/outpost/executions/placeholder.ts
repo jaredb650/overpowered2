@@ -59,7 +59,7 @@ const DRAW_STEPS: readonly StepKey[] = [{ t: 0.3, fwd: 0, right: 0 }, { t: 0.42,
 const DRAW_CAMERA: readonly CamKey[] = [{ t: 0.3, free: 0 }, { t: 0.32, free: 1, ease: 'linear' }, { t: 0.5, free: 1 }, { t: 0.8, free: 0 }];
 
 export function placeholder(id: ExecId): ExecScene {
-  if (id === 'takedownStab' || id === 'takedownSlit' || id === 'takedownBrute') return takedown(id);
+  if (id === 'takedownStab' || id === 'takedownBack' || id === 'takedownSlit' || id === 'takedownBrute') return takedown(id);
   const k = KATANA[id];
   if (k) return katana(id, k);
   const floor = id === 'floorPistol' || id === 'floorKnife' || id === 'stomp';
@@ -97,7 +97,7 @@ export function placeholder(id: ExecId): ExecScene {
 }
 
 /** Temporary stand-in for rear knife takedowns in core unit tests. */
-function takedown(id: 'takedownStab' | 'takedownSlit' | 'takedownBrute'): ExecScene {
+function takedown(id: 'takedownStab' | 'takedownBack' | 'takedownSlit' | 'takedownBrute'): ExecScene {
   return {
     id,
     placeholder: true,

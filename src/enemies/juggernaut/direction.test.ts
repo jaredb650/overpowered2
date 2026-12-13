@@ -7,6 +7,7 @@ it.each([30, 60, 144])('keeps each impact on its original frame at %i fps', fps 
     const clock = (elapsed: number) => contactTime(elapsed, climb);
     for (const hit of hits) {
       expect(clock(hit)).toBe(hit);
+      expect(clock(hit + 0.016) - hit).toBeGreaterThan(0.0035);
       expect(clock(hit + 0.016) - hit).toBeLessThan(0.005);
       expect(clock(hit + 0.15)).toBe(hit + 0.15);
       const frame = Math.ceil(hit * fps);

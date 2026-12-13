@@ -2,17 +2,17 @@
  * Execution `katanaDraw`, the quiet draw (docs/proposals/katana-executions.md section 7.2). The sword starts in its sheath at
  * the left hip. The thumb pushes the guard out; the player dashes 2.9 m past him on his right side, drawing as they go, and
  * one rising cut goes through him while he is still on the screen. The player stops past him, the sword out where he was,
- * and holds still, looking away. The blood is flicked off (scenes/katanaShake.ts). The look comes back over the left shoulder
+ * and lets the shoulder settle, looking away. The blood is flicked off (scenes/katanaShake.ts). The look comes back over the left shoulder
  * while the blade goes home: its back slides across the left hand to the mouth, the point drops in, it is pushed home, click.
  * Then he splits on a slant and the halves come apart. He is alive, standing and locked from the cut to the click.
  * 2.05 s, `stand` only, the katana only.
  *
  * The file is in the order it plays, each part one function:
  *
- *   1. THE READY    (0.18 to 0.38)  `readyLine`   both hands bring the sheathed sword up to the left hip; the thumb pushes
- *   2. THE DRAW     (0.38 to 0.425) `drawLine`    the sheath is turned and pulled back as the blade slides out of it
- *   3. THE CUT      (0.425 to 0.48) `cutPose`     one arc in the slice plane, through his chest at 0.45, the edge leading
- *   4. THE STOP     (0.48 to 0.86)                held dead still in the player's frame
+ *   1. THE READY    (0.18 to 0.355) `readyLine`   both hands bring the sheathed sword up to the left hip; the thumb pushes
+ *   2. THE DRAW     (0.355 to 0.40) `drawLine`    the sheath is turned and pulled back as the blade slides out of it
+ *   3. THE CUT      (0.40 to 0.48)  `cutPose`     one arc in the slice plane, through his chest at 0.45, the edge leading
+ *   4. THE STOP     (0.48 to 0.86)                the hands catch the weight and sink into the flick
  *   5. THE SHAKE    (0.86 to 1.08)                katanaShake.ts's carry, snap and stop (not its lowering)
  *   6. THE SHEATHING (1.08 to 1.50) `notoPose`    laid on the left hand, slid to the point, pushed home, click
  *   7. THE LOWERING (1.66 to 1.86)                both hands lower the sheathed sword out of the screen
@@ -64,15 +64,15 @@ import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeCue, shakeCues, shakePose, shakeTur
 export const SHOW = 0.18;
 /** At the left hip, the right hand closed on the hilt. */
 export const READY = 0.3;
-/** The thumb pushes the guard out of the mouth (`katana_thumb`); out by `THUMB_OUT`. Then total stillness. */
+/** The thumb pushes the guard out of the mouth (`katana_thumb`); the hands start the draw at `THUMB_OUT`. */
 export const THUMB = 0.34;
 export const THUMB_OUT = 0.355;
-/** The dash and the draw start. */
+/** The dash starts after the hands. */
 export const DASH = 0.38;
 /** `katana_shing`: the blade running out of the mouth. */
-export const SHING = 0.4;
+export const SHING = 0.38;
 /** The point leaves the mouth: the draw is over and the cut goes on from it. */
-export const CLEAR = 0.425;
+export const CLEAR = 0.40;
 /**
  * The end of the window the blade may turn about its length in as it comes out with the sheath: the turn is over at
  * `CLEAR`, but the frame that straddles `CLEAR` is split by time between inside and outside the window by the measure, and
@@ -283,8 +283,8 @@ export interface PlaneKey { a: number; b: number; th: number }
  * left hip, the blade across the screen on the slant. The cut swings on from there.
  */
 export const CLEAR_TH = rad(-80);
-export const CLEAR_A = 0.45;
-export const CLEAR_B = 0;
+export const CLEAR_A = 0.36;
+export const CLEAR_B = -0.026;
 /** The blade's angle as the cutting part goes through his chest, and at the stop. */
 export const HIT_TH = rad(-35);
 export const STOP_TH = rad(-15);
@@ -358,15 +358,15 @@ function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: n
 /** How far the blade is out of the sheath (0 seated) from the ready to the end of the draw. */
 export function drawnAt(t: number): number {
   if (t < THUMB) return 0;
-  if (t < DASH) return THUMB_PUSH * inOut(seg(t, THUMB, THUMB_OUT));
-  // A snap: most of the blade is out while the sheath is still at the hip, on the screen.
-  return THUMB_PUSH + (CLEAR_DRAWN - THUMB_PUSH) * DRAW_EASE(seg(t, DASH, CLEAR));
+  if (t < THUMB_OUT) return THUMB_PUSH * inOut(seg(t, THUMB, THUMB_OUT));
+  // Build speed as the sheath turns, keeping the sword hand in reach.
+  return THUMB_PUSH + (CLEAR_DRAWN - THUMB_PUSH) * DRAW_EASE(seg(t, THUMB_OUT, CLEAR));
 }
 
-const DRAW_EASE = (u: number): number => 1 - (1 - u) ** 2;
+const DRAW_EASE = (u: number): number => u * (0.8 + 0.2 * u);
 /** Metres the left hand pulls the sheath back during the draw. */
 export const SAYA_BIKI = 0.2;
-const LINE_EASE = (u: number): number => u ** 3;
+const LINE_EASE = (u: number): number => inOut(seg(u, 0.36, 0.9));
 
 /** 1. THE READY: the sheath from under the screen to the hip (0.18 to 0.30), then held. */
 export function readyLine(out: Line, t: number): Line {
@@ -376,9 +376,14 @@ export function readyLine(out: Line, t: number): Line {
 const _cl = line();
 /** 2. THE DRAW: the sheath turned into the cut's plane and pulled back to the hip as the blade slides out. */
 export function drawLine(out: Line, t: number, c: Contact): Line {
-  clearLine(_cl, c);
-  const u = seg(t, DASH, CLEAR);
-  // The sheath turns late, so the blade comes out on the screen while it is still at the hip.
+  // Lead with the elbow. Finish turning the sheath onto the plane before
+  // the tip clears, so the last part of the draw is already a rising arc.
+  const u = seg(t, THUMB_OUT, CLEAR);
+  const into = inOut(seg(u, 0.52, 0.90));
+  const lead = into * (CLEAR - t) / (HIT - CLEAR);
+  foot(c);
+  inPlane(c, CLEAR_TH - (HIT_TH - CLEAR_TH) * 1.5 * lead, _cl.d, _cl.e);
+  at(c, CLEAR_A, CLEAR_B + 0.09 * lead, _cl.p).addScaledVector(_cl.d, CLEAR_DRAWN + (drawnAt(t) - CLEAR_DRAWN) * into);
   blendLine(out, HIP, _cl, LINE_EASE(u));
   // The left hand pulls the sheath back along its own line as the blade comes out (gone again by the end of the turn).
   out.p.addScaledVector(out.d, SAYA_BIKI * Math.sin(Math.PI * inOut(u)));
@@ -639,7 +644,7 @@ function begin(api: SceneApi): void {
 
 /** The pose of the sheath (`_line`) and the blade (`_pose`) at `t`; false once both are put away. */
 function posesAt(api: SceneApi, t: number): void {
-  if (t < DASH) {
+  if (t < THUMB_OUT) {
     readyLine(_line, t);
     onLine(_pose, _line, drawnAt(t));
     return;
@@ -662,10 +667,16 @@ function posesAt(api: SceneApi, t: number): void {
   }
   if (t < SHAKE_AT) {
     copyPose(_pose, _stopPose);
+    // Shoulder catches up after the dash. Release the elbow into the flick.
+    const age = t - STOP;
+    _pose.guard.x += 0.044 * Math.sin(23 * age) * Math.exp(-age * 11);
+    _pose.guard.y -= 0.055 * inOut(seg(t, STOP, SHAKE_AT));
     return;
   }
   if (t < LIFT) {
-    shakePose(_pose, t - SHAKE_AT, _stopPose, false);
+    copyPose(_shakeEnd, _stopPose);
+    _shakeEnd.guard.y -= 0.055;
+    shakePose(_pose, t - SHAKE_AT, _shakeEnd, false);
     return;
   }
   // 6. THE SHEATHING: from where the shake stopped, the sheath from its rest.
@@ -997,7 +1008,7 @@ const scene: ExecScene = {
   // A draw has no swing back: its wind-up is the stillness after the thumb.
   cuts: [{ from: CLEAR, to: STOP, noWind: true }],
   // The blade turns about its length only between moves: with the sheath as it comes out, the shake's carry, onto the hand.
-  turns: [{ from: DASH, to: TURNED_BY }, shakeTurn(SHAKE_AT), { from: LIFT, to: LAID }],
+  turns: [{ from: THUMB_OUT, to: TURNED_BY }, shakeTurn(SHAKE_AT), { from: LIFT, to: LAID }],
   hooks: { begin, frame, cue, end },
 };
 

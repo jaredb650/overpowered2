@@ -5,7 +5,8 @@
  *
  *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaReversal|katanaDraw|katanaBehead|
  *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|katanaBisect|katanaYSplit|boneSpear|spearHand|faceDent|headChop|whipSnap|airTakedown|
- *     foursFace|foursRibs|foursStock|foursPistol|katanaFours|claymoreFours>&state=<stand|kneel|cower|panic|floor|downed|fours|air>
+ *     takedownStab|takedownBack|takedownSlit|takedownBrute|foursFace|foursStock|foursPistol|katanaFours|claymoreFours|furrowFours>
+ *     &state=<stand|kneel|cower|panic|floor|downed|fours|back|air>&approach=<front|left|right|rear>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
  *     &weapon=<id>&energy=<0|1>&armed=<0|1>&behind=<0|1>&facing=<radians>
  *
@@ -73,6 +74,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
   let state = (params.get('state') ?? 'stand') as State;
   const type = (params.get('type') ?? 'trooper') as EnemyId;
   const side = params.get('cam') === 'side';
+  const approach = params.get('approach');
+  const facing = approach === 'rear' ? Math.PI : approach === 'left' ? -Math.PI / 2 : approach === 'right' ? Math.PI / 2 : 0;
   const wall = params.get('wall') === '1';
   const stair = params.get('stair') === '1';
   const squad = params.get('squad') === '1';
@@ -233,7 +236,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.mode = 'hold';
     e.position.copy(victimAt);
     e.velocity.set(0, 0, state === 'flee' ? -6 : 0);
-    e.yaw = state === 'air' ? airYaw : away || state === 'back' || state === 'flee' ? Math.PI : 0;
+    e.yaw = state === 'air' ? airYaw : away || state === 'back' || state === 'flee' ? Math.PI : facing;
     e.attack = null;
     // A man on his feet with his gun keeps it until the scene starts. A kill nearby (the warm-up's) still scares him and
     // the morale tick would break him about half a second later, dropping the gun (`Outpost.collapse`), and a scene that

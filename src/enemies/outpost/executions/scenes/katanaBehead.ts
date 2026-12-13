@@ -149,11 +149,11 @@ const HAND_CLAMP = packPose({
  * - `TURN`: the raise, the hold and the top of the chop: the right the plain way (`gripR`), the left turned (`gripLturn`),
  *   as katanaRise holds it (the arm check: wrists 15 to 22 degrees overhead; the low way round bends them past 100 there).
  * - `TURN_LOW`: the bottom of the chop, the stop and the shake (`gripRturn` + `gripL`, matching `POST_CUT_HOLD`). Each hand
- *   changes over above the screen, at `CHOP.switchL` and `CHOP.switchR` (`TURN_MID` between).
+ *   slides round the hilt as it comes down, with the left leading the right.
  */
 const TURN_ONE_FWD: KatanaTurn = { R: false };
 const TURN: KatanaTurn = { R: false, L: true };
-const TURN_MID: KatanaTurn = { R: false, L: false };
+const sliding: KatanaTurn = { Rway: 1, L: false };
 const TURN_LOW: KatanaTurn = { R: true, L: false };
 const POST_CUT_HOLD: ShakeHold = { R: true, L: false };
 
@@ -871,7 +871,17 @@ function frame(api: SceneApi, t: number): void {
     const u = dropU(t);
     chopKey(u, _key);
     chopView(api, _key, _bp);
-    api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', u >= CHOP.switchR ? TURN_LOW : u >= CHOP.switchL ? TURN_MID : TURN);
+    // The support sockets are a half turn apart about the hilt. Rotate
+    // the wrist on that same circle so the palm never leaves the grip.
+    const left = inOut(seg(u, CHOP.switchL - 0.18, CHOP.switchL + 0.18));
+    sliding.R = inOut(seg(u, CHOP.switchR - 0.18, CHOP.switchR + 0.18));
+    api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', sliding);
+    if (left < 1) {
+      const h = api.hand('L');
+      _q0.setFromAxisAngle(_bp.dir, Math.PI * (1 - left));
+      h.position.sub(_bp.guard).applyQuaternion(_q0).add(_bp.guard);
+      h.quaternion.premultiply(_q0);
+    }
     trackTravel(t, _bw.guard);
     if (t >= DROP_START) trackScreen(api, _bw, false);
     if (t >= KILL - 0.008 && Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) recordCutAlignment(api);
@@ -905,7 +915,7 @@ function frame(api: SceneApi, t: number): void {
     const brakeU = outQuad(seg(t, DROP_SNAP, SETTLE_END));
     const settleU = inOut(seg(t, SETTLE_END, SHAKE_START - 0.02));
     // On down the way it cut, then a little of it back.
-    const dipAng = -deg(1.2) * brakeU + deg(0.35) * settleU;
+    const dipAng = -deg(3.8) * brakeU + deg(0.35) * settleU;
     _q0.setFromAxisAngle(state.stopAxisV, dipAng);
     const pc = state.postCut;
     pc.guard.subVectors(state.stopGuardW, state.stopPivotW).applyQuaternion(_q0).add(state.stopPivotW);
@@ -1048,6 +1058,9 @@ const scene: ExecScene = {
   weapons: ['sword'],
   length: LENGTH,
   fov: 78,
+  // Track the shove, filtering out the faster tremble in the grabbed neck.
+  follow: 0.085,
+  smooth: true,
   killAt: KILL,
   drawAt: DRAW,
   framing: {
@@ -1068,7 +1081,7 @@ const scene: ExecScene = {
     { t: 0.20, yaw: 0, pitch: 0, drop: 0 },
     { t: GRAB_CLAMP, yaw: 0, pitch: 0.02, drop: 0.06, ease: 'inOut' },
     { t: SHOVE_LAND, yaw: 0, pitch: -0.08, drop: 0.36, ease: 'inOut' },
-    { t: PIN_END, yaw: 0, pitch: -0.08, drop: 0.36 },
+    { t: PIN_END, yaw: 0, pitch: -0.065, drop: 0.335 },
     { t: JOIN_HILT, yaw: 0, pitch: 0.02, drop: 0.10, ease: 'inOut' },
     { t: RAISE_END, yaw: 0, pitch: 0.06, drop: -0.08, ease: 'inOut' },
     // The body follows the arms down a beat after they start (the blade leads its own first frames), and lands with the stop.
@@ -1115,7 +1128,6 @@ const scene: ExecScene = {
   // The cutting part (`mono`) through his neck at `KILL`.
   contact: { t: KILL, at: 'nape', prop: 'katana', socket: 'mono' },
   // The keyed tracks pass through their keys (scene.ts `smoothAt`): the grab flows into the shove, the join into the raise.
-  smooth: true,
   hooks: { begin, frame, cue, end },
 };
 

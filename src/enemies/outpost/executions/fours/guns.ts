@@ -162,7 +162,7 @@ function makeClip(rifle: boolean, duration: number, impact: number): Clip {
   const sourceEnd = end[0];
   function playerTime(t: number) {
     const age = t - impact;
-    const extra = .28;
+    const extra = rifle ? .42 : .36;
     if (age <= 0) {
       const u = t / impact;
       return sourceHit * u + (sourceHit - impact * (1 + extra)) * u * (1 - u);

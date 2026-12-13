@@ -24,7 +24,7 @@ import { SCENES } from '../registry';
 import { bodyDir, cameraAt, checkScene, smoothAt, stepLegSmooth, stepsAt, type TimedKey } from '../scene';
 import draw, {
   ARRIVE, BREATH, BRIGHT, CALL_SOUNDS, CHOP_SOUND, CLEAR, DASH, DASH_LEN, DASH_SIDE, DRAW, FACE, FLASH, HIP, HIT, HOME, KILL, LAID, LENGTH, LIFT,
-  LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, SPLIT_SOUND, STAND, STEPS, STOP, SWING_LEAD, THUMB, TIP_ALONG,
+  LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, SPLIT_SOUND, STAND, STEPS, STOP, SWING_LEAD, THUMB, THUMB_OUT, TIP_ALONG,
   TURNED_BY, DROP_AT, SHORT, GUARD_KEYS, GUARD_KEYS_ENERGY, LIFT_KEYS, MOUTH_KEYS, OPEN_KEYS, DASH_YAW, DASH_ANGLE, TURNED_TO_LINE, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
   PLAIN, SIDE,
 } from './katanaDraw';
@@ -65,7 +65,7 @@ describe('the quiet draw: its numbers', () => {
     expect(HOME).toBe(1.5);
     expect(KILL).toBe(1.52);
     expect(PART).toBeCloseTo(1.66, 9);
-    // Total stillness between the thumb and the dash: the draw's wind-up.
+    // The thumb anticipates the dash and the hands lead the body.
     expect(DASH - THUMB).toBeGreaterThanOrEqual(0.03);
     // The cut: from the blade leaving the mouth to the stop, 0.10 s or less (law 3), the hit inside it.
     expect(STOP - CLEAR).toBeLessThanOrEqual(0.1);
@@ -73,7 +73,7 @@ describe('the quiet draw: its numbers', () => {
     expect(HIT).toBeLessThan(STOP);
     expect(draw.cuts).toEqual([{ from: CLEAR, to: STOP, noWind: true }]);
     // Turns about the blade's length only between moves: with the sheath as it comes out, the shake's carry, onto the hand.
-    expect(draw.turns).toEqual([{ from: DASH, to: TURNED_BY }, { from: SHAKE_AT, to: SHAKE_AT + SHAKE.wind + 0.005 }, { from: LIFT, to: LAID }]);
+    expect(draw.turns).toEqual([{ from: THUMB_OUT, to: TURNED_BY }, { from: SHAKE_AT, to: SHAKE_AT + SHAKE.wind + 0.005 }, { from: LIFT, to: LAID }]);
     expect(TURNED_BY - CLEAR).toBeLessThanOrEqual(1 / 60 + 1e-9);
     // The sheathing is not rushed: 0.42 s from the lift to the click; the look is on him 0.10 s before it.
     expect(HOME - LIFT).toBeCloseTo(0.42, 9);
@@ -323,11 +323,13 @@ describe('the quiet draw on the real arms (arm check, swing travel, the sheath)'
     (hands as unknown as { solve: unknown }).solve = solve;
   });
 
+  it.each([30, 60, 144, 240])('keeps the edge aligned across the draw at %i Hz', fps => {
+    const sampled = armCheck(draw, 'stand', { dt: 1 / fps });
+    expect(sampled.over).toEqual([]);
+  });
+
   it('arm check: the wrists, the sleeves and the lead in the cut (K5, K9)', () => {
-    // The two numbers the check still names, each one frame under or at the edge of the screen, are written up in
-    // docs/notes/executions.md: the palm 0.82 m out mid-draw (no sleeve end seen in the game), the hold change at 1.134.
-    const known = /right palm 0\.8\d m from the eye on the screen at 0\.4\d s|right wrist 5[0-3] degrees at 1\.1\d s/;
-    expect(report.over.filter(o => !known.test(o))).toEqual([]);
+    expect(report.over).toEqual([]);
     expect(report.cuts[0]!.lead).toBeLessThanOrEqual(15);
     expect(report.roll).toBeLessThanOrEqual(5);
     expect(rows.some(r => r.t >= CLEAR && r.t <= STOP && r.wR > 50)).toBe(false);
@@ -431,7 +433,7 @@ describe('the quiet draw: smooth, no stop-motion', () => {
     expect(leg.leg).toBe(2);
   });
 
-  it('the beats stay still: the look from the stop to the lift, the blade from the stop to the shake', () => {
+  it('keeps the look steady while the shoulders settle', () => {
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     cameraAt(draw, 0.62, a);
     for (let t = 0.62; t <= LIFT; t += 0.01) expect(cameraAt(draw, t, b).distanceTo(a)).toBeLessThan(1e-9);

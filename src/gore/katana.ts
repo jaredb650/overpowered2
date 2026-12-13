@@ -421,7 +421,7 @@ export class KatanaGore {
    * A thin line where the plane through `point` along `normal` meets his drawn surface, on the part of him facing the
    * camera, riding the bones it lies on. `noBlood` (the energy blade, a body burnt through) drips nothing.
    */
-  cutLine(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow: boolean, noBlood: boolean): void {
+  cutLine(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow: boolean, noBlood: boolean, plates: readonly THREE.Mesh[] = []): void {
     const t = KatanaGoreTuning.line;
     const n = _v3.copy(normal).normalize();
     const eye = (this.ctx.render.camera as THREE.Camera | undefined)?.position ?? this.ctx.player.eye;
@@ -435,7 +435,6 @@ export class KatanaGore {
       normals ? (normals.array as ArrayLike<number>) : null,
     );
     geometry.dispose();
-    if (count === 0) return;
 
     // Each segment rides the bone it lies nearest, so a line across an arm moves with the arm.
     const owner = nearestBones(char, this.segs, count);
@@ -447,15 +446,10 @@ export class KatanaGore {
     }
     const line: Line = { char, epoch: epochOf(char), parts: [], glow };
     const material = this.material(glow);
-    const one: number[] = [];
-    for (const [bone, list] of byBone) {
+    const attach = (object: THREE.Object3D, segments: number[], indices: number[], plate = false) => {
       const pos: number[] = [];
       const nor: number[] = [];
-      for (const i of list) {
-        for (let k = 0; k < 9; k++) one[k] = this.segs[i * 9 + k]!;
-        ribbon(one, 0, 1, n, t.width, t.lift, pos, nor);
-      }
-      const object = char.bones[bone]!;
+      for (const i of indices) ribbon(segments, i, i + 1, n, t.width, t.lift, pos, nor);
       object.updateWorldMatrix(true, false);
       // Into the bone's frame, where it is kept.
       _m.copy(object.matrixWorld).invert();
@@ -471,17 +465,38 @@ export class KatanaGore {
       g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, material);
-      mesh.matrixAutoUpdate = false;
-      mesh.matrixWorldAutoUpdate = false;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       mesh.renderOrder = 1;
-      // Placed on its bone after the scene's matrices are up to date, so it never lags him by a frame.
+      // Plate children inherit visibility and detach with the prop when it shatters.
+      if (plate) {
+        object.add(mesh);
+        line.parts.push({ mesh, bone: object });
+        return;
+      }
+      mesh.matrixAutoUpdate = false;
+      mesh.matrixWorldAutoUpdate = false;
       mesh.onBeforeRender = () => follow(mesh, object);
       follow(mesh, object);
       this.ctx.render.scene.add(mesh);
       line.parts.push({ mesh, bone: object });
+    };
+    for (const [bone, list] of byBone) attach(char.bones[bone]!, this.segs, list);
+    // Intersect the rendered plate surface with the same world plane. Lifting the
+    // skin mark by a fixed distance would float at the bevels and miss pauldrons.
+    for (const plate of plates) {
+      if (!plate.visible || !plate.parent) continue;
+      plate.updateWorldMatrix(true, false);
+      const g = plate.geometry.clone().applyMatrix4(plate.matrixWorld);
+      const pos = g.getAttribute('position');
+      const idx = g.getIndex();
+      const segments: number[] = [];
+      const hits = planeSegments(pos.array, idx?.array ?? null, (idx?.count ?? pos.count) / 3,
+        point, n, eye, t.facing, segments, g.getAttribute('normal')?.array ?? null);
+      g.dispose();
+      if (hits) attach(plate, segments, Array.from({ length: hits }, (_, i) => i), true);
     }
+    if (!line.parts.length) return;
     this.lines.push(line);
     // At most `perMan` on a man and `max` over all, the oldest first.
     if (this.linesOn(char) > t.perMan) this.removeLine(this.lines.findIndex(l => l.char === char));
@@ -491,6 +506,7 @@ export class KatanaGore {
       this.ctx.fx.sparks(point, _v.copy(n), 6, 0xffb060);
       return;
     }
+    if (!count) return;
     // Three slow drips off the line's lower edge, spread along it.
     const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => this.segs[a * 9 + 1]! + this.segs[a * 9 + 4]! - this.segs[b * 9 + 1]! - this.segs[b * 9 + 4]!);
     // The lower half of the segments, ordered round the line, give the three points.
@@ -762,7 +778,7 @@ export class KatanaGore {
         this.removeLine(i);
         continue;
       }
-      for (const p of line.parts) follow(p.mesh, p.bone);
+      for (const p of line.parts) if (!p.mesh.matrixAutoUpdate) follow(p.mesh, p.bone);
     }
     for (let i = this.sprays.length - 1; i >= 0; i--) {
       const s = this.sprays[i]!;

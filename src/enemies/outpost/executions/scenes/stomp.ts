@@ -57,6 +57,7 @@ function cue(api: SceneApi, name: string): void {
 
 const scene: ExecScene = {
   id: 'stomp',
+  smooth: true,
   bodies: ['floor', 'downed'],
   length: LENGTH,
   fov: 76,
@@ -73,8 +74,9 @@ const scene: ExecScene = {
   // Zero offset at GLIDE (0.20 s), crisp upward weight-load as knee coils high (0.316 s), hard plunge on skull impact, smooth rise back to standing.
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
-    { t: 0.316, pitch: 0.055, drop: -0.04, ease: 'out' },
-    { t: KILL, pitch: -0.075, drop: 0.075, ease: 'in' },
+    { t: 0.305, pitch: 0.064, drop: -0.064, ease: 'out' },
+    { t: KILL, pitch: -0.075, drop: 0.075 },
+    { t: KILL + 0.042, pitch: -0.115, drop: 0.119 },
     { t: KILL + 0.16, pitch: -0.045, drop: 0.045, ease: 'out' },
     { t: LENGTH - 0.02, pitch: 0, drop: -DROP, ease: 'inOut' },
   ],

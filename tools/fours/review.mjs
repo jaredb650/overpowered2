@@ -3,7 +3,8 @@ import {readFileSync, writeFileSync} from 'node:fs';
 const dir=process.env.OUT||'tools/out/fours';
 const data=file=>readFileSync(dir+'/'+file).toString('base64');
 const cuts=JSON.parse(readFileSync(dir+'/cuts.json','utf8'));
-const names=['Face kick','Rib kick','Stock jab','Pistol heel','Tachi plunge','Claymore plunge'];
+const labels={face:'Face kick',stock:'Stock jab',pistol:'Pistol heel',sword:'Tachi plunge',claymore:'Claymore plunge',furrow:'Bayonet pin'};
+const names=cuts.map(c=>labels[c.name]??c.name);
 const thumbs=cuts.map((c,i)=>'<button class="shot" data-i="'+i+'"><span>0'+(i+1)+'</span>'+names[i]+'</button>').join('');
 writeFileSync(dir+'/review.html',`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -30,7 +31,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 input{width:100%;accent-color:var(--foreground,CanvasText);cursor:pointer;margin:0;height:22px}
 @media(max-width:595px){nav{grid-template-columns:repeat(2,1fr)}.shot{gap:6px;padding:6px;font-size:12px}.bar{gap:4px}.bar>*{padding:4px 7px}#loop{margin-left:0}#play{min-width:57px}}
 </style></head><body><main>
-<div class="film"><video preload="metadata" playsinline poster="data:image/jpeg;base64,${data('poster.jpg')}" src="data:video/mp4;base64,${data('compact.mp4')}"></video><button id="start">▶ &nbsp; Play all six</button></div>
+<div class="film"><video preload="metadata" playsinline poster="data:image/jpeg;base64,${data('poster.jpg')}" src="data:video/mp4;base64,${data('compact.mp4')}"></video><button id="start">▶ &nbsp; Play all</button></div>
 <div class="row"><strong id="name">All fours · Revision 3</strong><div id="counter">60 FPS</div></div>
 <input type="range" min="0" max="${cuts.at(-1).start+cuts.at(-1).count-1}" value="0" aria-label="Scrub the reel" id="seek">
 <div class="bar">

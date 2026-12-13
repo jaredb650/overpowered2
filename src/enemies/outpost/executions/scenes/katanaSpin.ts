@@ -3,8 +3,8 @@
  *
  * A full left turn (6.58 rad in 0.36 s) with the blade coiled level at the right hip and trailing behind the body; as he
  * comes back into view from the left, both hands whip the blade horizontally through his waist on the level slice plane
- * (`hold: 0.30`), stopping dead to the left while the two halves hang still for 0.30 s before the top slides off to screen
- * left, then ends in the shared one-handed blood shake (`katanaShake.ts`, section 7.0).
+ * with a short catch. The hips carry on as the upper half slides left. The shared one-handed blood shake
+ * (`katanaShake.ts`, section 7.0) finishes the turn.
  *
  * Bodies: `stand`, `kneel`. Weapon: `sword` (`blade: true`). Damage source: `execute_katanaSpin`.
  */
@@ -44,14 +44,14 @@ export const CUT_END = 0.74;
  */
 export const FREEZE = 0.46;
 /** How much he trembles once frozen: a shiver, never a dummy (gore's 2 cm allows it). */
-export const FROZEN_TREMBLE = 0.3;
+export const FROZEN_TREMBLE = 0.2;
 /**
  * Gore works his cut out ahead (`api.precut`), with him still and behind the player (the look turned about 180 degrees), over the
  * frames before the kill, so the kill frame only lets the halves go. It used to be called at `COIL_END` and never taken:
  * he trembled 5 cm off that pose by the kill.
  */
 export const PRECUT_AT = 0.55;
-/** Hold the stopped blade in world space until the look begins easing level (`killAt + 0.15`), then ride with the look. */
+/** Follow through in world space until the look begins easing level (`killAt + 0.15`), then ride with the look. */
 export const HELD = KILL + 0.15; // 0.85
 export const TRAIL_END = 0.86;
 export const PROP_SHOW = 0.18;
@@ -71,7 +71,7 @@ export const TURN_SECS = CUT_END - TURN_START; // 0.38 s
 
 /** Horizontal slice plane at his waist (his body axes: x his left, y up, z his front). */
 export const SLICE_PLANE: SlicePlane = { at: 'belly', off: [0, -0.03, -0.12], normal: [0, 1, 0] };
-export const HOLD_SECS = 0.30;
+export const HOLD_SECS = 0.075;
 
 /**
  * Locked grips for the whole cut and shake: both hands the plain way round (`gripR` / `gripL`), so neither hand ever
@@ -85,7 +85,7 @@ const TURN_RIGHT: KatanaTurn = { R: false };
 export const COIL_ALPHA = -1.95;  // -112 deg: pointing back and right at the right hip, tip behind player (off screen)
 export const TRAIL_ALPHA = -0.82; // -47 deg: extended sideways out to the right during the spin, level at waist height
 export const KILL_ALPHA = 0.15;   // +8.6 deg left of screen center (= dead through his middle at yaw ~6.14 rad)
-export const END_ALPHA = 0.74;    // +42.4 deg: pointing left and forward, stopped dead
+export const END_ALPHA = 0.74;    // +42.4 deg: pointing left and forward before the overshoot
 
 /** Cutting part (`mono`) distance from guard along the blade (m), and guard swing radius (m). */
 const MONO_DIST = 0.66;
@@ -141,6 +141,8 @@ const state = {
   },
 };
 
+const recovered = { guard: _curGuardV, dir: state.beat.dir, edge: state.beat.edge };
+
 /**
  * The look's yaw at `KILL`: where the spin's old eased schedule had it (the out-eased last turn, 2/3 of the way through the
  * cut), so the blade at `KILL_ALPHA` still goes dead through his middle now the scene is `smooth`.
@@ -151,14 +153,16 @@ export const YAW_KILL = 5.00 + (YAW_END - 5.00) * outQuad((KILL - CUT_START) / (
 export const CAMERA: readonly CamKey[] = [
   // Hold zero offset through the 0.20 s glide (K2), then wind right (-0.30 rad, ~17 deg).
   { t: COIL_START, yaw: 0, pitch: 0, drop: 0, ease: 'linear' },
-  { t: COIL_END, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'inOut' },
-  { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'linear' },
+  { t: COIL_END, yaw: YAW_COIL * 0.92, pitch: 0, drop: 0.055, ease: 'inOut' },
+  { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0.074, ease: 'linear' },
   // Full 6.58 rad left turn in 0.38 s (0.36 -> 0.74), sinking 0.06 m into the waist cut during the spin.
-  { t: 0.48, yaw: 1.30, pitch: 0, drop: 0.03, ease: 'in' },
+  { t: 0.48, yaw: 1.30, pitch: 0, drop: 0.014, ease: 'in' },
   { t: CUT_START, yaw: 5.00, pitch: 0, drop: 0.06, ease: 'linear' },
   { t: KILL, yaw: YAW_KILL, pitch: 0, drop: 0.06, ease: 'out' },
   { t: CUT_END, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'out' },
-  // Hold through the beat, then return drop to 0 during the blood shake; core wraps yaw at LENGTH.
+  // Let the torso finish turning after contact, then unwind into the flick.
+  { t: 0.804, yaw: YAW_END + 0.072, drop: 0.101 },
+  { t: 0.91, yaw: YAW_END + 0.022, drop: 0.078 },
   { t: SHAKE_START, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'linear' },
   { t: PROP_HIDE, yaw: YAW_END, pitch: 0, drop: 0, ease: 'inOut' },
   { t: LENGTH, yaw: YAW_END, pitch: 0, drop: 0, ease: 'linear' },
@@ -176,7 +180,11 @@ export function camYawOffset(t: number): number {
 /** Blade swing angle relative to camera forward (+ = left/CCW about world +Y) at time `t`. */
 export function bladeAlpha(t: number): number {
   // Hold coiled back-right until he has left the right edge (~0.45 s), then extend sideways out to the right.
-  if (t <= EXTEND_START) return COIL_ALPHA;
+  if (t <= EXTEND_START) {
+    // The elbow winds a little farther back while the torso changes direction.
+    const u = clamp((t - COIL_END) / (EXTEND_START - COIL_END));
+    return COIL_ALPHA - 0.12 * Math.sin(Math.PI * u) ** 2;
+  }
   if (t < EXTEND_END) {
     return COIL_ALPHA + (TRAIL_ALPHA - COIL_ALPHA) * inOut(clamp((t - EXTEND_START) / (EXTEND_END - EXTEND_START)));
   }
@@ -192,7 +200,9 @@ export function bladeAlpha(t: number): number {
     const u = clamp((t - KILL) / (CUT_END - KILL));
     return KILL_ALPHA + (END_ALPHA - KILL_ALPHA) * outQuad(u);
   }
-  return END_ALPHA;
+  // Residual travel, then the arms take the weight back under control.
+  const age = t - CUT_END;
+  return END_ALPHA + 0.112 * Math.sin(24 * age) * Math.exp(-age * 11);
 }
 
 /** Transforms a world-space direction to view space using the current world and arms cameras. */
@@ -327,9 +337,9 @@ const katanaSpin: ExecScene = {
     { t: KILL, shake: 0.35 },
     { t: KILL, kick: [0, 0.04] },
     { t: KILL, call: 'killFx' },
+    { t: KILL + HOLD_SECS, call: 'splitRelease' },
     { t: 0.85, call: 'beatDrip' },
     { t: TRAIL_END, call: 'trailOff' },
-    { t: SHAKE_START, call: 'splitRelease' },
     ...shakeCues(SHAKE_START),
   ],
   // The keyed tracks pass through their keys (scene.ts `smoothAt`).
@@ -367,7 +377,10 @@ const katanaSpin: ExecScene = {
           worldDirToView(api, _bp.edge, state.beat.edge);
           state.hasBeat = true;
         }
-        shakeFrame(api, t, SHAKE_START, state.beat, HOLD);
+        _curGuardV.copy(state.beat.guard);
+        _curGuardV.y -= 0.054;
+        _curGuardV.z += 0.036;
+        shakeFrame(api, t, SHAKE_START, recovered, HOLD);
         return;
       }
 
@@ -385,14 +398,18 @@ const katanaSpin: ExecScene = {
         return;
       }
 
-      // After `HELD` (`killAt + 0.15`), the look starts easing level: hold the stopped blade in view space so leveling
+      // After `HELD` (`killAt + 0.15`), the look starts easing level: lower the hands in view space so leveling
       // does not counter-roll the view-space blade (same rule as `katanaRise.ts`).
       if (t > HELD && state.hasBeat) {
-        api.katana.pose(state.beat.guard, state.beat.dir, state.beat.edge, 'two', TURN);
+        const lower = inOut(clamp((t - HELD) / (SHAKE_START - HELD)));
+        _curGuardV.copy(state.beat.guard);
+        _curGuardV.y -= 0.054 * lower;
+        _curGuardV.z += 0.036 * lower;
+        api.katana.pose(_curGuardV, state.beat.dir, state.beat.edge, 'two', TURN);
         return;
       }
 
-      // Coil beat (0.32..0.36), spin-out (0.36..0.62), level waist cut (0.62..0.74), world-held stop (0.74..0.85).
+      // Coil beat (0.32..0.36), spin-out (0.36..0.62), level waist cut (0.62..0.74), follow-through (0.74..0.85).
       horizontalPose(t, bladeAlpha(t));
       if (t < LEFT_ON) api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'one', TURN_RIGHT);
       else api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'two', TURN);

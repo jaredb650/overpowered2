@@ -848,7 +848,7 @@ export interface GoreSystem extends GameSystem {
    */
   precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: DamageInfo['sliceOpts'], vaporize?: boolean): void;
   /** A thin cut line where the plane meets his skin on the side facing the camera, with three slow drips; `glow` an orange seam, no blood. He is not hurt. */
-  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
+  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean, plates?: readonly THREE.Mesh[]): void;
   /** One long opening in his belly from `from` to `to`, guts out of it and pieces thrown the way `damage.dir` goes. The body stays whole. */
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
   /**

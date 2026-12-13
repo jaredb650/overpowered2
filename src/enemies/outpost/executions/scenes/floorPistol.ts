@@ -1,7 +1,7 @@
 /**
  * Execution `floorPistol` (stage E, docs/proposals/executions-build.md 6 "Stage E: floor" and 8.5):
- * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee beside his chest, pins his back
- * flat with the left hand, brings the Ultramag in the right hand to his skull (held over on its side so its flank, red grip
+ * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee, braces the near side
+ * of his head, brings the Ultramag in the right hand to his skull (held over on its side so its flank, red grip
  * and gloved hand face the camera, never rolling), and fires one round into his skull. 1.25 s.
  *
  * Follows the approved `scenes/pistol.ts` method:
@@ -10,9 +10,8 @@
  *     the gun never twists about its barrel (`gunRoll` < 1 deg).
  *   - `hooks.frame` places the muzzle exactly `GAP` (3.0 cm) short of his skull surface along the barrel, drives the slide,
  *     weight, hammer and trigger on the shot, and adds barrel-plane recoil.
- *   - The victim turns sideways over the glide (`yaw = VICTIM_YAW`) so the player kneels beside his flank rather than over
- *     his face, keeping camera clearance > 0.35 m and parallel to any rear wall (`wall=1`).
- *   - The camera drops `DROP` (0.80 m) by 0.20 s and rises back to standing height (`cam.drop = -DROP`) by the end (E3).
+ *   - The projected head sets the stand point. The approach supplies the near-side brace and shot anchors.
+ *   - The camera drops `DROP` (0.89 m) by 0.20 s and rises back to standing height (`cam.drop = -DROP`) by the end (E3).
  */
 import * as THREE from 'three';
 import { packPose } from '../../../../weapons/viewmodels/arms';
@@ -20,12 +19,15 @@ import { inOut, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import type { Model } from '../../../../weapons/viewmodels/kit/model';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { victimPoint, type ExecScene, type HandKey, type SceneApi, type V3 } from '../scene';
+import { kick } from './pistolMotion';
+
+export { kick };
 
 // ---------------------------------------------------------------------------------------------
 // Times (seconds from the start)
 // ---------------------------------------------------------------------------------------------
 
-/** Player has dropped to a knee; left hand pins his back flat. */
+/** Player has dropped to a knee; left hand braces the near side. */
 export const GRAB = 0.22;
 /** The Ultramag starts up from low right toward his skull. */
 export const RISE = 0.28;
@@ -40,9 +42,8 @@ export const DRAW = 1.1;
 export const LENGTH = 1.25;
 
 /** Metres the eye drops as the player goes to a knee beside his chest (E3: 0.60..0.90 m by 0.25 s). */
-export const DROP = 0.82;
-/** Radians his prone body turns from facing the player so the player kneels beside his right flank (head to the right). */
-export const VICTIM_YAW = 1.88;
+export const DROP = 0.89;
+
 
 // ---------------------------------------------------------------------------------------------
 // The Ultramag in the hand (weapons/viewmodels/models/ultramag.ts; verified in floorPistol.test.ts)
@@ -124,8 +125,8 @@ function rise(n: number): HandKey[] {
   const to = (aim.at as { view: V3 }).view;
   const keys: HandKey[] = [];
   for (let i = 1; i <= n; i++) {
-    const u = outQuad(i / n);
-    const at: V3 = [LOW[0] + (to[0] - LOW[0]) * u, LOW[1] + (to[1] - LOW[1]) * u, LOW[2] + (to[2] - LOW[2]) * u];
+    const u = inOut(i / n);
+    const at: V3 = [LOW[0] + (to[0] - LOW[0]) * u + 0.16 * u * (1 - u), LOW[1] + (to[1] - LOW[1]) * u, LOW[2] + (to[2] - LOW[2]) * u];
     keys.push(gunKey(RISE + ((CONTACT - RISE) * i) / n, at, PITCH_LOW + (PITCH_AIM - PITCH_LOW) * u, { trigger: 0.25 * u }));
   }
   return keys;
@@ -136,10 +137,10 @@ const aimPalm = (gunKey(CONTACT, AIM_VIEW, PITCH_AIM, { muzzle: true }).at as { 
 const right: readonly HandKey[] = [
   gunKey(0, LOW, PITCH_LOW),
   gunKey(RISE, LOW, PITCH_LOW),
-  ...rise(4),
+  ...rise(6),
   gunKey(KILL, AIM_VIEW, PITCH_AIM, { muzzle: true, trigger: 1, ease: 'in' }),
-  gunKey(KILL + 0.12, AIM_VIEW, PITCH_AIM, { muzzle: true, trigger: 1 }),
-  gunKey(KILL + 0.22, [aimPalm[0], aimPalm[1] - 0.06, aimPalm[2] + 0.02], PITCH_AIM - deg(6), { ease: 'inOut' }),
+  gunKey(KILL + 0.12, [aimPalm[0] + 0.018, aimPalm[1] - 0.038, aimPalm[2] + 0.025], PITCH_AIM, { trigger: 1 }),
+  gunKey(KILL + 0.22, [aimPalm[0], aimPalm[1] - 0.14, aimPalm[2] + 0.02], PITCH_AIM - deg(6), { ease: 'inOut' }),
   gunKey(DRAW - 0.02, LOW, PITCH_LOW, { ease: 'in' }),
 ];
 
@@ -160,7 +161,7 @@ const OUT_L: V3 = [-0.26, -0.8, -0.34];
 /** On his upper back surface (chest bone axes: -Z is out of his back). */
 export const BACK_OFF: V3 = [0, -0.01, -0.03];
 const BACK = { on: 'back', off: BACK_OFF } as const;
-/** Body-space palm & fingers for a flat left hand pinning his arched prone back when turned by VICTIM_YAW (+1.88 rad). */
+/** Body-space palm & fingers for a flat left hand pinning his arched prone back in the default flank pose. */
 const PIN = { palm: [0.06, -0.82, 0.57], fingers: [0.92, 0.06, 0.39] } as const;
 const L_OFF_POS = new THREE.Vector3(-0.18, -0.32, -0.42);
 const L_OFF_PALM: V3 = [0.08, -0.78, -0.62];
@@ -193,8 +194,7 @@ export const GAP = 0.03;
 /** Target barrel elevation in the world: level-into-temple so grip + gloved hand sit cleanly in frame and wrist stays relaxed. */
 export const ELEV = deg(2);
 const KICK = deg(11);
-const KICK_BACK = 0.035;
-const KICK_TOP = 0.03;
+const KICK_BACK = 0.052;
 const HELD = 0.06;
 const GIVE = 0.12;
 
@@ -222,8 +222,7 @@ function begin(api: SceneApi): void {
   hasSavedL = false;
 }
 
-export const held = (t: number): number => inOut(seg(t, RISE + 0.05, CONTACT)) * (1 - inOut(seg(t, KILL + HELD, KILL + HELD + GIVE)));
-export const kick = (s: number): number => (s <= 0 ? 0 : s < KICK_TOP ? outQuad(s / KICK_TOP) : Math.exp(-(s - KICK_TOP) / 0.07));
+export const held = (t: number): number => inOut(seg(t, RISE + 0.115, CONTACT)) * (1 - inOut(seg(t, KILL + HELD, KILL + HELD + GIVE)));
 
 function frame(api: SceneApi, t: number): void {
   // Keep the pinning left hand's orientation smooth after KILL: ragdoll zeroes `root.rotation.y` (`e.yaw` -> 0), which would
@@ -236,7 +235,7 @@ function frame(api: SceneApi, t: number): void {
     }
   } else if (hasSavedL && t <= LET_GO + 0.09) {
     const uRel = outQuad(seg(t, LET_GO, LET_GO + 0.09));
-    api.toView(victimPoint(api.char, 'back', BACK_OFF, _backL), _backL);
+    api.toView(victimPoint(api.char, api.approach?.brace?.on ?? 'back', api.approach?.brace?.off ?? BACK_OFF, _backL), _backL);
     l.quaternion.copy(_savedL).slerp(L_OFF_Q, uRel);
     _palmOff.copy(PALM_IN_HAND).applyQuaternion(l.quaternion);
     l.position.lerpVectors(_backL, L_OFF_POS, uRel).sub(_palmOff);
@@ -249,10 +248,10 @@ function frame(api: SceneApi, t: number): void {
     const { camera, viewCamera } = api.ctx.render;
     const up = kick(s);
     const look = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
-    pose(ELEV - Math.asin(Math.max(-1, Math.min(1, look))), _aim, KICK * up).premultiply(viewCamera.quaternion).multiply(gripQ);
+    pose((api.approach?.pitch ?? ELEV) - Math.asin(Math.max(-1, Math.min(1, look))), _aim, KICK * up).premultiply(viewCamera.quaternion).multiply(gripQ);
     h.quaternion.slerp(_aim, w);
     if (s < 0 && api.enemy.alive) {
-      api.toView(victimPoint(api.char, 'head', SKULL, _skull), _skull);
+      api.toView(victimPoint(api.char, api.approach?.strike?.on ?? 'head', api.approach?.strike?.off ?? SKULL, _skull), _skull);
       _muz.copy(MUZZLE_IN_WRIST).applyQuaternion(h.quaternion).add(h.position);
       _bar.copy(BARREL_IN_WRIST).applyQuaternion(h.quaternion);
       _fix.copy(_skull).addScaledVector(_bar, -GAP).sub(_muz);
@@ -279,7 +278,7 @@ const _vel = new THREE.Vector3();
 function cue(api: SceneApi, name: string): void {
   if (name !== 'shot') return;
   const { ctx } = api;
-  victimPoint(api.char, 'head', SKULL, _at);
+  victimPoint(api.char, api.approach?.strike?.on ?? 'head', api.approach?.strike?.off ?? SKULL, _at);
   victimPoint(api.char, 'head', undefined, _dir).sub(_at);
   if (_dir.lengthSq() < 1e-6) _dir.set(0, -1, 0);
   else _dir.normalize();
@@ -299,12 +298,15 @@ const DIP = -0.12;
 const scene: ExecScene = {
   id: 'floorPistol',
   bodies: ['floor'],
+  ground: { anchor: 'head' },
+  smooth: true,
+  follow: 0.05,
   length: LENGTH,
   fov: 80,
   killAt: KILL,
   drawAt: DRAW,
   framing: {
-    floor: { dist: 0.6, aim: 'head', drop: DROP },
+    floor: { dist: 0.5, aim: 'head', drop: DROP },
   },
   allowed: f => f.headWhole,
   // Zero offset at 0.20 s (S2), gentle dip during aim so skull + Ultramag + left hand all read cleanly, then smoothly rise
@@ -319,21 +321,21 @@ const scene: ExecScene = {
   right,
   props: [{ t: 0.01, prop: 'pistol', hand: 'R', show: true }],
   victim: [
-    { t: 0.2, shape: { tremble: 1.6 }, rate: 14, yaw: VICTIM_YAW },
-    { t: 0.5, shape: { tremble: 2.2 }, rate: 18, yaw: VICTIM_YAW },
+    { t: 0.2, shape: { tremble: 1.6 }, rate: 14 },
+    { t: 0.5, shape: { tremble: 0.8 }, rate: 18 },
   ],
   cues: [
     { t: 0.05, say: 'victim' },
     { t: GRAB, sound: 'gear_rustle', at: 'back' },
     { t: RISE, sound: 'weapon_draw', at: 'back' },
     { t: CONTACT, sound: 'vox_pain', at: 'head', pitch: 1.12, volume: 0.7 },
-    { t: KILL, sound: 'ultramag_shot', at: 'head' },
+    { t: KILL, sound: 'ultramag_shot', at: 'player' },
     { t: KILL, kick: [-0.05, 0] },
     { t: KILL, shake: 0.3 },
     { t: KILL, call: 'shot' },
   ],
   // Downward bullet into his skull, health + 60 so the head bursts cleanly on the floor.
-  kill: { type: 'bullet', region: 'head', at: 'head', dir: [0.3, -0.82, 0.48], force: 25, over: 60 },
+  kill: { type: 'bullet', headBurst: true, region: 'head', at: 'head', dir: [0.3, -0.82, 0.48], force: 25, over: 60 },
   contact: { t: CONTACT + 0.01, at: 'head', off: SKULL, prop: 'pistol', socket: 'muzzle' },
   hooks: { begin, frame, cue },
 };

@@ -2,7 +2,7 @@
  * Contract, geometry, gating, blade clipping, and timing checks for `takedownBrute` (2.40 s Brute-only rear knife takedown).
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../../../audio/catalog';
 import { HumanoidBone as HB, humanoidRig } from '../../../../characters/rig';
 import type { CharacterInstance } from '../../../../core/contracts';
@@ -10,7 +10,7 @@ import type { EnemyInstance } from '../../../../core/gameplay';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
-import { MAX_LENGTH_LONG, checkScene, isTakedownId, type Cue, type PickFacts, type SceneApi } from '../scene';
+import { MAX_LENGTH_LONG, checkScene, victimPoint, isTakedownId, type Cue, type PickFacts, type SceneApi } from '../scene';
 import { BLADE_LEN, GUARD_Z } from './knife';
 import takedownBrute, {
   DRAW,
@@ -34,26 +34,17 @@ import takedownBrute, {
   PUSH_END,
   PUSH_START,
   RAGDOLL,
-  S1_APEX,
-  S1_APEX_GUARD,
-  S1_IN,
-  S1_OUT,
-  S1_WIND,
-  S2_APEX,
-  S2_APEX_GUARD,
-  S2_IN,
-  S2_OUT,
-  S2_WIND,
-  S3_APEX,
-  S3_APEX_GUARD,
-  S3_IN,
-  S3_OUT,
-  S3_WIND,
-  S4_APEX,
-  S4_APEX_GUARD,
-  S4_IN,
-  S4_WIND,
-  STAB4_OFF,
+  RAPID,
+  FIRST_APEX,
+  FIRST_APEX_GUARD,
+  FIRST_IN,
+  FIRST_OUT,
+  FIRST_WIND,
+  FINAL_APEX,
+  FINAL_APEX_GUARD,
+  FINAL_IN,
+  FINAL_WIND,
+  FINAL_OFF,
   TURNS,
   TWIST_DELTA_DEG,
   TWIST_END,
@@ -148,11 +139,11 @@ describe('takedownBrute: contract, gating & beat structure', () => {
     for (const type of ['trooper', 'gunner', 'rocketeer', 'sniper', 'warden'] as const) {
       const ids = allowedScenes(SCENES, facts({ type })).map(s => s.id);
       expect(ids).not.toContain('takedownBrute');
-      expect(ids.sort()).toEqual(['takedownSlit', 'takedownStab']);
+      expect(ids.sort()).toEqual(['takedownBack', 'takedownSlit', 'takedownStab']);
     }
   });
 
-  it('uses reverse-grip Shiv, stows both hands off-screen before drawAt, and covers hamstring + 4 distinct neck/skull wounds', () => {
+  it('uses reverse-grip Shiv, stows both hands off-screen before drawAt, and marks the sweep, three quick hits and the finish', () => {
     expect(takedownBrute.props[0]).toEqual({ t: 0.01, prop: 'knife', hand: 'R', show: true, socket: 'gripRrev' });
     for (const k of takedownBrute.right) expect(k.pose).toBe(HANDS.hilt);
     const lastL = takedownBrute.left[takedownBrute.left.length - 1]!;
@@ -166,15 +157,35 @@ describe('takedownBrute: contract, gating & beat structure', () => {
     expect(marks).toHaveLength(5);
     expect(marks[0]!.mark).toBe('kneeR');
     expect(marks[0]!.bone).toBe(HB.shinR);
-    expect(marks[1]!.bone).toBe(HB.neck);
-    expect(marks[2]!.bone).toBe(HB.neck);
-    expect(marks[3]!.bone).toBe(HB.neck);
+    expect(marks.slice(1, 4).map(c => c.bone)).toEqual([HB.neck, HB.neck, HB.neck]);
+    expect(marks.slice(1, 4).map(c => c.t)).toEqual(RAPID.map(r => r.hit));
     expect(marks[4]!.bone).toBe(HB.head);
-    // R neck (-X), L neck (+X), back of neck (0) are distinct entry offsets.
     expect(marks[1]!.entry!.off![0]).toBeLessThan(-0.05);
-    expect(marks[2]!.entry!.off![0]).toBeGreaterThan(0.05);
-    expect(marks[3]!.entry!.off![0]).toBe(0);
+    expect(marks[4]!.entry!.off![0]).toBe(0);
     for (const m of marks.slice(1)) expect(m.stab?.blade).toBe('knife');
+  });
+
+  it('opens and bleeds each contact, then sprays from the moving wound as the hand clears it', () => {
+    const { api } = makeFakeApi();
+    const openPatch = vi.fn(), bleedWound = vi.fn(), bloodHit = vi.fn(), bloodJet = vi.fn();
+    Object.assign(api.char, { openPatch });
+    Object.assign(api.ctx, { gore: { bleedWound }, fx: { bloodHit, bloodJet } });
+    const marks = takedownBrute.cues.filter((c): c is Extract<Cue, { mark: unknown }> => 'mark' in c);
+    const calls = takedownBrute.cues.filter((c): c is Extract<Cue, { call: string }> => 'call' in c);
+    expect(calls).toHaveLength(2 * marks.length);
+    marks.forEach(({ bone, entry, t }, i) => {
+      const open = calls[2 * i]!, spray = calls[2 * i + 1]!;
+      expect(Math.abs(open.t - t)).toBeLessThan(0.012);
+      const point = () => victimPoint(api.char, entry!.at, entry!.off, new THREE.Vector3());
+      takedownBrute.hooks!.cue!(api, open.call);
+      expect(openPatch.mock.calls[i]!.slice(0, 2)).toEqual([bone, point()]);
+      expect(bleedWound.mock.calls[i]!.slice(1, 4)).toEqual([bone, point(), 3]);
+      expect(bloodHit.mock.calls[i]![0]).toEqual(point());
+      api.char.root.position.x += 0.1;
+      takedownBrute.hooks!.cue!(api, spray.call);
+      expect(bloodJet.mock.calls[i]![0]).toEqual(point());
+    });
+    expect(new Set(bleedWound.mock.calls.map(c => c[4].zone)).size).toBe(5);
   });
 
   it('buckles right leg on hamstring, drops onto both knees, and tilts head hard down/forward on final shove', () => {
@@ -202,19 +213,24 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
     expect(edge.distanceTo(new THREE.Vector3(0, 0, -1))).toBeLessThan(1e-5);
   });
 
-  it('plunges cleanly across all 4 neck/skull beats and twists only inside TWIST_START..TWIST_END', () => {
-    expect(neckGuardGap(S1_WIND)).toBeCloseTo(GAP_WIND, 4);
-    expect(neckGuardGap(S1_IN)).toBeCloseTo(GAP_IN, 4);
-    expect(neckGuardGap(S2_WIND)).toBeCloseTo(GAP_WIND, 4);
-    expect(neckGuardGap(S2_IN)).toBeCloseTo(GAP_IN, 4);
-    expect(neckGuardGap(S3_WIND)).toBeCloseTo(GAP_WIND, 4);
-    expect(neckGuardGap(S3_IN)).toBeLessThan(0.02);
-    expect(neckGuardGap(S4_WIND)).toBeCloseTo(GAP_WIND_FINAL, 4);
-    expect(neckGuardGap(S4_IN)).toBeCloseTo(GAP_IN_FINAL, 4);
+  it('clears each rapid strike before the next one and twists only inside TWIST_START..TWIST_END', () => {
+    expect(neckGuardGap(FIRST_WIND)).toBeCloseTo(GAP_WIND, 4);
+    for (const [i, { hit, off }] of RAPID.entries()) {
+      expect(neckGuardGap(hit)).toBeCloseTo(GAP_IN, 4);
+      const next = RAPID[i + 1];
+      if (next) {
+        expect(next.hit - hit).toBeLessThan(0.2);
+        expect(neckGuardGap((hit + next.hit) / 2)).toBeGreaterThan(BLADE_LEN);
+        expect(new THREE.Vector3(...off).distanceTo(new THREE.Vector3(...next.off))).toBeGreaterThan(0.07);
+      }
+    }
+    expect(FINAL_IN - RAPID[2].hit).toBeGreaterThan(0.23);
+    expect(neckGuardGap(FINAL_WIND)).toBeCloseTo(GAP_WIND_FINAL, 4);
+    expect(neckGuardGap(FINAL_IN)).toBeCloseTo(GAP_IN_FINAL, 4);
     expect(neckGuardGap(PULL_END)).toBeGreaterThan(0.2);
 
     expect(TWIST_DELTA_DEG).toBeGreaterThan(70);
-    expect(bladeTwist(S1_IN)).toBe(TWIST_PRE);
+    expect(bladeTwist(FIRST_IN)).toBe(TWIST_PRE);
     expect(bladeTwist(TWIST_START)).toBe(TWIST_PRE);
     expect(bladeTwist(TWIST_MID)).toBeCloseTo(TWIST_PEAK, 4);
     expect(bladeTwist(TWIST_END)).toBe(TWIST_POST);
@@ -227,7 +243,7 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
     expect(hamWeight(HAM_HIT)).toBeCloseTo(1, 5);
     expect(hamWeight(GRAB)).toBe(0);
     expect(neckWeight(HAM_HIT)).toBe(0);
-    expect(neckWeight(S4_IN)).toBeCloseTo(1, 5);
+    expect(neckWeight(FINAL_IN)).toBeCloseTo(1, 5);
   });
 
   it('runs begin/frame/end across the full 2.40 s without NaN, keeps hands within reach, and restores blade at end', () => {
@@ -245,12 +261,20 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
         expect(f.handR.position.length()).toBeLessThanOrEqual(0.651);
         expect(f.handL.position.length()).toBeLessThanOrEqual(0.651);
       }
-      if (t === S1_OUT || t === S2_OUT || t === S3_OUT) {
+      if (t >= FIRST_WIND && t <= FIRST_OUT) {
         expect(Number.isFinite(f.bladeMesh.scale.z)).toBe(true);
       }
     }
     takedownBrute.hooks!.end!(f.api, false);
     expect(f.bladeMesh.scale.z).toBeCloseTo(1, 5);
+  });
+
+  it('advances continuously from the sweep through the final shove', () => {
+    const steps = takedownBrute.steps!.filter(k => k.t <= PUSH_END);
+    expect(steps.at(-1)?.t).toBe(PUSH_END);
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]!.fwd).toBeGreaterThan(steps[i - 1]!.fwd);
+    }
   });
 
   it('loads real force with visible anticipation holds, full blade clearance, and wide screen-space travel (1440x900 @ fov 74)', () => {
@@ -261,10 +285,8 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
 
     // Anticipation pauses before each strike.
     expect(HAM_WIND - HAM_COIL).toBeGreaterThanOrEqual(0.035);
-    expect(S1_WIND - S1_APEX).toBeGreaterThanOrEqual(0.035);
-    expect(S2_WIND - S2_APEX).toBeGreaterThanOrEqual(0.035);
-    expect(S3_WIND - S3_APEX).toBeGreaterThanOrEqual(0.035);
-    expect(S4_WIND - S4_APEX).toBeGreaterThanOrEqual(0.06);
+    expect(FIRST_WIND - FIRST_APEX).toBeGreaterThanOrEqual(0.035);
+    expect(FINAL_WIND - FINAL_APEX).toBeGreaterThanOrEqual(0.06);
 
     // Every wind-up clears the entire 17.6 cm blade well above skin (no tiny poking).
     expect(GAP_WIND).toBeGreaterThan(BLADE_LEN + 0.1);
@@ -273,23 +295,21 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
     // Hamstring sweeps across roughly half the screen width.
     expect(across(HAM_END_GUARD) - across(HAM_COIL_GUARD)).toBeGreaterThanOrEqual(45);
 
-    // All 4 stab apexes raise the guard high into the upper third while staying safely forward of the near plane.
-    for (const g of [S1_APEX_GUARD, S2_APEX_GUARD, S3_APEX_GUARD, S4_APEX_GUARD]) {
+    // Both apexes raise the guard high into the upper third while staying safely forward of the near plane.
+    for (const g of [FIRST_APEX_GUARD, FINAL_APEX_GUARD]) {
       expect(down(g)).toBeLessThanOrEqual(30);
       expect(down(g)).toBeGreaterThanOrEqual(12);
       expect(g[2]).toBeLessThanOrEqual(-0.34);
     }
-    // Final skull stab raises highest of all 4 and targets the center-back of his skull (above low neck base).
-    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S3_APEX_GUARD));
-    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S1_APEX_GUARD));
-    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S2_APEX_GUARD));
+    // Final skull stab raises highest and targets the center-back of his skull (above low neck base).
+    expect(down(FINAL_APEX_GUARD)).toBeLessThan(down(FIRST_APEX_GUARD));
     expect(down(PULL_APEX_GUARD)).toBeLessThanOrEqual(28);
-    expect(STAB4_OFF[1]).toBeGreaterThan(0);
-    expect(STAB4_OFF[2]).toBeLessThanOrEqual(-0.12);
+    expect(FINAL_OFF[1]).toBeGreaterThan(0);
+    expect(FINAL_OFF[2]).toBeLessThanOrEqual(-0.12);
 
     // Bone-seat hit-stop, dramatic forward head lever, >= 90 deg wrench twist, and layered bone-cracking audio.
-    expect(PUSH_START - S4_IN).toBeGreaterThanOrEqual(0.035);
-    const windPose = takedownBrute.victim.find(k => Math.abs(k.t - S4_WIND) < 1e-6)!;
+    expect(PUSH_START - FINAL_IN).toBeGreaterThanOrEqual(0.035);
+    const windPose = takedownBrute.victim.find(k => Math.abs(k.t - FINAL_WIND) < 1e-6)!;
     const leverPose = takedownBrute.victim.find(k => Math.abs(k.t - PUSH_END) < 1e-6)!;
     expect(leverPose.shape.head! - windPose.shape.head!).toBeGreaterThanOrEqual(1.3);
     expect(TWIST_DELTA_DEG).toBeGreaterThanOrEqual(90);

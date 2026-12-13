@@ -1,3 +1,4 @@
+import { helmetShell } from '../../src/gore/stumps/helmet';
 import { impacts } from './damage';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -95,6 +96,7 @@ export async function stage(width:number) {
   rim.position.set(1.6,1,-2);
   scene.add(key,rim);
   const trooper = await actor(scene);
+  trooper.mesh.geometry = helmetShell(trooper.mesh.geometry,true);
   const kit = new Kit(new VmMaterials({patch:m=>m}));
   const shadowCanvas=document.createElement('canvas');
   shadowCanvas.width=shadowCanvas.height=128;
@@ -136,9 +138,9 @@ export async function stage(width:number) {
   });
   const contacts = new Map<Take,T.Vector3>();
   for(const [id,clip] of Object.entries(clips) as [Take,Clip][]) {
-    const {head,back,ribs} = trooper.pose(id,clip.impact,clip.impact);
+    const {head,back} = trooper.pose(id,clip.impact,clip.impact);
     const mark = id === 'face' ? head.add(new T.Vector3(0,0,.113)) :
-      id === 'ribs' ? ribs.add(new T.Vector3(.18,0,-.107)) : back;
+      back;
     contacts.set(id,mark);
   }
   const damage=impacts(scene,trooper,clips,contacts);
@@ -217,7 +219,7 @@ export async function stage(width:number) {
     eye.clearViewOffset();
     return out.toDataURL('image/jpeg',.975).split(',')[1];
   }
-  const timings = Object.fromEntries(Object.entries(clips).map(([id,{duration,impact}])=>[id,{duration,impact}]));
+  const timings = Object.fromEntries(Object.entries(clips).map(([id,{duration,impact,clear}])=>[id,{duration,impact,clear,land:falls[id as Take][6]}]));
   function audit(id:Take) {
     const {impact,duration}=clips[id];
     const camera = new T.PerspectiveCamera(66,16/9,.015,32);
@@ -281,7 +283,7 @@ export async function stage(width:number) {
     }
     const degrees=T.MathUtils.radToDeg(maxRotation);
     if(!Number.isFinite(degrees) || degrees>30) throw Error(id+' discontinuity '+degrees);
-    if((id==='sword'||id==='claymore') && (events.length!==2||Math.abs(events[0]-impact)>.02)) {
+    if(clips[id].clear!==undefined && (events.length!==2||Math.abs(events[0]-impact)>.02)) {
       throw Error(id+' unexpected mesh contact '+events);
     }
     return {id,degrees,events};

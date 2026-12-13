@@ -3,7 +3,7 @@
  * - Scene contract, times, planes, sounds (rising swing pitches + kill + shake + energy)
  * - Mandatory machine checks:
  *   1. victimStill: while alive (0..1.14), no trunk bone motionless (< 2 mm/frame) for > 0.15 s, AND precut pose reused (poseMoved <= 2 cm)
- *   2. Cut travel & 60 fps cutMetrics: every cut moves hand >= 0.25 m, tip >= 1.0 m, arc <= 0.055 s, edgeLead <= 15 deg,
+ *   2. Cut travel & 60 fps cutMetrics: every cut moves hand >= 0.25 m, tip >= 1.0 m, arc <= 0.04 s, edgeLead <= 15 deg,
  *      pause >= 0.28 s with tip < 0.05 m/s, Cut 6 vs Plane A planeErr <= 8 deg and <= 2 cm
  *   3. Wrist share: right wrist rotation < 30% of each cut's blade angle change on realHands()
  *   4. Lines match pieces: cutLine planes match real split planes (A, B, C, D stand; A, B, C kneel; E line only)
@@ -35,7 +35,7 @@ import {
   type Body, type KatanaGrip, type KatanaTurn, type KillSpec, type PropId, type SceneApi, type SlicePlane, type V3, type VictimPoint,
 } from '../scene';
 import cuts, {
-  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_SWING, CUT_LEN, CUT_SPECS, CUT_STEP, DRAW, HOLD, KILL, KILL_HOLD, KILL_KNEEL, KILL_STAND,
+  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_SWING, CUT_LEN, CUT_SPECS, DRAW, HOLD, KILL, KILL_HOLD, KILL_KNEEL, KILL_STAND,
   LENGTH, PART_AT, PLANE_A, PLANE_B, PLANE_C, PLANE_D, PLANE_E, PLANES_KNEEL, PLANES_STAND, PRECUT_AT, SHAKE_AT, SHOW,
   SHUDDER_AT, SPRAY_AT, SPRAY_LEAD, SPRAY_STEP, STOP, TURN_PLAIN, TURN_TURNED, WIND_END, WIND_START,
 } from './katanaCuts';
@@ -207,7 +207,7 @@ function runKinematics(body: Body, type: EnemyId = 'trooper') {
   });
 
   // Per-cut guard travel, tip travel, blade angle change, and wrist rotation share.
-  const perCut = CUT_SPECS.map((c) => {
+  const perCut = cuts.cuts!.map((c) => {
     let guardTravel = 0;
     let tipTravel = 0;
     let bladeAngle = 0;
@@ -238,8 +238,7 @@ function runKinematics(body: Body, type: EnemyId = 'trooper') {
     return { guardTravel, tipTravel, bladeAngle, wristAngle, wristShare, netBladeDeg, netWristDeg, netWristShare };
   });
 
-  // Pause stillness: longest contiguous window inside [STOP, SHAKE_AT] with tip speed < 0.05 m/s (the blade stays still
-  // through the kill and the lines' spray).
+  // Longest stall during the reveal, counting tip speeds under 0.05 m/s.
   let pauseStill = 0;
   let pauseMaxSpeed = 0;
   let cur = 0;
@@ -289,9 +288,9 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
     expect(WIND_END).toBe(0.32);
     expect(BURST_START).toBe(0.36);
     expect(BURST_START - WIND_END).toBeCloseTo(0.04, 9);
-    expect(CUT_LEN).toBe(0.05);
-    expect(CUT_STEP).toBe(0.08);
-    expect(CUT_HIT_OFF).toBe(0.03);
+    expect(CUT_LEN).toBe(0.04);
+    expect(CUT_HIT_OFF).toBe(0.025);
+    expect(CUT_SPECS.map(c => c.hit)).toEqual([0.39, 0.455, 0.555, 0.622, 0.722, 0.79]);
     expect(STOP).toBeCloseTo(0.81, 9);
     expect(PRECUT_AT).toBe(0.86);
     expect(SHUDDER_AT).toBe(0.93);
@@ -316,8 +315,9 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
     expect(LENGTH).toBeLessThanOrEqual(shakeLength(SHAKE_AT) + 0.01);
     expect(cuts.cuts).toHaveLength(6);
     for (let i = 0; i < 6; i++) {
-      expect(cuts.cuts![i]!.from).toBeCloseTo(0.36 + i * 0.08, 9);
-      expect(cuts.cuts![i]!.to).toBeCloseTo(0.41 + i * 0.08, 9);
+      expect(cuts.cuts![i]!.to - cuts.cuts![i]!.from).toBeCloseTo(0.03, 6);
+      expect(cuts.cuts![i]!.from).toBeLessThan(CUT_SPECS[i]!.hit);
+      expect(cuts.cuts![i]!.to).toBeGreaterThan(CUT_SPECS[i]!.hit);
     }
     expect(cuts.cuts![0]!.noStop).toBe(true);
     expect(cuts.cuts![0]!.noWind).toBeFalsy();
@@ -479,7 +479,30 @@ describe('katanaCuts: victimStill and precut pose tolerance', () => {
 
 describe('katanaCuts: cut travel, wrist share, cutMetrics and armCheck', () => {
   for (const body of ['stand', 'kneel'] as const) {
-    it(`${body}: every cut moves guard >= 0.25 m and tip >= 1.0 m, wrist share < 30%, pause still >= 0.28 s, planeErr <= 8 deg / 2 cm`, () => {
+    it(`${body}: all six contacts still read at 30 Hz`, () => {
+      const report = armCheck(cuts, body, { dt: 1 / 30 });
+      expect(report.over).toEqual([]);
+      expect(report.cuts).toHaveLength(6);
+      for (const arc of report.cuts) expect(arc.tip).toBeGreaterThan(1);
+    });
+
+    it(`${body}: spreads each edge change across the recovery without flipping the wrist`, () => {
+      const report = armCheck(cuts, body, { dt: 1 / 240 });
+      for (let i = 1; i < CUT_SPECS.length; i++) {
+        const start = CUT_SPECS[i - 1]!.to, end = CUT_SPECS[i]!.from;
+        const turn = report.rows.filter(row => row.t > start && row.t < end);
+        expect(turn.length).toBeGreaterThanOrEqual(6);
+        expect(Math.max(...turn.map(row => row.R.wrist))).toBeLessThan(40);
+        // A two-millisecond turn jumped the entire distance in one sample.
+        const distances = turn.slice(1).map((row, j) => {
+          const prev = turn[j]!.R;
+          return Math.hypot(row.R.x - prev.x, row.R.y - prev.y, row.R.depth - prev.depth);
+        });
+        expect(Math.max(...distances)).toBeLessThan(distances.reduce((a, b) => a + b, 0) * 0.5);
+      }
+    });
+
+    it(`${body}: every cut moves guard >= 0.25 m and tip >= 1.0 m, wrist share < 30%, controlled settle through the reveal, planeErr <= 8 deg / 2 cm`, () => {
       const r = runKinematics(body);
       const diag = `leads=[${r.metrics.leads.map(x => x.toFixed(1)).join(',')}] secs=[${r.metrics.cutTip.map(x => x.secs.toFixed(3)).join(',')}] ws=[${r.perCut.map(x => (x.wristShare * 100).toFixed(1) + '%').join(',')}] nws=[${r.perCut.map(x => (x.netWristShare * 100).toFixed(1) + '%').join(',')}] plane=${r.metrics.planeErr?.deg.toFixed(1)}deg/${r.metrics.planeErr?.cm.toFixed(1)}cm`;
       expect(r.metrics.edgeLead, `${body}: ${diag}`).toBeLessThanOrEqual(15);
@@ -488,7 +511,9 @@ describe('katanaCuts: cut travel, wrist share, cutMetrics and armCheck', () => {
         expect(c.guardTravel, `${body} cut ${i + 1} guard travel`).toBeGreaterThanOrEqual(0.25);
         expect(c.tipTravel, `${body} cut ${i + 1} tip travel`).toBeGreaterThanOrEqual(1.0);
         expect(r.metrics.cutTip[i]!.metres, `${body} cut ${i + 1} cutTip metres`).toBeGreaterThanOrEqual(1.0);
-        expect(r.metrics.cutTip[i]!.secs, `${body} cut ${i + 1} cutTip secs`).toBeLessThanOrEqual(0.055);
+        // Adjacent swings now flow into each other, so speed alone cannot delimit them.
+        const spec = CUT_SPECS[i]!;
+        expect(spec.to - spec.from).toBeCloseTo(CUT_LEN, 6);
         expect(r.metrics.leads[i]!, `${body} cut ${i + 1} edgeLead`).toBeLessThanOrEqual(15);
         expect(c.wristShare, `${body} cut ${i + 1} wrist share (${(c.wristShare * 100).toFixed(1)}%) — ${diag}`).toBeLessThan(0.3);
         expect(c.netWristShare, `${body} cut ${i + 1} net wrist share (${(c.netWristShare * 100).toFixed(1)}%) — ${diag}`).toBeLessThan(0.3);
@@ -496,9 +521,10 @@ describe('katanaCuts: cut travel, wrist share, cutMetrics and armCheck', () => {
       expect(r.metrics.windup[0]!.dist).toBeGreaterThanOrEqual(0.5);
       expect(r.metrics.windup[0]!.still).toBeGreaterThanOrEqual(0.03);
       expect(r.metrics.stop[5]!.secs).toBeLessThanOrEqual(0.05);
-      expect(r.metrics.stop[5]!.still).toBeGreaterThanOrEqual(0.28);
-      expect(r.pauseStill).toBeGreaterThanOrEqual(0.28);
-      expect(r.pauseMaxSpeed).toBeLessThan(0.05);
+      expect(r.metrics.stop[5]!.still).toBeLessThan(0.15);
+      expect(r.pauseStill).toBeLessThan(0.15);
+      expect(r.pauseMaxSpeed).toBeGreaterThan(0.25);
+      expect(r.pauseMaxSpeed).toBeLessThan(1.4);
       expect(r.holdMaxGuardZ, `${body} hold/pause guard z`).toBeLessThanOrEqual(-0.22);
       expect(r.holdMaxTipZ, `${body} hold/pause tip z`).toBeLessThanOrEqual(-0.22);
       expect(r.metrics.planeErr).not.toBeNull();
@@ -659,7 +685,7 @@ function game(energy: boolean) {
       if (id === 'katana' && show !== shown) props.push(`${id}:${hand}:${show}:${socket ?? ''}`);
       if (id === 'katana') shown = show;
     },
-    placeProp: vi.fn(), gripTarget: vi.fn(), setHand: vi.fn(), solve: vi.fn(), slideOnEnds: vi.fn(),
+    slideGrip: vi.fn(), placeProp: vi.fn(), gripTarget: vi.fn(), setHand: vi.fn(), solve: vi.fn(), slideOnEnds: vi.fn(),
     propShown: (id: string) => id === 'katana' && shown,
     prop: (id: string) => (id === 'katana' ? model : undefined),
     setKatana: (o: { energy: boolean }) => katanaLog.push(`energy:${o.energy}`),

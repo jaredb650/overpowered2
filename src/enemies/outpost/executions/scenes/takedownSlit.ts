@@ -221,7 +221,7 @@ export function bladeYaw(t: number): number {
   if (t <= WINDUP) return YAW_PLACE + (YAW_WIND - YAW_PLACE) * seg(t, PLACE, WINDUP);
   if (t <= SLIT_END) {
     const u = seg(t, WINDUP, SLIT_END);
-    const s = 0.55 * inQuad(u) + 0.45 * outQuad(u);
+    const s = 0.72 * inOut(u) + 0.28 * inQuad(u);
     return YAW_WIND + (YAW_FOLLOW - YAW_WIND) * s;
   }
   return YAW_FOLLOW;
@@ -250,7 +250,7 @@ export function tipOffset(t: number, out: THREE.Vector3): THREE.Vector3 {
   if (t <= SLIT_END) {
     const u = seg(t, WINDUP, SLIT_END);
     // Crisp draw curve: accelerates cleanly across the throat and snaps through past his right side.
-    const s = 0.55 * inQuad(u) + 0.45 * outQuad(u);
+    const s = 0.72 * inOut(u) + 0.28 * inQuad(u);
     const x = 0.105 + (-0.215 - 0.105) * s;
     const y = 0.016 - 0.020 * s;
     // Hugs the front curve of his neck through mid-cut, then pulls back cleanly as the blade clears his right side.
@@ -327,6 +327,7 @@ const HANDS_THROAT = { hands: 1, x: -0.24, y: 0.06, z: 0.22, flare: 0 } as const
 
 const scene: ExecScene = {
   id: 'takedownSlit',
+  smooth: true,
   takedown: true,
   bodies: ['back'],
   length: LENGTH,
@@ -346,9 +347,9 @@ const scene: ExecScene = {
   camera: [
     { t: GLIDE, yaw: 0, pitch: 0, drop: 0 },
     { t: GRAB, yaw: 0, pitch: 0.04, drop: 0.01, ease: 'out' },
-    { t: WINDUP, yaw: 0, pitch: 0.04, drop: 0.01 },
+    { t: WINDUP, yaw: 0.035, pitch: 0.056, drop: -0.011 },
     { t: KILL, yaw: -0.024, pitch: 0.02, drop: 0.02, ease: 'in' },
-    { t: SLIT_END, yaw: -0.016, pitch: 0.01, drop: 0.03, ease: 'out' },
+    { t: SLIT_END, yaw: -0.053, pitch: 0.01, drop: 0.03, ease: 'out' },
     { t: 0.94, yaw: 0.035, pitch: 0.06, drop: 0.15, ease: 'inOut' },
     { t: LENGTH - 0.04, yaw: 0, pitch: 0, drop: 0, ease: 'inOut' },
   ],

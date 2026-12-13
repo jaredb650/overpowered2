@@ -331,6 +331,24 @@ describe('G4: many pieces come apart, they do not burst', () => {
 });
 
 describe('G5: a cut line on a living man', () => {
+  it('cuts the plate itself, tracks its transform and clears the mark with the cut', () => {
+    const c = spawn();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.5));
+    c.bones[B.chest]!.add(plate);
+    const p = bonePos(c, B.chest);
+    gore.cutLine!(c, p, v(0, 1, 0), false, [plate]);
+    const mark = plate.children[0] as THREE.Mesh;
+    expect(gore.katana.lastLine).toContain(mark);
+    expect(mark.geometry.getAttribute('position').count).toBeGreaterThan(0);
+    const before = mark.getWorldPosition(v(0, 0, 0));
+    plate.position.x += 0.1;
+    expect(mark.getWorldPosition(v(0, 0, 0)).distanceTo(before)).toBeCloseTo(0.1);
+    for (let i = 0; i < KatanaGoreTuning.line.perMan; i++) {
+      gore.cutLine!(c, bonePos(c, B.hips).add(v(0, -0.02, 0)), v(0, 1, 0));
+    }
+    expect(mark.parent).toBeNull();
+  });
+
   it('a line 6 to 10 mm wide where the plane meets him, on his side facing the camera, and he is not hurt', () => {
     const c = spawn();
     let hurt = 0;

@@ -12,7 +12,7 @@
  *                                    the sheath. It stops dead in his face
  *   3. THE STAGGER  (0.38 to 0.72)   his head snaps back and he goes back `STAGGER` metres, a hand to his broken face; the
  *                                    sheathed sword comes down to the left hip
- *   4. THE BEAT     (0.76 to 0.86)   the thumb pushes the guard out; a step in; he stands stunned
+ *   4. THE BEAT     (0.76 to 0.86)   the thumb pushes the guard out; a step in; his shoulders roll and both arms lose height
  *   5. THE DRAW CUT (0.86 to 1.09)   one motion: the blade comes out of the sheath and goes through his chest on a rising
  *                                    diagonal, lower left to upper right (he is cut in two), and comes to a stop up right
  *   6. THE STOP, THE SHAKE           the arm comes down off him, then the blood shake every katana execution ends with
@@ -131,9 +131,9 @@ export function buttOf(p: BladePose, out: THREE.Vector3): THREE.Vector3 {
  */
 export const CUT = {
   slant: 52,
-  clear: { a: -0.14, b: 0.42, psi: -90 },
-  hit: { psi: -22 },
-  stop: { a: 0.37, b: 0.43, psi: -10 },
+  clear: { a: -0.10, b: 0.42, psi: -90 },
+  hit: { psi: -20 },
+  stop: { a: 0.37, b: 0.43, psi: -8 },
 };
 const SL = rad(CUT.slant);
 /**
@@ -361,7 +361,7 @@ export function swingPose(out: BladePose, s: number, c: Plane): BladePose {
   pathKeys(c);
   atPlane(c, smoothAt(KEYS, s, keyA), smoothAt(KEYS, s, keyB), out.guard);
   inPlane(c, smoothAt(KEYS, s, keyPsi), out.dir, out.edge);
-  const left = 1 - smoothstep(0, HIT_S, s);
+  const left = 1 - smoothstep(0, CLEAR_S, s);
   if (left > 0) {
     // What the sheathed sword had off the plane (its place and its turn), carried into it as the blade comes out.
     atPlane(c, KEYS[0].a, KEYS[0].b, _flat.guard);
@@ -446,7 +446,6 @@ function begin(api: SceneApi): void {
   struck = false;
   stopped = false;
   aimedAtStrike = false;
-  held.on = false;
   fitCut(api.char.rig.height);
   api.katana.clip(null);
   api.katana.trail(false);
@@ -501,6 +500,7 @@ function posesAt(api: SceneApi, t: number): void {
   // Stopped dead for a beat, then the arm comes down and out to the right, off him, as he comes apart.
   restLine(_line, t, _plane);
   _pose.guard.copy(_stop.guard).addScaledVector(SETTLE, inOut(seg(t, SETTLE_AT, SETTLE_AT + 0.18)));
+  _pose.guard.x += 0.044 * Math.sin(Math.PI * seg(t, STOP, SETTLE_AT + 0.18));
   _pose.dir.copy(_stop.dir);
   _pose.edge.copy(_stop.edge);
 }
@@ -509,8 +509,9 @@ function leftOnSheath(api: SceneApi, l: Line): void {
   placeLeftOnMouth(api.prop('sheath') as ReturnType<SceneApi['prop']> | undefined, api.hand('L'), l);
 }
 
+const drawR = new THREE.Vector3(), drawL = new THREE.Vector3();
+
 function frame(api: SceneApi, t: number): void {
-  holdHim(api, t);
   if (t >= SHAKE_AT) {
     if (t >= SHAKE_AT + SHAKE.hide) return;
     _low.guard.copy(_stop.guard).add(SETTLE);
@@ -523,48 +524,19 @@ function frame(api: SceneApi, t: number): void {
     api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', PLAIN);
     leftOnSheath(api, _line);
   }
+  // Bring both elbows onto the line of the grip as the sheath rolls
+  // flat. Let them separate again as the sword clears the mouth.
+  const guide = inOut(seg(t, HIPPED, DRAW_GO)) * (1 - inOut(seg(t, HIT, STOP + 0.06)));
+  const r = api.hand('R'), l = api.hand('L');
+  r.forearm = drawR.set(0, 0, -0.35 * guide).applyQuaternion(r.quaternion);
+  const brace = inOut(seg(t, STRIKE - 0.05, BASH)) * (1 - inOut(seg(t, OFF, HIPPED)));
+  l.forearm = drawL.set(0, 0, -0.45 * guide - 0.25 * brace).applyQuaternion(l.quaternion);
+  l.anchorSleeve = r.anchorSleeve = true;
   if (api.energy) {
     // No sheath: the hilt is unlit until the draw, then the beam runs out of it.
     if (t < DRAW_GO) api.katana.beam(0);
     else if (t < SHAKE_AT) api.katana.beam(inOut(seg(t, DRAW_GO, CLEAR - 0.01)));
   }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Him, held for the cut
-// ---------------------------------------------------------------------------------------------
-
-/** His bones' own turns and places as they were on the first held frame. */
-const held = { on: false, q: [] as THREE.Quaternion[], p: [] as THREE.Vector3[] };
-
-/** Metres and times a second of the shiver he is held with: quick enough to read as shaking, small enough for the cut. */
-const SHIVER = { x: 0.004, z: 0.003, hz: 9, hz2: 7 } as const;
-
-export function holdHim(api: SceneApi, t: number): void {
-  const bones = api.char.bones;
-  if (t < HOLD_FROM || !api.enemy.alive) return;
-  if (!held.on) {
-    held.on = true;
-    for (let i = 0; i < bones.length; i++) {
-      (held.q[i] ??= new THREE.Quaternion()).copy(bones[i]!.quaternion);
-      (held.p[i] ??= new THREE.Vector3()).copy(bones[i]!.position);
-    }
-  }
-  for (let i = 0; i < bones.length; i++) {
-    bones[i]!.quaternion.copy(held.q[i]!);
-    bones[i]!.position.copy(held.p[i]!);
-  }
-  const hips = bones[HB.hips]!;
-  hips.position.x += SHIVER.x * Math.sin(t * Math.PI * 2 * SHIVER.hz);
-  hips.position.z += SHIVER.z * Math.sin(t * Math.PI * 2 * SHIVER.hz2 + 1);
-  hips.updateMatrixWorld(true);
-}
-
-/** His hips back where they were held from (a character is pooled, and the animator may not rewrite a bone's place). */
-function letHimGo(api: SceneApi): void {
-  if (!held.on) return;
-  held.on = false;
-  api.char.bones[HB.hips]!.position.copy(held.p[HB.hips]!);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -603,13 +575,23 @@ function cue(api: SceneApi, name: string): void {
       // Where the thrust ends, on his face as it is now, before his head goes back (the hands' last frame was short of it).
       bashLine(_atFace, BASH, faceOf(api, _face), _from, LEAVE);
       struck = true;
+      // Clear the hard shell before the facial deformation is seated.
+      victimPoint(char, 'head', undefined, _w);
+      api.bodyDir([0, 0, -1], _w2);
+      const away = api.bodyDir([0.68, 0.38, -0.74], new THREE.Vector3()).normalize();
+      api.burstPlatesAlong?.(_w.clone().addScaledVector(_w2, -0.28), _w.clone().addScaledVector(_w2, 0.18), away);
       api.silence?.();
       if (energy) {
+        ctx.gore.shedShotGear?.(char, away);
         // A few sparks off the unlit hilt, down and aside, not at the lens.
         victimPoint(char, 'head', FACE, _w);
         api.bodyDir([-0.8, -0.5, 0.2], _w2).normalize();
         ctx.fx.sparks(_w, _w2, 5, SPARK);
-      } else breakFace(api);
+      } else if (!ctx.gore.dentFace?.(char, away)) {
+        // Partial rigs without a replacement head still take the ordinary hit.
+        ctx.gore.shedShotGear?.(char, away);
+        breakFace(api);
+      }
       break;
     case CALL.stagger:
       // Back on his heels: the animator's catch steps as his root is moved back (no strength: it throws no arms out).
@@ -650,7 +632,6 @@ function cue(api: SceneApi, name: string): void {
 }
 
 function end(api: SceneApi): void {
-  letHimGo(api);
   // The player's own sword, still in its sheath, comes back up from below instead of appearing in place.
   const sheath = (api.ctx.weapons as { katanaSheath?: { state: string; timer: number } } | undefined)?.katanaSheath;
   if (sheath?.state === 'sheathed') sheath.timer = 0;
@@ -688,7 +669,7 @@ const REEL = { hands: 1, x: 0.12, y: 0.1, z: 0.2, ax: -0.1, ay: 0.3, az: 0.0, fl
 const SAG = { hands: 1, x: 0.12, y: -0.14, z: 0.18, ax: -0.07, ay: 0.22, az: 0.02, flare: 0 } as const;
 const FEAR = { tremble: 1.6, quake: 1.3, breath: 1.5 } as const;
 const STUNNED = { tremble: 0.7, quake: 0.55, breath: 1.2 } as const;
-/** Barely on his feet: breathing and a shiver, little enough that the cut worked out ahead (`precut`) still fits him. */
+/** Keep the breathing alive under the recoil and the sag. */
 const SWAYING = { tremble: 0.25, quake: 0.25, breath: 1.0 } as const;
 
 export const VICTIM: readonly VictimKey[] = [
@@ -698,20 +679,19 @@ export const VICTIM: readonly VictimKey[] = [
   { t: BASH, shape: { ...THROWN, head: -0.8, bend: -0.2, ...STUNNED }, rate: 40, pull: 0 },
   // Back he goes.
   { t: 0.47, shape: { ...THROWN, head: -0.7, bend: -0.22, roll: 0.06, ...STUNNED }, rate: 18, pull: -STAGGER * 0.5 },
-  { t: 0.53, shape: { ...REEL, head: -0.45, bend: -0.17, roll: 0.1, ...STUNNED }, rate: 16, pull: -STAGGER * 0.78 },
-  // Stunned on his feet by here and swaying where he stands: the cut comes into this.
-  { t: 0.64, shape: { ...SAG, head: -0.06, bend: -0.04, roll: -0.03, ...SWAYING }, rate: 18, pull: -STAGGER * 0.97 },
-  { t: 0.72, shape: { ...SAG, head: -0.06, bend: -0.04, roll: -0.03, ...SWAYING }, rate: 18, pull: -STAGGER, hold: true },
+  { t: 0.53, shape: { ...REEL, head: -0.39, bend: -0.13, roll: 0.13, turn: -0.15, ...STUNNED }, rate: 14, pull: -STAGGER * 0.75 },
+  // Catch the weight on one side, then buckle. The hand at the cheek
+  // hangs behind the shoulder and falls last as the draw starts.
+  { t: 0.615, shape: { ...SAG, head: 0.18, bend: 0.08, roll: 0.086, turn: -0.18, drop: 0.051, ...SWAYING }, rate: 12, pull: -STAGGER * 0.915 },
+  { t: 0.715, shape: { ...SAG, y: -0.36, ay: 0.34, head: 0.31, bend: 0.19, roll: -0.055, turn: -0.07, drop: 0.095, ...SWAYING }, rate: 12, pull: -STAGGER * 0.978 },
+  { t: 0.795, shape: { ...SAG, y: -0.48, ay: 0.26, head: 0.17, bend: 0.118, roll: -0.138, turn: 0.08, drop: 0.067, ...SWAYING }, rate: 13, pull: -STAGGER },
+  { t: DRAW_GO, shape: { ...SAG, y: -0.58, ay: 0.155, head: 0.035, bend: 0.065, roll: -0.17, turn: 0.122, drop: 0.052, ...SWAYING }, rate: 15, pull: -STAGGER },
+  { t: 0.941, shape: { ...SAG, y: -0.64, ay: 0.092, head: 0.056, bend: 0.07, roll: -0.15, turn: 0.102, drop: 0.059, ...SWAYING }, rate: 10, pull: -STAGGER },
 ];
 
-/**
- * From here to the kill he is held as he stood on this frame, shivering where he is (`holdHim`): the cut is worked out
- * ahead at `PRECUT_AT`, in the beat where nothing else moves (it costs three long frames), and gore takes it only while he
- * has moved under 2 cm since. Without it the kill's own frame does the work, 90 ms of standing still on the cut.
- */
-export const HOLD_FROM = 0.78;
-export const PRECUT_AT = HOLD_FROM + 0.02;
-
+// Prepare the slice late in the stagger so the snapshot is close to
+// contact. Leave the skeleton under the animator's control throughout.
+export const PRECUT_AT = HIT - 0.052;
 const steps: readonly StepKey[] = [
   { t: STRIKE, fwd: 0, right: 0, hold: true },
   // The lunge behind the hilt.
@@ -729,10 +709,10 @@ const camera: readonly CamKey[] = [
   { t: STRIKE, drop: 0.02, pitch: 0.012, hold: true },
   { t: BASH, drop: 0, pitch: -0.01, hold: 'dead' },
   { t: OFF, drop: 0, pitch: 0, hold: true },
-  { t: HIPPED, drop: 0.03, pitch: -0.025, hold: true },
-  { t: THUMB, drop: 0.06, pitch: -0.05, hold: true },
+  { t: HIPPED, drop: 0.03, pitch: -0.025 },
+  { t: THUMB, drop: 0.06, pitch: -0.05 },
   { t: CLEAR - 0.01, drop: 0.1, pitch: -0.08, hold: true },
-  { t: STOP, drop: 0.1, pitch: -0.08, hold: true },
+  { t: STOP, drop: 0.124, pitch: -0.095 },
   { t: SHAKE_AT, drop: 0.08, pitch: -0.06, hold: true },
   { t: DRAW, drop: 0, pitch: 0, hold: true },
 ];
@@ -743,9 +723,9 @@ const cues: readonly Cue[] = ([
   // The thrust heard just before it lands.
   { t: STRIKE, sound: 'club_swing', volume: 0.55, pitch: 1.35 },
   { t: BASH, call: CALL.bash },
-  { t: BASH, sound: 'club_hit', at: 'head', volume: 1.0, pitch: 1.05 },
-  { t: BASH, sound: 'bone_crack', at: 'head', volume: 0.75 },
-  { t: BASH, sound: 'kick_impact', at: 'head', volume: 0.55, pitch: 1.15 },
+  { t: BASH, sound: 'ragdoll_slam_heavy', at: 'player', volume: 1.18, pitch: 0.85 },
+  { t: BASH, sound: 'armour_crunch', at: 'head', volume: 1.12, pitch: 0.92 },
+  { t: BASH, sound: 'bone_crack', at: 'head', volume: 1.16, pitch: 0.83 },
   // A hard jolt of the look (the shake kept small: its roll, with the hilt end-on to the eye, reads as the sword rolling).
   { t: BASH, shake: 0.12 },
   { t: BASH, kick: [-0.032, 0.004] },
@@ -777,7 +757,7 @@ const scene: ExecScene = {
   // The look is on his collar, not his face: his head snapping back does not jerk the view.
   framing: {
     stand: { dist: DIST.stand, aim: 'collar', drop: 0 },
-    kneel: { dist: DIST.kneel, aim: 'collar', drop: 0.4 },
+    kneel: { dist: DIST.kneel, aim: 'collar', drop: 0.108 },
   },
   allowed: f => f.headWhole,
   steps,
@@ -803,7 +783,7 @@ const scene: ExecScene = {
   cuts: [{ from: CLEAR + 1 / 120, to: STOP, noWind: true }],
   // The sheath is turned flat on the way down to the hip and into the cut's plane as the blade comes out; the shake's carry.
   turns: [{ from: OFF - 1 / 60, to: HIPPED }, { from: DRAW_GO, to: CLEAR + 1 / 60 }, shakeTurn(SHAKE_AT)],
-  hooks: { begin, frame, cue, abort: letHimGo, killed: letHimGo, end },
+  hooks: { begin, frame, cue, end },
 };
 
 export default scene;

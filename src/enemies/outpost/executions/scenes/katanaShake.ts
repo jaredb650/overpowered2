@@ -56,7 +56,7 @@ export const SHAKE = {
   cast: 0.17,
   /** One last drop falls from the point. */
   drip: 0.22,
-  /** Still until here (0.10 s), then the sword is lowered. The energy blade's beam snaps off here. */
+  /** The wrist settles here, then the sword is lowered. The energy blade's beam snaps off here. */
   lower: 0.27,
   /** The sword is out of the bottom of the screen and the prop is hidden. */
   hide: 0.42,
@@ -152,7 +152,7 @@ const WIND_TURNED: BladePose = { ...WIND, edge: WIND_EDGE_TURNED };
  *   0 to 0.08      carried from `from` to the wind-up; the blade turns over on the way (the scene's `turns` window)
  *   0.08 to 0.10   still
  *   0.10 to 0.167  the snap: the guard 0.37 m down and right, the blade through `SNAP_ARC`, speeding up
- *   0.167 to 0.27  stopped dead
+ *   0.167 to 0.27  the wrist absorbs the snap
  *   0.27 to 0.42   lowered out of the bottom of the screen, with no turn
  */
 export function shakePose(out: BladePose, s: number, from: BladePose, turned = false): BladePose {
@@ -170,6 +170,12 @@ export function shakePose(out: BladePose, s: number, from: BladePose, turned = f
   if (s < SHAKE.snap) return snapPose(out, 0, turned);
   if (s < SHAKE.snap + SHAKE.snapSecs) return snapPose(out, inQuad((s - SHAKE.snap) / SHAKE.snapSecs), turned);
   snapPose(out, 1, turned);
+  // Absorb the last few centimetres on the same diagonal, then settle.
+  // Leave the cutting edge and the direction of the cast alone.
+  const uCatch = seg(s, SHAKE.snap + SHAKE.snapSecs, SHAKE.lower);
+  const give = 6.75 * uCatch * (1 - uCatch) ** 2;
+  out.guard.x += 0.021 * give;
+  out.guard.y -= 0.029 * give;
   if (s > SHAKE.lower) {
     const u = inOut(seg(s, SHAKE.lower, SHAKE.hide));
     out.guard.lerp(LOW_GUARD, u);

@@ -27,8 +27,8 @@ import {
   victimPoint, type CamKey, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLength, shakeRightOut, shakeTurn,
-  type ShakeHold,
+  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakePose, shakeHide, shakeLength, shakeRightOut, shakeTurn,
+  SHAKE,
 } from './katanaShake';
 
 // ---------------------------------------------------------------------------------------------
@@ -36,17 +36,18 @@ import {
 // ---------------------------------------------------------------------------------------------
 
 /** The katana comes up into view, both hands on it. */
-export const SHOW = 0.1;
+export const SHOW = 0.042;
 /** Top of the wind-up, overhead; hangs there only until `CHOP`. */
-export const WIND = 0.37;
+export const WIND = 0.231;
 /** The chop starts. */
-export const CHOP = 0.408;
+export const CHOP = 0.261;
 /** The cutting part meets the top of his head. */
-export const CROWN = 0.45;
+export const CROWN = 0.44;
 /** Dead stop at his sternum: he is cut (the kill). The halves hang where he stood. */
 export const KILL = 0.49;
+const FACE = CROWN + (KILL - CROWN) * 0.38;
 /** The cut is worked out ahead while he is frozen. */
-export const PRE_CUT = 0.345;
+export const PRE_CUT = 0.21;
 /** The left hand leaves the hilt and draws back. */
 export const HAND_OFF = 0.7;
 /** Its open palm is cocked over the blade, and holds there for a breath. */
@@ -77,16 +78,16 @@ export const LENGTH = shakeLength(SHAKE_AT);
 export const SLICE: SlicePlane = { at: 'core', normal: [1, 0, 0] };
 
 /** Metres from the eye, feet to feet. */
-export const DIST = 1.08;
+export const DIST = 1.065;
 /** The player stands this far to the left of his middle, so the blade in it is seen from its side, not end-on. */
-export const STAND_LEFT = 0.1;
+export const STAND_LEFT = 0.02;
 /** The cutting part (`mono`) from the guard: along the blade, and toward the edge. */
 export const MONO_ALONG = 0.668;
 export const MONO_EDGE = 0.0131;
 /** Where the left palm lies on the spine: metres along the blade from the guard, and the spine's stand-off from that line. */
-export const PALM_ALONG = 0.25;
+export const PALM_ALONG = 0.15;
 /** And at the bottom of the stroke: the arm following through down and in, the palm sliding back toward the guard. */
-export const PALM_ALONG_END = 0.138;
+export const PALM_ALONG_END = 0.03;
 export const SPINE_OFF = 0.0079;
 /** Metres the palm's middle goes past the spine along the fingers, so it is the heel of the hand that lies on the steel. */
 export const HEEL = 0.012;
@@ -95,7 +96,7 @@ export const HEEL = 0.012;
  * left (so it does not hang in front of his split face). `creep`: still drawing back through the held breath. `swing`: view
  * metres the hand goes round the outside on its way up from the hilt.
  */
-export const COCK = { up: 0.27, back: 0.12, left: 0.18, creep: 0.015, swing: 0.05 };
+export const COCK = { up: 0.282, back: 0.12, left: 0.18, creep: 0.015, swing: 0.05 };
 /** The stroke's speed at the hit over its mean speed: it is gone at once under the palm and is stopped hard. 1 is even. */
 export const SLAM_LEAD = 1.25;
 /** The jolt through him as the palm lands: radians both halves rock back about their feet, metres they give downward. */
@@ -103,45 +104,37 @@ export const JOLT = { rock: 0.022, dip: 0.018, peak: 0.045 };
 
 export const PATH = {
   /** The guard stands this far to the player's right of his middle, so the blade is seen from a little to the side. */
-  side: 0.07,
-  /**
-   * Overhead: the guard this far ahead of the eye, this far above it, the blade `th` above level. Not past 70: the right
-   * hand is turned on the hilt for a cut that goes down (`TURN_TWO`), and further back that wrist folds right over.
-   */
-  windAhead: 0.4,
-  windUp: 0.21,
-  windTh: 46,
-  /** Overhead the hands are this much further to the right, so his head shows past the left arm; in on his line by the crown. */
-  windRight: 0.085,
-  /** And never more than this above the look's own line (a look tilted down at a kneeling man would fold the wrist). */
-  windSeen: 56,
+  side: 0.039,
+  // At the reversal the point is behind the hands. The grip stays to
+  // the right of the sightline while the tip describes the overhead arc.
+  windAhead: 0.374,
+  windUp: 0.262,
+  windTh: 122,
+  windRight: 0.185,
   /** Metres on him where the cutting part is as it meets the crown: toward the player, and over his head bone. */
   crownZ: -0.02,
   crownUp: 0.32,
-  crownTh: 11,
-  faceZ: -0.01,
+  crownTh: 14,
+  faceZ: -0.012,
   faceUp: -0.02,
-  faceTh: 6,
-  /** The stop: the cutting part in his chest, this far under the sternum point, the blade this far below level. */
-  stopZ: 0.02,
+  faceTh: 3,
+  /** The stop in his chest, measured below the sternum point with the blade angle above level. */
+  stopZ: 0.025,
   stopUnder: 0.0,
-  stopTh: -2,
+  stopTh: 3,
   /** The slam ends with the cutting part this far under his hips bone, drawn a little toward the player. */
   exitUnder: 0.22,
   /** On his knees the groin is near the floor: the stop is this far under the hips bone. */
   exitUnderKneel: 0.1,
-  exitZ: 0.125,
+  exitZ: 0.053,
   /** The shorter way down a kneeling man takes less drawing toward the player. */
-  exitZKneel: 0.075,
-  exitTh: -7,
-  /**
-   * And the hands further to the player's right than `side` (the point stays on his middle): the blade lies across the view
-   * at the bottom and shows its flat. Looked straight down its spine it is a hair.
-   */
-  exitSide: 0.14,
+  exitZKneel: 0.05,
+  exitTh: -11,
+  /** Keep the hands right of centre at the bottom so the flat of the blade remains visible. */
+  exitSide: 0.039,
   /** The withdrawn blade, view space: the guard, and where the point looks. */
-  outGuard: [0.17, -0.2, -0.34] as V3,
-  outDir: [-0.42, -0.1, -0.9] as V3,
+  outGuard: [0.13, -0.215, -0.412] as V3,
+  outDir: [-0.42, 0.35, -0.9] as V3,
 };
 
 /** Half-gap at the crown, half-width of the slit, and the turn of the cut faces, at each stage of the opening. */
@@ -151,9 +144,7 @@ export const OPEN = {
   part: { top: 0.12, slit: 0.024, yaw: 0.55 },
 };
 
-const TURN_ONE: KatanaTurn = { R: true };
-const TURN_TWO: KatanaTurn = { R: true, L: false };
-export const HOLD: ShakeHold = { R: true };
+export const HOLD: KatanaTurn = { overhead: true };
 
 /** Fingers straight and together, thumb along the hand: a palm pressing flat, not holding. */
 export const PRESS = packPose({
@@ -251,7 +242,10 @@ export function bladeAt(out: BladePose, k: Key): BladePose {
   // Both in that plane, so a change of angle is a pure pitch: nothing turns about the blade.
   out.dir.copy(_h).multiplyScalar(c).addScaledVector(_UP, s);
   out.edge.copy(_h).multiplyScalar(s).addScaledVector(_UP, -c);
-  at(MONO_ALONG * sb * Math.abs(c) + k.x, k.y, k.z, out.guard);
+  // Round the reversal through vertical. A plain abs(c) changes the
+  // hand's lateral velocity in one frame just as the point comes over.
+  const width = Math.abs(c) < 0.24 ? 0.12 + c * c / 0.48 : Math.abs(c);
+  at(k.side * width + k.x, k.y, k.z, out.guard);
   return out;
 }
 
@@ -271,14 +265,12 @@ function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: n
 export function chopThrough(t: number, v0: number, v1: number, v2: number, v3: number): number {
   if (t <= CHOP) return v0;
   if (t >= KILL) return v3;
-  const FACE = CROWN + (KILL - CROWN) * 0.42;
   const d0 = (v1 - v0) / (CROWN - CHOP), d1 = (v2 - v1) / (FACE - CROWN), d2 = (v3 - v2) / (KILL - FACE);
   const mean = (a: number, b: number): number => (a * b > 0 ? (2 * a * b) / (a + b) : 0);
   const m1 = mean(d0, d1), m2 = mean(d1, d2);
   if (t < CROWN) {
     const u = (t - CHOP) / (CROWN - CHOP);
-    // Ease in from rest: u^1.4, its speed at the end matched to the next piece's.
-    return hermite(u ** 1.4, CROWN - CHOP, v0, v1, 0, m1 / 1.4);
+    return hermite(u, CROWN - CHOP, v0, v1, 0, m1);
   }
   if (t < FACE) return hermite((t - CROWN) / (FACE - CROWN), FACE - CROWN, v1, v2, m1, m2);
   return hermite((t - FACE) / (KILL - FACE), KILL - FACE, v2, v3, m2, d2);
@@ -298,10 +290,24 @@ export function cutPose(out: BladePose, t: number): BladePose {
   cutKeys();
   kNow.side = PATH.side;
   if (t < KILL) {
-    kNow.x = chopThrough(t, kWind.x, kCrown.x, kFace.x, kStop.x);
+    kNow.x = kWind.x * (1 - inOut(seg(t, CHOP, CROWN - 0.022)));
     kNow.z = chopThrough(t, kWind.z, kCrown.z, kFace.z, kStop.z);
     kNow.y = chopThrough(t, kWind.y, kCrown.y, kFace.y, kStop.y);
     kNow.th = chopThrough(t, kWind.th, kCrown.th, kFace.th, kStop.th);
+    // The hands arc out around the face and align before contact.
+    const u = seg(t, CHOP, CROWN - 0.022);
+    const arc = 16 * u * u * (1 - u) ** 2;
+    kNow.z -= 0.152 * arc;
+    kNow.x += 0.046 * arc;
+    kNow.y -= 0.059 * arc;
+    kNow.th -= 13 * arc;
+    // Carry the angular speed of the downswing into contact. Match the
+    // incoming and outgoing velocities at the crown, fading to zero by the face.
+    const dt = t - CROWN;
+    const span = dt < 0 ? 0.081 : FACE - CROWN;
+    const carry = -dt * Math.max(0, 1 - Math.abs(dt) / span) ** 2;
+    kNow.th += 715 * carry;
+    kNow.y += 4.8 * carry;
     return bladeAt(out, kNow);
   }
   // Buried in him and dead still until the palm lands.
@@ -357,7 +363,44 @@ function swingPose(out: BladePose, a: BladePose, guard: THREE.Vector3, dir: THRE
  * The sword as it comes up into view, low on the right: its guard (view space) and how far above the look's own line it
  * points (so it sits the same in the picture however far down the look is, a kneeling man's too).
  */
-const SHOWN = { guard: new THREE.Vector3(0.13, -0.27, -0.38), th: 34 };
+const SHOWN = { guard: new THREE.Vector3(0.006, -0.41, -0.515), th: -8 };
+// Bring the shoulders up and in so both elbows can drop under the raised grip.
+const LIFT_R = new THREE.Vector3(-0.194, 0.575, 0.169);
+const LIFT_L = new THREE.Vector3(0.28, 0.564, 0.183);
+const _liftL = new THREE.Vector3();
+const _leadR = new THREE.Vector3(), _leadL = new THREE.Vector3();
+
+// The first joints wrap down. The outer joints close around the far side of the hilt.
+const OVERHAND = packPose({
+  thumb: [0.98, 0.7, 0.55, 0.4], index: [0.91, 1.56, 0.97, 0.02], middle: [0.96, 1.65, 1.01, 0],
+  ring: [0.98, 1.65, 1.03, 0], pinky: [1.02, 1.62, 1.02, -0.02],
+});
+
+function overheadGrip(api: SceneApi, t: number): void {
+  const r = api.hand('R') as ExecHandTarget, l = api.hand('L') as ExecHandTarget;
+  // Change the elbow-to-wrist directions in hand space as the grip passes the eye
+  // on the way up and back down. The sockets keep the hands fixed on the hilt.
+  const load = inOut(seg(t, SHOW, WIND)) * (1 - inOut(seg(t, CHOP + 0.025, CROWN - 0.072)));
+  const lift = 1 - inOut(seg(t, SHOW + 0.04, WIND - 0.03));
+  const chop = inOut(seg(t, CHOP + 0.05, CROWN - 0.025)) * (1 - inOut(seg(t, CROWN + 0.006, KILL)));
+  const flex = lift + chop;
+  const back = inOut(seg(t, WITHDRAW, SHAKE_AT));
+  const cast = inOut(seg(t, SHAKE_AT, SHAKE_AT + SHAKE.wind));
+  r.pose.set(OVERHAND);
+  r.shoulderOffset = LIFT_R;
+  r.forearm = _leadR
+    .set(-0.448 + 0.29 * load + 0.168 * (back - cast) - 0.53 * flex, -0.45 - 0.53 * flex, -1)
+    .normalize().applyQuaternion(r.quaternion);
+
+  // Ease the off arm back into the free-hand solve while the fingers open for the slam.
+  if (t < HAND_OFF) l.pose.set(OVERHAND);
+  const grip = 1 - inOut(seg(t, HAND_OFF, COCKED));
+  l.shoulderOffset = grip > 0 ? _liftL.copy(LIFT_L).multiplyScalar(grip) : undefined;
+  l.forearm = grip > 0
+    ? _leadL.set(0.34 - 0.51 * load + 0.68 * flex, -0.45 - 0.55 * flex, -1)
+      .normalize().applyQuaternion(l.quaternion).multiplyScalar(grip)
+    : null;
+}
 const _look = new THREE.Vector3();
 /** Degrees the look is above level. */
 const lookPitch = (api: SceneApi): number => THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(_look.set(0, 0, -1).applyQuaternion(api.ctx.render.camera.quaternion).y, -1, 1)));
@@ -392,6 +435,7 @@ function onSpine(api: SceneApi, pose: BladePose, along = PALM_ALONG): void {
   spinePoint(pose, _p, along);
   _c.copy(man.left).multiplyScalar(0.8).addScaledVector(man.front, -0.6);
   // The heel of the hand over the steel: the palm's middle a little past it, square to the blade.
+  _c.addScaledVector(pose.edge, -_c.dot(pose.edge)).normalize();
   _h.copy(_c).addScaledVector(pose.dir, -_c.dot(pose.dir)).normalize();
   _p.addScaledVector(_h, HEEL);
   api.toView(_p, _contact);
@@ -433,7 +477,7 @@ function leftHand(api: SceneApi, t: number, world: BladePose): void {
     h.position.lerpVectors(_gp, _cp, u);
     h.quaternion.slerpQuaternions(_gq, _cq, u);
     h.position.x -= COCK.swing * Math.sin(Math.PI * u);
-    fingers(h, HANDS.hilt, HANDS.open, Math.min(1, u * 1.8));
+    fingers(h, OVERHAND, HANDS.open, Math.min(1, u * 1.8));
     return;
   }
   if (t < CONTACT) {
@@ -470,11 +514,11 @@ const _lm = new THREE.Matrix4();
 const _rm = new THREE.Matrix4();
 const _ls = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
-/** The left wrist as it holds the hilt (`gripL`), view space, into `_gp`, `_gq`: the right hand is where the blade is. */
+/** The left wrist as it holds the hilt (`gripLchop`), view space, into `_gp`, `_gq`: the right hand is where the blade is. */
 function gripPose(api: SceneApi, world: BladePose): void {
   const model = api.prop('katana') as ReturnType<SceneApi['prop']> | undefined;
-  const right = model?.sockets?.gripRturn;
-  const left = model?.sockets?.gripL;
+  const right = model?.sockets?.gripRchop;
+  const left = model?.sockets?.gripLchop;
   const r = api.hand('R');
   if (!right || !left) {
     api.toView(world.guard, _gp);
@@ -585,7 +629,7 @@ function readWind(api: SceneApi): void {
   const eyeZ = _p.copy(cam.position).sub(man.origin).dot(man.front);
   kWind.z = eyeZ - PATH.windAhead;
   kWind.y = cam.position.y + PATH.windUp + CREEP * seg(sceneT, WIND - 0.04, CHOP);
-  kWind.th = Math.min(PATH.windTh, PATH.windSeen + lookPitch(api));
+  kWind.th = PATH.windTh;
   kWind.x = PATH.windRight;
 }
 
@@ -604,41 +648,53 @@ function frame(api: SceneApi, t: number): void {
   if (t >= KILL) low = Math.min(low, edgeHeight(cutPose(_probe, Math.min(t, EXIT))));
   halves(api, t);
   if (t < SHOW) return;
-  if (drawn && shakeFrame(api, t, SHAKE_AT, _shakeFrom, HOLD)) return;
+  if (drawn && t >= SHAKE_AT) {
+    const s = t - SHAKE_AT;
+    if (s < SHAKE.hide) {
+      // Roll into the cast while retaining the same forward grip.
+      shakePose(_view, s, _shakeFrom);
+      _view.edge.applyAxisAngle(_view.dir, rad(-35) * inOut(seg(s, 0, SHAKE.wind)));
+      api.katana.pose(_view.guard, _view.dir, _view.edge, 'one', HOLD);
+      overheadGrip(api, t);
+    } else {
+      api.hand('R').forearm = undefined;
+      api.hand('R').shoulderOffset = undefined;
+    }
+    return;
+  }
 
-  // The look is still from the top of the wind-up to the chop: the overhead pose is fixed in the world from there.
-  if (t < CHOP || !windSet) {
+  if (!windSet) {
     readWind(api);
     windSet = t >= CHOP;
   }
-
   if (t < CHOP) {
-    // Up from low on the right to overhead: the point goes up as the hands do, nothing turning about the blade. Still
-    // coming up at the top, so the raise runs into the chop rather than stopping there.
-    const w = seg(t, SHOW, WIND);
-    const u = (inOut(w) + w) / 2;
+    // Raise to the right of the face. The elbows fold first, then the
+    // point travels past vertical while the hands finish pulling back.
+    const w = seg(t, SHOW, CHOP);
+    const u = inOut(w);
     const from = SHOWN.th + lookPitch(api);
-    kNow.x = kWind.x;
-    kNow.side = PATH.side;
-    kNow.z = kWind.z;
-    kNow.y = kWind.y;
-    // Let the point follow the lift without changing the speed at the top.
-    kNow.th = from + (kWind.th - from) * (u - 0.48 * u * (1 - u) ** 2);
+    Object.assign(kNow, kWind);
+    kNow.th = from + (kWind.th - from) * inOut(w * (0.65 + 0.35 * w));
     bladeAt(_world, kNow);
+    // A slight inward set at the hip unwinds as the elbows rise.
+    if (man.kneel) _world.edge.applyAxisAngle(_world.dir, rad(1) * (1 - inOut(seg(w, 0, 0.68))));
     toViewPose(api, _world, _view);
     // The guard from where it shows (view space) to overhead; `_viewW` is the overhead guard at the top, as `bladeAt` puts it.
     bladeAt(_back, kWind);
     api.toView(_back.guard, _viewW.guard);
     _view.guard.lerpVectors(SHOWN.guard, _viewW.guard, u);
-    _view.guard.z -= 0.48 * u * u * (1 - u) ** 2;
-    api.katana.pose(_view.guard, _view.dir, _view.edge, 'two', TURN_TWO);
+    _view.guard.z -= 0.226 * Math.sin(Math.PI * u);
+    _view.guard.x += 0.032 * Math.sin(Math.PI * u);
+    api.katana.pose(_view.guard, _view.dir, _view.edge, 'two', HOLD);
+    overheadGrip(api, t);
     return;
   }
   if (t < WITHDRAW) {
     cutPose(_world, Math.min(t, EXIT));
     toViewPose(api, _world, _view);
-    api.katana.pose(_view.guard, _view.dir, _view.edge, t < HAND_OFF ? 'two' : 'one', t < HAND_OFF ? TURN_TWO : TURN_ONE);
+    api.katana.pose(_view.guard, _view.dir, _view.edge, t < HAND_OFF ? 'two' : 'one', HOLD);
     leftHand(api, t, _world);
+    overheadGrip(api, t);
     // The blade as it lies at the end, kept in the eye's frame for the way out.
     _exitView.guard.copy(_view.guard);
     _exitView.dir.copy(_view.dir);
@@ -650,8 +706,9 @@ function frame(api: SceneApi, t: number): void {
   const over = inOut(seg(t, WITHDRAW + 0.08, SHAKE_AT));
   swingPose(_view, _exitView, OUT_GUARD, OUT_DIR, over);
   _view.guard.addScaledVector(_exitView.dir, -0.2 * back * (1 - over));
-  api.katana.pose(_view.guard, _view.dir, _view.edge, 'one', TURN_ONE);
+  api.katana.pose(_view.guard, _view.dir, _view.edge, 'one', HOLD);
   leftHand(api, t, backInWorld(api));
+  overheadGrip(api, t);
   _shakeFrom.guard.copy(_view.guard);
   _shakeFrom.dir.copy(_view.dir);
   _shakeFrom.edge.copy(_view.edge);
@@ -880,8 +937,8 @@ const right: readonly HandKey[] = [
 const left: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
   // On the hilt from the moment the sword shows until it draws back to strike.
-  { t: SHOW - 0.001, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt, ease: 'snap' },
-  { t: HAND_OFF - 0.001, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt },
+  { t: SHOW - 0.001, at: { grip: 'katana', socket: 'gripLchop' }, ...WAIT_L, pose: HANDS.hilt, ease: 'snap' },
+  { t: HAND_OFF - 0.001, at: { grip: 'katana', socket: 'gripLchop' }, ...WAIT_L, pose: HANDS.hilt },
   // From here the frame hook places it (`leftHand`); this waits under the screen.
   { t: HAND_OFF, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open, ease: 'snap' },
   { t: DRAW, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open },
@@ -890,10 +947,10 @@ const left: readonly HandKey[] = [
 const cues: readonly Cue[] = [
   { t: 0.03, say: 'victim' },
   { t: 0.12, sound: 'gear_rustle' },
+  { t: CHOP, call: CALL.trailOn },
   { t: PRE_CUT, call: CALL.precut },
   // The swing peaks as the blade meets his head.
   ...swingCues(CROWN, 'katana_cleave'),
-  { t: CHOP, call: CALL.trailOn },
   { t: CROWN, kick: [-0.05, 0.004] },
   { t: CROWN, shake: 0.36 },
   { t: CROWN, fov: [-4, 0.22] },
@@ -931,7 +988,13 @@ const KNEEL_FRAMING_DROP = 0.4;
 
 /** A look key: pitch, the eye's drop for a man of ordinary height, and how much of `tall` is risen here. */
 function look(t: number, pitch: number, drop: number, up: number, hold: boolean | 'dead' = true): CamKey {
-  return { t, yaw: 0, pitch, hold, get drop(): number { return drop - tall * up; } };
+  // Leave room for the top of taller helmets while the left glove is still in frame.
+  const brace = t >= KILL && t <= CONTACT;
+  return {
+    t, yaw: 0, hold,
+    get pitch(): number { return pitch + (brace ? Math.min(tall * 0.42, 0.085) : 0); },
+    get drop(): number { return drop - tall * up; },
+  };
 }
 
 /** The look at the bottom of the stroke, down on the blade where it came out. */
@@ -952,25 +1015,26 @@ const scene: ExecScene = {
   // The chop starts at the top of his head.
   allowed: f => f.headWhole,
   length: LENGTH,
-  fov: 78,
+  fov: 80,
   killAt: KILL,
   drawAt: DRAW,
   framing: {
     stand: { dist: DIST, aim: 'sternum', drop: 0, side: -STAND_LEFT },
     kneel: { dist: DIST, aim: 'sternum', drop: 0.4, side: -STAND_LEFT },
   },
-  // Up with the raise, down with the chop, still while the hand cocks and strikes (so nothing but the hand moves until the
-  // hit), then after the blade with the player's weight, and up again stepping back.
+  // The shoulders draw back under the cocked hand, then carry the eye down with the strike.
   camera: [
-    // On him as the glide ends; up only after it.
-    look(0.2, 0, 0, 0),
-    look(WIND, 0.03, -0.02, 1),
-    look(CHOP, 0.03, -0.02, 1),
-    look(KILL, 0, 0.05, 1, 'dead'),
-    look(HAND_OFF, 0, 0.05, 0.8),
-    look(CONTACT, 0, 0.05, 0.8),
+    look(0.14, 0.025, 0.04, 0),
+    look(WIND, 0.26, -0.02, 1, false),
+    look(CHOP, 0.315, -0.038, 1),
+    look(0.356, 0.247, -0.031, 1, false),
+    look(CROWN, 0.035, -0.032, 1, false),
+    look(KILL, -0.108, -0.103, 1, 'dead'),
+    look(HAND_OFF, -0.12, -0.115, 0.8),
+    look(CONTACT - 0.08, -0.087, -0.085, 0.8),
+    look(CONTACT, -0.073, -0.047, 0.8),
     // Behind the stroke, from rest: the hands go down the picture with the blade, and the look settles on it after.
-    { t: EXIT, yaw: 0, pitch: -0.24, get drop(): number { return 0.245 - tall * 0.5; } },
+    { t: EXIT - 0.007, yaw: 0, pitch: -0.158, get drop(): number { return 0.18 - tall * 0.49; } },
     // Looking further down after a tall man (`TALL_DOWN`), or the hands finish under the bottom of the picture.
     bottomLook(EXIT + 0.12),
     bottomLook(WITHDRAW),
@@ -985,13 +1049,13 @@ const scene: ExecScene = {
   ],
   left,
   right,
-  props: [{ t: SHOW, prop: 'katana', hand: 'R', show: true, socket: 'gripRturn' }, shakeHide(SHAKE_AT)],
+  props: [{ t: SHOW, prop: 'katana', hand: 'R', show: true, socket: 'gripRchop' }, shakeHide(SHAKE_AT)],
   victim: [
     { t: 0.01, shape: { ...WIDE, bend: -0.04, head: -0.08, tremble: 1.7, quake: 1.8, breath: 1.4 }, rate: 34 },
     // His eyes follow the sword up.
-    { t: 0.2, shape: { ...WIDE, y: -0.04, bend: -0.1, head: -0.22, tremble: 1.9, quake: 1.4, breath: 1.2 }, rate: 14 },
+    { t: 0.125, shape: { ...WIDE, y: -0.04, bend: -0.1, head: -0.22, tremble: 1.9, quake: 1.4, breath: 1.2 }, rate: 14 },
     // Frozen under it, from before the cut is worked out until it lands: only the shake of fear left in him.
-    { t: 0.27, shape: { ...WIDE, y: -0.04, bend: -0.06, head: -0.1, tremble: 0.12, quake: FROZEN_QUAKE, breath: 0.15 }, rate: 40 },
+    { t: 0.18, shape: { ...WIDE, y: -0.04, bend: -0.06, head: -0.1, tremble: 0.12, quake: FROZEN_QUAKE, breath: 0.15 }, rate: 40 },
   ],
   cues,
   kill: KILL_SPEC,

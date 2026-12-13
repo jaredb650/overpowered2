@@ -475,6 +475,12 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     expect(armCheck(katanaBehead, 'kneel').over).toEqual([]);
     framed('trooper');
     expect(armCheck(katanaBehead, 'stand').over).toEqual([]);
+    // At 120 Hz the old socket swap skipped the worst frame of the turn.
+    for (const body of ['stand', 'kneel'] as const) {
+      const report = armCheck(katanaBehead, body, { dt: 1 / 240 });
+      const chop = report.rows.filter(row => row.t >= DROP_START && row.t <= DROP_END);
+      expect(Math.max(...chop.map(row => Math.max(row.L.wrist, row.R.wrist)))).toBeLessThan(40);
+    }
     framed('stand');
     expect(armCheck(katanaBehead, 'kneel', { type: 'warden' }).over).toEqual([]);
     framed('warden');
@@ -607,7 +613,7 @@ function game(energy = false) {
     root: new THREE.Group(),
     own(on: boolean) { this.owns = on; },
     setProp: (id: string, hand: string, show: boolean) => { props.push(`${id}:${hand}:${show}`); },
-    placeProp: vi.fn(),
+    slideGrip: vi.fn(), placeProp: vi.fn(),
     gripTarget: vi.fn(),
     setKatana: vi.fn(),
     setHand: vi.fn(),

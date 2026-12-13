@@ -32,6 +32,7 @@ import spearHand from './scenes/spearHand';
 import faceDent from './scenes/faceDent';
 import headChop from './scenes/headChop';
 import whipSnap from './scenes/whipSnap';
+import takedownBack from './scenes/takedownBack';
 import takedownStab from './scenes/takedownStab';
 import takedownSlit from './scenes/takedownSlit';
 import takedownBrute from './scenes/takedownBrute';
@@ -43,7 +44,7 @@ export const SCENES: readonly ExecScene[] = [
   katanaStab, katanaDraw, katanaBehead, katanaSkewer, katanaCuts, katanaRise, katanaDisarm, katanaSpin,
   katanaFace, katanaBash, katanaBisect, katanaYSplit, katanaReversal,
   boneSpear, spearHand, faceDent, headChop, whipSnap,
-  takedownStab, takedownSlit, takedownBrute,
+  takedownStab, takedownBack, takedownSlit, takedownBrute,
   ...claymoreScenes, ...foursScenes, ...furrowScenes, airTakedown,
 ];
 

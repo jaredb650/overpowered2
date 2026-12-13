@@ -1,14 +1,14 @@
 import type { WeaponId } from '../../../../core/gameplay';
 import { FOURS_IDS, type Cue, type ExecScene } from '../scene';
 import { falls, type Take } from './actor';
-import { face, ribs } from './kicks';
+import { face } from './kicks';
 import { stock, pistol } from './guns';
 import { sword, claymore, furrow } from './blades';
 import type { Clip } from './clip';
 
-export const clips: Record<Take, Clip> = { face, ribs, stock, pistol, sword, claymore, furrow };
+export const clips: Record<Take, Clip> = { face, stock, pistol, sword, claymore, furrow };
 
-// The weapon pool wins over the two kicks when the player's equipment has a matching take.
+// The weapon pool wins over the kick when the player's equipment has a matching take.
 const equipment: Partial<Record<Take, WeaponId[]>> = {
   stock: ['smg', 'gimlet', 'shear', 'harrow', 'bodkin', 'flail', 'shotgun', 'mattock', 'billhook', 'thresher', 'deuce',
     'awl', 'furrow', 'sabot', 'auger', 'piledriver', 'mgl', 'gaff', 'lance', 'tacker'],
@@ -19,7 +19,6 @@ const equipment: Partial<Record<Take, WeaponId[]>> = {
 type Sound = [string, number, number, number?];
 const foley: Record<Take, Sound[]> = {
   face: [['kick_swing', -.192, 1], ['kick_impact', 0, 1], ['armour_crunch', .007, .75], ['player_footstep', .395, .7]],
-  ribs: [['kick_swing', -.211, 1, .88], ['ragdoll_slam_heavy', -.008, .85], ['kick_impact', 0, .9, .84], ['player_footstep', .403, .7]],
   stock: [['ragdoll_gear_rattle', -.34, .6], ['exec_spear_face_woosh', -.207, 1, 1.08], ['armour_crunch', 0, 1, .87], ['ragdoll_armor_thud', -.01, .84], ['gimlet_mag_in', .54, .45]],
   pistol: [['exec_spear_chop2_woosh', -.095, 1, 1.18], ['ragdoll_armor_thud', -.01, .9], ['kick_impact', 0, .9, 1.27], ['ragdoll_gear_rattle', .04, .75]],
   sword: [['katana_stab_air', -.15, .9], ['katana_stab_hit', -.045, 1], ['katana_hit_armor', 0, .72], ['katana_stab_rip', .414, .95]],
@@ -31,7 +30,7 @@ const foley: Record<Take, Sound[]> = {
 function scene(fours: Take, id: typeof FOURS_IDS[number]): ExecScene {
   const { impact, duration, exit, clear } = clips[fours];
   const blade = clear !== undefined;
-  const head = !blade && fours !== 'ribs';
+  const head = !blade;
   const aim = head ? 'head' : 'core';
   const land = falls[fours][6];
   const sounds: Sound[] = [
@@ -57,13 +56,13 @@ function scene(fours: Take, id: typeof FOURS_IDS[number]): ExecScene {
     left: [], right: [], props: [], victim: [], camera: [], cues: cues.sort((a, b) => a.t - b.t),
     kill: {
       at: aim, region: head ? 'head' : 'chest', type: blade ? 'slash' : 'melee', headBurst: head || undefined,
-      dir: fours === 'ribs' ? [-1, 0, 0] : fours === 'face' ? [0, .2, -1] : [0, -1, 0],
+      dir: fours === 'face' ? [0, .2, -1] : [0, -1, 0],
       force: 3, over: 100,
     },
   };
 }
 
 export const foursScenes = [
-  scene('face', FOURS_IDS[0]), scene('ribs', FOURS_IDS[1]), scene('stock', FOURS_IDS[2]),
-  scene('pistol', FOURS_IDS[3]), scene('sword', FOURS_IDS[4]), scene('claymore', FOURS_IDS[5]), scene('furrow', FOURS_IDS[6]),
+  scene('face', FOURS_IDS[0]), scene('stock', FOURS_IDS[1]),
+  scene('pistol', FOURS_IDS[2]), scene('sword', FOURS_IDS[3]), scene('claymore', FOURS_IDS[4]), scene('furrow', FOURS_IDS[5]),
 ];

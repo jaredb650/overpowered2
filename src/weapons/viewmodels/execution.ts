@@ -73,6 +73,8 @@ export interface ExecHandTarget {
   relief?: number;
   /** Keep the sleeve attached during long reaches across a large body. */
   anchorSleeve?: boolean;
+  /** View-space offset from the usual shoulder when a motion raises the whole arm. */
+  shoulderOffset?: THREE.Vector3;
   /**
    * The forearm's own line, from elbow to wrist (view space), for a hand whose elbow matters: the elbow is put a
    * forearm's length back along it from the wrist, instead of where the solve from the shoulder leaves it. Its length is
@@ -535,6 +537,7 @@ export class ExecHands {
     this.R.trigger = this.L.trigger = 0;
     this.R.relief = this.L.relief = undefined;
     this.R.anchorSleeve = this.L.anchorSleeve = false;
+    this.R.shoulderOffset = this.L.shoulderOffset = undefined;
     this.R.forearm = this.L.forearm = null;
     for (const p of this.propList) {
       p.shown = false;
@@ -596,9 +599,10 @@ export class ExecHands {
     arm.applyPose();
     // Full wrist relief, as the rig gives a hand on its grip: the forearm turns part way onto the hand's own line.
     // As on the equipped Claymore, keep the upper sleeve connected through high two-handed loads.
-    const anchored = this.props.claymore.shown || h.anchorSleeve === true;
-    arm.solve(h.position, h.quaternion, shoulder, pole, h.relief ?? 1, h.forearm, anchored);
-    if (anchored) end.copy(shoulder);
+    const origin = h.shoulderOffset ? end.addVectors(shoulder, h.shoulderOffset) : shoulder;
+    const anchored = this.props.claymore.shown || h.anchorSleeve === true || h.shoulderOffset !== undefined;
+    arm.solve(h.position, h.quaternion, origin, pole, h.relief ?? 1, h.forearm, anchored);
+    if (anchored) end.copy(origin);
     else sleeveEnd(h.position, shoulder, end);
   }
 }

@@ -978,8 +978,11 @@ export class HeadCanyonField {
     this.blood.splatterAlong(at, _v.copy(fwd).negate(), 5, 5, 0.5);
     this.blood.stainBelow(at, 0.9);
     // An artery of the neck torn open on the floor of the canyon: the engine's own rope, which goes on pumping as he falls.
-    const artery = new THREE.Vector3(0.024 * s, shape.bottom + 0.006 * s, shape.zc - 0.012 * s);
-    this.spurts.start(c.head, artery, new THREE.Vector3(0.12, 1, -0.2).normalize(), c.char.root, 2.4, 0.38);
+    for (const side of [-1, 1]) {
+      const artery = new THREE.Vector3(side * 0.014 * s, shape.bottom + 0.031 * s, shape.zc - 0.009 * s);
+      const axis = new THREE.Vector3(side * 0.18, 1, -0.15).normalize();
+      this.spurts.start(c.head, artery, axis, c.char.root, side > 0 ? 2.4 : 1.65, side > 0 ? 1.12 : 0.88, 0.16);
+    }
     const mid = this.world(c, 0, shape.bottom + 0.012 * s, shape.zc + 0.02 * s, new THREE.Vector3());
     this.blood.bleed(c.head, mid, 9, 0.16, c.char.root);
     this.surfaceBlood.bleedWound(c.char, {

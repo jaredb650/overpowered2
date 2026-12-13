@@ -91,7 +91,7 @@ function blade(heavy: boolean): Clip {
   // steel ring, then ease into the pull and let it overshoot the surface.
   const release = heavy ? .117 : .085;
   const brake = heavy ? .105 : .074;
-  const draw = heavy ? .219 : .195;
+  const draw = heavy ? .254 : .214;
   const advance = draw * brake / release;
   const over = heavy ? .078 : .063;
   // Invert the smoothstep used by the withdrawal so the tip crosses the
@@ -160,8 +160,8 @@ function blade(heavy: boolean): Clip {
       // Small bow outside the contact window keeps the point readable in
       // projection. The lateral velocity is zero when the blade meets the mesh.
       const arc = (counter / draw) ** 2;
-      drive.x += (heavy ? .079 : .058) * arc;
-      drive.y += (heavy ? .113 : .102) * arc;
+      drive.x += (heavy ? .093 : .066) * arc;
+      drive.y += (heavy ? .134 : .112) * arc;
       pivot.lerp(drive, lock);
 
       // Axis of the hilt rotates continuously, without swapping grip sockets.

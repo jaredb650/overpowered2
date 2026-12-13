@@ -118,7 +118,7 @@ export function impacts(scene:T.Scene,body:Body,clips:Record<Take,Clip>,contacts
     swap(id,0);
     const rested=body.pose(id,clip.duration,clip.impact);
     const at = id==='face' ? body.bones[H.neck].getWorldPosition(new V())
-      : cranial(id) ? rested.head : id==='ribs' ? rested.ribs.add(new V(.114,0,-.06)) : rested.back;
+      : cranial(id) ? rested.head : rested.back;
     landings.set(id,at);
     origins.set(id,body.pose(id,clip.clear ?? clip.impact,clip.impact).back);
   }
@@ -129,10 +129,10 @@ export function impacts(scene:T.Scene,body:Body,clips:Record<Take,Clip>,contacts
     swap(id,age);
     const release=blade(id)?age-(clips[id].clear!-clips[id].impact):-1;
     opening(id,age,release);
-    surface.set(age,blade(id)?2:id==='ribs'?1:0,id==='claymore'?.086:.059,release);
+    surface.set(age,blade(id)?2:0,id==='claymore'?.086:.059,release);
     spray(id,age,contacts.get(id)!,release,origins.get(id)!,landings.get(id)!);
     const source=cranial(id) ? body.bones[H.neck].localToWorld(new V(0,.048,0))
-      : body.bones[H.chest].localToWorld(id==='ribs'?new V(.131,.02,-.04):new V(0,.12,-.231));
+      : body.bones[H.chest].localToWorld(new V(0,.12,-.231));
     flow(id,age,release,source);
   };
 }
@@ -205,7 +205,7 @@ function droplets(scene:T.Scene) {
   return (id:Take,age:number,hit:T.Vector3,release:number,exit:T.Vector3,rest:T.Vector3)=>{
     const back=blade(id),head=cranial(id);
     const [dx,dz,,,,,land]=falls[id];
-    const weight=id==='claymore'?1.27:id==='ribs'?.84:1;
+    const weight=id==='claymore'?1.27:1;
     mist.forEach(({m,delay,v},i)=>{
       const late=back&&i>9;
       const t=(late?release:age)-delay;

@@ -28,6 +28,9 @@ import { inOut, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import type { Model } from '../../../../weapons/viewmodels/kit/model';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { victimPoint, type ExecScene, type HandKey, type SceneApi, type V3 } from '../scene';
+import { kick } from './pistolMotion';
+
+export { kick };
 
 // ---------------------------------------------------------------------------------------------
 // Times (seconds from the start)
@@ -133,14 +136,14 @@ const PITCH_JAW = deg(96);
 const LOW: V3 = [0.2, -0.86, -0.42];
 const JAW_VIEW: V3 = [0.005, 0.1, -0.42];
 
-/** The rise: `n` keys from the low hold to the jaw, the palm on a straight line and the barrel tipping up, eased out. */
+/** The rise: `n` keys from the low hold to the jaw, the elbow leading out before the palm comes in. */
 function rise(n: number): HandKey[] {
   const jaw = gunKey(CONTACT, JAW_VIEW, PITCH_JAW, { muzzle: true });
   const to = (jaw.at as { view: V3 }).view;
   const keys: HandKey[] = [];
   for (let i = 1; i <= n; i++) {
-    const u = outQuad(i / n);
-    const at: V3 = [LOW[0] + (to[0] - LOW[0]) * u, LOW[1] + (to[1] - LOW[1]) * u, LOW[2] + (to[2] - LOW[2]) * u];
+    const u = inOut(i / n);
+    const at: V3 = [LOW[0] + (to[0] - LOW[0]) * u + 0.16 * u * (1 - u), LOW[1] + (to[1] - LOW[1]) * u, LOW[2] + (to[2] - LOW[2]) * u];
     keys.push(gunKey(RISE + ((CONTACT - RISE) * i) / n, at, PITCH_LOW + (PITCH_JAW - PITCH_LOW) * u, { trigger: 0.25 * u }));
   }
   return keys;
@@ -151,11 +154,11 @@ const jawPalm = (gunKey(CONTACT, JAW_VIEW, PITCH_JAW, { muzzle: true }).at as { 
 const right: readonly HandKey[] = [
   gunKey(0, LOW, PITCH_LOW),
   gunKey(RISE, LOW, PITCH_LOW),
-  ...rise(5),
+  ...rise(6),
   // Held under his jaw, the finger taking up the trigger. The kick is the frame hook's (it knows where the barrel points).
   gunKey(KILL, JAW_VIEW, PITCH_JAW, { muzzle: true, trigger: 1, ease: 'in' }),
-  gunKey(KILL + 0.12, JAW_VIEW, PITCH_JAW, { muzzle: true, trigger: 1 }),
-  gunKey(KILL + 0.22, [jawPalm[0], jawPalm[1] - 0.03, jawPalm[2] + 0.02], PITCH_JAW - deg(8), { ease: 'inOut' }),
+  gunKey(KILL + 0.12, [jawPalm[0] + 0.018, jawPalm[1] - 0.028, jawPalm[2] + 0.018], PITCH_JAW, { trigger: 1 }),
+  gunKey(KILL + 0.22, [jawPalm[0], jawPalm[1] - 0.1, jawPalm[2] + 0.02], PITCH_JAW - deg(8), { ease: 'inOut' }),
   // Down and out, low right, as it came.
   gunKey(DRAW - 0.02, LOW, PITCH_LOW, { ease: 'in' }),
 ];
@@ -188,10 +191,9 @@ export const JAW: V3 = [0, -0.04, -0.03];
 export const GAP = 0.022;
 /** The barrel's line in the world: radians up from level, pointing from his chin back through his skull. */
 export const ELEV = deg(55);
-/** The kick: radians the muzzle flips up and metres the gun comes back, at its top `KICK_TOP` seconds after the shot. */
+/** The kick: radians the muzzle flips up and metres the gun comes back, at its top 30 ms after the shot. */
 const KICK = deg(13);
-const KICK_BACK = 0.035;
-const KICK_TOP = 0.03;
+const KICK_BACK = 0.052;
 /** The hook holds the gun from the contact to here after the kill, then gives it back to the keys over `GIVE` seconds. */
 const HELD = 0.1;
 const GIVE = 0.14;
@@ -199,6 +201,7 @@ const _jaw = new THREE.Vector3();
 const _muz = new THREE.Vector3();
 const _bar = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
+const _forearm = new THREE.Vector3();
 const _aim = new THREE.Quaternion();
 /** What the hook last added to the wrist (view space), kept through the kick and let go of after it. */
 const _fix = new THREE.Vector3();
@@ -218,9 +221,7 @@ function begin(api: SceneApi): void {
 }
 
 /** How much of the hand is the hook's at `t`: eased in over the rise, all of it from the contact, given back after the kick. */
-export const held = (t: number): number => inOut(seg(t, RISE + 0.05, CONTACT)) * (1 - inOut(seg(t, KILL + HELD, KILL + HELD + GIVE)));
-/** The kick at `s` seconds after the shot, 0..1: up fast, back down slower. */
-export const kick = (s: number): number => (s <= 0 ? 0 : s < KICK_TOP ? outQuad(s / KICK_TOP) : Math.exp(-(s - KICK_TOP) / 0.07));
+export const held = (t: number): number => inOut(seg(t, RISE + 0.115, CONTACT)) * (1 - inOut(seg(t, KILL + HELD, KILL + HELD + GIVE)));
 
 function frame(api: SceneApi, t: number): void {
   const h = api.hand('R');
@@ -232,11 +233,11 @@ function frame(api: SceneApi, t: number): void {
     // The barrel `ELEV` up in the world, straight away from the lens: on the screen that is this much pitch, whatever the
     // camera's own. Only the pitch is the hook's, so the gun still never rolls.
     const look = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
-    pose(ELEV - Math.asin(Math.max(-1, Math.min(1, look))), _aim, KICK * up).premultiply(viewCamera.quaternion).multiply(gripQ);
+    pose((api.approach?.pitch ?? ELEV) - Math.asin(Math.max(-1, Math.min(1, look))), _aim, KICK * up).premultiply(viewCamera.quaternion).multiply(gripQ);
     h.quaternion.slerp(_aim, w);
     if (s < 0 && api.enemy.alive) {
       // The muzzle onto his jaw: `GAP` short of it along the barrel.
-      api.toView(victimPoint(api.char, 'chin', JAW, _jaw), _jaw);
+      api.toView(victimPoint(api.char, api.approach?.strike?.on ?? 'chin', api.approach?.strike?.off ?? JAW, _jaw), _jaw);
       _muz.copy(MUZZLE_IN_WRIST).applyQuaternion(h.quaternion).add(h.position);
       _bar.copy(BARREL_IN_WRIST).applyQuaternion(h.quaternion);
       _fix.copy(_jaw).addScaledVector(_bar, -GAP).sub(_muz);
@@ -247,6 +248,9 @@ function frame(api: SceneApi, t: number): void {
       h.position.addScaledVector(_fix, w).addScaledVector(_bar, -KICK_BACK * up * w);
     }
   }
+  // Carry part of the recoil in the elbow, especially when the shoulder
+  // below the muzzle is high enough to turn the wrist back on itself.
+  h.forearm = _forearm.set(0, 0, -0.45 * w).applyQuaternion(h.quaternion);
   // The slide runs back, hangs and goes home; the hammer and the counterweight with it; the trigger held.
   const parts = partsOf(api);
   if (!parts) return;
@@ -265,7 +269,7 @@ const _vel = new THREE.Vector3();
 function cue(api: SceneApi, name: string): void {
   if (name !== 'shot') return;
   const { ctx } = api;
-  victimPoint(api.char, 'chin', JAW, _at);
+  victimPoint(api.char, api.approach?.strike?.on ?? 'chin', api.approach?.strike?.off ?? JAW, _at);
   victimPoint(api.char, 'crown', undefined, _dir).sub(_at).normalize();
   ctx.fx.muzzleFlash(_at, _dir, 'revolver');
   ctx.render.lights.flash(_at, 0xffb060, 9, 5, 0.07);
@@ -288,7 +292,7 @@ function cue(api: SceneApi, name: string): void {
  * ends, a scarecrow (the first version: x 0.27, y 0.24, z 0.15, flare 0.9). A hand over the shoulder puts the elbow back
  * and down behind it. A posture has no number for "elbows down in front", so hands held up before the chest cannot be had.
  */
-const HANDS_UP = { hands: 1, x: 0.12, y: 0.42, z: 0.04, flare: 0 } as const;
+const HANDS_UP = { hands: 1, x: 0.09, y: 0.26, z: 0.12, flare: 0 } as const;
 /**
  * The camera as the gun comes up: the player rises over him by `LOOM` metres and the look dips by `DIP` radians under his
  * chin. With the eye level with his chin the hand on the grip is 52 degrees under it and off the bottom of the screen; from
@@ -300,6 +304,8 @@ const DIP = -0.37;
 const scene: ExecScene = {
   id: 'pistol',
   bodies: ['stand', 'kneel'],
+  smooth: true,
+  follow: 0.05,
   length: LENGTH,
   fov: 80,
   killAt: KILL,
@@ -330,20 +336,20 @@ const scene: ExecScene = {
     { t: GRAB, shape: { ...HANDS_UP, bend: -0.08, head: -0.3, tremble: 2 }, rate: 22, pull: 0 },
     { t: YANKED, shape: { ...HANDS_UP, bend: -0.08, head: -0.3, tremble: 2 }, rate: 22, pull: YANK },
     // The muzzle forces his chin up.
-    { t: CONTACT - 0.07, shape: { ...HANDS_UP, bend: -0.12, head: -0.5, tremble: 1.2 }, rate: 22, pull: YANK },
+    { t: CONTACT - 0.07, shape: { ...HANDS_UP, y: 0.16, z: 0.18, bend: -0.12, head: -0.5, tremble: 0.75 }, rate: 22, pull: YANK },
   ],
   cues: [
     { t: 0.05, say: 'victim' },
     { t: GRAB, sound: 'gear_rustle', at: 'collar' },
     { t: RISE, sound: 'weapon_draw', at: 'sternum' },
     { t: CONTACT, sound: 'vox_pain', at: 'head', pitch: 1.15, volume: 0.7 },
-    { t: KILL, sound: 'ultramag_shot', at: 'chin' },
+    { t: KILL, sound: 'ultramag_shot', at: 'player' },
     { t: KILL, kick: [-0.05, 0] },
     { t: KILL, shake: 0.3 },
     { t: KILL, call: 'shot' },
   ],
-  // Up through the skull: the damage model's own head outcomes do the rest.
-  kill: { type: 'bullet', region: 'head', at: 'head', dir: [0, 0.78, -0.62], force: 25, over: 60 },
+  // Up through the skull: force the scripted burst even on a low-health target.
+  kill: { type: 'bullet', headBurst: true, region: 'head', at: 'head', dir: [0, 0.78, -0.62], force: 25, over: 60 },
   contact: { t: CONTACT + 0.01, at: 'chin', off: JAW, prop: 'pistol', socket: 'muzzle' },
   hooks: { begin, frame, cue },
 };

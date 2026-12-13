@@ -1,7 +1,7 @@
 /**
  * Execution `katanaRise`, the rising split (docs/proposals/katana-executions.md section 7.6), and the template the other
  * katana scenes copy. One two-handed cut, upward, from his left hip to his right shoulder; the two halves hang together
- * for 0.14 s and then fall away from each other; the blade stops dead, high on the left, and the scene ends with the blood
+ * for 0.14 s and then fall away from each other; the blade settles high on the left, and the scene ends with the blood
  * shake (scenes/katanaShake.ts). 1.50 s, for `stand` and `kneel`.
  *
  * The file is four parts, in the order they play, each one function a copy keeps or replaces:
@@ -463,7 +463,9 @@ function frame(api: SceneApi, t: number): void {
     outOfPlane(_held.dir, _f, _stopPose.dir).normalize();
     outOfPlane(_held.edge, _f, _stopPose.edge).normalize();
   }
-  api.katana.pose(_stopPose.guard, _stopPose.dir, _stopPose.edge, 'two', TURN);
+  _pose.guard.copy(_stopPose.guard);
+  _pose.guard.y += 0.04 * Math.sin(Math.PI * seg(t, HELD, SHAKE_AT - 0.02)) ** 2;
+  api.katana.pose(_pose.guard, _stopPose.dir, _stopPose.edge, 'two', TURN);
 }
 
 /** The energy blade's sparks. */

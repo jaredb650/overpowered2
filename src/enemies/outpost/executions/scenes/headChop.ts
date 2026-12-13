@@ -34,7 +34,7 @@ export const OVER: V3 = [0, 0.055, 0.034];
 export const SUNK: V3 = [0.004, -0.128, 0.046];
 
 /** High above the frame, with the forearm still visible and the palm almost in line with the crown. */
-export const APEX: V3 = [0.055, 0.56, -0.33];
+export const APEX: V3 = [0.095, 0.535, -0.26];
 const APEX_PALM: V3 = [-0.99, -0.05, -0.1];
 const APEX_FINGERS: V3 = [-0.08, 0.94, -0.33];
 /** Accelerate all the way to contact, independent of the slower keys beyond the crown. */
@@ -85,7 +85,7 @@ const camera = [
   { t: 0, pitch: 0, drop: 0, level: 0 },
   { t: GRAB, pitch: 0.055, drop: -0.04, level: 0.5 },
   { t: RAISED, pitch: 0.11, drop: -0.085, level: 1 },
-  { t: GO, pitch: 0.11, drop: -0.085, level: 1, free: 1 },
+  { t: GO, pitch: 0.129, drop: -0.105, level: 1, free: 1 },
   { t: CONTACT, pitch: 0.09, drop: -0.085, level: 1, free: 1 },
   // Settle with the hand so the camera tilt cannot lift it on screen during the pause.
   { t: BOTTOM, pitch: -0.015, drop: -0.09, level: 1, free: 1 },
@@ -137,7 +137,7 @@ const right: readonly HandKey[] = [
   { t: 0, at: { view: [0.24, -0.42, -0.36] }, palm: [-0.7, 0.2, -0.69], fingers: [-0.2, 0.7, -0.69], pose: HANDS.relaxed },
   { t: GRAB, at: { view: [0.23, 0.01, -0.38] }, palm: [-0.92, 0.1, -0.38], fingers: [-0.1, 0.83, -0.55], pose: K },
   // Up, nearly to the top; the last of the lift, and the beat at the top.
-  { t: RAISED, at: { view: [0.09, 0.48, -0.33] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.93, -0.36], pose: K },
+  { t: RAISED, at: { view: [0.139, 0.449, -0.29] }, palm: [-0.99, -0.06, -0.08], fingers: [-0.07, 0.93, -0.36], pose: K },
   { t: GO, at: { view: APEX }, palm: APEX_PALM, fingers: APEX_FINGERS, pose: K, hold: true },
   // GO to CONTACT is the stroke: `hooks.frame` draws it (`strike`); this key is where it lands.
   { t: CONTACT, at: { on: 'crown', off: OVER }, palm: CHOP_PALM, fingers: CHOP_FINGERS, pose: K },
@@ -149,7 +149,7 @@ const right: readonly HandKey[] = [
   // extended through the exit and relax them only as the hand leaves the bottom of the frame.
   { t: PULL, at: { view: [0.026, -0.09, -0.272] }, palm: CHOP_PALM, fingers: [-0.04, 0.32, -0.95], pose: K },
   { t: SWEEP, at: { view: [0.085, -0.121, -0.255] }, palm: [-0.99, 0.1, 0.08], fingers: [-0.15, 0.24, -0.96], pose: K },
-  { t: CLEAR, at: { view: [0.29, -0.21, -0.295] }, palm: [-0.93, 0.29, 0.22], fingers: [-0.14, 0.28, -0.95], pose: K },
+  { t: CLEAR, at: { view: [0.29, -0.26, -0.264] }, palm: [-0.93, 0.29, 0.22], fingers: [-0.14, 0.28, -0.95], pose: K },
   { t: 0.78, at: { view: OUT_R }, palm: [-0.7, 0.48, -0.49], fingers: [-0.2, 0.88, -0.43], pose: HANDS.relaxed },
 ];
 
@@ -261,7 +261,7 @@ const headChop: ExecScene = {
   long: true,
   smooth: true,
   length: LENGTH,
-  fov: 60,
+  fov: 76,
   killAt: CONTACT,
   ragdollAt: FALL,
   drawAt: DRAW,

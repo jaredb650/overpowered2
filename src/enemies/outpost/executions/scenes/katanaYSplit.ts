@@ -315,7 +315,10 @@ function onThroat(api: SceneApi, t: number, out: BladePose): BladePose {
 /** The blade `p` (0..1) up the stroke, world, from where the twist left it. */
 function upStroke(api: SceneApi, p: number, out: BladePose): BladePose {
   lineOf(api, state.rise + (state.end - state.rise) * p, out.dir, out.edge);
-  out.guard.copy(state.g0).addScaledVector(_up, state.lift * p).addScaledVector(state.front, state.back * p);
+  // Let the elbows draw back a little faster near the crown as the point
+  // rolls overhead. Keep the same starting contact and exit pose.
+  const back = state.back * p - 0.056 * p ** 3 * (1 - p);
+  out.guard.copy(state.g0).addScaledVector(_up, state.lift * p).addScaledVector(state.front, back);
   return out;
 }
 
@@ -583,6 +586,16 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_at, _dir, 20, SPARK);
       } else {
         ctx.fx.bloodJet(_at, _dir, 0.8);
+        const split = state.split;
+        if (split?.mounted) {
+          for (const side of [-1, 1] as const) {
+            const source = split.base(new THREE.Vector3()).lerp(split.tip(side, _w), 0.36);
+            const normal = api.bodyDir([side * 0.22, 1, -0.18], new THREE.Vector3()).normalize();
+            ctx.gore.bleedWound?.(api.char, HB.head, source, 3, {
+              normal, zone: 'split:' + side, duration: side > 0 ? 2.3 : 1.7, spurtPower: side > 0 ? 1.16 : 0.94,
+            });
+          }
+        }
         ctx.fx.boneFlecks?.(_at, _dir, 4);
         ctx.fx.lensBlood(0.07);
         api.katana.blood(1);
@@ -743,6 +756,7 @@ const scene: ExecScene = {
     { t: 0.28, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: GO, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: DEEP, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * Math.tan(RISE), hold: 'dead' },
+    { t: SPLIT - 0.095, yaw: 0, pitch: LOOK - 0.032, drop: SINK - LUNGE * Math.tan(RISE) + 0.042 },
     { t: OUT, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * Math.tan(RISE), hold: true },
     { t: BACK_FROM, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * Math.tan(RISE), hold: true },
     { t: BACK_TO, yaw: 0, pitch: LOOK_AFTER, drop: 0, hold: true },

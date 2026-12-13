@@ -541,6 +541,19 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
     Object.assign(ACTIVE, saved);
   });
 
+  it.each([0, Math.PI / 2, Math.PI, -Math.PI / 2])('preserves the prone root at yaw %f through contact', yaw => {
+    const g = game();
+    const s = g.man('floored');
+    s.e.yaw = yaw;
+    g.run(0.3);
+    expect(g.start(s)).toBe(true);
+    const start = s.e.position.clone();
+    g.run(0.42);
+    expect(s.e.yaw).toBeCloseTo(yaw);
+    expect(s.e.position.distanceTo(start)).toBeLessThan(0.001);
+    g.run(1);
+  });
+
   for (const mode of ['floored', 'crawling'] as const) {
     it(`${mode} soldier: eye drops 0.60..0.90 m by 0.25 s and returns, one slash kill at 0.48 s by execute_floorKnife, free at 1.25 s`, () => {
       const g = game();

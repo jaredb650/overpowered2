@@ -14,10 +14,10 @@
  *   0.74–0.84  THE TWIST: the edge rolls from down out to the side, and his head is wrenched over with it.
  *   0.84–0.90  the wrist winds into the swipe (`WIND_IN`): no beat between.
  *   0.90–0.992 THE EXIT: one swipe, an arc down and out through the right side of his neck and wide on the left. At 0.938 his
- *              head is half off, hanging by the left side (`api.halfSever`, gore/hang.ts). Stopped there.
+ *              head is hanging by the left side (`api.halfSever`, gore/hang.ts). Carry wide, then gather for the flick.
  *   0.992–1.36 he is still on his feet, head hanging off to his left, the neck pumping.
  *   1.36       he drops, the head still on him by one side.
- *   1.42–2.07  the blood shake (katanaShake.ts).
+ *   1.36–2.01  the blood shake (katanaShake.ts).
  *
  * The blade is placed from him, not from the screen: while it is in his head it runs through one point of his face (found
  * again every frame, so it goes with the head as the head is wrenched), along one line square to the face, and only its
@@ -31,7 +31,7 @@ import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi, type V3 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
+  OUT_L, OUT_R, SHAKE, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   swingCues, type ShakeHold,
 } from './katanaShake';
 
@@ -53,9 +53,10 @@ export const OUT = CUT + SWIPE;
 export const NECK = CUT + 0.038;
 /** The edge turns into the swipe from this long before the hands move to this long after: the wrist starts the cut and the
  *  arm follows it, with no beat between. */
-export const WIND_IN = { before: 0.065, after: 0.018 } as const;
+export const WIND_IN = { before: 0.07, after: 0.008 } as const;
 export const RAGDOLL = 1.36;
-export const SHAKE_AT = 1.42;
+export const SHAKE_AT = 1.36;
+const RECOVER = OUT + 0.155;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
 
@@ -81,7 +82,7 @@ export const LUNGE = 0.37;
  *  player crouches for a kneeling man, so his face sits where a standing one's does). */
 export const RISE = 0.27;
 /** Radians off straight down the edge sits going in: too little to see, and it keeps the right wrist inside its limit. */
-export const LEAN = (-4 * Math.PI) / 180;
+export const LEAN = (-5 * Math.PI) / 180;
 /** The twist: radians the blade rolls (edge from down out to his right), and the share of it his head is wrenched. */
 export const TWIST_ROLL = (80 * Math.PI) / 180;
 export const WRENCH = (44 * Math.PI) / 180;
@@ -106,7 +107,7 @@ export const NECK_SIDE = 0.065;
  *  hands up the screen and the right wrist inside its limit). */
 const LOOK = -0.13;
 /** A little further down while the blade waits, so the hands on the hilt are in the picture before they strike. */
-const LOOK_LOAD = -0.22;
+const LOOK_LOAD = -0.225;
 const SINK = 0.025;
 /** The cutting part the edge is laid to: metres from the guard (the model's `mono` socket). */
 const MONO = 0.668;
@@ -165,7 +166,8 @@ export const wrench = (t: number): number => WRENCH * outQuad(seg(t, TWIST + 0.0
 /** How far along the swipe out at `t`, 0..1: one build of speed and one run down, never a stop in between. */
 export const cutProgress = (t: number): number => {
   const u = seg(t, CUT, OUT);
-  return u * u * (3 - 2 * u);
+  // Leave the wound with speed left for the follow-through.
+  return u * u * (2.76 - 1.76 * u);
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -419,9 +421,26 @@ function toView(api: SceneApi, from: BladePose, out: BladePose): BladePose {
   return out;
 }
 
+const _forearm = new THREE.Vector3();
 function frame(api: SceneApi, t: number): void {
+  poseBlade(api, t);
+  // The elbow comes around with the regrip. On tall targets a fixed elbow
+  // folds the wrist as the edge comes through the bottom of the exit arc.
+  const hand = api.hand('R');
+  const lead = inOut(seg(t, TWIST, TWISTED)) * (1 - inOut(seg(t, OUT, RECOVER)));
+  const load = inOut(seg(t, SHOW, LOAD)) * (1 - inOut(seg(t, GO, DEEP)));
+  hand.forearm = _forearm.set(0, 0, -0.635 * lead - 0.10 * load).applyQuaternion(hand.quaternion);
+}
+
+function poseBlade(api: SceneApi, t: number): void {
   poseHead(api, t);
-  if (state.stopped && shakeFrame(api, t, SHAKE_AT, _stop, HOLD)) return;
+  if (state.stopped && t >= RECOVER) {
+    // Start carrying the blade up for the flick while it is still travelling.
+    // Only stretch the pickup. The snap and the release stay on their sound cues.
+    const u = seg(t, RECOVER, SHAKE_AT + SHAKE.wind);
+    const now = u < 1 ? SHAKE_AT + SHAKE.wind * u : t;
+    if (shakeFrame(api, now, SHAKE_AT, _stop, HOLD)) return;
+  }
   if (t < SHOW) return;
 
   if (t < LOAD) {
@@ -456,11 +475,17 @@ function frame(api: SceneApi, t: number): void {
     return;
   }
 
-  // Out of him and wide on the left: stopped there, in the world (the look settles under it), the hands giving a finger's
-  // width as the weight arrives.
+  // Continue outward in a decreasing radius, then let the elbow fold and
+  // carry the blade back up. Keep a single world-space arc through the exit.
   if (Number.isNaN(katanaFaceMetrics.outRight)) measureExit();
   cutOut(OUT, _world);
-  _world.guard.y -= 0.012 * Math.sin(Math.PI * seg(t, OUT, OUT + 0.18));
+  const v = seg(t, OUT, RECOVER);
+  const travel = v * (2 - v);
+  _world.guard.addScaledVector(state.right, 0.095 * travel)
+    .addScaledVector(state.a0, -0.065 * v * v)
+    .addScaledVector(state.down, -0.072 * v * v);
+  _world.dir.addScaledVector(state.right, 0.21 * travel).addScaledVector(state.down, -0.14 * v * v).normalize();
+  _world.edge.addScaledVector(_world.dir, -_world.edge.dot(_world.dir)).normalize();
   api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', TURN_SIDE);
   // The shake starts from where this shows on the screen now.
   toView(api, _world, _stop);
@@ -734,11 +759,10 @@ const scene: ExecScene = {
     { t: 0.28, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: GO, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: DEEP, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * RISE, hold: 'dead' },
-    { t: TWIST, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * RISE, hold: true },
-    { t: TWISTED, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * RISE, hold: true },
+    { t: TWIST, yaw: 0, pitch: LOOK - 0.016, drop: SINK - LUNGE * RISE, hold: true },
+    { t: TWISTED, yaw: 0, pitch: LOOK + 0.012, drop: SINK - LUNGE * RISE, hold: true },
     { t: CUT, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * RISE, hold: true },
-    // Still from the stop until he drops. Down after him while the blade turns over for the shake, held on him through the
-    // flick, and level again once the sword is away (a look that moves under a held blade reads as the blade rolling).
+    // Stay with him through the exit arc and tilt down as he drops.
     // The eye does not move while the blade cuts (the arms' own work is read from it).
     { t: OUT, yaw: 0, pitch: -0.2, drop: SINK - LUNGE * RISE, hold: true },
     { t: SHAKE_AT, yaw: 0, pitch: -0.2, drop: 0, hold: true },
@@ -768,7 +792,7 @@ const scene: ExecScene = {
     { from: SHOW, to: LOAD },
     { from: TWIST - 0.01, to: TWISTED + 0.01 },
     { from: CUT - WIND_IN.before, to: OUT },
-    shakeTurn(SHAKE_AT),
+    { ...shakeTurn(SHAKE_AT), from: RECOVER },
   ],
   smooth: true,
   hooks: { begin, frame, cue, abort: restoreHead, end },

@@ -321,6 +321,7 @@ const _target = new THREE.Vector3();
 const _guard = new THREE.Vector3();
 const _blade = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
+const _forearm = new THREE.Vector3();
 const _aim = new THREE.Quaternion();
 const _fix = new THREE.Vector3();
 const _shoveFrom = new THREE.Vector3();
@@ -349,13 +350,13 @@ function frame(api: SceneApi, t: number): void {
   const w = held(t);
   const prop = modelOf(api);
   const alive = api.enemy.alive;
-  if (alive) api.toView(victimPoint(api.char, 'chin', STAB_OFF, _target), _target);
+  if (alive) api.toView(victimPoint(api.char, api.approach?.strike?.on ?? 'chin', api.approach?.strike?.off ?? STAB_OFF, _target), _target);
 
   if (w > 0) {
     const { camera, viewCamera } = api.ctx.render;
     const lookY = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
     const camPitch = Math.asin(Math.max(-1, Math.min(1, lookY)));
-    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, ELEV - camPitch)) + pitchOffset(t);
+    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, (api.approach?.pitch ?? ELEV) - camPitch)) + pitchOffset(t);
     pose(pitch, _aim).premultiply(viewCamera.quaternion).multiply(gripQ);
     r.quaternion.slerp(_aim, w);
     if (alive) {
@@ -370,6 +371,7 @@ function frame(api: SceneApi, t: number): void {
   }
 
   // Dynamic blade shortening: never draw any blade past his under-chin entry surface from wind-up through rip-out.
+  r.forearm = _forearm.set(0, 0, -0.19 * w).applyQuaternion(r.quaternion);
   if (alive && t >= WINDUP && t <= RIPOUT + 0.02) {
     _guard.copy(GUARD_IN_WRIST).applyQuaternion(r.quaternion).add(r.position);
     _blade.copy(BLADE_IN_WRIST).applyQuaternion(r.quaternion);
@@ -421,6 +423,7 @@ const HANDS_LIMP = { hands: 1, x: 0.08, y: -0.52, z: 0.1, flare: 0 } as const;
 
 const scene: ExecScene = {
   id: 'knife',
+  smooth: true,
   bodies: ['stand', 'kneel'],
   length: LENGTH,
   fov: 80,
@@ -436,8 +439,9 @@ const scene: ExecScene = {
   camera: [
     { t: 0.2, pitch: 0, yaw: 0, drop: 0 },
     { t: WINDUP, pitch: -0.065, yaw: -0.035, drop: 0.02, ease: 'inOut' },
-    { t: THRUST, pitch: 0.08, yaw: 0.025, drop: -0.02, ease: 'in' },
-    { t: HOLD_END, pitch: 0.08, yaw: 0.025, drop: -0.02 },
+    { t: THRUST, hold: 'dead', pitch: 0.08, yaw: 0.025, drop: -0.02, ease: 'in' },
+    { t: WRENCH, pitch: 0.096, yaw: 0.04, drop: -0.035 },
+    { t: HOLD_END, pitch: 0.066, yaw: 0.015, drop: -0.014 },
     { t: RIPOUT, pitch: -0.045, yaw: -0.035, drop: 0.01, ease: 'out' },
     { t: LENGTH - 0.05, pitch: 0, yaw: 0, drop: 0, ease: 'inOut' },
   ],

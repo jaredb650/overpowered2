@@ -126,3 +126,21 @@ describe('weapon sets: the katana owns its scenes (katana plan section 3, C1, C2
     expect(bodyOffered([stab], 'floor')).toBe(true);
   });
 });
+
+describe('approach-aware standing picks', () => {
+  it('uses the flank when possible and honors forced scenes', () => {
+    const pool = [real('grenade'), real('pistol'), real('knife')];
+    const side = facts({ approachAngle: Math.PI / 2 });
+    expect(pickScene(pool, side, [], null, 0)?.id).toBe('pistol');
+    expect(pickScene(pool, side, [], 'grenade')?.id).toBe('grenade');
+    expect(pickScene(pool, facts({ approachAngle: 0 }), [], null, 0)?.id).toBe('grenade');
+    expect(pickScene(pool.slice(0, 1), side, [])?.id).toBe('grenade');
+  });
+
+  it('keeps weapon priority and offers a different stroke on the next pick', () => {
+    const rear = facts({ approachAngle: -Math.PI, weapon: 'sword' });
+    const pool = [real('pistol'), real('katanaSpin', { weapons: ['sword'] }), real('katanaCuts', { weapons: ['sword'] })];
+    expect(pickScene(pool, rear, [], null, 0)?.id).toBe('katanaCuts');
+    expect(pickScene(pool, rear, ['katanaCuts'], null, 0.99)?.id).toBe('katanaSpin');
+  });
+});

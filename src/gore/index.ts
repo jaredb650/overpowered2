@@ -2985,6 +2985,17 @@ export class Gore implements GoreSystem {
     char.root.updateMatrixWorld(true);
     const stump = new THREE.Vector3().setFromMatrixPosition(char.bones[bone]!.matrixWorld);
     const piece = this.takePiece(char, bone);
+    // A neck twisted at the moment of separation pinches the skinned join down
+    // to a point. Fold it *inside* a fitted column, carried by the loose piece.
+    if (damage.source === 'execute_headRip' && bone === HumanoidBone.neck && piece.mountEnd && canStump(char)) {
+      const fit = this.fitForChar(char);
+      const end = buildStump('neckhole', { ...fit, rise: 0 }, this.stumpPatch());
+      const length = piece.bones[HumanoidBone.head]!.position.length();
+      end.rotation.z = Math.PI;
+      end.scale.y = length / 0.085;
+      end.position.set(0, length * 0.45, 0);
+      piece.mountEnd(bone, end, new THREE.Vector3(0, length * 0.65, 0));
+    }
     if (damage.source === 'execute_deadWeight' && char.archetype === 'juggernaut' && bone === HumanoidBone.neck && piece.mountEnd) {
       const chain = piece.mesh.geometry;
       // Carry the exact vertices of the crushed face onto the loose piece.
@@ -5829,8 +5840,8 @@ export class Gore implements GoreSystem {
   }
 
   /** A thin cut line on a living man, three slow drips; `glow` the energy blade's orange seam. He is not hurt. */
-  cutLine(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow = false): void {
-    this.katana.cutLine(char, point, normal, glow, glow || isMachine(char) || this.fire.sooted(char));
+  cutLine(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow = false, plates?: readonly THREE.Mesh[]): void {
+    this.katana.cutLine(char, point, normal, glow, glow || isMachine(char) || this.fire.sooted(char), plates);
   }
 
   /**

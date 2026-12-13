@@ -43,7 +43,7 @@ function frame(api: SceneApi, t: number): void {
   thrust.guard.lerp(world.set(0.32, -0.21, -0.39), free);
   thrust.dir.copy(axis);
   thrust.edge.copy(edge).applyAxisAngle(axis, 0.48 * twist);
-  if (t < LOAD) carryBlade(pose, start, thrust, inOut(seg(t, SHOW, LOAD - 0.026)), 0.14, -0.095, 0.18);
+  if (t < LOAD) carryBlade(pose, start, thrust, inOut(seg(t, SHOW, LOAD - 0.032)), 0.177, -0.119, 0.18);
   else carryBlade(pose, thrust, end, inOut(seg(t, CLEAR, HIDE)), 0.065, -0.115, 0.21);
   wield(api, pose, 0.48 * twist);
   api.katana.clip(distance < tip ? distance : null);

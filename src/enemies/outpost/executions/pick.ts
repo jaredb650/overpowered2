@@ -14,6 +14,7 @@
  * 0.3 (with one scene allowed it repeats, as the stomp does).
  */
 import type { WeaponId } from '../../../core/gameplay';
+import { canApproach } from './approach';
 import type { Body, ExecId, ExecScene, PickFacts } from './scene';
 
 /** The weapon in hand makes one kind likelier. */
@@ -78,9 +79,18 @@ export function pickScene(
   const pool = POOL;
   pool.length = 0;
   for (const s of allowed) if (!own || ownedBy(s, f.weapon)) pool.push(s);
+  // Keep the weapon pool and its no-repeat rule. When a take can play
+  // from here, use it before turning the victim to face the player.
+  const last = recent[recent.length - 1];
+  if (f.body === 'stand' && Math.abs(f.approachAngle ?? 0) > Math.PI / 4) {
+    let n = 0;
+    for (const s of pool) {
+      if (canApproach(s.id) && (!own || s.id !== last) && baseWeight(s, f, true) > 0) pool[n++] = s;
+    }
+    if (n) pool.length = n;
+  }
   let anyReal = false;
   for (const s of pool) if (!s.placeholder) anyReal = true;
-  const last = recent[recent.length - 1];
   const before = recent[recent.length - 2];
   let total = 0;
   const w = WEIGHTS;

@@ -33,7 +33,7 @@ const FROM: readonly BladePose[] = [
 ].map(p => ({ ...p, edge: p.edge.addScaledVector(p.dir, -p.edge.dot(p.dir)).normalize() }));
 
 describe('the blood shake: its times and tracks', () => {
-  it('is the table\'s: wind-up by 0.08, still to 0.10, a snap of 0.067 s, still to 0.27, gone by 0.42, draw at 0.50, free at 0.65', () => {
+  it('is the table\'s: wind-up by 0.08, still to 0.10, a snap of 0.067 s, settle to 0.27, gone by 0.42, draw at 0.50, free at 0.65', () => {
     expect(SHAKE.wind).toBe(0.08);
     expect(SHAKE.snap).toBe(0.1);
     expect(SHAKE.snapSecs).toBeLessThanOrEqual(0.08);
@@ -165,10 +165,13 @@ describe('the blood shake: the pose each frame', () => {
     expect(b.z).toBeLessThan(END_GUARD.z - 0.5);
   });
 
-  it('stops dead and stays still to 0.27 (law 7), then is lowered out of the bottom of the screen with no turn', () => {
+  it('absorbs the snap by 0.27, then is lowered out of the bottom of the screen with no turn', () => {
     const out = bladePose();
     const from = FROM[1]!;
-    for (const s of [SHAKE.snap + SHAKE.snapSecs, 0.2, SHAKE.lower]) {
+    shakePose(out, 0.2, from);
+    expect(out.guard.y).toBeLessThan(END_GUARD.y - 0.02);
+    expect(out.guard.distanceTo(END_GUARD)).toBeLessThan(0.04);
+    for (const s of [SHAKE.snap + SHAKE.snapSecs, SHAKE.lower]) {
       shakePose(out, s, from);
       expect(out.guard.distanceTo(END_GUARD)).toBeLessThan(1e-9);
       expect(out.dir.angleTo(END_DIR)).toBeLessThan(1e-6);

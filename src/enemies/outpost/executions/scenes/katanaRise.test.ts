@@ -713,7 +713,7 @@ describe('the rising split: the hooks', () => {
     rise.hooks!.end!(f.api, false);
   });
 
-  it('the stop is dead still in the world until the halves part, whatever the look does (K6); then it rides with the look', () => {
+  it('the stop is dead still in the world until the halves part, whatever the look does (K6); then the arms give before the flick', () => {
     const f = fakeApi('stand');
     rise.hooks!.begin!(f.api);
     for (let t = SHOW; t <= STOP + 1e-9; t += 1 / 120) f.frame(t);
@@ -733,7 +733,7 @@ describe('the rising split: the hooks', () => {
     // After that the look comes level and the blade rides with it: the same place on the screen.
     f.look(-0.1, -0.05, 1.58);
     f.frame(HELD + 0.1);
-    expect(f.poses[f.poses.length - 1]!.guard.distanceTo(view)).toBeLessThan(1e-9);
+    expect(f.poses[f.poses.length - 1]!.guard.y - view.y).toBeCloseTo(0.034, 2);
     rise.hooks!.end!(f.api, false);
   });
 

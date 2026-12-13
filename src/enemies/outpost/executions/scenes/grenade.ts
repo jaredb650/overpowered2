@@ -507,23 +507,26 @@ function end(api: SceneApi, _aborted: boolean): void {
 // ---------------------------------------------------------------------------------------------
 
 /** Hands up beside his head, elbows back (`flare: 0`, no scarecrow; same fix as pistol.ts). */
-const HANDS_UP = { hands: 1, x: 0.12, y: 0.42, z: 0.04, flare: 0 } as const;
+const HANDS_UP = { hands: 1, x: 0.18, y: 0.42, z: 0.27, flare: 0.94 } as const;
 /** Clawing frantically at the grenade jammed into the front of his vest, looking down at his chest. */
 const CLAW_VEST = {
   bend: 0.2,
   head: 0.38,
   hands: 1,
-  x: -0.1,
-  y: -0.34,
-  z: 0.3,
-  flare: 0.22,
-  pump: 0.65,
-  tremble: 2.0,
-  claw: 0.7,
+  // Shoulder-relative, in arm lengths. Keep the palms outside the carrier.
+  // The generic burning claw track alternates between the face and the belly.
+  x: -0.19,
+  y: -0.18,
+  z: 0.415,
+  ay: 0.055,
+  flare: 1,
+  pump: 0.22,
+  tremble: 1.1,
 } as const;
 
 const scene: ExecScene = {
   id: 'grenade',
+  smooth: true,
   bodies: ['stand', 'kneel'],
   length: LENGTH,
   fov: 80,
@@ -539,8 +542,9 @@ const scene: ExecScene = {
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
     { t: 0.45, pitch: -0.05, drop: 0.02 },
-    { t: 0.62, pitch: -0.07, drop: 0.02 },
-    { t: 0.78, pitch: 0.02, drop: -0.01 },
+    { t: 0.56, pitch: -0.084, drop: 0.045 },
+    { t: 0.706, pitch: -0.026, yaw: -0.033, drop: 0.062 },
+    { t: KICK_HIT + 0.035, yaw: 0.032, pitch: 0.04, drop: -0.032 },
     { t: LENGTH - 0.05, pitch: 0, drop: 0 },
   ],
   left,
@@ -553,12 +557,17 @@ const scene: ExecScene = {
     { t: 0.1, shape: { ...HANDS_UP, bend: -0.03, head: -0.1, tremble: 1.4 }, rate: 14 },
     { t: GRAB, shape: { ...HANDS_UP, bend: -0.05, head: -0.15, tremble: 1.8 }, rate: 22, pull: 0.04 },
     { t: PIN, shape: { ...HANDS_UP, bend: 0.04, head: 0.2, tremble: 2.2 }, rate: 18, pull: 0.04 },
-    { t: STUFF, shape: CLAW_VEST, rate: 22, pull: 0.02 },
+    // Sweep out first, then close around the prop after the player's hand clears.
+    { t: PIN_OUT, shape: { ...HANDS_UP, y: 0.16, z: 0.46, x: 0.12 }, rate: 24, pull: 0.035 },
+    { t: STUFF, shape: { ...CLAW_VEST, x: 0.055, y: -0.08, z: 0.52 }, rate: 26, pull: 0.02 },
+    { t: STUFF + 0.105, shape: CLAW_VEST, rate: 28, pull: 0.02 },
+    { t: KICK_HIT, shape: { ...CLAW_VEST, ay: -0.015, y: -0.205, z: 0.43 }, rate: 24 },
   ],
   cues: [
     { t: 0.05, say: 'victim' },
     { t: GRAB, sound: 'gear_rustle', at: 'collar' },
-    { t: PIN, sound: 'grenade_pin', at: 'sternum' },
+    { t: PIN, sound: 'grenade_pin', at: 'player', volume: 1.7, pitch: 0.91 },
+    { t: PIN_OUT, sound: 'fire_select', at: 'player', volume: 1.25, pitch: 1.18 },
     { t: STUFF, sound: 'gear_rustle', at: 'sternum' },
     { t: KICK_START, sound: 'kick_swing', at: 'sternum' },
     { t: KICK_START, call: 'kickStart' },

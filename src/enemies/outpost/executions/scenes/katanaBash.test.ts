@@ -15,8 +15,8 @@ import { checkScene, victimPoint, type PickFacts, type SceneApi, type V3 } from 
 import { CLEAR_DRAWN, HIP, LOW, line, onLine } from './katanaDraw';
 import { SHAKE_CALL } from './katanaShake';
 import scene, {
-  BASH, BASH_CALL, BUTT_BACK, CALL_SOUNDS, BUTT_SPINE, CLEAR, CONTACT_OFF, DIST, DRAW_GO, FACE, HIT, HOLD_FROM, KILL, PRECUT_AT, SHAKE_AT,
-  SLICE, STAGGER, STOP, STRIKE, THUMB, buttOf, drawnAt, holdHim, katanaBashMetrics, sheathFor,
+  BASH, BASH_CALL, BUTT_BACK, CALL_SOUNDS, BUTT_SPINE, CLEAR, CONTACT_OFF, DIST, DRAW_GO, FACE, HIT, KILL, PRECUT_AT, SHAKE_AT,
+  SLICE, STAGGER, STOP, STRIKE, THUMB, buttOf, drawnAt, katanaBashMetrics, sheathFor,
 } from './katanaBash';
 
 const deg = (r: number): number => (r * 180) / Math.PI;
@@ -28,7 +28,7 @@ interface Frame { t: number; pose: BladePose; left: THREE.Vector3 }
  * The scene played on a stand-in man at the origin facing +Z, the eye still at `z` metres off him looking -Z (so view space
  * is the world less the eye), keeping what the scene asked of the blade, the gore and the viewmodel.
  */
-function play(opts: { until?: number; z?: number; drawn?: boolean; energy?: boolean } = {}) {
+function play(opts: { until?: number; z?: number; drawn?: boolean; energy?: boolean; dent?: boolean } = {}) {
   const { until = scene.length, z = 1.1, drawn = false, energy = false } = opts;
   const char = new TestDummy(humanoidRig('test'));
   char.root.updateMatrixWorld(true);
@@ -40,12 +40,17 @@ function play(opts: { until?: number; z?: number; drawn?: boolean; energy?: bool
   const left = new THREE.Vector3();
   const none = () => {};
   const api = {
+    burstPlatesAlong: () => { log.push('plates'); },
     char, body: 'stand', energy,
     enemy: { alive: true },
     ctx: {
       fx: new Proxy({}, { get: () => none }),
       audio: { play: (id: string) => { log.push(`sound:${id}`); } },
-      gore: { wound: (_c: unknown, d: { type: string; bone?: number }) => { wounds.push(d); } },
+      gore: {
+        dentFace: () => { log.push('dent'); return opts.dent ? {} : null; },
+        shedShotGear: () => { log.push('gear'); },
+        wound: (_c: unknown, d: { type: string; bone?: number }) => { wounds.push(d); },
+      },
       weapons: { katanaDrawn: drawn },
       viewmodel: { holster: (s: number) => { holsters.push(s); } },
       player: { eye },
@@ -168,10 +173,15 @@ describe('katanaBash: a sharp hilt bash straight to the face', () => {
     const at = (t: number) => scene.cues.filter(c => Math.abs(c.t - t) < 1e-6);
     expect(at(BASH).some(c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
     expect(at(BASH).some(c => 'shake' in c)).toBe(true);
+    const hit = play({ until: BASH + 0.05, dent: true });
+    expect(hit.log.filter(x => x === 'plates' || x === 'dent')).toEqual(['plates', 'dent']);
+    expect(hit.wounds).toEqual([]);
     const steel = play({ until: BASH + 0.05 });
     expect(steel.wounds).toEqual([expect.objectContaining({ type: 'melee', bone: HB.head })]);
     const energy = play({ until: BASH + 0.05, energy: true });
     expect(energy.wounds).toEqual([]);
+    expect(energy.log).toContain('gear');
+    expect(energy.log).not.toContain('dent');
   });
 });
 
@@ -275,21 +285,21 @@ describe('katanaBash: a clean draw cut straight through him', () => {
     expect(scene.kill!.hold!).toBeLessThanOrEqual(0.06);
   });
 
-  it('has the cut worked out ahead while he is held, so the kill does not stall: he moves under 2 cm from it', () => {
-    expect(PRECUT_AT).toBeGreaterThan(HOLD_FROM);
+  it('keeps the animator in control throughout the stagger and prepares the cut late', () => {
+    expect(PRECUT_AT).toBeGreaterThan(DRAW_GO);
+    expect(PRECUT_AT).toBeLessThan(HIT);
     expect(scene.cues.some(c => 'call' in c && c.call === BASH_CALL.precut && c.t === PRECUT_AT)).toBe(true);
-    const char = new TestDummy(humanoidRig('test'));
-    char.root.updateMatrixWorld(true);
-    const api = { char, enemy: { alive: true }, ctx: {}, katana: { clip: () => {}, trail: () => {} } } as unknown as SceneApi;
-    play({ until: 0.01 });   // a fresh `begin`: nothing held
-    holdHim(api, HOLD_FROM);
-    const head = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.head]!.matrixWorld);
-    for (let t = HOLD_FROM; t < KILL; t += 1 / 60) {
-      // Whatever the animator does to him meanwhile is put back.
-      char.bones[HB.spine]!.rotation.x += 0.3;
-      holdHim(api, t);
+    const late = scene.victim.filter(k => k.t > 0.68 && k.t < HIT);
+    expect(late.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(late.map(k => k.shape.turn)).size).toBe(late.length);
+    const { api, char } = play({ until: BASH + 0.02 });
+    const spine = char.bones[HB.spine]!;
+    for (let i = 1; BASH + 0.02 + i / 60 < KILL; i++) {
+      const angle = Math.sin(i * 0.2) * 0.15;
+      spine.rotation.x = angle;
       char.root.updateMatrixWorld(true);
-      expect(new THREE.Vector3().setFromMatrixPosition(char.bones[HB.head]!.matrixWorld).distanceTo(head)).toBeLessThan(0.016);
+      scene.hooks!.frame!(api, BASH + 0.02 + i / 60, 1 / 60);
+      expect(spine.rotation.x).toBeCloseTo(angle, 5);
     }
     scene.hooks!.end!(api, false);
   });

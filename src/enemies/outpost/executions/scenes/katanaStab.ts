@@ -7,14 +7,13 @@
  *   0.31..0.36  Hold still at the top, blade upright over his chest.
  *   0.36..0.44  Drive straight down through his chest into the floor (`thrust: true`), blade clipped at his skin (`H`).
  *   0.44        Kill (`slash` to `chest`, no slice), bloodied blade, impact dip and shake.
- *   0.44..0.52  Hold a beat with the blade buried in him.
- *   0.52..0.64  Twist 90 degrees clockwise in place (`turns` window so the left pommel palm slides); spray + `bleedWound`.
- *   0.64..0.76  Pull straight up and out (unclipped as tip clears `H` at 0.70; left palm leaves pommel at 0.72).
- *   0.76..0.84  Short right-hand reverse flick out to the right (40 deg off upright, edge leading); `api.flick(1.0)` at 0.84.
- *   0.84..0.95  Lower hand out of the bottom of the screen; gun draws back at 0.95; player free at 1.10.
+ *   0.44..0.61  Settle into the planted blade.
+ *   0.61..0.75  Turn the guard a quarter turn at fixed depth.
+ *   0.75..0.87  The brace comes off before the pull.
+ *   0.87..1.02  Retract straight up. Only after the tip clears can the flick start.
  *
- * Every position is measured from his live chest point (`api.topOf('core')`, `api.katana.poseOn`), never from the screen,
- * so it works however he lies (back, front, side) and even while a ragdoll settles.
+ * One world-space track owns the blade from the lift through clearance.
+ * The return to view space happens only once, on the free side of the pull.
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
@@ -46,33 +45,33 @@ export const MARK = 0.43;
 /** Kill frame: blade buried to the floor, dead stop. */
 export const KILL = 0.44;
 /** Twist begins: 90 degrees clockwise in place. */
-export const TWIST_FROM = 0.52;
+export const TWIST_FROM = 0.61;
 /** Blood spray and arterial bleed wound fire mid-twist. */
-export const SPRAY = 0.56;
+export const SPRAY = 0.69;
 /** Twist completes: still upright, still buried. */
-export const TWIST_TO = 0.64;
+export const TWIST_TO = 0.75;
 /** Rip sound during pull-out. */
-export const RIP = 0.68;
+export const RIP = 0.87;
 /** Tip clears his chest surface (`H`): blade unclipped, blood burst and drips. */
-export const CLEAR = 0.70;
+export const CLEAR = 0.99;
 /** Left palm leaves the pommel and withdraws under the screen. */
-export const LEFT_OFF = 0.72;
+export const LEFT_OFF = 0.775;
 /** Pull-out ends: upright over his chest, ready for the short flick. */
-export const PULL_END = 0.76;
+export const PULL_END = 1.02;
 /** Short flick begins (slightly after `PULL_END` so the 60 fps snap reads <= 0.08 s). */
-export const FLICK_FROM = 0.77;
+export const FLICK_FROM = 1.085;
 /** Flick whoosh sound. */
-export const FLICK_WHOOSH = 0.82;
+export const FLICK_WHOOSH = 1.14;
 /** Flick stops dead, casts 1.0 m blood line, cleans blade. */
-export const FLICK_TO = 0.84;
+export const FLICK_TO = 1.195;
 /** Brief dead-stop beat after the flick before lowering out of shot. */
-export const LOWER_FROM = 0.86;
+export const LOWER_FROM = 1.225;
 /** Katana hidden below the bottom of the screen. */
-export const HIDE = 0.94;
+export const HIDE = 1.34;
 /** Player's weapon begins drawing back up. */
-export const DRAW = 0.95;
+export const DRAW = 1.36;
 /** Player is free (0.5 s grace). */
-export const LENGTH = 1.10;
+export const LENGTH = 1.51;
 
 // ---------------------------------------------------------------------------------------------
 // Geometry & framing constants
@@ -89,7 +88,8 @@ export const TIP_ALONG = 0.8687;
 export const START_H = 0.50;
 export const TOP_H = 1.00;
 export const BURIED_H = 0.26;
-export const PULL_H = 0.82;
+// Match the visible tip to the clearance cue on the same eased trajectory.
+export const PULL_H = BURIED_H + (TIP_ALONG - BURIED_H) / inOut(seg(CLEAR, RIP, PULL_END));
 
 /**
  * Starting edge azimuth clockwise from `fwd` (away from player), degrees.
@@ -219,40 +219,22 @@ export function computeStabPose(
     return out;
   }
 
-  if (t < TWIST_FROM) {
-    // 0.44..0.52: Buried dead still for a beat.
-    out.guard.set(H.x, H.y + BURIED_H, H.z);
-    out.dir.copy(DOWN);
-    out.edge.copy(_e0);
-    out.clip = BURIED_H;
-    return out;
-  }
-
-  if (t < TWIST_TO) {
-    // 0.52..0.64: Quarter turn (90 deg) clockwise in place, seen from above; guard does not travel.
-    const u = inOut(seg(t, TWIST_FROM, TWIST_TO));
-    out.guard.set(H.x, H.y + BURIED_H, H.z);
-    out.dir.copy(DOWN);
-    horizDir(fwd, right, EDGE0_RAD + TWIST_RAD * u, out.edge);
-    out.clip = BURIED_H;
-    return out;
-  }
-
-  horizDir(fwd, right, EDGE0_RAD + TWIST_RAD, _e1);
-
   if (t < PULL_END) {
-    // 0.64..0.76: Pull straight up along the blade's own line (edge stays at twisted azimuth).
-    const u = inOut(seg(t, TWIST_TO, PULL_END));
-    const above = BURIED_H + (PULL_H - BURIED_H) * u;
+    // Settle before turning. Rotation and translation have disjoint windows.
+    const settle = seg(t, KILL, TWIST_FROM);
+    const press = 0.12 * settle * (1 - settle) ** 2;
+    const turn = inOut(seg(t, TWIST_FROM, TWIST_TO));
+    const pull = inOut(seg(t, RIP, PULL_END));
+    const above = BURIED_H - press + (PULL_H - BURIED_H) * pull;
     out.guard.set(H.x, H.y + above, H.z);
     out.dir.copy(DOWN);
-    out.edge.copy(_e1);
-    if (above < TIP_ALONG) out.clip = Math.max(0.05, above);
+    horizDir(fwd, right, EDGE0_RAD + TWIST_RAD * turn, out.edge);
+    if (t < CLEAR) out.clip = above;
     return out;
   }
-
+  horizDir(fwd, right, EDGE0_RAD + TWIST_RAD, _e1);
   if (t < LOWER_FROM) {
-    // 0.76..0.84: Short right-hand wrist flick out to the right (40 deg off upright, pure swing -> zero roll).
+    // Short right-hand wrist flick out to the right (40 deg off upright, pure swing -> zero roll).
     const u = inQuad(seg(t, FLICK_FROM, FLICK_TO));
     const a = FLICK_ANGLE * u;
     const shift = flickShift(u);
@@ -267,7 +249,7 @@ export function computeStabPose(
     return out;
   }
 
-  // 0.86..0.94: Lower right hand cleanly down and back toward the right hip (off the bottom of the screen, inside REACH).
+  // Lower right hand cleanly down and back toward the right hip (off the bottom of the screen, inside REACH).
   const u = inQuad(seg(t, LOWER_FROM, HIDE));
   _qSwing.setFromAxisAngle(fwd, FLICK_ANGLE);
   out.guard.set(
@@ -296,10 +278,6 @@ const _leftOffP = new THREE.Vector3();
 const _leftOffQ = new THREE.Quaternion();
 const _leftOutP = new THREE.Vector3();
 const _leftOutQ = new THREE.Quaternion();
-// View-space pose captured at `KILL` so the buried beat and twist stay dead still in the player's hands through impact shake/kick.
-const _buryG = new THREE.Vector3();
-const _buryD = new THREE.Vector3();
-const _buryE = new THREE.Vector3();
 // View-space pose captured at `PULL_END` so the flick and lower ride with the levelling look with zero blade roll.
 const _pullG = new THREE.Vector3();
 const _pullD = new THREE.Vector3();
@@ -311,7 +289,6 @@ const _viewE = new THREE.Vector3();
 
 let frameFrozen = false;
 let hasLeftOff = false;
-let buryCaptured = false;
 let pullCaptured = false;
 
 /** Captures the horizontal player-to-chest frame (`_fwd`, `_right`) from the current camera pose. */
@@ -345,7 +322,6 @@ function worldToViewPose(
 function begin(api: SceneApi): void {
   frameFrozen = false;
   hasLeftOff = false;
-  buryCaptured = false;
   pullCaptured = false;
   api.katana.clip(null);
   api.katana.trail(false);
@@ -368,31 +344,6 @@ function frame(api: SceneApi, t: number): void {
     captureHorizontalFrame(api, t >= 0.20);
   }
 
-  if (t >= KILL && t < TWIST_TO) {
-    // 0.44..0.64: Buried dead stop and 90 deg CW twist in view space so impact shake/kick never breaks the dead stop.
-    api.katana.clip(BURIED_H);
-    if (!buryCaptured) {
-      computeStabPose(_pose, KILL, _H, _core.y, _fwd, _right);
-      worldToViewPose(api, _pose.guard, _pose.dir, _pose.edge, _buryG, _buryD, _buryE);
-      buryCaptured = true;
-    }
-    _viewG.copy(_buryG);
-    _viewD.copy(_buryD);
-    if (t < TWIST_FROM) {
-      _viewE.copy(_buryE);
-    } else {
-      const u = inOut(seg(t, TWIST_FROM, TWIST_TO));
-      _qSwing.setFromAxisAngle(_buryD, TWIST_RAD * u);
-      _viewE.copy(_buryE).applyQuaternion(_qSwing).normalize();
-    }
-    api.katana.pose(_viewG, _viewD, _viewE, 'reversePommel');
-    const l = api.hand('L');
-    _leftOffP.copy(l.position);
-    _leftOffQ.copy(l.quaternion);
-    hasLeftOff = true;
-    return;
-  }
-
   if (t < PULL_END) {
     computeStabPose(_pose, t, _H, _core.y, _fwd, _right);
     api.katana.clip(_pose.clip);
@@ -410,18 +361,19 @@ function frame(api: SceneApi, t: number): void {
         const l = api.hand('L');
         _leftOutP.copy(l.position);
         _leftOutQ.copy(l.quaternion);
-        const u = inOut(seg(t, LEFT_OFF, FLICK_TO));
+        const u = inOut(seg(t, LEFT_OFF, RIP + 0.045));
         l.position.lerpVectors(_leftOffP, _leftOutP, u);
+        l.position.x -= 0.118 * Math.sin(Math.PI * u);
         l.quaternion.slerpQuaternions(_leftOffQ, _leftOutQ, u);
       }
     }
     return;
   }
 
-  // 0.76..0.94: Short flick and lower in view space, riding with the levelling look (zero camera-induced blade roll).
+  // Only the free flick and lower ride with the levelling look.
   api.katana.clip(null);
   if (!pullCaptured) {
-    computeStabPose(_pose, PULL_END - 1e-4, _H, _core.y, _fwd, _right);
+    computeStabPose(_pose, PULL_END, _H, _core.y, _fwd, _right);
     worldToViewPose(api, _pose.guard, _pose.dir, _pose.edge, _pullG, _pullD, _pullE);
     // Axis strictly perpendicular to `_pullD` and `+X` so swinging `_pullD` toward `+X` has zero twist about `_pullD`.
     _flickAxis.crossVectors(_pullD, VIEW_RIGHT);
@@ -445,15 +397,6 @@ function frame(api: SceneApi, t: number): void {
     _viewE.copy(_pullE).applyQuaternion(_qSwing).normalize();
   }
   api.katana.pose(_viewG, _viewD, _viewE, 'reverse');
-
-  if (hasLeftOff && t < FLICK_TO) {
-    const l = api.hand('L');
-    _leftOutP.copy(l.position);
-    _leftOutQ.copy(l.quaternion);
-    const u = inOut(seg(t, LEFT_OFF, FLICK_TO));
-    l.position.lerpVectors(_leftOffP, _leftOutP, u);
-    l.quaternion.slerpQuaternions(_leftOffQ, _leftOutQ, u);
-  }
 }
 
 const CALL = {
@@ -512,8 +455,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('katana_energy_sear', { position: _H });
       } else {
         ctx.fx.bloodHit(_H, UP, 1.6);
-        // The killing plunge: the katana's killing hit, as the game's own killing stab is heard (Melee), pulled back to half
-        // (was 1): the twist 80 ms later is the scene's big sound, and the plunge at full filled its window.
+        // Leave room in the mix for the louder twist.
         ctx.audio.play('katana_slice_kill', { position: _H, volume: 0.5 });
       }
       break;
@@ -546,7 +488,7 @@ function cue(api: SceneApi, name: string): void {
         _sprayDir.copy(UP).addScaledVector(_right, 0.45).normalize();
         ctx.fx.bloodHit(_H, _sprayDir, 2.2);
         ctx.gore.bleedWound?.(api.char, HB.chest, _H, 3, { normal: UP, spurtPower: 1.2, duration: 1.5 });
-        // Pulled back (was 1): 40 ms after the twist's big sound, which carries the wet now; the spray sits under it.
+        // The wet layer sits under the twist.
         ctx.audio.play('flesh_slosh', { position: _H, volume: 0.5 });
         ctx.audio.play('blood_spray_short', { position: _H, volume: 0.6 });
       }
@@ -599,7 +541,6 @@ function end(api: SceneApi): void {
   api.katana.trail(false);
   frameFrozen = false;
   hasLeftOff = false;
-  buryCaptured = false;
   pullCaptured = false;
 }
 
@@ -640,6 +581,7 @@ const cues: readonly Cue[] = [
   { t: TWIST_FROM, call: CALL.twist },
   { t: SPRAY, shake: 0.14 },
   { t: SPRAY, call: CALL.spray },
+  { t: TWIST_TO, shake: 0.07 },
   { t: RIP, call: CALL.rip },
   { t: CLEAR, call: CALL.clear },
   { t: FLICK_WHOOSH, call: CALL.whoosh },
@@ -656,22 +598,26 @@ const scene: ExecScene = {
   length: LENGTH,
   fov: 76,
   killAt: KILL,
+  levelOutAt: PULL_END,
   drawAt: DRAW,
   framing: {
     downed: { dist: DIST, aim: 'core', drop: DROP },
     floor: { dist: DIST, aim: 'core', drop: DROP },
   },
   // Zero offset at end of glide (0.20 s, ease inOut so framingError stays < 0.1 deg). Rises to load, drives down with
-  // body weight onto the stab so both hands stay well inside REACH (no sleeve end on screen), holds dead still through
-  // the bury and twist, rises smoothly with the pull-out, and settles to standing height by 1.08.
+  // body weight onto the stab so both hands stay well inside REACH (no sleeve end on screen), leans into
+  // the bury and twist, rises smoothly with the pull-out, and settles to standing height before release.
   camera: [
     { t: 0.20, drop: 0, pitch: 0 },
     { t: WIND, drop: -0.02, pitch: 0.08, ease: 'inOut' },
     { t: PLUNGE, drop: -0.02, pitch: 0.08 },
     // Driven down onto the stab and stopped dead by it (a `smooth` scene: the other keys are passed through).
-    { t: KILL, drop: 0.22, pitch: 0.30, ease: 'in', hold: 'dead' },
-    { t: TWIST_TO, drop: 0.22, pitch: 0.30 },
-    { t: PULL_END, drop: 0.04, pitch: 0.16, ease: 'out' },
+    { t: KILL, drop: 0.22, pitch: 0.246, hold: 'dead' },
+    { t: TWIST_FROM, drop: 0.231, pitch: 0.232, hold: true },
+    { t: TWIST_TO, drop: 0.231, pitch: 0.232, hold: true },
+    { t: RIP, drop: 0.231, pitch: 0.232, hold: true },
+    { t: PULL_END, drop: 0.043, pitch: 0.305 },
+    { t: FLICK_TO, drop: -0.069, pitch: 0.189 },
     { t: LENGTH - 0.02, drop: -DROP, pitch: 0, ease: 'inOut' },
   ],
   left,
@@ -688,7 +634,7 @@ const scene: ExecScene = {
   kill: { type: 'slash', region: 'chest', at: 'core', dir: [0, -1, 0], force: 3, over: 100 },
   contact: { t: CONTACT, at: 'core', prop: 'katana', socket: 'tip' },
   cuts: [{ from: PLUNGE, to: KILL, thrust: true, tip: 0.40 }],
-  // Covers the 90 deg twist (0.52..0.64) and keeps the sliding pommel palm engaged through the pull-up until the left hand lets go at 0.72.
+  // The pommel slides under the left palm during the turn and releases before the lift.
   turns: [{ from: TWIST_FROM, to: LEFT_OFF }],
   // The keyed tracks pass through their keys (scene.ts `smoothAt`): the rise out of the pull-out flows into standing.
   smooth: true,

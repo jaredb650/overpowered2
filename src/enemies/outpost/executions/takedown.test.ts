@@ -418,7 +418,7 @@ describe('5. scene contract, katana override & strict alternation (pick.ts)', ()
     expect(KATANA_IDS).not.toContain('takedownStab');
     expect(KATANA_IDS).not.toContain('takedownSlit');
     expect(KATANA_IDS).not.toContain('takedownBrute');
-    expect(TAKEDOWN_IDS).toEqual(['takedownStab', 'takedownSlit', 'takedownBrute']);
+    expect(TAKEDOWN_IDS).toEqual(['takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute']);
     expect(EXEC_IDS.filter(isTakedownId)).toEqual(TAKEDOWN_IDS);
     expect(BODY_OF.takedown).toBe('back');
 
@@ -438,11 +438,14 @@ describe('5. scene contract, katana override & strict alternation (pick.ts)', ()
       lane: true, weapon: 'sword', type: 'trooper', energy: true, armed: true,
     };
     const allowed = allowedScenes(SCENES, facts);
-    expect(allowed.map(s => s.id)).toEqual(['takedownStab', 'takedownSlit']);
+    expect(allowed.map(s => s.id)).toEqual(['takedownStab', 'takedownBack', 'takedownSlit']);
 
     for (const roll of [0, 0.25, 0.5, 0.99]) {
-      expect(pickScene(allowed, facts, ['takedownStab'], null, roll)?.id).toBe('takedownSlit');
-      expect(pickScene(allowed, facts, ['takedownSlit'], null, roll)?.id).toBe('takedownStab');
+      for (const last of allowed) {
+        const next = pickScene(allowed, facts, [last.id], null, roll);
+        expect(allowed).toContain(next);
+        expect(next?.id).not.toBe(last.id);
+      }
     }
 
     // Live engine with katana + energy blade: picks takedown and forces run.energy = false.

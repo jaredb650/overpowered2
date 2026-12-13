@@ -35,9 +35,12 @@ interface Frame {
   /** World. The cutting part, the guard, the blade's line, its edge; the left palm and the way it faces; the fingers. */
   mono: THREE.Vector3; guard: THREE.Vector3; tip: THREE.Vector3; dir: THREE.Vector3; edge: THREE.Vector3;
   palm: THREE.Vector3; palmN: THREE.Vector3; fingers: THREE.Vector3; rPalm: THREE.Vector3;
+  rightThumb: number; leftThumb: number; wristGap: number; elbowGap: number;
+  rightElbow: number; rightCurl: number; leftCurl: number;
   eye: THREE.Vector3; socket: string; shown: boolean; leftShown: boolean; curls: number;
   /** Heights on the screen, half-screens up from its middle: the left palm, the right palm, the spine under the left palm. */
   seenL: number; seenR: number; seenSpine: number;
+  rightSleeveDrop: number; leftSleeveDrop: number;
   /** His points, world, read while he stands. */
   head: THREE.Vector3; sternum: THREE.Vector3; hips: THREE.Vector3; chest: THREE.Vector3;
 }
@@ -68,16 +71,42 @@ function record(body: 'stand' | 'kneel' = 'stand', type: EnemyId = 'trooper'): F
       const p = w.clone().applyMatrix4(cam.matrixWorldInverse);
       return p.y / (-p.z * Math.tan(THREE.MathUtils.degToRad(scene.fov!) / 2));
     };
+    // The elbow can be behind the eye. Compare the visible middle of the sleeve with
+    // its wrist in the player's view so a bend in the wrong direction fails the test.
+    const sleeveDrop = (side: 'R' | 'L') => {
+      const wrist = hands[side].position;
+      const mid = wrist.clone().lerp(hands.arm(side).bones[1]!.position, 0.5);
+      return seen(toWorld(wrist.clone())) - seen(toWorld(mid));
+    };
     const palm = toWorld(palmOf(l.position, l.quaternion, new THREE.Vector3()));
     const rPalm = toWorld(palmOf(r.position, r.quaternion, new THREE.Vector3()));
     const guard = socket('guard');
     const dir = dirWorld(new THREE.Vector3(0, 0, -1).applyQuaternion(q));
     const edge = dirWorld(new THREE.Vector3(0, -1, 0).applyQuaternion(q));
+    // A thumb can point at the guard even with the palm turned up. Measure every
+    // knuckle-to-first-joint segment in the blade frame, independent of camera pitch.
+    const curl = (side: 'R' | 'L') => {
+      const joints = hands.arm(side).bones.filter(b => b.name === 'f1');
+      return Math.min(...joints.map(b => {
+        const finger = b.position.clone().applyQuaternion(b.parent!.quaternion).applyQuaternion(hands[side].quaternion);
+        return dirWorld(finger).dot(edge);
+      }));
+    };
+    const [upper, elbow] = hands.arm('R').bones;
+    const toShoulder = new THREE.Vector3(0, 0, 1).applyQuaternion(upper!.quaternion);
     out.push({
       t,
       seenL: seen(palm), seenR: seen(rPalm), seenSpine: seen(guard.clone().addScaledVector(dir, PALM_ALONG).addScaledVector(edge, -SPINE_OFF)),
       mono: socket('mono'), guard, tip: socket('tip'),
       dir, edge,
+      // The thumb side of each mirrored fist, measured along the blade.
+      rightThumb: dirWorld(new THREE.Vector3(-1, 0, 0).applyQuaternion(r.quaternion)).dot(dir),
+      leftThumb: dirWorld(new THREE.Vector3(1, 0, 0).applyQuaternion(l.quaternion)).dot(dir),
+      wristGap: r.position.x - l.position.x,
+      elbowGap: hands.arm('R').bones[1]!.position.x - hands.arm('L').bones[1]!.position.x,
+      rightElbow: deg(toShoulder.angleTo(r.position.clone().sub(elbow!.position))),
+      rightSleeveDrop: sleeveDrop('R'), leftSleeveDrop: sleeveDrop('L'),
+      rightCurl: curl('R'), leftCurl: curl('L'),
       palm,
       palmN: dirWorld(new THREE.Vector3(0, -1, 0).applyQuaternion(l.quaternion)),
       fingers: dirWorld(new THREE.Vector3(0, 0, -1).applyQuaternion(l.quaternion)),
@@ -122,12 +151,19 @@ describe('katanaBisect: the entry, a vertical overhead slash from the top of the
     expect(at(frames, KILL + 0.1).mono.distanceTo(stop.mono)).toBeLessThan(0.015);
   });
 
-  it('is one vertical downward cut: down every frame, within a few centimetres of his middle, the edge leading', () => {
-    const cut = between(frames, CHOP + 0.012, KILL - 0.004);
-    for (let i = 1; i < cut.length; i++) expect(cut[i]!.mono.y).toBeLessThan(cut[i - 1]!.mono.y);
+  it('takes the point behind the grip and arcs over the brow before cutting straight down the centre', () => {
+    const top = at(frames, CHOP);
+    const entry = at(frames, CROWN);
+    expect(top.tip.z - top.guard.z).toBeGreaterThan(0.25);
+    expect(THREE.MathUtils.radToDeg(top.dir.angleTo(entry.dir))).toBeGreaterThan(95);
+    const cut = between(frames, CHOP, KILL - 0.004);
+    const peak = cut.reduce((a, b) => a.mono.y > b.mono.y ? a : b);
+    expect(peak.tip.y).toBeGreaterThan(top.tip.y + 0.02);
+    expect(peak.t).toBeLessThan(CROWN - 0.04);
+    for (let i = cut.indexOf(peak) + 1; i < cut.length; i++) expect(cut[i]!.mono.y).toBeLessThan(cut[i - 1]!.mono.y);
     for (const f of between(frames, CROWN, KILL)) expect(Math.abs(f.mono.x - f.chest.x)).toBeLessThan(0.025);
-    // Swift: from the top of the wind-up to the stop in under 0.14 s, over half a metre of it below the top of his head.
-    expect(KILL - CHOP).toBeLessThan(0.14);
+    expect(CROWN - CHOP).toBeGreaterThan(0.14);
+    expect(KILL - CROWN).toBeLessThan(0.065);
     expect(at(frames, CROWN).mono.y - at(frames, KILL).mono.y).toBeGreaterThan(0.45);
     const r = armCheck(scene, 'stand');
     expect(r.cuts[0]!.lead).toBeLessThanOrEqual(15);
@@ -183,10 +219,46 @@ describe('katanaBisect: the wind-up of the strike, the open palm drawn back clea
   let frames: Frame[] = [];
   beforeAll(() => { frames = record(); });
 
-  it('keeps the right hand on the hilt from the chop to the end of the withdraw', () => {
-    for (const f of between(frames, SHOW + 0.01, SHAKE_AT)) {
+  it('keeps the right hand high, both thumbs forward and the fingers wrapped down until release', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      const samples = body === 'stand' ? frames : record(body);
+      for (const f of between(samples, SHOW + 0.01, HAND_OFF - 0.01)) {
+        const when = `${body} at ${f.t}`;
+        expect(f.leftThumb, when).toBeGreaterThan(0.85);
+        expect(f.rightThumb, when).toBeGreaterThan(0.85);
+        expect(f.leftCurl, when).toBeGreaterThan(0.08);
+        expect(f.rightCurl, when).toBeGreaterThan(0.08);
+        expect(f.rPalm.clone().sub(f.palm).dot(f.dir), when).toBeGreaterThan(0.12);
+        expect(f.wristGap, when).toBeGreaterThan(0.035);
+        expect(f.elbowGap, when).toBeGreaterThan(0.1);
+      }
+      expect(at(samples, HAND_OFF + 0.004).palm.distanceTo(at(samples, HAND_OFF - 0.007).palm)).toBeLessThan(0.02);
+    }
+  });
+
+  it('keeps the right elbow clear of a tight fold or a lock through withdrawal and the flick', () => {
+    for (const samples of [frames, record('kneel'), record('stand', 'brute'), record('kneel', 'brute')]) {
+      for (const f of between(samples, SHOW + 0.01, SHAKE_AT + 0.4)) {
+        expect(f.rightElbow, `${f.t}`).toBeGreaterThan(65);
+        expect(f.rightElbow, `${f.t}`).toBeLessThan(165);
+      }
+    }
+  });
+
+  it('brings both forearms up to the fists at the top and at the stop, keeping the right elbow down through the slam', () => {
+    for (const samples of [frames, record('kneel'), record('stand', 'brute'), record('kneel', 'brute')]) {
+      for (const f of [...between(samples, WIND, CHOP + 0.025), ...between(samples, KILL, CONTACT)]) {
+        expect(f.rightSleeveDrop, `right at ${f.t}`).toBeGreaterThan(0.025);
+        if (f.t <= HAND_OFF) expect(f.leftSleeveDrop, `left at ${f.t}`).toBeGreaterThan(0.025);
+      }
+    }
+  });
+
+  it('keeps the right hand on the same forward grip through the closing flick', () => {
+    for (const f of between(frames, SHOW + 0.01, SHAKE_AT + 0.36)) {
       expect(f.shown, `${f.t}`).toBe(true);
-      expect(f.socket, `${f.t}`).toBe('gripRturn');
+      expect(f.socket, `${f.t}`).toBe('gripRchop');
+      expect(f.rightThumb, `${f.t}`).toBeGreaterThan(0.85);
       // The right palm stays on the grip, just behind the guard.
       expect(f.rPalm.distanceTo(f.guard), `${f.t}`).toBeLessThan(0.13);
     }

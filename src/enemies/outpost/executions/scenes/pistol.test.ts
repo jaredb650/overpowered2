@@ -105,7 +105,7 @@ describe('the pistol scene: its numbers', () => {
   it('everything of the shot is on the kill time: the sound, the kick, the shake, the flash (B5, S16)', () => {
     const at = pistol.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
     const has = (f: (c: Cue) => boolean): boolean => at.some(f);
-    expect(has(c => 'sound' in c && c.sound === 'ultramag_shot')).toBe(true);
+    expect(has(c => 'sound' in c && c.sound === 'ultramag_shot' && c.at === 'player' && (c.volume ?? 1) === 1)).toBe(true);
     expect(has(c => 'kick' in c && c.kick[0] === -0.05 && c.kick[1] === 0)).toBe(true);
     expect(has(c => 'shake' in c && c.shake === 0.3)).toBe(true);
     expect(has(c => 'call' in c && c.call === 'shot')).toBe(true);
@@ -568,6 +568,7 @@ describe('the pistol scene on the real Outpost', () => {
       expect(hurt).toBe(0);
       // One kill, within a frame of 0.70 s, through the damage model as a bullet to the head worth his health + 60.
       expect(kills.length).toBe(1);
+      expect(vi.mocked(g.ctx.gore.headshot).mock.calls.map(call => call[3])).toEqual(['burst']);
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
       const d = kills[0]!.k.damage;

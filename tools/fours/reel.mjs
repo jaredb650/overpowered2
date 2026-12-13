@@ -10,28 +10,27 @@ const fps=60, hz=48000;
 const ffmpeg = (...args)=>execFileSync('ffmpeg',['-y','-loglevel','error',...args],{maxBuffer:10000000});
 const effects = {
   face: [['kick_swing',-.192,.38],['kick_impact',0,.64],['armour/armour_crunch',.007,.25],['player_footstep1',.395,.18]],
-  ribs: [['kick_swing',-.211,.4,.88],['ragdoll/ragdoll_slam_heavy_3',-.008,.55],['kick_impact',0,.51,.84],['player_footstep2',.403,.16]],
   stock: [['ragdoll/ragdoll_gear_rattle_3',-.34,.15],['exec/exec_spear_face_woosh',-.207,.35,1.08],['armour/armour_crunch',0,.61,.87],['ragdoll/ragdoll_armor_thud_2',-.01,.41],['guns/gimlet_mag_in',.54,.13]],
   pistol: [['exec/exec_spear_chop2_woosh',-.095,.31,1.18],['ragdoll/ragdoll_armor_thud_1',-.01,.42],['kick_impact',0,.55,1.27],['ragdoll/ragdoll_gear_rattle_2',.04,.19]],
   sword: [['katana/katana_stab_owner_1',-.15,.34],['katana/katana_stab_hit_owner_1',-.045,.62],['katana/katana_hit_armor_1',0,.26],['katana/katana_stab_rip_1',.414,.39]],
+  furrow: [['guns/furrow_bayonet_ready',-.41,.24],['guns/furrow_bayonet_stab',-.118,.56,.91],['ragdoll/ragdoll_armor_thud_1',.074,.31],['katana/katana_stab_rip_1',.415,.41,.89]],
   claymore: [['claymore/claymore_guard_raise',-.485,.24],['claymore/claymore_thrust',-.175,.43],['claymore/claymore_hit_armor',0,.68],['claymore/claymore_flesh_hit',.01,.27],['katana/katana_stab_rip_2',.475,.35,.8],['claymore/claymore_blood_slide',.61,.17]],
 };
-const land = [.355,.315,.234,.305,.302,.235];
 const cuts=[], chunks=[];
 let offset=0;
 const tmp=mkdtempSync(out+'/frames-');
-for (const [index,[name,{impact,duration}]] of Object.entries(timings).entries()) {
+for (const [index,[name,{impact,duration,land,clear}]] of Object.entries(timings).entries()) {
   const count=Math.ceil(fps*duration);
   const samples=new Float32Array(count*hz/fps*2);
   const cues=[
     ['ragdoll/ragdoll_rustle_'+(1+index%5),.043-impact,.12],
     ['exec/stomp_sub_'+(1+index%2),0,.44],
-    ['gore/body_fall_concrete_'+(1+index%5),land[index]-.01,.32],
-    ['ragdoll/ragdoll_gear_rattle_'+(1+index%5),land[index]+.037,.16],
+    ['gore/body_fall_concrete_'+(1+index%5),land-.01,.32],
+    ['ragdoll/ragdoll_gear_rattle_'+(1+index%5),land+.037,.16],
     ...effects[name],
-    ...(index===1 ? [['gore3/blood_squish_short',.001,.31]] : index<4
+    ...(clear===undefined
       ? [['gore3/head_burst_'+(1+index),.008,.39],['ragdoll/ragdoll_armor_thud_4',.52,.17]]
-      : [['gore3/blood_spray_1',.004,.34],['gore3/blood_spray_short',index===4?.546:.685,.46]]),
+      : [['gore3/blood_spray_1',.004,.34],['gore3/blood_spray_short',clear-impact,.46]]),
   ];
   for(const [file,delta,gain,pitch=1] of cues){
     const buf=ffmpeg('-i','public/audio/sfx/'+file+'.mp3','-ar',String(Math.round(hz/pitch)),'-ac','2','-f','f32le','-');

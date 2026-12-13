@@ -151,7 +151,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     for (const c of combos) {
       for (const s of allowedScenes(SCENES, base(c))) bruteAllowed.add(s.id);
     }
-    const excluded = ['boneSpear', 'spearHand', 'takedownStab', 'takedownSlit'];
+    const excluded = ['boneSpear', 'spearHand', 'takedownStab', 'takedownBack', 'takedownSlit'];
     for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
     expect(bruteAllowed.has('takedownBrute')).toBe(true);
     expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
@@ -159,7 +159,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(allowedScenes(SCENES, base({ type: 'brute', body: 'back', state: 'takedown', weapon: 'sword' })).map(s => s.id)).toEqual(['takedownBrute']);
     // Trooper keeps boneSpear + standard takedowns and never gets takedownBrute.
     expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'stand', state: 'mortal' })).some(s => s.id === 'boneSpear')).toBe(true);
-    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'back', state: 'takedown' })).map(s => s.id).sort()).toEqual(['takedownSlit', 'takedownStab']);
+    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'back', state: 'takedown' })).map(s => s.id).sort()).toEqual(['takedownBack', 'takedownSlit', 'takedownStab']);
   });
 });
 
@@ -235,7 +235,7 @@ describe('executions on the way up', () => {
       return pickScene(allowedScenes(SCENES, facts), facts, [], null, roll)!;
     };
     expect(pick('knife', 0).id).toBe('foursFace');
-    expect(pick('rocket', .99).id).toBe('foursRibs');
+    expect(pick('rocket', .99).id).toBe('foursFace');
     expect(pick('gimlet')).toMatchObject({ id: 'foursStock', killAt: .55, length: 1.5 });
     expect(pick('ultramag')).toMatchObject({ id: 'foursPistol', killAt: .45, length: 1.3 });
     expect(pick('tacker').id).toBe('foursPistol');

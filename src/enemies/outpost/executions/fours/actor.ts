@@ -20,7 +20,6 @@ function drop(s: number, start: number, end: number) {
 export const falls = {
   //                               travel X, Z   yaw    twist    neck pitch/yaw  chest, hips land
   face:     [-.14, -.235, -.31, -.17, -1.00, -.49, .355, .44],
-  ribs:     [-.33, -.035, -.27, -.42,   .30,  .36, .315, .39],
   stock:    [ .08, -.105,  .12,  .15,   .38,  .28, .234, .36],
   pistol:   [-.16, -.065, -.38, -.20,  -.36, -.98, .305, .408],
   sword:    [-.06,  .018, -.05, -.06,   .12,  .12, .302, .345],
@@ -34,7 +33,6 @@ export type Take = keyof typeof falls;
 // impacts buckle both elbows, the front kick throws a hand ahead.
 const landing = {
   face:     [[.14,.45], [.31,.10], .109],
-  ribs:     [[.12,.37], [.39,-.08], .186],
   stock:    [[.10,.31], [.18,.24], .081],
   pistol:   [[.23,.33], [.35,.12], .149],
   sword:    [[.26,.34], [.22,.403], .16],
@@ -87,7 +85,7 @@ export function poseActor(b: T.Bone[]) {
     const settle = ease(s,land-.135,land+.045);
     const look = mix(p.head,-.74,match) - (id === 'face' ? .61 * (match - ease(s,0,.071)) : 0) + .32*heave + nod*hit + .93*settle
       - (id === 'stock' ? .22 : id === 'sword' ? .095 : .058) * (ease(s,land-.08,land+.01)-ease(s,land+.01,land+.17));
-    const sideLook = (id === 'pistol' || id === 'ribs' ? .64 : id === 'stock' ? -.54 : .23)*heave + turn*hit + Math.sign(turn)*.98*settle;
+    const sideLook = (id === 'pistol' ? .64 : id === 'stock' ? -.54 : .23)*heave + turn*hit + Math.sign(turn)*.98*settle;
     b[H.neck].quaternion.copy(q(.45*look,.4*sideLook));
     b[H.head].quaternion.copy(q(.55*look,.6*sideLook));
     for (const {side,arm,leg,bind} of arms) {
@@ -100,7 +98,7 @@ export function poseActor(b: T.Bone[]) {
       const release = point(arm.a).add(v(side*lateral,0,forward).applyAxisAngle(v(0,1,0),yaw));
       release.y = .076;
       hand.lerp(release,slip);
-      hand.y += (near ? .024 : id === 'ribs' ? .17 : .09) * Math.sin(Math.PI*slip);
+      hand.y += (near ? .024 : .09) * Math.sin(Math.PI*slip);
       arm.solve(point(arm.a),chestQ,hand,v(side*(.73+.6*slip),.28-.73*slip,-.61+.38*slip));
       const fingers = v(side*(.24-(near ? .64 : .23)*slip),-.02,1).normalize();
       const inward = v(0,-side,0);

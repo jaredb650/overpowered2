@@ -41,7 +41,7 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(checkScene(katanaSpin, sounds)).toEqual([]);
   });
 
-  it('matches section 7.8 timings, full 6.58 rad spin in 0.38 s, and 0.30 s slice hold', () => {
+  it('matches section 7.8 timings, full 6.58 rad spin in 0.38 s, and short slice hold', () => {
     expect(katanaSpin.length).toBeCloseTo(LENGTH, 6);
     expect(LENGTH).toBeCloseTo(1.65, 6);
     expect(katanaSpin.killAt).toBeCloseTo(KILL, 6);
@@ -60,16 +60,16 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     // Camera holds zero offset through the 0.20 s glide (K2) and ends at exact 2*pi so core wraps to 0 deg.
     const camAt = (t: number) => katanaSpin.camera.find(k => Math.abs(k.t - t) < 1e-6);
     expect(camAt(COIL_START)).toMatchObject({ yaw: 0, pitch: 0, drop: 0 });
-    expect(camAt(COIL_END)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0 });
-    expect(camAt(TURN_START)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0 });
+    expect(camAt(COIL_END)).toMatchObject({ yaw: YAW_COIL * 0.92, pitch: 0, drop: 0.055 });
+    expect(camAt(TURN_START)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0.074 });
     expect(camAt(CUT_START)).toMatchObject({ yaw: 5.00, pitch: 0, drop: 0.06 });
     expect(camAt(CUT_END)).toMatchObject({ yaw: YAW_END, pitch: 0, drop: 0.06 });
     expect(camAt(LENGTH)).toMatchObject({ yaw: YAW_END, pitch: 0, drop: 0 });
     for (const k of katanaSpin.camera) expect(k.pitch ?? 0).toBe(0);
-    // Horizontal waist slice with 0.30 s hold.
+    // Horizontal waist slice with a short hold.
     expect(katanaSpin.kill?.slice).toEqual(SLICE_PLANE);
     expect(katanaSpin.kill?.hold).toBeCloseTo(HOLD_SECS, 6);
-    expect(HOLD_SECS).toBeCloseTo(0.30, 6);
+    expect(HOLD_SECS).toBeCloseTo(0.075, 6);
   });
 
   it('prepares the cut ahead while the look is off him, and he stays within gore\'s 2 cm of that pose to the kill (stand and kneel, Trooper and Brute)', () => {
@@ -107,14 +107,15 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(has(SHAKE_START + SHAKE.whoosh, c => 'call' in c && c.call === SHAKE_CALL.whoosh)).toBe(true);
   });
 
-  it('coils back-right off screen, extends sideways in the spin, sweeps cleanly through the cut, and stops dead at CUT_END', () => {
+  it('coils back-right off screen, extends sideways in the spin, sweeps cleanly through the cut, and carries past CUT_END and settles', () => {
     expect(COIL_ALPHA).toBeLessThan(-Math.PI / 2);
     expect(bladeAlpha(COIL_END)).toBeCloseTo(COIL_ALPHA, 6);
     expect(bladeAlpha(EXTEND_START)).toBeCloseTo(COIL_ALPHA, 6);
     expect(bladeAlpha(CUT_START)).toBeCloseTo(TRAIL_ALPHA, 6);
     expect(bladeAlpha(KILL)).toBeCloseTo(KILL_ALPHA, 6);
     expect(bladeAlpha(CUT_END)).toBeCloseTo(END_ALPHA, 6);
-    expect(bladeAlpha(SHAKE_START)).toBeCloseTo(END_ALPHA, 6);
+    expect(bladeAlpha(CUT_END + 0.045)).toBeGreaterThan(END_ALPHA + 0.05);
+    expect(bladeAlpha(SHAKE_START)).toBeCloseTo(END_ALPHA, 2);
     let prev = bladeAlpha(CUT_START);
     for (let t = CUT_START + 0.005; t <= CUT_END + 1e-6; t += 0.005) {
       const a = bladeAlpha(t);
@@ -239,7 +240,7 @@ describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geome
     }
   });
 
-  it('runs the one-handed blood shake cleanly with dead stops and lowers out of view by PROP_HIDE', () => {
+  it('runs the one-handed blood shake cleanly with a short follow-through and lowers out of view by PROP_HIDE', () => {
     const f = fakeApi(-0.46);
     katanaSpin.hooks!.begin!(f.api);
     f.step(CUT_END, YAW_END);
@@ -256,7 +257,7 @@ describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geome
     // Dead stop at top of wind-up (1.08..1.10) and after flick (1.17..1.27).
     const at = (t: number) => f.poses.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best));
     expect(at(SHAKE_START + 0.085).guard.distanceTo(at(SHAKE_START + 0.095).guard)).toBeLessThan(1e-5);
-    expect(at(SHAKE_START + 0.18).guard.distanceTo(at(SHAKE_START + 0.26).guard)).toBeLessThan(1e-5);
+    expect(at(SHAKE_START + 0.18).guard.distanceTo(at(SHAKE_START + 0.26).guard)).toBeGreaterThan(0.01);
     expect(at(SHAKE_START + 0.18).dir.angleTo(at(SHAKE_START + 0.26).dir)).toBeLessThan(1e-5);
     // Low out of view by PROP_HIDE.
     expect(at(PROP_HIDE - 0.002).guard.y).toBeLessThan(-0.55);
@@ -562,7 +563,7 @@ describe('katanaSpin on the real Outpost', () => {
   });
 
   for (const surrendered of [false, true]) {
-    it(`${surrendered ? 'kneeling' : 'standing'}: one slice kill with hold 0.30 at KILL, sounds on beat, yaw wrapped cleanly at LENGTH`, () => {
+    it(`${surrendered ? 'kneeling' : 'standing'}: one slice kill with a brief catch at KILL, sounds on beat, yaw wrapped cleanly at LENGTH`, () => {
       const g = game(false);
       const s = g.man(surrendered);
       g.run(0.3);
@@ -595,7 +596,7 @@ describe('katanaSpin on the real Outpost', () => {
       expect(at('katana_swing_heavy')).toBeLessThan(KILL - SWING_PEAK.katana_swing_heavy + 1 / 60 + 1e-6);
       expect(at('fx.slash')).toBeGreaterThanOrEqual(CRESCENT_AT - 1e-6);
       expect(at('katana_split_full')).toBeGreaterThanOrEqual(KILL - 1e-6);
-      expect(at('blood_spill')).toBeGreaterThanOrEqual(SHAKE_START - 1e-6);
+      expect(at('blood_spill')).toBeCloseTo(KILL + HOLD_SECS, 1);
       expect(at('katana_exec_blood_shake')).toBeGreaterThanOrEqual(SHAKE_START + 0.15 - 1e-6);
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);

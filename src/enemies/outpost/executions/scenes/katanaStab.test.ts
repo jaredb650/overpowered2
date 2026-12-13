@@ -66,19 +66,23 @@ describe('katanaStab: contract, timings, pool and sounds', () => {
     expect(KILL).toBe(0.44);
     expect(KILL - PLUNGE).toBeGreaterThanOrEqual(0.05);
     expect(KILL - PLUNGE).toBeLessThanOrEqual(0.10 + 1e-9);
-    expect(TWIST_FROM).toBe(0.52);
-    expect(SPRAY).toBe(0.56);
-    expect(TWIST_TO).toBe(0.64);
-    expect(RIP).toBe(0.68);
-    expect(CLEAR).toBe(0.70);
-    expect(LEFT_OFF).toBe(0.72);
-    expect(PULL_END).toBe(0.76);
+    expect(TWIST_FROM).toBe(0.61);
+    expect(SPRAY).toBe(0.69);
+    expect(TWIST_TO).toBe(0.75);
+    expect(RIP).toBe(0.87);
+    expect(CLEAR).toBe(0.99);
+    expect(LEFT_OFF).toBe(0.775);
+    expect(PULL_END).toBe(1.02);
     expect(FLICK_FROM).toBeGreaterThanOrEqual(PULL_END);
-    expect(FLICK_TO).toBe(0.84);
+    expect(FLICK_TO).toBe(1.195);
     expect(LOWER_FROM).toBeGreaterThanOrEqual(FLICK_TO);
     expect(HIDE).toBeLessThan(DRAW);
-    expect(DRAW).toBe(0.95);
-    expect(LENGTH).toBe(1.10);
+    expect(DRAW).toBe(1.36);
+    expect(LENGTH).toBe(1.51);
+    expect(stab.levelOutAt).toBe(PULL_END);
+    expect(KILL).toBeLessThan(TWIST_FROM);
+    expect(TWIST_TO).toBeLessThan(LEFT_OFF);
+    expect(LEFT_OFF).toBeLessThan(RIP);
     expect(stab.killAt).toBe(KILL);
     expect(stab.drawAt).toBe(DRAW);
     expect(stab.length).toBe(LENGTH);
@@ -158,7 +162,7 @@ describe('katanaStab: pure pose maths (9.4, K4, K5, K7, K12)', () => {
     }
   });
 
-  it('keeps blade upright within 8 deg (0.31..0.76), twists 90 deg CW in place (< 1 cm guard drift), and clips inside chest (0.41..0.70)', () => {
+  it('finishes the plunge before rotating, turns 90 degrees at fixed depth, then withdraws without turning', () => {
     const H = V(0, 0.25, 0);
     const coreY = 0.14;
     const fwd = V(0, 0, -1);
@@ -166,7 +170,7 @@ describe('katanaStab: pure pose maths (9.4, K4, K5, K7, K12)', () => {
     const down = V(0, -1, 0);
     const p = stabPose();
 
-    // Upright within 8 deg (exact 0 deg) from WIND (0.31) through PULL_END (0.76).
+    // Upright within 8 deg (exact 0 deg) from WIND through PULL_END.
     for (let t = WIND; t < PULL_END - 1e-6; t += 0.005) {
       computeStabPose(p, t, H, coreY, fwd, right);
       expect(deg(p.dir.angleTo(down))).toBeLessThan(8);
@@ -180,28 +184,38 @@ describe('katanaStab: pure pose maths (9.4, K4, K5, K7, K12)', () => {
     const gContact = computeStabPose(stabPose(), CONTACT, H, coreY, fwd, right).guard.y;
     expect(Math.abs((gContact - TIP_ALONG) - coreY)).toBeLessThan(0.005);
 
-    // Twist 90 deg CW from TWIST_FROM (0.52) to TWIST_TO (0.64) with guard staying within 1 cm.
+    // Twist 90 deg CW with a stationary guard.
     const startTwist = computeStabPose(stabPose(), TWIST_FROM, H, coreY, fwd, right);
     const g0 = startTwist.guard.clone();
     const e0 = startTwist.edge.clone();
-    for (let t = TWIST_FROM; t <= TWIST_TO; t += 0.005) {
+    for (let t = TWIST_FROM; t <= RIP; t += 0.005) {
       computeStabPose(p, t, H, coreY, fwd, right);
-      expect(p.guard.distanceTo(g0)).toBeLessThan(0.01);
+      expect(p.guard.distanceTo(g0)).toBeLessThan(1e-6);
       expect(p.clip).toBeCloseTo(BURIED_H, 6);
     }
     const endTwist = computeStabPose(stabPose(), TWIST_TO - 1e-6, H, coreY, fwd, right);
     expect(deg(e0.angleTo(endTwist.edge))).toBeCloseTo(deg(TWIST_RAD), 2);
+    for (let t = PLUNGE; t < TWIST_FROM; t += 0.005) {
+      expect(computeStabPose(p, t, H, coreY, fwd, right).edge.distanceTo(e0)).toBeLessThan(1e-6);
+    }
+    let last = g0.y;
+    for (let t = RIP + 0.005; t < PULL_END; t += 0.005) {
+      computeStabPose(p, t, H, coreY, fwd, right);
+      expect(p.edge.distanceTo(endTwist.edge)).toBeLessThan(1e-6);
+      expect(p.guard.y).toBeGreaterThan(last);
+      last = p.guard.y;
+    }
     // Clockwise seen from above: e0 x e1 points DOWN (y < 0).
     expect(new THREE.Vector3().crossVectors(e0, endTwist.edge).y).toBeLessThan(-0.99);
 
-    // Clip: null during wind-up (0.33), active while tip is below H.y (0.415..0.695), null once cleared (0.76).
+    // Clip only while the tip is inside.
     expect(computeStabPose(p, 0.33, H, coreY, fwd, right).clip).toBeNull();
-    for (const t of [0.42, 0.44, 0.52, 0.58, 0.64, 0.68]) {
+    for (const t of [0.42, 0.44, TWIST_FROM, SPRAY, TWIST_TO, RIP]) {
       computeStabPose(p, t, H, coreY, fwd, right);
       expect(p.clip, `clipped at ${t}`).not.toBeNull();
       expect(p.guard.y - p.clip!).toBeCloseTo(H.y, 4);
     }
-    expect(computeStabPose(p, 0.76, H, coreY, fwd, right).clip).toBeNull();
+    expect(computeStabPose(p, PULL_END, H, coreY, fwd, right).clip).toBeNull();
     // Sanity bounds on exported geometry constants.
     expect(START_H).toBeLessThan(TOP_H);
     expect(PULL_H).toBeGreaterThan(BURIED_H);

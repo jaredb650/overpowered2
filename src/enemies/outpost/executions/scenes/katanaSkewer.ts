@@ -888,7 +888,7 @@ const scene: ExecScene = {
     { t: TEAR_AT, drop: 0.07, yaw: -0.03, pitch: -0.04, ease: 'inOut' },
     { t: TWIST_END, drop: 0.09, yaw: -0.06, pitch: -0.05, ease: 'inOut' },
     { t: COIL_HOLD, drop: 0.11, yaw: -0.08, pitch: -0.05, ease: 'inOut' },
-    { t: RIP_START, drop: 0.11, yaw: -0.08, pitch: -0.05 },
+    { t: RIP_START, drop: 0.138, yaw: -0.099, pitch: -0.067 },
     { t: RIP_END, drop: -0.05, yaw: 0.07, pitch: 0.09, ease: 'in', hold: 'dead' },
     { t: 0.96, drop: -0.04, yaw: 0.06, pitch: 0.08, ease: 'out' },
     { t: SHAKE_AT, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },

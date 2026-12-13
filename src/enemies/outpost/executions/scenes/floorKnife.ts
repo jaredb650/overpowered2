@@ -1,6 +1,6 @@
 /**
  * Execution `floorKnife` (stage E, reworked v2 — violent & clinical base-of-skull / cervical spine instant kill):
- * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee beside his flank (`DROP = 0.80 m`),
+ * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee within reach (`DROP = 0.864 m`),
  * clamps the left hand firmly onto the back of his head to pin his face down into the floor, hauls the Shiv WAY up and back
  * into a high urgent wind-up with a brief cocked apex coil, then explodes straight down over 95 ms (`inCubic`) driving the blade
  * hard to the guard into the base of his skull / back of his neck where the spine meets (`knife_flesh` + `bone_crack`, trauma
@@ -14,7 +14,7 @@
  *   - `clipBlade` shortens the Shiv prop's blade vertices and `muzzle` socket directly on its `BufferGeometry` (cached once
  *     per `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`), and keeps tracking the exact base-of-skull
  *     entry point even after `KILL` as his body settles onto the floor so zero blade ever pokes through his neck or into the floor.
- *   - The camera drops `DROP` (0.80 m) by 0.20 s and rises smoothly back to standing eye height (`cam.drop = -DROP`) by the
+ *   - The camera drops `DROP` (0.864 m) by 0.20 s and rises smoothly back to standing eye height (`cam.drop = -DROP`) by the
  *     end (E3).
  */
 import * as THREE from 'three';
@@ -50,12 +50,8 @@ export const DRAW = 1.1;
 export const LENGTH = 1.25;
 
 /** Metres the eye drops as the player goes to a knee beside him (E3: 0.60..0.90 m by 0.25 s). */
-export const DROP = 0.8;
-/**
- * Radians his prone body turns so he lies nearly parallel to any rear wall with his head clearly to the left and the base of
- * his skull / back of his neck wide open center-right (mirroring `floorPistol`'s side framing, zero arm crossing).
- */
-export const VICTIM_YAW = -1.48;
+export const DROP = 0.864;
+
 
 // ---------------------------------------------------------------------------------------------
 // The Shiv in the hand (weapons/viewmodels/models/knife.ts; verified in floorKnife.test.ts)
@@ -169,7 +165,7 @@ const OUT_L: V3 = [-0.26, -0.8, -0.34];
 export const PIN_OFF: V3 = [0.02, 0.105, -0.085];
 const PIN_AT = { on: 'head', off: PIN_OFF } as const;
 /**
- * Body-space palm & fingers at VICTIM_YAW (-1.48 rad): maps to world palm (-0.040, -0.997, -0.071) pressing straight down into
+ * Body-space palm & fingers for the default flank: maps to world palm (-0.040, -0.997, -0.071) pressing straight down into
  * his helmet/floor and fingers (+0.221, +0.060, -0.973) aligned cleanly along the left forearm from bottom-left (< 20 deg wrist).
  */
 const PIN_DIR = { palm: [-0.074, -0.997, 0.033], fingers: [-0.949, 0.06, -0.308] } as const;
@@ -331,6 +327,7 @@ function frame(api: SceneApi, t: number): void {
   // Keep the pinning left hand's orientation smooth after KILL: ragdoll zeroes `root.rotation.y` (`e.yaw` -> 0), which would
   // otherwise twist the `on: 'head'` body-space directions. Stays braced on his helmet until the blade rips clear at PULL_CLEAR.
   const l = api.hand('L');
+  l.anchorSleeve = true;
   if (api.enemy.alive) {
     if (t >= GRAB) {
       _savedL.copy(l.quaternion);
@@ -338,24 +335,25 @@ function frame(api: SceneApi, t: number): void {
     }
   } else if (hasSavedL && t <= PULL_CLEAR + 0.1) {
     const uRel = outQuad(seg(t, PULL_CLEAR, PULL_CLEAR + 0.1));
-    api.toView(victimPoint(api.char, 'head', PIN_OFF, _pinL), _pinL);
+    api.toView(victimPoint(api.char, api.approach?.brace?.on ?? 'head', api.approach?.brace?.off ?? PIN_OFF, _pinL), _pinL);
     l.quaternion.copy(_savedL).slerp(L_OFF_Q, uRel);
     _palmOff.copy(PALM_IN_HAND).applyQuaternion(l.quaternion);
     l.position.lerpVectors(_pinL, L_OFF_POS, uRel).sub(_palmOff);
   }
 
   const r = api.hand('R');
+  r.anchorSleeve = true;
   const w = held(t);
   const prop = modelOf(api);
   // Track the exact base-of-skull / neck entry surface continuously even after KILL as his ragdoll settles onto the floor so
   // the knife stays cleanly buried in the wound and rips straight out with zero blade ever poking through his neck or floor.
-  api.toView(victimPoint(api.char, 'head', STAB_OFF, _neck), _neck);
+  api.toView(victimPoint(api.char, api.approach?.strike?.on ?? 'head', api.approach?.strike?.off ?? STAB_OFF, _neck), _neck);
 
   if (w > 0) {
     const { camera, viewCamera } = api.ctx.render;
     const lookY = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
     const camPitch = Math.asin(Math.max(-1, Math.min(1, lookY)));
-    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, plungeElev(t) - camPitch));
+    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, plungeElev(t) + (api.approach?.pitch ?? 0) - camPitch));
     pose(pitch, _aim).premultiply(viewCamera.quaternion).multiply(gripQ);
     r.quaternion.slerp(_aim, w);
     const gap = guardGap(t);
@@ -384,12 +382,13 @@ function frame(api: SceneApi, t: number): void {
 const scene: ExecScene = {
   id: 'floorKnife',
   bodies: ['floor'],
+  ground: { anchor: 'head' },
   length: LENGTH,
   fov: 80,
   killAt: KILL,
   drawAt: DRAW,
   framing: {
-    floor: { dist: 0.58, aim: 'head', drop: DROP },
+    floor: { dist: 0.546, aim: 'head', drop: DROP },
   },
   // Zero offset at 0.20 s (S2), upward anticipation lift on the high wind-up so the cocked Shiv coils overhead in frame,
   // violent downward camera drive with the plunge at KILL, straining down into the resistance tug then snapping upward with
@@ -397,9 +396,10 @@ const scene: ExecScene = {
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
     { t: WINDUP, pitch: 0.1, drop: 0, ease: 'out' },
-    { t: APEX, pitch: 0.11, drop: 0 },
-    { t: KILL, pitch: -0.08, drop: 0, ease: 'in' },
-    { t: HOLD_END, pitch: -0.12, drop: 0 },
+    { t: APEX, pitch: 0.122, drop: -0.008 },
+    { t: KILL, pitch: -0.08, drop: 0.028, hold: 'dead', ease: 'in' },
+    { t: KILL + 0.065, pitch: -0.133, drop: 0.063 },
+    { t: HOLD_END, pitch: -0.12, drop: 0.035 },
     { t: PULL_TUG, pitch: -0.15, drop: 0, ease: 'in' },
     { t: PULLOUT, pitch: -0.04, drop: 0, ease: 'out' },
     { t: LENGTH - 0.03, pitch: 0, drop: -DROP },
@@ -409,9 +409,9 @@ const scene: ExecScene = {
   props: [{ t: 0.01, prop: 'knife', hand: 'R', show: true }],
   victim: [
     // Drops body/head closer to the floor as the left hand clamps the back of his head at GRAB, trembling hard under the pin.
-    { t: 0.14, shape: { tremble: 1.4 }, rate: 14, yaw: VICTIM_YAW },
-    { t: GRAB, shape: { drop: 0.045, tremble: 2.0 }, rate: 22, yaw: VICTIM_YAW },
-    { t: WINDUP, shape: { drop: 0.05, tremble: 2.6 }, rate: 18, yaw: VICTIM_YAW },
+    { t: 0.14, shape: { tremble: 1.4 }, rate: 14 },
+    { t: GRAB, shape: { drop: 0.045, tremble: 2.0 }, rate: 22 },
+    { t: WINDUP, shape: { drop: 0.05, tremble: 2.6 }, rate: 18 },
   ],
   cues: [
     { t: 0.05, say: 'victim' },

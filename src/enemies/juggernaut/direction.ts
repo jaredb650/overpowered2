@@ -23,9 +23,9 @@ export function contactTime(elapsed: number, climb: boolean): number {
   for (const at of hits) {
     const age = elapsed - at;
     if (age < 0) break;
-    if (age >= 0.146) continue;
-    const hold = at === SNAP || at === RIP ? 0.038 : 0.026;
-    return elapsed - 0.86 * Math.min(age, hold) * (1 - ease(hold, 0.146, age));
+    const release = at === SNAP || at === RIP ? 0.124 : 0.105;
+    if (age >= release) continue;
+    return elapsed - 0.76 * age * (1 - ease(0, release, age));
   }
   return elapsed;
 }
@@ -35,7 +35,7 @@ export function contactTime(elapsed: number, climb: boolean): number {
 const climb = [
   key(0,      0,    1.63, 1.21,   0, 28,  0, 74),
   key(0.21,  -0.08, 1.47, 1.04,  -5, 31, -4, 75),
-  key(0.39,  -0.16, 1.73, 0.98, -10, 42, -6, 70),
+  key(0.39,  -0.19, 1.68, 1.01, -10, 42, -6, 70),
   key(FIRST, -0.14, 1.64, 0.95,  -9, 43, -3, 69),
   key(0.57,  -0.09, 1.45, 0.91,  -6, 53,  3, 67),
   key(0.72,  -0.11, 1.52, 0.94,  -7, 46,  1, 68),
@@ -51,7 +51,7 @@ const climb = [
   key(1.88,  -0.11, 1.64, 0.21, -10, 66, -2, 68),
   // Hips rise with the right fist. The eye stays on the centre fastener.
   key(2.12,   0.09, 1.85, 0.27,   6, 61,  6, 72),
-  key(2.19,   0.10, 1.85, 0.26,   7, 61,  6, 72),
+  key(2.19,   0.13, 1.82, 0.29,   7, 61,  6, 72),
   key(BREAK,  0.06, 1.78, 0.21,   5, 62,  3, 70),
   key(2.34,  -0.06, 1.55, 0.14,  -5, 68, -5, 65),
   key(2.48,  -0.07, 1.62, 0.18,  -8, 63, -2, 66),
@@ -108,7 +108,7 @@ const drag = [
   key(3.24,  0.05, 1.41, 0.90,   7, 21, -4, 65),
   key(3.38,  0.04, 1.38, 0.87,   7, 19, -3, 64),
   key(3.65,  0.09, 1.49, 1.01,  13, 19,  0, 63),
-  key(3.79,  0.10, 1.51, 1.02,  14, 20,  2, 62),
+  key(3.79,  0.14, 1.46, 1.049,  14, 20,  2, 62),
   key(RIP,   0.09, 1.52, 1.04,  13, 19,  1, 63),
   // The hands get away from the eye on the pop. Settle on the loose
   // vertebrae for a moment before reversing direction for the slam.
@@ -116,7 +116,7 @@ const drag = [
   key(RIP + 0.245, 0.24, 1.64, 1.08, 17, 21,  4, 67),
   key(RIP + 0.38,  0.29, 1.61, 1.10, 18, 21,  2, 66),
   key(RIP + 0.545, 0.40, 1.77, 1.11, 17, 17,  7, 71),
-  key(RIP + 0.62,  0.41, 1.80, 1.06, 19, 23,  6, 72),
+  key(RIP + 0.62,  0.445, 1.84, 1.087, 19, 23,  6, 72),
   key(SPIKE,       0.31, 1.49, 0.97, 24, 47, -2, 70),
   key(RIP + 0.82,  0.22, 1.29, 0.95, 22, 54, -7, 67),
   key(RIP + 0.95,  0.49, 1.47, 1.08, 26, 39, -3, 73),

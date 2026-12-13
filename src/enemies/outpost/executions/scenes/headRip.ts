@@ -892,15 +892,28 @@ function cue(api: SceneApi, name: string): void {
   }
 }
 
+const foreL = new THREE.Vector3();
+const foreR = new THREE.Vector3();
+function braceArms(api: SceneApi, weight: number): void {
+  const l = api.hand('L'), r = api.hand('R');
+  l.forearm = foreL.set(0, 0, -weight).applyQuaternion(l.quaternion);
+  r.forearm = foreR.set(0, 0, -weight).applyQuaternion(r.quaternion);
+}
+
 function frame(api: SceneApi, t: number, dt: number): void {
+  // Let the elbows follow the grip through the wrench. Fade back to the
+  // free solve after release, keeping the palms on their authored anchors.
+  const brace = 0.26 * inOut(seg(t, GRAB - 0.1, GRAB)) * (1 - inOut(seg(t, RIP, LEFT_OFF)));
   if (!state.severed && t < RIP) {
     applyNeckTwist(api, t);
     aimFingers(api, t);
+    braceArms(api, brace);
     if (api.enemy.alive && !api.char.severed.has('head')) recordRipPose(api);
     return;
   }
   if (!state.severed) return;
   carryHands(api, t);
+  braceArms(api, brace);
   if (!state.released) {
     if (t >= THROW) {
       releaseSeveredHead(api);
@@ -926,6 +939,7 @@ function end(api: SceneApi): void {
 
 const scene: ExecScene = {
   id: 'headRip',
+  smooth: true,
   bodies: ['stand', 'kneel'],
   length: LENGTH,
   fov: 80,
@@ -945,14 +959,14 @@ const scene: ExecScene = {
   // over behind it), a glance after the toss, and 0 before the end.
   camera: [
     { t: GRAB, yaw: 0, pitch: 0, drop: 0 },
-    { t: LOAD, yaw: 0.02, pitch: -0.01, drop: 0.01, ease: 'inOut' },
+    { t: LOAD, yaw: 0.047, pitch: -0.024, drop: 0.034, ease: 'inOut' },
     { t: SNAP, yaw: -0.06, pitch: 0.03, drop: -0.01, ease: 'out' },
     { t: FAKEOUT, yaw: -0.04, pitch: 0.02, drop: 0, ease: 'inOut' },
     { t: GRIP_CHIN, yaw: 0, pitch: -0.04, drop: 0.055, ease: 'inOut' },
-    { t: STRAIN, yaw: 0, pitch: -0.015, drop: 0.035, ease: 'inOut' },
+    { t: STRAIN, yaw: -0.026, pitch: -0.026, drop: 0.077, ease: 'inOut' },
     { t: RIP, yaw: 0.01, pitch: 0.02, drop: 0.01, ease: 'in' },
     { t: APEX, yaw: 0.03, pitch: 0.2, drop: -0.07, ease: 'out' },
-    { t: APEX + 0.03, yaw: 0.03, pitch: 0.2, drop: -0.07 },
+    { t: APEX + 0.03, yaw: 0.037, pitch: 0.188, drop: -0.056 },
     { t: HOLD, yaw: 0.04, pitch: -0.2, drop: -0.01, ease: 'inOut' },
     { t: WIND, yaw: 0.03, pitch: -0.2, drop: 0, ease: 'inOut' },
     { t: THROW, yaw: 0.08, pitch: -0.12, drop: 0, ease: 'out' },

@@ -472,7 +472,8 @@ const _axis = new THREE.Vector3();
  * the settle it is at `t`, into `out`. No turn about the blade's length.
  */
 export function settlePose(out: BladePose, from: BladePose, t: number): BladePose {
-  const e = inOut(seg(t, END2 + SETTLE_AFTER, END2 + SETTLE_AFTER + SETTLE));
+  const u = seg(t, END2 + SETTLE_AFTER, END2 + SETTLE_AFTER + SETTLE);
+  const e = inOut(u * (1.3 - 0.3 * u));
   out.guard.copy(from.guard);
   out.guard.y -= TUNE.settleDrop * e;
   // Dip the point: turn the blade's line toward straight down, about the level axis square to it.

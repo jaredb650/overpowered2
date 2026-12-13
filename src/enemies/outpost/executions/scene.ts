@@ -27,7 +27,7 @@ export const FURROW_IDS = [
   'furrowTwist', 'furrowPin', 'furrowChop',
 ] as const;
 
-export const FOURS_IDS = ['foursFace', 'foursRibs', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours', 'furrowFours'] as const;
+export const FOURS_IDS = ['foursFace', 'foursStock', 'foursPistol', 'katanaFours', 'claymoreFours', 'furrowFours'] as const;
 
 export type ExecId = 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
@@ -36,7 +36,7 @@ export type ExecId = 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_ID
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent' | 'headChop' | 'whipSnap'
   // Rear knife takedowns: offered from behind with any weapon in hand.
-  | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
+  | 'takedownStab' | 'takedownBack' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'fours' | 'back' | 'air';   // kneel: surrendered/cowering; floor: scripted prone; downed: prone or ragdoll; fours: braced get-up; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
@@ -47,15 +47,15 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
-  'takedownStab', 'takedownSlit', 'takedownBrute',
+  'takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute',
   ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown',
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
 /** The rear knife takedowns, in the registry's order. */
-export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
+export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
-  id === 'takedownStab' || id === 'takedownSlit' || id === 'takedownBrute';
+  id === 'takedownStab' || id === 'takedownBack' || id === 'takedownSlit' || id === 'takedownBrute';
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -93,7 +93,7 @@ export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boole
 export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
 /** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
 /** `R` may be a number 0..1: the right hand part way through sliding from `gripR` to `gripRturn` (a smooth regrip). */
-export type KatanaTurn = { R?: boolean | number; L?: boolean; Rway?: 1 | -1 };
+export type KatanaTurn = { R?: boolean | number; L?: boolean; Rway?: 1 | -1; overhead?: boolean };
 
 export interface Framing {
   dist: number;
@@ -213,6 +213,8 @@ export interface KillSpec {
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
 export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed' | 'fours' | 'takedown';
 export interface PickFacts {
+  /** Player bearing relative to the standing target before searching for a clear spot. */
+  readonly approachAngle?: number;
   readonly body: Body;
   readonly state: ExecState;
   /** His head is on and whole: a pistol under the chin needs one. */
@@ -260,6 +262,7 @@ export interface CutWindow {
 }
 
 export interface ExecScene {
+  readonly approach?: import('./approach').Approach;
   id: ExecId;
   /** Paired player and get-up tracks, sampled in the victim's local frame. */
   fours?: import('./fours/actor').Take;
@@ -274,6 +277,8 @@ export interface ExecScene {
    * `doomed` (a wave does not wait on him), until the handoff kills him (the katana disarm's man on his knees).
    */
   ragdollAt?: number;
+  /** Keep looking at the contact until the prop is clear, then ease the view back to level. */
+  levelOutAt?: number;
   drawAt: number;         // the gun starts back up (length - 0.15)
   framing: Partial<Record<Body, Framing>>;
   allowed?(f: PickFacts): boolean;     // head whole, the arm still on, a clear kick lane
@@ -355,10 +360,11 @@ export interface ExecScene {
 
 /** What a hook may use. Nothing else in the game is reached from a scene file. */
 export interface SceneApi {
+  readonly approach?: import('./approach').Approach;
   readonly ctx: Ctx; readonly enemy: EnemyInstance; readonly char: CharacterInstance; readonly body: Body;
   point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3;             // world
   toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;      // world to view space (the inverse of rig.toWorld)
-  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion; anchorSleeve?: boolean; forearm?: THREE.Vector3 };  // this frame's target, view space: writable
+  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion; anchorSleeve?: boolean; shoulderOffset?: THREE.Vector3; forearm?: THREE.Vector3 };  // this frame's target, view space: writable
   prop(id: PropId): Model;                                              // its parts and sockets (slide, muzzle, blade)
   killNow(spec?: KillSpec): void;                                       // the one kill, through the damage model
   explode(at: THREE.Vector3, radius: number, damage: number): void;     // source execute_<id>, never hurts the player

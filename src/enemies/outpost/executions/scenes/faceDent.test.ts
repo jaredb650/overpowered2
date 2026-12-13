@@ -242,18 +242,21 @@ describe('faceDent scene: contract, registry, timing, and audio cues', () => {
 });
 
 describe('the camera options the face dent added to the core (opt-in)', () => {
-  it('only the face dent, head chop, Claymore and Furrow scenes opt into height tracking or camera rise', () => {
+  it('only the face dent, head chop, pistol, Claymore and Furrow scenes opt into height tracking or camera rise', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
       if (s === faceDent || s.id === 'headChop') continue;
       if (s.fours) expect(s.kill?.headBurst === true, s.id).toBe(s.kill?.region === 'head');
-      else if (['furrowChop', 'furrowTwist'].includes(s.id)) expect(s.kill?.headBurst).toBe(true);
+      else if (['furrowChop', 'furrowTwist', 'pistol', 'floorPistol'].includes(s.id)) expect(s.kill?.headBurst).toBe(true);
       else expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();
       if (!s.fours && (s.id.startsWith('claymore') || s.id.startsWith('furrow'))) {
         expect(riseAt(s, s.length), s.id).toBe(1);
         continue;
       }
-      expect(s.follow, `${s.id} follow`).toBeUndefined();
+      if (s.id === 'pistol' || s.id === 'floorPistol') expect(s.follow).toBe(0.05);
+      else if (s.id === 'takedownBrute') expect(s.follow).toBe(0.045);
+      else if (s.id === 'katanaBehead') expect(s.follow).toBe(0.085);
+      else expect(s.follow, `${s.id} follow`).toBeUndefined();
       for (const k of s.camera) {
         expect(k.level, `${s.id} camera key at ${k.t}`).toBeUndefined();
         expect(k.rise, `${s.id} camera key at ${k.t}`).toBeUndefined();

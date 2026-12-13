@@ -122,11 +122,9 @@ export class FoursPlayback {
 
   // Re-read the struck point on the moving bone at withdrawal and at handoff.
   locate(d: DamageInfo) {
-    const { take } = this;
     const head = d.region === 'head';
     d.bone = head ? H.head : H.chest;
     if (head) d.point.set(0, .113, .018);
-    else if (take === 'ribs') d.point.set(.18, .013, 0);
     else d.point.set(0, .12, -.217);
     this.api.char.bones[d.bone].localToWorld(d.point);
   }
@@ -145,18 +143,15 @@ export class FoursPlayback {
       ctx.gore.kneeBurstHead?.(char, away);
       return;
     }
-    const blade = this.take !== 'ribs';
-    if (blade) {
-      this.api.burstStabPlates?.(point, dir);
-      d.stab = { blade: this.take === 'sword' ? 'katana' : this.take === 'furrow' ? 'knife' : 'claymore', through: true, edge: new Vector3(0, 0, 1).applyQuaternion(this.frame) };
-      if (this.energy) d.vaporize = true;
-    }
+    this.api.burstStabPlates?.(point, dir);
+    d.stab = { blade: this.take === 'sword' ? 'katana' : this.take === 'furrow' ? 'knife' : 'claymore', through: true, edge: new Vector3(0, 0, 1).applyQuaternion(this.frame) };
+    if (this.energy) d.vaporize = true;
     ctx.gore.wound(char, d, 1);
     if (this.energy) return;
     const out = dir.clone().negate();
-    char.addWound(H.chest, point, blade ? .145 : .12);
-    ctx.fx.bloodHit(point, out, blade ? 1.45 : .85);
-    ctx.gore.bleedWound?.(char, H.chest, point, blade ? 3 : 2, { normal: out, duration: 1.6, spurtPower: blade ? 1.3 : .65 });
+    char.addWound(H.chest, point, .145);
+    ctx.fx.bloodHit(point, out, 1.45);
+    ctx.gore.bleedWound?.(char, H.chest, point, 3, { normal: out, duration: 1.6, spurtPower: 1.3 });
   }
 
   withdraw(prev: number, t: number) {

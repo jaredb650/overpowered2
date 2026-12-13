@@ -22,9 +22,9 @@ const drive = (a: number, b: number, t: number) => {
   const u = clamp((t - a) / (b - a));
   return u * u * (1.72 - 0.72 * u);
 };
-const recoil = (t: number, hit: number, recovery: number) => windowed(t, hit, hit + 0.054, hit + 0.092, hit + recovery);
+const recoil = (t: number, hit: number, recovery: number) => windowed(t, hit, hit + 0.056, hit + 0.065, hit + recovery);
 const chamber = (t: number, a: number, hit: number) =>
-  ease(a, hit - 0.135, t) * (1 - drive(hit - 0.101, hit, t));
+  ease(a, hit - 0.109, t) * (1 - drive(hit - 0.101, hit, t));
 const knee = (t: number) => chamber(t, 0.16, FIRST) + ease(0.63, 0.94, t) * (1 - drive(0.978, SECOND, t));
 const spray = new Vector3();
 const v = new Vector3(), q = new Quaternion(), pole = new Vector3(), target = new Vector3();

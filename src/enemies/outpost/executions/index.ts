@@ -55,6 +55,7 @@ import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
+import { bearing, fromApproach, strokeYaw } from './approach';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import { bodyTypeOf } from '../elite/plan';
@@ -1375,8 +1376,9 @@ export class Executions {
 
   private pickFacts(s: Soldier, state: ExecState): PickFacts {
     const sev = s.e.char.severed;
-    const p = this.w.ctx.player.position;
+    const p = this.w.ctx.player.position, v = s.e.position;
     return {
+      approachAngle: BODY_OF[state] === 'stand' ? bearing(p.x - v.x, p.z - v.z, s.e.yaw) : undefined,
       body: BODY_OF[state], state, headWhole: !sev.has('head'),
       // His left arm is at the player's right hand.
       armR: !sev.has('armL') && !sev.has('forearmL'), armL: !sev.has('armR') && !sev.has('forearmR'),
@@ -1460,12 +1462,16 @@ export class Executions {
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.
     if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;
+    if (!ragdoll && (body === 'stand' || body === 'floor')) {
+      const angle = bearing(at.spot.x - at.victim.x, at.spot.z - at.victim.z, e.yaw);
+      scene = fromApproach(scene, angle);
+    }
     const keepBodyInPlace = !!landing || ragdoll || scene.ground !== undefined || scene.takedown === true || scene.behind === true;
     const run: Run = {
       scene, s, e, char: e.char, state, body, ragdoll, t: 0, prev: -1,
       from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
       vFrom: e.position.clone(), vAt: keepBodyInPlace ? e.position.clone() : at.victim.clone(), vYaw0: e.yaw,
-      vYaw: keepBodyInPlace ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
+      vYaw: keepBodyInPlace || scene.approach ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, fatal: false, killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
@@ -1582,7 +1588,8 @@ export class Executions {
           }
         }
         _b.lerpVectors(run.vFrom, run.vAt, k);
-        _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
+        const pullYaw = run.vYaw + (sc.approach?.angle ?? 0);
+        _a.set(Math.sin(pullYaw), 0, Math.cos(pullYaw));
         _b.addScaledVector(_a, Math.max(pull, -run.backRoom));
         _b.y += lift;
         moveToPose(e, this.w, _b);
@@ -1621,7 +1628,7 @@ export class Executions {
       if (!run.fatal && run.prev < sc.killAt && t >= sc.killAt) {
         if (run.fours && sc.kill) {
           const hit = sc.kill;
-          bodyDir(run.e.yaw, hit.dir, _d).normalize();
+          bodyDir(strokeYaw(run.scene, run.e.yaw), hit.dir, _d).normalize();
           run.fours.impact(this.damage(run, hit.type, hit.region, _c, _d, 0, 0));
         }
         this.fatal(run);
@@ -1725,7 +1732,7 @@ export class Executions {
       // holds the look as a plain kill does.
       const from = splitRagdoll && sc.ragdollAt! <= sc.length
         ? Math.min(sc.ragdollAt!, sc.length - 1e-3)
-        : Math.min(sc.killAt + LOOK_HOLD, sc.length - 1e-3);
+        : Math.min(sc.levelOutAt ?? sc.killAt + LOOK_HOLD, sc.length - 1e-3);
       aimPitch *= 1 - smoothstep(from, sc.length, t);
     }
     p.yaw = run.yaw0 + wrapAngle(aimYaw - run.yaw0) * k + _cam.x;
@@ -1887,14 +1894,14 @@ export class Executions {
     else if ('fov' in c) ctx.camera.fovPunch(c.fov[0], c.fov[1]);
     else if ('blood' in c) {
       victimPoint(run.char, c.blood, undefined, _c);
-      if (c.dir) bodyDir(run.e.yaw, c.dir, _d);
+      if (c.dir) bodyDir(strokeYaw(run.scene, run.e.yaw), c.dir, _d);
       else _d.subVectors(_c, ctx.player.eye).normalize();
       ctx.fx.bloodHit(_c, _d, c.amount);
     } else if ('mark' in c) {
       if (!run.e.alive && !c.stab) return;
       if (c.entry) victimPoint(run.char, c.entry.at, c.entry.off, _c);
       else victimPoint(run.char, c.mark, undefined, _c);
-      if (c.dir) bodyDir(run.e.yaw, c.dir, _d).normalize();
+      if (c.dir) bodyDir(strokeYaw(run.scene, run.e.yaw), c.dir, _d).normalize();
       else _d.subVectors(_c, ctx.player.eye).normalize();
       const d = this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0);
       if (c.bone !== undefined) d.bone = c.bone;
@@ -1932,7 +1939,7 @@ export class Executions {
   /** A slice plane on him to the world: its point (the bone's point plus `off`) and its normal (his body axes). */
   planeOf(run: Run, pl: SlicePlane, point: THREE.Vector3, normal: THREE.Vector3): void {
     victimPoint(run.char, pl.at, pl.off, point);
-    bodyDir(run.e.yaw, pl.normal, normal).normalize();
+    bodyDir(strokeYaw(run.scene, run.e.yaw), pl.normal, normal).normalize();
   }
 
   /** The one kill, through the damage model, no hit-stop: score, morale, Dread, chatter and stats all see an ordinary death. */
@@ -1941,7 +1948,7 @@ export class Executions {
     const { ctx } = this.w;
     const e = run.e;
     victimPoint(run.char, spec.at, undefined, _c);
-    bodyDir(e.yaw, spec.dir, _d).normalize();
+    bodyDir(strokeYaw(run.scene, e.yaw), spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     run.fours?.locate(d);
     if (spec.gib) d.gib = true;
@@ -2816,7 +2823,7 @@ function hasProp(hands: MaybeHands, id: PropId): boolean {
 /** Gore as the katana's scenes use it (piece E3, optional until it lands). */
 type MaybeGore = {
   precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: SliceOpts, vaporize?: boolean): void;
-  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
+  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean, plates?: readonly THREE.Mesh[]): void;
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
   throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void;
   flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
@@ -2883,6 +2890,7 @@ class Api implements SceneApi {
   get enemy(): EnemyInstance { return this.r.e; }
   get char(): CharacterInstance { return this.r.char; }
   get body(): Body { return this.r.body; }
+  get approach() { return this.r.scene.approach; }
   get lane(): THREE.Vector3 | null { return this.r.hasLane ? this.r.lane : null; }
   get limb(): CorpseHit | null { return this.r.limb; }
   point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
@@ -2949,12 +2957,12 @@ class Api implements SceneApi {
     return topOf(this.r.char, p, out);
   }
   bodyDir(d: V3, out: THREE.Vector3): THREE.Vector3 {
-    return bodyDir(this.r.e.yaw, d, out);
+    return bodyDir(strokeYaw(this.r.scene, this.r.e.yaw), d, out);
   }
   crescent(plane: SlicePlane, start: V3, arc: number, radius: number, kind: SlashKind): void {
     const run = this.r;
     this.x.planeOf(run, plane, _ap, _an);
-    bodyDir(run.e.yaw, start, _as).normalize();
+    bodyDir(strokeYaw(run.scene, run.e.yaw), start, _as).normalize();
     this.x.w.ctx.fx.slash(_ap, _an, _as, arc, radius, kind, run.energy ? 2 : 0.45);
   }
   cutLine(plane: SlicePlane): void {
@@ -2962,7 +2970,8 @@ class Api implements SceneApi {
     const gore = this.x.w.ctx.gore as MaybeGore;
     if (!gore.cutLine || !run.e.alive) return;
     this.x.planeOf(run, plane, _ap, _an);
-    gore.cutLine(run.char, _ap.clone(), _an.clone(), run.energy);
+    const plates = run.e.plates?.filter(p => p.hp > 0 && p.mesh.visible).map(p => p.mesh);
+    gore.cutLine(run.char, _ap.clone(), _an.clone(), run.energy, plates);
   }
   precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean; cleave?: boolean }): void {
     const run = this.r;

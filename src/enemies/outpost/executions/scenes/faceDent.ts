@@ -1281,7 +1281,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
     if (t >= WIND && t <= PUNCH + 0.018) {
       // The fist cocked beside the right cheek, on the screen; through the hold it is still going back (1.5 cm) and up.
       const coil = inOut(seg(t, WIND, HOLD_WIND));
-      screenPctToView(viewCamera, SCREEN.windR[0] + 1.5 * coil, SCREEN.windR[1] - 1.5 * coil, 0.15 - 0.012 * coil, _v3);
+      screenPctToView(viewCamera, SCREEN.windR[0] + 2.4 * coil, SCREEN.windR[1] - 2.4 * coil, 0.15 - 0.018 * coil, _v3);
       // Knuckles at his face the whole way, the fist never turning: no wrist roll.
       victimNoseWorld(char, _w);
       ctx.viewmodel.toView(_w, _v4);
@@ -1601,7 +1601,7 @@ const camera: CamKey[] = [
   { t: GRAB, yaw: 0, pitch: CAM_PITCH_STAND, drop: 0, rise: 0, free: 0 },
   // Turns right with the shoulder and lifts a touch; still for the hold. A kneeling man is on his feet by here.
   { t: WIND, yaw: CAM_YAW_WIND, pitch: CAM_PITCH_STAND + 0.015, drop: -0.012, rise: 1, free: 0, hold: true },
-  { t: HOLD_WIND, yaw: CAM_YAW_WIND, pitch: CAM_PITCH_STAND + 0.015, drop: -0.012, rise: 1, free: 0, hold: true },
+  { t: HOLD_WIND, yaw: CAM_YAW_WIND - 0.017, pitch: CAM_PITCH_STAND + 0.028, drop: -0.023, rise: 1, free: 0, hold: true },
   // Back through the middle with the punch, a hair past it, and down with the weight of it.
   { t: PUNCH, yaw: 0.008, pitch: CAM_PITCH_STAND - 0.015, drop: 0.02, rise: 1, free: 0, hold: 'dead' },
   { t: PUNCH_STAY, yaw: 0, pitch: CAM_PITCH_STAND - 0.005, drop: 0.012, rise: 1, free: 0, hold: true },

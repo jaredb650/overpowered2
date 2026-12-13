@@ -371,6 +371,7 @@ const HANDS_LIMP = { hands: 1, x: 0.04, y: -0.58, z: 0.16, flare: 0.05 } as cons
 
 const scene: ExecScene = {
   id: 'takedownStab',
+  smooth: true,
   takedown: true,
   bodies: ['back'],
   length: LENGTH,
@@ -391,10 +392,10 @@ const scene: ExecScene = {
   camera: [
     { t: GLIDE_END, yaw: 0, pitch: 0, drop: -0.06 },
     { t: CLAMP, yaw: -0.02, pitch: -0.015, drop: -0.04, ease: 'out' },
-    { t: WINDUP, yaw: -0.04, pitch: 0.02, drop: -0.05, ease: 'inOut' },
+    { t: WINDUP, yaw: -0.054, pitch: 0.043, drop: -0.077, ease: 'inOut' },
     { t: PLUNGE, yaw: -0.03, pitch: -0.045, drop: -0.01, ease: 'in' },
-    { t: TWIST_MID, yaw: -0.02, pitch: -0.055, drop: 0.04, ease: 'inOut' },
-    { t: HOLD_END, yaw: -0.02, pitch: -0.055, drop: 0.06, ease: 'inOut' },
+    { t: TWIST_MID, yaw: 0.015, pitch: -0.069, drop: 0.061, ease: 'inOut' },
+    { t: HOLD_END, yaw: -0.028, pitch: -0.045, drop: 0.083, ease: 'inOut' },
     { t: PULL_END, yaw: 0, pitch: -0.03, drop: 0.22, ease: 'inOut' },
     { t: LENGTH - 0.02, yaw: 0, pitch: 0, drop: 0, ease: 'inOut' },
   ],

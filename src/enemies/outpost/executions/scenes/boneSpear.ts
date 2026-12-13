@@ -263,17 +263,17 @@ const right: readonly HandKey[] = [
   { t: 0.28, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed },
   // 0.52: up past the right of his head and over the player's own, out of the top of the screen. Still to 0.58.
   { t: TOP1, at: { view: HIGH1 }, ...OVERHEAD, pose: BLADE, ease: 'out' },
-  { t: TOP1 + TOP_HOLD, at: { view: [HIGH1[0], HIGH1[1] + 0.01, HIGH1[2]] }, ...OVERHEAD, pose: BLADE },
+  { t: TOP1 + TOP_HOLD, at: { view: [HIGH1[0] + 0.004, HIGH1[1] + 0.011, HIGH1[2] + 0.006] }, ...OVERHEAD, pose: BLADE },
   // 0.65: the whole arm down onto his upper arm, faster all the way: over half a metre in 0.07 s.
-  { t: CHOP1, at: { view: HIT1 }, ...LANDED, pose: BLADE, ease: 'in' },
+  { t: CHOP1, at: { view: HIT1 }, ...LANDED, pose: BLADE, ease: 'in', hold: 'dead' },
   // Through it: the arm folds under the hand.
   { t: CHOP1 + 0.07, at: { view: [HIT1[0], HIT1[1] - 0.11, HIT1[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
   { t: HAUL, at: { view: [0.26, -0.04, -0.36] }, ...RAISED, pose: BLADE, ease: 'inOut' },
   // 1.10: over the head again, higher. Still to 1.16.
   { t: TOP2, at: { view: HIGH2 }, ...OVERHEAD, pose: BLADE, ease: 'out' },
-  { t: TOP2 + TOP_HOLD, at: { view: [HIGH2[0], HIGH2[1] + 0.01, HIGH2[2]] }, ...OVERHEAD, pose: BLADE },
+  { t: TOP2 + TOP_HOLD, at: { view: [HIGH2[0] + 0.006, HIGH2[1] + 0.012, HIGH2[2] + 0.005] }, ...OVERHEAD, pose: BLADE },
   // 1.24: down onto the back of his elbow.
-  { t: CHOP2, at: { view: HIT2 }, ...LANDED, pose: BLADE, ease: 'in' },
+  { t: CHOP2, at: { view: HIT2 }, ...LANDED, pose: BLADE, ease: 'in', hold: 'dead' },
   { t: CHOP2 + 0.07, at: { view: [HIT2[0], HIT2[1] - 0.09, HIT2[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
   // Away, low and right, and out: the left hand does the rest.
   { t: CHOP2 + 0.22, at: { view: [0.3, -0.42, -0.36] }, palm: [-0.5, 0.2, -0.84], fingers: [-0.2, 0.8, -0.56], pose: HANDS.relaxed, ease: 'inOut' },
@@ -1096,6 +1096,7 @@ function end(api: SceneApi): void {
 
 const scene: ExecScene = {
   id: 'boneSpear',
+  smooth: true,
   bodies: ['stand', 'kneel'],
   long: true,
   length: LENGTH,

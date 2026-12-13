@@ -64,7 +64,7 @@ export function stroke(
 
 const point = new THREE.Vector3(), offset = new THREE.Vector3();
 const a = bladePose(), b = bladePose(), pose = bladePose();
-// Settle on the locked target for a frame even at 30 fps, so the carry never fights the release.
+// Lock the target a frame ahead at 30 fps. Let the elbows carry into the next wind as soon as the edge clears.
 const braceTime = 0.035;
 const exitSpeed = 3.6;
 
@@ -170,7 +170,7 @@ export class Swing {
     } else {
       const begin = prev?.s.to ?? this.show;
       const end = next ? next.s.from - braceTime : this.hide;
-      const u = seg(t, prev ? begin + (next ? 0.032 : 0.07) : begin, end);
+      const u = seg(t, prev ? begin + (next ? 0.032 : 0.04) : begin, end);
       // Let chained cuts flow straight into the next load. On a finishing blow the arms catch
       // the weight, give a few degrees, then spring back before lowering the guard.
       if (prev) {
@@ -182,7 +182,7 @@ export class Swing {
       if (next) next.sample(api, -next.s.wind, b);
       const chain = prev && next;
       carryBlade(pose, prev ? a : this.start, next ? b : this.finish, inOut(u),
-        chain ? 0.09 * (next.s.sweep[1] > 0 ? -1 : 1) : 0.055, -0.055, 0.11);
+        chain ? 0.118 * (next.s.sweep[1] > 0 ? -1 : 1) : 0.078, next ? -0.087 : -0.055, 0.14);
     }
     wield(api, pose);
     api.katana.trail(!!next && t >= next.s.from + 0.015, 0.075);

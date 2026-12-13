@@ -141,7 +141,7 @@ describe('the floorPistol scene: its numbers', () => {
   it('shot cues fire on KILL and contact gap is 2 to 4 cm off his skull (E4, S16)', () => {
     const at = floorPistol.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
     const has = (f: (c: Cue) => boolean): boolean => at.some(f);
-    expect(has(c => 'sound' in c && c.sound === 'ultramag_shot')).toBe(true);
+    expect(has(c => 'sound' in c && c.sound === 'ultramag_shot' && c.at === 'player' && (c.volume ?? 1) === 1)).toBe(true);
     expect(has(c => 'kick' in c && c.kick[0] === -0.05 && c.kick[1] === 0)).toBe(true);
     expect(has(c => 'shake' in c && c.shake === 0.3)).toBe(true);
     expect(has(c => 'call' in c && c.call === 'shot')).toBe(true);
@@ -526,6 +526,19 @@ describe('the floorPistol scene on the real Outpost (E1, E3, E4)', () => {
     Object.assign(ACTIVE, saved);
   });
 
+  it.each([0, Math.PI / 2, Math.PI, -Math.PI / 2])('preserves the prone root at yaw %f through contact', yaw => {
+    const g = game();
+    const s = g.man('floored');
+    s.e.yaw = yaw;
+    g.run(0.3);
+    expect(g.start(s)).toBe(true);
+    const start = s.e.position.clone();
+    g.run(0.42);
+    expect(s.e.yaw).toBeCloseTo(yaw);
+    expect(s.e.position.distanceTo(start)).toBeLessThan(0.001);
+    g.run(1);
+  });
+
   for (const mode of ['floored', 'crawling'] as const) {
     it(`${mode} soldier: targeted, eye drops 0.60..0.90 m by 0.25 s and returns, one kill at 0.70 s by execute_floorPistol, free at 1.25 s`, () => {
       const g = game();
@@ -565,6 +578,7 @@ describe('the floorPistol scene on the real Outpost (E1, E3, E4)', () => {
       expect(hurt).toBe(0);
       // One kill at 0.70 s through Outpost.killOutright (`execute_floorPistol`).
       expect(kills.length).toBe(1);
+      expect(vi.mocked(g.ctx.gore.headshot).mock.calls.map(call => call[3])).toEqual(['burst']);
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
       const d = kills[0]!.k.damage;

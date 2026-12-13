@@ -21,6 +21,7 @@
  * `exec-measure.mjs`. Everything else a hook may call (gore, sounds, effects, kills) is a no-op here.
  */
 import * as THREE from 'three';
+import { strokeYaw } from './approach';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
 import { HumanoidAnimator } from '../../../characters/animation/HumanoidAnimator';
 import { postureShape } from '../../../characters/animation/postures';
@@ -189,18 +190,18 @@ export function layDown(char: CharacterInstance, lie: Lie): void {
  * `yaw`. `ragdoll`: the keys do not move him (a downed man is a physics body the core leaves alone).
  */
 export function stageStandIn(
-  body: Body, dist: number, opts: { type?: EnemyId; lie?: Lie; anchor?: VictimPoint | null } = {},
+  body: Body, dist: number, opts: { type?: EnemyId; lie?: Lie; yaw?: number; anchor?: VictimPoint | null } = {},
 ): { char: CharacterInstance; lie: Lie | null; pos: THREE.Vector3; yaw: number; ragdoll: boolean; laid: boolean } {
   const char = standIn(opts.type ?? 'trooper');
   const lying = body === 'floor' || body === 'downed';
   const lie = lying ? (opts.lie ?? LIE_OF[body]) : null;
   if (lie) layDown(char, lie);
   const pos = new THREE.Vector3(0, body === 'kneel' ? -KNEEL_DROP : 0, -dist);
-  let yaw = 0;
+  let yaw = opts.yaw ?? 0;
   // Where he fell (a ragdoll, or a `ground` scene's man): the core stands the player `dist` from the floor under the anchor.
   const laid = body === 'downed' || (lying && opts.anchor != null);
   if (laid) {
-    yaw = Math.PI / 2;
+    yaw = opts.yaw ?? Math.PI / 2;
     char.root.position.set(0, 0, 0);
     char.root.rotation.set(0, yaw, 0);
     char.root.updateMatrixWorld(true);
@@ -240,7 +241,7 @@ export function armCheck(
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
   if (!scene.framing[body]) notes.push(`the scene has no framing for ${body}: 0.6 m, aimed at his sternum, used`);
-  const stage = stageStandIn(body, framing.dist, { type: opts.type, lie: opts.lie, anchor: scene.ground?.anchor ?? null });
+  const stage = stageStandIn(body, framing.dist, { type: opts.type, lie: opts.lie, yaw: scene.approach ? -scene.approach.angle : undefined, anchor: scene.ground?.anchor ?? null });
   const char = stage.char;
   if (scene.air) {
     stage.pos.z = 0;
@@ -301,11 +302,12 @@ export function armCheck(
     viewmodel: { execHands: hands }, weapons: { fitted: opts.mods },
   };
   const real: Record<string, unknown> = {
+    approach: scene.approach,
     ctx: new Proxy(context, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : nothing) }),
     enemy, char, body, energy: false, lane: null, limb: null, katana,
     point: (p: VictimPoint, out: THREE.Vector3) => victimPoint(char, p, undefined, out),
     topOf: (p: VictimPoint, out: THREE.Vector3) => topOf(char, p, out),
-    bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(enemy.yaw, d, out),
+    bodyDir: (d: V3, out: THREE.Vector3) => bodyDir(strokeYaw(scene, enemy.yaw), d, out),
     toView,
     hand: (side: 'L' | 'R') => (side === 'L' ? hands.L : hands.R),
     prop: (id: PropId) => hands.prop(id),
@@ -449,7 +451,8 @@ export function armCheck(
     if (!ragdolled) {
       // The core's sum: his spot (moved `framing.side` across, turned away for `back`), `pull` along the way he faces, `lift` up, `yaw` on his own.
       const y0 = stage.yaw + baseYaw;
-      char.root.position.set(stage.pos.x + sideX + Math.sin(y0) * pull, stage.pos.y + lift, stage.pos.z + Math.cos(y0) * pull);
+      const pullYaw = y0 + (scene.approach?.angle ?? 0);
+      char.root.position.set(stage.pos.x + sideX + Math.sin(pullYaw) * pull, stage.pos.y + lift, stage.pos.z + Math.cos(pullYaw) * pull);
       char.root.rotation.set(0, y0 + yaw, 0);
       enemy.yaw = y0 + yaw;
       char.root.updateMatrixWorld(true);

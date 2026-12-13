@@ -13,9 +13,9 @@ function impact(api: SceneApi, s: Stroke, last: boolean): void {
   const [x, y] = sweep;
   api.point(plane.at, origin);
   api.bodyDir(sweep, velocity);
-  // The slice itself stages crossed and surviving plates. Shorter blows only knock off what they pass through.
-  if (effect !== 'split') {
-    const width = effect === 'line' ? 0.43 : 0.16;
+  // A scoring pass leaves both the plate and the mark for the return cut.
+  if (effect !== 'split' && effect !== 'line') {
+    const width = 0.16;
     from.copy(origin).addScaledVector(velocity, -width);
     to.copy(origin).addScaledVector(velocity, width);
     api.burstPlatesAlong?.(from, to, velocity);

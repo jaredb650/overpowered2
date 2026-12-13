@@ -1,4 +1,4 @@
-// node tools/fours/render.mjs [face ribs stock pistol sword claymore]
+// node tools/fours/render.mjs [face stock pistol sword claymore furrow]
 // Set FPS=60 for a sequence, ANGLE=1 for profile, WIDTH=1920 for full resolution.
 // Use an in-memory bundle and local assets. No server or changes to the game.
 import { chromium } from 'playwright-core';

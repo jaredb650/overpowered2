@@ -47,6 +47,8 @@ export function guardFrame(dir: THREE.Vector3, edge: THREE.Vector3, out: THREE.Q
  * half a turn about the hilt's line, the fingers wrapping toward the other side of the blade). Left out: `poseKatana` picks.
  */
 export interface KatanaTurn {
+  /** Mirror the two wrists across the hilt for an overhead cut. */
+  overhead?: boolean;
   /**
    * The right hand: `false`/`true` as above, or a number 0..1 for a hand part way through sliding round the hilt from
    * `gripR` (0) to `gripRturn` (1) (`ExecHands.slideGrip`): a regrip over several frames, the blade where it is posed.
@@ -81,6 +83,8 @@ export function poseKatana(
   hands.R.pose.set(HANDS.hilt);
   if (reverse) {
     hangRight(hands, guard, 'gripRrev', prop);
+  } else if (turn?.overhead && prop === 'katana') {
+    hangRight(hands, guard, 'gripRchop', prop);
   } else if (typeof turn?.R === 'number') {
     // Sliding round the hilt from one grip to the other: the fingers ease open half way and close again, no knuckle flip.
     hands.setProp(prop, 'R', hands.propShown(prop));
@@ -104,7 +108,9 @@ export function poseKatana(
   if (grip === 'reversePommel') {
     hands.gripTarget(prop, 'pommelL', hands.L.position, hands.L.quaternion);
   } else if (grip === 'two') {
-    if (turn?.L !== undefined) {
+    if (turn?.overhead && prop === 'katana') {
+      hands.gripTarget(prop, 'gripLchop', hands.L.position, hands.L.quaternion);
+    } else if (turn?.L !== undefined) {
       hands.gripTarget(prop, turn.L ? 'gripLturn' : 'gripL', hands.L.position, hands.L.quaternion);
     } else {
       hands.gripTarget(prop, 'gripL', hands.L.position, hands.L.quaternion);

@@ -1,7 +1,7 @@
 /**
  * Execution `katanaCuts`, the thousand cuts (docs/proposals/katana-executions.md section 7.5).
  * Six one-handed zig-zag cuts in under half a second, each leaving an afterimage streak and a thin cut line on him;
- * then a still pause with the sword held high while he breathes and trembles with the lines on him; then a shudder, he
+ * then a high guard that gradually sinks while he breathes and trembles with the lines on him; then a shudder, he
  * is cut along the real planes (A, B, C, D standing; A, B, C kneeling; E is a line only) and held together as the katana
  * multi-slash holds its pieces: every line sprays blood in turn, highest first, with the slice spray's hiss, and then
  * the pieces slide apart off each other with his insides showing (gore's `HeldSlice`, `KillSpec.spray`). The energy
@@ -10,8 +10,8 @@
  *
  * Four parts in the order they play:
  *   1. THE WIND-UP   (0.18 to 0.36)  one-handed rise over the right shoulder, then still (0.32 to 0.36)
- *   2. THE SIX CUTS  (0.36 to 0.81)  six 0.05 s plane arcs with 0.03 s edge turns between them; Cut 6 stops dead
- *   3. THE PAUSE     (0.81 to 1.44)  blade held still in the world; precut at 0.86; shudder at 0.93; cut and held at
+ *   2. THE SIX CUTS  (0.36 to 0.81)  three pairs of 40 ms arcs with wider turns between pairs; Cut 6 stops dead
+ *   3. THE PAUSE     (0.81 to 1.44)  sword gives at the elbow; precut at 0.86; shudder at 0.93; cut and held at
  *                                     1.00; the lines spray 1.02 to 1.22, 0.05 s apart; the pieces part at 1.32
  *   4. THE SHAKE     (1.44 to 2.07)  katanaShake.ts, given the pause pose
  */
@@ -37,12 +37,13 @@ export const SHOW = 0.18;
 export const WIND_START = 0.2;
 export const WIND_END = 0.32;
 export const BURST_START = 0.36;
-/** Each cut takes 0.05 s, spaced every 0.08 s (0.03 s recovery turn between cuts). */
-export const CUT_LEN = 0.05;
-export const CUT_STEP = 0.08;
-export const CUT_HIT_OFF = 0.03;
-/** Cut 6 stops dead here; the sword stays high and still through the pause and the kill. */
-export const STOP = BURST_START + 5 * CUT_STEP + CUT_LEN; // 0.81
+/** Quick return within each pair, longer reset between planes. Keep each
+ * crossing visible even at 30 Hz. Sound, flinch and contact use the same clock. */
+export const CUT_LEN = 0.04;
+export const CUT_HIT_OFF = 0.025;
+const stroke = (from: number) => ({ from, hit: +(from + CUT_HIT_OFF).toFixed(3), to: +(from + CUT_LEN).toFixed(3) });
+/** The sword stays high, then yields through the reveal. */
+export const STOP = 0.81;
 /** Ribbon off and gore precut prepared while he stands with the lines on him. */
 export const PRECUT_AT = 0.86;
 /** First shudder near the end of the pause. */
@@ -112,27 +113,27 @@ export interface CutSpec {
 
 export const CUT_SPECS: readonly CutSpec[] = [
   {
-    index: 0, from: 0.36, to: 0.41, hit: 0.39, plane: PLANE_A, line: true,
+    index: 0, ...stroke(0.365), plane: PLANE_A, line: true,
     pitch: 1.15, kickYaw: 0.012, crescentStart: [0.6, 0.8, 0], cutDir: [-0.6, -0.8, -0.2], bloodAmount: 0.6,
   },
   {
-    index: 1, from: 0.44, to: 0.49, hit: 0.47, plane: PLANE_B, line: true,
+    index: 1, ...stroke(0.43), plane: PLANE_B, line: true,
     pitch: 1.22, kickYaw: -0.012, crescentStart: [-1, 0, 0], cutDir: [1, 0, -0.2],
   },
   {
-    index: 2, from: 0.52, to: 0.57, hit: 0.55, plane: PLANE_E, line: true,
+    index: 2, ...stroke(0.53), plane: PLANE_E, line: true,
     pitch: 1.3, kickYaw: 0.012, crescentStart: [1, 0, 0], cutDir: [-1, 0, -0.2],
   },
   {
-    index: 3, from: 0.6, to: 0.65, hit: 0.63, plane: PLANE_C, line: true,
+    index: 3, ...stroke(0.597), plane: PLANE_C, line: true,
     pitch: 1.38, kickYaw: -0.012, crescentStart: [-0.6, 0.8, 0], cutDir: [0.6, -0.8, -0.2], bloodAmount: 1,
   },
   {
-    index: 4, from: 0.68, to: 0.73, hit: 0.71, plane: PLANE_D, line: true, lineStandOnly: true,
+    index: 4, ...stroke(0.697), plane: PLANE_D, line: true, lineStandOnly: true,
     pitch: 1.46, kickYaw: 0.012, crescentStart: [1, 0, 0], cutDir: [-1, -0.2, -0.2],
   },
   {
-    index: 5, from: 0.76, to: 0.81, hit: 0.79, plane: PLANE_A, line: false,
+    index: 5, ...stroke(0.765), plane: PLANE_A, line: false,
     pitch: 1.55, kickYaw: -0.012, crescentStart: [-0.6, -0.8, 0], cutDir: [0.6, 0.8, -0.2],
   },
 ];
@@ -167,16 +168,6 @@ interface ArcParams {
   /** Right hand turn locked for the entire cut (`false` = gripR, `true` = gripRturn). */
   readonly turnR: boolean;
 }
-
-/**
- * Six zig-zag arcs:
- * - Each cut sweeps ~86-96 deg at guard radius 0.30-0.32 m => guard travel ~0.44-0.54 m (>= 0.25 m) and tip travel
- *   ~1.7-2.0 m (>= 1.0 m), with 0 deg edge lead and 0 deg blade roll.
- * - Active arc runs over [from + ARC_PAD_IN, to - ARC_PAD_OUT] so at 60 fps at most 3 frame intervals (<= 0.050 s)
- *   exceed 1 m/s.
- */
-const ARC_PAD_IN = 0.013;
-const ARC_PAD_OUT = 0.014;
 
 /**
  * Elliptical planar arc `(aC + rA*cos(th), bC + rB*sin(th), th)` for Plane A (Cuts 1 & 6):
@@ -343,13 +334,11 @@ function evalCutArc(api: SceneApi, idx: number, u: number, out: BladePose): Blad
 
 const _ea = new THREE.Vector3();
 const _eb = new THREE.Vector3();
-const _side = new THREE.Vector3();
 
 /**
- * Recovery turn between two zig-zag cuts whose edges are roughly opposite: lerps guard and blade direction,
- * and rolls the edge about the blade axis through the upper (+Y) hemisphere so the wrist never twists underneath.
+ * Between opposing cuts, let the forearm lead the point and turn the edge inside the grip.
  */
-function blendRecovery(out: BladePose, a: BladePose, b: BladePose, u: number): BladePose {
+function blendRecovery(out: BladePose, a: BladePose, b: BladePose, u: number, turned: boolean): BladePose {
   out.guard.lerpVectors(a.guard, b.guard, u);
   // Tuck the elbow between cuts, keeping the point clear during the change of edge.
   out.guard.z += 0.064 * u * (1 - u);
@@ -357,17 +346,10 @@ function blendRecovery(out: BladePose, a: BladePose, b: BladePose, u: number): B
   // Project start and end edge vectors into the plane perpendicular to out.dir.
   _ea.copy(a.edge).addScaledVector(out.dir, -a.edge.dot(out.dir)).normalize();
   _eb.copy(b.edge).addScaledVector(out.dir, -b.edge.dot(out.dir)).normalize();
-  // Right-handed basis (_ea, _side) perpendicular to out.dir, choosing _side to have positive Y (upper roll).
-  _side.crossVectors(out.dir, _ea).normalize();
-  if (_side.y < 0) _side.negate();
-  const cosA = Math.max(-1, Math.min(1, _ea.dot(_eb)));
-  const sinA = _side.dot(_eb);
-  // Pick the positive angle [0, 2*PI) if sinA >= 0 (rolls through +_side / upper hemisphere), else wrap into [0, PI]
-  // when _eb is already in the upper half or [PI, 2*PI] -> always pass through +_side (upper hemisphere).
-  let ang = Math.atan2(sinA, cosA);
-  if (cosA < -0.7 && ang < 0) ang += 2 * Math.PI;
-  const theta = ang * u;
-  out.edge.copy(_ea).multiplyScalar(Math.cos(theta)).addScaledVector(_side, Math.sin(theta)).normalize();
+  // Interpolate the wrist's two facing directions, then apply exactly
+  // the opposite half turn to the steel as the palm slides round the hilt.
+  out.edge.lerpVectors(_ea, _eb.negate(), u).normalize()
+    .applyAxisAngle(out.dir, (turned ? 1 : -1) * Math.PI * u);
   return out;
 }
 
@@ -377,6 +359,7 @@ function blendRecovery(out: BladePose, a: BladePose, b: BladePose, u: number): B
 
 const _pose = bladePose();
 const _stopPose = bladePose();
+const regrip: KatanaTurn = { Rway: 1 };
 const _footA = new THREE.Vector3();
 const _e1A = new THREE.Vector3();
 const _e2A = new THREE.Vector3();
@@ -422,7 +405,7 @@ function frame(api: SceneApi, t: number): void {
   if (!snap.ready) return;
 
   // 4. THE SHAKE from SHAKE_AT onward.
-  if (stopped && shakeFrame(api, t, SHAKE_AT, _stopPose, HOLD)) return;
+  if (stopped && shakeFrame(api, t, SHAKE_AT, _pose, HOLD)) return;
 
   // 1. THE WIND-UP (0.18 to 0.36): rises smoothly to Cut 1's start pose by 0.32, holds dead still 0.32 to 0.36.
   if (t < BURST_START) {
@@ -447,7 +430,7 @@ function frame(api: SceneApi, t: number): void {
     return;
   }
 
-  // 2. THE SIX CUTS (0.36 to 0.81) with 0.03 s recovery turns between them.
+  // 2. THE SIX CUTS (0.36 to 0.81) in three pairs.
   if (!stopped) {
     if (t < STOP) {
       let handled = false;
@@ -455,11 +438,8 @@ function frame(api: SceneApi, t: number): void {
       for (let i = 0; i < CUT_SPECS.length; i++) {
         const c = CUT_SPECS[i]!;
         if (t <= c.to) {
-          const activeFrom = c.from + (i === 0 ? 0.017 : ARC_PAD_IN);
-          const activeTo = c.to - (i === 0 ? 0.004 : ARC_PAD_OUT);
-          const s = seg(t, activeFrom, activeTo);
-          const s2 = s * s;
-          const u = inOut(s2);
+          const s = seg(t, c.from, c.to);
+          const u = inOut(s * (0.55 + 0.45 * s));
           if (i === 0 && wound) {
             evalPlaneAFromBasis(api, 0, u, _footA, _e1A, _e2A, _pose);
           } else {
@@ -477,9 +457,11 @@ function frame(api: SceneApi, t: number): void {
             evalCutArc(api, i, 1, _pA);
           }
           evalCutArc(api, i + 1, 0, _pB);
-          const u = inOut(seg(t, c.to + 0.014, next.from - 0.014));
-          blendRecovery(_pose, _pA, _pB, u);
-          turn = _pose.edge.x > 0.15 ? TURN_TURNED : TURN_PLAIN;
+          const u = inOut(seg(t, c.to, next.from));
+          blendRecovery(_pose, _pA, _pB, u, ARCS[i]!.turnR);
+          // Counter the edge change by sliding the palm around the hilt.
+          regrip.R = ARCS[i]!.turnR ? 1 - u : u;
+          turn = regrip;
           handled = true;
           break;
         }
@@ -489,12 +471,20 @@ function frame(api: SceneApi, t: number): void {
       return;
     }
 
-    // 3. THE PAUSE (0.81 to 1.44): capture Cut 6's exact stop pose and hold dead still while he breathes and splits.
+    // 3. THE PAUSE (0.81 to 1.44): catch the last cut and lower the elbow while the cuts open.
     evalCutArc(api, 5, 1, _stopPose);
     stopped = true;
   }
 
-  api.katana.pose(_stopPose.guard, _stopPose.dir, _stopPose.edge, 'one', TURN_TURNED);
+  // A quick check at the shoulder gives way to a slower draw back into the shake.
+  const settle = inOut(seg(t, STOP, SHAKE_AT));
+  const age = t - STOP;
+  _pose.guard.copy(_stopPose.guard);
+  _pose.guard.y += 0.041 * Math.sin(27 * age) * Math.exp(-age * 11) - 0.105 * settle;
+  _pose.guard.x += 0.065 * settle;
+  _pose.dir.copy(_stopPose.dir);
+  _pose.edge.copy(_stopPose.edge);
+  api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', TURN_TURNED);
 }
 
 /** Energy blade sparks colour. */
@@ -659,11 +649,7 @@ const cues: readonly Cue[] = ([
  */
 const turns: readonly { from: number; to: number }[] = [
   { from: 0.18, to: 0.325 },
-  { from: 0.41, to: 0.44 },
-  { from: 0.49, to: 0.52 },
-  { from: 0.57, to: 0.60 },
-  { from: 0.65, to: 0.68 },
-  { from: 0.73, to: 0.76 },
+  ...CUT_SPECS.slice(1).map((c, i) => ({ from: CUT_SPECS[i]!.to, to: c.from })),
   shakeTurn(SHAKE_AT),
 ];
 
@@ -681,12 +667,12 @@ const victim: ExecScene['victim'] = [
   { t: 0.2, shape: { ...HANDS_UP, sway: 0.012, shift: 0.002, bend: -0.02, roll: -0.03, head: -0.08, tremble: 1.8 }, rate: 18 },
   { t: 0.29, shape: { ...HANDS_UP, sway: -0.012, shift: 0.016, bend: -0.08, roll: 0.03, head: -0.18, tremble: 1.8 }, rate: 18 },
   // Six hit jolts (rate 30): alternating roll +/-0.08, bend +/-0.05, head nod, hands sinking UP -> HALF -> LOW.
-  { t: 0.39, shape: { ...HANDS_UP, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.12, tremble: 0 }, rate: 30 },
-  { t: 0.47, shape: { ...HANDS_UP, sway: -0.008, shift: 0.01, bend: -0.05, roll: -0.08, head: -0.1, tremble: 0 }, rate: 30 },
-  { t: 0.55, shape: { ...HANDS_HALF, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.14, tremble: 0 }, rate: 30 },
-  { t: 0.63, shape: { ...HANDS_HALF, sway: -0.008, shift: 0.01, bend: -0.05, roll: -0.08, head: -0.1, tremble: 0 }, rate: 30 },
-  { t: 0.71, shape: { ...HANDS_LOW, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.12, tremble: 0 }, rate: 30 },
-  { t: 0.79, shape: { ...HANDS_LOW, sway: -0.006, shift: 0.008, bend: -0.04, roll: -0.07, head: -0.08, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[0]!.hit, shape: { ...HANDS_UP, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.12, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[1]!.hit, shape: { ...HANDS_UP, sway: -0.008, shift: 0.01, bend: -0.05, roll: -0.08, head: -0.1, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[2]!.hit, shape: { ...HANDS_HALF, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.14, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[3]!.hit, shape: { ...HANDS_HALF, sway: -0.008, shift: 0.01, bend: -0.05, roll: -0.08, head: -0.1, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[4]!.hit, shape: { ...HANDS_LOW, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.12, tremble: 0 }, rate: 30 },
+  { t: CUT_SPECS[5]!.hit, shape: { ...HANDS_LOW, sway: -0.006, shift: 0.008, bend: -0.04, roll: -0.07, head: -0.08, tremble: 0 }, rate: 30 },
   // Pause (0.82 to 1.00): settles cleanly before 0.86 precut, breathes & trembles slightly, shudders at 0.93,
   // and settles back within gore's 2 cm poseSlack by 1.00 so the precut is reused.
   { t: 0.82, shape: { ...HANDS_LOW, sway: 0.0, shift: 0.004, bend: 0.01, roll: 0.0, head: 0.04, tremble: 0.25 }, rate: 60 },
@@ -724,14 +710,12 @@ const scene: ExecScene = {
   victim,
   cues,
   kill: KILL_STAND,
-  cuts: [
-    { from: 0.36, to: 0.41, noStop: true },
-    { from: 0.44, to: 0.49, noWind: true, noStop: true },
-    { from: 0.52, to: 0.57, noWind: true, noStop: true },
-    { from: 0.6, to: 0.65, noWind: true, noStop: true },
-    { from: 0.68, to: 0.73, noWind: true, noStop: true },
-    { from: 0.76, to: 0.81, noWind: true },
-  ],
+  // Measure the cutting part of each arc. A sample spanning the roll at
+  // either end belongs to recovery, not the edge-leading contact.
+  cuts: CUT_SPECS.map(({from, to}, i) => ({
+    from: from + 0.005, to: to - 0.005,
+    noWind: i !== 0, noStop: i !== CUT_SPECS.length - 1,
+  })),
   turns,
   // The keyed tracks pass through their keys (scene.ts `smoothAt`); the blade is the hooks' own (`bladeArc`).
   smooth: true,
