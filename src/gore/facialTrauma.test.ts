@@ -9,7 +9,9 @@ import type { CharacterInstance, CorpseHit, Ctx, DamageInfo, FaceFit } from '../
 import { Gore4 } from '../core/gore4';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
-import { cranialCut, flapSites, rimHeight, sectionDistance } from './cranial';
+import { cranialCut, flapSites, rimHeight, sectionDistance, sectionGeometry, trimSection } from './cranial';
+import { CranialMaterial } from './cranialMaterial';
+import { ROWS, SIDES } from './cranialMotion';
 import { facePeel } from './facePeel';
 import { hingedJawGeometry, jawGeometry } from './faceParts';
 import { OpenDepth } from '../characters/anatomy/open';
@@ -80,6 +82,39 @@ function setup() {
 }
 
 describe('facial trauma', () => {
+  it('passes a later corpse contact through the posed head to the same socket without moving the pose', () => {
+    const { hit, head, step, find, c, effects } = setup();
+    const name = 'socket' + FacePart.leftEye;
+    hit(left);
+    step();
+    const snapshot = effects.snapshot(c)!;
+    effects.restore(c, snapshot);
+    step();
+    const socket = find(name) as THREE.Mesh;
+    const position = socket.geometry.getAttribute('position');
+    const first = position.count - 8 * (ROWS * SIDES + 1);
+    const centre = () => {
+      const p = new V();
+      for (let i = 0; i < SIDES; i++) p.add(new V().fromBufferAttribute(position, first + (ROWS - 1) * SIDES + i));
+      return p.divideScalar(SIDES);
+    };
+    const start = centre(), pose = head.matrixWorld.clone();
+    const point = start.clone().add(socket.position);
+    const dir = new V(0, 0, 1).transformDirection(pose);
+    hit(point, 0.011, undefined, { dir }, 0, true);
+    // An unrelated contact later in the frame cannot consume this one.
+    hit(back, 0.01, undefined, {}, 0, true);
+    step();
+    expect(find(name)).toBe(socket);
+    expect(head.matrixWorld).toEqual(pose);
+    expect(centre().z - start.z).toBeGreaterThan(0.002);
+    expect(effects.snapshot(c)!.released).toBe(snapshot.released);
+    const version = (position as THREE.BufferAttribute).version;
+    step(true);
+    expect(find(name)).toBeUndefined();
+    expect((position as THREE.BufferAttribute).version).toBe(version);
+  });
+
   it('inherits local wear from two earlier contacts when a larger section first opens', () => {
     const open = (prior: boolean) => {
       const { c, crown, hit, effects, step, find } = setup();
@@ -176,6 +211,13 @@ describe('facial trauma', () => {
     expect(book.torn).toBe(false);
     const state = book.save(), snap = effects.snapshot(c);
     spawn.mockClear();
+    // Even if the surface book can no longer supply the original cell, a
+    // distant bake must keep the lining that was present at the handoff.
+    expect(snap?.wear?.some(w => w.remaining.some(k => k < 1))).toBe(true);
+    book.clear();
+    effects.restore(c, snap);
+    settle();
+    expect(area()).toBeCloseTo(worn, 6);
     book.load(state);
     effects.restore(c, snap);
     settle();
@@ -606,6 +648,30 @@ describe('facial trauma', () => {
       expect(g.getAttribute('position').array.every(Number.isFinite)).toBe(true);
     }
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('removes the full moving strip when a crossing cuts its fitted section root', () => {
+    const { c, head } = setup();
+    const at = new V(0.004, fit.eyeY + 0.067, 0.1);
+    const section = cranialCut(fit, at, at.clone().setZ(-0.1), 0.028, 0.048, false)!;
+    const g = sectionGeometry(c.mesh, section, 1);
+    const pos = g.getAttribute('position'), stripSize = ROWS * SIDES + 1;
+    // Nine hard fragments, nine soft strips and five cords. The first
+    // moving strip follows the first hard fragment.
+    const first = pos.count - 22 * stripSize;
+    const root = new V();
+    for (let j = 0; j < SIDES; j++) root.add(new V().fromBufferAttribute(pos, first + j));
+    root.divideScalar(SIDES);
+    const cut = { centre: root, half: new V(0.003, 0, 0), radius: 0.001, section: false };
+    trimSection(g, section, [section, cut]);
+    const material = new CranialMaterial();
+    material.bind(new THREE.Group().add(new THREE.Mesh(g)));
+    material.hit(root, undefined, 0, new V(0, 0, -1), 0.022, 0);
+    material.update(c, head.matrixWorld, 0, 1 / 60, true);
+    for (let i = 0; i < stripSize; i++) {
+      expect(new V().fromBufferAttribute(pos, first + i).distanceTo(root)).toBeLessThan(1e-6);
+    }
+    expect(new V().fromBufferAttribute(pos, pos.count - 1).distanceTo(root)).toBeGreaterThan(0.01);
   });
 
   it('accepts an exit through the face, with one release on a later hit and no eye regrowth after restore', () => {

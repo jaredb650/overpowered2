@@ -6,33 +6,15 @@ import { WoundKind, WoundRegion } from '../characters/anatomy/wounds';
 import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
+import { CranialMotion, ROWS, SIDES, type Rim, type RimBinding, type Strip } from './cranialMotion';
 import { Soup, tissue, tube } from './stumps/kit';
 
 const V = THREE.Vector3, smooth = THREE.MathUtils.smoothstep;
-const SIDES = 6, ROWS = 5;
-type Site = 'section' | 'socket' | 'mouth' | 'exit';
-type Layer = 'soft' | 'hard' | 'cord';
-interface Strip {
-  first: number;
-  end: number;
-  root: THREE.Vector3;
-  layer: Layer;
-  seed: number;
-  remaining: number;
-  kick: number;
-  struckAt: number;
-}
-interface Rim {
-  strips: Strip[];
-  rest: Float32Array;
-  site: Site;
-}
-
 const rims = new WeakMap<THREE.BufferGeometry, Rim>();
 
 /** Work in the modeller's own coordinates. The final curve of the section,
  * the depth of a socket and the rotation of an exit all come from its owner. */
-export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Site, scale: number, phase: number) {
+export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Rim['site'], scale: number, phase: number) {
   if (!Gore4.anatomy) return;
   const strips: Strip[] = [];
   const section = site === 'section', eye = site === 'socket';
@@ -50,7 +32,7 @@ export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Sit
     const length = Math.min(radius * reach, (section ? 0.041 : 0.022) * scale);
     const width = Math.min(radius * 0.24, (section ? 0.014 : 0.009) * scale) * (0.63 + 0.36 * rand(j + 36));
     const curl = (rand(j + 73) - 0.5) * length;
-    const add = (layer: Layer) => {
+    const add = (layer: Strip['layer']) => {
       const hard = layer === 'hard', cord = layer === 'cord';
       const first = s.vertices;
       const path = Array.from({ length: ROWS }, (_, i) => {
@@ -87,13 +69,41 @@ export function layCranialRim(s: Soup, ring: readonly THREE.Vector3[], site: Sit
       strip.root.multiplyScalar(1 / SIDES);
     }
     const rest = new Float32Array(pos.array.subarray(3 * strips[0]!.first));
-    rims.set(g, { strips, rest, site });
+    const normal = g.getAttribute('normal') as THREE.BufferAttribute;
+    const normals = Gore4.tissue ? new Float32Array(normal.array.subarray(3 * strips[0]!.first)) : undefined;
+    if (normals) normal.setUsage(THREE.DynamicDrawUsage);
+    rims.set(g, { strips, rest, normals, site, phase });
     if (g.boundingSphere) g.boundingSphere.radius += 0.03 * scale;
   };
 }
 
 const at = new V(), delta = new V(), inward = new V(), anchor = new V(), speed = new V(), local = new V();
 const inverse = new THREE.Quaternion(), toMesh = new THREE.Quaternion();
+
+/** A moving strip cannot keep triangles beyond a severed link. Shorten it
+ * at the first missing row and retain its closed end. At a lost root it
+ * disappears completely. The surrounding static wall still clips per face. */
+export function trimCranialRim(g: THREE.BufferGeometry, removed: (p: THREE.Vector3) => boolean,
+  mesh?: THREE.Mesh): number {
+  if (!Gore4.tissue) return Infinity;
+  const rim = rims.get(g);
+  if (!rim) return Infinity;
+  const first = rim.strips[0]!.first;
+  for (const strip of rim.strips) {
+    for (let i = 0; i < ROWS; i++) {
+      at.setScalar(0);
+      const row = strip.first - first + i * SIDES;
+      for (let k = 0; k < SIDES; k++) at.add(delta.fromArray(rim.rest, 3 * (row + k)));
+      at.multiplyScalar(1 / SIDES);
+      if (mesh) at.applyQuaternion(mesh.quaternion).add(mesh.position);
+      if (removed(at)) {
+        strip.remaining = Math.min(strip.remaining, i / ROWS);
+        break;
+      }
+    }
+  }
+  return first;
+}
 
 /** Re-read the existing cells on edits and restoration. A point on the far
  * face, a stain or an unrelated piece of the rig cannot shorten this edge. */
@@ -122,10 +132,18 @@ function erode(mesh: THREE.Mesh, rim: Rim, char: CharacterInstance, scale: numbe
   }
 }
 
-/** One damped displacement per moving head. The free ends follow acceleration
- * and gravity. Bone only recedes, and every root stays buried in its own rim. */
+export interface RimWear {
+  name: string;
+  phase: number;
+  at: THREE.Vector3;
+  remaining: Float32Array;
+}
+
+/** A fitted opening owns its material. With tissue disabled the earlier
+ * shared displacement still drives the same geometry and local erosion. */
 export class CranialMaterial {
-  private readonly active: { mesh: THREE.Mesh; rim: Rim }[] = [];
+  private readonly active: RimBinding[] = [];
+  private readonly motion = Gore4.tissue ? new CranialMotion() : undefined;
   private readonly prev = new V();
   private readonly velocity = new V();
   private readonly offset = new V();
@@ -137,20 +155,47 @@ export class CranialMaterial {
   private dirty = false;
   private idle = 0;
 
-  hit(entry: THREE.Vector3, exit: THREE.Vector3 | undefined, now: number): void {
+  hit(entry: THREE.Vector3, exit: THREE.Vector3 | undefined, now: number, dir: THREE.Vector3,
+    radius: number, exitRadius: number): void {
+    this.dirty = true;
+    if (this.motion) return this.motion.hit(entry, exit, now, dir, radius, exitRadius);
     this.entry.copy(entry);
     if (exit) this.exit.copy(exit);
     else this.exit.copy(entry);
     this.contactAt = now;
-    this.dirty = true;
   }
 
-  bind(group: THREE.Group): void {
+  /** Only persistent losses travel through a distant bake. After a refit
+   * a surviving root may have moved outside the cell that first eroded it. */
+  snapshot(): RimWear[] | undefined {
+    if (!this.motion) return;
+    let wear: RimWear[] | undefined;
+    for (const { mesh, rim } of this.active) {
+      if (!rim.strips.some(s => s.remaining < 1)) continue;
+      (wear ??= []).push({ name: mesh.name, phase: rim.phase, at: mesh.position.clone(),
+        remaining: Float32Array.from(rim.strips, s => s.remaining) });
+    }
+    return wear;
+  }
+
+  bind(group: THREE.Group, removed?: (p: THREE.Vector3) => boolean, wear?: RimWear[]): void {
+    const old = this.motion && this.active.slice();
     this.active.length = 0;
     for (const mesh of group.children) {
       if (!(mesh instanceof THREE.Mesh)) continue;
       const rim = rims.get(mesh.geometry);
-      if (rim) this.active.push({ mesh, rim });
+      if (!rim) continue;
+      // The owner rebuilds every section and exit when even one changes.
+      // Their stable fitting phases identify surviving rows across the swap.
+      const before = old?.find(o => o.rim.site === rim.site && o.mesh.name === mesh.name &&
+        o.rim.phase === rim.phase && o.mesh.position.equals(mesh.position) && o.mesh.quaternion.equals(mesh.quaternion));
+      if (removed && rim.site !== 'section') trimCranialRim(mesh.geometry, removed, mesh);
+      if (before && rim !== before.rim) this.motion!.inherit(before.rim, rim);
+      const saved = this.motion && wear?.find(w => w.name === mesh.name && w.phase === rim.phase && w.at.equals(mesh.position));
+      if (saved && saved.remaining.length === rim.strips.length) {
+        for (const [i, strip] of rim.strips.entries()) strip.remaining = Math.min(strip.remaining, saved.remaining[i]!);
+      }
+      this.active.push({ mesh, rim });
     }
     this.dirty = true;
   }
@@ -158,6 +203,12 @@ export class CranialMaterial {
   update(char: CharacterInstance, matrix: THREE.Matrix4, now: number, dt: number, near: boolean): void {
     if (!this.active.length) return;
     const { scale, eyeY } = char.faceFit!;
+    if (this.motion) {
+      if (this.dirty) for (const { mesh, rim } of this.active) erode(mesh, rim, char, scale);
+      this.motion.update(this.active, matrix, now, dt, scale, near, this.dirty);
+      this.dirty = false;
+      return;
+    }
     if (this.dirty) {
       for (const { mesh, rim } of this.active) {
         erode(mesh, rim, char, scale);
