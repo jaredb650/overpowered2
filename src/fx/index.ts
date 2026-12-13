@@ -9,9 +9,10 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
-  SliceFxKind, SurfaceKind, TracerKind,
+  SliceFxKind, SurfaceKind, TracerKind, WoundHit,
 } from '../core/contracts';
 import { FxCore } from './core';
+import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
@@ -59,6 +60,7 @@ const CASING_KINDS = Object.keys(CASINGS) as CasingKind[];
 
 class Fx implements FxSystem {
   private core!: FxCore;
+  private readonly flecks = new ContactFlecks();
   private emitters!: EmitterPool;
   private kneeTrails!: KneeTrailPool;
   private readonly casingEvent: GameEvents['fx:casing'] = { position: new THREE.Vector3(), kind: 'pistol', strength: 0 };
@@ -117,6 +119,10 @@ class Fx implements FxSystem {
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
     impact(this.core, position, normal, surface, scale);
+  }
+
+  castFlecks(hit: WoundHit): void {
+    this.flecks.cast(this.core, hit);
   }
 
   glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {

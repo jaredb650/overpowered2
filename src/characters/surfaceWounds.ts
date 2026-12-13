@@ -1,10 +1,14 @@
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import type { Vector3 } from 'three';
+import { Family, type DamageFamily } from '../gore/damageFamily';
+import { EXTRA_IDENTITY, EXTRA_WOUNDS } from './anatomy/glsl';
+import { imprint } from './anatomy/imprint';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
 
 const EMPTY: readonly DamageCell[] = [];
-type SurfaceSnapshot = ReturnType<WoundBook['save']> & { damage?: Float32Array };
+type SurfaceSnapshot = ReturnType<WoundBook['save']> & { damage?: Float32Array; identity?: Float32Array };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
@@ -13,13 +17,23 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   private damage?: DamageMemory;
+  private identity?: Float32Array;
+
+  /** A view into the skeleton's existing upload. The snapshot prefix stops
+   * before the transient cavity, so save and adopt the used records explicitly. */
+  private marks(): Float32Array | undefined {
+    if (this.identity) return this.identity;
+    const at = this.first + (EXTRA_IDENTITY - EXTRA_WOUNDS) * 4;
+    if (!Gore4.identity || at + MAX_WOUNDS * 4 > this.texels.length) return;
+    return this.identity = this.texels.subarray(at, at + MAX_WOUNDS * 4);
+  }
   damageRevision = 0;
 
   get cells(): readonly DamageCell[] {
     return this.damage?.cells ?? EMPTY;
   }
 
-  override add(wound: WoundSpec, surface = false, bone = -1): void {
+  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3): void {
     const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
     const prior = memory?.find(wound, surface, bone);
     const count = this.count;
@@ -34,6 +48,8 @@ export class SurfaceWoundBook extends WoundBook {
       this.append(mark);
     }
     const i = this.lastSlot;
+    const marks = family ? this.marks() : this.identity;
+    if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
     memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (this.torn && count === this.count) this.markTears();
@@ -47,6 +63,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.identity?.fill(0);
     this.damage = undefined;
     this.damageRevision++;
     this.torn = this.refit = false;
@@ -54,6 +71,8 @@ export class SurfaceWoundBook extends WoundBook {
 
   override adopt(from: WoundBook): void {
     super.adopt(from);
+    this.identity?.fill(0);
+    if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
     this.damageRevision++;
     this.markTears();
@@ -61,12 +80,15 @@ export class SurfaceWoundBook extends WoundBook {
 
   override save(): SurfaceSnapshot {
     const saved: SurfaceSnapshot = super.save();
+    if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
     if (this.damage) saved.damage = this.damage.save();
     return saved;
   }
 
   override load(saved: SurfaceSnapshot): void {
     super.load(saved);
+    this.identity?.fill(0);
+    if (saved.identity) this.marks()?.set(saved.identity);
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
     this.damageRevision++;
     this.markTears();
@@ -74,6 +96,11 @@ export class SurfaceWoundBook extends WoundBook {
 
   protected override remove(i: number, ordered = false): void {
     super.remove(i, ordered);
+    if (this.identity) {
+      const last = this.count;
+      this.identity.copyWithin(i * 4, (ordered ? i + 1 : last) * 4, (last + 1) * 4);
+      this.identity.fill(0, last * 4, (last + 1) * 4);
+    }
     this.damage?.remove(i, this.count, ordered);
   }
 

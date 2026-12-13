@@ -251,6 +251,10 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   if (surface) {
     v.copy(surface.point);
     n.copy(surface.normal).negate();
+    if (hit.family) {
+      bone.updateWorldMatrix(true, false);
+      m.copy(bone.matrixWorld).invert();
+    }
   } else {
     bone.updateWorldMatrix(true, false);
     m.copy(bone.matrixWorld).invert();
@@ -283,7 +287,8 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
     spec.hx = spec.hy = spec.hz = 0;
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
-  book.add(spec, surface !== undefined, boneIndex);
+  const travel = hit.family ? u.copy(hit.along ?? hit.travel ?? hit.dir).transformDirection(m) : undefined;
+  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel);
 }
 
 interface AttachedProp {

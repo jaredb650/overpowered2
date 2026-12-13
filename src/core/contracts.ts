@@ -700,6 +700,9 @@ export interface SeveredLimb {
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
+  /** Surface response only. Travel can differ from the inward axis of a scrape. */
+  family?: import('../gore/damageFamily').DamageFamily;
+  travel?: THREE.Vector3;
   surface?: SurfaceImpact;
   bone: number;
   point: THREE.Vector3;
@@ -1156,6 +1159,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** Local fibres, grit or embers, consumed during the call. */
+  castFlecks?(hit: WoundHit): void;
   /** Shards across the disappearing pane, in its own frame. */
   glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void;
   /**

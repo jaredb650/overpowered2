@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAVITY, CavitationTuning, cavityEnvelope, cavityGirth, cavityOf, cavityPush, cavitySize, headBurstSwell, headRingRadius, PELLET_CAVITY, PELLET_MAX, SHOTGUNS, shotgunWeight } from './cavitation';
 import { DevFlags } from '../core/devflags';
 import { MAX_WOUNDS } from '../characters/anatomy/wounds';
-import { BONE_TEXTURE_SIZE, CAV_PULSES, CAV_TEXELS, CAVITY_VERTEX, EXTRA_ALL, EXTRA_CAV, EXTRA_STRATA, EXTRA_TEXELS } from '../characters/anatomy/glsl';
+import { BONE_TEXTURE_SIZE, CAV_PULSES, CAV_TEXELS, CAVITY_VERTEX, EXTRA_ALL, EXTRA_CAV, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_TEXELS } from '../characters/anatomy/glsl';
 
 describe('temporary cavitation: the envelope', () => {
   const T = CavitationTuning;
@@ -218,7 +218,8 @@ describe('temporary cavitation: texels and shader', () => {
   it('keeps its pulses after the texels a severed limb or a corpse copies, and they fit the biggest rig', () => {
     expect(EXTRA_CAV).toBe(EXTRA_TEXELS);
     expect(EXTRA_STRATA).toBe(EXTRA_TEXELS + CAV_PULSES * CAV_TEXELS);
-    expect(EXTRA_ALL).toBe(EXTRA_STRATA + MAX_WOUNDS);
+    expect(EXTRA_IDENTITY).toBe(EXTRA_STRATA + MAX_WOUNDS);
+    expect(EXTRA_ALL).toBe(EXTRA_IDENTITY + MAX_WOUNDS);
     expect(46 * 4 + EXTRA_ALL).toBeLessThanOrEqual(BONE_TEXTURE_SIZE * BONE_TEXTURE_SIZE);
   });
 

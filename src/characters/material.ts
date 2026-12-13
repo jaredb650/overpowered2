@@ -11,6 +11,7 @@ import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
@@ -178,6 +179,9 @@ uniform float uRim;
 uniform float uFill;
 uniform float uSpec;
 uniform float uMost;
+#ifdef OP2_IMPRINT
+uniform float uImprintTime;
+#endif
 #ifdef OP2_ATLAS
 varying vec2 vAtlasUv;
 uniform sampler2D tAtlasA;
@@ -747,6 +751,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     // Burnt away (stage 3a): a hole in a charred body is a hole in a crust: no blood round it, its wall and rim charred
     // meat, from the soot line (gore/fire.ts FireTuning.sootFrom, char 0.5) on, as gore makes its pieces dry.
     float wCooked = ${BURN_AWAY ? 'smoothstep(0.35, 0.55, min(burn, 1.0))' : '0.0'};
+    ${IMPRINT_BEGIN}
     for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
       if (i >= wounds) break;
       int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -769,6 +774,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
+      ${IMPRINT_FIND}
       // Fire and the energy blade seal what they burn: no blood stain round a sear or burn.
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.
@@ -1035,6 +1041,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sRough = mix(sRough, 0.8, pit);
       sWoundH -= pit * 0.012;
     }
+    ${IMPRINT_FINISH}
   }
   #endif
 
@@ -1340,6 +1347,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   if (bloodMap && DevFlags.rivulets) material.defines = { ...material.defines, OP2_RIVULETS: 1 };
   if (o.far) material.defines = { ...material.defines, OP2_FAR: 1 };
   if (o.wounds) material.defines = { ...material.defines, OP2_WOUNDS: 1 };
+  if (o.wounds && !o.far && Gore4.identity) material.defines = { ...material.defines, OP2_IMPRINT: 1 };
   if (o.wounds && !o.far && CAVITY && Gore4.contact && DevFlags.compression) material.defines = { ...material.defines, OP2_CONTACT: 1 };
   if (o.wounds && DevFlags.layeredWounds) material.defines = { ...material.defines, OP2_LAYERED_WOUNDS: 1 };
   if (o.wounds && DevFlags.layeredWounds && DevFlags.distanceMarks) material.defines = { ...material.defines, OP2_DISTANCE_MARKS: 1 };
@@ -1360,6 +1368,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
     shader.uniforms.uRim = { value: o.rim ?? 0.3 };
     shader.uniforms.uSpec = { value: o.spec ?? 1 };
     shader.uniforms.uMost = { value: o.most ?? 0 };
+    if (o.wounds && !o.far && Gore4.identity) shader.uniforms.uImprintTime = { get value() { return ctx.time.elapsed; } };
     shader.uniforms.uFill = { value: 0.75 };
     if (atlas) {
       shader.uniforms.tAtlasA = { value: o.atlasA };

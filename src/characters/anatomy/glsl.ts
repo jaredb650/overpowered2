@@ -71,7 +71,9 @@ export const CAV_TEXELS = 3;
 /** Every extra texel a body uses, the swells included. */
 export const EXTRA_STRATA = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
 // Derived at a surface edit or restore, using existing space after the transient swells.
-export const EXTRA_ALL = EXTRA_STRATA + MAX_WOUNDS;
+/** Per-mark tangent, material family, repeat stage and world contact time. */
+export const EXTRA_IDENTITY = EXTRA_STRATA + MAX_WOUNDS;
+export const EXTRA_ALL = EXTRA_IDENTITY + MAX_WOUNDS;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
