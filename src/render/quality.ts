@@ -50,6 +50,34 @@ export const QUALITY: readonly QualityPreset[] = [
 
 export const DEFAULT_QUALITY = 2;
 
+export interface GraphicsProfile {
+  gpu: string;
+  level: number;
+  reason: string;
+}
+
+/** Conservative first allocation. The browser can obscure the GPU, round memory or limit
+ * threads. Never infer VRAM, or penalize a desktop for a missing or single small CPU hint. */
+export function graphicsProfile(gpu: string, threads = 0, memory = 0): GraphicsProfile {
+  const small = threads > 0 && threads <= 4 && memory > 0 && memory <= 4;
+  const integrated = /^(Intel (?:HD|UHD|Iris)|Radeon Vega|Mali-|Adreno)/i.test(gpu);
+  if (gpu === 'Software') return { gpu, level: 0, reason: 'Software rendering detected.' };
+  if (small && (integrated || memory <= 2 || threads <= 2)) {
+    return { gpu, level: 0, reason: 'The browser reports limited CPU and memory.' };
+  }
+  if (integrated || small) {
+    return { gpu, level: 1, reason: integrated ? 'A lighter starting point for this graphics chip.' : 'Limited CPU and memory reported.' };
+  }
+  return { gpu, level: DEFAULT_QUALITY, reason: '' };
+}
+
+/** Older saves have only a numeric preset. Keep treating those as deliberate choices. */
+export function manualQuality(value: { quality?: unknown; autoQuality?: unknown } | null): number | undefined {
+  const level = value?.quality;
+  if (value?.autoQuality === true || typeof level !== 'number' || !Number.isFinite(level)) return;
+  return Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1);
+}
+
 /** Where the settings screen keeps the player's choices (`ui/settings.ts`, which checks the two agree). */
 export const SETTINGS_KEY = 'op2.settings.v1';
 
@@ -60,8 +88,7 @@ export const SETTINGS_KEY = 'op2.settings.v1';
 export function savedQuality(fallback: number = DEFAULT_QUALITY): number {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SETTINGS_KEY);
-    const level = raw ? (JSON.parse(raw) as { quality?: unknown }).quality : undefined;
-    if (typeof level === 'number' && Number.isFinite(level)) return Math.min(Math.max(Math.round(level), 0), QUALITY.length - 1);
+    if (raw) return manualQuality(JSON.parse(raw)) ?? fallback;
   } catch {
     // Blocked or corrupt storage: the default.
   }

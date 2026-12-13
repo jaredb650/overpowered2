@@ -21,6 +21,7 @@ export class PauseScreen implements Screen {
   private items;
   private restart;
   private title = span('pz-title', 'Paused');
+  private performance = span('pz-hint pz-performance');
 
   /** Co-op host: "End match" takes everyone out, so it asks first: the second press within `CONFIRM_MS` does it. */
   private armedAt = -Infinity;
@@ -45,6 +46,7 @@ export class PauseScreen implements Screen {
       div('pz-left',
         this.title,
         div('mm-list', ...this.items.map(i => i.el)),
+        this.performance,
         hint,
       ),
       div('pz-right', this.stats),
@@ -71,6 +73,10 @@ export class PauseScreen implements Screen {
     nav.left = nav.right = null;
     this.hintShown.set(false);
     this.stats.replaceChildren(...statRows(this.hud.report));
+    const guide = this.hud.performance;
+    const warning = guide.profile.gpu === 'Software' ? 'Software rendering detected.' : guide.advice;
+    this.performance.textContent = warning ? warning + '  Settings → Performance' : '';
+    this.performance.hidden = !warning;
   }
 
   /** Co-op leaves for the lobby page, never the main menu. */

@@ -18,11 +18,6 @@ const FLOOR_GAIN_MS = 1;
 /** Rest after a fruitless descent. The cause, such as a browser capping rAF on battery, rarely clears sooner. */
 const GIVE_UP_S = 30;
 
-function drsFlag(): boolean | null {
-  const flag = new URLSearchParams(location.search).get('drs');
-  return flag === null ? null : flag === '1';
-}
-
 /**
  * Follows the frame interval and steps internal resolution. It drops quickly and climbs slowly, and
  * because vsync hides headroom a climb is only ever a trial: each failed one doubles the wait before
@@ -30,8 +25,9 @@ function drsFlag(): boolean | null {
  * because those are not trustworthy under ANGLE on Metal.
  */
 export class DynamicResolution {
-  /** Off under automation, so screenshots do not depend on how busy the machine was. `?drs=1` forces it on, `?drs=0` off. */
-  enabled = drsFlag() ?? !navigator.webdriver;
+  /** The benchmark can explicitly request scaling in a fresh automated profile.
+   * A shared demo URL must never opt a player in. */
+  constructor(public enabled = navigator.webdriver === true && new URLSearchParams(location.search).get('drs') === '1') {}
   private index = 0;
   private smoothed = 16.7;
   private previous = 16.7;

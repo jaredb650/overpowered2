@@ -69,3 +69,15 @@ it('does not jump to full resolution if a later fight costs more than the openin
   expect(d.scale).toBe(0.62);
   expect(d.starved).toBe(false);
 });
+
+it('starts at full preset resolution for players even when opening a shared benchmark link', async () => {
+  vi.stubGlobal('navigator', { webdriver: false });
+  const { DynamicResolution } = await import('./DynamicResolution');
+  for (const search of ['', '?drs=1']) {
+    vi.stubGlobal('location', { search });
+    const d = new DynamicResolution();
+    expect(d.enabled).toBe(false);
+    expect(run(d, 20, 40)).toBe(0);
+    expect(d.scale).toBe(1);
+  }
+});

@@ -1413,6 +1413,7 @@ export interface InstinctHudState {
 }
 
 export interface HudSystem extends GameSystem {
+  performanceSample?(sample: import('./frameHealth').FrameSample): void;
   /** Top-centre banner, e.g. 'WAVE 5'. */
   banner(text: string, subtext?: string, color?: string): void;
   /** Kill feed line. */

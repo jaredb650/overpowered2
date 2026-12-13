@@ -517,7 +517,7 @@ frame's own update already steers the ones it took):
 - Let go when it leaves the few: at strength 0.97 or more it is handed back on that frame (`giveBack`, the 4a hand-back
   that keeps its speed); weaker, it is no longer kept and is handed back once it is calm, as in 4a.
 - **The setting:** "Physical bodies" in Settings, Video: Off / 4 / 6 / 8 / 12 / 16, **default 8** (`PHYSICAL_BODY_COUNTS`,
-  `Settings.bodies`). The automatic step-down cuts it to 0.75 and then 0.5 of that on a machine missing 60
+  `Settings.bodies`). If enabled, the automatic step-down cuts it to 0.75 and then 0.5 of that on a machine missing 60
   (`AlwaysOnTuning.ease`, by `GoreLoad.ease`). The cheat panel (Test Range) has a row of the same counts, BODIES section.
 
 **Impact and recovery.** Physics applies the impulse to the visible body. With `StandTuning.animFlinch` at zero,
@@ -3121,7 +3121,7 @@ turned off"). **At High or Ultra quality with Mess at Standard, every number is 
 | Burning bodies that light the floor (`fireLights`) | **Graphics quality** | Medium 2 of 3, Low 1 |
 | Limb wear, the flinch, the hand to the wound, blood on the gun | nothing | measured as free: painted in the skin's own shader, or a few bones of animation |
 
-**The automatic step-down** (`LoadGovernor`, run once a frame from `Gore.update` by `stepLoad`). The game already
+**The automatic step-down** (`LoadGovernor`, run once a frame from `Gore.update` by `stepLoad`). With adaptive optimization enabled, the game
 lowers its resolution when frames are missed (`render/DynamicResolution.ts`); that answers a slow GPU, and what the gore
 update costs is on the processor (below, "The whole update: what it costs"). So when the smoothed frame interval stays
 over 18.4 ms for two seconds **and** resolution is already at 0.8 or under, or has gone through its range and given up
@@ -3134,8 +3134,8 @@ after thirty seconds at 60, and that wait doubles (to four minutes) each time gi
 | 2 | Dead bodies simulating at once 14 to 10, bodies dying on their feet at once 8 to 4, and enemies no longer wake the dead they walk into (the player's own push is never eased). Characters 13, in full 4. One struck part in four, one light |
 
 A step never shortens a decal ring or retires pieces (only a setting does: `applyLoad(ctx, trim)`), so nothing leaves the
-floor in front of the player but the heap settling. It is off wherever dynamic resolution is off (under automation, or
-`?drs=0`), so a test's picture does not depend on the machine's load; `?drs=1` turns both on in a test. A new run starts
+floor in front of the player but the heap settling. It is off by default and whenever dynamic resolution is off.
+A fresh automated test can turn both on with `?drs=1`. A new run starts
 from the settings (`resetLoad`). Each screen eases its own in co-op: none of this is a rule of the game.
 
 **Switches:** `?messrest=0` (bodies at rest keep no capsules: the flat carpet from before), `?messpush=0` (nothing at
@@ -3500,7 +3500,7 @@ Crucible with eight enemies, 13.6 to 15.6 with eighteen at 2.7 M triangles) fit 
   lights at most out of the preset's eight.
 - **Memory:** above. About 0.2 GB more than the old game on a machine that shares 8 GB between everything.
 
-**What a fresh install gets:** High quality, Mess at Standard, dynamic resolution and the step-down on. By these
+**The original test configuration** used High quality, Standard Mess and adaptive optimization. Fresh installs now use hardware-based starting quality and Standard Mess, with adaptive optimization off. By these
 figures a machine like the owner's M1 plays an ordinary fight as it did, and the worst case better than the old game
 did (which did not hold 60 there either: 46). **Nothing here was run on a laptop.** The first things to check on one
 are the heap fight with the dev overlay up, and memory with other programs open.

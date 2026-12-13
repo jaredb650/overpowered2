@@ -17,6 +17,7 @@ import {
 import type { Nav, NavItem } from './nav';
 import { PHYSICAL_BODY_LABELS } from '../../enemies/alwaysOn';
 import { menuButton } from './parts';
+import { performancePanel, warningText } from './performancePanel';
 import type { Screen } from './Screens';
 
 interface Rebinder {
@@ -213,6 +214,7 @@ export class SettingsScreen implements Screen {
   private nav: Nav | null = null;
   private note: Label;
   private refreshers: (() => void)[] = [];
+  private refreshPerformance: () => void;
 
   constructor(private readonly ctx: Ctx, private readonly hud: Hud, private readonly settings: Settings) {
     const changed = () => {
@@ -226,12 +228,17 @@ export class SettingsScreen implements Screen {
     const qualityTick = () => {
       changed();
       applyQuality(this.ctx, this.settings);
+      this.refreshPerformance();
       this.ctx.audio.play?.('ui_toggle');
+    };
+    const effectsTick = () => {
+      tick();
+      this.refreshPerformance();
     };
     const s = settings;
     const pct = (v: number) => `${Math.round(v * 100)}`;
     const sensitivity = new Slider('Mouse sensitivity', ...SENSITIVITY_RANGE, 0.05, () => s.sensitivity, v => { s.sensitivity = v; }, v => v.toFixed(2), tick, SENSITIVITY_CURVE);
-    const fov = new Slider('Field of view', ...FOV_RANGE, 1, () => s.fov, v => { s.fov = v; }, v => `${v}`, tick);
+    const fov = new Slider('Field of view', ...FOV_RANGE, 1, () => s.fov, v => { s.fov = v; }, v => `${v}`, effectsTick);
     const motion = new Slider('Parkour camera motion', 0, 1, 0.05, () => s.movementMotion, v => { s.movementMotion = v; }, pct, tick);
     const invert = new Stepper('Invert mouse', ['Off', 'On'], () => (s.invertY ? 1 : 0), v => { s.invertY = v === 1; }, tick);
     const hop = new Stepper('Hold jump to hop', ['Off', 'On'], () => (s.holdToHop ? 1 : 0), v => { s.holdToHop = v === 1; }, tick);
@@ -240,10 +247,36 @@ export class SettingsScreen implements Screen {
     const master = new Slider('Master volume', 0, 1, 0.05, () => s.master, v => { s.master = v; }, pct, tick);
     const sfx = new Slider('Effects volume', 0, 1, 0.05, () => s.sfx, v => { s.sfx = v; }, pct, tick);
     const music = new Slider('Music volume', 0, 1, 0.05, () => s.music, v => { s.music = v; }, pct, tick);
-    const quality = new Stepper('Graphics quality', QUALITY_LEVELS, () => s.quality, v => { s.quality = v; }, qualityTick);
-    const bodies = new Stepper('Physical bodies', PHYSICAL_BODY_LABELS, () => s.bodies, v => { s.bodies = v; }, tick);
-    const gore = new Stepper('Gore', GORE_LEVELS, () => s.gore, v => { s.gore = v; }, tick);
-    const mess = new Stepper('Mess', MESS_NAMES, () => s.mess, v => { s.mess = v; }, tick);
+    const guide = hud.performance;
+    const qualityNames = ['Auto', ...QUALITY_LEVELS];
+    // Keep the original controls in General and Gore. Both copies edit one settings object.
+    const makePerformanceControls = () => [
+      new Stepper('Graphics quality', qualityNames, () => s.autoQuality ? 0 : s.quality + 1, v => {
+        if (v === 0) guide.chooseAuto();
+        else {
+          s.quality = v - 1;
+          s.autoQuality = false;
+          guide.change = '';
+        }
+      }, qualityTick),
+      new Stepper('Physical bodies', PHYSICAL_BODY_LABELS, () => s.bodies, v => { s.bodies = v; }, effectsTick),
+      new Stepper('Gore', GORE_LEVELS, () => s.gore, v => { s.gore = v; }, effectsTick),
+      new Stepper('Mess', MESS_NAMES, () => s.mess, v => { s.mess = v; }, effectsTick),
+    ] as const;
+    const [quality, bodies, gore, mess] = makePerformanceControls();
+    const adaptive = new Stepper('Adaptive optimization', ['Off', 'On'], () => Number(guide.adaptive),
+      value => guide.setAdaptive(value === 1), qualityTick);
+    const performanceControls = [adaptive, ...makePerformanceControls()];
+    const panel = performancePanel(guide, s, [...performanceControls], effectsTick);
+    const videoWarning = warningText();
+    const goreWarning = warningText();
+    this.refreshPerformance = () => {
+      qualityNames[0] = 'Auto · ' + QUALITY_LEVELS[s.autoQuality ? s.quality : guide.recommended];
+      for (const row of [quality, bodies, gore, mess, ...performanceControls]) row.refresh();
+      videoWarning.textContent = guide.videoWarnings().join('\n');
+      goreWarning.textContent = guide.goreWarnings().join('\n');
+      panel.refresh();
+    };
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const _cavitation = new Slider('Cavitation', ...CAVITATION_RANGE, 0.1, () => s.cavitation, v => { s.cavitation = Math.round(v * 10) / 10; }, v => `${v.toFixed(1)}×`, tick);
     const puffAll = new Stepper('All blood puffs', BLOOD_PUFF_LABELS, () => s.bloodPuffScale, v => { s.bloodPuffScale = v; }, tick);
@@ -286,15 +319,15 @@ export class SettingsScreen implements Screen {
           span('gd-h', 'Controls and view'), sensitivity.el, fov.el, motion.el, invert.el, hop.el, aimMode.el, aimSens.el,
           span('gd-h', 'Audio'), master.el, sfx.el, music.el, voices.el,
           span('gd-h', 'Video'), quality.el,
-          ctx.render?.softwareRendering && h('p', 'nt-p', 'Software rendering detected. Enable browser graphics acceleration and restart the browser for better frame rates.'),
-          bodies.el, suppression.el, reduceFlashes.el, hitText.el, chatter.el,
+          bodies.el, videoWarning, suppression.el, reduceFlashes.el, hitText.el, chatter.el,
           span('gd-h', 'Cheats'), this.cheatRow.el,
         )),
         rows: [...general, this.cheatRow],
       },
+      panel,
       {
         el: div('gd-panel', div('set-list',
-          span('gd-h', 'Gore & mess'), gore.el, mess.el,
+          span('gd-h', 'Gore & mess'), gore.el, mess.el, goreWarning,
           span('gd-h', 'Blood puff sizes'), puffAll.el, puffBullet.el, puffShotgun.el, puffHeadshot.el, puffHeadburst.el, puffLimb.el, puffBlowout.el, puffGib.el,
         )),
         rows: goreRows,
@@ -313,7 +346,7 @@ export class SettingsScreen implements Screen {
       ), rows: [reports, ...performanceRows] },
     ];
 
-    this.tabs = ['General', 'Gore', 'HUD', 'Keys', 'Privacy'].map((label, i) => {
+    this.tabs = ['General', 'Performance', 'Gore', 'HUD', 'Keys', 'Privacy'].map((label, i) => {
       const el = h('button', 'tab', label);
       el.type = 'button';
       el.tabIndex = -1;
@@ -407,6 +440,8 @@ export class SettingsScreen implements Screen {
 
   private restore(): void {
     Object.assign(this.settings, DEFAULTS);
+    this.hud.performance.reset();
+    this.refreshPerformance();
     applySettings(this.ctx, this.settings);
     applyQuality(this.ctx, this.settings);
     saveSettings(this.settings);
@@ -417,6 +452,7 @@ export class SettingsScreen implements Screen {
   private select(i: number): void {
     this.active = i;
     this.host.replaceChildren(this.panels[i]!.el);
+    this.host.scrollTop = 0;
     this.tabs.forEach((t, k) => t.el.classList.toggle('on', k === i));
     const nav = this.nav;
     if (!nav) return;
@@ -426,6 +462,7 @@ export class SettingsScreen implements Screen {
 
   open(nav: Nav): void {
     this.nav = nav;
+    this.refreshPerformance();
     this.note.set('');
     nav.back = () => this.hud.screens.back();
     nav.left = () => {

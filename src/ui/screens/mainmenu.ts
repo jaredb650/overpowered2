@@ -167,7 +167,7 @@ export class MainMenu implements Screen {
     };
     this.refreshOfficeTimeLabel();
 
-    this.root = this.makeLevel('', null, []);
+    this.root = this.makeLevel(ctx.render?.softwareRendering ? 'Software rendering · Settings → Performance' : '', null, []);
     const solo = this.makeLevel('Singleplayer', this.root, []);
     this.multiplayer = this.makeLevel('Multiplayer', this.root, []);
     const campaign = this.makeLevel('Singleplayer / Campaign', solo, CAMPAIGN.map((c, i) => [this.leaf(`${i + 1} ${c.name}`, mode(c)), mode(c)]));
@@ -198,6 +198,9 @@ export class MainMenu implements Screen {
     }).el.classList.add('mm-secondary');
     choice(this.root, 'Settings', () => this.hud.screens.show('settings'), {
       title: 'Game settings', description: 'Change controls, mouse sensitivity, sound and graphics.',
+      tip: ctx.render?.softwareRendering
+        ? 'Turn on browser graphics acceleration and restart the browser.'
+        : 'Game running slowly? Open Performance to check frame times and settings.',
     }).el.classList.add('mm-secondary');
 
     const first = isFirstLaunch();

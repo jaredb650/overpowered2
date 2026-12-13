@@ -15,7 +15,7 @@ import { MESS, MESS_LEVELS, MessTuning, type MessBudget, type MessLevel } from '
 import { SliceTuning } from '../gore/sliced';
 import { WoundTuning } from '../gore/wounds';
 import { clamp } from '../core/math';
-import { QUALITY, SETTINGS_KEY } from '../render/quality';
+import { manualQuality, QUALITY, SETTINGS_KEY } from '../render/quality';
 import { FlashSetting } from '../render/post/PostState';
 import { HIT_TEXT_LEVELS, HitText } from '../progression/data';
 import { VehicleVision } from '../vehicles/vision';
@@ -54,6 +54,8 @@ export interface Settings {
   sfx: number;
   music: number;
   quality: number;
+  /** quality is always the effective preset. In Auto it is recalculated on each device. */
+  autoQuality: boolean;
   gore: number;
   /** What stays on the floor: an index into MESS_NAMES. */
   mess: number;
@@ -120,6 +122,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Readonly<Settings> = {
+  autoQuality: true,
   sensitivity: 1, fov: 90, movementMotion: 1, invertY: false, master: 0.8, sfx: 1, music: 0.7, quality: 2, gore: 1, mess: MESS_DEFAULT,
   bloodPuffScale: BLOOD_PUFF_DEFAULT, bloodPuffBullet: BLOOD_PUFF_DEFAULT, bloodPuffShotgun: BLOOD_PUFF_DEFAULT,
   bloodPuffHeadshot: BLOOD_PUFF_DEFAULT, bloodPuffHeadburst: BLOOD_PUFF_DEFAULT, bloodPuffLimb: BLOOD_PUFF_DEFAULT,
@@ -180,6 +183,7 @@ export function loadSettings(): Settings {
       const value = stored[key];
       if (typeof value === typeof DEFAULTS[key]) (out[key] as unknown) = value;
     }
+    out.autoQuality = manualQuality(stored) === undefined;
     sanitize(out);
   } catch {
     // A blocked or corrupt store falls back to the defaults.

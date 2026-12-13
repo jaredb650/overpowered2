@@ -1,4 +1,5 @@
 import { startPerformanceReports } from './performanceReports';
+import { FrameHealth } from './frameHealth';
 import { reportSolo } from './report';
 import { createFrameGuard } from './capture';
 import { loadingScreen, showLoading } from '../ui/boot';
@@ -246,6 +247,15 @@ export class Game {
 
   run(): void {
     const measure = this.proof ? undefined : startPerformanceReports(this.ctx);
+    const health = !this.proof && this.ctx.hud?.performanceSample ? new FrameHealth() : undefined;
+    if (health) document.addEventListener('visibilitychange', () => health.interrupt());
+    let frameTime = 0;
+    const checkPerformance = () => {
+      if (!health) return;
+      if (this.state !== 'playing' || document.hidden) return health.interrupt();
+      const sample = health.update(this.ctx, frameTime, this.cpuMs);
+      if (sample) this.ctx.hud.performanceSample?.(sample);
+    };
     let last = performance.now();
     let windowStart = last;
     let frames = 0;
@@ -264,6 +274,8 @@ export class Game {
         this.guard('frame', i === steps ? this.runFrameDraw : this.runFrameStep);
       }
       this.cpuMs = performance.now() - t0;
+      frameTime = now;
+      if (health) this.guard('frame-health', checkPerformance);
       measure?.(now, this.state === 'playing', this.cpuMs);
       frames++;
       if (now - windowStart >= 500) {
