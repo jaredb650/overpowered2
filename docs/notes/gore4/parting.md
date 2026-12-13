@@ -11,3 +11,9 @@ The same transfer works from a cavity to a tumbling organ, from a stump to a det
 This is a near-camera approximation. Four simultaneous links share spare space in the existing liquid draw. A full link has two to five threads through six metres. One thread survives to twelve metres with headroom and to six metres if quality falls. The entire effect retires within 390 ms. It skips dry and seared pieces, machines and staged blade executions. Cleanly destroyed parts with no replacement surface lose their attachment. The centre and radii approximate the cut surface, so a very oblique edge may hide a thread. Small glints and individual drops can vanish in bright spray.
 
 The focused tests cover attachment continuity, same-tick recycling, no-motion controls, missing owners, redraws, distance and limits. The [original blade renderer](../../../src/gore/sliced.ts) still owns the split and the release timing.
+
+## The exposed material
+
+![Spill close-ups at the same two ticks before and after the surface pass](membrane.webp)
+
+The lower pair shows the [new surface](../../../src/gore/membrane.ts). Fold and vessel coordinates travel with the tumbling organ or the flexible strand. Uneven contractions, smoother bends and a persistent local frame replace the old regular pinches. The strands still run on the eleven original physics points. The section has nine sides instead of seven, adding 80 triangles per drawn slot in one batch. Fine detail fades as it gets smaller on screen. Loose organs keep the existing burn and drying shader. A strand now dries on the same clock and retains its original birth time when it drops from a body. The new look can be disabled with `viscera4=0`.

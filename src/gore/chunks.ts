@@ -4,6 +4,8 @@
  * it moves, then gives it back and stays as a still instance until its slot is needed.
  */
 import * as THREE from 'three';
+import { Gore4 } from '../core/gore4';
+import { membrane } from './membrane';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
 import type { FlyingPiece } from './partingFilm';
@@ -381,7 +383,7 @@ export class ChunkField {
     if (this.ready) return;
     this.ready = true;
     const { render } = this.ctx;
-    const wet = (roughness: number, clearcoat: number, glow = 0) => {
+    const wet = (roughness: number, clearcoat: number, glow = 0, organ = false) => {
       const m = new THREE.MeshPhysicalMaterial({
         vertexColors: true, flatShading: true, roughness, metalness: 0, clearcoat, clearcoatRoughness: 0.2,
         // A breath of its own colour: in a dark, blue-lit map, dark red and bone on dark floor read as nothing.
@@ -389,6 +391,7 @@ export class ChunkField {
       });
       // A burnt body's pieces are cooked: dry and dark, with none of that glow (cooked.ts).
       cookable(m);
+      if (organ && Gore4.viscera) membrane(m, false);
       return render.materials?.patch ? render.materials.patch(m) ?? m : m;
     };
     const make = (kind: Exclude<ChunkKind, CutKind>, geometry: THREE.BufferGeometry, material: THREE.Material) => this.make(kind, geometry, material, ChunkTuning.capacity[kind], true);
@@ -411,7 +414,7 @@ export class ChunkField {
     make('eye', kit.geometry.get('eye')!, wet(0.15, 1));
     make('scrap', shard(41), wet(0.4, 0));
     // Organs shade smooth: swollen and wet, not faceted like torn meat.
-    const organ = wet(0.1, 1, 0x3c0c0f);
+    const organ = wet(0.1, 1, 0x3c0c0f, true);
     (organ as THREE.MeshPhysicalMaterial).flatShading = false;
     for (const [kind, g] of buildOrgans()) make(kind, g, organ);
     const ribs = wet(0.42, 0.35, 0x1e1a14);

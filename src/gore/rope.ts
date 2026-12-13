@@ -7,6 +7,8 @@
  * a hanging one lasts as long as the body it hangs from is in the scene.
  */
 import * as THREE from 'three';
+import { Gore4 } from '../core/gore4';
+import { membrane } from './membrane';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
 import { clamp, mulberry32 } from '../core/math';
 import type { BloodField } from './blood';
@@ -49,7 +51,8 @@ export const RopeTuning = {
   wallSpeed: 2.5,
 };
 
-const RADIAL = 7;
+const folds = Gore4.viscera;
+const RADIAL = folds ? 9 : 7;
 /** Two rings a point: one full, one pinched between, so it reads as bowel and not as a hose. */
 const RINGS = RopeTuning.points * 2 - 1;
 const VERTS = RINGS * RADIAL;
@@ -88,6 +91,7 @@ class Rope {
   restAt = -1;
   checkAt = 0;
   serial = 0;
+  readonly orientation = new THREE.Vector3();
   readonly x = new Float32Array(RopeTuning.points * 3);
   readonly px = new Float32Array(RopeTuning.points * 3);
   target: THREE.Object3D | null = null;
@@ -158,6 +162,7 @@ export class RopeField {
     const pos = (this.pos = new Float32Array(n * 3));
     const nor = (this.nor = new Float32Array(n * 3));
     const col = new Float32Array(n * 3);
+    const surface = folds ? new Float32Array(n * 4) : null;
     const index: number[] = [];
     // Pale and pink, so it reads on dark concrete and metal; the blood is in stripes, not all over.
     const pale = new THREE.Color(0xf0b0a6);
@@ -173,6 +178,15 @@ export class RopeField {
           // Pinched rings darker, and a stripe of blood down one side that wanders round it.
           c.copy(pale).lerp(dark, i % 2 === 1 ? 0.55 : rnd() * 0.25);
           if (Math.abs(((j + i * 0.3) % RADIAL) - 2) < 1.1 && rnd() < 0.8) c.lerp(blood, 0.45 + rnd() * 0.3);
+          if (surface) {
+            // Offset the seam per pooled strand, and coil it gently.
+            const phase = Math.PI * 2 * j / RADIAL + 0.12 * i + 1.73 * r;
+            surface[v * 4] = Math.cos(phase);
+            surface[v * 4 + 1] = 1.04 * i + 3.71 * r;
+            surface[v * 4 + 2] = Math.sin(phase);
+            c.copy(pale).lerp(dark, 0.37 + 0.3 * Math.abs(Math.cos(phase * 0.5)) + 0.21 * rnd());
+            if (Math.sin(phase) < -0.45) c.lerp(blood, 0.36 + rnd() * 0.24);
+          }
           col[v * 3] = c.r;
           col[v * 3 + 1] = c.g;
           col[v * 3 + 2] = c.b;
@@ -187,6 +201,7 @@ export class RopeField {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (surface) g.setAttribute('aFold', new THREE.BufferAttribute(surface, 4).setUsage(THREE.DynamicDrawUsage));
     g.setIndex(index);
     g.setDrawRange(0, 6);
     const { render } = this.ctx;
@@ -195,6 +210,10 @@ export class RopeField {
       // A little of its own pink, so it reads on dark floors from across a room.
       emissive: new THREE.Color(0x4a1414),
     });
+    if (folds) {
+      m.emissive.setHex(0x2e070b);
+      membrane(m, true);
+    }
     const mat = render.materials?.patch ? render.materials.patch(m) ?? m : m;
     const mesh = (this.mesh = new THREE.Mesh(g, mat));
     mesh.matrixAutoUpdate = false;
@@ -215,7 +234,17 @@ export class RopeField {
     }
     r.alive = true;
     r.serial = ++this.serial;
+    r.orientation.setScalar(0);
     r.born = this.ctx.time.elapsed;
+    if (folds) {
+      // The age travels through reanchoring and release. Only a fresh
+      // strand changes this attribute, including when a slot is reused.
+      const birth = this.mesh!.geometry.getAttribute('aFold') as THREE.BufferAttribute;
+      const start = this.ropes.indexOf(r) * VERTS;
+      for (let i = start; i < start + VERTS; i++) birth.setW(i, r.born);
+      birth.addUpdateRange(start * 4, VERTS * 4);
+      birth.needsUpdate = true;
+    }
     r.checkAt = r.born + 0.5;
     r.restAt = -1;
     r.target = null;
@@ -876,7 +905,8 @@ export class RopeField {
       const fade = loose ? 1 - clamp((now - r.born - t.linger) / t.shrink) : 1;
       const x = r.x;
       // Parallel transport keeps each ring turned like the one before it, so the tube does not twist.
-      _n.set(0, 0, 0);
+      if (folds) _n.copy(r.orientation);
+      else _n.set(0, 0, 0);
       for (let i = 0; i < RINGS; i++) {
         const j = i >> 1;
         const mid = i % 2 === 1;
@@ -897,10 +927,21 @@ export class RopeField {
           else _n.set(0, 1, 0).addScaledVector(_t, -_t.y);
         }
         _n.normalize();
+        if (folds && i === 0) r.orientation.copy(_n);
         _b.crossVectors(_t, _n);
         // Pinched between points; a loose strand's ends taper shut.
         const end = loose ? Math.min(1, Math.min(i, RINGS - 1 - i) / 2 + 0.35) : Math.min(1, (RINGS - 1 - i) / 2 + 0.35);
-        const swell = mid ? 0.62 : 0.88 + 0.3 * Math.abs(Math.sin(j * 2.3 + k));
+        // Unequal folds, softer constrictions and shallow arcs between
+        // the physics samples. Keep every point and support test unchanged.
+        if (folds && mid) {
+          const a = 3 * Math.max(0, j - 1), b = 3 * Math.min(P - 1, j + 2);
+          _p.x += (2 * _p.x - x[a]! - x[b]!) * 0.045;
+          _p.y += (2 * _p.y - x[a + 1]! - x[b + 1]!) * 0.045;
+          _p.z += (2 * _p.z - x[a + 2]! - x[b + 2]!) * 0.045;
+        }
+        const swell = folds
+          ? 0.94 + 0.087 * Math.sin(i * 0.72 + k * 1.9) + 0.052 * Math.cos(i * 1.36 + k) - (mid ? 0.067 : 0)
+          : mid ? 0.62 : 0.88 + 0.3 * Math.abs(Math.sin(j * 2.3 + k));
         const radius = t.radius * r.thick * fade * (r.looped ? 1 : end) * swell;
         for (let q = 0; q < RADIAL; q++) {
           const c = RING_COS[q]!, s = RING_SIN[q]!;
