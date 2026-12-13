@@ -3,7 +3,8 @@
  * each fainter than the last, for a dozen steps; a slide through it leaves a long smear. The player's steps come from
  * the stride the footstep sounds use, an enemy's from its animator's foot plants (`Gore.footfall`).
  *
- * Nothing is simulated: a walker is a count of steps left. Every print is one ray out of the blood field's budget and
+ * A walker has a count of steps and a drying time. A print can give a different walker a few more steps.
+ * Every print is one ray out of the blood field's budget and
  * one decal, so a crowd running through a massacre costs a few decals a second.
  */
 import * as THREE from 'three';
@@ -36,6 +37,8 @@ interface Walker {
   left: number;
   /** Which foot is next: prints alternate. */
   leftFoot: boolean;
+  borrowed?: boolean;
+  until?: number;
 }
 
 /** What the tracker reads from the player: all of it is on the Player already. */
@@ -73,26 +76,44 @@ export class Tracks {
 
   /** Steps of blood left on a body's feet. */
   stepsOf(who: object): number {
-    return this.walkers.get(who)?.left ?? 0;
+    const walker = this.walkers.get(who);
+    if (!walker || (walker.until !== undefined && this.ctx.time.elapsed >= walker.until)) return 0;
+    return walker.left;
+  }
+
+  private inSpill(x: number, y: number, z: number): boolean {
+    return this.blood.wetAt(x, y, z, this.blood.contacts ? 0.08 : undefined);
+  }
+
+  private wet(w: Walker, steps: number): void {
+    w.left = steps;
+    w.borrowed = steps !== TrackTuning.steps;
+    if (this.blood.contacts) w.until = this.ctx.time.elapsed + (w.borrowed ? 4 : 18);
   }
 
   /**
    * A foot came down at (x, y, z), its owner facing along (fx, fz). In wet blood it is wet again; out of it, a wet foot
    * leaves a print and is a step drier. Returns true when a print was laid.
    */
-  step(walker: Walker, x: number, y: number, z: number, fx: number, fz: number): boolean {
+  step(walker: Walker, x: number, y: number, z: number, fx: number, fz: number, who: object = walker): boolean {
     walker.leftFoot = !walker.leftFoot;
-    if (this.blood.wetAt(x, y, z)) {
-      walker.left = TrackTuning.steps;
+    if (this.inSpill(x, y, z)) {
+      this.wet(walker, TrackTuning.steps);
       this.ctx.render.decals.disturbPool?.(x, y, z, fx, fz, false);
       return false;
     }
-    if (walker.left <= 0) return false;
+    if (walker.until !== undefined && this.ctx.time.elapsed >= walker.until) walker.left = 0;
+    if (walker.left <= 0) {
+      const steps = this.blood.contacts?.boot(who, x, y, z);
+      if (steps) this.wet(walker, steps);
+      return false;
+    }
     const fade = printFade(walker.left);
     walker.left--;
     _at.set(x, y + 0.2, z);
     _dir.set(fx, 0, fz);
-    this.blood.printAt(_at, _dir, TrackTuning.print, walker.leftFoot, fade);
+    const owner = this.blood.contacts?.id(who) ?? 0;
+    this.blood.printAt(_at, _dir, TrackTuning.print, walker.leftFoot, fade, walker.borrowed ? -owner : owner);
     this.laid++;
     return true;
   }
@@ -102,11 +123,19 @@ export class Tracks {
     let w = this.walkers.get(who);
     if (!w) {
       // Most feet are never wet: a walker is only kept once it has stepped in blood.
-      if (!this.blood.wetAt(x, y, z)) return;
+      if (!this.inSpill(x, y, z)) {
+        const steps = this.blood.contacts?.boot(who, x, y, z);
+        if (!steps) return;
+        w = { left: 0, leftFoot: true };
+        this.wet(w, steps);
+        this.walkers.set(who, w);
+        return;
+      }
       w = { left: 0, leftFoot: false };
       this.walkers.set(who, w);
     }
-    if (w.left > 0 && !this.blood.wetAt(x, y, z)) {
+    if (w.until !== undefined && this.ctx.time.elapsed >= w.until) w.left = 0;
+    if (w.left > 0 && !this.inSpill(x, y, z)) {
       const p = this.ctx.player.position;
       if (this.allowance < 1 || (p && Math.hypot(p.x - x, p.z - z) > TrackTuning.reach)) {
         // Too many or too far: the step dries the foot all the same.
@@ -116,7 +145,7 @@ export class Tracks {
       }
       this.allowance--;
     }
-    this.step(w, x, y, z, fx, fz);
+    this.step(w, x, y, z, fx, fz, who);
   }
 
   update(dt: number): void {
@@ -125,6 +154,7 @@ export class Tracks {
     const p = this.ctx.player as unknown as Stepper;
     if (!p?.position) return;
     const me = this.me;
+    if (me.until !== undefined && this.ctx.time.elapsed >= me.until) me.left = 0;
     if (this.ctx.world?.objects?.water?.washing === true) {
       me.left = 0;
       this.wasSliding = false;
@@ -135,9 +165,9 @@ export class Tracks {
     if (sliding) {
       if (!this.wasSliding) this.slideFrom.copy(p.position);
       // A slide through blood picks it up along the whole body, and lays it back down as a smear.
-      const wet = this.blood.wetAt(p.position.x, p.position.y, p.position.z);
+      const wet = this.inSpill(p.position.x, p.position.y, p.position.z);
       if (wet) {
-        me.left = t.steps;
+        this.wet(me, t.steps);
         // Leave a moving front across the pool. Don't pulse again when stopped.
         if (!this.inWetSlide || this.wakeFrom.distanceToSquared(p.position) >= 0.25 ** 2) {
           this.wakeFrom.copy(p.position);
@@ -171,6 +201,8 @@ export class Tracks {
     this.walkers = new WeakMap();
     this.me.left = 0;
     this.me.leftFoot = false;
+    this.me.until = undefined;
+    this.me.borrowed = false;
     this.lastStride = 0;
     this.wasSliding = false;
     this.inWetSlide = false;

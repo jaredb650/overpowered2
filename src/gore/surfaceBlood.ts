@@ -29,6 +29,7 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
+import { HumanoidBone as H } from '../characters/rig';
 import { CastOff } from './castOff';
 import { CutBleedTuning } from './cutBleed';
 import { GearBlood, type BloodGearInfo, type GearSlot } from './gearBlood';
@@ -607,7 +608,7 @@ export class SurfaceBloodField {
     return { host, mesh: a.walkMesh, bind: a.bindPositions, pool };
   }
 
-  private ensureTrack(char: CharacterInstance, priority: number): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
+  private ensureTrack(char: CharacterInstance, priority: number, contact = false): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
     const resolved = this.resolveHost(char);
     if (!resolved) return null;
     const { host, mesh, bind, pool } = resolved;
@@ -640,7 +641,7 @@ export class SurfaceBloodField {
     t.layer = layer;
     t.soakLevel = 0;
     t.lastSoakAt = -10;
-    t.nextDribbleAt = now + rand(0.35, 1.1);
+    t.nextDribbleAt = now + (contact ? 0.7 : rand(0.35, 1.1));
     t.touchHand = -1;
     t.motion.reset();
     t.touches = t.nextTouchAt = 0;
@@ -888,13 +889,14 @@ export class SurfaceBloodField {
     if (idx === undefined) return;
     const track = this.bodies[idx]!;
     const pool = this.resolvePool(track.char ?? undefined);
-    let clutchedActive = false;
+    let clutchedActive = false, newClutch = false;
 
     for (const em of track.emitters) {
       if (!em.active) continue;
       const shouldHold = heldBone !== null && em.bone === heldBone;
       if (shouldHold) clutchedActive = true;
       if (shouldHold !== em.held) {
+        if (shouldHold) newClutch = true;
         em.held = shouldHold;
         if (em.spurtId > 0) {
           this.spurts.setPower(em.spurtId, shouldHold ? em.baseSpurtPower * SurfaceBloodTuning.clutchSpurtScale : em.baseSpurtPower);
@@ -905,6 +907,7 @@ export class SurfaceBloodField {
     // Blood transfers onto the clutching hand and forearm.
     if (clutchedActive && pool && track.mesh && track.layer >= 0) {
       const flow = DevFlags.bloodFlow;
+      if (newClutch && handBone !== undefined) this.blood.contacts?.glove(char, handBone, 0.82);
       if (handBone !== undefined) pool.paintBone(track.layer, track.mesh, handBone, flow ? 0.7 : 0.85, flow ? 0.8 : 0.95);
       if (forearmBone !== undefined) pool.paintBone(track.layer, track.mesh, forearmBone, flow ? 0.22 : 0.45, flow ? 0.4 : 0.7);
     }
@@ -961,6 +964,30 @@ export class SurfaceBloodField {
       }
     }
     this.resolvePool(track.char ?? undefined)?.setPriority(char, 1);
+  }
+
+  /** One real pressure point, restricted to the contacting glove or
+   * chest shell and any plate immediately covering it. No new wound. */
+  paintContact(char: CharacterInstance, bone: number, point: THREE.Vector3, ink: number): void {
+    if ((char as SurfaceCharHost).isHidden?.(bone)) return;
+    const res = this.ensureTrack(char, 1, true);
+    if (!res) return;
+    const { track, pool } = res;
+    const origin = track.bindPositions?.[bone], mesh = track.mesh;
+    if (!origin || !mesh?.boneTris[bone]?.length || track.layer < 0) return;
+    _localOff.copy(point).applyMatrix4(_inv.copy(char.bones[bone]!.matrixWorld).invert()).add(origin);
+    const { x, y, z } = _localOff;
+    const tri = findNearestTri(mesh, bone, x, y, z, _bary);
+    if (tri < 0 || mesh.triBone[tri] !== bone) return;
+    const radius = (bone === H.chest ? 0.125 : 0.072) * (0.65 + 0.35 * ink);
+    pool.paintCollar(track.layer, mesh, tri, x, y, z, radius, Math.sqrt(ink), 0.85);
+    if (bone !== H.chest || z <= origin.z) return;
+    for (let i = 0; i < track.gearCount; i++) {
+      const ref = track.gear[i]!;
+      if (ref.bone !== bone || !this.gearReady(ref) || !this.toGear(track, ref, x, y, z, _ga)) continue;
+      const slot = this.gearSlot(ref);
+      if (slot) this.gear.paintSoak(slot, _ga.x, _ga.y, radius, 0, -1, 0.24, Math.sqrt(ink), 0.85);
+    }
   }
 
   /**
@@ -1581,6 +1608,7 @@ export class SurfaceBloodField {
     // leaves no mark, even if the wrist crossed the broad-phase sphere.
     const r = Math.min(0.067, 0.039 + wound.soakRadius * 0.58);
     if (pool.paintCollar(t.layer, mesh, tri, x, y, z, r, 0.85, wound.fresh, 0.22)) {
+      this.blood.contacts?.glove(char, handId, 0.68 * wound.fresh);
       t.touches++;
       t.nextTouchAt = now + 0.18;
       const pivot = t.bindPositions?.[wound.bone];

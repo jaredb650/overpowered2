@@ -17,6 +17,17 @@ import {
 } from './decalShader.glsl';
 
 const _contact = new THREE.Vector3();
+const _across = new THREE.Vector3();
+const _stamp = new THREE.Vector3();
+const _stampAxis = new THREE.Vector3();
+const _stampSide = new THREE.Vector3();
+
+interface ContactSupport {
+  readonly matrixWorld: THREE.Matrix4;
+  readonly inverse: THREE.Matrix4;
+  readonly live: boolean;
+  readonly revision: number;
+}
 
 /**
  * The decal buffer is one instanced mesh and one draw call, cut into rings by kind. Each ring is a stretch of the buffer
@@ -177,7 +188,7 @@ declare module '../core/contracts' {
      * A boot print `size` metres long, toe along `dir`, the left foot's or the right's. `fade` 0..1 is how much of the
      * blood had gone from the sole: the lugs thin out and drop away.
      */
-    print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number): void;
+    print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number, seed?: number): void;
     /** A smear (`bloodSmear`) with less blood in it: `thin` 0.5 is as drawn, 1 the faintest. */
     wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void;
     /**
@@ -203,6 +214,8 @@ declare module '../core/contracts' {
     /** One wet foot plant or sliding contact, in world space. */
     disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
     tireMark?(point: THREE.Vector3, normal: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void;
+    /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
+    contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
     bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
   }
 }
@@ -245,7 +258,7 @@ export class Decals implements DecalSystem {
   /** Slots whose instanceMatrix moved without changing `extra` (armour/attached marks). */
   private readonly looseMat = new Int32Array(64);
   private looseMatCount = 0;
-  private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
+  private readonly attached = new Map<number, { object: THREE.Object3D | ContactSupport; version: number; local: THREE.Matrix4 }>();
   private readonly armourRing: RingState;
   private readonly anchors = new Map<THREE.Object3D, ArmourAnchor>();
   /** Per slot of the armour ring: its anchor, its matrix in the piece's space, and when it was laid (for the oldest). */
@@ -704,11 +717,20 @@ export class Decals implements DecalSystem {
     if (this.attached.size === 0) return;
     const r = this.ringOf.bulletMetal;
     for (const [slot, mark] of this.attached) {
-      const stale = mark.version !== anchorVersion.get(mark.object);
-      let root: THREE.Object3D | null = mark.object;
-      while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+      let stale: boolean, shown: boolean;
+      if ('live' in mark.object) {
+        stale = !mark.object.live;
+        if (!stale && mark.version === mark.object.revision) continue;
+        mark.version = mark.object.revision;
+        shown = !stale;
+      } else {
+        stale = mark.version !== anchorVersion.get(mark.object);
+        let root: THREE.Object3D | null = mark.object;
+        while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+        shown = !!root?.visible;
+      }
       const offset = slot * 16;
-      if (stale || !root || !root.visible) {
+      if (stale || !shown) {
         if (stale) this.attached.delete(slot);
         if (this.matrices[offset + 15] === 0) continue;
         this.matrices.fill(0, offset, offset + 16);
@@ -929,7 +951,7 @@ export class Decals implements DecalSystem {
     );
   }
 
-  print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number): void {
+  print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number, seed?: number): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const into = dir.x * nx + dir.y * ny + dir.z * nz;
@@ -940,13 +962,13 @@ export class Decals implements DecalSystem {
     ty /= tl;
     tz /= tl;
     // Now and then the foot slid as it came down. The sole is a third as wide as it is long; the cell is square.
-    const cell = CELL.print + (Math.random() < 0.2 ? 1 : 0);
-    this.onSpawn?.('print', position);
+    const cell = CELL.print + ((seed ?? Math.random()) < 0.2 ? 1 : 0);
+    if (seed === undefined) this.onSpawn?.('print', position);
     this.write(
       this.ringOf.blood, cell, Flag.Blood, position, nx, ny, nz,
       tx * size, ty * size, tz * size,
       (ny * tz - nz * ty) * size, (nz * tx - nx * tz) * size, (nx * ty - ny * tx) * size,
-      lipOf(cell, size), printThin(fade), left ? 2 : 0,
+      lipOf(cell, size), printThin(fade), left ? 2 : 0, seed,
     );
   }
 
@@ -954,6 +976,41 @@ export class Decals implements DecalSystem {
     const [first, variants] = KIND_CELLS.bloodSmear;
     this.onSpawn?.('bloodSmear', position);
     this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
+  }
+
+  /** A palm pad and separate fingers at rest. After it slips, leave
+   * narrow broken lanes between those two actual points of pressure.
+   * Keep moving marks out of the persistent floor tiles. */
+  contact(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void {
+    const ring = support ? this.ringOf.bulletMetal : this.bloodRing;
+    const seed = Math.abs(p.x * 3.17 + p.y * 7.37 + p.z * 5.79) % 1;
+    const width = 0.62 + 0.38 * ink;
+    _across.crossVectors(n, along);
+    const stamp = (cell: number, x: number, y: number, len: number, wide: number, tilt = 0, loss = 0) => {
+      _stamp.copy(p).addScaledVector(along, x).addScaledVector(_across, y * side);
+      _stampAxis.copy(along).addScaledVector(_across, tilt * side).normalize();
+      _stampSide.crossVectors(n, _stampAxis);
+      wide *= width;
+      const slot = ring.base + ring.cursor;
+      this.write(ring, cell, Flag.Blood, _stamp, n.x, n.y, n.z,
+        _stampAxis.x * len, _stampAxis.y * len, _stampAxis.z * len,
+        _stampSide.x * wide, _stampSide.y * wide, _stampSide.z * wide,
+        lipOf(cell, Math.min(len, wide)), 0.26 + 0.48 * (1 - ink) + loss, side < 0 ? 2 : 0, seed);
+      if (support) {
+        const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16).premultiply(support.inverse);
+        this.attached.set(slot, { object: support, version: support.revision, local });
+      }
+    };
+    if (!side || travel > 0) {
+      stamp(CELL.wipe + (side ? 2 : 0), 0, 0, 0.14 + 1.48 * travel, side ? 0.365 : 0.55);
+      return;
+    }
+    stamp(CELL.drop + 3, -0.017, 0, 0.19, 0.2);
+    stamp(CELL.drop, 0.022, 0.061, 0.115, 0.041, 0.72, 0.04);
+    stamp(CELL.drop, 0.067, 0.039, 0.125, 0.036, 0.17, 0.04);
+    stamp(CELL.drop, 0.076, 0.011, 0.137, 0.037, 0.04, 0.06);
+    if (ink > 0.17) stamp(CELL.drop, 0.068, -0.016, 0.118, 0.034, -0.1, 0.09);
+    if (ink > 0.3) stamp(CELL.drop, 0.052, -0.044, 0.089, 0.029, -0.23, 0.12);
   }
 
   /** A quiet spot from a moving wound or glove. No impact voice or new wet source. */

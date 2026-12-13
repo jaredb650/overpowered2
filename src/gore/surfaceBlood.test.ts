@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { BloodSurfacePool, BLOOD_MAP_SIZE, buildWalkMesh, findNearestTri, type WalkMesh } from '../characters/anatomy/bloodSurface';
+import { HumanoidBone as H } from '../characters/rig';
 import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
@@ -516,6 +517,33 @@ describe('blood from the wounds: the streaks', () => {
 });
 
 describe('blood on a plate worn over the body (gearBlood)', () => {
+  it('a pressure contact paints just the touched face and its plate without starting another wound', () => {
+    const model = makeModel(false);
+    model.attributes.skinIndex!.array.fill(H.chest);
+    const mesh = buildWalkMesh({ ...model, meta: { ...model.meta, rigBoneCount: 3 } })!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    const chest = c.bones[0]!;
+    Object.assign(c, {
+      bones: [new THREE.Bone(), new THREE.Bone(), chest],
+      a: { walkMesh: mesh, interior: new THREE.BufferGeometry(), bindPositions: [HIP, HIP, HIP], bloodPool: pool },
+    });
+    const plate = new THREE.Mesh();
+    plate.position.set(0, 0.2, 0.2);
+    plate.userData.bloodGear = { w: 0.34, h: 0.3, depth: 0.05 };
+    chest.add(plate);
+    h.field.paintContact(c, H.chest, new THREE.Vector3(-0.065, 1.4, -FRONT), 0.95);
+    expect(h.field.gear.slots).toHaveLength(0);
+    h.field.paintContact(c, H.chest, onFront(-0.065, 1.4), 0.95);
+    const slot = h.field.gear.slots.find(s => s.owner === plate)!;
+    expect(h.field.gear.coverageAt(slot, -0.065, 0)).toBeGreaterThan(0.5);
+    expect(h.field.gear.coverageAt(slot, 0.11, 0)).toBe(0);
+    expect(coverAt(pool, c.layer - 1, -0.065, 1.4)).toBeGreaterThan(0.3);
+    expect(h.field.activeEmitters).toBe(0);
+    expect(h.field.activeDroplets).toBe(0);
+  });
+
   it('prepares both plate shaders with normals and leaves the slot free for the first hit', () => {
     const scene = new THREE.Scene();
     const gear = new GearBlood({ render: { scene } } as unknown as Ctx);

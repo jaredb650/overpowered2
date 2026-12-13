@@ -6789,6 +6789,7 @@ export class Gore implements GoreSystem {
       }
       const bodyMat = ragdollMaterialOf(b.char.archetype);
       const bodyWet = bodyMat !== 'machine' && !this.sealed.has(b.char) && !this.fire.sooted(b.char);
+      if (bodyWet && dt > 0 && stepped) this.blood.contacts?.body(b.char, rag, this.surfaceBlood);
       // Head wounds get the groan on the lock itself. A clonic-only fall waits for the floor.
       const seizure = rag.muscle?.seize ?? rag.muscle?.reflex?.seize;
       if (seizure && !seizure.voiceCued && seizure.driving && seizure.phase !== 'fade'
