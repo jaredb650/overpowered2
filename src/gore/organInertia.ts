@@ -1,0 +1,152 @@
+import { DynamicDrawUsage, InstancedBufferAttribute, Quaternion, Vector3, type BufferGeometry } from 'three';
+import type { OrganKind } from './organs';
+
+const axis = new Vector3(), spin = new Vector3(), brake = new Vector3(), target = new Vector3();
+const local = new Vector3(), inverse = new Quaternion(), zero = new Vector3();
+
+// The broad end responds first. The liver wedge and the curved bag
+// run along local X. The lung and the heart run along local Y.
+const profiles = {
+  lung:    { across: false, low: 21, high: 15 },
+  liver:   { across: true,  low: 26, high: 16 },
+  heart:   { across: false, low: 20, high: 29 },
+  stomach: { across: true,  low: 22, high: 14 },
+};
+
+class End {
+  private readonly lag = new Vector3();
+  readonly speed = new Vector3();
+
+  constructor(private readonly data: InstancedBufferAttribute, private readonly slot: number,
+    private readonly span: number, private readonly rate: number) {}
+
+  reset(): void {
+    this.lag.setScalar(0);
+    this.speed.setScalar(0);
+    this.write(zero);
+  }
+
+  // The sign of the reciprocal half-length selects the local long axis.
+  private write(offset: Vector3): void {
+    this.data.setXYZW(this.slot, offset.x, offset.y, offset.z, this.span);
+    this.data.needsUpdate = true;
+  }
+
+  advance(side: number, v: Vector3, resting: boolean, steps: number, h: number): boolean {
+    // Carry momentum through a change of velocity. The ends trail a turn
+    // in opposite directions. Fade gravity on the supported, lower end.
+    this.speed.addScaledVector(brake, 0.85).clampLength(0, 9);
+    target.copy(v).multiplyScalar(-0.016).addScaledVector(spin, side);
+    if (resting) target.y -= 0.085 * (1 + side * axis.y);
+    target.clampLength(0, 0.17);
+    const k = this.rate;
+    for (let i = 0; i < steps; i++) {
+      this.speed.multiplyScalar(1 - 0.74 * k * h)
+        .addScaledVector(target, k * k * h).addScaledVector(this.lag, -k * k * h);
+      this.lag.addScaledVector(this.speed, h);
+    }
+    const settled = resting && this.lag.distanceToSquared(target) < 1e-6 && this.speed.lengthSq() < 0.0004;
+    if (settled) {
+      this.lag.copy(target);
+      this.speed.setScalar(0);
+    }
+    local.copy(this.lag).applyQuaternion(inverse).clampLength(0, 0.26);
+    this.write(local);
+    return settled;
+  }
+}
+
+/** Two world-space springs per loose organ slot. Only the membrane shader
+ * reads their offsets. The rigid pose also drives the separate shadow pass. */
+export class OrganInertia {
+  private readonly priorAxis = new Vector3();
+  private readonly priorVelocity = new Vector3();
+  private sleeping = false;
+
+  private constructor(private readonly across: boolean, private readonly low: End, private readonly high: End) {}
+
+  static bind(kind: OrganKind, geometry: BufferGeometry, slots: { inertia?: OrganInertia }[]): void {
+    const { across, low, high } = profiles[kind];
+    const bounds = geometry.boundingBox!;
+    const dim = across ? 'x' : 'y';
+    const span = across ? -1 : 1;
+    const buffer = (name: string) => {
+      const attr = new InstancedBufferAttribute(new Float32Array(4 * slots.length), 4).setUsage(DynamicDrawUsage);
+      geometry.setAttribute(name, attr);
+      return attr;
+    };
+    const a = buffer('aOrganLow'), b = buffer('aOrganHigh');
+    slots.forEach((slot, i) => {
+      slot.inertia = new OrganInertia(across,
+        new End(a, i, -span / bounds.min[dim], low),
+        new End(b, i, span / bounds.max[dim], high));
+    });
+  }
+
+  private direction(q: Quaternion): Vector3 {
+    return axis.set(this.across ? 1 : 0, this.across ? 0 : 1, 0).applyQuaternion(q);
+  }
+
+  reset(q: Quaternion): void {
+    this.low.reset();
+    this.high.reset();
+    this.priorAxis.copy(this.direction(q));
+    this.priorVelocity.setScalar(0);
+    this.sleeping = false;
+  }
+
+  quiver(p: Vector3, at: Vector3, strength: number): void {
+    if (strength <= 0) return;
+    const impulse = local.subVectors(p, at).normalize();
+    this.low.speed.addScaledVector(impulse, 2.6 * strength).clampLength(0, 9);
+    this.high.speed.addScaledVector(impulse, 2.6 * strength).clampLength(0, 9);
+    this.sleeping = false;
+  }
+
+  advance(dt: number, q: Quaternion, velocity: Vector3, resting: boolean): void {
+    if (dt <= 0 || (resting && this.sleeping)) return;
+    const v = resting ? zero : velocity;
+    brake.subVectors(this.priorVelocity, v);
+    this.priorVelocity.copy(v);
+    spin.subVectors(this.priorAxis, this.direction(q)).multiplyScalar(0.012 / dt);
+    this.priorAxis.copy(axis);
+    inverse.copy(q).invert();
+    const time = Math.min(dt, 1 / 30), steps = Math.ceil(time * 120), h = time / steps;
+    const low = this.low.advance(-1, v, resting, steps, h);
+    const high = this.high.advance(1, v, resting, steps, h);
+    this.sleeping = low && high;
+  }
+}
+
+/** Each end bends quadratically, with cubic compression along the long
+ * axis. The transverse scale cancels the axial derivative, so det J = 1.
+ * Both maps and their first derivatives agree at the fixed middle. */
+export function deformOrgan(vertex: string): string {
+  return vertex
+    .replace('#include <common>', '#include <common>\nattribute vec4 aOrganLow;\nattribute vec4 aOrganHigh;')
+    .replace('#include <defaultnormal_vertex>', /* glsl */ `
+      bool across = aOrganLow.w < 0.0;
+      vec3 p = across ? position.yxz : position;
+      vec3 n = across ? objectNormal.yxz : objectNormal;
+      vec4 endLag = p.y < 0.0 ? aOrganLow : aOrganHigh;
+      vec3 lag = across ? endLag.yxz : endLag.xyz;
+      float u = p.y * abs(endLag.w);
+      float k = 0.5 * lag.y * abs(u);
+      float slope = 1.0 + 3.0 * k * u;
+      float width = inversesqrt(slope);
+      vec2 bend = lag.xz * u;
+      vec2 derivative = 2.0 * bend - (3.0 * k * width / slope) * p.xz * abs(endLag.w);
+      n.xz /= width;
+      n.y = (n.y - dot(n.xz, derivative)) / slope;
+      p.xz = p.xz * width + bend * p.y;
+      p.y *= 1.0 + k * u;
+      vec3 organPosition = across ? p.yxz : p;
+
+      // World squash after rotation makes the instance columns oblique.
+      // Use cofactors for the normal, including that non-orthogonal basis.
+      mat3 m = mat3(instanceMatrix);
+      mat3 cof = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+      vec3 transformedNormal = normalMatrix * (cof * (across ? n.yxz : n));
+    `)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = organPosition;');
+}

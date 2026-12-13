@@ -4,6 +4,7 @@
 import type { MeshPhysicalMaterial } from 'three';
 import { DryTuning, FleshClock } from './cooked';
 import { Gore4 } from '../core/gore4';
+import { deformOrgan } from './organInertia';
 
 export function membrane(material: MeshPhysicalMaterial, tube: boolean): void {
   const prior = material.onBeforeCompile;
@@ -16,6 +17,7 @@ export function membrane(material: MeshPhysicalMaterial, tube: boolean): void {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + varying + '\n' + attr)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMembrane = ' + coord + ';');
+    if (!tube) shader.vertexShader = deformOrgan(shader.vertexShader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + varying)
       .replace('#include <color_fragment>', /* glsl */ `
