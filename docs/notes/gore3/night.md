@@ -85,3 +85,15 @@ The camera follows the same glove from underneath before contact, on release and
 ![Surface transfer on the palm](palm.webp)
 
 Type checking and 40 focused tests passed, including a miss, the print limit, release and scripted poses.
+
+## 7. Return spray
+
+`returnSpray=0` restores the first close-spatter pass. The original amount fell below much of the drop field. On the 1.32 m setup the surviving hit registered 0.09 on the coat but showed almost nothing in the capture. It now registers 0.39. These are field thresholds, not percentages of the surface covered. The same close-range eligibility, volley gate, exclusions, sight masks, wear, wash and layer limits still apply.
+
+A close hit sends a brief wave of drops over the receiver, support hand and then trigger hand. The strongest spray reaches the forward surfaces. Successive hits in the same burst fill the same pattern. The drops stay in place as recoil changes the projection or an older layer changes slots. They have a small highlight on the upper rim, suppressed on cloth. This uses the original two field samples. The hit and marker are immediate.
+
+Top row before, bottom row after. Left to right, one surviving hit at 1.32 m, six on a high-health test character at 1.63 m and a lethal burst on an ordinary Trooper at 1.84 m. Each run starts with clean gear. The first-person camera shows the game at 1440 × 900, cropped around the hands. The last column includes the ordinary kill effect.
+
+![First-person gear at three exposure levels](return.webp)
+
+Type checking and 882 viewmodel and melee tests passed with one existing to-do. The new tests cover accumulation mid-flight, stability after layer reordering and clearing during flight. The five recorded cases, including a pellet spread, ran without browser errors.

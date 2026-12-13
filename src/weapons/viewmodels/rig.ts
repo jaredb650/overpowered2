@@ -1021,24 +1021,28 @@ export class Rig implements ViewmodelRig {
     const amount = (1 - smoothstep(0.85, 3.1, distance)) * (d.type === 'pellet' ? 0.24 : clamp(result.dealt * 0.004, 0.08, 0.24));
     if (amount <= 0.004) return;
     this.nextSpray = this.bloodClock + 0.12;
-    this.spatter(d.point, amount, false, this.sprayRandom);
+    const spread = DevFlags.returnSpray ? 0.051 + distance * 0.018 : 0;
+    // The field has a threshold. A light coat was often below the first
+    // visible drop even at arm's length. Keep the distance cutoff intact.
+    const returned = spread > 0 ? Math.min(0.57, Math.sqrt(amount) * 1.25) : amount;
+    this.spatter(d.point, returned, false, this.sprayRandom, spread);
   }
 
   /**
    * Blood thrown at the player from `from`, a world position: `amount` 0 to 1 of it lands on the weapon in the hands, and a
    * share on the gloves. `blade`: the weapon was in the body, so it is covered more evenly along its length.
    */
-  spatter(from: THREE.Vector3, amount: number, blade = false, random = Math.random): void {
+  spatter(from: THREE.Vector3, amount: number, blade = false, random = Math.random, spread = 0): void {
     if (!DevFlags.vmBlood || !(amount > 0.004)) return;
     const render = this.ctx.render;
     _bd.copy(from).sub(this.ctx.player.eye);
     if (_bd.lengthSq() < 1e-6) _bd.set(0, 0, -1);
     else _bd.normalize().transformDirection(render.camera.matrixWorldInverse).transformDirection(render.viewCamera.matrixWorld);
-    this.spatterView(_bd, amount, blade, random);
+    this.spatterView(_bd, amount, blade, random, spread);
   }
 
   /** The same, from a direction in the view's own space (-Z ahead, +X right). */
-  spatterView(dir: THREE.Vector3, amount: number, blade = false, random = Math.random): void {
+  spatterView(dir: THREE.Vector3, amount: number, blade = false, random = Math.random, spread = 0): void {
     if (!DevFlags.vmBlood || !(amount > 0.004)) return;
     const T = VmBloodTuning;
     const now = this.bloodClock;
@@ -1062,7 +1066,7 @@ export class Rig implements ViewmodelRig {
         _be.z -= 1;
         _be.normalize();
       }
-      coat.add(_be.x, _be.y, _be.z, amount, now, blade ? T.evenShareMelee : T.evenShare, random, blade ? 1 : 0);
+      coat.add(_be.x, _be.y, _be.z, amount, now, blade ? T.evenShareMelee : T.evenShare, random, blade ? 1 : 0, spread);
     }
     const share = amount * (blade ? T.handsMelee : T.hands);
     const arms = [this.armR, this.armL];
@@ -1070,7 +1074,11 @@ export class Rig implements ViewmodelRig {
       // A glove's blood is kept in the hand's own frame: it stays where it landed however the fingers move after.
       arms[i]!.bones[HAND_BONE]!.getWorldQuaternion(_bq).invert();
       _be.copy(_bd).applyQuaternion(_bq);
-      this.handCoats[i]!.add(_be.x, _be.y, _be.z, share, now, T.evenShare, random);
+      // The support hand is forward. The trigger hand is sheltered and
+      // receives the last few droplets after the other two surfaces.
+      const load = spread > 0 ? amount * (i === 1 ? 0.88 : 0.58) : share;
+      const flight = spread > 0 ? spread + (i === 1 ? 0.012 : 0.032) : 0;
+      this.handCoats[i]!.add(_be.x, _be.y, _be.z, load, now, T.evenShare, random, 0, flight);
     }
   }
 

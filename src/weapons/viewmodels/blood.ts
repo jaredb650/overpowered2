@@ -75,6 +75,11 @@ export class BloodCoat {
   readonly even = new Float32Array(BLOOD_LAYERS);
   /** 1: the surface was in the body (a blade), so every side of it is wet, whichever way it faced. */
   readonly through = new Float32Array(BLOOD_LAYERS);
+  // A close hit has a short return flight. The paint already on a
+  // surface stays put as new droplets fill the same field.
+  private readonly start = new Float64Array(BLOOD_LAYERS);
+  private readonly spread = new Float32Array(BLOOD_LAYERS);
+  private readonly landed = new Float32Array(BLOOD_LAYERS);
   private readonly washStart = new Float64Array(BLOOD_LAYERS).fill(Infinity);
   private readonly order = [0, 1, 2];
 
@@ -113,7 +118,7 @@ export class BloodCoat {
   }
 
   /** Blood arrives from (`dx`, `dy`, `dz`), a unit vector in this surface's space. `random` gives the new layer its drops. */
-  add(dx: number, dy: number, dz: number, amount: number, now: number, even: number, random: () => number, through = 0): void {
+  add(dx: number, dy: number, dz: number, amount: number, now: number, even: number, random: () => number, through = 0, spread = 0): void {
     if (!(amount > 0.004)) return;
     amount = Math.min(1, amount);
     const T = VmBloodTuning;
@@ -122,13 +127,20 @@ export class BloodCoat {
       if (this.washStart[i] === Infinity && this.shown(i, now) > 0.004 && (newest < 0 || this.born[i]! > this.born[newest]!)) newest = i;
     }
     if (newest >= 0 && now - this.born[newest]! < T.merge) {
-      // The same burst: one spatter, from between the two directions, as wet as it was.
+      // Keep the projection of an existing return spray locked to the
+      // receiver. Averaging it again would slide the old beads on recoil.
       const a = this.amount[newest]!;
-      const o = newest * 3;
-      let x = this.dir[o]! * a + dx * amount, y = this.dir[o + 1]! * a + dy * amount, z = this.dir[o + 2]! * a + dz * amount;
-      const l = Math.hypot(x, y, z);
-      if (l > 1e-4) { x /= l; y /= l; z /= l; } else { x = dx; y = dy; z = dz; }
-      this.dir[o] = x; this.dir[o + 1] = y; this.dir[o + 2] = z;
+      if (this.spread[newest]! > 0) {
+        this.landed[newest] = this.visible(newest, now);
+        this.start[newest] = now;
+        if (spread > 0) this.spread[newest] = spread;
+      } else {
+        const o = newest * 3;
+        let x = this.dir[o]! * a + dx * amount, y = this.dir[o + 1]! * a + dy * amount, z = this.dir[o + 2]! * a + dz * amount;
+        const l = Math.hypot(x, y, z);
+        if (l > 1e-4) { x /= l; y /= l; z /= l; } else { x = dx; y = dy; z = dz; }
+        this.dir[o] = x; this.dir[o + 1] = y; this.dir[o + 2] = z;
+      }
       this.amount[newest] = combine(a, amount);
       this.even[newest] = Math.max(this.even[newest]!, even);
       this.through[newest] = Math.max(this.through[newest]!, through);
@@ -150,10 +162,21 @@ export class BloodCoat {
     this.dir[o] = dx; this.dir[o + 1] = dy; this.dir[o + 2] = dz;
     this.washStart[slot] = Infinity;
     this.amount[slot] = amount;
+    this.start[slot] = now;
+    this.spread[slot] = spread;
+    this.landed[slot] = 0;
     this.born[slot] = now;
     this.seed[slot] = random();
     this.even[slot] = even;
     this.through[slot] = through;
+  }
+
+  private visible(i: number, now: number): number {
+    const t = this.spread[i]!;
+    const amount = this.shown(i, now);
+    if (t <= 0 || now >= this.start[i]! + t || amount <= 0) return amount;
+    const base = this.landed[i]!;
+    return base + (amount - base) * smoothstep(0.1, 1, (now - this.start[i]!) / t);
   }
 
   /** Layer indices, oldest first: the order the shader paints them in, so fresh blood lies over dry. */
@@ -177,10 +200,12 @@ export class BloodCoat {
     for (let k = 0; k < BLOOD_LAYERS; k++) {
       const i = by[k]!;
       const o = i * 3;
-      const shown = this.shown(i, now);
+      const shown = this.visible(i, now);
       if (wash) wash[k] = clamp((now - this.washStart[i]!) / VmBloodTuning.rinse, 0, 1);
       most = Math.max(most, shown);
-      a[k]!.set(this.dir[o]!, this.dir[o + 1]!, this.dir[o + 2]!, this.seed[i]!);
+      // Negative seeds select a slot-independent drop field in the shader.
+      const seed = this.spread[i]! > 0 ? -1 - this.seed[i]! : this.seed[i]!;
+      a[k]!.set(this.dir[o]!, this.dir[o + 1]!, this.dir[o + 2]!, seed);
       b[k]!.set(shown, this.wet(i, now), this.even[i]!, this.through[i]!);
     }
     return most;

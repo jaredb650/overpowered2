@@ -582,6 +582,7 @@ if (uPerkHeat > 0.001 || uBerserk > 0.001) {
 // came from takes round drops, one it only grazed takes long streaks down it, and the muzzle end takes more than the butt.
 float vmBloodM = 0.0;
 float vmBloodH = 0.0;
+float vmBead = 0.0;
 vec3 vmBloodCol = vec3(0.0);
 if (uBloodOn > 0.003) {
   // Never on a sight: y is 0 round a gun's sight points (rig.ts bakeReach). A mesh with no aBlood reads 0 and stays clean.
@@ -611,7 +612,11 @@ if (uBloodOn > 0.003) {
       float flow = wash * wash * (0.025 + 0.045 * vmBig.r + 0.012 * vmFine.g);
       vec3 sourceP = vOP + vmUp * flow;
       vec3 q = sourceP - bA.xyz * (dot(sourceP, bA.xyz) * 0.7);
-      q = q * ${(1 / SPATTER_TILE).toFixed(3)} + vec3(bA.w * 7.31 + float(i) * 0.37, bA.w * 3.17, bA.w * 5.53);
+      // A fresh spray's field is independent of the layer's order.
+      // Otherwise a new layer makes every old drop jump across the gun.
+      bool pinned = bA.w < 0.0;
+      float seed = pinned ? -1.0 - bA.w : bA.w;
+      q = q * ${(1 / SPATTER_TILE).toFixed(3)} + vec3(seed * 7.31 + (pinned ? 0.0 : float(i) * 0.37), seed * 3.17, seed * 5.53);
       float big = texture(tSpatter, q).r;
       float small = texture(tSpatter, q.zxy * ${SPATTER_FINE.toFixed(2)} + 0.41).r;
       // Drying, a drop draws in a little and the finest of it is lost.
@@ -635,6 +640,12 @@ if (uBloodOn > 0.003) {
       // Thin at a drop's edge, standing thick in its middle.
       float thick = max(drops * smoothstep(0.0, 0.16, big - at), specks * smoothstep(0.0, 0.2, small - at2) * 0.7);
       vec3 fresh = mix(vec3(0.46, 0.005, 0.007), vec3(0.13, 0.0015, 0.0025), thick);
+      if (pinned) {
+        // A deep red lens with a thin, lighter perimeter. Cloth absorbs
+        // the drop, so its surface has no meniscus to catch the light.
+        fresh *= 1.21 - 0.63 * thick;
+        vmBead = max(vmBead, m * (0.22 + 0.78 * thick) * wet * (1.0 - vmSoak));
+      }
       vec3 dried = mix(vec3(0.15, 0.022, 0.013), vec3(0.06, 0.009, 0.006), thick);
       vec3 col = mix(dried, fresh, wet);
       // Soaked cloth is a dark stain in the cloth's own weave, not a film over it.
@@ -700,9 +711,17 @@ const LIGHT_BAND = /* glsl */`
  * it landed. As the floor stains do (render/Decals.ts), it takes its brightness from the light and keeps its own hue.
  */
 const BLOOD_LIGHT = /* glsl */`
+// Reflect the soft overhead fill on the upper lip. Take derivatives
+// across the whole quad, including fragments just outside the bead.
+float vmLip = 0.0;
+if (uBloodOn > 0.003) {
+  float slope = dot(vec2(dFdx(vmBead), dFdy(vmBead)), vec2(0.51, -0.86));
+  vmLip = smoothstep(0.12, 0.68, slope) * vmBead;
+}
 if (vmBloodM > 0.0) {
   float vmLit = dot(iblIrradiance + irradiance, vec3(0.2126, 0.7152, 0.0722));
   reflectedLight.indirectDiffuse += vmBloodCol * (vmBloodM * vmLit * 0.32 * RECIPROCAL_PI);
+  reflectedLight.indirectSpecular += vec3(1.0, 0.84, 0.77) * (vmLip * min(vmLit, 1.5) * 0.55);
 }
 `;
 
