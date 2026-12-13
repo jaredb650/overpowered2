@@ -8,6 +8,7 @@ import type { Kit } from '../../kit/kit';
 import { truck } from '../../kit/props';
 import type { MapSpec } from '../spec';
 import { Site } from '../outpost/site';
+import { dressBrine } from './brine';
 import { flag, hull } from './props';
 import {
   APRON, BOUNDS, CRANE_STREET, DYES, DYKE, HARBOUR, HORIZON, LZ, MAIN_STREET, PANS, QUAY_ROAD, type Rgb, SALT_STREET, SEA, SITE, SKY, SLIP,
@@ -67,7 +68,7 @@ function surfaces(k: Kit): void {
   ground(k, 'paintWhite', SALT, -HORIZON, HORIZON, SEA.eastX, FAR, -0.02, 120);
   ground(k, 'asphalt', [0.1, 0.17, 0.2], -FAR, -FAR, FAR, -HORIZON, SEA.y, 120);
   ground(k, 'asphalt', [0.1, 0.17, 0.2], -FAR, -HORIZON, -HORIZON, HARBOUR.z0, SEA.y, 120);
-  ground(k, 'asphalt', [0.1, 0.17, 0.2], HORIZON, HARBOUR.z0, FAR, FAR, SEA.y, 120);
+  ground(k, 'asphalt', [0.1, 0.17, 0.2], HORIZON, -HORIZON, FAR, FAR, SEA.y, 120);
   ground(k, 'asphalt', [0.1, 0.17, 0.2], SEA.eastX, HORIZON, HORIZON, FAR, SEA.y, 60);
   // The east quay's edge, its face down to the water, and bollards.
   const g = k.geo;
@@ -127,7 +128,7 @@ function pans(k: Kit, site: Site): void {
       const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
       const p = (a: number, r: number) => [x + Math.cos(a) * (rx + r), z + Math.sin(a) * (rz + r)] as const;
       const [ax, az] = p(a0, off - 1.4), [bx, bz] = p(a1, off - 1.4), [cx, cz] = p(a1, off + 1.4), [dx, dz] = p(a0, off + 1.4);
-      g.quad(ax, 0.02, az, dx, 0.02, dz, cx, 0.02, cz, bx, 0.02, bz);
+      g.quad(ax, 0.024, az, bx, 0.024, bz, cx, 0.024, cz, dx, 0.024, dz);
     }
   }
   g.tint(1);
@@ -177,5 +178,6 @@ export function authorGround(k: Kit, spec: MapSpec): void {
   dyke(k, site);
   pans(k, site);
   flats(k);
+  dressBrine(k);
   containment(k);
 }

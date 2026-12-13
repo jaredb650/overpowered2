@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import type { DestructionTier, FireWindSpec, MapZone, SpawnPoint } from '../../core/contracts';
 import type { EmplacementSpec } from '../../vehicles/emplacement';
-import type { StructuralClusterSpec } from '../destruction';
+import type { Debris } from '../debris';
+import type { DestructionManager, StructuralClusterSpec } from '../destruction';
 import { Geo } from '../kit/geo';
 import type { DesignatedLink } from '../nav';
 import { SHACK, STALL, WALL, type StructureSpec, type WallStyle } from '../structures';
@@ -120,7 +121,16 @@ export interface MapPlan {
   doors: { x: number; z: number; dx: number; dz: number; w: number }[];
 }
 
+export interface Scenery {
+  root: THREE.Group;
+  update(time: number, dt: number): void;
+  reset(): void;
+  dispose(): void;
+}
+
 export class MapSpec {
+  scenery?: (ctx: import('../../core/contracts').Ctx, material: (mat: import('../kit/geo').Mat) => THREE.Material, destruction: DestructionManager) => Scenery;
+  debrisProfiles?: Debris['profiles'];
   readonly zones: MapZone[] = [];
   readonly playerSpawns: { position: THREE.Vector3; yaw: number }[] = [];
   readonly pickupSpots: THREE.Vector3[] = [];
@@ -236,8 +246,8 @@ export class MapSpec {
   }
 
   /** A timber-and-awning market stall (40 HP): blasts, bullets and the Distraint Frame smash it to splinters. */
-  stall(x: number, z: number, yaw = 0, y = 0, paint?: readonly [number, number, number]): void {
-    this.structures.push({ kind: 'stall', x, y, z, yaw, length: STALL.width, ...(paint ? { paint } : {}) });
+  stall(x: number, z: number, yaw = 0, y = 0, paint?: readonly [number, number, number], wares?: StructureSpec['wares']): void {
+    this.structures.push({ kind: 'stall', x, y, z, yaw, length: STALL.width, ...(paint ? { paint } : {}), ...(wares ? { wares } : {}) });
   }
 
   private resolveWallOptions(styleOrOpts?: WallStyle | WallOptions, tier?: DestructionTier): WallOptions {

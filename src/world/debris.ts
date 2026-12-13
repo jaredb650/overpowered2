@@ -1,7 +1,7 @@
 /**
- * Pieces of a structure that fly when it falls: a shack's boards, sheets, posts and roof, and lumps off a wall. Each is a real Rapier box
+ * Pieces of a structure that fly when it falls: a shack's boards, sheets, posts and roof, and lumps off a wall. Each has a Rapier body
  * while it moves (it tumbles, piles on the others and gets thrown again by the next blast through Physics.radialImpulse), then gives
- * its body back and lies as a still instance until it shrinks away. Drawn as one instanced box per material, so a field of wreckage
+ * its body back and lies as a still instance until it shrinks away. Instanced by material and fracture profile, so a field of wreckage
  * is a handful of draw calls. Capped twice: bodies alive at once, and pieces per material (the oldest makes room). A blast near
  * wreckage that has come to rest throws it again (Physics.radialListeners), so a pile of boards can be blown about.
  */
@@ -30,7 +30,23 @@ export const DebrisTuning = {
   friction: 0.85,
 };
 
+/** A unit-space shard with a closed contact hull. X follows the grain, Z is the thin axis. */
+export interface ShardProfile {
+  geometry: THREE.BufferGeometry;
+  hull: Float32Array;
+}
+
+interface Batch {
+  mesh: THREE.InstancedMesh;
+  active: Piece[];
+  hull?: Float32Array;
+  lo: number;
+  hi: number;
+  colorDirty: boolean;
+}
+
 interface Piece {
+  batch: Batch;
   mat: DebrisMat;
   slot: number;
   body: RAPIER.RigidBody | null;
@@ -56,16 +72,30 @@ const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const _v = new THREE.Vector3();
+const _basis = new THREE.Matrix4();
+const _rotation = new THREE.Quaternion();
+const _length = new THREE.Vector3(), _width = new THREE.Vector3(), _normal = new THREE.Vector3();
+
+/** Sort axes, keeping a right-handed frame. Wide sheet folds have depth even when the metal is thin. */
+function orient(c: Piece, q: THREE.Quaternion, half: THREE.Vector3): void {
+  const a = half.x >= half.y && half.x >= half.z ? 0 : half.y >= half.z ? 1 : 2;
+  const u = (a + 1) % 3, v = (a + 2) % 3;
+  const b = half.getComponent(u) >= half.getComponent(v) ? u : v;
+  _length.set(0, 0, 0).setComponent(a, 1);
+  _width.set(0, 0, 0).setComponent(b, 1);
+  _normal.crossVectors(_length, _width);
+  c.q.copy(q).multiply(_rotation.setFromRotationMatrix(_basis.makeBasis(_length, _width, _normal)));
+  c.half.set(half.getComponent(a), half.getComponent(b), half.getComponent(3 - a - b));
+  if (c.mat === 'rust' || c.mat === 'steelDark') c.half.z = Math.max(c.half.z, c.half.y * 0.18);
+}
 
 export class Debris {
   /** Its own group: the map adds it beside the structures' chunks. */
   readonly root = new THREE.Group();
-  private readonly meshes = new Map<DebrisMat, THREE.InstancedMesh>();
-  private readonly active = new Map<DebrisMat, Piece[]>();
+  private readonly batches = new Map<DebrisMat, Batch[]>();
   private readonly free = new Map<DebrisMat, Piece[]>();
-  private readonly dirtyMin = new Map<DebrisMat, number>();
-  private readonly dirtyMax = new Map<DebrisMat, number>();
-  private readonly colorDirty = new Map<DebrisMat, boolean>();
+  /** Optional map-supplied shapes. All variants share one capacity and body budget. */
+  profiles?: (mat: DebrisMat) => ShardProfile[] | undefined;
   private readonly moving: Piece[] = [];
   private readonly resting: Piece[] = [];
   private readonly all: Piece[] = [];
@@ -130,69 +160,72 @@ export class Debris {
     }
   }
 
-  /** One instanced shape per material, with the same UV and colour channels as the walls. */
+  private defaultShape(mat: DebrisMat): THREE.BufferGeometry {
+    const geo = new Geo();
+    geo.use(mat);
+    if (mat === 'glass') {
+      // A broken pane narrows to a point instead of throwing square tiles.
+      geo.tri(-0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
+      geo.tri(0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.18, 0.5, -0.5);
+      geo.quad(-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5);
+      geo.quad(0.5, -0.5, -0.5, -0.18, 0.5, -0.5, -0.18, 0.5, 0.5, 0.5, -0.5, 0.5);
+      geo.quad(-0.18, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
+    } else {
+      const rough = mat === 'dirt' || mat === 'plaster' || mat === 'concrete';
+      geo.bevel(0, 0, 0, 0.5, 0.5, 0.5, rough ? 0.14 : 0.035);
+    }
+    const b = [...geo.buckets.values()][0]!;
+    // Break the symmetry of the bevel without splitting shared corners.
+    if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') {
+      for (let i = 0; i < b.nv * 3; i += 3) {
+        const x = b.p[i]!, y = b.p[i + 1]!, z = b.p[i + 2]!;
+        b.p[i] = x * (0.84 + y * 0.31);
+        b.p[i + 1] = y * (0.88 - x * z * 0.46);
+        b.p[i + 2] = z * (0.80 - x * 0.37);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, b.nv * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 3), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(b.uv.slice(0, b.nv * 2), 2));
+    g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
+    g.setIndex(new THREE.BufferAttribute(b.nv <= 65535 ? new Uint16Array(b.idx.subarray(0, b.ni)) : b.idx.slice(0, b.ni), 1));
+    if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') g.computeVertexNormals();
+    return g;
+  }
+
   private ensure(): void {
     if (this.ready) return;
     this.ready = true;
     for (const mat of this.mats) {
-      const geo = new Geo();
-      geo.use(mat);
-      if (mat === 'glass') {
-        // A broken pane narrows to a point instead of throwing square tiles.
-        geo.tri(-0.5, -0.5, 0.5, 0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
-        geo.tri(0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.18, 0.5, -0.5);
-        geo.quad(-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0.5, -0.5, 0.5, -0.5, -0.5, 0.5);
-        geo.quad(0.5, -0.5, -0.5, -0.18, 0.5, -0.5, -0.18, 0.5, 0.5, 0.5, -0.5, 0.5);
-        geo.quad(-0.18, 0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5, 0.5, -0.18, 0.5, 0.5);
-      } else {
-        const rough = mat === 'dirt' || mat === 'plaster' || mat === 'concrete';
-        geo.bevel(0, 0, 0, 0.5, 0.5, 0.5, rough ? 0.14 : 0.035);
-      }
-      const b = [...geo.buckets.values()][0]!;
-      // Break the symmetry of the bevel without splitting shared corners.
-      if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') {
-        for (let i = 0; i < b.nv * 3; i += 3) {
-          const x = b.p[i]!, y = b.p[i + 1]!, z = b.p[i + 2]!;
-          b.p[i] = x * (0.84 + y * 0.31);
-          b.p[i + 1] = y * (0.88 - x * z * 0.46);
-          b.p[i + 2] = z * (0.80 - x * 0.37);
+      const shapes = this.profiles?.(mat) ?? [{ geometry: this.defaultShape(mat), hull: undefined }];
+      const batches = shapes.map(({ geometry, hull }, index): Batch => {
+        const cap = DebrisTuning.capacity;
+        const mesh = new THREE.InstancedMesh(geometry, this.material(mat), cap);
+        mesh.name = `debris:${mat}` + (index ? `:${index}` : '');
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        mesh.userData.dynamicShadow = true;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.castShadow = mat !== 'glass';
+        mesh.receiveShadow = true;
+        for (let i = 0; i < cap; i++) {
+          mesh.setColorAt(i, _c.setScalar(1));
         }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(b.p.slice(0, b.nv * 3), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 3), 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(b.uv.slice(0, b.nv * 2), 2));
-      g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
-      g.setIndex(new THREE.BufferAttribute(b.nv <= 65535 ? new Uint16Array(b.idx.subarray(0, b.ni)) : b.idx.slice(0, b.ni), 1));
-      if (mat === 'dirt' || mat === 'plaster' || mat === 'concrete') g.computeVertexNormals();
-      const cap = DebrisTuning.capacity;
-      const mesh = new THREE.InstancedMesh(g, this.material(mat), cap);
-      mesh.name = `debris:${mat}`;
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      mesh.userData.dynamicShadow = true;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = false;
-      mesh.castShadow = mat !== 'glass';
-      mesh.receiveShadow = true;
-      for (let i = 0; i < cap; i++) {
-        mesh.setColorAt(i, _c.setScalar(1));
-      }
-      mesh.count = 0;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      // Nothing to draw until the first piece flies.
-      mesh.visible = false;
-      this.root.add(mesh);
-      this.meshes.set(mat, mesh);
-      this.dirtyMin.set(mat, cap);
-      this.dirtyMax.set(mat, -1);
-      this.colorDirty.set(mat, false);
-      const pool: Piece[] = Array.from({ length: cap }, () => ({
-        mat, slot: -1, body: null, alive: false, born: 0, sequence: 0, still: 0, restedAt: -1, restingIndex: -1,
+        mesh.count = 0;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        // Nothing to draw until the first piece flies.
+        mesh.visible = false;
+        this.root.add(mesh);
+        return { mesh, hull, active: [], lo: cap, hi: -1, colorDirty: false };
+      });
+      this.batches.set(mat, batches);
+      const pool: Piece[] = Array.from({ length: DebrisTuning.capacity }, () => ({
+        mat, batch: batches[0]!, slot: -1, body: null, alive: false, born: 0, sequence: 0, still: 0, restedAt: -1, restingIndex: -1,
         r: 1, g: 1, b: 1, burnTimer: 0, heatClock: 0,
         half: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
       }));
-      this.active.set(mat, []);
       this.free.set(mat, pool);
       this.all.push(...pool);
     }
@@ -209,37 +242,34 @@ export class Debris {
     c.restingIndex = -1;
   }
 
-  private markDirty(mat: DebrisMat, slot: number): void {
-    const lo = this.dirtyMin.get(mat)!;
-    const hi = this.dirtyMax.get(mat)!;
-    if (slot < lo) this.dirtyMin.set(mat, slot);
-    if (slot > hi) this.dirtyMax.set(mat, slot);
+  private markDirty(batch: Batch, slot: number): void {
+    batch.lo = Math.min(batch.lo, slot);
+    batch.hi = Math.max(batch.hi, slot);
   }
 
   private flushDirty(): void {
-    for (const [mat, mesh] of this.meshes) {
-      const count = mesh.count;
-      const hi = Math.min(this.dirtyMax.get(mat)!, count - 1);
-      const lo = this.dirtyMin.get(mat)!;
+    for (const batches of this.batches.values()) for (const batch of batches) {
+      const { mesh, lo } = batch;
+      const hi = Math.min(batch.hi, mesh.count - 1);
       if (hi >= 0 && lo <= hi) {
         mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
         mesh.instanceMatrix.needsUpdate = true;
       }
-      this.dirtyMin.set(mat, DebrisTuning.capacity);
-      this.dirtyMax.set(mat, -1);
-      if (this.colorDirty.get(mat)) {
-        this.colorDirty.set(mat, false);
-        if (mesh.instanceColor && count > 0) {
+      batch.lo = DebrisTuning.capacity;
+      batch.hi = -1;
+      if (batch.colorDirty) {
+        batch.colorDirty = false;
+        if (mesh.instanceColor && mesh.count > 0) {
           mesh.instanceColor.clearUpdateRanges();
-          mesh.instanceColor.addUpdateRange(0, count * 3);
+          mesh.instanceColor.addUpdateRange(0, mesh.count * 3);
           mesh.instanceColor.needsUpdate = true;
         }
       }
     }
   }
 
-  /** Throws one box of `half` extents from `pos`, turned `q`, at `vel`, spinning up to `spin` rad/s about each axis. */
+  /** Throws one fragment of `half` extents from `pos`, turned `q`, at `vel`, spinning up to `spin` rad/s about each axis. */
   throw(
     mat: DebrisMat,
     pos: THREE.Vector3,
@@ -253,8 +283,7 @@ export class Debris {
   ): void {
     this.ensure();
     const { R, world } = this.ctx.physics;
-    const mesh = this.meshes.get(mat)!;
-    const active = this.active.get(mat)!;
+    const batches = this.batches.get(mat)!;
     const free = this.free.get(mat)!;
     let c: Piece;
     if (again) {
@@ -263,17 +292,21 @@ export class Debris {
     } else {
       if (free.length === 0) {
         // Evict the oldest live piece of this material.
-        let oldest = active[0]!;
-        for (let i = 1; i < active.length; i++) {
-          if (active[i]!.sequence < oldest.sequence) oldest = active[i]!;
+        let oldest: Piece | undefined;
+        for (const batch of batches) for (const other of batch.active) {
+          if (!oldest || other.sequence < oldest.sequence) oldest = other;
         }
-        this.retire(oldest);
+        this.retire(oldest!);
       }
       c = free.pop()!;
-      c.slot = active.length;
-      active.push(c);
-      mesh.count = active.length;
+      c.batch = batches[this.sequence % batches.length]!;
+      c.slot = c.batch.active.length;
+      c.batch.active.push(c);
+      c.batch.mesh.count = c.batch.active.length;
+      if (c.batch.hull) orient(c, q, half);
+      else { c.half.copy(half); c.q.copy(q); }
     }
+    const { mesh, hull } = c.batch;
     if (this.moving.length >= DebrisTuning.maxBodies) {
       // Removal swaps the tail into the free slot. Pick by age, otherwise each new piece
       // immediately evicts its predecessor and leaves a stack of frozen boards in the sky.
@@ -283,18 +316,29 @@ export class Debris {
       else this.retire(oldest);
     }
     // A thin board would slip through the floor's contact in one step at speed; it is thrown a little thicker than it looks.
-    const hx = Math.max(half.x, 0.03), hy = Math.max(half.y, 0.03), hz = Math.max(half.z, 0.03);
+    const hx = Math.max(c.half.x, 0.03), hy = Math.max(c.half.y, 0.03), hz = Math.max(c.half.z, 0.03);
+    // Chips stay cheap. Large shards balance on their actual chipped edges when they land.
+    let shape: RAPIER.ColliderDesc | null = null;
+    if (hull && hx > 0.15) {
+      const vertices = new Float32Array(hull.length);
+      for (let i = 0; i < hull.length; i += 3) {
+        vertices[i] = hull[i]! * 2 * hx;
+        vertices[i + 1] = hull[i + 1]! * 2 * hy;
+        vertices[i + 2] = hull[i + 2]! * 2 * hz;
+      }
+      shape = R.ColliderDesc.convexHull(vertices);
+    }
     const body = world.createRigidBody(
       R.RigidBodyDesc.dynamic()
         .setTranslation(pos.x, pos.y, pos.z)
-        .setRotation(q)
+        .setRotation(c.q)
         .setLinvel(vel.x, vel.y, vel.z)
         .setAngvel({ x: (Math.random() - 0.5) * spin, y: (Math.random() - 0.5) * spin, z: (Math.random() - 0.5) * spin })
         .setLinearDamping(0.05)
         .setAngularDamping(0.6),
     );
     world.createCollider(
-      R.ColliderDesc.cuboid(hx, hy, hz)
+      (shape ?? R.ColliderDesc.cuboid(hx, hy, hz))
         .setDensity(DebrisTuning.density[mat])
         .setFriction(DebrisTuning.friction)
         .setRestitution(DebrisTuning.restitution)
@@ -310,25 +354,23 @@ export class Debris {
     c.burnTimer = Math.max(again ? c.burnTimer : 0, burnSeconds);
     c.heatClock = 0;
     c.v.copy(vel);
-    c.half.copy(half);
     c.p.copy(pos);
-    c.q.copy(q);
     this.moving.push(c);
     mesh.visible = true;
     if (c.burnTimer > 0) {
       // Charred coal tint triggers glowing ember seams on plywood shader.
       c.r = 0.24; c.g = 0.065; c.b = 0.025;
       mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
-      this.colorDirty.set(mat, true);
+      c.batch.colorDirty = true;
     } else if (tint !== undefined) {
       if (typeof tint === 'number') { c.r = tint; c.g = tint; c.b = tint; }
       else { c.r = tint[0]; c.g = tint[1]; c.b = tint[2]; }
       mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
-      this.colorDirty.set(mat, true);
+      c.batch.colorDirty = true;
     } else if (!again) {
       c.r = 1; c.g = 1; c.b = 1;
       mesh.setColorAt(c.slot, _c.setScalar(1));
-      this.colorDirty.set(mat, true);
+      c.batch.colorDirty = true;
     }
     this.write(c, 1);
   }
@@ -374,8 +416,7 @@ export class Debris {
     c.restedAt = -1;
     c.burnTimer = 0;
 
-    const mesh = this.meshes.get(c.mat)!;
-    const active = this.active.get(c.mat)!;
+    const { mesh, active } = c.batch;
     const free = this.free.get(c.mat)!;
     const slot = c.slot;
     const last = active.pop()!;
@@ -386,8 +427,8 @@ export class Debris {
       const matArr = mesh.instanceMatrix.array as Float32Array;
       matArr.copyWithin(slot * 16, active.length * 16, (active.length + 1) * 16);
       mesh.setColorAt(slot, _c.setRGB(last.r, last.g, last.b));
-      this.markDirty(c.mat, slot);
-      this.colorDirty.set(c.mat, true);
+      this.markDirty(c.batch, slot);
+      c.batch.colorDirty = true;
     }
     c.slot = -1;
     free.push(c);
@@ -397,9 +438,9 @@ export class Debris {
 
   private write(c: Piece, scale: number): void {
     _m.compose(c.p, c.q, _s.set(c.half.x * 2 * scale, c.half.y * 2 * scale, c.half.z * 2 * scale));
-    const mesh = this.meshes.get(c.mat)!;
+    const mesh = c.batch.mesh;
     mesh.setMatrixAt(c.slot, _m);
-    this.markDirty(c.mat, c.slot);
+    this.markDirty(c.batch, c.slot);
   }
 
   update(dt: number): void {
@@ -457,10 +498,10 @@ export class Debris {
         if (c.burnTimer === 0) {
           // Cooled to dark charcoal ash (clears coal-seam emissive trigger).
           c.r = 0.14; c.g = 0.13; c.b = 0.13;
-          const mesh = this.meshes.get(c.mat);
+          const mesh = c.batch.mesh;
           if (mesh && c.slot >= 0) {
             mesh.setColorAt(c.slot, _c.setRGB(c.r, c.g, c.b));
-            this.colorDirty.set(c.mat, true);
+            c.batch.colorDirty = true;
           }
         }
       }
@@ -486,7 +527,7 @@ export class Debris {
     this.ctx.physics.radialListeners?.delete(this.hear);
     this.ctx.physics.bandListeners?.delete(this.hear);
     this.clear();
-    for (const mesh of this.meshes.values()) {
+    for (const batches of this.batches.values()) for (const { mesh } of batches) {
       mesh.geometry.dispose();
       mesh.dispose();
     }

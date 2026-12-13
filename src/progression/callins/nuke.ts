@@ -6,13 +6,44 @@
  * The aftermath outlives the strike, so it belongs to NukeAftermath, which the manager keeps across strikes.
  */
 import * as THREE from 'three';
+import { MISSION_ID } from '../../campaign/select';
 import type { Ctx, DamageInfo, LoopHandle } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
-import { clamp, lerp, rand, smoothstep, TAU } from '../../core/math';
+import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
 import { NUKE as N } from '../data';
 import { BodyQuery } from './bodies';
 import { GroundRing } from './ground';
 import { everyone, type Strike, type StrikeKit, type StrikeOrder } from './shared';
+
+const HOLDFAST = MISSION_ID === 'foreclosure';
+
+/** A 32 KiB tile of overlapping, differently sized billows. Bake the ridges once
+ * on mission load so the dock closeup takes four filtered samples per pixel. */
+function billows(): THREE.Data3DTexture {
+  const n = 32, mask = n - 1;
+  const field = new Uint8Array(n ** 3);
+  const random = mulberry32(7742);
+  for (let z = 0; z < n; z += 8) for (let y = 0; y < n; y += 8) for (let x = 0; x < n; x += 8) {
+    const cx = x + random() * 5, cy = y + random() * 5, cz = z + random() * 5;
+    const radius = 5.5 + 2.5 * random();
+    for (let k = z - 8; k <= z + 13; k++) for (let j = y - 8; j <= y + 13; j++) {
+      const row = ((k & mask) * n + (j & mask)) * n;
+      const yz = (k - cz) ** 2 + (j - cy) ** 2;
+      if (yz >= radius * radius) continue;
+      for (let i = x - 8; i <= x + 13; i++) {
+        const density = 1 - (yz + (i - cx) ** 2) / (radius * radius);
+        const index = row + (i & mask);
+        if (density > 0) field[index] = Math.max(field[index]!, Math.round(255 * density));
+      }
+    }
+  }
+  const t = new THREE.Data3DTexture(field, n, n, n);
+  t.format = THREE.RedFormat;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
 
 const NOISE = /* glsl */ `
 float nHash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.7, 53.3))) * 43758.5453); }
@@ -27,6 +58,9 @@ float nFbm(vec3 p) { return nNoise(p) * 0.55 + nNoise(p * 2.1) * 0.3 + nNoise(p 
 `;
 
 const CLOUD_VERT = /* glsl */ `
+#ifdef HOLDFAST
+uniform highp sampler3D tBillows;
+#endif
 uniform float uTime;
 uniform float uScale;
 varying vec3 vLocal;
@@ -40,7 +74,16 @@ void main() {
   vec3 q = p * 0.055 + vec3(0.0, -uTime * 0.28, 0.0);
   float lump = nFbm(q);
   vLump = lump;
+#ifdef HOLDFAST
+  // Keep the foot buried as the outer rolls lift away from the apron.
+  float foot = 1.0 - smoothstep(8.0, 26.0, p.y);
+  vec3 roll = p * 0.013 + vec3(0.0, -uTime * 0.046, 0.0);
+  float puff = texture(tBillows, roll).r;
+  p.xz *= 1.0 + foot * (lump - 0.5) * 0.65;
+  p += normal * ((puff - 0.5) * 8.0 + (lump - 0.45) * 17.0) * smoothstep(-10.0, 2.0, p.y);
+#else
   p += normal * (lump - 0.42) * 26.0;
+#endif
   vLocal = p;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vN = normalize(normalMatrix * normal);
@@ -50,6 +93,9 @@ void main() {
 
 const CLOUD_FRAG = /* glsl */ `
 precision highp float;
+#ifdef HOLDFAST
+uniform highp sampler3D tBillows;
+#endif
 uniform float uHeat;
 uniform float uFade;
 uniform float uTime;
@@ -65,6 +111,28 @@ float bayer(vec2 p) {
 void main() {
   // Dissolves with a screen-door so it can stay opaque and sort correctly against everything else.
   if (uFade < 1.0 && bayer(gl_FragCoord.xy) > uFade) discard;
+#ifdef HOLDFAST
+  // Carry the fine eddies up the column faster than the broad rolls.
+  vec3 q = vLocal * 0.013 + vec3(0.0, -uTime * 0.046, 0.0);
+  float roll = texture(tBillows, q).r;
+  vec3 curls = q.zxy * 2.71 + vec3(vLump, roll, -uTime * 0.057) * 0.32;
+  float curl = texture(tBillows, curls).r;
+  float fine = texture(tBillows, curls.yzx * 3.08 + 0.12 * curl).r;
+  float density = roll * 0.48 + curl * 0.28 + fine * 0.16 + vLump * 0.08;
+  // Light the outward lobes, leaving shaded cavities and a hot core underneath.
+  float slope = roll - texture(tBillows, q + vec3(-0.045, 0.066, 0.021)).r;
+  float edge = 1.0 - abs(dot(normalize(vN), normalize(vView)));
+  float shade = smoothstep(0.18, 0.94, density + 0.33 * slope);
+  vec3 smoke = mix(vec3(0.016, 0.011, 0.019), vec3(0.26, 0.17, 0.14), shade);
+  float heat = uHeat + 0.72 * (0.51 - density) + 0.35 * (0.5 - vLump);
+  heat += 0.09 * (1.0 - smoothstep(2.0, 25.0, vLocal.y));
+  vec3 fire = vec3(2.3, 0.36, 0.03) * smoothstep(0.34, 0.85, heat);
+  fire += vec3(6.0, 3.3, 1.3) * smoothstep(0.76, 1.1, heat);
+  vec3 c = smoke + fire * smoothstep(0.0, 0.26, uHeat);
+  c += vec3(0.5, 0.14, 0.035) * edge * edge * (0.2 + uHeat) * shade;
+  float feather = smoothstep(0.1, 0.53, density + 0.8 * (1.0 - edge));
+  gl_FragColor = vec4(c, mix(0.18, 1.0, feather));
+#else
   float h = clamp(vLocal.y / 170.0, 0.0, 1.0);
   float crease = smoothstep(0.34, 0.62, vLump);
   // Fire lives in the folds and at the base of the cap. It cools from white to rust to soot.
@@ -79,6 +147,7 @@ void main() {
   float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 2.0);
   c += vec3(1.0, 0.4, 0.15) * rim * (0.6 * uHeat + 0.04);
   gl_FragColor = vec4(c, 1.0);
+#endif
 }`;
 
 const FRONT_VERT = /* glsl */ `
@@ -173,13 +242,16 @@ const EMBER_LIGHT = new THREE.Color(1, 0.3, 0.09);
 
 function cloudGeometry(): THREE.BufferGeometry {
   const profile: [number, number][] = [
-    [66, 0], [44, 3], [26, 8], [17, 18], [14, 36], [13, 60], [14, 82], [20, 100], [36, 112], [58, 118], [76, 128],
+    [14, 36], [13, 60], [14, 82], [20, 100], [36, 112], [58, 118], [76, 128],
     [83, 142], [78, 156], [62, 167], [38, 174], [14, 178], [0, 179],
   ];
+  if (HOLDFAST) profile.unshift([48, -12], [54, -4], [53, 2], [47, 6], [37, 7], [31, 12], [22, 14], [17, 21]);
+  else profile.unshift([66, 0], [44, 3], [26, 8], [17, 18]);
   const points = profile.map(([x, y]) => new THREE.Vector2(x, y));
   const curve = new THREE.SplineCurve(points);
-  const geo = new THREE.LatheGeometry(curve.getPoints(72), 56);
-  geo.computeVertexNormals();
+  const geo = new THREE.LatheGeometry(curve.getPoints(HOLDFAST ? 112 : 72), HOLDFAST ? 104 : 56);
+  // The lathe's analytic normals meet across its seam, even under displacement.
+  if (!HOLDFAST) geo.computeVertexNormals();
   return geo;
 }
 
@@ -200,10 +272,12 @@ export class NukeAftermath {
   constructor(private readonly ctx: Ctx) {
     this.cloudMat = new THREE.ShaderMaterial({
       vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG,
+      defines: HOLDFAST ? { HOLDFAST: 1 } : {},
       uniforms: { uTime: { value: 0 }, uHeat: { value: 1 }, uFade: { value: 1 }, uScale: { value: 1 } },
       // Drawn after the volumetric fog, which would otherwise bleach a dark cloud to tan at this distance.
       transparent: true, depthWrite: true, toneMapped: false, fog: false, side: THREE.DoubleSide,
     });
+    if (HOLDFAST) this.cloudMat.uniforms.tBillows = { value: billows() };
     this.cloud = new THREE.Mesh(cloudGeometry(), this.cloudMat);
     this.cloud.frustumCulled = false;
     this.cloud.visible = false;
@@ -251,6 +325,9 @@ export class NukeAftermath {
   begin(zero: THREE.Vector3): void {
     this.age = 0;
     this.cloud.position.copy(zero);
+    // The courier route passes under the gantry. A hit on its roof must
+    // still kick the dust up from the salt floor below.
+    if (HOLDFAST) this.cloud.position.y = Math.min(0, zero.y);
     this.cloud.scale.set(0.2, 0.05, 0.2);
     this.cloud.visible = true;
     this.sky.visible = true;

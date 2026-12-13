@@ -10,22 +10,25 @@ import {
   buildEmplacementPlatformCluster,
   buildFiringStepCluster,
   buildFountainCluster,
-  buildGateTowerCluster,
   buildMarketHallCluster,
   buildMunitionsShedCluster,
   buildPillboxCluster,
   buildShantyHouseCluster,
-  buildTerraceCluster,
-  buildTowerCluster,
   buildWallGunPadCluster,
   buildWatchtowerCluster,
 } from '../../destruction';
+import { PORT_WALL } from './curtain';
+import { headworks } from './headworks';
+import { fuelStore, shopFronts } from './demolition';
 import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
-import { barrier, signPanel, tank, tyres } from '../../kit/props';
+import { barrier, signPanel, tyres } from '../../kit/props';
 import { signId } from '../../kit/signs';
 import { Site } from '../outpost/site';
+import { papers } from '../outpost/fittings';
 import type { MapSpec } from '../spec';
+import { boatWorks, lodging, saltHouse, waterfront } from './tenements';
+import { fishMarketRig } from './sailmarket';
 import {
   banner, brazier, bulbs, bunting, cableSpool, drumCluster, dryingRack, flag, handcart, loudspeaker,
   marketCanopy, palletStack, rustedSkiff, rustedWreck, scrapLeanTo, utilityPole, waterTankStilt, wireSpan,
@@ -115,39 +118,25 @@ const pick = <T>(k: Kit, list: readonly T[]): T => list[Math.floor(k.rng() * lis
 
 function walls(k: Kit, site: Site): void {
   const spec = site.spec, g = k.geo;
-  // South: the dyke to the gate, the gate, the gate to the sea. The gate does not open: it is blown, or the charge goes in beside it.
-  spec.wall(WALL_X0, WALL_Z, MAIN_GATE.x - MAIN_GATE.half, WALL_Z);
-  spec.wallGate(MAIN_GATE.x - MAIN_GATE.half, WALL_Z, MAIN_GATE.x + MAIN_GATE.half, WALL_Z);
-  spec.wall(MAIN_GATE.x + MAIN_GATE.half, WALL_Z, WALL_X1, WALL_Z);
-  // West: reinforced concrete curtain wall & blast gate (Tier 3 — 105mm Howitzer or Nuke ONLY).
-  spec.wall(WEST_X, WALL_Z, WEST_X, WEST_GATE.z + WEST_GATE.half, 0, { tier: 3, label: 'REINFORCED WEST WALL' });
-  spec.wallGate(WEST_X, WEST_GATE.z + WEST_GATE.half, WEST_X, WEST_GATE.z - WEST_GATE.half, 0, false, { tier: 3, label: 'REINFORCED WEST GATE' });
-  spec.wall(WEST_X, WEST_GATE.z - WEST_GATE.half, WEST_X, HARBOUR_FACE, 0, { tier: 3, label: 'REINFORCED WEST WALL' });
+  // Centre a full clear bay on the charge, rather than straddling a reinforced pillar.
+  const gateW = MAIN_GATE.x - MAIN_GATE.half, gateE = MAIN_GATE.x + MAIN_GATE.half;
+  const a = BREACH.x - BREACH.half, b = BREACH.x + BREACH.half;
+  for (const [start, end] of [[WALL_X0, a], [a, b], [b, gateW]]) spec.wall(start, WALL_Z, end, WALL_Z, 0, PORT_WALL);
+  spec.wallGate(gateW, WALL_Z, gateE, WALL_Z, 0, false, PORT_WALL);
+  spec.wall(gateE, WALL_Z, WALL_X1, WALL_Z, 0, PORT_WALL);
+  const west = { style: PORT_WALL, tier: 3, label: 'REINFORCED WEST WALL' } as const;
+  spec.wall(WEST_X, WALL_Z, WEST_X, WEST_GATE.z + WEST_GATE.half, 0, west);
+  spec.wallGate(WEST_X, WEST_GATE.z + WEST_GATE.half, WEST_X, WEST_GATE.z - WEST_GATE.half, 0, false, { ...west, label: 'REINFORCED WEST GATE' });
+  spec.wall(WEST_X, WEST_GATE.z - WEST_GATE.half, WEST_X, HARBOUR_FACE, 0, west);
   // Thin Tier-1 masonry courtyard flank walls: Satchel Charges blow flanking shortcuts through the Market & Shanties.
   spec.wall(10.2, 25, 13.8, 25, 0, { tier: 1, label: 'COURTYARD FLANK WALL' });
   spec.wall(98.2, 24.5, 101.8, 24.5, 0, { tier: 1, label: 'MARKET COURTYARD WALL' });
   spec.wall(50, 76, 58, 76, 0, { tier: 1, label: 'SHANTY COMPOUND WALL' });
   site.plan.walls.push({ ax: WALL_X0, az: WALL_Z, bx: WALL_X1, bz: WALL_Z, half: 0.4 }, { ax: WEST_X, az: WALL_Z, bx: WEST_X, bz: HARBOUR_FACE, half: 0.4 });
-  site.plan.gates.push({ x: MAIN_GATE.x, z: WALL_Z, yaw: 0, w: MAIN_GATE.half * 2, bay: true }, { x: WEST_X, z: WEST_GATE.z, yaw: Math.PI / 2, w: WEST_GATE.half * 2, bay: true });
+  // Minimap gate yaw runs along the opening, measured from +Z.
+  site.plan.gates.push({ x: MAIN_GATE.x, z: WALL_Z, yaw: Math.PI / 2, w: MAIN_GATE.half * 2, bay: true }, { x: WEST_X, z: WEST_GATE.z, yaw: 0, w: WEST_GATE.half * 2, bay: true });
 
-  // Destructible Tier-2 painted concrete gate towers behind the main gate (105mm Howitzer / 40mm / Frame collapses them!).
-  for (const s of [-1, 1]) {
-    const x = MAIN_GATE.x + s * (MAIN_GATE.half + 2.1);
-    const c = s < 0 ? PAINTS[0]! : PAINTS[1]!;
-    spec.cluster(buildGateTowerCluster([x, 0, WALL_Z - 2.425], {
-      tag: s < 0 ? 'gateTower.west' : 'gateTower.east',
-      w: 3.0,
-      d: 3.95,
-      h: 7.0,
-      color: c,
-      tier: 2,
-      label: s < 0 ? 'WEST GATE TOWER' : 'EAST GATE TOWER',
-    }));
-    site.plan.blocks.push({ x0: x - 1.5, z0: WALL_Z - 4.4, x1: x + 1.5, z1: WALL_Z - 0.45 });
-    k.light(x, 5, WALL_Z + 3, 'white', 40, 16);
-  }
-  k.beam(MAIN_GATE.x - 4.5, 6.6, WALL_Z - 0.3, MAIN_GATE.x + 4.5, 6.6, WALL_Z - 0.3, 0.12, 0.25, 'rust');
-  signPanel(k, MAIN_GATE.x, 5.6, WALL_Z + 0.1, 0, 5, 1.2, signId('HOLDFAST'));
+  headworks(k, site);
   // The segment marked for the charge: hazard paint on the salt either side, a stake with a rag.
   g.use('hazard');
   g.box(BREACH.x, 0.02, BREACH.z + 1.6, 2, 0.01, 0.35, FACE.py);
@@ -190,10 +179,14 @@ function walls(k: Kit, site: Site): void {
       label: 'WALL FIRING STEP',
     }));
     site.plan.decks.push({ x0, z0, x1, z1 });
-    for (let x = x0 + 6; x < x1 - 2; x += 14) banner(k, x, 2.95, WALL_Z - 0.26, Math.PI, 1.6, 2.4, pick(k, DYES));
+  }
+  // Freestanding banners on the inside walk. Their poles stand clear of the collapsing masonry.
+  for (const x of [12, 26, 51, 85, 111, 126]) {
+    k.geo.use('rust').cyl(x, 0, WALL_Z - 0.52, x, 2.95, WALL_Z - 0.52, 0.052, 0.042, 6);
+    banner(k, x, 2.95, WALL_Z - 0.55, Math.PI, 1.6, 1.21, pick(k, DYES));
   }
   // Floods on the wall, looking out over the shanties.
-  for (const x of [10, 30, 110, 130, 150]) k.light(x, 4.5, WALL_Z + 2, 'white', 34, 18);
+  for (const x of [10, 30, 110, 130, 150]) k.light(x, 5.6, WALL_Z + 3, 0xffe3c0, 98, 18);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -226,13 +219,12 @@ function fuelFarm(k: Kit, site: Site): void {
   site.sandbags(berm.x0, berm.z1 - 0.8, berm.x1, berm.z1, 1.2);
   site.sandbags(berm.x1 - 0.8, berm.z0, berm.x1, berm.z1 - 0.8, 1.2);
   site.sandbags(berm.x0, berm.z0, berm.x0 + 0.8, berm.z0 + 8, 1.2);
-  for (const [x, z] of FUEL_TANKS) {
-    tank(k, x, z, 0, FUEL.r, FUEL.h, 'panel', { ladder: true, bands: 2, seg: 20 });
-    k.collide(x, FUEL.h / 2, z, FUEL.r * 0.9, FUEL.h / 2, FUEL.r * 0.9, 'metal');
-    site.spec.tank(x, FUEL.h + 0.5, z);
+  for (const [index, [x, z]] of FUEL_TANKS.entries()) {
+    site.spec.cluster(fuelStore(x, z, index, k.rand(0, Math.PI * 2)));
     site.plan.blocks.push({ x0: x - FUEL.r, z0: z - FUEL.r, x1: x + FUEL.r, z1: z + FUEL.r });
   }
   site.spec.barrels(147, 0, 68.5, 4);
+  for (const dx of [2.7, 5.3]) k.geo.use('steelDark').box(berm.x0 + dx, 1.2, berm.z1, 0.06, 1.2, 0.06);
   signPanel(k, berm.x0 + 4, 2.4, berm.z1 + 0.2, 0, 3.2, 0.8, signId('TANK FARM'));
   k.light(FUEL.x, 7, FUEL.z, 'orange', 30, 16);
 }
@@ -240,9 +232,16 @@ function fuelFarm(k: Kit, site: Site): void {
 /** Destructible painted shacks and shanty houses on the salt south of the wall, kept off the tracks, the LZ and the marks. */
 function shanties(k: Kit, site: Site): void {
   const spec = site.spec;
+  function house(x: number, z: number, yaw: number, seed: number, levels: number): void {
+    spec.cluster(saltHouse(x, z, yaw, seed, levels));
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    spec.breakable(seed % 2 ? 'chair' : 'fieldCase', x + c * 1.16 + s * 0.78, 0, z - s * 1.16 + c * 0.78, yaw + 0.31);
+    spec.breakable(seed % 3 ? 'carton' : 'plant', x + c * 1.32 - s * 0.81, 0, z - s * 1.32 - c * 0.81, yaw - 0.17);
+    site.plan.blocks.push({ x0: x - 2.1, z0: z - 2, x1: x + 2.1, z1: z + 2 });
+  }
   // Two destructible Tier-1 shanty houses with a roof gun & sandbag breastwork + side stairs (walkable at LEVEL.roof).
   for (const gun of ROOF_GUNS) {
-    spec.cluster(buildShantyHouseCluster([gun.x, 0, gun.z], {
+    spec.cluster(boatWorks(buildShantyHouseCluster([gun.x, 0, gun.z], {
       tag: gun.x < MAIN_GATE.x ? 'roofGunHouse.west' : 'roofGunHouse.east',
       w: 7,
       d: 5.5,
@@ -254,7 +253,11 @@ function shanties(k: Kit, site: Site): void {
       navPhysics: k.physics,
       tier: 1,
       label: gun.x < MAIN_GATE.x ? 'WEST ROOF-GUN HOUSE' : 'EAST ROOF-GUN HOUSE',
-    }));
+    }), gun.x, gun.z));
+    spec.breakable('fieldCase', gun.x + 2.4, 0, gun.z - 1.56, -0.31);
+    spec.breakable('cooler', gun.x - 2.06, 0, gun.z - 1.87, 0.22);
+    spec.breakable('carton', gun.x - 1.18, 0, gun.z - 1.47, -0.32);
+    papers(site, gun.x + 1.67, 0.01, gun.z - 0.5, 0.52);
     site.plan.blocks.push({ x0: gun.x - 3.5, z0: gun.z - 2.75, x1: gun.x + 3.5, z1: gun.z + 2.75 });
     spec.emplacement(gun.x, LEVEL.roof, gun.z + 1.2, gun.yaw, 1.2, 1);
   }
@@ -284,10 +287,27 @@ function shanties(k: Kit, site: Site): void {
         }));
         site.plan.blocks.push({ x0: px - 2.6, z0: pz - 2.2, x1: px + 2.6, z1: pz + 2.2 });
       } else {
-        spec.shack(px, pz, yaw + k.rand(-0.15, 0.15), k.rng() < 0.5 ? 'planks' : 'sheet', 0, pick(k, PAINTS));
+        // Keep the walk through the flats reproducible as the street elevations change.
+        const facing = yaw + k.rand(-0.15, 0.15), look = k.rng() < 0.5 ? 'planks' : 'sheet', paint = pick(k, PAINTS);
+        if (pz > 57 && px < 125) {
+          // The landing zone must see both gate towers through the gap in the cottages.
+          if (toSegment(px, pz, LZ.x, LZ.z, MAIN_GATE.x, WALL_Z) >= 5.8) {
+            house(px, pz, facing, n, px > 45 && px < 80 ? 2 : 1);
+          }
+        } else spec.shack(px, pz, facing, look, 0, paint);
       }
       if (++n % 6 === 0) brazier(k, px + 2.6, pz + 1.4, 0, 14);
       else if (n % 7 === 0) tyres(k, px - 2.4, 0, pz + 1.2, 3);
+    }
+  }
+  // Two rows of cottages. Preserve the approach between the workshops.
+  const cottages = [
+    [58.5, 85.1, -0.44, 2], [43.8, 74.2, 0.26, 1], [69.8, 80.6, -0.42, 1],
+    [95, 68, 0.24, 2], [105.6, 65.6, -0.12, 1], [112.1, 66, -0.23, 2],
+  ] as const;
+  for (const [i, [x, z, yaw, levels]] of cottages.entries()) {
+    if (clearOf(x, z, 2.5) && !site.plan.blocks.some(b => x > b.x0 - 2.8 && x < b.x1 + 2.8 && z > b.z0 - 2.8 && z < b.z1 + 2.8)) {
+      house(x, z, yaw, 106 + i, levels);
     }
   }
   // Extra compound shacks & stalls clustered around the outer-shanty barracks for juicy AC-130 targets.
@@ -337,23 +357,19 @@ function block(k: Kit, site: Site, b: (typeof BLOCKS)[number]): void {
   const cx = (t.x0 + t.x1) / 2, cz = (t.z0 + t.z1) / 2;
   if (b.tower) {
     // Destructible Tier-2 concrete Port Office Tower.
-    spec.cluster(buildTowerCluster([cx, 0, cz], {
+    spec.cluster(waterfront(shopFronts(cx, cz, {
       tag: 'tower.portOffice',
-      w: len,
-      d,
-      h: 8.4,
+      len, depth: d,
       yaw: north ? Math.PI : 0,
-      color: pick(k, PAINTS),
-      tier: 2,
+      colors: [pick(k, PAINTS)],
       label: 'PORT OFFICE TOWER',
-    }));
+    }, true), b, cz));
     site.plan.blocks.push({ x0: t.x0, z0: t.z0, x1: t.x1, z1: t.z1 });
-    signPanel(k, cx, 6.6, north ? t.z0 - 0.02 : t.z1 + 0.02, north ? Math.PI : 0, 4.4, 1, signId('PORT OFFICE'));
   } else {
     // Destructible Tier-2 concrete Market Terrace + Tier-1 rear stairs (walkable roof at LEVEL.roof via navProxies).
     const back = north ? t.z1 + 0.75 : t.z0 - 0.75;
     const end = b.stair > 0 ? b.x1 - 0.4 : b.x0 + 0.4;
-    spec.cluster(buildTerraceCluster([cx, 0, cz], {
+    spec.cluster(waterfront(shopFronts(cx, cz, {
       tag: `terrace.${b.id}`,
       len,
       depth: d,
@@ -361,20 +377,36 @@ function block(k: Kit, site: Site, b: (typeof BLOCKS)[number]): void {
       yaw: north ? Math.PI : 0,
       colors: [pick(k, PAINTS), pick(k, PAINTS), pick(k, PAINTS)],
       stair: { ax: end - b.stair * 5.2, y0: 0, az: back, bx: end, y1: LEVEL.roof, bz: back, width: 1.4 },
-      navPhysics: k.physics,
-      tier: 2,
       label: `MARKET TERRACE ${b.id.toUpperCase()}`,
-    }));
+    }), b, cz));
     site.plan.blocks.push({ x0: t.x0, z0: t.z0, x1: t.x1, z1: t.z1 });
   }
+  // Light leaks from the open-front shops onto the lane.
+  k.light(cx, 2.2, cz, b.row === 'n' ? 0xffb574 : 0x99eaff, 16, 8);
+  if (b.tower) k.light(cx, 7, cz, 0xffbf86, 28, 10);
+  // The back of each open shop is stocked at ground level. Loose props
+  // survive a missing roof and can be broken through the front glass.
+  const backZ = cz + (north ? 1 : -1) * (d / 2 - 0.92), yaw = north ? Math.PI : 0;
+  spec.breakable(b.tower ? 'copier' : len > 16 ? 'vending' : 'cooler', t.x0 + 1.25, 0, backZ, yaw);
+  spec.breakable(b.tower ? 'chair' : 'carton', t.x0 + 2.67, 0, backZ, yaw + 0.22);
+  spec.breakable(b.tower ? 'plant' : 'fieldCase', t.x1 - 1.55, 0, backZ, yaw - 0.06);
+  papers(site, t.x1 - 2.4, 0.012, backZ, 0.51, 4);
   // Shacks along the other face, alleys between them.
   const face = north ? b.z1 - 1.4 : b.z0 + 1.4;
   const count = Math.floor(len / 4.4);
   const step = len / count;
   for (let i = 0; i < count; i++) {
     const x = b.x0 + step * (i + 0.5);
-    if (k.rng() < 0.2) continue;
-    spec.shack(x, face, north ? 0 : Math.PI, k.rng() < 0.6 ? 'planks' : 'sheet', 0, pick(k, PAINTS));
+    const empty = k.rng() < 0.2;
+    const look = empty ? null : k.rng() < 0.6 ? 'planks' : 'sheet';
+    const paint = empty ? undefined : pick(k, PAINTS);
+    // Salt Street cuts between the inn and the clock. Their front doors open off
+    // the square, while the smaller workshops still face the cross lanes.
+    if (b.x0 === 85 && i === 0 || b.x1 === 55 && i === count - 1) {
+      const front = face + (north ? -0.17 : 0.17);
+      spec.cluster(lodging(x, front, b));
+      site.plan.blocks.push({ x0: x - 2.15, z0: front - 1.33, x1: x + 2.15, z1: front + 1.33 });
+    } else if (look) spec.shack(x, face, north ? 0 : Math.PI, look, 0, paint);
   }
   // A lamp over the lane in front, so the paint reads at night.
   k.light((b.x0 + b.x1) / 2, 4.2, north ? b.z0 - 2 : b.z1 + 2, k.rng() < 0.5 ? 'orange' : 0xffc890, 34, 13);
@@ -386,13 +418,26 @@ function block(k: Kit, site: Site, b: (typeof BLOCKS)[number]): void {
   } else if (clearOf(b.x0 + len * 0.5, yz, 1.2)) {
     palletStack(k, b.x0 + len * 0.5, yz, k.rand(0, Math.PI), 2, pick(k, DYES));
   }
-  // Bunting from the terrace's roof across the lane in front, bulbs along it.
+  // Freestanding poles so the strings stay up even when the terrace comes down.
   const front = north ? b.z0 - 0.1 : b.z1 + 0.1, across = north ? -3.9 : 3.9;
-  bunting(k, b.x0 + 1, LEVEL.roof + 1.6, front, b.x0 + 1 + len * 0.4, LEVEL.roof + 1.4, front + across);
-  bulbs(k, b.x1 - 1, LEVEL.roof + 1.2, front, b.x1 - 1 - len * 0.5, LEVEL.roof + 1.4, front + across, pick(k, ['emissiveOrange', 'emissiveMagenta', 'emissiveCyan'] as const), 0);
+  const lamp = pick(k, ['emissiveOrange', 'emissiveMagenta', 'emissiveCyan'] as const);
+  // The two truck streets through the market take a Frame on the return trip.
+  const high = front < 17 || (front > 25 && front < 33 && b.x0 > 80);
+  const poleH = high ? 8.2 : 4.8;
+  for (const px of [b.x0 + 1, b.x1 - 1]) {
+    k.geo.use('steelDark').cyl(px, 0, front, px, poleH, front, 0.06, 0.04, 6);
+    k.geo.use(lamp).box(px, poleH, front, 0.07, 0.11, 0.07);
+  }
+  const mid = b.x0 + len * 0.5;
+  k.geo.use('steelDark').cyl(mid, 0, front + across, mid, poleH, front + across, 0.06, 0.04, 6);
+  bunting(k, b.x0 + 1, poleH, front, mid, poleH, front + across);
+  bulbs(k, b.x1 - 1, poleH, front, mid, poleH, front + across, lamp, 0);
 }
 
 function square(k: Kit, site: Site): void {
+  for (const west of [true, false]) {
+    for (const south of [true, false]) site.spec.cluster(fishMarketRig(west, south));
+  }
   // Destructible Tier-1 dry fountain & anchor monument in Market Square.
   const fx = 64.5, fz = 23.5;
   site.spec.cluster(buildFountainCluster([fx, 0, fz], {
@@ -403,12 +448,17 @@ function square(k: Kit, site: Site): void {
   site.plan.blocks.push({ x0: fx - 2, z0: fz - 2, x1: fx + 2, z1: fz + 2 });
   loudspeaker(k, 79, 18, 9);
   k.light(79, 8, 18.5, 'white', 26, 18);
-  // Bunting and bulbs criss-crossing the Square from the roofs round it.
-  for (const [ax, az, bx, bz] of [[SQUARE.x0, SQUARE.z0, SQUARE.x1, SQUARE.z1], [SQUARE.x1, SQUARE.z0, SQUARE.x0, SQUARE.z1], [SQUARE.x0, 28, SQUARE.x1, 28]] as const) {
-    bunting(k, ax, 6.2, az, bx, 6.2, bz, 1.2);
+  // A high central opening frames the courier's crossing. The side festoons
+  // clear the returning Frame and hang from masts independent of the stalls.
+  for (const x of [SQUARE.x0, SQUARE.x1]) {
+    for (const z of [SQUARE.z0, SQUARE.z1]) {
+      k.geo.use('steelDark').cyl(x, 0, z, x, 8.8, z, 0.11, 0.07, 8);
+      k.geo.use('emissiveOrange').box(x, 8.8, z, 0.1, 0.12, 0.1);
+    }
+    bunting(k, x, 8.6, SQUARE.z0, x, 8.6, SQUARE.z1, 1.2);
   }
-  bulbs(k, SQUARE.x0, 6, 22, SQUARE.x1, 6, 22, 'emissiveOrange', 18);
-  bulbs(k, SQUARE.x0, 6, 34, SQUARE.x1, 6, 34, 'emissiveMagenta', 18);
+  bulbs(k, SQUARE.x0, 8, SQUARE.z0, SQUARE.x1, 8, SQUARE.z0, 'emissiveOrange', 18);
+  bulbs(k, SQUARE.x0, 8, SQUARE.z1, SQUARE.x1, 8, SQUARE.z1, 'emissiveMagenta', 18);
   for (const [x, z] of [[SQUARE.x0 + 1, SQUARE.z0 + 1], [SQUARE.x1 - 1, SQUARE.z1 - 1]] as const) flag(k, x, 0, z, 7, 0.6, pick(k, DYES));
   brazier(k, 59.5, 31, 0, 18);
   // Lived-in Square touches: handcarts, pallet stacks, shade canopies tucked at corners away from Frame routes.
@@ -429,9 +479,12 @@ const EXTRA_MARKET_SHACKS: readonly (readonly [number, number, number, 'planks' 
 
 function stalls(k: Kit, site: Site): void {
   const spec = site.spec;
-  for (const [x, z, yaw, dye] of STALLS) spec.stall(x, z, yaw, 0, DYES[dye % DYES.length]!);
+  const wares = ['tins', 'cloth', 'salt'] as const;
+  const stock = (x: number, z: number, yaw: number, dye: number) =>
+    spec.stall(x, z, yaw, 0, DYES[dye % DYES.length]!, wares[dye % wares.length]);
+  for (const stall of STALLS) stock(...stall);
   for (const [x, z, yaw, dye] of EXTRA_STALLS) {
-    if (clearOf(x, z, 1.9)) spec.stall(x, z, yaw, 0, DYES[dye % DYES.length]!);
+    if (clearOf(x, z, 1.9)) stock(x, z, yaw, dye);
   }
   for (const [x, z, yaw, look] of EXTRA_MARKET_SHACKS) {
     if (clearOf(x, z, 2.2)) spec.shack(x, z, yaw, look, 0, pick(k, PAINTS));
@@ -498,7 +551,6 @@ function townClusters(k: Kit, site: Site): void {
 function craneStreet(k: Kit, site: Site): void {
   for (const [x, z] of [[40, 13.6], [88, 13.6], [108, 13.6], [148, 13.6], [6, 13.6]] as const) brazier(k, x, z, 0, 14);
   for (const [x0, z0, x1, z1] of [[18, 9, 19.2, 10.2], [131, 9, 132.4, 10.4], [96, 12.6, 97.4, 14]] as const) site.crate(x0, z0, x1, z1, 1.2, pick(k, DYES));
-  signPanel(k, 56.5, 6, 8.1, 0, 4.6, 1, signId('CRANE 04'));
   // The cul-de-sac west of the stacks: shacks round a yard, shut off from the west road by the barricade.
   const spec = site.spec;
   for (const [x, z, yaw] of [[-6.5, -6, Math.PI / 2], [-6.5, -1, Math.PI / 2], [-6.5, 4, Math.PI / 2], [3, -7.6, 0], [8.5, -7.6, 0]] as const) {
@@ -561,7 +613,7 @@ function livedInTown(k: Kit): void {
 
   // 3. Stilted corrugated water tanks in shanty & market yards.
   const waterTanks: readonly (readonly [number, number, number])[] = [
-    [8, 60, 0.2], [32, 82, 0.8], [62, 83, 0], [92, 84, 0.5], [116, 78, 1.1], [148, 86, 0.3],
+    [6, 60, 0.2], [32, 82, 0.8], [54.6, 89.1, 0], [92, 84, 0.5], [116, 78, 1.1], [148, 86, 0.3],
     [2, 29, 0], [50, 43.5, 0.4], [108, 43.5, 0.9], [156, 43.5, 0.1], [8, 13.8, 0],
   ];
   for (const [wx, wz, yaw] of waterTanks) {
@@ -584,7 +636,7 @@ function livedInTown(k: Kit): void {
   }
 
   const leanTos: readonly (readonly [number, number, number, number])[] = [
-    [16, 82, 0.2, 0], [34, 72, -0.4, 2], [48, 80, 0.1, 4], [74, 98, 0.5, 1], [100, 76, -0.2, 5],
+    [16, 82, 0.2, 0], [34, 72, -0.4, 2], [45, 81, 0.1, 4], [74, 98, 0.5, 1], [100, 76, -0.2, 5],
     [114, 94, 0.3, 3], [130, 88, -0.6, 6], [148, 102, 0.4, 0], [4, 44, 0, 2], [90, 44, 0, 4],
   ];
   for (const [lx, lz, yaw, dyeIdx] of leanTos) {
@@ -594,7 +646,7 @@ function livedInTown(k: Kit): void {
   // Scattered small lived-in clutter: drying racks, pallets, cable spools, drums, handcarts.
   const clutterSpots: readonly (readonly [number, number])[] = [
     // Outer shanties & flats pockets
-    [8, 84], [18, 92], [30, 72], [46, 76], [60, 96], [76, 88], [88, 92], [102, 82], [114, 82], [126, 84], [140, 88], [152, 88],
+    [8, 84], [18, 92], [30, 72], [48, 75.5], [60, 96], [76, 88], [88, 92], [102, 82], [114, 82], [126, 84], [140, 88], [152, 88],
     [12, 62], [28, 62], [44, 60], [82, 62], [98, 62], [114, 62], [134, 62],
     // Wall lane & Market lanes
     [14, 44], [28, 44], [52, 44], [84, 44], [112, 44], [138, 44],

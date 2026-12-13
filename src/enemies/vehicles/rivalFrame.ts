@@ -8,11 +8,12 @@
  *                hazards, glowing crimson cockpit visor, articulated walking legs, independent torso yaw,
  *                left-arm spinning 6-barrel rotary gun, right-arm heavy cannon, dorsal 4-tube missile pod,
  *                and twin dorsal jump-jet exhaust nozzles.
- *   - Combat AI: Circles & strafes at 22–55 m inside `PANS` bounds with 4 telegraphed attacks:
+ *   - Combat AI: Three escalating stages. Two independent arm couplings can be torn off to disable their attacks.
  *                  1. Left-Arm Rotary Bursts (spin-up whine + sweeping tracer burst)
  *                  2. Right-Arm Heavy Cannon (0.75 s amber muzzle/laser telegraph + predicted explosive shell)
- *                  3. Shoulder Micro-Missile Salvo (4 arching smoke-trailed missiles every ~12 s)
- *                  4. Jump-Jet Reposition & Stomp (18–25 m jet arc + shockwave landing stomp)
+ *                  3. Shoulder Micro-Missile Salvo (ripple launch from four ports)
+ *                  4. Jump-Jet Stomp (marked landing, ground shockwave, exposed visor)
+ *                  5. Overdrive ram (committed jet skid through a marked lane)
  *   - Defeat:    At 0 HP the canopy blows off, the Frame slumps into a smoking hollowed-out kneeling wreck,
  *                and an animated rocket-trailed pilot capsule blasts 22 m skyward and lands ~16 m away on
  *                the Salt Flats (~1.8 s), signaling `'harbour:ejected'` and invoking `onEjected(pos)`.
@@ -20,20 +21,30 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind, LoopHandle } from '../../core/contracts';
-import type { ExplosionSpec, MissileTarget } from '../../core/gameplay';
+import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { EXPLOSIONS } from '../../weapons/data';
 import { PANS } from '../../world/map/holdfast/plan';
+import type { EnemyManager } from '../EnemyManager';
+import { IroncladArm } from './ironcladArm';
 import type { ExtraTarget, VehicleSystem } from './index';
 
 export type RivalFramePhase = 'idle' | 'launching' | 'active' | 'ejecting' | 'wrecked';
-export type RivalAttackKind = 'none' | 'rotary' | 'cannon' | 'missile' | 'jump';
-export type RivalHitZoneId = 'torso' | 'cockpit' | 'legs';
+export type RivalAttackKind = 'none' | 'rotary' | 'cannon' | 'missile' | 'jump' | 'ram';
+export type RivalHitZoneId = 'torso' | 'cockpit' | 'legs' | 'rotary' | 'cannon';
 
 export const RIVAL_FRAME = {
   label: 'HARBOURMASTER // IRONCLAD FRAME',
-  maxHealth: 4500,
+  // The issued rotary alone does 1,632 damage/s, before the shoulder salvo and siege arm.
+  maxHealth: 13500,
+  armHealth: 950,
+  ramWindup: 1.1,
+  ramDuration: 0.78,
+  ramRadius: 4.5,
+  ramReach: 47,
+  ramDamage: 260,
+  ramCooldown: 7.5,
   height: 6.2,
   walkSpeed: 10.5,
   strafeSpeed: 8.5,
@@ -47,16 +58,17 @@ export const RIVAL_FRAME = {
   rotaryDuration: 1.45,
   rotaryRate: 0.095,
   rotarySpeed: 118,
-  rotaryDamage: 22,
+  rotaryDamage: 44,
   // Right-Arm Heavy Cannon
   cannonCooldown: 7.0,
   cannonWindup: 0.75,
   cannonSpeed: 72,
-  cannonDamage: 145,
+  cannonDamage: 230,
   cannonRadius: 6.5,
   // Shoulder Micro-Missile Salvo
   missileCooldown: 12.0,
-  missileWindup: 0.5,
+  missileWindup: 0.58,
+  missileInterval: 0.145,
   missileCount: 4,
   missileSpeed: 30,
   missileDamage: 95,
@@ -66,10 +78,9 @@ export const RIVAL_FRAME = {
   jumpWindup: 0.4,
   jumpDuration: 1.25,
   jumpHeight: 10.5,
-  jumpDistMin: 18,
-  jumpDistMax: 25,
+  jumpDistMax: 51,
   stompRadius: 11,
-  stompDamage: 110,
+  stompDamage: 240,
   // Dramatic Jump-Jet Launch Out of Old Mother's Wreck
   launchDuration: 1.45,
   launchPeakHeight: 16.0,
@@ -83,10 +94,12 @@ export const RIVAL_FRAME = {
   ejectLandingDist: 16,
 } as const;
 
-const PANS_MIN_X = PANS.x0 + 10;
+// Keep all touchdowns (including the pilot) inside the circuit, clear of the static
+// salt heaps at x <= -148 and |z| >= 90 and the sunken sister at (-158, -40).
+const PANS_MIN_X = PANS.x0 + 24;
 const PANS_MAX_X = PANS.x1 - 10;
-const PANS_MIN_Z = PANS.z0 + 10;
-const PANS_MAX_Z = PANS.z1 - 10;
+const PANS_MIN_Z = PANS.z0 + 26;
+const PANS_MAX_Z = PANS.z1 - 34;
 
 // Holdfast Harbourmaster Ironclad Livery palette
 const TEAL_DARK = '#163842';
@@ -131,9 +144,11 @@ interface HitZone {
 }
 
 const ZONE_SPECS: readonly { id: RivalHitZoneId; local: readonly [number, number, number]; half: readonly [number, number, number]; mult: number }[] = [
-  { id: 'torso', local: [0, 3.85, 0], half: [1.55, 1.35, 1.45], mult: 1.0 },
-  { id: 'cockpit', local: [0, 4.25, 1.15], half: [0.95, 0.72, 0.85], mult: 1.35 },
+  { id: 'torso', local: [0, 4.1, 0], half: [1.5, 1.55, 1.25], mult: 1.0 },
+  { id: 'cockpit', local: [0, 4.5, 1.4], half: [0.95, 0.72, 0.58], mult: 1.35 },
   { id: 'legs', local: [0, 1.35, 0], half: [1.5, 1.35, 1.25], mult: 0.9 },
+  { id: 'rotary', local: [-2.08, 4.4, 0.3], half: [0.62, 1.22, 1.16], mult: 1 },
+  { id: 'cannon', local: [2.08, 4.4, 0.3], half: [0.62, 1.22, 1.16], mult: 1 },
 ];
 
 const _p = new THREE.Vector3();
@@ -162,6 +177,7 @@ export class RivalFrame implements ExtraTarget {
   private readonly byHandle = new Map<number, HitZone>();
   private readonly highlightList: THREE.Object3D[] = [];
   private readonly paintCenter = new THREE.Vector3();
+  private readonly marker = new THREE.Vector3();
   private readonly paintTarget: MissileTarget;
 
   // Articulated rig groups
@@ -172,9 +188,12 @@ export class RivalFrame implements ExtraTarget {
   private shinR!: THREE.Group;
   private torso!: THREE.Group;
   private canopy!: THREE.Group;
-  private armL!: THREE.Group;
+  private readonly rotary = new IroncladArm(-1, RIVAL_FRAME.armHealth);
+  private readonly cannon = new IroncladArm(1, RIVAL_FRAME.armHealth);
+  private readonly armL = this.rotary.mount;
+  private readonly armR = this.cannon.mount;
+  private readonly vents = new THREE.Group();
   private rotaryBarrels!: THREE.Group;
-  private armR!: THREE.Group;
   private cannonBarrel!: THREE.Group;
   private cannonGlow!: THREE.Mesh;
   private missilePod!: THREE.Group;
@@ -194,6 +213,16 @@ export class RivalFrame implements ExtraTarget {
 
   // Active attack state
   private attackClock = 0;
+  private stage: 1 | 2 | 3 = 1;
+  private recovery = 0;
+  private staggerGuard = 0;
+  private ventIn = 0;
+  private missileIndex = 0;
+  private ramCooldown = 0;
+  private ramLane = -1;
+  private readonly velocity = new THREE.Vector3();
+  private readonly lastPosition = new THREE.Vector3();
+  private readonly rotaryAim = new THREE.Vector3();
   private rotaryShotIn = 0;
   private rotarySpin = 0;
   private cannonRecoil = 0;
@@ -272,42 +301,82 @@ export class RivalFrame implements ExtraTarget {
     return RIVAL_FRAME.label;
   }
 
-  /** Spawns the Harbourmaster's Ironclad Frame onto the Salt Flats ready for Mech-vs-Mech combat. */
-  spawn(pos: THREE.Vector3, yaw = 0): void {
+  get rotaryBroken(): boolean { return this.rotary.broken; }
+  get cannonBroken(): boolean { return this.cannon.broken; }
+
+  private get warnings() {
+    return (this.ctx.enemies as EnemyManager | undefined)?.aiWorld?.telegraphs;
+  }
+
+  /** The actual attack and recovery clocks drive text, vent lighting and critical hits. */
+  cue(): string {
+    if (this.phase === 'launching') return 'LAUNCHING';
+    if (this.phase === 'ejecting') return 'PILOT EJECTING';
+    if (!this.alive) return 'DISABLED';
+    const round = this.stage === 1 ? 'I' : this.stage === 2 ? 'II' : 'III';
+    const action = this.vents.visible ? 'OPEN · HIT VISOR'
+      : this.attack === 'ram' ? 'RAM · DODGE SIDEWAYS'
+      : this.attack === 'jump' ? (this.ctx.player.parked ? 'STOMP · JET UP' : 'STOMP · DASH OUT')
+      : this.attack === 'missile' ? 'SALVO · BREAK AWAY'
+      : this.attack === 'rotary' ? 'BURST · STRAFE'
+      : this.attack === 'cannon' ? 'LOCK · DASH'
+      : this.stage === 3 ? 'OVERDRIVE'
+      : this.rotaryBroken && this.cannonBroken ? 'HIT VISOR' : 'BREAK AMBER JOINTS';
+    return `${round} / ${action}`;
+  }
+
+  private resetDuel(phase: 'active' | 'launching' | 'idle'): void {
     this.stopJetLoop();
-    this.position.set(clamp(pos.x, PANS_MIN_X, PANS_MAX_X), 0, clamp(pos.z, PANS_MIN_Z, PANS_MAX_Z));
-    this.legYaw = yaw;
-    this.torsoYaw = yaw;
+    this.releaseLane();
+    this.rotary.reset(this.torso);
+    this.cannon.reset(this.torso);
+    this.stage = 1;
+    this.ramCooldown = 0;
+    this.recovery = 0;
+    this.staggerGuard = 0;
+    this.ventIn = 0;
+    this.vents.visible = false;
+    this.jetFlames.rotation.x = 0;
+    this.velocity.set(0, 0, 0);
+    this.resetPose();
+    this.phase = phase;
     this.health = this.maxHealth;
-    this.phase = 'active';
     this.attack = 'none';
     this.attackClock = 0;
     this.staggerLeft = 0;
-    this.strafeDir = Math.random() < 0.5 ? 1 : -1;
-    this.strafeFlipIn = rand(3.5, 6.0);
     this.stridePhase = 0;
     this.lastStepIndex = 0;
-    this.rotaryCooldown = 2.4;
-    this.cannonCooldown = 4.2;
-    this.missileCooldown = 9.0;
-    this.jumpCooldown = 11.5;
     this.rotarySpin = 0;
     this.cannonRecoil = 0;
     this.jumpInAir = false;
     this.ejectElapsed = 0;
-
-    this.root.visible = true;
+    this.root.visible = phase !== 'idle';
     this.canopy.visible = true;
     this.cannonGlow.visible = false;
     this.jetFlames.visible = false;
     this.jetFlames.scale.set(1, 1, 1);
     this.jetLight.intensity = 0;
     this.ejectPod.visible = false;
-    this.resetPose();
-    this.syncWorld();
-
     this.hudUnmark?.();
-    this.hudUnmark = this.ctx.hud.follow(this.paintCenter, 'HARBOURMASTER FRAME', '#ff3b30');
+    this.hudUnmark = null;
+    if (phase !== 'idle') {
+      this.strafeDir = Math.random() < 0.5 ? 1 : -1;
+      this.strafeFlipIn = rand(3.5, 6.0);
+      this.hudUnmark = this.ctx.hud.follow(this.marker, 'IRONCLAD', '#ff735d', false, true);
+    }
+  }
+
+  /** Spawns the Harbourmaster's Ironclad Frame onto the Salt Flats ready for Mech-vs-Mech combat. */
+  spawn(pos: THREE.Vector3, yaw = 0): void {
+    this.resetDuel('active');
+    this.position.set(clamp(pos.x, PANS_MIN_X, PANS_MAX_X), 0, clamp(pos.z, PANS_MIN_Z, PANS_MAX_Z));
+    this.legYaw = yaw;
+    this.torsoYaw = yaw;
+    this.rotaryCooldown = 2.4;
+    this.cannonCooldown = 4.2;
+    this.missileCooldown = 9.0;
+    this.jumpCooldown = 11.5;
+    this.syncWorld();
     this.ctx.fx.slam(this.position, 2.8);
     this.ctx.fx.dust(this.position, _up, 2.5);
     this.ctx.audio.play('titan_stomp', { position: this.position, pitch: 0.85, volume: 0.95 });
@@ -321,7 +390,7 @@ export class RivalFrame implements ExtraTarget {
    */
   launchFromWreck(origin: THREE.Vector3, landAt: THREE.Vector3, facingYaw = 0): void {
     const { audio, camera, fx, hud, render } = this.ctx;
-    this.stopJetLoop();
+    this.resetDuel('launching');
 
     this.launchStart.set(origin.x, Math.max(origin.y, 4.5), origin.z);
     this.launchEnd.set(clamp(landAt.x, PANS_MIN_X, PANS_MAX_X), 0, clamp(landAt.z, PANS_MIN_Z, PANS_MAX_Z));
@@ -333,37 +402,16 @@ export class RivalFrame implements ExtraTarget {
     this.position.copy(this.launchStart);
     this.legYaw = travelYaw;
     this.torsoYaw = facingYaw;
-    this.health = this.maxHealth;
-    this.phase = 'launching';
-    this.attack = 'none';
-    this.attackClock = 0;
-    this.staggerLeft = 0;
-    this.strafeDir = Math.random() < 0.5 ? 1 : -1;
-    this.strafeFlipIn = rand(3.5, 6.0);
-    this.stridePhase = 0;
-    this.lastStepIndex = 0;
     this.rotaryCooldown = 1.6;
     this.cannonCooldown = 3.2;
     this.missileCooldown = 7.5;
     this.jumpCooldown = 10.0;
-    this.rotarySpin = 0;
-    this.cannonRecoil = 0;
-    this.jumpInAir = false;
-    this.ejectElapsed = 0;
-
-    this.root.visible = true;
-    this.canopy.visible = true;
-    this.cannonGlow.visible = false;
-    this.ejectPod.visible = false;
     this.jetFlames.visible = true;
     this.jetFlames.scale.set(1.45, 1.85, 1.45);
     this.jetLight.intensity = 42;
     this.applyLaunchPose(0);
     this.parkColliders();
     this.syncWorld();
-
-    this.hudUnmark?.();
-    this.hudUnmark = hud.follow(this.paintCenter, 'HARBOURMASTER FRAME', '#ff3b30');
 
     fx.explosion(this.launchStart, { radius: 6.5, kind: 'rocket', scale: 1.6 });
     fx.smoke(this.launchStart, 0xffb868, 3.4, 2.2);
@@ -379,20 +427,7 @@ export class RivalFrame implements ExtraTarget {
 
   /** Hides and resets the RivalFrame completely. */
   hide(): void {
-    this.stopJetLoop();
-    this.phase = 'idle';
-    this.health = this.maxHealth;
-    this.attack = 'none';
-    this.staggerLeft = 0;
-    this.jumpInAir = false;
-    this.root.visible = false;
-    this.ejectPod.visible = false;
-    this.jetFlames.visible = false;
-    this.jetFlames.scale.set(1, 1, 1);
-    this.jetLight.intensity = 0;
-    this.cannonGlow.visible = false;
-    this.hudUnmark?.();
-    this.hudUnmark = null;
+    this.resetDuel('idle');
     this.parkColliders();
   }
 
@@ -403,6 +438,8 @@ export class RivalFrame implements ExtraTarget {
 
   update(dt: number): void {
     if (this.phase === 'idle') return;
+    this.rotary.update(this.ctx, dt);
+    this.cannon.update(this.ctx, dt);
 
     if (this.phase === 'launching') {
       this.updateLaunch(dt);
@@ -422,6 +459,9 @@ export class RivalFrame implements ExtraTarget {
 
     // Active combat AI
     const { player } = this.ctx;
+    this.lastPosition.copy(this.position);
+    this.staggerGuard = Math.max(0, this.staggerGuard - dt);
+    this.ramCooldown = Math.max(0, this.ramCooldown - dt);
     this.rotaryCooldown = Math.max(0, this.rotaryCooldown - dt);
     this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
     this.missileCooldown = Math.max(0, this.missileCooldown - dt);
@@ -439,37 +479,64 @@ export class RivalFrame implements ExtraTarget {
     const toPlayerZ = player.position.z - this.position.z;
     const dist = Math.hypot(toPlayerX, toPlayerZ);
     const wantTorsoYaw = Math.atan2(toPlayerX, toPlayerZ);
-    this.torsoYaw = dampAngle(this.torsoYaw, wantTorsoYaw, RIVAL_FRAME.torsoTurnRate, dt);
+    if (this.attack !== 'ram') this.torsoYaw = dampAngle(this.torsoYaw, wantTorsoYaw, RIVAL_FRAME.torsoTurnRate, dt);
 
-    // Handle stagger from heavy hits (e.g. 105mm Howitzer)
-    if (this.staggerLeft > 0) {
+    if (this.attack === 'none' && this.staggerLeft <= 0 && this.recovery <= 0) this.advanceStage();
+    if (this.staggerLeft > 0 || this.recovery > 0) {
+      const stagger = this.staggerLeft > 0;
       this.staggerLeft = Math.max(0, this.staggerLeft - dt);
-      const frac = this.staggerLeft / RIVAL_FRAME.staggerDuration;
-      this.torso.rotation.x = -0.34 * Math.sin(frac * Math.PI);
-      this.cannonGlow.visible = false;
-      this.jetFlames.visible = false;
-      this.syncWorld();
-      return;
-    }
-    this.torso.rotation.x = damp(this.torso.rotation.x, 0, 8, dt);
-
-    // Execute active attack or choose next one
-    if (this.attack === 'jump') {
+      this.recovery = Math.max(0, this.recovery - dt);
+      const recoil = Math.sin(this.staggerLeft / RIVAL_FRAME.staggerDuration * Math.PI);
+      const brace = clamp(this.recovery / 0.45);
+      this.torso.rotation.x = stagger ? -0.29 * recoil : 0.2 * brace;
+      this.pelvis.position.y = 2.55 - 0.32 * brace;
+      this.legL.rotation.x = this.legR.rotation.x = -0.44 * brace;
+      this.shinL.rotation.x = this.shinR.rotation.x = 0.77 * brace;
+    } else if (this.attack === 'jump') {
       this.updateJumpAttack(dt);
+    } else if (this.attack === 'ram') {
+      this.updateRam(dt);
     } else {
       this.updateLocomotion(dt, toPlayerX, toPlayerZ, dist);
-      if (this.attack === 'rotary') {
-        this.updateRotaryAttack(dt);
-      } else if (this.attack === 'cannon') {
-        this.updateCannonAttack(dt);
-      } else if (this.attack === 'missile') {
-        this.updateMissileAttack(dt);
-      } else if (player.alive) {
-        this.chooseAttack(dist);
-      }
+      if (this.attack === 'rotary') this.updateRotaryAttack(dt);
+      else if (this.attack === 'cannon') this.updateCannonAttack(dt);
+      else if (this.attack === 'missile') this.updateMissileAttack(dt);
+      else if (player.alive) this.chooseAttack(dist);
     }
 
+    this.velocity.subVectors(this.position, this.lastPosition).multiplyScalar(dt > 0 ? 1 / dt : 0);
+    this.vents.visible = this.staggerLeft > 0 || this.recovery > 0;
+    this.ventIn -= dt;
+    if (this.ventIn <= 0 && (this.vents.visible || this.stage > 1 || this.cannonBroken || this.rotaryBroken)) {
+      this.ventIn = this.vents.visible ? 0.16 : 0.4;
+      const x = this.cannonBroken ? 1.85 : this.rotaryBroken ? -1.85 : 0;
+      const at = this.localTorsoToWorld(x, 4.55, -1.5, _p);
+      this.ctx.fx.smoke(at, this.vents.visible ? 0xe8faff : 0x322d28, 1.25, 1.4);
+      if (this.stage === 3) this.ctx.fx.embers(at, 5, 1.2);
+    }
     this.syncWorld();
+  }
+
+  private advanceStage(): void {
+    const fraction = this.health / this.maxHealth;
+    const next = fraction < 0.34 ? 3 : fraction < 0.68 ? 2 : 1;
+    if (next <= this.stage) return;
+    this.stage = next;
+    // Queue a stomp at the first threshold, then the ram. Never cut an existing tell short.
+    if (next === 2) this.jumpCooldown = 0;
+    else this.ramCooldown = 0;
+    const at = this.localTorsoToWorld(0, 4.2, -1, _p);
+    this.ctx.audio.play('bastion_drive', { position: at, pitch: next === 2 ? 0.9 : 1.2, volume: 0.95 });
+    this.ctx.fx.embers(at, 32, 4.8);
+    this.ctx.render.lights.flash(at, 0xff4620, 24, 35, 0.36);
+    this.ctx.hud.feed(next === 2 ? 'IRONCLAD II · JETS ONLINE' : 'IRONCLAD III · OVERDRIVE', '#ff9459');
+  }
+
+  private recover(seconds: number): void {
+    this.attack = 'none';
+    this.recovery = seconds;
+    this.vents.visible = true;
+    this.ctx.audio.play('steam_burst', { position: this.position, pitch: 0.9, volume: 0.65 });
   }
 
   private updateLocomotion(dt: number, toPlayerX: number, toPlayerZ: number, dist: number): void {
@@ -498,21 +565,24 @@ export class RivalFrame implements ExtraTarget {
 
     // Slow slightly while firing heavy weapons so legs feel planted & weighty.
     const speedScale = this.attack === 'cannon' ? 0.35 : this.attack === 'rotary' ? 0.65 : 1.0;
-    moveX *= speedScale;
-    moveZ *= speedScale;
+    const pace = speedScale * (this.stage === 3 ? 1.23 : 1);
+    moveX *= pace;
+    moveZ *= pace;
 
     const prevX = this.position.x;
     const prevZ = this.position.z;
     this.position.x = clamp(this.position.x + moveX * dt, PANS_MIN_X, PANS_MAX_X);
     this.position.z = clamp(this.position.z + moveZ * dt, PANS_MIN_Z, PANS_MAX_Z);
 
+    if (this.strafeFlipIn > 0.6 && (this.position.x === prevX && Math.abs(moveX) > 1
+      || this.position.z === prevZ && Math.abs(moveZ) > 1)) this.strafeFlipIn = 0.6;
     const moved = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
     const actualSpeed = dt > 0 ? moved / dt : 0;
 
     if (actualSpeed > 0.6) {
       const moveYaw = Math.atan2(this.position.x - prevX, this.position.z - prevZ);
       this.legYaw = dampAngle(this.legYaw, moveYaw, RIVAL_FRAME.legTurnRate, dt);
-      this.stridePhase += moved * 0.42;
+      this.stridePhase += moved * 0.95;
       const swing = Math.sin(this.stridePhase);
       this.legL.rotation.x = swing * 0.46;
       this.legR.rotation.x = -swing * 0.46;
@@ -538,43 +608,45 @@ export class RivalFrame implements ExtraTarget {
   }
 
   private chooseAttack(dist: number): void {
-    // Priority 1: Jump-jet reposition & stomp if off cooldown (sooner if player rushes inside 18 m).
-    if (this.jumpCooldown <= 0 && (dist < 18 || dist > 62 || Math.random() < 0.35)) {
+    if (this.stage === 3 && this.ramCooldown <= 0 && dist < RIVAL_FRAME.ramReach + 5 && this.startRam(dist)) return;
+    if (this.jumpCooldown <= 0) {
       this.startJumpAttack();
       return;
     }
-    // Priority 2: Shoulder micro-missile salvo every ~12 s.
+    // The missile pod remains online even after both arms are lost.
     if (this.missileCooldown <= 0 && dist < 135) {
       this.attack = 'missile';
       this.attackClock = 0;
+      this.missileIndex = 0;
       this.ctx.audio.play('missile_incoming', { volume: 0.6 });
-      this.ctx.hud.feed('HARBOURMASTER — MICRO-MISSILE SALVO · POP SMOKE OR DASH!', '#ff6a28');
+      this.ctx.hud.feed('SALVO · DASH ACROSS THE TRACKS', '#ff6a28');
       return;
     }
-    // Priority 3: Right-Arm Heavy Cannon (telegraphed).
-    if (this.cannonCooldown <= 0 && dist < 140) {
+    if (!this.cannonBroken && this.cannonCooldown <= 0 && dist < 140) {
       this.attack = 'cannon';
       this.attackClock = 0;
       this.cannonGlow.visible = true;
+      this.cannonAim.copy(this.ctx.player.eye);
       this.ctx.audio.play('sniper_charge', { position: this.muzzleWorld(true, _p), pitch: 0.72, volume: 0.9 });
       this.ctx.hud.feed('HARBOURMASTER — HEAVY CANNON LOCKING!', '#ffae33');
       return;
     }
-    // Priority 4: Left-Arm Rotary Bursts.
-    if (this.rotaryCooldown <= 0 && dist < 115) {
+    if (!this.rotaryBroken && this.rotaryCooldown <= 0 && dist < 115) {
       this.attack = 'rotary';
       this.attackClock = 0;
       this.rotaryShotIn = 0;
+      this.rotaryAim.copy(this.ctx.player.eye);
       this.ctx.audio.play('minigun_spinup', { position: this.muzzleWorld(false, _p), pitch: 0.88, volume: 0.85 });
     }
   }
 
   private updateRotaryAttack(dt: number): void {
     this.attackClock += dt;
+    this.rotaryAim.lerp(this.ctx.player.eye, 1 - Math.exp(-dt * 3));
     if (this.attackClock < RIVAL_FRAME.rotaryWindup) return;
 
     if (this.attackClock >= RIVAL_FRAME.rotaryWindup + RIVAL_FRAME.rotaryDuration) {
-      this.attack = 'none';
+      this.recover(0.64);
       this.rotaryCooldown = RIVAL_FRAME.rotaryCooldown + rand(-0.6, 0.8);
       this.ctx.audio.play('minigun_spindown', { position: this.muzzleWorld(false, _p), pitch: 0.9, volume: 0.5 });
       return;
@@ -582,13 +654,13 @@ export class RivalFrame implements ExtraTarget {
 
     this.rotaryShotIn -= dt;
     if (this.rotaryShotIn > 0) return;
-    this.rotaryShotIn = RIVAL_FRAME.rotaryRate;
+    this.rotaryShotIn += RIVAL_FRAME.rotaryRate;
 
-    const { combat, fx, audio, player } = this.ctx;
+    const { combat, fx, audio } = this.ctx;
     const muzzle = this.muzzleWorld(false, _p);
     // Slight horizontal sweeping spread so strafing/dashing dodges the stream cleanly.
     const sweep = Math.sin((this.attackClock - RIVAL_FRAME.rotaryWindup) * 5.2) * 2.2;
-    _p2.copy(player.eye);
+    _p2.copy(this.rotaryAim);
     _p2.x += Math.cos(this.torsoYaw) * sweep + rand(-1.3, 1.3);
     _p2.y = Math.max(0.6, _p2.y + rand(-0.8, 0.9));
     _p2.z -= Math.sin(this.torsoYaw) * sweep + rand(-1.3, 1.3);
@@ -614,8 +686,8 @@ export class RivalFrame implements ExtraTarget {
     this.attackClock += dt;
     const muzzle = this.muzzleWorld(true, _p);
 
-    // Lead player's movement during telegraph, locking aim for the final 0.15 s so dashing escapes!
-    if (this.attackClock < RIVAL_FRAME.cannonWindup - 0.15) {
+    // Lead player's movement during telegraph, locking aim for the final 0.32 s so dashing escapes!
+    if (this.attackClock < RIVAL_FRAME.cannonWindup - 0.32) {
       const dist = muzzle.distanceTo(player.eye);
       const flight = clamp(dist / RIVAL_FRAME.cannonSpeed, 0.1, 1.2);
       this.cannonAim.set(
@@ -657,48 +729,43 @@ export class RivalFrame implements ExtraTarget {
         explosion: { radius: RIVAL_FRAME.cannonRadius, damage: RIVAL_FRAME.cannonDamage, kind: 'shell', scale: 1.45 },
       });
 
-      this.attack = 'none';
+      this.recover(0.98);
       this.cannonCooldown = RIVAL_FRAME.cannonCooldown + rand(-0.7, 0.9);
     }
   }
 
   private updateMissileAttack(dt: number): void {
     this.attackClock += dt;
-    if (this.attackClock < RIVAL_FRAME.missileWindup) return;
+    if (this.attackClock < RIVAL_FRAME.missileWindup + this.missileIndex * RIVAL_FRAME.missileInterval) return;
 
     const { audio, combat, fx, player } = this.ctx;
-    const podWorld = this.localTorsoToWorld(1.25, 5.85, -0.15, _p);
-    audio.play('enemy_rocket_fire', { position: podWorld, pitch: 1.08, volume: 0.95 });
+    const i = this.missileIndex++;
+    const podWorld = this.localTorsoToWorld(1.25 + (i % 2 ? 0.28 : -0.28), 6.15 + (i < 2 ? 0.28 : 0), 0.85, _p);
+    audio.play('enemy_rocket_fire', { position: podWorld, pitch: 0.98 + i * 0.07, volume: 0.7 });
     fx.muzzleFlash(podWorld, _up, 'rocket');
-    fx.smoke(podWorld, 0xd6d8dc, 2.2, 2.0);
-
-    for (let i = 0; i < RIVAL_FRAME.missileCount; i++) {
-      const fan = (i - (RIVAL_FRAME.missileCount - 1) * 0.5) * 0.24;
-      _dir.subVectors(player.eye, podWorld).normalize();
-      _dir.applyAxisAngle(_up, fan);
-      _dir.y = clamp(_dir.y + 0.42 + (i % 2) * 0.1, 0.2, 0.8);
-      _dir.normalize();
-
-      combat.spawnProjectile({
-        origin: podWorld.clone().add(_p2.set((i - 1.5) * 0.35, 0.25, 0)),
-        velocity: _dir.clone().multiplyScalar(RIVAL_FRAME.missileSpeed),
-        kind: 'rocket',
-        team: 'enemy',
-        shooter: this.paintTarget,
-        damage: RIVAL_FRAME.missileDamage,
-        source: 'rival_missile',
-        gravity: 3.0,
-        homing: 1.45,
-        steerDelay: 0.35,
-        lifetime: 5.5,
-        trail: 'smoke',
-        tracer: 'heavy',
-        explosion: { radius: RIVAL_FRAME.missileRadius, damage: RIVAL_FRAME.missileDamage, kind: 'rocket', scale: 1.05 },
-      });
+    fx.smoke(podWorld, 0xd6d8dc, 1.4, 1.3);
+    const fan = (i - (RIVAL_FRAME.missileCount - 1) * 0.5) * 0.24;
+    _dir.subVectors(player.eye, podWorld).normalize().applyAxisAngle(_up, fan);
+    _dir.y = clamp(_dir.y + 0.42 + (i % 2) * 0.1, 0.2, 0.8);
+    combat.spawnProjectile({
+      origin: podWorld.clone(),
+      velocity: _dir.clone().normalize().multiplyScalar(RIVAL_FRAME.missileSpeed),
+      kind: 'rocket',
+      team: 'enemy',
+      shooter: this.paintTarget,
+      damage: RIVAL_FRAME.missileDamage,
+      source: 'rival_missile',
+      gravity: 3.0,
+      homing: 1.45,
+      lifetime: 5.5,
+      trail: 'smoke',
+      tracer: 'heavy',
+      explosion: { radius: RIVAL_FRAME.missileRadius, damage: RIVAL_FRAME.missileDamage, kind: 'rocket', scale: 1.05 },
+    });
+    if (this.missileIndex >= RIVAL_FRAME.missileCount) {
+      this.recover(0.7);
+      this.missileCooldown = RIVAL_FRAME.missileCooldown - (this.stage - 1) * 2.4;
     }
-
-    this.attack = 'none';
-    this.missileCooldown = RIVAL_FRAME.missileCooldown + rand(-1.0, 1.4);
   }
 
   private startJumpAttack(): void {
@@ -708,22 +775,19 @@ export class RivalFrame implements ExtraTarget {
     this.jumpInAir = false;
     this.jumpStart.copy(this.position);
 
-    // Pick a fresh flanking angle 18–25 m away, clamped cleanly inside PANS bounds.
-    const baseAngle = Math.atan2(this.position.z - player.position.z, this.position.x - player.position.x);
-    const sideAngle = baseAngle + (Math.random() < 0.5 ? 1 : -1) * rand(0.7, 1.35);
-    const hopDist = rand(RIVAL_FRAME.jumpDistMin, RIVAL_FRAME.jumpDistMax);
-    let tx = this.position.x + Math.cos(sideAngle) * hopDist;
-    let tz = this.position.z + Math.sin(sideAngle) * hopDist;
-    if (tx < PANS_MIN_X || tx > PANS_MAX_X || tz < PANS_MIN_Z || tz > PANS_MAX_Z) {
-      // Bounce toward arena center if near edge.
-      const toCenter = Math.atan2(PANS.loop.z - this.position.z, PANS.loop.x - this.position.x);
-      tx = this.position.x + Math.cos(toCenter) * hopDist;
-      tz = this.position.z + Math.sin(toCenter) * hopDist;
-    }
-    this.jumpEnd.set(clamp(tx, PANS_MIN_X, PANS_MAX_X), 0, clamp(tz, PANS_MIN_Z, PANS_MAX_Z));
-
+    // Commit to the near edge of the player's position. A stationary pilot is
+    // inside the shockwave, with several metres of clearance between hulls.
+    _dir.subVectors(player.position, this.position).setY(0);
+    const range = _dir.length();
+    if (range < 0.01) _dir.set(Math.sin(this.torsoYaw), 0, Math.cos(this.torsoYaw));
+    else _dir.divideScalar(range);
+    this.jumpEnd.copy(this.position).addScaledVector(_dir, Math.min(range - 7, RIVAL_FRAME.jumpDistMax));
+    this.jumpEnd.x = clamp(this.jumpEnd.x, PANS_MIN_X, PANS_MAX_X);
+    this.jumpEnd.z = clamp(this.jumpEnd.z, PANS_MIN_Z, PANS_MAX_Z);
+    this.launchTrailIn = 0;
+    this.warnings?.zone(this.jumpEnd, RIVAL_FRAME.stompRadius, RIVAL_FRAME.jumpWindup + RIVAL_FRAME.jumpDuration);
     audio.play('steam_burst', { position: this.position, pitch: 0.85, volume: 0.85 });
-    hud.feed('HARBOURMASTER — JUMP-JET LEAP!', '#ffae33');
+    hud.feed(player.parked ? 'JUMP-JET LEAP · BOOST ABOVE THE SHOCKWAVE' : 'JUMP-JET LEAP · DASH CLEAR', '#ffae33');
   }
 
   private updateJumpAttack(dt: number): void {
@@ -733,7 +797,9 @@ export class RivalFrame implements ExtraTarget {
     if (this.attackClock < RIVAL_FRAME.jumpWindup) {
       // Crouch telegraph before blastoff.
       const c = this.attackClock / RIVAL_FRAME.jumpWindup;
-      this.pelvis.position.y = 2.55 - c * 0.45;
+      this.legYaw = dampAngle(this.legYaw, this.torsoYaw, 8, dt);
+      this.pelvis.position.y = 2.55 - c * 0.4;
+      this.torso.rotation.x = c * 0.22;
       this.legL.rotation.x = -0.35 * c;
       this.legR.rotation.x = -0.35 * c;
       this.shinL.rotation.x = 0.65 * c;
@@ -744,6 +810,7 @@ export class RivalFrame implements ExtraTarget {
     if (!this.jumpInAir) {
       this.jumpInAir = true;
       this.jetFlames.visible = true;
+      this.jetLight.intensity = 28;
       audio.play('titan_charge', { position: this.position, pitch: 1.15, volume: 0.9 });
       fx.dust(this.position, _up, 2.4);
       fx.smoke(this.position, 0xd8dce0, 2.8, 1.6);
@@ -751,31 +818,37 @@ export class RivalFrame implements ExtraTarget {
 
     const airElapsed = this.attackClock - RIVAL_FRAME.jumpWindup;
     const t = clamp(airElapsed / RIVAL_FRAME.jumpDuration);
+    // Carry the booster kick past the apex, then drive both feet into the crust.
     this.position.lerpVectors(this.jumpStart, this.jumpEnd, t);
-    this.position.y = 4 * RIVAL_FRAME.jumpHeight * t * (1 - t);
-    this.legYaw = dampAngle(this.legYaw, Math.atan2(this.jumpEnd.x - this.jumpStart.x, this.jumpEnd.z - this.jumpStart.z), 6, dt);
+    const height = clamp(this.jumpStart.distanceTo(this.jumpEnd) * 0.28, 6, RIVAL_FRAME.jumpHeight);
+    this.position.y = 4 * height * t * (1 - t);
+    this.legYaw = dampAngle(this.legYaw, this.torsoYaw, 6, dt);
 
-    // Airborne pose + thruster flames
+    const tuck = Math.sin(Math.PI * t);
     this.pelvis.position.y = 2.55;
-    this.legL.rotation.x = -0.22;
-    this.legR.rotation.x = 0.28;
-    this.shinL.rotation.x = 0.45;
-    this.shinR.rotation.x = 0.25;
-    this.jetFlames.scale.set(1, 0.85 + Math.sin(this.ctx.time.elapsed * 36) * 0.25, 1);
-
-    const nozzlePos = this.localTorsoToWorld(0, 3.2, -1.4, _p);
-    fx.smoke(nozzlePos, 0xe8e4dc, 1.6, 1.1);
-    fx.embers(nozzlePos, 4, 1.0);
+    this.torso.rotation.x = 0.18 * tuck;
+    this.legL.rotation.x = -0.73 * tuck;
+    this.legR.rotation.x = 0.21 * tuck;
+    this.shinL.rotation.x = 1.04 * tuck;
+    this.shinR.rotation.x = 0.53 * tuck;
+    this.jetFlames.scale.set(1, 1.32 + Math.sin(this.ctx.time.elapsed * 36) * 0.25, 1);
+    this.launchTrailIn -= dt;
+    if (this.launchTrailIn <= 0) {
+      this.launchTrailIn = 0.045;
+      const nozzlePos = this.localTorsoToWorld(0, 3.2, -1.4, _p);
+      fx.smoke(nozzlePos, 0xe8e4dc, 1.6, 1.1);
+      fx.embers(nozzlePos, 4, 1.0);
+    }
 
     if (t >= 1) {
       // Heavy shockwave stomp landing!
       this.position.copy(this.jumpEnd);
       this.position.y = 0;
       this.jetFlames.visible = false;
+      this.jetLight.intensity = 0;
       this.jumpInAir = false;
-      this.attack = 'none';
-      this.jumpCooldown = RIVAL_FRAME.jumpCooldown + rand(-1.5, 2.0);
-      this.resetPose();
+      this.jumpCooldown = RIVAL_FRAME.jumpCooldown - (this.stage - 1) * 3.2;
+      this.recover(1.32);
 
       fx.slam(this.position, 3.0);
       fx.dust(this.position, _up, 3.2);
@@ -785,7 +858,9 @@ export class RivalFrame implements ExtraTarget {
       audio.play('explosion_debris', { position: this.position, volume: 0.75 });
 
       const d = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
-      if (player.alive && d <= RIVAL_FRAME.stompRadius) {
+      // Walls and structural clusters use the same break thresholds as the player's Frame.
+      this.ctx.world?.objects?.damageExplosivesInRadius?.(this.position, RIVAL_FRAME.stompRadius, 180, 'frame_stomp');
+      if (player.alive && this.targetHeight() < 2.5 && d <= RIVAL_FRAME.stompRadius) {
         const falloff = clamp(1 - d / (RIVAL_FRAME.stompRadius + 2), 0.45, 1);
         player.takeDamage({ amount: RIVAL_FRAME.stompDamage * falloff, from: this.position, type: 'crush', source: 'rival_stomp' });
         _dir.set(player.position.x - this.position.x, 0.35, player.position.z - this.position.z).normalize().multiplyScalar(14);
@@ -794,6 +869,101 @@ export class RivalFrame implements ExtraTarget {
       } else if (d < 35) {
         camera.addTrauma(0.35 * (1 - d / 35));
       }
+    }
+  }
+
+  // A seated pilot's body rides 1.6 m below the 5.2 m cockpit (Frame.update).
+  private targetHeight(): number {
+    const player = this.ctx.player;
+    return player.position.y - (player.parked ? 3.6 : 0);
+  }
+
+  private releaseLane(): void {
+    if (this.ramLane >= 0) this.warnings?.releaseLane(this.ramLane);
+    this.ramLane = -1;
+  }
+
+  private startRam(dist: number): boolean {
+    if (dist < 5) return false;
+    const { player, audio } = this.ctx;
+    this.jumpStart.copy(this.position);
+    _dir.subVectors(player.position, this.position).setY(0).normalize();
+    this.jumpEnd.copy(this.position).addScaledVector(_dir, Math.min(dist + 9, RIVAL_FRAME.ramReach));
+    this.jumpEnd.x = clamp(this.jumpEnd.x, PANS_MIN_X, PANS_MAX_X);
+    this.jumpEnd.z = clamp(this.jumpEnd.z, PANS_MIN_Z, PANS_MAX_Z);
+    const distance = this.jumpEnd.distanceTo(this.position);
+    if (distance < 5) return false;
+    this.attack = 'ram';
+    this.attackClock = 0;
+    this.launchTrailIn = 0;
+    _dir.subVectors(this.jumpEnd, this.position);
+    const yaw = Math.atan2(_dir.x, _dir.z);
+    this.ramLane = this.warnings?.lane(this.position, yaw, distance, RIVAL_FRAME.ramRadius * 2, RIVAL_FRAME.ramWindup) ?? -1;
+    audio.play('titan_charge', { position: this.position, pitch: 0.78, volume: 1 });
+    return true;
+  }
+
+  private updateRam(dt: number): void {
+    const { player, fx, audio, camera } = this.ctx;
+    this.attackClock += dt;
+    _dir.subVectors(this.jumpEnd, this.jumpStart).normalize();
+    const yaw = Math.atan2(_dir.x, _dir.z);
+    this.torsoYaw = dampAngle(this.torsoYaw, yaw, 12, dt);
+    this.legYaw = dampAngle(this.legYaw, yaw, 8, dt);
+    if (this.attackClock < RIVAL_FRAME.ramWindup) {
+      const load = clamp(this.attackClock / 0.65);
+      this.pelvis.position.y = 2.55 - load * 0.36;
+      this.legL.rotation.x = this.legR.rotation.x = -0.42 * load;
+      this.shinL.rotation.x = this.shinR.rotation.x = 0.76 * load;
+      this.torso.rotation.x = 0.14 * load;
+      return;
+    }
+
+    if (!this.jetFlames.visible) {
+      this.releaseLane();
+      this.jetFlames.visible = true;
+      this.jetLight.intensity = 35;
+      audio.play('flame_ignite', { position: this.position, pitch: 0.72, volume: 1 });
+      fx.slam(this.position, 1.6);
+    }
+    const t = clamp((this.attackClock - RIVAL_FRAME.ramWindup) / RIVAL_FRAME.ramDuration);
+    this.position.lerpVectors(this.jumpStart, this.jumpEnd, t);
+    this.torso.rotation.x = 0.32;
+    this.jetFlames.rotation.x = Math.PI * 0.35;
+    this.launchTrailIn -= dt;
+    if (this.launchTrailIn <= 0) {
+      this.launchTrailIn = 0.055;
+      fx.dust(this.position, _up, 2.4);
+      fx.embers(this.position, 8, 2.6);
+      this.ctx.world?.objects?.damageExplosivesInRadius?.(this.position, 4.8, 120, 'frame_charge');
+    }
+    let hit = false;
+    if (player.alive && this.targetHeight() < RIVAL_FRAME.height - 0.65) {
+      // Sweep the leading shoulder through this step. Stop on first contact
+      // rather than driving the cockpit camera through the entire torso.
+      const travel = this.position.distanceTo(this.lastPosition);
+      const offset = _p.subVectors(player.position, this.lastPosition).setY(0);
+      const along = offset.dot(_dir);
+      const lateralSq = Math.max(0, offset.lengthSq() - along * along);
+      const radius = RIVAL_FRAME.ramRadius;
+      const entry = along - Math.sqrt(Math.max(0, radius * radius - lateralSq)) - 1.35;
+      if (lateralSq <= radius * radius && along >= 0 && entry <= travel) {
+        hit = true;
+        this.position.copy(this.lastPosition).addScaledVector(_dir, Math.max(0, entry));
+        player.takeDamage({ amount: RIVAL_FRAME.ramDamage, from: this.lastPosition, type: 'crush', source: 'rival_ram' });
+        player.push(_dir.multiplyScalar(22).setY(6));
+        camera.addTrauma(0.8);
+        audio.play('slam_impact', { position: this.position });
+      }
+    }
+    if (hit || t >= 1) {
+      this.ramCooldown = RIVAL_FRAME.ramCooldown;
+      this.jetFlames.rotation.x = 0;
+      this.jetFlames.visible = false;
+      this.jetLight.intensity = 0;
+      fx.slam(this.position, 2.2);
+      audio.play('titan_stomp', { position: this.position, pitch: 0.68, volume: 1 });
+      this.recover(hit ? 0.82 : 1.65);
     }
   }
 
@@ -913,11 +1083,12 @@ export class RivalFrame implements ExtraTarget {
   private triggerEject(): void {
     const { audio, camera, fx, hud, progression, render } = this.ctx;
     this.stopJetLoop();
+    this.releaseLane();
+    this.vents.visible = false;
     this.phase = 'ejecting';
     this.health = 0;
     this.attack = 'none';
     this.jumpInAir = false;
-    this.position.y = 0;
     this.cannonGlow.visible = false;
     this.jetFlames.visible = false;
     this.jetFlames.scale.set(1, 1, 1);
@@ -926,7 +1097,7 @@ export class RivalFrame implements ExtraTarget {
     this.hudUnmark = null;
 
     // Cascading sparks & reactor fire + explosive canopy bolt!
-    const cockpitWorld = this.localTorsoToWorld(0, 4.4, 0.8, _p);
+    const cockpitWorld = this.canopy.localToWorld(this.ejectStart.set(0, 1.55, 1.44));
     fx.explosion(cockpitWorld, { radius: 8, kind: 'rocket', scale: 2.0 });
     fx.chips(cockpitWorld, 0xff9430, 52);
     fx.embers(cockpitWorld, 44, 5.0);
@@ -943,28 +1114,35 @@ export class RivalFrame implements ExtraTarget {
     this.applyKneelingWreckPose();
     this.parkColliders();
 
-    // Compute safe Salt Flats landing spot ~16 m away (away from the wreck, clamped in PANS).
+    // Bias toward the player without dropping a prisoner under the Frame's feet.
+    // Sampling in both directions also keeps the pilot within reach at a corner.
     const ejectAngle = this.torsoYaw + rand(-0.6, 0.6);
-    let lx = this.position.x + Math.sin(ejectAngle) * RIVAL_FRAME.ejectLandingDist;
-    let lz = this.position.z + Math.cos(ejectAngle) * RIVAL_FRAME.ejectLandingDist;
-    if (lx < PANS_MIN_X || lx > PANS_MAX_X || lz < PANS_MIN_Z || lz > PANS_MAX_Z) {
-      const toCenter = Math.atan2(PANS.loop.x - this.position.x, PANS.loop.z - this.position.z);
-      lx = this.position.x + Math.sin(toCenter) * RIVAL_FRAME.ejectLandingDist;
-      lz = this.position.z + Math.cos(toCenter) * RIVAL_FRAME.ejectLandingDist;
+    const player = this.ctx.player.position;
+    for (let i = 0; i < 16; i++) {
+      const offset = Math.ceil(i / 2) * (i % 2 ? 1 : -1) * Math.PI / 8;
+      const lx = this.position.x + Math.sin(ejectAngle + offset) * RIVAL_FRAME.ejectLandingDist;
+      const lz = this.position.z + Math.cos(ejectAngle + offset) * RIVAL_FRAME.ejectLandingDist;
+      if (lx < PANS_MIN_X || lx > PANS_MAX_X || lz < PANS_MIN_Z || lz > PANS_MAX_Z) continue;
+      this.ejectLandingPoint.set(lx, 0, lz);
+      if (Math.hypot(lx - player.x, lz - player.z) > 6) break;
     }
-    this.ejectLandingPoint.set(clamp(lx, PANS_MIN_X, PANS_MAX_X), 0, clamp(lz, PANS_MIN_Z, PANS_MAX_Z));
 
-    this.ejectStart.copy(cockpitWorld);
     this.ejectElapsed = 0;
     this.ejectTrailIn = 0;
     this.ejectPod.position.copy(this.ejectStart);
     this.ejectPod.rotation.set(0, this.torsoYaw, 0);
     this.ejectPod.visible = true;
+    this.hudUnmark = hud.follow(this.ejectPod.position, 'PILOT', '#ffdc74', false, true);
     this.syncWorld();
   }
 
   private updateEject(dt: number): void {
     this.ejectElapsed += dt;
+    if (this.position.y > 0) {
+      this.position.y = Math.max(0, this.position.y - 36 * this.ejectElapsed * dt);
+      if (!this.position.y) this.ctx.fx.slam(this.position, 3);
+      this.syncWorld();
+    }
     const t = clamp(this.ejectElapsed / RIVAL_FRAME.ejectDuration);
 
     // Parabolic rocket arc: shoots 22 m skyward then arcs down cleanly to ejectLandingPoint.
@@ -987,6 +1165,8 @@ export class RivalFrame implements ExtraTarget {
     }
 
     if (this.ejectElapsed >= RIVAL_FRAME.ejectDuration) {
+      this.hudUnmark?.();
+      this.hudUnmark = null;
       this.phase = 'wrecked';
       this.ejectPod.visible = false;
       this.ctx.fx.dust(this.ejectLandingPoint, _up, 2.4);
@@ -1006,8 +1186,8 @@ export class RivalFrame implements ExtraTarget {
     this.shinR.rotation.x = 0.85;
     this.torso.rotation.x = 0.38;
     this.torso.rotation.z = 0.14;
-    this.armL.rotation.x = 0.52;
-    this.armR.rotation.x = 0.65;
+    if (!this.rotaryBroken) this.armL.rotation.x = 0.52;
+    if (!this.cannonBroken) this.armR.rotation.x = 0.65;
   }
 
   private resetPose(): void {
@@ -1019,6 +1199,7 @@ export class RivalFrame implements ExtraTarget {
     this.torso.rotation.set(0, 0, 0);
     this.armL.rotation.set(0, 0, 0);
     this.armR.rotation.set(0, 0, 0);
+    this.rotaryBarrels.rotation.z = 0;
     this.cannonBarrel.position.z = 0;
   }
 
@@ -1038,8 +1219,10 @@ export class RivalFrame implements ExtraTarget {
     if (!zone) return false;
     if (!this.alive) return true;
     const heavy = source.startsWith('frame_') || source === 'sabot' || source === 'autocannon' || amount >= 45;
-    const mult = zone.mult * (heavy ? 1.0 : 0.45);
-    this.applyDamage(amount * mult, zone, point, source, false);
+    // The broad main hull is thick. Either joint and the narrow visor take full hits.
+    const plated = zone.id === 'torso' || zone.id === 'legs';
+    const mult = zone.mult * (heavy ? 1 : 0.45) * (plated ? 0.48 : 1);
+    this.applyDamage(amount * mult, zone, point, false);
     return true;
   }
 
@@ -1049,7 +1232,7 @@ export class RivalFrame implements ExtraTarget {
     if (!this.alive) return true;
     const isHowitzer = source === 'frame_howitzer';
     const mult = zone.mult * (isHowitzer ? 1.35 : 1.15);
-    this.applyDamage(amount * mult, zone, point, source, isHowitzer || amount >= RIVAL_FRAME.staggerThreshold);
+    this.applyDamage(amount * mult, zone, point, isHowitzer || amount >= RIVAL_FRAME.staggerThreshold);
     return true;
   }
 
@@ -1063,7 +1246,11 @@ export class RivalFrame implements ExtraTarget {
     const falloff = 1 - (d / spec.radius) * (1 - def.edgeDamage);
     const isHowitzer = spec.source === 'frame_howitzer';
     const dealt = spec.instakill ? this.maxHealth : spec.damage * falloff * (isHowitzer ? 1.2 : 1.0);
-    this.applyDamage(dealt, torso, center, spec.source, isHowitzer || dealt >= RIVAL_FRAME.staggerThreshold);
+    // The Frame siege shell only reports a blast. A precise impact on a joint
+    // shears it, but wide splash doesn't silently destroy both weapons.
+    const joint = isHowitzer && this.zones.find(z => (z.id === 'rotary' || z.id === 'cannon')
+      && !this.armFor(z)?.broken && z.center.distanceToSquared(center) < 2.1 * 2.1);
+    this.applyDamage(dealt, joint || torso, center, d < 4 && dealt >= RIVAL_FRAME.staggerThreshold);
     return 1;
   }
 
@@ -1071,12 +1258,18 @@ export class RivalFrame implements ExtraTarget {
     if (this.alive) out.push(this.paintTarget);
   }
 
-  frameBlow(at: THREE.Vector3, radius: number, damage: number): number {
-    if (!this.alive) return 0;
+  frameBlow(at: THREE.Vector3, radius: number, damage: number, _dir?: THREE.Vector3 | null, source = 'frame_melee'): number {
+    // shellImpact reports its 22 m infantry knockback separately from the actual blast.
+    if (!this.alive || source === 'frame_howitzer') return 0;
     const torso = this.zones[0]!;
     if (torso.center.distanceTo(at) > radius + 2.8) return 0;
-    this.applyDamage(damage * 1.15, torso, at, 'frame_melee', damage >= 180);
+    this.applyDamage(damage * 1.15, torso, at, damage >= 180);
     return 1;
+  }
+
+  radarTargets(out: VehicleRadarTarget[]): void {
+    if (this.alive) out.push({ id: -7743, kind: 'tank', label: 'IRONCLAD', position: this.position,
+      velocity: this.velocity, airborne: this.jumpInAir });
   }
 
   highlightMeshes(out: THREE.Object3D[]): void {
@@ -1084,12 +1277,27 @@ export class RivalFrame implements ExtraTarget {
     for (const m of this.highlightList) out.push(m);
   }
 
-  private applyDamage(amount: number, zone: HitZone, point: THREE.Vector3, source: string, triggerStagger: boolean): void {
+  private armFor(zone: HitZone): IroncladArm | undefined {
+    return zone.id === 'rotary' ? this.rotary : zone.id === 'cannon' ? this.cannon : undefined;
+  }
+
+  private applyDamage(amount: number, zone: HitZone, point: THREE.Vector3, triggerStagger: boolean): void {
     if (!this.alive || amount <= 0) return;
     const { audio, fx, hud, render } = this.ctx;
+    const arm = this.armFor(zone);
+    if (arm?.broken) return;
+    const crit = zone.id === 'cockpit';
+    if (crit && this.vents.visible) amount *= 1.75;
+    const severed = arm?.hit(this.ctx, amount, this.torsoYaw);
+    if (severed) {
+      zone.collider.setTranslation(_p.set(0, -1000, 0));
+      if (zone.id === this.attack) {
+        this.cannonGlow.visible = false;
+        this.recover(1.15);
+      }
+    }
     this.health = Math.max(0, this.health - amount);
     const killed = this.health <= 0;
-    const crit = zone.id === 'cockpit';
 
     fx.chips(point, crit ? 0xff4420 : 0xffaa40, crit ? 14 : 8);
     hud.hitMarker(killed ? 'kill' : crit ? 'armorThrough' : 'body');
@@ -1101,12 +1309,14 @@ export class RivalFrame implements ExtraTarget {
     }
 
     // Heavy hits (105mm Howitzer direct hits, big blasts, Frame charges/stomps) stagger her!
-    if ((triggerStagger || source === 'frame_howitzer') && !this.jumpInAir && this.staggerLeft <= 0) {
+    if (triggerStagger && this.attack !== 'jump' && this.attack !== 'ram' && this.staggerGuard <= 0) {
+      // Let the pilot recover between repeated siege shells. A committed jet move
+      // always reaches the telegraphed spot unless the hull is destroyed.
+      this.staggerGuard = 3.8;
+      this.vents.visible = true;
       this.staggerLeft = RIVAL_FRAME.staggerDuration;
-      if (this.attack === 'cannon' || this.attack === 'rotary' || this.attack === 'missile') {
-        this.attack = 'none';
-        this.cannonGlow.visible = false;
-      }
+      this.attack = 'none';
+      this.cannonGlow.visible = false;
       fx.chips(point, 0xff9830, 26);
       render.lights.flash(point, 0xffa840, 18, 32, 0.25);
       audio.play('plate_destroyed', { position: point, pitch: 0.95, volume: 0.85 });
@@ -1130,13 +1340,25 @@ export class RivalFrame implements ExtraTarget {
     this.torso.rotation.y = wrapAngle(this.torsoYaw - this.legYaw);
 
     this.paintCenter.set(this.position.x, this.position.y + 3.9, this.position.z);
+    // Keep the tracked label above the shoulder pod even from the far end of the pans.
+    const lift = 8.3 + this.ctx.player.eye.distanceTo(this.position) * 0.035;
+    this.marker.set(this.position.x, this.position.y + lift, this.position.z);
 
     if (!this.alive) return;
 
+    this.torso.updateWorldMatrix(true, false);
     for (const z of this.zones) {
-      const yaw = z.id === 'legs' ? this.legYaw : this.torsoYaw;
-      _q.setFromAxisAngle(_up, yaw);
-      z.center.set(z.local[0], z.local[1], z.local[2]).applyAxisAngle(_up, yaw).add(this.position);
+      if (this.armFor(z)?.broken) continue;
+      z.center.set(...z.local);
+      if (z.id === 'legs') {
+        _q.setFromAxisAngle(_up, this.legYaw);
+        z.center.add(this.position);
+      } else {
+        // Follow the actual moving waist and pitch throughout crouches and recoil.
+        _q.setFromRotationMatrix(this.torso.matrixWorld);
+        z.center.y -= 2.97;
+        z.center.applyMatrix4(this.torso.matrixWorld);
+      }
       z.collider.setTranslation(z.center);
       z.collider.setRotation(_q);
     }
@@ -1151,6 +1373,9 @@ export class RivalFrame implements ExtraTarget {
 
   private buildModel(): void {
     const mat = this.materials;
+    // Cool sky bounce on the night side of the salt flats.
+    mat.solid.emissive.set('#1c2930');
+    mat.solid.metalness = 0.48;
 
     // Pelvis & articulated walking legs (hips at y = 2.55 m).
     this.pelvis = new THREE.Group();
@@ -1197,6 +1422,7 @@ export class RivalFrame implements ExtraTarget {
     // Articulated Torso (y = +0.42 above pelvis -> torso base at ~2.97 m, top of missile pod at ~6.2 m).
     this.torso = new THREE.Group();
     this.torso.position.set(0, 0.42, 0);
+    this.torso.rotation.order = 'YXZ';
     this.pelvis.add(this.torso);
 
     const torsoB = new ModelBuilder()
@@ -1220,6 +1446,23 @@ export class RivalFrame implements ExtraTarget {
       .solid(chamferBox(1.85, 1.65, 0.92, 0.12), STEEL_MID, { at: [0, 1.55, -1.45] })
       .cyl(0.32, 0.48, 0.78, 10, IRON_DARK, { at: [-0.62, 0.68, -1.55], rot: [0.24, 0, 0] })
       .cyl(0.32, 0.48, 0.78, 10, IRON_DARK, { at: [0.62, 0.68, -1.55], rot: [0.24, 0, 0] });
+    // Contrasting hazard chevrons on the heavy shoulders, with recessed piston ends.
+    const vents = new ModelBuilder();
+    for (const side of [-1, 1]) {
+      torsoB.box(0.76, 0.74, 0.12, IRON_DARK, { at: [side * 1.95, 2, 1.1] });
+      for (const dy of [-0.19, 0, 0.19]) {
+        torsoB.box(0.63, 0.085, 0.12, BRASS_GOLD, { at: [side * 1.95, 2 + dy, 1.19], rot: [0, 0, 0.23 * side] });
+        vents.glow(new THREE.BoxGeometry(0.42, 0.1, 0.12), '#65fffc', 3.4, { at: [side * 1.12, 1.58 + dy, 1.24] });
+      }
+      const joint = new ModelBuilder()
+        .cyl(0.36, 0.36, 0.22, 10, BRASS_DARK, { at: [0, 0.68, 0.88], rot: [Math.PI / 2, 0, 0] })
+        .glow(new THREE.TorusGeometry(0.31, 0.1, 5, 12), '#ffbc22', 4.2, { at: [0, 0.68, 1.03] });
+      (side < 0 ? this.armL : this.armR).add(mat.group(joint));
+    }
+    vents.glow(new THREE.BoxGeometry(1.45, 0.35, 0.1), '#fff9b5', 4.5, { at: [0, 1.62, 1.82] });
+    this.vents.add(mat.group(vents));
+    this.vents.visible = false;
+    this.torso.add(this.vents);
     this.torso.add(mat.group(torsoB));
 
     // Removable Armored Canopy + Glowing Crimson Visor (blasts off during Emergency Eject!).
@@ -1263,8 +1506,6 @@ export class RivalFrame implements ExtraTarget {
     this.torso.add(this.missilePod);
 
     // Left-Arm Spinning 6-Barrel Rotary Gun.
-    this.armL = new THREE.Group();
-    this.armL.position.set(-2.15, 0.65, 0.35);
     const armLB = new ModelBuilder()
       .solid(chamferBox(0.74, 0.88, 1.45, 0.08), TEAL_ARMOR, { at: [0, 0, 0.15] })
       .solid(chamferBox(0.68, 0.58, 0.72, 0.06), BRASS_DARK, { at: [-0.25, -0.25, -0.1] });
@@ -1287,8 +1528,6 @@ export class RivalFrame implements ExtraTarget {
     this.torso.add(this.armL);
 
     // Right-Arm Heavy Cannon with recoil barrel & amber charge muzzle glow.
-    this.armR = new THREE.Group();
-    this.armR.position.set(2.15, 0.65, 0.35);
     const armRB = new ModelBuilder()
       .solid(chamferBox(0.84, 0.96, 1.65, 0.08), TEAL_ARMOR, { at: [0, 0, 0.2] })
       .box(0.88, 0.2, 1.2, BRASS_GOLD, { at: [0, 0.42, 0.3] });
@@ -1319,19 +1558,26 @@ export class RivalFrame implements ExtraTarget {
       .glow(new THREE.ConeGeometry(0.2, 1.1, 8), '#ffffff', 5.4, { at: [0, -0.45, 0], rot: [Math.PI, 0, 0] });
     this.ejectPod.add(mat.group(ejB));
 
-    // Register meshes for Frame gunner highlight.
-    this.root.traverse(o => {
-      if ((o as THREE.Mesh).isMesh) this.highlightList.push(o);
+    // X-ray fills hidden faces, including the interlocking plates on this rig.
+    // Only mark the canopy. Drawing over the arm joints turned the amber
+    // rings red up close, exactly when the pilot wants to identify them.
+    this.canopy.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material === this.materials.glow) this.highlightList.push(o);
     });
   }
 
   dispose(): void {
-    this.stopJetLoop();
+    this.hide();
     this.vehicles?.removeExtra(this);
     this.hudUnmark?.();
     this.hudUnmark = null;
     for (const z of this.zones) this.ctx.physics.world.removeCollider(z.collider, true);
-    this.root.removeFromParent();
-    this.ejectPod.removeFromParent();
+    for (const group of [this.root, this.ejectPod]) {
+      group.removeFromParent();
+      group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    }
+    this.materials.glow.dispose();
+    this.materials.solid.dispose();
+    this.materials.nearby.dispose();
   }
 }

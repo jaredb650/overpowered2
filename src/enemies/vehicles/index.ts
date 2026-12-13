@@ -793,7 +793,10 @@ export class VehicleSystem implements VehicleTargets {
   }
 
   private flag(v: Vehicle): void {
-    if (v.alive && v.tag !== null && v.unmark === null && this.marked.has(v.tag)) v.unmark = this.ctx.hud.follow(v.position, v.def.name, TARGET_MARK);
+    if (v.alive && v.tag !== null && v.unmark === null && this.marked.has(v.tag)) {
+      const port = this.ctx.campaign?.runner?.mission.id === 'foreclosure';
+      v.unmark = this.ctx.hud.follow(v.position, v.tag === 'grandad' ? 'GRANDAD' : v.def.name, TARGET_MARK, false, port);
+    }
   }
 
   private unflag(v: Vehicle): void {
@@ -1519,7 +1522,7 @@ export class VehicleSystem implements VehicleTargets {
     for (const w of this.wrecks) w.update(dt);
     this.shoveMen(dt);
     if (this.waiting.length > 0) this.admit();
-    if (this.ctx.player.parked && VehicleVision.enabled) this.mark();
+    if (this.ctx.player.parked && VehicleVision.enabled && !this.ctx.campaign?.inCutscene) this.mark();
   }
 
   /** From a gunner's seat a dark machine on a dark road is a guess. They get the same silhouette the men do. */

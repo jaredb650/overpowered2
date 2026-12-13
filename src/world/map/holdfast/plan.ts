@@ -24,7 +24,7 @@ export const SKY = 50;
 export const LEVEL = {
   slip: -6,
   ground: 0,
-  /** The timber firing step behind the town wall: a standing eye clears the 3 m wall by about 0.3 m (structures.ts, WALL.catwalk). */
+  /** The timber firing step behind the town wall. A standing eye sees through the long apertures. */
   step: 1.7,
   /** The wall guns' pads: the gun's trunnion clears the wall. */
   pad: 2.1,
@@ -45,20 +45,20 @@ export const BOX = { l: 12.2, w: 2.5, h: 2.6 } as const;
 // The town wall and the two gates
 // -------------------------------------------------------------------------------------------------
 
-/** The south wall: the fort's plain 3 m kit (structures.ts WALL), from the dyke to the sea. */
+/** The south wall runs from the dyke to the sea, with low parapets at the gun pads. */
 export const WALL_Z = 50;
 export const WALL_X0 = -10;
 export const WALL_X1 = 163;
 /** The main gate: a shut steel gate, blown (400 health) or bypassed by the charge on the marked segment. */
 export const MAIN_GATE = { x: 70, half: 3 } as const;
-/** The wall segment painted for the 14th's breaching charge. */
-export const BREACH = { x: 55, z: WALL_Z } as const;
+/** The marked bay is narrow enough for the 14th's charge to take down the whole pour. */
+export const BREACH = { x: 55, z: WALL_Z, half: 2.08 } as const;
 /** The wall guns: a timber pad behind the wall, the gun facing south over it. */
 export const WALL_GUNS: readonly { x: number; z: number }[] = [{ x: 40, z: 48.2 }, { x: 100, z: 48.2 }];
 /** The pad's half-width along the wall, and its north and south edges. */
 export const PAD = { half: 2.2, z0: 44.6, z1: 49.4 } as const;
 /** Stretches of firing step behind the wall, x from and to. Off the gate, off the pads. */
-export const STEPS: readonly (readonly [number, number])[] = [[6, 36], [46, 61], [79, 96], [106, 136]];
+export const STEPS: readonly (readonly [number, number])[] = [[6, 36], [46, BREACH.x - BREACH.half], [79, 96], [106, 136]];
 export const STEP = { from: 0.3, to: 2.4 } as const;
 
 /** The west wall runs north from the dyke to the harbour wall, the west gate in it: 8 m, wide enough for the Frame. */
@@ -130,13 +130,13 @@ export const BLOCKS: readonly Block[] = [
 export const TERRACE = { depth: 4.5, h: LEVEL.roof } as const;
 
 /**
- * Stalls: posts, a dyed awning and a counter you can crouch behind. Static for now, and listed so stage 5's `stall` structure can take
- * them over by position. x, z, yaw (the kit's: the counter runs along local x, the buyer stands on +z), awning colour index.
+ * Breakable stalls, specified by x, z, yaw and awning colour index. The counter
+ * runs along local X and the buyer stands on +Z. The dye also selects the wares.
  */
 export const STALLS: readonly (readonly [number, number, number, number])[] = [
   // Round the Square, facing in.
-  [61, 19.5, Math.PI, 0], [64.5, 19.5, Math.PI, 1], [76, 19.5, Math.PI, 2], [61, 36.5, 0, 3], [79, 36.5, 0, 4],
-  [61.5, 27, -Math.PI / 2, 5], [78.5, 23, Math.PI / 2, 6],
+  [61, 19.5, 0, 0], [64.5, 19.5, 0, 1], [76, 19.5, 0, 2], [61, 36.5, Math.PI, 3], [79, 36.5, Math.PI, 4],
+  [61.5, 27, Math.PI / 2, 5], [78.5, 23, -Math.PI / 2, 6],
   // Down the west lanes.
   [12, 21, Math.PI / 2, 0], [12, 37, -Math.PI / 2, 2], [32, 23, Math.PI / 2, 4], [32, 35, -Math.PI / 2, 6], [45, 29, 0, 1], [24, 29, Math.PI, 3],
   // The east lanes.
@@ -218,7 +218,7 @@ export const GANTRY = {
 // The quay, the Slip, the harbour
 // -------------------------------------------------------------------------------------------------
 
-/** The quay apron: the road along the stacks' north face, from the west road to the east quay. Grandad holds its middle. */
+/** The quay apron: the road along the stacks' north face, from the west road to the east quay. */
 export const APRON = rect(-8, -56, 163, -44);
 /** The quay road up the stacks' east side, from Crane Street to the apron. */
 export const QUAY_ROAD = rect(110, -56, 125, 15);
@@ -237,6 +237,14 @@ export const SLIP_RAMPS = {
 
 /** The quay crane at the Slip's west end: a deck on four legs, stairs up from the apron. The checkpoint over the quay. */
 export const QUAY_CRANE = { ...rect(66, -64, 78, -57), deck: LEVEL.quayDeck, stair: { z: -58.6, foot: 54, top: 66, w: 2.4 } } as const;
+
+/** Noticeboard faces shared by the scenery and the campaign's wanted posters. */
+export const WANTED_PLACES = [
+  { at: [65.4, 1.75, 51.3], yaw: 0 },
+  { at: [59, 1.75, 29.2], yaw: Math.PI / 2 },
+  { at: [50.7, 1.75, -4], yaw: Math.PI / 2 },
+  { at: [73.5, LEVEL.quayDeck + 1.65, -63.6], yaw: 0 },
+] as const;
 
 /** The harbour wall: a sea wall with a walk on top, the sea north of it. */
 export const HARBOUR = { z0: -112, z1: -105, walk: LEVEL.harbour, parapet: 1.1 } as const;

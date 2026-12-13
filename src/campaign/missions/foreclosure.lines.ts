@@ -1,9 +1,6 @@
 /**
- * Every word of Foreclosure so far (docs/proposals/mission-2-plan.md). Nothing here is recorded and nothing will be generated: the lines
- * are rows with stable ids, `mission.foreclosure.<who>.<key>`, for the beat stages to rewrite and the voice script to take as they are.
- *
- * The Council's recorded opening and its redeploy lines are the Outpost's own rows, by id, so their takes play here too. The Harbourmaster
- * is her own speaker, the port's loudspeaker in the box (shortcut: no PA tone under her yet; a synth recipe when the voice pass comes).
+ * Foreclosure dialogue. The Council has recorded takes, including the Outpost's opening and redeploy lines.
+ * The Harbourmaster speaks over Holdfast's public address system with the squelch in CampaignHud.
  *
  * CALLS are the war's call-outs on the comms feed (src/campaign/war.ts), both sides: text only, never spoken, ids
  * `mission.foreclosure.call.<side>.<kind>.<n>`. FRONTS names each battle's squad on the feed and the word for where it is.

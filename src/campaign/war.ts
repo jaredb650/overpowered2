@@ -8,7 +8,7 @@
  *   crews    militiamen on mounted guns: the man booked under a tag nearest the gun mans it as an enemy (`occupy(man, true)`), and works
  *            it on the player or on a Bailiff in its arc. His rounds at the player are the gun's; at a Bailiff, `shotAt` at the gun's pace.
  *   charge   one of the player's own walks to a mark, and sets a breaching charge that blows the wall CHARGE.seconds later if he lives.
- *   watch    walls and gates near some marks: the first to be breached, by the charge or by rockets, raises `war:breached`.
+ *   watch    walls and gates along a front: the first to be breached, by the charge or by rockets, raises `war:breached`.
  *   calls    both sides' call-outs on the comms feed, text with stable ids (foreclosure.lines.ts, CALLS). Nothing is said out loud.
  */
 import * as THREE from 'three';
@@ -21,7 +21,7 @@ import type { SpotQuery, SpotReading } from '../enemies/outpost/cover';
 import type { CommsLine } from '../enemies/outpost/events';
 import { soldierOf, type Soldier } from '../enemies/outpost/soldier';
 import type { Emplacement } from '../vehicles/emplacement';
-import type { Callout, CallKind, CallSide, Mark } from './types';
+import type { Callout, CallKind, CallSide, Mark, Zone } from './types';
 
 const TICK = 0.4;
 /** Metres from either side of a front inside which the player is in that fight, and the militia fight him with their own brain. */
@@ -32,8 +32,6 @@ const GROUND = 9;
 const CREW = { pick: 14, take: 1.1, reach: 85, burst: [1.2, 2] as const, rest: [0.7, 1.3] as const, gap: 0.16, damage: 9, miss: 1.4 } as const;
 /** The breaching charge: seconds kneeling at the wall once he is there, how near counts as there, and what it does to the wall. */
 export const CHARGE = { seconds: 10, there: 1.6, retry: 5, reach: 3.5, wall: 900, radius: 6, damage: 160 } as const;
-/** Metres from a watched mark to a wall piece's middle. */
-const WATCH = 7;
 /** Seconds between any two call-outs, and between two of one front's. Only fights within EARSHOT are heard. */
 const CALL_GAP = 2.6;
 const FRONT_GAP = 7;
@@ -160,8 +158,8 @@ export class War {
     this.charge = { at: new THREE.Vector3(...at.at), man: null, setAt: 0, retryAt: 0, label: null, shown: -1, done: false };
   }
 
-  /** Raises `war:breached` when a wall or gate within WATCH metres of any of these marks is breached, however it went. */
-  watch(marks: readonly Mark[]): void {
+  /** Any opening in this front counts, including one made during overwatch. */
+  watch({ min, max }: Zone): void {
     let raised = false;
     const breached = (): void => {
       if (raised) return;
@@ -169,9 +167,9 @@ export class War {
       this.host.signal('war:breached');
     };
     for (const piece of this.ctx.world.objects.structures ?? []) {
-      if (piece.kind === 'shack' || piece.kind === 'stall') continue;
+      if (piece.kind !== 'wall' && piece.kind !== 'gate') continue;
       const { x, z } = (piece as unknown as { spec: { x: number; z: number } }).spec;
-      if (!marks.some(m => Math.hypot(m.at[0] - x, m.at[2] - z) < WATCH)) continue;
+      if (x < min[0] || x > max[0] || z < min[2] || z > max[2]) continue;
       if (piece.stage === 'breached') breached();
       else this.watching.push(piece.onStageChange(stage => stage === 'breached' && breached()));
     }

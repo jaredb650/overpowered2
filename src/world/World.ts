@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type {
   Ctx, MapZone, MinimapData, NavQuery, SpawnPoint, WorldMaterialName, WorldSystem,
 } from '../core/contracts';
+import type { Atmosphere } from '../render/Sky';
 import { Kit } from './kit/kit';
 import type { Mat } from './kit/geo';
 import { buildSignMaterial, resetSignAtlas } from './kit/signs';
@@ -156,7 +157,7 @@ export class World implements WorldSystem {
 
     // Apply map atmosphere (e.g. golden dawn desert, overcast war front, or clear daytime Office) before baking sky irradiance into the LightVolume.
     if (def.atmosphere) {
-      (ctx.render as { setAtmosphere?: (a: 'night' | 'dawn' | 'overcast' | 'day') => void }).setAtmosphere?.(def.atmosphere);
+      (ctx.render as { setAtmosphere?: (a: Atmosphere) => void }).setAtmosphere?.(def.atmosphere);
     }
     if (def.fogDensity !== undefined) {
       const fog = (ctx.render as unknown as { fog?: { density: number } }).fog;

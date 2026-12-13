@@ -5,7 +5,7 @@
  *   1. The entire 16 m × 14 m × 24 m Tier-3 reinforced concrete bunker structure at `FLAK`
  *      (`x: 12..28, z: -112..-98, y: 0..24`), built from 26 modular destructible concrete blocks
  *      (4 foundation corner piers, 4 mid piers, 4 upper piers, 3 central bunker core tiers,
- *      3 painted south facade slabs, 4 side curtain slabs, and 4 cantilevered roof/parapet quadrants).
+ *      3 service bays, 4 side curtain slabs, and 4 cantilevered roof/parapet quadrants).
  *      Each block carries its own Rapier collider registered in `byHandle` and rejects non-howitzer /
  *      non-nuke fire with ricochet sparks and a throttled HUD hint. Destroying blocks rips out real
  *      falling dynamic Rapier physics chunks, tilts the tower, drops unsupported corner AA guns, and
@@ -20,8 +20,12 @@ import { clamp, damp, dampAngle, rand, TAU } from '../../core/math';
 import { groups } from '../../physics/Physics';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { EXPLOSIONS } from '../../weapons/data';
-import { DYES, FLAK, FLAK_GUNS } from '../../world/map/holdfast/plan';
+import { FLAK, FLAK_GUNS } from '../../world/map/holdfast/plan';
 import type { ExtraTarget, VehicleSystem } from './index';
+import { portTowerBay, portTowerRuin } from './portTower';
+import { fractureSurface } from '../../world/fractureSurface';
+import { stressFracture, stressPlan, type FracturePiece } from '../../world/structuralFracture';
+import type { StructuralNodeSpec } from '../../world/destruction';
 
 export const FLAK_GUN_HP = 500;
 export const FLAK_BLOCK_HP = 450;
@@ -46,16 +50,11 @@ const _dir = new THREE.Vector3();
 const _pos = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _quat = new THREE.Quaternion();
-const _euler = new THREE.Euler();
+
 
 /** Only the 105mm Howitzer and Tactical Nuke penetrate Tier-3 reinforced Flak Tower concrete. */
 export function isTier3Piercing(source: string): boolean {
   return source === 'frame_howitzer' || source === 'nuke' || source.startsWith('frame_howitzer');
-}
-
-function rgbHex(rgb: readonly [number, number, number], scale = 0.82): string {
-  const c = new THREE.Color(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
-  return `#${c.getHexString()}`;
 }
 
 function chamferBox(w: number, h: number, d: number, bevel = 0.08): THREE.BufferGeometry {
@@ -149,12 +148,6 @@ interface BlockSpec {
   y1: number;
   z0: number;
   z1: number;
-  /** Optional Holdfast dye stripes on south/side facades: `[worldY, dyeIndex, face]`. */
-  stripes?: readonly (readonly [number, number, 's' | 'w' | 'e'])[];
-  /** Glowing orange bunker observation slit on the upper south facade. */
-  slit?: boolean;
-  /** Parapet walls on roof quadrants. */
-  parapet?: readonly ('n' | 's' | 'w' | 'e')[];
 }
 
 function towerBlockSpecs(): BlockSpec[] {
@@ -162,11 +155,11 @@ function towerBlockSpecs(): BlockSpec[] {
   const specs: BlockSpec[] = [];
 
   // Corner coordinates aligned with FLAK_GUNS: 0=NW, 1=NE, 2=SW, 3=SE.
-  const corners: readonly { idx: number; x0: number; x1: number; z0: number; z1: number; face: 'w' | 'e'; south: boolean }[] = [
-    { idx: 0, x0: f.x0, x1: f.x0 + 5, z0: f.z0, z1: f.z0 + 4.5, face: 'w', south: false },
-    { idx: 1, x0: f.x1 - 5, x1: f.x1, z0: f.z0, z1: f.z0 + 4.5, face: 'e', south: false },
-    { idx: 2, x0: f.x0, x1: f.x0 + 5, z0: f.z1 - 4.5, z1: f.z1, face: 'w', south: true },
-    { idx: 3, x0: f.x1 - 5, x1: f.x1, z0: f.z1 - 4.5, z1: f.z1, face: 'e', south: true },
+  const corners: readonly { idx: number; x0: number; x1: number; z0: number; z1: number }[] = [
+    { idx: 0, x0: f.x0, x1: f.x0 + 5, z0: f.z0, z1: f.z0 + 4.5 },
+    { idx: 1, x0: f.x1 - 5, x1: f.x1, z0: f.z0, z1: f.z0 + 4.5 },
+    { idx: 2, x0: f.x0, x1: f.x0 + 5, z0: f.z1 - 4.5, z1: f.z1 },
+    { idx: 3, x0: f.x1 - 5, x1: f.x1, z0: f.z1 - 4.5, z1: f.z1 },
   ];
 
   // 12 corner piers across 3 tiers (foundation y:0..8, mid y:8..16, upper y:16..22).
@@ -177,18 +170,6 @@ function towerBlockSpecs(): BlockSpec[] {
   ];
   for (const pt of pierTiers) {
     for (const c of corners) {
-      const stripes: [number, number, 's' | 'w' | 'e'][] = [];
-      if (pt.tier === 'foundation') {
-        if (c.south) stripes.push([4, 0, 's']);
-        stripes.push([4, 0, c.face]);
-      } else if (pt.tier === 'mid') {
-        if (c.south) {
-          stripes.push([9, 2, 's']);
-          stripes.push([14, 5, 's']);
-        }
-        stripes.push([9, 2, c.face]);
-        stripes.push([14, 5, c.face]);
-      }
       specs.push({
         id: `pier_${pt.tier}_${c.idx}`,
         tier: pt.tier,
@@ -199,7 +180,6 @@ function towerBlockSpecs(): BlockSpec[] {
         y1: pt.y1,
         z0: c.z0,
         z1: c.z1,
-        stripes: stripes.length ? stripes : undefined,
       });
     }
   }
@@ -211,28 +191,28 @@ function towerBlockSpecs(): BlockSpec[] {
     { id: 'core_upper', tier: 'core', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 16, y1: 22, z0: f.z0, z1: f.z1 - 3 },
   );
 
-  // 3 south painted-stripe facade slabs facing Holdfast (x: 17..23, z: -101..-98).
+  // 3 south service facade slabs facing Holdfast (x: 17..23, z: -101..-98).
   specs.push(
-    { id: 'facade_south_lower', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 0, y1: 8, z0: f.z1 - 3, z1: f.z1, stripes: [[4, 0, 's']] },
-    { id: 'facade_south_mid', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 8, y1: 16, z0: f.z1 - 3, z1: f.z1, stripes: [[9, 2, 's'], [14, 5, 's']] },
-    { id: 'facade_south_upper', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 16, y1: 22, z0: f.z1 - 3, z1: f.z1, slit: true },
+    { id: 'facade_south_lower', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 0, y1: 8, z0: f.z1 - 3, z1: f.z1 },
+    { id: 'facade_south_mid', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 8, y1: 16, z0: f.z1 - 3, z1: f.z1 },
+    { id: 'facade_south_upper', tier: 'facade', corner: null, x0: f.x0 + 5, x1: f.x1 - 5, y0: 16, y1: 22, z0: f.z1 - 3, z1: f.z1 },
   );
 
   // 4 side curtain facade slabs (west & east between north/south piers).
   specs.push(
-    { id: 'facade_west_lower', tier: 'facade', corner: null, x0: f.x0, x1: f.x0 + 5, y0: 0, y1: 11, z0: f.z0 + 4.5, z1: f.z1 - 4.5, stripes: [[4, 0, 'w'], [9, 2, 'w']] },
-    { id: 'facade_west_upper', tier: 'facade', corner: null, x0: f.x0, x1: f.x0 + 5, y0: 11, y1: 22, z0: f.z0 + 4.5, z1: f.z1 - 4.5, stripes: [[14, 5, 'w']] },
-    { id: 'facade_east_lower', tier: 'facade', corner: null, x0: f.x1 - 5, x1: f.x1, y0: 0, y1: 11, z0: f.z0 + 4.5, z1: f.z1 - 4.5, stripes: [[4, 0, 'e'], [9, 2, 'e']] },
-    { id: 'facade_east_upper', tier: 'facade', corner: null, x0: f.x1 - 5, x1: f.x1, y0: 11, y1: 22, z0: f.z0 + 4.5, z1: f.z1 - 4.5, stripes: [[14, 5, 'e']] },
+    { id: 'facade_west_lower', tier: 'facade', corner: null, x0: f.x0, x1: f.x0 + 5, y0: 0, y1: 11, z0: f.z0 + 4.5, z1: f.z1 - 4.5 },
+    { id: 'facade_west_upper', tier: 'facade', corner: null, x0: f.x0, x1: f.x0 + 5, y0: 11, y1: 22, z0: f.z0 + 4.5, z1: f.z1 - 4.5 },
+    { id: 'facade_east_lower', tier: 'facade', corner: null, x0: f.x1 - 5, x1: f.x1, y0: 0, y1: 11, z0: f.z0 + 4.5, z1: f.z1 - 4.5 },
+    { id: 'facade_east_upper', tier: 'facade', corner: null, x0: f.x1 - 5, x1: f.x1, y0: 11, y1: 22, z0: f.z0 + 4.5, z1: f.z1 - 4.5 },
   );
 
   // 4 cantilevered roof deck + parapet quadrants (y: 22..24, overhanging by 0.8 m).
   const ov = 0.8;
   specs.push(
-    { id: 'roof_0', tier: 'roof', corner: 0, x0: f.x0 - ov, x1: TOWER_CX, y0: 22, y1: f.top, z0: f.z0 - ov, z1: TOWER_CZ, parapet: ['n', 'w'] },
-    { id: 'roof_1', tier: 'roof', corner: 1, x0: TOWER_CX, x1: f.x1 + ov, y0: 22, y1: f.top, z0: f.z0 - ov, z1: TOWER_CZ, parapet: ['n', 'e'] },
-    { id: 'roof_2', tier: 'roof', corner: 2, x0: f.x0 - ov, x1: TOWER_CX, y0: 22, y1: f.top, z0: TOWER_CZ, z1: f.z1 + ov, parapet: ['s', 'w'] },
-    { id: 'roof_3', tier: 'roof', corner: 3, x0: TOWER_CX, x1: f.x1 + ov, y0: 22, y1: f.top, z0: TOWER_CZ, z1: f.z1 + ov, parapet: ['s', 'e'] },
+    { id: 'roof_0', tier: 'roof', corner: 0, x0: f.x0 - ov, x1: TOWER_CX, y0: 22, y1: f.top, z0: f.z0 - ov, z1: TOWER_CZ },
+    { id: 'roof_1', tier: 'roof', corner: 1, x0: TOWER_CX, x1: f.x1 + ov, y0: 22, y1: f.top, z0: f.z0 - ov, z1: TOWER_CZ },
+    { id: 'roof_2', tier: 'roof', corner: 2, x0: f.x0 - ov, x1: TOWER_CX, y0: 22, y1: f.top, z0: TOWER_CZ, z1: f.z1 + ov },
+    { id: 'roof_3', tier: 'roof', corner: 3, x0: TOWER_CX, x1: f.x1 + ov, y0: 22, y1: f.top, z0: TOWER_CZ, z1: f.z1 + ov },
   );
 
   return specs;
@@ -280,6 +260,7 @@ export class FlakTower implements ExtraTarget {
     ctx.render.scene.add(this.towerRoot);
 
     this.rubbleGroup.position.set(TOWER_CX, 0, TOWER_CZ);
+    this.rubbleGroup.name = 'Harbour rubble';
     this.rubbleGroup.visible = false;
     ctx.render.scene.add(this.rubbleGroup);
 
@@ -741,12 +722,7 @@ export class FlakTower implements ExtraTarget {
     b.mesh.visible = false;
     this.removeBlockCollider(b);
 
-    // Rip out a real falling dynamic Rapier concrete slab + rebar debris.
-    this.spawnChunk(b.worldCenter, b.halfExtents, impactPoint, false, 1.0);
-    // Secondary smaller broken concrete chunk for rich THE FINALS-style destruction.
-    const subHalf = b.halfExtents.clone().multiplyScalar(0.45);
-    const subPos = b.worldCenter.clone().add(new THREE.Vector3(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)));
-    this.spawnChunk(subPos, subHalf, impactPoint, false, 1.35);
+    this.spawnChunk(b.worldCenter, b.halfExtents, impactPoint, false);
 
     _dir.subVectors(b.worldCenter, new THREE.Vector3(TOWER_CX, b.worldCenter.y, TOWER_CZ));
     if (_dir.lengthSq() < 0.01) _dir.set(0, 1, 0);
@@ -985,29 +961,38 @@ export class FlakTower implements ExtraTarget {
     isTurret: boolean,
     speedScale = 1,
   ): void {
-    if (this.chunks.length >= MAX_CHUNKS) {
-      this.retireChunk(this.chunks.shift()!);
+    // Each bay separates from the visible, leaning tower. Split on its impact
+    // plane before release so the silhouette and the contact hull travel together.
+    const spec: StructuralNodeSpec = {
+      id: 'tower', pos: worldPos, half: halfExtents, kind: 'wall', mat: isTurret ? 'steelDark' : 'concrete',
+      anchored: false, hp: FLAK_BLOCK_HP, tier: 3, fractureGrid: [isTurret || speedScale > 1 ? 3 : 5, 1],
+    };
+    const plan = stressPlan(spec, halfExtents)!;
+    const rotation = this.towerRoot.quaternion;
+    const hit = new THREE.Vector3().subVectors(blastFrom, worldPos).applyQuaternion(_quat.copy(rotation).invert());
+    const cuts = stressFracture(spec, halfExtents, plan, hit, isTurret ? 'metal' : 'concrete');
+    for (const piece of cuts) {
+      const center = piece.localOffset.clone().applyQuaternion(rotation).add(worldPos);
+      this.releaseChunk(center, piece, blastFrom, isTurret, speedScale);
     }
+  }
 
-    const hx = clamp(halfExtents.x, 0.45, 2.8);
-    const hy = clamp(halfExtents.y, 0.4, 2.8);
-    const hz = clamp(halfExtents.z, 0.45, 2.8);
-
-    const b = new ModelBuilder();
-    if (isTurret) {
-      b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.1), '#282b27')
-        .cyl(0.12, 0.15, 2.2, 6, '#1c1f24', { at: [-0.32, 0.1, 1.3], rot: [Math.PI / 2, 0, 0] })
-        .cyl(0.12, 0.15, 2.2, 6, '#1c1f24', { at: [0.32, 0.1, 1.3], rot: [Math.PI / 2, 0, 0] });
-    } else {
-      b.solid(chamferBox(hx * 2, hy * 2, hz * 2, 0.14), '#8a857c')
-        .box(hx * 1.4, 0.12, 0.12, '#3a3c3f', { at: [hx * 0.7, hy * 0.3, 0], rot: [0, 0, 0.25] })
-        .box(0.12, hy * 1.3, 0.12, '#3a3c3f', { at: [-hx * 0.4, hy * 0.6, hz * 0.3], rot: [0.22, 0, -0.18] });
-    }
-
-    const mesh = this.materials.group(b, isTurret ? this.materials.solid : this.concreteMat);
+  private releaseChunk(
+    worldPos: THREE.Vector3, piece: FracturePiece, blastFrom: THREE.Vector3, metal: boolean, speedScale: number,
+  ): void {
+    if (this.chunks.length >= MAX_CHUNKS) this.retireChunk(this.chunks.shift()!);
+    const surface = fractureSurface(piece, metal ? 0x414849 : 0x938d80, metal ? 'metal' : 'concrete', !metal);
+    // The interior is hollow. Only the torn outside shell leaves the tower.
+    const scale = new THREE.Vector3(0.89, 0.89, 0.89);
+    scale.setComponent(piece.plan.nAxis, metal ? 0.39 : 0.32 + piece.fraction * 0.24);
+    surface.scale(scale.x, scale.y, scale.z);
+    const hull = piece.hull.map((coord, i) => coord * scale.getComponent(i % 3));
+    const { x: hx, y: hy, z: hz } = piece.half.clone().multiply(scale);
+    const mesh = new THREE.Group();
+    mesh.name = metal ? 'Torn steel' : 'Sheared tower section';
+    mesh.add(new THREE.Mesh(surface, metal ? this.materials.solid : this.concreteMat));
     mesh.position.copy(worldPos);
-    _euler.set(rand(-0.2, 0.2), rand(0, TAU), rand(-0.2, 0.2));
-    _quat.setFromEuler(_euler);
+    _quat.copy(this.towerRoot.quaternion);
     mesh.quaternion.copy(_quat);
     this.ctx.render.scene.add(mesh);
 
@@ -1016,13 +1001,14 @@ export class FlakTower implements ExtraTarget {
     if (out.lengthSq() < 0.05) out.set(rand(-1, 1), 0, rand(-1, 1));
     out.normalize();
 
-    const speed = rand(6, 13) * speedScale;
+    const inertia = clamp(1.1 / Math.sqrt(Math.max(0.01, hx * hy * hz)), 0.48, 1.2);
+    const speed = rand(4.5, 9) * speedScale * inertia;
     const vel = new THREE.Vector3(
       out.x * speed + rand(-2.5, 2.5),
-      rand(3.5, 9.5) * speedScale,
+      rand(1.5, 6.5) * speedScale * inertia,
       out.z * speed + rand(-2.5, 2.5),
     );
-    const angVel = new THREE.Vector3(rand(-3.5, 3.5), rand(-3.5, 3.5), rand(-3.5, 3.5));
+    const angVel = new THREE.Vector3(rand(-3.5, 3.5), rand(-3.5, 3.5), rand(-3.5, 3.5)).multiplyScalar(inertia);
 
     let body: RAPIER.RigidBody | null = null;
     const { R, world } = this.ctx.physics;
@@ -1037,7 +1023,7 @@ export class FlakTower implements ExtraTarget {
           .setAngularDamping(0.45),
       );
       world.createCollider(
-        R.ColliderDesc.cuboid(hx, hy, hz)
+        (R.ColliderDesc.convexHull?.(hull) ?? R.ColliderDesc.cuboid(hx, hy, hz))
           .setDensity(2200)
           .setFriction(0.85)
           .setRestitution(0.16)
@@ -1097,6 +1083,7 @@ export class FlakTower implements ExtraTarget {
       c.body = null;
     }
     c.mesh.removeFromParent();
+    c.mesh.traverse(disposeGeometry);
   }
 
   private clearChunks(): void {
@@ -1225,55 +1212,7 @@ export class FlakTower implements ExtraTarget {
       const localCenter = new THREE.Vector3(wx - TOWER_CX, wy, wz - TOWER_CZ);
       const halfExtents = new THREE.Vector3(w / 2, h / 2, d / 2);
 
-      const shade = spec.tier === 'foundation'
-        ? '#928e85'
-        : spec.tier === 'roof'
-          ? '#87837b'
-          : spec.tier === 'core'
-            ? '#7d7971'
-            : '#9e9a90';
-
-      const mb = new ModelBuilder();
-      mb.solid(chamferBox(w - 0.04, h - 0.04, d - 0.04, 0.09), shade);
-
-      // Subtle dark concrete horizontal formwork reveal band.
-      mb.box(w + 0.01, 0.14, d + 0.01, '#68655e', { at: [0, -h / 2 + 0.22, 0] });
-
-      // Painted Holdfast dye stripes on south & side exterior faces.
-      if (spec.stripes) {
-        for (const [sy, dyeIdx, face] of spec.stripes) {
-          const ly = sy - wy;
-          const color = rgbHex(DYES[dyeIdx]!);
-          if (face === 's') {
-            mb.box(w - 0.04, 1.65, 0.06, color, { at: [0, ly, d / 2 + 0.01] });
-          } else if (face === 'w') {
-            mb.box(0.06, 1.65, d - 0.04, color, { at: [-w / 2 - 0.01, ly, 0] });
-          } else if (face === 'e') {
-            mb.box(0.06, 1.65, d - 0.04, color, { at: [w / 2 + 0.01, ly, 0] });
-          }
-        }
-      }
-
-      // Glowing orange bunker observation slit on the upper south facade.
-      if (spec.slit) {
-        mb.box(5.6, 0.85, 0.12, '#3d3b37', { at: [0, 19 - wy, d / 2 + 0.01] });
-        mb.glow(new THREE.BoxGeometry(5.1, 0.42, 0.08), '#ff8c28', 2.8, { at: [0, 19 - wy, d / 2 + 0.05] });
-      }
-
-      // Roof deck concrete parapet walls.
-      if (spec.parapet) {
-        const pt = 0.5;
-        const ph = 1.0;
-        const py = h / 2 + ph / 2;
-        for (const edge of spec.parapet) {
-          if (edge === 'n') mb.box(w, ph, pt, '#6a665f', { at: [0, py, -d / 2 + pt / 2] });
-          else if (edge === 's') mb.box(w, ph, pt, '#6a665f', { at: [0, py, d / 2 - pt / 2] });
-          else if (edge === 'w') mb.box(pt, ph, d, '#6a665f', { at: [-w / 2 + pt / 2, py, 0] });
-          else if (edge === 'e') mb.box(pt, ph, d, '#6a665f', { at: [w / 2 - pt / 2, py, 0] });
-        }
-      }
-
-      const mesh = this.materials.group(mb, this.concreteMat);
+      const mesh = portTowerBay(spec.tier, localCenter, halfExtents, this.concreteMat, this.materials.glow);
       mesh.position.copy(localCenter);
       this.towerRoot.add(mesh);
 
@@ -1300,36 +1239,7 @@ export class FlakTower implements ExtraTarget {
   }
 
   private buildRubbleMound(): void {
-    const mb = new ModelBuilder();
-    const halfX = (FLAK.x1 - FLAK.x0) / 2;
-    const halfZ = (FLAK.z1 - FLAK.z0) / 2;
-
-    // Low walkable concrete rubble apron (y <= 1.2 m everywhere).
-    mb.solid(chamferBox(halfX * 1.95, 0.65, halfZ * 1.95, 0.22), '#6f6b63', { at: [0, 0.32, 0] });
-    mb.solid(chamferBox(halfX * 1.35, 0.55, halfZ * 1.35, 0.18), '#7c776e', { at: [-0.6, 0.72, 0.4], rot: [0.03, 0.08, -0.04] });
-
-    // Broken concrete slabs & jutting twisted rebar across the flattened footprint.
-    const slabOffsets: readonly [number, number, number, number, number, number][] = [
-      [-5.2, 0.52, -4.4, 3.2, 0.6, 2.6],
-      [4.8, 0.48, -4.1, 3.4, 0.55, 2.8],
-      [-4.6, 0.55, 4.3, 3.1, 0.62, 2.7],
-      [5.1, 0.5, 4.0, 3.3, 0.58, 2.5],
-      [0.2, 0.62, -1.8, 4.2, 0.65, 3.2],
-      [-1.5, 0.58, 2.4, 3.8, 0.58, 2.9],
-    ];
-    for (let i = 0; i < slabOffsets.length; i++) {
-      const [ox, oy, oz, sw, sh, sd] = slabOffsets[i]!;
-      mb.solid(chamferBox(sw, sh, sd, 0.12), i % 2 === 0 ? '#858077' : '#656159', {
-        at: [ox, oy, oz],
-        rot: [(i % 3 - 1) * 0.08, i * 0.55, ((i + 1) % 3 - 1) * 0.07],
-      });
-      mb.box(0.08, 0.95, 0.08, '#2d2f33', {
-        at: [ox + 0.6, oy + 0.45, oz - 0.3],
-        rot: [0.35, i * 0.4, -0.28],
-      });
-    }
-
-    this.rubbleGroup.add(this.materials.group(mb, this.concreteMat));
+    this.rubbleGroup.add(portTowerRuin((FLAK.x1 - FLAK.x0) / 2, (FLAK.z1 - FLAK.z0) / 2, this.concreteMat));
   }
 
   private buildGuns(): void {
@@ -1421,6 +1331,8 @@ export class FlakTower implements ExtraTarget {
     this.clearChunks();
     this.removeRubbleCollider();
     this.removeAllStaticColliders();
+    this.towerRoot.traverse(disposeGeometry);
+    this.rubbleGroup.traverse(disposeGeometry);
     for (const g of this.guns) {
       g.unmark?.();
       g.root.removeFromParent();
@@ -1431,5 +1343,12 @@ export class FlakTower implements ExtraTarget {
     this.towerRoot.removeFromParent();
     this.rubbleGroup.removeFromParent();
     this.concreteMat.dispose();
+    this.materials.solid.dispose();
+    this.materials.nearby.dispose();
+    this.materials.glow.dispose();
   }
+}
+
+function disposeGeometry(child: THREE.Object3D): void {
+  if (child instanceof THREE.Mesh) child.geometry.dispose();
 }

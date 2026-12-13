@@ -430,6 +430,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
 
   override dispose(): void {
     super.dispose();
+    this.flight?.removed?.();
     this.burning?.stop();
     this.burning = null;
   }

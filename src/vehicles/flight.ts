@@ -25,6 +25,8 @@ export interface Flight {
   readonly marks: readonly FlightMark[];
   /** It has got to a mark. */
   reached(name: string): void;
+  /** The aircraft has returned to the pool, including any crash and burn. */
+  removed?(): void;
   /**
    * Set, it first flies the door gunner call-in's own circle over the fight, for as long as this returns null. Then it comes about
    * onto the marks from wherever it is, and the leg into the `hit` mark is the hot zone: a missile from the point returned here.

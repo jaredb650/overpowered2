@@ -4,7 +4,7 @@
  * targets in sight from its orbit, the Frame's routes clear at its width. x east, z south, the salt at y 0, north is -z.
  */
 import type { Mark, Zone } from '../types';
-import { LEVEL, stack, stackTop } from '../../world/map/holdfast/plan';
+import { AISLE, GANTRY, LEVEL, WALL_X0, WALL_X1, WALL_Z, stack, stackTop } from '../../world/map/holdfast/plan';
 
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Zone => ({ min: [x0, y0, z0], max: [x1, y1, z1] });
 /** yaw as a camera's: 0 looks north (-z), π/2 west, π south. */
@@ -48,7 +48,9 @@ export const PLACES: Readonly<Record<string, Mark>> = {
   stacks: at(70, E1, -24, W),
   stacksSniperA: at(64, E1, -10, W),
   stacksSniperB: at(64, E1, -34, W),
+  hoist: at((AISLE.x0 + AISLE.x1) / 2, 0, (GANTRY.z0 + GANTRY.z1) / 2, S),
   quayRoad: at(56.5, 0, -50, S),
+  craneSalvage: at(56.5, 0, -31, S),
   craneCab: at(30.5, 22, -20, N),
   thresherRack: at(75.5, quayDeck, -61, E),
   quayHealth: at(68.5, quayDeck, -62.5, E),
@@ -134,7 +136,9 @@ export const PLACES: Readonly<Record<string, Mark>> = {
 
 export const ZONES: Readonly<Record<string, Zone>> = {
   // Anywhere onto the Salt Flats past the reinforced West Wall (whether through the gate or blasted through the wall).
-  westGate: box(-164, -1, -112, -12, 18, 120),
+  westGate: box(-164, -8, -112, -12, 80, 120),
+  craneStreet: box(-10, -8, -112, 164, 80, 11),
+  frontWall: box(WALL_X0, -1, WALL_Z - 0.5, WALL_X1, 10, WALL_Z + 0.5),
   // Under the wall, from the painted segment to the gate: where the breaching charge goes on.
   wallFoot: box(44, -1, 50.5, 76, 6, 64),
 };
@@ -144,12 +148,13 @@ export const ZONES: Readonly<Record<string, Zone>> = {
  * hit by the flak tower over the stacks, and burning down toward the Slip. It is in the ground in the dry dock by `courierWreck`.
  */
 export const SKY: Readonly<Record<string, Mark>> = {
-  courierIn: at(150, 70, 90),
-  courierTown: at(100, 60, 40),
-  courierSquare: at(80, 55, 5),
-  courierHit: { at: [88, 48, -25], hit: true },
-  courierBurning: at(110, 35, -55),
-  courierFall: at(120, 24, -72),
+  courierOffshore: at(224, 76, 166),
+  courierIn: { at: [150, 70, 90], travel: 5.6 },
+  courierTown: { at: [100, 60, 40], travel: 2.55 },
+  courierSquare: { at: [80, 55, 5], travel: 1.55 },
+  courierHit: { at: [88, 48, -25], travel: 1.2, hit: true },
+  courierBurning: { at: [110, 35, -55], travel: 1.35 },
+  courierFall: { at: [124, 4, -84], travel: 1.15 },
 };
 
 /** Lists of marks. Technicals drive the tracks; the Frame's routes are swept at its width by the map test. */
@@ -157,7 +162,7 @@ export const ROUTES: Readonly<Record<string, readonly string[]>> = {
   technicalWest: ['techW0', 'techW1', 'techW2', 'techW3'],
   technicalEast: ['techE0', 'techE1', 'techE2', 'techE3'],
   // `foreclosure`: out of the Slip, down the crane aisle, into the Square, east down Salt Street and back up the quay road.
-  frameStacks: ['frame', 'slipRampFoot', 'slipRampTop', 'quayRoad', 'aisleNorth', 'aisleSouth', 'squareNorth', 'square'],
+  frameStacks: ['frame', 'slipRampFoot', 'slipRampTop', 'quayRoad', 'aisleNorth', 'craneSalvage', 'aisleSouth', 'squareNorth', 'square'],
   frameMarket: ['square', 'squareEast', 'saltStreetEast', 'quayStreetNorth', 'backTank', 'quayRoadNorth'],
   // `flak`: along the quay to the tower's foot.
   frameHarbour: ['quayRoadNorth', 'apronWest', 'flakFoot', 'harbour'],
@@ -170,14 +175,14 @@ export const ROUTES: Readonly<Record<string, readonly string[]>> = {
 /** Lists the mission flies or fires along, kept out of ROUTES because the map keeps its dressing off every ROUTES line. */
 export const SKY_ROUTES: Readonly<Record<string, readonly string[]>> = {
   // `courier`: its flight (SKY), and the flak tower's four guns that shoot it down.
-  courier: ['courierIn', 'courierTown', 'courierSquare', 'courierHit', 'courierBurning', 'courierFall'],
+  courier: ['courierOffshore', 'courierIn', 'courierTown', 'courierSquare', 'courierHit', 'courierBurning', 'courierFall'],
   flak: ['flakGun1', 'flakGun2', 'flakGun3', 'flakGun4'],
 };
 
 /** The names the skeleton's beats use. A beat that starts naming another place adds it here. */
 const NAMED = [
   'lz', 'shanties', 'gate', 'square', 'quay', 'slip', 'frame', 'harbour', 'pans', 'outerShacks', 'breachKit',
-  'eastBureau', 'eastMilitia', 'lanes', 'stacks', 'quayRoad', 'craneCab', 'thresherRack', 'quayHealth', 'quayArmour', 'slipNorth',
+  'eastBureau', 'eastMilitia', 'lanes', 'stacks', 'hoist', 'quayRoad', 'craneCab', 'thresherRack', 'quayHealth', 'quayArmour', 'slipNorth',
   'slipEast', 'slipWest', 'backStreet', 'backTank', 'flakTower', 'mother', 'deckCrew',
   // Beats 1 to 6 (stage 9): the overwatch's targets, the wall, the market's roofs, the war's battles, the courier's wreck.
   'sniperShack', 'trench', 'fuelDepot', 'roofGunWest', 'roofGunEast', 'aaWest', 'aaEast', 'openGround', 'wallGunWest', 'wallGunEast',

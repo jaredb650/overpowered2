@@ -21,6 +21,8 @@ import { CutscenePlayer } from './cutscene';
 import { Doors } from './doors';
 import type { CampaignHud } from './hud';
 import { CLEAR_FIGHTS, confineDefender } from './outpost/encounters';
+import { PORT_FIGHTS, portBounds } from './holdfast/encounters';
+import { portTurn } from './holdfast/route';
 import { nextTurn, type Turn } from './outpost/route';
 import { Racks } from './racks';
 import { WEAPONS } from '../weapons/data';
@@ -133,6 +135,7 @@ export class GameHost implements MissionHost {
   enlist(e: EnemyInstance, tag: string): void {
     this.tagOf.set(e.uid, tag);
     if (this.runner.mission.id === 'outpost') confineDefender(e as Enemy, tag);
+    if (this.runner.mission.id === 'foreclosure') (e as Enemy).combatBounds = portBounds.get(tag) ?? null;
   }
 
   private gone(e: EnemyInstance, killed: boolean, source: string): void {
@@ -145,7 +148,7 @@ export class GameHost implements MissionHost {
     this.stragglers.delete(e.uid);
     this.tagOf.delete(e.uid);
     this.outsideSince.delete(e.uid);
-    if (this.runner.mission.id === 'outpost') (e as Enemy).combatBounds = null;
+    if (this.runner.mission.id === 'outpost' || this.runner.mission.id === 'foreclosure') (e as Enemy).combatBounds = null;
     this.runner.unitGone(tag, killed, source);
   }
 
@@ -208,14 +211,22 @@ export class GameHost implements MissionHost {
   }
 
   private markStragglers(): void {
-    const tags = CLEAR_FIGHTS[this.runner.beat?.id ?? '']?.tags;
+    const port = this.runner.mission.id === 'foreclosure';
+    const beat = this.runner.beat?.id ?? '';
+    const fight = port ? PORT_FIGHTS[beat] : undefined;
+    const tags = port ? fight?.tags : CLEAR_FIGHTS[beat]?.tags;
     let left = 0;
     if (tags) for (const tag of tags) left += this.runner.left(tag);
-    if (!tags || left === 0 || left > 2) {
+    // A runner beyond the encounter needs a live bearing back even when the
+    // whole squad is still up. Show one survivor until the last few remain.
+    const overshot = fight && !fight.bounds.containsPoint(this.ctx.player.position);
+    const many = left > (port ? 3 : 2);
+    if (!tags || left === 0 || many && !overshot) {
       if (this.stragglers.size) this.clearStragglers();
       return;
     }
     for (const e of this.manager.alive) {
+      if (many && this.stragglers.size) break;
       if (this.stragglers.has(e.uid) || !tags.includes(this.tagOf.get(e.uid) ?? '')) continue;
       this.stragglers.set(e.uid, this.ctx.hud.follow(e.center, 'REMAINING', '#ff7048', false, true));
     }
@@ -227,16 +238,18 @@ export class GameHost implements MissionHost {
   }
 
   private updateMarkers(): void {
+    const port = this.runner.mission.id === 'foreclosure';
     const routed = this.runner.mission.id === 'outpost';
     for (const [id, m] of this.markers) {
-      const turn = routed ? nextTurn(id, m.at, this.ctx.player.position) : null;
+      const turn = port ? portTurn(id, this.ctx.player.position, this.ctx.player.parked) : routed ? nextTurn(id, m.at, this.ctx.player.position) : null;
       if (m.turn === turn) continue;
       m.off();
       m.turn = turn;
+      if (port && !turn) continue;
       const point = _v.set(...(turn?.at ?? m.at.at)).clone();
-      if (routed) point.y += 0.65;
+      if (routed || port) point.y += 0.65;
       // Leave the glass clear for the reveal. Restore the route pin when the Commander retreats.
-      const persistent = routed && (id !== 'boss' || turn !== null);
+      const persistent = port || routed && (id !== 'boss' || turn !== null);
       m.off = this.ctx.hud.marker(point, turn?.label ?? '', MARKER_COLOR, persistent);
     }
   }
@@ -333,7 +346,7 @@ export class GameHost implements MissionHost {
     if (!body) this.runner.unitGone(head.tag, false, '');
     else if (head.light) this.strip(body as Enemy);
     head.seat++;
-    this.arrivalClock = head.tag.startsWith('in.') && this.runner.mission.id === 'outpost'
+    this.arrivalClock = this.runner.mission.id === 'foreclosure' ? 0.23 : head.tag.startsWith('in.') && this.runner.mission.id === 'outpost'
       ? 0.17 : head.men.length >= 10 ? 0.14 : MAN_GAP;
     if (head.seat >= head.men.length) this.arrivals.shift();
   }
@@ -375,6 +388,10 @@ export class GameHost implements MissionHost {
   }
 
   rack(weapon: WeaponId, at: Mark, took: () => void, mods?: readonly ModId[], label?: string, hidden?: boolean): void {
+    // The gunship may already have brought down the cab before the case is issued.
+    if (weapon === 'sabot' && this.runner.mission.id === 'foreclosure' && this.ctx.world.objects.destruction?.getCluster('gantryCrane')?.collapsed) {
+      at = this.runner.mission.marks.craneSalvage!;
+    }
     this.racks.add(weapon, at, took, mods, label, hidden);
   }
 
@@ -390,7 +407,14 @@ export class GameHost implements MissionHost {
   }
 
   /** `from`: seconds into it, for a co-op player who arrives while it runs. */
-  cutscene(_id: string, scene: Cutscene, done: (skipped: boolean) => void, from = 0): void {
+  cutscene(id: string, scene: Cutscene, done: (skipped: boolean) => void, from = 0): void {
+    if (id === 'intercept' && this.ctx.player.parked && !this.film.playing) {
+      // The last roof guard can die while the player is driving. Use the
+      // vehicle's safe exit before giving the cockpit camera to the film.
+      const seats = this.ctx.progression as { driveables?: { active?: { exit(quiet: boolean): void } }; leaveSeat?(): void };
+      seats.driveables?.active?.exit(true);
+      seats.leaveSeat?.();
+    }
     this.film.play(scene, skipped => {
       this.cue('filmEnd', skipped);
       done(skipped);
@@ -567,9 +591,8 @@ export class GameHost implements MissionHost {
       case 'charge':
         if (arg) this.war.breach(this.runner.mission.marks[arg]!);
         return;
-      // Marks, comma separated: the wall or gate by any of them going raises `war:breached`.
       case 'watch':
-        this.war.watch((arg ?? '').split(',').map(m => this.runner.mission.marks[m]!).filter(Boolean));
+        if (arg) this.war.watch(this.runner.zone(arg));
         return;
       // `type@mark`: one of the player's own is shot from over the mark.
       case 'wound':
@@ -797,7 +820,7 @@ export class GameHost implements MissionHost {
 
   update(dt: number): void {
     this.spawnNext(dt);
-    if (this.runner.mission.id === 'outpost') {
+    if (this.runner.mission.id === 'outpost' || this.runner.mission.id === 'foreclosure') {
       if (this.markers.size) this.updateMarkers();
       this.checkDefenders();
       this.markStragglers();

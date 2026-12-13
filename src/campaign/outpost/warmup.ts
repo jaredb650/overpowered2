@@ -1,3 +1,4 @@
+import { BAILIFF_BODIES } from '../../allies/data';
 import type { Mission, Script } from '../types';
 
 /** The Outpost's squad and crew ids are their character models. Include cue reinforcements,
@@ -10,6 +11,8 @@ export function outpostWarmup(mission: Mission) {
       if (step.do === 'squad' || step.do === 'vehicle') {
         const members = step.do === 'squad' ? step.men : step.crew ?? [];
         for (const id of members) characters.add(id);
+      } else if (step.do === 'battle') {
+        for (const id of step.militia) characters.add(id);
       } else if (step.do === 'rack' || step.do === 'give') weapons.add(step.weapon);
     }
   }
@@ -19,6 +22,7 @@ export function outpostWarmup(mission: Mission) {
     for (const cue of beat.cues ?? []) collect(cue.run);
   }
   // The pilot is staged by the director, outside the squad scripts.
-  characters.add('outpost_commander');
+  if (mission.id === 'outpost') characters.add('outpost_commander');
+  if (mission.id === 'foreclosure') for (const id of BAILIFF_BODIES) characters.add(id);
   return { characters, weapons };
 }

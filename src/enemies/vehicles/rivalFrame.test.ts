@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
-import type { MissileTarget, ProjectileSpec } from '../../core/gameplay';
+import type { MissileTarget, ProjectileSpec, VehicleRadarTarget } from '../../core/gameplay';
 import { PANS } from '../../world/map/holdfast/plan';
 import { RIVAL_FRAME, RivalFrame } from './rivalFrame';
 
@@ -18,7 +18,10 @@ function makeMockCtx() {
   const playerDamage: { amount: number; source: string; type: string }[] = [];
   const scene = new THREE.Scene();
 
+  const warnings = { zone: vi.fn(), lane: vi.fn(() => 2), releaseLane: vi.fn() };
   const ctx = {
+    enemies: { aiWorld: { telegraphs: warnings } },
+    world: { objects: { damageExplosivesInRadius: vi.fn() } },
     time: { elapsed: 0, dt: 0.016 },
     render: {
       scene,
@@ -81,11 +84,11 @@ function makeMockCtx() {
     },
   } as unknown as Ctx;
 
-  return { ctx, colliders, signals, feeds, floatTexts, projectiles, sounds, beams, playerDamage, scene };
+  return { ctx, warnings, colliders, signals, feeds, floatTexts, projectiles, sounds, beams, playerDamage, scene };
 }
 
 describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
-  it('spawns cleanly with 4500 HP, HUD state, missile paintability, and hide/reset support', () => {
+  it('spawns cleanly with full HP, HUD state, missile paintability, and hide/reset support', () => {
     const m = makeMockCtx();
     const rival = new RivalFrame(m.ctx, null);
 
@@ -205,7 +208,7 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     const torsoCol = rival.colliderFor('torso')!;
 
     // Deal lethal 105mm Howitzer damage
-    rival.direct(torsoCol, rival.position, 5000, 'shell', 'frame_howitzer');
+    rival.direct(torsoCol, rival.position, RIVAL_FRAME.maxHealth, 'shell', 'frame_howitzer');
     expect(rival.alive).toBe(false);
     expect(rival.active).toBe(true);
     expect(rival.phase).toBe('ejecting');
@@ -225,6 +228,8 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
       rival.update(0.05);
     }
     expect(rival.phase).toBe('ejecting');
+    // Collider parking must not overwrite the capsule launch origin.
+    expect(m.scene.children.some(child => child.visible && child.position.y >= RIVAL_FRAME.ejectPeakHeight)).toBe(true);
     expect(landedAt.length).toBe(0);
 
     // Finish the 1.8s eject arc -> touchdown!
@@ -304,6 +309,169 @@ describe('RivalFrame (Harbourmaster Ironclad Mech Boss)', () => {
     expect(rival.direct(torsoCol, rival.position, 400, 'shell', 'frame_howitzer')).toBe(true);
     expect(rival.health).toBeLessThan(hpBefore);
 
+    rival.dispose();
+  });
+
+  it('shears the firing arm, parks its collider and restores both weapons on checkpoint restart', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    const origin = new THREE.Vector3(-86, 0, -5);
+    rival.spawn(origin);
+    const rotary = rival.colliderFor('rotary')!;
+    const cannon = rival.colliderFor('cannon')!;
+    const originalCount = m.scene.children.length;
+    for (let i = 0; i < 51; i++) rival.update(0.05);
+    expect(rival.attack).toBe('rotary');
+    rival.shot(rotary, rival.position, RIVAL_FRAME.armHealth, 'frame_rotary');
+    expect(rival.rotaryBroken).toBe(true);
+    expect(rival.cannonBroken).toBe(false);
+    expect(rival.cue()).toContain('VISOR');
+    const after = rival.health;
+    rival.shot(rotary, rival.position, 10, 'frame_rotary');
+    expect(rival.health).toBe(after);
+    expect(m.colliders.get(rotary.handle)!.pos.y).toBeLessThan(-100);
+    expect(m.scene.children.length).toBe(originalCount + 1);
+    for (let i = 0; i < 160; i++) rival.update(0.05);
+    expect(m.projectiles.some(p => p.source === 'rival_cannon')).toBe(true);
+    expect(m.projectiles.some(p => p.source === 'rival_rotary')).toBe(false);
+    rival.shot(cannon, rival.position, RIVAL_FRAME.armHealth, 'frame_rotary');
+    expect(rival.cannonBroken).toBe(true);
+    rival.hide();
+    expect(m.scene.children.length).toBe(originalCount);
+    rival.spawn(origin);
+    expect(rival.rotaryBroken || rival.cannonBroken).toBe(false);
+    expect(m.colliders.get(rotary.handle)!.pos.y).toBeGreaterThan(0);
+    rival.dispose();
+    expect(m.scene.children).toHaveLength(0);
+  });
+
+  it('makes the exposed visor a timed reward, rejects duplicate howitzer shockwave and prevents stagger lock', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, -5));
+    const visor = rival.colliderFor('cockpit')!;
+    const at = rival.position.clone().setY(4.2);
+    rival.blast(at, { kind: 'finisher', team: 'player', source: 'frame_howitzer', damage: 680, radius: 15 });
+    expect(rival.frameBlow(at, 22, 280, null, 'frame_howitzer')).toBe(0);
+    expect(rival.staggerLeft).toBeGreaterThan(0);
+    const hp = rival.health;
+    rival.shot(visor, at, 68, 'frame_rotary');
+    const crit = hp - rival.health;
+    for (let i = 0; i < 14; i++) rival.update(0.05);
+    const after = rival.health;
+    rival.shot(visor, at, 68, 'frame_rotary');
+    expect(crit).toBeGreaterThan((after - rival.health) * 1.5);
+    rival.direct(visor, at, 300, 'shell', 'frame_howitzer');
+    expect(rival.staggerLeft).toBe(0);
+    rival.dispose();
+  });
+
+  it.each([false, true])('marks a fixed impact, with a real airborne dodge (jets %s)', jets => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, -5));
+    rival.health = rival.maxHealth * 0.55;
+    rival.update(0.05);
+    expect(rival.attack).toBe('jump');
+    expect(rival.cue()).toContain('II / STOMP');
+    const [point, radius, lead] = m.warnings.zone.mock.calls[0]!;
+    expect(radius).toBe(RIVAL_FRAME.stompRadius);
+    expect(lead).toBeCloseTo(RIVAL_FRAME.jumpWindup + RIVAL_FRAME.jumpDuration);
+    expect(point.distanceTo(m.ctx.player.position)).toBeLessThan(radius);
+    if (jets) m.ctx.player.position.y = 6;
+    for (let i = 0; i < 20; i++) rival.update(0.05);
+    expect(m.playerDamage.length).toBe(0);
+    const targets: VehicleRadarTarget[] = [];
+    rival.radarTargets(targets);
+    expect(targets[0]?.airborne).toBe(true);
+    expect(targets[0]?.velocity.length()).toBeGreaterThan(1);
+    for (let i = 0; i < 15; i++) rival.update(0.05);
+    expect(rival.position.distanceTo(point)).toBeLessThan(0.001);
+    expect(m.playerDamage.length).toBe(jets ? 0 : 1);
+    expect(m.ctx.world.objects.damageExplosivesInRadius).toHaveBeenCalledWith(point, radius, 180, 'frame_stomp');
+    expect(rival.cue()).toContain('HIT VISOR');
+    rival.dispose();
+  });
+
+  it.each([false, true])('commits overdrive to a lane and leaves a longer opening on a miss (dodge %s)', dodge => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, -5));
+    rival.health = rival.maxHealth * 0.25;
+    rival.update(0.05);
+    expect(rival.cue()).toContain('III / RAM');
+    expect(m.warnings.lane).toHaveBeenCalledOnce();
+    if (dodge) m.ctx.player.position.x += 14;
+    for (let i = 0; i < 20; i++) rival.update(0.05);
+    expect(m.playerDamage).toHaveLength(0);
+    for (let i = 0; i < 19; i++) rival.update(0.05);
+    expect(m.playerDamage.filter(d => d.source === 'rival_ram')).toHaveLength(dodge ? 0 : 1);
+    expect(m.ctx.world.objects.damageExplosivesInRadius).toHaveBeenCalledWith(rival.position, 4.8, 120, 'frame_charge');
+    expect(m.warnings.releaseLane).toHaveBeenCalledWith(2);
+    if (!dodge) {
+      expect(rival.position.distanceTo(m.ctx.player.position)).toBeGreaterThan(5);
+      expect(rival.position.z).toBeLessThan(m.ctx.player.position.z);
+    }
+    expect(rival.cue()).toContain('OPEN');
+    for (let i = 0; i < 20; i++) rival.update(0.05);
+    expect(rival.cue().includes('OPEN')).toBe(dodge);
+    rival.dispose();
+  });
+
+  it('ejects away from the stationary Frame and keeps a clear landing at each corner', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    for (const x of [PANS.x0, PANS.x1]) for (const z of [PANS.z0, PANS.z1]) {
+      const yaw = Math.atan2(PANS.loop.x - x, PANS.loop.z - z);
+      rival.spawn(new THREE.Vector3(x, 0, z), yaw);
+      m.ctx.player.position.copy(rival.position).add(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(16));
+      rival.direct(rival.colliderFor('torso')!, rival.position, RIVAL_FRAME.maxHealth, 'shell', 'frame_howitzer');
+      expect(rival.ejectLandingPoint.distanceTo(m.ctx.player.position)).toBeGreaterThan(6);
+      expect(rival.ejectLandingPoint.distanceTo(rival.position)).toBeCloseTo(RIVAL_FRAME.ejectLandingDist);
+    }
+    rival.dispose();
+  });
+
+  it('keeps attacking after both arms are gone, with an uninterruptible landing and spaced missile launches', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    rival.spawn(new THREE.Vector3(-86, 0, -5));
+    for (const arm of ['rotary', 'cannon'] as const) {
+      rival.shot(rival.colliderFor(arm)!, rival.position, RIVAL_FRAME.armHealth, 'frame_rotary');
+    }
+    rival.health = rival.maxHealth * 0.55;
+    rival.update(0.05);
+    expect(rival.attack).toBe('jump');
+    rival.direct(rival.colliderFor('torso')!, rival.position, 300, 'shell', 'frame_howitzer');
+    expect(rival.staggerLeft).toBe(0);
+    const launches: number[] = [];
+    for (let i = 0; i < 220; i++) {
+      const count = m.projectiles.length;
+      rival.update(0.05);
+      if (m.projectiles.length > count) launches.push(i);
+    }
+    expect(launches).toHaveLength(RIVAL_FRAME.missileCount);
+    expect(m.projectiles.every(p => p.source === 'rival_missile')).toBe(true);
+    expect(m.playerDamage.filter(d => d.source === 'rival_stomp')).toHaveLength(1);
+    rival.dispose();
+  });
+
+  it('releases the charge warning on death, with no late impact after a restart', () => {
+    const m = makeMockCtx();
+    const rival = new RivalFrame(m.ctx, null);
+    const origin = new THREE.Vector3(-86, 0, -5);
+    rival.spawn(origin);
+    rival.health = rival.maxHealth * 0.25;
+    rival.update(0.05);
+    expect(rival.attack).toBe('ram');
+    rival.shot(rival.colliderFor('cockpit')!, rival.position, rival.maxHealth, 'frame_rotary');
+    expect(m.warnings.releaseLane).toHaveBeenCalledWith(2);
+    rival.hide();
+    rival.spawn(origin);
+    for (let i = 0; i < 42; i++) rival.update(0.05);
+    expect(m.signals).not.toContain('harbour:ejected');
+    expect(m.playerDamage).toHaveLength(0);
+    expect(rival.cue()).toBe('I / BREAK AMBER JOINTS');
     rival.dispose();
   });
 });

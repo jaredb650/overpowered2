@@ -154,6 +154,8 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
     const H = HOLDFAST_BOUNDS;
     return {
       id: 'holdfast',
+      atmosphere: 'harbour',
+      ambientFloor: [0.112, 0.147, 0.20],
       bounds: box(H.x0, -10, H.z0, H.x1, 60, H.z1),
       // The volume caps at 200 cells a side: 360 m at 1.8 m is 200, so the salt is lit out to the horizon.
       lightBounds: box(-180, -8, -180, 180, 28, 180),

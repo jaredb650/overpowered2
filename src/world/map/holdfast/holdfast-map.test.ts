@@ -85,6 +85,46 @@ describe('Holdfast', () => {
     console.info('holdfast', JSON.stringify({ triangles: r.triangles, colliders: r.colliders, lights: r.lights, nav: nav().nodeCount, structures: world.objects.walls.all.length, clusters: clusters.length, destructionNodes, chunks: world.objects.walls.root.children.length }));
   });
 
+  it('charts the gate spans along their walls and all three driveable Slip entrances', () => {
+    const chart = world.spec.plan!;
+    const south = chart.gates.find(g => g.z === plan.WALL_Z)!;
+    const west = chart.gates.find(g => g.x === plan.WEST_X)!;
+    // drawPlan measures a gate's span from +Z, not from local +X.
+    expect(Math.abs(Math.sin(south.yaw) * south.w)).toBeCloseTo(2 * plan.MAIN_GATE.half);
+    expect(Math.abs(Math.cos(west.yaw) * west.w)).toBeCloseTo(2 * plan.WEST_GATE.half);
+    const ramps = plan.SLIP_RAMPS;
+    for (const [x, z] of [
+      [(ramps.south.x0 + ramps.south.x1) / 2, (ramps.south.top + ramps.south.foot) / 2],
+      [(ramps.west.top + ramps.west.foot) / 2, (ramps.west.z0 + ramps.west.z1) / 2],
+      [(ramps.east.top + ramps.east.foot) / 2, (ramps.east.z0 + ramps.east.z1) / 2],
+    ]) {
+      expect(chart.fills.some(f => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1
+        && f.x0 >= plan.SLIP.x0 && f.x1 <= plan.SLIP.x1 && f.rgb[0] > f.rgb[2])).toBe(true);
+    }
+  });
+
+  it('keeps the courier hit visible from the Square and puts the posters on readable faces', () => {
+    const eye = mark('square').add(V(0, 1.62, 0));
+    const toCourier = P(places.SKY.courierHit!.at).sub(eye);
+    expect(physics.raycast(eye, toCourier.clone().normalize(), toCourier.length(), CG.World)).toBeNull();
+    for (const poster of plan.WANTED_PLACES) {
+      const out = V(Math.sin(poster.yaw), 0, Math.cos(poster.yaw));
+      const face = P(poster.at);
+      expect(physics.raycast(face, out, 1.45, CG.World), 'poster at ' + face.toArray()).toBeNull();
+    }
+  });
+
+  it('keeps the market goods on destructible stalls, with loose cargo and breakable dock services', () => {
+    const stalls = world.spec.structures.filter(s => s.kind === 'stall');
+    expect(stalls.length).toBeGreaterThanOrEqual(plan.STALLS.length);
+    expect(new Set(stalls.map(s => s.wares))).toEqual(new Set(['cloth', 'salt', 'tins']));
+    const props = world.spec.breakables;
+    expect(props.some(p => p.kind === 'carton' && p.x > plan.SQUARE.x0 && p.x < plan.SQUARE.x1
+      && p.z > plan.SQUARE.z0 && p.z < plan.SQUARE.z1)).toBe(true);
+    expect(props.some(p => p.kind === 'gasline' && p.y === plan.LEVEL.slip)).toBe(true);
+    expect(props.some(p => p.kind === 'monitor' && p.y > plan.LEVEL.quayDeck)).toBe(true);
+  });
+
   it('puts every mark on a floor, unburied, and every walking mark on the nav', () => {
     const bad: string[] = [];
     for (const [id, m] of Object.entries(places.PLACES)) {
@@ -123,6 +163,55 @@ describe('Holdfast', () => {
     openTown();
     expect(route(mark('square'), mark('lz'))).toBeLessThan(200);
     expect(route(mark('pans'), mark('square'))).toBeLessThan(400);
+  });
+
+  it('opens a walkable passage at the charge mark while both lock gates stay shut', async () => {
+    const { CHARGE } = await import('../../../campaign/war');
+    const { walls } = world.objects;
+    const at = mark('breach');
+    const bay = walls.all.find(p => p.kind === 'wall' && p.spec.x === at.x && p.spec.z === plan.WALL_Z)!;
+    const flush = () => (physics as unknown as { flushQueries(): void }).flushQueries();
+    walls.reset();
+    try {
+      flush();
+      const overhead = () => physics.raycast(V(at.x, 7.7, at.z), V(0, 0, -1), 4, CG.World);
+      expect(overhead()).toBeTruthy();
+      expect(route(mark('square'), at)).toBe(Infinity);
+      walls.blast(at, CHARGE.reach, CHARGE.wall, 'satchel');
+      flush();
+      expect(bay.stage).toBe('breached');
+      expect(gates().every(g => g.stage === 'intact')).toBe(true);
+      expect(overhead()).toBeNull();
+      for (let z = at.z; z >= plan.WALL_Z - 3; z -= 0.25) {
+        expect(physics.overlapCapsule(V(at.x, 1.08, z), 0.35, 0.5, CG.World), 'breach at ' + z).toBe(false);
+      }
+      expect(route(mark('square'), at)).toBeLessThan(120);
+    } finally {
+      walls.reset();
+      flush();
+    }
+  });
+
+  it('sheds both gate leaves and clears the entire doorway, then restores it on reset', () => {
+    const { walls } = world.objects;
+    const gate = walls.all.find(p => p.kind === 'gate' && p.spec.x === plan.MAIN_GATE.x)!;
+    const flush = () => (physics as unknown as { flushQueries(): void }).flushQueries();
+    const blocked = (y: number) => !!physics.raycast(V(gate.spec.x, y, plan.WALL_Z + 1), V(0, 0, -1), 2, CG.World);
+    const levels = [0.54, 1.65, 4.1, 7.85];
+    walls.reset();
+    try {
+      flush();
+      expect(levels.every(blocked)).toBe(true);
+      walls.setStage(gate, 1, true);
+      flush();
+      expect(walls.debris.bodies).toBeGreaterThan(1);
+      expect(levels.some(blocked)).toBe(false);
+    } finally {
+      walls.reset();
+      flush();
+    }
+    expect(walls.debris.pieces).toBe(0);
+    expect(levels.every(blocked)).toBe(true);
   });
 
   it('spawns men on floors that reach the LZ, and flyers over the sea and the salt', () => {

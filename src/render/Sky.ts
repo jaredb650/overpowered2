@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EngineUniforms } from './engine';
 
-export type Atmosphere = 'night' | 'dawn' | 'overcast' | 'day';
+export type Atmosphere = 'night' | 'dawn' | 'overcast' | 'day' | 'harbour';
 
 /** Radiance of the sky in a world direction. Shared by the dome and the environment bake. */
 export const SKY_GLSL = /* glsl */ `
@@ -9,6 +9,7 @@ uniform vec3 opMoonDir;
 uniform float uSkyTime;
 uniform float uDawn;
 uniform float uOvercast;
+uniform float uHarbour;
 uniform float uDay;
 uniform sampler2D opNoise;
 
@@ -49,6 +50,16 @@ vec3 skyGradient(vec3 d) {
     float northGlow = max(-d.z, 0.0);
     c += vec3(0.16, 0.068, 0.025) * exp(-h * 14.0) * pow(northGlow, 2.2);
     return c;
+  }
+  if (uHarbour > 0.5) {
+    // A narrow bank of amber mist over the roads, violet cloud base and
+    // a cobalt upper sky. Keep the cool half of the sky on the salt pans.
+    float light = max(dot(d.xz, opMoonDir.xz), 0.0);
+    vec3 horizon = mix(vec3(0.35, 0.225, 0.30), vec3(1.23, 0.54, 0.205), pow(light, 2.5));
+    vec3 band = mix(vec3(0.225, 0.15, 0.245), vec3(0.62, 0.24, 0.175), light);
+    vec3 haze = mix(horizon, band, smoothstep(0.0, 0.22, h));
+    vec3 upper = mix(vec3(0.076, 0.142, 0.238), vec3(0.014, 0.035, 0.105), h);
+    return mix(haze, upper, smoothstep(0.07, 0.55, h));
   }
   if (uDawn > 0.5) {
     // Golden desert dawn: warm sunlit ochre-amber horizon rising through dusty rose into clear pale dawn blue.
@@ -178,6 +189,12 @@ vec3 clouds(vec3 d, vec3 base, float moonAmount) {
   float lc = cloudField(low + 9.0, t * 2.2);
   float deck = smoothstep(0.5, 0.7, lc) * fade;
   float rim = smoothstep(0.52, 0.6, lc) * (1.0 - smoothstep(0.6, 0.72, lc));
+  if (uHarbour > 0.5) {
+    float edge = smoothstep(0.45, 0.57, lc) * (1.0 - smoothstep(0.57, 0.69, lc));
+    vec3 shade = mix(vec3(0.12, 0.075, 0.122), vec3(0.033, 0.057, 0.102), smoothstep(0.1, 0.68, d.y));
+    vec3 copper = vec3(1.28, 0.45, 0.154) * (0.25 + moonAmount * 2.5);
+    return mix(c, shade + copper * edge, smoothstep(0.44, 0.71, lc) * fade * 0.89);
+  }
   if (uDawn > 0.5) {
     vec3 under = mix(vec3(0.24, 0.16, 0.15), vec3(0.36, 0.24, 0.21), smoothstep(0.1, 0.5, d.y));
     return mix(c, under + vec3(1.25, 0.74, 0.34) * (0.25 + moonAmount) * rim * 2.0, deck * 0.65);
@@ -323,7 +340,7 @@ vec3 skyRadiance(vec3 d) {
   vec3 disc = moonDisc(d, cover);
   c = mix(c, disc, cover);
   c = clouds(d, c, pow(moonCos, 10.0) * 0.5 + pow(moonCos, 80.0) * 0.5);
-  c = uOvercast > 0.5 ? overcastRidges(d, c) : (uDawn > 0.5 ? desertMesas(d, c) : skyline(d, c));
+  c = uOvercast > 0.5 || uHarbour > 0.5 ? overcastRidges(d, c) : (uDawn > 0.5 ? desertMesas(d, c) : skyline(d, c));
   // Below the horizon is a ground haze the map hides.
   vec3 groundHaze = uDay > 0.5
     ? vec3(0.54, 0.59, 0.65)
@@ -363,6 +380,7 @@ export class Sky {
         opNoise: engine.opNoise,
         uSkyTime: { value: 0 },
         uDawn: { value: 0 },
+        uHarbour: { value: 0 },
         uOvercast: { value: 0 },
         uDay: { value: 0 },
       },
@@ -394,15 +412,18 @@ export class Sky {
   }
 
   setAtmosphere(renderer: THREE.WebGLRenderer, preset: Atmosphere): void {
-    const dawn = preset === 'dawn' ? 1 : 0;
+    const harbour = preset === 'harbour' ? 1 : 0;
+    const dawn = preset === 'dawn' || harbour ? 1 : 0;
     const overcast = preset === 'overcast' ? 1 : 0;
     const day = preset === 'day' ? 1 : 0;
     if (
       this.material.uniforms.uDawn!.value === dawn
+      && this.material.uniforms.uHarbour!.value === harbour
       && this.material.uniforms.uOvercast!.value === overcast
       && this.material.uniforms.uDay!.value === day
     ) return;
     this.material.uniforms.uDawn!.value = dawn;
+    this.material.uniforms.uHarbour!.value = harbour;
     this.material.uniforms.uOvercast!.value = overcast;
     this.material.uniforms.uDay!.value = day;
     this.environment.dispose();

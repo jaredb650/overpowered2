@@ -25,6 +25,9 @@ import { clamp } from '../core/math';
 import { groups } from '../physics/Physics';
 import type { Mat } from './kit/geo';
 import type { NavGraph } from './nav';
+import type { Debris } from './debris';
+import { brokenMasonry, fractureSurface } from './fractureSurface';
+import { noise, pieceDistance, stressFracture, stressPlan, type FracturePiece } from './structuralFracture';
 import {
   applyBreakFractureDeform,
   buildFractureCellGeometry,
@@ -129,6 +132,14 @@ export interface StructuralNodeSpec {
   pos: Vec3Like;
   half: Vec3Like;
   mat: Mat;
+  /** Local single-material shell for a rigid part. Return fresh geometry on each build (including reset). */
+  geometry?: () => THREE.BufferGeometry;
+  /** A hollow shell or laminated span can tear into smaller physical debris when it lands. */
+  breakup?: 'sheet' | 'slab';
+  /** A deliberately exposed weak spot, e.g. a hoist release or a pressure valve. */
+  breakaway?: boolean;
+  /** A suspended load drops vertically from its sling and crushes vehicles on contact. */
+  dropDamage?: number;
   color?: number | readonly [number, number, number];
   hp: number;
   tier: DestructionTier;
@@ -142,6 +153,10 @@ export interface StructuralNodeSpec {
   /** Optional secondary blast parameters when `kind === 'hazard'`. */
   hazardRadius?: number;
   hazardDamage?: number;
+  /** Cook-off time in seconds. The part vents visibly while the fuse runs. */
+  hazardDelay?: number;
+  /** Radius of the burning spill left on the ground by a ruptured fuel store. */
+  fuelSpill?: number;
   /** Kinetic impact blast radius when a heavy piece slams down (e.g. craneBoom, roof, slab). */
   impactRadius?: number;
   impactDamage?: number;
@@ -169,6 +184,8 @@ export interface StructuralNodeSpec {
 }
 
 export interface StructuralClusterSpec {
+  /** On the first damaging hit, split box-like members along impact-centred shear planes. */
+  fracture?: 'irregular';
   id?: string;
   tag?: string;
   kind: string;
@@ -203,6 +220,7 @@ export interface StructuralNode {
   readonly mass: number;
   readonly loadCapacity: number;
   readonly isFractureCell: boolean;
+  readonly piece?: FracturePiece;
   readonly lazyFracture: boolean;
   readonly navBlock: boolean;
   readonly navWalkable: boolean;
@@ -289,6 +307,11 @@ export class StructuralCluster implements StructuralClusterLike {
 
   get destroyedFraction(): number {
     if (this.nodes.length === 0) return 1;
+    if (this.spec.fracture === 'irregular') {
+      let lost = 0;
+      for (const n of this.nodes) if (n.state !== 'intact') lost += n.piece?.fraction ?? 1;
+      return Math.min(1, lost / this.spec.nodes.length);
+    }
     return (this.nodes.length - this.intactCount) / this.nodes.length;
   }
 
@@ -322,9 +345,10 @@ interface DynamicEntry {
   body: RAPIER.RigidBody;
   age: number;
   stillTime: number;
-  peakSpeed: number;
+  lastSpeed: number;
   impactRadius: number;
   impactDamage: number;
+  dropDamage: number;
   impactTriggered: boolean;
   readonly crushedUids: Set<number>;
 }
@@ -345,10 +369,13 @@ interface RubbleMound {
 }
 
 interface PendingHazard {
+  cluster: StructuralCluster;
+  node: StructuralNode;
   pos: THREE.Vector3;
   radius: number;
   damage: number;
   delay: number;
+  vent: number;
 }
 
 interface NukeSweepState {
@@ -368,6 +395,11 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _v4 = new THREE.Vector3();
 const _vel = new THREE.Vector3();
+const _angular = new THREE.Vector3();
+const _tangent = new THREE.Vector3();
+const _normal = new THREE.Vector3();
+const _bitangent = new THREE.Vector3();
+const _basis = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -535,16 +567,26 @@ function distanceToOrientedBox(
 
 /** Approximate surface-to-surface distance between two structural nodes for linking subdivided cell groups. */
 function pairNodeDistance(a: StructuralNode, b: StructuralNode): number {
-  const dAB = distanceToOrientedBox(a.basePos, b.basePos, b.half, b.baseQuat);
-  const dBA = distanceToOrientedBox(b.basePos, a.basePos, a.half, a.baseQuat);
+  const dAB = nodeDistance(a.basePos, b);
+  const dBA = nodeDistance(b.basePos, a);
   return Math.min(dAB, dBA);
+}
+
+function nodeDistance(point: THREE.Vector3, node: StructuralNode): number {
+  if (!node.piece) return distanceToOrientedBox(point, node.basePos, node.half, node.baseQuat);
+  _v.subVectors(point, node.basePos).applyQuaternion(_q.copy(node.baseQuat).invert());
+  return pieceDistance(node.piece, _v);
+}
+
+function fracturePlan(cluster: StructuralCluster, node: StructuralNode): FractureGridPlan | null {
+  return cluster.spec.fracture === 'irregular' ? stressPlan(node.spec, node.half) : resolveFractureGrid(node.spec, node.half, true);
 }
 
 /** Computes damage multiplier for a structural node, keeping Tier-0 volatile hazards (ammo crates) shootable by rifles. */
 function nodeDamageMultiplier(node: StructuralNode, source: string): number {
   const mult = damageMultiplierForMaterial(node.structuralMaterial, source);
   if (mult > 0) return mult;
-  if (node.kind === 'hazard' && node.tier === 0) return 1.0;
+  if (node.spec.breakaway || (node.kind === 'hazard' && node.tier === 0)) return 1.0;
   return 0;
 }
 
@@ -654,6 +696,7 @@ class StructuralNodeImpl implements StructuralNode {
     batched: boolean,
     materialFn: (m: Mat) => THREE.Material,
     geomRegistry: THREE.BufferGeometry[],
+    readonly piece?: FracturePiece,
   ) {
     this.id = nodeId;
     this.origId = ns.id;
@@ -666,8 +709,12 @@ class StructuralNodeImpl implements StructuralNode {
     this.materialClass = materialClass;
     this.structuralMaterial = structuralMaterial;
     this.supportRole = inferSupportRole(ns.kind, structuralMaterial, ns.supportRole);
-    this.mass = computeNodeMass(half, structuralMaterial);
-    this.loadCapacity = computeNodeLoadCapacity(half, ns.kind, structuralMaterial, ns.loadCapacity);
+    const original = piece ? toVec3(ns.half) : half;
+    this.mass = computeNodeMass(original, structuralMaterial) * (piece?.fraction ?? 1);
+    this.loadCapacity = computeNodeLoadCapacity(original, ns.kind, structuralMaterial, ns.loadCapacity);
+    if (piece && piece.plan.nAxis !== 1) {
+      this.loadCapacity *= piece.footing || Math.min(1, half.getComponent(piece.plan.uAxis) / original.getComponent(piece.plan.uAxis));
+    }
     this.isFractureCell = isFractureCell;
     this.lazyFracture = lazyFracture;
     this.navBlock = navBlock;
@@ -675,9 +722,10 @@ class StructuralNodeImpl implements StructuralNode {
     this.tier = ns.tier;
     this.anchored = anchored;
     this.kind = ns.kind;
-    this.maxHp = ns.hp;
+    const areaWeight = piece ? Math.sqrt(piece.fraction * piece.plan.cols * piece.plan.rows) : 1;
+    this.maxHp = piece ? Math.max(12, Math.round(ns.hp * clamp(0.35 + 0.34 * areaWeight, 0.4, 1))) : ns.hp;
     this.keyNode = ns.keyNode === true;
-    this.hp = ns.hp;
+    this.hp = this.maxHp;
     this.batched = batched;
     this.staticCollider = staticCollider;
     this._geom = geom;
@@ -1040,6 +1088,7 @@ export class DestructionManager implements DestructionManagerLike {
     private readonly ctx: Ctx,
     private readonly material: (m: Mat) => THREE.Material,
     private readonly onSecondaryBlast?: SecondaryBlastHook,
+    private readonly debris?: Pick<Debris, 'throw'>,
   ) {
     this.splinters = new SplinterPool(MAX_SPLINTERS, ctx.physics);
     ctx.physics.radialListeners?.add(this.scatter);
@@ -1165,6 +1214,9 @@ export class DestructionManager implements DestructionManagerLike {
     }
     for (let i = this.tilting.length - 1; i >= 0; i--) if (this.tilting[i]!.cluster === cluster) this.tilting.splice(i, 1);
     for (let i = this.buckling.length - 1; i >= 0; i--) if (this.buckling[i]!.cluster === cluster) this.buckling.splice(i, 1);
+    for (let i = this.pendingHazards.length - 1; i >= 0; i--) {
+      if (this.pendingHazards[i]!.cluster === cluster) this.pendingHazards.splice(i, 1);
+    }
     const prefix = `${cluster.id}:`;
     for (const key of [...this.bucklingIds]) if (key.startsWith(prefix)) this.bucklingIds.delete(key);
     for (const key of [...this.burningNodes.keys()]) if (key.startsWith(prefix)) this.burningNodes.delete(key);
@@ -1218,8 +1270,11 @@ export class DestructionManager implements DestructionManagerLike {
     half: THREE.Vector3,
     baseQuat: THREE.Quaternion,
     surface: SurfaceKind,
+    piece?: FracturePiece,
   ): RAPIER.Collider | null {
-    return this.ctx.physics.addStaticBox(basePos, half, baseQuat, surface);
+    const collider = this.ctx.physics.addStaticBox(basePos, half, baseQuat, surface);
+    if (piece) collider.setShape(new this.ctx.physics.R.ConvexPolyhedron(piece.hull));
+    return collider;
   }
 
   private spatialBatchKey(pos: THREE.Vector3, mat: Mat): string {
@@ -1327,6 +1382,7 @@ export class DestructionManager implements DestructionManagerLike {
     navWalkable: boolean,
     staticCollider: RAPIER.Collider | null,
     batched: boolean,
+    piece?: FracturePiece,
   ): StructuralNode {
     const node = new StructuralNodeImpl(
       cluster.id,
@@ -1347,6 +1403,7 @@ export class DestructionManager implements DestructionManagerLike {
       batched,
       this.material,
       this.geometries,
+      piece,
     );
 
     if (batched) {
@@ -1403,8 +1460,9 @@ export class DestructionManager implements DestructionManagerLike {
       const surface = surfaceForMat(ns.mat);
       // A lazy glass sheet shatters as one. Impact-centred subdivision would give each
       // peer a different set of pieces. Grids authored at map load keep their stable IDs.
-      const useLazy = ns.lazyFracture === true && structuralMaterial !== 'glass';
-      const gridPlan = ns.lazyFracture ? null : resolveFractureGrid(ns, parentHalf, false);
+      const irregular = spec.fracture === 'irregular' && structuralMaterial !== 'glass';
+      const useLazy = irregular ? !!stressPlan(ns, parentHalf) : ns.lazyFracture === true && structuralMaterial !== 'glass';
+      const gridPlan = irregular || ns.lazyFracture ? null : resolveFractureGrid(ns, parentHalf, false);
 
       if (gridPlan) {
         const cells = planPanelFracture(ns, parentHalf, gridPlan);
@@ -1448,7 +1506,7 @@ export class DestructionManager implements DestructionManagerLike {
         cluster.cellGroups.set(ns.id, created);
       } else {
         // Batched intact cuboids skip subdivided geometry allocation until promoted on impact!
-        const geom = cluster.batchEnabled ? null : buildSubdividedBoxGeometry(parentHalf, ns.color);
+        const geom = ns.geometry?.() ?? (cluster.batchEnabled ? null : buildSubdividedBoxGeometry(parentHalf, ns.color));
         const col = this.ctx.physics.addStaticBox(parentPos, parentHalf, parentQuat, surface);
         const node = this.createNodeRecord(
           cluster,
@@ -1552,7 +1610,9 @@ export class DestructionManager implements DestructionManagerLike {
       clamp(localHit.z, -parent.half.z, parent.half.z),
     );
 
-    const cells = planPanelFracture(parent.spec, parent.half, plan, localHit);
+    const cells = cluster.spec.fracture === 'irregular'
+      ? stressFracture(parent.spec, parent.half, plan, localHit, parent.materialClass)
+      : planPanelFracture(parent.spec, parent.half, plan, localHit);
     const exposeRebar =
       parent.structuralMaterial === 'concrete' || parent.structuralMaterial === 'reinforced_concrete';
     const surface = surfaceForMat(parent.mat);
@@ -1586,8 +1646,11 @@ export class DestructionManager implements DestructionManagerLike {
     const hpRatio = clamp(parent.hp / Math.max(1, parent.maxHp), 0.15, 1);
     for (const cell of cells) {
       const cellWorldPos = cell.localOffset.clone().applyQuaternion(parent.baseQuat).add(parent.basePos);
-      const geom = buildFractureCellGeometry(cell, parent.spec.color, parent.materialClass, exposeRebar);
-      const col = this.createStaticCellCollider(geom, cellWorldPos, cell.half, parent.baseQuat, surface);
+      const geom = 'edges' in cell
+        ? fractureSurface(cell, parent.spec.color, parent.materialClass, exposeRebar && parent.materialClass === 'concrete')
+        : buildFractureCellGeometry(cell, parent.spec.color, parent.materialClass, exposeRebar);
+      const piece = 'edges' in cell ? cell : undefined;
+      const col = this.createStaticCellCollider(geom, cellWorldPos, cell.half, parent.baseQuat, surface, piece);
       const child = this.createNodeRecord(
         cluster,
         parent.spec,
@@ -1601,13 +1664,14 @@ export class DestructionManager implements DestructionManagerLike {
         parent.structuralMaterial,
         true,
         false,
-        parent.navBlock && cell.row === 0,
+        parent.navBlock && ('edges' in cell ? cell.touchesFoot : cell.row === 0),
         parent.navWalkable,
         col,
         false, // Newly fractured panel cells render live immediately for DMM deformation & breakage
+        piece,
       );
       // Scale cell HP gently (individually punchable by heavy shells, yet coherent as a wall)
-      child.hp = Math.max(25, Math.round(parent.maxHp * 0.65 * hpRatio));
+      child.hp = piece ? child.maxHp * hpRatio : Math.max(25, Math.round(parent.maxHp * 0.65 * hpRatio));
       child.initialSupportCount = parent.initialSupportCount;
       child.initialAnchoredSupportCount = parent.initialAnchoredSupportCount;
       created.push(child);
@@ -1619,12 +1683,17 @@ export class DestructionManager implements DestructionManagerLike {
       cluster.adjacency.get(b)?.add(a);
     };
 
-    // Wire intra-panel orthogonal edges
+    // Only faces sharing a cut can carry one another. At a triple junction a mere
+    // point of contact is never a support.
     const { cols, rows } = plan;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const idx = r * cols + c;
         const curr = created[idx]!;
+        if (curr.piece) {
+          for (const { peer } of curr.piece.edges) if (peer >= 0) linkExact(curr.id, created[peer]!.id);
+          continue;
+        }
         if (c + 1 < cols) linkExact(curr.id, created[idx + 1]!.id);
         if (r + 1 < rows) linkExact(curr.id, created[idx + cols]!.id);
       }
@@ -1639,7 +1708,7 @@ export class DestructionManager implements DestructionManagerLike {
         const d = pairNodeDistance(extNode, created[j]!);
         if (d < minDist) minDist = d;
       }
-      const threshold = minDist + 0.85;
+      const threshold = minDist + (parent.kind === 'column' && created[0]?.piece ? 0.14 : 0.85);
       for (let j = 0; j < created.length; j++) {
         if (pairNodeDistance(extNode, created[j]!) <= threshold) {
           linkExact(extNode.id, created[j]!.id);
@@ -1829,14 +1898,14 @@ export class DestructionManager implements DestructionManagerLike {
 
     // Lazy impact-centered fracture on first damaging hit!
     if (node.lazyFracture && !node.isFractureCell) {
-      const plan = resolveFractureGrid(node.spec, node.half, true);
+      const plan = fracturePlan(cluster, node);
       if (plan) {
         const cells = this.subdivideNodeAroundImpact(cluster, node, pt, plan);
         // Pick the jagged cell closest to the exact hit point
         let closest = cells[0]!;
-        let bestD = distanceToOrientedBox(pt, closest.basePos, closest.half, closest.baseQuat);
+        let bestD = nodeDistance(pt, closest);
         for (let i = 1; i < cells.length; i++) {
-          const d = distanceToOrientedBox(pt, cells[i]!.basePos, cells[i]!.half, cells[i]!.baseQuat);
+          const d = nodeDistance(pt, cells[i]!);
           if (d < bestD) {
             bestD = d;
             closest = cells[i]!;
@@ -1885,13 +1954,13 @@ export class DestructionManager implements DestructionManagerLike {
 
     // Subdivide lazy wall around vehicle bumper impact before punching out the hole
     if (node.lazyFracture && !node.isFractureCell) {
-      const plan = resolveFractureGrid(node.spec, node.half, true);
+      const plan = fracturePlan(cluster, node);
       if (plan) {
         const cells = this.subdivideNodeAroundImpact(cluster, node, hitPoint, plan);
         let closest = cells[0]!;
-        let bestD = distanceToOrientedBox(hitPoint, closest.basePos, closest.half, closest.baseQuat);
+        let bestD = nodeDistance(hitPoint, closest);
         for (let i = 1; i < cells.length; i++) {
-          const d = distanceToOrientedBox(hitPoint, cells[i]!.basePos, cells[i]!.half, cells[i]!.baseQuat);
+          const d = nodeDistance(hitPoint, cells[i]!);
           if (d < bestD) {
             bestD = d;
             closest = cells[i]!;
@@ -1909,7 +1978,7 @@ export class DestructionManager implements DestructionManagerLike {
       if (other === node || other.state !== 'intact') continue;
       if (Math.abs(other.basePos.y - hitPoint.y) > 2.2) continue;
       if (!canVehicleRamMaterial(other.structuralMaterial, ramClass, speed)) continue;
-      if (distanceToOrientedBox(hitPoint, other.basePos, other.half, other.baseQuat) <= bumperRadius) {
+      if (nodeDistance(hitPoint, other) <= bumperRadius) {
         toBreak.push(other);
       }
     }
@@ -1952,7 +2021,7 @@ export class DestructionManager implements DestructionManagerLike {
         const node = cluster.nodes[ni]!;
         if (node.state !== 'intact' || !node.lazyFracture || node.isFractureCell) continue;
         if (nodeDamageMultiplier(node, source) <= 0) continue;
-        if (distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat) <= radius) {
+        if (nodeDistance(center, node) <= radius) {
           if (!toSplit) toSplit = [];
           toSplit.push(node);
         }
@@ -1960,7 +2029,7 @@ export class DestructionManager implements DestructionManagerLike {
       if (toSplit) {
         for (let i = 0; i < toSplit.length; i++) {
           const n = toSplit[i]!;
-          const plan = resolveFractureGrid(n.spec, n.half, true);
+          const plan = fracturePlan(cluster, n);
           if (plan) this.subdivideNodeAroundImpact(cluster, n, center, plan);
         }
       }
@@ -1980,7 +2049,7 @@ export class DestructionManager implements DestructionManagerLike {
         const node = cluster.nodes[ni]!;
         if (panesOnly && node.structuralMaterial !== 'glass') continue;
         if (node.state === 'tilting') {
-          const d = distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat);
+          const d = nodeDistance(center, node);
           if (d <= radius && nodeDamageMultiplier(node, source) > 0) {
             this.releaseTiltingNodeNow(cluster, node, center, source === 'nuke');
           }
@@ -1988,7 +2057,7 @@ export class DestructionManager implements DestructionManagerLike {
         }
         if (node.state !== 'intact') continue;
 
-        const d = distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat);
+        const d = nodeDistance(center, node);
         if (d > radius) continue;
 
         const mult = nodeDamageMultiplier(node, source);
@@ -2002,7 +2071,13 @@ export class DestructionManager implements DestructionManagerLike {
           continue;
         }
 
-        const falloff = 1 - (d / radius) * (1 - BLAST_EDGE);
+        // A large section with one corner in the blast should crack there, not
+        // receive the full impulse at its centre of mass.
+        let falloff = 1 - (d / radius) * (1 - BLAST_EDGE);
+        if (node.piece) {
+          const exposure = clamp(1 - center.distanceTo(node.basePos) / radius, 0, 1);
+          falloff *= 0.44 + 0.56 * exposure;
+        }
         const dealt = source === 'nuke' ? node.hp + 1 : amount * falloff * mult;
         if (node.structuralMaterial === 'glass' && this.glassLink?.guest) {
           // The existing blast event carries all panes in its radius in a single message.
@@ -2038,10 +2113,11 @@ export class DestructionManager implements DestructionManagerLike {
         this.propagateSupportLoss(cluster, center, isNuke);
         this.checkClusterCollapse(cluster);
       }
-    } else if (damagedClusters) {
+    }
+    if (damagedClusters) {
       // Heavy damage to columns without breaking them outright can still trigger load-overload buckling
       for (const cluster of damagedClusters) {
-        this.checkOverloadOnly(cluster, center);
+        if (!dirtyClusters?.has(cluster)) this.checkOverloadOnly(cluster, center);
       }
     }
 
@@ -2244,8 +2320,25 @@ export class DestructionManager implements DestructionManagerLike {
     blastOrigin: THREE.Vector3 | null,
     isNuke = false,
     deferSupportCheck = false,
+    detonating = false,
   ): void {
     if (node.state !== 'intact') return;
+    if (node.kind === 'hazard' && !detonating) {
+      // Cook-offs stay in place, venting and hissing, until the pressure releases.
+      // An overlapping blast (including the next vessel in the chain) must not duplicate the fuse.
+      const pending = this.pendingHazards.find(h => h.node === node);
+      if (!pending) {
+        if (!isNuke && node.spec.hazardDelay) {
+          this.ctx.audio?.play?.('steam_burst', { position: node.basePos, volume: 0.77, duration: node.spec.hazardDelay });
+        }
+        this.pendingHazards.push({
+          cluster, node,
+          pos: node.basePos.clone(), radius: node.spec.hazardRadius ?? 11.5, damage: node.spec.hazardDamage ?? 260,
+          delay: isNuke ? 0.14 : node.spec.hazardDelay ?? 0.14, vent: 0,
+        });
+      } else if (isNuke) pending.delay = Math.min(0.14, pending.delay);
+      if (!isNuke && node.spec.hazardDelay) return;
+    }
     const { fx, audio } = this.ctx;
     const chipCol = chipColorFor(node.mat, node.spec.color);
     if (node.structuralMaterial === 'glass') {
@@ -2312,15 +2405,6 @@ export class DestructionManager implements DestructionManagerLike {
     }
     audio?.play?.('explosion_debris', { position: node.basePos, volume: 0.55, pitchJitter: 0.1 });
 
-    if (node.kind === 'hazard') {
-      this.pendingHazards.push({
-        pos: node.basePos.clone(),
-        radius: node.spec.hazardRadius ?? 11.5,
-        damage: node.spec.hazardDamage ?? 260,
-        delay: 0.14,
-      });
-    }
-
     if (node.structuralMaterial !== 'glass') this.spawnDynamicBody(cluster, node, blastOrigin, isNuke, false);
 
     if (node.spec.value && node.spec.value > 0) {
@@ -2381,6 +2465,29 @@ export class DestructionManager implements DestructionManagerLike {
     blastOrigin: THREE.Vector3 | null,
     isNuke: boolean,
   ): void {
+    // A narrow remnant can still be graph-connected to a wall long after the remaining
+    // seam can carry its weight. Remove that overstressed bond before the global solve.
+    if (cluster.spec.fracture === 'irregular' && !isNuke) {
+      for (const n of cluster.nodes) {
+        const p = n.piece;
+        if (!p || n.anchored || n.state !== 'intact') continue;
+        const siblings = cluster.cellGroups.get(n.origId)!;
+        const bonds = cluster.adjacency.get(n.id)!;
+        let original = 0, intact = 0;
+        for (let i = 0; i < p.edges.length; i++) {
+          const a = p.edges[i]!, b = p.edges[(i + 1) % p.edges.length]!;
+          if (a.peer < 0) continue;
+          const peer = siblings[a.peer]!;
+          const len = Math.hypot(b.u - a.u, b.v - a.v);
+          original += len;
+          if (peer.state === 'intact' && bonds.has(peer.id)) intact += len * Math.min(1, peer.hp / peer.maxHp);
+        }
+        // Each metre of bond can carry a strip up to the material's cantilever limit.
+        if (!intact || intact > original * 0.43 ||
+          intact * STRUCTURAL_MATERIAL_PROPS[n.structuralMaterial].maxCantilever >= p.area) continue;
+        for (const peer of siblings) if (bonds.delete(peer.id)) cluster.adjacency.get(peer.id)!.delete(n.id);
+      }
+    }
     const result = solveStructuralIntegrity(cluster);
     if (result.overloaded.length > 0 && !isNuke) {
       this.queueOverloadedColumns(cluster, result.overloaded, blastOrigin);
@@ -2390,13 +2497,22 @@ export class DestructionManager implements DestructionManagerLike {
     let minY = Infinity;
     let maxY = -Infinity;
     const detachedNodes: { node: StructuralNode; tipDirX: number; tipDirZ: number; reason: string }[] = [];
+    let splitBudget = isNuke ? 0 : 18;
     for (let i = 0; i < result.detached.length; i++) {
       const d = result.detached[i]!;
       const n = cluster.byId.get(d.nodeId);
       if (!n || n.state !== 'intact') continue;
-      detachedNodes.push({ node: n, tipDirX: d.tipDirX, tipDirZ: d.tipDirZ, reason: d.reason });
-      if (n.basePos.y < minY) minY = n.basePos.y;
-      if (n.basePos.y > maxY) maxY = n.basePos.y;
+      // A pristine roof folds when its last support goes. Crack the unsupported
+      // spans at the lost bearing, even if the player never hit the roof itself.
+      const plan = splitBudget && n.lazyFracture && cluster.spec.fracture === 'irregular' ? fracturePlan(cluster, n) : null;
+      const split = plan && plan.cols <= splitBudget;
+      const parts = split ? this.subdivideNodeAroundImpact(cluster, n, blastOrigin ?? n.basePos, plan) : [n];
+      if (split) splitBudget -= parts.length;
+      for (const node of parts) {
+        detachedNodes.push({ node, tipDirX: d.tipDirX, tipDirZ: d.tipDirZ, reason: d.reason });
+        if (node.basePos.y < minY) minY = node.basePos.y;
+        if (node.basePos.y > maxY) maxY = node.basePos.y;
+      }
     }
 
     const spanY = Math.max(0.01, maxY - minY);
@@ -2416,6 +2532,16 @@ export class DestructionManager implements DestructionManagerLike {
       n.tiltElapsed = 0;
       n.tiltDuration = isNuke ? 0.06 : 0.55 + hFrac * 0.22 + Math.random() * 0.13;
       n.tiltMaxAngle = reason === 'tipping' ? 0.52 + Math.random() * 0.16 : 0.42 + Math.random() * 0.16;
+      if (n.piece && !isNuke) {
+        const p = n.piece;
+        const release = noise(p.seed, 400 + p.cellIndex);
+        n.tiltDuration = 0.24 + hFrac * 0.24 + Math.min(0.22, Math.sqrt(p.area) * 0.07) + release * 0.13;
+        n.tiltMaxAngle = (reason === 'tipping' ? 0.48 : 0.27) + release * 0.19;
+      }
+      if (n.spec.dropDamage && !isNuke) {
+        n.tiltDuration = 0.24;
+        n.tiltMaxAngle = 0.035;
+      }
       n.tiltFxTimer = 0.08;
       n.tiltBendApplied = false;
       n.tiltBlastOrigin = blastOrigin ? blastOrigin.clone() : null;
@@ -2505,7 +2631,11 @@ export class DestructionManager implements DestructionManagerLike {
     const pos = node.mesh.position;
     const quat = node.mesh.quaternion;
 
-    if (isNuke && blastOrigin) {
+    const drop = !isNuke ? node.spec.dropDamage : undefined;
+    if (drop) {
+      // Weight on a parted cable. A hit releases the load without throwing it sideways.
+      _vel.set(0, -2, 0);
+    } else if (isNuke && blastOrigin) {
       _vel.subVectors(pos, blastOrigin);
       const dist = Math.max(1, _vel.length());
       _vel.multiplyScalar(1 / dist);
@@ -2552,8 +2682,15 @@ export class DestructionManager implements DestructionManagerLike {
     }
 
     const woodWhipSpin = node.materialClass === 'wood' && node.deformStrain > 0.1 ? 2.4 * node.deformStrain : 0;
-    const spin = (isNuke ? 5.5 : fromTilt ? 1.8 : 3.8) + woodWhipSpin;
-    const tiltOmega = fromTilt ? clamp((2.2 * node.tiltMaxAngle) / Math.max(0.15, node.tiltDuration), 1.0, 3.2) : 0;
+    const inertia = node.piece && !isNuke ? clamp(Math.sqrt(420 / node.mass), 0.42, 1.24) : 1;
+    if (node.piece && blastOrigin && !isNuke && !fromTilt) {
+      // Pressure acts through the face. A strike just off-centre shouldn't
+      // throw a heavy chunk along the wall at full speed.
+      _v3.set(0, 0, 0).setComponent(node.piece.plan.nAxis, -node.piece.strikeSide).applyQuaternion(quat);
+      _vel.multiplyScalar(inertia * 0.52).addScaledVector(_v3, 5 * inertia);
+    }
+    const spin = drop ? 0.08 : (isNuke ? 5.5 : fromTilt ? 1.8 : 3.8) * inertia + woodWhipSpin;
+    const tiltOmega = fromTilt && !drop ? clamp((2.2 * node.tiltMaxAngle) / Math.max(0.15, node.tiltDuration), 1.0, 3.2) : 0;
     const angX = (Math.random() - 0.5) * spin + (fromTilt ? node.tiltAxis.x * tiltOmega : 0);
     const angY = (Math.random() - 0.5) * spin * 0.7;
     const angZ = (Math.random() - 0.5) * spin + (fromTilt ? node.tiltAxis.z * tiltOmega : 0);
@@ -2574,27 +2711,33 @@ export class DestructionManager implements DestructionManagerLike {
         .setAngularDamping(0.4),
     );
 
-    const colDesc = R.ColliderDesc.cuboid(hx, hy, hz);
+    const colDesc = node.piece
+      ? R.ColliderDesc.convexHull(node.piece.hull.map(x => x * 0.97)) ?? R.ColliderDesc.cuboid(hx, hy, hz)
+      : R.ColliderDesc.cuboid(hx, hy, hz);
     world.createCollider(
       colDesc
         .setDensity(densityFor(node.structuralMaterial))
         .setFriction(fromTilt ? 0.65 : 0.45)
         .setRestitution(0.14)
-        .setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)),
+        // Ignore the falling hook itself. The first collision must be against the world or a vehicle.
+        .setCollisionGroups(groups(CG.Debris, drop ? CG.World : CG.World | CG.Debris)),
       body,
     );
 
     node.dynamicBody = body;
-    const impactRadius = defaultImpactRadius(node);
+    // Splitting a single roof must not multiply its available impact energy.
+    const fraction = node.piece?.fraction ?? 1;
+    const impactRadius = defaultImpactRadius(node) * Math.sqrt(fraction);
     this.dynamicPool.push({
       cluster,
       node,
       body,
       age: 0,
       stillTime: 0,
-      peakSpeed: _vel.length(),
+      lastSpeed: _vel.length(),
       impactRadius,
-      impactDamage: node.spec.impactDamage ?? (node.kind === 'craneBoom' ? 420 : 240),
+      impactDamage: (node.spec.impactDamage ?? (node.kind === 'craneBoom' ? 420 : 240)) * fraction,
+      dropDamage: drop || 0,
       impactTriggered: false,
       crushedUids: new Set(),
     });
@@ -2619,7 +2762,9 @@ export class DestructionManager implements DestructionManagerLike {
   }
 
   /** Spawns a persistent low walkable rubble pile on the ground when heavy concrete/masonry buildings collapse. */
-  private spawnRubbleMound(center: THREE.Vector3, radius: number, colorHex: number, clusterId: string): void {
+  private spawnRubbleMound(cluster: StructuralCluster, radius: number, colorHex: number): void {
+    const { center, id: clusterId } = cluster;
+    const irregular = cluster.spec.fracture === 'irregular';
     while (this.rubbleMounds.length >= MAX_RUBBLE_MOUNDS) {
       const oldest = this.rubbleMounds.shift()!;
       this.root.remove(oldest.mesh);
@@ -2627,15 +2772,30 @@ export class DestructionManager implements DestructionManagerLike {
       if (oldest.collider) this.ctx.physics.world.removeCollider(oldest.collider, false);
     }
 
-    // Raycast down to place mound flush on terrain/floor
-    _v.set(center.x, Math.max(2, center.y + 4), center.z);
-    const groundHit = this.ctx.physics.raycast?.(_v, DOWN, 30, CG.World) ?? null;
-    const baseY = groundHit ? groundHit.point.y : 0;
+    const { physics } = this.ctx;
+    let baseY: number;
+    if (irregular) {
+      // Start at the foundations. A roof or a neighbour's temporary deck may
+      // still be standing when the cluster is first declared a loss.
+      let foot = center.y;
+      for (const n of cluster.nodes) if (n.spec.anchored) foot = Math.min(foot, n.basePos.y - n.half.y);
+      _v.set(center.x, foot + 0.65, center.z);
+      const hit = physics.world.castRay(new physics.R.Ray(_v, DOWN), 35, true,
+        physics.R.QueryFilterFlags.EXCLUDE_DYNAMIC, groups(0xffff, CG.World), undefined, undefined,
+        c => !this.byCollider.has(c.handle) && !this.rubbleMounds.some(m => m.collider?.handle === c.handle));
+      baseY = hit ? _v.y - hit.timeOfImpact : foot;
+    } else {
+      _v.set(center.x, Math.max(2, center.y + 4), center.z);
+      baseY = physics.raycast?.(_v, DOWN, 30, CG.World)?.point.y ?? 0;
+    }
 
     const r = clamp(radius, 1.4, 3.6);
     const h = clamp(0.45 + r * 0.08, 0.45, 0.72);
-    const geom = buildRubbleMoundGeometry(r, h, colorHex);
+    const geom = irregular
+      ? brokenMasonry(r, h, Math.round(center.x * 733 + center.z * 4703))
+      : buildRubbleMoundGeometry(r, h, colorHex);
     const mesh = new THREE.Mesh(geom, this.material('concreteDark'));
+    mesh.name = 'rubble:' + clusterId;
     mesh.position.set(center.x, baseY, center.z);
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
@@ -2709,7 +2869,7 @@ export class DestructionManager implements DestructionManagerLike {
       );
       if (hasHeavyMasonry && cluster.nodes.length >= 6) {
         const moundR = clamp(cluster.radius * 0.28, 1.8, 3.4);
-        this.spawnRubbleMound(cluster.center, moundR, 0x7c7870, cluster.id);
+        this.spawnRubbleMound(cluster, moundR, 0x7c7870);
       }
       const collapseSfx = clusterCollapseSfxFor(cluster);
       this.ctx.audio?.play?.(collapseSfx, {
@@ -2733,13 +2893,15 @@ export class DestructionManager implements DestructionManagerLike {
   private checkCrush(entry: DynamicEntry, pos: THREE.Vector3, vel: THREE.Vector3, speed: number): void {
     if (speed <= CRUSH_SPEED || !this.ctx.enemies?.query) return;
     const { node } = entry;
-    const crushRadius = Math.max(node.half.x, node.half.y, node.half.z) + 1.0;
+    const crushRadius = node.half.length() + 1.0;
     const n = this.ctx.enemies.query(pos, crushRadius, this.nearEnemies);
     if (n === 0) return;
     this._crushDir.copy(vel).normalize();
     for (let ei = 0; ei < n; ei++) {
       const e = this.nearEnemies[ei]!;
       if (!e.alive || entry.crushedUids.has(e.uid)) continue;
+      // A 20 m beam can land next to a squad. Only the people in its actual swept width are struck.
+      if (node.mesh && distanceToOrientedBox(e.center, pos, node.half, node.mesh.quaternion) > 1) continue;
       entry.crushedUids.add(e.uid);
       this._crushPt.copy(e.center);
       this.ctx.enemies.applyDamage(e, {
@@ -2778,9 +2940,9 @@ export class DestructionManager implements DestructionManagerLike {
         for (let ni = 0; ni < snapshotLen; ni++) {
           const n = cluster.nodes[ni]!;
           if (n.state !== 'intact' || !n.lazyFracture || n.isFractureCell || !this.isCombustible(n)) continue;
-          const d = distanceToOrientedBox(center, n.basePos, n.half, n.baseQuat);
+          const d = nodeDistance(center, n);
           if (d > radius) continue;
-          const plan = resolveFractureGrid(n.spec, n.half, true);
+          const plan = fracturePlan(cluster, n);
           if (plan) this.subdivideNodeAroundImpact(cluster, n, center, plan);
         }
       }
@@ -2788,7 +2950,7 @@ export class DestructionManager implements DestructionManagerLike {
       for (let ni = 0; ni < cluster.nodes.length; ni++) {
         const node = cluster.nodes[ni]!;
         if (node.state !== 'intact' || !this.isCombustible(node)) continue;
-        const d = distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat);
+        const d = nodeDistance(center, node);
         if (d > radius) continue;
         const falloff = clamp(1 - d / (radius + 0.5), 0.3, 1);
         node.burnHeat += energy * falloff;
@@ -2804,7 +2966,7 @@ export class DestructionManager implements DestructionManagerLike {
     const rSq = radius * radius;
     for (const [key, entry] of this.burningNodes) {
       const { node } = entry;
-      if (distanceToOrientedBox(center, node.basePos, node.half, node.baseQuat) > radius && node.basePos.distanceToSquared(center) > rSq) continue;
+      if (nodeDistance(center, node) > radius && node.basePos.distanceToSquared(center) > rSq) continue;
       node.burning = false;
       node.burnHeat = 0;
       this.burningNodes.delete(key);
@@ -3014,8 +3176,21 @@ export class DestructionManager implements DestructionManagerLike {
     // 2. Staggered secondary hazard explosions
     for (let i = this.pendingHazards.length - 1; i >= 0; i--) {
       const h = this.pendingHazards[i]!;
+      if (h.node.spec.hazardDelay && h.node.state !== 'intact' && h.node.mesh) h.pos.copy(h.node.mesh.position);
       h.delay -= dt;
-      if (h.delay > 0) continue;
+      if (h.delay > 0) {
+        h.vent -= dt;
+        if (h.vent <= 0 && h.delay > 0.14) {
+          h.vent = 0.12;
+          const angle = h.delay * 13;
+          _v.set(Math.sin(angle) * h.node.half.x * 1.18, h.node.half.y, Math.cos(angle) * h.node.half.z * 1.18);
+          _v.applyQuaternion(h.node.baseQuat).add(h.pos);
+          this.ctx.fx?.sparks?.(_v, UP, 10, 0xff9630);
+          this.ctx.fx?.smoke?.(_v, 0x4b4742, 1.8, 1.2);
+          this.ctx.render?.lights?.flash?.(_v, 0xff7321, 24, 7, 0.17);
+        }
+        continue;
+      }
       const last = this.pendingHazards.pop()!;
       if (i < this.pendingHazards.length) this.pendingHazards[i] = last;
       this.detonateHazard(h);
@@ -3119,6 +3294,7 @@ export class DestructionManager implements DestructionManagerLike {
     }
 
     // 4. Active dynamic falling rigid bodies: sync transforms, kinetic crush, domino impacts, settling
+    let impacts: { entry: DynamicEntry; point: THREE.Vector3 }[] | undefined;
     for (let i = this.dynamicPool.length - 1; i >= 0; i--) {
       const entry = this.dynamicPool[i]!;
       const { node, body } = entry;
@@ -3139,19 +3315,30 @@ export class DestructionManager implements DestructionManagerLike {
       this.checkCrush(entry, _v2, _vel, speed);
 
       if (entry.impactRadius > 0 && !entry.impactTriggered) {
-        if (speed > entry.peakSpeed) entry.peakSpeed = speed;
-        const minH = Math.min(node.half.x, node.half.y, node.half.z);
-        const slammed = entry.peakSpeed > 5.0 && (speed < entry.peakSpeed * 0.45 || _v2.y - minH <= 0.65);
-        if (slammed) {
-          entry.impactTriggered = true;
-          this.triggerDominoImpact(entry, _v2);
+        // A change in speed alone also happens at the apex of a throw. Use the actual Rapier
+        // contact patch, including on elevated roofs and below sea level in the dry dock.
+        if (entry.lastSpeed > 5 && speed < entry.lastSpeed - 1) {
+          let point = this.impactPoint(body);
+          if (!point && entry.dropDamage) {
+            // At 30 Hz a suspended load may already have bounced by the final physics
+            // substep. Recover the surface immediately under its belly, never a distant hull.
+            point = this.ctx.physics.raycast(_v2, DOWN, node.half.y + 0.55, CG.World)?.point ?? null;
+          }
+          if (point) {
+            entry.impactTriggered = true;
+            (impacts ??= []).push({ entry, point });
+          }
         }
+        entry.lastSpeed = speed;
       }
 
       if (speed < 0.35) entry.stillTime += dt;
       else entry.stillTime = 0;
 
-      if (_v2.y < -40) {
+      const brittle = node.spec.breakup || (node.piece && node.piece.area > 1.8 && node.materialClass === 'concrete');
+      const comesApart = brittle && this.debris && (entry.impactTriggered || entry.stillTime > 0.3);
+      if (_v2.y < -40 || comesApart) {
+        if (comesApart && _v2.y >= -40) this.tearApart(node, _v2, _vel);
         if (node.mesh) {
           node.mesh.visible = false;
           node.mesh.matrixAutoUpdate = false;
@@ -3168,12 +3355,96 @@ export class DestructionManager implements DestructionManagerLike {
       }
     }
 
+    // A secondary blast can recycle the very body being processed at the pool cap. Dispatch after
+    // iteration so the newly detached pieces start together on the next physics step.
+    if (impacts) for (const { entry, point } of impacts) this.triggerDominoImpact(entry, point);
     this.flushDirtyBatches();
     this.flushStaticShadowRefresh();
   }
 
+  private impactPoint(body: RAPIER.RigidBody): THREE.Vector3 | null {
+    const { world } = this.ctx.physics;
+    const collider = body.collider(0);
+    let highest = 0;
+    let point: THREE.Vector3 | null = null;
+    world.contactPairsWith(collider, other => {
+      world.contactPair(collider, other, manifold => {
+        let impulse = 0;
+        for (let i = 0; i < manifold.numContacts(); i++) impulse += manifold.contactImpulse(i);
+        if (impulse <= highest || !manifold.numSolverContacts()) return;
+        const patch = new THREE.Vector3();
+        for (let i = 0; i < manifold.numSolverContacts(); i++) {
+          const p = manifold.solverContactPoint(i, this._t)!;
+          patch.x += p.x;
+          patch.y += p.y;
+          patch.z += p.z;
+        }
+        highest = impulse;
+        point = patch.multiplyScalar(1 / manifold.numSolverContacts());
+      });
+    });
+    return point;
+  }
+
+  /** A fallen container should not leave a full-sized, non-colliding box in a driving lane.
+   * Tear open its long seams in the body's rotated frame. Keep the paint and part of its
+   * momentum. These pieces use the same capped, re-launchable pool as boards from shacks. */
+  private tearApart(node: StructuralNode, center: THREE.Vector3, velocity: THREE.Vector3): void {
+    if (!this.debris || !node.mesh) return;
+    const q = node.mesh.quaternion;
+    const steel = node.spec.breakup === 'sheet' || node.materialClass === 'metal';
+    const wood = !steel && node.materialClass === 'wood';
+    const piece = node.piece;
+    const tint = typeof node.spec.color === 'number' ? _c.setHex(node.spec.color).toArray() as [number, number, number] : node.spec.color;
+    const { x, y, z } = node.half;
+    const seed = piece ? piece.seed ^ Math.imul(107, piece.cellIndex)
+      : Math.round(node.basePos.x * 271 + node.basePos.y * 941 - node.basePos.z * 573);
+    const upright = steel && y > z * 0.45;
+    const count = piece ? clamp(Math.ceil(Math.sqrt(piece.area) * 1.8), 2, 5) : clamp(Math.ceil(x * 0.85), 4, 9);
+    node.dynamicBody!.angvel(_angular);
+    for (let i = 0; i < count; i++) {
+      const at = i * 37;
+      const size = 0.63 + noise(seed, at) * 0.54;
+      if (piece) {
+        // The shard runs along the existing fracture. Pick a point between the edge
+        // and centroid, so a diagonal shard comes out of the material it belonged to.
+        const { uAxis: u, vAxis: v, nAxis: n } = piece.plan;
+        const m = Math.floor(i * piece.edges.length / count);
+        const a = piece.edges[m]!, b = piece.edges[(m + 1) % piece.edges.length]!;
+        const radius = Math.sqrt(piece.area / count);
+        const along = 0.22 + 0.52 * noise(seed, at + 1);
+        _v3.set(0, 0, 0).setComponent(u, a.u + along * (b.u - a.u)).setComponent(v, a.v + along * (b.v - a.v));
+        _v3.multiplyScalar(0.39 + noise(seed, at + 2) * 0.39);
+        _tangent.set(0, 0, 0).setComponent(u, b.u - a.u).setComponent(v, b.v - a.v);
+        const halfLength = clamp(_tangent.length() * 0.46, radius * 0.36, radius * 0.78);
+        _normal.set(0, 0, 0).setComponent(n, 1);
+        _bitangent.crossVectors(_normal, _tangent.normalize());
+        _q.setFromRotationMatrix(_basis.makeBasis(_tangent, _bitangent, _normal)).premultiply(q);
+        _v.set(halfLength * size, radius * (0.21 + noise(seed, at + 3) * 0.26), node.half.getComponent(n) * size * (steel ? 0.38 : 0.76));
+      } else {
+        // A hollow skin rips off in unequal lengths. Offset the tears on its two faces.
+        const side = i % 2 ? -1 : 1;
+        const along = (i + 0.23 + noise(seed, at + 1) * 0.54) * 2 / count - 1;
+        _v3.set(x * along, upright ? (noise(seed, at + 2) - 0.5) * y : 0, side * z * (upright ? 0.84 : 0.3 + 0.38 * noise(seed, at + 3)));
+        _q.setFromEuler(_e.set(upright ? 0 : Math.PI / 2, (noise(seed, at + 4) - 0.5) * 0.28, (noise(seed, at + 5) - 0.5) * 0.51)).premultiply(q);
+        _v.set(x * 1.83 / count * size, (upright ? y : z) * (0.28 + noise(seed, at + 6) * 0.37),
+          steel ? 0.07 + noise(seed, at + 7) * 0.11 : y * size * 0.75);
+      }
+      _v3.applyQuaternion(q);
+      _v4.crossVectors(_angular, _v3).add(velocity).multiplyScalar(0.58).clampLength(0, 12);
+      _v4.addScaledVector(_tangent.copy(_v3).normalize(), (steel ? 4 : 2) * (0.56 + noise(seed, at + 8)));
+      _v4.y = Math.max(0.35, _v4.y + 0.72 + noise(seed, at + 9) * 1.8);
+      _v3.add(center);
+      const mat = steel ? node.mat === 'steelDark' ? 'steelDark' : 'rust' : wood ? 'plywood' : 'concrete';
+      this.debris.throw(mat, _v3, _q, _v, _v4, (steel ? 6.5 : 3.4) / size, tint);
+    }
+    this.ctx.fx?.dust?.(center, UP, steel ? 1.2 : 2.4);
+  }
+
   private detonateHazard(h: PendingHazard): void {
     const { fx, audio, render, camera, player, combat } = this.ctx;
+    if (h.node.state === 'intact') this.breakNode(h.cluster, h.node, h.pos, false, false, true);
+    if (h.node.spec.fuelSpill) this.ctx.world?.objects?.fire?.spillFuel(h.pos, UP, h.node.spec.fuelSpill, 'oil', 0.85);
     fx?.explosion?.(h.pos, { radius: h.radius, kind: 'barrel', scale: 1.7 });
     fx?.smoke?.(h.pos, 0x726c66, 4.0, 2.8);
     fx?.sparks?.(h.pos, UP, 28, 0xffaa33);
@@ -3198,7 +3469,17 @@ export class DestructionManager implements DestructionManagerLike {
 
   private triggerDominoImpact(entry: DynamicEntry, impactPos: THREE.Vector3): void {
     const { fx, audio, camera, player } = this.ctx;
-    const pos = impactPos.clone();
+    const pos = impactPos;
+    if (entry.dropDamage) {
+      // Vehicle colliders live in CG.World, outside the infantry grid. Hit only a hull
+      // at the contact patch. The larger splash radius below is for nearby structures.
+      this.ctx.enemies?.vehicles?.frameBlow?.(pos, 1.25, entry.dropDamage, null, 'structural_collapse');
+    }
+    if (entry.node.materialClass === 'metal') {
+      fx?.sparks?.(pos, UP, 18, 0xffc467);
+      this.splinters.spawnBurst(pos, UP, 'metal', 6, chipColorFor(entry.node.mat, entry.node.spec.color), 8);
+    }
+    this.ctx.physics.radialImpulse?.(pos, Math.min(10, entry.impactRadius), 14);
     fx?.dust?.(pos, UP, 3.2);
     fx?.smoke?.(pos, 0x8a8478, 4.0, 3.0);
     fx?.chips?.(pos, chipColorFor(entry.node.mat, entry.node.spec.color), 20);

@@ -88,7 +88,7 @@ const defaultTierFor = (kind: StructureKind): DestructionTier =>
  * side of one crenel (a gap to fire through) in each segment, each merlon with a loophole slit. `port` is the body alone, a low wall for a
  * mounted gun to fire over. Pillars rise with the wall.
  */
-export interface WallStyle {
+interface Battlement {
   height: number;
   thick: number;
   pillar: number;
@@ -100,6 +100,26 @@ export interface WallStyle {
   slit: { w: number; y0: number; y1: number };
 }
 
+/** A map can give each damage stage its own silhouette. Its body boxes still belong to the same
+ * networked piece, so stage changes remove the skin and collision together and unblock navigation. */
+export type WallFragment = (mat: 'concrete' | 'rust' | 'steelDark', x: number, y: number, z: number,
+  hx: number, hy: number, hz: number, tint: number | readonly [number, number, number]) => void;
+
+export interface WallSection {
+  boxes: readonly (readonly [x: number, y: number, z: number, hx: number, hy: number, hz: number])[];
+  draw(geo: Geo): void;
+  /** Release the parts lost between two stages, in the local frame of the standing piece. */
+  shed?(nextStage: number, emit: WallFragment): void;
+}
+
+export type WallStyle = Battlement | {
+  top: 'profile';
+  height: number;
+  thick: number;
+  pillar: number;
+  sections(spec: StructureSpec): readonly WallSection[];
+};
+
 /** What a map places. Centre of the base, yaw as the kit's (local +X along the length), length end to end. */
 export interface StructureSpec {
   kind: StructureKind;
@@ -109,6 +129,8 @@ export interface StructureSpec {
   yaw: number;
   length: number;
   look?: 'planks' | 'sheet';
+  /** Port market stalls sell distinct cargo. Other maps use the plain canvas stall. */
+  wares?: 'cloth' | 'tins' | 'salt';
   /** A shack's walls painted this colour (a multiplier on the boards' own shade), for a town that is not a base. */
   paint?: readonly [number, number, number];
   /** A gate on a lift: it rises for the player or an ally near it and drops behind them once the gap is clear. */
@@ -158,6 +180,8 @@ interface Part {
   solid?: boolean;
   /** Collider only. */
   hidden?: boolean;
+  /** Small trim goes with its parent piece rather than spawning a separate physics body. */
+  trim?: boolean;
   bevel?: number;
   tint?: number;
   /** Takes the piece's `paint`, if it has one. */
@@ -194,7 +218,7 @@ function chunks(rng: () => number, n: number, halfX: number, halfZ: number, mat:
 }
 
 /** A fort wall: the body, and the battlement on it; damaged, holed and bitten; breached, a gap between stubs. */
-function styledWallStages(length: number, rng: () => number, st: WallStyle): Part[][] {
+function styledWallStages(length: number, rng: () => number, st: Battlement): Part[][] {
   const P = length - st.pillar, h = P / 2, t = st.thick / 2, H = st.height, S = st.sill;
   const capT = 0.1;
   const intact: Part[] = [slab(-h, h, 0, S - capT, t)];
@@ -235,7 +259,7 @@ function styledWallStages(length: number, rng: () => number, st: WallStyle): Par
 }
 
 function wallStages(length: number, rng: () => number, style?: WallStyle): Part[][] {
-  if (style) return styledWallStages(length, rng, style);
+  if (style && style.top !== 'profile') return styledWallStages(length, rng, style);
   const P = length - WALL.pillar, h = P / 2, t = WALL.thick / 2, H = WALL.height;
   // The cap is concrete in shadow, not concreteDark: a standing wall then costs one draw call per chunk, not two.
   const intact = [slab(-h, h, 0, H, t), box(0, H - 0.05, 0, h, 0.05, t + 0.04, 'concrete', { tint: 0.62 })];
@@ -339,7 +363,7 @@ function shackStages(look: 'planks' | 'sheet', rng: () => number): Part[][] {
 }
 
 /** A timber-and-awning market stall: counter, goods crates, four corner posts and a dyed sloped canopy. 40 HP -> splinters. */
-function stallStages(rng: () => number): Part[][] {
+function stallStages(rng: () => number, wares?: StructureSpec['wares']): Part[][] {
   const { width: W, depth: D, height: H } = STALL;
   const w = W / 2, d = D / 2;
   const standing: Part[] = [
@@ -352,13 +376,46 @@ function stallStages(rng: () => number): Part[][] {
     ...[-1, 1].flatMap(sx => [-1, 1].map(sz =>
       box(sx * (w - 0.1), H / 2, sz * (d - 0.12), 0.065, H / 2, 0.065, 'plywood', { tint: 0.52 }),
     )),
-    // Dyed pitched awning roof + front valance.
-    box(0, H + 0.06, 0, w + 0.14, 0.04, d + 0.16, 'paintWhite', { painted: true, pitch: 0.14 }),
-    box(0, H - 0.22, d + 0.12, w + 0.14, 0.18, 0.03, 'paintWhite', { painted: true, tint: 0.88 }),
-    // Goods crates on the counter.
-    box(-w * 0.45, 1.18, 0, 0.36, 0.2, 0.34, 'plywood', { tint: 0.86, yaw: (rng() - 0.5) * 0.3 }),
-    box(w * 0.38, 1.16, -0.06, 0.42, 0.18, 0.32, 'rust', { tint: 0.82, yaw: (rng() - 0.5) * 0.4 }),
   ];
+  if (wares) {
+    // The canopy is cut into canvas strips, so a collapsing stall sheds its stripes.
+    const width = (W + 0.08) / 7;
+    for (let i = -3; i <= 3; i++) {
+      const painted = i % 2 !== 0;
+      standing.push(
+        box(i * width, H + 0.12, 0, width * 0.5, 0.04, d + 0.16, 'paintWhite', { painted, roll: 0.14 }),
+        box(i * width, H - 0.18, d + 0.12, width * 0.5, painted ? 0.17 : 0.14, 0.026, 'paintWhite', { painted, trim: true }),
+      );
+    }
+    standing.push(
+      box(0, H + 0.08, -d + 0.12, w, 0.15, 0.07, 'plywood', { trim: true }),
+      box(0, H - 0.1, 0.16, 1.62, 0.06, 0.042, 'steelDark', { trim: true }),
+      ...[-1, 1].map(s => box(s * (w - 0.1), H - 0.08, 0, 0.04, 0.048, d - 0.07, 'steelDark', { trim: true })),
+      box(0, H - 0.175, 0.16, 1.4, 0.038, 0.052, 'emissiveOrange', { trim: true }),
+      box(0, 0.76, d * 0.69, w - 0.06, 0.08, 0.015, 'paintWhite', { painted: true, trim: true }),
+    );
+    for (const x of [-0.9, 0, 0.9]) {
+      standing.push(box(x, 1.09, 0, 0.38, 0.1, 0.35, 'plywood', { tint: 0.8 }));
+      if (wares === 'tins') {
+        for (let i = -1; i <= 1; i++) standing.push(box(x + i * 0.19, 1.32, 0.08, 0.084, 0.13, 0.08, 'steelDark', { bevel: 0.032 }));
+      } else {
+        const n = wares === 'salt' ? 2 : 4;
+        for (let i = 0; i < n; i++) {
+          const h = wares === 'salt' ? 0.096 : 0.046;
+          standing.push(box(x, 1.19 + (i * 2 + 1) * h, 0, 0.32, h, 0.27, 'paintWhite', {
+            yaw: (rng() - 0.5) * 0.3, bevel: h * 0.68, painted: wares === 'cloth' && i % 2 === 1, trim: i > 0,
+          }));
+        }
+      }
+    }
+  } else {
+    standing.push(
+      box(0, H + 0.06, 0, w + 0.14, 0.04, d + 0.16, 'paintWhite', { painted: true, pitch: 0.14 }),
+      box(0, H - 0.22, d + 0.12, w + 0.14, 0.18, 0.03, 'paintWhite', { painted: true, tint: 0.88 }),
+      box(-w * 0.45, 1.18, 0, 0.36, 0.2, 0.34, 'plywood', { tint: 0.86, yaw: (rng() - 0.5) * 0.3 }),
+      box(w * 0.38, 1.16, -0.06, 0.42, 0.18, 0.32, 'rust', { tint: 0.82, yaw: (rng() - 0.5) * 0.4 }),
+    );
+  }
   const flat: Part[] = [
     box(0, 0.06, 0, w - 0.1, 0.04, d * 0.7, 'plywood', { tint: 0.45 }),
     box(-w + 0.12, 0.32, -d + 0.12, 0.065, 0.32, 0.065, 'plywood', { tint: 0.48, pitch: 0.28 }),
@@ -453,7 +510,8 @@ class Piece implements Structure {
   burnTick = 0;
   groanPlayed = false;
 
-  constructor(readonly id: number, readonly kind: StructureKind, readonly spec: StructureSpec, readonly parts: Part[][], readonly openParts: Part[] | null) {
+  constructor(readonly id: number, readonly kind: StructureKind, readonly spec: StructureSpec, readonly parts: Part[][], readonly openParts: Part[] | null,
+    readonly sections?: readonly WallSection[]) {
     this.stages = STAGES[kind];
     this.scale = kind === 'wall' ? spec.length / WALL.segment : 1;
     this.health = HEALTH[kind][0] * this.scale;
@@ -468,6 +526,11 @@ class Piece implements Structure {
     const st = spec.style;
     const pHalf = (st?.pillar ?? WALL.pillar) / 2;
     this.halfLength = shack ? SHACK.width / 2 : stall ? STALL.width / 2 : pillar ? pHalf : (spec.length - (st?.pillar ?? WALL.pillar)) / 2;
+    if (sections) {
+      this.halfDepth = Math.max(...parts[0]!.map(p => Math.abs(p.z) + p.hz));
+      this.height = Math.max(...parts[0]!.map(p => p.y + p.hy));
+      return;
+    }
     this.halfDepth = shack ? SHACK.depth / 2 : stall ? STALL.depth / 2 : pillar ? pHalf : (kind === 'gate' ? GATE.thick : st?.thick ?? WALL.thick) / 2;
     this.height = shack ? SHACK.height : stall ? STALL.height : pillar ? (st?.height ?? WALL.height) + 0.25 : kind === 'gate' ? GATE.height : st?.height ?? WALL.height;
   }
@@ -590,13 +653,15 @@ export class Structures {
     seenKeys?: Map<string, { key: string; spec: StructureSpec }>,
   ): Piece {
     const rng = mulberry32(0x5ca1 + this.all.length * 977);
-    const gate = s.kind === 'gate' ? gateStages(s.length, s.opens === true, s.style) : null;
-    const parts = s.kind === 'wall' ? wallStages(s.length, rng, s.style)
+    const sections = s.style?.top === 'profile' && !s.opens ? s.style.sections(s) : undefined;
+    const gate = !sections && s.kind === 'gate' ? gateStages(s.length, s.opens === true, s.style) : null;
+    const parts = sections ? sections.map(f => f.boxes.map(b => box(...b, s.kind === 'gate' ? 'steelDark' : 'concrete', { solid: true })))
+      : s.kind === 'wall' ? wallStages(s.length, rng, s.style)
       : gate ? gate.stages
       : s.kind === 'pillar' ? pillarStages(rng, s.style)
-      : s.kind === 'stall' ? stallStages(rng)
+      : s.kind === 'stall' ? stallStages(rng, s.wares)
       : shackStages(s.look ?? 'planks', rng);
-    const piece = new Piece(this.all.length, s.kind, s, parts, s.opens && gate ? gate.open : null);
+    const piece = new Piece(this.all.length, s.kind, s, parts, s.opens && gate ? gate.open : null, sections);
     piece.notify = () => {
       if (piece.repairing >= 0) this.repairingPieces.add(piece);
       this.link?.changed(piece, false, null, 0);
@@ -646,7 +711,15 @@ export class Structures {
     const geo = new Geo();
     for (const c of this.dirty) {
       geo.clear();
-      for (const q of c.pieces) this.draw(geo, q.current, q.spec, q.burnChar, q.burning);
+      for (const q of c.pieces) {
+        const section = q.sections?.[q.index];
+        if (!section) this.draw(geo, q.current, q.spec, q.burnChar, q.burning);
+        else {
+          geo.push(q.spec.x, q.spec.y, q.spec.z, q.spec.yaw);
+          section.draw(geo);
+          geo.pop();
+        }
+      }
       if (c.group) {
         this.root.remove(c.group);
         for (const m of c.group.children) (m as THREE.Mesh).geometry.dispose();
@@ -956,7 +1029,7 @@ export class Structures {
     q.health = q.maxHealth;
     if (index > 0) q.open = q.hostOpen = q.nearOpen = false;
     this.refit(q);
-    if (loud) this.effects(q, index > from);
+    if (loud) this.effects(q, from);
     if (loud && index === q.stages.length - 1 && from < index) {
       const pos = q.toWorld(0, q.height * 0.5, 0, new THREE.Vector3());
       this.ctx.events?.emit?.('world:liquidated', {
@@ -970,7 +1043,8 @@ export class Structures {
     for (const fn of q.listeners) fn(q.stage, was);
   }
 
-  private effects(q: Piece, falling: boolean): void {
+  private effects(q: Piece, from: number): void {
+    const falling = q.index > from;
     const { fx, audio } = this.ctx;
     const mid = q.toWorld(0, q.height * (falling ? 0.5 : 0.3), 0, _p);
     _n.set(-q.uz, 0, q.ux);
@@ -1005,7 +1079,21 @@ export class Structures {
       audio.play('sheet_metal_destroyed', { position: mid, volume: 0.65, pitch: 1.08 });
     }
     // Last: these use the same scratch vectors as `mid`.
-    if (light && q.index === q.stages.length - 1) this.throwShack(q);
+    const shed = q.sections?.[from]?.shed;
+    if (shed) {
+      const at = this.blastAt, centre = mid.clone();
+      const power = at ? Math.min(1.24, 0.4 + this.blastPower / 300) : 0.3;
+      shed(q.index, (mat, x, y, z, hx, hy, hz, tint) => {
+        q.toWorld(x, y, z, _p);
+        _pq.setFromEuler(_e.set(0, q.spec.yaw, 0, 'YXZ'));
+        _half.set(hx, hy, hz);
+        this.fling(_p, centre, at, power, _v);
+        // The largest pieces peel away under their own weight. Only flakes spin out at full speed.
+        const size = Math.max(hx, hy, hz);
+        const speed = Math.min(1, 0.6 / size);
+        this.debris.throw(mat, _p, _pq, _half, _v.multiplyScalar(speed), 12 * speed, tint);
+      });
+    } else if (light && q.index === q.stages.length - 1) this.throwShack(q);
     else if (q.kind === 'wall') this.throwLumps(q, q.index === q.stages.length - 1 ? 14 : 7);
     else if (q.kind === 'pillar') this.throwLumps(q, 10);
   }
@@ -1025,7 +1113,7 @@ export class Structures {
     let pair: Part | null = null;
     const board = (p: Part) => p.hy > 1 && Math.min(p.hx, p.hz) < 0.05 && p.mat !== 'steelDark';
     for (const p of parts) {
-      if (p.hidden) continue;
+      if (p.hidden || p.trim) continue;
       if (!board(p)) { pieces.push(p); continue; }
       const alongX = p.hx > p.hz;
       if (pair && (pair.hx > pair.hz) === alongX && Math.abs(alongX ? p.z - pair.z : p.x - pair.x) < 0.1) {

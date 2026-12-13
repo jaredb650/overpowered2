@@ -32,6 +32,13 @@ const _b = new THREE.Vector3();
 
 export class Courier {
   private ship: Ship | null = null;
+  private crossing: Flight | null = null;
+
+  /** The aircraft, including its burning physics wreck, is still on screen. */
+  get visible(): boolean {
+    return this.crossing !== null;
+  }
+
   private guns: THREE.Vector3[] = [];
   private wreck = new THREE.Vector3();
   private clock = 0;
@@ -53,8 +60,11 @@ export class Courier {
     const end = names[names.length - 1];
     this.guns = flak.map(m => new THREE.Vector3(m.at[0], m.at[1] + 1.6, m.at[2]));
     this.wreck.set(...wreck.at);
-    this.ship = (this.ctx.progression as unknown as Courierable).flyFlight({
-      marks: route.map((m, i) => ({ x: m.at[0], y: m.at[1], z: m.at[2], hold: 0, name: names[i]!, hit: m.hit ?? false })),
+    const flight: Flight = {
+      removed: () => {
+        if (this.crossing === flight) this.crossing = null;
+      },
+      marks: route.map((m, i) => ({ x: m.at[0], y: m.at[1], z: m.at[2], travel: m.travel, hold: 0, name: names[i]!, hit: m.hit ?? false })),
       reached: name => {
         if (route[names.indexOf(name)]?.hit) {
           this.hit = true;
@@ -63,13 +73,15 @@ export class Courier {
         // `down` waits a frame: the aircraft is in the middle of its own update here.
         if (name === end) this.fallAt = this.clock;
       },
-    });
+    };
+    this.crossing = flight;
+    this.ship = (this.ctx.progression as unknown as Courierable).flyFlight(flight);
     this.last.copy(this.ship.position);
   }
 
   /** The column of smoke over the wreck, for a beat that opens after it fell. */
   burn(at: Mark): void {
-    if (this.smoke) return;
+    if (this.smoke || this.ship) return;
     this.smokeAt.position.set(at.at[0], at.at[1] + 1, at.at[2]);
     this.ctx.render.scene.add(this.smokeAt);
     this.smoke = this.ctx.fx.attachEmitter(this.smokeAt, 'fireTrail', undefined, SMOKE_SECONDS);
@@ -83,7 +95,8 @@ export class Courier {
     this.last.copy(ship.position);
     if (this.fallAt >= 0) {
       if (this.clock - dt <= this.fallAt) ship.down();
-      if (this.clock - this.fallAt >= FALL) this.landed();
+      // The Packmule has reached the dock. Keep the timeout for a missed ground sample.
+      if (ship.position.y <= this.wreck.y + 1.3 || this.clock - this.fallAt >= FALL) this.landed();
       return;
     }
     this.flak(dt);
@@ -104,7 +117,7 @@ export class Courier {
       _a.y += rand(-miss, miss) * 0.5;
       _a.z += rand(-miss, miss);
       fx.tracer(gun, _a, 'heavy');
-      audio.play('cannon', { position: gun, volume: 0.55, pitchJitter: 0.08 });
+      audio.play('tank_cannon', { position: gun, volume: 0.55, pitchJitter: 0.08 });
     }
     this.burstIn -= dt;
     if (this.burstIn <= 0) {
@@ -114,7 +127,7 @@ export class Courier {
       _b.y += rand(-miss, miss) * 0.4;
       _b.z += rand(-miss, miss);
       fx.explosion(_b, { radius: 2.5, kind: 'shell', scale: 0.7 });
-      audio.play('flak', { position: _b, volume: 0.8, pitchJitter: 0.1 });
+      audio.play('30mmshell_explode', { position: _b, volume: 0.8, pitchJitter: 0.1 });
     }
   }
 
@@ -128,6 +141,7 @@ export class Courier {
   }
 
   clear(): void {
+    this.crossing = null;
     this.ship = null;
     this.clock = this.gunIn = this.burstIn = 0;
     this.fallAt = -1;

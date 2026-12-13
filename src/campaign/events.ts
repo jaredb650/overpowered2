@@ -23,6 +23,8 @@ export interface MissionResult {
 export interface CampaignSystem extends GameSystem {
   /** True while the page is running a mission. */
   readonly active: boolean;
+  /** A parked player may be watching a film instead of operating a seat. */
+  readonly inCutscene?: boolean;
   /** A fixed cast and inventory to prepare on the loading screen instead of during the mission. */
   readonly warmup?: { characters: ReadonlySet<string>; weapons: ReadonlySet<WeaponId> };
   readonly runner: MissionRunner | null;

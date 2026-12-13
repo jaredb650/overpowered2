@@ -152,7 +152,7 @@ export class Campaign implements CampaignSystem {
     // The lobby handoff is available before Game constructs ctx.coop.
     const mission = missionForDeployment(source, !!resumedMatch);
     for (const problem of validateMission(mission)) console.warn(`[campaign] ${mission.id}: ${problem}`);
-    if (mission.id === 'outpost') this.warmup = outpostWarmup(mission);
+    if (mission.id === 'outpost' || mission.id === 'foreclosure') this.warmup = outpostWarmup(mission);
     this.ui = new CampaignHud(ctx);
     this.host = new GameHost(ctx, this.ui, mission.calls, mission.fronts);
     this.runner = new MissionRunner(mission, this.host);
@@ -206,6 +206,10 @@ export class Campaign implements CampaignSystem {
 
   get returning(): boolean {
     return this.opening === 'redeploy';
+  }
+
+  get inCutscene(): boolean {
+    return this.host.film.playing;
   }
 
   get talking(): boolean {

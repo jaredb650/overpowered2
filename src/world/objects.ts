@@ -129,6 +129,7 @@ export class Objects implements WorldObjects {
   doors?: import('./map/office/doors').OfficeDoors;
   water?: import('./map/office/fountain').Fountain;
   readonly root = new THREE.Group();
+  private readonly scenery?: import('./map/spec').Scenery;
   readonly pads: Pad[] = [];
   readonly ramps: (LaunchRampSpec & { cooldown: number })[];
   readonly explosives: Explosive[] = [];
@@ -186,10 +187,11 @@ export class Objects implements WorldObjects {
     if (spec.reactor) this.buildReactor(spec.reactor);
     this.walls = new Structures(ctx, spec.structures, material);
     this.props = new Breakables(ctx, spec.breakables, material, (c, r, d, s) => this.damageExplosivesInRadius(c, r, d, s));
+    this.walls.debris.profiles = this.props.debris.profiles = spec.debrisProfiles;
     this.destruction = new DestructionManager(ctx, material, (c, r, d, s) => {
       this.walls.blast(c, r, d, s);
       this.blastOwn(c, r, d, s);
-    });
+    }, this.walls.debris);
     this.fire = new FireSim(ctx, spec.wind, {
       heatStructures: (pos, radius, energy, source) => {
         this.walls.addThermalHeat(pos, radius, energy);
@@ -205,6 +207,8 @@ export class Objects implements WorldObjects {
         this.coolExplosives(pos, radius);
       },
     });
+    this.scenery = spec.scenery?.(ctx, material, this.destruction);
+    if (this.scenery) this.root.add(this.scenery.root);
     this.root.add(this.walls.root, this.walls.debris.root, this.props.root, this.destruction.root);
   }
 
@@ -1028,6 +1032,7 @@ export class Objects implements WorldObjects {
     this.playerReal = this.ctx.player?.position instanceof THREE.Vector3;
     // The machinery's clock: this game's own, or in co-op the host's (`clockSkew`).
     const machine = elapsed + this.clockSkew;
+    this.scenery?.update(machine, dt);
     this.animatePads(machine, dt);
     this.tickExplosives(dt, elapsed);
     this.tickCrushers(machine);
@@ -1061,6 +1066,7 @@ export class Objects implements WorldObjects {
     }
     this.doors?.reset();
     this.water?.reset();
+    this.scenery?.reset();
     this.walls.reset();
     this.props.reset();
     this.fire.reset();
@@ -1076,6 +1082,7 @@ export class Objects implements WorldObjects {
   dispose(): void {
     this.doors?.dispose();
     this.water?.dispose();
+    this.scenery?.dispose();
     this.walls.debris.dispose();
     this.props.dispose();
     this.fire.dispose();

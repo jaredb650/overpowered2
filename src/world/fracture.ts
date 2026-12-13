@@ -1187,13 +1187,14 @@ function buildMetalShardGeometry(): THREE.BufferGeometry {
 }
 
 function buildMasonryChunkGeometry(): THREE.BufferGeometry {
-  const g = new THREE.OctahedronGeometry(0.14, 0);
+  // Noise must follow the shared corner, not the face index. A split normal
+  // duplicates one vertex per face and would otherwise open gaps in the chip.
+  const g = new THREE.IcosahedronGeometry(0.14, 0);
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
-    const sx = 0.78 + 0.44 * Math.abs(Math.sin(i * 4.3 + 1.1));
-    const sy = 0.72 + 0.42 * Math.abs(Math.cos(i * 3.1 + 0.7));
-    const sz = 0.8 + 0.4 * Math.abs(Math.sin(i * 5.7 + 2.3));
-    pos.setXYZ(i, pos.getX(i) * sx, pos.getY(i) * sy, pos.getZ(i) * sz);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const r = 0.88 + 0.18 * Math.sin(x * 39 + y * 21 - z * 17);
+    pos.setXYZ(i, (x + z * 0.18) * r, y * (r - 0.28), z * r - x * 0.17);
   }
   g.computeVertexNormals();
   return g;

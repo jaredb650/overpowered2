@@ -6,8 +6,15 @@ import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
 import type { Kit } from '../../kit/kit';
 import type { MapSpec } from '../spec';
+import { rigPort } from './demolition';
 import { authorGround } from './ground';
-import { APRON, BOUNDS, HOLDFAST_SPAWNS, LEVEL, LZ, PANS, QUAY_ROAD, ROADS, SKY, SLIP, SQUARE, WALL_Z, WEST_X } from './plan';
+import {
+  AISLE, APRON, BOUNDS, CRANE_STREET, HOLDFAST_SPAWNS, LEVEL, LZ, MAIN_STREET, PANS, QUAY_ROAD, type Rect, ROADS,
+  SALT_STREET, SKY, SLIP, SQUARE, TOWER_ROAD, WALL_Z, WEST_ROAD, WEST_X,
+} from './plan';
+import { dressPort } from './port';
+import { portShards } from './shards';
+import { harbourLife } from './tide';
 import { authorTown } from './town';
 import { authorYard } from './yard';
 
@@ -15,17 +22,24 @@ export const HOLDFAST_STAGES = [
   { label: 'Laying the salt', run: (k: Kit, spec: MapSpec) => { start(spec); authorGround(k, spec); } },
   { label: 'Painting the town', run: authorTown },
   { label: 'Stacking the yard', run: authorYard },
+  { label: 'Lighting the port', run: dressPort },
 ] as const;
 
 function start(spec: MapSpec): void {
   spec.reactor = null;
+  spec.debrisProfiles = portShards;
+  spec.scenery = harbourLife;
   const fill = (x0: number, z0: number, x1: number, z1: number, rgb: readonly [number, number, number], label = '') => ({ x0, z0, x1, z1, rgb, label });
+  const fairway = (r: Rect, label = '') => fill(r.x0, r.z0, r.x1, r.z1, [0.16, 0.77, 0.85], label);
   spec.plan = {
     fills: [
-      fill(BOUNDS.x0, BOUNDS.z0, WEST_X, BOUNDS.z1, [0.3, 0.3, 0.29], 'THE PANS'),
-      fill(WEST_X, WALL_Z, BOUNDS.x1, BOUNDS.z1, [0.24, 0.23, 0.2], 'THE FLATS'),
+      fill(BOUNDS.x0, BOUNDS.z0, WEST_X, BOUNDS.z1, [0.42, 0.52, 0.55], 'SALT PANS'),
+      fill(WEST_X, WALL_Z, BOUNDS.x1, BOUNDS.z1, [0.44, 0.33, 0.18], 'THE FLATS'),
+      fill(LZ.x - LZ.radius, LZ.z - LZ.radius, LZ.x + LZ.radius, LZ.z + LZ.radius, [1, 0.72, 0.22], 'LZ'),
       fill(WEST_X, -105, BOUNDS.x1, WALL_Z, [0.2, 0.18, 0.15]),
-      fill(SQUARE.x0, SQUARE.z0, SQUARE.x1, SQUARE.z1, [0.3, 0.24, 0.18], 'THE SQUARE'),
+      fill(SQUARE.x0, SQUARE.z0, SQUARE.x1, SQUARE.z1, [0.96, 0.57, 0.24], 'MARKET'),
+      fairway(MAIN_STREET), fairway(CRANE_STREET), fairway(AISLE), fairway(APRON, 'QUAY'),
+      fairway(QUAY_ROAD), fairway(SALT_STREET), fairway(TOWER_ROAD), fairway(WEST_ROAD),
     ],
     walls: [], blocks: [], decks: [], gates: [], doors: [],
   };
@@ -85,7 +99,7 @@ function views(spec: MapSpec): void {
   look('stacksTop', 32, 10.4, -20, 50, 4, -48);
   look('stacksEnd', 30, 7.8, -42, 56, 0, -50);
   look('aisle', 56.5, 0, 12, 56.5, 1.5, -44);
-  look('grandad', 56.5, 2, -50, 56.5, 1, 8);
+  look('grandad', 52, 4, 7, 56.5, 7, -20);
   look('craneCab', 22, 22, -20, 31, 23, -20);
   look('craneLeg', 6.35, 0, -12, 6.35, 12, -20);
   look('quay', 70, LEVEL.quayDeck, -58, 118, -4, -76);
@@ -96,11 +110,16 @@ function views(spec: MapSpec): void {
   look('westRoad', -2, 0, -60, -2, 2, -20);
   look('westGate', 4, 0, -20, -40, 2, -20);
   look('pans', -24, 0, -20, -110, 3, -10);
+  look('quayStairs', 56.5, 0, -42, 65, 6, -60);
+  look('dockEntry', 118, 0, -52, 118, -4, -90);
+  look('southGate', 58, 0, 76, 70, 3, 50);
+  look('portLights', 55, LEVEL.harbour, -110, 70, 8, -180);
   spec.view('pansWide', -40, 40, 90, -90, 0, -20);
   look('cannery', 118, 0, 10, 140, 4, -30);
 }
 
-export function authorHoldfast(_k: Kit, spec: MapSpec): void {
+export function authorHoldfast(k: Kit, spec: MapSpec): void {
+  rigPort(k, spec.destructionClusters);
   zones(spec);
   spawns(spec);
   spec.playerSpawns.push({ position: new THREE.Vector3(LZ.x, 0.1, LZ.z), yaw: 0 });

@@ -1,7 +1,7 @@
 /**
  * The shipyard: the stacks with their crane aisle, the gantry crane and its cab, the quay apron and road, the quay crane, the Slip, the
- * destructible boat shed, the cannery, the harbour wall and the flak tower, plus lived-in dockside dressing. Container stacks are one
- * collider a block (the parkour lessons are measured against these faces), drawn as painted boxes on the faces and the top only.
+ * destructible boat shed, the cannery, the harbour wall and the flak tower, plus lived-in dockside dressing. Training and sniper stacks keep their
+ * measured climb faces. Bonded freight can be toppled from the aisle or brought down from above.
  */
 import { PLACES } from '../../../campaign/missions/foreclosure.places';
 import {
@@ -25,6 +25,8 @@ import {
   bollard, brazier, bulbs, cableSpool, drumCluster, flag, hull, lobsterCages, palletStack,
   rustedSkiff, utilityPole, wireSpan,
 } from './props';
+import { freightStack, loadGantry } from './demolition';
+import { dockworks } from './dockworks';
 import { clearOf } from './town';
 import {
   AISLE, APRON, BARRACKS, BOX, CANNERY, CHIMNEY, DYES, E1_STAIR, FLAK, GANTRY, HARBOUR, HARBOUR_STAIRS, LEVEL, QUAY_CRANE,
@@ -42,6 +44,11 @@ const BOXES: readonly Rgb[] = [
 // -------------------------------------------------------------------------------------------------
 
 function block(k: Kit, site: Site, s: Stack): void {
+  if (s.id === 'C1' || s.id === 'C2' || s.id === 'E2' || s.id === 'gap') {
+    site.spec.cluster(freightStack(s, BOXES, k.rng));
+    site.plan.blocks.push({ x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1 });
+    return;
+  }
   const top = stackTop(s);
   const build = () => k.collide((s.x0 + s.x1) / 2, top / 2, (s.z0 + s.z1) / 2, (s.x1 - s.x0) / 2, top / 2, (s.z1 - s.z0) / 2, 'metal');
   if (s.noClimb) k.noClimb(build);
@@ -146,7 +153,8 @@ function gantry(k: Kit, site: Site): void {
       ['girder_east', 'hook_block'],
     ],
   };
-  site.spec.cluster(cluster);
+  site.spec.cluster(loadGantry(cluster));
+  k.light(hx, 14, zc + 8.5, 0xffbd69, 85, 14);
   k.light(cabX, deck + 2.4, zc, 'white', 10, 7);
   site.plan.decks.push({ x0, z0, x1, z1 });
 }
@@ -199,8 +207,7 @@ function stacks(k: Kit, site: Site): void {
   }));
   truck(k, AISLE.x1 - 1.3, 0, -32, Math.PI / 2);
   for (const z of [0, -16, -30]) k.light((AISLE.x0 + AISLE.x1) / 2, 8, z, 'white', 24, 16);
-  bulbs(k, AISLE.x0, 8.6, 4, AISLE.x1, 7.8, 4, 'emissiveCyan', 0);
-  // Grandad's hide: sandbag cheeks either side of the aisle's north mouth on the apron.
+  // Sandbag cover on either side of the aisle's north mouth on the apron.
   const q = PLACES.quayRoad!.at;
   site.sandbags(q[0] - 6.5, -45.4, q[0] - 3.6, -44.1, 1.3);
   site.sandbags(q[0] + 3.6, -45.4, q[0] + 6.5, -44.1, 1.3);
@@ -229,7 +236,7 @@ function quay(k: Kit, site: Site): void {
   k.stairs(c.stair.foot, c.stair.z, 0, c.stair.top, c.stair.z, d, c.stair.w, 'steel');
   k.light(cx, d + 2.6, cz, 'white', 18, 10);
   site.plan.decks.push({ x0: c.x0, z0: c.z0, x1: c.x1, z1: c.z1 });
-  signPanel(k, c.x0 + 0.05, d + 1.6, cz, -Math.PI / 2, 3, 0.8, signId('QUAY'));
+  signPanel(k, cx, d + 2.55, c.z1 + 0.24, 0, 4.4, 1.1, signId('QUAY'));
 
   // Destructible Quay Crane tower & cantilevered boom cantilevered east over the Slip dockside (Frame/Howitzer ONLY).
   site.spec.cluster(buildQuayCraneCluster([cx, 0, -68.5], {
@@ -299,8 +306,14 @@ function slip(k: Kit, site: Site): void {
     g.box(cx, yy, SLIP.z1 - 0.02, hx, 0.08, 0.01, FACE.nz);
   }
   g.tint(1);
-  site.plan.fills.push({ x0: SLIP.x0, z0: SLIP.z0, x1: SLIP.x1, z1: SLIP.z1, rgb: [0.18, 0.2, 0.22], label: 'THE SLIP' });
+  site.plan.fills.push({ ...SLIP, rgb: [0.12, 0.52, 0.66], label: 'THE SLIP' });
   const { south, west, east } = SLIP_RAMPS;
+  const rampInk = { rgb: [1, 0.7, 0.2] as const, label: '' };
+  site.plan.fills.push(
+    { x0: south.x0, z0: south.foot, x1: south.x1, z1: south.top, ...rampInk },
+    { x0: west.top, z0: west.z0, x1: west.foot, z1: west.z1, ...rampInk },
+    { x0: east.foot, z0: east.z0, x1: east.top, z1: east.z1, ...rampInk },
+  );
   ramp(k, (south.x0 + south.x1) / 2, south.top, (south.x0 + south.x1) / 2, south.foot, south.x1 - south.x0);
   ramp(k, west.top, (west.z0 + west.z1) / 2, west.foot, (west.z0 + west.z1) / 2, west.z1 - west.z0);
   ramp(k, east.top, (east.z0 + east.z1) / 2, east.foot, (east.z0 + east.z1) / 2, east.z1 - east.z0);
@@ -322,7 +335,8 @@ function slip(k: Kit, site: Site): void {
   }
   // Work lights strung over the basin, so the hold is fought in light.
   for (const x of [98, 118, 138]) k.light(x, y + 7, -74, 'white', 46, 22);
-  bulbs(k, SLIP.x0, 1.2, -74, SLIP.x1, 1.2, -74, 'emissiveOrange', 0);
+  // The cable runs along the far wall, clear of the courier and the Frame.
+  bulbs(k, SLIP.x0 + 2, 6.5, SLIP.z0 - 2, SLIP.x1 - 2, 6.5, SLIP.z0 - 2, 'emissiveOrange', 0);
   signPanel(k, 131, 3.2, SLIP.z1 + 0.4, 0, 4, 1, signId('DRY DOCK'));
   k.geo.use('steelDark').cyl(131, 0, SLIP.z1 + 0.3, 131, 2.6, SLIP.z1 + 0.3, 0.08, 0.08, 6, false, true);
   g.use('rust').tint(0.55);
@@ -387,7 +401,7 @@ function shed(k: Kit, site: Site): void {
   hull(k, (s.x0 + s.x1) / 2, 0.4, (s.z0 + s.z1) / 2, Math.PI / 2, 24, 7.5, 0.05);
   for (const z of [-86, -78, -70]) g.use('plywood').tint(0.4, 0.32, 0.24).box((s.x0 + s.x1) / 2, 0.2, z, 1.2, 0.2, 0.8, FACE.noBottom);
   g.tint(1);
-  bulbs(k, s.x0, s.h - 1, s.z1 - 1, s.x1, s.h - 1, s.z1 - 1, 'emissiveOrange', 14);
+  k.light((s.x0 + s.x1) / 2, s.h - 2.5, s.z1 - 1, 'orange', 14, 10);
   site.plan.blocks.push({ x0: s.x0 + 6, z0: s.z0 + 2, x1: s.x1 - 6, z1: s.z1 - 2 });
 }
 
@@ -443,7 +457,7 @@ function livedInYard(k: Kit): void {
 
   // 3. Dockyard utility poles along the north apron edge (clear of roads & Frame routes).
   const dockPoles: readonly (readonly [number, number, boolean])[] = [
-    [6, -56.8, true], [32, -56.8, false], [52, -56.8, true], [130, -56.8, true], [156, -56.8, false],
+    [6, -56.8, true], [32, -56.8, false], [52, -56.8, true], [130, -55.4, true], [156, -56.8, false],
   ];
   const placed: [number, number][] = [];
   for (const [px, pz, lamp] of dockPoles) {
@@ -488,9 +502,13 @@ function livedInYard(k: Kit): void {
     else drumCluster(k, px, pz, 3);
   }
 
-  // 5. Industrial bay stencils on the east container stacks & quay wall.
-  signPanel(k, 108.5, 4.4, -22, Math.PI / 2, 3.6, 0.9, signId('CRANE 04'));
-  signPanel(k, 129.6, 5.8, -10, -Math.PI / 2, 4.0, 1.0, signId('CANNERY'));
+  // Signs are freestanding. Both the container yard and cannery can disappear.
+  for (const [x, z, yaw, sign] of [[108.5, -22, Math.PI / 2, 'CRANE 04'], [129.6, -10, -Math.PI / 2, 'CANNERY']] as const) {
+    k.push(x, 0, z, yaw);
+    for (const u of [-1.65, 1.65]) k.geo.use('steelDark').box(u, 2.4, -0.2, 0.075, 2.4, 0.075);
+    signPanel(k, 0, 4.4, 0, 0, 4, 1, signId(sign));
+    k.pop();
+  }
 }
 
 export function authorYard(k: Kit, spec: MapSpec): void {
@@ -498,6 +516,7 @@ export function authorYard(k: Kit, spec: MapSpec): void {
   stacks(k, site);
   quay(k, site);
   slip(k, site);
+  dockworks(site);
   harbour(k, site);
   shed(k, site);
   yardClusters(site);

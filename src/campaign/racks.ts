@@ -8,7 +8,7 @@ import type { Mark } from './types';
 
 /** Metres from the feet. */
 const REACH = 1.9;
-const CASES = MISSION_ID === 'outpost';
+const CASES = MISSION_ID === 'outpost' || MISSION_ID === 'foreclosure';
 const SPIN = CASES ? 0.68 : 1.1;
 const BOB_HEIGHT = 0.9;
 const COLOR = '#ffc14a';

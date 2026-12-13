@@ -670,7 +670,8 @@ const holdfast: LayoutSpec = {
     spawn(69, 0, 25, NORTH, 'square'), spawn(71.5, 0, 25, NORTH, 'square'),
   ],
   controlPoints: [
-    point('main_gate', 'MAIN GATE', 70, 0, 45, 9, 'none', 'b'),
+    // Keep the capture centre on the inner apron, clear of the two signal-room piers.
+    point('main_gate', 'MAIN GATE', 70, 0, 43, 9, 'none', 'b'),
     point('west_gate', 'WEST GATE', -3, 0, -20, 9, 'none', 'b'),
     point('square', 'THE SQUARE', 70, 0, 28, 11, 'recon', 'b'),
     point('salt_street', 'SALT STREET', 120, 0, 29, 8, 'none', 'b'),

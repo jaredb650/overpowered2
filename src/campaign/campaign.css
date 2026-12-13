@@ -19,7 +19,12 @@
 .cmd-box.ms-radio.bark { top: 18rem; }
 .hud.seated:has(.gn.mission-door) .cmd-box.ms-radio.bark { top: 9.2rem; }
 .hud:has(.op-boss.on) .cmd-box.ms-radio.bark { top: 13.8rem; }
-.hud:has(.gn):has(.fc-bar.on) .cmd-box.ms-radio.bark { top: 20.4rem; }
+/* Leave the jet arc and the centre sight clear even on the assault waves. */
+.hud:has(.fc-bar):not(:has(.ms-cinema)) .cmd-box.ms-radio.bark {
+  top: 15rem; left: 2rem; width: min(31rem, 27%); margin-left: 0; bottom: auto;
+}
+.hud:has(.fc-bar) .ms-radio.bark :is(.cmd-face, .cmd-tag) { display: none; }
+.hud:has(.fc-bar) .ms-radio.bark .cmd-text { font-size: 1.08rem; line-height: 1.32; }
 
 /* Streak rewards and the east dish alert need their own space clear of comms and boss health. */
 .hud:has(.op-boss.on, .gn.mission-door) .banners {
@@ -36,7 +41,7 @@
 .ms-hint { position: absolute; left: 50%; bottom: 13.6rem; max-width: 44rem; transform: translateX(-50%); padding: 0.26rem 0.7rem 0.2rem; background: rgba(7, 10, 14, 0.58); color: var(--ink); font-size: 1rem; font-weight: 500; line-height: 1.5; text-align: center; opacity: 0; transition: opacity 0.3s; }
 .ms-hint.on { opacity: 1; }
 /* The Outpost keeps its boss panel mounted throughout the mission. */
-.ms:has(> .op-boss) .ms-hint {
+.ms:has(> .op-boss, > .fc-bar) .ms-hint {
   padding: 0.46rem 0.9rem;
   background: rgba(7, 10, 14, 0.88);
   font-size: 1.25rem;
@@ -94,7 +99,8 @@
   z-index: 4;
 }
 .fc-bar.on { opacity: 1; transform: translateY(0); }
-.fc-bar.fc-boss { border-top-color: #e23a2c; }
+.fc-bar.fc-boss { border-top-color: #e23a2c; width: 46rem; margin-left: -23rem; }
+.fc-boss .fc-phase { color: #fff1c5; font-size: 1.02rem; letter-spacing: 0.025em; }
 /* Drop below the gunner/Frame seat title banner and leg-yaw compass so neither overlaps. */
 .hud:has(.gn) .fc-bar { top: 11.2rem; }
 
@@ -118,6 +124,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.fc-boot .fc-clause { white-space: normal; text-wrap: balance; }
 
 .fc-pips { display: flex; flex-wrap: wrap; gap: 0.32rem; margin-top: 0.38rem; }
 .fc-pip {

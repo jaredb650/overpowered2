@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { CALLS, FRONTS } from './missions/foreclosure.lines';
+import { ZONES } from './missions/foreclosure.places';
 import { War } from './war';
 
 function fakeCtx() {
@@ -33,7 +34,7 @@ describe('the war', () => {
     const { ctx, stage } = fakeCtx();
     const signals: string[] = [];
     const war = new War(ctx as unknown as Ctx, { tagOf: () => undefined, squadMen: [], release() {}, signal: n => signals.push(n) }, CALLS, FRONTS);
-    war.watch([{ at: [70, 0, 44] }]);
+    war.watch({ min: [64, 0, 43], max: [76, 8, 51] });
     expect(stage.fn).not.toBeNull();
     stage.fn!('damaged');
     expect(signals).toEqual([]);
@@ -42,6 +43,24 @@ describe('the war', () => {
     expect(signals).toEqual(['war:breached']);
     war.clear();
     expect(stage.fn).toBeNull();
+  });
+
+  it('credits a distant gap made before the wall fight, excluding the courtyard and the west wall', () => {
+    const { ctx } = fakeCtx();
+    const signals: string[] = [];
+    const war = new War(ctx as unknown as Ctx, { tagOf: () => undefined, squadMen: [], release() {}, signal: n => signals.push(n) }, CALLS, FRONTS);
+    const wall = ctx.world.objects.structures[1]!;
+    wall.stage = 'breached';
+    for (const [x, z] of [[99, 24.5], [-10, 48]] as const) {
+      wall.spec = { x, z };
+      war.watch(ZONES.frontWall!);
+      war.clear();
+    }
+    expect(signals).toEqual([]);
+    wall.spec = { x: 135, z: 50 };
+    war.watch(ZONES.frontWall!);
+    expect(signals).toEqual(['war:breached']);
+    war.clear();
   });
 
   it('calls a front\'s contact on both sides, under its own squad name, and keeps the feed readable', () => {

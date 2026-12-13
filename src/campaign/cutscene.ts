@@ -174,6 +174,7 @@ export class CutscenePlayer {
     if (!scene) return;
     this.ctx.weapons?.setHolstered?.(true);
     this.setViewVisible(false);
+    if (scene.simulationTime) dt = this.ctx.time.dt;
     this.clock += dt;
     this.total += dt;
     this.figure?.anim.update(dt, 0);
@@ -209,6 +210,7 @@ export class CutscenePlayer {
 
   private release(keepLocked = false): void {
     const { camera, hud, player, weapons } = this.ctx;
+    const grace = this.scene?.simulationTime ? LIFT_SECONDS + 0.4 : 0;
     this.scene = null;
     this.done = null;
     this.outpost?.dispose();
@@ -226,7 +228,7 @@ export class CutscenePlayer {
       return;
     }
     this.lockedBlack = false;
-    player.unpark(0);
+    player.unpark(grace);
     this.setViewVisible(true);
     weapons.setHolstered(false);
   }

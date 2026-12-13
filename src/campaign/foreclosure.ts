@@ -14,6 +14,7 @@
  *   ledger      Bureau Asset Liquidation HUD Ticker listening to `'world:liquidated'`.
  *   posters     Bureau red-goggles wanted posters placed along Holdfast's main route (story thread from `STORY.md`).
  */
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { Ctx, EmitterHandle, StructuralClusterLike } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
@@ -26,11 +27,14 @@ import { OldMother } from '../enemies/vehicles/crawler';
 import { RIVAL_FRAME, RivalFrame } from '../enemies/vehicles/rivalFrame';
 import type { VehicleSystem } from '../enemies/vehicles';
 import type { Frame } from '../frame/seat';
-import { ModelBuilder, ModelMaterials } from '../progression/modelkit';
+import { ModelMaterials } from '../progression/modelkit';
 import { UpgradePod } from '../progression/pickups/upgradePod';
 import { div, Label, span } from '../ui/dom';
 import type { Emplacement, Emplacements } from '../vehicles/emplacement';
-import { PANS } from '../world/map/holdfast/plan';
+import { PANS, WANTED_PLACES } from '../world/map/holdfast/plan';
+import { SLIP_BOOT_REACH } from './holdfast/route';
+import { downedPackmule } from './holdfast/wreck';
+import { bootRate } from './holdfast/boot';
 import type { GameHost } from './host';
 import type { CampaignHud } from './hud';
 import type { MissionRunner } from './runner';
@@ -60,9 +64,9 @@ const DECK_POSTS: readonly (readonly [number, number, number])[] = [
   [-3.2, 6.55, -1.5],
 ];
 
+const FRAME_FIGHTS = new Set(['foreclosure', 'flak', 'pans', 'mother', 'deck']);
 const SAPPER_INTERVAL = 13;
 const SAPPER_REACH = 5.4;
-const SLIP_BOOT_REACH = 7.2;
 const CUFF_REACH = 4.2;
 const HARBOUR_CAPTURE_BONUS = 5000;
 const BARRACKS_SPAWN_MIN = 13;
@@ -85,13 +89,6 @@ const RAMPAGE_TAGS: readonly string[] = [
   'barracks.market',
 ];
 
-const WANTED_PLACES: readonly { at: readonly [number, number, number]; yaw: number }[] = [
-  { at: [65.4, 2.2, 49.4], yaw: 0 },        // Main gate south face
-  { at: [58.4, 2.1, 28.0], yaw: Math.PI / 2 }, // Market Square west face
-  { at: [49.4, 2.4, -4.0], yaw: Math.PI / 2 }, // Crane aisle container face
-  { at: [75.8, 7.6, -59.0], yaw: Math.PI }, // Quay crane cab wall
-];
-
 const FLAK_PIP_DEFS: readonly [string, string][] = [
   ['gun0', 'FLAK 1'],
   ['gun1', 'FLAK 2'],
@@ -112,7 +109,8 @@ const MOTHER_PIP_DEFS: readonly [string, string][] = [
 const RIVAL_PIP_DEFS: readonly [string, string][] = [
   ['rotary', 'ROTARY ARM'],
   ['cannon', 'HEAVY CANNON'],
-  ['jets', 'JUMP JETS'],
+  ['missile', 'SALVO'],
+  ['jets', 'JETS'],
 ];
 
 type BossMode = 'none' | 'flak' | 'mother' | 'rival';
@@ -157,7 +155,9 @@ export class Foreclosure {
   private rivalFrame: RivalFrame | null = null;
   private upgradePod: UpgradePod | null = null;
   private posters: THREE.Group | null = null;
-  private wreckGroup: THREE.Group | null = null;
+  private wreck: ReturnType<typeof downedPackmule> | null = null;
+  private wreckCover: RAPIER.Collider | null = null;
+  private awaitingWreck = false;
   private wreckLight: THREE.PointLight | null = null;
   private wreckSmoke: EmitterHandle | null = null;
   private doorGun: Emplacement | null = null;
@@ -169,6 +169,7 @@ export class Foreclosure {
   private readonly bootFill: HTMLElement;
   private readonly bootClause: Label;
   private bootTotal = 85;
+  private replacementIn = 0;
   private bootElapsed = 0;
   private bootWaiting = false;
   private bootActive = false;
@@ -176,7 +177,6 @@ export class Foreclosure {
   private bootWave2Sent = false;
   private bootDoneSignalled = false;
   private bootUnprompt: (() => void) | null = null;
-  private bootUnmark: (() => void) | null = null;
 
   // Unified Boss HUD (Flak Tower / Old Mother / Harbourmaster Rival Frame)
   private readonly bossEl: HTMLElement;
@@ -216,7 +216,10 @@ export class Foreclosure {
   // Mech Rampage structural liquidation tracker + crane sabotage Sabot drop
   private rampageActive = false;
   private rampageDoneSignalled = false;
-  private readonly rampageTargets = new Set<string>();
+  private readonly rampageTargets = new Map<string, StructuralClusterLike>();
+  private focusTarget: StructuralClusterLike | null = null;
+  private focusRemaining = 0;
+  private clearFocus: (() => void) | null = null;
   private readonly rampageMarkers = new Map<string, () => void>();
   private craneSabotDropped = false;
 
@@ -279,7 +282,7 @@ export class Foreclosure {
     this.ledgerTotal = new Label(ledgerTotalEl);
 
     // Build Tactical Nuke authorization prompt
-    const nukeTextEl = span('fc-nuke-text', 'PRESS [N] OR CALL IN NUKE — LIQUIDATE HOLDFAST');
+    const nukeTextEl = span('fc-nuke-text', '[N]  CONFIRM STRIKE');
     this.nukePromptEl = div(
       'fc-nuke-prompt',
       span('fc-nuke-badge', 'COUNCIL FINAL AUTHORISATION'),
@@ -292,7 +295,7 @@ export class Foreclosure {
     // Track Harbourmaster kill, native cuffing, escape fallback, and sapper deaths
     ctx.events.on('enemy:killed', e => {
       if (this.harbourBody && e.enemy.uid === this.harbourBody.uid && !this.harbourResolved) {
-        this.resolveHarbour(false);
+        this.resolveHarbour('killed');
       }
       if (this.activeSapper && e.enemy.uid === this.activeSapper.uid) {
         this.clearSapperTrack();
@@ -300,14 +303,14 @@ export class Foreclosure {
     });
     ctx.events.on('prisoner:cuffed', e => {
       if (this.harbourBody && e.enemy.uid === this.harbourBody.uid && !this.harbourResolved) {
-        this.resolveHarbour(true);
+        this.resolveHarbour('cuffed');
       }
     });
-    ctx.events.on('enemy:escaped', e => {
-      if (this.harbourBody && e.enemy.uid === this.harbourBody.uid && !this.harbourResolved) {
-        this.resolveHarbour(true);
-      }
-    });
+    for (const event of ['prisoner:freed', 'enemy:escaped'] as const) {
+      ctx.events.on(event, e => {
+        if (this.harbourBody && e.enemy.uid === this.harbourBody.uid) this.resolveHarbour('released');
+      });
+    }
     ctx.events.on('enemy:spawned', e => {
       if (this.deckActive && this.crawler?.root.visible && this.crawler.state.phase === 'deck') {
         this.relocateToDeck(e.enemy as Enemy);
@@ -317,7 +320,7 @@ export class Foreclosure {
     // Bureau Asset Liquidation ticker + crane sabotage Sabot drop
     ctx.events.on('world:liquidated', e => {
       this.recordLiquidation(e.label, e.value);
-      this.onStructureLiquidated(e.label, e.kind, e.position);
+      if (e.kind === 'gantryCrane') this.dropCraneCase();
     });
 
     // Nuke call-in & detonation wiring
@@ -383,6 +386,8 @@ export class Foreclosure {
       this.spawnHarbourmasterAt(pos);
     };
     this.upgradePod = new UpgradePod(this.ctx, this.materials);
+    const frame = this.frame;
+    if (frame) frame.interactionReserved = () => !!this.upgradePod?.takesInteraction || this.canReachPilot();
     this.buildWantedPosters();
     this.buildSlipWreck();
   }
@@ -472,6 +477,10 @@ export class Foreclosure {
         }
         this.sappersOn = false;
         this.clearSapperTrack();
+        if (this.flak?.flattened) {
+          this.runner.signal('flak:flattened');
+          return;
+        }
         this.flak?.setActive(true);
         this.setBossMode('flak');
         return;
@@ -561,7 +570,7 @@ export class Foreclosure {
       for (let i = 0; i < 4; i++) {
         const pip = this.bossPips.get(`gun${i}`);
         if (pip) {
-          const dead = i >= this.flak.aliveCount;
+          const dead = !this.flak.guns[i]?.alive;
           pip.classList.toggle('dead', dead);
           pip.classList.toggle('hot', !dead);
         }
@@ -596,7 +605,9 @@ export class Foreclosure {
       this.bossPhase.set(phaseLabel);
       for (const [id, el] of this.bossPips) {
         const broken = st.hp[id as keyof typeof st.hp] <= 0;
-        const highlight = st.phase === 'deck' && id === 'engine';
+        const highlight = st.phase === 'hunt' ? id.startsWith('track')
+          : st.phase === 'drag' ? id.startsWith('turret') || id === 'launcher'
+          : st.phase === 'deck' && id === 'engine';
         el.classList.toggle('dead', broken);
         el.classList.toggle('hot', highlight && !broken);
       }
@@ -608,20 +619,13 @@ export class Foreclosure {
       const pct = clamp(this.rivalFrame.barFraction());
       this.bossPct.set(`${Math.round(pct * 100)}%`);
       this.bossFill.style.transform = `scaleX(${pct.toFixed(4)})`;
-      const phaseLabel =
-        this.rivalFrame.phase === 'launching' ? 'JUMP-JET LAUNCH!'
-        : this.rivalFrame.phase === 'ejecting' ? 'PILOT EJECTING!'
-        : this.rivalFrame.phase === 'wrecked' ? 'DISABLED'
-        : this.rivalFrame.staggerLeft > 0 ? 'STAGGERED!'
-        : this.rivalFrame.attack === 'cannon' ? 'HEAVY CANNON LOCK'
-        : this.rivalFrame.attack === 'missile' ? 'MISSILE SALVO'
-        : this.rivalFrame.attack === 'jump' ? 'JUMP-JET STOMP'
-        : this.rivalFrame.attack === 'rotary' ? 'ROTARY SUPPRESSION'
-        : 'MECH DUEL';
-      this.bossPhase.set(phaseLabel);
+      this.bossPhase.set(this.rivalFrame.cue());
+      this.bossPips.get('rotary')?.classList.toggle('dead', this.rivalFrame.rotaryBroken);
+      this.bossPips.get('cannon')?.classList.toggle('dead', this.rivalFrame.cannonBroken);
+      this.bossPips.get('missile')?.classList.toggle('hot', this.rivalFrame.attack === 'missile');
       this.bossPips.get('rotary')?.classList.toggle('hot', this.rivalFrame.attack === 'rotary');
       this.bossPips.get('cannon')?.classList.toggle('hot', this.rivalFrame.attack === 'cannon');
-      this.bossPips.get('jets')?.classList.toggle('hot', this.rivalFrame.attack === 'jump' || this.rivalFrame.phase === 'launching');
+      this.bossPips.get('jets')?.classList.toggle('hot', this.rivalFrame.attack === 'jump' || this.rivalFrame.attack === 'ram' || this.rivalFrame.phase === 'launching');
       if (this.rivalFrame.phase === 'wrecked' || this.rivalFrame.phase === 'idle') {
         this.setBossMode('none');
       }
@@ -721,7 +725,7 @@ export class Foreclosure {
       this.stopBarracks();
       return;
     }
-    const livingEnemies = this.ctx.enemies.alive.length;
+    let livingEnemies = this.ctx.enemies.alive.length;
     for (const [tag, spawner] of this.barracksSpawners) {
       if (!destruction.isClusterAlive(tag)) {
         spawner.unmark?.();
@@ -732,7 +736,7 @@ export class Foreclosure {
       spawner.timer -= dt;
       if (spawner.timer > 0) continue;
       spawner.timer = rand(BARRACKS_SPAWN_MIN, BARRACKS_SPAWN_MAX);
-      if (livingEnemies >= BARRACKS_POP_CAP) continue;
+      if (livingEnemies + 2 > BARRACKS_POP_CAP) continue;
 
       const cluster = destruction.getCluster(tag);
       const door = cluster?.spawnPoint ?? cluster?.center;
@@ -740,7 +744,7 @@ export class Foreclosure {
       const roster: readonly EnemyId[] = ['trooper', Math.random() < 0.45 ? 'rocketeer' : 'gunner'];
       for (let i = 0; i < roster.length; i++) {
         _v.set(door.x + (i === 0 ? -0.9 : 0.9), door.y, door.z + rand(-0.6, 0.6));
-        this.manager.spawn(roster[i]!, _v);
+        if (this.manager.spawn(roster[i]!, _v)) livingEnemies++;
       }
     }
   }
@@ -782,7 +786,7 @@ export class Foreclosure {
 
     for (const c of candidates) {
       const key = c.tag || c.id;
-      this.rampageTargets.add(key);
+      this.rampageTargets.set(key, c);
       if (c.kind === 'cannery' || c.kind === 'marketHall' || c.kind === 'gantryCrane') {
         const unmark = this.ctx.hud.marker(
           c.center.clone().setY(c.center.y + 6),
@@ -794,19 +798,17 @@ export class Foreclosure {
     }
   }
 
-  private onStructureLiquidated(label: string, kind: string, position: THREE.Vector3): void {
-    const isCrane = kind === 'gantryCrane' || kind === 'quayCrane' || /crane/i.test(label);
-    if (isCrane && !this.craneSabotDropped) {
-      this.craneSabotDropped = true;
-      const dropPos = _v.set(position.x, 0, position.z);
-      const host = this.runner.host as unknown as GameHost;
-      if (host.racks) {
-        host.racks.pull('sabot');
-        host.racks.add('sabot', { at: [dropPos.x, dropPos.y, dropPos.z] }, () => this.runner.signal('took:sabot'));
-      }
-      this.ctx.hud.feed('CRANE DOWN — SABOT RIFLE DROPPED IN WRECKAGE!', '#ffd447');
-      this.runner.signal('fc:craneDown');
-    }
+  private dropCraneCase(): void {
+    if (this.craneSabotDropped || this.runner.beat?.id === 'ending') return;
+    const racks = (this.runner.host as GameHost).racks;
+    // Move the original reward, including the pickup callback that makes it
+    // survive redeploys. An already collected case stays collected.
+    const took = racks.pull('sabot');
+    if (!took) return;
+    this.craneSabotDropped = true;
+    racks.add('sabot', PLACES.craneSalvage!, took);
+    this.ctx.hud.feed('GANTRY DOWN · SABOT CASE IN THE CRANE AISLE', '#ffd447');
+    this.runner.signal('fc:craneDown');
   }
 
   private updateRampage(): void {
@@ -817,11 +819,19 @@ export class Foreclosure {
       this.runner.signal('fc:rampageDone');
       return;
     }
+    // Keep every site on the compass, but lead the eye to just one.
+    // Bias the current target so crossing a bisector doesn't flicker.
+    let next: StructuralClusterLike | null = null;
+    let nearest = Infinity;
     let alive = 0;
-    for (const key of this.rampageTargets) {
-      const isUp = destruction.isClusterAlive(key);
-      if (isUp) {
+    for (const [key, site] of this.rampageTargets) {
+      if (site.tag ? destruction.isClusterAlive(key) : !site.collapsed) {
         alive++;
+        const distance = site.center.distanceTo(this.ctx.player.position) - (this.focusTarget === site ? 14 : 0);
+        if (distance < nearest) {
+          nearest = distance;
+          next = site;
+        }
       } else {
         const unmark = this.rampageMarkers.get(key);
         if (unmark) {
@@ -830,9 +840,18 @@ export class Foreclosure {
         }
       }
     }
+    if (this.focusTarget !== next || this.focusRemaining !== alive) {
+      this.clearFocus?.();
+      this.focusTarget = next;
+      this.focusRemaining = alive;
+      this.clearFocus = next ? this.ctx.hud.marker(
+        next.center.clone().setY(next.center.y + 1),
+        `${next.label} · ${alive} LEFT`, '#ffc14a', true,
+      ) : null;
+    }
     if (alive === 0) {
       this.rampageDoneSignalled = true;
-      this.ctx.hud.feed('HOLDFAST STRUCTURES LIQUIDATED — ADVANCE TO HARBOUR WALL', '#7ee787');
+      this.ctx.hud.feed('ALL SITES LIQUIDATED', '#7ee787');
       this.runner.signal('fc:rampageDone');
     }
   }
@@ -841,6 +860,9 @@ export class Foreclosure {
     this.rampageActive = false;
     this.rampageDoneSignalled = false;
     this.rampageTargets.clear();
+    this.clearFocus?.();
+    this.clearFocus = this.focusTarget = null;
+    this.focusRemaining = 0;
     for (const unmark of this.rampageMarkers.values()) unmark();
     this.rampageMarkers.clear();
   }
@@ -977,41 +999,39 @@ export class Foreclosure {
   // -----------------------------------------------------------------------------------------------
 
   private buildSlipWreck(): void {
-    const b = new ModelBuilder();
-    // Crashed Bureau Packmule fuselage tail & crumpled wing on the Slip floor beside courierWreck.
-    b.box(3.4, 2.2, 6.2, '#1f2328', { at: [0, 1.1, 0], rot: [0.12, 0.35, -0.26] });
-    b.box(1.4, 1.6, 5.4, '#181b20', { at: [1.8, 1.6, -4.4], rot: [0.22, 0.55, -0.18] });
-    b.box(5.8, 0.35, 1.8, '#282d34', { at: [-2.6, 1.0, 0.6], rot: [-0.08, 0.2, 0.34] });
-    b.box(0.4, 2.0, 1.6, '#b82a20', { at: [2.4, 2.5, -6.4], rot: [0.18, 0.55, -0.24] });
-    // Red Bureau warning beacon light housing on the broken fuselage spine.
-    b.glow(new THREE.BoxGeometry(0.32, 0.18, 0.32), '#ff3322', 3.4, { at: [0.2, 2.35, 0.4] });
-    // Scattered cargo crates & bent harness framing the Slip defence.
-    b.box(1.8, 1.2, 2.2, '#3a4048', { at: [-4.6, 0.6, 2.8], rot: [0, 0.45, 0] });
-    b.box(1.4, 0.9, 1.4, '#4c3e2e', { at: [-3.4, 0.45, 4.4], rot: [0, -0.2, 0] });
-    b.box(1.6, 1.0, 2.0, '#3a4048', { at: [4.2, 0.5, 2.2], rot: [0, -0.5, 0] });
-    const group = this.materials.group(b);
-
+    this.wreck = downedPackmule(this.materials);
+    const { group } = this.wreck;
     const at = PLACES.courierWreck!.at;
-    group.position.set(at[0], at[1], at[2]);
+    group.position.set(...at);
     group.visible = false;
     this.ctx.render.scene.add(group);
-    this.wreckGroup = group;
-
-    const fireLight = new THREE.PointLight(0xff6b22, 0, 22, 1.6);
-    fireLight.position.set(at[0], at[1] + 2.8, at[2]);
-    this.ctx.render.scene.add(fireLight);
-    this.wreckLight = fireLight;
+    this.wreckLight = new THREE.PointLight(0xff6b22, 0, 15, 1.65);
+    this.wreckLight.position.set(at[0] - 1.4, at[1] + 2.8, at[2] + 0.8);
+    this.ctx.render.scene.add(this.wreckLight);
   }
 
   private showSlipWreck(on: boolean): void {
-    if (this.wreckGroup) this.wreckGroup.visible = on;
-    if (this.wreckLight) this.wreckLight.intensity = on ? 2.4 : 0;
-    if (on && !this.wreckSmoke && this.wreckGroup) {
-      this.wreckSmoke = this.ctx.fx.attachEmitter(this.wreckGroup, 'fireTrail', undefined, 900);
+    if (!this.wreck) return;
+    const { group, hull } = this.wreck;
+    const host = this.runner.host as GameHost;
+    this.awaitingWreck = on && !!host.courier?.visible;
+    if (this.awaitingWreck) return;
+    group.visible = on;
+    if (this.wreckLight) this.wreckLight.intensity = on ? 24 : 0;
+    if (on && !this.wreckSmoke) {
+      this.wreckSmoke = this.ctx.fx.attachEmitter(hull, 'fireTrail', undefined, 900);
+      // The tilted cabin is real cover against the north ramp. Stay clear of the seat and the Frame pad.
+      this.wreckCover = this.ctx.physics.addStaticBox(
+        _v.copy(group.position).add(hull.position), _v2.set(1.28, 1.08, 2.36), hull.quaternion, 'metal',
+      );
     }
-    if (!on && this.wreckSmoke) {
-      this.wreckSmoke.stop();
+    if (!on) {
+      this.wreckSmoke?.stop();
       this.wreckSmoke = null;
+      if (this.wreckCover?.isValid()) this.ctx.physics.world.removeCollider(this.wreckCover, true);
+      this.wreckCover = null;
+      if (this.doorGun) this.callins?.emplacements.remove(this.doorGun);
+      this.doorGun = null;
     }
     // Place the torn-off courier door gun as a usable Level 3 Minigun emplacement facing the Slip's north/west ramps.
     if (on && !this.doorGun && this.callins?.emplacements) {
@@ -1040,11 +1060,6 @@ export class Foreclosure {
     if (f && !f.occupied) {
       f.stand(_v.set(...m.at), m.yaw ?? Math.PI);
     }
-    this.bootUnmark = this.ctx.hud.marker(
-      new THREE.Vector3(m.at[0], m.at[1] + 4.2, m.at[2]),
-      'DISTRAINT FRAME',
-      '#ffb400',
-    );
   }
 
   private updateSlipReady(): void {
@@ -1058,7 +1073,7 @@ export class Foreclosure {
         const key = this.ctx.input.labelFor?.('interact') ?? 'E';
         this.bootUnprompt = this.ctx.hud.follow(
           new THREE.Vector3(m.at[0], m.at[1] + 3.2, m.at[2]),
-          `PRESS [${key}] — INITIATE FRAME BOOT SEQUENCE`,
+          `[${key}] START FRAME`,
           '#ffd447',
         );
       }
@@ -1066,8 +1081,6 @@ export class Foreclosure {
         this.bootWaiting = false;
         this.bootUnprompt?.();
         this.bootUnprompt = null;
-        this.bootUnmark?.();
-        this.bootUnmark = null;
         this.ctx.audio.play('steam_burst', { pitch: 0.9, volume: 0.85 });
         this.ctx.audio.play('metal_groan', { pitch: 0.75, volume: 0.85 });
         this.ctx.hud.feed('FRAME BOOT SEQUENCE INITIATED — HOLD THE SLIP!', '#ffb400');
@@ -1084,8 +1097,6 @@ export class Foreclosure {
     this.bootWaiting = false;
     this.bootUnprompt?.();
     this.bootUnprompt = null;
-    this.bootUnmark?.();
-    this.bootUnmark = null;
     this.bootTotal = seconds;
     this.bootElapsed = 0;
     this.bootActive = true;
@@ -1107,15 +1118,14 @@ export class Foreclosure {
     this.bootActive = false;
     this.bootUnprompt?.();
     this.bootUnprompt = null;
-    this.bootUnmark?.();
-    this.bootUnmark = null;
     this.bootEl.classList.remove('on');
   }
 
-  private updateBootHud(): void {
+  private updateBootHud(rate = 1): void {
     const pct = clamp(this.bootTotal > 0 ? this.bootElapsed / this.bootTotal : 1);
     const whole = Math.floor(pct * 100);
-    this.bootPct.set(`${whole}%`);
+    const fast = rate > 1;
+    this.bootPct.set(`${fast ? 'FAST BOOT ×3  ·  ' : ''}${whole}%`);
     this.bootFill.style.transform = `scaleX(${pct.toFixed(4)})`;
     const idx = Math.floor(this.bootElapsed / 7.5) % BOOT_CLAUSES.length;
     this.bootClause.set(BOOT_CLAUSES[idx]!);
@@ -1155,17 +1165,19 @@ export class Foreclosure {
     // Warning copy
     g.fillStyle = '#14171c';
     g.font = 'bold 18px monospace';
-    g.fillText('REPORT RED GOGGLES', 128, 274);
+    g.fillText('REPORT RED GOGGLES', 128, 274, 214);
     g.font = 'bold 14px monospace';
-    g.fillText('SIGHTED: PORT VELL / CARROW', 128, 302);
-    g.fillText('11 PORTS — DAY 1 — DO NOT ENGAGE', 128, 326);
+    g.fillText('PORT VELL  /  CARROW', 128, 300, 214);
+    g.fillText('11 PORTS  ·  DAY 1', 128, 319, 214);
+    g.fillStyle = '#a1201b';
+    g.fillText('DO NOT ENGAGE', 128, 339, 214);
     g.strokeStyle = '#181c20';
     g.lineWidth = 4;
     g.strokeRect(10, 10, 236, 340);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05, emissiveMap: tex, emissive: 0x535043 });
     const geo = new THREE.PlaneGeometry(1.15, 1.62);
     const group = new THREE.Group();
     for (const p of WANTED_PLACES) {
@@ -1248,9 +1260,9 @@ export class Foreclosure {
           : _v.set(...PLACES.rivalSpawn!.at);
     at.y = Math.max(0, at.y);
 
-    const e = this.manager.spawn('warden', at) as Enemy | null;
+    const e = this.manager.spawn('trooper', at) as Enemy | null;
     if (!e) {
-      this.resolveHarbour(true);
+      this.resolveHarbour('released');
       return;
     }
 
@@ -1266,6 +1278,8 @@ export class Foreclosure {
     const outpost = this.manager.outpost;
     if (s && outpost) {
       this.harbourUsesNativePrisoner = true;
+      s.silent = true;
+      s.noLastStand = true;
       s.holdout = false;
       outpost.collapse(s, 'surrender');
       outpost.onSurrender(s);
@@ -1278,45 +1292,57 @@ export class Foreclosure {
       this.harbourUsesNativePrisoner = false;
       e.attacks = [];
       e.behaviours = [];
-      e.barkAt = Infinity;
       e.mode = 'hold';
       e.face = 'player';
       pose(e, 'handsUp');
     }
 
     this.harbourBody = e;
-    this.harbourUnmark = this.ctx.hud.marker(e.position, 'HARBOURMASTER', '#ffc14a');
+    e.barkAt = Infinity;
+  }
+
+  private canReachPilot(): boolean {
+    const h = this.harbourBody;
+    if (!h || this.harbourResolved || this.ctx.player.parked) return false;
+    if (this.harbourUsesNativePrisoner) return this.manager.outpost?.captives.promptTarget()?.e === h;
+    return this.ctx.player.position.distanceToSquared(h.position) <= CUFF_REACH ** 2;
   }
 
   private updateHarbourmaster(): void {
     const h = this.harbourBody;
     if (!h || this.harbourResolved) return;
     if (!h.alive) {
-      this.resolveHarbour(false);
+      this.resolveHarbour('killed');
       return;
+    }
+    // Leave room for the prisoner interaction when the player is on foot.
+    const close = this.canReachPilot();
+    if (close && this.harbourUnmark) {
+      this.harbourUnmark();
+      this.harbourUnmark = null;
+    } else if (!close && !this.harbourUnmark) {
+      this.harbourUnmark = this.ctx.hud.follow(h.center, 'HARBOURMASTER', '#ffc14a', false, true);
     }
     // When native Outpost prisoner system is active, prisoners.ts handles Hold-`E` cuffing & airlift.ts emits `prisoner:cuffed`.
     if (this.harbourUsesNativePrisoner) {
       const s = soldierOf(h);
       if (s && s.cuffed) {
-        this.resolveHarbour(true);
+        this.resolveHarbour('cuffed');
       }
       return;
     }
     // Fallback interactive cuff when Outpost is not active
-    const p = this.ctx.player.position;
-    const d = p.distanceTo(h.position);
-    if (d <= CUFF_REACH && !this.ctx.player.parked) {
+    if (close) {
       if (!this.harbourUnprompt) {
         const key = this.ctx.input.labelFor?.('interact') ?? 'E';
         this.harbourUnprompt = this.ctx.hud.follow(
           _v.copy(h.position).setY(h.position.y + 2.0).clone(),
-          `HOLD [${key}] CUFF HARBOURMASTER (+$5,000)`,
+          `[${key}] CUFF HARBOURMASTER (+$5,000)`,
           '#ffc14a',
         );
       }
       if (this.ctx.input.pressed('interact')) {
-        this.resolveHarbour(true);
+        this.resolveHarbour('cuffed');
       }
     } else if (this.harbourUnprompt) {
       this.harbourUnprompt();
@@ -1324,18 +1350,21 @@ export class Foreclosure {
     }
   }
 
-  private resolveHarbour(cuffed: boolean): void {
+  private resolveHarbour(outcome: 'killed' | 'cuffed' | 'released'): void {
     if (this.harbourResolved) return;
     this.harbourResolved = true;
+    this.ui.clearHint();
     this.harbourUnmark?.();
     this.harbourUnmark = null;
     this.harbourUnprompt?.();
     this.harbourUnprompt = null;
-    if (cuffed) {
+    if (outcome === 'cuffed') {
       this.ctx.audio.play('metal_clang', { pitch: 1.35, volume: 0.65 });
       this.ctx.progression.award(HARBOUR_CAPTURE_BONUS, 'HARBOURMASTER DETAINED', this.harbourBody?.position);
       this.ctx.hud.feed('HARBOURMASTER CUFFED — EXTRACTION DRONE INBOUND (+$5,000 BONUS)', '#ffc14a');
       this.runner.signal('fc:cuffed');
+    } else if (outcome === 'released') {
+      this.ctx.hud.feed('HARBOURMASTER RELEASED · NO CAPTURE BONUS', '#ffc14a');
     } else {
       this.ctx.hud.feed('HARBOURMASTER REMOVED — PROCESSING FEE ADJUSTED', '#e23a2c');
       this.runner.signal('fc:killed');
@@ -1360,9 +1389,8 @@ export class Foreclosure {
     }
 
     const key = this.ctx.input.labelFor?.('callinNuke') ?? 'N';
-    this.nukePromptText.set(`PRESS [${key}] OR CALL IN NUKE — LIQUIDATE HOLDFAST`);
+    this.nukePromptText.set(`[${key}]  CONFIRM STRIKE`);
     this.nukePromptEl.classList.add('on');
-    this.ctx.hud.feed(`TACTICAL NUKE AUTHORISED — PRESS [${key}] TO LIQUIDATE HOLDFAST`, '#ff5b4c');
   }
 
   private updateNukeAuth(): void {
@@ -1379,12 +1407,11 @@ export class Foreclosure {
       cm.mark.point.copy(NUKE_TARGET);
       cm.mark.heading.set(1, 0, 0);
       cm.fly('nuke');
-      this.ctx.hud.feed('TACTICAL NUKE LAUNCHED — IMPACT ON HOLDFAST INBOUND!', '#ff5b4c');
     }
   }
 
   private onNukeDetonated(): void {
-    if (this.nukeDetonated) return;
+    if (!this.nukeAuthorized || this.nukeDetonated) return;
     this.nukeDetonated = true;
     this.nukeAuthorized = false;
     this.nukeLaunched = true;
@@ -1406,6 +1433,31 @@ export class Foreclosure {
   // Frame update & reset
   // -----------------------------------------------------------------------------------------------
 
+  /** Losing the hull ejects the pilot alive. A parked replacement leaves
+   * the choice to fight on foot and preserves all damage already dealt. */
+  private updateReplacement(dt: number): void {
+    const beat = this.runner.beat;
+    if (!beat || !FRAME_FIGHTS.has(beat.id) || this.harbourBody || !this.ctx.player.alive) {
+      this.replacementIn = 0;
+      return;
+    }
+    const frame = this.frame;
+    if (!frame || frame.deployed || frame.occupied || frame.health > 0) {
+      this.replacementIn = 0;
+      return;
+    }
+    if (this.replacementIn === 0) {
+      this.ctx.hud.feed('REPLACEMENT FRAME  ·  6 SECONDS', '#ffc14a');
+      this.replacementIn = 6;
+    }
+    this.replacementIn = Math.max(0, this.replacementIn - dt);
+    if (this.replacementIn > 0) return;
+    const mark = beat.id === 'foreclosure' ? PLACES.slipRampTop! : beat.id === 'flak' || beat.id === 'pans' && this.ctx.player.position.x > -12 ? PLACES.harbour! : PLACES.pans!;
+    frame.deploy(_v.set(...mark.at), mark.yaw ?? 0);
+    if (this.upgradePod?.installed || beat.id !== 'foreclosure' && beat.id !== 'flak') frame.installWeapon('howitzer105', true);
+    this.ctx.hud.feed('REPLACEMENT FRAME READY', '#ffc14a');
+  }
+
   update(dt: number): void {
     if (!this.builtWorld) return;
 
@@ -1415,14 +1467,18 @@ export class Foreclosure {
     this.rivalFrame?.update(dt);
     this.upgradePod?.update(dt);
 
+    if (this.awaitingWreck) this.showSlipWreck(true);
     if (this.wreckLight && this.wreckLight.intensity > 0) {
-      this.wreckLight.intensity = 2.0 + Math.sin(this.ctx.time.elapsed * 9.3) * 0.45 + rand(-0.15, 0.15);
+      this.wreckLight.intensity = 24 + Math.sin(this.ctx.time.elapsed * 9.3) * 4 + rand(-2, 2);
     }
 
+    this.updateReplacement(dt);
     this.updateSlipReady();
     if (this.bootActive) {
-      this.bootElapsed += dt;
-      this.updateBootHud();
+      const wave = this.bootWave2Sent ? 2 : this.bootWave1Sent ? 1 : 0;
+      const rate = bootRate(wave, this.runner);
+      this.bootElapsed += dt * rate;
+      this.updateBootHud(rate);
       if (!this.bootWave1Sent && this.bootElapsed >= 24) {
         this.bootWave1Sent = true;
         this.runner.signal('fc:slipWave1');
@@ -1451,6 +1507,7 @@ export class Foreclosure {
   }
 
   clear(): void {
+    this.replacementIn = 0;
     this.stopSlipBoot();
     this.stopBarracks();
     this.clearRampage();

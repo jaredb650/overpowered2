@@ -20,6 +20,8 @@ export interface Mark {
   yaw?: number;
   /** On a route: seconds to hover or wait here. */
   hold?: number;
+  /** Fixed flight time into this mark, in seconds. */
+  travel?: number;
   /** On a ride: the aircraft takes a hit here, and flies the rest of the way on fire. */
   hit?: boolean;
 }
@@ -104,6 +106,8 @@ export interface Shot {
 
 export interface Cutscene {
   shots: readonly Shot[];
+  /** Track live action (e.g. a falling aircraft) on simulation time. */
+  simulationTime?: boolean;
   /** Somebody to look at, standing here for as long as the film runs. */
   figure?: Mark;
   /** The picture stays down when it ends, for a film the mission does not come back from. */

@@ -110,7 +110,6 @@ describe('Foreclosure', () => {
       'frame board',
       'frame board',
       'frame board',
-      'frame board',
     ]);
   });
 

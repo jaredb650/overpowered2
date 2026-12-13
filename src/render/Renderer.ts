@@ -373,6 +373,15 @@ export class Renderer implements RenderSystem {
       this.fog.density = 0.0029;
       this.fog.bakedGain = 1.2;
       this.fog.moonGain = 2.2;
+    } else if (preset === 'harbour') {
+      this.moon.color.setRGB(1.0, 0.655, 0.37);
+      this.moon.intensity = 2.75;
+      this.engine.opMoonDir.value.set(0.63, 0.245, -0.76).normalize();
+      this.volume.skyZenith = [0.135, 0.205, 0.326];
+      this.volume.skyHorizon = [0.46, 0.275, 0.272];
+      this.fog.density = 0.00445;
+      this.fog.bakedGain = 1.36;
+      this.fog.moonGain = 1.82;
     } else if (preset === 'dawn') {
       this.moon.color.setRGB(1.0, 0.79, 0.54);
       this.moon.intensity = 3.2;

@@ -241,6 +241,8 @@ export class Frame {
   private flameIn = 0;
   private smokeFxIn = 0;
   private interactGuard = 0;
+  /** Nearby mission interactions (e.g. an upgrade installation) take priority over exit. */
+  interactionReserved?: () => boolean;
   private trampleClock = 0;
   private readonly trampleTimes = new Map<number, number>();
   private wasStomping = false;
@@ -703,7 +705,9 @@ export class Frame {
     this.deployed = false;
     this.collapsedPose = null;
     const f = feet.clone();
-    const unmark = this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_COLOR);
+    // Holdfast already routes the player to this pad and hands over to the proximity prompt.
+    const unmark = this.ctx.campaign?.runner?.mission.id === 'foreclosure' ? null
+      : this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_COLOR);
     this.kneelState = { feet: f, yaw, done, unprompt: null, unmark, standing: -1 };
     this.poseKneeling(1);
     this.ctx.audio.play('steam_burst', { position: f, pitch: 0.65, volume: 0.8 });
@@ -915,7 +919,7 @@ export class Frame {
     this.tickSapper(dt);
     const { input, player, camera } = this.ctx;
     // E disembarks cleanly like a vehicle, leaving the mech parked on the map.
-    if (!seat.noWayOut && this.interactGuard <= 0 && input.pressed('interact')) {
+    if (!seat.noWayOut && this.interactGuard <= 0 && input.pressed('interact') && !this.interactionReserved?.()) {
       this.leave();
       return;
     }
@@ -1077,7 +1081,7 @@ export class Frame {
     this.sayParked(dt);
     const { hud, input, player } = this.ctx;
     const feet = this.walker.feet;
-    const near = player.alive && !this.rig.occupied
+    const near = player.alive && !this.rig.occupied && !this.interactionReserved?.()
       && Math.hypot(player.position.x - feet.x, player.position.z - feet.z) <= FRAME.hull.boardReach
       && Math.abs(player.position.y - feet.y) < 3.5;
     if (near && !this.unprompt) {
@@ -1111,7 +1115,7 @@ export class Frame {
     const feet = this.walker.feet;
     const pct = Math.ceil((this.health / this.maxHealth) * 100);
     this.markerPos.set(feet.x, feet.y + 6.4, feet.z);
-    this.unmark = this.ctx.hud.marker(this.markerPos, `DISTRAINT 4 · ${pct}%`, FRAME_COLOR);
+    this.unmark = this.ctx.hud.marker(this.markerPos, `DISTRAINT 4 · ${pct}%`, FRAME_COLOR, this.ctx.campaign?.runner?.mission.id === 'foreclosure');
   }
 
   private clearParkedUi(): void {

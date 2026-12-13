@@ -311,9 +311,10 @@ export class AudioEngine implements AudioSystem {
         this.endRun();
       }
     });
-    // The Outpost opens every checkpoint with its own cue, including on co-op redeploy.
+    // Each scored campaign opens every checkpoint with its own cue, including on co-op redeploy.
     events.on('run:start', () => {
-      if (this.ctx.campaign?.runner?.mission.id !== 'outpost') this.music('easy');
+      const mission = this.ctx.campaign?.runner?.mission.id;
+      if (mission !== 'outpost' && mission !== 'foreclosure') this.music('easy');
     });
     events.on('wave:start', ({ wave }) => { if (wave >= 10) this.music('hard'); });
   }

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx } from '../../core/contracts';
 import { EventBus } from '../../core/events';
+import { Physics } from '../../physics/Physics';
 import {
   FLAK_BLOCK_HP,
   FLAK_COLLAPSE_SECONDS,
@@ -144,6 +145,47 @@ function makeEnv(): MockEnv {
 }
 
 describe('FlakTower (destructible Tier-3 reinforced concrete)', () => {
+  it('carries harbour lamps with each broken bay and drops matching convex pieces over a walkable ruin', async () => {
+    const env = makeEnv(), physics = await Physics.create();
+    const scene = env.ctx.render.scene;
+    const tower = new FlakTower({ ...env.ctx, physics }, null);
+    try {
+      physics.addStaticBox(new THREE.Vector3(20, -0.2, -105), new THREE.Vector3(70, 0.2, 70), null, 'concrete');
+      const gallery = tower.blocks.find(b => b.id === 'facade_east_upper')!;
+      expect(gallery.mesh.getObjectByName('Harbour lamps')).toBeDefined();
+      const top = new THREE.Box3().setFromObject(tower.blocks.find(b => b.id === 'roof_0')!.mesh).max.y;
+      expect(top).toBeGreaterThan(28);
+      tower.direct(gallery.collider!, gallery.worldCenter, FLAK_BLOCK_HP, 'shell', 'frame_howitzer');
+      expect(gallery.mesh.visible).toBe(false);
+      const sections = scene.children.filter(m => m.name === 'Sheared tower section');
+      expect(sections.length).toBeGreaterThan(2);
+      let sectionsWithHulls = 0;
+      physics.world.forEachRigidBody(body => {
+        if (body.collider(0).shapeType() === physics.R.ShapeType.ConvexPolyhedron) sectionsWithHulls++;
+      });
+      expect(sectionsWithHulls).toBe(sections.length);
+      for (const idx of [0, 1, 2]) {
+        const pier = tower.blocks.find(b => b.id === 'pier_foundation_' + idx)!;
+        tower.direct(pier.collider!, pier.worldCenter, FLAK_BLOCK_HP, 'shell', 'frame_howitzer');
+      }
+      for (let i = 0; i < 180; i++) {
+        physics.step(1 / 60);
+        tower.update(1 / 60);
+        expect(physics.world.bodies.len()).toBeLessThanOrEqual(48);
+      }
+      expect(tower.flattened).toBe(true);
+      const ruin = scene.getObjectByName('Harbour rubble')!;
+      expect(ruin.visible).toBe(true);
+      expect(new THREE.Box3().setFromObject(ruin).max.y).toBeLessThanOrEqual(1.2);
+      tower.reset();
+      expect(physics.world.bodies.len()).toBe(0);
+      expect(gallery.mesh.visible).toBe(true);
+    } finally {
+      tower.dispose();
+      physics.world.free();
+    }
+  });
+
   it('builds 20+ modular concrete structural blocks and 4 roof AA guns', () => {
     const env = makeEnv();
     const tower = new FlakTower(env.ctx, null);

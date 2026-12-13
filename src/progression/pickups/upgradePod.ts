@@ -321,6 +321,11 @@ export class UpgradePod {
     camera.addTrauma(Math.max(0.1, 0.72 - d / 95));
   }
 
+  /** Reserve the shared interaction button while the module is descending or available. */
+  get takesInteraction(): boolean {
+    return this.active && this.isInReach();
+  }
+
   private isInReach(): boolean {
     const { player } = this.ctx;
     if (!player.alive) return false;

@@ -1686,19 +1686,19 @@ export class OldMother implements ExtraTarget {
     if (this.state.phase === 'hunt') {
       for (const b of this.boxes) {
         if ((b.id === 'trackL' || b.id === 'trackR') && this.state.hp[b.id] > 0) {
-          b.unmark = hud.follow(b.center, b.label, '#ff5a3a');
+          b.unmark = hud.follow(b.center, b.label, '#ff5a3a', false, true);
         }
       }
     } else if (this.state.phase === 'drag') {
       for (const b of this.boxes) {
         if ((b.id === 'turretF' || b.id === 'turretA' || b.id === 'launcher') && this.state.hp[b.id] > 0) {
-          b.unmark = hud.follow(b.center, b.label, '#ff3b3b');
+          b.unmark = hud.follow(b.center, b.label, '#ff3b3b', false, true);
         }
       }
     } else if (this.state.phase === 'deck') {
       const eng = this.boxes.find(b => b.id === 'engine');
       if (eng && this.state.hp.engine > 0) {
-        eng.unmark = hud.follow(eng.center, 'STERN ENGINE — DESTROY', '#ffaa20');
+        eng.unmark = hud.follow(eng.center, 'STERN ENGINE — DESTROY', '#ffaa20', false, true);
       }
     }
   }
