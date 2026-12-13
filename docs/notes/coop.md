@@ -1183,8 +1183,8 @@ No picture of its own hits went to the shooter in either. The wire lane will mak
 (a hit, a cut and a death shown once; a guest's own hit drawn at once and answered without a picture; the four corrections; a
 dropped claim forgotten; a late kill announced once and what waited on the body run).
 
-`tools/scripts/coop-gore-shots.mjs`: three pages (host, a guest who shoots, a guest who watches). Seven shots, each fired once by
-the host and once by the guest: pistol, rifle, shotgun point-blank, rocket, sword, a shotgun to the leg, a headshot kill. It reads
+`tools/scripts/coop-gore-shots.mjs`: three pages (host, a guest who shoots, a guest who watches). The host and guest each try nine cases.
+They cover pistol, sustained fire, rifle, shotgun, rocket, sword against full and low health, a limb hit and a headshot kill. It reads
 from every page what its gore, effects, sound and HUD were asked to do and checks: the guest's first blood is on the frame its gun
 fired; the host answered; every screen wounds as often and as deep as the host decided, throws the puffs, cuts the same limbs off
 the living body, leaves the body in the same state or kills it the same kind of way; nobody but the shooter gets a marker or a

@@ -109,3 +109,30 @@ BB_REPS=5 BB_EVENTS=hit BB_SYNC=1 node tools/shot.mjs --port 57391 --url '/?auto
 ```
 
 Repeat both probes with `gore3=0` and a fresh output path. The pass changes presentation and fall reactions. It leaves authored execution timing, combat balance and the network protocol in place. Wetness and liquid sheets use local approximations with fixed budgets.
+
+## 8. Co-op and rollout
+
+A production demo build ran on localhost with three browser pages in a Crucible lobby. The original sword fixture expected a full-health target to die. Its remaining health was 23 on all three pages for both shooters, including a repeat with all eight features disabled before boot. The harness now checks that original contact as a survival case and separately tests a kill with a 30-health fixture. The game still decides all damage.
+
+All 341 checks passed across nine cases. In all six bullet cases, the guest drew first blood on the same frame as firing. The host and guest both received one kill in the lethal sword case. There were no page exceptions. The outer browser log recorded three cancelled asset requests across lobby navigation. All three assets returned HTTP 200 on direct verification. This uses local loopback with audio suspended and sparse drawing. It checks sound events and timing, not the audible mix or real internet latency.
+
+```sh
+node tools/shot.mjs --port 57392 --w 960 --h 600 --wait 500 --timeout 440 --quiet --script tools/scripts/coop-gore-shots.mjs --out tools/out/gore3-pass/party/shots.png
+```
+
+### How to try it
+
+On a normal checkout of `feat/gore3-1212` with the locked dependencies, run `npm run dev -- --port 57391 --strictPort`. Open the range at `http://127.0.0.1:57391/?map=range&gore3=1`. Reload the same scene with `gore3=0` for the old behaviour. For a normal game use `http://127.0.0.1:57391/`. Query switches apply on page load. A full source rollback uses the original commit listed at the top. No deployment or changes to the development branch were made.
+
+| Checkpoint | Commit |
+| --- | --- |
+| Original capture | `55d66e211` |
+| First frame | `2ae47af3f` |
+| Liquid sheets | `ef35137ce` |
+| Repeated damage | `3c2c32f1b` |
+| Bracing | `93ca680b6` |
+| Transfer | `b205a2b5b` |
+| Contact and audio, final game code | `9ccbc5850` |
+| Execution checks | `285e6c3af` |
+
+The transfer checkpoint alone had a type-check error in a guard. Use the contact and audio checkpoint or later for a clean build.
