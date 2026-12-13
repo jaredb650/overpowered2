@@ -41,6 +41,27 @@ describe('the impact puff', () => {
   const at = new THREE.Vector3(0, 1.2, 0);
   const dir = new THREE.Vector3(0, 0, -1);
 
+  it('changes the liquid shader without moving landings or adding records to a burst', () => {
+    const before = DevFlags.fluidDrops;
+    const rng = vi.spyOn(Math, 'random').mockReturnValue(0.72);
+    try {
+      const capture = (enabled: boolean) => {
+        DevFlags.fluidDrops = enabled;
+        const b = layer();
+        const mat = (b.ring.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        expect(!!mat.defines.OP2_FLUID_DROPS).toBe(enabled);
+        rng.mockClear();
+        const landing = { ...b.begin(1, 0, null, 0.8).add(0, 1.2, 0, 2.5, 1, -4.5, 0.029, 0.05, 0.6) };
+        bloodPuff(core(b, 2), at, dir, 1, 1.15, 'shotgun');
+        return { landing, count: b.ring.countLive(2.04), rng: rng.mock.calls.length, data: b.ring.data.slice(0, 16 * 24) };
+      };
+      expect(capture(true)).toEqual(capture(false));
+    } finally {
+      DevFlags.fluidDrops = before;
+      rng.mockRestore();
+    }
+  });
+
   it('emits an immediate liquid splash web, billowing mist, splatter plume and fast streaks that expire cleanly', () => {
     const blood = layer();
     bloodPuff(core(blood), at, dir, 0.3);

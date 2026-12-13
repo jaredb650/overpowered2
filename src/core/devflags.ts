@@ -25,6 +25,7 @@ const on = (name: string): boolean => query?.get(name) !== '0';
 const gore3 = (name: string) => on('gore3') && on(name);
 export const DevFlags = {
   liquidSheets: gore3('liquidSheets'),
+  fluidDrops: gore3('fluidDrops'),
   woundGrowth: gore3('woundGrowth'),
   layeredWounds: gore3('layeredWounds'),
   wallBrace: gore3('wallBrace'),

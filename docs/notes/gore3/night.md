@@ -19,3 +19,17 @@ With the player light hidden, the Gunner, Sniper and Trooper show different surf
 ![Unlit comparison](unlit.webp)
 
 Type checking and 1,257 tests in the character and gore suites passed. The six captures recorded matching hit counts, frames, regions, damage, blocks and kills. They are separate simulations. The largest position difference in the three pictured cases was 5.71 mm in world space. The close lethal case diverged by 212 mm as the target moved. The liquid can still form large discs and a rectangular run in these early frames.
+
+## 2. Weight and separation in the spray
+
+`fluidDrops=0` restores the previous flight rendering. The head follows the same drag curve and keeps its original landing. The new shader narrows large drops, pulls out the faster ones, separates the satellites along the projected motion and retires each strand as it lands. The liquid sheet tears into longer fingers. Mist from large overlapping events clears more quickly.
+
+The close camera follows the first contact in a lethal burst at 250 and 433 ms. The original large oval beads are in the upper row.
+
+![Old and revised drop silhouettes](drops.webp)
+
+The heavy spread triggered a primary cloud, three smaller clouds and a blowout together. Below are first-person crops at 50, 167, 250 and 433 ms. This pair isolates the second tuning pass on the cloud, after reducing bead size. Inputs are seeded, but the pose and the spray vary.
+
+![Mist and visibility during a heavy hit](curtain.webp)
+
+All 101 FX tests passed. The new A/B check compares the landing, draw record data and random call count for a representative burst. The range captures compiled the shader in a real game with no browser errors.
