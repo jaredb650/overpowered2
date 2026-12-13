@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { mulberry32 } from '../../../core/math';
+import { Gore4 } from '../../../core/gore4';
 import { BLOOD_LAYERS, makeSpatter, SPATTER_FINE, SPATTER_SIZE, SPATTER_TILE } from '../blood';
 
 export interface Patcher {
@@ -591,6 +592,9 @@ if (uBloodOn > 0.003) {
     float vmFwd = clamp((vBloodF.x * 255.0 - 1.0) / 254.0, 0.0, 1.0);
     // Cloth drinks it: a stain with a soft edge and no shine. Everything else beads.
     float vmSoak = (vmKindId > 5.5 && vmKindId < 6.5) ? 1.0 : 0.0;
+    ${Gore4.firstPerson ? `// Occlusion is baked against the assembled model. Keep the wet edges in its seams,
+    // away from the polished bevels. A cloth cuff wicks most of the excess away.
+    float pocket = smoothstep(0.12, 0.49, 1.0 - vmAo) * (1.0 - 0.64 * vmEdge) * (1.0 - 0.61 * vmSoak);` : ''}
     // Hot steel cooks it off.
     float vmCook = 1.0 - smoothstep(0.12, 0.45, vmHot);
     // Screen-up in the surface's own coordinates, including skinned fingers.
@@ -606,6 +610,9 @@ if (uBloodOn > 0.003) {
       // What the eye sees of a gun is mostly its back and top, which face away from a kill in front: so facing only shades
       // the amount, and it is the streaks that show which way the blood came.
       float cover = bB.x * mix(mix(0.42, 1.0, smoothstep(-0.8, 0.55, facing)), 1.0, bB.w) * mix(0.5 + 0.5 * vmFwd, 1.0, bB.z) * vmCook * vmTakes;
+      ${Gore4.firstPerson ? `// Fill the same drop field further here. Preserve both the mask and the direction
+      // of the original deposit, and leave a thinner, dark trace when the surface dries.
+      cover += pocket * smoothstep(0.05, 0.36, cover) * (1.0 - cover) * mix(0.34, 0.59, wet);` : ''}
       // The field is squeezed along the way the blood was travelling, so its blobs are long that way: a surface square to
       // it cuts them round, and one it came in low over cuts them as streaks.
       // Sample uphill so drops run down. Uneven flow pulls them into narrow trails.
@@ -646,6 +653,7 @@ if (uBloodOn > 0.003) {
         fresh *= 1.21 - 0.63 * thick;
         vmBead = max(vmBead, m * (0.22 + 0.78 * thick) * wet * (1.0 - vmSoak));
       }
+      ${Gore4.firstPerson ? `vmBead = max(vmBead, pocket * m * wet * (1.0 - vmSoak));` : ''}
       vec3 dried = mix(vec3(0.15, 0.022, 0.013), vec3(0.06, 0.009, 0.006), thick);
       vec3 col = mix(dried, fresh, wet);
       // Soaked cloth is a dark stain in the cloth's own weave, not a film over it.
