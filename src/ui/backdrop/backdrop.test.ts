@@ -244,6 +244,25 @@ describe('MenuBackdrop', () => {
 
   const settle = () => new Promise(r => setTimeout(r, 0));
 
+  it('patches the cached skin once across a trip back from a run that still owns the model', async () => {
+    const { bd, lib } = setup();
+    const skin = new THREE.MeshStandardMaterial();
+    lib.plainMaterial.mockResolvedValue(skin);
+    lib.unload.mockReturnValue(false);
+    bd.update(1 / 60, true, 'heli', false);
+    await settle();
+    const key = skin.customProgramCacheKey();
+    bd.dispose();
+    bd.update(1 / 60, true, 'heli', false);
+    await settle();
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    skin.onBeforeCompile(shader as Parameters<typeof skin.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+    expect(shader.vertexShader.match(/varying vec3 vDoorWorld;/g)).toHaveLength(1);
+    expect(shader.fragmentShader.match(/float op2Door\(/g)).toHaveLength(1);
+    expect(skin.customProgramCacheKey()).toBe(key);
+    bd.dispose();
+  });
+
   it('builds on demand, hands itself to the renderer, and steps aside when hidden or switched to the map', async () => {
     const { bd, hook, body } = setup();
     bd.update(1 / 60, true, 'map', false);

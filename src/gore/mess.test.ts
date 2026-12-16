@@ -11,9 +11,25 @@ import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
 import { ChunkTuning } from './chunks';
 import type { CorpseSnapshot, FarBuffers } from './far';
-import { MESS, MessField, type MessChain, type MessHost, MessTuning, messBudget, stillSkeleton } from './mess';
+import { MESS, MessField, type MessBody, type MessChain, type MessHost, MessTuning, messBudget, stillSkeleton } from './mess';
 import type { Rag } from './rag';
 import { TestDummy } from './testDummy';
+
+it('uses cheaper distant meshes only for older, resting bodies on lower presets', () => {
+  const render = { qualityLevel: 0 };
+  const field = new MessField({render} as unknown as Ctx, {} as MessHost);
+  const detail = (distance: number, tier = 1, active = false) =>
+    field.lodFor({tier, rag:{active}} as MessBody, distance, 26, 60);
+  for (const level of [0, 1, 2, 3]) {
+    render.qualityLevel = level;
+    expect(detail(3)).toBe(0);
+    expect(detail(23)).toBe(level === 0 ? 2 : 1);
+    expect(detail(35)).toBe(level < 2 ? 2 : 1);
+    expect(detail(35, 0)).toBe(1);
+    expect(detail(35, 1, true)).toBe(1);
+    expect(detail(61)).toBe(2);
+  }
+});
 
 const rig = humanoidRig('test');
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);

@@ -27,7 +27,10 @@ describe('Auto and manual graphics', () => {
     expect(graphicsProfile('Intel UHD Graphics 620', 8, 8).level).toBe(1);
     expect(graphicsProfile('Intel UHD Graphics 620', 4, 4).level).toBe(0);
     expect(graphicsProfile('Unknown', 4, 4).level).toBe(1);
-    expect(graphicsProfile('Apple M1', 8, 8).level).toBe(2);
+    expect(graphicsProfile('Apple M1', 8, 8).level).toBe(1);
+    for (const gpu of ['Apple M1 Pro', 'Apple M1 Max', 'Apple M1 Ultra', 'Apple M2', 'Apple GPU']) {
+      expect(graphicsProfile(gpu, 8, 8).level).toBe(2);
+    }
     expect(graphicsProfile('RTX 4090', 32, 8).level).toBe(2);
   });
   it('retains legacy presets, recalculates Auto when saved and leaves broken storage usable', () => {

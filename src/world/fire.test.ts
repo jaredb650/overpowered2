@@ -123,6 +123,25 @@ function stepSim(fire: FireSim, seconds: number, step = 0.05): void {
 }
 
 describe('FireSim systemic fire simulation', () => {
+  it('survives removal of the active front during a heat callback and defers reused slots', () => {
+    const { ctx } = makeFireCtx();
+    const fire = new FireSim(ctx);
+    for (let x = 0; x < 6; x++) fire.applyRemoteCell(x, 0, 0, 'raging', 'oil', 1, x * FIRE_CELL_XZ, 0, 0);
+    const heatProps = vi.fn();
+    const heatStructures = vi.fn(() => {
+      fire.extinguishRadius(V(0, 0, 0), 20);
+      fire.applyRemoteCell(40, 0, 0, 'raging', 'oil', 1, 40 * FIRE_CELL_XZ, 0, 0);
+    });
+    fire.setCoupling({ heatStructures, heatProps });
+    stepSim(fire, 0.2, 0.1);
+    expect(heatStructures).toHaveBeenCalledTimes(1);
+    expect(heatProps).not.toHaveBeenCalled();
+    expect(fire.activeCount).toBe(1);
+    fire.setCoupling({ heatStructures: undefined });
+    stepSim(fire, 0.2, 0.1);
+    expect(heatProps).toHaveBeenCalledTimes(1);
+  });
+
   it('encodes and decodes fire phases and fuel kinds symmetrically', () => {
     for (const p of ['unlit', 'preheat', 'igniting', 'raging', 'ember', 'ash'] as const) {
       expect(decodeFirePhase(encodeFirePhase(p))).toBe(p);

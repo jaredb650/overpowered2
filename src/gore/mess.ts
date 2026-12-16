@@ -19,6 +19,7 @@ import { movingPanels } from './panelMotion';
 import { propContacts, RestProps } from './restProps';
 import { DoorSweep } from './restSupport';
 import { HeapContact } from './heapContact';
+import { QUALITY } from '../render/quality';
 import type { Rag } from './rag';
 import type { RigInfo } from './rigInfo';
 
@@ -1397,7 +1398,11 @@ export class MessField {
 
   /** The level of detail a dead body is drawn at, from how far off it is: a settled one steps down sooner. */
   lodFor(b: MessBody, distance: number, near: number, far: number): number {
-    if (b.tier > 0 && !b.rag?.active) return distance < (this.crowd > 0 ? MessTuning.nearCrowded : MessTuning.nearDetail) ? 0 : distance < far ? 1 : 2;
+    if (b.tier > 0 && !b.rag?.active) {
+      if (distance < (this.crowd > 0 ? MessTuning.nearCrowded : MessTuning.nearDetail)) return 0;
+      const preset = QUALITY[this.ctx.render?.qualityLevel ?? 2];
+      return distance < Math.min(far, preset?.settledDetailRange ?? far) ? 1 : 2;
+    }
     return distance < near ? 0 : distance < far ? 1 : 2;
   }
 

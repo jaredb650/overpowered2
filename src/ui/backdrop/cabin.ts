@@ -24,6 +24,10 @@ const SUN_LUX = 5.5;
 /** The door opening in the aircraft's frame, as the sun sees it: the plane it lies in, and its edges. */
 const DOOR = { x: 1.3, back: -1.45, front: 1.75, floor: -1, top: 0.92, soft: 0.05 } as const;
 
+// The library keeps a skin while any instance still uses the archetype. Reopening the
+// menu must not chain the same shader declarations onto that cached material again.
+const doorMaterials = new WeakSet<THREE.Material>();
+
 /**
  * There are no shadow maps here, so the cabin would be lit by the low sun straight through its own walls. This gives the
  * sun the door's shape instead: a point inside the cabin is in sunlight only if the line from it toward the sun leaves
@@ -31,6 +35,8 @@ const DOOR = { x: 1.3, back: -1.45, front: 1.75, floor: -1, top: 0.92, soft: 0.0
  * a few instructions. Chains onto any hook the material already has.
  */
 export function sunThroughDoor<T extends THREE.Material>(material: T): T {
+  if (doorMaterials.has(material)) return material;
+  doorMaterials.add(material);
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {

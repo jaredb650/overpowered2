@@ -118,6 +118,7 @@ export function fireCellKey(gx: number, gy: number, gz: number): number {
 }
 
 export interface FireCell {
+  activeIndex: number;
   active: boolean;
   key: number;
   gx: number;
@@ -203,6 +204,7 @@ const _dmg: DamageInfo = {
 export class FireSim implements WorldFireSystem {
   private readonly pool: FireCell[] = [];
   private readonly activeList: FireCell[] = [];
+  private readonly tickCells = new Array<FireCell>(FIRE_MAX_CELLS);
   private readonly byKey = new Map<number, FireCell>();
   private readonly ashHistory = new Map<number, number>();
   private readonly embers: FloatingEmber[] = [];
@@ -236,7 +238,7 @@ export class FireSim implements WorldFireSystem {
     this.windSpec = wind ?? { dirX: 0.707, dirZ: 0.707, speed: 4.5, gust: 2.5, dryness: 1.0, wetness: 0.3 };
     for (let i = 0; i < FIRE_MAX_CELLS; i++) {
       this.pool.push({
-        active: false,
+        activeIndex: -1, active: false,
         key: 0,
         gx: 0,
         gy: 0,
@@ -553,11 +555,14 @@ export class FireSim implements WorldFireSystem {
 
     this.damagedThisTick.clear();
 
-    // Snapshot length so newly spawned neighbor cells don't double-step in the same tick.
+    // Heating a prop can synchronously remove a whole patch and reuse its pool slots.
+    // Keep the starting order and ignore any slot whose current occupant arrived this tick.
     const count = this.activeList.length;
+    const cutoff = this.nextSerial;
+    for (let i = 0; i < count; i++) this.tickCells[i] = this.activeList[i]!;
     for (let i = count - 1; i >= 0; i--) {
-      const c = this.activeList[i]!;
-      if (!c.active) continue;
+      const c = this.tickCells[i]!;
+      if (!c.active || c.serial >= cutoff) continue;
       c.age += dt;
       c.phaseAge += dt;
 
@@ -604,11 +609,14 @@ export class FireSim implements WorldFireSystem {
         // Radiate heat to nearby structures, wooden shacks, breakables & explosive barrels.
         if ((i & 1) === (Math.floor(this.clock * 5) & 1)) {
           this.coupling.heatStructures?.(c.pos, 2.3, spec.heatOut * dt * 1.35, 'world_fire');
+          if (!c.active || c.serial >= cutoff) continue;
           this.coupling.heatProps?.(c.pos, 2.3, spec.heatOut * dt * 1.25);
+          if (!c.active || c.serial >= cutoff) continue;
         }
 
         // Devastating enemy fire damage (ZERO player damage!).
         this.damageEnemiesNear(c, dt);
+        if (!c.active || c.serial >= cutoff) continue;
 
         // Launch wind-borne floating embers rarely from intense fuel fires (never from bare dirt/grass).
         if (
@@ -657,7 +665,7 @@ export class FireSim implements WorldFireSystem {
       const startIdx = this.spreadCursor % spreadCount;
       for (let k = 0; k < spreadCount; k++) {
         const c = this.activeList[(startIdx + k) % spreadCount]!;
-        if (!c.active || c.phase !== 'raging') continue;
+        if (!c.active || c.serial >= cutoff || c.phase !== 'raging') continue;
         const spec = FUEL_SPECS[c.fuelKind];
         const wet = c.fuelKind === 'napalm' ? 0 : c.wetness;
         if (spec.spreadMul > 0 && wet < 0.65) {
@@ -972,6 +980,7 @@ export class FireSim implements WorldFireSystem {
     slot.serial = this.nextSerial++;
 
     this.byKey.set(key, slot);
+    slot.activeIndex = this.activeList.length;
     this.activeList.push(slot);
     this._activeCount = this.activeList.length;
     return slot;
@@ -1028,10 +1037,12 @@ export class FireSim implements WorldFireSystem {
     cell.phase = 'unlit';
     cell.intensity = 0;
     this.byKey.delete(cell.key);
-    const idx = this.activeList.indexOf(cell);
-    if (idx !== -1) {
-      const last = this.activeList.pop()!;
-      if (idx < this.activeList.length) this.activeList[idx] = last;
+    const idx = cell.activeIndex;
+    cell.activeIndex = -1;
+    const last = this.activeList.pop()!;
+    if (idx < this.activeList.length) {
+      this.activeList[idx] = last;
+      last.activeIndex = idx;
     }
     this._activeCount = this.activeList.length;
   }
