@@ -220,7 +220,11 @@ export class LiquidSheets {
       f.struck = f.free = false;
       f.held = null;
       s.limit(f);
-      if (i && Gore6.liquid) f.film?.fit(s.fingers[i - 1]!, f, 0);
+      if (i && Gore6.liquid && f.film) {
+        const prev = s.fingers[i - 1]!;
+        f.film.capacity = s.nextPull === Infinity ? 1 : 1 + 5.8 * smoothstep(0.045, 0.54, prev.ink + f.ink);
+        f.film.fit(prev, f, 0);
+      }
     }
     this.stats.live++;
     this.stats.launched++;
