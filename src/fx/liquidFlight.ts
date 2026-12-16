@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
+import { WetLanding } from '../audio/wetLanding';
 import { smoothstep } from '../core/math';
 import { wetFields } from '../gore/wetBindings';
 import type { CarriedDrop, CaughtTip, ClearPath } from '../gore/airContact';
@@ -53,6 +54,7 @@ class Flight {
   struck = false;
   fresh = false;
   tread = false;
+  wake = false;
   outlet?: object;
   lip?: RimFilm;
   get broad(): boolean { return this.tread || !!this.outlet; }
@@ -73,6 +75,7 @@ class Flight {
  * The head and tail sample the same dragged arc. No pre-booked decal,
  * stale GPU endpoint or hidden second flight after an interception. */
 export class LiquidFlights {
+  readonly sound = new WetLanding();
   private readonly slots = Array.from({ length: 16 }, () => new Flight());
   private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
   private readonly contact: Stain = { at: 0, floor: 0, captured: false, live: false, position: new Vector3(),
@@ -87,6 +90,14 @@ export class LiquidFlights {
     hops = 0, until = start + 3.6, tread = false, source = origin, outlet?: object): boolean {
     if (this.stats.live >= (hops ? this.slots.length : PRIMARY) || !(ink > 0) || until <= start || hops > HOPS) return false;
     this.open(start, origin, speed, ink, seed, drag, hops, until, tread, source, outlet);
+    return true;
+  }
+
+  /** Separate from a moving rim. Keep four slots free for other
+   * receivers and mark only this lifetime for the return cue. */
+  shed(now: number, p: Vector3, v: Vector3, ink: number, seed: number, hops: number, until: number): boolean {
+    if (this.stats.live >= PRIMARY || hops > HOPS || until <= now || !(ink > 0)) return false;
+    this.open(now, p, v, ink, seed, 1.39, hops, until, false, p).wake = true;
     return true;
   }
 
@@ -105,6 +116,7 @@ export class LiquidFlights {
     f.until = until;
     f.struck = false;
     f.visited = false;
+    f.wake = false;
     f.tread = tread;
     f.outlet = outlet;
     f.delay = 0;
@@ -259,6 +271,7 @@ export class LiquidFlights {
     s.size = sizeOf(f.ink);
     s.beadSeed = f.seed;
     if (f.tread && Math.abs(s.normal.y) < 0.001) this.strikeWall(f, s, h.collider);
+    if (f.wake) this.sound.land(this.core.ctx, now, s.position, f.ink, -s.velocity.dot(s.normal));
     this.land(now, s, h.collider, f.ink, f.hops, f.until, f.outlet);
     this.stats.landed++;
     this.retire(f, false);
@@ -439,6 +452,7 @@ export class LiquidFlights {
       f.lip?.clear();
       f.ink = 0;
     }
+    this.sound.clear();
     this.stats.caught = this.stats.resumed = 0;
     this.cursor = this.stats.live = this.stats.landed = this.stats.turned = this.stats.spills = this.stats.longest = 0;
   }

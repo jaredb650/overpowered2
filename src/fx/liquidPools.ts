@@ -10,6 +10,9 @@ import type { FxCore } from './core';
 import { HOPS, type Collider, type Inventory, type LiquidFlights, type Probe } from './liquidFlight';
 import { PoolBed } from './poolBed';
 import { Gore10 } from '../core/gore10';
+import { Gore12 } from '../core/gore12';
+import { wetFields } from '../gore/wetBindings';
+import { PoolWake } from './poolWake';
 import { PoolCrown } from './poolCrown';
 import { FixedSurface } from './stains';
 
@@ -47,6 +50,7 @@ class Dose {
 
 class Pool {
   crown?: PoolCrown;
+  wake?: PoolWake;
   readonly support = new FixedSurface();
   readonly half = new Vector3();
   readonly local = new Vector3();
@@ -117,10 +121,12 @@ export class LiquidPools {
   private batch = {};
   private cursor = 0;
   private latestImpact = -Infinity;
+  private nextLanding = -Infinity;
+  private promoted = new WeakMap<object, number>();
   private deathsAt = -1;
   private starts = 0;
   readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0,
-    crowns: 0, rebounds: 0, deaths: 0, refused: 0, falls: 0,
+    wakes: 0, shed: 0, promoted: 0, displacedInk: 0, crowns: 0, rebounds: 0, deaths: 0, refused: 0, falls: 0,
     fields: 0, scans: 0, confined: 0, displaced: 0, plants: 0, seams: 0, drains: 0, drained: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory,
@@ -228,7 +234,12 @@ export class LiquidPools {
   }
 
   drawCrowns(now: number, pairs: number): void {
-    if (now - this.latestImpact >= 0.186 || !this.enabled()) return;
+    if (now - this.latestImpact >= 0.254 || !this.enabled()) return;
+    for (const r of this.slots) {
+      if (r.support.collider && r.wake && now - r.wake.start < 0.254) {
+        pairs = r.wake.draw(this.core, r.support, now, pairs);
+      }
+    }
     for (const r of this.slots) {
       if (r.support.collider && r.crown && now - r.crown.start < 0.186) {
         pairs = r.crown.draw(this.core, r.support, now, pairs);
@@ -236,10 +247,68 @@ export class LiquidPools {
     }
   }
 
+  /** Reuse the exact world contact already identified by the body
+   * solver. There is no downward ray and no splash on a dry neighbour. */
+  landing(now: number, c: Collider, point: Vector3, n: Vector3, tangent: Vector3, speed: number, width: number): boolean {
+    if (!Gore12.wake || now < this.nextLanding || n.y < 0.82 || speed < 1.65 || !this.enabled() ||
+        !c.isValid() || !c.isEnabled() || c.isSensor() || c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid) return false;
+    eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
+    if (point.distanceToSquared(eye) > 49) return false;
+    for (const r of this.slots) {
+      const s = r.support, bed = r.dose?.bed;
+      if (s.collider !== c || !bed || !s.valid() || now >= r.until ||
+          normal.copy(up).applyQuaternion(s.rotation).dot(n) < 0.999) continue;
+      local.subVectors(point, s.center).applyQuaternion(inverse.copy(s.rotation).invert());
+      if (Math.abs(local.y - r.half.y) > 0.025 || !bed.covers(local)) continue;
+      if (now < r.pausedUntil || r.dose.ink < 0.052 || !this.core.ctx.render.decals.shapePool?.(r.handle)) return false;
+      local.y = r.half.y;
+      localAxis.copy(tangent).applyQuaternion(inverse);
+      const wake = r.wake ??= new PoolWake();
+      wake.load(now, local, localAxis, speed, width, r.seed);
+      this.nextLanding = now + 0.048;
+      return true;
+    }
+    // A broad floor mark shares a finite quantity with gloves and boots.
+    // Convert only its first displaced patch and never charge an imprint,
+    // another measured pool, a moving support or a reused film identity.
+    const wet = wetFields.get(this.core.ctx.physics);
+    if (!wet || !Gore6.transfer || !DevFlags.wetTransfer || this.unstable(c)) return false;
+    const f = wet.find(0, point, n, c, 0, 0.32);
+    if (!f || f.secondary || f.dose || f.support || f.radius < 0.09 || f.serial === this.promoted.get(f) ||
+        this.beds.length >= BED_COUNT && !this.beds.some(b => !b.active)) return false;
+    const ink = Math.min(1.24, f.remaining * Math.min(0.61, 0.22 + speed * 0.06));
+    if (ink < 0.15 || !this.collect(now, point, n, tangent, ink, (f.serial * 0.61803398875) % 1,
+        c, false, 0, undefined, undefined, speed, width)) return false;
+    this.promoted.set(f, f.serial);
+    f.remaining -= ink;
+    this.stock.issued += ink;
+    this.stats.promoted++;
+    this.nextLanding = now + 0.048;
+    return true;
+  }
+
+  private resolveLanding(r: Pool, bed: PoolBed, now: number): boolean {
+    const wake = r.wake!;
+    if (!bed.ready || !wake.displace(now, bed)) return false;
+    wake.peel(now, bed, r.support, this.flights, r.hops, r.until);
+    r.dose.ink -= wake.sent;
+    r.pausedUntil = now + 0.28;
+    r.from = this.latestImpact = now;
+    r.previous.copy(r.center);
+    r.initial = r.radius;
+    r.pull = 1;
+    this.stats.wakes++;
+    this.stats.shed += wake.drops;
+    this.stats.displacedInk += wake.amount;
+    pos.copy(wake.local).applyQuaternion(r.support.rotation).add(r.support.center);
+    this.flights.sound.contact(this.core.ctx, now, pos, wake.amount, wake.energy, wake.skew);
+    return true;
+  }
+
   /** Merge only on the same physical face. A seam between two moving
    * panels remains a seam even while the two boxes touch. */
   collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider,
-    carried = false, hops = 0, fromEdge?: Pool, source?: object | 'death'): boolean {
+    carried = false, hops = 0, fromEdge?: Pool, source?: object | 'death', landingSpeed = 0, width = 0): boolean {
     const { decals } = this.core.ctx.render;
     const outlet = source === 'death' ? undefined : source;
     if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
@@ -267,7 +336,7 @@ export class LiquidPools {
         continue;
       }
       if (r.until < oldest.until) oldest = r;
-      if (r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
+      if (landingSpeed || r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
           (r.dose.bed && !r.dose.bed.fits(local)) || !decals.shapePool(r.handle)) continue;
       direction.subVectors(local, r.local);
       const gap = direction.length();
@@ -320,11 +389,13 @@ export class LiquidPools {
       this.stats.merged++;
       return true;
     }
-    if ((fromEdge || source) && !free) return false;
+    if ((fromEdge || source || landingSpeed) && !free) return false;
     const r = free ?? oldest;
     if (!free) this.retire(r);
     r.support.hold(c);
     r.half.copy(half);
+    r.wake?.clear();
+    if (r.crown) r.crown.start = -Infinity;
     r.local.copy(local);
     r.previous.copy(local);
     r.axis.copy(localAxis);
@@ -340,6 +411,10 @@ export class LiquidPools {
     r.sampled = now;
     if (carried) this.stats.carried++;
     r.dose = new Dose(this.stock, ink, r.support, this.batch);
+    if (landingSpeed) {
+      const wake = r.wake ??= new PoolWake();
+      wake.load(now, local, localAxis.multiplyScalar(speed), landingSpeed, width, r.seed);
+    }
     this.field(r, now);
     r.inherit(now, hops, fromEdge);
     r.peak = ink;
@@ -558,6 +633,7 @@ export class LiquidPools {
             }
             const confined = bed.confined;
             changed = bed.advance(now);
+            if (Gore12.wake && r.wake && now - r.wake.pending <= 0.085 && this.resolveLanding(r, bed, now)) changed = true;
             if (!confined && bed.confined) this.stats.confined++;
             if (r.hops < HOPS && r.dose.ink > 0.08 && this.drain(now, r, bed)) changed = true;
           }
@@ -623,7 +699,9 @@ export class LiquidPools {
     for (const r of this.slots) if (r.support.collider) this.retire(r, true);
     const s = this.stats;
     this.deathsAt = -1;
-    this.latestImpact = -Infinity;
+    this.latestImpact = this.nextLanding = -Infinity;
+    this.promoted = new WeakMap();
+    s.wakes = s.shed = s.promoted = s.displacedInk = 0;
     s.crowns = s.rebounds = 0;
     this.starts = s.deaths = s.refused = s.falls = 0;
     s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;

@@ -49,6 +49,9 @@ declare module '../core/contracts' {
   interface FxSystem {
     /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+    /** Contact and relative tangent from a loaded physics pair. */
+    wetLanding?(support: NonNullable<RayHit['collider']>, point: THREE.Vector3, normal: THREE.Vector3,
+      tangent: THREE.Vector3, speed: number, width: number): boolean;
     /** One squeeze against a verified supporting face. */
     organPress?(piece: PressedPiece, contact: OrganPress): boolean;
     /** Take a death pool off the fixed floor path, including a final refusal under load. */
@@ -314,6 +317,12 @@ class Fx implements FxSystem {
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
     return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
+  }
+
+  wetLanding(support: NonNullable<RayHit['collider']>, p: THREE.Vector3, n: THREE.Vector3,
+    tangent: THREE.Vector3, speed: number, width: number): boolean {
+    const core = this.core;
+    return core.liquid?.runoff.pools.landing(core.bloodNow, support, p, n, tangent, speed, width) ?? false;
   }
 
   organPress(piece: PressedPiece, contact: OrganPress): boolean {

@@ -2,6 +2,7 @@ import { MeshStandardMaterial, PerspectiveCamera, Quaternion, Vector3 } from 'th
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { wetFields } from '../gore/wetBindings';
 import { Gore6 } from '../core/gore6';
 import { WetContacts } from '../gore/wetContact';
 import { Physics } from '../physics/Physics';
@@ -31,7 +32,8 @@ async function rig() {
     },
   };
   const render = { camera, decals, qualityLevel: 3, dynamicResolution: { starved: false } };
-  const liquid = new LiquidSheets({ ctx: { physics, render, gore }, stains: { capturing: false },
+  const play = vi.fn();
+  const liquid = new LiquidSheets({ ctx: { physics, render, gore, audio: { play } }, stains: { capturing: false },
     bloodHose: { filmPair() {}, finishFilm() {} } } as unknown as FxCore);
   const { stock, pools, flights } = liquid.runoff;
   const ray = vi.spyOn(physics, 'raycastInto');
@@ -55,7 +57,7 @@ async function rig() {
     stock.issued += ink;
   }
 
-  return { physics, render, wet, liquid, stock, pools, flights, tick, box, deposit };
+  return { physics, render, wet, liquid, stock, pools, flights, tick, box, deposit, play };
 }
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -438,5 +440,97 @@ describe('a fast parcel hitting a wet pool', () => {
     expect(f.pools.stats).toMatchObject({ crowns: 0, rebounds: 0, formed: 2 });
     expect(f.flights.stats.landed).toBe(1);
     expect(f.liquid.balance().pooled).toBeCloseTo(1.51, 8);
+  });
+});
+
+describe('a body displacing a pool', () => {
+  async function landing(wall = false) {
+    const f = await rig();
+    const plate = f.box(0, 0.18, 2, 0, 2);
+    if (wall) f.physics.addStaticBox(v(0.051, 0.32), v(0.012, 0.14, 0.39), null, 'concrete');
+    f.physics.step(1 / 60);
+    const at = v(0, 0.18);
+    f.deposit(plate, at, 2.31);
+    for (let i = 0; i <= 23; ++i) f.tick(i / 60);
+    return { ...f, plate, at };
+  }
+
+  it.each([15, 60, 120])('conserves the displaced pool through the rim and side returns at %i Hz', async hz => {
+    const f = await landing();
+    const rng = vi.spyOn(Math, 'random');
+    expect(f.pools.landing(0.4, f.plate, f.at, up, v(4), 6.5, 0.12)).toBe(true);
+    f.tick(0.4);
+    const during = f.liquid.balance();
+    expect(f.pools.stats.wakes).toBe(1);
+    expect(f.pools.stats.displacedInk).toBeGreaterThan(0.48);
+    expect(f.pools.stats.shed).toBeGreaterThan(0);
+    expect(f.pools.stats.shed).toBeLessThanOrEqual(3);
+    expect(during.air).toBeGreaterThan(0);
+    expect(during.pooled + during.air).toBeCloseTo(2.31, 10);
+    expect(f.flights.sound.stats).toEqual({ hits: 1, tails: 1, returns: 0 });
+    expect(f.pools.landing(0.45, f.plate, f.at, up, v(4), 5, 0.12)).toBe(false);
+    for (let i = 1; i < hz * 2; ++i) f.tick(0.4 + i / hz);
+    expect(f.flights.stats.landed).toBe(f.pools.stats.shed);
+    expect(f.liquid.balance().air).toBe(0);
+    expect(f.stock.lost).toBe(0);
+    expect(f.liquid.balance().pooled + f.stock.residue).toBeCloseTo(2.31, 9);
+    expect(f.flights.sound.stats.returns).toBeGreaterThan(0);
+    expect(f.play.mock.calls.every(([, opt]) => opt.localVariation)).toBe(true);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('respects dry holes, other faces, small impulses and quality downshift', async () => {
+    const f = await landing();
+    const other = f.box(0, -1, 1);
+    for (const [shape, at, n, speed] of [[other, f.at, up, 6], [f.plate, v(0.25, 0.18), up, 6],
+      [f.plate, f.at, up, 1.12], [f.plate, f.at, v(1), 6], [f.plate, v(0, 0.09), up, 7]] as const) {
+      expect(f.pools.landing(0.4, shape, at, n, v(2), speed, 0.1)).toBe(false);
+    }
+    f.render.dynamicResolution.starved = true;
+    expect(f.pools.landing(0.4, f.plate, f.at, up, v(4), 8, 0.11)).toBe(false);
+    f.tick(0.4);
+    expect(f.play).not.toHaveBeenCalled();
+    expect(f.liquid.balance().pooled).toBeCloseTo(2.31, 11);
+  });
+
+  it('moves no outlet across a curb even in the direction of travel', async () => {
+    const f = await landing(true);
+    f.pools.landing(0.4, f.plate, f.at, up, v(4), 6.5, 0.12);
+    f.tick(0.4);
+    const r = f.pools['slots'][0]!;
+    expect(r.wake!.amount).toBeGreaterThan(0.1);
+    for (const i of r.wake!['outlets']) if (i >= 0) expect(i % BED_SIZE).toBeLessThan(20);
+    for (const flight of f.flights['slots']) if (flight.ink) expect(flight.origin.x).toBeLessThan(0.04);
+    for (let i = 25; i < 100; i++) f.tick(i / 60);
+  });
+
+  it('keeps a rejected flight in the pool and never schedules a return sound', async () => {
+    const f = await landing();
+    vi.spyOn(f.flights, 'shed').mockReturnValue(false);
+    f.pools.landing(0.4, f.plate, f.at, up, v(0), 7, 0.124);
+    for (let i = 24; i < 100; i++) f.tick(i / 60);
+    expect(f.pools.stats).toMatchObject({ wakes: 1, shed: 0 });
+    expect(f.liquid.balance().pooled).toBeCloseTo(2.31, 10);
+    expect(f.flights.sound.stats.returns).toBe(0);
+    f.liquid.clear();
+    expect(f.flights.sound.stats.hits).toBe(0);
+    expect(f.pools.stats.wakes).toBe(0);
+  });
+
+  it('debits one broad film once and leaves the rest for the next boot', async () => {
+    const f = await rig(), floor = f.box(0, 0, 2, 0, 2);
+    f.physics.step(1 / 60);
+    wetFields.set(f.physics, f.wet);
+    f.wet.source(0, 0, 0, 0.45);
+    const source = f.wet.find(0, v(), up, floor)!, initial = source.remaining;
+    expect(f.pools.landing(0.4, floor, v(), up, v(2), 5, 0.11)).toBe(true);
+    f.tick(0.4);
+    expect(f.pools.stats).toMatchObject({ wakes: 1, promoted: 1 });
+    expect(source.remaining + f.stock.issued).toBeCloseTo(initial, 12);
+    expect(f.pools.landing(0.7, floor, v(0.4), up, v(-2), 4, 0.1)).toBe(false);
+    expect(f.wet.sole({}, 0.4, 0, 0, 0)).toBeGreaterThan(0);
+    expect(source.remaining).toBeLessThan(initial - f.stock.issued);
+    for (let i = 25; i < 180; ++i) f.tick(i / 60);
+    expect(f.stock.lost).toBe(0);
   });
 });

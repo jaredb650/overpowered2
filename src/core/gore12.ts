@@ -6,6 +6,8 @@ const on = (k: string) => enabled && query?.get(k) !== '0';
 
 /** Reload with gore12=0 to keep the previous checkpoint's behaviour. */
 export const Gore12 = {
+  wake: Gore6.liquid && Gore6.landing && on('wake12'),
+  splash: Gore6.liquid && Gore6.sound && on('splash12'),
   runoff: Gore6.continuity && on('runoff12'),
   foley: Gore6.foley && on('foley12'),
 };
