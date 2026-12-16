@@ -30,6 +30,9 @@ export default async function recovery(page, { outDir }) {
     armed: !!env.ARMED,
     follow: +(env.FOLLOW ?? 0.28),
     detail: !!env.DETAIL,
+    shelf: env.SHELF?.split(',').map(Number),
+    drop: +(env.DROP ?? -1),
+    lie: env.LIE ? Number(env.LIE) : undefined,
   };
   const { images, ...result } = await page.evaluate(async o => {
     const { ctx, game } = window.__op2,
@@ -84,6 +87,19 @@ export default async function recovery(page, { outDir }) {
     c.root.updateMatrixWorld(true);
     const pos = i => new V().setFromMatrixPosition(c.bones[i].matrixWorld);
     const normal = new V(Math.sin((o.heading * Math.PI) / 4), 0, Math.cos((o.heading * Math.PI) / 4));
+    let shelf;
+    if (o.shelf) {
+      const code = await (await fetch('/src/fx/liquid.ts')).text();
+      const T = await import(code.match(/from "([^"]*\/three\.js[^"]*)"/)[1]);
+      const [x, height, z, w, d] = o.shelf;
+      const m = new T.Mesh(new T.BoxGeometry(w, height, d), render.materials.world('concrete'));
+      m.position.set(x, height / 2, 4 + z);
+      m.castShadow = m.receiveShadow = true;
+      render.scene.add(m);
+      const collider = physics.addStaticBox(m.position, new V(w / 2, height / 2, d / 2), null, 'concrete');
+      shelf = { collider, m };
+      physics.flushQueries();
+    }
     const initial = c.bones.map(b => b.matrixWorld.toArray());
     const alive = ['fall', 'clutch', 'guard', 'rise'].includes(o.take);
     if (alive) {
@@ -91,7 +107,7 @@ export default async function recovery(page, { outDir }) {
         guard = o.take === 'guard';
       const ok = gore.knockdown(c, {
         topple: guard ? undefined : normal.clone().multiplyScalar(clutch ? 1.7 : 2),
-        lie: clutch ? 1.5 : 0.35,
+        lie: o.lie ?? (clutch ? 1.5 : 0.35),
         rise: 1.6,
         hurt: clutch ? 0.8 : guard ? 0.9 : 0.6,
         strength: clutch ? { trunk: 0.6, armR: 1, armL: 1, legR: 1, legL: 1, neck: 1 } : undefined,
@@ -119,6 +135,11 @@ export default async function recovery(page, { outDir }) {
         const angular = o.take === 'fold' ? new V(0, 0, -10) : new V(13, 0, 0);
         angular.applyQuaternion(chest.rotation());
         rag.partFor(o.take === 'fold' ? 5 : 4).body.setAngvel(angular, true);
+      }
+      if (shelf && f === o.drop) {
+        physics.world.removeCollider(shelf.collider, true);
+        render.scene.remove(shelf.m);
+        shelf = undefined;
       }
       tick(1 / o.hz);
       if (alive && !gore.downed(c)) {
@@ -149,6 +170,10 @@ export default async function recovery(page, { outDir }) {
         effort: reflex?.effort,
         lift: reflex?.lift.force,
         tries: reflex?.tries,
+        pressure: reflex?.stage && [reflex.stage.L.arm, reflex.stage.R.arm],
+        arms: reflex?.arms?.map(a => [a.side, a.yieldAt, a.ledgeAt]),
+        brace: reflex?.stage?.confidence,
+        key: reflex?.startU,
       };
       if (row.gl || gl.isContextLost()) throw Error('render failed');
       track.push(row);

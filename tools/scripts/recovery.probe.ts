@@ -128,12 +128,33 @@ export async function survey(hz: number) {
           if (!rag.active) break;
           const reflex = rag.muscle?.reflex;
           const depth = sample(c);
+          const trace = reflex as unknown as
+            | {
+                arms: { side: number; yieldAt: number }[];
+                kind: string;
+                effort: number;
+                progress: number;
+                slump: number;
+                tries: number;
+                startU: number;
+                stage?: { left: number; confidence: number; unloaded: number };
+              }
+            | undefined;
           const floor = alive
             ? [B.handL, B.handR, B.foreArmL, B.foreArmR, B.shinL, B.shinR, B.footL, B.footR, B.hips, B.chest].map(b => contact(rag, b))
             : undefined;
           frames.push({
             f,
             phase: reflex?.phase ?? 'limp',
+            yielding: trace?.arms.map(a => (a.yieldAt >= 0 ? a.side : 0)),
+            stance: trace?.kind,
+            effort: trace ? Math.round(100 * trace.effort) : undefined,
+            progress: trace ? Math.round(100 * trace.progress) : undefined,
+            key: trace?.startU,
+            tries: trace?.tries,
+            side: trace?.stage ? Math.round(100 * trace.stage.left) : undefined,
+            settled: trace?.stage ? Math.round(100 * trace.stage.confidence) : undefined,
+            unsupported: trace?.stage ? Math.round(1000 * trace.stage.unloaded) : undefined,
             ...depth,
             floor,
             gap: Math.round(rag.jointGap() * 1000),

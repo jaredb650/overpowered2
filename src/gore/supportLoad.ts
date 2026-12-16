@@ -105,3 +105,32 @@ export class FootLoad {
     this.dz = damp(this.dz, z * gain, 31, dt);
   }
 }
+
+/** One side can touch a ledge while the opposite hand is still over open air. */
+export class SideLoad {
+  readonly palm = new SurfaceLoad();
+  readonly forearm = new SurfaceLoad();
+  arm = 0;
+
+  constructor(readonly side: 1 | -1) {}
+
+  readArm(rag: Rag, weight: number): void {
+    this.arm =
+      this.palm.read(rag, this.side > 0 ? H.handL : H.handR, weight) +
+      this.forearm.read(rag, this.side > 0 ? H.foreArmL : H.foreArmR, weight);
+  }
+}
+
+export class GroundLoad {
+  readonly L = new SideLoad(1);
+  readonly R = new SideLoad(-1);
+
+  at(side: number): SideLoad {
+    return side > 0 ? this.L : this.R;
+  }
+
+  readArms(rag: Rag, weight: number): void {
+    this.L.readArm(rag, weight);
+    this.R.readArm(rag, weight);
+  }
+}
