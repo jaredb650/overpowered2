@@ -2,7 +2,7 @@
  * prisms share a hub and a rim. Every prism has three tetrahedra so a
  * face may flex while resisting collapse and inversion. */
 import { Matrix4, Vector3 as V } from 'three';
-import type { Island } from '../characters/anatomy/islandShape';
+import { islandPoint, type Island } from '../characters/anatomy/islandShape';
 import { HUB, LAYER } from './islandSurface';
 import type { ContactPlane } from './peelMotion';
 
@@ -50,7 +50,7 @@ export class IslandMotion {
     for (let i = 0; i < LAYER; i++) {
       const p = this.p[i]!;
       if (i === HUB) p.copy(patch.centre);
-      else p.lerpVectors(patch.corners[i >> 1]!, patch.corners[((i >> 1) + 1) % 3]!, (i & 1) * 0.5);
+      else islandPoint(patch, i, p);
       const thickness = patch.thickness * (i === HUB ? 1 : 0.66 + 0.16 * Math.sin(seed + 3.67 * i));
       this.p[i + LAYER]!.copy(p).lerp(patch.centre, i === HUB ? 0 : 0.08 + 0.065 * Math.sin(seed + i * 5))
         .addScaledVector(patch.outward, -thickness).applyMatrix4(pose);

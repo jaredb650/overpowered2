@@ -271,7 +271,7 @@ export class PeelField {
     if (!cut) return;
     // Fit to the centre of the original material, not its hit proxy.
     patch.centre.addScaledVector(patch.outward, cut.offset);
-    for (const corner of patch.corners) corner.addScaledVector(patch.outward, cut.offset);
+    for (const corner of patch.rim ?? patch.corners) corner.addScaledVector(patch.outward, cut.offset);
     if (!who.liftPatch?.(patch)) return;
     const motion = new IslandMotion(patch, current, cut.rigid, point.copy(src.point).applyMatrix4(current),
       dir.copy(src.sweep).transformDirection(current));

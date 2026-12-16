@@ -1,5 +1,7 @@
 import { Vector3 as V } from 'three';
 import type { DamageCell } from './damageMemory';
+import { Gore6 } from '../../core/gore6';
+import { findRim, intersection, lip, type Stroke as Site } from './islandRim';
 import { LINED_CUTS } from './incision';
 import type { Island } from './islandShape';
 import { WOUND_TEXELS, WoundKind, WoundRegion, TEAR_STEP } from './wounds';
@@ -7,7 +9,6 @@ import { WOUND_TEXELS, WoundKind, WoundRegion, TEAR_STEP } from './wounds';
 /** A loop on a single sheet can leave a small piece of intact surface
  * surrounded by lost material. Look only for a loop closed by this hit.
  * A return on an old edge may have destroyed the last of its backing. */
-interface Site { centre: V; half: V; size: number; cell: DamageCell }
 const sites: Site[] = [];
 const stride = 4 * WOUND_TEXELS;
 const n = new V(), v = new V(), w = new V(), h = new V();
@@ -16,21 +17,6 @@ const damp = (x: number) => Math.min(1, Math.max(0, x));
 
 /** Signed projected area of the parallelogram. */
 function turn(a: V, b: V): number { return n.dot(h.crossVectors(a, b)); }
-
-/** Intersection lies on both finite sweeps, not on the continuation
- * of either. Each half-tangent already contains its length. */
-function cross(a: Site, b: Site, k: number): boolean {
-  const divisor = turn(a.half, b.half);
-  if (divisor * divisor < 0.085 * a.half.lengthSq() * b.half.lengthSq() || !divisor) return false;
-  v.subVectors(b.centre, a.centre);
-  const x = turn(v, b.half) / divisor, y = turn(v, a.half) / divisor;
-  if (Math.abs(x) >= 0.98 || Math.abs(y) >= 0.98) return false;
-  const p = offsets[k].copy(a.centre).addScaledVector(a.half, x);
-  w.copy(b.centre).addScaledVector(b.half, y);
-  if (w.distanceToSquared(p) > 0.034 ** 2) return false;
-  p.lerp(w, 0.5);
-  return true;
-}
 
 /** Two neighboring mouths need a thin enough, sufficiently worn web.
  * The piece's corner reaches the narrowest point between the rims. */
@@ -44,16 +30,9 @@ function web(a: Site, b: Site, k: number): boolean {
   return true;
 }
 
-function lip(s: Site, start: V, end: V): number {
-  const t = v.lerpVectors(start, end, 0.5).sub(s.centre).dot(s.half) / s.half.lengthSq();
-  // Match op2Slot's width near the midpoint, with a narrow overlap at
-  // the rim. Measuring at a tapered end would duplicate missing skin.
-  return s.size * Math.sqrt(Math.max(0, 1 - t * t));
-}
-
 function closed(a: Site, b: Site, c: Site, cut: boolean): Island | undefined {
   if (cut) {
-    if (!cross(a, b, 0) || !cross(b, c, 1) || !cross(c, a, 2)) return;
+    if (!intersection(a, b, n, offsets[0]) || !intersection(b, c, n, offsets[1]) || !intersection(c, a, n, offsets[2])) return;
   } else if (!web(a, b, 0) || !web(b, c, 1) || !web(c, a, 2)) return;
   const [p, q, r] = offsets;
   for (const x of offsets) x.addScaledVector(n, v.subVectors(a.centre, x).dot(n));
@@ -123,19 +102,28 @@ export function findIsland(cells: readonly DamageCell[], lines: readonly DamageC
     const s = candidates[cut ? j : candidates.length - 1 - j];
     if (s !== fresh) add(s);
   }
+  if (Gore6.loops && cut && used >= 4) {
+    const ring = findRim(sites, used, n);
+    if (ring && !occupied(ring, cells, data, first)) return ring;
+  }
   for (let i = 1; i < used; i++) for (let j = i + 1; j < used; j++) {
     const island = closed(sites[0], sites[i], sites[j], cut);
     if (!island) continue;
-    let blocked = false;
-    for (const other of cells) {
-      if (other === fresh || other === sites[i].cell || other === sites[j].cell || other.slot < 0 ||
-          other.bone !== fresh.bone || other.kind > WoundKind.gash || other.nx * n.x + other.ny * n.y + other.nz * n.z > -0.55) continue;
-      const o = first + stride * other.slot;
-      v.fromArray(data, o).sub(island.centre);
-      w.fromArray(data, o + 4);
-      const t = Math.max(-1, Math.min(1, v.dot(w) / Math.max(1e-6, w.lengthSq())));
-      if (v.addScaledVector(w, -t).lengthSq() < (other.radius + 0.57 * island.radius) ** 2) { blocked = true; break; }
-    }
-    if (!blocked) return island;
+    if (!occupied(island, cells, data, first, fresh, sites[i].cell, sites[j].cell)) return island;
   }
+}
+
+function occupied(patch: Island, cells: readonly DamageCell[], data: Float32Array, first: number,
+                  a?: DamageCell, b?: DamageCell, c?: DamageCell): boolean {
+  for (const other of cells) {
+    if (other === a || other === b || other === c || other.slot < 0 ||
+        other.bone !== patch.bone || other.kind > WoundKind.gash ||
+        other.nx * n.x + other.ny * n.y + other.nz * n.z > -0.55) continue;
+    const o = first + stride * other.slot;
+    v.fromArray(data, o).sub(patch.centre);
+    w.fromArray(data, o + 4);
+    const t = Math.max(-1, Math.min(1, v.dot(w) / Math.max(1e-6, w.lengthSq())));
+    if (v.addScaledVector(w, -t).lengthSq() < (other.radius + 0.57 * patch.radius) ** 2) return true;
+  }
+  return false;
 }

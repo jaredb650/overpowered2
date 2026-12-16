@@ -1,5 +1,6 @@
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, Matrix4, Mesh, Quaternion, Sphere,
   Uint8BufferAttribute, Vector3 as V, type Material } from 'three';
+import { islandPoint } from '../characters/anatomy/islandShape';
 import { mulberry32 } from '../core/math';
 import type { IslandMotion } from './islandMotion';
 import { HUB, LAYER, type IslandCut, type IslandVertex } from './islandSurface';
@@ -89,8 +90,7 @@ export class IslandMesh {
     g.setAttribute('uv', uv);
     g.boundingSphere = new Sphere();
     const bind: V[] = [];
-    for (let i = 0; i < HUB; i++) bind.push(new V().lerpVectors(m.patch.corners[i >> 1]!,
-      m.patch.corners[((i >> 1) + 1) % 3]!, (i & 1) * 0.5));
+    for (let i = 0; i < HUB; i++) bind.push(islandPoint(m.patch, i, new V()));
     bind.push(m.patch.centre);
     for (let k = 0; k < HUB; k++) this.sectors[k]!.inverse.copy(face(bind, k, 0, z)).transpose();
     this.sync(m);

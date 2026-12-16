@@ -7,17 +7,22 @@ const query = typeof location === 'undefined' ? null : new URLSearchParams(locat
 const enabled = query?.get('gore5') !== '0' && query?.get('gore6') !== '0';
 const on = (key: string) => enabled && query?.get(key) !== '0';
 
+const lifts = Gore5.tissue && Gore5.fracture && Gore5.bulk && on('tissue6') && on('cutting6') && on('islands6');
 export const Gore6 = {
   tissue: Gore5.tissue && Gore5.bulk && on('tissue6'),
   cutting: Gore5.tissue && Gore5.fracture && on('cutting6'),
   history: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6'),
-  islands: Gore5.tissue && Gore5.fracture && Gore5.bulk && on('tissue6') && on('cutting6') && on('islands6'),
+  islands: lifts,
+  loops: lifts && on('loops6'),
   fabric: Gore5.tissue && Gore5.bulk && on('tissue6') && on('fabric6'),
   organs: Gore4.viscera && on('organs6'),
   contact: Gore5.contact && on('contact6'),
+  clarity: Gore5.contact && on('contact6') && on('clarity6'),
   liquid: Gore5.liquid && on('liquid6'),
   transfer: Gore4.transfer && on('transfer6'),
   streams: on('streams6'),
+  occlusion: on('occlusion6'),
+  warm: on('warm6'),
   support: Gore5.support && on('support6'),
   identity: Gore4.identity && on('identity6'),
   firstPerson: Gore5.firstPerson && on('firstPerson6'),

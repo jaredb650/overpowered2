@@ -16,7 +16,7 @@ export async function before(page) {
 
 export default async function island(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(async ({ all, pair, orbit, track, web, y, x, size, speed, count, tilt, interrupt, diag }) => {
+  const { samples, images } = await page.evaluate(async ({ all, pair, orbit, track, web, sides, y, x, size, speed, count, tilt, interrupt, diag }) => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -56,12 +56,17 @@ export default async function island(page, { outDir }) {
     const travel = p => p.transformDirection(bone.matrixWorld);
     const field = ctx.gore.fabric;
     const dt = 1 / speed;
-    const pts = [new V(-0.088, -0.052), new V(0.088, -0.052), new V(0, 0.094)].map(v =>
+    const points = sides === 3 ? [new V(-0.088, -0.052), new V(0.088, -0.052), new V(0, 0.094)] :
+      Array.from({ length: sides }, (_, i) => {
+        const a = (2 * i - 1) * Math.PI / sides - Math.PI / 2;
+        return new V(Math.cos(a) * (0.091 + 0.011 * Math.sin(a)), 0.074 * Math.sin(a) + 0.008 * Math.cos(2 * a));
+      });
+    const pts = points.map(v =>
       v.multiplyScalar(size * (web ? 0.412 : 1)).applyAxisAngle(new V(0, 0, 1), tilt)
         .add(new V(x, y, web ? 0.154 : 0.128)));
-    const times = [8, 35, 65];
+    const times = sides === 3 ? [8, 35, 65] : pts.map((_, i) => Math.round(8 + 57 * i / (sides - 1)));
     const strike = k => {
-      const a = pts[k], b = pts[(k + 1) % 3], diff = b.clone().sub(a), length = 0.65 * diff.length();
+      const a = pts[k], b = pts[(k + 1) % sides], diff = b.clone().sub(a), length = 0.65 * diff.length();
       const hit = web ? { kind: 2, family: 2, bone: 2, point: place(a.clone()), dir: travel(new V(0, 0, -1)),
         radius: 0.029 * size, depth: 0.074, ragged: 0.46, surface: { point: a.clone(), normal: new V(0, 0, 1), mask: 1, part: -1 },
       } : { kind: 3, bone: 2, family: 5, point: place(a.clone().lerp(b, 0.5)), dir: travel(new V(0, 0, -1)),
@@ -151,7 +156,7 @@ export default async function island(page, { outDir }) {
       if (r.renderer.getContext().getError()) throw Error('WebGL error');
     }
     return { samples, images };
-  }, { all: Boolean(process.env.ALL), pair: Boolean(process.env.PAIR), web: Boolean(process.env.WEB),
+  }, { all: Boolean(process.env.ALL), pair: Boolean(process.env.PAIR), web: Boolean(process.env.WEB), sides: Number(process.env.SIDES || 3),
     diag: Boolean(process.env.DIAG), orbit: Boolean(process.env.ORBIT), track: Boolean(process.env.TRACK), interrupt: Boolean(process.env.KICK),
     y: Number(process.env.Y ?? 1.37), x: Number(process.env.X ?? 0),
     tilt: Number(process.env.TILT ?? 0), size: Number(process.env.SIZE ?? 1),
@@ -159,7 +164,10 @@ export default async function island(page, { outDir }) {
   for (const [i, data, prefix] of images) writeFileSync(join(outDir, prefix + String(i).padStart(3, '0') +
     (process.env.PAIR ? '.png' : '.webp')), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'island.json'), JSON.stringify(samples));
-  const enabled = await page.evaluate(() => new URLSearchParams(location.search).get('islands6') !== '0');
+  const enabled = await page.evaluate(n => {
+    const q = new URLSearchParams(location.search);
+    return q.get('islands6') !== '0' && (n === 3 || q.get('loops6') !== '0');
+  }, Number(process.env.SIDES || 3));
   return { frames: images.length, events: [65, 66, 70, 84, 128, 190].map(i => samples[i]), checks: [
     { ok: samples[65].queued === enabled && !samples[65].centre && !!samples[66].held === enabled, label: 'fit on the next step' },
     { ok: samples.every(v => !v.draws), label: 'field random draws' },

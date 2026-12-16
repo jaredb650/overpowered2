@@ -97,6 +97,8 @@ export interface OpenSpec {
   regions: number;
   /** Whose it is, so it can be closed again by name (`OpenBook.removeTag`): a stab hole's number. 0 for none. */
   tag?: number;
+  /** Six 2D positions encoded in four exact 24-bit words for a lifted perimeter. */
+  outline?: readonly number[];
 }
 
 export const newOpenSpec = (): OpenSpec => ({ shape: OpenShape.patch, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, radius: 0.05, depth: OpenDepth.toMuscle, char: 0, ragged: 0.7, regions: 31 });
@@ -156,11 +158,12 @@ export class OpenBook {
   }
 
   char(i: number): number {
-    return this.data[this.at(i) + 10]!;
+    return Math.max(0, this.data[this.at(i) + 10]!);
   }
 
   halfLength(i: number): number {
     const o = this.at(i);
+    if (this.data[o + 10]! < 0) return 0;
     return Math.hypot(this.data[o + 4]!, this.data[o + 5]!, this.data[o + 6]!);
   }
 
@@ -269,6 +272,14 @@ export class OpenBook {
     // A negative code on a lifted island is a packed direction.
     d[o + 9] = w.tag ?? 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
+    if (w.shape === OpenShape.island && w.outline) {
+      // A closed outline carries no line axis. Its fourth word replaces
+      // raw char with a negative marker. Radius and reach remain ordinary.
+      d[o + 4] = w.outline[0]!;
+      d[o + 5] = w.outline[1]!;
+      d[o + 6] = w.outline[2]!;
+      d[o + 10] = -1 - w.outline[3]!;
+    }
     d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;
   }
 

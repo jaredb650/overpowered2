@@ -1,11 +1,14 @@
 import { Vector3 as V } from 'three';
+import { Gore6 } from '../../core/gore6';
 import { OpenDepth, OpenShape, type OpenSpec } from './open';
 
-/** A triangle in the character's bind space. The damage face and the
+/** A perimeter in the character's bind space. The damage face and the
  * moving shell use the same coordinates. Opposite-facing layers on
  * the back of the body have to remain intact. */
 export interface Island {
   corners: [V, V, V];
+  /** Optional ordered material samples. Even entries own the three frame points. */
+  rim?: readonly V[];
   centre: V;
   outward: V;
   bone: number;
@@ -33,8 +36,48 @@ function pack(v: V): number {
 }
 
 const a = new V(), b = new V(), c = new V(), n = new V(), edge = new V(), tmp = new V(), rel = new V();
+const xAxis = new V(), yAxis = new V();
+
+/** Six sectors use the same physical samples on either side of release. */
+export function islandPoint(s: Island, i: number, out: V): V {
+  if (s.rim) return out.copy(s.rim[i]!);
+  return out.lerpVectors(s.corners[i >> 1]!, s.corners[((i >> 1) + 1) % 3]!, (i & 1) * 0.5);
+}
+
+/** The pole choice uses the integer octahedron, not a floating point
+ * comparison on the decoded normal. The shader must pick the same axis. */
+function chart(code: number): void {
+  const i = 2 * (code & LIMIT) - LIMIT, j = 2 * (code >> 12) - LIMIT;
+  const w = LIMIT - Math.abs(i) - Math.abs(j), t = Math.max(0, -w);
+  n.set(i - Math.sign(i) * t, j - Math.sign(j) * t, w).normalize();
+  if (Math.abs(w) > 2047) xAxis.set(n.z, 0, -n.x);
+  else xAxis.set(-n.y, n.x, 0);
+  xAxis.normalize();
+  yAxis.crossVectors(n, xAxis);
+}
+
+function polygon(s: Island): OpenSpec {
+  const tag = pack(s.outward);
+  chart(-tag - 1);
+  const radius = Math.max(...s.rim!.map(p => p.distanceTo(s.centre)));
+  const scale = 127.5 / radius;
+  const words = [0, 0, 0, 0];
+  let byte = 0;
+  for (const point of s.rim!) {
+    rel.subVectors(point, s.centre);
+    for (const u of [rel.dot(xAxis), rel.dot(yAxis)]) {
+      const value = Math.min(255, Math.max(0, Math.round(127.5 + u * scale)));
+      words[Math.floor(byte / 3)]! |= value << (byte % 3 * 8);
+      byte++;
+    }
+  }
+  return { shape: OpenShape.island, cx: s.centre.x, cy: s.centre.y, cz: s.centre.z,
+    hx: 0, hy: 0, hz: 0, radius, tag, outline: words, depth: Math.min(OpenDepth.toBone, 0.417 + s.load * 0.33),
+    char: 0, ragged: 0, regions: s.region };
+}
 
 export function islandSpec(s: Island): OpenSpec {
+  if (s.rim) return polygon(s);
   a.subVectors(s.corners[0], s.centre);
   b.subVectors(s.corners[1], s.centre);
   // t0 holds the centroid and reach. t1 holds the first offset and
@@ -50,9 +93,30 @@ function bank(start: V, end: V): number {
   return edge.dot(tmp.subVectors(start, rel));
 }
 
+function polygonDistance(d: Float32Array, o: number, code: number, x: number, y: number, z: number): number {
+  chart(code);
+  const radius = d[o + 7]!, last = -d[o + 10]! - 1;
+  const depth = n.dot(rel.set(x, y, z));
+  let gap = Math.min(OUTSIDE - depth, depth + INSIDE);
+  if (gap <= -radius || rel.lengthSq() > (radius + 0.1) ** 2) return -1;
+  const u = xAxis.dot(rel), v = yAxis.dot(rel);
+  let px = ((last >>> 8 & 255) / 127.5 - 1) * radius, py = ((last >>> 16) / 127.5 - 1) * radius;
+  for (let i = 0; i < 6; i++) {
+    const k = Math.floor(i * 2 / 3), word = k === 3 ? last : d[o + 4 + k]!;
+    const shift = i * 2 % 3 * 8;
+    const pair = shift === 16 ? (word >>> 16) | ((k === 2 ? last : d[o + 5 + k]!) << 8) : word >>> shift;
+    const qx = ((pair & 255) / 127.5 - 1) * radius, qy = ((pair >>> 8 & 255) / 127.5 - 1) * radius;
+    const dx = qx - px, dy = qy - py;
+    gap = Math.min(gap, ((v - py) * dx - (u - px) * dy) / Math.max(1e-6, Math.sqrt(dx * dx + dy * dy)));
+    px = qx; py = qy;
+  }
+  return gap;
+}
+
 /** Far-batch CPU equivalent of op2Island. The origin is already removed. */
 export function islandDistance(d: Float32Array, o: number, x: number, y: number, z: number): number {
   const code = -d[o + 9]! - 1;
+  if (d[o + 10]! < 0) return polygonDistance(d, o, code, x, y, z);
   a.fromArray(d, o + 4);
   const u = (code & LIMIT) / (LIMIT / 2) - 1, v = (code >> 12) / (LIMIT / 2) - 1;
   const w = 1 - Math.abs(u) - Math.abs(v), t = Math.max(0, -w);
@@ -63,13 +127,42 @@ export function islandDistance(d: Float32Array, o: number, x: number, y: number,
   return Math.min(OUTSIDE - depth, depth + INSIDE, bank(a, b), bank(b, c), bank(c, a));
 }
 
+const RIM_COMMON = /* glsl */ `
+float op2Rim(vec3 d, vec4 t1, vec4 t2, int code, out vec3 radial) {
+  vec2 uv = vec2(float(code & 4095), float(code >> 12)) * 2.0 - 4095.0;
+  vec3 n = vec3(uv, 4095.0 - abs(uv.x) - abs(uv.y));
+  n.xy -= sign(uv) * max(-n.z, 0.0);
+  vec3 x = normalize(abs(n.z) > 2047.0 ? vec3(n.z, 0.0, -n.x) : vec3(-n.y, n.x, 0.0));
+  n = normalize(n);
+  float depth = dot(n, d);
+  radial = d - depth * n;
+  float gap = min(${OUTSIDE} - depth, depth + ${INSIDE});
+  if (gap < -0.02 || dot(radial, radial) > (t1.w + 0.12) * (t1.w + 0.12)) return -1.0;
+  vec2 point = vec2(dot(x, d), dot(cross(n, x), d));
+  ivec4 w = ivec4(ivec3(t1.xyz), int(-t2.z) - 1);
+  vec2 a = (vec2(float((w.w >> 8) & 255), float(w.w >> 16)) / 127.5 - 1.0) * t1.w;
+  for (int i = 0; i < 6; i++) {
+    int k = i * 2 / 3;
+    int shift = (i * 2 - k * 3) * 8;
+    int pair = w[k] >> shift;
+    if (shift == 16) pair |= (w[k + 1] & 255) << 8;
+    vec2 b = (vec2(float(pair & 255), float((pair >> 8) & 255)) / 127.5 - 1.0) * t1.w;
+    vec2 edge = b - a;
+    gap = min(gap, dot(vec2(-edge.y, edge.x), point - a) * inversesqrt(max(1e-12, dot(edge, edge))));
+    a = b;
+  }
+  return gap;
+}`;
+
 export const ISLAND_COMMON = /* glsl */ `
+${Gore6.loops ? RIM_COMMON : ''}
 float op2SideDist(vec3 d, vec3 n, vec3 a, vec3 b) {
   vec3 edge = b - a;
   return dot(cross(n, edge), d - a) * inversesqrt(max(dot(edge, edge), 1e-9));
 }
 float op2Island(vec3 d, vec4 t1, vec4 t2, out vec3 radial) {
   int code = int(-t2.y) - 1;
+${Gore6.loops ? '  if (t2.z < 0.0) return op2Rim(d, t1, t2, code, radial);' : ''}
   vec2 xy = vec2(float(code & 4095), float(code >> 12)) / 2047.5 - 1.0;
   vec3 b = vec3(xy, 1.0 - abs(xy.x) - abs(xy.y));
   b.xy -= sign(xy) * max(-b.z, 0.0);

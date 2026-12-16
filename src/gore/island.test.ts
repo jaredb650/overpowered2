@@ -25,6 +25,36 @@ const make = (rigid = false) => new IslandMotion(tri(), rest(), rigid, new V(0, 
 const ground = () => ({ normal: new V(0, 1, 0), velocity: new V(), point: new V(0, 0.08, 0) });
 
 describe('material removed along a closed perimeter', () => {
+  it('carries an uneven six-sector face, including its UV seam, through a moving release', () => {
+    const f = tri(), g = panel();
+    const rim = [
+      new V(-0.067, -0.043), new V(0.02, -0.058), new V(0.080, -0.032),
+      new V(0.066, 0.018), new V(0.052, 0.068), new V(-0.047, 0.043),
+    ];
+    f.rim = rim;
+    f.corners = [rim[0], rim[2], rim[4]];
+    const cut = extractIsland(g, f)!;
+    expect(cut.coverage).toBeCloseTo(1, 5);
+    expect(cut.boundary.length).toBeGreaterThanOrEqual(12);
+    expect(cut.boundary.every(i => cut.vertices[i]!.rim > 0.9999)).toBe(true);
+    const pose = rest(), plane = ground();
+    const m = new IslandMotion(f, pose, cut.rigid, new V(0.02, 0.87, 0), new V(1, 0, 0));
+    for (const a of cut.vertices) {
+      const p = rim[a.sector]!.clone().multiplyScalar(a.u).addScaledVector(rim[(a.sector + 1) % rim.length]!, a.v);
+      expect(a.s).toBeCloseTo(0.5 + 2 * p.x, 5);
+      expect(a.t).toBeCloseTo(0.5 + 2 * p.y, 5);
+    }
+    for (let i = 0; i < 200; i++) {
+      pose.elements[12] += 0.001;
+      if (i === 3) m.strike(new V(), new V(0.15, 0.3, -1), 0.58, true);
+      m.update(1 / 120, pose, plane);
+      expect(m.leastVolumeRatio).toBeGreaterThan(0.32);
+      expect(Math.min(...m.p.map(p => p.y))).toBeGreaterThanOrEqual(plane.point.y - 0.001);
+    }
+    expect(m.leaf.contact).toBe(1);
+    expect(m.held).toBe(0);
+  });
+
   it('clips each face to the three marks and preserves texture coordinates', () => {
     const f = tri(), g = panel(), cut = extractIsland(g, f)!;
     expect(cut.rigid).toBe(true);

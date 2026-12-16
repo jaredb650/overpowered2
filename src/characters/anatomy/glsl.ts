@@ -606,6 +606,7 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
     vec3 radial;
     float inside = op2OpenInside(p, t0, t1, t2, flesh, radial);
     float o = op2OpenDepth(inside, t1, t2);
+${Gore6.loops ? '    t2.z = max(0.0, t2.z);' : ''}
     int shape = int(t2.w) >> 5;
     // z is the nearest edge whichever opening is deepest, so what is drawn round an edge (a rim, a soak of blood)
     // reaches out past where the opening has any depth; y is the char of the deepest, or of the nearest short of one.

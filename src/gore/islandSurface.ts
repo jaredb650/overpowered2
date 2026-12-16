@@ -24,7 +24,10 @@ export interface IslandCut {
 export const LAYER = 7;
 export const HUB = LAYER - 1;
 const fan = [new V(), new V(0.5, 0), new V(1, 0), new V(0.5, 0.5), new V(0, 1), new V(0, 0.5)];
-const hub = new V(1 / 3, 1 / 3, 0);
+const middle = new V(1 / 3, 1 / 3, 0);
+const local = Array.from({ length: HUB }, () => new V());
+const zero = new V();
+const areas = new Float64Array(HUB);
 const vx = new V(), vy = new V(), x = new V(), y = new V(), t = new V();
 const p = new V(), q = new V(), r = new V(), raw = new Triangle();
 const ids: number[] = [], picked: number[] = [];
@@ -45,18 +48,38 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
   const ix = g.index?.array;
   if (!ix || !position || !aColor || !aMat || !skinIndex || !skinWeight) return;
   const [a, b, c] = f.corners;
-  const d = Math.sqrt(Math.max(...f.corners.map(v => f.centre.distanceToSquared(v))));
+  const d = Math.sqrt(Math.max(...(f.rim ?? f.corners).map(v => f.centre.distanceToSquared(v))));
   const ray = f.perimeter === 'cut' ? 0.089 : 0.024;
   nearbyTriangles(g, f.centre.x, f.centre.y, f.centre.z, Math.hypot(d, ray), ids);
   if (!ids.length || ids.length > MAX_FACES) return;
-  x.subVectors(b, a); y.subVectors(c, a);
-  const total = vx.crossVectors(y, f.outward).dot(x);
-  if (!(total > 0.00015)) return;
-  vx.divideScalar(total);
-  vy.crossVectors(f.outward, x).divideScalar(total);
+  const origin = f.rim ? f.centre : a, hub = f.rim ? zero : middle;
+  const ring = f.rim ? local : fan;
   function project(p: V, v: V) {
-    t.subVectors(v, a);
+    t.subVectors(v, origin);
     p.set(vx.dot(t), vy.dot(t), f.outward.dot(t));
+  }
+  let total = 1;
+  if (f.rim) {
+    if (f.rim.length !== HUB || d < 0.008) return;
+    // Work in a unit chart, measuring each sector separately. The rim
+    // can include corners and midpoints at very different radii.
+    vx.subVectors(a, f.centre).normalize().divideScalar(d);
+    vy.crossVectors(f.outward, vx);
+    for (let i = 0; i < HUB; i++) project(local[i]!, f.rim[i]!);
+    total = 0;
+    for (let i = 0; i < HUB; i++) {
+      const area = orient(local[i]!, local[(i + 1) % HUB]!, hub);
+      if (!(area > 1e-5)) return;
+      areas[i] = area;
+      total += area;
+    }
+  } else {
+    x.subVectors(b, a); y.subVectors(c, a);
+    const det = vx.crossVectors(y, f.outward).dot(x);
+    if (!(det > 0.00015)) return;
+    vx.divideScalar(det);
+    vy.crossVectors(f.outward, x).divideScalar(det);
+    areas.fill(1 / HUB);
   }
   const map = (j: number) => {
     project(p, raw.a.fromBufferAttribute(position, ix[j]!));
@@ -71,9 +94,11 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
       + carried(skinIndex, skinWeight, i2, f.bone) < 0.94) continue;
     map(j);
     const area = orient(p, q, r);
-    if (!(area > 1e-7) || Math.min(p.x + p.y, q.x + q.y, r.x + r.y) > 1 ||
-        Math.max(p.x, q.x, r.x) < 0 || Math.max(p.y, q.y, r.y) < 0 ||
-        raw.getNormal(t).dot(f.outward) < 0.43) continue;
+    if (!(area > 1e-7)) continue;
+    if (f.rim ? Math.min(p.x, q.x, r.x) > 1 || Math.max(p.x, q.x, r.x) < -1 ||
+        Math.min(p.y, q.y, r.y) > 1 || Math.max(p.y, q.y, r.y) < -1 :
+        Math.min(p.x + p.y, q.x + q.y, r.x + r.y) > 1 || Math.max(p.x, q.x, r.x) < 0 || Math.max(p.y, q.y, r.y) < 0) continue;
+    if (raw.getNormal(t).dot(f.outward) < 0.43) continue;
     picked.push(j);
     t.set(orient(q, r, hub), orient(r, p, hub), orient(p, q, hub)).divideScalar(area);
     if (Math.min(t.x, t.y, t.z) < -1e-5) continue;
@@ -93,14 +118,14 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
     const i0 = ix[j]!, i1 = ix[j + 1]!, i2 = ix[j + 2]!;
     const triangle = [corner(1, 0, 0, p), corner(0, 1, 0, q), corner(0, 0, 1, r)];
     for (let k = 0; k < HUB; k++) {
-      const l = fan[k]!, h = fan[(k + 1) % HUB]!;
+      const l = ring[k]!, h = ring[(k + 1) % HUB]!, inv = 1 / areas[k]!;
       const span = trim(trim(trim(triangle, l, h), h, hub), hub, l);
       if (span.length < 3 || span.some(v => Math.abs(v.p.z - offset) > tolerance)) continue;
       let area = 0;
       for (let i = 2; i < span.length; i++) area += orient(span[0]!.p, span[i - 1]!.p, span[i]!.p);
       if (area < 1e-7) continue;
-      cut.coverage += area;
-      covered[k]! += area * HUB;
+      cut.coverage += area / total;
+      covered[k]! += area * inv;
       const base = vertices.length;
       if (base + span.length > MAX_VERTICES) return;
       for (let i = 0; i < span.length; i++) {
@@ -108,13 +133,16 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
         const mix = (attr: typeof aColor, n: number) => w.x * attr.getComponent(i0, n)
           + w.y * attr.getComponent(i1, n) + w.z * attr.getComponent(i2, n);
         const code = Math.round(255 * aMat.getW(i2));
-        vertices.push({ sector: k, u: orient(h, hub, pos) * HUB, v: orient(hub, l, pos) * HUB,
-          depth: pos.z - offset, rim: Math.max(0, 1 - rim(pos) * 3),
+        const u = orient(h, hub, pos) * inv, v = orient(hub, l, pos) * inv;
+        vertices.push({ sector: k, u, v,
+          depth: pos.z - offset, rim: f.rim ? Math.max(0, u + v) : Math.max(0, 1 - rim(pos) * 3),
           r: mix(aColor, 0), g: mix(aColor, 1), b: mix(aColor, 2), ao: mix(aColor, 3),
           rough: mix(aMat, 0), metal: mix(aMat, 1), glow: mix(aMat, 2), code,
           s: uv ? mix(uv, 0) : 0, t: uv ? mix(uv, 1) : 0 });
         const next = (i + 1) % span.length, end = span[next]!.p;
-        if (rim(pos) < 1e-5 && rim(end) < 1e-5 && pos.distanceToSquared(end) > 1e-10)
+        const outside = f.rim ? (u + v > 1 - 1e-5 && orient(l, h, end) * inv < 1e-5)
+          : rim(pos) < 1e-5 && rim(end) < 1e-5;
+        if (outside && pos.distanceToSquared(end) > 1e-10)
           boundary.push(i + base, next + base);
         if (i > 1) indices.push(base, base + i - 1, base + i);
       }
