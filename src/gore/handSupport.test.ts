@@ -4,10 +4,11 @@ import { archetypeById, rigFor } from '../characters/archetypes';
 import { HumanoidAnimator } from '../characters/animation/HumanoidAnimator';
 import { postureShape } from '../characters/animation/postures';
 import { HumanoidBone as H } from '../characters/rig';
-import type { Ctx } from '../core/contracts';
+import { CG, type Ctx } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
-import { Physics } from '../physics/Physics';
+import { Gore6 } from '../core/gore6';
+import { groups, Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, type Gore } from './index';
 import type { Rag } from './rag';
@@ -31,7 +32,7 @@ interface Take {
   height?: number;
   off?: boolean;
   scripted?: boolean;
-  event?: 'remove' | 'impact' | 'takeover' | 'weaken' | 'drop' | 'minor' | 'late' | 'lateWeak';
+  event?: 'remove' | 'impact' | 'takeover' | 'weaken' | 'drop' | 'minor' | 'late' | 'lateWeak' | 'jump' | 'tilt';
   ledgeEnd?: number;
   speed?: number;
   led?: boolean;
@@ -45,12 +46,15 @@ interface Take {
   miss?: boolean;
   told?: boolean;
   yaw?: number;
+  narrow?: number;
+  motion?: 'lift' | 'turn' | 'slide';
+  off6?: boolean;
 }
 
 // Separate stations so each collider can be left in place while the scene is reused.
 let offset = 0;
 function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.65, led = true, side = 1,
-  weak, hz = 60, wall, distance = 0.74, wallOff, sensor, miss, told, yaw = 0 }: Take = {}) {
+  weak, hz = 60, wall, distance = 0.74, wallOff, sensor, miss, told, yaw = 0, narrow, motion, off6 }: Take = {}) {
   const dt = 1 / hz;
   const front = wall === 'front';
   const origin = vec(offset, 0, 0);
@@ -58,9 +62,15 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
   const toward = (front ? vec(0, 0, 1) : vec(side, 0, 0)).applyQuaternion(facing);
   if (wall) height = 2.2;
   const center = front ? vec(offset, height / 2, distance + 0.25) :
-    vec(offset + side * (wall ? distance + 0.25 : 0.68), height / 2, ledgeEnd - 0.7);
+    vec(offset + side * (wall ? distance + 0.25 : narrow ?? 0.68), height / 2, ledgeEnd - 0.7);
   center.sub(origin).applyQuaternion(facing).add(origin);
-  const box = physics.addStaticBox(center, vec(front ? 0.7 : 0.25, height / 2, front ? 0.25 : 0.7), facing, 'concrete');
+  const half = vec(front ? 0.7 : narrow ? 0.055 : 0.25, height / 2, front ? 0.25 : 0.7);
+  const R = physics.R;
+  const mover = motion && motion !== 'turn' ? physics.world.createRigidBody(
+    R.RigidBodyDesc.kinematicPositionBased().setTranslation(center.x, center.y, center.z).setRotation(facing)) : null;
+  const box = mover ? physics.world.createCollider(R.ColliderDesc.cuboid(half.x, half.y, half.z)
+    .setCollisionGroups(groups(CG.World, 0xffff)).setFriction(0.8), mover)
+    : physics.addStaticBox(center, half, facing, 'concrete');
   if (sensor) box.setSensor(true);
   physics.flushQueries();
   const def = archetypeById('trooper');
@@ -83,6 +93,8 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
   anim.stumble(forward, 0.5, H.chest);
   const prior = Gore4.balance;
   const priorWall = Gore5.support;
+  const prior6 = Gore6.support;
+  Gore6.support = !off6;
   Gore4.balance = !off;
   Gore5.support = !wallOff;
   try {
@@ -102,7 +114,8 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     const shoulder = vec();
     let acted = false, reached = false, lost = false, maxLoad = 0, impulse = 0, minGap = Infinity, low = Infinity;
     let hold = 0, jointGap = 0, maxGap = 0, slip = 0;
-    let lastLift = 0, lowerSpeed = 0;
+    let lastLift = 0, lowerSpeed = 0, carried = 0;
+    const initial = vec();
     let maxPush = 0, descent = 0, peak = -Infinity, retreat = 0, withdrawal = 0;
     for (let i = 0; i < hz * 2 && gore.downed(c); i++) {
       const support = drive.handSupport;
@@ -129,6 +142,18 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
         }
       }
       ctx.time.tick(dt);
+      if (motion && box.isValid()) {
+        const time = (i + 1) * dt;
+        const jump = acted && event === 'jump' ? 0.27 : 0;
+        const tilt = acted && event === 'tilt' ? 0.33 : 0;
+        if (mover) {
+          const at = center.clone().add(motion === 'lift' ? vec(0, time * 0.19 + jump) : vec(0, 0, time * 0.31 + jump));
+          if (jump) mover.setTranslation(at, true);
+          mover.setNextKinematicTranslation(at);
+          if (tilt) mover.setRotation(new THREE.Quaternion().setFromAxisAngle(vec(1), tilt), true);
+          if (tilt || jump) physics.world.propagateModifiedBodyPositionsToColliders();
+        } else box.setRotation(new THREE.Quaternion().setFromAxisAngle(vec(0, 1), yaw - time * 0.38 - jump));
+      }
       if (led) {
         speed *= Math.exp(-2.6 * dt);
         pos.addScaledVector(forward, speed * dt);
@@ -142,6 +167,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       gore.update();
       c.root.updateMatrixWorld(true);
       const plant = drive.handSupport;
+      if (plant && !initial.lengthSq()) initial.copy(plant.point);
       if (acted) expect(plant?.spring).toBe(0);
       expect(anim.balancePlant).toBeNull();
       if (gore.downed(c)) {
@@ -152,7 +178,8 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       const hit = c.rig.bones[side > 0 ? H.handL : H.handR]!.hit!;
       // Distal hit radius under the rendered hand, independent of the Rapier contact report.
       knuckle.set(...hit.to).applyMatrix4(hand.matrixWorld);
-      const clearance = (wall ? distance + origin.dot(toward) - knuckle.dot(toward) : knuckle.y - height) - hit.radius;
+      const clearance = (wall ? (plant?.wall && motion ? knuckle.clone().sub(plant.point).dot(plant.wall.normal) :
+        distance + origin.dot(toward) - knuckle.dot(toward)) : knuckle.y - height - (motion === 'lift' ? (i + 1) * dt * 0.19 : 0)) - hit.radius;
       const gap = Math.abs(clearance);
       const hip = hips.getWorldPosition(vec()).y;
       if (i * dt < 0.5) low = Math.min(low, hip);
@@ -169,6 +196,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
         if (plant?.phase === 'release' && !plant.loss) withdrawal = Math.max(withdrawal, clearance);
       }
       if (plant?.phase !== 'hold') continue;
+      carried = Math.max(carried, initial.distanceTo(plant.point));
       expect(vec().copy(arm.body.invPrincipalInertia()).distanceTo(before)).toBeLessThan(1e-4);
       if (!hold) first.copy(knuckle);
       slip = Math.max(slip, Math.hypot(knuckle.x - first.x, knuckle.z - first.z));
@@ -182,13 +210,15 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     }
     if (event) expect(acted).toBe(true);
     const out = { reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
-      jointGap, lowerSpeed, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c) };
+      jointGap, lowerSpeed, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c), carried };
     if (process.env.LOG) console.log(JSON.stringify(out));
     return out;
   } finally {
     offset += 5;
     Gore4.balance = prior;
     Gore5.support = priorWall;
+    Gore6.support = prior6;
+    if (mover) physics.world.removeRigidBody(mover);
     gore.clear();
     scene.remove(c.root);
   }
@@ -332,5 +362,49 @@ describe('a living character braces on a wall', () => {
     expect(r.maxPush).toBe(event === 'late' ? 1 : 0);
     expect(r.lost).toBe(true);
     expect(r.back).toBeNull();
+  });
+});
+
+describe('furniture and moving world faces', () => {
+  it('finds a narrow rail beside the elbow as well as a low desk', () => {
+    for (const options of [{ height: 0.74 }, { narrow: 0.41 }, { narrow: 0.41, side: -1 as const }]) {
+      const old = take({ ...options, off6: true });
+      const plant = take(options);
+      expect(old.hold).toBe(0);
+      expect(plant.impulse).toBeGreaterThan(2);
+      expect(plant.maxGap).toBeLessThan(0.035);
+      expect(plant.jointGap).toBeLessThan(0.03);
+      expect(plant.back).toBe('stand');
+    }
+  });
+  it('follows the contact on a rising desk, a sliding top and a swinging panel', () => {
+    for (const motion of ['lift', 'slide', 'turn'] as const) {
+      const options: Take = { motion, wall: motion === 'turn' ? 'side' : undefined };
+      const plant = take(options);
+      expect(plant.impulse).toBeGreaterThan(2);
+      expect(plant.carried).toBeGreaterThan(0.05);
+      expect(plant.maxGap).toBeLessThan(0.035);
+      expect(plant.jointGap).toBeLessThan(0.03);
+      expect(plant.back).toBe('stand');
+      expect(plant.loss).toBeNull();
+    }
+  });
+  it('yields at once to discontinuous motion or interruption, and leaves guest copies alone', () => {
+    for (const event of ['jump', 'tilt', 'remove', 'impact', 'takeover', 'drop'] as const) {
+      const p = take({ motion: 'slide', event });
+      expect(p.hold).toBeLessThan(0.09);
+      expect(p.loss).toBe(event === 'takeover' ? 'pose' : event === 'impact' || event === 'drop' ? 'impact' : 'edge');
+    }
+    for (const option of [{ sensor: true }, { told: true }, { off6: true }]) expect(take({ motion: 'slide', ...option }).reached).toBe(false);
+  });
+  it('does not load a moving surface through the elbow or a disabled palm', () => {
+    const miss = take({ motion: 'slide', miss: true });
+    expect(miss.reached).toBe(true);
+    expect(miss.loss).toBe('miss');
+    expect(miss.impulse).toBe(0);
+    expect(miss.hold).toBe(0);
+    const arm = take({ motion: 'slide', event: 'weaken' });
+    expect(arm.loss).toBe('arm');
+    expect(arm.hold).toBeLessThan(0.09);
   });
 });

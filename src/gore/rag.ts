@@ -12,7 +12,9 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type PhysicsSystem } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import { clamp } from '../core/math';
+import { RestSupport } from './restSupport';
 import { groups } from '../physics/Physics';
 import type { BoneDef, RigDef } from '../characters/rig';
 import { invInertia, JointMuscle, MASS_PASS, MuscleState, MuscleTuning, splitSwing, swingReach, swingTwist, WEIGHT_PASS } from './muscles';
@@ -497,6 +499,7 @@ export class Rag {
   gravity = 1;
   /** Gore pushed the chain since the last `measure`, so what its momentum did then says nothing about the floor. */
   pushed = false;
+  private bearingUntil = -1;
   /** Swept collision is on for every part: a throw at `CCD_ON` m/s or more (a flying knee's 43) would pass through a wall. */
   private ccd = false;
   /** Falling at full gravity until it lands. */
@@ -521,6 +524,7 @@ export class Rag {
    */
   private readonly mergedCutColliders = new Map<number, RAPIER.Collider>();
   private readonly restShapes: RAPIER.Collider[] = [];
+  restSupport: RestSupport | null = null;
   /** Temporary cross-rag contact suppression joints removed automatically once `age >= until` or on `freeze()`. */
   private readonly suppressed: { joint: RAPIER.ImpulseJoint; until: number }[] = [];
   /** The box round those capsules, for whoever looks for what lies where (mess.ts). Meaningless unless `resting`. */
@@ -571,6 +575,10 @@ export class Rag {
   /** How many fixed capsules it has in the world. */
   get restCount(): number {
     return this.restShapes.length;
+  }
+
+  restCollider(i: number): RAPIER.Collider {
+    return this.restShapes[i]!;
   }
 
   /** Killed in the air and not down yet, so still falling at full gravity. */
@@ -867,6 +875,7 @@ export class Rag {
     this.calm = 0;
     this.quiet = 0;
     this.age = 0;
+    this.bearingUntil = -1;
   }
 
   /**
@@ -1522,8 +1531,22 @@ export class Rag {
     return worst;
   }
 
+  /** A hard landing under another body or a moving door can spread
+   * the joint anchors several centimetres apart. Ask just this connected
+   * island for one extra contact pass. The window cannot stack. */
+  carryFall(): void {
+    const root = this.parts[0]?.body;
+    if (!root || this.bearingUntil >= 0 || root.additionalPgsIterations() !== 0) return;
+    this.bearingUntil = this.age + 0.62;
+    root.setAdditionalPgsIterations(1);
+  }
+
   /** Reads motion for settle detection. Call once per frame. */
   measure(dt: number, calmSpeed: number, calmSpin: number): void {
+    if (this.bearingUntil >= 0 && this.age >= this.bearingUntil) {
+      this.parts[0]?.body.setAdditionalPgsIterations(0);
+      this.bearingUntil = -1;
+    }
     // Killed in the air, it landed at full gravity last frame, and was heard that way. From here on it falls at the dial.
     if (this.landed) this.setGravity(RagTuning.gravityScale);
     const parts = this.parts;
@@ -1747,7 +1770,10 @@ export class Rag {
     if (!this.active) return;
     this.muscle?.stop();
     this.clearSuppressed();
-    if (rest) this.leaveShapes();
+    if (rest) {
+      if (Gore6.support && this.build.chainRoot === 0) this.restSupport = RestSupport.capture(this);
+      this.leaveShapes();
+    }
     for (const part of this.parts) this.physics.world.removeRigidBody(part.body);
     this.parts.length = 0;
     this.active = false;
@@ -1781,6 +1807,7 @@ export class Rag {
           .setRestitution(this.build.restitution)
           .setCollisionGroups(REST_GROUPS);
         this.restShapes.push(world.createCollider(desc));
+        if (Gore6.support) RestSupport.replaced(c);
         this.restPoints.push(t.x, t.y, t.z);
         // The box is tight: a capsule lying down is only its radius high, and what lies on what is read from it.
         const r = c.rotation();
@@ -1805,6 +1832,7 @@ export class Rag {
   /** Takes the fixed capsules away and leaves the chain as it was before there were any: something bodies fall through. */
   dropRest(): void {
     if (this.restShapes.length === 0) return;
+    this.restSupport = null;
     this.onUnrest?.(this);
     const world = this.physics.world;
     for (const c of this.restShapes) world.removeCollider(c, false);

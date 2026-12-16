@@ -5,6 +5,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { HumanoidBone as H } from '../characters/rig';
 import type { CharacterInstance } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
 import { clamp } from '../core/math';
 import type { KnockdownOptions } from './muscles';
 import type { Rag, RagPart } from './rag';
@@ -19,7 +20,7 @@ declare module '../core/contracts' {
 interface Body {
   readonly char: CharacterInstance;
   readonly rag: Rag | null;
-  readonly down: { readonly landed: boolean } | null;
+  readonly down: { readonly landed: boolean; readonly roused: boolean } | null;
   readonly stakes: readonly unknown[];
   readonly sinking: number;
   readonly vapor: number;
@@ -29,6 +30,24 @@ class Transfer {
   at = -1;
   carried = 0;
   readonly dir = new Vector3();
+  bearing?: Bearing;
+  seen = -1;
+}
+
+class Bearing {
+  readonly normal = reaction.dir.clone();
+  readonly parts: number[];
+
+  constructor(readonly from: Rag, source: number, receiver: number, readonly filtered: boolean,
+    readonly at: number, public total: number) {
+    // Follow the contacted limbs and the chests or hips they can roll
+    // onto. Build this list once per collision, not once per frame.
+    const parts = this.parts = [source, receiver];
+    if (receiver !== H.chest) parts.push(source, H.chest);
+    if (source !== H.chest) parts.push(H.chest, receiver);
+    if (source !== H.chest && receiver !== H.chest) parts.push(H.chest, H.chest);
+    if (source !== H.hips) parts.push(H.hips, H.chest);
+  }
 }
 
 const trunk = [H.chest, H.upperArmL, H.upperArmR, H.hips, H.head];
@@ -82,9 +101,20 @@ function resolved(from: Rag, a: RagPart, b: RagPart, dt: number): number {
   return closing >= 0.45 || bearing >= 2.5 ? load : 0;
 }
 
-function respond(rag: Rag, bone: number, impulse: number, filtered: boolean): void {
+function rock(rag: Rag, impulse: number): void {
+  const reflex = rag.muscle?.reflex;
+  if (!reflex || (reflex.phase !== 'struggle' && reflex.phase !== 'gather')) return;
+  // During a push-up the hips and feet still rest on the floor. The
+  // upper body, roughly two fifths of the chain, takes the incoming load.
+  reflex.struck(clamp(impulse / (0.4 * rag.mass)));
+}
+
+function respond(rag: Rag, bone: number, impulse: number, filtered: boolean, support: boolean): void {
   const drive = rag.muscle?.collapse;
-  if (!drive?.alive || !drive.stand) return;
+  if (!drive?.alive || !drive.stand) {
+    if (support) rock(rag, impulse);
+    return;
+  }
   if (filtered) {
     // Most momentum goes into the whole chain. The offset remainder turns
     // the actual shoulder without launching a light arm away from the torso.
@@ -92,7 +122,8 @@ function respond(rag: Rag, bone: number, impulse: number, filtered: boolean): vo
     rag.shove(push.copy(reaction.dir).multiplyScalar(impulse - local));
     rag.applyImpulse(bone, reaction.point, push.copy(reaction.dir).multiplyScalar(local));
   }
-  const dv = Math.min(0.82, impulse / rag.mass);
+  const dv = Math.min(support && !filtered ? 1 : 0.82, impulse / rag.mass);
+  if (support && !filtered && dv >= 0.7) rag.carryFall();
   drive.stand.hit(dv, 0);
   rag.muscle!.slacken(bone, clamp(0.18 + dv * 0.68, 0, 0.64));
   reaction.bone = bone;
@@ -100,10 +131,26 @@ function respond(rag: Rag, bone: number, impulse: number, filtered: boolean): vo
   drive.react(reaction);
 }
 
+function bear(rag: Rag, previous: number, total: number): void {
+  const drive = rag.muscle?.collapse;
+  if (!drive?.alive || !drive.stand) {
+    rock(rag, total - previous);
+    return;
+  }
+  drive.stand.bear(previous / rag.mass, total / rag.mass);
+  // Fold over the knee under the actual contact. The animator retains
+  // control of the step, including which leg was already giving way.
+  const across = push.set(1, 0, 0).applyQuaternion(drive.facing);
+  const side = velocity.subVectors(reaction.point, rag.center).dot(across);
+  const load = clamp((total / rag.mass - 0.2) * 0.8, 0, 0.64);
+  if (load > 0) drive.anim.buckleLeg?.(side >= 0 ? 1 : -1, load);
+}
+
 export class CrowdContacts {
   private readonly recent = new WeakMap<Rag, Transfer>();
   private readonly moving: Rag[] = [];
   private readonly upright: Rag[] = [];
+  private readonly loaded: Rag[] = [];
   private remaining = 0;
 
   private record(rag: Rag, now: number, carried: number): void {
@@ -116,17 +163,32 @@ export class CrowdContacts {
 
   update(bodies: readonly Body[], now: number, dt: number): void {
     if (dt <= 0 || dt > 0.06) return;
+    const support = Gore6.support;
     for (const b of bodies) {
       const r = b.rag;
-      if (!r?.active || b.vapor >= 0 || b.sinking >= 0 || b.stakes.length || b.down?.landed) continue;
+      if (!r?.active || b.vapor >= 0 || b.sinking >= 0 || b.stakes.length) continue;
+      const reflex = r.muscle?.reflex;
+      const rising = support && b.down?.landed && !b.down.roused && reflex && !reflex.seize &&
+        (reflex.phase === 'struggle' || reflex.phase === 'gather');
+      if (b.down?.landed && !rising) continue;
       const drive = r.muscle?.collapse;
       const stand = drive?.stand;
       const standing = b.down && drive?.alive && stand;
       if (drive?.balancer || stand?.told || stand?.caught || (!b.down && r.age > 1.2)) continue;
       const last = this.recent.get(r);
       if (!b.char.anim.canBraceCollision?.() || r.info.rig.bones[H.chest]?.name !== 'chest') {
-        if (last) last.carried = 0;
+        if (last) {
+          last.carried = 0;
+          last.bearing = undefined;
+        }
         continue;
+      }
+      if (support && last) {
+        last.seen = now;
+        if (last.bearing) {
+          if (now - last.bearing.at < 0.245 && (standing || rising)) this.loaded.push(r);
+          else last.bearing = undefined;
+        }
       }
       if (last && now - last.at < 0.38) {
         // One further neighbour, on a later step, only while the receiver
@@ -134,10 +196,18 @@ export class CrowdContacts {
         if (last.carried && standing && now > last.at && now - last.at < 0.19 && standing.since > 0) this.moving.push(r);
         continue;
       }
-      if (standing) this.upright.push(r);
-      if (!standing || standing.reeling) this.moving.push(r);
+      if (standing || rising) this.upright.push(r);
+      if (!rising && (!standing || standing.reeling)) this.moving.push(r);
     }
     this.remaining = 60;
+    for (const to of this.loaded) {
+      const entry = this.recent.get(to)!;
+      const bearing = entry.bearing!;
+      if (this.recent.get(bearing.from)?.seen !== now || !bearing.from.active || bearing.from === to ||
+          bearing.filtered !== (bearing.from.livingLegs && to.livingLegs)) entry.bearing = undefined;
+      else if (this.remaining >= 48) this.sustain(bearing, to, dt);
+    }
+    this.loaded.length = 0;
     for (const from of this.moving) {
       const last = this.recent.get(from);
       if (last?.at === now || this.remaining <= 0) continue;
@@ -146,10 +216,12 @@ export class CrowdContacts {
         if (from === to || this.recent.get(to)?.at === now) continue;
         const scale = (from.info.rig.height + to.info.rig.height) / (2 * HUMAN_HEIGHT);
         if (from.center.distanceToSquared(to.center) > (1.25 * scale) ** 2) continue;
-        const impulse = this.contact(from, to, dt, scale, relay);
+        const impulse = this.contact(from, to, dt, scale, support, relay);
         if (impulse > 0) {
           this.record(from, now, 0);
-          this.record(to, now, relay ? 0 : impulse * 0.72);
+          this.record(to, now, relay || !to.muscle?.collapse?.stand ? 0 : impulse * 0.72);
+          if (support && !relay) this.recent.get(to)!.bearing = new Bearing(from, this.source, this.receiver,
+            from.livingLegs && to.livingLegs, now, impulse);
           break;
         }
         if (this.remaining <= 0) break;
@@ -158,7 +230,56 @@ export class CrowdContacts {
     this.moving.length = this.upright.length = 0;
   }
 
-  private contact(from: Rag, to: Rag, dt: number, scale: number, relay?: Transfer): number {
+  private source = -1;
+  private receiver = -1;
+
+  /** Recheck the contacted parts and adjacent trunk. Transfer pressure
+   * only during actual contact. Rapier has already moved a falling pair.
+   * For filtered walking bodies, oppose continued closing symmetrically. */
+  private sustain(pair: Bearing, to: Rag, dt: number): void {
+    const { from, filtered, parts } = pair;
+    const aDrive = from.muscle?.collapse;
+    const bDrive = to.muscle?.collapse;
+    // The feet of two led actors continue to follow their owners. Do
+    // not let them feed unbounded energy into one another in a doorway.
+    const room = filtered ? 0.72 * Math.min(from.mass, to.mass) - pair.total : Infinity;
+    if (room <= 0) return;
+    if (filtered && (!aDrive?.stand?.reeling || !bDrive?.stand ||
+        velocity.subVectors(aDrive.drift, bDrive.drift).dot(pair.normal) < 1.35)) return;
+    const reduced = 1 / (1 / from.mass + 1 / to.mass);
+    let best = 0;
+    for (let i = 0; i < parts.length; i += 2) {
+      const aBone = parts[i]!, bBone = parts[i + 1]!;
+      const a = from.partFor(aBone), b = to.partFor(bBone);
+      if (a.bone !== aBone || b.bone !== bBone) continue;
+      this.remaining--;
+      let impulse = 0;
+      if (filtered) {
+        impulse = Math.min(room, reduced * dt * 5.5, 0.16 * overlap(a, b, reduced, true));
+        if (normal.dot(pair.normal) < 0.5) continue;
+      } else {
+        load = 0;
+        from.physics.world.contactPair(a.body.collider(0), b.body.collider(0), measured);
+        impulse = load;
+      }
+      if (impulse <= best) continue;
+      best = impulse;
+      reaction.dir.copy(normal);
+      reaction.point.copy(point);
+    }
+    if (best <= 0) return;
+    if (filtered) {
+      from.shove(push.copy(reaction.dir).multiplyScalar(-best));
+      to.shove(push.negate());
+    }
+    const previous = pair.total;
+    pair.total += best;
+    if (!filtered && previous < to.mass * 0.7 && pair.total >= to.mass * 0.7) to.carryFall();
+    if (aDrive?.stand) bear(from, previous, pair.total);
+    bear(to, previous, pair.total);
+  }
+
+  private contact(from: Rag, to: Rag, dt: number, scale: number, support: boolean, relay?: Transfer): number {
     const filtered = from.livingLegs && to.livingLegs;
     if (filtered && !from.muscle?.collapse?.stand) return 0;
     const reduced = 1 / (1 / from.mass + 1 / to.mass);
@@ -185,10 +306,12 @@ export class CrowdContacts {
       }
     }
     if (source < 0) return 0;
+    this.source = source;
+    this.receiver = receiver;
     reaction.dir.negate();
-    respond(from, source, best, filtered);
+    respond(from, source, best, filtered, support);
     reaction.dir.negate();
-    respond(to, receiver, best, filtered);
+    respond(to, receiver, best, filtered, support);
     return best;
   }
 }

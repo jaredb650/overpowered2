@@ -493,6 +493,8 @@ class Knockdown implements DownedBody {
   strength = 0;
   gap = 0;
   landed = false;
+  /** An explicit order to rise has priority over incidental crowd loads. */
+  roused = false;
   groundY = 0;
   retryAt = 0;
   constructor(public rise: number, public hurt: number) {}
@@ -2129,7 +2131,10 @@ export class Gore implements GoreSystem {
   rouse(char: CharacterInstance): void {
     const body = this.owned.get(char);
     const reflex = body?.down ? body.rag?.muscle?.reflex : null;
-    if (reflex) reflex.lie = 0;
+    if (reflex && body?.down) {
+      reflex.lie = 0;
+      body.down.roused = true;
+    }
   }
 
   /**
@@ -2805,6 +2810,7 @@ export class Gore implements GoreSystem {
   }
 
   private preStep(dt: number): void {
+    this.mess.doorsBeforeStep();
     const { bodies, limbs } = this;
     for (let i = 0; i < bodies.length; i++) {
       const rag = bodies[i]!.rag;

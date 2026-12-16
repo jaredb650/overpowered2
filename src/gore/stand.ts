@@ -263,6 +263,19 @@ export class Stand {
     this.still = 0;
   }
 
+  /** Further load in the same collision. Charge only the increment of
+   * the original yield curve, without replaying a hit or restarting the
+   * impact clock. A new hit can still spend what's left at any time. */
+  bear(previous: number, total: number): void {
+    const t = StandTuning;
+    const before = smoothstep(t.pinYieldFrom, t.pinYieldFull, previous);
+    const after = smoothstep(t.pinYieldFrom, t.pinYieldFull, total);
+    if (after <= before) return;
+    this.budget *= (1 - after) / (1 - before);
+    this.yielded = Math.max(this.yielded, after);
+    this.still = this.calm = 0;
+  }
+
   footfall(): void {
     // Led and out of its stagger, a footfall is a step it means to take: walking costs nothing.
     if (this.led && !this.reeling) return;

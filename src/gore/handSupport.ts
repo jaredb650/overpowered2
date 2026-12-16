@@ -6,6 +6,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { HumanoidBone as H } from '../characters/rig';
 import { CG, type BalancePlant, type RayHit } from '../core/contracts';
 import { Gore5 } from '../core/gore5';
+import { Gore6 } from '../core/gore6';
 import { clamp, smoothstep } from '../core/math';
 import type { CollapseDrive } from './muscles';
 import type { Rag, RagPart } from './rag';
@@ -17,6 +18,9 @@ const front = new THREE.Vector3();
 const ray = new THREE.Vector3();
 const to = new THREE.Vector3();
 const local = new THREE.Quaternion();
+const delta = new THREE.Quaternion();
+const moved = new THREE.Vector3();
+const relative = new THREE.Vector3();
 const hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), surface: 'concrete', distance: 0, collider: null };
 
 /** Require the contacted face. A side collision cannot load the top and vice versa. */
@@ -35,6 +39,55 @@ function able(part: RagPart): boolean {
 }
 
 type Loss = 'impact' | 'arm' | 'edge' | 'miss' | 'travel' | 'pose';
+
+/** World faces may belong to a lift, or move directly (swing doors have no
+ * Rapier parent). Carry the previous target through the collider's change
+ * of frame, then let it slip relative to that surface. No joint to the prop. */
+class SupportFrame {
+  readonly position = new THREE.Vector3();
+  readonly rotation = new THREE.Quaternion();
+  readonly velocity = new THREE.Vector3();
+
+  constructor(readonly collider: RAPIER.Collider) {
+    collider.translation(this.position);
+    collider.rotation(this.rotation);
+  }
+
+  follow(point: THREE.Vector3, wall: WallBrace | undefined, scale: number, dt: number): boolean {
+    const c = this.collider;
+    if (!c.isValid() || !c.isEnabled() || c.isSensor() || c.parent()?.isDynamic()) return false;
+    c.rotation(local);
+    c.translation(moved);
+    if (this.rotation.equals(local) && this.position.equals(moved)) {
+      this.velocity.set(0, 0, 0);
+      return true;
+    }
+    delta.copy(this.rotation).conjugate().premultiply(local);
+    this.rotation.copy(local);
+    this.velocity.subVectors(point, this.position).applyQuaternion(delta);
+    this.position.copy(moved);
+    moved.add(this.velocity);
+    this.velocity.subVectors(moved, point).divideScalar(dt);
+    // A door flung open or a teleported prop must leave the hand behind.
+    // Check angular motion too, even if the palm is right beside a hinge.
+    if (this.velocity.lengthSq() > (1.55 * scale) ** 2 || Math.abs(delta.w) < Math.cos(1.3 * dt)) return false;
+    point.copy(moved);
+    if (wall) {
+      wall.normal.applyQuaternion(delta);
+      if (Math.abs(wall.normal.y) > 0.09) return false;
+    }
+    return true;
+  }
+}
+
+function solidFace(c: RAPIER.Collider | null, moving: boolean, scale: number): c is RAPIER.Collider {
+  if (!c || c.isSensor()) return false;
+  const body = c.parent();
+  if (!body || body.isFixed()) return true;
+  if (!moving || !body.isKinematic()) return false;
+  body.velocityAtPoint(hit.point, moved);
+  return moved.lengthSq() <= (1.55 * scale) ** 2;
+}
 
 class WallBrace {
   readonly normal: THREE.Vector3;
@@ -77,6 +130,10 @@ export class HandSupport implements BalancePlant {
   private reach = 0;
   private outgoing = 0;
   private collider: RayHit['collider'] = null;
+  private surface?: SupportFrame;
+  private palm?: RAPIER.Collider;
+  private flank = false;
+  private absorbed = 0;
   readonly grip = new THREE.Quaternion();
 
   private find(rag: Rag, drive: CollapseDrive, scale: number): boolean {
@@ -86,6 +143,7 @@ export class HandSupport implements BalancePlant {
     if (speed < 0.62 * scale) return false;
     const across = left.dot(drive.drift) / speed;
     const near = across < -0.08 ? -1 : 1;
+    const moving = Gore6.support && !drive.stand?.told;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? near : near === 1 ? -1 : 1;
       if (side * across < -0.4 || !drive.anim.canPlantHand?.(side)) continue;
@@ -101,13 +159,17 @@ export class HandSupport implements BalancePlant {
       // One sample leading the shoulder and one on the flank. Include some
       // of its travel during the reach without ever aiming through a wall.
       let collider: RayHit['collider'] = null;
-      for (let j = 0; j < 2; j++) {
-        ray.copy(upper.p).addScaledVector(left, side * (j ? 0.32 : 0.1) * scale)
+      for (let j = 0; j < (moving ? 4 : 2); j++) {
+        // Furniture right beside the elbow can be too narrow for either
+        // forward probe, especially while the body is passing the end.
+        if (j < 2) ray.copy(upper.p).addScaledVector(left, side * (j ? 0.32 : 0.1) * scale)
           .addScaledVector(front, (j ? 0.1 : 0.29) * scale)
           .addScaledVector(drive.drift, Math.min(0.095, 0.16 * scale / speed));
-        if (!rag.physics.raycastInto(ray, down, length + 0.095 * scale, CG.World, hit) ||
-            hit.normal.y < 0.985 || hit.distance < 0.13 * scale || hit.point.y < drive.ghost.y + 0.76 * scale ||
-            !hit.collider || hit.collider.isSensor() || hit.collider.parent()?.isFixed() === false) continue;
+        else ray.copy(upper.p).addScaledVector(left, side * (j === 2 ? 0.205 : 0.4) * scale)
+          .addScaledVector(front, 0.055 * scale).addScaledVector(drive.drift, Math.min(0.04, 0.07 * scale / speed));
+        if (!rag.physics.raycastInto(ray, down, length + (j < 2 ? 0.095 : 0.16) * scale, CG.World, hit) ||
+            hit.normal.y < 0.985 || hit.distance < 0.13 * scale || hit.point.y < drive.ghost.y + (j < 2 ? 0.76 : 0.7) * scale ||
+            !solidFace(hit.collider, moving, scale)) continue;
         const top = hit.collider;
         this.point.copy(hit.point);
         to.subVectors(this.point, upper.p);
@@ -115,6 +177,7 @@ export class HandSupport implements BalancePlant {
         const d = to.length();
         if (d > length + 0.13 * scale || rag.physics.raycastInto(upper.p, to.divideScalar(d), d, CG.World, hit)) continue;
         collider = top;
+        this.flank = j >= 2;
         break;
       }
       if (!collider) {
@@ -125,8 +188,7 @@ export class HandSupport implements BalancePlant {
         if (!rag.physics.raycastInto(upper.p, ray, length + 0.16 * scale, CG.World, hit)
           || Math.abs(hit.normal.y) > 0.08 || hit.distance < 0.23 * scale
           || -hit.normal.dot(drive.drift) < 0.47 * scale || hit.normal.dot(front) > 0.25
-          || hit.normal.dot(left) * side > 0.24 || !hit.collider || hit.collider.isSensor()
-          || hit.collider.parent()?.isFixed() === false) continue;
+          || hit.normal.dot(left) * side > 0.24 || !solidFace(hit.collider, moving, scale)) continue;
         collider = hit.collider;
         this.point.copy(hit.point);
         this.wall = new WallBrace(this.wrist, capsule, hit.normal);
@@ -143,6 +205,10 @@ export class HandSupport implements BalancePlant {
       this.grip.setFromUnitVectors(ray, to.set(0, 1, 0).applyQuaternion(local));
       this.side = side;
       this.collider = collider;
+      if (moving) {
+        this.surface = new SupportFrame(collider);
+        this.palm = capsule;
+      }
       return true;
     }
     return false;
@@ -155,7 +221,7 @@ export class HandSupport implements BalancePlant {
       ray.copy(this.point).addScaledVector(normal, 0.055 * scale);
       return rag.physics.raycastInto(ray, to.copy(normal).negate(), 0.07 * scale, CG.World, hit)
         && hit.collider === this.collider && hit.normal.dot(normal) > 0.995
-        && !!hit.collider && !hit.collider.isSensor() && hit.collider.parent()?.isFixed() !== false
+        && !!hit.collider && !hit.collider.isSensor() && (!!this.surface || hit.collider.parent()?.isFixed() !== false)
         && Math.abs(hit.distance - 0.055 * scale) < 0.012 * scale;
     }
     ray.copy(this.point);
@@ -166,9 +232,9 @@ export class HandSupport implements BalancePlant {
   }
 
   /** Let the arm fold for a beat, then skid in the plane of the face. */
-  private slide(wall: WallBrace, drive: CollapseDrive, scale: number, dt: number): void {
+  private slide(wall: WallBrace, scale: number, dt: number): void {
     const sink = smoothstep(0.02, 0.235, this.age) * 0.14 * scale;
-    to.copy(drive.drift).clampLength(0, 1.35 * scale).multiplyScalar(smoothstep(0.035, 0.15, this.age) * dt);
+    to.copy(relative).clampLength(0, 1.35 * scale).multiplyScalar(smoothstep(0.035, 0.15, this.age) * dt);
     to.y -= sink - wall.sink;
     wall.sink = sink;
     this.point.add(to.addScaledVector(wall.normal, -to.dot(wall.normal)));
@@ -202,6 +268,7 @@ export class HandSupport implements BalancePlant {
     }
     this.loss = loss;
     this.collider = null;
+    this.surface = undefined;
     this.outgoing = this.blend;
     this.age = this.impulse = 0;
     this.phase = 'release';
@@ -217,17 +284,19 @@ export class HandSupport implements BalancePlant {
   /** A stand can be taken away between samples. Drop the target only.
    * The next controller inherits all the joints and their motion. */
   offFeet(): void {
-    if (!this.wall || this.phase === 'done') return;
+    if ((!this.wall && !Gore6.support) || this.phase === 'done') return;
     this.release(this.loss ?? 'impact');
-    this.blend = this.load = this.wall.push = 0;
+    this.blend = this.load = 0;
+    if (this.wall) this.wall.push = 0;
     this.phase = 'done';
   }
 
   private usable(rag: Rag): boolean {
     const fore = this.fore;
+    const palm = this.wall?.hand ?? this.palm;
     return !!fore.parent && able(fore.parent) && able(fore)
       && rag.partFor(this.side > 0 ? H.foreArmL : H.foreArmR) === fore
-      && (!this.wall || rag.handCollider(this.side > 0 ? H.handL : H.handR) === this.wall.hand);
+      && (!palm || rag.handCollider(this.side > 0 ? H.handL : H.handR) === palm);
   }
 
   private bear(rag: Rag, drive: CollapseDrive, dt: number, scale: number): void {
@@ -238,14 +307,21 @@ export class HandSupport implements BalancePlant {
     if (stand.since <= dt + 1e-6 && this.blend > 0) return this.release('impact');
     if (!this.usable(rag)) return this.release('arm');
     if (wall && !stand.reeling) return this.release(null);
+    relative.copy(drive.drift);
+    if (this.surface) {
+      if (!this.surface.follow(this.point, wall, scale, dt)) return this.release('edge');
+      relative.sub(this.surface.velocity);
+      if (wall) wall.face(drive);
+    }
     if (fore.parent!.p.distanceTo(this.point) > this.reach + 0.19 * scale ||
         (wall && (wall.towardZ < -0.35 || wall.towardX * this.side < -0.35))) return this.release('travel');
 
     if (this.phase === 'hold') {
-      if (wall) this.slide(wall, drive, scale, dt);
+      if (wall) this.slide(wall, scale, dt);
       else {
-        const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92, 1.25 * scale / Math.max(0.1, drive.drift.length()));
-        this.point.addScaledVector(drive.drift, slip * dt);
+        const slip = smoothstep(0.03, 0.15, this.age) * Math.min(0.92, 1.25 * scale / Math.max(0.1, relative.length()));
+        this.point.x += relative.x * slip * dt;
+        this.point.z += relative.z * slip * dt;
       }
     }
     if (!this.present(rag, scale)) return this.release('edge');
@@ -253,7 +329,8 @@ export class HandSupport implements BalancePlant {
     reaction = 0;
     if (this.phase === 'hold' || this.age > 0.11) {
       wallNormal = wall?.normal;
-      if (wall) rag.physics.world.contactPair(wall.hand, this.collider!, measure);
+      const palm = wall?.hand ?? this.palm;
+      if (palm) rag.physics.world.contactPair(palm, this.collider!, measure);
       else {
         const body = fore.body;
         for (let i = 0, n = body.numColliders(); i < n; i++) rag.physics.world.contactPair(body.collider(i), this.collider!, measure);
@@ -291,14 +368,18 @@ export class HandSupport implements BalancePlant {
       // it into the wall. Rapier has already supplied this impulse to
       // the body. Brake only the target, never its owner's steering.
       if (!stand.led && reaction > 0) {
-        const brake = clamp(-drive.drift.dot(wall.normal), 0, reaction / rag.info.mass);
+        const brake = clamp(-relative.dot(wall.normal), 0, reaction / rag.info.mass);
         drive.drift.x += wall.normal.x * brake;
         drive.drift.z += wall.normal.z * brake;
       }
       const pressure = clamp(wall.absorbed / (5 * scale));
       this.load = pressure * smoothstep(0, 0.105, this.age) * (1 - smoothstep(0.125, 0.25, this.age));
       if (reaction > 0) wall.push = pressure * smoothstep(0.115, 0.265, this.age);
-    } else this.load = smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
+    } else {
+      this.absorbed += reaction;
+      const pressure = this.flank ? clamp(this.absorbed / (3 * scale)) : 1;
+      this.load = pressure * smoothstep(0, 0.085, this.age) * (1 - smoothstep(0.095, 0.215, this.age));
+    }
     // A sliding hand can unload for two 30 Hz frames as weight changes feet.
     // The face itself must still be there on every one of those frames.
     if (this.gap > (wall ? 0.075 : 0.065)) this.release('miss');
@@ -354,10 +435,10 @@ export class HandSupport implements BalancePlant {
       this.wrist.set(this.side * 0.011, 0.064, -0.05).multiplyScalar(scale).applyQuaternion(drive.facing).add(this.point);
       this.wrist.y += this.lift;
       if (this.phase === 'reach') {
-        const sideways = smoothstep(0.06, 0.17, this.age);
+        const sideways = this.flank ? smoothstep(0.09, 0.2, this.age) : smoothstep(0.06, 0.17, this.age);
         this.wrist.x += (this.start.x - this.wrist.x) * (1 - sideways);
         this.wrist.z += (this.start.z - this.wrist.z) * (1 - sideways);
-        this.wrist.y += (this.start.y - this.wrist.y) * (1 - smoothstep(0, 0.105, this.age));
+        this.wrist.y += (this.start.y - this.wrist.y) * (1 - smoothstep(0, this.flank ? 0.14 : 0.105, this.age));
       }
       this.velocity.sub(this.wrist).multiplyScalar(-1 / dt).clampLength(0, 5 * scale);
       // Let the spring finish the descent. Driving through the top at full

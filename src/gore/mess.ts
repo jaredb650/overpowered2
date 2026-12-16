@@ -12,6 +12,9 @@
  */
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
+import { movingPanels } from './panelMotion';
+import { DoorSweep } from './restSupport';
 import type { Rag } from './rag';
 import type { RigInfo } from './rigInfo';
 
@@ -363,6 +366,9 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
 
 export class MessField {
   private readonly pending: Pending[] = [];
+  private readonly door = new DoorSweep();
+  private doorsAt = -1;
+  private bearingCursor = 0;
   /** Chains at rest with their capsules, oldest first. */
   private readonly rests: Rag[] = [];
   private shapes = 0;
@@ -511,9 +517,10 @@ export class MessField {
   }
 
   update(): void {
-    this.wakes = 0;
+    if (this.doorsAt !== this.ctx.time.elapsed) this.wakes = 0;
     this.simCount = -1;
     this.settleSupports();
+    if (Gore6.support && this.ctx.time.dt > 0) this.movingSupports();
     if (MessTuning.push) {
       this.landings();
       this.pushers();
@@ -522,6 +529,69 @@ export class MessField {
     if (now >= this.policyAt) {
       this.policyAt = now + MessTuning.policyEvery;
       this.policy();
+    }
+  }
+
+  /** Resolve by rag, since its owner may have changed while it was baked. */
+  private restingOwner(rag: Rag): MessChain | undefined {
+    for (const b of this.host.bodies) if (b.rag === rag && !b.down && b.vapor < 0 && b.sinking < 0 && !b.stakes.length) return b;
+    for (const b of this.host.far) if (b.rag === rag && b.sinking < 0 && !b.stakes.length) return b;
+    return undefined;
+  }
+
+  /** The Office poses its leaves before the physics step. Wake a body
+   * against the new face before the next pose can overrun the same limb.
+   * All substeps and the post-step pass share a single wake allowance. */
+  doorsBeforeStep(): void {
+    const { elapsed, dt } = this.ctx.time;
+    const t = MessTuning;
+    if (!Gore6.support || elapsed === this.doorsAt || !t.push || dt <= 0 || dt > 0.06) return;
+    this.doorsAt = elapsed;
+    this.wakes = 0;
+    this.simCount = -1;
+    const panels = movingPanels(this.ctx.physics);
+    if (panels.length) {
+      const door = this.door;
+      door.remaining = 48;
+      for (const panel of panels) {
+        if (panel.at !== elapsed || !panel.collider.isValid() || !panel.collider.isEnabled() || panel.collider.isSensor()) continue;
+        if (!door.remaining) break;
+        door.place(panel);
+        for (const b of this.host.bodies) {
+          if (b.rag?.active && !b.down && b.sinking < 0 && b.vapor < 0 && !b.stakes.length) door.follow(b.rag, dt);
+        }
+        if (!this.rests.length || !this.room(-t.othersUnder)) continue;
+        for (let i = this.rests.length - 1; i >= 0 && door.remaining; i--) {
+          const rag = this.rests[i];
+          if (!rag || rag.build.chainRoot !== 0) continue;
+          const speed = door.contact(rag, dt);
+          if (speed < 0.1) continue;
+          const owner = this.restingOwner(rag);
+          if (!owner) continue;
+          this.wake(owner);
+          if (rag.active) {
+            this.count.pushWakes++;
+            door.push(rag, speed);
+          }
+          if (!this.room(-t.othersUnder)) break;
+        }
+      }
+    }
+  }
+
+  private movingSupports(): void {
+    // A calm step records the main upward support once. Revisit a fixed
+    // number of sleepers per tick, including those in the far batch.
+    for (let n = Math.min(6, this.rests.length); n > 0 && this.rests.length; n--) {
+      if (this.bearingCursor >= this.rests.length) this.bearingCursor = 0;
+      const rag = this.rests[this.bearingCursor++]!;
+      if (!rag.restSupport?.moved()) continue;
+      if (!this.room(MessTuning.playerOver)) return;
+      const owner = this.restingOwner(rag);
+      if (owner) {
+        this.wake(owner);
+        if (rag.active) this.count.slipWakes++;
+      }
     }
   }
 
@@ -1241,6 +1311,8 @@ export class MessField {
 
   clear(): void {
     this.pending.length = 0;
+    this.bearingCursor = 0;
+    this.doorsAt = -1;
     this.rests.length = 0;
     this.blockedScratch.clear();
     this.shapes = 0;
