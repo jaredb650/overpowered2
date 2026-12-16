@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -21,6 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Compare successful deployments, including merged branches, without downloading old game assets.
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,9 +41,17 @@ jobs:
           src/progression/skillshots.test.ts src/weapons/melee/kick.test.ts
           src/weapons/throwback.test.ts src/enemies/outpost/flight.test.ts
           src/enemies/outpost/executions/scenes/stomp.test.ts src/net/world.test.ts
+      - name: Find previous public builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=dev&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | {number: .run_number, sha: .head_sha, date: .created_at[:10]}]' > "$RUNNER_TEMP/pages-runs.json"
       - run: npm run build
         env:
           OP2_DEMO_BUILD: '1'
+          OP2_PAGES_RUNS: ${{ runner.temp }}/pages-runs.json
+          OP2_PUSH_BEFORE: ${{ github.event.before }}
           OP2_PRIVATE_MAPS: '1'
           VITE_MUSIC_BASE_URL: ${{ vars.VITE_MUSIC_BASE_URL }}
       - name: Separate debug maps from Pages

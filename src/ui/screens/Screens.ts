@@ -2,7 +2,7 @@
 import type { Ctx } from '../../core/contracts';
 import { GunStage } from '../backdrop/gunstage';
 import { adoptLoading } from '../boot';
-import { makeDemoSticker } from '../demo';
+import { IS_DEMO } from '../demo';
 import { div } from '../dom';
 import type { Hud } from '../Hud';
 import type { Regroup, Room } from '../../net';
@@ -10,6 +10,7 @@ import type { RoomNote } from '../../net/session';
 import type { Settings } from '../settings';
 import { Nav } from './nav';
 import { AdaptivePrompt } from './adaptivePrompt';
+import { Changelog } from './changelog';
 import { GameOverScreen } from './gameover';
 import { GuideScreen } from './guide';
 import type { LoadingScreen } from './loading';
@@ -76,6 +77,7 @@ export class Screens {
   private shopScreen: ShopScreen;
   private nav: Nav;
   private readonly adaptive: AdaptivePrompt;
+  private readonly changelog = IS_DEMO ? new Changelog() : null;
   private current: ScreenName = 'none';
   private returnStack: ScreenName[] = [];
   private returnCb: (() => void) | null = null;
@@ -112,8 +114,7 @@ export class Screens {
     }
     this.adaptive = new AdaptivePrompt(hud.performance);
     this.el.append(this.adaptive.el);
-    const demoSticker = makeDemoSticker();
-    if (demoSticker) this.el.append(demoSticker);
+    if (this.changelog) this.el.append(this.changelog.button, this.changelog.dialog);
     addEventListener('keydown', e => {
       if (this.adaptive.el.open || this.current === 'none' || this.current === 'loading' || e.repeat) return;
       // Typing in text fields must not drive the menu; Escape blurs a focused text field cleanly.
@@ -124,7 +125,7 @@ export class Screens {
         }
         return;
       }
-      if (this.nav.key(e)) {
+      if (this.changelog?.key(e) || this.nav.key(e)) {
         e.preventDefault();
         // Clear any Input edges (e.g. Escape -> pause, Space -> jump) that ran on window before Screens handled this key.
         ctx.input.endFrame?.();
@@ -138,6 +139,7 @@ export class Screens {
 
   show(name: ScreenName): void {
     this.adaptive.close();
+    this.changelog?.showFor(name);
     if (ASIDE.includes(name)) {
       if (this.current !== name) {
         this.returnStack.push(this.current === 'none' ? 'menu' : this.current);

@@ -31,6 +31,26 @@ Vite watches the source tree but ignores scratch checkouts in `tools/out`. The t
 runs without a watcher. Restart it between source changes. The client and dedicated server use the same seven-character Git
 prefix, even in clones where Git chooses a longer default abbreviation.
 
+### Public versions and changelog
+
+Pages assigns each push to `dev` a version such as `v0.1.426`. The first two numbers come from `package.json`
+and the last is the Pages workflow run number. Retries keep their number. Failed and canceled runs leave gaps.
+The build uses read-only workflow history to group changes between successful deployments. It includes the latest
+100 versioned releases, newest first. A manual Pages run gets a number too. No bot commit or version edit is needed.
+
+**Commit subjects can appear in the public changelog.** Write a short summary for players. The build omits merge
+subjects and common housekeeping prefixes such as `docs:` and `chore:`. To replace a subject with one or more
+bullets, put trailers like these after a blank line at the end of the commit message.
+
+```text
+Changelog: The pause menu remembers your last selection.
+Changelog: Fixed clipped text at low resolutions.
+```
+
+Use `Changelog: skip` to omit a commit. The build ignores ordinary body text. The game reads the bundled notes
+without contacting GitHub. Try `?demo=1` locally for the badge and a preview entry using the package version.
+On the start, main or pause menu, click the badge or press Tab then Enter. Escape closes the changelog.
+
 ## 1. Picture difference: `tools/diff.mjs`
 
 ```sh

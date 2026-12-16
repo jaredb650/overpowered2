@@ -1,7 +1,8 @@
-/** Deployed public builds (GitHub Pages / OP2_DEMO_BUILD=1) wear the DEMO BUILD menu sticker and top HUD tag. */
+/** Deployed public builds (GitHub Pages / OP2_DEMO_BUILD=1) show the same version on every screen. */
 import { div, span } from './dom';
 
 declare const __DEMO__: boolean | undefined;
+declare const __PUBLIC_VERSION__: string | undefined;
 
 function detectDemo(): boolean {
   if (typeof __DEMO__ === 'boolean' && __DEMO__) return true;
@@ -15,11 +16,10 @@ function detectDemo(): boolean {
 }
 
 export const IS_DEMO: boolean = detectDemo();
+export const PUBLIC_VERSION = typeof __PUBLIC_VERSION__ === 'string' ? __PUBLIC_VERSION__ : 'dev';
 
-/** Slapped-on industrial sticker shown across every menu screen on deployed demo builds. */
+/** The early loading screen has no menu controls yet. */
 export function makeDemoSticker(): HTMLElement | null {
   if (!IS_DEMO) return null;
-  const sticker = div('demo-sticker', span('demo-sticker-text', 'DEMO BUILD'));
-  sticker.setAttribute('aria-hidden', 'true');
-  return sticker;
+  return div('demo-sticker', span('demo-sticker-text', PUBLIC_VERSION));
 }

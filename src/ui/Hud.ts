@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { Ctx, GameState } from '../core/contracts';
 import type { HudSystem, InstinctHudState, PickupKind, SeatPanel } from '../core/gameplay';
 import { cheatsOn, onCheats } from '../core/cheats';
-import { IS_DEMO } from './demo';
+import { IS_DEMO, PUBLIC_VERSION } from './demo';
 import { div, span } from './dom';
 import { HudState } from './state';
 import { RunReport } from './runreport';
@@ -235,11 +235,11 @@ export class Hud implements HudSystem {
       this.commander.onOffer = () => this.offerOvertime();
     }
 
-    // Top-center status tags: DEMO on deployed builds, CHEATS while cheats are on (core/cheats.ts).
+    // Top-center status tags: version on public builds, CHEATS while cheats are on (core/cheats.ts).
     const cheatTag = div('hud-tag hud-cheats', 'CHEATS');
     cheatTag.classList.toggle('on', cheatsOn());
     onCheats(on => cheatTag.classList.toggle('on', on));
-    const demoTag = IS_DEMO ? div('hud-tag hud-demo on', 'DEMO') : null;
+    const demoTag = IS_DEMO ? div('hud-tag hud-demo on', PUBLIC_VERSION) : null;
     const hudTags = div('hud-tags', demoTag, cheatTag);
     // Tag every HUD widget with its visibility group so players can hide individual parts or the entire HUD.
     const tagPart = (el: HTMLElement | undefined, part: string) => { if (el) el.dataset.hudPart = part; };

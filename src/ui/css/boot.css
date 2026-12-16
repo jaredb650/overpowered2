@@ -49,7 +49,7 @@
 .ld-done { color: var(--dim); font-size: 1rem; font-weight: 500; }
 .ld-done::after { content: ' ok'; color: var(--steel); }
 
-/* --- Demo build sticker: slapped onto every menu on deployed builds --- */
+/* --- Public version badge --- */
 
 .demo-sticker {
   position: absolute;
@@ -72,7 +72,6 @@
 .demo-sticker-text {
   font: 400 1.45rem/1 var(--display);
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 

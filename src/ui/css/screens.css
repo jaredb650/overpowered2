@@ -13,6 +13,59 @@
   font: 2.3rem/1.2 var(--display);
 }
 
+/* The public version badge doubles as a changelog button. Keep the header above the menu notice. */
+button.demo-sticker:disabled { opacity: 1; }
+button.demo-sticker:disabled .changelog-link { display: none; }
+button.demo-sticker:enabled {
+  top: 0.45rem;
+  transform: none;
+  pointer-events: auto;
+  cursor: pointer;
+  gap: 0.8rem;
+}
+.changelog-link {
+  border-left: 0.12rem solid currentColor;
+  padding-left: 0.8rem;
+  font: 800 1.06rem/1.25 var(--mono);
+  text-transform: uppercase;
+}
+button.demo-sticker:is(:hover, :focus-visible) { background-color: var(--ink); }
+.changelog {
+  width: min(68rem, 94vw);
+  max-height: 82vh;
+  padding: 0;
+  border: 0;
+  border-top: 0.3rem solid var(--amber);
+  background: var(--plate-solid);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: 0 1rem 5rem #0009;
+}
+.changelog[open] { display: flex; flex-direction: column; }
+.changelog::backdrop { background: rgba(3, 7, 11, 0.78); }
+.changelog-head, .release h3 { display: flex; align-items: center; gap: 1rem; }
+.changelog-head { justify-content: space-between; padding: 1.4rem 2.3rem; background: #18222c; }
+.changelog h2 { margin: 0; font: 3.4rem/1.1 var(--display); }
+.changelog-close {
+  padding: 0.35rem 1.4rem;
+  border: 0.1rem solid var(--steel);
+  background: transparent;
+  color: var(--ink);
+  font: 1.65rem/1.2 var(--display);
+  cursor: pointer;
+}
+.changelog-close:is(:hover, :focus-visible) { background: var(--hot); border-color: var(--hot); color: #000; }
+.changelog-list { overflow-y: auto; overscroll-behavior: contain; padding: 0 2.3rem; user-select: text; }
+.changelog-list:focus-visible { outline: 0.12rem solid var(--steel); outline-offset: -0.12rem; }
+.release { padding: 1.6rem 0; }
+.release + .release { border-top: 1px solid #9db0bd55; }
+.release h3 { margin: 0; font: 2.25rem/1.2 var(--display); }
+.release time { margin-left: auto; color: var(--steel); font: 600 1.15rem var(--mono); }
+.release-current { padding: 0.15rem 0.5rem; background: var(--amber); color: #000; font: 800 1rem var(--mono); text-transform: uppercase; }
+.release ul { margin: 0.8rem 0 0; padding-left: 1.6rem; font: 500 1.32rem/1.5 var(--mono); overflow-wrap: anywhere; }
+.release li + li { margin-top: 0.55rem; }
+.release li::marker { color: var(--amber); }
+
 /* --- Main menu --- */
 
 .scr-menu .wm { position: absolute; left: 3.4rem; bottom: 0.4rem; font-size: 19rem; line-height: 1; }

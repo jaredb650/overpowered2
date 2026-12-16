@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { commitId } from './server/buildId.ts';
 import { availableParallelism, setPriority } from 'node:os';
 import { copyPagesAssets, indexCharacters } from './tools/build/assets.ts';
+import { publicReleases } from './tools/build/releases.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const pages = process.env.OP2_DEMO_BUILD === '1' || process.env.GITHUB_ACTIONS === 'true';
+const releases = publicReleases(root);
 
 // Tests run at the lowest priority with a bounded number of workers: the dev machine is shared, and a full-suite run on
 // every core at normal priority from several agents at once starved everyone else. OP2_TEST_WORKERS overrides the bound.
@@ -20,6 +22,8 @@ export default defineConfig({
   define: {
     __BUILD__: JSON.stringify(commitId()),
     __DEMO__: JSON.stringify(pages),
+    __PUBLIC_VERSION__: JSON.stringify(releases[0].version),
+    __CHANGELOG__: JSON.stringify(releases),
   },
   resolve: { alias: { '@': resolve(root, 'src') } },
   server: {
