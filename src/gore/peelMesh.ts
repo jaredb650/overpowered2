@@ -2,6 +2,7 @@ import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, Matrix4, Mesh
   Uint8BufferAttribute, Vector3 as V, type Material } from 'three';
 import { mulberry32 } from '../core/math';
 import { ROWS, node, type SurfaceCut } from './peelSurface';
+import { HeatedFinish, peelHeatEnabled, type PeelHeat } from './peelHeat';
 import type { PeelMotion } from './peelMotion';
 
 const ids = mulberry32(0x52e2ad);
@@ -20,16 +21,30 @@ export class PeelMesh {
   private readonly normal: Float32BufferAttribute;
   private readonly quat: Float32BufferAttribute;
   private readonly inverse = new Matrix4();
+  private finish?: HeatedFinish;
+  private readonly fibres: number[] = [];
   private readonly back: number;
   private readonly hems: number[] = [];
   constructor(readonly cut: SurfaceCut, material: Material, motion: PeelMotion, burnt: number) {
     const n = this.back = cut.vertices.length;
     const root = (i: number) => cut.vertices[i]!.first % (ROWS * 2) === 0 && cut.vertices[i]!.v < 1e-5;
+    const singe = peelHeatEnabled(), left = [8, 8];
     for (let k = 0; k < cut.boundary.length; k += 2) {
       const a = cut.boundary[k]!, b = cut.boundary[k + 1]!;
       if (root(a) && root(b)) this.hems.push(a, b);
+      else if (singe) {
+        // A few tips on the real chipped perimeter, never the centre
+        // stitch. Both sides keep their own budget if heavily subdivided.
+        const u = cut.vertices[a]!, v = cut.vertices[b]!;
+        const side = Number(u.first >= 2 * ROWS);
+        const span = Math.abs(v.u - u.u) * motion.frame.width + Math.abs(v.v - u.v) * motion.frame.length / (ROWS - 1);
+        if (Math.max(u.rim, v.rim) > 0.97 && span > 0.003 && left[side]! > 0) {
+          left[side]! -= 1;
+          this.fibres.push(k);
+        }
+      }
     }
-    const count = 2 * n + this.hems.length;
+    const count = 2 * n + this.hems.length + this.fibres.length * 3;
     this.mesh = (() => {
       const random = Math.random;
       try {
@@ -89,7 +104,14 @@ export class PeelMesh {
       const a = n + this.hems[k]!, b = n + this.hems[k + 1]!;
       ix.push(a, b, i, i, b, i + 1, b, a, i, b, i, i + 1);
     }
+    const cold = ix.length;
+    for (let i = 0; i < this.fibres.length; i++) {
+      const a = 2 * n + this.hems.length + i * 3;
+      for (let j = a; j < a + 3; j++) this.quat.setXYZW(j, 0, 0, 0, 1);
+      ix.push(a, a + 1, a + 2, a + 2, a + 1, a);
+    }
     g.setIndex(ix);
+    g.setDrawRange(0, cold);
     g.setAttribute('position', this.position);
     g.setAttribute('normal', this.normal);
     g.setAttribute('aColor', tint);
@@ -117,7 +139,10 @@ export class PeelMesh {
       }
     }
     const { vertices, rigid } = this.cut;
-    const sphere = this.mesh.geometry.boundingSphere!;
+    const g = this.mesh.geometry, h = m.heat;
+    const finish = h?.dirty ? this.finish ??= new HeatedFinish(g.attributes.aColor as Uint8BufferAttribute,
+      g.attributes.aMat as Uint8BufferAttribute) : undefined;
+    const sphere = g.boundingSphere!;
     sphere.center.copy(m.centre);
     let extent = 0;
     for (let i = 0; i < vertices.length; i++) {
@@ -130,6 +155,15 @@ export class PeelMesh {
       p.lerp(q, a.v).addScaledVector(v, a.depth);
       extent = Math.max(extent, p.distanceToSquared(m.centre));
       const other = i + this.back;
+      if (finish && h) {
+        const u = 1 - a.v;
+        const dose = h.dose[k]! * u + h.dose[k + 1]! * a.v;
+        const hot = h.hot[k]! * u + h.hot[k + 1]! * a.v;
+        const arc = h.arc[k]! * u + h.arc[k + 1]! * a.v;
+        const rim = Math.max(a.rim ** 3, ((k % ROWS + a.v) / (ROWS - 1)) ** 4);
+        finish.colour(i, dose, hot, arc, rim, rigid);
+        finish.colour(other, dose, hot, arc, rim, rigid);
+      }
       this.position.setXYZ(i, p.x, p.y, p.z);
       this.normal.setXYZ(i, v.x, v.y, v.z);
       // Atlas normals are in bind space. All other normals above are
@@ -142,8 +176,12 @@ export class PeelMesh {
       this.quat.setXYZW(other, 0, 0, 0, 1);
     }
     for (let k = 0; k < this.hems.length; k++) {
-      const h = this.hems[k]!, i = 2 * this.back + k, a = vertices[h]!;
-      p.fromBufferAttribute(this.position, h + this.back);
+      const hem = this.hems[k]!, i = 2 * this.back + k, a = vertices[hem]!;
+      p.fromBufferAttribute(this.position, hem + this.back);
+      if (finish && h) {
+        const j = a.first >> 1;
+        finish.colour(i, h.dose[j]!, h.hot[j]!, h.arc[j]!, a.rim * 0.11, rigid);
+      }
       if (m.held & (a.first < 2 * ROWS ? 1 : 2)) {
         // Follow the body and let the surrounding lip occlude the root.
         p.addScaledVector(m.down, -Math.min(0.015, (0.38 - a.u * 0.18) * m.frame.length))
@@ -155,8 +193,48 @@ export class PeelMesh {
       this.quat.setXYZW(i, 0, 0, 0, 1);
       extent = Math.max(extent, p.distanceToSquared(m.centre));
     }
+    if (h && this.fibres.length) this.singe(h);
+    if (finish && h) { finish.upload(); h.dirty = false; }
     sphere.radius = Math.sqrt(extent) + 0.005;
     this.position.needsUpdate = this.normal.needsUpdate = this.quat.needsUpdate = true;
+  }
+
+  /** The atlas keeps the colour of the cloth. Thin, non-atlas edges
+   * can catch the light, curl and burn down without another draw. */
+  private singe(h: PeelHeat): void {
+    const g = this.mesh.geometry, { boundary, vertices, rigid } = this.cut;
+    const tint = g.attributes.aColor!, mat = g.attributes.aMat!;
+    g.drawRange.count = g.index!.count;
+    for (let k = 0; k < this.fibres.length; k++) {
+      const edge = this.fibres[k]!;
+      const a = boundary[edge]!, b = boundary[edge + 1]!, f = vertices[a]!;
+      const j = f.first >> 1, i = 2 * this.back + this.hems.length + k * 3;
+      const ember = h.hot[j]! * (1 - f.v) + h.hot[j + 1]! * f.v;
+      const arc = h.arc[j]! * (1 - f.v) + h.arc[j + 1]! * f.v;
+      const ash = h.dose[j]! * (1 - f.v) + h.dose[j + 1]! * f.v;
+      const seed = k * 0.618 % 1;
+      const lit = Math.max(ember, arc);
+      const size = Math.min(1, 2 * lit + ash) * (0.43 + seed) * (1 - ash * (rigid ? 0.32 : 0.82));
+      p.fromBufferAttribute(this.position, a);
+      q.fromBufferAttribute(this.position, b);
+      z.fromBufferAttribute(this.normal, a);
+      x.subVectors(q, p);
+      y.crossVectors(x, z).normalize();
+      p.addScaledVector(x, 0.09 + 0.19 * seed).addScaledVector(z, 0.00017);
+      q.copy(p).addScaledVector(x, 0.36 + seed * 0.24);
+      v.lerpVectors(p, q, seed).addScaledVector(y, size * (rigid ? 0.0011 : 0.0028))
+        .addScaledVector(z, size * (rigid ? 0.0004 : 0.0021));
+      this.position.setXYZ(i, p.x, p.y, p.z);
+      this.position.setXYZ(i + 1, q.x, q.y, q.z);
+      this.position.setXYZ(i + 2, v.x, v.y, v.z);
+      for (let l = i; l <= i + 2; l++) {
+        this.normal.setXYZ(l, z.x, z.y, z.z);
+        if (!h.dirty) continue;
+        const tip = l === i + 2, c = tip ? 0.26 : 0.94, glow = lit * c;
+        tint.setXYZW(l, 0.07 + 0.9 * ember * c + 0.39 * arc * (1 - ember), 0.05 + 0.54 * glow, 0.04 + arc * c, 0.39);
+        mat.setXYZW(l, 0.74, 0.03, glow * (0.28 + seed * 0.62), 0);
+      }
+    }
   }
 
   dispose(): void {

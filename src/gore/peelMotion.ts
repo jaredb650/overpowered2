@@ -1,6 +1,7 @@
 /** Two strips cut from one surface. The paired centre nodes coincide
  * until the join breaks, starting at the unsupported end. */
 import { Matrix4, Vector3 as V } from 'three';
+import type { PeelHeat } from './peelHeat';
 import { NODES, ROWS, node, type SurfaceFrame } from './peelSurface';
 
 const points = () => Array.from({ length: NODES }, () => new V());
@@ -31,7 +32,8 @@ export class PeelMotion {
   private readonly next = [new V(), new V(), new V(), new V()];
   private readonly grip = [0, 0];
   private readonly hinge = new V();
-  private readonly origin = new V();
+  readonly origin = new V();
+  heat?: PeelHeat;
   private readonly width: number;
   private readonly length: number;
   private readonly stepVector = new V();
@@ -140,6 +142,41 @@ export class PeelMotion {
     }
   }
 
+  /** The stitch and its mounting have different reserves. A burnt,
+   * partly severed mounting can let go under its own load. Keep the
+   * velocity of the last pinned step and the shape of the rolled edge. */
+  private cook(h: PeelHeat): void {
+    if (h.step(this.held) && !this.rigid) {
+      // The long threads contract. Recompute each diagonal from the
+      // shorter rows and the unchanged width. Shortening diagonals by
+      // the same fraction as the long threads leaves a permanent torque.
+      for (const link of this.links) {
+        const a = link.a >> 1, b = link.b >> 1;
+        if (link.seam >= 0 || a === b) continue;
+        const span = Math.abs(b - a);
+        const dose = h.dose[a]! + h.dose[b]! + (span === 2 ? 2 * h.dose[(a + b) >> 1]! : 0);
+        const length = this.length / TIP * (span - 0.184 * dose);
+        link.length = (link.a & 1) === (link.b & 1) ? length : Math.sqrt(this.width ** 2 + length ** 2);
+      }
+    }
+    if (!this.held) return;
+    for (let b = 0; b < 2; b++) {
+      if (!(this.held & (1 << b))) continue;
+      const k = b * ROWS, side = 2 * b - 1;
+      const root = h.dose[k]! * 0.76 + h.dose[k + 1]! * 0.24;
+      const margin = (this.rigid ? 0.86 : 0.63) + side * (0.074 + this.bias * 0.042);
+      const firm = (this.rigid ? 1.09 : 0.93) * 0.63;
+      if (root + margin * this.grip[b]! / firm >= margin) {
+        this.split = ROWS;
+        this.held &= ~(1 << b);
+        this.leaves[b]!.off = this.age;
+      } else if (!this.rigid && this.split < TIP) {
+        const seam = h.dose[k + TIP - this.split]!;
+        if (seam > 0.18 + 0.084 * this.split) this.split++;
+      }
+    }
+  }
+
   private pinned(i: number): boolean {
     return i < 2 ? !!(this.held & 1) : i >= ROWS * 2 && i < ROWS * 2 + 2 && !!(this.held & 2);
   }
@@ -164,7 +201,7 @@ export class PeelMotion {
     }
     const move = this.held && (this.next[1]!.distanceToSquared(this.bound[1]!) > 1e-8 ||
       this.next[3]!.distanceToSquared(this.bound[3]!) > 1e-8 || this.normal.dot(this.lastNormal) < 0.99995);
-    if (!move && this.rest > 0.23 && !ground?.some(s => s && s.velocity.lengthSq() > 1e-6)) {
+    if (!move && !this.heat?.active && this.rest > 0.23 && !ground?.some(s => s && s.velocity.lengthSq() > 1e-6)) {
       this.age += dt;
       if (!this.held) this.away += dt;
       return false;
@@ -179,6 +216,8 @@ export class PeelMotion {
     for (let s = 1; s <= count; s++) {
       const frac = Math.min(1, (s * H - old) / Math.min(dt, 0.10));
       this.age += H;
+      if (this.heat) this.cook(this.heat);
+      const shrink = !this.rigid && this.heat?.dose;
       if (!this.held) this.away += H;
       axis.lerpVectors(this.lastNormal, this.normal, frac).normalize();
       shift.lerpVectors(this.lastDown, this.down, frac).normalize();
@@ -201,10 +240,12 @@ export class PeelMotion {
           // keeps more of its first bend when the rest of the body stops.
           const since = this.age - this.impulseTime;
           const kick = Math.min(1, since / 0.042) * Math.exp(-Math.max(0, since - 0.042) * 11.8);
-          const bend = (this.rigid ? 1.36 : 0.64 + 0.72 * t) + (0.82 + 0.75 * this.force) * kick;
+          const cooked = shrink ? shrink[i >> 1]! * t : 0;
+          const bend = (this.rigid ? 1.36 : 0.64 + 0.72 * t) + (0.82 + 0.75 * this.force) * kick + 1.52 * cooked;
+          const length = this.length * (1 - 0.42 * cooked);
           const j = band * 2 + (i & 1);
-          target.lerpVectors(this.bound[j]!, this.next[j]!, frac).addScaledVector(shift, Math.cos(bend) * t * this.length)
-            .addScaledVector(axis, Math.sin(bend) * t * this.length);
+          target.lerpVectors(this.bound[j]!, this.next[j]!, frac).addScaledVector(shift, Math.cos(bend) * t * length)
+            .addScaledVector(axis, Math.sin(bend) * t * length);
           v.addScaledVector(delta.subVectors(target, p), (this.rigid ? 1440 : 930) * H);
         }
         p.addScaledVector(v, H);

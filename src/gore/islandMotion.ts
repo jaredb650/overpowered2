@@ -4,6 +4,7 @@
 import { Matrix4, Vector3 as V } from 'three';
 import { islandPoint, type Island } from '../characters/anatomy/islandShape';
 import { HUB, LAYER } from './islandSurface';
+import type { PeelHeat } from './peelHeat';
 import type { ContactPlane } from './peelMotion';
 
 const points = () => Array.from({ length: 2 * LAYER }, () => new V());
@@ -33,6 +34,7 @@ export class IslandMotion {
   rest = 0;
   away = 0;
   held = 0;
+  heat?: PeelHeat;
   private readonly root = [new V(), new V()];
   private readonly goals = [new V(), new V()];
   private readonly anchor: [number, number];
@@ -144,8 +146,14 @@ export class IslandMotion {
 
   private step(plane: ContactPlane | undefined, left: number): void {
     this.age += H;
-    if (this.held && this.age >= this.hinge * 0.36) this.held &= 1 << this.anchor[0];
-    if (this.held && this.age >= this.hinge) {
+    this.heat?.step(this.held);
+    // The two short mountings can fail at different temperatures. The
+    // cells between them still preserve the volume of the backing.
+    const damage = this.heat?.dose;
+    const grip = damage ? 1 - damage[this.anchor[0]]! * (this.rigid ? 0.49 : 0.78) : 1;
+    const stitch = damage ? 1 - damage[this.anchor[1]]! * 0.84 : 1;
+    if (this.held && this.age >= this.hinge * 0.36 * stitch) this.held &= 1 << this.anchor[0];
+    if (this.held && this.age >= this.hinge * grip) {
       this.held = 0;
       // Recoil of the final attachment. Vary moment arm across the piece.
       for (let i = 0; i < this.p.length; i++) {
@@ -226,7 +234,7 @@ export class IslandMotion {
       if (shift.lengthSq() > 0.42 ** 2) this.held = 0;
       this.lastFrame.copy(target);
     }
-    if (this.rest > 0.24 && plane && plane.velocity.lengthSq() < 1e-6) {
+    if (!this.heat?.active && this.rest > 0.24 && plane && plane.velocity.lengthSq() < 1e-6) {
       this.age += dt;
       this.away += dt;
       return false;

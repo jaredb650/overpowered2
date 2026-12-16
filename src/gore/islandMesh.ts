@@ -2,6 +2,7 @@ import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, Matrix4, Mesh
   Uint8BufferAttribute, Vector3 as V, type Material } from 'three';
 import { islandPoint } from '../characters/anatomy/islandShape';
 import { mulberry32 } from '../core/math';
+import { HeatedFinish } from './peelHeat';
 import type { IslandMotion } from './islandMotion';
 import { HUB, LAYER, type IslandCut, type IslandVertex } from './islandSurface';
 
@@ -20,6 +21,10 @@ function place(out: V, p: readonly V[], a: IslandVertex, offset: number): V {
     .addScaledVector(p[offset + a.sector]!, a.u).addScaledVector(p[offset + (a.sector + 1) % HUB]!, a.v);
 }
 
+function sample(values: Float32Array, a: IslandVertex): number {
+  return values[HUB]! * (1 - a.u - a.v) + values[a.sector]! * a.u + values[(a.sector + 1) % HUB]! * a.v;
+}
+
 /** Same material and atlas as the source. A ring on the cut wall
  * separates the thin shell from its thicker, irregular wet backing. */
 export class IslandMesh {
@@ -27,6 +32,7 @@ export class IslandMesh {
   private readonly position: Float32BufferAttribute;
   private readonly normal: Float32BufferAttribute;
   private readonly quat: Float32BufferAttribute;
+  private finish?: HeatedFinish;
   private readonly sectors = Array.from({ length: HUB }, () => ({
     front: new V(), back: new V(), turn: new Quaternion(), inverse: new Matrix4(),
   }));
@@ -104,7 +110,10 @@ export class IslandMesh {
       f.turn.setFromRotationMatrix(face(m.p, k, 0, f.front).multiply(f.inverse)).normalize();
       face(m.p, k, LAYER, f.back);
     }
-    const sphere = this.mesh.geometry.boundingSphere!;
+    const g = this.mesh.geometry, h = m.heat;
+    const finish = h?.dirty ? this.finish ??= new HeatedFinish(g.attributes.aColor as Uint8BufferAttribute,
+      g.attributes.aMat as Uint8BufferAttribute) : undefined;
+    const sphere = g.boundingSphere!;
     sphere.center.copy(m.centre);
     // The six material charts meet on the same physical edge. A common
     // depth axis keeps coincident positions welded as the normals bend.
@@ -114,6 +123,11 @@ export class IslandMesh {
     for (let i = 0; i < n; i++) {
       const a = vertices[i]!, f = this.sectors[a.sector]!;
       const q = f.turn;
+      if (finish && h) {
+        const dose = sample(h.dose, a), hot = sample(h.hot, a), arc = sample(h.arc, a);
+        finish.colour(i, dose, hot, arc, a.rim ** 3, m.rigid);
+        finish.colour(n + i, dose, hot, arc, a.rim ** 3, m.rigid);
+      }
       place(pos, m.p, a, 0).addScaledVector(m.normal, Math.min(relief, Math.max(-relief, a.depth)));
       this.position.setXYZ(i, pos.x, pos.y, pos.z);
       this.normal.setXYZ(i, f.front.x, f.front.y, f.front.z);
@@ -134,6 +148,12 @@ export class IslandMesh {
         outer.fromBufferAttribute(this.position, boundary[k]!);
         inner.fromBufferAttribute(this.position, boundary[k]! + n);
         const a = vertices[boundary[k]!]!;
+        if (finish && h) {
+          const dose = sample(h.dose, a), hot = sample(h.hot, a), arc = sample(h.arc, a);
+          finish.colour(i, dose, hot, arc, 1, m.rigid);
+          finish.colour(i + 1, dose, hot, arc, 0.52, m.rigid);
+          finish.colour(i + 2, dose, hot, arc, 0.08, m.rigid);
+        }
         const knot = Math.sin(a.sector * 5.9 + a.v * 18.7);
         at.lerpVectors(outer, inner, (this.cut.rigid ? 0.19 : 0.32) + 0.11 * knot).addScaledVector(z, 0.0007);
         this.position.setXYZ(i, outer.x, outer.y, outer.z);
@@ -142,6 +162,7 @@ export class IslandMesh {
         for (let v = i; v <= i + 2; v++) this.normal.setXYZ(v, z.x, z.y, z.z);
       }
     }
+    if (finish && h) { finish.upload(); h.dirty = false; }
     sphere.radius = Math.sqrt(extent) + 0.003;
     this.position.needsUpdate = this.normal.needsUpdate = this.quat.needsUpdate = true;
   }

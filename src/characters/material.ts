@@ -121,9 +121,10 @@ if (vOpenNear > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.0)
   float kind = mod(code, 4.0);
   vMatV = vec4(aMat.rgb, step(3.5, code));
   #if defined(OP2_ATLAS) && !defined(USE_SKINNING) && !defined(USE_INSTANCING)
-  // Codes 252..255 are extracted outfit strips. Their vertex colour
-  // carries the stain, while the two low bits keep the material class.
-  vMatV.w += step(251.5, code);
+  // Extracted atlas corners keep the two material bits. On heated
+  // strips (248..251), aMat.rgb carries char, ember and arc intensity.
+  // Unheated strips (252..255) only use the original stain.
+  vMatV.w += 2.0 * step(247.5, code) - step(251.5, code);
   #endif
   vDetailW = vec4(kind < 0.5, kind > 0.5 && kind < 1.5, kind > 1.5 && kind < 2.5, kind > 2.5);
   vBind = position;
@@ -598,6 +599,11 @@ if (vMatV.w > 0.5) {
     sRough = mix(sRough, 0.39, soak);
     sMetal *= 1.0 - soak * 0.64;
     sEmis = 0.0;
+    if (vMatV.w > 2.5) {
+      sRough = mix(sRough, mix(0.91, 0.61, vDetailW.z), vMatV.x);
+      sAlb += vec3(0.44, 0.056, 0.008) * vMatV.y + vec3(0.072, 0.23, 0.67) * vMatV.z;
+      sEmis = max(vMatV.y, vMatV.z) * 0.47;
+    }
   }
   #endif
 }

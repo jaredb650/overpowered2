@@ -3,6 +3,8 @@ import { Bone, BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Object3D, Plan
   SkinnedMesh, Vector3 as V } from 'three';
 import type { CharacterInstance, Ctx, RayHit, SeveredLimb, WoundHit } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
+import { Gore5 } from '../core/gore5';
+import { EXTRA_BURN, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEXELS } from '../characters/anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { Family } from './damageFamily';
@@ -132,7 +134,7 @@ function environment() {
   };
   const mesh = () => scene.getObjectByName('torn-outfit') as Mesh;
   const pieces = () => (field as unknown as { pieces: { who: object; motion: PeelMotion; ink: number }[] }).pieces;
-  return { render, actor, field, step, mesh, scene, rub, impression, pieces };
+  return { ctx, render, actor, field, step, mesh, scene, rub, impression, pieces };
 }
 
 describe('nearby outfit field', () => {
@@ -350,5 +352,184 @@ describe('closed damage perimeter in the outfit field', () => {
     field.hit(a, hit());
     step();
     expect(a.loosePatch).not.toHaveBeenCalled();
+  });
+});
+
+/** Give the test skin the packed fire state of the production rigs. */
+function fireOn(a: ReturnType<typeof body>) {
+  const base = a.bones.length * 16;
+  const data = new Float32Array(base + EXTRA_TEXELS * 4);
+  a.mesh.skeleton.boneMatrices = data;
+  Object.defineProperty(a, 'burn', { get: () => data[base + EXTRA_PARAMS * 4 + 2] });
+  return {
+    data,
+    set(burn: number, point: V, ember: number) {
+      data[base + EXTRA_PARAMS * 4 + 2] = burn;
+      data.set([...point.toArray(), 1, ember], base + EXTRA_FIRE * 4);
+    },
+    speck(point: V, radius: number) {
+      data.set([1, radius, 0, 0, ...point.toArray(), 2 + radius], base + EXTRA_BURN * 4);
+    },
+  };
+}
+
+describe('later heat on material already lifted from the skin', () => {
+  it('uses the condition at the cut when fitting a piece on an already burning owner', () => {
+    const { actor, field, step, pieces } = environment();
+    const fire = fireOn(actor);
+    fire.set(0.38, new V(0, -1.8, 0), 1);
+    field.hit(actor, hit());
+    step(5);
+    const strip = pieces()[0]!;
+    expect(strip.motion.heat).toBeUndefined();
+    expect(strip.ink).toBeCloseTo(strip.motion.rigid ? 0.13 : 0.22);
+    field.clear();
+    fire.set(0.85, strip.motion.origin, 0);
+    field.hit(actor, hit());
+    step();
+    const m = pieces()[0]!.motion;
+    expect(m.heat!.dry).toEqual([1, 1]);
+    expect(m.held).toBe(0);
+    expect(m.heat!.hot.every(h => h === 0)).toBe(true);
+  });
+
+  it('walks the local front, spends the wet impression and ignores new heat on the old owner', () => {
+    const { field, actor, step, mesh, pieces, impression, rub } = environment();
+    const fire = fireOn(actor);
+    field.hit(actor, hit());
+    step(45);
+    const m = pieces()[0]!.motion, geo = mesh().geometry;
+    const tint = geo.attributes.aColor!, mat = geo.attributes.aMat!;
+    const original = Array.from(tint.array), classes = Array.from(mat.array).filter((_, i) => i % 4 === 3);
+    const uv = Array.from(geo.attributes.uv!.array);
+    fire.set(0.28, new V(0, -1.8, 0), 1);
+    step(12);
+    expect(m.heat).toBeUndefined();
+    expect(Array.from(tint.array)).toEqual(original);
+    fire.set(0.28, m.origin, 1);
+    step(18);
+    expect(m.heat!.hot[0]).toBeGreaterThan(0);
+    expect(m.held).toBe(3);
+    expect(Array.from(tint.array)).not.toEqual(original);
+    fire.set(0.85, m.origin, 1);
+    const startingState = fire.data.slice(), random = vi.spyOn(Math, 'random');
+    step(60);
+    expect(m.held).toBe(0);
+    expect(m.heat!.dry).toEqual([1, 1]);
+    step(200);
+    expect(m.heat!.hot.every(x => x === 0)).toBe(true);
+    expect(rub).not.toHaveBeenCalled();
+    expect(impression).not.toHaveBeenCalled();
+    expect(fire.data).toEqual(startingState);
+    expect(Array.from(mat.array).filter((_, i) => i % 4 === 3)).toEqual(classes.map(code => code >= 252 ? code - 4 : code));
+    expect(Array.from(geo.attributes.uv!.array)).toEqual(uv);
+    expect(mesh().material).toBe(actor.skinMaterial);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it('uses a single burn-through spot on the adopted branch and leaves the other half wet', () => {
+    const { field, actor, step, scene, pieces, rub } = environment();
+    const part = body(scene), before = fireOn(actor), after = fireOn(part);
+    field.hit(actor, hit());
+    step(10);
+    const m = pieces()[0]!.motion;
+    field.follow(actor as unknown as CharacterInstance, part as unknown as SeveredLimb, 2);
+    before.set(1, m.origin, 1);
+    step(15);
+    expect(m.heat).toBeUndefined();
+    after.speck(m.origin.clone().addScaledVector(m.frame.side, -0.6 * m.frame.width), 0.009);
+    step(96);
+    expect(m.held).toBe(2);
+    expect(m.heat!.dose[0]).toBeGreaterThan(0.95);
+    expect(m.heat!.dose[ROWS]).toBe(0);
+    expect(rub).not.toHaveBeenCalled();
+    field.hit(part, hit(0.02));
+    step(125);
+    expect(rub).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the old impulse under the previous and current fire opt-outs', () => {
+    for (const disable of [
+      () => flag(Gore6, 'heat', false), () => flag(Gore6, 'identity', false), () => flag(Gore5, 'heat', false),
+      () => flag(DevFlags, 'fire', false), () => flag(DevFlags, 'burnLook', false), () => flag(DevFlags, 'burnAway', false),
+    ]) {
+      disable();
+      const { field, actor, step, pieces } = environment();
+      field.hit(actor, hit());
+      step(10);
+      const m = pieces()[0]!.motion;
+      field.hit(actor, { ...hit(-0.02), kind: WoundKind.burn, family: Family.heat });
+      step();
+      expect(m.held).toBe(2);
+      expect(m.heat).toBeUndefined();
+      cleanup.pop()!();
+    }
+  });
+
+  it('requires matching ownership and a matching contact, without a kinetic kick from an arc', () => {
+    const { field, actor, step, pieces, scene } = environment();
+    field.hit(actor, hit());
+    step(20);
+    const m = pieces()[0]!.motion;
+    const arc = { ...hit(-0.012), family: Family.energy, kind: WoundKind.burn };
+    field.hit(actor, { ...arc, bone: 1 });
+    field.hit(body(scene), arc);
+    field.hit(actor, { ...arc, point: new V(1, 1.3, 0) });
+    expect(m.heat).toBeUndefined();
+    const prior = m.velocity.map(v => v.clone());
+    field.hit(actor, arc);
+    expect(m.velocity).toEqual(prior);
+    step(2);
+    expect(m.held).toBe(3);
+    expect(m.heat!.arc.some(x => x > 0)).toBe(true);
+  });
+
+  it('only reheats grounded material, with one grid query per frame and none once extinguished', () => {
+    const { field, actor, step, pieces, ctx } = environment();
+    const fire = { activeCount: 1, heatAt: vi.fn(() => 1) };
+    Object.assign(ctx, { world: { objects: { fire } } });
+    field.hit(actor, hit());
+    step(36);
+    expect(fire.heatAt).not.toHaveBeenCalled();
+    const m = pieces()[0]!.motion;
+    field.blast(m.centre, 1.5, 90);
+    step(12);
+    expect(fire.heatAt).not.toHaveBeenCalled();
+    for (let i = 0; i < 113; i++) {
+      const before = fire.heatAt.mock.calls.length;
+      step();
+      expect(fire.heatAt.mock.calls.length - before).toBeLessThanOrEqual(1);
+    }
+    expect(fire.heatAt.mock.calls.length).toBeLessThan(30);
+    expect(m.heat!.hot.every(x => x === 1)).toBe(true);
+    expect(m.heat!.dose.every(x => x > 0.38)).toBe(true);
+    fire.activeCount = 0;
+    fire.heatAt.mockClear();
+    step(180);
+    expect(field.count).toBe(1);
+    expect(fire.heatAt).not.toHaveBeenCalled();
+    expect(m.heat!.hot.every(x => x === 0)).toBe(true);
+    expect(m.heat!.dose.every(x => x > 0.38)).toBe(true);
+  });
+
+  it('a free portion of a closed perimeter can take a later shock and cool on the floor', () => {
+    const { field, scene, actor, step } = environment();
+    const a = cutOut(actor);
+    field.hit(a, hit());
+    step(22);
+    const piece = (field as unknown as { lifted: { motion: import('./islandMotion').IslandMotion }[] }).lifted[0]!;
+    const m = piece.motion, g = (scene.getObjectByName('lifted-surface') as Mesh).geometry;
+    expect(m.held).toBe(0);
+    const colour = g.attributes.aColor!, before = Array.from(colour.array);
+    field.hit(a, { ...hit(), point: m.p[1]!.clone(), kind: WoundKind.burn, family: Family.energy, radius: 0.041 });
+    step(2);
+    expect(m.heat!.arc[1]).toBeGreaterThan(0.5);
+    expect(Array.from(colour.array)).not.toEqual(before);
+    step(120);
+    expect(m.heat!.arc.every(x => x === 0)).toBe(true);
+    expect(m.heat!.dose[1]).toBeGreaterThan(0.5);
+    expect(Array.from(colour.array)).not.toEqual(before);
+    expect(m.leastVolumeRatio).toBeGreaterThan(0.32);
+    expect(a.liftPatch).toHaveBeenCalledOnce();
   });
 });

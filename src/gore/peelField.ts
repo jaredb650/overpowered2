@@ -1,13 +1,14 @@
 import { Matrix4, Vector3 as V } from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
 import type { Island } from '../characters/anatomy/islandShape';
-import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WoundHit } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WorldFireSystem, type WoundHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import { Family } from './damageFamily';
 import { IslandMesh } from './islandMesh';
 import { IslandMotion } from './islandMotion';
 import { extractIsland } from './islandSurface';
+import { flashMaterial, heatAtRoots, heatMaterial, peelHeatEnabled } from './peelHeat';
 import { PeelMesh } from './peelMesh';
 import { PeelMotion, type ContactPlane } from './peelMotion';
 import { extractSurface, type SurfaceFrame } from './peelSurface';
@@ -60,17 +61,25 @@ interface Receiver {
   carrier: Support | null;
   supported: boolean;
   sleep: number;
+  nextHeat: number;
 }
 
 function receiver(): Receiver {
   return { plane: { point: new V(), normal: new V(), velocity: new V() }, local: new V(), localNormal: new V(),
-    carrier: null, supported: false, sleep: 0 };
+    carrier: null, supported: false, sleep: 0, nextHeat: 0 };
 }
 
 const current = new Matrix4(), inverse = new Matrix4(), n = new V(), point = new V(), dir = new V();
 const down = new V(0, -1, 0), probe: RayHit = { point: new V(), normal: new V(), distance: 0, collider: null, surface: 'concrete' };
 const lateral = new V(), travel = new V();
 const unit = (v: number) => Math.max(0, Math.min(1, v));
+// A local sample accounts for both the initial stain and lost moisture.
+// Keep the shared tint for the original mode and the vaporization effect.
+function initialBurn(who: Flesh): number {
+  const burn = who.burn ?? 0;
+  return peelHeatEnabled() && burn <= 1 ? 0 : burn;
+}
+
 function pose(who: Flesh, bone: number): boolean {
   const joint = who.bones?.[bone], m = who.mesh?.skeleton?.boneInverses?.[bone];
   if (!joint || !joint.visible || !m || !who.mesh?.visible || !who.mesh.parent?.visible) return false;
@@ -90,6 +99,8 @@ export class PeelField {
   private spent = new WeakSet<object>();
   private cursor = 0;
   private probes = 0;
+  private floorFire?: WorldFireSystem;
+  private checkedFire = false;
   constructor(private readonly ctx: Ctx) {}
 
   get count(): number { return this.pieces.length; }
@@ -113,6 +124,17 @@ export class PeelField {
     const edge = hit.kind === WoundKind.gash && hit.family === Family.edge && hit.along && (hit.length ?? 0) > 0.047;
     const load = Math.min(1.72, hit.radius * 15 + hit.depth * 3.6 + (heavy || edge ? 0.41 : 0.12));
     const epoch = who.epoch ?? 0;
+    // A flame or a surface arc heats the material it actually touches.
+    // A projectile carrying energy can still deliver its normal impulse.
+    if ((hit.family === Family.heat || hit.family === Family.energy) && peelHeatEnabled()) {
+      for (const p of this.pieces) {
+        if (p.who === who && p.epoch === epoch && p.frame.bone === hit.bone) flashMaterial(p.motion, hit);
+      }
+      for (const p of this.lifted) {
+        if (p.who === who && p.epoch === epoch && p.frame.bone === hit.bone) flashMaterial(p.motion, hit);
+      }
+      if (hit.kind === WoundKind.burn || hit.kind === WoundKind.sear) return;
+    }
     let lifting = false;
     if (Gore6.islands && quality >= 2 && hit.kind <= WoundKind.gash) {
       for (const piece of this.lifted) {
@@ -252,7 +274,8 @@ export class PeelField {
     if (!cut) return;
     if (src.key) this.spent.add(src.key);
     const motion = new PeelMotion(frame, current, cut.offset, cut.rigid, force, bias);
-    const surface = new PeelMesh(cut, who.skinMaterial, motion, who.burn ?? 0);
+    const burn = initialBurn(who);
+    const surface = new PeelMesh(cut, who.skinMaterial, motion, burn);
     if (this.pieces.length >= max) {
       let index = this.pieces.findIndex(p => p.motion.rest > 0.22 || p.motion.away > 0.85);
       if (index < 0) index = 0;
@@ -260,7 +283,7 @@ export class PeelField {
     }
     this.ctx.render.scene.add(surface.mesh);
     this.pieces.push({ ...src, motion, surface, planes: [undefined, undefined], support: [receiver(), receiver()],
-      ink: unit((1 - src.dry) * (1 - (who.burn ?? 0)) * (cut.rigid ? 0.13 : 0.22)) });
+      ink: unit((1 - src.dry) * (1 - burn) * (cut.rigid ? 0.13 : 0.22)) });
   }
 
   private lift(src: LiftSource, max: number): void {
@@ -275,7 +298,7 @@ export class PeelField {
     if (!who.liftPatch?.(patch)) return;
     const motion = new IslandMotion(patch, current, cut.rigid, point.copy(src.point).applyMatrix4(current),
       dir.copy(src.sweep).transformDirection(current));
-    const burn = who.burn ?? 0;
+    const burn = initialBurn(who);
     const surface = new IslandMesh(cut, who.skinMaterial, motion, src.dry, burn);
     if (this.lifted.length >= max) this.removeLift(0);
     this.ctx.render.scene.add(surface.mesh);
@@ -329,6 +352,19 @@ export class PeelField {
         f.carrier = null;
       }
     }
+    // Reuse the support plane. A fire cell lookup visits a neighbourhood
+    // of the grid, so allow only one per frame across all loose material.
+    if (!held) {
+      const fire = this.floorFire;
+      if (!fire || !f.supported || Math.abs(dir.subVectors(leaf.centre, plane.point).dot(plane.normal)) > 0.041) {
+        m.heat?.underfoot(b, 0);
+      } else if (!this.checkedFire && m.age >= f.nextHeat) {
+        this.checkedFire = true;
+        f.nextHeat = m.age + 0.2;
+        const level = unit((fire.heatAt(leaf.centre) - 0.36) / 0.54);
+        if (level || m.heat) heatMaterial(m).underfoot(b, level);
+      }
+    }
     return f.supported ? plane : undefined;
   }
 
@@ -341,7 +377,8 @@ export class PeelField {
     if (travel.lengthSq() < 1e-7) travel.copy(m.side).projectOnPlane(plane.normal);
     if (travel.lengthSq() < 1e-7) return;
     travel.normalize();
-    const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink);
+    const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink) * (1 - (m.heat?.dry[b] ?? 0));
+    if (amount < 0.046) return;
     f.printed = true;
     p.ink -= amount;
     const half = Math.min(0.031, p.frame.width * 0.58), r = Math.min(0.019, p.frame.length * 0.45);
@@ -367,6 +404,10 @@ export class PeelField {
     while (this.pieces.length > cap) this.remove(0);
     while (this.lifted.length > max) this.removeLift(0);
     this.probes = detail >= 3 ? 4 : 2;
+    const thermal = peelHeatEnabled();
+    const fire = thermal && detail > 1 ? this.ctx.world?.objects?.fire : undefined;
+    this.floorFire = fire?.activeCount ? fire : undefined;
+    this.checkedFire = false;
     const eye = this.ctx.render.camera.position;
     const size = this.pieces.length, total = size + this.lifted.length;
     for (let i = 0; i < total; i++) {
@@ -389,6 +430,7 @@ export class PeelField {
         continue;
       }
       const on = !!m.held && pose(p.who, p.frame.bone);
+      if (on && thermal) heatAtRoots(m, p.who);
       if (m.update(dt, on ? current : undefined, p.plane)) {
         this.stamp(p, 0);
         p.surface.sync(m);
@@ -402,6 +444,7 @@ export class PeelField {
         continue;
       }
       const on = !!m.held && pose(p.who, p.frame.bone);
+      if (on && thermal) heatAtRoots(m, p.who);
       if (m.update(dt, on ? current : undefined, p.planes)) {
         this.stamp(p, 0);
         this.stamp(p, 1);
@@ -419,6 +462,7 @@ export class PeelField {
     this.lifted.splice(i, 1);
   }
   clear(): void {
+    this.floorFire = undefined;
     this.pending = undefined;
     this.candidate = undefined;
     this.spent = new WeakSet();
