@@ -1953,13 +1953,13 @@ export class Character implements CharacterInstance {
   }
 
   /** Copies this instance's surface state onto a severed part, so wounds and burn follow the limb. */
-  copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook, opens?: OpenBook): void {
+  copySurfaceTo(dst: Float32Array, dstOffset: number, book: SurfaceWoundBook, worn: WearBook, opens?: OpenBook, chain?: Uint8Array): void {
     this.stepBlood();
     dst.set(this.data.subarray(this.extras, this.extras + EXTRA_TEXELS * 4), dstOffset);
     if (Gore4.aging) dst.set(this.data.subarray(this.extras + EXTRA_REOPEN * 4, this.extras + EXTRA_ALL * 4), dstOffset + EXTRA_REOPEN * 4);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
-    book.adopt(this.book);
+    book.adopt(this.book, chain, this.a.time.elapsed);
     worn.adopt(this.worn);
     opens?.adopt(this.opens);
   }
@@ -2022,7 +2022,7 @@ export class Character implements CharacterInstance {
       root: Float32Array.of(at.x, at.y, at.z, q.x, q.y, q.z, q.w),
       pose, cut,
       surface: this.data.slice(this.extras, this.extras + EXTRA_TEXELS * 4),
-      wounds: this.book.save(),
+      wounds: this.book.save(this.a.time.elapsed),
       worn: copyWear(this.worn),
       stress: this.stress.slice(),
       torsoTrauma: { ...this.torsoTrauma },
@@ -2054,7 +2054,8 @@ export class Character implements CharacterInstance {
     this.data[this.extras + EXTRA_BLOOD_MAP * 4] = 0;
     this.bloodTarget = this.data[this.extras + EXTRA_PARAMS * 4]!;
     this.bloodAt = this.a.time.elapsed;
-    this.book.load(snap.wounds);
+    this.book.load(snap.wounds, this.a.time.elapsed);
+    this.tissueStepAt = -Infinity;
     this.worn.adopt(snap.worn as WearBook);
     this.opens.load();
     this.stress.set(snap.stress);
@@ -2955,7 +2956,7 @@ export class SeveredPart implements SeveredLimb {
     const fit = gear && src.faceFit;
     this.mesh.geometry = fit ? brokenFaceGeometry(a.model, base, fit, gear) : base;
 
-    src.copySurfaceTo(this.data, this.extras, this.book, this.worn, this.opens);
+    src.copySurfaceTo(this.data, this.extras, this.book, this.worn, this.opens, chain);
     // A limb has nothing fading its flash, so a value copied mid-hit would stay lit for good.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.kitCharred = this.burn >= KIT_CHARS_AT;

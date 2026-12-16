@@ -176,8 +176,15 @@ describe('detail under pressure', () => {
     time.elapsed += 1 / 60;
     expect(draw(c)).not.toBe(resting);
     expect(c.skeleton.update).toBe(update);
+    const moving = draw(c);
     const saved = c.snapshot();
     c.reset();
+    c.restore(saved);
+    // A same-frame ownership change must preserve exactly what was drawn.
+    expect(c.tissueAge).toBeCloseTo(2 / 60);
+    expect(draw(c)).toBe(moving);
+    c.reset();
+    time.elapsed += TISSUE_SETTLE;
     c.restore(saved);
     expect(c.tissueAge).toBeUndefined();
     expect(draw(c)).toBe(0);

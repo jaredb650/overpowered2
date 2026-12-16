@@ -202,3 +202,65 @@ describe('connected material sheet', () => {
     }
   });
 });
+
+describe('motion during a change of ownership', () => {
+  it('resumes all four connected sites on the original clock without a second impact', () => {
+    const a = fixture(), b = fixture(), cold = fixture();
+    a.hit(0, 0);
+    a.hit(0.012, 0.046);
+    a.hit(0.023, 0.092);
+    a.hit(0.031, 0.138);
+    a.tick(0.043);
+    const saved = a.book.save(0.043);
+    expect(saved.motion?.sites).toHaveLength(4);
+    expect(a.book.save().motion).toBeUndefined();
+    const base = EXTRA_ALL * 4;
+    b.data.set(a.data.subarray(0, base));
+    b.book.load(saved, 0.078);
+    expect(b.book.struck).toBe(-1);
+    for (const t of [0.078, 0.084, 0.135]) {
+      a.tick(t);
+      b.tick(t);
+      expect(b.data.slice(base)).toEqual(a.data.slice(base));
+    }
+    for (const copy of [a, b]) copy.hit(0.138, 0.046, -0.3);
+    expect(a.data.slice(base)).toEqual(b.data.slice(base));
+    expect(b.book.cells).toEqual(a.book.cells);
+    cold.book.load(saved, 300);
+    expect(cold.book.lastTissueAt).toBe(-Infinity);
+    expect(cold.tick(300)).toBe(false);
+    expect(cold.book.save(300).motion).toBeUndefined();
+    expect(cold.book.cells.map(c => c.hits)).toEqual([1, 1, 1, 1]);
+    expect(a.book.save(1).motion).toBeUndefined();
+  });
+
+  it('copies just the moving branch, including its velocity, and lets the source recycle', () => {
+    const a = fixture(), leg = fixture(), other = fixture();
+    a.hit(0, 0.5, 0, true, {}, 1);
+    a.hit(0.05, 0.09);
+    a.hit(0.07, 0.045);
+    const chain = new Uint8Array([0, 0, 1]);
+    leg.book.adopt(a.book, chain, 0.07);
+    other.book.adopt(a.book, new Uint8Array([0, 0, 0, 1]), 0.07);
+    expect(other.book.lastTissueAt).toBe(-Infinity);
+    for (const t of [0.07, 0.0784, 0.091]) {
+      leg.tick(t);
+      a.tick(t);
+      for (const x of [0.045, 0.09]) {
+        for (let n = 0; n < 18; n++) expect(leg.offset(x, n)).toEqual(a.offset(x, n));
+      }
+      expect(leg.offset(0.5)).toBeUndefined();
+      expect(a.offset(0.5)).toBeDefined();
+    }
+    const before = leg.offset(0.045)!;
+    a.book.clear();
+    leg.tick(0.108);
+    expect(leg.offset(0.045)!.distanceTo(before)).toBeGreaterThan(0.0001);
+    leg.hit(0.12, 0.045);
+    expect(a.book.cells).toHaveLength(0);
+    expect(leg.book.cells[2]!.hits).toBe(2);
+    expect(leg.book.lastTissueAt).toBe(0.12);
+    leg.book.clear();
+    expect(leg.data.slice(EXTRA_ALL * 4).some(Boolean)).toBe(false);
+  });
+});

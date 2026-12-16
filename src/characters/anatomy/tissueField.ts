@@ -241,6 +241,13 @@ export function canLoad(c: DamageCell, hit: WoundSpec): boolean {
     && hit.kind !== WoundKind.sear;
 }
 
+/** Only short-lived handoffs need motion. Keep the two Verlet samples
+ * together in the material frame so a new pose cannot invent velocity. */
+export interface TissueFrame {
+  clock: number;
+  sites: { slot: number; order: number; born: number; radius: number; nodes: Float64Array }[];
+}
+
 /** Actual motion is local and short-lived. Only torn connectivity persists. */
 export class TissueField {
   lastTissueAt = -Infinity;
@@ -368,6 +375,52 @@ export class TissueField {
     return true;
   }
 
+  /** No snapshot allocation for sleeping bodies or unrelated detached parts.
+   * A cut receives only sites on its own bone chain, in original slot order. */
+  capture(now: number, chain?: Uint8Array): TissueFrame | undefined {
+    if (!this.network || now < this.clock - 1e-8 || now - this.lastTissueAt >= TISSUE_SETTLE) return;
+    let frame: TissueFrame | undefined;
+    for (const p of this.patches) {
+      if (!p.cell?.visible || (chain && !chain[p.cell.bone]) || now - p.born >= TISSUE_SETTLE) continue;
+      frame ??= { clock: this.clock, sites: [] };
+      const nodes = new Float64Array(rest.length * 6);
+      for (let i = 0; i < rest.length; i++) {
+        p.p[i]!.toArray(nodes, i * 6);
+        p.prev[i]!.toArray(nodes, i * 6 + 3);
+      }
+      frame.sites.push({ slot: p.cell.slot, order: this.ordered.indexOf(p), born: p.born, radius: p.radius, nodes });
+    }
+    return frame;
+  }
+
+  /** Reconnect a fresh book without stress, an extra solve or a new contact.
+   * Slot numbers identify the original copied cells, never the source objects. */
+  resume(frame: TissueFrame, cells: readonly DamageCell[], now: number): void {
+    if (!this.network || now < frame.clock - 1e-8 || frame.sites.length > TISSUE_PATCHES) return;
+    this.clock = frame.clock;
+    for (const site of frame.sites) {
+      if (now < site.born || now - site.born >= TISSUE_SETTLE) continue;
+      const cell = cells.find(c => c.visible && c.slot === site.slot);
+      if (!cell) continue;
+      const p = this.patches[this.ordered.length] ??= new Patch();
+      p.bind(cell, site.radius, site.born);
+      for (let i = 0; i < rest.length; i++) {
+        p.p[i]!.fromArray(site.nodes, i * 6);
+        p.prev[i]!.fromArray(site.nodes, i * 6 + 3);
+      }
+      this.lastTissueAt = Math.max(this.lastTissueAt, site.born);
+      let at = 0;
+      while (at < this.ordered.length && this.distances[at]! < site.order) at++;
+      this.ordered.splice(at, 0, p);
+      this.distances.splice(at, 0, site.order);
+    }
+    this.distances.length = 0;
+    if (this.ordered.length) {
+      this.network.bind(this.ordered);
+      this.dirty = true;
+    }
+  }
+
   clear(): void {
     this.lastTissueAt = -Infinity;
     for (const p of this.patches) p.cell = undefined;
@@ -376,7 +429,7 @@ export class TissueField {
     this.clock = -Infinity;
     this.coupling?.bind();
     this.network?.clear();
-    this.sheet.length = this.ordered.length = 0;
+    this.sheet.length = this.ordered.length = this.distances.length = 0;
     this.next = this.uploaded = 0;
   }
 }

@@ -7,6 +7,7 @@ import { insideBodies } from '../insideCap';
 import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { buildInterior, measureBody, Part } from './build';
+import { EXTRA_ALL } from './glsl';
 import { BoneSection } from './boneSections';
 import { WoundKind, WoundRegion } from './wounds';
 
@@ -27,7 +28,7 @@ const a: ArchetypeData = {
   acquireLimb: () => new SeveredPart(a),
 };
 const start = insideBodies.length;
-afterEach(() => { insideBodies.length = start; });
+afterEach(() => { insideBodies.length = start; a.time.elapsed = 0; });
 
 // Bind-space samples of the shipped Trooper skin. The second lands on
 // two separate bones driven by the same transform.
@@ -96,6 +97,35 @@ describe('Trooper hard layer continuity', () => {
     c.restore(snap);
     c.setLod(0, true);
     expect(read(c.root)).toEqual(full);
+  });
+
+  it('passes the current surface motion to the separated mesh without transferring another branch', () => {
+    const c = new Character(a);
+    c.reset();
+    c.root.updateMatrixWorld(true);
+    c.setLod(0, true);
+    c.wound(thigh);
+    c.wound(shin);
+    c.skeleton.update();
+    const leg = c.spawnSevered(B.shinL) as SeveredPart;
+    const at = a.boneCount * 16 + EXTRA_ALL * 4;
+    const data = leg.skeleton.boneMatrices!;
+    leg.skeleton.update();
+    expect(data[at]).toBeCloseTo(shin.point.x, 5);
+    expect(data[at + 1]).toBeCloseTo(shin.point.y, 5);
+    expect(data[at + 3]).toBeGreaterThan(0);
+    const initial = new THREE.Vector3().fromArray(data, at + 8);
+    expect(initial.length()).toBeGreaterThan(0.001);
+    c.reset();
+    a.time.elapsed = 1 / 60;
+    leg.skeleton.update();
+    const moved = new THREE.Vector3().fromArray(data, at + 8);
+    expect(moved.distanceTo(initial)).toBeGreaterThan(0.0001);
+    expect(moved.length()).toBeGreaterThan(0.0001);
+    a.time.elapsed = 0.5;
+    leg.skeleton.update();
+    expect(data[at + 3]).toBe(0);
+    leg.release();
   });
 
   it('keeps the two shafts separate on a detached leg and only retires its own bridges', () => {

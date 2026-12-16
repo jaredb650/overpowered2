@@ -153,7 +153,7 @@ export class TissueNetwork {
   private readonly degree: number[] = [];
   private count = 0;
 
-  bind(patches: readonly (MaterialPatch & { project(): void })[], rest: readonly V[]): void {
+  bind(patches: readonly (MaterialPatch & { project(): void })[], rest?: readonly V[]): void {
     this.count = 0;
     const n = patches.length;
     for (let i = 0; i < n; i++) this.degree[i] = 0;
@@ -181,12 +181,12 @@ export class TissueNetwork {
       edge.share = 1 / Math.max(this.degree[edge.i]!, this.degree[edge.j]!);
       // A remote edge receives the wave on a later step. Only the actual
       // loaded site can open a seam and change the permanent split mask.
-      if (edge.i === 0) {
+      if (rest && edge.i === 0) {
         edge.link.solve(rest, true, edge.share);
         patches[edge.j]!.project();
       }
     }
-    patches[0]!.project();
+    if (rest) patches[0]!.project();
   }
 
   step(rest: readonly V[]): void {
