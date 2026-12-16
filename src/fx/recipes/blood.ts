@@ -1,5 +1,6 @@
 import { DevFlags } from '../../core/devflags';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
 import * as THREE from 'three';
 import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
@@ -369,18 +370,21 @@ export function bloodPuff(
   // primary sheet across the silhouette and clear the centre faster.
   const sheet = DevFlags.liquidSheets && (kind === 'bullet' || kind === 'shotgun') && scale >= 0.9;
   const fanScale = sheet && kind === 'shotgun' ? 1.12 : 1.05;
-  // Primary entry burst: crisp liquid blood tendrils tearing outward (Record 0) + wispy dark-oxblood mist behind it.
-  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
-    half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0, sheet);
-  b.setTone(BLOOD_TONE.wound);
-  // Let the immediate streaks lead. The softer haze follows the lifting
-  // edge and clears the contact before the next close hit.
-  const camera = sheet && Gore5.contact && DevFlags.compression && core.ctx?.render?.camera;
+  // The outer burst can cross the whole head in one draw. Open the
+  // primary web round the contact and let the far crown follow it.
+  // Spend the same instances and random sequence at every distance.
+  const crown = Gore6.contact && arterial && scale >= 0.9;
+  const camera = (sheet || crown) && Gore5.contact && DevFlags.compression && core.ctx?.render?.camera;
   const peel = camera ? clamp((9 - camera.position.distanceTo(position)) / 5, 0, 1) : 0;
+  const load = crown ? peel : 0;
+  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
+    half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0,
+    load > 0 ? 'crown' : sheet);
+  b.setTone(BLOOD_TONE.wound);
   b.puff(x, y + half * 0.16 * peel, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35),
     0.38 + peel * 0.95 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35),
     half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70,
-    mistOpacity * (sheet ? 0.68 - 0.23 * peel : 1), 0.006 + 0.01 * peel);
+    mistOpacity * (sheet ? 0.68 - 0.23 * peel : 1 - 0.49 * load), 0.006 + 0.01 * peel);
 
   if (kind === 'headshot' || kind === 'headburst' || kind === 'limb') {
     // Headshots, head bursts, and limb bursts erupt in a sharp arterial tendril crown + billowing oxblood mist + directional exit cone.
@@ -388,14 +392,14 @@ export function bloodPuff(
     b.splash(
       position.x + dir.x * 0.14, position.y + 0.08, position.z + dir.z * 0.14,
       dir.x * (v * 2.2) + rand(-0.8, 0.8), 1.35 + rand(0, 0.7), dir.z * (v * 2.2) + rand(-0.8, 0.8),
-      half * 1.30, life * 0.88, 4.4, 0.96, 0.008,
+      half * 1.30, life * 0.88, 4.4, 0.96, 0.008 + 0.014 * load, load > 0 ? 'crown' : false,
     );
     for (let i = 0; i < 2; i++) {
       b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
       b.puff(
         position.x + dir.x * rand(0.08, 0.28) + rand(-0.12, 0.12), position.y + 0.08 + rand(0, 0.16), position.z + dir.z * rand(0.08, 0.28) + rand(-0.12, 0.12),
         dir.x * (v * 1.6) + rand(-1.0, 1.0), 1.15 + rand(0.1, 0.85), dir.z * (v * 1.6) + rand(-1.0, 1.0),
-        half * rand(1.18, 1.52), life * rand(1.45, 1.85), 3.4, mistOpacity * 0.88, 0.012 + i * 0.015,
+        half * rand(1.18, 1.52), life * rand(1.45, 1.85), 3.4, mistOpacity * 0.88, 0.012 + 0.008 * load + i * 0.015,
       );
     }
     b.setTone(BLOOD_TONE.arterial);

@@ -5,6 +5,8 @@
  */
 import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
 import { OrganContacts, type OrganPiece } from './organPressure';
@@ -423,7 +425,10 @@ export class ChunkField {
     make('jaw', kit.geometry.get('jaw')!, wet(0.5, 0.2));
     make('brain', kit.geometry.get('brain')!, wet(0.22, 1));
     make('eye', kit.geometry.get('eye')!, wet(0.15, 1));
-    make('scrap', shard(41), wet(0.4, 0));
+    if (Gore6.contact) {
+      const shell = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.34, metalness: 0.39 });
+      make('scrap', laminate(), render.materials?.patch ? render.materials.patch(shell) ?? shell : shell);
+    } else make('scrap', shard(41), wet(0.4, 0));
     // Organs shade smooth: swollen and wet, not faceted like torn meat.
     const organ = wet(0.1, 1, 0x3c0c0f, 'organ');
     (organ as THREE.MeshPhysicalMaterial).flatShading = false;
@@ -602,7 +607,11 @@ export class ChunkField {
     if (c.alive && ORGAN_SET.has(kind) && c.restedAt >= 0) this.burst(c, _up);
     else if (c.alive) this.retire(c);
     // Burnt (`char`): toward black, unevenly, so a heap of them is not one flat colour.
-    tinted.setColorAt(c.slot, burnTint(_tint, this.char, 0.18, this.ctx.time.elapsed, instanceData));
+    burnTint(_tint, this.char, 0.18, this.ctx.time.elapsed, instanceData);
+    // Plain scrap uses a real RGB instance colour. The other kinds retain
+    // the birth time and blood layer consumed by their material patches.
+    if (Gore6.contact && kind === 'scrap') coating(_tint, instanceData);
+    tinted.setColorAt(c.slot, _tint);
     markRange(tinted.instanceColor!, c.slot, 3);
     c.dry = this.char >= FireTuning.sootFrom;
 

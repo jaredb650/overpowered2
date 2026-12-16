@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
 import { COMMON_VERT } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { BLOOD } from '../palette';
@@ -143,6 +144,12 @@ if (bSplash) {
   float bS = 1.0 - min(bK * 3.6, 1.0);
   float bSnap = 1.0 - bS * bS * bS;
   bHalf *= (0.50 + 0.74 * bSnap + 0.30 * bK) * bFarScale;
+  ${Gore6.contact && DevFlags.compression ? `// Near a heavy release, show the compression, then the opening web.
+  // The fast needles and the trailing fluid retain their actual paths.
+  if (aC.z < -3.5) {
+    float hold = (1.0 - smoothstep(4.0, 9.0, bDepth)) * (1.0 - smoothstep(0.004, 0.041, bAge));
+    bHalf *= 1.0 - 0.57 * hold;
+  }` : ''}
   bOpacity *= clamp((bDepth - 0.42) / 0.65, 0.0, 1.0);
 } else if (bPuff) {
   // Billowing crimson aerosol: blooms rapidly then swells broadly as turbulent folds curl and dissolve.
@@ -237,7 +244,7 @@ vStrand = vec4(bCloud ? position.x : position.x * ${PAD.toFixed(2)}, bU, bSplash
 ${Gore5.contact && DevFlags.compression ? `// Carry the opening of a nearby sheet in the fractional part of the shape code.
 if (bSplash && aC.z < -2.5) {
   float reveal = (1.0 - smoothstep(4.0, 9.0, bDepth)) * (1.0 - smoothstep(0.072, 0.155, bAge));
-  vStrand.z -= reveal * (0.58 + 0.42 * smoothstep(0.0, 0.032, bAge));
+  vStrand.z -= reveal * (aC.z < -3.5 ? 1.0 : 0.58 + 0.42 * smoothstep(0.0, 0.032, bAge));
 }` : ''}
 vLook = vec4(aC.x, bOpacity, bK, bMist ? bShear : bFatness);
 vSide = mat3(viewMatrix) * bSide;
@@ -894,7 +901,7 @@ export class BloodLayer {
    * A sharp liquid blood splash web & tendrils (`aC.z = -2`): jagged branching fluid filaments that tear
    * outward on frame 1 and pinch via surface tension into crisp scattered droplets. One record.
    */
-  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0, sheet = false): void {
+  splash(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity = 1, delay = 0, sheet: boolean | 'crown' = false): void {
     const ring = this.ring;
     const d = ring.data;
     const birth = this.birth + delay;
@@ -909,7 +916,7 @@ export class BloodLayer {
     d[o + 7] = life;
     d[o + 8] = this.tone;
     d[o + 9] = half;
-    d[o + 10] = sheet ? -3 : -2;
+    d[o + 10] = sheet === 'crown' ? -4 : sheet ? -3 : -2;
     d[o + 11] = -opacity;
     d[o + 12] = this.gravity * 0.22;
     d[o + 13] = drag;

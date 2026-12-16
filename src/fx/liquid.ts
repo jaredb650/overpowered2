@@ -155,8 +155,9 @@ export class LiquidSheets {
     // A lifted rim has finite width. Start the film on that arc, keeping
     // the centre legible as the front of the sheet opens. The same parcels
     // are integrated, clipped and handed off all the way to their landings.
-    const rim = Gore5.contact && DevFlags.compression && (kind === 'bullet' || kind === 'shotgun')
-      ? (0.013 + 0.012 * weight) * (1 - smoothstep(16, 81, distance)) : 0;
+    const crown = Gore6.contact && (kind === 'headshot' || kind === 'headburst' || kind === 'limb');
+    const rim = Gore5.contact && DevFlags.compression && (crown || kind === 'bullet' || kind === 'shotgun')
+      ? ((crown ? 0.027 : 0.013) + 0.012 * weight) * (1 - smoothstep(16, 81, distance)) : 0;
     for (let i = 0; i < s.count; ++i) {
       const f = s.fingers[i]!;
       const q = f.seed = noise(seed + i * 1.37);

@@ -1,3 +1,4 @@
+import { Gore6 } from '../../core/gore6';
 import { DevFlags } from '../../core/devflags';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -101,6 +102,31 @@ describe('the impact puff', () => {
       rng.mockRestore();
       DevFlags.liquidSheets = was;
     }
+  });
+
+  it.each(['headshot', 'headburst', 'limb'] as const)('keeps %s immediate and delays the far web only up close', kind => {
+    const was = Gore6.contact;
+    const run = (on: boolean, distance: number) => {
+      Gore6.contact = on;
+      const b = layer(), f = core(b, 87 + distance);
+      Object.assign(f, { ctx: { render: { camera: { position: at.clone().addScaledVector(dir, -distance) } } } });
+      const rng = vi.spyOn(Math, 'random').mockReturnValue(0.45);
+      try {
+        bloodPuff(f, at, dir, 0.7, 1.15, kind);
+        return { data: b.ring.data, calls: rng.mock.calls.length, count: b.ring.countLive(f.bloodNow + 0.068), now: f.bloodNow };
+      } finally { rng.mockRestore(); }
+    };
+    try {
+      const a = run(false, 2), b = run(true, 2), c = run(true, 11);
+      expect(a.calls).toBe(b.calls);
+      expect(a.count).toBe(b.count);
+      expect(a.data[10]).toBe(-2);
+      expect(c.data[10]).toBe(a.data[10]);
+      expect(b.data[10]).toBe(-4);
+      expect(b.data[3]).toBe(b.now);
+      expect(b.data[35]! - b.now).toBeCloseTo(0.022, 4);
+      expect(c.data[35]! - c.now).toBeCloseTo(0.008, 4);
+    } finally { Gore6.contact = was; }
   });
 
   it('scales dramatically from light rounds to heavy hits, torso blowouts, and gigantic pasted gib clouds', () => {

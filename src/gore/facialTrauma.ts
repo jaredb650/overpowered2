@@ -8,6 +8,8 @@ import { HumanoidBone as B } from '../characters/rig';
 import { CG, isDart, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type FaceFit, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { releaseChips } from './visorChips';
 import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
 import { cookable } from './cooked';
@@ -240,7 +242,7 @@ export class FacialTrauma {
     entry.copy(d.point).applyMatrix4(inverse.copy(head.matrixWorld).invert());
     if (!char.visorAt(entry, 0.014 * char.faceFit.scale)) return;
     const broken = char.breakFaceGear?.(VISOR);
-    if (broken) this.shatter(head, char.faceFit, broken, d.dir, char.visorCentre);
+    if (broken) this.shatter(head, char.faceFit, broken, d.dir, char.visorCentre, char.archetype);
   }
 
   /** Use the planner's two samples immediately. True when a face attachment was struck. */
@@ -297,7 +299,7 @@ export class FacialTrauma {
     const gear = cut?.section || peel?.zone === 'nose' ? FACE_GEAR : (contact(entry, entryR)
       | (exiting ? contact(local, wounds.exitRadius) : 0) | (features & JAW ? MASK : 0));
     const broken = gear && char.breakFaceGear?.(gear);
-    if (broken) this.shatter(head, fit, broken, d.dir, char.visorCentre);
+    if (broken) this.shatter(head, fit, broken, d.dir, char.visorCentre, char.archetype);
     // The skin can tear back farther than the opening in bone. Leave a
     // scalloped shelf around the channel instead of a puncture in intact skin.
     if (entryR >= 0.0175 * s && entry.y > fit.eyeY - 0.024 * s) {
@@ -446,7 +448,9 @@ export class FacialTrauma {
     return !!gear;
   }
 
-  private shatter(head: THREE.Bone, fit: FaceFit, broken: number, direction: THREE.Vector3, lens?: THREE.Vector3): void {
+  private shatter(head: THREE.Bone, fit: FaceFit, broken: number, direction: THREE.Vector3,
+      lens: THREE.Vector3 | undefined, archetype: string): void {
+    if (Gore6.contact) return releaseChips(this.chunks, head, fit, broken, direction, lens, archetype, entry);
     head.getWorldQuaternion(turn);
     for (const part of [VISOR, MASK]) {
       if (!(broken & part)) continue;
