@@ -11,6 +11,15 @@ const line = new V(), axis = new V(), q = new V(), other = new V(), off = new V(
 export const ZONES = 8;
 export const DRAW_CUTS = 2;
 
+/** A deep edge can score the hard layer before the supporting tissue
+ * is gone. Its actual path must still intersect a rigid shell. Reuse the
+ * saved layer state so a detail change or a detached piece agrees. */
+export function bladeBite(c: DamageCell): number {
+  const reach = Math.min(1, Math.max(0, (c.depth - 0.043) / 0.045));
+  const open = 0.12 * (1 - c.skin) + 0.74 * (1 - c.muscle) + 0.28 * (1 - c.boneIntegrity);
+  return Math.max(c.fracture, Math.min(1, reach * open));
+}
+
 /** The order of the contacts may reverse while the two ends stay put. */
 export function orderLine(h: V): boolean {
   const x = Math.abs(h.x), y = Math.abs(h.y), z = Math.abs(h.z);

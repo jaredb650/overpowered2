@@ -13,7 +13,8 @@ export async function before(page) {
 
 export default async function incision(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(({ all, pair }) => {
+  const { samples, images } = await page.evaluate(async ({ all, pair, rigid, angle, orbit }) => {
+    const strata = rigid ? (await import('/src/characters/anatomy/glsl.ts')).EXTRA_STRATA : 0;
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -58,7 +59,15 @@ export default async function incision(page, { outDir }) {
     };
     for (let i = 0; i < 246; i++) {
       ctx.time.elapsed = start + i / 120;
-      if (i === 12 || i === 51 || i === 94) stroke(0.12, i === 51);
+      if (orbit) {
+        const u = i / 245, yaw = 0.43 * Math.sin(Math.PI * (u - 0.54));
+        const distance = 0.55 - 0.116 * Math.sin(Math.PI * u);
+        camera.position.copy(target).addScaledVector(axis, distance * Math.cos(yaw)).addScaledVector(side, Math.sin(yaw) * distance);
+        camera.position.y += 0.11 * Math.cos(u * Math.PI);
+        camera.lookAt(target);
+        camera.updateMatrixWorld();
+      }
+      if (i === 12 || i === 51 || i === 94) stroke(angle, i === 51);
       if (i === 150 || i === 164) {
         const point = new V(0.016, 1.424, 0.15392), normal = new V(-0.04207, 0.08561, 0.99544).normalize();
         c.wound({ kind: 0, bone: 2, family: 2, point, dir: normal.clone().negate(), radius: 0.0125, depth: 0.05,
@@ -74,14 +83,31 @@ export default async function incision(page, { outDir }) {
       const fields = section ? { links: section.edge.filter(Boolean).length, severed: section.edge.filter(v => v === 255).length,
         split: section.plane?.filter(Boolean).length ?? 0, pressure: section.pressure.filter(Boolean).length } : {};
       const spans = c.root.getObjectByName('torn-surface');
-      samples.push({ i, ...fields, peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
+      const kerfs = spans?.geometry.userData.kerfs ?? 0;
+      samples.push({ i, ...fields, kerfs, peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
         strips: spans?.geometry.index.count / 3 || 0, hits: c.book.cells.map(c => c.hits), splits: c.book.cells.map(c => c.breaks),
         draws: info.calls, tris: info.triangles });
       if (all || [0, 12, 14, 17, 23, 48, 52, 59, 68, 94, 98, 112, 145, 152, 157, 164, 170, 190, 193, 198, 226, 245].includes(i)) {
         const take = prefix => images.push([i, r.renderer.domElement.toDataURL(pair ? 'image/png' : 'image/webp', 0.97).split(',')[1], prefix]);
         if (pair) r.render();
         take('');
-        if (pair && fields.split && grid && shape) {
+        if (pair && rigid && kerfs && i < 150) {
+          // Only the new interior walls and their matching removal are
+          // switched off. Keep the other material and the clock still.
+          const g = spans.geometry, t = g.attributes.aTint, index = g.index.array;
+          const at = c.extras + (strata + c.book.incisions[0].slot) * 4 + 1;
+          const signed = c.data[at];
+          const limit = index.findIndex(v => t.getW(v) === (2 | 13 << 3));
+          if (!(signed < 0 && limit > 0)) throw Error('Missing hard section');
+          for (const name of ['unlined-', 'intact-', 'restored-']) {
+            c.data[at] = name === 'intact-' ? 0 : signed;
+            g.setDrawRange(0, name === 'restored-' ? Infinity : limit);
+            c.skeleton.boneTexture.needsUpdate = true;
+            r.render();
+            take(name);
+          }
+        }
+        if (pair && !rigid && fields.split && grid && shape) {
           const base = bulk.first + 4 * (shape.offset + 1 + shape.y);
           for (const name of ['mixed-', 'restored-']) {
             for (let k = 0; k < section.plane.length; k++) if (section.plane[k]) {
@@ -96,7 +122,9 @@ export default async function incision(page, { outDir }) {
       if (r.renderer.getContext().getError()) throw Error('WebGL error');
     }
     return { samples, images };
-  }, { all: Boolean(process.env.INCISION_ALL), pair: Boolean(process.env.INCISION_PAIR) });
+  }, { all: Boolean(process.env.INCISION_ALL), pair: Boolean(process.env.INCISION_PAIR),
+    rigid: Boolean(process.env.INCISION_RIGID), angle: Number(process.env.INCISION_ANGLE ?? 0.12),
+    orbit: Boolean(process.env.INCISION_ORBIT) });
   for (const [i, data, prefix] of images) writeFileSync(join(outDir, prefix + String(i).padStart(3, '0') +
     (process.env.INCISION_PAIR ? '.png' : '.webp')), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'incision.json'), JSON.stringify(samples));
@@ -104,5 +132,7 @@ export default async function incision(page, { outDir }) {
     { ok: samples[12].lines === 1 && samples[190].lines === 2, label: 'fitted independent strokes' },
     { ok: samples.every(v => Number.isFinite(v.peakMm)), label: 'bounded' },
     { ok: !samples.at(-1).peakMm, label: 'settled' },
+    ...process.env.INCISION_RIGID ? [{ ok: samples[12].kerfs === 1 && samples[94].kerfs === 4,
+      label: 'the active fitted cut follows the latest sweep' }] : [],
   ] };
 }

@@ -24,6 +24,7 @@ import { mulberry32 } from '../../core/math';
 import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
 import { fitVolumes, type VolumeShape } from './volumeShape';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
@@ -531,6 +532,18 @@ function spike(g: Builder, base: V3, tip: V3, r: number, bone: number, joint: nu
 /** Where the spine runs: well back in the trunk, but not against the skin. */
 const spineZ = (s: Slice): number => mix(s.back, s.front, 0.24);
 
+/** The first rings of the ribs, clavicles and sternum used to be open. Trace a
+ * section anywhere along them, including through that first ring.
+ * Read its winding from the wall. Leave the existing normals intact. */
+function closeCageEnd(g: Builder, start: number, sides: number): void {
+  if (!Gore6.cutting) return;
+  const a = g.index[start]!, reverse = g.index[start + 1] === a + 1;
+  for (let i = 1; i < sides - 1; i++) {
+    if (reverse) g.index.push(a, a + i + 1, a + i);
+    else g.index.push(a, a + i, a + i + 1);
+  }
+}
+
 function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, chest: V3, neck: V3, scale: number): void {
   const top = neck[1] - 0.05 * scale;
   const bottom = chest[1] - 0.08 * scale;
@@ -557,17 +570,21 @@ function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, c
         const taper = mix(0.68, 1, Math.min(1, (t + 0.1) * 2));
         path.push([side * s.halfX * CAGE_FIT * taper * Math.cos(angle), y, cz + rz * Math.sin(angle)]);
       }
-      g.tube(path, (_t, k) => (k === 0 ? 0.006 * scale : k === steps + 1 ? 0 : 0.0075 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB, 0.7);
+      const start = g.index.length, sides = g.n(6, 4);
+      g.tube(path, (_t, k) => (k === 0 ? 0.006 * scale : k === steps + 1 ? 0 : 0.0075 * scale), sides, () => [B.chest, B.chest, 0], Part.bone, BONE_RGB, 0.7);
+      closeCageEnd(g, start, sides);
     }
   }
   const s = sliceAt(slices, y0, y1, mix(top, bottom, 0.4));
   const front = (s.front + s.back) * 0.5 + (s.front - s.back) * 0.5 * CAGE_FIT;
   // Breast bone: a flat blade, wide at the top, that the ribs run in to.
+  const start = g.index.length, sides = g.n(8, 6);
   g.loft(
     curve([[0, top - 0.012 * scale, front - 0.012 * scale], [0, mix(top, bottom, 0.22), front], [0, mix(top, bottom, 0.5), front + 0.004 * scale], [0, mix(top, bottom, 0.74) - 0.02 * scale, front - 0.002 * scale]], g.n(3, 2)),
     (t, a) => (t >= 1 ? 0 : (0.005 + (0.0145 - 0.006 * smooth(0.1, 0.45, t) - 0.004 * smooth(0.75, 1, t)) * Math.abs(Math.sin(a))) * scale * Math.min(1, t / 0.08 + 0.5)),
-    g.n(8, 6), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB,
+    sides, () => [B.chest, B.chest, 0], Part.bone, BONE_RGB,
   );
+  closeCageEnd(g, start, sides);
 }
 
 const SPINE_RIM_RGB: Rgb = [0.84, 0.76, 0.54];
@@ -1116,7 +1133,9 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
 
     // Collar bone, breast bone to shoulder. It is what a chest wound high up finds.
     const collarFrom: V3 = [0.02 * side * scale, neck[1] - 0.04 * scale, (sliceAt(slices, y0, y1, neck[1] - 0.05 * scale).front) * CAGE_FIT];
-    g.tube([collarFrom, add(collarFrom, sub(shoulder, collarFrom), 0.5), shoulder], (_t, i) => (i === 2 ? 0 : 0.009 * scale), g.n(6, 4), () => [B.chest, B.chest, 0], Part.bone, BONE_RGB);
+    const collar = g.index.length, sides = g.n(6, 4);
+    g.tube([collarFrom, add(collarFrom, sub(shoulder, collarFrom), 0.5), shoulder], (_t, i) => (i === 2 ? 0 : 0.009 * scale), sides, () => [B.chest, B.chest, 0], Part.bone, BONE_RGB);
+    closeCageEnd(g, collar, sides);
 
     const armR = measure.flesh[upper]!;
     const foreR = measure.flesh[fore]!;

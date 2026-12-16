@@ -7,7 +7,8 @@ import { insideBodies } from '../insideCap';
 import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { buildInterior, measureBody, Part } from './build';
-import { EXTRA_ALL, EXTRA_VOLUME } from './glsl';
+import { EXTRA_ALL, EXTRA_STRATA, EXTRA_VOLUME } from './glsl';
+import { Family } from '../../gore/damageFamily';
 import { BoneSection } from './boneSections';
 import { WoundKind, WoundRegion } from './wounds';
 
@@ -70,6 +71,64 @@ function repeat(hit: typeof thigh) {
 }
 
 describe('Trooper hard layer continuity', () => {
+  const section = (c: Character | SeveredPart, slot: number) =>
+    c.skeleton.boneMatrices![a.boneCount * 16 + (EXTRA_STRATA + slot) * 4 + 1]!;
+  const stroke = (bone: number, point: THREE.Vector3, angle: number) => ({
+    kind: WoundKind.gash, family: Family.edge, bone, point, dir: new THREE.Vector3(0, 0, -1),
+    along: new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0), length: 0.161,
+    radius: 0.024, depth: 0.088, ragged: 0.13,
+  });
+
+  it.each([0.12, 1.45, -0.8])('fits a rigid notch from the first deep line at %s radians, including an end ring', angle => {
+    const c = new Character(a);
+    c.reset();
+    c.root.updateMatrixWorld(true);
+    c.setLod(0, true);
+    const first = stroke(B.chest, new THREE.Vector3(0, 1.369, 0.128), angle);
+    c.wound(first);
+    const bias = section(c, 0);
+    expect(bias).toBeLessThan(-(B.chest + 1));
+    expect(read(c.root).faces).toBeGreaterThan(0);
+    c.wound({ ...first, along: first.along.clone().negate() });
+    expect(section(c, 0)).toBe(0);
+    expect(section(c, 1)).toBeLessThan(bias);
+    const small = read(c.root);
+    c.openPatch(B.chest, bindPositions[B.chest]!, 0.05);
+    const full = read(c.root);
+    expect(full.faces).toBeGreaterThan(0);
+    expect(full.points).not.toEqual(small.points);
+    c.allowFullInside(false);
+    expect(read(c.root)).toEqual(small);
+    c.allowFullInside(true);
+    expect(read(c.root)).toEqual(full);
+    c.setLod(2);
+    expect(section(c, 1)).toBe(0);
+    const snap = c.snapshot();
+    c.reset();
+    expect(read(c.root).faces).toBe(0);
+    c.restore(snap);
+    c.setLod(0, true);
+    expect(section(c, 1)).toBeLessThan(bias);
+    expect(read(c.root)).toEqual(full);
+  });
+
+  it('passes only the rigid cut owned by the detached branch to its rendered geometry', () => {
+    const c = new Character(a);
+    c.reset();
+    c.root.updateMatrixWorld(true);
+    c.setLod(0, true);
+    c.wound(stroke(B.chest, new THREE.Vector3(0, 1.369, 0.128), 0.12));
+    c.wound(stroke(B.shinL, shin.point, 0.13));
+    expect(section(c, 0)).toBeLessThan(0);
+    expect(section(c, 1)).toBeLessThan(0);
+    c.skeleton.update();
+    const leg = c.spawnSevered(B.shinL) as SeveredPart;
+    expect(section(leg, 1)).toBeLessThan(0);
+    expect(section(leg, 0)).toBe(0);
+    expect(read(leg.root).faces).toBeGreaterThan(0);
+    expect(read(leg.root).points.filter((_, i) => i % 3 === 1).every(y => y < 0.4)).toBe(true);
+  });
+
   it('refits on both interior detail changes and comes back from a distant bake with the same faces', () => {
     const c = repeat(thigh);
     const small = read(c.root);

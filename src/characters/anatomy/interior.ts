@@ -18,6 +18,7 @@ import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { BoneSection } from './boneSections';
+import { KERF_DISCARD } from './kerf';
 import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
 import { DevFlags } from '../../core/devflags';
 
@@ -338,6 +339,12 @@ if (vWoundNear > 0.0) {
         float behind = 1.0 - smoothstep(depth * 0.38, depth + 0.004, along);
         sSlit = max(sSlit, 1.0 - smoothstep(0.64, 1.26, r));
         if (vPart == ${Part.muscle} && r < (0.14 + 0.56 * loss.x + vein) * behind) discard;
+        #ifdef OP2_SECTIONS
+        if (vPart == ${Part.bone} && (vSub == 0 || (vSub == ${BoneSection.code} && int(vFibre.z + 0.5) != i))) {
+          ${KERF_DISCARD}
+          sExposed = max(sExposed, loss.z * (1.0 - smoothstep(0.47, 1.12, r)));
+        }
+        #endif
       }
     }
     #endif

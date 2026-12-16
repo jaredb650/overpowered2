@@ -10,16 +10,18 @@ import type { FibreSpan } from './fibreMotion';
 import { nearbyTriangles } from './bindPatches';
 import { matchBridges, spanBridge } from './bridge';
 import { cutLips } from './cutLips';
-import { DRAW_CUTS } from './incision';
+import { bladeBite, DRAW_CUTS } from './incision';
 import { mulberry32 } from '../../core/math';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
 import { boneSections, BoneSection } from './boneSections';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
+import { bladeSections } from './kerf';
 import { splitAt } from './tissueField';
 import { ROWS, type Hem } from './garment';
 import { heatEnabled, heatPull } from './heat';
-import { EXTRA_BEND, EXTRA_WOUNDS } from './glsl';
+import { EXTRA_BEND, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
@@ -218,6 +220,7 @@ function fitScar(g: THREE.BufferGeometry, cell: DamageCell, hidden: Uint8Array |
 class TearBuilder {
   constructor(private readonly interior?: THREE.BufferGeometry) {}
   readonly edges: LooseEdge[] = [];
+  private kerfs = 0;
   private readonly position: number[] = [];
   private readonly tint: number[] = [];
   private readonly fibre: number[] = [];
@@ -422,24 +425,29 @@ class TearBuilder {
         start, end: this.position.length / 3, hems, spans, cell });
       if (this.interior && cell && cell.fracture > 0) {
         // Rigid end faces share the mesh and draw, outside every spring span.
-        boneSections(this.interior, m, cell, (p, cortex, shade) => {
-          const id = this.position.length / 3;
-          this.position.push(p.x, p.y, p.z);
-          this.bones.push(cell.bone, 0, 0, 0);
-          this.weights.push(1, 0, 0, 0);
-          this.tint.push(168, 150, 115, Part.bone | (BoneSection.code << 3));
-          this.fibre.push(cortex, shade, cell.slot);
-          return id;
-        }, (a, b, c) => this.index.push(a, b, c));
+        boneSections(this.interior, m, cell, (p, cortex, shade) => this.section(cell, p, cortex, shade),
+          (a, b, c) => this.index.push(a, b, c));
       }
     }
+  }
+
+  private section(cell: DamageCell, p: THREE.Vector3, cortex: number, shade: number): number {
+    const id = this.position.length / 3;
+    this.position.push(p.x, p.y, p.z);
+    this.bones.push(cell.bone, 0, 0, 0);
+    this.weights.push(1, 0, 0, 0);
+    this.tint.push(168, 150, 115, Part.bone | (BoneSection.code << 3));
+    this.fibre.push(cortex, shade, cell.slot);
+    return id;
   }
 
   incision(g: THREE.BufferGeometry, d: Float32Array, start: number, c: DamageCell, hidden?: Uint8Array): void {
     if (hidden?.[c.bone]) return;
     const o = start + c.slot * WOUND_TEXELS * 4;
     const centre = new V().fromArray(d, o), half = new V().fromArray(d, o + 4);
-    const normal = new V().fromArray(d, o + 8).normalize().negate();
+    const normal = new V().fromArray(d, o + 8);
+    const depth = normal.length();
+    normal.normalize().negate();
     const region = c.bone <= 4 ? 1 : c.bone <= 7 ? 2 : c.bone <= 10 ? 4 : c.bone <= 13 ? 8 : 16;
     if (!(c.regions & region)) return;
     nearby(g, { centre, outward: normal, region, stage: 0, radius: half.length() + 0.063 }, hidden);
@@ -451,6 +459,12 @@ class TearBuilder {
       (a, b, width) => this.strip(a, b, width), spans);
     if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
       start: first, end: this.position.length / 3, spans });
+    if (Gore6.cutting && this.interior) {
+      const count = bladeSections(this.interior, { centre, half, outward: normal, depth,
+        radius: d[o + 7]!, fracture: bladeBite(c), bone: c.bone },
+        (p, cortex, shade) => this.section(c, p, cortex, shade), (a, b, k) => this.index.push(a, b, k));
+      if (count) this.kerfs |= 1 << c.slot;
+    }
   }
 
   scar(scar: Scar): void {
@@ -476,6 +490,7 @@ class TearBuilder {
   finish(): THREE.BufferGeometry | null {
     if (!this.index.length) return null;
     const geometry = new THREE.BufferGeometry();
+    if (this.kerfs) geometry.userData.kerfs = this.kerfs;
     geometry.setIndex(this.index);
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
     geometry.setAttribute('aTint', new THREE.Uint8BufferAttribute(this.tint, 4));
@@ -536,6 +551,18 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
   return mesh.finish();
 }
 
+/** The signed fracture channel tells the shader which rigid owner
+ * has a complete lining. Re-derive it after the normal strata upload.
+ * Old slots, missing shells and distant actors cannot open a void. */
+function pinSections(g: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array, first: number) {
+  const mask = g.userData.kerfs as number | undefined;
+  if (!mask || !book.incisions) return;
+  const base = first + (EXTRA_STRATA - EXTRA_WOUNDS) * 4;
+  for (const c of book.incisions) {
+    if (c.slot >= 0 && (mask & (1 << c.slot))) data[base + c.slot * 4 + 1] = -(1 + c.bone + bladeBite(c) * 0.5);
+  }
+}
+
 /** One extra draw on a torn near body. Parent visibility, culling and skeleton are the interior's. */
 export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
                          first: number, close: boolean, hidden?: Uint8Array): void {
@@ -571,6 +598,7 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     if (g && fractured) sectionSources.set(inside, inside.geometry);
     else sectionSources.delete(inside);
     if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
+    if (close) pinSections(g, book, data, first);
     if (patch && !onlyLines && lineMeshes.has(patch)) {
       // The first ordinary torn surface would have constructed a mesh now.
       patch.removeFromParent();
@@ -589,5 +617,5 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     Object.defineProperty(patch, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
     inside.add(patch);
     bindEdges(inside, patch, edges, struck);
-  }
+  } else if (close && patch) pinSections(patch.geometry, book, data, first);
 }

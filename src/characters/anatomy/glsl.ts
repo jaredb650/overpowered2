@@ -11,6 +11,7 @@ import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
+import { Family } from '../../gore/damageFamily';
 import { VOLUME_TEXELS } from './volumeShape';
 import { volumeVertex } from './volumeVertex';
 import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
@@ -340,6 +341,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
   float op2Wet = op2Extra(${EXTRA_PARAMS}).x;
   int op2Bit = op2Region();
   float tornSink = 0.0;
+  ${Gore6.cutting ? 'float crease = 0.0; vec3 creasePush = vec3(0.0), creaseTilt = vec3(0.0);' : ''}
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= op2Count) break;
     int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -391,10 +393,23 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
       float k = clamp(1.0 - dist / span, 0.0, 1.0) * step(past, 0.001);
       float s = k * k * (3.0 - 2.0 * k);
       float sink = min(depth * 0.42, radius * 1.15);
+      ${Gore6.cutting ? `// Colocated strokes share the narrow lip. A stronger crease
+      // supersedes the previous one instead of pulling the mesh through
+      // the rigid interior. Preserve scripted and untagged deformations.
+      if (s > 0.0 && int(op2Extra(${EXTRA_IDENTITY} + i).z) == ${Family.edge}) {
+        float fold = min(0.009, 0.43 * sink);
+        if (s * fold > crease && dot(normal, axis) < -0.04) {
+          crease = s * fold;
+          creasePush = axis * crease;
+          creaseTilt = (off / max(dist, 1e-4)) * (6.0 * k * (1.0 - k) * fold / span);
+        }
+        continue;
+      }` : ''}
       op2Push += axis * (sink * s);
       op2Tilt += (off / max(dist, 1e-4)) * (6.0 * k * (1.0 - k) * sink / span);
     }
   }
+  ${Gore6.cutting ? 'op2Push += creasePush; op2Tilt += creaseTilt;' : ''}
 }
 `;
 

@@ -142,7 +142,8 @@ export class SurfaceWoundBook extends WoundBook {
     const refitting = this.refit;
     if (refresh) {
       const lines = Gore4.tissue && DevFlags.underSkin && DevFlags.tornSurfaces && DevFlags.layeredWounds && this.identity
-        ? this.cells.filter(c => incision(c, this.identity, this.texels, this.first)) : undefined;
+        ? this.cells.filter(c => (!Gore6.cutting || (this.scope & (1 << c.bone))) &&
+          incision(c, this.identity, this.texels, this.first)) : undefined;
       this.incisions = lines?.length ? lines.sort((a, b) => b.slot - a.slot) : undefined;
       if (this.incisions) this.refit = true;
     }

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
-import { DRAW_CUTS } from './incision';
+import { bladeBite, DRAW_CUTS } from './incision';
 import { EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { MAX_WOUNDS, WoundRegion } from './wounds';
 import type { DamageCell } from './damageMemory';
@@ -48,6 +48,7 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
     if (line.slot < 0) continue;
     const o = base + 4 * line.slot;
     data[o] = 1 - line.muscle;
+    if (bladeBite(line) > 0) fractured = true;
     data[o + 1] = line.fracture;
     data[o + 2] = 1 - line.boneIntegrity;
     data[o + 3] = -1 - line.breaks;
