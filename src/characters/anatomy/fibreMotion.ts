@@ -1,4 +1,5 @@
 import { Matrix3, Quaternion, Vector3 as V, type BufferAttribute, type InterleavedBufferAttribute } from 'three';
+import { Gore5 } from '../../core/gore5';
 import type { DamageCell } from './damageMemory';
 import { splitAt } from './tissueField';
 
@@ -47,7 +48,12 @@ export class FibreMotion {
   private readonly exposure: number;
   private readonly breaks: number;
   private readonly stiffness: number;
-  private readonly travel: number;
+  readonly travel: number;
+  /** Mobile end of a strip, or the middle row when both ends are held. */
+  readonly probe: Section;
+  readonly radius: number;
+  active = false;
+  changed = false;
   private quiet = 0;
   private parted: boolean;
   neighbourHit = false;
@@ -81,6 +87,11 @@ export class FibreMotion {
         .addScaledVector(delta.subVectors(b.p, b.rest), f);
       s.v.lerpVectors(a.v, b.v, f);
     }
+    const row = bridge ? last >> 1 : last;
+    this.probe = this.line[row]!;
+    const width = point.fromArray(source, 3 * vertex(span, row, 0))
+      .distanceTo(delta.fromArray(source, 3 * vertex(span, row, span.width - 1)));
+    this.radius = Math.min(0.0036, Math.max(0.00045, width * 0.28));
     const centre = point.set(cell.cx, cell.cy, cell.cz);
     this.lever.subVectors(this.line[bridge ? last >> 1 : last]!.rest, centre);
     this.radial.subVectors(this.line[0]!.rest, centre).projectOnPlane(normal).normalize();
@@ -99,7 +110,8 @@ export class FibreMotion {
     this.travel = Math.min(length * 0.68, (bridge ? 0.006 : deep ? 0.009 : 0.011) * (1 + loose));
   }
 
-  step(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): boolean {
+  begin(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): boolean {
+    this.active = false;
     impulse ||= this.neighbourHit;
     this.neighbourHit = false;
     if (this.span.delay !== undefined) {
@@ -134,45 +146,50 @@ export class FibreMotion {
       }
       s.v.addScaledVector(load, s.flex).clampLength(0, 2.1);
     }
-    if (reset && !impulse) return true;
-    const steps = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 1e-7))), h = Math.min(1 / 120, dt / steps);
+    this.active = !reset || impulse;
+    return true;
+  }
+
+  predict(down: V, h: number): void {
+    const line = this.line, last = line.length - 1, end = this.span.side === 0 ? last - 1 : last;
     const weight = 3.4 + 4.6 * this.exposure;
-    for (let step = 0; step < steps; step++) {
-      for (let i = 1; i <= end; i++) {
-        const s = line[i]!;
-        delta.subVectors(s.rest, s.p);
-        point.copy(s.p);
-        s.v.addScaledVector(down, weight * h).addScaledVector(delta, this.stiffness * h).multiplyScalar(1 - 11 * h);
-        s.p.addScaledVector(s.v, h);
-        s.v.copy(point); // Save the old point until projection.
-      }
-      // Project from the free end back to its anchor. Both ends of a
-      // surviving bridge remain fixed. Allow a little stretch under load.
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = last; i > 0; i--) {
-          const a = line[i - 1]!, b = line[i]!;
-          delta.subVectors(b.p, a.p);
-          const k = 0.88 * (1 - b.length / Math.max(1e-6, delta.length()));
-          if (a.flex) a.p.addScaledVector(delta, b.flex ? k * 0.5 : k);
-          if (b.flex) b.p.addScaledVector(delta, a.flex ? -k * 0.5 : -k);
-        }
-      }
-      for (let i = 1; i <= end; i++) {
-        const s = line[i]!;
-        delta.subVectors(s.p, s.rest).clampLength(0, this.travel * s.flex);
-        if (this.span.side === undefined) delta.addScaledVector(n, Math.max(0, -0.004 - delta.dot(n)));
-        s.p.copy(s.rest).add(delta);
-        // Limit accumulated stretch on the outward sweep, after the contact
-        // projection. Pull the loose row in without disturbing its parent.
-        if (end === last) {
-          const parent = line[i - 1]!.p, limit = s.length * 1.09;
-          delta.subVectors(s.p, parent);
-          if (delta.lengthSq() > limit * limit) s.p.copy(parent).add(delta.setLength(limit));
-        }
-        s.v.subVectors(s.p, s.v).multiplyScalar(1 / h).clampLength(0, 2.1);
+    for (let i = 1; i <= end; i++) {
+      const s = line[i]!;
+      delta.subVectors(s.rest, s.p);
+      point.copy(s.p);
+      s.v.addScaledVector(down, weight * h).addScaledVector(delta, this.stiffness * h).multiplyScalar(1 - 11 * h);
+      s.p.addScaledVector(s.v, h);
+      s.v.copy(point); // Save the old point until projection.
+    }
+    // Project from the free end back to its anchor. Both ends of a
+    // surviving bridge remain fixed. Allow a little stretch under load.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = last; i > 0; i--) {
+        const a = line[i - 1]!, b = line[i]!;
+        delta.subVectors(b.p, a.p);
+        const k = 0.88 * (1 - b.length / Math.max(1e-6, delta.length()));
+        if (a.flex) a.p.addScaledVector(delta, b.flex ? k * 0.5 : k);
+        if (b.flex) b.p.addScaledVector(delta, a.flex ? -k * 0.5 : -k);
       }
     }
-    return true;
+  }
+
+  finish(n: V, h: number): void {
+    const line = this.line, last = line.length - 1, end = this.span.side === 0 ? last - 1 : last;
+    for (let i = 1; i <= end; i++) {
+      const s = line[i]!;
+      delta.subVectors(s.p, s.rest).clampLength(0, this.travel * s.flex);
+      if (this.span.side === undefined) delta.addScaledVector(n, Math.max(0, -0.004 - delta.dot(n)));
+      s.p.copy(s.rest).add(delta);
+      // Limit accumulated stretch on the outward sweep, after the contact
+      // projection. Pull the loose row in without disturbing its parent.
+      if (end === last) {
+        const parent = line[i - 1]!.p, limit = s.length * 1.09;
+        delta.subVectors(s.p, parent);
+        if (delta.lengthSq() > limit * limit) s.p.copy(parent).add(delta.setLength(limit));
+      }
+      s.v.subVectors(s.p, s.v).multiplyScalar(1 / h).clampLength(0, 2.1);
+    }
   }
 
   write(p: Attribute, normals: Attribute, source: Float32Array, restNormals: Float32Array): boolean {
@@ -201,5 +218,84 @@ export class FibreMotion {
       }
     }
     return changed;
+  }
+}
+
+/** A short separation constraint between the most mobile rows of two
+ * different strips on one opening. The fitted direction prevents fast
+ * neighbours from swapping sides. They can still slide past each other. */
+export interface FibreContact {
+  a: FibreMotion;
+  b: FibreMotion;
+  axis: V;
+  gap: number;
+  overlap: number;
+}
+
+const MAX_CONTACTS = 24;
+export function fitContacts(fibres: readonly FibreMotion[]): FibreContact[] | undefined {
+  if (!Gore5.tissue || fibres.length < 2) return;
+  const contacts: FibreContact[] = [];
+  for (let i = 0; i < fibres.length && contacts.length < MAX_CONTACTS; i++) {
+    const a = fibres[i]!;
+    if (!a.probe.flex) continue;
+    let b: FibreMotion | undefined, nearest = Infinity;
+    // Choose one reachable neighbour per row. Small strips beside a wide
+    // one compete by the remaining clearance between their edges.
+    for (let j = i + 1; j < fibres.length; j++) {
+      const other = fibres[j]!;
+      if (!other.probe.flex) continue;
+      const r = a.radius + other.radius;
+      const reach = Math.min(0.023, r + a.travel + other.travel);
+      const d2 = a.probe.rest.distanceToSquared(other.probe.rest);
+      if (d2 > reach * reach || d2 < 2.5e-7) continue;
+      const clearance = Math.sqrt(d2) - r;
+      if (clearance < nearest) { nearest = clearance; b = other; }
+    }
+    if (!b) continue;
+    const axis = new V().subVectors(b.probe.rest, a.probe.rest);
+    const gap = Math.min(a.radius + b.radius, axis.length() * 0.76);
+    contacts.push({ a, b, axis: axis.normalize(), gap, overlap: (a.radius + b.radius) * 1.4 });
+  }
+  return contacts.length ? contacts : undefined;
+}
+
+/** Applied between link projection and the velocity update. The restoring
+ * motion is inherited on the next step. Sleep, anchors and travel limits
+ * still belong to the individual strips. */
+export function separateFibres(c: FibreContact): boolean {
+  const { a, b, axis, gap, overlap } = c;
+  if (!a.active && !b.active) return false;
+  const x = a.probe, y = b.probe;
+  delta.subVectors(y.p, x.p);
+  const depth = delta.dot(axis);
+  if (depth >= gap) return false;
+  const side2 = Math.max(0, delta.lengthSq() - depth * depth);
+  if (side2 >= overlap * overlap) return false;
+  const yieldA = a.active ? x.flex * b.radius : 0;
+  const yieldB = b.active ? y.flex * a.radius : 0;
+  // Feather across the edge of a glancing pass. Cap one correction so
+  // an interrupted fit cannot turn a small overlap into a big impulse.
+  const correction = Math.min(0.006, gap - depth) *
+    Math.min(1, 2 * (1 - side2 / (overlap * overlap))) / (yieldA + yieldB);
+  x.p.addScaledVector(axis, -yieldA * correction);
+  y.p.addScaledVector(axis, yieldB * correction);
+  return true;
+}
+
+export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly FibreContact[] | undefined,
+    n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): void {
+  let active = false;
+  for (const f of fibres) {
+    f.changed = f.begin(n, inv, change, spin, down, reset, impulse, dt);
+    active ||= f.active;
+  }
+  if (!active) return;
+  const count = Math.max(1, Math.min(8, Math.ceil(dt * 120 - 1e-7)));
+  const h = Math.min(1 / 120, dt / count);
+  for (let i = 0; i < count; i++) {
+    for (const f of fibres) if (f.active) f.predict(down, h);
+    if (contacts) for (const c of contacts) separateFibres(c);
+    for (const f of fibres) if (f.active) f.finish(n, h);
   }
 }

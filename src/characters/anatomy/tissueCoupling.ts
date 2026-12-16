@@ -17,6 +17,18 @@ function cost(c: DamageCell, b: DamageCell): number {
   return Math.max(0, d - c.radius - b.radius) + 0.25 * d;
 }
 
+/** A third opening with a shorter strip to each end interrupts the direct
+ * connection. Use this for both the drawable bridges and the volume graph. */
+export function stripCost(a: DamageCell, b: DamageCell, visible: readonly { cell?: DamageCell }[]): number {
+  const length = cost(a, b);
+  if (!Number.isFinite(length)) return Infinity;
+  for (const v of visible) {
+    const c = v.cell;
+    if (c && c !== a && c !== b && cost(a, c) < length && cost(b, c) < length) return Infinity;
+  }
+  return length;
+}
+
 export function adjacentSite(c: DamageCell, cells: readonly DamageCell[]): DamageCell | undefined {
   let best: DamageCell | undefined, shortest = Infinity;
   for (const b of cells) {
@@ -160,15 +172,10 @@ export class TissueNetwork {
     for (let i = 0; i < n; i++) {
       const a = patches[i]!.cell;
       if (!a) continue;
-      pairs: for (let j = i + 1; j < n; j++) {
+      for (let j = i + 1; j < n; j++) {
         const b = patches[j]!.cell;
         if (!b) continue;
-        const length = cost(a, b);
-        if (!Number.isFinite(length)) continue;
-        for (let k = 0; k < n; k++) {
-          const c = patches[k]!.cell;
-          if (c && c !== a && c !== b && cost(a, c) < length && cost(b, c) < length) continue pairs;
-        }
+        if (!Number.isFinite(stripCost(a, b, patches))) continue;
         const edge = this.edges[this.count++] ??= { link: new TissueCoupling(), i, j, share: 1 };
         edge.i = i; edge.j = j;
         edge.link.bind(patches[i], patches[j]);

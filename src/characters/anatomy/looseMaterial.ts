@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ClothStrip, type Hem } from './garment';
 import type { DamageCell } from './damageMemory';
-import { FibreMotion, type FibreSpan } from './fibreMotion';
+import { FibreMotion, fitContacts, stepFibres, type FibreContact, type FibreSpan } from './fibreMotion';
 
 /** Roots keep their fitted skin weights. At close range each loose fold and
  * bundle has a centreline. The earlier shared spring remains for tissue4=0. */
@@ -21,6 +21,7 @@ export interface LooseEdge {
 interface Spring extends LooseEdge {
   strips?: ClothStrip[];
   fibres?: FibreMotion[];
+  contacts?: FibreContact[];
   last: THREE.Vector3;
   movement: THREE.Vector3;
   deflection: THREE.Vector3;
@@ -80,6 +81,7 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
       }
       if (!free && !edge.hems?.length) continue;
     }
+    const contacts = fibres && fitContacts(fibres);
     const strips = edge.hems?.map(hem => {
       const oldStrip = old?.strips?.find(s => Math.cos(s.azimuth - hem.azimuth) > 0.91);
       const strip = oldStrip ?? new ClothStrip();
@@ -89,9 +91,9 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
     });
     if (old) {
       if (edge.slot === struck && edge.hits > old.hits) old.impulse = 1;
-      springs.push(Object.assign(old, edge, { strips, fibres }));
+      springs.push(Object.assign(old, edge, { strips, fibres, contacts }));
     } else {
-      springs.push({ ...edge, strips, fibres, last: new THREE.Vector3(), movement: new THREE.Vector3(),
+      springs.push({ ...edge, strips, fibres, contacts, last: new THREE.Vector3(), movement: new THREE.Vector3(),
         basis: new THREE.Matrix3(), turn: new THREE.Matrix3(),
         deflection: new THREE.Vector3(), velocity: new THREE.Vector3(), impulse: +(edge.slot === struck), valid: false });
     }
@@ -151,9 +153,9 @@ export function stepEdges(inside: THREE.SkinnedMesh, now: number): void {
       rotation.invert();
       down.set(0, -1, 0).applyQuaternion(rotation);
       velocityChange.multiplyScalar(0.38);
+      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset, impulse, dt);
       for (const fibre of edge.fibres) {
-        if (fibre.step(edge.normal, rotation, velocityChange, spin, down, reset, impulse, dt) &&
-          fibre.write(p, normals, source, restNormals!)) bent = true;
+        if (fibre.changed && fibre.write(p, normals, source, restNormals!)) bent = true;
       }
       if (edge.strips) for (const strip of edge.strips) {
         if (strip.step(p, edge.normal, rotation, velocityChange, reset, impulse, dt)) changed = true;

@@ -3,7 +3,8 @@
 import { Vector3 as V } from 'three';
 import type { DamageCell } from './damageMemory';
 import type { FibreSpan } from './fibreMotion';
-import { adjacentSite } from './tissueCoupling';
+import { Gore5 } from '../../core/gore5';
+import { adjacentSite, stripCost } from './tissueCoupling';
 import { splitAt } from './tissueField';
 
 interface Opening {
@@ -16,17 +17,39 @@ interface Opening {
 type Strip = (a: number, b: number, width: number) => void;
 type Vertex<T> = (root: T, at: V, material: number, t: number, tone: number) => number;
 
-/** Pair mutual neighbours only. One owner in the original cell order keeps
- * its moving rows when later contacts change the order of shader slots. */
-export function matchBridges<T extends Opening>(visible: readonly T[], cells: readonly DamageCell[]): Map<T, T> {
-  const pairs = new Map<T, T>();
+/** Give each seam to the older cell, even when a new impact changes
+ * the order of shader slots. Keep a bounded set of short, non-skipping
+ * connections so one opening can retain a separate bridge on each side. */
+export function matchBridges<T extends Opening>(visible: readonly T[], cells: readonly DamageCell[]): Map<T, T[]> {
+  const pairs = new Map<T, T[]>();
+  const candidates: { left: T; right: T; cost: number; from: number; to: number }[] = [];
   for (const m of visible) {
     const a = m.cell;
     if (!a || a.bone < 0 || !a.visible) continue;
-    const b = adjacentSite(a, cells);
-    if (!b || !b.tear || cells.indexOf(a) >= cells.indexOf(b) || adjacentSite(b, cells) !== a) continue;
-    const n = visible.find(v => v.cell === b);
-    if (n && n.outward.dot(m.outward) > 0.75) pairs.set(m, n);
+    if (!Gore5.tissue) {
+      const b = adjacentSite(a, cells);
+      if (!b || !b.tear || cells.indexOf(a) >= cells.indexOf(b) || adjacentSite(b, cells) !== a) continue;
+      const n = visible.find(v => v.cell === b);
+      if (n && n.outward.dot(m.outward) > 0.75) pairs.set(m, [n]);
+      continue;
+    }
+    const from = cells.indexOf(a);
+    for (const n of visible) {
+      const b = n.cell;
+      if (!b || !b.tear || n.outward.dot(m.outward) <= 0.75 || Math.min(a.muscle, b.muscle) < 0.04) continue;
+      const to = cells.indexOf(b);
+      if (from >= to) continue;
+      const cost = stripCost(a, b, visible);
+      if (Number.isFinite(cost)) candidates.push({ left: m, right: n, cost, from, to });
+    }
+  }
+  candidates.sort((a, b) => a.cost - b.cost || a.from - b.from || a.to - b.to);
+  // At most five fitted connections for six visible mouths.
+  for (let i = 0; i < Math.min(5, candidates.length); i++) {
+    const { left, right } = candidates[i]!;
+    const group = pairs.get(left);
+    if (group) group.push(right);
+    else pairs.set(left, [right]);
   }
   return pairs;
 }

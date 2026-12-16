@@ -513,6 +513,31 @@ describe('the bridge between openings', () => {
     }
   });
 
+  it('fits both sides of a central opening and never spans an intervening gap', () => {
+    const s = sample();
+    for (const [i, cx] of [0, -0.03, 0.03].entries()) {
+      s.book.add({ ...s.mark, cx, radius: 0.0125, depth: 0.05 }, true, 0, undefined, i / 120);
+      s.show();
+    }
+    const mesh = s.inside.children[0]!;
+    expect(s.inside.children).toHaveLength(1);
+    expect(rows(s, 9)).toHaveLength(2 * 11 * 5);
+    expect(rows(s, 6)).toHaveLength(2 * 11 * 3);
+    const pos = s.geometry().attributes.position!;
+    const midpoints = [0, 1].map(i => pos.getX(rows(s, 9)[i * 55 + 27]!));
+    expect(Math.max(...midpoints)).toBeGreaterThan(0.009);
+    expect(Math.min(...midpoints)).toBeLessThan(-0.009);
+    const restored = sample();
+    restored.data.set(s.data);
+    restored.book.load(s.book.save());
+    restored.show();
+    expect(restored.geometry().attributes.position!.array).toEqual(pos.array);
+    s.book.add({ ...s.mark, cx: -0.03, radius: 0.0125, depth: 0.05 }, true, 0, undefined, 0.5);
+    s.show();
+    expect(s.inside.children[0]).toBe(mesh);
+    expect(rows(s, 9).length).toBeGreaterThanOrEqual(55);
+  });
+
   it('keeps ownership across a return to the first opening and retires exhausted material', () => {
     const s = pair(1 / 60);
     const initial = s.inside.children[0]!;

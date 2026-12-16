@@ -283,7 +283,7 @@ class TearBuilder {
     return hems.length ? hems : undefined;
   }
 
-  add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array, partner?: Mouth): void {
+  add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array, partners?: readonly Mouth[]): void {
     const { centre, outward, stage, radius } = m;
     const start = this.position.length / 3;
     nearby(g, m, hidden);
@@ -407,7 +407,7 @@ class TearBuilder {
         }
         return this.vertex(anchor, at.add(shift), sub, freedom, shade);
       }, (a, b, rows) => this.strip(a, b, rows), spans);
-      if (partner && spans) {
+      if (partners && spans) for (const partner of partners) {
         spanBridge(m, partner, at => {
           const root = rootAt(g, at, outward, 0.015);
           if (!root || edge(root.bind, m, all) < -0.001) return null;
