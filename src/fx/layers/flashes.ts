@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONTACT_FRAGMENT } from '../contactVisibility';
+import { CONTACT_FRAGMENT, CONTACT_SITES, CONTACT_UNIFORMS } from '../contactVisibility';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
@@ -50,7 +50,30 @@ void main() {
   } else {
     float c = cos(aS.y), sn = sin(aS.y);
     view = viewMatrix * vec4(aP.xyz, 1.0);
-    view.xy += vec2(corner.x * c - corner.y * sn, corner.x * sn + corner.y * c) * s;
+    vec2 ray = vec2(corner.x * c - corner.y * sn, corner.x * sn + corner.y * c);
+    #ifdef OP2_FRESH_CONTACT
+      if (uContactBurst && aS.z > 0.5 && view.z < -0.05) {
+        // Project the root in tenths of the active viewport height. This
+        // remains correct at reduced resolution, where uRes is canvas size.
+        float f = projectionMatrix[1][1] / -view.z;
+        float aspect = projectionMatrix[1][1] / projectionMatrix[0][0];
+        vec2 center = (view.xy * f + vec2(aspect, 1.0)) * 5.0;
+        float pulse = 0.0;
+        for (int i = 0; i < ${CONTACT_SITES}; i++) {
+          if (i >= uContactCount) break;
+          vec4 site = uContactSites[i];
+          vec2 delta = center - site.xy * sqrt(uContactDepth.w);
+          pulse = max(pulse, site.w * (1.0 - smoothstep(0.8, 3.0, dot(delta, delta))));
+        }
+        // Restore energy to the sides of large overlapping stars. The two
+        // opposite corners move equally, keeping the root at the same pixel.
+        pulse *= smoothstep(0.20, 0.33, f * s);
+        vec2 wing = vec2(-view.y, view.x);
+        ray += wing * dot(wing, ray) * (0.19 * pulse / max(0.0001, dot(wing, wing)));
+        ray *= 1.0 + 0.025 * pulse;
+      }
+    #endif
+    view.xy += ray * s;
   }
   gl_Position = projectionMatrix * view;
   vUv = corner;
@@ -111,7 +134,18 @@ void main() {
   #ifdef OP2_FRESH_CONTACT
     // Pull the glare back from a fresh break, keeping the star's outline.
     float open = op2Parting();
-    col *= mix(1.0, 0.006, open * (2.0 - open));
+    if (uContactBurst) {
+      // Overlapping white cores drive the broad halo. Compress the peak
+      // before adding the layers and retain a narrow hot edge on each ray.
+      float spill = smoothstep(0.0, 1.0, open);
+      float flare = smoothstep(0.055, 1.0, 2.0 * (1.0 - open));
+      float peak = max(col.r, max(col.g, col.b));
+      float rim = smoothstep(-0.05, -0.005, d);
+      col *= mix(0.0005, 1.0, flare * flare) / (1.0 + 1.5 * peak * spill);
+      col *= 1.0 + 1.75 * rim * spill;
+    } else {
+      col *= mix(1.0, 0.006, open * (2.0 - open));
+    }
   #endif
   gl_FragColor = vec4(col * a, 0.0);
   ${OUTPUT_FRAG}
@@ -134,9 +168,10 @@ export class FlashLayer {
   constructor(scene: THREE.Scene, uniforms: FxUniforms, cap = 256, name = 'fx.flashes') {
     this.ring = new InstanceRing(quad(), cap, ATTRS, true);
     this.ring.lifeAt = 7;
+    const inView = name === 'fx.muzzleView';
     const material = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: name === 'fx.muzzleView' ? '#define OP2_CONTACT_VIEW\n' + CONTACT_FRAGMENT + FRAG : FRAG,
+      vertexShader: inView ? CONTACT_UNIFORMS + VERT : VERT,
+      fragmentShader: inView ? '#define OP2_CONTACT_VIEW\n#define OP2_CONTACT_FLASH\n' + CONTACT_FRAGMENT + FRAG : FRAG,
       uniforms: { ...uniforms },
       transparent: true,
       depthWrite: false,

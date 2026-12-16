@@ -24,6 +24,7 @@ export interface FxUniforms {
   uContactSites: { value: Float32Array };
   uContactDepth: { value: Float32Array };
   uContactCount: { value: number };
+  uContactBurst: { value: boolean };
 }
 
 export function makeUniforms(): FxUniforms {
@@ -43,6 +44,7 @@ export function makeUniforms(): FxUniforms {
     uContactSites: { value: new Float32Array(CONTACT_SITES * 4) },
     uContactDepth: { value: new Float32Array(4) },
     uContactCount: { value: 0 },
+    uContactBurst: { value: false },
   };
 }
 

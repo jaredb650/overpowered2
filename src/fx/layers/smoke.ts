@@ -162,7 +162,11 @@ void main() {
   a *= vColor.a * softFade(vViewZ, vErode.z > 4.5 ? 0.041 : 0.5);
   #ifdef OP2_FRESH_CONTACT
     // Only the first-person wisp. Smoke in the world still blocks the view.
-    if (vErode.z < -0.5) a *= 1.0 - 0.93 * op2Parting();
+    if (vErode.z < -0.5) {
+      float open = op2Parting();
+      float veil = 1.0 - open;
+      a *= uContactBurst ? mix(0.018, 1.0, veil * veil * veil * veil) : 1.0 - 0.93 * open;
+    }
   #endif
   gl_FragColor = vec4(col * a, isGlow ? 0.0 : a);
   ${OUTPUT_FRAG}

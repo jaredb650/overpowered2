@@ -9,6 +9,7 @@ import type { FxUniforms } from './layers/shared';
 
 export const CONTACT_SITES = 3;
 const LIFE = 0.192;
+const NEARBY_SQ = 0.6 * 0.6;
 
 class Site {
   body?: WoundAttachment;
@@ -31,6 +32,7 @@ export class ContactVisibility {
   private until = -Infinity;
   private readonly source = new Vector3();
   private hitAt = -Infinity;
+  private burstAt = -Infinity;
   private fan = 0;
 
   constructor(private readonly uniforms: FxUniforms) {}
@@ -42,6 +44,10 @@ export class ContactVisibility {
     const bone = body.bones[hit.bone];
     const distance = hit.point.distanceTo(eye);
     if (!bone || !(hit.radius > 0) || distance >= 8) return;
+    // A single hit already has a readable flash. Only a volley from the
+    // same patch of air needs the wider bloom response, even if its marks
+    // later merge into one site or recoil with two separate actors.
+    if (Gore6.clarity && this.hitAt === now && this.source.distanceToSquared(hit.point) < NEARBY_SQ) this.burstAt = now;
     this.source.copy(hit.point);
     this.hitAt = now;
     this.fan = (1 - smoothstep(4, 8, distance)) * (this.fan > 0 ? -1 : 1);
@@ -74,7 +80,7 @@ export class ContactVisibility {
   /** Alternate neighbouring air-only splashes. An exit can be on the
    * reverse of the torso. Ignore distant releases and later ticks. */
   fanAt(point: Vector3, now: number): number {
-    return now === this.hitAt && this.source.distanceToSquared(point) < 0.36 ? this.fan : 0;
+    return now === this.hitAt && this.source.distanceToSquared(point) < NEARBY_SQ ? this.fan : 0;
   }
 
   /** Only for a confirmation fired on the same tick as the mark. */
@@ -91,7 +97,7 @@ export class ContactVisibility {
     if (this.until === -Infinity) return;
     if (now >= this.until) return this.clear();
     const u = this.uniforms;
-    let count = 0;
+    let count = 0, burst = false;
     for (const s of this.sites) {
       const age = now - s.born;
       if (!s.body || age < 0 || age >= LIFE || s.epoch !== s.body.epoch) continue;
@@ -104,6 +110,7 @@ export class ContactVisibility {
       const x = (view.x + 1) * width * 0.5, y = (view.y + 1) * height * 0.5;
       const r = clamp(s.radius * camera.projectionMatrix.elements[5] * height * 0.5 / depth, 4, height * 0.12);
       if (x < -r || x > width + r || y < -r || y > height + r) continue;
+      if (s.born === this.burstAt) burst = true;
       const off = count * 4, data = u.uContactSites.value;
       data[off] = x;
       data[off + 1] = y;
@@ -112,15 +119,17 @@ export class ContactVisibility {
       u.uContactDepth.value[count++] = depth;
     }
     u.uContactCount.value = count;
+    u.uContactBurst.value = burst;
     // The first-person bloom radius is independent of target distance.
     u.uContactDepth.value[3] = 100 / (height * height);
   }
 
   clear(): void {
     this.until = -Infinity;
-    this.hitAt = -Infinity;
+    this.hitAt = this.burstAt = -Infinity;
     this.fan = 0;
     this.uniforms.uContactCount.value = 0;
+    this.uniforms.uContactBurst.value = false;
     for (const s of this.sites) {
       s.body = undefined;
       s.born = -Infinity;
@@ -128,14 +137,19 @@ export class ContactVisibility {
   }
 }
 
-/** Compare projected distance only on the overlapping depth slice. No
- * extra pass or texture. The mask is shared by all active bursts on screen,
- * including particles from earlier hits. The strongest contact wins. */
-export const CONTACT_FRAGMENT = Gore6.contact && DevFlags.compression ? /* glsl */ `
+export const CONTACT_UNIFORMS = Gore6.contact && DevFlags.compression ? /* glsl */ `
 #define OP2_FRESH_CONTACT
 uniform vec4 uContactSites[${CONTACT_SITES}];
 uniform vec4 uContactDepth;
 uniform int uContactCount;
+uniform bool uContactBurst;
+` : '';
+
+/** Compare projected distance only on the overlapping depth slice. No
+ * extra pass or texture. The mask is shared by all active bursts on screen,
+ * including particles from earlier hits. The strongest contact wins. */
+export const CONTACT_FRAGMENT = CONTACT_UNIFORMS ? /* glsl */ `
+${CONTACT_UNIFORMS}
 float op2Parting(vec2 fold) {
   float part = 0.0;
   for (int i = 0; i < ${CONTACT_SITES}; i++) {
@@ -148,9 +162,22 @@ float op2Parting(vec2 fold) {
       // Glare spreads well beyond the bright tip in the bloom pass.
       float r2 = dot(d, d) * uContactDepth.w;
     #else
-      float r2 = dot(d, d) * site.z;
+      #ifdef OP2_CONTACT_LINE
+        // Even a tiny point can receive light from adjacent lines. Use half
+        // the flare radius as the minimum, retaining the world depth test.
+        float r2 = dot(d, d) * (uContactBurst ? min(site.z, 4.0 * uContactDepth.w) : site.z);
+      #else
+        float r2 = dot(d, d) * site.z;
+      #endif
       float dz = uContactDepth[i] - 1.0 / gl_FragCoord.w;
       weight = 1.0 - smoothstep(1.45, 2.05, abs(dz));
+    #endif
+    #ifdef OP2_CONTACT_FLASH
+      // Keep the slope for a second, wider falloff on the brightest cores.
+      if (uContactBurst) {
+        part = max(part, site.w * (1.0 - 0.5 * r2));
+        continue;
+      }
     #endif
     part = max(part, site.w * weight * (1.0 - smoothstep(0.055, 1.0, r2)));
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONTACT_FRAGMENT } from '../contactVisibility';
+import { CONTACT_FRAGMENT, CONTACT_UNIFORMS } from '../contactVisibility';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { Gore5 } from '../../core/gore5';
@@ -67,6 +67,7 @@ varying vec4 vStrand;
 varying vec4 vLook;
 varying vec3 vSide;
 ${COMMON_VERT}
+${CONTACT_UNIFORMS}
 `;
 
 const VERT_NORMAL = /* glsl */ `
@@ -203,6 +204,15 @@ if (bSplash) {
   vec3 pUp = cross(bToEye, pRight);
   float stretch = 1.0 + bShear * 0.32;
   transformed = bPos + (pRight * (position.x * stretch) + pUp * (bU * 2.0 - 1.0)) * bWidth;
+  #ifdef OP2_FRESH_CONTACT
+    if (uContactBurst) {
+      // Lead only the fast side lobes. Even a very large sheet stays within
+      // 15 ms of transverse travel, so the lip keeps moving as it unrolls.
+      float fan = fract(-aC.z) * 4.0 * smoothstep(0.46, 0.70, bShear);
+      float lead = min(0.16 * bWidth, 0.015 * pFlatLen) * fan;
+      transformed += pRight * lead * smoothstep(0.0, 0.025, bAge) * (1.0 - smoothstep(0.048, 0.16, bAge));
+    }
+  #endif
 } else if (bPuff) {
   // Camera-facing billowing mist plane, gently stretched along its drift so plumes look wind-sheared, never round.
   vec3 pFlat = aV.xyz - bToEye * dot(aV.xyz, bToEye);
@@ -409,6 +419,11 @@ if (vStrand.z < -2.5) {
     float neck = q.x + 0.59 * warp.x + 0.21 * (spoke - 0.5) + 0.17 * (pinch - 0.5);
     float tear = vSide.x * (1.0 - smoothstep(-0.07, 0.26, neck));
     float open = op2Parting(1.44 * warp);
+    if (uContactBurst) {
+      // Roll the folded edge up as the thinner film pulls away.
+      open = smoothstep(0.0, 0.76, open);
+      webField += open * (1.0 - open) * 1.25 * crownEnv * breakup * tendrilLife;
+    }
     webField *= (1.0 - tear) * (1.0 - open * (0.64 + 0.23 * pinch));
     webField += tear * (1.0 - tear) * 1.69 * crownEnv * breakup * tendrilLife;
   #endif
@@ -431,7 +446,7 @@ if (vStrand.z < -2.5) {
   #endif
   bAlpha = clamp(max(webAlpha, dropAlpha), 0.0, 1.0) * smoothstep(0.0, 0.22, rem);
   #ifdef OP2_FRESH_CONTACT
-    bAlpha *= 1.0 - 0.88 * open;
+    bAlpha *= 1.0 - (uContactBurst ? 0.975 : 0.88) * open;
   #endif
   bLiquid = max(webField, dropAlpha * 0.82);
   bCore = clamp(bLiquid * 1.35, 0.0, 1.0);
@@ -465,7 +480,9 @@ if (vStrand.z < -2.5) {
   // Velvety smoky aerosol folds: dense curling ridges feathering smoothly into wispy atmospheric vapor.
   float density = env * (billow * 1.50 - 0.18) - (0.10 + 0.40 * k);
   #ifdef OP2_FRESH_CONTACT
-    density -= op2Parting() * (0.95 + 0.48 * fbmFine);
+    float gap = op2Parting();
+    if (uContactBurst) gap *= 2.0 - gap;
+    density -= gap * (0.95 + 0.48 * fbmFine);
   #endif
   float mist = smoothstep(0.0, 0.50 + 0.22 * k, density);
   float softAlpha = mist * (0.34 + 0.66 * mist);

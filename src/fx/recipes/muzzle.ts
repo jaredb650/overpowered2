@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Gore6 } from '../../core/gore6';
 import { rand } from '../../core/math';
 import type { MuzzleKind, TracerKind } from '../../core/contracts';
 import type { FxCore } from '../core';
@@ -421,10 +422,11 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     s.add(x + dir.x * 0.1, y + dir.y * 0.1, z + dir.z * 0.1, dir.x * 2.2, dir.y * 2.2 + 0.2, dir.z * 2.2, rand(-1, 1));
   }
   if (f.sparks > 0) {
+    const viewSpark = inView && !!core.contacts && Gore6.clarity;
     const s = core.streaks.begin(SPARK.amber, core.birth, 0.28, -14, -1e6, 0.018, 0.5);
     for (let i = 0; i < f.sparks; i++) {
       const v = rand(12, 28);
-      s.add(x, y, z, dir.x * v + rand(-3.5, 3.5), dir.y * v + rand(-3.5, 3.5), dir.z * v + rand(-3.5, 3.5), rand(0.008, 0.016));
+      s.add(x, y, z, dir.x * v + rand(-3.5, 3.5), dir.y * v + rand(-3.5, 3.5), dir.z * v + rand(-3.5, 3.5), rand(0.008, 0.016), viewSpark);
     }
   }
 }

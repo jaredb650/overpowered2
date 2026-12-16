@@ -99,6 +99,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+#define OP2_CONTACT_LINE
 ${CONTACT_FRAGMENT}
 varying vec3 vColor;
 varying vec3 vUv;
@@ -125,7 +126,15 @@ void main() {
   // A bolt's light is in its head: the tail dies away in brightness, not just in width.
   if (vUv.z > 1.5) col *= y * y * (0.35 + 0.65 * y) * vFlick;
   #ifdef OP2_FRESH_CONTACT
-    if (vUv.z > 0.5) col *= 1.0 - 0.99 * op2Parting();
+    if (vUv.z > 0.5) {
+      float open = op2Parting();
+      if (uContactBurst) {
+        float tip = 1.0 - open;
+        col *= mix(0.0004, 1.0, tip * tip) / (1.0 + 0.45 * vCore * open);
+      } else {
+        col *= 1.0 - 0.99 * open;
+      }
+    }
   #endif
   gl_FragColor = vec4(col * a, 0.0);
   ${OUTPUT_FRAG}

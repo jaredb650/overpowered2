@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CONTACT_FRAGMENT } from '../contactVisibility';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { quad } from '../gpu/shapes';
@@ -11,7 +12,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *
  *   aP  origin xyz, birth      aV  velocity xyz, life
  *   aC  HDR colour rgb, width  aF  gravity, floor height, restitution, friction
- *   aR  trail seconds, max length, drag, turbulence
+ *   aR  trail seconds, max length, drag, turbulence (-1 for view sparks)
  */
 const ATTRS = ['aP', 'aV', 'aC', 'aF', 'aR'] as const;
 
@@ -22,7 +23,7 @@ attribute vec4 aC;
 attribute vec4 aF;
 attribute vec4 aR;
 varying vec3 vColor;
-varying vec2 vUv;
+varying vec3 vUv;
 uniform float uMinPx;
 ${COMMON_VERT}
 
@@ -78,18 +79,27 @@ void main() {
   c.xy += (n * position.x + d * position.y) * ndc / aspect * c.w;
   gl_Position = c;
   vColor = applyFog(aC.rgb, depth);
-  vUv = vec2(position.x, along);
+  vUv = vec3(position.x, along, aR.w);
 }
 `;
 
 const FRAG = /* glsl */ `
+#define OP2_CONTACT_VIEW
+${CONTACT_FRAGMENT}
 varying vec3 vColor;
-varying vec2 vUv;
+varying vec3 vUv;
 void main() {
   // Hard sliver: full width at the head, a point at the tail.
   float w = mix(0.05, 1.0, vUv.y);
   float a = 1.0 - smoothstep(w * 0.72, w, abs(vUv.x));
   if (a <= 0.003) discard;
+  #ifdef OP2_FRESH_CONTACT
+    if (uContactBurst && vUv.z < -0.5) {
+      float open = op2Parting();
+      float edge = 1.0 - open;
+      a *= mix(0.0008, 1.0, edge * edge * edge) / (1.0 + 2.0 * open);
+    }
+  #endif
   gl_FragColor = vec4(vColor * a, a);
   ${OUTPUT_FRAG}
 }
@@ -161,7 +171,7 @@ export class StreakLayer {
     this.life = life;
   }
 
-  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, width: number): void {
+  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, width: number, viewSpark = false): void {
     const ring = this.ring;
     const d = ring.data;
     const o = ring.alloc(this.birth + this.life);
@@ -184,7 +194,9 @@ export class StreakLayer {
     d[o + 16] = this.trail;
     d[o + 17] = this.maxLen;
     d[o + 18] = this.drag;
-    d[o + 19] = this.wander;
+    // View sparks are ballistic. Their unused turbulence channel can tag
+    // them without affecting the flight or adding an instance attribute.
+    d[o + 19] = viewSpark ? -1 : this.wander;
   }
 
   sync(now: number): void {
