@@ -1957,7 +1957,8 @@ export class MuscleState {
       const side = feet[1]!.part.muscle!.limb === 'legL' ? 2 : -2;
       const dx = (_a.x - fx) * side, dz = (_a.z - fz) * side;
       const span = Math.max(dx * dx + dz * dz, 0.01 * scale * scale);
-      drive.anim.weightOnLeft?.(clamp(0.5 + ((x + ox - fx) * dx + (z + oz - fz) * dz) / span));
+      drive.anim.weightOnLeft?.(clamp(0.5 + ((x + ox - fx) * dx + (z + oz - fz) * dz) / span),
+        (x+ox-fx) / rag.info.rig.height, (z+oz-fz) / rag.info.rig.height);
     }
     balance.err = Math.hypot(x + ox - fx, z + oz - fz) / ((stand ? s.stepReach : t.stepReach) * scale);
     balance.height = h / this.standCom;

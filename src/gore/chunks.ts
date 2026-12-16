@@ -6,6 +6,13 @@
 import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { Gore11 } from '../core/gore11';
+import { Gore12 } from '../core/gore12';
+import { DevFlags } from '../core/devflags';
+import { OrganDetail } from './organDetail';
+import { Organ } from '../characters/anatomy/organId';
+import { intersectSection, openLoose, prepareLoose, reopenSection } from './organReopen';
+import type { DamageInfo } from '../core/contracts';
 import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
@@ -119,6 +126,7 @@ interface Chunk {
   /** World time this piece may next be heard landing. */
   nextThud: number;
   inertia?: OrganInertia;
+  detail?: OrganDetail;
   /** An organ's squash along the world's up, as a share of its height (negative: stretched), how fast that is changing, and how far it has sagged at rest, 0..1. */
   wob: number;
   wobV: number;
@@ -296,6 +304,8 @@ const KIT_BOX: Partial<Record<Exclude<ChunkKind, CutKind>, number>> = {
   cranium: 0.42, jaw: 0.3, brain: 0.3, eye: 0.17, ribsUL: 0.055, ribsLL: 0.055, ribsUR: 0.055, ribsLR: 0.055, sternum: 0.035, spine: 0.045,
 };
 const ORGAN_SET: ReadonlySet<ChunkKind> = new Set(ORGANS);
+// Both loose lungs use the same shared mesh and material response.
+const SHAPE_ID: Record<OrganKind, number> = { lung: Organ.lungL, liver: Organ.liver, heart: Organ.heart, stomach: Organ.stomach };
 const SOFT_PIECES: ReadonlySet<ChunkKind> = new Set([...ORGANS, 'meat', 'viscera', 'brain', 'eye']);
 const WET_CHUNK = { wet: true };
 const DRY_CHUNK = { wet: false };
@@ -322,6 +332,8 @@ const _rot = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _o = new THREE.Vector3();
 const _burstPos = new THREE.Vector3();
+const _quiverDir = new THREE.Vector3();
+const _toward = new THREE.Vector3(), _look = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _downward = new THREE.Vector3(0, -1, 0);
 const _ang = { x: 0, y: 0, z: 0 };
@@ -358,6 +370,10 @@ export class ChunkField {
   private readonly aliveOrgans: Chunk[] = [];
   readonly organPieces: readonly OrganPiece[] = this.aliveOrgans;
   private organContacts?: OrganContacts;
+  private readonly details: OrganDetail[] = [];
+  private spare?: OrganDetail;
+  private readonly chosen: Chunk[] = [];
+  private readonly ranks = new Float64Array(4);
   private readonly squeeze = Gore6.squeeze ? new OrganSqueeze() : undefined;
   /** Count of currently alive pieces per kind (for toggling `mesh.visible` when empty). */
   private readonly kindAlive = new Map<ChunkKind, number>();
@@ -826,6 +842,9 @@ export class ChunkField {
           last.organIdx = c.organIdx;
         }
         c.organIdx = -1;
+        c.detail?.clear();
+        c.detail = undefined;
+        if (c.inertia) c.inertia.section = undefined;
       }
       const nextAlive = Math.max(0, (this.kindAlive.get(c.kind) ?? 1) - 1);
       this.kindAlive.set(c.kind, nextAlive);
@@ -857,6 +876,10 @@ export class ChunkField {
       e[2] = e[2]! * wide; e[6] = e[6]! * wide; e[10] = e[10]! * wide;
       e[13] = e[13]! - Math.max(0, w) * c.bulk * 0.5;
     }
+    if (c.detail) {
+      c.detail.pose(_m);
+      return;
+    }
     const mesh = this.meshes.get(c.kind)!;
     mesh.setMatrixAt(c.slot, _m);
     markRange(mesh.instanceMatrix, c.slot, 16);
@@ -880,7 +903,11 @@ export class ChunkField {
 
   update(dt: number): void {
     if (!this.ready) return;
-    if (this.aliveList.length === 0 && this.shadowKinds.length === 0) return;
+    this.hitGeneration = -1;
+    if (this.aliveList.length === 0 && this.shadowKinds.length === 0) {
+      if (this.ctx.render.wetFocus?.w) this.focus(dt);
+      return;
+    }
     const now = this.ctx.time.elapsed;
     const t = ChunkTuning;
     for (let i = 0; i < this.live.length; i++) this.markShadow(this.live[i]!.kind, now);
@@ -994,6 +1021,8 @@ export class ChunkField {
       if (c.restedAt >= 0 && now - c.restedAt > 0.5 && !this.hasSupport(c)) this.retire(c);
     }
     this.updateOrgans(dt, now);
+    if (this.aliveOrgans.length || this.ctx.render.wetFocus?.w) this.focus(dt);
+    if (this.aliveOrgans.length && (Gore11.shape || this.details.length)) this.updateSections(dt);
     if (Number.isFinite(t.linger) || this.dismissed > -Infinity) {
       const alive = this.aliveList;
       for (let i = alive.length - 1; i >= 0; i--) {
@@ -1006,6 +1035,129 @@ export class ChunkField {
         else this.write(c, 1 - age / t.shrink);
       }
     }
+  }
+
+  /** Keep a single soft footprint around a wet piece near the centre of
+   * the view. Use its projected offset without a raycast or depth readback. */
+  private focus(dt: number): void {
+    const { wetFocus: f, camera, qualityLevel } = this.ctx.render;
+    if (!f) return;
+    if (!Gore12.readable || !DevFlags.compression || !camera || qualityLevel === 0) {
+      f.w = 0;
+      return;
+    }
+    _look.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    let weight = 0;
+    for (const c of this.aliveOrgans) {
+      if (c.dry || c.slot >= this.meshes.get(c.kind)!.count) continue;
+      _toward.subVectors(c.p, camera.position);
+      const d = _toward.lengthSq();
+      if (d > 12.25) continue;
+      const along = _look.dot(_toward);
+      if (along < 0.12) continue;
+      const offset = d - along * along;
+      if (offset > 0.16) continue;
+      const fade = (1 - THREE.MathUtils.smoothstep(d, 5.76, 12.25)) *
+        (1 - THREE.MathUtils.smoothstep(offset, 0.0144, 0.16));
+      if (fade <= weight) continue;
+      weight = fade;
+      f.x = c.p.x; f.y = c.p.y; f.z = c.p.z;
+    }
+    f.w = Math.max(weight, f.w - dt * 8);
+  }
+
+  /** Run one contact behind the loading screen. Keep the reusable draw
+   * buffers off-scene until their first real use. The provisional cut,
+   * constraints and motion are dropped before the game can see them. */
+  warmSection(): void {
+    if (!this.ready || this.spare || this.details.length || this.aliveList.length ||
+        !Gore12.warm || !Gore12.fresh || !Gore11.reopen || !Gore4.viscera ||
+        !DevFlags.warmContacts || !this.sectionLimit()) return;
+    const common = this.meshes.get('lung')!;
+    const section = prepareLoose(common, SHAPE_ID.lung);
+    if (!section) return;
+    const spare = new OrganDetail(common.material);
+    spare.bind(section, common, 0);
+    spare.step(1 / 120, this.slots.get('lung')![0]!, false);
+    spare.clear();
+    this.spare = spare;
+  }
+
+  private sectionLimit(): number {
+    const r = this.ctx.render, q = r.qualityLevel ?? 0;
+    return !Gore11.shape || r.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
+  }
+
+  /** Give an uncut loose piece its first material field only when we
+   * can afford to show the result. A directional injury without a mesh
+   * must never be mistaken for a pristine surface. */
+  private freshMesh(c: Chunk): THREE.InstancedMesh | undefined {
+    if (!Gore12.fresh || !Gore11.reopen || !c.inertia || c.inertia.section || c.dry ||
+        this.ctx.viewmodel?.execHands?.execActive) return;
+    let free = this.sectionLimit();
+    if (!free || this.ctx.render.camera.position.distanceToSquared(c.p) > 36) return;
+    for (const d of this.details) if (d.section && --free === 0) return;
+    const mesh = this.meshes.get(c.kind)!;
+    if (mesh.visible && c.slot < mesh.count && mesh.geometry.attributes.aOrganDamage?.getW(c.slot) === 0) return mesh;
+  }
+
+  /** Keep the closest fitted surfaces. Hysteresis prevents two nearly
+   * equal distances exchanging a mesh every frame. Loss of detail never
+   * changes the owning body, pose, pressure, age or retained shape. */
+  private updateSections(dt: number): void {
+    const { render } = this.ctx, { chosen, ranks } = this;
+    const q = render.qualityLevel ?? 0;
+    const limit = this.sectionLimit();
+    chosen.length = 0;
+    if (limit) for (const c of this.aliveOrgans) {
+      if (!c.inertia?.section || c.slot >= this.meshes.get(c.kind)!.count) continue;
+      const d = render.camera.position.distanceToSquared(c.p) * (c.detail ? 0.82 : 1);
+      if (d > (q === 3 ? 100 : 36)) continue;
+      let j = chosen.length;
+      while (j > 0 && ranks[j - 1]! > d) {
+        if (j < limit) {
+          chosen[j] = chosen[j - 1]!;
+          ranks[j] = ranks[j - 1]!;
+        }
+        --j;
+      }
+      if (j < limit) {
+        ranks[j] = d;
+        chosen[j] = c;
+      }
+    }
+    if (this.details.length) for (const c of this.aliveOrgans) {
+      if (!c.detail || chosen.includes(c) && c.detail.section === c.inertia?.section) continue;
+      const common = this.meshes.get(c.kind)!;
+      c.detail.mesh.getMatrixAt(0, _m);
+      common.setMatrixAt(c.slot, _m);
+      markRange(common.instanceMatrix, c.slot, 16);
+      c.detail.clear();
+      c.detail = undefined;
+    }
+    // Nearest first. Pay full solver cost for at least the first moving
+    // wall. Sleeping pieces, frozen time and uncut chunks cost no cells.
+    let budget = Gore12.budget ? 2600 : Infinity;
+    for (const c of chosen) {
+      const common = this.meshes.get(c.kind)!;
+      if (!c.detail) {
+        let d = this.details.find(s => !s.section);
+        if (!d) {
+          d = this.spare ?? new OrganDetail(common.material);
+          this.spare = undefined;
+          this.details.push(d);
+          render.scene.add(d.mesh);
+        }
+        d.bind(c.inertia!.section!, common, c.slot);
+        c.detail = d;
+        common.setMatrixAt(c.slot, _hide);
+        markRange(common.instanceMatrix, c.slot, 16);
+      }
+      c.detail.sync(common, c.slot);
+      const cells = c.detail.flex?.volume.length ?? 0;
+      if (c.detail.step(dt, c, c.dry, cells > budget)) budget -= cells;
+    }
+    chosen.length = 0;
   }
 
   private hasSupport(c: Chunk): boolean {
@@ -1118,6 +1270,7 @@ export class ChunkField {
       const falloff = 1 - Math.sqrt(d2) / o.quiverReach;
       c.wobV += o.quiver * strength * falloff * (Math.random() < 0.5 ? 1 : -1);
       c.inertia?.quiver(c.p, at, strength * falloff);
+      c.detail?.flex?.disturb(_quiverDir.subVectors(c.p, at).normalize(), strength * falloff * 2.8);
       if (c.restedAt >= 0) c.sag = Math.min(c.sag, 0.999);
     }
   }
@@ -1161,42 +1314,84 @@ export class ChunkField {
   bursts = 0;
 
   /**
-   * The nearest organ a ray meets within `maxDist`, as its distance, or -1. `hit` then holds it for `burstHit`. Organs
-   * are a few dozen spheres at most.
+   * The nearest organ a ray meets within `maxDist`, or -1. Test a loose
+   * bound before looking up a view or evaluating any posed vertices.
    */
   raycastOrgan(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
     let best = maxDist;
     this.hit = null;
+    this.hitGeneration = -1;
     const organs = this.aliveOrgans;
     for (let i = 0; i < organs.length; i++) {
       const c = organs[i]!;
-      const r = c.bulk * 1.1;
+      const detail = Gore11.reopen && c.detail?.section?.material && c.detail.mesh.visible ? c.detail : undefined;
+      const proxy = c.bulk * 1.1;
+      const r = detail || Gore12.fresh && Gore11.reopen ? Math.max(proxy, 2.25 * Math.max(c.hx, c.hy, c.hz) + 0.025) : proxy;
       const mx = c.p.x - origin.x, my = c.p.y - origin.y, mz = c.p.z - origin.z;
       const along = mx * dir.x + my * dir.y + mz * dir.z;
-      if (along < 0 || along - r > best) continue;
+      if (along < -r || along - r > best) continue;
       const off2 = mx * mx + my * my + mz * mz - along * along;
       if (off2 > r * r) continue;
-      const t = along - Math.sqrt(r * r - off2);
+      const mesh = detail?.mesh ?? this.freshMesh(c);
+      if (!mesh && (along < 0 || off2 > proxy * proxy)) continue;
+      const local = mesh && Gore12.budget ? this.hitMaterial : undefined;
+      const t = mesh ? intersectSection(mesh, detail?.section, origin, dir, best, local, detail ? 0 : c.slot)
+        : along - Math.sqrt(proxy * proxy - off2);
+      if (mesh && t < 0) continue;
       if (t < best) {
         best = Math.max(0, t);
         this.hit = c;
+        this.hitGeneration = local ? c.generation : -1;
       }
     }
+    if (this.hitGeneration >= 0) this.hitPoint.copy(origin).addScaledVector(dir, best);
     return this.hit ? best : -1;
   }
 
+  // Only reuse the last exact crossing in the same pose. A batch of
+  // contacts may be gathered before any damage is delivered. A different
+  // point, a recycled slot or a later pose must test the surface again.
   private hit: Chunk | null = null;
+  private hitGeneration = -1;
+  private readonly hitPoint = new THREE.Vector3();
+  private readonly hitMaterial = new THREE.Vector3();
 
   /** The organ the last `raycastOrgan` found, as a thing to hand back to `burstHit`. */
   get organHit(): object | null {
     return this.hit;
   }
 
-  /** True if `handle` was an organ of this field, which is now burst along `dir`. */
-  burstHit(handle: unknown, dir: THREE.Vector3): boolean {
+  /** Moderate hits can open a fresh or already fitted piece twice. The
+   * terminal burst remains the fallback for forceful contacts, exhausted
+   * material, cooked pieces, old saves and low detail. */
+  burstHit(handle: unknown, dir: THREE.Vector3, damage?: DamageInfo, point?: THREE.Vector3): boolean {
     const c = handle as Chunk | null;
     if (!c || !ORGAN_SET.has(c.kind) || this.slots.get(c.kind)?.[c.slot] !== c) return false;
-    if (c.alive) this.burst(c, dir);
+    if (!c.alive) return true;
+    const view = c.detail;
+    const local = c === this.hit && c.generation === this.hitGeneration && point?.equals(this.hitPoint)
+      ? this.hitMaterial : undefined;
+    this.hitGeneration = -1;
+    if (Gore11.reopen && c.inertia && !c.dry && point && damage &&
+        !damage.gib && (damage.type === 'bullet' || damage.type === 'pellet') && damage.amount > 0 && damage.amount < 90) {
+      const strength = Math.min(1, damage.amount / 70);
+      const shared = view ? undefined : this.freshMesh(c);
+      const next = view?.section?.material ? reopenSection(view.mesh, view.section, view.scale, point, dir, strength, local)
+        : shared ? openLoose(shared, c.slot, SHAPE_ID[c.kind as OrganKind], point, dir, strength, local) : undefined;
+      if (next?.material) {
+        c.inertia.section = next;
+        c.inertia.mark(next.material);
+        if (view) view.bind(next, this.meshes.get(c.kind)!, c.slot);
+        else this.updateSections(0);
+        c.detail?.flex?.disturb(dir, -1.7);
+        c.wobV += 2.4;
+        const kick = 0.64 + 1.6 * strength;
+        this.kick(c, c.v.x + dir.x*kick, c.v.y + dir.y*kick + 0.43, c.v.z + dir.z*kick);
+        this.ctx.fx.bloodHit(point, dir, 0.36 + 0.39*strength);
+        return true;
+      }
+    }
+    this.burst(c, dir);
     return true;
   }
 
@@ -1218,6 +1413,9 @@ export class ChunkField {
 
   clear(): void {
     if (!this.ready) return;
+    this.hit = null;
+    this.hitGeneration = -1;
+    if (this.ctx.render.wetFocus) this.ctx.render.wetFocus.w = 0;
     // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
     for (const c of this.all) if (c.alive) this.retire(c);

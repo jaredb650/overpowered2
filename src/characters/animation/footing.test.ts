@@ -211,6 +211,30 @@ describe('the gait retains its clock and plants', () => {
     expect(drop).toBeGreaterThan(0.055);
   });
 
+  it('samples the physical tread during an interrupted transfer and restores every probe', () => {
+    const a = walking(), b = walking();
+    const floor = (_x: number, _y: number, z: number) => z > 0 ? 0.12 : 0;
+    a.anim.stepSupport = b.anim.stepSupport = floor;
+    const heights: number[] = [];
+    const onFoot = a.anim.onFootstep!;
+    a.anim.onFootstep = (x, y, z, strength) => { heights.push(y); onFoot(x, y, z, strength); };
+    for (let i = 0; i < 110; i++) {
+      if (i === 0 || i === 16 || i === 41) { a.strike(); b.strike(); }
+      const dir = i < 15 ? -0.06 : 0.08;
+      a.anim.weightOnLeft(0.5, dir, 0.09);
+      b.anim.weightOnLeft(0.5, dir, 0.09);
+      a.probe();
+      const yaw = Math.min(0.65, Math.max(0,i-14)*0.035);
+      a.step(1.55, yaw);
+      b.step(1.55, yaw);
+      for (const bone of [H.footL, H.footR, H.hips, H.handL]) {
+        expect(a.p(bone).distanceTo(b.p(bone))).toBeLessThan(1e-7);
+      }
+    }
+    expect(a.events).toEqual(b.events);
+    expect(heights[0]).toBeCloseTo(0.12, 5);
+  });
+
   it('passes motion to the rag seed without consuming a swing or the next contact', () => {
     const a = walking(), b = walking(), off = walking();
     a.probe(); // compile a probe plan before the first blow

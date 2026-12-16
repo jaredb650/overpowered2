@@ -47,6 +47,28 @@ describe('nearby character lighting', () => {
     expect(fragment(patcher.apply(new THREE.MeshStandardMaterial()))).not.toContain('#define OP2_CLOSE_SPOT');
   });
 
+  it('matches loose pieces to interiors and confines the floor response to the world pass', async () => {
+    const { patcher } = await lighting();
+    const { cookable } = await import('../gore/cooked');
+    const { createEngineUniforms } = await import('./engine');
+    const f = fragment(patcher.apply(cookable(new THREE.MeshStandardMaterial())));
+    expect(createEngineUniforms().opWetFocus.value.w).toBe(0);
+    expect(f).toContain('#define OP2_CLOSE_SPOT');
+    expect(f).toContain('uniform vec4 opWetFocus;');
+    const spot = f.slice(f.indexOf('#elif defined(OP_WORLD_SURF)'), f.indexOf('RE_Direct(', f.indexOf('getSpotLightInfo(')));
+    expect(spot).toContain('opWetFocus.w > 0.0 && directLight.visible && opViewPass < 0.5');
+    expect(spot).toContain('opWP - opWetFocus.xyz');
+  });
+
+  it.each(['light12', 'gore12', 'readability6'])('keeps the default loose material and floor with %s=0', async key => {
+    vi.stubGlobal('location', { search: '?' + key + '=0' });
+    const { patcher } = await lighting();
+    const { cookable } = await import('../gore/cooked');
+    const f = fragment(patcher.apply(cookable(new THREE.MeshStandardMaterial())));
+    expect(f).not.toContain('#define OP2_CLOSE_SPOT');
+    expect(f).not.toContain('opWP - opWetFocus.xyz');
+  });
+
   it('keeps the original eye distance response alone when sync6 is off', async () => {
     vi.stubGlobal('location', { search: '?sync6=0' });
     const { ctx, createCharacterMaterial, createInteriorMaterial } = await lighting();

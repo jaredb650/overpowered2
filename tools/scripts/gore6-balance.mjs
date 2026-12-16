@@ -1,5 +1,6 @@
 // Animation Studio trigger for /?map=range. The probe version runs the same game
 // on the same clock and records the skeleton, damage and the standing drive.
+import { recordTicks } from './lib/checkpointFilm.mjs';
 import * as steady from './lib/steady.mjs';
 
 const probe = !process.env.OP2_SHEET;
@@ -27,7 +28,7 @@ export default async function balance(page, h) {
   }
   const take = process.env.BALANCE_TAKE ?? 'walk';
   const side = process.env.BALANCE_SIDE === '1', hud = take === 'play' || process.env.BALANCE_HUD === '1';
-  if (!['play', 'fall', 'walk'].includes(take)) throw Error('Unknown BALANCE_TAKE');
+  if (!['play', 'fall', 'walk', 'stand'].includes(take)) throw Error('Unknown BALANCE_TAKE');
   await h.sleep(768); // Finish the range's async setup before starting the measured clock.
   const setup = await page.evaluate(async ({ take, side, hud, probe, first, seed, audit }) => {
     const { HumanoidBone: H } = await import('/src/characters/rig.ts');
@@ -55,8 +56,8 @@ export default async function balance(page, h) {
       }
       return (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296;
     };
-    player.teleport(side ? new V(2.87, 0.06, 5.74) : play ? new V(0.13, 0.06, 8.35) : new V(0, 0.06, 9.74), side ? Math.PI / 2 : 0);
-    player.pitch = side ? -0.31 : play ? -0.255 : -0.213;
+    player.teleport(side ? new V(2.87, 0.06, take === 'stand' ? 3.96 : 5.74) : play ? new V(0.13, 0.06, 8.35) : new V(0, 0.06, 9.74), side ? Math.PI / 2 : 0);
+    player.pitch = side ? take === 'stand' ? -0.254 : -0.31 : play ? -0.255 : -0.213;
     if (play) {
       ctx.weapons.give('smg');
       ctx.weapons.switchTo('smg');
@@ -78,7 +79,7 @@ export default async function balance(page, h) {
     state = seed;
     const e = lab.spawner.place('trooper', new V(0, 0, 3.7), 'off');
     e.yaw = 0;
-    e.mode = 'point';
+    if (take !== 'stand') e.mode = 'point';
     e.moveTarget.set(0, 0, 10);
     e.pace = 1.45 / e.def.speed;
     const c = e.char, anim = c.anim;
@@ -115,6 +116,8 @@ export default async function balance(page, h) {
         root: c.root.position.toArray(), hips: pos(H.hips).toArray(), head: pos(H.head).toArray(), look: q(H.head),
         handL: pos(H.handL).toArray(), handR: pos(H.handR).toArray(), footL: pos(H.footL).toArray(), footR: pos(H.footR).toArray(),
         shinL: pos(H.shinL).toArray(), shinR: pos(H.shinR).toArray(), gap: rag?.active ? rag.jointGap() : undefined,
+        counter: take === 'stand' && anim.counterstep ? { ...anim.counterstep } : undefined,
+        catch: take === 'stand' ? [anim.catchSide,anim.catchDelay,anim.catchHold,!!anim.carry,anim.moveBlend] : undefined,
         plants: anim.feet.map(f => f.planted), load: foot && { ...foot, stepL: { ...foot.stepL }, stepR: { ...foot.stepR } } });
     };
     game.frame = () => {
@@ -122,6 +125,9 @@ export default async function balance(page, h) {
         if (n === first || n === first + 2 || n === first + 16 || n === first + 24) {
           ctx.input.simulate('fire', n === first || n === first + 16);
         }
+      } else if (take === 'stand') {
+        if (n === first) strike('chest', 16, 12, 0.16);
+        if (n === first + 9) strike('chest', 11, 7, -0.48);
       } else {
         if (n === first) strike('legL', 23, 8, -0.26);
         if (n === first + 16) strike('legL', 22, 7, -0.19);
@@ -138,7 +144,7 @@ export default async function balance(page, h) {
   }, { take, side, hud, probe, first: Number(process.env.BALANCE_FIRST ?? 16), seed: Number(process.env.BALANCE_SEED ?? 33),
     audit: probe && process.env.BALANCE_AUDIT === '1' });
   if (!probe) return setup;
-  await steady.frames(page, 160);
+  await recordTicks(page, h.outDir, 160);
   return { ...setup, ...await page.evaluate(() => window.balanceReport()) };
 }
 

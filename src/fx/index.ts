@@ -11,6 +11,7 @@ import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
   RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
+import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { FxCore } from './core';
 import { ContactFlecks } from './recipes/contactFlecks';
@@ -49,6 +50,9 @@ declare module '../core/contracts' {
   interface FxSystem {
     /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+    /** Contact and relative tangent from a loaded physics pair. */
+    wetLanding?(support: NonNullable<RayHit['collider']>, point: THREE.Vector3, normal: THREE.Vector3,
+      tangent: THREE.Vector3, speed: number, width: number, rag?: Rag): boolean;
     /** One squeeze against a verified supporting face. */
     organPress?(piece: PressedPiece, contact: OrganPress): boolean;
     /** Take a death pool off the fixed floor path, including a final refusal under load. */
@@ -314,6 +318,12 @@ class Fx implements FxSystem {
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
     return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
+  }
+
+  wetLanding(support: NonNullable<RayHit['collider']>, p: THREE.Vector3, n: THREE.Vector3,
+    tangent: THREE.Vector3, speed: number, width: number, rag?: Rag): boolean {
+    const core = this.core;
+    return core.liquid?.runoff.pools.landing(core.bloodNow, support, p, n, tangent, speed, width, rag) ?? false;
   }
 
   organPress(piece: PressedPiece, contact: OrganPress): boolean {

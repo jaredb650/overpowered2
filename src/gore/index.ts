@@ -4702,6 +4702,7 @@ export class Gore implements GoreSystem {
   async warm(paint?: () => Promise<void>): Promise<void> {
     // The blood rope every flying piece now trails: compiled here, not on the first gib.
     this.spurts.warm();
+    if (this.ctx.game?.state === 'boot') this.chunks.warmSection();
     // Individual cuts can outlast an entire frame even inside requestIdleCallback.
     // For a known cast, finish just those cuts behind the loading screen.
     const cast = this.ctx.campaign?.warmup?.characters;
@@ -6100,8 +6101,8 @@ export class Gore implements GoreSystem {
     const target = hit.handle;
     const { fx } = this.ctx;
     if (this.faces.detachAttached(target, damage)) return;
-    // A loose organ: it bursts, and that is all of it.
-    if (this.chunks.burstHit(target, damage.dir)) return;
+    // A fitted loose organ can take a further contact in its own material frame.
+    if (this.chunks.burstHit(target, damage.dir, damage, hit.point)) return;
     damage.surface = hit.surface;
     if (target instanceof DeadBody || target instanceof LooseLimb) {
       // Several contacts can be collected before the first one cuts a limb or removes the body.

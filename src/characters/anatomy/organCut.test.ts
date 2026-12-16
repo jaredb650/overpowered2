@@ -4,12 +4,15 @@ import { Family } from '../../gore/damageFamily';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { EXTRA_BLOOD_MAP, EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
 import { fitTears } from './tears';
+import { detachedOrgans, type OrganSpan } from './sliceOrgans';
 import { describe, expect, it } from 'vitest';
 import { archetypeById, rigFor } from '../archetypes';
 import { parseModel } from '../model';
 import { buildInterior, Organ } from './build';
 import { DamageMemory } from './damageMemory';
-import { cutOrgan, type OrganCut } from './organCut';
+import { cutOrgan, polygonizeOrgan, type OrganCut } from './organCut';
+import { liningCells, materialPoint, solverCells } from './organMaterial';
+import { volume6 } from './tetra';
 import { organVolumes, type OrganVolume } from './organVolume';
 import { newWoundSpec, WoundKind, WoundRegion } from './wounds';
 
@@ -63,6 +66,36 @@ describe('cuts through fitted soft anatomy', () => {
       closed(b);
     }
   });
+  it.each([0, 1])('fills the retained solid exactly with untouched and clipped cells at detail %i', level => {
+    for (const shape of organVolumes(level ? fine : cheap)) {
+      for (const depth of [0.065, 0.26]) {
+        const cut = cutOrgan(shape, [contact(shape, 0.032, depth, 0.007)], data, 0, undefined, true)!;
+        const m = cut.material!, n = m.keys.length, p = new Float64Array(3 * (n + m.field.length));
+        const v = new Vector3();
+        for (let i = 0; i < n; ++i) materialPoint(m, i, v).toArray(p, 3*i);
+        p.set(shape.points, n * 3);
+        const clipped = liningCells({material:m, points:new Float32Array(cut.vertices),
+          faces:new Uint16Array(cut.triangles), lining:new Uint8Array(n)});
+        expect(cut.cells).toBeUndefined();
+        const loose = polygonizeOrgan(shape, m.field, true, 1, true)!;
+        expect(loose.cells!.length).toBeLessThanOrEqual(2400 * 4);
+        expect(loose.cells).toEqual(solverCells(clipped, n));
+        const volume = (t: Uint16Array, keep: boolean) => {
+          let sum = 0;
+          for (let i = 0; i < t.length; i += 4) {
+            const a = t[i], b = t[i+1], c = t[i+2], d = t[i+3];
+            const all = t === shape.tets;
+            if (keep && all && (m.field[a] < 0 || m.field[b] < 0 || m.field[c] < 0 || m.field[d] < 0)) continue;
+            sum += Math.abs(volume6(all ? shape.points : p, a*3, b*3, c*3, d*3));
+          }
+          return sum;
+        };
+        const ratio = (volume(clipped, false) + volume(shape.tets, true)) / volume(shape.tets, false);
+        expect(ratio).toBeCloseTo(1 - cut.loss, 7);
+      }
+    }
+  });
+
   it('unites crossed and overlapping channels and ignores repeated copies and their order', () => {
     const s = organVolumes(fine)[0];
     const a = contact(s,0.028,0.15,0.01), b = contact(s,0.034,0.11,-0.016);
@@ -113,6 +146,40 @@ function actor() {
 }
 
 describe('interior ownership at a real opening', () => {
+  it.each([cheap, fine])('can keep every triangle when the body is cleared after separation', interior => {
+    const a = actor();
+    a.inside.geometry = interior;
+    for (let i = 0; i < 5; i++) a.hit(i);
+    const patch = a.geometry();
+    expect(patch.userData.detachedOrgans).toBeUndefined();
+    const copy = detachedOrgans(patch)!;
+    const lung = copy.find(w => w.id === Organ.lungR)!.surface!;
+    const span = (patch.userData.organSpans as OrganSpan[]).find(s => s.id === Organ.lungR)!;
+    expect(detachedOrgans(patch)).toBe(copy);
+    expect(lung.points.length).toBe(3 * span.count);
+    expect(lung.lining.some(x => x > 0)).toBe(true);
+    expect(lung.lining.some(x => x === 0)).toBe(true);
+    expect(lung.faces.length).toBe(span.length);
+    const expected = patch.index!.array.slice(span.first, span.first + span.length);
+    for (let i = 0; i < expected.length; i++) expected[i] -= span.start;
+    expect(lung.faces).toEqual(new Uint16Array(expected));
+    const p = new Vector3(), q = new Vector3();
+    let error = 0;
+    for (let i = 0; i < span.count; i++) {
+      p.fromArray(lung.points, i * 3).multiply(span.bounds!).add(span.centre!);
+      q.fromBufferAttribute(patch.attributes.position!, span.start + i);
+      error = Math.max(error, p.distanceTo(q));
+    }
+    expect(error).toBeLessThan(1e-7);
+    const saved = lung.points.slice();
+    a.book.clear();
+    patch.index!.array.fill(0);
+    patch.attributes.position!.array.fill(0);
+    patch.dispose();
+    expect(lung.points).toEqual(saved);
+    expect(lung.faces).toEqual(new Uint16Array(expected));
+  });
+
   it('keeps a developed site when it expands past 60 mm and refits with the detailed body', () => {
     const a = actor();
     a.hit(0);

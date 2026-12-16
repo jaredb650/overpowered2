@@ -8,6 +8,7 @@ import { HumanoidBone as H } from '../characters/rig';
 import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore12 } from '../core/gore12';
 import { Gore6 } from '../core/gore6';
 import { WetContacts } from './wetContact';
 import { noop } from '../core/stubs';
@@ -136,6 +137,7 @@ function harness(pool: BloodSurfacePool, player?: THREE.Vector3) {
     ctx,
     field,
     blood,
+    rewind() { elapsed = 0; field.clear(); },
     run(seconds: number) {
       const steps = Math.round(seconds * 60);
       for (let i = 0; i < steps; i++) {
@@ -267,6 +269,81 @@ describe('a measured flight caught by a garment', () => {
     c.advance(0.02);
     expect(c.remaining).toBe(0);
     expect(s.blood.drip).not.toHaveBeenCalled();
+  });
+});
+
+describe('surface flow and late sounds', () => {
+  it('opens with varied sources and saves the single spray for a break in the action', () => {
+    DevFlags.bloodFlow = true;
+    const pool = new BloodSurfacePool(), mesh = buildWalkMesh(makeModel(false))!;
+    const h = harness(pool);
+    const play = vi.fn();
+    Object.assign(h.ctx, { audio: { play } });
+    const next = vi.spyOn(h.field['cues'], 'next').mockReturnValue(0.05);
+    const trigger = () => {
+      play.mockClear();
+      h.field.bleedWound(makeChar(mesh, pool), { bone: 0, point: onFront(0, 1.18), tier: 2, withSpurt: false });
+      return play.mock.calls.map(([name]) => name);
+    };
+    try {
+      expect(trigger()).toEqual(['blood_spray_jet']);
+      h.run(2);
+      expect(trigger()).toEqual(['blood_spray_jet']);
+      h.run(5);
+      expect(trigger()).toEqual(['blood_spray_short']);
+      h.rewind();
+      expect(trigger()).toEqual(['blood_spray_jet']);
+    } finally {
+      next.mockRestore();
+      h.field.clear();
+    }
+  });
+
+  it('keeps coating and detached drops independent of sound and shared randomness, including on replay', () => {
+    DevFlags.bloodFlow = true;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    const play = vi.fn(), prior = { ...Gore12 };
+    Object.assign(h.ctx, { audio: { play } });
+    const random = vi.spyOn(Math, 'random');
+    const take = (foley: boolean, runoff = true) => {
+      h.rewind();
+      Gore12.foley = foley;
+      Gore12.runoff = runoff;
+      const positions: number[][] = [];
+      h.blood.drip.mockImplementation((p: THREE.Vector3, v: THREE.Vector3, size: number, next?: () => number) => {
+        positions.push([...p.toArray(), ...v.toArray(), size, next?.() ?? 0]);
+        return true;
+      });
+      play.mockClear();
+      random.mockClear();
+      h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.18), tier: 2, withSpurt: false });
+      h.run(3.5);
+      return { positions, count: random.mock.calls.length, cues: play.mock.calls.map(([name, o]) => [name, o.localVariation]) };
+    };
+    try {
+      const a = take(true);
+      expect(a.positions.length).toBeGreaterThan(0);
+      expect(a.cues.length).toBeGreaterThan(1);
+      expect(a.cues.every(([, local]) => local)).toBe(true);
+      expect(a.count).toBe(0);
+      const b = take(false);
+      expect(b.positions).toEqual(a.positions);
+      expect(b.count).toBeGreaterThan(0);
+      expect(take(true)).toEqual(a);
+      const classic = take(false, false);
+      expect(classic.count).toBeGreaterThan(b.count);
+      const execHands = { execActive: true };
+      Object.assign(h.ctx, { viewmodel: { execHands } });
+      random.mockReturnValue(0.48);
+      expect(take(true)).toEqual(take(false, false));
+      execHands.execActive = false;
+      expect(take(true)).toEqual(a);
+    } finally {
+      Object.assign(Gore12, prior);
+      random.mockRestore();
+    }
   });
 });
 

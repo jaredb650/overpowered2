@@ -121,6 +121,7 @@ export class OrganSqueeze {
       moving.velocityAtPoint(point, b);
       jet.sub(b);
     }
+    ctx.fx.wetLanding?.(support, point, normal, jet, impact, piece.size * 0.86);
     jet.addScaledVector(a.subVectors(point, piece.p), 1.6 / piece.size).projectOnPlane(normal);
     if (jet.lengthSq() < 0.04) jet.set(1, 0, 0).applyQuaternion(piece.q).projectOnPlane(normal);
     if (jet.lengthSq() < 0.04) jet.set(0, 0, 1).applyQuaternion(piece.q).projectOnPlane(normal);

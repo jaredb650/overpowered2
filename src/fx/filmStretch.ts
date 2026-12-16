@@ -17,6 +17,9 @@ export class FilmStretch {
   private readonly torn: Float32Array;
   private birth = 0;
   private invArea = 0;
+  // Fixed by the original loaded strip. A velocity refit or subsequent
+  // reduction in quality must never add more material to it.
+  capacity = 1;
   constructor(readonly rows: number, readonly drag: number) {
     this.torn = new Float32Array(rows);
   }
@@ -29,7 +32,7 @@ export class FilmStretch {
       for (let j = 0; j < this.rows; j++) this.torn[j] = this.open(j, u);
     } else this.torn.fill(0);
     this.birth = time;
-    this.invArea = 1 / Math.max(1e-8, a.width * b.width * 34);
+    this.invArea = 1 / Math.max(1e-8, a.width * b.width * 34 * this.capacity);
     span.subVectors(a.tip.p, a.root.p).add(b.tip.p).sub(b.root.p).multiplyScalar(0.5);
     rate.subVectors(a.tip.v, a.root.v).add(b.tip.v).sub(b.root.v).multiplyScalar(0.5);
     for (let i = 0; i < 2; i++) {

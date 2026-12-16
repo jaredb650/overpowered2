@@ -165,9 +165,94 @@ export class PoolBed implements PoolField {
     return x > 0 && z > 0 && x < N - 1 && z < N - 1 ? z * N + x : -1;
   }
 
+  get ready(): boolean { return this.active && this.surveyed; }
+
   covers(p: Vector3): boolean {
     const i = this.index(p);
     return i >= 0 && !this.blocked[i] && this.h[i]! > cell * 0.10;
+  }
+
+  /** Measure outward travel on the same grid that feeds the decal and
+   * transfers. A diagonal must clear both face neighbours. */
+  impactPath(p: Vector3, dx: number, dz: number, steps: number): number {
+    const i = this.index(p);
+    if (!this.surveyed || i < 0 || this.blocked[i]) return 0;
+    let j = i;
+    for (let k = 1; k <= steps; k++) {
+      const next = i + Math.round(dx * k) + N * Math.round(dz * k);
+      if (this.blocked[next] !== 0) return j - i;
+      const d = next - j;
+      if (Math.abs(d) > 1 && Math.abs(d) !== N) {
+        const row = Math.sign(d) * N;
+        if (this.blocked[j + row] || this.blocked[next - row]) return j - i;
+      }
+      j = next;
+    }
+    return j - i;
+  }
+
+  /** Transfer the depressed centre into the radial wave. A blocked
+   * sector leaves its share in the impact cell. No material crosses a
+   * seam until the ordinary drain solver has accepted it. */
+  impact(now: number, p: Vector3, ink: number, rays: Int16Array, strength: number): void {
+    this.add(now, p, ink);
+    const i = this.index(p);
+    const part = this.h[i]! * (0.48 + 0.42 * strength) / rays.length;
+    for (const offset of rays) {
+      if (!offset) continue;
+      this.h[i] = this.h[i]! - part;
+      this.h[i + offset] = this.h[i + offset]! + part;
+    }
+  }
+
+  /** Move a loaded footprint into the reachable rim of a wave. Each
+   * visited cell is charged once, even where two spokes overlap. The
+   * caller can release part of that rim only after a flight accepts it. */
+  indent(now: number, p: Vector3, angle: number, skew: number, radius: number, energy: number,
+    outlets: Int16Array, moved: Float64Array): number {
+    if (!this.surveyed || !this.covers(p)) return 0;
+    const i = this.index(p), count = moved.length;
+    const amount = 0.54 + 0.39 * energy;
+    let total = 0;
+    delta.fill(0);
+    moved.fill(0);
+    for (let k = 0; k < count; k++) {
+      const theta = k * 2 * Math.PI / count;
+      const dx = Math.cos(angle + theta), dz = Math.sin(angle + theta);
+      const span = radius * (1 + skew * (0.38 * Math.cos(theta) - 0.15 * Math.cos(2 * theta)));
+      const steps = Math.round(span / DX);
+      const index = this.impactPath(p, dx, dz, steps);
+      outlets[k] = -1;
+      const row = Math.round(index / N);
+      if (Math.abs(row) < 2 && Math.abs(index - row * N) < 2) continue;
+      const dest = outlets[k] = i + index;
+      let sum = this.h[i]! * amount / count;
+      delta[i] -= sum;
+      for (let step = 1; step < steps; step++) {
+        const j = i + Math.round(dx * step) + N * Math.round(dz * step);
+        if (j === dest) break;
+        if (delta[j] || !this.h[j]) continue;
+        const part = this.h[j]! * amount * (1 - 0.52 * step / steps);
+        delta[j] = -part;
+        sum += part;
+      }
+      total += moved[k] = sum;
+    }
+    if (total < 0.018) return 0;
+    for (let j = 0; j < this.h.length; j++) this.h[j] += delta[j]!;
+    for (let k = 0; k < count; k++) {
+      if (outlets[k]! >= 0) this.h[outlets[k]!] += moved[k]!;
+    }
+    this.steps = Math.max(this.steps, 44);
+    this.at = now;
+    this.changed = true;
+    return total;
+  }
+
+  /** The caller has just moved at least this much to the same outlet. */
+  peel(index: number, amount: number): void {
+    this.h[index] -= amount;
+    this.changed = true;
   }
 
   /** A bounding rectangle can be dry in its middle after a wipe. Only

@@ -3,11 +3,13 @@ import { Vector3 } from 'three';
 import { HEAD_REGION, regionOfBone } from '../characters/anatomy/volumeShape';
 import { CG, type Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore12 } from '../core/gore12';
 import { Gore6 } from '../core/gore6';
 import type { Rag } from './rag';
 import { WetPairs, type ContactArea, type ContactHost } from './wetPairs';
 
 const RETRIGGER = 0.055;
+const ground = new Vector3(), incoming = new Vector3(), supportSpeed = new Vector3();
 const point = new Vector3(), normal = new Vector3(), drag = new Vector3();
 
 class Counterpart {
@@ -69,6 +71,7 @@ export class TissueLandings {
     const chain = this.pairs.pending[0];
     if (!chain) return;
     let bone = -1, best = 0;
+    let target: RAPIER.Collider | null = null;
     const peer = Gore6.bearing && this.contacts[this.count];
     // A heel and a shin can share a rigid body. Ask the collider which
     // one landed. A nearby heavy part may have stopped via its joint.
@@ -93,6 +96,8 @@ export class TissueLandings {
       best = speed;
       bone = area.bone;
       point.copy(hit.a);
+      target = hit.other;
+      ground.copy(hit.b);
       normal.copy(hit.normal);
       drag.copy(p.dvDir).addScaledVector(normal, -along);
       if (peer) {
@@ -111,6 +116,18 @@ export class TissueLandings {
         peer.drag.copy(drag).negate();
         this.count++;
       }
+    }
+    if (Gore12.wake && target && best >= 1.65 && normal.y >= 0.82 && ctx.fx?.wetLanding &&
+        (target.collisionGroups() >>> 16 & CG.World)) {
+      const p = rag.partFor(bone);
+      incoming.copy(p.v).addScaledVector(p.dvDir, -p.dv);
+      const body = target.parent();
+      if (body) {
+        body.velocityAtPoint(ground, supportSpeed);
+        incoming.sub(supportSpeed);
+      }
+      incoming.projectOnPlane(normal);
+      ctx.fx.wetLanding(target, ground, normal, incoming, best, 0.062 + Math.min(0.066, p.mass * 0.006), rag);
     }
     this.press(host, rag, dry, bone, best, point, normal, drag);
   }

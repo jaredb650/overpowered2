@@ -7,6 +7,7 @@
  */
 import type * as THREE from 'three';
 import { DevFlags } from '../core/devflags';
+import { Gore12 } from '../core/gore12';
 
 /**
  * Flesh dries, as the blood on the floor does (render/decalShader.glsl.ts: thin blood in seconds, a pool in a minute and
@@ -50,6 +51,9 @@ export function cookable<T extends THREE.Material>(material: T): T {
         vCooked = 0.0;
         vBorn = 1.0e9;
         #endif`);
+    // Keep the same close spotlight response on either side of a cut,
+    // including detached pieces which no longer use the body material.
+    if (Gore12.readable && DevFlags.compression) shader.fragmentShader = '#define OP2_CLOSE_SPOT true\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vCooked;\nvarying float vBorn;\nuniform float uFleshNow;\nfloat fleshDry = 0.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>

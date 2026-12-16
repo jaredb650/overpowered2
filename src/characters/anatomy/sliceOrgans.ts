@@ -1,5 +1,7 @@
 import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import { Part } from './build';
+import { Gore11 } from '../../core/gore11';
+import { SECTION_INDICES, SECTION_VERTICES, type OrganInjury, type OrganSection } from './organId';
 
 /** Contiguous closed section in the live patch. Each fitted organ has a
  * single binding, including the mixed chest/spine binding in the abdomen. */
@@ -9,6 +11,48 @@ export interface OrganSpan {
   count: number;
   first: number;
   length: number;
+  centre?: Vector3;
+  bounds?: Vector3;
+  material?: OrganSection['material'];
+}
+
+function detach(g: BufferGeometry, span: OrganSpan): OrganSection | undefined {
+  const { start, count, first, length, centre, bounds } = span;
+  const { position, aTint } = g.attributes;
+  if (!position || !aTint || !centre || !bounds || !g.index || !count || !length ||
+      count > SECTION_VERTICES || length > SECTION_INDICES || length % 3 ||
+      Math.min(bounds.x, bounds.y, bounds.z) < 1e-5) return;
+  const points = new Float32Array(count * 3), faces = new Uint16Array(length), lining = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const p = i + start;
+    points[i * 3] = (position.getX(p) - centre.x) / bounds.x;
+    points[i * 3 + 1] = (position.getY(p) - centre.y) / bounds.y;
+    points[i * 3 + 2] = (position.getZ(p) - centre.z) / bounds.z;
+    const blue = aTint.getZ(p);
+    lining[i] = blue > 128 ? blue - 128 : 0;
+  }
+  for (let i = 0; i < length; i++) {
+    const a = g.index.getX(i + first) - start;
+    if (!(a >= 0 && a < count)) return;
+    faces[i] = a;
+  }
+  return { points, faces, lining, material: span.material };
+}
+
+/** Only copy on the first request for a separation. Refitting a living
+ * torso can replace this patch many times without ever making a copy. */
+export function detachedOrgans(g?: BufferGeometry): readonly OrganInjury[] | undefined {
+  const injuries: OrganInjury[] | undefined = g?.userData.injuries;
+  const shapes: OrganSpan[] | undefined = g?.userData.organSpans;
+  if (!Gore11.shape || !g || !injuries || !shapes) return injuries;
+  if (!g.userData.detachedOrgans) {
+    g.userData.detachedOrgans = injuries.map(wound => {
+      const span = shapes.find(s => s.id === wound.id);
+      const surface = span && detach(g, span);
+      return surface ? { ...wound, surface } : wound;
+    });
+  }
+  return g.userData.detachedOrgans;
 }
 
 const skin = new Matrix4();

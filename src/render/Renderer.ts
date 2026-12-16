@@ -134,6 +134,7 @@ export class Renderer implements RenderSystem {
   readonly moon = new THREE.DirectionalLight(0xffffff, 1);
 
   private readonly engine: EngineUniforms;
+  readonly wetFocus: THREE.Vector4;
   private readonly patcher: MaterialPatcher;
   private readonly pool: DynamicLightPool;
   private readonly worldMaterials: WorldMaterials;
@@ -248,6 +249,7 @@ export class Renderer implements RenderSystem {
     };
 
     this.engine = createEngineUniforms();
+    this.wetFocus = this.engine.opWetFocus.value;
     this.pool = new DynamicLightPool(this.scene, this.viewScene);
     this.lights = this.pool;
     this.pool.setCount(this.quality.dynamicLights);

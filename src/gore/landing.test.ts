@@ -56,6 +56,24 @@ async function fixture() {
 }
 
 describe('measured secondary contact', () => {
+  it('hands the receiving surface, its contact and the actual lost speed to liquid once', async () => {
+    const { ctx, world, floor, fall, read } = await fixture();
+    try {
+      const wetLanding = vi.fn();
+      Object.assign(ctx, { fx: { wetLanding } });
+      fall();
+      read();
+      expect(wetLanding).toHaveBeenCalledTimes(1);
+      const [support, at, normal, tangent, speed, radius] = wetLanding.mock.calls[0]!;
+      expect(support).toBe(floor);
+      expect(Math.abs(at.y)).toBeLessThan(0.001);
+      expect(normal.y).toBeGreaterThan(0.99);
+      expect(tangent.dot(normal)).toBeCloseTo(0, 5);
+      expect(speed).toBeGreaterThan(2);
+      expect(radius).toBeGreaterThan(0.08);
+    } finally { world.free(); }
+  });
+
   it('keeps shared hand and forearm shapes distinct across rest, wake and removal', async () => {
     const { world, rag } = await fixture();
     try {

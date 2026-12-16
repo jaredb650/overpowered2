@@ -34,6 +34,7 @@ import { Part, Organ } from './build';
 import { organVolumes } from './organVolume';
 import type { OrganSpan } from './sliceOrgans';
 import type { OrganInjury } from './organId';
+import { Gore11 } from '../../core/gore11';
 import { cutOrgan, LINED_ORGAN, reachesOrgans } from './organCut';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
@@ -702,13 +703,14 @@ class TearBuilder {
     const { skinIndex, skinWeight, aTint } = g.attributes;
     const at = new V();
     for (const shape of organVolumes(g)) {
-      const cut = cutOrgan(shape, cells, data, first, hidden);
+      const cut = cutOrgan(shape, cells, data, first, hidden, Gore11.flex || Gore11.reopen);
       if (!cut) continue;
       const { id, centre, source } = shape;
       const { vertices: p, triangles, lining, x, y, z, loss } = cut;
       const start = this.count;
       this.lined |= 1 << id;
-      (this.organSpans ??= []).push({ id, start, count: lining.length, first: this.used, length: triangles.length });
+      (this.organSpans ??= []).push({ id, start, count: lining.length, first: this.used, length: triangles.length,
+        centre, bounds: shape.bounds, material: cut.material });
       (this.injuries ??= []).push({ id, x, y, z, loss });
       const collapse = Math.min(0.26, loss * 1.9) * (id <= Organ.lungR ? 1 : id === Organ.heart ? 0.29 : 0.61);
       const { x: rx, y: ry, z: rz } = shape.bounds;
