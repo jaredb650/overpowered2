@@ -8,6 +8,7 @@ import { EXTRA_BURN, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEXELS } from '../character
 import { DevFlags } from '../core/devflags';
 import { WoundKind } from '../characters/anatomy/wounds';
 import { Family } from './damageFamily';
+import type { IslandMotion } from './islandMotion';
 import { PeelField } from './peelField';
 import { PeelContact } from './peelContact';
 import { PeelMotion } from './peelMotion';
@@ -280,6 +281,82 @@ function cutOut(actor: ReturnType<typeof body>, at = 0) {
 }
 
 describe('closed damage perimeter in the outfit field', () => {
+  it('splits the existing opening once and shares the wave, support and landing allowances', () => {
+    flag(Gore6, 'fabric', false);
+    const { field, actor, step, scene, rub, impression } = environment();
+    const a = cutOut(actor);
+    field.hit(a, hit());
+    step(2);
+    const lifts = (field as unknown as { lifted: { motion: IslandMotion; ink: number; share: number }[] }).lifted;
+    const source = lifts[0]!.motion;
+    const old = scene.getObjectByName('lifted-surface') as Mesh;
+    const removed = vi.spyOn(old.geometry, 'dispose');
+    const wave = { id: 23, inner: 0, outer: 0.3 }, origin = new V(0, 1.3, -0.14);
+    field.blast(origin, 0.3, 0.02, wave);
+    const random = vi.spyOn(Math, 'random');
+    const strike = { ...hit(), point: source.p[6]!.clone(), radius: 0.018, depth: 0.09 };
+    field.hit(a, strike);
+    expect(field.liftedCount).toBe(2);
+    expect(removed).toHaveBeenCalledOnce();
+    expect(old.parent).toBeNull();
+    expect(a.liftPatch).toHaveBeenCalledOnce();
+    expect(a.loosePatch).toHaveBeenCalledOnce();
+    expect(lifts[0]!.share + lifts[1]!.share).toBeCloseTo(1, 8);
+    const wet = lifts[0]!.ink + lifts[1]!.ink;
+    expect(wet).toBeCloseTo(0.065, 8);
+    const speeds = lifts.map(p => p.motion.velocity[6]!.clone());
+    field.blast(origin, 0.3, 45, wave);
+    expect(lifts.map(p => p.motion.velocity[6])).toEqual(speeds);
+    step(132);
+    expect(lifts.every(p => p.motion.leaf.contact && !p.ink)).toBe(true);
+    expect(impression).toHaveBeenCalledTimes(2);
+    expect(rub).toHaveBeenCalledTimes(2);
+    expect(rub.mock.calls.reduce((sum, args) => sum + args[5] / 4, 0)).toBeCloseTo(wet, 8);
+    expect(rub.mock.calls.reduce((sum, args) => sum + args[3] * args[4], 0)).toBeCloseTo(0.062 * 0.038, 8);
+    field.clear();
+    expect(scene.getObjectByName('lifted-surface')).toBeUndefined();
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it('leaves the folded sheet alone on misses and keeps the old impulse with the comparison switch', () => {
+    flag(Gore6, 'fabric', false);
+    const { field, actor, step } = environment();
+    const a = cutOut(actor);
+    field.hit(a, hit());
+    step(2);
+    const m = (field as unknown as { lifted: { motion: IslandMotion }[] }).lifted[0]!.motion;
+    const before = m.velocity.map(v => v.clone());
+    // Inside the old bounding circle, outside every posed sector.
+    field.hit(a, hit(0.085));
+    field.hit({ ...a }, hit());
+    field.hit(a, { ...hit(), bone: 1 });
+    a.epoch++;
+    field.hit(a, hit());
+    a.epoch--;
+    expect(m.velocity).toEqual(before);
+    expect(field.liftedCount).toBe(1);
+    flag(Gore6, 'recut', false);
+    field.hit(a, hit(0.085));
+    expect(m.velocity).not.toEqual(before);
+    expect(field.liftedCount).toBe(1);
+  });
+
+  it('does not evict a sibling or use an extra slot at medium quality to divide a patch', () => {
+    flag(Gore6, 'fabric', false);
+    for (const quality of [2, 3]) {
+      const { field, actor, step, scene, render } = environment();
+      render.qualityLevel = quality;
+      const a = cutOut(actor);
+      if (quality === 3) { field.hit(cutOut(body(scene)), hit()); step(2); }
+      field.hit(a, hit());
+      step(2);
+      const meshes = scene.children.filter(o => o.name === 'lifted-surface');
+      field.hit(a, hit());
+      expect(field.liftedCount).toBe(quality - 1);
+      expect(meshes.every(m => m.parent === scene)).toBe(true);
+    }
+  });
+
   it('commits only on a fitted source, on the next frame, with its own skin', () => {
     const { field, actor, step, scene } = environment();
     const a = cutOut(actor, 0.32);

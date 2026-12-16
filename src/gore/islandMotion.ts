@@ -8,6 +8,8 @@ import type { PeelHeat } from './peelHeat';
 import type { ContactPlane } from './peelMotion';
 
 const points = () => Array.from({ length: 2 * LAYER }, () => new V());
+const nodes = Array.from({ length: 2 * LAYER }, (_, i) => i);
+export const ALL_SECTORS = (1 << HUB) - 1;
 const H = 1 / 120;
 const t = new V(), w = new V(), u = new V(), v = new V(), x = new V(), y = new V(), z = new V(), g = new V();
 const target = new V(), push = new V(), shift = new V();
@@ -20,6 +22,11 @@ function volume(a: V, b: V, c: V, d: V): number {
 }
 
 export class IslandMotion {
+  readonly patch: Island;
+  readonly rigid: boolean;
+  readonly sectors: number = ALL_SECTORS;
+  readonly samples: number = (1 << LAYER) - 1;
+  readonly nodes: readonly number[] = nodes;
   readonly p = points();
   readonly velocity = points();
   private readonly old = points();
@@ -43,7 +50,55 @@ export class IslandMotion {
   private readonly hinge: number;
   private readonly speed: number;
 
-  constructor(readonly patch: Island, pose: Matrix4, readonly rigid: boolean, point: V, sweep: V) {
+  constructor(...args: [patch: Island, pose: Matrix4, rigid: boolean, point: V, sweep: V]
+    | [source: IslandMotion, sectors: number]) {
+    if (args.length === 2) {
+      // Keep the original numbering for the atlas, roots and thermal
+      // samples. Only boundary spokes and the pole get two moving copies.
+      const [source, sectors] = args;
+      this.patch = source.patch;
+      this.rigid = source.rigid;
+      this.sectors = sectors;
+      const next = ((sectors << 1) & ALL_SECTORS) | (sectors >> (HUB - 1));
+      this.samples = sectors | next | (1 << HUB);
+      this.nodes = nodes.filter(i => this.samples & (1 << (i % LAYER)));
+      for (const i of this.nodes) {
+        this.p[i]!.copy(source.p[i]!);
+        this.velocity[i]!.copy(source.velocity[i]!);
+      }
+      // Leave the two cut edges unpinned. A bend spans two consecutive
+      // sectors, so keeping its endpoints is insufficient across a gap.
+      this.held = source.held & sectors & next;
+      this.anchor = source.anchor;
+      this.lastFrame.copy(source.lastFrame);
+      for (let k = 0; k < 2; k++) {
+        this.root[k]!.copy(source.root[k]!);
+        this.goals[k]!.copy(source.goals[k]!);
+      }
+      const active = this.samples | (this.samples << LAYER);
+      for (const l of source.links) {
+        if (!(active & (1 << l.a)) || !(active & (1 << l.b))) continue;
+        if (l.a < HUB && l.b === (l.a + 2) % HUB && !(sectors & (1 << l.a))) continue;
+        this.links.push(l);
+      }
+      for (let i = 0; i < HUB; i++) if (sectors & (1 << i)) {
+        const k = i * 3;
+        this.cells.push(source.cells[k]!, source.cells[k + 1]!, source.cells[k + 2]!);
+      }
+      this.age = source.age;
+      this.away = source.away;
+      this.remainder = source.remainder;
+      this.hinge = source.hinge;
+      this.speed = source.speed;
+      this.heat = source.heat?.portion(this.samples);
+      this.measure();
+      this.normal.copy(source.normal);
+      this.leaf.last.copy(this.centre);
+      return;
+    }
+    const [patch, pose, rigid, point, sweep] = args;
+    this.patch = patch;
+    this.rigid = rigid;
     this.normal.copy(patch.outward).transformDirection(pose);
     this.hinge = (rigid ? 0.08 : 0.19) * (1 - patch.load * 0.58);
     this.speed = (rigid ? 1.14 : 0.87) + 0.72 * patch.load;
@@ -101,12 +156,24 @@ export class IslandMotion {
     if (strength < 0.08) return;
     if (strength > 0.36) this.held = 0;
     else this.held &= 1 << this.anchor[0];
+    this.impulse(origin, direction, strength, wave);
+  }
+
+  /** Parting loads the moving material. Uncut stitches keep their
+   * original release clock, including any accumulated heat damage. */
+  part(origin: V, direction: V, strength: number, separation: V, speed: number): void {
+    this.impulse(origin, direction, strength, false);
+    for (const i of this.nodes) if (!(this.held & (1 << i)))
+      this.velocity[i]!.addScaledVector(separation, speed).clampLength(0, 8);
+  }
+
+  private impulse(origin: V, direction: V, strength: number, wave: boolean): void {
     this.rest = this.leaf.contact = 0;
     push.copy(direction).normalize();
     if (push.dot(this.normal) < 0 && this.age < this.hinge + 0.06)
       push.reflect(this.normal).normalize();
     const scale = Math.max(0.01, this.patch.radius * 2.35);
-    for (let i = 0; i < this.p.length; i++) {
+    for (const i of this.nodes) {
       // Expanding waves have already paid for travel from their source.
       // Keep the torque across the piece without attenuating them twice.
       const gain = wave ? 1 - 0.2 * t.subVectors(this.p[i]!, this.centre).dot(push) / scale
@@ -139,13 +206,21 @@ export class IslandMotion {
   }
 
   private measure(): void {
-    this.centre.lerpVectors(this.p[HUB]!, this.p[HUB + LAYER]!, 0.5);
-    this.side.subVectors(this.p[2]!, this.p[0]!).normalize();
-    if (this.patch.notched) {
+    const partial = this.sectors !== ALL_SECTORS;
+    if (partial) {
+      this.centre.setScalar(0);
+      for (const i of this.nodes) this.centre.add(this.p[i]!);
+      this.centre.divideScalar(this.nodes.length);
+      this.side.subVectors(this.p[this.nodes[0]!]!, this.p[HUB]!);
+    } else {
+      this.centre.lerpVectors(this.p[HUB]!, this.p[HUB + LAYER]!, 0.5);
+      this.side.subVectors(this.p[2]!, this.p[0]!).normalize();
+    }
+    if (partial || this.patch.notched) {
       // Three alternate vertices can wind backwards on an L. Sum the
       // actual sector areas so the release and surface relief face out.
       this.normal.setScalar(0);
-      for (let i = 0; i < HUB; i++) {
+      for (let i = 0; i < HUB; i++) if (this.sectors & (1 << i)) {
         u.subVectors(this.p[i]!, this.p[HUB]!);
         v.subVectors(this.p[(i + 1) % HUB]!, this.p[HUB]!);
         this.normal.add(t.crossVectors(u, v));
@@ -167,13 +242,13 @@ export class IslandMotion {
     if (this.held && this.age >= this.hinge * grip) {
       this.held = 0;
       // Recoil of the final attachment. Vary moment arm across the piece.
-      for (let i = 0; i < this.p.length; i++) {
+      for (const i of this.nodes) {
         const f = i % LAYER === this.anchor[0] ? 1 : 0.48;
         this.velocity[i]!.addScaledVector(this.normal, this.speed * f);
       }
     }
     if (!this.held) this.away += H;
-    for (let i = 0; i < this.p.length; i++) {
+    for (const i of this.nodes) {
       const p = this.p[i]!;
       this.old[i]!.copy(p);
       if (this.held & (1 << i)) {
@@ -189,9 +264,9 @@ export class IslandMotion {
       // substep. Spend the shared overshoot as translation at first
       // contact. Leave only local compression to the volume constraints.
       let depth = 0;
-      for (const p of this.p) depth = Math.max(depth, 0.002 - t.subVectors(p, plane.point).dot(plane.normal));
+      for (const i of this.nodes) depth = Math.max(depth, 0.002 - t.subVectors(this.p[i]!, plane.point).dot(plane.normal));
       const carry = depth - Math.min(0.003, this.patch.thickness * 0.16);
-      if (carry > 0) for (const p of this.p) p.addScaledVector(plane.normal, carry);
+      if (carry > 0) for (const i of this.nodes) this.p[i]!.addScaledVector(plane.normal, carry);
     }
     for (let it = 0; it < 4; it++) {
       for (const l of this.links) {
@@ -204,7 +279,7 @@ export class IslandMotion {
         if (freeB) b.addScaledVector(t, -f);
       }
       for (const cell of this.cells) this.preserve(cell);
-      if (plane) for (let j = 0; j < this.p.length; j++) {
+      if (plane) for (const j of this.nodes) {
         if (this.held & (1 << j)) continue;
         const at = this.p[j]!;
         const d = t.subVectors(at, plane.point).dot(plane.normal);
@@ -213,7 +288,7 @@ export class IslandMotion {
     }
     let touch = 0, top = 0;
     this.leaf.point.setScalar(0);
-    for (let j = 0; j < this.p.length; j++) {
+    for (const j of this.nodes) {
       const velocity = this.velocity[j]!, at = this.p[j]!;
       velocity.subVectors(at, this.old[j]!).multiplyScalar(1 / H).clampLength(0, 8);
       if (plane && t.subVectors(at, plane.point).dot(plane.normal) <= 0.0027) {

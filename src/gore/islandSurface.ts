@@ -17,6 +17,8 @@ export interface IslandCut {
   vertices: IslandVertex[];
   indices: number[];
   boundary: number[];
+  /** Start of the newly exposed edges after a second cut. */
+  seam?: number;
   rigid: boolean;
   coverage: number;
   offset: number;

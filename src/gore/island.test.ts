@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferAttribute, Matrix4, PlaneGeometry, Vector3 as V } from 'three';
+import { BufferAttribute, Matrix4, MeshBasicMaterial, PlaneGeometry, Vector3 as V } from 'three';
 import type { Island } from '../characters/anatomy/islandShape';
-import { extractIsland, LAYER } from './islandSurface';
+import { WoundKind } from '../characters/anatomy/wounds';
+import type { WoundHit } from '../core/contracts';
+import { Family } from './damageFamily';
+import { extractIsland, HUB, LAYER } from './islandSurface';
+import { IslandMesh } from './islandMesh';
 import { IslandMotion } from './islandMotion';
+import { divideIsland, recutContact } from './islandRecut';
+import { flashMaterial } from './peelHeat';
 
 function panel() {
   const g = new PlaneGeometry(0.5, 0.5, 9, 9);
@@ -23,6 +29,144 @@ function tri(): Island {
 const rest = () => new Matrix4().makeTranslation(0, 0.84, 0);
 const make = (rigid = false) => new IslandMotion(tri(), rest(), rigid, new V(0, 0.79, 0), new V(1, 0, 0));
 const ground = () => ({ normal: new V(0, 1, 0), velocity: new V(), point: new V(0, 0.08, 0) });
+
+const cross = (m: IslandMotion): WoundHit => ({
+  bone: 2, kind: WoundKind.gash, family: Family.edge, point: m.p[HUB]!.clone(), dir: new V(0, 0, -1),
+  along: new V(0, 1, 0), length: 0.1, radius: 0.012, depth: 0.075, ragged: 0.12,
+});
+
+describe('a second contact with the moving surface', () => {
+  it('requires two reached edges, or a concentrated load through the current hub', () => {
+    const m = make(true), hit = cross(m);
+    const mask = recutContact(m, hit, 1)!;
+    expect(mask).toBe(14);
+    expect(recutContact(m, { ...hit, along: hit.along!.clone().negate() }, 1)).toBe(mask);
+    expect(recutContact(m, { ...hit, length: 0.05 }, 1)).toBe(0);
+    expect(recutContact(m, { ...hit, depth: 0.01 }, 1)).toBe(0);
+    expect(recutContact(m, { ...hit, point: new V(0.032, 0.84, 0) }, 1)).toBe(0);
+    expect(recutContact(m, { ...hit, point: new V(0.083, 0.84, 0) }, 1)).toBeUndefined();
+    expect(recutContact(m, { ...hit, point: new V(0, 0.84, -0.14) }, 1)).toBeUndefined();
+    const pressure = { ...hit, kind: WoundKind.crater, family: Family.heavy, along: undefined, length: undefined };
+    expect(recutContact(m, pressure, 1)).toBeGreaterThan(0);
+    expect(recutContact(m, pressure, 0.7)).toBe(0);
+    expect(recutContact(m, { ...pressure, radius: 0.061 }, 1.7)).toBe(0);
+    expect(recutContact(m, { ...pressure, family: Family.blast }, 1.7)).toBe(0);
+    m.strike(m.centre, new V(1, 0, 0), 2);
+    m.update(0.08, rest());
+    expect(recutContact(m, hit, 1)).toBeUndefined();
+    expect(recutContact(m, cross(m), 1)).toBeGreaterThan(0);
+  });
+
+  it('hands over the original atlas, exposes both spokes and conserves every moving vertex and cell', () => {
+    const m = make(true), hit = cross(m), cut = extractIsland(panel(), m.patch)!;
+    const material = new MeshBasicMaterial();
+    flashMaterial(m, { ...hit, point: m.p[2]!.clone(), radius: 0.032 });
+    m.update(0.029, rest());
+    const mesh = new IslandMesh(cut, material, m, 0.24, 0.15);
+    const mask = recutContact(m, hit, 1)!;
+    expect(mask).toBeGreaterThan(0);
+    const random = vi.spyOn(Math, 'random');
+    try {
+      const parts = divideIsland(m, cut, mask, hit, 1)!;
+      const union = parts.flatMap(p => p.cut.vertices);
+      expect(new Set(union)).toEqual(new Set(cut.vertices));
+      expect(union).toHaveLength(cut.vertices.length);
+      expect(parts.flatMap(p => p.cut.indices)).toHaveLength(cut.indices.length);
+      expect(parts[0]!.cut.coverage + parts[1]!.cut.coverage).toBeCloseTo(cut.coverage, 9);
+      expect(parts[0]!.motion.held & parts[1]!.motion.held).toBe(0);
+      expect(parts[0]!.motion.leastVolumeRatio).toBeGreaterThan(0.6);
+      const old = mesh.mesh.geometry.attributes;
+      for (const p of parts) {
+        const child = p.motion, surface = new IslandMesh(p.cut, material, child, 0.24, 0.15);
+        expect(child.age).toBe(m.age);
+        expect(child.heat).not.toBe(m.heat);
+        for (const k of child.nodes) {
+          expect(child.p[k]).toEqual(m.p[k]);
+          expect(child.p[k]).not.toBe(m.p[k]);
+          if (k < LAYER) expect(child.heat!.dose[k]).toBe(m.heat!.dose[k]);
+        }
+        const g = surface.mesh.geometry;
+        expect(Math.max(...g.index!.array)).toBe(g.attributes.position!.count - 1);
+        for (let i = 0; i < p.cut.vertices.length; i++) {
+          const j = cut.vertices.indexOf(p.cut.vertices[i]!);
+          for (const key of ['position', 'aColor', 'aMat', 'uv', 'aSkinQuat']) {
+            for (let t = 0; t < old[key]!.itemSize; t++)
+              expect(g.attributes[key]!.getComponent(i, t)).toBe(old[key]!.getComponent(j, t));
+          }
+        }
+        let length = 0;
+        for (let i = p.cut.seam!; i < p.cut.boundary.length; i += 2) {
+          const a = p.cut.vertices[p.cut.boundary[i]!]!, b = p.cut.vertices[p.cut.boundary[i + 1]!]!;
+          length += Math.hypot(a.u - b.u, a.v - b.v);
+        }
+        expect(length).toBeCloseTo(2, 5);
+        expect(recutContact(child, cross(child), 1)).toBe(0);
+        surface.dispose();
+      }
+      expect(random).not.toHaveBeenCalled();
+    } finally { random.mockRestore(); mesh.dispose(); material.dispose(); }
+  });
+
+  it('retains substep timing, inherited velocity and two independent landings at 20–120 Hz', () => {
+    const paths = [20, 30, 60, 120].map(hz => {
+      const m = make(), pose = rest(), plane = ground();
+      m.update(0.028, pose);
+      const hit = { ...cross(m), travel: m.normal.clone() }, mask = recutContact(m, hit, 1)!;
+      const parts = divideIsland(m, extractIsland(panel(), m.patch)!, mask, hit, 1)!;
+      expect(parts.some(p => p.motion.held)).toBe(true);
+      expect(parts.some(p => !p.motion.held)).toBe(true);
+      const [a, b] = parts;
+      const kick = (p: typeof a) => p.motion.velocity[HUB]!.clone().sub(m.velocity[HUB]!).multiplyScalar(p.share);
+      expect(kick(a).add(kick(b)).projectOnPlane(m.normal).length()).toBeLessThan(1e-8);
+      for (let j = 0; j < hz; j++) for (const { motion } of parts) {
+        motion.update(1 / hz, pose, plane);
+        expect(motion.leastVolumeRatio).toBeGreaterThan(0.22);
+        for (const i of motion.nodes) expect(motion.p[i]!.y).toBeGreaterThanOrEqual(0.08);
+      }
+      expect(a.motion.centre.distanceTo(b.motion.centre)).toBeGreaterThan(0.1);
+      for (const { motion } of parts) {
+        expect(motion.held).toBe(0);
+        expect(motion.leaf.contact).toBe(1);
+      }
+      return parts.map(p => p.motion.centre);
+    });
+    for (const path of paths.slice(1)) for (let i = 0; i < 2; i++)
+      expect(path[i]!.distanceTo(paths[0]![i]!)).toBeLessThan(0.001);
+  });
+
+  it('keeps the wedges upright under a later wave on tilted and inward-turning sheets', () => {
+    const rim = [[-16, -17], [-16, 66], [-69, 66], [-69, -58], [69, -58], [69, -17]]
+      .map(([x, y]) => new V(x / 1000, y / 1000));
+    const notch: Island = { ...tri(), rim, notched: true, corners: [rim[0], rim[2], rim[4]],
+      centre: new V(-0.0425, -0.0375), radius: 0.0205, thickness: 0.018 };
+    const floor = ground(), g = panel(), axis = new V(0.21, 0.42, 0.53).normalize();
+    let worst = 1, count = 0;
+    for (const patch of [tri(), notch]) for (const rigid of [true, false]) {
+      const cut = extractIsland(g, patch)!;
+      for (let t = 0; t < 12; t++) {
+        const pose = new Matrix4().makeRotationAxis(axis, t * Math.PI / 6).setPosition(0, 0.84, 0);
+        const m = new IslandMotion(patch, pose, rigid, new V(0, 0.72, 0), new V(1, 0, 0));
+        m.update(0.034, pose);
+        const along = new V(Math.cos(t * 2.2), Math.sin(t * 2.2), 0).transformDirection(pose);
+        const hit = { ...cross(m), along, dir: m.normal.clone().negate(), length: 0.14 };
+        const mask = recutContact(m, hit, 1.1);
+        if (!mask) continue;
+        const parts = divideIsland(m, cut, mask, hit, 1.1);
+        if (!parts) continue;
+        for (const { motion } of parts) {
+          count++;
+          for (let i = 0; i < 160; i++) {
+            if (i === 24) motion.strike(new V(), new V(0.3, 0.8, 0.12), 2.4, true);
+            motion.update(1 / 120, pose, floor);
+            worst = Math.min(worst, motion.leastVolumeRatio);
+          }
+        }
+      }
+    }
+    expect(count).toBeGreaterThan(70);
+    expect(worst).toBeGreaterThan(0.15);
+  });
+});
 
 describe('material removed along a closed perimeter', () => {
   it('lifts both arms of an L with intact UVs and an outward face even when alternate corners wind backwards', () => {

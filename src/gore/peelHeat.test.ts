@@ -24,6 +24,33 @@ const length = (m: PeelMotion, band: number) => {
 };
 
 describe('temperature follows the fitted strip', () => {
+  it('parting keeps only local heat and lets the two copies of a cut edge cool independently', () => {
+    const h = new PeelHeat(false, true);
+    h.flash(1, 1, true);
+    h.flash(2, 0.55, false);
+    h.source(3, 0.52, 0.9, false);
+    h.step(1 << 2);
+    const left = h.portion(0b1001111), right = h.portion(0b1111001);
+    expect(left.arc[1]).toBe(h.arc[1]);
+    expect(right.arc[1]).toBe(0);
+    for (let i = 0; i < 180; i++) {
+      left.step(1 << 2);
+      right.step(0);
+    }
+    expect(left.dose[1]).toBeCloseTo(0.69);
+    expect(right.dose[1]).toBe(0);
+    expect(left.hot[3]).toBeGreaterThan(0.4);
+    expect(right.hot[3]).toBe(0);
+    expect(right.dose[3]).toBeCloseTo(left.dose[3]!);
+    expect(right.dry[0]).toBeCloseTo(1.93 * 0.52 / 5);
+    right.underfoot(0, 1);
+    for (let i = 0; i < 120; i++) right.step(0);
+    expect(right.hot[6]).toBe(1);
+    expect(right.hot[1]).toBe(0);
+    expect(left.hot[6]).toBe(0);
+    expect(h.dose[1]).toBeLessThan(left.dose[1]!);
+  });
+
   it('shrinks a singed free end first, keeping both anchors where the body put them', () => {
     const m = make();
     for (let i = 0; i < 12; i++) m.update(0.1, pose);

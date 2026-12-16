@@ -8,6 +8,7 @@ import { Gore6 } from '../core/gore6';
 import { Family } from './damageFamily';
 import { IslandMesh } from './islandMesh';
 import { IslandMotion } from './islandMotion';
+import { divideIsland, recutContact } from './islandRecut';
 import { extractIsland } from './islandSurface';
 import { flashMaterial, heatAtRoots, heatMaterial, peelHeatEnabled } from './peelHeat';
 import { PeelContact } from './peelContact';
@@ -56,6 +57,7 @@ interface Lift extends LiftSource {
   motion: IslandMotion;
   surface: IslandMesh;
   ink: number;
+  share: number;
 }
 interface Chip {
   support: [Receiver];
@@ -166,10 +168,20 @@ export class PeelField {
     if (Gore6.islands && quality >= 2 && hit.kind <= WoundKind.gash) {
       for (const piece of this.lifted) {
         const m = piece.motion;
-        if (m.age < 0.025 || m.centre.distanceToSquared(hit.point) > (piece.patch.radius * 2.25 + hit.radius) ** 2) continue;
+        if (m.age < 0.025) continue;
+        if (Gore6.recut) {
+          if (piece.who !== who || piece.epoch !== epoch || piece.patch.bone !== hit.bone ||
+              m.centre.distanceToSquared(hit.point) > (0.24 + (hit.length ?? 0) + hit.radius) ** 2) continue;
+          const mask = recutContact(m, hit, load);
+          if (mask === undefined) continue;
+          if (mask && quality > 2 && this.lifted.length === 1 && !this.candidate && this.divide(piece, mask, hit, load)) {
+            lifting = true;
+            break;
+          }
+        } else if (m.centre.distanceToSquared(hit.point) > (piece.patch.radius * 2.25 + hit.radius) ** 2) continue;
         m.strike(hit.point, hit.travel ?? hit.dir, load);
       }
-      if (!this.candidate && who.skinMaterial && distance < 5.6 ** 2 && (who.woundCells?.length ?? 0) >= 3) {
+      if (!lifting && !this.candidate && who.skinMaterial && distance < 5.6 ** 2 && (who.woundCells?.length ?? 0) >= 3) {
         const patch = who.loosePatch?.();
         if (patch && patch.bone === hit.bone && pose(who, hit.bone)) {
           inverse.copy(current).invert();
@@ -333,8 +345,26 @@ export class PeelField {
     const surface = new IslandMesh(cut, who.skinMaterial, motion, src.dry, burn);
     if (this.lifted.length >= max) this.removeLift(0);
     this.ctx.render.scene.add(surface.mesh);
-    this.lifted.push({ ...src, motion, surface, support: [receiver()],
+    this.lifted.push({ ...src, motion, surface, share: 1, support: [receiver()],
       ink: unit((1 - src.dry) * (1 - burn) * Math.min(0.14, patch.radius * 5)) });
+  }
+
+  /** Use the spare high-detail slot. Reuse the original material and
+   * opening, including the limit on a damp print and any passing wave. */
+  private divide(src: Lift, mask: number, hit: WoundHit, load: number): boolean {
+    const parts = divideIsland(src.motion, src.surface.cut, mask, hit, load);
+    if (!parts) return false;
+    const old = src.support[0], { surface } = src;
+    const wet = old.printed ? 0 : Math.min(src.ink, src.motion.rigid ? 0.065 : 0.11);
+    this.removeLift(0);
+    for (const { cut, share, motion } of parts) {
+      const support = receiver();
+      support.wave = old.wave;
+      const next = new IslandMesh(cut, surface.mesh.material, motion, src.dry, surface.burn);
+      this.ctx.render.scene.add(next.mesh);
+      this.lifted.push({ ...src, motion, surface: next, share, plane: undefined, support: [support], ink: wet * share });
+    }
+    return true;
   }
 
   private breakStrips(who: Flesh, hit: WoundHit, before: FittedStrips, load: number, quality: number): void {
@@ -416,7 +446,8 @@ export class PeelField {
 
   private stamp(p: Patch | Lift | Chip, b: number): void {
     const m = p.motion, f = p.support[b]!, plane = f.plane, leaf = m.leaves[b]!;
-    if (!Gore6.transfer || !f.supported || f.printed || p.ink < 0.046 || leaf.contact < 0.86 || !this.ctx.render.decals?.rub) return;
+    const share = 'share' in p ? p.share : 1;
+    if (!Gore6.transfer || !f.supported || f.printed || p.ink < 0.046 * share || leaf.contact < 0.86 || !this.ctx.render.decals?.rub) return;
     const wet = wetFields.get(this.ctx.physics);
     if (!wet) return;
     travel.subVectors(leaf.centre, leaf.last).projectOnPlane(plane.normal);
@@ -425,10 +456,11 @@ export class PeelField {
     travel.normalize();
     const dry = m instanceof Splinter ? 0 : m.heat?.dry[b] ?? 0;
     const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink) * (1 - dry);
-    if (amount < 0.046) return;
+    if (amount < 0.046 * share) return;
     f.printed = true;
     p.ink -= amount;
-    const half = Math.min(0.031, p.frame.width * 0.58), r = Math.min(0.019, p.frame.length * 0.45);
+    const scale = Math.sqrt(share);
+    const half = Math.min(0.031, p.frame.width * 0.58) * scale, r = Math.min(0.019, p.frame.length * 0.45) * scale;
     this.ctx.render.decals.rub(leaf.point, plane.normal, travel, half * 2, 2 * r, amount * 4, f.carrier, true);
     if (wet.impression(wet.id(f), leaf.point, plane.normal, travel, half, r, amount, f.carrier)) wet.deposits++;
   }

@@ -35,13 +35,29 @@ export class PeelHeat {
   active = false;
   dirty = true;
 
-  constructor(readonly rigid: boolean, readonly island: boolean) {
+  constructor(readonly rigid: boolean, readonly island: boolean, private readonly samples = -1) {
     const count = island ? LAYER : ROWS * 2;
     this.dose = new Float32Array(count);
     this.hot = new Float32Array(count);
     this.arc = new Float32Array(count);
     this.target = new Float32Array(count);
     this.feed = new Float32Array(count);
+  }
+
+  /** A severed sector keeps the pending temperature as well as the
+   * visible finish. Samples on the new edge can now cool separately. */
+  portion(samples: number): PeelHeat {
+    const h = new PeelHeat(this.rigid, true, samples);
+    for (let i = 0; i < LAYER; i++) {
+      if (!(samples & (1 << i))) continue;
+      h.dose[i] = this.dose[i]!;
+      h.hot[i] = this.hot[i]!;
+      h.arc[i] = this.arc[i]!;
+      h.target[i] = this.target[i]!;
+      h.feed[i] = this.feed[i]!;
+    }
+    h.active = true;
+    return h;
   }
 
   /** A pulse scorches one side of a fold. Repeated hits deepen it. */
@@ -81,8 +97,10 @@ export class PeelHeat {
     if (!this.active && this.lastHeld === held) return false;
     let resize = this.lastHeld < 0;
     this.lastHeld = held;
-    let left = 0, right = 0, changed = false;
+    let left = 0, right = 0, count = 0, changed = false;
     for (let i = 0; i < this.dose.length; i++) {
+      if (!(this.samples & (1 << i))) continue;
+      count++;
       const a = this.dose[i]!, h = this.hot[i]!, b = this.arc[i]!;
       const band = this.island || i < ROWS ? 0 : 1;
       const fixed = this.island ? held : held & (1 << band);
@@ -101,7 +119,7 @@ export class PeelHeat {
       else right += this.dose[i]!;
       if (a !== this.dose[i] || h !== this.hot[i] || b !== this.arc[i]) changed = true;
     }
-    this.dry[0] = unit(left * 1.93 / (this.island ? LAYER : ROWS));
+    this.dry[0] = unit(left * 1.93 / (this.island ? count : ROWS));
     this.dry[1] = unit(right * 1.93 / ROWS);
     this.dirty ||= changed;
     this.active = changed;
@@ -110,7 +128,7 @@ export class PeelHeat {
 }
 
 export function heatMaterial(m: Motion): PeelHeat {
-  return m.heat ??= new PeelHeat(m.rigid, 'patch' in m);
+  return m.heat ??= new PeelHeat(m.rigid, 'patch' in m, 'patch' in m ? m.samples : -1);
 }
 
 /** Evaluate the bind-space burn front and the same local holes that
@@ -129,6 +147,7 @@ export function heatAtRoots(m: Motion, who: Flesh): void {
   const island = 'patch' in m;
   for (let k = 0; k < (island ? LAYER : 2); k++) {
     if (island) {
+      if (!(m.samples & (1 << k))) continue;
       if (k === HUB) at.copy(m.patch.centre);
       else islandPoint(m.patch, k, at);
     } else {
@@ -160,8 +179,10 @@ export function flashMaterial(m: Motion, hit: WoundHit): void {
   if (m.leaves.every(l => l.centre.distanceToSquared(hit.point) > reach * reach)) return;
   axis.copy(hit.travel ?? hit.dir).normalize();
   for (let i = 0; i < (island ? LAYER : 2 * ROWS); i++) {
-    if (island) at.copy(m.p[i]!);
-    else at.lerpVectors(m.p[i * 2]!, m.p[i * 2 + 1]!, 0.41);
+    if (island) {
+      if (!(m.samples & (1 << i))) continue;
+      at.copy(m.p[i]!);
+    } else at.lerpVectors(m.p[i * 2]!, m.p[i * 2 + 1]!, 0.41);
     at.sub(hit.point);
     const depth = at.dot(axis);
     // The raised edge can sit several centimetres ahead of the wound.
