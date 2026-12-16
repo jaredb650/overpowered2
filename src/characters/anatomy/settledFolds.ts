@@ -30,4 +30,6 @@ export interface FoldPose {
   z: number;
   layout: string;
   points: Int16Array;
+  /** Only present when a live branch takes a still-tearing strip. */
+  seams?: Float32Array;
 }

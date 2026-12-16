@@ -2,6 +2,7 @@ import { Matrix3, Quaternion, Vector3 as V, type BufferAttribute, type Interleav
 import { Gore5 } from '../../core/gore5';
 import type { DamageCell } from './damageMemory';
 import { splitAt } from './tissueField';
+import type { FibreSeam } from './fibreSeam';
 import { layBend, takeBend } from './settledFolds';
 
 /** A strip of the fitted patch. Folds are laid down rail by rail. Deeper
@@ -14,6 +15,8 @@ export interface FibreSpan {
   width: number;
   /** Zero for a bridge, -1 and 1 for its two ends after separation. */
   side?: number;
+  /** Matching rows of a newly parted sheet or deep bundle. */
+  seam?: 'band' | 'fascia' | 'bridge';
   thread?: number;
   /** A shared strip can receive a contact on either side. */
   neighbour?: DamageCell;
@@ -315,7 +318,8 @@ export function separateFibres(c: FibreContact): boolean {
 }
 
 export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly FibreContact[] | undefined,
-    n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number, dry = 0): void {
+    n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number, dry = 0,
+    seams?: readonly FibreSeam[]): void {
   let active = false;
   for (const f of fibres) {
     f.changed = f.begin(n, inv, change, spin, down, reset, impulse, dt, dry);
@@ -328,5 +332,6 @@ export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly Fi
     for (const f of fibres) if (f.active) f.predict(down, h);
     if (contacts) for (const c of contacts) separateFibres(c);
     for (const f of fibres) if (f.active) f.finish(n, h);
+    if (seams) for (const seam of seams) seam.step(h, dry);
   }
 }
