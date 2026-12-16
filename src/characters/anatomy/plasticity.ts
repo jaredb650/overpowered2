@@ -19,9 +19,16 @@ export function takeSet(cut: SectionCuts, scale: number, u: Float32Array, n: num
   if (sq <= limit * limit) return;
   const slip = (0.092 + weak * 0.31) * (1 - limit / Math.sqrt(sq));
   if (!cut.rest && sq * slip * slip * Q * Q < 0.75) return;
+  transferSet(cut, scale, u, n, x * slip, y * slip, z * slip);
+}
+
+/** Move displacement into the resting field without changing the
+ * visible point, including when several broken edges share a corner. */
+export function transferSet(cut: SectionCuts, scale: number, u: Float32Array, n: number,
+                            x: number, y: number, z: number): void {
   const p = cut.rest ??= new Int16Array((u.length >> 2) * 3);
   const at = (n >> 2) * 3;
-  const a = p[at] + x * Q * slip, b = p[at + 1] + y * Q * slip, c = p[at + 2] + z * Q * slip;
+  const a = p[at] + x * Q, b = p[at + 1] + y * Q, c = p[at + 2] + z * Q;
   const r2 = a*a + b*b + c*c, reach = 0.011 * scale * Q;
   const f = r2 > reach * reach ? reach / Math.sqrt(r2) : 1;
   const dx = Math.round(a*f), dy = Math.round(b*f), dz = Math.round(c*f);

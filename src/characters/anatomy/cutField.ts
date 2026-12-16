@@ -4,6 +4,7 @@
  * No geometry, texture or physics body is allocated per stroke.
  */
 import { Vector3 as V } from 'three';
+import { Gore6 } from '../../core/gore6';
 import type { DamageCell } from './damageMemory';
 import { regionOfBone, type VolumeShape } from './volumeShape';
 import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
@@ -13,6 +14,9 @@ export interface SectionCuts {
   /** Cumulative fraction removed, 0..255. */
   edge: Uint8Array;
   pressure: Uint8Array;
+  /** One unfinished stroke plane per cell. It cannot divide the basis
+   * until its last actual crossing has failed. */
+  scored?: Uint32Array;
   /** Local changes in the unloaded shape, in signed 1/65536 model units. */
   rest?: Int16Array;
   /** First complete divide per cell, addressed by its low corner. */
@@ -93,6 +97,70 @@ function divide(cut: SectionCuts, node: number, code: number): void {
       return;
     }
   }
+}
+
+// Same corner order as VolumeShape.cellEdges. A tilted score can leave
+// three to six ligaments joining the banks of an eight-corner cell.
+const across = new Uint16Array(256);
+for (let mask = 1; mask < 255; mask++) {
+  let n = 0;
+  for (let k = 1; k < 8; k++) for (let d = 1; d <= 4; d *= 2) {
+    if (!(k & d)) continue;
+    if (((mask >> k) ^ (mask >> (k ^ d))) & 1) across[mask] |= 1 << n;
+    n++;
+  }
+}
+
+function weakness(s: VolumeShape, cut: SectionCuts, cell: number, plane: number): number {
+  let sum = 0, count = 0;
+  for (let bits = across[plane & 255]; bits; bits &= bits - 1) {
+    const k = 31 - Math.clz32(bits & -bits);
+    const wear = cut.edge[s.cellEdges[cell * 12 + k]];
+    if (!wear) return 0;
+    sum += wear;
+    count++;
+  }
+  return sum / count;
+}
+
+/** Retain only a real finite pass, never extend an endpoint through
+ * healthy material. Prefer the weaker of two competing partial scores. */
+function reserve(s: VolumeShape, cut: SectionCuts, cell: number, code: number): void {
+  const score = weakness(s, cut, cell, code);
+  if (!score) return;
+  const planes = cut.scored ??= new Uint32Array(cut.pressure.length);
+  if (!planes[cell] || score >= weakness(s, cut, cell, planes[cell])) planes[cell] = code;
+}
+
+/** Recheck scored faces after a moving edge gives way. This also drops
+ * the eight-point pressure path that would hold a parted cell together. */
+export function splitScores(s: VolumeShape, cut: SectionCuts): boolean {
+  const pending = cut.scored;
+  if (!pending) return false;
+  let active = false, changed = false;
+  for (let i = 0; i < pending.length; i++) {
+    const code = pending[i];
+    if (!code) continue;
+    let total = 0, closed = false;
+    for (let bits = across[code & 255]; bits; bits &= bits - 1) {
+      const k = 31 - Math.clz32(bits & -bits);
+      const wear = cut.edge[s.cellEdges[i * 12 + k]];
+      total += wear;
+      if (wear < 255) closed = true;
+    }
+    if (closed) {
+      active = true;
+      cut.pressure[i] = Math.max(cut.pressure[i], Math.min(254, Math.round(total / 4)));
+      continue;
+    }
+    cut.pressure[i] = 255;
+    cut.plane ??= new Uint32Array(s.anchoring.length);
+    divide(cut, s.corners[i * 32] >> 2, code);
+    pending[i] = 0;
+    changed = true;
+  }
+  if (!active) cut.scored = undefined;
+  return changed;
 }
 
 const start = new V(), end = new V();
@@ -206,7 +274,7 @@ function fracture(s: VolumeShape, cut: SectionCuts, c: DamageCell, w: WoundSpec)
     // A pressure constraint involving all eight corners would otherwise
     // shortcut the severed shear edges. A fully divided cell loses it.
     cut.pressure[cell] = Math.max(cut.pressure[cell], Math.min(255, Math.round(loss / 4)));
-    if (!line || !broken) continue;
+    if (!line || (!broken && !Gore6.strain)) continue;
     let mask = 0;
     for (let k = 0; k < 8; k++) {
       distance[k] = point.fromArray(p, 3 * (g[o + k * 4] >> 2)).sub(C).dot(T);
@@ -221,11 +289,15 @@ function fracture(s: VolumeShape, cut: SectionCuts, c: DamageCell, w: WoundSpec)
       const b = point.fromArray(p, 3 * (e[2 * j + 1] >> 2)).sub(C).dot(T);
       if ((a >= 0) !== (b >= 0)) { through = false; break; }
     }
-    if (!through) continue;
+    if (!through) {
+      if (Gore6.strain) reserve(s, cut, cell, pack(mask));
+      continue;
+    }
     cut.pressure[cell] = 255;
     cut.plane ??= new Uint32Array(s.anchoring.length);
     divide(cut, g[o] >> 2, pack(mask));
   }
+  if (Gore6.strain && cut.scored) splitScores(s, cut);
 }
 
 /** The stored state covers a fixed number of edges, independent of the
@@ -290,5 +362,5 @@ function intersects(code: number, x: number, y: number, z: number): boolean {
 
 function copy(c: SectionCuts): SectionCuts {
   return { region: c.region, edge: c.edge.slice(), pressure: c.pressure.slice(), plane: c.plane?.slice(), rest: c.rest?.slice(),
-    junction: c.junction?.map(v => v?.slice()) };
+    junction: c.junction?.map(v => v?.slice()), scored: c.scored?.slice() };
 }

@@ -7,6 +7,7 @@ import type { DamageCell } from './damageMemory';
 import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
 import { cap, compress, footprint } from './volumeContact';
 import { composeShape, takeSet } from './plasticity';
+import { sampleEdges, unloadEdges } from './strain';
 import { WoundKind, type WoundSpec } from './wounds';
 
 const STEP = 1 / 120;
@@ -130,7 +131,7 @@ function fitPose(s: VolumeShape, bones: readonly Object3D[]): void {
 /** Fixed-step linearized elasticity about the animated bind pose. Shear
  * travels along edges. Pressure resists volume change across all eight
  * corners at once. Both terms exchange equal and opposite momentum. */
-function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: readonly Object3D[]): void {
+function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: readonly Object3D[]): boolean {
   const { u, v } = m, { links, corners: g, anchoring } = s;
   if (bones) fitPose(s, bones);
   for (let t = 0; t < links.length; t += 2) {
@@ -188,6 +189,7 @@ function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: reado
       }
     }
   }
+  const prior = cuts && Gore6.strain && sampleEdges(u);
   for (let n = 0; n < u.length; n += 4) {
     const spring = anchoring[n >> 2];
     for (let d = n; d < n + 3; d++) {
@@ -197,6 +199,7 @@ function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: reado
     cap(u, n, 0.018 * s.scale);
     if (cuts && Gore6.plastic && u[n + 3] > 0 && u[n + 3] < 0.91) takeSet(cuts, s.scale, u, n);
   }
+  return !!prior && unloadEdges(s, cuts!, u, prior, bones && lowerToUpper, bones && upperToLower);
 }
 
 function trim(s: VolumeShape, m: VolumeState, mask: number, hidden?: Uint8Array): boolean {
@@ -352,15 +355,17 @@ export class BodyVolumes {
 
   /** With coupling, the detailed sheet owns the single integration clock.
    * Every edge shares its load before any region moves. */
-  step(time: number, patches: readonly MovingPatch[], rest: readonly Vector3[]): void {
-    if (!this.links || !this.active.length) return;
+  step(time: number, patches: readonly MovingPatch[], rest: readonly Vector3[]): boolean {
+    if (!this.links || !this.active.length) return false;
     this.advance(time, this.scope);
     this.links.begin(this.grid, patches, rest, this.scope, this.hidden, this.cuts);
+    let parted = false;
     for (const m of this.active) {
       m.clock = time;
-      if (m.hot) solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones);
+      if (m.hot && solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones)) parted = true;
     }
     this.links.end();
+    return parted;
   }
 
   /** A repaired chain rejoins at rest, with its previous wear. Retain

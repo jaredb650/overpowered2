@@ -335,7 +335,10 @@ export class TissueField {
       }
       if (this.network) this.network.step(rest);
       else this.coupling!.solve(rest, false);
-      this.coupled?.step(this.clock, this.patches, rest);
+      if (this.coupled?.step(this.clock, this.patches, rest) && this.coupled.cuts) {
+        for (const p of this.patches) if (p.cell) cutSpokes(p.cell, this.coupled.cuts);
+        this.reconnect();
+      }
       for (const p of this.patches) if (p.cell) p.project();
     }
     if (catchUp) for (const p of this.patches) if (now - p.born >= TISSUE_SETTLE) p.cell = undefined;
