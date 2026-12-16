@@ -689,11 +689,11 @@ export class BloodField {
   }
 
   /** One drop falling from `point`, leaving a spot where it lands. Inside a per-frame budget; false when it was skipped. */
-  drip(point: THREE.Vector3, velocity?: THREE.Vector3, size = 1): boolean {
+  drip(point: THREE.Vector3, velocity?: THREE.Vector3, size = 1, random?: () => number): boolean {
     if (this.drips >= BloodTuning.dripsPerFrame || !this.ctx.fx.bloodDrip) return false;
     this.drips++;
     this.dripped++;
-    this.ctx.fx.bloodDrip(point, velocity, size);
+    this.ctx.fx.bloodDrip(point, velocity, size, false, random);
     return true;
   }
 

@@ -650,6 +650,7 @@ const _bq = new THREE.Quaternion();
 const FLECK_WEIGHT = 45;
 /** Low-spin gear choices must not affect the next simulation draw. */
 const RUSTLE_SEED = 0x666f6c65;
+const SLAM_PAINT_SEED = 0x4c625d7e;
 const _gibHips = new THREE.Vector3();
 const _gibChest = new THREE.Vector3();
 const _gibBlastDir = new THREE.Vector3();
@@ -786,6 +787,7 @@ export class Gore implements GoreSystem {
   private stoodFrame = -1;
   private stood = 0;
   private slamRng = 0x51a7c0de;
+  private slamPaint = mulberry32(SLAM_PAINT_SEED);
   private readonly onPreStep = (dt: number): void => this.preStep(dt);
   private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void =>
     this.blast(center, radius, strength, band);
@@ -7450,8 +7452,11 @@ export class Gore implements GoreSystem {
     }
     _slamTan.set(-_slamHoriz.z, 0, _slamHoriz.x);
 
-    decals.big?.('burst', pt, n, size * 0.85, _slamHoriz);
-    if (horizSpeed > 1.5) decals.big?.('fan', pt, n, size * 0.96, _slamHoriz);
+    // A late floor hit can arrive between two attacks. Keep its ink, spray and
+    // sound off the game sequence and separate from the placement jitter above.
+    const paint = Gore6.continuity ? this.slamPaint : undefined;
+    decals.big?.('burst', pt, n, size * 0.85, _slamHoriz, false, paint);
+    if (horizSpeed > 1.5) decals.big?.('fan', pt, n, size * 0.96, _slamHoriz, false, paint);
 
     const sats = loose ? 3 : 5 + (t > 0.4 ? 1 : 0);
     for (let i = 0; i < sats; i++) {
@@ -7464,12 +7469,12 @@ export class Gore implements GoreSystem {
       _slamAt.set(pt.x + dx * dist, pt.y, pt.z + dz * dist);
       const spd = this.slamRand(4.5, 9.0) + Math.min(horizSpeed * 0.4, 4.0);
       _slamVel.set(dx * spd, -2.2, dz * spd);
-      decals.splat?.(_slamAt, n, this.slamRand(0.08, 0.19) * (loose ? 0.75 : 1), _slamVel, 'drop');
+      decals.splat?.(_slamAt, n, this.slamRand(0.08, 0.19) * (loose ? 0.75 : 1), _slamVel, 'drop', undefined, paint);
     }
 
     this.blood.addWetSpot(pt.x, pt.y, pt.z, Math.max(0.22, size * 0.45));
     _slamOff.copy(pt).addScaledVector(n, 0.04);
-    this.ctx.fx.bloodSpray?.(_slamOff, n, 0.38 + t * 0.45, false);
+    this.ctx.fx.bloodSpray?.(_slamOff, n, 0.38 + t * 0.45, false, paint);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -7533,6 +7538,7 @@ export class Gore implements GoreSystem {
     this.stoodFrame = -1;
     this.stood = 0;
     this.slamRng = 0x51a7c0de;
+    this.slamPaint = mulberry32(SLAM_PAINT_SEED);
     this.rustle = mulberry32(RUSTLE_SEED);
     this.lastKnock = -1;
     this.lastCorpseSpritz = -10;

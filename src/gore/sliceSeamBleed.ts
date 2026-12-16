@@ -27,7 +27,8 @@
  */
 import * as THREE from 'three';
 import { BLOOD_MAP_SIZE, type BloodSurfacePool } from '../characters/anatomy/bloodSurface';
-import { clamp, mulberry32 } from '../core/math';
+import { Gore6 } from '../core/gore6';
+import { clamp, mulberry32, SeededRandom } from '../core/math';
 import type { BloodField } from './blood';
 import type { CutPlane, Half } from './sliced';
 import { MAX_BONES } from './rigInfo';
@@ -1117,6 +1118,7 @@ export class SliceSeamBleed {
   private walkAcc = 0;
   private clock = 0;
   private seedSerial = 0x51c3b1d;
+  private readonly bead = new SeededRandom();
   private gpuReady = false;
   private fullUploadPending = true;
 
@@ -1833,7 +1835,10 @@ export class SliceSeamBleed {
     // Keep the seam's seeded sequence independent of the shared FX budget. A
     // visible bead already books its landing. Simulate only the overflow here.
     const phase = rng();
-    if (!this.blood.drip(_wPos, _wVel, size)) {
+    // A different fold may release on the next tick. Reuse the phase for
+    // visual variation without spending another draw from this seam.
+    const next = Gore6.continuity ? this.bead.seed(phase * 4294967296) : undefined;
+    if (!this.blood.drip(_wPos, _wVel, size, next)) {
       this.blood.droplet(_wPos.x, _wPos.y, _wPos.z, _wVel.x, _wVel.y, _wVel.z, 0.048 + 0.042 * size, phase);
     }
     this.worldDropsDetached++;

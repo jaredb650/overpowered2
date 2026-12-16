@@ -890,7 +890,7 @@ export class BloodLayer {
   }
 
   /** A soft puff of very fine drops. It moves with the strands but never lands, it only thins out. */
-  mist(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity: number, delay = 0): void {
+  mist(x: number, y: number, z: number, vx: number, vy: number, vz: number, half: number, life: number, drag: number, opacity: number, delay = 0, seed?: number): void {
     const ring = this.ring;
     const d = ring.data;
     const birth = this.birth + delay;
@@ -910,7 +910,7 @@ export class BloodLayer {
     d[o + 12] = this.gravity * 0.1;
     d[o + 13] = drag;
     d[o + 14] = life;
-    d[o + 15] = Math.random();
+    d[o + 15] = seed ?? Math.random();
   }
 
   /**

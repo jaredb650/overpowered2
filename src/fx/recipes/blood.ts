@@ -533,17 +533,17 @@ export function headBurst(core: FxCore, position: THREE.Vector3, dir: THREE.Vect
  * blast: a burst in every direction, leaning along `dir`, the way the blast went. Every mark lands where and when its
  * strand does (`StainQueue`), so the spray is seen to travel to the wall.
  */
-export function bloodSpray(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial = false): void {
+export function bloodSpray(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial = false, next = Math.random): void {
   const w = clamp(weight, 0, 1);
   const { x, y, z } = position;
   const floor = core.floorAt(x, y, z);
   if (radial) {
     for (let i = 0; i < SPRAY_RADIAL; i++) {
-      _v.set(rand(-1, 1), rand(-0.35, 0.8), rand(-1, 1)).normalize().addScaledVector(dir, 0.8).normalize();
+      _v.set(lerp(-1, 1, next()), lerp(-0.35, 0.8, next()), lerp(-1, 1, next())).normalize().addScaledVector(dir, 0.8).normalize();
       const b = core.blood.begin(core.bloodNow, floor, core.wallAlong(x, y, z, _v.x, _v.y, _v.z), BLOOD_TONE.arterial);
-      sprayFan(core, x, y, z, _v.x, _v.y, _v.z, 0.7 + w * 0.3, 3, 0.35 + 0.35 * w, i * 0.01, BLOOD_TONE.arterial);
+      sprayFan(core, x, y, z, _v.x, _v.y, _v.z, 0.7 + w * 0.3, 3, 0.35 + 0.35 * w, i * 0.01, BLOOD_TONE.arterial, next);
       b.setTone(BLOOD_TONE.arterial);
-      if (i < 2) b.mist(x, y, z, _v.x * 5, _v.y * 5, _v.z * 5, 0.2, 0.35, 7, 0.5);
+      if (i < 2) b.mist(x, y, z, _v.x * 5, _v.y * 5, _v.z * 5, 0.2, 0.35, 7, 0.5, 0, next());
     }
     return;
   }
@@ -551,10 +551,12 @@ export function bloodSpray(core: FxCore, position: THREE.Vector3, dir: THREE.Vec
   // A light round leaves mostly mist. It still reads at range: the layer grows a far puff.
   const mists = w < SPRAY_HEAVY ? 2 : 1;
   for (let i = 0; i < mists; i++) {
-    b.mist(x, y, z, dir.x * rand(3, 5) + rand(-0.5, 0.5), dir.y * 4 + rand(-0.3, 0.6), dir.z * rand(3, 5) + rand(-0.5, 0.5),
-      0.09 + 0.1 * w, rand(0.25, 0.4), 6, 0.55, i * 0.02);
+    b.mist(x, y, z,
+      dir.x * lerp(3, 5, next()) + lerp(-0.5, 0.5, next()), dir.y * 4 + lerp(-0.3, 0.6, next()),
+      dir.z * lerp(3, 5, next()) + lerp(-0.5, 0.5, next()),
+      0.09 + 0.1 * w, lerp(0.25, 0.4, next()), 6, 0.55, i * 0.02, next());
   }
-  sprayFan(core, x, y, z, dir.x, dir.y, dir.z, w, 2 + Math.round(w * 8), sprayMark(w), 0, BLOOD_TONE.wound);
+  sprayFan(core, x, y, z, dir.x, dir.y, dir.z, w, 2 + Math.round(w * 8), sprayMark(w), 0, BLOOD_TONE.wound, next);
 }
 
 /** Where the bulk of a spray lands, as the quad edge of its biggest mark (the blot fills about a third): a hand's width for a light round, half a metre of blot for the heaviest. */
@@ -571,25 +573,25 @@ export const SPRAY_RADIAL = 6;
 /** One fat strand straight down the line that leaves the big mark, and a fan round it that widens with weight. */
 function sprayFan(
   core: FxCore, x: number, y: number, z: number, dx: number, dy: number, dz: number, w: number, count: number, mark: number, delay: number,
-  baseTone: number = BLOOD_TONE.wound,
+  baseTone: number = BLOOD_TONE.wound, next = Math.random,
 ): void {
   const b = core.blood;
   const speed = 9 + 8 * w;
   const leadHalf = 0.01 + 0.012 * w;
-  b.setTone(strandTone(baseTone, leadHalf));
-  const l = b.add(x, y, z, dx * speed, dy * speed + 0.4, dz * speed, leadHalf, 0.06, 0.5, delay);
+  b.setTone(strandTone(baseTone, leadHalf, lerp(-0.05, 0.05, next())));
+  const l = b.add(x, y, z, dx * speed, dy * speed + 0.4, dz * speed, leadHalf, 0.06, 0.5, delay, undefined, next());
   const lead = core.stains.book(core.bloodNow + delay + l.time, l, mark);
   core.liquid?.runoff.reserve(lead, leadHalf);
   const jitter = 1 + 2.6 * w;
   for (let i = 0; i < count; i++) {
     const fine = i >= Math.ceil(count * 0.4);
-    const v = speed * rand(fine ? 0.7 : 0.5, fine ? 1.15 : 0.95);
-    const half = fine ? rand(0.0018, 0.0032) : (0.006 + 0.009 * w) * rand(0.75, 1.3);
+    const v = speed * lerp(fine ? 0.7 : 0.5, fine ? 1.15 : 0.95, next());
+    const half = fine ? lerp(0.0018, 0.0032, next()) : (0.006 + 0.009 * w) * lerp(0.75, 1.3, next());
     const wait = delay + i * 0.008;
-    b.setTone(strandTone(baseTone, half));
+    b.setTone(strandTone(baseTone, half, lerp(-0.05, 0.05, next())));
     const s = b.add(
-      x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter * 0.6, jitter), dz * v + rand(-jitter, jitter),
-      half, (fine ? 0.038 : 0.075) * rand(0.6, 1.2), rand(fine ? 1.6 : 0.75, fine ? 2.6 : 1.35), wait,
+      x, y, z, dx * v + lerp(-jitter, jitter, next()), dy * v + lerp(-jitter * 0.6, jitter, next()), dz * v + lerp(-jitter, jitter, next()),
+      half, (fine ? 0.038 : 0.075) * lerp(0.6, 1.2, next()), lerp(fine ? 1.6 : 0.75, fine ? 2.6 : 1.35, next()), wait, undefined, next(),
     );
     core.stains.book(core.bloodNow + wait + s.time, s, half * STAIN_SCALE);
   }
@@ -599,7 +601,7 @@ function sprayFan(
  * One drop falling from a wound, a gib or a body: a short bead that lands and leaves a spot a few centimetres across.
  * `velocity` is what it leaves with, which off a still body is next to nothing. One floor ray.
  */
-export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1, released = false): void {
+export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1, released = false, next = Math.random): void {
   const { x, y, z } = position;
   if (released && velocity) {
     // Keep cast-off droplets independent of the game's random sequence.
@@ -614,9 +616,9 @@ export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE
     if (size > 1.35) b.add(x, y, z, vx * 0.69, vy * 0.77, vz * 0.69, half * 0.56, 0.023, 1, 0.016, 1.3, seed);
     return;
   }
-  const half = DRIP_HALF * clamp(size, 0.3, 3) * rand(0.75, 1.25);
-  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, strandTone(BLOOD_TONE.venous, half));
-  const l = b.add(x, y, z, velocity?.x ?? 0, (velocity?.y ?? 0) - 0.2, velocity?.z ?? 0, half, 0.035, 0.3);
+  const half = DRIP_HALF * clamp(size, 0.3, 3) * lerp(0.75, 1.25, next());
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, strandTone(BLOOD_TONE.venous, half, lerp(-0.05, 0.05, next())));
+  const l = b.add(x, y, z, velocity?.x ?? 0, (velocity?.y ?? 0) - 0.2, velocity?.z ?? 0, half, 0.035, 0.3, 0, undefined, next());
   core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * DRIP_STAIN);
 }
 

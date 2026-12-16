@@ -299,12 +299,12 @@ class Fx implements FxSystem {
     gibBurst(this.core, position, dir, force);
   }
 
-  bloodSpray(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean): void {
-    bloodSpray(this.core, position, dir, weight, radial);
+  bloodSpray(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void {
+    bloodSpray(this.core, position, dir, weight, radial, random);
   }
 
-  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void {
-    bloodDrip(this.core, position, velocity, size, released);
+  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean, random?: () => number): void {
+    bloodDrip(this.core, position, velocity, size, released, random);
   }
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {

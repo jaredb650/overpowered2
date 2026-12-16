@@ -1241,9 +1241,9 @@ export interface FxSystem extends GameSystem {
    * The exit spray of a hit, painting what is behind the body. `weight` 0..1 is the round's (`hitWeight` in
    * audio/reactions): a light round mists, a heavy one splashes; `radial` is a blast's burst. See docs/notes/fx.md.
    */
-  bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean): void;
+  bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void;
   /** One drop falling from a wound or gib, leaving a small spot where it lands. `size` 1 is a plain drop. */
-  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void;
+  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean, random?: () => number): void;
   /**
    * A strand of blood left in the path of a flying piece of a body at `position` moving at `velocity`: gore calls it every
    * few hundredths of a second for each piece in flight, and together they draw its arc. `size` 1 is a trunk piece's.
