@@ -18,6 +18,7 @@
  * stripped band, and the shrink of charred muscle), and which way its fibres run and how thin the flesh is there
  * (`aFibre`: thin flesh burns away to the bone first). The surface is anatomy/interior.ts.
  */
+import { Organ } from './organId';
 import * as THREE from 'three';
 import { GAPE, TEETH } from './teeth';
 import { mulberry32 } from '../../core/math';
@@ -29,12 +30,7 @@ import { fitVolumes, type VolumeShape } from './volumeShape';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
 export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6, tear: 7 } as const;
-/**
- * The organs that can be thrown out of a body (gore's blow-out), each with a number: it rides above the part in a vertex's
- * code as a broken joint's does for a shard, and the body's own texels say which have gone (`Character.takeOrgan`), so a
- * lung lying on the floor is not also still in the chest it came from. 0 is an organ that never leaves.
- */
-export const Organ = { lungL: 1, lungR: 2, heart: 3, liver: 4, stomach: 5, brain: 6 } as const;
+export { Organ };
 /** Subcodes in aTint. The eyes and jaw share the per-body missing-organ mask. */
 export const FacePart = { leftEye: 7, rightEye: 8, jaw: 9, lining: 10, gape: 11 } as const;
 export type OrganName = keyof typeof Organ;

@@ -1805,6 +1805,11 @@ export class Character implements CharacterInstance {
     this.removeAnatomy(organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ]);
   }
 
+  get organInjuries(): CharacterInstance['organInjuries'] {
+    const patch = this.inside?.children.find(c => c.name === 'torn-surface') as THREE.SkinnedMesh | undefined;
+    return patch?.geometry.userData.injuries;
+  }
+
   get woundCells() { return this.book.cells; }
 
   get faceFit(): FaceFit | undefined {

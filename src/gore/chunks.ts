@@ -588,7 +588,7 @@ export class ChunkField {
   spawn(
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
     rotation?: THREE.Quaternion, spin = 30, instanceData = 0,
-  ): FlyingPiece | void {
+  ): (FlyingPiece & { readonly inertia?: OrganInertia }) | void {
     if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
     const ring = this.ring.get(kind)!;

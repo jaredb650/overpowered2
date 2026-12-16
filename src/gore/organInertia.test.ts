@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../core/contracts';
+import { Organ } from '../characters/anatomy/organId';
 import { Gore4 } from '../core/gore4';
 import { mulberry32 } from '../core/math';
 import { Physics } from '../physics/Physics';
@@ -51,6 +52,39 @@ function volume({ g, low, high }: ReturnType<typeof fixture>): number {
 }
 
 describe('inertia on the four loose organs', () => {
+  it('carries the matching injured side, rejects other organs and clears only a dirty slot on reuse', () => {
+    const { g, motion, q } = fixture('lung');
+    const damage = g.getAttribute('aOrganDamage') as THREE.InstancedBufferAttribute;
+    const wounds = [{ id: Organ.lungR, x: 3, y: -4, z: 0, loss: 0.25 },
+      { id: Organ.heart, x: 0, y: 0, z: 1, loss: 1 }];
+    motion.inherit(wounds, true);
+    expect(damage.version).toBe(0);
+    motion.inherit(wounds, false);
+    expect(damage.getX(0)).toBeCloseTo(0.6);
+    expect(damage.getY(0)).toBeCloseTo(-0.8);
+    expect(damage.getW(0)).toBe(0.25);
+    motion.quiver(v(1), v(), 0.3);
+    motion.advance(1/30, q, v(-2, 5), false);
+    expect(damage.getW(0)).toBe(0.25);
+    motion.reset(q);
+    expect([...damage.array]).toEqual([0,0,0,0]);
+    motion.inherit(undefined);
+    motion.reset(q);
+    expect(damage.version).toBe(2);
+    motion.inherit(wounds);
+    expect(damage.getW(0)).toBe(0.25);
+  });
+
+  it('bounds loss and gives a centred injury a finite material direction', () => {
+    const { g, motion } = fixture('heart');
+    const damage = g.getAttribute('aOrganDamage') as THREE.InstancedBufferAttribute;
+    const wound = { id: Organ.heart, x: 0, y: 0, z: 0, loss: 1.01 };
+    motion.inherit([{ ...wound, y: Infinity }]);
+    expect(damage.version).toBe(0);
+    motion.inherit([wound]);
+    expect([...damage.array]).toEqual([0,0,1,1]);
+  });
+
   it('trails a launch, carries through a stop at different rates and fully resets a reused slot', () => {
     const samples = [30, 60, 120].map(hz => {
       const { low, high, motion, q, step } = fixture();
@@ -125,6 +159,9 @@ describe('inertia on the four loose organs', () => {
         expect(!!a).toBe(enabled);
         expect(shader.vertexShader.includes('transformed = organPosition')).toBe(enabled);
         if (enabled) expect(shader.vertexShader).toContain('vMembrane = position');
+        piece.inertia?.inherit([{ id: Organ.liver, x: 1, y: 0, z: 1, loss: 0.31 }]);
+        expect(shader.vertexShader.includes('vOrganCut')).toBe(enabled);
+        expect(shader.fragmentShader.includes('vOrganCut')).toBe(enabled);
         const samples = [];
         for (let i = 0; i < 225; i++) {
           if (i === 170) {

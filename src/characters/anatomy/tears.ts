@@ -32,6 +32,7 @@ import { EXTRA_BLOOD_MAP, EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS
 import { Gore4 } from '../../core/gore4';
 import { Part, Organ } from './build';
 import { organVolumes } from './organVolume';
+import type { OrganInjury } from './organId';
 import { cutOrgan, LINED_ORGAN, reachesOrgans } from './organCut';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
@@ -450,7 +451,7 @@ class TearBuilder {
   strips?: Strip[];
   private kerfs = 0;
   private lined = 0;
-  private injuries?: { id: number; x: number; y: number; z: number; loss: number }[];
+  private injuries?: OrganInjury[];
   private count = 0;
   private used = 0;
 

@@ -63,6 +63,7 @@ export interface SliceSpillPlan {
 }
 
 export interface SliceSpillEvent {
+  injuries?: CharacterInstance['organInjuries'];
   plan: SliceSpillPlan;
   upper: Half;
   lower: Half;
@@ -177,6 +178,7 @@ class HeldSlice {
     organsGone: number,
     releaseAt: number,
     sprayAt: number,
+    readonly injuries?: CharacterInstance['organInjuries'],
   ) {
     this.organsGone = organsGone;
     this.releaseAt = releaseAt;
@@ -2753,6 +2755,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         if (!lower) lower = pieces.find(h => h !== upper) ?? topHalf;
         if (upper && lower && upper !== lower) {
           this.onSpill?.({
+            injuries: char.organInjuries,
             plan: spillPlan,
             upper,
             lower,
@@ -2838,6 +2841,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       nextOrgansGone,
       releaseAt,
       sprayAt,
+      char.organInjuries,
     );
     if (flurry) {
       held.externalHold = true;
@@ -2925,6 +2929,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const pending: PendingSpill = {
       fired: false,
       event: {
+        injuries: char.organInjuries,
         plan,
         upper: upperHalf,
         lower: lowerHalf,
@@ -3539,6 +3544,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         // pale rods before Verlet relaxation can settle them; keep loose chunks/guts but omit pinned ropes.
         const plan = highSpeedFlurry && sp.plan.hangRopes > 0 ? { ...sp.plan, hangRopes: 0 } : sp.plan;
         this.onSpill?.({
+          injuries: held.injuries,
           plan,
           upper,
           lower,
@@ -4275,7 +4281,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       THREE.MathUtils.clamp(Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5, 0.35 * scale, 1.15 * scale),
       scale, skin, burn, machine, damage.vaporize === true, fxKind, snap, null, job.insides?.cavity ?? null,
       char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale, charRight, charForward, false, this.spillSerial,
-      char.organsGone ?? 0, now + hold, now + hold - lead,
+      char.organsGone ?? 0, now + hold, now + hold - lead, char.organInjuries,
     );
     held.closed = true;
     held.bleedGroup = bleedGroup;

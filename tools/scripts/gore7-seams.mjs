@@ -25,6 +25,7 @@ export default async function seams(page, { outDir }) {
   });
   await fitRange(page);
   const opt = {
+    eject: !!process.env.EJECT, track: !!process.env.TRACK,
     solid: !!process.env.SOLID, slice: !!process.env.SLICE, tilt: +(process.env.TILT ?? 0.29),
     x: +(process.env.X ?? -0.048), y: +(process.env.Y ?? 1.39),
     family: +(process.env.FAMILY ?? 1), motion: !!process.env.MOTION,
@@ -56,8 +57,11 @@ export default async function seams(page, { outDir }) {
     const frames = [], samples = [], poses = [], chain = new Uint8Array(c.bones.length).fill(1);
     let calls = 0;
     const random = Math.random;
-    Math.random = () => { calls++; return random(); };
-    let tick = 0;
+    // Asset readiness and earlier idle draws can vary between processes.
+    // Start the same stream at the first contact, then leave it running.
+    let seed = 491;
+    Math.random = () => { calls++; return (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296; };
+    let tick = 0, piece, origin;
     const step = () => {
       const touch = tick % o.spacing === 0 && tick < o.n * o.spacing;
       ctx.time.elapsed += 1 / o.hz;
@@ -66,6 +70,29 @@ export default async function seams(page, { outDir }) {
         c.wound({ kind: 3, family: 5, bone: 2, point: place(new V(...a.slice(0,3))), dir: axis.clone().negate(),
           along, travel: along, traverse: true, length: 0.13, radius: 0.012, depth: 0.08, ragged: 0.22 });
       } else if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius, o.family);
+      if (o.eject && tick === o.n * o.spacing) {
+        origin = c.organInjuries;
+        ctx.gore.blowOut(c, { source: 'harrow', amount: 200, type: 'bullet', bone: 2,
+          point: target.clone().addScaledVector(axis, -0.23),
+          dir: axis.clone().addScaledVector(side, -0.23).normalize(), force: 1 });
+        piece = ctx.gore.chunks.aliveOrgans.at(-1);
+        if (!piece) throw Error('Missing spill');
+      }
+      let spill;
+      if (piece) {
+        ctx.physics.step(1 / o.hz);
+        ctx.gore.chunks.update(1 / o.hz);
+        if (o.track) {
+          camera.position.copy(piece.p).addScaledVector(axis, o.setback).addScaledVector(side, o.yaw);
+          camera.position.y += 0.064;
+          camera.lookAt(piece.p);
+          camera.updateMatrixWorld();
+        }
+        const damage = ctx.gore.chunks.meshes.get(piece.kind).geometry.attributes.aOrganDamage;
+        const slot = piece.slot * 4;
+        spill = { kind: piece.kind, gone: c.organsGone, origin, p: piece.p.toArray(), q: piece.q.toArray(),
+          cut: damage && Array.from(damage.array.slice(slot, slot+4)) };
+      }
       r.render();
       const folds = captureEdges(c.inside, chain) ?? [];
       if (touch) poses.push(folds.map(s => s.layout));
@@ -98,7 +125,7 @@ export default async function seams(page, { outDir }) {
         });
       }
       const organs = o.solid ? geo?.userData.injuries ?? [] : undefined;
-      samples.push({ tick, travel, solid, organs, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
+      samples.push({ tick, spill, travel, solid, organs, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
         points: geo?.attributes.position.count, error: gl.getError(),
         sites: c.book.cells.map(p => [p.hits, p.radius, p.loss, p.breaks]),
         seams: folds.flatMap(f => f.seams ? [Array.from(f.seams)] : []) });

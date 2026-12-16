@@ -1,4 +1,6 @@
 import { DynamicDrawUsage, InstancedBufferAttribute, Quaternion, Vector3, type BufferGeometry } from 'three';
+import { Organ, type OrganInjury } from '../characters/anatomy/organId';
+import { Gore8 } from '../core/gore8';
 import type { OrganKind } from './organs';
 import { softMeshes } from './organSurfaces';
 import { OrganPressure } from './organPressure';
@@ -66,6 +68,7 @@ export class OrganInertia {
   private sleeping = false;
 
   private constructor(private readonly across: boolean, private readonly low: End, private readonly high: End,
+    private readonly kind: OrganKind, private readonly slot: number, private readonly damage?: InstancedBufferAttribute,
     readonly pressure?: OrganPressure) {}
 
   static bind(kind: OrganKind, geometry: BufferGeometry, slots: { inertia?: OrganInertia }[]): void {
@@ -81,11 +84,12 @@ export class OrganInertia {
     const a = buffer('aOrganLow'), b = buffer('aOrganHigh');
     const seat = softMeshes() ? buffer('aOrganSeat') : null;
     const side = softMeshes() ? buffer('aOrganSide') : null;
+    const damage = Gore8.organs ? buffer('aOrganDamage') : undefined;
     slots.forEach((slot, i) => {
       slot.inertia = new OrganInertia(across,
         new End(a, i, -span / bounds.min[dim], low),
         new End(b, i, span / bounds.max[dim], high),
-        seat && side ? new OrganPressure(seat, side, i) : undefined);
+        kind, i, damage, seat && side ? new OrganPressure(seat, side, i) : undefined);
     });
   }
 
@@ -94,12 +98,31 @@ export class OrganInertia {
   }
 
   reset(q: Quaternion): void {
+    if (this.damage?.getW(this.slot)) {
+      this.damage.setXYZW(this.slot, 0, 0, 0, 0);
+      this.damage.needsUpdate = true;
+    }
     this.pressure?.reset();
     this.low.reset();
     this.high.reset();
     this.priorAxis.copy(this.direction(q));
     this.priorVelocity.setScalar(0);
     this.sleeping = false;
+  }
+
+  /** Project a fitted section onto the pool's different, shared topology.
+   * A generic reveal can choose either lung. A named side must match. */
+  inherit(injuries: readonly OrganInjury[] | undefined, left?: boolean): void {
+    if (!this.damage || !injuries?.length) return;
+    const id = this.kind === 'lung' ? (left === false ? Organ.lungR : Organ.lungL) : Organ[this.kind];
+    const wound = injuries.find(i => i.id === id) ??
+      (this.kind === 'lung' && left === undefined ? injuries.find(i => i.id === Organ.lungR) : undefined);
+    if (!wound || !(wound.loss > 0) || !Number.isFinite(wound.x+wound.y+wound.z+wound.loss)) return;
+    const axis = local.set(wound.x, wound.y, wound.z);
+    if (axis.lengthSq() < 1e-8) axis.set(0, 0, 1);
+    axis.normalize();
+    this.damage.setXYZW(this.slot, axis.x, axis.y, axis.z, Math.min(1, wound.loss));
+    this.damage.needsUpdate = true;
   }
 
   quiver(p: Vector3, at: Vector3, strength: number): void {
@@ -147,16 +170,40 @@ const press = /* glsl */ `
   }
 `;
 
+// Carry the radial depression in the material frame, before the existing
+// bending and contact planes. For p' = s(direction) * p, grad(s) is tangent.
+// The inverse-transpose up to scale is I - grad(s) * p^T / s.
+const recess = /* glsl */ `
+      vOrganCut = vec2(0.0);
+      if (aOrganDamage.w > 0.0) {
+        vec3 dir = across ? aOrganDamage.yxz : aOrganDamage.xyz;
+        float radius = max(1e-5, length(p));
+        vec3 ray = p / radius;
+        float d = dot(ray, dir);
+        float loss = sqrt(aOrganDamage.w);
+        float span = 0.19 + 0.96 * loss;
+        float f = clamp((d - 1.0) / span + 1.0, 0.0, 1.0);
+        float depth = min(0.62, 1.16 * loss);
+        float s = 1.0 - 0.18 * loss - depth * f * f * (3.0 - 2.0 * f);
+        vec3 grad = (-6.0 * depth * f * (1.0-f) / (span*radius)) * (dir - ray*d);
+        n -= grad * (dot(n,p) / s);
+        p *= s;
+        vOrganCut = vec2(f, min(1.0, loss * 6.0));
+      }
+`;
+
 /** Each end bends quadratically, with cubic compression along the long
  * axis. The transverse scale cancels the axial derivative, so det J = 1.
  * Both maps and their first derivatives agree at the fixed middle. */
 export function deformOrgan(vertex: string): string {
   return vertex
-    .replace('#include <common>', '#include <common>\nattribute vec4 aOrganLow;\nattribute vec4 aOrganHigh;' + (softMeshes() ? press : ''))
+    .replace('#include <common>', '#include <common>\nattribute vec4 aOrganLow;\nattribute vec4 aOrganHigh;' + (softMeshes() ? press : '') +
+      (Gore8.organs ? '\nattribute vec4 aOrganDamage;\nvarying vec2 vOrganCut;' : ''))
     .replace('#include <defaultnormal_vertex>', /* glsl */ `
       bool across = aOrganLow.w < 0.0;
       vec3 p = across ? position.yxz : position;
       vec3 n = across ? objectNormal.yxz : objectNormal;
+      ${Gore8.organs ? recess : ''}
       vec4 endLag = p.y < 0.0 ? aOrganLow : aOrganHigh;
       vec3 lag = across ? endLag.yxz : endLag.xyz;
       float u = p.y * abs(endLag.w);
