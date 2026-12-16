@@ -19,7 +19,7 @@
  * (`aFibre`: thin flesh burns away to the bone first). The surface is anatomy/interior.ts.
  */
 import * as THREE from 'three';
-import { TEETH } from './teeth';
+import { GAPE, TEETH } from './teeth';
 import { mulberry32 } from '../../core/math';
 import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
@@ -954,7 +954,7 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
   g.skinOver(fromBone, boneTo, fromIndex, indexTo, 0.0055 * s, bind, RED_MEAT, 1, bare);
   // Jaw vertices don't use limb UVs. Store the hinge displacement there so the
   // lower teeth, bone and muscle can open together without another vertex stream.
-  const c = Math.cos(0.32), sn = Math.sin(0.32);
+  const c = Math.cos(GAPE), sn = Math.sin(GAPE);
   for (let i = jawStart; i < g.count; i++) {
     if (g.part[i]! >> 3 !== FacePart.jaw) continue;
     const y = g.pos[i * 3 + 1]! - (yE - 0.016 * s), z = g.pos[i * 3 + 2]! - (jawZ - jawD - 0.012 * s);

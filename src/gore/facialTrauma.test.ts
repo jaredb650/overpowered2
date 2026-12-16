@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { FacePart } from '../characters/anatomy/build';
 import { MAX_WOUNDS, newWoundSpec, WOUND_TEXELS, WoundKind, WoundRegion } from '../characters/anatomy/wounds';
 import { SurfaceWoundBook } from '../characters/surfaceWounds';
-import { jawDentition, ROW, ROW_MASK } from '../characters/anatomy/teeth';
+import { GAPE, jawDentition, ROW, ROW_MASK, type FacePose } from '../characters/anatomy/teeth';
 import { HumanoidBone as B, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, CorpseHit, Ctx, DamageInfo, FaceFit } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { SeatedFace } from './seatedFace';
 import type { ChunkField } from './chunks';
 import { faceContact, FacialTrauma } from './facialTrauma';
 import { cranialCut, flapSites, rimHeight, sectionDistance, sectionGeometry, trimSection } from './cranial';
@@ -78,8 +80,170 @@ function setup() {
   const find = (part: string) => head.getObjectByName('wound:' + part);
   const crown = (corpse = false) => hit(new V(0.012, fit.eyeY + 0.068, 0.08), 0.029,
     new V(0.012, fit.eyeY + 0.068, -0.088), {}, 0.06, corpse);
-  return { c, head, effects, hit, register, spawn, step, find, camera, crown, throwPiece, fx, fields, drops, time };
+  return { c, head, effects, hit, register, spawn, step, find, camera, crown, throwPiece, fx, fields, drops, time, ctx };
 }
+
+describe('seated face motion', () => {
+  function fixture() {
+    const f = setup();
+    const written: number[][] = [];
+    Object.assign(f.c, {
+      setFacePose(p?: FacePose) {
+        written.push(p ? [p.jaw, p.left.x, p.left.y, p.right.x, p.right.y] : [0, 0, 0, 0, 0]);
+      },
+    });
+    return { ...f, written, last: () => written.at(-1) ?? [0, 0, 0, 0, 0] };
+  }
+  const bridge = new V(0.011, fit.mouthY + 0.035, 0.119);
+
+  it('uses both fitted surfaces, stronger at the nearer socket, with no response through the back', () => {
+    const test = (exiting: boolean) => {
+      const f = fixture();
+      if (exiting) f.hit(back, 0.009, bridge, {}, 0.021);
+      else f.hit(bridge, 0.021);
+      f.step();
+      const [jaw, lx, ly, rx, ry] = f.last();
+      expect(jaw).toBeGreaterThan(0.03);
+      expect(Math.hypot(lx, ly)).toBeGreaterThan(Math.hypot(rx, ry));
+      expect(lx).toBeGreaterThan(0);
+      expect(rx).toBeLessThan(0);
+      for (let i = 0; i < 70; i++) f.step();
+      expect(f.last()).toEqual([0, 0, 0, 0, 0]);
+      const count = f.written.length;
+      f.hit(back, 0.01);
+      f.step();
+      expect(f.written).toHaveLength(count);
+      return [jaw, lx, ly, rx, ry];
+    };
+    const near = test(false), far = test(true);
+    near.forEach((x, i) => expect(x).toBeCloseTo(far[i], 9));
+  });
+
+  it('adds another small contact mid-swing and then hands the arch to exactly one other owner', () => {
+    const a = fixture(), b = fixture();
+    for (const f of [a, b]) {
+      f.hit(bridge, 0.022);
+      f.step(); f.step();
+    }
+    const before = a.last()[0];
+    a.hit(new V(0.012, fit.mouthY, 0.096), 0.009, undefined, {}, 0, true);
+    a.step(); b.step();
+    expect(a.last()[0]).toBeGreaterThan(Math.max(before, b.last()[0]) + 0.01);
+    expect(a.last().slice(1)).toEqual(b.last().slice(1));
+    a.hit(jaw.clone().setX(-0.038));
+    a.step();
+    expect(a.last()[0]).toBe(0);
+    expect(a.find('hinged-jaw')).toBeTruthy();
+    a.hit(jaw.clone().setX(0.038));
+    a.step();
+    expect(a.find('hinged-jaw')).toBeUndefined();
+    expect(a.spawn.mock.calls.filter(c => c[0] === 'part:mandible')).toHaveLength(1);
+    a.effects.restore(a.c, a.effects.snapshot(a.c));
+    a.step();
+    expect(a.last()[0]).toBe(0);
+    expect(a.find('hinged-jaw')).toBeUndefined();
+    expect(a.spawn.mock.calls.filter(c => c[0] === 'part:mandible')).toHaveLength(1);
+  });
+
+  it('drops transient rotations on hide and restore, then loads again when the moving head stops', () => {
+    const f = fixture();
+    f.hit(bridge, 0.024);
+    f.step();
+    const saved = f.effects.snapshot(f.c);
+    expect(f.last()[0]).toBeGreaterThan(0);
+    f.camera.position.z = 11;
+    f.step();
+    expect(f.last()[0]).toBe(0);
+    f.camera.position.z = 0;
+    f.effects.restore(f.c, saved);
+    for (let i = 0; i < 80; i++) f.step();
+    expect(f.last()).toEqual([0, 0, 0, 0, 0]);
+    f.head.position.y -= 0.07;
+    f.step();
+    f.step(); f.step();
+    expect(f.last()[0]).toBeGreaterThan(0.04);
+    f.step(true);
+    expect(f.last()).toEqual([0, 0, 0, 0, 0]);
+    expect(f.find('face')).toBeUndefined();
+  });
+
+  it('yields each socket independently and never writes its rotation back after release', () => {
+    const f = fixture();
+    f.hit(bridge, 0.024);
+    f.step();
+    expect(f.last()[1]).toBeGreaterThan(0);
+    f.hit(left, 0.019);
+    f.step();
+    expect(f.last().slice(1, 3)).toEqual([0, 0]);
+    expect(f.last()[3]).toBeLessThan(0);
+    expect(f.find('eye')).toBeDefined();
+    f.hit(left, 0.019);
+    f.step();
+    expect(f.find('eye')).toBeUndefined();
+    expect(f.spawn.mock.calls.filter(c => c[0] === 'part:eyeball')).toHaveLength(1);
+    f.effects.restore(f.c, f.effects.snapshot(f.c));
+    f.hit(bridge, 0.024);
+    f.step();
+    expect(f.last().slice(1, 3)).toEqual([0, 0]);
+    expect(f.last()[3]).toBeLessThan(0);
+    expect(f.find('eye')).toBeUndefined();
+  });
+
+  it('clears an active pose during an execution, under resolution pressure or when hidden', () => {
+    for (const disable of ['scene', 'quality', 'starved', 'hidden']) {
+      const f = fixture();
+      f.hit(bridge, 0.024);
+      f.step();
+      expect(f.last()[0]).toBeGreaterThan(0);
+      if (disable === 'scene') Object.assign(f.ctx, { viewmodel: { execHands: { execActive: true } } });
+      if (disable === 'quality') Object.assign(f.ctx.render, { qualityLevel: 0 });
+      if (disable === 'starved') Object.assign(f.ctx.render, { dynamicResolution: { starved: true } });
+      if (disable === 'hidden') f.c.root.visible = false;
+      f.step();
+      expect(f.last()).toEqual([0, 0, 0, 0, 0]);
+      const count = f.written.length;
+      f.step();
+      expect(f.written).toHaveLength(count);
+    }
+  });
+
+  it('respects authored damage and the comparison switch', () => {
+    const f = fixture(), saved = Gore6.cranium;
+    try {
+      f.hit(bridge, 0.022, undefined, { source: 'execute_pistol' });
+      f.step();
+      Gore6.cranium = false;
+      f.hit(mouth, 0.017);
+      f.step();
+      expect(f.written).toHaveLength(0);
+    } finally { Gore6.cranium = saved; }
+  });
+
+  it('keeps the tongue clear and integrates the same interruption at 30, 60 and 120 Hz', () => {
+    const run = (hz: number) => {
+      const f = fixture(), drive = new SeatedFace(fit), matrix = f.head.matrixWorld.clone();
+      f.c.markFacePart(FacePart.gape);
+      const pose = [];
+      const random = vi.spyOn(Math, 'random');
+      try {
+        for (let i = 0; i < hz; i++) {
+          if (i === 0 || i === hz / 10) drive.hit(mouth, new V(0, 0, i ? 1 : -1), 0.023, i / hz);
+          drive.update(f.c, matrix, i / hz, 1 / hz);
+          if ((i + 1) % (hz / 30) === 0) pose.push(f.last()[0] || GAPE);
+        }
+        expect(random).not.toHaveBeenCalled();
+      } finally { random.mockRestore(); }
+      expect(Math.max(...pose)).toBeGreaterThan(GAPE + 0.07);
+      expect(Math.min(...pose)).toBeLessThan(GAPE - 0.04);
+      expect(Math.min(...pose)).toBeGreaterThanOrEqual(0.24);
+      expect(Math.max(...pose)).toBeLessThan(0.43);
+      expect(f.head.matrixWorld).toEqual(matrix);
+      return pose;
+    };
+    expect(run(30)).toEqual(run(60));
+    expect(run(120)).toEqual(run(60));
+  });
+});
 
 describe('facial trauma', () => {
   it('passes a later corpse contact through the posed head to the same socket without moving the pose', () => {

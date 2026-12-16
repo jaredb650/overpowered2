@@ -17,7 +17,9 @@ import { archetypeById, rigFor } from '../characters/archetypes';
 import { parseModel } from '../characters/model';
 import { buildInterior, FacePart, measureBody, Organ, Part } from '../characters/anatomy/build';
 import { lensContact, MASK, VISOR } from '../characters/anatomy/faceGear';
-import { Character, type ArchetypeData } from '../characters/Character';
+import { EXTRA_TEETH } from '../characters/anatomy/glsl';
+import { GAPE, JAW_UNIT, ROW, ROW_MASK } from '../characters/anatomy/teeth';
+import { Character, SeveredPart, type ArchetypeData } from '../characters/Character';
 import { humanoidRig, HumanoidBone as B } from '../characters/rig';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
@@ -424,6 +426,69 @@ describe('katana slice internals (Step 1)', () => {
     c.restore(snap);
     expect(height()).toBeCloseTo(cut);
     c.root.removeFromParent();
+  });
+
+  it('keeps the seated pose out of damage masks, CPU cuts, head handoffs and pooled snapshots', () => {
+    const c = spawnTrooper();
+    const frame = { jaw: 0.26, left: { x: -1 / 64, y: -1 / 64 }, right: { x: 0.09, y: -0.11 } };
+    c.openPatch(B.head, new THREE.Vector3(0, c.faceFit!.mouthY, 0.1).applyMatrix4(c.bones[B.head]!.matrixWorld), 0.06);
+    const at = trooperData.boneCount * 16 + EXTRA_TEETH * 4;
+    const words = (who: Character | SeveredPart) => Array.from(who.skeleton.boneMatrices!.slice(at, at + 4));
+    const high = () => words(c).map(w => w >> ROW);
+    c.setFacePose(frame);
+    const pose = high();
+    expect(pose[0]).toBe(Math.round(JAW_UNIT * Math.tan(frame.jaw / 2)));
+    expect(pose[2]).toBe(1023);
+    expect(c.chippedTeeth | c.missingTeeth).toBe(0);
+    c.damageTeeth(1 << 27, ROW_MASK | (1 << 23));
+    expect(high()).toEqual(pose);
+    expect(words(c)[2]).toBe(2 ** 24 - 1);
+    c.damageTeeth(1 << 4, 1 << 20);
+    expect(high()).toEqual(pose);
+    const missing = (1 << 27) | (1 << 4), chipped = (ROW_MASK & ~(1 << 4)) | (1 << 23) | (1 << 20);
+    expect(c.missingTeeth).toBe(missing);
+    expect(c.chippedTeeth).toBe(chipped);
+    const after = words(c).map(w => w & ROW_MASK);
+    const piece = new SeveredPart(trooperData);
+    piece.pose(c, B.head);
+    expect(words(piece)).toEqual(after);
+    const snap = c.snapshot();
+    expect(Array.from(snap.surface.slice(4 * EXTRA_TEETH, 4 * EXTRA_TEETH + 4))).toEqual(after);
+    expect(high()).toEqual(pose);
+    const cut = c.bakeInteriorPose()!;
+    c.setFacePose();
+    const neutral = c.bakeInteriorPose()!;
+    expect(cut.getAttribute('position').array).toEqual(neutral.getAttribute('position').array);
+    cut.dispose();
+    neutral.dispose();
+    c.reset();
+    expect(words(c)).toEqual([0, 0, 0, 0]);
+    c.restore(snap);
+    expect(words(c)).toEqual(after);
+    c.setLod(2);
+    c.setFacePose(frame);
+    expect(words(c)).toEqual(after);
+    c.root.removeFromParent();
+  });
+
+  it('recovers the actual lower arch pivot from each fitted offset at both detail levels', () => {
+    for (const g of [trooperData.interior!, trooperData.interiorFar!]) {
+      const s = g.userData.face.scale, centre = trooperData.bindPositions[B.head]!;
+      const y = centre.y + g.userData.face.mouthY + 0.05 * s;
+      const z = centre.z + g.userData.face.mouthZ - 0.092 * s;
+      const pos = g.getAttribute('position'), fibre = g.getAttribute('aFibre'), tint = g.getAttribute('aTint');
+      let count = 0, worst = 0;
+      const k = 0.5 / Math.tan(GAPE * 0.5);
+      for (let i = 0; i < pos.count; i++) {
+        const code = tint.getW(i);
+        if (code >> 3 !== FacePart.jaw || (code & 7) === Part.shard || (code & 7) === Part.tear) continue;
+        const a = fibre.getX(i), b = fibre.getY(i);
+        worst = Math.max(worst, Math.hypot(y - 0.5 * a + k * b - pos.getY(i), z - 0.5 * b - k * a - pos.getZ(i)));
+        count++;
+      }
+      expect(count).toBeGreaterThan(100);
+      expect(worst).toBeLessThan(1e-6);
+    }
   });
 
   it('keeps gaps on both dental arches at both detail levels and resets them on pool reuse', () => {

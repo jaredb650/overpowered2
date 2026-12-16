@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { FacePart } from '../characters/anatomy/build';
-import { TEETH } from '../characters/anatomy/teeth';
+import { GAPE, TEETH } from '../characters/anatomy/teeth';
 import type { CharacterInstance, FaceFit } from '../core/contracts';
 
 const delta = new THREE.Vector3();
 const centre = new THREE.Vector3();
-const c = Math.cos(0.32), sn = Math.sin(0.32);
+const c = Math.cos(GAPE), sn = Math.sin(GAPE);
 
 /** Test the actual arch, including the hinged lower row. The middle of the mark
  * removes crowns. Its fringe chips them or breaks an already damaged crown. */

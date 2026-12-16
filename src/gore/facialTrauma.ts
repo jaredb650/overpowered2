@@ -21,6 +21,7 @@ import { facePeel, peelFace } from './facePeel';
 import { HangingJaw, jawSupport, type JawPose } from './hangingJaw';
 import { fitFor } from './stumps';
 import { FaceStrand } from './faceMotion';
+import { SeatedFace } from './seatedFace';
 import { exitLining, faceWall, jawGeometry } from './faceParts';
 import { epochOf, type SliceField } from './sliced';
 import { eyeballGibAsset } from './stumps/faceDent';
@@ -39,6 +40,12 @@ const TONGUE = 1; // Local effects mask, separate from the character's missing-p
 const MOUTH = 2;
 const JAW = 1 << FacePart.jaw;
 const MAX_ACTIVE = 16;
+const SEATED_RANGE2 = 8 * 8;
+function seatedDetail(ctx: Ctx): boolean {
+  return Gore6.cranium && DevFlags.underSkin && DevFlags.layeredWounds && DevFlags.tornSurfaces &&
+    DevFlags.insideCap > 0 && DevFlags.cavitation > 0 && WoundTuning.level > 0 &&
+    ctx.render.qualityLevel !== 0 && !ctx.render.dynamicResolution?.starved && !ctx.viewmodel?.execHands?.execActive;
+}
 const MAX_PLATES = 4, MAX_PEELS = 2;
 const ray = new THREE.Raycaster(), contacts: THREE.Intersection[] = [];
 const normalMatrix = new THREE.Matrix3();
@@ -92,6 +99,7 @@ export interface FaceSnapshot {
   /** Initial lateral pull at the tongue and each socket, retained across corpse LOD changes. */
   bias: number[];
   wear?: RimWear[];
+  response?: number[];
 }
 interface Face extends FaceSnapshot {
   epoch: number;
@@ -102,6 +110,7 @@ interface Face extends FaceSnapshot {
   strands: Map<number, FaceStrand>;
   hinges: Map<FlapSite, SkullFlap>;
   swing?: HangingJaw;
+  seated?: SeatedFace;
   spill?: CrownSpill;
   material?: CranialMaterial;
   bleed?: HeadBleed;
@@ -313,6 +322,18 @@ export class FacialTrauma {
     if (opening) f ??= this.make(char);
     f?.material?.hit(entry, exiting ? local : undefined, this.ctx.time.elapsed,
       vel.copy(d.dir).transformDirection(inverse), entryR, wounds.exitRadius);
+    // A later small contact can reach the arch without opening another
+    // feature. Use the planner's current samples before the scratch vectors
+    // are reused. Only existing face owners can request secondary motion.
+    if (f && char.setFacePose && (f.features || f.exposed || features || peel) &&
+        ((char.organsGone ?? 0) & (BOTH_EYES | JAW)) !== (BOTH_EYES | JAW) &&
+        seatedDetail(this.ctx) && !d.source?.startsWith('execute_') &&
+        this.ctx.render.camera.position.distanceToSquared(point) < SEATED_RANGE2) {
+      const seated = f.seated ??= new SeatedFace(fit);
+      vel.copy(d.dir).transformDirection(inverse);
+      seated.hit(entry, vel, entryR, this.ctx.time.elapsed);
+      if (exiting) seated.hit(local, vel, wounds.exitRadius, this.ctx.time.elapsed);
+    }
     if (!f || !opening) return !!gear;
     const slot = cut ? cutSlot(f.cuts, cut, s) : -1;
     const opened = cut && slot < MAX_CUTS && char.openCranium?.(cut.centre, cut.half, cut.radius, cut.section, slot, cut.roll);
@@ -642,8 +663,13 @@ export class FacialTrauma {
       f.bleed?.impact(f.head, fit.scale, f.cuts, f.distance < 24 * 24);
       f.group.visible = false;
       if (f.distance < 24 * 24) this.nearby.push(f);
+      else f.seated?.pause(char);
     }
     if (this.nearby.length > MAX_ACTIVE) this.nearby.sort((a, b) => a.distance - b.distance);
+    for (let i = MAX_ACTIVE; i < this.nearby.length; i++) {
+      const f = this.nearby[i]!;
+      f.seated?.pause(f.char);
+    }
     for (let i = 0; i < Math.min(MAX_ACTIVE, this.nearby.length); i++) {
       const f = this.nearby[i]!, matrix = f.head.matrixWorld;
       f.group.visible = true;
@@ -656,6 +682,11 @@ export class FacialTrauma {
         f.wear = undefined;
       }
       f.material?.update(f.char, matrix, this.ctx.time.elapsed, dt, f.distance < 12 * 12);
+      if (f.seated) {
+        if (f.distance < SEATED_RANGE2 && f.char.root.visible && seatedDetail(this.ctx)) {
+          f.seated.update(f.char, matrix, this.ctx.time.elapsed, dt);
+        } else f.seated.pause(f.char);
+      }
       const before = f.spilled;
       if (f.spill && f.spilled !== SPILLED) f.spilled = f.spill.update(matrix, dt, this.chunks, f.disturbed);
       f.bleed?.drain(matrix, f.spilled !== before);
@@ -674,6 +705,7 @@ export class FacialTrauma {
   snapshot(char: CharacterInstance): FaceSnapshot | undefined {
     const f = this.faces.get(char);
     return f && { features: f.features, released: f.released, lips: f.lips.slice(), cuts: f.cuts.slice(), bias: f.bias.slice(),
+      response: f.seated?.response.slice() ?? f.response,
       flaps: f.flaps.slice(), exposed: f.exposed, lifted: f.lifted, hinge: f.hinge, pose: f.hinge ? f.swing?.snapshot() ?? f.pose : undefined,
       spillSlot: f.spillSlot, spilled: f.spilled, disturbed: f.disturbed, wear: f.material?.snapshot() ?? f.wear };
   }
@@ -681,14 +713,16 @@ export class FacialTrauma {
   restore(char: CharacterInstance, snap?: FaceSnapshot): void {
     if (!snap || !char.faceFit) return;
     this.forget(char);
-    Object.assign(this.make(char), snap, { restored: true, cuts: snap.cuts.slice(), flaps: snap.flaps.slice(),
+    const f = Object.assign(this.make(char), snap, { restored: true, cuts: snap.cuts.slice(), flaps: snap.flaps.slice(),
       lips: snap.lips.slice(), bias: snap.bias.slice() });
+    if (Gore6.cranium && snap.response && char.setFacePose) f.seated = new SeatedFace(char.faceFit, snap.response.slice());
   }
 
   forget(char: CharacterInstance): void {
     this.impacts.delete(char);
     const f = this.faces.get(char);
     if (!f) return;
+    if (f.epoch === epochOf(char)) f.seated?.pause(char);
     f.bleed?.stop();
     f.spill?.dispose();
     for (const strand of f.strands.values()) strand.dispose();

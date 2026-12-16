@@ -14,6 +14,7 @@ import type { Ctx } from '../../core/contracts';
 import { CAVITY_VERTEX, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
+import { EYE_UNIT, GAPE, JAW_UNIT, ROW } from './teeth';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
@@ -100,6 +101,40 @@ ${WOUND_REGION}
 ${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
+`;
+
+// aFibre.xy on the lower arch is (R(gape) - I) * arm. Invert that
+// constant matrix once to recover each vertex's actual lever. For the
+// eyes, aIn already points 45 percent of the way to the socket centre.
+// A tangent half angle rotates both the radius and its shading normal.
+const GAPE_TAN = Math.tan(GAPE / 2);
+const FACE_MOTION = /* glsl */ `
+  bool eye = vPart == ${Part.organ} && (vSub == ${FacePart.leftEye} || vSub == ${FacePart.rightEye});
+  if (jaw || eye) {
+    ivec4 motion = ivec4(op2Extra(${EXTRA_TEETH})) >> ${ROW};
+    int code = jaw ? motion.x : (vSub == ${FacePart.leftEye} ? motion.z : motion.w);
+    if (code != 0) {
+      vec3 radius, axis;
+      if (jaw) {
+        vec2 d = aFibre.xy;
+        // Include the loss from a chipped crown and any pulled muscle.
+        radius = vec3(0.0, -0.5 * d + vec2(d.y, -d.x) * ${0.5 / GAPE_TAN}) + (transformed - position);
+        // A tongue opening already applied its authored displacement. Turn
+        // only the difference so chipped crowns and light settle to that pose.
+        float t = float(code) / ${JAW_UNIT}.0;
+        if ((anatomy & ${1 << FacePart.gape}) != 0) t = (t - ${GAPE_TAN}) / (1.0 + t * ${GAPE_TAN});
+        axis = vec3(t, 0.0, 0.0);
+      } else {
+        radius = aIn * (charV - 1.0 / 0.45);
+        ivec2 xy = ((ivec2(code, code >> 5) + 16) & 31) - 16;
+        axis = vec3(-float(xy.y), float(xy.x), 0.0) / ${EYE_UNIT}.0;
+      }
+      float factor = 2.0 / (1.0 + dot(axis, axis));
+      vec3 r = cross(axis, radius), n = cross(axis, vBindN);
+      transformed += factor * (r + cross(axis, r));
+      vBindN += factor * (n + cross(axis, n));
+    }
+  }
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -207,7 +242,8 @@ const VERT_MAIN = /* glsl */ `
     transformed += aIn * charV;
   }
   int anatomy = int(op2Extra(${EXTRA_FIRE + 1}).z + 0.5);
-  bool jaw = vPart != ${Part.shard} && vSub == ${FacePart.jaw};
+  // A torn thread can also have subcode nine. It belongs to its own opening.
+  bool jaw = vPart != ${Part.shard} ${Gore6.cranium ? `&& vPart != ${Part.tear}` : ''} && vSub == ${FacePart.jaw};
   if (vPart == ${Part.tooth}) {
     ivec4 teeth = ivec4(op2Extra(${EXTRA_TEETH}));
     int bit = 1 << int(aFibre.z);
@@ -224,6 +260,7 @@ const VERT_MAIN = /* glsl */ `
     vFibre.xy = vec2(0.5, 0.0);
     if ((anatomy & ${1 << FacePart.gape}) != 0) transformed.yz += aFibre.xy;
   }
+  ${Gore6.cranium ? FACE_MOTION : ''}
   if ((vPart == ${Part.organ} || jaw) && vSub > 0 && ((anatomy >> vSub) & 1) == 1) transformed = vec3(0.0);
 }
 `;

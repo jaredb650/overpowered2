@@ -12,7 +12,7 @@ import { DevFlags } from '../core/devflags';
 import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
-import { ROW, ROW_MASK } from './anatomy/teeth';
+import { ROW, ROW_MASK, writeFacePose, type FacePose } from './anatomy/teeth';
 import { FacePart, Organ, Part } from './anatomy/build';
 import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
 import { fractureHeight } from './anatomy/cranialProfile';
@@ -1853,23 +1853,28 @@ export class Character implements CharacterInstance {
 
   get missingTeeth(): number {
     const o = this.extras + EXTRA_TEETH * 4;
-    return this.data[o]! | (this.data[o + 1]! << ROW);
+    return (this.data[o]! & ROW_MASK) | (this.data[o + 1]! << ROW);
   }
 
   get chippedTeeth(): number {
     const o = this.extras + EXTRA_TEETH * 4 + 2;
-    return this.data[o]! | (this.data[o + 1]! << ROW);
+    return (this.data[o]! & ROW_MASK) | ((this.data[o + 1]! & ROW_MASK) << ROW);
   }
 
   damageTeeth(missing: number, chipped: number): void {
     const o = this.extras + EXTRA_TEETH * 4;
     missing |= this.missingTeeth;
     chipped = (this.chippedTeeth | chipped) & ~missing;
-    this.data[o] = missing & ROW_MASK;
+    this.data[o] = (this.data[o]! & ~ROW_MASK) | (missing & ROW_MASK);
     this.data[o + 1] = missing >>> ROW;
-    this.data[o + 2] = chipped & ROW_MASK;
-    this.data[o + 3] = chipped >>> ROW;
+    this.data[o + 2] = (this.data[o + 2]! & ~ROW_MASK) | (chipped & ROW_MASK);
+    this.data[o + 3] = (this.data[o + 3]! & ~ROW_MASK) | (chipped >>> ROW);
     this.skeletonDirty = true;
+  }
+
+  setFacePose(pose?: FacePose): void {
+    if (pose && (!this.inside?.visible || !this.fullInside || this.lod !== 0 || !this.faceFit)) pose = undefined;
+    if (writeFacePose(this.data, this.extras + EXTRA_TEETH * 4, pose)) this.skeletonDirty = true;
   }
 
   markFacePart(id: number): void {
@@ -2028,6 +2033,7 @@ export class Character implements CharacterInstance {
     if (Gore4.aging) dst.set(this.data.subarray(this.extras + EXTRA_REOPEN * 4, this.extras + EXTRA_ALL * 4), dstOffset + EXTRA_REOPEN * 4);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
+    writeFacePose(dst, dstOffset + EXTRA_TEETH * 4);
     book.adopt(this.book, chain, this.a.time.elapsed);
     worn.adopt(this.worn);
     opens?.adopt(this.opens);
@@ -2097,6 +2103,7 @@ export class Character implements CharacterInstance {
       torsoTrauma: { ...this.torsoTrauma },
       gear, standIns,
     };
+    writeFacePose(snap.surface, EXTRA_TEETH * 4);
     if (Gore4.aging) snap.reopened = saveReopened(this.data, this.extras, this.a.time.elapsed);
     if (Gore6.aging && DevFlags.bloodMap) snap.paint = this.a.bloodPool?.paintOf(this, this.a.time.elapsed);
     if (Gore6.aging) snap.folds = captureEdges(this.inside);

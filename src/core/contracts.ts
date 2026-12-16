@@ -655,6 +655,8 @@ export interface CharacterInstance {
   readonly missingTeeth?: number;
   readonly chippedTeeth?: number;
   damageTeeth?(missing: number, chipped: number): void;
+  /** Render-only hinge and socket motion while these parts remain seated. */
+  setFacePose?(pose?: import('../characters/anatomy/teeth').FacePose): void;
   /** A fitted cranial opening. Its centre and half-vector are in head space. */
   openCranium?(centre: THREE.Vector3, half: THREE.Vector3, radius: number, section: boolean, slot: number, roll?: number): boolean;
   /** Emissive flash on hit. */

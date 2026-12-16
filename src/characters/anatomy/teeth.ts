@@ -2,6 +2,35 @@
  * The mesh, contact test and loose jaw all use the same ordering. */
 export const ROW = 14;
 export const ROW_MASK = (1 << ROW) - 1;
+/** Rotation already fitted into the lower arch's aFibre.xy in build.ts. */
+export const GAPE = 0.32;
+
+/** Transient rotations on the seated anatomy. Eye pairs are tangents of
+ * half angles, in the head's horizontal and vertical directions. */
+export interface FacePose {
+  jaw: number;
+  left: { x: number; y: number };
+  right: { x: number; y: number };
+}
+
+// The ten spare bits above each 14-bit tooth mask fit exactly even on a
+// completely stripped row. Zero means use the authored pose. Never carry a
+// transient rotation through a pool, far bake or split as permanent damage.
+export const JAW_UNIT = 4096;
+export const EYE_UNIT = 64;
+function tilt(x: number, y: number): number {
+  return (Math.round(x * EYE_UNIT) & 31) | ((Math.round(y * EYE_UNIT) & 31) << 5);
+}
+export function writeFacePose(data: Float32Array, at: number, pose?: FacePose): boolean {
+  const jaw = (data[at]! & ROW_MASK) | (pose ? Math.round(Math.tan(pose.jaw * 0.5) * JAW_UNIT) << ROW : 0);
+  const left = (data[at + 2]! & ROW_MASK) | (pose ? tilt(pose.left.x, pose.left.y) << ROW : 0);
+  const right = (data[at + 3]! & ROW_MASK) | (pose ? tilt(pose.right.x, pose.right.y) << ROW : 0);
+  if (jaw === data[at] && left === data[at + 2] && right === data[at + 3]) return false;
+  data[at] = jaw;
+  data[at + 2] = left;
+  data[at + 3] = right;
+  return true;
+}
 export const TEETH = Array.from({ length: ROW * 2 }, (_, id) => {
   const lower = id >= ROW, slot = id % ROW;
   const u = -0.93 + 1.86 * slot / (ROW - 1);
