@@ -169,7 +169,7 @@ export class SheetRunoff {
     const { position: p, normal: n, velocity: v, beadSeed: seed, size } = s;
     this.surface.hold(c);
     const carried = hops < HOPS && s.at + 0.12 < until && this.land(now, s, this.surface, ink, hops, until);
-    if (!carried && !this.pools.collect(now, p, n, v, ink, seed!, c)) {
+    if (!carried && !this.pools.collect(now, p, n, v, ink, seed!, c, false, hops)) {
       this.core.ctx.render.decals.bead?.(p, n, size, seed!);
       this.stock.residue += ink;
     }
@@ -250,14 +250,32 @@ export class SheetRunoff {
   /** A wet face follows translation and yaw while the head runs down it.
    * The contact below is measured again at release, including a panel
    * inserted while the bead was moving. */
-  private follow(r: Run): boolean {
+  private follow(r: Run, now: number): boolean | 'waiting' {
     const s = r.wall, c = s.collider!;
     if (!c.isValid() || !c.isEnabled()) return false;
     c.translation(at);
     c.rotation(turn);
     if (!s.center.equals(at) || !s.rotation.equals(turn)) {
       inverse.copy(s.rotation).invert().premultiply(turn);
-      if (Math.abs(inverse.x) + Math.abs(inverse.z) > 0.001) return false;
+      if (Math.abs(inverse.x) + Math.abs(inverse.z) > 0.001) {
+        // The wall is tipping away. Detach its visible tip in the new
+        // pose instead of discarding the dose or drawing a vertical
+        // streak through the box. Keep the original travel budget.
+        const d = r.length * smoothstep(0, r.travel, now - r.start);
+        side.crossVectors(r.face, DOWN).normalize();
+        probe.copy(r.root).addScaledVector(DOWN, d).addScaledVector(side, r.offset(d)).addScaledVector(r.face, r.radius);
+        probe.sub(s.center).applyQuaternion(inverse).add(at);
+        velocity.copy(r.face).applyQuaternion(inverse).multiplyScalar(0.15).addScaledVector(DOWN, 0.18);
+        if (this.flights.release(now, probe, velocity, r.ink, r.seed, 1.45, r.hops + 1, r.until)) {
+          r.ink = 0;
+          this.stats.drips++;
+        } else if (now < r.until && r.hops < HOPS) {
+          // The flight slots filled after this wall accepted the dose.
+          // Keep its original local anchor and retry until its deadline.
+          return 'waiting';
+        }
+        return false;
+      }
       r.root.sub(s.center).applyQuaternion(inverse).add(at);
       r.face.applyQuaternion(inverse);
       s.center.copy(at);
@@ -295,7 +313,7 @@ export class SheetRunoff {
     if (obstruction && h.normal.y >= 0.6 && h.collider) {
       const c = h.collider;
       if (!this.flow.feed(r.release, h.point, h.normal, DOWN, sizeOf(ink), r.seed, c, true, ink, r.hops + 1, r.until) &&
-          !this.pools.collect(now, h.point, h.normal, DOWN, ink, r.seed, c)) {
+          !this.pools.collect(now, h.point, h.normal, DOWN, ink, r.seed, c, false, r.hops + 1)) {
         this.core.ctx.render.decals.bead?.(h.point, h.normal, sizeOf(ink), r.seed);
         this.stock.residue += ink;
       }
@@ -349,8 +367,11 @@ export class SheetRunoff {
     const spills = this.flights.stats.spills;
     for (const r of this.runs) {
       if (!r.wall.collider) continue;
+      const measured = !!r.ink;
+      const tracking = measured && enabled && this.follow(r, now);
+      if (tracking === 'waiting') continue;
       if (Gore4.liquid && DevFlags.liquidSheets && !this.core.stains.capturing &&
-          (r.ink ? enabled && this.follow(r) && eye.distanceToSquared(r.root) < 64 :
+          (measured ? tracking && eye.distanceToSquared(r.root) < 64 :
             (r.falling || r.wall.valid()) && (!r.floor.collider || r.floor.valid()))) {
         if (now < r.release) {
           if (pairs >= SECTIONS) {

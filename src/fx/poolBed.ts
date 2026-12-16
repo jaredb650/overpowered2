@@ -11,6 +11,8 @@ const v = new Vector3(), pivot = new Vector3(), half = new Vector3(), origin = n
 const u = new Vector3(), w = new Vector3(), down = new Vector3();
 const inv = new Quaternion(), rot = new Quaternion();
 const delta = new Float64Array(count);
+// At most four sides of the rectangular intersection with the tile.
+const border = new Int16Array(4 * N);
 const neighbours = [1, -1, N, -N];
 
 /** Work in the receiver's own XZ plane. A cell holds a share of the
@@ -27,10 +29,17 @@ export class PoolBed implements PoolField {
   private readonly rim = new Uint8Array(count);
   private readonly blocked = new Uint8Array(count);
   private readonly mask = new Uint8Array(count);
-  private readonly leaving = new Float64Array(count);
+  // A wet band is at most seven cells wide and three deep.
+  private readonly leaving = new Float64Array(21);
+  private readonly debitCells = new Int16Array(21);
+  private readonly band = new Float64Array(7);
+  private readonly outlets = new Int16Array(4);
+  private readonly retry = new Float64Array(4);
+  private pending = 0;
   private readonly obstacles: Collider[] = [];
   private support!: FixedSurface;
-  private peer?: PoolBed;
+  private source?: PoolBed;
+  private receiver?: PoolBed;
   private slab?: RAPIER.Cuboid;
   private at = 0;
   private steps = 0;
@@ -60,7 +69,8 @@ export class PoolBed implements PoolField {
     this.confined = false;
     this.first = this.at = this.scanAt = now;
     this.drainAt = now + 0.14;
-    this.outlet = -1;
+    this.outlets.fill(-1);
+    this.retry.fill(0);
     this.presses = this.displaced = 0;
     this.origin.copy(p);
     // Key the outermost row to a real edge. Two flush neighbours then
@@ -88,8 +98,12 @@ export class PoolBed implements PoolField {
   }
 
   move(now: number, q: Quaternion): void {
-    this.split();
+    this.surveyed = false;
     this.scanAt = now;
+    // Keep both stencils when panels travel together. Each neighbour
+    // recomputes its coverage in the new pose, even if already at rest.
+    if (this.source) this.source.changed = this.changed = true;
+    if (this.receiver) this.receiver.changed = this.changed = true;
     // A previously quiet pool can run again when its support tilts.
     // Ignore tiny shifts and yaw about the world vertical.
     const before = v.set(0, -1, 0).applyQuaternion(inv.copy(this.support.rotation).invert());
@@ -99,33 +113,39 @@ export class PoolBed implements PoolField {
     this.first = now;
   }
 
-  join(other?: PoolBed): void {
-    if (!other || this.peer === other) return;
-    this.split();
-    other.split();
-    this.peer = other;
-    other.peer = this;
+  /** Only the most recent inlet and outlet contribute filter samples.
+   * These links neither own liquid nor grant permission to drain. */
+  join(other: PoolBed, now: number, inlet: Vector3): void {
+    const side = Math.abs(inlet.x) > Math.abs(inlet.z) ? (inlet.x > 0 ? 1 : 0) : (inlet.z > 0 ? 3 : 2);
+    this.retry[side] = now + 0.42;
+    if (this.source === other) return;
+    this.unlinkSource();
+    other.receiver?.unlinkSource();
+    this.source = other;
+    other.receiver = this;
     this.changed = other.changed = true;
   }
 
+  private unlinkSource(): void {
+    if (!this.source) return;
+    this.changed = this.source.changed = true;
+    this.source.receiver = undefined;
+    this.source = undefined;
+  }
+
   split(): void {
-    if (!this.peer) return;
-    this.changed = this.peer.changed = true;
-    this.peer.peer = undefined;
-    this.peer = undefined;
+    this.unlinkSource();
+    this.receiver?.unlinkSource();
   }
 
   /** The edge stencil of a wet seam should see the other wet edge,
    * not a strip of air. Copy only colour samples across the join. The
    * real liquid remains on its own panel and follows it when separated. */
-  private bridge(other: PoolBed): void {
+  private bridge(other: PoolBed, n: number): void {
     const a = this.support, b = other.support;
     inv.copy(b.rotation).invert();
-    for (let i = N + 1; i < count - N - 1; i++) {
-      if (this.rim[i] !== lip || this.blocked[i] !== lip) continue;
-      let adjacent = false;
-      for (const d of neighbours) if (this.h[i + d]! > cell * 0.08) { adjacent = true; break; }
-      if (!adjacent) continue;
+    for (let k = 0; k < n; k++) {
+      const i = border[k]!;
       v.copy(this.origin);
       v.x += (i % N - mid) * DX;
       v.z += (Math.floor(i / N) - mid) * DX;
@@ -173,8 +193,23 @@ export class PoolBed implements PoolField {
       !this.blocked[this.index(p)];
   }
 
-  add(now: number, p: Vector3, ink: number): void {
+  add(now: number, p: Vector3, ink: number, sender?: PoolBed): void {
     const i = this.index(p);
+    if (sender && this.surveyed) {
+      // Preserve the width of an incoming ribbon on aligned edges.
+      // Fold anything cut off by a corner or rail into the checked
+      // landing cell. Unsurveyed and skewed joins start there too.
+      const along = sender.outward.x ? u.set(0, 0, 1) : u.set(1, 0, 0);
+      along.applyQuaternion(sender.support.rotation).applyQuaternion(inv.copy(this.support.rotation).invert());
+      const step = Math.abs(along.x) > 0.998 ? Math.sign(along.x) : Math.abs(along.z) > 0.998 ? N * Math.sign(along.z) : 0;
+      if (step) for (let sign = -1; sign <= 1; sign += 2) for (let k = 1; k <= 3; k++) {
+        const j = i + step * sign * k;
+        if (this.blocked[j]) break;
+        const q = Math.min(ink, sender.band[3 + sign * k]!);
+        this.h[j] = this.h[j]! + q;
+        ink -= q;
+      }
+    }
     this.h[i] = this.h[i]! + ink;
     this.steps = 88;
     this.changed = true;
@@ -297,10 +332,15 @@ export class PoolBed implements PoolField {
    * wetted channels a much lower one. Keep equal and opposite changes. */
   private flow(): void {
     const h = this.h, b = this.blocked;
+    // A tilted wet face keeps a thin film behind the receding front.
+    // Without this hold every last cell piles up against each joint.
+    const hold = cell * Math.min(0.14, Math.abs(down.x) + Math.abs(down.z));
     delta.fill(0);
     for (let i = N + 1; i < count - N - 1; i++) {
       const a = h[i]!;
       if (a < 1e-7 || b[i]) continue;
+      const mobile = a - hold * this.grain[i]!;
+      if (mobile <= 0) continue;
       for (let k = 0; k < 4; k++) {
         const j = i + neighbours[k]!;
         if (b[j]) {
@@ -311,7 +351,7 @@ export class PoolBed implements PoolField {
         const pin = this.grain[j]! * (h[j]! < cell * 0.14 ? 1.05 : 0.034);
         const excess = a - h[j]! + cell * (g * 2.8 - pin);
         if (excess <= 0) continue;
-        const q = Math.min(a, excess) * 0.212;
+        const q = Math.min(mobile, excess) * 0.212;
         delta[i] = delta[i]! - q;
         delta[j] = delta[j]! + q;
       }
@@ -335,12 +375,14 @@ export class PoolBed implements PoolField {
     if (!this.changed) return false;
     this.changed = false;
     this.dirty = true;
-    let x0 = mid, z0 = mid, x1 = mid, z1 = mid;
-    let best = 0;
-    this.outlet = -1;
+    let x0 = mid, z0 = mid, x1 = mid, z1 = mid, n = 0;
+    this.outlets.fill(-1);
     for (let i = N + 1; i < count - N - 1; i++) {
       if (this.rim[i] === lip) {
         this.pixels[i * 2] = this.pixels[i * 2 + 1] = 0;
+        if ((this.source || this.receiver) && this.blocked[i] === lip &&
+            (this.h[i - 1]! > cell * 0.08 || this.h[i + 1]! > cell * 0.08 ||
+             this.h[i - N]! > cell * 0.08 || this.h[i + N]! > cell * 0.08)) border[n++] = i;
         continue;
       }
       const level = this.h[i]! / cell;
@@ -353,17 +395,15 @@ export class PoolBed implements PoolField {
       if (this.pixels[i * 2]! < 84) continue;
       x0 = Math.min(x0, x); x1 = Math.max(x1, x);
       z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-      if (level < 0.55 || level <= best || this.blocked[i]) continue;
+      if (level < 0.55 || this.blocked[i]) continue;
       for (let k = 0; k < 4; k++) {
-        const d = neighbours[k]!;
-        if (this.blocked[i + d] !== lip) continue;
-        this.outlet = i;
-        this.outward.set(k < 2 ? d : 0, 0, k < 2 ? 0 : d / N);
-        best = level;
-        break;
+        if (this.blocked[i + neighbours[k]!] !== lip) continue;
+        const j = this.outlets[k]!;
+        if (j < 0 || this.h[i]! > this.h[j]!) this.outlets[k] = i;
       }
     }
-    if (this.peer) this.bridge(this.peer);
+    if (this.source) this.bridge(this.source, n);
+    if (this.receiver) this.bridge(this.receiver, n);
     // A symmetric impact can have a ragged outline without moving the
     // contact point used for a subsequent impulse.
     if (Math.abs(x0 + x1 - 2 * mid) <= 3) {
@@ -388,16 +428,27 @@ export class PoolBed implements PoolField {
   /** Only the wet band at a real lip can leave. The owner validates the
    * receiver or allocates an airborne parcel before committing the debit. */
   offer(now: number): number {
-    const i = this.outlet;
-    if (i < 0 || now < this.drainAt || now - this.first > 3.4) return 0;
+    if (!this.surveyed || now < this.drainAt || now - this.first > 3.4) return 0;
+    let i = -1;
+    for (let k = 0; k < 4; k++) {
+      const j = this.outlets[k]!;
+      if (j >= 0 && now >= this.retry[k]! && (i < 0 || this.h[j]! > this.h[i]!)) {
+        i = j;
+        this.outlet = k;
+      }
+    }
+    if (i < 0) return 0;
+    const outward = neighbours[this.outlet]!;
+    this.outward.set(this.outlet < 2 ? outward : 0, 0, this.outlet < 2 ? 0 : outward / N);
     this.edge.copy(this.origin);
     this.edge.x += (i % N - mid) * DX;
     this.edge.z += (Math.floor(i / N) - mid) * DX;
-    const inward = -this.outward.x - N * this.outward.z;
+    const inward = -outward;
     const side = inward === 1 || inward === -1 ? N : 1;
     let amount = 0;
-    this.leaving.fill(0);
-    for (const sign of [-1, 1]) for (let k = sign < 0 ? 0 : 1; k <= 3; k++) {
+    this.pending = 0;
+    this.band.fill(0);
+    for (let sign = -1; sign <= 1; sign += 2) for (let k = sign < 0 ? 0 : 1; k <= 3; k++) {
       const start = i + sign * k * side;
       if (this.blocked[start] !== 0 || this.blocked[start - inward] !== lip) break;
       for (let d = 0; d < 3; d++) {
@@ -405,15 +456,29 @@ export class PoolBed implements PoolField {
         if (this.blocked[j]) break;
         const q = Math.max(0, this.h[j]! - cell * 0.15) * (0.82 - d * 0.22);
         amount += q;
-        this.leaving[j] = q;
+        this.band[3 + sign * k] = this.band[3 + sign * k]! + q;
+        this.debitCells[this.pending] = j;
+        this.leaving[this.pending++] = q;
       }
     }
+    if (amount < 0.024) this.retry[this.outlet] = now + 0.12;
     return amount;
   }
 
-  debit(now: number): void {
-    for (let i = 0; i < count; i++) this.h[i] = this.h[i]! - this.leaving[i]!;
-    this.drainAt = now + 0.32;
+  /** A blocked or upstream lip must not starve the other three edges. */
+  reject(now: number): void {
+    this.retry[this.outlet] = now + 0.48;
+  }
+
+  debit(now: number, joined: boolean): void {
+    for (let k = 0; k < this.pending; k++) {
+      const i = this.debitCells[k]!;
+      this.h[i] = this.h[i]! - this.leaving[k]!;
+    }
+    this.pending = 0;
+    // A continuous film crosses a joint sooner than a pendant drop
+    // can gather and break away. Both still need a fresh lip check.
+    this.drainAt = now + (joined ? 0.16 : 0.32);
     this.changed = true;
     this.steps = Math.max(this.steps, 34);
   }

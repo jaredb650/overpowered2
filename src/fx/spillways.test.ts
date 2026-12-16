@@ -1,0 +1,281 @@
+import { MeshStandardMaterial, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Ctx } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
+import { WetContacts } from '../gore/wetContact';
+import { Physics } from '../physics/Physics';
+import { Decals } from '../render/Decals';
+import { BED_SIZE } from '../render/poolField';
+import type { MaterialPatcher } from '../render/materials/patch';
+import type { BakedSet } from '../render/materials/TextureBaker';
+import type { FxCore } from './core';
+import { LiquidSheets } from './liquid';
+import { HOPS, type Collider } from './liquidFlight';
+
+const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+const up = v(0, 1), hinge = v(0, 1), axis = v(0, 0, 1);
+
+async function rig() {
+  const physics = await Physics.create();
+  onTestFinished(() => { vi.restoreAllMocks(); physics.world.free(); });
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 1.6, 1.1);
+  camera.updateMatrixWorld();
+  const decals = new Decals({ apply: (m: MeshStandardMaterial) => m } as unknown as MaterialPatcher, {} as BakedSet);
+  const time = { elapsed: 0 };
+  const wet = new WetContacts({ time } as Ctx);
+  const gore = {
+    sheetDeposit(p: Vector3, n: Vector3, radius: number, ink: number, support?: Collider, dose?: { remaining: number }) {
+      wet.sheet(wet.id(this), p, n, radius, ink, support, dose);
+    },
+  };
+  const render = { camera, decals, qualityLevel: 3, dynamicResolution: { starved: false } };
+  const liquid = new LiquidSheets({ ctx: { physics, render, gore }, stains: { capturing: false },
+    bloodHose: { filmPair() {}, finishFilm() {} } } as unknown as FxCore);
+  const { stock, pools, flights } = liquid.runoff;
+  const ray = vi.spyOn(physics, 'raycastInto');
+  const scan = vi.spyOn(physics.world, 'intersectionsWithShape');
+  const box = (x: number, y: number, half: number, z = 0, depth = 0.32) =>
+    physics.addStaticBox(v(x, y - 0.04, z), v(half, 0.04, depth), null, 'concrete');
+
+  function tick(now: number) {
+    time.elapsed = now;
+    liquid.sync(now);
+    wet.update();
+    expect(scan.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(scan.mock.calls.length + ray.mock.calls.length).toBeLessThanOrEqual(6);
+    scan.mockClear();
+    ray.mockClear();
+    expect(liquid.balance().error).toBeCloseTo(0, 11);
+  }
+
+  function deposit(c: Collider, p: Vector3, ink: number, hops = 0) {
+    expect(pools.collect(time.elapsed, p, up, v(), ink, 0.38, c, false, hops)).toBe(true);
+    stock.issued += ink;
+  }
+
+  return { physics, render, wet, liquid, stock, pools, flights, tick, box, deposit };
+}
+
+type Rig = Awaited<ReturnType<typeof rig>>;
+function bridge(f: Rig, span = 0.064) {
+  const plates = [-0.25, span * 0.5, span * 1.5];
+  const panels = plates.map((x, i) => f.box(x, 1, i ? span / 2 : 0.25));
+  const tray = f.box(0.24, 0.46, 0.39);
+  f.physics.step(1 / 60);
+  function tip(angle: number) {
+    const q = new Quaternion().setFromAxisAngle(axis, -angle);
+    panels.forEach((c, i) => {
+      c.setTranslation(v(plates[i], -0.04).applyQuaternion(q).add(hinge));
+      c.setRotation(q);
+    });
+    f.physics.step(1 / 60);
+  }
+  return { panels, tray, tip };
+}
+
+describe('one supply across connected wet surfaces', () => {
+  it.each([7, 60, 120])('reaches a lower receiver after tipping two joints at %i Hz', async hz => {
+    const f = await rig(), { panels, tray, tip } = bridge(f);
+    const rng = vi.spyOn(Math, 'random');
+    f.deposit(panels[0]!, v(-0.036, 1), 1.86);
+    for (let i = 0; i <= 7 * hz; i++) {
+      if (i / hz > 0.48 && i / hz < 1.28) tip(Math.min(0.41, (i / hz - 0.48) * 0.72));
+      f.tick(i / hz);
+    }
+    expect(f.pools.stats.seams).toBeGreaterThanOrEqual(2);
+    expect(f.pools.stats.carried).toBe(3);
+    expect(f.pools.stats.drains).toBeGreaterThan(0);
+    // A steady arrival keeps using its field. A distant splash on the tray
+    // can leave a second spot. Every spill actually reaches a support.
+    expect(f.pools.stats.formed).toBeLessThanOrEqual(5);
+    expect(f.flights.stats.landed).toBe(f.pools.stats.drains);
+    expect(f.liquid.balance()).toMatchObject({ issued: 1.86, lost: 0, air: 0, wall: 0 });
+    const caught = f.wet.find(0, v(0.17, 0.46), up, tray)!;
+    expect(caught.remaining).toBeGreaterThan(0.8);
+    const available = caught.remaining;
+    tray.setTranslation(v(0.84, 0.42));
+    f.physics.step(1 / 60);
+    f.tick(7.1);
+    expect(f.wet.boot({}, 0.17, 0.46, 0)).toBe(0);
+    expect(f.wet.boot({}, 0.77, 0.46, 0)).toBe(4);
+    expect(caught.remaining).toBeCloseTo(available - 0.48, 10);
+    f.tick(7.2);
+    expect(f.stock.picked).toBeCloseTo(0.48, 10);
+    f.tick(20);
+    expect(f.pools.stats.live).toBe(0);
+    expect(f.stock.residue).toBeCloseTo(1.86 - 0.48, 10);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('bridges both edges of a wet middle plate and releases the stencil on separation', async () => {
+    const f = await rig(), { panels } = bridge(f);
+    f.deposit(panels[0]!, v(-0.036, 1), 1.86);
+    for (let i = 0; i < 46; i++) f.tick(i / 60);
+    const middle = f.pools['slots'].find(r => r.support.collider === panels[1])!;
+    const tile = middle.dose.bed!;
+    const sides = () => {
+      const columns = new Set<number>();
+      for (let j = 0; j < BED_SIZE * BED_SIZE; j++) {
+        if (tile.pixels[2 * j] === 255) columns.add(j % BED_SIZE);
+      }
+      return columns.size;
+    };
+    expect(sides()).toBe(2);
+    const ink = middle.dose.ink;
+    panels[1]!.setTranslation(v(0.032, 0.96, 0.8));
+    f.physics.step(1 / 60);
+    f.tick(0.76);
+    expect(sides()).toBe(0);
+    expect(tile.ink).toBeCloseTo(ink, 10);
+    expect(f.wet.find(0, v(0.032, 1), up, panels[1]!)).toBeNull();
+    expect(f.wet.find(0, v(0.032, 1, 0.8), up, panels[1]!)).not.toBeNull();
+    f.physics.world.removeCollider(panels[1]!, false);
+    f.tick(0.78);
+    expect(tile.active).toBe(false);
+    expect(f.wet.boot({}, 0.032, 1, 0.8)).toBe(0);
+  });
+
+  it('refuses an earlier support even after it moves to the far end of the chain', async () => {
+    const f = await rig(), { panels } = bridge(f);
+    const first = panels[0]!, last = panels[2]!;
+    f.deposit(first, v(-0.036, 1), 1.86);
+    for (let i = 0; i <= 24; i++) f.tick(i / 60);
+    expect(f.wet.find(0, v(0.11, 1), up, last)).not.toBeNull();
+    // The first support now adjoins the *outlet* of the third. Another
+    // real arrival there must not erase the existing material's history.
+    first.setTranslation(v(0.378, 0.96));
+    f.physics.step(1 / 60);
+    const arrivals = vi.spyOn(f.pools, 'collect');
+    f.deposit(last, v(0.117, 1), 1.05);
+    for (let i = 25; i < 200; i++) f.tick(i / 60);
+    expect(arrivals.mock.calls.some(args => args[6] === first)).toBe(false);
+    expect(f.wet.find(0, v(0.145, 1), up, first)).toBeNull();
+    expect(f.wet.find(0, v(0.117, 1), up, last)!.remaining).toBeGreaterThan(1);
+    expect(f.stock.issued).toBeCloseTo(2.91, 12);
+  });
+
+  it('honours the shared hop limit, then forgets it on slot reuse', async () => {
+    const f = await rig(), { panels } = bridge(f);
+    const p = v(-0.036, 1);
+    f.deposit(panels[0]!, p, 1.86, HOPS - 1);
+    for (let i = 0; i <= 90; i++) f.tick(i / 60);
+    expect(f.pools.stats.seams).toBeGreaterThan(0);
+    expect(f.pools.stats).toMatchObject({ formed: 2, drains: 0 });
+    const old = f.wet.find(0, v(0.03, 1), up, panels[1]!)!;
+    expect(old.remaining).toBeGreaterThan(0.1);
+    f.liquid.clear();
+    f.deposit(panels[0]!, p, 1.86);
+    for (let i = 91; i <= 240; i++) f.tick(i / 60);
+    expect(old.remaining).toBe(0);
+    expect(f.pools.stats.drains).toBeGreaterThan(0);
+    expect(f.stock.issued).toBe(1.86);
+  });
+
+  it('crosses three flat joints when a middle panel has its local axes turned sideways', async () => {
+    const f = await rig();
+    const source = f.box(-0.25, 1, 0.25);
+    f.box(0.024, 1, 0.024);
+    const turning = f.box(0.072, 1, 0.32, 0, 0.024);
+    turning.setRotation(new Quaternion().setFromAxisAngle(up, Math.PI / 2));
+    f.box(0.120, 1, 0.024);
+    const receiver = f.box(0.24, 0.42, 0.39);
+    f.physics.step(1 / 60);
+    f.deposit(source, v(-0.018, 1), 1.10);
+    for (let i = 0; i < 360; i++) f.tick(i / 60);
+    expect(f.pools.stats.formed).toBe(5);
+    expect(f.pools.stats.seams).toBeGreaterThanOrEqual(3);
+    expect(f.liquid.runoff.stats.runs).toBeGreaterThan(0);
+    expect(f.stock.lost).toBe(0);
+    expect(f.wet.find(0, v(0.17, 0.42), up, receiver)).not.toBeNull();
+  });
+
+  it('will not conduct through a raised bank or past a panel that has slid away', async () => {
+    const f = await rig(), { panels } = bridge(f);
+    panels[1]!.setTranslation(v(0.032, 0.972));
+    f.physics.step(1 / 60);
+    f.deposit(panels[0]!, v(-0.018, 1), 1.1);
+    for (let i = 0; i < 36; i++) f.tick(i / 60);
+    expect(f.pools.stats).toMatchObject({ seams: 0, drains: 0, formed: 1 });
+    panels[1]!.setTranslation(v(0.032, 0.96, 0.7));
+    f.physics.step(1 / 60);
+    for (let i = 36; i < 180; i++) f.tick(i / 60);
+    expect(f.pools.stats.seams).toBe(0);
+    expect(f.pools.stats.drains).toBeGreaterThan(0);
+    expect(f.wet.find(0, v(0.032, 1, 0.7), up, panels[1]!)).toBeNull();
+  });
+
+  it('leaves the dose on its support while all twenty receivers are occupied', async () => {
+    const f = await rig(), { panels } = bridge(f);
+    const filler = f.box(0, 0.1, 4, 1.5);
+    f.physics.step(1 / 60);
+    f.deposit(panels[0]!, v(-0.036, 1), 1.86);
+    for (let i = -9; i <= 9; i++) f.deposit(filler, v(0.3 * i, 0.1, 1.5), 0.02);
+    for (let i = 0; i <= 90; i++) f.tick(i / 60);
+    expect(f.pools.stats).toMatchObject({ formed: 20, live: 20, seams: 0, drains: 0 });
+    expect(f.wet.find(0, v(-0.036, 1), up, panels[0]!)!.remaining).toBe(1.86);
+    f.physics.world.removeCollider(filler, false);
+    f.physics.step(1 / 60);
+    f.tick(91 / 60);
+    expect(f.stock.residue).toBeCloseTo(19 * 0.02, 10);
+    for (let i = 92; i < 210; i++) f.tick(i / 60);
+    expect(f.pools.stats.seams).toBeGreaterThan(0);
+  });
+
+  it('declines an open spill while every flight is busy, then spends only accepted drops', async () => {
+    const f = await rig(), { panels, tip } = bridge(f);
+    f.deposit(panels[2]!, v(0.11, 1), 0.96);
+    tip(0.34);
+    for (let i = 0; i < 16; i++) {
+      expect(f.flights.release(1.2, v(0.45, 0.53), v(0, -0.2), 0.014, 0.12, 1.45, HOPS)).toBe(true);
+      f.stock.issued += 0.014;
+    }
+    for (let i = 0; i < 70; i++) f.tick(i / 60);
+    expect(f.pools.stats.drains).toBe(0);
+    expect(f.pools.ink).toBeCloseTo(0.96, 10);
+    for (let i = 70; i < 220; i++) f.tick(i / 60);
+    expect(f.pools.stats.drains).toBeGreaterThan(0);
+    expect(f.stock.lost).toBe(0);
+  });
+
+  it('keeps a wall tip when all flights fill between the lip and a turn', async () => {
+    const f = await rig(), ledge = f.box(-0.25, 1, 0.25);
+    f.box(0.24, 0.46, 0.39);
+    f.physics.step(1 / 60);
+    f.deposit(ledge, v(-0.018, 1), 0.82);
+    for (let i = 0; i <= 12; i++) f.tick(i / 60);
+    const wall = f.liquid.balance().wall;
+    expect(wall).toBeGreaterThan(0);
+    for (let i = 0; i < 16; i++) {
+      expect(f.flights.release(0.4, v(0.45, 0.53), v(0, -0.2), 0.014, 0.12, 1.45, HOPS)).toBe(true);
+      f.stock.issued += 0.014;
+    }
+    const q = new Quaternion().setFromAxisAngle(axis, -0.3);
+    ledge.setTranslation(v(-0.25, -0.04).applyQuaternion(q).add(hinge));
+    ledge.setRotation(q);
+    f.physics.step(1 / 60);
+    f.tick(0.22);
+    expect(f.liquid.balance().wall).toBe(wall);
+    for (let i = 14; i < 150; i++) f.tick(i / 60);
+    expect(f.liquid.runoff.stats.drips).toBe(1);
+    expect(f.liquid.balance()).toMatchObject({ lost: 0, wall: 0 });
+  });
+
+  it.each(['liquid6', 'poolFlow', 'liquidSheets'])('skips field work with %s disabled', async key => {
+    const prior = { liquid: Gore6.liquid, poolFlow: DevFlags.poolFlow, sheets: DevFlags.liquidSheets };
+    onTestFinished(() => {
+      Gore6.liquid = prior.liquid;
+      DevFlags.poolFlow = prior.poolFlow;
+      DevFlags.liquidSheets = prior.sheets;
+    });
+    if (key === 'liquid6') Gore6.liquid = false;
+    else if (key === 'poolFlow') DevFlags.poolFlow = false;
+    else DevFlags.liquidSheets = false;
+    const f = await rig(), { panels } = bridge(f);
+    f.deposit(panels[0]!, v(-0.036, 1), 1.86);
+    for (let i = 0; i < 60; i++) f.tick(i / 60);
+    expect(f.pools.stats).toMatchObject({ fields: 0, scans: 0, seams: 0, drains: 0 });
+    expect(f.liquid.stats.probes).toBe(0);
+  });
+});

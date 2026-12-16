@@ -33,7 +33,7 @@ Up to eight of the twenty reservoirs use 35 × 35 tiles with a guard cell and a 
 
 The existing decal draw reads coverage and depth from a 58,800-byte RG8 texture. It also retains sixteen recently dried outlines before older shapes return to a procedural approximation. The sampled decal program used 16 texture samplers on a WebGL context with 32 fragment units. Normal and thermal colour grades completed without reported GL errors. Quality levels 0 and 1 made no field surveys. Capture and resolution starvation suppress the extra surface work.
 
-This is a local approximation. A very fast mover can pass between surveys. Irregular meshes and obstacles beyond the box budget can be missed. A dose received directly across a seam needs a fresh independent arrival before it can feed another outlet. A dried shape or a thin wiped trace may remain visible after pickup is exhausted.
+This is a local approximation. A very fast mover can pass between surveys. Irregular meshes and obstacles beyond the box budget can be missed. In the recorded version, a seam deposit needed another arrival before it could feed a second outlet. [Spillways](spillways.md) now carry one dose across successive panels and over a lip. A dried shape or a thin wiped trace may remain visible after pickup is exhausted.
 
 The usual `liquid6=0`, earlier liquid switches and `liquidSheets=0` disable the measured path. `poolFlow=0` disables this extension and the older pool connections. `wetTransfer=0` or `transfer4=0` suppresses pickup. `transfer6=0` retains the single-use impression. The trigger's `flowReference=1` changes the runtime pool switch after decal construction, keeping the earlier shader connections and the same tracked supply for the paired comparison.
 

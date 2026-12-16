@@ -49,6 +49,10 @@ class Pool {
   readonly axis = new Vector3();
   readonly previous = new Vector3();
   readonly center = new Vector3();
+  // Support identity outlives a filter join, a moving seam and even
+  // eviction of the sender's field. Never follow links recursively.
+  readonly upstream: Collider[] = [];
+  hops = 0;
   dose!: Dose;
   handle = -1;
   seed = 0;
@@ -64,6 +68,20 @@ class Pool {
   pull = 0;
   carried = false;
   growing = false;
+
+  inherit(now: number, hops: number, sender?: Pool): void {
+    this.hops = Math.max(this.hops, hops);
+    if (!sender) return;
+    // A mixture takes the stricter limits of both paths. At a very
+    // busy junction keep the liquid here rather than forget a source.
+    for (let i = -1; i < sender.upstream.length; i++) {
+      const c = i < 0 ? sender.support.collider! : sender.upstream[i]!;
+      if (this.upstream.includes(c)) continue;
+      if (this.upstream.length === HOPS) { this.hops = HOPS; break; }
+      this.upstream.push(c);
+    }
+    this.dose.bed?.join(sender.dose.bed!, now, localAxis);
+  }
 
   pose(): void {
     const s = this.support;
@@ -119,7 +137,8 @@ export class LiquidPools {
 
   /** Merge only on the same physical face. A seam between two moving
    * panels remains a seam even while the two boxes touch. */
-  collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider, carried = false, fromEdge?: PoolBed): boolean {
+  collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider,
+    carried = false, hops = 0, fromEdge?: Pool): boolean {
     const { decals } = this.core.ctx.render;
     if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
         c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return false;
@@ -144,17 +163,28 @@ export class LiquidPools {
       }
       if (r.until < oldest.until) oldest = r;
       if (r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
-          (r.dose.bed && !r.dose.bed.fits(local)) ||
-          r.local.distanceToSquared(local) > (r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11)) ** 2 ||
-          !decals.shapePool(r.handle)) continue;
+          (r.dose.bed && !r.dose.bed.fits(local)) || !decals.shapePool(r.handle)) continue;
       direction.subVectors(local, r.local);
       const gap = direction.length();
+      // On a narrow shelf the ellipse radius can be only a few cm.
+      // Reuse the same field for the whole adjoining wet band. Keep
+      // the gap ray below so a rail still divides the two deposits.
+      if (gap > r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11) &&
+          !(fromEdge && r.dose.bed && r.upstream.includes(fromEdge.support.collider!))) continue;
       if (gap > 0.022) {
         across.copy(p).addScaledVector(n, 0.008);
         impulse.copy(direction).normalize().negate().applyQuaternion(rotation);
-        if (!this.takeProbe() || this.core.ctx.physics.raycastInto(across, impulse, gap, CG.World, this.hit)) continue;
+        if (!this.takeProbe()) {
+          if (fromEdge) return false;
+          continue;
+        }
+        if (this.core.ctx.physics.raycastInto(across, impulse, gap, CG.World, this.hit)) continue;
       }
-      if (!r.carried && (carried || !r.support.valid())) {
+      // A deposit can arrive before the receiver's turn in sync.
+      // Retain the change of slope and invalidate the old obstacle map.
+      const moved = !r.support.valid();
+      if (moved) r.dose.bed?.move(now, rotation);
+      if (!r.carried && (carried || moved)) {
         r.carried = true;
         this.stats.carried++;
       }
@@ -165,7 +195,7 @@ export class LiquidPools {
         if (r.axis.dot(direction) < 0) direction.negate();
         r.axis.lerp(direction, share * 0.64).normalize();
       }
-      r.dose.bed?.add(now, local, ink);
+      r.dose.bed?.add(now, local, ink, fromEdge?.dose.bed);
       r.previous.copy(r.center);
       r.local.lerp(local, share);
       r.initial = r.radius;
@@ -176,10 +206,8 @@ export class LiquidPools {
       r.aspect = 1.16 + 0.21 * Math.min(1, speed);
       r.pull = 0.88;
       this.field(r, now);
-      if (r.dose.bed) {
-        r.dose.bed.join(fromEdge);
-        r.dose.bed.drainAt = fromEdge ? Infinity : now + 0.10;
-      }
+      r.inherit(now, hops, fromEdge);
+      if (!fromEdge && r.dose.bed) r.dose.bed.drainAt = now + 0.10;
       this.update(r, now, true);
       this.stats.merged++;
       return true;
@@ -201,10 +229,7 @@ export class LiquidPools {
     if (carried) this.stats.carried++;
     r.dose = new Dose(this.stock, ink, r.support);
     this.field(r, now);
-    if (fromEdge && r.dose.bed) {
-      r.dose.bed.join(fromEdge);
-      r.dose.bed.drainAt = Infinity;
-    }
+    r.inherit(now, hops, fromEdge);
     r.peak = ink;
     r.aspect = 1.08 + 0.41 * Math.min(1, speed);
     r.pull = 0.4 + Math.min(0.5, speed);
@@ -274,6 +299,7 @@ export class LiquidPools {
     this.stock.residue += r.dose.ink;
     r.dose.ink = 0;
     r.support.collider = null;
+    r.upstream.length = r.hops = 0;
     this.stats.live--;
   }
 
@@ -294,8 +320,12 @@ export class LiquidPools {
     const found = this.core.ctx.physics.raycastInto(pos, down, 0.042, CG.World, h);
     b.drainAt = now + 0.12;
     if (found) {
-      if (!h.collider || h.collider === r.support.collider || h.point.y > across.y + 0.002 || h.normal.y < 0.6 ||
-          !this.collect(now, h.point, h.normal, direction, ink, r.seed, h.collider, false, b)) return false;
+      if (!h.collider || h.collider === r.support.collider || r.upstream.includes(h.collider) ||
+          h.point.y > across.y + 0.002 || h.normal.y < 0.6 ||
+          !this.collect(now, h.point, h.normal, direction, ink, r.seed, h.collider, false, r.hops + 1, r)) {
+        b.reject(now);
+        return false;
+      }
       this.stats.seams++;
     } else {
       pos.copy(edge).applyQuaternion(q).add(center);
@@ -306,7 +336,7 @@ export class LiquidPools {
       }
       this.stats.drains++;
     }
-    b.debit(now);
+    b.debit(now, found);
     r.dose.ink -= ink;
     this.stats.drained += ink;
     return true;
@@ -371,7 +401,7 @@ export class LiquidPools {
             const confined = bed.confined;
             changed = bed.advance(now);
             if (!confined && bed.confined) this.stats.confined++;
-            if (r.dose.ink > 0.08 && this.drain(now, r, bed)) changed = true;
+            if (r.hops < HOPS && r.dose.ink > 0.08 && this.drain(now, r, bed)) changed = true;
           }
         }
       }

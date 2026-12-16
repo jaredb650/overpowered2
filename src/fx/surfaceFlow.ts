@@ -437,7 +437,7 @@ export class SurfaceFlow {
       }
     }
     impulse.copy(dir).multiplyScalar(speed);
-    if (!this.pools.collect(now, hitPos, normal, impulse, ink, r.seed, c, r.carried)) {
+    if (!this.pools.collect(now, hitPos, normal, impulse, ink, r.seed, c, r.carried, r.hops)) {
       if (!r.carried) this.core.ctx.render.decals.bead?.(hitPos, normal, Math.min(0.2, size), r.seed);
       this.stock.residue += ink;
     }
