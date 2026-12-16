@@ -27,6 +27,7 @@ import { SeizeVoices } from './seizeVoices';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { ContactSound } from './contactSound';
+import type { ImpactOptions, Strike } from './contactAcoustics';
 import { severSound } from './severSound';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
@@ -161,7 +162,7 @@ export function bodyHitLevels(weight: number): BodyHitLevels {
 }
 
 export class Reactions {
-  private readonly o: PlayOptions = {};
+  private readonly o: ImpactOptions = {};
   private readonly noiseAt = new Vector3();
   private noiseClock = NOISE_EVERY[0];
   private readonly fires: FireSlot[] = Array.from({ length: FIRE_SLOTS }, () => ({ enemy: null, uid: -1, handle: DEAD_HANDLE }));
@@ -270,7 +271,8 @@ export class Reactions {
   }
 
   /** No position means 2D. The options object is shared, because this can run many times a frame. */
-  private play(id: string, position?: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number, dry?: boolean): void {
+  private play(id: string, position?: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number,
+    dry?: boolean, contact?: Strike): void {
     const o = this.o;
     o.position = position;
     o.volume = volume;
@@ -278,6 +280,7 @@ export class Reactions {
     o.delay = delay;
     o.duration = duration;
     o.dry = dry;
+    o.contact = contact;
     this.audio.play(id, o);
   }
 
@@ -393,7 +396,7 @@ export class Reactions {
     const contact = held && this.contacts?.current ? this.contacts : null;
     if (held && this.heldMachine) this.play('hit_punch', this.heldAt, l.punchVolume * MACHINE_PUNCH, l.punchPitch * MACHINE_PITCH);
     else if (contact) this.play('hit_punch', this.heldAt, l.punchVolume * contact.thudGain,
-      l.punchPitch * contact.thudPitch, contact.thudDelay, contact.thudLength, contact.dryPunch);
+      l.punchPitch * contact.thudPitch, contact.thudDelay, contact.thudLength, contact.dryPunch, contact.strike);
     else if (held) this.play('hit_punch', this.heldAt, l.punchVolume,
       split ? l.punchPitch * 0.9 : l.punchPitch, split ? 0.014 : 0);
     if (wound) this.play(wound);

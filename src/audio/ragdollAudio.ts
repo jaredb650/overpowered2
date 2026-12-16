@@ -9,12 +9,13 @@
  */
 import { Vector3 } from 'three';
 import {
-  CG, type AudioSystem, type Ctx, type GameEvents, type LoopHandle, type LoopOptions, type PlayOptions,
+  CG, type AudioSystem, type Ctx, type GameEvents, type LoopHandle, type LoopOptions,
   type RagdollSlide, type RayHit, type SurfaceKind,
 } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { DEAD_HANDLE } from './voices';
+import { closeSound, hardFloor, type ImpactOptions, type Landing } from './contactAcoustics';
 
 /**
  * Landings past this range are never worth a voice. A body flung by a blast or by TIAMAT comes down 30 to 60 m from where
@@ -67,7 +68,6 @@ const DRAG_CHANCE = 0.15;
 
 /** Surface probe length (along -dir for wall/floor impacts, or straight down for scrapes). */
 const SURFACE_PROBE = 1.6;
-const HARD_SURFACES: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['metal', 'grate', 'armor', 'energy']);
 
 /** Continuous sliding scrape loop pool: at most 3 simultaneous 3D loops so gunfire keeps its headroom. */
 const SCRAPE_SLOTS = 3;
@@ -87,7 +87,11 @@ interface ScrapeSlot {
 }
 
 export class RagdollAudio {
-  private readonly playOpts: PlayOptions = {};
+  private readonly playOpts: ImpactOptions = {};
+  private readonly landing: Landing = { kind: 'body', strength: 0, speed: 0, surface: 'concrete', wet: false, pool: false };
+  private readonly velocity = new Vector3();
+  private fragmentFrame = -1;
+  private bodyFrame = -1;
   private readonly loopOpts: LoopOptions = {};
   private readonly probeFrom = new Vector3();
   private readonly probeDir = new Vector3();
@@ -110,18 +114,20 @@ export class RagdollAudio {
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {}
 
-  private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number): void {
+  private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number, contact?: Landing): void {
     const o = this.playOpts;
     o.position = position;
     o.volume = volume;
     o.pitch = pitch;
     o.delay = delay;
     o.duration = duration;
+    o.contact = contact;
     this.audio.play(id, o);
   }
 
   /** Probes what surface a ragdoll struck: casts along `-dir` first (walls/ceilings/floors), then falls back downward. */
   private probeSurface(position: Vector3, dir?: Vector3): SurfaceKind {
+    this.probeHit.collider = null;
     const physics = this.ctx.physics;
     if (!physics?.raycastInto) return 'concrete';
     if (dir && dir.lengthSq() > 0.01) {
@@ -138,6 +144,33 @@ export class RagdollAudio {
       return this.probeHit.surface;
     }
     return 'concrete';
+  }
+
+  /** Read the actual receiver of the near impact. Bodies already did this
+   * probe. Loose pieces only probe after the organ budget admits them.
+   * Explicit surfaces bypass it, including a landing on another body. */
+  private receiver(e: GameEvents['gore:impact'], surface: SurfaceKind): Landing {
+    const l = this.landing;
+    l.kind = e.kind === 'organ' ? 'fragment' : 'body';
+    if (l.kind === 'fragment') this.fragmentFrame = this.ctx.time.frame;
+    else this.bodyFrame = this.ctx.time.frame;
+    l.strength = e.strength;
+    l.surface = surface;
+    l.wet = e.wet !== false;
+    l.speed = 0;
+    const hit = this.probeHit;
+    const measured = !e.surface && hit.collider !== null;
+    const p = measured ? hit.point : e.position;
+    l.pool = surface !== 'flesh' && (measured ? hit.normal.y > 0.55 : !e.dir || e.dir.y > 0.55)
+      && this.ctx.gore?.wetAt?.(p.x, p.y, p.z, measured ? 0.085 : 0.16) === true;
+    const body = measured ? hit.collider?.parent() : null;
+    if (body && !body.isFixed()) {
+      body.velocityAtPoint(p, this.velocity);
+      const speed = this.velocity.length();
+      if (Number.isFinite(speed)) l.speed = Math.min(20, speed);
+    }
+    hit.collider = null;
+    return l;
   }
 
   /** Squared distance from the listener, defaulting to 0 in player-less sandboxes where `player` is a no-op stub. */
@@ -205,31 +238,37 @@ export class RagdollAudio {
       return;
     }
 
+    // At most one body and one fragment with full detail per frame, even in
+    // a pile. The remainder still play under their ordinary token budgets.
+    const closeDetail = separateGear && close && DevFlags.landingSound && closeSound()
+      && (kind === 'organ' ? this.fragmentFrame : this.bodyFrame) !== this.ctx.time.frame;
     if (kind === 'organ') {
-      if (e.wet === false) this.play('ragdoll_bump', position, volume * 0.65, pitch * 1.24);
-      else if (strength < BUMP_BELOW) this.play('gib_pat', position, 0.4 + 2 * strength, pitch);
-      else this.play('gib_flop', position, 0.55 + 0.45 * strength, pitch);
+      const sound = closeDetail ? this.receiver(e, e.surface ?? this.probeSurface(position, e.dir)) : undefined;
+      if (e.wet === false) this.play('ragdoll_bump', position, volume * 0.65, pitch * 1.24, 0, undefined, sound);
+      else if (strength < BUMP_BELOW) this.play('gib_pat', position, 0.4 + 2 * strength, pitch, 0, undefined, sound);
+      else this.play('gib_flop', position, 0.55 + 0.45 * strength, pitch, 0, undefined, sound);
       return;
     }
 
     const surface = e.surface ?? (kind === 'body' || close ? this.probeSurface(position, e.dir) : 'concrete');
-    const isMetal = HARD_SURFACES.has(surface);
+    const isMetal = hardFloor(surface);
 
     switch (kind) {
       case 'body': {
+        const sound = closeDetail ? this.receiver(e, surface) : undefined;
         if (surface === 'dirt') {
-          this.play('ragdoll_impact_dirt', position, volume, pitch);
+          this.play('ragdoll_impact_dirt', position, volume, pitch, 0, undefined, sound);
         } else if (surface === 'flesh') {
-          this.play('ragdoll_impact_flesh', position, volume, pitch);
+          this.play('ragdoll_impact_flesh', position, volume, pitch, 0, undefined, sound);
         } else if (surface === 'glass') {
-          this.play('ragdoll_impact_glass', position, volume, pitch);
+          this.play('ragdoll_impact_glass', position, volume, pitch, 0, undefined, sound);
         } else if (isMetal) {
-          this.play('body_fall_metal', position, strength < SOFT_BODY_BELOW ? volume * 0.85 : volume, pitch);
+          this.play('body_fall_metal', position, strength < SOFT_BODY_BELOW ? volume * 0.85 : volume, pitch, 0, undefined, sound);
           if (strength < SOFT_BODY_BELOW) this.play('ragdoll_impact_soft', position, volume * 0.5, pitch, 0.01);
         } else if (strength < SOFT_BODY_BELOW) {
-          this.play('ragdoll_impact_soft', position, volume, pitch);
+          this.play('ragdoll_impact_soft', position, volume, pitch, 0, undefined, sound);
         } else {
-          this.play('body_fall_concrete', position, volume, pitch);
+          this.play('body_fall_concrete', position, volume, pitch, 0, undefined, sound);
         }
 
         // High-speed wall/floor slam weight layer: the owner's heavy slam for a flung body, the generic one under it.
@@ -259,7 +298,7 @@ export class RagdollAudio {
           const weight = clamp((massScale - 0.45) / 1.75);
           const level = detail ? (soft ? 0.4 : 0.72) + 0.22 * weight : 0.6;
           const rate = detail ? (isMetal ? 1.12 : soft ? 0.84 : 1) : 1;
-          this.play('flesh_slosh', position, volume * level, pitch * rate, 0.03);
+          this.play('flesh_slosh', position, volume * level, pitch * rate, 0.03, undefined, sound);
         }
         if (surface === 'lava') this.play('char_sizzle', position, volume * 0.8, rand(0.9, 1.1), 0.02);
         if (e.wet !== false && strength > DRAG_AT && Math.random() < DRAG_CHANCE) {
@@ -418,7 +457,7 @@ export class RagdollAudio {
   private scrapeLoopId(slide: RagdollSlide): string {
     if (slide.material === 'machine') return 'mech_ragdoll_scrape_loop';
     const surface = this.probeSurface(slide.position);
-    if (HARD_SURFACES.has(surface)) return 'ragdoll_scrape_metal_loop';
+    if (hardFloor(surface)) return 'ragdoll_scrape_metal_loop';
     if (surface === 'dirt') return 'ragdoll_scrape_dirt_loop';
     if (slide.wet && slide.speed > 2.2) return 'ragdoll_scrape_wet_loop';
     return 'ragdoll_scrape_concrete_loop';
@@ -458,6 +497,7 @@ export class RagdollAudio {
   reset(): void {
     for (const slot of this.scrapes) if (slot.uid >= 0) this.releaseScrape(slot);
     this.scrapeClock = 0;
+    this.fragmentFrame = this.bodyFrame = -1;
     this.landingTokens = LANDING_BURST;
     this.slamTokens = SLAM_BURST;
     this.organTokens = ORGAN_BURST;

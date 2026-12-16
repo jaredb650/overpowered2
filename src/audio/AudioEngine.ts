@@ -13,6 +13,7 @@ import { arbitrate } from './allocator';
 import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
 import { ALIASES, CATALOG, lookup, synthCount, type DistanceBlend, type SoundDef } from './catalog';
+import { ContactAcoustics, type ImpactOptions } from './contactAcoustics';
 import { FireBeds } from './fireBeds';
 import { PlayerFoley } from './foley';
 import { Mixer } from './mixer';
@@ -129,6 +130,7 @@ export class AudioEngine implements AudioSystem {
   private musicPlayer: MusicPlayer | null = null;
   private foley: PlayerFoley | null = null;
   private reactions: Reactions | null = null;
+  private accents: ContactAcoustics | null = null;
   /** The nearest few fires of each kind, heard (fireBeds.ts). */
   readonly fireBeds = new FireBeds(this);
 
@@ -334,6 +336,7 @@ export class AudioEngine implements AudioSystem {
     this.stopLoops(RUN_END_FADE);
     this.foley?.reset();
     this.reactions?.reset();
+    this.accents?.reset();
   }
 
   private stopLoops(seconds: number): void {
@@ -349,6 +352,7 @@ export class AudioEngine implements AudioSystem {
     this.stopLoops(0.1);
     this.foley?.reset();
     this.reactions?.reset();
+    this.accents?.reset();
     this.mixer?.setPaused(false);
   }
 
@@ -658,7 +662,7 @@ export class AudioEngine implements AudioSystem {
       this.counts.notRunning++;
       return null;
     }
-    const buffer = this.pickBuffer(sound, options.variant);
+    let buffer = this.pickBuffer(sound, options.variant);
     if (!buffer) {
       this.counts.missed++;
       this.bank!.want(sound);
@@ -708,7 +712,7 @@ export class AudioEngine implements AudioSystem {
     let pitch = (options.pitch ?? 1) * (layer.pitch ?? 1);
     if (edit) pitch *= edit.pitch;
     if (jitter > 0) pitch *= 1 + rand(-jitter, jitter);
-    const gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
+    let gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
     // The param setters and start() throw on these, which would leave a voice claimed and never started.
     if (!Number.isFinite(gain + pitch + delay + attenuated + (position ? position.x + position.y + position.z : 0))) {
       this.counts.invalid++;
@@ -737,12 +741,44 @@ export class AudioEngine implements AudioSystem {
 
     const exempt = options.unaffectedByTime === true || def.exempt;
     const when = sharedWhen > 0 ? sharedWhen + delay : now + delay;
-    const offset = (options as PlayOptions).offset ?? layer.offset ?? edit?.offset ?? 0;
-    const duration = (options as PlayOptions).duration ?? layer.duration ?? edit?.duration ?? 0;
-    const fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : edit?.offset ? 0.003 : 0;
+    let offset = (options as PlayOptions).offset ?? layer.offset ?? edit?.offset ?? 0;
+    let duration = (options as PlayOptions).duration ?? layer.duration ?? edit?.duration ?? 0;
+    let send = edit?.send ?? 1;
+    let bend = 0;
+    let fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : edit?.offset ? 0.003 : 0;
+    if (canCull && position) {
+      gain *= this.reactions?.contacts?.detailGain(def.id, position) ?? 1;
+      const detail = (options as ImpactOptions).contact;
+      if (detail && def.kind === 'sample' && !this.priorityVoice && this.governor.step === 0
+        && this.active < 0.8 * this.governor.budget) {
+        const mix = this.accents ??= new ContactAcoustics(this.ctx, this.sounds, ac.sampleRate);
+        const count = sound.buffers!.length;
+        const lead = mix.lead(def.id, sound.lastPick, count);
+        duration = mix.lengthFor(def.id, count, detail, duration);
+        if (def.id === 'flesh_slosh') {
+          offset = lead;
+          if (lead) fadeIn = 0.003;
+          // The accompanying floor take already carries the room and has
+          // the attack. Keep only a little of this softer tail in the room.
+          send = 0.5;
+        } else {
+          buffer = mix.mix(voice, buffer, detail, sound.lastPick, position, this.listener, pitch, duration, lead);
+          send = mix.send;
+          // Compression followed by a fall in pitch. Detune is private to
+          // this one-shot, so the game's slow-motion rate keeps control.
+          if (detail.kind === 'strike' && !detail.gear) bend = (85 + 165 * detail.mass) * (1 - 0.78 * detail.hard);
+          else if (detail.kind === 'fragment' && detail.wet) bend = 65 + 122 * detail.strength;
+        }
+      }
+    }
 
     voice.begin(def, buffer, gain, pitch, this.slowmo, exempt, ++this.order, when, offset, duration, fadeIn);
-    voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send * (edit?.send ?? 1);
+    if (bend) {
+      const detune = voice.source!.detune;
+      detune.setValueAtTime(bend * 0.35, when);
+      detune.setTargetAtTime(-bend, when + 0.006, 0.021);
+    }
+    voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send * send;
     voice.loudness = gain * attenuated;
     this.counts.played++;
 
