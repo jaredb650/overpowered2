@@ -249,7 +249,7 @@ function cutOut(actor: ReturnType<typeof body>, at = 0) {
     loosePatch: vi.fn(() => ({
       corners: [new V(at - 0.055, -0.032), new V(at + 0.055, -0.032), new V(at, 0.064)] as [V, V, V],
       centre: new V(at, 0, 0), outward: new V(0, 0, 1), bone: 2, region: 1, radius: 0.032,
-      thickness: 0.021, source: 'cut' as const, load: 0.24,
+      thickness: 0.021, perimeter: 'cut' as const, load: 0.24,
     })),
   };
 }

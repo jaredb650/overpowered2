@@ -12,7 +12,7 @@ export interface Island {
   region: number;
   radius: number;
   thickness: number;
-  source: 'cut' | 'web';
+  perimeter: 'cut' | 'web';
   load: number;
 }
 

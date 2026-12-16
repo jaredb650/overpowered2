@@ -102,7 +102,7 @@ export default async function island(page, { outDir }) {
       r.render();
       samples.push({ i, cpu, draws, calls: r.renderer.info.render.calls, queued: !!field.candidate, active: field.count,
         sites: c.book.cells.length, lines: c.book.incisions?.length, opens: c.opens.count, quality: r.qualityLevel,
-        held: m?.held, source: piece?.patch.source, radius: piece?.patch.radius, coverage: cut?.coverage,
+        held: m?.held, source: piece?.patch.perimeter, radius: piece?.patch.radius, coverage: cut?.coverage,
         offset: cut?.offset, vertices: cut?.vertices.length, rigid: cut?.rigid, centre: m?.centre.toArray(), ink: piece?.ink,
         volume: m?.leastVolumeRatio, height: m && Math.min(...m.p.map(v => v.y)), speed: m && Math.max(...m.velocity.map(v => v.length())),
         rest: m?.rest, support: piece?.support[0].supported, n: m?.normal.toArray(),

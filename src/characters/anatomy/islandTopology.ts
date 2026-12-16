@@ -84,7 +84,7 @@ function closed(a: Site, b: Site, c: Site, cut: boolean): Island | undefined {
   const load = damp((3 - a.cell.muscle - b.cell.muscle - c.cell.muscle) * 0.34 +
     (Math.min(a.cell.depth, b.cell.depth, c.cell.depth) - 0.047) * 7.5);
   return { corners, centre, radius, bone: a.cell.bone, region: a.cell.regions, outward: n.clone(), load,
-    source: cut ? 'cut' : 'web', thickness: Math.min(0.031, 0.004 + 0.52 * radius + load * 0.01) };
+    perimeter: cut ? 'cut' : 'web', thickness: Math.min(0.031, 0.004 + 0.52 * radius + load * 0.01) };
 }
 
 /** A material-side query only. No gameplay hits, body swaps or random

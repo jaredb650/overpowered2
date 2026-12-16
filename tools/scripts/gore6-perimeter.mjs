@@ -90,7 +90,7 @@ export default async function perimeter(page, { outDir }) {
         trial.samples.push({ t, random, shots: calls.length, hp: actor.health, count: c.book.count,
           candidate: !!field.candidate, centre: lift?.motion.centre.toArray(), held: lift?.motion.held,
           volume: lift?.motion.leastVolumeRatio, region: lift?.patch.region, radius: lift?.patch.radius,
-          impact: lift?.patch.source, opens: c.opens.count, at: camera.position.toArray() });
+          impact: lift?.patch.perimeter, opens: c.opens.count, at: camera.position.toArray() });
         if (record && j === trials - 1) {
           const position = camera.position.clone(), rotation = camera.quaternion.clone(), fov = camera.fov;
           if (zoom) {

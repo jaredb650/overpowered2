@@ -40,7 +40,7 @@ describe('loss of support along a loop on one material sheet', () => {
     // The tear fitter has already consumed its own cue by this point.
     book.struck = -1;
     const s = book.loosePatch()!;
-    expect(s.source).toBe('cut');
+    expect(s.perimeter).toBe('cut');
     expect(s.thickness).toBeGreaterThan(0.015);
     expect(s.radius).toBeGreaterThan(0.03);
     expect(s.radius).toBeLessThan(0.047);
@@ -75,7 +75,7 @@ describe('loss of support along a loop on one material sheet', () => {
   it('only releases a web between adjacent eroded openings', () => {
     const s = sheet();
     for (let i = 0; i < 3; i++) s.crater(i);
-    expect(s.book.loosePatch()?.source).toBe('web');
+    expect(s.book.loosePatch()?.perimeter).toBe('web');
     for (const size of [0.3, 0.7]) {
       const t = sheet();
       for (let i = 0; i < 3; i++) t.crater(i, 0.029, size);

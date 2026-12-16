@@ -46,7 +46,7 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
   if (!ix || !position || !aColor || !aMat || !skinIndex || !skinWeight) return;
   const [a, b, c] = f.corners;
   const d = Math.sqrt(Math.max(...f.corners.map(v => f.centre.distanceToSquared(v))));
-  const ray = f.source === 'cut' ? 0.089 : 0.024;
+  const ray = f.perimeter === 'cut' ? 0.089 : 0.024;
   nearbyTriangles(g, f.centre.x, f.centre.y, f.centre.z, Math.hypot(d, ray), ids);
   if (!ids.length || ids.length > MAX_FACES) return;
   x.subVectors(b, a); y.subVectors(c, a);

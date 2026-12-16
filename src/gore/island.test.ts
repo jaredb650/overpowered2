@@ -18,7 +18,7 @@ function panel() {
 }
 function tri(): Island {
   return { corners: [new V(-0.07, -0.04), new V(0.07, -0.04), new V(0, 0.08)], centre: new V(), outward: new V(0, 0, 1),
-    region: 1, bone: 2, radius: 0.038, thickness: 0.028, load: 0.38, source: 'cut' };
+    region: 1, bone: 2, radius: 0.038, thickness: 0.028, load: 0.38, perimeter: 'cut' };
 }
 const rest = () => new Matrix4().makeTranslation(0, 0.84, 0);
 const make = (rigid = false) => new IslandMotion(tri(), rest(), rigid, new V(0, 0.79, 0), new V(1, 0, 0));
@@ -43,7 +43,7 @@ describe('material removed along a closed perimeter', () => {
     expect(extractIsland(g, { ...f, bone: 1 })).toBeUndefined();
     expect(extractIsland(g, { ...f, outward: f.outward.clone().negate() })).toBeUndefined();
     expect(extractIsland(panel().translate(0, 0, 0.037), f)?.offset).toBeCloseTo(0.037);
-    expect(extractIsland(panel().translate(0, 0, 0.037), { ...f, source: 'web' })).toBeUndefined();
+    expect(extractIsland(panel().translate(0, 0, 0.037), { ...f, perimeter: 'web' })).toBeUndefined();
     expect(extractIsland(panel().translate(0.249, 0, 0), f)).toBeUndefined();
   });
 
