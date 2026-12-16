@@ -39,6 +39,14 @@ export class SurfaceWoundBook extends WoundBook {
   private cuts?: MaterialCuts;
   private history?: CutHistory;
   get retainedCuts(): number { return this.history?.count ?? 0; }
+  get retainedPunctures(): number { return this.history?.punctures ?? 0; }
+  get retainedSites(): ReadonlySet<DamageCell> | undefined { return this.history?.sites; }
+
+  private retainPunctures(): void {
+    if (!Gore6.history || !Gore6.punctures || this.count < MAX_WOUNDS || !this.damage) return;
+    const first = this.first + (EXTRA_DRAW - EXTRA_WOUNDS) * 4;
+    this.oldCuts()?.refresh(this.cells, first, this.scope, this.hidden);
+  }
 
   private historyHead(): number {
     if (!Gore6.history || this.texels.length !== BONE_TEXTURE_SIZE ** 2 * 4 ||
@@ -102,6 +110,7 @@ export class SurfaceWoundBook extends WoundBook {
   chainChanged(now: number, restored: boolean): void {
     if (this.hidden) this.tissue?.removeHidden(this.hidden);
     this.bulk?.chainChanged(now, this.cells, restored);
+    this.retainPunctures();
   }
   private identity?: Float32Array;
   road?: RoadContact;
@@ -201,6 +210,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
     if (line || this.incisions) this.score(cell, line || count === this.count);
+    this.retainPunctures();
   }
 
   incisions?: DamageCell[];
@@ -316,6 +326,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.contact = this.struck = -1;
     this.markTears();
     this.score();
+    this.retainPunctures();
   }
 
   override save(now?: number): SurfaceSnapshot {
@@ -361,6 +372,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.contact = this.struck = -1;
     this.markTears();
     this.score();
+    this.retainPunctures();
   }
 
   protected override remove(i: number, ordered = false): void {

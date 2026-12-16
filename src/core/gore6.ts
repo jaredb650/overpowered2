@@ -13,6 +13,7 @@ export const Gore6 = {
   landing: Gore5.tissue && Gore5.bulk && on('tissue6') && on('landing6'),
   cutting: Gore5.tissue && Gore5.fracture && on('cutting6'),
   history: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6'),
+  punctures: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6') && on('punctures6'),
   islands: lifts,
   loops: lifts && on('loops6'),
   fabric: Gore5.tissue && Gore5.bulk && on('tissue6') && on('fabric6'),

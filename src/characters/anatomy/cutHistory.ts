@@ -5,6 +5,8 @@
  * with room beyond the regular fields can hold this extension. */
 import { MAX_WOUNDS, WOUND_TEXELS } from './wounds';
 import type { DamageCell } from './damageMemory';
+import { Gore6 } from '../../core/gore6';
+import { MAX_PUNCTURES, packPunctures, punctureDepth, punctureGLSL, selectPunctures } from './punctureHistory';
 
 export const HISTORY_LIMIT = 10;
 export const HISTORY_HEADER = 2;
@@ -26,17 +28,46 @@ function match(d: Float32Array, a: number, b: number) {
 }
 
 export class CutHistory {
+  /** Only the sites actually admitted into the packed field get a recessed
+   * wall. Overflow keeps its old surface patch. */
+  readonly sites = new Set<DamageCell>();
   constructor(private readonly data: Float32Array, readonly head: number,
       private readonly reserve?: (start: number) => void) {}
 
-  get count(): number { return this.data[this.head + 3]! | 0; }
+  get count(): number { return this.data[this.head + 3]! & 15; }
+  get punctures(): number { return (this.data[this.head + 3]! >> 4) & 127; }
 
   clear(): void {
-    this.data.fill(0, this.head - this.count * WIDTH, this.head + HISTORY_HEADER * 4);
+    this.sites.clear();
+    this.data.fill(0, this.start, this.head + HISTORY_HEADER * 4);
     this.reserve?.(this.head);
   }
 
-  get start(): number { return this.head - this.count * WIDTH; }
+  private get linesStart(): number { return this.head - this.count * WIDTH; }
+  get start(): number { return this.linesStart - Math.ceil(this.punctures / 2) * 4; }
+
+  private dropPunctures(): void {
+    this.sites.clear();
+    if (!this.punctures) return;
+    const top = this.linesStart;
+    this.data.fill(0, this.start, top);
+    if (this.count) this.bounds(this.count);
+    else this.data.fill(0, this.head, this.head + HISTORY_HEADER * 4);
+    this.reserve?.(top);
+  }
+
+  /** Rebuild from the authoritative wear cache, including ownership
+   * changes. Reserve the blade records first and leave two spare texels
+   * for intersections even at full occupancy. */
+  refresh(cells: readonly DamageCell[], first: number, scope: number, hidden?: Uint8Array): void {
+    this.dropPunctures();
+    const top = this.linesStart;
+    const capacity = Math.min(MAX_PUNCTURES, Math.floor((top - first) / 4 - 2) * 2);
+    const n = selectPunctures(cells, capacity, scope, hidden);
+    if (!n) return;
+    this.reserve?.(top - Math.ceil(n / 2) * 4);
+    packPunctures(this.data, this.head, top, this.count, this.sites);
+  }
 
   private bounds(count: number): void {
     const d = this.data, h = this.head;
@@ -61,6 +92,7 @@ export class CutHistory {
   /** The old record is read before packed removal swaps or shifts it.
    * An exact return never multiplies records or shrinks an old cut. */
   retire(at: number, cell: DamageCell): void {
+    this.dropPunctures();
     const d = this.data, h = this.head;
     let count = this.count, best = Infinity, remove = -1, dst: number;
     for (let i = 0; i < count; i++) {
@@ -95,7 +127,7 @@ export class CutHistory {
 
   save(): Float32Array | undefined {
     const n = this.count;
-    return n ? this.data.slice(this.start, this.head) : undefined;
+    return n ? this.data.slice(this.linesStart, this.head) : undefined;
   }
 
   load(saved?: Float32Array, chain?: Uint8Array): void {
@@ -115,10 +147,10 @@ export class CutHistory {
 
 /** CPU version for a far, baked body. Negative outside the margin. */
 export function oldCutDepth(d: Float32Array, h: number, bit: number, x: number, y: number, z: number): number {
-  const n = d[h + 3]! | 0;
-  if (!n || !(d[h + 7]! & bit) || x < d[h]! || y < d[h + 1]! || z < d[h + 2]! ||
+  const code = d[h + 3]! | 0, n = code & 15;
+  if (!code || !(d[h + 7]! & bit & 31) || x < d[h]! || y < d[h + 1]! || z < d[h + 2]! ||
       x > d[h + 4]! || y > d[h + 5]! || z > d[h + 6]!) return -1;
-  let inside = -1;
+  let inside = code > 15 ? punctureDepth(d, h, bit, x, y, z) : -1;
   for (let k = 0; k < n; k++) {
     const o = h - (k + 1) * WIDTH;
     if (!(d[o + 11]! & bit)) continue;
@@ -159,8 +191,8 @@ void op2PastCuts(vec3 p, int region, inout vec4 best, inout float under) {
   vec4 lo = op2Extra(h);
   if (lo.w < 0.5 || any(lessThan(p, lo.xyz))) return;
   vec4 hi = op2Extra(h + 1);
-  if ((int(hi.w) & region) == 0 || any(greaterThan(p, hi.xyz))) return;
-  int n = int(lo.w);
+  if ((int(hi.w) & region & 31) == 0 || any(greaterThan(p, hi.xyz))) return;
+  int n = int(lo.w) & 15;
   for (int j = 0; j < ${HISTORY_LIMIT}; j++) {
     if (j >= n) break;
     int at = h - (j + 1) * ${WOUND_TEXELS};
@@ -183,5 +215,6 @@ void op2PastCuts(vec3 p, int region, inout vec4 best, inout float under) {
     if (open > best.x) best = vec4(open, 0.0, max(edge, best.z), -1.0);
     else best.z = max(edge, best.z);
   }
+${Gore6.punctures ? punctureGLSL : ''}
 }`;
 }

@@ -489,6 +489,9 @@ if (vOpenNear > 0.0) {
   sFireO = op2FireOpen(vBind, op2Patches(vBind));
 }
 float sOpen = max(sOpn.x, sFireO);
+#ifdef OP2_TORN_SURFACES
+bool oldWall = vSub == 15 && sOpn.w < -1.5 && sOpn.x > sFireO;
+#endif
 ${Gore6.history ? `#if defined(OP2_TORN_SURFACES) && defined(OP2_CUT_BANKS)
 if (sOpn.w < 0.0 && sOpn.x > sFireO) {
   sSlit = max(sSlit, smoothstep(-0.009, 0.0, sOpn.z));
@@ -513,7 +516,8 @@ heated = vSub != 12 && ex.z > 0.001 && ex.z <= 1.0;
 #endif
 if (vPart == ${Part.tear}) {
   // Stripping, fire and a separate deep opening take the hanging edge with the skin.
-  if (sOpen > OP2_OPEN_SKIN) discard;
+  if (sOpen > OP2_OPEN_SKIN && !oldWall) discard;
+  if (vSub == 15 && sHole <= 0.0) discard;
   if (!heated && vFire.y > (vSub == 8 ? 0.81 - vFibre.x * 0.58 : 0.15)) discard;
 } else
 #endif
@@ -671,7 +675,7 @@ if (vPart == ${Part.tear}) {
       sAlb += vec3(0.18, 0.105, 0.072) * highlight * centre;
       sAlb *= 0.61 + 0.47 * ridges;
       sLight = 0.37 + 0.27 * centre;
-    } else if (vSub == 7) {
+    } else if (vSub == 7 || vSub == 15) {
       // Ridges break up the transition from the lip into the deeper shadow.
       float crest = 1.0 - smoothstep(0.03, 0.43, abs(t - 0.38 + (fibre - 0.5) * 0.25));
       sAlb = mix(vec3(0.086, 0.001, 0.004), vec3(0.39, 0.018, 0.014), ridges);

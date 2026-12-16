@@ -213,6 +213,12 @@ ${RESPONSE_FRAGMENT}
 varying vec4 vWear;
 flat varying int vRegion;
 ${OPENS ? `varying float vOpenNear;
+${Gore6.punctures ? `#ifdef OP2_WOUNDS
+#define OP2_OLD_MOUTH
+vec4 op2OldMouth = vec4(0.0);
+vec3 op2OldAxis = vec3(0.0);
+float op2OldDistance = 1.0;
+#endif` : ''}
 ${OPEN_COMMON}
 ${OPEN_PATCHES}` : ''}
 #endif
@@ -768,8 +774,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
 
   #ifdef OP2_WOUNDS
   ${CONTACT_FOLD}
-  if (vWoundNear > 0.0) {
-    int wounds = int(info.x);
+  if (vWoundNear > 0.0${Gore6.punctures && OPENS ? ' || op2OldMouth.w > 0.0' : ''}) {
+    int wounds = ${Gore6.punctures && OPENS ? 'vWoundNear > 0.0 ? int(info.x) : 0' : 'int(info.x)'};
     // When the dynamic UV blood walker is active, keep the wound shader's own stain tight to the puncture rim
     // instead of smearing a coarse vertical stripe over the gravity-accurate rivulets.
     float runBlood = hasBloodMap ? 0.0 : blood;
@@ -792,6 +798,28 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float wCooked = ${BURN_AWAY ? 'smoothstep(0.35, 0.55, min(burn, 1.0))' : '0.0'};
     ${IMPRINT_BEGIN}
     ${RESPONSE_BEGIN}
+    #ifdef OP2_OLD_MOUTH
+    if (op2OldMouth.w > 0.0) {
+      // Older contacts share the same skin grain, layered rim, wear and
+      // recessed lining. No recycled slot supplies a response or colour.
+      float r = op2OldMouth.w;
+      vec3 d = vBind - op2OldMouth.xyz;
+      vec3 radial = d - dot(d, op2OldAxis) * op2OldAxis;
+      float wander = mix(tear, tearBig, smoothstep(0.02, 0.06, r));
+      edge = op2OldDistance - r * wander * 0.357 + tearFine * 0.7;
+      edgeAt = op2OldMouth.xyz;
+      edgeAxis = op2OldAxis;
+      rimWidth = clamp(r * 0.45, 0.006, 0.03);
+      funnel = min(r * 0.6, 0.022);
+      impactSize = r;
+      impactWear = 0.57;
+      #ifdef OP2_PUNCTURE_LINING
+      pinhole = true;
+      #endif
+      float reach = (r * OP2_STAIN_RADII + OP2_STAIN_MARGIN) * stainScale;
+      stain = 1.0 - smoothstep(0.25, 1.0, op2RunWet(radial, runBlood) / reach + (tear + tearBig) * 0.2);
+    }
+    #endif
     for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
       if (i >= wounds) break;
       int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;

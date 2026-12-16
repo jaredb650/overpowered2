@@ -654,9 +654,37 @@ class TearBuilder {
     }
   }
 
-  scar(scar: Scar): void {
+  private socket(scar: Scar, c: DamageCell): void {
+    // The samples are bind points fitted to actual triangles. Pull the
+    // outer edge just beneath them, then converge toward the entry axis.
+    // A missing root breaks the strip at the silhouette or a lost limb.
+    const middle = scar.points[0]!.root;
+    const axis = new V(c.nx, c.ny, c.nz).normalize(), p = new V();
+    const depth = Math.min(0.030, scar.radius * 1.35, c.depth * 0.85);
+    let prev = -1, start = -1;
+    for (let i = 0; i <= SAMPLES; i++) {
+      const pt = scar.points[1 + 2 * i];
+      let next = -1;
+      if (i === SAMPLES) next = start;
+      else if (pt) {
+        const rim = pt.root, shade = 0.61 + 0.29 * Math.sin(i * 2.31 + c.cx * 47 + c.cy * 29);
+        p.copy(rim.bind).addScaledVector(axis, 0.0024);
+        next = this.vertex(rim, p, 15, 0, shade);
+        p.lerp(middle.bind, 0.28 + 0.12 * shade).addScaledVector(axis, 0.001 + depth * 0.38);
+        this.vertex(rim, p, 15, 0.38, shade);
+        p.lerpVectors(rim.bind, middle.bind, 0.64).addScaledVector(axis, 0.0015 + depth * (0.85 + 0.18 * shade));
+        this.vertex(middle, p, 15, 1, shade);
+      }
+      if (!i) start = next;
+      if (prev >= 0 && next >= 0) this.strip(prev, next, 3);
+      prev = next;
+    }
+  }
+
+  scar(scar: Scar, retained?: DamageCell): void {
     const points = scar.points;
     if (!points.length) return;
+    if (retained) return this.socket(scar, retained);
     const first = this.count;
     const add = (p: ScarPoint | null) => p ? this.vertex(p.root, p.root.bind, 12, p.x, p.y) : -1;
     add(points[0]!);
@@ -699,7 +727,8 @@ class TearBuilder {
 export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
                              lines?: readonly DamageCell[], interior?: THREE.BufferGeometry,
-                             cuts?: SurfaceWoundBook['materialCuts'], fits?: LineFits): THREE.BufferGeometry | null {
+                             cuts?: SurfaceWoundBook['materialCuts'], fits?: LineFits,
+                             retained?: ReadonlySet<DamageCell>): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -738,7 +767,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) mask |= 1 << i;
     for (const c of cells) {
       if (c.visible || !c.surface || hidden?.[c.bone]) continue;
-      mesh.scar(fitScar(g, c, hidden, mask));
+      mesh.scar(fitScar(g, c, hidden, mask), retained?.has(c) ? c : undefined);
     }
   }
   if (edges) edges.push(...mesh.edges);
@@ -794,7 +823,7 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
       if (isolate) Math.random = geometryIds;
       const fits = keepFits(book);
       g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? inside.geometry : undefined, book.materialCuts, fits) : null;
+        fractured ? inside.geometry : undefined, book.materialCuts, fits, book.retainedSites) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;

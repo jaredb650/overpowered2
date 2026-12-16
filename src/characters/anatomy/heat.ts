@@ -123,10 +123,10 @@ export const HEAT_LAYER = /* glsl */ `
 #ifdef OP2_TEAR_HEAT
   if (heated && vFire.y > 0.0) {
     bool rigid = (vSub == 1 || vSub == 10) && vFibre.z > 1.5 && vFibre.z < 2.5;
-    bool fixedWall = vSub == 0 || vSub == 7 || vSub == 10 || rigid;
+    bool fixedWall = vSub == 0 || vSub == 7 || vSub == 10 || vSub == 15 || rigid;
     float freeEnd = vSub == 9 ? 4.0 * t * (1.0 - t) : t;
     float grain = 0.63 * micro.a + 0.37 * macro.r;
-    float depth = vSub >= 4 && vSub <= 7 ? 0.14 : 0.0;
+    float depth = ((vSub >= 4 && vSub <= 7) || vSub == 15) ? 0.14 : 0.0;
     float thin = vSub == 2 ? 0.19 : vSub == 8 ? 0.09 : 0.0;
     // Keep short strands continuous until the centre lets go. A large
     // noise term can leave individual pixels floating beyond a lost end.

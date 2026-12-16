@@ -35,6 +35,38 @@ function skin() {
 }
 
 describe('intersecting surface contacts', () => {
+  it('replaces only a packed scar with an open skinned tube and fits no wall across an unsupported rim', () => {
+    const { book, data } = fixture();
+    book.add(hit, true, 2);
+    const c = book.cells[0]!;
+    c.visible = false;
+    const source = skin();
+    const build = (keep: boolean, hidden?: Uint8Array) => tearGeometry(source, data, first, 0, hidden,
+      [c], undefined, undefined, undefined, undefined, undefined, keep ? new Set([c]) : undefined);
+    const fan = build(false)!;
+    expect(fan.attributes.aTint!.getW(0) >> 3).toBe(12);
+    const wall = build(true)!;
+    expect(wall.index!.count / 3).toBe(40);
+    const { position, aTint, skinWeight } = wall.attributes;
+    expect(position!.count).toBe(30);
+    for (let i = 0; i < position!.count; i++) {
+      expect(aTint!.getW(i) >> 3).toBe(15);
+      expect(position!.getZ(i)).toBeLessThan(0);
+      expect(Math.hypot(position!.getX(i), position!.getY(i))).toBeGreaterThan(0.003);
+      expect(skinWeight!.getX(i) + skinWeight!.getY(i)).toBeCloseTo(1);
+    }
+    expect(position!.getZ(2)).toBeLessThan(-0.01);
+    const hidden = new Uint8Array(17);
+    hidden[2] = 1;
+    expect(build(true, hidden)).toBeNull();
+    const nearEdge = { ...c, cx: 0.118 };
+    const part = tearGeometry(source, data, first, 0, undefined, [nearEdge], undefined, undefined, undefined,
+      undefined, undefined, new Set([nearEdge]))!;
+    expect(part.index!.count).toBeLessThan(wall.index!.count);
+    expect(part.index!.count).toBeGreaterThan(0);
+    for (const g of [source, fan, wall, part]) g.dispose();
+  });
+
   it('keeps a bent sleeve on its measured attachment through overlapping marks and recycling', () => {
     const data = new Float32Array(EXTRA_DRAW * 4), base = EXTRA_WOUNDS * 4;
     const book = new SurfaceWoundBook(data, base, () => {});

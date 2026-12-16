@@ -8,7 +8,7 @@ The same front cut is visible when the last live slot fills, after it retires, a
 
 [SurfaceWoundBook](../../../src/characters/surfaceWounds.ts) reads a qualifying edge cut just before a packed removal moves the last record into its slot. A duplicate under a fresher line can retire without making another mark. The [history](../../../src/characters/anatomy/cutHistory.ts) preserves up to ten finite cuts in addition to the 32 live records. Each retains its centre, reach, half vector, radius, inward depth vector, bone and body region. Reverse retraces can widen or deepen an opening. If it fills up, larger lines win and ties let older lines go first.
 
-The skin, backing and interior use a common tapered shape. The fitted moving lip, hard-layer groove and individual strands can retire. A distant batch uses a vertex approximation and a detached part copies only its chain. Returning to close detail and waking a stored body restore the saved shape without applying another impulse. A pool reset releases the slots. Existing round marks keep their separate site and scar handling.
+The skin, backing and interior use a common tapered shape. The fitted moving lip, hard-layer groove and individual strands can retire. A distant batch uses a vertex approximation and a detached part copies only its chain. Returning to close detail and waking a stored body restore the saved shape without applying another impulse. A pool reset releases the slots. [Older round openings](punctures.md) now share the remaining tail, with blade lines taking priority.
 
 ## Cost and limits
 
