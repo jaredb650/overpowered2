@@ -259,6 +259,27 @@ export class LiquidSheets {
     }
   }
 
+  /** The wheel has already paid for its film. A measured pool counted
+   * pickup as a sink, so undo just the part that returns. Ordinary road
+   * stains enter the liquid inventory here for the first time. */
+  treadDrop(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean {
+    const { render, time } = this.core.ctx;
+    const { flights, stock, pools } = this.runoff;
+    if (!this.enabled || !Gore6.sling || !Gore6.transfer || !Gore6.liquid || !Gore5.liquid ||
+        !DevFlags.wetTransfer || !DevFlags.tireTransfer || !DevFlags.shedDrops || !render.decals.shapePool ||
+        render.qualityLevel === 0 || render.dynamicResolution?.starved || !(time.playerDt > 0) ||
+        flights.stats.live + this.waiting >= (render.qualityLevel === 1 ? 2 : 8) ||
+        eye.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(p) > 49 ||
+        (dose && (!pools.owns(dose) || stock.picked < ink))) return false;
+    // Convert the sub-frame crossing from the vehicle's player clock
+    // to the liquid clock. syncFrame has not advanced that clock yet.
+    const at = this.core.bloodNow + time.realDt * time.slowmo * (1 - age / time.playerDt);
+    if (!flights.release(at, p, v, ink, seed, 1.55 + 0.76 * seed, 1, at + 3.6, true)) return false;
+    if (dose) stock.picked -= ink;
+    else stock.issued += ink;
+    return true;
+  }
+
   /** The rig runs before the camera. Reserve one of the existing probes and
    * copy only the two endpoints of the release until the eye has caught up. */
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {

@@ -48,6 +48,8 @@ declare module '../core/contracts' {
   interface FxSystem {
     /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+    /** Take ownership of a measured part of a rotating tread's load. */
+    treadDrop?(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean;
   }
 }
 
@@ -307,6 +309,10 @@ class Fx implements FxSystem {
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
     return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
+  }
+
+  treadDrop(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean {
+    return this.core.liquid?.treadDrop(p, v, ink, seed, age, dose) ?? false;
   }
 
   bloodPourSplash(position: THREE.Vector3, isStream = false): void {

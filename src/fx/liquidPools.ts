@@ -21,7 +21,8 @@ const inverse = new Quaternion(), rotation = new Quaternion();
  * after eviction without ever being able to spend a later pool's ink. */
 class Dose {
   bed?: PoolBed;
-  constructor(private readonly stock: Inventory, public ink: number, private readonly support: FixedSurface) {}
+  constructor(private readonly stock: Inventory, public ink: number, private readonly support: FixedSurface,
+    readonly batch: object) {}
   covers(p: Vector3): boolean | undefined { return this.bed?.covers(p); }
   plant(p: Vector3, fx: number, fz: number): number {
     if (!this.bed || this.ink <= 0.48) return this.ink;
@@ -106,6 +107,7 @@ export class LiquidPools {
   // A receiving pool can itself call raycastInto while merging.
   private readonly lipHit: RayHit = { ...this.hit, point: new Vector3(), normal: new Vector3() };
   private readonly beds: PoolBed[] = [];
+  private batch = {};
   private cursor = 0;
   readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0,
     fields: 0, scans: 0, confined: 0, displaced: 0, plants: 0, seams: 0, drains: 0, drained: 0 };
@@ -113,6 +115,10 @@ export class LiquidPools {
   constructor(private readonly core: FxCore, private readonly stock: Inventory,
     private readonly flights: LiquidFlights, private readonly takeProbe: Probe,
     private readonly overLip: (now: number, c: Collider, p: Vector3, n: Vector3, ink: number, seed: number) => boolean) {}
+
+  /** The source may have dried or been evicted while a tire carries its
+   * pickup. Only a reset invalidates a return to this inventory. */
+  owns(dose: object): boolean { return dose instanceof Dose && dose.batch === this.batch; }
 
   private enabled(): boolean {
     const { render, physics } = this.core.ctx;
@@ -227,7 +233,7 @@ export class LiquidPools {
     r.seed = seed;
     r.carried = carried;
     if (carried) this.stats.carried++;
-    r.dose = new Dose(this.stock, ink, r.support);
+    r.dose = new Dose(this.stock, ink, r.support, this.batch);
     this.field(r, now);
     r.inherit(now, hops, fromEdge);
     r.peak = ink;
@@ -461,6 +467,7 @@ export class LiquidPools {
   }
 
   clear(): void {
+    this.batch = {};
     for (const r of this.slots) if (r.support.collider) this.retire(r, true);
     const s = this.stats;
     s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;

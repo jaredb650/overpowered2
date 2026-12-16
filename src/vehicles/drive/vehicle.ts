@@ -1177,6 +1177,7 @@ export class DriveableVehicle {
     this.stepMissileWarning(dt, occupied);
     this.stepEffects(dt, occupied);
     this.syncTransform();
+    this.tires.update(this.ctx, this.phys);
     this.poseContractor(dt);
 
     const turretTurning = Math.abs(wrapAngle(this.turretYaw - this.prevTurretYaw)) > 0.006;
@@ -2754,7 +2755,6 @@ export class DriveableVehicle {
   }
 
   private stepEffects(dt: number, occupied: boolean): void {
-    this.tires.update(this.ctx, this.phys);
     const showBoost = this.phys.boosting || this.phys.dumpBurnTimer > 0 || (this.def.category === 'jet' && occupied && !this.phys.vtolMode);
     for (const g of this.model.boostGlow) {
       g.visible = showBoost;

@@ -138,6 +138,7 @@ function makeWheelGroup(materials: ModelMaterials, radius: number, width: number
     byKey.set(key, parts);
   }
   const group = new THREE.Group();
+  group.userData.treadWidth = width;
   for (const p of parts) {
     const mesh = new THREE.Mesh(p.geometry, p.material);
     mesh.castShadow = true;

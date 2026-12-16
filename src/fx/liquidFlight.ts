@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
 import { smoothstep } from '../core/math';
+import { wetFields } from '../gore/wetBindings';
 import type { FxCore } from './core';
 import type { Stain } from './stains';
 
@@ -26,7 +27,7 @@ export class Inventory {
 }
 
 const GRAVITY = -14;
-const PAIRS = 7;
+const PAIRS = 7, TREAD_PAIRS = 13;
 const p = new Vector3(), v = new Vector3(), axis = new Vector3(), across = new Vector3();
 const previous = new Vector3(), forward = new Vector3(), toEye = new Vector3();
 const center = new Vector3(), a = new Vector3(), b = new Vector3();
@@ -45,6 +46,8 @@ class Flight {
   hops = 0;
   struck = false;
   fresh = false;
+  tread = false;
+  delay = 0;
 
   sample(at: number, out: Vector3, velocity?: Vector3): void {
     const age = at - this.start, e = Math.exp(-this.drag * age), f = (1 - e) / this.drag;
@@ -72,7 +75,7 @@ export class LiquidFlights {
     private readonly land: (now: number, stain: Stain, c: Collider, ink: number, hops: number, until: number) => void) {}
 
   release(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
-    hops = 0, until = start + 3.6): boolean {
+    hops = 0, until = start + 3.6, tread = false): boolean {
     // Reserve four places for liquid already travelling along a support.
     if (this.stats.live >= (hops ? this.slots.length : 12) || !(ink > 0) || until <= start || hops > HOPS) return false;
     const f = this.slots.find(slot => !slot.ink)!;
@@ -86,6 +89,8 @@ export class LiquidFlights {
     f.hops = hops;
     f.until = until;
     f.struck = false;
+    f.tread = tread;
+    f.delay = 0;
     f.fresh = true;
     this.stats.live++;
     if (hops) this.stats.spills++;
@@ -110,6 +115,7 @@ export class LiquidFlights {
       f.origin.copy(p);
       f.speed.copy(v).addScaledVector(axis, Math.min(4.5, strength) * (1 - d2 / (radius * radius)));
       f.start = f.checked = now;
+      f.delay = 0;
       f.struck = true;
       this.stats.turned++;
     }
@@ -161,10 +167,36 @@ export class LiquidFlights {
     s.floor = s.normal.y >= 0.99 ? s.position.y : -1e6;
     s.size = sizeOf(f.ink);
     s.beadSeed = f.seed;
+    if (f.tread && Math.abs(s.normal.y) < 0.001) this.strikeWall(f, s, h.collider);
     this.land(now, s, h.collider, f.ink, f.hops, f.until);
     this.stats.landed++;
     this.retire(f, false);
     return true;
+  }
+
+  /** A glancing hit leaves a flattened wet root above the run. Keep
+   * its whole footprint on one box face, even when the wall moves. */
+  private strikeWall(f: Flight, s: Stain, c: Collider): void {
+    const { physics, render } = this.core.ctx;
+    const wet = wetFields.get(physics);
+    if (!wet?.motion || !render.decals.rub || c.shapeType() !== physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return;
+    c.translation(center);
+    c.rotation(inv);
+    inv.invert();
+    a.subVectors(s.position, center).applyQuaternion(inv);
+    b.copy(s.normal).applyQuaternion(inv);
+    let span = 0.82 * s.size;
+    for (let i = 0; i < 3; ++i) {
+      if (Math.abs(b.getComponent(i)) < 0.99) span = Math.min(span, 0.74 * (half.getComponent(i) - Math.abs(a.getComponent(i))));
+    }
+    if (span < 0.026) return;
+    axis.copy(s.velocity).projectOnPlane(s.normal);
+    if (axis.lengthSq() < 1e-5) axis.set(0, -1, 0);
+    render.decals.rub(s.position, s.normal, axis.normalize(), span, span * 0.64, 0.92, wet.anchor(c), false);
+    const spend = f.ink * 0.18;
+    this.stock.residue += spend;
+    f.ink -= spend;
+    s.size = sizeOf(f.ink);
   }
 
   private entryFace(c: Collider): void {
@@ -190,7 +222,7 @@ export class LiquidFlights {
     this.hit.point.copy(previous).addScaledVector(axis, -depth);
   }
 
-  private draw(f: Flight, now: number, eye: Vector3): void {
+  private draw(f: Flight, now: number, eye: Vector3, count: number): void {
     f.sample(now, p, v);
     const speed = v.length();
     forward.copy(v).normalize();
@@ -200,22 +232,30 @@ export class LiquidFlights {
     if (across.lengthSq() < 1e-8) across.set(1, 0, 0);
     across.normalize();
     const size = sizeOf(f.ink);
-    const length = Math.max(0.16 * size, Math.min(0.136, speed * Math.min(now - f.start, 0.027)));
+    const age = now - f.start;
+    // A wet block peels a broad tongue that separates into a heavy
+    // leading drop and a pair of smaller lobes along the same flight.
+    const tear = f.tread ? smoothstep(0.07, 0.29, age) : 0;
+    const history = f.tread ? 0.063 - 0.022 * tear : 0.027;
+    const length = Math.max(0.16 * size, Math.min(f.tread ? 0.32 : 0.136, speed * Math.min(age, history)));
     // Stretch with speed, keeping a heavy, round leading end and breaking
     // the thinning thread into a satellite behind it.
     const stretch = smoothstep(0.017, 0.11, length);
-    const radius = size * (0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
+    const radius = size * (f.tread ? 0.16 - 0.025 * stretch : 0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
     const tCap = Math.max(0.001, radius / length);
-    for (let i = 0; i < PAIRS; ++i) {
-      const u = i / (PAIRS - 1);
+    for (let i = 0; i < count; ++i) {
+      const u = i / (count - 1);
       const trail = speed > 0.2 ? Math.min(u * length / speed, now - f.start) : 0;
       f.sample(now - trail, center);
       center.addScaledVector(forward, radius * 0.65 - Math.max(0, u * length - trail * speed));
-      const bulb = Math.exp(-58 * (u - 0.16) ** 2) + 0.55 * Math.exp(-85 * (u - 0.83) ** 2);
-      const width = radius * (1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
+      const bulb = f.tread
+        ? Math.exp(-62 * (u - 0.11) ** 2) + 0.62 * Math.exp(-145 * (u - 0.62) ** 2) +
+          0.31 * Math.exp(-214 * (u - 0.91) ** 2) + 0.41 * (1 - tear) * (1 - u)
+        : Math.exp(-58 * (u - 0.16) ** 2) + 0.55 * Math.exp(-85 * (u - 0.83) ** 2);
+      const width = radius * (f.tread ? 1 + stretch * (bulb - 1) : 1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
       a.copy(center).addScaledVector(across, -width);
       b.copy(center).addScaledVector(across, width);
-      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, -1, width, u / tCap, (1 - u) / tCap);
+      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, f.tread ? 0 : -1, width, u / tCap, (1 - u) / tCap);
     }
   }
 
@@ -233,9 +273,14 @@ export class LiquidFlights {
         continue;
       }
       if (now > f.checked && !this.sweep(f, now) && next === -1) next = i;
-      if (!f.ink || pairs < PAIRS || now > f.end) continue;
-      this.draw(f, now, eye);
-      pairs -= PAIRS;
+      const need = f.tread ? TREAD_PAIRS : PAIRS;
+      if (!f.ink || pairs < need || now > f.end) continue;
+      // With eight drops and five rays, drawing the last tested sample
+      // would stall every other frame. Keep a short interpolation delay
+      // until the bank clears. Never run ahead of a verified sweep.
+      if (f.tread) f.delay = Math.max(now - f.checked, f.delay * (this.stats.live > 5 ? 1 : 0.6));
+      this.draw(f, Math.max(f.start, now - f.delay), eye, need);
+      pairs -= need;
     }
     if (next >= 0) this.cursor = next;
     return pairs;
