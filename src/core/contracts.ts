@@ -2016,6 +2016,8 @@ export interface DestructionManagerLike {
  * damage on their own; they raise 'world:explosion' and the combat system resolves it.
  */
 export interface WorldObjects {
+  /** A solid world collider that can move or disappear during play. */
+  unstableSupport?(collider: RAPIER.Collider): boolean;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
   scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
   /** A fast player physically met a light prop. True only after its solid collider is gone. */

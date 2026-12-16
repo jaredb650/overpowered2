@@ -1771,6 +1771,10 @@ export class DestructionManager implements DestructionManagerLike {
     return this.clusters;
   }
 
+  owns(collider: RAPIER.Collider): boolean {
+    return this.byCollider.has(collider.handle);
+  }
+
   /** True when `collider` belongs to an intact destructible glass node (skylights, glass storefronts, hatches). */
   isGlass(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;

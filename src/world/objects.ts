@@ -138,6 +138,7 @@ export class Objects implements WorldObjects {
   private barrels!: Instances;
   private tanks!: Instances;
   private readonly crushers: Crusher[] = [];
+  private readonly machinery = new WeakSet<RAPIER.Collider>();
   private crusherHeads!: Instances;
   private crusherShafts!: Instances;
   private readonly electric: Electric[] = [];
@@ -406,6 +407,12 @@ export class Objects implements WorldObjects {
     _m.makeScale(0, 0, 0).setPosition(e.pos);
     (e.kind === 'barrel' ? this.barrels : this.tanks).set(e.index, _m);
     e.respawnIn = e.kind === 'barrel' ? BARREL.respawn : TANK.respawn;
+  }
+
+  /** These can all be parentless boxes, like ordinary ground. */
+  unstableSupport(collider: RAPIER.Collider): boolean {
+    return this.machinery.has(collider) || this.destruction.owns(collider) || this.props.isProp(collider) ||
+      this.isWoodenDoor(collider) || this.isExplosive(collider) || !!this.walls.pieceOf(collider);
   }
 
   isWoodenDoor(collider: RAPIER.Collider | null): boolean {
@@ -704,6 +711,7 @@ export class Objects implements WorldObjects {
     this.crusherShafts = new Instances(this.root, extract(shaft), specs.length, this.material);
     specs.forEach((s, index) => {
       const collider = this.ctx.physics.addStaticBox(_v.set(s.x, s.topY + 1.4, s.z), _v2.set(s.halfX, 1.4, s.halfZ), null, 'metal');
+      if (collider) this.machinery.add(collider);
       this.crushers.push({ ...s, collider, y: s.topY, slammed: false, index, warned: false });
     });
   }
@@ -835,7 +843,10 @@ export class Objects implements WorldObjects {
       const colliders: Gantry['colliders'] = [];
       const add = (dx: number, y: number, z: number, hx: number, hy: number, hz: number, kind: 'grate' | 'metal') => {
         const c = this.ctx.physics.addStaticBox(_v.set(s.x0 + dx, y, z), _v2.set(hx, hy, hz), null, kind);
-        if (c) colliders.push({ c, dx, y, z });
+        if (c) {
+          this.machinery.add(c);
+          colliders.push({ c, dx, y, z });
+        }
       };
       add(0, s.y + 0.55, zc, w + 0.5, 0.5, half, 'grate');
       this.gantries.push({ ...s, group, colliders, x: s.x0, deckY: s.y + 1.05, vx: 0 });
