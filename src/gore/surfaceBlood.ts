@@ -701,14 +701,24 @@ export class SurfaceBloodField {
     if (blood.contacts?.motion) blood.contacts.walker = this;
   }
 
+  // Authored scenes also sample the old stream to position the camera
+  // and both hands. Leave their choreography intact until the handoff.
+  private get localFlow(): boolean {
+    return Gore12.runoff && !this.ctx.viewmodel?.execHands?.execActive;
+  }
+
+  private get localCues(): boolean {
+    return Gore12.foley && !this.ctx.viewmodel?.execHands?.execActive;
+  }
+
   // A change of support or visibility can change which emitter runs
   // first. Keep the walk, sound choice and gameplay draws independent.
   private flowRange(lo: number, hi: number): number {
-    return Gore12.runoff ? lo + (hi - lo) * this.flow.next() : rand(lo, hi);
+    return this.localFlow ? lo + (hi - lo) * this.flow.next() : rand(lo, hi);
   }
 
   private cue(): number {
-    return Gore12.foley ? this.cues.next() : Math.random();
+    return this.localCues ? this.cues.next() : Math.random();
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
@@ -781,7 +791,7 @@ export class SurfaceBloodField {
     t.soakLevel = 0;
     t.lastSoakAt = -10;
     const next = trackKind === 'pool' ? (Gore6.continuity ? this.soak.next : Math.random)
-      : (Gore12.foley ? this.cues.next : Math.random);
+      : (this.localCues ? this.cues.next : Math.random);
     t.nextDribbleAt = now + (trackKind === 'contact' ? 0.7 : 0.35 + next() * (1.1 - 0.35));
     t.touchHand = -1;
     t.motion.reset();
@@ -1003,7 +1013,7 @@ export class SurfaceBloodField {
         if (useShort) this.lastSingleSprayAt = now;
         audio?.play(useShort ? 'blood_spray_short' : 'blood_spray_jet', {
           position: opts.point,
-          localVariation: Gore12.foley,
+          localVariation: this.localCues,
           volume: useShort ? 0.52 : 0.6,
           pitchJitter: useShort ? 0.12 : 0.09,
         });
@@ -1012,11 +1022,11 @@ export class SurfaceBloodField {
         const roll = this.cue();
         if (now - this.lastSingleSprayAt >= 4.5 && roll < 0.2) {
           this.lastSingleSprayAt = now;
-          audio?.play('blood_spray_short', { position: opts.point, localVariation: Gore12.foley, volume: 0.42, pitchJitter: 0.13 });
+          audio?.play('blood_spray_short', { position: opts.point, localVariation: this.localCues, volume: 0.42, pitchJitter: 0.13 });
         } else if (roll < 0.65) {
-          audio?.play('blood_spray_jet', { position: opts.point, localVariation: Gore12.foley, volume: 0.42, pitchJitter: 0.11 });
+          audio?.play('blood_spray_jet', { position: opts.point, localVariation: this.localCues, volume: 0.42, pitchJitter: 0.11 });
         } else {
-          audio?.play('blood_dribble', { position: opts.point, localVariation: Gore12.foley, volume: 0.7, pitchJitter: 0.1 });
+          audio?.play('blood_dribble', { position: opts.point, localVariation: this.localCues, volume: 0.7, pitchJitter: 0.1 });
         }
       }
     }
@@ -1729,7 +1739,7 @@ export class SurfaceBloodField {
           if (!listener || _worldPos.distanceToSquared(listener) <= 18 * 18) {
             this.lastDribbleAudioAt = now;
             t.nextDribbleAt = now + 4.5 + this.cue() * 3;
-            _dribbleOpts.localVariation = Gore12.foley;
+            _dribbleOpts.localVariation = this.localCues;
             _dribbleOpts.volume = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
             this.ctx.audio?.play('blood_dribble', _dribbleOpts);
           } else {
@@ -2098,7 +2108,7 @@ export class SurfaceBloodField {
         }
         // A distant plate may lose the last stream slot to a nearer one.
         _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
-        this.blood.drip(_ga, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined);
+        this.blood.drip(_ga, _worldVel, d.detachedDropSize, this.localFlow ? this.flow.next : undefined);
         this.ends.gearDrips++;
       }
     }
@@ -2504,16 +2514,16 @@ export class SurfaceBloodField {
     _worldPos.copy(_v).applyMatrix4(bone.matrixWorld);
     _worldVel.set(this.flowRange(-0.18, 0.18), -0.4, this.flowRange(-0.18, 0.18));
     // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
-    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined)) {
-      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, Gore12.runoff ? this.flow.next() : undefined);
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, this.localFlow ? this.flow.next : undefined)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, this.localFlow ? this.flow.next() : undefined);
     }
     const now = this.ctx.time.elapsed;
     if (d.detachedDropSize >= 1 && now - this.lastSplashAudioAt >= 0.45) {
       const listener = this.ctx.player?.position;
       if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
         this.lastSplashAudioAt = now;
-        _splashOpts.pitch = 1.05 + 0.2 * this.cue();
-        _splashOpts.localVariation = Gore12.foley;
+        _splashOpts.pitch = 1.05 + (1.25 - 1.05) * this.cue();
+        _splashOpts.localVariation = this.localCues;
         this.ctx.audio?.play('blood_splash', _splashOpts);
       }
     }
@@ -2951,8 +2961,8 @@ export class SurfaceBloodField {
     }
     _worldVel.set(this.sliceRand(-0.16, 0.16), -0.45, this.sliceRand(-0.16, 0.16));
     // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
-    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined)) {
-      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, Gore12.runoff ? this.flow.next() : undefined);
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, this.localFlow ? this.flow.next : undefined)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, this.localFlow ? this.flow.next() : undefined);
     }
     this.dropletsDetached++;
   }

@@ -137,6 +137,7 @@ function harness(pool: BloodSurfacePool, player?: THREE.Vector3) {
     ctx,
     field,
     blood,
+    rewind() { elapsed = 0; field.clear(); },
     run(seconds: number) {
       const steps = Math.round(seconds * 60);
       for (let i = 0; i < steps; i++) {
@@ -281,7 +282,7 @@ describe('surface flow and late sounds', () => {
     Object.assign(h.ctx, { audio: { play } });
     const random = vi.spyOn(Math, 'random');
     const take = (foley: boolean, runoff = true) => {
-      h.field.clear();
+      h.rewind();
       Gore12.foley = foley;
       Gore12.runoff = runoff;
       const positions: number[][] = [];
@@ -305,7 +306,14 @@ describe('surface flow and late sounds', () => {
       expect(b.positions).toEqual(a.positions);
       expect(b.count).toBeGreaterThan(0);
       expect(take(true)).toEqual(a);
-      expect(take(false, false).count).toBeGreaterThan(b.count);
+      const classic = take(false, false);
+      expect(classic.count).toBeGreaterThan(b.count);
+      const execHands = { execActive: true };
+      Object.assign(h.ctx, { viewmodel: { execHands } });
+      random.mockReturnValue(0.48);
+      expect(take(true)).toEqual(take(false, false));
+      execHands.execActive = false;
+      expect(take(true)).toEqual(a);
     } finally {
       Object.assign(Gore12, prior);
       random.mockRestore();
