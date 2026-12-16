@@ -161,41 +161,53 @@ function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: reado
       v[b + 2] -= difference.z;
       continue;
     }
-    for (let d = 0; d < 3; d++) {
-      const force = (u[b + d] - u[a + d]) * k;
-      v[a + d] += force;
-      v[b + d] -= force;
-    }
+    const fx = (u[b] - u[a]) * k;
+    const fy = (u[b + 1] - u[a + 1]) * k;
+    const fz = (u[b + 2] - u[a + 2]) * k;
+    v[a] += fx; v[a + 1] += fy; v[a + 2] += fz;
+    v[b] -= fx; v[b + 1] -= fy; v[b + 2] -= fz;
   }
-  for (let t = 0; t < g.length; t += 32) {
-    let strain = 0, support = 1;
-    const row = 1 + Math.floor(t / (32 * (s.x - 1) * (s.z - 1)));
+
+  // Cells in the same slab share a bone pair. VolumeShape packs each
+  // corner as [integer offset, gx, gy, gz], lower four corners first.
+  const slab = 32 * (s.x - 1) * (s.z - 1);
+  for (let row = 1, t = 0; row < s.y; row++) {
     const rotation = bones && s.bones[row] !== s.bones[row - 1] ? upperToLower[row] : undefined;
-    for (let h = t; h < t + 32; h += 4) {
-      const a = g[h];
-      support = Math.min(support, u[a + 3]);
-      if (rotation && h - t < 16) {
-        // The four lower gradients enter and leave in local axes. In
-        // world space the eight still sum to zero.
+    const end = row * slab;
+    for (; t < end; t += 32) {
+      let strain = 0, support = 1;
+      // Only those four gradients need transport at a joint. Keep the
+      // eight additions in packing order and reuse the rotated gradients.
+      let h = t;
+      if (rotation) for (; h < t + 16; h += 4) {
+        const a = g[h] | 0;
+        support = Math.min(support, u[a + 3]);
         difference.fromArray(g, h + 1).applyQuaternion(rotation).toArray(transformed, h - t);
         strain += difference.x * u[a] + difference.y * u[a + 1] + difference.z * u[a + 2];
-      } else strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
-    }
-    if (!support) continue;
-    const pressure = -0.23 * strain * support * (cuts ? 1 - cuts.pressure[t >> 5] / 255 : 1);
-    for (let h = t; h < t + 32; h += 4) {
-      const a = g[h];
-      if (rotation && h - t < 16) {
+      }
+      for (; h < t + 32; h += 4) {
+        const a = g[h] | 0;
+        support = Math.min(support, u[a + 3]);
+        strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
+      }
+      if (!support) continue;
+      const pressure = -0.23 * strain * support * (cuts ? 1 - cuts.pressure[t >> 5] / 255 : 1);
+      h = t;
+      if (rotation) for (; h < t + 16; h += 4) {
+        const a = g[h] | 0;
         v[a] += transformed[h - t] * pressure;
         v[a + 1] += transformed[h - t + 1] * pressure;
         v[a + 2] += transformed[h - t + 2] * pressure;
-      } else {
+      }
+      for (; h < t + 32; h += 4) {
+        const a = g[h] | 0;
         v[a] += g[h + 1] * pressure;
         v[a + 1] += g[h + 2] * pressure;
         v[a + 2] += g[h + 3] * pressure;
       }
     }
   }
+
   const prior = cuts && Gore6.strain && sampleEdges(u);
   for (let n = 0; n < u.length; n += 4) {
     const spring = anchoring[n >> 2];
