@@ -17,9 +17,14 @@ export const CUT_PROGRESS = !Gore6.traverse ? '' : /* glsl */ `
   if (kind == OP2_GASH && dist < t1.w + 0.04) {
     vec4 pass = op2Extra(${EXTRA_IDENTITY} + i);
     float age = uImprintTime - pass.w;
-    if (age >= 0.0 && age < 0.075 && int(pass.z) == ${Family.edge} && (int(pass.z * 2048.0) & 128) != 0) {
+    if (age >= 0.0 && age < ${Gore6.wicking ? '0.52' : '0.075'} && int(pass.z) == ${Family.edge} && (int(pass.z * 2048.0) & 128) != 0) {
       ${OPENING}
-      radius *= aperture;
+      if (age < 0.075) radius *= aperture;
+      #ifdef OP2_WICKING
+      // The lining darkens after each station opens, in the same order.
+      // A return has no sweep flag and keeps the previous film.
+      wick = 0.15 + 0.85 * smoothstep(0.016, 0.46, elapsed);
+      #endif
     }
   }
 #endif

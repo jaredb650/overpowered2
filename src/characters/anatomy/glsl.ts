@@ -179,6 +179,7 @@ ${Gore4.tissue ? '#define OP2_TISSUE' : ''}
 #ifdef OP2_TISSUE
 #define OP2_STRATA_BASE ${EXTRA_STRATA}
 ${Gore6.cutting ? '#if defined(OP2_TORN_SURFACES) && !defined(OP2_FAR)\n#define OP2_CUT_BANKS\n#endif' : ''}
+${Gore6.wicking ? '#ifdef OP2_CUT_BANKS\n#define OP2_WICKING\n#endif' : ''}
 #ifdef OP2_TORN_SURFACES
 varying float vLimbBlend;
 #endif

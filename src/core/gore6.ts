@@ -17,6 +17,7 @@ export const Gore6 = {
   strain: Gore5.tissue && Gore5.bulk && Gore5.fracture && on('tissue6') && on('cutting6') && on('strain6'),
   traverse: Gore4.identity && Gore5.tissue && Gore5.bulk && Gore5.fracture && on('tissue6') && on('cutting6') && on('traverse6'),
   cutting: Gore5.tissue && Gore5.fracture && on('cutting6'),
+  wicking: Gore5.tissue && Gore5.fracture && on('cutting6') && on('wicking6'),
   history: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6'),
   punctures: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6') && on('punctures6'),
   islands: lifts,

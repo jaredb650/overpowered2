@@ -708,6 +708,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   #endif
 
   bool hasBloodMap = false;
+  #ifdef OP2_WICKING
+  float bankCoverage = 0.0;
+  #endif
   #ifdef OP2_BLOOD_MAP
   vec4 bmInfo = op2Extra(${EXTRA_BLOOD_MAP});
   hasBloodMap = bmInfo.x > 0.5;
@@ -736,6 +739,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   if (hasBloodMap) {
     vec2 bm = texture(tBloodMap, vec3(vAtlasUv, bmInfo.x - 1.0)).rg;
     float bCov = bm.r;
+    #ifdef OP2_WICKING
+    bankCoverage = smoothstep(0.025, 0.6, bCov);
+    #endif
     if (bCov > 0.01) {
       float bFresh = bm.g * (1.0 - sDry);
       float edgeNoise = (grain - 0.5) * 0.22 + (micro.g - 0.5) * 0.14;
@@ -794,6 +800,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0, headRim = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     float impactSize = 0.0, impactWear = 0.0, tornLayer = 0.0;
+    #ifdef OP2_WICKING
+    float bankLoad = -1.0, bankWet = 1.0;
+    #endif
     #ifdef OP2_PUNCTURE_LINING
     bool pinhole = false;
     #endif
@@ -850,6 +859,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       bool cranial = (code & OP2_CRANIAL) != 0 && kind <= OP2_CRATER;
       if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      float wick = 1.0;
       ${CUT_PROGRESS}
       #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
       if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
@@ -907,7 +917,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         // Repeat passes can be coincident. The surviving material record
         // belongs to the newest representative of this line.
         #ifdef OP2_CUT_BANKS
-        bool turned = kind == OP2_GASH && op2Extra(OP2_STRATA_BASE + i).w < 0.0;
+        vec4 bank = kind == OP2_GASH ? op2Extra(OP2_STRATA_BASE + i) : vec4(0.);
+        bool turned = bank.w < 0.0;
         if (m < edge || (turned && m < edge + 0.001)) {
         #else
         if (m < edge) {
@@ -932,6 +943,10 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edgeSear = kind == OP2_SEAR ? 1.0 : 0.0;
           funnel = kind == OP2_GASH ? min(radius * 0.85, 0.030) : min(radius * 0.6, 0.022);
           #ifdef OP2_CUT_BANKS
+          #ifdef OP2_WICKING
+          bankLoad = turned ? min(1.0, 0.21 + 0.72 * bank.x + 0.24 * bank.z) : -1.0;
+          bankWet = wick;
+          #endif
           if (turned) {
             // The actual turned edge supplies the wall for this slot.
             // Retain only the short overlap tucked beneath the outside.
@@ -1099,6 +1114,29 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
             sWoundH = kitWoundH + burr * 0.0014 - chip * 0.0004;
           }
         }
+        #ifdef OP2_WICKING
+        // The cut rim sits over the original blood map. Let the same local
+        // soak reach its broken fibres and chip recesses. Dry highlights
+        // survive only on the raised parts of the exposed bevel.
+        if (bankLoad >= 0.0 && wCooked < 0.99) {
+          float cloth = step(0.5, vDetailW.y);
+          float held = 0.54 * macro.a + 0.28 * micro.r + 0.18 * micro.g;
+          float stainDepth = max(bankCoverage, bankLoad * bankWet);
+          float rise = (0.36 + 1.75 * stainDepth + cloth * 0.76) * rimWidth;
+          float wet = 1.0 - smoothstep(0.0, rise, max(0.0, edge + (0.48 - held) * 0.018));
+          wet = max(wet * (0.57 * bankWet + 0.41 * stainDepth), bankCoverage * 0.96);
+          wet *= (1.0 - wCooked) * (1.0 - smoothstep(2.0, 3.0, edge / rimWidth));
+          float fleck = smoothstep(0.48, 0.66, micro.g * 0.56 + macro.r * 0.44);
+          float exposed = (1.0 - bankCoverage) * (1.0 - cloth) * fleck * (1.0 - bankLoad * 0.7);
+          vec3 base = mix(sAlb, kitAlb * 0.5, (1.0 - exposed) * rim * wet * 0.83);
+          vec3 film = mix(vec3(0.177, 0.004, 0.008), vec3(0.044, 0.001, 0.002), wet * wet) * sDried;
+          sAlb = mix(base, film, wet * (0.97 - exposed * 0.58));
+          sMetal *= 1.0 - wet;
+          sBare = max(kitBare, wet * (0.36 - sDry * 0.19));
+          sRough = mix(sRough, mix(0.23, 0.69, sDry), wet);
+          sWoundH += 0.00058 * wet * (0.38 + held);
+        }
+        #endif
       } else {
         // A round through kit is not raw meat at the edge (docs/notes/wounds.md, "Armour hit marks"). Spokes round the hole,
         // by the angle about the round's line, so they run outward whatever the hole's size: spoke picks each one's look.

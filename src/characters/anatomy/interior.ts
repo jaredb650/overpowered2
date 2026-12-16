@@ -340,6 +340,9 @@ ${RESPONSE_BEGIN}
 float sRecess = 0.0;
 #ifdef OP2_CUT_BANKS
 float sSlit = 0.0;
+#ifdef OP2_WICKING
+float sLoad = 0.0, sWindow = 0.0;
+#endif
 #endif
 #ifdef OP2_STRATA
 float sExposed = 0.0;
@@ -365,6 +368,7 @@ if (vWoundNear > 0.0) {
     float along, radius;
     vec3 off;
     float dist, past;
+    float wick = 1.0;
     if ((code & OP2_CHANNEL) != 0) {
       // The surface normal and the channel diverge on a grazing hit. Keep the tissue
       // behind the entire lip visible, even beyond the narrower cut through the skull.
@@ -396,6 +400,13 @@ if (vWoundNear > 0.0) {
         float vein = 0.11 * (micro.r - 0.5) + 0.06 * (macro.a - 0.5);
         float behind = 1.0 - smoothstep(depth * 0.38, depth + 0.004, along);
         sSlit = max(sSlit, 1.0 - smoothstep(0.64, 1.26, r));
+        #ifdef OP2_WICKING
+        sLoad = max(sLoad, wick * min(1.0, 0.21 + 0.72 * loss.x + 0.24 * loss.z) * (1.0 - smoothstep(0.86, 1.5, r)));
+        // The width actually open at this station governs how much of
+        // the sky can reach it. A crossed arm must not count the key twice.
+        float view = radius / (radius + 0.65 * max(0.0, along));
+        sWindow = max(sWindow, view * smoothstep(0.002, 0.016, radius) * (1.0 - smoothstep(0.36, 1.1, r)));
+        #endif
         if (vPart == ${Part.muscle} && r < (0.14 + 0.56 * loss.x + vein) * behind) discard;
         #ifdef OP2_SECTIONS
         if (vPart == ${Part.bone} && (vSub == 0 || (vSub == ${BoneSection.code} && int(vFibre.z + 0.5) != i))) {
@@ -732,6 +743,16 @@ if (vPart == ${Part.tear}) {
     sAlb *= 0.58 + 0.58 * vFibre.y;
     sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
     sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
+    #ifdef OP2_WICKING
+    if ((vSub == 13 || vSub == 10) && sLoad > 0.0) {
+      float reach = t + (macro.r - 0.5) * 0.38 + (micro.b - 0.5) * 0.16 + 0.22 * sLoad;
+      float wet = smoothstep(0.09, 0.31, reach) * (1.0 - smoothstep(0.5, 0.87, t)) * smoothstep(0.0, 0.15, sLoad);
+      float ripple = smoothstep(0.26, 0.72, 0.6 * fibre + 0.4 * macro.a);
+      sAlb = mix(sAlb, mix(vec3(0.052, 0.001, 0.002), vec3(0.27, 0.006, 0.011), ripple), wet * 0.89);
+      sHeight = mix(sHeight, 0.00042 * ripple, wet);
+      sRough = mix(sRough, 0.21, wet);
+    }
+    #endif
     sAir = 0.16;
   } else
   #endif
@@ -979,6 +1000,15 @@ const FRAG_AO = /* glsl */ `
   // to black, and a wound has to read as flesh wherever it is. Coming from the eye, it shapes what it falls on and gives
   // wet things a shine.
   float op2Hole = (1.0 - sAir) * op2Raw;
+  #ifdef OP2_WICKING
+  if (sWindow > 0.0 && vPart != ${Part.tear}) {
+    // Keep the return diffuse so the lamp never produces a flat white
+    // stripe at the bottom. Retain the hard layer under the wet finish.
+    vec3 lining = material.diffuseColor * vec3(1.0, 0.75, 0.65);
+    reflectedLight.indirectDiffuse += lining * (op2Hole * uFill * sWindow *
+      (0.36 + op2Facing * 0.75) * (1.0 - 0.75 * sRecess));
+  }
+  #endif
   reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (uFill * sLight * (0.2 + op2Facing * 0.8) * op2Hole);
   reflectedLight.directSpecular += vec3(1.0, 0.86, 0.8) * (pow(op2Facing, 42.0) * (1.0 - sRough) * 0.3 * sLight * op2Hole);
   // In the open, where the skin has gone: lit a second time by the brightness of what reaches it, whatever colour that
