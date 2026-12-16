@@ -11,9 +11,10 @@ import type { Sound } from './bank';
 import { Reactions } from './reactions';
 import type { Voice } from './voices';
 
-const original = Gore6.sound, gore = WoundTuning.level, landing = DevFlags.landingSound;
+const original = Gore6.sound, echo = Gore6.echo, gore = WoundTuning.level, landing = DevFlags.landingSound;
 afterEach(() => {
   Gore6.sound = original;
+  Gore6.echo = echo;
   WoundTuning.level = gore;
   DevFlags.landingSound = landing;
   vi.unstubAllGlobals();
@@ -233,6 +234,32 @@ describe('editing recorded sounds in their original pool slots', () => {
     expect(raw.getChannelData(0).every((v,i)=>v===original[i])).toBe(true);
     expect(pack.lastPick).toBe(3);
     expect(rand).not.toHaveBeenCalled();
+  });
+
+  it('rolls off a screened contact and restores the old edit when echo is disabled', () => {
+    vi.stubGlobal('AudioBuffer', Sample);
+    const buffer = new Sample({ length: 12000 });
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.sin(i * Math.PI / 3) * 0.3;
+    const cast = vi.fn((origin: Vector3, _ray: Vector3, _range: number, _mask: number, h: RayHit) => {
+      h.surface = 'concrete';
+      return origin === ear;
+    });
+    const ctx = makeCtx({ physics: { raycastInto: cast } as unknown as Ctx['physics'] });
+    const m = new ContactAcoustics(ctx, new Map(), 48000);
+    const s: Landing = { kind: 'body', surface: 'concrete', speed: 0, wet: false, pool: false, strength: 0.7 };
+    const edit = () => m.mix({} as Voice, buffer as unknown as AudioBuffer, s, 0, front, ear, 1, 0.2, 0)
+      .getChannelData(0).reduce((sum, v) => sum + v * v, 0);
+    const screened = edit();
+    expect(m.paths?.cover).toBe(1);
+    Gore6.echo = false;
+    const old = edit();
+    expect(m.paths).toBeNull();
+    expect(screened).toBeLessThan(old * 0.05);
+    Gore6.echo = true;
+    WoundTuning.level = 0;
+    expect(edit()).toBeCloseTo(old);
+    expect(m.paths).toBeNull();
   });
 
   it('handles missing packs, short partial excerpts and 44.1 kHz without reading past a sample', () => {

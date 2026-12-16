@@ -5,6 +5,7 @@ import { Gore6 } from '../core/gore6';
 import { clamp } from '../core/math';
 import { WoundTuning } from '../gore/wounds';
 import type { Sound } from './bank';
+import { EchoPaths } from './echo';
 import type { Voice } from './voices';
 
 /** Low gore keeps the existing soundtrack. The player can change it mid-run. */
@@ -171,7 +172,9 @@ export class ContactSpace {
  */
 export class ContactAcoustics {
   private readonly outputs = new WeakMap<Voice, AudioBuffer>();
-  private readonly space = new ContactSpace();
+  private readonly mono = new ContactSpace();
+  private readonly echoes = new EchoPaths();
+  paths: EchoPaths | null = null;
   private readonly work: Float32Array<ArrayBuffer>;
   private readonly source: Float32Array<ArrayBuffer>;
   private length = 0;
@@ -183,7 +186,7 @@ export class ContactAcoustics {
     this.source = new Float32Array(this.work.length);
   }
 
-  reset(): void { this.space.reset(); }
+  reset(): void { this.mono.reset(); this.echoes.reset(); this.paths = null; }
 
   /** The sound bank can be missing a take or still be loading. Never apply
    * the wrong take's trim to a partial pack. */
@@ -200,7 +203,8 @@ export class ContactAcoustics {
     return Math.min(0.33, 0.14 + 0.16 * layer.strength + 0.035 * clamp(layer.speed / 8));
   }
 
-  get send(): number { return 0.62 + 2.4 * (this.space.gain[0] + this.space.gain[1]); }
+  get space(): ContactSpace | EchoPaths { return this.paths ?? this.mono; }
+  get send(): number { return this.paths?.send ?? 0.62 + 2.4 * (this.mono.gain[0] + this.mono.gain[1]); }
 
   /** Short, tapered excerpts. The main selector's take drives incidental
    * variation, without changing the secondary pack's next pick. */
@@ -266,7 +270,8 @@ export class ContactAcoustics {
   }
 
   mix(slot: Voice, original: AudioBuffer, layer: Strike | Landing, take: number, at: Vector3,
-      ear: Vector3, pitch: number, duration: number, offset: number): AudioBuffer {
+      ear: Vector3, pitch: number, duration: number, offset: number, pressure = 0): AudioBuffer {
+    this.paths = null;
     const n = this.length = Math.min(this.work.length, Math.ceil(duration * this.rate));
     const start = Math.floor(offset * this.rate);
     if (n < 2 || start >= original.length) return original;
@@ -283,8 +288,24 @@ export class ContactAcoustics {
     foldAndScale(mix, original.numberOfChannels > 1 ? src : null, scale, 0.002 * this.rate);
     if (layer.kind === 'strike') this.strike(layer);
     else this.landing(layer);
-    this.space.sample(this.ctx, at, ear);
-    this.space.reflect(mix, src, this.rate, pitch, layer.kind === 'strike' ? 1 - layer.run * 0.7 : 0.75);
+    if (Gore6.echo && closeSound()) {
+      const paths = this.paths = this.echoes;
+      paths.sample(this.ctx, at, ear, layer, pressure);
+      if (paths.cover) {
+        // Only the contact under cover loses its bright edge. The central
+        // confirmation, voice lines and other events keep their usual sound.
+        const a = 1 - Math.exp(-2 * Math.PI * (900 / paths.cover) / this.rate);
+        const gain = 1 - 0.42 * paths.cover;
+        let low = 0;
+        for (let i = 0; i < mix.length; i++) {
+          low += a * (mix[i] - low);
+          mix[i] = low * gain;
+        }
+      }
+    } else {
+      this.mono.sample(this.ctx, at, ear);
+      this.mono.reflect(mix, src, this.rate, pitch, layer.kind === 'strike' ? 1 - layer.run * 0.7 : 0.75);
+    }
     tamePeaks(mix, 0.012 * this.rate);
     let output = this.outputs.get(slot);
     if (!output) {

@@ -1204,9 +1204,10 @@ describe('analysis', () => {
   });
 });
 
-/** Written by tools/scripts/audio-report.mjs from real renders in Chrome. */
-const reportPath = join(__dirname, '../../tools/out/audio-report.json');
-const report = existsSync(reportPath)
+/** Let parallel browser runs keep separate audio-report.mjs measurements.
+ * A missing explicitly requested report should fail the check. */
+const reportPath = process.env.OP2_AUDIO_REPORT || join(__dirname, '../../tools/out/audio-report.json');
+const report = process.env.OP2_AUDIO_REPORT || existsSync(reportPath)
   ? JSON.parse(readFileSync(reportPath, 'utf8')) as { failures: number; lines: { id: string; kind: string; stats: AudioStats[]; failures: string[] }[] }
   : null;
 

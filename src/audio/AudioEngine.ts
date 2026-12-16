@@ -14,6 +14,7 @@ import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
 import { ALIASES, CATALOG, lookup, synthCount, type DistanceBlend, type SoundDef } from './catalog';
 import { ContactAcoustics, type ImpactOptions } from './contactAcoustics';
+import { ImpactEchoes } from './echo';
 import { FireBeds } from './fireBeds';
 import { PlayerFoley } from './foley';
 import { Mixer } from './mixer';
@@ -132,6 +133,7 @@ export class AudioEngine implements AudioSystem {
   private foley: PlayerFoley | null = null;
   private reactions: Reactions | null = null;
   private accents: ContactAcoustics | null = null;
+  private echoes: ImpactEchoes | null = null;
   /** The nearest few fires of each kind, heard (fireBeds.ts). */
   readonly fireBeds = new FireBeds(this);
 
@@ -744,6 +746,7 @@ export class AudioEngine implements AudioSystem {
     const voice = this.claim(def, pool, limit, wantHrtf, ui, !position);
     if (!voice) return null;
 
+    if (voice.dist) this.echoes?.detach(voice.dist);
     const exempt = options.unaffectedByTime === true || def.exempt;
     const when = sharedWhen > 0 ? sharedWhen + delay : now + delay;
     let offset = (options as PlayOptions).offset ?? layer.offset ?? edit?.offset ?? 0;
@@ -767,7 +770,12 @@ export class AudioEngine implements AudioSystem {
           // the attack. Keep only a little of this softer tail in the room.
           send = 0.5;
         } else {
-          buffer = mix.mix(voice, buffer, detail, sound.lastPick, position, this.listener, pitch, duration, lead);
+          buffer = mix.mix(voice, buffer, detail, sound.lastPick, position, this.listener, pitch, duration, lead,
+            this.active / this.governor.budget);
+          if (mix.paths && mix.paths.gain[0] >= 0.025 && voice.dist) {
+            const echoes = this.echoes ??= new ImpactEchoes(ac, this.mixer!.sfxIn);
+            echoes.connect(voice.dist, mix.paths, when, pitch * (exempt ? 1 : this.slowmo));
+          }
           send = mix.send;
           // Compression followed by a fall in pitch. Detune is private to
           // this one-shot, so the game's slow-motion rate keeps control.
