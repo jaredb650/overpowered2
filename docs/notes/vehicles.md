@@ -103,8 +103,10 @@ The quad and motorcycle drivers can use slot 6 in either camera view. The chase 
 but shots originate at the saddle so firing over a wall still requires a clear line from the rider.
 
 An occupied hull takes damage through the driver's interceptor. Once empty, it takes direct hits through its parked
-collider and blast damage by distance to the hull, even while coasting. Heavy impacts bend private copies of the body
-panels. Tanks can flatten lighter ground vehicles and wrecks. Flattened shells no longer block the road or offer a seat.
+collider and blast damage by distance to the hull, even while coasting. Crashes and hits bend the nearby body panels
+on a private copy of the mesh. Dents survive a local takeover. They do not change the collision shape or replicate
+over the network. Moving tank tracks progressively fold lighter ground vehicles and wrecks along the path they cross.
+A second pass can crush the remaining panels. Crushed shells no longer block the road or offer a seat.
 
 Fast-rope passengers bail out when their aircraft goes down, including troops on the ropes. Survivors of the initial
 hit are protected from its splash and the immediate wreck blast for 160 ms. A descending helicopter checks the space

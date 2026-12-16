@@ -35,7 +35,7 @@ import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
 import { TireTransfer } from './tireTransfer';
 import { carry, type Carrier } from '../../weapons/hold';
-import { Crumple } from './impact';
+import { dentHull, releasePanels } from './panels';
 import { ContractorRider } from './contractor';
 import { animateRider, setRiderAccent } from './riders';
 import type {
@@ -272,7 +272,7 @@ export class DriveableVehicle {
   private clock = 0;
   private mouseIdleTimer = 0;
   private disposed = false;
-  private readonly crumple = new Crumple();
+  private trackLift = 0;
   private readonly tires: TireTransfer;
 
   constructor(
@@ -954,6 +954,23 @@ export class DriveableVehicle {
       Math.max(0, Math.abs(local.z) - d.halfLength));
   }
 
+  /** A short climb over the yielding chassis, followed by a suspension rebound. */
+  rideOver(): void {
+    this.trackLift = 0.68;
+    if (this.occupied) this.ctx.camera?.addTrauma?.(0.14);
+  }
+
+  private dent(point: THREE.Vector3 | undefined, strength: number, normal?: THREE.Vector3): void {
+    const d = this.def;
+    if (d.category === 'jet' || d.category === 'helicopter') return;
+    if (!point) {
+      if (!normal) return;
+      point = _origin.copy(this.position).addScaledVector(normal, -d.halfLength);
+      point.y = this.position.y + d.halfHeight;
+    }
+    dentHull(this.ctx, this.model, d, d.halfHeight * 2, d.category === 'tracked', point, strength, normal);
+  }
+
   /** Applies damage to the vehicle hull (directional armor, Bastion deployed resistance & kamikaze detonation). */
   absorbDamage(
     amount: number,
@@ -961,6 +978,7 @@ export class DriveableVehicle {
     kamikaze = false,
     kind?: VehicleDamageKind,
     playSound = true,
+    ramContact?: THREE.Vector3,
   ): boolean {
     if (!this.alive || amount <= 0) return true;
     let mult = 1;
@@ -988,9 +1006,12 @@ export class DriveableVehicle {
         ? dealt >= 95 || dealt >= this.def.maxHealth * 0.14
         : dealt >= 45 || dealt >= this.def.maxHealth * 0.085);
 
-    if (this.health > 0 && heavy && (kind === 'crash' || from)) {
-      const inward = from ? _dir.subVectors(this.phys.position, from).setY(0) : this.phys.crashNormal;
-      this.crumple.dent(this.ctx, this.model, this.def, this.phys.yaw, inward, dealt / (this.def.maxHealth * 0.12));
+    if (this.health > 0) {
+      const power = dealt / (this.def.maxHealth * 0.12);
+      if (ramContact) this.dent(ramContact, Math.max(0.32, power));
+      else if (kind === 'crash') this.dent(this.phys.hasCrashPoint ? this.phys.crashPoint : undefined,
+        Math.max(0.4, power), this.phys.crashNormal);
+      else if (from && (heavy || dealt >= 12)) this.dent(from, heavy ? power : power * 0.48);
     }
     if (this.occupied) {
       this.ctx.camera?.addTrauma?.(clamp(dealt * (heavy ? 0.011 : 0.008), heavy ? 0.14 : 0.06, 0.48));
@@ -1176,6 +1197,7 @@ export class DriveableVehicle {
 
     this.stepMissileWarning(dt, occupied);
     this.stepEffects(dt, occupied);
+    this.trackLift = Math.max(0, this.trackLift - dt);
     this.syncTransform();
     this.tires.update(this.ctx, this.phys);
     this.poseContractor(dt);
@@ -2582,6 +2604,9 @@ export class DriveableVehicle {
     if (this.phys.crashImpact > 7 && this.phys.crashImpact <= 25 && this.bumpAudioCooldown <= 0) {
       const impact = this.phys.crashImpact;
       this.bumpAudioCooldown = 0.38;
+      if (impact > 9 && Math.abs(this.phys.crashNormal.y) < 0.55) {
+        this.dent(this.phys.hasCrashPoint ? this.phys.crashPoint : undefined, (impact - 8) / 24, this.phys.crashNormal);
+      }
       const bumpVol = clamp(0.55 + (impact - 7) * 0.02, 0.55, 0.9);
       if (occupied) {
         this.ctx.audio?.play('veh_hit_light', { volume: bumpVol, pitch: rand(0.92, 1.06) });
@@ -2664,7 +2689,7 @@ export class DriveableVehicle {
         const capFrac = this.def.mass >= 6 ? 0.03 : this.def.mass >= 1.5 ? 0.07 : 0.12;
         const rawSelf = (res.armored ? 72 : 34) * clamp(impactSpeed / 22, 0.5, 1.5) * (1 / Math.max(0.8, Math.sqrt(this.def.mass)));
         const selfDmg = Math.min(Math.round(rawSelf), Math.round(this.def.maxHealth * capFrac));
-        this.absorbDamage(selfDmg, undefined, false, heavyRam ? 'crash' : 'light', false);
+        this.absorbDamage(selfDmg, undefined, false, heavyRam ? 'crash' : 'light', false, res.point);
       }
     }
   }
@@ -2880,6 +2905,13 @@ export class DriveableVehicle {
     const hoverBob = this.def.category === 'hover' ? Math.sin(this.clock * 4.2) * 0.065 : 0;
     body.position.y = (this.model.bodyBaseY ?? 0) + hoverBob;
     body.rotation.set(this.phys.pitch + this.phys.aoaPitch, 0, this.phys.roll);
+    if (this.trackLift > 0) {
+      const t = 1 - this.trackLift / 0.68;
+      const lift = Math.sin(Math.PI * t);
+      const forward = this.velocity.x * Math.sin(this.yaw) + this.velocity.z * Math.cos(this.yaw);
+      root.position.y += lift * (0.24 + 0.08 * Math.sin(2 * Math.PI * t));
+      root.rotation.set(-Math.sign(forward) * lift * Math.sin(2 * Math.PI * t) * 0.084, this.yaw, 0, 'YXZ');
+    }
 
     const remoteGunnerSpec = this.remoteGunnerSeat >= 1 ? this.def.seats[this.remoteGunnerSeat] : undefined;
     const remoteDrivesMain = Boolean(remoteGunnerSpec?.usesTurret && !this.activeSeatSpec.usesTurret);
@@ -2901,7 +2933,7 @@ export class DriveableVehicle {
     }
 
     for (const wf of wheelsFront) {
-      wf.rotation.order = 'YXZ';
+      wf.rotation.order = wf.rotation.z === 0 ? 'YXZ' : 'YZX';
       wf.rotation.y = this.phys.steerAngle;
       wf.rotation.x = this.phys.wheelSpin;
     }
@@ -3255,7 +3287,7 @@ export class DriveableVehicle {
     seat.vehicleHud = h;
   }
 
-  dispose(): void {
+  dispose(keepShell = false): void {
     if (this.disposed) return;
     this.disposed = true;
     this.alive = false;
@@ -3268,7 +3300,7 @@ export class DriveableVehicle {
       this.ctx.render?.scene?.remove(gun.root);
     }
     this.mountGuns.clear();
-    this.crumple.dispose();
+    if (!keepShell) releasePanels(this.model.root);
     const unreg = this.ctx.render?.unregisterBatchedProp?.bind(this.ctx.render);
     if (unreg) {
       for (const m of this.model.meshes) {

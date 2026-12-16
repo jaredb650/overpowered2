@@ -1189,7 +1189,8 @@ export class VehicleSystem implements VehicleTargets {
     this.unflag(v);
     // CRITICAL: call v.remove() BEFORE setting v.retired = true, because every Vehicle.remove()
     // early-returns when `this.retired` is already true (preventing ghost meshes/colliders/audio!).
-    v.remove();
+    if (v instanceof GroundVehicle) v.remove(true);
+    else v.remove();
     v.alive = false;
     v.retired = true;
     this.live.splice(idx, 1);
@@ -1198,7 +1199,8 @@ export class VehicleSystem implements VehicleTargets {
     return { kind, position, yaw, velocity, healthFraction, airframe, groundRoot: v instanceof GroundVehicle ? v.modelRoot : undefined };
   }
 
-  crushUnderTracks(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void {
+  crushUnderTracks(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): boolean {
+    let contact = false;
     for (const v of this.live) {
       if (!(v instanceof GroundVehicle) || !v.alive || v.def.armoured) continue;
       if (underTracks(center, yaw, tank, v.position, v.drive.yaw, v.def)) {
@@ -1206,9 +1208,13 @@ export class VehicleSystem implements VehicleTargets {
       }
     }
     for (const w of this.wrecks) {
-      if (w.keep || w.carried || w.flattened || w.halfWidth > VEHICLES.truck.halfWidth) continue;
-      if (underTracks(center, yaw, tank, w.root.position, w.root.rotation.y, w)) w.flatten();
+      if (w.keep || w.carried || w.halfWidth > VEHICLES.truck.halfWidth) continue;
+      if (underTracks(center, yaw, tank, w.root.position, w.root.rotation.y, w)) {
+        if (!w.flattened) contact = true;
+        w.press(center, yaw, tank);
+      }
     }
+    return contact;
   }
 
   /** Physically shoves any destroyed enemy wrecks in front of a moving player vehicle so wrecks never permanently block roads. */
@@ -1259,7 +1265,9 @@ export class VehicleSystem implements VehicleTargets {
       const dmg = Math.max(95, v.def.armoured ? kinetic * 0.95 : kinetic * 2.15);
       const beforeWrecks = this.wrecks.length;
       const hitPt = v.position.clone();
-      v.take(dmg, _near.part, source, hitPt);
+      // Keep the original damage event position, but dent the side facing the rammer.
+      if (v instanceof GroundVehicle) v.take(dmg, _near.part, source, hitPt, center);
+      else v.take(dmg, _near.part, source, hitPt);
       const killed = !v.alive;
       if (killed && this.wrecks.length > beforeWrecks) {
         const w = this.wrecks[this.wrecks.length - 1]!;
