@@ -875,7 +875,7 @@ export class Gore implements GoreSystem {
     };
     this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => {
       this.ropes.reanchor(oldOwner, newTarget, newOwner);
-      this.pours.parting.reanchor(oldOwner, newTarget);
+      this.pours.parting.reanchor(oldOwner, newTarget, newOwner);
     };
     this.sliced.onSpill = event => this.spillSlice(event);
     this.sliced.onRemove = half => this.surfaceBlood.forgetSliceHalf(half);
@@ -6168,6 +6168,8 @@ export class Gore implements GoreSystem {
     const machine = (target instanceof DeadBody && isMachine(target.char)) || (target instanceof LooseLimb && target.machine) || (target as { scrap?: boolean } | null)?.scrap === true;
     // Burnt past the soot line, the dead have no blood to give: a round knocks ash out of them.
     const dry = target instanceof DeadBody ? this.fire.sooted(target.char) : target instanceof LooseLimb ? this.fire.sooted(target.piece) : (target as { dry?: boolean } | null)?.dry === true;
+    if (!machine && !dry && !damage.vaporize && (target instanceof DeadBody || target instanceof LooseLimb))
+      this.pours.parting.strike(target instanceof DeadBody ? target.char.root : target.piece.root, hit.point, damage);
     if (machine) {
       fx.sparks(hit.point, damage.dir, 8);
     } else if (dry) {

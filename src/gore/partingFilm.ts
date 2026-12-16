@@ -4,11 +4,13 @@
  * its travelling bead to the ordinary drop renderer and landing budget.
  */
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
-import type { Ctx } from '../core/contracts';
+import type { Ctx, DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
 import { LimbSeparation } from './stumps/separation';
+import { SeparationFolds } from './stumps/separationFold';
 
 export interface FlyingPiece {
   readonly p: Vector3;
@@ -66,9 +68,11 @@ function point(buf: Float32Array, count: number, at: Vector3, offset: number, wi
 export class PartingFilm {
   private readonly films = Array.from({ length: 4 }, () => new Film());
   private readonly tissue?: LimbSeparation;
+  private readonly folds?: SeparationFolds;
   private live = 0;
   constructor(private readonly ctx: Ctx) {
     if (Gore4.parting) this.tissue = new LimbSeparation(ctx);
+    if (Gore4.parting && Gore6.emergent && Gore6.tissue) this.folds = new SeparationFolds(ctx);
   }
   release?: (at: Vector3, speed: Vector3) => boolean;
 
@@ -88,7 +92,10 @@ export class PartingFilm {
     if (!close && this.live >= 2) return;
     const mesh = free instanceof Object3D ? free : null;
     if (mesh && !mesh.parent) return;
-    if (mesh && close) this.tissue?.join(fixed, mesh, at, this.ctx.time.elapsed);
+    if (mesh && close) {
+      this.tissue?.join(fixed, mesh, at, this.ctx.time.elapsed);
+      this.folds?.join(fixed, mesh, at, normal, spread);
+    }
     const film = this.films.find(f => !f.size);
     if (!film) return;
     fixed.updateWorldMatrix(true, false);
@@ -129,7 +136,8 @@ export class PartingFilm {
 
   /** Rigid cut geometry becomes skinned. Preserve the exact world anchor
    * when its owner hands off to the cavity bone. */
-  reanchor(old: Object3D, target: Object3D): void {
+  reanchor(old: Object3D, target: Object3D, root?: Object3D): void {
+    this.folds?.reanchor(old, target, root);
     if (!this.live) return;
     for (const film of this.films) {
       if (film.fixed !== old && film.free !== old) continue;
@@ -151,6 +159,7 @@ export class PartingFilm {
   fragment(old: Object3D, piece: FlyingPiece): void {
     if (!piece.alive || piece.dry) return;
     this.tissue?.fragment(old, piece);
+    this.folds?.fragment(old, piece);
     if (!this.live) return;
     for (const film of this.films) {
       if (film.free !== old) continue;
@@ -167,6 +176,7 @@ export class PartingFilm {
   /** A recycled bone or retired piece cannot pull on its previous occupant. */
   forget(root: Object3D): void {
     this.tissue?.forget(root);
+    this.folds?.forget(root);
     if (!this.live) return;
     for (const f of this.films) {
       if (!f.size) continue;
@@ -178,6 +188,12 @@ export class PartingFilm {
     }
   }
 
+  /** Only a resolved contact on one of the existing owners can interrupt a join. */
+  strike(root: Object3D, at: Vector3, damage: DamageInfo): void {
+    if (this.folds && !damage.flurrySlice && !damage.source.startsWith('execute_'))
+      this.folds.strike(root, at, damage.dir, damage.force);
+  }
+
   private retire(f: Film): void {
     this.live--;
     f.clear();
@@ -185,12 +201,14 @@ export class PartingFilm {
 
   clear(): void {
     this.tissue?.clear();
+    this.folds?.clear();
     for (const f of this.films) f.clear();
     this.live = 0;
   }
 
   append(buf: Float32Array, count: number, limit: number, now: number): number {
-    this.tissue?.draw(now);
+    this.folds?.draw(now);
+    this.tissue?.draw(now, this.folds);
     if (!this.live) return count;
     for (const film of this.films) {
       const { fixed, free, piece } = film;

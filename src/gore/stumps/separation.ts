@@ -5,6 +5,8 @@ import { CG, type Ctx, type RayHit } from '../../core/contracts';
 import { clamp, mulberry32 } from '../../core/math';
 import { GRAVITY } from '../../physics/Physics';
 import type { FlyingPiece } from '../partingFilm';
+import type { FoldContact } from './separationContact';
+import type { SeparationFolds } from './separationFold';
 import { LIMB_R } from './limb';
 import { LIMB_STUMP_TAG, mountedStump, stumpTear } from './limbs';
 import { stumpMaterial, stumpMaterialInfo, type StumpPatch } from './material';
@@ -54,7 +56,7 @@ class Support {
 
 /** Find an actual fibre in the fitted mesh near the requested radial seat.
  * Look only on registration, never while the limbs are moving. */
-function seat(mesh: Mesh, near: Vector3, local: Vector3): void {
+export function seat(mesh: Mesh, near: Vector3, local: Vector3): void {
   const pos = mesh.geometry.getAttribute('position'), tissue = mesh.geometry.getAttribute('aTis');
   local.copy(near);
   let best = Infinity;
@@ -88,6 +90,7 @@ class Band {
   load = 0;
   wear = 0;
   torn = false;
+  bearing = false;
 
   fit(body: Mesh, limb: Mesh, intoLimb: Matrix4, lane: number, size: number, strength: number): void {
     const theta = 0.5 + lane * 2.15 + strength * 1.3;
@@ -108,7 +111,7 @@ class Band {
     this.reach = this.rest + strength * (0.063 + 0.091 * lane + size * 0.86);
     this.stretch = 1;
     this.load = this.wear = 0;
-    this.torn = false;
+    this.torn = this.bearing = false;
     for (let i = 0; i <= LAST; i++) {
       const u = i <= LEFT ? this.split * i / STEPS : 1 - (1 - this.split) * (LAST - i) / STEPS;
       this.x[i]!.lerpVectors(this.a, this.b, u);
@@ -118,12 +121,18 @@ class Band {
 
   /** Two chains share a tip until their joint yields. Repeated excursions
    * beyond the elastic range cost work. Resting at constant length does not. */
-  step(dt: number, fraction: number, floorA: Support, floorB: Support): void {
+  step(dt: number, fraction: number, floorA: Support, floorB: Support, contact?: FoldContact): void {
     const x = this.x, velocity = this.velocity;
     x[0]!.lerp(this.a, fraction);
     x[LAST]!.lerp(this.b, fraction);
-    const gap = x[0]!.distanceTo(x[LAST]!);
+    let gap = x[0]!.distanceTo(x[LAST]!);
     if (!this.torn) {
+      if (contact && this.bearing) {
+        // A support between the faces can pull the short strands taut
+        // before their straight-line chord would have reached the limit.
+        const route = x[0]!.distanceTo(x[LEFT]!) + x[RIGHT]!.distanceTo(x[LAST]!);
+        gap = Math.max(gap, route);
+      }
       const load = Math.max(0, (gap - this.rest) / (this.reach - this.rest));
       this.wear += 0.24 * Math.max(0, load - Math.max(0.4, this.load));
       this.load = load;
@@ -134,6 +143,7 @@ class Band {
       // root. Momentum survives both the break and subsequent root motion.
       this.stretch = 1 + (this.stretch - 1) * Math.exp(-dt * 30);
     }
+    this.bearing = false;
     const drag = Math.exp(-dt * 7);
     for (let i = 1; i < LAST; i++) {
       const p = x[i]!, vel = velocity[i]!;
@@ -157,6 +167,12 @@ class Band {
         if (i !== 1) l.addScaledVector(v, correction);
         if (i !== LAST) r.addScaledVector(v, -correction);
       }
+      if (contact && (pass === 2 || pass === 4)) {
+        for (let i = 1; i <= LAST; i++) {
+          if (i !== RIGHT && contact.edge(x[i - 1]!, x[i]!, this.radius * 0.46, i === 1, i === LAST)) this.bearing = true;
+        }
+        for (let i = 1; i < LAST; i++) if (contact.project(x[i]!, velocity[i]!, this.radius * 0.51)) this.bearing = true;
+      }
       if (!this.torn) x[RIGHT]!.copy(x[LEFT]!.lerp(x[RIGHT]!, 0.5));
     }
     for (let i = 1; i < LAST; i++) {
@@ -170,8 +186,8 @@ class Band {
 
 const appearance = (mesh: Mesh) => Array.isArray(mesh.material) ? undefined : stumpMaterialInfo(mesh.material);
 
-function visible(mesh: Mesh, scene: Object3D): boolean {
-  if (!mesh.parent || appearance(mesh)?.charred) return false;
+export function visible(mesh: Object3D, scene: Object3D): boolean {
+  if (!mesh.parent || (mesh instanceof Mesh && appearance(mesh)?.charred)) return false;
   for (let node: Object3D | null = mesh; node; node = node.parent) {
     if (!node.visible) return false;
     if (node === scene) return true;
@@ -179,7 +195,7 @@ function visible(mesh: Mesh, scene: Object3D): boolean {
   return false;
 }
 
-function under(mesh: Object3D | null, root: Object3D): boolean {
+export function under(mesh: Object3D | null, root: Object3D): boolean {
   for (let node = mesh; node; node = node.parent) if (node === root) return true;
   return false;
 }
@@ -242,7 +258,7 @@ class Link {
     this.generation = piece.generation;
   }
 
-  advance(now: number, camera: Vector3, scene: Object3D): boolean {
+  advance(now: number, camera: Vector3, scene: Object3D, contact?: FoldContact): boolean {
     if (this.body && !visible(this.body, scene)) this.body = null;
     if (this.limb && !visible(this.limb, scene)) this.limb = null;
     if (this.piece && (this.piece.generation !== this.generation || !this.piece.alive || this.piece.dry)) this.piece = null;
@@ -281,10 +297,14 @@ class Link {
     }
     this.open = true;
     if (!(motion <= 1.35 ** 2)) { this.finish(); return false; }
-    this.still = this.sides === sides && motion < 1e-10 ? this.still + dt : 0;
+    this.still = !contact?.moving && this.sides === sides && motion < 1e-10 ? this.still + dt : 0;
     this.sides = sides;
     this.sample = now;
     if (this.asleep) return true;
+    if (contact?.moving) {
+      this.floorA.valid = this.floorA.checked = false;
+      this.floorB.valid = this.floorB.checked = false;
+    }
     this.floorA.moved(this.bands[0]!.a);
     this.floorB.moved(this.bands[0]!.b);
     const steps = Math.min(12, Math.ceil(dt * 120 - 1e-8));
@@ -293,7 +313,7 @@ class Link {
       if (ma) band.sideA.copy(band.axisA).transformDirection(ma);
       if (mb) band.sideB.copy(band.axisB).transformDirection(mb);
       if (!ma || !mb) band.torn = true;
-      for (let k = steps; k > 0; k--) band.step(Math.min(0.1, dt) / steps, 1 / k, this.floorA, this.floorB);
+      for (let k = steps; k > 0; k--) band.step(Math.min(0.1, dt) / steps, 1 / k, this.floorA, this.floorB, contact);
       this.separated &&= band.torn;
     }
     return true;
@@ -465,7 +485,7 @@ export class LimbSeparation {
     }
   }
 
-  draw(now: number): void {
+  draw(now: number, folds?: SeparationFolds): void {
     const frame = this.ctx.render;
     const reduced = frame?.qualityLevel === 0 || frame?.dynamicResolution?.starved;
     let count = 0;
@@ -473,7 +493,7 @@ export class LimbSeparation {
     for (const link of this.links) {
       if (!link.live) continue;
       if (reduced) { link.finish(); continue; }
-      if (!link.advance(now, frame.camera.position, frame.scene)) continue;
+      if (!link.advance(now, frame.camera.position, frame.scene, folds?.support(link.body))) continue;
       if (!this.batch) {
         this.batch = createBatch(this.patch);
         frame.scene.add(this.batch);
