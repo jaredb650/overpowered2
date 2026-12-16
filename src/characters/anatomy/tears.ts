@@ -17,6 +17,9 @@ import { layStrata, writeStrata } from './strata';
 import { boneSections, BoneSection } from './boneSections';
 import { bindStrips, type Strip } from './fractureStrip';
 import { Gore5 } from '../../core/gore5';
+import { rimAngle, rimPhase, sampleRim, SECTORS } from './solidDamage';
+import { fitSolid, SOLID_PART } from './solidShell';
+import { Gore8 } from '../../core/gore8';
 import { Gore7 } from '../../core/gore7';
 import { fitGrain } from './fibreGrain';
 import { Gore6 } from '../../core/gore6';
@@ -30,7 +33,7 @@ import { Part } from './build';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
 const MAX_PATCHES = 6;
-const STEPS = 20;
+const STEPS = SECTORS;
 const V = THREE.Vector3;
 const geometryIds = mulberry32(0x3838d149);
 const lineMeshes = new WeakSet<THREE.SkinnedMesh>();
@@ -565,18 +568,14 @@ class TearBuilder {
     const spans: FibreSpan[] | undefined = cell ? [] : undefined;
     // A glancing return can move the aperture. Keep the notches and strip
     // identities in their original angular order while the fitted roots move.
-    const phase = cell ? cell.cx * 41.7 + cell.cy * 17.23 + cell.cz * 69.1 :
-      centre.x * 41.7 + centre.y * 17.23 + centre.z * 69.1;
-    const noise = (i: number) => {
-      const f = Math.sin(phase * 19 + i * 47.31) * 794.73;
-      return f - Math.floor(f);
-    };
+    const phase = cell ? rimPhase(cell.cx, cell.cy, cell.cz) : rimPhase(centre.x, centre.y, centre.z);
+    const noise = (i: number) => sampleRim(phase, i);
     const roots: (Root | null)[] = [], wall: number[] = [], lining: number[] = [];
     const dir = new V(), at = new V();
     // Recess along the combined outline. The core remains open to the body's muscle,
     // bone and backing. The root enters the skin from underneath to hide the join.
     for (let i = 0; i < STEPS; i++) {
-      const a = phase + (i + 0.68 * noise(i)) * 2 * Math.PI / STEPS;
+      const a = rimAngle(phase, i);
       dir.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
       const part = m.cell && Gore4.tissue ? splitAt(m.cell, dir) : 0;
       const deep = m.cell && Gore4.tissue ? splitAt(m.cell, dir, true) : 0;
@@ -685,9 +684,19 @@ class TearBuilder {
         }, (root, p, sub, flex, tone) => this.vertex(root, p, sub, flex, tone),
         (a, b, rows) => this.strip(a, b, rows), spans);
       }
+      const solid = Gore8.solid && cell ? fitSolid(m, cell, roots, this.count, at => edge(at, m, all),
+        (root, p, t, shade) => {
+          const id = this.vertex(root, p, SOLID_PART, t, shade);
+          // Fixed material coordinates survive a bend without sliding.
+          dir.subVectors(p, centre).multiplyScalar(76 / radius);
+          vertices.tint[id*4] = Math.round(THREE.MathUtils.clamp(128 + dir.dot(x), 0, 255));
+          vertices.tint[id*4+1] = Math.round(THREE.MathUtils.clamp(128 + dir.dot(y), 0, 255));
+          vertices.tint[id*4+2] = Math.round(noise(401) * 255);
+        },
+        (a, b, c) => this.triangle(a, b, c)) : undefined;
       const hems = this.garment(m, all, roots);
       this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
-        start, end: this.count, hems, spans, cell });
+        start, end: this.count, hems, spans, cell, solid });
       if (this.interior && cell && cell.fracture > 0) {
         // Rigid end faces share the mesh and draw, outside every spring span.
         boneSections(this.interior, m, cell, (p, cortex, shade) => this.section(cell, p, cortex, shade),

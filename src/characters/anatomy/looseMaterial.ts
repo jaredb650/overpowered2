@@ -8,6 +8,7 @@ import { Gore6 } from '../../core/gore6';
 import { Gore4 } from '../../core/gore4';
 import { DevFlags } from '../../core/devflags';
 import { drynessAt } from './aging';
+import type { SolidFit } from './solidShell';
 import type { FoldPose } from './settledFolds';
 
 /** Roots keep their fitted skin weights. At close range each loose fold and
@@ -23,6 +24,7 @@ export interface LooseEdge {
   hems?: Hem[];
   cell?: DamageCell;
   spans?: FibreSpan[];
+  solid?: SolidFit;
 }
 
 interface Spring extends LooseEdge {

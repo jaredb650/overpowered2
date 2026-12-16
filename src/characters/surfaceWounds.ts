@@ -1,6 +1,8 @@
 import { DevFlags } from '../core/devflags';
 import { Gore5 } from '../core/gore5';
 import { Gore4 } from '../core/gore4';
+import { Gore8 } from '../core/gore8';
+import { partSolids } from './anatomy/solidDamage';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone as B } from './rig';
 import { cutsSolid, lineLoad, MaterialCuts, type SectionCuts } from './anatomy/cutField';
@@ -239,6 +241,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.contact = this.struck = memory ? owner : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
+    if (Gore8.solid && cell && this.torn && partSolids(this.cells, cell, wound, sweep, travel)) this.refit = true;
     if (line || this.incisions) this.score(cell, line || count === this.count);
     if (returning && !this.refit) this.refit = this.lineRefit = true;
     this.retainPunctures();

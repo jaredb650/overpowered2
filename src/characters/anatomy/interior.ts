@@ -19,6 +19,8 @@ import { EYE_UNIT, GAPE, JAW_UNIT, ROW } from './teeth';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore8 } from '../../core/gore8';
+import { SOLID_PART } from './solidShell';
 import { Gore7 } from '../../core/gore7';
 import { ORGAN_COORDS, ORGAN_SURFACE } from './organSurface';
 import { GRAIN_UV, GRAIN_MATERIAL } from './fibreGrain';
@@ -724,6 +726,10 @@ if (vPart == ${Part.tear}) {
   } else if (vSub >= 3) {
     vec2 op2Grain = vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9);
     ${Gore7.grain ? GRAIN_UV : ''}
+    ${Gore8.solid ? `if (vSub == ${SOLID_PART}) {
+      vec2 uv = vTint.xy - 0.5;
+      op2Grain = vec2(uv.x * 3.08 + uv.y * (vTint.b - 0.5) + 0.24 * t, uv.y * 0.96 + 0.18 * vFibre.y);
+    }` : ''}
     float fibre = texture2D(tDetail, op2Grain).a;
     float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
     float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);
@@ -798,6 +804,18 @@ if (vPart == ${Part.tear}) {
     sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
     sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
     ${Gore7.grain ? GRAIN_MATERIAL : ''}
+    ${Gore8.solid ? `if (vSub == ${SOLID_PART}) {
+      float front = smoothstep(0.20, 0.86, vFibre.y);
+      float crest = 1.0 - smoothstep(0.02, 0.47, abs(t - 0.56 + (fibre - 0.5) * 0.23));
+      float thread = smoothstep(0.58, 0.79, fibre * 0.82 + micro.a * 0.18);
+      float rim = smoothstep(0.79, 1.0, t + (fibre - 0.54) * 0.35);
+      sAlb = mix(vec3(0.012, 0.0004, 0.001), vec3(0.23, 0.008, 0.012), (0.23 + 0.77 * front) * (0.39 + 0.61 * ridges));
+      sAlb += vec3(0.162, 0.054, 0.029) * (rim * (0.3 + 0.62 * thread) + crest * thread * front * 0.72);
+      sAlb *= (0.38 + 0.47 * micro.a + 0.34 * macro.r);
+      sHeight = (fibre - 0.5) * 0.00112 + crest * 0.00032 + (highlight - 0.5) * 0.00056;
+      sLight = 0.20 + 0.28 * front + 0.13 * crest;
+      sRough = 0.37 - 0.11 * crest - 0.055 * highlight;
+    }` : ''}
     #ifdef OP2_WICKING
     if ((vSub == 13 || vSub == 10) && sLoad > 0.0) {
       float reach = t + (macro.r - 0.5) * 0.38 + (micro.b - 0.5) * 0.16 + 0.22 * sLoad;
