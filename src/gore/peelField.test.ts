@@ -241,3 +241,114 @@ describe('nearby outfit field', () => {
     expect(field.count).toBe(0);
   });
 });
+
+function cutOut(actor: ReturnType<typeof body>, at = 0) {
+  const cell = actor.woundCells[0]!;
+  return { ...actor, woundCells: [cell, { ...cell, slot: 1 }, { ...cell, slot: 2 }],
+    liftPatch: vi.fn(() => true),
+    loosePatch: vi.fn(() => ({
+      corners: [new V(at - 0.055, -0.032), new V(at + 0.055, -0.032), new V(at, 0.064)] as [V, V, V],
+      centre: new V(at, 0, 0), outward: new V(0, 0, 1), bone: 2, region: 1, radius: 0.032,
+      thickness: 0.021, source: 'cut' as const, load: 0.24,
+    })),
+  };
+}
+
+describe('closed damage perimeter in the outfit field', () => {
+  it('commits only on a fitted source, on the next frame, with its own skin', () => {
+    const { field, actor, step, scene } = environment();
+    const a = cutOut(actor, 0.32);
+    field.hit(a, hit());
+    step();
+    expect(a.liftPatch).not.toHaveBeenCalled();
+    expect(field.liftedCount).toBe(0);
+    const b = cutOut(actor);
+    field.hit(b, hit());
+    expect(b.liftPatch).not.toHaveBeenCalled();
+    const random = vi.spyOn(Math, 'random');
+    step();
+    expect(random).not.toHaveBeenCalled();
+    expect(b.liftPatch).toHaveBeenCalledOnce();
+    expect(field.liftedCount).toBe(1);
+    expect(field.count).toBe(0);
+    const mesh = scene.getObjectByName('lifted-surface') as Mesh;
+    expect(mesh.material).toBe(b.skinMaterial);
+    expect(mesh.geometry.boundingSphere!.radius).toBeLessThan(0.12);
+    const disposed = vi.spyOn(mesh.geometry, 'dispose');
+    const shared = vi.spyOn(mesh.material as MeshBasicMaterial, 'dispose');
+    field.clear();
+    expect(disposed).toHaveBeenCalledOnce();
+    expect(shared).not.toHaveBeenCalled();
+    expect(mesh.parent).toBeNull();
+  });
+
+  it('redirects pending fitted openings to a severed limb and rejects stale instances', () => {
+    const { field, actor, step, scene } = environment();
+    const a = cutOut(actor), b = cutOut(body(scene));
+    field.hit(a, hit());
+    a.epoch++;
+    step();
+    expect(a.liftPatch).not.toHaveBeenCalled();
+    field.hit(a, hit());
+    field.follow(a as unknown as CharacterInstance, b as unknown as SeveredLimb, 1);
+    a.mesh.visible = false;
+    step(2);
+    expect(a.liftPatch).not.toHaveBeenCalled();
+    expect(b.liftPatch).toHaveBeenCalledOnce();
+    expect(field.liftedCount).toBe(1);
+    b.epoch++;
+    step();
+    expect(field.liftedCount).toBe(0);
+  });
+
+  it('shares support probes and applies one impulse and one transfer per lift', () => {
+    const { field, actor, step, scene, impression, rub } = environment();
+    for (let j = 0; j < 4; j++) {
+      field.hit(body(scene), hit());
+      step(2);
+    }
+    const a = cutOut(actor);
+    field.hit(a, hit());
+    step();
+    const m = (field as unknown as { lifted: { motion: import('./islandMotion').IslandMotion }[] }).lifted[0]!.motion;
+    const origin = new V(0.1, 1.3, -0.18), band = { id: 1, inner: 0, outer: 0.5 };
+    field.blast(origin, 1.2, 89, band);
+    const v = m.velocity[2]!.clone();
+    field.blast(origin, 1.2, 89, band);
+    expect(m.velocity[2]!.distanceTo(v)).toBe(0);
+    expect(m.held).toBe(0);
+    step(180);
+    expect(field.liftedCount).toBe(1);
+    expect(rub).toHaveBeenCalledTimes(9);
+    expect(impression).toHaveBeenCalledTimes(9);
+    step(330);
+    expect(field.liftedCount).toBe(0);
+  });
+
+  it('caps, skips and clears lifted pieces independently of the loose strip setting', () => {
+    const { field, actor, step, scene, render } = environment();
+    flag(Gore6, 'fabric', false);
+    const a = cutOut(actor);
+    render.qualityLevel = 1;
+    field.hit(a, hit());
+    step();
+    expect(a.loosePatch).not.toHaveBeenCalled();
+    render.qualityLevel = 3;
+    for (let j = 0; j < 5; j++) {
+      field.hit(cutOut(body(scene)), hit());
+      step(2);
+    }
+    expect(field.liftedCount).toBe(2);
+    render.qualityLevel = 2;
+    step();
+    expect(field.liftedCount).toBe(1);
+    render.dynamicResolution.starved = true;
+    step();
+    expect(field.liftedCount).toBe(0);
+    render.dynamicResolution.starved = false;
+    flag(Gore6, 'islands', false);
+    field.hit(a, hit());
+    step();
+    expect(a.loosePatch).not.toHaveBeenCalled();
+  });
+});

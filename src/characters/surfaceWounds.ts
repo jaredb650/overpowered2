@@ -13,6 +13,8 @@ import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
 import { crossCut, incision, retracedCuts, sameCut } from './anatomy/incision';
+import { findIsland } from './anatomy/islandTopology';
+import type { Island } from './anatomy/islandShape';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
 
@@ -160,13 +162,23 @@ export class SurfaceWoundBook extends WoundBook {
       bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep);
       if (shellOnly && bulk?.coupled) this.tissue.connect(bulk);
     }
-    this.struck = memory ? i : -1;
+    this.contact = this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
     if (line || this.incisions) this.score(cell, line || count === this.count);
   }
 
   incisions?: DamageCell[];
+  // Fitting the incision lips consumes struck before the loss callback.
+  private contact = -1;
+  /** Only the current contact may free a patch. Restoring an old wound
+   * or displaying the same body at a different detail never emits one. */
+  loosePatch(): Island | undefined {
+    if (!Gore6.islands || this.contact < 0 || !DevFlags.underSkin || !DevFlags.tornSurfaces || !DevFlags.layeredWounds) return;
+    const patch = findIsland(this.cells, this.incisions, this.contact, this.texels, this.first);
+    if (patch && (this.scope & (1 << patch.bone)) && !this.hidden?.[patch.bone]) return patch;
+  }
+
   retraced = 0;
   lineRefit = false;
   private score(contact?: DamageCell, refresh = true): void {
@@ -212,7 +224,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.retraced = 0;
     this.lineRefit = false;
     this.damageRevision++;
-    this.struck = -1;
+    this.contact = this.struck = -1;
     this.archived = this.torn = this.refit = false;
   }
 
@@ -260,7 +272,7 @@ export class SurfaceWoundBook extends WoundBook {
       }
     }
     this.damageRevision++;
-    this.struck = -1;
+    this.contact = this.struck = -1;
     this.markTears();
     this.score();
   }
@@ -300,7 +312,7 @@ export class SurfaceWoundBook extends WoundBook {
       this.resumeBulk(saved.bulk, now);
     }
     this.damageRevision++;
-    this.struck = -1;
+    this.contact = this.struck = -1;
     this.markTears();
     this.score();
   }

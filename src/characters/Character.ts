@@ -20,6 +20,7 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
+import { islandDistance, islandSpec, type Island } from './anatomy/islandShape';
 import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
@@ -345,7 +346,7 @@ const WIDE_WOUND = 0.045;
 function insideGeometry(a: ArchetypeData, lod: number, opens: OpenBook, book: WoundBook, full = true): THREE.BufferGeometry {
   if (!a.interiorFar) return a.interior!;
   if (lod >= 1 || !full) return a.interiorFar;
-  if (opens.any || book.showsHeadInterior) return a.interior!;
+  if (opens.needsFullInside || book.showsHeadInterior) return a.interior!;
   for (let i = 0; i < book.count; i++) if (book.kind(i) === WoundKind.crater && book.radius(i) >= WIDE_WOUND) return a.interior!;
   return a.interiorFar;
 }
@@ -653,6 +654,14 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
         const rx = dx - ax * t, ry = dy - ay * t, rz = dz - az * t;
         const rl = Math.hypot(rx, ry, rz);
         const r = d[o + 7]!;
+        if ((code >> 5) === OpenShape.island) {
+          const inside = islandDistance(d, o, dx, dy, dz);
+          if (inside > 0) {
+            const amount = OpenDepth.skin + (d[o + 8]! - OpenDepth.skin) * Math.min(1, inside / 0.011);
+            if (amount > openAt) { openAt = amount; openChar = 0; }
+          }
+          continue;
+        }
         // The far batch has only skin. Project the missing section onto its
         // break so the silhouette still matches, with exposed tissue colour.
         if ((code >> 5) === OpenShape.section) {
@@ -1091,6 +1100,20 @@ export class Character implements CharacterInstance {
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
+  }
+
+  loosePatch(): Island | undefined {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid') return;
+    const patch = this.book.loosePatch();
+    if (patch && this.opens.canLift(islandSpec(patch))) return patch;
+  }
+
+  liftPatch(patch: Island): boolean {
+    if (!Gore6.islands || !this.a.interior || this.hidden[patch.bone] || this.a.def.rig !== 'humanoid') return false;
+    const opening = islandSpec(patch);
+    if (!this.opens.canLift(opening)) return false;
+    this.opens.add(opening);
+    return this.opened(true);
   }
 
   get lastWoundPromoted(): boolean {
@@ -2751,6 +2774,22 @@ export class SeveredPart implements SeveredLimb {
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
+  }
+
+  get woundCells() { return this.book.cells; }
+
+  loosePatch(): Island | undefined {
+    if (!this.a.interior || this.a.def.rig !== 'humanoid') return;
+    const patch = this.book.loosePatch();
+    if (patch && this.opens.canLift(islandSpec(patch))) return patch;
+  }
+
+  liftPatch(patch: Island): boolean {
+    if (!Gore6.islands || !this.a.interior || this.a.def.rig !== 'humanoid') return false;
+    const opening = islandSpec(patch);
+    if (!this.opens.canLift(opening)) return false;
+    this.opens.add(opening);
+    return this.opened(true);
   }
 
   /** As the body's (`Character.stripLimb`): a loose limb can be stripped, bored and opened too. */

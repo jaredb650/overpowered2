@@ -6,6 +6,7 @@ import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, TEAR_SHIFT, TEAR_STEP, WOUND_TEX
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
+import { ISLAND_COMMON } from './islandShape';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
@@ -487,6 +488,7 @@ vec4 op2Wear() {
  * at the pixel: skin, flesh and far wall are at different places, and must still agree where the edge is.
  */
 export const OPEN_COMMON = /* glsl */ `
+${Gore6.islands ? ISLAND_COMMON : ''}
 ${CRANIAL_PROFILE}
 #define OP2_OPEN ${EXTRA_OPEN}
 #define OP2_MAX_OPENS ${MAX_OPENS}
@@ -533,6 +535,7 @@ float op2OpenInside(vec3 p, vec4 t0, vec4 t1, vec4 t2, float flesh, out vec3 rad
   vec3 ax = hl > 1e-4 ? t1.xyz / hl : vec3(0.0, 1.0, 0.0);
   float along = hl > 1e-4 ? dot(d, ax) : 0.0;
   int shape = int(t2.w) >> 5;
+${Gore6.islands ? `  if (shape == ${OpenShape.island}) return op2Island(d, t1, t2, radial);` : ''}
   float ragged = fract(t2.w);
   float ph = dot(t0.xyz, vec3(37.1, 91.7, 53.3));
   if (shape == ${OpenShape.band}) {
@@ -605,7 +608,7 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
     // Beside a band (what bounds it there is how far it reaches sideways) there is no torn edge.
     float edge = shape == ${OpenShape.band} && ${BAND_SIDE.toFixed(1)} * t1.w - length(radial) <= inside + 1e-4 ? -1.0 : inside;
     if (o > best.x || (o == best.x && o > 0.84 && shape >= ${OpenShape.channel})) {
-      best = vec4(o, t2.z, max(edge, best.z), shape >= ${OpenShape.channel} ? 2.0 : float(shape == ${OpenShape.band}));
+      best = vec4(o, t2.z, max(edge, best.z), ${Gore6.islands ? `shape == ${OpenShape.island} ? 3.0 : ` : ''}shape >= ${OpenShape.channel} ? 2.0 : float(shape == ${OpenShape.band}));
     } else {
       if (best.x <= 0.0 && edge > best.z) best.y = t2.z;
       best.z = max(best.z, edge);

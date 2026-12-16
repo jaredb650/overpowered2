@@ -19,7 +19,7 @@ export interface SurfaceFrame {
   precise: boolean;
 }
 
-interface Corner {
+export interface Corner {
   /** Position in the frame, with metric depth along the normal. */
   p: V;
   weights: V;
@@ -52,7 +52,7 @@ function project(p: V, point: SurfaceFrame, pos: Attribute, i: number) {
   return p.set(local.dot(point.side) / point.width, local.dot(point.down) / point.length, local.dot(point.normal));
 }
 
-function clip(input: Corner[], x: number, y: number, z: number): Corner[] {
+export function clip(input: Corner[], x: number, y: number, z: number): Corner[] {
   const output: Corner[] = [];
   let a = input[input.length - 1]!, d = a.p.x * x + a.p.y * y - z;
   for (const b of input) {
@@ -68,17 +68,17 @@ function clip(input: Corner[], x: number, y: number, z: number): Corner[] {
   return output;
 }
 
-function carried(index: Attribute, weight: Attribute, i: number, bone: number): number {
+export function carried(index: Attribute, weight: Attribute, i: number, bone: number): number {
   for (let k = 0; k < 4; k++) if (index.getComponent(i, k) === bone) return weight.getComponent(i, k);
   return 0;
 }
 
-function orient(a: V, b: V, c: V) {
+export function orient(a: V, b: V, c: V) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
 const picked: number[] = [];
-function corner(x: number, y: number, z: number, p: V): Corner {
+export function corner(x: number, y: number, z: number, p: V): Corner {
   return { p: p.clone(), weights: new V(x, y, z) };
 }
 

@@ -73,6 +73,9 @@ export const OpenShape = {
   channel: 3,
   /** A bounded fracture across the head. h points towards the missing section. */
   section: 4,
+  /** An isolated patch. Two vectors from the centroid specify its actual
+   * corners. The second uses the radius and the otherwise unused tag. */
+  island: 5,
 } as const;
 export type OpenShapeId = (typeof OpenShape)[keyof typeof OpenShape];
 
@@ -190,6 +193,16 @@ export class OpenBook {
     return this.count > 0 || this.fire > 0;
   }
 
+  /** A shallow lift is backed by the same muscle surface as the
+   * surrounding cuts. It needn't promote and refit the entire interior. */
+  get needsFullInside(): boolean {
+    if (this.fire > 0) return true;
+    for (let i = 0; i < this.count; i++) {
+      if (this.shape(i) !== OpenShape.island || this.depth(i) > OpenDepth.muscle) return true;
+    }
+    return false;
+  }
+
   /** Adds an opening, or grows one already there. Returns its slot. A new one always lands: full, the smallest goes. */
   add(w: OpenSpec): number {
     let i = this.joins(w);
@@ -202,6 +215,24 @@ export class OpenBook {
     this.data[this.base] = this.count + (this._clean ? 0.25 : 0);
     this.onChange();
     return i;
+  }
+
+  /** A lift has to be unique and fit in existing space. Leave the last
+   * 24 entries available for paired scripted cuts. */
+  canLift(w: OpenSpec): boolean {
+    if (this.count >= MAX_OPENS - 24 || w.shape !== OpenShape.island || !(w.tag! < 0)) return false;
+    let lifted = 0;
+    for (let i = 0; i < this.count; i++) {
+      const o = this.at(i), code = this.data[o + 11]! | 0;
+      const shape = code >> 5;
+      if (shape === OpenShape.island && ++lifted >= 3) return false;
+      if (!(w.regions & code & 31)) continue;
+      const dx = this.data[o]! - w.cx, dy = this.data[o + 1]! - w.cy, dz = this.data[o + 2]! - w.cz;
+      const span = Math.max(this.halfLength(i), this.radius(i));
+      const gap = shape === OpenShape.island ? Math.max(0.021, (span + w.radius) * 0.68) : span;
+      if (dx * dx + dy * dy + dz * dz <= gap * gap) return false;
+    }
+    return true;
   }
 
   /** Copies another book's count across, for a limb leaving its body. The caller has already copied the texels. */
@@ -235,7 +266,7 @@ export class OpenBook {
     d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
     // Over 1 (to `DEPTH_MOST`) a bore's wall is steeper: it reaches "right through" nearer its edge (`op2OpenDepth` caps what it gives at 1).
     d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape >= OpenShape.bore ? DEPTH_MOST : 1);
-    // The tag: never read by the shaders.
+    // A negative code on a lifted island is a packed direction.
     d[o + 9] = w.tag ?? 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
     d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;
@@ -294,6 +325,7 @@ export class OpenBook {
     let small = 0;
     let size = Infinity;
     for (let i = 0; i < this.count; i++) {
+      if (this.shape(i) === OpenShape.island) return i;
       // These have matching cut surfaces on the body. Keep them as long as those exist.
       if (this.shape(i) >= OpenShape.channel) continue;
       const s = (this.halfLength(i) + this.radius(i)) * this.depth(i);
@@ -307,7 +339,7 @@ export class OpenBook {
     if (tag === 0) return 0;
     let gone = 0;
     for (let i = this.count - 1; i >= 0; i--) {
-      if (this.data[this.at(i) + 9] !== tag) continue;
+      if (this.shape(i) === OpenShape.island || this.data[this.at(i) + 9] !== tag) continue;
       this.remove(i);
       gone++;
     }

@@ -524,6 +524,13 @@ if (vPart != ${Part.shard}) {
     float lump = op2Lump(vBind) + (macro.a - 0.5) * 0.07;
     float shreds = op2Shreds(vFibre, vBind) + (micro.a - 0.5) * 0.05;
     float raw = 1.0 - sOpn.y;
+${Gore6.islands ? `    if (sOpn.w > 2.5) {
+      // A lifted patch leaves an intact bed between the incisions.
+      // If that backing has also failed, pull out coherent bundles.
+      float left = macro.a * 0.48 + micro.r * 0.28 + shreds * 0.24;
+      float wear = smoothstep(0.50, 0.72, sOpn.x);
+      if (left < 0.13 + wear * 0.49) discard;
+    } else` : ''}
     if (sOpn.x > OP2_OPEN_MUSCLE) {
       bool burntOn = lump >= mix(1.5, OP2_CLING_MOST, sOpn.y * sOpn.w);
       bool clings = raw > 0.5 && shreds > mix(0.5, 0.58, smoothstep(0.01, 0.08, sOpn.z)) + 0.34 * peeled;
@@ -741,6 +748,15 @@ if (vPart == ${Part.muscle}) {
   float fine = texture2D(tDetail, vec2(vFibre.y * 41.0 + vBind.x * 3.0 + 0.11, vFibre.x * 2.3 + vBind.y * 2.0)).r;
   float string = smoothstep(0.55, 0.8, fine * 0.6 + streak * 0.4);
   float tornHere = max(smoothstep(OP2_OPEN_SKIN + 0.02, OP2_OPEN_MUSCLE, sOpn.x), sAir * 0.6) * (1.0 - sOpn.y);
+${Gore6.islands ? `  if (sOpn.w > 2.5) {
+    float slip = (macro.a - 0.5) * 0.38 + (micro.a - 0.5) * 0.09;
+    vec2 fibre = vec2(dot(vBind, vec3(12.1, 6.4, 5.0)) + slip, dot(vBind, vec3(-1.9, 2.85, 0.0)));
+    vec4 strip = texture2D(tDetail, fibre);
+    float across = smoothstep(0.24, 0.74, strip.a * 0.65 + strip.r * 0.35);
+    sAlb *= mix(vec3(0.51, 0.36, 0.52), vec3(1.07, 1.08, 0.91), across);
+    sAlb += vec3(0.079, 0.011, 0.012) * across * (1.0 - smoothstep(0.005, 0.042, sOpn.z));
+    streak = mix(streak, across, 0.38);
+  }` : ''}
   sAlb = mix(sAlb, vec3(0.36, 0.09, 0.08), string * tornHere * 0.45);
   sAlb *= 1.0 - smoothstep(0.38, 0.18, fine * 0.6 + streak * 0.4) * tornHere * 0.4;
   // In the open it is wet over fine ridges: it catches the light along each strand.

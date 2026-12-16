@@ -1,9 +1,13 @@
 import { Matrix4, Vector3 as V } from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
+import type { Island } from '../characters/anatomy/islandShape';
 import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WoundHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import { Family } from './damageFamily';
+import { IslandMesh } from './islandMesh';
+import { IslandMotion } from './islandMotion';
+import { extractIsland } from './islandSurface';
 import { PeelMesh } from './peelMesh';
 import { PeelMotion, type ContactPlane } from './peelMotion';
 import { extractSurface, type SurfaceFrame } from './peelSurface';
@@ -25,6 +29,26 @@ interface Patch extends Source {
   planes: [ContactPlane | undefined, ContactPlane | undefined];
   motion: PeelMotion;
   surface: PeelMesh;
+  ink: number;
+}
+interface PatchOwner extends Flesh {
+  loosePatch?(): Island | undefined;
+  liftPatch?(patch: Island): boolean;
+}
+interface LiftSource {
+  who: PatchOwner;
+  epoch: number;
+  dry: number;
+  patch: Island;
+  point: V;
+  sweep: V;
+  frame: Pick<SurfaceFrame, 'bone' | 'width' | 'length'>;
+}
+interface Lift extends LiftSource {
+  support: [Receiver];
+  plane?: ContactPlane;
+  motion: IslandMotion;
+  surface: IslandMesh;
   ink: number;
 }
 interface Receiver {
@@ -58,6 +82,9 @@ function pose(who: Flesh, bone: number): boolean {
  * testing. A pending fit always yields to a new nearby contact. */
 export class PeelField {
   private readonly pieces: Patch[] = [];
+  private readonly lifted: Lift[] = [];
+  private candidate?: LiftSource;
+  private candidateAt = -1;
   private pending: Source | undefined;
   private queuedAt = -1;
   private spent = new WeakSet<object>();
@@ -66,15 +93,16 @@ export class PeelField {
   constructor(private readonly ctx: Ctx) {}
 
   get count(): number { return this.pieces.length; }
+  get liftedCount(): number { return this.lifted.length; }
 
   private detail(): number {
-    if (!Gore6.fabric || !Gore6.tissue || !DevFlags.tornSurfaces || !DevFlags.underSkin ||
+    if ((!Gore6.fabric && !Gore6.islands) || !Gore6.tissue || !DevFlags.tornSurfaces || !DevFlags.underSkin ||
         !DevFlags.layeredWounds || DevFlags.insideCap < 1) return 0;
     const render = this.ctx.render;
     return render?.dynamicResolution?.starved ? 0 : render?.qualityLevel ?? 0;
   }
 
-  hit(who: Flesh, hit: WoundHit): void {
+  hit(who: PatchOwner, hit: WoundHit): void {
     const quality = this.detail();
     if (!quality || !hit.family || !who.mesh || !hit.point || !(hit.radius > 0 && hit.depth > 0) || hit.bone < 0 || hit.bone > 16 ||
         hit.bone === 3 || hit.bone === 4 || !this.ctx.render.camera) return;
@@ -85,6 +113,27 @@ export class PeelField {
     const edge = hit.kind === WoundKind.gash && hit.family === Family.edge && hit.along && (hit.length ?? 0) > 0.047;
     const load = Math.min(1.72, hit.radius * 15 + hit.depth * 3.6 + (heavy || edge ? 0.41 : 0.12));
     const epoch = who.epoch ?? 0;
+    let lifting = false;
+    if (Gore6.islands && quality >= 2 && hit.kind <= WoundKind.gash) {
+      for (const piece of this.lifted) {
+        const m = piece.motion;
+        if (m.age < 0.025 || m.centre.distanceToSquared(hit.point) > (piece.patch.radius * 2.25 + hit.radius) ** 2) continue;
+        m.strike(hit.point, hit.travel ?? hit.dir, load);
+      }
+      if (!this.candidate && who.skinMaterial && distance < 5.6 ** 2 && (who.woundCells?.length ?? 0) >= 3) {
+        const patch = who.loosePatch?.();
+        if (patch && patch.bone === hit.bone && pose(who, hit.bone)) {
+          inverse.copy(current).invert();
+          const dry = hit.surface && Gore6.aging && DevFlags.dryFlesh ? unit(who.dryAt?.(hit.surface) ?? 0) : 0;
+          this.candidate = { who, epoch, dry, patch, point: hit.point.clone().applyMatrix4(inverse),
+            sweep: (hit.along ?? hit.travel ?? hit.dir).clone().transformDirection(inverse),
+            frame: { bone: patch.bone, width: patch.radius * 2.25, length: patch.radius * 2.6 } };
+          this.candidateAt = this.ctx.time.frame;
+          lifting = true;
+        }
+      }
+    }
+    if (!Gore6.fabric) return;
     let repeat = false;
     for (const piece of this.pieces) {
       const m = piece.motion;
@@ -100,7 +149,7 @@ export class PeelField {
       dir.copy(hit.travel ?? hit.dir).normalize();
       m.strike(hit.point, dir, load, false, bands);
     }
-    if (repeat || !who.skinMaterial || hit.kind > WoundKind.gash || !pose(who, hit.bone)) return;
+    if (lifting || repeat || !who.skinMaterial || hit.kind > WoundKind.gash || !pose(who, hit.bone)) return;
     const surface = hit.surface?.part === -1 ? hit.surface : undefined;
     inverse.copy(current).invert();
     if (surface) {
@@ -152,8 +201,8 @@ export class PeelField {
 
   /** Move ownership of live roots before the parent hides the branch. */
   follow(who: CharacterInstance, piece: SeveredLimb, bone: number): void {
-    if (!this.pending && !this.pieces.length) return;
-    const move = (s: Source) => {
+    if (!this.pending && !this.pieces.length && !this.candidate && !this.lifted.length) return;
+    const move = (s: Source | LiftSource) => {
       if (s.who !== who || (who.epoch ?? 0) !== s.epoch) return;
       for (let joint = who.bones[s.frame.bone]; joint; joint = joint.parent as typeof joint) {
         if (joint !== who.bones[bone]) continue;
@@ -163,11 +212,21 @@ export class PeelField {
       }
     };
     if (this.pending) move(this.pending);
+    if (this.candidate) move(this.candidate);
     for (const p of this.pieces) if (p.motion.held) move(p);
+    for (const p of this.lifted) if (p.motion.held) move(p);
   }
 
   blast(center: V, radius: number, strength: number, band?: RadialBand): void {
-    if (!this.pieces.length || !(radius > 0 && strength > 0)) return;
+    if ((!this.pieces.length && !this.lifted.length) || !(radius > 0 && strength > 0)) return;
+    for (const p of this.lifted) {
+      if (band && p.support[0].wave === band.id) continue;
+      const d = dir.subVectors(p.motion.centre, center).length();
+      if (d >= radius || (band && (d < band.inner || d > band.outer))) continue;
+      p.support[0].wave = band?.id;
+      const kick = Math.min(2.8, Math.sqrt(strength) * 0.31) * Math.sqrt(1 - d / radius);
+      if (kick > 0.12) p.motion.strike(center, dir, kick, true);
+    }
     for (const p of this.pieces) {
       let d = radius, bands = 0;
       for (let b = 0; b < 2; b++) {
@@ -204,7 +263,27 @@ export class PeelField {
       ink: unit((1 - src.dry) * (1 - (who.burn ?? 0)) * (cut.rigid ? 0.13 : 0.22)) });
   }
 
-  private ground(p: Patch, b: number, dt: number): ContactPlane | undefined {
+  private lift(src: LiftSource, max: number): void {
+    const { who, patch } = src;
+    if ((who.epoch ?? 0) !== src.epoch || !who.mesh || !who.skinMaterial || !pose(who, patch.bone)) return;
+    if (point.copy(patch.centre).applyMatrix4(current).distanceToSquared(this.ctx.render.camera.position) > 6.4 ** 2) return;
+    const cut = extractIsland(who.mesh.geometry, patch);
+    if (!cut) return;
+    // Fit to the centre of the original material, not its hit proxy.
+    patch.centre.addScaledVector(patch.outward, cut.offset);
+    for (const corner of patch.corners) corner.addScaledVector(patch.outward, cut.offset);
+    if (!who.liftPatch?.(patch)) return;
+    const motion = new IslandMotion(patch, current, cut.rigid, point.copy(src.point).applyMatrix4(current),
+      dir.copy(src.sweep).transformDirection(current));
+    const burn = who.burn ?? 0;
+    const surface = new IslandMesh(cut, who.skinMaterial, motion, src.dry, burn);
+    if (this.lifted.length >= max) this.removeLift(0);
+    this.ctx.render.scene.add(surface.mesh);
+    this.lifted.push({ ...src, motion, surface, support: [receiver()],
+      ink: unit((1 - src.dry) * (1 - burn) * Math.min(0.14, patch.radius * 5)) });
+  }
+
+  private ground(p: Patch | Lift, b: number, dt: number): ContactPlane | undefined {
     const m = p.motion, f = p.support[b]!, plane = f.plane;
     const physics = this.ctx.physics;
     if (!physics?.raycastInto) return;
@@ -220,7 +299,7 @@ export class PeelField {
         if (plane.normal.y < 0.45) { f.supported = false; f.carrier = null; m.rest = 0; }
       }
     }
-    const held = m.held & (1 << b);
+    const held = 'patch' in m ? m.held : m.held & (1 << b);
     if (held && m.age < 0.10) return;
     const leaf = m.leaves[b]!;
     if (!held && leaf.off < 0) f.sleep = 0;
@@ -253,7 +332,7 @@ export class PeelField {
     return f.supported ? plane : undefined;
   }
 
-  private stamp(p: Patch, b: number): void {
+  private stamp(p: Patch | Lift, b: number): void {
     const m = p.motion, f = p.support[b]!, plane = f.plane, leaf = m.leaves[b]!;
     if (!Gore6.transfer || !f.supported || f.printed || p.ink < 0.046 || leaf.contact < 0.86 || !this.ctx.render.decals?.rub) return;
     const wet = wetFields.get(this.ctx.physics);
@@ -271,25 +350,50 @@ export class PeelField {
   }
 
   update(dt: number): void {
-    if ((!this.pending && !this.pieces.length) || !(dt > 0)) return;
+    if ((!this.pending && !this.pieces.length && !this.candidate && !this.lifted.length) || !(dt > 0)) return;
     const detail = this.detail();
     if (!detail) { this.clear(); return; }
     const cap = detail > 2 ? 4 : detail > 1 ? 2 : 1;
-    if (this.pending && this.ctx.time.frame !== this.queuedAt) {
+    const max = Gore6.islands ? Math.min(2, detail - 1) : 0;
+    if (this.candidate && this.ctx.time.frame !== this.candidateAt) {
+      const source = this.candidate;
+      this.candidate = undefined;
+      if (max) this.lift(source, max);
+    } else if (this.pending && this.ctx.time.frame !== this.queuedAt) {
       const source = this.pending;
       this.pending = undefined;
       this.release(source, cap);
     }
     while (this.pieces.length > cap) this.remove(0);
+    while (this.lifted.length > max) this.removeLift(0);
     this.probes = detail >= 3 ? 4 : 2;
     const eye = this.ctx.render.camera.position;
-    const size = this.pieces.length;
-    for (let i = 0; i < size; i++) {
-      const p = this.pieces[(i + this.cursor) % size]!;
+    const size = this.pieces.length, total = size + this.lifted.length;
+    for (let i = 0; i < total; i++) {
+      const index = (i + this.cursor) % total;
+      if (index >= size) {
+        const l = this.lifted[index - size]!;
+        l.plane = this.ground(l, 0, dt);
+        continue;
+      }
+      const p = this.pieces[index]!;
       p.planes[0] = this.ground(p, 0, dt);
       p.planes[1] = p.motion.held === 3 ? p.planes[0] : this.ground(p, 1, dt);
     }
-    this.cursor = size ? (this.cursor + Math.ceil(cap / 2)) % size : 0;
+    this.cursor = total ? (this.cursor + Math.ceil(cap / 2)) % total : 0;
+    for (let i = this.lifted.length - 1; i >= 0; i--) {
+      const p = this.lifted[i]!, m = p.motion;
+      if (m.away > 8 || m.age > 10 || m.centre.distanceToSquared(eye) > 10 ** 2 ||
+          m.held && (p.who.epoch ?? 0) !== p.epoch) {
+        this.removeLift(i);
+        continue;
+      }
+      const on = !!m.held && pose(p.who, p.frame.bone);
+      if (m.update(dt, on ? current : undefined, p.plane)) {
+        this.stamp(p, 0);
+        p.surface.sync(m);
+      }
+    }
     for (let i = size - 1; i >= 0; i--) {
       const p = this.pieces[i]!, m = p.motion;
       if (m.away > 5.2 || m.age > 18 || m.leaves.every(l => l.centre.distanceToSquared(eye) > 9.6 ** 2) ||
@@ -310,10 +414,16 @@ export class PeelField {
     this.pieces[i]!.surface.dispose();
     this.pieces.splice(i, 1);
   }
+  private removeLift(i: number): void {
+    this.lifted[i]!.surface.dispose();
+    this.lifted.splice(i, 1);
+  }
   clear(): void {
     this.pending = undefined;
+    this.candidate = undefined;
     this.spent = new WeakSet();
     this.cursor = 0;
     while (this.pieces.length) this.remove(this.pieces.length - 1);
+    while (this.lifted.length) this.removeLift(this.lifted.length - 1);
   }
 }
