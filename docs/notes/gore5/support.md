@@ -31,3 +31,17 @@ The private handoff in `tools/out/gore-publish-1215/support/` contains the synch
 WALL_MODE=recover npm run anim -- sheet --port 58419 --url '/?map=range' --script tools/scripts/gore5-wall.mjs --frames 20 --every 64 --out tools/out/gore-publish-1215/support/replay
 LOG=1 npx vitest run --no-fs-module-cache --maxWorkers=2 src/gore/handSupport.test.ts --silent=false
 ```
+
+## Slowing the ledge approach
+
+The earlier ledge plant could separate the forearm anchors for one step as the hand landed. The pose followed a 180 mm smoothstep over 120 ms. That curve asks for up to 2.25 m/s even though the vertical velocity target already stops at 1.4 m/s. The new 200 ms descent asks for at most 1.35 m/s on a human-sized rig. Pressure can still end the reach early. The solver, activation requirements, hold time and stand or fall decision are unchanged. The original timing is available with `support5=0`.
+
+The ordinary recovery check runs at 30, 60 and 120 Hz. It now also measures descent before contact. The largest joint gap is the distance between physical anchors before rendering. The permitted 25 mm threshold is unchanged. In nine seeds, four of the earlier 60 Hz checks crossed it. All 23 support checks passed for every seed with the slower approach. This compares the same test with the timing alone changed.
+
+| Rate | Earlier worst gap | Revised worst gap |
+| --- | ---: | ---: |
+| 30 Hz | 4.91 mm | 4.91 mm |
+| 60 Hz | 31.03 mm | 4.95 mm |
+| 120 Hz | 1.77 mm | 1.00 mm |
+
+Reproduce with `OP2_TEST_SEED=8013 LOG=1 npx vitest run --no-fs-module-cache src/gore/handSupport.test.ts --silent=false`. The other seeds were 1, 13, 41, 255, 940, 1215, 9055 and 33102. This is a fixed set of approaches. Irregular geometry, low frame rates and late collisions can still interrupt a catch.

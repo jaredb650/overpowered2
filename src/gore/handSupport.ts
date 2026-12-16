@@ -262,7 +262,13 @@ export class HandSupport implements BalancePlant {
     this.impulse = reaction;
     if (this.phase === 'reach') {
       this.blend = smoothstep(0, 0.16, this.age);
-      if (!wall) this.lift = 0.18 * scale * (1 - smoothstep(0.135, 0.255, this.age));
+      if (!wall) {
+        // The slope of smoothstep peaks at 1.5. A 180 mm descent in
+        // 200 ms stays below the 1.4 m/s wrist bound even at its peak.
+        // A faster target can pull the elbow apart on the landing step.
+        const end = Gore5.support ? 0.335 : 0.255;
+        this.lift = 0.18 * scale * (1 - smoothstep(0.135, end, this.age));
+      }
       // During the swing the same capsule can brush the wall at hip height.
       // Wait for the hand to arrive in the patch the shoulder is reaching for.
       const arrived = wall

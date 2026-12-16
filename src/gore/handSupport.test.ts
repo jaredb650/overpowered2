@@ -11,6 +11,7 @@ import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, type Gore } from './index';
 import type { Rag } from './rag';
+import { HUMAN_HEIGHT } from './rigInfo';
 import { TestDummy } from './testDummy';
 
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -101,6 +102,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     const shoulder = vec();
     let acted = false, reached = false, lost = false, maxLoad = 0, impulse = 0, minGap = Infinity, low = Infinity;
     let hold = 0, jointGap = 0, maxGap = 0, slip = 0;
+    let lastLift = 0, lowerSpeed = 0;
     let maxPush = 0, descent = 0, peak = -Infinity, retreat = 0, withdrawal = 0;
     for (let i = 0; i < hz * 2 && gore.downed(c); i++) {
       const support = drive.handSupport;
@@ -155,6 +157,10 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       const hip = hips.getWorldPosition(vec()).y;
       if (i * dt < 0.5) low = Math.min(low, hip);
       if (plant?.blend) reached = true;
+      if (plant?.phase === 'reach') {
+        lowerSpeed = Math.max(lowerSpeed, (lastLift - plant.lift) / dt * HUMAN_HEIGHT / rag.info.rig.height);
+        lastLift = plant.lift;
+      }
       if (wall) {
         c.bones[side > 0 ? H.upperArmL : H.upperArmR]!.getWorldPosition(shoulder);
         const lean = shoulder.sub(drive.ghost).dot(toward);
@@ -176,7 +182,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     }
     if (event) expect(acted).toBe(true);
     const out = { reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
-      jointGap, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c) };
+      jointGap, lowerSpeed, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c) };
     if (process.env.LOG) console.log(JSON.stringify(out));
     return out;
   } finally {
@@ -194,6 +200,9 @@ describe('a living character braces on a ledge', () => {
     expect(r.impulse).toBeGreaterThan(2);
     expect(r.maxGap).toBeLessThan(0.03);
     expect(r.jointGap).toBeLessThan(0.025);
+    // The position target on the way down obeys the same bound as its feed-forward velocity.
+    expect(r.lowerSpeed).toBeGreaterThan(0.7);
+    expect(r.lowerSpeed).toBeLessThanOrEqual(1.4);
     expect(r.hold).toBeGreaterThan(0.16);
     expect(r.hold).toBeLessThan(0.26);
     expect(r.maxLoad).toBeGreaterThan(0.9);
