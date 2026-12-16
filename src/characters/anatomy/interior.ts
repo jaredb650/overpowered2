@@ -20,6 +20,7 @@ import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore7 } from '../../core/gore7';
+import { ORGAN_COORDS, ORGAN_SURFACE } from './organSurface';
 import { GRAIN_UV, GRAIN_MATERIAL } from './fibreGrain';
 import { Gore6 } from '../../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FRAGMENT, RESPONSE_INNER, RESPONSE_INNER_FIND, RESPONSE_INNER_VERTEX,
@@ -153,6 +154,7 @@ const VERT_MAIN = /* glsl */ `
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
   vSub = code >> 3;
+  ${Gore7.vessels ? ORGAN_COORDS : ''}
   ${RESPONSE_VERTEX_BEGIN}
   int op2Count = int(op2Extra(OP2_INFO).x);
   ${CUT_LINING}
@@ -942,6 +944,7 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
   sAlb = mix(sAlb, vec3(0.3, 0.02, 0.02), eye * step(0.5, vTint.g) * smoothstep(0.9, 0.98, 1.0 - abs(micro.a * 2.0 - 1.0)) * 0.6);
   sRough = mix(0.15 + micro.a * 0.14, 0.08, eye);
   sHeight = ((macro.a - 0.5) * 0.008 + (micro.a - 0.5) * 0.0012) * (1.0 - eye);
+  ${Gore7.vessels ? ORGAN_SURFACE : ''}
   if (vSub == ${Organ.brain}) {
     float warp = stumpNoise(vBind * 22.0 + 3.0);
     float crease = brainGroove(vBind, warp);

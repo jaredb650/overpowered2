@@ -1,7 +1,8 @@
 // Replay two adjacent openings or several contacts on one measured surface.
 // Uses the same held Range pose and actual front triangle lookup as the old-site check.
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as steady from './lib/steady.mjs';
 import { fitRange, before as range } from './gore6-punctures.mjs';
 export async function before(page) {
@@ -9,7 +10,12 @@ export async function before(page) {
   await range(page);
 }
 export default async function seams(page, { outDir }) {
-  if (!process.env.SHEET) await steady.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'", grace: 18 });
+  // Studio may be in another checkout. Its clock owns the page's request
+  // tracker, so let that same instance finish loading the Range.
+  const clock = process.env.SHEET
+    ? await import(pathToFileURL(resolve('tools/scripts/lib/steady.mjs')).href)
+    : steady;
+  await clock.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'", grace: 18 });
   await page.evaluate(() => {
     let seed = 572;
     Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
