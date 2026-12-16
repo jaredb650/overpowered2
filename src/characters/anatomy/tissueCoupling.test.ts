@@ -104,7 +104,7 @@ describe('load across neighbouring openings', () => {
     }
   });
 
-  it('agrees across culling and irregular draws, including eviction by a third site', () => {
+  it('agrees across culling and irregular draws, including interrupted neighbouring sites', () => {
     const near = fixture(), far = fixture(), skipped = fixture();
     const samples = [[0, 0], [2, 0.03], [9, 0], [18, 0.062], [35, 0.062], [68, 0.10], [71, 0.062]] as const;
     let last = 0;
@@ -124,5 +124,81 @@ describe('load across neighbouring openings', () => {
     expect(near.book.cells).toHaveLength(1);
     expect(near.book.cells[0]!.breaks).toBe(0);
     expect(near.offset(0)).toBeUndefined();
+  });
+});
+
+describe('connected material sheet', () => {
+  it('wakes a chain through intact neighbours, one loaded strip per substep', () => {
+    const { hit, tick, book, offset } = fixture();
+    const xs = [0, 0.046, 0.092, 0.138];
+    for (const [i, x] of xs.entries()) hit(i, x);
+    tick(4);
+    const snapshot = book.cells.map(c => [c.hits, c.loss, c.breaks]);
+    hit(4, 0);
+    expect(book.cells).toHaveLength(4);
+    expect(offset(xs[1]!)!.z).toBeLessThan(-0.0003);
+    expect(offset(xs[2]!)!.length()).toBeLessThan(1e-10);
+    expect(offset(xs[3]!)!.length()).toBeLessThan(1e-10);
+    tick(4 + 1 / 120);
+    expect(offset(xs[2]!)!.z).toBeLessThan(-0.00001);
+    expect(offset(xs[3]!)!.length()).toBeLessThan(1e-10);
+    tick(4 + 2 / 120);
+    expect(offset(xs[3]!)!.z).toBeLessThan(-1e-7);
+    expect(book.cells.slice(1).map(c => [c.hits, c.loss, c.breaks])).toEqual(snapshot.slice(1));
+    tick(4.4);
+    expect(xs.every(x => !offset(x))).toBe(true);
+  });
+
+  it('shares load between branches, with no shortcut across a parted centre', () => {
+    for (const torn of [false, true]) {
+      const { hit, tick, book, offset } = fixture();
+      hit(0, 0);
+      hit(1, 0.043);
+      hit(2, -0.043);
+      hit(3, 0, 0, true, { cy: 0.043 });
+      tick(4);
+      if (torn) book.cells[0]!.breaks = 65535;
+      hit(4, 0);
+      for (const i of [-1, 1]) {
+        if (torn) expect(offset(0.043 * i)!.length()).toBeLessThan(1e-10);
+        else expect(offset(0.043 * i)!.z).toBeLessThan(-0.0001);
+      }
+      expect(book.cells).toHaveLength(4);
+      expect(book.cells.map(c => c.hits)).toEqual([2, 1, 1, 1]);
+    }
+  });
+
+  it('keeps a separate moving pair and packs out an expired slot before drawing', () => {
+    const { hit, tick, book, offset, data } = fixture();
+    hit(0, 0);
+    hit(0.06, 0.046);
+    hit(0.20, 0.5);
+    hit(0.21, 0.55);
+    for (const x of [0, 0.046, 0.5, 0.55]) expect(offset(x)).toBeDefined();
+    tick(0.46);
+    expect(offset(0)).toBeUndefined();
+    expect(offset(0.046)).toBeUndefined();
+    expect(offset(0.5)).toBeDefined();
+    expect(offset(0.55)).toBeDefined();
+    const roots = Array.from({ length: TISSUE_PATCHES }, (_, i) => data[(EXTRA_ALL + i * TISSUE_TEXELS) * 4 + 3]! > 0);
+    expect(roots).toEqual([true, true, false, false]);
+    expect(book.cells).toHaveLength(4);
+  });
+
+  it('preserves exact hit and upload history under load, culling and an irregular clock', () => {
+    const fast = fixture(), slow = fixture(), hidden = fixture();
+    let frame = 0;
+    for (let i = 0; i < 48; i++) {
+      const next = frame + [1, 3, 4, 11, 58, 7, 0][i % 7]!;
+      for (; frame < next; frame++) fast.tick(frame / 120);
+      const t = frame / 120, x = (i * 5 % 8) * 0.041;
+      fast.hit(t, x, Math.sin(i));
+      slow.hit(t, x, Math.sin(i));
+      hidden.hit(t, x, Math.sin(i), false);
+      expect(fast.book.cells).toEqual(hidden.book.cells);
+      expect(fast.data.slice(EXTRA_ALL * 4)).toEqual(slow.data.slice(EXTRA_ALL * 4));
+      expect(fast.offset(x)).toBeDefined();
+      expect(hidden.data.slice(EXTRA_ALL * 4).some(Boolean)).toBe(false);
+    }
   });
 });

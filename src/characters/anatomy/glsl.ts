@@ -9,6 +9,7 @@ import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenSha
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
+import { Gore5 } from '../../core/gore5';
 import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
@@ -735,7 +736,7 @@ vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
   for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
     int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
     vec4 root = op2Extra(base);
-    if (root.w <= 0.0) continue;
+    if (root.w <= 0.0) ${Gore5.tissue ? 'break' : 'continue'};
     vec3 d = (p - root.xyz) / root.w;
     if (dot(d,d) >= 2.0) continue;
     vec4 normalAndLinks = op2Extra(base + 1);
@@ -752,13 +753,18 @@ vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
     float fall = (1.0 - smoothstep(0.54, 1.0, r)) * (1.0 - smoothstep(0.55, 1.0, depth))
       * smoothstep(-0.56, -0.12, depth) * (1.0 - 0.7 * plate);
     vec3 move = mix(skin, under, clamp(depth / 0.55, 0.0, 1.0)) * fall;
-    push += move;
+    // A sleeping neighbour must not dilute the leading compression.
+    // Blend by motion amplitude when several patches cover this vertex.
+    ${Gore5.tissue ? `float weight = length(move);
+    push += move * weight;
+    slope -= off * (dot(move, axis) * 3.6 * weight / root.w);
+    total += weight;` : `push += move;
     slope -= off * (dot(move, axis) * 3.6 / root.w);
-    total += fall;
+    total += fall;`}
   }
   // Each side samples its own moving layer at the shared seam. Blend
   // overlapping support so the common strip does not move twice as far.
-  float share = 1.0 / max(1.0, total);
+  float share = 1.0 / max(${Gore5.tissue ? '1e-6' : '1.0'}, total);
   tilt += slope * share;
   push *= share;
   return push * min(1.0, 0.027 / max(length(push), 1e-6));

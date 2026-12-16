@@ -7,12 +7,13 @@
  * displacements go to the renderer. Skinning carries them with the pose.
  */
 import { Vector3 as V } from 'three';
+import { Gore5 } from '../../core/gore5';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
-import { adjacentSite, TissueCoupling } from './tissueCoupling';
+import { adjacentSite, collectSheet, TissueCoupling, TissueNetwork } from './tissueCoupling';
 import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
 
-export const TISSUE_PATCHES = 2;
+export const TISSUE_PATCHES = Gore5.tissue ? 4 : 2;
 export const TISSUE_TEXELS = 20; // centre/radius, inward axis/breaks, two disks of nine offsets
 const STEP = 1 / 120;
 export const TISSUE_SETTLE = 0.39;
@@ -246,8 +247,13 @@ export class TissueField {
   private readonly patches: Patch[] = [];
   private next = 0;
   private clock = -Infinity;
-  private readonly coupling = new TissueCoupling();
+  private readonly coupling = Gore5.tissue ? undefined : new TissueCoupling();
+  private readonly network = Gore5.tissue ? new TissueNetwork() : undefined;
+  private readonly sheet: DamageCell[] = [];
+  private readonly distances: number[] = [];
+  private readonly ordered: Patch[] = [];
   private dirty = false;
+  private uploaded = 0;
   constructor(private readonly data: Float32Array, private readonly first: number) {}
 
   /** The material clock is shared by both sides of a bridge. Hidden
@@ -263,7 +269,8 @@ export class TissueField {
     while (this.clock + STEP <= now + 1e-8) {
       this.clock += STEP;
       for (const p of this.patches) if (p.cell) p.predict();
-      this.coupling.solve(rest, false);
+      if (this.network) this.network.step(rest);
+      else this.coupling!.solve(rest, false);
       for (const p of this.patches) if (p.cell) p.project();
     }
   }
@@ -271,6 +278,15 @@ export class TissueField {
   hit(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number, close: boolean, travel?: V,
       cells?: readonly DamageCell[]): void {
     this.advance(now);
+    if (this.network) this.loadSheet(c, hit, family, now, cells ?? [], travel);
+    else this.loadPair(c, hit, family, now, cells, travel);
+    if (!close || this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES > this.data.length) return;
+    this.lastTissueAt = now;
+    this.dirty = true;
+  }
+
+  private loadPair(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number,
+      cells?: readonly DamageCell[], travel?: V): void {
     const other = cells && cells.length > 1 ? adjacentSite(c, cells) : undefined;
     let i = this.patches.findIndex(p => p.cell === c);
     if (i < 0) {
@@ -286,32 +302,68 @@ export class TissueField {
     if (other) {
       const b = this.patches[this.next] ??= new Patch();
       b.bind(other, patchRadius(other), now);
-      this.coupling.bind(p, b);
-      this.coupling.solve(rest, true);
+      this.coupling!.bind(p, b);
+      this.coupling!.solve(rest, true);
       b.project();
     } else {
-      this.coupling.bind();
+      this.coupling?.bind();
     }
     p.project();
-    if (!close || this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES > this.data.length) return;
-    this.lastTissueAt = now;
-    this.dirty = true;
+  }
+
+  /** Reserve every member before choosing a victim. A new contact can
+   * interrupt a moving branch without replacing its strain or velocity. */
+  private loadSheet(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number,
+      cells: readonly DamageCell[], travel?: V): void {
+    collectSheet(c, cells, this.sheet, this.distances, TISSUE_PATCHES);
+    this.ordered.length = 0;
+    for (const site of this.sheet) {
+      let same: Patch | undefined, free: Patch | undefined, oldest: Patch | undefined;
+      for (const p of this.patches) {
+        if (p.cell === site) { same = p; break; }
+        if (!p.cell) free ??= p;
+        else if (!this.sheet.includes(p.cell) && (!oldest || p.born < oldest.born)) oldest = p;
+      }
+      let patch = same ?? free;
+      if (!patch && this.patches.length < TISSUE_PATCHES) {
+        patch = new Patch();
+        this.patches.push(patch);
+      }
+      patch ??= oldest!;
+      if (site === c) {
+        patch.bind(c, stress(c, hit, family, patch, travel), now);
+        patch.impulse();
+      } else patch.bind(site, patchRadius(site), now);
+      this.ordered.push(patch);
+    }
+    // Keep disconnected motion playing when there is capacity.
+    for (const p of this.patches) if (p.cell && !this.sheet.includes(p.cell)) this.ordered.push(p);
+    this.network!.bind(this.ordered, rest);
   }
 
   update(now: number, close = true): boolean {
     if (!this.dirty) return false;
     this.dirty = false;
     if (close) this.advance(now);
+    // A dense prefix lets the vertex shader stop after a single read on
+    // an idle character. Physical slots do not move under active links.
+    let written = 0;
     for (let i = 0; i < this.patches.length; i++) {
-      const at = this.first + 4 * TISSUE_TEXELS * i;
+      const at = this.first + 4 * TISSUE_TEXELS * (this.network ? written : i);
       const patch = this.patches[i]!;
       if (close && patch.cell) {
         patch.write(this.data, at, now);
+        written++;
         this.dirty = true;
-      } else {
+      } else if (!this.network) {
         this.data[at + 3] = 0;
       }
     }
+    if (this.network && written < this.uploaded) {
+      const stride = 4 * TISSUE_TEXELS;
+      this.data.fill(0, this.first + stride * written, this.first + stride * this.uploaded);
+    }
+    this.uploaded = written;
     if (!this.dirty) this.lastTissueAt = -Infinity;
     return true;
   }
@@ -322,7 +374,9 @@ export class TissueField {
     if (this.patches.length) this.data.fill(0, this.first, this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES);
     this.dirty = false;
     this.clock = -Infinity;
-    this.coupling.bind();
-    this.next = 0;
+    this.coupling?.bind();
+    this.network?.clear();
+    this.sheet.length = this.ordered.length = 0;
+    this.next = this.uploaded = 0;
   }
 }
