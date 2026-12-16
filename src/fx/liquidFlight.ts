@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
 import { smoothstep } from '../core/math';
 import { wetFields } from '../gore/wetBindings';
-import type { CarriedDrop } from '../gore/airContact';
+import type { CarriedDrop, CaughtTip, ClearPath } from '../gore/airContact';
 import type { FxCore } from './core';
 import type { Stain } from './stains';
 
@@ -28,6 +28,7 @@ export class Inventory {
 }
 
 const GRAVITY = -14;
+const PRIMARY = 12; // Keep four places for liquid already travelling along a support.
 const PAIRS = 7, BROAD_PAIRS = 13;
 const p = new Vector3(), v = new Vector3(), axis = new Vector3(), across = new Vector3();
 const previous = new Vector3(), forward = new Vector3(), toEye = new Vector3();
@@ -82,8 +83,13 @@ export class LiquidFlights {
 
   release(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
     hops = 0, until = start + 3.6, tread = false, source = origin, outlet?: object): boolean {
-    // Reserve four places for liquid already travelling along a support.
-    if (this.stats.live >= (hops ? this.slots.length : 12) || !(ink > 0) || until <= start || hops > HOPS) return false;
+    if (this.stats.live >= (hops ? this.slots.length : PRIMARY) || !(ink > 0) || until <= start || hops > HOPS) return false;
+    this.open(start, origin, speed, ink, seed, drag, hops, until, tread, source, outlet);
+    return true;
+  }
+
+  private open(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
+    hops: number, until: number, tread: boolean, source: Vector3, outlet?: object): Flight {
     const f = this.slots.find(slot => !slot.ink)!;
     f.origin.copy(origin);
     f.source.copy(source);
@@ -104,7 +110,32 @@ export class LiquidFlights {
     this.stats.live++;
     if (hops) this.stats.spills++;
     this.stats.longest = Math.max(this.stats.longest, hops);
-    return true;
+    return f;
+  }
+
+  /** A sheet can reach skin before its natural pinch. Check capacity
+   * before painting, then transfer this tip directly to a loaded walker. */
+  catchTip(now: number, source: Vector3, start: Vector3, tip: Vector3, ink: number, seed: number,
+    clear: ClearPath): CaughtTip | null {
+    const { render, physics } = this.core.ctx;
+    if (this.stats.live >= (render.qualityLevel === 3 ? PRIMARY : 1)) return null;
+    axis.subVectors(tip, start);
+    const distance = axis.length();
+    if (distance < 1e-5) return null;
+    const r = wetFields.get(physics)?.walker?.intercept(source, start, axis.multiplyScalar(1 / distance), distance, ink, clear);
+    if (!r) return null;
+    this.adopt(this.open(now, r.position, r.velocity, ink, seed, 1.28, 0, now + 3.6, false, source), r);
+    return r;
+  }
+
+  private adopt(f: Flight, r: CarriedDrop): void {
+    f.visited = true;
+    f.rider = r;
+    this.stock.picked += r.picked;
+    this.stock.residue += f.ink - r.remaining - r.picked;
+    f.ink = r.remaining;
+    f.origin.copy(r.position);
+    this.stats.caught++;
   }
 
   /** A heavy fold from one wet rim. Use the broad liquid profile, with
@@ -185,13 +216,7 @@ export class LiquidFlights {
     if (!f.visited && f.hops < HOPS && distance > 1e-5 && end < f.until) {
       const r = wetFields.get(physics)?.walker?.intercept(f.source, previous, axis, blocked ? h.distance : distance, f.ink);
       if (r) {
-        f.visited = true;
-        f.rider = r;
-        this.stock.picked += r.picked;
-        this.stock.residue += f.ink - r.remaining - r.picked;
-        f.ink = r.remaining;
-        f.origin.copy(r.position);
-        this.stats.caught++;
+        this.adopt(f, r);
         return true;
       }
     }

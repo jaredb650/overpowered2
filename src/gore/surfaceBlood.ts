@@ -31,7 +31,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import type { BloodField } from './blood';
 import type { ContactHost } from './wetPairs';
-import { AirSweep, type CarriedDrop } from './airContact';
+import { AirSweep, type CaughtTip, type ClearPath } from './airContact';
 import { HumanoidBone as H } from '../characters/rig';
 import { CastOff } from './castOff';
 import { CutBleedTuning } from './cutBleed';
@@ -405,12 +405,16 @@ function makeDroplet(): SurfaceDroplet {
 
 /** An incoming sheet has already paid for this drop. Borrow the normal
  * surface walker, but return the unspent portion to its existing flight. */
-class GarmentDrop implements CarriedDrop {
+class GarmentDrop implements CaughtTip {
   readonly d = makeDroplet();
   readonly velocity = new THREE.Vector3();
   readonly position = new THREE.Vector3();
   private readonly last = new THREE.Vector3();
   readonly normal = new THREE.Vector3();
+  private readonly local = new THREE.Vector3();
+  private readonly face = new THREE.Vector3();
+  private joint = -1;
+  generation = 0;
   host: SurfaceCharHost | null = null;
   epoch?: number;
   ready = false;
@@ -422,6 +426,8 @@ class GarmentDrop implements CarriedDrop {
 
   start(host: SurfaceCharHost, idx: number, tri: number, u: number, v: number, w: number,
     point: THREE.Vector3, size: number): void {
+    ++this.generation;
+    this.joint = -1;
     this.host = host;
     this.epoch = host.epoch;
     this.ready = false;
@@ -440,6 +446,24 @@ class GarmentDrop implements CarriedDrop {
     d.stuck = d.age = d.onGear = d.gearSteps = 0;
     d.dripAt = -1;
     d.maxAge = 1.45;
+  }
+
+  /** Preserve the measured hit, including its offset on blended skin.
+   * Only the brief connection stays here. The bead follows the UV walk. */
+  pin(bone: number, point: THREE.Vector3, normal: THREE.Vector3): void {
+    this.joint = bone;
+    _inv.copy(this.host!.bones[bone]!.matrixWorld).invert();
+    this.local.copy(point).applyMatrix4(_inv);
+    this.face.copy(normal).transformDirection(_inv);
+  }
+
+  grip(generation: number, point: THREE.Vector3, normal: THREE.Vector3): boolean {
+    const c = this.host, bone = c?.bones[this.joint];
+    if (!c || !bone || !this.d.active || generation !== this.generation || this.epoch !== c.epoch ||
+        !c.root.visible || !c.mesh?.visible || c.isHidden?.(this.joint)) return false;
+    point.copy(this.local).applyMatrix4(bone.matrixWorld);
+    normal.copy(this.face).transformDirection(bone.matrixWorld);
+    return true;
   }
 
   advance(dt: number): void { this.walk(this, dt); }
@@ -2063,18 +2087,20 @@ export class SurfaceBloodField {
   }
 
   intercept(origin: THREE.Vector3, start: THREE.Vector3, axis: THREE.Vector3, distance: number,
-    ink: number): CarriedDrop | null {
+    ink: number, clear?: ClearPath): CaughtTip | null {
     const wet = this.blood.contacts;
     if (!wet || ink < 0.012 || !Gore6.carried) return null;
     let parcel: GarmentDrop | undefined;
     const limit = this.ctx.render.qualityLevel === 3 ? 3 : 1;
     for (let i = 0; i < limit; ++i) if (!this.parcels[i]!.host) { parcel = this.parcels[i]; break; }
     if (!parcel) return null;
-    const hit = this.sweep.sample(this.ctx, origin, start, axis, distance);
+    const hit = this.sweep.sample(this.ctx, origin, start, axis, distance, !!clear);
     const char = this.sweep.target;
     this.sweep.target = null;
-    if (!hit || !char || !this.print(char, hit.bone, hit.point, Math.min(1, Math.cbrt(ink)),
+    if (!hit || !char || (clear && (hit.surface?.part !== -1 || !clear(origin, start, hit.point)))) return null;
+    if (!this.print(char, hit.bone, hit.point, Math.min(1, Math.cbrt(ink)),
         undefined, undefined, parcel, hit.surface?.part === -1 ? hit.surface.point : undefined)) return null;
+    if (clear) parcel.pin(hit.bone, hit.point, hit.normal);
     parcel.picked = wet.receive(char, hit.bone, hit.point, hit.normal, ink * 0.28);
     // The first splash and wet print are no longer available to drip.
     parcel.load = ink * 0.78 - parcel.picked;

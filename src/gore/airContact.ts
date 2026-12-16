@@ -17,6 +17,15 @@ export interface CarriedDrop {
   release(): void;
 }
 
+/** The tail can cling at the original point while the head walks away.
+ * The number distinguishes successive uses of the same walker. */
+export interface CaughtTip extends CarriedDrop {
+  readonly generation: number;
+  grip(generation: number, point: Vector3, normal: Vector3): boolean;
+}
+
+export type ClearPath = (origin: Vector3, start: Vector3, point: Vector3) => boolean;
+
 const relative = new Vector3(), a = new Vector3(), b = new Vector3();
 
 /** A broad-phase miss costs at most one small pass over the posed rig.
@@ -40,16 +49,18 @@ function nearBody(c: CharacterInstance, start: Vector3, axis: Vector3, limit: nu
 export class AirSweep {
   private frame = -1;
   private cursor = 0;
+  private sheetCursor = 0;
+  private tips = 0;
   private spent = 0;
   target: CharacterInstance | null = null;
 
   clear(): void {
     this.frame = -1;
-    this.cursor = this.spent = 0;
+    this.cursor = this.sheetCursor = this.tips = this.spent = 0;
     this.target = null;
   }
 
-  sample(ctx: Ctx, source: Vector3, start: Vector3, axis: Vector3, limit: number): CapsuleHit | null {
+  sample(ctx: Ctx, source: Vector3, start: Vector3, axis: Vector3, limit: number, sheet = false): CapsuleHit | null {
     this.target = null;
     if (!Gore6.carried || !Gore6.transfer || !Gore6.liquid || !DevFlags.wetTransfer ||
         !DevFlags.bloodFlow || !DevFlags.preciseHits || limit < 1e-5 ||
@@ -58,16 +69,20 @@ export class AirSweep {
     if (!live?.length || !ctx.gore?.raycastCharacter) return null;
     if (this.frame !== ctx.time.frame) {
       this.frame = ctx.time.frame;
-      this.spent = 0;
+      this.tips = this.spent = 0;
     }
-    const budget = ctx.render.qualityLevel === 3 ? 3 : 1;
-    if (this.spent >= budget) return null;
-    const n = Math.min(8, live.length), begin = this.cursor;
-    this.cursor = (begin + n) % live.length;
+    // Attached tips run first. Leave at least one precise query for
+    // travelling drops at full detail, within the same frame budget.
+    const budget = ctx.render.qualityLevel === 3 ? (sheet ? 2 : 3) : 1;
+    if (this.spent >= budget || (sheet && ++this.tips > 8 * budget)) return null;
+    const n = Math.min(8, live.length), begin = sheet ? this.sheetCursor : this.cursor;
+    if (sheet) this.sheetCursor = (begin + n) % live.length;
+    else this.cursor = (begin + n) % live.length;
     let nearest: CapsuleHit | null = null;
     for (let i = 0; i < n && this.spent < budget; ++i) {
       const e = live[(begin + i) % live.length]!;
       if (!e.alive || e.scriptedNpc || !e.char.root.visible || !e.char.mesh?.isSkinnedMesh) continue;
+      if (sheet && !e.char.mesh.visible) continue;
       // The launching body can already be recoiling into its own sheet.
       // Exclude the column containing the origin, even after the first tick.
       relative.subVectors(source, e.center);

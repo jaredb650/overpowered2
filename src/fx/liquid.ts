@@ -4,6 +4,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
+import type { CaughtTip } from '../gore/airContact';
 import { OrganFilm } from '../gore/organFilm';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { inkOf } from './liquidFlight';
@@ -19,6 +20,7 @@ const GRAVITY = -14, DRAG = 2.2;
 const right = new THREE.Vector3(), up = new THREE.Vector3(), axis = new THREE.Vector3();
 const radial = new THREE.Vector3(), eye = new THREE.Vector3(), side = new THREE.Vector3();
 const left = new THREE.Vector3(), other = new THREE.Vector3(), tangent = new THREE.Vector3();
+const before = new THREE.Vector3(), check = new THREE.Vector3(), foot = new THREE.Vector3();
 
 function noise(n: number): number {
   const x = Math.sin(n * 78.233) * 43758.5453;
@@ -57,6 +59,11 @@ class Finger {
   readonly tip = new Parcel();
   readonly root = new Parcel();
   readonly bend = new THREE.Vector3();
+  readonly normal = new THREE.Vector3();
+  held: CaughtTip | null = null;
+  generation = 0;
+  caughtAt = 0;
+  opening = 0;
   readonly path = Array.from({ length: SECTIONS }, () => new THREE.Vector3());
   seed = 0;
   width = 0;
@@ -79,10 +86,11 @@ class Sheet {
   age = 0;
   count = 0;
   tone = 0;
+  curtain = false;
 
   limit(f: Finger): void {
     const t = f.pinch - this.age;
-    f.pinch = this.age + Math.min(f.tip.freeTime(this.floor, this.wall, t), f.root.freeTime(this.floor, this.wall, t));
+    f.pinch = this.age + Math.min(f.held ? t : f.tip.freeTime(this.floor, this.wall, t), f.root.freeTime(this.floor, this.wall, t));
     f.tear = Math.min(f.tear, f.pinch);
   }
 }
@@ -93,7 +101,7 @@ export class LiquidSheets {
   readonly runoff: SheetRunoff;
   readonly organs?: OrganFilm;
   readonly maxPairs = SHEETS * (FINGERS * 2 - 1) * SECTIONS;
-  readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0 };
+  readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0, snags: 0 };
   private readonly sheets = Array.from({ length: SHEETS }, () => new Sheet());
   private readonly probe = new THREE.Vector3();
   private readonly hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -163,6 +171,7 @@ export class LiquidSheets {
     // fresh opening before another contact can cover it.
     const light = kind === 'bullet' ? 1 - smoothstep(0.26, 0.60, weight) : 0;
     const measured = Gore6.liquid && Gore5.liquid && close && r.decals.shapePool;
+    s.curtain = !!measured && Gore6.curtain && !ctx.viewmodel?.execHands?.execActive;
     const tilt = (seed - 0.5) * (1.45 + light * 0.96);
     // A lifted rim has finite width. Start the film on that arc, keeping
     // the centre legible as the front of the sheet opens. The same parcels
@@ -202,6 +211,7 @@ export class LiquidSheets {
       // Reserve the same lips at 30 and 120 Hz, even if several detach in one tick.
       f.trace = i === 1 || (close && (i === 3 || i === 6));
       f.struck = f.free = false;
+      f.held = null;
       s.limit(f);
       if (i && Gore6.liquid) f.film?.fit(s.fingers[i - 1]!, f, 0);
     }
@@ -243,10 +253,10 @@ export class LiquidSheets {
         else radial.multiplyScalar(1 / d);
         if (dir) radial.multiplyScalar(0.36).addScaledVector(axis, 0.83);
         const dv = Math.min(5, strength) * (1 - d * d / (range * range));
-        f.tip.v.addScaledVector(radial, dv * (0.72 + 0.34 * u));
+        if (!f.held) f.tip.v.addScaledVector(radial, dv * (0.72 + 0.34 * u));
         f.root.v.addScaledVector(radial, dv * (0.94 - 0.50 * u));
         f.tear = Math.min(f.tear, s.age + 0.012 + 0.012 * f.seed);
-        f.pinch = Math.min(f.pinch, s.age + 0.047 + 0.035 * f.seed);
+        f.pinch = Math.min(f.pinch, f.held ? s.age + 0.019 + 0.012 * f.seed : s.age + 0.047 + 0.035 * f.seed);
         f.struck = true;
         touched ??= f;
         if (f.trace) hasTrace = true;
@@ -353,6 +363,50 @@ export class LiquidSheets {
     this.waiting = 0;
   }
 
+  /** Test scenery only on a prospective skin contact. Check the actual
+   * last step and the approach to it. A thin panel crossed earlier
+   * mustn't leave a print behind it. Keep four probes for free drops. */
+  private readonly clearPath = (source: THREE.Vector3, start: THREE.Vector3, point: THREE.Vector3): boolean => {
+    const { physics } = this.core.ctx;
+    check.subVectors(point, start);
+    const step = check.length();
+    if (step < 1e-6 || !this.takeProbe(2) || physics.raycastInto(start, check.normalize(), step, CG.World, this.hit)) return false;
+    check.subVectors(start, source);
+    const approach = check.length();
+    return approach < 1e-6 || (this.takeProbe(2) && !physics.raycastInto(source, check.normalize(), approach, CG.World, this.hit));
+  };
+
+  private advance(s: Sheet, f: Finger, i: number, now: number, age: number, dt: number, scan: boolean): void {
+    const tip = f.tip;
+    f.root.advance(dt);
+    if (f.held) {
+      before.copy(tip.p);
+      if (!f.held.grip(f.generation, tip.p, f.normal) || before.distanceToSquared(tip.p) > 0.24 ** 2) {
+        f.pinch = Math.min(f.pinch, age);
+      } else if (dt > 0) tip.v.subVectors(tip.p, before).multiplyScalar(1 / dt);
+      return;
+    }
+    if (scan) before.copy(tip.p);
+    tip.advance(dt);
+    if (!scan || !f.ink || !dt || this.checks) return;
+    // The satellite on every other root is a separate, paid parcel.
+    const root = i % 2 ? 0 : inkOf(f.width * 8.8);
+    const held = this.runoff.flights.catchTip(now, s.source, before, tip.p, f.ink - root, f.seed, this.clearPath);
+    if (!held) return;
+    f.ink = root;
+    f.held = held;
+    f.generation = held.generation;
+    f.caughtAt = age;
+    f.opening = smoothstep(f.tear * 0.32, f.pinch, age);
+    if (!held.grip(f.generation, tip.p, f.normal)) f.pinch = Math.min(f.pinch, age);
+    tip.v.setScalar(0);
+    f.tear = Math.min(f.tear, age + 0.027);
+    f.pinch = Math.min(f.pinch, age + 0.049 + 0.026 * f.seed);
+    this.stats.snags++;
+    this.stats.drops++;
+    this.stats.booked++;
+  }
+
   sync(now: number): void {
     this.launches = this.pulses = 0;
     if (this.waiting) this.releaseGear(now);
@@ -361,25 +415,30 @@ export class LiquidSheets {
       return;
     }
     const hose = this.core.bloodHose;
-    eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
+    const { ctx } = this.core, r = ctx.render;
+    eye.setFromMatrixPosition(r.camera.matrixWorld);
+    const scan = this.stats.live && Gore6.curtain && Gore6.streams && Gore6.carried && Gore6.transfer && Gore6.liquid &&
+      this.enabled && DevFlags.bloodMap && !!ctx.enemies?.alive?.length && !ctx.viewmodel?.execHands?.execActive &&
+      (r.qualityLevel ?? 0) >= 2 && !r.dynamicResolution?.starved;
     this.stats.films = this.stats.strands = 0;
     for (const s of this.sheets) {
       if (!s.count) continue;
       const age = now - s.birth;
+      const search = !!scan && s.curtain && age > s.age && age - s.age <= 0.0625;
       let live = false;
       for (let i = 0; i < s.count; ++i) {
         const f = s.fingers[i]!;
         if (f.free) continue;
         const dt = Math.max(0, Math.min(age, f.pinch) - s.age);
-        f.tip.advance(dt);
-        f.root.advance(dt);
+        this.advance(s, f, i, now, age, dt, search);
         if (age >= f.pinch) {
           f.free = true;
           if (age - f.pinch < 0.95 && !this.core.stains.capturing) {
-            this.drop(s, f, f.tip);
+            if (!f.held) this.drop(s, f, f.tip);
             // A pressure wave may change the flight, never the number of drops.
             if (s.count === FINGERS && i % 2 === 0) this.drop(s, f, f.root);
           } else this.runoff.stock.lost += f.ink;
+          f.held = null;
           f.ink = 0;
           continue;
         }
@@ -394,6 +453,7 @@ export class LiquidSheets {
         if (progress >= 1) continue;
         const fade = smoothstep(0.16, 0.49, eye.distanceTo(f.tip.p));
         const film = Gore6.liquid && s.count === FINGERS ? f.film : undefined;
+        if (f.held || prev.held) film?.fit(prev, f, age);
         const travel = film?.distance(age) ?? 0;
         for (let j = 0; j < SECTIONS; ++j) {
           const a = prev.path[j]!, b = f.path[j]!;
@@ -427,28 +487,46 @@ export class LiquidSheets {
   }
 
   private strand(f: Finger, age: number): void {
-    const peel = smoothstep(f.tear * 0.32, f.pinch, age);
+    const pull = f.held ? smoothstep(f.caughtAt, f.pinch, age) : 0;
+    const peel = f.held ? f.opening + (1 - f.opening) * pull : smoothstep(f.tear * 0.32, f.pinch, age);
     tangent.subVectors(f.tip.p, f.root.p);
     const length = tangent.length();
-    const tension = f.ink ? clamp(Math.sqrt(0.26 / Math.max(0.06, length)), 0.71, 1.27) : 1;
+    const tension = f.ink || f.held ? clamp(Math.sqrt(0.26 / Math.max(0.06, length)), 0.71, 1.27) : 1;
     const bend = (0.16 * smoothstep(0, 0.029, age) + 0.84 * smoothstep(0.032, 0.15, age)) * (1 - peel * 0.54);
     side.subVectors(eye, f.root.p).cross(tangent).normalize();
     if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    if (f.held) {
+      foot.copy(side).projectOnPlane(f.normal);
+      if (foot.lengthSq() < 0.01) foot.copy(side);
+      else foot.normalize();
+    }
     const fade = smoothstep(0.21, 0.69, eye.distanceTo(f.tip.p));
     for (let j = 0; j < SECTIONS; ++j) {
       const t = j / (SECTIONS - 1);
-      const curl = Math.sin(t * Math.PI) * (1 + 0.42 * Math.sin(t * 6 - age * 18 + f.seed * 4));
-      const p = f.path[j]!.copy(f.root.p).addScaledVector(tangent, t).addScaledVector(f.bend, bend * curl);
+      const arch = Math.sin(t * Math.PI);
+      const curl = arch * (1 + 0.42 * Math.sin(t * 6 - age * 18 + f.seed * 4));
+      const p = f.path[j]!.copy(f.root.p).addScaledVector(tangent, t).addScaledVector(f.bend, bend * curl * (1 - pull * 0.82));
+      const contact = f.held ? smoothstep(0.49, 0.87, t) * (1 - pull) : 0;
+      if (f.held) {
+        // The loaded tip flattens against the cloth. The free waist
+        // bows and stretches back towards the still-moving root.
+        p.lerp(f.tip.p, 0.58 * contact);
+        p.y -= arch * pull * Math.min(0.028, length * 0.16);
+        const depth = f.normal.dot(f.tip.p) - f.normal.dot(p);
+        p.addScaledVector(f.normal, Math.max(0, depth + 0.017 * arch) * smoothstep(0, 0.55, t));
+      }
       const belly = 0.19 + 0.81 * Math.sin(11.4 * t + f.seed * 8);
       const lip = smoothstep(0.68, 1, t) + 0.66 * (1 - smoothstep(0, 0.17, t));
       // As the ligament stretches, the waist thins and the two ends
       // gather the mobile material that will become the released drops.
-      const gather = f.ink ? tension * (1 - lip) + (1 + 0.42 * peel) * lip : 1;
-      const w = f.width * fade * gather * (0.57 + 0.39 * belly + lip * 0.68) * (1 - peel * (1 - lip * 0.77));
-      left.copy(p).addScaledVector(side, -w);
-      other.copy(p).addScaledVector(side, w);
+      const gather = f.ink || f.held ? tension * (1 - lip) + (1 + 0.42 * peel) * lip : 1;
+      let w = f.width * fade * gather * (0.57 + 0.39 * belly + lip * 0.68) * (1 - peel * (1 - lip * 0.77));
+      if (contact) w += f.width * fade * contact * (0.88 + 0.56 * arch);
+      const across = contact ? check.copy(side).lerp(foot, contact).normalize() : side;
+      left.copy(p).addScaledVector(across, -w);
+      other.copy(p).addScaledVector(across, w);
       const cap = length / Math.max(1e-4, f.width);
-      this.core.bloodHose.filmPair(left, other, side, !j, t, peel, -0.1 - 0.3 * f.seed, cap * t, cap * (1 - t));
+      this.core.bloodHose.filmPair(left, other, across, !j, t, peel * (1 - 0.67 * contact), -0.1 - 0.3 * f.seed, cap * t, cap * (1 - t));
     }
   }
 
@@ -524,7 +602,11 @@ export class LiquidSheets {
     this.runoff.clear();
     this.organs?.clear();
     this.waiting = 0;
-    for (const s of this.sheets) s.count = 0;
+    for (const s of this.sheets) {
+      for (const f of s.fingers) f.held = null;
+      s.count = 0;
+    }
+    this.stats.snags = 0;
     this.launches = this.pulses = this.checks = 0;
     this.stats.live = this.stats.films = this.stats.strands = 0;
     this.stats.launched = this.stats.redirected = this.stats.drops = this.stats.booked = this.stats.probes = 0;
