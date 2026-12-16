@@ -6,7 +6,7 @@ export { before } from './gore5-sheet.mjs';
 
 export default async function head(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { images, ...run } = await page.evaluate(async ({ type, source, macro, target, drawStep, frames, x }) => {
+  const { images, ...run } = await page.evaluate(async ({ type, source, macro, target, drawStep, frames, x, audit }) => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render, camera = r.camera;
     const { EXTRA_VOLUME, EXTRA_DRAW } = await import('/src/characters/anatomy/glsl.ts');
     const { HEAD_OFFSET, HEAD_REGION, HEAD_PAIRS, HEAD_Y } = await import('/src/characters/anatomy/volumeShape.ts');
@@ -21,6 +21,15 @@ export default async function head(page, { outDir }) {
     ctx.enemies.reset();
     lab.spawner.clearBodies();
     player.teleport(new V(0, 0.1, 9), 0);
+    if (audit) {
+      // Keep the phase of idle shake, AI and viewmodel clocks independent
+      // of the number of loading frames before the test took control.
+      ctx.time.elapsed = ctx.time.playerElapsed = ctx.time.realElapsed = ctx.viewmodel.a.time = ctx.viewmodel.bloodClock = 1;
+      ctx.time.frame = 60;
+      ctx.camera.shakeHold = 0;
+      let warm = 927;
+      Math.random = () => (warm = Math.imul(warm, 1664525) + 1013904223 >>> 0) / 4294967296;
+    }
     ctx.weapons.give(source);
     ctx.weapons.switchTo(source);
     ctx.weapons.refillMagazines();
@@ -28,8 +37,13 @@ export default async function head(page, { outDir }) {
     // Blood has its own clock. Zero its empty pools after warmup so
     // asynchronous startup time cannot select a different sheet.
     ctx.fx.clear();
-    let seed = 33;
-    Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+    let seed = 33, random = 0;
+    const rolls = [];
+    Math.random = () => {
+      if (audit) rolls.push(new Error().stack.split('\n').slice(2, 6).map(s => s.replace(/http:.*?\/src\//, '').replace(/\?t=\d+/g, '')).join(' '));
+      random++;
+      return (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+    };
     const actor = lab.spawner.place(type, new V(0, 0, 6.6), 'off');
     actor.yaw = 0;
     const c = actor.char;
@@ -41,6 +55,24 @@ export default async function head(page, { outDir }) {
     }
     for (let i = 0; i < 45; i++) { aim(); step(true); }
     const initial = actor.health, p = where();
+    const fabric = ctx.gore.fabric, fits = [];
+    let spent = 0;
+    for (const k of ['hit', 'update', 'follow', 'blast']) {
+      const f = fabric[k].bind(fabric);
+      fabric[k] = (...args) => {
+        const before = random;
+        const result = f(...args);
+        spent += random - before;
+        return result;
+      };
+    }
+    const report = fabric.hit.bind(fabric);
+    fabric.hit = (who, h) => {
+      const prior = fabric.pending;
+      report(who, h);
+      fits.push({ bone: h.bone, kind: h.kind, radius: h.radius, family: h.family, gate: fabric.detail(),
+        surface: h.surface?.point?.toArray(), dir: h.dir.toArray(), queued: prior !== fabric.pending });
+    };
     const hits = [], samples = [], images = [], errors = [];
     let start;
     ctx.events.on('enemy:hit', ({ enemy, damage }) => {
@@ -68,7 +100,9 @@ export default async function head(page, { outDir }) {
       }
       const b = ctx.fx.core, sheet = b.liquid?.sheets.find(s => s.count > 0);
       const first = sheet?.fingers[0]?.tip.p;
-      samples.push({ i, age, bloodMs: Math.round(b.bloodNow * 1e3), tip: first?.toArray(),
+      samples.push({ i, age, random, fabric: fabric.pieces.map(p => ({ held: p.motion.held, bone: p.frame.bone,
+        centre: p.motion.centre.toArray(), tris: p.surface.mesh.geometry.index.count / 3, owner: p.who === c })),
+        bloodMs: Math.round(b.bloodNow * 1e3), tip: first?.toArray(),
         sheets: b.liquid?.stats.films, active, peak, error, motion: bulk.map(b => b.region), wounds: c.book.count, hp: actor.health });
       if (macro) {
         const position = camera.position.clone(), rotation = camera.quaternion.clone(), fov = camera.fov;
@@ -94,14 +128,15 @@ export default async function head(page, { outDir }) {
       step(draw);
       if (draw) record(i);
     }
-    return { images, type, rendered: c.a.def.id, source, target, hits, initial, final: actor.health, errors, bones: c.a.boneCount,
+    return { images, type, rendered: c.a.def.id, source, target, hits, initial, random, rolls, spent, fits, final: actor.health, errors, bones: c.a.boneCount,
       remaining: c.skeleton.boneMatrices.length / 4 - c.a.boneCount * 4 - EXTRA_DRAW,
       peak: Math.max(...samples.map(s => s.peak)), maxError: Math.max(...samples.map(s => s.error)), samples };
   }, { type: process.env.ACTOR || 'trooper', source: process.env.ITEM || 'rivet', macro: process.env.MACRO === '1',
     target: Number(process.env.BONE ?? 4), drawStep: Number(process.env.GAP ?? 1), frames: Number(process.env.N ?? 54),
-    x: Number(process.env.DX ?? 0.012) });
+    x: Number(process.env.DX ?? 0.012), audit: Boolean(process.env.AUDIT) });
   for (const [i, data] of images) writeFileSync(join(outDir, String(i + 6).padStart(3, '0') + '.webp'), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'head.json'), JSON.stringify(run));
   if (!run.hits.length || run.errors.length || run.remaining < 0 || run.maxError > 0.025) throw Error(JSON.stringify(run).slice(0,420));
-  return { ...run, samples: run.samples.length };
+  if (run.spent) throw Error('Gameplay draws during fabric updates');
+  return { ...run, rolls: run.rolls.length, samples: run.samples.length };
 }
