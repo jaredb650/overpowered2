@@ -11,5 +11,8 @@ export const Gore5 = {
   fracture: Gore4.tissue && on('fracture5'),
   contact: Gore4.contact && on('contact5'),
   liquid: Gore4.liquid && on('liquid5'),
+  sound: Gore4.sound && on('sound5'),
+  firstPerson: Gore4.firstPerson && on('firstPerson5'),
+  heat: Gore4.identity && Gore4.anatomy && on('heat5'),
   support: Gore4.balance && on('support5'),
 };
