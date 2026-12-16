@@ -7029,6 +7029,21 @@ export class Gore implements GoreSystem {
       this.updateLimb(l, dt, stepped);
     }
 
+    // Both sides have their final pose, including any freeze or release
+    // this frame. Only live detail hosts can accept a compression.
+    if (this.landings.pending) {
+      for (const b of this.bodies) {
+        if (!b.rag || b.sinking >= 0 || b.vapor >= 0 || isMachine(b.char) ||
+            this.sealed.has(b.char) || this.fire.sooted(b.char)) continue;
+        this.landings.receive(b.char, b.rag, b.dry);
+      }
+      for (const l of this.limbs) {
+        if (l.sinking >= 0 || l.machine || l.sealed || this.fire.sooted(l.piece)) continue;
+        this.landings.receive(l.piece, l.rag, l.dry);
+      }
+    }
+    this.landings.end();
+
     if (this.farSweep >= 0) {
       const k = (now - this.farSweep) / t.sinkSeconds;
       if (k >= 1) {
@@ -7535,6 +7550,7 @@ export class Gore implements GoreSystem {
       s.emitter?.stop();
       s.emitter = null;
     }
+    this.landings.end();
     this.surfaceBlood.clear();
     this.pours.clear();
     this.blood.clear();

@@ -11,6 +11,7 @@ const lifts = Gore5.tissue && Gore5.fracture && Gore5.bulk && on('tissue6') && o
 export const Gore6 = {
   tissue: Gore5.tissue && Gore5.bulk && on('tissue6'),
   landing: Gore5.tissue && Gore5.bulk && on('tissue6') && on('landing6'),
+  bearing: Gore5.tissue && Gore5.bulk && on('tissue6') && on('landing6') && on('bearing6'),
   plastic: Gore5.tissue && Gore5.bulk && Gore5.fracture && on('tissue6') && on('cutting6') && on('plastic6'),
   strain: Gore5.tissue && Gore5.bulk && Gore5.fracture && on('tissue6') && on('cutting6') && on('strain6'),
   traverse: Gore4.identity && Gore5.tissue && Gore5.bulk && Gore5.fracture && on('tissue6') && on('cutting6') && on('traverse6'),

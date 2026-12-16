@@ -52,10 +52,159 @@ async function fixture() {
     step(0.85, -5);
     step(0.041, -5, dry);
   };
-  return { world, rag, render, time, floor, loads, pressTissue, read, fall, step };
+  return { world, rag, render, time, floor, loads, pressTissue, read, fall, step, response, ctx, char, body };
 }
 
 describe('measured secondary contact', () => {
+  it('keeps shared hand and forearm shapes distinct across rest, wake and removal', async () => {
+    const { world, rag } = await fixture();
+    try {
+      const mask = new Uint8Array(rag.mask.length);
+      mask[H.foreArmL] = mask[H.handL] = 1;
+      const arm = new Rag(rag.physics, rag.source, { ...rag.build, mask, chainRoot: H.foreArmL });
+      expect(arm.parts).toHaveLength(1);
+      const hand = arm.contactShape(H.handL)!, fore = arm.contactShape(H.foreArmL)!;
+      expect(hand.parent()).toBe(fore.parent());
+      expect(hand).not.toBe(fore);
+      arm.freeze(true);
+      const fixed = arm.contactShape(H.handL)!;
+      expect(arm.contactBone(hand)).toBe(-1);
+      expect(arm.contactBone(fixed)).toBe(H.handL);
+      expect(arm.partFor(H.handL).mass).toBeGreaterThan(0);
+      arm.wake();
+      expect(arm.contactBone(fixed)).toBe(-1);
+      const fresh = arm.contactShape(H.handL)!;
+      const subtree = new Uint8Array(mask.length);
+      subtree[H.handL] = 1;
+      arm.cut(subtree);
+      expect(arm.contactBone(fresh)).toBe(-1);
+      expect(arm.contactShape(H.foreArmL)?.isValid()).toBe(true);
+      arm.destroy();
+      expect(arm.contactShape(H.foreArmL)).toBeUndefined();
+    } finally { world.free(); }
+  });
+
+  it('can use spare reads to find the loaded patch behind four unloaded broad-phase pairs', async () => {
+    const { world, rag, loads, fall } = await fixture();
+    try {
+      const ahead = Array.from({ length: 8 }, (_, i) =>
+        world.createCollider(rag.physics.R.ColliderDesc.ball(0.05).setTranslation(i + 1, 2, 0)));
+      const collect = world.contactPairsWith.bind(world);
+      vi.spyOn(world, 'contactPairsWith').mockImplementation((c, cb) => {
+        for (const near of ahead) cb(near);
+        collect(c, cb);
+      });
+      const read = vi.spyOn(world, 'contactPair');
+      fall();
+      expect(read).toHaveBeenCalledTimes(9);
+      expect(loads).toHaveLength(1);
+      expect(loads[0].n.y).toBeGreaterThan(0.99);
+    } finally { world.free(); }
+  });
+
+  it('shares at most forty manifold reads among all landing candidates each tick', async () => {
+    const { world, rag, char, ctx, time, response, loads } = await fixture();
+    try {
+      const crowd = Array.from({ length: 6 }, () => new Rag(rag.physics, rag.source, rag.build));
+      const shapes = Array.from({ length: 16 }, (_, i) =>
+        world.createCollider(rag.physics.R.ColliderDesc.ball(0.05).setTranslation(i + 2, 2, 0)));
+      vi.spyOn(world, 'contactPairsWith').mockImplementation((_c, cb) => {
+        for (const near of shapes) cb(near);
+      });
+      const read = vi.spyOn(world, 'contactPair');
+      for (let tick = 1; tick <= 2; tick++) {
+        time.elapsed += time.dt;
+        for (const r of crowd) {
+          r.thudPart = r.parts[0];
+          r.thudPart.dv = 6;
+          r.thudVector = r.mass * 2;
+          response.update(char, r, ctx, 0);
+        }
+        response.end();
+        expect(read).toHaveBeenCalledTimes(40 * tick);
+        expect(loads).toHaveLength(0);
+      }
+    } finally { world.free(); }
+  });
+
+  it('uses the opposite surface and impulse on a settled body without waking it', async () => {
+    const { world, rag, floor, loads, step, response, pressTissue } = await fixture();
+    const before = Gore6.bearing;
+    try {
+      world.removeCollider(floor, false);
+      const other = new Rag(rag.physics, rag.source, rag.build);
+      other.parts[0]!.body.setTranslation(new V(0, 0.25, 0), true);
+      world.propagateModifiedBodyPositionsToColliders();
+      const active = other.contactShape(H.chest)!;
+      other.freeze(true);
+      const resting = other.restCollider(0);
+      expect(other.contactBone(active)).toBe(-1);
+      expect(other.contactBone(resting)).toBe(H.chest);
+      const peer = { pressTissue } as unknown as CharacterInstance;
+      function land(dry = 0) {
+        rag.pushed = true;
+        step(1.25, -6);
+        step(0.25 + 2 * resting.radius() - 0.001, -6);
+        response.receive(peer, other, dry);
+        response.receive(peer, other, dry);
+        response.end();
+        expect(other.active).toBe(false);
+        expect(other.resting).toBe(true);
+      }
+      land();
+      expect(loads.map(v => v.bone)).toEqual([H.chest, H.chest]);
+      expect(loads[0].n.dot(loads[1].n)).toBeCloseTo(-1, 5);
+      expect(loads[1].n.y).toBeLessThan(-0.99);
+      expect(loads[1].p.y).toBeCloseTo(resting.translation().y + resting.radius(), 3);
+      expect(loads[1].strength).toBeGreaterThan(0.2);
+      land();
+      expect(loads).toHaveLength(2);
+      land(1);
+      expect(loads).toHaveLength(4);
+      expect(loads[3].strength / loads[1].strength).toBeCloseTo(0.45, 2);
+      Gore6.bearing = false;
+      land();
+      land();
+      expect(loads).toHaveLength(5);
+      expect(loads[4].n.y).toBeGreaterThan(0.99);
+      other.wake();
+      expect(other.contactBone(resting)).toBe(-1);
+      expect(other.contactBone(other.parts[0]!.body.collider(0))).toBe(H.chest);
+    } finally { Gore6.bearing = before; world.free(); }
+  });
+
+  it('leaves two direct landings at one load each, independent of update order', async () => {
+    for (const reverse of [false, true]) {
+      const { world, rag, floor, loads, response, char, time, ctx, body } = await fixture();
+      try {
+        world.removeCollider(floor, false);
+        const other = new Rag(rag.physics, rag.source, rag.build);
+        const order = reverse ? [rag, other] : [other, rag];
+        const radius = body.collider(0).radius();
+        for (const d of [0.5, radius - 0.001]) {
+          time.elapsed += time.dt;
+          for (const r of order) {
+            const sign = r === rag ? 1 : -1;
+            const b = r.parts[0]!.body;
+            b.setTranslation(new V(0, 0.75 + sign * d, 0), true);
+            b.setLinvel(new V(0, -5 * sign, 0), true);
+            r.preStep(time.dt);
+          }
+          rag.physics.step(time.dt);
+          for (const r of order) {
+            r.drive();
+            r.measure(time.dt, 0.05, 0.05);
+            response.update(char, r, ctx, 0);
+          }
+          for (const r of order) response.receive(char, r, 0);
+          response.end();
+        }
+        expect(loads).toHaveLength(2);
+        expect(loads[0].n.dot(loads[1].n)).toBeCloseTo(-1, 5);
+      } finally { world.free(); }
+    }
+  });
+
   it('confirms a predictive impulse against the actual positions after stepping', async () => {
     const { world, loads, step, rag, floor, time } = await fixture();
     try {

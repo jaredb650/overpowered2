@@ -28,14 +28,9 @@ class ContactChain {
   constructor(readonly rag: Rag, readonly host: ContactHost, readonly owner: number) {
     this.first = rag.parts[0]!.body;
     this.count = rag.boneOrder.length;
-    // Rag.create attaches hit shapes to each part in bone order. Hands,
-    // feet and the spine have their own collider on a shared rigid body.
-    const index = new Uint8Array(rag.mask.length);
     for (const bone of rag.boneOrder) {
-      if (!rag.source.rig.bones[bone]?.hit || !host.bones[bone]) continue;
-      const part = rag.partFor(bone);
-      const i = index[part.bone]++;
-      if (i < part.body.numColliders()) this.areas.push({ chain: this, bone, collider: part.body.collider(i), probed: -1 });
+      const collider = rag.contactShape(bone);
+      if (collider && host.bones[bone]) this.areas.push({ chain: this, bone, collider, probed: -1 });
     }
   }
 }
@@ -74,6 +69,8 @@ export class WetPairs {
   private current: ContactArea | null = null;
   private seekActor = false;
   private best!: Press;
+  private limit = 4;
+  checked = 0;
 
   register(host: ContactHost, rag: Rag, owner: number, now: number, near: boolean): void {
     if (!rag.active || !rag.parts.length || this.pending.length >= 32) return;
@@ -93,7 +90,7 @@ export class WetPairs {
   private readonly collect = (c: Collider): void => {
     const other = this.areas.get(c);
     if (this.pressureOnly) {
-      if (this.surfaces.length < 4 && other?.chain.rag !== this.current!.chain.rag && !c.isSensor()) this.surfaces.push(c);
+      if (this.surfaces.length < this.limit && other?.chain.rag !== this.current!.chain.rag && !c.isSensor()) this.surfaces.push(c);
       return;
     }
     if (other) {
@@ -134,9 +131,11 @@ export class WetPairs {
 
   /** Take the strongest press in each class, independent of the order
    * broad phase gives us. A wall must not hide a simultaneous sleeve. */
-  probe(area: ContactArea, seekActor: boolean): void {
+  probe(area: ContactArea, seekActor: boolean, limit = 4): void {
     this.current = area;
     this.seekActor = seekActor;
+    this.limit = limit;
+    this.checked = 0;
     this.actor.reset();
     this.world.reset();
     area.probed = area.chain.seen;
@@ -150,6 +149,7 @@ export class WetPairs {
     for (const other of this.actors) this.read(other.collider, other);
     this.best = this.world;
     for (const other of this.surfaces) this.read(other, null);
+    this.checked = this.surfaces.length + this.actors.length;
     this.actors.length = this.surfaces.length = 0;
     this.finish(this.actor);
     this.finish(this.world);

@@ -523,6 +523,9 @@ export class Rag {
    * high as its bodies. Empty while it simulates, and for a chain frozen without them.
    */
   private readonly mergedCutColliders = new Map<number, RAPIER.Collider>();
+  // Preserve the actual bone through a freeze. A palm and its forearm can
+  // share a rigid body, and a fixed capsule has no parent to ask at all.
+  private readonly boneShapes: (RAPIER.Collider | undefined)[] = [];
   private readonly restShapes: RAPIER.Collider[] = [];
   restSupport: RestSupport | null = null;
   /** Temporary cross-rag contact suppression joints removed automatically once `age >= until` or on `freeze()`. */
@@ -581,6 +584,14 @@ export class Rag {
     return this.restShapes[i]!;
   }
 
+  contactBone(shape: RAPIER.Collider): number {
+    return this.boneShapes.indexOf(shape);
+  }
+
+  contactShape(bone: number): RAPIER.Collider | undefined {
+    return this.boneShapes[bone];
+  }
+
   /** Killed in the air and not down yet, so still falling at full gravity. */
   get killedInAir(): boolean {
     return this.lofted;
@@ -628,6 +639,7 @@ export class Rag {
     this.order.length = 0;
     this.partOf.fill(null);
     this.mergedCutColliders.clear();
+    this.boneShapes.length = 0;
     this.parts.length = 0;
     for (let i = build.chainRoot; i < n; i++) if (mask[i] === 1) this.order.push(i);
 
@@ -758,6 +770,7 @@ export class Rag {
           .setCollisionGroups(collisionGroups)
           .setSolverGroups(solverGroups);
         const collider = world.createCollider(col, part.body);
+        this.boneShapes[b] = collider;
         if (b !== i && defs[b]!.severable) this.mergedCutColliders.set(b, collider);
         attached++;
       }
@@ -900,7 +913,11 @@ export class Rag {
       const restitution = prev.restitution();
       const collisionGroups = prev.collisionGroups();
       const solverGroups = prev.solverGroups();
-      while (part.body.numColliders() > 0) world.removeCollider(part.body.collider(0), false);
+      while (part.body.numColliders() > 0) {
+        const old = part.body.collider(0), b = this.contactBone(old);
+        if (b >= 0) this.boneShapes[b] = undefined;
+        world.removeCollider(old, false);
+      }
       _a.set(hit.from[0] * 0.45, hit.from[1] * 0.45, hit.from[2] * 0.45);
       _b.set(
         hit.from[0] + (hit.to[0] - hit.from[0]) * 0.25,
@@ -918,7 +935,7 @@ export class Rag {
         .setRestitution(restitution)
         .setCollisionGroups(collisionGroups)
         .setSolverGroups(solverGroups);
-      world.createCollider(col, part.body);
+      this.boneShapes[bone] = world.createCollider(col, part.body);
       part.mass = part.body.mass();
       part.body.localCom(part.com);
       const inv = part.body.invPrincipalInertia();
@@ -1749,7 +1766,10 @@ export class Rag {
       this.partOf[part.bone] = null;
       parts.splice(i, 1);
     }
-    for (let i = 0; i < info.count; i++) if (subtree[i] === 1) this.mask[i] = 0;
+    for (let i = 0; i < info.count; i++) if (subtree[i] === 1) {
+      this.mask[i] = 0;
+      this.boneShapes[i] = undefined;
+    }
     this.order = this.order.filter(b => subtree[b] !== 1);
     // What left with the limb was not lost to anything.
     this.momentum = 0;
@@ -1773,7 +1793,7 @@ export class Rag {
     if (rest) {
       if (Gore6.support && (this.build.chainRoot === 0 || Gore6.aging)) this.restSupport = RestSupport.capture(this);
       this.leaveShapes();
-    }
+    } else this.boneShapes.length = 0;
     for (const part of this.parts) this.physics.world.removeRigidBody(part.body);
     this.parts.length = 0;
     this.active = false;
@@ -1806,7 +1826,9 @@ export class Rag {
           .setFriction(this.build.friction)
           .setRestitution(this.build.restitution)
           .setCollisionGroups(REST_GROUPS);
-        this.restShapes.push(world.createCollider(desc));
+        const fixed = world.createCollider(desc), bone = this.contactBone(c);
+        this.restShapes.push(fixed);
+        if (bone >= 0) this.boneShapes[bone] = fixed;
         if (Gore6.support) RestSupport.replaced(c);
         this.restPoints.push(t.x, t.y, t.z);
         // The box is tight: a capsule lying down is only its radius high, and what lies on what is read from it.
@@ -1837,6 +1859,7 @@ export class Rag {
     const world = this.physics.world;
     for (const c of this.restShapes) world.removeCollider(c, false);
     this.restShapes.length = 0;
+    this.boneShapes.length = 0;
   }
 
   /** Puts bodies back at the current pose, at rest. */
