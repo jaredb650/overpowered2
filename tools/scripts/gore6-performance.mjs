@@ -17,6 +17,10 @@ const frames = 216;
 const modes = ['near', 'mixed', 'middle', 'far'];
 
 export async function before(page) {
+  await compareTears(page, previous);
+}
+
+export async function compareTears(page, revision) {
   if (process.env.VIS_N) {
     await steady.install(page, { seed: 221 });
     await page.addInitScript(() => {
@@ -25,7 +29,7 @@ export async function before(page) {
     });
   }
   await inputSettings(page);
-  const prior = execFileSync('git', ['show', previous + ':' + source], { encoding: 'utf8' });
+  const prior = execFileSync('git', ['show', revision + ':' + source], { encoding: 'utf8' });
   const { code } = await transformWithOxc(prior, source, { target: 'esnext' });
   await page.route('**/' + source + '?previous', async route => {
     const response = await route.fetch();
@@ -49,7 +53,7 @@ export async function before(page) {
   }));
 }
 
-async function setup() {
+export async function setup() {
   const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
   const { rankInsides } = await import('/src/characters/insideCap.ts');
   const tears = await import('/src/characters/anatomy/tears.ts');
@@ -185,7 +189,7 @@ async function setup() {
       const sample = { n, active, rolls, seed, slots: bodies[0].book.count, calls: r.drawCalls(), triangles: r.lastTriangles,
         mark: marked - start, step: advanced - marked, render: submitted - advanced, wait: end - submitted, total: end - start };
       samples.push(sample);
-      if (check && (n % 12 === 0 || n % 12 === 2 || n === count - 1)) audit(old, n, checked);
+      if (check && (check === 'all' || n % 12 === 0 || n % 12 === 2 || n === count - 1)) audit(old, n, checked);
       if (q) {
         pending.push([q, sample]);
         if (n % 12 === 11 || n === count - 1) {
@@ -209,7 +213,7 @@ async function setup() {
     cap: DevFlags.insideCap, viewport: r.renderSize(), quality: r.qualityLevel, agent: navigator.userAgent };
 }
 
-function match(a, b) {
+export function match(a, b) {
   const trace = run => run.samples.map(({ n, active, rolls, seed, slots, calls, triangles }) =>
     [n, active, rolls, seed, slots, calls, triangles]);
   deepStrictEqual(trace(a), trace(b));
@@ -223,7 +227,7 @@ function describe(values) {
   return { median: pct(0.5), p95: pct(0.95), mean: +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(3) };
 }
 
-function summary(runs) {
+export function summary(runs) {
   const total = runs.flatMap(r => r.samples);
   const phase = samples => Object.fromEntries(['mark', 'step', 'render', 'wait', 'total', 'gpu'].map(key =>
     [key, describe(samples.map(d => d[key]))]));
@@ -265,7 +269,7 @@ async function sample(session, trial, mode, old) {
 
 // Wait for the sound bank on both loads. Reloading while the bank is
 // still filling would abort requests and change the sounds available.
-async function replay(page, helpers) {
+export async function replay(page, helpers) {
   const control = process.env.PERF_AA === '1';
   const play = async (old, label) => {
     const dir = join(helpers.outDir, label);

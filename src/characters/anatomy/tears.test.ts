@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DevFlags } from '../../core/devflags';
 import { Gore5 } from '../../core/gore5';
 import { SurfaceWoundBook } from '../surfaceWounds';
@@ -34,7 +34,64 @@ function skin() {
   return g;
 }
 
+function samePatch(a: THREE.BufferGeometry, b: THREE.BufferGeometry) {
+  expect(a.index!.array).toEqual(b.index!.array);
+  expect(Object.keys(a.attributes)).toEqual(Object.keys(b.attributes));
+  for (const [name, attr] of Object.entries(a.attributes)) {
+    const prev = b.attributes[name]!.array;
+    expect(attr.array.constructor).toBe(prev.constructor);
+    const bytes = new Uint8Array(attr.array.buffer), other = new Uint8Array(prev.buffer);
+    expect(bytes.length).toBe(other.length);
+    expect(bytes.every((v, i) => v === other[i]), name).toBe(true);
+  }
+}
+
 describe('intersecting surface contacts', () => {
+  it('reuses identical rays but still samples fresh colours and refits after skin or visibility edits', () => {
+    const { data, book } = fixture(), source = skin(), hidden = new Uint8Array(17);
+    for (let i = 0; i < 3; i++) book.add(hit, true, 1);
+    const fit = () => tearGeometry(source, data, first, book.count, hidden, book.cells);
+    const trace = vi.spyOn(THREE.Ray.prototype, 'intersectTriangle');
+    try {
+      const original = fit()!;
+      expect(trace).toHaveBeenCalled();
+      trace.mockClear();
+      samePatch(fit()!, original);
+      source.attributes.aColor!.array.fill(76);
+      expect(fit()!.attributes.aTint!.getX(0)).not.toBe(original.attributes.aTint!.getX(0));
+      expect(trace).not.toHaveBeenCalled();
+      book.cells[0]!.breaks ^= 255;
+      samePatch(fit()!, tearGeometry(source, data, first, book.count, hidden, [...book.cells])!);
+      hidden.fill(1);
+      expect(fit()).toBeNull();
+      hidden.fill(0);
+      expect(fit()).not.toBeNull();
+      const p = source.attributes.position!, saved = p.clone();
+      for (let i = 0; i < p.count; ++i) p.setZ(i, 0.02);
+      p.needsUpdate = true;
+      expect(fit()).toBeNull();
+      source.setAttribute('position', saved);
+      expect(fit()).not.toBeNull();
+      source.index!.array.reverse();
+      source.index!.needsUpdate = true;
+      expect(fit()).toBeNull();
+    } finally { trace.mockRestore(); }
+  });
+
+  it('matches fresh fits through overlapping edges, changing bridges, silhouette misses and slot reuse', () => {
+    const { data, book } = fixture(), source = skin();
+    for (let i = 0; i < 40; i++) {
+      const cx = 0.107 - (i % 4) * 0.035, cy = 0.04 - (Math.floor(i / 4) % 3) * 0.035;
+      book.add({ ...hit, cx, cy, radius: 0.017 }, true, 1);
+      if (!book.torn) continue;
+      const live = tearGeometry(source, data, first, book.count, undefined, book.cells)!;
+      const fresh = tearGeometry(source, data, first, book.count, undefined, [...book.cells])!;
+      samePatch(live, fresh);
+    }
+    expect(book.count).toBe(MAX_WOUNDS);
+    expect(book.torn).toBe(true);
+  });
+
   it('replaces only a packed scar with an open skinned tube and fits no wall across an unsupported rim', () => {
     const { book, data } = fixture();
     book.add(hit, true, 2);
@@ -88,6 +145,9 @@ describe('intersecting surface contacts', () => {
     inside.bind(new THREE.Skeleton(Array.from({ length: 10 }, () => new THREE.Bone())), new THREE.Matrix4());
     fitTears(inside, g, book, data, base, true);
     expect(Array.from(data.slice(EXTRA_BEND * 4, EXTRA_BEND * 4 + 3))).toEqual([8, 8, 8]);
+    // Joint bisection can need more rays than the bounded fit retains.
+    samePatch(tearGeometry(g, data, base, book.count, undefined, book.cells)!,
+      tearGeometry(g, data, base, book.count, undefined, [...book.cells])!);
     const attr = (inside.children[0] as THREE.SkinnedMesh).geometry.attributes;
     let farthest = 0;
     for (let i = 0; i < attr.position!.count; i++) {

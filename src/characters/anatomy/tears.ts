@@ -48,6 +48,60 @@ interface Mouth {
   cell?: DamageCell;
   pin?: number;
   region: number;
+  fit?: RimFit;
+}
+
+// A new neighbour changes the combined edge, but most of the previous
+// openings still cast the same attachment rays. Keep their intersections
+// in bind space, before joint correction, colour blending or motion.
+const RAY = 11; // origin, reach, triangle offset (-1 for miss), hit point, barycentric coordinates
+class RimFit {
+  readonly rays = new Float64Array(48 * RAY);
+  local?: Uint32Array;
+  used = 0;
+  next = 0;
+  prepared = false;
+  hidden?: Uint8Array;
+}
+type Attribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+interface SurfaceFits {
+  skin: THREE.BufferGeometry;
+  attributes: Attribute[];
+  versions: number[];
+  mask: number;
+  live: Mouth[];
+}
+// Each live damage memory has its own cells array. Clearing, restoring or
+// adopting a book releases the old fits along with that array.
+const rims = new WeakMap<readonly DamageCell[], SurfaceFits>();
+const version = (a: Attribute) => 'version' in a ? a.version : a.data.version;
+
+function keepRims(cells: readonly DamageCell[], skin: THREE.BufferGeometry, live: Mouth[], hidden?: Uint8Array): void {
+  const a = skin.attributes, attributes = [skin.index!, a.position!, a.skinIndex!, a.skinWeight!];
+  let mask = 0;
+  // Only the 17 bones in regionOf can support these rays.
+  if (hidden) for (let i = 0; i <= 16; i++) if (hidden[i]) mask |= 1 << i;
+  const old = rims.get(cells), spare = old?.live ?? [];
+  if (old && old.skin === skin && old.mask === mask &&
+      attributes.every((a, i) => old.attributes[i] === a && old.versions[i] === version(a))) {
+    for (const m of live) {
+      const i = spare.findIndex(p => p.radius === m.radius && p.region === m.region &&
+        p.centre.equals(m.centre) && p.outward.equals(m.outward));
+      if (i >= 0) m.fit = spare.splice(i, 1)[0].fit;
+    }
+  }
+  // Recycle displaced slots only after all surviving openings claimed theirs.
+  for (const m of live) {
+    if (!m.fit) {
+      m.fit = spare.pop()?.fit ?? new RimFit();
+      m.fit.used = 0;
+      m.fit.local = undefined;
+    }
+    m.fit.next = 0;
+    m.fit.prepared = false;
+    m.fit.hidden = hidden;
+  }
+  rims.set(cells, { skin, attributes, versions: attributes.map(version), mask, live });
 }
 
 class Root {
@@ -95,7 +149,7 @@ function keepFits(book: SurfaceWoundBook): LineFits | undefined {
 const tri = new THREE.Triangle(), ray = new THREE.Ray(), point = new V(), bary = new V();
 const n = new V(), offset = new V(), pick = new V();
 const blend = new Float32Array(256);
-const candidates: number[] = [], local: number[] = [];
+const candidates: number[] = [], nearbyOffsets: number[] = [];
 // All the attachment rays in one fit are parallel. A conservative box
 // in the plane across them discards irrelevant triangles before the
 // exact ray test. Preserve triangle order on shared edges.
@@ -116,7 +170,14 @@ function regionOf(g: THREE.BufferGeometry, i: number, hidden?: Uint8Array): numb
 function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): void {
   candidates.length = 0;
   const index = g.index!.array, p = g.attributes.position!.array, { x, y, z } = mouth.centre;
-  nearbyTriangles(g, x, y, z, mouth.radius + 0.021, local);
+  // A new bridge may need just two new rays. Keep a bounded copy of
+  // the broad phase so that case doesn't rescan the entire skin.
+  let local: number[] | Uint32Array | undefined = mouth.fit?.local;
+  if (!local) {
+    nearbyTriangles(g, x, y, z, mouth.radius + 0.021, nearbyOffsets);
+    local = nearbyOffsets;
+    if (mouth.fit && local.length <= 256) mouth.fit.local = new Uint32Array(local);
+  }
   const screen = Gore6.cutting && local.length >= 48;
   if (screen) {
     projection.copy(mouth.outward);
@@ -125,7 +186,8 @@ function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): voi
     row.crossVectors(column, projection);
     if (bounds.length < local.length * 4) bounds = new Float64Array(4 * THREE.MathUtils.ceilPowerOfTwo(local.length));
   } else projection.set(0, 0, 0);
-  for (const i of local) {
+  for (let k = 0; k < local.length; k++) {
+    const i = local[k];
     const a = index[i]! * 3, b = index[i + 1]! * 3, c = index[i + 2]! * 3;
     if (regionOf(g, index[i + 2]!, hidden) !== mouth.region) continue;
     tri.a.fromArray(p, a); tri.b.fromArray(p, b); tri.c.fromArray(p, c);
@@ -145,7 +207,7 @@ function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): voi
 
 /** Keep the closest same-facing surface to this tangent plane, interpolating all
  * three corners' influences. Do not reach through a sleeve to find a missing edge. */
-function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number, rim = false): Root | null {
+function intersect(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number): number {
   const { position } = g.attributes, index = g.index!.array;
   ray.origin.copy(at).addScaledVector(outward, reach);
   ray.direction.copy(outward).negate();
@@ -166,11 +228,52 @@ function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vecto
     tri.getBarycoord(point, bary);
     pick.copy(point);
   }
-  return hit < 0 ? null : blendRoot(g, hit, rim);
+  return hit;
 }
 
+function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number): Root | null {
+  const hit = intersect(g, at, outward, reach);
+  return hit < 0 ? null : blendRoot(g, hit, false);
+}
+
+function rimAt(g: THREE.BufferGeometry, m: Mouth, at: THREE.Vector3, reach: number): Root | null {
+  const fit = m.fit;
+  if (!fit) {
+    const hit = intersect(g, at, m.outward, reach);
+    return hit < 0 ? null : blendRoot(g, hit, true);
+  }
+  const r = fit.rays, i = fit.next;
+  fit.next += RAY;
+  // A new split, fold or bridge can shift the sample order. Compare the
+  // actual ray at each station and do the full fit on any change or overflow.
+  if (i < fit.used && r[i] === at.x && r[i + 1] === at.y && r[i + 2] === at.z && r[i + 3] === reach) {
+    if (r[i + 4] < 0) return null;
+    pick.fromArray(r, i + 5);
+    bary.fromArray(r, i + 8);
+    return blendRoot(g, r[i + 4], true);
+  }
+  if (!fit.prepared) {
+    nearby(g, m, fit.hidden);
+    fit.prepared = true;
+  }
+  const hit = intersect(g, at, m.outward, reach);
+  if (i < r.length) {
+    at.toArray(r, i);
+    r[i + 3] = reach;
+    r[i + 4] = hit;
+    pick.toArray(r, i + 5);
+    bary.toArray(r, i + 8);
+    fit.used = Math.max(fit.used, fit.next);
+  }
+  return hit < 0 ? null : blendRoot(g, hit, true);
+}
+
+// Body colours are normalized bytes. Keep the same double precision and
+// multiplication order as the generic attribute path below.
+const linear = Float64Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 function blendRoot(g: THREE.BufferGeometry, hit: number, rim: boolean): Root | null {
   const { skinIndex, skinWeight, aColor, aMat } = g.attributes, index = g.index!.array;
+  const bytes = aColor!.normalized && aColor!.array instanceof Uint8Array && !('data' in aColor!) ? aColor!.array : null;
   const root = rim ? (rimRoots[nextRoot++] ??= new Root()) : new Root();
   const { indices, weights, tint } = root;
   tint[0] = tint[1] = tint[2] = 0;
@@ -178,7 +281,10 @@ function blendRoot(g: THREE.BufferGeometry, hit: number, rim: boolean): Root | n
   for (let i = 0; i < 3; i++) {
     const idx = index[hit + i]!, f = Math.max(0, bary.getComponent(i));
     if (f > dominant) { dominant = f; kind = Math.round(aMat!.getW(idx) * 255) & 3; }
-    for (let k = 0; k < 3; k++) tint[k] += 255 * f * aColor!.getComponent(idx, k) ** 2.2;
+    for (let k = 0; k < 3; k++) {
+      const value = bytes ? linear[bytes[idx * aColor!.itemSize + k]] : aColor!.getComponent(idx, k) ** 2.2;
+      tint[k] += 255 * f * value;
+    }
     for (let k = 0; k < 4; k++) {
       const bone = skinIndex!.getComponent(idx, k), w = skinWeight!.getComponent(idx, k) * f;
       if (w <= 0) continue;
@@ -228,7 +334,7 @@ function bindRim(g: THREE.BufferGeometry, m: Mouth, root: Root, at: THREE.Vector
   let lo = 0, hi = 1;
   for (let k = 0; k < 4; k++) {
     const t = (lo + hi) / 2;
-    const next = rootAt(g, probe.lerpVectors(m.centre, at, t), m.outward, reach, true);
+    const next = rimAt(g, m, probe.lerpVectors(m.centre, at, t), reach);
     if (!next) { hi = t; continue; }
     const slip = Math.max(0, Math.abs(joint(next) - pin) - 0.03) * 0.125;
     // Preserve the last supported root if the final probe falls across
@@ -447,8 +553,8 @@ class TearBuilder {
     const { centre, outward, stage, radius } = m;
     const start = this.count;
     nextRoot = 0;
-    nearby(g, m, hidden);
-    const middle = rootAt(g, centre, outward, 0.009, true);
+    if (!m.fit) nearby(g, m, hidden);
+    const middle = rimAt(g, m, centre, 0.009);
     if (!middle) return;
     if (Gore4.tissue && m.region > 1 && m.region < WoundRegion.all && m.cell) m.pin = joint(middle);
     const x = new V().crossVectors(outward, Math.abs(outward.y) < 0.9 ? n.set(0, 1, 0) : n.set(1, 0, 0)).normalize();
@@ -474,14 +580,14 @@ class TearBuilder {
       const deep = m.cell && Gore4.tissue ? splitAt(m.cell, dir, true) : 0;
       at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006 + part * Math.min(0.009, radius * 0.31));
       const reach = Math.min(0.025, radius * 0.67);
-      let root = rootAt(g, at, outward, reach, true);
+      let root = rimAt(g, m, at, reach);
       if (root) root = bindRim(g, m, root, at, reach);
       roots.push(root);
       if (!root) {
         // At a silhouette the tangent plane can miss the edge entirely. Stop at
         // the last supported surface and turn the lining inwards there.
         at.lerp(centre, 0.32);
-        root = rootAt(g, at, outward, 0.023, true);
+        root = rimAt(g, m, at, 0.023);
         if (!root) continue;
         root = bindRim(g, m, root, at, 0.023);
         root.bind.addScaledVector(outward, -0.008);
@@ -561,7 +667,7 @@ class TearBuilder {
         if (!freedom) {
           // Anchor each fold to the closest sampled surface at its own edge
           // instead of floating in the tangent plane on sloping clothes.
-          anchor = rootAt(g, at, outward, 0.026, true) ?? middle;
+          anchor = rimAt(g, m, at, 0.026) ?? middle;
           if (anchor !== middle) anchor = bindRim(g, m, anchor, at, 0.026);
           shift.subVectors(anchor.bind, at).addScaledVector(outward, -0.007);
           if (anchor === middle) shift.multiplyScalar(0.53);
@@ -570,7 +676,7 @@ class TearBuilder {
       }, (a, b, rows) => this.strip(a, b, rows), spans);
       if (partners && spans) for (const partner of partners) {
         spanBridge(m, partner, at => {
-          const root = rootAt(g, at, outward, 0.015, true);
+          const root = rimAt(g, m, at, 0.015);
           if (!root || edge(root.bind, m, all) < -0.001) return null;
           if (m.pin && Math.abs(joint(root) - m.pin) > 0.14) return null;
           return root;
@@ -760,6 +866,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
   }
   const mesh = new TearBuilder(Gore5.fracture && Gore4.tissue ? interior : undefined);
   const live = mouths.slice(0, MAX_PATCHES);
+  if (cells?.length && live.length) keepRims(cells, g, live, hidden);
   const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells, cuts) : undefined;
   for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
   const limit = Gore6.cutting ? LINED_CUTS : DRAW_CUTS;
