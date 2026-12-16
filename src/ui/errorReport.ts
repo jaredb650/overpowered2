@@ -1,3 +1,4 @@
+import { diagnostics } from '../core/diagnostics';
 import { ERRORS, type ErrorCode } from '../core/errors';
 import { reporter, scrub } from '../core/report';
 
@@ -37,10 +38,16 @@ export function errorPanel(code: ErrorCode, technical: unknown = ''): HTMLElemen
 }
 export function showFatalError(code: ErrorCode, error: unknown): void {
   if (document.getElementById('op2-fatal-error')) return;
+  diagnostics?.fail(code, error);
   document.exitPointerLock?.();
   const overlay = document.createElement('div'); overlay.id = 'op2-fatal-error';
   overlay.style.cssText = 'position:fixed;inset:0;padding:3rem;background:#0b0e12;z-index:99999;overflow:auto';
   const panel = errorPanel(code, error);
+  if (diagnostics?.enabled()) {
+    const id = document.createElement('p');
+    id.textContent = 'Visit ID · ' + diagnostics.session.slice(0, 8);
+    panel.append(id);
+  }
   panel.style.maxWidth = '50rem';
   overlay.append(panel); document.body.append(overlay);
 }

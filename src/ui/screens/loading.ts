@@ -45,8 +45,8 @@ export class LoadingScreen implements Screen {
     );
     if (performanceSite && performancePrivacy.enabled()) {
       const off = h('button', 'ld-report-off', 'Turn off');
-      const notice = div('ld-reports', 'This demo shares device specs and gameplay stats to diagnose lag. Change in Settings → Privacy. ', off);
-      off.onclick = () => { performancePrivacy.set(false); notice.textContent = 'Performance reports off.'; };
+      const notice = div('ld-reports', 'This demo shares device, loading, crash and gameplay stats. F8 reports a bug. Settings → Privacy. ', off);
+      off.onclick = () => { performancePrivacy.set(false); notice.textContent = 'Demo reports off.'; };
       this.el.append(notice);
     }
     this.label = new Label(label);

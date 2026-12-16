@@ -39,10 +39,27 @@ jobs:
       - run: npm run build
         env:
           OP2_DEMO_BUILD: '1'
+          OP2_PRIVATE_MAPS: '1'
           VITE_MUSIC_BASE_URL: ${{ vars.VITE_MUSIC_BASE_URL }}
+      - name: Separate debug maps from Pages
+        env:
+          MAP_KEY: ${{ secrets.OP2_MAP_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/maps"
+          mv dist/assets/*.js.map "$RUNNER_TEMP/maps/"
+          if [ -n "$MAP_KEY" ]; then
+            tar cz -C "$RUNNER_TEMP/maps" . | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass env:MAP_KEY -out "$RUNNER_TEMP/maps.enc"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-maps-${{ github.sha }}
+          path: ${{ runner.temp }}/maps.enc
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Check the published files
         run: |
           test -f dist/index.html
+          test -z "$(find dist -name '*.map' -print -quit)"
           test ! -e dist/soundtrack
           diff -qr public/audio/voice dist/audio/voice
           for list in music ost; do

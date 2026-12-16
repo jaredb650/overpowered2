@@ -14,7 +14,9 @@ import type { Ctx, GameEvents, GameState, GameSystem } from './contracts';
 import './gameplay';
 import type { Regroup, Room } from '../net';
 import { forgetRoom, handoffUsed, reconnectMatch, resumeFailed, resumedLobby, resumedMatch, roomToRejoin } from '../net/session';
-import { PVP } from '../contracts/select';
+import { diagnostics } from './diagnostics';
+import { captureFeedbackFrame } from '../ui/feedback';
+import { ACTIVE, PVP } from '../contracts/select';
 
 type Progress = (fraction: number, label: string, crawl?: Crawl) => void;
 
@@ -60,6 +62,11 @@ export class Game {
   constructor(ctx: Ctx) {
     this.ctx = ctx;
     ctx.game = this;
+    if (diagnostics) {
+      for (const event of ['player:died', 'wave:start', 'wave:clear', 'campaign:complete', 'run:end'] as const) {
+        ctx.events.on(event, () => diagnostics?.mark(event));
+      }
+    }
     this.runPhysics = () => this.ctx.physics.step(this.ctx.time.dt);
     this.runCamera = () => this.ctx.camera.update?.();
     this.runFx = () => this.ctx.fx.update?.();
@@ -68,7 +75,10 @@ export class Game {
     this.runCoop = () => this.ctx.coop?.update();
     this.runPvp = () => this.ctx.pvp?.update();
     this.runSettle = () => this.ctx.render.settle?.();
-    this.runRender = () => this.ctx.render.render();
+    this.runRender = () => {
+      this.ctx.render.render();
+      captureFeedbackFrame(this.ctx.render.renderer?.domElement);
+    };
     this.runInput = () => this.ctx.input.endFrame?.();
     this.runCoopClock = () => this.ctx.coop?.world?.clock();
     this.runFrameDraw = () => this.frame(true);
@@ -88,17 +98,26 @@ export class Game {
     this.ordered = this.frameOrder();
     // Kick off character .bin and atlas PNG fetches + off-thread createImageBitmap early so they overlap with wiring and world build.
     c.characters.prefetch?.();
+    if (diagnostics) {
+      diagnostics.info.role = c.pvp?.active ? 'pvp' : c.coop ? c.coop.hosting ? 'host' : 'guest' : 'solo';
+      const size = c.render.renderSize?.() ?? c.render.renderer.domElement;
+      Object.assign(diagnostics.info, { width: size.width, height: size.height });
+    }
+    diagnostics?.mark('systems');
     onProgress(BOOT.systems, 'Wiring the systems');
     await breathe();
     for (const sys of [c.render, c.physics, c.input, ...this.ordered]) {
       if (!this.freeRoamSkips(sys)) await sys.init?.(c);
       else this.deferredCoopInit.push(sys);
     }
+    diagnostics?.progress('world');
     onProgress(BOOT.world, 'Surveying the site');
     await breathe();
     const plan = c.campaign?.warmup;
     const prepareArmy = async () => {
+      diagnostics?.mark('characters');
       await c.characters.load?.();
+      diagnostics?.mark('effects');
       await c.gore.warm?.(breathe);
       if (plan) {
         c.enemies.prepareMap?.();
@@ -117,6 +136,7 @@ export class Game {
     await breathe();
     if (!plan) await prepareArmy();
     c.fx.warm?.();
+    diagnostics?.progress('shaders');
     await c.render.compileScene?.(true);
     // A real draw uploads the buffers and fills the static shadow cache. Keep it behind
     // the loading screen so a direct deployment doesn't pay for it in the opening shot.
@@ -124,6 +144,7 @@ export class Game {
       c.render.render();
       await breathe();
     }
+    diagnostics?.mark('connection');
     await c.coop?.init();
     onProgress(1, 'Ready');
   }
@@ -154,6 +175,8 @@ export class Game {
     const from = this.state;
     if (from === to) return;
     this.state = to;
+    if (to === 'playing') diagnostics?.progress(to);
+    else diagnostics?.mark(to);
     if (this.ctx.coop) this.ctx.coop.localPaused = to !== 'playing';
     // A co-op world and a PVP match are other people's too: the pause menu opens over a world that keeps running.
     this.ctx.time.paused = to !== 'playing' && !(to === 'paused' && (this.ctx.coop || this.ctx.pvp?.active));
@@ -280,6 +303,18 @@ export class Game {
       frames++;
       if (now - windowStart >= 500) {
         this.fps = (frames * 1000) / (now - windowStart);
+        if (diagnostics?.enabled()) {
+          const r = this.ctx.render;
+          const size = r.renderSize?.() ?? r.renderer.domElement;
+          const beat = this.ctx.campaign?.runner?.beat?.id ?? '';
+          if (beat !== diagnostics.info.beat && /^[\w-]{0,64}$/.test(beat)) {
+            diagnostics.info.beat = beat;
+            diagnostics.mark('mission');
+          }
+          Object.assign(diagnostics.info, { fps: Math.min(2000, Math.round(this.fps)), enemies: this.ctx.enemies.alive?.length ?? 0,
+            draws: r.drawCalls?.() ?? 0, quality: r.qualityLevel ?? -1, width: size.width, height: size.height,
+            textures: r.renderer.info.memory.textures, geometries: r.renderer.info.memory.geometries });
+        }
         windowStart = now;
         frames = 0;
       }
@@ -405,6 +440,7 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
   const campaign = preload(() => import('../campaign'));
   const coopPromise = resumedLobby && resumedMatch ? preload(() => import('../net')) : null;
 
+  diagnostics?.mark('physics');
   onProgress(BOOT.physics, 'Loading the engine');
   const painted = breathe().then(() => onProgress(BOOT.render, 'Mixing materials'));
   const [physics, render, input] = await Promise.all([
@@ -458,6 +494,8 @@ export async function createCtx(canvas: HTMLCanvasElement, onProgress: Progress 
  */
 export async function startGame(params: URLSearchParams): Promise<void> {
   // The loading screen first: reconnecting the room can take seconds (the relay credentials, the relays themselves).
+  if (diagnostics) Object.assign(diagnostics.info, { map: ACTIVE.map, contract: ACTIVE.def.id });
+  diagnostics?.mark('reconnect');
   showLoading();
   await reconnectMatch();
   // A server to join that is on another map: that map's page is loaded instead of this one, before anything is built.

@@ -1,3 +1,4 @@
+import { diagnostics } from './diagnostics';
 import type { Ctx } from './contracts';
 import { ACTIVE } from '../contracts/select';
 import { BUILD } from '../net/build';
@@ -5,6 +6,8 @@ import { gpuModel, platform } from './perfDevice';
 import { performancePrivacy, performanceSite } from './perfPrivacy';
 
 const endpoint = 'https://op2-performance.jaredb650.workers.dev/sample';
+let visit = '';
+export function performanceVisit() { return performancePrivacy.enabled() ? visit : ''; }
 const round = (x: number) => Math.round(x * 10) / 10;
 
 /** One interval per visible animation frame, including stalls. The game clock clamps long frames and can split them. */
@@ -16,11 +19,17 @@ export class FrameWindow {
   private draws = 0;
   private enemies = 0;
   private spikes = 0;
+  private peakCpu = 0;
+  private triangles = 0;
+  private minScale = 1;
 
-  add(ms: number, cpu: number, draws: number, enemies: number) {
+  add(ms: number, cpu: number, draws: number, enemies: number, triangles = 0, scale = 1) {
     this.times[this.count++] = ms;
     this.elapsed += ms;
     this.cpu += cpu;
+    this.peakCpu = Math.max(this.peakCpu, cpu);
+    this.triangles += triangles;
+    this.minScale = Math.min(this.minScale, scale);
     this.draws += draws;
     this.enemies = Math.max(this.enemies, enemies);
     if (ms >= 50) this.spikes++;
@@ -34,7 +43,10 @@ export class FrameWindow {
     const slow = Math.ceil(n / 100);
     let total = 0;
     for (let i = n - slow; i < n; i++) total += sorted[i]!;
+    const percentile = (p: number) => round(sorted[Math.ceil(n * p) - 1]!);
     const result = {
+      p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99),
+      peakCpuMs: round(this.peakCpu), triangles: Math.round(this.triangles / n), minScalePct: Math.round(this.minScale * 100),
       frames: n, durationMs: Math.round(this.elapsed), fps: round(1000 * n / this.elapsed), low: round(1000 * slow / total),
       worstMs: round(sorted[n - 1]!), spikes: this.spikes, cpuMs: round(this.cpu / n),
       draws: Math.round(this.draws / n), enemies: this.enemies,
@@ -43,7 +55,10 @@ export class FrameWindow {
     return result;
   }
 
-  clear() { this.count = this.elapsed = this.cpu = this.draws = this.enemies = this.spikes = 0; }
+  clear() {
+    this.count = this.elapsed = this.cpu = this.draws = this.enemies = this.spikes = this.peakCpu = this.triangles = 0;
+    this.minScale = 1;
+  }
 }
 
 export function ping(ctx: Ctx): number {
@@ -64,7 +79,7 @@ function device(ctx: Ctx) {
     if (ext) gpu = gpuModel(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
   } catch { /* privacy restrictions */ }
   return {
-    session: crypto.randomUUID(), build: BUILD, ...platform(navigator.userAgent), gpu,
+    session: diagnostics?.session ?? crypto.randomUUID(), build: BUILD, ...platform(navigator.userAgent), gpu,
     cores: Math.min(256, navigator.hardwareConcurrency || 0),
     ram: (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0,
     map: ACTIVE.map, contract: ACTIVE.def.id,
@@ -80,11 +95,16 @@ export function startPerformanceReports(ctx: Ctx) {
   function send(play: boolean) {
     if (!info || !performancePrivacy.enabled() || sent >= 240) return;
     const size = ctx.render.renderSize?.() ?? ctx.render.renderer.domElement;
+    const memory = ctx.render.renderer.info?.memory;
+    const beat = ctx.campaign?.runner?.beat?.id ?? '';
     const body = JSON.stringify({
       ...info, screenW: screen.width, screenH: screen.height, width: size.width, height: size.height,
       quality: ctx.render.qualityLevel ?? -1,
       role: ctx.pvp?.active ? 'pvp' : ctx.coop ? ctx.coop.hosting ? 'host' : 'guest' : 'solo',
-      ...(play ? { kind: 'play', ...frames.take(), ping: ping(ctx) } : { kind: 'ready' }),
+      ...(play ? { kind: 'play', ...frames.take(), ping: ping(ctx),
+        sample: sent, beat: /^[\w-]{1,64}$/.test(beat) ? beat : '',
+        textures: memory?.textures ?? 0, geometries: memory?.geometries ?? 0,
+        drs: ctx.render.dynamicResolution?.enabled ? 1 : 0 } : { kind: 'ready' }),
     });
     sent++;
     lastSend = performance.now();
@@ -96,8 +116,9 @@ export function startPerformanceReports(ctx: Ctx) {
     last = 0;
     frames.clear();
     info = undefined;
+    visit = '';
     if (!performancePrivacy.enabled()) return;
-    try { info = device(ctx); send(false); } catch { info = undefined; }
+    try { info = device(ctx); visit = info.session.slice(0, 8); send(false); } catch { info = undefined; }
   }
   function finish() {
     last = 0;
@@ -113,7 +134,8 @@ export function startPerformanceReports(ctx: Ctx) {
     try {
       if (!playing || document.hidden) { if (last) finish(); return; }
       if (last && now > last) {
-        frames.add(now - last, cpuMs, ctx.render.drawCalls?.() ?? 0, ctx.enemies.alive?.length ?? 0);
+        frames.add(now - last, cpuMs, ctx.render.drawCalls?.() ?? 0, ctx.enemies.alive?.length ?? 0,
+          ctx.render.triangles?.() ?? 0, ctx.render.dynamicResolution?.scale ?? 1);
         if (frames.due(sent === 1 ? 10 : 30)) send(true);
       }
       last = now;
