@@ -343,6 +343,8 @@ export interface RenderSystem extends GameSystem {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  /** World position and weight of a close wet surface in the local beam. */
+  readonly wetFocus?: THREE.Vector4;
   /** First-person weapon scene. Drawn after the world with a cleared depth buffer and its own FOV. */
   viewScene: THREE.Scene;
   viewCamera: THREE.PerspectiveCamera;

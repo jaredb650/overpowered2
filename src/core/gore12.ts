@@ -8,6 +8,7 @@ const on = (k: string) => enabled && query?.get(k) !== '0';
 export const Gore12 = {
   budget: on('budget12'),
   fresh: on('fresh12'),
+  readable: Gore6.readability && on('light12'),
   wake: Gore6.liquid && Gore6.landing && on('wake12'),
   splash: Gore6.liquid && Gore6.sound && on('splash12'),
   runoff: Gore6.continuity && on('runoff12'),

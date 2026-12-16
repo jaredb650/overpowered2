@@ -69,6 +69,41 @@ async function scene() {
 }
 
 describe('retained pieces use the original body and a bounded draw pool', () => {
+  it('limits the lamp response to a central, close wet piece and fades it away on turning', async () => {
+    const { render, spawn, tick, field } = await scene();
+    const wetFocus = new THREE.Vector4(0, 0, 0, 0);
+    Object.assign(render, { wetFocus });
+    render.camera.position.set(0, 1.6, 5);
+    const c = spawn('heart', 0, null);
+    tick();
+    expect(wetFocus.w).toBe(0);
+    render.camera.position.z = 1.7;
+    tick();
+    expect(wetFocus.w).toBe(1);
+    expect([wetFocus.x, wetFocus.y, wetFocus.z]).toEqual(c.p.toArray());
+    render.camera.lookAt(2, 1.6, 2);
+    tick();
+    expect(wetFocus.w).toBeGreaterThan(0);
+    expect(wetFocus.w).toBeLessThan(1);
+    tick(10);
+    expect(wetFocus.w).toBe(0);
+    render.camera.lookAt(c.p);
+    c.dry = true;
+    tick();
+    expect(wetFocus.w).toBe(0);
+    c.dry = false;
+    render.camera.lookAt(c.p);
+    render.qualityLevel = 0;
+    tick();
+    expect(wetFocus.w).toBe(0);
+    render.qualityLevel = 3;
+    render.camera.lookAt(c.p);
+    tick();
+    expect(wetFocus.w).toBeGreaterThan(0);
+    field.clear();
+    expect(wetFocus.w).toBe(0);
+  });
+
   it('preserves indices, lining, contact planes, phase and burn, clearing the substitute on reset', async () => {
     const { field, tick, spawn } = await scene();
     field.char = 0.48;

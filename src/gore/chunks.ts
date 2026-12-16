@@ -8,6 +8,7 @@ import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
 import { Gore12 } from '../core/gore12';
+import { DevFlags } from '../core/devflags';
 import { OrganDetail } from './organDetail';
 import { Organ } from '../characters/anatomy/organId';
 import { intersectSection, openLoose, reopenSection } from './organReopen';
@@ -332,6 +333,7 @@ const _p = new THREE.Vector3();
 const _o = new THREE.Vector3();
 const _burstPos = new THREE.Vector3();
 const _quiverDir = new THREE.Vector3();
+const _toward = new THREE.Vector3(), _look = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _downward = new THREE.Vector3(0, -1, 0);
 const _ang = { x: 0, y: 0, z: 0 };
@@ -900,7 +902,10 @@ export class ChunkField {
 
   update(dt: number): void {
     if (!this.ready) return;
-    if (this.aliveList.length === 0 && this.shadowKinds.length === 0) return;
+    if (this.aliveList.length === 0 && this.shadowKinds.length === 0) {
+      if (this.ctx.render.wetFocus?.w) this.focus(dt);
+      return;
+    }
     const now = this.ctx.time.elapsed;
     const t = ChunkTuning;
     for (let i = 0; i < this.live.length; i++) this.markShadow(this.live[i]!.kind, now);
@@ -1014,6 +1019,7 @@ export class ChunkField {
       if (c.restedAt >= 0 && now - c.restedAt > 0.5 && !this.hasSupport(c)) this.retire(c);
     }
     this.updateOrgans(dt, now);
+    if (this.aliveOrgans.length || this.ctx.render.wetFocus?.w) this.focus(dt);
     if (this.aliveOrgans.length && (Gore11.shape || this.details.length)) this.updateSections(dt);
     if (Number.isFinite(t.linger) || this.dismissed > -Infinity) {
       const alive = this.aliveList;
@@ -1027,6 +1033,35 @@ export class ChunkField {
         else this.write(c, 1 - age / t.shrink);
       }
     }
+  }
+
+  /** Keep a single soft footprint around a wet piece near the centre of
+   * the view. Use its projected offset without a raycast or depth readback. */
+  private focus(dt: number): void {
+    const { wetFocus: f, camera, qualityLevel } = this.ctx.render;
+    if (!f) return;
+    if (!Gore12.readable || !DevFlags.compression || !camera || qualityLevel === 0) {
+      f.w = 0;
+      return;
+    }
+    _look.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    let weight = 0;
+    for (const c of this.aliveOrgans) {
+      if (c.dry || c.slot >= this.meshes.get(c.kind)!.count) continue;
+      _toward.subVectors(c.p, camera.position);
+      const d = _toward.lengthSq();
+      if (d > 12.25) continue;
+      const along = _look.dot(_toward);
+      if (along < 0.12) continue;
+      const offset = d - along * along;
+      if (offset > 0.16) continue;
+      const fade = (1 - THREE.MathUtils.smoothstep(d, 5.76, 12.25)) *
+        (1 - THREE.MathUtils.smoothstep(offset, 0.0144, 0.16));
+      if (fade <= weight) continue;
+      weight = fade;
+      f.x = c.p.x; f.y = c.p.y; f.z = c.p.z;
+    }
+    f.w = Math.max(weight, f.w - dt * 8);
   }
 
   private sectionLimit(): number {
@@ -1345,6 +1380,7 @@ export class ChunkField {
 
   clear(): void {
     if (!this.ready) return;
+    if (this.ctx.render.wetFocus) this.ctx.render.wetFocus.w = 0;
     // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
     for (const c of this.all) if (c.alive) this.retire(c);
