@@ -20,7 +20,8 @@
 import * as THREE from 'three';
 import { CG, type CharacterInstance, type Ctx, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { clamp, lerp } from '../core/math';
+import { Gore6 } from '../core/gore6';
+import { clamp, lerp, SeededRandom } from '../core/math';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
 import { PartingFilm } from './partingFilm';
 import { WetStrings } from './wetStrings';
@@ -98,6 +99,7 @@ export const PourTuning = {
 const ARRIVAL_RING = 8;
 const STREAM_SEGMENTS = 9;
 const BREAKUP_DROPS = 5;
+const MARK_SEED = 0xc2b70d19;
 const DRY_DROP_SEEDS = 12;
 const DRY_SEED_WINDOW = 12;
 /** Max chain points `PourField.append` may emit into `BLOOD_HOSE`: 8 lips * (10 stream + 5*2 breakup) + 32 falling drops * 2. */
@@ -335,7 +337,7 @@ const _n = new THREE.Vector3(0, 1, 0);
 const _dropVel = new THREE.Vector3(0, -3.5, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _splashAudioPos = new THREE.Vector3();
-const _splashAudioOpts = { position: _splashAudioPos, volume: 0.24, pitch: 1.25, pitchJitter: 0.12 };
+const _splashAudioOpts = { position: _splashAudioPos, volume: 0.24, pitch: 1.25, pitchJitter: 0.12, localVariation: false };
 
 /** Computes cohesive pool diameter (m) from accumulated blood volume, starting at ~3 cm and capped at ~40 cm. */
 export function poolDiameterForVolume(volume: number): number {
@@ -359,6 +361,10 @@ export class PourField {
   private drySeedCursor = 0;
   private serial = 0;
   private rng = 0x2f6e2b1;
+  // The existing generator drives lip motion and drop trajectories. A
+  // different number of landing marks must not change those either.
+  private readonly marks = new SeededRandom();
+  private get markRandom() { return Gore6.streams ? this.marks.next : undefined; }
   private lastSplashAudioAt = -10;
   private frameSplashes = 0;
   private firstLip = 0;
@@ -378,7 +384,10 @@ export class PourField {
   /** Optional callback to register cohesive pour pools as wet floor spots (footprints & body soaking). */
   onWetSpot: ((x: number, y: number, z: number, radius: number) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx) { this.parting = new PartingFilm(ctx); }
+  constructor(private readonly ctx: Ctx) {
+    this.marks.seed(MARK_SEED);
+    this.parting = new PartingFilm(ctx);
+  }
 
   private nextRand(): number {
     let x = this.rng | 0;
@@ -742,13 +751,8 @@ export class PourField {
                 // Flying/sliding/tumbling body: paint throttled directional droplets, NEVER round polka-dot pools.
                 if (now >= p.nextMoveDropAt) {
                   p.nextMoveDropAt = now + 0.065;
-                  const decals = this.ctx.render.decals;
                   const size = clamp(0.065 + land * 0.3, 0.065, 0.11);
-                  _dropVel.set(vx * 0.65, -3.5, vz * 0.65);
-                  if (decals.splat) decals.splat(_v.set(p.floorX, p.floorY, p.floorZ), _n.set(p.floorNx, p.floorNy, p.floorNz), size, _dropVel, 'drop');
-                  else decals.add('blood', _v.set(p.floorX, p.floorY, p.floorZ), _n.set(p.floorNx, p.floorNy, p.floorNz), size, this.nextRand() * Math.PI * 2);
-                  _dropVel.set(0, -3.5, 0);
-                  this.dryDropsDropped++;
+                  this.markDrop(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, size, vx * 0.65, vz * 0.65);
                 }
               } else {
                 this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, land, now, true);
@@ -796,13 +800,33 @@ export class PourField {
     this.stepDeathPools(now);
   }
 
+  private markDrop(x: number, y: number, z: number, nx: number, ny: number, nz: number, size: number, vx = 0, vz = 0): void {
+    const decals = this.ctx.render.decals;
+    _v.set(x, y, z);
+    _n.set(nx, ny, nz);
+    if (decals.splat) decals.splat(_v, _n, size, _dropVel.set(vx, -3.5, vz), 'drop', undefined, this.markRandom);
+    else decals.add('blood', _v, _n, size, this.nextRand() * Math.PI * 2, this.markRandom);
+    this.dryDropsDropped++;
+  }
+
+  private newPoolMark(p: PourPool, now: number): void {
+    const decals = this.ctx.render.decals;
+    p.decalHandle = -1;
+    if (decals.placePool) this.drawPool(p, now, false);
+    else {
+      decals.add('bloodPool', _v.set(p.x, p.y, p.z), _n.set(p.nx, p.ny, p.nz),
+        p.diameter / (p.isDeath ? 0.64 : 0.7), p.rotation, this.markRandom);
+      p.drawnDiameter = p.diameter;
+    }
+  }
+
   /** A decal handle can be recycled under heavy splatter, even on the last growth tick. */
   private drawPool(p: PourPool, now: number, ripple: boolean): void {
     const decals = this.ctx.render.decals;
     if (p.decalHandle < 0 || !decals.updatePool?.(p.decalHandle, p.diameter, now, ripple)) {
       if (!decals.placePool) return;
       p.decalHandle = decals.placePool(_v.set(p.x, p.y, p.z), _n.set(p.nx, p.ny, p.nz),
-        p.diameter, p.rotation, p.aspect, p.isDeath ? 'death' : 'pour');
+        p.diameter, p.rotation, p.aspect, p.isDeath ? 'death' : 'pour', undefined, this.markRandom);
     }
     p.drawnDiameter = p.diameter;
     p.lastRippleAt = now;
@@ -884,6 +908,7 @@ export class PourField {
       if (!ref || (x - ref.x) ** 2 + (y - ref.y) ** 2 + (z - ref.z) ** 2 <= 100) {
         this.lastSplashAudioAt = now;
         _splashAudioPos.set(x, y, z);
+        _splashAudioOpts.localVariation = Gore6.streams;
         this.ctx.audio?.play('blood_splash', _splashAudioOpts);
       }
     }
@@ -959,15 +984,7 @@ export class PourField {
     this.poolsCreated++;
     this.deathPoolsCreated++;
 
-    const decals = this.ctx.render.decals;
-    if (decals.placePool) {
-      slot.decalHandle = decals.placePool(_v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter, slot.rotation, slot.aspect, 'death');
-      slot.drawnDiameter = slot.diameter;
-    } else {
-      slot.decalHandle = -1;
-      decals.add('bloodPool', _v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter / 0.64, slot.rotation);
-      slot.drawnDiameter = slot.diameter;
-    }
+    this.newPoolMark(slot, now);
     this.onWetSpot?.(x, y, z, Math.max(0.14, slot.diameter * 0.5));
     return true;
   }
@@ -1068,7 +1085,6 @@ export class PourField {
       }
     }
 
-    const decals = this.ctx.render.decals;
     if (pool) {
       this.poolJoins++;
       pool.volume += volume;
@@ -1115,9 +1131,7 @@ export class PourField {
         }
       }
       if (!matched) {
-        const size = clamp(0.055 + volume * 0.14, 0.055, 0.11);
-        if (decals.splat) decals.splat(_v.set(x, y, z), _n.set(nx, ny, nz), size, _dropVel, 'drop');
-        else decals.add('blood', _v.set(x, y, z), _n.set(nx, ny, nz), size, this.nextRand() * Math.PI * 2);
+        this.markDrop(x, y, z, nx, ny, nz, clamp(0.055 + volume * 0.14, 0.055, 0.11));
         const s = this.drySeeds[this.drySeedCursor]!;
         this.drySeedCursor = (this.drySeedCursor + 1) % this.drySeeds.length;
         s.active = true;
@@ -1127,7 +1141,6 @@ export class PourField {
         s.volume = volume;
         s.hits = 1;
         s.at = now;
-        this.dryDropsDropped++;
         return;
       }
       matched.volume += volume;
@@ -1160,14 +1173,7 @@ export class PourField {
     slot.wetReportedDia = slot.diameter;
     this.poolsCreated++;
 
-    if (decals.placePool) {
-      slot.decalHandle = decals.placePool(_v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter, slot.rotation, 1, 'pour');
-      slot.drawnDiameter = slot.diameter;
-    } else {
-      slot.decalHandle = -1;
-      decals.add('bloodPool', _v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter / 0.7, slot.rotation);
-      slot.drawnDiameter = slot.diameter;
-    }
+    this.newPoolMark(slot, now);
     this.onWetSpot?.(x, y, z, Math.max(0.12, slot.diameter * 0.5));
   }
 
@@ -1374,6 +1380,7 @@ export class PourField {
   }
 
   clear(): void {
+    this.marks.seed(MARK_SEED);
     this.strings.clear();
     this.parting.clear();
     for (let i = 0; i < this.lips.length; i++) this.retirePoint(this.lips[i]!);

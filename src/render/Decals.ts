@@ -179,7 +179,8 @@ declare module '../core/contracts' {
      * along the travel (`cast`: a line of drops off a swung blade; `arc`: an arterial wave; `trail`: drips under a
      * walking man), which is `size` long.
      */
-    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how?: SplatHow, wide?: number): void;
+    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3,
+      how?: SplatHow, wide?: number, random?: () => number): void;
     /**
      * Blood running down a wall from `position`, as wide as a stain of `size` would feed. Grows downward over a second
      * or two. Does nothing on a floor or ceiling. `splat` calls it by itself for big enough wall stains.
@@ -199,19 +200,20 @@ declare module '../core/contracts' {
      * It goes in the `big` ring, which is small and kept longest; `minor` (a single round's mark, laid many times a
      * second) puts it with the small stains instead.
      */
-    big(kind: BigKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, dir?: THREE.Vector3, minor?: boolean): void;
+    big(kind: BigKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, dir?: THREE.Vector3, minor?: boolean, random?: () => number): void;
     /**
      * A boot print `size` metres long, toe along `dir`, the left foot's or the right's. `fade` 0..1 is how much of the
      * blood had gone from the sole: the lugs thin out and drop away.
      */
     print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number, seed?: number): void;
     /** A smear (`bloodSmear`) with less blood in it: `thin` 0.5 is as drawn, 1 the faintest. */
-    wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void;
+    wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number, random?: () => number): void;
     /**
      * Places one cohesive pour-off or death pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns
      * an opaque handle for `updatePool` so the same single decal slot grows and refreshes wetness in-place without stacking.
      * `aspect` elongates the major axis (used for body-aligned death pools); `style === 'death'` selects the multi-lobed
-     * non-rippling death pool outline.
+     * non-rippling death pool outline. A quiet seed also suppresses sound and
+     * connections. A local random source alone keeps both.
      */
     placePool?(
       position: THREE.Vector3,
@@ -221,6 +223,7 @@ declare module '../core/contracts' {
       aspect?: number,
       style?: 'pour' | 'death',
       quietSeed?: number,
+      random?: () => number,
     ): number;
     /** Preserve a static reservoir's last silhouette when its cells retire. */
     settlePool?(handle: number): void;
@@ -596,10 +599,12 @@ export class Decals implements DecalSystem {
     this.mesh.count = end;
   }
 
-  add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation = Math.random() * Math.PI * 2): void {
+  add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number, random?: () => number): void {
+    const next = random ?? Math.random;
+    if (rotation === undefined) rotation = next() * Math.PI * 2;
     const [first, variants] = KIND_CELLS[kind];
-    this.lay(this.ringOf[kind], first + Math.floor(Math.random() * variants), flagOf(kind), position, normal, size, size, rotation);
-    this.onSpawn?.(kind, position, size);
+    this.lay(this.ringOf[kind], first + Math.floor(next() * variants), flagOf(kind), position, normal, size, size, rotation, next);
+    this.onSpawn?.(kind, position, size, !!random);
   }
 
   /** The existing metal impact decal, carried in the plate or helmet's own space. */
@@ -656,7 +661,7 @@ export class Decals implements DecalSystem {
     const long = isScrape ? size * 1.75 : size;
     const wide = isScrape ? size * 0.72 : size;
     // Upright, give or take (or aligned with the blade for scrapes), and mirrored only across: each mark is lit from above.
-    this.lay(r, CELL.armour + mark, Flag.Mark, point, normal, long, wide, rot, 0.5, isScrape ? (Math.random() < 0.5 ? 2 : 0) : (Math.random() < 0.5 ? 1 : 0));
+    this.lay(r, CELL.armour + mark, Flag.Mark, point, normal, long, wide, rot, undefined, 0.5, isScrape ? (Math.random() < 0.5 ? 2 : 0) : (Math.random() < 0.5 ? 1 : 0));
     const at = slot - r.base;
     this.armourOf[at] = anchor;
     this.armourAge[at] = ++this.armourCount;
@@ -801,14 +806,14 @@ export class Decals implements DecalSystem {
     const now = this.now;
     this.now = now - age;
     const ring = cell >= CELL.scorch ? 'scorch' : flag === Flag.Mark ? 'mark' : cell >= CELL.burst ? 'big' : 'blood';
-    this.lay(this.ring(ring), cell, flag, position, normal, size, size, rotation, thin, 0);
+    this.lay(this.ring(ring), cell, flag, position, normal, size, size, rotation, undefined, thin, 0);
     this.now = now;
   }
 
   /** A quad of `wide` by `long` lying on the surface, its +X turned `rotation` from the surface's own tangent. */
   private lay(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, normal: THREE.Vector3, long: number, wide: number, rotation: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
+    random = Math.random, thin = 0.42 + random() * 0.16, flips = -1, seed?: number,
   ): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -831,7 +836,7 @@ export class Decals implements DecalSystem {
       r, cell, flag, position, nx, ny, nz,
       (tx * c + bx * s) * long, (ty * c + by * s) * long, (tz * c + bz * s) * long,
       (-tx * s + bx * c) * wide, (-ty * s + by * c) * wide, (-tz * s + bz * c) * wide,
-      lipOf(cell, Math.min(long, wide)), thin, flips, seed,
+      lipOf(cell, Math.min(long, wide)), random, thin, flips, seed,
     );
   }
 
@@ -921,21 +926,23 @@ export class Decals implements DecalSystem {
     if (end > this.mesh.count) this.mesh.count = end;
   }
 
-  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop', wideOverride?: number): void {
+  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3,
+    how: SplatHow = 'drop', wideOverride?: number, random?: () => number): void {
+    const next = random ?? Math.random;
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
     const into = -(velocity.x * nx + velocity.y * ny + velocity.z * nz);
     let tx = velocity.x + nx * into, ty = velocity.y + ny * into, tz = velocity.z + nz * into;
     const skim = Math.hypot(tx, ty, tz);
-    if (how === 'drop' || how === 'arc') this.feedRun(position, normal, ny, wideOverride ?? size);
-    const pick = chooseSplat(size, skim < 0.01 ? 0 : speed, into, Math.random(), how);
+    if (how === 'drop' || how === 'arc') this.feedRun(position, normal, ny, wideOverride ?? size, random);
+    const pick = chooseSplat(size, skim < 0.01 ? 0 : speed, into, next(), how);
     const long = pick.long;
     const wide = wideOverride !== undefined ? wideOverride : pick.wide;
     const cell = pick.cell;
-    this.onSpawn?.(how === 'mist' ? 'mist' : how === 'arc' ? 'splash' : 'blood', position, wide);
+    this.onSpawn?.(how === 'mist' ? 'mist' : how === 'arc' ? 'splash' : 'blood', position, wide, !!random);
     if (speed < 0.01 || skim < 0.01) {
-      this.lay(this.ringOf.blood, cell, Flag.Blood, position, normal, long, wide, Math.random() * Math.PI * 2);
+      this.lay(this.ringOf.blood, cell, Flag.Blood, position, normal, long, wide, next() * Math.PI * 2, next);
       return;
     }
     tx /= skim;
@@ -947,15 +954,16 @@ export class Decals implements DecalSystem {
       this.ringOf.blood, cell, Flag.Blood, _at, nx, ny, nz,
       tx * long, ty * long, tz * long,
       (ny * tz - nz * ty) * wide, (nz * tx - nx * tz) * wide, (nx * ty - ny * tx) * wide,
-      lipOf(cell, Math.min(long, wide)),
+      lipOf(cell, Math.min(long, wide)), next,
     );
   }
 
-  big(kind: BigKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, dir?: THREE.Vector3, minor = false): void {
+  big(kind: BigKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, dir?: THREE.Vector3, minor = false, random?: () => number): void {
+    const next = random ?? Math.random;
     const r = this.ring(minor ? 'blood' : 'big');
     const [first, variants] = BIG_CELLS[kind];
-    this.onSpawn?.(kind === 'drag' ? 'bloodSmear' : kind === 'soak' ? 'bloodPool' : 'splash', position);
-    const cell = first + Math.floor(Math.random() * variants);
+    this.onSpawn?.(kind === 'drag' ? 'bloodSmear' : kind === 'soak' ? 'bloodPool' : 'splash', position, undefined, !!random);
+    const cell = first + Math.floor(next() * variants);
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const long = size;
@@ -975,7 +983,7 @@ export class Decals implements DecalSystem {
     }
     const tl = Math.hypot(tx, ty, tz);
     if (tl < 1e-3) {
-      this.lay(r, cell, Flag.Blood, position, normal, long, wide, Math.random() * Math.PI * 2);
+      this.lay(r, cell, Flag.Blood, position, normal, long, wide, next() * Math.PI * 2, next);
       return;
     }
     tx /= tl;
@@ -988,7 +996,7 @@ export class Decals implements DecalSystem {
       r, cell, Flag.Blood, _at, nx, ny, nz,
       tx * long, ty * long, tz * long,
       (ny * tz - nz * ty) * wide, (nz * tx - nx * tz) * wide, (nx * ty - ny * tx) * wide,
-      lipOf(cell, wide),
+      lipOf(cell, wide), next,
     );
   }
 
@@ -1009,14 +1017,15 @@ export class Decals implements DecalSystem {
       this.ringOf.blood, cell, Flag.Blood, position, nx, ny, nz,
       tx * size, ty * size, tz * size,
       (ny * tz - nz * ty) * size, (nz * tx - nx * tz) * size, (nx * ty - ny * tx) * size,
-      lipOf(cell, size), printThin(fade), left ? 2 : 0, seed,
+      lipOf(cell, size), undefined, printThin(fade), left ? 2 : 0, seed,
     );
   }
 
-  wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void {
+  wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number, random?: () => number): void {
+    const next = random ?? Math.random;
     const [first, variants] = KIND_CELLS.bloodSmear;
-    this.onSpawn?.('bloodSmear', position);
-    this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
+    this.onSpawn?.('bloodSmear', position, undefined, !!random);
+    this.lay(this.ringOf.blood, first + Math.floor(next() * variants), Flag.Blood, position, normal, size, size, rotation, next, thin);
   }
 
   /** A palm pad and separate fingers at rest. After it slips, leave
@@ -1036,7 +1045,7 @@ export class Decals implements DecalSystem {
       this.write(ring, cell, Flag.Blood, _stamp, n.x, n.y, n.z,
         _stampAxis.x * len, _stampAxis.y * len, _stampAxis.z * len,
         _stampSide.x * wide, _stampSide.y * wide, _stampSide.z * wide,
-        lipOf(cell, Math.min(len, wide)), 0.26 + 0.48 * (1 - ink) + loss, side < 0 ? 2 : 0, seed);
+        lipOf(cell, Math.min(len, wide)), undefined, 0.26 + 0.48 * (1 - ink) + loss, side < 0 ? 2 : 0, seed);
       if (support) {
         const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16).premultiply(support.inverse);
         this.attached.set(slot, { object: support, version: support.display ? -1 : support.revision, local });
@@ -1057,7 +1066,7 @@ export class Decals implements DecalSystem {
   /** A quiet spot from a moving wound or glove. No impact voice or new wet source. */
   bead(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void {
     this.lay(this.ringOf.blood, CELL.drop + (seed > 0.66 ? 1 : 0), Flag.Blood,
-      point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
+      point, normal, size, size, seed * Math.PI * 2, undefined, 0.43, 0, seed);
   }
 
   /** No randomized reach, second growth animation or impact sound.
@@ -1068,14 +1077,14 @@ export class Decals implements DecalSystem {
       _across.crossVectors(normal, along).multiplyScalar(width);
       this.write(this.bloodRing, 0, Flag.Run, _stamp, normal.x, normal.y, normal.z,
         along.x * length, along.y * length, along.z * length, _across.x, _across.y, _across.z,
-        -length / width, 0.5, 0, seed);
+        -length / width, undefined, 0.5, 0, seed);
       return;
     }
     _stamp.copy(point);
     _stamp.y -= length * 0.5;
     this.write(this.bloodRing, CELL.wipe, Flag.Blood, _stamp, normal.x, 0, normal.z,
       0, -length, 0, normal.z * width, 0, -normal.x * width,
-      lipOf(CELL.wipe, width), 0.23, 0, seed);
+      lipOf(CELL.wipe, width), undefined, 0.23, 0, seed);
   }
 
   /** A loose plate skims the ground. Keep the edge aligned with its slide. */
@@ -1086,7 +1095,7 @@ export class Decals implements DecalSystem {
     _across.crossVectors(n, along).multiplyScalar(length * 0.48);
     this.write(this.ringOf.slash, cell, Flag.Mark, _stamp, n.x, n.y, n.z,
       along.x * length, along.y * length, along.z * length,
-      _across.x, _across.y, _across.z, lipOf(cell, length * 0.48), 0.38, 0, seed);
+      _across.x, _across.y, _across.z, lipOf(cell, length * 0.48), undefined, 0.38, 0, seed);
   }
 
   /** A finite wet press or scrape. A moving contact belongs in the existing
@@ -1100,7 +1109,7 @@ export class Decals implements DecalSystem {
     _across.crossVectors(n, along).multiplyScalar(width * (broken ? 2.8 : 1.82));
     const len = length * (broken ? 1.54 : 1.94);
     this.write(ring, cell, Flag.Blood, p, n.x, n.y, n.z, along.x * len, along.y * len, along.z * len,
-      _across.x, _across.y, _across.z, lipOf(cell, width), 0.2 + 0.53 * (1 - ink), seed > 0.5 ? 2 : 0, seed);
+      _across.x, _across.y, _across.z, lipOf(cell, width), undefined, 0.2 + 0.53 * (1 - ink), seed > 0.5 ? 2 : 0, seed);
     if (!support) return;
     const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16);
     if ('live' in support) {
@@ -1129,37 +1138,39 @@ export class Decals implements DecalSystem {
     this.write(this.ringOf.blood, cell, Flag.Blood, point, n.x, n.y, n.z,
       x * 1.54, y * 1.54, z * 1.54,
       (n.y * z - n.z * y) * scale, (n.z * x - n.x * z) * scale, (n.x * y - n.y * x) * scale,
-      lipOf(cell, width), 0.2 + 0.76 * fade, seed > 0.5 ? 2 : 0, seed);
+      lipOf(cell, width), undefined, 0.2 + 0.76 * fade, seed > 0.5 ? 2 : 0, seed);
   }
 
   /** A big enough stain on a wall runs. Bigger stains feed more runs. */
-  private feedRun(position: THREE.Vector3, normal: THREE.Vector3, ny: number, size: number): void {
+  private feedRun(position: THREE.Vector3, normal: THREE.Vector3, ny: number, size: number, random?: () => number): void {
     if (Math.abs(ny) > RUN_WALL || size < RUN_FROM) return;
+    const next = random ?? Math.random;
     const odds = (size - RUN_FROM) / (RUN_SURE - RUN_FROM);
-    let runs = Math.floor(odds) + (Math.random() < odds % 1 ? 1 : 0);
+    let runs = Math.floor(odds) + (next() < odds % 1 ? 1 : 0);
     runs = Math.min(runs, 3);
     for (let i = 0; i < runs; i++) {
       _at.copy(position);
-      if (i > 0) _at.y += (Math.random() - 0.5) * size * 0.3;
-      this.run(_at, normal, size * (i === 0 ? 1 : 0.6));
+      if (i > 0) _at.y += (next() - 0.5) * size * 0.3;
+      this.run(_at, normal, size * (i === 0 ? 1 : 0.6), random);
     }
   }
 
-  run(position: THREE.Vector3, normal: THREE.Vector3, size: number): void {
+  run(position: THREE.Vector3, normal: THREE.Vector3, size: number, random?: () => number): void {
+    const next = random ?? Math.random;
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     if (Math.abs(ny) > RUN_WALL) return;
-    this.onSpawn?.('run', position);
+    this.onSpawn?.('run', position, undefined, !!random);
     // Down the wall: gravity with the part into the wall taken out.
     let dx = ny * nx, dy = -1 + ny * ny, dz = ny * nz;
     const dl = Math.hypot(dx, dy, dz);
     dx /= dl;
     dy /= dl;
     dz /= dl;
-    const long = Math.min(Math.max(size * (2 + Math.random() * 3.5), 0.18), 1.4);
-    const wide = Math.min(Math.max(size * (0.08 + Math.random() * 0.1), 0.014), 0.08);
+    const long = Math.min(Math.max(size * (2 + next() * 3.5), 0.18), 1.4);
+    const wide = Math.min(Math.max(size * (0.08 + next() * 0.1), 0.014), 0.08);
     // Off to one side of the stain and starting inside it, so it reads as running out of it.
-    const side = (Math.random() - 0.5) * size * 0.45;
+    const side = (next() - 0.5) * size * 0.45;
     // Across it: the normal crossed with down, so the quad faces out of the wall.
     const sx = ny * dz - nz * dy, sy = nz * dx - nx * dz, sz = nx * dy - ny * dx;
     const start = long * 0.5 - size * 0.12;
@@ -1172,7 +1183,7 @@ export class Decals implements DecalSystem {
       this.ringOf.blood, 0, Flag.Run, _at, nx, ny, nz,
       dx * long, dy * long, dz * long,
       sx * wide, sy * wide, sz * wide,
-      long / wide, 0.5, 0,
+      long / wide, next, 0.5, 0,
     );
   }
 
@@ -1189,7 +1200,9 @@ export class Decals implements DecalSystem {
     aspect = 1,
     style: 'pour' | 'death' = 'pour',
     quietSeed?: number,
+    random?: () => number,
   ): number {
+    const next = random ?? Math.random;
     const r = this.bloodRing;
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -1212,7 +1225,7 @@ export class Decals implements DecalSystem {
     const scaleDiv = isDeath ? 0.62 : 0.70;
     const longSize = Math.max(diameter, 0.01) / scaleDiv;
     const wideSize = longSize / Math.max(1, aspect);
-    const cell = CELL.pool + Math.floor((quietSeed ?? Math.random()) * 3);
+    const cell = CELL.pool + Math.floor((quietSeed ?? next()) * 3);
     const at = r.cursor;
     const i = r.base + at;
     if (r.live === r.limit) {
@@ -1243,12 +1256,12 @@ export class Decals implements DecalSystem {
     m[o + 13] = position.y + ny * 0.002;
     m[o + 14] = position.z + nz * 0.002;
     m[o + 15] = 1;
-    const flips = flipsOf(cell) & Math.floor((quietSeed === undefined ? Math.random() : quietSeed * 13 % 1) * 4);
+    const flips = flipsOf(cell) & Math.floor((quietSeed === undefined ? next() : quietSeed * 13 % 1) * 4);
     const d = i * 4;
     // Fractional `vOpDecal.x` encodes pool mode: 0.15 pour (no initial ripple), 0.50 pour (active ripple), 0.85 death (no ripple).
     this.data[d] = cell + (isDeath ? 0.85 : 0.15);
     this.data[d + 1] = this.now;
-    this.data[d + 2] = Flag.Blood + flips * 8 + (quietSeed ?? Math.random()) * 0.99;
+    this.data[d + 2] = Flag.Blood + flips * 8 + (quietSeed ?? next()) * 0.99;
     this.data[d + 3] = lipOf(cell, wideSize);
     if (r.dirtyStart < 0) r.dirtyStart = r.cursor;
     r.dirtyCount = Math.min(r.dirtyCount + 1, r.limit);
@@ -1261,7 +1274,7 @@ export class Decals implements DecalSystem {
       this.poolCursor = (this.poolCursor + 1) % this.recentPools.length;
       this.connectPool(i, diameter, this.now);
     }
-    if (quietSeed === undefined) this.onSpawn?.('bloodPool', position);
+    if (quietSeed === undefined) this.onSpawn?.('bloodPool', position, undefined, !!random);
     return handle;
   }
 
@@ -1413,7 +1426,7 @@ export class Decals implements DecalSystem {
   private write(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, nx: number, ny: number, nz: number,
     ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
+    random = Math.random, thin = 0.42 + random() * 0.16, flips = -1, seed?: number,
   ): void {
     let at = r.cursor;
     let spot: SoakCell | undefined;
@@ -1484,12 +1497,12 @@ export class Decals implements DecalSystem {
     m[o + 13] = position.y + ny * 0.002;
     m[o + 14] = position.z + nz * 0.002;
     m[o + 15] = 1;
-    if (flips < 0) flips = flipsOf(cell) & Math.floor(Math.random() * 4);
+    if (flips < 0) flips = flipsOf(cell) & Math.floor(random() * 4);
     const d = i * 4;
     this.data[d] = cell + Math.min(Math.max(thin, 0), 1) * 0.9;
     this.data[d + 1] = this.now;
     // Whole part: what it is and how it is mirrored. Fraction: this decal's own seed for the shader.
-    this.data[d + 2] = flag + flips * 8 + (seed ?? Math.random()) * 0.99;
+    this.data[d + 2] = flag + flips * 8 + (seed ?? random()) * 0.99;
     this.data[d + 3] = w;
     // Fresh blood landing on dried stains in the same cell re-wets them so they catch light again.
     if (spot && (flag === Flag.Blood || flag === Flag.Grow)) {

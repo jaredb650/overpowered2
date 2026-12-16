@@ -3,7 +3,7 @@ import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
 import * as THREE from 'three';
 import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
-import { clamp, rand } from '../../core/math';
+import { clamp, lerp, rand } from '../../core/math';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import { hot } from '../layers/shared';
@@ -25,9 +25,9 @@ function spatter(core: FxCore, position: THREE.Vector3, amount: number): void {
 }
 
 /** Per-strand tone shift around `base`: bigger drops skew darker toward venous, finer drops a touch brighter. */
-function strandTone(base: number, half: number): number {
+function strandTone(base: number, half: number, jitter = rand(-0.05, 0.05)): number {
   const sizeBias = clamp((0.01 - half) * 7, -0.1, 0.1);
-  return clamp(base + sizeBias + rand(-0.05, 0.05), 0, 1);
+  return clamp(base + sizeBias + jitter, 0, 1);
 }
 
 /**
@@ -627,14 +627,17 @@ export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE
 export function bloodPourSplash(core: FxCore, position: THREE.Vector3, isStream = false): void {
   const { x, y, z } = position;
   const b = core.blood.begin(core.bloodNow, y - 0.004, null, BLOOD_TONE.venous);
-  const count = isStream ? 2 : 4 + (Math.random() < 0.45 ? 1 : 0);
-  const baseAngle = Math.random() * Math.PI * 2;
+  // Include the tone and per-strand shader seed. This crown can arrive
+  // on a different frame as the pose moves, or be missing altogether.
+  const next = Gore6.streams ? core.crowns.next : Math.random;
+  const count = isStream ? 2 : 4 + (next() < 0.45 ? 1 : 0);
+  const baseAngle = next() * Math.PI * 2;
   for (let i = 0; i < count; i++) {
-    const ang = baseAngle + (i / count) * Math.PI * 2 + rand(-0.35, 0.35);
-    const outSpd = isStream ? rand(0.22, 0.48) : rand(0.38, 0.88);
-    const upSpd = isStream ? rand(0.42, 0.78) : rand(0.68, 1.25);
-    const half = isStream ? rand(0.0012, 0.0019) : rand(0.0015, 0.0025);
-    b.setTone(strandTone(BLOOD_TONE.venous, half));
+    const ang = baseAngle + (i / count) * Math.PI * 2 + lerp(-0.35, 0.35, next());
+    const outSpd = isStream ? lerp(0.22, 0.48, next()) : lerp(0.38, 0.88, next());
+    const upSpd = isStream ? lerp(0.42, 0.78, next()) : lerp(0.68, 1.25, next());
+    const half = isStream ? lerp(0.0012, 0.0019, next()) : lerp(0.0015, 0.0025, next());
+    b.setTone(strandTone(BLOOD_TONE.venous, half, lerp(-0.05, 0.05, next())));
     b.add(
       x + Math.cos(ang) * 0.004,
       y + 0.003,
@@ -644,9 +647,10 @@ export function bloodPourSplash(core: FxCore, position: THREE.Vector3, isStream 
       Math.sin(ang) * outSpd,
       half,
       isStream ? 0.010 : 0.014,
-      rand(2.2, 3.6),
+      lerp(2.2, 3.6, next()),
       0,
       isStream ? 0.14 : 0.22,
+      next(),
     );
   }
 }

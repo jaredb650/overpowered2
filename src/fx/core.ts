@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SeededRandom } from '../core/math';
 import { CG, type Ctx, type RayHit, type SurfaceKind } from '../core/contracts';
 import { buildPuffAtlas } from './gpu/atlas';
 import { ArcLayer } from './layers/arcs';
@@ -76,6 +77,7 @@ export class FxCore {
   readonly contacts?: ContactVisibility;
   readonly chips: ChipLayer;
   readonly blood: BloodLayer;
+  readonly crowns = new SeededRandom();
   readonly stains = new StainQueue();
   readonly splashback: Splashback;
   readonly streaks: StreakLayer;
@@ -480,6 +482,7 @@ export class FxCore {
     this.activeImpactTag = 0;
     this.chips.clear();
     this.blood.ring.clear();
+    this.crowns.seed(0);
     this.stains.clear();
     this.splashback.clear();
     this.flurryStains = null;

@@ -14,11 +14,15 @@ import { HumanoidBone } from '../characters/rig';
 import { CG, isDart, type BloodPuffKind, type CharacterInstance, type Ctx, type DamageInfo, type DecalKind, type RayHit } from '../core/contracts';
 import { BIG_ROOT, DRAG_ASPECT } from '../render/decalSheet';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
 import { WetContacts } from './wetContact';
 import { DevFlags } from '../core/devflags';
-import { clamp, TAU, randomInCone } from '../core/math';
+import { clamp, lerp, TAU, randomInCone, SeededRandom } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
 import { isSmallArm, shredOf } from './wounds';
+
+const SLIDE_SEED = 0x19a65e72;
+const WIDTH_SEED = 0x44732efd;
 
 export const BloodTuning = {
   /** Raycasts per frame across droplets, queued splats and smears. */
@@ -230,6 +234,11 @@ export class BloodField {
     x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, half: 0, width: 0, until: -1,
   }));
   private transferAt = 0;
+  // Wiping a boot or skipping a draw must not change the next body's
+  // contact area, which also determines where a boot can pick up film.
+  private readonly widths = new SeededRandom();
+  private readonly slides = new SeededRandom();
+  private get slideRandom() { return Gore6.streams ? this.slides.next : undefined; }
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
   private splashes = 0;
   /** Splashes thrown and footprints laid since the last `clear`. For checks. */
@@ -268,6 +277,8 @@ export class BloodField {
   readonly contacts: WetContacts | null;
 
   constructor(private readonly ctx: Ctx) {
+    this.slides.seed(SLIDE_SEED);
+    this.widths.seed(WIDTH_SEED);
     this.contacts = Gore4.transfer ? new WetContacts(ctx) : null;
   }
 
@@ -811,6 +822,14 @@ export class BloodField {
     }
   }
 
+  /** Size varies even on a missed cast, as before. A body can reach
+   * the spacing threshold on a different frame as its pose changes. */
+  bodySmear(point: THREE.Vector3, moveX: number, moveZ: number, maker: object, crawling = false): void {
+    const roll = Gore6.streams ? this.widths.next() : Math.random();
+    const size = crawling ? lerp(0.45, 0.7, roll) : lerp(0.5, 0.8, roll);
+    this.smear(point, moveX, moveZ, size, 0, true, maker);
+  }
+
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
   smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0, fromBody = false, maker?: object): void {
     if (!this.budgetLeft) return;
@@ -818,8 +837,8 @@ export class BloodField {
     const decals = this.ctx.render.decals;
     if (fromBody) this.transfer(this.hit.point, this.hit.normal, moveX, moveZ, size, false, maker && this.contacts ? this.contacts.id(maker) : 0);
     // `fade`: how much of the blood was already gone from what dragged it (a slide on wet boots), 0..1.
-    if (fade > 0 && decals.wipe) decals.wipe(this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), 0.5 + 0.4 * fade);
-    else decals.add('bloodSmear', this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ));
+    if (fade > 0 && decals.wipe) decals.wipe(this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), 0.5 + 0.4 * fade, this.slideRandom);
+    else decals.add('bloodSmear', this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), this.slideRandom);
   }
 
   update(dt: number): void {
@@ -921,7 +940,11 @@ export class BloodField {
       const into = along.dot(hit.normal);
       along.addScaledVector(hit.normal, -into);
       if (along.lengthSq() < 1e-6) along.set(q.dx, q.dy, q.dz);
-      decals.splat(hit.point, hit.normal, q.size, _splat.copy(along).normalize().multiplyScalar(5).addScaledVector(hit.normal, -0.5), q.kind as SplatHow);
+      // A moving wound can cross the stride threshold one tick earlier
+      // than the same wound on the uninjured pose.
+      const random = q.kind === 'trail' ? this.slideRandom : undefined;
+      decals.splat(hit.point, hit.normal, q.size, _splat.copy(along).normalize().multiplyScalar(5).addScaledVector(hit.normal, -0.5),
+        q.kind as SplatHow, undefined, random);
       return;
     }
     let kind = q.kind as BigKind;
@@ -934,7 +957,7 @@ export class BloodField {
     } else if (!floor && hit.normal.y > -0.6 && kind !== 'drag') {
       kind = 'sheet';
     }
-    decals.big?.(kind, hit.point, hit.normal, size, along, q.minor);
+    decals.big?.(kind, hit.point, hit.normal, size, along, q.minor, kind === 'drag' ? this.slideRandom : undefined);
     this.bigLaid++;
     if (!q.minor && kind !== 'drag' && hit.normal.y > -0.55) {
       this.contacts?.source(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.2), hit.normal, floor ? 75 : 22);
@@ -1133,6 +1156,8 @@ export class BloodField {
   }
 
   clear(): void {
+    this.slides.seed(SLIDE_SEED);
+    this.widths.seed(WIDTH_SEED);
     this.sweep();
     this.dropletAt = 0;
     this.poolAt = 0;

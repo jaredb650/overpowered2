@@ -284,7 +284,8 @@ export type CraterTier = 'grenade' | 'rocket' | 'shell' | 'bomb' | 'huge';
 export type CraterSet = 'concrete' | 'dirt' | 'metal' | 'wall';
 
 export interface DecalSystem {
-  add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number): void;
+  /** A supplied random source keeps local mark variation off the game stream. */
+  add(kind: DecalKind, position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation?: number, random?: () => number): void;
   /** A metal mark in a movable plate or helmet's local coordinates. */
   addAttachedMetal?(object: THREE.Object3D, point: THREE.Vector3, normal: THREE.Vector3, size: number): void;
   /**
@@ -1400,6 +1401,8 @@ export interface PlayOptions {
   /** Multiplies pitch. Use `pitchJitter` for random variation. */
   pitch?: number;
   pitchJitter?: number;
+  /** Use the mixer's private stream for this voice's sample and pitch. */
+  localVariation?: boolean;
   /** When true, the sound ignores slow-mo pitch changes. */
   unaffectedByTime?: boolean;
   /** Seconds to skip at the start of the sample. */

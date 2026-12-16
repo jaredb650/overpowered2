@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 import type { Ctx, DecalKind } from '../core/contracts';
 
 type Contact = DecalKind | 'run' | 'print' | 'mist' | 'splash' | 'dirt';
-export type DecalSound = (kind: Contact, position: THREE.Vector3, width?: number) => void;
+export type DecalSound = (kind: Contact, position: THREE.Vector3, width?: number, localVariation?: boolean) => void;
 
 // Short surface details underneath the original shot, blast, footstep or body impact.
 const cues: Record<Contact, readonly [string, number, number]> = {
@@ -27,13 +27,13 @@ const cues: Record<Contact, readonly [string, number, number]> = {
 };
 
 export function decalSound(ctx: Pick<Ctx, 'audio'>): DecalSound {
-  return (kind, position, width = 0) => {
+  return (kind, position, width = 0, localVariation) => {
     const [cue, volume, pitch] = cues[kind];
     // A glancing streak can be long even when its drop was tiny.
     let id = cue;
     if (kind === 'blood' && width >= 0.08) {
       id = width < 0.14 ? 'impact_decal_drop_medium' : 'impact_decal_drop_large';
     }
-    ctx.audio?.play?.(id, { position, volume, pitch });
+    ctx.audio?.play?.(id, { position, volume, pitch, localVariation });
   };
 }

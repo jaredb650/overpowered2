@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type {
   AudioPlayHandle, AudioSystem, Ctx, FireBedKind, LoopHandle, LoopOptions, MusicState, PlayOptions, SoundLayer,
 } from '../core/contracts';
-import { clamp, damp, rand } from '../core/math';
+import { clamp, damp, lerp, rand, SeededRandom } from '../core/math';
 import { arbitrate } from './allocator';
 import { SoundBank, type Sound } from './bank';
 import { LoadGovernor, quietFloor, repeatGap } from './budget';
@@ -32,6 +32,7 @@ const VOICES_UI = 6;
 /** The 3D voices that are HRTF for life. HRTF convolves per voice, so only a few close sounds get it. */
 const HRTF_VOICES = 3;
 const HRTF_RANGE = 14;
+const VARIATION_SEED = 0x175c0409;
 /** The 3D pool is never squeezed below this by 2D sounds, or a fight would have no world in it. */
 const MIN_VOICES_3D = 8;
 /** Voices past the budget are let go at this rate, so a lower budget does not cut a dozen sounds on one frame. */
@@ -135,6 +136,7 @@ export class AudioEngine implements AudioSystem {
   readonly fireBeds = new FireBeds(this);
 
   private readonly sounds = new Map<string, Sound>();
+  private readonly variation = new SeededRandom();
   private readonly pool3d = emptyPool();
   private readonly pool2d = emptyPool();
   private readonly poolUi = emptyPool();
@@ -192,6 +194,7 @@ export class AudioEngine implements AudioSystem {
   };
 
   constructor(private readonly ctx: Ctx) {
+    this.variation.seed(VARIATION_SEED);
     // The first AudioContext in a page blocks the main thread for a second or more while the browser brings up
     // its audio service. Listing devices starts that same service without blocking, so this runs as early as
     // anything can, the context is only made once it answers, and the wait is spent building the world instead.
@@ -348,6 +351,7 @@ export class AudioEngine implements AudioSystem {
   }
 
   reset(): void {
+    this.variation.seed(VARIATION_SEED);
     this.priorityVoice = false;
     this.stopLoops(0.1);
     this.foley?.reset();
@@ -580,7 +584,7 @@ export class AudioEngine implements AudioSystem {
   // Voices
   // -------------------------------------------------------------------------------------------
 
-  private pickBuffer(sound: Sound, variant?: number): AudioBuffer | null {
+  private pickBuffer(sound: Sound, variant?: number, random = Math.random): AudioBuffer | null {
     const buffers = sound.buffers;
     if (!buffers || buffers.length === 0) return null;
     if (buffers.length === 1) return buffers[0]!;
@@ -590,7 +594,7 @@ export class AudioEngine implements AudioSystem {
       sound.lastPick = i;
       return buffers[i]!;
     }
-    let i = Math.floor(Math.random() * buffers.length);
+    let i = Math.floor(random() * buffers.length);
     if (i === sound.lastPick) i = (i + 1) % buffers.length;
     sound.lastPick = i;
     return buffers[i]!;
@@ -662,7 +666,8 @@ export class AudioEngine implements AudioSystem {
       this.counts.notRunning++;
       return null;
     }
-    let buffer = this.pickBuffer(sound, options.variant);
+    const local = (options as PlayOptions).localVariation ? this.variation.next : undefined;
+    let buffer = this.pickBuffer(sound, options.variant, local);
     if (!buffer) {
       this.counts.missed++;
       this.bank!.want(sound);
@@ -711,7 +716,7 @@ export class AudioEngine implements AudioSystem {
     const jitter = (options as PlayOptions).pitchJitter ?? def.pitchJitter;
     let pitch = (options.pitch ?? 1) * (layer.pitch ?? 1);
     if (edit) pitch *= edit.pitch;
-    if (jitter > 0) pitch *= 1 + rand(-jitter, jitter);
+    if (jitter > 0) pitch *= 1 + (local ? lerp(-jitter, jitter, local()) : rand(-jitter, jitter));
     let gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
     // The param setters and start() throw on these, which would leave a voice claimed and never started.
     if (!Number.isFinite(gain + pitch + delay + attenuated + (position ? position.x + position.y + position.z : 0))) {

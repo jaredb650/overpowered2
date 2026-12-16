@@ -6968,7 +6968,7 @@ export class Gore implements GoreSystem {
           if (rag.speed > 3.2 && b.smearLeft > 3) {
             b.smearLeft -= 3;
             this.blood.drag(rag.center, moved.x, moved.z, clamp(rag.speed * 0.45, 1.4, 3.2), b.char);
-          } else this.blood.smear(rag.center, moved.x, moved.z, rand(0.5, 0.8), 0, true, b.char);
+          } else this.blood.bodySmear(rag.center, moved.x, moved.z, b.char);
         }
       }
       if (b.down) {
@@ -7150,7 +7150,7 @@ export class Gore implements GoreSystem {
       l.smearAt.copy(rag.center);
       if (wetFlesh && l.smear > BloodTuning.smearSpacing) {
         l.smear = 0;
-        this.blood.smear(rag.center, crawler.target.x - rag.center.x, crawler.target.z - rag.center.z, rand(0.45, 0.7), 0, true, l.piece);
+        this.blood.bodySmear(rag.center, crawler.target.x - rag.center.x, crawler.target.z - rag.center.z, l.piece, true);
       }
       return;
     }

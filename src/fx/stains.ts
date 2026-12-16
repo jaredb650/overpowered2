@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { DecalSystem, RayHit } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
+import { SeededRandom } from '../core/math';
 import type { Landing } from './layers/blood';
 import type { SplatHow } from '../render/decalSheet';
 
 const CAP = 256;
+const LANDING_SEED = 0x5c19ac3b;
 
 /** Decal size against a strand's half width. The blot fills about a third of its quad. */
 export const STAIN_SCALE = 22;
@@ -60,10 +63,12 @@ export class StainQueue {
   /** Tagged impact effects may be erased by their scene before the drop lands. */
   capturing = false;
   private readonly stains: Stain[] = [];
+  private readonly marks = new SeededRandom();
   private head = 0;
   private nextAt = Infinity;
 
   constructor() {
+    this.marks.seed(LANDING_SEED);
     for (let i = 0; i < CAP; i++) {
       this.stains.push({ at: 0, floor: 0, captured: false, live: false, position: new THREE.Vector3(), normal: new THREE.Vector3(), velocity: new THREE.Vector3(), size: 0, how: 'drop' });
     }
@@ -127,7 +132,9 @@ export class StainQueue {
       // A live surface film owns its mark. Splashback still sees the real impact.
       if (!carried) {
         if (s.beadSeed !== undefined && decals.bead) decals.bead(s.position, s.normal, s.size, s.beadSeed);
-        else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
+        // A shifted launch point can move this landing across a frame
+        // boundary. Isolate only the print and its accompanying cue.
+        else decals.splat(s.position, s.normal, s.size, s.velocity, s.how, undefined, Gore6.streams ? this.marks.next : undefined);
       }
       if (!s.captured && s.how === 'drop') respond?.(now, s);
       inlet?.(now, s);
@@ -135,6 +142,7 @@ export class StainQueue {
   }
 
   clear(): void {
+    this.marks.seed(LANDING_SEED);
     this.capturing = false;
     for (const s of this.stains) {
       if (s.live) s.inlet?.(null, s);
