@@ -1,3 +1,5 @@
+import { Gore8 } from '../../core/gore8';
+import { pressMounted } from './mountedPressure';
 import { Gore7 } from '../../core/gore7';
 import { followFrame, packMounted } from './mountedMotion';
 import { Gore6 } from '../../core/gore6';
@@ -391,14 +393,17 @@ export class BodyVolumes {
     for (const m of this.active) {
       m.clock = time;
       if (this.loadPatch?.region === m.region) this.loadPatch.apply(time, this.shapes[m.region], m.u, m.v);
-      if (m.hot && solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones)) parted = true;
+      if (!m.hot) continue;
+      const shape = this.shapes[m.region], cuts = this.cuts?.sections[m.region];
+      if (solve(shape, m, cuts, this.bones)) parted = true;
+      if (Gore7.mounted && m.region === 0) {
+        const motion = m.mounted ??= new Float32Array(m.u.length * 1.5);
+        // Use this region's row rotations before the next solve reuses them.
+        if (Gore8.pressure) pressMounted(shape, motion, m.u, m.v, cuts, this.bones && lowerToUpper);
+        else followFrame(motion, m.u, shape.scale);
+      }
     }
     this.links.end();
-    const body = this.grid[0];
-    if (Gore7.mounted && body?.hot) {
-      const motion = body.mounted ??= new Float32Array(body.u.length * 1.5);
-      followFrame(motion, body.u, this.shapes[0].scale);
-    }
     return parted;
   }
 
