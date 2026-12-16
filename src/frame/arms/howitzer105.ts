@@ -1,6 +1,7 @@
 /**
  * 105 mm Siege Howitzer arm weapon plug-in: single massive artillery shell with weighty 3.1 s auto-reload.
  */
+import { ArmTrigger } from './trigger';
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { rand, randomInCone } from '../../core/math';
@@ -23,12 +24,12 @@ export class Howitzer {
   readonly mag = new Magazine(H.magazine, H.reload, H.interval);
 
   reset(): void {
-    this.mag.ammo = this.mag.size;
-    this.mag.reloading = -1;
+    this.mag.reset();
   }
 }
 
 export class Howitzer105ArmGun implements FrameArmGun {
+  private readonly trigger = new ArmTrigger();
   readonly kind = 'howitzer105' as const;
   readonly clock = new Howitzer();
 
@@ -47,7 +48,7 @@ export class Howitzer105ArmGun implements FrameArmGun {
       audio.play('reload_shell_in', { volume: 1.0, pitch: 0.52 });
       audio.play('metal_clang', { volume: 0.85, pitch: 0.58 });
     }
-    if (u.held && mag.ready) this.fire(u);
+    if (this.trigger.pull(dt, u, mag.ready)) this.fire(u);
     else if (u.pressed && mag.ammo === 0) audio.play('weapon_dry', { pitch: 0.72 });
   }
 
@@ -65,10 +66,11 @@ export class Howitzer105ArmGun implements FrameArmGun {
   }
 
   silence(): void {
-    // No looping audio.
+    this.trigger.clear();
   }
 
   reset(): void {
+    this.trigger.clear();
     this.clock.reset();
   }
 

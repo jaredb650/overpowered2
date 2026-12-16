@@ -128,6 +128,19 @@ describe('multiple chips: tap uses, hold switches', () => {
     expect(r.chips.current).toBe('sonar');
   });
 
+  it('keeps a seated lock press from changing chips or firing sonar on exit', () => {
+    r.player.parked = true;
+    r.hold(HOLD_SWITCH + 0.2);
+    expect(r.chips.current).toBe('sonar');
+    r.frame('down');
+    r.player.parked = false;
+    r.frame('up');
+    expect(r.events).not.toContain('sonar:tap');
+    r.frame('down');
+    r.frame('up');
+    expect(r.events).toContain('sonar:tap');
+  });
+
   it('a hold just short of the switch is still a tap', () => {
     r.hold(HOLD_SWITCH - 0.1);
     expect(r.chips.current).toBe('sonar');

@@ -97,6 +97,7 @@ export const FLIGHT_DRIVE: DrivePlugin = {
         st.blastDir.set(-sy, 0, -cy);
       }
 
+      s.chargeDir.set(st.blastDir.x, 0, st.blastDir.z).normalize();
       if (st.blastDir.y > 0.05) {
         s.grounded = false;
         s.said.lifted = true;
@@ -122,7 +123,7 @@ export const FLIGHT_DRIVE: DrivePlugin = {
       s.flying = false;
       st.sinceUse += h;
       if (st.sinceUse >= REFILL_DELAY) {
-        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_TIME) * h);
+        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_TIME) * s.fuelRegenScale * h);
       }
       s.charges = Math.floor(s.fuel);
       return true;
@@ -155,7 +156,7 @@ export const FLIGHT_DRIVE: DrivePlugin = {
       if (!s.grounded) v.y -= FRAME.gravity * h;
       st.sinceUse += h;
       if (st.sinceUse >= REFILL_DELAY) {
-        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_TIME) * h);
+        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_TIME) * s.fuelRegenScale * h);
       }
     }
     s.charges = Math.floor(s.fuel);

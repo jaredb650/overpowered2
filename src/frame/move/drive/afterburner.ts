@@ -180,13 +180,13 @@ export const AFTERBURNER_DRIVE: DrivePlugin = {
       st.sinceJet += h;
       st.hoverFall = 0;
       if (s.onGround > REFILL_GROUND_DELAY) {
-        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_GROUND_TIME) * h);
+        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_GROUND_TIME) * s.fuelRegenScale * h);
       }
     } else {
       s.onGround = 0;
       st.sinceJet += h;
       if (st.sinceJet >= REFILL_AIR_DELAY && !(intent.chargeHeld || intent.charge)) {
-        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_AIR_TIME) * h);
+        s.fuel = Math.min(MAX_FUEL, s.fuel + (MAX_FUEL / REFILL_AIR_TIME) * s.fuelRegenScale * h);
       }
     }
 

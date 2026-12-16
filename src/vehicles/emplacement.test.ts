@@ -287,6 +287,18 @@ describe('Destructible Emplaced Machine Guns (Emplacement & Emplacements)', () =
     expect(env.liquidated.some(l => l.kind === 'emplacement')).toBe(true);
   });
 
+  it('lets a Frame boost past off-axis mounts and plow through a direct contact once', () => {
+    const env = makeMockEnv();
+    const mount = env.emplacements.place({ pos: new THREE.Vector3(0, 0, 0), yaw: 0, arc: 1, level: 3 });
+    const point = new THREE.Vector3(3, 1, 0);
+    expect(env.emplacements.ramThrough(point)).toBe(false);
+    expect(mount.hp).toBe(mount.maxHp);
+    point.x = 0;
+    expect(env.emplacements.ramThrough(point)).toBe(true);
+    expect(mount.destroyed).toBe(true);
+    expect(env.emplacements.ramThrough(point)).toBe(false);
+  });
+
   it('destroys via Frame blow (stomp/charge) and simulates scrap without throwing', () => {
     const env = makeMockEnv();
     const gun = env.emplacements.place({ pos: new THREE.Vector3(-8, 0, 10), yaw: 0, arc: 1.0, level: 3 });

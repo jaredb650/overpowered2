@@ -3,6 +3,7 @@
  * glacis, spaced reactive-armour ERA blocks, towering twin slab shoulder bastions flanking the recessed head well,
  * triple-slat armoured bunker viewport, bolted tow shackles, and twin bulky rear exhaust stacks.
  */
+import { yoke } from '../armor';
 import * as THREE from 'three';
 import { ModelBuilder, type ModelMaterials } from '../../../progression/modelkit';
 import {
@@ -31,6 +32,7 @@ export const BASTION_PLACES: ChassisPlaces = {
 
 /** Exterior brutalist siege-fortress torso, sloped glacis, reactive armour blocks, towering slab pauldrons, and stacks. */
 function exterior(b: ModelBuilder): void {
+  yoke(b, 2.15, 2.51);
   // Heavy armoured waist collar & monolithic lower hull plinth.
   b.solid(prism(ngon(1.18, 8, Math.PI / 8), 0.34, 0.045), STEEL, { at: [0, 0.1, 0.12], rot: FLAT });
   b.solid(prism([

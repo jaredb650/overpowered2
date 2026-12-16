@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import type { PlayerDamage } from '../core/contracts';
 import { clamp } from '../core/math';
+import type { GaitKind } from './loadout';
 import { FRAME } from './data';
 
 export type FramePart = 'hull' | 'leftLeg' | 'rightLeg' | 'pod' | 'reactor' | 'canopy';
@@ -53,6 +54,13 @@ export interface FrameHitResult {
 
 /** Snapshot read by the cockpit HUD each frame. */
 export interface FrameHullHud {
+  gait?: GaitKind;
+  speed?: number;
+  drive?: string;
+  reserve?: number;
+  boost?: string;
+  boosting?: boolean;
+  focus?: string;
   hp: number;
   max: number;
   leftLeg: number;

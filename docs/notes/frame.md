@@ -3,24 +3,25 @@
 Persistent Bureau heavy walker (`4000 HP`, no time limit) with sculpted bevelled armor, first-person cockpit with progressive canopy cracks,
 and full vehicle disembark/re-board (`E`). Files: `src/frame/`.
 
-**Try it:** `/?map=range&frame=1`. Every run starts in a Frame at the player's spawn. Add `&frameturn=free` to take the turn limit
-off and compare.
+**Try it:** `/?map=range&frame=1`. Every run starts in a Frame at the player's spawn. Add `&frameturn=limited` for the original 80° traverse.
 
 | Key | Does |
 |---|---|
-| WASD | Walk, relative to the view: 7 m/s ahead, 4.5 back, 5 sideways (walking continuously tramples enemies hugging the ankles) |
-| Mouse | Look. Free within 80 degrees of the legs; past that the mouse drags the whole Frame round at 140 degrees a second |
-| Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (half with them off) |
+| WASD | Move relative to the sight. Standard legs reach 7 m/s forward in 0.38 s, strafe at 6.3 m/s and reverse at 5.6 m/s. Release to stop in 0.21 s from full forward speed. |
+| Mouse | Look freely. The torso follows the mouse while the legs turn under it. |
+| T | Toggle tracking on the visible contact closest to the reticle. Tap again or flick away to release. Cover, death or leaving range breaks tracking. |
+| X / F5 | Swap cockpit and chase views. In chase view, Z or H swaps shoulders. |
+| Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (73% with them off on standard legs) |
 | Crouch (Ctrl, C) in the air | Stomp: down at 32 m/s. From 4 m or more, the big slam (16 m ring, 240..60 damage, 12 m knockdown) |
-| Shift | Charge: 0.75 s at 18 m/s, two charges, each back 3.5 s after. Re-plants the legs under the view |
-| F | Alternating 2-arm melee sweep: 190 degree front arc to 7.2 m PLUS a 4 m 360 degree close-proximity sweep around the legs (340 damage, 1100 force, close gib, 0.72 s cooldown) |
+| Shift | Boost along WASD or straight ahead. Counter-steer after 120 ms to brake a standard, Overcharge or Redline rush. The standard drive carries two 0.75 s boosts at 18 m/s and refills one every 3.5 s. |
+| F | Tap for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during Assault Boost for a kick. |
 | LMB | Left arm weapon (default: 20 mm six-barrel Vulcan rotary cannon) |
 | RMB | Right arm weapon (default: 40 mm autocannon) |
 | 1 / 2 | Tap to cycle ammo/fire mode for the left arm (`1`) or right arm (`2`) independently |
 | R | Manual reload for magazine/tube arm weapons (no longer cycles ammo) |
 | G / V / B | Shoulder weapons 1 (`G`), 2 (`V`), and 3 (`B`, unlocked by Twin-Mount / Open Frame cockpits) |
 | 3 / 4 / 5 | Tap to cycle shoulder ammo (e.g. Mortar Rack HE / WP / Cluster; `3` falls back to the first cycleable shoulder) |
-| Q | Regenerating smoke wall, flares, and a 6.5 m concussive pulse around the legs |
+| Q | Activate the fitted expansion. The default releases smoke, flares and a close pulse. |
 | E | Disembark safely beside the Frame (leaving it parked with preserved HP and position) or climb back in within 5.2 m |
 | Wheel | Zoom x2 |
 
@@ -28,11 +29,19 @@ off and compare.
 `Frame.deploy(feet, yaw)`. There is no call-in timer and no despawn timer: it remains parked with a HUD marker (`DISTRAINT 4 · XX%`)
 and `[E] BOARD` prompt until destroyed (`0 HP` triggers an explosion and safely ejects the pilot if inside).
 
-## Loadout & Part Catalogue (Overhaul v2 · 2026-11-25)
+## Loadout and part catalogue
 
-The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero Three.js), configured in the **Bureau Hangar Garage** (`src/ui/screens/frameLoadout.ts` + `src/ui/css/frameGarage.css` + live orbit/zoom 3D turntable in `src/ui/screens/framePreview.ts`) with 6 one-click quick-build presets (`BUREAU STANDARD`, `CYBER SAMURAI`, `NAPALM JUGGERNAUT`, `HOVER GUNSLINGER`, `DRIFT WRECKER`, `CHITIN SKIFF`) and saved in `op2.frame.loadout.v1`. All parts are currently free.
+The Bureau Hangar Garage offers 94 part IDs across nine categories and nine presets. Select **Test gait** to walk the fitted rig in place while orbiting or zooming. All parts are free. The garage stores changes under `op2.frame.loadout.v1`.
 
-**The default** (`DEFAULT_FRAME_LOADOUT`) remains the original Distraint Frame: 20 mm Rotary left, 40 mm Autocannon right, Six-tube Missile Pod, Standard Legs, Standard Cockpit, Standard Visor Head, Standard Engine, Tactical Smoke, Bureau Slate paint (`frameStats` multipliers all `1`). Campaign story beats (`board`, `kneel`) still build the default Frame; Foreclosure's `installWeapon('howitzer105')` swaps only the right arm. Call-ins (`frameDrop.ts`) and `/?map=range&frame=1` wear the saved loadout.
+| Preset | What to try |
+|---|---|
+| Breakwater | Strafe with the Rampart Spider. The front and rear pads take weight in diagonal pairs. Press crouch to sweep outward. |
+| Night Shift | Chain sideways boosts with Hound legs and the Blink-Step drive. Press Q after spending a charge. |
+| High Vigil | Hold Space after takeoff to extend the Aero-Quad pads and glide. Check the fuel gauge before using Q. |
+
+The walker, Hound and both quadrupeds share a two-link knee solver in `models/struts.ts`. Stance follows movement in leg space. Each half stride changes the supporting side or diagonal pair. Dust follows the pads while damage retains the controller's full stride cadence. The pads share the controller's ground plane. Individual feet do not sample terrain.
+
+**The default** (`DEFAULT_FRAME_LOADOUT`) remains the original Distraint Frame: 20 mm Rotary left, 40 mm Autocannon right, Six-tube Missile Pod, Standard Legs, Standard Cockpit, Standard Visor Head, Standard Engine, Tactical Smoke, Bureau Standard paint (`frameStats` multipliers all `1`). Campaign story beats (`board`, `kneel`) still build the default Frame; Foreclosure's `installWeapon('howitzer105')` swaps only the right arm. Call-ins (`frameDrop.ts`) and `/?map=range&frame=1` wear the saved loadout.
 
 ### Arm Weapons (`LMB` left / `RMB` right · tap `1` left ammo / tap `2` right ammo · `R` reload) — 14 Weapons
 
@@ -46,9 +55,9 @@ The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero T
 | `clusterL/R` | **Bomblet Cannon** | 1-shell breech, 3.6 s reload; bursts 7 m short of first enemy/wall, throwing 28 wall-bouncing bomblets across ~14 m × 9 m. |
 | `shotgunL/R` | **Mech Shotgun** | 6-shell tube, 0.42 s semi-auto, 26 heavy pellets in 5.5° cone, 85 dmg/pellet to 25 m, interruptible shell-by-shell reload. |
 | `grenadeL/R` | **60 mm Grenade Launcher** | 6-round rotary drum, 0.52 s cadence, 2.9 s reload. Tap `1`/`2` switches **HE** (7.5 m, 290 dmg + concussive impulse) and **NAPALM** (8.5 m burning zone for 10 s + 42 DPS + 150 direct impact). |
-| `swordL/R` | **Plasma Energy Sword** | Zero-ammo heat-gated energy broadsword with live ignited plasma blade. Tap `1`/`2` switches **CLEAVE** (tap = 2-hit 160° horizontal lunge sweep, 9 m, 420 dmg; hold = 360° whirlwind, 10 m, 680 dmg) and **BEAM WAVE** (vertical crescent wave projectile to 38 m piercing enemies, 320 dmg). |
-| `bunkerL/R` | **Pile Bunker** | Hydraulic melee spike. Tap = quick jab (6 m, 450 dmg, 1.4 s cd); hold 0.65 s = super-heated detonation thrust (7.5 m, 1,450 dmg + 6 m concussive cone, 3.8 s cd). |
-| `shieldL/R` | **Energy Pulse Shield** | Projected translucent hexagonal barrier (`850 HP` heat capacity). Hold to block frontal 110° damage (`75%` reduction + `90%` parry window in first 0.4 s + pulse shockwave on parry). |
+| `swordL/R` | **Plasma Energy Sword** | Tap for 340, 380 and 520 damage. Hold 0.45 s for Wave Cleave (28 m) or Impale Lunge (18 m). Switch modes with the corresponding arm key. |
+| `bunkerL/R` | **Hydraulic Pile Bunker** | Tap for a 260 damage jab with 0.65 s recovery. Hold 0.5 s for a 920 damage drive with 2.2 s recovery. |
+| `shieldL/R` | **Armored Energy Shield** | Hold to guard. Press R or the arm mode key while guarding to bash. Tap the arm mode key while idle to switch between Standard and Buckler. |
 | `flamerL/R` | **Thermite Flamethrower** | Continuous pressurized stream to 24 m; 100-unit fuel tank; ignites enemies & leaves 6 s burning puddles; ignores armor. |
 | `plasmaL/R` | **Plasma Rifle** | Semi-auto bolt (3.2/s, 4.5 m plasma bubble, 130 dmg + stagger). Hold 0.9 s for **Supercharge** (10 m plasma sphere, 480 dmg + 3 s plasma DoT). |
 | `railL/R` | **Linear Rail Rifle** | Precision electromagnetics (14-rd mag). Tap = 180 dmg hitscan (2.8/s); hold 0.8 s = 620 dmg hyper-velocity slug piercing 5 targets + 1 wall. |
@@ -71,7 +80,7 @@ The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero T
 | `plasmaMissiles` | **Vertical Plasma VLS** | Fires 6 vertical plasma missiles arching down onto painted targets; creates overlapping 7 m plasma DoT fields (160 impact + 35 DPS for 4 s), 9.5 s reload. |
 | `shoulderGatling` | **Shoulder Gatling** | Autonomous 18 rds/s 20 mm suppression rotary firing toward crosshair while tapped/held; shares own heat gauge (3.8 s continuous, 2.0 s vent). |
 
-### Full-Body Chassis (`src/frame/models/chassis/` & `cockpit-*.ts`) — 8 Silhouettes
+### Full-Body Chassis (`src/frame/models/chassis/` & `cockpit-*.ts`) — 10 Silhouettes
 
 | Id | Name | Shoulders | Numbers & Silhouette |
 |---|---|---|---|
@@ -79,23 +88,26 @@ The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero T
 | `cockpitTwin` | **Twin-Mount** | 2 | Twin shoulder yoke unlocking Shoulder 2 (`V`); canopy cracks at ×0.7. |
 | `cockpitOpen` | **Open Frame** | 3 | Roll-cage exoskeleton unlocking Shoulders 2 (`V`) & 3 (`B`); front/top seat hits pass to pilot (`openSeat.ts`), hull ×0.9. |
 | `cockpitSensor` | **Sensor Recon** | 1 | Thermal brain chip wall-seeing enemy outlines to 70 m (`cockpitSensor.ts`); hull ×0.9. |
-| `chassisKestrel` | **Kestrel Interceptor** | 2 | Forward-swept needle torso with glowing intake gills & rear wing-strakes. Hull ×0.82, walk ×1.18, dash cd ×0.80, energy charge ×1.15. |
-| `chassisBastion` | **Bastion Juggernaut** | 2 | Massive sloped dreadnought hull with bulldozer chin prow & twin reactive shoulder shields. Hull ×1.45, walk ×0.86, recoil ×0.75. |
-| `chassisValkyrie` | **Valkyrie Aero** | 2 | Sleek curved white/metallic high-altitude core with swept wing-fins & twin vector pods. Hull ×0.90, jet fuel ×1.35, air control ×1.30. |
-| `chassisChitin` | **Chitin Bio-Core** | 3 | Layered organic overlapping carapace plates with pulsing bio-vents & 3-shoulder bio-mounts. Hull ×1.08, energy charge ×1.25, thermal visor 50 m. |
+| `chassisKestrel` | **Kestrel Aero-Core** | 2 | Hull ×0.78, canopy ×0.8, walk ×1.12, dash ×1.15. |
+| `chassisBastion` | **Bastion Siege-Core** | 2 | Hull ×1.45, canopy ×1.5, walk ×0.9, view recoil ×0.6. |
+| `chassisValkyrie` | **Valkyrie Wing-Core** | 2 | Energy charge and cooling ×1.2. |
+| `chassisChitin` | **Chitin Bio-Core** | 2 | Fuel recovery ×1.35, hull ×0.9. |
+| `chassisArbiter` | **Arbiter Carrier** | 3 | Enclosed triple rack, hull ×1.12, canopy ×1.2, walk ×0.82. |
+| `chassisShrike` | **Shrike Pursuit** | 1 | Swept stabilisers, walk ×1.18, fuel recovery ×1.45, hull ×0.8. |
 
-### Heads (`src/frame/models/heads/`) — 6 Sculpted Assemblies
+### Heads
 
-| Id | Name | Stat & Look |
+| ID | Head | Effect |
 |---|---|---|
-| `headStandard` | **Bureau Visor** | Baseline recessed armored slit visor (`×1.0`). |
-| `headDuelist` | **V-Fin Duelist** | Swept ceremonial V-crest antenna, glowing visor slit, chin guard (+15% lock speed, +15% weakspot crit). |
-| `headCyclops` | **Mono-Eye Cyclops** | Heavy rounded dome with glowing mono-eye scanning rail (+20% lock range, passive 40 m thermal). |
-| `headStealth` | **Faceted Recon** | Low-profile angular stealth faceted hood (-35% enemy lock-on speed, +10% dash regen). |
-| `headBunker` | **Bunker Turret** | Thick armored pillbox dome recessed into the collar (+400 flat hull HP, -25% canopy crack rate). |
-| `headHalo` | **Seraph Crown** | Floating dual-ring energy halo crown with spire crest (+25% energy recharge, +15% Core Expansion radius). |
+| `headStandard` | Flush Visor | Baseline |
+| `headDuelist` | V-Crest Duelist | Arm tracking ×1.15 |
+| `headCyclops` | Cyclops Recon Dome | 70 m thermal scan |
+| `headStealth` | Flat Arrowhead Hood | Lock range ×1.25 |
+| `headBunker` | Demolition Cage | Canopy durability ×1.35 |
+| `headHalo` | Seraph Crown | Crack wear ×0.8, arm tracking ×1.08 |
+| `headParallax` | Parallax Array | 36 m thermal scan, arm tracking ×1.12 |
 
-### Legs (`src/frame/move/gait/`) — 8 Locomotion Systems
+### Legs (`src/frame/move/gait/`) — 9 Locomotion Systems
 
 | Id | Name | Numbers & Behavior |
 |---|---|---|
@@ -103,10 +115,11 @@ The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero T
 | `legsSprinter` | **Sprinter Legs** | Reverse-jointed light gait: walk ×1.30, jet launch ×1.6, stomp ×0.6, leg armour ×0.7. |
 | `legsHeavy` | **Pile-Driver Legs** | Heavy slow gait: walk ×0.75, jet launch ×0.5, stomp ring ×1.5 with damage/push ×2.2, aimed mid-air slam, leg armour ×1.6, knockback-immune. |
 | `legsTreads` | **Treads** | Tank base: flat ×1.25, slopes/rubble ×0.6, hull turn ×0.5, no hop, no aim sway, crushes enemies driven over (300 dmg), hull armour ×1.2. |
-| `legsSpider` | **Spider Legs** | 4-leg quadruped: strafe ×1.4, climbs 45° slopes and 2.2 m ledges, zero view recoil kick, 360° 5 m leg sweep knockdown. |
-| `legsHover` | **Mag-Skiff Hover Skirt** | Ground-effect hovercraft floating 0.65 m off the deck: walk ×1.35, strafe ×1.65, zero aim sway, glides over terrain & hazards, leg armour ×0.85. |
-| `legsWheels` | **High-Speed Drift Wheels** | 4 rugged armored assault wheels: flat ×1.55, drift-boosts through corners (`Shift` power-slide leaves spark trails & knocks enemies aside for 260 dmg), zero hop. |
-| `legsAeroQuad` | **Aero-Quad Hover Legs** | 4 articulated stabilizer legs with vector thrusters: hold `Space` in mid-air to lock altitude and strafe at 13 m/s as a hovering gun-platform (`hoverGunPlatform`), zero recoil while hovering. |
+| `legsSpider` | **Rampart Spider** | Strafe ×1.4, climbs 45° slopes and 2.2 m ledges, zero view recoil, 5 m sweep. |
+| `legsHover` | **Mag-Skiff Hover Hull** | Floats 0.65 m above ground, walk and strafe ×1.3, 10 m repulsor pulse. |
+| `legsWheels` | **Drift-Wheel Rig** | Walk ×1.6, drift and drive crush, hull ×0.85. |
+| `legsAeroQuad` | **Aero-Quad Legs** | Walk ×1.15, glide at 14 m/s with half fuel drain, leg armour ×0.75. |
+| `legsHound` | **Hound Reverse Joint** | Strafe ×1.5, turn ×1.3, jump ×1.25, leg armour ×0.8, 1.8 m ledges. |
 
 ### Engines (`src/frame/move/drive/`) — 9 Propulsion Drives
 
@@ -118,42 +131,43 @@ The Frame is built from **9 customizable slots** (`src/frame/loadout.ts`, zero T
 | `engineAfterburner` | **Afterburner** | `afterburner` | Shift airborne enters 48 m/s jet mode (7 s fuel, arms locked forward, crouch = ×1.5 dive-bomb stomp). |
 | `engineOvercharge` | **Overcharge Engine** | `overcharge` | Walk ×1.45, 3 × 26 m/s Shift charges (2.5 s refill), weak hop (×0.5 fuel). |
 | `engineDiesel` | **Long-Haul Engine** | `diesel` | Hold Shift for steady 11 m/s sustained run up to 12 s (tramples small enemies), ×1.3 hop fuel. |
-| `engineBlink` | **Quick-Boost Blink** | `blink` | 4 micro-charges (1.4 s refill); `Shift` triggers instant 14 m burst with 0.25 s i-frame flash & plasma afterimage; walk ×1.12. |
-| `engineRedline` | **Redline Overdrive** | `redline` | Draining fuel to 0% triggers a 4 s Redline Surge (+35% speed, +25% energy recharge, red exhaust trails) followed by rapid 70% refill. |
-| `engineAssault` | **Assault Boost Core** | `assault` | Hold `Shift` to sprint forward at 36 m/s (consuming fuel) while firing BOTH arm weapons forward with 40% frontal damage reduction; releasing `Shift` into melee triggers a 550 dmg Boost Kick! |
+| `engineBlink` | **Blink-Step Booster** | `blink` | Three omnidirectional 42 m/s charges, 1.1 s refill. |
+| `engineRedline` | **Redline Surge Reactor** | `redline` | Running dry triggers a 0.35 s stall, then restores 75% fuel and boosts energy weapons for 4.5 s. |
+| `engineAssault` | **Assault-Ram Drive** | `assault` | Hold Shift for a 28 m/s rush and 30% frontal damage reduction. |
 
-### Core Expansions (`Q` key · `src/frame/expansions/`) — 5 Tactical Abilities
+### Core expansions
 
-| Id | Name | Numbers & Behavior |
+| ID | System | Effect |
 |---|---|---|
-| `expSmoke` | **Tactical Smoke** | Classic regenerating smoke wall, flares, and 6.5 m concussive pulse around the legs. |
-| `expNova` | **Assault Armor Nova** | 1.2 s charge then 18 m omnidirectional energy detonation (650 dmg + clears incoming projectiles + massive knockback), 22 s cd. |
-| `expAegis` | **Pulse Armor Aegis** | Wraps the Frame in a 1,800 HP translucent energy overshield shell for 12 s; absorbs all hits cleanly, 28 s cd. |
-| `expDome` | **Bunker Dome** | Drops a stationary 12 m geodesic force-field dome (`3,200 HP`, 15 s); allies shoot out, enemy fire blocked, 32 s cd. |
-| `expTerminal` | **Terminal Overdrive** | Auto-triggers at 1 HP (or manual `Q` under 25% HP): 2 s invulnerability + 1,200 HP overshield + 14 m shockwave, once per 90 s. |
+| `expSmoke` | Smoke & Flares | Smoke wall, flares and 6.5 m pulse. Three charges, 14 s refill. |
+| `expNova` | Breacher Nova | 16 m shockwave. Two charges, 20 s refill. |
+| `expAegis` | Aegis Barrier | 1,800 HP mobile shield for 8 s. Two charges, 24 s refill. |
+| `expDome` | Bunker Dome | 11 m stationary dome with 3,200 HP for 14 s. Two charges, 26 s refill. |
+| `expTerminal` | Last-Stand Fuse | Automatically survives a lethal hit with 1 HP and a 2,500 HP shield for 5.5 s. Recharges in 45 s. |
+| `expReserve` | Reserve Capacitor | Restores half a tank and one discrete dash charge. Recharges in 18 s. Activates only when it can restore a resource. |
 
-### Paint & Liveries (`src/frame/models/palette.ts`) — 10 Presets + Custom 4-Color Tint
+### Paint and replication
 
-`paintBureau` (Bureau Slate), `paintCrimson` (Crimson Ace), `paintArctic` (Arctic Ops), `paintHazard` (Hazard Demolition), `paintOlive` (Olive Drab), `paintStealth` (Stealth Obsidian), `paintCobalt` (Cobalt Vanguard), `paintDesert` (Desert Storm), `paintChrome` (Chrome Experimental), `paintToxic` (Toxic Hive) — plus live 4-color custom tint pickers (`primary`, `secondary`, `accent`, `glow`) that repaint every chassis, head, leg, engine, and weapon model in real time.
+The twelve liveries in `models/palette.ts` include Kiln Black and Dry Dock. The garage can override primary, secondary, accent and glow colours locally. Co-op uses the livery ID.
 
-**Co-op wire.** `kitIds(loadout)` encodes 11 part indices into `FRAME_PART_ORDER` (`leftArm`, `rightArm`, `legs`, `cockpit`, `engine`, `shoulder0..2`, `head`, `expansion`, `paint`; `-1` for empty). Legacy 8-id, 7-id, and bare 13-number poses decode cleanly via `kitFrom()`. `MechPose` carries `MECH_FIRING`, `MECH_FIRING_RIGHT`, `MECH_JETS`, `MECH_PARKED`, `MECH_FLYING`, `MECH_HOVERING`, `MECH_JETMODE`, and `MECH_ARMS_LOCKED`. All v2 weapons & expansions replicate via `MechKind` wire notes (`grenade`, `sword`, `bunker`, `shield`, `flamer`, `plasma`, `rail`, `twinGrenade`, `laserOrbit`, `arcNeedle`, `plasmaMissiles`, `shoulderGatling`, `expNova`, `expAegis`, `expDome`, `expTerminal`).
+Keep `FRAME_PART_ORDER` append-only. The new IDs occupy indices 87 through 93. The co-op kit still uses eleven numbers, with up to three shoulder mounts. `kitFrom` accepts the older seven- and eight-number kits. The remote puppet uses the existing sweep event and expansion event (subtype 5 for Reserve).
 
 ## Files
 
 | File | Holds |
 |---|---|
 | `data.ts` | Core constants (`FRAME`), `FRAME.hull`, `framePlan`, URL flags |
-| `loadout.ts` | Full 78-part v2 catalogue (`FRAME_PART_ORDER`, `FRAME_PARTS`), 6 presets (`FRAME_PRESETS`), `MAX_SHOULDERS = 3`, `frameStats`, 11-id `kitIds`/`kitFrom`, storage |
+| `loadout.ts` | Full 94-part catalogue (`FRAME_PART_ORDER`, `FRAME_PARTS`), 9 presets (`FRAME_PRESETS`), `MAX_SHOULDERS = 3`, `frameStats`, 11-id `kitIds`/`kitFrom`, storage |
 | `arms/` | Arm weapon plug-in registry (`registry.ts`, `types.ts`, `shared.ts`) + 14 arm plug-ins (`rotary`, `cannon40`, `howitzer105`, `vulcan30`, `beam`, `cluster`, `shotgun`, `grenade`, `sword`, `bunker`, `shield`, `flamer`, `plasma`, `rail`) |
 | `shoulders/` | Shoulder weapon plug-in registry (`registry.ts`, `types.ts`) + 13 shoulder plug-ins (`pod6`, `storm`, `mirv`, `wire`, `mortar`, `fpv`, `pointdef`, `flares`, `twinGrenade`, `laserOrbit`, `arcNeedle`, `plasmaMissiles`, `shoulderGatling`) |
-| `move/` | Movement plug-in registry (`registry.ts`), 8 leg gaits (`gait/{walker,sprinter,heavy,treads,spider,hover,wheels,aeroQuad}.ts`), 9 engine drives (`drive/{jets,flight,hover,afterburner,overcharge,diesel,blink,redline,assault}.ts`) |
-| `expansions/` | Core Expansion plug-ins (`nova.ts`, `aegis.ts`, `dome.ts`, `terminal.ts`, `visuals.ts`) |
-| `models/` | Palette resolver (`palette.ts`), shared beveled primitives (`shared.ts`), 8 chassis (`chassis/` + `cockpit-*.ts`), 6 heads (`heads/`), all arm/shoulder/leg/engine 3D builders |
+| `move/` | Movement plug-in registry (`registry.ts`), 9 leg gaits including Hound (registered alongside Walker in `registry.ts`) and the original eight (`gait/{walker,sprinter,heavy,treads,spider,hover,wheels,aeroQuad}.ts`), 9 engine drives (`drive/{jets,flight,hover,afterburner,overcharge,diesel,blink,redline,assault}.ts`) |
+| `expansions/` | Core Expansion plug-ins (`nova.ts`, `aegis.ts`, `dome.ts`, `terminal.ts`, `reserve.ts`, `visuals.ts`) |
+| `models/` | Palette resolver (`palette.ts`), shared beveled primitives (`shared.ts`), 10 chassis (`chassis/` + `cockpit-*.ts`), 7 heads (`heads/`), all arm/shoulder/leg/engine 3D builders |
 | `bomblets.ts` | Shared pooled wall-bouncing `bombletCarpet` used by Bomblet Cannon and Mortar Cluster |
 | `cockpitSensor.ts`, `openSeat.ts` | Sensor Cockpit & Chitin Bio-Core Thermal outlines and Open Frame exposed seat hit routing |
 | `controller.ts`, `seat.ts`, `weapons.ts`, `parts.ts`, `arms.ts`, `cockpit.ts`, `puppet.ts` | Walker physics, persistent Frame vehicle, 1P/3P camera (`X`/`Z`), weapon & expansion coordinator, locational armour, model assembly, co-op puppet |
 | `src/fx/recipes/megaBlast.ts`, `megaBlastWave.ts`, `redBeam.ts` | Wave-timed 4-stage `megaBlast` explosion and pooled Red Beam FX |
-| `src/ui/screens/frameLoadout.ts`, `framePreview.ts`, `src/ui/css/frameGarage.css` | 3-column Bureau Hangar Garage with 9-slot selector, 6 presets, live stat bars, custom 4-color paint picker, and interactive orbit/zoom 3D turntable |
+| `src/ui/screens/frameLoadout.ts`, `framePreview.ts`, `src/ui/css/frameGarage.css` | 3-column Bureau Hangar Garage with 9-slot selector, 9 presets, live stat bars, custom 4-color paint picker, and interactive orbit/zoom 3D turntable |
 
 Outside `src/frame/`: the `frame` tone and Hull Integrity bar in `src/vehicles/hud.ts` and `gunner.css`, fields on `GunnerSeat`
 (`legs`, `marks`, `hull`, `hullText`), `Heat`, `player.carry(feet)`, and `callIns.frame` / `progression.frame`.
@@ -166,9 +180,15 @@ round of the capsule's end pushes straight out from the axis, so a wall just ove
 under the middle and under four feet 0.95 m out, turned with the legs; the Frame stands on the highest walkable one. Each ray starts a
 step over the feet, which is over where the feet were a tick before, so no fall at any speed passes a floor.
 
-**Turning.** The walker is given where the mouse would put the view, before the legs hold it. Inside the arc the legs stay planted;
-the mouse past the edge turns them at up to 140 degrees a second. Walking, the legs also come round under the view at 70 degrees a second.
-`?frameturn=free`: no arc, the legs catch the view at once.
+**Pilot controls.** Mouse yaw goes straight to the sight, even on a 180° turn. Each gait controls how fast the legs follow.
+The optional limited mode keeps the old 80° arc and 140°/s traverse. Chase view retracts at walls and glides back out.
+The drive strip under the reticle shows speed, fuel, charges and time to the next charge, or the active drive’s special resource.
+
+- Standard jump jets accept Space up to 140 ms before landing and 100 ms after walking off a ledge.
+- Charge-based drives remember one Shift press and its direction for 140 ms. A melee lunge takes over the rush.
+- The cannon, howitzer, shotgun, grenade and cluster arms accept one tap during the last 115 ms before they can fire again.
+- T uses the sonar binding while seated. Tracking selects a visible contact within 155 m and drops beyond 180 m, scaled by optics.
+  It never fires either arm or switches contacts. Steering the mouse lets the pilot lead a moving target.
 
 **The seat & hull** (`seat.ts`). A `GunnerSeat` with plan `framePlan()`: tone `frame`, `exposed`, `noWayOut: false`, `seconds: Infinity`,
 `aimZooms: false`. `player.interceptor` routes every hit while piloted into `Frame.health` (`4000 HP`): small arms take `0.18x`,
@@ -226,7 +246,7 @@ For another system that needs to know where a teammate's Frame is: `ctx.progress
   routing resolves heavy ordnance onto `leftLeg` / `rightLeg` (900 HP each → `0.62×` speed + limp roll; both crippled → `0.42×`), `pod`
   (500 HP → shoulder rocket pod knocked offline), `canopy` (3 crack stages), and rear `reactor` (`1.5×` bonus damage). Live status
   renders on the Frame HUD schematic (`src/vehicles/{seat.ts,hud.ts,gunner.css}`).
-- **Destruction & blows:** Frame stomp, charge, alternating 2-arm 360° melee, and foot crush smash Holdfast's destructible `'stall'`
+- **Destruction & blows:** Frame stomp, charge, three-hit melee combo, and foot crush smash Holdfast's destructible `'stall'`
   structures (`src/world/structures.ts`), stagger ground vehicles (`GroundVehicle.stagger`), toss vehicle wrecks (`Wreck.toss`), and
   stop charges against heavy tanks (`Walker.stopCharge`).
 - **Kneel, board, eject, sappers & anti-air (`seat.ts`, `callins/antiAir.ts`):** `kneel(feet, yaw, done)` poses the crouching Frame for
@@ -236,11 +256,11 @@ For another system that needs to know where a teammate's Frame is: `ctx.progress
 - **Standing dread (`enemies/outpost/index.ts`):** enemy morale reads the standing Frame's position and accelerates rout/surrender
   among nearby Holdfast militia.
 
-## Measured
+## Historical measurements before the controls update
 
-All on 2026-11-14. Browser runs at dpr 2, 1440 x 900, through `tools/shot.mjs`:
+Recorded on 2026-11-14. Browser runs at dpr 2, 1440 x 900, through `tools/shot.mjs`:
 `node tools/shot.mjs --url "/?map=range&frame=1" --script tools/scripts/frame-live.mjs --wait 500 --timeout 300 --dpr 2 --w 1440 --h 900 --out tools/out/frame/y.png`
-(`FRAME_STEP=turn` for the turn check, add `&frameturn=free` to compare; `FRAME_STEP=stomp` for the knockdown count).
+(`FRAME_STEP=turn` for the turn check, add `&frameturn=limited` to compare; `FRAME_STEP=stomp` for the knockdown count).
 
 | Target | Result |
 |---|---|
@@ -250,16 +270,11 @@ All on 2026-11-14. Browser runs at dpr 2, 1440 x 900, through `tools/shot.mjs`:
 | A stomp from 4 m knocks everyone in 10 m down | Browser, `FRAME_STEP=stomp`: three stomps from 4.2 to 4.4 m into 12 men on a ring 2.5 to 9.6 m, at 4000 health so the knock and not the kill is counted: 12 of 12 down every time within a second (9 to 10 at 0.45 s; the rest were in the stagger that leads into a fall). Gore holds 12 living bodies down at once (`GoreTuning.maxKnockdowns`), so a stomp into more than that leaves the rest staggered |
 | `?frameturn=free` works | `controller.test.ts` and the browser: a hard sweep took the legs 110 degrees round with the view held 80 degrees past them; with `free` the view went where the mouse put it and the legs trailed it by about 33 degrees at that sweep |
 
-Other numbers: from rest, 0.9 s of W is under 6.5 m/s and 1.15 s is 7; 0.65 s stops it. Ten plants in 7 s at a walk. A charge covers
-10.2 to 11.8 m. The jets put the feet 7.0 to 7.5 m up at 0.8 s. Screenshots: `tools/out/frame/y-*.png` (cockpit, walk, feet, rotary,
+Screenshots: `tools/out/frame/y-*.png` (cockpit, walk, feet, rotary,
 cannon, paint, pod, jet, stomp, charge, backhand, smoke, fight), `turn-turn.png`, `stomp-stomp4.png`.
 
 ## Rough
 
-- The stand-in body is boxes and the legs swing, they do not plant: feet slide. Stage 4.
-- Nothing hurts it, nothing it walks into breaks, and the parts outline on the HUD is not there yet. Stage 5.
-- The legs turn the whole Frame only while the mouse pushes: a flick past the edge is cut to what 140 degrees a second allows. If it
-  feels sticky, `?frameturn=free` is the other answer.
 - Enemies aim at the cockpit (the carried body) and lead it as if it stood still: `player.velocity` is not the Frame's.
 - From the cockpit the legs are under and behind the eye, so looking down shows the ground at the feet and not the feet.
 - Score: the range runs with progression off, so kills there pay nothing; the sources are the player's elsewhere.

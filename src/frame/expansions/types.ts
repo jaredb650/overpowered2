@@ -25,6 +25,7 @@ export interface ExpansionContext {
   readonly feet: THREE.Vector3;
   readonly torsoYaw: number;
   /** Trigger standard smoke screen (used by `expSmoke`). */
+  readonly restoreDrive?: () => boolean;
   readonly popSmoke: () => boolean;
   /** Clear any attached leg sapper charge (Breacher Nova & Aegis Barrier). */
   readonly clearSapper: () => boolean;

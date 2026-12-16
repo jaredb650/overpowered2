@@ -25,6 +25,7 @@ import { ASSAULT_DRIVE } from './drive/assault';
 
 export const GAIT_REGISTRY: Readonly<Record<GaitKind, GaitPlugin>> = {
   walker: WALKER_GAIT,
+  hound: { ...WALKER_GAIT, kind: 'hound', stepHeight: 1.8, noSurge: true },
   sprinter: SPRINTER_GAIT,
   heavy: HEAVY_GAIT,
   treads: TREADS_GAIT,

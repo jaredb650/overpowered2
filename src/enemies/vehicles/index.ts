@@ -183,6 +183,8 @@ export interface ExtraTarget {
   blast(center: THREE.Vector3, spec: ExplosionSpec): number;
   paintable?(out: MissileTarget[]): void;
   radarTargets?(out: VehicleRadarTarget[]): void;
+  /** Light scenery has its own contact bounds and never arrests a rush. */
+  ramThrough?(at: THREE.Vector3): boolean;
   frameBlow?(at: THREE.Vector3, radius: number, damage: number, dir: THREE.Vector3 | null, source: string): number;
   highlightMeshes?(out: THREE.Object3D[]): void;
 }
@@ -1045,10 +1047,13 @@ export class VehicleSystem implements VehicleTargets {
         return 'soft';
       }
     }
+    let soft = false;
     for (const x of this.extras) {
-      if (x.frameBlow?.(at, 4.5, 320, dir, 'frame_charge')) return 'tank';
+      if (x.ramThrough) {
+        if (x.ramThrough(at)) soft = true;
+      } else if (x.frameBlow?.(at, 4.5, 320, dir, 'frame_charge')) return 'tank';
     }
-    return null;
+    return soft ? 'soft' : null;
   }
 
   /** A Frame stomp or backhand against nearby vehicles (and light wrecks if `dir` is given). */

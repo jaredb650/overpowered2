@@ -245,10 +245,12 @@ export class ShieldArmGun implements FrameArmGun {
     }
     _enemies.length = 0;
 
-    if (struck > 0) hud?.hitMarker?.('body');
-
     world?.objects?.damageExplosivesInRadius?.(_at, B.reach, B.damage, 'frame_shield_bash');
-    enemies?.vehicles?.frameBlow?.(_at, B.reach, B.damage, _fwd, 'frame_shield_bash');
+    const vehicles = enemies?.vehicles?.frameBlow?.(_at, B.reach, B.damage, _fwd, 'frame_shield_bash') ?? 0;
+    if (struck || vehicles) {
+      hud?.hitMarker?.('body');
+      this.ctx.time?.hitStop?.(0.035);
+    }
     physics?.radialImpulse?.(_at, B.reach, B.force);
     combat?.puntEnemyGrenades?.(_at, B.reach + 1.0, _origin, 48);
 

@@ -678,7 +678,9 @@ export class Chips {
     } else {
       if (input.pressed('sonar')) {
         this.held = 0;
-        this.switched = false;
+        // A seat owns a press that begins there (the Frame uses it for target lock).
+        // Keep its release consumed even if the pilot disembarks while holding the key.
+        this.switched = this.ctx.player.parked;
       }
       if (input.isDown('sonar')) {
         this.held += time.realDt;

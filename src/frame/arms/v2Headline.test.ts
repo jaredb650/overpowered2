@@ -368,6 +368,24 @@ describe('60 mm Dual-Mode Grenade Launcher (grenade)', () => {
 // 2. Plasma Energy Sword
 // ---------------------------------------------------------------------------------------------
 describe('Plasma Energy Sword (sword)', () => {
+  it('buffers a second tap and stops short of a surviving target, then clears queued input on exit', () => {
+    const h = makeHarness({ enemies: [makeEnemy(1, 0, -5, { health: 2000 })] });
+    const sword = new SwordArmGun(h.ctx);
+    const tap = () => sword.update(0.016, h.makeUpdate({ pressed: true }));
+    tap();
+    expect(h.lunges[0]!.duration * h.lunges[0]!.speed).toBeCloseTo(1.9);
+    sword.update(0.23, h.makeUpdate());
+    tap();
+    expect(h.damages).toHaveLength(1);
+    sword.update(0.16, h.makeUpdate());
+    expect(h.damages.map(d => d.info.amount)).toEqual([340, 380]);
+    sword.update(0.23, h.makeUpdate());
+    tap();
+    sword.silence();
+    sword.update(0.2, h.makeUpdate());
+    expect(h.damages).toHaveLength(2);
+  });
+
   it('executes 3-hit directional melee combo with escalating damage, lunge, pose, and capped slicePlaneNormal', () => {
     const enemies = Array.from({ length: 6 }, (_, i) =>
       makeEnemy(i + 1, (i - 2.5) * 0.8, -5.0, { health: 200 }),
@@ -466,6 +484,25 @@ describe('Plasma Energy Sword (sword)', () => {
 // 3. Hydraulic Pile Bunker
 // ---------------------------------------------------------------------------------------------
 describe('Hydraulic Pile Bunker (bunker)', () => {
+  it('queues a late jab and distinguishes a confirmed hit from a miss', () => {
+    const enemy = makeEnemy(1, 0, -4, { health: 2000 });
+    const h = makeHarness({ enemies: [enemy] });
+    const marker = vi.spyOn(h.ctx.hud, 'hitMarker');
+    const gun = new BunkerArmGun(h.ctx);
+    gun.update(0.55, h.makeUpdate({ pressed: true, held: true }));
+    gun.update(0.016, h.makeUpdate());
+    expect(marker).toHaveBeenCalledWith('body');
+    gun.update(2.1, h.makeUpdate({ pressed: true }));
+    expect(h.damages).toHaveLength(1);
+    gun.update(0.12, h.makeUpdate());
+    expect(h.damages).toHaveLength(2);
+    enemy.alive = false;
+    vi.spyOn(h.ctx.enemies.vehicles!, 'frameBlow').mockReturnValue(0);
+    gun.update(0.7, h.makeUpdate({ pressed: true }));
+    expect(marker).toHaveBeenCalledTimes(2);
+    expect(h.traumas).toHaveLength(2);
+  });
+
   it('delivers quick 260 dmg shove-jab on tap (< 0.5 s) with 0.65 s cooldown', () => {
     const target = makeEnemy(1, 0, -4.2, { health: 1000 });
     const h = makeHarness({ enemies: [target] });

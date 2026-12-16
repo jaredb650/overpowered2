@@ -23,6 +23,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Ctx, ExplosionKind, LoopHandle } from '../../core/contracts';
 import type { ExplosionSpec, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
 import { clamp, damp, dampAngle, rand, wrapAngle } from '../../core/math';
+import { shell } from '../../frame/models/armor';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import { EXPLOSIONS } from '../../weapons/data';
 import { PANS } from '../../world/map/holdfast/plan';
@@ -1415,6 +1416,9 @@ export class RivalFrame implements ExtraTarget {
         .solid(chamferBox(1.18, 0.34, 1.65, 0.06), IRON_DARK, { at: [0, -1.06, 0.18] })
         .solid(chamferBox(0.42, 0.26, 0.55, 0.04), STEEL_MID, { at: [-0.34, -1.1, 0.95] })
         .solid(chamferBox(0.42, 0.26, 0.55, 0.04), STEEL_MID, { at: [0.34, -1.1, 0.95] });
+      shell(shinB, TEAL_ARMOR, [[0.14, 1.02, 0.64, -0.16], [0.51, 0.89, 0.72, -0.12],
+        [0.83, 0.46, 0.34, 0.04]]);
+      shell(shinB, TEAL_LIGHT, [[0.29, 0.91, 0.32, -0.82], [0.68, 1.06, 0.24, -0.86], [1.18, 0.81, 0.08, -0.94]]);
       shin.add(mat.group(shinB));
       hip.add(shin);
       this.pelvis.add(hip);
@@ -1457,6 +1461,11 @@ export class RivalFrame implements ExtraTarget {
     // Contrasting hazard chevrons on the heavy shoulders, with recessed piston ends.
     const vents = new ModelBuilder();
     for (const side of [-1, 1]) {
+      // This rival faces +Z. Leave the warning bars and the detachable canopy clear.
+      shell(torsoB, TEAL_DARK, [[-1.34, 0.81, 0.49, 0.13], [-0.68, 1.39, 0.81, 0.23],
+        [0.74, 1.29, 0.52], [1.35, 0.71, 0.19, -0.21]], { at: [side * 2, 2.69, 0], rot: [0, 0, -side * 0.21] });
+      shell(torsoB, TEAL_LIGHT, [[0.67, 0.65, 1.09], [1.16, 0.72, 0.88, 0.07], [1.61, 0.34, 0.29, 0.31]],
+        { at: [side * 1.17, 1.41, 0], rot: [0, 0, -side * 0.16] });
       torsoB.box(0.76, 0.74, 0.12, IRON_DARK, { at: [side * 1.95, 2, 1.1] });
       for (const dy of [-0.19, 0, 0.19]) {
         torsoB.box(0.63, 0.085, 0.12, BRASS_GOLD, { at: [side * 1.95, 2 + dy, 1.19], rot: [0, 0, 0.23 * side] });

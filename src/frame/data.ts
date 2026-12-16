@@ -8,8 +8,8 @@ const query = typeof location === 'undefined' ? null : new URLSearchParams(locat
 
 /** `?frame=1`: the player starts every run in a Frame (the Test Range is where it is meant to be tried). */
 export const FRAME_ASKED = query?.get('frame') === '1';
-/** `?frameturn=free`: the view takes the legs with it at once, with no 80 degree limit, to compare (question 2). */
-export const FRAME_TURN_FREE = query?.get('frameturn') === 'free';
+/** Full pilot look. Use `?frameturn=limited` for the original mechanical traverse. */
+export const FRAME_TURN_FREE = query?.get('frameturn') !== 'limited';
 
 const DEG = Math.PI / 180;
 
@@ -29,12 +29,12 @@ export const FRAME = {
   /** Heavier than the player's 32 only in feel: the fall from a hover reads as weight. */
   gravity: 22,
   walk: {
-    forward: 7, back: 4.5, side: 5,
-    /** 1.1 s to reach 7 m/s, 0.6 s to stop. */
-    accel: 7 / 1.1,
-    decel: 7 / 0.6,
+    forward: 7, back: 5.6, side: 6.3,
+    /** A full stride still has weight. Stop within a metre on release. */
+    accel: 7 / 0.38,
+    decel: 7 / 0.21,
     /** Share of the control left in the air with the jets off. */
-    air: 0.5,
+    air: 0.73,
     /** Each plant pushes: the speed swells and sags by this share over a stride, so it walks and does not glide. */
     surge: 0.08,
   },
@@ -46,8 +46,8 @@ export const FRAME = {
     rate: 140 * DEG,
     /** While walking the legs come round under the view on their own, slower than a drag. */
     walking: 70 * DEG,
-    /** With `?frameturn=free`, how fast the legs catch the view (1/s). */
-    free: 9,
+    /** With full pilot look, how fast the legs catch the view (1/s). */
+    free: 10,
   },
   jet: {
     /** Up 7 m in 0.8 s: off the ground at `launch`, slowing at `boost` net, then a hover held level for up to 1.5 s. */
@@ -107,7 +107,7 @@ export const FRAME = {
   /** The view's own weight, all of it in the feet and the eye, none in the aim. */
   feel: {
     /** Eye dip at a plant (m), the kick down (rad), trauma, and the sway either side over a stride (m, rad). */
-    stepDip: 0.09, stepKick: 0.01, stepTrauma: 0.1, sway: 0.07, roll: 0.012,
+    stepDip: 0.075, stepKick: 0.005, stepTrauma: 0.075, sway: 0.055, roll: 0.008,
     /** The eye's spring back after a dip (1/s). */
     spring: 9,
     /** Eye dip per m/s of landing speed, and its most. */
@@ -144,7 +144,7 @@ export const FRAME = {
 export function framePlan(): SeatPlan {
   return {
     label: 'DISTRAINT 4', tone: 'frame', seconds: Infinity, fov: 84, zoomFov: 42, aimZooms: false,
-    arcCenter: 0, arcHalf: FRAME_TURN_FREE ? Math.PI : FRAME.turn.arc, pitchMin: -0.95, pitchMax: 0.62,
+    arcCenter: 0, arcHalf: FRAME_TURN_FREE ? Math.PI : FRAME.turn.arc, pitchMin: -1.28, pitchMax: 1.12,
     lock: 0, roll: 1, eye: [0, 0, 0], reach: 420, grade: null, enemyColor: '#ff4a3a', grace: 0, shake: 1, exposed: true,
   };
 }

@@ -335,6 +335,18 @@ describe('the blows', () => {
     expect(blows.get(enemies.alive[3]!)!.gib).toBe(true);
   });
 
+  it('places the hammer impact on the nearest contact and drives the group forward', () => {
+    const { enemies, blows } = crowd([[1, -5], [0, -3], [0, 6]]);
+    const point = new THREE.Vector3();
+    expect(backhand(enemies, new THREE.Vector3(), 0, -1, true, point)).toBe(2);
+    expect(point).toEqual(enemies.alive[1]!.center);
+    for (const hit of blows.values()) {
+      expect(hit.amount).toBe(510);
+      expect(hit.dir.z).toBeLessThan(-0.5);
+      expect(hit.force).toBeGreaterThan(FRAME.backhand.force);
+    }
+  });
+
   it('a charge strikes each man once, however long he is in front of it', () => {
     const { enemies, blows } = crowd([[0, -2], [1, -2.5]]);
     const hit = new Set<number>();

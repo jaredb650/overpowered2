@@ -6,6 +6,7 @@
  * - Coiled suspension springs, curved mudguard fenders, steel hub axles, and twin rear drift skates.
  * Wheels visibly spin proportional to ground speed and front wheels steer live into turns!
  */
+import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp, lerp, TAU } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
@@ -86,6 +87,7 @@ function buildCoilSpring(
 }
 
 function buildRigChassis(b: ModelBuilder, hipsY: number): void {
+  suspension(b, 2.55, -1.26);
   // Heavy waist turret bearing ring flush with the torso belly.
   b.solid(prism(ngon(1.14, 8, Math.PI / 8), 0.28, 0.04), STEEL, { at: [0, hipsY, 0.12], rot: FLAT });
   b.cyl(1.2, 1.28, 0.14, 14, BRASS, { at: [0, hipsY - 0.16, 0.12] });

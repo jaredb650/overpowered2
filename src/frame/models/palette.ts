@@ -6,6 +6,7 @@
  * `FramePalette`, so every chassis, head, leg, engine, arm, and shoulder renders in the chosen livery with
  * zero extra draw calls (still 2 merged meshes: lit solid + HDR glow).
  */
+import { finishPlate } from './finish';
 import type * as THREE from 'three';
 import { ModelBuilder, type Placement } from '../../progression/modelkit';
 
@@ -19,7 +20,7 @@ export type PaintKind =
   | 'rust'
   | 'cobalt'
   | 'forest'
-  | 'chrome';
+  | 'chrome' | 'kiln' | 'patina';
 
 export interface FramePalette {
   readonly id: PaintKind;
@@ -74,12 +75,20 @@ export const BUREAU_PALETTE: FramePalette = {
 
 export const FRAME_PALETTES: Readonly<Record<PaintKind, FramePalette>> = {
   bureau: BUREAU_PALETTE,
+  kiln: {
+    ...BUREAU_PALETTE, id: 'kiln', name: 'Kiln Black', primary: '#282421', secondary: '#4d4037',
+    plate: '#78513c', steel: '#858481', accent: '#ee9643', glow: '#ff7b14',
+  },
+  patina: {
+    ...BUREAU_PALETTE, id: 'patina', name: 'Dry Dock', primary: '#254347', secondary: '#263137',
+    plate: '#75908c', steel: '#9ca39f', accent: '#e57026', glow: '#ff4817', thruster: '#45cfff',
+  },
   arctic: {
     id: 'arctic',
     name: 'Arctic Prototype',
-    primary: '#d8dfe8',
-    secondary: '#93a1b2',
-    plate: '#eef3f8',
+    primary: '#c3cbd4',
+    secondary: '#7d8999',
+    plate: '#e5edf3',
     steel: '#6c7c8e',
     iron: '#28323e',
     dark: '#10161e',
@@ -92,9 +101,9 @@ export const FRAME_PALETTES: Readonly<Record<PaintKind, FramePalette>> = {
   hazard: {
     id: 'hazard',
     name: 'Hazard Demolition',
-    primary: '#d49a1a',
+    primary: '#95611d',
     secondary: '#26292e',
-    plate: '#e6b422',
+    plate: '#c79032',
     steel: '#767c84',
     iron: '#1b1d21',
     dark: '#0c0d0f',
@@ -109,7 +118,7 @@ export const FRAME_PALETTES: Readonly<Record<PaintKind, FramePalette>> = {
     name: 'Crimson Ace',
     primary: '#7a161c',
     secondary: '#1d1c20',
-    plate: '#a8222a',
+    plate: '#993a36',
     steel: '#7b7f88',
     iron: '#141418',
     dark: '#09090b',
@@ -197,9 +206,9 @@ export const FRAME_PALETTES: Readonly<Record<PaintKind, FramePalette>> = {
   chrome: {
     id: 'chrome',
     name: 'Chrome Experimental',
-    primary: '#a4aeb8',
+    primary: '#72808d',
     secondary: '#3c434d',
-    plate: '#cfd7e0',
+    plate: '#acbcc6',
     steel: '#dde4ec',
     iron: '#242930',
     dark: '#0e1116',
@@ -266,15 +275,21 @@ export class PaletteModelBuilder extends ModelBuilder {
     super();
   }
 
+  override solidGeometry(): THREE.BufferGeometry | null {
+    const g = super.solidGeometry();
+    if (g) finishPlate(g);
+    return g;
+  }
+
   override solid(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, p?: Placement): this {
     return super.solid(geo, remapColor(color, this.palette), p);
   }
 
   override glow(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, boost = 3, p?: Placement): this {
-    return super.glow(geo, remapColor(color, this.palette), boost, p);
+    return super.glow(geo, remapColor(color, this.palette), boost * 0.6, p);
   }
 }
 
 export function createFrameBuilder(palette: FramePalette = BUREAU_PALETTE): ModelBuilder {
-  return palette === BUREAU_PALETTE ? new ModelBuilder() : new PaletteModelBuilder(palette);
+  return new PaletteModelBuilder(palette);
 }

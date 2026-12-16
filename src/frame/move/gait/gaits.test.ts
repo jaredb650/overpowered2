@@ -80,23 +80,23 @@ describe('Sprinter gait', () => {
     expect(SPRINTER_GAIT.stepHeight).toBe(FRAME.body.step);
     expect(SPRINTER_GAIT.minWalkY).toBe(FRAME.body.minWalkY);
 
-    // After 0.5 s of forward walk, Sprinter is well ahead of Standard.
-    run(std, 0.5, { ...idle(), moveZ: 1 });
-    run(spr, 0.5, { ...idle(), moveZ: 1 });
+    // After 0.2 s of forward walk, Sprinter is well ahead of Standard.
+    run(std, 0.2, { ...idle(), moveZ: 1 });
+    run(spr, 0.2, { ...idle(), moveZ: 1 });
     expect(spr.speed).toBeGreaterThan(std.speed * 1.4);
 
     // At top speed, Sprinter hits 7 * 1.30 = 9.1 m/s.
     run(spr, 1.5, { ...idle(), moveZ: 1 });
     expect(spr.speed).toBeCloseTo(FRAME.walk.forward * 1.3, 1);
 
-    // Quicker leg turning past the 80° arc.
+    // A flick turns both torsos immediately, with quicker leg alignment on the Sprinter.
     const stdTurn = makeWalker('legsStandard');
     const sprTurn = makeWalker('legsSprinter');
-    for (let i = 0; i < 30; i++) {
-      stdTurn.update(DT, { ...idle(), viewYaw: stdTurn.viewYaw + 20 * DEG });
-      sprTurn.update(DT, { ...idle(), viewYaw: sprTurn.viewYaw + 20 * DEG });
-    }
-    expect(sprTurn.legYaw).toBeGreaterThan(stdTurn.legYaw * 1.25);
+    run(stdTurn, 0.05, { ...idle(), viewYaw: 150 * DEG });
+    run(sprTurn, 0.05, { ...idle(), viewYaw: 150 * DEG });
+    expect(sprTurn.viewYaw).toBeCloseTo(150 * DEG);
+    expect(sprTurn.legYaw).toBeCloseTo(150 * DEG * (1 - Math.exp(-FRAME.turn.free * 1.35 * 0.05)), 4);
+    expect(sprTurn.legYaw).toBeGreaterThan(stdTurn.legYaw);
   });
 });
 
@@ -117,10 +117,8 @@ describe('Pile-Driver (heavy) gait', () => {
 
     const stdTurn = makeWalker('legsStandard');
     const hvyTurn = makeWalker('legsHeavy');
-    for (let i = 0; i < 30; i++) {
-      stdTurn.update(DT, { ...idle(), viewYaw: stdTurn.viewYaw + 20 * DEG });
-      hvyTurn.update(DT, { ...idle(), viewYaw: hvyTurn.viewYaw + 20 * DEG });
-    }
+    run(stdTurn, 0.05, { ...idle(), viewYaw: 150 * DEG });
+    run(hvyTurn, 0.05, { ...idle(), viewYaw: 150 * DEG });
     expect(hvyTurn.legYaw).toBeLessThan(stdTurn.legYaw * 0.9);
   });
 });
@@ -156,6 +154,7 @@ describe('Treads gait', () => {
     floor();
     const std = makeWalker('legsStandard');
     const trd = makeWalker('legsTreads');
+    std.free = false; // Measure against the mechanical traverse rate.
 
     // Aim 140° left: Treads viewYaw tracks freely while hull turns at exactly ×0.5 standard rate (70°/s vs 140°/s).
     const targetYaw = 140 * DEG;

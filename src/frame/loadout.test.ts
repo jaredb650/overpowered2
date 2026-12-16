@@ -70,12 +70,12 @@ describe('slots', () => {
       'pod6', 'stormPod', 'mirv', 'wireBomb', 'mortarRack', 'fpvHive', 'pointDefence', 'flareRack',
       'twinGrenade', 'laserOrbit', 'arcNeedle', 'plasmaMissiles', 'shoulderGatling',
     ]);
-    expect(partsFor('legs')).toHaveLength(8);
-    expect(partsFor('cockpit')).toHaveLength(8);
+    expect(partsFor('legs')).toHaveLength(9);
+    expect(partsFor('cockpit')).toHaveLength(10);
     expect(partsFor('engine')).toHaveLength(9);
-    expect(partsFor('head')).toHaveLength(6);
-    expect(partsFor('expansion')).toHaveLength(5);
-    expect(partsFor('paint')).toHaveLength(10);
+    expect(partsFor('head')).toHaveLength(7);
+    expect(partsFor('expansion')).toHaveLength(6);
+    expect(partsFor('paint')).toHaveLength(12);
     // A right arm in the left slot, an unknown id, a shoulder part as legs: each falls back to the default's part.
     const l = normalizeLoadout({ leftArm: 'cannonR', rightArm: 'nonsense', legs: 'pod6', shoulders: ['rotaryL'], head: 'pod6', paint: 'nope' });
     expect(l).toEqual(defaultLoadout());
@@ -108,6 +108,7 @@ describe('slots', () => {
     expect(FRAME_PRESETS.length).toBeGreaterThanOrEqual(6);
     for (const preset of FRAME_PRESETS) {
       expect(normalizeLoadout(preset.loadout)).toEqual(preset.loadout);
+      expect(kitFrom(kitIds(preset.loadout))).toEqual(preset.loadout);
     }
   });
 });

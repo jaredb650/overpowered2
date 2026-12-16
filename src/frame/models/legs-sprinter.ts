@@ -4,6 +4,7 @@
  * brass/steel jump-actuator pistons, spring-bladed thruster feet, and clean aft fold in `jetMode`.
  */
 import * as THREE from 'three';
+import { bearing, grille, shell } from './armor';
 import { clamp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import {
@@ -42,6 +43,12 @@ function buildPelvis(b: ModelBuilder, hipsY: number): void {
 }
 
 function buildThigh(b: ModelBuilder, s: number): void {
+  // Forward-swept knee shroud over the narrow jumping linkage.
+  shell(b, GUNMETAL, [[-0.62, 0.3, 0.45, 0.12], [-0.34, 0.7, 0.87, 0.03], [0.2, 0.63, 0.68]],
+    { at: [0, KNEE_Y, KNEE_Z] });
+  grille(b, 0, KNEE_Y + 0.14, KNEE_Z - 0.64, 0.26, 0.19, 3);
+  shell(b, PLATE, [[-0.69, 0.33, 0.1], [-0.25, 0.57, 0.22, 0.09], [0.2, 0.56, 0.14, 0.29]],
+    { at: [0, KNEE_Y + 0.35, KNEE_Z] });
   // Slim articulated hip drum.
   b.cyl(0.3, 0.3, 0.34, 14, STEEL, { at: [s * 0.02, 0, 0], rot: [0, 0, Math.PI / 2] });
   // Carbon-dark swept-forward thigh spar: hip (0,0,0) -> knee (0, KNEE_Y, KNEE_Z).
@@ -86,8 +93,10 @@ function buildShin(b: ModelBuilder, s: number, footY: number): void {
   b.cyl(0.055, 0.055, upperLen * 0.92, 10, STEEL, { at: [0, upperMidY + 0.06, upperMidZ + 0.22], rot: [upperPitch, 0, 0] });
   b.cyl(0.09, 0.09, 0.44, 10, BRASS, { at: [0, upperMidY + 0.18, upperMidZ + 0.08], rot: [upperPitch, 0, 0] });
 
+  shell(b, OBSIDIAN, [[-0.35, 0.21, upperLen * 0.46], [-0.11, 0.56, upperLen * 0.83],
+    [0.15, 0.47, upperLen * 0.67]], { at: [0, upperMidY, upperMidZ], rot: [upperPitch, 0, 0] });
+  bearing(b, 0, hockY, hockZ, 0.29, 0.58);
   // Prominent high backward-pointing hock joint + aerodynamic spur fin.
-  b.cyl(0.24, 0.24, 0.48, 12, IRON, { at: [0, hockY, hockZ], rot: [0, 0, Math.PI / 2] });
   b.solid(prism([
     [-0.54, -0.14], [0.18, -0.22], [0.24, 0.16], [-0.42, 0.28],
   ], 0.34, 0.03), PLATE, { at: [0, hockY + 0.06, hockZ + 0.12], rot: ACROSS });
@@ -101,6 +110,8 @@ function buildShin(b: ModelBuilder, s: number, footY: number): void {
   b.solid(prism([
     [-0.12, -lowLen * 0.5], [0.12, -lowLen * 0.5], [0.16, lowLen * 0.5], [-0.16, lowLen * 0.5],
   ], 0.28, 0.025), STEEL, { at: [0, (hockY + ankleY) * 0.5, (hockZ + ankleZ) * 0.5], rot: [lowPitch, 0, 0] });
+  shell(b, PLATE, [[-0.42, 0.18, lowLen * 0.61, 0.06], [-0.19, 0.53, lowLen * 0.92],
+    [0.1, 0.49, lowLen * 0.64, 0.17]], { at: [0, (hockY + ankleY) / 2, (hockZ + ankleZ) / 2], rot: [lowPitch, 0, 0] });
   // Secondary spring-steel damper rod parallel to metatarsus.
   b.cyl(0.045, 0.045, lowLen * 0.88, 8, BRASS, { at: [0, (hockY + ankleY) * 0.5, (hockZ + ankleZ) * 0.5 - 0.16], rot: [lowPitch, 0, 0] });
 

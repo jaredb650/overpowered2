@@ -4,6 +4,7 @@
  * and oversized broad hydraulic stomp pads.
  */
 import * as THREE from 'three';
+import { grille, shell } from './armor';
 import { clamp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import {
@@ -94,6 +95,9 @@ function buildUpperSleeve(b: ModelBuilder, s: number): void {
     b.cyl(0.16, 0.16, 0.22, 12, IRON, { at: [rs * 0.26, -1.36, -0.22] });
     b.cyl(0.11, 0.11, 1.15, 10, BRASS, { at: [rs * 0.24, -0.72, 0.78] });
   }
+  // A sloped brow shields the open ram channels without covering the actuators.
+  shell(b, GUNMETAL, [[-0.6, 0.56, 0.37, -0.91], [-0.32, 1.16, 0.73, -0.86], [0.26, 1.21, 0.63, -0.74]]);
+  grille(b, 0, -0.91, -0.61, 0.48, 0.28);
   // Side caution beacon strip on outer sleeve.
   b.glow(new THREE.BoxGeometry(0.04, 0.06, 0.64), AMBER, 3.6, { at: [s * 0.6, -1.32, 0.2] });
 }

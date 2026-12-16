@@ -130,7 +130,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _origin = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
-const _upLocal = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _planeNormal = new THREE.Vector3();
 const _startDir = new THREE.Vector3();
@@ -144,6 +143,14 @@ const _rayHit: RayHit = {
   surface: 'concrete',
   collider: null,
 };
+
+// The trail plane is oriented so normal × start always points through the front of the Frame.
+function swordPlane(step: number, side: number): void {
+  if (step === 0) _planeNormal.copy(UP).multiplyScalar(side);
+  else if (step === 1) _planeNormal.copy(_right).multiplyScalar(0.55).addScaledVector(UP, -0.835 * side).normalize();
+  else _planeNormal.copy(_right).negate();
+  _startDir.crossVectors(_fwd, _planeNormal).normalize();
+}
 
 function flatForward(aim: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   out.set(aim.x, 0, aim.z);
@@ -160,6 +167,7 @@ export class SwordArmGun implements FrameArmGun {
   heatValue = 0;
   overheated = false;
 
+  private queued: SwordMode | 'tap' | null = null;
   private holding = false;
   private holdTime = 0;
   private cooldown = 0;
@@ -240,6 +248,7 @@ export class SwordArmGun implements FrameArmGun {
 
     // Handle trigger press / hold / release.
     if (this.overheated) {
+      this.queued = null;
       this.holding = false;
       this.holdTime = 0;
       this.stopChargeAudio();
@@ -265,14 +274,17 @@ export class SwordArmGun implements FrameArmGun {
         this.chargeNotified = false;
         this.stopChargeAudio();
 
-        if (heldFor >= PLASMA_SWORD.holdThreshold) {
-          if (this.cooldown <= 0) {
-            if (this.mode === 'IMPALE') this.executeImpale(u, energyMult);
-            else this.executeWaveCleave(u, energyMult);
-          }
-        } else if (this.cooldown <= 0) {
-          this.executeComboSlash(u, energyMult);
+        // Snapshot the chosen move on release, even if the mode changes before recovery ends.
+        if (this.cooldown <= 0.19 && !this.queued) {
+          this.queued = heldFor >= PLASMA_SWORD.holdThreshold ? this.mode : 'tap';
         }
+      }
+      if (this.queued && this.cooldown <= 0) {
+        const attack = this.queued;
+        this.queued = null;
+        if (attack === 'IMPALE') this.executeImpale(u, energyMult);
+        else if (attack === 'CLEAVE') this.executeWaveCleave(u, energyMult);
+        else this.executeComboSlash(u, energyMult);
       }
     }
 
@@ -305,21 +317,19 @@ export class SwordArmGun implements FrameArmGun {
   }
 
   silence(): void {
+    this.queued = null;
+    this.holding = this.chargeNotified = false;
+    this.holdTime = this.comboResetTimer = this.comboStep = 0;
     this.stopChargeAudio();
   }
 
   reset(): void {
     this.silence();
     this.mode = 'CLEAVE';
-    this.comboStep = 0;
     this.heatValue = 0;
     this.overheated = false;
-    this.holding = false;
-    this.holdTime = 0;
     this.cooldown = 0;
-    this.comboResetTimer = 0;
     this.swingAnim = 0;
-    this.chargeNotified = false;
     for (let i = 0; i < this.waves.length; i++) {
       this.waves[i]!.active = false;
       this.waves[i]!.struck.clear();
@@ -343,24 +353,11 @@ export class SwordArmGun implements FrameArmGun {
     flatForward(u.sight.aim, _fwd);
     _right.set(-_fwd.z, 0, _fwd.x).normalize();
 
-    // Forward melee booster lunge into the slash.
-    u.lungeImpulse?.(_fwd.clone(), step.lungeSpeed, step.lungeDuration);
+    // Leave room to follow through on a surviving target. Kills and misses carry through.
+    let travel = step.lungeSpeed * step.lungeDuration;
 
-    // Compute cut plane normal per combo step for directional Gore plane-slicing.
     const sideSign = u.side === 'left' ? 1 : -1;
-    if (step.index === 0) {
-      // Wide horizontal slash.
-      _planeNormal.copy(UP);
-      _startDir.copy(_right).multiplyScalar(sideSign);
-    } else if (step.index === 1) {
-      // Reverse diagonal rising slash.
-      _planeNormal.copy(_right).multiplyScalar(0.55 * sideSign).addScaledVector(UP, 0.835).normalize();
-      _startDir.copy(_right).multiplyScalar(-sideSign);
-    } else {
-      // Heavy overhead / vertical cleave finisher.
-      _planeNormal.copy(_right).normalize();
-      _startDir.copy(UP);
-    }
+    swordPlane(step.index, sideSign);
 
     const damage = Math.round(step.damage * energyMult);
     const cosHalf = Math.cos(step.arc * 0.5);
@@ -395,17 +392,27 @@ export class SwordArmGun implements FrameArmGun {
       };
       const res = enemies.applyDamage(e, dmg);
       struck++;
+      if (!res?.killed && e.alive && Math.abs(_to.dot(_right)) < 2.8) {
+        const ahead = _to.dot(_fwd);
+        if (ahead > 0) travel = Math.min(travel, Math.max(0, ahead - 3.1));
+      }
       if (sliceNormal && res?.killed) slicesLeft--;
       fx?.sparks?.(e.center, _fwd, 10, '#66eeff');
     }
     _enemies.length = 0;
 
-    if (struck > 0) hud?.hitMarker?.('body');
+    if (travel > 0) u.lungeImpulse?.(_fwd.clone(), step.lungeSpeed, travel / step.lungeSpeed);
 
     // Damage vehicles, map explosives, and bat enemy grenades in the slash arc.
     _at.copy(_origin).addScaledVector(_fwd, step.reach * 0.55);
     world?.objects?.damageExplosivesInRadius?.(_at, step.reach * 0.65, damage, 'frame_sword');
-    enemies?.vehicles?.frameBlow?.(_at, step.reach * 0.65, damage, _fwd, 'frame_sword');
+    const vehicles = enemies?.vehicles?.frameBlow?.(_at, step.reach * 0.65, damage, _fwd, 'frame_sword') ?? 0;
+    const landed = struck > 0 || vehicles > 0;
+    if (landed) {
+      hud?.hitMarker?.('body');
+      this.ctx.time?.hitStop?.(step.shockwave ? 0.065 : 0.035);
+      audio?.play?.('metal_clang', { pitch: step.shockwave ? 0.67 : 0.94, volume: 0.7 });
+    }
     combat?.batGrenade?.(_origin, _fwd, step.reach);
 
     // Visual crescent FX + finisher shockwave.
@@ -417,7 +424,7 @@ export class SwordArmGun implements FrameArmGun {
       step.reach,
       step.index === 2 ? 'finisher' : step.index === 1 ? 'heavy' : 'sweep',
     );
-    fx?.sparks?.(_at, _fwd, step.shockwave ? 32 : 16, step.shockwave ? '#ffdd77' : '#55eeff');
+    if (landed) fx?.sparks?.(_at, _fwd, step.shockwave ? 32 : 16, step.shockwave ? '#ffdd77' : '#55eeff');
     render?.lights?.flash?.(_at, step.shockwave ? 0xffcc55 : 0x55eeff, 12, 14, 0.16);
 
     if (step.shockwave) {
@@ -430,7 +437,7 @@ export class SwordArmGun implements FrameArmGun {
     audio?.play?.('sword_swing', { pitch: 0.72 - step.index * 0.08, volume: 0.95 });
     audio?.play?.('railgun_beam', { pitch: 1.35 - step.index * 0.12, volume: 0.45 });
 
-    if (u.recoilMult > 0) {
+    if (landed && u.recoilMult > 0) {
       camera?.addTrauma?.((step.shockwave ? 0.36 : 0.18) * u.recoilMult);
       camera?.kick?.(0.014 * u.recoilMult, (step.index === 1 ? -0.022 : 0.022) * sideSign * u.recoilMult);
     }
@@ -444,7 +451,7 @@ export class SwordArmGun implements FrameArmGun {
     this.comboResetTimer = PLASMA_SWORD.comboResetWindow;
     this.addHeat(PLASMA_SWORD.comboHeat);
 
-    u.onNews?.('sword', [step.index, _origin.x, _origin.y, _origin.z, _fwd.x, _fwd.y, _fwd.z]);
+    u.onNews?.('sword', [step.index, _origin.x, _origin.y, _origin.z, _fwd.x, _fwd.y, _fwd.z, sideSign]);
   }
 
   private executeWaveCleave(u: ArmUpdateContext, energyMult: number): void {
@@ -559,11 +566,13 @@ export class SwordArmGun implements FrameArmGun {
     }
     _enemies.length = 0;
 
-    if (struck > 0) hud?.hitMarker?.('body');
-
     const endPt = _at.copy(_origin).addScaledVector(_fwd, maxReach);
     world?.objects?.damageExplosivesInRadius?.(endPt, 4.5, damage, 'frame_sword_impale');
-    enemies?.vehicles?.frameBlow?.(endPt, 4.5, damage, _fwd, 'frame_sword_impale');
+    const vehicles = enemies?.vehicles?.frameBlow?.(endPt, 4.5, damage, _fwd, 'frame_sword_impale') ?? 0;
+    if (struck > 0 || vehicles > 0) {
+      hud?.hitMarker?.('body');
+      this.ctx.time?.hitStop?.(0.055);
+    }
     physics?.radialImpulse?.(endPt, 5.5, I.force);
 
     fx?.beam?.(_origin, endPt, 'lance', 0.48, 0.24);
@@ -690,22 +699,19 @@ export class SwordArmGun implements FrameArmGun {
 
     if (this.swingAnim > 0) {
       const t = 1 - clamp(this.swingAnim / Math.max(0.05, this.swingDuration));
+      // Release crosses the target. Carry through quickly, brake and return to ready.
+      const cut = 1 - (1 - clamp(t / 0.39)) ** 3;
+      const recover = clamp((t - 0.36) / 0.64);
+      const weight = 1 - recover * recover * (3 - 2 * recover);
+      const reach = -(0.56 + 0.17 * cut) * weight;
       if (this.lastSwingKind === 0) {
-        // Wide horizontal right-to-left sweep across screen.
-        const yaw = (-0.85 + 1.8 * t) * sideSign;
-        u.arm.setPose?.(yaw, -0.05, -0.95 * sideSign, -0.45 * Math.sin(t * Math.PI));
+        u.arm.setPose?.((-0.18 + 1.08 * cut) * sideSign * weight, -0.09 * weight, -0.95 * sideSign * weight, reach);
       } else if (this.lastSwingKind === 1) {
-        // Reverse diagonal rising slash.
-        const yaw = (0.9 - 1.75 * t) * sideSign;
-        const pitch = -0.32 + 0.78 * t;
-        u.arm.setPose?.(yaw, pitch, 0.7 * sideSign, -0.5 * Math.sin(t * Math.PI));
+        u.arm.setPose?.((0.2 - 1.03 * cut) * sideSign * weight, (-0.15 + 0.61 * cut) * weight, 0.7 * sideSign * weight, reach);
       } else if (this.lastSwingKind === 2) {
-        // Heavy overhead cleave finisher.
-        const pitch = 0.88 - 1.52 * t;
-        u.arm.setPose?.(0.1 * sideSign, pitch, 0.12 * sideSign, -0.7 * Math.sin(t * Math.PI));
+        u.arm.setPose?.(-0.12 * sideSign * weight, (-0.12 - 0.52 * cut) * weight, 0.12 * sideSign * weight, reach);
       } else {
-        // Impale straight-ahead lance thrust.
-        u.arm.setPose?.(0, 0, 0, -1.25 * (1 - t * 0.4));
+        u.arm.setPose?.(0, 0, 0, -1.25 * weight);
       }
       u.arm.setActive?.(1, modeNum);
       return;
@@ -713,7 +719,10 @@ export class SwordArmGun implements FrameArmGun {
 
     if (this.holding && !this.overheated) {
       const chargeProg = clamp(this.holdTime / PLASMA_SWORD.holdThreshold);
-      u.arm.setPose?.(0.42 * sideSign * chargeProg, 0.24 * chargeProg, 0.45 * sideSign * chargeProg, 0.28 * chargeProg);
+      const draw = clamp(this.holdTime / 0.095);
+      const angle = this.comboStep === 0 ? -0.76 : this.comboStep === 1 ? 0.73 : -0.12;
+      const lift = this.comboStep === 2 ? 0.82 : this.comboStep === 1 ? -0.28 : 0.08;
+      u.arm.setPose?.(angle * draw * sideSign, lift * draw, -0.42 * sideSign * draw, 0.28 * chargeProg);
       u.arm.setActive?.(0.35 + chargeProg * 0.65, modeNum);
       return;
     }
@@ -761,9 +770,11 @@ export const SWORD_PLUGIN: ArmPlugin = {
       ctx.fx?.slash?.(_origin, UP, _right, 2.2, PLASMA_SWORD.cleave.width, 'wave');
       ctx.audio?.play?.('railgun_fire', _play);
     } else {
-      _upLocal.copy(UP);
       _right.set(-_fwd.z, 0, _fwd.x).normalize();
-      ctx.fx?.slash?.(_origin, _upLocal, _right, 2.6, 8.5, tag >= 2 ? 'finisher' : 'sweep');
+      const step = PLASMA_SWORD.combo[tag];
+      if (!step) return;
+      swordPlane(tag, values[7] === -1 ? -1 : 1);
+      ctx.fx?.slash?.(_origin, _planeNormal, _startDir, step.arc, step.reach, tag === 2 ? 'finisher' : tag === 1 ? 'heavy' : 'sweep');
       ctx.audio?.play?.('sword_swing', _play);
     }
   },

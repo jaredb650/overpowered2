@@ -4,16 +4,17 @@
  *   Lifecycle     `deploy(feet, yaw)` parks a fresh Frame in the world; `board(feet, yaw)` deploys and climbs
  *                 straight in; `E` disembarks safely beside it (leaving it parked with preserved health and position)
  *                 and `E` beside a parked Frame climbs back in. At 0 HP it explodes, ejecting the pilot safely.
- *   Movement      WASD walk, mouse look (free within ±80° of the legs; dragging past turns them), Space jump-jets /
+ *   Movement      WASD walk, free mouse look, tap T to track a contact, Space jump-jets /
  *                 flight / hover, crouch in mid-air stomps (or Spider leg sweep), Shift charges / jet-mode / run,
  *                 walking tramples (or Treads crush) anyone hugging the chassis.
  *   Weapons       LMB left arm (tap `1` cycles left arm rounds/mode), RMB right arm (tap `2` cycles right arm
  *                 rounds/mode), `R` manual reload only (never cycles ammo), `G` / `V` / `B` shoulder slots 1–3
  *                 (`3` / `4` / `5` cycle shoulder rounds), `Q` smoke/flares + close concussive pulse, `F` alternating
- *                 2-arm melee sweep (190° front arc + 4 m 360° close-proximity sweep), wheel zooms.
+ *                 hold for a three-hit melee combo (190° front arc + 4 m close sweep), wheel zooms.
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayerDamage, type RayHit } from '../core/contracts';
+import type { MissileTarget } from '../core/gameplay';
 import { clamp, lerp, rand, wrapAngle } from '../core/math';
 import { Ac130Rounds, ROUND_KINDS } from '../progression/callins/ac130Rounds';
 import { GroundRing } from '../progression/callins/ground';
@@ -22,7 +23,6 @@ import { TELL_EVERY, type Aircraft } from '../progression/callins/shared';
 import { CALLINS } from '../progression/data';
 import type { ModelMaterials } from '../progression/modelkit';
 import { Gun } from '../vehicles/guns';
-import type { GunnerWeapon } from '../vehicles/hud';
 import { GunnerSeat, type SeatRig } from '../vehicles/seat';
 import { VehicleVision } from '../vehicles/vision';
 import { ArmRack } from './arms';
@@ -36,6 +36,7 @@ import {
 } from './loadout';
 import { resolvePalette } from './models/palette';
 import { routeOpenSeatHit } from './openSeat';
+import { FrameMelee } from './melee';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
@@ -69,8 +70,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 /** The parked body's eye over its feet, so it rides with its head in the cockpit. */
 const BODY_EYE = 1.6;
-/** Seconds the arm takes across the front in a melee sweep. */
-const SWING = 0.28;
 const GUN_REACH = 60;
 const INTERACT_GUARD = 0.25;
 const FRAME_COLOR = CALLINS.frame.color;
@@ -234,10 +233,8 @@ export class Frame {
   /** The hull sinking on its legs, metres (negative is down), and how fast: a critically damped spring back to 0. */
   private dip = 0;
   private dipV = 0;
-  private swing = -1;
-  /** Alternating melee arm: +1 right cannon gauntlet backhand, -1 left rotary forehand. */
-  private swingArm: 1 | -1 = 1;
-  private backhandIn = 0;
+  private readonly melee = new FrameMelee();
+  private readonly contact = new THREE.Vector3();
   private flameIn = 0;
   private smokeFxIn = 0;
   private interactGuard = 0;
@@ -250,7 +247,6 @@ export class Frame {
   private jetLoop: LoopHandle | null = null;
   private servo: LoopHandle | null = null;
   private servoQuiet = 0;
-  private readonly jetRow: GunnerWeapon = { name: '', ammo: 0, max: 100 };
   private readonly intercept = (damage: PlayerDamage): boolean => this.hit(damage);
   private unmark: (() => void) | null = null;
   private unprompt: (() => void) | null = null;
@@ -268,6 +264,10 @@ export class Frame {
   private _thirdPerson = false;
   /** Active over-the-shoulder camera side: `+1` = right shoulder (default), `-1` = left shoulder. */
   private _shoulderSide: 1 | -1 = 1;
+  private focus: MissileTarget | null = null;
+  private focusMiss = 0;
+  private camClearance = Infinity;
+  private camLift = CAM_3P_LIFT;
   private camDist3P = CAM_3P_BASE;
   private camSide3P = CAM_3P_SIDE;
   /** Reusable mech-plane 3P weapon sight so hitscan & projectile rays start beside the chassis along the exact crosshair line. */
@@ -280,11 +280,9 @@ export class Frame {
   private keyBound = false;
   private readonly onViewKey = (e: KeyboardEvent): void => {
     if (!this.occupied || e.repeat || isTextInputTarget(e.target)) return;
-    if (e.code === 'KeyX' || e.code === 'F5') {
-      if (e.code === 'F5') e.preventDefault();
+    if (e.code === 'F5') {
+      e.preventDefault();
       this.toggleThirdPerson();
-    } else if (this._thirdPerson && (e.code === 'KeyZ' || e.code === 'KeyH')) {
-      this.toggleShoulder();
     }
   };
   /** Mid-air Pile-Driver angled slam target painter state and 3D ground ring + dive arc visuals. */
@@ -315,7 +313,7 @@ export class Frame {
       turn: radians => this.armGun(side).turn(radians),
       recoil: metres => this.armGun(side).recoil(metres),
       setPose: (yaw, pitch, roll, forward) => this.armGun(side).setPoseOffset(yaw, pitch, roll, forward),
-      setActive: v => this.armGun(side).setActive(v),
+      setActive: (v, mode) => this.armGun(side).setActive(v, mode),
     });
     const shoulderMount = (slot: number, out: THREE.Vector3): THREE.Vector3 => {
       const p = this.body.places.shoulders[slot] ?? this.body.places.shoulders[0];
@@ -394,6 +392,7 @@ export class Frame {
   setThirdPerson(on: boolean): void {
     if (this._thirdPerson === on) return;
     this._thirdPerson = on;
+    this.camClearance = Infinity;
     if (on) {
       this.camDist3P = CAM_3P_BASE;
       this.camSide3P = this._shoulderSide * CAM_3P_SIDE;
@@ -488,7 +487,7 @@ export class Frame {
     this.rack.only(this.leftGun, this.rightGun);
     if (this.seat) {
       this.seat.weapons.length = 0;
-      this.seat.weapons.push(...this.guns.rows, this.jetRow);
+      this.seat.weapons.push(...this.guns.rows);
     }
   }
 
@@ -511,7 +510,7 @@ export class Frame {
     this.rightGun.setTrackMult(this.stats.armTrackMult);
     this.rack.only(this.leftGun, this.rightGun);
     if (this.occupied && this.seat) {
-      this.aim(this.rightGun, this.body.places.rightArm, this.seat, 0, 0);
+      this.aim(this.rightGun, this.body.places.rightArm, this.seat, 0);
       this.panel(this.seat);
     } else if (this.deployed) {
       this.poseParked();
@@ -633,9 +632,7 @@ export class Frame {
     this.guns.podOnline = this.parts.podOnline && this.stats.shoulders > 0;
     this.deployed = true;
     this.dip = this.dipV = 0;
-    this.swing = -1;
-    this.swingArm = 1;
-    this.backhandIn = 0;
+    this.melee.reset();
     this.trampleTimes.clear();
     this.interactGuard = 0.15;
     this.poseParked();
@@ -658,13 +655,13 @@ export class Frame {
     const { audio, player } = this.ctx;
     this.clearParkedUi();
     this.dip = this.dipV = 0;
-    this.swing = -1;
+    this.melee.reset();
     this.interactGuard = INTERACT_GUARD;
     const yaw = this.walker.viewYaw;
     const seat = new GunnerSeat(this.ctx, this.rig, { ...framePlan(), seconds });
     seat.fixed(this.walker.feet);
     seat.noWayOut = false;
-    seat.weapons.push(...this.guns.rows, this.jetRow);
+    seat.weapons.push(...this.guns.rows);
     this.seat = seat;
     seat.board();
     player.interceptor = this.intercept;
@@ -923,6 +920,8 @@ export class Frame {
       this.leave();
       return;
     }
+    if (input.pressed('streak')) this.toggleThirdPerson();
+    if (this._thirdPerson && (input.pressed('callinWarthog') || input.pressed('callinChopper'))) this.toggleShoulder();
     const w = this.walker;
     w.speedScale = this.parts.speedScale * this.stats.walk * this.guns.walkSpeedMult;
     w.jumpScale = this.stats.jump;
@@ -935,15 +934,27 @@ export class Frame {
     const it = this.intent;
     it.moveX = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
     it.moveZ = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
-    it.viewYaw = seat.yaw - input.frameLook.x * player.sensitivity * player.lookScale;
+    const sensitivity = player.sensitivity * player.lookScale;
+    this.trackFocus(dt, seat, sensitivity);
+    it.viewYaw = seat.yaw - input.frameLook.x * sensitivity;
     it.jet = input.isDown('jump');
+    it.jetPressed = input.pressed('jump');
     it.charge = input.pressed('dash');
     it.chargeHeld = input.isDown('dash');
-    it.viewPitch = seat.pitch;
+    it.viewPitch = clamp(seat.pitch - input.frameLook.y * sensitivity * (player.invertY ? -1 : 1), seat.plan.pitchMin, seat.plan.pitchMax);
     this.updateSlamAimInput(dt, seat, it);
+    const previous = w.stride;
     w.update(dt, it);
     this.feel(dt);
     this.pose(dt);
+    if (w.grounded && w.speed > 0.3 && Math.floor(previous * 2) !== Math.floor(w.stride * 2)) {
+      const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
+      const planted = this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 0.82));
+      if (planted && !w.said.steps) {
+        this.sink(FRAME.feel.stepDip * k * 0.56);
+        this.ctx.audio.play('juggernaut_step', { pitch: 0.84, volume: 0.49 * k, pitchJitter: 0.04 });
+      }
+    }
     this.frame.setFromAxisAngle(UP, w.legYaw + Math.PI);
     seat.update(dt, this.frame, this.eye);
     if (this._thirdPerson) {
@@ -966,12 +977,13 @@ export class Frame {
     });
     if (this.net) this.say(dt, seat);
     if (input.pressed('weaponLast') || input.pressed('stim')) {
-      if (!this.guns.triggerExpansion(w.feet, w.viewYaw, () => this.clearSapper())) {
+      if (!this.guns.triggerExpansion(w.feet, w.viewYaw, () => this.clearSapper(), () => w.restoreDrive())) {
         this.ctx.audio.play('weapon_dry');
       }
     }
     this.sensor.update(this.ctx, this.stats.sensorRange, w.feet, this.stats.sensorRange > 0 && VehicleVision.enabled && this.rig.enemyVision !== false);
     this.blows(dt);
+    this.melee.pose(this.body.torso, this.leftGun.root, this.rightGun.root, w.viewYaw);
     this.damageEffects(dt);
     this.panel(seat);
     _at.copy(this.eye);
@@ -1189,11 +1201,48 @@ export class Frame {
       dashDirX: w.dashDirX,
       dashDirZ: w.dashDirZ,
       speed: w.speed,
-      aimPitch: this.seat?.pitch ?? 0,
+      velocity: w.velocity,
+      aimPitch: dt > 0 ? this.intent.viewPitch : this.seat?.pitch ?? 0,
       expansion: this.guns.expansionVisual,
       dt,
     });
-    if (dt > 0) this.backhandIn = Math.max(0, this.backhandIn - dt);
+  }
+
+  /** Pull the view toward one contact before both the walker and seat consume this frame's look.
+   * Manual input wins. A flick, lost sight, painting a dive or leaving the seat releases the lock. */
+  private trackFocus(dt: number, seat: GunnerSeat, sensitivity: number): void {
+    const { input, physics, audio } = this.ctx;
+    this.focusMiss = Math.max(0, this.focusMiss - dt);
+    const sight = this._thirdPerson ? this.gunSight3P : seat;
+    if (input.pressed('sonar')) {
+      this.focusMiss = 0;
+      if (this.focus) this.focus = null;
+      else {
+        this.focus = this.guns.acquireFocus(sight, this.stats.lockRangeMult);
+        if (!this.focus) this.focusMiss = 0.55;
+      }
+      audio.play('veh_seat_click', { pitch: this.focus ? 1.32 : 0.84, volume: 0.55 });
+    }
+    const contact = this.focus;
+    if (!contact) return;
+    const look = Math.hypot(input.frameLook.x, input.frameLook.y) * sensitivity;
+    _to.subVectors(contact.center, sight.view.position);
+    _to.y += contact.aimLift ?? 0;
+    const range = _to.length();
+    if (!contact.alive || look > 0.16 || this._slamAiming || this.walker.jetMode
+        || range < 2 || range > 180 * this.stats.lockRangeMult
+        || _to.dot(seat.aim) < range * 0.52
+        || physics.raycastInto(sight.view.position, _v.copy(_to).divideScalar(range),
+          Math.max(0, range - (contact.paintRadius ?? 0.6)), CG.World | CG.Barrier, _hit)) {
+      this.focus = null;
+      return;
+    }
+    // Use the shoulder-plane sight, not the distant chase camera, so orbiting a nearby contact converges.
+    const yaw = Math.atan2(-_to.x, -_to.z);
+    const pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z));
+    const pull = (1 - Math.exp(-16 * dt)) * clamp(1 - look / Math.max(0.001, 1.6 * dt));
+    seat.yaw += wrapAngle(yaw - seat.yaw) * pull;
+    seat.pitch += (pitch - seat.pitch) * pull;
   }
 
   /**
@@ -1210,6 +1259,7 @@ export class Frame {
       : (w.charging > 0 || w.jetMode || w.assaultBoosting || w.stompTargeted || this._slamAiming ? CAM_3P_ACTION : CAM_3P_BASE);
     const targetSide = this._shoulderSide * (seat.zoomed ? CAM_3P_SIDE_ZOOM : CAM_3P_SIDE);
     const lift = seat.zoomed ? CAM_3P_LIFT_ZOOM : CAM_3P_LIFT;
+    this.camLift = dt > 0 ? lerp(this.camLift, lift, 1 - Math.exp(-10 * dt)) : lift;
     if (dt > 0) {
       this.camDist3P = lerp(this.camDist3P, targetDist, 1 - Math.exp(-8 * dt));
       this.camSide3P = lerp(this.camSide3P, targetSide, 1 - Math.exp(-12 * dt));
@@ -1227,7 +1277,7 @@ export class Frame {
       const sign = sideOffset >= 0 ? 1 : -1;
       _v.set(_right.x * sign, 0, _right.z * sign);
       if (physics.raycastInto(_origin, _v, Math.abs(sideOffset) + 0.55, CG.World, _hit)) {
-        sideOffset = sign * Math.max(0.4, _hit.distance - 0.55);
+        sideOffset = sign * Math.max(0, _hit.distance - 0.55);
       }
     }
     _origin.set(
@@ -1237,17 +1287,19 @@ export class Frame {
     );
 
     _cand.copy(_origin).addScaledVector(seat.aim, -this.camDist3P);
-    _cand.y += lift;
+    _cand.y += this.camLift;
 
     // Wall / ceiling pull-in from shoulder anchor toward desired 3P camera position.
     _v.subVectors(_cand, _origin);
     const desiredLen = _v.length();
     if (desiredLen > 0.05) {
       _v.divideScalar(desiredLen);
-      if (physics.raycastInto(_origin, _v, desiredLen + 0.55, CG.World, _hit)) {
-        const pull = Math.max(2.6, _hit.distance - 0.5);
-        _cand.copy(_origin).addScaledVector(_v, pull);
-      }
+      // Retract on contact immediately, then ease out of cover without a camera pop.
+      const limit = physics.raycastInto(_origin, _v, desiredLen + 0.5, CG.World, _hit)
+        ? Math.max(0, _hit.distance - 0.5) : desiredLen;
+      this.camClearance = dt > 0 && this.camClearance < limit
+        ? lerp(this.camClearance, limit, 1 - Math.exp(-13 * dt)) : limit;
+      _cand.copy(_origin).addScaledVector(_v, this.camClearance);
     }
 
     // Keep camera comfortably above terrain/floor underneath it.
@@ -1263,7 +1315,7 @@ export class Frame {
     const toTorso = (w.feet.x - _cand.x) * seat.aim.x
       + (torsoY - _cand.y) * seat.aim.y
       + (w.feet.z - _cand.z) * seat.aim.z;
-    const skip = Math.max(2.0, toTorso + 0.6);
+    const skip = Math.max(0, toTorso + 0.6);
     _slamProbe.copy(_cand).addScaledVector(seat.aim, skip);
     if (physics.raycastInto(_slamProbe, seat.aim, 400, CG.World | CG.Enemy | CG.Barrier, _hit)) {
       seat.point.copy(_hit.point);
@@ -1489,6 +1541,7 @@ export class Frame {
   private swept(): void {
     const { audio, camera, fx, enemies, world } = this.ctx;
     const at = this.walker.feet;
+    this.body.triggerSweep();
     this.net?.news('sweep', [at.x, at.y, at.z]);
     this.clearSapper();
     legSweep(enemies, at);
@@ -1516,7 +1569,7 @@ export class Frame {
     camera.addTrauma(F.stepTrauma * k);
     audio.play('land_hard', { pitch: 0.48, volume: 0.45 + 0.35 * k, pitchJitter: 0.04 });
     audio.play('juggernaut_step', { pitch: 0.7, volume: 0.6 * k, pitchJitter: 0.05 });
-    fx.dust(_at, UP, 1.1 * k);
+    if (!this.body.hasPads) fx.dust(_at, UP, 1.1 * k);
     if (crush(enemies, _at) > 0) audio.play('gib_squelch', { position: _at });
     world.objects?.damageExplosivesInRadius?.(_at, 2.4, 60, 'frame_stomp');
   }
@@ -1621,23 +1674,13 @@ export class Frame {
 
   // ---- the arms -----------------------------------------------------------------------------------------------
 
-  /** Both guns turn toward the sight; melee swings alternate between right gauntlet backhand and left Vulcan forehand. */
   private aimGuns(dt: number, seat: GunnerSeat): void {
-    let sweep = 0;
-    if (this.swing >= 0) {
-      this.swing += dt / SWING;
-      // Wind-up then fast violent sweep across the front.
-      sweep = this.swing < 1 ? (-0.55 + 2.3 * this.swing) * this.swingArm : 0;
-      if (this.swing >= 1) this.swing = -1;
-    }
-    const leftSweep = this.swing >= 0 && this.swingArm === -1 ? sweep : 0;
-    const rightSweep = this.swing >= 0 && this.swingArm === 1 ? sweep : 0;
     this.rack.only(this.leftGun, this.rightGun);
-    this.aim(this.leftGun, this.body.places.leftArm, seat, dt, leftSweep);
-    this.aim(this.rightGun, this.body.places.rightArm, seat, dt, rightSweep);
+    this.aim(this.leftGun, this.body.places.leftArm, seat, dt);
+    this.aim(this.rightGun, this.body.places.rightArm, seat, dt);
   }
 
-  private aim(gun: Gun, place: readonly [number, number, number], seat: GunnerSeat, dt: number, sweep: number): void {
+  private aim(gun: Gun, place: readonly [number, number, number], seat: GunnerSeat, dt: number): void {
     this.body.place(place, _pivot);
     if (this.walker.armsLockedForward) {
       gun.point(_pivot, this.walker.viewYaw, seat.pitch, dt);
@@ -1645,9 +1688,8 @@ export class Frame {
     }
     if (seat.range > 6) _to.subVectors(seat.point, _pivot);
     else _to.copy(seat.aim).multiplyScalar(GUN_REACH).add(seat.view.position).sub(_pivot);
-    const yaw = Math.atan2(-_to.x, -_to.z) + sweep;
-    const pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z)) - Math.abs(sweep) * 0.25;
-    if (sweep !== 0) gun.snap(yaw, pitch);
+    const yaw = Math.atan2(-_to.x, -_to.z);
+    const pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z));
     gun.point(_pivot, yaw, pitch, dt);
   }
 
@@ -1671,9 +1713,11 @@ export class Frame {
       this.struck.clear();
       audio.play('titan_charge', { pitch: 1.2, volume: 0.8 });
       audio.play('dash', { pitch: 0.6 });
-      render.post.radialBlur(0.4, 0.7);
-      camera.fovPunch(9, 0.7);
-      camera.addTrauma(0.3);
+      if (!this.seat?.zoomed) {
+        render.post.radialBlur(0.24, 0.22);
+        camera.fovPunch(this._thirdPerson ? 3 : 5, 0.32);
+      }
+      camera.addTrauma(0.16);
     }
     if (w.charging > 0 || w.assaultBoosting) {
       const speed = w.speed;
@@ -1706,7 +1750,7 @@ export class Frame {
       }
     }
     if (s.bumped > 0) {
-      _at.copy(w.feet).addScaledVector(_v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw)), FRAME.body.radius);
+      _at.copy(w.feet).addScaledVector(_v.copy(w.chargeDir), FRAME.body.radius);
       _at.y += 2;
       world.objects?.damageExplosivesInRadius?.(_at, 3.2, 220, 'frame_charge');
       audio.play('land_hard', { pitch: 0.45 });
@@ -1718,46 +1762,43 @@ export class Frame {
       camera.kick(0.05, 0, 0);
       this.sink(0.25);
     }
-    if (input.pressed('melee') && this.backhandIn <= 0) {
-      // Assault Boost Drive: pressing F mid-boost delivers a massive 480-damage Boost Kick shockwave!
-      if (w.assaultBoosting) {
-        this.backhandIn = 0.65;
-        w.stopCharge(0.5);
-        this.clearSapper();
-        const kicked = boostKick(enemies, w.feet, w.viewYaw);
-        _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
-        _at.copy(w.feet).addScaledVector(_v, 3.4);
-        _at.y += 1.6;
-        this.net?.news('boostKick', [w.feet.x, w.feet.y, w.feet.z, w.viewYaw]);
-        world.objects?.damageExplosivesInRadius?.(_at, 7.5, 280, 'frame_charge');
-        const vHit = enemies.vehicles?.frameBlow?.(_at, 7.5, 420, _v, 'frame_charge') ?? 0;
-        fx.slam(_at, 3.4);
-        fx.ring(_at, UP, '#ff7733', 9.0);
-        fx.sparks(_at, _v, 28, '#ffbb55');
-        audio.play('titan_stomp', { pitch: 0.95, volume: 1 });
-        audio.play('slam_impact', { pitch: 0.65, volume: 1 });
-        if (kicked > 0 || vHit > 0) {
-          audio.play('hit_punch', { pitch: 0.48, volume: 1 });
-          audio.play('bone_crack');
-        }
-        render.post.radialBlur(0.5, 0.35);
-        camera.addTrauma(0.65);
-        camera.kick(0.045, 0, 0);
-        this.sink(0.32);
-        this.ctx.hud.callout?.('BOOST KICK');
-        return;
-      }
-
-      this.backhandIn = FRAME.backhand.every;
-      this.swingArm = this.swingArm === 1 ? -1 : 1;
-      this.swing = 0;
-      this.net?.news('swing');
+    const event = this.melee.step(dt, input.pressed('melee'), input.isDown('melee'), w.assaultBoosting);
+    if (event === 'start') {
+      this.net?.news('swing', [this.melee.index]);
+      audio.play('reload_bolt', { pitch: this.melee.heavy ? 0.52 : 0.76, volume: 0.52 });
+    } else if (event === 'kick') {
+      w.stopCharge(0.5);
       this.clearSapper();
-      const n = backhand(enemies, w.feet, w.viewYaw, this.swingArm);
-      _at.copy(w.feet);
-      _at.y += 2.2;
+      const kicked = boostKick(enemies, w.feet, w.viewYaw);
       _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
-      _right.set(Math.cos(w.viewYaw) * this.swingArm, 0, -Math.sin(w.viewYaw) * this.swingArm);
+      _at.copy(w.feet).addScaledVector(_v, 3.4);
+      _at.y += 1.6;
+      this.net?.news('boostKick', [w.feet.x, w.feet.y, w.feet.z, w.viewYaw]);
+      world.objects?.damageExplosivesInRadius?.(_at, 7.5, 280, 'frame_charge');
+      const vHit = enemies.vehicles?.frameBlow?.(_at, 7.5, 420, _v, 'frame_charge') ?? 0;
+      fx.slam(_at, 3.4);
+      fx.ring(_at, UP, '#ff7733', 9.0);
+      fx.sparks(_at, _v, 28, '#ffbb55');
+      audio.play('titan_stomp', { pitch: 0.95, volume: 1 });
+      audio.play('slam_impact', { pitch: 0.65, volume: 1 });
+      if (kicked > 0 || vHit > 0) {
+        this.ctx.time.hitStop(0.055);
+        this.ctx.hud.hitMarker('body');
+        audio.play('hit_punch', { pitch: 0.48, volume: 1 });
+        audio.play('bone_crack');
+      }
+      render.post.radialBlur(0.5, 0.35);
+      camera.addTrauma(0.65);
+      camera.kick(0.045, 0, 0);
+      this.sink(0.32);
+      this.ctx.hud.callout?.('BOOST KICK');
+    } else if (event === 'impact') {
+      const { heavy, side } = this.melee;
+      this.clearSapper();
+      const n = backhand(enemies, w.feet, w.viewYaw, side, heavy, this.contact);
+      _at.copy(w.feet).y += 2.2;
+      _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
+      _right.set(Math.cos(w.viewYaw) * side, 0, -Math.sin(w.viewYaw) * side);
       const ahead = _at.clone().addScaledVector(_v, 3.2);
       const punted = this.ctx.combat.puntEnemyGrenades?.(ahead, FRAME.backhand.reach + 1.5, w.feet, 40) ?? 0;
       if (punted > 0) {
@@ -1765,17 +1806,26 @@ export class Frame {
         this.ctx.hud.callout?.('GRENADE PUNTED');
       }
       world.objects?.damageExplosivesInRadius?.(ahead, FRAME.backhand.reach, 110, 'frame_backhand');
-      const vHit = enemies.vehicles?.frameBlow?.(ahead, FRAME.backhand.reach, 160, _v, 'frame_backhand') ?? 0;
-      fx.slash(_at, UP, _right, FRAME.backhand.arc, FRAME.backhand.reach, 'sweep');
-      fx.ring(_v.copy(w.feet).setY(w.feet.y + 0.8), UP, '#ffaa40', FRAME.backhand.closeRadius * 1.15);
-      audio.play('enemy_swing', { pitch: 0.42, volume: 1 });
-      camera.kick(0.015, 0.028 * this.swingArm, -0.022 * this.swingArm);
+      const vHit = enemies.vehicles?.frameBlow?.(ahead, FRAME.backhand.reach, heavy ? 240 : 160, _v, 'frame_backhand') ?? 0;
+      this.melee.trail(this.ctx, _at, w.viewYaw);
+      const recoil = this.stats.recoilScale;
       if (n > 0 || vHit > 0) {
-        audio.play('hit_punch', { pitch: 0.52, volume: 1 });
-        audio.play('metal_clang', { pitch: 0.72, volume: 0.75 });
-        if (n > 0) audio.play('bone_crack');
-        fx.sparks(_at, _right, 14, '#ffcc66');
-        camera.addTrauma(0.35);
+        this.melee.landed = true;
+        const point = n > 0 ? this.contact : ahead;
+        this.ctx.hud.hitMarker('body');
+        this.ctx.time.hitStop(heavy ? 0.068 : 0.038);
+        audio.play('hit_punch', { pitch: heavy ? 0.43 : 0.59, volume: 1 });
+        audio.play('metal_clang', { pitch: heavy ? 0.58 : 0.79, volume: 0.78 });
+        fx.sparks(point, _right, heavy ? 28 : 14, '#ffcc66');
+        render.lights.flash(point, '#ffad55', heavy ? 12 : 7, 9, 0.09);
+        if (heavy) {
+          fx.slam(point, 1.65);
+          fx.ring(point, UP, '#ffad55', 5.4);
+          audio.play('slam_impact', { pitch: 0.76, volume: 0.86 });
+        }
+        this.sink(heavy ? 0.21 : 0.09);
+        camera.addTrauma((heavy ? 0.46 : 0.25) * recoil);
+        camera.kick((heavy ? 0.034 : 0.014) * recoil, heavy ? 0 : 0.021 * side * recoil, -0.014 * side * recoil);
       }
     }
   }
@@ -1793,13 +1843,31 @@ export class Frame {
     seat.hull = clamp(this.health / this.maxHealth);
     seat.hullText = `${Math.ceil(this.health)} / ${this.maxHealth}`;
     const snap = this.parts.snapshot(this.boot, this.breach, this.sapperLeft >= 0);
+    snap.gait = this.stats.gait;
     snap.cracks = this.crackStage;
     seat.frameHud = snap;
     seat.marks = this.guns.marks;
     seat.altitude = w.grounded ? 0 : w.clearance();
     const key = (a: Parameters<Ctx['input']['labelFor']>[0]) => this.ctx.input.labelFor(a);
-    this.jetRow.name = `${key('jump')} ${w.driveHudLabel} // ${key('dash')} CHG:${w.charges}`;
-    this.jetRow.ammo = w.maxFuel > 0 ? Math.round((w.fuel / w.maxFuel) * 100) : 0;
+    const drive = this.stats.drive;
+    const action = drive === 'hover' ? '' : drive === 'diesel' ? 'RUN' : drive === 'afterburner' ? 'JET MODE'
+      : drive === 'assault' ? 'ASSAULT' : drive === 'flight' ? 'BLAST' : drive === 'blink' ? 'BLINK' : 'BOOST';
+    const jumpHint = this.stats.jump <= 0 && (drive === 'jets' || drive === 'blink' || drive === 'overcharge' || drive === 'redline')
+      ? 'TRACKS' : `${key('jump')} ${w.driveHudLabel}`;
+    const dashHint = action ? ` // ${key('dash')} ${action}` : '';
+    const refill = w.chargeIn > 0 ? ` +${(Math.ceil(w.chargeIn * 10) / 10).toFixed(1)}s` : '';
+    snap.speed = Math.round(w.speed);
+    snap.reserve = w.maxFuel > 0 ? clamp(w.fuel / w.maxFuel) : 0;
+    snap.drive = w.driveHudLabel;
+    snap.boosting = w.charging > 0 || w.jetMode || w.assaultBoosting || w.redlineBuff > 0;
+    snap.boost = drive === 'diesel' ? `RUN ${w.charges}s`
+      : drive === 'flight' ? `BLAST ×${Math.floor(w.fuel)}`
+      : drive === 'hover' ? (w.hovering ? 'HOVER' : 'READY')
+      : w.maxCharges === 0 ? `${Math.round(snap.reserve * 100)}%`
+      : w.redlineBuff > 0 ? `SURGE ${w.redlineBuff.toFixed(1)}s`
+      : `${w.charges}/${w.maxCharges}${refill}`;
+    snap.focus = this.focus ? `LOCK  ${Math.round(this.focus.center.distanceTo(w.feet))} M`
+      : this.focusMiss > 0 ? 'NO CONTACT' : '';
     const tag = (m: ArmMount): string => {
       switch (m.kind) {
         case 'rotary': return m.rotary.mode === 'airburst' ? 'ROTARY AIRBURST' : 'ROTARY 20MM AP';
@@ -1825,13 +1893,17 @@ export class Frame {
       : w.stomping && w.stompTargeted
         ? ' · PILE-DRIVER DIVE'
         : '';
-    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}`;
+    const combo = this.melee.active ? ` · ${this.melee.index + 1}/3 ${this.melee.label}` : '';
+    seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}${combo}`;
     const out = seat.noWayOut ? '' : ` // ${key('interact')} EXIT`;
     const slamHint = this.stats.gait === 'heavy'
       ? `HOLD ${key('slide')} AIM SLAM`
+      : this.stats.gait === 'spider' ? `${key('slide')} SWEEP`
+      : this.stats.gait === 'hover' ? `${key('slide')} PULSE`
+      : this.stats.crushOnDrive ? 'DRIVE CRUSH'
       : `${key('slide')} STOMP`;
-    const shoulderHint = this._thirdPerson ? ` // Z SHOULDER (${sideTag})` : '';
-    seat.hintText = `${key('jump')} ${w.driveHudLabel} // ${slamHint} // ${key('dash')} CHARGE // ${key('melee')} MELEE // X VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
+    const shoulderHint = this._thirdPerson ? ` // ${key('callinWarthog')} SHOULDER (${sideTag})` : '';
+    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${key('melee')} ${w.assaultBoosting ? 'BOOST KICK' : 'HOLD COMBO'} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
   }
 
   /**
@@ -2004,6 +2076,10 @@ export class Frame {
   /** Releases seat ownership and active audio loops without hiding a still-deployed parked mech. */
   private releaseSeat(): void {
     this.seat = null;
+    this.walker.releaseControls();
+    this.focus = null;
+    this.focusMiss = 0;
+    this.camClearance = Infinity;
     this.unbindViewKey();
     this.clearSlamAim();
     if (this.ctx.player.interceptor === this.intercept) this.ctx.player.interceptor = null;

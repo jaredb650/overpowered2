@@ -77,6 +77,12 @@ export class Magazine {
     this.ammo = size;
   }
 
+  reset(): void {
+    this.ammo = this.size;
+    this.reloading = -1;
+    this.wait = 0;
+  }
+
   get ready(): boolean {
     return this.ammo > 0 && this.wait <= 0;
   }

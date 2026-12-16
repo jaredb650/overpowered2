@@ -229,7 +229,8 @@ export function shove(enemies: EnemySystem, front: THREE.Vector3, dir: THREE.Vec
 }
 
 /** Heavy arm sweep across the front + 360° close leg clear. */
-export function backhand(enemies: EnemySystem, at: THREE.Vector3, yaw: number, swingDir = 1): number {
+export function backhand(enemies: EnemySystem, at: THREE.Vector3, yaw: number, swingDir = 1, heavy = false, contact?: THREE.Vector3): number {
+  let nearest = Infinity;
   const H = FRAME.backhand;
   const n = Math.min(enemies.query(at, H.reach + 1, _hits) || 0, _hits.length);
   let struck = 0;
@@ -246,16 +247,22 @@ export function backhand(enemies: EnemySystem, at: THREE.Vector3, yaw: number, s
     const aroundLegs = d <= H.closeRadius;
     if (!inFrontArc && !aroundLegs) continue;
     blow.source = 'frame_backhand';
-    blow.amount = H.damage;
+    if (contact && d < nearest) {
+      contact.copy(e.center);
+      nearest = d;
+    }
+    blow.amount = heavy ? Math.round(H.damage * 1.5) : H.damage;
     blow.point.copy(e.center);
-    if (inFrontArc) {
+    if (inFrontArc && heavy) {
+      blow.dir.set(fx, 0.8, fz).normalize();
+    } else if (inFrontArc) {
       blow.dir.set(s * fz * 0.8 + fx * 0.45, 0.55, s * -fx * 0.8 + fz * 0.45).normalize();
     } else {
       blow.dir.set(dx, 0, dz);
       if (blow.dir.lengthSq() < 1e-4) blow.dir.set(-fx, 0, -fz);
       blow.dir.normalize().setY(0.6).normalize();
     }
-    blow.force = H.force;
+    blow.force = H.force * (heavy ? 1.3 : 1);
     blow.gib = aroundLegs;
     enemies.applyDamage(e, blow);
     blow.gib = false;
@@ -485,12 +492,13 @@ export class ArmMount {
 
   /** The mouse button that fires it, for the panel. */
   get button(): string {
-    return this.side === 'left' ? 'LMB' : 'RMB';
+    return this.ctx.input?.labelFor?.(this.trigger) ?? (this.side === 'left' ? 'LMB' : 'RMB');
   }
 
   /** The key that cycles this arm's ammo/mode (`1` left, `2` right). */
   get cycleKey(): string {
-    return this.side === 'left' ? '1' : '2';
+    const left = this.side === 'left';
+    return this.ctx.input?.labelFor?.(left ? 'weapon1' : 'weapon2') ?? (left ? '1' : '2');
   }
 
   /** True when this arm is actively firing/spinning (co-op pose bit). */
@@ -551,7 +559,7 @@ export class FrameGuns {
   /** Active Core Expansion (`Q` key); `'smoke'` delegates to `this.smoke` for full backward compatibility. */
   private expansionCache: Partial<Record<ExpansionKind, FrameExpansion>> = {};
   expansion: FrameExpansion;
-  /** For the HUD panel: left arm, right arm, fitted shoulders (0..3), Q expansion/smoke. `Frame` appends jets after these. */
+  /** For the HUD panel: left arm, right arm, fitted shoulders (0..3), Q expansion/smoke. */
   readonly rows: GunnerWeapon[] = [
     { name: '', ammo: 100, max: 100, reload: -1 },
     { name: '', ammo: 0, max: FRAME.cannon.magazine, reload: -1 },
@@ -722,13 +730,13 @@ export class FrameGuns {
   }
 
   /** Triggers the active Core Expansion (`Q` press). Returns true if it fired/activated. */
-  triggerExpansion(at: THREE.Vector3, yaw: number, clearSapper?: () => boolean): boolean {
+  triggerExpansion(at: THREE.Vector3, yaw: number, clearSapper?: () => boolean, restoreDrive?: () => boolean): boolean {
     if (this.expansion.kind === 'smoke') {
       const ok = this.popSmoke(at, yaw);
       if (ok) this.onNews?.('smoke', []);
       return ok;
     }
-    return this.expansion.trigger(this.makeExpansionCtx(at, yaw, clearSapper));
+    return this.expansion.trigger({ ...this.makeExpansionCtx(at, yaw, clearSapper), restoreDrive });
   }
 
   /** Routes incoming hull damage through the active expansion (Aegis Barrier, Bunker Dome, or Last-Stand Fuse). */
@@ -795,8 +803,8 @@ export class FrameGuns {
         ctx: this.ctx,
         rounds: this.rounds,
         slot,
-        keyLabel: SHOULDER_KEYS[slot]!,
-        cycleKeyLabel: SHOULDER_CYCLE_KEYS[slot]!,
+        keyLabel: input.labelFor?.(trigger) ?? SHOULDER_KEYS[slot]!,
+        cycleKeyLabel: input.labelFor?.(SHOULDER_CYCLE_ACTIONS[slot]!) ?? SHOULDER_CYCLE_KEYS[slot]!,
         sight,
         mountPos: out => (this.shoulderMountPos ? this.shoulderMountPos(slot, out) : this.tubes(out)),
         feet: this.feetRef,
@@ -874,7 +882,9 @@ export class FrameGuns {
     for (let slot = 0; slot < this.shoulders.length; slot++) {
       const row = this.rows[2 + slot]!;
       const online = slot === 0 ? this.podOnline : true;
-      this.shoulders[slot]!.fillRow(row, SHOULDER_KEYS[slot]!, SHOULDER_CYCLE_KEYS[slot]!, online);
+      const button = this.ctx.input?.labelFor?.(SHOULDER_TRIGGERS[slot]!) ?? SHOULDER_KEYS[slot]!;
+      const cycle = this.ctx.input?.labelFor?.(SHOULDER_CYCLE_ACTIONS[slot]!) ?? SHOULDER_CYCLE_KEYS[slot]!;
+      this.shoulders[slot]!.fillRow(row, button, cycle, online);
     }
     const expRow = this.rows[2 + this.shoulders.length]!;
     if (this.expansion.kind === 'smoke') {
@@ -884,6 +894,10 @@ export class FrameGuns {
       expRow.reload = this.smoke.progress;
     } else {
       this.expansion.fillRow(expRow);
+    }
+    if (expRow.name.startsWith('Q ')) {
+      const button = this.ctx.input?.labelFor?.('stim') ?? 'Q';
+      if (button !== 'Q') expRow.name = button + expRow.name.slice(1);
     }
   }
 
@@ -899,6 +913,18 @@ export class FrameGuns {
 
   private impact(kind: ImpactKind, point: THREE.Vector3, normal: THREE.Vector3 | null, dir: THREE.Vector3): void {
     shellImpact(this.ctx, kind, point, normal, dir);
+  }
+
+  /** Tap once to select the visible contact nearest the reticle. Never switch targets on the pilot. */
+  acquireFocus(sight: Sight, rangeScale: number): MissileTarget | null {
+    this.sight = sight;
+    this.lockRangeMultRef = rangeScale;
+    const contacts = this.gather(155, Math.cos(0.24));
+    let best: PaintCandidate | undefined;
+    for (const contact of contacts) {
+      if (!best || contact.angle < best.angle) best = contact;
+    }
+    return best?.target ?? null;
   }
 
   /** Everyone near the sight with a clear line to them, enemies and then vehicles: the Quiver's rule, from the cockpit. */

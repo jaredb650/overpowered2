@@ -3,6 +3,7 @@
  * chevron chestplate, flared collar gorget, exposed glowing sternum energy core slit, crisp angled winged shoulder
  * binders, and twin articulated wing-vane heat radiators sweeping dramatically aft from the shoulders.
  */
+import { yoke } from '../armor';
 import * as THREE from 'three';
 import { ModelBuilder, type ModelMaterials } from '../../../progression/modelkit';
 import {
@@ -40,6 +41,7 @@ function acrossRot(roll = 0, yaw = 0, pitch = 0): [number, number, number] {
 
 /** Exterior upright V-taper hull, layered chevron breastplate, sternum energy core, flared gorget, and sweeping wing-vanes. */
 function exterior(b: ModelBuilder): void {
+  yoke(b, 1.84, 2.33);
   // Athletic tapered waist column with segmented abdominal armor plates and flanking hydraulic tendons.
   b.solid(prism(ngon(0.76, 8, Math.PI / 8), 0.26, 0.035), STEEL, { at: [0, 0.08, 0.1], rot: FLAT });
   b.solid(prism([

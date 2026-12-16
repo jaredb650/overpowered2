@@ -7,6 +7,7 @@
  *     proximity tests so HE blasts and Napalm carpets (`combat.napalmBurst`) trigger deterministically on impact.
  *   - Indexes the 6-chamber revolving drum by `Math.PI / 3` (60°) per shot via `u.arm.turn`.
  */
+import { ArmTrigger } from './trigger';
 import * as THREE from 'three';
 import { CG, type Ctx, type DamageInfo, type PlayOptions, type RayHit } from '../../core/contracts';
 import type { EnemyInstance, ExplosionSpec } from '../../core/gameplay';
@@ -168,8 +169,7 @@ export class GrenadeClock {
   }
 
   reset(): void {
-    this.mag.ammo = this.mag.size;
-    this.mag.reloading = -1;
+    this.mag.reset();
     this.mode = 'HE';
   }
 }
@@ -287,6 +287,7 @@ export function detonateGrenade(
 }
 
 export class GrenadeArmGun implements FrameArmGun {
+  private readonly trigger = new ArmTrigger();
   readonly kind = 'grenade' as const;
   readonly clock = new GrenadeClock();
   private readonly pool: FlightGrenade[] = Array.from({ length: MAX_ACTIVE_GRENADES }, () => ({
@@ -340,7 +341,7 @@ export class GrenadeArmGun implements FrameArmGun {
       audio.play('reload_bolt', { pitch: 0.64, volume: 0.82 });
     }
 
-    if (u.held && mag.ready && mag.take()) {
+    if (this.trigger.pull(dt, u, mag.ready) && mag.take()) {
       this.fire(u);
     } else if (u.pressed && mag.ammo === 0) {
       audio.play('weapon_dry', { pitch: 0.82 });
@@ -365,10 +366,11 @@ export class GrenadeArmGun implements FrameArmGun {
   }
 
   silence(): void {
-    // No looping audio.
+    this.trigger.clear();
   }
 
   reset(): void {
+    this.trigger.clear();
     this.clock.reset();
     this.glowPulse = 0;
     for (let i = 0; i < this.pool.length; i++) {

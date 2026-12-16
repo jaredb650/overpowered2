@@ -1,9 +1,9 @@
 /**
- * The Frame as a seat whose mount walks: the body parked and carried in the cockpit, every hit the Frame's, the view held
- * in the legs' arc, no way out, and everything given back on the way out. Real Rapier under the walker; the rest stands in.
+ * The Frame as a seat whose mount walks: the body parked and carried in the cockpit, every hit the Frame's, full pilot look
+ * and optional contact tracking, no way out, and everything given back on the way out. Real Rapier under the walker; the rest stands in.
  */
 import * as THREE from 'three';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx, PlayerDamage } from '../core/contracts';
 import { wrapAngle } from '../core/math';
 import { Physics } from '../physics/Physics';
@@ -35,6 +35,8 @@ let frame: Frame;
 let rig: SeatRig;
 const campaign = { runner: { mission: { id: '' } } };
 const keys = { down: new Set<string>(), pressed: new Set<string>() };
+const contacts: { alive: boolean; center: THREE.Vector3 }[] = [];
+const labels: Record<string, string> = { streak: 'X', callinWarthog: 'Z', fire: 'LMB', aim: 'RMB', stim: 'Q' };
 const look = { x: 0, y: 0 };
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
 const player = {
@@ -58,14 +60,14 @@ beforeAll(async () => {
     campaign,
     player,
     input: {
-      frameLook: look, isDown: (a: string) => keys.down.has(a), pressed: (a: string) => keys.pressed.has(a), labelFor: (a: string) => a,
+      frameLook: look, isDown: (a: string) => keys.down.has(a), pressed: (a: string) => keys.pressed.has(a), labelFor: (a: string) => labels[a] ?? a,
     },
     render: {
       scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(84, 1.6, 0.05, 2000), materials: { patch: (m: THREE.Material) => m },
       renderer: { domElement: { clientHeight: 900, style: {} } },
     },
     world: { bounds: new THREE.Box3(new THREE.Vector3(-100, -1, -100), new THREE.Vector3(100, 30, 100)), nav: { nearest: () => false } },
-    enemies: { alive: [], query: () => 0, vehicles: null },
+    enemies: { alive: contacts, query: () => 0, vehicles: null },
     events: { on: () => () => undefined },
   });
   rig = {
@@ -78,6 +80,7 @@ beforeAll(async () => {
 beforeEach(() => {
   frame.clear();
   campaign.runner.mission.id = '';
+  contacts.length = 0;
   keys.down.clear();
   keys.pressed.clear();
   look.x = look.y = 0;
@@ -90,6 +93,66 @@ beforeEach(() => {
 const frames = (n: number) => {
   for (let i = 0; i < n; i++) frame.update(DT);
 };
+
+describe('gauntlet combo', () => {
+  it('keeps the shot solution on the sight while the same arm is sweeping', () => {
+    const shells: number[][] = [];
+    frame.net = { pose() {}, news: (kind, values) => { if (kind === 'shell' && values) shells.push(values); } };
+    try {
+      const kit = fitPart(defaultLoadout(), 'cannonL');
+      for (const attacking of [false, true]) {
+        frame.board(new THREE.Vector3(), 0, Infinity, false, kit);
+        frames(60);
+        if (attacking) keys.down.add('melee');
+        frames(13);
+        keys.down.add('fire');
+        const spread = vi.spyOn(Math, 'random').mockReturnValue(0.31);
+        try {
+          frames(1);
+        } finally {
+          spread.mockRestore();
+        }
+        keys.down.clear();
+      }
+      expect(shells).toHaveLength(2);
+      // Origin and aim are independent of the display-only hook.
+      expect(shells[1]!.slice(1, 7)).toEqual(shells[0]!.slice(1, 7));
+    } finally {
+      frame.net = null;
+    }
+  });
+
+  it('clears a charge on contact, queues a single follow-up and mirrors each beat to co-op', () => {
+    const swings: number[] = [];
+    frame.net = { pose() {}, news: (kind, v) => { if (kind === 'swing') swings.push(v![0]!); } };
+    try {
+      frame.attachSapper(5);
+      keys.pressed.add('melee');
+      frames(1);
+      keys.pressed.clear();
+      expect(frame.hasSapper).toBe(true);
+      expect(rig.seat!.status).toContain('LEFT HOOK');
+      frames(9);
+      expect(frame.hasSapper).toBe(false);
+      frames(10);
+      keys.pressed.add('melee');
+      frames(1);
+      keys.pressed.clear();
+      frames(10);
+      expect(rig.seat!.status).toContain('RIGHT CROSS');
+      expect(swings).toEqual([0, 1]);
+      keys.down.add('melee');
+      frames(32);
+      keys.down.clear();
+      expect(rig.seat!.status).toContain('HAMMER');
+      frames(90);
+      expect(swings).toEqual([0, 1, 2]);
+      expect(rig.seat!.status).not.toContain('HAMMER');
+    } finally {
+      frame.net = null;
+    }
+  });
+});
 
 describe('boarding', () => {
   it('reserves interaction for the Holdfast cockpit and protects the hull until startup finishes', () => {
@@ -148,20 +211,150 @@ describe('boarding', () => {
 });
 
 describe('the view', () => {
-  it('is held within 80 degrees of the legs, and the mouse past the edge drags them round', () => {
-    // A long sweep to the left, faster than the legs can turn.
-    look.x = -40;
-    frames(60);
+  it('takes an entire flick once and keeps the seat aligned with the torso across the angle seam', () => {
     const seat = rig.seat!;
-    const off = wrapAngle(seat.yaw - frame.walker.legYaw);
-    expect(Math.abs(off)).toBeLessThanOrEqual(FRAME.turn.arc + 1e-6);
-    expect(frame.walker.legYaw).toBeGreaterThan(0.5);
-    // The seat's view and the walker's agree, so the cockpit is posed where the camera is.
-    expect(wrapAngle(seat.yaw - frame.walker.viewYaw)).toBeCloseTo(0, 6);
+    for (let i = 1; i <= 3; i++) {
+      look.x = -1400;
+      frames(1);
+      expect(wrapAngle(seat.yaw - 2.8 * i)).toBeCloseTo(0, 6);
+      expect(wrapAngle(seat.yaw - frame.walker.viewYaw)).toBeCloseTo(0, 6);
+      if (i === 1) expect(wrapAngle(seat.yaw - frame.walker.legYaw)).toBeGreaterThan(FRAME.turn.arc);
+    }
+  });
+
+  it.each([false, true])('tracks one visible contact during a strafe and releases on a flick (chase %s)', chase => {
+    frame.setThirdPerson(chase);
+    frames(2);
+    const seat = rig.seat!;
+    const target = { alive: true, center: new THREE.Vector3(6, 4, -45) };
+    contacts.push(target);
+    keys.pressed.add('sonar');
+    frames(1);
+    keys.pressed.clear();
+    expect(seat.frameHud?.focus).toContain('LOCK');
+    keys.down.add('left');
+    frames(45);
+    expect(seat.aim.dot(target.center.clone().sub(seat.view.position).normalize())).toBeGreaterThan(0.999);
+    look.x = 220;
+    frames(1);
+    expect(seat.frameHud?.focus).toBe('');
+    expect(seat.yaw).toBeLessThan(-0.45);
+  });
+
+  it('breaks lock on cover and does not reacquire or snap to a second target', () => {
+    frames(2);
+    contacts.push({ alive: true, center: new THREE.Vector3(0, 5, -38) });
+    keys.pressed.add('sonar');
+    frames(1);
+    keys.pressed.clear();
+    expect(rig.seat!.frameHud?.focus).toContain('LOCK');
+    const wall = physics.addStaticBox(new THREE.Vector3(0, 5, -10), new THREE.Vector3(3, 4, 1), null, 'concrete');
+    physics.flushQueries();
+    try {
+      frames(1);
+      expect(rig.seat!.frameHud?.focus).toBe('');
+    } finally {
+      physics.world.removeCollider(wall, false);
+      physics.flushQueries();
+    }
+    frames(3);
+    expect(rig.seat!.frameHud?.focus).toBe('');
+  });
+
+  it('pulls the chase camera inside a close wall and eases back out', () => {
+    frame.setThirdPerson(true);
+    const wall = physics.addStaticBox(new THREE.Vector3(4, 5, 2), new THREE.Vector3(2, 4, 0.3), null, 'concrete');
+    physics.flushQueries();
+    try {
+      frames(1);
+      expect(rig.seat!.view.position.z).toBeLessThan(1.7);
+    } finally {
+      physics.world.removeCollider(wall, false);
+      physics.flushQueries();
+    }
+    frames(1);
+    expect(rig.seat!.view.position.z).toBeLessThan(6);
+    frames(30);
+    expect(rig.seat!.view.position.z).toBeGreaterThan(14);
+  });
+
+  it('honours mapped buttons for view, shoulder, lock, arms and expansion', () => {
+    const saved = { ...labels };
+    try {
+      Object.assign(labels, { streak: 'J', callinWarthog: 'P', fire: 'MB4', aim: 'MB5', stim: 'U', sonar: 'O' });
+      keys.pressed.add('streak');
+      frames(1);
+      keys.pressed.clear();
+      keys.pressed.add('callinWarthog');
+      frames(1);
+      const seat = rig.seat!;
+      expect(seat.hintText).toContain('J VIEW (3P)');
+      expect(seat.hintText).toContain('P SHOULDER (L)');
+      expect(seat.hintText).toContain('O LOCK');
+      expect(seat.weapons[0]!.name).toContain('MB4');
+      expect(seat.weapons[1]!.name).toContain('MB5');
+      expect(seat.weapons[3]!.name).toBe('U SMOKE');
+    } finally {
+      Object.assign(labels, saved);
+      delete labels.sonar;
+    }
+  });
+
+  it('displays drive-specific actions, reserve and cooldown', () => {
+    frames(1);
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    expect(rig.seat!.frameHud?.boost).toContain('+3.5s');
+    frame.board(new THREE.Vector3(), 0, Infinity, false, fitPart(defaultLoadout(), 'engineRotor'));
+    frames(1);
+    expect(rig.seat!.hintText).not.toContain('dash');
+    expect(rig.seat!.frameHud?.drive).toBe('ROTOR');
+    expect(rig.seat!.frameHud?.reserve).toBe(1);
+  });
+});
+
+describe('arm input', () => {
+  it('fires short taps, queues a second tap once near recovery, and clears cooldown on fresh deployment', () => {
+    const tap = () => {
+      keys.pressed.add('aim');
+      frames(1);
+      keys.pressed.clear();
+    };
+    const ammo = () => rig.seat!.weapons[1]!.ammo;
+    tap();
+    expect(ammo()).toBe(9);
+    frames(11);
+    tap();
+    expect(ammo()).toBe(9);
+    frames(6);
+    expect(ammo()).toBe(8);
+    frames(25);
+    expect(ammo()).toBe(8);
+    tap();
+    frame.board(new THREE.Vector3(), 0);
+    tap();
+    expect(ammo()).toBe(9);
   });
 });
 
 describe('the way out and re-boarding', () => {
+  it('never resumes a rush or buffered input when climbing back in', () => {
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    frames(37);
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    frame.leave();
+    frame.enter();
+    frames(12);
+    expect(frame.walker.charges).toBe(1);
+    expect(frame.walker.speed).toBe(0);
+    expect(frame.walker.charging).toBe(0);
+  });
+
   it('E disembarks cleanly beside the parked mech and E beside it climbs back in with health preserved', () => {
     // Take some hull damage first so we can verify persistence across exit/re-board.
     player.interceptor!({ amount: 500, type: 'explosive', source: 'rocket' });

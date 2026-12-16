@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Ctx } from '../../core/contracts';
 import { clamp } from '../../core/math';
+import { FRAME } from '../../frame/data';
 import { ArmRack } from '../../frame/arms';
 import { StandIn } from '../../frame/cockpit';
 import {
@@ -28,14 +29,14 @@ import type { Gun } from '../../vehicles/guns';
 /** Default turntable rotation speed in radians per second. */
 export const PREVIEW_TURN_SPEED = 0.35;
 /** Heroic front-three-quarter starting angle (camera sits on +Z; yaw = PI faces +Z). */
-const START_YAW = Math.PI - 0.44;
-const DEFAULT_PITCH = 0.08;
+const START_YAW = Math.PI - 0.36;
+const DEFAULT_PITCH = 0.105;
 const MIN_PITCH = -0.16;
 const MAX_PITCH = 0.44;
-const DEFAULT_ZOOM = 15.8;
+const DEFAULT_ZOOM = 17.4;
 const MIN_ZOOM = 8.2;
 const MAX_ZOOM = 24.0;
-const TARGET_Y = 3.45;
+const TARGET_Y = 3.54;
 const FOV = 34;
 
 const _feet = new THREE.Vector3(0, 0, 0);
@@ -92,6 +93,7 @@ function buildTurntable(): TurntableRig {
     new THREE.CylinderGeometry(3.65, 3.92, 0.18, 64),
     new THREE.MeshStandardMaterial({ color: '#141a22', metalness: 0.74, roughness: 0.30 }),
   );
+  disc.receiveShadow = true;
   disc.position.y = -0.09;
   group.add(disc);
 
@@ -100,6 +102,7 @@ function buildTurntable(): TurntableRig {
     new THREE.CylinderGeometry(2.96, 2.96, 0.02, 64),
     new THREE.MeshStandardMaterial({ color: '#0d1218', metalness: 0.82, roughness: 0.24 }),
   );
+  deck.receiveShadow = true;
   deck.position.y = -0.004;
   group.add(deck);
 
@@ -163,6 +166,9 @@ export class FramePreview {
   private orbitPitch = DEFAULT_PITCH;
   private zoom = DEFAULT_ZOOM;
   private clock = 0;
+  private stride = 0;
+  private gaitBlend = 0;
+  testGait = false;
   private dragging = false;
   private lastX = 0;
   private lastY = 0;
@@ -205,6 +211,7 @@ export class FramePreview {
   };
 
   private readonly onDoubleClick = (): void => {
+    this.yaw = START_YAW;
     this.orbitPitch = DEFAULT_PITCH;
     this.zoom = DEFAULT_ZOOM;
   };
@@ -246,17 +253,23 @@ export class FramePreview {
     this.orbitPitch = DEFAULT_PITCH;
     this.zoom = DEFAULT_ZOOM;
     this.clock = 0;
+    this.stride = this.gaitBlend = 0;
     this.dragging = false;
 
     this.scene.background = studioBackdrop();
     // 4-point industrial hangar studio lighting (warm key, cool cyan rim, subtle steel fill, warm deck bounce).
-    const key = new THREE.DirectionalLight(0xfff2e0, 3.3);
-    key.position.set(-5.8, 9.8, 8.6);
-    const rim = new THREE.DirectionalLight(0x6cd0ff, 3.1);
+    const key = new THREE.DirectionalLight(0xfff2e0, 3.1);
+    key.position.set(-8, 11, 4);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, { left: -7, right: 7, top: 8, bottom: -4, near: 0.5, far: 28 });
+    key.shadow.normalBias = 0.025;
+    key.shadow.bias = -0.0003;
+    const rim = new THREE.DirectionalLight(0x9ddaff, 5.3);
     rim.position.set(7.8, 6.4, -8.2);
-    const fill = new THREE.DirectionalLight(0x9cbce0, 0.95);
+    const fill = new THREE.DirectionalLight(0x9cbce0, 0.68);
     fill.position.set(6.4, 3.6, 7.2);
-    const under = new THREE.DirectionalLight(0xff9648, 0.65);
+    const under = new THREE.DirectionalLight(0xff9648, 0.32);
     under.position.set(1.6, -3.4, 5.4);
     const hemi = new THREE.HemisphereLight(0xa8c0d6, 0x141a22, 0.72);
     this.scene.add(key, rim, fill, under, hemi);
@@ -295,6 +308,8 @@ export class FramePreview {
           const renderer = new THREE.WebGLRenderer({
             canvas, context: gl, antialias: true, alpha: false, powerPreference: 'default',
           });
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFShadowMap;
           renderer.toneMapping = THREE.ACESFilmicToneMapping;
           renderer.toneMappingExposure = 1.1;
           renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -305,7 +320,7 @@ export class FramePreview {
           room.dispose();
           pmrem.dispose();
           this.scene.environment = this.env.texture;
-          this.scene.environmentIntensity = 0.88;
+          this.scene.environmentIntensity = 0.36;
         }
       } catch {
         this.renderer = null;
@@ -327,6 +342,11 @@ export class FramePreview {
       this.accentRingMat.color.set(palette.glow);
     }
     this.poseMech(0);
+    this.scene.traverse(obj => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial && obj.material.vertexColors) {
+        obj.castShadow = obj.receiveShadow = true;
+      }
+    });
   }
 
   /** Advances turntable spin, handles container resizing, poses animated attachments, and renders one frame. */
@@ -334,11 +354,11 @@ export class FramePreview {
     if (!this.mounted) return;
     const step = Math.max(0, Math.min(dt, 0.1));
     this.clock += step;
-    if (!this.dragging) {
+    if (!this.dragging && !this.testGait) {
       this.yaw += step * PREVIEW_TURN_SPEED;
     }
-    this.poseMech(step);
     this.resizeIfNeeded();
+    this.poseMech(step);
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
     }
@@ -346,8 +366,9 @@ export class FramePreview {
 
   private updateCamera(hoverHeight: number): void {
     const focusY = TARGET_Y + hoverHeight * 0.45;
-    const horiz = Math.cos(this.orbitPitch) * this.zoom;
-    const vert = Math.sin(this.orbitPitch) * this.zoom;
+    const distance = this.zoom * Math.max(1, 0.98 / this.camera.aspect);
+    const horiz = Math.cos(this.orbitPitch) * distance;
+    const vert = Math.sin(this.orbitPitch) * distance;
     this.camera.position.set(0, focusY + vert, horiz);
     this.camera.lookAt(0, focusY, 0);
   }
@@ -358,7 +379,7 @@ export class FramePreview {
       gun.setActive(0.85 + 0.06 * Math.sin(this.clock * 3.4), 0);
     } else if (kind === 'shield') {
       // Project faceted translucent energy barrier gently in preview.
-      gun.setActive(0.65 + 0.05 * Math.sin(this.clock * 2.4), 0);
+      gun.setActive(0.21 + 0.05 * Math.sin(this.clock * 2.4), 0);
     } else {
       gun.setActive(0, 0);
     }
@@ -367,14 +388,20 @@ export class FramePreview {
   private poseMech(dt: number): void {
     if (!this.body || !this.rack) return;
     const stats = frameStats(this.loadout);
+    this.gaitBlend += ((this.testGait ? 1 : 0) - this.gaitBlend) * (1 - Math.exp(-9 * dt));
+    const speed = FRAME.walk.forward * stats.walk * this.gaitBlend;
+    const walk = Math.min(1, speed / FRAME.walk.forward);
+    this.stride += speed * dt / THREE.MathUtils.lerp(FRAME.stride.slow, FRAME.stride.full, walk);
+    const sink = stats.noSway ? 0 : -0.055 * walk * (1 + Math.cos(this.stride * Math.PI * 4));
     this.body.setPoseState(0, 0, 0, 0, false);
-    this.body.pose(_feet, this.yaw, this.yaw, this.clock * 0.4, 0, 0, 0, false, _eye, {
+    this.body.pose(_feet, this.yaw, this.yaw, this.stride, walk, sink, 0, false, _eye, {
       parked: false,
       jets: false,
       cracks: 0,
       flying: false,
       jetMode: false,
-      hover: stats.drive === 'hover',
+      speed,
+      hover: false,
       hoverHeight: stats.hoverHeight,
       treads: stats.gait === 'treads',
       dt,
@@ -393,11 +420,11 @@ export class FramePreview {
 
     const places = this.body.places;
     this.body.place(places.leftArm, _pivot);
-    left.snap(this.yaw, -0.06);
-    left.point(_pivot, this.yaw, -0.06, 0);
+    left.snap(this.yaw, -0.25);
+    left.point(_pivot, this.yaw, -0.25, 0);
     this.body.place(places.rightArm, _pivot);
-    right.snap(this.yaw, -0.06);
-    right.point(_pivot, this.yaw, -0.06, 0);
+    right.snap(this.yaw, -0.25);
+    right.point(_pivot, this.yaw, -0.25, 0);
   }
 
   private resizeIfNeeded(): void {
@@ -446,6 +473,7 @@ export class FramePreview {
         }
       }
     });
+    this.scene.traverse(obj => { if (obj instanceof THREE.DirectionalLight) obj.shadow.dispose(); });
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
 

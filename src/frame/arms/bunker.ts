@@ -60,6 +60,7 @@ function flatForward(aim: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
 export class BunkerArmGun implements FrameArmGun {
   readonly kind = 'bunker' as const;
 
+  private queuedJab = false;
   private holding = false;
   private holdTime = 0;
   private armedNotified = false;
@@ -107,7 +108,7 @@ export class BunkerArmGun implements FrameArmGun {
       this.slamAnim = Math.max(0, this.slamAnim - dt);
     }
 
-    if (this.cooldown > 0) {
+    if (this.cooldown > 0.16) {
       this.holding = false;
       this.holdTime = 0;
       this.armedNotified = false;
@@ -117,7 +118,7 @@ export class BunkerArmGun implements FrameArmGun {
       return;
     }
 
-    if (u.pressed && !this.holding) {
+    if (u.pressed && !this.holding && !this.queuedJab) {
       this.holding = true;
       this.holdTime = 0;
       this.armedNotified = false;
@@ -145,8 +146,12 @@ export class BunkerArmGun implements FrameArmGun {
       if (heldFor >= PILE_BUNKER.chargeThreshold) {
         this.fireExplosiveDrive(u);
       } else {
-        this.fireQuickJab(u);
+        this.queuedJab = true;
       }
+    }
+    if (this.queuedJab && this.cooldown <= 0) {
+      this.queuedJab = false;
+      this.fireQuickJab(u);
     }
 
     this.poseArm(u);
@@ -173,14 +178,13 @@ export class BunkerArmGun implements FrameArmGun {
   }
 
   silence(): void {
+    this.holding = this.queuedJab = this.armedNotified = false;
+    this.holdTime = 0;
     this.stopChargeAudio();
   }
 
   reset(): void {
     this.silence();
-    this.holding = false;
-    this.holdTime = 0;
-    this.armedNotified = false;
     this.cooldown = 0;
     this.maxCooldown = PILE_BUNKER.jab.cooldown;
     this.slamAnim = 0;
@@ -196,7 +200,7 @@ export class BunkerArmGun implements FrameArmGun {
     _tip.copy(_origin).addScaledVector(_fwd, J.reach * 0.72);
 
     const count = Math.min(enemies?.query?.(_origin, J.reach + 2, _enemies) || 0, _enemies.length);
-    let struck = 0;
+    let struck = 0, kills = 0;
     for (let i = 0; i < count; i++) {
       const e = _enemies[i]!;
       if (!e.alive) continue;
@@ -216,16 +220,18 @@ export class BunkerArmGun implements FrameArmGun {
         source: 'frame_bunker_jab',
         region: 'chest',
       };
-      enemies.applyDamage(e, dmg);
+      if (enemies.applyDamage(e, dmg)?.killed) kills++;
       struck++;
       fx?.sparks?.(e.center, _fwd, 10, '#ffcc77');
     }
     _enemies.length = 0;
 
-    if (struck > 0) hud?.hitMarker?.('body');
-
     world?.objects?.damageExplosivesInRadius?.(_tip, J.reach * 0.7, J.damage, 'frame_bunker_jab');
-    enemies?.vehicles?.frameBlow?.(_tip, J.reach, J.damage, _fwd, 'frame_bunker_jab');
+    const vehicles = enemies?.vehicles?.frameBlow?.(_tip, J.reach, J.damage, _fwd, 'frame_bunker_jab') ?? 0;
+    if (struck > 0 || vehicles > 0) {
+      hud?.hitMarker?.(kills ? 'kill' : 'body');
+      this.ctx.time?.hitStop?.(0.04);
+    }
     physics?.radialImpulse?.(_tip, J.reach, J.force);
     combat?.puntEnemyGrenades?.(_tip, J.reach, _origin, 42);
 
@@ -234,10 +240,10 @@ export class BunkerArmGun implements FrameArmGun {
     u.arm.setActive?.(0.45);
     fx?.ring?.(_tip, _fwd, '#ffbb66', 3.4);
     fx?.sparks?.(_tip, _fwd, 18, '#ffcc77');
-    audio?.play?.('hit_punch', { pitch: 0.65, volume: 0.95 });
+    if (struck || vehicles) audio?.play?.('hit_punch', { pitch: 0.65, volume: 0.95 });
     audio?.play?.('metal_clang', { pitch: 0.9, volume: 0.75 });
 
-    if (u.recoilMult > 0) {
+    if ((struck || vehicles) && u.recoilMult > 0) {
       camera?.addTrauma?.(0.24 * u.recoilMult);
       camera?.kick?.(0.018 * u.recoilMult, rand(-0.006, 0.006) * u.recoilMult);
     }
@@ -262,7 +268,7 @@ export class BunkerArmGun implements FrameArmGun {
     u.lungeImpulse?.(_fwd.clone(), D.lungeSpeed, D.lungeDuration);
 
     const count = Math.min(enemies?.query?.(_origin, D.reach + 2.5, _enemies) || 0, _enemies.length);
-    let struck = 0;
+    let struck = 0, kills = 0;
     for (let i = 0; i < count; i++) {
       const e = _enemies[i]!;
       if (!e.alive) continue;
@@ -287,17 +293,19 @@ export class BunkerArmGun implements FrameArmGun {
         gib: true,
         severMult: 3.5,
       };
-      enemies.applyDamage(e, dmg);
+      if (enemies.applyDamage(e, dmg)?.killed) kills++;
       struck++;
       fx?.sparks?.(e.center, _fwd, 22, '#ffaa44');
     }
     _enemies.length = 0;
 
-    if (struck > 0) hud?.hitMarker?.('kill');
-
     // +2.0x stagger / vehicle demolition blow & map explosive shatter.
     world?.objects?.damageExplosivesInRadius?.(_tip, D.reach, D.damage, 'frame_bunker_charged');
-    enemies?.vehicles?.frameBlow?.(_tip, D.reach, D.damage * D.vehicleBlowMult, _fwd, 'frame_bunker_charged');
+    const vehicles = enemies?.vehicles?.frameBlow?.(_tip, D.reach, D.damage * D.vehicleBlowMult, _fwd, 'frame_bunker_charged') ?? 0;
+    if (struck > 0 || vehicles > 0) {
+      hud?.hitMarker?.(kills ? 'kill' : 'body');
+      this.ctx.time?.hitStop?.(0.073);
+    }
     physics?.radialImpulse?.(_tip, D.reach + 1.5, D.force);
     combat?.puntEnemyGrenades?.(_tip, D.reach + 1.5, _origin, 55);
 
@@ -342,8 +350,8 @@ export class BunkerArmGun implements FrameArmGun {
     if (this.slamAnim > 0) {
       const dur = this.slamWasCharged ? 0.36 : 0.24;
       const rem = clamp(this.slamAnim / dur);
-      const extend = (this.slamWasCharged ? PILE_BUNKER.drive.recoilExtend : PILE_BUNKER.jab.recoilExtend) * rem;
-      u.arm.setPose?.(0, 0.04 * rem, 0, extend);
+      // The piston already travels via recoil. Brace the wrist without doubling that stroke.
+      u.arm.setPose?.(-0.16 * sideSign * rem, 0.04 * rem, -0.18 * sideSign * rem, 0);
       u.arm.setActive?.(this.slamWasCharged ? rem : rem * 0.45);
       return;
     }

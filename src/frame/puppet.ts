@@ -29,13 +29,14 @@ import { TELL_EVERY } from '../progression/callins/shared';
 import type { ModelMaterials } from '../progression/modelkit';
 import type { Gun } from '../vehicles/guns';
 import { ArmRack } from './arms';
+import { FrameMelee } from './melee';
 import { ARM_REGISTRY, dispatchArmRemoteNews } from './arms/registry';
 import type { Arm, ArmRemoteState } from './arms/types';
 import { StandIn } from './cockpit';
 import { FRAME } from './data';
 import { dispatchExpansionRemoteNews } from './expansions/registry';
 import {
-  armsOf, defaultLoadout, KIT_LENGTH, kitFrom, LEGACY_KIT_LENGTH, LEGACY_V1_KIT_LENGTH, paintOf,
+  armsOf, defaultLoadout, frameStats, KIT_LENGTH, kitFrom, LEGACY_KIT_LENGTH, LEGACY_V1_KIT_LENGTH, paintOf,
   type ArmKind, type ArmSide,
 } from './loadout';
 import { resolvePalette } from './models/palette';
@@ -98,6 +99,7 @@ export class FramePuppet implements DroppedFrame {
   private readonly target = new Float64Array(MECH_POSE);
   private legYaw = 0;
   private viewYaw = 0;
+  private hoverHeight = 0;
   private stride = 0;
   private walk = 0;
   private dip = 0;
@@ -113,8 +115,7 @@ export class FramePuppet implements DroppedFrame {
   private readonly remoteState: [ArmRemoteState, ArmRemoteState] = [{ accum: 0, fired: 0 }, { accum: 0, fired: 0 }];
   private readonly armProxies: [Arm, Arm];
   private flameIn = 0;
-  /** Seconds left of the backhand's swing, or below zero. */
-  private swing = -1;
+  private readonly melee = new FrameMelee();
   private jetLoop: LoopHandle | null = null;
 
   /** `ctx` must be one that hurts nothing (callins/ghost.ts): the shells, missiles and tracers here go through its combat. */
@@ -130,7 +131,7 @@ export class FramePuppet implements DroppedFrame {
       turn: radians => this.gunOf(side).turn(radians),
       recoil: metres => this.gunOf(side).recoil(metres),
       setPose: (yaw, pitch, roll, forward) => this.gunOf(side).setPoseOffset(yaw, pitch, roll, forward),
-      setActive: v => this.gunOf(side).setActive(v),
+      setActive: (v, mode) => this.gunOf(side).setActive(v, mode),
     });
     this.armProxies = [makeArm('left'), makeArm('right')];
   }
@@ -170,12 +171,16 @@ export class FramePuppet implements DroppedFrame {
     }
     if (same) return;
     const loadout = kitLen > 0 ? kitFrom(values.slice(MECH_POSE, MECH_POSE + kitLen)) : defaultLoadout();
+    const stats = frameStats(loadout);
+    this.hoverHeight = stats.hoverHeight;
     const arms = armsOf(loadout);
     const yaw = this.viewYaw;
     this.leftKind = arms.left;
     this.rightKind = arms.right;
     this.rack.setPalette(resolvePalette(paintOf(loadout), loadout.customPaint));
     this.body.setLoadout(loadout);
+    this.gunOf('left').setTrackMult(stats.armTrackMult);
+    this.gunOf('right').setTrackMult(stats.armTrackMult);
     this.gunOf('left').snap(yaw, 0);
     this.gunOf('right').snap(yaw, 0);
     this.rack.only(this.gunOf('left'), this.gunOf('right'));
@@ -260,6 +265,7 @@ export class FramePuppet implements DroppedFrame {
         break;
       }
       case 'sweep': {
+        this.body.triggerSweep();
         const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
         fx.ring(_v.copy(at).setY(at.y + 0.8), UP, '#ffaa40', 5.2);
         this.dustRing(at, 3.2, 12, 1.8);
@@ -289,11 +295,7 @@ export class FramePuppet implements DroppedFrame {
         smokeScreen(ctx, this.rounds, feet, this.viewYaw, feet);
         break;
       case 'swing':
-        this.swing = 0;
-        _at.copy(feet);
-        _at.y += 2.2;
-        fx.slash(_at, UP, _v.set(Math.cos(this.viewYaw), 0, -Math.sin(this.viewYaw)), FRAME.backhand.arc, FRAME.backhand.reach, 'sweep');
-        audio.play('enemy_swing', { position: _at, pitch: 0.45 });
+        this.melee.start(v[0] ?? 1);
         break;
       default: {
         const arr = v as number[];
@@ -344,6 +346,7 @@ export class FramePuppet implements DroppedFrame {
   }
 
   private silence(): void {
+    this.melee.reset();
     for (let i = 0; i < 2; i++) {
       this.fireLoop[i]?.stop(0.08);
       this.fireLoop[i] = null;
@@ -387,9 +390,12 @@ export class FramePuppet implements DroppedFrame {
     const treads = (this.flags & MECH_TREADS) !== 0;
 
     this.body.pose(feet, this.legYaw, this.viewYaw, this.stride, this.walk, this.dip, this.sway, false, _eye, {
-      parked, jets, flying, jetMode, hover, treads, dt,
+      parked, jets, flying, jetMode, hover, hoverHeight: this.hoverHeight, treads, dt,
     });
-    if (!parked && Math.floor(this.stride) !== Math.floor(strideWas) && this.walk > 0.05) this.footfall();
+    const steps = this.body.hasPads ? 2 : 1;
+    if (!parked && Math.floor(this.stride * steps) !== Math.floor(strideWas * steps) && this.walk > 0.05) {
+      this.footfall(strideWas);
+    }
     if (parked) {
       for (const [gun, place] of this.armPlaces()) {
         this.body.place(place, _pivot);
@@ -402,27 +408,25 @@ export class FramePuppet implements DroppedFrame {
     this.remoteFire(dt, 'left', MECH_FIRING);
     this.remoteFire(dt, 'right', MECH_FIRING_RIGHT);
     this.jets(dt);
+    this.melee.pose(this.body.torso, this.gunOf('left').root, this.gunOf('right').root, this.viewYaw);
   }
 
   private arms(dt: number): void {
-    let sweep = 0;
-    if (this.swing >= 0) {
-      this.swing += dt / 0.32;
-      sweep = this.swing < 1 ? -0.5 + 2.1 * this.swing : -1;
-      if (this.swing >= 1) this.swing = -1;
+    if (this.melee.step(dt) === 'impact') {
+      _at.copy(this.walker.feet).y += 2.2;
+      this.melee.trail(this.ctx, _at, this.viewYaw);
     }
     const left = this.gunOf('left'), right = this.gunOf('right');
     this.rack.only(left, right);
-    this.aim(left, this.body.places.leftArm, dt, 0);
-    this.aim(right, this.body.places.rightArm, dt, this.swing >= 0 ? sweep : 0);
+    this.aim(left, this.body.places.leftArm, dt);
+    this.aim(right, this.body.places.rightArm, dt);
   }
 
-  private aim(gun: Gun, place: readonly [number, number, number], dt: number, sweep: number): void {
+  private aim(gun: Gun, place: readonly [number, number, number], dt: number): void {
     this.body.place(place, _pivot);
     _to.subVectors(this.sight, _pivot);
-    const yaw = Math.atan2(-_to.x, -_to.z) + sweep;
-    const pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z)) - Math.abs(sweep) * 0.3;
-    if (sweep !== 0) gun.snap(yaw, pitch);
+    const yaw = Math.atan2(-_to.x, -_to.z);
+    const pitch = Math.atan2(_to.y, Math.hypot(_to.x, _to.z));
     gun.point(_pivot, yaw, pitch, dt);
   }
 
@@ -493,7 +497,7 @@ export class FramePuppet implements DroppedFrame {
   }
 
   /** A foot down, heard and seen from outside. */
-  private footfall(): void {
+  private footfall(previous: number): void {
     const { audio, camera, fx, player } = this.ctx;
     const feet = this.walker.feet;
     const side = Math.floor(this.stride) % 2 === 0 ? -1 : 1;
@@ -502,7 +506,7 @@ export class FramePuppet implements DroppedFrame {
     _at.set(feet.x + c * side * 1.05 - s * 0.4, feet.y, feet.z - s * side * 1.05 - c * 0.4);
     const k = clamp(this.walk, 0.4, 1);
     audio.play('juggernaut_step', { position: _at, pitch: 0.7, volume: 0.9 * k, pitchJitter: 0.05 });
-    fx.dust(_at, UP, 1.1 * k);
+    if (!this.body.contacts(this.stride, previous, at => fx.dust(at, UP, 0.82 * k))) fx.dust(_at, UP, 1.1 * k);
     camera.addTrauma(Math.max(0, 0.12 * k * (1 - player.position.distanceTo(feet) / 25)));
   }
 

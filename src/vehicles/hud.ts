@@ -247,11 +247,19 @@ export class GunnerHud implements SeatPanel {
   private readonly hullText: Label;
   private readonly hullLow: Flag;
   private readonly hullCrit: Flag;
+  private readonly fDrive: Label;
+  private readonly fSpeed: Label;
+  private readonly fBoost: Label;
+  private readonly fReserve: Meter;
+  private readonly fBoosting: Flag;
+  private readonly fFocus: Label;
+  private readonly fLocked: Flag;
   private readonly fHullBox: Shown;
   private readonly fHullHp: Num;
   private readonly fHullBar: Meter;
   private readonly fHullLow: Flag;
   private readonly partTorso: SVGElement;
+  private legProfile = '';
   private readonly partLeftLeg: SVGElement;
   private readonly partRightLeg: SVGElement;
   private readonly partPod: SVGElement;
@@ -374,6 +382,19 @@ export class GunnerHud implements SeatPanel {
     const legs = div('gn-legs', this.legs);
 
     // Distraint Frame hull integrity + schematic diagram + warnings + boot sequence.
+    const drive = span('gn-drive-name');
+    const speed = span('gn-drive-speed');
+    const boost = span('gn-drive-boost');
+    const reserve = div('gn-drive-fill');
+    const focus = div('gn-focus');
+    const driveEl = div('gn-drive', drive, speed, boost, div('gn-drive-track', reserve));
+    this.fDrive = new Label(drive);
+    this.fSpeed = new Label(speed);
+    this.fBoost = new Label(boost);
+    this.fFocus = new Label(focus);
+    this.fReserve = new Meter(reserve);
+    this.fBoosting = new Flag(driveEl, 'active');
+    this.fLocked = new Flag(this.reticleHost, 'tracking');
     const fHullHp = span('gn-hull-num');
     const fHullFill = div('gn-hull-fill');
     const hullWarn = div('gn-hull-warn');
@@ -382,8 +403,8 @@ export class GunnerHud implements SeatPanel {
       + `<polygon class="gn-p-pod" points="54,8 72,8 72,22 54,22"/>`
       + `<polygon class="gn-p-torso" points="22,16 58,16 64,28 56,50 24,50 16,28"/>`
       + `<rect class="gn-p-visor" x="28" y="26" width="24" height="4"/>`
-      + `<polygon class="gn-p-lleg" points="20,54 34,54 30,74 34,90 16,90 18,72"/>`
-      + `<polygon class="gn-p-rleg" points="46,54 60,54 62,72 64,90 46,90 50,74"/>`
+      + `<polygon class="gn-p-lleg" />`
+      + `<polygon class="gn-p-rleg" transform="translate(80 0) scale(-1 1)"/>`
       + `</svg>`,
     );
     const hullEl = div('gn-fhull',
@@ -450,6 +471,7 @@ export class GunnerHud implements SeatPanel {
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
       hullEl,
+      driveEl, focus,
       hullWarn,
       this.bootEl,
       vehEl,
@@ -891,6 +913,13 @@ export class GunnerHud implements SeatPanel {
   private updateHull(seat: GunnerSeat): void {
     const h = seat.frameHud;
     this.fHullBox.set(h !== null);
+    this.fLocked.set(!!h?.focus?.startsWith('LOCK'));
+    this.fFocus.set(h?.focus ?? '');
+    this.fDrive.set(h?.drive ?? '');
+    this.fSpeed.set(h ? `${h.speed ?? 0} M/S` : '');
+    this.fBoost.set(h?.boost ?? '');
+    this.fReserve.set(h?.reserve ?? 0);
+    this.fBoosting.set(!!h?.boosting);
     if (!h) {
       this.hullWarnShown.set(false);
       this.bootShown.set(false);
@@ -902,6 +931,18 @@ export class GunnerHud implements SeatPanel {
     this.fHullLow.set(frac < 0.3);
     const state = (v: number) => (v <= 0 ? 'dead' : v < 0.55 ? 'dmg' : 'ok');
     this.partTorso.setAttribute('data-s', h.rearFlash > 0.1 ? 'dead' : state(frac));
+    const profile = h.gait ?? 'walker';
+    if (profile !== this.legProfile) {
+      this.legProfile = profile;
+      const points = profile === 'spider' || profile === 'aeroQuad'
+        ? '36,54 34,66 27,74 30,91 16,91 18,72 23,64 14,68 12,81 1,81 5,63 19,54'
+        : profile === 'wheels' || profile === 'treads' ? '13,54 35,54 35,85 29,90 8,90 4,84 4,64'
+        : profile === 'hover' ? '19,54 36,54 33,73 4,73 8,63'
+        : profile === 'hound' ? '19,54 34,54 29,64 36,76 25,91 10,91 23,74 14,65'
+        : '20,54 34,54 30,74 34,90 16,90 18,72';
+      this.partLeftLeg.setAttribute('points', points);
+      this.partRightLeg.setAttribute('points', points);
+    }
     this.partLeftLeg.setAttribute('data-s', state(h.leftLeg));
     this.partRightLeg.setAttribute('data-s', state(h.rightLeg));
     this.partPod.setAttribute('data-s', state(h.pod));
@@ -921,9 +962,9 @@ export class GunnerHud implements SeatPanel {
     if (booting) {
       this.bootLabel.set(
         h.boot < 0.28 ? 'HYDRAULICS PRESSURIZING...'
-        : h.boot < 0.56 ? '20MM ROTARY // 40MM CANNON // 6-TUBE POD OK'
+        : h.boot < 0.56 ? seat.status || 'ARM LINK OK'
         : h.boot < 0.82 ? 'COMPLIANCE TELEMETRY LINKED'
-        : 'ALL SYSTEMS ONLINE // WALK',
+        : 'ALL SYSTEMS ONLINE',
       );
     }
   }

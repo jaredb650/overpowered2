@@ -9,6 +9,7 @@ import { buildOpenCockpit } from '../cockpit-open';
 import { buildSensorCockpit } from '../cockpit-sensor';
 import { buildTwinCockpit } from '../cockpit-twin';
 import type { CockpitVisual, FramePalette } from '../shared';
+import { foundryChassis } from './foundry';
 import { buildBastionChassis } from './bastion';
 import { buildChitinChassis } from './chitin';
 import { buildKestrelChassis } from './kestrel';
@@ -20,6 +21,8 @@ export function buildChassisVisual(
   palette?: FramePalette,
 ): CockpitVisual | null {
   switch (id) {
+    case 'chassisArbiter': return foundryChassis(materials, palette, true);
+    case 'chassisShrike': return foundryChassis(materials, palette, false);
     case 'cockpitStandard': return null;
     case 'cockpitTwin': return buildTwinCockpit(materials, palette);
     case 'cockpitOpen': return buildOpenCockpit(materials, palette);

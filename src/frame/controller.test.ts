@@ -49,23 +49,34 @@ afterEach(() => {
 const floor = () => box(-200, -1, -200, 200, 0, 200);
 
 describe('walking', () => {
-  it('takes about 1.1 s to reach 7 m/s ahead and about 0.6 s to stop, with 4.5 back and 5 sideways', () => {
+  it('ends a melee burst at its intended distance without coasting past the target', () => {
+    floor();
+    const w = walker();
+    w.addLungeImpulse(new THREE.Vector3(0, 0, -1), 26, 1.9 / 26);
+    run(w, 0.5, idle());
+    expect(w.feet.z).toBeCloseTo(-1.9, 3);
+    expect(w.speed).toBe(0);
+  });
+
+  it('reaches speed in 0.38 s and stops within a metre, with useful reverse and strafe speeds', () => {
     floor();
     const w = walker();
     expect(w.grounded).toBe(true);
     const go = { ...idle(), moveZ: 1 };
-    run(w, 0.9, go);
+    run(w, 0.3, go);
     expect(w.speed).toBeLessThan(6.5);
-    run(w, 0.25, go);
+    run(w, 0.1, go);
     expect(w.speed).toBeCloseTo(7, 1);
-    run(w, 0.55, idle());
+    const coast = w.feet.z;
+    run(w, 0.17, idle());
     expect(w.speed).toBeGreaterThan(0);
-    run(w, 0.1, idle());
+    run(w, 0.05, idle());
+    expect(coast - w.feet.z).toBeLessThan(1);
     expect(w.speed).toBe(0);
     run(w, 2, { ...idle(), moveZ: -1 });
-    expect(w.speed).toBeCloseTo(4.5, 1);
+    expect(w.speed).toBeCloseTo(5.6, 1);
     run(w, 2, { ...idle(), moveX: 1 });
-    expect(w.speed).toBeCloseTo(5, 1);
+    expect(w.speed).toBeCloseTo(6.3, 1);
   });
 
   it('plants a foot about every 0.7 s at a full walk, and the last one comes down when it stops', () => {
@@ -226,6 +237,81 @@ describe('the stomp', () => {
   });
 });
 
+describe('pilot input windows', () => {
+  it('catches a fast Space tap before landing once, without auto-hopping on hold', () => {
+    floor();
+    const w = walker();
+    w.feet.y = 0.45;
+    w.velocity.y = -8;
+    w.grounded = false;
+    w.update(DT, { ...idle(), jetPressed: true });
+    run(w, 0.1, idle());
+    expect(w.velocity.y).toBeGreaterThan(10);
+    expect(w.grounded).toBe(false);
+    run(w, 0.5, idle());
+    expect(w.velocity.y).toBeLessThan(5);
+  });
+
+  it('allows a late launch off a ledge, then consumes grace even on a rapid second tap', () => {
+    box(-8, -1, -2, 8, 0, 10);
+    const w = walker();
+    for (let i = 0; i < 90 && w.grounded; i++) w.update(DT, { ...idle(), moveZ: 1 });
+    expect(w.grounded).toBe(false);
+    run(w, 0.05, idle());
+    w.update(DT, { ...idle(), jet: true });
+    expect(w.said.lifted).toBe(true);
+    w.update(DT, idle());
+    w.update(DT, { ...idle(), jet: true });
+    expect(w.said.lifted).toBe(false);
+  });
+
+  it.each(['jets', 'overcharge', 'redline'] as const)('brakes a %s rush with counter-steer and banks relative to the torso', drive => {
+    floor();
+    const w = walker();
+    w.setMovement('walker', drive);
+    const side = { ...idle(), viewYaw: Math.PI / 2, moveX: 1, charge: true };
+    run(w, 0.2, side);
+    expect(w.dashDirX).toBeCloseTo(1);
+    expect(w.velocity.z).toBeLessThan(-15);
+    w.update(DT, { ...side, moveX: -1 });
+    expect(w.charging).toBe(0);
+    expect(w.velocity.z).toBeGreaterThan(0);
+    expect(w.charges).toBe(w.maxCharges - 1);
+  });
+
+  it('queues one directional Blink through cooldown without repeating or dropping the direction on release', () => {
+    floor();
+    const w = walker();
+    w.setMovement('walker', 'blink');
+    run(w, 0.12, { ...idle(), charge: true });
+    w.update(DT, { ...idle(), moveX: -1, charge: true });
+    expect(w.charges).toBe(2);
+    run(w, 0.1, idle());
+    expect(w.charges).toBe(1);
+    expect(w.velocity.x).toBeCloseTo(-42);
+    run(w, 0.5, idle());
+    expect(w.charges).toBe(1);
+  });
+
+  it('accepts only the last 140 ms of a refill and never resumes a rush after a melee lunge', () => {
+    floor();
+    const w = walker();
+    w.charges = 0;
+    w.chargeIn = 0.25;
+    run(w, 0.3, { ...idle(), charge: true });
+    expect(w.charges).toBe(1);
+    w.charges = 0;
+    w.chargeIn = 0.1;
+    run(w, 0.15, { ...idle(), charge: true });
+    expect(w.charging).toBeGreaterThan(0);
+    const z = w.feet.z;
+    w.addLungeImpulse(new THREE.Vector3(1, 0, 0), 20, 0.1);
+    run(w, 0.3, idle());
+    expect(w.feet.z).toBeCloseTo(z);
+    expect(w.speed).toBe(0);
+  });
+});
+
 describe('the charge', () => {
   it('goes about 13.5 m in 0.75 s, two charges, each back 3.5 s after', () => {
     floor();
@@ -262,6 +348,7 @@ describe('turning', () => {
   it('leaves the view free within 80 degrees, then drags the legs at 140 degrees a second', () => {
     floor();
     const w = walker();
+    w.free = false;
     run(w, 0.5, { ...idle(), viewYaw: 70 * DEG });
     expect(w.legYaw).toBe(0);
     expect(w.viewYaw).toBeCloseTo(70 * DEG, 6);
@@ -282,10 +369,10 @@ describe('turning', () => {
     expect(w.legYaw).toBeCloseTo(60 * DEG, 3);
   });
 
-  it('with ?frameturn=free has no limit', () => {
+  it('preserves a 170 degree flick by default', () => {
     floor();
     const w = walker();
-    w.free = true;
+    expect(w.free).toBe(true);
     w.update(DT, { ...idle(), viewYaw: 170 * DEG });
     expect(w.viewYaw).toBeCloseTo(170 * DEG, 6);
     run(w, 1, { ...idle(), viewYaw: 170 * DEG });

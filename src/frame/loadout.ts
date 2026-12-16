@@ -7,7 +7,7 @@
  *   cockpit             full chassis / core silhouette, shoulder count, canopy armour, and core traits
  *   head                sculpted head / sensor crown (tracking, thermal vision, lock range, head armour)
  *   engine              how it travels (drive plug-in + speed, dash, fuel, redline/assault traits)
- *   expansion           Core Expansion on `Q` (Smoke & Flares, Breacher Nova, Aegis Barrier, Bunker Dome, Last-Stand Fuse)
+ *   expansion           Core Expansion on `Q` (Smoke & Flares, Breacher Nova, Aegis Barrier, Bunker Dome, Last-Stand Fuse, Reserve Capacitor)
  *   paint               livery & thruster flame palette (+ optional 4-swatch `customPaint` override)
  *
  * The default reproduces the original Distraint Frame with every multiplier at 1 and every special flag off.
@@ -44,7 +44,7 @@ export type ShoulderKind =
 /** Movement gait plug-in (`src/frame/move/gait/`). */
 export type GaitKind =
   | 'walker' | 'sprinter' | 'heavy' | 'treads' | 'spider'
-  | 'hover' | 'wheels' | 'aeroQuad';
+  | 'hover' | 'wheels' | 'aeroQuad' | 'hound';
 
 /** Travel drive plug-in (`src/frame/move/drive/`). */
 export type DriveKind =
@@ -52,10 +52,10 @@ export type DriveKind =
   | 'blink' | 'redline' | 'assault';
 
 /** Head / sensor crown visual & perk (`src/frame/models/heads/`). */
-export type HeadKind = 'standard' | 'duelist' | 'cyclops' | 'stealth' | 'bunker' | 'halo';
+export type HeadKind = 'standard' | 'duelist' | 'cyclops' | 'stealth' | 'bunker' | 'halo' | 'parallax';
 
 /** Core Expansion on Q (`src/frame/expansions/`). */
-export type ExpansionKind = 'smoke' | 'nova' | 'aegis' | 'dome' | 'terminal';
+export type ExpansionKind = 'smoke' | 'nova' | 'aegis' | 'dome' | 'terminal' | 'reserve';
 
 /** How the legs move it. Every multiplier is relative to the standard Frame (`FRAME` in data.ts). */
 export interface LegStats {
@@ -196,6 +196,9 @@ export const FRAME_PART_ORDER = [
   // v2 Paint Liveries (indices 77..86)
   'paintBureau', 'paintArctic', 'paintHazard', 'paintCrimson', 'paintDesert',
   'paintStealth', 'paintRust', 'paintCobalt', 'paintForest', 'paintChrome',
+
+  // Foundry (87..93)
+  'chassisArbiter', 'chassisShrike', 'legsHound', 'headParallax', 'expReserve', 'paintKiln', 'paintPatina',
 ] as const;
 export type FramePartId = (typeof FRAME_PART_ORDER)[number];
 
@@ -241,12 +244,12 @@ const GRENADE = {
 };
 const SWORD = {
   name: 'Plasma Energy Sword',
-  does: '3-hit slicing combo (9.5 m arc + forward booster lunge) that cuts enemies in half. Hold 0.85 s to charge: tap 1 (left) or 2 (right) for Wave Cleave (65 m slicing arc) or Impale Lunge (18 m jet skewer).',
+    does: 'Tap for two cuts and an overhead finisher. Hold 0.45 s to charge. Use 1 (left) or 2 (right) to switch between Wave Cleave (28 m) and Impale Lunge (18 m).',
   lore: 'Reclassified as an industrial brush-cutter to bypass the Council melee moratorium.',
 };
 const BUNKER = {
   name: 'Hydraulic Pile Bunker',
-  does: 'Tap for a 4.5 m brutal piston shove (320 dmg). Hold 0.9 s and release to detonate a supersonic 6.5 m tungsten spike (900 dmg, launches vehicles & shatters bosses). 4.0 s reload.',
+    does: 'Tap for a 5.5 m jab (260 damage). Hold 0.5 s and release for a 6.5 m explosive drive (920 damage, double against vehicles). Recovers in 2.2 s.',
   lore: 'Originally a foundation-driving tool. Turns out tanks are mostly foundation.',
 };
 const FLAMER = {
@@ -266,7 +269,7 @@ const RAIL = {
 };
 const SHIELD = {
   name: 'Armored Energy Shield',
-  does: 'Hold to project a 4.5 × 3.5 m faceted energy barrier blocking 80% of frontal fire (95% + rocket reflection during the first 0.5 s Perfect Guard). Fires freely with your other arm.',
+  does: 'Hold to project a 4.5 × 3.5 m faceted energy barrier blocking 80% of frontal fire (95% + rocket reflection during the first 0.5 s Perfect Guard). Tap R or the shield mode key while guarding to bash.',
   lore: 'Polite refusal of incoming projectiles, reinforced with titanium and plasma.',
 };
 
@@ -377,7 +380,7 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   // ---- Legs ----
   legsStandard: {
     id: 'legsStandard', slot: 'legs', name: 'Standard Legs',
-    does: 'Reverse-jointed walker legs: 7 m/s ahead, the jets for a hop and a hover, the stomp from height.',
+    does: 'Articulated walker legs with split soles. Walk at 7 m/s, use jets to hop and hover, then stomp from height.',
     lore: 'Two of them, which the Council considers the correct number.',
     legs: { walk: 1, jump: 1, stomp: 1, stompPower: 1, gait: 'walker', legArmor: 1, hullScale: 1, strafe: 1, turnRate: 1 },
   },
@@ -400,8 +403,8 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
     legs: { walk: 1.25, jump: 0, stomp: 0, stompPower: 0, gait: 'treads', hullScale: 1.2, turnRate: 0.5, noSway: true, crushOnDrive: true },
   },
   legsSpider: {
-    id: 'legsSpider', slot: 'legs', name: 'Spider Legs',
-    does: 'Four legs: strafe ×1.4, climbs 45° slopes and 2.2 m ledges, zero view recoil kick, and a 360° 5 m leg sweep instead of stomp.',
+    id: 'legsSpider', slot: 'legs', name: 'Rampart Spider',
+    does: 'Wide climbing quadruped with split traction pads. Strafe ×1.4, climbs 45° slopes and 2.2 m ledges, zero view recoil kick, and a 360° 5 m leg sweep instead of stomp.',
     lore: 'Four points of contact, none of which care what the floor looks like.',
     legs: { walk: 1, jump: 1, stomp: 1, stompPower: 1, gait: 'spider', strafe: 1.4, noRecoil: true, legSweep: true },
   },
@@ -419,8 +422,8 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   legsAeroQuad: {
     id: 'legsAeroQuad', slot: 'legs', name: 'Aero-Quad Legs',
-    does: 'Skeletal lightweight 4-leg frame: walk ×1.15, strafe ×1.35, zero recoil. Hold Space mid-air to splay flat into a 14 m/s X-wing hover-glide at half fuel drain. Leg armour ×0.75.',
-    lore: 'Four razor limbs that politely forget gravity whenever asked.',
+    does: 'Vector skids and swept knee fins. Walk ×1.15, strafe ×1.35, zero recoil. Hold Space mid-air to unfold into a 14 m/s hover-glide at half fuel drain. Leg armour ×0.75.',
+    lore: 'Rated for sustained flight over flooded streets.',
     legs: { walk: 1.15, jump: 1.25, stomp: 0.8, stompPower: 0.8, gait: 'aeroQuad', legArmor: 0.75, strafe: 1.35, noRecoil: true, aeroHover: true },
   },
 
@@ -551,13 +554,13 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   engineBlink: {
     id: 'engineBlink', slot: 'engine', name: 'Blink-Step Booster',
-    does: 'Walk ×1.15. Shift fires a snappy 30 m/s omnidirectional Quick-Boost dodge in any WASD direction (ground or air): 4 charges, 1.3 s refill each.',
+    does: 'Walk ×1.15. Shift fires a snappy 42 m/s omnidirectional Quick-Boost dodge in any WASD direction (ground or air): 3 charges, 1.1 s refill each.',
     lore: 'Six radial vernier nozzles calibrated to make enemy gunners question their eyesight.',
-    engine: { speed: 1.15, drive: 'blink', dash: 30 / 18, fuelScale: 0.9, blinkBoost: true },
+    engine: { speed: 1.15, drive: 'blink', dash: 42 / 18, fuelScale: 0.9, blinkBoost: true },
   },
   engineRedline: {
     id: 'engineRedline', slot: 'engine', name: 'Redline Surge Reactor',
-    does: 'Massive ×1.8 fuel tank with slow normal regen (×0.5) — BUT draining fuel to 0% triggers a Redline Surge after 1.4 s that snaps 75% fuel back instantly and boosts energy weapons +25% for 4 s.',
+    does: 'Massive ×1.8 fuel tank with slow normal regen (×0.5) — BUT draining fuel to 0% triggers a Redline Surge after 0.35 s that snaps 75% fuel back instantly and boosts energy weapons +25% for 4.5 s.',
     lore: 'The manual recommends never running it dry. The test pilots ignored the manual and doubled their flight time.',
     engine: { speed: 1.08, drive: 'redline', dash: 22 / 18, fuelScale: 1.8, fuelRegenScale: 0.5, redlineSurge: true },
   },
@@ -577,30 +580,63 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   expNova: {
     id: 'expNova', slot: 'expansion', name: 'Breacher Nova',
-    does: 'Press Q: 0.35 s charge, then unleashes an 18 m omnidirectional energy shockwave (480 dmg, massive fling) that deletes incoming rockets/grenades and strips sappers. 2 charges, 22 s refill.',
+    does: 'Press Q: unleashes a 16 m omnidirectional energy shockwave (480 dmg, massive fling) that deletes incoming rockets/grenades and strips sappers. 2 charges, 20 s refill.',
     lore: 'Clears the immediate vicinity of ordnance, personnel, and ambiguity.',
-    expansion: { expansion: 'nova', charges: 2, refill: 22 },
+    expansion: { expansion: 'nova', charges: 2, refill: 20 },
   },
   expAegis: {
     id: 'expAegis', slot: 'expansion', name: 'Aegis Barrier',
-    does: 'Press Q to wrap the Frame in a mobile 1,500 HP faceted energy shield for 8 s, immediately clearing leg sappers and absorbing hits until broken. 2 charges, 24 s refill.',
+    does: 'Press Q to wrap the Frame in a mobile 1,800 HP faceted energy shield for 8 s, immediately clearing leg sappers and absorbing hits until broken. 2 charges, 24 s refill.',
     lore: 'A portable perimeter wall with a strict eight-second lease.',
     expansion: { expansion: 'aegis', charges: 2, refill: 24 },
   },
   expDome: {
     id: 'expDome', slot: 'expansion', name: 'Bunker Dome',
-    does: 'Press Q to drop a stationary 10 m protective energy dome (3,000 HP, 12 s) that blocks outside enemy fire while you and co-op allies shoot freely from inside. 1 charge, 28 s refill.',
+    does: 'Press Q to drop a stationary 11 m protective energy dome (3,200 HP, 14 s) that blocks outside enemy fire while you and co-op allies shoot freely from inside. 2 charges, 26 s refill.',
     lore: 'One-way ballistic glass, shaped into a temporary field office.',
-    expansion: { expansion: 'dome', charges: 1, refill: 28 },
+    expansion: { expansion: 'dome', charges: 2, refill: 26 },
   },
   expTerminal: {
     id: 'expTerminal', slot: 'expansion', name: 'Last-Stand Fuse',
-    does: 'Passive emergency save (no Q press needed): lethal hull damage instead clamps HP at 1, blasts enemies back 10 m, and activates a 4.5 s invulnerable shield. 90 s cooldown.',
+    does: 'Passive emergency save (no Q press needed): lethal hull damage instead clamps HP at 1, blasts enemies back 10 m, and activates a 2,500 HP shield for 5.5 s. 45 s cooldown.',
     lore: 'Destruction of Bureau property requires Form 88-B; until filed, the hull remains intact.',
-    expansion: { expansion: 'terminal', charges: 1, refill: 90, passive: true },
+    expansion: { expansion: 'terminal', charges: 1, refill: 45, passive: true },
+  },
+
+  chassisArbiter: {
+    id: 'chassisArbiter', slot: 'cockpit', name: 'Arbiter Carrier',
+    does: 'Enclosed triple rack with reinforced glass. Hull ×1.12 and canopy ×1.2. Walk ×0.82.',
+    lore: 'The first field carrier with enough room for a third rack and a roof over the pilot.',
+    cockpit: { shoulders: 3, hullScale: 1.12, canopyScale: 1.2, walkScale: 0.82 },
+  },
+  chassisShrike: {
+    id: 'chassisShrike', slot: 'cockpit', name: 'Shrike Pursuit',
+    does: 'Split prow, swept stabilisers and a single shoulder mount. Walk ×1.18, fuel recovery ×1.45, hull ×0.8.',
+    lore: 'Salt runners stripped a second pylon for enough clearance to fit the extended vanes.',
+    cockpit: { shoulders: 1, hullScale: 0.8, walkScale: 1.18, fuelRegenScale: 1.45 },
+  },
+  legsHound: {
+    id: 'legsHound', slot: 'legs', name: 'Hound Reverse Joint',
+    does: 'Rear-folding pursuit legs. Strafe ×1.5, turn ×1.3, jump ×1.25 and leg armour ×0.8. Clears 1.8 m ledges.',
+    lore: 'Developed to keep pace with port security on the switchbacks.',
+    legs: { gait: 'hound', walk: 1.05, jump: 1.25, stomp: 0.8, legArmor: 0.8, strafe: 1.5, turnRate: 1.3 },
+  },
+  headParallax: {
+    id: 'headParallax', slot: 'head', name: 'Parallax Array',
+    does: 'Split sensor banks combine a short 36 m thermal scan with 12% faster arm tracking.',
+    lore: 'One bank watches the street while the other watches the windows.',
+    head: { head: 'parallax', sensorRange: 36, armTrackMult: 1.12 },
+  },
+  expReserve: {
+    id: 'expReserve', slot: 'expansion', name: 'Reserve Capacitor',
+    does: 'Press Q to restore half a tank of jet fuel and one dash charge on drives with discrete dashes. Recharges in 18 s. Holds if both are full.',
+    lore: 'Manual discharge only. The test crew insisted on that clause.',
+    expansion: { expansion: 'reserve', charges: 1, refill: 18 },
   },
 
   // ---- Paint Liveries ----
+  paintKiln: paint('paintKiln', 'kiln', 'Kiln Black', 'Charcoal ceramic, scorched copper and amber optics.', 'Heat stains pass inspection.'),
+  paintPatina: paint('paintPatina', 'patina', 'Dry Dock', 'Oxidised teal, pale steel and signal orange.', 'Port Authority salvage division.'),
   paintBureau: paint('paintBureau', 'bureau', 'Bureau Standard', 'Obsidian & gunmetal plate with crimson optics and amber thrusters.', 'Regulation charcoal. Unmistakably official.'),
   paintArctic: paint('paintArctic', 'arctic', 'Arctic Prototype', 'Matte chalk white & titanium with ice-cyan optics and blue plasma jets.', 'Winter trials finish from Sector 9.'),
   paintHazard: paint('paintHazard', 'hazard', 'Hazard Demolition', 'Industrial safety yellow & dark steel with blazing amber thrusters.', 'High-visibility paint so nobody claims they did not see it coming.'),
@@ -660,6 +696,30 @@ export const FRAME_PRESETS: readonly FramePreset[] = [
     name: 'Bureau Standard',
     summary: 'Original Distraint Mk.IV walker',
     loadout: defaultLoadout(),
+  },
+  {
+    id: 'breakwater', name: 'Breakwater', summary: 'Armoured climber · triple rack · Parallax thermal array',
+    loadout: {
+      leftArm: 'vulcan30L', rightArm: 'railR', shoulders: ['pod6', 'mortarRack', 'pointDefence'],
+      legs: 'legsSpider', cockpit: 'chassisArbiter', head: 'headParallax',
+      engine: 'engineOvercharge', expansion: 'expDome', paint: 'paintPatina',
+    },
+  },
+  {
+    id: 'pursuit', name: 'Night Shift', summary: 'Lateral pursuit · reverse joints · reserve boost',
+    loadout: {
+      leftArm: 'bunkerL', rightArm: 'plasmaR', shoulders: ['arcNeedle'],
+      legs: 'legsHound', cockpit: 'chassisShrike', head: 'headStealth',
+      engine: 'engineBlink', expansion: 'expReserve', paint: 'paintKiln',
+    },
+  },
+  {
+    id: 'vigil', name: 'High Vigil', summary: 'Airborne thermal scout · vector skids · reserve fuel',
+    loadout: {
+      leftArm: 'railL', rightArm: 'beamR', shoulders: ['fpvHive', 'laserOrbit'],
+      legs: 'legsAeroQuad', cockpit: 'chassisKestrel', head: 'headCyclops',
+      engine: 'engineJet', expansion: 'expReserve', paint: 'paintCobalt',
+    },
   },
   {
     id: 'samurai',

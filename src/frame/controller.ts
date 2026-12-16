@@ -27,6 +27,8 @@ export interface WalkerIntent {
   viewYaw: number;
   /** Held. */
   jet: boolean;
+  /** Also catches a tap shorter than one render frame. */
+  jetPressed?: boolean;
   /** Pressed this frame. */
   stomp: boolean;
   charge: boolean;
@@ -162,7 +164,13 @@ export class Walker implements MoveState {
   private readonly hit = newSweepHit();
   private readonly ray = newSweepHit();
   private readonly safe = new THREE.Vector3();
-  private sinceGround = 0;
+  private jumpBuffer = 0;
+  private jetHeld = false;
+  private ledgeGrace = 0;
+  private dashBuffer = 0;
+  private dashAge = 0;
+  private dashX = 0;
+  private dashZ = 0;
   private stuck = 0;
   private groundNormalY = 1;
   private gaitPlugin: GaitPlugin = GAIT_REGISTRY.walker;
@@ -171,6 +179,17 @@ export class Walker implements MoveState {
 
   constructor(physics: PhysicsSystem, private readonly floorY = -Infinity) {
     this.body = new CapsuleWorld(physics, FRAME.body.radius, CG.World | CG.Barrier);
+  }
+
+  /** Q reserve restores real resources only. Flight and diesel use the charge row as a gauge. */
+  restoreDrive(): boolean {
+    const kind = this.drivePlugin.kind;
+    const dash = kind !== 'flight' && kind !== 'diesel' && this.charges < this.maxCharges;
+    if (this.fuel >= this.maxFuel && !dash) return false;
+    this.fuel = Math.min(this.maxFuel, this.fuel + this.maxFuel * 0.5);
+    if (dash && ++this.charges === this.maxCharges) this.chargeIn = 0;
+    if (kind === 'flight') this.charges = Math.floor(this.fuel);
+    return true;
   }
 
   /** Switches the active leg gait and engine drive plug-ins from the Frame's loadout. */
@@ -182,8 +201,8 @@ export class Walker implements MoveState {
     this.flying = this.hovering = this.jetMode = this.armsLockedForward = false;
     this.assaultBoosting = this.aeroHovering = false;
     this.redlineBuff = 0;
-    this.dashDirX = this.dashDirZ = 0;
-    this.lungeLeft = 0;
+    this.releaseControls();
+    this.onGround = 0;
     this.stompTargeted = false;
     this.maxFuel = this.drivePlugin.maxFuel(this);
     this.maxCharges = this.drivePlugin.maxCharges(this);
@@ -196,6 +215,10 @@ export class Walker implements MoveState {
   addLungeImpulse(dir: THREE.Vector3, speed: number, duration: number): void {
     const h = Math.hypot(dir.x, dir.z);
     if (h < 1e-4 || speed <= 0 || duration <= 0) return;
+    // The attack takes over a discrete rush. Never restart the old dash after contact.
+    if (this.drivePlugin.chargeRefill(this) > 0) {
+      this.charging = this.dashBuffer = 0;
+    }
     this.lungeDir.set(dir.x / h, 0, dir.z / h);
     this.lungeSpeed = speed;
     this.lungeLeft = duration;
@@ -223,19 +246,28 @@ export class Walker implements MoveState {
     this.jetting = this.flying = this.hovering = this.jetMode = this.armsLockedForward = this.stomping = this.stompTargeted = false;
     this.assaultBoosting = this.aeroHovering = false;
     this.redlineBuff = 0;
-    this.dashDirX = this.dashDirZ = 0;
-    this.lungeLeft = 0;
+    this.releaseControls();
+    this.onGround = 0;
     this.charges = this.maxCharges;
-    this.chargeIn = this.charging = this.recover = this.boost = 0;
+    this.chargeIn = this.recover = this.boost = 0;
     this.stride = 0;
     this.groundNormalY = 1;
     this.speedScale = 1;
     this.settle();
   }
 
+  /** Cancel pending actions on disembark, preserving the resources of the parked chassis. */
+  releaseControls(): void {
+    this.dashDirX = this.dashDirZ = 0;
+    this.jumpBuffer = this.ledgeGrace = this.dashBuffer = this.dashAge = 0;
+    this.charging = this.lungeLeft = 0;
+    this.jetHeld = this.assaultBoosting = this.jetMode = this.armsLockedForward = false;
+    this.velocity.x = this.velocity.z = 0;
+  }
+
   /** Stops an active charge dead (e.g. slamming a tank or crawler) and holds the legs in recovery. */
   stopCharge(recover = 0.8): void {
-    this.charging = 0;
+    this.charging = this.dashBuffer = 0;
     this.assaultBoosting = false;
     this.recover = Math.max(this.recover, recover);
     this.velocity.x = this.velocity.z = 0;
@@ -268,6 +300,8 @@ export class Walker implements MoveState {
     s.charged = s.lifted = s.rescued = s.swept = s.repulsorPulsed = false;
     s.stompMult = 1;
     Object.assign(this.intent, intent);
+    this.intent.jetPressed = intent.jetPressed || (intent.jet && !this.jetHeld);
+    this.jetHeld = intent.jet;
     this.intent.chargeHeld = intent.chargeHeld ?? false;
     this.intent.viewPitch = intent.viewPitch ?? 0;
     this.intent.slamAiming = intent.slamAiming ?? false;
@@ -275,22 +309,27 @@ export class Walker implements MoveState {
     for (let i = 0; i < ticks; i++) {
       this.tick(dt / ticks, this.intent);
       // A press counts once, on the first tick.
-      this.intent.stomp = this.intent.charge = false;
+      this.intent.jetPressed = this.intent.stomp = this.intent.charge = false;
     }
   }
 
   private tick(h: number, intent: WalkerIntent): void {
     this.turn(h, intent);
     this.refill(h);
-    if (!this.drivePlugin.charge?.(this, h, intent) && intent.charge) this.startCharge(intent);
+    this.drive(h, intent);
     if (intent.stomp) {
+      this.dashBuffer = this.jumpBuffer = 0;
       if (this.gaitPlugin.repulsorPulseOnStomp) {
         this.said.repulsorPulsed = true;
       } else if (!this.gaitPlugin.startStomp?.(this, intent)) {
         this.startStomp();
       }
     }
+    const held = intent.jet;
+    intent.jet ||= !!intent.jetPressed;
     this.jets(h, intent);
+    intent.jet = held;
+    const lunging = this.lungeLeft > 0;
     this.walk(h, intent);
     if (this.stomping && this.stompTargeted) {
       this.guideTargetedStomp(h);
@@ -305,19 +344,27 @@ export class Walker implements MoveState {
     }
     const startY = this.feet.y;
     const wasGrounded = this.grounded;
-    this.slide(h);
+    this.slide(h, lunging);
     this.rise(h);
     this.ground(wasGrounded);
     if (wasGrounded && this.grounded) this.said.shift += this.feet.y - startY;
     this.stepping(h);
+    // Hand control back at walking speed. Decelerating from peak thrust with the ordinary
+    // walking brakes would carry a sword user several metres past the next combo target.
+    if (lunging && this.lungeLeft === 0 && !this.stomping) {
+      const exitSpeed = Math.max(0, this.wish(intent, _wish).dot(this.lungeDir));
+      const brake = Math.min(1, exitSpeed / Math.max(0.01, this.speed));
+      this.velocity.x *= brake;
+      this.velocity.z *= brake;
+    }
     this.lost();
   }
 
   // ---- turning ------------------------------------------------------------------------------------------------
 
   /**
-   * Inside the arc the view is free and the legs stay planted. The mouse pushing past it drags the legs round at `rate`, and
-   * whatever it asks beyond that is lost, so the view never moves on its own. Walking, the legs come round under it as well.
+   * The torso takes the full look delta. Legs follow the shortest arc with gait-specific inertia.
+   * Limited traverse instead keeps planted legs until the pilot pushes past the arc or walks.
    */
   private turn(h: number, intent: WalkerIntent): void {
     const before = this.legYaw;
@@ -359,6 +406,46 @@ export class Walker implements MoveState {
     if (this.redlineBuff > 0) this.redlineBuff = Math.max(0, this.redlineBuff - h);
   }
 
+  /** Only discrete boosts queue. Continuous drives must see exactly when Shift is released. */
+  private drive(h: number, intent: WalkerIntent): void {
+    if (this.drivePlugin.chargeRefill(this) <= 0) {
+      this.drivePlugin.charge?.(this, h, intent);
+      return;
+    }
+    const x = intent.moveX, z = intent.moveZ;
+    if (intent.charge) {
+      this.dashBuffer = 0.14;
+      this.dashX = x;
+      this.dashZ = z;
+    }
+    // A deliberate counter-steer cuts a long rush. Blink always completes its short impulse.
+    if (this.charging > 0 && this.drivePlugin.kind !== 'blink' && this.dashAge >= 0.12
+        && (x || z) && this.wish(intent, _wish).normalize().dot(this.chargeDir) < -0.65) {
+      this.charging = 0;
+      this.velocity.x = this.velocity.z = 0;
+    }
+    const ready = this.charging <= 0 && !this.stomping && this.charges > 0;
+    intent.charge = this.dashBuffer > 0 && ready;
+    if (intent.charge) {
+      intent.moveX = this.dashX;
+      intent.moveZ = this.dashZ;
+      this.dashBuffer = this.dashAge = this.lungeLeft = 0;
+    }
+    if (!this.drivePlugin.charge?.(this, h, intent) && intent.charge) this.startCharge(intent);
+    intent.moveX = x;
+    intent.moveZ = z;
+    this.dashBuffer = Math.max(0, this.dashBuffer - h);
+    if (this.charging > 0) {
+      this.dashAge += h;
+      const sy = Math.sin(this.viewYaw), cy = Math.cos(this.viewYaw);
+      this.dashDirX = this.chargeDir.x * cy - this.chargeDir.z * sy;
+      this.dashDirZ = this.chargeDir.x * sy + this.chargeDir.z * cy;
+    } else if (this.drivePlugin.kind !== 'blink') {
+      this.dashDirX *= Math.exp(-14 * h);
+      this.dashDirZ *= Math.exp(-14 * h);
+    }
+  }
+
   /** Shoulder first along the keys held, or the view with none; the legs re-plant under the view at once. Cancels standing up. */
   private startCharge(intent: WalkerIntent): void {
     const C = FRAME.charge;
@@ -372,8 +459,6 @@ export class Walker implements MoveState {
     this.wish(intent, _wish);
     if (_wish.lengthSq() > 0.01) this.chargeDir.copy(_wish).normalize();
     else this.chargeDir.set(-Math.sin(this.viewYaw), 0, -Math.cos(this.viewYaw));
-    this.dashDirX = this.chargeDir.x;
-    this.dashDirZ = this.chargeDir.z;
     this.said.charged = true;
   }
 
@@ -463,9 +548,11 @@ export class Walker implements MoveState {
     } else {
       this.onGround = 0;
     }
-    // A press off the ground launches; a key already down on landing does not, as a jump would not.
-    const launch = intent.jet && !this.jetting && this.grounded && this.jumpScale > 0 && this.fuel >= J.launchMin && this.recover <= 0 && !this.stomping;
+    // Only a fresh press can buffer a launch. Holding hover through touchdown never auto-hops.
+    if (intent.jetPressed && !this.stomping) this.jumpBuffer = 0.14;
+    const launch = this.jumpBuffer > 0 && (this.grounded || this.ledgeGrace > 0) && this.jumpScale > 0 && this.fuel >= J.launchMin && this.recover <= 0 && !this.stomping;
     if (launch) {
+      this.jumpBuffer = this.ledgeGrace = 0;
       v.y = J.launch * this.jumpScale;
       this.boost = J.boostSeconds;
       this.grounded = false;
@@ -478,6 +565,7 @@ export class Walker implements MoveState {
         v.z += _wish.z * k;
       }
     }
+    this.jumpBuffer = Math.max(0, this.jumpBuffer - h);
     const burning = intent.jet && !this.grounded && !this.stomping && this.fuel > 0;
     if (burning) {
       this.fuel = Math.max(0, this.fuel - h);
@@ -515,9 +603,10 @@ export class Walker implements MoveState {
   private walk(h: number, intent: WalkerIntent): void {
     const v = this.velocity;
     if (this.lungeLeft > 0) {
+      const speed = this.lungeSpeed * (h > 0 ? Math.min(1, this.lungeLeft / h) : 1);
       this.lungeLeft = Math.max(0, this.lungeLeft - h);
-      v.x = this.lungeDir.x * this.lungeSpeed;
-      v.z = this.lungeDir.z * this.lungeSpeed;
+      v.x = this.lungeDir.x * speed;
+      v.z = this.lungeDir.z * speed;
       return;
     }
     if (this.drivePlugin.airMove?.(this, h, intent)) return;
@@ -554,13 +643,13 @@ export class Walker implements MoveState {
   // ---- collision ----------------------------------------------------------------------------------------------
 
   /** Across, the body capsule against walls, sliding along them. A charge that meets one square on stops dead. */
-  private slide(h: number): void {
+  private slide(h: number, lunging: boolean): void {
     const B = FRAME.body;
     const step = this.gaitPlugin.stepHeight;
     const v = this.velocity;
     const height = Math.max(0.5, B.top - step);
     // Each plant pushes, so a walk swells and sags over a stride instead of gliding (suppressed on Treads).
-    const surge = !this.gaitPlugin.noSurge && this.grounded && this.charging <= 0
+    const surge = !lunging && !this.gaitPlugin.noSurge && this.grounded && this.charging <= 0
       ? 1 + FRAME.walk.surge * Math.cos(this.stride * Math.PI * 2) : 1;
     _base.copy(this.feet);
     _base.y += step;
@@ -667,7 +756,7 @@ export class Walker implements MoveState {
       v.y = 0;
       this.grounded = true;
       this.groundNormalY = bestNormalY;
-      this.sinceGround = 0;
+      this.ledgeGrace = 0;
       this.safe.copy(this.feet);
     } else if (top > this.feet.y) {
       this.feet.y = top;
@@ -676,6 +765,7 @@ export class Walker implements MoveState {
   }
 
   private leave(): void {
+    this.ledgeGrace = 0.1;
     this.grounded = false;
     this.velocity.y = Math.min(this.velocity.y, 0);
   }
@@ -699,7 +789,7 @@ export class Walker implements MoveState {
   /** Plants come by distance, longer strides at speed. Stopping, the foot in the air comes down. */
   private stepping(h: number): void {
     if (!this.grounded) {
-      this.sinceGround += h;
+      this.ledgeGrace = Math.max(0, this.ledgeGrace - h);
       return;
     }
     const S = FRAME.stride;

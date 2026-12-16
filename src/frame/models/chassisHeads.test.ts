@@ -87,6 +87,8 @@ const FULL_HULL_CHASSIS: readonly FramePartId[] = [
 ];
 
 const ALL_CHASSIS_PARTS: readonly FramePartId[] = [
+  'chassisArbiter',
+  'chassisShrike',
   'cockpitStandard',
   'cockpitTwin',
   'cockpitOpen',
@@ -104,6 +106,7 @@ const ALL_HEAD_KINDS: readonly HeadKind[] = [
   'stealth',
   'bunker',
   'halo',
+  'parallax',
 ];
 
 const ALL_HEAD_PARTS: readonly FramePartId[] = [
@@ -113,6 +116,7 @@ const ALL_HEAD_PARTS: readonly FramePartId[] = [
   'headStealth',
   'headBunker',
   'headHalo',
+  'headParallax',
 ];
 
 const ALL_PAINT_PARTS: readonly FramePartId[] = [
@@ -126,6 +130,8 @@ const ALL_PAINT_PARTS: readonly FramePartId[] = [
   'paintCobalt',
   'paintForest',
   'paintChrome',
+  'paintKiln',
+  'paintPatina',
 ];
 
 describe('v2 Full-Body Chassis silhouettes', () => {
@@ -225,10 +231,10 @@ describe('v2 Full-Body Chassis silhouettes', () => {
 });
 
 describe('v2 Sculpted Heads / Sensor Crowns', () => {
-  it('builds all 6 HeadKind models with finite geometry, distinct proportions, and palette remapping', () => {
+  it('builds all HeadKind models with finite geometry, distinct proportions, and palette remapping', () => {
     const mat = makeMaterials();
     const heights: Record<HeadKind, number> = {
-      standard: 0, duelist: 0, cyclops: 0, stealth: 0, bunker: 0, halo: 0,
+      standard: 0, duelist: 0, cyclops: 0, stealth: 0, bunker: 0, halo: 0, parallax: 0,
     };
 
     for (const kind of ALL_HEAD_KINDS) {
@@ -276,7 +282,7 @@ describe('v2 Sculpted Heads / Sensor Crowns', () => {
     expect(ring.rotation.y).toBeGreaterThan(startRotY);
     expect(ring.position.y).not.toBeCloseTo(startPosY, 4);
 
-    // All 6 heads handle active & standby pose ticks without NaN transforms.
+    // All heads handle active & standby pose ticks without NaN transforms.
     for (const kind of ALL_HEAD_KINDS) {
       const h = buildHeadVisual(kind, mat, BUREAU_PALETTE)!;
       h.pose?.(0.25, 0.3, 0.016, false);

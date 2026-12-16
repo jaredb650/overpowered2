@@ -30,6 +30,10 @@ import type { Ctx, DamageInfo, GameState, SeatView } from '../core/contracts';
 import type { WeaponId } from '../core/gameplay';
 import type { TimeGate } from '../core/time';
 import { StandIn } from '../frame/cockpit';
+import { ArmRack } from '../frame/arms';
+import { FRAME } from '../frame/data';
+import { armsOf, frameStats, paintOf } from '../frame/loadout';
+import { resolvePalette } from '../frame/models/palette';
 import { allowPageNavigation } from '../input';
 import { PVP_BUTTON, S2C_ERROR, S2C_WELCOME, type PvpMeleeKind, type S2CMessage } from '../net/pvpWire';
 import { ModelMaterials } from '../progression/modelkit';
@@ -745,6 +749,7 @@ export class PvpBridge {
   private vehicleEngine(): PvpVehicleEngine {
     return {
       createModel: (kind, team) => this.vehicleModel(kind, team),
+      poseFrame: (model, vehicle, dt) => model.userData.poseFrame(vehicle, dt),
       aimModel: (model, yaw, pitch) => {
         const turret = model.userData.pvpTurret as THREE.Object3D | undefined;
         const barrel = model.userData.pvpBarrel as THREE.Object3D | undefined;
@@ -775,9 +780,33 @@ export class PvpBridge {
       if (kind === 'frame') {
         // The Frame's body builds itself into whatever it is handed: here a group, which the replica then moves.
         const body = new StandIn(materials, group as unknown as THREE.Scene);
-        body.setLoadout((this.session?.worn ?? loadLoadout()).frameLoadout);
-        body.setPoseState(0, 0, 0, 0, false);
-        body.pose(new THREE.Vector3(), 0, 0, 0, 0, 0, 0, false, new THREE.Vector3(), { parked: true, dt: 1 / 60 });
+        const loadout = (this.session?.worn ?? loadLoadout()).frameLoadout;
+        const stats = frameStats(loadout);
+        const arms = armsOf(loadout);
+        const rack = new ArmRack(materials, group as unknown as THREE.Scene);
+        rack.setPalette(resolvePalette(paintOf(loadout), loadout.customPaint));
+        body.setLoadout(loadout);
+        const mounts = [[rack.gun('left', arms.left), body.places.leftArm],
+          [rack.gun('right', arms.right), body.places.rightArm]] as const;
+        const feet = new THREE.Vector3(), eye = new THREE.Vector3(), pivot = new THREE.Vector3();
+        const velocity = new THREE.Vector3(), inverse = new THREE.Quaternion();
+        let stride = 0;
+        group.userData.poseFrame = (vehicle: PvpVehicleView, dt: number) => {
+          const parked = !vehicle.occupied;
+          velocity.copy(vehicle.velocity).applyQuaternion(inverse.copy(vehicle.quaternion).invert());
+          const speed = parked ? 0 : Math.hypot(velocity.x, velocity.z);
+          const walk = Math.min(1, speed / FRAME.walk.forward);
+          stride += speed * dt / THREE.MathUtils.lerp(FRAME.stride.slow, FRAME.stride.full, walk);
+          const yaw = vehicle.turretYaw, pitch = parked ? -0.35 : vehicle.turretPitch;
+          body.pose(feet, 0, yaw, stride, walk, 0, 0, false, eye, {
+            parked, dt, speed, aimPitch: pitch, hoverHeight: stats.hoverHeight, velocity,
+          });
+          for (const [gun, place] of mounts) {
+            gun.snap(yaw, pitch);
+            gun.point(body.place(place, pivot), yaw, pitch, dt);
+            gun.setActive(0);
+          }
+        };
         return group.children.length > 0 ? group : null;
       }
       if (!DRIVE_VEHICLES[kind]) return null;

@@ -1,0 +1,48 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { FrameMelee } from './melee';
+
+describe('Frame melee timing', () => {
+  it.each([30, 60, 144])('produces one contact per swing at %i Hz', hz => {
+    const melee = new FrameMelee();
+    const hits: number[] = [];
+    for (let frame = 0; frame < 3 * hz; frame++) {
+      const event = melee.step(1 / hz, frame === 0, frame < hz * 1.2);
+      if (event === 'impact') hits.push(melee.index);
+    }
+    expect(hits).toEqual([0, 1, 2]);
+    expect(melee.active).toBe(false);
+    expect(melee.step(0, true)).toBe('start');
+    expect(melee.index).toBe(0);
+  });
+
+  it('cannot accidentally turn a held attack into a boost kick or carry a queued attack across a reset', () => {
+    const melee = new FrameMelee();
+    expect(melee.step(0, false, true, true)).toBeNull();
+    expect(melee.step(0, true, true, true)).toBe('kick');
+    expect(melee.step(0.1, true, true, true)).toBeNull();
+    expect(melee.step(0.6, true)).toBe('start');
+    expect(melee.step(0.15)).toBe('impact');
+    melee.step(0.18, true);
+    melee.reset();
+    expect(melee.step(0.25)).toBeNull();
+  });
+
+  it('brakes on contact, carries a missed hook through and returns the arms to aim', () => {
+    const melee = new FrameMelee();
+    melee.start(0);
+    melee.step(0.235);
+    const pose = () => {
+      const arm = new THREE.Group();
+      melee.pose(new THREE.Group(), arm, new THREE.Group(), 0);
+      return arm;
+    };
+    const miss = pose();
+    melee.landed = true;
+    const hit = pose();
+    expect(Math.abs(miss.rotation.y)).toBeGreaterThan(Math.abs(hit.rotation.y));
+    melee.step(0.25);
+    expect(pose().position.length()).toBe(0);
+    expect(pose().rotation.y).toBe(0);
+  });
+});

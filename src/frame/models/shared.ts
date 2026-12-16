@@ -67,11 +67,14 @@ export type ShoulderModelBuilder = (b: ModelBuilder) => void;
 
 /** Animated legs assembly owned by a custom gait (`legs-*.ts`). */
 export interface LegsVisual {
+  /** Local support pads for each half of a controller stride, in contact order. */
+  readonly pads?: readonly [readonly THREE.Vector3[], readonly THREE.Vector3[]];
+  sweep?(): void;
   readonly group: THREE.Group;
   pose(
     stride: number, walk: number, effectiveSink: number, kneel: number, collapse: number,
     limpSide: -1 | 0 | 1, parked: boolean, jetMode: boolean,
-    extra?: { hovering?: boolean; flying?: boolean; dt?: number; turnRate?: number; speed?: number },
+    extra?: { hovering?: boolean; flying?: boolean; dt?: number; turnRate?: number; speed?: number; moveX?: number; moveZ?: number },
   ): void;
 }
 export type LegsVisualBuilder = (materials: ModelMaterials, hipsY: number, palette?: FramePalette) => LegsVisual;

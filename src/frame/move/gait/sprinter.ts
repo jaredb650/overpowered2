@@ -13,7 +13,7 @@ const _wish = new THREE.Vector3();
 
 const ACCEL_MULT = 1.55;
 const DECEL_MULT = 1.35;
-const AIR_CONTROL = 0.68;
+const AIR_CONTROL = 0.86;
 const TURN_RATE_MULT = 1.35;
 const TURN_WALK_MULT = 1.5;
 

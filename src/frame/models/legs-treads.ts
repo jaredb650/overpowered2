@@ -3,6 +3,7 @@
  * bogie road wheels, front idlers, rear toothed drive sprockets & upper return rollers that
  * roll continuously with `stride`, plus a sloped central armoured chassis hull & turret pedestal.
  */
+import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
@@ -24,6 +25,7 @@ function buildTurretRing(b: ModelBuilder, hipsY: number): void {
 }
 
 function buildChassis(b: ModelBuilder, hipsY: number): void {
+  suspension(b, 2.79, -1.59);
   const pedTop = hipsY - 0.38;
 
   // Sloped trapezoidal upper casemate pedestal connecting tank hull to waist ring.

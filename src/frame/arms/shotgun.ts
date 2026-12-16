@@ -3,6 +3,7 @@
  * stratified 5.5° spread cone with close-range devastation, smooth falloff past 25 m, massive ragdoll impulse,
  * and interruptible shell-by-shell reload (0.45 s per shell).
  */
+import { ArmTrigger } from './trigger';
 import * as THREE from 'three';
 import { CG, type Ctx, type PlayOptions, type RayHit } from '../../core/contracts';
 import type { ShotSpec } from '../../core/gameplay';
@@ -218,6 +219,7 @@ export class ShotgunTube {
 }
 
 export class MechShotgunArmGun implements FrameArmGun {
+  private readonly trigger = new ArmTrigger();
   readonly kind = 'shotgun' as const;
   readonly clock = new ShotgunTube();
   private readonly shot: ShotSpec = {
@@ -266,7 +268,7 @@ export class MechShotgunArmGun implements FrameArmGun {
       audio.play('reload_bolt', _play);
     }
 
-    if ((u.pressed || u.held) && this.clock.fire()) {
+    if (this.trigger.pull(dt, u, this.clock.ready) && this.clock.fire()) {
       this.shoot(u);
     } else if (u.pressed && this.clock.shells === 0) {
       _play.position = undefined;
@@ -290,10 +292,11 @@ export class MechShotgunArmGun implements FrameArmGun {
   }
 
   silence(): void {
-    // Semi-auto weapon with no looping audio.
+    this.trigger.clear();
   }
 
   reset(): void {
+    this.trigger.clear();
     this.clock.reset();
   }
 

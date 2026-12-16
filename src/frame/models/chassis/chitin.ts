@@ -3,6 +3,7 @@
  * beetle-like carapace ribs along a hunched dorsal spine, teardrop dome shoulder shells, glowing segmented thermal
  * flank gill-vents, insectoid mandrel cheek guards, ribbed hydraulic spine cables, and a curved panoramic 1P visor.
  */
+import { yoke } from '../armor';
 import * as THREE from 'three';
 import { ModelBuilder, type ModelMaterials } from '../../../progression/modelkit';
 import {
@@ -57,6 +58,7 @@ function archProfile(uBack: number, uFront: number, vLow: number, vHigh: number)
 
 /** Exterior organic segmented beetle-carapace torso, shingled dorsal ribs, gill vents, mandrels, and spine cables. */
 function exterior(b: ModelBuilder): void {
+  yoke(b, 1.68, 2.19);
   // Segmented thoracic waist core with curved abdominal chitin rings.
   b.solid(prism(ngon(0.86, 12, Math.PI / 12), 0.26, 0.04), STEEL, { at: [0, 0.08, 0.12], rot: FLAT });
   for (let i = 0; i < 3; i++) {

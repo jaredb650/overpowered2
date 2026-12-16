@@ -5,6 +5,7 @@
  * enemy body or world surface along its line, carpeting a ~14 m × 9 m patch ahead with 28 wall-bouncing bomblets that
  * ripple over 0.7 s.
  */
+import { ArmTrigger } from './trigger';
 import * as THREE from 'three';
 import { CG, type Ctx } from '../../core/contracts';
 import { rand } from '../../core/math';
@@ -119,12 +120,12 @@ export class ClusterCannon {
   }
 
   reset(): void {
-    this.mag.ammo = this.mag.size;
-    this.mag.reloading = -1;
+    this.mag.reset();
   }
 }
 
 export class ClusterArmGun implements FrameArmGun {
+  private readonly trigger = new ArmTrigger();
   readonly kind = 'cluster' as const;
   readonly clock = new ClusterCannon();
 
@@ -148,7 +149,7 @@ export class ClusterArmGun implements FrameArmGun {
     if (u.reloadPressed && this.clock.startReload()) {
       audio.play('reload_bolt', { pitch: 0.62, volume: 0.8 });
     }
-    if (u.held && mag.ready) {
+    if (this.trigger.pull(dt, u, mag.ready)) {
       this.fire(u);
     } else if (u.pressed && mag.ammo === 0) {
       audio.play('weapon_dry', { pitch: 0.75 });
@@ -170,10 +171,11 @@ export class ClusterArmGun implements FrameArmGun {
   }
 
   silence(): void {
-    // No looping audio.
+    this.trigger.clear();
   }
 
   reset(): void {
+    this.trigger.clear();
     this.clock.reset();
     clearBomblets(this.ctx);
   }

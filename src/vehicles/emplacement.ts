@@ -1225,6 +1225,17 @@ export class Emplacements implements ExtraTarget {
     return hit;
   }
 
+  /** A passing boost only clips mounts inside the leading shoulder's footprint. */
+  ramThrough(at: THREE.Vector3): boolean {
+    let hit = false;
+    for (const mount of this.all) {
+      if (mount.destroyed || mount.pivot.distanceToSquared(at) > 2.1 ** 2) continue;
+      mount.damage(mount.maxHp, 'frame_charge', at);
+      hit = true;
+    }
+    return hit;
+  }
+
   frameBlow(at: THREE.Vector3, radius: number, damage: number): number {
     let hit = 0;
     for (const e of this.all) {

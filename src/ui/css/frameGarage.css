@@ -175,11 +175,13 @@
 
 .fg-slot-v {
   width: 100%;
-  font: 1.08rem/1.06 var(--display);
+  font: 1rem/1.06 var(--display);
   color: var(--ink);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: balance;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Active Slot Banner + Scrollable Part List */
@@ -1047,4 +1049,23 @@
 
 .scr-frame.fg-garage .fl-card .pc-buy.ready .pc-state {
   color: var(--fg-green);
+}
+
+.fg-gait-test {
+  position: absolute;
+  top: 0.9rem;
+  right: 1rem;
+  cursor: pointer;
+  font: 1rem/1 var(--display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.65rem 0.9rem;
+  color: var(--ink);
+  background: var(--fg-panel-alt);
+  border: 0.0625rem solid var(--fg-border-hi);
+}
+
+.fg-gait-test:hover, .fg-gait-test[aria-pressed="true"] {
+  color: var(--fg-amber);
+  border-color: currentColor;
 }

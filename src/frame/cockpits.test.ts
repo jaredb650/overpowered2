@@ -356,8 +356,8 @@ describe('FrameLoadoutScreen, FramePreview, and part stats', () => {
     (globalThis as unknown as { window?: unknown }).window = prevWin;
   });
 
-  it('produces non-empty numerical specs for all 87 catalogued parts and uses "brain chip" terminology', () => {
-    expect(FRAME_PART_ORDER).toHaveLength(87);
+  it('produces non-empty numerical specs for all 94 catalogued parts and uses "brain chip" terminology', () => {
+    expect(FRAME_PART_ORDER).toHaveLength(94);
     for (const id of FRAME_PART_ORDER) {
       const part = FRAME_PARTS[id];
       const rows = partSpecs(part);
@@ -485,9 +485,15 @@ describe('FrameLoadoutScreen, FramePreview, and part stats', () => {
     expect(screen.currentLoadout.cockpit).toBe('cockpitSensor');
     expect(shoulderButtons()).toHaveLength(1);
 
-    // Quick-Build Presets bar renders all 6 presets + Reset and transforms the full build on click.
+    // Quick-Build Presets bar renders all 9 presets + Reset and transforms the full build on click.
     const presetBtns = root.findByClass('fg-preset-btn');
-    expect(presetBtns).toHaveLength(6);
+    expect(presetBtns).toHaveLength(9);
+    const gaitButton = root.findByClass('fg-gait-test')[0]!;
+    gaitButton.trigger('click');
+    expect(screen.preview.testGait).toBe(true);
+    expect(gaitButton.getAttribute('aria-pressed')).toBe('true');
+    gaitButton.trigger('click');
+    expect(screen.preview.testGait).toBe(false);
     const samuraiBtn = presetBtns.find(b => b.getAttribute('data-preset') === 'samurai')!;
     samuraiBtn.trigger('click');
     expect(screen.currentLoadout.cockpit).toBe('chassisKestrel');
@@ -497,9 +503,9 @@ describe('FrameLoadoutScreen, FramePreview, and part stats', () => {
     expect(screen.preview.currentLoadout.cockpit).toBe('chassisKestrel');
     expect(shoulderButtons()).toHaveLength(2);
 
-    // Paint slot renders all 10 livery swatch cards + 4 live custom color pickers.
+    // Paint slot renders all 12 livery swatch cards + 4 live custom color pickers.
     screen.selectSlot('paint');
-    expect(root.findByClass('fg-paint-card')).toHaveLength(10);
+    expect(root.findByClass('fg-paint-card')).toHaveLength(12);
     const colorInputs = root.findByClass('fg-color-input');
     expect(colorInputs).toHaveLength(4);
     const glowInput = colorInputs.find(i => i.getAttribute('data-channel') === 'glow')!;

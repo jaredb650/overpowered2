@@ -53,9 +53,9 @@ export class Gun {
 
   /** `mirror`: the model flipped left to right, for an arm on the other side from the one it was drawn for (the Frame's loadout). */
   constructor(materials: ModelMaterials, scene: THREE.Scene, private readonly spec: GunSpec, mirror = false, palette?: FramePalette) {
-    const fixed = createFrameBuilder(palette);
+    const fixed = palette ? createFrameBuilder(palette) : new ModelBuilder();
     spec.build(fixed);
-    const moving = createFrameBuilder(palette);
+    const moving = palette ? createFrameBuilder(palette) : new ModelBuilder();
     spec.moving(moving);
     this.moving = materials.group(moving, materials.nearby);
     this.root.name = spec.name;
@@ -95,6 +95,13 @@ export class Gun {
     this.posePitch = pitch;
     this.poseRoll = roll;
     this.poseExtend = extendZ;
+    // Arm plugins run after point(). Display this frame's guard, thrust or cut immediately.
+    this.applyPose();
+  }
+
+  private applyPose(): void {
+    this.root.rotation.set(this.pitch + this.posePitch, this.yaw + this.poseYaw, this.poseRoll);
+    this.moving.position.z = this.slide + this.poseExtend;
   }
 
   /** Updates optional dynamic attachment state (blade ignition, shield barrier, ammo glow). */
@@ -111,8 +118,7 @@ export class Gun {
     this.slide = damp(this.slide, 0, spec.return, dt);
     root.visible = true;
     root.position.copy(pivot);
-    root.rotation.set(this.pitch + this.posePitch, this.yaw + this.poseYaw, this.poseRoll);
-    this.moving.position.z = this.slide + this.poseExtend;
+    this.applyPose();
   }
 
   /** Radians to turn the moving part about the bore. */

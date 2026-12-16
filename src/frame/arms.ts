@@ -4,6 +4,8 @@
  *
  * Each model is drawn natively for one side and mirrored on the other so its drum, clip, or breech always faces outward.
  */
+import { gauntlet } from './models/armor';
+import { frameMaterials } from './models/finish';
 import type * as THREE from 'three';
 import type { ModelMaterials } from '../progression/modelkit';
 import { Gun, type GunSpec } from '../vehicles/guns';
@@ -69,6 +71,7 @@ export class ArmRack {
   /** `ready`: the guns to build now rather than on first wear (the standard Frame's, and the howitzer Foreclosure fits). */
   constructor(private readonly materials: ModelMaterials, private readonly scene: THREE.Scene,
     ready: readonly (readonly [ArmSide, ArmKind])[] = []) {
+    this.materials = frameMaterials(materials);
     for (const [side, kind] of ready) this.gun(side, kind);
   }
 
@@ -89,7 +92,15 @@ export class ArmRack {
     const row = this.bySide[side];
     let g = row[kind];
     if (!g) {
-      g = row[kind] = new Gun(this.materials, this.scene, SPECS[kind], NATIVE[kind] !== side, this.palette);
+      const native = NATIVE[kind];
+      const spec = SPECS[kind];
+      g = row[kind] = new Gun(this.materials, this.scene, {
+        ...spec,
+        build(b) {
+          spec.build(b);
+          gauntlet(b, native === 'left' ? -1 : 1, kind === 'rotary' || kind === 'rail' || kind === 'cannon40');
+        },
+      }, native !== side, this.palette);
       this.all.push(g);
     }
     return g;

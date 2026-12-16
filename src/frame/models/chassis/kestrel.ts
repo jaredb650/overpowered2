@@ -3,6 +3,7 @@
  * nose beak, wasp-waisted narrow spine, high-mounted twin supersonic intake cowls, low-slung winglet pauldrons,
  * twin swept dorsal tail-stabilizer fins, and a narrow wraparound fighter canopy in first-person.
  */
+import { yoke } from '../armor';
 import * as THREE from 'three';
 import { ModelBuilder, type ModelMaterials } from '../../../progression/modelkit';
 import {
@@ -40,6 +41,7 @@ function acrossRot(roll = 0, yaw = 0, pitch = 0): [number, number, number] {
 
 /** Exterior fighter-jet wedge fuselage, needle beak, dorsal tail fins, intake cowls, and winglet pauldrons. */
 function exterior(b: ModelBuilder): void {
+  yoke(b, 1.44, 2.16);
   // Narrow wasp-waist structural spine & hydraulic abdominal core.
   b.solid(prism([
     [-0.92, -0.06], [0.84, 0.02], [1.02, 0.58], [0.76, 1.02], [-0.82, 0.98], [-1.06, 0.44],

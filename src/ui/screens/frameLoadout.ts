@@ -103,18 +103,21 @@ export const FRAME_KEY_LINES: readonly (readonly [string, string])[] = [
   ['RMB / 2', 'Right Arm · Cycle Mode'],
   ['G / V / B', 'Shoulders 1 / 2 / 3'],
   ['3 / 4 / 5', 'Cycle Shoulder Round'],
-  ['R · Q · F', 'R Reload · Core Expansion · Melee'],
-  ['Space · Shift', 'Jets / Flight · Boost / Charge'],
-  ['C / Ctrl · E', 'Stomp / Pulse · Exit Frame'],
+  ['R · Q · F', 'R Reload · Core Expansion · Hold F to combo'],
+  ['Space · Shift', 'Jets / Flight · Boost with WASD'],
+  ['T · Wheel', 'Toggle Target Lock · Zoom'],
+  ['X · Z / H', 'Pilot View · Swap Shoulder'],
+  ['C / Ctrl · E', 'Stomp / Sweep / Pulse · Exit'],
 ];
 
-/** Human-readable labels for all 8 leg gaits. */
+/** Human-readable labels for all leg gaits. */
 export const GAIT_LABEL: Readonly<Record<GaitKind, string>> = {
-  walker: 'Reverse-Joint Walker',
+  walker: 'Armoured Walker',
   sprinter: 'Light Sprinter',
   heavy: 'Pile-Driver Heavy',
   treads: 'Armoured Treads',
-  spider: 'Quad Spider',
+  spider: 'Rampart Climber',
+  hound: 'Hound Reverse Joint',
   hover: 'Mag-Skiff Repulsor',
   wheels: 'Drift-Wheel Sled',
   aeroQuad: 'Aero-Quad Glide',
@@ -140,14 +143,16 @@ const HEAD_LABEL: Readonly<Record<HeadKind, string>> = {
   stealth: 'Flat Arrowhead Hood',
   bunker: 'Demolition Roll-Cage',
   halo: 'Seraph Sensor Crown',
+  parallax: 'Parallax Array',
 };
 
 const EXPANSION_EFFECT: Readonly<Record<ExpansionKind, string>> = {
   smoke: 'Smoke screen + flares · 6.5 m concussive push',
-  nova: '18 m energy shockwave · 480 dmg · Deletes rockets',
-  aegis: '1,500 HP mobile hex-shield · 8.0 s · Strips sappers',
-  dome: '10 m stationary dome · 3,000 HP · 12.0 s one-way cover',
-  terminal: 'Clamps at 1 HP · 4.5 s invulnerable · 10 m blast',
+  nova: '16 m energy shockwave · 480 dmg · Deletes rockets',
+  reserve: 'Half tank + one dash where fitted',
+  aegis: '1,800 HP mobile hex-shield · 8.0 s · Strips sappers',
+  dome: '11 m stationary dome · 3,200 HP · 14 s one-way cover',
+  terminal: 'Clamps at 1 HP · 2,500 HP for 5.5 s · 10 m blast',
 };
 
 const ARM_SPECS: Readonly<Record<ArmKind, readonly PartStatRow[]>> = {
@@ -192,14 +197,14 @@ const ARM_SPECS: Readonly<Record<ArmKind, readonly PartStatRow[]>> = {
     { label: 'Napalm', value: '10 m burning pool carpet · 12 s (tap 1 or 2)' },
   ],
   sword: [
-    { label: '3-Hit Combo', value: '9.5 m arc · 420 / 480 / 680 dmg + lunge' },
-    { label: 'Charge (0.85 s)', value: 'Wave Cleave (65 m) or Impale Lunge (18 m)' },
-    { label: 'Modes', value: 'Tap 1 or 2 · Real gore & armour slicing' },
+    { label: '3-Hit Combo', value: '8.5–9 m arc · 340 / 380 / 520 dmg' },
+    { label: 'Charge (0.45 s)', value: 'Wave Cleave (28 m) or Impale Lunge (18 m)' },
+    { label: 'Modes', value: 'Tap 1 or 2 to switch charged attacks' },
   ],
   bunker: [
-    { label: 'Quick Tap', value: '4.5 m piston punch · 320 dmg (0.65 s cd)' },
-    { label: 'Charge (0.9 s)', value: '6.5 m supersonic spike · 900 dmg' },
-    { label: 'Reload', value: '4.0 s · Launches vehicles & breaks bosses' },
+    { label: 'Quick Tap', value: '5.5 m piston punch · 260 dmg (0.65 s cd)' },
+    { label: 'Charge (0.5 s)', value: '6.5 m drive · 920 dmg' },
+    { label: 'Reload', value: '2.2 s · Double damage to vehicles' },
   ],
   flamer: [
     { label: 'Reach', value: '26 m pressurized twin-nozzle napalm stream' },
@@ -219,7 +224,7 @@ const ARM_SPECS: Readonly<Record<ArmKind, readonly PartStatRow[]>> = {
   shield: [
     { label: 'Barrier', value: '4.5 × 3.5 m hex wall · 80% frontal DR' },
     { label: 'Perfect Guard', value: 'First 0.5 s · 95% DR + reflects rockets' },
-    { label: 'Utility', value: 'Fire other arm freely · F Shield Bash' },
+    { label: 'Utility', value: 'Guard + R or shield mode key to bash' },
   ],
 };
 
@@ -318,11 +323,11 @@ const DRIVE_SPEC: Readonly<Record<DriveKind, (fuelSec: number) => { drive: strin
   }),
   blink: fuel => ({
     drive: `Jump-jets (${fuel.toFixed(1)} s fuel) · 6 radial verniers`,
-    shift: '30 m/s omni Quick-Boost (WASD · 4 chg · 1.3 s)',
+    shift: '42 m/s omni Quick-Boost (WASD · 3 chg · 1.1 s)',
   }),
   redline: fuel => ({
     drive: `Redline tank (${fuel.toFixed(1)} s fuel · ×0.5 normal regen)`,
-    shift: 'Empty 0% → 1.4 s whine → 75% instant surge (+25% EN 4 s)',
+    shift: 'Empty 0% → 0.35 s whine → 75% instant surge (+25% EN 4.5 s)',
   }),
   assault: fuel => ({
     drive: `Twin ram-jets (${fuel.toFixed(1)} s fuel)`,
@@ -332,7 +337,7 @@ const DRIVE_SPEC: Readonly<Record<DriveKind, (fuelSec: number) => { drive: strin
 
 const fmtMult = (v: number): string => `×${v.toFixed(2).replace(/\.00$/, '.0')}`;
 
-/** Structured numerical stat rows for any single `FramePart` on the inspector card (all 87 catalogued parts). */
+/** Structured numerical stat rows for any single `FramePart` on the inspector card (all catalogued parts). */
 export function partSpecs(part: FramePart): PartStatRow[] {
   if (part.arm) return [...ARM_SPECS[part.arm]];
   if (part.shoulder) return [...SHOULDER_SPECS[part.shoulder]];
@@ -465,7 +470,7 @@ export function loadoutSummary(loadout: FrameLoadout): LoadoutSummary {
     : s.drive === 'afterburner' ? '48 m/s Jet'
     : s.drive === 'overcharge' ? '26 m/s · 3 chg'
     : s.drive === 'diesel' ? '11 m/s · 12 s'
-    : s.drive === 'blink' ? '30 m/s · 4 QB'
+    : s.drive === 'blink' ? '42 m/s · 3 QB'
     : s.drive === 'redline' ? '75% Redline Surge'
     : s.drive === 'assault' ? '28 m/s Ram · Kick'
     : `${Math.round(FRAME.charge.speed * s.dash)} m/s · ${FRAME.charge.count} chg`;
@@ -491,7 +496,7 @@ export function loadoutSummary(loadout: FrameLoadout): LoadoutSummary {
   if (s.hoverHeight > 0) traits.push(`Hover ${s.hoverHeight.toFixed(2)} m`);
   if (s.driftRig) traits.push('Drift Powerslide');
   if (s.aeroHover) traits.push('Aero Hover-Glide');
-  if (s.blinkBoost) traits.push('4× Blink-Step QB');
+  if (s.blinkBoost) traits.push('3× Blink-Step QB');
   if (s.redlineSurge) traits.push('Redline 75% Surge');
   if (s.assaultRam) traits.push('Assault-Ram + Kick');
   if (s.energyChargeMult > 1) traits.push(`+${Math.round((s.energyChargeMult - 1) * 100)}% Energy Power`);
@@ -619,7 +624,7 @@ export class FrameLoadoutScreen implements Screen {
         span('fg-form', 'Form 7742-F · Bureau Hangar Garage'),
         div('fg-title-row',
           span('fg-title', 'Distraint Frame'),
-          span('fg-ver', 'MK.II'),
+          span('fg-ver', 'MK.IV'),
         ),
       ),
       this.slotBay,
@@ -677,8 +682,16 @@ export class FrameLoadoutScreen implements Screen {
       clearTintBtn,
     );
 
+    const testGait = h('button', 'fg-gait-test', 'Test gait');
+    testGait.type = 'button';
+    testGait.setAttribute('aria-pressed', 'false');
+    testGait.addEventListener('click', () => {
+      this.preview.testGait = !this.preview.testGait;
+      testGait.setAttribute('aria-pressed', String(this.preview.testGait));
+      testGait.textContent = this.preview.testGait ? 'Stop gait' : 'Test gait';
+    });
     const stage = div('fl-stage',
-      this.stageWrap,
+      this.stageWrap, testGait,
       div('fg-stage-badge', stageChassisEl, stageSubEl),
       this.paintBar,
       span('fl-stage-hint', 'Drag to orbit · Scroll to zoom · Double-click to reset view'),
@@ -789,7 +802,7 @@ export class FrameLoadoutScreen implements Screen {
     this.refresh();
   }
 
-  /** Applies one of the 6 quick-build presets from `FRAME_PRESETS`. */
+  /** Applies one of the quick-build presets from `FRAME_PRESETS`. */
   applyPreset(presetId: string): void {
     const preset = FRAME_PRESETS.find(p => p.id === presetId);
     if (!preset) return;
@@ -893,6 +906,7 @@ export class FrameLoadoutScreen implements Screen {
         span('fg-slot-v', FRAME_PARTS[tab.partId].name),
       );
       btn.type = 'button';
+      btn.title = FRAME_PARTS[tab.partId].name;
       btn.setAttribute('data-slot', tab.slot);
       if (tab.slot === 'shoulder') btn.setAttribute('data-at', String(tab.at));
       btn.addEventListener('click', () => {

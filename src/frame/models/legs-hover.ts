@@ -4,6 +4,7 @@
  * reactive skirts), 4 gimballed vectored plasma hover-thruster bells underneath, glowing cyan hover-ring
  * glow bands & undercarriage steering vanes that tilt smoothly into movement/dash direction and pulse live.
  */
+import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp, lerp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
@@ -23,6 +24,7 @@ const THRUSTER_CORNERS: readonly (readonly [number, number, number, number])[] =
 ];
 
 function buildTurretPedestal(b: ModelBuilder, hipsY: number): void {
+  suspension(b, 2.8, -1.36);
   // Heavy octagonal waist bearing ring flush with the torso belly.
   b.solid(prism(ngon(1.18, 8, Math.PI / 8), 0.28, 0.04), STEEL, { at: [0, hipsY, 0.14], rot: FLAT });
   b.cyl(1.24, 1.32, 0.14, 16, BRASS, { at: [0, hipsY - 0.16, 0.14] });

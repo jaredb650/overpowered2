@@ -2,6 +2,7 @@
  * 40 mm Autocannon arm weapon plug-in.
  * Tap `1` (left arm) or `2` (right arm) cycles HE, AP, and FLAK. `R` triggers an early manual reload (never cycles ammo).
  */
+import { ArmTrigger } from './trigger';
 import type { Ctx } from '../../core/contracts';
 import { Magazine, type Round40 } from '../../progression/callins/ac130Guns';
 import type { GunnerWeapon } from '../../vehicles/hud';
@@ -29,13 +30,13 @@ export class Cannon {
   }
 
   reset(): void {
-    this.mag.ammo = this.mag.size;
-    this.mag.reloading = -1;
+    this.mag.reset();
     this.round = 'g40';
   }
 }
 
 export class Cannon40ArmGun implements FrameArmGun {
+  private readonly trigger = new ArmTrigger();
   readonly kind = 'cannon40' as const;
   readonly clock = new Cannon();
 
@@ -58,7 +59,7 @@ export class Cannon40ArmGun implements FrameArmGun {
     if (u.reloadPressed && this.clock.startReload()) {
       audio.play('reload_bolt', { pitch: 0.68, volume: 0.75 });
     }
-    if (u.held && mag.ready && mag.take()) fireCannon40Shell(u, this.clock.round);
+    if (this.trigger.pull(dt, u, mag.ready) && mag.take()) fireCannon40Shell(u, this.clock.round);
     else if (u.pressed && mag.ammo === 0) audio.play('weapon_dry');
   }
 
@@ -76,10 +77,11 @@ export class Cannon40ArmGun implements FrameArmGun {
   }
 
   silence(): void {
-    // No looping audio.
+    this.trigger.clear();
   }
 
   reset(): void {
+    this.trigger.clear();
     this.clock.reset();
   }
 }

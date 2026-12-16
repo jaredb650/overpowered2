@@ -154,6 +154,7 @@ export interface PvpVehicleEngine {
   paintModel?(model: THREE.Object3D, team: PvpTeam): void;
   /** Aim the game's model's main turret, radians relative to the hull. */
   aimModel?(model: THREE.Object3D, yaw: number, pitch: number): void;
+  poseFrame?(model: THREE.Object3D, vehicle: PvpVehicleView, dt: number): void;
   disposeModel?(model: THREE.Object3D): void;
   /** The server gave the local player this seat: board the real vehicle (`DriveableManager`) or Frame (`FrameManager`). */
   onLocalEnter?(vehicle: PvpVehicleView, seat: number): void;
@@ -596,7 +597,9 @@ export class PvpVehicleReplicas {
         if (show) {
           model.position.copy(v.position);
           model.quaternion.copy(v.quaternion);
-          if (v.turret) {
+          if (v.kind === 'frame' && this.engine.poseFrame && model.userData.pvpOwned) {
+            this.engine.poseFrame(model, v, dt);
+          } else if (v.turret) {
             v.turret.rotation.y = v.turretYaw;
             const barrel = v.turret.userData.barrel as THREE.Object3D | undefined;
             if (barrel) barrel.rotation.x = v.turretPitch;

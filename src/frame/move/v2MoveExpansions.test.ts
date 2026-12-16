@@ -25,6 +25,8 @@ import {
 import type { ExpansionContext } from '../expansions/types';
 import { ExpansionVisuals } from '../expansions/visuals';
 import { buildEngineV2Visual } from '../models/engine-v2';
+import { RESERVE_EXPANSION } from '../expansions/reserve';
+import { buildSpiderLegs } from '../models/legs-spider';
 import { buildAeroQuadLegs } from '../models/legs-aeroquad';
 import { buildHoverLegs } from '../models/legs-hover';
 import { buildWheelLegs } from '../models/legs-wheels';
@@ -344,6 +346,34 @@ describe('v2 engine drives', () => {
 // -------------------------------------------------------------------------------------------------
 
 describe('v2 core expansions', () => {
+  it('spends the reserve only on missing resources, then cools down in and out of the seat', () => {
+    const { ctx, u, news } = makeExpansionEnv();
+    const w = makeWalker();
+    w.setMovement('hound', 'blink');
+    const pilot = { ...u, restoreDrive: () => w.restoreDrive() };
+    const exp = RESERVE_EXPANSION.create(ctx);
+    expect(exp.trigger(pilot)).toBe(false);
+    w.fuel = 0;
+    w.charges = 1;
+    expect(exp.trigger(pilot)).toBe(true);
+    expect(w.fuel).toBeCloseTo(w.maxFuel / 2);
+    expect(w.charges).toBe(2);
+    expect(news).toEqual([{ kind: 'expansion', values: [5, 10, 0, -5] }]);
+    exp.update(9, pilot);
+    const row: GunnerWeapon = { name: '', ammo: 0, max: 0, reload: -1 };
+    exp.fillRow(row);
+    expect(row).toMatchObject({ ammo: 0, max: 1, reload: 0.5 });
+    expect(exp.trigger(pilot)).toBe(false);
+    exp.idleUpdate(9);
+    w.fuel = w.maxFuel * 0.9;
+    expect(exp.trigger(pilot)).toBe(true);
+    expect(w.fuel).toBe(w.maxFuel);
+    expect(w.charges).toBe(w.maxCharges);
+    w.setMovement('walker', 'diesel');
+    w.charges = 0;
+    expect(w.restoreDrive()).toBe(false);
+  });
+
   it('Breacher Nova: 16 m 480-dmg blast + 180 knockback, sapper clear, prop blast, 1->0 visual, wire news', () => {
     const near = makeMockEnemy(1, 18, 0, -5); // 8 m away
     const far = makeMockEnemy(2, 35, 0, -5);  // 25 m away (outside 16 m)
@@ -486,6 +516,43 @@ describe('v2 core expansions', () => {
 // -------------------------------------------------------------------------------------------------
 
 describe('v2 3D leg, engine, and expansion visuals', () => {
+  it('plants diagonal pairs during a strafe, sweeps out and recovers to level pads', () => {
+    const rig = buildSpiderLegs(makeMaterials(), FRAME_PLACES.hips);
+    const pose = (stride: number, walk = 1, dt = 0.02) =>
+      rig.pose(stride, walk, 0, 0, 0, 0, false, false, { dt, moveX: 1, moveZ: 0 });
+    const [lf, rb, rf, lb] = ['LF', 'RB', 'RF', 'LB'].map(id => rig.group.getObjectByName('skid.' + id)!.position);
+    pose(0.15);
+    const x = lf.x;
+    pose(0.25);
+    expect(lf.x - x).toBeCloseTo(-FRAME.stride.full * 0.1);
+    for (const pad of [lf, rb]) expect(pad.y).toBeCloseTo(0.36);
+    for (const pad of [rf, lb]) expect(pad.y).toBeGreaterThan(0.8);
+    pose(0.75);
+    for (const pad of [lf, rb]) expect(pad.y).toBeGreaterThan(0.8);
+    for (const pad of [rf, lb]) expect(pad.y).toBeCloseTo(0.36);
+    pose(0, 0);
+    const start = lf.clone();
+    rig.sweep!();
+    pose(0, 0, 0.13);
+    expect(lf.length()).toBeGreaterThan(start.length() + 0.4);
+    pose(0, 0, 0.4);
+    expect(lf.distanceTo(start)).toBeLessThan(0.001);
+  });
+
+  it('lifts all four pads for hover, folds them back at speed and lands flat', () => {
+    const rig = buildAeroQuadLegs(makeMaterials(), FRAME_PLACES.hips);
+    const pose = (hovering: boolean, jet: boolean) =>
+      rig.pose(0, 0, 0, 0, 0, 0, false, jet, { dt: 1.5, hovering });
+    pose(true, false);
+    const pads = rig.pads!.flat();
+    expect(pads).toHaveLength(4);
+    expect(pads.every(p => p.y > 1.8 && Math.abs(p.x) > 3)).toBe(true);
+    pose(false, true);
+    expect(pads.every(p => p.z > 1.4 && p.y > 1.8)).toBe(true);
+    pose(false, false);
+    for (const pad of pads) expect(pad.y).toBeCloseTo(0.36);
+  });
+
   it('builds and poses all 3 new leg 3D models cleanly across liveries', () => {
     const mat = makeMaterials();
 

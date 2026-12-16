@@ -24,7 +24,7 @@ function makePlume(
 ): THREE.Group {
   const root = new THREE.Group();
   const outerGeo = new THREE.ConeGeometry(outerRadius, outerLen, 10, 1, true);
-  outerGeo.translate(0, -outerLen * 0.5, 0);
+  outerGeo.rotateZ(Math.PI).translate(0, -outerLen * 0.5, 0);
   const outerMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(outerColor).multiplyScalar(outerBoost),
     transparent: true,
@@ -36,7 +36,7 @@ function makePlume(
   root.add(new THREE.Mesh(outerGeo, outerMat));
 
   const innerGeo = new THREE.ConeGeometry(outerRadius * 0.52, outerLen * 0.68, 8, 1, true);
-  innerGeo.translate(0, -outerLen * 0.34, 0);
+  innerGeo.rotateZ(Math.PI).translate(0, -outerLen * 0.34, 0);
   const innerMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(innerColor).multiplyScalar(innerBoost),
     transparent: true,
