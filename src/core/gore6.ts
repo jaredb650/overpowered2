@@ -30,6 +30,7 @@ export const Gore6 = {
   support: Gore5.support && on('support6'),
   identity: Gore4.identity && on('identity6'),
   firstPerson: Gore5.firstPerson && on('firstPerson6'),
+  deflect: Gore5.firstPerson && on('firstPerson6') && on('deflect6'),
   sound: Gore5.sound && on('sound6'),
   aging: Gore4.aging && on('aging6'),
   emergent: Gore4.emergent && on('emergent6'),

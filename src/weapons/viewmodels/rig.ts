@@ -13,6 +13,7 @@ import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
 import { GearResponse } from './gearResponse';
+import { GearDeflect } from './gearDeflect';
 import { GearResidue } from './gearResidue';
 import { bakeSkids } from './gearSkid';
 import { bakeCover } from './gearSurface';
@@ -367,6 +368,7 @@ export class Rig implements ViewmodelRig {
   private bloodClock = 0;
   private readonly response = Gore4.firstPerson ? new GearResponse() : undefined;
   private gear?: GearResidue;
+  readonly gearDeflect = Gore6.deflect ? new GearDeflect() : undefined;
   private nextSpray = 0;
   private readonly sprayRandom = mulberry32(0xb10d);
   /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
@@ -1287,6 +1289,7 @@ export class Rig implements ViewmodelRig {
     if (this.response) {
       // Never disturb scripted arms or a sight picture. Stop tracking before a pose discontinuity.
       const shown = this.root.visible && this.gun.visible && !this.execHands.owns && this.aimW < 0.12 && !this.stabBody;
+      this.gearDeflect?.pose(this.ctx.time.frame, shown ? def.model.root : undefined, this.armR, this.armL);
       this.gear?.update(this.bloodClock, dt, def.model.root, DevFlags.vmBlood && shown);
       if (shown) this.response.track(this.gun.position, dt);
       else this.response.reset();

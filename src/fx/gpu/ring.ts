@@ -3,9 +3,9 @@ import * as THREE from 'three';
 /**
  * Fixed-size ring of per-instance spawn records, one interleaved buffer per draw call.
  *
- * Emission writes one record at the head and marks it dirty; nothing touches a record again, because
- * motion is a closed-form function of (spawn data, time) evaluated in the vertex shader. A full ring
- * overwrites its oldest record, which is the oldest-out eviction the 30k budget depends on.
+ * Emission writes one record at the head. The vertex shader computes motion from spawn data
+ * and time. A rare late edit uploads only its affected records. A full ring overwrites its
+ * oldest record, which is the oldest-out eviction the 30k budget depends on.
  */
 export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh> {
   readonly stride: number;
@@ -29,6 +29,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
   private pendingCount = 0;
   private tags: Uint32Array | null = null;
   private allocTag = 0;
+  private readonly edits: number[] = [];
   private dirtyMin: number;
   private dirtyMax = -1;
 
@@ -134,6 +135,11 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     return slot * this.stride;
   }
 
+  /** Isolated edits retaining the same lifetime need no new death scan. */
+  markDirty(slot: number): void {
+    this.edits.push(slot);
+  }
+
   /** Once per frame. Uploads only what was written, trims/compacts dead slots, and hides when empty. */
   sync(now: number): void {
     const n = this.pendingCount;
@@ -212,6 +218,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
 
     if (high === 0) {
       this.pendingCount = 0;
+      this.edits.length = 0;
       if (this.object.visible || n > 0 || hasDirty) {
         this.object.visible = false;
         this.geometry.instanceCount = 0;
@@ -224,7 +231,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     }
 
     const hasCompact = compactMax >= compactMin;
-    if (n > 0 || hasCompact || hasDirty) {
+    if (n > 0 || hasCompact || hasDirty || this.edits.length) {
       b.clearUpdateRanges();
       if (n >= this.cap) {
         b.addUpdateRange(0, high * s);
@@ -239,6 +246,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
             if (wrapCount > 0) b.addUpdateRange(0, wrapCount * s);
           }
         }
+        for (const slot of this.edits) if (slot < high) b.addUpdateRange(slot * s, s);
         if (hasCompact) {
           b.addUpdateRange(compactMin * s, (compactMax - compactMin + 1) * s);
         }
@@ -247,6 +255,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
           b.addUpdateRange(dirtyMin * s, (dEnd - dirtyMin + 1) * s);
         }
       }
+      this.edits.length = 0;
       b.needsUpdate = true;
       this.pendingCount = 0;
     }
@@ -275,6 +284,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.nextDeath = Infinity;
     this.nextPack = -Infinity;
     this.allocTag = 0;
+    this.edits.length = 0;
     this.dirtyMin = this.cap;
     this.dirtyMax = -1;
     this.deaths.fill(-Infinity);

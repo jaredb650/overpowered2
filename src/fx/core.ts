@@ -166,7 +166,7 @@ export class FxCore {
       });
     }
 
-    this.chips = new ChipLayer(scene, u);
+    this.chips = new ChipLayer(scene, u, ctx);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { Ctx } from '../../core/contracts';
+import { Gore6 } from '../../core/gore6';
+import { CHIP_EJECT, ChipDeflection, MAX_DEFLECTIONS } from '../chipDeflection';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import * as shapes from '../gpu/shapes';
@@ -11,6 +14,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *   aP  origin xyz, birth      aV  velocity xyz, life
  *   aC  HDR colour rgb, size   aF  gravity, floor height, restitution, horizontal friction
  *   aR  spin axis * rate xyz, shrink start (0 = linear from birth, 0.7 = holds size then shrinks)
+ * A reflected chip stores -(reply index + 1 + restitution) in aF.z until expiry.
  */
 const ATTRS = ['aP', 'aV', 'aC', 'aF', 'aR'] as const;
 
@@ -26,6 +30,9 @@ uniform float uMinPx;
 uniform float uGlint;
 uniform float uGlintGain;
 uniform float uEject;
+#ifdef GEAR_DEFLECT
+uniform vec4 uDeflect[${MAX_DEFLECTIONS}];
+#endif
 ${COMMON_VERT}
 
 void main() {
@@ -45,7 +52,20 @@ void main() {
   float flight = age + uEject * (1.0 - exp(-age * 30.0));
   vec3 vel;
   float moved, rest;
-  vec3 pos = ballistic(aP.xyz, aV.xyz, aF.x, aF.y, aF.z, aF.w, flight, vel, moved, rest);
+  vec3 origin = aP.xyz, velocity = aV.xyz;
+  float bounce = aF.z, hit = 0.0;
+  #ifdef GEAR_DEFLECT
+  if (bounce < 0.0) {
+    vec4 reply = uDeflect[int(-bounce) - 1];
+    hit = reply.w;
+    origin += velocity * hit;
+    origin.y += 0.5 * aF.x * hit * hit;
+    velocity = reply.xyz;
+    bounce = fract(-bounce);
+  }
+  #endif
+  vec3 pos = ballistic(origin, velocity, aF.x, aF.y, bounce, aF.w, flight - hit, vel, moved, rest);
+  moved += hit;
 
   vec4 viewCentre = viewMatrix * vec4(pos, 1.0);
   float depth = max(-viewCentre.z, 0.01);
@@ -117,7 +137,10 @@ export class ChipLayer {
   private friction = 0.6;
   private shrinkStart = 0;
 
-  constructor(scene: THREE.Scene, uniforms: FxUniforms) {
+  private readonly deflection?: ChipDeflection;
+
+  constructor(scene: THREE.Scene, uniforms: FxUniforms, ctx?: Ctx) {
+    if (Gore6.deflect && ctx) this.deflection = new ChipDeflection(ctx);
     const shared = {
       ...uniforms,
       uFacet: { value: 0.16 },
@@ -125,11 +148,13 @@ export class ChipLayer {
       uGlint: { value: 0.8 },
       // Peak stays near 1.4: higher and Neutral lifts blue enough to turn a big close chip salmon.
       uGlintGain: { value: 1.2 },
-      uEject: { value: 0.09 },
+      uEject: { value: CHIP_EJECT },
+      uDeflect: { value: this.deflection?.replies },
     };
     // Opaque output, but drawn in the transparent pass: fire sprites do not write depth, so this
     // puts chips on top of the fireball they burst out of, and after the fog so heat stays legible.
     const material = new THREE.ShaderMaterial({
+      defines: this.deflection ? { GEAR_DEFLECT: 1 } : {},
       vertexShader: VERT, fragmentShader: FRAG, uniforms: shared, transparent: true, depthWrite: true, blending: THREE.NoBlending,
     });
 
@@ -220,9 +245,13 @@ export class ChipLayer {
     d[o + 17] = spinY;
     d[o + 18] = spinZ;
     d[o + 19] = this.shrinkStart;
+    if (ring === this.rings.shard || ring === this.rings.plate || ring === this.rings.cube || ring === this.rings.gem) {
+      this.deflection?.watch(ring, o);
+    }
   }
 
   sync(now: number): void {
+    this.deflection?.sync(now);
     const r = this.rings;
     r.gem.sync(now);
     r.cube.sync(now);
@@ -233,6 +262,7 @@ export class ChipLayer {
   }
 
   clear(): void {
+    this.deflection?.clear();
     for (const k in this.rings) this.rings[k as ChipShape].clear();
   }
 

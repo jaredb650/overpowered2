@@ -1,4 +1,4 @@
-import { BufferGeometry, Matrix4, Mesh, Object3D, Quaternion, Ray, Vector3 } from 'three';
+import { Box3, BufferGeometry, Matrix4, Mesh, Object3D, Quaternion, Ray, Vector3 } from 'three';
 import { clamp, smoothstep } from '../../core/math';
 
 const a = new Vector3(), b = new Vector3(), c = new Vector3();
@@ -10,7 +10,18 @@ const inverse = new Matrix4(), ray = new Ray();
 const BLOCK = 32 * 3;
 export const MAX_STEPS = 10;
 const links = new WeakMap<BufferGeometry, Uint16Array | Uint32Array>();
-const bounds = new WeakMap<BufferGeometry, Float32Array>();
+const bounds = new WeakMap<BufferGeometry, { blocks: Float32Array; box: Box3 }>();
+
+export interface GearSweep {
+  padding: Vector3;
+  fraction: number;
+  budget: number;
+  test(a: Vector3, b: Vector3, c: Vector3): boolean;
+}
+
+export function coverBox(g: BufferGeometry): Box3 | undefined {
+  return bounds.get(g)?.box;
+}
 
 /** The second corner of a directed edge in the index buffer. */
 function next(i: number): number { return i % 3 === 2 ? i - 2 : i + 1; }
@@ -22,6 +33,7 @@ export function bakeCover(g: BufferGeometry, hand: boolean): void {
   if (!ix) return;
   const { position, skinIndex, skinWeight } = g.attributes;
   const boxes = new Float32Array(Math.ceil(ix.length / BLOCK) * 6);
+  const box = new Box3();
   for (let i = 0, k = 0; i < ix.length; i += BLOCK, k += 6) {
     let x = Infinity, y = Infinity, z = Infinity, h = -Infinity, j = -Infinity, l = -Infinity;
     for (let n = i; n < Math.min(ix.length, i + BLOCK); ++n) {
@@ -31,10 +43,14 @@ export function bakeCover(g: BufferGeometry, hand: boolean): void {
       x = Math.min(x, a.x); y = Math.min(y, a.y); z = Math.min(z, a.z);
       h = Math.max(h, a.x); j = Math.max(j, a.y); l = Math.max(l, a.z);
     }
+    if (x !== Infinity) {
+      box.expandByPoint(a.set(x, y, z));
+      box.expandByPoint(a.set(h, j, l));
+    }
     boxes[k] = x; boxes[k + 1] = y; boxes[k + 2] = z;
     boxes[k + 3] = h; boxes[k + 4] = j; boxes[k + 5] = l;
   }
-  bounds.set(g, boxes);
+  bounds.set(g, { blocks: boxes, box });
 }
 
 /** Welding by vertex index breaks at the hard normals on a bevel. Hash the
@@ -83,32 +99,46 @@ export function bakeEdges(g: BufferGeometry, eligible: Uint8Array): void {
 }
 
 function covered(g: BufferGeometry, pose: Matrix4, source: Vector3, target: Vector3): boolean {
-  const boxes = bounds.get(g);
-  if (!boxes) return false;
   inverse.copy(pose).invert();
-  const from = ray.origin.copy(source).applyMatrix4(inverse);
-  const to = end.copy(target).applyMatrix4(inverse);
-  const reach = from.distanceTo(to) - 0.001;
-  if (reach < 0.001) return false;
+  return sweepCover(g, ray.origin.copy(source).applyMatrix4(inverse), end.copy(target).applyMatrix4(inverse));
+}
+
+/** Existing visibility queries stop on any cover. Moving fragments need
+ * the nearest contact and can hit edges as well as faces. */
+export function sweepCover(g: BufferGeometry, from: Vector3, to: Vector3, hit?: GearSweep): boolean {
+  const boxes = bounds.get(g)?.blocks;
+  if (!boxes) return false;
+  const reach = from.distanceTo(to) - (hit ? 0 : 0.001);
+  if (reach < (hit ? 0.0001 : 0.001)) return false;
+  const px = hit?.padding.x ?? 0, py = hit?.padding.y ?? 0, pz = hit?.padding.z ?? 0;
+  let found = false;
+  ray.origin.copy(from);
   ray.direction.subVectors(to, from).normalize();
   const ix = g.index!.array, { position, skinIndex, skinWeight } = g.attributes;
   const x = 1 / (ray.direction.x || 1e-16), y = 1 / (ray.direction.y || 1e-16), z = 1 / (ray.direction.z || 1e-16);
   for (let k = 0, i = 0; k < boxes.length; k += 6, i += BLOCK) {
     if (boxes[k] === Infinity) continue;
-    const x0 = (boxes[k]! - from.x) * x, x1 = (boxes[k + 3]! - from.x) * x;
-    const y0 = (boxes[k + 1]! - from.y) * y, y1 = (boxes[k + 4]! - from.y) * y;
-    const z0 = (boxes[k + 2]! - from.z) * z, z1 = (boxes[k + 5]! - from.z) * z;
+    const x0 = (boxes[k]! - px - from.x) * x, x1 = (boxes[k + 3]! + px - from.x) * x;
+    const y0 = (boxes[k + 1]! - py - from.y) * y, y1 = (boxes[k + 4]! + py - from.y) * y;
+    const z0 = (boxes[k + 2]! - pz - from.z) * z, z1 = (boxes[k + 5]! + pz - from.z) * z;
     if (Math.max(0, Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)) >
-        Math.min(reach, Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1))) continue;
+        Math.min(hit ? reach * hit.fraction : reach, Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1))) continue;
     for (let j = i; j < Math.min(ix.length, i + BLOCK); j += 3) {
       const ia = ix[j]!, ib = ix[j + 1]!, ic = ix[j + 2]!;
       if (skinIndex && (skinIndex.getX(ia) !== 3 || skinIndex.getX(ib) !== 3 || skinIndex.getX(ic) !== 3 ||
           skinWeight!.getX(ia) < 0.999 || skinWeight!.getX(ib) < 0.999 || skinWeight!.getX(ic) < 0.999)) continue;
-      if (ray.intersectTriangle(a.fromBufferAttribute(position!, ia), b.fromBufferAttribute(position!, ib),
-          c.fromBufferAttribute(position!, ic), false, intercept) && intercept.distanceToSquared(from) < reach ** 2) return true;
+      a.fromBufferAttribute(position!, ia);
+      b.fromBufferAttribute(position!, ib);
+      c.fromBufferAttribute(position!, ic);
+      if (!hit) {
+        if (ray.intersectTriangle(a, b, c, false, intercept) && intercept.distanceToSquared(from) < reach ** 2) return true;
+        continue;
+      }
+      if (--hit.budget < 0) return false;
+      if (hit.test(a, b, c)) found = true;
     }
   }
-  return false;
+  return found;
 }
 
 function blocked(o: Object3D, source: Vector3, target: Vector3): boolean {
