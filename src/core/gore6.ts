@@ -21,6 +21,7 @@ export const Gore6 = {
   loops: lifts && on('loops6'),
   notch: lifts && on('loops6') && on('notch6'),
   cranium: Gore5.tissue && Gore5.bulk && on('tissue6') && on('cranium6'),
+  finish: Gore4.anatomy && on('finish6'),
   splinters: Gore5.tissue && Gore5.fracture && on('tissue6') && on('splinters6'),
   catch: Gore5.tissue && Gore5.fracture && on('tissue6') && on('splinters6') && on('catch6'),
   fabric: Gore5.tissue && Gore5.bulk && on('tissue6') && on('fabric6'),

@@ -8,7 +8,9 @@
  */
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { stressFinish } from '../characters/plateStress';
+import { PlateFlakes } from './plateFlakes';
+import { Gore6 } from '../core/gore6';
+import { crackFinishEnabled, stressFinish } from '../characters/plateStress';
 import { paintedPlate } from '../characters/plateFinish';
 import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
@@ -558,6 +560,7 @@ export const MAX_FLYING = 48;
 const GRAVITY = -28;
 
 export class PlateDebris {
+  readonly finish?: PlateFlakes;
   private tetherCount = 0;
   private readonly slots: Flying[] = [];
   private readonly active: Flying[] = [];
@@ -571,6 +574,7 @@ export class PlateDebris {
   private boxSize = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx) {
+    if (Gore6.finish && crackFinishEnabled()) this.finish = new PlateFlakes(ctx);
     for (let i = 0; i < MAX_FLYING; i++) {
       const slot: Flying = {
         mesh: null as unknown as THREE.Mesh,
@@ -606,6 +610,7 @@ export class PlateDebris {
   launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, wearer?: Enemy): void {
     const { mesh } = plate;
     mesh.getWorldPosition(this.pos);
+    this.finish?.loosen(mesh);
     mesh.getWorldQuaternion(this.quat);
     mesh.getWorldScale(this.scale);
     mesh.parent?.remove(mesh);
@@ -613,6 +618,7 @@ export class PlateDebris {
     if (shatterChance > 0 && Math.random() < shatterChance) {
       // Detach and hide the enemy's pooled plate mesh cleanly without destroying it; fitPlates / release restores it.
       mesh.visible = false;
+      this.finish?.forget(mesh);
       this.shatter(plate, dir);
       return;
     }
@@ -864,6 +870,7 @@ export class PlateDebris {
   }
 
   update(dt: number): void {
+    this.finish?.update(dt);
     for (let i = this.active.length - 1; i >= 0; i--) {
       const f = this.active[i]!;
       f.life -= dt;
@@ -892,6 +899,7 @@ export class PlateDebris {
   }
 
   clear(): void {
+    this.finish?.clear();
     for (let i = 0; i < this.active.length; i++) {
       const f = this.active[i]!;
       this.retire(f);
@@ -906,6 +914,7 @@ export class PlateDebris {
       f.tether = undefined;
       this.tetherCount--;
     }
+    if (!f.pooled) this.finish?.forget(f.mesh);
     f.mesh.removeFromParent();
     f.mesh.scale.setScalar(1);
     f.mesh.visible = true;
@@ -1030,6 +1039,7 @@ export function attachPinnedShield(
 // ---------------------------------------------------------------------------------------------------------------------
 
 interface DeformCache {
+  finish?: PlateFlakes;
   baseGeo: THREE.BufferGeometry;
   deformGeo: THREE.BufferGeometry;
   basePos: Float32Array;
@@ -1100,6 +1110,7 @@ function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
  */
 export function resetPlateDeform(mesh: THREE.Mesh): void {
   const cache = deformCaches.get(mesh);
+  cache?.finish?.forget(mesh);
   if (cache && mesh.geometry === cache.deformGeo) {
     mesh.geometry = cache.baseGeo;
   }
@@ -1169,6 +1180,7 @@ export function deformPlateLocal(
   localPoint: THREE.Vector3,
   localNormal: THREE.Vector3,
   damage: PlateImpactInfo,
+  debris?: PlateDebris,
 ): boolean {
   const cache = acquireDeformCache(mesh);
   if (!cache) return false;
@@ -1364,6 +1376,10 @@ export function deformPlateLocal(
     if (colAttr) colAttr.needsUpdate = true;
     if (lensStart !== undefined) toCreasedNormals(geo, 0.85);
     else geo.computeVertexNormals();
+    if (debris?.finish && geo.userData.shellFinish && cache.baseCol) {
+      cache.finish = debris.finish;
+      cache.finish.strike(mesh, localPoint, _defLocalN, cache.baseCol, material ?? mesh.material);
+    }
   }
   return changed;
 }

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type RayHit, type SliceFxKind, type SlicePlate } from '../core/contracts';
 import { supported } from './support';
+import { cloneGear } from '../characters/plateStress';
 import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
@@ -5914,7 +5915,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         }
       }
 
-      const clone = sp.mesh.clone();
+      const clone = cloneGear(sp.mesh);
       // Original plate/prop meshes live off layer 0 for propBatcher; restore layer 0 so the main camera draws the clone.
       clone.layers.set(0);
       clone.visible = true;

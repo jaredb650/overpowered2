@@ -1128,7 +1128,7 @@ export class DamageModel {
         // Katana swings, blasts, and capsule hits without a rayKit surface still leave directional scrapes/scorch/dents on the plate.
         markPlateMesh(this.w.ctx.render?.decals, plate.mesh, e.char.bones[0] ?? plate.mesh, localPt, localN, d);
       }
-      deformPlateLocal(plate.mesh, localPt, localN, d);
+      deformPlateLocal(plate.mesh, localPt, localN, d, this.m.debris);
       const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
       // What the plate loses, and what of the round gets past it.
       let wear: number;

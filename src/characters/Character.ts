@@ -20,6 +20,7 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
+import { cloneGear, finishPieces } from './plateStress';
 import { islandDistance, islandSpec, type Island } from './anatomy/islandShape';
 import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
@@ -826,7 +827,7 @@ function bakeHung(objects: Iterable<THREE.Object3D>, out: FarBuffers, vertex: nu
   for (const object of objects) {
     object.traverse(o => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.visible || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+      if (!mesh.isMesh || !mesh.visible || finishPieces.has(mesh) || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
       const wrote = bakeProp(mesh, out, vertex + verts, index + indices, maxVerts - verts, maxIndices - indices, burn);
       verts += wrote.verts;
       indices += wrote.indices;
@@ -2078,7 +2079,7 @@ export class Character implements CharacterInstance {
       // instance's for good: a copy is carried, as a severed limb carries one.
       if (p.untilReset) standIns.push({ bone: p.bone, object: p.object, folds: this.standInBones.has(p.bone) });
       else {
-        const clone = p.object.clone();
+        const clone = cloneGear(p.object);
         clone.layers.set(0);
         // A melting helmet's shape is gore's pooled copy, soon somebody else's: the corpse keeps one of its own.
         const g = (clone as THREE.Mesh).geometry;
@@ -3095,7 +3096,7 @@ export class SeveredPart implements SeveredLimb {
       // A prop that has already left the bone (a helmet shot off) stays where it went; one out of sight stays so.
       if (!chain[p.bone] || p.object.parent !== src.bones[p.bone] || !p.object.visible) continue;
       // A clone, because the limb can outlive the instance that shed it.
-      const clone = p.object.clone();
+      const clone = cloneGear(p.object);
       clone.layers.set(0);
       clone.visible = true;
       if (this.kitCharred) charKit(clone, true);

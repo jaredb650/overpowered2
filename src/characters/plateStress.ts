@@ -1,9 +1,26 @@
-import type { BufferGeometry, Vector3 } from 'three';
+import type { BufferGeometry, Object3D, Vector3 } from 'three';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 
+/** Movable coating belongs only to the live plate and its small pool.
+ * Its children cannot be shared with a slice, limb or distant body. */
+export const finishPieces = new WeakSet<Object3D>();
+
+export function cloneGear<T extends Object3D>(gear: T): T {
+  if (!gear.userData.deformed || !gear.children.length) return gear.clone();
+  // Match Three's depth-first copy, including its random UUID draws.
+  const copy = gear.clone(false);
+  for (const child of gear.children) if (!finishPieces.has(child)) copy.add(child.clone());
+  return copy;
+}
+
 export function crackFinishEnabled(): boolean {
   return Gore4.anatomy && DevFlags.armourMarks && DevFlags.plateWear;
+}
+
+/** Same decoding as vPlateLoad. Dirt and ordinary prop UVs carry no stress. */
+export function plateLoad(y: number): number {
+  return Math.max(0, -2 - y);
 }
 
 /** Only armorShell uses the otherwise empty second UV component as a strain field.
@@ -21,7 +38,7 @@ export function stressFinish(g: BufferGeometry, at: Vector3, normal: Vector3, sp
     const rr = (x * x + y * y + z * z + 3.1 * gap * gap) * scale;
     if (rr >= 1) continue;
     // Old chips collect along the strip between overlapping dents.
-    const stress = Math.max(0, -uv.getY(i) - 2);
+    const stress = plateLoad(uv.getY(i));
     const amount = (1 - rr) * (1 - rr) * (0.49 + force * 0.64);
     uv.setY(i, -2 - Math.min(1.9, stress + amount));
     changed = true;

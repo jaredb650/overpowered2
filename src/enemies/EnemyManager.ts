@@ -656,7 +656,7 @@ export class EnemyManager implements EnemySystem {
             _corpsePlateOut.broken = false;
             return _corpsePlateOut;
           }
-          deformPlateLocal(plate.mesh, localPoint, localNormal, d);
+          deformPlateLocal(plate.mesh, localPoint, localNormal, d, debris);
           const maxHp = Math.max(initialMax, plate.hp);
           const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
           let wear: number;
@@ -713,7 +713,7 @@ export class EnemyManager implements EnemySystem {
           _corpseBlastDmg.amount = Math.max(25, strength * 80);
           _corpseBlastDmg.dir.copy(dir);
           markPlateMesh(ctx.render?.decals, plate.mesh, char.bones[0] ?? plate.mesh, _corpsePlateLocalPt, _corpsePlateLocalN, _corpseBlastDmg);
-          deformPlateLocal(plate.mesh, _corpsePlateLocalPt, _corpsePlateLocalN, _corpseBlastDmg);
+          deformPlateLocal(plate.mesh, _corpsePlateLocalPt, _corpsePlateLocalN, _corpseBlastDmg, debris);
           plate.hp -= maxHp * strength * 0.85;
           if (plate.hp <= 0) {
             plate.hp = 0;
