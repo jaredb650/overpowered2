@@ -4,15 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { Gore6 } from '../../core/gore6';
 import { Family } from '../../gore/damageFamily';
 import { archetypeById, rigFor } from '../archetypes';
-import { readModelHeader } from '../format';
+import { MaterialCuts } from './cutField';
 import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { measureBody } from './build';
 import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
-import { VOLUME_LIFE, type VolumeState } from './volumeField';
-import { VOLUME_TEXELS } from './volumeShape';
+import { BodyVolumes, VOLUME_LIFE, type VolumeState } from './volumeField';
+import { HEAD_PAIRS, HEAD_REGION, VOLUME_TEXELS } from './volumeShape';
 import { WoundRegion, newWoundSpec } from './wounds';
 
 const dir = 'public/assets/characters';
@@ -46,13 +46,15 @@ function fixture() {
 
 describe('regional tissue volumes', () => {
   it('fits the existing textures of every baked skeleton, including non-humanoids', () => {
-    expect(anatomy.volumes).toHaveLength(5);
-    const s = anatomy.volumes![4]!;
-    expect(s.offset + 1 + s.y + s.anchoring.length).toBe(VOLUME_TEXELS);
+    expect(anatomy.volumes).toHaveLength(6);
+    const s = anatomy.volumes![5]!;
+    expect(s.offset + s.words).toBe(VOLUME_TEXELS);
     let max = 0;
     for (const f of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
       if (!f.endsWith('.bin')) continue;
-      const { meta } = readModelHeader(readFileSync(dir + '/' + f));
+      // parseModel adds the extremity caps used by the renderer.
+      const data = readFileSync(dir + '/' + f);
+      const { meta } = parseModel(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
       max = Math.max(max, meta.skeleton?.length ?? 0);
     }
     expect(max).toBeGreaterThan(0);
@@ -156,7 +158,7 @@ describe('regional tissue volumes', () => {
     a.hit(0);
     a.tick(0.05);
     const snap = a.book.save(0.05);
-    expect(snap.bulk?.map(region => region.region).sort()).toEqual([0, 1, 2, 3, 4]);
+    expect(snap.bulk?.map(region => region.region).sort()).toEqual([0, 1, 2, 3, 4, 5]);
     b.book.load(snap, 0.05);
     b.tick(0.05);
     expect(a.data.slice(at)).toEqual(b.data.slice(at));
@@ -201,7 +203,7 @@ describe('regional tissue volumes', () => {
         tick(t);
       }
       expect(data[at + 3]).toBe(enabled ? 1 : 0);
-      expect(book.save(0.1).bulk?.map(s => s.region).sort()).toEqual(enabled ? [0, 1, 2, 3, 4] : [3, 4]);
+      expect(book.save(0.1).bulk?.map(s => s.region).sort()).toEqual(enabled ? [0, 1, 2, 3, 4, 5] : [3, 4]);
     } finally { Gore6.tissue = previous; }
   });
 });
@@ -306,5 +308,111 @@ describe('intact material paths', () => {
     expect(b.data[EXTRA_ALL * 4 + 3]).toBe(0);
     expect(b.data.slice(at).some(Boolean)).toBe(false);
     expect(b.tick(0.34)).toBe(false);
+  });
+});
+
+describe('skull, wrists and ankles', () => {
+  it('owns all 17 rig bones, with a separate connected neck and crown', () => {
+    const bones = shapes.flatMap(s => Array.from(s.bones));
+    expect([...new Set(bones)].sort((a, b) => a - b)).toEqual(Array.from({ length: 17 }, (_, i) => i));
+    const head = shapes[HEAD_REGION]!;
+    expect(head.base).toBeLessThan(bind[B.neck]!.y);
+    expect(head.base + (head.y - 1) / head.invHeight).toBeGreaterThan(bind[B.head]!.y + 0.15);
+    expect(head.bones[0]).toBe(B.neck);
+    expect(head.bones[1]).toBe(B.head);
+  });
+
+  it('retains head coordinates, plane IDs and guard texels on upload and reset', () => {
+    const data = new Float32Array(EXTRA_DRAW * 4 + 8);
+    const bulk = new BodyVolumes(shapes, data, at);
+    const m = state(HEAD_REGION), head = shapes[HEAD_REGION]!;
+    const plane = Uint32Array.from(head.anchoring, (_, n) => (1 << 24) - 1 - 3 * n);
+    bulk.cuts = new MaterialCuts(shapes);
+    bulk.cuts.sections[HEAD_REGION] = { region: HEAD_REGION, edge: new Uint8Array(0),
+      pressure: new Uint8Array(0), plane };
+    for (let i = 0; i < m.u.length; i++) if ((i & 3) !== 3) m.u[i] = 0.018 * head.scale * Math.sin(i);
+    data.fill(456, EXTRA_DRAW * 4);
+    bulk.resume(0, [m], head.mask, []);
+    bulk.update(0, true, head.mask);
+    const begin = at + head.offset * 4;
+    const base = begin + 4 * (1 + head.y);
+    const unit = data[begin + 2]!;
+    expect(unit).toBeGreaterThan(0);
+    for (let i = 0; i < m.u.length; i += 4) {
+      const packed = data[base + (i >> 1)]!;
+      expect(Math.abs(((packed & 4095) - 2048) * unit - m.u[i]!)).toBeLessThanOrEqual(unit * 0.501);
+      expect(Math.abs(((packed >> 12) - 2048) * unit - m.u[i + 2]!)).toBeLessThanOrEqual(unit * 0.501);
+      expect(data[base + (i >> 1) + 1]).toBe(m.u[i + 1]);
+    }
+    for (let i = 0; i < head.corners.length; i += 32) {
+      const n = head.corners[i]! >> 2;
+      expect(data[base + 4 * HEAD_PAIRS + (i >> 5)]).toBe(-plane[n]!);
+    }
+    bulk.clear();
+    expect(data.slice(at, -8).some(Boolean)).toBe(false);
+    expect(data.slice(-8).every(n => n === 456)).toBe(true);
+  });
+
+  it('propagates from a regular facial contact to the neck and separates without the trunk disk', () => {
+    const a = fixture(), b = fixture();
+    const face = { ...stamp, cx: 0.039, cy: 1.698, cz: 0.139, regions: WoundRegion.trunk | WoundRegion.cranial };
+    a.book.add(face, true, B.head, Family.heavy, 0);
+    a.tick(0);
+    expect(a.data[EXTRA_ALL * 4 + 3]).toBe(-1);
+    expect(a.book.save(0).bulk?.map(v => v.region)).toEqual([HEAD_REGION]);
+    a.tick(6 / 120);
+    expect(a.book.save(0.05).bulk?.some(v => v.region === 0)).toBe(true);
+    const chain = new Uint8Array(bind.length);
+    chain[B.head] = 1;
+    b.book.adopt(a.book, chain, 0.05);
+    b.tick(0.075);
+    const saved = b.book.save(0.075), head = shapes[HEAD_REGION]!;
+    expect(saved.motion).toBeUndefined();
+    expect(saved.bulk?.map(v => v.region)).toEqual([HEAD_REGION]);
+    expect(saved.bulk![0]!.u.slice(0, head.x * head.z * 4).some(Boolean)).toBe(false);
+    expect(saved.bulk![0]!.v.some(Boolean)).toBe(true);
+    b.tick(0.35);
+    expect(b.data.slice(at).some(Boolean)).toBe(false);
+  });
+
+  it.each([B.handL, B.handR, B.footL, B.footR])('loads the terminal row and hands it off on bone %i', bone => {
+    const a = fixture(), b = fixture(), p = bind[bone]!;
+    const volume = shapes.find(s => s.bones[0] === bone)!;
+    const chain = new Uint8Array(bind.length);
+    chain[bone] = 1;
+    a.book.add({ ...stamp, cx: p.x, cy: volume.base, cz: p.z + 0.042, regions: 1 << volume.region },
+      true, bone, Family.rapid, 0);
+    a.tick(0.025);
+    b.book.adopt(a.book, chain, 0.025);
+    b.tick(0.05);
+    const carried = b.book.save(0.05).bulk!;
+    expect(carried).toHaveLength(1);
+    expect(carried[0]!.region).toBe(volume.region);
+    const width = volume.x * volume.z * 4;
+    expect(carried[0]!.v.slice(0, width).some(Boolean)).toBe(true);
+    expect(carried[0]!.u.slice(width).some(Boolean)).toBe(false);
+  });
+
+  it('delivers the same world impulse through bent and straight wrists, including the pressure gradient', () => {
+    const near = state(1), width = arm.x * arm.z * 4;
+    near.u[width + 4] = 0.009;
+    near.u[width + 1] = 0.004;
+    near.u[width + 6] = -0.006;
+    function run(rotation: number) {
+      const data = new Float32Array(EXTRA_DRAW * 4), bones = bind.map(() => new Bone());
+      const wrist = bones[B.handL]!;
+      wrist.rotation.set(rotation * 0.7, rotation * 0.4, rotation);
+      wrist.updateMatrixWorld(true);
+      const bulk = new BodyVolumes(shapes, data, at, undefined, bones);
+      bulk.resume(0, [near], arm.mask, []);
+      bulk.step(1 / 120, [], []);
+      const armMotion = bulk.capture(1 / 120, arm.mask)![0]!;
+      const directions: V[] = [];
+      for (let i = 0; i < width; i += 4) directions.push(new V().fromArray(armMotion.v, i).applyQuaternion(wrist.quaternion));
+      return directions;
+    }
+    const straight = run(0), bent = run(Math.PI * 0.5);
+    expect(Math.max(...straight.map(p => p.length()))).toBeGreaterThan(0.0001);
+    for (let i = 0; i < straight.length; i++) expect(straight[i].distanceTo(bent[i])).toBeLessThan(1e-9);
   });
 });

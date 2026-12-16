@@ -1,4 +1,4 @@
-import { BODY_X, BODY_Y, BODY_Z, BODY_WORDS, LIMB_X, LIMB_Y, LIMB_Z, LIMB_WORDS } from './volumeShape';
+import { BODY_X, BODY_Y, BODY_Z, BODY_WORDS, HEAD_OFFSET, HEAD_PAIRS, HEAD_X, HEAD_Y, HEAD_Z, LIMB_X, LIMB_Y, LIMB_Z, LIMB_WORDS } from './volumeShape';
 import { Gore6 } from '../../core/gore6';
 
 /** See cutField.sideOf. For a split cell, reconstruct each side from its
@@ -34,15 +34,27 @@ const divided = /* glsl */ `
 /** Sample the material frame before skinning. Trilinear derivatives give
  * the normal correction without another texture lookup. */
 export const volumeVertex = (first: number) => /* glsl */ `
+${Gore6.tissue ? `vec3 op2HeadNode(int base, int n, float unit) {
+  vec4 pair = op2Extra(base + (n >> 1));
+  vec2 point = (n & 1) == 0 ? pair.xy : pair.zw;
+  int bits = int(point.x);
+  vec2 xz = (vec2(float(bits & 4095), float(bits >> 12)) - 2048.0) * unit;
+  return vec3(xz.x, point.y, xz.y);
+}` : ''}
 vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   int region = op2Region();
   if (region == 31) return vec3(0.0);
   bool torso = region == 1;
   int limb = region == 2 ? 0 : region == 4 ? 1 : region == 8 ? 2 : 3;
   int start = ${first} + (torso ? 0 : ${BODY_WORDS} + limb * ${LIMB_WORDS});
+  ivec3 dim = torso ? ivec3(${BODY_X}, ${BODY_Y}, ${BODY_Z}) : ivec3(${LIMB_X}, ${LIMB_Y}, ${LIMB_Z});
+  ${Gore6.tissue ? `bool head = torso && op2DominantBone() > 2.5;
+  if (head) {
+    start = ${first + HEAD_OFFSET};
+    dim = ivec3(${HEAD_X}, ${HEAD_Y}, ${HEAD_Z});
+  }` : ''}
   vec4 h = op2Extra(start);
   if (h.w <= 0.0) return vec3(0.0);
-  ivec3 dim = torso ? ivec3(${BODY_X}, ${BODY_Y}, ${BODY_Z}) : ivec3(${LIMB_X}, ${LIMB_Y}, ${LIMB_Z});
   vec3 hi = vec3(dim - 1);
   float y = (p.y - h.x) * h.y;
   float fy = clamp(y, 0.0, hi.y);
@@ -60,12 +72,30 @@ vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   ivec2 cell = min(ivec2(uv), dim.xz - 2);
   vec2 f = uv - vec2(cell);
   int stepY = dim.x * dim.z;
-  int o = start + 1 + dim.y + j * stepY + cell.y * dim.x + cell.x;
-  vec4 low = op2Extra(o);
-  vec3 a = low.xyz, b = op2Extra(o + 1).xyz;
-  vec3 c = op2Extra(o + dim.x).xyz, d = op2Extra(o + dim.x + 1).xyz;
-  vec3 e = op2Extra(o + stepY).xyz, g = op2Extra(o + stepY + 1).xyz;
-  vec3 l = op2Extra(o + stepY + dim.x).xyz, m = op2Extra(o + stepY + dim.x + 1).xyz;
+  int baseNode = start + 1 + dim.y;
+  int node = j * stepY + cell.y * dim.x + cell.x;
+  vec4 low;
+  vec3 a, b, c, d, e, g, l, m;
+  ${Gore6.tissue ? `if (head) {
+    int slot = (j * (dim.z - 1) + cell.y) * (dim.x - 1) + cell.x;
+    low = vec4(0.0);
+    low.w = op2Extra(baseNode + ${HEAD_PAIRS} + (slot >> 2))[slot & 3];
+    a = op2HeadNode(baseNode, node, h.z);
+    b = op2HeadNode(baseNode, node + 1, h.z);
+    c = op2HeadNode(baseNode, node + dim.x, h.z);
+    d = op2HeadNode(baseNode, node + dim.x + 1, h.z);
+    e = op2HeadNode(baseNode, node + stepY, h.z);
+    g = op2HeadNode(baseNode, node + stepY + 1, h.z);
+    l = op2HeadNode(baseNode, node + stepY + dim.x, h.z);
+    m = op2HeadNode(baseNode, node + stepY + dim.x + 1, h.z);
+  } else` : ''} {
+    int o = baseNode + node;
+    low = op2Extra(o);
+    a = low.xyz; b = op2Extra(o + 1).xyz;
+    c = op2Extra(o + dim.x).xyz; d = op2Extra(o + dim.x + 1).xyz;
+    e = op2Extra(o + stepY).xyz; g = op2Extra(o + stepY + 1).xyz;
+    l = op2Extra(o + stepY + dim.x).xyz; m = op2Extra(o + stepY + dim.x + 1).xyz;
+  }
   float scaleSlope = 1.0;
   ${Gore6.tissue && Gore6.cutting ? divided : ''}
   vec3 front = mix(a, b, f.x), back = mix(c, d, f.x);

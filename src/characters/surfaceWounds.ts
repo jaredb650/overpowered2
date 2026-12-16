@@ -2,6 +2,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore5 } from '../core/gore5';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { HumanoidBone as B } from './rig';
 import { cutsSolid, lineLoad, MaterialCuts, type SectionCuts } from './anatomy/cutField';
 import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
@@ -112,7 +113,9 @@ export class SurfaceWoundBook extends WoundBook {
         this.tissue?.reconnect();
       } else if (cutSpokes(cell, this.cuts)) this.refit = true;
     }
-    if (Gore4.tissue && cell && (canLoad(cell, wound) || sweep)) {
+    const skull = Gore6.tissue && shapes && (bone === B.head || bone === B.neck) &&
+      wound.kind <= WoundKind.gash && wound.radius >= 0.006;
+    if (Gore4.tissue && cell && (canLoad(cell, wound) || sweep || skull)) {
       this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
       const admitted = close && DevFlags.cavitation > 0;
       const bulk = admitted ? this.volume() : undefined;
@@ -120,9 +123,12 @@ export class SurfaceWoundBook extends WoundBook {
         bulk.cuts = this.cuts;
         this.tissue.connect(bulk);
       }
-      if (!sweep) this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
+      // The head has fitted facial parts and its own wound/exit treatment.
+      // Use the shell for the head, never a trunk disk across that opening.
+      const shellOnly = sweep || (skull && bone === B.head);
+      if (!shellOnly) this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
       bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep);
-      if (sweep && bulk?.coupled) this.tissue.connect(bulk);
+      if (shellOnly && bulk?.coupled) this.tissue.connect(bulk);
     }
     this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);

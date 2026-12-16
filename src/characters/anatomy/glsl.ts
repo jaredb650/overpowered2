@@ -312,14 +312,18 @@ vec3 op2BurnShrink(vec3 p, vec3 n, float plate) {
 /** Which part of the body a vertex belongs to, as a WoundRegion bit, from its heaviest bone. */
 export const WOUND_REGION = /* glsl */ `
 attribute float aEdge;
-int op2Region() {
-  #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
-  vLimbBlend = dot(skinIndex, skinWeight);
-  #endif
+float op2DominantBone() {
   float bone = skinIndex.x, weight = skinWeight.x;
   if (skinWeight.y > weight) { bone = skinIndex.y; weight = skinWeight.y; }
   if (skinWeight.z > weight) { bone = skinIndex.z; weight = skinWeight.z; }
   if (skinWeight.w > weight) { bone = skinIndex.w; }
+  return bone;
+}
+int op2Region() {
+  #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+  vLimbBlend = dot(skinIndex, skinWeight);
+  #endif
+  float bone = op2DominantBone();
   // The rig's order: trunk and head, left arm, right arm, left leg, right leg, then stump caps, which go anywhere.
   return bone < 4.5 ? 1 : bone < 7.5 ? 2 : bone < 10.5 ? 4 : bone < 13.5 ? 8 : bone < 16.5 ? 16 : 31;
 }

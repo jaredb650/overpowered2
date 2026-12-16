@@ -7,7 +7,7 @@ import { Matrix4, Quaternion, Vector3 as V, type Object3D } from 'three';
 import { splitBasis, type MaterialCuts } from './cutField';
 import type { MaterialPatch } from './tissueCoupling';
 import type { VolumeState } from './volumeField';
-import { regionOfBone, type VolumeShape } from './volumeShape';
+import { HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
 
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
 
@@ -77,7 +77,7 @@ class Basis {
 const strain = new V(), vel = new V(), diff = new V(), step = new V(), reaction = new V();
 const m4 = new Matrix4(), toTrunk = new Quaternion(), toBranch = new Quaternion();
 
-/** Fit once to the nine nodes at the root of a limb. The closest torso
+/** Fit once to the nodes at the root of a limb or neck. The closest torso
  * cell can straddle two rows, so a shoulder stays distributed over a
  * band even on very narrow characters. */
 class Seam {
@@ -86,10 +86,11 @@ class Seam {
   readonly owner: number;
   readonly start: number;
   constructor(body: VolumeShape, limb: VolumeShape) {
-    const j = limb.y - 1, r = limb.rows, a = j * 4;
+    const neck = limb.region === HEAD_REGION;
+    const j = neck ? 0 : limb.y - 1, r = limb.rows, a = j * 4;
     this.start = 4 * j * limb.z * limb.x;
     this.root = limb.bones[j];
-    const y = limb.base + j / limb.invHeight - 0.012 * limb.scale;
+    const y = limb.base + j / limb.invHeight + (neck ? 0.012 : -0.012) * limb.scale;
     this.owner = body.bones[clamp(Math.round((y - body.base) * body.invHeight), body.y - 1)];
     for (let k = 0; k < limb.z; k++) for (let i = 0; i < limb.x; i++) {
       const b = new Basis();

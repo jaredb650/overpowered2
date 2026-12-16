@@ -402,7 +402,8 @@ export function measureBody(model: LoadedModel, rig: RigDef, bind: readonly THRE
   if (!Gore5.bulk || !Gore5.tissue) return { flesh };
   const y0 = bind[B.hips]!.y - 0.12 * scale, y1 = bind[B.neck]!.y + 0.02 * scale;
   const slices = torsoSlices(pos, owner, y0, y1, 12);
-  const volumes = fitVolumes(bind, flesh, scale, y0, y1, y => sliceAt(slices, y0, y1, y));
+  const volumes = fitVolumes(bind, flesh, scale, y0, y1, y => sliceAt(slices, y0, y1, y),
+    (bone, near) => boneBox(pos, owner, bone, near));
   return { flesh, slices, volumes };
 }
 

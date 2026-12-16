@@ -146,7 +146,7 @@ describe('Trooper hard layer continuity', () => {
     const detached = leg.skeleton.boneMatrices!.slice(off, off + row * s.y);
     for (let i = 0; i < s.y; i++) {
       const start = i * row, end = start + row;
-      if (s.bones[i] === B.shinL) expect(detached.slice(start, end)).toEqual(before.slice(start, end));
+      if (s.bones[i] === B.shinL || s.bones[i] === B.footL) expect(detached.slice(start, end)).toEqual(before.slice(start, end));
       else expect(detached.slice(start, end).some(Boolean)).toBe(false);
     }
     a.time.elapsed = 2 / 60;
@@ -154,7 +154,7 @@ describe('Trooper hard layer continuity', () => {
     c.skeleton.update();
     for (let i = 0; i < s.y; i++) {
       const start = off + i * row, end = start + row;
-      const onLeg = s.bones[i] === B.shinL;
+      const onLeg = (s.bones[i] === B.shinL || s.bones[i] === B.footL);
       expect(c.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(!onLeg);
       expect(leg.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(onLeg);
     }
@@ -163,7 +163,7 @@ describe('Trooper hard layer continuity', () => {
     c.skeleton.update();
     const restored = c.skeleton.boneMatrices!.slice(off, off + row * s.y);
     for (let i = 0; i < s.y; i++) {
-      if (s.bones[i] === B.shinL) {
+      if (s.bones[i] === B.shinL || s.bones[i] === B.footL) {
         for (let j = i * row; j < (i + 1) * row; j += 4) {
           expect(restored[j + 3]).toBeGreaterThan(0);
           expect(new THREE.Vector3().fromArray(restored, j).length()).toBe(0);

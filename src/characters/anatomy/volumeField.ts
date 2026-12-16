@@ -1,10 +1,10 @@
 import { Gore6 } from '../../core/gore6';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
-import { Vector3, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
 import { sideOf, type MaterialCuts, type SectionCuts } from './cutField';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
-import { regionOfBone, type VolumeShape } from './volumeShape';
+import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
 import { WoundKind, type WoundSpec } from './wounds';
 
 const STEP = 1 / 120;
@@ -115,15 +115,51 @@ function sweep(s: VolumeShape, m: VolumeState, w: WoundSpec, force: number): voi
   }
 }
 
+// Shared scratch, overwritten for each grid. Transport is only needed on
+// a boundary between rig rows. Elsewhere both endpoints use the same axes.
+const pose = new Matrix4(), other = new Quaternion(), difference = new Vector3();
+const lowerToUpper: Quaternion[] = [], upperToLower: Quaternion[] = [];
+const transformed = new Float64Array(16);
+
+function fitPose(s: VolumeShape, bones: readonly Object3D[]): void {
+  for (let j = 1; j < s.y; j++) {
+    if (s.bones[j] === s.bones[j - 1]) continue;
+    const a = bones[s.bones[j]], b = bones[s.bones[j - 1]];
+    const q = lowerToUpper[j] ??= new Quaternion();
+    if (a && b) {
+      q.setFromRotationMatrix(pose.extractRotation(a.matrixWorld)).invert();
+      q.multiply(other.setFromRotationMatrix(pose.extractRotation(b.matrixWorld))).normalize();
+    } else q.identity();
+    (upperToLower[j] ??= new Quaternion()).copy(q).invert();
+  }
+}
+
 /** Fixed-step linearized elasticity about the animated bind pose. Shear
  * travels along edges. Pressure resists volume change across all eight
  * corners at once. Both terms exchange equal and opposite momentum. */
-function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts): void {
+function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: readonly Object3D[]): void {
   const { u, v } = m, { links, corners: g, anchoring } = s;
+  if (bones) fitPose(s, bones);
   for (let t = 0; t < links.length; t += 2) {
     const a = links[t], b = links[t + 1];
     const k = 0.058 * Math.min(u[a + 3], u[b + 3]) * (cuts ? 1 - cuts.edge[t >> 1] / 255 : 1);
     if (!k) continue;
+    const bend = bones && s.crossing[t >> 1];
+    if (bend) {
+      difference.fromArray(u, b).applyQuaternion(lowerToUpper[bend]!);
+      difference.x -= u[a];
+      difference.y -= u[a + 1];
+      difference.z -= u[a + 2];
+      difference.multiplyScalar(k);
+      v[a] += difference.x;
+      v[a + 1] += difference.y;
+      v[a + 2] += difference.z;
+      difference.applyQuaternion(upperToLower[bend]!);
+      v[b] -= difference.x;
+      v[b + 1] -= difference.y;
+      v[b + 2] -= difference.z;
+      continue;
+    }
     for (let d = 0; d < 3; d++) {
       const force = (u[b + d] - u[a + d]) * k;
       v[a + d] += force;
@@ -132,18 +168,31 @@ function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts): void {
   }
   for (let t = 0; t < g.length; t += 32) {
     let strain = 0, support = 1;
+    const row = 1 + Math.floor(t / (32 * (s.x - 1) * (s.z - 1)));
+    const rotation = bones && s.bones[row] !== s.bones[row - 1] ? upperToLower[row] : undefined;
     for (let h = t; h < t + 32; h += 4) {
       const a = g[h];
       support = Math.min(support, u[a + 3]);
-      strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
+      if (rotation && h - t < 16) {
+        // The four lower gradients enter and leave in local axes. In
+        // world space the eight still sum to zero.
+        difference.fromArray(g, h + 1).applyQuaternion(rotation).toArray(transformed, h - t);
+        strain += difference.x * u[a] + difference.y * u[a + 1] + difference.z * u[a + 2];
+      } else strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
     }
     if (!support) continue;
     const pressure = -0.23 * strain * support * (cuts ? 1 - cuts.pressure[t >> 5] / 255 : 1);
     for (let h = t; h < t + 32; h += 4) {
       const a = g[h];
-      v[a] += g[h + 1] * pressure;
-      v[a + 1] += g[h + 2] * pressure;
-      v[a + 2] += g[h + 3] * pressure;
+      if (rotation && h - t < 16) {
+        v[a] += transformed[h - t] * pressure;
+        v[a + 1] += transformed[h - t + 1] * pressure;
+        v[a + 2] += transformed[h - t + 2] * pressure;
+      } else {
+        v[a] += g[h + 1] * pressure;
+        v[a + 1] += g[h + 2] * pressure;
+        v[a + 2] += g[h + 3] * pressure;
+      }
     }
   }
   for (let n = 0; n < u.length; n += 4) {
@@ -173,6 +222,27 @@ function fresh(m: VolumeState, now: number): boolean {
   return now >= m.clock - 1e-8 && now >= m.born && now - m.born < VOLUME_LIFE;
 }
 
+/** Keep the full precision solve and snapshot. Only the transient draw
+ * payload is compressed. Signed 12-bit x and z share one exact float.
+ * At normal scale rounding is under 8 microns. Heights and all 24 bits
+ * of each dividing plane remain exact. */
+function writeHead(data: Float32Array, at: number, s: VolumeShape, u: Float32Array, plane?: Uint32Array) {
+  const base = at + 4 + s.rows.length, unit = s.scale / 65536;
+  data[at + 2] = unit;
+  for (let i = 0; i < u.length; i += 4) {
+    const j = base + (i >> 1);
+    const x = clamp(Math.round(u[i] / unit) + 2048, 4095);
+    const z = clamp(Math.round(u[i + 2] / unit) + 2048, 4095);
+    data[j] = x + z * 4096;
+    data[j + 1] = u[i + 1];
+  }
+  const first = base + HEAD_PAIRS * 4;
+  for (let i = 0; i < s.corners.length; i += 32) {
+    const n = s.corners[i];
+    data[first + (i >> 5)] = plane && u[n + 3] ? -plane[n >> 2] : 0;
+  }
+}
+
 export class BodyVolumes {
   cuts?: MaterialCuts;
   // Cold limbs only test their root. A transmitted impulse wakes the
@@ -187,7 +257,7 @@ export class BodyVolumes {
   private readonly storage: VolumeState[] = [];
   private readonly active: VolumeState[] = [];
   constructor(private readonly shapes: readonly VolumeShape[], private readonly data: Float32Array,
-      private readonly first: number, private readonly hidden?: Uint8Array, bones?: readonly Object3D[]) {
+      private readonly first: number, private readonly hidden?: Uint8Array, private readonly bones?: readonly Object3D[]) {
     if (Gore6.tissue) this.links = new MaterialLinks(shapes, bones);
   }
 
@@ -206,7 +276,7 @@ export class BodyVolumes {
 
   private drop(i: number): void {
     const s = this.shapes[this.active[i].region], at = this.first + s.offset * 4;
-    this.data.fill(0, at, at + (1 + s.y + s.anchoring.length) * 4);
+    this.data.fill(0, at, at + s.words * 4);
     this.grid[s.region] = undefined;
     this.active[i] = this.active[this.active.length - 1];
     this.active.pop();
@@ -236,7 +306,7 @@ export class BodyVolumes {
     this.links.begin(this.grid, patches, rest, this.scope, this.hidden, this.cuts);
     for (const m of this.active) {
       m.clock = time;
-      if (m.hot) solve(this.shapes[m.region], m, this.cuts?.sections[m.region]);
+      if (m.hot) solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones);
     }
     this.links.end();
   }
@@ -304,7 +374,10 @@ export class BodyVolumes {
     const broad = family === Family.heavy || family === Family.blast || family === Family.vehicle;
     const energy = broad ? (this.links ? 2.1 : 1.35) :
       family === Family.edge || family === Family.spread ? 0.7 : 1;
-    const force = Math.min(0.006, 0.0016 + w.radius * 0.056 + w.depth * 0.006) * energy * s.scale;
+    // The fitted skull starts stiff. The existing damage record, including
+    // wear retained through a bake, changes how directly it yields.
+    const shell = region === HEAD_REGION ? 1 - 0.57 * c.boneIntegrity : 1;
+    const force = Math.min(0.006, 0.0016 + w.radius * 0.056 + w.depth * 0.006) * energy * s.scale * shell;
     if (line) return sweep(s, m, w, force * 1.4);
     const edge = family === Family.edge || w.kind === WoundKind.gash;
     deposit(s, m, c, force * (w.kind === WoundKind.exit ? -0.58 : edge ? 0.53 : 1), 0,
@@ -321,9 +394,13 @@ export class BodyVolumes {
       this.data[at + 1] = s.invHeight;
       this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
       this.data.set(s.rows, at + 4);
+      const plane = this.cuts?.sections[m.region]?.plane;
+      if (m.region === HEAD_REGION) {
+        writeHead(this.data, at, s, m.u, plane);
+        continue;
+      }
       const base = at + 4 + s.rows.length;
       this.data.set(m.u, base);
-      const plane = this.cuts?.sections[m.region]?.plane;
       if (plane) for (let i = 0; i < plane.length; i++) {
         if (plane[i] && m.u[4 * i + 3]) this.data[base + 4 * i + 3] = -plane[i];
       }
