@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
   InstancedMesh, Matrix4, Sphere, Vector3, type Material } from 'three';
 import { SECTION_INDICES, SECTION_VERTICES, type OrganSection } from '../characters/anatomy/organId';
+import { materialPoint } from '../characters/anatomy/organMaterial';
 import { mulberry32 } from '../core/math';
 import { Gore11 } from '../core/gore11';
 import { OrganFlex } from './organFlex';
@@ -60,6 +61,7 @@ export class OrganDetail {
   }
 
   bind(section: OrganSection, common: InstancedMesh, slot: number): void {
+    const previous = this.section, old = this.flex;
     this.section = section;
     const { points, faces, lining } = section;
     const source = common.geometry, n = lining.length;
@@ -68,11 +70,13 @@ export class OrganDetail {
     for (let i = 0; i < n; i++) {
       v.fromArray(points, 3 * i).multiply(this.scale);
       this.position.setXYZ(i, v.x, v.y, v.z);
+      if (section.material) materialPoint(section.material, i, v).divide(section.material.shape.bounds).multiply(this.scale);
       this.damage.setXYZW(i, v.x, v.y, v.z, -1 - lining[i]! / 127);
-      const j = (i * 37) % palette.count;
+      const j = ((section.material?.keys[i] ?? i) * 37) % palette.count;
       this.color.setXYZ(i, palette.getX(j), palette.getY(j), palette.getZ(j));
     }
     this.flex = Gore11.flex ? OrganFlex.fit(section, this.scale) : undefined;
+    if (previous && old && this.flex) this.flex.carry(old, previous, section, this.position.array as Float32Array);
     this.index.array.set(faces);
     changed(this.index, faces.length);
     changed(this.color, n);
@@ -83,9 +87,11 @@ export class OrganDetail {
     common.getColorAt(slot, tint);
     m.setColorAt(0, tint);
     m.instanceColor!.needsUpdate = true;
-    common.getMatrixAt(slot, m.matrix);
-    this.pose(m.matrix);
-    m.matrix.identity();
+    if (!previous) {
+      common.getMatrixAt(slot, m.matrix);
+      this.pose(m.matrix);
+      m.matrix.identity();
+    }
     m.visible = true;
   }
 

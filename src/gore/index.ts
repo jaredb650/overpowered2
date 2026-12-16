@@ -6100,8 +6100,8 @@ export class Gore implements GoreSystem {
     const target = hit.handle;
     const { fx } = this.ctx;
     if (this.faces.detachAttached(target, damage)) return;
-    // A loose organ: it bursts, and that is all of it.
-    if (this.chunks.burstHit(target, damage.dir)) return;
+    // A fitted loose organ can take a further contact in its own material frame.
+    if (this.chunks.burstHit(target, damage.dir, damage, hit.point)) return;
     damage.surface = hit.surface;
     if (target instanceof DeadBody || target instanceof LooseLimb) {
       // Several contacts can be collected before the first one cuts a limb or removes the body.

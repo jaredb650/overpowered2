@@ -27,13 +27,13 @@ function octahedron(): OrganSection {
     lining: new Uint8Array([0, 0, 0, 0, 56, 0]),
   };
 }
-function lung() {
+function lung(depth = 0.084, radius = 0.034) {
   const file = readFileSync('public/assets/characters/trooper.bin');
   const model = parseModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
   const g = buildInterior(model, rigFor(archetypeById('trooper')), model.meta.skeleton.map(s => v(...s.pos)), 41, 1);
   const shape = organVolumes(g)[0]!;
   const w = { ...newWoundSpec(), cx: shape.centre.x, cy: shape.centre.y, cz: shape.centre.z + shape.bounds.z + 0.02,
-    regions: WoundRegion.trunk, nz: -1, radius: 0.034, depth: 0.084, kind: WoundKind.crater };
+    regions: WoundRegion.trunk, nz: -1, radius, depth, kind: WoundKind.crater };
   const cell = new DamageMemory().strike(undefined, w, true, 2, 0, w.kind, w.radius, w.depth);
   cell.muscle = 0;
   cell.hits = 4;
@@ -195,5 +195,66 @@ describe('a clipped piece has its own soft interior after separation', () => {
     expect(flex.peak).toBeLessThan(0.146);
     expect(flex.p.every(Number.isFinite)).toBe(true);
     expect(view.mesh.geometry.attributes.normal!.array.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('repeated contacts with retained sections', () => {
+  it('lets a ray through a through-cut and hits the surviving rim on the same pose', async () => {
+    const { field, spawn, tick } = await scene();
+    const p = spawn('lung', 0, lung(0.26, 0.042));
+    p.body?.setAngvel(v(), true);
+    tick();
+    const dir = v(0, 0, -1);
+    const from = p.p.clone().add(v(0,0,0.4));
+    expect(p.detail?.section?.material).toBeDefined();
+    expect(field.raycastOrgan(from, dir, 1)).toBe(-1);
+    expect(field.organHit).toBeNull();
+    from.y += p.hy * 0.72;
+    expect(field.raycastOrgan(from, dir, 0.03)).toBe(-1);
+    const t = field.raycastOrgan(from, dir, 1);
+    expect(t).toBeGreaterThan(0.14);
+    expect(t).toBeLessThan(0.42);
+    expect(field.organHit).toBe(p);
+  });
+
+  it.each([false,true])('subtracts twice from a moving or settled section and then releases its slot (resting %s)', async resting => {
+    const { field, spawn, tick } = await scene();
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(132));
+    const p = spawn('lung', 0, lung());
+    p.body?.setAngvel(v(), true);
+    tick(resting ? 236 : 5);
+    expect(p.restedAt >= 0).toBe(resting);
+    const mesh = p.detail!.mesh;
+    const dam = { type: 'bullet' as const, source: 'range', amount: 44, point: v(), dir: v(), force: 1 };
+    for (let k = 1; k <= 3; k++) {
+      const was = p.detail!.section!.material!;
+      const dir = v(k === 1 ? 1 : -1, 0, 0).applyQuaternion(p.q);
+      const from = p.p.clone().addScaledVector(dir, -0.38);
+      if (k === 3) {
+        // The two previous cuts met. The centre now passes through.
+        expect(field.raycastOrgan(from, dir, 1)).toBe(-1);
+        from.add(v(0, p.hy * 0.64, 0).applyQuaternion(p.q));
+      }
+      const d = field.raycastOrgan(from, dir, 1);
+      expect(d, 'pass ' + k + ', loss ' + was.loss).toBeGreaterThan(0);
+      dam.point.copy(from).addScaledVector(dir, d);
+      dam.dir.copy(dir);
+      field.burstHit(field.organHit, dir, dam, dam.point);
+      if (k === 3) break;
+      expect(p.alive).toBe(true);
+      const next = p.detail!.section!.material!;
+      expect(p.detail!.mesh).toBe(mesh);
+      expect(next.cuts).toBe(k);
+      expect(next.loss).toBeGreaterThan(was.loss);
+      expect(next.field.every((x,i) => x <= was.field[i]!)).toBe(true);
+      expect(p.restedAt).toBe(-1);
+      expect(field.bursts).toBe(0);
+      tick(2);
+      expect(p.detail!.flex?.steps).toBeGreaterThan(0);
+    }
+    expect(p.alive).toBe(false);
+    expect(field.bursts).toBe(1);
+    expect(mesh.visible).toBe(false);
+    expect(p.detail).toBeUndefined();
   });
 });

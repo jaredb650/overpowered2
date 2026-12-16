@@ -3,6 +3,7 @@
  * cylindrical coordinate so neither its seam nor its motion slides the film. */
 import type { MeshPhysicalMaterial } from 'three';
 import { DryTuning, FleshClock } from './cooked';
+import { Gore11 } from '../core/gore11';
 import { Gore8 } from '../core/gore8';
 import { Gore4 } from '../core/gore4';
 import { deformOrgan } from './organInertia';
@@ -19,6 +20,10 @@ export function membrane(material: MeshPhysicalMaterial, tube: boolean): void {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + varying + '\n' + attr)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMembrane = ' + coord + ';');
+    if (injured && Gore11.shape) {
+      shader.vertexShader = shader.vertexShader.replace('vMembrane = ' + coord + ';',
+        'vMembrane = ' + coord + ';\n if (aOrganDamage.w < -0.5) vMembrane = aOrganDamage.xyz * 1.32;');
+    }
     if (!tube) shader.vertexShader = deformOrgan(shader.vertexShader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + varying + (injured ? '\nvarying vec2 vOrganCut;' : ''))
@@ -49,7 +54,7 @@ export function membrane(material: MeshPhysicalMaterial, tube: boolean): void {
           vec3 detail = sin(mp.yzx * vec3(72.3, 81.2, 69.5) - mp.zxy * 24.1 + 2.7 * strand.zxy);
           rift = dot(detail, vec3(0.23, 0.37, 0.4)) * mFilter;
           float edge = vOrganCut.x + (0.041 * mGrain + 0.108 * crease + 0.05 * rift) * mFilter;
-          float weight = vOrganCut.y;
+          float weight = min(1.0, vOrganCut.y);
           wound = smoothstep(0.57, 0.64, edge) * weight;
           rim = (1.0 - smoothstep(0.009, 0.085, abs(edge - 0.59))) * weight;
           pit = smoothstep(0.63, 0.87, edge) * weight;
@@ -62,7 +67,20 @@ export function membrane(material: MeshPhysicalMaterial, tube: boolean): void {
         ${injured ? `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.093,0.002,0.007) *
           (0.76 + 0.28 * rift + 0.19 * mGrain) * (1.0 - 0.82 * pit), wound);
         diffuseColor.rgb += rim * vec3(0.23, 0.031, 0.014) * (0.76 + 0.51 * rift);
-        totalEmissiveRadiance *= 1.0 - 0.92 * wound;` : ''}
+        totalEmissiveRadiance *= 1.0 - 0.92 * wound;
+        ${Gore11.shape ? `// A fitted wall uses the actual inward layer. The
+        // shallow fibres glisten, and the floor of the cavity stays dark.
+        if (vOrganCut.y > 1.0) {
+          float depth = vOrganCut.y - 1.0;
+          float fibre = smoothstep(0.15, 0.92, rift + 0.38 * mGrain + 0.19);
+          float shallow = 1.0 - smoothstep(0.22, 0.92, depth);
+          float lobe = smoothstep(0.11, 0.30, depth);
+          vec3 lining = mix(vec3(0.082,0.003,0.008), vec3(0.32,0.022,0.023), shallow);
+          lining *= 0.68 + 0.45 * fibre + 0.19 * mGrain;
+          diffuseColor.rgb = mix(diffuseColor.rgb, lining, lobe);
+          totalEmissiveRadiance += lining * (0.19 + 0.12 * shallow) * lobe;
+          pit *= 0.88 - 0.43 * shallow;
+        }` : ''}` : ''}
       `)
       // Insert before the cooked/dry blend. A charred instance stays matt.
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.34, 0.14, mWet);')

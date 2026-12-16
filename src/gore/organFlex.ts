@@ -90,6 +90,27 @@ export class OrganFlex {
     }
   }
 
+  /** Rebuild after another cut without restarting the surviving wall.
+   * Match the actual material edge, never its transient buffer index. */
+  carry(old: OrganFlex, previous: OrganSection, current: OrganSection, output: Float32Array): void {
+    if (!previous.material || !current.material || previous.material.shape !== current.material.shape) return;
+    const lookup = new Map<number, number>();
+    const was = previous.material.keys, now = current.material.keys;
+    for (const index of old.mobile) lookup.set(was[index]!, index);
+    for (const index of this.mobile) {
+      const prior = lookup.get(now[index]!);
+      if (prior === undefined) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = index*3+k, j = prior*3+k;
+        output[i] = this.p[i] = this.rest[i] + old.p[j] - old.rest[j];
+        this.velocity[i] = old.velocity[j];
+      }
+    }
+    this.priorVelocity.copy(old.priorVelocity);
+    this.priorRotation.copy(old.priorRotation);
+    this.ready = old.ready;
+  }
+
   /** Quivers apply only to the soft wall. The caller continues to own
    * the rigid body and its gameplay impulse. */
   disturb(dir: Vector3, amount: number): void {

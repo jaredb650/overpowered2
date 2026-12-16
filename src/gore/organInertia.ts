@@ -122,6 +122,11 @@ export class OrganInertia {
       (this.kind === 'lung' && left === undefined ? injuries.find(i => i.id === Organ.lungR) : undefined);
     if (!wound || !(wound.loss > 0) || !Number.isFinite(wound.x+wound.y+wound.z+wound.loss)) return;
     this.section = Gore11.shape ? wound.surface : undefined;
+    this.mark(wound);
+  }
+
+  mark(wound: Pick<OrganInjury, 'x' | 'y' | 'z' | 'loss'>): void {
+    if (!this.damage) return;
     const axis = local.set(wound.x, wound.y, wound.z);
     if (axis.lengthSq() < 1e-8) axis.set(0, 0, 1);
     axis.normalize();
@@ -184,7 +189,7 @@ const recess = /* glsl */ `
       // already has cut walls. Keep those exact vertices and shade by depth.
       if (aOrganDamage.w < -0.5) {
         float lining = -1.0 - aOrganDamage.w;
-        vOrganCut = vec2(lining > 0.0 ? 0.54 + 0.48 * lining : 0.21, 1.0);
+        vOrganCut = vec2(lining > 0.0 ? 0.54 + 0.48 * lining : 0.21, 1.0 + lining);
       } else` : ''}
       if (aOrganDamage.w > 0.0) {
         vec3 dir = across ? aOrganDamage.yxz : aOrganDamage.xyz;
@@ -219,7 +224,8 @@ export function deformOrgan(vertex: string): string {
       vec3 lag = across ? endLag.yxz : endLag.xyz;
       float u = p.y * abs(endLag.w);
       float k = 0.5 * lag.y * abs(u);
-      float slope = 1.0 + 3.0 * k * u;
+      // A newly cut tip can briefly pass the original half-length.
+      float slope = max(0.12, 1.0 + 3.0 * k * u);
       float width = inversesqrt(slope);
       vec2 bend = lag.xz * u;
       vec2 derivative = 2.0 * bend - (3.0 * k * width / slope) * p.xz * abs(endLag.w);

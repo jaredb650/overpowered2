@@ -8,6 +8,8 @@ import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
 import { OrganDetail } from './organDetail';
+import { intersectSection, reopenSection } from './organReopen';
+import type { DamageInfo } from '../core/contracts';
 import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
@@ -1240,13 +1242,15 @@ export class ChunkField {
     const organs = this.aliveOrgans;
     for (let i = 0; i < organs.length; i++) {
       const c = organs[i]!;
-      const r = c.bulk * 1.1;
+      const detail = Gore11.reopen && c.detail?.section?.material && c.detail.mesh.visible ? c.detail : undefined;
+      const r = detail ? 2.25 * Math.max(c.hx, c.hy, c.hz) + 0.025 : c.bulk * 1.1;
       const mx = c.p.x - origin.x, my = c.p.y - origin.y, mz = c.p.z - origin.z;
       const along = mx * dir.x + my * dir.y + mz * dir.z;
-      if (along < 0 || along - r > best) continue;
+      if (along < (detail ? -r : 0) || along - r > best) continue;
       const off2 = mx * mx + my * my + mz * mz - along * along;
       if (off2 > r * r) continue;
-      const t = along - Math.sqrt(r * r - off2);
+      const t = detail ? intersectSection(detail.mesh, detail.section!, origin, dir, best) : along - Math.sqrt(r * r - off2);
+      if (detail && t < 0) continue;
       if (t < best) {
         best = Math.max(0, t);
         this.hit = c;
@@ -1262,11 +1266,31 @@ export class ChunkField {
     return this.hit;
   }
 
-  /** True if `handle` was an organ of this field, which is now burst along `dir`. */
-  burstHit(handle: unknown, dir: THREE.Vector3): boolean {
+  /** Moderate hits can open an already fitted piece twice more. The
+   * terminal burst remains the fallback for forceful contacts, exhausted
+   * material, cooked pieces, old saves and low detail. */
+  burstHit(handle: unknown, dir: THREE.Vector3, damage?: DamageInfo, point?: THREE.Vector3): boolean {
     const c = handle as Chunk | null;
     if (!c || !ORGAN_SET.has(c.kind) || this.slots.get(c.kind)?.[c.slot] !== c) return false;
-    if (c.alive) this.burst(c, dir);
+    if (!c.alive) return true;
+    const view = c.detail;
+    if (Gore11.reopen && view?.section?.material && c.inertia && !c.dry && point && damage &&
+        !damage.gib && (damage.type === 'bullet' || damage.type === 'pellet') && damage.amount > 0 && damage.amount < 90) {
+      const strength = Math.min(1, damage.amount / 70);
+      const next = reopenSection(view.mesh, view.section, view.scale, point, dir, strength);
+      if (next?.material) {
+        c.inertia.section = next;
+        c.inertia.mark(next.material);
+        view.bind(next, this.meshes.get(c.kind)!, c.slot);
+        view.flex?.disturb(dir, -1.7);
+        c.wobV += 2.4;
+        const kick = 0.64 + 1.6 * strength;
+        this.kick(c, c.v.x + dir.x*kick, c.v.y + dir.y*kick + 0.43, c.v.z + dir.z*kick);
+        this.ctx.fx.bloodHit(point, dir, 0.36 + 0.39*strength);
+        return true;
+      }
+    }
+    this.burst(c, dir);
     return true;
   }
 
