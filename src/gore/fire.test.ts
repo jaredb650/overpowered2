@@ -9,6 +9,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
+import type { Half } from './sliced';
 import { TestDummy } from './testDummy';
 
 const rig = humanoidRig('test');
@@ -17,6 +18,7 @@ let ctx: Ctx;
 let gore: Gore;
 const scene = new THREE.Scene();
 const seen = { licks: 0, wisps: 0, flashes: 0, shimmers: 0, pools: 0, decals: [] as string[], lickAt: [] as number[] };
+let observeLick: ((point: THREE.Vector3) => void) | undefined;
 
 function spawn(x = 0, z = 0): TestDummy {
   const c = new TestDummy(rig);
@@ -41,7 +43,11 @@ beforeAll(async () => {
   physics = await Physics.create();
   const fx = new Proxy({}, {
     get: (_, name) => {
-      if (name === 'flameLick') return (p: THREE.Vector3) => { seen.licks++; seen.lickAt.push(p.y); };
+      if (name === 'flameLick') return (p: THREE.Vector3) => {
+        seen.licks++;
+        seen.lickAt.push(p.y);
+        observeLick?.(p);
+      };
       if (name === 'smokeWisp') return () => { seen.wisps++; };
       if (name === 'heatShimmer') return () => { seen.shimmers++; };
       if (name === 'attachEmitter') return () => ({ stop() {}, alive: true });
@@ -182,8 +188,7 @@ describe('a corpse', () => {
 });
 
 describe('a burnt body that comes apart (the seams between fire and the rest)', () => {
-  type Piece = { burn: number; dry: boolean; mesh: THREE.Mesh; emitter: unknown; ribbon: unknown; pooled: boolean };
-  const halves = () => (gore.sliced as unknown as { halves: Piece[] }).halves;
+  const halves = () => (gore.sliced as unknown as { halves: Half[] }).halves;
   /** Every call that puts red on the world, counted. */
   function bloodCalls(): { n: number; names: string[]; restore(): void } {
     const blood = gore.blood as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -254,10 +259,22 @@ describe('a burnt body that comes apart (the seams between fire and the rest)', 
     for (const p of pieces) expect(p.burn).toBeCloseTo(c.burn, 1);
     seen.licks = 0;
     seen.lickAt.length = 0;
-    run(1);
-    // Flames off both halves, where they are: from the floor to about the height the body stood.
+    // The cut can toss a piece above standing height. Each flame must
+    // start inside a moving piece at the time it is emitted, including
+    // across the switch from a rigid mesh to a ragdoll fire proxy.
+    const inverse = new THREE.Matrix4(), local = new THREE.Vector3(), bounds = new THREE.Box3();
+    const lit = new Set<Half>();
+    observeLick = point => {
+      const source = pieces.find(p => {
+        local.copy(point).applyMatrix4(inverse.copy(p.root.matrixWorld).invert());
+        return bounds.set(p.min, p.max).containsPoint(local);
+      });
+      expect(source).toBeDefined();
+      lit.add(source!);
+    };
+    try { run(1); } finally { observeLick = undefined; }
     expect(seen.licks).toBeGreaterThan(10);
-    expect(Math.max(...seen.lickAt)).toBeLessThan(2.35);
+    expect(lit.size).toBeGreaterThanOrEqual(2);
     run(FireTuning.limbBurn[1] + 1.5);
     for (const p of pieces) expect(p.burn).toBe(1);
     expect(gore.fire.stats()).toMatchObject({ alight: 0, smouldering: pieces.length });
