@@ -62,16 +62,16 @@ if (visual) {
   if (split || kind === 'headRip') {
     equal(chosen.length, split ? 5 : 2);
     deepEqual(keys(before), keys(after));
-    if (after.quality > 0 && after.parallel) {
+    if (after.parallel) {
       for (const { to: [at] } of moved) ok(at === 'initial' || at < contact(after).i, 'Late link');
     } else for (const { to, from } of moved) {
       equal(to[1], from[1], 'Unexpected precompile');
-      if (after.fixed) equal(to[0], from[0], 'First use moved at reduced quality');
+      if (after.fixed) equal(to[0], from[0], 'First use moved without parallel compilation');
     }
   } else if (kind === 'smg') {
     const plain = t => keys(t).filter(key => !key.endsWith('op2-gear-blood'));
     deepEqual(plain(before), plain(after));
     const wet = after.initialPrograms.filter(p => p.key.endsWith('op2-gear-blood'));
-    equal(wet.length, after.quality > 0 && after.parallel ? 2 : 0);
+    equal(wet.length, after.parallel ? 2 : 0);
   }
 }

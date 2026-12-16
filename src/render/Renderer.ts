@@ -377,7 +377,7 @@ export class Renderer implements RenderSystem {
     const fresh = !this.warmedOccluders.has(root);
     // The same actor may have been focused before the player drew the sword.
     const split = this.pendingSplit && this.ctx?.weapons.current === 'sword' && DevFlags.executions &&
-      this.qualityLevel > 0 && !this.dynamicResolution.starved ? this.pendingSplit : null;
+      !this.dynamicResolution.starved ? this.pendingSplit : null;
     if (!fresh && !split) return;
     const { renderer } = this;
     const keepTarget = renderer.getRenderTarget();
@@ -797,10 +797,12 @@ export class Renderer implements RenderSystem {
       // A close hit puts instanced drops and a vertex-coloured film on the
       // hands. Their materials already exist here, but the view has its own
       // lights. Reuse the two dummy meshes without adding them to the rig.
-      const background = DevFlags.warmContacts && this.qualityLevel > 0 && !this.dynamicResolution.starved
+      const background = DevFlags.warmContacts && !this.dynamicResolution.starved
         && this.renderer.extensions.has('KHR_parallel_shader_compile');
-      const warmReturns = background && Gore6.warm && Gore6.firstPerson && DevFlags.vmBlood
+      const warmReturns = background && this.qualityLevel > 0 && Gore6.warm && Gore6.firstPerson && DevFlags.vmBlood
         && DevFlags.closeSpatter && DevFlags.returnSpray;
+      // Low also draws both wet plate variants during close encounters.
+      // Leave the two optional view links above out of its startup budget.
       // Campaign casts already prepare their own wet plates in GearBlood.warm.
       if (background && Gore6.gearWarm && this.ctx && !this.ctx.campaign?.warmup) {
         contacts = contactPins(this.ctx, warmGeo, warmTex);

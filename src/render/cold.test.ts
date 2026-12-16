@@ -122,8 +122,9 @@ describe('First impact', () => {
     expect(compile).toHaveBeenCalledTimes(3);
   });
 
-  it('submits the batched and loose wet plate together, then only the three split programs on sword focus', async () => {
-    const { renderer, weapons, scene, compile, compileAsync, setRenderTarget, render } = openWorld();
+  it.each([0, 3])('at quality %i submits both wet plates, then the three split programs only on sword focus', async level => {
+    const { renderer, weapons, scene, compile, compileAsync, setRenderTarget, render } = openWorld(level);
+    const bootCalls = level === 0 ? 1 : 3; // No first-person film and drop on Low.
     let loose: THREE.Mesh | undefined;
     const released = vi.fn();
     let required = 0;
@@ -160,29 +161,29 @@ describe('First impact', () => {
     await renderer.compileScene(true);
     expect(loose).toBeDefined();
     expect(released).toHaveBeenCalledTimes(2);
-    expect(compile).toHaveBeenCalledTimes(3);
+    expect(compile).toHaveBeenCalledTimes(bootCalls);
     expect(scene.children).toHaveLength(0);
     const root = new THREE.Group();
     renderer.warmViewOccluder(root);
     weapons.current = 'sword';
     Object.assign(renderer.dynamicResolution, { starved: true });
     renderer.warmViewOccluder(root);
-    expect(compile).toHaveBeenCalledTimes(3);
+    expect(compile).toHaveBeenCalledTimes(bootCalls);
     Object.assign(renderer.dynamicResolution, { starved: false });
     Object.assign(renderer, { quality: QUALITY[0] });
     renderer.warmViewOccluder(root);
-    expect(compile).toHaveBeenCalledTimes(3);
+    expect(compile).toHaveBeenCalledTimes(bootCalls + 1);
     Object.assign(renderer, { quality: QUALITY[3] });
     renderer.warmViewOccluder(root);
     renderer.warmViewOccluder(new THREE.Group());
-    expect(compile).toHaveBeenCalledTimes(4);
+    expect(compile).toHaveBeenCalledTimes(bootCalls + 1);
     expect(setRenderTarget).toHaveBeenLastCalledWith(null);
     expect(render).not.toHaveBeenCalled();
   });
 
-  it('retains every required permutation and the random stream before and after boot', async () => {
+  it.each([0, 3])('at quality %i retains every required permutation and the random stream before and after boot', async level => {
     const sample = async (enabled: boolean) => {
-      const { renderer, scene, compileAsync, compile } = openWorld();
+      const { renderer, scene, compileAsync, compile } = openWorld(level);
       const previous = Gore6.gearWarm;
       Gore6.gearWarm = enabled;
       const random = vi.spyOn(Math, 'random');
@@ -213,8 +214,9 @@ describe('First impact', () => {
     expect(await sample(true)).toEqual(await sample(false));
   });
 
-  it('leaves campaign plate preparation, low quality and synchronous drivers alone', async () => {
-    for (const [level, starved, parallel, cast] of [[0, false, true, false], [3, true, true, false],
+  it('leaves campaign plate preparation, overloaded and synchronous drivers alone', async () => {
+    for (const [level, starved, parallel, cast] of [[0, true, true, false], [0, false, false, false],
+      [0, false, true, true], [3, true, true, false],
       [2, false, false, false], [3, false, true, true]] as const) {
       const { renderer, scene, weapons, campaign, compile } = openWorld(level, starved, parallel);
       if (cast) campaign.warmup = { characters: new Set(['trooper']) };
@@ -237,7 +239,7 @@ describe('First impact', () => {
     } finally { DevFlags.warmContacts = previous; }
   });
 
-  it('skips reduced quality, disabled effects, overloaded and synchronous drivers', async () => {
+  it('skips first-person links for reduced quality, disabled effects, overloaded and synchronous drivers', async () => {
     for (const [level, starved, parallel] of [[0, false, true], [2, true, true], [3, false, false]] as const) {
       const { renderer, compile } = fixture(level, starved, parallel);
       await renderer.compileScene(true);
