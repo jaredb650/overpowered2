@@ -8,7 +8,7 @@ The columns show a Trooper at 1.53 m after 50 ms, another at 2.36 m on the first
 
 The [spotlight calculation](../../../src/render/materials/patch.ts) keeps the colour and slope of the incoming beam through a peak channel of 10, then smoothly approaches 13. The surface still determines the reflection. [Clothing and skin](../../../src/characters/material.ts) respond the same way before and after contact so the first hit cannot dim the entire actor. [Openings](../../../src/characters/anatomy/interior.ts) share the curve. There is no timer, outline or exposure adjustment.
 
-Only narrow, linear-falloff beams near the camera qualify. The effect fades as the light source moves from 1.5 to 2 m away. A nearby teammate's matching lamp can qualify too. Co-op was untested. Distant body materials, the Elite's existing lamp ceiling, the wide Headlamp, the Sump helmet lamp and world materials keep their own lighting. Reduced bloom can affect neighbouring pixels.
+Only narrow, linear-falloff beams qualify. The effect fades as the light source moves from 1.5 to 2 m away from the camera. In [co-op](sync.md) a teammate's matching lamp also qualifies when close to the lit surface. Distant body materials, the Elite's existing lamp ceiling, the wide Headlamp, the Sump helmet lamp and world materials keep their own lighting. Reduced bloom can affect neighbouring pixels.
 
 ## Matched inputs
 

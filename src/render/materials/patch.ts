@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Gore6 } from '../../core/gore6';
 import type { EngineUniforms } from '../engine';
 
 /**
@@ -216,6 +217,15 @@ for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
 #endif
 `;
 
+// A co-op scene adds three friendTorches to the local torch and two headlamp
+// spots. The teammate can stand close to a character even when our eye is far
+// behind. Use the same response out to 3 m from the surface, fading by 5 m.
+const TEAM_SPOT = Gore6.sync ? /* glsl */ `
+      #if NUM_SPOT_LIGHTS >= 6
+        vec3 toLamp = spotLight.position - geometryPosition;
+        closeBeam = max(closeBeam, 1.0 - smoothstep(9.0, 25.0, dot(toLamp, toLamp)));
+      #endif` : '';
+
 /** three's light loops with the moon shadow, and the point loop above in place of its own. */
 function lightLoopChunk(): string {
   const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -228,13 +238,13 @@ function lightLoopChunk(): string {
   const call = chunk.indexOf('RE_Direct(', chunk.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'));
   const spot = `${chunk.slice(end, call)}
   #ifdef OP2_CLOSE_SPOT
-    // Tight, linear-falloff beams near the eye only. Leave the wide headlamp and the Sump lamp alone.
+    // Tight, linear-falloff beams only. Leave the wide headlamp and the Sump lamp alone.
     if ( directLight.visible && OP2_CLOSE_SPOT && spotLight.coneCos > 0.9 && spotLight.decay == 1.0 ) {
       float peak = max(directLight.color.r, max(directLight.color.g, directLight.color.b));
       float excess = max(0.0, peak - 10.0);
       // Preserve the beam's colour and slope up to 10, then approach 13 before the surface reflects it.
-      float nearEye = 1.0 - smoothstep(2.25, 4.0, dot(spotLight.position, spotLight.position));
-      directLight.color *= 1.0 - nearEye * excess * excess / (max(peak, 10.0) * (excess + 3.0));
+      float closeBeam = 1.0 - smoothstep(2.25, 4.0, dot(spotLight.position, spotLight.position));${TEAM_SPOT}
+      directLight.color *= 1.0 - closeBeam * excess * excess / (max(peak, 10.0) * (excess + 3.0));
     }
   #endif
   if ( directLight.visible ) ${chunk.slice(call)}`;
