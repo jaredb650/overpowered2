@@ -31,6 +31,7 @@ import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import type { BloodField } from './blood';
 import type { ContactHost } from './wetPairs';
+import { AirSweep, type CarriedDrop } from './airContact';
 import { HumanoidBone as H } from '../characters/rig';
 import { CastOff } from './castOff';
 import { CutBleedTuning } from './cutBleed';
@@ -228,6 +229,7 @@ export interface BleedWoundOptions {
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
 interface SurfaceCharHost extends CharacterInstance {
+  readonly epoch?: number;
   readonly a?: {
     readonly walkMesh: WalkMesh | null;
     readonly interior: THREE.BufferGeometry | null;
@@ -317,6 +319,7 @@ interface GearRef {
 const MAX_GEAR = 2;
 
 interface SurfaceDroplet {
+  parcel?: GarmentDrop;
   active: boolean;
   bodyIdx: number;
   tier: BloodTier;
@@ -398,6 +401,83 @@ function makeDroplet(): SurfaceDroplet {
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
     wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0,
   };
+}
+
+/** An incoming sheet has already paid for this drop. Borrow the normal
+ * surface walker, but return the unspent portion to its existing flight. */
+class GarmentDrop implements CarriedDrop {
+  readonly d = makeDroplet();
+  readonly velocity = new THREE.Vector3();
+  readonly position = new THREE.Vector3();
+  private readonly last = new THREE.Vector3();
+  readonly normal = new THREE.Vector3();
+  host: SurfaceCharHost | null = null;
+  epoch?: number;
+  ready = false;
+  picked = 0;
+  load = 0;
+  get remaining(): number { return this.load * Math.max(0, this.d.volume); }
+
+  constructor(private readonly walk: (p: GarmentDrop, dt: number) => void) { this.d.parcel = this; }
+
+  start(host: SurfaceCharHost, idx: number, tri: number, u: number, v: number, w: number,
+    point: THREE.Vector3, size: number): void {
+    this.host = host;
+    this.epoch = host.epoch;
+    this.ready = false;
+    this.velocity.setScalar(0);
+    this.position.copy(point);
+    const d = this.d;
+    d.active = true;
+    d.bodyIdx = idx;
+    d.tri = tri;
+    d.prevTri = -1;
+    d.b0 = u; d.b1 = v; d.b2 = w;
+    d.volume = 1;
+    d.speed = 0.37 + 0.38 * size;
+    d.width = 1.6 + 2.6 * size;
+    d.wobble = 17 * size;
+    d.stuck = d.age = d.onGear = d.gearSteps = 0;
+    d.dripAt = -1;
+    d.maxAge = 1.45;
+  }
+
+  advance(dt: number): void { this.walk(this, dt); }
+
+  /** Sample the same point twice through a pose change. Walking to
+   * another triangle mustn't become a kick when leaving the cuff. */
+  ride(track: BodyTrack, dt: number): void {
+    const d = this.d, mesh = track.mesh!, id = mesh.triBone[d.tri]!;
+    const bone = track.char!.bones[id], bind = track.bindPositions![id];
+    if (!bone || !bind || track.char!.isHidden?.(id)) { d.active = false; return; }
+    this.last.copy(this.position);
+    const p = mesh.triPos, a = d.tri * 9;
+    for (let k = 0; k < 3; ++k) this.position.setComponent(k, p[a + k]! * d.b0 +
+      p[a + k + 3]! * d.b1 + p[a + k + 6]! * d.b2);
+    this.position.sub(bind).applyMatrix4(bone.matrixWorld);
+    if (dt === 0 && d.age > 0 && this.position.distanceToSquared(this.last) > 0.12 ** 2) {
+      // A neighbouring triangle can fold away from the path as the
+      // sleeve rotates. Let go instead of hopping the open gap.
+      this.leave(this.last);
+      return;
+    }
+    this.normal.fromArray(mesh.triNormal, d.tri * 3).transformDirection(bone.matrixWorld);
+    if (dt > 0) {
+      this.last.subVectors(this.position, this.last);
+      if (this.last.lengthSq() > 0.44 ** 2) { d.active = false; return; }
+      this.velocity.lerp(this.last.multiplyScalar(1 / dt).clampLength(0, 3.2), 1 - Math.exp(-24 * dt));
+    }
+  }
+
+  leave(at: THREE.Vector3): void {
+    this.position.copy(at).addScaledVector(this.normal, 0.008);
+    this.velocity.addScaledVector(this.normal, 0.19);
+    this.velocity.y = Math.min(0.6, this.velocity.y - 0.46);
+    this.d.active = false;
+    this.ready = true;
+  }
+
+  release(): void { this.host = null; this.d.active = false; }
 }
 
 /** Structural view of `Half` (`gore/sliced.ts`) for cut-edge surface blood tracking without circular imports. */
@@ -537,6 +617,8 @@ const _sq = new THREE.Quaternion();
 const _rimPicked = new Float32Array(MAX_SLICE_EMITTERS * 3);
 
 export class SurfaceBloodField {
+  private readonly sweep = new AirSweep();
+  private readonly parcels = Array.from({ length: 3 }, () => new GarmentDrop((p, dt) => this.walkParcel(p, dt)));
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
   private readonly byChar = new Map<object, number>();
   private readonly byRoot = new Map<THREE.Object3D, number>();
@@ -581,6 +663,7 @@ export class SurfaceBloodField {
   ) {
     this.pool = overridePool;
     this.gear = new GearBlood(ctx);
+    if (blood.contacts?.motion) blood.contacts.walker = this;
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
@@ -984,13 +1067,21 @@ export class SurfaceBloodField {
    * Slip is measured in the recipient's frame, so carrying two bodies
    * together leaves one spot. No emitter or wound is created. */
   paintContact(host: ContactHost, bone: number, point: THREE.Vector3, ink: number, from?: THREE.Vector3, fingers?: THREE.Vector3): boolean {
+    return this.print(host, bone, point, ink, from, fingers);
+  }
+
+  private print(host: ContactHost, bone: number, point: THREE.Vector3, ink: number, from?: THREE.Vector3, fingers?: THREE.Vector3,
+    parcel?: GarmentDrop, skin?: THREE.Vector3): boolean {
     const joint = host.bones[bone];
     const part = host as ContactPiece;
     const a = part.a, mesh = a?.walkMesh, origin = a?.bindPositions[bone];
     if (!joint || !origin || !a?.interior || !mesh?.boneTris[bone]?.length || (host as SurfaceCharHost).isHidden?.(bone)) return false;
     const pool = this.resolvePool(part);
     if (!pool) return false;
-    _localOff.copy(point).applyMatrix4(_inv.copy(joint.matrixWorld).invert()).add(origin);
+    // The skin query already interpolated the exact bind coordinate.
+    // Inverting only the dominant joint can slide a hit across a seam.
+    if (skin) _localOff.copy(skin);
+    else _localOff.copy(point).applyMatrix4(_inv.copy(joint.matrixWorld).invert()).add(origin);
     const { x, y, z } = _localOff;
     const tri = findNearestTri(mesh, bone, x, y, z, _bary);
     if (tri < 0 || mesh.triBone[tri] !== bone) return false;
@@ -1009,6 +1100,7 @@ export class SurfaceBloodField {
       track = this.ensureTrack(host, 1, true)?.track ?? null;
       if (!track || track.layer < 0) return false;
       layer = track.layer;
+      parcel?.start(host, this.byChar.get(host)!, tri, u, v, w, point, ink);
     } else {
       if (!part.setBloodMapLayer) return false;
       layer = pool.layerOf(host);
@@ -1020,7 +1112,7 @@ export class SurfaceBloodField {
     }
 
     const wide = bone === H.chest || bone === H.spine || bone === H.hips;
-    const radius = (wide && !fingers ? 0.125 : 0.072) * (0.65 + 0.35 * ink);
+    const radius = parcel ? 0.031 + 0.055 * ink : (wide && !fingers ? 0.125 : 0.072) * (0.65 + 0.35 * ink);
     const amount = Math.sqrt(ink);
     const slip = from && _sv.copy(from).applyMatrix4(_inv).add(origin).distanceTo(_localOff);
     if (slip && slip < 0.25) {
@@ -1105,6 +1197,7 @@ export class SurfaceBloodField {
     const track = this.bodies[idx]!;
     if (!track.active) return;
     const char = track.char;
+    for (const p of this.parcels) if (p.host === char) p.d.active = false;
     for (const em of track.emitters) {
       if (em.spurtId > 0) this.spurts.stop(em.spurtId);
       resetEmitter(em);
@@ -1931,12 +2024,17 @@ export class SurfaceBloodField {
         if (!slot) continue;
         // Body-map texels are 1.17 cm on a Trooper; on the plate a little wider, so a run reads from across the room.
         this.gear.paintLine(slot, _ga.x, _ga.y, _gb.x, _gb.y, d.width * 0.0117 * 1.15, Math.max(0.45, cov), d.fresh);
-        on = 1;
+        on = d.parcel ? g + 1 : 1;
         d.gearSteps++;
-      } else if (d.onGear && _gb.y < -ref.info.h / 2 && Math.abs(_gb.x) < ref.info.w / 2) {
+      } else if ((d.parcel ? d.onGear === g + 1 : d.onGear) &&
+          _gb.y < -ref.info.h / 2 && Math.abs(_gb.x) < ref.info.w / 2) {
         // Off the bottom edge: feed a bone-attached pour lip when bloodFlow is on, else drop directly.
         _ga.set(_gb.x, -ref.info.h / 2, ref.info.depth * 0.5);
         ref.mesh!.localToWorld(_ga);
+        if (d.parcel) {
+          d.parcel.leave(_ga);
+          return;
+        }
         const gearBone = t.char?.bones[ref.bone];
         if (this.pours && DevFlags.bloodFlow && t.char && gearBone) {
           _invBoneMat.copy(gearBone.matrixWorld).invert();
@@ -1954,6 +2052,40 @@ export class SurfaceBloodField {
       }
     }
     d.onGear = on;
+  }
+
+  intercept(origin: THREE.Vector3, start: THREE.Vector3, axis: THREE.Vector3, distance: number,
+    ink: number): CarriedDrop | null {
+    const wet = this.blood.contacts;
+    if (!wet || ink < 0.012 || !Gore6.carried) return null;
+    let parcel: GarmentDrop | undefined;
+    const limit = this.ctx.render.qualityLevel === 3 ? 3 : 1;
+    for (let i = 0; i < limit; ++i) if (!this.parcels[i]!.host) { parcel = this.parcels[i]; break; }
+    if (!parcel) return null;
+    const hit = this.sweep.sample(this.ctx, origin, start, axis, distance);
+    const char = this.sweep.target;
+    this.sweep.target = null;
+    if (!hit || !char || !this.print(char, hit.bone, hit.point, Math.min(1, Math.cbrt(ink)),
+        undefined, undefined, parcel, hit.surface?.part === -1 ? hit.surface.point : undefined)) return null;
+    parcel.picked = wet.receive(char, hit.bone, hit.point, hit.normal, ink * 0.28);
+    // The first splash and wet print are no longer available to drip.
+    parcel.load = ink * 0.78 - parcel.picked;
+    parcel.ride(this.bodies[parcel.d.bodyIdx]!, 0);
+    return parcel;
+  }
+
+  private walkParcel(p: GarmentDrop, dt: number): void {
+    const d = p.d, track = this.bodies[d.bodyIdx]!, pool = this.pool;
+    if (!pool || !d.active || !p.host || p.epoch !== p.host.epoch || track.char !== p.host ||
+        !p.host.root.visible || !Gore6.carried || !DevFlags.bloodFlow || track.layer < 0) {
+      d.volume = 0;
+      return;
+    }
+    p.ride(track, dt);
+    const steps = Math.min(8, Math.ceil(dt * 60));
+    for (let i = 0; d.active && i < steps; i++) this.stepDroplet(d, dt / steps, pool);
+    if (d.active) p.ride(track, 0);
+    if (!d.active && !p.ready) d.volume = 0;
   }
 
   private stepDroplet(d: SurfaceDroplet, dt: number, pool: BloodSurfacePool): void {
@@ -2065,7 +2197,7 @@ export class SurfaceBloodField {
 
       // Overhang check: surface faces strongly downward -> droplet drips off into the air!
       if (nDotG > SurfaceBloodTuning.overhangDot && d.age > 0.14) {
-        if (!flow) {
+        if (!flow || d.parcel) {
           this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume, 0.25, 1));
           d.active = false;
           this.ends.lip++;
@@ -2157,6 +2289,7 @@ export class SurfaceBloodField {
         if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
         else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
         if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
+        if (d.parcel?.ready) return;
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
         d.b2 = _nbary[2]!;
@@ -2190,6 +2323,7 @@ export class SurfaceBloodField {
       if (run) pool.paintRun(track.layer, u0, v0, u1, v1, radius, cov * deposit, paintFresh);
       else pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
       if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
+      if (d.parcel?.ready) return;
       d.volume -= segDist * (flow ? 0.5 : 0.42);
       d.width = Math.max(minW, d.width - segDist * taperRate);
 
@@ -2304,6 +2438,10 @@ export class SurfaceBloodField {
     const lx = px - bindPos.x + outX;
     const ly = py - bindPos.y + outY;
     const lz = pz - bindPos.z + outZ;
+    if (d.parcel) {
+      d.parcel.leave(_worldPos.set(lx, ly, lz).applyMatrix4(bone.matrixWorld));
+      return;
+    }
     if (this.pours && DevFlags.bloodFlow && track.char
       && this.pours.feed(track.char, bone, boneIdx, lx, ly, lz, amount, d.tier)) {
       this.dropletsDetached++;
@@ -2823,6 +2961,7 @@ export class SurfaceBloodField {
   }
 
   clear(): void {
+    this.sweep.clear();
     for (let i = 0; i < this.bodies.length; i++) {
       if (this.bodies[i]!.active) this.dropTrack(i, false);
     }

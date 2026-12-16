@@ -32,6 +32,7 @@ export const Gore6 = {
   liquid: Gore5.liquid && on('liquid6'),
   transfer: Gore4.transfer && on('transfer6'),
   sling: Gore4.transfer && Gore5.liquid && on('transfer6') && on('liquid6') && on('sling6'),
+  carried: Gore4.transfer && Gore5.liquid && on('transfer6') && on('liquid6') && on('carried6'),
   streams: on('streams6'),
   occlusion: on('occlusion6'),
   warm: on('warm6'),

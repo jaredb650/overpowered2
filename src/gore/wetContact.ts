@@ -187,6 +187,8 @@ export class WetContacts {
   private readonly poses = new WeakMap<Collider, DisplayPose>();
   private readonly pairs = new WetPairs();
   private surface: SurfaceBloodField | null = null;
+  /** Flight queries run in FX, outside the short ragdoll contact pass. */
+  walker: SurfaceBloodField | null = null;
   private activeUntil = -1;
   private pickupUntil = -1;
   private frame = -1;
@@ -373,6 +375,22 @@ export class WetContacts {
   glove(char: CharacterInstance, bone: number, amount: number): void {
     const joint = char.bones[bone];
     if (joint && hand(bone)) this.charge(joint, amount, carrySeconds);
+  }
+
+  /** A new load cannot displace an existing wound or replenish a borrowed
+   * print. Unclaimed liquid stays on the garment and runs down it. */
+  receive(char: CharacterInstance, bone: number, point: Vector3, normal: Vector3, ink: number): number {
+    const joint = char.bones[bone];
+    if (!joint || ink < 0.06) return 0;
+    const current = this.carries.get(joint);
+    if (current && current.until > this.ctx.time.elapsed && current.wet >= 0.06) return 0;
+    const amount = Math.min(ink, 0.42);
+    const c = this.charge(joint, amount, Math.min(6, carrySeconds));
+    inverse.copy(joint.matrixWorld).invert();
+    c.localHit.copy(point).applyMatrix4(inverse);
+    c.localNormal.copy(normal).negate().transformDirection(inverse);
+    c.reach = broad(bone) ? 0.14 : 0.075;
+    return amount;
   }
 
   /** Called once when a real surface bleed opens or increases in tier.

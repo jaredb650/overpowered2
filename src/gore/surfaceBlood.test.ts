@@ -8,6 +8,8 @@ import { HumanoidBone as H } from '../characters/rig';
 import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
+import { WetContacts } from './wetContact';
 import { noop } from '../core/stubs';
 import type { BloodField } from './blood';
 import { GearBlood } from './gearBlood';
@@ -131,6 +133,7 @@ function harness(pool: BloodSurfacePool, player?: THREE.Vector3) {
   const spurts = { start: vi.fn(() => id++), setPower: vi.fn(), stop: vi.fn(), clampRemaining: vi.fn() } as unknown as SpurtField;
   const field = new SurfaceBloodField(ctx, blood, spurts, pool);
   return {
+    ctx,
     field,
     blood,
     run(seconds: number) {
@@ -168,6 +171,104 @@ function frontCover(pool: BloodSurfacePool, layer: number, min = 0.05): { n: num
 
 /** Coverage on the front at body point (x, y). */
 const coverAt = (pool: BloodSurfacePool, layer: number, x: number, y: number): number => pool.sampleUv(layer, uOf(x), vOf(y))[0];
+
+describe('a measured flight caught by a garment', () => {
+  const source = new THREE.Vector3(0, 1.4, 1.6), axis = new THREE.Vector3(0, 0, -1);
+  function crossing() {
+    const pool = new BloodSurfacePool();
+    const host = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    const h = harness(pool);
+    Object.assign(host, { epoch: 1, mesh: { isSkinnedMesh: true } });
+    Object.assign(host.rig.bones[0]!, { hit: { from: [0, -0.48, 0], to: [0, 0.48, 0], radius: 0.16 } });
+    const e = { center: HIP, char: host, alive: true, scriptedNpc: false };
+    const render = { qualityLevel: 3, dynamicResolution: { starved: false } };
+    const normal = axis.clone().negate(), point = onFront(0, 1.4);
+    const raycastCharacter = vi.fn(() => ({ bone: 0, distance: 0.032, normal, point, surface: { part: -1 } }));
+    Object.assign(h.ctx, { physics: {}, enemies: { alive: [e] }, gore: { raycastCharacter }, render });
+    Object.assign(h.ctx.time, { frame: 0 });
+    const contacts = new WetContacts(h.ctx);
+    Object.assign(h.blood, { contacts });
+    const catchDrop = (limit = 0.08, origin = source) => h.field.intercept(origin,
+      point.clone().addScaledVector(normal, 0.032), axis, limit, 0.36);
+    return { ...h, e, render, host, contacts, point, normal, raycastCharacter, catchDrop, pool };
+  }
+
+  it('carries one dose across real UV triangles, inheriting the moving bone velocity at the hem', () => {
+    const s = crossing();
+    const drop = s.catchDrop()!;
+    const y = drop.position.y;
+    expect(drop.picked).toBeCloseTo(0.36 * 0.28, 9);
+    expect(coverAt(s.pool, s.host.layer - 1, 0, 1.4)).toBeGreaterThan(0.3);
+    const held = drop.remaining;
+    const initial = drop.position.clone();
+    for (let i = 0; i < 90 && !drop.ready; ++i) {
+      s.host.root.position.x += 0.01;
+      s.host.root.updateMatrixWorld(true);
+      drop.advance(1 / 60);
+    }
+    expect(drop.ready).toBe(true);
+    expect(drop.remaining).toBeLessThan(held);
+    expect(drop.remaining).toBeGreaterThan(0.05);
+    expect(drop.position.x).toBeGreaterThan(initial.x + 0.25);
+    expect(drop.position.y).toBeLessThan(y - 0.6);
+    expect(drop.velocity.x).toBeCloseTo(0.6, 2);
+    expect(frontCover(s.pool, s.host.layer - 1).lowY).toBeLessThan(0.69);
+    expect(s.blood.drip).not.toHaveBeenCalled();
+    expect(s.blood.droplet).not.toHaveBeenCalled();
+    expect(s.field.dropletsSpawned).toBe(0);
+    drop.release();
+  });
+
+  it('stops at intervening geometry, ignores the emitter and honours the visibility and detail budgets', () => {
+    const s = crossing();
+    expect(s.catchDrop(0.02)).toBeNull();
+    expect(s.host.layer).toBe(0);
+    expect(s.catchDrop(0.08, s.point)).toBeNull();
+    s.e.scriptedNpc = true;
+    expect(s.catchDrop()).toBeNull();
+    s.e.scriptedNpc = false;
+    s.render.dynamicResolution.starved = true;
+    expect(s.catchDrop()).toBeNull();
+    s.render.dynamicResolution.starved = false;
+    s.render.qualityLevel = 1;
+    expect(s.catchDrop()).toBeNull();
+    s.render.qualityLevel = 2;
+    const prior = Gore6.carried;
+    try {
+      Gore6.carried = false;
+      expect(s.catchDrop()).toBeNull();
+      Gore6.carried = prior;
+      expect(s.raycastCharacter).toHaveBeenCalledTimes(1);
+      // The one precise query at this setting has already been spent.
+      expect(s.catchDrop()).toBeNull();
+      Object.assign(s.ctx.time, { frame: 1 });
+      expect(s.catchDrop()).toBeTruthy();
+      Object.assign(s.ctx.time, { frame: 2 });
+      expect(s.catchDrop()).toBeNull();
+      expect(s.raycastCharacter).toHaveBeenCalledTimes(2);
+    } finally { Gore6.carried = prior; }
+  });
+
+  it('does not refill an earlier contact and stops tracking a pooled or hidden body', () => {
+    const s = crossing();
+    const a = s.catchDrop()!, b = s.catchDrop()!, c = s.catchDrop()!;
+    expect(a.picked).toBeGreaterThan(0);
+    expect(b.picked).toBe(0);
+    expect(c.picked).toBe(0);
+    expect(s.catchDrop()).toBeNull();
+    Object.assign(s.host, { epoch: 2 });
+    a.advance(0.02);
+    expect(a.remaining).toBe(0);
+    expect(a.ready).toBe(false);
+    s.host.root.visible = false;
+    b.advance(0.02);
+    expect(b.remaining).toBe(0);
+    s.field.clear();
+    c.advance(0.02);
+    expect(c.remaining).toBe(0);
+    expect(s.blood.drip).not.toHaveBeenCalled();
+  });
+});
 
 describe('lying in a blood pool', () => {
   it('wicks up from contact over seconds, even after the body moves, without covering up fresh hits', () => {

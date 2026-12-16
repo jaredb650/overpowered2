@@ -6,6 +6,7 @@ import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
 import { WetContacts } from '../gore/wetContact';
+import { wetFields } from '../gore/wetBindings';
 import { Physics } from '../physics/Physics';
 import { Decals } from '../render/Decals';
 import type { MaterialPatcher } from '../render/materials/patch';
@@ -581,6 +582,67 @@ function checked(f: Fixture, until: number, start = 0, hz = 60) {
 }
 
 describe('one finite load through the air, moving supports and pickup', () => {
+  function receiver(f: Fixture) {
+    const rider = {
+      position: v(0.12, 1.25, 0.86), velocity: v(0.65, -0.4, 0), normal: v(0, 0, 1),
+      picked: 0.09, remaining: 0.2, ready: false, release: vi.fn(),
+      advance: vi.fn(() => { rider.remaining -= 0.01; }),
+    };
+    const intercept = vi.fn(() => rider);
+    Object.assign(f.wet, { walker: { intercept } });
+    wetFields.set(f.physics, f.wet);
+    release(f, v(0, 1.25, 1), v(0, 0, -1.3));
+    f.tick(0.04);
+    return { rider, intercept };
+  }
+
+  it('moves the same drop between air, a worn surface and the ground, without funding it twice', async () => {
+    const f = await fixture(), { flights } = f.liquid.runoff;
+    const { rider, intercept } = receiver(f);
+    expect(flights.stats.caught).toBe(1);
+    expect(f.liquid.balance()).toMatchObject({ issued: 0.38, air: 0, surface: 0.2, picked: 0.09 });
+    expect(f.liquid.balance().residue).toBeCloseTo(0.09, 8);
+    expect(f.hose.mesh.geometry.drawRange.count).toBe(6 * 6);
+    const attr = f.hose.mesh.geometry.getAttribute('position');
+    for (let i = 0; i < 14; ++i) {
+      const p = new Vector3().fromBufferAttribute(attr, i);
+      expect(p.z).toBeGreaterThan(rider.position.z);
+      expect(p.distanceTo(rider.position)).toBeLessThan(0.075);
+    }
+    flights.pressure(0.09, rider.position, null, 1.2, 4);
+    expect(flights.stats.turned).toBe(0);
+    f.tick(0.1);
+    expect(flights.worn).toBeCloseTo(0.19);
+    rider.ready = true;
+    f.tick(0.12);
+    expect(flights.worn).toBe(0);
+    expect(flights.stats.resumed).toBe(1);
+    expect(f.liquid.balance().air).toBeCloseTo(0.18, 8);
+    checked(f, 1.2, 0.14);
+    expect(flights.stats.landed).toBe(1);
+    expect(f.liquid.balance().surface).toBeCloseTo(0.18, 8);
+    checked(f, 3.4, 1.22);
+    expect(f.liquid.balance().pooled).toBeGreaterThan(0);
+    expect(rider.release).toHaveBeenCalledTimes(1);
+    expect(intercept).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a borrowed walker on stall, starvation, absorption or reset', async () => {
+    for (const why of ['stall', 'starved', 'absorbed', 'reset']) {
+      const f = await fixture(), { flights } = f.liquid.runoff;
+      const { rider } = receiver(f);
+      if (why === 'starved') f.render.dynamicResolution.starved = true;
+      if (why === 'absorbed') rider.advance.mockImplementation(() => { rider.remaining = 0; });
+      if (why === 'reset') f.liquid.clear();
+      f.tick(why === 'stall' ? 0.34 : 0.08);
+      expect(rider.release).toHaveBeenCalledTimes(1);
+      expect(flights.stats.live).toBe(0);
+      expect(flights.stats.resumed).toBe(0);
+      expect(f.liquid.balance().lost).toBeCloseTo(why === 'stall' || why === 'starved' ? 0.2 : 0);
+      expect(f.liquid.balance().error).toBeCloseTo(0, 8);
+    }
+  });
+
   it('keeps the launched volume through pinch, free-flight shear, landing and drying without another random draw', async () => {
     const f = await fixture();
     const rng = vi.spyOn(Math, 'random');

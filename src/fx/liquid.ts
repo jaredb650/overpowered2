@@ -68,6 +68,7 @@ class Finger {
 }
 
 class Sheet {
+  readonly source = new THREE.Vector3();
   readonly fingers = Array.from({ length: FINGERS }, () => new Finger());
   readonly plane: BloodWall = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0 };
   wall: BloodWall | null = null;
@@ -148,6 +149,7 @@ export class LiquidSheets {
     up.crossVectors(axis, right);
 
     s.birth = bloodNow;
+    s.source.copy(point);
     s.age = 0;
     s.count = close ? FINGERS : 4;
     s.tone = kind === 'bullet' || kind === 'shotgun' ? BLOOD_TONE.wound : BLOOD_TONE.arterial;
@@ -442,7 +444,7 @@ export class LiquidSheets {
       // once. Overload stays in the original particle ring, with only
       // the old traced tips eligible for a supported landing.
       if ((tip || this.runoff.flights.stats.live < 4) &&
-          this.runoff.flights.release(at, p, v, ink, f.seed, tip ? 1.28 : 2.05)) {
+          this.runoff.flights.release(at, p, v, ink, f.seed, tip ? 1.28 : 2.05, 0, at + 3.6, false, s.source)) {
         this.stats.drops++;
         this.stats.booked++;
         return;
@@ -494,7 +496,8 @@ export class LiquidSheets {
     for (const s of this.sheets) for (let i = 0; i < s.count; i++) sheet += s.fingers[i]!.ink;
     const { stock, flights, flow, pools, wallInk } = this.runoff;
     const { issued, residue, spray, lost, picked } = stock;
-    const air = flights.ink + this.runoff.inlets.pending, surface = flow.ink, pooled = pools.ink;
+    const worn = flights.worn;
+    const air = flights.ink - worn + this.runoff.inlets.pending, surface = flow.ink + worn, pooled = pools.ink;
     const error = issued - (sheet + air + wallInk + surface + pooled + residue + spray + lost + picked);
     return { issued, sheet, air, wall: wallInk, surface, pooled, residue, spray, lost, picked, error };
   }

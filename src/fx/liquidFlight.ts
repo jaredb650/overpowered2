@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
 import { smoothstep } from '../core/math';
 import { wetFields } from '../gore/wetBindings';
+import type { CarriedDrop } from '../gore/airContact';
 import type { FxCore } from './core';
 import type { Stain } from './stains';
 
@@ -34,6 +35,9 @@ const center = new Vector3(), a = new Vector3(), b = new Vector3();
 const half = new Vector3(), inv = new Quaternion(), face = new Vector3();
 
 class Flight {
+  rider: CarriedDrop | null = null;
+  visited = false;
+  readonly source = new Vector3();
   readonly origin = new Vector3();
   readonly speed = new Vector3();
   ink = 0;
@@ -69,17 +73,18 @@ export class LiquidFlights {
   private readonly contact: Stain = { at: 0, floor: 0, captured: false, live: false, position: new Vector3(),
     normal: new Vector3(), velocity: new Vector3(), size: 0, how: 'drop' };
   private cursor = 0;
-  readonly stats = { live: 0, landed: 0, turned: 0, spills: 0, longest: 0 };
+  readonly stats = { live: 0, landed: 0, turned: 0, spills: 0, longest: 0, caught: 0, resumed: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory, private readonly takeProbe: Probe,
     private readonly land: (now: number, stain: Stain, c: Collider, ink: number, hops: number, until: number) => void) {}
 
   release(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
-    hops = 0, until = start + 3.6, tread = false): boolean {
+    hops = 0, until = start + 3.6, tread = false, source = origin): boolean {
     // Reserve four places for liquid already travelling along a support.
     if (this.stats.live >= (hops ? this.slots.length : 12) || !(ink > 0) || until <= start || hops > HOPS) return false;
     const f = this.slots.find(slot => !slot.ink)!;
     f.origin.copy(origin);
+    f.source.copy(source);
     f.speed.copy(speed);
     f.start = f.checked = start;
     f.end = Math.min(start + 0.97, until);
@@ -89,6 +94,7 @@ export class LiquidFlights {
     f.hops = hops;
     f.until = until;
     f.struck = false;
+    f.visited = false;
     f.tread = tread;
     f.delay = 0;
     f.fresh = true;
@@ -100,10 +106,10 @@ export class LiquidFlights {
 
   pressure(now: number, point: Vector3, direction: Vector3 | null, radius: number, strength: number): void {
     for (const f of this.slots) {
-      if (!f.ink || f.struck || now <= f.start || now > f.end || now - f.checked > 0.24) continue;
+      if (!f.ink || f.rider || f.struck || now <= f.start || now > f.end || now - f.checked > 0.24) continue;
       // Never push a parcel past a piece of scenery we haven't tested.
       if (now > f.checked && !this.sweep(f, now)) continue;
-      if (!f.ink) continue;
+      if (!f.ink || f.rider) continue;
       f.sample(now, p, v);
       axis.subVectors(p, point);
       const d2 = axis.lengthSq();
@@ -123,8 +129,36 @@ export class LiquidFlights {
 
   private retire(f: Flight, lost: boolean): void {
     if (lost) this.stock.lost += f.ink;
+    f.rider?.release();
+    f.rider = null;
     f.ink = 0;
     this.stats.live--;
+  }
+
+  private ride(f: Flight, now: number): void {
+    const r = f.rider!;
+    r.advance(now - f.checked);
+    f.checked = now;
+    this.stock.residue += f.ink - r.remaining;
+    f.ink = r.remaining;
+    if (!f.ink || now >= f.until) {
+      this.retire(f, true);
+      return;
+    }
+    f.origin.copy(r.position);
+    if (!r.ready) return;
+    // Same seed, remaining load, probe budget and expiry. The new drop
+    // leaves with the moving sleeve and cannot intercept itself again.
+    f.speed.copy(r.velocity);
+    f.start = now;
+    f.end = Math.min(now + 0.97, f.until);
+    f.hops++;
+    f.tread = false;
+    f.delay = 0;
+    r.release();
+    f.rider = null;
+    this.stats.resumed++;
+    this.stats.longest = Math.max(this.stats.longest, f.hops);
   }
 
   private sweep(f: Flight, now: number): boolean {
@@ -136,7 +170,22 @@ export class LiquidFlights {
     const distance = axis.length();
     f.checked = end;
     const h = this.hit;
-    if (distance < 1e-7 || !this.core.ctx.physics.raycastInto(previous, axis.multiplyScalar(1 / distance), distance, CG.World, h)) {
+    const physics = this.core.ctx.physics;
+    const blocked = distance >= 1e-7 && physics.raycastInto(previous, axis.multiplyScalar(1 / distance), distance, CG.World, h);
+    if (!f.visited && f.hops < HOPS && distance > 1e-5 && end < f.until) {
+      const r = wetFields.get(physics)?.walker?.intercept(f.source, previous, axis, blocked ? h.distance : distance, f.ink);
+      if (r) {
+        f.visited = true;
+        f.rider = r;
+        this.stock.picked += r.picked;
+        this.stock.residue += f.ink - r.remaining - r.picked;
+        f.ink = r.remaining;
+        f.origin.copy(r.position);
+        this.stats.caught++;
+        return true;
+      }
+    }
+    if (!blocked) {
       if (now >= f.end) this.retire(f, true);
       return true;
     }
@@ -222,6 +271,35 @@ export class LiquidFlights {
     this.hit.point.copy(previous).addScaledVector(axis, -depth);
   }
 
+  /** The rounded leading end rides on the fitted normal while the
+   * narrowing tail sits close to the streak. The existing ribbon pass
+   * supplies depth testing and wet highlights even on a moving sleeve. */
+  private drawAttached(f: Flight, eye: Vector3): void {
+    const { position, normal } = f.rider!;
+    toEye.subVectors(eye, position);
+    if (normal.dot(toEye) <= 0) return;
+    forward.set(0, -1, 0).projectOnPlane(normal);
+    const flow = forward.length();
+    if (flow < 1e-4) forward.set(1, 0, 0);
+    forward.normalize();
+    across.crossVectors(forward, toEye);
+    if (across.lengthSq() < 1e-7) return;
+    across.normalize();
+    const radius = Math.min(0.016, 0.091 * sizeOf(f.ink)) * smoothstep(0.1, 0.33, toEye.length());
+    if (radius < 0.0002) return;
+    const length = radius * (2.4 + 2.5 * flow);
+    for (let i = 0; i < PAIRS; ++i) {
+      const u = i / (PAIRS - 1);
+      const k = 0.22 + 0.78 * Math.exp(-10 * (u - 0.25) ** 2);
+      const width = radius * k;
+      center.copy(position).addScaledVector(normal, radius * (0.25 + 0.48 * k))
+        .addScaledVector(forward, radius - length * u);
+      a.copy(center).addScaledVector(across, -width);
+      b.copy(center).addScaledVector(across, width);
+      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, -1, width, u * length / radius, (1 - u) * length / radius);
+    }
+  }
+
   private draw(f: Flight, now: number, eye: Vector3, count: number): void {
     f.sample(now, p, v);
     const speed = v.length();
@@ -272,7 +350,17 @@ export class LiquidFlights {
         this.retire(f, true);
         continue;
       }
-      if (now > f.checked && !this.sweep(f, now) && next === -1) next = i;
+      if (now > f.checked) {
+        if (f.rider) this.ride(f, now);
+        else if (!this.sweep(f, now) && next === -1) next = i;
+      }
+      if (f.rider) {
+        if (pairs >= PAIRS) {
+          this.drawAttached(f, eye);
+          pairs -= PAIRS;
+        }
+        continue;
+      }
       const need = f.tread ? TREAD_PAIRS : PAIRS;
       if (!f.ink || pairs < need || now > f.end) continue;
       // With eight drops and five rays, drawing the last tested sample
@@ -292,8 +380,19 @@ export class LiquidFlights {
     return total;
   }
 
+  get worn(): number {
+    let total = 0;
+    for (const f of this.slots) if (f.rider) total += f.ink;
+    return total;
+  }
+
   clear(): void {
-    for (const f of this.slots) f.ink = 0;
+    for (const f of this.slots) {
+      f.rider?.release();
+      f.rider = null;
+      f.ink = 0;
+    }
+    this.stats.caught = this.stats.resumed = 0;
     this.cursor = this.stats.live = this.stats.landed = this.stats.turned = this.stats.spills = this.stats.longest = 0;
   }
 }
