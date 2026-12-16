@@ -50,6 +50,10 @@ class Pool {
   readonly axis = new Vector3();
   readonly previous = new Vector3();
   readonly center = new Vector3();
+  readonly velocity = new Vector3();
+  sampled = 0;
+  death = false;
+  outlet?: object;
   // Support identity outlives a filter join, a moving seam and even
   // eviction of the sender's field. Never follow links recursively.
   readonly upstream: Collider[] = [];
@@ -109,7 +113,10 @@ export class LiquidPools {
   private readonly beds: PoolBed[] = [];
   private batch = {};
   private cursor = 0;
+  private deathsAt = -1;
+  private starts = 0;
   readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0,
+    deaths: 0, refused: 0, falls: 0,
     fields: 0, scans: 0, confined: 0, displaced: 0, plants: 0, seams: 0, drains: 0, drained: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory,
@@ -141,15 +148,56 @@ export class LiquidPools {
     this.stats.fields++;
   }
 
+  private unstable(c: Collider): boolean {
+    const body = c.parent();
+    return (!!body && !body.isFixed()) || !!this.core.ctx.world?.objects?.unstableSupport?.(c);
+  }
+
+  /** Use the body's existing floor probe. Ordinary ground keeps the
+   * original long spread. A lip or movable face gets one bounded charge,
+   * equal to the final contact supply of the old growing wet spot. */
+  deathPool(now: number, h: RayHit, diameter: number, angle: number, seed: number): 'placed' | 'busy' | false {
+    const { physics, render } = this.core.ctx;
+    const c = h.collider;
+    if (!Gore6.reservoir || !Gore6.liquid || !Gore5.liquid || !Gore4.liquid || !DevFlags.poolFlow ||
+        !DevFlags.liquidSheets || this.core.stains.capturing || (render.qualityLevel ?? 0) < 1 ||
+        render.dynamicResolution?.starved || !render.decals.shapePool || !render.decals.placePool ||
+        !c || h.normal.y < 0.6 || !c.isValid() || !c.isEnabled() || c.shapeType() !== physics.R.ShapeType.Cuboid ||
+        !c.halfExtents(half)) return false;
+    c.rotation(rotation);
+    if (normal.copy(up).applyQuaternion(rotation).dot(h.normal) < 0.999) return false;
+    c.translation(pos);
+    local.subVectors(h.point, pos).applyQuaternion(inverse.copy(rotation).invert());
+    const radius = diameter * 0.5;
+    const room = Math.min(half.x - Math.abs(local.x), half.z - Math.abs(local.z));
+    if (room >= radius * 1.06 && !this.unstable(c)) return false;
+    // Never retry under pressure or make an unowned world mark. A full
+    // bank may merge on this face, but cannot evict a different dose.
+    if (now !== this.deathsAt) { this.deathsAt = now; this.starts = 0; }
+    const ink = Math.min(4, 0.32 + radius * radius * 10);
+    impulse.set(Math.sin(angle), 0, Math.cos(angle));
+    if (this.starts++ >= 2 || !this.collect(now, h.point, h.normal, impulse, ink, seed, c, false, 0, undefined, 'death')) {
+      this.stats.refused++;
+      return 'busy';
+    }
+    this.stock.issued += ink;
+    this.stats.deaths++;
+    return 'placed';
+  }
+
   /** Merge only on the same physical face. A seam between two moving
    * panels remains a seam even while the two boxes touch. */
   collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider,
-    carried = false, hops = 0, fromEdge?: Pool): boolean {
+    carried = false, hops = 0, fromEdge?: Pool, source?: object | 'death'): boolean {
     const { decals } = this.core.ctx.render;
+    const outlet = source === 'death' ? undefined : source;
     if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
         c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return false;
     c.rotation(rotation);
     if (normal.copy(up).applyQuaternion(rotation).dot(n) < 0.999) return false;
+    // A second moving shelf can catch a spill. Its terminal hop stays
+    // terminal, but its wet mark must travel and retire with that shelf.
+    const death = source === 'death' || !!(outlet && this.unstable(c));
     inverse.copy(rotation).invert();
     c.translation(pos);
     local.subVectors(p, pos).applyQuaternion(inverse);
@@ -175,12 +223,13 @@ export class LiquidPools {
       // On a narrow shelf the ellipse radius can be only a few cm.
       // Reuse the same field for the whole adjoining wet band. Keep
       // the gap ray below so a rail still divides the two deposits.
-      if (gap > r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11) &&
-          !(fromEdge && r.dose.bed && r.upstream.includes(fromEdge.support.collider!))) continue;
+      const sameBand = r.dose.bed && ((outlet && r.outlet === outlet) ||
+        (fromEdge && r.upstream.includes(fromEdge.support.collider!)));
+      if (gap > r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11) && !sameBand) continue;
       if (gap > 0.022) {
         across.copy(p).addScaledVector(n, 0.008);
         impulse.copy(direction).normalize().negate().applyQuaternion(rotation);
-        if (!this.takeProbe()) {
+        if (!this.takeProbe(source === 'death' ? 2 : 6)) {
           if (fromEdge) return false;
           continue;
         }
@@ -207,6 +256,8 @@ export class LiquidPools {
       r.initial = r.radius;
       r.from = now;
       r.dose.ink += ink;
+      if (death || fromEdge?.death || (r.outlet && moved)) r.death = true;
+      if (outlet) r.outlet = outlet;
       r.peak = Math.max(r.peak, r.dose.ink);
       r.until = now + 8;
       r.aspect = 1.16 + 0.21 * Math.min(1, speed);
@@ -218,7 +269,7 @@ export class LiquidPools {
       this.stats.merged++;
       return true;
     }
-    if (fromEdge && !free) return false;
+    if ((fromEdge || source) && !free) return false;
     const r = free ?? oldest;
     if (!free) this.retire(r);
     r.support.hold(c);
@@ -232,6 +283,10 @@ export class LiquidPools {
     r.reported = 0;
     r.seed = seed;
     r.carried = carried;
+    r.death = death || !!fromEdge?.death;
+    r.outlet = outlet;
+    r.velocity.setScalar(0);
+    r.sampled = now;
     if (carried) this.stats.carried++;
     r.dose = new Dose(this.stock, ink, r.support, this.batch);
     this.field(r, now);
@@ -258,7 +313,7 @@ export class LiquidPools {
     // Small, distant and overflow spots keep the conservative ellipse.
     // The detailed path clips cells to the face and spends a wet edge.
     local.copy(r.previous).lerp(r.local, t);
-    const clearance = Math.min(length * 0.65, h.x, h.z);
+    const clearance = Math.min(length * (r.death ? 0.72 : 0.65), h.x, h.z);
     local.x = clamp(local.x, -h.x + clearance, h.x - clearance);
     local.z = clamp(local.z, -h.z + clearance, h.z - clearance);
     const bed = r.dose.bed;
@@ -270,7 +325,7 @@ export class LiquidPools {
       length = bed.length * 0.70;
       width = bed.width * 0.70;
     }
-    if (!render.decals.shapePool?.(r.handle, pos, normal, axis, length, width, pulse, r.pull * (1 - 0.68 * t), bed)) {
+    if (!render.decals.shapePool?.(r.handle, pos, normal, axis, length, width, pulse, r.pull * (1 - 0.68 * t), bed, r.death)) {
       this.retire(r, true);
       return;
     }
@@ -278,7 +333,7 @@ export class LiquidPools {
     // The earlier transfer path only knows single-use impressions.
     const shared = Gore6.transfer;
     const pickup = shared && bed ? bed.radius : r.radius;
-    if (Gore4.transfer && DevFlags.wetTransfer && gore?.sheetDeposit && r.dose.ink >= 0.08 &&
+    if (Gore4.transfer && DevFlags.wetTransfer && (shared || (!r.death && !r.outlet)) && gore?.sheetDeposit && r.dose.ink >= 0.08 &&
         (!r.reported || (shared && (pulse || t === 1 || Math.abs(r.reported - pickup) > 0.009)))) {
       gore.sheetDeposit(pos, normal, pickup, r.dose.ink, r.support.collider, r.dose);
       if (!r.reported) this.stats.supplied++;
@@ -297,6 +352,7 @@ export class LiquidPools {
   }
 
   private retire(r: Pool, invalid = false): void {
+    invalid ||= r.death;
     if (r.dose.bed) {
       this.releaseBed(r);
       if (!invalid && !r.carried) this.core.ctx.render.decals.settlePool?.(r.handle);
@@ -305,8 +361,30 @@ export class LiquidPools {
     this.stock.residue += r.dose.ink;
     r.dose.ink = 0;
     r.support.collider = null;
+    r.outlet = undefined;
     r.upstream.length = r.hops = 0;
     this.stats.live--;
+  }
+
+  /** Losing the face frees the remaining liquid at a real wet point.
+   * Give it the support's last velocity and one terminal flight. An
+   * unavailable flight slot is a final loss, never a deferred source. */
+  private fall(r: Pool, now: number): void {
+    const ink = r.dose.ink;
+    const { render } = this.core.ctx;
+    if (!r.death || now >= r.until || ink < 0.024 || r.hops >= HOPS || !Gore6.reservoir ||
+        render.qualityLevel === 0 || render.dynamicResolution?.starved || this.core.stains.capturing) return;
+    const s = r.support;
+    if (!r.dose.bed?.nearest(r.center, local)) local.copy(r.center);
+    normal.copy(up).applyQuaternion(s.rotation);
+    pos.copy(local).applyQuaternion(s.rotation).add(s.center).addScaledVector(normal, 0.006);
+    if (eye.distanceToSquared(pos) > 49) return;
+    impulse.copy(r.velocity);
+    impulse.y -= 0.18;
+    if (normal.y < 0.6) impulse.projectOnPlane(normal).addScaledVector(normal, 0.45);
+    if (this.flights.spill(now, pos, impulse, ink, r.seed, r.dose)) this.stats.falls++;
+    else this.stock.lost += ink;
+    r.dose.ink = 0;
   }
 
   /** At an outlet check the actual surface beyond the edge. A flush
@@ -338,11 +416,17 @@ export class LiquidPools {
       if (!this.overLip(now, r.support.collider!, pos, direction, ink, r.seed)) {
         impulse.copy(direction).multiplyScalar(0.15);
         impulse.y -= 0.14;
-        if (!this.flights.release(now, across, impulse, ink, r.seed, 1.42, HOPS, now + 1.1)) return false;
+        if (r.death) {
+          if (!this.flights.spill(now, across, impulse, ink, r.seed, r.dose)) return false;
+        } else if (!this.flights.release(now, across, impulse, ink, r.seed, 1.42, HOPS, now + 1.1)) return false;
       }
       this.stats.drains++;
     }
     b.debit(now, found);
+    // A steep lip sheds successive tongues while the receding film stays
+    // on the panel. Every tongue still needs a checked outlet, a flight
+    // slot and its actual share of the cells at that edge.
+    if (r.death && !found) b.drainAt = now + Math.max(0.066, 0.32 * normal.copy(up).applyQuaternion(q).y ** 2);
     r.dose.ink -= ink;
     this.stats.drained += ink;
     return true;
@@ -359,22 +443,38 @@ export class LiquidPools {
       const r = this.slots[index]!;
       const s = r.support, c = s.collider;
       if (!c) continue;
-      if (!decals.shapePool?.(r.handle) || !c.isValid() || !c.isEnabled() ||
-          !c.halfExtents(half) || !r.half.equals(half)) {
+      if (!decals.shapePool?.(r.handle)) {
+        this.retire(r, true);
+        continue;
+      }
+      if (!c.isValid() || !c.isEnabled() || !c.halfExtents(half) || !r.half.equals(half)) {
+        this.fall(r, now);
         this.retire(r, true);
         continue;
       }
       c.translation(pos);
       c.rotation(rotation);
       const moved = !s.center.equals(pos) || !s.rotation.equals(rotation);
+      if (r.death && now > r.sampled) {
+        const dt = now - r.sampled;
+        r.sampled = now;
+        if (moved && dt <= 0.24) {
+          // Compare the same local point, excluding the pool's spread.
+          local.copy(r.center).applyQuaternion(s.rotation).add(s.center);
+          r.velocity.copy(r.center).applyQuaternion(rotation).add(pos).sub(local).divideScalar(dt).clampLength(0, 3);
+        } else r.velocity.setScalar(0);
+      }
       if (moved) {
         if (!r.carried) this.stats.carried++;
         r.carried = true;
+        if (r.outlet) r.death = true;
         r.dose.bed?.move(now, rotation);
         s.center.copy(pos);
         s.rotation.copy(rotation);
       }
-      if (now >= r.until || normal.copy(up).applyQuaternion(rotation).y < 0.6) {
+      const slope = normal.copy(up).applyQuaternion(rotation).y;
+      if (now >= r.until || slope < (r.death && r.dose.bed ? 0 : 0.6)) {
+        this.fall(r, now);
         this.retire(r);
         continue;
       }
@@ -470,6 +570,8 @@ export class LiquidPools {
     this.batch = {};
     for (const r of this.slots) if (r.support.collider) this.retire(r, true);
     const s = this.stats;
+    this.deathsAt = -1;
+    this.starts = s.deaths = s.refused = s.falls = 0;
     s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;
     s.fields = s.scans = s.confined = s.displaced = s.plants = s.seams = s.drains = s.drained = this.cursor = 0;
   }

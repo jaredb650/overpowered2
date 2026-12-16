@@ -230,7 +230,7 @@ declare module '../core/contracts' {
     /** Same handle throughout a moving local pool's lifetime. No position
      * checks ownership, a zero length hides the slot on support removal. */
     shapePool?(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
-      length?: number, width?: number, strike?: boolean, pull?: number, field?: PoolField): boolean;
+      length?: number, width?: number, strike?: boolean, pull?: number, field?: PoolField, transient?: boolean): boolean;
     /**
      * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
      * Set `ripple = true` only when a drop or stream lands inside an existing pour pool; death pools never ripple.
@@ -1282,7 +1282,7 @@ export class Decals implements DecalSystem {
    * original outline seed and clock, and never link it to an unrelated
    * world-space neighbour through the neck cache of ordinary pour pools. */
   shapePool(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
-    length = 0, width = 0, strike = false, pull = 0, field?: PoolField): boolean {
+    length = 0, width = 0, strike = false, pull = 0, field?: PoolField, transient = false): boolean {
     const at = handle & 0x3fff, gen = handle >>> 14, r = this.bloodRing;
     if (!gen || at >= r.live || this.poolGen[at] !== gen) return false;
     if (!p) return true;
@@ -1293,6 +1293,7 @@ export class Decals implements DecalSystem {
       this.markLooseMat(i, r);
       return true;
     }
+    if (transient) this.floor.skipBake(i);
     _stampAxis.copy(axis).multiplyScalar(length / 0.70).toArray(m, o);
     _stampSide.crossVectors(n, axis).multiplyScalar(width / 0.70).toArray(m, o + 4);
     n.toArray(m, o + 8);

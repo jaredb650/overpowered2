@@ -133,6 +133,7 @@ interface PourPoint {
   nextMoveDropAt: number;
   /** Cached floor hit below this lip. */
   hasFloor: boolean;
+  floor: number | null;
   floorX: number;
   floorY: number;
   floorZ: number;
@@ -164,8 +165,12 @@ interface PourPoint {
   seed: number;
 }
 
+interface DeathDeposit { floor?: number }
+
 interface FallingDrop {
   active: boolean;
+  deposit?: DeathDeposit;
+  floor: number | null;
   x: number;
   y: number;
   z: number;
@@ -261,6 +266,7 @@ function makePoint(): PourPoint {
     horizSpeed: 0,
     nextMoveDropAt: -10,
     hasFloor: false,
+    floor: null,
     floorX: 0, floorY: 0, floorZ: 0,
     floorNx: 0, floorNy: 1, floorNz: 0,
     nextFloorRayAt: -10,
@@ -289,6 +295,7 @@ function makePoint(): PourPoint {
 function makeDrop(): FallingDrop {
   return {
     active: false,
+    floor: null,
     x: 0, y: 0, z: 0,
     vx: 0, vy: 0, vz: 0,
     floorY: 0,
@@ -356,6 +363,9 @@ export class PourField {
   private readonly lips: PourPoint[] = Array.from({ length: PourTuning.maxPoints }, makePoint);
   private readonly drops: FallingDrop[] = Array.from({ length: PourTuning.maxDrops }, makeDrop);
   private readonly pools: PourPool[] = Array.from({ length: PourTuning.maxPools }, makePool);
+  // A deposit belongs to this death even after its liquid has drained,
+  // expired or been evicted. Never retain the body or the collider.
+  private handed = new WeakMap<THREE.Object3D, DeathDeposit>();
   private readonly drySeeds: DryDropSeed[] = Array.from({ length: DRY_DROP_SEEDS }, makeDrySeed);
   private dropCursor = 0;
   private drySeedCursor = 0;
@@ -544,6 +554,7 @@ export class PourField {
     p.horizSpeed = 0;
     p.nextMoveDropAt = -10;
     p.hasFloor = false;
+    p.floor = null;
     p.floorX = wx;
     p.floorY = 0;
     p.floorZ = wz;
@@ -603,6 +614,7 @@ export class PourField {
       if (p.active && p.owner === char.root && (!mask || mask[p.boneIdx])) this.retirePoint(p);
     }
     if (mask) return;
+    this.handed.delete(char.root);
     for (let i = 0; i < this.pools.length; i++) {
       const p = this.pools[i]!;
       if (p.active && p.owner === char.root) p.owner = null;
@@ -614,6 +626,7 @@ export class PourField {
     p.char = null;
     p.owner = null;
     p.bone = null;
+    p.floor = null;
     p.inFlightVolume = 0;
     p.beadProgress = 0;
     p.beadDia = 0;
@@ -670,6 +683,7 @@ export class PourField {
         p.lastRayZ = p.wz;
         if (this.ctx.physics.raycastInto(_v.set(p.wx, p.wy + 0.03, p.wz), _down, 3.6, CG.World, _hit)) {
           p.hasFloor = true;
+          p.floor = _hit.collider?.handle ?? null;
           p.floorX = _hit.point.x;
           p.floorY = _hit.point.y;
           p.floorZ = _hit.point.z;
@@ -678,6 +692,7 @@ export class PourField {
           p.floorNz = _hit.normal.z;
         } else {
           p.hasFloor = false;
+          p.floor = null;
           p.floorY = -Infinity;
         }
       }
@@ -689,6 +704,9 @@ export class PourField {
       p.recentStreaks = recent;
 
       const dropHeight = p.hasFloor ? p.wy - p.floorY : 1.0;
+      // The measured dose includes the body's own slow drips here.
+      // Keep the fall and splash, but never start a second fixed stain.
+      const included = p.hasFloor && this.handed.get(p.owner)?.floor === p.floor;
 
       // Drip <-> Stream state machine with hysteresis.
       if (p.mode === 'drip') {
@@ -708,7 +726,7 @@ export class PourField {
           // Drop any remaining mid-air column volume so blood is conserved when thinning back to drips.
           if (p.inFlightVolume > 0.01) {
             if (p.hasFloor && dropHeight <= T.minDropHeight) {
-              if (p.floorNy > 0.55) this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, p.inFlightVolume, now, false);
+              if (!included && p.floorNy > 0.55) this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, p.inFlightVolume, now, false);
             } else {
               this.spawnDrop(p, p.inFlightVolume, T.streamMinWidth);
             }
@@ -746,7 +764,7 @@ export class PourField {
           if (p.inFlightVolume > 0) {
             const land = Math.min(p.inFlightVolume, Math.max(take, p.inFlightVolume * 8 * stepDt));
             p.inFlightVolume = Math.max(0, p.inFlightVolume - land);
-            if (land > 0) {
+            if (land > 0 && !included) {
               if (moving) {
                 // Flying/sliding/tumbling body: paint throttled directional droplets, NEVER round polka-dot pools.
                 if (now >= p.nextMoveDropAt) {
@@ -782,7 +800,7 @@ export class PourField {
 
             if (p.hasFloor && dropHeight <= T.minDropHeight) {
               // Lip practically touching floor: feed pool directly without airborne drop.
-              if (p.floorNy > 0.55 && dropVol > 0) {
+              if (!included && p.floorNy > 0.55 && dropVol > 0) {
                 this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, dropVol, now, false);
               }
             } else {
@@ -852,10 +870,23 @@ export class PourField {
     }
   }
 
+  private depositOf(owner: THREE.Object3D): DeathDeposit {
+    let d = this.handed.get(owner);
+    if (!d) {
+      d = {};
+      this.handed.set(owner, d);
+    }
+    return d;
+  }
+
   private spawnDrop(p: PourPoint, volume: number, diameter: number): void {
     const d = this.drops[this.dropCursor]!;
     this.dropCursor = (this.dropCursor + 1) % this.drops.length;
     d.active = true;
+    // The body can settle between release and impact. Keep its deposit
+    // through that interval without retaining the character or collider.
+    d.deposit = Gore6.reservoir && p.owner && p.floor !== null ? this.depositOf(p.owner) : undefined;
+    d.floor = p.floor;
     d.x = p.wx;
     d.y = p.wy - diameter * 0.9;
     d.z = p.wz;
@@ -887,7 +918,7 @@ export class PourField {
         d.active = false;
         this.dropsLanded++;
         if (d.floorNy > 0.55) {
-          this.depositToPool(d.x, d.floorY, d.z, d.floorNx, d.floorNy, d.floorNz, d.volume, now, false);
+          if (d.deposit?.floor !== d.floor) this.depositToPool(d.x, d.floorY, d.z, d.floorNx, d.floorNy, d.floorNz, d.volume, now, false);
           this.emitSplash(d.x, d.floorY, d.z, false);
         }
       } else if (d.age > 1.2) {
@@ -914,8 +945,9 @@ export class PourField {
     }
   }
 
-  /** True when `owner` already has an active death pool. */
+  /** True when `owner` has a growing floor pool or has spent its one dose. */
   hasDeathPool(owner: THREE.Object3D): boolean {
+    if (this.handed.get(owner)?.floor !== undefined) return true;
     for (let i = 0; i < this.pools.length; i++) {
       const p = this.pools[i]!;
       if (p.active && p.isDeath && p.owner === owner) return true;
@@ -953,6 +985,18 @@ export class PourField {
     // Align major axis along the lying body's torso axis (hips -> chest); for normal (0,1,0), Decals axisA = (sin(rot), 0, cos(rot)).
     const alongLen = Math.hypot(alongX, alongZ);
     const rot = alongLen > 1e-4 ? Math.atan2(alongX, alongZ) + (this.nextRand() - 0.5) * 0.24 : this.nextRand() * Math.PI * 2;
+
+    if (Gore6.reservoir && Gore6.streams && _hit.collider) {
+      const result = this.ctx.fx?.deathPool?.(_hit, targetDia, rot, rTarget);
+      if (result) {
+        this.depositOf(owner).floor = _hit.collider.handle;
+        if (result === 'placed') {
+          this.poolsCreated++;
+          this.deathPoolsCreated++;
+        }
+        return true;
+      }
+    }
 
     const slot = this.allocPoolSlot(now);
     if (!slot) return false;
@@ -1380,6 +1424,7 @@ export class PourField {
   }
 
   clear(): void {
+    this.handed = new WeakMap();
     this.marks.seed(MARK_SEED);
     this.strings.clear();
     this.parting.clear();

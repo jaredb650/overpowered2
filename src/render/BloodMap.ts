@@ -222,8 +222,8 @@ export class BloodMap {
     }
     this.limit = next;
     if (next === 0) this.queued = 0;
-    // What a dropped tile held may be baked again into one that is left.
-    this.baked.fill(0);
+    // Revisit baked stains, keeping support-local marks excluded.
+    for (let i = 0; i < this.baked.length; i++) if (this.baked[i] === 1) this.baked[i] = 0;
   }
 
   /** Stains waiting to be drawn into a tile. */
@@ -243,6 +243,10 @@ export class BloodMap {
     for (const t of this.tiles) if (t.live) n++;
     return n;
   }
+
+  /** Support-local marks cannot become fixed floor tiles. Retirement
+   * clears this same flag before the next occupant uses the slot. */
+  skipBake(slot: number): void { this.baked[slot] = 2; }
 
   /** The decal in `slot` is about to be overwritten: if it never got into a tile, it goes in now. */
   retire(slot: number): void {

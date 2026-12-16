@@ -160,16 +160,17 @@ export class SheetRunoff {
     s.normal.copy(h.normal);
     s.size = sizeOf(mobile);
     s.beadSeed ??= Math.abs(h.point.x * 3.1 + h.point.z * 17 + s.at * 2.8) % 1;
-    this.receive(now, s, h.collider, mobile, 0, s.at + 3.2, quiet);
+    this.receive(now, s, h.collider, mobile, 0, s.at + 3.2, undefined, quiet);
   };
 
   /** A tracked landing has one owner. If no run or pool can take it,
    * it ends as a quiet trace, with no second source in the stain queue. */
-  private readonly receive = (now: number, s: Stain, c: Collider, ink: number, hops: number, until: number, respond = true): void => {
+  private readonly receive = (now: number, s: Stain, c: Collider, ink: number, hops: number, until: number,
+    outlet?: object, respond = true): void => {
     const { position: p, normal: n, velocity: v, beadSeed: seed, size } = s;
     this.surface.hold(c);
     const carried = hops < HOPS && s.at + 0.12 < until && this.land(now, s, this.surface, ink, hops, until);
-    if (!carried && !this.pools.collect(now, p, n, v, ink, seed!, c, false, hops)) {
+    if (!carried && !this.pools.collect(now, p, n, v, ink, seed!, c, false, hops, undefined, outlet)) {
       this.core.ctx.render.decals.bead?.(p, n, size, seed!);
       this.stock.residue += ink;
     }

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
-  SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
+  RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { FxCore } from './core';
@@ -51,6 +51,8 @@ declare module '../core/contracts' {
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
     /** One squeeze against a verified supporting face. */
     organPress?(piece: PressedPiece, contact: OrganPress): boolean;
+    /** Take a death pool off the fixed floor path, including a final refusal under load. */
+    deathPool?(floor: RayHit, diameter: number, angle: number, seed: number): 'placed' | 'busy' | false;
     /** Take ownership of a measured part of a rotating tread's load. */
     treadDrop?(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean;
   }
@@ -316,6 +318,11 @@ class Fx implements FxSystem {
 
   organPress(piece: PressedPiece, contact: OrganPress): boolean {
     return this.core.liquid?.organPress(piece, contact) ?? false;
+  }
+
+  deathPool(floor: RayHit, diameter: number, angle: number, seed: number) {
+    const core = this.core;
+    return core?.liquid?.runoff.pools.deathPool(core.bloodNow, floor, diameter, angle, seed) ?? false;
   }
 
   treadDrop(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean {

@@ -28,7 +28,7 @@ export class Inventory {
 }
 
 const GRAVITY = -14;
-const PAIRS = 7, TREAD_PAIRS = 13;
+const PAIRS = 7, BROAD_PAIRS = 13;
 const p = new Vector3(), v = new Vector3(), axis = new Vector3(), across = new Vector3();
 const previous = new Vector3(), forward = new Vector3(), toEye = new Vector3();
 const center = new Vector3(), a = new Vector3(), b = new Vector3();
@@ -51,6 +51,8 @@ class Flight {
   struck = false;
   fresh = false;
   tread = false;
+  outlet?: object;
+  get broad(): boolean { return this.tread || !!this.outlet; }
   delay = 0;
 
   sample(at: number, out: Vector3, velocity?: Vector3): void {
@@ -76,10 +78,10 @@ export class LiquidFlights {
   readonly stats = { live: 0, landed: 0, turned: 0, spills: 0, longest: 0, caught: 0, resumed: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory, private readonly takeProbe: Probe,
-    private readonly land: (now: number, stain: Stain, c: Collider, ink: number, hops: number, until: number) => void) {}
+    private readonly land: (now: number, stain: Stain, c: Collider, ink: number, hops: number, until: number, outlet?: object) => void) {}
 
   release(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
-    hops = 0, until = start + 3.6, tread = false, source = origin): boolean {
+    hops = 0, until = start + 3.6, tread = false, source = origin, outlet?: object): boolean {
     // Reserve four places for liquid already travelling along a support.
     if (this.stats.live >= (hops ? this.slots.length : 12) || !(ink > 0) || until <= start || hops > HOPS) return false;
     const f = this.slots.find(slot => !slot.ink)!;
@@ -96,12 +98,19 @@ export class LiquidFlights {
     f.struck = false;
     f.visited = false;
     f.tread = tread;
+    f.outlet = outlet;
     f.delay = 0;
     f.fresh = true;
     this.stats.live++;
     if (hops) this.stats.spills++;
     this.stats.longest = Math.max(this.stats.longest, hops);
     return true;
+  }
+
+  /** A heavy fold from one wet rim. Use the broad liquid profile, with
+   * a terminal sweep and no wheel contact or repeat splash. */
+  spill(now: number, origin: Vector3, speed: Vector3, ink: number, seed: number, outlet: object): boolean {
+    return this.release(now, origin, speed, ink, seed, 1.42, HOPS, now + 1.1, false, origin, outlet);
   }
 
   pressure(now: number, point: Vector3, direction: Vector3 | null, radius: number, strength: number): void {
@@ -131,6 +140,7 @@ export class LiquidFlights {
     if (lost) this.stock.lost += f.ink;
     f.rider?.release();
     f.rider = null;
+    f.outlet = undefined;
     f.ink = 0;
     this.stats.live--;
   }
@@ -217,7 +227,7 @@ export class LiquidFlights {
     s.size = sizeOf(f.ink);
     s.beadSeed = f.seed;
     if (f.tread && Math.abs(s.normal.y) < 0.001) this.strikeWall(f, s, h.collider);
-    this.land(now, s, h.collider, f.ink, f.hops, f.until);
+    this.land(now, s, h.collider, f.ink, f.hops, f.until, f.outlet);
     this.stats.landed++;
     this.retire(f, false);
     return true;
@@ -313,27 +323,27 @@ export class LiquidFlights {
     const age = now - f.start;
     // A wet block peels a broad tongue that separates into a heavy
     // leading drop and a pair of smaller lobes along the same flight.
-    const tear = f.tread ? smoothstep(0.07, 0.29, age) : 0;
-    const history = f.tread ? 0.063 - 0.022 * tear : 0.027;
-    const length = Math.max(0.16 * size, Math.min(f.tread ? 0.32 : 0.136, speed * Math.min(age, history)));
+    const tear = f.broad ? smoothstep(0.07, 0.29, age) : 0;
+    const history = f.broad ? 0.063 - 0.022 * tear : 0.027;
+    const length = Math.max(0.16 * size, Math.min(f.broad ? 0.32 : 0.136, speed * Math.min(age, history)));
     // Stretch with speed, keeping a heavy, round leading end and breaking
     // the thinning thread into a satellite behind it.
     const stretch = smoothstep(0.017, 0.11, length);
-    const radius = size * (f.tread ? 0.16 - 0.025 * stretch : 0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
+    const radius = size * (f.broad ? 0.16 - 0.025 * stretch : 0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
     const tCap = Math.max(0.001, radius / length);
     for (let i = 0; i < count; ++i) {
       const u = i / (count - 1);
       const trail = speed > 0.2 ? Math.min(u * length / speed, now - f.start) : 0;
       f.sample(now - trail, center);
       center.addScaledVector(forward, radius * 0.65 - Math.max(0, u * length - trail * speed));
-      const bulb = f.tread
+      const bulb = f.broad
         ? Math.exp(-62 * (u - 0.11) ** 2) + 0.62 * Math.exp(-145 * (u - 0.62) ** 2) +
           0.31 * Math.exp(-214 * (u - 0.91) ** 2) + 0.41 * (1 - tear) * (1 - u)
         : Math.exp(-58 * (u - 0.16) ** 2) + 0.55 * Math.exp(-85 * (u - 0.83) ** 2);
-      const width = radius * (f.tread ? 1 + stretch * (bulb - 1) : 1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
+      const width = radius * (f.broad ? 1 + stretch * (bulb - 1) : 1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
       a.copy(center).addScaledVector(across, -width);
       b.copy(center).addScaledVector(across, width);
-      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, f.tread ? 0 : -1, width, u / tCap, (1 - u) / tCap);
+      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, f.broad ? 0 : -1, width, u / tCap, (1 - u) / tCap);
     }
   }
 
@@ -361,12 +371,12 @@ export class LiquidFlights {
         }
         continue;
       }
-      const need = f.tread ? TREAD_PAIRS : PAIRS;
+      const need = f.broad ? BROAD_PAIRS : PAIRS;
       if (!f.ink || pairs < need || now > f.end) continue;
       // With eight drops and five rays, drawing the last tested sample
       // would stall every other frame. Keep a short interpolation delay
       // until the bank clears. Never run ahead of a verified sweep.
-      if (f.tread) f.delay = Math.max(now - f.checked, f.delay * (this.stats.live > 5 ? 1 : 0.6));
+      if (f.broad) f.delay = Math.max(now - f.checked, f.delay * (this.stats.live > 5 ? 1 : 0.6));
       this.draw(f, Math.max(f.start, now - f.delay), eye, need);
       pairs -= need;
     }
@@ -390,6 +400,7 @@ export class LiquidFlights {
     for (const f of this.slots) {
       f.rider?.release();
       f.rider = null;
+      f.outlet = undefined;
       f.ink = 0;
     }
     this.stats.caught = this.stats.resumed = 0;
