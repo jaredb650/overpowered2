@@ -8,7 +8,7 @@ import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
 import { BodyVolumes, type VolumeState } from './anatomy/volumeField';
 import { VOLUME_TEXELS, type VolumeShape } from './anatomy/volumeShape';
-import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_IDENTITY, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
 import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
@@ -43,7 +43,12 @@ export class SurfaceWoundBook extends WoundBook {
     const at = this.first + (EXTRA_VOLUME - EXTRA_WOUNDS) * 4;
     if (at + VOLUME_TEXELS * 4 > this.texels.length) return;
     const shapes = this.anatomy.volumes;
-    if (shapes) return this.bulk = new BodyVolumes(shapes, this.texels, at, this.hidden, this.bones);
+    if (!shapes) return;
+    // Only a full instance texture owns its unused tail. A compact
+    // snapshot or a subarray can have different data immediately after it.
+    const tail = this.texels.length === BONE_TEXTURE_SIZE ** 2 * 4
+      ? this.first + (EXTRA_DRAW - EXTRA_WOUNDS) * 4 : this.texels.length;
+    return this.bulk = new BodyVolumes(shapes, this.texels, at, this.hidden, this.bones, tail);
   }
 
   get lastTissueAt(): number {

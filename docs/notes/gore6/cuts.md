@@ -18,6 +18,16 @@ The saved 246-frame movie plays at quarter speed, previous on the left. With `IN
 
 The block tests cut across all 20 edges and 12 pressure constraints between two sections. A new contact just above or below the division produces zero movement on the far side. A shorter stroke leaves a path around its end. Two overlapping strokes close it. A regression test fills both mark caches, bakes the body and restores it before the next contact. The character, wound, division and cavity suites passed 391 tests.
 
+## Intersecting cuts
+
+Each new plane stays if it separates a pair of corners that could still move together. A cell can divide at most seven times, leaving eight independent corners. Returning on an existing line costs no additional storage. Loading, interpolation, cross-joint attachments and surface bridges all honor the saved divisions. A pocket that no longer contains any corner carries no load.
+
+A single division still uses the existing component. Further divisions point to one or two spare texels at the end of the character's own texture. This leaves the texture size and the other material channels unchanged. A regular 17-bone rig has space for 148 four-plane records. When the spare area fills, the renderer uses the first division for the remaining cells. The physical simulation retains all divisions.
+
+The three-way block test visits all eight sections in three cut orders. Once the first movement settles, loading one corner leaves the other seven still. The tests also check the full seven-plane packing, fewer spare texels, copying, reload and release. 355 character and tissue tests passed.
+
+Use `INCISION_CROSS=1 INCISION_PAIR=1` for the 246-step renderer check. It deliberately overlaps 14 strokes at one site. In the same pose at step 193, rendering only the last plane per divided cell changed 67,486 pixels by at least 10 levels in one color channel. Restoring the full divisions changed 507 from the first draw. This measures the effect of different interpolation, including changes to reflections. It does not measure a physical gap in pixels.
+
 ## Bounds
 
-The solver keeps cumulative per-edge loss but draws one dividing plane per pressure cell. A second crossing can replace that cell's plane. The render mesh still requires a fitted opening to show a separate edge and still has a two-stroke detail limit. Thin features below cell spacing may weaken a few links without separating a whole cell. This pass does not detach an arbitrary chunk of a character's skinned mesh or change the rules for a gameplay severance.
+The render mesh still requires a fitted opening to show a separate edge and still has a two-stroke detail limit. Thin features below cell spacing may weaken a few links without separating a whole cell. This pass does not detach an arbitrary chunk of a character's skinned mesh or change the rules for a gameplay severance.

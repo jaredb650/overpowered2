@@ -13,8 +13,8 @@ export async function before(page) {
 
 export default async function incision(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(async ({ all, pair, rigid, angle, orbit }) => {
-    const strata = rigid ? (await import('/src/characters/anatomy/glsl.ts')).EXTRA_STRATA : 0;
+  const { samples, images } = await page.evaluate(async ({ all, pair, rigid, angle, orbit, cross }) => {
+    const { EXTRA_VOLUME, EXTRA_DRAW, EXTRA_STRATA: strata } = await import('/src/characters/anatomy/glsl.ts');
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -67,7 +67,13 @@ export default async function incision(page, { outDir }) {
         camera.lookAt(target);
         camera.updateMatrixWorld();
       }
-      if (i === 12 || i === 51 || i === 94) stroke(angle, i === 51);
+      if (cross) {
+        if ([5, 18, 28].includes(i)) stroke(angle, i === 18);
+        if ([55, 64, 75].includes(i)) stroke(-0.86);
+        if ([89, 96, 111].includes(i)) stroke(1.16);
+        if ([116, 124, 132].includes(i)) stroke(-0.36);
+        if (i === 145) stroke(angle);
+      } else if (i === 12 || i === 51 || i === 94) stroke(angle, i === 51);
       if (i === 150 || i === 164) {
         const point = new V(0.016, 1.424, 0.15392), normal = new V(-0.04207, 0.08561, 0.99544).normalize();
         c.wound({ kind: 0, bone: 2, family: 2, point, dir: normal.clone().negate(), radius: 0.0125, depth: 0.05,
@@ -84,14 +90,35 @@ export default async function incision(page, { outDir }) {
         split: section.plane?.filter(Boolean).length ?? 0, pressure: section.pressure.filter(Boolean).length } : {};
       const spans = c.root.getObjectByName('torn-surface');
       const kerfs = spans?.geometry.userData.kerfs ?? 0;
-      samples.push({ i, ...fields, kerfs, peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
+      const multi = [];
+      if (cross && section?.junction && shape && grid) {
+        const base = c.extras + EXTRA_VOLUME * 4, nodes = base + 4 * (1 + shape.y);
+        section.junction.forEach((more, j) => {
+          if (!more || !grid.u[4 * j + 3]) return;
+          const addr = nodes + j * 4 + 3;
+          const tag = c.data[addr], at = base - tag * 4096;
+          const expected = [section.plane[j], ...more];
+          if (!(tag > -1 && tag < 0 && at >= c.extras + EXTRA_DRAW * 4 &&
+              expected.every((x, k) => Math.abs(c.data[at + k]) === x))) throw Error('Crossing upload mismatch');
+          multi.push({ addr, tag, last: more.at(-1), j, planes: more.length + 1 });
+        });
+      }
+      samples.push({ i, ...fields, ...(cross && { multi }), kerfs, peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
         strips: spans?.geometry.index.count / 3 || 0, hits: c.book.cells.map(c => c.hits), splits: c.book.cells.map(c => c.breaks),
         draws: info.calls, tris: info.triangles });
       if (all || [0, 12, 14, 17, 23, 48, 52, 59, 68, 94, 98, 112, 145, 152, 157, 164, 170, 190, 193, 198, 226, 245].includes(i)) {
         const take = prefix => images.push([i, r.renderer.domElement.toDataURL(pair ? 'image/png' : 'image/webp', 0.97).split(',')[1], prefix]);
         if (pair) r.render();
         take('');
-        if (pair && rigid && kerfs && i < 150) {
+        if (pair && cross && multi.length) {
+          for (const pass of ['last-', 'restored-']) {
+            for (const m of multi) c.data[m.addr] = pass === 'last-' ? -m.last : m.tag;
+            c.skeleton.boneTexture.needsUpdate = true;
+            r.render();
+            take(pass);
+          }
+        }
+        if (pair && !cross && rigid && kerfs && i < 150) {
           // Only the new interior walls and their matching removal are
           // switched off. Keep the other material and the clock still.
           const g = spans.geometry, t = g.attributes.aTint, index = g.index.array;
@@ -107,11 +134,12 @@ export default async function incision(page, { outDir }) {
             take(name);
           }
         }
-        if (pair && !rigid && fields.split && grid && shape) {
+        if (pair && !cross && !rigid && fields.split && grid && shape) {
           const base = bulk.first + 4 * (shape.offset + 1 + shape.y);
+          const saved = bulk.data.slice(base, base + 4 * section.plane.length);
           for (const name of ['mixed-', 'restored-']) {
             for (let k = 0; k < section.plane.length; k++) if (section.plane[k]) {
-              bulk.data[base + 4 * k + 3] = name === 'mixed-' ? 1 : -section.plane[k];
+              bulk.data[base + 4 * k + 3] = name === 'mixed-' ? 1 : saved[4 * k + 3];
             }
             c.skeleton.boneTexture.needsUpdate = true;
             r.render();
@@ -124,10 +152,17 @@ export default async function incision(page, { outDir }) {
     return { samples, images };
   }, { all: Boolean(process.env.INCISION_ALL), pair: Boolean(process.env.INCISION_PAIR),
     rigid: Boolean(process.env.INCISION_RIGID), angle: Number(process.env.INCISION_ANGLE ?? 0.12),
-    orbit: Boolean(process.env.INCISION_ORBIT) });
+    cross: Boolean(process.env.INCISION_CROSS), orbit: Boolean(process.env.INCISION_ORBIT) });
   for (const [i, data, prefix] of images) writeFileSync(join(outDir, prefix + String(i).padStart(3, '0') +
     (process.env.INCISION_PAIR ? '.png' : '.webp')), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'incision.json'), JSON.stringify(samples));
+  if (process.env.INCISION_CROSS) return { frames: images.length, events: [55, 94, 112, 152, 245].map(i => samples[i]),
+    checks: [
+      { ok: samples.some(v => v.multi.some(c => c.planes >= 3)), label: 'intersecting planes' },
+      { ok: samples.some(v => v.multi.length >= 2), label: 'independent cells' },
+      { ok: samples.every(v => Number.isFinite(v.peakMm)), label: 'finite response' },
+      { ok: !samples.at(-1).peakMm, label: 'settled' },
+    ] };
   return { frames: images.length, events: [12,51,94,152,190].map(i => samples[i]), checks: [
     { ok: samples[12].lines === 1 && samples[190].lines === 2, label: 'fitted independent strokes' },
     { ok: samples.every(v => Number.isFinite(v.peakMm)), label: 'bounded' },

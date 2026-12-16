@@ -3,8 +3,8 @@ import { Gore6 } from '../../core/gore6';
 import { Family } from '../../gore/damageFamily';
 import { HumanoidBone as B } from '../rig';
 import { SurfaceWoundBook } from '../surfaceWounds';
-import { sideOf, splitBasis } from './cutField';
-import { EXTRA_ALL, EXTRA_DRAW, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
+import { cornerMask, MaterialCuts, sideOf, splitBasis } from './cutField';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
 import { BODY_Y, VolumeShape } from './volumeShape';
 import { WoundKind, WoundRegion, newWoundSpec, type WoundSpec } from './wounds';
 
@@ -15,9 +15,9 @@ const slice = { ...newWoundSpec(), nz: -1, hx: 0.29, cy: 0.25, cz: 0.14, kind: W
 const point = { ...newWoundSpec(), nz: -1, cy: 0.244, cz: 0.15, radius: 0.01, depth: 0.035, regions: WoundRegion.trunk };
 const first = 4 * (EXTRA_VOLUME + 1 + s.y), width = s.x * s.z * 4;
 
-function setup() {
-  const data = new Float32Array(EXTRA_DRAW * 4);
-  const book = new SurfaceWoundBook(data, EXTRA_WOUNDS * 4, () => {}, { volumes: [s] });
+function setup(bones?: number) {
+  const data = new Float32Array((bones ? BONE_TEXTURE_SIZE ** 2 : EXTRA_DRAW) * 4);
+  const book = new SurfaceWoundBook(data, (bones ?? 0) * 16 + EXTRA_WOUNDS * 4, () => {}, { volumes: [s] });
   const cut = (p: Partial<WoundSpec> = {}, t = 0, near = true) =>
     book.add({ ...slice, ...p }, false, B.chest, Family.edge, t, undefined, near);
   const test = (cy: number, t = 1) => {
@@ -135,6 +135,115 @@ describe('cuts in the fitted solid', () => {
     } finally {
       Gore6.cutting = previous;
       rng.mockRestore();
+    }
+  });
+});
+
+const perpendicular = { hx: 0, hy: 0.29, cx: 0.05 };
+const throughSide = { hx: 0, hy: 0.29, cx: 0.18, cz: 0.1, nx: -1, nz: 0 };
+const node = (2 * s.z + 2) * s.x + 2;
+describe('crossings inside a single material cell', () => {
+  it('retains all three decisions, independent of order and direction', () => {
+    for (const order of [[{}, perpendicular, throughSide], [perpendicular, throughSide, {}], [throughSide, {}, perpendicular]]) {
+      const a = setup();
+      for (const stroke of order) a.cut(stroke);
+      const initial = a.cuts()!;
+      const plane = initial.plane!, extra = initial.junction![node]!;
+      expect(extra).toHaveLength(2);
+      for (let k = 0; k < 8; k++) {
+        const x = k & 1 ? 0.68 : 0.32, y = k & 4 ? 0.68 : 0.32, z = k & 2 ? 0.68 : 0.32;
+        expect(cornerMask(plane[node], extra, x, y, z)).toEqual(1 << k);
+        const w = Float32Array.from({ length: 8 }, (_, i) =>
+          (i & 1 ? x : 1 - x) * (i & 4 ? y : 1 - y) * (i & 2 ? z : 1 - z));
+        splitBasis(plane, node, w, extra);
+        expect(Array.from(w)).toEqual(Array.from({ length: 8 }, (_, i) => +(i === k)));
+      }
+      for (let i = 0; i < 24; i++) a.cut(i % 2 ? { ...perpendicular, hy: -0.29 } : { hx: -0.29 });
+      expect(a.cuts()!.junction![node]).toEqual(extra);
+    }
+  });
+
+  it('sends a later pulse to the matching corner and keeps it out of the other seven', () => {
+    const a = setup();
+    a.cut();
+    a.cut(perpendicular, 0.1);
+    a.cut(throughSide, 0.2);
+    a.book.stepTissue(1);
+    a.book.add({ ...point, cx: 0.027, cy: 0.228, cz: 0.075 }, true, B.chest, Family.heavy, 1.1);
+    a.book.stepTissue(1.16);
+    const hits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const offset = first + 4 * (node + (i & 1) + (i >> 1 & 1) * s.x + (i >> 2) * s.x * s.z);
+      hits.push(Math.hypot(a.data[offset], a.data[offset+1], a.data[offset+2]));
+    }
+    expect(hits[0]).toBeGreaterThan(0.0001);
+    expect(hits.slice(1)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('keeps the original and crossing banks in a deep copy, cuts every bridge only within the divided block', () => {
+    const a = setup(), b = setup();
+    a.cut();
+    a.cut(perpendicular, 0.1);
+    a.cut(throughSide, 0.2);
+    const saved = a.book.save(0.22);
+    b.book.load(saved, 0.22);
+    const c = { ...a.book.cells[0], cx: 0.028, cy: 0.224, cz: 0.074 };
+    const cuts = b.book.materialCuts!;
+    expect(cuts.crosses(c, 0.074, 0.226, 0.076)).toBe(true);
+    expect(cuts.crosses(c, 0.026, 0.271, 0.076)).toBe(true);
+    expect(cuts.crosses(c, 0.026, 0.226, 0.128)).toBe(true);
+    expect(cuts.crosses(c, 0.022, 0.231, 0.081)).toBe(false);
+    // Cross the extension of the vertical plane above the end of the stroke.
+    expect(cuts.crosses({ ...c, cy: 0.59 }, 0.074, 0.59, 0.076)).toBe(false);
+    saved.cuts![0].junction![node]!.fill(0);
+    expect(b.cuts()).toEqual(a.cuts());
+    expect(new MaterialCuts([s], b.book.save().cuts, 0).save()).toBeUndefined();
+  });
+
+  it('packs the maximum seven planes into two adjacent texels and flags the continuation', () => {
+    const a = setup(17);
+    a.cut();
+    a.cut(perpendicular);
+    const section = a.book.materialCuts!.sections[0]!;
+    const firstPlane = section.plane![node];
+    const rest = section.junction![node] = [0xa80201, 0x720102, 0xffffff, 0x900004, 0x900008, 0x900010];
+    a.book.stepTissue(0.02);
+    const start = 17 * 16, tag = a.data[start + first + node * 4 + 3];
+    const at = start + EXTRA_VOLUME * 4 - tag * 4096;
+    expect(at).toBeGreaterThanOrEqual(start + EXTRA_DRAW * 4);
+    expect(Array.from(a.data.subarray(at, at + 8))).toEqual([firstPlane, rest[0], rest[1], -rest[2], ...rest.slice(3), 0]);
+  });
+
+  it('writes sparse junctions only inside a complete skeleton texture with spare room', () => {
+    for (const bones of [0, 17, 53, 54]) {
+      const a = setup(bones);
+      a.cut();
+      a.cut(perpendicular);
+      a.cut(throughSide);
+      const start = bones * 16, base = start + EXTRA_VOLUME * 4;
+      const road = start + EXTRA_ROAD * 4, tail = start + EXTRA_DRAW * 4;
+      a.data.fill(0.709, road, tail);
+      a.book.stepTissue(0.02);
+      expect(Array.from(a.data.subarray(road, tail)).every(v => v === Math.fround(0.709))).toBe(true);
+      const section = a.cuts()!;
+      let records = 0;
+      for (let k = 0; k < section.plane!.length; k++) if (section.plane![k]) {
+        const code = a.data[start + first + k * 4 + 3];
+        expect(code).toBeLessThan(0);
+        if (code <= -1) expect(code).toBe(-section.plane![k]);
+        else {
+          const at = base - code * 4096;
+          expect(at).toBeGreaterThanOrEqual(tail);
+          expect(at + 4).toBeLessThanOrEqual(a.data.length);
+          const packed = Array.from(a.data.slice(at, at + 4)).filter(Boolean);
+          expect(packed).toEqual([section.plane![k], ...section.junction![k]!]);
+          records++;
+        }
+      }
+      const demand = section.junction!.filter(Boolean).length;
+      expect(records).toBe(Math.min((a.data.length - tail) / 4, demand));
+      a.book.stepTissue(1);
+      expect(a.data.subarray(tail).some(Boolean)).toBe(false);
     }
   });
 });

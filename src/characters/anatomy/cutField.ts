@@ -13,8 +13,11 @@ export interface SectionCuts {
   /** Cumulative fraction removed, 0..255. */
   edge: Uint8Array;
   pressure: Uint8Array;
-  /** One dividing plane per cell, addressed by its low corner. */
+  /** First complete divide per cell, addressed by its low corner. */
   plane?: Uint32Array;
+  /** Further divides only when they split a previously connected pair.
+   * Eight corners can need at most seven independent divisions. */
+  junction?: (number[] | undefined)[];
 }
 
 const sat = (x: number) => Math.min(Math.max(x, 0), 1);
@@ -63,6 +66,33 @@ export function sideOf(code: number, x: number, y: number, z: number): number {
   return same ? code & 255 : ~code & 255;
 }
 
+/** Ownership is the intersection of the half-spaces containing the
+ * material point. A pocket with no surviving corner carries no load. */
+export function cornerMask(code: number, extra: readonly number[] | undefined, x: number, y: number, z: number): number {
+  let mask = sideOf(code, x, y, z);
+  if (extra) for (const other of extra) mask &= sideOf(other, x, y, z);
+  return mask;
+}
+
+function divide(cut: SectionCuts, node: number, code: number): void {
+  const first = cut.plane![node];
+  if (!first) { cut.plane![node] = code; return; }
+  const more = cut.junction?.[node];
+  const newSide = code & 255;
+  for (let i = 0; i < 8; i++) {
+    const bit = 1 << i;
+    if (!(newSide & bit)) continue;
+    // Which corners on the other side still belong to i's piece?
+    let joined = ~newSide & 255 & (first & bit ? first : ~first);
+    if (more) for (const a of more) joined &= a & bit ? a : ~a;
+    if (joined) {
+      const extra = cut.junction ??= [];
+      (extra[node] ??= []).push(code);
+      return;
+    }
+  }
+}
+
 const start = new V(), end = new V();
 function materialPoint(s: VolumeShape, x: number, y: number, z: number, v: V): void {
   const h = Math.min(s.y - 1, Math.max(0, (y - s.base) * s.invHeight));
@@ -75,11 +105,11 @@ function materialPoint(s: VolumeShape, x: number, y: number, z: number, v: V): v
 
 /** Adjust a sample to its own side of a divided cell. This is used for
  * both directions of a link, so its reaction cannot cross the cut. */
-export function splitBasis(plane: Uint32Array | undefined, first: number, w: Float32Array): void {
+export function splitBasis(plane: Uint32Array | undefined, first: number, w: Float32Array, extra?: readonly number[]): void {
   const code = plane?.[first];
   if (!code) return;
   const x = w[1] + w[3] + w[5] + w[7], y = w[4] + w[5] + w[6] + w[7], z = w[2] + w[3] + w[6] + w[7];
-  const side = sideOf(code, x, y, z);
+  const side = cornerMask(code, extra, x, y, z);
   let sum = 0;
   for (let i = 0; i < 8; i++) {
     if (side & (1 << i)) sum += w[i];
@@ -191,8 +221,8 @@ function fracture(s: VolumeShape, cut: SectionCuts, c: DamageCell, w: WoundSpec)
     }
     if (!through) continue;
     cut.pressure[cell] = 255;
-    const plane = cut.plane ??= new Uint32Array(s.anchoring.length);
-    plane[g[o] >> 2] = pack(mask);
+    cut.plane ??= new Uint32Array(s.anchoring.length);
+    divide(cut, g[o] >> 2, pack(mask));
   }
 }
 
@@ -221,7 +251,7 @@ export class MaterialCuts {
    * when both its endpoints are outside the divided cell. Limit the
    * plane to that cell so a stroke never cuts an entire infinite sheet. */
   crosses(c: DamageCell, x: number, y: number, z: number): boolean {
-    const region = regionOfBone(c.bone), plane = this.sections[region]?.plane;
+    const region = regionOfBone(c.bone), section = this.sections[region], plane = section?.plane;
     if (!plane) return false;
     const s = this.shapes[region]!;
     materialPoint(s, c.cx, c.cy, c.cz, start);
@@ -230,14 +260,9 @@ export class MaterialCuts {
     for (let i = 0; i < plane.length; i++) {
       if (!plane[i]) continue;
       const a = start.x - i % s.x, b = start.y - Math.floor(i / (s.x * s.z)), d = start.z - Math.floor(i / s.x) % s.z;
-      const offset = unpack(plane[i]);
-      const distance = grad.x * (a - 0.5) + grad.y * (b - 0.5) + grad.z * (d - 0.5) + offset;
-      const change = grad.dot(end);
-      if ((distance >= 0) === (distance + change >= 0)) continue;
-      const t = -distance / change;
-      if (Math.abs(a + end.x * t - 0.5) <= 0.500001 &&
-          Math.abs(b + end.y * t - 0.5) <= 0.500001 &&
-          Math.abs(d + end.z * t - 0.5) <= 0.500001) return true;
+      if (intersects(plane[i], a, b, d)) return true;
+      const other = section.junction?.[i];
+      if (other) for (const code of other) if (intersects(code, a, b, d)) return true;
     }
     return false;
   }
@@ -249,6 +274,17 @@ export class MaterialCuts {
   }
 }
 
+function intersects(code: number, x: number, y: number, z: number): boolean {
+  const offset = unpack(code);
+  const distance = grad.x * (x - 0.5) + grad.y * (y - 0.5) + grad.z * (z - 0.5) + offset;
+  const change = grad.dot(end);
+  if ((distance >= 0) === (distance + change >= 0)) return false;
+  const t = -distance / change;
+  return Math.abs(x + end.x * t - 0.5) <= 0.500001 && Math.abs(y + end.y * t - 0.5) <= 0.500001 &&
+    Math.abs(z + end.z * t - 0.5) <= 0.500001;
+}
+
 function copy(c: SectionCuts): SectionCuts {
-  return { region: c.region, edge: c.edge.slice(), pressure: c.pressure.slice(), plane: c.plane?.slice() };
+  return { region: c.region, edge: c.edge.slice(), pressure: c.pressure.slice(), plane: c.plane?.slice(),
+    junction: c.junction?.map(v => v?.slice()) };
 }

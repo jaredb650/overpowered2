@@ -1,7 +1,7 @@
 import { Gore6 } from '../../core/gore6';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
 import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
-import { sideOf, type MaterialCuts, type SectionCuts } from './cutField';
+import { cornerMask, type MaterialCuts, type SectionCuts } from './cutField';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
@@ -36,7 +36,7 @@ function cap(a: Float32Array, n: number, limit: number): void {
  * motion. Material removed at older sites weakens pressure and shear here
  * even after those sites leave the detailed surface simulation. */
 function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, loss: number,
-    slide = 0, travel?: Vector3, plane?: Uint32Array): void {
+    slide = 0, travel?: Vector3, cut?: SectionCuts): void {
   const y = clamp((c.cy - s.base) * s.invHeight, s.y - 1);
   const j = Math.min(Math.floor(y), s.y - 2), fy = y - j;
   const row = j * 4, r = s.rows;
@@ -48,8 +48,8 @@ function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, 
   const z = clamp((c.cz - cz) * dz + (s.z - 1) * 0.5, s.z - 1);
   const i = Math.min(Math.floor(x), s.x - 2), fx = x - i;
   const k = Math.min(Math.floor(z), s.z - 2), fz = z - k;
-  const code = plane?.[(j * s.z + k) * s.x + i];
-  const side = code ? sideOf(code, fx, fy, fz) : 255;
+  const base = (j * s.z + k) * s.x + i, code = cut?.plane?.[base];
+  const side = code ? cornerMask(code, cut.junction?.[base], fx, fy, fz) : 255;
   const inv = 1 / (Math.max(fx, 1 - fx) * Math.max(fy, 1 - fy) * Math.max(fz, 1 - fz));
   // Oblique contacts shear the grid along the surviving surface. Strip
   // the normal component from travel so a frontal contact keeps its depth.
@@ -226,7 +226,7 @@ function fresh(m: VolumeState, now: number): boolean {
  * payload is compressed. Signed 12-bit x and z share one exact float.
  * At normal scale rounding is under 8 microns. Heights and all 24 bits
  * of each dividing plane remain exact. */
-function writeHead(data: Float32Array, at: number, s: VolumeShape, u: Float32Array, plane?: Uint32Array) {
+function writeHead(data: Float32Array, at: number, s: VolumeShape, u: Float32Array, planes: DrawPlanes, cuts?: SectionCuts) {
   const base = at + 4 + s.rows.length, unit = s.scale / 65536;
   data[at + 2] = unit;
   for (let i = 0; i < u.length; i += 4) {
@@ -239,7 +239,43 @@ function writeHead(data: Float32Array, at: number, s: VolumeShape, u: Float32Arr
   const first = base + HEAD_PAIRS * 4;
   for (let i = 0; i < s.corners.length; i += 32) {
     const n = s.corners[i];
-    data[first + (i >> 5)] = plane && u[n + 3] ? -plane[n >> 2] : 0;
+    const code = cuts?.plane?.[n >> 2];
+    data[first + (i >> 5)] = code && u[n + 3] ? planes.write(code, cuts.junction?.[n >> 2]) : 0;
+  }
+}
+
+/** A single plane still fits the signed support channel. A second cut
+ * through the same cell points into spare instance texels. Store four
+ * plane codes per texel and negate the fourth when a second one follows.
+ * If no texel is free, preserve the oldest split in the renderer. The
+ * solver always applies the entire intersection. */
+class DrawPlanes {
+  private cursor: number;
+  constructor(private readonly data: Float32Array, private readonly base: number, private readonly tail: number) {
+    this.cursor = tail;
+  }
+
+  reset(): void {
+    if (this.cursor > this.tail) this.data.fill(0, this.tail, this.cursor);
+    this.cursor = this.tail;
+  }
+
+  write(first: number, others?: readonly number[]): number {
+    if (!others?.length) return -first;
+    const at = this.cursor, size = others.length > 3 ? 8 : 4;
+    if (at + size > this.data.length) return -first;
+    this.cursor += size;
+    this.data[at] = first;
+    this.data[at + 1] = others[0];
+    this.data[at + 2] = others[1] ?? 0;
+    this.data[at + 3] = (others[2] ?? 0) * (size === 8 ? -1 : 1);
+    if (size === 8) {
+      this.data[at + 4] = others[3];
+      this.data[at + 5] = others[4] ?? 0;
+      this.data[at + 6] = others[5] ?? 0;
+      this.data[at + 7] = 0;
+    }
+    return -(at - this.base) / 4096;
   }
 }
 
@@ -249,6 +285,7 @@ export class BodyVolumes {
   // relevant grid without creating a wound or resetting its clock.
   private readonly grid: (VolumeState | undefined)[] = [];
   private readonly links?: MaterialLinks;
+  private readonly planes: DrawPlanes;
   private scope = -1;
   get coupled(): boolean { return !!this.links; }
   get born(): number { return this.active[0]?.born ?? -Infinity; }
@@ -257,7 +294,8 @@ export class BodyVolumes {
   private readonly storage: VolumeState[] = [];
   private readonly active: VolumeState[] = [];
   constructor(private readonly shapes: readonly VolumeShape[], private readonly data: Float32Array,
-      private readonly first: number, private readonly hidden?: Uint8Array, private readonly bones?: readonly Object3D[]) {
+      private readonly first: number, private readonly hidden?: Uint8Array, private readonly bones?: readonly Object3D[], tail = data.length) {
+    this.planes = new DrawPlanes(data, first, tail);
     if (Gore6.tissue) this.links = new MaterialLinks(shapes, bones);
   }
 
@@ -283,6 +321,7 @@ export class BodyVolumes {
   }
 
   clear(): void {
+    this.planes.reset();
     while (this.active.length) this.drop(this.active.length - 1);
   }
 
@@ -353,7 +392,7 @@ export class BodyVolumes {
     if (refresh) for (const site of cells) {
       if (!site.surface || regionOfBone(site.bone) !== s.region || !(mask & (1 << site.bone)) || this.hidden?.[site.bone]) continue;
       const loss = (1 - site.skin) * 0.14 + (1 - site.muscle) * 0.5 + (site.breaks ? 0.1 : 0);
-      if (loss) deposit(s, m, site, 0, loss, 0, undefined, this.cuts?.sections[s.region]?.plane);
+      if (loss) deposit(s, m, site, 0, loss, 0, undefined, this.cuts?.sections[s.region]);
     }
     return m;
   }
@@ -381,12 +420,13 @@ export class BodyVolumes {
     if (line) return sweep(s, m, w, force * 1.4);
     const edge = family === Family.edge || w.kind === WoundKind.gash;
     deposit(s, m, c, force * (w.kind === WoundKind.exit ? -0.58 : edge ? 0.53 : 1), 0,
-      force * (edge ? 0.94 : 0.43), travel, this.cuts?.sections[s.region]?.plane);
+      force * (edge ? 0.94 : 0.43), travel, this.cuts?.sections[s.region]);
   }
 
   update(now: number, close: boolean, mask: number): void {
     if (!close) return this.clear();
     this.advance(now, mask);
+    this.planes.reset();
     for (const m of this.active) {
       const s = this.shapes[m.region], at = this.first + s.offset * 4;
       if (!m.hot) continue;
@@ -394,15 +434,15 @@ export class BodyVolumes {
       this.data[at + 1] = s.invHeight;
       this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
       this.data.set(s.rows, at + 4);
-      const plane = this.cuts?.sections[m.region]?.plane;
+      const section = this.cuts?.sections[m.region], plane = section?.plane;
       if (m.region === HEAD_REGION) {
-        writeHead(this.data, at, s, m.u, plane);
+        writeHead(this.data, at, s, m.u, this.planes, section);
         continue;
       }
       const base = at + 4 + s.rows.length;
       this.data.set(m.u, base);
       if (plane) for (let i = 0; i < plane.length; i++) {
-        if (plane[i] && m.u[4 * i + 3]) this.data[base + 4 * i + 3] = -plane[i];
+        if (plane[i] && m.u[4 * i + 3]) this.data[base + 4 * i + 3] = this.planes.write(plane[i], section.junction?.[i]);
       }
     }
   }

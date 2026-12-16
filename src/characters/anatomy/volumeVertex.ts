@@ -4,15 +4,34 @@ import { Gore6 } from '../../core/gore6';
 /** See cutField.sideOf. For a split cell, reconstruct each side from its
  * own corners. Filling missing values with the normalized result keeps the
  * interpolation exact. scaleSlope accounts for its varying denominator. */
-const divided = /* glsl */ `
+const bank = /* glsl */ `
+int op2CellSide(int code, vec3 sampleAt) {
+  if (code == 0) return 255;
+  vec2 oct = vec2(float((code >> 8) & 31), float((code >> 13) & 31)) / 15.5 - 1.0;
+  vec3 plane = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+  plane.xy -= sign(oct) * max(-plane.z, 0.0);
+  float offset = (float(code >> 18) / 63.0 - 0.5) * 1.75;
+  int bits = code & 255;
+  if (dot(normalize(plane), sampleAt) + offset < 0.0) bits ^= 255;
+  return bits;
+}`;
+
+const divided = (first: number) => /* glsl */ `
   if (low.w < 0.0) {
-    int packedPlane = int(-low.w);
-    vec2 oct = vec2(float((packedPlane >> 8) & 31), float((packedPlane >> 13) & 31)) / 15.5 - 1.0;
-    vec3 plane = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
-    plane.xy -= sign(oct) * max(-plane.z, 0.0);
-    float offset = (float(packedPlane >> 18) / 63.0 - 0.5) * 1.75;
-    int bits = packedPlane & 255;
-    if (dot(normalize(plane), vec3(f.x, fy, f.y) - 0.5) + offset < 0.0) bits ^= 255;
+    vec3 sampleAt = vec3(f.x, fy, f.y) - 0.5;
+    int bits;
+    if (low.w <= -1.0) bits = op2CellSide(int(-low.w), sampleAt);
+    else {
+      int addr = ${first} + int(-low.w * 1024.0);
+      ivec4 cuts = ivec4(op2Extra(addr));
+      bits = op2CellSide(cuts.x, sampleAt) & op2CellSide(cuts.y, sampleAt);
+      if (cuts.z != 0) bits &= op2CellSide(cuts.z, sampleAt);
+      if (cuts.w != 0) bits &= op2CellSide(abs(cuts.w), sampleAt);
+      if (cuts.w < 0) {
+        cuts = ivec4(op2Extra(addr + 1));
+        bits &= op2CellSide(cuts.x, sampleAt) & op2CellSide(cuts.y, sampleAt) & op2CellSide(cuts.z, sampleAt);
+      }
+    }
     vec4 span = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.y, 1.0 - f.y, f.y, f.y);
     vec4 lower = span * (1.0 - fy) * vec4(ivec4(bits) >> ivec4(0, 1, 2, 3) & ivec4(1));
     vec4 higher = span * fy * vec4(ivec4(bits) >> ivec4(4, 5, 6, 7) & ivec4(1));
@@ -34,6 +53,7 @@ const divided = /* glsl */ `
 /** Sample the material frame before skinning. Trilinear derivatives give
  * the normal correction without another texture lookup. */
 export const volumeVertex = (first: number) => /* glsl */ `
+${Gore6.tissue && Gore6.cutting ? bank : ''}
 ${Gore6.tissue ? `vec3 op2HeadNode(int base, int n, float unit) {
   vec4 pair = op2Extra(base + (n >> 1));
   vec2 point = (n & 1) == 0 ? pair.xy : pair.zw;
@@ -97,7 +117,7 @@ vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     l = op2Extra(o + stepY + dim.x).xyz; m = op2Extra(o + stepY + dim.x + 1).xyz;
   }
   float scaleSlope = 1.0;
-  ${Gore6.tissue && Gore6.cutting ? divided : ''}
+  ${Gore6.tissue && Gore6.cutting ? divided(first) : ''}
   vec3 front = mix(a, b, f.x), back = mix(c, d, f.x);
   vec3 frontUp = mix(e, g, f.x), backUp = mix(l, m, f.x);
   vec3 base = mix(front, back, f.y), upper = mix(frontUp, backUp, f.y);
