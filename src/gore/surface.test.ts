@@ -149,6 +149,93 @@ describe('visible impacts', () => {
     expect(hit.point.distanceTo(before)).toBeLessThan(1e-6);
   });
 
+  it('changes two fitted surfaces and appends caps at the same pose without moving an entry, exit or bind point', () => {
+    const { mesh, rig, bones } = chain(true);
+    const body = mesh.geometry, original = Array.from(body.index!.array);
+    const perRing = 16 * 3;
+    // Keep the first ring for the cap. Doubled faces force splits and equal-distance ties.
+    const rest = original.slice(perRing);
+    body.setIndex([...rest, ...rest]);
+    const variant = (source: THREE.BufferGeometry) => {
+      const g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(source.attributes)) g.setAttribute(k, a);
+      g.setIndex(source.index);
+      return g;
+    };
+    const shift = (source: THREE.BufferGeometry, ring: number, x: number) => {
+      const g = variant(source), p = g.attributes.position!.clone();
+      for (let i = ring * 16; i < (ring + 1) * 16; i++) p.setX(i, p.getX(i) + x);
+      g.setAttribute('position', p);
+      return g;
+    };
+    const cap = variant(body);
+    // An earlier bone appears ahead of all the others, and another gains triangles.
+    cap.setIndex([...rest, ...rest, ...original.slice(0, perRing + 6)]);
+    const first = shift(body, 5, 1.6), second = shift(first, 8, -1.4);
+    const fittedCap = variant(second);
+    fittedCap.setIndex(cap.index);
+    prepareSkinRay(body, cap);
+    const check = (g: THREE.BufferGeometry) => {
+      const unprepared = g.clone();
+      for (let t = 0; t < g.index!.count; t += perRing) {
+        mesh.geometry = g;
+        const [a, b, c] = [0, 1, 2].map(i =>
+          mesh.getVertexPosition(g.index!.getX(t + i), new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
+        const n = THREE.Triangle.getNormal(a!, b!, c!, new THREE.Vector3());
+        const mid = a!.add(b!).add(c!).multiplyScalar(1 / 3);
+        for (const exit of [false, true]) {
+          const d = n.clone().multiplyScalar(exit ? 1 : -1);
+          const o = mid.clone().addScaledVector(d, -0.01);
+          const expected = nextCapsuleHit(), actual = nextCapsuleHit();
+          mesh.geometry = unprepared;
+          expect(raySkin(mesh, rig, null, o, d, 0.02, expected, exit)).toBe(true);
+          mesh.geometry = g;
+          expect(raySkin(mesh, rig, null, o, d, 0.02, actual, exit)).toBe(true);
+          expect(actual).toEqual(expected);
+        }
+      }
+    };
+    check(first);
+    check(second);
+    check(fittedCap);
+    bones[4]!.rotation.z = 0.75;
+    mesh.updateMatrixWorld(true);
+    prepareSkinRay(cap);
+    check(cap);
+    check(first);
+    check(body);
+  });
+
+  it('discards a suggested prefix when a sibling has different triangles or skin weights', () => {
+    const body = triangle();
+    const corners = Array.from(body.attributes.position!.array);
+    body.setAttribute('position', new THREE.Float32BufferAttribute([...corners, ...corners], 3));
+    const ids = [1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0];
+    const one = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], two = [0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+    body.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([...ids, ...ids], 4));
+    body.setAttribute('skinWeight', new THREE.Float32BufferAttribute([...one, ...two], 4));
+    const other = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(body.attributes)) other.setAttribute(k, a);
+    other.setIndex([3, 4, 5]);
+    prepareSkinRay(body, other);
+    const rig = humanoidRig('test'), bones = rig.bones.map(() => new THREE.Bone());
+    const mesh = new THREE.SkinnedMesh(other, new THREE.MeshBasicMaterial());
+    mesh.add(...bones);
+    mesh.bind(new THREE.Skeleton(bones));
+    bones[2]!.position.x = 3;
+    mesh.updateMatrixWorld(true);
+    const hit = nextCapsuleHit(), start = new THREE.Vector3(3.2, 0.2, 1);
+    expect(raySkin(mesh, rig, null, start, forward, 2, hit)).toBe(true);
+    expect(hit.bone).toBe(2);
+    const changed = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(body.attributes)) changed.setAttribute(k, a);
+    changed.setAttribute('skinWeight', new THREE.Float32BufferAttribute([...two, ...one], 4));
+    changed.setIndex(body.index);
+    mesh.geometry = changed;
+    expect(raySkin(mesh, rig, null, start, forward, 2, hit)).toBe(true);
+    expect(hit.bone).toBe(2);
+  });
+
   it('places a rifle exit past a fold near the entry', () => {
     const g = new THREE.BufferGeometry();
     g.setIndex([2, 1, 0, 5, 4, 3]);

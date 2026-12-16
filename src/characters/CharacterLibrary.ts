@@ -357,7 +357,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         warmStage = 4;
         if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
           skinRayDone = true;
-          for (const g of model.lods) prepareSkinRay(g);
+          for (let i = 0; i < model.lods.length; i++) prepareSkinRay(model.lods[i]!, model.lodsWithCaps[i]);
           for (const g of model.lodsWithCaps) prepareSkinRay(g);
         }
         if (fleshy) {
@@ -372,7 +372,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           warmStage = 1;
           if (!skinRayDone && DevFlags.preciseHits && model.meta.kind === 'character') {
             skinRayDone = true;
-            for (const g of model.lods) prepareSkinRay(g);
+            for (let i = 0; i < model.lods.length; i++) prepareSkinRay(model.lods[i]!, model.lodsWithCaps[i]);
             for (const g of model.lodsWithCaps) prepareSkinRay(g);
             if (fleshy) return false;
           }
@@ -414,7 +414,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     // its skin. Prime only intact near geometry and the shared data an
     // opening can expose. Capped meshes and other LODs stay on the queue.
     if (DevFlags.warmContacts && this.ctx.game?.state === 'boot' && (id === 'husk' || id === 'trooper')) {
-      if (DevFlags.preciseHits) prepareSkinRay(model.lods[0]!);
+      if (DevFlags.preciseHits) prepareSkinRay(model.lods[0]!, model.lodsWithCaps[0]);
       getInterior();
       getInteriorFar();
       getWalkMesh();

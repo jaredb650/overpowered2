@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CapsuleHit, DamageInfo, DecalSystem, SurfaceImpact } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import { ArmourMark } from '../render/decalSheet';
 import type { RigDef } from '../characters/rig';
 
@@ -30,7 +31,6 @@ export const SkinRayTuning = { cull: true, fastSkin: true };
 const CLUSTER = 24;
 
 interface SkinGroups {
-  geometry: THREE.BufferGeometry;
   /** The index and skinning the groups were made from (a new one remakes them). */
   index: THREE.BufferAttribute;
   skinIndex: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
@@ -268,6 +268,158 @@ function divisorOf(attr: THREE.BufferAttribute): number {
 const _bones = new Uint16Array(12);
 const _weights = new Float64Array(12);
 
+/** A fitted face keeps the original index. A cap adds triangles after that index.
+ * Keep only a weak link back to the prepared geometry's groups. */
+const prepared = new WeakMap<THREE.BufferAttribute, WeakRef<SkinGroups>>();
+
+/** A new position attribute can affect the spatial splits. A changed index or
+ * changed skinning can also change which bone leads a triangle. */
+function preparedPrefix(
+  index: THREE.BufferAttribute, skinIndex: THREE.BufferAttribute, pos: ArrayLike<number>, wts: ArrayLike<number>, div: number,
+): SkinGroups | null {
+  const base = prepared.get(index)?.deref();
+  if (!base?.pos || base.skinIndex !== skinIndex || base.idx !== skinIndex.array || base.wts !== wts || base.wdiv !== div
+    || base.pos.length !== pos.length || base.tris.length * 3 > index.count) return null;
+  if (index !== base.index) {
+    const ix = index.array, original = base.index.array;
+    for (let i = 0; i < base.tris.length * 3; i++) if (ix[i] !== original[i]) return null;
+  }
+  return base;
+}
+
+function movedVertices(pos: ArrayLike<number>, base: ArrayLike<number>): Uint8Array {
+  const moved = new Uint8Array(pos.length / 3);
+  for (let i = 0; i < pos.length; i += 3) {
+    if (base[i] !== pos[i] || base[i + 1] !== pos[i + 1] || base[i + 2] !== pos[i + 2]) moved[i / 3] = 1;
+  }
+  return moved;
+}
+
+/** The left half goes onto the stack first, so the last cluster starts a lead's triangle run. */
+function firstTri(base: SkinGroups, l: number): number { return base.from[base.to[l]! - 1]!; }
+function afterTris(base: SkinGroups, l: number): number { return base.to[base.from[l]!]!; }
+
+function movedCorner(ix: ArrayLike<number>, tris: Uint32Array, lo: number, hi: number, moved: Uint8Array): boolean {
+  for (let k = lo; k < hi; k++) {
+    const t = tris[k]!;
+    if (moved[ix[t]!] || moved[ix[t + 1]!] || moved[ix[t + 2]!]) return true;
+  }
+  return false;
+}
+
+/** For each new triangle, the bone its three vertices give the greatest total weight. */
+function assignLeads(
+  ix: ArrayLike<number>, vbone: ArrayLike<number>, vweight: ArrayLike<number>, div: number, prefix: number, tlead: Uint16Array,
+): number {
+  let maxBone = 0;
+  for (let t = 0; t < tlead.length; t++) {
+    let n = 0;
+    for (let s = 0; s < 3; s++) {
+      const v = ix[(prefix + t) * 3 + s]!;
+      for (let k = 0; k < 4; k++) {
+        const w = div === 1 ? vweight[v * 4 + k]! : vweight[v * 4 + k]! / div;
+        if (w === 0) continue;
+        const j = vbone[v * 4 + k]!;
+        if (j + 1 > maxBone) maxBone = j + 1;
+        let m = 0;
+        while (m < n && _bones[m] !== j) m++;
+        if (m === n) { _bones[n] = j; _weights[n++] = 0; }
+        _weights[m] = _weights[m]! + w;
+      }
+    }
+    let best = 0;
+    for (let m = 1; m < n; m++) if (_weights[m]! > _weights[best]!) best = m;
+    tlead[t] = n > 0 ? _bones[best]! : 0;
+  }
+  return maxBone;
+}
+
+/** Accumulate the three thirds in the original float32 order, including rounding at each step. */
+function centroids(
+  ix: ArrayLike<number>, pos: ArrayLike<number>, lo: number, hi: number, tris: Uint32Array, cen: Float32Array,
+): void {
+  for (let i = lo; i < hi; i++) {
+    const t = tris[i]!;
+    for (let s = 0; s < 3; s++) {
+      const v = ix[t + s]! * 3;
+      cen[t] = cen[t]! + pos[v]! / 3;
+      cen[t + 1] = cen[t + 1]! + pos[v + 1]! / 3;
+      cen[t + 2] = cen[t + 2]! + pos[v + 2]! / 3;
+    }
+  }
+}
+
+function partition(
+  lo: number, hi: number, stack: number[], clusterFrom: number[], clusterTo: number[], cen: Float32Array, tris: Uint32Array,
+): void {
+  stack.push(lo, hi);
+  while (stack.length) {
+    const e = stack.pop()!, s = stack.pop()!;
+    if (e - s <= CLUSTER) { clusterFrom.push(s); clusterTo.push(e); continue; }
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let k = s; k < e; k++) {
+      const o = tris[k]!;
+      const x = cen[o]!, y = cen[o + 1]!, z = cen[o + 2]!;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    const axis = x1 - x0 >= y1 - y0 && x1 - x0 >= z1 - z0 ? 0 : y1 - y0 >= z1 - z0 ? 1 : 2;
+    const mid = axis === 0 ? (x0 + x1) / 2 : axis === 1 ? (y0 + y1) / 2 : (z0 + z1) / 2;
+    let i = s, k = e - 1;
+    while (i <= k) {
+      if (cen[tris[i]! + axis]! < mid) i++;
+      else { const swap = tris[i]!; tris[i] = tris[k]!; tris[k--] = swap; }
+    }
+    // All on one side (triangles on one spot): halve the run as it is.
+    if (i === s || i === e) i = (s + e) >> 1;
+    stack.push(s, i, i, e);
+  }
+}
+
+function boneBounds(
+  position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, skinIndex: object, skinWeight: object, maxBone: number,
+  vpos: ArrayLike<number>, vweight: ArrayLike<number>, vbone: ArrayLike<number>, div: number,
+): { allBones: number; influence: Float32Array; missAll: number } {
+  const vcount = position.count;
+  // Each bone's rest box over every vertex it weighs on: the same for every level of detail (they share the vertices), so
+  // worked out once for the attributes.
+  const shared = influenceOf.get(position);
+  const known = shared && shared.skinIndex === skinIndex && shared.skinWeight === skinWeight && shared.bones >= maxBone ? shared : null;
+  if (known) return { allBones: known.bones, influence: known.influence, missAll: known.miss };
+  const allBones = Math.max(maxBone, maxBoneOf(vbone, vweight, vcount));
+  const influence = new Float32Array(allBones * 6);
+  const lo = new Float32Array(allBones * 3).fill(Infinity), hi = new Float32Array(allBones * 3).fill(-Infinity);
+  let missAll = 0;
+  for (let v = 0; v < vcount; v++) {
+    let sum = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = div === 1 ? vweight[v * 4 + k]! : vweight[v * 4 + k]! / div;
+      if (w === 0) continue;
+      sum += w;
+      const j = vbone[v * 4 + k]! * 3;
+      for (let e = 0; e < 3; e++) {
+        const x = vpos[v * 3 + e]!;
+        if (x < lo[j + e]!) lo[j + e] = x;
+        if (x > hi[j + e]!) hi[j + e] = x;
+      }
+    }
+    if (sum > 0) missAll = Math.max(missAll, Math.abs(sum - 1));
+  }
+  for (let j = 0; j < allBones; j++) {
+    for (let e = 0; e < 3; e++) {
+      const empty = lo[j * 3 + e]! > hi[j * 3 + e]!;
+      influence[j * 6 + e] = empty ? 0 : (lo[j * 3 + e]! + hi[j * 3 + e]!) / 2;
+      influence[j * 6 + 3 + e] = empty ? -1 : (hi[j * 3 + e]! - lo[j * 3 + e]!) / 2;
+    }
+  }
+  influenceOf.set(position, { skinIndex, skinWeight, bones: allBones, influence, miss: missAll });
+  return { allBones, influence, missAll };
+}
+
 /** The triangles in clusters under their leading bones, with the rest boxes and the other bones' weights (once a geometry). */
 function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
   const index = geometry.index;
@@ -300,44 +452,39 @@ function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
     }
     vpos = p3; vbone = b4; vweight = w4; div = 1;
   }
-  let maxBone = 0;
-  // Each triangle's leading bone: the one its three vertices' weights add up most on.
-  const tlead = new Uint16Array(tcount);
-  for (let t = 0; t < tcount; t++) {
-    let n = 0;
-    for (let s = 0; s < 3; s++) {
-      const v = ix[t * 3 + s]!;
-      for (let k = 0; k < 4; k++) {
-        const w = div === 1 ? vweight[v * 4 + k]! : vweight[v * 4 + k]! / div;
-        if (w === 0) continue;
-        const j = vbone[v * 4 + k]!;
-        if (j + 1 > maxBone) maxBone = j + 1;
-        let m = 0;
-        while (m < n && _bones[m] !== j) m++;
-        if (m === n) { _bones[n] = j; _weights[n++] = 0; }
-        _weights[m] = _weights[m]! + w;
-      }
-    }
-    let best = 0;
-    for (let m = 1; m < n; m++) if (_weights[m]! > _weights[best]!) best = m;
-    tlead[t] = n > 0 ? _bones[best]! : 0;
-  }
-  // Triangles by leading bone.
+  const base = raw && Gore6.skinperf ? preparedPrefix(index, skinIndex, vpos, vweight, div) : null;
+  const prefix = base?.tris.length ?? 0;
+  const tlead = new Uint16Array(tcount - prefix);
+  const maxBone = Math.max(base?.bones ?? 0, assignLeads(ix, vbone, vweight, div, prefix, tlead));
+  // Triangles by leading bone. A cap can insert new leads or extend an existing one.
   const leadCount = new Uint32Array(maxBone + 2);
-  for (let t = 0; t < tcount; t++) leadCount[tlead[t]! + 1]!++;
-  for (let j = 0; j <= maxBone; j++) leadCount[j + 1] = leadCount[j + 1]! + leadCount[j]!;
-  const order = new Uint32Array(tcount);
-  const fill = leadCount.slice(0, maxBone + 1);
-  for (let t = 0; t < tcount; t++) order[fill[tlead[t]!]!++] = t;
-  // Centroids, for the splits.
-  const cen = new Float32Array(tcount * 3);
-  for (let t = 0; t < tcount; t++) {
-    for (let s = 0; s < 3; s++) {
-      const v = ix[t * 3 + s]! * 3;
-      cen[t * 3] = cen[t * 3]! + vpos[v]! / 3; cen[t * 3 + 1] = cen[t * 3 + 1]! + vpos[v + 1]! / 3; cen[t * 3 + 2] = cen[t * 3 + 2]! + vpos[v + 2]! / 3;
+  for (let t = 0; t < tlead.length; t++) leadCount[tlead[t]! + 1]!++;
+  // A reusable lead is its old slot plus one. Zero means to rebuild it.
+  const reuse = new Uint16Array(maxBone + 1);
+  if (base) {
+    const moved = base.pos === vpos ? null : movedVertices(vpos, base.pos!);
+    for (let l = 0; l < base.leads; l++) {
+      const j = base.lead[l]!, lo = firstTri(base, l), hi = afterTris(base, l);
+      if (!leadCount[j + 1] && (!moved || !movedCorner(ix, base.tris, lo, hi, moved))) reuse[j] = l + 1;
+      leadCount[j + 1]! += hi - lo;
     }
   }
-  // Each bone's run of `order` split in halves across its longest side until a piece holds CLUSTER triangles or fewer.
+  for (let j = 0; j <= maxBone; j++) leadCount[j + 1] = leadCount[j + 1]! + leadCount[j]!;
+  const tris = new Uint32Array(tcount);
+  const fill = leadCount.slice(0, maxBone + 1);
+  if (base) {
+    for (let l = 0; l < base.leads; l++) {
+      const j = base.lead[l]!, lo = firstTri(base, l), hi = afterTris(base, l);
+      tris.set(base.tris.subarray(lo, hi), fill[j]);
+      // A single moved corner can change every split of a lead. Restore the original
+      // index order before partitioning so equal-distance hits still break ties the same way.
+      if (!reuse[j]) tris.subarray(fill[j]!, fill[j]! + hi - lo).sort();
+      fill[j]! += hi - lo;
+    }
+  }
+  for (let t = 0; t < tlead.length; t++) tris[fill[tlead[t]!]!++] = (prefix + t) * 3;
+  const cen = new Float32Array(tcount * 3);
+  // Each bone's run of `tris` split in halves across its longest side until a piece holds CLUSTER triangles or fewer.
   const leadsOf: number[] = [];
   const leadFrom: number[] = [];
   const leadTo: number[] = [];
@@ -349,28 +496,17 @@ function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
     if (hi === lo) continue;
     leadsOf.push(j);
     leadFrom.push(clusterFrom.length);
-    stack.push(lo, hi);
-    while (stack.length) {
-      const e = stack.pop()!, s = stack.pop()!;
-      if (e - s <= CLUSTER) { clusterFrom.push(s); clusterTo.push(e); continue; }
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-      for (let k = s; k < e; k++) {
-        const o = order[k]! * 3;
-        x0 = Math.min(x0, cen[o]!); x1 = Math.max(x1, cen[o]!);
-        y0 = Math.min(y0, cen[o + 1]!); y1 = Math.max(y1, cen[o + 1]!);
-        z0 = Math.min(z0, cen[o + 2]!); z1 = Math.max(z1, cen[o + 2]!);
+    if (base && reuse[j]) {
+      const old = reuse[j]! - 1, oldLo = firstTri(base, old);
+      for (let gi = base.from[old]!; gi < base.to[old]!; gi++) {
+        clusterFrom.push(base.from[gi]! + lo - oldLo);
+        clusterTo.push(base.to[gi]! + lo - oldLo);
       }
-      const axis = x1 - x0 >= y1 - y0 && x1 - x0 >= z1 - z0 ? 0 : y1 - y0 >= z1 - z0 ? 1 : 2;
-      const mid = axis === 0 ? (x0 + x1) / 2 : axis === 1 ? (y0 + y1) / 2 : (z0 + z1) / 2;
-      let i = s, k = e - 1;
-      while (i <= k) {
-        if (cen[order[i]! * 3 + axis]! < mid) i++;
-        else { const swap = order[i]!; order[i] = order[k]!; order[k--] = swap; }
-      }
-      // All on one side (triangles on one spot): halve the run as it is.
-      if (i === s || i === e) i = (s + e) >> 1;
-      stack.push(s, i, i, e);
+      leadTo.push(clusterFrom.length);
+      continue;
     }
+    if (hi - lo > CLUSTER) centroids(ix, vpos, lo, hi, tris, cen);
+    partition(lo, hi, stack, clusterFrom, clusterTo, cen, tris);
     leadTo.push(clusterFrom.length);
   }
   const leads = leadsOf.length;
@@ -385,25 +521,27 @@ function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
   const oWeight: number[] = [];
   const most = new Float64Array(maxBone + 1);
   const touched: number[] = [];
-  const tris = new Uint32Array(tcount);
-  for (let k = 0; k < tcount; k++) tris[k] = order[k]! * 3;
   // A group's rest box, the bones other than its lead that weigh on it (each at its most) and how far its weights miss 1.
   const describe = (gi: number, j: number, s: number, e: number): void => {
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, miss = 0;
     for (let k = s; k < e; k++) {
-      const t = order[k]!;
+      const t = tris[k]!;
       for (let q = 0; q < 3; q++) {
-        const v = ix[t * 3 + q]!;
+        const v = ix[t + q]!;
         const o = v * 3;
         x0 = Math.min(x0, vpos[o]!); x1 = Math.max(x1, vpos[o]!);
         y0 = Math.min(y0, vpos[o + 1]!); y1 = Math.max(y1, vpos[o + 1]!);
         z0 = Math.min(z0, vpos[o + 2]!); z1 = Math.max(z1, vpos[o + 2]!);
+        // A rigid corner on the lead has no other influences and no weight error.
+        const lane = v * 4;
+        if (vbone[lane] === j && vweight[lane] === div && vweight[lane + 1] === 0
+          && vweight[lane + 2] === 0 && vweight[lane + 3] === 0) continue;
         let sum = 0;
         for (let m = 0; m < 4; m++) {
-          const w = div === 1 ? vweight[v * 4 + m]! : vweight[v * 4 + m]! / div;
+          const w = div === 1 ? vweight[lane + m]! : vweight[lane + m]! / div;
           if (w === 0) continue;
           sum += w;
-          const bone = vbone[v * 4 + m]!;
+          const bone = vbone[lane + m]!;
           if (bone === j) continue;
           if (most[bone] === 0) touched.push(bone);
           if (w > most[bone]!) most[bone] = w;
@@ -426,47 +564,30 @@ function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
     oFrom[l] = oBone.length;
     from[l] = leads + leadFrom[l]!;
     to[l] = leads + leadTo[l]!;
+    if (base && reuse[j]) {
+      const old = reuse[j]! - 1, start = base.from[old]!, end = base.to[old]!;
+      box.set(base.box.subarray(start * 6, end * 6), from[l]! * 6);
+      err.set(base.err.subarray(start, end), from[l]!);
+    }
     for (let ci = leadFrom[l]!; ci < leadTo[l]!; ci++) {
       const gi = leads + ci;
-      describe(gi, j, clusterFrom[ci]!, clusterTo[ci]!);
+      if (base && reuse[j]) {
+        const old = base.from[reuse[j]! - 1]! + ci - leadFrom[l]!;
+        lead[gi] = j;
+        oFrom[gi] = oBone.length;
+        for (let i = base.oFrom[old]!; i < base.oFrom[old + 1]!; i++) {
+          oBone.push(base.oBone[i]!);
+          oWeight.push(base.oWeight[i]!);
+        }
+      } else describe(gi, j, clusterFrom[ci]!, clusterTo[ci]!);
       from[gi] = clusterFrom[ci]!;
       to[gi] = clusterTo[ci]!;
     }
   }
   oFrom[total] = oBone.length;
-  // Each bone's rest box over every vertex it weighs on: the same for every level of detail (they share the vertices), so
-  // worked out once for the attributes.
-  const shared = influenceOf.get(position);
-  const known = shared && shared.skinIndex === skinIndex && shared.skinWeight === skinWeight && shared.bones >= maxBone ? shared : null;
-  const allBones = known ? known.bones : Math.max(maxBone, maxBoneOf(vbone, vweight, vcount));
-  const influence = known ? known.influence : new Float32Array(allBones * 6);
-  const lo = new Float32Array(known ? 0 : allBones * 3).fill(Infinity), hi = new Float32Array(known ? 0 : allBones * 3).fill(-Infinity);
-  let missAll = known ? known.miss : 0;
-  for (let v = 0; v < (known ? 0 : vcount); v++) {
-    let sum = 0;
-    for (let k = 0; k < 4; k++) {
-      const w = div === 1 ? vweight[v * 4 + k]! : vweight[v * 4 + k]! / div;
-      if (w === 0) continue;
-      sum += w;
-      const j = vbone[v * 4 + k]! * 3;
-      for (let e = 0; e < 3; e++) {
-        const x = vpos[v * 3 + e]!;
-        if (x < lo[j + e]!) lo[j + e] = x;
-        if (x > hi[j + e]!) hi[j + e] = x;
-      }
-    }
-    if (sum > 0) missAll = Math.max(missAll, Math.abs(sum - 1));
-  }
-  for (let j = 0; j < (known ? 0 : allBones); j++) {
-    for (let e = 0; e < 3; e++) {
-      const empty = lo[j * 3 + e]! > hi[j * 3 + e]!;
-      influence[j * 6 + e] = empty ? 0 : (lo[j * 3 + e]! + hi[j * 3 + e]!) / 2;
-      influence[j * 6 + 3 + e] = empty ? -1 : (hi[j * 3 + e]! - lo[j * 3 + e]!) / 2;
-    }
-  }
-  if (!known) influenceOf.set(position, { skinIndex, skinWeight, bones: allBones, influence, miss: missAll });
+  const { allBones, influence, missAll } = boneBounds(position, skinIndex, skinWeight, maxBone, vpos, vweight, vbone, div);
   g = {
-    geometry, index, skinIndex, bones: allBones, leads, lead, from, to, box, err,
+    index, skinIndex, bones: allBones, leads, lead, from, to, box, err,
     oFrom, oBone: Uint16Array.from(oBone), oWeight: Float32Array.from(oWeight), tris,
     pos: raw ? (position as THREE.BufferAttribute).array : null,
     idx: raw ? (skinIndex as THREE.BufferAttribute).array : null,
@@ -474,15 +595,23 @@ function skinGroups(geometry: THREE.BufferGeometry): SkinGroups | null {
     wdiv, influence, miss: missAll,
   };
   groupsOf.set(geometry, g);
+  // Consecutive fittings may share more with one another than with the intact face.
+  if (base) prepared.set(index, new WeakRef(g));
   return g;
 }
 
 /**
  * Sorts a body geometry's triangles for the skin ray ahead of time (each level of detail, with and without stump caps),
- * so the first round into a kind of body does not pay for it: a few milliseconds a geometry, more on a laptop.
+ * so the first round into a kind of body does not pay for it. Passing the matching capped sibling
+ * only identifies its shared prefix. It still waits for its normal idle turn or the first query.
  */
-export function prepareSkinRay(geometry: THREE.BufferGeometry): void {
-  if (!geometry.morphAttributes.position) skinGroups(geometry);
+export function prepareSkinRay(geometry: THREE.BufferGeometry, capped?: THREE.BufferGeometry): void {
+  if (geometry.morphAttributes.position) return;
+  const g = skinGroups(geometry);
+  if (!g?.pos || !Gore6.skinperf || typeof WeakRef !== 'function') return;
+  let ref = prepared.get(g.index);
+  if (ref?.deref() !== g) prepared.set(g.index, ref = new WeakRef(g));
+  if (capped?.index && !prepared.get(capped.index)?.deref()) prepared.set(capped.index, ref);
 }
 
 /** `out[oo..]` = `x[xo..]` times `y[yo..]` for two affine matrices (column-major, last row 0 0 0 1). */
