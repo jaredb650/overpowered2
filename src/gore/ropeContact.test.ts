@@ -1,5 +1,8 @@
 import { Mesh, Object3D, PerspectiveCamera, Quaternion, Scene, Vector3, type BufferAttribute } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HumanoidBone as H } from '../characters/rig';
+import { archetypeById, rigFor } from '../characters/archetypes';
+import { TestDummy } from './testDummy';
 import { CG, type Ctx } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
 import { Physics, groups } from '../physics/Physics';
@@ -293,5 +296,136 @@ describe('loaded folds and near-camera contact', () => {
     expect(r.other).toBeNull();
     expect(r.contact).toBeUndefined();
     expect(r.looped).toBe(false);
+  });
+});
+
+/** Largest turn in one direction on the floor. A long S can have lots of
+ * small bends without ever turning back around to form an eye. */
+function sweep(r: Rope): number {
+  let last = 0,
+    turn = 0,
+    lo = 0,
+    hi = 0;
+  for (let i = 3; i < r.x.length; i += 3) {
+    const a = Math.atan2(r.x[i + 2]! - r.x[i - 1]!, r.x[i]! - r.x[i - 3]!);
+    if (i > 3) turn += Math.atan2(Math.sin(a - last), Math.cos(a - last));
+    last = a;
+    lo = Math.min(lo, turn);
+    hi = Math.max(hi, turn);
+  }
+  return ((hi - lo) * 180) / Math.PI;
+}
+
+describe('slack and tension in a strand', () => {
+  it.each([30, 60, 120])('forms distinct curves and goes to sleep after a loose or paid-out landing at %i Hz', async hz => {
+    const { field, pool, point, step } = await stage();
+    for (let j = 0; j < 9; j++) {
+      field.spill(
+        v(j - 4, 0.56 + 0.07 * (j % 3), -0.3),
+        v(0, 0.28, 1.6),
+        0.84,
+        j + 1,
+        j % 2 ? { coilRadius: 0.035, payOut: 0.22 } : undefined,
+      );
+    }
+    step(hz * 3, hz);
+    const alive = pool.filter(r => r.alive);
+    const turns = alive.map(sweep);
+    const extent = alive.map(r => point(r, 0).distanceTo(point(r, T.points - 1)) / (r.segment * (T.points - 1)));
+    if (process.env.LOG)
+      console.log(
+        'CURVE',
+        hz,
+        turns.map(Math.round).join(','),
+        extent.map(t => Math.round(100 * t)).join(','),
+        alive.filter(r => r.restAt > 0).length,
+      );
+    expect(alive.length).toBe(9);
+    expect(turns.filter(a => a > 270).length).toBeGreaterThanOrEqual(7);
+    expect(Math.max(...extent) - Math.min(...extent)).toBeGreaterThan(0.09);
+    for (const r of alive) {
+      expect(r.restAt).toBeGreaterThanOrEqual(0);
+      for (let j = 0; j < T.points; j++) {
+        const center = point(r, j);
+        expect(center.y).toBeGreaterThan(0);
+        // Leave room between the inner and outer turns.
+        for (let k = 0; k < j - 2; k++) expect(center.distanceTo(point(r, k))).toBeGreaterThan(T.radius * r.thick * 1.72);
+      }
+    }
+    const settled = alive.map(r => r.x.slice());
+    step(hz, hz);
+    for (let j = 0; j < alive.length; j++) expect(alive[j]!.x).toEqual(settled[j]);
+  });
+
+  it('pays out of a moving torso, wraps around the thighs and releases both seats when dropped', async () => {
+    const { field, scene, pool, step, point } = await stage();
+    const c = new TestDummy(rigFor(archetypeById('trooper')));
+    scene.add(c.root);
+    c.root.updateMatrixWorld(true);
+    const spine = c.bones[H.spine]!;
+    const left = spine.worldToLocal(v(-0.052, 1.075, 0.1));
+    const right = spine.worldToLocal(v(0.056, 1.063, 0.1));
+    const attach = () => field.hang(spine, left, c.root, 1, right, { character: c });
+    attach();
+    const r = pool[0]!;
+    expect(r.segment).toBeLessThan(0.5 * r.targetSegment);
+    for (let i = 0; i < 72; i++) {
+      const previous = r.segment;
+      c.root.position.x += 0.006;
+      c.root.rotation.y += 0.008;
+      c.root.updateMatrixWorld(true);
+      step();
+      expect(r.segment).toBeGreaterThanOrEqual(previous);
+      if (i > 15) expect(r.segment).toBeCloseTo(r.targetSegment, 6);
+      expect(point(r, 0).distanceTo(spine.localToWorld(left.clone()))).toBeLessThan(1e-4);
+      expect(point(r, T.points - 1).distanceTo(spine.localToWorld(right.clone()))).toBeLessThan(1e-4);
+      if (i > 18)
+        for (const b of [H.thighL, H.thighR]) {
+          const hit = c.rig.bones[b]!.hit!;
+          const from = v().fromArray(hit.from).applyMatrix4(c.bones[b]!.matrixWorld);
+          const leg = v().fromArray(hit.to).applyMatrix4(c.bones[b]!.matrixWorld).sub(from);
+          for (let j = 2; j < T.points - 2; j++) {
+            const delta = point(r, j).sub(from);
+            delta.addScaledVector(leg, -Math.max(0, Math.min(1, delta.dot(leg) / leg.lengthSq())));
+            expect(delta.length()).toBeGreaterThan(hit.radius + T.radius * 0.74);
+          }
+        }
+    }
+    expect(field.drop(c.root)).toBe(1);
+    expect(r.character).toBeUndefined();
+    expect(r.looped).toBe(false);
+    expect(r.target).toBeNull();
+    step(120);
+    expect(point(r, 0).y).toBeLessThan(0.17);
+    field.clear();
+    attach();
+    expect(r.character).toBe(c);
+    field.clear();
+    expect(r.character).toBeUndefined();
+    field.spill(v(0, 0.57, 0), v());
+    expect(r.looped).toBe(false);
+    expect(r.segment).toBe(T.segment);
+    expect(r.character).toBeUndefined();
+  });
+
+  it('lets the hanging tip unfurl under gravity without a launch on the first solve', async () => {
+    const { field, scene, step, pool, point } = await stage();
+    const anchor = new Object3D();
+    scene.add(anchor);
+    anchor.position.set(0, 1.5, 0);
+    field.hang(anchor, v(), anchor, 0.94);
+    const r = pool[0]!;
+    const tip = point(r, T.points - 1);
+    const initial = tip.y;
+    let fastest = 0;
+    for (let f = 0; f < 60; f++) {
+      step();
+      const next = point(r, T.points - 1);
+      fastest = Math.max(fastest, tip.distanceTo(next) * 60);
+      tip.copy(next);
+      expect(point(r, 0).distanceTo(anchor.position)).toBeLessThan(1e-5);
+    }
+    expect(fastest).toBeLessThan(3);
+    expect(tip.y).toBeLessThan(initial - 0.1);
   });
 });

@@ -3759,12 +3759,23 @@ export class Gore implements GoreSystem {
     const spine = char.bones[HumanoidBone.spine]!;
     spine.updateWorldMatrix(true, false);
     const scale = char.rig.height / 1.85;
-    // A loop out of the hole, its two ends a little inside it and spread across the belly, so it hangs as a heavy U.
     _v4.copy(at).addScaledVector(dir, 0.02);
     spine.worldToLocal(_v4);
-    _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
-    _v4.x -= 0.13 * scale;
-    this.ropes.hang(spine, _v4, char.root, scale, _v3);
+    if (this.ropes.coils) {
+      // Seat both ends just inside the same opening, including side hits.
+      _v2.set(_v4.z, 0, -_v4.x);
+      if (_v2.lengthSq() < 1e-6) _v2.set(1, 0, 0);
+      _v2.normalize();
+      _v4.x += _v2.z * 0.026 * scale;
+      _v4.z -= _v2.x * 0.026 * scale;
+      _v3.copy(_v4).addScaledVector(_v2, 0.056 * scale);
+      _v3.y -= 0.012 * scale;
+      _v4.addScaledVector(_v2, -0.052 * scale);
+    } else {
+      _v3.copy(_v4).add(_v2.set(0.15 * scale, -0.03 * scale, 0));
+      _v4.x -= 0.13 * scale;
+    }
+    this.ropes.hang(spine, _v4, char.root, scale, _v3, { character: char });
     // `dir` may be one of the scratch vectors just used: the spray goes out and down whatever it was.
     this.blood.spray(at, _down, 6, 2, 0.6, 0.08);
     // Intestines spilling out of an opened belly: wet squish and splash right from the gut.
