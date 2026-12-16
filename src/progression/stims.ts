@@ -9,6 +9,7 @@
  */
 import type { Ctx } from '../core/contracts';
 import type { StimKit } from '../core/gameplay';
+import { MOVE } from '../player/tuning';
 import { holdSpeed } from '../weapons/handling';
 import { PICKUP_LOOK, STIM } from './data';
 
@@ -52,7 +53,8 @@ export class Stims implements StimKit {
     const { player, progression } = this.ctx;
     if (this.t >= 0 || this.rest > 0 || !player.alive || player.parked || progression?.targeting) return 'busy';
     if (this.count <= 0) return 'empty';
-    if (player.health >= player.maxHealth) return 'full';
+    const canRepair = this.bonusArmor > 0 && player.armor < (player.armorCap ?? MOVE.maxArmor);
+    if (player.health >= player.maxHealth && !canRepair) return 'full';
     return null;
   }
 

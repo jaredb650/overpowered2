@@ -433,13 +433,28 @@ function coreChest(b: Builder, back: number): void {
 // --- Implants v2 procedural body parts (bevelled multi-material silhouettes, thin HDR glow accents) --------------
 
 /** Servo forearm rig: twin machined hydraulic pistons, cuff collars, and thin HDR status rail. */
-function servoFore(b: Builder, f: Fore, a: string, variant: 'piston' | 'recoil' | 'gyro' | 'shunt'): void {
+function servoFore(b: Builder, f: Fore, a: string, variant: 'piston' | 'recoil' | 'gyro' | 'shunt' | 'loader' | 'twin'): void {
   const L = f.len;
   b.ring('metal', radiusAt(f, 0.03) + 0.008, 0.009, 0.03, DARK_STEEL);
   b.ring('metal', radiusAt(f, L - 0.035) + 0.009, 0.009, L - 0.035, DARK_STEEL);
   b.shell('plate', radiusAt(f, 0.035) + 0.006, radiusAt(f, L - 0.04) + 0.006, 0.035, L - 0.04, 2.2, CARBON);
   const rMid = radiusAt(f, L * 0.5) + 0.022;
-  if (variant === 'piston') {
+  if (variant === 'loader') {
+    // A segmented feed belt riding on a single bright guide.
+    b.plate('plate', 0.076, L * 0.72, 0.022, POLY, [0, L * 0.5, rMid]);
+    for (let i = 0; i < 6; i++) {
+      const y = L * (0.23 + i * 0.11);
+      b.cyl('metal', 0.008, 0.008, 0.054, 0xa47a38, [0, y, rMid + 0.017], [0, 0, Math.PI / 2], 8);
+    }
+    b.box('glow', 0.006, L * 0.62, 0.006, a, [0.033, L * 0.5, rMid + 0.012]);
+  } else if (variant === 'twin') {
+    for (const k of [-1, 1]) {
+      const x = k * 0.025;
+      b.plate('metal', 0.032, L * 0.62, 0.03, DARK_STEEL, [x, L * 0.5, rMid]);
+      b.box('glow', 0.008, L * 0.5, 0.005, a, [x, L * 0.5, rMid + 0.016]);
+      b.plate('plate', 0.039, 0.03, 0.034, STEEL, [x, L * (0.5 + k * 0.16), rMid + 0.004]);
+    }
+  } else if (variant === 'piston') {
     for (const k of [-1, 1]) {
       const x = k * 0.026;
       b.cyl('metal', 0.012, 0.012, L * 0.52, DARK_STEEL, [x, L * 0.36, rMid]);
@@ -477,9 +492,16 @@ function servoFore(b: Builder, f: Fore, a: string, variant: 'piston' | 'recoil' 
 }
 
 /** Head optics & acoustic rigs: Vernier monocle, Glare Shutters, Compliance vocoder/horn, Nullform cowl, Off-Label neural arc. */
-function opticsHead(b: Builder, h: Head, a: string, variant: 'optics' | 'shutters' | 'acoustic' | 'cowl' | 'offlabel'): void {
+function opticsHead(b: Builder, h: Head, a: string, variant: 'optics' | 'lens' | 'shutters' | 'acoustic' | 'cowl' | 'offlabel'): void {
   visorBand(b, h, Math.PI * 1.02, 0.016, 0x181a20);
-  if (variant === 'shutters') {
+  if (variant === 'lens') {
+    const z = h.z + h.r + 0.024;
+    b.plate('plate', 0.114, 0.048, 0.018, POLY, [0, h.y, z - 0.018]);
+    b.cyl('metal', 0.035, 0.03, 0.035, DARK_STEEL, [0.034, h.y, z], [Math.PI / 2, 0, 0], 20);
+    b.add('glow', new THREE.TorusGeometry(0.024, 0.003, 6, 20), a, [0.034, h.y, z + 0.019]);
+    b.box('glow', 0.012, 0.012, 0.004, a, [0.034, h.y, z + 0.019]);
+    b.box('glow', 0.042, 0.004, 0.004, a, [-0.031, h.y, z - 0.008]);
+  } else if (variant === 'shutters') {
     // Glare Shutters: a brow rail across the front, two smoked eyelid plates hung from it, raked to follow the face, each with
     // one thin lit line along its top edge, and a shutter motor on each temple.
     const front = h.z + h.r * 1.04 + 0.012;
@@ -524,11 +546,25 @@ function opticsHead(b: Builder, h: Head, a: string, variant: 'optics' | 'shutter
 }
 
 /** Lower-leg hardware: Blast Boots vents, Mag Boots coils, Slide Spikes spurs, Momentum gyros. */
-function greaveShin(b: Builder, s: Shin, a: string, variant: 'blast' | 'mag' | 'spikes' | 'gyro'): void {
+function greaveShin(b: Builder, s: Shin, a: string, variant: 'blast' | 'mag' | 'spikes' | 'gyro' | 'spring' | 'rails'): void {
   const L = s.len;
   const yc = -L * 0.52;
   b.shell('plate', 0.064, 0.06, yc - 0.1, yc + 0.11, 3.0, 0x262a31, 0);
-  if (variant === 'blast') {
+  if (variant === 'spring') {
+    const x = s.side * 0.073;
+    b.cyl('metal', 0.015, 0.015, L * 0.76, STEEL, [x, yc, 0], undefined, 10);
+    for (let i = -3; i <= 3; i++) {
+      b.add('glow', new THREE.TorusGeometry(0.025, 0.004, 5, 12), a, [x, yc + L * 0.07 * i, 0], [1.45, 0, 0]);
+    }
+    for (const k of [-1, 1]) b.plate('plate', 0.055, 0.044, 0.06, POLY, [x, yc + k * L * 0.31, 0]);
+  } else if (variant === 'rails') {
+    for (const k of [-1, 1]) {
+      const x = k * 0.034;
+      b.plate('metal', 0.028, L * 0.72, 0.032, DARK_STEEL, [x, yc, 0.06]);
+      b.box('glow', 0.009, L * 0.64, 0.008, a, [x, yc, 0.077]);
+      for (const end of [-1, 1]) b.cyl('metal', 0.019, 0.019, 0.034, 0xb87947, [x, yc + end * L * 0.29, 0.06]);
+    }
+  } else if (variant === 'blast') {
     // Reinforced blast greave + downward shaped discharge vents around ankle
     b.plate('metal', 0.075, 0.16, 0.024, DARK_STEEL, [0, yc + 0.01, 0.065]);
     for (const k of [-1, 1]) {
@@ -560,10 +596,30 @@ function greaveShin(b: Builder, s: Shin, a: string, variant: 'blast' | 'mag' | '
 }
 
 /** Back packs: Surge Thruster vector pack, Dive Bomber intakes, Field Medic trauma case, Squad Leader mast. */
-function packBack(b: Builder, back: number, a: string, variant: 'surge' | 'intake' | 'medic' | 'mast'): void {
+function packBack(b: Builder, back: number, a: string, variant: 'surge' | 'intake' | 'medic' | 'mast' | 'cryo' | 'coil' | 'drive'): void {
   const z = back - 0.065;
   b.plate('plate', 0.24, 0.27, 0.075, 0x262a32, [0, 0.16, z]);
-  if (variant === 'surge') {
+  if (variant === 'cryo') {
+    for (const k of [-1, 1]) {
+      const x = k * 0.076;
+      b.cyl('metal', 0.045, 0.045, 0.26, 0x9aaebf, [x, 0.16, z - 0.057]);
+      for (const end of [-1, 1]) b.cyl('glow', 0.046, 0.046, 0.018, a, [x, 0.16 + end * 0.092, z - 0.057]);
+    }
+    for (let i = 0; i < 6; i++) b.box('plate', 0.076, 0.016, 0.048, POLY, [0, 0.08 + i * 0.032, z - 0.068], [-0.38, 0, 0]);
+  } else if (variant === 'coil' || variant === 'drive') {
+    const y = 0.16;
+    b.cyl('metal', 0.11, 0.11, 0.056, DARK_STEEL, [0, y, z - 0.052], [Math.PI / 2, 0, 0], 24);
+    b.add('glow', new THREE.TorusGeometry(0.094, 0.006, 6, 28), a, [0, y, z - 0.083]);
+    if (variant === 'coil') {
+      for (let i = 0; i < 4; i++) b.add('metal', new THREE.TorusGeometry(0.036 + i * 0.014, 0.006, 6, 24), 0xb47242, [0, y, z - 0.085]);
+    } else {
+      for (let i = 0; i < 8; i++) {
+        const angle = Math.PI * i / 4;
+        b.plate('metal', 0.028, 0.058, 0.012, STEEL, [Math.sin(angle) * 0.057, y + Math.cos(angle) * 0.057, z - 0.088], [0, 0, 0.48 - angle]);
+      }
+    }
+    b.cyl('glow', 0.026, 0.026, 0.018, a, [0, y, z - 0.09], [Math.PI / 2, 0, 0], 16);
+  } else if (variant === 'surge') {
     // Wide central vector-burn engine with twin angled vernier thrusters
     b.cyl('metal', 0.052, 0.042, 0.18, DARK_STEEL, [0, 0.14, z - 0.035], [0.2, 0, 0], 18);
     b.add('glow', new THREE.TorusGeometry(0.044, 0.005, 6, 20), a, [0, 0.05, z - 0.052], [Math.PI / 2 + 0.2, 0, 0]);
@@ -592,9 +648,16 @@ function packBack(b: Builder, back: number, a: string, variant: 'surge' | 'intak
 }
 
 /** Front chest rigs: Dermal ceramic plates, Second Heart reactor, Kinetic capacitor, Cloak mantle, Blast vest, Heavy Frame ballast. */
-function chestRig(b: Builder, a: string, variant: 'ceramic' | 'heart' | 'capacitor' | 'mantle' | 'blast' | 'heavy'): void {
+function chestRig(b: Builder, a: string, variant: 'press' | 'ceramic' | 'heart' | 'capacitor' | 'mantle' | 'blast' | 'heavy'): void {
   const fz = 0.155;
-  if (variant === 'ceramic') {
+  if (variant === 'press') {
+    b.plate('plate', 0.26, 0.23, 0.032, POLY, [0, 0.19, fz]);
+    for (const k of [-1, 1]) {
+      b.plate('metal', 0.23, 0.066, 0.03, STEEL, [0, 0.19 + k * 0.066, fz + 0.024]);
+      b.box('glow', 0.17, 0.007, 0.006, a, [0, 0.19 + k * 0.042, fz + 0.04]);
+    }
+    for (let i = -2; i <= 2; i++) b.box('glow', 0.015, 0.03, 0.006, a, [i * 0.03, 0.19, fz + 0.019], [0, 0, -0.4]);
+  } else if (variant === 'ceramic') {
     // Segmented bevelled ceramic chest tiles
     b.plate('plate', 0.28, 0.12, 0.036, 0x3b444f, [0, 0.24, fz]);
     b.plate('plate', 0.24, 0.1, 0.032, 0x2c323b, [0, 0.12, fz - 0.005]);
@@ -678,6 +741,8 @@ function buildForearm(b: Builder, id: PartId, f: Fore): void {
   else if (id === 'hellfire') hellfireFore(b, f);
   else if (id === 'berserk') berserkFore(b, f);
   else if (id === 'recoilThrusters') servoFore(b, f, a, 'recoil');
+  else if (id === 'dashLoader') servoFore(b, f, a, 'loader');
+  else if (id === 'switchback') servoFore(b, f, a, 'twin');
   else if (id === 'steadyHand') servoFore(b, f, a, 'gyro');
   else if (id === 'bleeder') servoFore(b, f, a, 'shunt');
   else servoFore(b, f, a, 'piston');
@@ -708,6 +773,7 @@ function buildBodyPart(id: PartId, kind: PartKind, body: Character): THREE.Group
     else if (id === 'voiceBox' || id === 'reputation' || id === 'interrogator') opticsHead(b, BODY.head, a, 'acoustic');
     else if (id === 'unseen') opticsHead(b, BODY.head, a, 'cowl');
     else if (id === 'glassJaw') opticsHead(b, BODY.head, a, 'offlabel');
+    else if (id === 'bountyLens') opticsHead(b, BODY.head, a, 'lens');
     else if (id === 'glareShutters') opticsHead(b, BODY.head, a, 'shutters');
     else opticsHead(b, BODY.head, a, 'optics');
   } else if (kind === 'shinL' || kind === 'shinR') {
@@ -716,11 +782,16 @@ function buildBodyPart(id: PartId, kind: PartKind, body: Character): THREE.Group
     if (id === 'skyfall') skyfallShin(b, s);
     else if (id === 'overdrive') overdriveShin(b, s);
     else if (id === 'blastBoots') greaveShin(b, s, a, 'blast');
+    else if (id === 'springHeels') greaveShin(b, s, a, 'spring');
+    else if (id === 'liveWire') greaveShin(b, s, a, 'rails');
     else if (id === 'magBoots') greaveShin(b, s, a, 'mag');
     else if (id === 'slideSpikes') greaveShin(b, s, a, 'spikes');
     else greaveShin(b, s, a, 'gyro');
   } else if (kind === 'back') {
     if (id === 'jumpJet') jumpJetBack(b, BODY.back);
+    else if (id === 'coldFront') packBack(b, BODY.back, a, 'cryo');
+    else if (id === 'salvageCoil') packBack(b, BODY.back, a, 'coil');
+    else if (id === 'bloodDrive') packBack(b, BODY.back, a, 'drive');
     else if (id === 'longDash') packBack(b, BODY.back, a, 'surge');
     else if (id === 'diveBomber') packBack(b, BODY.back, a, 'intake');
     else if (id === 'fieldMedic') packBack(b, BODY.back, a, 'medic');
@@ -728,6 +799,7 @@ function buildBodyPart(id: PartId, kind: PartKind, body: Character): THREE.Group
     g.position.y = 0.08;
   } else if (kind === 'front') {
     if (id === 'dermalPlating') chestRig(b, a, 'ceramic');
+    else if (id === 'repoMan') chestRig(b, a, 'press');
     else if (id === 'secondHeart') chestRig(b, a, 'heart');
     else if (id === 'kineticPlating' || id === 'rampage') chestRig(b, a, 'capacitor');
     else if (id === 'cloakWeave') chestRig(b, a, 'mantle');
@@ -750,7 +822,7 @@ const dressed = new WeakMap<Character, Map<PartId, THREE.Object3D[]>>();
 
 /**
  * Shows the parts for `worn` on the baked contractor (and the core's spine always), hiding the rest.
- * Parts build lazily on first wear so dressing with any of the 38 v2 items has zero upfront cost.
+ * Parts build lazily on first wear so dressing with any of the implants has zero upfront cost.
  */
 export function dressBody(body: Character, worn: Iterable<ImplantId>): void {
   let parts = dressed.get(body);
@@ -801,7 +873,7 @@ const VM_FORE = { half: 0.135, from: 0.105, rw: 0.05, re: 0.057, wide: 1.12 } as
 
 const VM_LEFT_ARM_IDS: readonly ImplantId[] = [
   'bloodthirst', 'hellfire', 'berserk', 'frenzy',
-  'hydraulicArm', 'recoilThrusters', 'steadyHand', 'bleeder',
+  'hydraulicArm', 'recoilThrusters', 'steadyHand', 'bleeder', 'dashLoader', 'switchback',
 ];
 
 const vmParts = new WeakMap<VmArm, Map<ImplantId, THREE.Object3D[]>>();

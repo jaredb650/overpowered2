@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import type { ShotSpec, WeaponModifiers } from '../core/gameplay';
 import { TUNING, type WeaponDef } from './data';
+import { severPower } from '../progression/implants';
 import { PIERCE_ON } from './penetration';
 
 /** `?reach=0` takes range falloff out of every gun: the SMG and the Rivet hit as hard at 100 m as at 10. */
@@ -26,8 +27,8 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.spallSeed = 0;
   s.force = def.force;
   s.ragdollTorque = def.ragdollTorque;
-  s.severMult = m.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
-  s.blastRadius = explosive ? TUNING.hellfireRounds.radius : undefined;
+  s.severMult = severPower(m, def.canSever ? def.severMult : 0);
+  s.blastRadius = explosive ? TUNING.hellfireRounds.radius * (m.bulletBlastScale ?? 1) : undefined;
   s.ricochet = m.ricochet;
   s.shock = m.shockRounds;
   s.headshotMult = def.headshotMult;
@@ -43,7 +44,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.bodyCost = def.bodyCost;
   s.penetrateKeep = undefined;
   s.penetrateWalls = undefined;
-  s.armorPiercing = def.armorPiercing ?? false;
+  s.armorPiercing = m.deadeyePierce || (def.armorPiercing ?? false);
   s.shieldMode = undefined;
   s.load = def.load;
   s.armour = def.armour;

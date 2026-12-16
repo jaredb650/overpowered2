@@ -250,11 +250,15 @@ export interface WeaponModifiers {
   shockRounds: boolean;
   /** Every hit severs a limb. */
   alwaysSever: boolean;
+  /** Abattoir boosts limb damage on attacks that can already sever. */
+  severScale?: number;
+  /** Hellfire bullet radius is separate from the much larger rocket bonus. */
+  bulletBlastScale?: number;
   /** Tracer override while a perk is active. */
   tracer: TracerKind | null;
   /** Extra sample layered on each shot, e.g. 'hellfire_shot'. */
   shotLayers: string[];
-  /** Deadeye armed shot: pierces every body in a line and ignores armour. */
+  /** Deadeye's first hit penetrates armour. The streak handles additional targets. */
   deadeyePierce?: boolean;
   /** Multiplier on player explosion damage (Demolitions, etc.). */
   blastDamage?: number;
@@ -375,6 +379,8 @@ export interface WeaponSystem extends GameSystem {
   addGrenades(count: number): void;
   /** Fills every magazine. */
   refillMagazines(): void;
+  /** Top up just the held magazine. Returns rounds loaded, including any delivered to a backpack. */
+  loadMagazine?(fraction: number, fromReserve: boolean): number;
   switchTo(id: WeaponId): void;
   /** Hides the gun and blocks firing, for call-in targeting. */
   setHolstered(holstered: boolean): void;
@@ -1268,7 +1274,8 @@ export type PerkId =
   | 'chainStorm' | 'butcher' | 'skyfall' | 'chainReaction' | 'overdrive' | 'geneva'
   // Implants v2 streak implants (docs/proposals/implants-v2.md)
   | 'interrogator' | 'diveBomber' | 'frenzy' | 'demolitions' | 'executioner'
-  | 'deadeye' | 'reputation' | 'rampage' | 'unseen' | 'momentum' | 'squadLeader';
+  | 'deadeye' | 'reputation' | 'rampage' | 'unseen' | 'momentum' | 'squadLeader'
+  | 'coldFront' | 'switchback' | 'repoMan' | 'liveWire';
 
 export type CallInId = 'airstrike' | 'warthog' | 'doorGunner' | 'sentry' | 'attackChopper' | 'orbital' | 'ac130' | 'frame' | 'blackSun' | 'nuke';
 
@@ -1287,7 +1294,7 @@ export interface ActiveEffect {
   stacks: number;
 }
 
-/** Live trigger progress for a fitted Streak Implant, shown on the HUD (e.g. "BUTCHER 3/5"). */
+/** Live trigger progress for a fitted Streak Implant, shown on the HUD (e.g. "BUTCHER 3/4"). */
 export interface StreakProgress {
   id: PerkId;
   label: string;
@@ -1452,9 +1459,17 @@ export function countsAsHeadshot(d: DamageInfo): boolean {
     && d.source !== 'scramble_pistol' && !d.source.startsWith('execute_');
 }
 
+/** Scripted finishers name their scene. Older kill events use the generic source. */
+export function isExecutionSource(source: string): boolean {
+  return source === 'execution' || source.startsWith('execute_');
+}
+
 export interface KillEvent {
   enemy: EnemyInstance;
   damage: DamageInfo;
+  /** Snapshot before the chip listeners retire their marks and spend the ambush. */
+  tagged?: boolean;
+  phaseAmbush?: boolean;
   headshot: boolean;
   gibbed: boolean;
   sliced: boolean;

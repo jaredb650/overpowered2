@@ -12,7 +12,7 @@ import { FINAL_WAVE } from '../enemies/commander/adaptations';
 import {
   CAPS, CORE, DEFAULT_FITTED, DEFAULT_OWNED, HARDWARE_ORDER, HARDWARE_SLOT_WARES, HARDWARE_START_SLOTS,
   IMPLANTS, IMPLANTS_ON, IMPLANT_ORDER, Loadout, MAKERS, MAKER_ORDER, STREAK_ORDER, STREAK_SLOT_WARES,
-  STREAK_START_SLOTS, rungShown, upgradePrice, upgradeWave,
+  STREAK_START_SLOTS, implantDescription, rungShown, upgradePrice, upgradeWave,
 } from './implants';
 import { implantCheat } from '../lab/implants';
 import { createProgression } from './index';
@@ -108,8 +108,16 @@ describe('the loadout (Implants v2)', () => {
   });
 
   it('lands every implant and slot unlock by wave 9 in Endless Humans and gives every item lore', () => {
-    expect(STREAK_ORDER.length).toBe(20);
-    expect(HARDWARE_ORDER.length).toBe(19);
+    expect(STREAK_ORDER).toHaveLength(24);
+    expect(HARDWARE_ORDER).toHaveLength(24);
+    expect([...IMPLANT_ORDER].sort()).toEqual(Object.keys(IMPLANTS).sort());
+    for (const id of STREAK_ORDER) {
+      expect(EFFECTS[id].seconds).toBe(IMPLANTS[id].seconds);
+      expect(implantDescription(id, 1)).toBe(IMPLANTS[id].does);
+      expect(implantDescription(id, 3)).toContain(`${1.5 * EFFECTS[id].seconds} s.`);
+    }
+    expect(implantDescription('switchback', 2)).toContain('57.5%');
+    expect(implantDescription('liveWire', 3)).toContain('104 damage');
     expect(MAKER_ORDER.length).toBe(9);
     for (const id of IMPLANT_ORDER) {
       const d = IMPLANTS[id];

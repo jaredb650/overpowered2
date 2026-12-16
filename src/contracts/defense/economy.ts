@@ -7,7 +7,7 @@ import { ALLY_TYPES, type AllyType } from '../../allies/data';
 import type { StructureStage } from '../../core/contracts';
 import type { CallInId, WeaponId } from '../../core/gameplay';
 import { CALLINS, CALLIN_ORDER, implantLabel } from '../../progression/data';
-import { IMPLANTS, type ImplantFamily, type ImplantId, type StreakTier } from '../../progression/implants';
+import { IMPLANTS, implantDescription, type ImplantFamily, type ImplantId, type StreakTier } from '../../progression/implants';
 import { implantOffers } from '../shop/rules';
 import { WEAPONS, WEAPON_ORDER } from '../../weapons/data';
 import { FORT_POSTS, type FortPost } from '../../world/map/fort/plan';
@@ -280,7 +280,7 @@ function implants(v: ShopView): Offer[] {
     const def = IMPLANTS[imp];
     const section = def.family === 'hardware' ? (def.offLabel ? 'Off-Label Hardware' : 'Hardware') : 'Streak Implants';
     const name = implantLabel(imp).replace(/!$/, '');
-    const detail = o.fitted ? 'Fitted. Enter takes it off' : o.replaces ? `Replaces ${implantLabel(o.replaces).replace(/!$/, '')}` : def.does;
+    const detail = o.fitted ? 'Fitted. Enter takes it off' : o.replaces ? `Replaces ${implantLabel(o.replaces).replace(/!$/, '')}` : implantDescription(imp, o.tier);
     return {
       section, label: name, detail, price: o.owned ? 0 : o.ware.price, why: o.why,
       act: { kind: 'implant', id: imp },

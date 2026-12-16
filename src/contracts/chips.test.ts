@@ -190,7 +190,7 @@ describe('the rack (v2: 2 -> 4 slots)', () => {
 });
 
 describe('play-based chip recharge & custom handlers', () => {
-  it('trims cooldowns when the chip play condition occurs and dispatches custom handlers', () => {
+  it.each(['execution', 'execute_takedownStab'])('trims cooldowns on %s and dispatches custom handlers', source => {
     let activated = 0;
     r.chips.registerHandler('scramble', {
       activate: () => { activated++; return true; },
@@ -203,7 +203,7 @@ describe('play-based chip recharge & custom handlers', () => {
     expect(cd0).toBeCloseTo(CHIPS.scramble.cooldown, 1);
     // Execution kill trims Scramble cooldown by 5 s.
     r.ctx.events.emit('enemy:killed', {
-      enemy: {} as never, damage: { source: 'execution', type: 'melee', amount: 100 } as never,
+      enemy: {} as never, damage: { source, type: 'melee', amount: 100 } as never,
       headshot: false, gibbed: false, sliced: false, distance: 1, playerAirborne: false, playerSpeed: 0,
       severedCount: 0, playerSliding: false, playerWallRunning: false, explosionId: 0,
     });

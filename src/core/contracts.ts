@@ -1689,6 +1689,7 @@ export interface PlayerSystem extends GameSystem {
   health: number;
   maxHealth: number;
   armor: number;
+  readonly armorCap?: number;
   readonly grounded: boolean;
   readonly sliding: boolean;
   readonly wallRunning: boolean;
@@ -2085,7 +2086,7 @@ export interface GameEvents {
   'player:healed': { amount: number };
   'player:died': { source: string };
   /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head, `ledge` a leap off a ledge hang, `pipe` a kick-off from a pipe/column. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
+  'player:jumped': { double: boolean; wall?: boolean; slide?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean; ledge?: 'up' | 'side' | 'out'; pipe?: boolean };
   'player:landed': { impact: number; slam?: boolean };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

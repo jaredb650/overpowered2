@@ -134,7 +134,7 @@ export class CrucibleShop {
     const out = new Set<SupplyId>();
     if (![...w.owned].some(id => { const a = w.ammo(id); return a.reserve < a.maxReserve; })) out.add('ammo');
     if (player.health >= player.maxHealth) out.add('heal');
-    if (player.armor >= MOVE.maxArmor) out.add('armor');
+    if (player.armor >= (player.armorCap ?? MOVE.maxArmor)) out.add('armor');
     return out;
   }
 

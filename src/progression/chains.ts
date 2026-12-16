@@ -13,11 +13,13 @@ interface Link {
   at: number;
   hop: number;
   live: boolean;
+  damage: number;
+  radius: number;
 }
 
 function ring(size: number): Link[] {
   const out: Link[] = [];
-  for (let i = 0; i < size; i++) out.push({ position: new THREE.Vector3(), at: 0, hop: 0, live: false });
+  for (let i = 0; i < size; i++) out.push({ position: new THREE.Vector3(), at: 0, hop: 0, live: false, damage: 0, radius: 0 });
   return out;
 }
 
@@ -40,21 +42,27 @@ export class ChainEffects {
 
   constructor(private readonly ctx: Ctx) {}
 
-  onKill(e: KillEvent, storm: boolean, reaction: boolean): void {
-    if (storm && this.resolvingHop < CHAIN_STORM.hops) {
-      const link = this.storm[this.stormNext]!;
-      this.stormNext = (this.stormNext + 1) % this.storm.length;
-      link.position.copy(e.enemy.center);
-      link.at = this.clock + CHAIN_STORM.hopDelay;
-      link.hop = this.resolvingHop + 1;
-      link.live = true;
-    }
-    if (reaction) {
+  /** Live Wire uses the same short queue and co-op arc as Chain Storm, starting at the player's position. */
+  discharge(origin: THREE.Vector3, scale: number): void {
+    const link = this.storm[this.stormNext]!;
+    this.stormNext = (this.stormNext + 1) % this.storm.length;
+    link.position.copy(origin);
+    link.at = this.clock + CHAIN_STORM.hopDelay;
+    link.hop = this.resolvingHop + 1;
+    link.damage = CHAIN_STORM.damage * scale;
+    link.live = true;
+  }
+
+  onKill(e: KillEvent, stormScale: number, reactionScale: number, blastScale: number): void {
+    if (stormScale && this.resolvingHop < CHAIN_STORM.hops) this.discharge(e.enemy.center, stormScale);
+    if (reactionScale) {
       const link = this.blasts[this.blastNext]!;
       this.blastNext = (this.blastNext + 1) % this.blasts.length;
       link.position.copy(e.enemy.center);
       link.at = this.clock + CHAIN_REACTION.delay;
       link.hop = 0;
+      link.damage = CHAIN_REACTION.damage * reactionScale;
+      link.radius = CHAIN_REACTION.radius * blastScale;
       link.live = true;
     }
   }
@@ -71,7 +79,7 @@ export class ChainEffects {
       if (link.live && this.clock >= link.at) {
         link.live = false;
         this.ctx.combat.explode(link.position, {
-          radius: CHAIN_REACTION.radius, damage: CHAIN_REACTION.damage, kind: 'barrel',
+          radius: link.radius, damage: link.damage, kind: 'barrel',
           source: 'chain_reaction', team: 'player', selfDamage: 0,
         });
       }
@@ -89,7 +97,7 @@ export class ChainEffects {
       let bestD = Infinity;
       for (let i = 0; i < found; i++) {
         const e = this.near[i]!;
-        if (!e.alive) continue;
+        if (!e.alive || e.scriptedNpc) continue;
         const d = e.center.distanceToSquared(from);
         if (d > 0.25 && d < bestD) {
           bestD = d;
@@ -103,6 +111,7 @@ export class ChainEffects {
       this.ctx.coop?.world?.perkFx('arc', from, best.center);
       this.hit.point.copy(best.center);
       this.hit.dir.copy(_dir);
+      this.hit.amount = link.damage;
       this.resolvingHop = link.hop;
       const result = enemies.applyDamage(best, this.hit);
       this.resolvingHop = 0;

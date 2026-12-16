@@ -69,9 +69,21 @@ export class FrostNova {
     camera.addTrauma(0.3);
   }
 
-  private freeze(e: EnemyInstance): void {
+  /** Short, instant footwork pulses share the ice shells without restarting a capsule's travelling front. */
+  pulse(radius: number, seconds: number): void {
+    const { player, fx, enemies } = this.ctx;
+    fx.ring(player.position, _up, ICE, radius * 2);
+    const n = enemies.query(player.position, radius, this.near);
+    for (let i = 0; i < n; i++) {
+      const e = this.near[i]!;
+      if (!e.alive || e.isBoss || e.scriptedNpc || e.frozen >= seconds) continue;
+      this.freeze(e, seconds);
+    }
+  }
+
+  private freeze(e: EnemyInstance, seconds: number = FROST.freezeSeconds): void {
     const shell = this.shells.find(s => s.enemy === e) ?? this.shells.find(s => s.enemy === null);
-    this.ctx.enemies.afflict(e, 'freeze', FROST.freezeSeconds);
+    this.ctx.enemies.afflict(e, 'freeze', seconds);
     if (!shell || shell.enemy === e) return;
     shell.enemy = e;
     shell.grown = 0;

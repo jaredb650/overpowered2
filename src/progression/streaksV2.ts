@@ -1,17 +1,17 @@
 /**
  * Implants v2 — Phase 5 runtime:
- *   - 12 new Streak Implants (slowmo, interrogator, diveBomber, frenzy, demolitions, executioner,
- *     deadeye, reputation, rampage, unseen, momentum, squadLeader)
- *   - Mk I / Mk II / Mk III duration, rearm, and effect scaling across all 20 streaks
- *   - Runtime bonuses for all 9 Galactic Council Maker Sets (2pc & 3pc) and all 10 Synergies
- *   - Live HUD trigger progress pills (e.g. "BUTCHER 3/5", "DEADEYE 2/3", rearm countdown)
+ *   - Combat windows and Mk I / Mk II / Mk III scaling
+ *   - Runtime bonuses for Galactic Council Maker Sets and cross-item synergies
+ *   - Live HUD trigger progress pills (e.g. "BUTCHER 3/4", "DEADEYE 2/3", rearm countdown)
  *
  * Kept modular beside progression/index.ts so core ladder code stays crisp and easy to verify.
  */
 import * as THREE from 'three';
 import type { Ctx, DamageInfo } from '../core/contracts';
-import type { DamageResult, EnemyInstance, KillEvent, PerkId, StreakProgress } from '../core/gameplay';
-import type { ChipId } from '../contracts/chips';
+import { isExecutionSource, type DamageResult, type EnemyInstance, type KillEvent, type PerkId, type StreakProgress } from '../core/gameplay';
+import type { ChipId, Chips } from '../contracts/chips';
+import { isMeleeSource, type HardwareRuntime } from './hardware';
+import { WEAPONS } from '../weapons/data';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { FEAR } from '../enemies/outpost/morale';
 import { MOVE } from '../player/tuning';
@@ -26,8 +26,6 @@ import { activeMakerSets, hasSynergy } from './synergies';
 import type { PerkRunner } from './perks';
 import { bladeNotShot } from '../weapons/bayonet';
 
-const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp)/;
-const VERNIER_CHIPS: readonly ChipId[] = ['tag', 'focus'];
 const ABATTOIR_STREAKS: readonly PerkId[] = ['bloodthirst', 'butcher', 'frenzy'];
 /** Seconds an armed Deadeye round stays pierce-ready after it leaves the gun (a flying bullet needs a moment to hit). */
 const DEADEYE_SHOT_LIFE = 0.25;
@@ -44,21 +42,15 @@ export interface StreakModifiers {
 
 interface ChipsAccess {
   rack?: { fitted?: ReadonlySet<ChipId> | readonly ChipId[] };
-  current?: ChipId | null;
   chargeChip?(id: ChipId, seconds: number, meterShare?: number): void;
   chargeAllFitted?(fraction: number): void;
-  tag?: {
-    isTagged(uid: number): boolean;
-    tagEnemy(enemy: EnemyInstance, shared?: boolean): boolean;
-  };
-  scramble?: {
-    isScrambled(uid: number): boolean;
-  };
-  phase?: {
-    active: boolean;
-    breaking?: boolean;
-    extend?(seconds: number): void;
-  };
+  tag?: Chips['tag'];
+  scramble?: Chips['scramble'];
+  phase?: Chips['phase'];
+}
+
+function brutalKill(e: KillEvent): boolean {
+  return e.gibbed || e.sliced || e.severedCount > 0 || e.damage.type === 'slash' || isExecutionSource(e.damage.source);
 }
 
 interface DamageEntry {
@@ -119,6 +111,10 @@ export class StreaksV2Runtime {
     demolitions: new TimeWindow(8),
     reputation: new TimeWindow(6),
     momentum: new TimeWindow(7),
+    coldFront: new TimeWindow(5),
+    repoMan: new TimeWindow(6),
+    switchback: new TimeWindow(6, 1),
+    liveWire: new TimeWindow(7),
     /** Co-op: 3 team kills within 5 s. */
     squadLeader: new TimeWindow(5),
     /** Solo: 3 kills within 4 s. */
@@ -127,9 +123,10 @@ export class StreaksV2Runtime {
 
   /** Consecutive headshots without a non-headshot enemy hit in between (for Deadeye). */
   deadeyeChain = 0;
+  private lastWeapon = '';
+  private lastDash = -Infinity;
   /** Recent incoming damage stamps within 4 s (for Rampage). */
   private readonly damageTakenWindow: DamageEntry[] = [];
-  private lastPlayerHp = 100;
   /** Whether a Nullform 3pc ambush bonus shot is currently armed. */
   private nullformAmbushArmed = false;
   /** Guard against recursive bonus damage hits (Deadeye pierce / Maker bonus hits). */
@@ -153,11 +150,11 @@ export class StreaksV2Runtime {
     private readonly ctx: Ctx,
     private readonly loadout: Loadout,
     private readonly perks: PerkRunner,
+    private readonly hardware: HardwareRuntime,
   ) {}
 
   init(tryGrant: (id: EffectId, now: number) => boolean): void {
     this.tryGrantFn = tryGrant;
-    this.lastPlayerHp = this.ctx.player.health ?? 100;
     this.syncMakers();
 
     const { events } = this.ctx;
@@ -166,8 +163,23 @@ export class StreaksV2Runtime {
     events.on('prisoner:cuffed', () => this.onPrisonerInterrogated());
     events.on('prisoner:secured', () => this.onPrisonerInterrogated());
 
+    // Count hits before armour absorption. Spending HP on a dash and overheal decay are not hits.
+    events.on('player:damaged', ({ amount }) => {
+      if (amount > 0 && this.allowed('rampage') && !this.perks.isActive('rampage')) {
+        this.damageTakenWindow.push({ at: this.ctx.time.realElapsed, amount });
+      }
+    });
+
     // Weapon fired: Frenzy lunge boost & Deadeye round consumption.
     events.on('weapon:fired', e => this.onWeaponFired(e));
+    events.on('player:dashed', () => {
+      if (this.loadout.has('liveWire')) this.lastDash = this.ctx.time.realElapsed;
+    });
+    events.on('weapon:switched', e => {
+      if (e.to !== e.from && this.ctx.player.alive && !this.ctx.player.parked && this.perks.isActive('switchback')) {
+        this.loadOnSwap();
+      }
+    });
 
     // Co-op teammate kills near us can feed Squad Leader.
     events.on('enemy:killed', e => {
@@ -227,8 +239,31 @@ export class StreaksV2Runtime {
     this.ensureMakers();
     const chips = safeChips(this.ctx);
     const player = this.ctx.player;
-    const isMelee = SWORD.test(e.damage.source) || e.damage.type === 'melee' || e.damage.type === 'slash';
+    const isMelee = isMeleeSource(e.damage.source) || e.damage.type === 'melee' || e.damage.type === 'slash';
     const isExplosive = (e.damage.type === 'explosive' || e.explosionId !== null) && !this.perks.isActive('hellfire');
+
+    if (!assist && player.alive && !player.parked) {
+      if (this.loadout.has('coldFront') && e.distance <= 7) this.pair('coldFront', now);
+      if (this.loadout.has('liveWire') && (e.playerSliding || e.playerWallRunning || now - this.lastDash <= 1.5)) {
+        this.pair('liveWire', now);
+      }
+      if (this.loadout.has('repoMan')) {
+        if (this.perks.isActive('repoMan')) player.addArmor(Math.round(20 * this.effOf('repoMan')));
+        else if (player.armor <= 0) this.pair('repoMan', now);
+      }
+      if (this.loadout.has('switchback') && !this.perks.isActive('switchback')) {
+        // Credit the weapon that actually killed, even if its projectile landed after a switch.
+        const source = e.damage.source;
+        const sep = source.indexOf('_');
+        const weapon = sep < 0 ? source : source.slice(0, sep);
+        if (Object.hasOwn(WEAPONS, weapon)) {
+          const win = this.windows.switchback;
+          if (win.count(now) && weapon !== this.lastWeapon && this.tryGrantFn('switchback', now)) win.clear();
+          else win.push(now);
+          this.lastWeapon = weapon;
+        }
+      }
+    }
 
     // 1. DIVE BOMBER (2 airborne kills in 5 s -> 8 s active + instant refuel; Aerial Refuel synergy with Jump Jet).
     if (!assist && e.playerAirborne && this.allowed('diveBomber')) {
@@ -265,8 +300,8 @@ export class StreaksV2Runtime {
 
     // 4. EXECUTIONER (kill a Tagged or Scrambled enemy -> transfer Tag to nearest untagged within 24 m + +15% rate 5 s).
     if (!assist && this.allowed('executioner')) {
-      const wasTagged = Boolean(chips?.tag?.isTagged(e.enemy.uid) || chips?.scramble?.isScrambled(e.enemy.uid));
-      if (wasTagged) {
+      const wasTagged = e.tagged || chips?.tag?.isEnemyTagged(e.enemy.uid) || chips?.scramble?.isScrambled(e.enemy.uid);
+      if (wasTagged || isExecutionSource(e.damage.source)) {
         const next = this.transferTag(e.enemy, chips);
         if (this.tryGrantFn('executioner', now) || this.perks.isActive('executioner')) {
           if (next) this.ctx.hud.callout?.('EXECUTIONER · TAG TRANSFERRED');
@@ -280,35 +315,27 @@ export class StreaksV2Runtime {
     }
 
     // 6. REPUTATION (2 brutal kills in 6 s -> 10 s active: 2.2x morale shock to witnesses within 18 m [23.4 m Compliance 2pc]).
-    const brutal = Boolean(e.gibbed || e.sliced || (e.severedCount ?? 0) > 0 || e.damage.type === 'slash');
-    if (!assist && brutal && this.allowed('reputation')) {
-      if (this.perks.isActive('reputation')) {
-        this.applyReputationShock(e.enemy);
-      } else if (this.windows.reputation.push(now) >= 2 && this.tryGrantFn('reputation', now)) {
-        this.windows.reputation.clear();
-        this.applyReputationShock(e.enemy);
-      }
-    }
+    if (!assist && brutalKill(e)) this.countReputation(e.enemy, now);
 
     // 7. UNSEEN (kill enemy who never spotted player, or while cloaked/Phased/Ghost -> extend Cloak/Phase +1.5 s, +40% mag, +25% speed 5 s).
     if (!assist && this.allowed('unseen')) {
-      const soldier = soldierOf(e.enemy) as { hasLos?: boolean; losAt?: number } | undefined;
-      const neverSpotted = soldier !== undefined && (!soldier.hasLos || (soldier.losAt ?? 0) === 0);
+      const soldier = soldierOf(e.enemy);
+      const neverSpotted = soldier !== undefined && soldier.playerSeenAt < 0;
       const hidden =
         ((player as { stealthScale?: number }).stealthScale ?? 1) < 0.5 ||
-        Boolean(chips?.phase?.active || chips?.phase?.breaking) ||
+        Boolean(e.phaseAmbush || chips?.phase?.breaking) ||
         this.perks.isActive('ghost');
       if (neverSpotted || hidden) {
         if (this.tryGrantFn('unseen', now) || this.perks.isActive('unseen')) {
-          this.applyUnseenBonus(chips);
+          this.applyUnseenBonus(chips, e.phaseAmbush === true);
         }
       }
     }
 
-    // 8. MOMENTUM (3 kills in 7 s while moving >15 m/s -> 10 s zero landing/slide friction).
+    // 8. MOMENTUM (fast kills keep the dash loop going).
     if (!assist && e.playerSpeed > 15 && this.allowed('momentum')) {
-      if (this.windows.momentum.push(now) >= 3 && this.tryGrantFn('momentum', now)) {
-        this.windows.momentum.clear();
+      if (this.perks.isActive('momentum') || this.pair('momentum', now)) {
+        this.refundDash(this.effOf('momentum'));
       }
     }
 
@@ -329,18 +356,15 @@ export class StreaksV2Runtime {
     }
 
     // --- Maker Set 3pc kill hooks ---
+    if (!assist && e.headshot && this.hasMaker('vernier', 3)) chips?.chargeChip?.('focus', 0, 0.05);
     // Kinesis 3pc: kills above 16 m/s instantly refund 35% dash charge.
     if (!assist && e.playerSpeed > 16 && this.hasMaker('kinesis', 3)) {
-      const p = player as unknown as { dashCharges?: number };
-      if (typeof p.dashCharges === 'number') {
-        p.dashCharges = Math.min(MOVE.dashCharges, p.dashCharges + 0.35);
-      }
+      this.refundDash(0.35);
     }
 
     // Concordat 3pc: kills while teammates are within 22 m recharge active chip +15%.
     if (!assist && this.hasMaker('concordat', 3) && this.teammateNearby(22)) {
-      const cur = chips?.current;
-      if (cur && chips?.chargeChip) chips.chargeChip(cur, 0, 0.15);
+      chips?.chargeAllFitted?.(0.15);
     }
   }
 
@@ -365,10 +389,10 @@ export class StreaksV2Runtime {
     }
 
     // Maker Set bonus damage on hit (Vernier 2pc/3pc, Compliance 3pc, Nullform 3pc, Abattoir 2pc).
-    if (!result.killed && enemy.alive && damage.amount > 0) {
+    if (!result.killed && !result.killSoon && !result.doomed && !result.blocked && enemy.alive && damage.amount > 0) {
       let bonusFrac = 0;
       if (result.headshot && this.hasMaker('vernier', 2)) bonusFrac += 0.2;
-      if (this.hasMaker('vernier', 3) && chips?.tag?.isTagged(enemy.uid)) bonusFrac += 0.25;
+      if (this.hasMaker('vernier', 3) && chips?.tag?.isEnemyTagged(enemy.uid)) bonusFrac += 0.25;
       if (this.hasMaker('compliance', 3)) {
         const s = soldierOf(enemy) as { morale?: number; fate?: string } | undefined;
         const panicked = s !== undefined && ((s.morale ?? 100) <= 35 || s.fate === 'flee' || s.fate === 'surrender');
@@ -397,27 +421,12 @@ export class StreaksV2Runtime {
       }
     }
 
-    // Vernier 3pc: headshots charge Vernier chips (Tag / Focus) 50% faster (+1.0 s bonus on top of Tag's 2 s).
-    if (result.headshot && this.hasMaker('vernier', 3) && chips?.chargeChip) {
-      for (const cid of VERNIER_CHIPS) {
-        if (this.cachedChips.includes(cid)) chips.chargeChip(cid, 1.0);
-      }
-    }
-  }
-
-  onHeadshot(now: number): void {
-    this.ensureMakers();
-    const chips = safeChips(this.ctx);
-    // Vernier 3pc extra charge on headshot kill too.
-    if (this.hasMaker('vernier', 3) && chips?.chargeChip) {
-      for (const cid of VERNIER_CHIPS) {
-        if (this.cachedChips.includes(cid)) chips.chargeChip(cid, 1.0);
-      }
-    }
-    void now;
+    // Tag normally earns 2.5 seconds per head hit. Focus earns 10% per headshot kill.
+    if (result.headshot && this.hasMaker('vernier', 3)) chips?.chargeChip?.('tag', 1.25);
   }
 
   onSevered(): void {
+    if (this.perks.isActive('butcher')) this.ctx.player.heal(Math.round(6 * this.effOf('butcher')));
     // Abattoir 3pc: severing a limb heals +8 HP & extends active Abattoir streaks by +1.5 s.
     if (!this.hasMaker('abattoir', 3)) return;
     this.ctx.player.heal(8);
@@ -426,7 +435,12 @@ export class StreaksV2Runtime {
     }
   }
 
-  onExecuted(enemy: EnemyInstance, now: number): void {
+  onExecuted(kill: KillEvent, now: number): void {
+    // One prisoner can emit both events, in either order.
+    if (!brutalKill(kill)) this.countReputation(kill.enemy, now);
+  }
+
+  private countReputation(enemy: EnemyInstance, now: number): void {
     if (!this.allowed('reputation')) return;
     if (this.perks.isActive('reputation')) {
       this.applyReputationShock(enemy);
@@ -457,11 +471,6 @@ export class StreaksV2Runtime {
     // Rampage damage-taken monitor (take >=35 damage within 4 s OR drop below 55% HP).
     const curHp = player.health ?? 100;
     const maxHp = Math.max(1, player.maxHealth ?? 100);
-    if (curHp < this.lastPlayerHp) {
-      const lost = this.lastPlayerHp - curHp;
-      this.damageTakenWindow.push({ at: now, amount: lost });
-    }
-    this.lastPlayerHp = curHp;
     while (this.damageTakenWindow.length > 0 && now - this.damageTakenWindow[0]!.at > 4) {
       this.damageTakenWindow.shift();
     }
@@ -548,11 +557,12 @@ export class StreaksV2Runtime {
     }
 
     // Expose extra modifier hints on weapons.modifiers for melee/blast/deadeye consumers.
-    const wm = this.ctx.weapons.modifiers as unknown as Record<string, unknown>;
+    const wm = this.ctx.weapons.modifiers;
+    wm.severScale = this.hasMaker('abattoir', 2) ? 1.3 : 1;
     wm.meleeSpeed = m.meleeSpeed;
     wm.meleeDamage = m.meleeDamage;
     wm.blastDamage = m.blastDamage;
-    wm.deadeyeArmed = this.perks.isActive('deadeye');
+    wm.deadeyePierce = this.perks.isActive('deadeye');
     if (this.perks.isActive('deadeye')) {
       const prev = typeof wm.nextShotMult === 'number' ? wm.nextShotMult : 1;
       const want = 1.6 * this.effOf('deadeye');
@@ -573,7 +583,7 @@ export class StreaksV2Runtime {
 
   /**
    * Populates `out` with live trigger progress or rearm countdowns for every fitted Streak Implant
-   * that is not currently active (e.g. "BUTCHER 3/5", "DEADEYE 2/3", "BLOOD THIRST 12s").
+   * that is not currently active (e.g. "BUTCHER 3/4", "DEADEYE 2/3", "BLOOD THIRST 12s").
    */
   fillProgress(
     out: StreakProgress[],
@@ -640,8 +650,12 @@ export class StreaksV2Runtime {
           need = 2;
           break;
         case 'momentum':
-          current = this.windows.momentum.count(now);
-          need = 3;
+        case 'coldFront':
+        case 'liveWire':
+        case 'repoMan':
+        case 'switchback':
+          current = this.windows[id].count(now);
+          need = 2;
           break;
         case 'squadLeader':
           current = (this.ctx.coop?.world ? this.windows.squadLeader : this.windows.squadLeaderSolo).count(now);
@@ -685,9 +699,10 @@ export class StreaksV2Runtime {
 
   reset(): void {
     for (const w of Object.values(this.windows)) w.clear();
+    this.lastDash = -Infinity;
+    this.lastWeapon = '';
     this.deadeyeChain = 0;
     this.damageTakenWindow.length = 0;
-    this.lastPlayerHp = this.ctx.player.health ?? 100;
     this.nullformAmbushArmed = false;
     this.applyingBonusHit = false;
     (this.ctx.player as { keepMomentum?: boolean }).keepMomentum = false;
@@ -696,22 +711,45 @@ export class StreaksV2Runtime {
 
   // --- Internal Helpers -----------------------------------------------------------------------
 
+  clearTrigger(id: StreakImplantId): void {
+    if (id in this.windows) this.windows[id as keyof typeof this.windows].clear();
+    if (id === 'liveWire') this.lastDash = -Infinity;
+    if (id === 'squadLeader') this.windows.squadLeaderSolo.clear();
+    if (id === 'deadeye') this.deadeyeChain = 0;
+    if (id === 'rampage') this.damageTakenWindow.length = 0;
+  }
+
+  private pair(id: 'coldFront' | 'repoMan' | 'liveWire' | 'momentum', now: number): boolean {
+    if (this.perks.isActive(id) || this.windows[id].push(now) < 2 || !this.tryGrantFn(id, now)) return false;
+    this.windows[id].clear();
+    return true;
+  }
+
+  loadOnSwap(): void {
+    this.ctx.weapons.loadMagazine?.(0.5 * this.effOf('switchback'), false);
+  }
+
+  private refundDash(charges: number): void {
+    const p = this.ctx.player as { dashCharges?: number };
+    if (typeof p.dashCharges === 'number') p.dashCharges = Math.min(MOVE.dashCharges, p.dashCharges + charges);
+  }
+
   private onPrisonerInterrogated(): void {
-    if (!this.allowed('interrogator')) return;
+    if (!this.allowed('interrogator') || this.ctx.coop?.world?.notMine() || !this.ctx.player.alive) return;
     const now = this.ctx.time.realElapsed;
     if (!this.tryGrantFn('interrogator', now)) return;
 
     const eff = this.effOf('interrogator');
     const player = this.ctx.player;
     const hpFrac = (player.health ?? 100) / Math.max(1, player.maxHealth ?? 100);
-    const armorCap = (player as { armorCap?: number }).armorCap ?? MOVE.maxArmor;
+    const armorCap = player.armorCap ?? MOVE.maxArmor;
     const armFrac = (player.armor ?? 0) / Math.max(1, armorCap);
     const ammo = typeof this.ctx.weapons.ammo === 'function' ? this.ctx.weapons.ammo() : null;
     const ammoFrac = ammo && ammo.maxReserve > 0 ? ammo.reserve / ammo.maxReserve : 1;
 
     if (ammoFrac <= hpFrac && ammoFrac <= armFrac) {
       this.ctx.weapons.addAmmo(0.35 * eff);
-      this.ctx.hud.callout?.('INTERROGATOR · +35% AMMO EXTRACTED');
+      this.ctx.hud.callout?.(`INTERROGATOR · +${Math.round(35 * eff)}% AMMO EXTRACTED`);
     } else if (armFrac <= hpFrac) {
       player.addArmor(Math.round(45 * eff));
       this.ctx.hud.callout?.(`INTERROGATOR · +${Math.round(45 * eff)} ARMOUR EXTRACTED`);
@@ -724,7 +762,7 @@ export class StreaksV2Runtime {
   private onWeaponFired(e: Parameters<typeof bladeNotShot>[0]): void {
     const player = this.ctx.player;
     // Frenzy forward lunge boost on melee swing!
-    if (this.perks.isActive('frenzy') && SWORD.test(e.weapon)) {
+    if (this.perks.isActive('frenzy') && isMeleeSource(e.weapon)) {
       _fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       const lunge = 7.5 * this.effOf('frenzy');
       player.velocity.addScaledVector(_fwd, lunge);
@@ -732,10 +770,9 @@ export class StreaksV2Runtime {
 
     // The armed Deadeye round leaves the gun now. This event comes BEFORE the ray, so the effect ends here but the shot is
     // remembered: its first hit (onHit) pierces. The weapon spends `nextShotMult` itself when it fills the shot.
-    if (this.perks.isActive('deadeye') && !SWORD.test(e.weapon) && !bladeNotShot(e)) {
+    if (this.perks.isActive('deadeye') && !isMeleeSource(e.weapon) && !bladeNotShot(e)) {
       this.deadeyeShotAt = this.ctx.time.realElapsed;
       this.perks.stop('deadeye');
-      (this.ctx.weapons.modifiers as unknown as { deadeyeArmed?: boolean }).deadeyeArmed = false;
     }
   }
 
@@ -781,17 +818,7 @@ export class StreaksV2Runtime {
 
   private transferTag(killed: EnemyInstance, chips: ChipsAccess | null): EnemyInstance | null {
     if (!chips?.tag) return null;
-    let best: EnemyInstance | null = null;
-    let bestD2 = 24 * 24;
-    for (const e of this.ctx.enemies.alive) {
-      if (!e.alive || e.uid === killed.uid) continue;
-      if (chips.tag.isTagged(e.uid)) continue;
-      const d2 = e.position.distanceToSquared(killed.position);
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = e;
-      }
-    }
+    const best = chips.tag.nearestUntagged(killed.position, 24, killed.uid);
     if (best) chips.tag.tagEnemy(best, false);
     return best;
   }
@@ -826,7 +853,7 @@ export class StreaksV2Runtime {
     this.applyingBonusHit = true;
     try {
       for (const e of this.ctx.enemies.alive) {
-        if (!e.alive || e.uid === primary.uid || hits >= 12) continue;
+        if (!e.alive || e.scriptedNpc || e.uid === primary.uid || hits >= 12) continue;
         _toEnemy.copy(e.center).sub(_rayStart);
         const proj = _toEnemy.dot(_dir);
         if (proj <= dist || proj > 90) continue;
@@ -837,6 +864,7 @@ export class StreaksV2Runtime {
           amount: pierceDmg,
           type: 'bullet',
           source: 'deadeye_pierce',
+          pierces: true, armorPiercing: true,
           point: e.center.clone(),
           dir: _dir.clone(),
           force: 8,
@@ -853,21 +881,22 @@ export class StreaksV2Runtime {
     const r2 = radius * radius;
     const shock = (FEAR.allyDown + FEAR.brutal) * 1.2 * eff;
     for (const e of this.ctx.enemies.alive) {
-      if (!e.alive || e.uid === killed.uid) continue;
+      if (!e.alive || e.isBoss || e.scriptedNpc || e.uid === killed.uid) continue;
       if (e.position.distanceToSquared(killed.position) > r2) continue;
-      const s = soldierOf(e) as { morale?: number; fate?: string } | undefined;
-      if (!s || typeof s.morale !== 'number') continue;
+      this.ctx.enemies.afflict?.(e, 'daze', eff);
+      const s = soldierOf(e);
+      if (!s) continue;
       s.morale = Math.max(0, s.morale - shock);
-      if (s.morale <= 12 && !s.fate) s.fate = 'surrender';
+      s.scaredAt = this.ctx.time.elapsed;
     }
   }
 
-  private applyUnseenBonus(chips: ChipsAccess | null): void {
+  private applyUnseenBonus(chips: ChipsAccess | null, phaseAmbush: boolean): void {
     const eff = this.effOf('unseen');
-    if (chips?.phase?.extend && (chips.phase.active || chips.phase.breaking)) {
+    if (chips?.phase && (phaseAmbush || chips.phase.breaking)) {
       chips.phase.extend(1.5 * eff);
-    }
-    this.ctx.weapons.addAmmo(0.4 * eff);
+    } else this.hardware.extendCloak(1.5 * eff);
+    this.ctx.weapons.loadMagazine?.(0.4 * eff, false);
   }
 
   private applySquadLeaderCharge(chips: ChipsAccess | null, inCoop: boolean): void {
@@ -885,13 +914,12 @@ export class StreaksV2Runtime {
   }
 
   private teammateNearby(radius: number): boolean {
-    const coop = this.ctx.coop as { world?: { remotes?: Iterable<{ position?: THREE.Vector3; alive?: boolean }> } } | undefined;
-    const remotes = coop?.world?.remotes;
-    if (!remotes) return false;
+    const coop = this.ctx.coop;
+    if (!coop?.world || !coop.remotes) return false;
     const r2 = radius * radius;
-    for (const r of remotes) {
-      if (r.alive === false || !r.position) continue;
-      if (r.position.distanceToSquared(this.ctx.player.position) <= r2) return true;
+    for (const [id, remote] of coop.remotes) {
+      if (coop.world.team.life(id).down || !remote.char.root.visible) continue;
+      if (remote.char.root.position.distanceToSquared(this.ctx.player.position) <= r2) return true;
     }
     return false;
   }

@@ -213,6 +213,7 @@ export class PerkRunner {
     if (berserk) damage *= this.scaleBonus('berserk', STACK.damage.berserk);
     if (on('quad')) damage *= STACK.damage.quad;
     if (on('overdrive')) damage *= this.scaleBonus('overdrive', this.overdriveDamage());
+    if (on('slowmo')) damage *= tierEffectScale(this.tierOf('slowmo'));
     const geneva = this.pool.get('geneva')!.stacks;
     w.damage = damage * (1 + geneva * STACK.genevaDamagePerStack);
 
@@ -231,11 +232,12 @@ export class PerkRunner {
       w.pellets = Math.min(w.pellets, CAPS.pellets);
     }
     w.explosiveRounds = hellfire;
-    w.blastRadius = (hellfire ? STACK.hellfireBlast : 1) * (st ? st.blastRadius : 1);
+    w.bulletBlastScale = hellfire ? tierEffectScale(this.tierOf('hellfire')) * (st?.blastRadius ?? 1) : 1;
+    w.blastRadius = (hellfire ? this.scaleBonus('hellfire', STACK.hellfireBlast) : 1) * (st ? st.blastRadius : 1);
     w.instakillBlast = hellfire;
     w.akimbo = berserk;
-    w.ricochet = on('ricochet') ? STACK.ricochetBounces : 0;
-    w.shockRounds = on('shock');
+    w.ricochet = on('ricochet') ? STACK.ricochetBounces : on('switchback') ? 2 : 0;
+    w.shockRounds = on('shock') || on('switchback');
     w.alwaysSever = on('butcher');
 
     w.tracer = null;

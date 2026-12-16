@@ -26,6 +26,7 @@ import type {
   AmmoState, EnemyInstance, ExplosionSpec, ProjectileSpec, ProjectileTrail, ShotSpec, StruckList, WeaponModifiers,
 } from '../core/gameplay';
 import { clamp, rand, randomUnit, TAU } from '../core/math';
+import { severPower } from '../progression/implants';
 import { orbitalMaterials } from '../progression/callins/orbital';
 import type { Combat } from './Combat';
 import { HIT_STOP, LANCE_OLD, TUNING, WEAPONS, type WeaponDef } from './data';
@@ -1404,7 +1405,7 @@ export class Lance {
     const p = h.projectile('plasma', s.def, b.speed, b.damage * m.damage, 'plasma');
     p.lifetime = b.life;
     p.force = b.force;
-    p.severMult = m.alwaysSever ? 1000 : b.severMult;
+    p.severMult = severPower(m, b.severMult);
     p.killStop = b.killStop;
     p.size = b.size;
     p.sticky = false;

@@ -448,7 +448,7 @@ export class Pickups {
     this.remove(index);
   }
 
-  update(dt: number, magnet: boolean): void {
+  update(dt: number, magnet: boolean, salvage = false): void {
     this.clock += dt;
     this.schedule(dt);
     this.decayOverheal(dt);
@@ -479,7 +479,8 @@ export class Pickups {
 
       _d.set(player.position.x - p.position.x, eyeY - (p.position.y + P.hover), player.position.z - p.position.z);
       const dist = _d.length();
-      const reach = magnet ? P.magnetRadius : P.attractRadius;
+      const loose = p.source === 'drop' || p.source === 'supply';
+      const reach = magnet ? P.magnetRadius : salvage && loose ? P.salvageRadius : P.attractRadius;
       if (dist < reach && this.wants(p) && (magnet || p.source !== 'map')) {
         const speed = magnet ? P.magnetSpeed : P.attractSpeed * (1 - dist / reach) + 4;
         p.position.addScaledVector(_d, Math.min(1, (speed * dt) / Math.max(dist, 0.01)));

@@ -18,7 +18,7 @@ export interface Lesson {
 }
 const standard: Loadout = { weapons: ['smg', 'sword'], grenades: 0, exclusiveMods: true };
 const rocket: Loadout = { ...standard, weapons: ['rocket', 'smg', 'sword'] };
-const steel: Loadout = { ...standard, weapons: ['sword', 'smg', 'greatsword'] };
+const steel: Loadout = { ...standard, weapons: ['sword', 'smg'] };
 const hp: Loadout = { ...standard, mods: ['smgHp'] };
 const ap: Loadout = { ...standard, mods: ['smgAp'], grenades: 2 };
 const field: Loadout = { ...standard, weapons: ['smg', 'shotgun', 'rivet', 'sword', 'rocket'], grenades: 2 };
@@ -83,7 +83,7 @@ export const COURSE = [
   drill('dashkick', 3, dojo, 'Drive a dash kick', 'Hold {forward}, tap {dash} and immediately press {melee}.',
     'A backward dash kicks you away. A forward dash can hop a stunned enemy. Speed increases impact and lets you bowl a crowd.'),
   drill('blade', 4, dojo, 'Draw the katana', 'Choose {weapon5}. Move close and press {fire} to cut as you draw.',
-    'Click again to chain cuts. Hold and release to load a heavy attack. Your direction changes the cut.', undefined, { ...standard, weapons: ['smg', 'sword', 'greatsword'] }),
+    'Click again to chain cuts. Hold and release to load a heavy attack. Your direction changes the cut.', undefined, standard),
   drill('guard', 4, dojo, 'Raise your guard', 'Hold {aim} with the katana out. Keep facing the incoming fire.',
     'Tap {aim} to parry or click {fire} from guard. Watch for Instinct prompts during guard. A perfect parry primes a fast heavy.', undefined, steel),
   drill('parry', 4, dojo, 'Open a parry window', 'Release guard, then tap {aim} as a shot approaches. Or tap {fire} while guarding.',

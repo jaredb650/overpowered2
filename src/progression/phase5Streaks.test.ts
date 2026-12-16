@@ -1,6 +1,6 @@
 /**
  * Phase 5 verification: all 12 new Streak Implants, Mk I/II/III scaling, Maker Set 2pc/3pc runtime
- * bonuses, cross-item synergies, and HUD trigger progress pills ("BUTCHER 3/5", rearm timers).
+ * bonuses, cross-item synergies, and HUD trigger progress pills ("BUTCHER 3/4", rearm timers).
  */
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,10 @@ import { makeCtx } from '../sandbox/harness';
 import { enlist } from '../enemies/outpost/soldier';
 import { createProgression } from './index';
 import type { Loadout } from './implants';
-import type { ChipId } from '../contracts/chips';
+import { Chips, type ChipId } from '../contracts/chips';
+import { PhaseChip } from '../contracts/chipsTactical';
+import { TagChip } from '../contracts/tag';
+import { Sonar } from '../contracts/sonar';
 
 if (typeof globalThis.window === 'undefined') {
   (globalThis as unknown as { window: { addEventListener: () => void }; addEventListener: () => void; removeEventListener: () => void }).window = { addEventListener: () => {} };
@@ -80,11 +83,12 @@ interface TestHarness {
       explosiveRounds: boolean; blastRadius: number; instakillBlast: boolean; akimbo: boolean;
       ricochet: number; shockRounds: boolean; alwaysSever: boolean; tracer: string | null;
       shotLayers: string[]; nextShotMult?: number; meleeSpeed?: number; meleeDamage?: number;
-      blastDamage?: number; deadeyeArmed?: boolean;
+      blastDamage?: number; deadeyePierce?: boolean; severScale?: number; bulletBlastScale?: number;
     };
     ammo: () => { mag: number; magSize: number; reserve: number; maxReserve: number };
     addAmmo: (frac: number) => void;
     addGrenades: (n: number) => void;
+    loadMagazine: ReturnType<typeof vi.fn>;
     refillMagazines: ReturnType<typeof vi.fn>;
   };
   tagged: Set<number>;
@@ -101,7 +105,7 @@ interface TestHarness {
   kill: (enemy: EnemyInstance, overrides?: Partial<KillEvent>) => void;
 }
 
-function makeHarness(withCoop = false): TestHarness {
+function makeHarness(withCoop = false, realChips = false): TestHarness {
   const events = new EventBus<GameEvents>();
   const time = {
     dt: 0.016,
@@ -151,6 +155,7 @@ function makeHarness(withCoop = false): TestHarness {
     ammo() { return { mag: 20, magSize: 30, reserve: this.ammoReserve, maxReserve: this.ammoMaxReserve }; },
     addAmmo(frac: number) { this.ammoAdded += frac; this.ammoReserve = Math.min(this.ammoMaxReserve, this.ammoReserve + Math.round(this.ammoMaxReserve * frac)); },
     addGrenades(n: number) { this.grenades = Math.min(6, this.grenades + n); },
+    loadMagazine: vi.fn(() => 10),
     refillMagazines: vi.fn(),
   };
 
@@ -171,7 +176,7 @@ function makeHarness(withCoop = false): TestHarness {
     weapons: weapons as unknown as Ctx['weapons'],
     waves: { phase: 'combat', wave: 3 } as unknown as Ctx['waves'],
     hud: { banner: vi.fn(), callout: vi.fn(), killFeed: vi.fn(), float: vi.fn(), floatText: vi.fn(), feed: vi.fn(), marker: vi.fn() } as unknown as Ctx['hud'],
-    fx: { arc: vi.fn(), ring: vi.fn(), muzzle: vi.fn(), impact: vi.fn(), explosion: vi.fn() } as unknown as Ctx['fx'],
+    fx: { sparks: vi.fn(), arc: vi.fn(), ring: vi.fn(), muzzle: vi.fn(), impact: vi.fn(), explosion: vi.fn() } as unknown as Ctx['fx'],
     combat: { explode: vi.fn() } as unknown as Ctx['combat'],
     campaign: { provide: () => {} } as unknown as Ctx['campaign'],
     physics: {
@@ -180,8 +185,17 @@ function makeHarness(withCoop = false): TestHarness {
     } as unknown as Ctx['physics'],
     enemies: {
       get alive() { return enemiesAlive; },
+      query(at: THREE.Vector3, radius: number, out: EnemyInstance[]) {
+        let n = 0;
+        for (const enemy of enemiesAlive) if (enemy.position.distanceTo(at) <= radius) out[n++] = enemy;
+        return n;
+      },
+      afflict(enemy: EnemyInstance, kind: string, seconds: number) {
+        if (kind === 'freeze') enemy.frozen = seconds;
+      },
       applyDamage: vi.fn((enemy: EnemyInstance, info: DamageInfo) => {
         damageApplied.push({ uid: enemy.uid, amount: info.amount, source: info.source });
+        return { killed: false };
       }),
     } as unknown as Ctx['enemies'],
     contracts: {
@@ -191,7 +205,7 @@ function makeHarness(withCoop = false): TestHarness {
         chargeChip: (id: ChipId, seconds: number, share = 0) => { chipCharges.push({ id, seconds, share }); },
         chargeAllFitted: (fraction: number) => { chargeAll.push(fraction); },
         tag: {
-          isTagged: (uid: number) => tagged.has(uid),
+          isEnemyTagged: (uid: number) => tagged.has(uid),
           tagEnemy: (e: EnemyInstance) => { tagged.add(e.uid); return true; },
         },
         scramble: {
@@ -199,7 +213,7 @@ function makeHarness(withCoop = false): TestHarness {
         },
         phase: {
           get active() { return phaseState.active; },
-          get breaking() { return phaseState.breaking; },
+          get breaking() { return phaseState.active || phaseState.breaking; },
           extend: (sec: number) => { phaseState.remaining += sec; phaseState.active = true; },
         },
       },
@@ -213,6 +227,13 @@ function makeHarness(withCoop = false): TestHarness {
     } : undefined) as unknown as Ctx['coop'],
   });
 
+  if (realChips) {
+    // These listeners run before Progression.init in a game.
+    const chips = new Chips(ctx, new Sonar(ctx));
+    chips.tag = new TagChip(ctx, chips);
+    chips.phase = new PhaseChip(ctx, chips);
+    ctx.contracts = { chips } as unknown as Ctx['contracts'];
+  }
   const prog = createProgression(ctx) as ReturnType<typeof createProgression> & { loadout: Loadout };
   ctx.progression = prog;
   prog.init!(ctx);
@@ -228,6 +249,7 @@ function makeHarness(withCoop = false): TestHarness {
     head: new THREE.Vector3(x, 1.7, z),
     radius: 0.5,
     height: 1.8,
+    char: { rig: { height: 1.8 } },
     kind: 'trooper',
     def: { name: 'Trooper', score: 100, maxHealth: 100 },
   } as unknown as EnemyInstance);
@@ -247,10 +269,13 @@ function makeHarness(withCoop = false): TestHarness {
       headshot: false,
       gibbed: false,
       sliced: false,
-      severed: 0,
+      severedCount: 0,
+      playerSliding: false,
+      playerWallRunning: false,
       explosionId: null,
       playerAirborne: false,
       playerSpeed: 8,
+      distance: enemy.position.distanceTo(player.position),
       ...overrides,
     } as KillEvent;
     events.emit('enemy:killed', ev);
@@ -324,6 +349,7 @@ describe('Phase 5: 12 New Streak Implants', () => {
     // bloodthirst (default fitted) + frenzy = 2pc Abattoir (+15% melee speed) * Frenzy (+35% melee speed)
     expect(h.weapons.modifiers.meleeSpeed).toBeCloseTo(1.35 * 1.15, 2);
     expect(h.weapons.modifiers.meleeDamage).toBeCloseTo(1.4, 2);
+    expect(h.weapons.modifiers.severScale).toBe(1.3);
 
     h.player.velocity.set(0, 0, 0);
     h.ctx.events.emit('weapon:fired', { weapon: 'sword' } as never);
@@ -347,18 +373,19 @@ describe('Phase 5: 12 New Streak Implants', () => {
   });
 
   it('Executioner transfers Tag to nearest untagged enemy within 24 m and adds +15% fire rate', () => {
-    const h = makeHarness();
+    const h = makeHarness(false, true);
+    const tag = (h.ctx.contracts as unknown as { chips: Chips }).chips.tag!;
     h.prog.loadout.fit('executioner', true);
     const e1 = h.makeEnemy(1, 5, 0);
     const e2 = h.makeEnemy(2, 12, 0); // 7 m away
     const e3 = h.makeEnemy(3, 50, 0); // > 24 m away
     h.enemiesAlive.push(e1, e2, e3);
-    h.tagged.add(1);
+    tag.tagEnemy(e1);
 
     h.kill(e1);
     expect(h.prog.isActive('executioner')).toBe(true);
-    expect(h.tagged.has(2)).toBe(true);
-    expect(h.tagged.has(3)).toBe(false);
+    expect(tag.isEnemyTagged(2)).toBe(true);
+    expect(tag.isEnemyTagged(3)).toBe(false);
     h.step();
     expect(h.weapons.modifiers.fireRate).toBeCloseTo(1.15, 2);
   });
@@ -465,18 +492,20 @@ describe('Phase 5: 12 New Streak Implants', () => {
     h.kill(h.makeEnemy(1));
     expect(h.prog.isActive('unseen')).toBe(true);
     expect(h.phaseState.remaining).toBeCloseTo(3.5, 2);
-    expect(h.weapons.ammoAdded).toBeCloseTo(0.4, 2);
+    expect(h.weapons.loadMagazine).toHaveBeenCalledWith(0.4, false);
+    expect(h.weapons.ammoAdded).toBe(0);
     h.step();
     expect(h.player.modifiers.speed).toBeCloseTo(1.25, 2);
   });
 
-  it('Momentum triggers on 3 high-speed kills (>15 m/s) and sets player.keepMomentum = true', () => {
+  it('Momentum refunds a dash after two fast kills and preserves speed', () => {
     const h = makeHarness();
     h.prog.loadout.fit('momentum', true);
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 2; i++) {
       h.kill(h.makeEnemy(i), { playerSpeed: 18 });
     }
     expect(h.prog.isActive('momentum')).toBe(true);
+    expect(h.player.dashCharges).toBe(1);
     h.step();
     expect(h.player.keepMomentum).toBe(true);
   });
@@ -600,13 +629,13 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
     expect(h.prog.isActive('chainReaction')).toBe(true);
   });
 
-  it('streakProgress exposes live HUD counts (e.g. BUTCHER 3/5 and BLOOD THIRST 2/4)', () => {
+  it('streakProgress exposes live HUD counts (e.g. BUTCHER 3/4 and BLOOD THIRST 2/4)', () => {
     const h = makeHarness();
     h.prog.loadout.fit('butcher', true);
     // 2 kills -> BLOOD THIRST 2/4
     h.kill(h.makeEnemy(1));
     h.kill(h.makeEnemy(2));
-    // 3 severs -> BUTCHER 3/5
+    // 3 severs -> BUTCHER 3/4
     for (let i = 10; i < 13; i++) {
       h.ctx.events.emit('enemy:severed', {
         enemy: h.makeEnemy(i),
@@ -617,7 +646,7 @@ describe('Phase 5: Mk II/III Scaling, Maker Sets, Synergies & HUD Progress', () 
     const bt = list.find(p => p.id === 'bloodthirst');
     const bu = list.find(p => p.id === 'butcher');
     expect(bt).toMatchObject({ current: 2, need: 4, rearming: 0 });
-    expect(bu).toMatchObject({ current: 3, need: 5, rearming: 0 });
+    expect(bu).toMatchObject({ current: 3, need: 4, rearming: 0 });
   });
 });
 
@@ -681,5 +710,215 @@ describe('Phase 5 review fixes', () => {
     for (const m of Object.values(MAKERS)) {
       for (const v of Object.values(m)) if (typeof v === 'string') expect(v, m.id).not.toMatch(bad);
     }
+  });
+});
+
+describe('Implant builds', () => {
+  const dash = (h: TestHarness) => h.ctx.events.emit('player:dashed', { dir: new THREE.Vector3(0, 0, -1) });
+  const shoot = (h: TestHarness, source: string, id: number) => {
+    const enemy = h.makeEnemy(id);
+    h.kill(enemy, { damage: { amount: 100, point: enemy.center, dir: h.player.eye, force: 0, type: 'bullet', source } });
+  };
+
+  it('Hellfire Mk III widens bullet and rocket blasts after seven kills', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('hellfire', true);
+    h.prog.loadout.setTier('hellfire', 3);
+    for (let i = 1; i <= 6; i++) shoot(h, 'smg', i);
+    expect(h.prog.isActive('hellfire')).toBe(false);
+    shoot(h, 'smg', 7);
+    h.step();
+    expect(h.weapons.modifiers.bulletBlastScale).toBe(1.3);
+    expect(h.weapons.modifiers.blastRadius).toBeCloseTo(2.95);
+    expect(h.prog.effects.find(e => e.id === 'hellfire')!.duration).toBe(10.5);
+  });
+
+  it('Steady Hand pays only aimed headshot kills', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('steadyHand', true);
+    h.kill(h.makeEnemy(1), { headshot: true });
+    Object.assign(h.weapons, { aim: 1 });
+    h.kill(h.makeEnemy(2));
+    h.kill(h.makeEnemy(3), { headshot: true });
+    expect(h.weapons.loadMagazine).toHaveBeenCalledExactlyOnceWith(0.2, false);
+  });
+
+  it('Switchback needs different weapons in the window, loads on swaps and makes Dash Loader free', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('switchback', true);
+    h.prog.loadout.fit('dashLoader', true);
+    h.prog.loadout.setTier('switchback', 3);
+    dash(h);
+    expect(h.weapons.loadMagazine).toHaveBeenLastCalledWith(0.4, true);
+    shoot(h, 'smg', 1);
+    shoot(h, 'smg_maker', 2);
+    shoot(h, 'airstrike', 3);
+    expect(h.prog.streakProgress?.find(p => p.id === 'switchback')?.current).toBe(1);
+    h.time.realElapsed += 6.1;
+    shoot(h, 'shotgun', 4);
+    expect(h.prog.isActive('switchback')).toBe(false);
+    shoot(h, 'smg', 5);
+    expect(h.prog.isActive('switchback')).toBe(true);
+    expect(h.weapons.loadMagazine).toHaveBeenLastCalledWith(0.65, false);
+    h.step();
+    expect(h.weapons.modifiers).toMatchObject({ ricochet: 2, shockRounds: true });
+    h.ctx.events.emit('weapon:switched', { from: 'smg', to: 'shotgun' });
+    expect(h.weapons.loadMagazine).toHaveBeenCalledTimes(3);
+    dash(h);
+    expect(h.weapons.loadMagazine).toHaveBeenLastCalledWith(0.4, false);
+    h.prog.loadout.fit('switchback', false);
+    h.step();
+    expect(h.weapons.modifiers).toMatchObject({ ricochet: 0, shockRounds: false });
+    dash(h);
+    expect(h.weapons.loadMagazine).toHaveBeenLastCalledWith(0.4, true);
+  });
+
+  it('Cold Front pulses on a close pair, dashes and Spring Heels jumps, respecting bosses and longer freezes', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('coldFront', true);
+    h.prog.loadout.fit('springHeels', true);
+    const near = h.makeEnemy(10), far = h.makeEnemy(11, 7);
+    const boss = Object.assign(h.makeEnemy(12), { isBoss: true });
+    const frozen = Object.assign(h.makeEnemy(13), { frozen: 5 });
+    h.enemiesAlive.push(near, far, boss, frozen);
+    h.kill(h.makeEnemy(1, 8));
+    h.kill(h.makeEnemy(2, 6));
+    expect(near.frozen).toBe(0);
+    h.kill(h.makeEnemy(3, 7));
+    expect(h.enemiesAlive.map(e => e.frozen)).toEqual([2, 0, 0, 5]);
+    near.frozen = 0;
+    dash(h);
+    expect(near.frozen).toBe(2);
+    near.frozen = 0;
+    h.ctx.events.emit('player:jumped', { double: false });
+    expect(near.frozen).toBe(0);
+    h.ctx.events.emit('player:jumped', { double: true });
+    expect(near.frozen).toBe(2);
+    expect(h.player.velocity.y).toBe(4);
+  });
+
+  it('Live Wire tracks recent traversal, clears on refit and rate-limits its three distinct arcs', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('liveWire', true);
+    h.prog.loadout.setTier('liveWire', 3);
+    h.enemiesAlive.push(...[5, 3, 9, 4].map(x => h.makeEnemy(x, x)));
+    h.kill(h.makeEnemy(11), { playerSliding: true });
+    h.prog.loadout.fit('liveWire', false);
+    h.prog.loadout.fit('liveWire', true);
+    dash(h);
+    h.time.realElapsed += 1.6;
+    h.kill(h.makeEnemy(12));
+    h.kill(h.makeEnemy(13), { playerWallRunning: true });
+    expect(h.prog.isActive('liveWire')).toBe(false);
+    dash(h);
+    h.kill(h.makeEnemy(14));
+    dash(h);
+    h.step(0.1);
+    expect(h.damageApplied.map(d => [d.uid, d.amount])).toEqual([[3, 104], [4, 104], [5, 104]]);
+    h.time.realElapsed += 1;
+    dash(h);
+    h.step(0.1);
+    expect(h.damageApplied).toHaveLength(6);
+  });
+
+  it('Salvage Coil supplies its own ammo drops even when the shop disables random loot', () => {
+    const h = makeHarness();
+    const drop = vi.spyOn(h.prog, 'spawnPickup');
+    h.prog.loadout.fit('salvageCoil', true);
+    for (let id = 1; id <= 4; id++) shoot(h, 'smg', id);
+    shoot(h, 'airstrike', 5);
+    expect(drop).not.toHaveBeenCalled();
+    const victim = h.makeEnemy(6);
+    h.kill(victim);
+    expect(drop).toHaveBeenCalledWith('ammo', victim.center);
+    expect(h.prog.pickups.some(p => p.kind === 'ammo')).toBe(true);
+  });
+
+  it('Repo Man rebuilds armour, then pays for kills and Salvage Coil pickups', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('repoMan', true);
+    h.prog.loadout.fit('salvageCoil', true);
+    h.kill(h.makeEnemy(1));
+    h.player.armor = 0;
+    h.kill(h.makeEnemy(2));
+    expect(h.player.armor).toBe(0);
+    h.kill(h.makeEnemy(3));
+    expect(h.player.armor).toBe(30);
+    h.kill(h.makeEnemy(4));
+    h.ctx.events.emit('pickup:collected', { kind: 'ammo', position: h.player.position });
+    expect(h.player.armor).toBe(58);
+    expect(h.chargeAll).toEqual([0.1]);
+  });
+
+  it('Bounty Lens marks survivors, respects the cooldown and passes the real Tag to Executioner', () => {
+    const h = makeHarness(false, true);
+    h.prog.loadout.fit('executioner', true);
+    h.prog.loadout.fit('bountyLens', true);
+    const [first, second] = [h.makeEnemy(1), h.makeEnemy(2)];
+    const { tag } = (h.ctx.contracts as unknown as { chips: Chips }).chips;
+    const hit = (enemy: EnemyInstance, blocked = false) => h.ctx.events.emit('enemy:hit', {
+      enemy, damage: { amount: 20, point: enemy.center, dir: h.player.eye, force: 0, type: 'bullet', source: 'smg' },
+      result: { dealt: 20, blocked, headshot: false, killed: false, severed: [] },
+    });
+    hit(first, true);
+    expect(tag!.isEnemyTagged(1)).toBe(false);
+    hit(first);
+    hit(second);
+    expect(tag!.isEnemyTagged(1)).toBe(true);
+    expect(tag!.isEnemyTagged(2)).toBe(false);
+    h.enemiesAlive.push(second);
+    h.kill(first);
+    expect(h.prog.isActive('executioner')).toBe(true);
+    expect(tag!.isEnemyTagged(1)).toBe(false);
+    expect(tag!.isEnemyTagged(2)).toBe(true);
+    h.time.realElapsed += 4;
+    hit(second);
+    hit(h.makeEnemy(3));
+    expect(tag!.isEnemyTagged(3)).toBe(true);
+  });
+
+  it('Unseen respects whether the soldier had already seen the player', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('unseen', true);
+    const aware = h.makeEnemy(1), unaware = h.makeEnemy(2);
+    enlist(aware as never, { playerSeenAt: 0 } as never);
+    enlist(unaware as never, { playerSeenAt: -99 } as never);
+    h.kill(aware);
+    expect(h.prog.isActive('unseen')).toBe(false);
+    h.kill(unaware);
+    expect(h.prog.isActive('unseen')).toBe(true);
+  });
+
+  it('counts an execution once for Reputation even when the surrender event also fires', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('reputation', true);
+    h.ctx.events.on('enemy:killed', kill => h.ctx.events.emit('enemy:executed', { kill }));
+    shoot(h, 'execute_takedownStab', 1);
+    expect(h.prog.isActive('reputation')).toBe(false);
+    shoot(h, 'execute_takedownStab', 2);
+    expect(h.prog.isActive('reputation')).toBe(true);
+  });
+
+  it('Unseen re-engages the real Phase cloak after the firing event broke it', () => {
+    const h = makeHarness(false, true);
+    h.prog.loadout.fit('unseen', true);
+    const { phase } = (h.ctx.contracts as unknown as { chips: Chips }).chips;
+    phase!.activate();
+    h.ctx.events.emit('weapon:fired', { weapon: 'smg' } as never);
+    expect(phase!.active).toBe(false);
+    shoot(h, 'smg', 1);
+    expect(phase!.remaining).toBeCloseTo(1.5);
+    expect(h.weapons.loadMagazine).toHaveBeenCalledWith(0.4, false);
+  });
+
+  it('Rampage counts damage absorbed by armour and ignores HP costs above the low-health threshold', () => {
+    const h = makeHarness();
+    h.prog.loadout.fit('rampage', true);
+    h.player.health = 64;
+    h.step();
+    expect(h.prog.isActive('rampage')).toBe(false);
+    h.ctx.events.emit('player:damaged', { amount: 35, type: 'bullet' });
+    h.step();
+    expect(h.prog.isActive('rampage')).toBe(true);
   });
 });

@@ -5,7 +5,7 @@
 import type { ModId, WeaponId } from '../../core/gameplay';
 import {
   HARDWARE_ORDER, HARDWARE_SLOT_WARES, HARDWARE_START_SLOTS, IMPLANTS, STREAK_ORDER,
-  STREAK_SLOT_WARES, STREAK_START_SLOTS, upgradePrice, upgradeWave,
+  STREAK_SLOT_WARES, STREAK_START_SLOTS, implantDescription, tierRearm, upgradePrice, upgradeWave,
   type ImplantFamily, type ImplantId, type StreakTier,
 } from '../../progression/implants';
 import { CHIPS, CHIP_ORDER, CHIP_SLOT_WARES, CHIP_START_SLOTS, type ChipId } from '../chips';
@@ -175,7 +175,7 @@ function familyImplantOffers(v: ShopView, family: ImplantFamily): ShopOffer[] {
       const uWare = released({
         price: upgradePrice(id, next),
         wave: upgradeWave(id, next),
-        lore: `Upgrades ${d.name} to Mk ${next === 2 ? 'II' : 'III'}: +${next === 2 ? 25 : 50}% duration, ${next === 2 ? 25 : 20} s rearm, +${next === 2 ? 15 : 30}% effect magnitude.`,
+        lore: `${d.name} Mk ${next === 2 ? 'II' : 'III'} · ${implantDescription(id, next)} Rearms in ${tierRearm(next)} s.`,
       });
       const uLocked = lockOf(uWare, v);
       const uWhy = uLocked ? lockLine(uWare) : between(v) ?? afford(uWare.price, v);
@@ -188,12 +188,12 @@ function familyImplantOffers(v: ShopView, family: ImplantFamily): ShopOffer[] {
   return [...slots, ...items, ...upgrades];
 }
 
-/** Streak Implants page: Streak slots 3–4, all 20 Streak Implants, and Mk II/III upgrades for owned streaks. */
+/** Streak Implants page: Streak slots 3–4, all Streak Implants, and Mk II/III upgrades for owned streaks. */
 export function streakOffers(v: ShopView): ShopOffer[] {
   return familyImplantOffers(v, 'streak');
 }
 
-/** Hardware page: Hardware slots 2–4, all 15 Hardware units, and 3 Off-Label units. */
+/** Hardware page: Hardware slots 2–4, all standard and Off-Label units. */
 export function hardwareOffers(v: ShopView): ShopOffer[] {
   return familyImplantOffers(v, 'hardware');
 }

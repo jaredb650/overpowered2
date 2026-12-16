@@ -143,7 +143,7 @@ function makeHarness(enemies: EnemyInstance[] = []) {
   return { ctx, events, player, enemySystem: ctx.enemies, adsZoom, stims, hw, explosions, pressedSet };
 }
 
-describe('HardwareRuntime (Phase 4 — all 19 Hardware & Off-Label units)', () => {
+describe('HardwareRuntime', () => {
   it('Glare Shutters scale a flashbang on the player, and come off clean', () => {
     const { player, hw } = makeHarness();
     const eyes = player as unknown as { flashStrengthScale?: number; flashSecondsScale?: number };
@@ -184,7 +184,6 @@ describe('HardwareRuntime (Phase 4 — all 19 Hardware & Off-Label units)', () =
   it('2. Blast Boots triggers fall/slam shockwave, 0 self-damage, and dash knockdown', () => {
     const e = makeEnemy(1, new THREE.Vector3(0, 0, -1.2));
     const { events, player, hw, explosions } = makeHarness([e]);
-    hw.rng = () => 0.1; // < 0.75 guarantees knockdown roll
     hw.sync(new Set<ImplantId>(['blastBoots']));
 
     expect(player.selfBlastDamageScale).toBe(0);
@@ -383,7 +382,11 @@ describe('HardwareRuntime (Phase 4 — all 19 Hardware & Off-Label units)', () =
     expect(explosions.length).toBe(1);
     expect(explosions[0]!.spec.damage).toBe(180);
     expect(explosions[0]!.spec.radius).toBe(9);
-    expect(e.knockdown).toHaveBeenCalledTimes(1);
+    events.emit('player:damaged', { amount: 95, type: 'bullet' });
+    expect(hw.kineticCharge).toBeCloseTo(18.75);
+    hw.sync(new Set());
+    expect(hw.kineticCharge).toBe(0);
+    expect(e.knockdown).toHaveBeenCalledTimes(2);
   });
 
   it('12. Cloak Weave drops stealthScale to 0.15 after 0.8 s still and breaks on firing', () => {
@@ -495,6 +498,9 @@ describe('HardwareRuntime (Phase 4 — all 19 Hardware & Off-Label units)', () =
     expect(player.maxHealth).toBe(50);
     expect(player.health).toBe(50);
     expect(player.overhealCap).toBe(100);
+    player.health = 76;
+    hw.sync(new Set<ImplantId>(['glassJaw', 'magBoots']));
+    expect(player.health).toBe(76);
 
     // Bleeder: -4 HP/s drain to 1 HP, +15% speed, +22 HP on kill
     player.health = 100;

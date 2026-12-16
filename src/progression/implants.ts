@@ -1,7 +1,7 @@
 /**
  * Implants v2 (docs/proposals/implants-v2.md): contractor augmentations split into three families:
  *   (A) Streak Implants (`family: 'streak'`)  — combat-triggered boosts, upgradeable Mk I -> Mk II -> Mk III (2 -> 4 slots)
- *   (B) Hardware (`family: 'hardware'`)       — always-on passive chassis mods + 3 Off-Label units (1 -> 4 slots)
+ *   (B) Hardware (`family: 'hardware'`)       — passive chassis mods and Off-Label units (1 -> 4 slots)
  *   (C) Brain Chips (src/contracts/chips.ts)  — active T-key abilities with play-based recharge (2 -> 4 slots)
  *
  * Nine Galactic Council Makers award 2-piece and 3-piece set bonuses across all three families (synergies.ts).
@@ -11,7 +11,7 @@
  * `?implants=0` (dev only) restores the uncapped pre-implant ladder for A/B comparison.
  */
 import type { EffectId } from './data';
-import type { PerkId } from '../core/gameplay';
+import type { PerkId, WeaponModifiers } from '../core/gameplay';
 
 const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 
@@ -45,14 +45,15 @@ export type StreakImplantId =
   | 'chainStorm' | 'skyfall' | 'overdrive'
   | 'slowmo' | 'interrogator' | 'diveBomber' | 'frenzy' | 'demolitions'
   | 'executioner' | 'deadeye' | 'reputation' | 'rampage' | 'unseen'
-  | 'momentum' | 'squadLeader';
+  | 'momentum' | 'squadLeader' | 'coldFront' | 'switchback' | 'repoMan' | 'liveWire';
 
 export type HardwareImplantId =
   | 'jumpJet' | 'blastBoots' | 'dermalPlating' | 'secondHeart' | 'magBoots'
   | 'longDash' | 'recoilThrusters' | 'hydraulicArm' | 'blastLining' | 'steadyHand'
   | 'kineticPlating' | 'cloakWeave' | 'slideSpikes' | 'voiceBox' | 'fieldMedic' | 'glareShutters'
+  | 'dashLoader' | 'springHeels' | 'salvageCoil' | 'bountyLens'
   // Off-Label high-risk hardware (no Maker affiliation)
-  | 'glassJaw' | 'bleeder' | 'heavyFrame';
+  | 'glassJaw' | 'bleeder' | 'heavyFrame' | 'bloodDrive';
 
 export type ImplantId = StreakImplantId | HardwareImplantId;
 
@@ -76,7 +77,7 @@ export const MAKERS: Readonly<Record<MakerId, MakerDef>> = {
   },
   abattoir: {
     id: 'abattoir', name: 'Abattoir Works', archetype: 'Butcher', color: '#ff2f55',
-    bonus2: '+30% limb sever chance & +15% melee speed',
+    bonus2: '+30% sever damage & +15% melee speed',
     bonus3: 'Severing a limb heals +8 HP & extends Abattoir streaks +1.5 s',
   },
   kiln: {
@@ -101,8 +102,8 @@ export const MAKERS: Readonly<Record<MakerId, MakerDef>> = {
   },
   nullform: {
     id: 'nullform', name: 'Nullform Systems', archetype: 'Ghost', color: '#8ad8ff',
-    bonus2: 'Cloak Weave engages in 0.4 s & Phase lasts +1 s',
-    bonus3: 'First shot from Cloak/Phase/Unseen is suppressed & deals +50% damage',
+    bonus2: 'Cloak Weave engages in 0.4 s & Phase lasts +1.5 s',
+    bonus3: 'Ambush hits from Cloak, Phase or Unseen deal +50% damage',
   },
   kinesis: {
     id: 'kinesis', name: 'Kinesis Corp', archetype: 'Speed', color: '#ffe500',
@@ -112,7 +113,7 @@ export const MAKERS: Readonly<Record<MakerId, MakerDef>> = {
   concordat: {
     id: 'concordat', name: 'Concordat Relay', archetype: 'Co-op', color: '#4cffb0',
     bonus2: '+35% Sonar & Uplink range; −2 s Sonar cooldown',
-    bonus3: 'Teammates within 22 m gain +15% damage & +15% brain chip recharge',
+    bonus3: 'Within 22 m of a teammate, gain +15% damage and 15% brain chip charge per kill',
   },
 };
 
@@ -147,6 +148,9 @@ export interface ImplantDef {
   /** What starts it (or "Always on" for Hardware). */
   trigger: string;
   does: string;
+  /** The base duration and Mk-scaled card text. A passive has no timer. */
+  seconds: number;
+  output?: (scale: number) => string;
   lore: string;
 }
 
@@ -180,14 +184,16 @@ interface StreakArgs {
   wave: number;
   part: string;
   trigger: string;
-  does: string;
+  seconds: number;
+  output: (scale: number) => string;
   lore: string;
 }
 
 const streak = (a: StreakArgs): ImplantDef => ({
   id: a.id, name: a.name, label: a.label, color: a.color, family: 'streak', class: a.cls, region: a.region,
   maker: a.maker, exclusiveGroup: a.exclusiveGroup, price: a.price, wave: a.wave,
-  part: a.part, trigger: a.trigger, does: a.does, lore: a.lore,
+  part: a.part, trigger: a.trigger, seconds: a.seconds, output: a.output, lore: a.lore,
+  does: `${a.output(1)} ${a.seconds} s.`,
 });
 
 interface HardwareArgs {
@@ -211,8 +217,16 @@ interface HardwareArgs {
 const hardware = (a: HardwareArgs): ImplantDef => ({
   id: a.id, name: a.name, label: a.label, color: a.color, family: 'hardware', class: a.cls, region: a.region,
   maker: a.maker, offLabel: a.offLabel, costNote: a.costNote, exclusiveGroup: a.exclusiveGroup,
-  price: a.price, wave: a.wave, part: a.part, trigger: 'Always on', does: a.does, lore: a.lore,
+  price: a.price, wave: a.wave, part: a.part, trigger: 'Always on', seconds: 0, does: a.does, lore: a.lore,
 });
+
+const rounded = (x: number) => Math.round(x * 100) / 100;
+
+export function implantDescription(id: ImplantId, tier: StreakTier = 1): string {
+  const d = IMPLANTS[id];
+  if (!d.output || tier === 1) return d.does;
+  return `${d.output(tierEffectScale(tier))} ${d.seconds * tierDurationScale(tier)} s.`;
+}
 
 export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
   // ── Streak Implants (v1 kept, 8) ───────────────────────────────────────────
@@ -221,15 +235,15 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'gun', region: 'leftArm', maker: 'abattoir', exclusiveGroup: 'gun',
     price: 0, wave: 0, part: 'Haemal Feed forearm',
     trigger: '4 kills in 5 s',
-    does: '2x damage, bottomless magazine, 2x shotgun pellets, magazines refilled. 10 s.',
+    seconds: 10, output: k => `${rounded(1 + k)}x damage, bottomless magazines, double shotgun pellets and a full reload.`,
     lore: 'Two glass lines of something red run from the wrist to the elbow. The Council describes it as a hydration system and asks that you do not.',
   }),
   hellfire: streak({
     id: 'hellfire', name: 'Hellfire', label: 'HELLFIRE', color: '#ff6600',
     cls: 'gun', region: 'leftArm', maker: 'kiln', exclusiveGroup: 'gun',
     price: 1600, wave: 4, part: 'Kiln forearm with heat vents',
-    trigger: '10 kills in 10 s',
-    does: 'Every bullet explodes; rockets blast 2.5x wider and kill outright. 5 s.',
+    trigger: '7 kills in 10 s',
+    seconds: IMPLANTS_ON ? 7 : 5, output: k => `Bullets explode within ${rounded(2 * k)} m. Rockets blast ${rounded(1 + 1.5 * k)}x wider and kill outright.`,
     lore: "A furnace for the forearm, vented down both sides. Keep it away from paperwork, other contractors and the Council's soft furnishings.",
   }),
   berserk: streak({
@@ -237,15 +251,15 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'gun', region: 'leftArm', maker: 'rampart', exclusiveGroup: 'gun',
     price: 2400, wave: 6, part: 'Rampart heavy forearm',
     trigger: 'Combo 15, then every 15 more',
-    does: 'You cannot die. Dual SMGs, 2x damage, 1.5x fire rate, 1.4x speed, bottomless. 10 s.',
+    seconds: 10, output: k => `Invulnerability, dual SMGs, ${rounded(1 + k)}x damage, ${rounded(1 + 0.5 * k)}x fire rate, ${rounded(1 + 0.4 * k)}x speed and bottomless magazines.`,
     lore: 'A slab of armour where the forearm used to be, and a shoulder to carry it. While it runs you cannot die, which Legal has asked us to call a feature.',
   }),
   butcher: streak({
     id: 'butcher', name: 'Butcher', label: 'BUTCHER', color: '#ff2f55',
     cls: 'kill', region: 'head', maker: 'abattoir',
     price: 600, wave: 1, part: 'Cleaver slit visor',
-    trigger: 'Limbs off 5 different enemies in 4 s',
-    does: 'Every hit severs a limb. 8 s.',
+    trigger: 'Sever limbs from 4 different enemies in 6 s',
+    seconds: 8, output: k => `Every hit severs a limb. The first sever on each victim heals ${Math.round(6 * k)} HP.`,
     lore: 'One narrow slot, one bright line across it. It shows the joints. What you do with that is a matter for your own conscience and our indemnity.',
   }),
   chainReaction: streak({
@@ -253,7 +267,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'kiln',
     price: 1200, wave: 3, part: 'Cascade lens visor',
     trigger: '4 kills from one explosion',
-    does: 'Every corpse explodes (7 m, 150 dmg). 6 s.',
+    seconds: 6, output: k => `Every corpse explodes for ${rounded(150 * k)} damage within 7 m.`,
     lore: 'Five amber lenses that count the dead in a row. It sets them off, too. The Council regrets any inconvenience to the deceased.',
   }),
   chainStorm: streak({
@@ -261,23 +275,23 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'kinesis',
     price: 2800, wave: 10, part: 'Tempest crown visor',
     trigger: 'Combo 30, then every 30 more',
-    does: 'Every kill throws three lightning arcs (80 dmg, 3 hops). 12 s.',
+    seconds: 12, output: k => `Every kill throws three lightning arcs for ${rounded(80 * k)} damage each, up to 3 hops.`,
     lore: 'Two coils at the temples and a visor that hums. The lightning goes where it likes. You are insured, provided you are standing somewhere else.',
   }),
   skyfall: streak({
     id: 'skyfall', name: 'Skyfall', label: 'SKYFALL', color: '#49b6ff',
     cls: 'move', region: 'shins', maker: 'aetherlift',
     price: 800, wave: 2, part: 'Skyfall calf thrusters',
-    trigger: '4 kills in 6 s while off the ground',
-    does: 'Unlimited air dash; a ground slam detonates (7–16 m, 220 dmg). 8 s.',
+    trigger: '3 airborne kills in 6 s, at least 0.35 s into each flight',
+    seconds: 8, output: k => `Unlimited air dashes. A ground slam detonates for ${rounded(220 * k)} damage within 7–16 m.`,
     lore: 'A thruster on the outside of each calf. Unlimited air, then a landing the ground files a complaint about.',
   }),
   overdrive: streak({
     id: 'overdrive', name: 'Overdrive', label: 'OVERDRIVE', color: '#ffe500',
     cls: 'move', region: 'shins', maker: 'kinesis',
     price: 1000, wave: 3, part: 'Overdrive sprinter blades',
-    trigger: '5 kills in 10 s above 18 m/s',
-    does: "Damage climbs with your speed, to 3x. 10 s.",
+    trigger: '3 kills in 10 s above 18 m/s',
+    seconds: 10, output: k => `Damage climbs with your speed, up to ${rounded(1 + 2 * k)}x.`,
     lore: "Carbon blades behind both calves and a drive at each knee. The faster you run, the harder you hit, which is also the Council's growth strategy.",
   }),
 
@@ -287,7 +301,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'vernier',
     price: 0, wave: 0, part: 'Vernier chronometer monocle',
     trigger: '3 headshots in 3 s',
-    does: 'World at 0.25x speed while you move at full speed. 5 s. Co-op shares the slow-mo across the team.',
+    seconds: 5, output: k => `World at quarter speed. You move at full speed${k > 1 ? ` and deal ${k}x damage` : ''}. Co-op shares the slowdown.`,
     lore: 'Moved out of standard issue by popular request. Fit it when you want time to crawl; leave it in the drawer when you have places to be.',
   }),
   interrogator: streak({
@@ -295,7 +309,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'compliance',
     price: 750, wave: 1, part: 'Compliance polygraph ear-rig',
     trigger: 'Question or capture a prisoner',
-    does: 'Grants a burst of whichever reserve you are lowest on: +35% ammo, +45 armour, or +40 HP.',
+    seconds: 4, output: k => `Restore your lowest reserve (+${rounded(35 * k)}% ammo, ${Math.round(45 * k)} armour or ${Math.round(40 * k)} HP) and draw in pickups.`,
     lore: 'Extracts not just grid references, but whichever consumable your department is presently short of.',
   }),
   diveBomber: streak({
@@ -303,15 +317,15 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'move', region: 'back', maker: 'aetherlift',
     price: 950, wave: 2, part: 'Aetherlift intake cowling',
     trigger: '2 airborne kills in 5 s',
-    does: 'Every airborne kill refills 45% Jump Jet fuel and +1 air dash charge immediately. 8 s.',
+    seconds: 8, output: k => `Airborne kills refill ${rounded(45 * k)}% Jump Jet fuel and one dash.`,
     lore: 'Rewards firing from above with enough propellant to avoid coming back down.',
   }),
   frenzy: streak({
     id: 'frenzy', name: 'Frenzy', label: 'FRENZY', color: '#ff3868',
     cls: 'gun', region: 'leftArm', maker: 'abattoir',
     price: 1100, wave: 3, part: 'Abattoir tendon servo',
-    trigger: 'Melee kills heal +12 HP; 5 in 8 s triggers burst',
-    does: 'Every melee kill heals +12 HP; 5-kill chain grants +35% swing speed, lunge boost, and +40% melee damage. 6 s.',
+    trigger: '5 melee kills in 8 s',
+    seconds: 6, output: k => `Melee kills always heal ${Math.round(12 * k)} HP. The streak adds ${rounded(35 * k)}% swing speed, longer lunges and ${rounded(40 * k)}% melee damage.`,
     lore: 'Closes the gap between blade work and first aid. At five in a row the arm stops waiting for permission.',
   }),
   demolitions: streak({
@@ -319,15 +333,15 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'chest', maker: 'kiln',
     price: 1050, wave: 3, part: 'Kiln bandolier auto-loader',
     trigger: '3 explosive kills in 8 s',
-    does: 'Explosive kills restore +1 grenade and deal +20% blast damage. 10 s.',
+    seconds: 10, output: k => `Explosive kills restore a grenade. Blast damage rises by ${rounded(20 * k)}%.`,
     lore: 'Recycles shrapnel receipts directly into fresh grenades. Procurement calls it a circular economy.',
   }),
   executioner: streak({
     id: 'executioner', name: 'Executioner', label: 'EXECUTIONER', color: '#ffe066',
     cls: 'kill', region: 'head', maker: 'vernier',
     price: 1150, wave: 3, part: 'Vernier target-handoff prism',
-    trigger: 'Kill a Tagged enemy',
-    does: 'Immediately transfers the Tag to the nearest untagged enemy within 24 m and grants +15% fire rate. 5 s.',
+    trigger: 'Kill a Tagged enemy or perform an execution',
+    seconds: 5, output: k => `Transfer the Tag to the nearest new target within 24 m. Tags keep passing during cooldown. +${rounded(15 * k)}% fire rate.`,
     lore: 'The moment one file is closed, the cursor advances automatically to the next closest name.',
   }),
   deadeye: streak({
@@ -335,7 +349,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'vernier',
     price: 1350, wave: 4, part: 'Vernier boresight lens',
     trigger: '3 headshots in a row',
-    does: 'Arms 1 Deadeye round (10 s): next bullet pierces every body in a line, ignores armour, deals 1.6x damage.',
+    seconds: 10, output: k => `Your next round pierces armour and up to 12 more targets in a 90 m line for ${rounded(1.6 * k)}x damage.`,
     lore: 'Three clean headshots earn one round that declines to stop at the first ribcage it meets.',
   }),
   reputation: streak({
@@ -343,7 +357,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'head', maker: 'compliance',
     price: 900, wave: 2, part: 'Compliance broadcast horn',
     trigger: '2 brutal kills (sever, gib, slice, execution) in 6 s',
-    does: 'Brutal kills deal 2.2x morale shock to witnesses within 18 m, doubling surrender/flee chance. 10 s.',
+    seconds: 10, output: k => `Brutal kills spread panic within 18 m and daze nearby infantry for ${k} s.`,
     lore: 'Ensures the witnesses draw the correct administrative conclusion from what just happened to their sergeant.',
   }),
   rampage: streak({
@@ -351,23 +365,23 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'gun', region: 'chest', maker: 'rampart',
     price: 1250, wave: 4, part: 'Rampart pain-shunt harness',
     trigger: 'Take 35+ damage in 4 s or drop below 55% HP',
-    does: 'Outgoing damage scales up as health falls, from 1.15x at 80% HP to 2.0x at 20% HP. 10 s.',
+    seconds: 10, output: k => `Damage rises as health falls, from ${rounded(1 + 0.15 * k)}x at 80% HP to ${rounded(1 + k)}x at 20% HP.`,
     lore: 'Converts personal injury directly into muzzle energy. HR asks that you not read the calibration chart.',
   }),
   unseen: streak({
     id: 'unseen', name: 'Unseen', label: 'UNSEEN', color: '#7cc8ff',
     cls: 'move', region: 'head', maker: 'nullform',
     price: 1200, wave: 4, part: 'Nullform occlusion cowl',
-    trigger: 'Kill an enemy who never spotted you',
-    does: 'Extends active Cloak/Phase by +1.5 s, refills +40% current magazine, and grants +25% move speed. 5 s.',
+    trigger: 'Kill unseen by a soldier or while cloaked, Phased or Ghosted',
+    seconds: 5, output: k => `Stealth kills restore ${rounded(40 * k)}% of the magazine and give ${rounded(1.5 * k)} s more Phase or Cloak Weave. +${rounded(25 * k)}% speed.`,
     lore: 'Penalises targets for failing to notice you by returning your ammunition and extending your invisibility.',
   }),
   momentum: streak({
     id: 'momentum', name: 'Momentum', label: 'MOMENTUM', color: '#ffd933',
     cls: 'move', region: 'shins', maker: 'kinesis',
     price: 1100, wave: 3, part: 'Kinesis inertia gyros',
-    trigger: '3 kills in 7 s above 15 m/s',
-    does: 'Zero speed loss on landing and slides preserve your peak exit speed. 10 s.',
+    trigger: '2 kills in 7 s above 15 m/s',
+    seconds: 10, output: k => `Keep speed through slides and landings. Fast kills restore ${k} dash charge, starting with the trigger.`,
     lore: 'Suspends friction for ten seconds. Where you end up is between you and the far wall.',
   }),
   squadLeader: streak({
@@ -375,11 +389,44 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'kill', region: 'back', maker: 'concordat',
     price: 1300, wave: 4, part: 'Concordat command mast',
     trigger: '3 team kills in 5 s (solo: 3 rapid kills in 4 s)',
-    does: 'Every nearby kill charges every teammate’s active Brain Chip by +15% (+20% solo). 10 s.',
+    seconds: 10, output: k => `Kills recharge all fitted brain chips for you and teammates within 20 m by ${rounded(15 * k)}% (${rounded(20 * k)}% solo).`,
     lore: 'Turns coordinated fire into shared neural bandwidth. The Council counts this as a team-building exercise.',
   }),
 
-  // ── Hardware (Passive Always-On, 16) ───────────────────────────────────────
+  coldFront: streak({
+    id: 'coldFront', name: 'Cold Front', label: 'COLD FRONT', color: '#80edff',
+    cls: 'move', region: 'back', maker: 'nullform',
+    price: 1150, wave: 3, part: 'Nullform cryogenic vents',
+    trigger: '2 kills within 7 m in 5 s',
+    seconds: 8, output: k => `Freeze enemies within 6 m for ${rounded(2 * k)} s on activation and every dash. Bosses resist.`,
+    lore: 'A surplus cryogenic pack from Records. Anything within arm’s reach is filed under pending.',
+  }),
+  switchback: streak({
+    id: 'switchback', name: 'Switchback', label: 'SWITCHBACK', color: '#bcff69',
+    cls: 'gun', region: 'leftArm', maker: 'vernier',
+    price: 1000, wave: 2, part: 'Vernier twin-feed coupler',
+    trigger: 'Kill with two different weapons in 6 s',
+    seconds: 9, output: k => `Bullets shock and bounce twice. Load ${rounded(50 * k)}% of the magazine free on activation and every swap.`,
+    lore: 'Procurement found a way to count both hands as separate departments. Both get an ammunition budget.',
+  }),
+  repoMan: streak({
+    id: 'repoMan', name: 'Repo Man', label: 'REPO MAN', color: '#ffad64',
+    cls: 'kill', region: 'chest', maker: 'rampart',
+    price: 950, wave: 2, part: 'Rampart reclamation press',
+    trigger: '2 kills without armour in 6 s',
+    seconds: 8, output: k => `Rebuild ${Math.round(30 * k)} armour immediately. Pull in pickups from 45 m and gain ${Math.round(20 * k)} armour per kill.`,
+    lore: 'Your plates are leased. In the event of total loss, the nearest available assets are repossessed.',
+  }),
+  liveWire: streak({
+    id: 'liveWire', name: 'Live Wire', label: 'LIVE WIRE', color: '#ab96ff',
+    cls: 'move', region: 'shins', maker: 'kinesis',
+    price: 1450, wave: 4, part: 'Kinesis induction rails',
+    trigger: '2 kills in 7 s while sliding, wall running or within 1.5 s of a dash',
+    seconds: 8, output: k => `Zap up to 3 targets within 16 m for ${rounded(80 * k)} damage each. Dashes repeat the discharge once per second.`,
+    lore: 'The rails recover static from the floor. Insulated footwear is compulsory for everyone else.',
+  }),
+
+  // ── Hardware ─────────────────────────────────────────────────────────────
   jumpJet: hardware({
     id: 'jumpJet', name: 'Jump Jet', label: 'JUMP JET', color: '#3dffc8',
     cls: 'move', region: 'back', maker: 'aetherlift',
@@ -412,7 +459,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     id: 'magBoots', name: 'Mag Boots', label: 'MAG BOOTS', color: '#ffe04d',
     cls: 'move', region: 'shins', maker: 'kinesis',
     price: 900, wave: 2, part: 'Kinesis electromagnetic treads',
-    does: 'Wall run gravity-free hold 2.5x (2.25 s), max wall run 2.5x (4.5 s), wall run speed +20% (18 m/s).',
+    does: 'Wall run 2.5x longer and 20% faster. Jump off a wall to recover a dash.',
     lore: 'Electromagnetic treads that treat vertical surfaces as merely uncooperative floors.',
   }),
   longDash: hardware({
@@ -447,13 +494,13 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     id: 'steadyHand', name: 'Steady Hand', label: 'STEADY HAND', color: '#ffe380',
     cls: 'gun', region: 'leftArm', maker: 'vernier',
     price: 850, wave: 1, part: 'Vernier gyro wrist-damper',
-    does: 'Doubles ADS focus-zoom breath hold from 3.5 s to 7.0 s and cuts breath cooldown by 25%.',
+    does: 'Aimed headshot kills refund 20% of the magazine. Double focus hold to 7 s and cut cooldown by 25%.',
     lore: 'Gyro-stabilised wrist dampers. Double the time to hold your breath; the Council does not bill for oxygen.',
   }),
   glareShutters: hardware({
     id: 'glareShutters', name: 'Glare Shutters', label: 'GLARE SHUTTERS', color: '#bfefff',
     cls: 'kill', region: 'head', maker: 'vernier',
-    price: 900, wave: 2, part: 'Vernier photochromic eyelids',
+    price: 550, wave: 1, part: 'Vernier photochromic eyelids',
     does: 'Flashbangs blind you 60% less and for half as long. Does nothing for the noise.',
     lore: 'Photochromic eyelids that shut before you have formed an opinion about the light. Rated for flashbangs, arc welding and the annual review.',
   }),
@@ -475,31 +522,60 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     id: 'slideSpikes', name: 'Slide Spikes', label: 'SLIDE SPIKES', color: '#ffd040',
     cls: 'move', region: 'shins', maker: 'kinesis',
     price: 950, wave: 2, part: 'Kinesis tungsten shin spurs',
-    does: 'Sliding into enemies within 1.35 m deals 65–115 damage (scales with speed) and knocks them flat.',
+    does: 'Slide into enemies for 65–115 damage and knockdown. Each impact refreshes your jump, slide boost and a dash.',
     lore: 'Tungsten shin spurs deployed on slide. Turns every low approach into an orthopaedic referral.',
   }),
   voiceBox: hardware({
     id: 'voiceBox', name: 'Voice Box', label: 'VOICE BOX', color: '#e066ff',
     cls: 'kill', region: 'head', maker: 'compliance',
     price: 1350, wave: 4, part: 'Compliance authority vocoder',
-    does: 'Surrendered human enemies within 14 m can be commandeered to follow and fight for you for 18 s (max 3 recruits).',
+    does: 'Question a surrendered soldier to recruit them for 18 s. Up to 3 recruits follow you and fight.',
     lore: "Synthesises senior management's exact tone of voice. Surrendered staff promptly pick their rifles back up and shoot the other side.",
   }),
   fieldMedic: hardware({
     id: 'fieldMedic', name: 'Field Medic', label: 'FIELD MEDIC', color: '#4cffb0',
     cls: 'move', region: 'back', maker: 'concordat',
     price: 1200, wave: 3, part: 'Concordat trauma pack',
-    does: 'Co-op: revive downed teammates 3x faster and grant them +75 armour. Solo: stim injection takes 0.5 s and adds +20 armour.',
+    does: 'Stims take 0.5 s and repair 20 armour even at full health. Revive teammates 3x faster with 75 armour.',
     lore: 'Trauma injector pack calibrated for team continuity. Gets colleagues upright before payroll notices they were horizontal.',
   }),
 
-  // ── Off-Label Hardware (High Risk / High Reward, 3) ────────────────────────
+  dashLoader: hardware({
+    id: 'dashLoader', name: 'Dash Loader', label: 'DASH LOADER', color: '#ffdc58',
+    cls: 'gun', region: 'leftArm', maker: 'kinesis',
+    price: 850, wave: 1, part: 'Kinesis inertia feeder',
+    does: 'Dash to load 40% of the current magazine from reserves, interrupting a reload. Free during Switchback.',
+    lore: 'A spring in the wrist works the feed on sudden acceleration. Do not shake hands with the safety officer.',
+  }),
+  springHeels: hardware({
+    id: 'springHeels', name: 'Spring Heels', label: 'SPRING HEELS', color: '#65ffda',
+    cls: 'move', region: 'shins', maker: 'aetherlift',
+    price: 800, wave: 1, part: 'Aetherlift compression springs',
+    does: 'Jump out of a slide for an extra 6 m/s of lift. Double jumps and wall jumps get 4 m/s more lift.',
+    lore: 'The loading dock’s lift mechanism, cut down to ankle height. The upper floors have been warned.',
+  }),
+  salvageCoil: hardware({
+    id: 'salvageCoil', name: 'Salvage Coil', label: 'SALVAGE COIL', color: '#53f1aa',
+    cls: 'kill', region: 'back', maker: 'concordat',
+    price: 950, wave: 2, part: 'Concordat recovery spool',
+    does: 'Every fifth personal kill drops ammo. Draw loose drops from 15 m. Each pickup recharges all fitted brain chips by 10%.',
+    lore: 'Sorts battlefield litter into two bins. The first is your backpack. The second is your nervous system.',
+  }),
+  bountyLens: hardware({
+    id: 'bountyLens', name: 'Bounty Lens', label: 'BOUNTY LENS', color: '#ffca60',
+    cls: 'kill', region: 'head', maker: 'vernier',
+    price: 1250, wave: 3, part: 'Vernier claims scanner',
+    does: 'Automatically Tag a target that survives a bullet hit, once every 4 s. Shares the mark and enables the 50% bounty.',
+    lore: 'The lens opens a claim on anyone still standing after the first round. Settlement is usually prompt.',
+  }),
+
+  // ── Off-Label Hardware ────────────────────────────────────────────────────
   glassJaw: hardware({
     id: 'glassJaw', name: 'Glass Jaw', label: 'GLASS JAW', color: '#ffb700',
     cls: 'kill', region: 'head', maker: null, offLabel: true,
     costNote: '0.5x max health (100 -> 50 HP cap)',
     price: 1600, wave: 4, part: 'Unshielded neural overdrive',
-    does: '2.0x outgoing weapon damage (respects 6x global cap). COST: half max health (50 HP cap).',
+    does: 'Double weapon damage up to the 6x cap. Max health drops to 50 HP.',
     lore: "OFF-LABEL. Removes all pain limiters and half the skull's structural margin. Twice the output, half the contractor.",
   }),
   bleeder: hardware({
@@ -507,7 +583,7 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'gun', region: 'leftArm', maker: null, offLabel: true,
     costNote: 'Constant −4 HP/s drain during combat (stops at 1 HP)',
     price: 1500, wave: 4, part: 'Open-loop adrenaline shunt',
-    does: 'Every kill restores +22 HP and grants +15% move speed. COST: constant −4 HP/s bleed during waves.',
+    does: 'Move 15% faster and heal 22 HP per kill. Lose 4 HP/s during waves, down to 1 HP.',
     lore: 'OFF-LABEL. An open-loop adrenaline shunt that empties you onto the floor unless you keep refilling it from other people.',
   }),
   heavyFrame: hardware({
@@ -515,8 +591,16 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
     cls: 'move', region: 'chest', maker: null, offLabel: true, exclusiveGroup: 'dash',
     costNote: 'Dash completely disabled; −12% base run speed',
     price: 1800, wave: 5, part: 'Forty-kilo welded ballast rig',
-    does: '40% less incoming damage and 85% less knockback. COST: dash disabled, −12% run speed.',
+    does: 'Take 40% less damage and 85% less knockback. Lose dash and 12% run speed.',
     lore: 'OFF-LABEL. Welds forty kilos of ballast straight onto your pelvis. Nothing moves you, including you.',
+  }),
+  bloodDrive: hardware({
+    id: 'bloodDrive', name: 'Blood Drive', label: 'BLOOD DRIVE', color: '#ff4778',
+    cls: 'move', region: 'back', maker: null, offLabel: true, exclusiveGroup: 'dash',
+    costNote: 'Each emergency dash costs 12 HP and bypasses armour.',
+    price: 1500, wave: 4, part: 'Unlicensed circulatory turbine',
+    does: 'When short of a full dash, spend 12 HP to dash and keep partial charge. Shuts off at 12 HP or less.',
+    lore: 'OFF-LABEL. The turbine can draw from a second, much warmer tank. Payroll considers this a voluntary contribution.',
   }),
 };
 
@@ -524,16 +608,16 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
 export const JUMP_JET = { label: IMPLANTS.jumpJet.label, color: IMPLANTS.jumpJet.color } as const;
 
 export const STREAK_ORDER: readonly StreakImplantId[] = [
-  'bloodthirst', 'slowmo', 'butcher', 'interrogator', 'skyfall', 'reputation', 'diveBomber',
-  'overdrive', 'demolitions', 'frenzy', 'momentum', 'executioner', 'chainReaction',
-  'unseen', 'rampage', 'deadeye', 'hellfire', 'squadLeader', 'berserk', 'chainStorm',
+  'bloodthirst', 'slowmo', 'butcher', 'interrogator', 'skyfall', 'reputation', 'diveBomber', 'repoMan', 'switchback',
+  'overdrive', 'demolitions', 'frenzy', 'momentum', 'executioner', 'chainReaction', 'coldFront',
+  'unseen', 'rampage', 'deadeye', 'hellfire', 'squadLeader', 'liveWire', 'berserk', 'chainStorm',
 ];
 
 export const HARDWARE_ORDER: readonly HardwareImplantId[] = [
-  'steadyHand', 'glareShutters', 'magBoots', 'slideSpikes', 'recoilThrusters', 'dermalPlating',
-  'blastLining', 'fieldMedic', 'blastBoots', 'voiceBox', 'hydraulicArm',
+  'steadyHand', 'glareShutters', 'springHeels', 'dashLoader', 'magBoots', 'slideSpikes', 'recoilThrusters', 'dermalPlating',
+  'salvageCoil', 'blastLining', 'fieldMedic', 'blastBoots', 'bountyLens', 'voiceBox', 'hydraulicArm',
   'longDash', 'cloakWeave', 'kineticPlating', 'jumpJet', 'secondHeart',
-  'glassJaw', 'bleeder', 'heavyFrame',
+  'glassJaw', 'bleeder', 'bloodDrive', 'heavyFrame',
 ];
 
 export const IMPLANT_ORDER: readonly ImplantId[] = [...STREAK_ORDER, ...HARDWARE_ORDER];
@@ -596,6 +680,11 @@ export const tierEffectScale = (tier: StreakTier): number => (tier === 3 ? 1.3 :
 export function extraDamage(base: number, mult: number): number {
   if (!(mult > 1)) return base;
   return Math.min(base * mult, Math.max(base, CAPS.damage));
+}
+
+/** Butcher takes priority. Abattoir preserves attacks with zero sever damage. */
+export function severPower(m: WeaponModifiers, base: number): number {
+  return m.alwaysSever ? 1000 : base * (m.severScale ?? 1);
 }
 
 /** Global caps on stacking & blasts per frame (docs/proposals/implants-v2.md section 9). None apply on `?implants=0`. */
@@ -802,6 +891,8 @@ export class Loadout {
     // Prefer exclusive 'gun' streaks first for left-arm display, then any matching leftArm/class implant.
     if (cls === 'gun') {
       for (const f of this.fitted) if (IMPLANTS[f].exclusiveGroup === 'gun') return f;
+      for (const f of this.fitted) if (IMPLANTS[f].region === 'leftArm') return f;
+      return null;
     }
     for (const f of this.fitted) if (IMPLANTS[f].class === cls) return f;
     return null;

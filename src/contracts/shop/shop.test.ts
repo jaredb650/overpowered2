@@ -22,7 +22,7 @@ import { BOSS_PAY, MOD_WARES, priceOf, SHOP_CONTRACTS, SHOP_FREE, shopFreeFor, S
 import { MOVE } from '../../player/tuning';
 import { CrucibleShop } from '.';
 import { chipOffers, hardwareOffers, implantOffers, issued, listedWeapons, modOffers, supplyOffers, weaponOffers, type ShopView } from './rules';
-import { IMPLANTS, Loadout } from '../../progression/implants';
+import { IMPLANTS, Loadout, upgradePrice } from '../../progression/implants';
 
 let r: Range;
 let shop: CrucibleShop;
@@ -244,9 +244,18 @@ describe('buying', () => {
 describe('resupply', () => {
   /** The stand-in player, with health and armour capped as Player's are. */
   const body = (health: number, armor = 0) => Object.assign(r.player, {
-    health, maxHealth: 100, armor,
+    health, maxHealth: 100, armor, armorCap: MOVE.maxArmor as number,
     heal(n: number) { this.health = Math.min(this.maxHealth, this.health + n); },
-    addArmor(n: number) { this.armor = Math.min(MOVE.maxArmor, this.armor + n); },
+    addArmor(n: number) { this.armor = Math.min(this.armorCap, this.armor + n); },
+  });
+
+  it('sells armour beyond the base cap when hardware increases it', () => {
+    const p = body(100, MOVE.maxArmor);
+    p.armorCap = MOVE.maxArmor + 50;
+    breakAfter(3);
+    expect(shop.buy({ kind: 'supply', id: 'armor' })).toBeNull();
+    expect(p.armor).toBe(p.armorCap);
+    expect(shop.buy({ kind: 'supply', id: 'armor' })).toBe('Full');
   });
 
   it('heals to full, plates up to the most armour, and fills every reserve, as often as bought, and refuses each while full', () => {
@@ -347,20 +356,55 @@ describe('implants', () => {
     expect(implant(view({ cleared: 4, inBreak: false }), 'hellfire').why).toBe('Between waves only');
   });
 
+  it('buys, fits, upgrades and dresses the new gear, then takes it off for free', () => {
+    const root = new THREE.Group();
+    const body = {
+      a: { bindPositions: Array.from({ length: 128 }, (_, i) => new THREE.Vector3(0, i * 0.25, 0)) },
+      attachProp: (_bone: number, part: THREE.Object3D) => root.add(part),
+    } as unknown as Character;
+    breakAfter(20);
+    try {
+      for (const id of ['coldFront', 'switchback', 'liveWire', 'repoMan', 'dashLoader', 'salvageCoil', 'springHeels', 'bloodDrive', 'bountyLens'] as const) {
+        const act = { kind: 'implant', id } as const;
+        let credits = shop.credits - IMPLANTS[id].price;
+        expect(shop.buy(act), id).toBeNull();
+        expect(shop.loadout.fitted.has(id)).toBe(true);
+        dressBody(body, shop.loadout.fitted);
+        const part = root.getObjectByName(`implant:${id}`)!;
+        expect(part.visible).toBe(true);
+        const bounds = new THREE.Box3().setFromObject(part);
+        expect(bounds.isEmpty(), id).toBe(false);
+        expect(Number.isFinite(bounds.max.length()), id).toBe(true);
+        if (IMPLANTS[id].family === 'streak') {
+          for (const tier of [2, 3] as const) {
+            credits -= upgradePrice(id, tier);
+            expect(shop.buy({ kind: 'upgrade', id })).toBeNull();
+            expect(shop.loadout.tierOf(id)).toBe(tier);
+          }
+        }
+        expect(shop.buy(act)).toBeNull();
+        expect(shop.loadout.fitted.has(id)).toBe(false);
+        expect(shop.credits).toBe(credits);
+      }
+    } finally {
+      undressBody(body);
+    }
+  });
+
   it('lists and sells Glare Shutters after round one of Endless Humans, and fits them through the lab', () => {
     const previous = { ...ACTIVE };
     try {
       Object.assign(ACTIVE, pickContract('outpost', 'office'));
       const offer = (v: ShopView) => hardwareOffers(v).find(o => o.act.kind === 'implant' && o.act.id === 'glareShutters');
       expect(offer(view())).toMatchObject({
-        ware: { price: 900, wave: 1, lore: expect.stringContaining('annual review') },
+        ware: { price: 550, wave: 1, lore: expect.stringContaining('annual review') },
         locked: true,
       });
       expect(offer(view({ cleared: 1 }))).toMatchObject({ locked: false, why: null });
       const act = { kind: 'implant', id: 'glareShutters' } as const;
-      breakAfter(0, 900);
+      breakAfter(0, 550);
       expect(shop.buy(act)).toBe('Released after wave 1');
-      breakAfter(1, 900);
+      breakAfter(1, 550);
       expect(shop.buy(act)).toBeNull();
       expect(shop.credits).toBe(0);
       expect(shop.loadout.fitted.has('glareShutters')).toBe(true);

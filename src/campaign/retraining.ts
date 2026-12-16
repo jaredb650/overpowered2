@@ -315,6 +315,8 @@ export class Retraining {
   private supply(d: Drill): void {
     const { player, progression } = this.ctx;
     const w = this.weapons;
+    // Issue the second blade as a pickup so the checkpoint starts with one weapon per slot.
+    if (d.id === 'claymore' && !w.owned.has('greatsword')) w.give('greatsword');
     for (const weapon of d.kit.weapons) {
       if (!w.owned.has(weapon)) w.give(weapon);
       const a = w.ammo(weapon);

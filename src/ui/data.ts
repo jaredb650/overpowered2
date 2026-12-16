@@ -314,7 +314,7 @@ export const PERKS: Record<PerkId, PerkInfo> = {
   chainStorm: perk('chainStorm', 'Chain Storm', comboAt('chainStorm'), 'Every kill arcs lightning'),
   adrenaline: perk('adrenaline', 'Adrenaline', within(WINDOWS.adrenaline, 'melee kills'), `+${STACK.adrenalinePerStack * 100}% speed, stacks to 3`),
   slowmo: perk('slowmo', 'Slowmo', within(WINDOWS.slowmo, 'headshots'), 'The world at quarter speed, you at full speed'),
-  butcher: perk('butcher', 'Butcher', `A limb off ${WINDOWS.butcher.need} different bodies in ${WINDOWS.butcher.span} s, direct hits only`, 'Every hit severs'),
+  butcher: implantPerk('butcher'),
   skyfall: perk('skyfall', 'Skyfall', `${within(WINDOWS.skyfall, 'kills')}, off the ground for ${STYLE_GATE.hangTime} s or more`, 'Unlimited air dashes, explosive slam'),
   chainReaction: perk('chainReaction', 'Chain Reaction', `${CHAIN_REACTION_KILLS} kills from one blast, not under Hellfire`, 'Enemies explode when they die'),
   overdrive: perk('overdrive', 'Overdrive', `${within(WINDOWS.overdrive, 'kills')} above ${OVERDRIVE_MIN_SPEED} m/s`, `Damage rises with speed, up to ${STACK.overdriveMaxDamage}x`),
@@ -331,9 +331,13 @@ export const PERKS: Record<PerkId, PerkInfo> = {
   unseen: implantPerk('unseen'),
   momentum: implantPerk('momentum'),
   squadLeader: implantPerk('squadLeader'),
+  coldFront: implantPerk('coldFront'),
+  switchback: implantPerk('switchback'),
+  repoMan: implantPerk('repoMan'),
+  liveWire: implantPerk('liveWire'),
 };
 
-export const PERK_NOTE = `Butcher, Skyfall, Chain Reaction and Overdrive are style perks. One can start every ${STYLE_GATE.spacing} s at most, and each waits ${STYLE_GATE.rearm} s after it ends.`;
+export const PERK_NOTE = `Butcher, Skyfall, Chain Reaction and Overdrive are style perks. Their starts are spaced ${STYLE_GATE.spacing} s apart. Each rearms in ${STYLE_GATE.rearm} s at Mk I, 25 s at Mk II and 20 s at Mk III.`;
 
 const power = (id: PowerupId, name: string, note: string) => ({ name, note, color: EFFECTS[id].color });
 

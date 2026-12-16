@@ -21,9 +21,9 @@ import { MODS, MOD_ORDER, moddedDef } from '../../weapons/mods';
 import { PICKUP_LOOK, implantColor } from '../../progression/data';
 import {
   CORE_COPY, FAMILY_NAMES, HARDWARE_SLOT_WARES, IMPLANTS, MAKERS, REGION_NAMES, STREAK_SLOT_WARES,
-  tierDurationScale, tierEffectScale, tierRearm, type ImplantId, type MakerId, type StreakTier,
+  implantDescription, tierRearm, type ImplantId, type MakerId, type StreakTier,
 } from '../../progression/implants';
-import { activeMakerSets, activeSynergies, makerCount } from '../../progression/synergies';
+import { activeMakerSets, activeSynergies, makerCount, SYNERGIES } from '../../progression/synergies';
 import { CHIPS, CHIP_SLOTS, CHIP_SLOT_WARES } from '../../contracts/chips';
 import { BodyStage } from '../backdrop/bodystage';
 import type { GunStage, StageArea } from '../backdrop/gunstage';
@@ -1102,10 +1102,10 @@ export class ProcurementScreen implements Screen {
       c.name.set(`${implantName(imp)} · ${TIER_ROMAN[nextTier]}`);
       c.role.set(`Streak implant upgrade (${TIER_ROMAN[prev]} → ${TIER_ROMAN[nextTier]}). Permanent for this run.`);
       c.stats.replaceChildren(
-        line('Duration', `${Math.round(tierDurationScale(prev) * 100)}% → ${Math.round(tierDurationScale(nextTier) * 100)}%`),
+        line('Trigger', d.trigger),
+        line(TIER_ROMAN[prev], implantDescription(imp, prev)),
+        line(TIER_ROMAN[nextTier], implantDescription(imp, nextTier)),
         line('Rearm', `${tierRearm(prev)} s → ${tierRearm(nextTier)} s`),
-        line('Output', `${Math.round(tierEffectScale(prev) * 100)}% → ${Math.round(tierEffectScale(nextTier) * 100)}%`),
-        line('Does', d.does),
       );
     } else if (imp) {
       const d = IMPLANTS[imp];
@@ -1117,7 +1117,7 @@ export class ProcurementScreen implements Screen {
       c.role.set(`${familyTag}, on the ${region}: ${d.part}.${excl}`);
       const rows: HTMLElement[] = [];
       if (d.family === 'streak') {
-        rows.push(line('Trigger', d.trigger), line('Does', d.does), line('Rearms', `${tierRearm(tier)} s after it ends (${TIER_ROMAN[tier]})`));
+        rows.push(line('Trigger', d.trigger), line('Does', implantDescription(imp, tier)), line('Rearms', `${tierRearm(tier)} s after it ends (${TIER_ROMAN[tier]})`));
       } else {
         rows.push(line('Passive', d.does));
         if (d.offLabel && d.costNote) rows.push(div('pc-offlabel-cost', `OFF-LABEL COST: ${d.costNote}`));
@@ -1131,7 +1131,10 @@ export class ProcurementScreen implements Screen {
       c.role.set(`Opens ${fam.toLowerCase()} slot ${act.id} of 4.`);
       c.stats.replaceChildren();
     }
-    c.lore.set(o.ware.lore);
+    const pairing = imp && Object.values(SYNERGIES).find(s => s.pair?.includes(imp));
+    const partner = pairing?.pair?.find(id => id !== imp);
+    const lore = imp ? IMPLANTS[imp].lore : o.ware.lore;
+    c.lore.set(partner && pairing ? `${lore}  ${pairing.name} with ${implantName(partner)}. ${pairing.effect}` : lore);
     const verb = act.kind === 'upgrade' ? `Upgrade to ${TIER_ROMAN[nextTier]}`
       : o.fitted ? 'Take off'
         : o.replaces ? `${o.owned ? 'Fit' : 'Buy'}, replacing ${implantName(o.replaces)}`

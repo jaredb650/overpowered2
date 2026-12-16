@@ -14,7 +14,7 @@ import type { DamageInfo } from '../core/contracts';
 import type {
   ActiveEffect, CallInId, DamageResult, EnemyInstance, KillEvent, PerkId, PickupKind, PowerupId, ProgressionSystem, StreakProgress,
 } from '../core/gameplay';
-import { countsAsHeadshot } from '../core/gameplay';
+import { countsAsHeadshot, isExecutionSource } from '../core/gameplay';
 import type { Flight } from '../vehicles/flight';
 import { ALLY_SOURCE } from '../allies/data';
 import { ACTIVE } from '../contracts/select';
@@ -32,8 +32,8 @@ import {
 
 const STYLE: ReadonlySet<EffectId> = new Set(STYLE_PERKS);
 import { FrostNova } from './frost';
-import { HardwareRuntime } from './hardware';
-import { IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, isStreakImplant, saveWorn, tierRearm, type ImplantId } from './implants';
+import { HardwareRuntime, isMeleeSource } from './hardware';
+import { IMPLANTS_ON, IMPLANT_ORDER, Loadout, isImplant, isStreakImplant, saveWorn, tierEffectScale, tierRearm, type ImplantId } from './implants';
 import { wearOnViewmodel } from '../characters/implants';
 import { ModelMaterials } from './modelkit';
 import { PerkRunner } from './perks';
@@ -45,8 +45,6 @@ import { StreaksV2Runtime } from './streaksV2';
 
 const COMBO_PITCH_STEP = 0.015;
 const COMBO_BREAK_MIN = 5;
-/** Every close-quarters kill: key 5 melee weapons plus Sparta kick and head stomp. */
-const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp|execute_)/;
 /** Damage that counts as the player taking a limb off by hand, for Butcher. */
 const BY_HAND: ReadonlySet<DamageInfo['type']> = new Set(['bullet', 'pellet', 'melee', 'slash']);
 const MAX_SEVER_MEMORY = 64;
@@ -86,6 +84,7 @@ class Progression implements ProgressionSystem {
   private regenTick = 0;
   /** Seconds off the ground, for Skyfall. */
   private hang = 0;
+  private nextArcAt = 0;
   private lastHeadUid = -1;
   private lastHeadAt = -Infinity;
   /** When each enemy last lost a limb to the player, so one body only counts once toward Butcher. */
@@ -99,7 +98,7 @@ class Progression implements ProgressionSystem {
   private readonly wasFitted = new Set<ImplantId>();
   /** Scratch for the HUD's combined pickup list. */
   private readonly listed: { kind: PickupKind; position: THREE.Vector3; active: boolean }[] = [];
-  /** Scratch for live HUD trigger progress pills (e.g. "BUTCHER 3/5"). */
+  /** Scratch for live HUD trigger progress pills (e.g. "BUTCHER 3/4"). */
   private readonly progressBuffer: StreakProgress[] = [];
   /** The brain chip rack this progression listens to (it is built after progression), and whether Steady Hand's zoom was found. */
   private hookedRack: object | null = null;
@@ -129,7 +128,7 @@ class Progression implements ProgressionSystem {
     this.hardwareRuntime = new HardwareRuntime(ctx, this.stimKit);
     this.hardwareRuntime.init();
     this.perks.attachHardware(this.hardwareRuntime.modifiers);
-    this.streaksV2 = new StreaksV2Runtime(ctx, this.loadout, this.perks);
+    this.streaksV2 = new StreaksV2Runtime(ctx, this.loadout, this.perks, this.hardwareRuntime);
     this.streaksV2.init((id, now) => this.tryGrant(id, now));
     this.perks.attachStreaks(this.streaksV2.modifiers, id => (isImplant(id) ? this.loadout.tierOf(id) : 1));
     this.pickupsManager = new Pickups(ctx, materials, this.stimKit);
@@ -162,7 +161,7 @@ class Progression implements ProgressionSystem {
     // A prisoner caught in a strike's splash is not the player's choice, so it earns nothing.
     // Co-op: a teammate's execution or wound is theirs; the host's world sends them the reward (net/world/credit.ts `award`).
     events.on('enemy:executed', e => {
-      if (DevFlags.progression && !ASSIST_SOURCES.test(e.kill.damage.source) && !ctx.coop?.world?.notMine(e.kill.enemy)) this.onExecuted(e.kill.enemy);
+      if (DevFlags.progression && !ASSIST_SOURCES.test(e.kill.damage.source) && !ctx.coop?.world?.notMine(e.kill.enemy)) this.onExecuted(e.kill);
     });
     // An execution's style row (enemies/outpost/executions), after the kill has scored as any kill.
     events.on('execution:kill', e => {
@@ -183,6 +182,16 @@ class Progression implements ProgressionSystem {
       if (!SHOPS_SELL) this.pods.onWaveClear(e.wave);
     });
     events.on('player:slam', e => this.onSlam(e.impact, e.position));
+    events.on('player:dashed', () => {
+      if (!ctx.player.alive || ctx.player.parked) return;
+      if (this.perks.isActive('coldFront')) this.freezeNearby();
+      if (this.perks.isActive('liveWire') && ctx.time.realElapsed >= this.nextArcAt) this.discharge();
+    });
+    events.on('player:jumped', e => {
+      if ((e.wall || e.double || e.slide) && this.perks.isActive('coldFront') && this.loadout.has('springHeels')) {
+        this.freezeNearby();
+      }
+    });
     events.on('player:died', () => this.onDeath());
     events.on('run:end', () => this.scoreKeeper.persist());
   }
@@ -348,7 +357,12 @@ class Progression implements ProgressionSystem {
 
     if (this.perks.isActive('vampire')) this.drain(e);
     this.frost.onKill(e);
-    this.chains.onKill(e, this.perks.isActive('chainStorm'), this.perks.isActive('chainReaction'));
+    const storm = this.perks.isActive('chainStorm');
+    const reaction = this.perks.isActive('chainReaction');
+    if (storm || reaction) this.chains.onKill(e,
+      storm ? tierEffectScale(this.loadout.tierOf('chainStorm')) : 0,
+      reaction ? tierEffectScale(this.loadout.tierOf('chainReaction')) : 0,
+      this.streaksV2.modifiers.blastRadius);
     if (!SHOPS_SELL) this.pickupsManager.onKill(e);
   }
 
@@ -356,9 +370,11 @@ class Progression implements ProgressionSystem {
   private feedWindows(e: KillEvent, now: number): void {
     this.tripWindow('bloodthirst', now);
     this.tripWindow('hellfire', now);
-    if (SWORD.test(e.damage.source)) this.tripWindow('adrenaline', now);
+    if (isMeleeSource(e.damage.source) || isExecutionSource(e.damage.source) ||
+        (e.damage.source === 'furrow' && e.damage.type === 'slash')) this.tripWindow('adrenaline', now);
     if (e.playerAirborne && this.hang >= STYLE_GATE.hangTime) this.tripStyle('skyfall', now);
-    if (e.playerSpeed / Math.max(this.ctx.player.modifiers.speed, 1) > OVERDRIVE_MIN_SPEED) this.tripStyle('overdrive', now);
+    const speed = IMPLANTS_ON ? e.playerSpeed : e.playerSpeed / Math.max(this.ctx.player.modifiers.speed, 1);
+    if (speed > OVERDRIVE_MIN_SPEED) this.tripStyle('overdrive', now);
     this.countExplosion(e, now);
   }
 
@@ -421,7 +437,6 @@ class Progression implements ProgressionSystem {
     this.lastHeadUid = enemy.uid;
     this.lastHeadAt = now;
     if (!sameHead) this.tripWindow('slowmo', now);
-    this.streaksV2.onHeadshot(now);
   }
 
   private onSevered(enemy: EnemyInstance, damage: DamageInfo): void {
@@ -435,10 +450,10 @@ class Progression implements ProgressionSystem {
     if (this.severedAt.size > MAX_SEVER_MEMORY) this.severedAt.clear();
   }
 
-  private onExecuted(enemy: EnemyInstance): void {
-    this.scoreKeeper.onExecution(enemy, this.combo);
+  private onExecuted(kill: KillEvent): void {
+    this.scoreKeeper.onExecution(kill.enemy, this.combo);
     this.perks.grant('geneva');
-    this.streaksV2.onExecuted(enemy, this.ctx.time.realElapsed);
+    this.streaksV2.onExecuted(kill, this.ctx.time.realElapsed);
   }
 
   private drain(e: KillEvent): void {
@@ -451,9 +466,9 @@ class Progression implements ProgressionSystem {
 
   private onSlam(impact: number, position: THREE.Vector3): void {
     if (!this.perks.isActive('skyfall')) return;
-    const radius = Math.min(SKYFALL.maxRadius, SKYFALL.baseRadius + impact * SKYFALL.radiusPerImpact);
+    const radius = Math.min(SKYFALL.maxRadius, SKYFALL.baseRadius + impact * SKYFALL.radiusPerImpact) * this.streaksV2.modifiers.blastRadius;
     this.ctx.combat.explode(aboveFloor(position), {
-      radius, damage: SKYFALL.damage, kind: 'rocket', source: 'skyfall', team: 'player', selfDamage: 0,
+      radius, damage: SKYFALL.damage * tierEffectScale(this.loadout.tierOf('skyfall')), kind: 'rocket', source: 'skyfall', team: 'player', selfDamage: 0,
     });
     this.ctx.fx.ring(position, _up, EFFECTS.skyfall.color, radius * 2);
   }
@@ -471,6 +486,18 @@ class Progression implements ProgressionSystem {
   private effectStarted(id: EffectId): void {
     const { audio, player, time, weapons } = this.ctx;
     switch (id) {
+      case 'coldFront':
+        this.freezeNearby();
+        break;
+      case 'liveWire':
+        this.discharge();
+        break;
+      case 'repoMan':
+        player.addArmor(Math.round(30 * tierEffectScale(this.loadout.tierOf('repoMan'))));
+        break;
+      case 'switchback':
+        this.streaksV2.loadOnSwap();
+        break;
       case 'bloodthirst':
         weapons.refillMagazines();
         break;
@@ -491,6 +518,16 @@ class Progression implements ProgressionSystem {
         audio.play('magnet_pull');
         break;
     }
+  }
+
+  private freezeNearby(): void {
+    this.frost.pulse(6, 2 * tierEffectScale(this.loadout.tierOf('coldFront')));
+  }
+
+  private discharge(): void {
+    this.nextArcAt = this.ctx.time.realElapsed + 1;
+    this.chains.discharge(this.ctx.player.eye, tierEffectScale(this.loadout.tierOf('liveWire')));
+    this.ctx.fx.ring(this.ctx.player.position, _up, EFFECTS.liveWire.color, 4);
   }
 
   private effectEnded(id: EffectId): void {
@@ -535,9 +572,7 @@ class Progression implements ProgressionSystem {
       if (!on && this.perks.isActive(id) && IMPLANTS_ON) this.perks.stop(id);
       if (on && !this.wasFitted.has(id)) {
         if (id in this.windows) this.windows[id as keyof typeof this.windows].clear();
-        if (id in this.streaksV2.windows) this.streaksV2.windows[id as keyof typeof this.streaksV2.windows].clear();
-        if (id === 'squadLeader') this.streaksV2.windows.squadLeaderSolo.clear();
-        if (id === 'deadeye') this.streaksV2.deadeyeChain = 0;
+        this.streaksV2.clearTrigger(id);
         if (id === 'chainReaction') this.explosionKills = 0;
       }
     }
@@ -601,7 +636,8 @@ class Progression implements ProgressionSystem {
     this.stimKit.update(time.playerDt);
     this.frost.update(time.dt);
     // In co-op every player has their own pickups, caches and supply pod: what one picks up is theirs alone.
-    this.pickupsManager.update(real, this.perks.isActive('magnet'));
+    const magnet = this.perks.isActive('magnet') || this.perks.isActive('interrogator') || this.perks.isActive('repoMan');
+    this.pickupsManager.update(real, magnet, this.loadout.has('salvageCoil'));
     this.pods.update(real);
     const worldId = (this.ctx.world as { def?: { id?: string } } | undefined)?.def?.id;
     if (this.proving && worldId && worldId !== 'proving_ground') {

@@ -178,10 +178,12 @@ export class TagChip {
     });
     chips.rack.onChange(() => { this.vernierDirty = true; });
 
-    ctx.events.on('enemy:killed', ({ enemy, damage }) => {
+    ctx.events.on('enemy:killed', kill => {
+      const { enemy, damage } = kill;
       if (!enemy) return;
       const entry = this.enemies.get(enemy.uid);
       if (!entry) return;
+      kill.tagged = true;
       this.enemies.delete(enemy.uid);
       // Paid as a kill is: the player's own (a teammate's kill pays on their screen), and nothing an ally or a gift did.
       if (paysFor(damage.source) && !ctx.coop?.world?.notMine(enemy)) this.awardTagBonus(enemy);
@@ -310,7 +312,7 @@ export class TagChip {
     let best: EnemyInstance | null = null;
     let bestD2 = radius * radius;
     for (const e of this.ctx.enemies.alive) {
-      if (!e.alive || e.uid === excludeUid || this.enemies.has(e.uid)) continue;
+      if (!e.alive || e.scriptedNpc || e.uid === excludeUid || this.enemies.has(e.uid)) continue;
       const d2 = e.position.distanceToSquared(origin);
       if (d2 < bestD2) {
         bestD2 = d2;

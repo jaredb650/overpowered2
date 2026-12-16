@@ -112,7 +112,7 @@
   font: 700 0.58rem/1.1 var(--mono); letter-spacing: 0.06em; color: #ffe08a; white-space: nowrap; }
 .tg-wk.crit .tg-wk-lbl { color: #ff8e9e; }
 
-/* HUD streak trigger progress pills ("BUTCHER 3/5", rearm cooldown) */
+/* HUD streak trigger progress pills ("BUTCHER 3/4", rearm cooldown) */
 .pk-progs { display: flex; flex-direction: column; gap: 0.22rem; margin-top: 0.28rem; }
 .pk-prog { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.55rem;
   min-width: 11.5rem; padding: 0.18rem 0.5rem; overflow: hidden;

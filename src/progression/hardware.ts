@@ -1,7 +1,7 @@
 /**
  * Hardware & Off-Label passive implant runtime (Implants v2 — Phase 4).
  *
- * Houses all 19 always-on Hardware units (16 standard + 3 Off-Label: glassJaw, bleeder, heavyFrame).
+ * Handles fitted passives, movement events and the costs of Off-Label gear.
  * Owned by `Progression` (`src/progression/index.ts`), synced whenever `loadout` changes, and stepped
  * once per frame with zero hot-path allocations.
  *
@@ -11,12 +11,14 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type DamageInfo, type RayHit } from '../core/contracts';
-import type { EnemyInstance, KillEvent, WeaponId } from '../core/gameplay';
+import type { DamageResult, EnemyInstance, KillEvent, WeaponId } from '../core/gameplay';
 import { clamp, dampAngle, lerp } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { WEAPONS } from '../weapons/data';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { ALLY_SOURCE } from '../allies/data';
+import type { Chips } from '../contracts/chips';
+import { ASSIST_SOURCES } from './data';
 import type { ImplantId, MakerId } from './implants';
 import { activeMakerSets } from './synergies';
 import { aboveFloor } from './callins/shared';
@@ -30,7 +32,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * times 0.4 and seconds times 0.5: a bang dead ahead at 3 m goes from 0.96 for 5.3 s to 0.38 for 1.2 s.
  */
 export const GLARE_SHUTTERS = { strength: 0.4, seconds: 0.5 } as const;
-const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideTackle|legSweep|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
+const MELEE_SRC = /^(sword|greatsword|knife|crowbar|shovel|baton|kick|stomp|slideTackle|legSweep|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
 /** True for the player's own swings and kicks (what the Hydraulic Arm flings). */
 export const isMeleeSource = (source: string): boolean => MELEE_SRC.test(source);
 
@@ -98,7 +100,6 @@ const VOICEBOX_SCAN = 0.3;
 const SLIDE_SPIKES_RADIUS = 1.35;
 const SLIDE_SPIKES_CD = 0.6;
 const BLAST_BOOTS_DASH_RADIUS = 1.8;
-const BLAST_BOOTS_DASH_CHANCE = 0.75;
 const BLAST_BOOTS_FALL_IMPACT = 10.5;
 const SECOND_HEART_INVULN = 1.5;
 const SECOND_HEART_HEAL = 60;
@@ -121,6 +122,7 @@ type ExtendedPlayer = Ctx['player'] & {
   overhealCap?: number;
   knockbackScale?: number;
   dashDisabled?: boolean;
+  bloodDashCost?: number;
   longDash?: boolean;
   wallRunHoldScale?: number;
   wallRunMaxScale?: number;
@@ -165,6 +167,9 @@ export class HardwareRuntime {
   cloakActive = false;
   private stillT = 0;
   private cloakBreakT = 0;
+  private cloakBonusT = 0;
+  private nextBountyAt = 0;
+  private salvageKills = 0;
 
   /** Blast Boots dash knockdown per-dash hit memory. */
   private readonly dashHit = new Set<number>();
@@ -198,9 +203,6 @@ export class HardwareRuntime {
     collider: null,
   };
 
-  /** Injectable RNG for deterministic unit tests (defaults to Math.random). */
-  rng: () => number = Math.random;
-
   constructor(private readonly ctx: Ctx, private readonly stims?: Stims) {
     for (let i = 0; i < MAX_LIMB_NODES; i++) {
       this.limbNodes.push({ pos: new THREE.Vector3(), at: -99, active: false });
@@ -217,10 +219,29 @@ export class HardwareRuntime {
 
     events.on('player:landed', e => this.onLanded(e.impact));
     events.on('player:slam', e => this.onSlam(e.impact, e.position));
-    events.on('player:dashed', () => { this.dashHit.clear(); });
+    events.on('player:dashed', () => {
+      this.dashHit.clear();
+      if (!p.alive || p.parked || !this.has('dashLoader')) return;
+      const loaded = this.ctx.weapons.loadMagazine?.(0.4, !this.ctx.progression.isActive('switchback'));
+      if (loaded) this.ctx.hud.feed(`DASH LOADER · +${loaded}`, '#ffdc58');
+    });
+    events.on('player:jumped', e => {
+      if (!p.alive || p.parked) return;
+      if (e.wall && this.has('magBoots') && p.dashCharges !== undefined) {
+        p.dashCharges = Math.min(MOVE.dashCharges, p.dashCharges + 1);
+      }
+      if (!this.has('springHeels') || !(e.double || e.wall || e.slide)) return;
+      p.velocity.y += e.slide ? 6 : 4;
+      this.ctx.fx.ring(p.position, UP, '#65ffda', 2.5);
+    });
+    events.on('pickup:collected', () => {
+      if (!p.alive || p.parked || !this.has('salvageCoil')) return;
+      this.chips?.chargeAllFitted(0.1);
+      if (this.ctx.progression.isActive('repoMan')) p.addArmor(8);
+    });
     events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir, bladeNotShot(e)));
     events.on('player:damaged', e => this.onPlayerDamaged(e.amount));
-    events.on('enemy:hit', e => this.onEnemyHit(e.enemy, e.damage));
+    events.on('enemy:hit', e => this.onEnemyHit(e.enemy, e.damage, e.result));
     events.on('enemy:severed', e => this.onEnemySevered(e.enemy));
     events.on('enemy:killed', e => this.onEnemyKilled(e));
     events.on('wave:clear', () => { this.secondHeartReady = true; });
@@ -235,6 +256,10 @@ export class HardwareRuntime {
     return this.fitted.has(id);
   }
 
+  private get chips(): Chips | undefined {
+    return (this.ctx.contracts as { chips?: Chips } | undefined)?.chips;
+  }
+
   makerTier(maker: MakerId): 0 | 2 | 3 {
     const n = this.makers.get(maker) ?? 0;
     return n >= 3 ? 3 : n >= 2 ? 2 : 0;
@@ -243,6 +268,9 @@ export class HardwareRuntime {
   /** Re-applies all static hardware properties onto Player, AdsZoom, and Stims whenever loadout or chips change. */
   sync(fitted: ReadonlySet<ImplantId>, fittedChips?: ReadonlySet<string>): void {
     this.fitted = fitted;
+    if (!fitted.has('cloakWeave')) this.cloakBonusT = this.stillT = this.cloakBreakT = 0;
+    if (!fitted.has('salvageCoil')) this.salvageKills = 0;
+    if (!fitted.has('kineticPlating')) this.kineticCharge = 0;
     this.makers.clear();
     const safeChips = (fittedChips instanceof Set || Array.isArray(fittedChips))
       ? (fittedChips as Iterable<import('../contracts/chips').ChipId>)
@@ -276,6 +304,7 @@ export class HardwareRuntime {
     // 4. Surge Thruster (longDash) & Off-Label Heavy Frame (dashDisabled, 85% less knockback)
     const heavy = fitted.has('heavyFrame');
     p.dashDisabled = heavy;
+    p.bloodDashCost = fitted.has('bloodDrive') ? 12 : 0;
     p.knockbackScale = heavy ? 0.15 : 1;
     p.longDash = fitted.has('longDash') && !heavy;
 
@@ -305,10 +334,12 @@ export class HardwareRuntime {
     // 8. Off-Label Glass Jaw (0.5x max HP, overheal capped at 100)
     const glass = fitted.has('glassJaw');
     const targetMax = glass ? Math.round(MOVE.maxHealth * 0.5) : MOVE.maxHealth;
+    const enteringGlass = glass && p.maxHealth !== targetMax;
     p.maxHealth = targetMax;
     p.overhealCap = glass ? 100 : MOVE.overhealMax;
+    if (enteringGlass && p.health > MOVE.maxHealth) p.health = targetMax + (p.health - MOVE.maxHealth);
+    else if (enteringGlass && p.health > targetMax) p.health = targetMax;
     if (p.health > p.overhealCap) p.health = p.overhealCap;
-    else if (glass && p.health > targetMax && p.health <= MOVE.maxHealth) p.health = targetMax;
 
     // 9. Maker set movement passives
     p.airControlScale = aether2 ? 1.25 : 1;
@@ -363,7 +394,7 @@ export class HardwareRuntime {
     // Cloak Weave + Phase stealth perception scale
     this.updateCloakWeave(realDt);
 
-    // Blast Boots: dashing within 1.8 m has 75% chance to knock enemy flat
+    // Blast Boots: one hit on each enemy per dash.
     const dashing = p.dashing === true;
     if (dashing && !this.wasDashing) this.dashHit.clear();
     this.wasDashing = dashing;
@@ -473,7 +504,6 @@ export class HardwareRuntime {
       if (!e.alive || this.dashHit.has(e.uid)) continue;
       if (e.center.distanceTo(p.position) > BLAST_BOOTS_DASH_RADIUS) continue;
       this.dashHit.add(e.uid);
-      if (this.rng() >= BLAST_BOOTS_DASH_CHANCE) continue;
       this._v1.subVectors(e.center, p.position);
       this._v1.y = 0.25;
       this._v1.normalize();
@@ -487,6 +517,7 @@ export class HardwareRuntime {
   private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3, blade = false): void {
     if (this.fitted.has('cloakWeave')) {
       this.cloakBreakT = 1.5;
+      this.cloakBonusT = 0;
       this.stillT = 0;
       this.cloakActive = false;
     }
@@ -500,6 +531,15 @@ export class HardwareRuntime {
     const impulse = clamp((def.damage * pellets) / 28, 2.5, 11.5);
     // Apply backwards recoil impulse directly along -dir
     p.velocity.addScaledVector(dir, -impulse);
+  }
+
+  /** A successful Unseen ambush can immediately re-cloak the wearer while moving. */
+  extendCloak(seconds: number): void {
+    if (!this.has('cloakWeave')) return;
+    this.cloakBreakT = 0;
+    this.cloakBonusT = seconds;
+    this.cloakActive = true;
+    (this.ctx.player as ExtendedPlayer).stealthScale = 0.15;
   }
 
   private updateCloakWeave(realDt: number): void {
@@ -519,6 +559,12 @@ export class HardwareRuntime {
       return;
     }
 
+    if (this.cloakBonusT > 0) {
+      this.cloakBonusT = Math.max(0, this.cloakBonusT - realDt);
+      this.cloakActive = this.cloakBonusT > 0;
+      p.stealthScale = this.cloakActive ? 0.15 : 1;
+      return;
+    }
     if (this.cloakBreakT > 0) {
       this.cloakBreakT = Math.max(0, this.cloakBreakT - realDt);
       this.cloakActive = false;
@@ -544,10 +590,10 @@ export class HardwareRuntime {
 
   private onPlayerDamaged(amount: number): void {
     if (!this.fitted.has('kineticPlating') || amount <= 0) return;
-    this.kineticCharge = Math.min(100, this.kineticCharge + amount * KINETIC_RATE);
+    this.kineticCharge += amount * KINETIC_RATE;
     if (this.kineticCharge < 100) return;
 
-    this.kineticCharge = 0;
+    this.kineticCharge %= 100;
     const p = this.ctx.player;
     const radius = KINETIC_RADIUS * (this.makerTier('kiln') >= 2 ? 1.2 : 1);
     this.ctx.combat?.explode?.(aboveFloor(p.position), {
@@ -590,6 +636,7 @@ export class HardwareRuntime {
       const dy = Math.abs(e.position.y - p.position.y);
       if (dy > 1.8 || dx * dx + dz * dz > SLIDE_SPIKES_RADIUS * SLIDE_SPIKES_RADIUS) continue;
       this.slideHitAt.set(e.uid, now);
+      p.refillMoves?.();
       this._v1.set(dx, 0.3, dz).normalize();
       this.applyKnockdown(e, this._v1, 14, dmg, 'slideSpikes');
       this.ctx.audio?.play?.('impact_flesh', { position: e.center, volume: 0.85 });
@@ -599,7 +646,17 @@ export class HardwareRuntime {
 
   // --- Hydraulic Arm (2.4x melee fling + severed limb grab/hurl) -------------------------------
 
-  private onEnemyHit(enemy: EnemyInstance, damage: DamageInfo): void {
+  private onEnemyHit(enemy: EnemyInstance, damage: DamageInfo, result: DamageResult): void {
+    if (this.has('bountyLens') && !result.killed && !result.killSoon && !result.blocked && !result.doomed && enemy.alive && !enemy.scriptedNpc && this.ctx.player.alive && !this.ctx.player.parked &&
+        (damage.type === 'bullet' || damage.type === 'pellet') && damage.amount > 0 &&
+        this.ctx.time.realElapsed >= this.nextBountyAt && !ASSIST_SOURCES.test(damage.source) &&
+        !ALLY_SOURCE.test(damage.source) && !this.ctx.coop?.world?.notMine()) {
+      const tag = this.chips?.tag;
+      if (tag && !tag.isEnemyTagged(enemy.uid) && tag.tagEnemy(enemy)) {
+        this.nextBountyAt = this.ctx.time.realElapsed + 4;
+        this.ctx.hud.feed('BOUNTY LENS · TAGGED', '#ffca60');
+      }
+    }
     if (!this.fitted.has('hydraulicArm')) return;
     // Only the player's own swing or kick: not bleed ticks, hardware knockdowns, a hurled limb, an ally's blow or a teammate's.
     if (!MELEE_SRC.test(damage.source) || ALLY_SOURCE.test(damage.source)) return;
@@ -877,13 +934,21 @@ export class HardwareRuntime {
     flags.face = r.was.face;
   }
 
-  // --- Off-Label Bleeder heal on kill ----------------------------------------------------------
-
   private onEnemyKilled(e: KillEvent): void {
-    if (!this.fitted.has('bleeder') || !this.ctx.player.alive) return;
+    if (!this.ctx.player.alive || (!this.has('bleeder') && !this.has('steadyHand') && !this.has('salvageCoil'))) return;
     // Only the player's own kills heal: not an ally's or a recruit's, not a teammate's in co-op.
     if (ALLY_SOURCE.test(e.damage.source) || this.ctx.coop?.world?.notMine(e.enemy)) return;
-    this.ctx.player.heal(BLEEDER_KILL_HEAL);
+    if (this.has('bleeder')) this.ctx.player.heal(BLEEDER_KILL_HEAL);
+    // Procurement disables random kill drops, so the coil must be able to feed itself.
+    if (this.has('salvageCoil') && !ASSIST_SOURCES.test(e.damage.source) && ++this.salvageKills >= 5) {
+      this.salvageKills = 0;
+      this.ctx.progression.spawnPickup('ammo', e.enemy.center);
+    }
+    const w = this.ctx.weapons;
+    if (this.has('steadyHand') && e.headshot && (w.scoped || (w.aim ?? 0) >= 0.8) &&
+        (e.damage.type === 'bullet' || e.damage.type === 'pellet') && !ASSIST_SOURCES.test(e.damage.source)) {
+      w.loadMagazine?.(0.2, false);
+    }
   }
 
   // --- Shared knockdown helper -----------------------------------------------------------------
@@ -910,6 +975,7 @@ export class HardwareRuntime {
     this.cloakActive = false;
     this.stillT = 0;
     this.cloakBreakT = 0;
+    this.cloakBonusT = this.nextBountyAt = this.salvageKills = 0;
     this.dashHit.clear();
     this.wasDashing = false;
     this.slamLanding = false;

@@ -5,7 +5,7 @@
 import type { GradeName } from '../core/contracts';
 import type { CallInId, PerkId, PickupKind, PowerupId, WeaponId } from '../core/gameplay';
 import { inPlay } from '../weapons/families';
-import { IMPLANTS, IMPLANTS_ON, type ImplantId } from './implants';
+import { IMPLANTS, IMPLANTS_ON, type ImplantId, type StreakImplantId } from './implants';
 
 export type EffectId = PerkId | PowerupId;
 
@@ -73,6 +73,14 @@ const perk = (
   id, label, banner, tagline, color, seconds, retrigger, maxStacks, grade, gradeRank: GRADE_RANK[id] ?? 0, moment, sound: `perk_${id}`,
 });
 
+const implant = (
+  id: StreakImplantId, tagline: string, grade: GradeName | null, moment: Moment,
+  retrigger: Retrigger = 'refresh', sound = `perk_${id}`,
+): EffectDef => {
+  const d = IMPLANTS[id];
+  return { ...perk(id, d.label, d.label, tagline, d.color, d.seconds, retrigger, grade, moment), sound };
+};
+
 const power = (
   id: PowerupId, label: string, tagline: string, color: string, seconds: number, grade: GradeName | null = null,
 ): EffectDef => ({
@@ -81,30 +89,34 @@ const power = (
 });
 
 export const EFFECTS: Readonly<Record<EffectId, EffectDef>> = {
-  bloodthirst: perk('bloodthirst', 'BLOOD THIRST', 'BLOOD THIRST', '2X DAMAGE // BOTTOMLESS', '#ff0000', 10, 'ignore', 'bloodthirst', MINOR),
-  hellfire: perk('hellfire', 'HELLFIRE', 'HELLFIRE', 'EVERYTHING EXPLODES', '#ff6600', 5, 'ignore', 'hellfire', MAJOR),
+  bloodthirst: implant('bloodthirst', '2X DAMAGE // BOTTOMLESS', 'bloodthirst', MINOR, 'ignore'),
+  hellfire: implant('hellfire', 'EVERYTHING EXPLODES', 'hellfire', MAJOR, 'ignore'),
   adrenaline: perk('adrenaline', 'ADRENALINE', 'ADRENALINE', 'FASTER', '#00ff00', 5, 'stack', 'adrenaline', MINOR, 3),
-  berserk: perk('berserk', 'BERSERK!', 'BERSERK', 'YOU CANNOT DIE', '#ff0000', 10, 'ignore', 'berserk', HUGE),
-  slowmo: perk('slowmo', 'SLOWMO', 'SLOWMO', 'THE WORLD CRAWLS', '#00ffff', 5, 'ignore', 'slowmo', MAJOR),
-  chainStorm: perk('chainStorm', 'CHAIN STORM', 'CHAIN STORM', 'EVERY KILL ARCS', '#8a7dff', 12, 'refresh', 'slowmo', HUGE),
-  butcher: perk('butcher', 'BUTCHER', 'BUTCHER', 'EVERY HIT SEVERS', '#ff2f55', 8, 'ignore', 'bloodthirst', MINOR),
-  skyfall: perk('skyfall', 'SKYFALL', 'SKYFALL', 'UNLIMITED AIR DASH // SLAM DETONATES', '#49b6ff', 8, 'ignore', 'overdrive', MINOR),
-  chainReaction: perk('chainReaction', 'CHAIN REACTION', 'CHAIN REACTION', 'THE DEAD DETONATE', '#ffb000', 6, 'ignore', 'hellfire', MINOR),
-  overdrive: perk('overdrive', 'OVERDRIVE', 'OVERDRIVE', 'SPEED IS DAMAGE', '#ffe500', 10, 'ignore', 'overdrive', MAJOR),
+  berserk: implant('berserk', 'YOU CANNOT DIE', 'berserk', HUGE, 'ignore'),
+  slowmo: implant('slowmo', 'THE WORLD CRAWLS', 'slowmo', MAJOR, 'ignore'),
+  chainStorm: implant('chainStorm', 'EVERY KILL ARCS', 'slowmo', HUGE),
+  butcher: implant('butcher', 'EVERY HIT SEVERS', 'bloodthirst', MINOR, 'ignore'),
+  skyfall: implant('skyfall', 'UNLIMITED AIR DASH // SLAM DETONATES', 'overdrive', MINOR, 'ignore'),
+  chainReaction: implant('chainReaction', 'THE DEAD DETONATE', 'hellfire', MINOR, 'ignore'),
+  overdrive: implant('overdrive', 'SPEED IS DAMAGE', 'overdrive', MAJOR, 'ignore'),
   geneva: { ...perk('geneva', 'GENEVA SUGGESTION', 'GENEVA SUGGESTION', 'ADVISORY ONLY', '#e8e2c8', 6, 'stack', null, MINOR, 5), sound: 'style_bonus' },
 
   // Implants v2 streak effects
-  interrogator: { ...perk('interrogator', 'INTERROGATOR', 'INTERROGATOR', 'RESUPPLY EXTRACTED', '#c48bff', 4, 'refresh', null, MINOR), sound: 'style_bonus' },
-  diveBomber: { ...perk('diveBomber', 'DIVE BOMBER', 'DIVE BOMBER', 'AIRBORNE REFUEL', '#58e2ff', 8, 'refresh', null, MINOR), sound: 'perk_skyfall' },
-  frenzy: { ...perk('frenzy', 'FRENZY', 'FRENZY', 'BLADE SURGE', '#ff3868', 6, 'refresh', 'bloodthirst', MAJOR), sound: 'perk_butcher' },
-  demolitions: { ...perk('demolitions', 'DEMOLITIONS', 'DEMOLITIONS', 'GRENADE RECYCLE // +20% BLAST', '#ff962e', 10, 'refresh', 'hellfire', MINOR), sound: 'perk_chainReaction' },
-  executioner: { ...perk('executioner', 'EXECUTIONER', 'EXECUTIONER', 'TAG TRANSFERRED // +15% RATE', '#ffe066', 5, 'refresh', null, MINOR), sound: 'style_bonus' },
-  deadeye: { ...perk('deadeye', 'DEADEYE', 'DEADEYE', 'NEXT SHOT PIERCES ALL', '#78fff0', 10, 'refresh', null, MAJOR), sound: 'perk_slowmo' },
-  reputation: { ...perk('reputation', 'REPUTATION', 'REPUTATION', '2.2X MORALE SHOCK', '#e050ff', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
-  rampage: { ...perk('rampage', 'RAMPAGE', 'RAMPAGE', 'MISSING HP IS DAMAGE', '#ff4428', 10, 'refresh', 'bloodthirst', MAJOR), sound: 'perk_bloodthirst' },
-  unseen: { ...perk('unseen', 'UNSEEN', 'UNSEEN', 'CLOAK EXTENDED // +40% MAG', '#7cc8ff', 5, 'refresh', null, MINOR), sound: 'style_bonus' },
-  momentum: { ...perk('momentum', 'MOMENTUM', 'MOMENTUM', 'ZERO FRICTION', '#ffd933', 10, 'refresh', 'overdrive', MINOR), sound: 'perk_overdrive' },
-  squadLeader: { ...perk('squadLeader', 'SQUAD LEADER', 'SQUAD LEADER', 'TEAM BRAIN CHIP CHARGE', '#4cffb0', 10, 'refresh', null, MINOR), sound: 'style_bonus' },
+  interrogator: implant('interrogator', 'RESUPPLY EXTRACTED', null, MINOR, 'refresh', 'style_bonus'),
+  diveBomber: implant('diveBomber', 'AIRBORNE REFUEL', null, MINOR, 'refresh', 'perk_skyfall'),
+  frenzy: implant('frenzy', 'BLADE SURGE', 'bloodthirst', MAJOR, 'refresh', 'perk_butcher'),
+  demolitions: implant('demolitions', 'GRENADE RECYCLE // BLAST BOOST', 'hellfire', MINOR, 'refresh', 'perk_chainReaction'),
+  executioner: implant('executioner', 'TARGET HANDOFF // FASTER FIRE', null, MINOR, 'refresh', 'style_bonus'),
+  deadeye: implant('deadeye', 'NEXT SHOT PIERCES ALL', null, MAJOR, 'refresh', 'perk_slowmo'),
+  reputation: implant('reputation', 'PANIC AND DAZE', null, MINOR, 'refresh', 'style_bonus'),
+  rampage: implant('rampage', 'MISSING HP IS DAMAGE', 'bloodthirst', MAJOR, 'refresh', 'perk_bloodthirst'),
+  unseen: implant('unseen', 'AMBUSH // MAGAZINE REFILL', null, MINOR, 'refresh', 'style_bonus'),
+  momentum: implant('momentum', 'ZERO FRICTION // DASH REFUND', 'overdrive', MINOR, 'refresh', 'perk_overdrive'),
+  squadLeader: implant('squadLeader', 'TEAM BRAIN CHIP CHARGE', null, MINOR, 'refresh', 'style_bonus'),
+  coldFront: implant('coldFront', 'DASH TO FREEZE', null, MINOR, 'ignore', 'freeze_crackle'),
+  switchback: implant('switchback', 'SHOCK + RICOCHET // SWAP TO LOAD', null, MINOR, 'ignore', 'powerup_shock'),
+  repoMan: implant('repoMan', 'KILLS REBUILD ARMOUR', null, MINOR, 'ignore', 'magnet_pull'),
+  liveWire: implant('liveWire', 'DASH TO ARC', null, MINOR, 'ignore', 'perk_chainStorm'),
 
   quad: power('quad', 'QUAD DAMAGE', '4X DAMAGE', '#4a7dff', 15),
   haste: power('haste', 'HASTE', '1.5X SPEED AND FIRE RATE', '#ffd400', 15),
@@ -168,12 +180,12 @@ export const COMBO_WINDOW = 5;
 export const WINDOWS = {
   // These two never cleared, so in a swarm they re-armed on the first kill after they ended. Implants clear them.
   bloodthirst: { need: 4, span: 5, clears: IMPLANTS_ON },
-  hellfire: { need: 10, span: 10, clears: IMPLANTS_ON },
+  hellfire: { need: IMPLANTS_ON ? 7 : 10, span: 10, clears: IMPLANTS_ON },
   adrenaline: { need: 3, span: 3, clears: true },
   slowmo: { need: 3, span: 3, clears: true },
-  butcher: { need: 5, span: 4, clears: true },
-  skyfall: { need: 4, span: 6, clears: true },
-  overdrive: { need: 5, span: 10, clears: true },
+  butcher: { need: IMPLANTS_ON ? 4 : 5, span: IMPLANTS_ON ? 6 : 4, clears: true },
+  skyfall: { need: IMPLANTS_ON ? 3 : 4, span: 6, clears: true },
+  overdrive: { need: IMPLANTS_ON ? 3 : 5, span: 10, clears: true },
 } as const;
 
 /** Hits on one head inside this gap are one headshot to SLOWMO. At 10 rounds a second a burst is not three good shots. */
@@ -182,7 +194,7 @@ export const SLOWMO_SAME_HEAD_GAP = 0.35;
 /** Kills needed from a single explosion. Rockets into a swarm reach 3 with no aiming to speak of. */
 export const CHAIN_REACTION_KILLS = 4;
 
-/** Twice the run speed would be Berserk doing the work, so this is measured against the player's own speed modifier. */
+/** Horizontal speed on the HUD, including speed from other fitted gear. */
 export const OVERDRIVE_MIN_SPEED = 18;
 
 /**
@@ -191,13 +203,13 @@ export const OVERDRIVE_MIN_SPEED = 18;
  *
  * Each trigger also has to be the player's own work: Butcher counts direct hits on different enemies, because husk limbs
  * come off so easily that it fired before the first kill; Skyfall needs real hang time; Chain Reaction ignores
- * Hellfire's free explosions; Overdrive ignores perk speed.
+ * Hellfire's free explosions; Overdrive rewards sustained speed.
  */
 export const STYLE_PERKS = ['butcher', 'skyfall', 'chainReaction', 'overdrive'] as const;
 export type StylePerk = (typeof STYLE_PERKS)[number];
 export const STYLE_GATE = {
   /** Seconds after one style perk starts before any other may. */
-  spacing: 20,
+  spacing: IMPLANTS_ON ? 5 : 20,
   /** Seconds after a style perk ends before it may start again. */
   rearm: 30,
   /** Seconds off the ground before a kill counts for Skyfall. A plain hop lasts 0.57 s and peaks at 0.28. */
@@ -506,6 +518,7 @@ export const PICKUP = {
   blinkAt: 5,
   collectRadius: 1.9,
   attractRadius: 5,
+  salvageRadius: 15,
   attractSpeed: 15,
   magnetRadius: 45,
   magnetSpeed: 42,

@@ -9,6 +9,8 @@ function rig(health = 50) {
   const played: string[] = [];
   let occupied = 0;
   const player = {
+    armor: 0, armorCap: 250,
+    addArmor(n: number) { this.armor = Math.min(this.armorCap, this.armor + n); },
     health, maxHealth: 100, alive: true, parked: false, grounded: true, sliding: false,
     velocity: new THREE.Vector3(8, 0, 0), modifiers: { speed: 1 },
     heal(n: number) { this.health = Math.min(this.maxHealth, this.health + n); },
@@ -33,6 +35,20 @@ function rig(health = 50) {
 }
 
 describe('stims', () => {
+  it('Field Medic can repair armour at full health up to a raised limit', () => {
+    const { stims, player, step } = rig(100);
+    player.armor = 240;
+    expect(stims.refusal()).toBe('full');
+    stims.bonusArmor = 20;
+    stims.speedScale = 2;
+    step(0.3, true);
+    expect(player.armor).toBe(250);
+    step(0.25);
+    step(2);
+    stims.give(1);
+    expect(stims.refusal()).toBe('full');
+  });
+
   it('caps the kit and gives back what did not fit', () => {
     const { stims } = rig();
     expect(stims.count).toBe(STIM.start);

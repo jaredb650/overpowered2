@@ -18,6 +18,7 @@ import { DecoyRegistry, ShieldRegistry, type DecoyTarget, type ShotShield } from
 import { isGuest } from '../core/coop';
 import type { Sonar } from './sonar';
 import type { TagChip } from './tag';
+import { ALLY_SOURCE } from '../allies/data';
 import { bladeNotShot } from '../weapons/bayonet';
 
 declare module '../core/contracts' {
@@ -363,11 +364,13 @@ export class PhaseChip {
     });
 
     // Ghost Loop synergy (Phase + Unseen): ambush kill trims Phase cooldown by 6 s.
-    ctx.events.on('enemy:killed', () => {
-      if (this.ambushArmed && hasSynergy(this.ctx, this.chips, 'ghostLoop')) {
+    ctx.events.on('enemy:killed', kill => {
+      if (!this.ambushArmed || ALLY_SOURCE.test(kill.damage?.source) || this.ctx.coop?.world?.notMine(kill.enemy)) return;
+      kill.phaseAmbush = true;
+      if (hasSynergy(this.ctx, this.chips, 'ghostLoop')) {
         this.chips.chargeChip('phase', 6);
       }
-      if (this.ambushArmed && this.remaining <= 0) {
+      if (this.remaining <= 0) {
         this.ambushArmed = false;
         (this.ctx.weapons.modifiers as { nextShotMult?: number }).nextShotMult = undefined;
       }

@@ -24,6 +24,9 @@ export type SynergyId =
   | 'ghostLoop'
   | 'warpMomentum'
   | 'aerialRefuel'
+  | 'flashFreeze'
+  | 'revolvingCredit'
+  | 'hotSwap'
   | 'tacticalNet';
 
 export interface SynergyDef {
@@ -31,6 +34,8 @@ export interface SynergyDef {
   name: string;
   requires: string;
   effect: string;
+  /** Two implants that can be suggested to one another before either is bought. */
+  pair?: readonly [ImplantId, ImplantId];
 }
 
 export const SYNERGIES: Readonly<Record<SynergyId, SynergyDef>> = {
@@ -39,7 +44,7 @@ export const SYNERGIES: Readonly<Record<SynergyId, SynergyDef>> = {
     effect: 'Scrambled enemies are automatically Tagged (wall-penetrating HP/plates/vitals & +50% bounty).',
   },
   taggedBounty: {
-    id: 'taggedBounty', name: 'Invoiced Kill', requires: 'Tag or Scramble',
+    id: 'taggedBounty', name: 'Invoiced Kill', requires: 'Tag, Scramble, Bounty Lens or Executioner',
     effect: 'Killing any Tagged enemy pays +50% credits in Procurement & Defense shops.',
   },
   volatileDecoy: {
@@ -67,8 +72,20 @@ export const SYNERGIES: Readonly<Record<SynergyId, SynergyDef>> = {
     effect: 'Blinking during Momentum preserves full speed and adds +4 m/s forward exit impulse.',
   },
   aerialRefuel: {
-    id: 'aerialRefuel', name: 'Aerial Refuel', requires: 'Jump Jet + Dive Bomber',
+    id: 'aerialRefuel', name: 'Aerial Refuel', requires: 'Jump Jet + Dive Bomber', pair: ['jumpJet', 'diveBomber'],
     effect: 'Airborne kills immediately refill 45% Jump Jet fuel and +1 air dash charge.',
+  },
+  flashFreeze: {
+    id: 'flashFreeze', name: 'Flash Freeze', requires: 'Cold Front + Spring Heels', pair: ['coldFront', 'springHeels'],
+    effect: 'During Cold Front, slide jumps, double jumps and wall jumps also release a freezing pulse.',
+  },
+  revolvingCredit: {
+    id: 'revolvingCredit', name: 'Revolving Credit', requires: 'Repo Man + Salvage Coil', pair: ['repoMan', 'salvageCoil'],
+    effect: 'Every pickup repairs 8 extra armour while Repo Man is active.',
+  },
+  hotSwap: {
+    id: 'hotSwap', name: 'Hot Swap', requires: 'Switchback + Dash Loader', pair: ['switchback', 'dashLoader'],
+    effect: 'During Switchback, dash reloads use no reserves.',
   },
   tacticalNet: {
     id: 'tacticalNet', name: 'Tactical Net', requires: 'Uplink + Sonar or Tag',
@@ -155,14 +172,18 @@ export function hasSynergy(
   const hasChip = (c: ChipId) => fittedChips.includes(c);
   switch (id) {
     case 'scrambledTagged': return hasChip('scramble');
-    case 'taggedBounty': return hasChip('tag') || hasChip('scramble');
+    case 'taggedBounty': return hasChip('tag') || hasChip('scramble') || fittedImplants.has('bountyLens') || fittedImplants.has('executioner');
     case 'volatileDecoy': return hasChip('decoy') && (fittedImplants.has('blastBoots') || fittedImplants.has('blastLining'));
     case 'arterialHarvest': return hasChip('bloodhound') && (fittedImplants.has('butcher') || fittedImplants.has('frenzy'));
     case 'chainCookOff': return hasChip('cookOff') && fittedImplants.has('chainReaction');
     case 'massDefection': return hasChip('dread') && fittedImplants.has('voiceBox');
     case 'ghostLoop': return hasChip('phase') && fittedImplants.has('unseen');
     case 'warpMomentum': return hasChip('blink') && fittedImplants.has('momentum');
-    case 'aerialRefuel': return fittedImplants.has('jumpJet') && fittedImplants.has('diveBomber');
+    case 'aerialRefuel':
+    case 'flashFreeze':
+    case 'revolvingCredit':
+    case 'hotSwap':
+      return SYNERGIES[id].pair!.every(item => fittedImplants.has(item));
     case 'tacticalNet': return hasChip('uplink') && (hasChip('sonar') || hasChip('tag'));
   }
 }

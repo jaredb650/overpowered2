@@ -37,7 +37,7 @@ import { KatanaParry } from './parry';
 import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
-import { extraDamage } from '../../progression/implants';
+import { extraDamage, severPower } from '../../progression/implants';
 import { DASH_SLASH_WINDOW, KatanaSheath, type SheathEvent } from './katanaSheath';
 import {
   BOOST_SLASH_EXIT, BOOST_SLASH_RADIUS, BOOST_SLASH_SPEED, BOOST_SLASH_TIME,
@@ -1941,7 +1941,7 @@ export class Melee {
     const o = this.combat.strikeOptions('slash', claymore ? 'greatsword_wave' : 'sword_wave');
     o.force = W.force;
     o.headshotMult = row.headshotMult;
-    o.severMult = this.modifiers.alwaysSever ? 1000 : row.canSever ? row.severMult : 0;
+    o.severMult = severPower(this.modifiers, row.canSever ? row.severMult : 0);
     o.quiet = true;
     this.burn(o);
     if (slice) o.slicePlaneNormal = this.wave.normal;
@@ -2408,7 +2408,7 @@ export class Melee {
       dmg.region = hit.region;
       dmg.bone = hit.bone;
       dmg.surface = hit.surface;
-      dmg.severMult = blunt ? 0 : this.modifiers.alwaysSever ? 1000 : row.canSever ? (swing.sever ?? row.severMult) : 0;
+      dmg.severMult = blunt ? 0 : severPower(this.modifiers, row.canSever ? (swing.sever ?? row.severMult) : 0);
       dmg.vaporize = this.energy || undefined;
       dmg.slicePlaneNormal = type === 'slash' && !swing.thrust ? this.planeNormal : undefined;
       dmg.armour = row.armour;
@@ -2643,7 +2643,7 @@ export class Melee {
     }
     const sever = swing.sever ?? row.severMult;
     // A blow takes nothing off, Butcher or not: a club breaks what it lands on. A blade under Butcher takes everything.
-    o.severMult = blunt ? 0 : this.modifiers.alwaysSever ? 1000 : row.canSever ? sever : 0;
+    o.severMult = blunt ? 0 : severPower(this.modifiers, row.canSever ? sever : 0);
     o.charge = d.armour;
     o.quiet = true;
     this.burn(o);
@@ -3333,7 +3333,7 @@ export class Melee {
     const o = this.combat.strikeOptions('slash', boost ? 'sword_boost_slash' : 'sword_dash_slash');
     o.force = row.force * (boost ? 0.85 : 0.5);
     o.headshotMult = row.headshotMult;
-    o.severMult = this.modifiers.alwaysSever ? 1000 : row.canSever ? row.severMult : 0;
+    o.severMult = severPower(this.modifiers, row.canSever ? row.severMult : 0);
     o.charge = d.armour;
     // Every soldier (armored or riot-shielded) touched by Dash Slash / Boost Slash dies; bosses keep the normal bossHit (900) rule.
     o.pierces = !e.isBoss;

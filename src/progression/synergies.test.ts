@@ -33,7 +33,11 @@ describe('Maker Sets', () => {
 
 describe('Cross-Item Synergies', () => {
   it('activates named synergies when their exact items are fitted', () => {
-    expect(Object.keys(SYNERGIES)).toHaveLength(10);
+    expect(Object.keys(SYNERGIES)).toHaveLength(13);
+    expect(hasSynergy('flashFreeze', new Set(['springHeels', 'coldFront']), [])).toBe(true);
+    expect(hasSynergy('revolvingCredit', new Set(['salvageCoil', 'repoMan']), [])).toBe(true);
+    expect(hasSynergy('hotSwap', new Set(['dashLoader', 'switchback']), [])).toBe(true);
+    expect(hasSynergy('hotSwap', new Set(['dashLoader']), [])).toBe(false);
     expect(hasSynergy('volatileDecoy', new Set(['blastBoots']), ['decoy'])).toBe(true);
     expect(hasSynergy('volatileDecoy', new Set(['blastLining']), ['decoy'])).toBe(true);
     expect(hasSynergy('volatileDecoy', new Set(['jumpJet']), ['decoy'])).toBe(false);

@@ -28,7 +28,7 @@ import { MattockFire } from './mattockFire';
 import { augerPush, augerWave } from './augerFire';
 import { AUGER, braceStep, standsStill } from './auger';
 import { backblast, fillShot } from './shot';
-import { extraDamage } from '../progression/implants';
+import { extraDamage, severPower } from '../progression/implants';
 import { Raufoss } from './raufoss';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
@@ -537,7 +537,8 @@ export class Weapons implements WeaponSystem, Guard {
     m.tracer = null;
     m.shotLayers.length = 0;
     m.nextShotMult = undefined;
-    m.meleeSpeed = m.meleeDamage = m.blastDamage = 1;
+    m.deadeyePierce = false;
+    m.severScale = m.bulletBlastScale = m.meleeSpeed = m.meleeDamage = m.blastDamage = 1;
     this.current = STARTING_LOADOUT[0]!;
     this.lastWeapon = 'shotgun';
     this.lastGun = STARTING_LOADOUT[0]!;
@@ -1158,6 +1159,31 @@ export class Weapons implements WeaponSystem, Guard {
 
   addGrenades(count: number): void {
     this.grenades = Math.min(TUNING.grenade.max, this.grenades + count);
+  }
+
+  loadMagazine(fraction: number, fromReserve: boolean): number {
+    const s = this.held;
+    const a = s.ammo;
+    if (s.def.mode === 'melee' || s.def.bottomless || a.magSize <= 0 || !(fraction > 0)) return 0;
+    const rounds = Math.ceil(a.magSize * fraction);
+    if (s.def.packFed) {
+      if (fromReserve) return 0;
+      const gained = Math.min(rounds, a.maxReserve - a.reserve);
+      if (gained <= 0) return 0;
+      a.reserve += gained;
+      this.drySwap = -1;
+      return gained;
+    }
+    const gained = Math.min(rounds, a.magSize - a.mag, fromReserve ? a.reserve : Infinity);
+    if (gained <= 0) return 0;
+    a.mag += gained;
+    if (fromReserve) a.reserve -= gained;
+    this.autoReload = this.drySwap = -1;
+    if (this.reloading) {
+      this.ctx.viewmodel.cancelReload?.();
+      this.endReload(false);
+    }
+    return gained;
   }
 
   private feedGun(): void {
@@ -3069,6 +3095,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private fillShot(def: WeaponDef, damage: number): ShotSpec {
     const shot = fillShot(this.shot, def, damage, this.modifiers, this.muzzleAt);
+    this.modifiers.deadeyePierce = false;
     if (def.id === 'awl' && this.fitted.has('awl50')) shot.shieldMode = 'awl50';
     else if (def.id === 'billhook' && this.fitted.has('billhookSlug')) shot.shieldMode = 'slug';
     else if (def.id === 'mattock' && this.fitted.has('mattockSlug')) shot.shieldMode = 'slug';
@@ -3306,7 +3333,7 @@ export class Weapons implements WeaponSystem, Guard {
     clearProjectileSpec(p);
     p.trail = trail;
     p.gib = false;
-    p.severMult = this.modifiers.alwaysSever ? 1000 : def.canSever ? def.severMult : 0;
+    p.severMult = severPower(this.modifiers, def.canSever ? def.severMult : 0);
     p.penetrate = 0;
     p.bodyCost = undefined;
     p.armorPiercing = false;
@@ -3424,7 +3451,7 @@ export class Weapons implements WeaponSystem, Guard {
     p.gravity = t.gravity;
     p.size = t.size;
     p.gib = true;
-    p.severMult = this.modifiers.alwaysSever ? 1000 : def.severMult;
+    p.severMult = severPower(this.modifiers, def.severMult);
     p.force = def.force;
     p.killStop = def.killStop ?? HIT_STOP.heavyKill;
     p.cluster = !!def.altAmmo && this.altLoaded.has('howitzer');

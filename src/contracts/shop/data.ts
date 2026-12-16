@@ -17,7 +17,6 @@ import { isOvertimeRound } from '../../progression/overtime';
 import { ACTIVE } from '../select';
 import { killPay, wavePay } from '../defense/data';
 import { survivalLoadout } from '../loadouts';
-import { MOVE } from '../../player/tuning';
 
 const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
 
@@ -280,7 +279,7 @@ export const WEAPON_WARE_ORDER = Object.keys(WEAPON_CATALOGUE) as WeaponId[];
 
 /**
  * Resupply at the pod, bought as often as it is wanted and shut while it would do nothing: every carried gun's reserve to full,
- * health to full, or `SUPPLY_ARMOR` more armour up to the player's most (player/tuning.ts `maxArmor`).
+ * health to full, or `SUPPLY_ARMOR` more armour up to the player's current hardware limit.
  */
 export type SupplyId = 'ammo' | 'heal' | 'armor';
 export const SUPPLY_ARMOR = 100;
@@ -295,8 +294,8 @@ export const SUPPLY_WARES: Readonly<Record<SupplyId, Ware & { name: string; does
     lore: 'Gauze, staples and a form confirming you were fine all along. It works faster than waiting, which is all the Council will say for it.',
   },
   armor: {
-    price: 300, wave: 0, name: 'Armour plate', does: `${SUPPLY_ARMOR} armour, up to ${MOVE.maxArmor}. Takes two thirds of every hit`,
-    lore: 'A plate for the vest. It takes two thirds of every hit until it has had enough, which the Council considers a fair share.',
+    price: 300, wave: 0, name: 'Armour plate', does: `${SUPPLY_ARMOR} armour, up to your fitted limit. Absorbs incoming damage`,
+    lore: 'A plate for the vest. It takes your share of the punishment until it has had enough, which the Council considers a fair deal.',
   },
 };
 

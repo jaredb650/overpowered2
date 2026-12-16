@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Physics } from '../physics/Physics';
 import { createHeadlessGame, type HeadlessGame } from './testkit/headless';
+import { noop } from '../core/stubs';
+import { HardwareRuntime } from '../progression/hardware';
 import { MOVE } from './tuning';
 
 /** A floor, and a corridor 5 m wide between faces at x = 37.5 and 42.5, for a wall run. */
@@ -227,5 +229,74 @@ describe('Jump Jet', () => {
     expect(p.position.y).toBeLessThan(1.0);
     expect(airZ - p.position.z).toBeGreaterThan(12);
     expect(p.velocity.length()).toBeLessThanOrEqual(14);
+  });
+});
+
+describe('Movement hardware on the real controller', () => {
+  let hardware: HardwareRuntime;
+  beforeAll(() => {
+    game.ctx.hud = noop('hud');
+    hardware = new HardwareRuntime(game.ctx);
+    hardware.init();
+  });
+
+  it('Blood Drive spends HP once per emergency dash, keeps fractional charge and never kills its owner', () => {
+    place(0, 0, false);
+    hardware.sync(new Set(['bloodDrive']));
+    const p = game.player;
+    p.dashCharges = 0.4;
+    p.armor = 80;
+    press('dash');
+    step(4);
+    expect(p.dashing).toBe(true);
+    expect(p.health).toBe(88);
+    expect(p.armor).toBe(80);
+    expect(p.dashCharges).toBeGreaterThanOrEqual(0.4);
+
+    place(0, 0, false);
+    hardware.sync(new Set(['bloodDrive']));
+    p.health = 12;
+    p.dashCharges = 0;
+    press('dash');
+    expect(p.dashing).toBe(false);
+    expect(p.health).toBe(12);
+  });
+
+  it('Blood Drive uses ordinary charges first and never bills a free Skyfall air dash', () => {
+    place(0, 0, false);
+    hardware.sync(new Set(['bloodDrive']));
+    press('dash');
+    expect(game.player.dashing).toBe(true);
+    expect(game.player.health).toBe(100);
+    place(0, 0, false, 4);
+    hardware.sync(new Set(['bloodDrive']));
+    game.player.dashCharges = 0;
+    game.player.modifiers.infiniteDash = true;
+    press('dash');
+    expect(game.player.dashing).toBe(true);
+    expect(game.player.health).toBe(100);
+    game.player.modifiers.infiniteDash = false;
+  });
+
+  it('Spring Heels adds six metres per second on a slide jump and four on a double jump', () => {
+    function jumps(boost: boolean) {
+      place(0, 0, false);
+      hardware.sync(new Set(boost ? ['springHeels'] : []));
+      game.input.simulate('forward', true);
+      stepFor(0.6);
+      game.input.simulate('slide', true);
+      step(3);
+      expect(game.player.sliding).toBe(true);
+      press('jump');
+      const slide = game.player.velocity.y;
+      game.input.simulate('slide', false);
+      stepUntil(() => game.player.velocity.y < 0);
+      press('jump');
+      return [slide, game.player.velocity.y] as const;
+    }
+    const base = jumps(false);
+    const spring = jumps(true);
+    expect(spring[0] - base[0]).toBeCloseTo(6);
+    expect(spring[1] - base[1]).toBeCloseTo(4);
   });
 });

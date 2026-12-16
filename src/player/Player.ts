@@ -146,6 +146,7 @@ export class Player implements PlayerSystem {
   overhealCap: number = T.overhealMax;
   knockbackScale = 1;
   dashDisabled = false;
+  bloodDashCost = 0;
   longDash = false;
   wallRunHoldScale = 1;
   wallRunMaxScale = 1;
@@ -1169,6 +1170,7 @@ export class Player implements PlayerSystem {
   private groundJump(): void {
     const jump = T.jumpSpeed * this.modifiers.jump;
     const bounce = this.bounceT > 0;
+    const slide = this.sliding;
     this.slideQueued = false;
     if (this.sliding) this.endSlide();
     if (this.dashT > 0) this.endDash(true);
@@ -1190,7 +1192,7 @@ export class Player implements PlayerSystem {
     this.jumpFresh = false;
     this.coyoteT = 0;
     this.noGroundT = 0.05;
-    this.ctx.events.emit('player:jumped', { double: false, bounce });
+    this.ctx.events.emit('player:jumped', { double: false, bounce, slide });
   }
 
   private doubleJump(): void {
@@ -1744,9 +1746,14 @@ export class Player implements PlayerSystem {
     }
     if (this.dashBufferT <= 0 || this.dashT > 0) return;
     const free = this.modifiers.infiniteDash && !this.grounded;
-    if (this.dashCharges < 1 && !free) return;
+    if (!free && this.dashCharges < 1) {
+      if (!this.canBloodDash()) return;
+      // Spend only once a real dash starts. This is a cost, so it cannot charge plating or fire Second Heart.
+      this.health -= this.bloodDashCost;
+      this.lastDamageT = 0;
+      this.ctx.hud.feed(`BLOOD DRIVE · −${this.bloodDashCost} HP`, '#ff4778');
+    } else if (!free) this.dashCharges -= 1;
     this.dashBufferT = 0;
-    if (!free) this.dashCharges -= 1;
 
     let dx = this.wishX;
     let dz = this.wishZ;
@@ -1790,6 +1797,10 @@ export class Player implements PlayerSystem {
     if (this.v.y < 0) this.v.y = 0;
     this.tmp.set(dx, 0, dz);
     this.ctx.events.emit('player:dashed', { dir: this.tmp.clone() });
+  }
+
+  private canBloodDash(): boolean {
+    return this.bloodDashCost > 0 && this.health > this.bloodDashCost;
   }
 
   private dashForces(): void {
@@ -2462,7 +2473,7 @@ export class Player implements PlayerSystem {
   private dashWanted(): boolean {
     if (this.dashDisabled) return false;
     if (this.longDash) return this.dashHeld && (this.dashCharges >= T.dashCharges * 0.15 || this.modifiers.infiniteDash);
-    return this.dashBufferT > 0 && (this.dashCharges >= 1 || this.modifiers.infiniteDash);
+    return this.dashBufferT > 0 && (this.dashCharges >= 1 || this.modifiers.infiniteDash || this.canBloodDash());
   }
 
   /**
@@ -3990,6 +4001,7 @@ export class Player implements PlayerSystem {
     this.overhealCap = T.overhealMax;
     this.knockbackScale = 1;
     this.dashDisabled = false;
+    this.bloodDashCost = 0;
     this.longDash = false;
     this.wallRunHoldScale = 1;
     this.wallRunMaxScale = 1;

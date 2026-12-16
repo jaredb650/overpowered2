@@ -11,7 +11,7 @@
  */
 import type * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
-import type { EnemyInstance, KillEvent } from '../core/gameplay';
+import { isExecutionSource, type EnemyInstance, type KillEvent } from '../core/gameplay';
 import type { MakerId } from '../progression/implants';
 import { SONAR_ALIVE_DOWN_COLOR, SONAR_DEAD_COLOR, type Sonar } from './sonar';
 import { highlightEnemyVision } from '../vehicles/vision';
@@ -142,7 +142,7 @@ export const CHIPS: Readonly<Record<ChipId, ChipDef>> = {
   scramble: {
     id: 'scramble', name: 'Scramble', maker: 'compliance', price: 1800, wave: 5, color: '#e040ff',
     cooldown: 20, duration: 0,
-    recharge: '−5.0 s per prisoner execution',
+    recharge: '−5.0 s per execution',
     does: 'Tap: overloads aimed target’s brainstem (45 m) with a RANDOM unpredictable outcome (grenade suicide, sidearm self-shot, friendly fire, panic sprint; tanks turn allied or crew bails; aircraft turn allied or kamikaze). Also Tags target.',
     lore: 'Transmits an unapproved firmware patch directly into the target’s brainstem. The warranty covers none of the six known outcomes.',
   },
@@ -536,13 +536,19 @@ export class Chips {
     events.on('enemy:severed', () => {
       if (this.rack.fitted.includes('bloodhound')) this.chargeChip('bloodhound', 1.5);
     });
+    // A surrendered soldier can be finished by ordinary damage. Named finishers are credited on the kill itself.
+    events.on('enemy:executed', ({ kill }) => {
+      if (isExecutionSource(kill.damage.source) || this.ctx.coop?.world?.notMine(kill.enemy)) return;
+      if (this.rack.fitted.includes('scramble')) this.chargeChip('scramble', 5);
+      if (!kill.gibbed && !kill.sliced && this.rack.fitted.includes('dread')) this.chargeChip('dread', 2);
+    });
     events.on('enemy:killed', (e: KillEvent) => {
       if (this.sonar.live > 0 && this.rack.fitted.includes('sonar')) this.chargeChip('sonar', 1.5);
       if (e.headshot && this.rack.fitted.includes('focus')) this.chargeChip('focus', 0, 0.1);
       if (this.ctx.weapons?.akimbo && this.rack.fitted.includes('kata')) this.chargeChip('kata', 1.5);
-      if (e.damage.source === 'execution' && this.rack.fitted.includes('scramble')) this.chargeChip('scramble', 5.0);
+      if (isExecutionSource(e.damage.source) && this.rack.fitted.includes('scramble')) this.chargeChip('scramble', 5.0);
       if (e.damage.type === 'explosive' && this.rack.fitted.includes('cookOff')) this.chargeChip('cookOff', 2.5);
-      if ((e.gibbed || e.sliced || e.damage.source === 'execution') && this.rack.fitted.includes('dread')) this.chargeChip('dread', 2.0);
+      if ((e.gibbed || e.sliced || isExecutionSource(e.damage.source)) && this.rack.fitted.includes('dread')) this.chargeChip('dread', 2.0);
       if (e.playerAirborne && this.rack.fitted.includes('strafingRun')) this.chargeChip('strafingRun', 2.0);
       if (e.playerSpeed > 18 && this.rack.fitted.includes('blink')) this.chargeChip('blink', 1.5);
     });
