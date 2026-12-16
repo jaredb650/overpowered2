@@ -25,28 +25,33 @@ First-person weapons, arms and off-hand items. `src/weapons/viewmodels/**`, sand
   - **Rivet (`models/rivet.ts`):** Rebuilt matching the Beretta 92FS open-top slide silhouette with full mod suite (compensator, suppressor, low-deck `openReflex`, underbarrel LAM, flared magwell, extended mag).
   - **Shared `openReflex` (`models/optics.ts`):** Ultra-low-deck open reflex hood used on Ultramag, Rivet, and Billhook.
 - **Weapon mod viewmodels added across existing guns:**
-  - **Rifles:** `gimlet.ts` (long DMR free-float barrel/rail, flared magwell), `harrow.ts` (short barrel, 3-chamber brake, 40-round extended mag, flared magwell), `flail.ts` (heavy M60/MG42 slotted shroud, enhanced cheek-rest stock).
+  - **Rifles:** `gimlet.ts` (long DMR free-float barrel/rail, flared magwell), `harrow.ts` (short barrel, 3-chamber brake, 40-round extended mag, flared magwell), `flail.ts` (MG42-inspired Heavy silhouette, open-frame enhanced stock, articulated belt).
   - **Shotguns:** `shotgun.ts` (sawed-off barrel & stock, greased pump bolt), `deuce.ts` (long barrel extensions for both dual and quad configurations).
   - **Launchers:** `rocket.ts` (extended launch tube, WP canister + white warhead nose, laser designator pod), `mgl.ts` (RGL long barrel, match trigger, zero-roll crane-swing cylinder reload), `howitzer.ts` (cluster fuze kit).
   - **Key 4 & Pistols:** `autocannon.ts` (fluted long barrel with a seven-port flat brake, recoiling with the barrel, `muzzleLong`), `ultramag.ts` (low-deck `openReflex` + sculpted magwell), `judge.ts` (extended barrel & compensator), plus the shared ballistic **Riot Shield (`models/shield.ts`)** mounted on all four pistols and raised via RMB behind a narrow armoured viewing slit.
 
 ## Flail viewmodel
 
-`models/flail.ts`: receiver, feed cover hinged at its front (part `cover`, carrying the rail, the rear flip-up `irons` and both
-optics, so they ride up on a reload), a `box` part holding `boxStd` (the 100's coyote cloth pouch on a polymer frame) and `boxExt`
-(the 200's hard box with a window, `flailBox` hides the pouch; grown out sideways, not down, 2026-12-03, owner: "it just gets
-taller": 10.4 cm wide, 12 cm deep under the gun and 12.4 cm long, against the pouch's 5.6 by 11.6 by 10 cm and its own old 7 by
-15.6 by 13.6 cm, most of the extra width out to the left under the belt so its right face stays where it was; sizes in
-`HARD_BOX`/`POUCH`, the reload takes it by its own outer face with hand socket `boxHoldExt`), the `belt` (three rounds on the tray, six down the left flank), and a
-lit round count down the box face (`countStd`/`countExt`, scaled by the count left). The Heavy barrel (`flailHeavy`, part `frontHeavy`
-hiding `frontStd`) is a squared slotted shroud over a fluted barrel with six steel fin collars; the barrel tube is the kit's brushed
-steel with the barrel heat tag (`HEAVY_BARREL`, was the dark `F.barrel`, 2026-12-03) so it shows through the shroud's windows. Ceramic heat shield with an amber line in each
-vent (brightens with heat), cyan inset lines on receiver, cover and handguard. The off hand uses the shared handguard frame
-(`gripL`); the reload walks it `coverHold`, `boxHold` (`boxHoldExt` on the 200), `pouchL`, `boxHold`, `beltHold`, `coverHold`, `chargeHold`. 29,500
-triangles with every look built in (cap 31,000 in its test). The decal atlas was full: its stencil is a 176x26 strip in the last
-row. Stills: `tools/scripts/flail-shots.mjs` (sandbox), `flail-box-shots.mjs` (100 against 200: hip, studio side/front/3-4,
-`FLAIL_RELOAD=1` for the box hold) and `flail-live.mjs` (range: ADS with the zoom, a reload, a friend in third
-person, who holds the rifle prop as the Gimlet and Harrow do).
+`models/flail.ts` builds the common body, both stocks, the lid, optic mounts, box variants and linked belt. The same model
+appears in the hands, in Procurement and on the ground. The other player in co-op still holds the shared rifle prop.
+`flailDesign.ts` contains the palette and two fronts. The standard one has upright slots. The Heavy has a long steel jacket
+with a row of oval windows and a flared end. Both use the same front post, hidden with the rear ring when an optic is fitted.
+The red dot, holo and ACOG ride on the lid with their matching trim. The standard stock is walnut, the enhanced one a
+steel frame with a strapped leather pad. Only the optics and laser use emissive materials. The full model has 57,836
+triangles including hidden variants, under the 60,000 cap in `flail.test.ts`.
+
+`flailMotion.ts` samples the rig clocks directly. The remaining count indexes eleven individual links along `BELT_PATH`.
+This keeps the marked links moving in the same direction even when a frame skips a shot. The narrow brass indicators on
+the pouch and case shrink as the count falls. Four more links move and disappear individually in the case window.
+The 200-round case grows sideways and has its own outer grip (`boxHoldExt`).
+
+A partial reload takes the loose belt away with the box. An empty reload goes straight to the box. On the return the
+`beltHold` socket follows the leading link up and over the tray. The incoming belt uses the available reserve until the
+inventory changes at completion. The lid contact follows the hinge without rotating the wrist through the full arc.
+The left glove returns to `gripL` while the right reaches across to `chargeHold` on the right side. The model shifts
+left briefly to keep that contact visible without rolling. Both variants follow the existing reload clock and foley.
+For captures see `tools/scripts/flail-shots.mjs`,
+`flail-box-shots.mjs` (set `FLAIL_RELOAD=1` for the box hold), `flail-feel.mjs` and `flail-live.mjs`.
 
 ## Awl scout viewmodel
 

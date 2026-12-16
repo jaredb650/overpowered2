@@ -466,16 +466,16 @@ sheet of cover), falloff 50 to 120 m down to 0.7, a light climb (0.0018 pitch, 0
 charging handle (its `reloadFoley` times the viewmodel's clip). Its own cache at the end of `CACHE_ORDER`'s first list;
 Procurement sells it for 1,600 after wave 7 (Endless Humans: wave 4), Outpost Defense for 1,500 as a primary, 150 a box.
 
-Mods: `flailDot` (red dot, 400) and `flailAcog` (ACOG, 700) share the sight slot, so one excludes the other, both wave 7;
+The sight slot takes `flailDot` (red dot, 400), `flailHolo` or `flailAcog` (ACOG, 700). The other visual swaps include
+`flailHeavy`, `flailBolt`, `flailStock` and `flailLam`. The remaining choices include
 `flailBox`, the large box (1,200, wave 9; Endless Humans wave 5), 200 rounds and a 3.1 s reload, in the mag slot; AP, HP and
 +P rounds as every `AMMO_GUNS` gun (600, 600, 550), and API (`API_GUNS`, 800, wave 7): its AP round traced red,
 igniting about one man in eight (AMMO.api). Tests: `src/weapons/flail.test.ts`, `viewmodels/models/flail.test.ts`.
 
 **Feel (owner, 2026-12-03: "a bullet emitter with no recoil", worst with the Lightened bolt).** Each round now hits about as
 hard as a Harrow round: viewmodel `recoil` 1.15 (was 0.85), camera `kick` 0.0055 rad (was 0.003), `shake` 0.012 (was 0.008),
-`fovPunch` 0.6° (was 0.3°). The viewmodel spring (`viewmodels/models/flail.ts`) shoves straight back and lifts the muzzle:
-back 0.052 (was 0.034), lift 0.004 (0.002), pitch 0.022 (0.009), yaw 0.004 (0.007), **roll 0** (was 0.01: the gun never
-twists), omega 36 (40). On top, a held trigger builds a **rumble** (`rumble` on the row, `src/weapons/rumble.ts`): a level that
+`fovPunch` 0.6° (was 0.3°). The visual spring in `viewmodels/models/flail.ts` moves straight back and up with back 0.052,
+lift 0.004, pitch 0.022, zero yaw and roll, omega 39 and zeta 0.58. A held trigger builds a **rumble** (`rumble` on the row, `src/weapons/rumble.ts`): a level that
 each round raises by 0.0625 and that loses 1.25 of itself a second, and that scales each round's shake by 1 + 1.5 × level, its
 kick by 1 + 0.3 × level and its FOV punch by 1 + 0.5 × level. It is needed because the camera keeps the largest shake, not the
 sum (`CameraRig.addTrauma`), so before it a held gun shook as hard on round 100 as on round 1. The level settles where rounds
