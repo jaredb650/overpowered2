@@ -1,4 +1,6 @@
-import type { Vector3 } from 'three';
+import { Gore6 } from '../../core/gore6';
+import { MaterialLinks, type MovingPatch } from './materialLinks';
+import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { regionOfBone, type VolumeShape } from './volumeShape';
@@ -13,6 +15,7 @@ const clamp = (a: number, max: number) => Math.min(max, Math.max(0, a));
  * is remaining support. Zero disconnects every incident edge and cell. */
 export interface VolumeState {
   region: number;
+  hot: boolean;
   clock: number;
   born: number;
   u: Float32Array;
@@ -129,27 +132,39 @@ function fresh(m: VolumeState, now: number): boolean {
 }
 
 export class BodyVolumes {
-  // Reuse storage per struck region. Never step more than two at a time.
+  // Cold limbs only test their root. A transmitted impulse wakes the
+  // relevant grid without creating a wound or resetting its clock.
+  private readonly grid: (VolumeState | undefined)[] = [];
+  private readonly links?: MaterialLinks;
+  private scope = -1;
+  get coupled(): boolean { return !!this.links; }
+  get born(): number { return this.active[0]?.born ?? -Infinity; }
+  get clock(): number { return this.active[0]?.clock ?? -Infinity; }
+  moving(now: number): boolean { return now >= this.born && now < this.born + VOLUME_LIFE; }
   private readonly storage: VolumeState[] = [];
   private readonly active: VolumeState[] = [];
   constructor(private readonly shapes: readonly VolumeShape[], private readonly data: Float32Array,
-      private readonly first: number, private readonly hidden?: Uint8Array) {}
+      private readonly first: number, private readonly hidden?: Uint8Array, bones?: readonly Object3D[]) {
+    if (Gore6.tissue) this.links = new MaterialLinks(shapes, bones);
+  }
 
   private take(region: number, now: number): VolumeState {
-    if (this.active.length === SLOTS) {
+    if (!this.links && this.active.length === SLOTS) {
       this.drop(this.active[0].born <= this.active[1].born ? 0 : 1);
     }
     const size = this.shapes[region].anchoring.length * 4;
     const m = this.storage[region] ??= {
-      region, born: now, clock: now, u: new Float32Array(size), v: new Float32Array(size),
+      region, hot: false, born: now, clock: now, u: new Float32Array(size), v: new Float32Array(size),
     };
     this.active.push(m);
+    this.grid[region] = m;
     return m;
   }
 
   private drop(i: number): void {
     const s = this.shapes[this.active[i].region], at = this.first + s.offset * 4;
     this.data.fill(0, at, at + (1 + s.y + s.anchoring.length) * 4);
+    this.grid[s.region] = undefined;
     this.active[i] = this.active[this.active.length - 1];
     this.active.pop();
   }
@@ -162,6 +177,7 @@ export class BodyVolumes {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const m = this.active[i], s = this.shapes[m.region];
       if (!fresh(m, now) || !trim(s, m, mask, this.hidden)) { this.drop(i); continue; }
+      if (this.links) continue;
       while (m.clock + STEP <= now + 1e-8) {
         solve(s, m);
         m.clock += STEP;
@@ -169,28 +185,81 @@ export class BodyVolumes {
     }
   }
 
-  hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
-      mask: number, travel?: Vector3): void {
-    const region = regionOfBone(c.bone), s = this.shapes[region];
-    if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
-    this.advance(now, mask);
-    let m: VolumeState | undefined;
-    for (const other of this.active) if (other.region === region) m = other;
+  /** With coupling, the detailed sheet owns the single integration clock.
+   * Every edge shares its load before any region moves. */
+  step(time: number, patches: readonly MovingPatch[], rest: readonly Vector3[]): void {
+    if (!this.links || !this.active.length) return;
+    this.advance(time, this.scope);
+    this.links.begin(this.grid, patches, rest, this.scope, this.hidden);
+    for (const m of this.active) {
+      m.clock = time;
+      if (m.hot) solve(this.shapes[m.region], m);
+    }
+    this.links.end();
+  }
+
+  /** A repaired chain rejoins at rest, with its previous wear. Retain
+   * both samples on the still-connected side of a partial separation. */
+  chainChanged(now: number, cells: readonly DamageCell[], restored: boolean): void {
+    if (!this.links || !this.active.length) return;
+    this.advance(now, this.scope);
+    if (!restored || !this.active.length) return;
+    const born = this.born, clock = this.clock;
+    for (const s of this.shapes) {
+      if (!(s.mask & this.scope)) continue;
+      const m = this.grid[s.region];
+      if (!m) {
+        this.prepare(s, born, this.scope, cells, false).clock = clock;
+        continue;
+      }
+      let changed = false;
+      const width = s.x * s.z * 4;
+      for (let j = 0; j < s.y; j++) {
+        const b = s.bones[j];
+        if (!(this.scope & (1 << b)) || this.hidden?.[b] || m.u[j * width + 3]) continue;
+        for (let n = j * width + 3; n < (j + 1) * width; n += 4) m.u[n] = 1;
+        changed = true;
+      }
+      if (changed) this.prepare(s, born, this.scope, cells, true);
+    }
+  }
+
+  private prepare(s: VolumeShape, now: number, mask: number, cells: readonly DamageCell[], refresh: boolean): VolumeState {
+    let m = this.grid[s.region];
     if (!m) {
-      m = this.take(region, now);
+      m = this.take(s.region, now);
       m.clock = now;
+      m.hot = false;
       m.u.fill(0);
       m.v.fill(0);
       for (let n = 3; n < m.u.length; n += 4) m.u[n] = 1;
       trim(s, m, mask, this.hidden);
+      refresh = true;
     }
     m.born = now;
-    for (const site of cells) {
-      if (!site.surface || regionOfBone(site.bone) !== region || !(mask & (1 << site.bone)) || this.hidden?.[site.bone]) continue;
+    if (refresh) for (const site of cells) {
+      if (!site.surface || regionOfBone(site.bone) !== s.region || !(mask & (1 << site.bone)) || this.hidden?.[site.bone]) continue;
       const loss = (1 - site.skin) * 0.14 + (1 - site.muscle) * 0.5 + (site.breaks ? 0.1 : 0);
       if (loss) deposit(s, m, site, 0, loss);
     }
-    const energy = family === Family.heavy || family === Family.blast || family === Family.vehicle ? 1.35 :
+    return m;
+  }
+
+  hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
+      mask: number, travel?: Vector3): void {
+    const region = regionOfBone(c.bone), s = this.shapes[region];
+    if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
+    this.scope = mask;
+    this.advance(now, mask);
+    const m = this.prepare(s, now, mask, cells, true);
+    m.hot = true;
+    if (this.links) for (const other of this.shapes) {
+      if (other !== s && (other.mask & mask)) this.prepare(other, now, mask, cells, false);
+    }
+    // A broad impact has more mass to move when all regions participate.
+    // Keep rapid and multi-contact loads separate and small enough to stack.
+    const broad = family === Family.heavy || family === Family.blast || family === Family.vehicle;
+    const energy = broad ? (this.links ? 2.1 : 1.35) :
       family === Family.edge || family === Family.spread ? 0.7 : 1;
     const force = Math.min(0.006, 0.0016 + w.radius * 0.056 + w.depth * 0.006) * energy * s.scale;
     const edge = family === Family.edge || w.kind === WoundKind.gash;
@@ -203,6 +272,7 @@ export class BodyVolumes {
     this.advance(now, mask);
     for (const m of this.active) {
       const s = this.shapes[m.region], at = this.first + s.offset * 4;
+      if (!m.hot) continue;
       this.data[at] = s.base;
       this.data[at + 1] = s.invHeight;
       this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
@@ -215,24 +285,31 @@ export class BodyVolumes {
     let result: VolumeState[] | undefined;
     for (const m of this.active) {
       const s = this.shapes[m.region];
-      if (!(s.mask & mask) || !fresh(m, now)) continue;
+      if (!m.hot || !(s.mask & mask) || !fresh(m, now)) continue;
       const copy = { ...m, u: m.u.slice(), v: m.v.slice() };
       if (trim(s, copy, mask)) (result ??= []).push(copy);
     }
     return result;
   }
 
-  resume(now: number, state: readonly VolumeState[], mask: number): void {
+  resume(now: number, state: readonly VolumeState[], mask: number, cells: readonly DamageCell[]): void {
+    this.scope = mask;
     for (const saved of state) {
       const s = this.shapes[saved.region];
       if (!s || !(s.mask & mask) || !fresh(saved, now) || saved.u.length !== s.anchoring.length * 4 ||
           saved.v.length !== saved.u.length || this.active.some(m => m.region === saved.region)) continue;
       const m = this.take(saved.region, now);
+      m.hot = true;
       m.clock = saved.clock;
       m.born = saved.born;
       m.u.set(saved.u);
       m.v.set(saved.v);
       trim(s, m, mask, this.hidden);
+    }
+    if (this.links && this.active.length) for (const s of this.shapes) {
+      if (this.grid[s.region] || !(s.mask & mask)) continue;
+      const m = this.prepare(s, this.born, mask, cells, false);
+      m.clock = this.clock;
     }
   }
 }

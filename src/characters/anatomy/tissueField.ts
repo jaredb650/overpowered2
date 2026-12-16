@@ -9,6 +9,7 @@
 import { Vector3 as V } from 'three';
 import { Gore5 } from '../../core/gore5';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
+import type { BodyVolumes } from './volumeField';
 import type { DamageCell } from './damageMemory';
 import { adjacentSite, collectSheet, TissueCoupling, TissueNetwork } from './tissueCoupling';
 import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
@@ -260,26 +261,57 @@ export class TissueField {
   private readonly distances: number[] = [];
   private readonly ordered: Patch[] = [];
   private dirty = false;
+  private coupled?: BodyVolumes;
+
+  connect(bulk: BodyVolumes | undefined): void {
+    this.coupled = bulk?.coupled ? bulk : undefined;
+    // A limb can inherit pressure from the trunk without inheriting
+    // the actual surface wound. Continue it on the same fixed clock.
+    if (this.coupled && this.coupled.born > this.lastTissueAt) {
+      if (this.lastTissueAt === -Infinity) this.clock = this.coupled.clock;
+      this.lastTissueAt = this.coupled.born;
+      this.dirty = true;
+    }
+  }
   private uploaded = 0;
   constructor(private readonly data: Float32Array, private readonly first: number) {}
 
   /** The material clock is shared by both sides of a bridge. Hidden
    * patches skip presentation entirely. Only a later contact during their
    * brief lifetime can require catching up a missed step. */
+  beforeMaterialChange(now: number): void {
+    // Catch up before strike(), slot recycling or a new cut changes
+    // support at the contact. A missed draw must not backdate wear.
+    if (this.coupled && this.dirty && this.clock < now) this.advance(now);
+  }
+
+  removeHidden(hidden: Uint8Array): void {
+    if (!this.coupled) return;
+    for (const p of this.patches) if (p.cell && hidden[p.cell.bone]) p.cell = undefined;
+  }
+
   private advance(now: number): void {
-    let moving = false;
+    let moving = this.coupled?.moving(now) ?? false;
+    // A patch expiring between two draws may still have carried load
+    // during the earlier fixed steps. Retire it at its own timestamp.
+    const catchUp = this.coupled && now - this.lastTissueAt < TISSUE_SETTLE;
     for (const p of this.patches) {
-      if (now < this.clock - 0.00001 || !p.cell?.visible || now - p.born >= TISSUE_SETTLE) p.cell = undefined;
+      if (now < this.clock - 0.00001 || !p.cell?.visible || (!catchUp && now - p.born >= TISSUE_SETTLE)) p.cell = undefined;
       else moving = true;
     }
     if (!moving) { this.clock = now; return; }
     while (this.clock + STEP <= now + 1e-8) {
       this.clock += STEP;
-      for (const p of this.patches) if (p.cell) p.predict();
+      for (const p of this.patches) if (p.cell) {
+        if (catchUp && this.clock - p.born >= TISSUE_SETTLE) p.cell = undefined;
+        else p.predict();
+      }
       if (this.network) this.network.step(rest);
       else this.coupling!.solve(rest, false);
+      this.coupled?.step(this.clock, this.patches, rest);
       for (const p of this.patches) if (p.cell) p.project();
     }
+    if (catchUp) for (const p of this.patches) if (now - p.born >= TISSUE_SETTLE) p.cell = undefined;
   }
 
   hit(c: DamageCell, hit: WoundSpec, family: DamageFamily, now: number, close: boolean, travel?: V,
@@ -370,6 +402,12 @@ export class TissueField {
       const stride = 4 * TISSUE_TEXELS;
       this.data.fill(0, this.first + stride * written, this.first + stride * this.uploaded);
     }
+    // A negative radius means displaced material without a local disk.
+    // Keep the single-read early exit for the idle majority.
+    if (this.coupled && !written) {
+      this.dirty = close && this.coupled.moving(now);
+      this.data[this.first + 3] = this.dirty ? -1 : 0;
+    }
     this.uploaded = written;
     if (!this.dirty) this.lastTissueAt = -Infinity;
     return true;
@@ -424,11 +462,12 @@ export class TissueField {
   clear(): void {
     this.lastTissueAt = -Infinity;
     for (const p of this.patches) p.cell = undefined;
-    if (this.patches.length) this.data.fill(0, this.first, this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES);
+    if (this.patches.length || this.coupled) this.data.fill(0, this.first, this.first + 4 * TISSUE_TEXELS * TISSUE_PATCHES);
     this.dirty = false;
     this.clock = -Infinity;
     this.coupling?.bind();
     this.network?.clear();
+    this.coupled = undefined;
     this.sheet.length = this.ordered.length = this.distances.length = 0;
     this.next = this.uploaded = 0;
   }

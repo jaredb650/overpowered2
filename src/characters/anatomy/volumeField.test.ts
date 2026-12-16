@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { Vector3 as V } from 'three';
+import { Bone, Vector3 as V } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { Gore6 } from '../../core/gore6';
 import { Family } from '../../gore/damageFamily';
 import { archetypeById, rigFor } from '../archetypes';
 import { readModelHeader } from '../format';
@@ -8,8 +9,9 @@ import { parseModel } from '../model';
 import { HumanoidBone as B } from '../rig';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { measureBody } from './build';
-import { BONE_TEXTURE_SIZE, EXTRA_DRAW, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
-import { VOLUME_LIFE } from './volumeField';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
+import { MaterialLinks, type MovingPatch } from './materialLinks';
+import { VOLUME_LIFE, type VolumeState } from './volumeField';
 import { VOLUME_TEXELS } from './volumeShape';
 import { WoundRegion, newWoundSpec } from './wounds';
 
@@ -154,7 +156,7 @@ describe('regional tissue volumes', () => {
     a.hit(0);
     a.tick(0.05);
     const snap = a.book.save(0.05);
-    expect(snap.bulk).toHaveLength(1);
+    expect(snap.bulk?.map(region => region.region).sort()).toEqual([0, 1, 2, 3, 4]);
     b.book.load(snap, 0.05);
     b.tick(0.05);
     expect(a.data.slice(at)).toEqual(b.data.slice(at));
@@ -186,16 +188,123 @@ describe('regional tissue volumes', () => {
     expect(small.save(0).bulk).toBeUndefined();
   });
 
-  it('retains two regions and retires the oldest block when a third loads', () => {
-    const { book, hit, tick, data } = fixture();
-    hit(0);
-    for (const [i, bone] of [B.thighL, B.thighR].entries()) {
-      const p = bind[bone]!, t = 0.05 * (i + 1);
-      book.add({ ...stamp, cx: p.x, cy: p.y, cz: p.z, regions: i ? WoundRegion.legR : WoundRegion.legL },
-        true, bone, Family.rapid, t);
-      tick(t);
+  it.each([false, true])('preserves the saved two-region limit only when coupling is off (%s)', enabled => {
+    const previous = Gore6.tissue;
+    Gore6.tissue = enabled;
+    try {
+      const { book, hit, tick, data } = fixture();
+      hit(0);
+      for (const [i, bone] of [B.thighL, B.thighR].entries()) {
+        const p = bind[bone]!, t = 0.05 * (i + 1);
+        book.add({ ...stamp, cx: p.x, cy: p.y, cz: p.z, regions: i ? WoundRegion.legR : WoundRegion.legL },
+          true, bone, Family.rapid, t);
+        tick(t);
+      }
+      expect(data[at + 3]).toBe(enabled ? 1 : 0);
+      expect(book.save(0.1).bulk?.map(s => s.region).sort()).toEqual(enabled ? [0, 1, 2, 3, 4] : [3, 4]);
+    } finally { Gore6.tissue = previous; }
+  });
+});
+
+const shapes = anatomy.volumes!, arm = shapes[1]!;
+const shoulder = { ...stamp, cx: 0.104, cz: 0.15521, nx: -0.0488, ny: -0.10069, nz: -0.99372 };
+function state(region: number): VolumeState {
+  const size = shapes[region]!.anchoring.length * 4;
+  const u = new Float32Array(size);
+  for (let n = 3; n < size; n += 4) u[n] = 1;
+  return { region, hot: true, u, v: new Float32Array(size), clock: 0, born: 0 };
+}
+function impulse(m: VolumeState) {
+  const result = new V(), v = new V();
+  for (let i = 0; i < m.v.length; i += 4) result.add(v.fromArray(m.v, i));
+  return result;
+}
+
+describe('intact material paths', () => {
+  it('propagates through the shoulder before the wrist without making an extra wound', () => {
+    const { data, book, tick } = fixture();
+    const first = at + 4 * (arm.offset + 1 + arm.y), row = 4 * arm.z * arm.x;
+    function peak(j: number) {
+      let d = 0;
+      for (let n = 0; n < row; n += 4) d = Math.max(d, new V().fromArray(data, first + row * j + n).length());
+      return d;
     }
-    expect(data[at + 3]).toBe(0);
-    expect(book.save(0.1).bulk?.map(s => s.region).sort()).toEqual([3, 4]);
+    book.add(shoulder, true, B.chest, Family.heavy, 0);
+    tick(0);
+    expect(peak(arm.y - 1)).toBe(0);
+    tick(2 / 120);
+    expect(peak(arm.y - 1)).toBeGreaterThan(1e-6);
+    expect(peak(0)).toBe(0);
+    tick(18 / 120);
+    expect(peak(0)).toBeGreaterThan(1e-6);
+    expect(book.cells).toHaveLength(1);
+    expect(book.cells[0]!.bone).toBe(B.chest);
+    expect(book.cells[0]!.hits).toBe(1);
+  });
+
+  it('exchanges momentum in world axes across a rotated joint and never loads it from pose alone', () => {
+    const bones = bind.map(() => new Bone()), limb = bones[B.upperArmL]!;
+    const parent = state(0), child = state(1), solver = new MaterialLinks(shapes, bones);
+    const root = 4 * (arm.y - 1) * arm.x * arm.z;
+    limb.rotation.z = Math.PI / 2;
+    limb.updateMatrixWorld(true);
+    solver.begin([parent, child], [], [], -1);
+    expect(parent.v.some(Boolean) || child.v.some(Boolean)).toBe(false);
+    child.u[root] = 0.01;
+    solver.begin([parent, child], [], [], -1);
+    expect(impulse(parent).y).toBeGreaterThan(0.001);
+    expect(impulse(child).x).toBeLessThan(-0.001);
+    expect(impulse(parent).add(impulse(child).applyQuaternion(limb.quaternion)).length()).toBeLessThan(1e-9);
+    child.u.fill(0, root);
+    child.v.fill(0);
+    parent.u.fill(0.004);
+    solver.begin([parent, child], [], [], -1);
+    expect(child.v.some(Boolean)).toBe(false);
+  });
+
+  it('carries a load in both directions at a detailed site until the deep spokes give way', () => {
+    const { book, hit } = fixture();
+    hit(0);
+    const cell = book.cells[0]!;
+    const grid = state(0), solver = new MaterialLinks(shapes);
+    const zeros = () => Array.from({ length: 18 }, () => new V());
+    const rest = zeros(), p: MovingPatch = { cell, radius: 0.035, p: zeros(), prev: zeros(),
+      axes: [new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1)] };
+    p.p[9]!.x = 0.15;
+    solver.begin([grid], [p], rest, -1);
+    expect(impulse(grid).x).toBeGreaterThan(0);
+    for (let i = 1; i < grid.v.length; i += 4) grid.v[i] = 0.001;
+    solver.end();
+    expect(p.p[9]!.x).toBeLessThan(0.15);
+    expect(p.p[9]!.y).toBeLessThan(0);
+    cell.muscle = 0;
+    cell.breaks = 0xff00;
+    grid.v.fill(0);
+    solver.begin([grid], [p], rest, -1);
+    expect(grid.v.some(Boolean)).toBe(false);
+  });
+
+  it('a cut between renders hands off only the loaded arm with no surface site', () => {
+    const a = fixture(), b = fixture(), c = fixture(), chain = new Uint8Array(bind.length);
+    chain.fill(1, B.upperArmL, B.handL + 1);
+    for (const f of [a, c]) f.book.add(shoulder, true, B.chest, Family.heavy, 0);
+    // c was presented, a was never drawn before the cut.
+    c.tick(0.05);
+    b.book.adopt(a.book, chain, 0.05);
+    b.tick(0.05);
+    const start = at + arm.offset * 4, end = at + shapes[2]!.offset * 4;
+    expect(b.data[EXTRA_ALL * 4 + 3]).toBe(-1);
+    expect(b.data.slice(at, start).some(Boolean)).toBe(false);
+    expect(b.data.slice(end).some(Boolean)).toBe(false);
+    expect(b.data.slice(start, end)).toEqual(c.data.slice(start, end));
+    a.book.clear();
+    const held = b.data.slice(start, end);
+    b.tick(0.075);
+    expect(b.data.slice(start, end)).not.toEqual(held);
+    expect(b.data[start + 3]).toBe(1);
+    b.tick(0.33);
+    expect(b.data[EXTRA_ALL * 4 + 3]).toBe(0);
+    expect(b.data.slice(at).some(Boolean)).toBe(false);
+    expect(b.tick(0.34)).toBe(false);
   });
 });

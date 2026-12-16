@@ -742,8 +742,8 @@ vec3 op2Tissue(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
     int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
     vec4 root = op2Extra(base);
+    ${bulk ? 'if (j == 0 && root.w != 0.0) carried = op2Volume(p, nrm, plate, tilt);' : ''}
     if (root.w <= 0.0) ${Gore5.tissue ? 'break' : 'continue'};
-    ${bulk ? 'if (j == 0) carried = op2Volume(p, nrm, plate, tilt);' : ''}
     vec3 d = (p - root.xyz) / root.w;
     if (dot(d,d) >= 2.0) continue;
     vec4 normalAndLinks = op2Extra(base + 1);

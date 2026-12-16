@@ -158,6 +158,21 @@ describe('Trooper hard layer continuity', () => {
       expect(c.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(!onLeg);
       expect(leg.skeleton.boneMatrices!.slice(start, end).some(Boolean)).toBe(onLeg);
     }
+    const held = c.skeleton.boneMatrices!.slice(off, off + row * s.y);
+    c.restoreLimb(B.shinL);
+    c.skeleton.update();
+    const restored = c.skeleton.boneMatrices!.slice(off, off + row * s.y);
+    for (let i = 0; i < s.y; i++) {
+      if (s.bones[i] === B.shinL) {
+        for (let j = i * row; j < (i + 1) * row; j += 4) {
+          expect(restored[j + 3]).toBeGreaterThan(0);
+          expect(new THREE.Vector3().fromArray(restored, j).length()).toBe(0);
+        }
+      } else expect(restored.slice(i * row, (i + 1) * row)).toEqual(held.slice(i * row, (i + 1) * row));
+    }
+    a.time.elapsed = 0.075;
+    c.skeleton.update();
+    expect(c.skeleton.boneMatrices!.slice(off, off + row).some((v, i) => i % 4 !== 3 && v !== 0)).toBe(true);
     leg.release();
   });
 

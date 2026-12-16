@@ -934,7 +934,7 @@ export class Character implements CharacterInstance {
     this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
-    }, a, this.hidden);
+    }, a, this.hidden, this.bones);
     this.worn = new WearBook(this.data, this.extras + EXTRA_WEAR * 4, most => {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;
@@ -998,11 +998,14 @@ export class Character implements CharacterInstance {
 
   hideLimb(boneIndex: number, showCap = true): void {
     if (this.hidden[boneIndex]) return;
+    this.book.beforeSplit(this.a.time.elapsed);
     const def = this.rig.bones[boneIndex]!;
     this.bones[boneIndex]!.scale.setScalar(COLLAPSED);
     if (this.bonesFrozen) this.bones[boneIndex]!.updateMatrix();
     this.skeletonDirty = true;
     this.markChain(boneIndex, 1);
+    this.book.chainChanged(this.a.time.elapsed, false);
+    this.tissueStepAt = -Infinity;
     if (this.book.hasPatches) this.book.refit = true;
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
@@ -1019,6 +1022,7 @@ export class Character implements CharacterInstance {
   /** Restores a previously hidden/severed limb chain (used by Misprint's REPAIR winch). */
   restoreLimb(boneIndex: number): void {
     if (!this.hidden[boneIndex]) return;
+    this.book.beforeSplit(this.a.time.elapsed);
     const restoreChain = (b: number): void => {
       this.hidden[b] = 0;
       const boneObj = this.bones[b];
@@ -1046,6 +1050,8 @@ export class Character implements CharacterInstance {
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
+    this.book.chainChanged(this.a.time.elapsed, true);
+    this.tissueStepAt = -Infinity;
     if (this.book.hasPatches) this.book.refit = true;
     this.severed.clear();
     for (let i = 0; i < this.bones.length; i++) {
@@ -2678,7 +2684,7 @@ export class SeveredPart implements SeveredLimb {
     this.book = new SurfaceWoundBook(this.data, this.extras + EXTRA_WOUNDS * 4, count => {
       this.data[this.extras + EXTRA_INFO * 4] = count;
       this.skeletonDirty = true;
-    }, a);
+    }, a, undefined, this.bones);
     this.worn = new WearBook(this.data, this.extras + EXTRA_WEAR * 4, most => {
       this.data[this.extras + EXTRA_INFO * 4 + 3] = most;
       this.skeletonDirty = true;
