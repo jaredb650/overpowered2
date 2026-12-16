@@ -123,21 +123,25 @@ export function prepareLoose(mesh: InstancedMesh, id: number): OrganSection | un
 /** A hit on an intact loose piece has no mounted material to inherit.
  * Work in the exact coordinates of its shared draw until it has a cut. */
 export function openLoose(mesh: InstancedMesh, slot: number, id: number, point: Vector3,
-    dir: Vector3, strength: number): OrganSection | undefined {
+    dir: Vector3, strength: number, local?: Vector3): OrganSection | undefined {
   if (dir.lengthSq() < 1e-6) return;
-  start.copy(point).addScaledVector(dir, -0.006);
-  if (intersectSection(mesh, undefined, start, dir, 0.038, original, slot) < 0) return;
+  if (!local) {
+    start.copy(point).addScaledVector(dir, -0.006);
+    if (intersectSection(mesh, undefined, start, dir, 0.038, original, slot) < 0) return;
+  }
   mesh.getMatrixAt(slot, matrix);
   direction.copy(dir).transformDirection(matrix.invert());
-  return subtract(looseVolume(mesh.geometry, id), original, direction, strength);
+  return subtract(looseVolume(mesh.geometry, id), local ?? original, direction, strength);
 }
 
 export function reopenSection(mesh: InstancedMesh, s: OrganSection, scale: Vector3, point: Vector3,
-    dir: Vector3, strength: number): OrganSection | undefined {
+    dir: Vector3, strength: number, local?: Vector3): OrganSection | undefined {
   if (!s.material || s.material.cuts >= 2 || dir.lengthSq() < 1e-6) return;
-  start.copy(point).addScaledVector(dir, -0.006);
-  if (intersectSection(mesh, s, start, dir, 0.038, original) < 0) return;
+  if (!local) {
+    start.copy(point).addScaledVector(dir, -0.006);
+    if (intersectSection(mesh, s, start, dir, 0.038, original) < 0) return;
+  }
   matrix.fromArray(mesh.instanceMatrix.array).invert();
   direction.copy(dir).transformDirection(matrix).divide(scale).multiply(s.material.shape.bounds).normalize();
-  return deepen(s.material, original, direction, strength);
+  return deepen(s.material, local ?? original, direction, strength);
 }

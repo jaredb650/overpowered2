@@ -6,7 +6,7 @@ import { buildInterior } from '../characters/anatomy/build';
 import { DamageMemory } from '../characters/anatomy/damageMemory';
 import { cutOrgan } from '../characters/anatomy/organCut';
 import { sectionFromCut } from '../characters/anatomy/organMaterial';
-import { organVolumes } from '../characters/anatomy/organVolume';
+import { looseVolume, organVolumes } from '../characters/anatomy/organVolume';
 import { newWoundSpec, WoundKind, WoundRegion } from '../characters/anatomy/wounds';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Organ, type OrganSection } from '../characters/anatomy/organId';
@@ -390,6 +390,30 @@ describe('new openings on intact loose pieces', () => {
     expect(target.detail!.section).toBe(s);
     field.clear();
     expect(target.inertia?.section).toBeUndefined();
+  });
+
+  it.each(['direct','miss','moved','other point'] as const)('reuses only the matching posed crossing (%s)', async mode => {
+    const { field, spawn, tick } = await scene();
+    vi.spyOn(Math, 'random').mockImplementation(mulberry32(511));
+    const target = spawn('heart', 0, null);
+    target.body?.setAngvel(v(), true);
+    tick(3);
+    const dir = v(0, 0, -1);
+    const from = target.p.clone().addScaledVector(dir, -0.5);
+    const t = field.raycastOrgan(from, dir, 1);
+    expect(t).toBeGreaterThan(0);
+    const point = from.clone().addScaledVector(dir, t);
+    if (mode === 'miss') expect(field.raycastOrgan(from, dir, t - 0.003)).toBe(-1);
+    if (mode === 'moved') tick();
+    if (mode === 'other point') point.x += 0.001;
+    const geo = field['meshes'].get('heart')!.geometry;
+    looseVolume(geo, Organ.heart); // The one-time volume fit also reads the shared vertices.
+    const attr = geo.attributes.position!;
+    const read = vi.spyOn(attr, 'getX');
+    field.burstHit(target, dir, { amount: 24, type: 'bullet', point, dir, force: 1, source: 'range' }, point);
+    expect(read.mock.calls.length === 0).toBe(mode === 'direct');
+    expect(field['hitGeneration']).toBe(-1);
+    if (mode === 'direct') expect(target.detail?.section?.material?.cuts).toBe(1);
   });
 
   it('keeps the burst if all detailed views are occupied', async () => {

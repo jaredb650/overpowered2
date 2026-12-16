@@ -903,6 +903,7 @@ export class ChunkField {
 
   update(dt: number): void {
     if (!this.ready) return;
+    this.hitGeneration = -1;
     if (this.aliveList.length === 0 && this.shadowKinds.length === 0) {
       if (this.ctx.render.wetFocus?.w) this.focus(dt);
       return;
@@ -1319,6 +1320,7 @@ export class ChunkField {
   raycastOrgan(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): number {
     let best = maxDist;
     this.hit = null;
+    this.hitGeneration = -1;
     const organs = this.aliveOrgans;
     for (let i = 0; i < organs.length; i++) {
       const c = organs[i]!;
@@ -1332,18 +1334,27 @@ export class ChunkField {
       if (off2 > r * r) continue;
       const mesh = detail?.mesh ?? this.freshMesh(c);
       if (!mesh && (along < 0 || off2 > proxy * proxy)) continue;
-      const t = mesh ? intersectSection(mesh, detail?.section, origin, dir, best, undefined, detail ? 0 : c.slot)
+      const local = mesh && Gore12.budget ? this.hitMaterial : undefined;
+      const t = mesh ? intersectSection(mesh, detail?.section, origin, dir, best, local, detail ? 0 : c.slot)
         : along - Math.sqrt(proxy * proxy - off2);
       if (mesh && t < 0) continue;
       if (t < best) {
         best = Math.max(0, t);
         this.hit = c;
+        this.hitGeneration = local ? c.generation : -1;
       }
     }
+    if (this.hitGeneration >= 0) this.hitPoint.copy(origin).addScaledVector(dir, best);
     return this.hit ? best : -1;
   }
 
+  // Only reuse the last exact crossing in the same pose. A batch of
+  // contacts may be gathered before any damage is delivered. A different
+  // point, a recycled slot or a later pose must test the surface again.
   private hit: Chunk | null = null;
+  private hitGeneration = -1;
+  private readonly hitPoint = new THREE.Vector3();
+  private readonly hitMaterial = new THREE.Vector3();
 
   /** The organ the last `raycastOrgan` found, as a thing to hand back to `burstHit`. */
   get organHit(): object | null {
@@ -1358,12 +1369,15 @@ export class ChunkField {
     if (!c || !ORGAN_SET.has(c.kind) || this.slots.get(c.kind)?.[c.slot] !== c) return false;
     if (!c.alive) return true;
     const view = c.detail;
+    const local = c === this.hit && c.generation === this.hitGeneration && point?.equals(this.hitPoint)
+      ? this.hitMaterial : undefined;
+    this.hitGeneration = -1;
     if (Gore11.reopen && c.inertia && !c.dry && point && damage &&
         !damage.gib && (damage.type === 'bullet' || damage.type === 'pellet') && damage.amount > 0 && damage.amount < 90) {
       const strength = Math.min(1, damage.amount / 70);
       const shared = view ? undefined : this.freshMesh(c);
-      const next = view?.section?.material ? reopenSection(view.mesh, view.section, view.scale, point, dir, strength)
-        : shared ? openLoose(shared, c.slot, SHAPE_ID[c.kind as OrganKind], point, dir, strength) : undefined;
+      const next = view?.section?.material ? reopenSection(view.mesh, view.section, view.scale, point, dir, strength, local)
+        : shared ? openLoose(shared, c.slot, SHAPE_ID[c.kind as OrganKind], point, dir, strength, local) : undefined;
       if (next?.material) {
         c.inertia.section = next;
         c.inertia.mark(next.material);
@@ -1399,6 +1413,8 @@ export class ChunkField {
 
   clear(): void {
     if (!this.ready) return;
+    this.hit = null;
+    this.hitGeneration = -1;
     if (this.ctx.render.wetFocus) this.ctx.render.wetFocus.w = 0;
     // In slot order, as before the alive list: the order bodies leave the physics world sets the order the next ones get, and
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
