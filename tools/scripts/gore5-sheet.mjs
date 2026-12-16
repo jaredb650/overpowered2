@@ -13,7 +13,7 @@ export async function before(page) {
 
 export default async function sheet(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(({ all, profile }) => {
+  const { samples, images } = await page.evaluate(({ all, profile, pair }) => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -86,12 +86,35 @@ export default async function sheet(page, { outDir }) {
       samples.push({ i, site, offsets, layers, splits: c.book.cells.map(c => c.breaks), hits: c.book.cells.map(c => c.hits),
         draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles });
       if (all || (profile && [12, 14, 20, 61, 66, 78, 83].includes(i)) || [0, 6, 14, 22, 30, 32, 35, 89, 90, 92, 95, 108, 121, 129, 140, 179].includes(i)) {
-        images.push([i, r.renderer.domElement.toDataURL('image/webp', 0.96).split(',')[1]]);
+        const take = prefix => images.push([i, r.renderer.domElement.toDataURL('image/webp', 0.96).split(',')[1], prefix]);
+        take('');
+        if (pair) {
+          // Redraw the same state omitting just the grid's contribution.
+          // Repeating the enabled draw at selected times checks for drift.
+          const bulk = c.book.bulk;
+          const header = active ? bulk.first + 4 * bulk.shapes[active.region].offset + 3 : -1;
+          const amount = active ? bulk.data[header] : 0;
+          if (active) {
+            bulk.data[header] = 0;
+            c.skeleton.boneTexture.needsUpdate = true;
+          }
+          try {
+            r.render();
+            take('flat-');
+          } finally {
+            if (active) {
+              bulk.data[header] = amount;
+              c.skeleton.boneTexture.needsUpdate = true;
+            }
+          }
+          if ([0, 14, 71, 83, 110, 173].includes(i)) { r.render(); take('repeat-'); }
+          if (r.renderer.getContext().getError()) throw Error('Second pass WebGL error');
+        }
       }
     }
     return { samples, images };
-  }, { all: Boolean(process.env.SHEET_ALL), profile: Boolean(process.env.SHEET_SIDE) });
-  for (const [i, data] of images) writeFileSync(join(outDir, String(i).padStart(3, '0') + '.webp'), Buffer.from(data, 'base64'));
+  }, { all: Boolean(process.env.SHEET_ALL), profile: Boolean(process.env.SHEET_SIDE), pair: Boolean(process.env.SHEET_PAIR) });
+  for (const [i, data, prefix] of images) writeFileSync(join(outDir, prefix + String(i).padStart(3, '0') + '.webp'), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'sheet.json'), JSON.stringify(samples));
   return { frames: images.length, peak: Math.max(...samples.map(s => s.offsets.filter(n => n !== null).length)),
     first: samples[30], restart: samples.slice(90, 94).map(s => s.offsets), final: samples.at(-1) };
