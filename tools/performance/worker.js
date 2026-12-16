@@ -1,3 +1,4 @@
+import { validDiagnostic, readDiagnostics } from './diagnostics.js';
 import { gpuModel } from '../../src/core/perfDevice.ts';
 
 const origins = new Set(['https://overpowered2.com', 'https://www.overpowered2.com']);
@@ -14,9 +15,13 @@ const common = {
 const play = { ...common, frames: 16384, durationMs: 3600000, fps: 2000, low: 2000, worstMs: 3600000,
   spikes: 16384, cpuMs: 3600000, draws: 1000000, enemies: 100000, ping: 60000 };
 
+// Older deployed clients can keep submitting the original windows during rollout.
+const detailed = { ...play, p50Ms: 3600000, p95Ms: 3600000, p99Ms: 3600000, peakCpuMs: 3600000,
+  triangles: 1e9, minScalePct: 100, sample: 239, beat: /^[\w-]{0,64}$/, textures: 1e7, geometries: 1e7, drs: 1 };
+
 export function valid(row) {
   if (!row || typeof row !== 'object') return false;
-  const schema = row.kind === 'play' ? play : common;
+  const schema = row.kind === 'play' ? (Object.hasOwn(row, 'sample') ? detailed : play) : common;
   if (Object.keys(row).length !== Object.keys(schema).length) return false;
   for (const [k, rule] of Object.entries(schema)) {
     const value = row[k];
@@ -25,6 +30,9 @@ export function valid(row) {
     } else if (!Number.isFinite(value) || value < (k === 'ping' ? -1 : 0) || value > rule) return false;
   }
   if (gpuModel(row.gpu) !== row.gpu || !Number.isInteger(row.quality)) return false;
+  if (schema === detailed && (row.sample < 1 || row.p50Ms > row.p95Ms || row.p95Ms > row.p99Ms
+    || row.p99Ms > row.worstMs || row.peakCpuMs < row.cpuMs ||
+    !['sample', 'triangles', 'minScalePct', 'drs', 'textures', 'geometries'].every(k => Number.isInteger(row[k])))) return false;
   return row.kind === 'ready' || (row.frames >= 1 && row.durationMs >= 1999 && row.spikes <= row.frames
     && row.low <= row.fps + 0.1 && Math.abs(row.fps - row.frames * 1000 / row.durationMs) < 1);
 }
@@ -39,6 +47,7 @@ async function reports(request, env, url) {
   const auth = bytes(request.headers.get('Authorization') || '');
   const expected = bytes('Bearer ' + key);
   if (!key || auth.length !== expected.length || !crypto.subtle.timingSafeEqual(auth, expected)) return reply(401);
+  if (url.pathname === '/diagnostics') return readDiagnostics(env, url, Date.now() - retention, headers);
   // Newest first. Keep the entire validated sample in metadata so a single R2 list reads a page.
   const page = await env.REPORTS.list({ prefix: 'v1/', include: ['customMetadata'], limit: 250,
     cursor: url.searchParams.get('cursor') || undefined });
@@ -53,22 +62,27 @@ async function reports(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/reports' && request.method === 'GET') return reports(request, env, url);
-    if (url.pathname !== '/sample' || request.method !== 'POST') return reply(404);
+    const diagnostics = url.pathname === '/diagnostics';
+    if ((diagnostics || url.pathname === '/reports') && request.method === 'GET') return reports(request, env, url);
+    if ((!diagnostics && url.pathname !== '/sample') || request.method !== 'POST') return reply(404);
     const origin = request.headers.get('Origin');
     if (!origins.has(origin)) return reply(403);
-    const ok = () => new Response(null, { status: 204, headers: { ...headers, 'Access-Control-Allow-Origin': origin } });
-    // Only Cloudflare's edge can set request.cf. Drop unknown locations as well as Puerto Rico.
-    const country = request.cf?.country;
-    if (!country || country === 'PR' || country === 'XX' || country === 'T1') return ok();
+    const ok = (status = 204) => new Response(null, { status, headers: { ...headers, 'Access-Control-Allow-Origin': origin } });
+    // Accept every region. No country or location fields are read or stored.
     if (!/^text\/plain(?:;|$)/i.test(request.headers.get('Content-Type') || '')) return reply(415);
     const length = Number(request.headers.get('Content-Length'));
-    if (!(length > 0 && length <= 1024)) return reply(413);
+    if (!(length > 0 && length <= (diagnostics ? 170000 : 1024))) return reply(413);
     // Minute-scoped digest for the edge limiter only. No headers, addresses or country in R2.
     const digest = await crypto.subtle.digest('SHA-256', bytes(Math.floor(Date.now() / 60000) + '/' + request.headers.get('CF-Connecting-IP')));
     if (!(await env.WRITES.limit({ key: Array.from(new Uint8Array(digest)).join('-') })).success) return reply(429);
     let row;
     try { row = await request.json(); } catch { return reply(400); }
+    if (diagnostics) {
+      if (!validDiagnostic(row, common)) return reply(400);
+      const key = 'diagnostics/' + (9999999999999 - Date.now()) + '/' + crypto.randomUUID();
+      await env.REPORTS.put(key, JSON.stringify(row));
+      return ok(201);
+    }
     if (!valid(row)) return reply(400);
     const key = 'v1/' + (9999999999999 - Date.now()) + '/' + crypto.randomUUID();
     await env.REPORTS.put(key, '', { customMetadata: { row: JSON.stringify(row) } });

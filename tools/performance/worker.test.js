@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import worker, { valid } from './worker.js';
-import { summarize } from './report.mjs';
+import { summarize, systems } from './report.mjs';
 import { gpuModel, platform } from '../../src/core/perfDevice.ts';
 import { FrameWindow, ping } from '../../src/core/performanceReports.ts';
 
@@ -23,12 +23,11 @@ function sample(row, country = 'US', site = origin, allow = true) {
   return { result: worker.fetch(req, { REPORTS: { put }, WRITES: { limit } }), put, limit };
 }
 
-it('drops PR and unknown edge countries before any storage, even if headers claim otherwise', async () => {
-  for (const country of ['PR', '', 'XX', 'T1']) {
-    const { result, put, limit } = sample(play, country);
+it('accepts Puerto Rico and all other regions without storing location', async () => {
+  for (const country of ['PR','US','','XX','T1']) {
+    const { result, put } = sample(play, country);
     expect((await result).status).toBe(204);
-    expect(put).not.toHaveBeenCalled();
-    expect(limit).not.toHaveBeenCalled();
+    expect(put).toHaveBeenCalledWith(expect.any(String), '', {customMetadata:{row:JSON.stringify(play)}});
   }
 });
 it('stores only validated JSON metadata and returns no data to the game', async () => {
@@ -70,7 +69,7 @@ it('measures true frame intervals and the mean of the slowest 1%, then resets', 
   w.add(60, 6, 200, 10);
   w.add(100, 6, 200, 3);
   expect(w.due(2)).toBe(true);
-  expect(w.take()).toEqual({ frames: 200, durationMs: 2140, fps: 93.5, low: 12.5, worstMs: 100, spikes: 2, cpuMs: 6, draws: 200, enemies: 10 });
+  expect(w.take()).toEqual({ p50Ms:10, p95Ms:10, p99Ms:10, peakCpuMs:6, triangles:0, minScalePct:100, frames: 200, durationMs: 2140, fps: 93.5, low: 12.5, worstMs: 100, spikes: 2, cpuMs: 6, draws: 200, enemies: 10 });
   expect(w.due(2)).toBe(false);
 });
 it('uses the local guest, worst connected guest for hosts, or the PvP client', () => {
@@ -86,4 +85,18 @@ it('weights a visit by time and keeps the slow window settings together', () => 
   expect(result).toHaveLength(2);
   expect(result[0]).toMatchObject({ quality: 'High', avgFPS: 52.5, slowFPS: 30, seconds: 40 });
   expect(result[1].avgFPS).toBe('-');
+});
+
+it('compares systems by build, map and quality using total frames over elapsed play', () => {
+  const more = { ...play, frames:1800, durationMs:30000, fps:60, session:crypto.randomUUID() };
+  const groups = systems([ready, play, more, {...play,quality:1}, {...play,build:'abcdef2'}, {...play,gpu:'AMD'}]);
+  expect(groups).toHaveLength(4);
+  expect(groups.at(-1)).toMatchObject({ visits:2, fps:52.5, seconds:40, hitchesPerMin:9 });
+});
+it('accepts both generations of play windows and validates the detailed counters', async () => {
+  const extended = { ...play, sample:1, beat:'intro', p50Ms:20, p95Ms:40, p99Ms:55, peakCpuMs:30,
+    minScalePct:78, triangles:800000, drs:1, geometries:400, textures:120 };
+  expect((await sample(extended, 'PR').result).status).toBe(204);
+  for (const invalid of [{beat:'https://example.com'}, {sample:0}, {p99Ms:35}, {peakCpuMs:1}, {drs:0.2},
+    {triangles:-1},{p95Ms:undefined},{textures:0.5},{country:'PR'}]) expect(valid({...extended,...invalid})).toBe(false);
 });

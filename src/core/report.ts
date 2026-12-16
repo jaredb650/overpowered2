@@ -1,3 +1,5 @@
+import { diagnostics, recordError } from './diagnostics';
+import { performancePrivacy } from './perfPrivacy';
 import { BUILD } from '../net/build';
 import { TURN_URL } from '../net/turn';
 import { ERRORS, type ErrorCode } from './errors';
@@ -93,7 +95,14 @@ export const reporter = createReporter({ url: TURN_URL, storage, send(body) {
   if (globalThis.navigator?.sendBeacon?.(url, new Blob([body], { type: 'text/plain' }))) return true;
   return globalThis.fetch?.(url, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
 } });
-export const report = reporter.report;
+export function report(code: ErrorCode, detail: ReportDetail = {}) {
+  reporter.report(code, detail);
+  // Give the fatal overlay first claim on this error to avoid counting it twice.
+  if (reporter.enabled() && diagnostics?.enabled()) queueMicrotask(() => recordError(code, detail));
+}
+export function syncDiagnostics() {
+  diagnostics?.set(performancePrivacy.enabled() && reporter.enabled());
+}
 let lobbyGeneration = 0;
 /** A digest pairs both sides without sending the invite code. Old async results cannot label a newer attempt. */
 export async function reportLobby(code: string, role: 'host' | 'guest'): Promise<void> {
@@ -108,6 +117,8 @@ export async function reportLobby(code: string, role: 'host' | 'guest'): Promise
 export function reportSolo(): void { ++lobbyGeneration; reporter.context({ role: 'solo', lobby: '' }); }
 export function startReporting(): void {
   if (typeof window === 'undefined') return;
+  performancePrivacy.onChange(syncDiagnostics);
+  syncDiagnostics();
   const mode = new URLSearchParams(location.search).get('contract') ?? 'crucible';
   reporter.context({ mode: ['crucible', 'outpost', 'rooftop', 'badlands', 'endless_war', 'dogfight', 'defense', 'campaign', 'foreclosure'].includes(mode) ? mode : 'crucible' });
   setInterval(() => reporter.flush(), 5000);

@@ -1,3 +1,4 @@
+import { buildSync } from 'esbuild';
 import { defineConfig } from 'vitest/config';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,11 +28,20 @@ export default defineConfig({
     watch: { ignored: ['**/tools/out/**'] },
   },
   build: {
-    target: 'es2022', chunkSizeWarningLimit: 4000, sourcemap: !pages, copyPublicDir: !pages,
+    target: 'es2022', chunkSizeWarningLimit: 4000, sourcemap: pages ? (process.env.OP2_PRIVATE_MAPS === '1' ? 'hidden' : false) : true, copyPublicDir: !pages,
     // Rapier includes the complete WASM binary. Keep its cache key independent of edits to Physics.ts.
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'rapier', test: /@dimforge[/\\]rapier3d-compat/ }] } } },
   },
   plugins: [{
+    name: 'op2-early-diagnostics',
+    apply: 'build',
+    transformIndexHtml() {
+      if (!pages) return [];
+      const script = buildSync({ entryPoints: [resolve(root, 'src/core/earlyDiagnostics.ts')], write: false,
+        bundle: true, minify: true, target: 'es2022', define: { __BUILD__: JSON.stringify(commitId()), __DEMO__: 'true' } });
+      return [{ tag: 'script', children: script.outputFiles[0]!.text, injectTo: 'head-prepend' }];
+    },
+  }, {
     name: 'op2-assets',
     apply: 'build',
     writeBundle({ dir }) {
@@ -46,6 +56,8 @@ export default defineConfig({
   // run. hookTimeout: a `beforeAll` that builds every gun model or a physics world takes a second alone and has taken over
   // the default 10 s on a busy machine at this priority. Use the same allowance for tests and hooks.
   test: {
+    // Repeated agent runs grew the persistent transform cache to 13 GB on the shared disk.
+    fsModuleCache: false,
     exclude: ['**/node_modules/**', 'tools/out/**'], maxWorkers: Number(process.env.OP2_TEST_WORKERS ?? Math.min(8, availableParallelism())),
     setupFiles: ['tools/test-setup.ts'], testTimeout: 60000, hookTimeout: 60000,
   },

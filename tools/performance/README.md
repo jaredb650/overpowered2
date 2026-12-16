@@ -2,6 +2,12 @@
 
 Run `npm run perf:report` on the owner's computer for the last 24 hours, or `npm run perf:report -- 2` for two hours. Use `npm run --silent perf:report -- 48 --json` to read individual windows. The maximum is 720 hours. The read key lives outside the checkout at `~/.config/op2/performance.key`. Never put it in a URL, a Vite variable, a screenshot or the game.
 
+Use Settings → Performance to read the eight-character visit ID while performance reporting is on. The ID changes with each page load. Find your own visit with `npm run perf:report -- 24 --visit=1234abcd`. No region or player identity is stored.
+
+Use `npm run perf:report -- 48 --systems` to compare sessions grouped by build, OS, browser version, GPU, thread count, memory hint, role, contract, map and graphics preset. FPS uses total frames divided by elapsed play. Average megapixels use the time-weighted render sizes. Hitches per minute count frames of at least 50 ms. Worst low is the lowest window's 1% low. Check sample sizes and resolutions before attributing a difference to hardware.
+
+Use `npm run perf:report -- 24 --windows` for the timeline. Detailed windows include median, 95th and 99th percentile frame intervals in ms, peak game-loop time, average triangles per frame, minimum resolution scale, and the texture and geometry counts and mission beat at the end. These counts cannot establish VRAM use. Older builds only provide the original counters. Performance reports cover visible gameplay on the published demo with reporting enabled. Local development and sandbox pages are excluded.
+
 Each visit starts when the game finishes initialization. Loading a new map or refreshing creates a new ID. This is a count of reporting page loads, including menu-only visits, and cannot identify people or tell whether they came from Discord. A boot failure, an opt-out, an ad blocker or a lost upload can leave gaps. Public submissions can be spoofed.
 
 The first gameplay window covers 10 seconds, then 30 seconds each. A pause, hidden tab or exit ends the window and attempts to send at least two seconds of play. Very short windows are discarded. Each page sends at most 240 reports. Hardware and settings are browser-reported, with zero or unknown for unavailable device fields. Screen size is in CSS pixels. GPU names are reduced to recognized models or families. Memory is the approximate deviceMemory hint in GiB. The graphics preset and actual internal render size are sampled at the end of the window.
@@ -13,7 +19,7 @@ The first gameplay window covers 10 seconds, then 30 seconds each. A pause, hidd
 
 ## Deployment
 
-The demo sends text/plain POSTs to the dedicated op2-performance Worker only on the game domain. The loading notice and Settings → Privacy let players switch it off. The initial choice respects an existing error-report opt-out, Do Not Track, Global Privacy Control and unavailable storage. No persistent visitor ID, raw user agent, lobby, player name, location or IP is written to reports. Cloudflare processes the connection and the Worker uses a minute-scoped digest for rate limiting. PR and unknown countries are skipped before storage. Cloudflare's own traffic analytics are separate.
+The demo sends text/plain POSTs to the dedicated op2-performance Worker only on the game domain. The loading notice and Settings → Privacy let players switch it off. The initial choice respects an existing error-report opt-out, Do Not Track, Global Privacy Control and unavailable storage. No persistent visitor ID, raw user agent, lobby, player name, location or IP is written to reports. Cloudflare processes the connection and the Worker uses a minute-scoped digest for rate limiting. All regions including Puerto Rico are accepted, even when the country is unknown. Cloudflare's own traffic analytics are separate.
 
 The Worker uses a private R2 bucket named op2-performance with a 30-day delete lifecycle rule, public access disabled and Worker logs disabled. Every object stores a validated sample in custom metadata for paged reads. The read endpoint also excludes expired samples. The game does not have read credentials. Re-deploy from the repo root with an authenticated Wrangler using `wrangler deploy --config tools/performance/wrangler.jsonc`. Provision READ_KEY with `wrangler secret put READ_KEY --config tools/performance/wrangler.jsonc < ~/.config/op2/performance.key`. Keep the map and contract allowlists in worker.js current when releasing new content. Run `npx vitest run --no-fs-module-cache tools/performance` before deploying either side.
 
@@ -51,3 +57,33 @@ The local monitor skips the first 2.5 seconds of visible play after starting or 
 | Slow initial load only | Check asset requests and music fetches separately from gameplay. Compare a second load and confirm the build ID. Startup failures can precede any telemetry. |
 
 Hardware details are browser hints. [WebGL renderer information](https://developer.mozilla.org/en-US/docs/Web/API/WEBGL_debug_renderer_info) can be masked, [memory](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/deviceMemory) is approximate, and [hardware concurrency](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/hardwareConcurrency) can be limited. The frame classifications help choose the next test. A slow frame by itself cannot identify a specific browser setting.
+
+## Playtest diagnostics
+
+Deploy the updated Worker first with the existing private bucket, read key, write limiter and 30-day bucket lifecycle. Verify the lifecycle covers the whole bucket, including the new `diagnostics/` prefix. The old performance routes and their data remain unchanged. Use an authenticated Wrangler from the repository root.
+
+```sh
+npx vitest run --no-fs-module-cache tools/performance
+npx wrangler deploy --config tools/performance/wrangler.jsonc
+npm run perf:issues -- 1
+```
+
+A successful read can return zero visits. A 404 means the new Worker route is absent. Then publish the demo through the existing Pages workflow. The inline recorder runs only in a built demo on the two production origins, outside sandboxes. To exercise the actual bundle without sending a single live event, use `OP2_DIST=<demo-build-directory> npm run perf:recovery`. It routes all requests locally, blocks the entry module, tests F8 with an image, forces WebGL context loss and verifies the crash overlay.
+
+### Triage
+
+- `npm run perf:issues -- 48` shows 48 hours of counts by build, issue groups, affected visits and feedback. The default is 24 hours and the maximum is 720. The IDs match the performance report. Each page load generates a new ID.
+- `npm run --silent perf:issues -- 48 --html > "$HOME/op2-issues.html"` creates a searchable offline dashboard. Expand a visit to inspect the timeline. Times are UTC and `ms` is elapsed page time. `--json` exports the full records. Keep exports private and outside the web root. Treat notes and images as untrusted player submissions. Local exports are outside the bucket retention policy.
+- Check fatal errors first. Loading checkpoints identify the last observed stage even if the tab died before it could upload an exception. A visible load with no progress for over a minute can send a stall event if the event loop still runs. An interrupted visit is an uncleared checkpoint seen at the next game start. This can also be a browser exit. No fatal recorded is not proof of success. Missing events, blocked uploads, time-window boundaries and spoofed submissions can affect counts.
+- F8 sends the player's note only when they press Send. The optional preview comes from the game canvas after a draw. It excludes the surrounding desktop and DOM overlays. Automatic events never include screenshots, typed notes, raw exception messages, query strings or arbitrary stack text. Both demo report settings must be on. Disabling either clears the crash retry and active checkpoint. The client retries one pending fatal on a subsequent launch within 24 hours. Both routes accept visits from all regions.
+### Source maps
+
+The Pages job moves hidden JS maps outside the web root before packaging and fails if any maps remain. Set a strong random GitHub Actions secret named `OP2_MAP_KEY` to retain an encrypted debug artifact for 30 days. Without the secret no map artifact is uploaded. Keep the matching key outside the repository. For the matching release, download the debug artifact and use a private directory. OpenSSL prompts for the key.
+
+```sh
+mkdir -m 700 "$HOME/op2-maps"
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in maps.enc | tar xz -C "$HOME/op2-maps"
+OP2_MAPS="$HOME/op2-maps" npm run --silent perf:issues -- 48 --html > "$HOME/op2-issues.html"
+```
+
+The report resolves matching hashed JS locations to files and lines locally. Unmatched frames retain their bundle coordinates. For a local verification build set `OP2_PRIVATE_MAPS=1 OP2_DEMO_BUILD=1` and point `OP2_MAPS` at its assets directory. Never publish that directory with the maps present.

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rendererModel } from '../core/perfDevice';
 import type { Ctx, DecalSystem, DynamicLights, LightVolumeBakeInput, MaterialLibrary, PostFx, RenderSystem } from '../core/contracts';
 import { createEngineUniforms, VIEW_DEPTH_MAX, type EngineUniforms } from './engine';
+import { diagnostics, recordError } from '../core/diagnostics';
 import { graphicsProfile, QUALITY, savedQuality, type GraphicsProfile, type QualityPreset } from './quality';
 import { MaterialPatcher } from './materials/patch';
 import { WorldMaterials } from './materials/MaterialLibrary';
@@ -184,6 +185,7 @@ export class Renderer implements RenderSystem {
   private readonly occluderBatch = new ViewOccluderBatch();
 
   constructor(canvas: HTMLCanvasElement) {
+    diagnostics?.mark('webgl');
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance',
     });
@@ -193,6 +195,16 @@ export class Renderer implements RenderSystem {
       (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
     this.softwareRendering = this.graphicsProfile.gpu === 'Software';
     this.quality = QUALITY[savedQuality(this.graphicsProfile.level)]!;
+    if (diagnostics) {
+      Object.assign(diagnostics.info, { gpu: this.graphicsProfile.gpu, quality: this.qualityLevel });
+      diagnostics.mark('targets');
+      this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+        const stage = !gl.getShaderParameter(vertex, gl.COMPILE_STATUS) ? 'vertex'
+          : !gl.getShaderParameter(fragment, gl.COMPILE_STATUS) ? 'fragment' : 'link';
+        recordError('SHADER_COMPILE', { stage, error: new Error() });
+        console.error('Shader failure', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
+      };
+    }
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.info.autoReset = false;

@@ -1,5 +1,5 @@
 import { performancePrivacy, performanceSite } from '../../core/perfPrivacy';
-import { reporter } from '../../core/report';
+import { reporter, syncDiagnostics } from '../../core/report';
 /** Settings: general, keys and privacy. Values apply and save the moment they change. */
 import type { Action, Ctx } from '../../core/contracts';
 import { cheatsOn, isCheatPassword, setCheats } from '../../core/cheats';
@@ -302,7 +302,7 @@ export class SettingsScreen implements Screen {
     const hudMarkers = new Stepper('World markers', ['Off', 'On'], () => (s.hudMarkers ? 1 : 0), v => { s.hudMarkers = v === 1; }, tick);
     const vehicleVision = new Stepper('Vehicle enemy vision', ['Off', 'On'], () => (s.vehicleVision ? 1 : 0), v => { s.vehicleVision = v === 1; }, tick);
     const performanceRows = performanceSite ? [new Stepper('Performance reports', ['Off', 'On'], () => performancePrivacy.enabled() ? 1 : 0, v => performancePrivacy.set(v === 1), () => {})] : [];
-    const reports = new Stepper('Anonymous error reports', ['Off', 'On'], () => reporter.enabled() ? 1 : 0, v => reporter.setEnabled(v === 1), () => {});
+    const reports = new Stepper('Anonymous error reports', ['Off', 'On'], () => reporter.enabled() ? 1 : 0, v => { reporter.setEnabled(v === 1); syncDiagnostics(); }, () => {});
     this.cheatRow = new CheatRow(text => this.note.set(text), id => this.ctx.audio.play?.(id));
     const general = [sensitivity, fov, motion, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, reduceFlashes, hitText, chatter];
     // Cavitation slider hidden, locked at 10x (owner, 2026-12-03); re-add `cavitation` here and in the panel to bring it back.
@@ -341,8 +341,8 @@ export class SettingsScreen implements Screen {
       },
       { el: div('gd-panel', keys.el, resetKeys.el), rows: keyRows },
       { el: div('gd-panel', span('gd-h', 'Privacy'), reports.el,
-        h('p', 'nt-p', 'Anonymous error reports help fix crashes and connection problems. Reports contain game version, browser and OS families, anonymous session and lobby identifiers, error codes and technical details. No names, passwords or network addresses are sent. Central reports expire after 30 days. The last 50 reports stay on this device for copying; switching this off clears that history.'),
-        ...performanceRows.map(row => div('set-list', row.el, h('p', 'nt-p', 'Help diagnose lag. We send a random ID per page, build, browser, OS, GPU model, CPU thread count, approximate memory, screen and render sizes, map, mode, graphics, frame and network stats. Reports expire after 30 days. No player names or IP addresses are saved in reports. Switching off stops new reports immediately.'))),
+        h('p', 'nt-p', 'For demo crash diagnostics, enable both reporting settings. We send loading stages, device and render stats, game asset names and code locations. F8 lets you send a note and optional game image. Reports contain game version, browser and OS families, anonymous session and lobby identifiers, error codes and technical details. No names, passwords or network addresses are sent. Central reports expire after 30 days. The last 50 reports stay on this device for copying; switching this off clears that history.'),
+        ...performanceRows.map(row => div('set-list', row.el, h('p', 'nt-p', 'Help diagnose lag. We send a random ID per page, build, browser, OS, GPU model, CPU thread count, approximate memory, screen and render sizes, map, mission progress, mode, graphics settings, frame times, scene counts and network stats. Reports expire after 30 days. No player names or IP addresses are saved in reports. Switching off stops new reports immediately.'))),
       ), rows: [reports, ...performanceRows] },
     ];
 

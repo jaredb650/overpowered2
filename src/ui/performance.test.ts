@@ -7,6 +7,7 @@ import { DEFAULTS, loadSettings, saveSettings } from './settings';
 
 afterEach(() => vi.unstubAllGlobals());
 const graphics: FrameSample = {
+  p50Ms: 25, p95Ms: 35, p99Ms: 45, peakCpuMs: 10, triangles: 50000, minScalePct: 75,
   frames: 145, durationMs: 4000, cpuMs: 5, fps: 36.2, low: 21, worstMs: 50, spikes: 1, draws: 158, enemies: 18,
   issue: 'graphics', sustained: true, quality: 2, width: 1190, height: 670, ping: -1, highPing: false, host: false,
 };

@@ -1,3 +1,4 @@
+import { performanceVisit } from '../../core/performanceReports';
 import { PHYSICAL_BODY_LABELS } from '../../enemies/alwaysOn';
 import { div, h, span } from '../dom';
 import type { PerformanceGuide } from '../performance';
@@ -47,7 +48,8 @@ export function performancePanel(guide: PerformanceGuide, settings: Settings, co
   const metric = (label: string, value: string) => div('perf-metric', span('', label), span('', value));
   const refresh = () => {
     const { profile, browser, sample } = guide;
-    info.textContent = [profile.gpu === 'Unknown' ? 'GPU hidden' : profile.gpu, browser.browser, browser.os].join('  ·  ');
+    const visit = performanceVisit();
+    info.textContent = [profile.gpu === 'Unknown' ? 'GPU hidden' : profile.gpu, browser.browser, browser.os, visit && 'Visit ' + visit].filter(Boolean).join('  ·  ');
     readings.replaceChildren(...(sample ? [
       metric('FPS', String(sample.fps)), metric('1% low', String(sample.low)),
       metric('Worst frame', sample.worstMs + ' ms'),
