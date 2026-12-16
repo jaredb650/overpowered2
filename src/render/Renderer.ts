@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { rendererModel } from '../core/perfDevice';
+import { Gore6 } from '../core/gore6';
+import { DevFlags } from '../core/devflags';
 import type { Ctx, DecalSystem, DynamicLights, LightVolumeBakeInput, MaterialLibrary, PostFx, RenderSystem } from '../core/contracts';
 import { createEngineUniforms, VIEW_DEPTH_MAX, type EngineUniforms } from './engine';
 import { diagnostics, recordError } from '../core/diagnostics';
@@ -74,6 +76,10 @@ const INVALIDATE_COLOR = [0x8ce0 /* COLOR_ATTACHMENT0 */];
 const DECAL_LAYER = 1;
 const XRAY_LAYER = 4;
 const OCCLUDER_LAYER = 5;
+// Every world light also reaches the decal layer. Seeing those lights gives Three
+// the same program keys as the world pass, including the first wounded skin and
+// interior. The occluder list admits only the collected meshes and writes no colour.
+const OCCLUDER_MASK = (1 << OCCLUDER_LAYER) | (Gore6.occlusion ? 1 << DECAL_LAYER : 0);
 const NOOP_MATRIX_WORLD = (): void => {};
 const PROTO_UPDATE_MATRIX_WORLD = THREE.Object3D.prototype.updateMatrixWorld;
 const EMPTY_OBJECTS: readonly THREE.Object3D[] = [];
@@ -343,11 +349,9 @@ export class Renderer implements RenderSystem {
   private readonly warmedOccluders = new WeakSet<THREE.Object3D>();
 
   /**
-   * The occluder pass (`drawViewOccluderDepth`) draws the victim through a camera on `OCCLUDER_LAYER` alone, so with no
-   * lights: different programs from the ones his materials use in the world pass, and the depth-fix pass is new too. Drawn
-   * cold, the first execution's first frame with the hands up stalled 55 to 85 ms linking them (getProgramInfoLog). This
-   * starts those compiles in the background (`compileAsync`, the parallel-compile extension) once per root, with the same
-   * camera layers, lights and target kind the pass uses, so they are linked by the time the hands come up.
+   * The victim may wear unbatched kit only seen in the depth prepass. Start
+   * those compiles and the depth fix in the background once per root, using
+   * the same camera layers and target as drawViewOccluderDepth.
    */
   warmViewOccluder(root: THREE.Object3D): void {
     if (this.warmedOccluders.has(root)) return;
@@ -358,7 +362,7 @@ export class Renderer implements RenderSystem {
     const keepMask = cam.layers.mask;
     try {
       this.ensureViewOccTargets();
-      cam.layers.set(OCCLUDER_LAYER);
+      cam.layers.mask = OCCLUDER_MASK;
       renderer.setRenderTarget(this.sceneTarget);
       void renderer.compileAsync(root, cam, this.scene).catch(() => {});
       void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
@@ -704,6 +708,8 @@ export class Renderer implements RenderSystem {
   }
 
   private readonly warmPinMats: THREE.Material[] = [];
+  private dropPin?: THREE.Material;
+  private filmPin?: THREE.Material;
   private warmPinTex: THREE.DataTexture | null = null;
   private permutationsWarmed = false;
   private shadowsWarmed = false;
@@ -720,6 +726,7 @@ export class Renderer implements RenderSystem {
     let warmGeo: THREE.BufferGeometry | null = null;
     let warmSkinned: THREE.SkinnedMesh | null = null;
     const warmInsts: THREE.InstancedMesh[] = [];
+    const warmView: THREE.Mesh[] = [];
     const doPerms = includePermutations && !this.permutationsWarmed;
     if (doPerms) {
       warmGeo = new THREE.BufferGeometry();
@@ -749,16 +756,23 @@ export class Renderer implements RenderSystem {
           new THREE.MeshStandardMaterial({ transparent: true }),
           // Reinforcements wear batched plates, and a detached plate uses the same finish unbatched.
           this.patcher.apply(paintedPlate()),
-          this.patcher.apply(new THREE.MeshStandardMaterial()),
-          this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true })),
+          this.dropPin = this.patcher.apply(new THREE.MeshStandardMaterial()),
+          this.filmPin = this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true })),
           this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })),
           this.patcher.apply(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })),
           this.patcher.apply(new THREE.MeshPhysicalMaterial({ map: warmTex, vertexColors: true, clearcoat: 0.4 })),
         );
       }
+      // A close hit puts instanced drops and a vertex-coloured film on the
+      // hands. Their materials already exist here, but the view has its own
+      // lights. Reuse the two dummy meshes without adding them to the rig.
+      const warmReturns = Gore6.warm && Gore6.firstPerson && DevFlags.warmContacts && DevFlags.vmBlood
+        && DevFlags.closeSpatter && DevFlags.returnSpray && this.qualityLevel > 0 && !this.dynamicResolution.starved
+        && this.renderer.extensions.has('KHR_parallel_shader_compile');
       warmGroup = new THREE.Group();
       for (const mat of this.warmPinMats) {
-        warmGroup.add(new THREE.Mesh(warmGeo, mat));
+        const mesh = new THREE.Mesh(warmGeo, mat);
+        warmGroup.add(mesh);
         const inst = new THREE.InstancedMesh(warmGeo, mat, 1);
         warmInsts.push(inst);
         warmGroup.add(inst);
@@ -766,6 +780,8 @@ export class Renderer implements RenderSystem {
         instColor.setColorAt(0, new THREE.Color(1, 1, 1));
         warmInsts.push(instColor);
         warmGroup.add(instColor);
+        if (warmReturns && mat === this.dropPin) warmView.push(instColor);
+        if (warmReturns && mat === this.filmPin) warmView.push(mesh);
       }
       warmSkinned = new THREE.SkinnedMesh(warmGeo, this.warmPinMats[2]!);
       const bone = new THREE.Bone();
@@ -785,6 +801,12 @@ export class Renderer implements RenderSystem {
         pView,
         doShadows ? this.shadows.warm(this.renderer, this.scene) : Promise.resolve(),
       ]);
+      if (warmView.length) {
+        // Start the links behind the required batch. compileAsync would also
+        // poll and wait for them. The rig only needs them on first contact.
+        this.renderer.setRenderTarget(this.sceneTarget);
+        for (const mesh of warmView) this.renderer.compile(mesh, this.viewCamera, this.viewScene);
+      }
       if (doPerms) this.permutationsWarmed = true;
       if (doShadows) this.shadowsWarmed = true;
     } finally {
@@ -1074,7 +1096,7 @@ export class Renderer implements RenderSystem {
       stabProjection(cam.projectionMatrix, camera.projectionMatrix, viewCamera.projectionMatrix, this.stabDepthScale);
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     }
-    cam.layers.set(OCCLUDER_LAYER);
+    cam.layers.mask = OCCLUDER_MASK;
 
     const prevMode = this.listMode;
     const savedFrame = renderer.info.render.frame;
