@@ -98,6 +98,12 @@ export default async function audit(page, helpers) {
   await steady.ready(page, { until, grace: 9 });
   ok(await page.evaluate(() => window.coldSeeded));
   await steady.ready(page, { until: 'window.__op2.ctx.audio.loaded', grace: 2, patience: 10000 });
+  // The Range can enter play with optional characters still decoding.
+  // Let their construction finish before seeding the replay and spawning
+  // the actor, or a late constructor can change the opening idle pose.
+  if (range) await page.evaluate(async () => {
+    await Promise.all(window.__op2.ctx.characters.loading.values());
+  });
   await page.evaluate(() => {
     window.coldPlay();
     let seed = 723;

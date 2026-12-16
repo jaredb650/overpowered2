@@ -799,10 +799,8 @@ export class Renderer implements RenderSystem {
       // lights. Reuse the two dummy meshes without adding them to the rig.
       const background = DevFlags.warmContacts && !this.dynamicResolution.starved
         && this.renderer.extensions.has('KHR_parallel_shader_compile');
-      const warmReturns = background && this.qualityLevel > 0 && Gore6.warm && Gore6.firstPerson && DevFlags.vmBlood
+      const warmReturns = background && Gore6.warm && Gore6.firstPerson && DevFlags.vmBlood
         && DevFlags.closeSpatter && DevFlags.returnSpray;
-      // Low also draws both wet plate variants during close encounters.
-      // Leave the two optional view links above out of its startup budget.
       // Campaign casts already prepare their own wet plates in GearBlood.warm.
       if (background && Gore6.gearWarm && this.ctx && !this.ctx.campaign?.warmup) {
         contacts = contactPins(this.ctx, warmGeo, warmTex);
@@ -824,7 +822,9 @@ export class Renderer implements RenderSystem {
         warmInsts.push(instColor);
         warmGroup.add(instColor);
         if (warmReturns && mat === this.dropPin) warmView.push(instColor);
-        if (warmReturns && mat === this.filmPin) warmView.push(mesh);
+        // GearResidue draws unconnected beads on Low. Only the higher
+        // presets join them with the vertex-coloured film.
+        if (warmReturns && this.qualityLevel > 0 && mat === this.filmPin) warmView.push(mesh);
       }
       warmSkinned = new THREE.SkinnedMesh(warmGeo, this.warmPinMats[2]!);
       const bone = new THREE.Bone();

@@ -105,6 +105,19 @@ describe('First impact', () => {
     expect(viewScene.children).toHaveLength(0);
   });
 
+  it('prepares just the instanced view drop once on Low', async () => {
+    const { renderer, viewCamera, viewScene, compile } = fixture(0);
+    await renderer.compileScene(true);
+    await renderer.compileScene(true);
+    expect(compile).toHaveBeenCalledTimes(1);
+    const [drop, camera, target] = compile.mock.calls[0]!;
+    expect(camera).toBe(viewCamera);
+    expect(target).toBe(viewScene);
+    expect(drop).toBeInstanceOf(THREE.InstancedMesh);
+    expect((drop as THREE.InstancedMesh).instanceColor).toBeTruthy();
+    expect(viewScene.children).toHaveLength(0);
+  });
+
   it('restores the target and disposes temporary work on failure, then permits retry', async () => {
     const { renderer, scene, compile, setRenderTarget } = fixture();
     const disposed = vi.fn();
@@ -124,7 +137,7 @@ describe('First impact', () => {
 
   it.each([0, 3])('at quality %i submits both wet plates, then the three split programs only on sword focus', async level => {
     const { renderer, weapons, scene, compile, compileAsync, setRenderTarget, render } = openWorld(level);
-    const bootCalls = level === 0 ? 1 : 3; // No first-person film and drop on Low.
+    const bootCalls = level === 0 ? 2 : 3; // No first-person film on Low.
     let loose: THREE.Mesh | undefined;
     const released = vi.fn();
     let required = 0;
@@ -239,8 +252,8 @@ describe('First impact', () => {
     } finally { DevFlags.warmContacts = previous; }
   });
 
-  it('skips first-person links for reduced quality, disabled effects, overloaded and synchronous drivers', async () => {
-    for (const [level, starved, parallel] of [[0, false, true], [2, true, true], [3, false, false]] as const) {
+  it('skips first-person links for disabled effects, overloaded and synchronous drivers', async () => {
+    for (const [level, starved, parallel] of [[0, true, true], [0, false, false], [2, true, true], [3, false, false]] as const) {
       const { renderer, compile } = fixture(level, starved, parallel);
       await renderer.compileScene(true);
       expect(compile).not.toHaveBeenCalled();

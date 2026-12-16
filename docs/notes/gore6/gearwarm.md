@@ -36,7 +36,7 @@ Repeating the flagged pairs gave matching frames and gameplay samples across all
 
 ## Low on the December 16 checkpoint
 
-Low now submits the same two wet plate programs on parallel drivers. Sword focus can submit the other three, even after a preset change. The first-person film and drop remain outside the Low startup budget. Disabled contacts, `gearWarm6=0`, campaign cast preparation, overloaded rendering and synchronous drivers still skip the extra links. No player or execution code changed.
+Low now submits the same two wet plate programs on parallel drivers. Sword focus can submit the other three, even after a preset change. The [first-person drop](cold.md#returning-droplets-on-low) has its own switch. Low skips the connecting film. Disabled contacts, `gearWarm6=0`, campaign cast preparation, overloaded rendering and synchronous drivers still skip the extra links. No player or execution code changed.
 
 The first four pairs below used empty shader caches in separate Chromium processes on the same desktop as above. The viewport was 1280 × 720 and the Low drawing buffer 854 × 480. Both live pairs ran with early submission first. The fixed pairs reversed that order. Times are milliseconds of frame work with `gearWarm6=0` → default. Each row is one pair.
 
@@ -48,6 +48,8 @@ The first four pairs below used empty shader caches in separate Chromium process
 | Head removal, fixed with read | 178.6 → 25.2 | 159.6 → 4.1 | 178.6 → 53.4 | 98.0 → 94.4 |
 
 The live split loaded both plate programs before the trace and submitted the three additional programs on step 3. Contact occurred on step 41. The final set of linked programs matched in all four pairs. Both sides ended with 201 resident in the split and 198 in head removal. Game updates still took 36.5 ms on the live split. A blocking pixel read before input took 192.4 ms in the slower fixed run. These captures establish that the late links moved. They cannot establish the cost of startup on a laptop.
+
+At `8915e8c2b` a separate pair of seeded runs for each test matched all 235 split frames, all 158 head removal frames and all 80 Range overlap frames. The execution events and recovery also matched. The Low change used the same random stream and required shader permutations in the renderer tests.
 
 ## Reproduce
 

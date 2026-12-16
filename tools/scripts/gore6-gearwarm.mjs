@@ -1,4 +1,4 @@
-// Compare two gore6-cold or gore6-cold-audit runs. Only gearWarm6 may differ.
+// Compare two gore6-cold or gore6-cold-audit runs. Vary gearWarm6 or just warm6.
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,8 +14,10 @@ const load = file => {
 };
 const [before, after] = dirs.map(dir => load(dir.endsWith('.json.gz') ? dir : join(dir, visual ? 'trace.json.gz' : 'cold.json')));
 const query = new URLSearchParams(before.query);
-equal(query.get('gearWarm6'), '0');
-query.delete('gearWarm6');
+const view = query.has('warm6') && !query.has('gearWarm6');
+const flag = view ? 'warm6' : 'gearWarm6';
+equal(query.get(flag), '0');
+query.delete(flag);
 before.query = '?' + query;
 equal(before.query, after.query);
 
@@ -37,7 +39,9 @@ if (visual) {
   const contact = t => t.frames.find(f => split ? f.marks >= 3 : f.marks || f.wound != null);
   const programs = t => [...t.initialPrograms, ...t.programs];
   const mark = contact(before).i;
-  const chosen = before.programs.filter(p => p.key.endsWith('op2-gear-blood') ||
+  if (view) equal(kind, 'smg', 'Use the close Range shot for the view return');
+  const chosen = view ? before.programs.filter(p => after.initialPrograms.some(a => a.key === p.key)) :
+    before.programs.filter(p => p.key.endsWith('op2-gear-blood') ||
     (split && p.i >= mark && p.pass === 'opaque' && p.key.endsWith('onBeforeCompile() {}')));
   const moved = chosen.map(p => {
     const resident = after.initialPrograms.find(a => a.key === p.key);
@@ -59,7 +63,14 @@ if (visual) {
   const keys = t => programs(t).map(p => p.key).sort();
   console.log(JSON.stringify({ kind, quality: after.quality, moved, off: summarize(before), on: summarize(after) },
     (_, v) => typeof v === 'number' ? +v.toFixed(1) : v, 2));
-  if (split || kind === 'headRip') {
+  if (view) {
+    const expected = after.parallel ? (after.quality === 0 ? 1 : 2) : 0;
+    equal(chosen.length, expected);
+    equal(after.initialPrograms.length - before.initialPrograms.length, expected);
+    deepEqual(keys(before), keys(after));
+    // The beads arrive first. A connected film can follow several ticks later.
+    if (expected) equal(Math.min(...chosen.map(p => p.i)), mark, 'Expected first use on contact');
+  } else if (split || kind === 'headRip') {
     equal(chosen.length, split ? 5 : 2);
     deepEqual(keys(before), keys(after));
     if (after.parallel) {
