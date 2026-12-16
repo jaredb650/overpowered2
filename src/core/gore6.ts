@@ -1,0 +1,23 @@
+import { Gore4 } from './gore4';
+import { Gore5 } from './gore5';
+
+/** The saved December 15 development pass is the reference. Keep every
+ * addition subordinate to its original controls and the global comparison. */
+const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+const enabled = query?.get('gore5') !== '0' && query?.get('gore6') !== '0';
+const on = (key: string) => enabled && query?.get(key) !== '0';
+
+export const Gore6 = {
+  tissue: Gore5.tissue && Gore5.bulk && on('tissue6'),
+  cutting: Gore5.tissue && Gore5.fracture && on('cutting6'),
+  organs: Gore4.viscera && on('organs6'),
+  contact: Gore5.contact && on('contact6'),
+  liquid: Gore5.liquid && on('liquid6'),
+  transfer: Gore4.transfer && on('transfer6'),
+  support: Gore5.support && on('support6'),
+  identity: Gore4.identity && on('identity6'),
+  firstPerson: Gore5.firstPerson && on('firstPerson6'),
+  sound: Gore5.sound && on('sound6'),
+  aging: Gore4.aging && on('aging6'),
+  emergent: Gore4.emergent && on('emergent6'),
+};
