@@ -29,6 +29,7 @@ import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
 import { CrowdContacts } from './crowd';
 import { RoadDrag } from './roadDrag';
+import { DragContact } from './dragContact';
 import { TissueLandings } from './landing';
 import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
@@ -752,6 +753,7 @@ export class Gore implements GoreSystem {
   private rustle = mulberry32(RUSTLE_SEED);
   private readonly impactMeta: ImpactMeta = {};
   private readonly roadDrag = new RoadDrag();
+  private readonly dragContact = new DragContact();
   private readonly landings = new TissueLandings();
   /** Pre-allocated sliding ragdoll descriptors exposed to audio each frame (zero per-frame heap allocation). */
   private readonly slidePool: RagdollSlide[] = Array.from({ length: 16 }, () => ({
@@ -6966,7 +6968,9 @@ export class Gore implements GoreSystem {
         }
       }
       if (dt > 0 && stepped) this.hear(rag, bodyMat, bodyWet);
-      if (bodyWet && rag.speed > 1.2 && b.smearLeft > 0) {
+      if (Gore6.drag) {
+        if (bodyWet && b.smearLeft > 0 && dt > 0 && stepped) this.dragContact.update(b, rag, this.ctx, this.blood);
+      } else if (bodyWet && rag.speed > 1.2 && b.smearLeft > 0) {
         const moved = _v.copy(rag.center).sub(b.smearAt);
         moved.y = 0;
         if (moved.lengthSq() > BloodTuning.smearSpacing * BloodTuning.smearSpacing) {

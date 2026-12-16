@@ -231,7 +231,7 @@ export class BloodField {
   private dripperAt = 0;
   // Independent from the pool budget so dragging bodies never evict pools.
   private readonly transfers = Array.from({ length: 16 }, () => ({
-    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, half: 0, width: 0, until: -1,
+    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, half: 0, width: 0, nx: 0, ny: 0, nz: 0, until: -1,
   }));
   private transferAt = 0;
   // Wiping a boot or skipping a draw must not change the next body's
@@ -419,6 +419,16 @@ export class BloodField {
       for (const w of this.transfers) {
         if (now >= w.until) continue;
         const dx = x - w.x, dz = z - w.z;
+        if (w.ny > 0) {
+          // Use the same tangent capsule as a loaded glove, including
+          // its rounded ends and the cross-slope of the supporting face.
+          const dy = y - w.y;
+          const depth = dx * w.nx + dy * w.ny + dz * w.nz;
+          if (Math.abs(depth) >= Math.min(0.036, clearance * w.ny)) continue;
+          const t = clamp(dx * w.dx + dy * w.dy + dz * w.dz, -w.half, w.half);
+          if ((dx - t * w.dx) ** 2 + (dy - t * w.dy) ** 2 + (dz - t * w.dz) ** 2 - depth ** 2 < w.width ** 2) return true;
+          continue;
+        }
         const t = clamp(dx * w.dx + dz * w.dz, -w.half, w.half);
         if (Math.abs(y - w.y - t * w.dy) < Math.min(0.18, clearance) && (dx - t * w.dx) ** 2 + (dz - t * w.dz) ** 2 < w.width ** 2) return true;
       }
@@ -436,6 +446,7 @@ export class BloodField {
     if (horizontal < 1e-4) return;
     const w = this.transfers[this.transferAt]!;
     this.transferAt = (this.transferAt + 1) % this.transfers.length;
+    w.ny = 0;
     w.dx = tx / horizontal;
     w.dz = tz / horizontal;
     w.dy = -normal.y * into / horizontal;
@@ -449,6 +460,25 @@ export class BloodField {
     const seconds = BloodTuning.wetFor * (drag ? 0.42 : 0.22);
     w.until = this.ctx.time.elapsed + seconds;
     this.contacts?.source(w.x, w.y, w.z, w.width, normal, seconds, _splat.set(x, 0, z), length * 0.32, owner);
+  }
+
+  /** A measured contact already has a point, a tangent and a surface.
+   * Keep both round ends of the pickup strip inside the traversed span. */
+  slideFilm(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, length: number, width: number, ink: number, maker: object): void {
+    if (!DevFlags.wetTransfer) return;
+    const radius = Math.min(length * 0.48, width * 0.38);
+    if (radius <= 0.025) return;
+    const half = length * 0.5 - radius;
+    const seconds = BloodTuning.wetFor * 0.42 * ink;
+    const w = this.transfers[this.transferAt]!;
+    this.transferAt = (this.transferAt + 1) % this.transfers.length;
+    w.x = p.x; w.y = p.y; w.z = p.z;
+    w.dx = along.x; w.dy = along.y; w.dz = along.z;
+    w.nx = n.x; w.ny = n.y; w.nz = n.z;
+    w.half = half;
+    w.width = radius;
+    w.until = this.ctx.time.elapsed + seconds;
+    this.contacts?.source(p.x, p.y, p.z, radius, n, seconds, along, half, this.contacts.id(maker));
   }
 
   /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
