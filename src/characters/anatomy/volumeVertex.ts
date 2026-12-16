@@ -1,4 +1,35 @@
 import { BODY_X, BODY_Y, BODY_Z, BODY_WORDS, LIMB_X, LIMB_Y, LIMB_Z, LIMB_WORDS } from './volumeShape';
+import { Gore6 } from '../../core/gore6';
+
+/** See cutField.sideOf. For a split cell, reconstruct each side from its
+ * own corners. Filling missing values with the normalized result keeps the
+ * interpolation exact. scaleSlope accounts for its varying denominator. */
+const divided = /* glsl */ `
+  if (low.w < 0.0) {
+    int packedPlane = int(-low.w);
+    vec2 oct = vec2(float((packedPlane >> 8) & 31), float((packedPlane >> 13) & 31)) / 15.5 - 1.0;
+    vec3 plane = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+    plane.xy -= sign(oct) * max(-plane.z, 0.0);
+    float offset = (float(packedPlane >> 18) / 63.0 - 0.5) * 1.75;
+    int bits = packedPlane & 255;
+    if (dot(normalize(plane), vec3(f.x, fy, f.y) - 0.5) + offset < 0.0) bits ^= 255;
+    vec4 span = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.y, 1.0 - f.y, f.y, f.y);
+    vec4 lower = span * (1.0 - fy) * vec4(ivec4(bits) >> ivec4(0, 1, 2, 3) & ivec4(1));
+    vec4 higher = span * fy * vec4(ivec4(bits) >> ivec4(4, 5, 6, 7) & ivec4(1));
+    float sum = dot(lower + higher, vec4(1.0));
+    if (sum < 0.0001) return vec3(0.0);
+    vec3 q = (a * lower.x + b * lower.y + c * lower.z + d * lower.w
+      + e * higher.x + g * higher.y + l * higher.z + m * higher.w) / sum;
+    if ((bits & 1) == 0) a = q;
+    if ((bits & 2) == 0) b = q;
+    if ((bits & 4) == 0) c = q;
+    if ((bits & 8) == 0) d = q;
+    if ((bits & 16) == 0) e = q;
+    if ((bits & 32) == 0) g = q;
+    if ((bits & 64) == 0) l = q;
+    if ((bits & 128) == 0) m = q;
+    scaleSlope = min(4.0, 1.0 / sum);
+  }`;
 
 /** Sample the material frame before skinning. Trilinear derivatives give
  * the normal correction without another texture lookup. */
@@ -30,10 +61,13 @@ vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   vec2 f = uv - vec2(cell);
   int stepY = dim.x * dim.z;
   int o = start + 1 + dim.y + j * stepY + cell.y * dim.x + cell.x;
-  vec3 a = op2Extra(o).xyz, b = op2Extra(o + 1).xyz;
+  vec4 low = op2Extra(o);
+  vec3 a = low.xyz, b = op2Extra(o + 1).xyz;
   vec3 c = op2Extra(o + dim.x).xyz, d = op2Extra(o + dim.x + 1).xyz;
   vec3 e = op2Extra(o + stepY).xyz, g = op2Extra(o + stepY + 1).xyz;
   vec3 l = op2Extra(o + stepY + dim.x).xyz, m = op2Extra(o + stepY + dim.x + 1).xyz;
+  float scaleSlope = 1.0;
+  ${Gore6.tissue && Gore6.cutting ? divided : ''}
   vec3 front = mix(a, b, f.x), back = mix(c, d, f.x);
   vec3 frontUp = mix(e, g, f.x), backUp = mix(l, m, f.x);
   vec3 base = mix(front, back, f.y), upper = mix(frontUp, backUp, f.y);
@@ -42,7 +76,7 @@ vec3 op2Volume(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   vec2 drift = (p.xz - row.xy) * (up.zw - lo.zw) - (up.xy - lo.xy) * row.zw;
   vec3 dy = upper - base + dx * drift.x + dz * drift.y;
   vec3 slope = vec3(dot(dx, nrm) * row.z, dot(dy, nrm) * h.y, dot(dz, nrm) * row.w);
-  tilt -= clamp(slope, vec3(-0.24), vec3(0.24)) * weight;
+  tilt -= clamp(slope * scaleSlope, vec3(-0.24), vec3(0.24)) * weight;
   return mix(base, upper, fy) * weight;
 }
 `;

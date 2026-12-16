@@ -492,7 +492,8 @@ class TearBuilder {
 /** Newest distinct patches first. All openings still take part in the shader and edge test. */
 export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
-                             lines?: readonly DamageCell[], interior?: THREE.BufferGeometry): THREE.BufferGeometry | null {
+                             lines?: readonly DamageCell[], interior?: THREE.BufferGeometry,
+                             cuts?: SurfaceWoundBook['materialCuts']): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -516,7 +517,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
   }
   const mesh = new TearBuilder(Gore5.fracture && Gore4.tissue ? interior : undefined);
   const live = mouths.slice(0, MAX_PATCHES);
-  const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells) : undefined;
+  const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells, cuts) : undefined;
   for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
   if (lines) for (let j = 0; j < Math.min(lines.length, DRAW_CUTS); j++) mesh.incision(g, d, first, lines[j]!, hidden);
   const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
@@ -539,7 +540,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
 export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, book: SurfaceWoundBook, data: Float32Array,
                          first: number, close: boolean, hidden?: Uint8Array): void {
   const cells = Gore4.anatomy ? book.cells : undefined;
-  const fractured = cells && writeStrata(data, first, cells);
+  const fractured = cells && writeStrata(data, first, cells, close ? book.incisions : undefined);
   if (Gore4.tissue && (!book.hasPatches || book.refit)) {
     // A recycled slot must not inherit a binding from a retired opening.
     const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
@@ -562,7 +563,7 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     try {
       if (isolate) Math.random = geometryIds;
       g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? inside.geometry : undefined) : null;
+        fractured ? inside.geometry : undefined, book.materialCuts) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;

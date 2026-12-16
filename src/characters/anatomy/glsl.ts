@@ -10,6 +10,7 @@ import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
 import { VOLUME_TEXELS } from './volumeShape';
 import { volumeVertex } from './volumeVertex';
 import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
@@ -164,6 +165,7 @@ export const WOUND_COMMON = /* glsl */ `
 ${Gore4.tissue ? '#define OP2_TISSUE' : ''}
 #ifdef OP2_TISSUE
 #define OP2_STRATA_BASE ${EXTRA_STRATA}
+${Gore6.cutting ? '#if defined(OP2_TORN_SURFACES) && !defined(OP2_FAR)\n#define OP2_CUT_BANKS\n#endif' : ''}
 #ifdef OP2_TORN_SURFACES
 varying float vLimbBlend;
 #endif

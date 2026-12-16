@@ -1,19 +1,23 @@
 import { DevFlags } from '../core/devflags';
 import { Gore5 } from '../core/gore5';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { cutsSolid, lineLoad, MaterialCuts, type SectionCuts } from './anatomy/cutField';
 import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
 import { BodyVolumes, type VolumeState } from './anatomy/volumeField';
 import { VOLUME_TEXELS, type VolumeShape } from './anatomy/volumeShape';
 import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
-import { canLoad, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
+import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
 import { crossCut, incision, sameCut } from './anatomy/incision';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
 
 const EMPTY: readonly DamageCell[] = [];
-type SurfaceSnapshot = ReturnType<WoundBook['save']> & { damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[] };
+type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
+  damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
+};
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
@@ -26,6 +30,8 @@ export class SurfaceWoundBook extends WoundBook {
   private damage?: DamageMemory;
   private tissue?: TissueField;
   private bulk?: BodyVolumes;
+  private cuts?: MaterialCuts;
+  get materialCuts(): MaterialCuts | undefined { return this.cuts; }
   private scope = -1;
 
   private volume(): BodyVolumes | undefined {
@@ -91,13 +97,32 @@ export class SurfaceWoundBook extends WoundBook {
     const marks = family ? this.marks() : this.identity;
     if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
     const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
-    if (Gore4.tissue && cell && canLoad(cell, wound)) {
+    const shapes = this.anatomy?.volumes;
+    let sweep = false;
+    if (Gore6.tissue && Gore6.cutting && shapes && cell && bone >= 0 &&
+        (this.scope & (1 << bone)) && !this.hidden?.[bone] && cutsSolid(cell, wound)) {
+      this.cuts ??= new MaterialCuts(shapes);
+      this.cuts.strike(cell, wound);
+      if (this.bulk) this.bulk.cuts = this.cuts;
+      sweep = lineLoad(wound);
+    }
+    if (this.cuts && cell) {
+      if (sweep) {
+        for (const c of this.cells) if (c.bone === bone && cutSpokes(c, this.cuts)) this.refit = true;
+        this.tissue?.reconnect();
+      } else if (cutSpokes(cell, this.cuts)) this.refit = true;
+    }
+    if (Gore4.tissue && cell && (canLoad(cell, wound) || sweep)) {
       this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
       const admitted = close && DevFlags.cavitation > 0;
       const bulk = admitted ? this.volume() : undefined;
-      if (bulk?.coupled) this.tissue.connect(bulk);
-      this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
-      bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel);
+      if (bulk?.coupled) {
+        bulk.cuts = this.cuts;
+        this.tissue.connect(bulk);
+      }
+      if (!sweep) this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
+      bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep);
+      if (sweep && bulk?.coupled) this.tissue.connect(bulk);
     }
     this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
@@ -140,6 +165,8 @@ export class SurfaceWoundBook extends WoundBook {
     this.scope = -1;
     this.identity?.fill(0);
     this.damage = undefined;
+    this.cuts = undefined;
+    if (this.bulk) this.bulk.cuts = undefined;
     this.incisions = undefined;
     this.lineRefit = false;
     this.damageRevision++;
@@ -158,10 +185,12 @@ export class SurfaceWoundBook extends WoundBook {
     if (!state) return;
     const volume = this.volume();
     if (!volume || (!volume.coupled && this.lastTissueAt === -Infinity)) return;
+    volume.cuts = this.cuts;
     volume.resume(now, state, this.scope, this.cells);
     if (volume.coupled && volume.born !== -Infinity) {
       this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
       this.tissue.connect(volume);
+      if (this.cuts) this.tissue.reconnect();
     }
   }
 
@@ -174,9 +203,14 @@ export class SurfaceWoundBook extends WoundBook {
     this.identity?.fill(0);
     if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
+    this.cuts = undefined;
+    if (this.bulk) this.bulk.cuts = undefined;
     if (chain) {
       this.scope = 0;
       for (let i = 0; i < Math.min(17, chain.length); i++) if (chain[i]) this.scope |= 1 << i;
+      if (from instanceof SurfaceWoundBook && from.cuts && this.anatomy?.volumes) {
+        this.cuts = new MaterialCuts(this.anatomy.volumes, from.cuts.sections.filter((c): c is SectionCuts => !!c), this.scope);
+      }
       if (now !== undefined && from instanceof SurfaceWoundBook) {
         this.resume(from.tissue?.capture(now, chain), now);
         this.resumeBulk(from.bulk?.capture(now, this.scope), now);
@@ -192,6 +226,10 @@ export class SurfaceWoundBook extends WoundBook {
     const saved: SurfaceSnapshot = super.save();
     if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
     if (this.damage) saved.damage = this.damage.save();
+    if (this.cuts) {
+      const cuts = this.cuts.save();
+      if (cuts) saved.cuts = cuts;
+    }
     const motion = now !== undefined ? this.tissue?.capture(now) : undefined;
     if (motion) saved.motion = motion;
     if (now !== undefined && (motion || this.bulk?.coupled)) {
@@ -209,6 +247,9 @@ export class SurfaceWoundBook extends WoundBook {
     this.identity?.fill(0);
     if (saved.identity) this.marks()?.set(saved.identity);
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
+    this.cuts = Gore6.tissue && Gore6.cutting && saved.cuts && this.anatomy?.volumes
+      ? new MaterialCuts(this.anatomy.volumes, saved.cuts) : undefined;
+    if (this.bulk) this.bulk.cuts = this.cuts;
     if (now !== undefined) {
       this.resume(saved.motion, now);
       this.resumeBulk(saved.bulk, now);

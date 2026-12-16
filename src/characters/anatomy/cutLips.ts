@@ -1,4 +1,5 @@
 import { Vector3 as V } from 'three';
+import { Gore6 } from '../../core/gore6';
 import type { DamageCell } from './damageMemory';
 import type { FibreSpan } from './fibreMotion';
 import { orderLine, ZONES } from './incision';
@@ -25,14 +26,18 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
   const seed = c.cx * 98.4 + c.cy * 53.8 + c.cz * 105.3;
   const depth = Math.min(0.028, 0.43 * c.depth);
   const stock = Math.min(0.034, c.radius);
+  const sculpt = Gore6.cutting, lost = 1 - c.muscle, wear = 1 - c.boneIntegrity;
+  const grain = (j: number) => 0.5 + 0.5 * Math.sin(seed + j * 4.11 + Math.sin(j * 6.9));
   for (let i = 0; i <= steps; i++) {
     const t = 1.94 * (i / steps - 0.5);
     // Same taper as op2Slot, with a short margin under the intact skin.
     const r = stock * Math.sqrt(1 - t * t) + 0.0015;
-    const edge = (side: number) => fit(at.copy(centre).addScaledVector(half, t).addScaledVector(width, side * (r + 0.004)));
+    const edge = (side: number) => {
+      const margin = sculpt ? 0.0026 + r * (grain(i * 1.37 + side) - 0.44) * (0.18 + 0.14 * lost) : 0.004;
+      return fit(at.copy(centre).addScaledVector(half, t).addScaledVector(width, side * (r + margin)));
+    };
     samples.push({ left: edge(-1), right: edge(1), r });
   }
-  const grain = (j: number) => 0.5 + 0.5 * Math.sin(seed + j * 4.11 + Math.sin(j * 6.9));
   const packet = (i: number) => (reverse ? 1 - i / steps : i / steps) * 0.049;
   for (let i = 0; i < steps; i++) {
     const a = samples[i]!, b = samples[i + 1]!, zone = i >> 1;
@@ -52,6 +57,25 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
           at.copy(root.bind).addScaledVector(width, -side * across).addScaledVector(normal, out);
           return add(root, at, mat, profile, turn);
         };
+        if (sculpt) {
+          // A cut edge has an exterior, a broken cross section, and torn
+          // material receding independently underneath. The rigid shell
+          // keeps a thin bevel while the soft backing withdraws further.
+          const grainAt = grain(j * 2.03 - side * 3.17);
+          const chip = (0.23 + 0.77 * grainAt) * (gone ? 0.27 : 1);
+          const lip = Math.min(0.009, r * 0.52) * (0.47 + 0.68 * turn);
+          const lift = lip * (rigid ? 0.72 : 0.4) * chip;
+          const mat = rigid ? 13 : 10;
+          const first = v(-0.004, -0.004, 0, mat);
+          v(-0.001, lift, 0.13, mat);
+          v(lip * chip, lift - 0.0018, 0.28, mat);
+          v(lip * (chip - 0.16), -0.004 - 0.15 * recess, 0.38, mat);
+          v(r * 0.25 + 0.003 * turn, -0.48 * recess, 0.52, 10);
+          v(r * (0.32 + 0.18 * grainAt), -0.85 * recess, 0.71, 10);
+          v(r * (0.67 + 0.17 * turn - 0.21 * lost), -recess - 0.006, 0.87, 10);
+          v(r * (0.68 + 0.29 * turn - 0.35 * wear), -recess - 0.016, 1, 10);
+          return first;
+        }
         const first = v(-0.002, -0.0034, 0, 10);
         v(0.005, rigid ? -0.0005 : 0.001 + 0.0012 * turn, 0.23, 10);
         v(0.006 + r * 0.21, -recess * 0.39, 0.52, 10);
@@ -59,7 +83,35 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
         v(0.005 + r * 0.58, -recess - 0.007, 1, 10);
         return first;
       };
-      strip(row(l, i), row(r, i + 1), 5);
+      strip(row(l, i), row(r, i + 1), sculpt ? 8 : 5);
+      if (sculpt && !gone && i > 0 && i < steps - 1) {
+        // One side can lose its inner bundle independently of the other.
+        // Its pole is behind the split plate, leaving the surface bevel
+        // and the torn deeper end free to part in different directions.
+        const tag = grain(i * 1.23 - side * 7);
+        if (tag > 0.17 + 0.48 * wear) {
+          const bundle = (root: T, dir: number) => {
+            const r = Math.min(a.r, b.r);
+            const sidePull = r * (0.34 + 0.51 * tag) * (1 - 0.32 * lost);
+            const crease = r * (0.39 + 0.16 * nick + 0.095 * dir);
+            const v = (t: number, bias: number) => {
+              at.copy(root.bind).addScaledVector(width, -side * (0.002 + 0.13 * r + t * sidePull))
+                .addScaledVector(normal, -crease + bias * r)
+                .addScaledVector(run, (0.009 * (tag - 0.5) - 0.004 * dir) * t);
+              return add(root, at, 14, t, 0.31 + tag * 0.56 + 0.08 * dir);
+            };
+            const start = v(0, -0.14);
+            v(0.39, 0.15);
+            v(0.82, 0.11 + 0.13 * tag);
+            v(1, -0.04);
+            v(0.94, -0.26);
+            return start;
+          };
+          const first = bundle(l, -1);
+          strip(first, bundle(r, 1), 5);
+          spans.push({ key: 'bundle/' + i + '/' + side, first, rows: 5, width: 2, delay: packet(i) + 0.016 });
+        }
+      }
       if (!peeled) continue;
       const fold = (root: T, sign: number) => {
         const strength = stock * (0.2 + 0.47 * nick) * (0.94 + sign * (0.11 + 0.13 * grain(i)));

@@ -1,6 +1,7 @@
 import { Gore6 } from '../../core/gore6';
 import { MaterialLinks, type MovingPatch } from './materialLinks';
-import type { Object3D, Vector3 } from 'three';
+import { Vector3, type Object3D } from 'three';
+import { sideOf, type MaterialCuts, type SectionCuts } from './cutField';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { regionOfBone, type VolumeShape } from './volumeShape';
@@ -35,7 +36,7 @@ function cap(a: Float32Array, n: number, limit: number): void {
  * motion. Material removed at older sites weakens pressure and shear here
  * even after those sites leave the detailed surface simulation. */
 function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, loss: number,
-    slide = 0, travel?: Vector3): void {
+    slide = 0, travel?: Vector3, plane?: Uint32Array): void {
   const y = clamp((c.cy - s.base) * s.invHeight, s.y - 1);
   const j = Math.min(Math.floor(y), s.y - 2), fy = y - j;
   const row = j * 4, r = s.rows;
@@ -47,6 +48,8 @@ function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, 
   const z = clamp((c.cz - cz) * dz + (s.z - 1) * 0.5, s.z - 1);
   const i = Math.min(Math.floor(x), s.x - 2), fx = x - i;
   const k = Math.min(Math.floor(z), s.z - 2), fz = z - k;
+  const code = plane?.[(j * s.z + k) * s.x + i];
+  const side = code ? sideOf(code, fx, fy, fz) : 255;
   const inv = 1 / (Math.max(fx, 1 - fx) * Math.max(fy, 1 - fy) * Math.max(fz, 1 - fz));
   // Oblique contacts shear the grid along the surviving surface. Strip
   // the normal component from travel so a frontal contact keeps its depth.
@@ -57,6 +60,7 @@ function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, 
   const iz = c.nz * inward + (travel?.z ?? 0) * slide;
   const { u, v } = m;
   for (let t = 0; t < 8; t++) {
+    if (!(side & (1 << t))) continue;
     const a = t & 1, b = t >> 1 & 1, d = t >> 2;
     const n = (((j + d) * s.z + k + b) * s.x + i + a) * 4;
     if (!u[n + 3]) continue;
@@ -75,13 +79,51 @@ function deposit(s: VolumeShape, m: VolumeState, c: DamageCell, amount: number, 
   }
 }
 
+const slit = new Vector3(), inward = new Vector3(), across = new Vector3(), offset = new Vector3();
+/** The finite sweep compresses the exposed side now. Opposing velocities
+ * separate the two banks over the next steps. Uncut links push back. */
+function sweep(s: VolumeShape, m: VolumeState, w: WoundSpec, force: number): void {
+  inward.set(w.nx, w.ny, w.nz).normalize();
+  slit.set(w.hx, w.hy, w.hz);
+  slit.addScaledVector(inward, -slit.dot(inward));
+  const half = slit.length();
+  slit.normalize();
+  across.crossVectors(slit, inward).normalize();
+  const { u, v } = m, p = s.positions;
+  for (let n = 0; n < u.length; n += 4) {
+    if (!u[n + 3]) continue;
+    const i = n / 4 * 3;
+    offset.set(p[i] - w.cx, p[i + 1] - w.cy, p[i + 2] - w.cz);
+    const x = Math.max(0, Math.abs(offset.dot(slit)) - half);
+    const y = offset.dot(across), z = offset.dot(inward);
+    const d2 = (x * x + y * y) / (w.radius + s.scale * 0.095) ** 2 +
+      (z / (0.068 * s.scale + w.depth * 0.78)) ** 2;
+    if (d2 >= 1) continue;
+    const kick = force * (1 - d2) * (0.65 + 0.35 * u[n + 3]);
+    offset.copy(inward).multiplyScalar(0.65).addScaledVector(slit, 0.42).multiplyScalar(kick);
+    u[n] += offset.x;
+    u[n + 1] += offset.y;
+    u[n + 2] += offset.z;
+    // The hot edge contracts as it cools. A cold edge pulls apart.
+    const pull = w.kind === WoundKind.sear ? -0.51 : 1.36;
+    offset.addScaledVector(across, (y < 0 ? -1 : 1) * kick * pull);
+    v[n] += offset.x;
+    v[n + 1] += offset.y;
+    v[n + 2] += offset.z;
+    cap(u, n, 0.018 * s.scale);
+    cap(v, n, 0.009 * s.scale);
+  }
+}
+
 /** Fixed-step linearized elasticity about the animated bind pose. Shear
  * travels along edges. Pressure resists volume change across all eight
  * corners at once. Both terms exchange equal and opposite momentum. */
-function solve(s: VolumeShape, m: VolumeState): void {
+function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts): void {
   const { u, v } = m, { links, corners: g, anchoring } = s;
   for (let t = 0; t < links.length; t += 2) {
-    const a = links[t], b = links[t + 1], k = 0.058 * Math.min(u[a + 3], u[b + 3]);
+    const a = links[t], b = links[t + 1];
+    const k = 0.058 * Math.min(u[a + 3], u[b + 3]) * (cuts ? 1 - cuts.edge[t >> 1] / 255 : 1);
+    if (!k) continue;
     for (let d = 0; d < 3; d++) {
       const force = (u[b + d] - u[a + d]) * k;
       v[a + d] += force;
@@ -96,7 +138,7 @@ function solve(s: VolumeShape, m: VolumeState): void {
       strain += g[h + 1] * u[a] + g[h + 2] * u[a + 1] + g[h + 3] * u[a + 2];
     }
     if (!support) continue;
-    const pressure = -0.23 * strain * support;
+    const pressure = -0.23 * strain * support * (cuts ? 1 - cuts.pressure[t >> 5] / 255 : 1);
     for (let h = t; h < t + 32; h += 4) {
       const a = g[h];
       v[a] += g[h + 1] * pressure;
@@ -132,6 +174,7 @@ function fresh(m: VolumeState, now: number): boolean {
 }
 
 export class BodyVolumes {
+  cuts?: MaterialCuts;
   // Cold limbs only test their root. A transmitted impulse wakes the
   // relevant grid without creating a wound or resetting its clock.
   private readonly grid: (VolumeState | undefined)[] = [];
@@ -190,10 +233,10 @@ export class BodyVolumes {
   step(time: number, patches: readonly MovingPatch[], rest: readonly Vector3[]): void {
     if (!this.links || !this.active.length) return;
     this.advance(time, this.scope);
-    this.links.begin(this.grid, patches, rest, this.scope, this.hidden);
+    this.links.begin(this.grid, patches, rest, this.scope, this.hidden, this.cuts);
     for (const m of this.active) {
       m.clock = time;
-      if (m.hot) solve(this.shapes[m.region], m);
+      if (m.hot) solve(this.shapes[m.region], m, this.cuts?.sections[m.region]);
     }
     this.links.end();
   }
@@ -240,13 +283,13 @@ export class BodyVolumes {
     if (refresh) for (const site of cells) {
       if (!site.surface || regionOfBone(site.bone) !== s.region || !(mask & (1 << site.bone)) || this.hidden?.[site.bone]) continue;
       const loss = (1 - site.skin) * 0.14 + (1 - site.muscle) * 0.5 + (site.breaks ? 0.1 : 0);
-      if (loss) deposit(s, m, site, 0, loss);
+      if (loss) deposit(s, m, site, 0, loss, 0, undefined, this.cuts?.sections[s.region]?.plane);
     }
     return m;
   }
 
   hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
-      mask: number, travel?: Vector3): void {
+      mask: number, travel?: Vector3, line = false): void {
     const region = regionOfBone(c.bone), s = this.shapes[region];
     if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
     this.scope = mask;
@@ -262,9 +305,10 @@ export class BodyVolumes {
     const energy = broad ? (this.links ? 2.1 : 1.35) :
       family === Family.edge || family === Family.spread ? 0.7 : 1;
     const force = Math.min(0.006, 0.0016 + w.radius * 0.056 + w.depth * 0.006) * energy * s.scale;
+    if (line) return sweep(s, m, w, force * 1.4);
     const edge = family === Family.edge || w.kind === WoundKind.gash;
     deposit(s, m, c, force * (w.kind === WoundKind.exit ? -0.58 : edge ? 0.53 : 1), 0,
-      force * (edge ? 0.94 : 0.43), travel);
+      force * (edge ? 0.94 : 0.43), travel, this.cuts?.sections[s.region]?.plane);
   }
 
   update(now: number, close: boolean, mask: number): void {
@@ -277,7 +321,12 @@ export class BodyVolumes {
       this.data[at + 1] = s.invHeight;
       this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
       this.data.set(s.rows, at + 4);
-      this.data.set(m.u, at + 4 + s.rows.length);
+      const base = at + 4 + s.rows.length;
+      this.data.set(m.u, base);
+      const plane = this.cuts?.sections[m.region]?.plane;
+      if (plane) for (let i = 0; i < plane.length; i++) {
+        if (plane[i] && m.u[4 * i + 3]) this.data[base + 4 * i + 3] = -plane[i];
+      }
     }
   }
 

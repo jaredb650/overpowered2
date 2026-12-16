@@ -33,6 +33,10 @@ export class VolumeShape {
   readonly invHeight: number;
   readonly corners: Float32Array;
   readonly links: Uint16Array;
+  /** Once per archetype. A cut intersects the actual, sloping material
+   * edges, including those shared between two pressure cells. */
+  readonly positions: Float32Array;
+  readonly cellEdges: Uint16Array;
   readonly rows: Float32Array;
   readonly bones: Uint8Array;
   readonly anchoring: Float32Array;
@@ -48,6 +52,8 @@ export class VolumeShape {
     this.rows = new Float32Array(y * 4);
     this.bones = new Uint8Array(y);
     this.anchoring = new Float32Array(x * y * z);
+    this.positions = new Float32Array(x * y * z * 3);
+    const edgeAt = new Uint16Array(this.positions.length);
     let mask = 0;
     const edges: number[] = [];
     for (let j = 0; j < y; j++) {
@@ -57,17 +63,22 @@ export class VolumeShape {
       this.rows.set([s.x, s.z, (x - 1) / (2 * s.rx), (z - 1) / (2 * s.rz)], j * 4);
       for (let k = 0; k < z; k++) for (let i = 0; i < x; i++) {
         const n = (j * z + k) * x + i;
+        this.positions[3 * n] = s.x + (2 * i / (x - 1) - 1) * s.rx;
+        this.positions[3 * n + 1] = this.base + j / this.invHeight;
+        this.positions[3 * n + 2] = s.z + (2 * k / (z - 1) - 1) * s.rz;
         const r2 = (2 * i / (x - 1) - 1) ** 2 + (2 * k / (z - 1) - 1) ** 2;
         // An embedded core and the ends of each sleeve resist translation.
         this.anchoring[n] = 0.03 + 0.065 * Math.max(0, 1 - r2) + (j === 0 || j === y - 1 ? 0.04 : 0);
-        if (i) edges.push(4 * n, 4 * (n - 1));
-        if (k) edges.push(4 * n, 4 * (n - x));
-        if (j) edges.push(4 * n, 4 * (n - z * x));
+        if (i) { edgeAt[n * 3] = edges.length / 2; edges.push(4 * n, 4 * (n - 1)); }
+        if (k) { edgeAt[n * 3 + 1] = edges.length / 2; edges.push(4 * n, 4 * (n - x)); }
+        if (j) { edgeAt[n * 3 + 2] = edges.length / 2; edges.push(4 * n, 4 * (n - z * x)); }
       }
     }
     this.links = Uint16Array.from(edges);
     this.mask = mask;
     this.corners = new Float32Array((x - 1) * (y - 1) * (z - 1) * 8 * 4);
+    this.cellEdges = new Uint16Array(this.corners.length / 32 * 12);
+    let face = 0;
     let at = 0;
     for (let j = 0; j < y - 1; j++) {
       const a = sections[j]!, b = sections[j + 1]!;
@@ -82,7 +93,11 @@ export class VolumeShape {
           const u = c & 1, v = c >> 1 & 1, w = c >> 2;
           const gx = (2 * u - 1) / dx, gz = (2 * v - 1) / dz;
           const gy = (2 * w - 1 - gx * driftX - gz * driftZ) * this.invHeight;
-          this.corners[at++] = 4 * (((j + w) * z + k + v) * x + i + u);
+          const vertex = ((j + w) * z + k + v) * x + i + u;
+          this.corners[at++] = 4 * vertex;
+          if (u) this.cellEdges[face++] = edgeAt[vertex * 3];
+          if (v) this.cellEdges[face++] = edgeAt[vertex * 3 + 1];
+          if (w) this.cellEdges[face++] = edgeAt[vertex * 3 + 2];
           this.corners[at++] = gx;
           this.corners[at++] = gy;
           this.corners[at++] = gz;

@@ -10,6 +10,7 @@ import { Vector3 as V } from 'three';
 import { Gore5 } from '../../core/gore5';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { BodyVolumes } from './volumeField';
+import type { MaterialCuts } from './cutField';
 import type { DamageCell } from './damageMemory';
 import { adjacentSite, collectSheet, TissueCoupling, TissueNetwork } from './tissueCoupling';
 import { WoundKind, WoundRegion, type WoundSpec } from './wounds';
@@ -84,6 +85,21 @@ export function splitAt(c: DamageCell, dir: V, deep = false): number {
 
 const load = rest.map(() => new V());
 const patchRadius = (c: DamageCell) => Math.min(0.144, 0.058 + 1.42 * c.radius);
+
+/** Rupture spokes on the same side as the fitted cut. Otherwise a single
+ * overlapping high-detail patch could reconnect the separated material. */
+export function cutSpokes(c: DamageCell, cuts: MaterialCuts): boolean {
+  if (!c.surface || c.breaks === 65535) return false;
+  frame(c);
+  const prev = c.breaks, size = patchRadius(c);
+  for (let h = 0; h < 16; h++) {
+    if (c.breaks & (1 << h)) continue;
+    const p = rest[1 + h + (h >> 3)]!;
+    u.copy(x).multiplyScalar(p.x).addScaledVector(y, p.y).addScaledVector(z, p.z * 0.24);
+    if (cuts.crosses(c, c.cx + u.x * size, c.cy + u.y * size, c.cz + u.z * size)) c.breaks |= 1 << h;
+  }
+  return c.breaks !== prev;
+}
 
 /** Displace the current material, including the incoming motion left
  * from a recent contact. Use the same steps at every detail level. */
@@ -273,6 +289,9 @@ export class TissueField {
       this.dirty = true;
     }
   }
+  reconnect(): void {
+    this.network?.bind(this.ordered, undefined, this.coupled?.cuts);
+  }
   private uploaded = 0;
   constructor(private readonly data: Float32Array, private readonly first: number) {}
 
@@ -377,7 +396,7 @@ export class TissueField {
     }
     // Keep disconnected motion playing when there is capacity.
     for (const p of this.patches) if (p.cell && !this.sheet.includes(p.cell)) this.ordered.push(p);
-    this.network!.bind(this.ordered, rest);
+    this.network!.bind(this.ordered, rest, this.coupled?.cuts);
   }
 
   update(now: number, close = true): boolean {

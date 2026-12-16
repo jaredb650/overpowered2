@@ -836,7 +836,14 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           #endif
         } else layer = 0.0;
         #endif
+        // Repeat passes can be coincident. The surviving material record
+        // belongs to the newest representative of this line.
+        #ifdef OP2_CUT_BANKS
+        bool turned = kind == OP2_GASH && op2Extra(OP2_STRATA_BASE + i).w < 0.0;
+        if (m < edge || (turned && m < edge + 0.001)) {
+        #else
         if (m < edge) {
+        #endif
           edge = m;
           edgeAt = t0.xyz;
           edgeAxis = axis;
@@ -856,6 +863,14 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edgeGash = kind == OP2_GASH ? 1.0 : 0.0;
           edgeSear = kind == OP2_SEAR ? 1.0 : 0.0;
           funnel = kind == OP2_GASH ? min(radius * 0.85, 0.030) : min(radius * 0.6, 0.022);
+          #ifdef OP2_CUT_BANKS
+          if (turned) {
+            // The actual turned edge supplies the wall for this slot.
+            // Retain only the short overlap tucked beneath the outside.
+            funnel = min(0.0026, radius * 0.15);
+            rimWidth = clamp(radius * 0.21, 0.003, 0.006);
+          }
+          #endif
           if (cranial) funnel = min(radius * 0.35, 0.019);
           // Carry the cut wall further around the turning silhouette. Otherwise the camera
           // can look through the gap between a hood or mask and the smaller skull behind it.

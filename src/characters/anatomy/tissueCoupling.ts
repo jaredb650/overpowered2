@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three';
 import type { DamageCell } from './damageMemory';
+import type { MaterialCuts } from './cutField';
 import { WoundKind, WoundRegion } from './wounds';
 
 /** Lower costs indicate shorter strips of surviving material. Keep both
@@ -165,7 +166,7 @@ export class TissueNetwork {
   private readonly degree: number[] = [];
   private count = 0;
 
-  bind(patches: readonly (MaterialPatch & { project(): void })[], rest?: readonly V[]): void {
+  bind(patches: readonly (MaterialPatch & { project(): void })[], rest?: readonly V[], cuts?: MaterialCuts): void {
     this.count = 0;
     const n = patches.length;
     for (let i = 0; i < n; i++) this.degree[i] = 0;
@@ -175,7 +176,7 @@ export class TissueNetwork {
       for (let j = i + 1; j < n; j++) {
         const b = patches[j]!.cell;
         if (!b) continue;
-        if (!Number.isFinite(stripCost(a, b, patches))) continue;
+        if (!Number.isFinite(stripCost(a, b, patches)) || cuts?.crosses(a, b.cx, b.cy, b.cz)) continue;
         const edge = this.edges[this.count++] ??= { link: new TissueCoupling(), i, j, share: 1 };
         edge.i = i; edge.j = j;
         edge.link.bind(patches[i], patches[j]);

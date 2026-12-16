@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
+import { DRAW_CUTS } from './incision';
 import { EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { MAX_WOUNDS, WoundRegion } from './wounds';
 import type { DamageCell } from './damageMemory';
@@ -18,7 +20,7 @@ const clamp = THREE.MathUtils.clamp;
  * never copied as a substitute for the source cells. A fresh or recycled slot
  * must not inherit a neighbour's tunnel through the muscle. Return whether
  * a hard section needs fitting, without scanning the book a second time. */
-export function writeStrata(data: Float32Array, first: number, cells: readonly DamageCell[]): boolean {
+export function writeStrata(data: Float32Array, first: number, cells: readonly DamageCell[], lines?: readonly DamageCell[]): boolean {
   if (!Gore4.anatomy) return false;
   const base = first + (EXTRA_STRATA - EXTRA_WOUNDS) * 4;
   if (base + MAX_WOUNDS * 4 > data.length) return false;
@@ -38,6 +40,17 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
     data[o + 1] = cell.fracture;
     data[o + 2] = cell.boneIntegrity;
     data[o + 3] = 1 + (Gore4.tissue ? cell.breaks : 0);
+  }
+  // Negative records belong to the active fitted cuts. Keep untagged
+  // scripted openings and recycled slots on their original shading.
+  if (Gore6.cutting && lines) for (let i = 0; i < Math.min(lines.length, DRAW_CUTS); i++) {
+    const line = lines[i]!;
+    if (line.slot < 0) continue;
+    const o = base + 4 * line.slot;
+    data[o] = 1 - line.muscle;
+    data[o + 1] = line.fracture;
+    data[o + 2] = 1 - line.boneIntegrity;
+    data[o + 3] = -1 - line.breaks;
   }
   return fractured && Gore4.tissue && Gore5.fracture;
 }

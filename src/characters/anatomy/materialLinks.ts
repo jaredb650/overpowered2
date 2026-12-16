@@ -4,6 +4,7 @@
  * Changing a pose does not by itself load a spring.
  */
 import { Matrix4, Quaternion, Vector3 as V, type Object3D } from 'three';
+import { splitBasis, type MaterialCuts } from './cutField';
 import type { MaterialPatch } from './tissueCoupling';
 import type { VolumeState } from './volumeField';
 import { regionOfBone, type VolumeShape } from './volumeShape';
@@ -15,6 +16,7 @@ const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
 class Basis {
   readonly at = new Uint16Array(8);
   readonly w = new Float32Array(8);
+  private intact?: Float32Array;
   bind(s: VolumeShape, x: number, y: number, z: number): void {
     const yf = clamp((y - s.base) * s.invHeight, s.y - 1);
     const j = Math.min(s.y - 2, Math.floor(yf)), b = yf - j;
@@ -31,6 +33,15 @@ class Basis {
       this.at[h] = 4 * (((j + (h >> 2)) * s.z + k + ((h >> 1) & 1)) * s.x + i + (h & 1));
       this.w[h] = (h & 1 ? a : 1 - a) * (h & 2 ? c : 1 - c) * (h & 4 ? b : 1 - b);
     }
+  }
+
+  /** A fitted joint can be shared by bodies with different cut histories.
+   * Always start from the immutable rest weights. */
+  restrict(plane: Uint32Array | undefined): void {
+    if (this.intact) this.w.set(this.intact);
+    if (!plane?.[this.at[0] >> 2]) return;
+    this.intact ??= this.w.slice();
+    splitBasis(plane, this.at[0] >> 2, this.w);
   }
 
   gather(u: Float32Array, p: V): number {
@@ -89,7 +100,7 @@ class Seam {
     }
   }
 
-  exchange(body: VolumeState, limb: VolumeState, bones?: readonly Object3D[]): void {
+  exchange(body: VolumeState, limb: VolumeState, bones?: readonly Object3D[], plane?: Uint32Array): void {
     if ((!limb.hot && !body.hot) || !limb.u[this.start + 3]) return;
     const left = bones?.[this.owner], right = bones?.[this.root];
     if (left && right) {
@@ -105,6 +116,7 @@ class Seam {
     }
     for (let i = 0; i < this.rows.length; i++) {
       const a = this.start + 4 * i, basis = this.rows[i];
+      basis.restrict(plane);
       const k = basis.gather(body.u, strain) * limb.u[a + 3];
       if (k <= 0) continue;
       basis.gather(body.v, vel);
@@ -139,7 +151,7 @@ class Binding {
   private at = 0;
   private strength = 0;
 
-  attach(p: MovingPatch, r: V, n: number, s: VolumeShape, m: VolumeState, strength: number): void {
+  attach(p: MovingPatch, r: V, n: number, s: VolumeShape, m: VolumeState, strength: number, plane?: Uint32Array): void {
     this.patch = p;
     this.state = m;
     this.at = n;
@@ -148,6 +160,7 @@ class Binding {
     // cannot walk through its own backing to a different rest cell.
     diff.copy(x).multiplyScalar(r.x).addScaledVector(y, r.y).addScaledVector(z, r.z * 0.24);
     this.basis.bind(s, c.cx + diff.x * p.radius, c.cy + diff.y * p.radius, c.cz + diff.z * p.radius);
+    if (plane) splitBasis(plane, this.basis.at[0] >> 2, this.basis.w);
     this.strength = this.basis.gather(m.u, diff) * strength;
     this.basis.gather(m.v, this.before);
     diff.subVectors(p.p[n], r).multiplyScalar(0.125);
@@ -188,7 +201,7 @@ export class MaterialLinks {
   }
 
   begin(regions: readonly (VolumeState | undefined)[], patches: readonly MovingPatch[], rest: readonly V[],
-      mask: number, hidden?: Uint8Array): void {
+      mask: number, hidden?: Uint8Array, cuts?: MaterialCuts): void {
     this.count = 0;
     for (const p of patches) {
       const c = p.cell;
@@ -199,14 +212,14 @@ export class MaterialLinks {
       for (const n of anchors) {
         if (n === 9 ? !c.muscle : (c.breaks & (1 << (n - 2)))) continue;
         const link = this.bindings[this.count++] ??= new Binding();
-        link.attach(p, rest[n], n, this.shapes[region], m, n === 9 ? c.muscle : support);
+        link.attach(p, rest[n], n, this.shapes[region], m, n === 9 ? c.muscle : support, cuts?.sections[region]?.plane);
       }
     }
     for (let i = 0; i < this.count; i++) this.bindings[i].push();
     const trunk = regions[0];
     if (trunk) for (let i = 0; i < this.seams.length; i++) {
       const branch = regions[i + 1];
-      if (branch) this.seams[i].exchange(trunk, branch, this.bones);
+      if (branch) this.seams[i].exchange(trunk, branch, this.bones, cuts?.sections[0]?.plane);
     }
   }
 

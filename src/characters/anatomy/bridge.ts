@@ -2,6 +2,7 @@
  * exposed skin and a narrower cord below it follow different broken spokes. */
 import { Vector3 as V } from 'three';
 import type { DamageCell } from './damageMemory';
+import type { MaterialCuts } from './cutField';
 import type { FibreSpan } from './fibreMotion';
 import { Gore5 } from '../../core/gore5';
 import { adjacentSite, stripCost } from './tissueCoupling';
@@ -20,7 +21,7 @@ type Vertex<T> = (root: T, at: V, material: number, t: number, tone: number) => 
 /** Give each seam to the older cell, even when a new impact changes
  * the order of shader slots. Keep a bounded set of short, non-skipping
  * connections so one opening can retain a separate bridge on each side. */
-export function matchBridges<T extends Opening>(visible: readonly T[], cells: readonly DamageCell[]): Map<T, T[]> {
+export function matchBridges<T extends Opening>(visible: readonly T[], cells: readonly DamageCell[], cuts?: MaterialCuts): Map<T, T[]> {
   const pairs = new Map<T, T[]>();
   const candidates: { left: T; right: T; cost: number; from: number; to: number }[] = [];
   for (const m of visible) {
@@ -38,7 +39,7 @@ export function matchBridges<T extends Opening>(visible: readonly T[], cells: re
       const b = n.cell;
       if (!b || !b.tear || n.outward.dot(m.outward) <= 0.75 || Math.min(a.muscle, b.muscle) < 0.04) continue;
       const to = cells.indexOf(b);
-      if (from >= to) continue;
+      if (from >= to || cuts?.crosses(a, b.cx, b.cy, b.cz)) continue;
       const cost = stripCost(a, b, visible);
       if (Number.isFinite(cost)) candidates.push({ left: m, right: n, cost, from, to });
     }

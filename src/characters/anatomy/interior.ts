@@ -281,6 +281,9 @@ float sGore = 0.0, sChannel = 0.0;
 float sHole = 1.0;
 #ifdef OP2_TORN_SURFACES
 float sRecess = 0.0;
+#ifdef OP2_CUT_BANKS
+float sSlit = 0.0;
+#endif
 #ifdef OP2_STRATA
 float sExposed = 0.0;
 float sBroken = 0.0;
@@ -326,6 +329,18 @@ if (vWoundNear > 0.0) {
       past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
     }
     #ifdef OP2_TORN_SURFACES
+    #ifdef OP2_CUT_BANKS
+    if (kind == OP2_GASH && ((code >> 3) & vRegion) != 0 && along > -0.035 && along < depth + 0.038) {
+      vec4 loss = op2Extra(OP2_STRATA_BASE + i);
+      if (loss.w < 0.0 && radius > 0.0001) {
+        float r = (dist + past) / radius + (micro.a - 0.5) * 0.17 + (macro.r - 0.5) * 0.14;
+        float vein = 0.11 * (micro.r - 0.5) + 0.06 * (macro.a - 0.5);
+        float behind = 1.0 - smoothstep(depth * 0.38, depth + 0.004, along);
+        sSlit = max(sSlit, 1.0 - smoothstep(0.64, 1.26, r));
+        if (vPart == ${Part.muscle} && r < (0.14 + 0.56 * loss.x + vein) * behind) discard;
+      }
+    }
+    #endif
     if ((code >> OP2_TEAR_SHIFT) > 0 && ((code >> 3) & vRegion) != 0 && along > -0.027 && along < depth + 0.025) {
       radius += float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
       // Do not let a broad, low-detail muscle poke through the fitted wall.
@@ -573,6 +588,22 @@ if (vPart == ${Part.tear}) {
       if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
       sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
       sLight = 0.46;
+    #ifdef OP2_CUT_BANKS
+    } else if (vSub == 13) {
+      float nick = smoothstep(0.18, 0.30, t + micro.b * 0.07);
+      float bevel = 1.0 - smoothstep(0.008, 0.046, abs(t - 0.235 - 0.035 * fibre));
+      float wet = smoothstep(0.26, 0.4, t + 0.05 * micro.a);
+      sAlb = mix(vTint * 0.41, vec3(0.096, 0.105, 0.114), nick);
+      sAlb = mix(sAlb, vec3(0.063, 0.002, 0.005), wet);
+      sAlb += vec3(0.27, 0.25, 0.20) * bevel * (0.4 + 0.6 * ridges);
+      sLight = 0.79 - t;
+    } else if (vSub == 14) {
+      float crest = 1.0 - smoothstep(0.035, 0.46, abs(t - 0.57 + 0.14 * micro.g));
+      float core = 0.28 + 0.68 * ridges + 0.16 * highlight;
+      sAlb = mix(vec3(0.033, 0.001, 0.002), vec3(0.34, 0.007, 0.016), crest) * core;
+      sAlb += vec3(0.28, 0.062, 0.027) * smoothstep(0.61, 0.85, t) * highlight;
+      sLight = 0.18 + 0.27 * crest;
+    #endif
     } else if (vSub == 10) {
       // The sliced exterior rolls into a darker, pleated recess. Narrow
       // edges take the colour of the remaining cloth or exposed plating.
@@ -780,6 +811,13 @@ if (sExposed > 0.0) {
   sRecess *= 1.0 - 0.59 * sExposed;
   sChannel = max(sChannel, 0.85 * sExposed);
 }
+#ifdef OP2_CUT_BANKS
+if (isBone && sSlit > 0.0) {
+  float pulp = smoothstep(0.28, 0.84, micro.r * 0.71 + macro.a * 0.29);
+  sAlb = mix(sAlb, vec3(0.20, 0.036, 0.021) * (0.44 + 0.98 * pulp),
+    sSlit * (0.36 + 0.44 * pulp) * (1.0 - sChar));
+}
+#endif
 #ifdef OP2_SECTIONS
 if (vPart == ${Part.bone} && vSub == ${BoneSection.code}) {
   // Begin in the uncut bone's finish. Leave pale ridges on the new shell
@@ -818,6 +856,14 @@ totalEmissiveRadiance += sGlow + vec3(0.32, 0.48, 0.72) * (pow(1.0 - saturate(do
 const FRAG_AO = /* glsl */ `
 {
   #ifdef OP2_TORN_SURFACES
+  #ifdef OP2_CUT_BANKS
+  if (vPart != ${Part.tear} && sSlit > 0.0) {
+    sLight *= 1.0 - sSlit * (isBone ? 0.76 : 0.78);
+    sChannel = max(sChannel, sSlit);
+    reflectedLight.directSpecular *= 1.0 - 0.73 * sSlit;
+    reflectedLight.indirectSpecular *= 1.0 - 0.76 * sSlit;
+  }
+  #endif
   if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
   if (vPart == ${Part.tear} || sRecess > 0.0) {
     float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
