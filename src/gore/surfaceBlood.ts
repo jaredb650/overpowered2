@@ -28,6 +28,7 @@ import {
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand, SeededRandom } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { Gore12 } from '../core/gore12';
 import { Gore6 } from '../core/gore6';
 import type { BloodField } from './blood';
 import type { ContactHost } from './wetPairs';
@@ -630,9 +631,10 @@ const _ga = new THREE.Vector3();
 const _gb = new THREE.Vector3();
 const _gq = new THREE.Quaternion();
 const _invBoneMat = new THREE.Matrix4();
-const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08 };
-const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18 };
+const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08, localVariation: false };
+const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18, localVariation: false };
 const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12, localVariation: false };
+const FLOW_SEED = 0x1ea51c47, CUE_SEED = 0x9bf63c28;
 const SOAK_SEED = 0x769ac63d;
 const _sv = new THREE.Vector3();
 const _sv2 = new THREE.Vector3();
@@ -658,6 +660,8 @@ export class SurfaceBloodField {
   // A support can release a body a few frames earlier. Its first pool
   // must not shift an unrelated shot between the two landing times.
   private readonly soak = new SeededRandom();
+  private readonly flow = new SeededRandom();
+  private readonly cues = new SeededRandom();
   private pool: BloodSurfacePool | null = null;
   private poolWired = false;
   private lastWoundAudioAt = -10;
@@ -691,8 +695,20 @@ export class SurfaceBloodField {
   ) {
     this.pool = overridePool;
     this.soak.seed(SOAK_SEED);
+    this.flow.seed(FLOW_SEED);
+    this.cues.seed(CUE_SEED);
     this.gear = new GearBlood(ctx);
     if (blood.contacts?.motion) blood.contacts.walker = this;
+  }
+
+  // A change of support or visibility can change which emitter runs
+  // first. Keep the walk, sound choice and gameplay draws independent.
+  private flowRange(lo: number, hi: number): number {
+    return Gore12.runoff ? lo + (hi - lo) * this.flow.next() : rand(lo, hi);
+  }
+
+  private cue(): number {
+    return Gore12.foley ? this.cues.next() : Math.random();
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
@@ -764,7 +780,8 @@ export class SurfaceBloodField {
     t.layer = layer;
     t.soakLevel = 0;
     t.lastSoakAt = -10;
-    const next = trackKind === 'pool' && Gore6.continuity ? this.soak.next : Math.random;
+    const next = trackKind === 'pool' ? (Gore6.continuity ? this.soak.next : Math.random)
+      : (Gore12.foley ? this.cues.next : Math.random);
     t.nextDribbleAt = now + (trackKind === 'contact' ? 0.7 : 0.35 + next() * (1.1 - 0.35));
     t.touchHand = -1;
     t.motion.reset();
@@ -890,7 +907,7 @@ export class SurfaceBloodField {
     em.by = by;
     em.bz = bz;
     em.tier = keepTier;
-    const dur = opts.duration ?? rand(effSpec.duration[0], effSpec.duration[1]);
+    const dur = opts.duration ?? this.flowRange(effSpec.duration[0], effSpec.duration[1]);
     const soak = opts.soak ?? 1;
     const most = opts.soakMost ?? 0;
     if (wasActive) {
@@ -982,23 +999,24 @@ export class SurfaceBloodField {
       const audio = this.ctx.audio;
       if (startedSpurt) {
         this.lastWoundAudioAt = now;
-        const useShort = now - this.lastSingleSprayAt >= 4.5 && Math.random() < 0.2;
+        const useShort = now - this.lastSingleSprayAt >= 4.5 && this.cue() < 0.2;
         if (useShort) this.lastSingleSprayAt = now;
         audio?.play(useShort ? 'blood_spray_short' : 'blood_spray_jet', {
           position: opts.point,
+          localVariation: Gore12.foley,
           volume: useShort ? 0.52 : 0.6,
           pitchJitter: useShort ? 0.12 : 0.09,
         });
       } else if (keepTier === 2) {
         this.lastWoundAudioAt = now;
-        const roll = Math.random();
+        const roll = this.cue();
         if (now - this.lastSingleSprayAt >= 4.5 && roll < 0.2) {
           this.lastSingleSprayAt = now;
-          audio?.play('blood_spray_short', { position: opts.point, volume: 0.42, pitchJitter: 0.13 });
+          audio?.play('blood_spray_short', { position: opts.point, localVariation: Gore12.foley, volume: 0.42, pitchJitter: 0.13 });
         } else if (roll < 0.65) {
-          audio?.play('blood_spray_jet', { position: opts.point, volume: 0.42, pitchJitter: 0.11 });
+          audio?.play('blood_spray_jet', { position: opts.point, localVariation: Gore12.foley, volume: 0.42, pitchJitter: 0.11 });
         } else {
-          audio?.play('blood_dribble', { position: opts.point, volume: 0.7, pitchJitter: 0.1 });
+          audio?.play('blood_dribble', { position: opts.point, localVariation: Gore12.foley, volume: 0.7, pitchJitter: 0.1 });
         }
       }
     }
@@ -1080,7 +1098,7 @@ export class SurfaceBloodField {
         // its soak spreading down whichever way the body now lies.
         const [lo, hi] = DEAD_BLEED[em.tier];
         em.started = now;
-        em.ends = now + rand(lo, hi);
+        em.ends = now + this.flowRange(lo, hi);
         em.collarDone = false;
       } else {
         // Heart stops pumping: residual ooze tapers off over a few seconds.
@@ -1586,23 +1604,23 @@ export class SurfaceBloodField {
     slot.tri = tri;
     slot.prevTri = -1;
     // Slight barycentric jitter so consecutive rivulets take slightly different paths down the torso/legs.
-    let b0 = Math.max(0.05, bary[0]! + rand(-0.18, 0.18));
-    let b1 = Math.max(0.05, bary[1]! + rand(-0.18, 0.18));
-    let b2 = Math.max(0.05, bary[2]! + rand(-0.18, 0.18));
+    let b0 = Math.max(0.05, bary[0]! + this.flowRange(-0.18, 0.18));
+    let b1 = Math.max(0.05, bary[1]! + this.flowRange(-0.18, 0.18));
+    let b2 = Math.max(0.05, bary[2]! + this.flowRange(-0.18, 0.18));
     const sum = b0 + b1 + b2;
     slot.b0 = b0 / sum;
     slot.b1 = b1 / sum;
     slot.b2 = b2 / sum;
-    slot.volume = rand(spec.dropVolume[0], spec.dropVolume[1]);
-    slot.speed = rand(spec.dropSpeed[0], spec.dropSpeed[1]);
-    slot.width = rand(spec.dropWidth[0], spec.dropWidth[1]);
+    slot.volume = this.flowRange(spec.dropVolume[0], spec.dropVolume[1]);
+    slot.speed = this.flowRange(spec.dropSpeed[0], spec.dropSpeed[1]);
+    slot.width = this.flowRange(spec.dropWidth[0], spec.dropWidth[1]);
     slot.fresh = fresh;
-    slot.wobble = rand(0, Math.PI * 2);
+    slot.wobble = this.flowRange(0, Math.PI * 2);
     slot.stuck = 0;
     slot.age = 0;
     slot.maxAge = DevFlags.bloodFlow
-      ? (tier === 3 ? rand(9, 14) : tier === 2 ? rand(7, 11) : rand(4, 7))
-      : (tier === 3 ? rand(5.5, 9.0) : tier === 2 ? rand(4.0, 7.0) : rand(2.2, 4.0));
+      ? (tier === 3 ? this.flowRange(9, 14) : tier === 2 ? this.flowRange(7, 11) : this.flowRange(4, 7))
+      : (tier === 3 ? this.flowRange(5.5, 9.0) : tier === 2 ? this.flowRange(4.0, 7.0) : this.flowRange(2.2, 4.0));
     slot.detachedDropSize = tier === 3 ? 1.25 : tier === 2 ? 1.0 : 0.72;
     slot.dripAt = -1;
     slot.onGear = 0;
@@ -1682,7 +1700,7 @@ export class SurfaceBloodField {
           const life = clamp((now - em.started) / Math.max(0.01, em.ends - em.started));
           const heldMul = em.held ? SurfaceBloodTuning.clutchIntervalScale : 1;
           const clotMul = 1 + life * 1.4;
-          em.nextDrop = now + rand(spec.dropEvery[0], spec.dropEvery[1]) * heldMul * clotMul;
+          em.nextDrop = now + this.flowRange(spec.dropEvery[0], spec.dropEvery[1]) * heldMul * clotMul;
           triBarycentric(t.mesh!, em.tri, em.bx, em.by, em.bz, _bary);
           clampBarycentric(_bary);
           this.spawnDroplet(i, em.tri, _bary, em.tier, em.fresh * (1 - life * 0.3));
@@ -1710,7 +1728,8 @@ export class SurfaceBloodField {
           const listener = this.ctx.player?.position;
           if (!listener || _worldPos.distanceToSquared(listener) <= 18 * 18) {
             this.lastDribbleAudioAt = now;
-            t.nextDribbleAt = now + rand(4.5, 7.5);
+            t.nextDribbleAt = now + 4.5 + this.cue() * 3;
+            _dribbleOpts.localVariation = Gore12.foley;
             _dribbleOpts.volume = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
             this.ctx.audio?.play('blood_dribble', _dribbleOpts);
           } else {
@@ -1902,7 +1921,7 @@ export class SurfaceBloodField {
       const spec = FLOW_TIERS[em.tier];
       const heldMul = em.held ? T.clutchIntervalScale : 1;
       const clotMul = 1 + life * (t.dead ? 2.5 : 1.4);
-      em.nextDrop = now + rand(spec.dropEvery[0], spec.dropEvery[1]) * heldMul * clotMul;
+      em.nextDrop = now + this.flowRange(spec.dropEvery[0], spec.dropEvery[1]) * heldMul * clotMul;
       if (t.near && this.bodyDropCount[idx]! < T.bodyDrops && t.mesh) {
         // Each sets off from somewhere across the soak's width and a little below the wound, so the runs fan out as
         // separate thin rivulets instead of piling into one band.
@@ -1938,8 +1957,8 @@ export class SurfaceBloodField {
     ax /= al; ay /= al; az /= al;
     dx /= dl; dy /= dl; dz /= dl;
     const r = em.soakRadius;
-    const across = rand(-0.75, 0.75) * r;
-    const down = rand(0, 0.45) * r;
+    const across = this.flowRange(-0.75, 0.75) * r;
+    const down = this.flowRange(0, 0.45) * r;
     const tri = findNearestTri(mesh, em.bone, em.bx + ax * across + dx * down, em.by + ay * across + dy * down, em.bz + az * across + dz * down, _bary);
     if (tri >= 0) return tri;
     triBarycentric(mesh, em.tri, em.bx, em.by, em.bz, _bary);
@@ -2079,7 +2098,7 @@ export class SurfaceBloodField {
         }
         // A distant plate may lose the last stream slot to a nearer one.
         _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
-        this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+        this.blood.drip(_ga, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined);
         this.ends.gearDrips++;
       }
     }
@@ -2483,17 +2502,18 @@ export class SurfaceBloodField {
     }
     _v.set(lx, ly, lz);
     _worldPos.copy(_v).applyMatrix4(bone.matrixWorld);
-    _worldVel.set(rand(-0.18, 0.18), -0.4, rand(-0.18, 0.18));
+    _worldVel.set(this.flowRange(-0.18, 0.18), -0.4, this.flowRange(-0.18, 0.18));
     // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
-    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize)) {
-      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, Gore12.runoff ? this.flow.next() : undefined);
     }
     const now = this.ctx.time.elapsed;
     if (d.detachedDropSize >= 1 && now - this.lastSplashAudioAt >= 0.45) {
       const listener = this.ctx.player?.position;
       if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
         this.lastSplashAudioAt = now;
-        _splashOpts.pitch = rand(1.05, 1.25);
+        _splashOpts.pitch = 1.05 + 0.2 * this.cue();
+        _splashOpts.localVariation = Gore12.foley;
         this.ctx.audio?.play('blood_splash', _splashOpts);
       }
     }
@@ -2931,8 +2951,8 @@ export class SurfaceBloodField {
     }
     _worldVel.set(this.sliceRand(-0.16, 0.16), -0.45, this.sliceRand(-0.16, 0.16));
     // The visible falling bead books its own stain. Only simulate a fallback when the FX budget is full.
-    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize)) {
-      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
+    if (!this.blood.drip(_worldPos, _worldVel, d.detachedDropSize, Gore12.runoff ? this.flow.next : undefined)) {
+      this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize, Gore12.runoff ? this.flow.next() : undefined);
     }
     this.dropletsDetached++;
   }
@@ -3012,6 +3032,8 @@ export class SurfaceBloodField {
     this.activeSliceTracks = 0;
     this.sliceRng = 0x51a7e9c3;
     this.soak.seed(SOAK_SEED);
+    this.flow.seed(FLOW_SEED);
+    this.cues.seed(CUE_SEED);
     this.dropletsSpawned = 0;
     this.dropletsDetached = 0;
     this.spurtsStarted = 0;
