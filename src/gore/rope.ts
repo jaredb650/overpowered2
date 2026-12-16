@@ -1,7 +1,7 @@
 /**
  * Guts: short verlet chains drawn together as one wet tube mesh, updated in place. A strand is thrown loose from a gib
  * and drapes, swings and slides on the floor, or hangs from a bone (a man opened at the belly, a top half cut at the
- * waist) and drags behind him as he crawls. No rigid bodies: each strand finds the floor under it a few times a second.
+ * waist) and drags behind him as he crawls. No new rigid bodies. Nearby strands borrow moving surfaces and drape over one another.
  *
  * Fixed pool: `RopeTuning.max` strands, the oldest given back first. A loose one lies `linger` seconds and shrinks away;
  * a hanging one lasts as long as the body it hangs from is in the scene.
@@ -10,6 +10,9 @@ import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { membrane } from './membrane';
 import { OrganMotion } from './organMotion';
+import { RopeContact } from './ropeContact';
+import { nearDetail, softDetail } from './organSurfaces';
+import type { OrganPiece } from './organPressure';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
 import { clamp, mulberry32, smoothstep } from '../core/math';
 import type { BloodField } from './blood';
@@ -68,6 +71,9 @@ for (let q = 0; q < RADIAL; q++) {
 export interface HangOptions {
   /** When true, initialize all points coiled tightly inside the cavity behind the anchor and pay out smoothly. */
   coiled?: boolean;
+  /** One opposing cavity in a free separation. The original end stays
+   * anchored when the opposing one lets go. */
+  opposite?: { mesh: THREE.Object3D; side: { capCenter: THREE.Vector3; capNormal: THREE.Vector3 } };
   /** World direction the coiled gut emerges toward as it unspools out of the gap. */
   spillDir?: THREE.Vector3;
   /** Initial distal payout speed in m/s (default 0.42). */
@@ -85,7 +91,7 @@ export interface SpillOptions {
   payOut?: number;
 }
 
-class Rope {
+export class Rope {
   alive = false;
   born = 0;
   /** World time it stopped moving for good, or -1. */
@@ -101,6 +107,13 @@ class Rope {
   /** Both ends held: a loop of gut hanging out of a wound, not a strand with a free end. */
   looped = false;
   readonly endOffset = new THREE.Vector3();
+  other: THREE.Object3D | null = null;
+  otherOwner: THREE.Object3D | null = null;
+  readonly exit = new THREE.Vector3();
+  contact?: RopeContact;
+  pull = 0;
+  releasedAt = -1;
+  interrupted = false;
   /** The body's root. A hanging strand goes when that leaves the scene. */
   owner: THREE.Object3D | null = null;
   /** The floor under each point, found a few points a frame: a strand over a step or a stair lies on each tread. */
@@ -129,6 +142,10 @@ class Rope {
 }
 
 const _a = new THREE.Vector3();
+const _force = new THREE.Vector3();
+const _normal = new THREE.Vector3();
+const _goal = new THREE.Vector3();
+const _bump = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -139,6 +156,19 @@ const _invMat = new THREE.Matrix4();
 const _down = new THREE.Vector3(0, -1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _onFloor = new Uint8Array(RopeTuning.points);
+
+function transport(t: THREE.Vector3, n: THREE.Vector3): void {
+  if (t.lengthSq() < 1e-8) t.set(0, -1, 0);
+  else t.normalize();
+  if (n.lengthSq() >= 0.5) n.addScaledVector(t, -n.dot(t));
+  if (n.lengthSq() < 1e-6) {
+    if (Math.abs(t.x) < 0.9) n.set(1, 0, 0).addScaledVector(t, -t.x);
+    else n.set(0, 1, 0).addScaledVector(t, -t.y);
+  }
+  n.normalize();
+}
+
+
 /**
  * What a loose strand of gut lies on: the world, and the dead at rest (their fixed capsules, mess.ts; `under` leaves
  * out whatever of this group is still moving). The owner asked for guts "draped over the environment... props, corpses".
@@ -155,7 +185,12 @@ export class RopeField {
   /** Frames to keep the empty mesh visible at load so WebGL compiles both main and shadow programs before hiding. */
   private warmFrames = 0;
 
-  constructor(private readonly ctx: Ctx, private readonly blood: BloodField) {}
+  private readonly detail: boolean;
+  private remainder = 0;
+
+  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly organs: readonly OrganPiece[] = []) {
+    this.detail = softDetail(ctx);
+  }
 
   /** Builds the one mesh. At load, so the first gib does not compile a program. */
   ensure(): void {
@@ -237,6 +272,12 @@ export class RopeField {
     r.alive = true;
     r.serial = ++this.serial;
     r.orientation.setScalar(0);
+    r.contact?.reset();
+    r.other = r.otherOwner = null;
+    r.exit.setScalar(0);
+    r.pull = 0;
+    r.releasedAt = -1;
+    r.interrupted = false;
     r.motion?.reset();
     r.born = this.ctx.time.elapsed;
     if (folds) {
@@ -346,16 +387,33 @@ export class RopeField {
     r.floors.fill(spawnFloor);
     const floorMin = spawnFloor + RopeTuning.radius * r.thick * 1.25;
     if (opts?.coiled) {
+      // Keep a fold on the opposite surface. Recess both seats, and
+      // retain the original length budget, pool slot and owning half.
+      if (this.detail && opts.opposite?.mesh.parent && nearDetail(this.ctx, _a)) {
+        const { mesh, side } = opts.opposite;
+        mesh.updateWorldMatrix(true, false);
+        r.other = r.otherOwner = mesh;
+        r.looped = true;
+        r.endOffset.copy(side.capCenter).addScaledVector(side.capNormal, -0.02 * scale);
+        r.thick *= 1.2;
+        r.segment = r.targetSegment *= 0.94;
+      }
       if (opts.inwardDir && opts.inwardDir.lengthSq() > 1e-6) _in.copy(opts.inwardDir).normalize();
       else if (opts.spillDir && opts.spillDir.lengthSq() > 1e-6) _in.copy(opts.spillDir).negate().normalize();
       else _in.set(0, 0, -1);
       if (opts.spillDir && opts.spillDir.lengthSq() > 1e-6) _sd.copy(opts.spillDir).normalize();
       else _sd.copy(_in).negate();
+      if (this.detail) {
+        // A short, flexible root cuff. In the lower half gravity points
+        // back into the opening, so lead the bend over the front lip.
+        r.exit.copy(_sd).addScaledVector(_in, -_sd.dot(_in)).normalize().addScaledVector(_in, -0.52)
+          .normalize().transformDirection(_invMat.copy(target.matrixWorld).invert());
+      }
       // Orthonormal tangent basis perpendicular to `_in` for the tight cavity coil.
       if (Math.abs(_in.y) < 0.9) _t.set(0, 1, 0).cross(_in).normalize();
       else _t.set(1, 0, 0).cross(_in).normalize();
       _b.crossVectors(_in, _t);
-      if (r.looped) _p.copy(r.endOffset).applyMatrix4(target.matrixWorld);
+      if (r.looped) _p.copy(r.endOffset).applyMatrix4((r.other ?? target).matrixWorld);
       const coilR = Math.min(0.022 * scale, r.targetSegment * 0.25);
       const speed = opts.spillSpeed ?? 0.42;
       const dt = 1 / 60;
@@ -422,7 +480,16 @@ export class RopeField {
     _invMat.copy(newTarget.matrixWorld).invert();
     const P = RopeTuning.points;
     for (const r of this.ropes) {
-      if (!r.alive || r.owner !== oldOwner) continue;
+      if (!r.alive) continue;
+      if (r.otherOwner === oldOwner && r.other) {
+        r.other.updateWorldMatrix(true, false);
+        r.endOffset.applyMatrix4(r.other.matrixWorld).applyMatrix4(_invMat);
+        r.other = newTarget;
+        r.otherOwner = newOwner;
+        // This slot still belongs to the first half.
+        continue;
+      }
+      if (r.owner !== oldOwner) continue;
       if (r.target) r.target.updateWorldMatrix(true, false);
       if (newOffset) {
         r.offset.copy(newOffset);
@@ -434,7 +501,8 @@ export class RopeField {
         }
         r.offset.copy(_a).applyMatrix4(_invMat);
       }
-      if (r.looped) {
+      if (r.target && r.exit.lengthSq() > 0) r.exit.transformDirection(r.target.matrixWorld).transformDirection(_invMat);
+      if (r.looped && !r.other) {
         if (r.target) {
           _b.copy(r.endOffset).applyMatrix4(r.target.matrixWorld);
         } else {
@@ -476,7 +544,13 @@ export class RopeField {
   drop(owner: THREE.Object3D, v?: THREE.Vector3): number {
     let n = 0;
     for (const r of this.ropes) {
-      if (!r.alive || r.owner !== owner) continue;
+      if (!r.alive) continue;
+      if (r.otherOwner === owner) this.release(r, this.ctx.time.elapsed);
+      if (r.owner !== owner) continue;
+      r.other = r.otherOwner = null;
+      r.exit.setScalar(0);
+      r.pull = 0;
+      r.releasedAt = -1;
       r.owner = null;
       r.target = null;
       if (r.motion) r.motion.released = r.looped ? 'both' : 'first';
@@ -576,11 +650,33 @@ export class RopeField {
       }
       if (closest < 0) continue;
       const amount = clamp(strength) * (1 - best / (reach * reach));
+      if (r.contact?.active && foot) r.contact.stepOn(r, closest, x, z, amount);
+      if (r.other && amount > 0.32) r.interrupted = true;
       r.motion.impulse(closest, amount * (1 - part));
       if (part) r.motion.impulse(closest + 1, amount * part);
       count++;
     }
     return count;
+  }
+
+  private release(r: Rope, now: number): void {
+    const end = RopeTuning.points - 1;
+    r.other = r.otherOwner = null;
+    r.looped = false;
+    r.releasedAt = now;
+    const load = r.pull;
+    r.pull = 0;
+    // Pull back down the stretched chord. A short transverse kick starts
+    // the curl, the rest of the strand is still travelling the other way.
+    _p.fromArray(r.x, end * 3);
+    _force.fromArray(r.x, (end - 3) * 3).sub(_p).normalize().multiplyScalar(1.7 + 2.1 * load);
+    _force.y += 0.86;
+    for (let i = 0; i < 4; i++) {
+      const at = (end - i) * 3, weight = (1 - i / 4) ** 2;
+      _a.fromArray(r.x, at).addScaledVector(_force, -r.prevDt * weight).toArray(r.px, at);
+      r.motion?.impulse(end - i, weight);
+    }
+    if (load > 0.15) this.blood.shed?.(_p, _force, 1.6);
   }
 
   private burst(r: Rope): void {
@@ -589,7 +685,8 @@ export class RopeField {
       this.blood.spray(r.last, _down, 12, 3.5, 2.2, 0.075 * r.thick);
       this.blood.burst(r.last, _down, 0.45 * r.thick);
     }
-    r.owner = r.target = null;
+    r.owner = r.target = r.other = r.otherOwner = null;
+    r.contact?.reset();
     r.alive = false;
     this.dirty = r.dirty = true;
   }
@@ -632,8 +729,36 @@ export class RopeField {
   }
 
   update(dt: number): void {
-    if (!this.mesh || dt <= 0) return;
+    if (!this.mesh || !(dt > 0)) return;
     const now = this.ctx.time.elapsed;
+    // Fixed contact clock. Interpolate both pins and moving scenery
+    // between the previous simulated pose and the current render sample.
+    let anyAlive = false;
+    if (this.detail && this.live) {
+      const h = 1 / 120;
+      this.remainder += Math.min(dt, 1 / 30);
+      let first = true;
+      while (this.remainder >= h - 1e-10) {
+        const fraction = Math.min(1, h / this.remainder);
+        this.remainder -= h;
+        anyAlive = this.advance(h, now - this.remainder, fraction, first);
+        first = false;
+      }
+      if (first) return;
+    } else anyAlive = this.advance(dt, now, 1, true);
+    if (this.dirty) {
+      this.draw(now);
+    } else if (!anyAlive && this.warmFrames > 0) {
+      this.warmFrames--;
+      if (this.warmFrames === 0) {
+        this.mesh.visible = false;
+        this.mesh.castShadow = false;
+        this.mesh.geometry.setDrawRange(0, 0);
+      }
+    }
+  }
+
+  private advance(dt: number, now: number, fraction: number, scan: boolean): boolean {
     const t = RopeTuning;
     const h = Math.min(dt, 1 / 30);
     const P = t.points;
@@ -642,6 +767,8 @@ export class RopeField {
       if (!r.alive) continue;
       if (r.owner && r.owner.parent === null) {
         // The body has gone (sunk, released, pooled): its strand goes with it.
+        r.owner = r.target = r.other = r.otherOwner = null;
+        r.contact?.reset();
         r.alive = false;
         r.dirty = true;
         this.dirty = true;
@@ -650,6 +777,7 @@ export class RopeField {
       const loose = r.target === null;
       const age = now - r.born;
       if (loose && age > t.linger + t.shrink) {
+        r.contact?.reset();
         r.alive = false;
         r.dirty = true;
         this.dirty = true;
@@ -659,6 +787,18 @@ export class RopeField {
         this.burst(r);
         continue;
       }
+      if (scan && this.detail) {
+        if (nearDetail(this.ctx, _p.fromArray(r.x))) {
+          (r.contact ??= new RopeContact(this.ctx, P)).scan(r, this.ropes, this.organs, t.radius * r.thick);
+        } else if (r.contact?.active) {
+          r.contact.reset(false);
+          r.held.fill(0);
+          r.snags = 0;
+          r.floorsSeeded = 0;
+        }
+      }
+      const contact = r.contact?.active ? r.contact : null;
+      contact?.advance(r, fraction);
       if (loose && now >= r.checkAt && (r.restAt >= 0 || r.snags > 0)) {
         r.checkAt = now + 0.5;
         this.checkSupport(r);
@@ -685,8 +825,10 @@ export class RopeField {
         pinX = _a.x;
         pinY = _a.y;
         pinZ = _a.z;
+        if (r.otherOwner && !r.otherOwner.parent) this.release(r, now);
         if (r.looped) {
-          _a.copy(r.endOffset).applyMatrix4(r.target.matrixWorld);
+          if (r.other) r.other.updateWorldMatrix(true, false);
+          _a.copy(r.endOffset).applyMatrix4((r.other ?? r.target).matrixWorld);
           endX = _a.x;
           endY = _a.y;
           endZ = _a.z;
@@ -710,10 +852,26 @@ export class RopeField {
           }
         }
       }
+      if (r.target && this.detail) {
+        pinX = x[0]! + (pinX - x[0]!) * fraction;
+        pinY = x[1]! + (pinY - x[1]!) * fraction;
+        pinZ = x[2]! + (pinZ - x[2]!) * fraction;
+        endX = x[e0]! + (endX - x[e0]!) * fraction;
+        endY = x[e0 + 1]! + (endY - x[e0 + 1]!) * fraction;
+        endZ = x[e0 + 2]! + (endZ - x[e0 + 2]!) * fraction;
+        if (r.other) {
+          const chord = Math.hypot(pinX - endX, pinY - endY, pinZ - endZ) / ((P - 1) * r.targetSegment);
+          const force = clamp((chord - 0.65) / 0.4);
+          r.pull = clamp(r.pull + h * (force > 0 ? force * 4.2 : -2.5));
+          if (r.pull >= 1 || chord >= 1.24 || (r.interrupted && force > 0.2)) this.release(r, now);
+          r.interrupted = false;
+        }
+      }
+      const terrain = !contact || contact.fallback;
       const camPos = (this.ctx.render?.camera as { position?: THREE.Vector3 } | undefined)?.position;
       const farRope = camPos !== undefined
         && ((x[0]! - camPos.x) ** 2 + (x[1]! - camPos.y) ** 2 + (x[2]! - camPos.z) ** 2 > 75 * 75);
-      if (!skipGround) {
+      if (terrain && scan && !skipGround) {
         // Look from above the coil so a fast falling point can find a ledge it just passed.
         // Reject hits inside solids and overhead surfaces, or each probe lifts the next one.
         let top = -Infinity;
@@ -730,7 +888,7 @@ export class RopeField {
         if (r.target) r.floorsSeeded += probes;
       }
       // In flight, a point or two a frame are tested along their own step: what a thrown strand hits, it slaps and stops at.
-      if (loose && !farRope) {
+      if (terrain && scan && loose && !farRope) {
         for (let k = 0; k < t.wallRays; k++) {
           const i = r.wallAt;
           r.wallAt = (r.wallAt + 1) % P;
@@ -787,6 +945,10 @@ export class RopeField {
         }
       }
       r.motion?.pull(h, x, r.segment);
+      contact?.prepare(r);
+      if (r.target && this.detail && r.exit.lengthSq()) {
+        _goal.copy(r.exit).transformDirection(r.target.matrixWorld);
+      } else _goal.setScalar(0);
       _onFloor.fill(0);
       for (let it = 0; it < t.iterations; it++) {
         for (let i = 0; i < P - 1; i++) {
@@ -814,7 +976,21 @@ export class RopeField {
           x[b + 1] = x[b + 1]! - dy * diff * wb;
           x[b + 2] = x[b + 2]! - dz * diff * wb;
         }
-        for (let i = 0; i < P; i++) {
+        if (_goal.lengthSq()) {
+          const lead = Math.min(r.segment, r.targetSegment);
+          // Keep the material on the opening side as it unfolds.
+          for (let j = 1; j <= 2; j++) {
+            const follow = (j === 1 ? 0.46 : 0.11) * (1 - 0.8 * r.pull);
+            x[j * 3] += (pinX + _goal.x * lead * j - x[j * 3]!) * follow;
+            x[j * 3 + 1] += (pinY + _goal.y * lead * j - x[j * 3 + 1]!) * follow;
+            x[j * 3 + 2] += (pinZ + _goal.z * lead * j - x[j * 3 + 2]!) * follow;
+          }
+        }
+        if (contact) {
+          if (it === 1 || it === 4) contact.fold(r, it === 4);
+          if (it === 0 || it === 3 || it === t.iterations - 1) contact.constrain(r, h, it === 0, it === t.iterations - 1, this.blood.contacts);
+        }
+        if (terrain) for (let i = 0; i < P; i++) {
           const o = i * 3;
           const floor = r.floors[i]! + lift;
           if (x[o + 1]! >= floor || r.held[i] === 1) continue;
@@ -858,9 +1034,13 @@ export class RopeField {
         continue;
       }
       if (r.motion) {
-        r.motion.settle(h, x, r.floors, lift);
+        if (terrain) r.motion.settle(h, x, r.floors, lift);
+        contact?.settle(r, h);
         r.motion.advance(h);
       }
+      // Advance the material seam on the simulation clock too. Transporting
+      // only on draw made a rolling, striped fold turn differently at 30 Hz.
+      if (this.detail) transport(_t.fromArray(x, 3).sub(_a.fromArray(x)), r.orientation);
       // The free end (a loop's bottom) paints the floor it is dragged over.
       const e = (r.looped ? P >> 1 : P - 1) * 3;
       _p.set(x[e]!, x[e + 1]!, x[e + 2]!);
@@ -868,7 +1048,8 @@ export class RopeField {
       r.last.copy(_p);
       if (r.trail > t.trailEvery && age < t.trailFor) {
         r.trail = 0;
-        this.blood.droplet(_p.x, _p.y + 0.03, _p.z, 0, -1, 0, 0.07 * r.thick);
+        if (contact) this.blood.shed?.(_p, _down, 1.24 * r.thick);
+        else this.blood.droplet(_p.x, _p.y + 0.03, _p.z, 0, -1, 0, 0.07 * r.thick);
       }
       // A loose strand that has stopped is left where it lies.
       if (loose) {
@@ -876,16 +1057,7 @@ export class RopeField {
         if (r.still > 0.6) r.restAt = now;
       }
     }
-    if (this.dirty) {
-      this.draw(now);
-    } else if (!anyAlive && this.warmFrames > 0) {
-      this.warmFrames--;
-      if (this.warmFrames === 0) {
-        this.mesh.visible = false;
-        this.mesh.castShadow = false;
-        this.mesh.geometry.setDrawRange(0, 0);
-      }
-    }
+    return anyAlive;
   }
 
   /**
@@ -982,23 +1154,26 @@ export class RopeField {
           const a = Math.max(0, j - 1) * 3, b = Math.min(P - 1, j + 1) * 3;
           _t.set(x[b]! - x[a]!, x[b + 1]! - x[a + 1]!, x[b + 2]! - x[a + 2]!);
         }
-        if (_t.lengthSq() < 1e-8) _t.set(0, -1, 0);
-        else _t.normalize();
-        if (_n.lengthSq() >= 0.5) _n.addScaledVector(_t, -_n.dot(_t));
-        if (_n.lengthSq() < 1e-6) {
-          if (Math.abs(_t.x) < 0.9) _n.set(1, 0, 0).addScaledVector(_t, -_t.x);
-          else _n.set(0, 1, 0).addScaledVector(_t, -_t.y);
-        }
-        _n.normalize();
-        if (folds && i === 0) r.orientation.copy(_n);
+        transport(_t, _n);
+        if (folds && i === 0 && !this.detail) r.orientation.copy(_n);
         _b.crossVectors(_t, _n);
         // Pinched between points; a loose strand's ends taper shut.
         let end = loose ? Math.min(1, Math.min(i, RINGS - 1 - i) / 2 + 0.35) : Math.min(1, (RINGS - 1 - i) / 2 + 0.35);
         if (close < 1 && (i < 2 || r.motion?.released === 'both')) end = 1 + (end - 1) * close;
-        // Unequal folds, softer constrictions and shallow arcs between
-        // the physics samples. Keep every point and support test unchanged.
-        const centreY = _p.y;
-        if (folds && mid) {
+        // Round sharp bends between the fixed end and the next fold.
+        // Restore the support plane below, after changing the section.
+        const seats = r.contact?.active && r.contact.seats[j]!.supported ? r.contact.seats : null;
+        const resting = seats && (!mid || seats[j + 1]!.supported);
+        _normal.set(0, 1, 0);
+        if (resting) {
+          _normal.copy(seats[j]!.normal);
+          if (mid && seats[j + 1]!.normal.dot(_normal) > 0) _normal.add(seats[j + 1]!.normal).normalize();
+        }
+        const centre = _p.dot(_normal);
+        if (r.contact?.active && !mid && j > 0 && j < P - 1) {
+          _a.fromArray(x, o - 3).add(_bump.fromArray(x, o + 3)).multiplyScalar(0.5);
+          _p.lerp(_a, 0.39);
+        } else if (folds && mid && !r.contact?.active) {
           const a = 3 * Math.max(0, j - 1), b = 3 * Math.min(P - 1, j + 2);
           _p.x += (2 * _p.x - x[a]! - x[b]!) * 0.045;
           _p.y += (2 * _p.y - x[a + 1]! - x[b + 1]!) * 0.045;
@@ -1008,30 +1183,40 @@ export class RopeField {
           ? 0.94 + 0.087 * Math.sin(i * 0.72 + k * 1.9) + 0.052 * Math.cos(i * 1.36 + k) - (mid ? 0.067 : 0)
           : mid ? 0.62 : 0.88 + 0.3 * Math.abs(Math.sin(j * 2.3 + k));
         let radius = t.radius * r.thick * fade * (r.looped ? 1 : end) * swell;
+        // The distal cuff draws thin before the seat slips. Follow its
+        // recoil with a brief swollen fold that runs back up the strand.
+        if (r.other || r.releasedAt >= 0) {
+          const tip = RINGS - 1 - i;
+          const age = now - r.releasedAt;
+          if (r.other) radius *= 1 - 0.68 * r.pull * Math.exp(-0.16 * (tip - 2) ** 2);
+          else if (age < 0.32) {
+            const crest = Math.exp(-0.18 * (tip - 48 * age) ** 2);
+            radius *= 1 + 0.4 * crest * (1 - age / 0.32);
+          }
+        }
         let d = 0, e = 0;
         if (r.motion) {
           const { stretch, wave, support } = r.motion;
           const strain = mid ? stretch[j]! : 0.5 * (stretch[Math.max(0, j - 1)]! + stretch[Math.min(P - 2, j)]!);
           const rest = mid ? 0.5 * (support[j]! + support[j + 1]!) : support[j]!;
           const pulse = mid ? 0.5 * (wave[j]! + wave[j + 1]!) : wave[j]!;
-          // Deform in the transported frame. Project up into the ring so
-          // the same side stays down as it rolls. On a vertical section
-          // the ripple instead follows the material's first axis.
+          // Project the current support into the ring as the strand rolls.
+          const ny = _normal.dot(_n), by = _normal.dot(_b), ty = _normal.dot(_t);
           const pressure = rest * 0.2 + pulse;
-          d = (_b.y * _b.y - _n.y * _n.y) * pressure + _t.y * _t.y * pulse;
-          e = -2 * _n.y * _b.y * pressure;
+          d = (by * by - ny * ny) * pressure + ty * ty * pulse;
+          e = -2 * ny * by * pressure;
           // The 2x2 map [1+d, e; e, 1-d] has determinant 1-d²-e².
           // Cancel its area change, then thin the section under tension.
           radius /= Math.sqrt((1 - d * d - e * e) * (1 + strain));
           if (rest > 0) {
-            const a = _n.y * (1 + d) + _b.y * e, b = _b.y * (1 - d) + _n.y * e;
+            const a = ny * (1 + d) + by * e, b = by * (1 - d) + ny * e;
             const height = radius * Math.sqrt(a * a + b * b);
             // Land on the contact frame, then keep the underside planted
             // while the section spreads. Ease off a receding support.
             const floor = mid ? 0.5 * (r.floors[j]! + r.floors[j + 1]!) : r.floors[j]!;
-            const bottom = centreY - t.radius * r.thick * 1.2;
-            const seat = Math.abs(bottom - floor) < 0.001 ? 1 : rest;
-            _p.y += seat * (bottom + height - _p.y);
+            const bottom = centre - t.radius * r.thick * 1.2;
+            const seat = resting || Math.abs(bottom - floor) < 0.001 ? 1 : rest;
+            _p.addScaledVector(_normal, seat * (bottom + height - _p.dot(_normal)));
           }
         }
         for (let q = 0; q < RADIAL; q++) {
@@ -1077,7 +1262,10 @@ export class RopeField {
   }
 
   clear(): void {
+    this.remainder = 0;
     for (const r of this.ropes) {
+      r.owner = r.target = r.other = r.otherOwner = null;
+      r.contact?.reset();
       r.alive = false;
       r.dirty = true;
       r.anchorX = NaN;

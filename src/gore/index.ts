@@ -789,7 +789,7 @@ export class Gore implements GoreSystem {
     this.chunks.ensure();
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone));
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
-    this.ropes = new RopeField(ctx, this.blood);
+    this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
     this.ropes.ensure();
     this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
@@ -5716,6 +5716,9 @@ export class Gore implements GoreSystem {
       else spillDir.normalize();
       this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.18), undefined, {
         coiled: true,
+        // Borrow the first fold for the pull across both moving seats.
+        // pullsFilm excludes scripted executions and dry / seared pieces.
+        opposite: i === 0 && upper.pullsFilm && lower.pullsFilm ? lower : undefined,
         spillDir,
         spillSpeed: 0.35 + rnd() * 0.2,
         payOut: 0.26,

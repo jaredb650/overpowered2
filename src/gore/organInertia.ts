@@ -1,5 +1,7 @@
 import { DynamicDrawUsage, InstancedBufferAttribute, Quaternion, Vector3, type BufferGeometry } from 'three';
 import type { OrganKind } from './organs';
+import { softMeshes } from './organSurfaces';
+import { OrganPressure } from './organPressure';
 
 const axis = new Vector3(), spin = new Vector3(), brake = new Vector3(), target = new Vector3();
 const local = new Vector3(), inverse = new Quaternion(), zero = new Vector3();
@@ -63,7 +65,8 @@ export class OrganInertia {
   private readonly priorVelocity = new Vector3();
   private sleeping = false;
 
-  private constructor(private readonly across: boolean, private readonly low: End, private readonly high: End) {}
+  private constructor(private readonly across: boolean, private readonly low: End, private readonly high: End,
+    readonly pressure?: OrganPressure) {}
 
   static bind(kind: OrganKind, geometry: BufferGeometry, slots: { inertia?: OrganInertia }[]): void {
     const { across, low, high } = profiles[kind];
@@ -76,10 +79,13 @@ export class OrganInertia {
       return attr;
     };
     const a = buffer('aOrganLow'), b = buffer('aOrganHigh');
+    const seat = softMeshes() ? buffer('aOrganSeat') : null;
+    const side = softMeshes() ? buffer('aOrganSide') : null;
     slots.forEach((slot, i) => {
       slot.inertia = new OrganInertia(across,
         new End(a, i, -span / bounds.min[dim], low),
-        new End(b, i, span / bounds.max[dim], high));
+        new End(b, i, span / bounds.max[dim], high),
+        seat && side ? new OrganPressure(seat, side, i) : undefined);
     });
   }
 
@@ -88,6 +94,7 @@ export class OrganInertia {
   }
 
   reset(q: Quaternion): void {
+    this.pressure?.reset();
     this.low.reset();
     this.high.reset();
     this.priorAxis.copy(this.direction(q));
@@ -118,12 +125,34 @@ export class OrganInertia {
   }
 }
 
+// Bend the already moving mesh into the two actual contact planes. Work
+// relative to the instance centre, with normals in world space. The soft
+// maximum gives a rounded lip instead of rows of coincident vertices.
+const press = /* glsl */ `
+  attribute vec4 aOrganSeat;
+  attribute vec4 aOrganSide;
+  void organSeat(inout vec3 p, inout vec3 n, vec4 plane, float knee) {
+    float h = dot(p, plane.xyz) + plane.w;
+    if (h >= knee || dot(plane.xyz, plane.xyz) < 0.5) return;
+    float t = clamp(0.5 + 0.5 * h / knee, 0.0, 1.0);
+    vec3 side = p - plane.xyz * dot(p, plane.xyz);
+    float spread = 0.13 * (1.0 - t) * (1.0 - t);
+    p += plane.xyz * (knee * t * t - h) + spread * side;
+    // Cofactor of the compression and the spreading lip, with the
+    // common transverse factor omitted. Keep a normal on the flat part.
+    float ny = dot(n, plane.xyz);
+    float grad = h > -knee ? 0.13 * (1.0 - t) / knee : 0.0;
+    n = max(0.018, t) * (n - plane.xyz * ny)
+      + plane.xyz * ((1.0 + spread) * ny + grad * dot(side, n));
+  }
+`;
+
 /** Each end bends quadratically, with cubic compression along the long
  * axis. The transverse scale cancels the axial derivative, so det J = 1.
  * Both maps and their first derivatives agree at the fixed middle. */
 export function deformOrgan(vertex: string): string {
   return vertex
-    .replace('#include <common>', '#include <common>\nattribute vec4 aOrganLow;\nattribute vec4 aOrganHigh;')
+    .replace('#include <common>', '#include <common>\nattribute vec4 aOrganLow;\nattribute vec4 aOrganHigh;' + (softMeshes() ? press : ''))
     .replace('#include <defaultnormal_vertex>', /* glsl */ `
       bool across = aOrganLow.w < 0.0;
       vec3 p = across ? position.yxz : position;
@@ -146,7 +175,18 @@ export function deformOrgan(vertex: string): string {
       // Use cofactors for the normal, including that non-orthogonal basis.
       mat3 m = mat3(instanceMatrix);
       mat3 cof = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
-      vec3 transformedNormal = normalMatrix * (cof * (across ? n.yxz : n));
+      vec3 organNormal = cof * (across ? n.yxz : n);
+      ${softMeshes() ? /* glsl */ `
+        float detM = dot(m[0], cof[0]);
+        if (detM > 1e-10 && (dot(aOrganSeat.xyz, aOrganSeat.xyz) + dot(aOrganSide.xyz, aOrganSide.xyz)) > 0.5) {
+          vec3 offset = m * organPosition;
+          float knee = max(0.002, 0.17 * length(m[1]));
+          organSeat(offset, organNormal, aOrganSide, knee);
+          organSeat(offset, organNormal, aOrganSeat, knee);
+          organPosition = transpose(cof) * offset / detM;
+        }
+      ` : ''}
+      vec3 transformedNormal = normalMatrix * organNormal;
     `)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = organPosition;');
 }

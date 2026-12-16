@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
+import { OrganContacts, type OrganPiece } from './organPressure';
+import { softDetail } from './organSurfaces';
 import { bendShard, fragmentSurface, tearFragment } from './fragmentSurface';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
@@ -351,6 +353,8 @@ export class ChunkField {
   private supportCursor = 0;
   /** Compact list of currently alive organ chunks (swap-removed on retire). */
   private readonly aliveOrgans: Chunk[] = [];
+  readonly organPieces: readonly OrganPiece[] = this.aliveOrgans;
+  private organContacts?: OrganContacts;
   /** Count of currently alive pieces per kind (for toggling `mesh.visible` when empty). */
   private readonly kindAlive = new Map<ChunkKind, number>();
   /** Every slot of every kind, kept for full lookup when needed. */
@@ -1053,6 +1057,7 @@ export class ChunkField {
         this.kick(c, v.x * o.kick + (dx / (d || 1)) * 1.2, 0.9 + speed * 0.12, v.z * o.kick + (dz / (d || 1)) * 1.2);
       }
     }
+    if (dt > 0 && softDetail(this.ctx)) (this.organContacts ??= new OrganContacts(this.ctx)).update(organs, o.sag);
   }
 
   /** Sets a piece moving again from where it lies, with a body of its own. */
@@ -1204,6 +1209,7 @@ export class ChunkField {
     // so how later ragdolls settle (src/gore/weight.test.ts at the default seed).
     for (const c of this.all) if (c.alive) this.retire(c);
     this.ghosts.length = 0;
+    this.organContacts?.clear();
     this.nextSlosh = 0;
     for (const kind of this.shadowKinds) {
       const mesh = this.meshes.get(kind);
