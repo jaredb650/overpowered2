@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CG, type BloodPuffKind, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { crossing, type BloodWall, type Landing } from './layers/blood';
@@ -147,6 +148,11 @@ export class LiquidSheets {
     // fresh opening before another contact can cover it.
     const light = kind === 'bullet' ? 1 - smoothstep(0.26, 0.60, weight) : 0;
     const tilt = (seed - 0.5) * (1.45 + light * 0.96);
+    // A lifted rim has finite width. Start the film on that arc, keeping
+    // the centre legible as the front of the sheet opens. The same parcels
+    // are integrated, clipped and handed off all the way to their landings.
+    const rim = Gore5.contact && DevFlags.compression && (kind === 'bullet' || kind === 'shotgun')
+      ? (0.013 + 0.012 * weight) * (1 - smoothstep(16, 81, distance)) : 0;
     for (let i = 0; i < s.count; ++i) {
       const f = s.fingers[i]!;
       const q = f.seed = noise(seed + i * 1.37);
@@ -157,6 +163,11 @@ export class LiquidSheets {
       const out = 0.72 + noise(q) * 1.08;
       f.tip.p.copy(point).addScaledVector(axis, 0.055).addScaledVector(radial, 0.035 * scale);
       f.root.p.copy(point).addScaledVector(axis, 0.04);
+      if (rim) {
+        const edge = rim * (0.74 + 0.45 * q);
+        f.root.p.addScaledVector(radial, edge);
+        f.tip.p.addScaledVector(radial, edge);
+      }
       f.tip.v.copy(radial).multiplyScalar(speed).addScaledVector(axis, out);
       f.root.v.copy(radial).multiplyScalar(speed * (0.20 + 0.32 * noise(q + 2) + 0.12 * light)).addScaledVector(axis, out * 0.68);
       const curl = (0.036 + 0.07 * noise(q + 4)) * (q < 0.48 ? -1 : 1);

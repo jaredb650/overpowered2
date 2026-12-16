@@ -448,7 +448,8 @@ type V3 = readonly [number, number, number];
 
 /** World seconds. The local fold lasts across a 30 Hz frame. Only the visual
  * rebound runs late, catching the old wave again at 132 ms. */
-const PRESS_END = 0.043, RELEASE_PEAK = 0.067;
+const PRESS_END = 0.043;
+export const RELEASE_PEAK = 0.067;
 export const CONTACT_END = 0.132;
 
 function ease(from: number, to: number, x: number): number {
@@ -460,6 +461,15 @@ function ease(from: number, to: number, x: number): number {
  * compressed patch is independent of the broad swell that follows it. */
 export function contactRadius(width: number, scale: number, t: number): number {
   return Math.min(0.143 * scale, 0.078 * scale + width * 0.68) * (0.91 + 0.19 * ease(0, 0.028, t));
+}
+
+/** Sample a missed crest on a sparse draw. Keep the clock, expiry and
+ * next events at their actual times. A body first drawn well after the
+ * contact must not play a belated indentation. */
+export function contactSampleTime(t: number, previous: number): number {
+  if (previous < 0) return t > 0.027 && t <= 0.060 ? 0.017 : t;
+  if (previous < RELEASE_PEAK && t >= RELEASE_PEAK && t - previous > 0.025 && t <= 0.115) return RELEASE_PEAK;
+  return t;
 }
 
 /** Signed displacement in metres. A small hit can still pull in a sleeve.

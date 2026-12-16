@@ -1,8 +1,9 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
-import { CavitationTuning, cavityEnvelope, CONTACT_END, contactHeight, contactRadius, headRingRadius, type CavityHold } from '../gore/cavitation';
+import { CavitationTuning, cavityEnvelope, CONTACT_END, RELEASE_PEAK, contactHeight, contactRadius, contactSampleTime, headRingRadius, type CavityHold } from '../gore/cavitation';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
@@ -869,6 +870,8 @@ export class Character implements CharacterInstance {
   /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
   private readonly cavAt = new Float64Array(CAV_PULSES);
   private readonly cavHeight = new Float32Array(CAV_PULSES);
+  /** Last drawn age per contact. Separate slots can be interrupted on the same tick. */
+  private readonly cavSample = new Float64Array(CAV_PULSES);
   /** Each pulse slot's slowness: 1 for a body's swell, `CavitationTuning.headSlow` for a head swelling to burst. */
   private readonly cavSlow = new Float32Array(CAV_PULSES).fill(1);
   private cavLive = 0;
@@ -1102,12 +1105,14 @@ export class Character implements CharacterInstance {
       const h = this.cavHeight[i]!;
       if (h <= 0) { slot = i; break; }
       const t = (now - this.cavAt[i]!) / this.cavSlow[i]!;
-      const strength = t < CavitationTuning.rise ? h : h * Math.abs(cavityEnvelope(t));
+      const loading = Gore5.contact && this.data[this.extras + (EXTRA_CAV + i * CAV_TEXELS) * 4 + 11]! < 0;
+      const strength = t < (loading ? RELEASE_PEAK : CavitationTuning.rise) ? h : h * Math.abs(cavityEnvelope(t));
       if (strength < weakest) { weakest = strength; slot = i; }
     }
     if (this.cavHeight[slot]! <= 0) this.cavLive++;
     this.cavAt[slot] = this.a.time.elapsed;
     this.cavHeight[slot] = height;
+    this.cavSample[slot] = -1;
     this.cavSlow[slot] = Math.max(1e-3, slow);
     const o = this.extras + (EXTRA_CAV + slot * CAV_TEXELS) * 4;
     const d = this.data;
@@ -1180,8 +1185,13 @@ export class Character implements CharacterInstance {
       } else {
         const contact = d[o + 8]!;
         if (contact < 0) {
-          const r = contactRadius(d[o + 4]!, this.rig.height / 1.85, t);
-          d[o] = contactHeight(t, h, r);
+          const previous = this.cavSample[i]!;
+          // A paused clock or a second render pass sees the exact same sample.
+          if (Gore5.contact && previous === t) continue;
+          const sample = Gore5.contact ? contactSampleTime(t, previous) : t;
+          this.cavSample[i] = t;
+          const r = contactRadius(d[o + 4]!, this.rig.height / 1.85, sample);
+          d[o] = contactHeight(sample, h, r);
           // The ordinary negative wobble is a broad contraction, never a second indentation.
           d[o + 8] = t >= CONTACT_END ? 0 : -r;
         } else if (contact > 0 && t < CavitationTuning.rise) {

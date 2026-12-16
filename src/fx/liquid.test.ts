@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary, RayHit } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import type { FxCore } from './core';
 import { BloodLayer } from './layers/blood';
 import { BLOOD_HOSE, HoseLayer } from './layers/hose';
@@ -55,6 +56,33 @@ function fixture(distance = 2.5, support = true) {
 }
 
 describe('moving sheets', () => {
+  it('lifts a near contact from the rim, leaving far and scripted launches alone', () => {
+    const measure = (kind: 'bullet' | 'shotgun' | 'gib', distance: number, enabled: boolean) => {
+      Gore5.contact = enabled;
+      const f = fixture(distance);
+      expect(f.liquid.launch(source, dir, 0.8, 0.46, kind)).toBe(true);
+      f.tick(0);
+      const p = f.hose.mesh.geometry.getAttribute('position');
+      const root = new THREE.Vector3().fromBufferAttribute(p, 0).lerp(new THREE.Vector3().fromBufferAttribute(p, 1), 0.5);
+      const radius = Math.hypot(root.x - source.x, root.y - source.y);
+      f.tick(0.31);
+      return { radius, drops: f.stats.drops };
+    };
+    const previous = Gore5.contact;
+    try {
+      for (const kind of ['bullet', 'shotgun'] as const) {
+        const lifted = measure(kind, 2, true), original = measure(kind, 2, false);
+        expect(lifted.radius).toBeGreaterThan(0.015);
+        expect(original.radius).toBeLessThan(1e-6);
+        expect(lifted.drops).toEqual(original.drops);
+        expect(measure(kind, 10, true)).toEqual(measure(kind, 10, false));
+      }
+      expect(measure('gib', 2, true)).toEqual(measure('gib', 2, false));
+    } finally {
+      Gore5.contact = previous;
+    }
+  });
+
   it('breaks a small contact into narrower strands sooner while conserving its handoff budget', () => {
     const slim = fixture(), broad = fixture();
     slim.liquid.launch(source, dir, 0.24, 0.22, 'bullet');

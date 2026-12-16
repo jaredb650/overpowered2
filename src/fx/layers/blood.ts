@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
+import { Gore5 } from '../../core/gore5';
 import { COMMON_VERT } from '../gpu/glsl';
 import { InstanceRing } from '../gpu/ring';
 import { BLOOD } from '../palette';
@@ -233,6 +234,11 @@ if (bSplash) {
   #endif
 }
 vStrand = vec4(bCloud ? position.x : position.x * ${PAD.toFixed(2)}, bU, bSplash ? (aC.z < -2.5 ? -4.0 : -3.0) : bPuff ? -2.0 : bMist ? -1.0 : aC.z * length(aV.xyz) / max(aC.y * 7.0, 0.01), aF.w);
+${Gore5.contact && DevFlags.compression ? `// Carry the opening of a nearby sheet in the fractional part of the shape code.
+if (bSplash && aC.z < -2.5) {
+  float reveal = (1.0 - smoothstep(4.0, 9.0, bDepth)) * (1.0 - smoothstep(0.072, 0.155, bAge));
+  vStrand.z -= reveal * (0.58 + 0.42 * smoothstep(0.0, 0.032, bAge));
+}` : ''}
 vLook = vec4(aC.x, bOpacity, bK, bMist ? bShear : bFatness);
 vSide = mat3(viewMatrix) * bSide;
 `;
@@ -376,6 +382,15 @@ if (vStrand.z < -2.5) {
       webField = max(webField, finger * (1.4 - 0.6 * peel) * clearCentre * breakup * tendrilLife);
     #endif
   }
+  ${Gore5.contact && DevFlags.compression ? `// Peel the front of the sheet along its own folds. Fine droplets
+  // can still cross the thin centre. Pull a wet crest onto the seam.
+  if (vStrand.z < -4.0) {
+    float release = -4.0 - vStrand.z;
+    float channel = rEll + 0.19 * warp.x + 0.095 * warp.y + 0.045 * spoke;
+    float lip = smoothstep(0.105, 0.295, channel);
+    webField = webField * (1.0 - release * (1.0 - lip)) +
+      release * 1.65 * lip * (1.0 - lip) * breakup * tendrilLife;
+  }` : ''}
   float webThresh = 0.26 + 0.36 * k;
   float webAlpha = smoothstep(webThresh, webThresh + 0.04, webField);
   // Crisp detached cellular splatter droplets flung outward and hanging after the tendrils snap (3 scales for organic spray).

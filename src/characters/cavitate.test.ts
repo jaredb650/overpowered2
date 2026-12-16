@@ -291,6 +291,33 @@ describe('local surface contact', () => {
     expect(at(500).height).toBe(0);
   });
 
+  it('preserves the two leading poses when the first two draws arrive at 20 Hz', () => {
+    const { c, at } = probe();
+    c.cavitate(B.chest, point, dir, skin, 0.12, 0.06, 0.3);
+    const first = at(50);
+    expect(first.height).toBeLessThan(-0.02);
+    expect(at(50)).toEqual(first);
+    const next = at(100);
+    expect(next.height).toBeCloseTo(0.12, 5);
+    expect(at(100)).toEqual(next);
+    expect(at(133).press).toBe(0);
+    expect(at(500).height).toBe(0);
+  });
+
+  it('does not replay late contact on a hidden body or borrow time from the next hit', () => {
+    const { c, at } = probe();
+    c.cavitate(B.chest, point, dir, skin, 0.12, 0.06, 0.3);
+    const late = at(105);
+    expect(late.height).toBeGreaterThan(0);
+    expect(late.height).toBeLessThan(0.12);
+    c.cavitate(B.chest, point, dir, skin, 0.08, 0.05, 0.3);
+    expect(at(105, 1).height).toBeLessThan(-0.02);
+    expect(at(105)).toEqual(late);
+    c.reset();
+    c.cavitate(B.chest, point, dir, skin, 0.08, 0.05, 0.3);
+    expect(at(105).height).toBeLessThan(-0.02);
+  });
+
   it('keeps the first timing on a paused clock, accepts a rapid followup, then clears on reuse', () => {
     const { c, at } = probe();
     c.cavitate(B.chest, point, dir, skin, 0.12, 0.06, 0.3);

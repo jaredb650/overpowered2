@@ -1,4 +1,5 @@
 import { DevFlags } from '../../core/devflags';
+import { Gore5 } from '../../core/gore5';
 import * as THREE from 'three';
 import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
@@ -367,7 +368,14 @@ export function bloodPuff(
   b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
     half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0, sheet);
   b.setTone(BLOOD_TONE.wound);
-  b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70, mistOpacity * (sheet ? 0.68 : 1), 0.006);
+  // Let the immediate streaks lead. The softer haze follows the lifting
+  // edge and clears the contact before the next close hit.
+  const camera = sheet && Gore5.contact && DevFlags.compression && core.ctx?.render?.camera;
+  const peel = camera ? clamp((9 - camera.position.distanceTo(position)) / 5, 0, 1) : 0;
+  b.puff(x, y + half * 0.16 * peel, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35),
+    0.38 + peel * 0.95 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35),
+    half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70,
+    mistOpacity * (sheet ? 0.68 - 0.23 * peel : 1), 0.006 + 0.01 * peel);
 
   if (kind === 'headshot' || kind === 'headburst' || kind === 'limb') {
     // Headshots, head bursts, and limb bursts erupt in a sharp arterial tendril crown + billowing oxblood mist + directional exit cone.
