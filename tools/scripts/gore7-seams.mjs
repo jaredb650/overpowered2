@@ -162,7 +162,14 @@ export default async function seams(page, { outDir }) {
     if (o.sheet) {
       while (tick <= o.start) step();
       for (const item of document.querySelectorAll('body > :not(canvas)')) if (!item.contains(surface)) item.style.display = 'none';
-      requestAnimationFrame(function update() { step(); requestAnimationFrame(update); });
+      // The live sheet only needs its entry pose. Keep its child-process
+      // JSON small and avoid accumulating samples for the rest of the take.
+      samples.splice(0, samples.length - 1);
+      requestAnimationFrame(function update() {
+        samples.length = 0;
+        step();
+        requestAnimationFrame(update);
+      });
     } else {
       const end = (o.n - 1) * o.spacing + o.tail;
       while (tick < end) step();
