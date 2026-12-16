@@ -152,6 +152,13 @@ export class GameHost implements MissionHost {
     this.outsideSince.delete(e.uid);
     if (this.runner.mission.id === 'outpost' || this.runner.mission.id === 'foreclosure') (e as Enemy).combatBounds = null;
     this.runner.unitGone(tag, killed, source);
+    if (killed && this.ctx.bulletCam) {
+      const beat = this.runner.beat?.id ?? '';
+      const fights = this.runner.mission.id === 'foreclosure' ? PORT_FIGHTS : CLEAR_FIGHTS;
+      const tags = fights[beat]?.tags;
+      if (tags?.includes(tag) && tags.every(t => this.runner.spawned(t) > 0 && this.runner.left(t) === 0))
+        this.ctx.bulletCam.encounterCleared(e.uid);
+    }
   }
 
   playerAt(out: { x: number; y: number; z: number }): void {

@@ -49,6 +49,7 @@ export interface Settings {
   sensitivity: number;
   fov: number;
   movementMotion: number;
+  bulletCam: boolean;
   invertY: boolean;
   master: number;
   sfx: number;
@@ -123,6 +124,7 @@ export interface Settings {
 
 export const DEFAULTS: Readonly<Settings> = {
   autoQuality: true,
+  bulletCam: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
   sensitivity: 1, fov: 90, movementMotion: 1, invertY: false, master: 0.8, sfx: 1, music: 0.7, quality: 2, gore: 1, mess: MESS_DEFAULT,
   bloodPuffScale: BLOOD_PUFF_DEFAULT, bloodPuffBullet: BLOOD_PUFF_DEFAULT, bloodPuffShotgun: BLOOD_PUFF_DEFAULT,
   bloodPuffHeadshot: BLOOD_PUFF_DEFAULT, bloodPuffHeadburst: BLOOD_PUFF_DEFAULT, bloodPuffLimb: BLOOD_PUFF_DEFAULT,
@@ -355,6 +357,7 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   aim.aimSensitivity = s.aimSensitivity;
   ctx.camera.setBaseFov?.(s.fov);
   ctx.camera.movementMotion = s.movementMotion;
+  if (ctx.bulletCam) ctx.bulletCam.enabled = s.bulletCam;
   ctx.audio.setVolumes?.(s.master, s.sfx, s.music);
   applyGore(s.gore);
   applyMess(ctx, s.mess);

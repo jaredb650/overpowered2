@@ -774,6 +774,7 @@ export class Harpoon {
       const headshot = Boolean(res?.headshot || h.region === 'head');
 
       if (killed) {
+        this.ctx.bulletCam?.projectile('spear', this.originPos, h.point, dir, enemy);
         const slot = this.skewered[this._skeweredCount++]!;
         slot.active = true;
         slot.enemy = enemy;
@@ -1281,6 +1282,7 @@ export class Harpoon {
       const headshot = Boolean(res?.headshot || h.region === 'head');
 
       if (killed) {
+        this.ctx.bulletCam?.projectile('spear', s.originPos, h.point, dir, enemy);
         const slot = s.skewered[s.skeweredCount++]!;
         slot.active = true;
         slot.enemy = enemy;

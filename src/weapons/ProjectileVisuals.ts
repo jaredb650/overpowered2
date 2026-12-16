@@ -238,8 +238,8 @@ function bombThermoBand(): THREE.BufferGeometry {
   ]);
 }
 
-function stakeBody(): THREE.BufferGeometry {
-  return merged([
+export function stakeBody(): THREE.BufferGeometry {
+  return mergedLit([
     new THREE.CylinderGeometry(0.018, 0.018, 0.86, 5),
     rotated(new THREE.ConeGeometry(0.03, 0.12, 5), 0, 0.49, 0),
     rotated(new THREE.CylinderGeometry(0.032, 0.032, 0.05, 5), 0, -0.4, 0),

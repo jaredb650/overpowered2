@@ -76,7 +76,7 @@ export class Game {
     this.runPvp = () => this.ctx.pvp?.update();
     this.runSettle = () => this.ctx.render.settle?.();
     this.runRender = () => {
-      this.ctx.render.render();
+      if (!this.ctx.bulletCam?.draw()) this.ctx.render.render();
       captureFeedbackFrame(this.ctx.render.renderer?.domElement);
     };
     this.runInput = () => this.ctx.input.endFrame?.();
@@ -227,7 +227,8 @@ export class Game {
   private frame(draw = true): void {
     const c = this.ctx;
     const pvp = c.pvp?.active === true;
-    if (this.state === 'playing' || (this.state === 'paused' && (c.coop || pvp))) {
+    const flight = c.bulletCam?.advance();
+    if (!flight && (this.state === 'playing' || (this.state === 'paused' && (c.coop || pvp)))) {
       this.syncOrderedCache();
       const ordered = this.ordered;
       const names = this.orderedNames;
@@ -246,7 +247,8 @@ export class Game {
         if (sys === c.gore) this.guard('physics', this.runPhysics);
         this.guard(names[i]!, runners[i]!);
       }
-    } else {
+      c.bulletCam?.resolve();
+    } else if (!flight) {
       this.guard('camera', this.runCamera);
       this.guard('fx', this.runFx);
       this.guard('audio', this.runAudio);
@@ -507,6 +509,10 @@ export async function startGame(params: URLSearchParams): Promise<void> {
   const report: Progress = (f, label, crawl) => loadingScreen.set(f, label, crawl);
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ctx = await createCtx(canvas, report);
+  if (!ctx.coop && !pvpWanted) {
+    const { BulletDirector } = await importRetry(() => import('../player/bulletDirector'));
+    ctx.bulletCam = new BulletDirector(ctx);
+  }
   const game = new Game(ctx);
   const katanaIai = {
     get sheath() {

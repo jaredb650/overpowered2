@@ -1135,7 +1135,13 @@ export class Projectiles {
     if (p.lastHit >= 0 && p.lastHit !== enemy.uid) o.trick = 'throughBody';
     const owner = p.creditOwner;
     const world = owner ? this.ctx.coop?.world : null;
-    if (!world) return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
+    if (!world) {
+      const res = combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
+      if (res.killed && p.team === 'player' && !p.cosmetic && !p.throughWall && (p.kind === 'stake' || p.kind === 'shell')) {
+        this.ctx.bulletCam?.projectile(p.kind, p.spawnOrigin, point, dir, enemy);
+      }
+      return res;
+    }
     const prev = world.creditAs(owner);
     try { return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface); }
     finally { world.creditAs(prev); }

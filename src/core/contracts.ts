@@ -2133,6 +2133,7 @@ export interface Ctx {
   player: PlayerSystem;
   camera: CameraRig;
   /** Published by Game when constructed; lets systems defer non-critical warmups until boot exits. */
+  bulletCam?: import('../player/bulletDirector').BulletDirector;
   game?: { readonly state: GameState };
 }
 

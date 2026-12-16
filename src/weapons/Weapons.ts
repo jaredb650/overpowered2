@@ -3184,6 +3184,7 @@ export class Weapons implements WeaponSystem, Guard {
     const planned = mattock && def.fling && !lock && !def.raufoss && !this.altLoaded.has(def.id) ? mattock.plan(eye, fwd, cone, random, pellets, def.ellipse) : 0;
     const gib = shot.gib ?? false;
     let next = 1;
+    c.bulletCam?.beginVolley(def, eye);
     for (let i = 0; i < pellets; i++) {
       // Barrels together: each one's share of the pellets leaves it, with its own flash, report and shove.
       if (two && next < barrels && i >= (pellets * next) / barrels) this.secondBarrel(def, two, barrel + next, next++);
@@ -3191,6 +3192,7 @@ export class Weapons implements WeaponSystem, Guard {
       const dir = i < planned ? mattock!.dir(i)
         : cone > 0 ? (searOn ? randomInConeExact(fwd, cone, this.dir, random) : randomInSpread(fwd, cone, def.ellipse, this.dir, random))
           : fwd;
+      c.bulletCam?.ray(dir);
       if (planned > 0) mattock!.aim(i, shot, def, gib);
       if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
@@ -3203,6 +3205,7 @@ export class Weapons implements WeaponSystem, Guard {
         if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
     }
+    c.bulletCam?.endVolley();
   }
 
   /**
@@ -3254,11 +3257,13 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.modifiers.damage);
+    c.bulletCam?.beginVolley(def, eye);
     for (let i = 0; i < count; i++) {
       const dir = cone > 0 ? randomInSpread(fwd, cone, def.ellipse, this.dir, random) : fwd;
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }
+    c.bulletCam?.endVolley();
   }
 
   /** The `k`th barrel after the first of a barrels-together shot: its flash, the shot heard again `k` echoes late, the shove. */
@@ -4131,12 +4136,14 @@ export class Weapons implements WeaponSystem, Guard {
     this.shotFeedback(def, false, FAN_KICK);
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
     const eye = c.player.eye;
+    c.bulletCam?.beginVolley(def, eye);
     if (lock) this.combat.fireAtHead(eye, lock.enemy, shot);
     else {
       const dir = cone > 0 ? randomInSpread(c.player.forward, cone, def.ellipse, this.dir, random) : c.player.forward;
       const res = this.combat.fireRay(eye, dir, shot);
       this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
     }
+    c.bulletCam?.endVolley();
   }
 
   /** The fan is over, fired or let go of: the slow motion and the tension end here, whatever ended it. */
