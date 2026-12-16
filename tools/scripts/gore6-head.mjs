@@ -25,6 +25,9 @@ export default async function head(page, { outDir }) {
     ctx.weapons.switchTo(source);
     ctx.weapons.refillMagazines();
     for (let i = 0; i < 52; i++) step(true);
+    // Blood has its own clock. Zero its empty pools after warmup so
+    // asynchronous startup time cannot select a different sheet.
+    ctx.fx.clear();
     let seed = 33;
     Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
     const actor = lab.spawner.place(type, new V(0, 0, 6.6), 'off');
@@ -63,7 +66,10 @@ export default async function head(page, { outDir }) {
           error = Math.max(error, 1000 * delta.distanceTo(new V().fromArray(pos, base)));
         }
       }
-      samples.push({ i, age, active, peak, error, motion: bulk.map(b => b.region), wounds: c.book.count, hp: actor.health });
+      const b = ctx.fx.core, sheet = b.liquid?.sheets.find(s => s.count > 0);
+      const first = sheet?.fingers[0]?.tip.p;
+      samples.push({ i, age, bloodMs: Math.round(b.bloodNow * 1e3), tip: first?.toArray(),
+        sheets: b.liquid?.stats.films, active, peak, error, motion: bulk.map(b => b.region), wounds: c.book.count, hp: actor.health });
       if (macro) {
         const position = camera.position.clone(), rotation = camera.quaternion.clone(), fov = camera.fov;
         camera.position.copy(p).add(new V(0.205, 0.05, 0.601));
