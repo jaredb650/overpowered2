@@ -4019,7 +4019,8 @@ Not done, missions:
 | A slow or absent player at match start | The host's world waits at most 90 s, naming them; they join in progress when they arrive |
 | Wrong password | Told on both ends, never silence (the door) |
 | Version mismatch | "Version mismatch: the host has X, you have Y. Both of you hard reload (Ctrl+Shift+R, or Cmd+Shift+R on a Mac)" |
-| A phone or touch-only tablet | "OVERPOWERED 2 needs a computer with keyboard and mouse" on Multiplayer; Join and Host refuse |
+| A phone | The invite asks the player to open the link on a computer before the game loads. |
+| A touch-only tablet | Multiplayer explains that a keyboard and mouse are required and blocks Join and Host. |
 | A match handoff that fails on the new page | Multiplayer with why ("could not be carried over" or "could not reconnect"), never a silent splash |
 | Lobby full | The fifth player is told at once ("That lobby is full: four players") |
 | Code reused by another host | The newer empty lobby steps aside with "That code was already in use" |

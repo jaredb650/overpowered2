@@ -1,6 +1,7 @@
 // Bundled inline before the module graph. Keep dependencies independent of the engine.
 import { performanceSite, performancePrivacy } from './perfPrivacy';
 import { platform } from './perfDevice';
+import { isPhone } from './phone';
 import { BUILD } from '../net/build';
 import { ERRORS, type ErrorCode } from './errors';
 
@@ -91,10 +92,16 @@ export function createDiagnostics() {
     sendSaved(event);
   }
   reset(allowed);
-  const early = (event: ErrorEvent) => {
+  const early = (event: ErrorEvent | VitePreloadErrorEvent) => {
     if (entered || fatal) return;
-    if (event.target instanceof HTMLScriptElement || event.target === window) {
-      fail(event.target === window ? 'UNCAUGHT_EXCEPTION' : 'CODE_CHUNK_FAILED', event.error);
+    if (event.target === window || event.target instanceof HTMLScriptElement) {
+      if ('payload' in event) {
+        // The phone check imports main dynamically, before main can install chunk recovery.
+        event.preventDefault();
+        fail('CODE_CHUNK_FAILED', event.payload);
+      } else {
+        fail(event.target === window ? 'UNCAUGHT_EXCEPTION' : 'CODE_CHUNK_FAILED', event.error);
+      }
       const show = () => {
         const button = document.createElement('button');
         button.textContent = 'Game failed to start · Reload';
@@ -106,6 +113,7 @@ export function createDiagnostics() {
     }
   };
   window.addEventListener('error', early, true);
+  window.addEventListener('vite:preloadError', early);
   window.addEventListener('pagehide', () => {
     if (claimed) forget(checkpoint);
     if (allowed && !fatal) void upload(row('exit'));
@@ -119,7 +127,12 @@ export function createDiagnostics() {
   return {
     session, info, mark, fail, enabled: () => allowed,
     set(on: boolean) { if (on !== allowed) reset(on); },
-    enter() { entered = true; window.removeEventListener('error', early, true); mark('module'); },
+    enter() {
+      entered = true;
+      window.removeEventListener('error', early, true);
+      window.removeEventListener('vite:preloadError', early);
+      mark('module');
+    },
     claim() {
       claimed = true;
       if (!allowed) return;
@@ -148,6 +161,6 @@ export function createDiagnostics() {
   };
 }
 
-if (performanceSite) {
+if (performanceSite && !isPhone()) {
   try { window.op2Diagnostics = createDiagnostics(); } catch { /* boot must work with storage or APIs blocked */ }
 }

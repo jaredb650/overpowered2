@@ -4,7 +4,7 @@ import { analyze, dashboard } from './issues.mjs';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); });
 
-async function setup(preferences = {}) {
+async function setup(preferences = {}, userAgent = 'Windows Chrome/159.0') {
   vi.useFakeTimers();
   const storage = new Map(Object.entries(preferences));
   const local = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) };
@@ -13,7 +13,7 @@ async function setup(preferences = {}) {
   vi.stubGlobal('__DEMO__', true);
   vi.stubGlobal('location', {origin:'https://overpowered2.com',search:''});
   vi.stubGlobal('screen', {width:960,height:540});
-  vi.stubGlobal('navigator', {userAgent:'Windows Chrome/159.0',hardwareConcurrency:8});
+  vi.stubGlobal('navigator', {userAgent,hardwareConcurrency:8});
   vi.stubGlobal('document', Object.assign(new EventTarget(), {hidden:false}));
   vi.stubGlobal('window', new EventTarget());
   const sent = [];
@@ -34,6 +34,25 @@ async function post(row, country = 'US') {
   const response = await worker.fetch(req, {REPORTS:{put}, WRITES:{limit:async () => ({success:true})}});
   return {status:response.status, put};
 }
+
+it('does not report a launch or a stall when a phone is stopped before loading', async () => {
+  const {log, sent} = await setup({}, 'iPhone Mobile/15E148');
+  vi.advanceTimersByTime(90000);
+  expect(log).toBeUndefined();
+  expect(sent).toHaveLength(0);
+});
+
+it('reports a failed main import once and offers to reload', async () => {
+  const {sent} = await setup();
+  const append = vi.fn();
+  document.body = {append};
+  document.createElement = () => ({style:{}});
+  const event = Object.assign(new Event('vite:preloadError', {cancelable:true}), {payload:new TypeError('offline')});
+  window.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(sent.filter(e => e.kind === 'fatal')).toEqual([expect.objectContaining({code:'CODE_CHUNK_FAILED'})]);
+  expect(append).toHaveBeenCalledWith(expect.objectContaining({textContent:expect.stringContaining('Reload')}));
+});
 
 it('accepts real startup, play, failure and feedback events with no raw errors, addresses or query strings', async () => {
   const {log, sent} = await setup();

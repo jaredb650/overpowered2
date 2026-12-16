@@ -1,6 +1,6 @@
 // The live-site bug: the host starts while the guest is not ready and still picking a starter gun. The guest must land in
 // the match with the gun they picked, never on the menu. GUEST=phone opens the guest as a phone (touch, no mouse) instead,
-// which must be told it needs a computer and never get into the lobby.
+// which must be told it needs a computer before the game loads.
 //   GUEST=desktop|phone node tools/shot.mjs --port 5191 --dpr 2 --w 1440 --h 900 --wait 500 --timeout 600 \
 //     --script tools/scripts/coop-picker.mjs --out tools/out/coop-picker/picker.png
 import { writeFileSync } from 'node:fs';
@@ -32,17 +32,22 @@ export default async function (host, { sleep, outDir }) {
     guest.on('pageerror', error => out.errors.push(`guest: ${error.message}`));
     guest.on('console', m => { if (/coop|error|warn/i.test(m.text()) || m.type() !== 'log') out.console.push(`${m.type()}: ${m.text()}`); });
     await guest.addInitScript(harness); await guest.addInitScript(quiet);
+    const gameRequests = [];
+    if (phone) guest.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/\/src\/(main|core\/Game)\.ts$|\/assets\/(main-|Game-|rapier-|characters\/)|\/audio\//.test(path)) gameRequests.push(path);
+    });
     await guest.goto(link);
 
     if (phone) {
-      await guest.locator('input[type=password]').waitFor({ state: 'visible', timeout: 120000 });
-      await shot(guest, 'phone-join-page', true);
-      await guest.locator('input[type=password]').fill('picker'); await button(guest, 'Join lobby').tap();
-      await sleep(1500);
-      const text = await guest.locator('.co-panel').textContent();
+      const notice = guest.locator('#phone-notice');
+      await notice.waitFor({ state: 'visible' });
       await shot(guest, 'phone-join', true);
-      check(/needs a computer with keyboard and mouse/.test(text), 'phone: the join page says the game needs a computer', text);
+      check((await notice.innerText()).includes('computer with a keyboard and mouse'), 'phone: the invite says how to play');
+      check(!gameRequests.length, 'phone: no game code or assets requested', gameRequests);
+      check(await guest.locator('canvas, input[type=password]').count() === 0, 'phone: no game or password prompt');
       check(await host.locator('.co-player').count() === 1, 'phone: the phone never got into the lobby');
+      check(out.errors.length === 0, 'no page exceptions', out.errors);
       return out;
     }
 
