@@ -61,10 +61,14 @@ export class OrganFlex {
         active.push(i);
       }
     }
-    // Resolve only the interior anchor points actually used by a cut.
-    for (const i of cells) if (i >= n) {
+    // A fixed point can anchor dozens of clipped neighbours. Reuse
+    // the as-yet empty tail of the weights as a visited mask and leave
+    // every anchor with zero inverse mass for the solver.
+    for (const i of cells) if (i >= n && !this.weights[i]) {
+      this.weights[i] = 1;
       collapseAt(m, p0.fromArray(shape.points, (i - n) * 3)).divide(shape.bounds).multiply(scale).toArray(this.rest, i * 3);
     }
+    this.weights.fill(0, n);
     this.p = this.rest.slice();
     this.velocity = new Float32Array(3 * n);
     this.previous = new Float32Array(3 * n);

@@ -117,7 +117,17 @@ function subtract(shape: CutMaterial['shape'], p: Vector3, axis: Vector3, streng
  * the loading screen. No world body, shared pose or random calls. */
 export function prepareLoose(mesh: InstancedMesh, id: number): OrganSection | undefined {
   const shape = looseVolume(mesh.geometry, id);
-  original.fromArray(shape.points, 0);
+  // The thinnest side exercises the shared core and the bounded set
+  // of volume constraints in one cut. Vertex order varies by mesh.
+  let best = Infinity;
+  for (let i = 0; i < shape.width; i++) {
+    const d = tmp.fromArray(shape.points, 3 * i).lengthSq();
+    if (d > 1e-8 && d < best) {
+      original.copy(tmp);
+      best = d;
+    }
+  }
+  if (!Number.isFinite(best)) return;
   direction.copy(original).normalize().negate();
   return subtract(shape, original, direction, 0.39);
 }
