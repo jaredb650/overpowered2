@@ -26,8 +26,10 @@ function makeTerminalHarness() {
   let promptCleared = 0;
 
   const playerPos = new THREE.Vector3(0, 0, 10);
+  const rebuild = vi.fn();
   const ctx = {
     events,
+    world: { reset: rebuild },
     player: {
       position: playerPos,
       alive: true,
@@ -39,6 +41,7 @@ function makeTerminalHarness() {
       endFrame: vi.fn(),
     },
     hud: {
+      feed: vi.fn(),
       follow: (_pos: THREE.Vector3, label: string) => {
         prompts.push(label);
         return () => { promptCleared++; };
@@ -57,7 +60,7 @@ function makeTerminalHarness() {
     loadout: DEFAULT_FRAME_LOADOUT,
   };
 
-  return { ctx, events, pressed, prompts, playerPos, status, getPromptCleared: () => promptCleared };
+  return { ctx, events, pressed, prompts, playerPos, status, rebuild, getPromptCleared: () => promptCleared };
 }
 
 describe('Badlands Motor Pool & Frame Terminal', () => {
@@ -105,6 +108,39 @@ describe('Badlands Motor Pool & Frame Terminal', () => {
     expect(modalEvents).toEqual([true, false]);
 
     ctrl.dispose();
+  });
+
+  it('rebuilds from any tab without clearing vehicles and resumes play once per reset', () => {
+    const h = makeTerminalHarness();
+    const ctrl = new BadlandsTerminalController(h.ctx, () => h.status, () => 3);
+    const restored = vi.fn(), clear = vi.fn(), modal = vi.fn();
+    h.events.on('badlands:structures_reset', restored);
+    h.events.on('badlands:clear_vehicles', clear);
+    h.events.on('badlands:modal', modal);
+    for (const tab of ['ground', 'aircraft'] as const) {
+      ctrl.ui.openTab(tab);
+      ctrl.ui.resetStructures();
+      expect(ctrl.open).toBe(false);
+      expect(modal).toHaveBeenLastCalledWith({ open: false });
+      ctrl.ui.resetStructures();
+    }
+    expect(h.rebuild).toHaveBeenCalledTimes(2);
+    expect(restored).toHaveBeenCalledTimes(2);
+    expect(clear).not.toHaveBeenCalled();
+    ctrl.dispose();
+  });
+
+  it('does not allow guest or Endless War terminals to rebuild the world', () => {
+    for (const mode of ['badlands', 'endless_war'] as const) {
+      const h = makeTerminalHarness();
+      if (mode === 'badlands') Object.assign(h.ctx, { coop: { hosting: false } });
+      const ctrl = new BadlandsTerminalController(h.ctx, () => h.status, () => 0, BADLANDS_TERMINAL, undefined, mode);
+      ctrl.ui.openTab();
+      ctrl.ui.resetStructures();
+      expect(h.rebuild).not.toHaveBeenCalled();
+      expect(ctrl.open).toBe(true);
+      ctrl.dispose();
+    }
   });
 
   it('suppresses prompt while seated, dead, or interaction is locked', () => {

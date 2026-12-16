@@ -6,6 +6,7 @@
  * - Coiled suspension springs, curved mudguard fenders, steel hub axles, and twin rear drift skates.
  * Wheels visibly spin proportional to ground speed and front wheels steer live into turns!
  */
+import { braceHull } from '../motion';
 import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp, lerp, TAU } from '../../core/math';
@@ -219,9 +220,11 @@ export function buildWheelLegs(materials: ModelMaterials, hipsY: number, palette
         clamp(-turnRate * 0.08, -0.18, 0.18) + limpSide * 0.06 + collapse * 0.12,
       );
 
+      braceHull(chassisGroup, extra, 0.91);
+
       // Advance wheel spin smoothly proportional to ground speed (fallback to stride delta when speed is 0).
-      const travel = parked ? 0 : (speed > 0.05 ? speed * dt : 0);
-      if (travel > 0) {
+      const travel = parked ? 0 : (speed > 0.05 ? speed * dt * -(extra?.moveZ ?? -1) : 0);
+      if (travel !== 0) {
         frontAngle = (frontAngle - travel / FRONT_R) % TAU;
         rearAngle = (rearAngle - travel / REAR_R) % TAU;
       } else if (!parked && w > 0.01) {
@@ -230,7 +233,7 @@ export function buildWheelLegs(materials: ModelMaterials, hipsY: number, palette
       }
 
       // Smooth front wheel steering angle into turns.
-      const targetSteer = parked || jetMode ? 0 : clamp(turnRate * 0.32, -0.48, 0.48);
+      const targetSteer = parked || jetMode ? 0 : clamp(turnRate * 0.32 - (extra?.moveX ?? 0) * 0.42, -0.48, 0.48);
       steerAngle = lerp(steerAngle, targetSteer, 1 - Math.exp(-12 * dt));
 
       for (let i = 0; i < frontSpinGroups.length; i++) {

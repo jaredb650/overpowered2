@@ -12,7 +12,7 @@
  * rays and projectiles go out one by one (`efx`, `ray`, `proj`), each capped per second.
  */
 import * as THREE from 'three';
-import type { MuzzleKind, TracerKind } from '../../core/contracts';
+import type { MuzzleKind, MuzzleSource, TracerKind } from '../../core/contracts';
 import type { GrenadeReturn, ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
 import { CATALOG } from '../../audio/catalog';
 import { closestSegmentPoints } from '../../weapons/geometry';
@@ -81,7 +81,7 @@ const finite = (n: unknown, min: number, max: number): n is number => typeof n =
 export interface CopyCombat {
   spawnProjectile(spec: ProjectileSpec): void;
   fireRay(origin: THREE.Vector3, dir: THREE.Vector3): void;
-  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void;
+  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, source?: MuzzleSource): void;
 }
 
 export class EnemyFire {
@@ -410,9 +410,9 @@ export class EnemyFire {
       this.hasDir = true;
       this.drawRay(origin, this.b, shot.tr, shot.wz);
     },
-    enemyMuzzle: (position, dir, kind) => {
+    enemyMuzzle: (position, dir, kind, source) => {
       this.seen.flashes++;
-      this.w.ctx.fx.muzzleFlash(position, this.hasDir ? this.lastDir : dir, kind);
+      this.w.ctx.fx.muzzleFlash(position, this.hasDir ? this.lastDir : dir, kind, { source, world: true });
     },
   };
 
@@ -461,7 +461,7 @@ export class EnemyFire {
     const at = this.a.fromArray(value.at);
     if (value.mz !== undefined && MUZZLES.includes(value.mz as MuzzleKind) && validVec(value.dir)) {
       this.seen.flashes++;
-      ctx.fx.muzzleFlash(at, this.b.fromArray(value.dir).normalize(), value.mz as MuzzleKind);
+      ctx.fx.muzzleFlash(at, this.b.fromArray(value.dir).normalize(), value.mz as MuzzleKind, { world: true });
     }
     if (typeof value.snd === 'string' && CATALOG.has(value.snd)) {
       this.seen.sounds++;

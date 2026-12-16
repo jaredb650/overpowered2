@@ -271,6 +271,19 @@ export class Walker implements MoveState {
     if (!disembark) this.velocity.x = this.velocity.z = 0;
   }
 
+  get boosting(): boolean {
+    return this.charging > 0 || this.assaultBoosting || this.jetMode;
+  }
+
+  /** Commit the rush to a kick. Arrest the dive as well so an airborne target stays in reach. */
+  kickBrake(): void {
+    this.stopCharge(0.22);
+    this.jetMode = this.flying = this.armsLockedForward = false;
+    this.lungeLeft = 0;
+    this.velocity.y = clamp(this.velocity.y, -3, 3);
+    this.dashDirX = this.dashDirZ = 0;
+  }
+
   /** Stops an active charge dead (e.g. slamming a tank or crawler) and holds the legs in recovery. */
   stopCharge(recover = 0.8): void {
     this.charging = this.dashBuffer = 0;
@@ -650,6 +663,15 @@ export class Walker implements MoveState {
       return;
     }
     if (this.stomping) return;
+    // Catch the excess velocity of a finished rush before ordinary walking brakes take over.
+    // Retain the gait's top speed, including drift. Free flight and jet coasting are handled above.
+    const limit = FRAME.walk.forward * this.speedScale * Math.max(1.1, this.strafeScale);
+    const speed = this.speed;
+    if (!this.aeroHovering && speed > limit) {
+      const k = (limit + (speed - limit) * Math.exp(-16 * h)) / speed;
+      v.x *= k;
+      v.z *= k;
+    }
     if (this.gaitPlugin.walk?.(this, h, intent, this.groundNormalY)) return;
     const W = FRAME.walk;
     if (this.recover > 0) _wish.set(0, 0, 0);
@@ -658,8 +680,9 @@ export class Walker implements MoveState {
     const now = Math.hypot(v.x, v.z);
     const want = Math.hypot(_wish.x, _wish.z);
     // Gaining speed the way it is already going is slow; everything else, stopping and turning, is the brakes.
-    const gaining = want > now && v.x * _wish.x + v.z * _wish.z >= 0;
-    const step = (gaining ? W.accel : W.decel) * control * h;
+    const alignment = (v.x * _wish.x + v.z * _wish.z) / Math.max(0.01, want * now);
+    const turning = want > 0 && now > 0.2 && alignment < 0.75;
+    const step = (turning ? W.decel * 1.38 : want > now ? W.accel : W.decel) * control * h;
     const dx = _wish.x - v.x;
     const dz = _wish.z - v.z;
     const d = Math.hypot(dx, dz);

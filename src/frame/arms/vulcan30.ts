@@ -329,7 +329,7 @@ export class Vulcan30ArmGun implements FrameArmGun {
     }
 
     // Muzzle flash, warm bloom, shell ejection, barrel recoil slide, and heavy cannon audio punch.
-    fx.muzzleFlash(_muzzle, _bore, fired % 2 === 0 ? 'autocannon' : 'rotary');
+    fx.muzzleFlash(_muzzle, _bore, fired % 2 === 0 ? 'autocannon' : 'rotary', { source: u.arm });
     if (fired % 2 === 0) {
       u.rounds.flash(_muzzle, 0.95, 0.045, 9, 6.5, 2.8, 1.1);
       _play.volume = 0.44;
@@ -485,7 +485,7 @@ export const VULCAN30_PLUGIN: ArmPlugin = {
       state.fired++;
       arm.recoil(VULCAN30.armRecoil);
       if (state.fired % 2 === 0) {
-        ctx.fx.muzzleFlash(_rFrom, _rBore, 'autocannon');
+        ctx.fx.muzzleFlash(_rFrom, _rBore, 'autocannon', { source: arm, world: true });
         ctx.audio.play('autocannon_fire', _playRemoteShot);
         if (ctx.physics.raycastInto(_rFrom, _rBore, VULCAN30.range, CG.World, _rHit)) {
           ctx.fx.tracer(_rFrom, _rHit.point, 'hellfire');

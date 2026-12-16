@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { AiWorld } from '../../aiWorld';
-import { muzzleOf } from '../../attacks';
+import { muzzleOf, muzzleSocket } from '../../attacks';
 import type { AttackDef } from '../../brain';
 import type { Enemy } from '../../Enemy';
 import { DISCIPLINE, MERCY } from './survivalPlan';
@@ -47,7 +47,7 @@ function round(e: Enemy, w: AiWorld, volume: number): void {
   _dir.divideScalar(far);
   _to.copy(_muzzle).addScaledVector(_dir, far);
   w.ctx.fx.tracer(_muzzle, _to, 'enemy');
-  w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'enemy');
+  w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'enemy', muzzleSocket(e));
   w.ctx.audio.play('enemy_smg', { position: _muzzle, pitch: 0.72, volume });
   e.char.anim.play('shoot', 1.4);
 }

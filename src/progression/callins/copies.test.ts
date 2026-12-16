@@ -500,6 +500,32 @@ describe("another player's Frame", () => {
     expect(puppet.occupied).toBe(false);
   });
 
+  it('replays the boot and arm strokes without a second damage pass', () => {
+    const puppet = new FramePuppet(ghostCtx(r.ctx, stats()), materials);
+    const target = r.enemies.add(5, -15, 100);
+    const kit = kitIds(fitPart(fitPart(defaultLoadout(), 'swordL'), 'bunkerR'));
+    const pose = [5, 0, -10, 0, 0, 0, 0, 0, 0, 5, 2, -60, 0, ...kit];
+    puppet.pose(pose);
+    puppet.update(1 / 60);
+    const boot = r.ctx.render.scene.getObjectByName('skid.RF')!;
+    puppet.news('boostKick', [5, 0, -10, 0]);
+    for (let i = 0; i < 10; i++) puppet.update(1 / 60);
+    expect(boot.position.z).toBeLessThan(-3);
+    for (let i = 0; i < 36; i++) puppet.update(1 / 60);
+    expect(boot.position.z).toBeGreaterThan(-1);
+    puppet.news('sword', [0, 1]);
+    puppet.update(0.04);
+    const load = boot.position.z;
+    puppet.news('sword', [0, 5, 2, -10, 0, 0, -1, 1]);
+    puppet.update(0.02);
+    expect(boot.position.z).toBeLessThan(load);
+    puppet.news('bunker', [1, 5, 2, -10, 0, 0, -1, -1]);
+    puppet.update(0.11);
+    expect(boot.position.z).toBeGreaterThan(0.5);
+    expect(target.hits).toHaveLength(0);
+    puppet.clear();
+  });
+
   it('wears the loadout its pilot says: a rotary on the right fires on its own flag, the 105 mm flies, a bare pose is the standard Frame', () => {
     const counted = stats();
     const puppet = new FramePuppet(ghostCtx(r.ctx, counted), materials);

@@ -74,7 +74,7 @@ export interface LegsVisual {
   pose(
     stride: number, walk: number, effectiveSink: number, kneel: number, collapse: number,
     limpSide: -1 | 0 | 1, parked: boolean, jetMode: boolean,
-    extra?: { hovering?: boolean; flying?: boolean; dt?: number; turnRate?: number; speed?: number; moveX?: number; moveZ?: number },
+    extra?: Partial<import('../motion').FrameMotion>,
   ): void;
 }
 export type LegsVisualBuilder = (materials: ModelMaterials, hipsY: number, palette?: FramePalette) => LegsVisual;
@@ -111,7 +111,7 @@ export interface EngineVisual {
   readonly group: THREE.Group;
   pose(
     dt: number, jets: boolean, flying: boolean, hovering: boolean, jetMode: boolean, stride: number, inside: boolean,
-    extra?: { charging?: boolean; redline?: number; dashDirX?: number; dashDirZ?: number },
+    extra?: Partial<import('../motion').FrameMotion>,
   ): void;
 }
 

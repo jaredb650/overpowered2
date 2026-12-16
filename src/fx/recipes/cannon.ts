@@ -2,7 +2,7 @@
  * A small cannon round going off: the 20 mm of the rotary gun on key 8 and of the helicopter's door gun.
  *
  * It is made to be fired tens of times a second, so it is not an explosion from `explosions.ts`: no smoke column, no shock
- * sphere, no shimmer, no post effects and no chips to speak of. A white-hot core the size of a grapefruit with a few rays,
+ * sphere, no shimmer, no post effects and no chips to speak of. A white-hot core the size of a grapefruit with a soft halo,
  * three lobes of fire that are gone in a tenth of a second, sparks thrown off the surface and a puff of what it hit.
  * About thirty particle records, and a short light for every other one, all from the pooled layers.
  */
@@ -16,7 +16,7 @@ import { chipDome, sparkCone } from './bursts';
 
 /** Radius of the white core at scale 1, metres. A grapefruit is about 0.07. */
 const CORE = 0.075;
-const RAYS = hot(0xffd070, 6);
+const GLOW = hot(0xffc074, 2.6);
 const HEART = hot(0xffe9a0, 3.2);
 /** One burst in this many leaves a scorch, so a held trigger does not turn the decal ring over. */
 const SCORCH_EVERY = 3;
@@ -34,12 +34,12 @@ export function burst(core: FxCore, position: THREE.Vector3, normal: THREE.Vecto
   const now = core.now;
   const birth = core.birth;
 
-  // Frame one: the crack. A hard white disc and thin rays, both gone inside three frames.
-  core.flashes.star(x, y, z, FIRE.core, CORE * k, now, 0.05, 0, 0, 0.5, 0.6, 30);
-  core.flashes.star(x, y, z, RAYS, CORE * 4.2 * k * rand(0.85, 1.2), now, 0.04, 7, 0.08, 0.7, 0.3, 10);
+  // A short, soft pulse keeps consecutive rotary impacts from stacking into a solid star.
+  const s = core.smoke;
+  s.begin(GLOW, 0.92, now, 0.055, CORE * 3.6 * k, CORE * 1.4 * k, 0, 0, 0.28, SmokeMode.Glow);
+  s.add(x, y, z, 0, 0, 0);
 
   // The pop of fire: a yellow heart inside two orange lobes, pushed off the surface.
-  const s = core.smoke;
   const push = 1.6 * k;
   s.begin(FIRE.orange, 1, birth, 0.12, 0.09 * k, 0.17 * k, 7, 0.5, 0.03, SmokeMode.Fire);
   for (let i = 0; i < 2; i++) {
@@ -55,7 +55,7 @@ export function burst(core: FxCore, position: THREE.Vector3, normal: THREE.Vecto
     const v = rand(1.2, 3) * k;
     s.add(x, y, z, normal.x * v + rand(-0.7, 0.7), normal.y * v + rand(0, 0.7), normal.z * v + rand(-0.7, 0.7), rand(-1, 1));
   }
-  sparkCone(core, x, y, z, normal.x, normal.y, normal.z, SPARK.yellow, Math.round(7 * k), floor, 13, 0.6, 0.016, 0.32);
+  sparkCone(core, x, y, z, normal.x, normal.y, normal.z, SPARK.amber, Math.round(7 * k), floor, 13, 0.4, 0.009, 0.32);
   chipDome(core, x, y, z, normal, CHIP.debris, Math.round(3 * k), floor, 0.7, 0.55 * Math.sqrt(k), 'shard', 0.7);
 
   const render = core.ctx.render;

@@ -1,9 +1,13 @@
+import { solverCells } from './organMaterial';
+import { SECTION_VERTICES, type CutMaterial } from './organId';
 import type { DamageCell } from './damageMemory';
 import type { OrganVolume } from './organVolume';
 import { WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 
 export const LINED_ORGAN = 16;
 export interface OrganCut {
+  material?: CutMaterial;
+  cells?: Uint16Array;
   /** Offsets relative to the original organ centre. */
   vertices: number[];
   triangles: number[];
@@ -72,9 +76,8 @@ function determinant(p: number[] | Float32Array, a: number, b: number, c: number
  * zero crossings. Every crossing has one shared vertex, including where
  * the exposed lining meets the existing skin. */
 export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data: Float32Array, first: number,
-    hidden?: Uint8Array): OrganCut | undefined {
-  const { points, faces, tets, width } = shape;
-  const count = points.length/3;
+    hidden?: Uint8Array, retain = false): OrganCut | undefined {
+  const count = shape.points.length / 3;
   if (distance.length < count) {
     distance = new Float32Array(count);
     remap = new Int32Array(count);
@@ -83,6 +86,16 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
   let removed = false;
   for (const c of cells) if (reachesOrgans(c) && !hidden?.[c.bone] && carve(shape,c,data,first)) removed = true;
   if (!removed) return;
+  return polygonizeOrgan(shape, distance.subarray(0, count), retain);
+}
+
+/** Reuse exactly the same membrane intersections on both sides of
+ * separation. The supplied field can only lose more material. */
+export function polygonizeOrgan(shape: OrganVolume, distance: Float32Array, retain: boolean, cuts = 0,
+    solve = false): OrganCut | undefined {
+  const { points, faces, tets, width } = shape;
+  const count = points.length / 3;
+  if (remap.length < count) remap = new Int32Array(count);
   // Every radial column shares the centre. If it survives, only
   // columns with a removed sample can have an exposed interior face.
   const core = distance[count-1] < 0;
@@ -130,6 +143,11 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
     if (n >= 3) triangles.push(face[0],face[1],face[2]);
     if (n === 4) triangles.push(face[0],face[2],face[3]);
   }
+  // Loose pieces need the surviving volume on this frame. Reuse the
+  // crossing indices below while they are live instead of building a
+  // second edge map. Do no extra clipping for still-mounted surfaces.
+  const cells: number[] | undefined = solve ? [] : undefined;
+  const anchor = (k: number) => k < width ? remap[k]! : ~k;
   for (let i = 0, j = 0; i < tets.length; j += 3) {
     const end = i + shape.stride;
     if (!core && !(touched[faces[j]] | touched[faces[j+1]] | touched[faces[j+2]])) {
@@ -151,6 +169,20 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
         const solo = inn === 1 ? neg : pos, other = inn === 1 ? pos : neg;
         for (let k = 0; k < 3; k++) face[k] = crossing(solo[0], other[k]);
       }
+      if (cells) {
+        // One inside vertex leaves a tetrahedron. Two or three leave
+        // a prism. Use the diagonal of the rendered quad (face 0 to 2).
+        const a = anchor(pos[0]), u = face[0], v = face[1], w = face[2];
+        if (out === 1) cells.push(a,u,v,w);
+        else {
+          const b = anchor(pos[1]);
+          if (out === 2) cells.push(a,u,face[3],w, a,u,v,w, a,b,v,w);
+          else {
+            const c = anchor(pos[2]);
+            cells.push(a,b,c,w, a,b,v,w, a,u,v,w);
+          }
+        }
+      }
       // The exposed surface must face the missing half-space, including
       // on a back wall. The prism subdivision can have either orientation.
       const a = face[0]*3, b = face[1]*3, c = face[2]*3, d = neg[0]*3;
@@ -171,6 +203,16 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
   for (let i = 0; i < triangles.length; i += 3) kept += determinant(vertices, triangles[i], triangles[i+1], triangles[i+2]);
   const loss = Math.max(0, Math.min(1, 1 - kept / full));
   if (!(loss > 0.0001)) return;
-  return { vertices, triangles, lining, loss,
-    x: x/(total*shape.bounds.x), y: y/(total*shape.bounds.y), z: z/(total*shape.bounds.z) };
+  x /= total * shape.bounds.x;
+  y /= total * shape.bounds.y;
+  z /= total * shape.bounds.z;
+  let material: CutMaterial | undefined;
+  if (retain && lining.length && lining.length <= SECTION_VERTICES) {
+    const keys = new Uint32Array(lining.length);
+    for (let i = 0; i < width; i++) if (remap[i] >= 0) keys[remap[i]] = i * count + i;
+    for (const [k, index] of shared) keys[index] = k;
+    material = { shape, field: distance.slice(), keys, cuts, loss, x, y, z };
+  }
+  return { vertices, triangles, lining, loss, material, x, y, z,
+    cells: cells && material ? solverCells(cells, lining.length) : undefined };
 }

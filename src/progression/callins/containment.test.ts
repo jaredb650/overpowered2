@@ -5,7 +5,7 @@
  * under the ship, the lock dragged the view round after that point, and every round burst on it in mid-air.
  */
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CG, type Ctx } from '../../core/contracts';
 import { Physics } from '../../physics/Physics';
 import { GunnerSeat, type SeatPlan, type SeatRig } from '../../vehicles/seat';
@@ -90,10 +90,15 @@ it('avoids layout reads for idle effects and clears the last visible instance', 
   let reads = 0;
   const canvas = { get clientHeight() { reads++; return 900; } };
   const render = { ...ctx.render, renderer: { domElement: canvas }, scene: new THREE.Scene() };
-  const fx = new Ac130Rounds({ ...ctx, render } as unknown as Ctx, { group: () => new THREE.Group() } as unknown as ModelMaterials);
+  const muzzleBloom = vi.fn();
+  const fx = new Ac130Rounds({ ...ctx, render, fx: { muzzleBloom, smoke: vi.fn() } } as unknown as Ctx, { group: () => new THREE.Group() } as unknown as ModelMaterials);
   fx.update(DT);
   expect(reads).toBe(0);
-  fx.flash(V(0, 0, -10), 1, DT * 2, 1, 1, 1, 1);
+  const at = V(0, 0, -10);
+  fx.flash(at, 1, DT * 2, 1, 1, 1, 1);
+  expect(muzzleBloom).toHaveBeenCalledWith(at, 1, DT * 2, 1, 1, 1, 1);
+  // Flashes now go to shared FX. A flare still draws here and expires on tick two even with lifetime jitter.
+  fx.flare(at, V(0, 0, 0), DT * 1.5);
   fx.update(DT);
   const mesh = render.scene.getObjectByName('ac130.rounds') as THREE.InstancedMesh;
   expect(mesh.count).toBeGreaterThan(0);

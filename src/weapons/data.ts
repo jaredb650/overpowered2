@@ -5,7 +5,7 @@
  * units because the 60x spread between an SMG shot and a Hellfire rocket is the feel worth protecting.
  * Feel.shake converts them to camera trauma.
  */
-import type { AmmoLoad, ExplosionKind, MuzzleKind, SurfaceKind, TracerKind } from '../core/contracts';
+import type { AmmoLoad, ExplosionKind, MuzzleKind, MuzzlePattern, SurfaceKind, TracerKind } from '../core/contracts';
 import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
 import type { Ellipse } from '../core/math';
 import type { FanSpec } from './fan';
@@ -320,6 +320,7 @@ export interface WeaponDef {
   bleed?: boolean;
   headshotMult: number;
   muzzle: MuzzleKind;
+  muzzlePattern?: MuzzlePattern;
   tracer: TracerKind;
   casing: CasingKind | null;
   sounds: readonly SoundLayer[];
@@ -499,7 +500,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.1, damage: 44, severMult: 1.5, canSever: true, force: 18, headshotMult: 2, armour: 'medium',
     penetration: 0.25,
     falloff: { from: 75, to: 160, floor: 0.8 },
-    muzzle: 'rifle', tracer: 'carbine', casing: 'rifle',
+    muzzle: 'rifle', muzzlePattern: 'brake', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'shear_shot', pitchJitter: 0.03 }],
     reloadFoley: [[0.05, 'harrow_mag_out'], [0.5, 'harrow_mag_in'], [0.76, 'harrow_rack_bolt']],
     tacticalReload: { scale: 0.78, foley: [[0.06, 'harrow_mag_out'], [0.62, 'harrow_mag_in']] },
@@ -711,7 +712,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     ...BASE, id: 'howitzer', name: '105MM HOWITZER', slot: 3, base: 'rocket', mode: 'semi', round: 'shell',
     magSize: 1, reserve: 8, maxReserve: 16, reloadTime: 2.35, drawTime: 0.36,
     interval: 0.45, damage: 580, spread: 0, severMult: 3.5, force: 180,
-    muzzle: 'autocannon', tracer: 'heavy', casing: 'cannon',
+    muzzle: 'autocannon', muzzlePattern: 'howitzer', tracer: 'heavy', casing: 'cannon',
     sounds: [{ id: 'howitzer_shot', volume: 1.25 }],
     reloadFoley: [[0.12, 'reload_bolt'], [0.55, 'reload_shell_in'], [0.84, 'metal_clang']],
     drawSound: 'weapon_draw_heavy',

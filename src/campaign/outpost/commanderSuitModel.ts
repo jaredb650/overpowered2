@@ -221,12 +221,8 @@ function box(w: number, h: number, d: number): THREE.BoxGeometry {
   return new THREE.BoxGeometry(w, h, d);
 }
 
-function glowMaterial(additive = false): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial(
-    additive
-      ? { color: 0x000000, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }
-      : { color: 0x000000, toneMapped: false, fog: false },
-  );
+function glowMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false, fog: false });
 }
 
 /** The pose every joint is driven from. One instance holds the target, one the smoothed current value. */
@@ -391,7 +387,6 @@ export class CommanderSuitModel {
   private readonly armR = new THREE.Group();
   private readonly gun = new THREE.Group();
   private readonly barrels = new THREE.Group();
-  private readonly flash = new THREE.Group();
 
   private readonly rack = new THREE.Group();
   private readonly rackPod = new THREE.Group();
@@ -407,7 +402,6 @@ export class CommanderSuitModel {
   private readonly cabinMat = glowMaterial();
   private readonly reactorMat = glowMaterial();
   private readonly mortarMat = glowMaterial();
-  private readonly flashMat = glowMaterial(true);
   private readonly mortarGlow: THREE.Mesh;
 
   // Lights under a toggled group change Three's light count and recompile the whole scene.
@@ -479,7 +473,7 @@ export class CommanderSuitModel {
       if (!mesh.isMesh) return;
       this.geometries.push(mesh.geometry);
       const m = mesh.material;
-      if (m !== this.glassMat && m !== this.crackMat && m !== this.flashMat) this.highlightMeshes.push(o);
+      if (m !== this.glassMat && m !== this.crackMat) this.highlightMeshes.push(o);
     });
 
     this.setShieldState('intact');
@@ -890,22 +884,6 @@ export class CommanderSuitModel {
     for (const z of [0.1, 0.5, 0.82]) r.cyl(0.128, 0.128, 0.035, 12, STEEL_DARK, { at: [0, 0, z], rot: [HALF_PI, 0, 0] });
     this.barrels.add(this.part(r));
     this.gun.add(this.barrels);
-
-    // Flash: a hot core at the muzzle ring and a spiked cone ahead of it.
-    this.flash.position.set(0, AXIS_Y, 1.32);
-    const f = new ModelBuilder()
-      .glow(new THREE.SphereGeometry(0.085, 8, 6), '#fff2c8', 6, { at: [0, 0, -0.02] })
-      .glow(new THREE.ConeGeometry(0.1, 0.46, 8), '#ffb040', 4.5, { at: [0, 0, 0.2], rot: [HALF_PI, 0, 0] })
-      .glow(new THREE.ConeGeometry(0.05, 0.62, 6), '#fff0b0', 6, { at: [0, 0, 0.28], rot: [HALF_PI, 0, 0] });
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.6;
-      f.glow(new THREE.ConeGeometry(0.035, 0.26, 4), '#ff8a28', 4, { at: [Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0.02], rot: [0, 0, a - HALF_PI] });
-    }
-    this.flashMat.vertexColors = true;
-    this.flashMat.color.setScalar(1);
-    this.flash.add(this.lit(f, this.flashMat));
-    this.flash.visible = false;
-    this.gun.add(this.flash);
 
     this.armR.add(this.gun);
     this.torso.add(this.armR);
@@ -1413,14 +1391,6 @@ export class CommanderSuitModel {
     this.spinSpeed = damp(this.spinSpeed, c.spin * 42, c.spin * 42 > this.spinSpeed ? 5 : 1.6, step);
     this.spinAngle = (this.spinAngle + this.spinSpeed * step) % (Math.PI * 2);
     this.barrels.rotation.z = this.spinAngle;
-    this.flash.visible = muzzle > 0.02;
-    if (this.flash.visible) {
-      const f = muzzle * (0.75 + 0.25 * Math.sin(t * 97));
-      this.flash.scale.set(0.6 + f * 0.6, 0.6 + f * 0.6, 0.5 + f * 0.9);
-      this.flash.rotation.z = t * 53;
-      this.flashMat.opacity = clamp(0.35 + f);
-    }
-
     // ---- Left arm: reach for the wrist target, then turn the shield to face where the pose says.
     const cracked = this.shieldState === 'cracked';
     this.solveShieldArm(
@@ -1523,7 +1493,7 @@ export class CommanderSuitModel {
   }
 
   /** The front of the barrel cluster. The gun fires along its own +Z from here. */
-  getMuzzleWorldPos(out: THREE.Vector3): THREE.Vector3 {
+  muzzle(out: THREE.Vector3): THREE.Vector3 {
     return this.worldPoint(this.gun, 0, -0.21, 1.32, out);
   }
 
@@ -1569,7 +1539,6 @@ export class CommanderSuitModel {
     this.cabinMat.dispose();
     this.reactorMat.dispose();
     this.mortarMat.dispose();
-    this.flashMat.dispose();
     const { lights } = this.materials.ctx.render;
     if (this.cabinLight !== undefined) lights.removeFixture?.(this.cabinLight);
     if (this.reactorLight !== undefined) lights.removeFixture?.(this.reactorLight);

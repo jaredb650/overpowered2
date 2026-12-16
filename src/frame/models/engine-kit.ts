@@ -108,13 +108,14 @@ function buildFlightVisual(materials: ModelMaterials, palette?: FramePalette): E
 
   return {
     group,
-    pose(dt, jets, flying, _hovering, _jetMode, _stride, inside) {
+    pose(dt, jets, flying, _hovering, _jetMode, _stride, inside, extra) {
       clock += Math.max(0, dt);
-      const active = jets || flying;
+      const active = jets || flying || !!extra?.charging;
       gimbalBlend += ((active ? 1 : 0) - gimbalBlend) * (1 - Math.exp(-10 * Math.max(0, dt)));
       for (let i = 0; i < gimbals.length; i++) {
         const s = i === 0 ? -1 : 1;
-        gimbals[i]!.rotation.set(lerp(0.58, 0.14, gimbalBlend), 0, s * lerp(-0.24, -0.16, gimbalBlend));
+        gimbals[i]!.rotation.set(lerp(0.58, -0.09, gimbalBlend) + (extra?.dashDirZ ?? 0) * 0.92
+          - (extra?.strike?.thrust ?? 0), 0, s * lerp(-0.24, -0.16, gimbalBlend) - (extra?.dashDirX ?? 0) * 0.87);
         const plume = plumes[i]!;
         plume.visible = active && !inside;
         if (plume.visible) {
@@ -192,6 +193,7 @@ function buildHoverVisual(materials: ModelMaterials, palette?: FramePalette): En
   const rotorHead = new THREE.Group();
   const lowerHub = makeHub(3.15, 0.36, 3.38);
   const upperHub = makeHub(2.75, 0.3, 3.74);
+  lowerHub.rotation.order = upperHub.rotation.order = 'ZXY';
   upperHub.rotation.y = Math.PI / 4;
   rotorHead.add(lowerHub, upperHub);
   group.add(rotorHead);
@@ -200,12 +202,16 @@ function buildHoverVisual(materials: ModelMaterials, palette?: FramePalette): En
 
   return {
     group,
-    pose(dt, jets, flying, hovering, _jetMode, _stride, inside) {
+    pose(dt, jets, flying, hovering, _jetMode, _stride, inside, extra) {
       const h = Math.max(0, dt);
       const targetSpin = hovering || jets || flying ? 26 : 4.2;
       spinRate += (targetSpin - spinRate) * (1 - Math.exp(-5 * h));
       lowerHub.rotation.y = (lowerHub.rotation.y + spinRate * h) % TAU;
       upperHub.rotation.y = (upperHub.rotation.y - spinRate * 1.06 * h) % TAU;
+      const bank = extra?.bank ?? 0, pitch = extra?.pitch ?? 0;
+      // Tilt around the mast bearing, keeping both hubs on the shaft.
+      lowerHub.rotation.z = upperHub.rotation.z = -bank * 0.39;
+      lowerHub.rotation.x = upperHub.rotation.x = -pitch * 0.34;
       rotorHead.visible = !inside;
       group.visible = !inside;
     },
@@ -283,7 +289,7 @@ function buildAfterburnerVisual(materials: ModelMaterials, palette?: FramePalett
 
   return {
     group,
-    pose(dt, jets, flying, _hovering, jetMode, _stride, inside) {
+    pose(dt, jets, flying, _hovering, jetMode, _stride, inside, extra) {
       const h = Math.max(0, dt);
       clock += h;
       const target = jetMode ? 1 : 0;
@@ -295,7 +301,7 @@ function buildAfterburnerVisual(materials: ModelMaterials, palette?: FramePalett
         wings[i]!.rotation.set(
           lerp(0.24, 0.04, deploy),
           s * lerp(0.68, 0.34, deploy),
-          s * lerp(1.08, -0.06, deploy),
+          s * lerp(1.08, -0.06, deploy) - (extra?.bank ?? 0) * deploy * 0.38,
         );
       }
 
@@ -370,10 +376,10 @@ function buildOverchargeVisual(materials: ModelMaterials, palette?: FramePalette
 
   return {
     group,
-    pose(dt, jets, flying, _hovering, _jetMode, stride, inside) {
+    pose(dt, jets, flying, _hovering, _jetMode, stride, inside, extra) {
       const h = Math.max(0, dt);
       clock += h;
-      const target = jets || flying ? 1 : 0;
+      const target = extra?.charging ? 1.45 : jets || flying ? 1 : 0;
       flare += (target - flare) * (1 - Math.exp(-8 * h));
       const pulse = Math.sin(clock * 6 + stride * 2) * 0.04;
       for (let i = 0; i < louvers.length; i++) {
@@ -451,9 +457,9 @@ function buildDieselVisual(materials: ModelMaterials, palette?: FramePalette): E
 
   return {
     group,
-    pose(dt, jets, flying, _hovering, _jetMode, stride, inside) {
+    pose(dt, jets, flying, _hovering, _jetMode, stride, inside, extra) {
       clock += Math.max(0, dt);
-      const load = jets || flying ? 1 : 0;
+      const load = jets || flying || extra?.charging ? 1 : clamp((extra?.speed ?? 0) / 16);
       const chug = Math.abs(Math.sin(clock * 14 + stride * Math.PI));
       const openAngle = clamp(0.18 + load * 0.72 + chug * 0.24, 0.12, 1.1);
       for (let i = 0; i < flappers.length; i++) {

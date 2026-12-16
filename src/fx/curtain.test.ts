@@ -5,6 +5,7 @@ import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx, MaterialLibrary } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
+import { Gore10 } from '../core/gore10';
 import type { BloodField } from '../gore/blood';
 import { nextCapsuleHit } from '../gore/raycast';
 import type { SpurtField } from '../gore/spurt';
@@ -24,9 +25,11 @@ import { StainQueue } from './stains';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const worlds: Physics[] = [];
+const tension = Gore10.tension;
 const flags = { ...Gore6 }, dev = { ...DevFlags };
 afterEach(() => {
   vi.restoreAllMocks();
+  Gore10.tension = tension;
   Object.assign(Gore6, flags);
   Object.assign(DevFlags, dev);
   for (const p of worlds) p.world.free();
@@ -257,5 +260,49 @@ describe('an unbroken liquid sheet reaches a second character', () => {
     for (let i = 0; i < 8; ++i) full.tick();
     expect(full.liquid.stats.snags).toBe(0);
     expect(full.pool.layerOf(full.char)).toBe(-1);
+  });
+});
+
+describe('coupled airborne material', () => {
+  async function study(n: number, enabled: boolean, quality = 3, block = false) {
+    const f = await fixture();
+    f.actor.alive = false;
+    f.render.qualityLevel = quality;
+    f.execHands.execActive = true;
+    Gore10.tension = enabled;
+    f.launch();
+    const edges = f.sheet.fingers;
+    if (block) for (const e of edges) e.split = 1;
+    for (let i = 0; i < n; i++) f.tick(0.096 / n);
+    const momentum = v(), center = v();
+    for (const e of edges) {
+      momentum.addScaledVector(e.tip.v, e.ink);
+      center.addScaledVector(e.tip.p, e.ink);
+    }
+    return { momentum, center, tips: edges.map(e => e.tip.p.clone()), coupled: f.liquid.stats.coupled,
+      ink: f.liquid.balance().issued, span: edges[0]!.tip.p.distanceTo(edges[7]!.tip.p) };
+  }
+
+  it('shares impulse between loaded edges without adding momentum or moving the centre of mass', async () => {
+    const free = await study(6, false), joined = await study(6, true);
+    expect(joined.coupled).toBeGreaterThan(14);
+    expect(joined.ink).toBe(free.ink);
+    expect(joined.momentum.distanceTo(free.momentum)).toBeLessThan(1e-10);
+    expect(joined.center.distanceTo(free.center)).toBeLessThan(1e-10);
+    expect(Math.max(...joined.tips.map((p, i) => p.distanceTo(free.tips[i]!)))).toBeGreaterThan(0.02);
+  });
+
+  it('keeps the same solve across a single long tick and twelve short ones', async () => {
+    const a = await study(1, true), b = await study(12, true);
+    expect(a.coupled).toBe(b.coupled);
+    a.tips.forEach((p, i) => expect(p.distanceTo(b.tips[i]!)).toBeLessThan(1e-8));
+  });
+
+  it('never pulls through a severed seam or engages the solver on a reduced tier', async () => {
+    const free = await study(3, false);
+    for (const f of [await study(3, true, 3, true), await study(3, true, 1)]) {
+      expect(f.coupled).toBe(0);
+      expect(f.span).toBeCloseTo(free.span, 9);
+    }
   });
 });

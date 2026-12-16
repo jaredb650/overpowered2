@@ -21,6 +21,7 @@ import { StreakLayer } from './layers/streaks';
 import { VaporLayer } from './layers/vapor';
 import { FlurryStainBudget } from './flurryStains';
 import { ImpactHistory } from './impactHistory';
+import { ViewFlashes } from './recipes/viewFlashes';
 import { StainQueue } from './stains';
 import { Splashback } from './splashback';
 import { LiquidSheets } from './liquid';
@@ -87,6 +88,7 @@ export class FxCore {
   /** On the player clock, so a gun fired in SLOWMO still flashes for one or two real frames. */
   readonly muzzle: FlashLayer;
   /** Same, but drawn with the weapon in the view scene so the viewmodel cannot hide it. */
+  readonly viewFlashes = new ViewFlashes();
   readonly muzzleView: FlashLayer | null;
   /** Fiery expanding muzzle rings on the player clock, world space and view space (Hyper Mag). */
   readonly muzzleRings: RingLayer;
@@ -122,10 +124,10 @@ export class FxCore {
 
   /** Colours the layers use on every shock or ring, kept here so recipes do not build one. */
   readonly shockColor = hot(0xdfeeff, 0.22);
-  readonly ringColor = hot(0xffff00, 3.5);
+  readonly ringColor = hot(0xffd29b, 0.62);
   readonly waveColor = hot(0xdfeeff, 2.2);
-  readonly vaporRingOuter = hot(0xfff4d6, 3.8);
-  readonly vaporRingInner = hot(0xffaa28, 5.2);
+  readonly vaporRingOuter = hot(0xbdd3de, 0.73);
+  readonly vaporRingInner = hot(0xffc783, 0.96);
 
   /** Sub-frame remainder of the flame stream, so the emission rate is independent of frame rate. */
   flameAccum = 0;
@@ -171,10 +173,11 @@ export class FxCore {
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
     this.smoke = new SmokeLayer(scene, u, atlas);
-    this.puffs = new PuffLayer(scene, u);
+    this.puffs = new PuffLayer(scene, u, atlas);
     this.flashes = new FlashLayer(scene, u, 256, 'fx.flashes');
     const playerClock = { ...u, uTime: u.uTimePlayer };
-    this.muzzle = new FlashLayer(scene, playerClock, 128, 'fx.muzzle');
+    // Simultaneous remote bursts share the world ring. A ported cannon can use 17 records.
+    this.muzzle = new FlashLayer(scene, playerClock, 384, 'fx.muzzle', atlas);
     this.muzzleRings = new RingLayer(scene, playerClock, 48, 32, 'fx.muzzleRings');
     this.trailRings = new RingLayer(scene, u, 16, 512, 'fx.trailRings');
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
@@ -197,7 +200,7 @@ export class FxCore {
 
     // A stubbed render has a proxy here. Only a real scene can hold objects.
     const hasView = viewScene instanceof THREE.Scene;
-    this.muzzleView = hasView ? new FlashLayer(viewScene, playerClock, 64, 'fx.muzzleView') : null;
+    this.muzzleView = hasView ? new FlashLayer(viewScene, playerClock, 64, 'fx.muzzleView', atlas) : null;
     this.muzzleRingsView = hasView ? new RingLayer(viewScene, playerClock, 48, 32, 'fx.muzzleRingsView') : null;
     this.lens = hasView ? new LensLayer(viewScene, atlas) : null;
 
@@ -217,6 +220,7 @@ export class FxCore {
     const image = depth.image as { width: number; height: number };
     u.uDepthRes.value.set(image.width, image.height);
     this.smoke.enableSoftDepth();
+    this.puffs.enableSoftDepth();
     this.shimmer.enableSoftDepth();
     this.realShimmer.enableSoftDepth();
     this.walls.enableSoftDepth();
@@ -385,6 +389,7 @@ export class FxCore {
     this.bloodHose.sync();
     const pn = u.uTimePlayer.value;
     this.muzzle.sync(pn);
+    this.viewFlashes.update(this);
     this.muzzleView?.sync(pn);
     this.muzzleRings.sync(pn);
     this.muzzleRingsView?.sync(pn);
@@ -495,6 +500,7 @@ export class FxCore {
     this.puffs.ring.clear();
     this.flashes.ring.clear();
     this.muzzle.ring.clear();
+    this.viewFlashes.clear();
     this.muzzleView?.ring.clear();
     this.muzzleRings.ring.clear();
     this.muzzleRingsView?.ring.clear();

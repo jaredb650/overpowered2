@@ -859,12 +859,13 @@ export class CommanderBoss implements ExtraTarget {
       this.minigunShotIn = 0.068;
       this.muzzleFlash = 1.0;
       this.pilotJolt = 0.45;
-      this.suit.getMuzzleWorldPos(_v0);
+      this.suit.muzzle(_v0);
 
       // Extend tracer past the glass onto the Stack top landing so the player feels bullets whipping by!
       _dir.subVectors(_v1, _v0).normalize();
       _v2.copy(_v0).addScaledVector(_dir, this.glassShattered ? 22 : _v0.distanceTo(_v1));
       this.ctx.fx.tracer(_v0, _v2, 'heavy');
+      this.ctx.fx.muzzleFlash?.(_v0, _dir, 'rotary', { source: this.suit, world: true, externalLight: true });
       this.ctx.render.lights.flash(_v0, 0xffaa44, 14, 14, 0.07);
       this.ctx.audio.play('bastion_rotary', { position: _v0, pitch: 0.83 });
 
@@ -1278,7 +1279,7 @@ export class CommanderBoss implements ExtraTarget {
     }
 
     // Compute clean aimPitch (+ = UP, - = DOWN per suit convention)
-    this.suit.getMuzzleWorldPos(_v0);
+    this.suit.muzzle(_v0);
     const p = this.burstTarget;
     // The rotating assembly has inertia. Lateral movement can beat the sweep.
     p.lerp(this.ctx.player.position, 1 - Math.exp(-dt * (this.phase === 3 ? 6.5 : 4.2)));
@@ -1336,6 +1337,7 @@ export class CommanderBoss implements ExtraTarget {
     _v2.copy(muzzle).addScaledVector(_dir, hitDist);
 
     fx.tracer(muzzle, _v2, 'heavy');
+    fx.muzzleFlash?.(muzzle, _dir, 'rotary', { source: this.suit, world: true, externalLight: true });
     render.lights.flash(muzzle, 0xffaa44, 10, 12, 0.06);
     audio.play('bastion_rotary', { position: muzzle, pitch: 0.83 });
 

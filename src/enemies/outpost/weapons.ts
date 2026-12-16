@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type { MuzzleKind } from '../../core/contracts';
 import type { EnemyId } from '../../core/gameplay';
 import { clamp, rand, randomUnit } from '../../core/math';
-import { hasGun, melee, muzzleOf, rocket, sniperShot } from '../attacks';
+import { hasGun, melee, muzzleOf, muzzleSocket, rocket, sniperShot } from '../attacks';
 import type { AttackDef, AttackToken } from '../brain';
 import type { Enemy } from '../Enemy';
 import type { AiWorld } from '../aiWorld';
@@ -174,7 +174,7 @@ function soldierGun(t: GunSpec): AttackDef {
       if (atFoe(s)) {
         s.foe!.shotAt(_muzzle, t.damage * e.damageMul, t.miss * nerve, e.id);
         _dir.subVectors(s.foe!.center, _muzzle).normalize();
-        w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle);
+        w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
         if (t.loop) {
           if (index === 0) e.attackLoop = w.ctx.audio.startLoop(t.loop, { position: e.center });
         } else w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
@@ -196,7 +196,7 @@ function soldierGun(t: GunSpec): AttackDef {
       w.ctx.combat.spawnProjectile({
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: t.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6, shooter: e,
       });
-      w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle);
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
       o.suppression.round(_muzzle, _dir, e.hasLos);
       if (t.loop) {
         if (index === 0) e.attackLoop = w.ctx.audio.startLoop(t.loop, { position: e.center });
@@ -281,7 +281,7 @@ const shotgunBlast: AttackDef = {
       _vel.copy(_dir).multiplyScalar(80);
       w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: 5.5 * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6, shooter: e });
     }
-    w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun');
+    w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun', muzzleSocket(e));
     s.squad.outpost.suppression.round(_muzzle, _want, e.hasLos);
     w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitchJitter: 0.08 });
     e.char.anim.play('shoot', 0.8);
@@ -327,7 +327,7 @@ const rocketShot: AttackDef = {
     });
     // The real rocket hurts the player if he is near where it lands. Its burst on allies goes through the ally.
     foe?.blast(_target, 5, 44 * e.damageMul, _muzzle.distanceTo(_target) / speed, e.id);
-    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket');
+    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket', muzzleSocket(e));
     w.ctx.audio.play('enemy_rocket_fire', { position: _muzzle, pitchJitter: 0.08 });
   },
 };
@@ -375,7 +375,7 @@ const marksmanShot: AttackDef = {
     _dir.subVectors(_target, _muzzle).normalize();
     const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
     w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
-    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe');
+    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
     s.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.8);

@@ -10,6 +10,7 @@ import { capturedKind, hullFlags, hullHealth, HIJACK_MAP } from './types';
 import { VehicleSystem } from '../../enemies/vehicles';
 import type { Action, Ctx, RayHit } from '../../core/contracts';
 import type { HijackClaim, HijackableVehicle, VehicleRadarTarget } from '../../core/gameplay';
+import { Physics } from '../../physics/Physics';
 import { ModelMaterials } from '../../progression/modelkit';
 import type { SeatRig } from '../seat';
 import { DRIVE_VEHICLE_ORDER, DRIVE_VEHICLES } from './data';
@@ -399,6 +400,44 @@ describe('vehicle handoff and hull damage', () => {
     expect([tank.alive, adjacent.alive, above.alive]).toEqual([true, true, true]);
     mgr.clear();
     expect(v.model.root.parent).toBeNull();
+  });
+
+  it('launches light and tracked vehicles together and leaves the vehicle behind untouched', () => {
+    const { mgr } = setup();
+    const light = mgr.spawn('quad', new THREE.Vector3(-3, 0, -5), 0);
+    const heavy = mgr.spawn('aegis', new THREE.Vector3(3, 0, -6), 0);
+    const behind = mgr.spawn('quad', new THREE.Vector3(0, 0, 4), 0);
+    expect(mgr.frameKick(new THREE.Vector3(), new THREE.Vector3(0, 0, -1))).toBe(2);
+    expect(light.velocity.z).toBeLessThan(heavy.velocity.z);
+    expect(heavy.velocity.z).toBeLessThan(-10);
+    for (let i = 0; i < 12; i++) mgr.update(1 / 60, true);
+    expect(light.position.z).toBeLessThan(-9);
+    expect(heavy.position.z).toBeLessThan(-8);
+    expect(light.position.y).toBeGreaterThan(1);
+    expect(heavy.position.y).toBeGreaterThan(0.5);
+    expect(behind.position.toArray()).toEqual([0, 0, 4]);
+    mgr.clear();
+  });
+
+  it.each([false, true])('throws a parked enemy tank past its own colliders and respects walls (wall %s)', async wall => {
+    const { fleet, materials, ctx } = setup();
+    const physics = await Physics.create();
+    Object.assign(ctx, { physics });
+    if (wall) physics.addStaticBox(new THREE.Vector3(0, 3, -13), new THREE.Vector3(5, 3, 0.2), null, 'concrete');
+    Object.assign(fleet, { materials, fleet: new Fleet(materials, ctx.render.scene) });
+    const tank = fleet.spawnGround('tank', { x: 0, y: 0, z: -5, crew: [], crewTag: null, route: [], tag: null,
+      stationary: true, silentSpawn: true, holdYaw: 0, holds: false, parked: true });
+    physics.flushQueries();
+    expect(fleet.frameKick(new THREE.Vector3(), new THREE.Vector3(0, 0, -1))).toBe(1);
+    expect(tank.health).toBeLessThan(tank.def.health);
+    for (let i = 0; i < 16; i++) tank.update(1 / 60);
+    expect(tank.position.z).toBeLessThan(-8);
+    expect(tank.position.y).toBeGreaterThan(1);
+    for (let i = 0; i < 60; i++) tank.update(1 / 60);
+    expect(tank.position.y).toBeCloseTo(0);
+    if (wall) expect(tank.position.z - tank.def.halfLength).toBeGreaterThanOrEqual(-12.8);
+    else expect(tank.position.z).toBeLessThan(-14);
+    physics.world.free();
   });
 
   it('walks over soft vehicles, but only a stomp directly overlapping a tank can crush it', () => {
@@ -1423,8 +1462,8 @@ describe('AAA Driveable Vehicles (13-Vehicle Fleet)', () => {
     expect(layers.bombNapalmBody!.count).toBe(1);
     expect(layers.bombNapalmBand!.count).toBe(1);
     expect(layers.shell!.count).toBe(0);
-    expect(layers.cone!.count).toBe(0);
-    expect(layers.coneHot!.count).toBe(0);
+    expect(layers.cone).toBeUndefined();
+    expect(layers.coneHot).toBeUndefined();
 
     projectiles.clear();
     expect(stop).toHaveBeenCalledTimes(2);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Gore6 } from '../../core/gore6';
+import { Gore12 } from '../../core/gore12';
 import type { EngineUniforms } from '../engine';
 
 /**
@@ -11,6 +12,7 @@ import type { EngineUniforms } from '../engine';
 
 const PARS_COMMON = /* glsl */ `
 uniform mat4 opCamToWorld;
+uniform vec4 opWetFocus;
 #ifndef OPAQUE
 uniform highp sampler2D opFogTex;
 uniform vec2 opTargetSize;
@@ -226,6 +228,21 @@ const TEAM_SPOT = Gore6.sync ? /* glsl */ `
         closeBeam = max(closeBeam, 1.0 - smoothstep(9.0, 25.0, dot(toLamp, toLamp)));
       #endif` : '';
 
+// A bright reflection immediately behind a small wet piece bleeds
+// across its silhouette in bloom. Shoulder only that nearby patch of
+// world light. The lamp, scene exposure and other light passes stay put.
+const WET_SPOT = Gore12.readable ? /* glsl */ `
+  #elif defined(OP_WORLD_SURF)
+    if (opWetFocus.w > 0.0 && directLight.visible && opViewPass < 0.5 &&
+        spotLight.coneCos > 0.9 && spotLight.decay == 1.0) {
+      vec3 offset = opWP - opWetFocus.xyz;
+      float weight = opWetFocus.w * (1.0 - smoothstep(0.09, 0.49, dot(offset, offset)));
+      weight *= 1.0 - smoothstep(2.25, 4.0, dot(spotLight.position, spotLight.position));
+      float peak = max(directLight.color.r, max(directLight.color.g, directLight.color.b));
+      float excess = max(0.0, peak - 7.0);
+      directLight.color *= 1.0 - weight * excess * excess / (max(peak, 7.0) * (excess + 2.5));
+    }` : '';
+
 /** three's light loops with the moon shadow, and the point loop above in place of its own. */
 function lightLoopChunk(): string {
   const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(
@@ -245,7 +262,7 @@ function lightLoopChunk(): string {
       // Preserve the beam's colour and slope up to 10, then approach 13 before the surface reflects it.
       float closeBeam = 1.0 - smoothstep(2.25, 4.0, dot(spotLight.position, spotLight.position));${TEAM_SPOT}
       directLight.color *= 1.0 - closeBeam * excess * excess / (max(peak, 10.0) * (excess + 3.0));
-    }
+    }${WET_SPOT}
   #endif
   if ( directLight.visible ) ${chunk.slice(call)}`;
   return `${chunk.slice(0, start)}${POINT_LIGHT_LOOP}${spot}`;

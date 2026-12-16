@@ -2692,7 +2692,7 @@ export class Projectiles {
         if (p.ringClock >= 0.06 && moved) {
           p.ringClock = 0;
           p.lastTrail.copy(p.position);
-          fx.ring(this.behind(p, 0.2, at), p.velocity, 0xffff00, 0.1);
+          fx.ring(this.behind(p, 0.2, at), p.velocity, 0xffff00, 0.1, 'pressure');
         }
         if (p.smokeClock >= 0.03) {
           p.smokeClock = 0;

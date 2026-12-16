@@ -548,7 +548,7 @@ export class EmplacementController {
 
     // Mount recoil along bore axis + deep thump + warm muzzle flash + smoke puff!
     this.mortarRecoil = 0.11;
-    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg');
+    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg', { source: muzzleSock });
     fx.smoke?.(_muzzle, 0xc8d0d8, 1.35, 1.4);
     audio.play('launcher_thump', { position: seat ? undefined : _muzzle, pitch: 0.74, volume: 0.95 });
     if (seat) {
@@ -654,7 +654,7 @@ export class EmplacementController {
     if (isLeft) this.aaRecoilL = 0.14;
     else this.aaRecoilR = 0.14;
 
-    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg');
+    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg', { source: sock });
     // Visible tracer streak from the firing barrel out downrange.
     _target.copy(_muzzle).addScaledVector(_vel, 85);
     fx.tracer?.(_muzzle, _target, 'heavy');
@@ -862,7 +862,7 @@ export class EmplacementController {
     this.glRecoil = 0.085;
     this.glBeltJitter = 1.0;
 
-    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg');
+    fx.muzzleFlash?.(_muzzle, _muzzleDir, 'hmg', { source: sock });
     fx.smoke?.(_muzzle, 0xb8c2cc, 0.55, 0.5);
     _casing.set(-_muzzleDir.z * 0.8, rand(-0.6, 0.2), _muzzleDir.x * 0.8);
     fx.shellCasing?.(this.rig.elevation.getWorldPosition(_leadOut), _casing, 'cannon');

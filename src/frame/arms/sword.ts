@@ -15,6 +15,7 @@
  *         everything in its corridor for `640 * energyMult` dmg.
  */
 import * as THREE from 'three';
+import { armStrike, cuts } from './motion';
 import { CG, type Ctx, type DamageInfo, type LoopHandle, type PlayOptions, type RayHit } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
@@ -177,6 +178,8 @@ export class SwordArmGun implements FrameArmGun {
   private cooldown = 0;
   private comboResetTimer = 0;
   private swingAnim = 0;
+  private landed = false;
+  private waveCut = false;
   private swingDuration = 0.32;
   private lastSwingKind: 0 | 1 | 2 | 3 = 0; // 0..2 combo, 3 impale
   private chargeLoop: LoopHandle | null = null;
@@ -402,6 +405,8 @@ export class SwordArmGun implements FrameArmGun {
     // kick the chassis to maximum boost speed for one frame and immediately brake.
     if (travel > 0) u.lungeImpulse?.(this.attackDir, travel / step.lungeDuration, step.lungeDuration);
     this.contact = step;
+    u.onNews?.('sword', [step.index, u.side === 'left' ? 1 : -1]);
+    this.waveCut = this.landed = false;
     this.lastSwingKind = step.index;
     this.swingDuration = step.shockwave ? 0.46 : PLASMA_SWORD.comboCadence;
     this.swingAnim = this.swingDuration;
@@ -465,6 +470,7 @@ export class SwordArmGun implements FrameArmGun {
     world?.objects?.damageExplosivesInRadius?.(_at, step.reach * 0.65, damage, 'frame_sword');
     const vehicles = enemies?.vehicles?.frameBlow?.(_at, step.reach * 0.65, damage, _fwd, 'frame_sword') ?? 0;
     const landed = struck > 0 || vehicles > 0;
+    this.landed = landed;
     if (landed) {
       hud?.hitMarker?.('body');
       this.ctx.time?.hitStop?.(step.shockwave ? 0.065 : 0.035);
@@ -542,13 +548,15 @@ export class SwordArmGun implements FrameArmGun {
     }
 
     this.lastSwingKind = 0;
+    this.waveCut = true;
+    this.landed = false;
     this.swingDuration = 0.36;
     this.swingAnim = this.swingDuration;
     this.cooldown = PLASMA_SWORD.comboCadence;
     this.comboStep = 0;
     this.addHeat(PLASMA_SWORD.cleaveHeat);
 
-    u.onNews?.('sword', [10, slot.pos.x, slot.pos.y, slot.pos.z, _fwd.x, _fwd.y, _fwd.z]);
+    u.onNews?.('sword', [10, slot.pos.x, slot.pos.y, slot.pos.z, _fwd.x, _fwd.y, _fwd.z, u.side === 'left' ? 1 : -1]);
   }
 
   private executeImpale(u: ArmUpdateContext, energyMult: number): void {
@@ -631,13 +639,15 @@ export class SwordArmGun implements FrameArmGun {
     }
 
     this.lastSwingKind = 3;
+    this.waveCut = false;
+    this.landed = struck > 0 || vehicles > 0;
     this.swingDuration = 0.38;
     this.swingAnim = this.swingDuration;
     this.cooldown = PLASMA_SWORD.finisherRecovery;
     this.comboStep = 0;
     this.addHeat(PLASMA_SWORD.impaleHeat);
 
-    u.onNews?.('sword', [11, _origin.x, _origin.y, _origin.z, endPt.x, endPt.y, endPt.z]);
+    u.onNews?.('sword', [11, _origin.x, _origin.y, _origin.z, endPt.x, endPt.y, endPt.z, u.side === 'left' ? 1 : -1]);
   }
 
   private stepWaves(dt: number): void {
@@ -731,22 +741,9 @@ export class SwordArmGun implements FrameArmGun {
 
     if (this.swingAnim > 0) {
       const elapsed = this.swingDuration - this.swingAnim;
-      const step = this.lastSwingKind === 3 ? undefined : PLASMA_SWORD.combo[this.lastSwingKind];
-      const crossing = step?.lungeDuration ?? 0.10;
-      // Accelerate through centre, linger at full extension, then ease back to guard.
-      const cut = THREE.MathUtils.smoothstep(elapsed, 0.025, 2 * crossing - 0.025);
-      const weight = 1 - THREE.MathUtils.smoothstep(elapsed, 1.65 * crossing, this.swingDuration);
-      const reach = -Math.sin(Math.PI * cut) * 0.94 - 0.16 * weight;
-      const yaw = this.lastSwingKind === 0 ? -1.08 + 1.65 * cut
-        : this.lastSwingKind === 1 ? 0.58 - 1.72 * cut : -0.24;
-      const pitch = this.lastSwingKind === 2 ? 0.74 - 1.56 * cut
-        : this.lastSwingKind === 1 ? -0.42 + 0.73 * cut : -0.09;
-      if (this.lastSwingKind === 3) {
-        u.arm.setPose?.(-0.21 * sideSign * weight, 0, 0, -1.35 * weight);
-      } else {
-        const roll = this.lastSwingKind === 0 ? -1.14 : this.lastSwingKind === 1 ? 0.85 : 0.12;
-        u.arm.setPose?.(yaw * sideSign * weight, pitch * weight, roll * sideSign * weight, reach);
-      }
+      const move = this.waveCut ? 'wave' : cuts[this.lastSwingKind];
+      const contact = this.waveCut || this.lastSwingKind === 3 ? 0 : PLASMA_SWORD.combo[this.lastSwingKind].lungeDuration;
+      armStrike(u.arm, u.side, move, elapsed, this.swingDuration, contact, this.landed);
       const fade = THREE.MathUtils.smoothstep(elapsed, this.swingDuration - 0.095, this.swingDuration);
       const glow = this.queued || this.holding ? 1 : 1 - 0.85 * fade;
       u.arm.setActive?.(glow, modeNum);
@@ -757,13 +754,14 @@ export class SwordArmGun implements FrameArmGun {
       const chargeProg = clamp(this.holdTime / PLASMA_SWORD.holdThreshold);
       const draw = clamp(this.holdTime / 0.095);
       const brace = THREE.MathUtils.smoothstep(chargeProg, 0.45, 1);
-      const angle = this.comboStep === 0 ? -1.08 : this.comboStep === 1 ? 0.58 : -0.24;
-      const lift = this.comboStep === 2 ? 0.74 : this.comboStep === 1 ? -0.42 : -0.09;
-      const roll = this.comboStep === 0 ? -1.14 : this.comboStep === 1 ? 0.85 : 0.12;
-      const yaw = THREE.MathUtils.lerp(angle, modeNum ? -0.21 : -1.08, brace);
-      const bank = THREE.MathUtils.lerp(roll, modeNum ? 0 : -1.14, brace);
-      u.arm.setPose?.(yaw * draw * sideSign, THREE.MathUtils.lerp(lift, -0.09, brace) * draw,
-        bank * sideSign * draw, 0.28 * chargeProg);
+      const angle = this.comboStep === 0 ? 1.11 : this.comboStep === 1 ? -1.11 : -0.21;
+      const lift = this.comboStep === 2 ? 0.93 : this.comboStep === 1 ? -0.5 : 0.18;
+      const roll = this.comboStep === 0 ? -1.18 : this.comboStep === 1 ? 0.93 : 0.12;
+      const yaw = THREE.MathUtils.lerp(angle, modeNum ? -0.19 : 1.24, brace);
+      const bank = THREE.MathUtils.lerp(roll, modeNum ? 0 : -1.18, brace);
+      u.arm.stance?.(brace > 0.5 ? modeNum ? 'impale' : 'wave' : cuts[this.comboStep], draw, 0);
+      u.arm.setPose?.(yaw * draw * sideSign, THREE.MathUtils.lerp(lift, modeNum ? -0.09 : 0.26, brace) * draw,
+        bank * sideSign * draw, 0.38 * chargeProg);
       u.arm.setActive?.(0.35 + chargeProg * 0.65, modeNum);
       return;
     }

@@ -398,6 +398,10 @@ export class Sentry implements Strike {
     return margin > 0 && hit.distance >= d - margin;
   }
 
+  private readonly smokeSource = {
+    muzzle: (out: THREE.Vector3, left = false) => this.rig.muzzle(!left, out),
+  };
+
   private fire(aim: THREE.Vector3): void {
     const { audio, combat, fx, hud } = this.kit.ctx;
     this.right = !this.right;
@@ -407,7 +411,7 @@ export class Sentry implements Strike {
     _dir.y += rand(-S.spread, S.spread);
     _dir.z += rand(-S.spread, S.spread);
     _dir.normalize();
-    fx.muzzleFlash(_muzzle, _dir, 'autocannon');
+    fx.muzzleFlash(_muzzle, _dir, 'autocannon', { source: this.smokeSource, left: !this.right, world: true });
     audio.play('autocannon_fire', { position: _muzzle, pitch: rand(1.28, 1.4), volume: 0.5 });
     this.shot.maxDistance = this.airTargetId !== null ? AIR_RANGE + 15 : S.range + 10;
     combat.fireRay(_muzzle, _dir, this.shot);

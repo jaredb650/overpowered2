@@ -71,7 +71,7 @@ export function backblast(ctx: Ctx, eye: THREE.Vector3, forward: THREE.Vector3, 
   _back.copy(forward).negate();
   if (boosted) {
     ctx.render.lights.flash(at, 0xffaa44, 5.5, 6.5, 0.16);
-    ctx.fx.ring(at, _back, 0xffb858, 2.2);
+    ctx.fx.ring(at, _back, 0xffb858, 2.2, 'pressure');
     ctx.fx.smoke(at, 0xc8c2b8, 1.35, 1.8);
     ctx.fx.sparks(at, _back, 16, 0xffb048);
     ctx.fx.smoke(at.addScaledVector(forward, -1.5), 0xa09a90, 2.0, 2.4);

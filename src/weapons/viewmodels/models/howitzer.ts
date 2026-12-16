@@ -1075,7 +1075,7 @@ function buildHowitzer(kit: Kit): Model {
     screens: { range: [168, 76] },
   });
 
-  model.socket('muzzle', [0, AXIS, -2.10]);
+  model.socket('muzzle', [0, 0, -2.10], [0, 0, 0], 'barrel');
   model.socket('eject', [0, AXIS, 0.22]);
   model.hand('gripR', [0.018, -0.056, 0.07], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
   model.foregrip('gripL', [-0.076, -0.066, -0.34]);
@@ -1254,7 +1254,7 @@ export function howitzerDef(kit: Kit): ViewDef {
     recoil: { back: 0.145, lift: 0.026, pitch: 0.095, yaw: 0.012, roll: 0.0, omega: 18, zeta: 0.52 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.foregrip },
-    heatPerShot: 0.75,
+    heatPerShot: 0.28,
     mods: {
       howitzerCluster: { part: 'clusterFuze', also: ['clusterBand', 'clusterShell'] },
     },

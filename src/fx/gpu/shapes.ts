@@ -52,9 +52,9 @@ export function rod(): THREE.BufferGeometry {
   return faceted(g);
 }
 
-/** Spent shell casing: open-ended hexagonal tube along Y. */
+/** Brass particle. Extra facets catch thin highlights during a tumble. */
 export function casing(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.5, 0.5, 2.4, 6, 1);
+  const g = new THREE.CylinderGeometry(0.5, 0.5, 2.4, 10, 1);
   return faceted(g);
 }
 

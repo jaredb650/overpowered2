@@ -1,3 +1,4 @@
+import { inKick, KICK_REACH } from './kick';
 /**
  * The Distraint Frame's modular weapon coordinator, its smoke, and the blows its body lands.
  *
@@ -345,30 +346,22 @@ export function smokePulse(enemies: EnemySystem, at: THREE.Vector3): number {
   return struck;
 }
 
-/** Assault-Ram Drive Boost Kick: 550 dmg supersonic forward knee/foot strike in a 7.5 m cone. */
+/** Throw whole bodies along the pilot's heading with a slight fan to either side. */
 export function boostKick(enemies: EnemySystem, at: THREE.Vector3, yaw: number): number {
-  const reach = 7.5;
-  const halfArc = 1.15;
-  const n = Math.min(enemies.query(at, reach + 1, _hits) || 0, _hits.length);
+  const n = Math.min(enemies.query(at, KICK_REACH + 2, _hits) || 0, _hits.length);
   let struck = 0;
-  const fx = -Math.sin(yaw);
-  const fz = -Math.cos(yaw);
+  _v.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   for (let i = 0; i < n; i++) {
     const e = _hits[i]!;
-    if (!e.alive) continue;
-    const dx = e.position.x - at.x;
-    const dz = e.position.z - at.z;
-    const d = Math.hypot(dx, dz);
-    if (d > reach) continue;
-    if (d > 2.2 && Math.abs(wrapAngle(Math.atan2(-dx, -dz) - yaw)) > halfArc) continue;
-    blow.source = 'frame_charge';
+    if (!e.alive || !inKick(at, _v, e.center)) continue;
+    blow.source = 'frame_kick';
     blow.amount = 550;
     blow.point.copy(e.center);
-    blow.dir.set(fx, 0.45, fz).normalize();
-    blow.force = 1450;
-    blow.gib = true;
-    enemies.applyDamage(e, blow);
+    blow.dir.subVectors(e.center, at).setY(0).multiplyScalar(0.075).add(_v).setY(0.64).normalize();
+    blow.force = 1850;
     blow.gib = false;
+    const result = enemies.applyDamage(e, blow);
+    if (!result.killed && !result.blocked) enemies.knockdown?.(e, blow.dir, 21);
     struck++;
   }
   return struck;

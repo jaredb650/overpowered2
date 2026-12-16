@@ -566,7 +566,7 @@ export const FRAME_PARTS: Readonly<Record<FramePartId, FramePart>> = {
   },
   engineAssault: {
     id: 'engineAssault', slot: 'engine', name: 'Assault-Ram Drive',
-    does: 'Hold Shift for a 28 m/s shielded forward jet-rush (30% frontal damage reduction, lateral weave). Tap F or slam into enemies during the rush for a devastating 550 dmg Boost Kick.',
+    does: 'Hold Shift for a 28 m/s shielded forward jet-rush (30% frontal damage reduction, lateral weave). Tap F during the rush for a 550 damage Boost Kick that launches targets ahead.',
     lore: 'When the door is locked, the Bureau prefers to bring the whole doorframe with it.',
     engine: { speed: 1.05, drive: 'assault', dash: 28 / 18, fuelScale: 1.25, assaultRam: true },
   },

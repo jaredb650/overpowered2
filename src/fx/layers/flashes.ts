@@ -6,9 +6,9 @@ import { quad } from '../gpu/shapes';
 import { ORDER, type FxUniforms, type Rgb } from './shared';
 
 /**
- * Short hot shapes: muzzle stars, explosion cores, impact pops. A flash is a hard-edged polygon star
+ * Explosion cores and impact pops use a polygon star
  * with a flat white-hot inner star, not a soft sprite, so one frame of it already reads as a shape.
- * Bloom supplies the softness around it.
+ * Muzzle layers use the same records with a separate flow-field shader.
  *
  *   aP  position xyz, birth         aC  HDR colour rgb, life
  *   aS  size, rotation, points (0 = disc), inner radius
@@ -27,6 +27,7 @@ varying vec3 vColor;
 varying vec2 vUv;
 varying vec4 vShape;
 varying vec2 vCore;
+varying float vAge;
 ${COMMON_VERT}
 
 void main() {
@@ -37,6 +38,7 @@ void main() {
     return;
   }
   float k = age / life;
+  vAge = k;
   float s = aS.x * mix(1.0, aE.x, k);
   vec2 corner = position.xy;
 
@@ -152,6 +154,53 @@ void main() {
 }
 `;
 
+// A small radial ignition seen head-on and sheets of gas seen in profile. Advect the
+// fine field through the broad folds so each pulse breaks up as it cools.
+const MUZZLE_FRAG = /* glsl */ `
+uniform sampler2D uAtlas;
+varying vec3 vColor;
+varying vec2 vUv;
+varying vec4 vShape;
+varying vec2 vCore;
+varying float vAge;
+
+void main() {
+  bool jet = vShape.z > 0.5;
+  float k = vAge;
+  vec2 p = vUv;
+  float h = p.y * 0.5 + 0.5;
+  vec2 seed = vec2(0.29 + 0.42 * vShape.w, 0.75);
+  vec2 flowUV = jet ? vec2(p.x * 0.14, p.y * 0.13 - 0.13 * (k - 0.5))
+                    : p * (0.19 - 0.06 * k);
+  vec4 flow = texture2D(uAtlas, seed + flowUV) - 0.5;
+  vec4 fine = texture2D(uAtlas, vec2(1.0 - seed.x, 0.75) + p * vec2(0.22, 0.15)
+                          + 0.11 * flow.rg - vec2(0.0, 0.06 * (k - 0.5))) - 0.5;
+  float n = flow.b + 0.68 * fine.b + 0.43 * fine.a;
+  float edge = 1.0 - smoothstep(0.72, 1.0, max(abs(p.x), abs(p.y)));
+  float gas;
+  if (jet) {
+    float x = abs(p.x + (flow.r * 0.68 + fine.g * 0.26) * h);
+    gas = 1.0 - x * (1.75 - 0.8 * h) - h * 1.1 + n * (0.45 + h);
+    edge = smoothstep(0.0, 0.024, h) * (1.0 - smoothstep(0.73, 1.0, max(abs(p.x), p.y)));
+  } else {
+    float r = length(p);
+    gas = 0.94 - 1.91 * r + (n + 0.35 * flow.g) * (0.45 + 1.22 * r);
+    edge *= 1.0 - smoothstep(0.63, 1.0, r);
+  }
+  gas -= 0.42 * k;
+  float glow = smoothstep(-0.34, 0.62, gas);
+  float heat = smoothstep(0.12, 0.96, gas);
+  vec3 rim = vColor * mix(vec3(1.0, 0.48, 0.16), vec3(1.0), step(vColor.r, vColor.b));
+  vec3 color = rim * (0.06 * glow + 0.84 * glow * glow) + vec3(vCore.y) * heat * heat;
+  #ifdef OP2_FRESH_CONTACT
+    float open = op2Parting();
+    color *= mix(1.0, 0.006, open * (2.0 - open));
+  #endif
+  gl_FragColor = vec4(color * edge * (1.0 - smoothstep(0.05, 1.0, k)), 0.0);
+  ${OUTPUT_FRAG}
+}
+`;
+
 export interface FlashOpts {
   points?: number;
   inner?: number;
@@ -165,14 +214,15 @@ export interface FlashOpts {
 export class FlashLayer {
   readonly ring: InstanceRing;
 
-  constructor(scene: THREE.Scene, uniforms: FxUniforms, cap = 256, name = 'fx.flashes') {
+  constructor(scene: THREE.Scene, uniforms: FxUniforms, cap = 256, name = 'fx.flashes', atlas?: THREE.Texture) {
     this.ring = new InstanceRing(quad(), cap, ATTRS, true);
     this.ring.lifeAt = 7;
+    const fragment = atlas ? MUZZLE_FRAG : FRAG;
     const inView = name === 'fx.muzzleView';
     const material = new THREE.ShaderMaterial({
       vertexShader: inView ? CONTACT_UNIFORMS + VERT : VERT,
-      fragmentShader: inView ? '#define OP2_CONTACT_VIEW\n#define OP2_CONTACT_FLASH\n' + CONTACT_FRAGMENT + FRAG : FRAG,
-      uniforms: { ...uniforms },
+      fragmentShader: inView ? '#define OP2_CONTACT_VIEW\n#define OP2_CONTACT_FLASH\n' + CONTACT_FRAGMENT + fragment : fragment,
+      uniforms: atlas ? { ...uniforms, uAtlas: { value: atlas } } : { ...uniforms },
       transparent: true,
       depthWrite: false,
       blending: THREE.CustomBlending,

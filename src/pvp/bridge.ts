@@ -488,6 +488,10 @@ export class PvpBridge {
       killLocalPlayer: safe('death', kill => this.die(kill)),
       respawnLocalPlayer: safe('respawn', (pos, yaw) => this.respawn(pos, yaw)),
       spawnImpactFx: safe('impact', (kind, pos, dir, scale) => this.impact(kind, pos, dir, scale)),
+      spawnMuzzleFx: safe('muzzle', (player, at, dir) => {
+        const def = player.weaponId && WEAPONS[player.weaponId];
+        if (def) this.ctx.fx.muzzleFlash(at, dir, def.muzzle, { pattern: def.muzzlePattern, source: player, world: true, externalLight: true });
+      }),
       spawnGoreBurst: safe('gore', burst => this.gore(burst)),
       playAudio: safe('audio', (id, pos) => this.sound(id, pos)),
       openLoadoutOverlay: safe('loadout form', () => this.openLoadout()),

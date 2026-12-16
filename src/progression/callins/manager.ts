@@ -215,6 +215,7 @@ export class CallInManager implements CallinLink {
         () => this.driveables.unoccupiedCount,
         terminalPos,
         () => this.tiamatTerminalStatus(),
+        ACTIVE.def.id,
       );
       ctx.events.on('badlands:spawn_frame', ({ board }) => {
         const loadout = loadFrameLoadout();

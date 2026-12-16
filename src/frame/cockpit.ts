@@ -15,9 +15,11 @@
  * jets aligned between single-player (`Frame`) and co-op (`FramePuppet`).
  */
 import * as THREE from 'three';
-import { clamp } from '../core/math';
+import { clamp, wrapAngle } from '../core/math';
 import { ModelBuilder, type ModelMaterials } from '../progression/modelkit';
 import { FRAME } from './data';
+import { FrameMotion } from './motion';
+import type { StrikePose } from './strike';
 import {
   frameStats, headOf, paintOf, shouldersOf, type DriveKind, type FrameLoadout, type FramePartId, type GaitKind, type HeadKind, type ShoulderKind,
 } from './loadout';
@@ -160,6 +162,10 @@ const CRACK_SETS: readonly (readonly (readonly [number, number, number, number])
 export interface StandInOptions {
   /** Parked / empty standby crouch with amber visor optics. */
   parked?: boolean;
+  airborne?: boolean;
+  stomping?: boolean;
+  /** Resolve the running gear after the arms have submitted this frame's melee pose. */
+  deferGear?: boolean;
   /** Jump jets currently burning: lights twin thruster exhaust cones. */
   jets?: boolean;
   /** 0..3 progressive cockpit canopy crack overlay stage. */
@@ -228,6 +234,11 @@ export class StandIn {
   private palette: FramePalette = BUREAU_PALETTE;
   private paletteSig: string = paletteKey(BUREAU_PALETTE);
   private hoverClock = 0;
+  private readonly motion = new FrameMotion();
+  private options?: StandInOptions;
+  private gearSink = 0;
+  private gearYaw = 0;
+  private viewYaw = 0;
   private kneel = 0;
   private collapse = 0;
   private limpSide: -1 | 0 | 1 = 0;
@@ -450,6 +461,8 @@ export class StandIn {
       group.visible = true;
     }
 
+    this.motion.gait = stats.gait;
+    this.motion.drive = stats.drive;
     // Legs visual swap.
     const nextLegs = this.legsVisualFor(stats.gait);
     if (this.activeLegs && this.activeLegs !== nextLegs) this.activeLegs.group.visible = false;
@@ -523,7 +536,12 @@ export class StandIn {
 
   get hasPads(): boolean { return !!this.activeLegs?.pads; }
 
-  triggerSweep(): void { this.activeLegs?.sweep?.(); }
+  triggerSweep(): void {
+    this.motion.sweepTime = 0;
+    this.activeLegs?.sweep?.();
+  }
+
+  triggerPulse(): void { this.motion.pulseTime = 0; }
 
   /** Dust follows the rendered support pair. Gameplay still counts one crush per full stride. */
   contacts(stride: number, previous: number, emit: (at: THREE.Vector3) => void): boolean {
@@ -558,10 +576,12 @@ export class StandIn {
   ): void {
     const dt = options?.dt ?? 1 / 60;
     const parked = options?.parked === true;
-    const jets = options?.jets === true;
-    const flying = options?.flying === true;
-    const jetMode = options?.jetMode === true;
-    const hover = options?.hover === true;
+    const m = this.motion;
+    m.sample(dt, stride, walk, legYaw, viewYaw, feet, this.lastFeet, options);
+    this.lastFeet.copy(feet);
+    this.options = options;
+    this.gearYaw = legYaw;
+    this.viewYaw = viewYaw;
     const diveTilt = clamp(options?.diveTilt ?? 0);
     const hoverHeight = options?.hoverHeight ?? 0;
     this.hoverClock += dt;
@@ -570,6 +590,7 @@ export class StandIn {
       : 0;
     const standby = parked || this.kneel > 0.1 || this.collapse > 0.1;
     const effectiveSink = (parked ? sink - 0.42 : sink) - this.kneel * 1.35 - this.collapse * 1.9 + hoverLift;
+    this.gearSink = effectiveSink - hoverLift + m.lift;
     const limpRoll = this.limpSide * 0.08 * (0.4 + 0.6 * Math.abs(Math.sin(stride * Math.PI)));
     const p = this.places;
 
@@ -578,12 +599,14 @@ export class StandIn {
     this.legs.rotation.y = legYaw;
     this.torso.position.set(feet.x + Math.cos(viewYaw) * sway, feet.y + FRAME_PLACES.hips + effectiveSink, feet.z - Math.sin(viewYaw) * sway);
     this.torso.rotation.set(
-      (p.posturePitch ?? 0) + (parked ? -0.1 : 0) + (jetMode ? -0.55 : 0) - diveTilt * 0.42 + this.kneel * 0.22 + this.collapse * 0.42,
-      viewYaw,
-      limpRoll + this.collapse * 0.26,
+      (p.posturePitch ?? 0) + (parked ? -0.1 : 0) + m.pitch - diveTilt * 0.42 + this.kneel * 0.22 + this.collapse * 0.42,
+      viewYaw + m.twist,
+      m.bank + limpRoll + this.collapse * 0.26,
       'YXZ',
     );
-    this.place(p.eye, eye);
+    // Keep the sight stable as the chassis counter-rotates under it.
+    eye.set(...p.eye).applyAxisAngle(_up, viewYaw).add(this.torso.position);
+    this.torso.position.y += m.lift;
 
     this.hull.visible = !inside;
     this.cockpit.visible = inside;
@@ -596,12 +619,6 @@ export class StandIn {
     if (this.activeCockpit?.visorActive) this.activeCockpit.visorActive.visible = !standby;
     if (this.activeCockpit?.visorStandby) this.activeCockpit.visorStandby.visible = standby;
 
-    const burn = jets || flying || jetMode || diveTilt > 0.15 || options?.charging === true;
-    for (let i = 0; i < this.jetCones.length; i++) {
-      const cone = this.jetCones[i]!;
-      cone.visible = burn && !inside;
-      if (burn) cone.scale.set(1, (jetMode || diveTilt > 0.5 || options?.charging ? 1.55 : 0.85) + Math.abs(Math.sin(stride * 13 + i * 2.1)) * 0.45, 1);
-    }
     if (options?.cracks !== undefined) this.setCracks(options.cracks);
 
     this.expansions.sync(options?.expansion ?? null, dt, inside);
@@ -610,31 +627,41 @@ export class StandIn {
       this.activeHead.pose(0, options?.aimPitch ?? 0, dt, standby);
     }
 
-    if (this.activeEngine) {
-      this.activeEngine.pose(dt, jets, flying, hover, jetMode, stride, inside, {
-        charging: options?.charging,
-        redline: options?.redline,
-        dashDirX: options?.dashDirX,
-        dashDirZ: options?.dashDirZ,
-      });
-    }
+    if (!options?.deferGear) this.finishGear();
+  }
 
-    const dx = options?.velocity?.x ?? feet.x - this.lastFeet.x;
-    const dz = options?.velocity?.z ?? feet.z - this.lastFeet.z;
-    this.lastFeet.copy(feet);
-    const d = Math.hypot(dx, dz);
-    const moving = d > 0.0001 && (options?.velocity || d < 3);
-    if (this.activeLegs) {
-      this.activeLegs.pose(stride, walk, effectiveSink - hoverLift, this.kneel, this.collapse, this.limpSide, parked, jetMode, {
-        hovering: hover,
-        flying,
-        dt,
-        turnRate: options?.turnRate,
-        speed: options?.speed,
-        moveX: moving ? (dx * Math.cos(legYaw) - dz * Math.sin(legYaw)) / d : 0,
-        moveZ: moving ? (dz * Math.cos(legYaw) + dx * Math.sin(legYaw)) / d : -1,
-      });
+  /** Once per frame, after aim and any arm action. The waist can move while the support pads stay planted. */
+  finishGear(strike?: StrikePose): void {
+    const m = this.motion, o = this.options;
+    m.strike = strike;
+    const thrust = strike?.thrust ?? 0;
+    const jets = !!o?.jets || thrust > 0.07;
+    const jetMode = !!o?.jetMode;
+    const inside = m.inside = this.cockpit.visible;
+    if (inside) {
+      // The cab moves on its dampers around the eye. The reticle and the camera remain on the pilot's aim.
+      this.cockpit.rotation.set(
+        m.pitch * 0.065 + (strike?.pitch ?? 0) * 0.095 - (strike?.boot ?? 0) * 0.12,
+        this.viewYaw + (strike?.twist ?? 0) * 0.092,
+        m.bank * 0.09 + (strike?.bank ?? 0) * 0.24, 'YXZ',
+      );
     }
+    const burn = jets || m.flying || jetMode || (o?.diveTilt ?? 0) > 0.15 || m.charging;
+    const boost = Math.max(m.rush, m.flight, thrust);
+    for (let i = 0; i < this.jetCones.length; i++) {
+      const cone = this.jetCones[i]!;
+      cone.visible = burn && !inside;
+      if (!cone.visible) continue;
+      const pulse = 0.91 + Math.sin(this.hoverClock * 49 + i * 2.1) * 0.11;
+      cone.rotation.set(-0.15 + 0.83 * m.dashDirZ - 0.94 * thrust - 0.62 * m.flight,
+        0, (i === 0 ? -0.13 : 0.13) - 0.82 * m.dashDirX);
+      cone.scale.set(1, (1.04 + boost * 0.98 + m.climb * 0.34) * pulse, 1);
+    }
+    this.activeEngine?.pose(m.dt, jets, m.flying, m.hovering, jetMode, m.stride, inside, m);
+    const kick = Math.min(1, (strike?.knee ?? 0) + (strike?.boot ?? 0));
+    this.legs.rotation.y = this.gearYaw + wrapAngle(this.viewYaw - this.gearYaw) * kick;
+    this.activeLegs?.pose(m.stride, m.walk, this.gearSink + (strike?.height ?? 0), this.kneel, this.collapse,
+      this.limpSide, !!o?.parked, jetMode, m);
   }
 
   /** Reveal 0..3 progressive crack layers on the inner cockpit glass. */

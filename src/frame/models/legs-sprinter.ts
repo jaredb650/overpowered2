@@ -4,12 +4,12 @@
  * brass/steel jump-actuator pistons, spring-bladed thruster feet, and clean aft fold in `jetMode`.
  */
 import * as THREE from 'three';
+import { buildPistonLegs } from './struts';
 import { bearing, grille, shell } from './armor';
-import { clamp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import {
   ACROSS, AMBER, BRASS, DARK, FLAT, GUNMETAL, IRON, OBSIDIAN, PLATE, RED, STEEL,
-  frameBuilder, ngon, prism, type FramePalette, type LegsVisual,
+  ngon, prism, type FramePalette, type LegsVisual,
 } from './shared';
 
 const HIP_DROP = 0.22;
@@ -74,7 +74,7 @@ function buildThigh(b: ModelBuilder, s: number): void {
 function buildShin(b: ModelBuilder, s: number, footY: number): void {
   const hockY = footY * 0.46;
   const hockZ = 1.24;
-  const ankleY = footY + 0.34;
+  const ankleY = footY + 0.36;
   const ankleZ = 0.72;
 
   // Long swept-back digitigrade upper shin: (0, 0, 0) -> high backward hock (0, hockY, hockZ).
@@ -119,7 +119,11 @@ function buildShin(b: ModelBuilder, s: number, footY: number): void {
   b.cyl(0.2, 0.2, 0.46, 12, IRON, { at: [0, ankleY, ankleZ], rot: [0, 0, Math.PI / 2] });
   b.cyl(0.11, 0.16, 0.28, 10, GUNMETAL, { at: [0, ankleY + 0.06, ankleZ + 0.26], rot: [0.38, 0, 0] });
   b.glow(new THREE.CylinderGeometry(0.09, 0.12, 0.04, 10), AMBER, 4.0, { at: [0, ankleY - 0.06, ankleZ + 0.32], rot: [0.38, 0, 0] });
+}
 
+function buildFoot(b: ModelBuilder): void {
+  const ankleZ = 0;
+  const footY = -0.36;
   // Spring-bladed thruster foot: bottom sole flush at y = footY (world y = 0.0).
   const soleY = footY;
   // Curved carbon-steel foot bridge.
@@ -141,77 +145,7 @@ function buildShin(b: ModelBuilder, s: number, footY: number): void {
   b.box(0.24, 0.04, 0.42, DARK, { at: [0, soleY + 0.02, ankleZ + 0.56] });
 }
 
-interface SprinterSide {
-  readonly hip: THREE.Group;
-  readonly shin: THREE.Group;
-  readonly side: -1 | 1;
-}
-
 export function buildSprinterLegs(materials: ModelMaterials, hipsY: number, palette?: FramePalette): LegsVisual {
-  const group = new THREE.Group();
-  group.name = 'frame.legs.sprinter';
-
-  const pelvisBuilder = frameBuilder(palette);
-  buildPelvis(pelvisBuilder, hipsY);
-  const pelvisGroup = materials.group(pelvisBuilder);
-  group.add(pelvisGroup);
-
-  const hipBaseY = hipsY - HIP_DROP;
-  const footY = -(hipBaseY + KNEE_Y);
-  const sides: SprinterSide[] = [];
-
-  for (const s of [-1, 1] as const) {
-    const hip = new THREE.Group();
-    hip.position.set(s * 0.96, hipBaseY, 0.2);
-    const thighB = frameBuilder(palette);
-    buildThigh(thighB, s);
-    hip.add(materials.group(thighB));
-
-    const shin = new THREE.Group();
-    shin.position.set(0, KNEE_Y, KNEE_Z);
-    const shinB = frameBuilder(palette);
-    buildShin(shinB, s, footY);
-    shin.add(materials.group(shinB));
-    hip.add(shin);
-
-    group.add(hip);
-    sides.push({ hip, shin, side: s });
-  }
-
-  return {
-    group,
-    pose(stride, walk, effectiveSink, kneel, collapse, limpSide, parked, jetMode): void {
-      const w = clamp(walk);
-      const sinkY = clamp(effectiveSink * 0.85, -2.0, 0.5);
-      pelvisGroup.position.y = sinkY;
-      pelvisGroup.rotation.x = jetMode ? -0.35 : collapse * 0.22;
-
-      const crouchHip = kneel * 0.46 + collapse * 0.62 + (parked ? 0.16 : 0) + clamp(-effectiveSink * 0.18, 0, 0.35);
-      const crouchShin = -crouchHip * 1.15;
-
-      for (let i = 0; i < sides.length; i++) {
-        const leg = sides[i]!;
-        const u = ((stride + i) % 2 + 2) % 2 / 2;
-        const planted = u < 0.5;
-        const k = planted ? u * 2 : (u - 0.5) * 2;
-        const isLimping = leg.side === limpSide;
-        const limpMult = isLimping ? 0.55 : 1;
-
-        if (jetMode) {
-          // Fold reverse-jointed legs neatly back into aerodynamic jet nacelles.
-          leg.hip.position.y = hipBaseY + sinkY * 0.5;
-          leg.hip.rotation.x = 1.12;
-          leg.shin.rotation.x = -1.32;
-          continue;
-        }
-
-        const swingAmp = 0.42 * w * limpMult;
-        const strideHip = planted ? swingAmp * (1 - 2 * k) : swingAmp * (2 * k - 1);
-        const lift = planted ? 0 : Math.sin(k * Math.PI) * clamp(w * 2) * limpMult;
-        leg.hip.position.y = hipBaseY + sinkY * 0.55 + lift * 0.42;
-        leg.hip.rotation.x = (parked ? 0.1 : strideHip) + crouchHip - lift * 0.18;
-        leg.shin.rotation.x = crouchShin + lift * 0.52 - (planted ? Math.sin(k * Math.PI) * 0.12 * w : 0);
-      }
-    },
-  };
+  return buildPistonLegs(materials, hipsY, palette, 'sprinter', HIP_DROP, KNEE_Y, KNEE_Z,
+    0.72, buildPelvis, buildThigh, buildShin, buildFoot);
 }

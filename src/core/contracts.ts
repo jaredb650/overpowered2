@@ -345,6 +345,8 @@ export interface RenderSystem extends GameSystem {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  /** World position and weight of a close wet surface in the local beam. */
+  readonly wetFocus?: THREE.Vector4;
   /** First-person weapon scene. Drawn after the world with a cleared depth buffer and its own FOV. */
   viewScene: THREE.Scene;
   viewCamera: THREE.PerspectiveCamera;
@@ -425,7 +427,8 @@ export interface PhysicsSystem extends GameSystem {
   /** Steps the simulation by world time. Runs fixed sub-steps with `scale` applied to the timestep. */
   step(dt: number): void;
   /** Blocking world raycast. `mask` is a CG combination; default is CG.World. */
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask?: number): RayHit | null;
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask?: number,
+    include?: (collider: RAPIER.Collider) => boolean): RayHit | null;
   /** Sweep a vertical capsule through the world. Returns the first hit, or null. */
   sweepCapsule(
     from: THREE.Vector3, radius: number, halfHeight: number, motion: THREE.Vector3, mask?: number, stopAtPenetration?: boolean,
@@ -1194,11 +1197,31 @@ export interface EmitterHandle {
 export type BloodPuffKind = 'bullet' | 'headshot' | 'headburst' | 'shotgun' | 'limb' | 'blowout' | 'gib';
 export type SliceFxKind = 'blood' | 'vaporize' | 'machine' | 'sooted';
 
+/** A live socket for residual smoke. The point returned must be in world space. */
+export type MuzzleSource = THREE.Object3D | {
+  muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
+};
+
+export type MuzzlePattern = 'brake' | 'figure8' | 'comp' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
+
+export interface MuzzleOptions {
+  pattern?: MuzzlePattern;
+  source?: MuzzleSource;
+  left?: boolean;
+  barrel?: number;
+  /** Always use world depth, including within arm's reach of the camera. */
+  world?: boolean;
+  /** The caller already supplies the muzzle light. */
+  externalLight?: boolean;
+}
+
 export interface FxSystem extends GameSystem {
   /** Primes soft-depth defines and empty ring warm-ups during load so FX shaders compile off the main thread. */
   warm?(): void;
-  /** `view` draws it in the view scene with the weapon. Pass the muzzle in view-scene coordinates then. */
-  muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
+  /** Passing true draws it in the view scene with the weapon. Pass the muzzle in view-scene coordinates then. */
+  muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options?: boolean | MuzzleOptions): void;
+  /** Extra bloom for large distant flashes, without a second light or smoke emitter. */
+  muzzleBloom?(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */
@@ -1228,7 +1251,7 @@ export interface FxSystem extends GameSystem {
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Wireframe shock ring, the original's signature accent. */
-  ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number): void;
+  ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number, style?: 'pressure'): void;
   /** Supersonic Mach condensation / pressure ring along a heavy shell's trajectory (105mm howitzer). */
   vaporRing?(position: THREE.Vector3, dir: THREE.Vector3, scale?: number): void;
   /** Dragon's breath magnesium shotgun blast: fire tongue, wide bouncing spark shower, and room flash. */

@@ -1529,9 +1529,9 @@ export class Combat implements CombatSystem {
     return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 
-  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void {
+  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, source?: THREE.Object3D): void {
     const c = this.ctx;
-    c.fx.muzzleFlash(position, dir, kind);
+    c.fx.muzzleFlash(position, dir, kind, { source, world: true });
     // Co-op host: the flash on every screen (not sent for an attack the guests are playing themselves).
     c.coop?.world?.enemyFlash(position, dir, kind);
   }

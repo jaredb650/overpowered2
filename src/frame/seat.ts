@@ -9,8 +9,8 @@
  *                 walking tramples (or Treads crush) anyone hugging the chassis.
  *   Weapons       LMB left arm (tap `1` cycles left arm rounds/mode), RMB right arm (tap `2` cycles right arm
  *                 rounds/mode), `R` manual reload only (never cycles ammo), `G` / `V` / `B` shoulder slots 1–3
- *                 (`3` / `4` / `5` cycle shoulder rounds), `Q` smoke/flares + close concussive pulse, `F` alternating
- *                 hold for a three-hit melee combo (190° front arc + 4 m close sweep), wheel zooms.
+ *                 (`3` / `4` / `5` cycle shoulder rounds), `Q` smoke/flares + close concussive pulse, `F` during a boost
+ *                 to kick forward or hold to chain the gauntlets, wheel zooms.
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayerDamage, type RayHit } from '../core/contracts';
@@ -36,7 +36,8 @@ import {
 } from './loadout';
 import { resolvePalette } from './models/palette';
 import { routeOpenSeatHit } from './openSeat';
-import { FrameMelee } from './melee';
+import { FrameMelee, type MeleeEvent } from './melee';
+import { kickBurst } from './kick';
 import { FrameParts } from './parts';
 import type { Sight } from './arms/types';
 import {
@@ -65,6 +66,10 @@ export const MECH_FLYING = 16;
 export const MECH_JET_MODE = 32;
 export const MECH_TREADS = 64;
 export const MECH_HOVER = 128;
+export const MECH_AIRBORNE = 256;
+export const MECH_CHARGING = 512;
+export const MECH_STOMP = 1024;
+export const MECH_REDLINE = 2048;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -317,6 +322,7 @@ export class Frame {
       bore: out => this.armGun(side).bore(out),
       turn: radians => this.armGun(side).turn(radians),
       recoil: metres => this.armGun(side).recoil(metres),
+      stance: (move, load, strike, follow) => this.melee.stance.weapon(side, move, load, strike, follow),
       setPose: (yaw, pitch, roll, forward) => this.armGun(side).setPoseOffset(yaw, pitch, roll, forward),
       setActive: (v, mode) => this.armGun(side).setActive(v, mode),
     });
@@ -553,7 +559,11 @@ export class Frame {
       | (rightFiring ? MECH_FIRING_RIGHT : 0)
       | (w.jetting && !w.grounded ? MECH_JETS : 0)
       | (w.flying ? MECH_FLYING : 0)
-      | (w.jetMode || w.assaultBoosting ? MECH_JET_MODE : 0)
+      | (w.jetMode ? MECH_JET_MODE : 0)
+      | (!w.grounded ? MECH_AIRBORNE : 0)
+      | (w.charging > 0 ? MECH_CHARGING : 0)
+      | (w.stomping ? MECH_STOMP : 0)
+      | (w.redlineBuff > 0 ? MECH_REDLINE : 0)
       | (this.stats.gait === 'treads' ? MECH_TREADS : 0)
       | (w.hovering || w.aeroHovering ? MECH_HOVER : 0);
     if (seat.range > 6) _to.copy(seat.point);
@@ -949,22 +959,18 @@ export class Frame {
     it.viewYaw = seat.yaw - input.frameLook.x * sensitivity;
     it.jet = input.isDown('jump');
     it.jetPressed = input.pressed('jump');
-    it.charge = input.pressed('dash');
-    it.chargeHeld = input.isDown('dash');
+    it.charge = input.pressed('dash') && !this.melee.kicking;
+    it.chargeHeld = input.isDown('dash') && !this.melee.kicking;
     it.viewPitch = clamp(seat.pitch - input.frameLook.y * sensitivity * (player.invertY ? -1 : 1), seat.plan.pitchMin, seat.plan.pitchMax);
     this.updateSlamAimInput(dt, seat, it);
     const previous = w.stride;
+    const boosting = w.boosting;
     w.update(dt, it);
+    const canKick = !w.stomping && (boosting || w.boosting || (w.hovering && it.chargeHeld));
+    const event = this.melee.step(dt, input.pressed('melee'), input.isDown('melee'), canKick);
+    if (event === 'kick') w.kickBrake();
     this.feel(dt);
     this.pose(dt);
-    if (w.grounded && w.speed > 0.3 && Math.floor(previous * 2) !== Math.floor(w.stride * 2)) {
-      const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
-      const planted = this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 0.82));
-      if (planted && !w.said.steps) {
-        this.sink(FRAME.feel.stepDip * k * 0.56);
-        this.ctx.audio.play('frame_step', { pitch: 0.98, volume: 0.57 * k });
-      }
-    }
     this.frame.setFromAxisAngle(UP, w.legYaw + Math.PI);
     seat.update(dt, this.frame, this.eye);
     if (this._thirdPerson) {
@@ -992,8 +998,17 @@ export class Frame {
       }
     }
     this.sensor.update(this.ctx, this.stats.sensorRange, w.feet, this.stats.sensorRange > 0 && VehicleVision.enabled && this.rig.enemyVision !== false);
-    this.blows(dt);
-    this.melee.pose(this.body.torso, this.leftGun.root, this.rightGun.root, w.viewYaw);
+    this.blows(dt, event);
+    this.melee.pose(this.body.torso, this.leftGun.root, this.rightGun.root, w.viewYaw, !this._thirdPerson);
+    this.body.finishGear(this.melee.stance);
+    if (!this.skating && !this.melee.kicking && w.grounded && w.speed > 0.3 && Math.floor(previous * 2) !== Math.floor(w.stride * 2)) {
+      const k = clamp(w.speed / FRAME.walk.forward, 0.4, 1);
+      const planted = this.body.contacts(w.stride, previous, at => this.ctx.fx.dust(at, UP, k * 0.82));
+      if (planted && !w.said.steps) {
+        this.sink(FRAME.feel.stepDip * k * 0.56);
+        this.ctx.audio.play('frame_step', { pitch: 0.98, volume: 0.57 * k });
+      }
+    }
     this.damageEffects(dt);
     this.panel(seat);
     _at.copy(this.eye);
@@ -1211,6 +1226,10 @@ export class Frame {
 
   // ---- the body and the view ----------------------------------------------------------------------------------
 
+  private get skating(): boolean {
+    return this.walker.charging > 0 && this.stats.drive !== 'diesel';
+  }
+
   private pose(dt: number): void {
     const w = this.walker;
     const walk = w.grounded ? clamp(w.speed / FRAME.walk.forward) : 0;
@@ -1223,7 +1242,10 @@ export class Frame {
       jets: (w.jetting && !w.grounded) || w.assaultBoosting,
       cracks: this.crackStage,
       flying: w.flying,
-      jetMode: w.jetMode || w.assaultBoosting,
+      jetMode: w.jetMode,
+      airborne: !w.grounded,
+      stomping: w.stomping,
+      deferGear: dt > 0,
       hover: w.hovering || w.aeroHovering,
       treads: this.stats.gait === 'treads',
       diveTilt,
@@ -1286,11 +1308,12 @@ export class Frame {
   private applyThirdPersonCamera(dt: number, seat: GunnerSeat): void {
     const w = this.walker;
     const { physics } = this.ctx;
+    const kick = !seat.zoomed && this.melee.kicking;
     const targetDist = seat.zoomed
       ? CAM_3P_ZOOM
-      : (w.charging > 0 || w.jetMode || w.assaultBoosting || w.stompTargeted || this._slamAiming ? CAM_3P_ACTION : CAM_3P_BASE);
-    const targetSide = this._shoulderSide * (seat.zoomed ? CAM_3P_SIDE_ZOOM : CAM_3P_SIDE);
-    const lift = seat.zoomed ? CAM_3P_LIFT_ZOOM : CAM_3P_LIFT;
+      : kick ? 13 : (w.boosting || w.stompTargeted || this._slamAiming ? CAM_3P_ACTION : CAM_3P_BASE);
+    const targetSide = this._shoulderSide * (seat.zoomed ? CAM_3P_SIDE_ZOOM : kick ? 6 : CAM_3P_SIDE);
+    const lift = seat.zoomed ? CAM_3P_LIFT_ZOOM : kick ? -0.94 : CAM_3P_LIFT;
     this.camLift = dt > 0 ? lerp(this.camLift, lift, 1 - Math.exp(-10 * dt)) : lift;
     if (dt > 0) {
       this.camDist3P = lerp(this.camDist3P, targetDist, 1 - Math.exp(-8 * dt));
@@ -1536,8 +1559,8 @@ export class Frame {
     const { audio, camera } = this.ctx;
     this.dip = clamp(this.dip - s.shift, -2, 1.5);
     const walking = w.speed > 0 || this.intent.moveX || this.intent.moveZ || s.bumped;
-    if (w.grounded && (walking || s.landed > 0 || s.stomped >= 0)) this.crushVehicles(s.stomped >= 0);
-    if (s.steps > 0) this.footfall();
+    if (w.grounded && (!this.melee.kicking && walking || s.landed > 0 || s.stomped >= 0)) this.crushVehicles(s.stomped >= 0);
+    if (s.steps > 0 && !this.skating && !this.melee.kicking) this.footfall();
     if (s.swept) this.swept();
     if (s.repulsorPulsed) this.repulsorPulsed();
     if (s.stomped >= 0) this.stomped(s.stomped, s.stompMult);
@@ -1572,6 +1595,7 @@ export class Frame {
   private repulsorPulsed(): void {
     const { audio, camera, fx, enemies, world } = this.ctx;
     const at = this.walker.feet;
+    this.body.triggerPulse();
     this.net?.news('repulsor', [at.x, at.y, at.z]);
     this.clearSapper();
     repulsorPulse(enemies, at);
@@ -1747,12 +1771,12 @@ export class Frame {
 
   // ---- the blows ----------------------------------------------------------------------------------------------
 
-  private blows(dt: number): void {
+  private blows(dt: number, event: MeleeEvent): void {
     const w = this.walker;
     const s = w.said;
-    const { audio, camera, fx, enemies, input, render, world } = this.ctx;
+    const { audio, camera, fx, enemies, render, world } = this.ctx;
     this.trampleClock += dt;
-    if (w.grounded && w.speed > 1.5) {
+    if (!this.melee.kicking && w.grounded && w.speed > 1.5) {
       const crushed = this.stats.crushOnDrive
         ? treadCrush(enemies, w.feet, this.trampleTimes, this.trampleClock)
         : trample(enemies, w.feet, this.trampleTimes, this.trampleClock);
@@ -1764,13 +1788,13 @@ export class Frame {
     if (s.charged) {
       this.struck.clear();
       audio.play('frame_boost', { pitch: w.jetMode ? 0.94 : 1.02 });
-      if (!this.seat?.zoomed) {
+      if (!this.seat?.zoomed && !this.melee.kicking) {
         render.post.radialBlur(0.24, 0.22);
         camera.fovPunch(this._thirdPerson ? 3 : 5, 0.32);
       }
       camera.addTrauma(0.16);
     }
-    if (w.charging > 0 || w.assaultBoosting) {
+    if (!this.melee.kicking && (w.charging > 0 || w.assaultBoosting)) {
       const speed = w.speed;
       if (speed > 1) {
         _v.set(w.velocity.x / speed, 0, w.velocity.z / speed);
@@ -1809,34 +1833,33 @@ export class Frame {
       camera.kick(0.05, 0, 0);
       this.sink(0.25);
     }
-    const event = this.melee.step(dt, input.pressed('melee'), input.isDown('melee'), w.assaultBoosting);
     if (event === 'start') {
       this.net?.news('swing', [this.melee.index]);
       audio.play('frame_latch', { pitch: this.melee.heavy ? 0.91 : 1.02, volume: 0.52 });
     } else if (event === 'kick') {
-      w.stopCharge(0.5);
+      this.net?.news('boostKick', [w.feet.x, w.feet.y, w.feet.z, w.viewYaw]);
+      audio.play('frame_dive', { pitch: 1.14, volume: 0.78 });
+      if (!this.seat?.zoomed) camera.fovPunch(4, 0.21);
+    } else if (event === 'kickImpact') {
       this.clearSapper();
       const kicked = boostKick(enemies, w.feet, w.viewYaw);
       _v.set(-Math.sin(w.viewYaw), 0, -Math.cos(w.viewYaw));
-      _at.copy(w.feet).addScaledVector(_v, 3.4);
-      _at.y += 1.6;
-      this.net?.news('boostKick', [w.feet.x, w.feet.y, w.feet.z, w.viewYaw]);
-      world.objects?.damageExplosivesInRadius?.(_at, 7.5, 280, 'frame_charge');
-      const vHit = enemies.vehicles?.frameBlow?.(_at, 7.5, 420, _v, 'frame_charge') ?? 0;
-      fx.slam(_at, 3.4);
-      fx.ring(_at, UP, '#ff7733', 9.0);
-      fx.sparks(_at, _v, 28, '#ffbb55');
-      audio.play('frame_stomp', { pitch: 0.95, volume: 1 });
-      if (kicked > 0 || vHit > 0) {
-        this.ctx.time.hitStop(0.055);
+      const vHit = (enemies.vehicles?.frameKick?.(w.feet, _v) ?? 0)
+        + (this.ctx.progression.driveables?.frameKick?.(w.feet, _v) ?? 0);
+      _at.copy(w.feet).addScaledVector(_v, 4.1).y += 1.8;
+      world.objects?.damageExplosivesInRadius?.(_at, 3.4, 280, 'frame_charge');
+      kickBurst(this.ctx, w.feet, w.viewYaw);
+      this.melee.landed = kicked > 0 || vHit > 0;
+      if (this.melee.landed) {
+        this.ctx.time.hitStop(0.062);
         this.ctx.hud.hitMarker('body');
-        audio.play('frame_punch', { pitch: 0.91, volume: 0.74 });
-        audio.play('bone_crack');
+        audio.play(vHit ? 'frame_armor' : 'frame_punch', { pitch: 0.88, volume: 1.1 });
+        camera.addTrauma(0.38);
+        camera.kick(0.026, 0, -0.016);
+        this.sink(0.19);
+      } else {
+        w.addLungeImpulse(_v, 9, 0.125);
       }
-      render.post.radialBlur(0.5, 0.35);
-      camera.addTrauma(0.65);
-      camera.kick(0.045, 0, 0);
-      this.sink(0.32);
       this.ctx.hud.callout?.('BOOST KICK');
     } else if (event === 'impact') {
       const { heavy, side } = this.melee;
@@ -1937,7 +1960,7 @@ export class Frame {
       : w.stomping && w.stompTargeted
         ? ' · PILE-DRIVER DIVE'
         : '';
-    const combo = this.melee.active ? ` · ${this.melee.index + 1}/3 ${this.melee.label}` : '';
+    const combo = this.melee.kicking ? ' · BOOST KICK' : this.melee.active ? ` · ${this.melee.index + 1}/3 ${this.melee.label}` : '';
     seat.status = `${tag(this.guns.left)} · ${tag(this.guns.right)}${viewBadge}${slamTag}${combo}`;
     const out = seat.noWayOut ? '' : ` // ${key('interact')} EXIT`;
     const slamHint = this.stats.gait === 'heavy'
@@ -1947,7 +1970,7 @@ export class Frame {
       : this.stats.crushOnDrive ? 'DRIVE CRUSH'
       : `${key('slide')} STOMP`;
     const shoulderHint = this._thirdPerson ? ` // ${key('callinWarthog')} SHOULDER (${sideTag})` : '';
-    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${key('melee')} ${w.assaultBoosting ? 'BOOST KICK' : 'HOLD COMBO'} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
+    seat.hintText = `${jumpHint} // ${slamHint}${dashHint} // ${key('sonar')} ${this.focus ? 'UNLOCK' : 'LOCK'} // ${key('melee')} ${w.boosting || (w.hovering && this.intent.chargeHeld) ? 'BOOST KICK' : 'HOLD COMBO'} // ${key('streak')} VIEW (${this._thirdPerson ? '3P' : '1P'})${shoulderHint} // WHEEL ZOOM${out}`;
   }
 
   /**

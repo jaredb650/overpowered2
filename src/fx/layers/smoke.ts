@@ -34,6 +34,7 @@ export enum SmokeMode {
   Jet = 7,      // Follows its velocity
   Energy = 8,   // Uses the recipe's own spectrum
   Soot = 9,     // Turbulent smoke or dust without a flash
+  Wisp = 10,    // A thin thread close to the eye
 }
 
 const VERT = /* glsl */ `
@@ -63,7 +64,13 @@ void main() {
 
   // Fast at first, then settled: no attack time, the sprite is already big on frame one.
   float inv = 1.0 - k;
-  float size = mix(aF.x, aF.y, 1.0 - inv * inv * inv);
+  bool wisp = aR.w == ${SmokeMode.Wisp}.0;
+  float size = mix(aF.x, aF.y, wisp ? k * (0.52 + 0.48 * k) : 1.0 - inv * inv * inv);
+  if (wisp) {
+    // Neighbouring samples share a phase. Separate their paths slowly as they rise.
+    float phase = aR.x + age * 3.3;
+    pos.xz += age * vec2(0.052 * sin(phase), 0.043 * cos(phase * 0.83));
+  }
 
   float rot = aR.x + aR.y * age;
   float c = cos(rot), s = sin(rot);
@@ -101,6 +108,7 @@ void main() {
   vec4 view = viewMatrix * vec4(pos, 1.0);
   // Fades as the camera enters it: clip invisible close-up quads in the vertex shader to save fillrate.
   float near = vapour ? smoothstep(0.13, 0.54, -view.z) : clamp((-view.z - 0.4) / 1.6, 0.0, 1.0);
+  if (wisp) near = smoothstep(0.10, 0.36, -view.z);
   float alpha = aC.a * near;
   if (vapour) alpha *= 1.0 - k * 0.75;
   if (near <= 0.004 || alpha <= 0.004) {
@@ -149,6 +157,7 @@ vec4 combustion(vec2 p) {
   float mode = floor(vErode.z + 0.5);
   bool rooted = mode == ${SmokeMode.Flame}.0;
   bool tongue = rooted || mode == ${SmokeMode.Jet}.0;
+  bool wisp = mode == ${SmokeMode.Wisp}.0;
   bool smoke = mode == ${SmokeMode.Backlit}.0 || mode == ${SmokeMode.Soot}.0;
   float r2 = dot(p, p);
   if (!tongue && r2 > 1.0) discard;
@@ -166,7 +175,12 @@ vec4 combustion(vec2 p) {
   float erosion = k * k * (0.38 + 0.62 * k);
   vec3 c;
   float a;
-  if (tongue) {
+  if (wisp) {
+    float radius = length(p + flow.rg * (0.25 + k * 0.44));
+    a = (1.0 - smoothstep(0.04, 0.94, radius)) * (0.77 + 0.76 * n);
+    a *= (1.0 - smoothstep(0.66, 1.0, r2)) * (1.0 - k) * (1.0 - k);
+    c = vColor.rgb * (0.86 + 0.36 * n);
+  } else if (tongue) {
     float h = p.y * 0.5 + 0.5;
     float x = abs(p.x + flow.r * (0.2 + 0.6 * h) + fold.r * 0.19);
     float body = 1.02 - x * (0.89 + 0.62 * h) - h * (rooted ? 1.14 : 0.86);

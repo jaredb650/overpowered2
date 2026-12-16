@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { EXPLOSIONS } from '../../weapons/data';
 import type { Ctx } from '../../core/contracts';
+import { inKick } from '../../frame/kick';
 import { ON_RANGE } from '../../core/devflags';
 import type { ExplosionSpec, HijackClaim, HijackableVehicle } from '../../core/gameplay';
 import { ACTIVE } from '../../contracts/select';
@@ -351,6 +352,21 @@ export class DriveableManager {
       caught++;
     }
     return caught;
+  }
+
+  /** Let normal vehicle flight, wall and landing physics take over immediately after a kick. */
+  frameKick(feet: THREE.Vector3, forward: THREE.Vector3): number {
+    let hit = 0;
+    for (const v of this.vehicles) {
+      if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica || v.occupied || v.occupiedSeatCount) continue;
+      if (!inKick(feet, forward, v.position, Math.min(2.8, v.def.halfLength))) continue;
+      const speed = v.def.mass >= 8 ? 17 : 27;
+      v.phys.grounded = false;
+      v.phys.deployed = false;
+      v.velocity.copy(forward).multiplyScalar(speed).setY(speed * 0.54);
+      hit++;
+    }
+    return hit;
   }
 
   /** Tracks and walking frames crush light chassis. Only a direct stomp breaks armour. */

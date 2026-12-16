@@ -1062,7 +1062,7 @@ export class Emplacement {
         fx.tracer(_muzzle, _to.copy(_muzzle).addScaledVector(_dir, hit ? hit.distance : 260), shotSpec.tracer);
       }
     } else combat.fireRay(_muzzle, _dir, shotSpec);
-    if (this.fired % L.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, L.flash);
+    if (this.fired % L.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, L.flash, { source: gun });
     if (this.fired % 2 === 0) {
       _casing.set(-_bore.z, 0, _bore.x).multiplyScalar(1.6);
       _casing.y = rand(1, 2);

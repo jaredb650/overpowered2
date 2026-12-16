@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type Ctx, type PlayerDamage, type RayHit } from '../../core/contracts';
+import { CG, type Ctx, type MuzzleSource, type PlayerDamage, type RayHit } from '../../core/contracts';
 import type { VehicleKind } from '../../campaign/types';
 import { hullFlags, hullHealth } from './types';
 import type { EnemyInstance, MissileTarget, VehicleRadarTarget } from '../../core/gameplay';
@@ -2085,27 +2085,24 @@ export class DriveableVehicle {
     }
   }
 
-  private resolveMuzzlePosition(spec: VehicleWeaponSpec, isSecondary: boolean): void {
+  private resolveMuzzlePosition(spec: VehicleWeaponSpec, isSecondary: boolean): MuzzleSource {
     if (this.activeMountGun && !(isSecondary && this.def.id === 'aegis')) {
       this.activeMountGun.muzzle(_muzzle);
-      return;
+      return this.activeMountGun;
     }
     this.model.root.updateMatrixWorld(true);
+    const sockets = this.model.muzzles;
+    let node = sockets.front;
     if (isSecondary && (spec.kind === 'rocket' || spec.kind === 'bomb' || spec.kind === 'atgm')) {
       this.podFlip = !this.podFlip;
-      const node = this.podFlip ? this.model.muzzles.podLeft : this.model.muzzles.podRight;
-      node.getWorldPosition(_muzzle);
-      return;
+      node = this.podFlip ? sockets.podLeft : sockets.podRight;
+    } else if (this.activeSeatSpec.usesTurret) {
+      node = isSecondary && this.def.id === 'aegis' ? sockets.coax : sockets.main;
+    } else if (this.activeSeatSpec.usesSubTurret) {
+      node = sockets.roof;
     }
-    if (this.activeSeatSpec.usesTurret) {
-      (isSecondary && this.def.id === 'aegis' ? this.model.muzzles.coax : this.model.muzzles.main).getWorldPosition(_muzzle);
-      return;
-    }
-    if (this.activeSeatSpec.usesSubTurret) {
-      this.model.muzzles.roof.getWorldPosition(_muzzle);
-      return;
-    }
-    this.model.muzzles.front.getWorldPosition(_muzzle);
+    node.getWorldPosition(_muzzle);
+    return node;
   }
 
   private fireParticleLance(spec: VehicleWeaponSpec, rt: WeaponRuntime, charge: number): void {
@@ -2184,12 +2181,13 @@ export class DriveableVehicle {
     this.heat = Math.min(1, this.heat + heatPer * heatScale);
     if (this.heat >= 1) this.overheated = true;
 
+    let source: MuzzleSource | undefined;
     if (!isSecondary && this.activeSeatSpec.mountGun === 'cupola' && this.model.cupola) {
       // Only the flash and tracer advance. The four barrels stay in their sockets.
       const tip = CUPOLA_BARRELS[(m.magSize - rt.ammo - 1) % CUPOLA_BARRELS.length]!;
       (this.activeMountGun?.root ?? this.model.cupola).localToWorld(_muzzle.fromArray(tip));
     } else {
-      this.resolveMuzzlePosition(spec, isSecondary);
+      source = this.resolveMuzzlePosition(spec, isSecondary);
     }
 
     // Fixed boresight weapons (Harrier GAU-12, Warthog GAU-8, Gravity Bombs) fire straight along aircraft nose!
@@ -2393,7 +2391,7 @@ export class DriveableVehicle {
       this.ctx.camera?.addTrauma?.(spec.trauma);
     }
     if (m.kind !== 'bomb') {
-      this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, spec.muzzleFlash);
+      this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, spec.muzzleFlash, { source });
     }
     if (this.occupied && m.audio === 'warthog_attack') this.engineAudio.warthogPulse();
     else this.ctx.audio?.play(m.audio, {
@@ -2492,7 +2490,7 @@ export class DriveableVehicle {
           scale: 1.05,
         },
       });
-      this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon');
+      this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon', { source: this.model.muzzles.roof });
       this.ctx.audio?.play('mgl_shot', { volume: 0.65, pitch: 0.98, pitchJitter: 0.05 });
       return;
     }
@@ -2524,7 +2522,7 @@ export class DriveableVehicle {
       tracer: 'heavy',
       tracerFrom: _muzzle,
     });
-    this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'rotary');
+    this.ctx.fx?.muzzleFlash?.(_muzzle, _dir, 'rotary', { source: this.model.muzzles.roof });
     this.ctx.audio?.play('hmg_shot', { volume: 0.45, pitch: 1.38, pitchJitter: 0.06 });
   }
 

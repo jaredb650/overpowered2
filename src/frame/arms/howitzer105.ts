@@ -87,10 +87,10 @@ export class Howitzer105ArmGun implements FrameArmGun {
     u.rounds.fire('g105', _muzzle, _aim, reach / H.speed, 0, Infinity);
     u.onShell?.('g105', _muzzle, _aim, reach / H.speed, u.side);
     u.rounds.flash(_muzzle, 3.4, 0.12, 12, 8.5, 4, 2.2);
-    fx.muzzleFlash(_muzzle, _bore, 'autocannon');
+    fx.muzzleFlash(_muzzle, _bore, 'autocannon', { source: u.arm, pattern: 'howitzer' });
     fx.vaporRing?.(_v.copy(_muzzle).addScaledVector(_bore, 1.0), _bore, 1.8);
     fx.vaporRing?.(_v.copy(_muzzle).addScaledVector(_bore, 2.8), _bore, 1.35);
-    fx.ring(_v.copy(_muzzle).addScaledVector(_bore, 0.8), _bore, '#ffaa44', 3.4);
+    fx.ring(_v.copy(_muzzle).addScaledVector(_bore, 0.8), _bore, '#ffaa44', 3.4, 'pressure');
     fx.smoke(_v.copy(_muzzle).addScaledVector(_bore, 3.6), 0x9aa0a6, 2.6, 1.8);
     fx.sparks(_v.copy(_muzzle).addScaledVector(_bore, 0.6), _bore, 24, '#ffcc66');
     _v.set(-_bore.z, 0, _bore.x).multiplyScalar(3.4);

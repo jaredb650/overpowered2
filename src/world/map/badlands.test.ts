@@ -405,9 +405,22 @@ describe('Badlands open-desert survival map', () => {
     expect(dm.getCluster('badlands.jump.0')!.getNode('deck')!.state).toBe('intact');
   });
 
-  it('can clear every structure in one sweep and rebuild the map without duplicate parts', () => {
+  it('leaves the motor pool intact through rams, demolition and rebuilding the map', () => {
     dm.reset();
     physics.flushQueries();
+    const [x, , z] = BADLANDS_TERMINAL;
+    const consoleAt = V(x, 1, z);
+    const kiosk = () => [
+      physics.raycast(V(x + 3, 1, z), V(-1, 0, 0), 4, CG.World)?.collider,
+      physics.raycast(V(x, 5, z), V(0, -1, 0), 3, CG.World)?.collider,
+    ];
+    expect(dm.getCluster('badlands.terminal')).toBeUndefined();
+    const original = kiosk();
+    expect(new Set(original.map(c => c!.handle)).size).toBe(2);
+    for (const collider of original) {
+      expect(dm.damageCollider(collider!, 10000, 'tank_cannon', consoleAt)).toBe(false);
+      expect(dm.tryVehicleRam(collider!, 'heavy', 50, consoleAt, V(-1, 0, 0)).breached).toBe(false);
+    }
     const inventory = () => dm.allClusters().map(c => [c.id, c.nodes.length]);
     const before = inventory();
     dm.nukeSweep(BADLANDS_HUB, 230);
@@ -417,8 +430,10 @@ describe('Badlands open-desert survival map', () => {
     }
     const intact = dm.allClusters().flatMap(c => c.nodes.filter(n => n.state === 'intact').map(n => c.id + '/' + n.id));
     expect(intact).toEqual([]);
+    for (const c of original) expect(c!.isValid()).toBe(true);
     dm.reset();
     physics.flushQueries();
+    expect(kiosk().map(c => c!.handle)).toEqual(original.map(c => c!.handle));
     expect(inventory()).toEqual(before);
     expect(dm.allClusters().every(c => c.nodes.every(n => n.state === 'intact' && n.staticCollider))).toBe(true);
     expect(onNav(V(-93.5, 3.6, -40))).toBe(true);

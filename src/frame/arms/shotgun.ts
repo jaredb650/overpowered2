@@ -320,9 +320,9 @@ export class MechShotgunArmGun implements FrameArmGun {
 
     // Heavy muzzle blast visuals & ejected shotgun hull.
     u.rounds.flash(_muzzle, 2.2, 0.08, 11, 10, 5, 1.6);
-    fx.muzzleFlash(_muzzle, _bore, 'shotgun');
-    fx.muzzleFlash(_muzzle, _bore, 'autocannon');
-    fx.ring(_at.copy(_muzzle).addScaledVector(_bore, 0.65), _bore, '#ffaa44', 2.4);
+    fx.muzzleFlash(_muzzle, _bore, 'shotgun', { source: u.arm });
+    fx.muzzleFlash(_muzzle, _bore, 'autocannon', { source: u.arm });
+    fx.ring(_at.copy(_muzzle).addScaledVector(_bore, 0.65), _bore, '#ffaa44', 2.4, 'pressure');
     fx.sparks(_at.copy(_muzzle).addScaledVector(_bore, 0.4), _bore, 16, '#ffcc66');
     fx.smoke(_at.copy(_muzzle).addScaledVector(_bore, 2.2), 0xa8aeb4, 1.3, 1.1);
     render?.lights?.flash?.(_muzzle, 0xffaa44, 8, 14, 0.1);
@@ -365,7 +365,7 @@ export const SHOTGUN_PLUGIN: ArmPlugin = {
     const { audio, fx, physics, render } = ctx;
     fx.muzzleFlash(_remoteFrom, _remoteDir, 'shotgun');
     fx.muzzleFlash(_remoteFrom, _remoteDir, 'autocannon');
-    fx.ring(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 0.6), _remoteDir, '#ffaa44', 2.2);
+    fx.ring(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 0.6), _remoteDir, '#ffaa44', 2.2, 'pressure');
     fx.sparks(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 0.4), _remoteDir, 12, '#ffcc66');
     fx.smoke(_at.copy(_remoteFrom).addScaledVector(_remoteDir, 2.0), 0xa8aeb4, 1.1, 1.0);
     render?.lights?.flash?.(_remoteFrom, 0xffaa44, 7, 12, 0.09);

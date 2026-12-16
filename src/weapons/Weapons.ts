@@ -2926,7 +2926,7 @@ export class Weapons implements WeaponSystem, Guard {
   /**
    * Where to hand fx a player muzzle flash. fx lifts anything near the camera into the view scene through render.camera,
    * but CameraRig has not run yet this frame, while the rig's muzzle is already placed for the player's new pose. That
-   * mismatch is a whole frame of motion: at 17 m/s, or mid-flick, the star lands far from the gun. So this takes the
+   * mismatch is a whole frame of motion: at 17 m/s, or mid-flick, the flash lands far from the gun. So this takes the
    * muzzle back to its offset from the eye, then re-applies it to the camera as it stands, which is the one point fx's
    * lift returns to the gun exactly. The world parts of the flash (light, wisp, sparks) land a frame behind, unseen.
    *
@@ -2982,6 +2982,12 @@ export class Weapons implements WeaponSystem, Guard {
     for (let i = 0; i < extra.length; i++) this.ctx.audio.play(extra[i]!);
   }
 
+  private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
+    const { fx, render, viewmodel } = this.ctx;
+    const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel });
+  }
+
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */
   private shotFeedback(def: WeaponDef, left: boolean, shot = 1, barrel = 0, dir?: THREE.Vector3, kind: FireKind = 'gun'): void {
     const c = this.ctx;
@@ -3000,9 +3006,9 @@ export class Weapons implements WeaponSystem, Guard {
     const fwd = player.forward;
     const at = this.muzzle(left, barrel);
     if (def.id !== 'satchel') {
-      // Aimed, the muzzle is a hand from the eye: full auto's big star there would blind the sights, so it is the row's own.
+      // Aimed, the muzzle is a hand from the eye: full auto's big flash there would blind the sights, so it is the row's own.
       const flash = sear && def.muzzle !== 'suppressed' && this.aim < 0.5 ? sear.muzzle : def.muzzle;
-      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), flash);
+      this.flashAtMuzzle(def, at, left, barrel, flash);
       if (def.load === 'dragon') c.fx.dragonBreath?.(at, dir ?? fwd);
     }
     if (sear) this.searSound(def, sear);
@@ -3263,8 +3269,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (volley && volleySound) c.audio.play(volleySound, { pitchJitter: 0.03 });
     if (volley && def.round !== 'grenade') {
       // Flash an opposite quadrant barrel as well so the whole 6×6 matrix lights up on a 1M RPM hyper-volley.
-      const at = this.muzzle(false, (barrel + 2) & 3);
-      c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), def.muzzle);
+      const opposite = (barrel + 2) & 3;
+      this.flashAtMuzzle(def, this.muzzle(false, opposite), false, opposite);
     }
     if (volley) this.shoveBack(def.round === 'grenade' ? 4.2 : 3.4, 0.55);
     if (def.slow !== undefined) this.handling.shot();
@@ -3297,7 +3303,7 @@ export class Weapons implements WeaponSystem, Guard {
   private secondBarrel(def: WeaponDef, two: NonNullable<WeaponDef['altBoth']>, barrel: number, k: number): void {
     const c = this.ctx;
     const at = this.muzzle(false, barrel);
-    c.fx.muzzleFlash(this.flashPoint(at), this.flashDir.set(0, 0, -1).applyQuaternion(c.render.camera.quaternion), def.muzzle);
+    this.flashAtMuzzle(def, at, false, barrel);
     c.audio.play(def.sounds[0]!.id, { delay: two.echo * k, pitch: two.echoPitch, pitchJitter: 0.02 });
     this.shoveBack(two.push, two.ground);
   }
@@ -3460,9 +3466,9 @@ export class Weapons implements WeaponSystem, Guard {
     );
     this.combat.spawnProjectile(p);
     const fwd = c.player.forward;
-    c.fx.ring(this.muzzleAt, fwd, 0xffc864, 1.8);
+    c.fx.ring(this.muzzleAt, fwd, 0xffc864, 1.8, 'pressure');
     c.fx.vaporRing?.(this.muzzleAt, fwd, 1.35);
-    c.fx.sparks(this.muzzleAt, fwd, 26, 0xffd27a);
+    c.fx.sparks(this.muzzleAt, fwd, 8, 0xffbf72);
     c.render.lights.flash(this.muzzleAt, 0xffb84d, 48, 22, 0.14);
     this.backblast();
     this.shoveBack(t.push, t.groundPush);

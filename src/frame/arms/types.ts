@@ -18,6 +18,8 @@ export interface Arm {
   recoil(metres: number): void;
   /** Optional additive swing / guard / lunge pose offset (Energy Sword, Pile Bunker, Shield). */
   setPose?(yaw: number, pitch: number, roll: number, extendZ?: number): void;
+  /** Submit the body phase on the same clock as the equipped arm. */
+  stance?(move: import('../strike').ArmStrike, load: number, strike: number, follow?: number): void;
   /** Optional dynamic visual state (blade extension 0..1, shield barrier alpha 0..1, ammo glow mode). */
   setActive?(amount: number, mode?: number): void;
 }

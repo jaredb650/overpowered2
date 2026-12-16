@@ -420,7 +420,8 @@ describe("Dragon's breath FX, wall scorch, and co-op playback", () => {
       now: 1,
       floorAt: () => 0,
       ctx: { render: { lights: { flash: lightsFlash } } },
-      flashes: { star, petal },
+      playerNow: 1,
+      muzzle: { star, petal },
       smoke: { begin: smokeBegin, add: smokeAdd },
       streaks: { begin: streakBegin },
     } as unknown as FxCore;

@@ -13,7 +13,7 @@ import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK, writeFacePose, type FacePose } from './anatomy/teeth';
-import { writeSliceOrgans, type OrganSpan } from './anatomy/sliceOrgans';
+import { detachedOrgans, writeSliceOrgans, type OrganSpan } from './anatomy/sliceOrgans';
 import { FacePart, Organ, Part } from './anatomy/build';
 import { brokenFaceGeometry, FACE_GEAR, lensCentre, lensContact, wornFaceGear } from './anatomy/faceGear';
 import { fractureHeight } from './anatomy/cranialProfile';
@@ -1811,7 +1811,7 @@ export class Character implements CharacterInstance {
     return patch?.geometry;
   }
 
-  get organInjuries(): CharacterInstance['organInjuries'] { return this.fittedSurface?.userData.injuries; }
+  get organInjuries(): CharacterInstance['organInjuries'] { return detachedOrgans(this.fittedSurface); }
 
   get woundCells() { return this.book.cells; }
 

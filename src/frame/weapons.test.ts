@@ -7,7 +7,7 @@ import type { Ac130Rounds } from '../progression/callins/ac130Rounds';
 import type { PaintCandidate } from '../weapons/swarm';
 import { FRAME } from './data';
 import {
-  airburstPoint, backhand, Cannon, crush, FrameGuns, Howitzer, howitzerShockwave,
+  airburstPoint, backhand, boostKick, Cannon, crush, FrameGuns, Howitzer, howitzerShockwave,
   Pod, Rotary, shove, Smoke, smokePulse, stomp, trample, type Arm, type Sight,
 } from './weapons';
 
@@ -325,6 +325,21 @@ describe('the stomp', () => {
 });
 
 describe('the blows', () => {
+  it('launches the whole forward wedge, excluding targets beside, behind, above and beyond the boot', () => {
+    const { enemies, blows } = crowd([[0, -0.5], [3.8, -5], [-3.8, -5], [0, 0.4], [4.1, -1], [0, -8], [0, -4]]);
+    enemies.alive[6]!.center.y = 10;
+    expect(boostKick(enemies, new THREE.Vector3(), 0)).toBe(3);
+    expect([...blows.keys()].map(e => e.uid)).toEqual([0, 1, 2]);
+    for (const d of blows.values()) {
+      expect(d).toMatchObject({ source: 'frame_kick', gib: false, amount: 550, force: 1850 });
+      expect(d.dir.y).toBeGreaterThan(0.32);
+      expect(d.dir.z).toBeLessThan(-0.8);
+    }
+    blows.clear();
+    expect(boostKick(enemies, new THREE.Vector3(), -Math.PI / 2)).toBe(1);
+    expect(blows.get(enemies.alive[4]!)!.dir.x).toBeGreaterThan(0.8);
+  });
+
   it('a backhand sweeps a 190-degree front arc to 7.2 m PLUS a 360-degree 4 m close sweep around the legs', () => {
     // 0: front 3 m, 1: front-right 5 m, 2: front-left 5 m, 3: behind 3 m (close 360 sweep!), 4: behind 5.2 m (miss), 5: front 8.5 m (miss).
     const { enemies, blows } = crowd([[0, -3], [4, -3], [-4, -3], [0, 3], [0, 5.2], [0, -8.5]]);

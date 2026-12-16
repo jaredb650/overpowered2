@@ -137,7 +137,7 @@ function buildBlinkVisual(materials: ModelMaterials, palette?: FramePalette): En
     pose(dt, jets, flying, hovering, jetMode, _stride, inside, extra): void {
       clock += Math.max(0, dt);
       const jumpBurn = (jets || flying || hovering || jetMode) && !inside;
-      const charging = extra?.charging === true;
+      const charging = extra?.charging === true || (extra?.strike?.thrust ?? 0) > 0.3;
       const dx = extra?.dashDirX ?? 0;
       const dz = extra?.dashDirZ ?? 0;
       const dashMag = Math.hypot(dx, dz);
@@ -269,7 +269,7 @@ function buildRedlineVisual(materials: ModelMaterials, palette?: FramePalette): 
         coils[i]!.visible = !inside;
       }
 
-      const ventOpen = redlineBlend * 0.62 + (jets || flying ? 0.26 : 0);
+      const ventOpen = redlineBlend * 0.62 + (extra?.charging ? 0.54 : jets || flying ? 0.26 : 0);
       for (let i = 0; i < wings.length; i++) {
         const s = i === 0 ? -1 : 1;
         wings[i]!.rotation.y = s * (0.24 + ventOpen);
@@ -277,7 +277,7 @@ function buildRedlineVisual(materials: ModelMaterials, palette?: FramePalette): 
         wings[i]!.visible = !inside;
       }
 
-      const burn = (jets || flying || hovering || jetMode || redlineBlend > 0.15) && !inside;
+      const burn = (extra?.charging || jets || flying || hovering || jetMode || redlineBlend > 0.15) && !inside;
       for (let i = 0; i < plumes.length; i++) {
         const p = plumes[i]!;
         p.visible = burn;
@@ -373,7 +373,7 @@ function buildAssaultVisual(materials: ModelMaterials, palette?: FramePalette): 
       const h = Math.max(0, dt);
       clock += h;
 
-      const assaultActive = extra?.charging === true || jetMode;
+      const assaultActive = extra?.charging === true || jetMode || (extra?.strike?.boot ?? 0) > 0.24;
       ramBlend += ((assaultActive ? 1 : 0) - ramBlend) * (1 - Math.exp(-9 * h));
 
       const burn = (assaultActive || jets || flying || hovering) && !inside;
@@ -381,8 +381,8 @@ function buildAssaultVisual(materials: ModelMaterials, palette?: FramePalette): 
         const s = i === 0 ? -1 : 1;
         // Rest: pods tilted gently upward; Assault Boost: swing wide & lock dead-level forward for ramming!
         pods[i]!.rotation.set(
-          lerp(0.28, -0.02, ramBlend),
-          s * lerp(-0.16, 0.04, ramBlend),
+          lerp(0.28, -0.02, ramBlend) - (extra?.pitch ?? 0) * 0.72,
+          s * lerp(-0.16, 0.04, ramBlend) - (extra?.strike?.twist ?? 0) * 0.66,
           s * lerp(-0.14, -0.04, ramBlend),
         );
         pods[i]!.position.x = s * lerp(1.56, 1.84, ramBlend);

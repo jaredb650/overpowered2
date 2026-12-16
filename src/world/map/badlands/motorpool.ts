@@ -55,26 +55,23 @@ function strip(k: Kit): void {
 function terminal(k: Kit, spec: MapSpec): void {
   const [x, , z] = BADLANDS_TERMINAL;
   const yaw = Math.atan2(BADLANDS_PLAYER_SPAWN[0] - x, BADLANDS_PLAYER_SPAWN[2] - z);
-  const a = new Assembly({ id: 'badlands.terminal', x, z, yaw });
-  a.part('console', 'wall', [0, 1, 0], [1.3, 1, 0.65], 'masonry', 155, { materialClass: 'metal' }, g => {
-    g.tint(...INK).bevel(0, -0.41, 0, 1.28, 0.59, 0.62, 0.09);
-    g.tint(...TEAL).bevel(0, 0.49, -0.14, 1.16, 0.5, 0.39, 0.07);
-    g.tint(...IVORY).box(0, 0.06, 0.45, 1.23, 0.06, 0.21);
-    for (const s of SIDES) {
-      g.tint(...GOLD).cyl(s * 1.16, -0.84, -0.43, s * 1.16, 1.68, -0.43, 0.083, 0.083);
-      for (let i = 0; i < 6; i++) g.tint(0.28).box(s * 0.74, -0.72 + i * 0.098, 0.63, 0.34, 0.026, 0.021);
-    }
-  });
-  a.part('display', 'wall', [0, 1.57, 0.28], [0.98, 0.32, 0.045], 'glass', 8, { mat: 'screen', supports: ['console'] });
-  a.part('canopy', 'roof', [0, 2.74, 0.22], [1.52, 0.11, 1.02], 'timber', 74, {
-    mat: 'steel', supports: ['console'], materialClass: 'metal', breakup: 'sheet',
-  }, g => g.bevel(0, 0, 0, 1.52, 0.11, 1.02, 0.055));
-  a.part('beacon', 'wall', [0, 2.74, 1.26], [1.45, 0.056, 0.035], 'glass', 8,
-    { mat: 'emissiveCyan', supports: ['canopy'] });
-  a.finish(spec, 'kiosk', 'MOTOR POOL', 2500);
-  // The pad still accepts requisitions after the kiosk has been demolished.
+  // The reset point stays in the static map, even during a full destruction sweep.
   k.push(x, 0, z, yaw);
-  k.geo.use('emissiveCyan').tint(1);
+  const g = k.geo.use('paintWhite');
+  g.tint(...INK).bevel(0, 0.59, 0, 1.28, 0.59, 0.62, 0.09);
+  g.tint(...TEAL).bevel(0, 1.49, -0.14, 1.16, 0.5, 0.39, 0.07);
+  g.tint(...IVORY).box(0, 1.06, 0.45, 1.23, 0.06, 0.21);
+  for (const s of SIDES) {
+    g.tint(...GOLD).cyl(s * 1.16, 0.16, -0.43, s * 1.16, 2.68, -0.43, 0.083, 0.083);
+    for (let i = 0; i < 6; i++) g.tint(0.28).box(s * 0.74, 0.28 + i * 0.098, 0.63, 0.34, 0.026, 0.021);
+  }
+  g.use('screen').tint(1).box(0, 1.57, 0.28, 0.98, 0.32, 0.045);
+  g.use('steel').bevel(0, 2.74, 0.22, 1.52, 0.11, 1.02, 0.055);
+  g.use('emissiveCyan').box(0, 2.74, 1.26, 1.45, 0.056, 0.035);
+  k.collide(0, 1, 0, 1.3, 1, 0.65, 'metal');
+  k.collide(0, 2.74, 0.22, 1.52, 0.11, 1.02, 'metal');
+  const dx = 1.3 * Math.cos(yaw), dz = -1.3 * Math.sin(yaw);
+  spec.plan?.walls.push({ ax: x - dx, az: z - dz, bx: x + dx, bz: z + dz, half: 0.65 });
   for (const s of SIDES) k.geo.box(s * 1.6, 0.033, 0.6, 0.042, 0.003, 1.83, FACE.py);
   floorStencil(k, 'INSIGNIA', 0, 1.59, 0, 1.7, [0.12, 0.94, 1], 0.036);
   k.pop();

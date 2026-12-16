@@ -646,6 +646,8 @@ export interface ViewmodelRig extends GameSystem {
    * barrel on a gun with more than one (sockets `muzzle`, `muzzle1`, ...); a gun with one answers its muzzle for any.
    */
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
+  /** Posed tip in the view scene, for flash sheets following recoil after firing. */
+  viewMuzzle?(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
   /** Writes the ejection port in world space. */
   ejectPort(out: THREE.Vector3): THREE.Vector3;
   /** Executions' two-hand layer (viewmodels/execution.ts). Unset on a stand-in rig, which then plays no scene. */
@@ -968,7 +970,7 @@ export interface CombatSystem extends GameSystem {
   /** A new blast's number (DamageInfo.explosionId), so its strikes roll as one blast. */
   blastId?(): number;
   /** Muzzle helper for enemy guns. */
-  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void;
+  enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, source?: THREE.Object3D): void;
   /**
    * Co-op: another player's blast of a kind whose wall of air travels (weapons/pressure.ts). What lies loose here is thrown
    * as the wall passes and nothing is hurt. False when the kind has no wave, and the caller throws it all at once.
@@ -1203,6 +1205,8 @@ export interface VehicleTargets {
   paintable?(out: MissileTarget[]): number;
   /** The player's aircraft has come on station, or with null, left. */
   setFriendly(aircraft: FriendlyAircraft | null): void;
+  /** Distraint Frame boost kick, tested once per target in front of the pilot. */
+  frameKick?(feet: THREE.Vector3, forward: THREE.Vector3): number;
   /** Distraint Frame charge against vehicles: destroys & tosses soft vehicles, staggers tanks. */
   frameCharge?(at: THREE.Vector3, dir: THREE.Vector3): 'soft' | 'tank' | null;
   /** Distraint Frame stomp or backhand against nearby vehicles & wrecks. */

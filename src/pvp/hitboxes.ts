@@ -374,6 +374,8 @@ export class RemotePvpPlayer {
   /** Seen by this screen's rules right now: a teammate, or an enemy that is spotted and not jammed. */
   tagged = false;
   readonly track = new PoseTrack();
+  readonly muzzlePoint = new THREE.Vector3();
+  muzzle(out: THREE.Vector3): THREE.Vector3 { return out.copy(this.muzzlePoint); }
   /** @internal */ stride = 0;
   /** @internal */ flash = 0;
   /** @internal */ fireIn = 0;
@@ -497,16 +499,12 @@ function buildPartGeometries() {
   const flame = new THREE.ConeGeometry(0.06, 0.55, 6, 1, true);
   flame.rotateX(Math.PI);
   flame.translate(0, -0.275, 0);
-  // A muzzle flash: a spike along the barrel.
-  const flash = new THREE.OctahedronGeometry(0.07, 0);
-  flash.scale(1, 1, 2.6);
-  flash.translate(0, 0, -0.16);
   // The spawn shield: a shell round the whole body.
   const shell = new THREE.CapsuleGeometry(0.52, 0.95, 4, 10);
   // The flag carrier's beacon: a thin column, one metre tall, stretched by the instance.
   const beacon = new THREE.CylinderGeometry(0.025, 0.045, 1, 6, 1, true);
   beacon.translate(0, 0.5, 0);
-  return { torso, pelvis, helmet, visor, limbUpper, limbLower, pad, stripe, chest, flame, flash, shell, beacon };
+  return { torso, pelvis, helmet, visor, limbUpper, limbLower, pad, stripe, chest, flame, shell, beacon };
 }
 
 type PartGeometries = ReturnType<typeof buildPartGeometries>;
@@ -750,7 +748,6 @@ export class RemotePlayerManager {
   private readonly shieldMaterial: THREE.MeshBasicMaterial;
   private readonly beaconMaterial: THREE.MeshBasicMaterial;
   private readonly flames: THREE.InstancedMesh;
-  private readonly flashes: THREE.InstancedMesh;
   private readonly shields: THREE.InstancedMesh;
   private readonly beacons: THREE.InstancedMesh;
   private readonly plates: Nameplates;
@@ -760,7 +757,6 @@ export class RemotePlayerManager {
   private readonly burst: PvpDeathBurst;
   private readonly nearest: (RemotePvpPlayer | null)[] = [null, null, null, null];
   private readonly nearestD = [0, 0, 0, 0];
-  private readonly muzzles = new Map<number, THREE.Vector3>();
   private clockSet = false;
   private latestTick = -1;
   private time = 0;
@@ -795,12 +791,11 @@ export class RemotePlayerManager {
       this.weaponGeo.push(geo);
       this.weapons.push(this.instanced(geo, this.gunMaterial, PVP_MAX_REMOTE, `pvp-weapon-${kind}`));
     }
-    // Warm colour is for what a player does: the flash of a gun and the burn of a jet.
+    // Jet exhaust. Muzzle gas is rendered by the engine through onShot.
     this.glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.shieldMaterial = new THREE.MeshBasicMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
     this.beaconMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.flames = this.instanced(this.geo.flame, this.glowMaterial, PVP_MAX_REMOTE * 2, 'pvp-jets');
-    this.flashes = this.instanced(this.geo.flash, this.glowMaterial, PVP_MAX_REMOTE, 'pvp-muzzle-flashes');
     this.shields = this.instanced(this.geo.shell, this.shieldMaterial, PVP_MAX_REMOTE, 'pvp-spawn-shields');
     this.beacons = this.instanced(this.geo.beacon, this.beaconMaterial, PVP_MAX_REMOTE, 'pvp-carrier-beacons');
     this.beacons.setColorAt(0, _color.set(0xffffff));
@@ -1002,7 +997,7 @@ export class RemotePlayerManager {
 
     for (const team of [0, 1, 2] as const) this.teams[team].bodies = 0;
     this.weaponCount.fill(0);
-    let flames = 0, flashes = 0, shields = 0, beacons = 0;
+    let flames = 0, shields = 0, beacons = 0;
     for (let i = 0; i < PVP_MUZZLE_LIGHTS; i++) this.nearest[i] = null;
     this.plates.begin();
     // The shield breathes for everyone at once: one material, one opacity.
@@ -1065,11 +1060,7 @@ export class RemotePlayerManager {
         p.fireIn = 0;
       }
       if (p.flash > 0) {
-        const k = p.flash / FLASH_SEC;
-        _e.set(p.pitch, p.yaw, this.time * 31 + p.slot, 'YXZ');
-        _q.setFromEuler(_e);
-        this.flashes.setMatrixAt(flashes++, _m.compose(muzzle, _q, _s.set(0.6 + k, 0.6 + k, 0.6 + k)));
-        this.offer(p, camera ? camera.distanceToSquared(muzzle) : flashes);
+        this.offer(p, camera ? camera.distanceToSquared(muzzle) : p.slot);
         p.flash -= dt;
       }
 
@@ -1093,7 +1084,6 @@ export class RemotePlayerManager {
     }
     for (let i = 0; i < this.weapons.length; i++) this.commit(this.weapons[i], this.weaponCount[i]);
     this.commit(this.flames, flames);
-    this.commit(this.flashes, flashes);
     this.commit(this.shields, shields);
     this.commit(this.beacons, beacons);
     if (beacons && this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
@@ -1132,11 +1122,7 @@ export class RemotePlayerManager {
 
   /** Where a player's muzzle is in the world, from their drawn pose. The same vector for a slot every call. */
   private muzzleOf(p: RemotePvpPlayer, shape: number): THREE.Vector3 {
-    let out = this.muzzles.get(p.slot);
-    if (!out) {
-      out = new THREE.Vector3();
-      this.muzzles.set(p.slot, out);
-    }
+    const out = p.muzzlePoint;
     const stance = p.stance;
     const chestY = stance === 'stand' ? 1.2 : stance === 'crouch' ? 0.7 : 0.5;
     const reach = 0.4 + MUZZLE_X[PVP_WEAPON_SHAPES[shape < 0 ? 0 : shape]];
@@ -1264,7 +1250,7 @@ export class RemotePlayerManager {
     for (const g of Object.values(this.geo)) g.dispose();
     for (const g of this.weaponGeo) g.dispose();
     for (const m of this.sharedMaterials()) m.dispose();
-    for (const mesh of [...this.weapons, this.flames, this.flashes, this.shields, this.beacons]) mesh.dispose();
+    for (const mesh of [...this.weapons, this.flames, this.shields, this.beacons]) mesh.dispose();
     for (const team of [0, 1, 2] as const) for (const mesh of Object.values(this.teams[team].meshes)) mesh.dispose();
     this.plates.dispose();
     this.players.clear();

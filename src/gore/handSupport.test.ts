@@ -34,6 +34,7 @@ interface Take {
   scripted?: boolean;
   event?: 'remove' | 'impact' | 'takeover' | 'weaken' | 'drop' | 'minor' | 'late' | 'lateWeak' | 'jump' | 'tilt';
   ledgeEnd?: number;
+  next?: 'step' | 'flat' | 'blocked' | 'sensor' | 'void' | 'high' | 'rail' | 'drop';
   speed?: number;
   led?: boolean;
   side?: 1 | -1;
@@ -54,7 +55,7 @@ interface Take {
 // Separate stations so each collider can be left in place while the scene is reused.
 let offset = 0;
 function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.65, led = true, side = 1,
-  weak, hz = 60, wall, distance = 0.74, wallOff, sensor, miss, told, yaw = 0, narrow, motion, off6 }: Take = {}) {
+  weak, hz = 60, wall, next, distance = 0.74, wallOff, sensor, miss, told, yaw = 0, narrow, motion, off6 }: Take = {}) {
   const dt = 1 / hz;
   const front = wall === 'front';
   const origin = vec(offset, 0, 0);
@@ -72,6 +73,15 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     .setCollisionGroups(groups(CG.World, 0xffff)).setFriction(0.8), mover)
     : physics.addStaticBox(center, half, facing, 'concrete');
   if (sensor) box.setSensor(true);
+  if (next && next !== 'void') {
+    const z = ledgeEnd + 0.055, depth = next === 'rail' ? 0.045 : 0.87;
+    const at = vec(side * 0.68, height - 0.05 + (next === 'high' ? 0.165 : next === 'step' ? -0.048 : 0), z + depth/2)
+      .applyQuaternion(facing).add(origin);
+    const second = physics.addStaticBox(at, vec(0.25,0.05,depth/2), facing, 'metal');
+    if (next === 'sensor') second.setSensor(true);
+    if (next === 'blocked') physics.addStaticBox(vec(0.37*side, 1.2, z+0.2).applyQuaternion(facing).add(origin),
+      vec(0.02,0.35,0.16), facing, 'metal');
+  }
   physics.flushQueries();
   const def = archetypeById('trooper');
   const c = new TestDummy(rigFor(def));
@@ -112,6 +122,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
     const hips = c.bones[H.hips]!;
     if (miss) rag.handCollider(side > 0 ? H.handL : H.handR)!.setSolverGroups(0);
     const shoulder = vec();
+    let shifted = false, loadedAgain = 0, inFlight = 0, transitionSpeed = 0;
     let acted = false, reached = false, lost = false, maxLoad = 0, impulse = 0, minGap = Infinity, low = Infinity;
     let hold = 0, jointGap = 0, maxGap = 0, slip = 0;
     let lastLift = 0, lowerSpeed = 0, carried = 0;
@@ -167,6 +178,18 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       gore.update();
       c.root.updateMatrixWorld(true);
       const plant = drive.handSupport;
+      if (plant?.transferred) {
+        shifted = true;
+        if (plant.phase === 'reach') {
+          expect(plant.load).toBe(0);
+          inFlight++;
+          transitionSpeed = Math.max(transitionSpeed, plant.velocity.length());
+          if (next === 'drop') {
+            gore.dropStanding(c);
+            expect(plant.spring).toBe(0);
+          }
+        } else if (plant.phase === 'hold') loadedAgain += plant.impulse;
+      }
       if (plant && !initial.lengthSq()) initial.copy(plant.point);
       if (acted) expect(plant?.spring).toBe(0);
       expect(anim.balancePlant).toBeNull();
@@ -209,7 +232,7 @@ function take({ height = 1.08, off, scripted, event, ledgeEnd = 1.15, speed = 1.
       minGap = Math.min(minGap, gap);
     }
     if (event) expect(acted).toBe(true);
-    const out = { reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
+    const out = { shifted, loadedAgain, inFlight, transitionSpeed, reached, hold, maxGap, slip, maxLoad, maxPush, descent, retreat, withdrawal, minGap, low, impulse,
       jointGap, lowerSpeed, lost, loss: drive.handSupport?.loss, back: gore.handedBack(c), carried };
     if (process.env.LOG) console.log(JSON.stringify(out));
     return out;
@@ -406,5 +429,37 @@ describe('furniture and moving world faces', () => {
     const arm = take({ motion: 'slide', event: 'weaken' });
     expect(arm.loss).toBe('arm');
     expect(arm.hold).toBeLessThan(0.09);
+  });
+});
+
+describe('momentum across two successive supports', () => {
+  it.each([30, 60, 120])('loads the new face at %i Hz, leaving the hand unloaded in flight', hz => {
+    const r = take({ next: 'flat', ledgeEnd: 0.35, hz });
+    expect(r.shifted).toBe(true);
+    expect(r.inFlight).toBeGreaterThan(2);
+    expect(r.loadedAgain).toBeGreaterThan(0.3);
+    expect(r.jointGap).toBeLessThan(0.03);
+    expect(r.back).toBe('stand');
+  });
+
+  it('can reach an offset lower tread on either side of a rotated character', () => {
+    for (const side of [-1, 1] as const) {
+      const r = take({ next: 'step', ledgeEnd: 0.35, side, yaw: 0.62 });
+      expect(r.shifted).toBe(true);
+      expect(r.loadedAgain).toBeGreaterThan(0.3);
+      expect(r.jointGap).toBeLessThan(0.03);
+    }
+    expect(take({ next: 'step', ledgeEnd: 0.35, off6: true }).shifted).toBe(false);
+  });
+
+  it.each(['void','sensor','high','blocked','rail'] as const)('never transfers to %s', next => {
+    expect(take({ next, ledgeEnd: 0.35 }).shifted).toBe(false);
+  });
+
+  it('carries no stored force across a fresh interruption', () => {
+    const r = take({ next: 'drop', ledgeEnd: 0.35 });
+    expect(r.shifted).toBe(true);
+    expect(r.loadedAgain).toBe(0);
+    expect(r.lost).toBe(true);
   });
 });

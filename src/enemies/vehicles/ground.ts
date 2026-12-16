@@ -141,6 +141,8 @@ export class GroundVehicle extends Vehicle {
   private seenAt = -99;
   private readonly lastSeen = new THREE.Vector3();
   private clear = Infinity;
+  private readonly launch = new THREE.Vector3();
+  private lift = 0;
   private dodge = 0;
   private shuffleIn: number;
   private shuffleWay = -1;
@@ -366,6 +368,35 @@ export class GroundVehicle extends Vehicle {
     this.drive.speed *= -0.25;
   }
 
+  launchFromKick(forward: THREE.Vector3): void {
+    this.stagger(1.25);
+    this.drive.speed = 0;
+    const speed = this.def.kind === 'tank' ? 16 : 24;
+    this.launch.copy(forward).multiplyScalar(speed).setY(speed * 0.48);
+  }
+
+  /** Keep the driver's route intact while the hull is airborne. Re-probe and move even parked colliders. */
+  private tossed(dt: number): void {
+    const v = this.launch, d = this.drive;
+    const distance = Math.hypot(v.x, v.z) * dt;
+    if (distance > 0) {
+      _dir.copy(v).setY(0).normalize();
+      const along = Math.abs(Math.sin(d.yaw) * _dir.x + Math.cos(d.yaw) * _dir.z);
+      const radius = this.def.halfLength * along + this.def.halfWidth * Math.sqrt(Math.max(0, 1 - along * along));
+      _pivot.copy(this.position).y += 1.2;
+      const hit = this.sys.ctx.physics.raycast(_pivot, _dir, radius + distance, CG.World,
+        c => this.sys.colliders.get(c.handle)?.owner !== this);
+      if (hit) v.x = v.z = 0;
+      d.x += v.x * dt;
+      d.z += v.z * dt;
+    }
+    this.lift = Math.max(0, this.lift + (v.y - 11 * dt) * dt);
+    v.y -= 22 * dt;
+    if (!this.lift) v.set(0, 0, 0);
+    this.placed = false;
+    this.groundIn = 0;
+  }
+
   update(dt: number): void {
     const { drive, order } = this;
     if (!this.alive) return;
@@ -373,9 +404,11 @@ export class GroundVehicle extends Vehicle {
     if (this.fireLeft >= 0) this.burn(dt);
     if (this.engineFire) this.take(ENGINE_FIRE_BLEED * dt, null, this.source, this.position);
     if (!this.alive) return;
+    const airborne = this.lift > 0 || this.launch.y > 0;
+    if (airborne) this.tossed(dt);
     if (order.parked && this.placed && Math.abs(drive.speed) <= 0.01 && Math.abs(drive.pitch) <= 0.001 && Math.abs(drive.roll) <= 0.001) return;
     this.look(dt);
-    if (!order.stationary) {
+    if (!order.stationary && !airborne) {
       drive.sidestep(this.dodge, dt);
       drive.update(dt, this.clear);
     }
@@ -469,7 +502,7 @@ export class GroundVehicle extends Vehicle {
       const rear = roadHeight(grade, drive.x - dx, drive.z - dz);
       this.y = (front + rear) / 2;
       pitch = Math.atan2(rear - front, def.drive.wheelbase);
-    } else if (!this.order.stationary) {
+    } else if (!this.order.stationary || this.lift > 0) {
       this.groundIn -= dt;
       if (this.groundIn <= 0) {
         this.groundIn = GROUND_EVERY;
@@ -478,8 +511,8 @@ export class GroundVehicle extends Vehicle {
         if (!Number.isNaN(ground) && ground < this.y + 1.5) this.y = dt > 0 ? damp(this.y, ground, 9, GROUND_EVERY) : ground;
       }
     }
-    model.root.position.set(drive.x, this.y, drive.z);
-    model.root.rotation.set(pitch, drive.yaw, 0, 'YXZ');
+    model.root.position.set(drive.x, this.y + this.lift, drive.z);
+    model.root.rotation.set(pitch + this.lift * 0.09, drive.yaw, -this.lift * 0.065, 'YXZ');
     model.body.rotation.set(drive.pitch, 0, drive.roll);
     model.body.position.y = Math.abs(drive.pitch) * def.halfLength * 0.4;
     this.position.copy(model.root.position);

@@ -58,20 +58,20 @@ describe('walking', () => {
     expect(w.speed).toBe(0);
   });
 
-  it('reaches speed in 0.38 s and stops within a metre, with useful reverse and strafe speeds', () => {
+  it('reaches speed in 0.24 s and stops within half a metre, with useful reverse and strafe speeds', () => {
     floor();
     const w = walker();
     expect(w.grounded).toBe(true);
     const go = { ...idle(), moveZ: 1 };
-    run(w, 0.3, go);
+    run(w, 0.2, go);
     expect(w.speed).toBeLessThan(6.5);
-    run(w, 0.1, go);
+    run(w, 0.05, go);
     expect(w.speed).toBeCloseTo(7, 1);
     const coast = w.feet.z;
-    run(w, 0.17, idle());
+    run(w, 0.12, idle());
     expect(w.speed).toBeGreaterThan(0);
     run(w, 0.05, idle());
-    expect(coast - w.feet.z).toBeLessThan(1);
+    expect(coast - w.feet.z).toBeLessThan(0.5);
     expect(w.speed).toBe(0);
     run(w, 2, { ...idle(), moveZ: -1 });
     expect(w.speed).toBeCloseTo(5.6, 1);

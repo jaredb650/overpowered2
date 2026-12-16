@@ -30,6 +30,11 @@ import type { ModelMaterials } from '../progression/modelkit';
 import type { Gun } from '../vehicles/guns';
 import { ArmRack } from './arms';
 import { FrameMelee } from './melee';
+import { kickBurst } from './kick';
+import { armStrike, cuts } from './arms/motion';
+import { PLASMA_SWORD } from './arms/sword';
+import { PILE_BUNKER } from './arms/bunker';
+import type { ArmStrike } from './strike';
 import { ARM_REGISTRY, dispatchArmRemoteNews } from './arms/registry';
 import type { Arm, ArmRemoteState } from './arms/types';
 import { StandIn } from './cockpit';
@@ -41,6 +46,7 @@ import {
 } from './loadout';
 import { resolvePalette } from './models/palette';
 import {
+  MECH_AIRBORNE, MECH_CHARGING, MECH_REDLINE, MECH_STOMP,
   MECH_FIRING, MECH_FIRING_RIGHT, MECH_FLYING, MECH_HOVER, MECH_JET_MODE, MECH_JETS, MECH_PARKED, MECH_TREADS,
 } from './seat';
 import { dispatchShoulderRemoteNews } from './shoulders/registry';
@@ -49,7 +55,7 @@ import { podMissile, shellImpact, smokeScreen } from './weapons';
 /**
  * `[feetX, feetY, feetZ, legYaw, viewYaw, stride, walk, dip, sway, sightX, sightY, sightZ, flags]`: where it stands, where
  * the legs and the hull point, how far through its stride it is and how hard it is walking, the hull's sink and sway, the
- * spot its guns are on, and `MECH_FIRING | MECH_JETS | MECH_PARKED | MECH_FIRING_RIGHT | MECH_FLYING | MECH_JET_MODE | MECH_TREADS | MECH_HOVER`.
+ * spot its guns are on, and the MECH_* action flags from seat.ts.
  */
 export const MECH_POSE = 13;
 /** A pose with the pilot's loadout after it: `MECH_POSE` numbers, then `KIT_LENGTH` (11) part numbers. A bare pose is the standard Frame. */
@@ -116,6 +122,7 @@ export class FramePuppet implements DroppedFrame {
   private readonly armProxies: [Arm, Arm];
   private flameIn = 0;
   private readonly melee = new FrameMelee();
+  private readonly strikes: ({ move: ArmStrike; elapsed: number; duration: number; contact: number } | undefined)[] = [];
   private jetLoop: LoopHandle | null = null;
 
   /** `ctx` must be one that hurts nothing (callins/ghost.ts): the shells, missiles and tracers here go through its combat. */
@@ -131,6 +138,7 @@ export class FramePuppet implements DroppedFrame {
       turn: radians => this.gunOf(side).turn(radians),
       recoil: metres => this.gunOf(side).recoil(metres),
       setPose: (yaw, pitch, roll, forward) => this.gunOf(side).setPoseOffset(yaw, pitch, roll, forward),
+      stance: (move, load, strike, follow) => this.melee.stance.weapon(side, move, load, strike, follow),
       setActive: (v, mode) => this.gunOf(side).setActive(v, mode),
     });
     this.armProxies = [makeArm('left'), makeArm('right')];
@@ -170,6 +178,7 @@ export class FramePuppet implements DroppedFrame {
       this.kit[i] = v;
     }
     if (same) return;
+    this.resetStrikes();
     const loadout = kitLen > 0 ? kitFrom(values.slice(MECH_POSE, MECH_POSE + kitLen)) : defaultLoadout();
     const stats = frameStats(loadout);
     this.hoverHeight = stats.hoverHeight;
@@ -225,11 +234,12 @@ export class FramePuppet implements DroppedFrame {
         _muzzle.set(v[1]!, v[2]!, v[3]!);
         _aim.set(v[4]!, v[5]!, v[6]!);
         this.rounds.fire(round, _muzzle, _aim, clamp(v[7]!, 0.01, 10), 0, Infinity);
-        fx.muzzleFlash(_muzzle, _dir.subVectors(_aim, _muzzle).normalize(), 'autocannon');
+        fx.muzzleFlash(_muzzle, _dir.subVectors(_aim, _muzzle).normalize(), 'autocannon',
+          { source: gun, world: true, pattern: round === 'g105' ? 'howitzer' : undefined });
         if (round === 'g105') {
           // The 105 mm as its pilot hears it, from outside: the big flash, the rings and the boom (weapons.ts `howitzerShell`).
           this.rounds.flash(_muzzle, 3.4, 0.12, 12, 8.5, 4, 2.2);
-          fx.ring(_v.copy(_muzzle).addScaledVector(_dir, 0.8), _dir, '#ffaa44', 3.4);
+          fx.ring(_v.copy(_muzzle).addScaledVector(_dir, 0.8), _dir, '#ffaa44', 3.4, 'pressure');
           fx.smoke(_v.copy(_muzzle).addScaledVector(_dir, 3.6), 0x9aa0a6, 2.6, 1.8);
           audio.play('howitzer_shot', { position: _muzzle, volume: 1.35, pitch: 0.96 });
           gun.recoil(1.1);
@@ -272,19 +282,17 @@ export class FramePuppet implements DroppedFrame {
         break;
       }
       case 'repulsor': {
+        this.body.triggerPulse();
         const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
         fx.ring(_v.copy(at).setY(at.y + 0.6), UP, '#55d8ff', 10.5);
         this.dustRing(at, 4.5, 16, 2.0);
         audio.play('frame_vent', { position: at, pitch: 0.92, volume: 0.9 });
         break;
       }
-      case 'boostKick': {
-        const at = v.length >= 3 ? _at.set(v[0]!, v[1]!, v[2]!) : feet;
-        fx.slam(at, 3.2);
-        fx.ring(_v.copy(at).setY(at.y + 1.4), UP, '#ff7733', 9.0);
-        audio.play('frame_stomp', { position: at, pitch: 0.95, volume: 0.9 });
+      case 'boostKick':
+        this.melee.startKick();
+        audio.play('frame_dive', { position: feet, pitch: 1.14, volume: 0.78 });
         break;
-      }
       case 'expansion': {
         dispatchExpansionRemoteNews(ctx, v as number[]);
         break;
@@ -296,6 +304,7 @@ export class FramePuppet implements DroppedFrame {
         this.melee.start(v[0] ?? 1);
         break;
       default: {
+        if (kind === 'sword' || kind === 'bunker' || kind === 'shield') this.armNews(kind, v);
         const arr = v as number[];
         if (!dispatchArmRemoteNews(ctx, kind, arr)) {
           dispatchShoulderRemoteNews(ctx, kind, arr);
@@ -343,8 +352,17 @@ export class FramePuppet implements DroppedFrame {
     this.rack.hideAll();
   }
 
-  private silence(): void {
+  private resetStrikes(): void {
     this.melee.reset();
+    this.strikes.length = 0;
+    for (const arm of this.armProxies) {
+      arm.setPose?.(0, 0, 0, 0);
+      arm.setActive?.(0);
+    }
+  }
+
+  private silence(): void {
+    this.resetStrikes();
     for (let i = 0; i < 2; i++) {
       this.fireLoop[i]?.stop(0.08);
       this.fireLoop[i] = null;
@@ -386,14 +404,14 @@ export class FramePuppet implements DroppedFrame {
     const jetMode = (this.flags & MECH_JET_MODE) !== 0;
     const hover = (this.flags & MECH_HOVER) !== 0;
     const treads = (this.flags & MECH_TREADS) !== 0;
+    const airborne = !!(this.flags & MECH_AIRBORNE) || jets || flying || hover;
+    const charging = !!(this.flags & MECH_CHARGING);
 
     this.body.pose(feet, this.legYaw, this.viewYaw, this.stride, this.walk, this.dip, this.sway, false, _eye, {
       parked, jets, flying, jetMode, hover, hoverHeight: this.hoverHeight, treads, dt,
+      airborne, charging, stomping: !!(this.flags & MECH_STOMP), redline: this.flags & MECH_REDLINE ? 1 : 0,
+      deferGear: !parked,
     });
-    const steps = this.body.hasPads ? 2 : 1;
-    if (!parked && Math.floor(this.stride * steps) !== Math.floor(strideWas * steps) && this.walk > 0.05) {
-      this.footfall(strideWas);
-    }
     if (parked) {
       for (const [gun, place] of this.armPlaces()) {
         this.body.place(place, _pivot);
@@ -405,12 +423,19 @@ export class FramePuppet implements DroppedFrame {
     this.arms(dt);
     this.remoteFire(dt, 'left', MECH_FIRING);
     this.remoteFire(dt, 'right', MECH_FIRING_RIGHT);
-    this.jets(dt);
     this.melee.pose(this.body.torso, this.gunOf('left').root, this.gunOf('right').root, this.viewYaw);
+    this.body.finishGear(this.melee.stance);
+    this.jets(dt);
+    const steps = this.body.hasPads ? 2 : 1;
+    if (!airborne && !charging && !this.melee.kicking && Math.floor(this.stride * steps) !== Math.floor(strideWas * steps) && this.walk > 0.05) {
+      this.footfall(strideWas);
+    }
   }
 
   private arms(dt: number): void {
-    if (this.melee.step(dt) === 'impact') {
+    const event = this.melee.step(dt);
+    if (event === 'kickImpact') kickBurst(this.ctx, this.walker.feet, this.viewYaw);
+    if (event === 'impact') {
       _at.copy(this.walker.feet).y += 2.2;
       this.melee.trail(this.ctx, _at, this.viewYaw);
     }
@@ -428,6 +453,29 @@ export class FramePuppet implements DroppedFrame {
     gun.point(_pivot, yaw, pitch, dt);
   }
 
+  /** The two-value sword cue starts the draw. The full contact packet also works on its own. */
+  private armNews(kind: 'sword' | 'shield' | 'bunker', v: readonly number[]): void {
+    const windup = kind === 'sword' && v.length === 2;
+    if (!windup && v.length < 7) return;
+    const sign = windup ? v[1] : v[7];
+    const i = sign === -1 || (sign === undefined && this.leftKind !== kind) ? 1 : 0;
+    if (this.armOf(i ? 'right' : 'left') !== kind) return;
+    const tag = v[0]!;
+    if (kind === 'sword' && (tag === 0 || tag === 1 || tag === 2)) {
+      const spec = PLASMA_SWORD.combo[tag];
+      const contact = spec.lungeDuration;
+      this.strikes[i] = { move: cuts[tag], elapsed: windup ? 0 : contact, contact,
+        duration: spec.shockwave ? 0.46 : PLASMA_SWORD.comboCadence };
+    } else if (kind === 'sword' && (tag === 10 || tag === 11)) {
+      this.strikes[i] = { move: tag === 11 ? 'impale' : 'wave', elapsed: 0, duration: tag === 11 ? 0.38 : 0.36, contact: 0 };
+    } else if (kind === 'bunker') {
+      this.strikes[i] = { move: tag ? 'pile' : 'jab', elapsed: 0, duration: tag ? 0.36 : 0.24, contact: 0 };
+      this.armProxies[i]!.recoil((tag ? PILE_BUNKER.drive : PILE_BUNKER.jab).recoilExtend);
+    } else if (kind === 'shield' && tag === 2) {
+      this.strikes[i] = { move: 'bash', elapsed: 0, duration: 0.24, contact: 0 };
+    }
+  }
+
   /** Continuous firing playback on an arm: standard rotary tracers/loop, or delegated to `ARM_REGISTRY[kind].remoteFiring`. */
   private remoteFire(dt: number, side: ArmSide, flag: number): void {
     const { audio, combat, fx } = this.ctx;
@@ -435,6 +483,19 @@ export class FramePuppet implements DroppedFrame {
     const kind = this.armOf(side);
     const active = (this.flags & flag) !== 0;
 
+    if (kind === 'shield' || kind === 'sword' || kind === 'bunker') {
+      const arm = this.armProxies[i]!;
+      const strike = this.strikes[i];
+      if (strike && (strike.elapsed += dt) < strike.duration) {
+        armStrike(arm, side, strike.move, strike.elapsed, strike.duration, strike.contact);
+        arm.setActive?.(1, strike.move === 'impale' ? 1 : 0);
+      } else {
+        this.strikes[i] = undefined;
+        if (kind === 'shield' && active) armStrike(arm, side, 'guard', 0, 0.24);
+        else arm.setPose?.(0, 0, 0, 0);
+        arm.setActive?.(active ? 0.72 : 0);
+      }
+    }
     if (kind !== 'rotary') {
       if (this.fireLoop[i]) {
         this.fireLoop[i]!.stop(0.08);
@@ -472,7 +533,7 @@ export class FramePuppet implements DroppedFrame {
       randomInCone(_dir.subVectors(this.sight, _muzzle).normalize(), R.spread, _dir);
       this.shot.tracer = fired % R.tracerEvery === 0 ? 'heavy' : undefined;
       combat.fireRay(_muzzle, _dir, this.shot);
-      if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary');
+      if (fired % R.flashEvery === 0) fx.muzzleFlash(_muzzle, _bore, 'rotary', { source: gun, world: true });
     }
     if (this.shotIn[i]! < 0) this.shotIn[i] = 0;
   }

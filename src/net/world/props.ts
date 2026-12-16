@@ -29,10 +29,10 @@ import { validVec, type Vec } from './wire';
  * The host sends structural glass breaks by cluster and node key, grouped in `panes`.
  * Host to guests: `break`, `restore` (explosive `id` is back), `knock` (chair `id` thrown at `v`), `rest` (chair `id` lies at
  * `p`, turned `q`), `state` (`x`: explosives gone, `b`: props broken, `chairs`: moved chairs), `clock` (`now`: the host's world
- * clock in seconds, `reactor`: its state).
+ * clock in seconds, `reactor`: its state), `rebuild` (restore all Badlands structures).
  */
 export type PropEvent = {
-  t: 'prop'; op: 'door' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock';
+  t: 'prop'; op: 'door' | 'pane' | 'bump' | 'hit' | 'blast' | 'ask' | 'break' | 'restore' | 'knock' | 'rest' | 'state' | 'clock' | 'rebuild';
   pane?: string; panes?: string[];
   side?: number; doors?: DoorState[]; rush?: boolean; moving?: number[];
   now?: number; reactor?: string;
@@ -91,6 +91,12 @@ export class Props implements WorldModule, PropLink {
 
   constructor(private readonly w: WorldContext, private readonly credit: Credit, private readonly targeting: Targeting) {
     w.router.both('prop', (value, from, now) => (w.hosting ? this.hostIn(value, from, now) : this.guestIn(value)));
+    if (w.hosting) w.listen('badlands:structures_reset', () => {
+      if (w.session.match.mode !== 'badlands') return;
+      // A pane broken earlier in this frame must not be sent after the rebuild.
+      this.brokenGlass.length = 0;
+      this.tell({ t: 'prop', op: 'rebuild' });
+    });
   }
 
   get guest(): boolean { return !this.w.hosting; }
@@ -340,6 +346,15 @@ export class Props implements WorldModule, PropLink {
       for (const row of value.doors) o.doors.adopt(row, value.op === 'state');
     }
     switch (value.op) {
+      case 'rebuild': {
+        if (this.w.session.match.mode !== 'badlands') return;
+        this.guesses.clear();
+        this.outbox.clear();
+        this.felt.length = 0;
+        o.reset();
+        this.w.ctx.hud.feed('BADLANDS STRUCTURES RESTORED', '#38e8ff');
+        return;
+      }
       case 'pane': {
         if (!validPanes(value.panes)) return;
         for (const key of value.panes) this.guesses.delete('pane' + key);

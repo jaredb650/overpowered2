@@ -402,7 +402,7 @@ export class DoorGunner extends GunnerStrike<UtilityMount> {
     combat.fireRay(seat.view.position, _dir, spec);
     if (this.fired % G.flashEvery === 0) {
       if (this.effects) this.kit.ctx.render.lights.flash(_muzzle, 0xff953a, 4, 4.5, 0.045);
-      else fx.muzzleFlash(_muzzle, _bore, G.flash);
+      else fx.muzzleFlash(_muzzle, _bore, G.flash, { source: gun, world: true });
     }
     if (this.fired % G.casingEvery === 0) {
       _casing.copy(_bore).multiplyScalar(-1.5);

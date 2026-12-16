@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ExplosionSpec, MissileTarget, ModId } from '../core/gameplay';
+import { mulberry32 } from '../core/math';
 import { directDamage } from '../enemies/vehicles/armour';
 import { TANK } from '../enemies/vehicles/data';
 import { resetBraids, resetFuseDeaths } from './quiverRounds';
@@ -114,6 +115,14 @@ async function runFitScenario(mods: ModId[], mode: 'dummy' | 'tank', useHelix = 
     currentHp = () => hp;
   }
 
+  // Three.js consumes random numbers for mesh UUIDs during makeRange. Start each
+  // flight from its own reproducible stream so changing FX layers or shrinking a
+  // previous fast-check case cannot change the spread of this one.
+  if (process.env.OP2_TEST_SEED !== 'random') {
+    let seed = Number(process.env.OP2_TEST_SEED ?? 1);
+    for (const c of [mode, useHelix, ...mods].join('/')) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+    Math.random = mulberry32(seed);
+  }
   aimAt(r, targetPos);
   let spawned = false;
 
@@ -159,7 +168,9 @@ async function runFitScenario(mods: ModId[], mode: 'dummy' | 'tank', useHelix = 
   }
 }
 
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  const random = Math.random;
+  onTestFinished(() => { Math.random = random; });
   spotterReset();
   resetBraids();
   resetFuseDeaths();

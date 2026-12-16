@@ -4,6 +4,7 @@ import { CG, type EmitterHandle, type EmitterPreset, type RayHit } from '../core
 import type { FxCore } from './core';
 import { BLOOD_TONE, SMOKE, SPARK } from './palette';
 import { hot } from './layers/shared';
+import { SmokeMode } from './layers/smoke';
 import { crossing, type Landing } from './layers/blood';
 import {
   FlurryStainBudget,
@@ -28,8 +29,8 @@ const TRAIL_STEP = 0.06;
 const HOWITZER_STEP = 0.024;
 const HOWITZER_WAKE_STEP = 0.02;
 
-const HELLFIRE_CUBE = hot(0xff6600, 2.2);
-const HELLFIRE_CUBE_2 = hot(0xffaa00, 2.4);
+const HELLFIRE_GAS = hot(0xff6600, 2.2);
+const HELLFIRE_GAS_2 = hot(0xffaa00, 2.4);
 const EXHAUST = hot(0xff9030, 5);
 const HOWITZER_FLASH = hot(0xffe8b0, 5.5);
 
@@ -222,7 +223,7 @@ export class EmitterPool {
     while (s.acc >= TRAIL_STEP) {
       s.acc -= TRAIL_STEP;
       this.along(s.acc, realDt, 0.3);
-      core.puffs.add(_pt.x + rand(-0.05, 0.05), _pt.y + rand(-0.05, 0.05), _pt.z + rand(-0.05, 0.05),
+      core.puffs.puff(_pt.x + rand(-0.05, 0.05), _pt.y + rand(-0.05, 0.05), _pt.z + rand(-0.05, 0.05),
         rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), color, 0.6, core.birth, life, size);
     }
     if (hot_) {
@@ -230,7 +231,8 @@ export class EmitterPool {
       if (s.acc2 >= 0.02) {
         s.acc2 = 0;
         this.along(0, realDt, 0.18);
-        core.flashes.star(_pt.x, _pt.y, _pt.z, EXHAUST, size * 0.72, core.now, 0.05, 6, 0.32, 0.6, 0.5, 9);
+        core.puffs.begin(EXHAUST, 0.95, core.now, 0.05, size * 0.72, 0.12, 1, 0, 0.2, SmokeMode.Glow)
+          .add(_pt.x, _pt.y, _pt.z, 0, 0, 0);
       }
     }
   }
@@ -242,11 +244,12 @@ export class EmitterPool {
     while (s.acc >= TRAIL_STEP) {
       s.acc -= TRAIL_STEP;
       this.along(s.acc, realDt, 0.3);
-      core.puffs.add(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), HELLFIRE_CUBE, 0.6, core.birth, 1.2, 0.4);
+      core.puffs.puff(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), HELLFIRE_GAS, 0.6, core.birth, 1.2, 0.4, true);
       if (Math.random() < 0.5) {
-        core.puffs.add(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), HELLFIRE_CUBE_2, 0.6, core.birth, 0.8, 0.3);
+        core.puffs.puff(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), HELLFIRE_GAS_2, 0.6, core.birth, 0.8, 0.3, true);
       }
-      core.flashes.star(_pt.x, _pt.y, _pt.z, EXHAUST, 0.4, core.now, 0.05, 6, 0.3, 0.6, 0.5, 9);
+      core.puffs.begin(EXHAUST, 0.95, core.now, 0.05, 0.4, 0.12, 1, 0, 0.2, SmokeMode.Glow)
+          .add(_pt.x, _pt.y, _pt.z, 0, 0, 0);
     }
   }
 
@@ -286,13 +289,13 @@ export class EmitterPool {
     while (s.acc >= TRAIL_STEP) {
       s.acc -= TRAIL_STEP;
       this.along(s.acc, realDt, 0.2);
-      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.ringColor, 0.75, core.now, 0.1, 0.66);
+      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.ringColor, 0.2, core.now, 0.1, 0.48, 0.34, 1, -0.17);
     }
     s.acc2 += realDt;
     while (s.acc2 >= TRAIL_STEP * 0.5) {
       s.acc2 -= TRAIL_STEP * 0.5;
       this.along(s.acc2, realDt, 0.3);
-      core.puffs.add(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), SMOKE.shell, 0.6, core.birth, 2, 0.1);
+      core.puffs.puff(_pt.x, _pt.y, _pt.z, rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), SMOKE.shell, 0.6, core.birth, 2, 0.1);
     }
   }
 
@@ -305,9 +308,10 @@ export class EmitterPool {
       s.acc -= HOWITZER_STEP;
       this.along(s.acc, realDt, 0.25);
       // Outer white-gold Mach condensation ring + inner incandescent orange pressure ring.
-      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.vaporRingOuter, 0.85, core.now, 0.25, 1.85, 0.14, 0.7, 1);
-      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.vaporRingInner, 0.95, core.now, 0.14, 1.0, 0.22, 0.4, 1);
-      core.flashes.star(_pt.x, _pt.y, _pt.z, HOWITZER_FLASH, 0.55, core.now, 0.06, 6, 0.28, 0.55, 0.5, 10);
+      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.vaporRingOuter, 0.19, core.now, 0.17, 1.16, 0.33, 1, -0.22);
+      core.trailRings.add(_pt.x, _pt.y, _pt.z, _dir.x, _dir.y, _dir.z, core.vaporRingInner, 0.12, core.now, 0.11, 0.72, 0.42, 1, -0.31);
+      core.puffs.begin(HOWITZER_FLASH, 0.95, core.now, 0.06, 0.55, 0.12, 1, 0, 0.2, SmokeMode.Glow)
+          .add(_pt.x, _pt.y, _pt.z, 0, 0, 0);
     }
     s.acc2 += realDt;
     while (s.acc2 >= HOWITZER_WAKE_STEP) {
@@ -322,7 +326,7 @@ export class EmitterPool {
         );
       }
       // Crisp, fast-dissipating turbulent slipstream puffs rather than sluggish rocket smoke.
-      core.puffs.add(
+      core.puffs.puff(
         _pt.x + rand(-0.1, 0.1), _pt.y + rand(-0.1, 0.1), _pt.z + rand(-0.1, 0.1),
         -_dir.x * 4 + rand(-1.2, 1.2), -_dir.y * 4 + rand(-0.5, 1.5), -_dir.z * 4 + rand(-1.2, 1.2),
         SMOKE.shell, 0.42, core.birth, 0.55, 0.18,

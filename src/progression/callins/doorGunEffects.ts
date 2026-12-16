@@ -38,15 +38,15 @@ void main() {
   vec2 flow = p * 5.6 + vec2(pulse * 17., -age * 16.);
   float n = turbulence(flow);
   float r = length(p);
-  float a = atan(p.y, p.x);
-  float tongues = pow(max(0., cos(a * 5. + pulse * 3.8 + n * 3.5)), 3.);
-  float rim = .115 + .44 * n * n + .23 * tongues + 1.6 * age;
+  vec2 sweep = vec2(cos(pulse * 2.4), sin(pulse * 2.4));
+  float fold = turbulence(flow * .51 + sweep * 2. - age * 20.);
+  float rim = .085 + .62 * n * n + .19 * fold + 1.6 * age;
   float fire = 1. - smoothstep(.0, rim, r);
   float streak = exp(-abs(p.y) * 58. - abs(p.x) * 4.);
   // A pair of ragged, lateral sheets reads across the dark silhouette even on a single frame.
   float jets = exp(-abs(p.y - .32 * abs(p.x) + (n - .5) * .22) * 18. - abs(p.x) * 3.6);
   float sparks = 0.;
-  for (int i = 0; i < 7; i++) {
+  for (int i = 0; i < 3; i++) {
     vec2 id = vec2(float(i), pulse);
     float angle = .8 * hash(id) - .18;
     vec2 dir = vec2(cos(angle) * sign(hash(id.yx + 1.3) - .5), sin(angle));
@@ -56,7 +56,7 @@ void main() {
   vec3 color = vec3(5.2, 1.14, .095) * fire * (.55 + n)
              + vec3(8.5, 6.5, 3.) * fire * fire
              + vec3(1.1, .31, .045) * (streak + .32 * exp(-r * 4.8))
-             + vec3(4.3, 1.38, .13) * (jets * n * 1.4 + sparks * 1.6);
+             + vec3(4.3, 1.38, .13) * (jets * n * 1.4 + sparks * .62);
   float fade = 1. - smoothstep(.62, .90, length((vUv - .5) * 2.));
   gl_FragColor = vec4(color * flash * fade, 1.);
 }
@@ -85,7 +85,7 @@ void main() {
 }
 `;
 
-const PUFFS = 20;
+const PUFFS = 40;
 const LIFE = 0.78;
 
 function smokeLayer(uniforms: Record<string, THREE.IUniform>) {
@@ -111,6 +111,11 @@ function smokeLayer(uniforms: Record<string, THREE.IUniform>) {
           .045 + t * (.18 + .15 * sin(seed * 3.)) + .06 * t * curl,
           (cooling ? -.6 : -1.04) + t * .34);
         float size = (cooling ? .12 : .24) + t * (.78 + .18 * curl);
+        if (cooling) {
+          float wave = puff.x * 11. + t * 5.;
+          origin = vec3(.042 * sin(wave) - .83 * t * t, .063 + t * .51 + .042 * sin(wave * .7), -1.11 + .18 * t);
+          size = .05 + t * .27;
+        }
         float a = seed + side * t * 1.55;
         vec2 offset = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy;
         vec4 mv = modelViewMatrix * vec4(origin, 1.);
@@ -261,7 +266,7 @@ export class DoorGunEffects {
     puff.setXYZ(this.emitted % PUFFS, clock.value, (this.emitted * 3.53 + 0.5) % 127, strength);
     puff.needsUpdate = true;
     this.emitted++;
-    this.nextWisp = clock.value + 0.092;
+    this.nextWisp = clock.value + 0.024;
   }
 
   update(dt: number, shots: number, pulse: boolean): void {

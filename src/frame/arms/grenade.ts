@@ -407,7 +407,7 @@ export class GrenadeArmGun implements FrameArmGun {
     this.glowPulse = 1.0;
     u.arm.setActive?.(1, mode === 'NAPALM' ? 1 : 0);
 
-    fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon');
+    fx?.muzzleFlash?.(_muzzle, _dir, 'autocannon', { source: u.arm });
     fx?.ring?.(_muzzle, _dir, mode === 'NAPALM' ? '#ff5418' : '#ffb840', 0.95);
     fx?.smoke?.(_at.copy(_muzzle).addScaledVector(_dir, 1.2), 0x8d939a, 0.85, 0.9);
 

@@ -8,15 +8,16 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
-  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
+  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, MuzzleOptions, SlashKind,
   RayHit, SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
+import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { FxCore } from './core';
 import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
-import { CHIP, SPARK } from './palette';
+import { CHIP } from './palette';
 import {
   bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray,
   flurryPieceLand, flurryReleasePuff, flurryRibbonStain, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
@@ -35,6 +36,7 @@ import { foam } from './recipes/foam';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { mattockSlugTracer } from './recipes/mattockSlug';
+import { MuzzleSmoke } from './recipes/muzzleSmoke';
 import { muzzleFlash, tracer } from './recipes/muzzle';
 import { bulletHalves } from './recipes/halves';
 import { dragonBreath } from './recipes/dragon';
@@ -49,6 +51,9 @@ declare module '../core/contracts' {
   interface FxSystem {
     /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+    /** Contact and relative tangent from a loaded physics pair. */
+    wetLanding?(support: NonNullable<RayHit['collider']>, point: THREE.Vector3, normal: THREE.Vector3,
+      tangent: THREE.Vector3, speed: number, width: number, rag?: Rag): boolean;
     /** One squeeze against a verified supporting face. */
     organPress?(piece: PressedPiece, contact: OrganPress): boolean;
     /** Take a death pool off the fixed floor path, including a final refusal under load. */
@@ -75,6 +80,7 @@ const CASING_KINDS = Object.keys(CASINGS) as CasingKind[];
 class Fx implements FxSystem {
   private core!: FxCore;
   private readonly flecks = new ContactFlecks();
+  private readonly muzzleSmoke = new MuzzleSmoke();
   private emitters!: EmitterPool;
   private kneeTrails!: KneeTrailPool;
   private readonly casingEvent: GameEvents['fx:casing'] = { position: new THREE.Vector3(), kind: 'pistol', strength: 0 };
@@ -96,6 +102,7 @@ class Fx implements FxSystem {
 
   update(): void {
     this.emitters.update();
+    this.muzzleSmoke.update(this.core);
     this.kneeTrails.update();
     this.core.runTinkles(this.onTinkle);
     this.core.runStains();
@@ -108,6 +115,7 @@ class Fx implements FxSystem {
 
   clear(): void {
     this.emitters.stopAll();
+    this.muzzleSmoke.clear();
     this.kneeTrails.clear();
     this.core.clear();
   }
@@ -121,8 +129,19 @@ class Fx implements FxSystem {
     this.ctx.events.emit('fx:casing', e);
   };
 
-  muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view = false): void {
-    muzzleFlash(this.core, position, dir, kind, view);
+  muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options: boolean | MuzzleOptions = false): void {
+    const opts = typeof options === 'object' ? options : undefined;
+    muzzleFlash(this.core, position, dir, kind, options === true, opts);
+    if (options !== true) this.muzzleSmoke.fire(this.core, position, kind, opts?.source, opts?.left, opts?.barrel);
+  }
+
+  muzzleBloom(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void {
+    const core = this.core;
+    const floor = minPx * core.uniforms.uPixelWorld.value * at.distanceTo(core.ctx.render.camera.position);
+    _c.r = r * 0.35;
+    _c.g = g * 0.35;
+    _c.b = b * 0.35;
+    core.muzzle.star(at.x, at.y, at.z, _c, Math.max(size, floor), core.playerNow, seconds, 0, 0, 1.15, 0.5, 4);
   }
 
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void {
@@ -206,8 +225,8 @@ class Fx implements FxSystem {
     explosion(this.core, position, options);
   }
 
-  ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number): void {
-    misc.ring(this.core, position, dir, color, size);
+  ring(position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size?: number, style?: 'pressure'): void {
+    misc.ring(this.core, position, dir, color, size, style);
   }
 
   vaporRing(position: THREE.Vector3, dir: THREE.Vector3, scale = 1): void {
@@ -219,25 +238,9 @@ class Fx implements FxSystem {
     const { x, y, z } = position;
     const { x: nx, y: ny, z: nz } = _vdir;
     const now = core.now;
-    // Outer white-gold Mach condensation ring: high-segment waves layer for large artillery scales so it stays razor-smooth.
-    const outerLayer = s >= 1.2 ? core.waves : core.trailRings;
-    outerLayer.add(x, y, z, nx, ny, nz, core.vaporRingOuter, 0.85, now, 0.24, 1.65 * s, 0.13, 0.7, 1);
-    // Inner blazing golden-orange supersonic pressure core ring.
-    core.trailRings.add(x, y, z, nx, ny, nz, core.vaporRingInner, 0.95, now, 0.13, 0.92 * s, 0.22, 0.4, 1);
-    // Incandescent slipstream streaks whipped backward along -dir so the air feels torn apart at Mach speed.
-    const st = core.streaks.begin(SPARK.yellow, core.birth, 0.16, -6, -1e6, 0.032, 1.4, 2.5);
-    const kick = 18 + 8 * s;
-    const jitter = 2.6 * s;
-    const w = 0.026 * Math.min(s, 1.6);
-    for (let i = 0; i < 3; i++) {
-      st.add(
-        x + rand(-0.12 * s, 0.12 * s), y + rand(-0.12 * s, 0.12 * s), z + rand(-0.12 * s, 0.12 * s),
-        -nx * rand(kick * 0.75, kick * 1.25) + rand(-jitter, jitter),
-        -ny * rand(kick * 0.75, kick * 1.25) + rand(-jitter, jitter),
-        -nz * rand(kick * 0.75, kick * 1.25) + rand(-jitter, jitter),
-        w,
-      );
-    }
+    // The broad front fades as a thinner trailing fold catches up.
+    core.waves.add(x, y, z, nx, ny, nz, core.vaporRingOuter, 0.19, now, 0.17, 1.16 * s, 0.33, 1, -0.22);
+    core.trailRings.add(x, y, z, nx, ny, nz, core.vaporRingInner, 0.12, now, 0.11, 0.72 * s, 0.42, 1, -0.31);
   }
 
   dragonBreath(position: THREE.Vector3, dir: THREE.Vector3): void {
@@ -314,6 +317,12 @@ class Fx implements FxSystem {
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
     return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
+  }
+
+  wetLanding(support: NonNullable<RayHit['collider']>, p: THREE.Vector3, n: THREE.Vector3,
+    tangent: THREE.Vector3, speed: number, width: number, rag?: Rag): boolean {
+    const core = this.core;
+    return core.liquid?.runoff.pools.landing(core.bloodNow, support, p, n, tangent, speed, width, rag) ?? false;
   }
 
   organPress(piece: PressedPiece, contact: OrganPress): boolean {

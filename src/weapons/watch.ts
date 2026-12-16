@@ -577,7 +577,7 @@ export class Watcher {
     if (two && def.pellets > 0) {
       const barrels = Math.round(note.rays / def.pellets);
       for (let k = 1; k < barrels; k++) {
-        this.ctx.fx.muzzleFlash(this.muzzleAt, this.shooter.forward, def.muzzle);
+        this.ctx.fx.muzzleFlash(this.muzzleAt, this.shooter.forward, def.muzzle, { pattern: def.muzzlePattern, source: this.shooter, left: note.left, barrel: note.barrel + k, world: true });
         this.say(def.sounds[0]!.id, REPORT, two.echoPitch, two.echo * k);
       }
     }
@@ -631,7 +631,7 @@ export class Watcher {
       at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
     }
     const sear = searAuto ? def.sear : undefined;
-    fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle);
+    fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle, { pattern: def.muzzlePattern, source: s, left, barrel, world: true });
     if (def.load === 'dragon') fx.dragonBreath?.(at, s.forward);
     WATCHED.flashes++;
     if (sear) this.searLayers(def, sear);

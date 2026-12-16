@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Mark, VehicleKind, VehicleOrder } from '../../campaign/types';
+import { inKick } from '../../frame/kick';
 import { ON_RANGE } from '../../core/devflags';
 import { MISSION_ID } from '../../campaign/select';
 import { ACTIVE } from '../../contracts/select';
@@ -1054,6 +1055,33 @@ export class VehicleSystem implements VehicleTargets {
       } else if (x.frameBlow?.(at, 4.5, 320, dir, 'frame_charge')) return 'tank';
     }
     return soft ? 'soft' : null;
+  }
+
+  /** One pass over live targets, then the wrecks (including any created by this impact). */
+  frameKick(feet: THREE.Vector3, forward: THREE.Vector3): number {
+    let hit = 0;
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const v = this.live[i]!;
+      if (!v.alive || v.retired || !inKick(feet, forward, v.position, Math.min(2.8, v.def.halfLength))) continue;
+      if (v instanceof FastRopeHeli || v instanceof EnemyChopper || v instanceof EnemyDoorGunner) {
+        v.flightVelocity.copy(forward).multiplyScalar(29).setY(13);
+      }
+      v.take(420, null, 'frame_charge', feet);
+      if (v.alive && v instanceof GroundVehicle) v.launchFromKick(forward);
+      hit++;
+    }
+    for (const w of this.wrecks) {
+      if (w.flattened || w.carried || !inKick(feet, forward, w.root.position, Math.min(2.8, w.halfLength))) continue;
+      const speed = w.halfLength >= 3.5 ? 18 : 26;
+      w.toss(_a.copy(forward).multiplyScalar(speed).setY(speed * 0.52));
+      hit++;
+    }
+    // Scripted targets own their own armour and movement. Keep their blast sphere ahead of the toes.
+    for (const x of this.extras) {
+      _a.copy(feet).addScaledVector(forward, 4.1).y += 1.9;
+      hit += x.frameBlow?.(_a, 3.4, 420, forward, 'frame_charge') ?? 0;
+    }
+    return hit;
   }
 
   /** A Frame stomp or backhand against nearby vehicles (and light wrecks if `dir` is given). */

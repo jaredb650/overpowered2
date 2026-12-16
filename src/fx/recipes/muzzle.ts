@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Gore6 } from '../../core/gore6';
 import { rand } from '../../core/math';
-import type { MuzzleKind, TracerKind } from '../../core/contracts';
+import type { MuzzleKind, MuzzleOptions, TracerKind } from '../../core/contracts';
 import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import type { FlashLayer } from '../layers/flashes';
@@ -14,10 +14,8 @@ import { isSupersonic, supersonic } from './supersonic';
 
 interface MuzzleFx {
   color: Rgb;
-  /** Star radius, in meters. */
+  /** Flash envelope radius, in meters. */
   size: number;
-  points: number;
-  inner: number;
   /** Flame petals along the barrel. */
   petals: number;
   petalLength: number;
@@ -35,159 +33,152 @@ const FLASH = 0.03;
 
 const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
   smg: {
-    color: hot(0xffff00, 2), size: 0.2, points: 5, inner: 0.22, petals: 1, petalLength: 0.5, life: FLASH,
+    color: hot(0xffb260, 2), size: 0.2, petals: 1, petalLength: 0.5, life: FLASH,
     light: 0xffd070, lightPower: 4, lightRadius: 7, wisp: 0.05, sparks: 0,
   },
   rifle: {
-    color: hot(0xffcc33, 2.2), size: 0.26, points: 6, inner: 0.2, petals: 2, petalLength: 0.7, life: FLASH,
+    color: hot(0xffac50, 2.2), size: 0.26, petals: 2, petalLength: 0.7, life: FLASH,
     light: 0xffc060, lightPower: 5, lightRadius: 9, wisp: 0.07, sparks: 0,
   },
   shotgun: {
-    color: hot(0xffaa00, 2), size: 0.42, points: 8, inner: 0.24, petals: 3, petalLength: 0.9, life: FLASH * 1.4,
+    color: hot(0xffaa00, 2), size: 0.42, petals: 3, petalLength: 0.9, life: FLASH * 1.4,
     light: 0xffa850, lightPower: 8, lightRadius: 11, wisp: 0.18, sparks: 9,
   },
   rocket: {
-    color: hot(0xff6600, 1.9), size: 0.5, points: 7, inner: 0.3, petals: 2, petalLength: 1.1, life: 0.05,
+    color: hot(0xff6600, 1.9), size: 0.5, petals: 2, petalLength: 1.1, life: 0.05,
     light: 0xff8840, lightPower: 8, lightRadius: 12, wisp: 0.34, sparks: 12,
   },
   autocannon: {
-    color: hot(0xffaa00, 2.2), size: 0.72, points: 8, inner: 0.2, petals: 3, petalLength: 1.7, life: 0.05,
+    color: hot(0xffaa00, 2.2), size: 0.86, petals: 3, petalLength: 2.45, life: 0.062,
     light: 0xffb050, lightPower: 13, lightRadius: 15, wisp: 0.3, sparks: 10,
   },
   plasma: {
-    color: hot(0x33ddff, 2.2), size: 0.3, points: 6, inner: 0.32, petals: 1, petalLength: 0.6, life: 0.05,
+    color: hot(0x33ddff, 2.2), size: 0.3, petals: 1, petalLength: 0.6, life: 0.05,
     light: 0x55ccff, lightPower: 5, lightRadius: 9, wisp: 0, sparks: 5,
   },
   railgun: {
-    color: hot(0xbfe8ff, 3), size: 0.55, points: 4, inner: 0.1, petals: 1, petalLength: 1.4, life: 0.06,
+    color: hot(0xbfe8ff, 3), size: 0.55, petals: 1, petalLength: 1.4, life: 0.06,
     light: 0x99ddff, lightPower: 13, lightRadius: 16, wisp: 0.14, sparks: 8,
   },
   minigun: {
-    color: hot(0xffee33, 2), size: 0.17, points: 4, inner: 0.2, petals: 1, petalLength: 0.45, life: 0.02,
+    color: hot(0xffb04c, 2), size: 0.24, petals: 1, petalLength: 0.78, life: 0.026,
     light: 0xffd070, lightPower: 3, lightRadius: 6, wisp: 0, sparks: 0,
   },
   revolver: {
-    color: hot(0xffcc55, 2.4), size: 0.36, points: 6, inner: 0.16, petals: 2, petalLength: 0.8, life: FLASH * 1.3,
+    color: hot(0xffcc55, 2.4), size: 0.36, petals: 2, petalLength: 0.8, life: FLASH * 1.3,
     light: 0xffc070, lightPower: 8, lightRadius: 11, wisp: 0.12, sparks: 5,
   },
   flame: {
-    color: hot(0xff8822, 2), size: 0.14, points: 5, inner: 0.4, petals: 0, petalLength: 0, life: 0.05,
+    color: hot(0xff8822, 2), size: 0.14, petals: 0, petalLength: 0, life: 0.05,
     light: 0xff7a30, lightPower: 2, lightRadius: 6, wisp: 0, sparks: 0,
   },
   enemy: {
-    color: hot(0xff5522, 1.9), size: 0.3, points: 5, inner: 0.22, petals: 1, petalLength: 0.6, life: FLASH,
+    color: hot(0xff5522, 1.9), size: 0.3, petals: 1, petalLength: 0.6, life: FLASH,
     light: 0xff6030, lightPower: 3, lightRadius: 6, wisp: 0, sparks: 0,
   },
-  // The SMG through its suppressor: a small dim star at the can's mouth, barely a light, no petals and no wisp.
+  // Suppressors keep a faint ignition and a thin curl.
   suppressed: {
-    color: hot(0xffd890, 1.3), size: 0.08, points: 4, inner: 0.35, petals: 0, petalLength: 0, life: FLASH,
+    color: hot(0xffd890, 1.3), size: 0.08, petals: 0, petalLength: 0, life: FLASH,
     light: 0xffc070, lightPower: 0.8, lightRadius: 3, wisp: 0.02, sparks: 0,
   },
-  // Harrow: a four-point cross with long side jets, whiter than the SMG's star, so the two read apart on slot 1.
+  // Harrow. A wider spread than the SMG.
   carbine: {
-    color: hot(0xffe0a0, 2.4), size: 0.3, points: 4, inner: 0.14, petals: 3, petalLength: 0.85, life: FLASH,
+    color: hot(0xffe0a0, 2.4), size: 0.3, petals: 3, petalLength: 0.85, life: FLASH,
     light: 0xffd090, lightPower: 6, lightRadius: 10, wisp: 0.08, sparks: 3,
   },
-  // Harrow short barrel unsuppressed: a concussive 7.62 blast that keeps the target in sight. The blast goes out to the flanks
-  // (the side jets, `CARBINE_SHORT_FLASH`) and into the light; what sits on the sight line is small: a 0.26 m star (0.56 before
-  // 2026-12-03), two 0.6 m tongues (four of 1.35), a thin wisp (0.07, was 0.18) and a shorter life (1.2 frames' FLASH, was 1.45).
+  // The short Harrow moves the brightest jets out to the flanks.
   carbineShort: {
-    color: hot(0xffbc58, 2.5), size: 0.26, points: 6, inner: 0.18, petals: 2, petalLength: 0.6, life: FLASH * 1.2,
+    color: hot(0xffbc58, 2.5), size: 0.26, petals: 2, petalLength: 0.6, life: FLASH * 1.2,
     light: 0xffb860, lightPower: 14, lightRadius: 15, wisp: 0.07, sparks: 10,
   },
   // Rivet: a small tight pop, gone in a frame.
   pistol: {
-    color: hot(0xfff0b0, 2.2), size: 0.15, points: 6, inner: 0.3, petals: 1, petalLength: 0.32, life: FLASH * 0.8,
+    color: hot(0xfff0b0, 2.2), size: 0.15, petals: 1, petalLength: 0.32, life: FLASH * 0.8,
     light: 0xffd890, lightPower: 3, lightRadius: 6, wisp: 0.04, sparks: 0,
   },
-  // The SPRIG's Auto Sear in full auto (weapons/sprig.ts): the Rivet's pop made absurd, twenty times a second, a different
-  // star each round (the recipe's own random turn). Through the suppressor it stays the small `suppressed` flash; aimed down the
-  // sights (the muzzle a hand from the eye) it is the Rivet's `pistol` pop, so twenty a second never blind the sight picture.
+  // The SPRIG uses this wider spread in full auto from the hip.
   sprigAuto: {
-    color: hot(0xfff0b0, 2.2), size: 0.22, points: 6, inner: 0.3, petals: 3, petalLength: 0.6, life: FLASH * 1.1,
+    color: hot(0xfff0b0, 2.2), size: 0.22, petals: 3, petalLength: 0.6, life: FLASH * 1.1,
     light: 0xffd890, lightPower: 9, lightRadius: 10, wisp: 0.04, sparks: 6,
   },
   // Quiver: one tube's ignition. Smaller than the ROCKET's and over in a blink, so four in 0.3 s read as four, not one smear.
   quiver: {
-    color: hot(0xff7a20, 2), size: 0.34, points: 6, inner: 0.3, petals: 2, petalLength: 0.8, life: 0.04,
+    color: hot(0xff7a20, 2), size: 0.34, petals: 2, petalLength: 0.8, life: 0.04,
     light: 0xff8a40, lightPower: 6, lightRadius: 10, wisp: 0.26, sparks: 8,
   },
   // Sabot: a cold blue-white lance of a flash. No fireball, because nothing in the round burns.
   sabot: {
-    color: hot(0xbfe0ff, 2.6), size: 0.5, points: 4, inner: 0.1, petals: 2, petalLength: 2.1, life: 0.05,
+    color: hot(0xbfe0ff, 2.6), size: 0.5, petals: 2, petalLength: 2.1, life: 0.05,
     light: 0xa8d0ff, lightPower: 12, lightRadius: 15, wisp: 0.22, sparks: 14,
   },
   // The enemy Sniper's: the Sabot's lance in his laser's crimson, so an incoming round reads as his.
   snipe: {
-    color: hot(0xff3050, 2.6), size: 0.45, points: 4, inner: 0.1, petals: 2, petalLength: 1.8, life: 0.05,
+    color: hot(0xff3050, 2.6), size: 0.45, petals: 2, petalLength: 1.8, life: 0.05,
     light: 0xff4060, lightPower: 10, lightRadius: 14, wisp: 0.18, sparks: 8,
   },
-  // The 20 mm rotary gun: a fat orange ball with three tongues, twenty-five times a second, so it burns as one ragged fire
-  // at the muzzle. Nearly twice the size of the old minigun's star, and no bigger: at this rate it is on screen most of the
-  // time, beside the crosshair. No wisp: the barrels' own smoke would hide the gun.
+  // The spinning jets add to this core. Only the cooling trail persists between shots.
   rotary: {
-    color: hot(0xffa820, 2.2), size: 0.32, points: 7, inner: 0.3, petals: 3, petalLength: 0.9, life: FLASH,
+    color: hot(0xffa820, 2.2), size: 0.36, petals: 2, petalLength: 1.2, life: 0.034,
     light: 0xffb050, lightPower: 9, lightRadius: 12, wisp: 0, sparks: 3,
   },
-  // The heavy machine gun: a cross thrown sideways by the brake, with long jets, eight times a second.
+  // The heavy machine gun pairs a broad core with long side jets.
   hmg: {
-    color: hot(0xffc060, 2.4), size: 0.52, points: 4, inner: 0.13, petals: 3, petalLength: 1.5, life: 0.045,
+    color: hot(0xffc060, 2.4), size: 0.59, petals: 2, petalLength: 1.8, life: 0.042,
     light: 0xffb860, lightPower: 12, lightRadius: 14, wisp: 0.2, sparks: 9,
   },
-  // Hyper Mag Rebarrel: a hand cannon's blast kept small at the muzzle, so the target shows through it. A tight star and two
+  // Hyper Mag Rebarrel: a hand cannon's blast kept small at the muzzle, so the target shows through it. A tight pulse and two
   // short tongues for two frames, and one fire ring (`HYPER_FLASH`) that opens to a hand's width and is gone in four.
   hypermag: {
-    color: hot(0xff8c1a, 2.9), size: 0.17, points: 8, inner: 0.22, petals: 2, petalLength: 0.4, life: FLASH,
+    color: hot(0xff8c1a, 2.9), size: 0.17, petals: 2, petalLength: 0.4, life: FLASH,
     light: 0xff9230, lightPower: 11, lightRadius: 14, wisp: 0.06, sparks: 6,
   },
-  // The same shot through the Hyper Mag's compensator: no ring. A smaller star at the bore, and the fire leaves through the
+  // The same shot through the Hyper Mag's compensator: no ring. A smaller pulse at the bore, and the fire leaves through the
   // ports (`HYPER_FLASH.jet`): a tongue out of each flank and two up off the top, at each of its two chambers.
   hypercomp: {
-    color: hot(0xff8c1a, 2.9), size: 0.11, points: 6, inner: 0.25, petals: 1, petalLength: 0.2, life: FLASH,
+    color: hot(0xff8c1a, 2.9), size: 0.11, petals: 1, petalLength: 0.2, life: FLASH,
     light: 0xff9230, lightPower: 11, lightRadius: 14, wisp: 0.05, sparks: 4,
   },
-  // The Mattock (owner, 2026-12-02: a more dramatic blast): a big hot flower, four long tongues, a fat wisp, for four frames,
-  // and the rest of its blast in `mattockBlast` (a second star, a fire ring, a burst of smoke and fire, a brighter light).
+  // The Mattock follows this broad ignition with a second pulse in mattockBlast.
   mattock: {
-    color: hot(0xff9800, 2.5), size: 0.78, points: 10, inner: 0.24, petals: 4, petalLength: 1.55, life: FLASH * 1.9,
+    color: hot(0xff9800, 2.5), size: 0.78, petals: 4, petalLength: 1.55, life: FLASH * 1.9,
     light: 0xffa040, lightPower: 22, lightRadius: 19, wisp: 0.3, sparks: 24,
   },
   // Sawn-off: the fattest fireball, short tongues spread wide.
   mattockSawn: {
-    color: hot(0xff8c00, 2.6), size: 1.02, points: 11, inner: 0.3, petals: 5, petalLength: 0.95, life: FLASH * 2.1,
+    color: hot(0xff8c00, 2.6), size: 1.02, petals: 5, petalLength: 0.95, life: FLASH * 2.1,
     light: 0xff9838, lightPower: 26, lightRadius: 20, wisp: 0.34, sparks: 30,
   },
-  // Long barrel: a narrower star and a long jet of fire down the line of the shot.
+  // Long barrel: a narrower pulse and a long jet of fire down the line of the shot.
   mattockLong: {
-    color: hot(0xffa400, 2.5), size: 0.6, points: 9, inner: 0.2, petals: 2, petalLength: 2.6, life: FLASH * 1.9,
+    color: hot(0xffa400, 2.5), size: 0.6, petals: 2, petalLength: 2.6, life: FLASH * 1.9,
     light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.36, sparks: 20,
   },
-  // Through the duckbill choke: a flattened star and the fire spread across in a flat fan out of the slot (`MATTOCK_DUCKBILL_FLASH`).
+  // Through the duckbill choke: a compact pulse and the fire spread across in a flat fan out of the slot (`MATTOCK_DUCKBILL_FLASH`).
   mattockDuckbill: {
-    color: hot(0xff9800, 2.6), size: 0.42, points: 8, inner: 0.22, petals: 0, petalLength: 0, life: FLASH * 1.8,
+    color: hot(0xff9800, 2.6), size: 0.42, petals: 0, petalLength: 0, life: FLASH * 1.8,
     light: 0xffa040, lightPower: 21, lightRadius: 19, wisp: 0.26, sparks: 18,
   },
-  // Through the Pound of Flesh choke: a tight star and one long narrow jet down the line of the shot, a white-hot core inside it
+  // Through the Pound of Flesh choke: a tight pulse and one long narrow jet down the line of the shot, a white-hot core inside it
   // (`MATTOCK_POUND_FLASH`): the beam's fire.
   mattockPound: {
-    color: hot(0xffa400, 2.6), size: 0.3, points: 8, inner: 0.2, petals: 1, petalLength: 2.9, life: FLASH * 1.8,
+    color: hot(0xffa400, 2.6), size: 0.3, petals: 1, petalLength: 2.9, life: FLASH * 1.8,
     light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.24, sparks: 14,
   },
-  // The AUGER's harmonica brake: a small star at the bore with a short spike down the shot, the fire thrown out of both sides
+  // The AUGER's harmonica brake: a small pulse at the bore with a short spike down the shot, the fire thrown out of both sides
   // through its ports (`AUGER_BRAKE_FLASH`, the Mattock brake's at 1.3 times) and a grey burst of smoke (`AUGER_BLAST`).
   auger: {
-    color: hot(0xffb048, 2.6), size: 0.39, points: 7, inner: 0.24, petals: 1, petalLength: 0.55, life: FLASH * 1.7,
+    color: hot(0xffb048, 2.6), size: 0.39, petals: 1, petalLength: 0.55, life: FLASH * 1.7,
     light: 0xffb860, lightPower: 24, lightRadius: 18, wisp: 0.32, sparks: 12,
   },
-  // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
+  // Through its muzzle brake: a small pulse at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
   mattockBrake: {
-    color: hot(0xff9800, 2.6), size: 0.3, points: 7, inner: 0.24, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
+    color: hot(0xff9800, 2.6), size: 0.3, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
     light: 0xffa040, lightPower: 20, lightRadius: 18, wisp: 0.3, sparks: 10,
   },
 };
 
 /**
- * The Hyper Mag's fire. `ring`: the ring's final radius and its life (it was 0.54 m and 0.145 s, with a 0.56 m star, and hid the
+ * The Hyper Mag's fire. `ring`: the ring's final radius and its life (it was 0.54 m and 0.145 s, with a 0.56 m pulse, and hid the
  * target: owner's playtest). `jet`: the compensator's tongues, their length to the side and up, their half width and life, and
  * where its ports are from the muzzle point (ultramag.ts `hyperCompBody` at the built size): how far back each chamber is,
  * half the block's width, and the deck's height over the bore. All in metres before the view-model scale. `splay`: which way
@@ -207,7 +198,7 @@ export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, le
 export const AUGER_BRAKE_FLASH = {
   back: [0.016, 0.038, 0.06, 0.082, 0.104], half: 0.039, length: 0.62 * 1.3, width: 0.13, life: 0.065,
 } as const;
-/** The rest of the AUGER's flash (`mattockBlast`'s, out of the ports): a whiter second star, no ring, a grey burst of smoke. */
+/** The rest of the AUGER's flash (`mattockBlast`'s, out of the ports): a whiter second pulse, no ring, a grey burst of smoke. */
 export const AUGER_BLAST = { second: 0.45, ring: 0, ringLife: 0, puffs: 6, throw: 6, lightLife: 0.09 } as const;
 /**
  * The duckbill's fire: `tongues` flames out of its slot mouth, fanned evenly across `fan` radians each side of the shot in the
@@ -224,7 +215,7 @@ export const MATTOCK_DUCKBILL_FLASH = { tongues: 7, fan: 0.62, length: 1.15, edg
 export const CARBINE_SHORT_FLASH = { length: 0.46, width: 0.085, life: 0.052, ring: 0.12, ringLife: 0.065 } as const;
 
 /**
- * The rest of the Mattock's blast, per kind: a second, whiter star a frame later (`second`, its size against the first), a
+ * The rest of the Mattock's blast, per kind: a second, whiter pulse a frame later (`second`, its size against the first), a
  * ring of fire off the muzzle (`ring` m, gone in `ringLife` s; none through the brake), and a burst of `puffs` smoke and fire
  * puffs thrown `throw` m/s down the shot (out of the ports through the brake). The light stays on `lightLife` s.
  */
@@ -237,27 +228,120 @@ export const MATTOCK_BLAST = {
   mattockPound: { second: 0.42, ring: 0.09, ringLife: 0.06, puffs: 3, throw: 14, lightLife: 0.08 },
 } as const;
 type MattockKind = keyof typeof MATTOCK_BLAST;
-/** One row of `MATTOCK_BLAST` (or `AUGER_BLAST`): what `mattockBlast` draws past the flower. */
+/** One row of `MATTOCK_BLAST` (or `AUGER_BLAST`): what `mattockBlast` draws past the ignition. */
 interface BlastFx { readonly second: number; readonly ring: number; readonly ringLife: number; readonly puffs: number; readonly throw: number; readonly lightLife: number }
 const MATTOCK_SECOND = hot(0xffe08a, 3.2);
 const MATTOCK_RING = hot(0xff6a10, 3.4);
 const MATTOCK_FIRE = hot(0xff7a18, 1.8);
 
 const _side = new THREE.Vector3();
-const AUTOCANNON_SECOND = hot(0xffff00, 2.4);
+const AUTOCANNON_SECOND = hot(0xffb66d, 1.6);
 const HYPER_RING_OUTER = hot(0xff5208, 3.6);
 const HYPER_RING_INNER = hot(0xffd25a, 4.6);
 
 function stack(
   layer: FlashLayer, f: MuzzleFx, x: number, y: number, z: number, dx: number, dy: number, dz: number, birth: number, scale: number,
 ): void {
-  // Crisp star facing the eye. Spikes are re-rolled per shot, so automatic fire strobes rather than repeats.
-  layer.star(x, y, z, f.color, f.size * scale * rand(0.85, 1.15), birth, f.life, f.points, f.inner, 0.85, 0.5, 5);
+  // Keep the ignition compact. The stretched sheets carry most of the silhouette from the side.
+  layer.star(x, y, z, f.color, f.size * scale * rand(0.72, 1.05), birth, f.life, 0, 0, 1.18, 0.5, 5);
   for (let i = 0; i < f.petals; i++) {
-    // Slight fan so a side view gets a flower and not a single spike.
-    const a = (i - (f.petals - 1) / 2) * 0.28;
-    _side.set(dx + a * dz, dy + (i % 2 ? a : -a) * 0.4, dz - a * dx).normalize();
-    layer.petal(x, y, z, _side.x, _side.y, _side.z, f.color, f.petalLength * scale * rand(0.8, 1.2), f.size * scale * 0.42, birth, f.life, 0.85, 0.5, 4);
+    // Break the symmetry between shots, including single-jet profiles.
+    const a = (i - (f.petals - 1) / 2) * 0.2 + rand(-0.055, 0.055);
+    _side.set(dx + a * dz, dy + rand(-0.08, 0.08), dz - a * dx).normalize();
+    layer.petal(x, y, z, _side.x, _side.y, _side.z, f.color, f.petalLength * scale * rand(0.78, 1.16), f.size * scale * 0.41, birth, f.life, 1.22, 0.5, 3);
+  }
+}
+
+// Flash layouts follow the silhouettes of the fitted models. The HMG and cannon
+// also use their stock layouts when fired by a vehicle or a remote actor.
+const BRAKES = {
+  brake: { back: [0.018, 0.043], half: 0.022, length: 0.49, width: 0.082, life: 0.046 },
+  figure8: { back: [0.018, 0.052], half: 0.025, length: 0.58, width: 0.096, life: 0.047 },
+  comp: { back: [0.019], half: 0.016, length: 0.23, width: 0.05, life: 0.044 },
+  sabotBrake: { back: [0.035], half: 0.062, length: 1.14, width: 0.17, life: 0.062 },
+  awl50: { back: [0.028, 0.074], half: 0.046, length: 1.22, width: 0.178, life: 0.064 },
+  hmg: { back: [0.023, 0.056, 0.089], half: 0.047, length: 0.84, width: 0.117, life: 0.05 },
+  autocannon: { back: [0.03, 0.07, 0.11, 0.15, 0.19], half: 0.072, length: 1.32, width: 0.19, life: 0.068 },
+  longBrake: { back: [0.03, 0.07, 0.11, 0.15, 0.19, 0.23, 0.27], half: 0.072, length: 1.48, width: 0.18, life: 0.065 },
+  howitzer: { back: [0.05, 0.11, 0.17, 0.23], half: 0.11, length: 2.22, width: 0.35, life: 0.089 },
+  auger: AUGER_BRAKE_FLASH,
+  mattockBrake: MATTOCK_BRAKE_FLASH,
+} as const;
+type Brake = keyof typeof BRAKES;
+const GAS = hot(0xff8d39, 2.3);
+const DRUM = hot(0xffa54a, 2.7);
+const VENT_SMOKE = hot(0xb2b4b8, 0.76);
+
+function brakeOf(kind: MuzzleKind, pattern: MuzzleOptions['pattern']): Brake | undefined {
+  if (kind === 'suppressed' || kind === 'hypercomp') return;
+  if (pattern && pattern !== 'trommel12') return pattern;
+  if (kind === 'mattockBrake' || kind === 'auger' || kind === 'autocannon' || kind === 'hmg') return kind;
+}
+
+const _axis = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _jet = new THREE.Vector3();
+
+function axes(dx: number, dy: number, dz: number): void {
+  _axis.set(dx, dy, dz).normalize();
+  _right.set(-dz, 0, dx);
+  if (_right.lengthSq() < 1e-8) _right.set(1, 0, 0);
+  else _right.normalize();
+  _up.crossVectors(_right, _axis);
+}
+
+/** The rear ports light first. The front jets peel forward while the rear pair opens
+ * sideways, then two cooler clouds carry on past the fire. */
+function vent(core: FxCore, layer: FlashLayer, brake: Brake, color: Rgb, world: THREE.Vector3, dir: THREE.Vector3,
+  x: number, y: number, z: number, scale: number, birth: number): void {
+  const j = BRAKES[brake];
+  const comp = brake === 'comp';
+  const count = j.back.length;
+  for (let i = count - 1; i >= 0; i--) {
+    const front = (count - 1 - i) / Math.max(1, count - 1);
+    const delay = front * j.life * 0.24;
+    const reach = j.length * scale * (1.08 - 0.31 * front);
+    for (let side = -1; side <= 1; side += 2) {
+      const up = comp ? 1.24 : brake === 'figure8' ? (i ? 0.39 : -0.24) : 0.05;
+      _jet.copy(_right).multiplyScalar(side).addScaledVector(_axis, 0.03 + front * 0.45)
+        .addScaledVector(_up, up + rand(-0.075, 0.075)).normalize();
+      _side.set(x, y, z).addScaledVector(_axis, -j.back[i]! * scale).addScaledVector(_right, side * j.half * scale);
+      layer.petal(_side.x, _side.y, _side.z, _jet.x, _jet.y, _jet.z, color, reach * rand(0.86, 1.14),
+        j.width * scale, birth + delay, j.life - delay, 1.48, 0.5, count > 3 ? 2.5 : 4);
+    }
+  }
+  // Large blasts break into two rolling lobes just after the ports open.
+  if (j.length >= 1.1) {
+    for (let side = -1; side <= 1; side += 2) {
+      _side.set(x, y, z).addScaledVector(_right, side * j.length * scale * 0.31)
+        .addScaledVector(_axis, j.width * scale * 0.35);
+      layer.star(_side.x, _side.y, _side.z, color, j.width * scale * 1.62, birth + 0.014, j.life * 0.82, 0, 0, 1.62, 0.4, 1.28);
+    }
+  }
+  // The passing flash may be in view space. Release smoke in world space.
+  axes(dir.x, dir.y, dir.z);
+  for (let side = -1; side <= 1; side += 2) {
+    _jet.copy(_right).multiplyScalar(side).addScaledVector(_axis, 0.23).addScaledVector(_up, comp ? 1 : 0.13);
+    _side.copy(world).addScaledVector(_jet, j.half);
+    _jet.multiplyScalar(2.4 + j.length * 3.4);
+    core.smoke.begin(VENT_SMOKE, comp ? 0.12 : 0.18, core.now + 0.012, 0.24 + j.life * 2,
+      j.width * 0.56, j.width * 2.6, 5.7, 0.86, 0.3, SmokeMode.Soot)
+      .add(_side.x, _side.y, _side.z, _jet.x, _jet.y, _jet.z, side * 1.3);
+  }
+}
+
+/** A spinning fan around a hot axial pulse. Short, unequal jets trade places
+ * around the drum between shots. The outer flame trails the core by a frame. */
+function rotary(layer: FlashLayer, x: number, y: number, z: number, scale: number, birth: number, heavy: boolean): void {
+  const phase = birth * 42 + rand(-0.18, 0.18);
+  for (let i = 0; i < 3; i++) {
+    const angle = phase + i * 2.0944;
+    _side.copy(_right).multiplyScalar(Math.cos(angle)).addScaledVector(_up, Math.sin(angle));
+    _jet.copy(_axis).addScaledVector(_side, 0.36 + i * 0.12).normalize();
+    layer.petal(x, y, z, _jet.x, _jet.y, _jet.z, i ? GAS : DRUM,
+      scale * rand(0.72, 1.04) * (1 - 0.18 * i), scale * (heavy ? 0.135 : 0.11),
+      birth + i * 0.004, heavy ? 0.042 : 0.03, 1.37, 0.48, 2.8);
   }
 }
 
@@ -267,7 +351,7 @@ const OWN_GUN = 3;
 const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
-export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view: boolean): void {
+export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view: boolean, opts?: MuzzleOptions): void {
   const f = MUZZLES[kind];
   const { x, y, z } = position;
   const birth = core.playerNow;
@@ -276,7 +360,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   let px = x, py = y, pz = z, dx = dir.x, dy = dir.y, dz = dir.z, scale = 1;
   let inView = false;
 
-  if (core.muzzleView) {
+  if (core.muzzleView && !opts?.world) {
     if (view) {
       layer = core.muzzleView;
       inView = true;
@@ -300,11 +384,35 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       inView = true;
     }
   }
-  stack(layer, f, px, py, pz, dx, dy, dz, birth, scale);
+  // Cap the head-on footprint of large blasts near the sight. Preserve the reach
+  // of the lateral jets and the complete silhouette for other players.
+  const follow = inView && opts?.source && opts.source === core.ctx.viewmodel && core.ctx.viewmodel.viewMuzzle && !core.ctx.player.parked;
+  if (follow) core.viewFlashes.begin(core, opts, px, py, pz);
+  const brake = brakeOf(kind, opts?.pattern);
+  const heavy = kind === 'autocannon' || kind === 'hmg' || kind.startsWith('mattock') || kind === 'auger';
+  const faceScale = inView ? Math.min(1, (heavy ? 0.51 : 0.34) / f.size) : 1;
+  stack(layer, f, px, py, pz, dx, dy, dz, birth, scale * faceScale);
 
-  // The autocannon's two-stage flash, the best one in the first game: big orange, then small yellow.
+  if (brake) {
+    axes(dx, dy, dz);
+    vent(core, layer, brake, opts?.pattern === 'awl50' ? GAS : f.color, position, dir, px, py, pz, scale, birth);
+  }
+  if (kind === 'rotary' || kind === 'minigun') {
+    axes(dx, dy, dz);
+    const big = opts?.pattern === 'trommel12';
+    const size = big ? 1.62 : kind === 'minigun' ? 1.07 : 1.35;
+    const reach = size * scale * 0.38;
+    layer.star(px + dx * reach, py + dy * reach, pz + dz * reach, DRUM, 0.23 * size * scale,
+      birth + 0.006, big ? 0.037 : 0.031, 0, 0, 1.3, 0.5, 3.6);
+    rotary(layer, px, py, pz, scale * size, birth, big);
+  }
+
+  // A second pulse blooms downrange as the first collapses.
   if (kind === 'autocannon') {
-    layer.star(px, py, pz, AUTOCANNON_SECOND, f.size * 0.5 * scale, birth + 0.05, 0.05, 8, 0.2, 1, 0.4, 4);
+    const siege = brake === 'howitzer';
+    const ahead = (siege ? 0.78 : 0.45) * scale;
+    layer.star(px + dx * ahead, py + dy * ahead, pz + dz * ahead, AUTOCANNON_SECOND,
+      (siege ? 0.88 : 0.59) * scale, birth + 0.024, siege ? 0.077 : 0.051, 0, 0, 1.48, 0.4, 2.2);
   }
   if (kind === 'hypermag') {
     // One fire ring off the muzzle face, with a hotter one inside it: small, and gone before the round lands.
@@ -313,8 +421,8 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     const nx = dx / dl, ny = dy / dl, nz = dz / dl;
     const { radius, life } = HYPER_FLASH.ring;
     const ahead = 0.03 * scale;
-    rings.add(px + nx * ahead, py + ny * ahead, pz + nz * ahead, nx, ny, nz, HYPER_RING_OUTER, 0.95, birth, life, radius * scale, 0.3, 1, 0.25);
-    rings.add(px, py, pz, nx, ny, nz, HYPER_RING_INNER, 1.0, birth, life * 0.7, radius * 0.6 * scale, 0.36, 1, 0.6);
+    rings.add(px + nx * ahead, py + ny * ahead, pz + nz * ahead, nx, ny, nz, HYPER_RING_OUTER, 0.18, birth, life, radius * scale, 0.72, 1, -0.32);
+    rings.add(px, py, pz, nx, ny, nz, HYPER_RING_INNER, 0.13, birth, life * 0.7, radius * 0.6 * scale, 0.8, 1, -0.25);
   } else if (kind === 'hypercomp') {
     // Out of the compensator's ports: sideways out of each flank and up off the top in a V, clear of the sight line.
     const j = HYPER_FLASH.jet;
@@ -332,16 +440,16 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       const cx = px - nx * back, cy = py - ny * back, cz = pz - nz * back;
       for (const side of [-1, 1]) {
         const ox = sx * side, oz = sz * side;
-        layer.petal(cx + ox * j.half, cy, cz + oz * j.half, ox + nx * 0.2, ny * 0.2, oz + nz * 0.2, HYPER_RING_OUTER, j.side * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.8, 0.5, 5);
+        layer.petal(cx + ox * j.half, cy, cz + oz * j.half, ox + nx * 0.2, ny * 0.2, oz + nz * 0.2, HYPER_RING_OUTER, j.side * k * rand(0.85, 1.15), j.width * k, birth + (1 - i) * 0.009, j.life, 1.32, 0.5, 3.6);
         layer.petal(
           cx + ux * j.deck + ox * 0.007, cy + uy * j.deck, cz + uz * j.deck + oz * 0.007,
-          ux * j.splay[1] + ox * j.splay[0], uy * j.splay[1], uz * j.splay[1] + oz * j.splay[0], HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth, j.life, 0.8, 0.5, 5,
+          ux * j.splay[1] + ox * j.splay[0], uy * j.splay[1], uz * j.splay[1] + oz * j.splay[0], HYPER_RING_INNER, j.up * k * rand(0.85, 1.15), j.width * 0.8 * k, birth + (1 - i) * 0.009, j.life, 1.32, 0.5, 3.6,
         );
       }
     }
   }
 
-  if (kind === 'carbineShort') {
+  if (kind === 'carbineShort' && !brake) {
     const j = CARBINE_SHORT_FLASH;
     const dl = Math.hypot(dx, dy, dz) || 1;
     const nx = dx / dl, ny = dy / dl, nz = dz / dl;
@@ -356,30 +464,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       );
     }
     const rings = inView && core.muzzleRingsView ? core.muzzleRingsView : core.muzzleRings;
-    rings.add(px + nx * 0.035 * scale, py + ny * 0.035 * scale, pz + nz * 0.035 * scale, nx, ny, nz, HYPER_RING_OUTER, 0.85, birth, j.ringLife, j.ring * scale, 0.3, 1, 0.3);
-  }
-
-  if (kind === 'mattockBrake' || kind === 'auger') {
-    // Out of the brake's side ports, flat to either flank: the sight line over the top stays clear.
-    const j = kind === 'auger' ? AUGER_BRAKE_FLASH : MATTOCK_BRAKE_FLASH;
-    const dl = Math.hypot(dx, dy, dz) || 1;
-    const nx = dx / dl, ny = dy / dl, nz = dz / dl;
-    const sl = Math.hypot(nx, nz);
-    const sx = sl > 1e-4 ? -nz / sl : 1;
-    const sz = sl > 1e-4 ? nx / sl : 0;
-    for (let i = 0; i < j.back.length; i++) {
-      const back = j.back[i]!;
-      // The rear port takes the gas first and throws the longest flame.
-      const k = (1.15 - (i * 0.3) / Math.max(1, j.back.length - 1)) * scale;
-      const cx = px - nx * back * scale, cy = py - ny * back * scale, cz = pz - nz * back * scale;
-      for (let side = -1; side <= 1; side += 2) {
-        const ox = sx * side, oz = sz * side;
-        layer.petal(
-          cx + ox * j.half * scale, cy, cz + oz * j.half * scale, ox + nx * 0.25, ny * 0.25 + 0.08, oz + nz * 0.25,
-          f.color, j.length * k * rand(0.85, 1.15), j.width * k, birth, j.life, 0.85, 0.5, 5,
-        );
-      }
-    }
+    rings.add(px + nx * 0.035 * scale, py + ny * 0.035 * scale, pz + nz * 0.035 * scale, nx, ny, nz, HYPER_RING_OUTER, 0.16, birth, j.ringLife, j.ring * scale, 0.72, 1, -0.3);
   }
 
   if (kind === 'mattockPound') {
@@ -404,35 +489,35 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       const k = (1 - (1 - j.edge) * Math.abs(u)) * scale;
       layer.petal(
         px, py, pz, nx * c + sx * s, ny * c, nz * c + sz * s,
-        f.color, j.length * k * rand(0.85, 1.12), j.width * k, birth, j.life, 0.85, 0.5, 5,
+        f.color, j.length * k * rand(0.85, 1.12), j.width * k, birth + Math.abs(u) * 0.012, j.life, 1.17, 0.5, 5,
       );
     }
   }
 
   const blast: BlastFx | undefined = kind === 'auger' ? AUGER_BLAST : (MATTOCK_BLAST as Partial<Record<MuzzleKind, BlastFx>>)[kind];
-  if (blast) mattockBlast(core, layer, inView, f, blast, kind === 'mattockBrake' || kind === 'auger', x, y, z, px, py, pz, dx, dy, dz, birth, scale);
+  if (blast) mattockBlast(core, layer, inView, f, blast, kind === 'mattockBrake' || kind === 'auger', x, y, z, px, py, pz, dx, dy, dz, birth, scale * faceScale);
 
-  r.lights.flash(position, f.light, f.lightPower, f.lightRadius, blast ? blast.lightLife : kind === 'hypermag' || kind === 'hypercomp' ? 0.07 : 0.06);
+  if (follow) layer.ring.setAllocTag(0);
+  if (!opts?.externalLight) r.lights.flash(position, f.light, f.lightPower, f.lightRadius, blast ? blast.lightLife : kind === 'hypermag' || kind === 'hypercomp' ? 0.07 : 0.06);
   if (kind === 'sabot' || kind === 'snipe') wakeMuzzle(core, position, dir, kind);
 
   if (f.wisp > 0) {
     const s = core.smoke;
-    const mode = inView && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Lit;
-    s.begin(SMOKE.light, 0.26, core.birth, rand(0.4, 0.7), f.wisp, f.wisp * 3.2, 3.5, 0.9, 0.2, mode);
+    s.begin(SMOKE.light, 0.19, core.birth, rand(0.28, 0.46), f.wisp * 0.6, f.wisp * 2.8, 4.5, 1.2, 0.2, inView && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Soot);
     s.add(x + dir.x * 0.1, y + dir.y * 0.1, z + dir.z * 0.1, dir.x * 2.2, dir.y * 2.2 + 0.2, dir.z * 2.2, rand(-1, 1));
   }
   if (f.sparks > 0) {
     const viewSpark = inView && !!core.contacts && Gore6.clarity;
-    const s = core.streaks.begin(SPARK.amber, core.birth, 0.28, -14, -1e6, 0.018, 0.5);
-    for (let i = 0; i < f.sparks; i++) {
+    const s = core.streaks.begin(SPARK.amber, core.birth, 0.135, -11, -1e6, 0.009, 0.35);
+    for (let i = 0; i < Math.ceil(f.sparks * 0.4); i++) {
       const v = rand(12, 28);
-      s.add(x, y, z, dir.x * v + rand(-3.5, 3.5), dir.y * v + rand(-3.5, 3.5), dir.z * v + rand(-3.5, 3.5), rand(0.008, 0.016), viewSpark);
+      s.add(x, y, z, dir.x * v + rand(-3.5, 3.5), dir.y * v + rand(-3.5, 3.5), dir.z * v + rand(-3.5, 3.5), rand(0.002, 0.005), viewSpark);
     }
   }
 }
 
 /**
- * The Mattock's blast past the flower `stack` draws: a whiter second star a frame later, a ring of fire off the muzzle, and a burst
+ * The Mattock's blast past the ignition `stack` draws: a whiter second pulse a frame later, a ring of fire off the muzzle, and a burst
  * of smoke with fire in it thrown down the shot (or out of the brake's ports, to either flank). `x, y, z` is the muzzle in the
  * world (smoke and fire live there), `px, py, pz` where the flash layer draws it.
  */
@@ -440,20 +525,20 @@ function mattockBlast(
   core: FxCore, layer: FlashLayer, inView: boolean, f: MuzzleFx, b: BlastFx, ports: boolean,
   x: number, y: number, z: number, px: number, py: number, pz: number, dx: number, dy: number, dz: number, birth: number, scale: number,
 ): void {
-  layer.star(px, py, pz, MATTOCK_SECOND, f.size * b.second * scale, birth + 0.025, 0.06, 8, 0.22, 1, 0.4, 4);
+  layer.star(px, py, pz, MATTOCK_SECOND, f.size * b.second * scale, birth + 0.019, 0.046, 0, 0, 1.3, 0.4, 2);
   const dl = Math.hypot(dx, dy, dz) || 1;
   const nx = dx / dl, ny = dy / dl, nz = dz / dl;
   if (b.ring > 0) {
     const rings = inView && core.muzzleRingsView ? core.muzzleRingsView : core.muzzleRings;
     const ahead = 0.05 * scale;
-    rings.add(px + nx * ahead, py + ny * ahead, pz + nz * ahead, nx, ny, nz, MATTOCK_RING, 0.9, birth, b.ringLife, b.ring * scale, 0.32, 1, 0.3);
+    rings.add(px + nx * ahead, py + ny * ahead, pz + nz * ahead, nx, ny, nz, MATTOCK_RING, 0.17, birth, b.ringLife, b.ring * scale, 0.72, 1, -0.28);
   }
   // The burst: smoke with fire in it, thrown down the shot, or out of the ports to either side.
   const sl = Math.hypot(nx, nz);
   const sx = sl > 1e-4 ? -nz / sl : 1;
   const sz = sl > 1e-4 ? nx / sl : 0;
   // Thin and quick: it must not hang across the shooter's view between shots (a 0.9 m, 1 s cloud did).
-  const smoke = core.smoke.begin(SMOKE.light, 0.2, core.birth, rand(0.4, 0.6), 0.12, 0.5, 2.4, 0.5, 0.25, SmokeMode.Lit);
+  const smoke = core.smoke.begin(SMOKE.light, 0.2, core.birth, rand(0.4, 0.6), 0.12, 0.5, 2.4, 0.5, 0.25, SmokeMode.Soot);
   for (let i = 0; i < b.puffs; i++) {
     const side = ports ? (i % 2 ? 1 : -1) : rand(-0.35, 0.35);
     const v = b.throw * rand(0.6, 1.1);
@@ -461,13 +546,13 @@ function mattockBlast(
     const fz = ports ? sz * side * 0.9 + nz * 0.3 : nz + sz * side;
     smoke.add(x + nx * 0.12, y + ny * 0.12, z + nz * 0.12, fx * v, ny * v * (ports ? 0.3 : 1) + rand(0.1, 0.6), fz * v, rand(-1.5, 1.5));
   }
-  const fire = core.streaks.begin(MATTOCK_FIRE, core.birth, 0.16, -4, -1e6, 0.03, 0.7);
-  for (let i = 0; i < b.puffs * 2; i++) {
+  const fire = core.streaks.begin(MATTOCK_FIRE, core.birth, 0.105, -4, -1e6, 0.012, 0.45);
+  for (let i = 0; i < b.puffs; i++) {
     const side = ports ? (i % 2 ? 1 : -1) : rand(-0.5, 0.5);
     const v = b.throw * rand(1.2, 2.4);
     const fx = ports ? sx * side + nx * 0.25 : nx + sx * side * 0.4 + rand(-0.2, 0.2);
     const fz = ports ? sz * side + nz * 0.25 : nz + sz * side * 0.4 + rand(-0.2, 0.2);
-    fire.add(x, y, z, fx * v, ny * v + rand(-0.6, 0.8), fz * v, rand(0.03, 0.06));
+    fire.add(x, y, z, fx * v, ny * v + rand(-0.6, 0.8), fz * v, rand(0.004, 0.011));
   }
 }
 
@@ -484,16 +569,16 @@ interface TracerFx {
 export type LineTracerKind = Exclude<TracerKind, HeatSlugKind>;
 
 export const TRACERS: Record<LineTracerKind, TracerFx> = {
-  bullet: { color: hot(0xffc040, 3), width: 0.013, speed: 520, length: 11, core: 6, minPx: 1.1 },
-  heavy: { color: hot(0xffa030, 3), width: 0.032, speed: 340, length: 18, core: 6, minPx: 1.5 },
+  bullet: { color: hot(0xffbd72, 1.6), width: 0.007, speed: 520, length: 8, core: 3, minPx: 0.75 },
+  heavy: { color: hot(0xffab57, 2.2), width: 0.018, speed: 340, length: 12, core: 4, minPx: 1.1 },
   hellfire: { color: hot(0xff5a10, 3), width: 0.036, speed: 340, length: 12, core: 4.5, minPx: 1.6 },
   bloodthirst: { color: hot(0xff1020, 3), width: 0.022, speed: 520, length: 14, core: 3.5, minPx: 1.3 },
   berserk: { color: hot(0xff22aa, 3), width: 0.026, speed: 520, length: 15, core: 4, minPx: 1.4 },
   plasma: { color: hot(0x33ddff, 3), width: 0.05, speed: 180, length: 5, core: 6, minPx: 1.6 },
   rail: { color: hot(0x88ccff, 3), width: 0.05, speed: 1600, length: 90, core: 8, minPx: 2 },
   enemy: { color: hot(0xff3020, 3), width: 0.022, speed: 170, length: 6, core: 3.5, minPx: 1.4 },
-  carbine: { color: hot(0xffe0a0, 3), width: 0.02, speed: 700, length: 20, core: 6, minPx: 1.3 },
-  pistol: { color: hot(0xffd070, 3), width: 0.011, speed: 480, length: 6, core: 6, minPx: 1 },
+  carbine: { color: hot(0xffcb83, 1.8), width: 0.011, speed: 700, length: 12, core: 3.5, minPx: 0.85 },
+  pistol: { color: hot(0xffc381, 1.5), width: 0.006, speed: 480, length: 5, core: 3, minPx: 0.7 },
   // 12 km/s: a 240 m shot crosses in 20 ms, a frame or so, so the dart reads as instant and every segment past each wall lands together.
   sabot: { color: hot(0x9fd0ff, 3.4), width: 0.05, speed: 12000, length: 120, core: 9, minPx: 2 },
   // The Awl's and every long barrel's are drawn by recipes/supersonic.ts (a bolt and torn air); these rows are not used.
@@ -521,9 +606,9 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   // The slug: drawn by recipes/mattockSlug.ts (a fat hot streak, a white-hot head, heat, smoke and bent air); this row is not used.
   mattockSlug: { color: hot(0xffa848, 3), width: 0.03, speed: 380, length: 12, core: 5, minPx: 1.5 },
   // The rubber round: a short, slow, dull grey puck.
-  mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
+  mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.011, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
   // The flash shell: a short white streak, ahead of its burst.
-  mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.018, speed: 380, length: 9, core: 6, minPx: 1.2 },
+  mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.01, speed: 380, length: 9, core: 6, minPx: 1.2 },
   // The AUGER's 20 mm shot is drawn by recipes/augerTracer.ts (braided helical vapor trail, Mach rings, refraction wake);
   // this row is unused. Its fragments stay short dull-orange hot-metal streaks with a faint 0.18 s path.
   auger: { color: hot(0xffd9a0, 3.2), width: 0.045, speed: 9000, length: 60, core: 8, minPx: 2 },
@@ -539,8 +624,8 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
 export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width: number; life: number; core: number; minPx: number }>> = {
   mattockBuck: { color: hot(0xffc890, 0.45), width: 0.006, life: 0.2, core: 2, minPx: 0.6 },
   mattockDart: { color: hot(0xdde8ff, 0.42), width: 0.0035, life: 0.18, core: 2, minPx: 0.5 },
-  mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.01, life: 0.18, core: 1.5, minPx: 0.6 },
-  mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.009, life: 0.2, core: 2, minPx: 0.6 },
+  mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.005, life: 0.18, core: 1.5, minPx: 0.6 },
+  mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.005, life: 0.2, core: 2, minPx: 0.6 },
   augerSpall: { color: hot(0xff9a4a, 0.5), width: 0.005, life: 0.18, core: 1.5, minPx: 0.5 },
 };
 

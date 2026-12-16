@@ -103,9 +103,9 @@ describe('glare at close contacts', () => {
       muzzleFlash(core, new Vector3(0, 0, local ? -1 : -4), new Vector3(0, 0, -1), 'shotgun', mode === 'view');
       const star = local ? view : flash;
       expect(star.ring.countLive(0.51)).toBe(4);
-      expect(sparks.ring.countLive(0.5)).toBe(9);
+      expect(sparks.ring.countLive(0.5)).toBe(4);
       expect(sparks.ring.countLive(0.7)).toBe(0);
-      expect(smoke.ring.data[19]).toBe(local && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Lit);
+      expect(smoke.ring.data[19]).toBe(local && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Soot);
       return { draws: rng.mock.calls.length, star: star.ring.data.slice(), smoke: smoke.ring.data.slice(),
         streaks: sparks.ring.data.slice(0, sparks.ring.stride * sparks.ring.highCount) };
     }

@@ -7,14 +7,14 @@ and full vehicle disembark/re-board (`E`). Files: `src/frame/`.
 
 | Key | Does |
 |---|---|
-| WASD | Move relative to the sight. Standard legs reach 7 m/s forward in 0.38 s, strafe at 6.3 m/s and reverse at 5.6 m/s. Release to stop in 0.21 s from full forward speed. |
+| WASD | Move relative to the sight. Standard legs reach 7 m/s forward in 0.24 s, strafe at 6.3 m/s and reverse at 5.6 m/s. Release to stop in 0.15 s from full forward speed. |
 | Mouse | Look freely. The torso follows the mouse while the legs turn under it. |
 | T | Toggle tracking on the visible contact closest to the reticle. Tap again or flick away to release. Cover, death or leaving range breaks tracking. |
 | X / F5 | Swap cockpit and chase views. In chase view, Z or H swaps shoulders. |
-| Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (73% with them off on standard legs) |
+| Space | Jets: up about 7 m in 0.8 s, hold to hover up to 1.5 s. Fuel fills in 3 s on the ground. A launch with WASD held is thrown that way at 3 m/s, and the jets steer at full control while lit (86% with them off on standard legs) |
 | Crouch (Ctrl, C) in the air | Stomp: down at 32 m/s. From 4 m or more, the big slam (16 m ring, 240..60 damage, 12 m knockdown) |
 | Shift | Boost along WASD or straight ahead. Counter-steer after 120 ms to brake a standard, Overcharge or Redline rush. The standard drive carries two 0.75 s boosts at 18 m/s and refills one every 3.5 s. |
-| F | Tap for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during Assault Boost for a kick. |
+| F | Tap for a left hook. Tap again for a right cross and a two-arm hammer, or hold to chain them. The final 220 ms of recovery accepts one queued tap. Press during a boost to kick along the sight. With the Rotor Engine, hold Shift and tap F while hovering. |
 | LMB | Left arm weapon (default: 20 mm six-barrel Vulcan rotary cannon) |
 | RMB | Right arm weapon (default: 40 mm autocannon) |
 | 1 / 2 | Tap to cycle ammo/fire mode for the left arm (`1`) or right arm (`2`) independently |
@@ -39,7 +39,7 @@ The Bureau Hangar Garage offers 94 part IDs across nine categories and nine pres
 | Night Shift | Chain sideways boosts with Hound legs and the Blink-Step drive. Press Q after spending a charge. |
 | High Vigil | Hold Space after takeoff to extend the Aero-Quad pads and glide. Check the fuel gauge before using Q. |
 
-The walker, Hound and both quadrupeds share a two-link knee solver in `models/struts.ts`. Stance follows movement in leg space. Each half stride changes the supporting side or diagonal pair. Dust follows the pads while damage retains the controller's full stride cadence. The pads share the controller's ground plane. Individual feet do not sample terrain.
+The walker, Sprinter, Pile-Driver, Hound and both quadrupeds share a two-link knee solver in `models/struts.ts`. Stance follows movement in leg space. Each half stride changes the supporting side or diagonal pair. Dust follows the pads while damage retains the controller's full stride cadence. The pads share the controller's ground plane. Individual feet do not sample terrain.
 
 **The default** (`DEFAULT_FRAME_LOADOUT`) remains the original Distraint Frame: 20 mm Rotary left, 40 mm Autocannon right, Six-tube Missile Pod, Standard Legs, Standard Cockpit, Standard Visor Head, Standard Engine, Tactical Smoke, Bureau Standard paint (`frameStats` multipliers all `1`). Campaign story beats (`board`, `kneel`) still build the default Frame; Foreclosure's `installWeapon('howitzer105')` swaps only the right arm. Call-ins (`frameDrop.ts`) and `/?map=range&frame=1` wear the saved loadout.
 
@@ -156,6 +156,7 @@ Keep `FRAME_PART_ORDER` append-only. The new IDs occupy indices 87 through 93. T
 
 | File | Holds |
 |---|---|
+| `motion.ts`, `strike.ts`, `melee.ts`, `arms/motion.ts`, `kick.ts` | Locomotion, full-body strike poses, combo timing, equipped melee arms and the kick volume |
 | `data.ts` | Core constants (`FRAME`), `FRAME.hull`, `framePlan`, URL flags |
 | `loadout.ts` | Full 94-part catalogue (`FRAME_PART_ORDER`, `FRAME_PARTS`), 9 presets (`FRAME_PRESETS`), `MAX_SHOULDERS = 3`, `frameStats`, 11-id `kitIds`/`kitFrom`, storage |
 | `arms/` | Arm weapon plug-in registry (`registry.ts`, `types.ts`, `shared.ts`) + 14 arm plug-ins (`rotary`, `cannon40`, `howitzer105`, `vulcan30`, `beam`, `cluster`, `shotgun`, `grenade`, `sword`, `bunker`, `shield`, `flamer`, `plasma`, `rail`) |
@@ -190,6 +191,8 @@ The drive strip under the reticle shows speed, fuel, charges and time to the nex
 - T uses the sonar binding while seated. Tracking selects a visible contact within 155 m and drops beyond 180 m, scaled by optics.
   It never fires either arm or switches contacts. Steering the mouse lets the pilot lead a moving target.
 
+**Animation.** `FrameMotion` reads velocity, stride, turn rate and drive state. It blends launch, flight, descent, braking and landing. The pilot and co-op puppet aim the arms, then apply the current `StrikePose` to the torso and both shoulders before `finishGear` poses the hips, feet and engines. The weapon tracker keeps its own aim. A kick chambers the front right leg and loads the supporting side. Treads, wheels and the hover hull rock back and ram forward on their suspension.
+
 **The seat & hull** (`seat.ts`). A `GunnerSeat` with plan `framePlan()`: tone `frame`, `exposed`, `noWayOut: false`, `seconds: Infinity`,
 `aimZooms: false`. `player.interceptor` routes every hit while piloted into `Frame.health` (`4000 HP`): small arms take `0.18x`,
 snipers `0.45x`, heavy ordnance `1.0x`, and rear shots into the dorsal reactor slats take `1.5x`. Canopy cracks progress at 70%, 45%,
@@ -212,7 +215,8 @@ Pressing `E` runs a multi-raycast `findExitSpot()` beside the mech and parks it 
 | Stomp from 4 m or more | 16 m ring, 240 at center falling to 60; everyone inside 12 m knocked off their feet (850 force) |
 | Stomp from lower | 0.55x ring, damage, and push |
 | Charge | Anyone within 3.2 m of front/hull, once per charge: 240, flung at 1150 |
-| Backhand (F) | Alternating 2-arm sweep: 190° front arc to 7.2 m PLUS 4 m 360° close-proximity sweep around the legs: 340 damage, 1100 force, close gib |
+| Gauntlets (F) | Left hook, right cross and two-arm hammer. The first two deal 340 damage, the hammer deals 510. Each covers 190° to 7.2 m and clears a 4 m circle around the legs. |
+| Boost Kick (F during boost) | The boot connects at 160 ms in a 650 ms move. The 7.5 m forward wedge deals 550 damage to troops and 420 to enemy vehicles. It throws bodies, vehicles, wrecks and empty driveables. The hit test follows sight yaw and excludes centres behind the pilot. |
 | Foot / walking | Planted foot crushes within 2.0 m (450, gib); walking continuously tramples within 1.85 m (160 every 0.45 s) |
 
 ## Co-op: the Frame on other screens
@@ -224,7 +228,7 @@ while the remote pilot's body reappears on foot beside it (`occupied === false`,
 - its **pose** ten times a second (`MechPose`, 13 numbers: feet, leg yaw, view yaw, stride, walk, the hull's sink and sway, the
   spot the guns are on, and flags for the rotary firing and the jets lit), and `null` as the player leaves it;
 - a word for each **40 mm shell** (round, muzzle, the exact spot it flies to, seconds), each **pod missile** (from, velocity), the
-  **stomp** (height), the **smoke** and the **backhand**.
+  **stomp** (height), the **smoke**, gauntlet swings, equipped arms and the start of a boost kick. The pose flags also carry airborne, boost, stomp and Redline state.
 
 The puppet eases onto each pose, plants its feet with dust and a footfall sound, turns its arms onto the pilot's sight, draws the
 rotary's tracers at the gun's rate, flies the shells and missiles and bursts them for the look (`shellImpact`, `smokeScreen` and

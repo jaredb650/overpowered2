@@ -36,6 +36,8 @@ declare module '../../core/contracts' {
     'badlands:spawn_frame': { board?: boolean };
     /** Badlands Terminal clears unoccupied vehicles left around the basin. */
     'badlands:clear_vehicles': Record<string, never>;
+    /** The host rebuilt Badlands in place. Connected guests should do the same. */
+    'badlands:structures_reset': Record<string, never>;
     /** Badlands Terminal deploys (or redeploys at full HP) TIAMAT as an autonomous boss-tier ally. */
     'badlands:spawn_tiamat': Record<string, never>;
     /** Badlands Terminal recalls/dismisses TIAMAT back to standby. */
@@ -220,6 +222,7 @@ export interface BadlandsTerminalCallbacks {
   onDismissTiamat(): void;
   onCustomizeFrame(onDone: () => void): void;
   onClearVehicles(): void;
+  onResetStructures?(): void;
   frameStatus(): BadlandsFrameStatus;
   tiamatStatus(): BadlandsTiamatStatus;
   unoccupiedVehicleCount(): number;
@@ -440,6 +443,7 @@ function ensureStyles(): void {
     .bl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .bl-mfoot {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 0.8rem;
@@ -449,6 +453,8 @@ function ensureStyles(): void {
       font-size: 0.8rem;
       color: #93afc2;
     }
+    .bl-mfoot > span { flex: 1 1 17rem; }
+    .bl-mfoot .bl-btn { flex: 0 0 auto; }
   `;
   document.head.appendChild(style);
 }
@@ -462,6 +468,7 @@ export class BadlandsTerminalUi {
   private bodyEl: HTMLElement | null = null;
   private tabBtns: Partial<Record<BadlandsTerminalTab, HTMLButtonElement>> = {};
   private clearBtn: HTMLButtonElement | null = null;
+  private resetBtn: HTMLButtonElement | null = null;
   private suspendedForCustomize = false;
   private ignoreNextEsc = false;
 
@@ -510,7 +517,10 @@ export class BadlandsTerminalUi {
         </div>
         <div class="bl-mbody"></div>
         <div class="bl-mfoot">
-          <span>Update your Frame in Procurement between waves or via Customize Loadout, then re-deploy anytime for your new gear.</span>
+          <span>${this.cb.onResetStructures
+            ? 'Resetting structures also clears fires and debris. Your wave, Frame and vehicles stay in play.'
+            : 'Update your Frame in Procurement between waves or via Customize Loadout, then re-deploy anytime for your new gear.'}</span>
+          ${this.cb.onResetStructures ? '<button class="bl-btn bl-reset-btn" type="button">RESET STRUCTURES</button>' : ''}
           <button class="bl-btn ghost bl-clear-btn" type="button">CLEAR UNOCCUPIED VEHICLES</button>
         </div>
       </div>
@@ -519,6 +529,8 @@ export class BadlandsTerminalUi {
     this.wrapEl = wrap;
     this.bodyEl = wrap.querySelector('.bl-mbody');
     this.clearBtn = wrap.querySelector('.bl-clear-btn');
+    this.resetBtn = wrap.querySelector('.bl-reset-btn');
+    this.resetBtn?.addEventListener('click', () => this.resetStructures());
 
     wrap.querySelector('.bl-close-btn')?.addEventListener('click', () => this.close());
     this.clearBtn?.addEventListener('click', () => {
@@ -544,6 +556,12 @@ export class BadlandsTerminalUi {
     this.wrapEl?.classList.add('open');
     this.ctx.events.emit('badlands:modal', { open: true });
     this.renderModal();
+  }
+
+  resetStructures(): void {
+    if (!this.open || !this.cb.onResetStructures || this.ctx.coop?.hosting === false) return;
+    this.cb.onResetStructures();
+    this.close();
   }
 
   /** Re-opens the overlay after returning from the 3D Frame Loadout studio without unpausing in between. */
@@ -574,6 +592,10 @@ export class BadlandsTerminalUi {
     }
 
     const unoccupied = this.cb.unoccupiedVehicleCount();
+    if (this.resetBtn) {
+      this.resetBtn.disabled = this.ctx.coop?.hosting === false;
+      this.resetBtn.textContent = this.resetBtn.disabled ? 'RESET STRUCTURES · HOST ONLY' : 'RESET STRUCTURES';
+    }
     if (this.clearBtn) {
       this.clearBtn.disabled = unoccupied <= 0;
       this.clearBtn.textContent = unoccupied > 0
@@ -769,6 +791,8 @@ export class BadlandsTerminalUi {
     this.wrapEl?.remove();
     this.wrapEl = null;
     this.bodyEl = null;
+    this.resetBtn = null;
+    this.clearBtn = null;
   }
 }
 
@@ -793,6 +817,7 @@ export class BadlandsTerminalController {
     private readonly getUnoccupiedVehicles: () => number,
     terminalPos: readonly [number, number, number] = BADLANDS_TERMINAL,
     private readonly getTiamatStatus: () => BadlandsTiamatStatus = () => DEFAULT_TIAMAT_STATUS,
+    mode: 'badlands' | 'endless_war' = 'badlands',
   ) {
     this.terminalPos = terminalPos;
     this.promptPos = new THREE.Vector3(terminalPos[0], terminalPos[1] + 2.5, terminalPos[2]);
@@ -820,6 +845,15 @@ export class BadlandsTerminalController {
         ctx.events.emit('badlands:clear_vehicles', {});
         ctx.audio?.play?.('ui_confirm');
       },
+      onResetStructures: mode === 'badlands' ? () => {
+        // Reset the map system only. This also removes lingering fuel fires and
+        // rubble that would damage or obstruct the rebuilt structures.
+        if (!ctx.world.reset) return;
+        ctx.world.reset();
+        ctx.events.emit('badlands:structures_reset', {});
+        ctx.hud.feed('BADLANDS STRUCTURES RESTORED', '#38e8ff');
+        ctx.audio?.play?.('ui_confirm');
+      } : undefined,
       frameStatus: () => this.getFrameStatus(),
       tiamatStatus: () => this.getTiamatStatus(),
       unoccupiedVehicleCount: () => this.getUnoccupiedVehicles(),

@@ -3,6 +3,7 @@
  * bogie road wheels, front idlers, rear toothed drive sprockets & upper return rollers that
  * roll continuously with `stride`, plus a sloped central armoured chassis hull & turret pedestal.
  */
+import { braceHull } from '../motion';
 import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
@@ -213,12 +214,14 @@ export function buildTreadsLegs(materials: ModelMaterials, hipsY: number, palett
     }
   }
 
+  let spin = 0;
   return {
     group,
-    pose(stride, _walk, effectiveSink, kneel, collapse, limpSide, _parked, jetMode): void {
+    pose(stride, _walk, effectiveSink, kneel, collapse, limpSide, _parked, jetMode, extra): void {
       // Smooth tank chassis suspension — no walking leg swing!
       const sinkY = clamp(effectiveSink, -1.9, 0.5);
-      turretGroup.position.y = sinkY;
+      turretGroup.position.set(extra?.strike?.right ?? 0, sinkY, -(extra?.strike?.forward ?? 0));
+      turretGroup.rotation.y = extra?.strike?.hips ?? 0;
 
       const suspDip = clamp(effectiveSink * 0.22 - kneel * 0.12 - collapse * 0.18, -0.34, 0.18);
       chassisGroup.position.y = suspDip;
@@ -229,7 +232,11 @@ export function buildTreadsLegs(materials: ModelMaterials, hipsY: number, palett
       );
 
       // Roll all bogie road wheels, idlers, drive sprockets, and return rollers continuously with stride.
-      const baseSpin = -stride * 2.4;
+      braceHull(chassisGroup, extra, 0.73);
+      if (extra?.speed !== undefined) {
+        spin += extra.speed * (extra.moveZ ?? -1) * (extra.dt ?? 0) / 0.35;
+      } else spin = -stride * 2.4;
+      const baseSpin = spin;
       for (let i = 0; i < wheels.length; i++) {
         const entry = wheels[i]!;
         entry.mesh.rotation.x = baseSpin * entry.ratio;

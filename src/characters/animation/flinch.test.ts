@@ -137,6 +137,35 @@ describe('recovering from a physics-led hit', () => {
     }
   });
 
+  it('a sustained load catches with the trailing foot only after the first has landed', () => {
+    for (const mode of ['repeat','reverse','burst','ledge','script','reset']) {
+      const b = body('trooper');
+      const left = worldP(b, H.footL), right = worldP(b, H.footR);
+      const step = (d: THREE.Vector3) => b.anim.braceImpact(H.chest, d, 1.09, shoulder(b,1), { kind:'bullet', lateral:0.112 });
+      step(FRONT);
+      if (mode !== 'burst') b.step(7);
+      step(mode === 'reverse' ? FRONT.clone().negate() : FRONT);
+      if (mode === 'ledge') b.anim.stepSupport = () => NaN;
+      if (mode === 'script') b.anim.scriptPosture(postureShape('stand'));
+      if (mode === 'reset') b.anim.reset();
+      let lift = 0, along = 0, both = 0;
+      for (let i = 0; i < 32; i++) {
+        b.step(1);
+        const l = worldP(b,H.footL), r = worldP(b,H.footR);
+        lift = Math.max(lift,r.y-right.y);
+        if (Math.abs(r.z-right.z)>Math.abs(along)) along = r.z-right.z;
+        both = Math.max(both,Math.min(l.y-left.y, r.y-right.y));
+      }
+      if (mode === 'repeat' || mode === 'reverse') {
+        expect(lift,mode).toBeGreaterThan(0.048);
+        expect(along * (mode === 'reverse' ? 1 : -1),mode).toBeGreaterThan(0.10);
+        expect(both).toBeLessThan(0.035);
+      } else expect(lift,mode).toBeLessThan(0.035);
+      b.step(85);
+      expect(worldP(b,H.footR).distanceTo(right)).toBeLessThan(0.025);
+    }
+  });
+
   it('declines a missing floor and yields to scripts, a plate stop and the comparison switch', () => {
     const old = DevFlags.catchBalance;
     try {

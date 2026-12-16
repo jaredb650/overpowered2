@@ -1,49 +1,8 @@
 import { clamp, damp, smoothstep } from '../../core/math';
 import type { ImpactChain } from './propagation';
-
-/** Kept separate from the gait's planted points. Neither a turn nor the
- * idle walk home can schedule an extra step because of a wider landing.
- * x and z stay in world space until the next ordinary lift. */
-export class SwingOffset {
-  x = 0;
-  z = 0;
-  lift = 0;
-  tried = false;
-  private fromX = 0;
-  private fromZ = 0;
-  private toX = 0;
-  private toZ = 0;
-  private rise = 0;
-  private start = 0;
-
-  begin(): void {
-    this.fromX = this.x;
-    this.fromZ = this.z;
-    this.toX = this.toZ = this.rise = this.start = this.lift = 0;
-    this.tried = false;
-  }
-
-  redirect(phase: number, x: number, z: number, lift: number): void {
-    this.start = phase;
-    this.toX = x;
-    this.toZ = z;
-    this.rise = lift;
-  }
-
-  sample(phase: number): void {
-    if (!this.tried && !this.fromX && !this.fromZ) return;
-    const leave = 1 - smoothstep(0, 1, phase);
-    const arrive = smoothstep(this.start, 1, phase);
-    this.x = this.fromX * leave + this.toX * arrive;
-    this.z = this.fromZ * leave + this.toZ * arrive;
-    this.lift = this.rise * smoothstep(0, 0.26, phase - this.start);
-  }
-
-  clear(): void {
-    this.x = this.z = 0;
-    this.begin();
-  }
-}
+import { Gore9 } from '../../core/gore9';
+import { RecoveryStep as SwingOffset } from './recoveryStep';
+export { SwingOffset };
 
 /** Moving recovery only. The two legs still take their ordinary turns
  * stepping. A wounded leg carries a shock into its next plant, where the
@@ -61,6 +20,17 @@ export class Footing {
   private pressureL = 0;
   private pressureR = 0;
   private physical = -1;
+  serial = 0;
+  private balanceX = 0;
+  private balanceZ = 0;
+  private driftX = 0;
+  private driftZ = 0;
+  private debtX = 0;
+  private debtZ = 0;
+  private springX = 0;
+  private springZ = 0;
+  lean = 0;
+  pitch = 0;
   private across = 0;
   private forward = 0;
   /** Compression on each side, then the slower lateral transfer. */
@@ -81,15 +51,18 @@ export class Footing {
     this.right = clamp(right);
     this.hurt = clamp(hurt);
     this.life = 1.55;
+    this.serial++;
   }
 
   /** How far along the line from right to left ankle the physical capture
    * point lies. Consumed on the following frame, never projected twice. */
-  weight(share: number): void {
+  weight(share: number, x = 0, z = 0): void {
     this.physical = clamp(share);
+    this.balanceX = x;
+    this.balanceZ = z;
   }
 
-  step(dt: number, chain: ImpactChain | undefined, left: boolean, right: boolean, gait: number): void {
+  step(dt: number, chain: ImpactChain | undefined, left: boolean, right: boolean, gait: number, yaw = 0): void {
     if (dt <= 0) return;
     if (gait === 0) this.life = Math.min(this.life, 0.26);
     this.life -= dt;
@@ -98,6 +71,7 @@ export class Footing {
     // In flight neither leg is supporting. On one foot, lean on it. With
     // both down, favour the leg the real body is arriving over.
     const share = this.physical < 0 ? 0.5 : this.physical;
+    const physical = this.physical >= 0;
     this.physical = -1;
     const l = left ? (right ? share : 1) : 0;
     const r = right ? (left ? 1 - share : 1) : 0;
@@ -116,6 +90,29 @@ export class Footing {
       clamp((chain?.kneeLoad(1) ?? 0) + trunk + transfer));
     this.shockR = Math.max(this.shockR * Math.exp(-dt * (1.6 + r * 3.5)),
       clamp((chain?.kneeLoad(-1) ?? 0) + trunk - transfer));
+    if (Gore9.step) {
+      // Retain both components of the predicted centre of pressure.
+      // Clamp an outlier from a body already on its way to the ground.
+      const co = Math.cos(yaw), si = Math.sin(yaw);
+      const sx = physical ? this.balanceX*co - this.balanceZ*si : 0;
+      const sz = physical ? this.balanceZ*co + this.balanceX*si : 0;
+      const shock = Math.max(this.shockL, this.shockR, 0.42*this.hurt);
+      const gain = w * shock;
+      this.driftX = damp(this.driftX, clamp(sx * 6.5,-1,1)*gain, 20, dt);
+      this.driftZ = damp(this.driftZ, clamp(sz * 4.8,-1,1)*gain, 17, dt);
+      // The loading foot brakes the pelvis. The trunk swings past it on
+      // a damped spring. Drive this target only, never kick the rag twice.
+      const weight = clamp(this.pressureL + this.pressureR);
+      const bx = (0.19*this.driftX + 0.09*transfer*gain) * weight;
+      const bz = (0.21*this.driftZ + 0.07*trunk*gain) * weight;
+      const spring = 260, inv = 1/(1 + dt*(14 + dt*spring));
+      this.springX = (this.springX + dt*spring*(bx-this.debtX))*inv;
+      this.springZ = (this.springZ + dt*spring*(bz-this.debtZ))*inv;
+      this.debtX += dt*this.springX;
+      this.debtZ += dt*this.springZ;
+      this.lean = this.debtX*w;
+      this.pitch = this.debtZ*w;
+    }
     const yieldL = clamp(this.shockL + 0.83 * this.left) * w;
     const yieldR = clamp(this.shockR + 0.83 * this.right) * w;
     this.bendL = damp(this.bendL, yieldL * this.pressureL, 18, dt);
@@ -140,10 +137,10 @@ export class Footing {
     const other = side > 0 ? this.bendR : this.bendL;
     const drag = clamp(own) * w, catchUp = clamp(other * 1.4 + this.across * side) * w;
     if (Math.max(drag, catchUp) < 0.16) return false;
-    const outward = 0.115 * catchUp + 0.024 * drag;
+    const outward = 0.115 * catchUp + 0.024 * drag + 0.084 * Math.max(0,side*this.driftX);
     const along = 0.035 * catchUp - 0.08 * drag;
     out.x = side * Math.max(0, outward + vx * along * side);
-    out.z = vz * along + 0.058 * this.forward;
+    out.z = vz * along + 0.058 * this.forward + 0.084*this.driftZ;
     out.lift = 0.56 * catchUp - 0.67 * drag;
     return true;
   }
@@ -153,6 +150,8 @@ export class Footing {
       this.stepL.clear();
       this.stepR.clear();
     }
+    this.serial = this.balanceX = this.balanceZ = this.driftX = this.driftZ = 0;
+    this.lean = this.pitch = this.debtX = this.debtZ = this.springX = this.springZ = 0;
     this.life = this.left = this.right = this.hurt = 0;
     this.shockL = this.shockR = this.pressureL = this.pressureR = 0;
     this.physical = -1;
@@ -168,6 +167,6 @@ declare module '../../core/contracts' {
     loadLegs?(left: number, right: number, hurt: number): boolean;
     readonly adjustingFooting?: boolean;
     /** Capture point projected between the physical ankles, 1 at the left. */
-    weightOnLeft?(share: number): void;
+    weightOnLeft?(share: number, x?: number, z?: number): void;
   }
 }

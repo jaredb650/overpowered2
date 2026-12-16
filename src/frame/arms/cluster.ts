@@ -196,7 +196,7 @@ export class ClusterArmGun implements FrameArmGun {
 
     // Muzzle blast + canister streak to standoff burst point.
     u.rounds?.flash?.(_muzzle, 2.4, 0.09, 10, 11, 7, 3);
-    fx?.muzzleFlash?.(_muzzle, _bore, 'autocannon');
+    fx?.muzzleFlash?.(_muzzle, _bore, 'autocannon', { source: u.arm });
     fx?.tracer?.(_muzzle, _burst, 'heavy');
     fx?.smoke?.(_v.copy(_muzzle).addScaledVector(_bore, 2.2), 0xa8aeb6, 1.5, 1.2);
     fx?.sparks?.(_v.copy(_muzzle).addScaledVector(_bore, 0.5), _bore, 16, '#ffbb55');

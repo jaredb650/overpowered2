@@ -16,12 +16,33 @@ describe('Frame melee timing', () => {
     expect(melee.index).toBe(0);
   });
 
+  it.each([30, 60, 144])('contacts once at full extension and recovers after a kick at %i Hz', hz => {
+    const m = new FrameMelee();
+    const events: string[] = [];
+    for (let i = 0; i < hz; i++) {
+      const event = m.step(1 / hz, i === 0, false, true);
+      if (event) events.push(event);
+      m.pose(new THREE.Group(), new THREE.Group(), new THREE.Group(), 0);
+      if (event === 'kickImpact') {
+        expect(i / hz).toBeGreaterThanOrEqual(0.16);
+        expect(i / hz).toBeLessThan(0.16 + 1 / hz);
+        expect(m.stance.boot).toBe(1);
+        expect(m.stance.knee).toBe(0);
+        m.landed = true;
+      }
+    }
+    expect(events).toEqual(['kick', 'kickImpact']);
+    expect(m.active).toBe(false);
+    expect(m.stance.boot).toBe(0);
+  });
+
   it('cannot accidentally turn a held attack into a boost kick or carry a queued attack across a reset', () => {
     const melee = new FrameMelee();
     expect(melee.step(0, false, true, true)).toBeNull();
     expect(melee.step(0, true, true, true)).toBe('kick');
     expect(melee.step(0.1, true, true, true)).toBeNull();
-    expect(melee.step(0.6, true)).toBe('start');
+    expect(melee.step(0.06)).toBe('kickImpact');
+    expect(melee.step(0.54, true)).toBe('start');
     expect(melee.step(0.15)).toBe('impact');
     melee.step(0.18, true);
     melee.reset();

@@ -383,6 +383,34 @@ describe('barrels and props are one world in co-op', () => {
     game.dispose();
   });
 
+  it('rebuilds Badlands for both guests and drops glass breaks queued before the reset', async () => {
+    const { game, all, run, host, a } = await table();
+    for (const s of all) {
+      Object.assign(s.seat.session, { match: { ...s.seat.session.match, mode: 'badlands' } });
+      s.objects.destruction.addCluster({
+        id: 'hall', tag: 'hall', kind: 'freightHall', nodes: [0, 1].map(i => ({
+          id: 'pane-' + i, pos: [10 + i * 3, 2, 7], half: [1, 1, 0.03], mat: 'glass', hp: 15, tier: 0, anchored: true, kind: 'wall',
+        })),
+      });
+    }
+    const pane = (s: Side, i: number) => s.objects.destruction.getCluster('hall')!.getNode('pane-' + i)!;
+    host.objects.shatterGlass(pane(host, 0).staticCollider, V(10, 2, 7));
+    run(0.1);
+    expect(all.every(s => !pane(s, 0).staticCollider)).toBe(true);
+    a.ctx.events.emit('badlands:structures_reset', {});
+    run(0.1);
+    expect(all.every(s => !pane(s, 0).staticCollider)).toBe(true);
+    host.objects.shatterGlass(pane(host, 1).staticCollider, V(13, 2, 7));
+    host.objects.reset();
+    host.ctx.events.emit('badlands:structures_reset', {});
+    run(0.2);
+    for (const s of all) for (const i of [0, 1]) {
+      expect(pane(s, i).state).toBe('intact');
+      expect(pane(s, i).staticCollider).not.toBeNull();
+    }
+    game.dispose();
+  });
+
   it('restores rejected structural glass after the host corrects a guest', async () => {
     const { game, all, run, a } = await table(1);
     const nodes = all.map(s => s.objects.destruction.addCluster({

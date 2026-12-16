@@ -28,6 +28,10 @@ interface Armed {
   readonly muzzle: THREE.Object3D | null;
 }
 
+export function muzzleSocket(e: Enemy): THREE.Object3D | undefined {
+  return e.maim.gunArm ? (e.char as unknown as Armed).muzzle ?? undefined : undefined;
+}
+
 export const hasGun = (e: Enemy): boolean => e.maim.gunArm;
 
 /**
@@ -35,8 +39,8 @@ export const hasGun = (e: Enemy): boolean => e.maim.gunArm;
  * turret) fall back on the bone, and a shooter whose gun arm is gone fires the sidearm from the other hand.
  */
 export function muzzleOf(e: Enemy, out: THREE.Vector3): THREE.Vector3 {
-  const muzzle = (e.char as unknown as Armed).muzzle;
-  if (muzzle && e.maim.gunArm) return muzzle.getWorldPosition(out);
+  const muzzle = muzzleSocket(e);
+  if (muzzle) return muzzle.getWorldPosition(out);
   const bone = e.char.bones[e.maim.gunArm ? e.def.muzzleBone : B.handL];
   if (!bone) return out.copy(e.center);
   bone.getWorldPosition(out);
@@ -323,7 +327,7 @@ export function gun(t: GunTuning): AttackDef {
         damage: grazed(w, t.damage * e.damageMul), source: t.source ?? e.id,
         tracer: t.tracer ?? 'enemy', lifetime: 3, shooter: e,
       });
-      w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle);
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle, muzzleSocket(e));
       w.ctx.audio.play(t.sound, { position: _muzzle, volume: t.volume ?? 1, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
       e.char.anim.play('shoot', 1.4);
     },
@@ -382,7 +386,7 @@ export function shotgun(t: ShotgunTuning): AttackDef {
           damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 1.2, shooter: e,
         });
       }
-      w.ctx.combat.enemyMuzzle(_muzzle, _a, 'shotgun');
+      w.ctx.combat.enemyMuzzle(_muzzle, _a, 'shotgun', muzzleSocket(e));
       w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitchJitter: 0.08 });
       e.char.anim.play('shoot', 0.8);
     },
@@ -442,7 +446,7 @@ export function rocket(t: RocketTuning): AttackDef {
         explosion: { radius: t.radius, damage: t.damage * e.damageMul, kind: 'enemy', selfDamage: 1 },
         lifetime: 6.5, homing: inVehicle ? Math.max(t.homing ?? 0, 1.95) : (t.homing ?? 0), shooter: e,
       });
-      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket');
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket', muzzleSocket(e));
       w.ctx.audio.play('enemy_rocket_fire', { position: _muzzle, pitchJitter: 0.08 });
     },
     end(e, w) {
@@ -579,7 +583,7 @@ export function sniperShot(t: SniperTuning): AttackDef {
       w.ctx.combat.fireRay(_muzzle, _dir, {
         damage: t.damage * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e,
       });
-      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe');
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
       w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
       e.char.anim.play('shoot', 0.8);
       e.shotsFired++;
@@ -645,7 +649,7 @@ export function stream(t: StreamTuning): AttackDef {
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy',
         damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 2, shooter: e,
       });
-      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'minigun');
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'minigun', muzzleSocket(e));
     },
   };
 }

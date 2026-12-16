@@ -15,6 +15,7 @@
  *         `180` dmg, `160` knockback, costs `20` heat).
  */
 import * as THREE from 'three';
+import { armStrike } from './motion';
 import type { Ctx, DamageInfo, LoopHandle, PlayOptions } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp } from '../../core/math';
@@ -86,6 +87,7 @@ export class ShieldArmGun implements FrameArmGun {
   private perfectTimer = 0;
   private bashCooldown = 0;
   private bashAnim = 0;
+  private landed = false;
   private lastSide: ArmSide = 'left';
   private humLoop: LoopHandle | null = null;
 
@@ -169,7 +171,7 @@ export class ShieldArmGun implements FrameArmGun {
         this.perfectTimer = spec.perfectWindow;
         audio?.play?.('frame_ready', { pitch: 1.08, volume: 0.72 });
         u.arm.muzzle(_origin);
-        u.onNews?.('shield', [1, _origin.x, _origin.y, _origin.z]);
+        u.onNews?.('shield', [1, _origin.x, _origin.y, _origin.z, u.side === 'left' ? 1 : -1]);
       } else {
         this.perfectTimer = Math.max(0, this.perfectTimer - dt);
       }
@@ -193,8 +195,7 @@ export class ShieldArmGun implements FrameArmGun {
       this.stateObj.reduction = perfect ? spec.perfectReduction : spec.reduction;
       this.stateObj.side = u.side;
 
-      const bashPush = this.bashAnim > 0 ? -0.85 * (this.bashAnim / 0.24) : 0;
-      u.arm.setPose?.(u.side === 'left' ? -0.55 : 0.55, 0.08, 0, 0.35 + bashPush);
+      armStrike(u.arm, u.side, this.bashAnim > 0 ? 'bash' : 'guard', 0.24 - this.bashAnim, 0.24, 0, this.landed);
       u.arm.setActive?.(perfect ? 1 : 0.72, this.mode === 'BUCKLER' ? 1 : 0);
     } else {
       if (this.active) {
@@ -203,7 +204,8 @@ export class ShieldArmGun implements FrameArmGun {
       if (this.heatValue > 0) {
         this.heatValue = Math.max(0, this.heatValue - ENERGY_SHIELD.coolRate * energyMult * dt);
       }
-      u.arm.setPose?.(0, 0, 0, 0);
+      if (this.bashAnim > 0) armStrike(u.arm, u.side, 'bash', 0.24 - this.bashAnim, 0.24, 0, this.landed);
+      else u.arm.setPose?.(0, 0, 0, 0);
       u.arm.setActive?.(0, this.mode === 'BUCKLER' ? 1 : 0);
     }
   }
@@ -247,7 +249,8 @@ export class ShieldArmGun implements FrameArmGun {
 
     world?.objects?.damageExplosivesInRadius?.(_at, B.reach, B.damage, 'frame_shield_bash');
     const vehicles = enemies?.vehicles?.frameBlow?.(_at, B.reach, B.damage, _fwd, 'frame_shield_bash') ?? 0;
-    if (struck || vehicles) {
+    this.landed = struck > 0 || vehicles > 0;
+    if (this.landed) {
       hud?.hitMarker?.('body');
       this.ctx.time?.hitStop?.(0.035);
     }
@@ -267,11 +270,12 @@ export class ShieldArmGun implements FrameArmGun {
     this.bashCooldown = B.cooldown;
     this.bashAnim = 0.24;
     this.heatValue = Math.min(ENERGY_SHIELD.maxHeat, this.heatValue + B.heatCost);
-    u.onNews?.('shield', [2, _at.x, _at.y, _at.z, _fwd.x, _fwd.y, _fwd.z]);
+    u.onNews?.('shield', [2, _at.x, _at.y, _at.z, _fwd.x, _fwd.y, _fwd.z, u.side === 'left' ? 1 : -1]);
     return true;
   }
 
   idleUpdate(dt: number): void {
+    this.bashAnim = 0;
     this.dropShield();
     if (this.bashCooldown > 0) this.bashCooldown = Math.max(0, this.bashCooldown - dt);
     if (this.overheated) {

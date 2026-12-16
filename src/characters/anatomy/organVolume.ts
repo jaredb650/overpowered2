@@ -17,22 +17,38 @@ export interface OrganVolume {
   stride: number;
   width: number;
   grain: Float32Array;
+  /** Original per-column tint on a piece first opened after release. */
+  colors?: Float32Array;
 }
 
 const cache = new WeakMap<BufferGeometry, OrganVolume[]>();
+const loose = new WeakMap<BufferGeometry, OrganVolume>();
+
+/** A clean piece can leave the character before any fitted patch exists.
+ * Use the welded instance surface, with its own origin and asymmetry.
+ * Build the four radial levels only when the first opening is requested. */
+export function looseVolume(g: BufferGeometry, id: number): OrganVolume {
+  let volume = loose.get(g);
+  if (!volume) {
+    volume = fitOrgan(g, id, 0, g.attributes.position!.count, 0, true);
+    loose.set(g, volume);
+  }
+  return volume;
+}
 const apex = new V(), pos = new V();
 const levels = [1, 0.78, 0.53, 0.27];
 
-function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, offset: number): OrganVolume {
+function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, offset: number, free = false): OrganVolume {
   const { position, aIn } = g.attributes;
-  const centre = new V().fromBufferAttribute(position!, source)
+  const colors: number[] | undefined = free ? [] : undefined;
+  const centre = free ? new V() : new V().fromBufferAttribute(position!, source)
     .addScaledVector(apex.fromBufferAttribute(aIn!, source), 1/0.3);
   const bounds = new V(), ids = new Uint16Array(end - source);
   const verts: number[] = [], tris: number[] = [];
   let top = -1, base = -1, radius = 0;
   for (let n = source; n < end; n++) {
     pos.fromBufferAttribute(position!, n).sub(centre);
-    const pole = pos.x*pos.x + pos.z*pos.z < 1e-10;
+    const pole = !free && pos.x*pos.x + pos.z*pos.z < 1e-10;
     const previous = pos.y > 0 ? top : base;
     if (pole && previous >= 0) { ids[n - source] = previous; continue; }
     const index = verts.length / 3;
@@ -44,7 +60,12 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
     bounds.set(Math.max(Math.abs(pos.x), bounds.x), Math.max(Math.abs(pos.y), bounds.y), Math.max(Math.abs(pos.z), bounds.z));
     radius = Math.max(radius, pos.length());
     verts.push(pos.x, pos.y, pos.z);
+    if (colors) {
+      const color = g.attributes.color!;
+      colors.push(color.getX(n), color.getY(n), color.getZ(n));
+    }
   }
+  if (free) g.boundingBox!.getSize(bounds).multiplyScalar(0.5);
 
   const midpoints = new Map<number, number>();
   const half = (a: number, b: number) => {
@@ -53,7 +74,10 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
     if (mid === undefined) {
       mid = verts.length / 3;
       midpoints.set(key, mid);
-      for (let j = 0; j < 3; j++) verts.push((verts[3*a+j] + verts[3*b+j]) * 0.5);
+      for (let j = 0; j < 3; j++) {
+        verts.push((verts[3*a+j] + verts[3*b+j]) * 0.5);
+        if (colors) colors.push((colors[3*a+j] + colors[3*b+j]) * 0.5);
+      }
     }
     return mid;
   };
@@ -94,7 +118,8 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
     }
     tets[j++] = a; tets[j++] = b; tets[j++] = c; tets[j++] = last;
   }
-  return { id, source, centre, bounds, radius, points, width, grain, faces: Uint16Array.from(tris), tets, stride };
+  return { id, source, centre, bounds, radius, points, width, grain, faces: Uint16Array.from(tris), tets, stride,
+    colors: colors && Float32Array.from(colors) };
 }
 
 /** Called on demand. The immutable fit is shared by all instances of

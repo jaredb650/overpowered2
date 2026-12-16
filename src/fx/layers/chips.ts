@@ -85,6 +85,14 @@ void main() {
   vec3 world = pos + local;
   world.y = max(world.y, aF.y + s * 0.15);
 
+  #ifdef CASING
+  // A sky reflection slides across the faces as the brass tumbles.
+  vec3 reflected = reflect(normalize(pos - cameraPosition), n);
+  float sky = smoothstep(-0.18, 0.4, reflected.y);
+  float strip = exp(-abs(reflected.y - 0.43) * 13.0);
+  vec3 col = aC.rgb * (0.14 + 0.48 * sky) + vec3(1.18, 0.87, 0.51) * strip;
+  col *= 1.0 - 0.64 * abs(normal.y);
+  #else
   // One flat value per face: facets read, but there is still no gradient inside any of them.
   float shade = 1.0 + uFacet * dot(n, vec3(0.267, 0.802, 0.535));
   vec3 col = aC.rgb * shade;
@@ -95,6 +103,7 @@ void main() {
   vec3 heated = col * uGlintGain;
   heated.g = min(heated.g + abs(col.r - col.b) * 0.6, max(heated.r, heated.b) * 0.85);
   col = mix(col, heated, smoothstep(1.02, 1.08, peak) * step(uGlint, faces));
+  #endif
   vColor = applyFog(col, depth);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
@@ -153,14 +162,16 @@ export class ChipLayer {
     };
     // Opaque output, but drawn in the transparent pass: fire sprites do not write depth, so this
     // puts chips on top of the fireball they burst out of, and after the fog so heat stays legible.
-    const material = new THREE.ShaderMaterial({
+    const params = {
       defines: this.deflection ? { GEAR_DEFLECT: 1 } : {},
       vertexShader: VERT, fragmentShader: FRAG, uniforms: shared, transparent: true, depthWrite: true, blending: THREE.NoBlending,
-    });
+    };
+    const material = new THREE.ShaderMaterial(params);
+    const casing = new THREE.ShaderMaterial({ ...params, defines: { ...params.defines, CASING: 1 } });
 
     const make = (shape: ChipShape, geometry: THREE.BufferGeometry) => {
       const ring = new InstanceRing(geometry, CAPS[shape], ATTRS, true);
-      const mesh = new THREE.Mesh(ring.geometry, material);
+      const mesh = new THREE.Mesh(ring.geometry, shape === 'casing' ? casing : material);
       mesh.frustumCulled = false;
       mesh.visible = false;
       mesh.renderOrder = ORDER.chips;

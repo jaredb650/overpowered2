@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type DamageInfo, type PhysicsSystem, type RayHit } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { rand, randomUnit } from '../core/math';
-import { muzzleOf } from '../enemies/attacks';
+import { muzzleOf, muzzleSocket } from '../enemies/attacks';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Ally } from './ally';
 import { SURFACE_SOUND } from '../weapons/data';
@@ -126,7 +126,7 @@ export class AllyGuns {
       }
     }
     _dir.subVectors(target, _muzzle).normalize();
-    fx.muzzleFlash(_muzzle, _dir, g.muzzle);
+    fx.muzzleFlash(_muzzle, _dir, g.muzzle, { source: muzzleSocket(e), world: true });
     audio.play(g.sound, { position: _muzzle, pitch: g.pitch, pitchJitter: 0.06, volume: 0.85 });
     // Co-op host: a guest hears and sees the garrison fire, a few shots a second at most so the enemy's own keep their share of the wire.
     const world = this.ctx.coop?.world;

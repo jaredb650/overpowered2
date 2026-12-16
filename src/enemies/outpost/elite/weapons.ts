@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { MuzzleKind } from '../../../core/contracts';
 import { clamp, rand, randomUnit } from '../../../core/math';
 import type { AiWorld } from '../../aiWorld';
-import { flamer, hasGun, melee, muzzleOf } from '../../attacks';
+import { flamer, hasGun, melee, muzzleOf, muzzleSocket } from '../../attacks';
 import type { AttackDef, AttackToken } from '../../brain';
 import type { Enemy } from '../../Enemy';
 import { aimRound, interceptPoint, missRadius } from '../aim';
@@ -125,7 +125,7 @@ function bullet(e: Enemy, w: AiWorld, damage: number, speed: number, flash: Muzz
     });
     s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
   }
-  if (flash) w.ctx.combat.enemyMuzzle(_muzzle, _dir, flash);
+  if (flash) w.ctx.combat.enemyMuzzle(_muzzle, _dir, flash, muzzleSocket(e));
 }
 
 interface BurstSpec {
@@ -307,7 +307,7 @@ const shotgun: AttackDef = {
           origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: G.shotgun.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6, shooter: e,
         });
       }
-      w.ctx.combat.enemyMuzzle(_muzzle, _target, 'shotgun');
+      w.ctx.combat.enemyMuzzle(_muzzle, _target, 'shotgun', muzzleSocket(e));
       s?.squad.outpost.suppression.round(_muzzle, _target, e.hasLos);
     }
     w.ctx.audio.play('enemy_shotgun', { position: _muzzle, pitch: 1.08, pitchJitter: 0.08 });
@@ -361,7 +361,7 @@ const rocket: AttackDef = {
       explosion: { radius: G.rocket.radius, damage, kind: 'enemy', selfDamage: 1 }, lifetime: air ? 6.5 : 5, homing: 0, shooter: e,
     });
     foe?.blast(_target, G.rocket.radius, damage, _muzzle.distanceTo(_target) / speed, e.id);
-    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket');
+    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket', muzzleSocket(e));
     w.ctx.audio.play('enemy_rocket_fire', { position: _muzzle, pitchJitter: 0.08 });
   },
   end: releaseLaser,
@@ -414,7 +414,7 @@ const marksman: AttackDef = {
     w.ctx.combat.fireRay(_muzzle, _dir, {
       damage: (still ? G.marksman.still : G.marksman.damage) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e,
     });
-    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe');
+    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
     s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.8);

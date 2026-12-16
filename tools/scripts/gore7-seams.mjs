@@ -25,6 +25,9 @@ export default async function seams(page, { outDir }) {
   });
   await fitRange(page);
   const opt = {
+    repeat: (process.env.REOPEN || '').split(',').filter(Boolean).map(Number),
+    aim: (process.env.AIM || '0,0,0').split(',').map(Number),
+    lift: +(process.env.LIFT ?? 0.064),
     eject: !!process.env.EJECT, track: !!process.env.TRACK,
     solid: !!process.env.SOLID, slice: !!process.env.SLICE, tilt: +(process.env.TILT ?? 0.29),
     x: +(process.env.X ?? -0.048), y: +(process.env.Y ?? 1.39),
@@ -71,26 +74,50 @@ export default async function seams(page, { outDir }) {
           along, travel: along, traverse: true, length: 0.13, radius: 0.012, depth: 0.08, ragged: 0.22 });
       } else if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius, o.family);
       if (o.eject && tick === o.n * o.spacing) {
-        origin = c.organInjuries;
+        origin = c.organInjuries?.map(({ surface, ...rest }) => ({ ...rest,
+          section: surface && [surface.lining.length, surface.faces.length / 3] }));
         ctx.gore.blowOut(c, { source: 'harrow', amount: 200, type: 'bullet', bone: 2,
           point: target.clone().addScaledVector(axis, -0.23),
           dir: axis.clone().addScaledVector(side, -0.23).normalize(), force: 1 });
         piece = ctx.gore.chunks.aliveOrgans.at(-1);
         if (!piece) throw Error('Missing spill');
       }
-      let spill;
+      let spill, follow;
       if (piece) {
         ctx.physics.step(1 / o.hz);
         ctx.gore.chunks.update(1 / o.hz);
         if (o.track) {
           camera.position.copy(piece.p).addScaledVector(axis, o.setback).addScaledVector(side, o.yaw);
-          camera.position.y += 0.064;
+          camera.position.y += o.lift;
           camera.lookAt(piece.p);
           camera.updateMatrixWorld();
         }
+        if (o.repeat.length) {
+          ctx.time.dt = ctx.time.realDt = 1 / o.hz;
+          ctx.time.frame++;
+          const k = o.repeat.indexOf(tick);
+          if (k >= 0 && piece.alive) {
+            const dir = piece.p.clone().addScaledVector(side, o.aim[k] ?? 0).sub(camera.position).normalize();
+            const chunks = ctx.gore.chunks;
+            const distance = chunks.raycastOrgan(camera.position, dir, 1.8);
+            follow = { distance, same: chunks.organHit === piece, resting: piece.restedAt >= 0 };
+            if (distance >= 0 && follow.same) {
+              const point = camera.position.clone().addScaledVector(dir, distance);
+              ctx.gore.damageCorpse({ handle: chunks.organHit, bone: -1, point, normal: dir.clone().negate() },
+                { type: 'bullet', source: 'range', point, dir, amount: 44, force: 1 });
+            }
+          }
+          ctx.fx.update();
+        }
         const damage = ctx.gore.chunks.meshes.get(piece.kind).geometry.attributes.aOrganDamage;
         const slot = piece.slot * 4;
-        spill = { kind: piece.kind, gone: c.organsGone, origin, p: piece.p.toArray(), q: piece.q.toArray(),
+        const detail = piece.detail;
+        spill = { alive: piece.alive, cuts: detail?.section?.material?.cuts, loss: detail?.section?.material?.loss,
+          follow, kind: piece.kind, gone: c.organsGone, origin, p: piece.p.toArray(), q: piece.q.toArray(),
+          elements: detail?.flex?.volume.length, displacement: detail?.flex?.peak, steps: detail?.flex?.steps,
+          detailed: detail?.mesh.visible, indices: detail?.mesh.geometry.drawRange.count,
+          hidden: ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16 + 1] === 0 &&
+            ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16] === 0,
           cut: damage && Array.from(damage.array.slice(slot, slot+4)) };
       }
       r.render();
@@ -135,7 +162,14 @@ export default async function seams(page, { outDir }) {
     if (o.sheet) {
       while (tick <= o.start) step();
       for (const item of document.querySelectorAll('body > :not(canvas)')) if (!item.contains(surface)) item.style.display = 'none';
-      requestAnimationFrame(function update() { step(); requestAnimationFrame(update); });
+      // The live sheet only needs its entry pose. Keep its child-process
+      // JSON small and avoid accumulating samples for the rest of the take.
+      samples.splice(0, samples.length - 1);
+      requestAnimationFrame(function update() {
+        samples.length = 0;
+        step();
+        requestAnimationFrame(update);
+      });
     } else {
       const end = (o.n - 1) * o.spacing + o.tail;
       while (tick < end) step();

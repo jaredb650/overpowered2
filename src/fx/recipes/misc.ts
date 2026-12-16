@@ -22,11 +22,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 const PULSE = 1.32;
 
 /** `size` is the final diameter in meters. Large rings become round shock fronts on a slower clock. */
-export function ring(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size = PULSE): void {
+export function ring(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, color: THREE.ColorRepresentation, size = PULSE, style?: 'pressure'): void {
   hotInto(_c, color, 3.5);
   _p.copy(dir).normalize();
   const { x, y, z } = position;
-  if (size <= PULSE * 1.5) {
+  if (style === 'pressure') {
+    core.waves.add(x, y, z, _p.x, _p.y, _p.z, _c, 0.07, core.now, 0.115, Math.max(size, PULSE) * 0.5, 0.48, 1, -0.25);
+  } else if (size <= PULSE * 1.5) {
     core.trailRings.add(x, y, z, _p.x, _p.y, _p.z, _c, 0.75, core.now, 0.1, Math.max(size, PULSE) * 0.5);
   } else {
     const life = clamp(0.16 + size * 0.008, 0.16, 0.9);
@@ -44,29 +46,24 @@ export function sparks(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3
 const _hsl = { h: 0, s: 0, l: 0 };
 const _col = new THREE.Color();
 
-/** Above this a cube stops being a trail dot and starts being a translucent box. */
-const CUBE_LIMIT = 1.2;
+/** Large clouds share the impact layer. Smaller trails use the separate exhaust budget. */
+const CLOUD_SIZE = 1.2;
 
-/**
- * The first game's createSmokeParticle: one axis-aligned cube puff that drifts up and spreads.
- * Saturated colours are fire, Hellfire's orange trail, and keep their heat; greys are plain smoke.
- * Callers also use this for landing clouds several meters across, and those get real billows.
- */
 export function smokePuff(core: FxCore, position: THREE.Vector3, color: THREE.ColorRepresentation = 0x888888, size = 0.5, seconds = 1): void {
   _col.set(color).getHSL(_hsl);
   const peak = Math.max(_col.r, _col.g, _col.b);
   const isFire = _hsl.s > 0.45 && peak >= 0.45;
   if (!isFire && _hsl.l < 0.15) _col.setHSL(_hsl.h, Math.min(_hsl.s, 0.2), 0.15);
   hotInto(_c, _col, isFire ? 1.15 : 0.92);
-  if (size > CUBE_LIMIT) {
+  if (size > CLOUD_SIZE) {
     const s = core.smoke;
-    s.begin(_c, 0.3, core.birth, seconds, size * 0.6, size * 1.15, 2, 0.6, 0.26, SmokeMode.Lit);
+    s.begin(_c, 0.3, core.birth, seconds, size * 0.6, size * 1.15, 2, 0.6, 0.26, isFire ? SmokeMode.Energy : SmokeMode.Soot);
     s.add(position.x, position.y, position.z, rand(-0.4, 0.4), rand(0.4, 1.2), rand(-0.4, 0.4), rand(-0.4, 0.4));
     return;
   }
-  core.puffs.add(
+  core.puffs.puff(
     position.x + rand(-0.05, 0.05), position.y + rand(-0.05, 0.05), position.z + rand(-0.05, 0.05),
-    rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), _c, 0.55, core.birth, seconds, size,
+    rand(-0.25, 0.25), rand(0.5, 1.5), rand(-0.25, 0.25), _c, 0.55, core.birth, seconds, size, isFire,
   );
 }
 

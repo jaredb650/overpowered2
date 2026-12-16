@@ -4,12 +4,12 @@
  * and oversized broad hydraulic stomp pads.
  */
 import * as THREE from 'three';
+import { buildPistonLegs } from './struts';
 import { grille, shell } from './armor';
-import { clamp } from '../../core/math';
 import { ModelBuilder, type ModelMaterials } from '../../progression/modelkit';
 import {
   ACROSS, AMBER, BRASS, DARK, FLAT, GUNMETAL, IRON, OBSIDIAN, PLATE, STEEL,
-  frameBuilder, ngon, prism, type FramePalette, type LegsVisual,
+  ngon, prism, type FramePalette, type LegsVisual,
 } from './shared';
 
 const HIP_DROP = 0.26;
@@ -75,7 +75,7 @@ function buildThigh(b: ModelBuilder, s: number): void {
   b.glow(new THREE.BoxGeometry(0.62, 0.055, 0.035), AMBER, 3.8, { at: [0, KNEE_Y + 0.24, KNEE_Z - 0.96] });
 }
 
-function buildUpperSleeve(b: ModelBuilder, s: number): void {
+function buildUpperSleeve(b: ModelBuilder, s: number, footY: number): void {
   // Squared-off armoured pile-driver outer sleeve housing (open channels reveal the bright rams inside).
   b.solid(prism([
     [-0.44, -0.92], [0.44, -0.92], [0.48, 0.76], [-0.48, 0.76],
@@ -100,9 +100,8 @@ function buildUpperSleeve(b: ModelBuilder, s: number): void {
   grille(b, 0, -0.91, -0.61, 0.48, 0.28);
   // Side caution beacon strip on outer sleeve.
   b.glow(new THREE.BoxGeometry(0.04, 0.06, 0.64), AMBER, 3.6, { at: [s * 0.6, -1.32, 0.2] });
-}
 
-function buildPileDriverFoot(b: ModelBuilder, footY: number): void {
+  // Pistons follow the shin into the ankle bearing even when the sole rolls up for a kick.
   const padTop = footY + 0.48;
   // Bright gleaming twin front + rear telescoping hydraulic pile-driver rams rising into sleeve.
   for (const rs of [-1, 1]) {
@@ -114,6 +113,11 @@ function buildPileDriverFoot(b: ModelBuilder, footY: number): void {
   b.cyl(0.24, 0.26, 1.35, 14, STEEL, { at: [0, padTop + 0.54, 0.18] });
   b.cyl(0.32, 0.32, 0.28, 14, IRON, { at: [0, padTop + 0.08, 0.18] });
 
+  b.cyl(0.21, 0.21, 0.81, 12, IRON, { at: [0, footY + 0.36, 0.18], rot: [0, 0, Math.PI / 2] });
+}
+
+function buildPileDriverFoot(b: ModelBuilder): void {
+  const footY = -0.36;
   // Oversized broad hydraulic stomp pad — sole flush at y = footY (world y = 0.0).
   b.solid(prism([
     [-0.94, -0.18], [1.02, -0.18], [0.88, 0.26], [-0.82, 0.26],
@@ -140,87 +144,7 @@ function buildPileDriverFoot(b: ModelBuilder, footY: number): void {
   b.glow(new THREE.BoxGeometry(0.68, 0.045, 0.035), AMBER, 3.0, { at: [0, footY + 0.26, 1.14] });
 }
 
-interface HeavySide {
-  readonly hip: THREE.Group;
-  readonly shin: THREE.Group;
-  readonly ram: THREE.Group;
-  readonly side: -1 | 1;
-}
-
 export function buildHeavyLegs(materials: ModelMaterials, hipsY: number, palette?: FramePalette): LegsVisual {
-  const group = new THREE.Group();
-  group.name = 'frame.legs.heavy';
-
-  const pelvisBuilder = frameBuilder(palette);
-  buildPelvis(pelvisBuilder, hipsY);
-  const pelvisGroup = materials.group(pelvisBuilder);
-  group.add(pelvisGroup);
-
-  const hipBaseY = hipsY - HIP_DROP;
-  const footY = -(hipBaseY + KNEE_Y);
-  const sides: HeavySide[] = [];
-
-  for (const s of [-1, 1] as const) {
-    const hip = new THREE.Group();
-    hip.position.set(s * 1.24, hipBaseY, 0.16);
-    const thighB = frameBuilder(palette);
-    buildThigh(thighB, s);
-    hip.add(materials.group(thighB));
-
-    const shin = new THREE.Group();
-    shin.position.set(0, KNEE_Y, KNEE_Z);
-    const sleeveB = frameBuilder(palette);
-    buildUpperSleeve(sleeveB, s);
-    shin.add(materials.group(sleeveB));
-
-    const ram = new THREE.Group();
-    const footB = frameBuilder(palette);
-    buildPileDriverFoot(footB, footY);
-    ram.add(materials.group(footB));
-    shin.add(ram);
-
-    hip.add(shin);
-    group.add(hip);
-    sides.push({ hip, shin, ram, side: s });
-  }
-
-  return {
-    group,
-    pose(stride, walk, effectiveSink, kneel, collapse, limpSide, parked, jetMode): void {
-      const w = clamp(walk);
-      const sinkY = clamp(effectiveSink * 0.85, -1.9, 0.45);
-      pelvisGroup.position.y = sinkY;
-      pelvisGroup.rotation.x = jetMode ? -0.25 : collapse * 0.26;
-
-      // Telescoping pile-driver ram compression under landing/stomp/kneel load.
-      const ramCompress = clamp(-effectiveSink * 0.42 + kneel * 0.35 + collapse * 0.45, 0, 0.85);
-      const crouchHip = kneel * 0.36 + collapse * 0.52 + (parked ? 0.1 : 0);
-
-      for (let i = 0; i < sides.length; i++) {
-        const leg = sides[i]!;
-        const u = ((stride + i) % 2 + 2) % 2 / 2;
-        const planted = u < 0.5;
-        const k = planted ? u * 2 : (u - 0.5) * 2;
-        const isLimping = leg.side === limpSide;
-        const limpMult = isLimping ? 0.5 : 1;
-
-        if (jetMode) {
-          leg.hip.position.y = hipBaseY + sinkY * 0.4;
-          leg.hip.rotation.x = 0.85;
-          leg.shin.rotation.x = -0.55;
-          leg.ram.position.y = 0.55;
-          continue;
-        }
-
-        const swingAmp = 0.22 * w * limpMult;
-        const strideHip = planted ? swingAmp * (1 - 2 * k) : swingAmp * (2 * k - 1);
-        const lift = planted ? 0 : Math.sin(k * Math.PI) * clamp(w * 2) * limpMult;
-        leg.hip.position.y = hipBaseY + sinkY * 0.5 + lift * 0.34;
-        leg.hip.rotation.x = (parked ? 0.06 : strideHip) + crouchHip;
-        leg.shin.rotation.x = -crouchHip * 0.85 - strideHip * 0.45;
-        // Pile-driver ram retracts cleanly on lift and slams down on plant; compresses under weight.
-        leg.ram.position.y = ramCompress + lift * 0.28;
-      }
-    },
-  };
+  return buildPistonLegs(materials, hipsY, palette, 'heavy', HIP_DROP, KNEE_Y, KNEE_Z,
+    0.18, buildPelvis, buildThigh, buildUpperSleeve, buildPileDriverFoot);
 }

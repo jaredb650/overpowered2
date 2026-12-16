@@ -266,6 +266,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   awlBarrel: {
     id: 'awlBarrel', weapon: 'awl', name: 'Extended barrel', slot: 'barrel', patch: { armour: 'heavy', tracer: 'scoutLong' },
     adjust: d => ({
+      muzzlePattern: d.muzzlePattern ?? 'brake',
       penetration: d.penetration > 0 ? d.penetration + AWL_BARREL.penetration : 0,
       ...(d.load === 'ap' ? { armorPiercing: true } : {}),
     }),
@@ -359,7 +360,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'harrowCan', weapon: 'harrow', name: 'Suppressor', slot: 'muzzle',
     patch: { muzzle: 'suppressed', sounds: [{ id: 'harrow2_suppressed_shot', pitchJitter: 0.03 }] },
   },
-  harrowBrake: { id: 'harrowBrake', weapon: 'harrow', name: 'Muzzle brake', slot: 'muzzle', patch: {}, adjust: d => ({ interval: d.interval / 1.05 }) },
+  harrowBrake: { id: 'harrowBrake', weapon: 'harrow', name: 'Muzzle brake', slot: 'muzzle', patch: { muzzlePattern: 'brake' }, adjust: d => ({ interval: d.interval / 1.05 }) },
   harrowMag: { id: 'harrowMag', weapon: 'harrow', name: 'Extended magazine', slot: 'mag', patch: { magSize: 40 } },
   harrowStock: {
     id: 'harrowStock', weapon: 'harrow', name: 'Folding stock', slot: 'stock', patch: {},
@@ -381,12 +382,13 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // Every dart is a Raufoss round (raufoss.ts), as the Piledriver's held R loads. The Sabot's right click stays its scope.
   raufoss: { id: 'raufoss', weapon: 'sabot', name: 'Raufoss rounds', patch: { raufoss: true } },
   // A T-shaped brake on the dart's barrel: less kick to wait out, so the next dart is a quarter sooner (0.45 to 0.36 s).
-  sabotBrake: { id: 'sabotBrake', weapon: 'sabot', name: 'Muzzle brake', patch: { interval: WEAPONS.sabot.interval / 1.25 } },
+  sabotBrake: { id: 'sabotBrake', weapon: 'sabot', name: 'Muzzle brake', patch: { muzzlePattern: 'sabotBrake', interval: WEAPONS.sabot.interval / 1.25 } },
   // Three heavy barrels where there were six: the Piledriver's round at the Trommel's rate. Spin-up, cone and slow are the
   // Trommel's; the round no longer bursts. The barrage is heard a step lower (`loopPitch`).
   trommel12: {
     id: 'trommel12', weapon: 'buzzsaw', name: '12 mm rechamber',
     patch: {
+      muzzlePattern: 'trommel12',
       damage: hmg.damage, severMult: hmg.severMult, force: hmg.force, headshotMult: hmg.headshotMult, penetration: hmg.penetration,
       bodyCost: hmg.bodyCost, gib: hmg.gib, killStop: hmg.killStop, impactScale: hmg.impactScale, burst: undefined, loopPitch: 0.8,
     },
@@ -423,7 +425,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // Autocannon longer barrel: 200→280 m/s shell velocity, and 900→1150 direct damage on bosses, vehicles and the mech.
   autocannonBarrel: {
     id: 'autocannonBarrel', weapon: 'autocannon', name: 'Longer barrel', slot: 'barrel',
-    patch: { shell: { speed: 280, bossDamage: 1150 } },
+    patch: { muzzlePattern: 'longBrake', shell: { speed: 280, bossDamage: 1150 } },
   },
   // Optics on a short rail behind the Piledriver's feed cover; the ladder folds. The view narrows as the other guns' do.
   piledriverDot: { id: 'piledriverDot', weapon: 'piledriver', name: 'Red dot sight', slot: 'sight', patch: { ads: DOT } },
@@ -502,7 +504,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   rivetDot: { id: 'rivetDot', weapon: 'rivet', name: 'Reflex sight', patch: {} },
   rivetLam: { id: 'rivetLam', weapon: 'rivet', name: 'Laser module', patch: { interval: WEAPONS.rivet.interval / 1.25 } },
   rivetComp: {
-    id: 'rivetComp', weapon: 'rivet', name: 'Compensator', slot: 'muzzle', patch: {},
+    id: 'rivetComp', weapon: 'rivet', name: 'Compensator', slot: 'muzzle', patch: { muzzlePattern: 'comp' },
     adjust: d => ({ interval: d.interval / COMP.rate, kick: d.kick * COMP.flip }),
   },
   // Tacker's dedicated mods: 45-rd mag, custom angular suppressor, compensator (less climb & kick without pushing 1,250 rpm
@@ -515,7 +517,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { muzzle: 'suppressed', sounds: [{ id: 'tacker_suppressed_shot' }] },
   },
   tackerComp: {
-    id: 'tackerComp', weapon: 'tacker', name: 'Compensator', slot: 'muzzle', patch: {},
+    id: 'tackerComp', weapon: 'tacker', name: 'Compensator', slot: 'muzzle', patch: { muzzlePattern: 'comp' },
     adjust: d => ({
       kick: d.kick * 0.65,
       recoil: d.recoil * 0.82,
@@ -549,7 +551,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { muzzle: 'suppressed', sounds: [{ id: 'sprig_suppressed_shot', pitchJitter: 0.03 }] },
   },
   sprigComp: {
-    id: 'sprigComp', weapon: 'sprig', name: 'Compensator', slot: 'muzzle', patch: {},
+    id: 'sprigComp', weapon: 'sprig', name: 'Compensator', slot: 'muzzle', patch: { muzzlePattern: 'comp' },
     adjust: d => ({
       kick: d.kick * 0.65,
       ...(d.sear ? {
@@ -610,7 +612,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // On the Hyper Mag Rebarrel it is that upper's own ported block (ultramag.ts `compHyper`), and the fire ring gives way to
   // fire out of its ports (`hypercomp`, fx/recipes/muzzle.ts); the Heat Slug's wake leaves those ports as a V (`heatSlugComp`).
   ultramagComp: {
-    id: 'ultramagComp', weapon: 'ultramag', name: 'Compensator', slot: 'muzzle', patch: {},
+    id: 'ultramagComp', weapon: 'ultramag', name: 'Compensator', slot: 'muzzle', patch: { muzzlePattern: 'comp' },
     adjust: d => ({
       interval: d.interval / COMP.rate, kick: d.kick * COMP.flip,
       ...(d.muzzle === 'hypermag' ? { muzzle: 'hypercomp' as const, tracer: 'heatSlugComp' as const } : {}),
@@ -714,7 +716,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({ damage: d.damage * (150 / WEAPONS.judge.damage) }),
   },
   judgeComp: {
-    id: 'judgeComp', weapon: 'judge', name: 'Compensator', slot: 'muzzle', patch: {},
+    id: 'judgeComp', weapon: 'judge', name: 'Compensator', slot: 'muzzle', patch: { muzzlePattern: 'comp' },
     adjust: d => ({ kick: d.kick * 0.7, ...(d.altFan ? { altFan: { ...d.altFan, perBar: d.altFan.perBar * 0.8 } } : {}) }),
   },
   // Launchers wishlist: Rocket longer tube & WP rockets; MGL long barrel & enhanced trigger; Howitzer cluster shell.
@@ -1012,7 +1014,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     patch: { muzzle: 'suppressed', sounds: [{ id: 'gimlet_suppressed_shot', pitch: 1.08, pitchJitter: 0.03 }] },
   },
   shearBrake: {
-    id: 'shearBrake', weapon: 'shear', name: 'Tuned figure-8 brake', slot: 'muzzle', patch: {},
+    id: 'shearBrake', weapon: 'shear', name: 'Tuned figure-8 brake', slot: 'muzzle', patch: { muzzlePattern: 'figure8' },
     adjust: d => ({
       ...(d.climb ? { climb: { pitch: d.climb.pitch * 0.55, yaw: d.climb.yaw * 0.55 } } : {}),
       kick: d.kick * 0.65,
@@ -1051,6 +1053,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   awl50: {
     id: 'awl50', weapon: 'awl', name: '.50 Cal conversion',
     patch: {
+      muzzlePattern: 'awl50',
       armour: 'heavy',
       casing: 'cannon',
       muzzle: 'sabot',

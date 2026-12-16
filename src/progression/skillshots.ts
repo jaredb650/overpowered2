@@ -290,6 +290,7 @@ const MOVES: Record<string, Reward> = {
   frame_foot: reward('UNDERFOOT', 75),
   frame_stomp: reward('SEISMIC STOMP', 75),
   frame_charge: reward('BULLDOZER', 100),
+  frame_kick: reward('BOOST KICK', 100),
   frame_backhand: reward('BACKHAND', 100),
   frame_shield_bash: reward('SHIELD BASH', 100),
   frame_shield_reflect: reward('REBOUND', 150),

@@ -2580,8 +2580,8 @@ export class DamageModel {
       }
     }
 
-    // The Bellows throws what it kills: the corpse leaves whole, at the speed the shockwave gives its weight.
-    if (isPunt(d) && !gibbed && !sliced) ctx.gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force), 0.1);
+    // The Frame kick and Bellows launch the whole ragdoll on each peer. A hit impulse alone only moves one part.
+    if ((d.source === 'frame_kick' || isPunt(d)) && !gibbed && !sliced) ctx.gore.fling?.(e.char, _puntPush.copy(d.dir).multiplyScalar(force), 0.1);
 
     if (res) res.headshot = headshot;
 

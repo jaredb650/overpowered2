@@ -10,6 +10,7 @@
  *   - Drives physical piston slam via `u.arm.recoil(-1.6)`, `u.arm.setPose`, and thermal charge glow via `u.arm.setActive`.
  */
 import * as THREE from 'three';
+import { armStrike } from './motion';
 import type { Ctx, DamageInfo, LoopHandle, PlayOptions } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
@@ -68,6 +69,7 @@ export class BunkerArmGun implements FrameArmGun {
   private maxCooldown: number = PILE_BUNKER.jab.cooldown;
   private slamAnim = 0;
   private slamWasCharged = false;
+  private landed = false;
   private chargeLoop: LoopHandle | null = null;
 
   constructor(private readonly ctx: Ctx) {}
@@ -228,7 +230,8 @@ export class BunkerArmGun implements FrameArmGun {
 
     world?.objects?.damageExplosivesInRadius?.(_tip, J.reach * 0.7, J.damage, 'frame_bunker_jab');
     const vehicles = enemies?.vehicles?.frameBlow?.(_tip, J.reach, J.damage, _fwd, 'frame_bunker_jab') ?? 0;
-    if (struck > 0 || vehicles > 0) {
+    this.landed = struck > 0 || vehicles > 0;
+    if (this.landed) {
       hud?.hitMarker?.(kills ? 'kill' : 'body');
       this.ctx.time?.hitStop?.(0.04);
     }
@@ -252,7 +255,7 @@ export class BunkerArmGun implements FrameArmGun {
     this.maxCooldown = J.cooldown;
     this.cooldown = J.cooldown;
 
-    u.onNews?.('bunker', [0, _tip.x, _tip.y, _tip.z, _fwd.x, _fwd.y, _fwd.z]);
+    u.onNews?.('bunker', [0, _tip.x, _tip.y, _tip.z, _fwd.x, _fwd.y, _fwd.z, u.side === 'left' ? 1 : -1]);
   }
 
   private fireExplosiveDrive(u: ArmUpdateContext): void {
@@ -301,7 +304,8 @@ export class BunkerArmGun implements FrameArmGun {
     // +2.0x stagger / vehicle demolition blow & map explosive shatter.
     world?.objects?.damageExplosivesInRadius?.(_tip, D.reach, D.damage, 'frame_bunker_charged');
     const vehicles = enemies?.vehicles?.frameBlow?.(_tip, D.reach, D.damage * D.vehicleBlowMult, _fwd, 'frame_bunker_charged') ?? 0;
-    if (struck > 0 || vehicles > 0) {
+    this.landed = struck > 0 || vehicles > 0;
+    if (this.landed) {
       hud?.hitMarker?.(kills ? 'kill' : 'body');
       this.ctx.time?.hitStop?.(0.073);
     }
@@ -338,7 +342,7 @@ export class BunkerArmGun implements FrameArmGun {
     this.maxCooldown = D.cooldown;
     this.cooldown = D.cooldown;
 
-    u.onNews?.('bunker', [1, _tip.x, _tip.y, _tip.z, _fwd.x, _fwd.y, _fwd.z]);
+    u.onNews?.('bunker', [1, _tip.x, _tip.y, _tip.z, _fwd.x, _fwd.y, _fwd.z, u.side === 'left' ? 1 : -1]);
   }
 
   private poseArm(u: ArmUpdateContext): void {
@@ -347,15 +351,16 @@ export class BunkerArmGun implements FrameArmGun {
     if (this.slamAnim > 0) {
       const dur = this.slamWasCharged ? 0.36 : 0.24;
       const rem = clamp(this.slamAnim / dur);
-      // The piston already travels via recoil. Brace the wrist without doubling that stroke.
-      u.arm.setPose?.(-0.16 * sideSign * rem, 0.04 * rem, -0.18 * sideSign * rem, 0);
+      armStrike(u.arm, u.side, this.slamWasCharged ? 'pile' : 'jab', dur - this.slamAnim, dur, 0, this.landed);
       u.arm.setActive?.(this.slamWasCharged ? rem : rem * 0.45);
       return;
     }
 
     if (this.holding) {
       const chargeRatio = clamp(this.holdTime / PILE_BUNKER.chargeThreshold);
-      u.arm.setPose?.(0.16 * sideSign * chargeRatio, -0.06 * chargeRatio, 0, 0.38 * chargeRatio);
+      const cock = Math.sqrt(chargeRatio);
+      u.arm.stance?.('pile', cock, 0);
+      u.arm.setPose?.(0.34 * sideSign * cock, 0.14 * cock, 0, 0.51 * cock);
       u.arm.setActive?.(chargeRatio);
       return;
     }

@@ -154,6 +154,57 @@ export function buildStruts(materials: ModelMaterials, hipsY: number, palette: F
     }
     legs.push({ thigh, shin, foot, s, f });
   }
+  return articulate(group, hub, legs, hipsY, rig, a, b);
+}
+
+interface Linkage {
+  thigh: THREE.Group;
+  shin: THREE.Group;
+  foot: THREE.Group;
+  s: number;
+  f: number;
+}
+
+/** Adapt the offset knee and ankle of the bespoke leg meshes to the solver's local -Y links. */
+export function buildPistonLegs(
+  materials: ModelMaterials, hipsY: number, palette: FramePalette | undefined, rig: 'heavy' | 'sprinter',
+  hipDrop: number, kneeY: number, kneeZ: number, ankleZ: number,
+  pelvis: (m: ModelBuilder, y: number) => void, upper: (m: ModelBuilder, side: number) => void,
+  lower: (m: ModelBuilder, side: number, y: number) => void, pad: (m: ModelBuilder) => void,
+): LegsVisual {
+  const group = new THREE.Group();
+  group.name = 'frame.legs.' + rig;
+  const hubMesh = frameBuilder(palette);
+  pelvis(hubMesh, hipsY);
+  const hub = materials.group(hubMesh);
+  group.add(hub);
+  const footY = -(hipsY - hipDrop + kneeY);
+  const ankleY = footY + 0.36;
+  const legs: Linkage[] = [];
+  for (const s of [-1, 1]) {
+    const link = (build: (m: ModelBuilder) => void, angle: number) => {
+      const joint = new THREE.Group();
+      const b = frameBuilder(palette);
+      build(b);
+      const mesh = materials.group(b);
+      mesh.rotation.x = angle;
+      joint.add(mesh);
+      group.add(joint);
+      return joint;
+    };
+    const thigh = link(m => upper(m, s), Math.atan2(kneeZ, -kneeY));
+    const shin = link(m => lower(m, s, footY), Math.atan2(ankleZ, -ankleY));
+    const foot = link(pad, 0);
+    foot.name = s < 0 ? 'skid.LF' : 'skid.RF';
+    legs.push({ thigh, shin, foot, s, f: -1 });
+  }
+  return articulate(group, hub, legs, hipsY, rig, Math.hypot(kneeY, kneeZ), Math.hypot(ankleY, ankleZ), hipDrop);
+}
+
+function articulate(group: THREE.Group, hub: THREE.Group, legs: Linkage[], hipsY: number,
+  rig: Rig | 'heavy' | 'sprinter', a: number, b: number, hipDrop = 0.48): LegsVisual {
+  const aero = rig === 'aeroQuad', quad = aero || rig === 'spider', hound = rig === 'hound';
+  const heavy = rig === 'heavy', fast = rig === 'sprinter' || hound;
   const pads = (pair: number) => legs.filter(l => l.s * l.f === pair).map(l => l.foot.position);
   let hover = 0, tuck = 0, sweepTime = 1;
   return {
@@ -169,7 +220,17 @@ export function buildStruts(materials: ModelMaterials, hipsY: number, palette: F
       const sweep = sweepTime < 1 ? Math.sin(Math.PI * (1 - sweepTime) ** 2) : 0;
       const w = parked ? 0 : clamp(walk) * (1 - hover) * (1 - tuck) * (1 - sweep);
       const height = clamp(sink, -1.94, 0.36);
-      hub.position.y = height;
+      const pose = extra?.strike;
+      const knee = pose?.knee ?? 0, boot = pose?.boot ?? 0;
+      const brace = pose?.brace ?? 0, widen = pose?.spread ?? 0;
+      const jet = extra?.flight ?? tuck;
+      const air = (extra?.air ?? 0) * (1 - hover) * (1 - jet);
+      const rush = (extra?.rush ?? 0) * (1 - jet);
+      const trim = extra?.trim ?? 0;
+      const climb = extra?.climb ?? 0, fall = extra?.fall ?? 0, dive = extra?.dive ?? 0;
+      const hips = (pose?.hips ?? 0) - (extra?.twist ?? 0) * 0.7;
+      hub.position.set(pose?.right ?? 0, height, -(pose?.forward ?? 0));
+      hub.rotation.y = hips;
       for (const { thigh, shin, foot, s, f } of legs) {
         // Two short diagonal exchanges per long walker plant. Ease the returning skid over
         // the obstacle, then load it quickly. The support skid travels linearly under the hub.
@@ -179,20 +240,51 @@ export function buildStruts(materials: ModelMaterials, hipsY: number, palette: F
         const bias = limp === s ? 0.54 : 1;
         const travel = (0.5 - k) * Math.min(1, w * 2) * lerp(FRAME.stride.slow, FRAME.stride.full, w) * 0.5 * bias;
         const lift = Math.sin(Math.PI * t) ** 2 * w * bias;
-        const hx = s * (quad ? 1.26 : 1);
-        const hz = quad ? f * 0.94 : 0;
-        thigh.position.set(hx, hipsY - (quad ? 1.06 : 0.48) + height, hz);
-        const spread = quad ? 2.24 + 0.29 * f + 0.33 * kneel + 0.25 * collapse : 1.23;
-        const fx = s * (spread + 0.13 * lift + 1.17 * hover);
-        const fz = (quad ? f * (1.95 + 0.64 * hover) : s * 0.22);
-        foot.position.set(lerp(fx, s * (quad ? 1.95 : 1.16), tuck) + travel * (extra?.moveX ?? 0),
-          0.36 + lift * (hound ? 0.66 : 0.48) + hover * 1.55 + tuck * 1.48,
-          lerp(fz, 2.38 + hz, tuck) + travel * (extra?.moveZ ?? -1));
-        foot.rotation.set(-0.18 * lift + 0.65 * tuck, -s * (quad ? (f < 0 ? 0.64 : 2.5) : 0.15), 0);
+        const hx = s * (quad ? 1.26 : heavy ? 1.24 : 1);
+        const hz = quad ? f * 0.94 : heavy || rig === 'sprinter' ? 0.18 : 0;
+        thigh.position.set(hx, hipsY - (quad ? 1.06 : hipDrop), hz).applyAxisAngle(vertical, hips).add(hub.position);
+        const spread = quad ? 2.24 + 0.29 * f + 0.33 * kneel + 0.25 * collapse : heavy ? 1.48 : fast ? 1.1 : 1.23;
+        const fx = s * (spread + 0.16 * lift + 1.17 * hover + widen);
+        const fz = (quad ? f * (1.95 + 0.64 * hover) : s * 0.22) - s * brace;
+        // Push off on one leg, coast with the other knee high, then open both pads on descent.
+        const lead = quad ? f < 0 : s > 0;
+        const fold = air * (1 - dive) * (1 - 0.77 * fall);
+        const reach = (lead ? -1 : 1) * (0.94 * rush + 0.84 * fold + 0.49 * dive);
+        const stream = jet * (quad ? 2.38 + hz : 2.35 + s * 0.26);
+        const liftY = lift * (fast ? 0.78 : heavy ? 0.39 : 0.54) + hover * 1.55
+          + fold * (lead ? 1.16 + 0.53 * climb : 0.56) + rush * (lead ? 0.12 : 0.63);
+        foot.position.set(lerp(fx, s * (quad ? 1.95 : 1.16), jet) + travel * (extra?.moveX ?? 0)
+            + s * (0.26 * air + 0.31 * dive) - (extra?.moveX ?? 0) * reach,
+          0.36 + lerp(liftY, 1.58, jet) + 0.12 * trim * s,
+          fz * (1 - jet) + stream + travel * (extra?.moveZ ?? -1) + reach * Math.abs(extra?.moveZ ?? -1)
+            + 0.63 * fold * (extra?.speed ? clamp(extra.speed / 12) : 0) + 0.19 * trim * s);
+        foot.rotation.set(-0.23 * lift - 0.37 * fold - 0.61 * jet - (lead ? 0 : 0.36 * rush),
+          -s * (quad ? (f < 0 ? 0.64 : 2.5) : 0.15) + hips * 0.34, 0);
+        if (s > 0 && f < 0 && (knee || boot)) {
+          // Lift the knee clear first. Rotate the sole into the target on extension.
+          const rest = 1 - knee - boot;
+          foot.position.multiplyScalar(rest);
+          foot.position.x += (quad ? 2.34 : 1.38) * knee + (quad ? 1.96 : 1.28) * boot;
+          foot.position.y += (quad ? 1.82 : 2.17) * knee + (quad ? 1.78 : 2.12) * boot;
+          // In the tall pilot cab, carry the top of the boot above the instrument sill.
+          if (extra?.inside) foot.position.y += 0.92 * boot + 0.36 * knee;
+          foot.position.z -= (quad ? 1.77 : 0.92) * knee + (quad ? 4.84 : 4.18) * boot;
+          foot.rotation.x = foot.rotation.x * rest - 0.44 * knee + 1.22 * boot;
+          foot.rotation.y *= rest;
+        }
         if (sweep > 0) {
           foot.position.multiplyScalar(1 + sweep * 0.18).applyAxisAngle(vertical, sweep * 0.53);
           foot.position.y += sweep * 0.42;
           foot.rotation.y += sweep * 0.53;
+        }
+        // Limit extension at the damper. A heavy pad stays level as its ram retracts.
+        const distance = thigh.position.distanceTo(foot.position);
+        if (distance > a + b + 0.14) {
+          const dy = thigh.position.y - foot.position.y;
+          const span = Math.sqrt(Math.max(0, (a + b + 0.14) ** 2 - dy * dy));
+          const scale = Math.min(1, span / Math.max(0.01, Math.hypot(foot.position.x - thigh.position.x, foot.position.z - thigh.position.z)));
+          foot.position.x = lerp(thigh.position.x, foot.position.x, scale);
+          foot.position.z = lerp(thigh.position.z, foot.position.z, scale);
         }
         solve(thigh, shin, foot, a, b, quad ? s * 0.92 : s * 0.14, quad ? f * 0.64 : hound ? 1 : -1);
       }

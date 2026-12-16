@@ -10,6 +10,7 @@ export function createEngineUniforms() {
   return {
     /** Main camera world matrix. Fragment shaders derive world position from this plus vViewPosition, so the viewmodel pass needs no special case. */
     opCamToWorld: { value: new THREE.Matrix4() },
+    opWetFocus: { value: new THREE.Vector4(0, 0, 0, 0) },
     opVol0: { value: null as THREE.Texture | null },
     opVol1: { value: null as THREE.Texture | null },
     opVol2: { value: null as THREE.Texture | null },

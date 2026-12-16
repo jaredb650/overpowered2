@@ -622,7 +622,7 @@ export class RailArmGun implements FrameArmGun {
     enemies.vehicles?.frameBlow?.(this.trace.end, charged ? 3.5 : 2.0, charged ? 180 : 75, _dir, 'frame_rail');
 
     // Visuals: crisp electric-blue rail beam + spaced shockwave & supersonic vapor rings.
-    fx.muzzleFlash(_muzzle, _bore, 'railgun');
+    fx.muzzleFlash(_muzzle, _bore, 'railgun', { source: u.arm });
     fx.beam(_muzzle, this.trace.end, 'rail', charged ? 0.34 : 0.14, charged ? 0.45 : 0.24);
     const ringCount = charged ? 6 : 3;
     for (let r = 1; r <= ringCount; r++) {

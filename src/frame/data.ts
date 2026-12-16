@@ -33,12 +33,12 @@ export const FRAME = {
   walk: {
     forward: 7, back: 5.6, side: 6.3,
     /** A full stride still has weight. Stop within a metre on release. */
-    accel: 7 / 0.38,
-    decel: 7 / 0.21,
+    accel: 7 / 0.24,
+    decel: 7 / 0.15,
     /** Share of the control left in the air with the jets off. */
-    air: 0.73,
+    air: 0.86,
     /** Each plant pushes: the speed swells and sags by this share over a stride, so it walks and does not glide. */
-    surge: 0.08,
+    surge: 0.025,
   },
   /** Metres between plants at full walk, which is 0.7 s at 7 m/s; shorter steps when slower. */
   stride: { full: 4.9, slow: 2.6, crush: 1.4 },

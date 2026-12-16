@@ -39,6 +39,7 @@ const contacts: { alive: boolean; center: THREE.Vector3 }[] = [];
 const labels: Record<string, string> = { streak: 'X', callinWarthog: 'Z', fire: 'LMB', aim: 'RMB', stim: 'Q' };
 const look = { x: 0, y: 0 };
 const underfoot = vi.fn(() => false);
+const vehicleKick = vi.fn(() => 1);
 const log = { parked: [] as { feet: THREE.Vector3; exposed: boolean }[], carried: [] as THREE.Vector3[], unparked: 0, teleported: 0 };
 const player = {
   position: new THREE.Vector3(), alive: true, sensitivity: 0.002, lookScale: 1, invertY: false, grounded: true,
@@ -68,7 +69,7 @@ beforeAll(async () => {
       renderer: { domElement: { clientHeight: 900, style: {} } },
     },
     world: { bounds: new THREE.Box3(new THREE.Vector3(-100, -1, -100), new THREE.Vector3(100, 30, 100)), nav: { nearest: () => false } },
-    progression: { driveables: { crushUnderTracks: underfoot } },
+    progression: { driveables: { crushUnderTracks: underfoot, frameKick: vehicleKick } },
     enemies: { alive: contacts, query: () => 0, vehicles: null },
     events: { on: () => () => undefined },
   });
@@ -97,6 +98,55 @@ const frames = (n: number) => {
 };
 
 describe('gauntlet combo', () => {
+  it('converts a new boost into one forward impact on extension, with no free crush during the draw', () => {
+    const events: string[] = [];
+    frame.net = { pose() {}, news: kind => events.push(kind) };
+    try {
+      frames(2);
+      underfoot.mockClear();
+      vehicleKick.mockClear();
+      frame.attachSapper(5);
+      keys.pressed.add('dash');
+      keys.pressed.add('melee');
+      frames(1);
+      keys.pressed.clear();
+      expect(rig.seat!.status).toContain('BOOST KICK');
+      expect(frame.walker.boosting).toBe(false);
+      frames(9);
+      expect(vehicleKick).not.toHaveBeenCalled();
+      expect(underfoot).not.toHaveBeenCalled();
+      expect(frame.hasSapper).toBe(true);
+      frames(1);
+      expect(frame.hasSapper).toBe(false);
+      expect(vehicleKick).toHaveBeenCalledOnce();
+      expect(events.filter(kind => kind === 'boostKick')).toHaveLength(1);
+      frames(50);
+      expect(vehicleKick).toHaveBeenCalledOnce();
+      expect(rig.seat!.status).not.toContain('BOOST KICK');
+    } finally {
+      frame.net = null;
+    }
+  });
+
+  it.each(['engineRotor', 'engineAssault', 'engineAfterburner', 'engineJet', 'engineDiesel', 'engineOvercharge',
+    'engineStandard', 'engineBlink', 'engineRedline'] as const)('allows a deliberate kick on %s', id => {
+    frame.board(new THREE.Vector3(), 0, Infinity, false, fitPart(defaultLoadout(), id));
+    if (id === 'engineRotor' || id === 'engineAfterburner') {
+      keys.down.add('jump');
+      frames(23);
+    }
+    keys.down.add('dash');
+    keys.pressed.add('dash');
+    frames(1);
+    keys.pressed.clear();
+    keys.pressed.add('melee');
+    frames(1);
+    keys.pressed.clear();
+    expect(rig.seat!.status).toContain('BOOST KICK');
+    frames(12);
+    expect(frame.walker.boosting).toBe(false);
+  });
+
   it('keeps the shot solution on the sight while the same arm is sweeping', () => {
     const shells: number[][] = [];
     frame.net = { pose() {}, news: (kind, values) => { if (kind === 'shell' && values) shells.push(values); } };

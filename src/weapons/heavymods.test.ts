@@ -84,7 +84,7 @@ describe('the Sabot\'s muzzle brake', () => {
   it('fires a quarter faster, and nothing else about the dart changes', () => {
     const d = moddedDef('sabot', new Set(['sabotBrake']));
     expect(1 / d.interval).toBeCloseTo(1.25 / WEAPONS.sabot.interval, 5);
-    expect({ ...d, interval: 0 }).toEqual({ ...WEAPONS.sabot, interval: 0 });
+    expect({ ...d, interval: 0 }).toEqual({ ...WEAPONS.sabot, interval: 0, muzzlePattern: 'sabotBrake' });
     drawWith('sabot');
     const bare = quickest();
     r.reset();

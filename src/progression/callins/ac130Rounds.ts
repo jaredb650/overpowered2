@@ -2,7 +2,7 @@
  * Everything the gunship puts in the air. combat.spawnProjectile cannot carry these: its shell is a 1.5 m needle under
  * a pixel wide from up here, it cannot say when a round landed, and it lets a roof eat a shot from a mile away.
  *
- * Rounds, flares, muzzle flashes and the bomb's laser are one instanced draw, additive so they sit on top of the fog and
+ * Rounds, flares and the bomb's laser are one instanced draw, additive so they sit on top of the fog and
  * hot so bloom carries them. Their width is held to a pixel floor, which is what keeps a shell visible all the way down
  * from 300 m. The glide bomb has a real body and smoke, so it is a model of its own.
  *
@@ -22,7 +22,7 @@ export type RoundKind = 'g25' | 'g40' | 'ap' | 'flak' | 'g105' | 'wp';
 export type ImpactKind = RoundKind | 'bomb';
 /** Every round by number, for the co-op wire (link.ts `round`). Add at the end only. */
 export const ROUND_KINDS: readonly RoundKind[] = ['g25', 'g40', 'ap', 'flak', 'g105', 'wp'];
-type SparkKind = RoundKind | 'flare' | 'flash';
+type SparkKind = RoundKind | 'flare';
 
 interface Look {
   width: number;
@@ -225,7 +225,7 @@ export class Ac130Rounds {
 
     for (let i = 0; i < MAX_SPARKS; i++) {
       this.sparks.push({
-        live: false, kind: 'flash', origin: new THREE.Vector3(), velocity: new THREE.Vector3(), position: new THREE.Vector3(), aim: new THREE.Vector3(),
+        live: false, kind: 'flare', origin: new THREE.Vector3(), velocity: new THREE.Vector3(), position: new THREE.Vector3(), aim: new THREE.Vector3(),
         gravity: 0, age: 0, life: 0, armRange: Infinity, whistle: 0, walls: 0, width: 0, length: 0, minPx: 0, r: 0, g: 0, b: 0, trail: 0, trailIn: 0,
       });
     }
@@ -235,7 +235,7 @@ export class Ac130Rounds {
     this.bomb = { live: false, group, velocity: new THREE.Vector3(), age: 0, whistled: false, smoke: null };
   }
 
-  private next(kind: SparkKind, look: Look | null): Spark {
+  private next(kind: SparkKind, look: Look): Spark {
     // Oldest out. At these fire rates the pool never comes close to wrapping onto a shell still in the air.
     const s = this.sparks[this.head]!;
     this.head = (this.head + 1) % (MAX_SPARKS - 1);
@@ -244,16 +244,14 @@ export class Ac130Rounds {
     s.age = 0;
     s.armRange = Infinity;
     s.whistle = 0;
-    if (look) {
-      s.width = look.width;
-      s.length = look.length;
-      s.minPx = look.minPx;
-      s.r = look.r;
-      s.g = look.g;
-      s.b = look.b;
-      s.trail = look.trail;
-      s.trailIn = 0;
-    }
+    s.width = look.width;
+    s.length = look.length;
+    s.minPx = look.minPx;
+    s.r = look.r;
+    s.g = look.g;
+    s.b = look.b;
+    s.trail = look.trail;
+    s.trailIn = 0;
     return s;
   }
 
@@ -281,15 +279,7 @@ export class Ac130Rounds {
 
   /** `size` is a radius in metres, held to `minPx` on screen. */
   flash(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void {
-    const s = this.next('flash', null);
-    s.position.copy(at);
-    s.width = s.length = size;
-    s.minPx = minPx;
-    s.r = r;
-    s.g = g;
-    s.b = b;
-    s.trail = 0;
-    s.life = seconds;
+    this.ctx.fx.muzzleBloom?.(at, size, seconds, minPx, r, g, b);
   }
 
   /** Out of the ramp at `velocity`. It steers for `laser` from then on. */
@@ -315,7 +305,7 @@ export class Ac130Rounds {
 
   /** True once nothing is left to land. */
   get idle(): boolean {
-    for (const s of this.sparks) if (s.live && s.kind !== 'flare' && s.kind !== 'flash') return false;
+    for (const s of this.sparks) if (s.live && s.kind !== 'flare') return false;
     return !this.bomb.live;
   }
 
@@ -330,9 +320,7 @@ export class Ac130Rounds {
     for (const s of this.sparks) {
       if (!s.live) continue;
       s.age += dt;
-      if (s.kind === 'flash') {
-        if (s.age >= s.life) s.live = false;
-      } else if (s.kind === 'flare') {
+      if (s.kind === 'flare') {
         this.moveFlare(s, dt);
       } else {
         this.moveRound(s, dt);
@@ -499,12 +487,7 @@ export class Ac130Rounds {
     const floor = s.position.distanceTo(eye) * pixel * s.minPx;
     let width = Math.max(s.width, floor);
     let length = Math.max(s.length, floor);
-    if (s.kind === 'flash') {
-      const left = 1 - s.age / s.life;
-      width *= left;
-      length *= left;
-      _quat.identity();
-    } else if (s.kind === 'flare') {
+    if (s.kind === 'flare') {
       const flicker = rand(0.75, 1.2);
       width *= flicker;
       length *= flicker;

@@ -110,10 +110,11 @@ export class Physics implements PhysicsSystem {
     this.stepMs = performance.now() - started;
   }
 
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number = CG.World): RayHit | null {
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, mask: number = CG.World,
+    include?: (collider: RAPIER.Collider) => boolean): RayHit | null {
     this.ray.origin = origin;
     this.ray.dir = dir;
-    const hit = this.world.castRayAndGetNormal(this.ray, maxDist, true, undefined, queryGroups(mask));
+    const hit = this.world.castRayAndGetNormal(this.ray, maxDist, true, undefined, queryGroups(mask), undefined, undefined, include);
     if (!hit) return null;
     const distance = hit.timeOfImpact;
     return {

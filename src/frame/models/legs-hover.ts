@@ -4,6 +4,7 @@
  * reactive skirts), 4 gimballed vectored plasma hover-thruster bells underneath, glowing cyan hover-ring
  * glow bands & undercarriage steering vanes that tilt smoothly into movement/dash direction and pulse live.
  */
+import { braceHull } from '../motion';
 import { suspension } from './armor';
 import * as THREE from 'three';
 import { clamp, lerp } from '../../core/math';
@@ -192,10 +193,8 @@ export function buildHoverLegs(materials: ModelMaterials, hipsY: number, palette
       const w = clamp(walk);
       const speed = extra?.speed ?? w * 7;
       const turnRate = extra?.turnRate ?? 0;
-      const dashExtra = extra as { dashDirX?: number; dashDirZ?: number } | undefined;
-      const dashX = dashExtra?.dashDirX ?? 0;
-      const dashZ = dashExtra?.dashDirZ ?? 0;
-
+      const dashX = extra?.dashDirX ?? 0;
+      const dashZ = extra?.dashDirZ ?? 0;
       const active = !parked && collapse < 0.3;
       const sinkY = clamp(effectiveSink * 0.45, -0.8, 0.35);
       hullGroup.position.y = sinkY - kneel * 0.25 - collapse * 0.32;
@@ -214,6 +213,7 @@ export function buildHoverLegs(materials: ModelMaterials, hipsY: number, palette
       pitchTilt = lerp(pitchTilt, targetPitch, smooth);
       rollTilt = lerp(rollTilt, targetRoll, smooth);
       hullGroup.rotation.set(pitchTilt, 0, rollTilt);
+      braceHull(hullGroup, extra, 1.18);
 
       // Pulse hover-thruster glow bands and vector the 4 thruster bells subtly into thrust direction.
       const pulse = 0.85 + Math.sin(clock * 14) * 0.15;
@@ -230,7 +230,7 @@ export function buildHoverLegs(materials: ModelMaterials, hipsY: number, palette
         const [, , tz, side] = THRUSTER_CORNERS[i]!;
         const bell = bells[i]!;
         bell.rotation.set(
-          (tz < 0 ? -0.14 : 0.14) + pitchTilt * 1.4,
+          (tz < 0 ? -0.14 : 0.14) + hullGroup.rotation.x * 1.4 - (extra?.strike?.thrust ?? 0),
           0,
           side * 0.16 - rollTilt * 1.3,
         );

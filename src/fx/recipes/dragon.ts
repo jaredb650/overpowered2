@@ -35,7 +35,7 @@ export function dragonBreath(core: FxCore, position: THREE.Vector3, dir: THREE.V
   const dy = _dir.y;
   const dz = _dir.z;
   const birth = core.birth;
-  const now = core.now;
+  const now = core.playerNow;
   const floor = core.floorAt(x, y, z);
 
   // Room-lighting magnesium flash at the muzzle plus a warm downrange bounce light along the fire tongue.
@@ -44,13 +44,13 @@ export function dragonBreath(core: FxCore, position: THREE.Vector3, dir: THREE.V
   _ahead.set(x + dx * 3.8, y + dy * 3.8, z + dz * 3.8);
   lights.flash(_ahead, 0xff6814, 12, 16, 0.2);
 
-  // Blinding core star + three long flame petals tearing downrange from the crown.
-  core.flashes.star(x + dx * 0.12, y + dy * 0.12, z + dz * 0.12, CORE_FLASH, 0.65, now, 0.065, 9, 0.22, 0.9, 0.5, 6);
+  // Bright ignition + three long flame petals tearing downrange from the crown.
+  core.muzzle.star(x + dx * 0.12, y + dy * 0.12, z + dz * 0.12, CORE_FLASH, 0.38, now, 0.052, 0, 0, 1.15, 0.5, 4);
   for (let i = 0; i < 3; i++) {
     const a = (i - 1) * 0.18 + rand(-0.05, 0.05);
     const e = rand(-0.08, 0.08);
     _side.set(dx + _t.x * a + _b.x * e, dy + _t.y * a + _b.y * e, dz + _t.z * a + _b.z * e).normalize();
-    core.flashes.petal(
+    core.muzzle.petal(
       x + dx * 0.08, y + dy * 0.08, z + dz * 0.08,
       _side.x, _side.y, _side.z,
       i === 1 ? CORE_FLASH : FIRE.amber,

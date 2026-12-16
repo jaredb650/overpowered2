@@ -904,17 +904,26 @@ export class Rig implements ViewmodelRig {
     this.lastGrenades = this.ctx.weapons.grenades;
   }
 
-  muzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
+  private muzzleSocket(left: boolean, barrel: number): THREE.Object3D | undefined {
     const isLeft = left && this.akimboW > 0.01;
     const def = isLeft ? this.defLeft : this.def;
     const sockets = def?.model.sockets;
     const can = def ? this.look(def, 'muzzle')?.muzzle : undefined;
-    const s = (barrel > 0 ? (can ? sockets?.[`${can}${barrel}`] : undefined) ?? sockets?.[BARRELS[barrel] ?? ''] : undefined)
+    return (barrel > 0 ? (can ? sockets?.[`${can}${barrel}`] : undefined) ?? sockets?.[BARRELS[barrel] ?? ''] : undefined)
       ?? (can ? sockets?.[can] : undefined)
       ?? sockets?.muzzle;
+  }
+
+  viewMuzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
+    const s = this.muzzleSocket(left, barrel);
+    return s ? out.setFromMatrixPosition(s.matrixWorld) : out;
+  }
+
+  muzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
+    const s = this.muzzleSocket(left, barrel);
     if (!s) return out;
     _a.setFromMatrixPosition(s.matrixWorld);
-    this.settleMuzzle(_a, isLeft);
+    this.settleMuzzle(_a, left && this.akimboW > 0.01);
     return this.toWorld(_a, out);
   }
 

@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
+import { createFx } from '../fx';
 import type { ExplosionSpec, VehicleRadarTarget } from '../core/gameplay';
 import { ModelMaterials } from '../progression/modelkit';
 import { Emplacement, Emplacements } from '../vehicles/emplacement';
@@ -38,27 +39,9 @@ interface Puff {
   active: boolean;
 }
 
-interface Tracer {
-  line: THREE.Line;
-  pos: Float32Array;
-  age: number;
-  maxAge: number;
-  active: boolean;
-}
-
-interface Flash {
-  mesh: THREE.Group;
-  mats: THREE.MeshBasicMaterial[];
-  age: number;
-  maxAge: number;
-  active: boolean;
-}
-
-/** Lightweight pooled studio VFX so muzzle flashes, tracers, smoke puffs, and blasts render vividly in headless proofs. */
+/** The studio supplies the blast pool and lights. Shots use the game's own FX. */
 class StudioVfx {
   private readonly puffs: Puff[] = [];
-  private readonly tracers: Tracer[] = [];
-  private readonly flashes: Flash[] = [];
   private readonly flashLight: THREE.PointLight;
   private lightAge = 9;
   private lightPeak = 0;
@@ -80,99 +63,12 @@ class StudioVfx {
       this.puffs.push({ mesh, vel: new THREE.Vector3(), age: 0, maxAge: 1, startScale: 0.3, endScale: 2, active: false });
     }
 
-    // Shaped muzzle flash: an open cone of flame widening away from the muzzle, four star petals round it and a hot core.
-    const coneGeo = new THREE.ConeGeometry(0.13, 0.62, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 0.31);
-    const petalGeo = new THREE.PlaneGeometry(0.06, 0.3).translate(0, 0.19, 0.02);
-    const coreGeo = new THREE.SphereGeometry(0.07, 10, 8).scale(1, 1, 1.6);
-    const flameMat = (c: number) =>
-      new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
     this.flashLight = new THREE.PointLight(0xff9a48, 0, 28, 1.6);
     scene.add(this.flashLight);
-    for (let i = 0; i < 16; i++) {
-      const g = new THREE.Group();
-      const cone = flameMat(0xff9c3c);
-      const petal = flameMat(0xffc46a);
-      const core = flameMat(0xfff0c8);
-      g.add(new THREE.Mesh(coneGeo, cone));
-      for (let k = 0; k < 4; k++) {
-        const pm = new THREE.Mesh(petalGeo, petal);
-        pm.rotation.z = (k / 4) * Math.PI * 2 + Math.PI / 4;
-        g.add(pm);
-      }
-      g.add(new THREE.Mesh(coreGeo, core));
-      g.visible = false;
-      scene.add(g);
-      this.flashes.push({ mesh: g, mats: [cone, petal, core], age: 0, maxAge: 0.08, active: false });
-    }
-
-    for (let i = 0; i < 32; i++) {
-      const pos = new Float32Array(6);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const mat = new THREE.LineBasicMaterial({ color: 0xffd86b, transparent: true, opacity: 0.95 });
-      const line = new THREE.Line(geo, mat);
-      line.visible = false;
-      line.frustumCulled = false;
-      scene.add(line);
-      this.tracers.push({ line, pos, age: 0, maxAge: 0.14, active: false });
-    }
-  }
-
-  smoke(at: THREE.Vector3, color: number, scale = 1, life = 1.0): void {
-    for (const p of this.puffs) {
-      if (p.active) continue;
-      p.active = true;
-      p.age = 0;
-      p.maxAge = life;
-      p.startScale = scale * 0.45;
-      p.endScale = scale * 1.65;
-      p.vel.set((Math.random() - 0.5) * 0.9, 1.4 + Math.random() * 1.1, (Math.random() - 0.5) * 0.9);
-      p.mesh.position.copy(at);
-      p.mesh.scale.setScalar(p.startScale);
-      const m = p.mesh.material as THREE.MeshStandardMaterial;
-      m.color.setHex(color);
-      m.emissive.setHex(0x000000);
-      m.opacity = 0.72;
-      p.mesh.visible = true;
-      return;
-    }
-  }
-
-  muzzleFlash(at: THREE.Vector3, dir: THREE.Vector3): void {
-    for (const f of this.flashes) {
-      if (f.active) continue;
-      f.active = true;
-      f.age = 0;
-      f.maxAge = 0.09;
-      f.mesh.position.copy(at);
-      f.mesh.scale.setScalar(0.9 + Math.random() * 0.35);
-      f.mesh.lookAt(at.x + dir.x, at.y + dir.y, at.z + dir.z);
-      f.mesh.rotateZ(Math.random() * Math.PI);
-      for (const m of f.mats) m.opacity = 0.95;
-      f.mesh.visible = true;
-      break;
-    }
-    this.flash(at, 18, 0.09);
-    this.smoke(at, 0xd8e0e8, 0.65, 0.55);
-  }
-
-  tracer(from: THREE.Vector3, to: THREE.Vector3): void {
-    for (const t of this.tracers) {
-      if (t.active) continue;
-      t.active = true;
-      t.age = 0;
-      t.maxAge = 0.16;
-      t.pos[0] = from.x; t.pos[1] = from.y; t.pos[2] = from.z;
-      t.pos[3] = to.x;   t.pos[4] = to.y;   t.pos[5] = to.z;
-      t.line.geometry.attributes.position!.needsUpdate = true;
-      (t.line.material as THREE.LineBasicMaterial).opacity = 0.95;
-      t.line.visible = true;
-      return;
-    }
   }
 
   /** Warm light burst at a muzzle or a blast. */
-  private flash(at: THREE.Vector3, peak: number, life: number): void {
+  flash(at: THREE.Vector3, peak: number, life: number): void {
     this.flashLight.position.copy(at);
     this.flashLight.position.y += 0.6;
     this.lightPeak = peak;
@@ -252,37 +148,13 @@ class StudioVfx {
       p.mesh.scale.setScalar(p.startScale + (p.endScale - p.startScale) * u);
       (p.mesh.material as THREE.MeshStandardMaterial).opacity = (1 - u) * 0.85;
     }
-    for (const f of this.flashes) {
-      if (!f.active) continue;
-      f.age += dt;
-      if (f.age >= f.maxAge) {
-        f.active = false;
-        f.mesh.visible = false;
-        continue;
-      }
-      const u = f.age / f.maxAge;
-      for (const m of f.mats) m.opacity = (1 - u) * 0.95;
-      f.mesh.scale.multiplyScalar(1 + dt * 4);
-    }
     this.lightAge += dt;
     this.flashLight.intensity = this.lightAge < this.lightLife ? this.lightPeak * (1 - this.lightAge / this.lightLife) : 0;
-    for (const t of this.tracers) {
-      if (!t.active) continue;
-      t.age += dt;
-      if (t.age >= t.maxAge) {
-        t.active = false;
-        t.line.visible = false;
-        continue;
-      }
-      (t.line.material as THREE.LineBasicMaterial).opacity = 1 - t.age / t.maxAge;
-    }
   }
   clear(): void {
     for (const p of this.puffs) { p.active = false; p.mesh.visible = false; }
-    for (const f of this.flashes) { f.active = false; f.mesh.visible = false; }
     this.lightAge = 9;
     this.flashLight.intensity = 0;
-    for (const t of this.tracers) { t.active = false; t.line.visible = false; }
   }
 }
 
@@ -463,12 +335,12 @@ export default async function run(params: URLSearchParams): Promise<void> {
   let elapsed = 0;
   let nextHandle = 1;
   const ctx = {
-    time: { get elapsed() { return elapsed; }, dt: 0.016, paused: false },
+    time: { get elapsed() { return elapsed; }, get playerElapsed() { return elapsed; }, dt: 0.016, realDt: 0.016, slowmo: 1, paused: false },
     render: {
-      scene,
+      scene, renderer,
       camera,
       materials: { patch: <T extends THREE.Material>(m: T): T => m },
-      lights: { flash: () => {} },
+      lights: { flash: (at: THREE.Vector3, _color: number, power: number, _radius: number, life: number) => vfx.flash(at, power, life) },
     },
     physics: {
       addStaticBox: () => ({
@@ -526,9 +398,6 @@ export default async function run(params: URLSearchParams): Promise<void> {
       chips: () => {},
       embers: () => {},
       sparks: () => {},
-      smoke: (at: THREE.Vector3, color = 0xc8d0d8, scale = 1, life = 1) => vfx.smoke(at, color, scale, life),
-      muzzleFlash: (at: THREE.Vector3, dir: THREE.Vector3) => vfx.muzzleFlash(at, dir),
-      tracer: (from: THREE.Vector3, to: THREE.Vector3) => vfx.tracer(from, to),
       shellCasing: () => {},
     },
     hud: { hitMarker: () => {}, feed: () => {}, follow: () => () => {}, seat: () => {} },
@@ -555,6 +424,11 @@ export default async function run(params: URLSearchParams): Promise<void> {
       },
     },
   } as unknown as Ctx;
+
+  const shots = createFx(ctx);
+  ctx.fx.muzzleFlash = shots.muzzleFlash.bind(shots);
+  ctx.fx.tracer = shots.tracer.bind(shots);
+  ctx.fx.smoke = shots.smoke.bind(shots);
 
   const rig = {
     occupied: false,
@@ -779,7 +653,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
       mounts.gl.controller!.update(dt, 0, 0.08, true, null, null, mounts.gl.heat);
       emplacements.ordnance?.update(dt);
       // Clear studio-only dummy VFX during emplacement perf benchmark so only real emplacement + ordnance calls are measured.
-      vfx.clear();
+      vfx.clear(); shots.clear();
       return;
     }
 
@@ -865,6 +739,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
     }
 
     emplacements.ordnance?.update(dt);
+    shots.update();
     vfx.update(dt);
   }
 
@@ -872,7 +747,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
     activeAction = 'none';
     allFiringPerf = false;
     emplacements.ordnance?.clear();
-    vfx.clear();
+    vfx.clear(); shots.clear();
     for (const k of ['mortar', 'aa', 'gl'] as const) {
       mounts[k].controller!.reset(0);
       mounts[k].heat.value = 0;
@@ -910,7 +785,7 @@ export default async function run(params: URLSearchParams): Promise<void> {
     // Match in-game emplacement rendering (emplacements do not cast directional shadows in main Renderer).
     renderer.shadowMap.enabled = false;
     emplacements.ordnance?.clear();
-    vfx.clear();
+    vfx.clear(); shots.clear();
 
     // 1. Baseline: hide all 3 emplacements, render 40 frames.
     for (const k of ['mortar', 'aa', 'gl'] as const) mounts[k].controller!.rig.root.visible = false;

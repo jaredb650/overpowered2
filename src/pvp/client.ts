@@ -39,7 +39,7 @@ import {
   PVP_CAPSULES, PVP_PICKUP_WEAPONS, PVP_STREAKS, PVP_VITALS, PVP_WEAPON_STATS, PVP_ZERO_SLOWMO, pvpModdedStats, pvpPelletDirs, pvpShellSpread, pvpShotRounds,
   type PvpWeaponStats,
 } from './balance';
-import { RemotePlayerManager, stanceOf, type PvpDeathBurst, type PvpRemoteHit } from './hitboxes';
+import { RemotePlayerManager, stanceOf, type PvpDeathBurst, type PvpRemoteHit, type RemotePvpPlayer } from './hitboxes';
 import { PvpHud, type PvpHudOptions, type PvpHudStreak } from './hud';
 import { defaultPvpLoadout, validateLoadout } from './loadout';
 import { getPvpMapLayout } from './mapLayouts';
@@ -96,6 +96,8 @@ export interface PvpEngineBridge {
   respawnLocalPlayer(pos: PvpVec, yaw: number, loadout: PvpLoadout): void;
   /** Blood where a shot of the player's landed on someone, sparks on a hull, a call-in's blast. */
   spawnImpactFx(kind: PvpImpactKind, pos: PvpVec, dir: PvpVec, scale: number): void;
+  /** The manager owns the four lights. Only draw gas and smoke here. */
+  spawnMuzzleFx?(player: RemotePvpPlayer, at: THREE.Vector3, dir: THREE.Vector3): void;
   /** Another player died: their body is hidden; draw the ragdoll and the gore here (`Gore`), thrown by `impulse`. */
   spawnGoreBurst(burst: PvpDeathBurst): void;
   /** A sound by id (`pvp.*`), at a place or in the player's head. */
@@ -296,7 +298,10 @@ export class PvpSession {
     if (scene) {
       this.players = new RemotePlayerManager(scene, {
         onDeath: burst => this.bridge.spawnGoreBurst(burst),
-        onShot: (_p, muzzle) => this.bridge.playAudio('pvp.remote.shot', [muzzle.x, muzzle.y, muzzle.z]),
+        onShot: (player, muzzle, dir) => {
+          this.bridge.spawnMuzzleFx?.(player, muzzle, dir);
+          this.bridge.playAudio('pvp.remote.shot', [muzzle.x, muzzle.y, muzzle.z]);
+        },
       });
       this.pickups = new PvpPickupVisuals(scene, {
         onPickupRequest: (kind, id, weapon, ammo) => this.requestPickup(kind, id, weapon, ammo),
