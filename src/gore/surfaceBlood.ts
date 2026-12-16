@@ -1007,9 +1007,14 @@ export class SurfaceBloodField {
     // Positional 3D wound bleeding sound from the wound itself (rate-limited and multi-take-first so hits never loop one clip).
     if (now - this.lastWoundAudioAt >= 1.8 && (!wasActive || upgrade)) {
       const audio = this.ctx.audio;
+      // The first draw of a replayable local stream repeats across rooms.
+      // Lead with a multi-take source. Save a single take for the first
+      // opening after a lull, never a sustained group of hits.
+      const single = now - this.lastSingleSprayAt >= 4.5 &&
+        (!this.localCues || (this.lastWoundAudioAt >= 0 && now - this.lastWoundAudioAt >= 4.5));
       if (startedSpurt) {
         this.lastWoundAudioAt = now;
-        const useShort = now - this.lastSingleSprayAt >= 4.5 && this.cue() < 0.2;
+        const useShort = single && this.cue() < 0.2;
         if (useShort) this.lastSingleSprayAt = now;
         audio?.play(useShort ? 'blood_spray_short' : 'blood_spray_jet', {
           position: opts.point,
@@ -1020,7 +1025,7 @@ export class SurfaceBloodField {
       } else if (keepTier === 2) {
         this.lastWoundAudioAt = now;
         const roll = this.cue();
-        if (now - this.lastSingleSprayAt >= 4.5 && roll < 0.2) {
+        if (single && roll < 0.2) {
           this.lastSingleSprayAt = now;
           audio?.play('blood_spray_short', { position: opts.point, localVariation: this.localCues, volume: 0.42, pitchJitter: 0.13 });
         } else if (roll < 0.65) {

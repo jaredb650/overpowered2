@@ -273,6 +273,32 @@ describe('a measured flight caught by a garment', () => {
 });
 
 describe('surface flow and late sounds', () => {
+  it('opens with varied sources and saves the single spray for a break in the action', () => {
+    DevFlags.bloodFlow = true;
+    const pool = new BloodSurfacePool(), mesh = buildWalkMesh(makeModel(false))!;
+    const h = harness(pool);
+    const play = vi.fn();
+    Object.assign(h.ctx, { audio: { play } });
+    const next = vi.spyOn(h.field['cues'], 'next').mockReturnValue(0.05);
+    const trigger = () => {
+      play.mockClear();
+      h.field.bleedWound(makeChar(mesh, pool), { bone: 0, point: onFront(0, 1.18), tier: 2, withSpurt: false });
+      return play.mock.calls.map(([name]) => name);
+    };
+    try {
+      expect(trigger()).toEqual(['blood_spray_jet']);
+      h.run(2);
+      expect(trigger()).toEqual(['blood_spray_jet']);
+      h.run(5);
+      expect(trigger()).toEqual(['blood_spray_short']);
+      h.rewind();
+      expect(trigger()).toEqual(['blood_spray_jet']);
+    } finally {
+      next.mockRestore();
+      h.field.clear();
+    }
+  });
+
   it('keeps coating and detached drops independent of sound and shared randomness, including on replay', () => {
     DevFlags.bloodFlow = true;
     const pool = new BloodSurfacePool();
