@@ -20,6 +20,7 @@ import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { enqueueIdle } from '../core/idleBudget';
 import { organVolumes } from './anatomy/organVolume';
+import { stepHeight } from './animation/recoveryStep';
 import { Gore8 } from '../core/gore8';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone } from './rig';
@@ -556,6 +557,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
   /** Foot plants sample the real floor, and heavy bodies shake the camera and kick up dust as they land. */
   private wireGround(e: Entry, c: Character): void {
     const { ctx } = this;
+    if (typeof ctx.physics?.raycastInto === 'function') c.anim.stepSupport = (x, y, z) => stepHeight(ctx.physics, x, y, z);
     c.anim.groundAt = (x, y, z) => ctx.world.nav?.groundHeight?.(x, y, z) ?? Number.NaN;
     // Every foot plant goes to gore: a foot that has stepped in blood leaves prints.
     c.anim.onFootstep = (x, y, z, strength) => ctx.gore.footfall?.(c, x, y, z, strength);

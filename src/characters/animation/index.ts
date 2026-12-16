@@ -22,6 +22,7 @@ export interface PooledAnimation extends CharacterAnimation {
   reset(): void;
   onFootstep: ((x: number, y: number, z: number, strength: number) => void) | null;
   treadmill: boolean;
+  stepSupport?: import('./recoveryStep').SupportHeight;
   groundAt: ((x: number, y: number, z: number) => number) | null;
 }
 
