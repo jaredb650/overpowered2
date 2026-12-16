@@ -58,6 +58,10 @@ export class World implements WorldSystem {
     return this._def;
   }
 
+  get flightBounds(): THREE.Box3 | undefined {
+    return this._def?.flightBounds;
+  }
+
   get nav(): NavQuery {
     return this.navGraph;
   }

@@ -329,7 +329,7 @@ export interface LightVolumeBakeInput {
 
 export type WorldMaterialName =
   | 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile'
-  | 'dirt' | 'glass' | 'rubber' | 'paintRed' | 'paintYellow' | 'paintWhite'
+  | 'dirt' | 'sand' | 'tarmac' | 'dryConcrete' | 'glass' | 'rubber' | 'paintRed' | 'paintYellow' | 'paintWhite'
   | 'emissiveCyan' | 'emissiveMagenta' | 'emissiveOrange' | 'emissiveRed' | 'emissiveWhite' | 'lava' | 'plaster' | 'carpet' | 'emissiveDim' | 'screen';
 
 export interface MaterialLibrary {
@@ -1862,6 +1862,8 @@ export interface MinimapData {
 }
 
 export interface WorldSystem extends GameSystem {
+  /** Some ground arenas have additional airspace over the surrounding terrain. */
+  readonly flightBounds?: THREE.Box3;
   readonly bounds: THREE.Box3;
   readonly zones: readonly MapZone[];
   readonly playerSpawns: readonly { position: THREE.Vector3; yaw: number }[];

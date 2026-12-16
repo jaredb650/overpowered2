@@ -59,7 +59,7 @@ export const PVP_BROWSER_MAPS: readonly PvpBrowserMap[] = [
   { id: 'crucible', name: 'Crucible', archetype: 'parkour', built: 'classic', players: '8 to 16', blurb: 'The ring road, the core pads, the foundry pit.', modes: ['ffa', 'tdm', 'koth', 'cp5'] },
   { id: 'faultline', name: 'Salt Fault', archetype: 'combined_arms', built: 'new', players: '12 to 24', blurb: 'A canyon, two citadels, tunnels for those on foot.', modes: ['ctf', 'conquest', 'cp5', 'tdm'] },
   { id: 'frontline', name: 'Iron Front', archetype: 'combined_arms', built: 'new', players: '16 to 32', blurb: 'Seven facilities, runways, a foundry of Frames.', modes: ['conquest', 'attack_defend'] },
-  { id: 'badlands', name: 'Badlands', archetype: 'combined_arms', built: 'classic', players: '12 to 24', blurb: 'Open desert, ground vehicles.', modes: ['conquest', 'ctf', 'tdm'] },
+  { id: 'badlands', name: 'Badlands', archetype: 'combined_arms', built: 'classic', players: '12 to 24', blurb: 'Freight halls, ramps and canyon flights.', modes: ['conquest', 'ctf', 'tdm'] },
   { id: 'endless_war', name: 'Endless War', archetype: 'combined_arms', built: 'classic', players: '16 to 32', blurb: 'The whole warfront.', modes: ['conquest'] },
   { id: 'holdfast', name: 'Holdfast', archetype: 'combined_arms', built: 'classic', players: '12 to 24', blurb: 'A fortress, a siege, Frames.', modes: ['attack_defend'] },
   { id: 'dogfight', name: 'Dogfight', archetype: 'combined_arms', built: 'classic', players: '4 to 16', blurb: 'Jets only.', modes: ['tdm', 'ffa'] },

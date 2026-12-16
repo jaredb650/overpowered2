@@ -13,6 +13,7 @@ export interface WorldSurfaceParams {
   macro: number;
   /** Lava: `surface.a` is heat rather than metalness. */
   lava?: boolean;
+  sand?: boolean;
   masked?: boolean;
 }
 
@@ -51,6 +52,10 @@ opW = max(opW - 0.02, 0.0);
 opW /= opW.x + opW.y + opW.z;
 float opTile = opSurf.x;
 vec3 opP = opTexP * opTile;
+#ifdef OP_SAND
+// Bend the ripple field gradually so tiling does not draw parallel tracks across the entire basin.
+opP.xz += (texture(opNoise, opTexP.xz * 0.0019).rg - 0.5) * 1.35;
+#endif
 vec3 opRawDx = dFdx(opTexP);
 vec3 opRawDy = dFdy(opTexP);
 vec3 opDx = opRawDx * opTile;
@@ -138,6 +143,18 @@ opRough = clamp(opRough * (1.0 - opVar * 0.55), 0.04, 1.0);
 }
 #endif
 
+#ifdef OP_SAND
+// Thin beds follow a gently folding plane, cross-cut by darker vertical run-off.
+vec4 wash = texture(opNoise, opPos.xz * 0.0027 + opMacro.rg * 0.044);
+float bed = opPos.y + 2.6 * wash.r + opMacro.r * 0.7 + 0.066 * opMacro.b;
+float seam = texture(opNoise, vec2(bed * 0.19, 0.11)).g;
+float varnish = smoothstep(0.53, 0.8, opRun + 0.1 * wash.g);
+vec3 iron = mix(vec3(0.76, 0.47, 0.35), vec3(1.21, 1.14, 1.05), smoothstep(0.24, 0.68, seam));
+iron *= 1.0 - 0.46 * varnish;
+vec3 salt = mix(vec3(0.78, 0.54, 0.37), vec3(1.1, 1.19, 1.28), smoothstep(0.28, 0.69, wash.r));
+opAlbedo *= mix(salt, iron, smoothstep(0.08, 0.65, opWall));
+#endif
+
 diffuseColor.rgb *= opAlbedo;
 #ifdef OP_MASKED
   // Mips average the bars away until nothing passes the 0.5 test but stray dots. Lowering the
@@ -179,6 +196,13 @@ export function worldSurfaceHook(p: WorldSurfaceParams, shared: { opNoise: THREE
     f = f.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * opRough;');
     f = f.replace('#include <metalnessmap_fragment>', `float metalnessFactor = ${p.lava ? '0.0' : 'metalness * opMetal'};`);
     f = f.replace('#include <normal_fragment_maps>', NORMAL);
+    if (p.sand) {
+      // The kilometre-scale outer ranges extend past the local volumetric fog.
+      f = '#define OP_SAND\n' + f.replace('#include <opaque_fragment>', `
+        float dust = 1.0 - exp(-max(0.0, length(vViewPosition) - 115.0) * 0.00154);
+        outgoingLight = mix(outgoingLight, vec3(0.71, 0.46, 0.34), dust * 0.94);
+        #include <opaque_fragment>`);
+    }
     if (p.lava) f = f.replace('#include <emissivemap_fragment>', LAVA);
     shader.fragmentShader = f;
   };

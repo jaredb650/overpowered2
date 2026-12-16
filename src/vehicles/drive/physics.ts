@@ -111,6 +111,7 @@ function sampleGround(
   z: number,
   fallback: number,
   ownHandle?: number,
+  flying = false,
 ): number {
   const navY = world?.nav?.groundHeight?.(x, y + 3.0, z);
   const hasNav = typeof navY === 'number' && Number.isFinite(navY);
@@ -121,7 +122,9 @@ function sampleGround(
     // while angled steel ramps rising in front of our bumper are picked up smoothly.
     _origin.set(x, y + 2.4, z);
     _dir.set(0, -1, 0);
-    if (physics.raycastInto(_origin, _dir, 400, CG.World, _hit)) {
+    // Low aircraft should not land on the invisible walls that retain ground traffic.
+    const mask = flying && world?.flightBounds ? CG.World | CG.Air : CG.World;
+    if (physics.raycastInto(_origin, _dir, 400, mask, _hit)) {
       if ((ownHandle === undefined || _hit.collider?.handle !== ownHandle) && _hit.normal.y > 0.45) {
         // Only accept hits that aren't a vertical wall lip way above our wheels.
         if (_hit.point.y <= y + 1.85) {
@@ -146,6 +149,7 @@ function resolveHorizontalWalls(
   dt: number,
   ownHandle?: number,
 ): void {
+  const airspace = def.category === 'jet' || def.category === 'helicopter' ? world?.flightBounds : undefined;
   const vx = state.velocity.x;
   const vz = state.velocity.z;
   const horizSpeed = Math.hypot(vx, vz);
@@ -158,7 +162,7 @@ function resolveHorizontalWalls(
     const rayY = state.position.y + Math.max(1.05, def.halfHeight * 0.82);
     _origin.set(state.position.x, rayY, state.position.z);
     _dir.set(dx, 0, dz);
-    if (physics.raycastInto(_origin, _dir, reach, CG.World, _hit)) {
+    if (physics.raycastInto(_origin, _dir, reach, airspace ? CG.World | CG.Air : CG.World, _hit)) {
       if (ownHandle === undefined || _hit.collider?.handle !== ownHandle) {
         // Ignore driveable ramps (normal.y >= 0.55) so fast vehicles climb ramps instead of crashing into them!
         if (Math.abs(_hit.normal.y) < 0.55) {
@@ -219,7 +223,7 @@ function resolveHorizontalWalls(
   }
 
   // Clamp cleanly inside world bounds with gentle slide cushion (generous margin aloft for jets).
-  const bounds = world?.bounds;
+  const bounds = airspace ?? world?.bounds;
   if (bounds) {
     const pad = def.category === 'jet' && !state.grounded
       ? Math.max(def.halfWidth, def.halfLength) + 4.0
@@ -630,7 +634,7 @@ function stepHelicopter(
   hasOccupant: boolean,
   ownHandle?: number,
 ): void {
-  const groundY = sampleGround(world, physics, state.position.x, state.position.y, state.position.z, state.groundY, ownHandle);
+  const groundY = sampleGround(world, physics, state.position.x, state.position.y, state.position.z, state.groundY, ownHandle, true);
   state.groundY = groundY;
   state.altitude = Math.max(0, state.position.y - groundY);
 
@@ -758,7 +762,7 @@ function stepJet(
   hasOccupant: boolean,
   ownHandle?: number,
 ): void {
-  const groundY = sampleGround(world, physics, state.position.x, state.position.y, state.position.z, state.groundY, ownHandle);
+  const groundY = sampleGround(world, physics, state.position.x, state.position.y, state.position.z, state.groundY, ownHandle, true);
   state.groundY = groundY;
   state.altitude = Math.max(0, state.position.y - groundY);
 
@@ -1038,7 +1042,8 @@ function stepJet(
     state.grounded = false;
   }
 
-  const maxY = groundY + def.maxAltitude;
+  // A dedicated flight envelope has a fixed ceiling, even over deep canyons.
+  const maxY = world?.flightBounds?.max.y ?? groundY + def.maxAltitude;
   if (state.position.y > maxY) {
     state.position.y = maxY;
     if (state.velocity.y > 0) state.velocity.y = 0;

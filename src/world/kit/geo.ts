@@ -17,7 +17,7 @@ export const MATERIALS: readonly Mat[] = [
   'concrete', 'concreteDark', 'asphalt', 'steel', 'steelDark', 'rust', 'grate', 'hazard', 'panel', 'tile',
   'dirt', 'glass', 'rubber', 'paintRed', 'paintYellow', 'paintWhite',
   'emissiveCyan', 'emissiveMagenta', 'emissiveOrange', 'emissiveRed', 'emissiveWhite', 'lava', 'signs', 'stencil', 'plywood', 'neon',
-  'plaster', 'carpet', 'emissiveDim', 'screen', 'foliage',
+  'plaster', 'carpet', 'emissiveDim', 'screen', 'foliage', 'sand', 'tarmac', 'dryConcrete',
 ];
 
 /** Chunks across the map per material. */

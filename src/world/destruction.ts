@@ -1150,18 +1150,24 @@ export class DestructionManager implements DestructionManagerLike {
     const lenXZ = Math.hypot(_v.x, _v.z);
     const ux = lenXZ > 1e-4 ? _v.x / lenXZ : 1;
     const uz = lenXZ > 1e-4 ? _v.z / lenXZ : 0;
+    // Stairs roll about local Z. Project the top face onto the nav grid so losing a
+    // flight also removes its high and low ends, leaving the floor underneath usable.
+    const pitched = node.navWalkable && lenXZ > 1e-4 && Math.abs(_v.y) > 1e-4;
+    const slope = pitched ? _v.y / lenXZ : 0;
+    const offset = pitched ? -node.half.y * _v.y : 0;
     const floorY = node.navWalkable
-      ? node.basePos.y + node.half.y
+      ? node.basePos.y + node.half.y * (pitched ? lenXZ : 1)
       : Math.max(0, node.basePos.y - node.half.y);
     this.nav.setBlocked(
-      node.basePos.x,
-      node.basePos.z,
+      node.basePos.x + ux * offset,
+      node.basePos.z + uz * offset,
       floorY,
       ux,
       uz,
-      node.half.x + 0.35,
+      node.half.x * (pitched ? lenXZ : 1) + 0.35,
       node.half.z + 0.35,
       blocked,
+      slope,
     );
     node.navBlocked = blocked;
   }

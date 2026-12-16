@@ -300,6 +300,24 @@ Surf surface_tile(vec2 uv) {
   return s;
 }
 
+// Dry mineral surface. Wind combs loose grit into ripples above a cracked salt crust.
+// Both the fissures and the grain contribute to relief, without collecting puddles.
+Surf surface_sand(vec2 uv) {
+  Surf s;
+  float bed = fbm(uv, ivec2(5), 6, 801u);
+  float grain = fbm(uv, ivec2(105), 3, 802u);
+  float drift = fbm(uv, ivec2(3, 8), 4, 803u);
+  vec3 crust = worley(uv + vec2(bed, drift) * 0.043, ivec2(14), 804u);
+  float seam = (1.0 - smoothstep(0.0, 0.065, crust.y - crust.x)) * smoothstep(0.37, 0.64, bed);
+  float ripple = sin(6.2831853 * (uv.x * 4.0 + uv.y * 23.0 + 2.6 * drift)) * (1.0 - smoothstep(0.35, 0.63, bed));
+  s.height = 0.24 + grain * 0.22 + bed * 0.28 + ripple * 0.042 - seam * 0.095;
+  s.albedo = vec3(0.66, 0.58, 0.49) * (0.42 + 0.55 * bed + 0.5 * grain + 0.06 * ripple - 0.37 * seam);
+  s.rough = 0.95 - grain * 0.09;
+  s.metal = 0.0;
+  s.extra = 1.0;
+  return s;
+}
+
 // Packed dirt and grit. Tile 4 m.
 Surf surface_dirt(vec2 uv) {
   Surf s;

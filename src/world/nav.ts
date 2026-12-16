@@ -554,9 +554,10 @@ export class NavGraph implements NavQuery {
 
   /**
    * Adds or takes away one blocker on every node at floor height `y` inside a box centred on (x, z) whose length runs along
-   * the unit (ux, uz). The next flow pass is a full one, so nothing keeps following a pointer through the change.
+   * the unit (ux, uz). Sloped floors rise by `slope` per metre along that axis.
+   * The next flow pass is a full one, so nothing keeps following a pointer through the change.
    */
-  setBlocked(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, on: boolean): void {
+  setBlocked(x: number, z: number, y: number, ux: number, uz: number, halfLength: number, halfDepth: number, on: boolean, slope = 0): void {
     const cell = this.cell;
     const reach = Math.ceil(Math.hypot(halfLength, halfDepth) / cell) + 1;
     const cx = Math.floor((x - this.minX) / cell), cz = Math.floor((z - this.minZ) / cell);
@@ -566,7 +567,8 @@ export class NavGraph implements NavQuery {
         const c = iz * this.nx + ix;
         for (let i = this.colStart[c]!; i < this.colStart[c + 1]!; i++) {
           const dx = this.px[i]! - x, dz = this.pz[i]! - z;
-          if (Math.abs(dx * ux + dz * uz) > halfLength || Math.abs(dz * ux - dx * uz) > halfDepth || Math.abs(this.py[i]! - y) > 1) continue;
+          const along = dx * ux + dz * uz;
+          if (Math.abs(along) > halfLength || Math.abs(dz * ux - dx * uz) > halfDepth || Math.abs(this.py[i]! - y - along * slope) > 1) continue;
           if (on) {
             this.blocked[i]!++;
             this.dist[i] = INF;

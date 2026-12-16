@@ -18,6 +18,8 @@ export interface MapDef {
   id: MapId;
   /** Playable bounds, the kill plane under the map and the fall-back containment. */
   bounds: THREE.Box3;
+  /** Optional aircraft envelope beyond the ground arena. */
+  flightBounds?: THREE.Box3;
   /** Optional tighter bounds for the 1 m NavGraph bake (defaults to `bounds`). Great for huge air/sea maps. */
   navBounds?: THREE.Box3;
   /** Light volume and static moon shadow coverage. */
@@ -326,7 +328,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
 
   async badlands() {
     const {
-      authorBadlands, BADLANDS_BOUNDS, BADLANDS_HUB, BADLANDS_LEVELS,
+      authorBadlands, BADLANDS_BOUNDS, BADLANDS_FLIGHT_BOUNDS, BADLANDS_HUB, BADLANDS_LEVELS,
       BADLANDS_LIGHT_BOUNDS, BADLANDS_LIGHT_CELL, BADLANDS_STAGES,
     } = await importRetry(() => import('./badlands'));
     const BD = BADLANDS_BOUNDS;
@@ -334,6 +336,8 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
     return {
       id: 'badlands',
       bounds: box(BD.x0, BD.y0, BD.z0, BD.x1, BD.y1, BD.z1),
+      flightBounds: span(BADLANDS_FLIGHT_BOUNDS),
+      fogDensity: 0.00245,
       lightBounds: box(BDL.x0, BDL.y0, BDL.z0, BDL.x1, BDL.y1, BDL.z1),
       lightCell: BADLANDS_LIGHT_CELL,
       minimapExtent: 176,
@@ -342,7 +346,7 @@ export const MAP_LOADERS: Record<MapId, () => Promise<MapDef>> = {
       stages: BADLANDS_STAGES,
       author: authorBadlands,
       readyLabel: 'Opening the Badlands',
-      atmosphere: 'dawn',
+      atmosphere: 'canyon',
       wind: { dirX: 0.78, dirZ: 0.62, speed: 5.8, gust: 2.6, dryness: 0.35, wetness: 0 },
     };
   },

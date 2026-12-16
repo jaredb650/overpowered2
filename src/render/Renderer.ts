@@ -436,10 +436,11 @@ export class Renderer implements RenderSystem {
       this.fog.density = 0.00445;
       this.fog.bakedGain = 1.36;
       this.fog.moonGain = 1.82;
-    } else if (preset === 'dawn') {
+    } else if (preset === 'dawn' || preset === 'canyon') {
       this.moon.color.setRGB(1.0, 0.79, 0.54);
       this.moon.intensity = 3.2;
-      this.engine.opMoonDir.value.set(0.46, 0.32, -0.83).normalize();
+      if (preset === 'canyon') this.engine.opMoonDir.value.set(0.54, 0.47, -0.71).normalize();
+      else this.engine.opMoonDir.value.set(0.46, 0.32, -0.83).normalize();
       this.volume.skyZenith = [0.22, 0.27, 0.38];
       this.volume.skyHorizon = [0.68, 0.43, 0.24];
       this.fog.density = 0.0044;

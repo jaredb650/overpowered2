@@ -1,26 +1,18 @@
-/**
- * Badlands — Open-Desert Mech Survival (`map: 'badlands'`, `contract: 'badlands'`) spatial plan.
- *
- * Pure data only (no Three.js) so the map builder, wave director, Frame pad spawner, and tests all
- * share one source of truth.
- *
- * Layout:
- *   - Maximum crisp voxel-AO footprint: 352 m × 352 m (`x, z ∈ [-176, +176]`, `y ∈ [-8, +112]`).
- *   - Wide-open central basin (`r <= 62 m`) with flush concrete staging pad (`[-16..16]²`), open sky
- *     for Distraint Frame flight/hover, and the player's Frame parked right next to spawn.
- *   - 8 unobstructed radial convoy corridors (`0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°`, ≥ 24 m wide)
- *     feeding an inner ring road (`r = 56 m`) so technicals, troop trucks, and tanks converge from all
- *     directions without ever snagging on architecture.
- *   - 4 hero desert landmarks + 4 Tier-0 destructible Saltblood lookout posts tucked cleanly into the
- *     8 wedge sectors (`22.5°` off every convoy road), framed by outer rim dunes and red sandstone mesas.
- */
+/** Shared by the wave director, vehicle pads, PvP layout and map builder.
+ * Only the populated salt flat needs a metre-resolution navigation graph.
+ * Aircraft have a separate envelope over the surrounding canyon country. */
 export const BADLANDS_BOUNDS = {
   x0: -176,
   x1: 176,
   y0: -8,
-  y1: 112,
+  y1: 360,
   z0: -176,
   z1: 176,
+} as const;
+
+export const BADLANDS_FLIGHT_BOUNDS = {
+  ...BADLANDS_BOUNDS,
+  x0: -960, x1: 960, z0: -960, z1: 960,
 } as const;
 
 /** LightVolume hard cap is 200 × 48 × 200 cells. At 2.0 m cell size: 176 × 40 × 176. */
@@ -35,8 +27,8 @@ export const BADLANDS_LIGHT_BOUNDS = {
 
 export const BADLANDS_LIGHT_CELL = 2.0;
 
-/** Walkable elevation levels: flat desert basin & staging pad (`0`) plus hero landmark catwalks (`3.6`). */
-export const BADLANDS_LEVELS: readonly number[] = [0, 3.6];
+/** The salt flat, loading galleries and upper floors of the bunkhouses. */
+export const BADLANDS_LEVELS: readonly number[] = [0, 3.6, 7.2];
 
 export const BADLANDS_HUB_PT: readonly [number, number, number] = [0, 0, 0];
 
@@ -57,7 +49,6 @@ export const BADLANDS_AIRCRAFT_PAD: readonly [number, number, number] = [0, 0, -
 
 /** North-facing heading (`-Z`, straight down the clear central convoy corridor / runway) for DriveableVehicle spawns. */
 export const BADLANDS_SPAWN_YAW = Math.PI;
-
 
 /** 8 cardinal + diagonal radial convoy entry lanes (spawns at r ≈ 158 m, routes onto the r = 56 m ring road). */
 export interface ConvoyLane {
@@ -91,26 +82,47 @@ export const BADLANDS_CONVOY_LANES: readonly ConvoyLane[] = [
 
 /** 4 hero desert landmarks tucked into odd 22.5° wedge sectors (~r = 104 m, >= 38 m from every road center). */
 export const BADLANDS_LANDMARKS = {
-  fuelDepot: { id: 'badlands.fuelDepot', label: 'FUEL DEPOT', x: 40, z: -96, yaw: -0.39 },
-  sandstoneArch: { id: 'badlands.arch', label: 'SANDSTONE ARCH', x: 96, z: 40, yaw: 1.18 },
-  wreckedOasis: { id: 'badlands.oasis', label: 'WRECKED OASIS', x: -40, z: 96, yaw: 2.75 },
-  saltDerrick: { id: 'badlands.derrick', label: 'SALT DERRICK', x: -96, z: -40, yaw: -1.96 },
+  fuelDepot: { id: 'badlands.fuelDepot', label: 'FUEL DEPOT', x: 40, z: -96, yaw: 0 },
+  sandstoneArch: { id: 'badlands.arch', label: 'SANDSTONE ARCH', x: 96, z: 40, yaw: -Math.PI / 2 },
+  wreckedOasis: { id: 'badlands.oasis', label: 'WRECKED OASIS', x: -40, z: 96, yaw: Math.PI },
+  saltDerrick: { id: 'badlands.derrick', label: 'SALT DERRICK', x: -96, z: -40, yaw: Math.PI / 2 },
 } as const;
 
-/** 4 Tier-0 destructible Saltblood lookout posts in the alternating 22.5° wedge sectors (~r = 98 m). */
-export interface BadlandsLookoutPost {
+export interface Site {
   readonly id: string;
   readonly x: number;
   readonly z: number;
   readonly yaw: number;
 }
 
+export type BadlandsLookoutPost = Site;
+
+/** Positive local Z faces the ring road. The central lane through every hall is driveable. */
+export const BADLANDS_HALLS = [
+  { id: 'badlands.freight', label: 'RED LINE FREIGHT', x: -44, z: -102, yaw: 0, number: 1 },
+  { id: 'badlands.foundry', label: 'EAST FOUNDRY', x: 104, z: -44, yaw: -Math.PI / 2, number: 2 },
+  { id: 'badlands.dryDock', label: 'SOUTH MOTOR WORKS', x: 44, z: 102, yaw: Math.PI, number: 3 },
+  { id: 'badlands.exchange', label: 'SALT EXCHANGE', x: -104, z: 44, yaw: Math.PI / 2, number: 4 },
+] as const;
+
 export const BADLANDS_LOOKOUT_POSTS: readonly BadlandsLookoutPost[] = [
-  { id: 'badlands.post.ene', x: 90, z: -38, yaw: -1.18 },
-  { id: 'badlands.post.sse', x: 38, z: 90, yaw: -2.75 },
-  { id: 'badlands.post.wsw', x: -90, z: 38, yaw: 1.96 },
-  { id: 'badlands.post.nnw', x: -38, z: -90, yaw: 0.39 },
+  { id: 'badlands.post.ene', x: 72, z: -35, yaw: -Math.PI / 2 },
+  { id: 'badlands.post.sse', x: 35, z: 72, yaw: Math.PI },
+  { id: 'badlands.post.wsw', x: -72, z: 35, yaw: Math.PI / 2 },
+  { id: 'badlands.post.nnw', x: -35, z: -72, yaw: 0 },
 ];
+
+/** Approach, lip and rise. The inner four jump the ring, the others cross a convoy road. */
+export const BADLANDS_JUMPS = [
+  { ax: -27, az: -21, bx: -41, bz: -21, rise: 4.8 },
+  { ax: 27, az: 21, bx: 41, bz: 21, rise: 4.8 },
+  { ax: 21, az: -27, bx: 21, bz: -41, rise: 4.2 },
+  { ax: -21, az: 27, bx: -21, bz: 41, rise: 4.2 },
+  { ax: 83, az: -30, bx: 83, bz: -12, rise: 6.6 },
+  { ax: -83, az: 30, bx: -83, bz: 12, rise: 6.6 },
+  { ax: -32, az: -81, bx: -17, bz: -81, rise: 4.8 },
+  { ax: 32, az: 81, bx: 17, bz: 81, rise: 4.8 },
+] as const;
 
 /** 8 open fast-rope helicopter hover LZs across the inner & mid basin (clear sky, flat y = 0 floor). */
 export interface BadlandsHoverZone {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EngineUniforms } from './engine';
 
-export type Atmosphere = 'night' | 'dawn' | 'overcast' | 'day' | 'harbour';
+export type Atmosphere = 'night' | 'dawn' | 'canyon' | 'overcast' | 'day' | 'harbour';
 
 /** Radiance of the sky in a world direction. Shared by the dome and the environment bake. */
 export const SKY_GLSL = /* glsl */ `
@@ -340,7 +340,10 @@ vec3 skyRadiance(vec3 d) {
   vec3 disc = moonDisc(d, cover);
   c = mix(c, disc, cover);
   c = clouds(d, c, pow(moonCos, 10.0) * 0.5 + pow(moonCos, 80.0) * 0.5);
-  c = uOvercast > 0.5 || uHarbour > 0.5 ? overcastRidges(d, c) : (uDawn > 0.5 ? desertMesas(d, c) : skyline(d, c));
+  // Canyon uses solid mountain ranges. A painted horizon would float above them at altitude.
+  if (uOvercast > 0.5 || uHarbour > 0.5) c = overcastRidges(d, c);
+  else if (uDawn < 0.5) c = skyline(d, c);
+  else if (uDawn < 1.5) c = desertMesas(d, c);
   // Below the horizon is a ground haze the map hides.
   vec3 groundHaze = uDay > 0.5
     ? vec3(0.54, 0.59, 0.65)
@@ -413,7 +416,7 @@ export class Sky {
 
   setAtmosphere(renderer: THREE.WebGLRenderer, preset: Atmosphere): void {
     const harbour = preset === 'harbour' ? 1 : 0;
-    const dawn = preset === 'dawn' || harbour ? 1 : 0;
+    const dawn = preset === 'canyon' ? 2 : preset === 'dawn' || harbour ? 1 : 0;
     const overcast = preset === 'overcast' ? 1 : 0;
     const day = preset === 'day' ? 1 : 0;
     if (

@@ -49,7 +49,7 @@ const INFANTRY_NAMES: Record<string, { name: string; tagline: string }> = {
 const VEHICLE_TAGLINES: Record<string, string> = {
   faultline: 'Salt-flat canyon · Opposing bases, viaduct, armor roads & underground infantry tunnels',
   frontline: '7-facility lattice conquest · Hangar Bay, Mech Foundry, Fuel Depot & Radar Array',
-  badlands: 'Open desert basin · Armor columns, rotorcraft & flanking mesas',
+  badlands: 'Salt basin · Jump ramps, freight halls & canyon flights',
   endless_war: 'Fortified river front · Armored bridge crossings, trenches & air support',
   holdfast: 'Fortified hill compound · Combined-arms siege & King of the Hill',
   dogfight: 'Carrier battle group · Air superiority jets, gunships & naval AA',

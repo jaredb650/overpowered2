@@ -621,12 +621,12 @@ export const CONTRACTS: readonly ContractDef[] = [
       ref: 'Form 7742-D',
       subject: 'Combined-arms Saltblood warbands and armoured convoys converging on the Surplus salt basin',
       body: [
-        'The open salt basin beyond Surplus is wide, flat, and clear to the ceiling. Your customized Distraint Frame is staged on the concrete pad at deployment, beside the Motor Pool & Frame Terminal.',
+        'Surplus freight has turned the salt basin into a motor pool. Jump the convoy roads, drive through the numbered halls or take the stairs to the rooftops. Every support can give way. Your Distraint Frame is waiting beside the terminal on the centre pad.',
         'Use the staging pad terminal anytime to requisition any ground vehicle, battle tank, attack gunship, or fighter/bomber jet on demand, or to deploy a fresh Distraint Frame whenever you swap parts in Procurement or the loadout studio.',
         'Every motorised asset in the theatre is rolling in: technicals, troop trucks, battle tanks, fast-roping helicopters, paratrooper jets, door gunners, and attack choppers. There is no Commander and no final wave.',
       ],
       terms: [
-        ['Site', 'The Badlands — 352 m open dawn desert basin'],
+        ['Site', 'The Badlands — 352 m salt basin, 1.92 km of canyon airspace'],
         ['Occupants', 'Large human warbands, technicals, trucks, tanks, helis, gunships'],
         ['Equipment', 'Staging pad terminal — free Frame & all 13 vehicles on demand'],
         ['Duration', 'Endless'],

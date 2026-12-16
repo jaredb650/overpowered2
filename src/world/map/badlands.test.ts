@@ -1,20 +1,15 @@
-/**
- * Badlands — Open-Desert Mech Survival (`map: 'badlands'`) map verification:
- * builds the real map with Rapier physics, Kit, MapSpec, and NavGraph, verifying:
- * - Strict triangle (<= 145k), static collider (<= 380), baked-light (<= 64), and LightVolume ([200, 48, 200]) budgets
- * - Both `BADLANDS_STAGES + authorBadlands` and standalone `authorBadlands` builds succeed identically
- * - Open-sky central basin (r <= 58 m) & Frame staging pad with zero overhead obstructions
- * - All 8 radial convoy lanes & inner ring road are 100% clear of obstacles at vehicle height
- * - Monumental Sandstone Arch gives >= 9 m clear headroom for a Distraint Frame
- * - All player spawns, Frame pad, ground spawns, hover LZs, paratrooper zones, boss pads, pickup spots,
- *   and elevated y = 3.6 landmark decks are mutually reachable on the NavGraph from BADLANDS_HUB
- * - All 8 Tier-0 destruction clusters (4 lookout posts + 4 landmark sheds) break cleanly in DestructionManager
- */
+/** Build Badlands in World.build order. The temporary walking surfaces must be
+ * gone before the live destruction graph takes over their collision. */
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { CG } from '../../core/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CG, type WorldSystem } from '../../core/contracts';
 import { Physics } from '../../physics/Physics';
-import { canDamageTier, DestructionManager } from '../destruction';
+import { canDamageTier, DestructionManager, registerDestructionNavProxies } from '../destruction';
+import { DRIVE_VEHICLES } from '../../vehicles/drive/data';
+import { createPhysicsState, stepVehiclePhysics } from '../../vehicles/drive/physics';
+import { solveStructuralIntegrity } from '../structuralSolver';
+import { MAP_LOADERS } from './maps';
+import { local } from './badlands/construction';
 import { Kit } from '../kit/kit';
 import { NavGraph } from '../nav';
 import {
@@ -24,6 +19,8 @@ import {
   BADLANDS_BOUNDS,
   BADLANDS_CONVOY_LANES,
   BADLANDS_FRAME_PAD,
+  BADLANDS_JUMPS,
+  BADLANDS_HALLS,
   BADLANDS_HOVER_ZONES,
   BADLANDS_HUB,
   BADLANDS_LANDMARKS,
@@ -47,6 +44,10 @@ let physics: Physics;
 let kit: Kit;
 let spec: MapSpec;
 let nav: NavGraph;
+let dm: DestructionManager;
+let world: WorldSystem;
+const drive = { throttle: 1, steer: 0, climb: 0, boost: false, handbrake: false, firePrimary: false,
+  fireSecondary: false, specialPressed: false, reloadPressed: false, cameraTogglePressed: false, lookX: 0, lookY: 0 };
 
 beforeAll(async () => {
   physics = await Physics.create();
@@ -63,12 +64,23 @@ beforeAll(async () => {
     V(BADLANDS_BOUNDS.x0, BADLANDS_BOUNDS.y0, BADLANDS_BOUNDS.z0),
     V(BADLANDS_BOUNDS.x1, BADLANDS_BOUNDS.y1, BADLANDS_BOUNDS.z1),
   );
+  const release = registerDestructionNavProxies(physics, spec.destructionClusters);
   nav = new NavGraph(physics);
   await nav.build(bounds, spec.jumpLinks, BADLANDS_HUB, async () => {}, {
     mutual: true,
     levels: [...BADLANDS_LEVELS],
   });
+  release();
+  dm = new DestructionManager({ physics } as never, () => new THREE.MeshBasicMaterial());
+  dm.attachNav(nav);
+  for (const c of spec.destructionClusters) dm.addCluster(c);
+  dm.flushBatches();
+  physics.flushQueries();
+  const def = await MAP_LOADERS.badlands();
+  world = { nav, bounds: def.bounds, flightBounds: def.flightBounds, objects: dm } as unknown as WorldSystem;
 }, 120000);
+
+afterAll(() => dm?.dispose());
 
 const onNav = (p: THREE.Vector3, r = 1.6): boolean => {
   const out = V(0, 0, 0);
@@ -101,13 +113,13 @@ describe('Badlands open-desert survival map', () => {
     expect(bakedLights).toBeGreaterThanOrEqual(16);
     expect(bakedLights).toBeLessThanOrEqual(64);
 
-    // Coordinate & voxel-AO bounds contracts (352 m × 352 m basin with 112 m mech flight ceiling)
+    // Coordinate & voxel-AO bounds contracts (352 m × 352 m ground arena with independent airspace)
     expect(spec.reactor).toBeNull();
     expect(spec.killY).toBe(BADLANDS_BOUNDS.y0);
     expect(BADLANDS_BOUNDS.x1 - BADLANDS_BOUNDS.x0).toBe(352);
     expect(BADLANDS_BOUNDS.z1 - BADLANDS_BOUNDS.z0).toBe(352);
-    expect(BADLANDS_BOUNDS.y1).toBeGreaterThanOrEqual(100);
-    expect(BADLANDS_BOUNDS.y1).toBeLessThanOrEqual(118);
+    expect(world.flightBounds!.max.y).toBeGreaterThanOrEqual(320);
+    expect(world.flightBounds!.getSize(V(0, 0, 0)).x).toBeGreaterThanOrEqual(1800);
 
     // LightVolume hard limits: MAX_DIMS = [200, 48, 200]
     const lx = BADLANDS_LIGHT_BOUNDS.x1 - BADLANDS_LIGHT_BOUNDS.x0;
@@ -156,7 +168,7 @@ describe('Badlands open-desert survival map', () => {
       expect(floorHit, `Missing ground at [${pt.join(',')}]`).not.toBeNull();
       expect(floorHit!.point.y).toBeCloseTo(0, 1);
 
-      const skyHit = physics.raycast(V(pt[0], 1, pt[2]), V(0, 1, 0), 108, CG.World);
+      const skyHit = physics.raycast(V(pt[0], 1, pt[2]), V(0, 1, 0), BADLANDS_BOUNDS.y1, CG.World);
       expect(skyHit, `Unexpected ceiling over open staging pad at [${pt.join(',')}]`).toBeNull();
     }
 
@@ -194,8 +206,12 @@ describe('Badlands open-desert survival map', () => {
       expect(physics.raycast(a, dir.normalize(), len, CG.World), `Ring road segment ${i} blocked`).toBeNull();
     }
 
-    // Sandstone Arch provides >= 9 m clear mech walkthrough headroom under its lintel
+    // The stair reaches a physically open deck, and the arch can be driven through from the ring.
+    expect(physics.overlapCapsule(V(-93.5, 4.6, -40), 0.4, 0.5)).toBe(false);
     const arch = BADLANDS_LANDMARKS.sandstoneArch;
+    for (const dz of [-3, 0, 3]) {
+      expect(physics.raycast(V(60, 2, arch.z + dz), V(1, 0, 0), 62, CG.World)).toBeNull();
+    }
     const archCeil = physics.raycast(V(arch.x, 1.0, arch.z), V(0, 1, 0), 20, CG.World);
     expect(archCeil).not.toBeNull();
     expect(archCeil!.point.y).toBeGreaterThanOrEqual(9.5);
@@ -220,6 +236,13 @@ describe('Badlands open-desert survival map', () => {
       ...BADLANDS_PICKUP_SPOTS.map((p, i) => ({ label: `pickup_${i}`, p: V(p[0], p[1], p[2]) })),
     ];
 
+    for (const hall of BADLANDS_HALLS) {
+      for (const s of [-1, 1]) checkpoints.push({ label: hall.id + ' gallery ' + s, p: V(...local(hall, s * 8.5, 3.6, 0)) });
+    }
+    for (const c of spec.destructionClusters.filter(c => c.kind === 'bunkhouse')) {
+      const roof = dm.getCluster(c.tag!)!.getNode('roof.1')!;
+      checkpoints.push({ label: c.id + ' roof', p: roof.basePos.clone().setY(7.2) });
+    }
     const broken: string[] = [];
     for (const c of checkpoints) {
       if (!onNav(c.p)) {
@@ -235,8 +258,111 @@ describe('Badlands open-desert survival map', () => {
     expect(broken).toEqual([]);
   });
 
-  it('authors 8 Tier-0 destructible desert clusters (4 lookout posts + 4 landmark sheds) that break cleanly', () => {
-    expect(spec.destructionClusters.length).toBe(8);
+  it('connects every structural part to a sound foundation and allows it to fail', () => {
+    const clusters = dm.allClusters();
+    expect(clusters.length).toBeGreaterThanOrEqual(40);
+    expect(clusters.filter(c => c.spec.kind === 'bunkhouse')).toHaveLength(8);
+    expect(clusters.filter(c => c.spec.kind === 'freightHall')).toHaveLength(4);
+    const issues: string[] = [];
+    for (const c of clusters) {
+      expect(c.byId.size).toBe(c.spec.nodes.length);
+      for (const n of c.nodes) {
+        if (!n.staticCollider || n.spec.sweepOnly || !Number.isFinite(n.hp)) issues.push(c.id + '/' + n.id);
+        for (const id of n.spec.supports ?? []) if (!c.getNode(id)) issues.push(c.id + ' missing ' + id);
+      }
+      const { detached, overloaded } = solveStructuralIntegrity(c);
+      if (detached.length || overloaded.length) issues.push(c.id + ' ' + JSON.stringify({ detached, overloaded }));
+    }
+    expect(issues).toEqual([]);
+  });
+
+  it('fits a vehicle through every freight hall and keeps the runway open at full span', () => {
+    for (const site of BADLANDS_HALLS) for (const x of [-4, 0, 4]) {
+      const a = V(...local(site, x, 2, 20)), b = V(...local(site, x, 2, -20));
+      expect(physics.raycast(a, b.sub(a).normalize(), 40, CG.World)?.point.toArray(), site.label).toBeUndefined();
+    }
+    const gates = dm.allClusters().filter(c => c.spec.kind === 'freightGate');
+    expect(gates).toHaveLength(6);
+    for (const c of gates) {
+      const bridge = c.getNode('bridge')!;
+      const dir = V(0, 0, 1).applyQuaternion(bridge.baseQuat);
+      for (const x of [-2.5, 0, 2.5]) {
+        const from = V(x, -2, -6).applyQuaternion(bridge.baseQuat).add(bridge.basePos);
+        expect(physics.raycast(from, dir, 12, CG.World)?.point.toArray(), c.id).toBeUndefined();
+      }
+    }
+    for (let x = -14; x <= 14; x += 2) {
+      expect(physics.raycast(V(x, 2.3, -28), V(0, 0, -1), 145, CG.World), 'runway x=' + x).toBeNull();
+    }
+  });
+
+  it('launches and lands a Jackal on every ramp using the real colliders', () => {
+    const failures: string[] = [];
+    for (const [i, jump] of BADLANDS_JUMPS.entries()) {
+      const { ax, az, bx, bz, rise } = jump;
+      const dir = V(bx - ax, 0, bz - az).normalize();
+      const st = createPhysicsState(V(ax, 0, az).addScaledVector(dir, -8), Math.atan2(dir.x, dir.z), dir.clone().multiplyScalar(25));
+      let peak = 0, up = 0, landed = false;
+      for (let j = 0; j < 150; j++) {
+        stepVehiclePhysics(DRIVE_VEHICLES.jackal, st, drive, 1 / 60, world, physics, true);
+        peak = Math.max(peak, st.position.y);
+        if (!st.grounded) up = Math.max(up, st.velocity.y);
+        else if (up > 0) { landed = true; break; }
+      }
+      if (peak < rise + 0.5 || up < 4 || !landed) failures.push(JSON.stringify({ i, peak, up, landed }));
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('flies beyond both the old lateral limit and the old jet ceiling', () => {
+    const jet = createPhysicsState(V(0, 306, -160), Math.PI, V(0, 0, -100));
+    jet.grounded = jet.vtolMode = false;
+    for (let i = 0; i < 90; i++) stepVehiclePhysics(DRIVE_VEHICLES.raptor, jet, drive, 1 / 60, world, physics, true);
+    expect(jet.position.z).toBeLessThan(-260);
+    expect(jet.position.y).toBeGreaterThan(290);
+  });
+
+  it('removes the upper end of a fallen stair from navigation and restores it on reset', () => {
+    const stair = dm.getCluster('badlands.derrick')!.getNode('access')!;
+    const y = () => nav.groundHeight(-96, 4, -45.5);
+    expect(y()).toBeGreaterThan(3);
+    dm.damageCollider(stair.staticCollider, 1000, 'tank_cannon', stair.basePos);
+    physics.flushQueries();
+    expect(stair.state).not.toBe('intact');
+    expect(y()).toBeLessThan(1);
+    dm.reset();
+    physics.flushQueries();
+    expect(y()).toBeGreaterThan(3);
+  });
+
+  it('drops the transverse container after its supports are gone and chains the two fuel tanks', () => {
+    const gate = dm.getCluster('badlands.gate.0')!;
+    for (const id of ['side.1', 'side.-1']) {
+      const side = gate.getNode(id)!;
+      dm.damageCollider(side.staticCollider, 1000, 'tank_cannon', side.basePos);
+    }
+    expect(gate.getNode('bridge')!.state).not.toBe('intact');
+    const depot = dm.getCluster('badlands.fuelDepot')!;
+    const near = depot.getNode('tank.1')!, far = depot.getNode('tank.-1')!;
+    dm.damageCollider(near.staticCollider, 220, 'rifle', near.basePos);
+    const advance = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        physics.world.step();
+        dm.update(1 / 60);
+      }
+    };
+    advance(42);
+    expect(near.state).toBe('intact');
+    advance(40);
+    expect(near.state).not.toBe('intact');
+    expect(far.state).toBe('intact');
+    advance(65);
+    expect(far.state).not.toBe('intact');
+    dm.reset();
+    physics.flushQueries();
+  });
+
+  it('keeps the timber watch posts vulnerable to heavy hits', () => {
     expect(canDamageTier(0, 'smg')).toBe(false);
     expect(canDamageTier(0, 'piledriver')).toBe(true);
 
@@ -247,10 +373,6 @@ describe('Badlands open-desert survival map', () => {
       expect(c!.nodes.some(n => n.kind === 'hazard')).toBe(true);
     }
 
-    const stubMat = () => new THREE.MeshBasicMaterial();
-    const dm = new DestructionManager({ physics } as never, stubMat);
-    for (const c of spec.destructionClusters) dm.addCluster(c);
-
     const post = dm.getCluster('badlands.post.ene');
     expect(post).toBeDefined();
     const stilt = post!.getNode('stilt_fl');
@@ -260,6 +382,45 @@ describe('Badlands open-desert survival map', () => {
     expect(stilt!.state).toBe('intact');
     expect(dm.damageCollider(stilt!.staticCollider, 150, 'piledriver', stilt!.basePos)).toBe(true);
     expect(stilt!.state).not.toBe('intact');
-    dm.dispose();
+  });
+
+  it('punches a local hole, drops the suspended load, and releases an unsupported ramp', () => {
+    const hall = dm.getCluster(BADLANDS_HALLS[0].id)!;
+    const panel = hall.getNode('panel.1.0')!;
+    const hit = dm.tryVehicleRam(panel.staticCollider, 'heavy', 21, panel.basePos, V(1, 0, 0));
+    expect(hit.breached).toBe(true);
+    const shards = hall.getNodes(panel.id);
+    expect(shards.some(n => n.piece && n.state === 'intact')).toBe(true);
+    expect(shards.some(n => n.piece && n.state !== 'intact')).toBe(true);
+    const hoist = hall.getNode('hoist')!;
+    dm.damageCollider(hoist.staticCollider, 80, 'rifle', hoist.basePos);
+    expect(hall.getNode('billet')!.state).not.toBe('intact');
+    expect(hall.getNode('roof.1.2')!.state).toBe('intact');
+    const ramp = dm.getCluster('badlands.jump.0')!;
+    dm.blast(ramp.center, 12, 1200, 'tank_cannon');
+    expect(ramp.getNode('deck')!.state).not.toBe('intact');
+    physics.flushQueries();
+    expect(nav.groundHeight(-38, 5, -21)).toBeCloseTo(0);
+    dm.reset();
+    expect(dm.getCluster('badlands.jump.0')!.getNode('deck')!.state).toBe('intact');
+  });
+
+  it('can clear every structure in one sweep and rebuild the map without duplicate parts', () => {
+    dm.reset();
+    physics.flushQueries();
+    const inventory = () => dm.allClusters().map(c => [c.id, c.nodes.length]);
+    const before = inventory();
+    dm.nukeSweep(BADLANDS_HUB, 230);
+    for (let i = 0; i < 150; i++) {
+      physics.world.step();
+      dm.update(1 / 60);
+    }
+    const intact = dm.allClusters().flatMap(c => c.nodes.filter(n => n.state === 'intact').map(n => c.id + '/' + n.id));
+    expect(intact).toEqual([]);
+    dm.reset();
+    physics.flushQueries();
+    expect(inventory()).toEqual(before);
+    expect(dm.allClusters().every(c => c.nodes.every(n => n.state === 'intact' && n.staticCollider))).toBe(true);
+    expect(onNav(V(-93.5, 3.6, -40))).toBe(true);
   });
 });

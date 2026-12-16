@@ -1,116 +1,64 @@
-/**
- * Badlands dunes, rim mesas and boulders are solid where they are drawn: a body walked at each from eight sides
- * stops at the drawn edge (within a hand's width), not a few metres inside it. Also writes the depth table
- * to tools/out/badlands-solid/depth.json when OP2_PROBE_OUT is set.
- */
+/** Compare the visible rock and dune faces with both eye rays and a walking capsule.
+ * Neither probe assumes a rectangular footprint or shares the terrain generation math. */
 import * as THREE from 'three';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CG } from '../../core/contracts';
 import { Physics } from '../../physics/Physics';
 import { Kit } from '../kit/kit';
-import { authorBadlands, BADLANDS_STAGES } from './badlands';
+import { authorBadlands } from './badlands';
 import { MapSpec } from './spec';
 
 let physics: Physics;
-let spec: MapSpec;
-
-const R = 0.4;
-const HALF = 0.5;
-const Y = 1.0;
+const spec = new MapSpec();
+const material = new THREE.MeshBasicMaterial();
+let terrain: THREE.Object3D[];
+const ray = new THREE.Raycaster();
 
 beforeAll(async () => {
   physics = await Physics.create();
   const kit = new Kit(physics);
-  spec = new MapSpec();
-  for (const stage of BADLANDS_STAGES) stage.run(kit, spec);
   authorBadlands(kit, spec);
   physics.flushQueries();
+  terrain = kit.geo.finish(() => material).children.filter(m => m.name.startsWith('sand:'));
 });
 
-interface Prop {
-  name: string;
-  x: number;
-  z: number;
-  yaw: number;
-  /** Signed room left inside the drawn shape at a local point (positive = inside). */
-  room: (lx: number, lz: number) => number;
-  reach: number;
-}
+afterAll(() => {
+  for (const m of terrain) (m as THREE.Mesh).geometry.dispose();
+  material.dispose();
+});
 
-function props(): Prop[] {
-  const out: Prop[] = [];
-  const A = (i: number) => Math.PI * (0.125 + 0.25 * i);
-  for (let i = 0; i < 8; i++) {
-    const a = A(i);
-    const hl = 22;
-    const hw = 10;
-    const h = 7.2 + (i % 3) * 1.1;
-    const crest = 20 * 0.12;
-    const t = 0.5 / h;
-    out.push({
-      name: `dune${i}`, x: Math.cos(a) * 144, z: Math.sin(a) * 144, yaw: -a + Math.PI / 2, reach: 30,
-      room: (lx, lz) => Math.min(hl * (1 - 0.28 * t) - Math.abs(lx), hw - (hw - crest) * t - lz, lz + hw - (hw + crest) * t),
-    });
-    const rx = 18 + (i % 2) * 4;
-    const rz = 14 + ((i + 1) % 2) * 3;
-    out.push({
-      name: `mesa${i}`, x: Math.cos(a) * 158, z: Math.sin(a) * 158, yaw: -a + 0.15, reach: 30,
-      room: (lx, lz) => Math.min(rx - Math.abs(lx), rz - Math.abs(lz)),
-    });
-    const br = 76 + (i % 2) * 10;
-    out.push({
-      name: `boulder${i}`, x: Math.cos(a) * br, z: Math.sin(a) * br, yaw: a, reach: 8,
-      room: (lx, lz) => Math.min(3.2 - Math.abs(lx), 2.6 - Math.abs(lz)),
-    });
-  }
-  return out;
-}
-
-describe('badlands props are solid', () => {
-  it('stops a walking body at the drawn edge, from eight sides', () => {
-    const table: Record<string, number> = {};
-    let worst = 0;
-    const p = new THREE.Vector3();
-    for (const pr of props()) {
-      const c = Math.cos(pr.yaw);
-      const s = Math.sin(pr.yaw);
-      let deepest = 0;
-      for (let side = 0; side < 8; side++) {
-        const ang = (side / 8) * Math.PI * 2 + 0.2;
-        const dx = Math.cos(ang);
-        const dz = Math.sin(ang);
-        // Walk in from outside to the middle; remember the centre just before the first overlap.
-        let stop: [number, number] | null = null;
-        for (let d = pr.reach; d >= 0; d -= 0.05) {
-          const wx = pr.x + dx * d;
-          const wz = pr.z + dz * d;
-          p.set(wx, Y, wz);
-          if (physics.overlapCapsule(p, R, HALF)) { stop = [wx + dx * 0.05, wz + dz * 0.05]; break; }
-        }
-        let depth: number;
-        if (!stop) depth = pr.reach;
-        else {
-          const ddx = stop[0] - pr.x;
-          const ddz = stop[1] - pr.z;
-          const lx = ddx * c - ddz * s;
-          const lz = ddx * s + ddz * c;
-          // Depth of the body's edge (centre plus radius) inside the drawn shape; the edge is what you see.
-          depth = Math.max(0, pr.room(lx, lz) + R);
-        }
-        deepest = Math.max(deepest, depth);
+describe('Badlands terrain', () => {
+  it('matches the drawn dune, cliff base and upper cliff on the approach from each sector', () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (0.125 + i * 0.25) * Math.PI;
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      for (const height of [1, 4, 12]) {
+        const start = dir.clone().multiplyScalar(115).setY(height);
+        ray.set(start, dir);
+        const face = ray.intersectObjects(terrain, false)[0]!;
+        const hit = physics.raycast(start, dir, 68, CG.World);
+        expect(hit, 'sector ' + i + ' height ' + height).not.toBeNull();
+        expect(hit!.distance).toBeCloseTo(face.distance, 2);
+        // The capsule must meet the visible face before its centre goes through it.
+        expect(physics.overlapCapsule(face.point, 0.4, 0.5)).toBe(true);
       }
-      table[pr.name] = Math.round(deepest * 100) / 100;
-      worst = Math.max(worst, deepest);
     }
-    if (process.env.OP2_PROBE_OUT) {
-      mkdirSync(process.env.OP2_PROBE_OUT, { recursive: true });
-      writeFileSync(`${process.env.OP2_PROBE_OUT}/depth.json`, JSON.stringify({ worst, table }, null, 1));
-    }
-    console.info('badlands-solid', JSON.stringify({ worst, table }));
-    expect(worst).toBeLessThan(0.75);
   });
 
-  it('keeps nav blocks around every prop', () => {
-    expect(spec.plan!.blocks.length).toBeGreaterThanOrEqual(24);
+  it('keeps solid pinnacles outside the ground map for low passes', () => {
+    const from = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
+    let peaks = 0;
+    for (let i = 0; i < 32; i++) {
+      const a = 2 * Math.PI * i / 32;
+      from.set(490 * Math.cos(a), 350, 490 * Math.sin(a));
+      const hit = physics.raycast(from, down, 360, CG.World);
+      expect(hit).not.toBeNull();
+      if (hit!.point.y < 5) continue;
+      ray.set(from, down);
+      expect(hit!.distance).toBeCloseTo(ray.intersectObjects(terrain, false)[0]!.distance, 2);
+      peaks++;
+    }
+    expect(peaks).toBeGreaterThanOrEqual(4);
+    expect(spec.plan!.blocks.length).toBeGreaterThanOrEqual(48);
   });
 });

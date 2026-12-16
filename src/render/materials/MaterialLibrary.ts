@@ -6,7 +6,7 @@ import { worldSurfaceHook } from './worldSurface';
 import { SHEET } from '../decalSheet';
 import { DECAL_PARTS } from './decalAtlas.glsl';
 
-type SetName = 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile' | 'dirt' | 'rubber' | 'paint' | 'lava';
+type SetName = 'concrete' | 'concreteDark' | 'asphalt' | 'steel' | 'steelDark' | 'rust' | 'grate' | 'hazard' | 'panel' | 'tile' | 'dirt' | 'sand' | 'rubber' | 'paint' | 'lava';
 
 interface SetSpec {
   size: number;
@@ -27,6 +27,7 @@ const SETS: Record<SetName, SetSpec> = {
   hazard: { size: 1024, tile: 2, bump: 4 },
   panel: { size: 1024, tile: 4, bump: 7 },
   tile: { size: 1024, tile: 2, bump: 5 },
+  sand: { size: 512, tile: 6, bump: 6 },
   dirt: { size: 512, tile: 4, bump: 9 },
   rubber: { size: 512, tile: 1, bump: 7 },
   paint: { size: 512, tile: 2, bump: 3 },
@@ -58,6 +59,9 @@ const MATERIALS: Record<WorldMaterialName, MaterialSpec> = {
   hazard: { set: 'hazard', macro: 0.3, wet: 0.3 },
   panel: { set: 'panel', macro: 0.25 },
   tile: { set: 'tile', macro: 0.3, wet: 0.45 },
+  sand: { set: 'sand', macro: 0.48 },
+  tarmac: { set: 'asphalt', macro: 0.4 },
+  dryConcrete: { set: 'concrete', macro: 0.5 },
   dirt: { set: 'dirt', macro: 0.5, wet: 0.5 },
   rubber: { set: 'rubber', macro: 0.2 },
   paintRed: { set: 'paint', color: 0x9c1014, macro: 0.25 },
@@ -194,9 +198,10 @@ export class WorldMaterials implements MaterialLibrary {
         wetness: s.wet ?? 0,
         macro: s.macro ?? 0,
         lava: s.set === 'lava',
+        sand: s.set === 'sand',
         masked,
       }, this.shared);
-      const variantKey = `world:${s.wet ? 'w' : ''}${s.set === 'lava' ? 'l' : ''}${masked ? 'm' : ''}`;
+      const variantKey = `world:${s.wet ? 'w' : ''}${s.set === 'lava' ? 'l' : ''}${masked ? 'm' : ''}${s.set === 'sand' ? 's' : ''}`;
       this.patcher.apply(m, hook, variantKey);
     } else {
       this.patcher.apply(m);
