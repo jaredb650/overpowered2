@@ -176,26 +176,28 @@ function pair(l?: FibreMotion, r?: FibreMotion): boolean {
  * recycling or a detail change can carry an existing tear, never replay it. */
 export function fitSeams(cell: DamageCell, fibres: FibreMotion[], source: Float32Array, struck: number,
     previous?: FibreMotion[], pending?: FibreSeam[]): FibreSeam[] | undefined {
-  if (struck < 0 && !pending) return;
   let result: FibreSeam[] | undefined;
-  for (let i = 0; i < fibres.length - 1; i++) {
+  // Carry surviving bonds first. A dense refit can both lose old strips
+  // and add new ones. Count only strips that still exist, exactly once.
+  if (pending) for (const old of pending) {
+    const x = old.left.span;
+    const i = fibres.findIndex(f => f.span.side === -1 && f.span.key === x.key && f.span.neighbour === x.neighbour);
+    if (i < 0 || !pair(fibres[i], fibres[i + 1])) continue;
+    old.left = fibres[i]!;
+    old.right = fibres[i + 1]!;
+    (result ??= []).push(old);
+  }
+  if (struck < 0) return result;
+  for (let i = 0; i < fibres.length - 1 && (result?.length ?? 0) < MAX; i++) {
     const l = fibres[i]!, r = fibres[i + 1]!;
-    if (!pair(l, r)) continue;
+    if (!pair(l, r) || result?.some(s => s.left === l)) continue;
     const x = l.span;
-    const old = pending?.find(s => s.left.span.key === x.key && s.left.span.neighbour === x.neighbour);
-    if (old) {
-      old.left = l; old.right = r;
-      (result ??= []).push(old);
-      continue;
-    }
-    if (struck < 0 || (cell.slot !== struck && x.neighbour?.slot !== struck)) continue;
+    if (cell.slot !== struck && x.neighbour?.slot !== struck) continue;
     const before = previous?.find(f => f.span.key === x.key && f.span.neighbour === x.neighbour);
     const firstFit = x.neighbour ? x.neighbour.hits === 1 : cell.hits === (x.seam === 'blade' ? 1 : 2);
     if (before ? before.span.side !== 0 : !firstFit) continue;
     const length = l.probe.rest.distanceTo(r.probe.rest);
     if (length < 0.003 || length > 0.068) continue;
-    // Reserve room for a previously active seam later in the same fit.
-    if ((result?.length ?? 0) >= MAX - (pending?.length ?? 0)) continue;
     (result ??= []).push(new FibreSeam(l, r, cell, source));
   }
   return result;

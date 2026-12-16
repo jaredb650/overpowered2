@@ -116,6 +116,26 @@ describe('surviving material at a newly split row', () => {
     expect(a.draw(late)).toEqual(b.draw(early));
   });
 
+  it('keeps older ties and fills all free slots regardless of the new strip order', () => {
+    const { c, source } = sample();
+    const build = (keys: string[]) => keys.flatMap(key => {
+      const { fibres } = sample();
+      for (const f of fibres) f.span.key = key;
+      return fibres;
+    });
+    for (const order of [['a', 'b', 'c', 'd', 'e', 'f'], ['c', 'd', 'e', 'f', 'b', 'a']]) {
+      const original = build(['a', 'b', 'removed']);
+      const active = fitSeams(c, original, source, c.slot)!;
+      for (const tie of active) tie.step(step, 0);
+      const updated = build(order);
+      const joined = fitSeams(c, updated, source, c.slot, original, active)!;
+      expect(joined).toHaveLength(5);
+      expect(joined.filter(t => t.started)).toEqual(active.slice(0, 2));
+      expect(joined.map(t => t.left.span.key).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+      expect(joined.every(t => updated.includes(t.left) && updated.includes(t.right))).toBe(true);
+    }
+  });
+
   it('rejects a replay, mismatched sides, unrelated contacts and unsupported spans', () => {
     const { c, fibres, source } = sample();
     expect(fitSeams(c, fibres, source, -1)).toBeUndefined();
