@@ -57,7 +57,8 @@ export default async function bearing(page, { outDir }) {
         p.body.setAngvel(new V(), true);
       }
       if (!fall && !o.active) {
-        rag.freeze(true);
+        if (o.settle) gore.freezeBody(b);
+        else rag.freeze(true);
         b.dry = o.dry;
       }
       const press = c.pressTissue.bind(c);
@@ -84,6 +85,24 @@ export default async function bearing(page, { outDir }) {
       paired = false;
     };
     if (o.diag) {
+      const landingCheck = gore.mess.landing, check = landingCheck.find.bind(landingCheck);
+      landingCheck.find = (rag, dt) => {
+        const before = landingCheck.casts;
+        const shape = check(rag, dt);
+        if (shape) {
+          const who = lower.rag.contactBone(shape);
+          const via = before === landingCheck.casts ? 'support' : 'predicted';
+          stops.push([i, via, who, rag.thudSpeed, rag.thudVector / rag.mass]);
+          for (const part of [rag.thudPart,rag.thudPart2]) if (part) {
+            for (let j=0;j<part.body.numColliders();j++) physics.world.contactPair(part.body.collider(j), shape, (m,flip) => {
+              const n = new V().copy(m.normal()).multiplyScalar(flip ? 1 : -1);
+              for (let k=0;k<m.numContacts();k++) stops.push([i,'impulse',who,part.bone,m.contactImpulse(k)/part.mass,
+                n.dot(part.v), n.dot(part.dvDir) * part.dv, m.contactDist(k)]);
+            });
+          }
+        }
+        return shape;
+      };
       const pairs = landing.pairs, probe = pairs.probe.bind(pairs);
       const load = pairs.loaded.bind(pairs);
       pairs.loaded = (area, other) => {
@@ -106,7 +125,7 @@ export default async function bearing(page, { outDir }) {
     const start = time.elapsed;
     for (i = 0; i < o.n; i++) {
       tick(1 / o.hz);
-      if (i === o.shove) upper.rag.shove(new V(-4.8, 2.8, 0.44).multiplyScalar(upper.rag.mass));
+      if (i === o.shove) upper.rag.shove(new V(o.sx, o.sy, o.sz).multiplyScalar(upper.rag.mass));
       physics.step(time.dt);
       const was = lower.rag.resting;
       gore.update();
@@ -119,16 +138,18 @@ export default async function bearing(page, { outDir }) {
       camera.updateMatrixWorld();
       r.render();
       if (gl.getError()) throw Error('WebGL error');
-      trace.push({ i, t: time.elapsed - start, lower: lower.sample(), upper: upper.sample(), draws: window.rolls, loads: calls.length });
+      trace.push({ i, t: time.elapsed - start, lower: lower.sample(), upper: upper.sample(), draws: window.rolls, loads: calls.length,
+        wakes: gore.mess.count.landWakes, casts: gore.mess.landing.casts, checks: gore.mess.landing.checks, probes: gore.mess.landing.probes });
       if (i >= o.first && i % o.every === 0) {
         const data = r.renderer.domElement.toDataURL(o.png ? 'image/png' : 'image/webp', 0.96);
         pics.push([i, data.split(',')[1]]);
       }
     }
-    return { trace, calls, pics, stops, on: Gore6.bearing, weight: Gore6.weight, options: o };
+    return { trace, calls, pics, stops, on: Gore6.bearing, weight: Gore6.weight, pile: Gore6.pile, options: o };
   }, {
     actor: process.env.ACTOR ?? 'trooper', diag: !!process.env.DIAG, mark: !!process.env.MARK, png: !!process.env.PNG, active: !!process.env.ACTIVE,
-    ...Object.fromEntries(Object.entries({ n: 65, hz: 120, every: 5, first: 0, shove: -1, base: 0.154, x: -0.165, z: 0,
+    settle: !!process.env.SETTLE,
+    ...Object.fromEntries(Object.entries({ n: 65, hz: 120, every: 5, first: 0, shove: -1, sx: -4.8, sy: 2.8, sz: 0.44, base: 0.154, x: -0.165, z: 0,
       height: 0.97, pitch: 0, roll: -0.39, yaw: -1.57, dx: 0.054, dy: 1.36, radius: 0.039,
       dry: 0, vx: 0.7, vz: 0, speed: 3.8, ex: 1.16, ey: 0.58, ez: -0.66, ax: 0, ay: 0.11, az: 0,
       fov: 38 }).map(([k,d]) => [k, Number(process.env[k.toUpperCase()] ?? d)])),
@@ -138,6 +159,7 @@ export default async function bearing(page, { outDir }) {
   return { contacts: data.calls.length, continued: data.calls.filter(c=>c.pass && c.sustained).length,
     accepted: data.calls.filter(c=>c.pass && !c.sustained).map(c=>[c.i,c.fall,c.bone,c.weight]), checks: [
     { ok: data.trace.every(t => t.lower.count === data.trace[0].lower.count && t.lower.mm.every(Number.isFinite)), label: 'lower stable' },
-    { ok: data.options.active || data.calls.some(c=>!c.fall && c.pass && c.paired) === data.on, label: 'opposite surface' },
+    { ok: data.trace.every(t=>t.casts<=8 && t.checks<=24 && t.probes<=12), label: 'contact budget' },
+    { ok: data.options.active || data.options.settle || data.calls.some(c=>!c.fall && c.pass && c.paired) === data.on, label: 'opposite surface' },
   ] };
 }

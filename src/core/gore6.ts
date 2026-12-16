@@ -45,6 +45,7 @@ export const Gore6 = {
   warm: on('warm6'),
   gearWarm: on('gearWarm6'),
   support: Gore5.support && on('support6'),
+  pile: Gore5.support && on('support6') && on('pile6'),
   bilateral: Gore4.propagation && on('bilateral6'),
   identity: Gore4.identity && on('identity6'),
   firstPerson: Gore5.firstPerson && on('firstPerson6'),

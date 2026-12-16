@@ -6870,7 +6870,7 @@ export class Gore implements GoreSystem {
     const { time } = this.ctx;
     const dt = time.dt;
     const now = time.elapsed;
-    const stepped = (this.ctx.physics as { stepped?: boolean }).stepped !== false;
+    const stepped = this.ctx.physics.stepped !== false;
     this.blood.resetBudget();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
     // Last frame's shotgun blasts, a body at a time, as one or two swells each.

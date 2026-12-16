@@ -414,6 +414,8 @@ export interface RadialBand {
 export type RadialListener = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand) => void;
 
 export interface PhysicsSystem extends GameSystem {
+  /** False if the accumulator did not advance the world this frame. */
+  readonly stepped?: boolean;
   readonly R: typeof RAPIER;
   readonly world: RAPIER.World;
   /** Steps the simulation by world time. Runs fixed sub-steps with `scale` applied to the timestep. */

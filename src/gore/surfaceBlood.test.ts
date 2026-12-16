@@ -271,6 +271,33 @@ describe('a measured flight caught by a garment', () => {
 });
 
 describe('lying in a blood pool', () => {
+  it('keeps the first soak and its cue independent of the frame contact starts', () => {
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(buildWalkMesh(makeModel(false))!, pool);
+    const play = vi.fn();
+    Object.assign(h.ctx, { audio: { play } });
+    const prior = Gore6.continuity;
+    const random = vi.spyOn(Math, 'random');
+    try {
+      for (const enabled of [true, false]) {
+        Gore6.continuity = enabled;
+        random.mockClear();
+        play.mockClear();
+        const soaked = h.field.soakPool(c, Y0, 0.85, 0.28);
+        expect(random).toHaveBeenCalledTimes(enabled ? 0 : 2);
+        expect(soaked).toBe(true);
+        expect(play).toHaveBeenCalledWith('blood_squish', expect.objectContaining({ localVariation: enabled }));
+        expect(h.field.soakPool(c, Y0, 0.85, 0.28)).toBe(false);
+        expect(play).toHaveBeenCalledTimes(1);
+        h.field.clear();
+      }
+    } finally {
+      Gore6.continuity = prior;
+      random.mockRestore();
+    }
+  });
+
   it('wicks up from contact over seconds, even after the body moves, without covering up fresh hits', () => {
     const pool = new BloodSurfacePool();
     const h = harness(pool);

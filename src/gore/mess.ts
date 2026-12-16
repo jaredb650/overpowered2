@@ -10,6 +10,7 @@
  * Every number here is a budget, set by the "Mess" setting, and cites `docs/notes/gore.md`, "The mess: measured budgets".
  * Each screen keeps its own mess: nothing here is sent in co-op, and nothing here changes what a bullet or a player meets.
  */
+import type { Collider } from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
@@ -17,6 +18,7 @@ import { mulberry32 } from '../core/math';
 import { movingPanels } from './panelMotion';
 import { propContacts, RestProps } from './restProps';
 import { DoorSweep } from './restSupport';
+import { HeapContact } from './heapContact';
 import type { Rag } from './rag';
 import type { RigInfo } from './rigInfo';
 
@@ -373,6 +375,7 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
 
 export class MessField {
   private readonly props?: RestProps;
+  private readonly landing = new HeapContact();
   private readonly pending: Pending[] = [];
   private readonly door = new DoorSweep();
   private doorsAt = -1;
@@ -557,15 +560,18 @@ export class MessField {
   // Rebuilding a pooled character and geometry can spend random numbers
   // (including Three's UUIDs). Keep the new cosmetic handoffs private.
   private readonly ids = mulberry32(0x54a3d19);
-  private propWake = (rag: Rag): boolean => {
-    if (!this.room(-MessTuning.othersUnder)) return false;
-    const owner = this.restingOwner(rag);
-    if (!owner) return true;
+  private wakeContact(owner: MessChain): void {
     const saved = Math.random;
     try {
       Math.random = this.ids;
       this.wake(owner);
     } finally { Math.random = saved; }
+  }
+  private propWake = (rag: Rag): boolean => {
+    if (!this.room(-MessTuning.othersUnder)) return false;
+    const owner = this.restingOwner(rag);
+    if (!owner) return true;
+    this.wakeContact(owner);
     if (rag.active) this.count.pushWakes++;
     return true;
   };
@@ -668,10 +674,28 @@ export class MessField {
     }
   }
 
+  /** Broad boxes can overlap. A capsule has exactly one owner, which
+   * may have moved into the distant batch since the last step. */
+  private landingOwner(shape: Collider): MessChain | null {
+    const { bodies, far } = this.host;
+    for (const b of bodies) {
+      if (b.down || b.vapor >= 0 || b.sinking >= 0 || b.stakes.length) continue;
+      if (b.rag?.resting && b.rag.contactBone(shape) >= 0) return b;
+    }
+    for (const b of far) {
+      if (b.sinking >= 0 || b.stakes.length) continue;
+      if (b.rag?.resting && b.rag.contactBone(shape) >= 0) return b;
+    }
+    return null;
+  }
+
   /** A chain that comes down hard on a body at rest wakes it, so the heap gives under what lands on it. */
   private landings(): void {
     const t = MessTuning;
     const bodies = this.host.bodies;
+    const confirmed = Gore6.pile && Gore6.support;
+    this.landing.reset();
+    if (confirmed && (this.ctx.physics?.stepped === false || this.ctx.time.dt <= 0)) return;
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i]!;
       const rag = b.rag;
@@ -687,6 +711,11 @@ export class MessField {
         if (o === b || !r?.resting || o.sinking >= 0) continue;
         if (p.x < r.restMin.x - 0.1 || p.x > r.restMax.x + 0.1 || p.z < r.restMin.z - 0.1 || p.z > r.restMax.z + 0.1) continue;
         if (p.y < r.restMin.y - 0.1 || p.y > r.restMax.y + 0.3) continue;
+        if (confirmed) {
+          const shape = this.landing.find(rag, this.ctx.time.dt);
+          if (shape) best = this.landingOwner(shape);
+          break;
+        }
         const d = r.center.distanceToSquared(p);
         if (d < bestD) {
           bestD = d;
@@ -695,7 +724,8 @@ export class MessField {
       }
       if (best) {
         this.count.landWakes++;
-        this.wake(best);
+        if (confirmed) this.wakeContact(best);
+        else this.wake(best);
       }
     }
   }

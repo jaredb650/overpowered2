@@ -26,7 +26,7 @@ import {
   type WalkMesh,
 } from '../characters/anatomy/bloodSurface';
 import type { CharacterInstance, Ctx } from '../core/contracts';
-import { clamp, rand } from '../core/math';
+import { clamp, rand, SeededRandom } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore6 } from '../core/gore6';
 import type { BloodField } from './blood';
@@ -608,7 +608,8 @@ const _gq = new THREE.Quaternion();
 const _invBoneMat = new THREE.Matrix4();
 const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08 };
 const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18 };
-const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12 };
+const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12, localVariation: false };
+const SOAK_SEED = 0x769ac63d;
 const _sv = new THREE.Vector3();
 const _sv2 = new THREE.Vector3();
 const _sv3 = new THREE.Vector3();
@@ -630,6 +631,9 @@ export class SurfaceBloodField {
   private sliceDropCursor = 0;
   private activeSliceTracks = 0;
   private sliceRng = 0x51a7e9c3;
+  // A support can release a body a few frames earlier. Its first pool
+  // must not shift an unrelated shot between the two landing times.
+  private readonly soak = new SeededRandom();
   private pool: BloodSurfacePool | null = null;
   private poolWired = false;
   private lastWoundAudioAt = -10;
@@ -662,6 +666,7 @@ export class SurfaceBloodField {
     private readonly pours: PourField | null = null,
   ) {
     this.pool = overridePool;
+    this.soak.seed(SOAK_SEED);
     this.gear = new GearBlood(ctx);
     if (blood.contacts?.motion) blood.contacts.walker = this;
   }
@@ -700,7 +705,7 @@ export class SurfaceBloodField {
     return { host, mesh: a.walkMesh, bind: a.bindPositions, pool };
   }
 
-  private ensureTrack(char: CharacterInstance, priority: number, contact = false): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
+  private ensureTrack(char: CharacterInstance, priority: number, source: 'wound' | 'contact' | 'pool' = 'wound'): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
     const resolved = this.resolveHost(char);
     if (!resolved) return null;
     const { host, mesh, bind, pool } = resolved;
@@ -716,7 +721,7 @@ export class SurfaceBloodField {
     }
 
     // A pressure mark must never evict an active bleed.
-    if (contact && pool.activeCount >= BLOOD_MAP_LAYERS && (!Gore6.aging || !DevFlags.bloodMap || pool.layerOf(char) < 0)) return null;
+    if (source === 'contact' && pool.activeCount >= BLOOD_MAP_LAYERS && (!Gore6.aging || !DevFlags.bloodMap || pool.layerOf(char) < 0)) return null;
     const layer = pool.acquire(char, priority, now);
     idx = -1;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -735,7 +740,8 @@ export class SurfaceBloodField {
     t.layer = layer;
     t.soakLevel = 0;
     t.lastSoakAt = -10;
-    t.nextDribbleAt = now + (contact ? 0.7 : rand(0.35, 1.1));
+    const next = source === 'pool' && Gore6.continuity ? this.soak.next : Math.random;
+    t.nextDribbleAt = now + (source === 'contact' ? 0.7 : 0.35 + next() * (1.1 - 0.35));
     t.touchHand = -1;
     t.motion.reset();
     t.touches = t.nextTouchAt = 0;
@@ -1097,7 +1103,7 @@ export class SurfaceBloodField {
     let track: BodyTrack | null = null;
     let layer: number;
     if ('rig' in host) {
-      track = this.ensureTrack(host, 1, true)?.track ?? null;
+      track = this.ensureTrack(host, 1, 'contact')?.track ?? null;
       if (!track || track.layer < 0) return false;
       layer = track.layer;
       parcel?.start(host, this.byChar.get(host)!, tri, u, v, w, point, ink);
@@ -1159,7 +1165,7 @@ export class SurfaceBloodField {
    * Soaks the floor-facing side of a downed, crawling, or settled body lying in wet blood.
    */
   soakPool(char: CharacterInstance, floorY: number, amount = 0.72, maxHeight = 0.22): boolean {
-    const res = this.ensureTrack(char, 1);
+    const res = this.ensureTrack(char, 1, 'pool');
     if (!res) return false;
     const { track, pool } = res;
     const now = this.ctx.time.elapsed;
@@ -1177,7 +1183,9 @@ export class SurfaceBloodField {
           _worldPos.setFromMatrixPosition(hip.matrixWorld);
           const listener = this.ctx.player?.position;
           if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
-            track.nextSquishAt = now + rand(1.3, 2.2);
+            const next = Gore6.continuity ? this.soak.next : Math.random;
+            track.nextSquishAt = now + (1.3 + next() * (2.2 - 1.3));
+            _squishOpts.localVariation = Gore6.continuity;
             this.ctx.audio?.play('blood_squish', _squishOpts);
           }
         }
@@ -2977,6 +2985,7 @@ export class SurfaceBloodField {
     this.sliceDropCursor = 0;
     this.activeSliceTracks = 0;
     this.sliceRng = 0x51a7e9c3;
+    this.soak.seed(SOAK_SEED);
     this.dropletsSpawned = 0;
     this.dropletsDetached = 0;
     this.spurtsStarted = 0;
