@@ -1,6 +1,7 @@
 import { DynamicDrawUsage, InstancedBufferAttribute, Quaternion, Vector3, type BufferGeometry } from 'three';
-import { Organ, type OrganInjury } from '../characters/anatomy/organId';
+import { Organ, type OrganInjury, type OrganSection } from '../characters/anatomy/organId';
 import { Gore8 } from '../core/gore8';
+import { Gore11 } from '../core/gore11';
 import type { OrganKind } from './organs';
 import { softMeshes } from './organSurfaces';
 import { OrganPressure } from './organPressure';
@@ -63,6 +64,7 @@ class End {
 /** Two world-space springs per loose organ slot. Only the membrane shader
  * reads their offsets. The rigid pose also drives the separate shadow pass. */
 export class OrganInertia {
+  section?: OrganSection;
   private readonly priorAxis = new Vector3();
   private readonly priorVelocity = new Vector3();
   private sleeping = false;
@@ -98,6 +100,7 @@ export class OrganInertia {
   }
 
   reset(q: Quaternion): void {
+    this.section = undefined;
     if (this.damage?.getW(this.slot)) {
       this.damage.setXYZW(this.slot, 0, 0, 0, 0);
       this.damage.needsUpdate = true;
@@ -118,6 +121,7 @@ export class OrganInertia {
     const wound = injuries.find(i => i.id === id) ??
       (this.kind === 'lung' && left === undefined ? injuries.find(i => i.id === Organ.lungR) : undefined);
     if (!wound || !(wound.loss > 0) || !Number.isFinite(wound.x+wound.y+wound.z+wound.loss)) return;
+    this.section = Gore11.shape ? wound.surface : undefined;
     const axis = local.set(wound.x, wound.y, wound.z);
     if (axis.lengthSq() < 1e-8) axis.set(0, 0, 1);
     axis.normalize();
@@ -175,6 +179,13 @@ const press = /* glsl */ `
 // The inverse-transpose up to scale is I - grad(s) * p^T / s.
 const recess = /* glsl */ `
       vOrganCut = vec2(0.0);
+      ${Gore11.shape ? `
+      // A negative marker belongs to a retained mesh. Its channel
+      // already has cut walls. Keep those exact vertices and shade by depth.
+      if (aOrganDamage.w < -0.5) {
+        float lining = -1.0 - aOrganDamage.w;
+        vOrganCut = vec2(lining > 0.0 ? 0.54 + 0.48 * lining : 0.21, 1.0);
+      } else` : ''}
       if (aOrganDamage.w > 0.0) {
         vec3 dir = across ? aOrganDamage.yxz : aOrganDamage.xyz;
         float radius = max(1e-5, length(p));

@@ -91,7 +91,11 @@ export default async function seams(page, { outDir }) {
         }
         const damage = ctx.gore.chunks.meshes.get(piece.kind).geometry.attributes.aOrganDamage;
         const slot = piece.slot * 4;
+        const detail = piece.detail;
         spill = { kind: piece.kind, gone: c.organsGone, origin, p: piece.p.toArray(), q: piece.q.toArray(),
+          detailed: detail?.mesh.visible, indices: detail?.mesh.geometry.drawRange.count,
+          hidden: ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16 + 1] === 0 &&
+            ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16] === 0,
           cut: damage && Array.from(damage.array.slice(slot, slot+4)) };
       }
       r.render();

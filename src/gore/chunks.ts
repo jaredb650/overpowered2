@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { Gore11 } from '../core/gore11';
+import { OrganDetail } from './organDetail';
 import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
@@ -119,6 +121,7 @@ interface Chunk {
   /** World time this piece may next be heard landing. */
   nextThud: number;
   inertia?: OrganInertia;
+  detail?: OrganDetail;
   /** An organ's squash along the world's up, as a share of its height (negative: stretched), how fast that is changing, and how far it has sagged at rest, 0..1. */
   wob: number;
   wobV: number;
@@ -358,6 +361,9 @@ export class ChunkField {
   private readonly aliveOrgans: Chunk[] = [];
   readonly organPieces: readonly OrganPiece[] = this.aliveOrgans;
   private organContacts?: OrganContacts;
+  private readonly details: OrganDetail[] = [];
+  private readonly chosen: Chunk[] = [];
+  private readonly ranks = new Float64Array(4);
   private readonly squeeze = Gore6.squeeze ? new OrganSqueeze() : undefined;
   /** Count of currently alive pieces per kind (for toggling `mesh.visible` when empty). */
   private readonly kindAlive = new Map<ChunkKind, number>();
@@ -826,6 +832,9 @@ export class ChunkField {
           last.organIdx = c.organIdx;
         }
         c.organIdx = -1;
+        c.detail?.clear();
+        c.detail = undefined;
+        if (c.inertia) c.inertia.section = undefined;
       }
       const nextAlive = Math.max(0, (this.kindAlive.get(c.kind) ?? 1) - 1);
       this.kindAlive.set(c.kind, nextAlive);
@@ -856,6 +865,10 @@ export class ChunkField {
       e[1] = e[1]! * flat; e[5] = e[5]! * flat; e[9] = e[9]! * flat;
       e[2] = e[2]! * wide; e[6] = e[6]! * wide; e[10] = e[10]! * wide;
       e[13] = e[13]! - Math.max(0, w) * c.bulk * 0.5;
+    }
+    if (c.detail) {
+      c.detail.pose(_m);
+      return;
     }
     const mesh = this.meshes.get(c.kind)!;
     mesh.setMatrixAt(c.slot, _m);
@@ -994,6 +1007,7 @@ export class ChunkField {
       if (c.restedAt >= 0 && now - c.restedAt > 0.5 && !this.hasSupport(c)) this.retire(c);
     }
     this.updateOrgans(dt, now);
+    if (this.aliveOrgans.length && (Gore11.shape || this.details.length)) this.updateSections();
     if (Number.isFinite(t.linger) || this.dismissed > -Infinity) {
       const alive = this.aliveList;
       for (let i = alive.length - 1; i >= 0; i--) {
@@ -1006,6 +1020,59 @@ export class ChunkField {
         else this.write(c, 1 - age / t.shrink);
       }
     }
+  }
+
+  /** Keep the closest fitted surfaces. Hysteresis prevents two nearly
+   * equal distances exchanging a mesh every frame. Loss of detail never
+   * changes the owning body, pose, pressure, age or retained shape. */
+  private updateSections(): void {
+    const { render } = this.ctx, { chosen, ranks } = this;
+    const q = render.qualityLevel ?? 0;
+    const limit = !Gore11.shape || render.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
+    chosen.length = 0;
+    if (limit) for (const c of this.aliveOrgans) {
+      if (!c.inertia?.section || c.slot >= this.meshes.get(c.kind)!.count) continue;
+      const d = render.camera.position.distanceToSquared(c.p) * (c.detail ? 0.82 : 1);
+      if (d > (q === 3 ? 100 : 36)) continue;
+      let j = chosen.length;
+      while (j > 0 && ranks[j - 1]! > d) {
+        if (j < limit) {
+          chosen[j] = chosen[j - 1]!;
+          ranks[j] = ranks[j - 1]!;
+        }
+        --j;
+      }
+      if (j < limit) {
+        ranks[j] = d;
+        chosen[j] = c;
+      }
+    }
+    if (this.details.length) for (const c of this.aliveOrgans) {
+      if (!c.detail || chosen.includes(c) && c.detail.section === c.inertia?.section) continue;
+      const common = this.meshes.get(c.kind)!;
+      c.detail.mesh.getMatrixAt(0, _m);
+      common.setMatrixAt(c.slot, _m);
+      markRange(common.instanceMatrix, c.slot, 16);
+      c.detail.clear();
+      c.detail = undefined;
+    }
+    for (const c of chosen) {
+      const common = this.meshes.get(c.kind)!;
+      if (!c.detail) {
+        let d = this.details.find(s => !s.section);
+        if (!d) {
+          d = new OrganDetail(common.material);
+          this.details.push(d);
+          render.scene.add(d.mesh);
+        }
+        d.bind(c.inertia!.section!, common, c.slot);
+        c.detail = d;
+        common.setMatrixAt(c.slot, _hide);
+        markRange(common.instanceMatrix, c.slot, 16);
+      }
+      c.detail.sync(common, c.slot);
+    }
+    chosen.length = 0;
   }
 
   private hasSupport(c: Chunk): boolean {
