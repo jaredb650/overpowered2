@@ -127,7 +127,7 @@ export class TissueLandings {
         incoming.sub(supportSpeed);
       }
       incoming.projectOnPlane(normal);
-      ctx.fx.wetLanding(target, ground, normal, incoming, best, 0.062 + Math.min(0.066, p.mass * 0.006));
+      ctx.fx.wetLanding(target, ground, normal, incoming, best, 0.062 + Math.min(0.066, p.mass * 0.006), rag);
     }
     this.press(host, rag, dry, bone, best, point, normal, drag);
   }

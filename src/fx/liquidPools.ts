@@ -11,6 +11,7 @@ import { HOPS, type Collider, type Inventory, type LiquidFlights, type Probe } f
 import { PoolBed } from './poolBed';
 import { Gore10 } from '../core/gore10';
 import { Gore12 } from '../core/gore12';
+import type { Rag } from '../gore/rag';
 import { wetFields } from '../gore/wetBindings';
 import { PoolWake } from './poolWake';
 import { PoolCrown } from './poolCrown';
@@ -47,6 +48,8 @@ class Dose {
     this.ink = value;
   }
 }
+
+interface Landing { speed: number; width: number; rag?: Rag }
 
 class Pool {
   crown?: PoolCrown;
@@ -249,7 +252,8 @@ export class LiquidPools {
 
   /** Reuse the exact world contact already identified by the body
    * solver. There is no downward ray and no splash on a dry neighbour. */
-  landing(now: number, c: Collider, point: Vector3, n: Vector3, tangent: Vector3, speed: number, width: number): boolean {
+  landing(now: number, c: Collider, point: Vector3, n: Vector3, tangent: Vector3, speed: number,
+    width: number, rag?: Rag): boolean {
     if (!Gore12.wake || now < this.nextLanding || n.y < 0.82 || speed < 1.65 || !this.enabled() ||
         !c.isValid() || !c.isEnabled() || c.isSensor() || c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid) return false;
     eye.setFromMatrixPosition(this.core.ctx.render.camera.matrixWorld);
@@ -265,6 +269,7 @@ export class LiquidPools {
       localAxis.copy(tangent).applyQuaternion(inverse);
       const wake = r.wake ??= new PoolWake();
       wake.load(now, local, localAxis, speed, width, r.seed);
+      if (rag) wake.footprint(rag, s);
       this.nextLanding = now + 0.048;
       return true;
     }
@@ -278,7 +283,7 @@ export class LiquidPools {
         this.beds.length >= BED_COUNT && !this.beds.some(b => !b.active)) return false;
     const ink = Math.min(1.24, f.remaining * Math.min(0.61, 0.22 + speed * 0.06));
     if (ink < 0.15 || !this.collect(now, point, n, tangent, ink, (f.serial * 0.61803398875) % 1,
-        c, false, 0, undefined, undefined, speed, width)) return false;
+        c, false, 0, undefined, undefined, { speed, width, rag })) return false;
     this.promoted.set(f, f.serial);
     f.remaining -= ink;
     this.stock.issued += ink;
@@ -308,7 +313,7 @@ export class LiquidPools {
   /** Merge only on the same physical face. A seam between two moving
    * panels remains a seam even while the two boxes touch. */
   collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider,
-    carried = false, hops = 0, fromEdge?: Pool, source?: object | 'death', landingSpeed = 0, width = 0): boolean {
+    carried = false, hops = 0, fromEdge?: Pool, source?: object | 'death', landing?: Landing): boolean {
     const { decals } = this.core.ctx.render;
     const outlet = source === 'death' ? undefined : source;
     if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
@@ -336,7 +341,7 @@ export class LiquidPools {
         continue;
       }
       if (r.until < oldest.until) oldest = r;
-      if (landingSpeed || r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
+      if (landing || r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
           (r.dose.bed && !r.dose.bed.fits(local)) || !decals.shapePool(r.handle)) continue;
       direction.subVectors(local, r.local);
       const gap = direction.length();
@@ -389,7 +394,7 @@ export class LiquidPools {
       this.stats.merged++;
       return true;
     }
-    if ((fromEdge || source || landingSpeed) && !free) return false;
+    if ((fromEdge || source || landing) && !free) return false;
     const r = free ?? oldest;
     if (!free) this.retire(r);
     r.support.hold(c);
@@ -411,9 +416,10 @@ export class LiquidPools {
     r.sampled = now;
     if (carried) this.stats.carried++;
     r.dose = new Dose(this.stock, ink, r.support, this.batch);
-    if (landingSpeed) {
+    if (landing) {
       const wake = r.wake ??= new PoolWake();
-      wake.load(now, local, localAxis.multiplyScalar(speed), landingSpeed, width, r.seed);
+      wake.load(now, local, localAxis.multiplyScalar(speed), landing.speed, landing.width, r.seed);
+      if (landing.rag) wake.footprint(landing.rag, r.support);
     }
     this.field(r, now);
     r.inherit(now, hops, fromEdge);

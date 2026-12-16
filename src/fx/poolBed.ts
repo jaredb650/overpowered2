@@ -223,7 +223,8 @@ export class PoolBed implements PoolField {
       const steps = Math.round(span / DX);
       const index = this.impactPath(p, dx, dz, steps);
       outlets[k] = -1;
-      if (Math.abs(index) < 2 || Math.abs(index) === N) continue;
+      const row = Math.round(index / N);
+      if (Math.abs(row) < 2 && Math.abs(index - row * N) < 2) continue;
       const dest = outlets[k] = i + index;
       let sum = this.h[i]! * amount / count;
       delta[i] -= sum;
