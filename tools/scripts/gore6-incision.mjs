@@ -13,7 +13,7 @@ export async function before(page) {
 
 export default async function incision(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(async ({ all, pair, rigid, angle, orbit, cross }) => {
+  const { samples, images } = await page.evaluate(async ({ all, pair, rigid, angle, orbit, cross, spread }) => {
     const { EXTRA_VOLUME, EXTRA_DRAW, EXTRA_STRATA: strata } = await import('/src/characters/anatomy/glsl.ts');
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
@@ -24,6 +24,11 @@ export default async function incision(page, { outDir }) {
     ctx.enemies.reset();
     lab.spawner.clearBodies();
     ctx.player.teleport(new V(0, 0.1, 9), 0);
+    if (new URLSearchParams(location.search).has('noLamp')) {
+      ctx.weapons.give('lance');
+      ctx.weapons.switchTo('lance');
+      ctx.weapons.refillMagazines();
+    }
     for (let i = 0; i < 40; i++) step();
     const actor = lab.spawner.place('trooper', new V(0, 0, 5.15), 'off');
     actor.yaw = 0;
@@ -51,11 +56,11 @@ export default async function incision(page, { outDir }) {
     const samples = [], images = [], start = ctx.time.elapsed;
     const place = p => bone.localToWorld(p.sub(c.a.bindPositions[2]));
     const travel = p => p.transformDirection(bone.matrixWorld);
-    const stroke = (angle, reverse = false) => {
-      const point = place(new V(0, 1.369, 0.128));
+    const stroke = (angle, reverse = false, dx = 0, dy = 0, length = 0.161, radius = 0.024) => {
+      const point = place(new V(dx, 1.369 + dy, 0.128));
       const along = travel(new V(Math.cos(angle), Math.sin(angle), 0)).multiplyScalar(reverse ? -1 : 1);
-      c.wound({ kind: 3, bone: 2, family: 5, point, dir: travel(new V(0, 0, -1)), radius: 0.024, depth: 0.088,
-        ragged: 0.13, along, length: 0.161 });
+      c.wound({ kind: 3, bone: 2, family: 5, point, dir: travel(new V(0, 0, -1)), radius, depth: 0.088,
+        ragged: 0.13, along, length });
     };
     for (let i = 0; i < 246; i++) {
       ctx.time.elapsed = start + i / 120;
@@ -67,7 +72,11 @@ export default async function incision(page, { outDir }) {
         camera.lookAt(target);
         camera.updateMatrixWorld();
       }
-      if (cross) {
+      if (spread) {
+        if ([9, 47, 195].includes(i)) stroke(0.32, i === 47, -0.008, 0.008, 0.158, 0.019);
+        if (i === 84) stroke(-0.82, false, -0.057, 0.025, 0.112, 0.021);
+        if (i === 129) stroke(-1.08, true, 0.071, -0.035, 0.095, 0.016);
+      } else if (cross) {
         if ([5, 18, 28].includes(i)) stroke(angle, i === 18);
         if ([55, 64, 75].includes(i)) stroke(-0.86);
         if ([89, 96, 111].includes(i)) stroke(1.16);
@@ -79,7 +88,7 @@ export default async function incision(page, { outDir }) {
         c.wound({ kind: 0, bone: 2, family: 2, point, dir: normal.clone().negate(), radius: 0.0125, depth: 0.05,
           ragged: 0.4, surface: { point, normal, part: -1, mask: 1 } });
       }
-      if (i === 190) stroke(-0.83);
+      if (i === 190 && !spread) stroke(-0.83);
       r.render();
       const bulk = c.book.bulk, grid = bulk?.active.find(s => !s.region);
       const section = c.book.materialCuts?.sections[0], shape = bulk?.shapes[0];
@@ -103,7 +112,8 @@ export default async function incision(page, { outDir }) {
           multi.push({ addr, tag, last: more.at(-1), j, planes: more.length + 1 });
         });
       }
-      samples.push({ i, ...fields, ...(cross && { multi }), kerfs, peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
+      samples.push({ i, ...fields, ...(cross && { multi }), kerfs, retraced: c.book.retraced,
+        peakMm: +(peak * 1000).toFixed(4), count: c.book.count, lines: c.book.incisions?.length,
         strips: spans?.geometry.index.count / 3 || 0, hits: c.book.cells.map(c => c.hits), splits: c.book.cells.map(c => c.breaks),
         draws: info.calls, tris: info.triangles });
       if (all || [0, 12, 14, 17, 23, 48, 52, 59, 68, 94, 98, 112, 145, 152, 157, 164, 170, 190, 193, 198, 226, 245].includes(i)) {
@@ -152,10 +162,18 @@ export default async function incision(page, { outDir }) {
     return { samples, images };
   }, { all: Boolean(process.env.INCISION_ALL), pair: Boolean(process.env.INCISION_PAIR),
     rigid: Boolean(process.env.INCISION_RIGID), angle: Number(process.env.INCISION_ANGLE ?? 0.12),
-    cross: Boolean(process.env.INCISION_CROSS), orbit: Boolean(process.env.INCISION_ORBIT) });
+    cross: Boolean(process.env.INCISION_CROSS), orbit: Boolean(process.env.INCISION_ORBIT),
+    spread: Boolean(process.env.INCISION_SPREAD) });
   for (const [i, data, prefix] of images) writeFileSync(join(outDir, prefix + String(i).padStart(3, '0') +
     (process.env.INCISION_PAIR ? '.png' : '.webp')), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'incision.json'), JSON.stringify(samples));
+  if (process.env.INCISION_SPREAD) return { frames: images.length, events: [10, 52, 94, 152, 198].map(i => samples[i]),
+    checks: [
+      { ok: samples[52].lines === 1 && samples[94].lines === 2 && samples[198].lines === 3, label: 'distinct openings' },
+      { ok: samples[52].retraced === 1 && samples[198].retraced === 3, label: 'retain the two covered strokes' },
+      { ok: samples.every(v => Number.isFinite(v.peakMm)), label: 'finite response' },
+      { ok: !samples.at(-1).peakMm, label: 'settled' },
+    ] };
   if (process.env.INCISION_CROSS) return { frames: images.length, events: [55, 94, 112, 152, 245].map(i => samples[i]),
     checks: [
       { ok: samples.some(v => v.multi.some(c => c.planes >= 3)), label: 'intersecting planes' },

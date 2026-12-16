@@ -10,7 +10,7 @@ import type { FibreSpan } from './fibreMotion';
 import { nearbyTriangles } from './bindPatches';
 import { matchBridges, spanBridge } from './bridge';
 import { cutLips } from './cutLips';
-import { bladeBite, DRAW_CUTS } from './incision';
+import { bladeBite, DRAW_CUTS, LINED_CUTS } from './incision';
 import { mulberry32 } from '../../core/math';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
@@ -57,10 +57,43 @@ interface Root {
   kind: number;
 }
 
+/** A new stroke often changes which stations remain connected on an old
+ * one. Keep its bind-space intersections, then rebuild only the surviving
+ * strips. Reusing the rigid vertices still writes the current slot ID. */
+interface LineFit {
+  skin: THREE.BufferGeometry;
+  interior?: THREE.BufferGeometry;
+  mask: number;
+  hits: number;
+  roots: (Root | null)[];
+  cap?: Float32Array;
+}
+type LineFits = Map<DamageCell, LineFit>;
+const fitsByBook = new WeakMap<SurfaceWoundBook, LineFits>();
+
+function keepFits(book: SurfaceWoundBook): LineFits | undefined {
+  if (!Gore6.cutting || !book.incisions) {
+    fitsByBook.delete(book);
+    return;
+  }
+  let fits = fitsByBook.get(book);
+  if (!fits) fitsByBook.set(book, fits = new Map());
+  else for (const c of fits.keys()) {
+    const i = book.incisions.indexOf(c);
+    if (i < 0 || i >= LINED_CUTS) fits.delete(c);
+  }
+  return fits;
+}
+
 const tri = new THREE.Triangle(), ray = new THREE.Ray(), point = new V(), bary = new V();
 const n = new V(), offset = new V(), pick = new V();
 const blend = new Float32Array(256);
 const candidates: number[] = [], local: number[] = [];
+// All the attachment rays in one fit are parallel. A conservative box
+// in the plane across them discards irrelevant triangles before the
+// exact ray test. Preserve triangle order on shared edges.
+const column = new V(), row = new V(), projection = new V();
+let bounds = new Float64Array(0);
 
 /** Match the skin's flat vRegion, from the last corner of an indexed triangle. */
 function regionOf(g: THREE.BufferGeometry, i: number, hidden?: Uint8Array): number {
@@ -77,11 +110,29 @@ function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): voi
   candidates.length = 0;
   const index = g.index!.array, p = g.attributes.position!.array, { x, y, z } = mouth.centre;
   nearbyTriangles(g, x, y, z, mouth.radius + 0.021, local);
+  const screen = Gore6.cutting && local.length >= 48;
+  if (screen) {
+    projection.copy(mouth.outward);
+    if (Math.abs(projection.y) > 0.8) column.set(projection.y, -projection.x, 0);
+    else column.set(-projection.z, 0, projection.x);
+    row.crossVectors(column, projection);
+    if (bounds.length < local.length * 4) bounds = new Float64Array(4 * THREE.MathUtils.ceilPowerOfTwo(local.length));
+  } else projection.set(0, 0, 0);
   for (const i of local) {
     const a = index[i]! * 3, b = index[i + 1]! * 3, c = index[i + 2]! * 3;
     if (regionOf(g, index[i + 2]!, hidden) !== mouth.region) continue;
     tri.a.fromArray(p, a); tri.b.fromArray(p, b); tri.c.fromArray(p, c);
-    if (tri.getNormal(n).dot(mouth.outward) > 0.3) candidates.push(i);
+    if (tri.getNormal(n).dot(mouth.outward) <= 0.3) continue;
+    if (screen) {
+      const t = candidates.length * 4;
+      const x0 = column.dot(tri.a), x1 = column.dot(tri.b), x2 = column.dot(tri.c);
+      const y0 = row.dot(tri.a), y1 = row.dot(tri.b), y2 = row.dot(tri.c);
+      bounds[t] = Math.min(x0, x1, x2) - 1e-7;
+      bounds[t + 1] = Math.max(x0, x1, x2) + 1e-7;
+      bounds[t + 2] = Math.min(y0, y1, y2) - 1e-7;
+      bounds[t + 3] = Math.max(y0, y1, y2) + 1e-7;
+    }
+    candidates.push(i);
   }
 }
 
@@ -92,7 +143,12 @@ function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vecto
   ray.origin.copy(at).addScaledVector(outward, reach);
   ray.direction.copy(outward).negate();
   let best = reach * reach, hit = -1;
-  for (const i of candidates) {
+  const screen = projection.equals(outward) && projection.lengthSq() > 0;
+  const u = column.dot(at), v = row.dot(at);
+  for (let k = 0; k < candidates.length; k++) {
+    const t = 4 * k;
+    if (screen && (u < bounds[t] || u > bounds[t + 1] || v < bounds[t + 2] || v > bounds[t + 3])) continue;
+    const i = candidates[k]!;
     tri.a.fromBufferAttribute(position!, index[i]!);
     tri.b.fromBufferAttribute(position!, index[i + 1]!);
     tri.c.fromBufferAttribute(position!, index[i + 2]!);
@@ -441,7 +497,8 @@ class TearBuilder {
     return id;
   }
 
-  incision(g: THREE.BufferGeometry, d: Float32Array, start: number, c: DamageCell, hidden?: Uint8Array): void {
+  incision(g: THREE.BufferGeometry, d: Float32Array, start: number, c: DamageCell, settled: boolean,
+           hidden?: Uint8Array, fits?: LineFits): void {
     if (hidden?.[c.bone]) return;
     const o = start + c.slot * WOUND_TEXELS * 4;
     const centre = new V().fromArray(d, o), half = new V().fromArray(d, o + 4);
@@ -450,19 +507,46 @@ class TearBuilder {
     normal.normalize().negate();
     const region = c.bone <= 4 ? 1 : c.bone <= 7 ? 2 : c.bone <= 10 ? 4 : c.bone <= 13 ? 8 : 16;
     if (!(c.regions & region)) return;
-    nearby(g, { centre, outward: normal, region, stage: 0, radius: half.length() + 0.063 }, hidden);
+    let mask = 0;
+    if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) mask |= 1 << i;
+    const old = fits?.get(c);
+    const cached = old && old.skin === g && old.interior === this.interior && old.mask === mask &&
+      c.hits === old.hits && c.hits < 65535;
+    const fit: LineFit = cached ? old :
+      { skin: g, interior: this.interior, mask, hits: c.hits, roots: [] };
+    if (!cached) {
+      nearby(g, { centre, outward: normal, region, stage: 0, radius: half.length() + 0.063 }, hidden);
+      fits?.set(c, fit);
+    }
     const at = new V(), spans: FibreSpan[] = [];
     const first = this.position.length / 3;
+    let station = 0;
     cutLips(c, centre, normal, half,
-      target => rootAt(g, at.copy(target).addScaledVector(normal, 0.032), normal, 0.092),
+      target => {
+        if (cached) return fit.roots[station++]!;
+        const r = rootAt(g, at.copy(target).addScaledVector(normal, 0.032), normal, 0.092);
+        if (fits) fit.roots.push(r);
+        return r;
+      },
       (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade),
-      (a, b, width) => this.strip(a, b, width), spans);
+      (a, b, width) => this.strip(a, b, width), spans, settled);
     if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
       start: first, end: this.position.length / 3, spans });
     if (Gore6.cutting && this.interior) {
+      if (fit.cap) {
+        const v = fit.cap;
+        for (let i = 0; i < v.length; i += 5) this.index.push(this.section(c, at.fromArray(v, i), v[i + 3], v[i + 4]));
+        if (v.length) this.kerfs |= 1 << c.slot;
+        return;
+      }
+      const vertices: number[] = [];
       const count = bladeSections(this.interior, { centre, half, outward: normal, depth,
         radius: d[o + 7]!, fracture: bladeBite(c), bone: c.bone },
-        (p, cortex, shade) => this.section(c, p, cortex, shade), (a, b, k) => this.index.push(a, b, k));
+        (p, cortex, shade) => {
+          if (fits) vertices.push(p.x, p.y, p.z, cortex, shade);
+          return this.section(c, p, cortex, shade);
+        }, (a, b, k) => this.index.push(a, b, k));
+      if (fits) fit.cap = Float32Array.from(vertices);
       if (count) this.kerfs |= 1 << c.slot;
     }
   }
@@ -508,7 +592,7 @@ class TearBuilder {
 export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: number, count: number, hidden?: Uint8Array,
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
                              lines?: readonly DamageCell[], interior?: THREE.BufferGeometry,
-                             cuts?: SurfaceWoundBook['materialCuts']): THREE.BufferGeometry | null {
+                             cuts?: SurfaceWoundBook['materialCuts'], fits?: LineFits): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -534,7 +618,10 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
   const live = mouths.slice(0, MAX_PATCHES);
   const pairs = Gore4.tissue && cells && live.length > 1 ? matchBridges(live, cells, cuts) : undefined;
   for (const m of live) mesh.add(g, m, mouths, hidden, pairs?.get(m));
-  if (lines) for (let j = 0; j < Math.min(lines.length, DRAW_CUTS); j++) mesh.incision(g, d, first, lines[j]!, hidden);
+  const limit = Gore6.cutting ? LINED_CUTS : DRAW_CUTS;
+  if (lines) for (let j = 0; j < Math.min(lines.length, limit); j++) {
+    mesh.incision(g, d, first, lines[j]!, j >= DRAW_CUTS, hidden, fits);
+  }
   const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
   if (Gore4.tissue && base + MAX_WOUNDS <= d.length) {
     for (let i = 0; i < MAX_WOUNDS; i++) d[base + i] = pins[i]?.pin ?? 0;
@@ -568,6 +655,15 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
                          first: number, close: boolean, hidden?: Uint8Array): void {
   const cells = Gore4.anatomy ? book.cells : undefined;
   const fractured = cells && writeStrata(data, first, cells, close ? book.incisions : undefined);
+  if (close && cells && Gore6.cutting && book.retraced) {
+    // Recess the earlier edges too. Only the actual representative owns
+    // the fitted rigid section or can remove the muscle behind it.
+    const base = first + (EXTRA_STRATA - EXTRA_WOUNDS) * 4;
+    for (let mask = book.retraced; mask; mask &= mask - 1) {
+      const slot = 31 - Math.clz32(mask & -mask);
+      data[base + slot * 4 + 3] = -1;
+    }
+  }
   if (Gore4.tissue && (!book.hasPatches || book.refit)) {
     // A recycled slot must not inherit a binding from a retired opening.
     const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
@@ -589,8 +685,9 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     // Only the new draws and refits get private IDs.
     try {
       if (isolate) Math.random = geometryIds;
+      const fits = keepFits(book);
       g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? inside.geometry : undefined, book.materialCuts) : null;
+        fractured ? inside.geometry : undefined, book.materialCuts, fits) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;

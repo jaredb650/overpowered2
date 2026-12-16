@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import { SurfaceWoundBook } from '../surfaceWounds';
-import { EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
+import { EXTRA_DRAW, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
+import { LINED_CUTS } from './incision';
+import { Gore6 } from '../../core/gore6';
 import { stepEdges } from './looseMaterial';
 import { fitTears } from './tears';
 import { newWoundSpec, WoundKind, WoundRegion, type WoundSpec } from './wounds';
@@ -99,6 +101,87 @@ describe('supported blade cuts', () => {
     s.book.clear();
     s.show();
     expect(s.inside.children).toHaveLength(0);
+  });
+
+  it('remembers every distinct groove, independently of the moving and settled mesh limits', () => {
+    const s = sheet(), copy = sheet();
+    const mark = (j: number) => s.data[4 * (EXTRA_STRATA + j) + 3];
+    for (let i = 0; i < 10; i++) s.cut({ cy: -0.18 + 0.04 * i });
+    const lines = s.book.incisions!;
+    expect(lines).toHaveLength(10);
+    for (const c of lines) expect(mark(c.slot)).toBeLessThan(0);
+    const g = s.geometry(), positions = g.attributes.position!;
+    g.computeBoundingBox();
+    const firstFitted = lines[LINED_CUTS - 1].cy;
+    expect(g.boundingBox!.min.y).toBeLessThan(firstFitted);
+    expect(g.boundingBox!.min.y).toBeGreaterThan(firstFitted - 0.035);
+    expect(s.inside.children).toHaveLength(1);
+    // A cached wall and a new fit from saved state agree, including the
+    // broken stations cut away by a fresh cross-stroke.
+    s.cut({ hx: 0, hy: 0.18 });
+    expect(s.geometry().attributes.position).not.toBe(positions);
+    copy.data.set(s.data);
+    copy.book.load(s.book.save());
+    copy.show();
+    expect(copy.geometry().index!.array).toEqual(s.geometry().index!.array);
+    expect(copy.geometry().attributes.position.array).toEqual(s.geometry().attributes.position.array);
+    s.show(false);
+    expect(mark(0)).toBe(0);
+    s.show();
+    expect(mark(0)).toBeLessThan(0);
+  });
+
+  it('keeps near-coincident returns recessed, without claiming separate edges or scripted lines', () => {
+    const s = sheet();
+    s.cut({}, Family.none);
+    s.cut();
+    s.cut({ hx: -0.14, hy: 0.004 });
+    expect(s.book.incisions).toHaveLength(1);
+    expect(s.book.retraced).toBe(2);
+    expect(s.data[4 * EXTRA_STRATA + 3]).toBe(0);
+    expect(s.data[4 * (EXTRA_STRATA + 1) + 3]).toBe(-1);
+    s.cut({ hy: 0.019 });
+    expect(s.book.retraced).toBe(0);
+    s.cut({ hy: 0.019 });
+    expect(s.book.retraced).toBe(8);
+    const copy = sheet();
+    copy.data.set(s.data);
+    copy.book.load(s.book.save());
+    expect(copy.book.retraced).toBe(8);
+    copy.book.clear();
+    expect(copy.book.retraced).toBe(0);
+  });
+
+  it('spends covered slots before an older narrow opening through repeated book wraparound', () => {
+    const s = sheet();
+    s.cut({ cy: -0.11, radius: 0.011 });
+    for (let i = 0; i < 47; i++) s.cut({ hx: i & 1 ? 0.14 : -0.14 });
+    expect(s.book.count).toBe(32);
+    expect(s.book.open).toBe(32);
+    expect(s.book.retraced).toBe(0x7ffffffe);
+    expect(s.book.incisions!.map(c => [c.slot, c.hits])).toEqual([[31, 47], [0, 1]]);
+    expect(s.data[4 * EXTRA_STRATA + 3]).toBe(-1);
+    s.round(0.24);
+    expect(s.book.retraced & (1 << 31)).toBe(0);
+    expect(s.data[4 * (EXTRA_STRATA + 31) + 3]).toBeGreaterThanOrEqual(0);
+  });
+
+  it('keeps the previous two-cut budget and no retained shading when disabled', () => {
+    const old = Gore6.cutting;
+    try {
+      Gore6.cutting = false;
+      const s = sheet();
+      s.cut({ cy: -0.12 });
+      s.cut({ cy: -0.12 });
+      s.cut();
+      s.cut({ cy: 0.12 });
+      s.geometry().computeBoundingBox();
+      expect(s.geometry().boundingBox!.min.y).toBeGreaterThan(-0.06);
+      expect(s.book.retraced).toBe(0);
+      expect(s.data[4 * EXTRA_STRATA + 3]).toBe(0);
+    } finally {
+      Gore6.cutting = old;
+    }
   });
 
   it('excludes untagged scripts, stabs, head sections and unsupported regions', () => {

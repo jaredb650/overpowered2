@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
-import { bladeBite, DRAW_CUTS } from './incision';
+import { bladeBite, LINED_CUTS } from './incision';
 import { EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { MAX_WOUNDS, WoundRegion } from './wounds';
 import type { DamageCell } from './damageMemory';
@@ -41,14 +41,14 @@ export function writeStrata(data: Float32Array, first: number, cells: readonly D
     data[o + 2] = cell.boneIntegrity;
     data[o + 3] = 1 + (Gore4.tissue ? cell.breaks : 0);
   }
-  // Negative records belong to the active fitted cuts. Keep untagged
-  // scripted openings and recycled slots on their original shading.
-  if (Gore6.cutting && lines) for (let i = 0; i < Math.min(lines.length, DRAW_CUTS); i++) {
+  // Keep the exposed material on every distinct active line, even when its
+  // extra geometry has aged out. Scripted openings have no edge imprint.
+  if (Gore6.cutting && lines) for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (line.slot < 0) continue;
     const o = base + 4 * line.slot;
     data[o] = 1 - line.muscle;
-    if (bladeBite(line) > 0) fractured = true;
+    if (i < LINED_CUTS && bladeBite(line) > 0) fractured = true;
     data[o + 1] = line.fracture;
     data[o + 2] = 1 - line.boneIntegrity;
     data[o + 3] = -1 - line.breaks;

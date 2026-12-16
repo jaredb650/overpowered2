@@ -28,6 +28,16 @@ The three-way block test visits all eight sections in three cut orders. Once the
 
 Use `INCISION_CROSS=1 INCISION_PAIR=1` for the 246-step renderer check. It deliberately overlaps 14 strokes at one site. In the same pose at step 193, rendering only the last plane per divided cell changed 67,486 pixels by at least 10 levels in one color channel. Restoring the full divisions changed 507 from the first draw. This measures the effect of different interpolation, including changes to reflections. It does not measure a physical gap in pixels.
 
+## Keeping older cuts open
+
+![A first sweep across the plate, two offset crossings, then a later impact and return](retained.webp)
+
+The first two distinct lines carry moving folds and bundles. Six more can keep a fitted edge with four vertices across its depth at each surviving station. These edges use the same skin triangles, bone weights and rigid sections. Older represented lines still open the surface and show the material underneath. An almost coincident return used to leave a white wedge from the original mark. If both tips, depth, width and facing match, the earlier slot now stays recessed. After 32 slots, another blade stroke spends one covered slot first. Scripted lines without an edge imprint keep their original shading.
+
+The image uses `INCISION_SPREAD=1 INCISION_ORBIT=1 INCISION_ALL=1` and `?map=range&noLamp=1`. The lighting control equips an item without the range lamp. The separate 14-stroke stress scene left the lamp on. At step 193, the number of pixels brighter than 230 in **all** RGB channels within the same 690 × 473 crop fell from 53,773 to 6,713. The new fit rendered 1,838 patch triangles instead of 1,248 with both versions at 182 scene draws.
+
+Parallel attachment rays first reject triangles outside a projected box. Later refits reuse intersections and rigid cap geometry until the source hit, visible chain, skin or interior changes. The indices, normals and every other mesh attribute matched byte for byte in one pose using all three methods. On this Linux Chromium host the four-cut mesh took a median 9.99 ms to rebuild with full triangle searches, 4.24 ms with projected bounds and 0.81 ms with reuse. Those are 42 alternating batches of four refits after warmup. They exclude simulation and rasterization. A first hit still needs a fresh fit.
+
 ## Bounds
 
-The render mesh still requires a fitted opening to show a separate edge and still has a two-stroke detail limit. Thin features below cell spacing may weaken a few links without separating a whole cell. This pass does not detach an arbitrary chunk of a character's skinned mesh or change the rules for a gameplay severance.
+The material grid outlives the visible openings. Once all 32 marks are distinct, replacing one can still remove its visible detail. Thin features below cell spacing may weaken a few links without separating a whole cell. This pass does not detach an arbitrary chunk of a character's skinned mesh or change the rules for a gameplay severance.

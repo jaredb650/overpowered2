@@ -17,7 +17,7 @@ type Strip = (a: number, b: number, width: number) => void;
  * comes from the animated collision rig. Skip a ledge or missing support
  * independently on either side. No tube across a gap between body parts. */
 export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, half: V, fit: (at: V) => T | null,
-    add: Add<T>, strip: Strip, spans: FibreSpan[]): void {
+    add: Add<T>, strip: Strip, spans: FibreSpan[], settled = false): void {
   const reverse = orderLine(half);
   const width = new V().crossVectors(normal, half).normalize();
   const run = half.clone().normalize(), at = new V();
@@ -39,6 +39,9 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
     samples.push({ left: edge(-1), right: edge(1), r });
   }
   const packet = (i: number) => (reverse ? 1 - i / steps : i / steps) * 0.049;
+  // Keep the same sampled silhouette as a moving cut, but share the
+  // settled columns along each bank. A broken station still interrupts it.
+  const shared = settled ? [new Map<number, number>(), new Map<number, number>()] : undefined;
   for (let i = 0; i < steps; i++) {
     const a = samples[i]!, b = samples[i + 1]!, zone = i >> 1;
     const gone = !!(c.breaks & (1 << zone)), deep = !!(c.breaks & (256 << zone));
@@ -51,6 +54,9 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
       const nick = grain(2 * i + side);
       const peeled = !gone && l.kind !== 2 && r.kind !== 2 && nick > 0.24 && i > 0 && i < steps - 1;
       const row = (root: T, j: number) => {
+        const bank = shared?.[side === -1 ? 0 : 1], key = 2 * j + +gone;
+        const previous = bank?.get(key);
+        if (previous !== undefined) return previous;
         const r = samples[j]!.r, turn = grain(j * 1.7 + side), rigid = root.kind === 2;
         const recess = Math.min(depth, r * (0.56 + 0.31 * turn)) * (gone ? 1.33 : 1);
         const v = (across: number, out: number, profile: number, mat: number) => {
@@ -67,6 +73,13 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
           const lift = lip * (rigid ? 0.72 : 0.4) * chip;
           const mat = rigid ? 13 : 10;
           const first = v(-0.004, -0.004, 0, mat);
+          if (bank) {
+            bank.set(key, first);
+            v(lip * chip, lift - 0.0018, 0.28, mat);
+            v(r * (0.32 + 0.18 * grainAt), -0.85 * recess, 0.71, 10);
+            v(r * (0.68 + 0.29 * turn - 0.35 * wear), -recess - 0.016, 1, 10);
+            return first;
+          }
           v(-0.001, lift, 0.13, mat);
           v(lip * chip, lift - 0.0018, 0.28, mat);
           v(lip * (chip - 0.16), -0.004 - 0.15 * recess, 0.38, mat);
@@ -83,7 +96,8 @@ export function cutLips<T extends Root>(c: DamageCell, centre: V, normal: V, hal
         v(0.005 + r * 0.58, -recess - 0.007, 1, 10);
         return first;
       };
-      strip(row(l, i), row(r, i + 1), sculpt ? 8 : 5);
+      strip(row(l, i), row(r, i + 1), settled ? 4 : sculpt ? 8 : 5);
+      if (settled) continue;
       if (sculpt && !gone && i > 0 && i < steps - 1) {
         // One side can lose its inner bundle independently of the other.
         // Its pole is behind the split plate, leaving the surface bevel

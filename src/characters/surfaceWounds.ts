@@ -12,7 +12,7 @@ import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_IDENTITY, EXTRA_ROAD, E
 import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
-import { crossCut, incision, sameCut } from './anatomy/incision';
+import { crossCut, incision, retracedCuts, sameCut } from './anatomy/incision';
 import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
 import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
 
@@ -107,6 +107,11 @@ export class SurfaceWoundBook extends WoundBook {
     const count = this.count;
     if (this.damage) this.damageRevision++;
     if (!surface) {
+      // A gash never merges. At capacity, spend a covered pass before
+      // making one of the other distinct cuts disappear.
+      if (Gore6.cutting && line && count === MAX_WOUNDS && this.retraced) {
+        this.remove(31 - Math.clz32(this.retraced & -this.retraced), true);
+      }
       // Keep gameplay merging and promotion on the original fallback path.
       super.add(wound);
     } else {
@@ -162,6 +167,7 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   incisions?: DamageCell[];
+  retraced = 0;
   lineRefit = false;
   private score(contact?: DamageCell, refresh = true): void {
     const refitting = this.refit;
@@ -170,6 +176,8 @@ export class SurfaceWoundBook extends WoundBook {
         ? this.cells.filter(c => (!Gore6.cutting || (this.scope & (1 << c.bone))) &&
           incision(c, this.identity, this.texels, this.first)) : undefined;
       this.incisions = lines?.length ? lines.sort((a, b) => b.slot - a.slot) : undefined;
+      this.retraced = Gore6.cutting && this.incisions
+        ? retracedCuts(this.incisions, this.texels, this.first, this.identity!, this.count) : 0;
       if (this.incisions) this.refit = true;
     }
     if (this.incisions && contact) for (const c of this.incisions) {
@@ -201,6 +209,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.cuts = undefined;
     if (this.bulk) this.bulk.cuts = undefined;
     this.incisions = undefined;
+    this.retraced = 0;
     this.lineRefit = false;
     this.damageRevision++;
     this.struck = -1;

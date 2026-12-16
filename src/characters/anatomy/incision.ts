@@ -9,7 +9,10 @@ import { WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 const stride = WOUND_TEXELS * 4;
 const line = new V(), axis = new V(), q = new V(), other = new V(), off = new V();
 export const ZONES = 8;
+/** The two freshest cuts carry moving bundles. Older cuts can keep their
+ * fitted edges and sections in the same mesh without any loose spans. */
 export const DRAW_CUTS = 2;
+export const LINED_CUTS = 8;
 
 /** A deep edge can score the hard layer before the supporting tissue
  * is gone. Its actual path must still intersect a rigid shell. Reuse the
@@ -44,6 +47,37 @@ export function sameCut(c: DamageCell, hx: number, hy: number, hz: number, data:
   line.fromArray(data, first + c.slot * stride + 4);
   const dot = line.x * hx + line.y * hy + line.z * hz;
   return dot * dot > line.lengthSq() * (hx * hx + hy * hy + hz * hz) * 0.86;
+}
+
+/** A return pass retains its older shader slots. A few millimetres
+ * between their tips used to expose the fallback solid metal groove
+ * through an already open cut. Match both endpoints, in either order,
+ * and only retire a slot when the new pass covers its reach and depth. */
+export function retracedCuts(lines: DamageCell[], data: Float32Array, first: number, marks: Float32Array, count: number): number {
+  let live = 0, covered = 0;
+  for (const c of lines) live |= 1 << c.slot;
+  for (const c of lines) {
+    if (c.hits < 2) continue;
+    const slot = first + stride * c.slot;
+    const tolerance = Math.min(0.008, c.radius * 0.4) ** 2;
+    line.fromArray(data, slot + 4);
+    for (let i = 0; i < count; i++) {
+      const bit = 1 << i;
+      if ((live | covered) & bit || Math.floor(marks[i * 4 + 2]) !== Family.edge) continue;
+      const a = first + stride * i, code = data[a + 11] | 0;
+      if ((code & 7) !== WoundKind.gash || (code >> 3) !== c.regions || data[a + 7] > c.radius) continue;
+      const depth = axis.fromArray(data, a + 8).length();
+      if (depth <= 0 || depth > c.depth + 0.0001 ||
+          axis.x * c.nx + axis.y * c.ny + axis.z * c.nz < 0.94 * depth) continue;
+      off.fromArray(data, a).sub(q.fromArray(data, slot));
+      other.fromArray(data, a + 4);
+      if (line.dot(other) < 0) other.negate();
+      other.sub(line);
+      // The farther of the two tip distances, squared.
+      if (off.lengthSq() + other.lengthSq() + 2 * Math.abs(off.dot(other)) <= tolerance) covered |= bit;
+    }
+  }
+  return covered;
 }
 
 /** A crossing can take a small section of either wall. Measure on the
