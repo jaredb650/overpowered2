@@ -2,6 +2,7 @@
  * intersection to adjacent intersection along each stroke. Skipping one
  * would lift material across a cut which already divided the panel. */
 import { Vector3 as V } from 'three';
+import { Gore6 } from '../../core/gore6';
 import type { DamageCell } from './damageMemory';
 import { LINED_CUTS } from './incision';
 import type { Island } from './islandShape';
@@ -18,6 +19,8 @@ const inward = Array.from({ length: 6 }, () => new V());
 const border = Array.from({ length: 6 }, () => new V());
 const width = new Float64Array(6);
 const centre = new V();
+const clearance = new Float64Array(6);
+const best = new V();
 
 export function intersection(a: Stroke, b: Stroke, n: V, out: V): boolean {
   const div = n.dot(e.crossVectors(a.half, b.half));
@@ -51,7 +54,37 @@ function insert(i: number, j: number, h: V): void {
   order[row + k] = j;
 }
 
-function inset(n: V, count: number): Island | undefined {
+/** A fan can cover a concavity only from a point on the inside of
+ * every directed edge (the kernel). Maximise its minimum clearance.
+ * A largest circle touches three supporting lines, or slides between
+ * two parallel ones. Average tied endpoints in that second case. */
+function findHub(n: V, count: number): boolean {
+  for (let i = 0; i < count; i++) clearance[i] = inward[i]!.dot(e.subVectors(centre, border[i]!));
+  let radius = 0, ties = 0;
+  for (let i = 0; i < count - 2; i++) for (let j = i + 1; j < count - 1; j++) {
+    p.subVectors(inward[i]!, inward[j]!);
+    for (let k = j + 1; k < count; k++) {
+      q.subVectors(inward[i]!, inward[k]!);
+      const det = n.dot(e.crossVectors(p, q));
+      if (Math.abs(det) < 1e-7) continue;
+      // Solve the two equal-distance equations in the sheet plane.
+      v.crossVectors(q, n).multiplyScalar((clearance[j]! - clearance[i]!) / det)
+        .addScaledVector(e.crossVectors(n, p), (clearance[k]! - clearance[i]!) / det);
+      let gap = Infinity;
+      for (let l = 0; l < count; l++) gap = Math.min(gap, clearance[l]! + inward[l]!.dot(v));
+      if (gap < 0.008 || gap < radius - 1e-7) continue;
+      if (gap > radius + 1e-7) { ties = 0; best.setScalar(0); }
+      best.add(v);
+      ties++;
+      radius = Math.max(gap, radius);
+    }
+  }
+  if (!ties) return false;
+  centre.addScaledVector(best, 1 / ties);
+  return true;
+}
+
+function inset(n: V, count: number, notch: number): Island | undefined {
   let loss = 0, depth = 1;
   for (let i = 0; i < count; i++) {
     const a = start[i]!, b = start[(i + 1) % count]!, s = cuts[i]!;
@@ -74,18 +107,27 @@ function inset(n: V, count: number): Island | undefined {
     centre.add(corner);
   }
   centre.divideScalar(count);
+  if (notch >= 0 && !findHub(n, count)) return;
   let radius = Infinity;
+  let winding = 0;
   for (let i = 0; i < count; i++) {
     const a = border[i]!, b = border[(i + 1) % count]!;
     if (a.distanceToSquared(b) < 0.012 ** 2 || a.distanceToSquared(centre) > 0.122 ** 2) return;
     const u = inward[i]!;
     radius = Math.min(radius, u.dot(e.subVectors(centre, a)));
-    // An overshot corner or a pinched side can reverse an edge. Reject
-    // it before allocating a patch or hiding anything on the character.
-    for (let j = 0; j < count; j++) if (u.dot(e.subVectors(border[j]!, a)) < -1e-5) return;
+    if (notch < 0) {
+      for (let j = 0; j < count; j++) if (u.dot(e.subVectors(border[j]!, a)) < -1e-5) return;
+    } else {
+      // Every inset edge must still run forward. All sectors then
+      // sweep positive angles, and a second turn means a crossed fan.
+      if (u.dot(e.crossVectors(n, v.subVectors(b, a))) <= 0) return;
+      p.subVectors(a, centre); q.subVectors(b, centre);
+      winding += Math.atan2(n.dot(e.crossVectors(p, q)), p.dot(q));
+    }
   }
-  if (radius < 0.008 || radius > 0.065) return;
-  const rim = border.slice(0, count).map(c => c.clone());
+  if (radius < 0.008 || radius > 0.065 || winding > 3 * Math.PI) return;
+  // Start at the re-entrant vertex regardless of which side closed it.
+  const rim = Array.from({ length: count }, (_, i) => border[(i + Math.max(0, notch)) % count]!.clone());
   while (rim.length < 6) {
     let longest = -1, k = 0;
     for (let i = 0; i < rim.length; i++) {
@@ -95,15 +137,15 @@ function inset(n: V, count: number): Island | undefined {
     rim.splice(k + 1, 0, new V().lerpVectors(rim[k]!, rim[(k + 1) % rim.length]!, 0.5));
   }
   const load = Math.min(1, Math.max(0, loss * 1.02 / count + (depth - 0.047) * 7.5));
-  return { rim, corners: [rim[0]!, rim[2]!, rim[4]!], centre: centre.clone(), outward: n.clone(),
+  return { rim, notched: notch >= 0, corners: [rim[0]!, rim[2]!, rim[4]!], centre: centre.clone(), outward: n.clone(),
     region: cuts[0]!.cell.regions, bone: cuts[0]!.cell.bone, perimeter: 'cut', radius, load,
     thickness: Math.min(0.031, 0.004 + 0.52 * radius + load * 0.01) };
 }
 
 function trace(sites: readonly Stroke[], n: V, from: number, to: number): Island | undefined {
-  let i = 0, used = 0, prior = from, next = to;
-  // Take the left turn at each crossing. A closed convex path through
-  // the newest segment is visited from exactly one of its two directions.
+  let i = 0, used = 0, prior = from, next = to, notch = -1, bends = 0;
+  // Take the left turn at each crossing. Only turn right if there is
+  // no intersection on the left branch of the finite stroke.
   for (let step = 0; step < 6; step++) {
     const a = start[step] = at(i, prior), b = at(i, next);
     cuts[step] = sites[i]!;
@@ -115,13 +157,19 @@ function trace(sites: readonly Stroke[], n: V, from: number, to: number): Island
     while (k < size[next]! && order[row + k] !== i) k++;
     const dir = n.dot(e.crossVectors(p, sites[next]!.half)) > 0 ? 1 : -1;
     k += dir;
-    if (k < 0 || k >= size[next]!) return;
+    const reflex = k < 0 || k >= size[next]!;
+    if (reflex) {
+      if (!Gore6.notch || ++bends > 3) return;
+      k -= 2 * dir;
+      if (k < 0 || k >= size[next]!) return;
+      notch = step + 1;
+    }
     const following = order[row + k]!;
     q.subVectors(at(next, following), b);
-    if (n.dot(e.crossVectors(p, q)) < 0.00009) return;
+    if ((reflex ? -1 : 1) * n.dot(e.crossVectors(p, q)) < 0.00009) return;
     if (next === 0) {
-      if (i !== from || following !== to || step < 3) return;
-      return inset(n, step + 1);
+      if (i !== from || following !== to || step < 3 || step + 1 - bends < 3) return;
+      return inset(n, step + 1, notch);
     }
     if (used & (1 << next)) return;
     prior = i;
@@ -147,9 +195,14 @@ export function findRim(sites: readonly Stroke[], used: number, n: V): Island | 
     }
     if (i === 0 && size[0]! < 2) return;
   }
+  let candidate: Island | undefined;
   for (let j = 1; j < size[0]!; j++) {
     const a = order[j - 1]!, b = order[j]!;
-    const patch = trace(sites, n, a, b) ?? trace(sites, n, b, a);
-    if (patch) return patch;
+    const forward = trace(sites, n, a, b);
+    if (forward && !forward.notched) return forward;
+    const reverse = trace(sites, n, b, a);
+    if (reverse && !reverse.notched) return reverse;
+    candidate ??= forward ?? reverse;
   }
+  return candidate;
 }

@@ -7,8 +7,9 @@ import { OpenDepth, OpenShape, type OpenSpec } from './open';
  * the back of the body have to remain intact. */
 export interface Island {
   corners: [V, V, V];
-  /** Optional ordered material samples. Even entries own the three frame points. */
+  /** Optional ordered material samples around a hub visible from every edge. */
   rim?: readonly V[];
+  notched?: boolean;
   centre: V;
   outward: V;
   bone: number;
@@ -73,7 +74,9 @@ function polygon(s: Island): OpenSpec {
   }
   return { shape: OpenShape.island, cx: s.centre.x, cy: s.centre.y, cz: s.centre.z,
     hx: 0, hy: 0, hz: 0, radius, tag, outline: words, depth: Math.min(OpenDepth.toBone, 0.417 + s.load * 0.33),
-    char: 0, ragged: 0, regions: s.region };
+    // An island never uses procedural raggedness. Its unused fractional
+    // field selects finite edges without changing any coordinate bits.
+    char: 0, ragged: s.notched ? 1 : 0, regions: s.region };
 }
 
 export function islandSpec(s: Island): OpenSpec {
@@ -98,19 +101,28 @@ function polygonDistance(d: Float32Array, o: number, code: number, x: number, y:
   const radius = d[o + 7]!, last = -d[o + 10]! - 1;
   const depth = n.dot(rel.set(x, y, z));
   let gap = Math.min(OUTSIDE - depth, depth + INSIDE);
-  if (gap <= -radius || rel.lengthSq() > (radius + 0.1) ** 2) return -1;
+  if (gap < -0.02 || rel.lengthSq() - depth * depth > (radius + 0.12) ** 2) return -1;
   const u = xAxis.dot(rel), v = yAxis.dot(rel);
   let px = ((last >>> 8 & 255) / 127.5 - 1) * radius, py = ((last >>> 16) / 127.5 - 1) * radius;
+  const notched = d[o + 11]! % 1 > 0.5;
+  let nearest = Infinity, inside = false;
   for (let i = 0; i < 6; i++) {
     const k = Math.floor(i * 2 / 3), word = k === 3 ? last : d[o + 4 + k]!;
     const shift = i * 2 % 3 * 8;
     const pair = shift === 16 ? (word >>> 16) | ((k === 2 ? last : d[o + 5 + k]!) << 8) : word >>> shift;
     const qx = ((pair & 255) / 127.5 - 1) * radius, qy = ((pair >>> 8 & 255) / 127.5 - 1) * radius;
-    const dx = qx - px, dy = qy - py;
-    gap = Math.min(gap, ((v - py) * dx - (u - px) * dy) / Math.max(1e-6, Math.sqrt(dx * dx + dy * dy)));
+    const dx = qx - px, dy = qy - py, rx = u - px, ry = v - py;
+    const area = ry * dx - rx * dy, length2 = dx * dx + dy * dy;
+    if (notched) {
+      // Horizontal half-open ray for sign. A reflex corner can be
+      // closest at the tip or on either of its two finite edges.
+      if ((py > v) !== (qy > v) && (area > 0) === (dy > 0)) inside = !inside;
+      const f = Math.max(0, Math.min(1, (rx * dx + ry * dy) / Math.max(1e-12, length2)));
+      nearest = Math.min(nearest, (rx - f * dx) ** 2 + (ry - f * dy) ** 2);
+    } else gap = Math.min(gap, area / Math.max(1e-6, Math.sqrt(length2)));
     px = qx; py = qy;
   }
-  return gap;
+  return notched ? Math.min(gap, (inside ? 1 : -1) * Math.sqrt(nearest)) : gap;
 }
 
 /** Far-batch CPU equivalent of op2Island. The origin is already removed. */
@@ -127,7 +139,30 @@ export function islandDistance(d: Float32Array, o: number, x: number, y: number,
   return Math.min(OUTSIDE - depth, depth + INSIDE, bank(a, b), bank(b, c), bank(c, a));
 }
 
+const NOTCH = /* glsl */ `
+  if (fract(t2.w) > 0.5) {
+    float nearest = 1.0;
+    bool inside = false;
+    for (int i = 0; i < 6; i++) {
+      vec2 b = op2RimPoint(w, i, t1.w);
+      vec2 edge = b - a, r = point - a;
+      float area = dot(vec2(-edge.y, edge.x), r);
+      if ((a.y > point.y) != (b.y > point.y) && (area > 0.0) == (edge.y > 0.0)) inside = !inside;
+      vec2 delta = r - edge * clamp(dot(r, edge) / max(1e-12, dot(edge, edge)), 0.0, 1.0);
+      nearest = min(nearest, dot(delta, delta));
+      a = b;
+    }
+    return min(gap, (inside ? 1.0 : -1.0) * sqrt(nearest));
+  }`;
+
 const RIM_COMMON = /* glsl */ `
+vec2 op2RimPoint(ivec4 w, int i, float scale) {
+  int k = i * 2 / 3;
+  int shift = (i * 2 - k * 3) * 8;
+  int pair = w[k] >> shift;
+  if (shift == 16) pair |= (w[k + 1] & 255) << 8;
+  return (vec2(float(pair & 255), float((pair >> 8) & 255)) / 127.5 - 1.0) * scale;
+}
 float op2Rim(vec3 d, vec4 t1, vec4 t2, int code, out vec3 radial) {
   vec2 uv = vec2(float(code & 4095), float(code >> 12)) * 2.0 - 4095.0;
   vec3 n = vec3(uv, 4095.0 - abs(uv.x) - abs(uv.y));
@@ -141,12 +176,9 @@ float op2Rim(vec3 d, vec4 t1, vec4 t2, int code, out vec3 radial) {
   vec2 point = vec2(dot(x, d), dot(cross(n, x), d));
   ivec4 w = ivec4(ivec3(t1.xyz), int(-t2.z) - 1);
   vec2 a = (vec2(float((w.w >> 8) & 255), float(w.w >> 16)) / 127.5 - 1.0) * t1.w;
+${Gore6.notch ? NOTCH : ''}
   for (int i = 0; i < 6; i++) {
-    int k = i * 2 / 3;
-    int shift = (i * 2 - k * 3) * 8;
-    int pair = w[k] >> shift;
-    if (shift == 16) pair |= (w[k + 1] & 255) << 8;
-    vec2 b = (vec2(float(pair & 255), float((pair >> 8) & 255)) / 127.5 - 1.0) * t1.w;
+    vec2 b = op2RimPoint(w, i, t1.w);
     vec2 edge = b - a;
     gap = min(gap, dot(vec2(-edge.y, edge.x), point - a) * inversesqrt(max(1e-12, dot(edge, edge))));
     a = b;

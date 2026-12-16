@@ -112,6 +112,7 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
   const { vertices, boundary, indices } = cut;
   const tolerance = Math.min(0.026, 0.006 + 0.65 * f.radius);
   const covered = new Float32Array(HUB);
+  let supported = 0;
   for (const j of picked) {
     map(j);
     if (Math.min(p.z, q.z, r.z) > offset + tolerance || Math.max(p.z, q.z, r.z) < offset - tolerance) continue;
@@ -134,6 +135,10 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
           + w.y * attr.getComponent(i1, n) + w.z * attr.getComponent(i2, n);
         const code = Math.round(255 * aMat.getW(i2));
         const u = orient(h, hub, pos) * inv, v = orient(hub, l, pos) * inv;
+        if (f.notched) {
+          if (u > 1 - 1e-5) supported |= 1 << k;
+          if (v > 1 - 1e-5) supported |= 1 << ((k + 1) % HUB);
+        }
         vertices.push({ sector: k, u, v,
           depth: pos.z - offset, rim: f.rim ? Math.max(0, u + v) : Math.max(0, 1 - rim(pos) * 3),
           r: mix(aColor, 0), g: mix(aColor, 1), b: mix(aColor, 2), ao: mix(aColor, 3),
@@ -148,6 +153,9 @@ export function extractIsland(g: BufferGeometry, f: Island): IslandCut | undefin
       }
     }
   }
+  // Losing the far end of a narrow arm can leave almost all of the
+  // area covered. Require actual material at every notch and tip.
+  if (f.notched && supported !== (1 << HUB) - 1) return;
   if (cut.coverage < 0.75 || cut.coverage > 1.16 || covered.some(v => v < 0.43 || v > 1.43)) return;
   return cut;
 }

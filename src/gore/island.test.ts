@@ -25,6 +25,44 @@ const make = (rigid = false) => new IslandMotion(tri(), rest(), rigid, new V(0, 
 const ground = () => ({ normal: new V(0, 1, 0), velocity: new V(), point: new V(0, 0.08, 0) });
 
 describe('material removed along a closed perimeter', () => {
+  it('lifts both arms of an L with intact UVs and an outward face even when alternate corners wind backwards', () => {
+    const rim = [[-16, -17], [-16, 66], [-69, 66], [-69, -58], [69, -58], [69, -17]]
+      .map(([x, y]) => new V(x / 1000, y / 1000));
+    const f: Island = { ...tri(), rim, notched: true, corners: [rim[0], rim[2], rim[4]],
+      centre: new V(-0.0425, -0.0375), radius: 0.0205, thickness: 0.018 };
+    const cut = extractIsland(panel(), f)!;
+    expect(cut.coverage).toBeCloseTo(1, 5);
+    expect(new Set(cut.vertices.map(v => v.sector)).size).toBe(6);
+    expect(cut.boundary.every(i => cut.vertices[i]!.rim > 0.9999)).toBe(true);
+    for (const a of cut.vertices) {
+      const p = f.centre.clone().multiplyScalar(1 - a.u - a.v)
+        .addScaledVector(rim[a.sector]!, a.u).addScaledVector(rim[(a.sector + 1) % 6]!, a.v);
+      expect(p.x < -0.01599 || p.y < -0.01699).toBe(true);
+      expect(a.s).toBeCloseTo(0.5 + p.x * 2, 5);
+      expect(a.t).toBeCloseTo(0.5 + p.y * 2, 5);
+      expect(a.code).toBe(6);
+    }
+    // Most of the sheet remains, but the end of the right arm is gone.
+    expect(extractIsland(panel().translate(-0.20, 0, 0), f)).toBeUndefined();
+    expect(extractIsland(panel(), { ...f, centre: new V() })).toBeUndefined();
+    for (const rigid of [true, false]) {
+      const pose = rest(), groundPlane = ground();
+      const m = new IslandMotion(f, pose, rigid, new V(0.03, 0.79, 0), new V(1, 0, 0));
+      expect(m.p).toHaveLength(14);
+      expect(m.normal.dot(f.outward)).toBeCloseTo(1, 6);
+      for (let i = 0; i < 200; i++) {
+        pose.elements[12] += 0.001;
+        if (i === 4) m.strike(m.centre, new V(-0.6, 0.1, -1), 1.2, true);
+        m.update(1 / 120, pose, groundPlane);
+        expect(m.leastVolumeRatio).toBeGreaterThan(0.32);
+        expect(m.normal.length()).toBeCloseTo(1, 6);
+        expect(Math.min(...m.p.map(p => p.y))).toBeGreaterThanOrEqual(groundPlane.point.y - 0.001);
+      }
+      expect(m.leaf.contact).toBe(1);
+      expect(m.held).toBe(0);
+    }
+  });
+
   it('carries an uneven six-sector face, including its UV seam, through a moving release', () => {
     const f = tri(), g = panel();
     const rim = [

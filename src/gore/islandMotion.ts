@@ -141,7 +141,18 @@ export class IslandMotion {
   private measure(): void {
     this.centre.lerpVectors(this.p[HUB]!, this.p[HUB + LAYER]!, 0.5);
     this.side.subVectors(this.p[2]!, this.p[0]!).normalize();
-    this.normal.crossVectors(this.side, t.subVectors(this.p[4]!, this.p[0]!)).normalize();
+    if (this.patch.notched) {
+      // Three alternate vertices can wind backwards on an L. Sum the
+      // actual sector areas so the release and surface relief face out.
+      this.normal.setScalar(0);
+      for (let i = 0; i < HUB; i++) {
+        u.subVectors(this.p[i]!, this.p[HUB]!);
+        v.subVectors(this.p[(i + 1) % HUB]!, this.p[HUB]!);
+        this.normal.add(t.crossVectors(u, v));
+      }
+      this.normal.normalize();
+      this.side.projectOnPlane(this.normal).normalize();
+    } else this.normal.crossVectors(this.side, t.subVectors(this.p[4]!, this.p[0]!)).normalize();
   }
 
   private step(plane: ContactPlane | undefined, left: number): void {

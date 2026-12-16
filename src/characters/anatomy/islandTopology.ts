@@ -12,6 +12,7 @@ import { WOUND_TEXELS, WoundKind, WoundRegion, TEAR_STEP } from './wounds';
 const sites: Site[] = [];
 const stride = 4 * WOUND_TEXELS;
 const n = new V(), v = new V(), w = new V(), h = new V();
+const ray = new V();
 const offsets = [new V(), new V(), new V()];
 const damp = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -124,6 +125,17 @@ function occupied(patch: Island, cells: readonly DamageCell[], data: Float32Arra
     w.fromArray(data, o + 4);
     const t = Math.max(-1, Math.min(1, v.dot(w) / Math.max(1e-6, w.lengthSq())));
     if (v.addScaledVector(w, -t).lengthSq() < (other.radius + 0.57 * patch.radius) ** 2) return true;
+    // A hole can consume an entire arm far from the hub. Test each
+    // sector so a puncture in the untouched notch still stays separate.
+    if (patch.notched && other.kind <= WoundKind.crater && Math.abs(n.dot(v)) <= 0.025) {
+      const rim = patch.rim!;
+      for (let i = 0; i < rim.length; i++) {
+        w.subVectors(rim[i]!, patch.centre);
+        ray.subVectors(rim[(i + 1) % rim.length]!, patch.centre);
+        const left = turn(w, v), right = turn(v, ray);
+        if (left >= 0 && right >= 0 && left + right <= turn(w, ray)) return true;
+      }
+    }
   }
   return false;
 }
