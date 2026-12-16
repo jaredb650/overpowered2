@@ -418,3 +418,106 @@ describe('skull, wrists and ankles', () => {
     for (let i = 0; i < straight.length; i++) expect(straight[i].distanceTo(bent[i])).toBeLessThan(1e-9);
   });
 });
+
+describe('secondary tissue loads', () => {
+  function stage() {
+    const data = new Float32Array(EXTRA_DRAW * 4), hidden = new Uint8Array(bind.length);
+    const bones = bind.map((p, i) => {
+      const b = new Bone();
+      b.position.copy(p);
+      if (i === B.chest) b.rotation.set(0.63, -0.82, 0.1);
+      b.updateMatrixWorld(true);
+      return b;
+    });
+    const book = new SurfaceWoundBook(data, EXTRA_WOUNDS * 4, () => {}, { volumes: anatomy.volumes, bindPositions: bind }, hidden, bones);
+    const chest = bones[B.chest]!;
+    const point = chest.localToWorld(new V(stamp.cx, stamp.cy, stamp.cz).sub(bind[B.chest]!));
+    const n = new V(0, 0, -1).transformDirection(chest.matrixWorld);
+    const drag = new V(0.65, 0, 0).applyQuaternion(chest.quaternion);
+    const press = (now: number, strength = 1) => book.press(now, B.chest, point, n, drag, strength);
+    const hit = () => book.add(stamp, true, B.chest, Family.heavy, 1);
+    return { data, hidden, book, hit, point, n, drag, press, bones };
+  }
+
+  it('presses the contact side in its moving frame and lets the far side follow via the existing links', () => {
+    const { book, hit, press, data } = stage();
+    expect(press(0.1)).toBe(false);
+    hit();
+    book.stepTissue(1.6);
+    const revision = book.damageRevision, saved = book.save(1.6);
+    expect(book.lastTissueAt).toBe(-Infinity);
+    expect(press(302)).toBe(true);
+    expect(book.secondaryMotion).toBe(true);
+    expect(book.stepTissue(302)).toBe(true);
+    expect(data[EXTRA_ALL * 4 + 3]).toBe(-1);
+    const first = book.save(302);
+    const u = first.bulk!.find(x => x.region === 0)!.u;
+    let depth = 0, slip = 0;
+    for (let i = 0; i < u.length; i += 4) {
+      if (Math.floor(i / 4 / body.x) % body.z === 0) expect(u[i + 2]).toBe(0);
+      depth = Math.max(depth, -u[i + 2]);
+      slip = Math.max(slip, u[i]);
+    }
+    expect(depth).toBeGreaterThan(0.002);
+    expect(slip / depth).toBeCloseTo(0.56 * 0.65);
+    expect(first.damage).toEqual(saved.damage);
+    expect(first.motion?.sites.length ?? 0).toBe(0);
+    expect(book.damageRevision).toBe(revision);
+    book.stepTissue(302.05);
+    const next = book.save(302.05).bulk!.find(x => x.region === 0)!.u;
+    expect(next.some((x, i) => i % 4 === 2 && Math.floor(i / 4 / body.x) % body.z === 0 && Math.abs(x) > 0.00001)).toBe(true);
+    book.stepTissue(303);
+    expect(book.lastTissueAt).toBe(-Infinity);
+    expect(data[EXTRA_ALL * 4 + 3]).toBe(0);
+    expect(book.save(303)).toEqual(saved);
+  });
+
+  it('preserves velocity across a new hit and a handoff, and retires motion without wiping the old site', () => {
+    const { book, hit, press } = stage();
+    hit();
+    expect(press(1.03)).toBe(true);
+    expect(book.secondaryMotion).toBe(false);
+    book.stepTissue(1.04);
+    const copy = stage().book;
+    copy.load(book.save(1.04), 1.04);
+    for (const b of [book, copy]) {
+      b.stepTissue(1.09);
+      expect(b.secondaryMotion).toBe(false);
+    }
+    // The sleeping regions are allocated after the resumed ones.
+    const byRegion = (b: SurfaceWoundBook) => b.save(1.09).bulk!.sort((a, b) => a.region - b.region);
+    expect(byRegion(copy)).toEqual(byRegion(book));
+    expect(book.stepTissue(1.1, false)).toBe(true);
+    expect(book.lastTissueAt).toBe(-Infinity);
+    expect(book.count).toBe(1);
+    expect(press(1.18)).toBe(true);
+    expect(book.secondaryMotion).toBe(true);
+    book.add(stamp, true, B.chest, Family.heavy, 1.19);
+    expect(book.secondaryMotion).toBe(false);
+  });
+
+  it('rejects hidden, detached and missed rows before waking any material', () => {
+    const { book, hit, hidden, point, n, drag, press } = stage();
+    hit();
+    book.stepTissue(1.7);
+    const other = stage().book, chain = new Uint8Array(bind.length);
+    chain[B.upperArmL] = 1;
+    other.adopt(book, chain, 1.7);
+    expect(other.press(2, B.chest, point, n, drag, 1)).toBe(false);
+    expect(book.press(2, B.chest, new V(-2, 0, 0), n, drag, 1)).toBe(false);
+    expect(book.press(2, B.chest, point, new V(), drag, 1)).toBe(false);
+    expect(press(2, 0)).toBe(false);
+    hidden[B.chest] = 1;
+    expect(press(2)).toBe(false);
+    expect(book.lastTissueAt).toBe(-Infinity);
+    hidden[B.chest] = 0;
+    const prev = Gore6.landing;
+    try {
+      Gore6.landing = false;
+      expect(press(2)).toBe(false);
+    } finally { Gore6.landing = prev; }
+    expect(press(2)).toBe(true);
+    book.clear();
+    expect(press(3)).toBe(false);
+  });
+});

@@ -13,6 +13,7 @@ export interface InsideBody {
   readonly inside?: THREE.SkinnedMesh | null;
   /** Seconds since a measured contact loaded a live patch. Absent once it has been retired. */
   readonly tissueAge?: number;
+  readonly secondaryMotion?: boolean;
   stepTissue?(admitted: boolean): void;
   /** On the scene, opened, up close, with something to see the full inner body through. */
   wantsFullInside(): boolean;
@@ -91,8 +92,10 @@ export function rankInsides(eye: THREE.Vector3, most: number, bodies: readonly I
         near = _frustum.intersectsSphere(_bounds);
       }
       if (near) {
-        priority = age;
-        _motion.offer(c, d, age, most);
+        // A fall can keep a soft region moving after a shot has settled.
+        // Keep every direct hit ahead of this secondary motion.
+        priority = age + (c.secondaryMotion ? TISSUE_SETTLE : 0);
+        _motion.offer(c, d, priority, most);
       } else c.stepTissue?.(false);
     }
     if (full) {

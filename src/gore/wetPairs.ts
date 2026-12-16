@@ -61,6 +61,9 @@ class Press {
 }
 
 export class WetPairs {
+  /** The local compression pass can take a force from any solid,
+   * including a dry body. It has no stamp recipient or liquid budget. */
+  constructor(private readonly pressureOnly = false) {}
   private chains = new WeakMap<Rag, ContactChain>();
   private areas = new WeakMap<Collider, ContactArea>();
   readonly pending: ContactChain[] = [];
@@ -89,6 +92,10 @@ export class WetPairs {
 
   private readonly collect = (c: Collider): void => {
     const other = this.areas.get(c);
+    if (this.pressureOnly) {
+      if (this.surfaces.length < 4 && other?.chain.rag !== this.current!.chain.rag && !c.isSensor()) this.surfaces.push(c);
+      return;
+    }
     if (other) {
       if (this.seekActor && this.actors.length < 4 && other.chain.owner !== this.current!.chain.owner &&
         other.chain.seen === this.current!.chain.seen && other.chain.rag.active && !c.isSensor()) this.actors.push(other);
@@ -104,7 +111,9 @@ export class WetPairs {
   private readonly strongest = (m: RAPIER.TempContactManifold, flipped: boolean): void => {
     for (let i = 0; i < m.numContacts(); i++) {
       const load = m.contactImpulse(i);
-      if (!(load > this.best.load) || m.contactDist(i) > 0.008) continue;
+      // Rapier reports separation at the start of a predictive contact.
+      // A fast stop may have closed that gap by the end of this step.
+      if (!(load > this.best.load) || (!this.pressureOnly && m.contactDist(i) > 0.008)) continue;
       if (!m.localContactPoint1(i, pointA) || !m.localContactPoint2(i, pointB)) continue;
       this.best.a.copy(flipped ? pointB : pointA);
       this.best.b.copy(flipped ? pointA : pointB);
@@ -150,6 +159,7 @@ export class WetPairs {
     if (!press.other) return;
     worldPoint(this.current!.collider, press.a, press.a);
     worldPoint(press.other, press.b, press.b);
+    if (this.pressureOnly && pointA.subVectors(press.a, press.b).dot(press.normal) > 0.008) press.reset();
   }
 
   end(): void {

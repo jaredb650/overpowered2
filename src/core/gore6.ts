@@ -10,11 +10,13 @@ const on = (key: string) => enabled && query?.get(key) !== '0';
 const lifts = Gore5.tissue && Gore5.fracture && Gore5.bulk && on('tissue6') && on('cutting6') && on('islands6');
 export const Gore6 = {
   tissue: Gore5.tissue && Gore5.bulk && on('tissue6'),
+  landing: Gore5.tissue && Gore5.bulk && on('tissue6') && on('landing6'),
   cutting: Gore5.tissue && Gore5.fracture && on('cutting6'),
   history: Gore5.tissue && Gore5.fracture && on('cutting6') && on('history6'),
   islands: lifts,
   loops: lifts && on('loops6'),
   fabric: Gore5.tissue && Gore5.bulk && on('tissue6') && on('fabric6'),
+  heat: Gore5.tissue && Gore5.bulk && on('tissue6') && on('heat6'),
   organs: Gore4.viscera && on('organs6'),
   contact: Gore5.contact && on('contact6'),
   clarity: Gore5.contact && on('contact6') && on('clarity6'),

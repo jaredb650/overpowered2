@@ -250,7 +250,7 @@ export class MaterialCuts {
   /** A bridge or a spoke can cross from one bank to the other even
    * when both its endpoints are outside the divided cell. Limit the
    * plane to that cell so a stroke never cuts an entire infinite sheet. */
-  crosses(c: DamageCell, x: number, y: number, z: number): boolean {
+  crosses(c: Pick<DamageCell, 'bone' | 'cx' | 'cy' | 'cz'>, x: number, y: number, z: number): boolean {
     const region = regionOfBone(c.bone), section = this.sections[region], plane = section?.plane;
     if (!plane) return false;
     const s = this.shapes[region]!;

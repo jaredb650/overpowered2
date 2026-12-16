@@ -569,6 +569,8 @@ export interface CharacterInstance {
   wound(hit: WoundHit): void;
   /** Optional, local-only surface wear while sliding after a vehicle contact. */
   readonly roadContact?: import('../characters/anatomy/roadContact').RoadContact;
+  /** Local pressure at a measured collision. This never issues a damage event. */
+  pressTissue?(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean;
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
    * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's
@@ -694,6 +696,7 @@ export interface SeveredLimb {
   mountEnd?(bone: number, prop: THREE.Object3D, tuck?: THREE.Vector3): void;
   /** A loose limb keeps taking wounds. */
   wound(hit: WoundHit): void;
+  pressTissue?: CharacterInstance['pressTissue'];
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
   boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;

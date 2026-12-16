@@ -1130,6 +1130,16 @@ export class Character implements CharacterInstance {
 
   get roadContact() { return this.book.road; }
 
+  get secondaryMotion(): boolean { return this.book.secondaryMotion; }
+
+  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean {
+    if (this.lod !== 0 || !this.inside?.visible || !this.root.visible || !this.root.parent ||
+        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load)) return false;
+    this.tissueStepAt = -Infinity;
+    this.skeletonDirty = true;
+    return true;
+  }
+
   cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
@@ -2782,6 +2792,13 @@ export class SeveredPart implements SeveredLimb {
     if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
+  }
+
+  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean {
+    if (!this.inside?.visible || !this.root.visible || !this.root.parent ||
+        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load)) return false;
+    this.skeletonDirty = true;
+    return true;
   }
 
   get woundCells() { return this.book.cells; }

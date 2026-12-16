@@ -61,6 +61,18 @@ function draw(c: Character) {
 }
 
 describe('detail under pressure', () => {
+  it('keeps a direct hit ahead of a nearer, more recent landing', () => {
+    const landed = body(1), fresh = body(4);
+    touch(fresh);
+    time.elapsed = 0.08;
+    touch(landed);
+    Object.defineProperty(landed, 'secondaryMotion', { get: () => true });
+    rankInsides(eye, 1, [landed, fresh]);
+    expect(draw(fresh)).not.toBe(0);
+    expect(draw(landed)).toBe(0);
+    expect(full(fresh)).toBe(true);
+    expect(full(landed)).toBe(false);
+  });
   it('lets the fresh actor through the nearest idle bodies until its response settles, even at time zero', () => {
     const first = body(1), tied = body(1), target = body(6);
     touch(first, true, false);

@@ -29,6 +29,7 @@ import { WEAPONS } from '../weapons/data';
 import { BloodField, BloodTuning, puffOf } from './blood';
 import { CrowdContacts } from './crowd';
 import { RoadDrag } from './roadDrag';
+import { TissueLandings } from './landing';
 import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
@@ -747,6 +748,7 @@ export class Gore implements GoreSystem {
   private readonly impacts: ImpactEvents;
   private readonly impactMeta: ImpactMeta = {};
   private readonly roadDrag = new RoadDrag();
+  private readonly landings = new TissueLandings();
   /** Pre-allocated sliding ragdoll descriptors exposed to audio each frame (zero per-frame heap allocation). */
   private readonly slidePool: RagdollSlide[] = Array.from({ length: 16 }, () => ({
     id: 0, position: new THREE.Vector3(), speed: 0, material: 'flesh', wet: false,
@@ -6937,6 +6939,7 @@ export class Gore implements GoreSystem {
       const canTransfer = bodyMat !== 'machine' && !this.sealed.has(b.char) && !this.fire.sooted(b.char);
       const bodyWet = canTransfer && !filmHasSet(b.dry);
       if (canTransfer && dt > 0 && stepped) {
+        if (Gore6.landing && WoundTuning.level > 0) this.landings.update(b.char, rag, this.ctx, b.dry);
         // Even a dry glove can still pick up a *new* wet deposit.
         this.blood.contacts?.body(b.char, rag, this.surfaceBlood);
         if (b.looseFilm && !b.looseFilm.move(b.char, b.skip, this.blood, now, dt)) b.looseFilm = undefined;
@@ -7104,6 +7107,7 @@ export class Gore implements GoreSystem {
     const now = this.ctx.time.elapsed;
     const canCarry = !l.machine && !l.sealed && !this.fire.sooted(l.piece);
     const wetFlesh = canCarry && !filmHasSet(l.dry);
+    if (Gore6.landing && canCarry && WoundTuning.level > 0) this.landings.update(l.piece, rag, this.ctx, l.dry);
     if (canCarry) this.blood.contacts?.body(l.piece, rag, this.surfaceBlood);
     if (canCarry && l.looseFilm && !l.looseFilm.move(l.piece, l.skip, this.blood, now, dt)) l.looseFilm = undefined;
 

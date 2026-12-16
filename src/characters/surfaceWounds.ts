@@ -22,7 +22,7 @@ import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKi
 const EMPTY: readonly DamageCell[] = [];
 type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
   damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
-  road?: Float32Array; history?: Float32Array;
+  road?: Float32Array; history?: Float32Array; primaryAt?: number;
 };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
@@ -69,6 +69,26 @@ export class SurfaceWoundBook extends WoundBook {
 
   get lastTissueAt(): number {
     return this.tissue?.lastTissueAt ?? -Infinity;
+  }
+  private primaryAt = -Infinity;
+  get secondaryMotion(): boolean {
+    return Gore6.landing && this.lastTissueAt - this.primaryAt > 0.12;
+  }
+
+  /** Reload material already on the body. Do not allocate a wound, alter
+   * wear, restart an old cavity, or advance a contact before it occurred. */
+  press(now: number, bone: number, point: Vector3, inward: Vector3, drag: Vector3, strength: number): boolean {
+    const bind = this.anatomy?.bindPositions?.[bone];
+    if (!Gore6.landing || !this.count || !bind || !this.bones?.[bone] || this.hidden?.[bone] ||
+        !(this.scope & (1 << bone)) || !DevFlags.underSkin || DevFlags.cavitation <= 0 || DevFlags.insideCap <= 0) return false;
+    const bulk = this.volume();
+    if (!bulk?.coupled) return false;
+    this.tissue?.beforeMaterialChange(now);
+    bulk.cuts = this.cuts;
+    if (!bulk.press(now, bone, bind, point, inward, drag, strength, this.cells, this.scope)) return false;
+    this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
+    this.tissue.connect(bulk);
+    return true;
   }
   stepTissue(now: number, close = true): boolean {
     if (!this.tissue?.update(now, close)) return false;
@@ -175,6 +195,7 @@ export class SurfaceWoundBook extends WoundBook {
       if (!shellOnly) this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
       bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep);
       if (shellOnly && bulk?.coupled) this.tissue.connect(bulk);
+      if (Gore6.landing && this.lastTissueAt === now) this.primaryAt = now;
     }
     this.contact = this.struck = memory ? i : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
@@ -226,6 +247,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.primaryAt = -Infinity;
     this.history?.clear();
     this.restoreRoad();
     this.tissue?.clear();
@@ -264,6 +286,7 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   override adopt(from: WoundBook, chain?: Uint8Array, now?: number): void {
+    this.primaryAt = from instanceof SurfaceWoundBook ? from.primaryAt : -Infinity;
     if (chain && now !== undefined && from instanceof SurfaceWoundBook) from.beforeSplit(now);
     super.adopt(from);
     this.tissue?.clear();
@@ -310,12 +333,14 @@ export class SurfaceWoundBook extends WoundBook {
     if (now !== undefined && (motion || this.bulk?.coupled)) {
       const state = this.bulk?.capture(now, this.scope);
       if (state) saved.bulk = state;
+      if ((motion || state) && Number.isFinite(this.primaryAt)) saved.primaryAt = this.primaryAt;
     }
     return saved;
   }
 
   override load(saved: SurfaceSnapshot, now?: number): void {
     super.load(saved);
+    this.primaryAt = saved.primaryAt ?? -Infinity;
     this.tissue?.clear();
     this.bulk?.clear();
     this.scope = -1;

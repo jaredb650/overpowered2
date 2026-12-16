@@ -1,0 +1,124 @@
+import { Bone, Group, Quaternion, Vector3 as V } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { HumanoidBone as H, humanoidRig } from '../characters/rig';
+import { CG, type CharacterInstance, type Ctx } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
+import { Physics, groups } from '../physics/Physics';
+import { BodyFilter, Rag } from './rag';
+import { TissueLandings } from './landing';
+
+async function fixture() {
+  const physics = await Physics.create();
+  const { world, R } = physics;
+  world.gravity = new V();
+  const time = { elapsed: 0, dt: 1 / 60 };
+  const render = { camera: { position: new V(0, 1, 3) }, qualityLevel: 2, dynamicResolution: { starved: false } };
+  const ctx = { time, render } as unknown as Ctx;
+  const rig = humanoidRig('press');
+  const root = new Group(), bones = rig.bones.map(() => new Bone());
+  root.add(...bones);
+  const loads: { bone: number; n: V; p: V; strength: number }[] = [];
+  const pressTissue = vi.fn((bone: number, p: V, n: V, _drag: V, strength: number) => {
+    loads.push({ bone, n: n.clone(), p: p.clone(), strength });
+    return true;
+  });
+  const char = { root, bones, rig, pressTissue } as unknown as CharacterInstance;
+  const mask = new Uint8Array(bones.length);
+  mask[H.chest] = 1;
+  const rag = new Rag(physics, char, { mask, chainRoot: H.chest, seeds: null, ...BodyFilter, restitution: 0, friction: 0 });
+  const body = rag.parts[0]!.body;
+  const floor = world.createCollider(R.ColliderDesc.cuboid(2, 0.1, 2)
+    .setCollisionGroups(groups(CG.World, 0xffff)).setFriction(0).setTranslation(0, -0.1, 0));
+  const response = new TissueLandings();
+  const read = (dry = 0) => {
+    const before = [body.linvel(), body.angvel(), body.translation(), body.rotation()];
+    response.update(char, rag, ctx, dry);
+    expect([body.linvel(), body.angvel(), body.translation(), body.rotation()]).toEqual(before);
+  };
+  function step(y: number, vy: number, dry = 0) {
+    time.elapsed += time.dt;
+    body.setRotation(new Quaternion(), true);
+    body.setTranslation(new V(0, y, 0), true);
+    body.setLinvel(new V(0, vy, 0), true);
+    body.setAngvel(new V(), true);
+    rag.preStep(time.dt);
+    physics.step(time.dt);
+    rag.drive();
+    rag.measure(time.dt, 0.05, 0.05);
+    read(dry);
+  }
+  const fall = (dry = 0) => {
+    rag.pushed = true; // the reset is an external velocity assignment
+    step(0.85, -5);
+    step(0.041, -5, dry);
+  };
+  return { world, rag, render, time, floor, loads, pressTissue, read, fall, step };
+}
+
+describe('measured secondary contact', () => {
+  it('confirms a predictive impulse against the actual positions after stepping', async () => {
+    const { world, loads, step, rag, floor, time } = await fixture();
+    try {
+      time.dt = 1 / 120;
+      step(0.8, -5);
+      step(0.055, -5);
+      let gap = 0;
+      world.contactPair(rag.parts[0]!.body.collider(0), floor, m => {
+        for (let i = 0; i < m.numContacts(); i++) if (m.contactImpulse(i) > 0) gap = Math.max(gap, m.contactDist(i));
+      });
+      expect(gap).toBeGreaterThan(0.008);
+      expect(loads).toHaveLength(1);
+      expect(loads[0].p.y).toBeLessThanOrEqual(0.008);
+    } finally { world.free(); }
+  });
+
+  it('requires a real surface, positions the press on its own collider and leaves Rapier untouched', async () => {
+    const { world, loads, step, fall, read } = await fixture();
+    try {
+      step(1, -5);
+      step(0.75, 1);
+      expect(loads).toHaveLength(0);
+      fall();
+      expect(loads).toHaveLength(1);
+      expect(loads[0].bone).toBe(H.chest);
+      expect(loads[0].n.y).toBeGreaterThan(0.99);
+      expect(loads[0].p.y).toBeLessThan(0.06);
+      expect(loads[0].strength).toBeGreaterThan(0.1);
+      read();
+      fall();
+      expect(loads).toHaveLength(1);
+      fall(1);
+      expect(loads).toHaveLength(2);
+      expect(loads[1].strength / loads[0].strength).toBeCloseTo(0.45, 2);
+    } finally { world.free(); }
+  });
+
+  it('rejects pushed, distant, starved, disabled and low quality contacts before reading manifolds', async () => {
+    const { world, render, rag, loads, step, fall } = await fixture();
+    const saved = Gore6.landing;
+    try {
+      const probe = vi.spyOn(world, 'contactPairsWith');
+      render.qualityLevel = 0;
+      fall();
+      render.qualityLevel = 2;
+      render.camera.position.z = 10;
+      fall();
+      render.camera.position.z = 2;
+      render.dynamicResolution.starved = true;
+      fall();
+      render.dynamicResolution.starved = false;
+      Gore6.landing = false;
+      fall();
+      Gore6.landing = saved;
+      rag.pushed = true;
+      step(0.75, -5);
+      rag.pushed = true;
+      step(0.041, -5);
+      expect(loads).toHaveLength(0);
+      expect(probe).not.toHaveBeenCalled();
+      fall();
+      expect(probe).toHaveBeenCalledTimes(1);
+      expect(loads).toHaveLength(1);
+    } finally { Gore6.landing = saved; world.free(); }
+  });
+});

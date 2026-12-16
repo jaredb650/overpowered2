@@ -5,6 +5,7 @@ import { cornerMask, type MaterialCuts, type SectionCuts } from './cutField';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
+import { cap, compress, footprint } from './volumeContact';
 import { WoundKind, type WoundSpec } from './wounds';
 
 const STEP = 1 / 120;
@@ -21,15 +22,6 @@ export interface VolumeState {
   born: number;
   u: Float32Array;
   v: Float32Array;
-}
-
-function cap(a: Float32Array, n: number, limit: number): void {
-  const q = a[n] ** 2 + a[n + 1] ** 2 + a[n + 2] ** 2;
-  if (q <= limit * limit) return;
-  const factor = limit / Math.sqrt(q);
-  a[n] *= factor;
-  a[n + 1] *= factor;
-  a[n + 2] *= factor;
 }
 
 /** The same trilinear basis distributes a contact and samples the resulting
@@ -404,17 +396,32 @@ export class BodyVolumes {
     return m;
   }
 
-  hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
-      mask: number, travel?: Vector3, line = false): void {
-    const region = regionOfBone(c.bone), s = this.shapes[region];
-    if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
+  private load(s: VolumeShape, now: number, mask: number, cells: readonly DamageCell[], wear: boolean): VolumeState {
     this.scope = mask;
     this.advance(now, mask);
-    const m = this.prepare(s, now, mask, cells, true);
+    const m = this.prepare(s, now, mask, cells, wear);
     m.hot = true;
     if (this.links) for (const other of this.shapes) {
       if (other !== s && (other.mask & mask)) this.prepare(other, now, mask, cells, false);
     }
+    return m;
+  }
+
+  press(now: number, bone: number, bind: Vector3, point: Vector3, inward: Vector3, drag: Vector3,
+      strength: number, cells: readonly DamageCell[], mask: number): boolean {
+    const s = this.shapes[regionOfBone(bone)], joint = this.bones?.[bone];
+    if (!this.links || !s || !joint || !(strength > 0) || !(mask & (1 << bone)) || this.hidden?.[bone] ||
+        !footprint(s, this.cuts, bone, joint, bind, point, inward, drag)) return false;
+    const m = this.load(s, now, mask, cells, false);
+    compress(s, bone, m.u, m.v, strength);
+    return true;
+  }
+
+  hit(now: number, c: DamageCell, w: WoundSpec, family: DamageFamily, cells: readonly DamageCell[],
+      mask: number, travel?: Vector3, line = false): void {
+    const region = regionOfBone(c.bone), s = this.shapes[region];
+    if (!s || !(mask & (1 << c.bone)) || this.hidden?.[c.bone]) return;
+    const m = this.load(s, now, mask, cells, true);
     // A broad impact has more mass to move when all regions participate.
     // Keep rapid and multi-contact loads separate and small enough to stack.
     const broad = family === Family.heavy || family === Family.blast || family === Family.vehicle;
