@@ -14,6 +14,7 @@ import { PeelMesh } from './peelMesh';
 import { PeelMotion, type ContactPlane } from './peelMotion';
 import { extractSurface, type SurfaceFrame } from './peelSurface';
 import { Splinter } from './splinter';
+import { StripContact } from './stripContact';
 import { wetFields } from './wetBindings';
 import type { Support } from './wetContact';
 import type { Flesh } from './wounds';
@@ -58,6 +59,7 @@ interface Chip {
   support: [Receiver];
   plane?: ContactPlane;
   motion: Splinter;
+  contact?: StripContact;
   frame: Pick<SurfaceFrame, 'width' | 'length'>;
   ink: number;
 }
@@ -341,7 +343,8 @@ export class PeelField {
       const motion = new Splinter(before, strip, current, who.skinMaterial, load, hit.travel ?? hit.dir, dry, burn);
       if (this.chips.length >= (quality > 2 ? 4 : 2)) this.removeChip(0);
       this.ctx.render.scene.add(motion.mesh);
-      this.chips.push({ motion, frame: motion, support: [receiver()], ink: (1 - dry) * (1 - burn) * 0.065 });
+      const contact = Gore6.catch ? new StripContact(this.ctx, who, hit.bone) : undefined;
+      this.chips.push({ motion, contact, frame: motion, support: [receiver()], ink: (1 - dry) * (1 - burn) * 0.065 });
     }
   }
 
@@ -470,7 +473,7 @@ export class PeelField {
         this.removeChip(i);
         continue;
       }
-      m.update(dt, p.plane);
+      m.update(dt, p.plane, Gore6.catch ? p.contact : undefined);
       if (m.leaf.contact) this.stamp(p, 0);
     }
     for (let i = this.lifted.length - 1; i >= 0; i--) {

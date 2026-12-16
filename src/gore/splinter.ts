@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, Quaternion, Uint8BufferAt
   type Material, type Matrix4 } from 'three';
 import type { FittedStrips, Strip } from '../characters/anatomy/fractureStrip';
 import { mulberry32 } from '../core/math';
+import type { StripContact } from './stripContact';
 import type { ContactPlane } from './peelMotion';
 
 const ids = mulberry32(0xf173a99);
@@ -138,13 +139,15 @@ export class Splinter {
     this.spin.addScaledVector(axis.crossVectors(lever, push), 0.31 / this.gyration2).clampLength(0, 54);
   }
 
-  private step(plane?: ContactPlane): void {
+  private step(plane?: ContactPlane, contact?: StripContact, fraction = 1): void {
+    contact?.begin(this);
     this.velocity.y -= H * 10.8;
     this.centre.addScaledVector(this.velocity, H);
     const turn = this.mesh.quaternion;
     const angle = this.spin.length() * H;
     if (angle > 1e-7) turn.premultiply(rotation.setFromAxisAngle(axis.copy(this.spin).normalize(), angle)).normalize();
     this.spin.multiplyScalar(0.995);
+    contact?.resolve(this, H, fraction, this.gyration2);
     if (!plane) { this.rest = 0; return; }
     const n = plane.normal;
     let height = offset.subVectors(this.centre, plane.point).dot(n);
@@ -182,7 +185,7 @@ export class Splinter {
     } else this.rest = 0;
   }
 
-  update(dt: number, plane?: ContactPlane): void {
+  update(dt: number, plane?: ContactPlane, contact?: StripContact): void {
     this.age += dt;
     this.leaf.last.copy(this.centre);
     this.leaf.contact = 0;
@@ -191,7 +194,8 @@ export class Splinter {
     this.remainder += Math.min(0.1, dt);
     const steps = Math.floor((this.remainder + 1e-9) / H);
     this.remainder -= H * steps;
-    for (let i = 0; i < steps; i++) this.step(plane);
+    const active = steps && contact?.scan(this, H * steps) ? contact : undefined;
+    for (let i = 0; i < steps; i++) this.step(plane, active, 1 / (steps - i));
     this.mesh.position.copy(this.centre);
   }
 
