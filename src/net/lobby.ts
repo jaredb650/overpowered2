@@ -881,7 +881,7 @@ export class Lobby {
    * host's), with its size on the wire, in the order they were sent; `send` queues one. `packer` gives some events a
    * packed form (batch.ts). Until `batching` is called an event leaves as it is queued, a batch of one.
    */
-  events<T>(name: string, receive: (data: T, from: string, bytes: number) => void, packer?: Packer<T>): EventLane<T> {
+  events<T>(name: string, receive: (data: T, from: string, bytes: number) => void, packer?: Packer<T>, endBatch?: () => void): EventLane<T> {
     const channel = this.room.channel<Uint8Array | ArrayBuffer>(name);
     const writer = new RecordWriter<T>(packer);
     const batcher = new Batcher((batch, to) => channel.send(batch, to));
@@ -899,6 +899,10 @@ export class Lobby {
         try { receive(event as T, from, size); }
         catch (error) { console.warn('[coop] Dropped an event that could not be applied', error); }
       });
+      if (endBatch && allowed(from)) {
+        try { endBatch(); }
+        catch (error) { console.warn('[coop] Could not finish an event batch', error); }
+      }
     });
     const lane = {
       bytes: 0,

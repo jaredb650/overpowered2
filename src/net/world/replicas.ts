@@ -48,8 +48,8 @@ export interface Replica {
   heard: number;
   /** The frost drawn on its skin, 0..1. */
   frost: number;
-  /** When a limb the host has off was first seen still on this copy (0: none owed). */
-  severAt: number;
+  /** Host playhead deadline per missing cut. Motion-only snapshots carry no limb information. */
+  cuts?: Map<number, number>;
   /** Its own ragdoll has it (a living knockdown, moves.ts): since when, and when the host's was first seen up again. */
   down: boolean;
   downAt: number;
@@ -118,6 +118,8 @@ export class Replicas implements WorldModule {
   readonly map = new Map<number, Replica>();
   /** Guest: a copy whose posture something else is giving (an Elite's motion, elite.ts): asked as each copy is posed. */
   override: ((enemy: Enemy) => boolean) | null = null;
+  /** A reliable fall that Moves will play on this very frame. */
+  downDue?: (uid: number, playhead: number) => boolean;
   /** Guest: uids the host has said are dead. */
   readonly dead = new RecentSet(DEAD_MAX);
   /** Guest: the newest send tick heard. */
@@ -254,7 +256,7 @@ export class Replicas implements WorldModule {
       // Its limb pools were sized for this page's own idea of its health: to the host's (EnemyManager.fitReplicaHealth).
       (manager as { fitReplicaHealth?(enemy: Enemy, maxHealth: number): void }).fitReplicaHealth?.(enemy, e.maxHealth);
       replica = { enemy, to: { flags: e.flags, posture: POSTURES[e.posture]!, target: e.target }, motion: new MotionBuffer(), newest: -Infinity, first: t,
-        missing: 0, heard: 0, frost: 0, severAt: 0, down: false, downAt: 0, hostUpAt: 0, hostDownAt: (e.flags & DOWNED) !== 0 ? -Infinity : 0, gotUpAt: -Infinity };
+        missing: 0, heard: 0, frost: 0, down: false, downAt: 0, hostUpAt: 0, hostDownAt: (e.flags & DOWNED) !== 0 ? -Infinity : 0, gotUpAt: -Infinity };
       this.map.set(e.uid, replica);
       this.seen(enemy);
     }
@@ -275,6 +277,12 @@ export class Replicas implements WorldModule {
       }
       if (e.full) {
         replica.to.posture = POSTURES[e.posture]!;
+        // The reliable sever carries the real impact. A late joiner may never receive it.
+        // Keep the first deadline for each limb through both repeated and motion-only records.
+        if (e.severed || replica.cuts?.size) for (let i = 0; i < REGIONS.length; i++) {
+          if (!(e.severed & (1 << i)) || enemy.char.severed.has(REGIONS[i]!)) replica.cuts?.delete(i);
+          else if (!replica.cuts?.has(i)) (replica.cuts ??= new Map()).set(i, t + SEVER_WAIT_MS);
+        }
         // While this player's own hits on it are unanswered, its health is what the host's answers say (`ack`, `hitfx`: in
         // order, each with the health after it). A state's health may or may not have those hits in it yet, and taking it
         // would count a hit twice against the enemy (`Enemy.owed`): the guess at a kill would run ahead of the truth.
@@ -291,7 +299,7 @@ export class Replicas implements WorldModule {
     }
     replica.motion.push(t, e.x, e.y, e.z, e.yaw, e.vx, e.vy, e.vz, e.flags,
       e.animation | e.target << 2 | e.legs << 4 | (e.rising ? 64 : 0) | (e.aiming ? 128 : 0),
-      POSTURES.indexOf(replica.to.posture), e.full ? e.severed : -1);
+      POSTURES.indexOf(replica.to.posture));
   }
 
   /** A new copy: whatever was waiting for it runs now. */
@@ -339,7 +347,7 @@ export class Replicas implements WorldModule {
       const enemy = replica.enemy;
       // On the skyhook's line (world/airlift.ts): this screen's drone has him, and puts him where its hook is.
       if (enemy.carried) continue;
-      const flags = motion.tag(s.at, 0), state = motion.tag(s.at, 1), severed = motion.tag(s.at, 3);
+      const flags = motion.tag(s.at, 0), state = motion.tag(s.at, 1);
       const posture = POSTURES[motion.tag(s.at, 2)] ?? 'stand';
       const hostDown = (flags & DOWNED) !== 0;
       if (this.ragdoll(replica, hostDown, s, now)) continue;
@@ -349,19 +357,16 @@ export class Replicas implements WorldModule {
       enemy.velocity.set(s.vx, s.vy, s.vz);
       enemy.groundY = s.y;
       enemy.airborne = (flags & AIRBORNE) !== 0;
-      // A limb the host has off and this copy still has. Its `sever` event carries the cut as it really was (the round, the
-      // way the limb flew) and is on its way on the reliable lane, which a lost packet can hold up for a while: the limb waits
-      // for it. Only if the event never comes does it simply drop.
-      let owed = false;
-      if (severed > 0) for (let index = 0; index < REGIONS.length; index++) if ((severed & 1 << index) && !enemy.char.severed.has(REGIONS[index]!)) {
-        owed = true;
-        if (replica.severAt === 0 || now - replica.severAt < SEVER_WAIT_MS) continue;
+      if (replica.cuts?.size) for (const [index, due] of replica.cuts) {
+        if (motion.playhead < due) continue;
+        replica.cuts.delete(index);
+        const region = REGIONS[index]!;
+        if (enemy.char.severed.has(region)) continue;
         const damage: DamageInfo = { amount: 1, type: 'slash', point: enemy.center.clone(), dir: new THREE.Vector3(0, 1, 0), force: 1, source: 'coop' };
         // And what is left of the body is read again, as the event's own path does (DamageModel.sever): a limb that only
         // dropped left the copy counting arms and legs it no longer had.
-        if (ctx.gore.sever(enemy.char, REGIONS[index]!, damage)) (manager as { model?: { updateMaim?(e: Enemy): void } }).model?.updateMaim?.(enemy);
+        if (ctx.gore.sever(enemy.char, region, damage)) (manager as { model?: { updateMaim?(e: Enemy): void } }).model?.updateMaim?.(enemy);
       }
-      replica.severAt = owed ? replica.severAt || now : 0;
       const frozen = (flags & FROZEN) !== 0;
       replica.frost += ((frozen ? 1 : 0) - replica.frost) * Math.min(1, dt / 200);
       view.frost = frozen ? Math.max(replica.frost, 0.5) : replica.frost < 0.02 ? 0 : replica.frost;
@@ -400,7 +405,9 @@ export class Replicas implements WorldModule {
     // On its feet on its muscles and still in the fight (gore overhaul 2, stage 4a): this copy's body follows the host's
     // place for it like any other copy (`EnemyManager.placeReplica` tells gore where). Only the host's word that its own
     // has fallen takes it off its feet, and from there it is its own ragdoll, below.
-    if (body?.led && !(hostDown && gore.dropStanding?.(enemy.char))) {
+    // A snapshot and the full fall can reach the playhead together. Let the queued
+    // move keep its push, wound and roll. A generic drop here would consume it.
+    if (body?.led && (!hostDown || this.downDue?.(enemy.uid, replica.motion.playhead) || !gore.dropStanding?.(enemy.char))) {
       enemy.physical = true;
       return false;
     }

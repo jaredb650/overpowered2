@@ -797,6 +797,8 @@ export type HitStop = 'none' | 'plate' | 'shield' | 'ward' | 'entrance';
  * out for itself.
  */
 export interface HitFacts {
+  /** Guest only. The separate cut that arrived with this hit, made after its wound and before its reaction. */
+  shownCut?: GoreRegion;
   /** Health the hit took, after every multiplier and whatever armour let through: the wound's severity and the reaction's size. For a stopped round, what it would have taken. */
   amount: number;
   stop: HitStop;
@@ -835,6 +837,8 @@ function copyFacts(to: HitFacts, from: HitFacts): HitFacts {
 
 /** What the deciding machine found about a kill that the others cannot work out: see `DamageModel.killShown`. */
 export interface KillFacts {
+  /** Guest only. The separate cut that arrived with this hit, made after its wound and before its death. */
+  shownCut?: GoreRegion;
   /** Health the killing hit took, for the wound it leaves on the way (0: it left none). Left out, none. */
   wound?: number;
   blast: BlastOutcome | null;
@@ -1247,6 +1251,7 @@ export class DamageModel {
           this.recordHeadWear(e, Math.max(0, (e.char.wearOf?.('head') ?? prev + add) - prev));
         }
       }
+      if (told?.shownCut) this.sever(e, told.shownCut, d, null);
       // Sure of the kill: it goes down limp now, in place of the flinch a living body would give (the whole death, when it is
       // beyond doubt, is the caller's to start: `predictKill`). With no room on the floor it reacts as it would have.
       if (res.sure === 'fall' && !this.fellForDead(e, d, region, amount)) res.sure = undefined;
@@ -1897,6 +1902,7 @@ export class DamageModel {
     try {
       // The killing round leaves its mark first, as it does where the kill was decided.
       if (told.wound && e.alive && this.w.ctx.gore.wound(e.char, d, told.blast === 'flesh' ? 1 : told.wound / e.maxHealth)) this.updateMaim(e);
+      if (told.shownCut) this.sever(e, told.shownCut, d, null);
       this.kill(e, d, d.region ?? 'chest', null, roll);
     } finally {
       this.facts = true;

@@ -85,6 +85,8 @@ export class Moves implements WorldModule {
   constructor(private readonly w: WorldContext, private readonly replicas: Replicas) {
     w.listen('enemy:spawned', event => this.tap(event.enemy as Enemy));
     w.router.guest('move', (value, _from, now) => this.moveIn(value, now));
+    if (!w.hosting) replicas.downDue = (uid, playhead) => this.queue.some(({ event }) =>
+      event.uid === uid && event.m === 'down' && event.at <= playhead);
     this.tapGore();
   }
 
@@ -359,6 +361,7 @@ export class Moves implements WorldModule {
   }
 
   dispose(): void {
+    this.replicas.downDue = undefined;
     for (const undo of this.restore) undo();
     this.restore.length = 0;
     this.queue.length = 0;

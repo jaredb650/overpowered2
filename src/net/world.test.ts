@@ -19,6 +19,7 @@ import { RULES } from '../enemies/outpost/chatter/lines';
 import { TUNING } from '../weapons/data';
 import type { CommsLine } from '../enemies/outpost/events';
 import { eventOf, batchOf } from './world/pack';
+import { packFacts, packHit, packKill } from './world/hitWire';
 import { cutFrom, cutPoint } from '../weapons/melee/deflect';
 
 class Relay {
@@ -84,7 +85,7 @@ function context() {
     showSever: vi.fn((enemy: Enemy, region: GoreRegion, _damage: DamageInfo, _eye: THREE.Vector3 | null, _mine: boolean) => { (enemy.char.severed as Set<GoreRegion>).add(region); }),
     showReaction: vi.fn(), rouseReplica: vi.fn(), placeReplica: vi.fn() };
   const ctx = { events, player, enemies: manager, weapons: { current: 'smg' }, waves: { wave: 1 }, physics: { raycast: vi.fn(() => null) },
-    world: { playerSpawns: [{ position: new THREE.Vector3(4, 0, 4), yaw: 0 }] }, hud: { feed: vi.fn(), follow: vi.fn(() => () => {}), callout: vi.fn() },
+    world: { playerSpawns: [{ position: new THREE.Vector3(4, 0, 4), yaw: 0 }] }, hud: { feed: vi.fn(), follow: vi.fn(() => () => {}), callout: vi.fn(), banner: vi.fn() },
     time: { dt: 0.016, realDt: 0.016, frame: 0 }, progression: { kills: 0, score: 0, headshots: 0, resume: vi.fn() }, contracts: { wallet: { credits: 0 } },
     camera: { setSeat: vi.fn(), addTrauma: vi.fn() }, input: { pressed: vi.fn(() => false), isDown: vi.fn(() => false) },
     fx: { tracer: vi.fn(), muzzleFlash: vi.fn(), bloodHit: vi.fn(), impact: vi.fn() }, gore: { wound: vi.fn(), sever: vi.fn(), stripLimb: vi.fn() },
@@ -706,6 +707,119 @@ describe('a hit the host refuses, and a death started ahead of the host\'s word'
     const fire = () => { vi.advanceTimersByTime(120); game.guest.ctx.events.emit('weapon:fired', { weapon: 'smg', origin: new THREE.Vector3(0, 1.6, -5), dir: new THREE.Vector3(0, 0, -1) } as never); };
     return { ...game, enemy, replica, shot, decide, events, fire };
   }
+
+  it('places a precise cut, opening and final hit on the guest’s moving copy, with the original world point still on the wire', () => {
+    const game = fight();
+    const { replica, guest } = game;
+    const bone = new THREE.Bone(), mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry());
+    mesh.bind(new THREE.Skeleton([bone]));
+    Object.assign(replica.char, { bones: [bone], mesh });
+    const open = vi.fn();
+    guest.ctx.gore.blowOut = open;
+    const point = new THREE.Vector3(0.123, 0.037, -0.016);
+    const damage = { ...game.shot(), bone: 0, surface: { point, normal: new THREE.Vector3(1, 0, 0), part: -1, mask: 2 } };
+    const d = packHit(damage);
+    const uid = replica.uid;
+    const send = (value: WorldEvent) => {
+      game.hostRoom.channel('action').send(batchOf('world-test', [value]));
+      game.relay.flush();
+    };
+    bone.position.set(-0.4, 0.3, -9.9);
+    bone.rotation.z = -1.2;
+    send({ t: 'sever', uid, by: 0, region: 'handL', d });
+    expect(guest.manager.showSever.mock.calls[0]![2].point.distanceTo(bone.localToWorld(point.clone()))).toBeLessThan(1e-6);
+    bone.rotation.x = 0.8;
+    send({ t: 'torsoOpen', u: uid, d: packHit({ ...damage, torso: 'blowout' }) });
+    expect(open.mock.calls[0]![1].point.distanceTo(bone.localToWorld(point.clone()))).toBeLessThan(1e-6);
+    bone.position.z -= 0.6;
+    send({ t: 'kill', uid, id: 'husk', at: [0, 0, -10], yaw: 0, by: 0, gib: false, d,
+      k: packKill({ blast: null, shatter: false, heavyHead: false, wound: 40 }) });
+    const expected = bone.localToWorld(point.clone());
+    expect(guest.manager.replayDeath.mock.calls[0]![1].point.distanceTo(expected)).toBeLessThan(1e-6);
+    expect(vi.mocked(guest.ctx.combat.remoteHit!).mock.calls[0]![1].point.distanceTo(expected)).toBeLessThan(1e-6);
+    expect(d.slice(11, 14)).toEqual([0, 1000, -10000]);
+    expect(guest.manager.applyDamage).not.toHaveBeenCalled();
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it.each(['hit', 'kill', 'far joint', 'missing', 'split', 'other player', 'other shot', 'shooter'])('pairs only the cut and wound of one observer’s round (%s)', scenario => {
+    const game = fight();
+    const { guest, replica, gw } = game;
+    const bone = new THREE.Bone(), mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry());
+    mesh.bind(new THREE.Skeleton([bone]));
+    Object.assign(replica.char, { bones: [bone], mesh });
+    const shot = { ...game.shot(), bone: 0, surface: { point: new THREE.Vector3(0.12, 0.3, 0.1), normal: new THREE.Vector3(1, 0, 0), part: -1, mask: 2 } };
+    const uid = replica.uid, d = packHit(shot);
+    const send = (...messages: WorldEvent[]) => {
+      game.hostRoom.channel('action').send(batchOf('world-test', messages));
+      game.relay.flush();
+    };
+    const by = scenario === 'shooter' ? game.guestLobby.me!.slot : 0;
+    const region = scenario === 'far joint' ? 'forearmL' : 'armL';
+    if (scenario === 'far joint') Object.assign(replica.char, { rig: { bones: [{ region: 'armL', distalJoint: 1 }, { region }] } });
+    const cut: WorldEvent = { t: 'sever', uid, by, region, d };
+    const hit: WorldEvent = { t: 'hitfx', u: uid, by: scenario === 'other player' ? 2 : by, h: 600, a: 0,
+      d: packHit({ ...shot, amount: scenario === 'other shot' ? 40.1 : 40 }, true), f: packFacts({ ...newFacts(), amount: 40 }) };
+    const lose = (facts?: HitFacts | KillFacts) => {
+      if (facts?.shownCut) (replica.char.severed as Set<GoreRegion>).add(facts.shownCut);
+    };
+    guest.manager.showDamage.mockImplementation((_e, _d, facts) => { lose(facts); return guest.manager.guess; });
+    guest.manager.replayDeath.mockImplementation((_e, _d, _g, facts) => lose(facts));
+    if (scenario === 'kill' || scenario === 'far joint') {
+      send(cut, { t: 'kill', uid, id: 'husk', at: [0, 0, -10], yaw: 0, by, gib: false, d,
+        k: packKill({ blast: null, shatter: false, heavyHead: false, wound: 40 }) });
+      expect(guest.manager.replayDeath.mock.calls[0]![3]?.shownCut).toBe(region);
+    } else if (scenario === 'missing' || scenario === 'shooter') send(cut);
+    else {
+      if (scenario === 'split') { send(cut); send(hit); }
+      else send(cut, hit);
+      expect(guest.manager.showDamage.mock.calls[0]![2].shownCut).toBe(scenario === 'hit' ? 'armL' : undefined);
+      send(hit);
+      expect(guest.manager.showDamage.mock.calls[1]![2].shownCut).toBeUndefined();
+    }
+    expect(replica.char.severed.has(region)).toBe(true);
+    expect(guest.manager.showSever).toHaveBeenCalledTimes(['hit', 'kill', 'far joint'].includes(scenario) ? 0 : 1);
+    expect(guest.ctx.combat.severConfirm).toHaveBeenCalledTimes(scenario === 'shooter' ? 1 : 0);
+    expect(guest.manager.applyDamage).not.toHaveBeenCalled();
+    expect(gw.hitsSeen.severs).toBe(1);
+    game.hw.dispose(); gw.dispose();
+  });
+
+  it.each([
+    { scenario: 'the matching late kill', draws: 1, mine: true, blocked: false, offset: 0, wound: 0 },
+    { scenario: 'a second shot 1 mm away', draws: 1, mine: true, blocked: false, offset: 0.001, wound: 40 },
+    { scenario: 'two indistinguishable claims', draws: 2, mine: true, blocked: false, offset: 0, wound: 40 },
+    { scenario: 'a teammate at the same spot', draws: 1, mine: false, blocked: false, offset: 0, wound: 40 },
+    { scenario: 'a teammate after a predicted fall', draws: 1, mine: false, blocked: false, offset: 0, wound: 40 },
+    { scenario: 'a different round at the same spot', draws: 1, mine: true, blocked: false, offset: 0, wound: 40 },
+    { scenario: 'a missed prediction 1 mm away', draws: 1, mine: true, blocked: false, offset: 0.001, wound: 40 },
+    { scenario: 'a predicted armour stop', draws: 1, mine: true, blocked: true, offset: 0, wound: 40 },
+  ])('keeps distinct wounds when confirming $scenario', ({ scenario, draws, mine, blocked, offset, wound }) => {
+    const game = fight();
+    const { guest, replica, gw } = game;
+    const shot = (x: number): DamageInfo => ({ ...game.shot(), bone: 0,
+      surface: { point: new THREE.Vector3(0.1232 + x, 1.2, -0.0578), normal: new THREE.Vector3(1, 0, 0), part: -1, mask: 2 } });
+    const killed = vi.fn();
+    guest.ctx.events.on('enemy:killed', killed);
+    guest.manager.guess.blocked = blocked;
+    const predicted = scenario === 'a teammate after a predicted fall' || scenario === 'a missed prediction 1 mm away';
+    if (predicted) Object.assign(guest.manager.guess, { killSoon: true, sure: 'fall' });
+    for (let i = 0; i < draws; i++) { game.fire(); gw.claim(replica, shot(0)); }
+    const last = shot(offset);
+    if (scenario === 'a different round at the same spot') last.dir.x = 0.2;
+    const msg = { t: 'kill', uid: replica.uid, id: 'husk', at: [0, 0, -10], yaw: 0, by: mine ? game.guestLobby.me!.slot : 0,
+      gib: false, d: packHit(last), k: packKill({ blast: null, shatter: false, heavyHead: false, wound: 40 }) };
+    game.hostRoom.channel('action').send(batchOf('world-test', [msg, msg]));
+    game.relay.flush();
+    expect(guest.manager.predictDamage).toHaveBeenCalledTimes(draws);
+    expect(guest.manager.showDamage).not.toHaveBeenCalled();
+    expect(guest.manager.replayDeath).toHaveBeenCalledOnce();
+    expect(guest.manager.replayDeath.mock.calls[0]![3]?.wound).toBe(wound);
+    expect(guest.ctx.combat.killConfirm).toHaveBeenCalledTimes(mine && !predicted ? 1 : 0);
+    expect(killed).toHaveBeenCalledTimes(mine ? 1 : 0);
+    expect(gw.hitsSeen).toMatchObject({ predicted: draws, kills: 1, lateKills: mine && !predicted ? 1 : 0 });
+    game.hw.dispose(); gw.dispose();
+  });
 
   it('a refused hit stops counting against the enemy at once: the health base, the limb pool, the kill it was told, the body it floored', () => {
     const game = fight();

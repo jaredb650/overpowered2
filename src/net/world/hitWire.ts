@@ -127,6 +127,22 @@ export function unpackHit(wire: unknown, bones = 256, body?: { readonly mesh?: T
 
 /** How many numbers `packSurface` writes. */
 const SURFACE_LENGTH = 5;
+
+/** A full skin hit and its compact picture or full sibling. A guest prediction
+ * cannot know the host's final gore flags, but must match every other input. */
+export function sameSkinHit(full: WireHit, other: WireHit, prediction = false): boolean {
+  const skip = full.length - other.length;
+  if (skip !== 0 && skip !== 3) return false;
+  for (let i = 0; i < other.length; i++) {
+    const n = full[i < other.length - SURFACE_LENGTH ? i : i + skip];
+    if (n === other[i]) continue;
+    const candidate = other[i];
+    if (i !== 8 || !prediction || typeof n !== 'number' || typeof candidate !== 'number') return false;
+    if ((n ^ candidate) & (BIT.pierces | BIT.armorPiercing | BIT.vaporize | BIT.slice)) return false;
+  }
+  return true;
+}
+
 /** The skin's region bits a struck triangle can carry (Character's `WoundRegion`: one region, or all of them). */
 const MASKS = [1, 2, 4, 8, 16, 31] as const;
 /** Steps a side in the normal's octahedral square: as fine as 127ths a component (a third of a degree on average). */

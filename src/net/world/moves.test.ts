@@ -37,7 +37,7 @@ function side(hosting: boolean) {
   const map = new Map<number, { enemy: Enemy; motion: MotionBuffer }>();
   const dead = new Set<number>();
   const waiting: [number, (enemy: Enemy) => void][] = [];
-  const replicas = { map, dead, whenSeen: (uid: number, run: (enemy: Enemy) => void) => { const r = map.get(uid); if (r) run(r.enemy); else waiting.push([uid, run]); } };
+  const replicas = { map, dead, downDue: undefined as Replicas['downDue'], whenSeen: (uid: number, run: (enemy: Enemy) => void) => { const r = map.get(uid); if (r) run(r.enemy); else waiting.push([uid, run]); } };
   const moves = new Moves(w as unknown as WorldContext, replicas as unknown as Replicas);
   let uid = 0;
   const enemy = (): Enemy => {
@@ -168,6 +168,22 @@ describe('enemy moves', () => {
     guest.take({ t: 'move', uid: 8, at: 5000, m: 'down', a: [0, 0, 1, 0.4] });
     guest.moves.update(performance.now());
     expect(guest.gore.knockdown).not.toHaveBeenCalled();
+  });
+
+  it('reserves the current fall for its exact queued roll, until it plays once', () => {
+    const guest = side(false);
+    guest.copy(7, 5020);
+    guest.take({ t: 'move', uid: 7, at: 5019, m: 'stumble', a: [1, 0, 0, 0.5, 2] });
+    guest.take({ t: 'move', uid: 7, at: 5020, m: 'down', a: [...Array(21).fill(0), 1.3] });
+    expect(guest.replicas.downDue!(7, 5019)).toBe(false);
+    expect(guest.replicas.downDue!(8, 5020)).toBe(false);
+    expect(guest.replicas.downDue!(7, 5020)).toBe(true);
+    guest.moves.update(5100);
+    expect(guest.replicas.downDue!(7, 5020)).toBe(false);
+    expect(guest.gore.knockdown).toHaveBeenCalledOnce();
+    expect(guest.gore.knockdown.mock.calls[0]![1 as never]).toMatchObject({ roll: 1.3 });
+    guest.moves.dispose();
+    expect(guest.replicas.downDue).toBeUndefined();
   });
 
   it('knocks the copy down with the host\'s push, and gets it up on the host\'s word', () => {

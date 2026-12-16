@@ -30,9 +30,9 @@ import { COOP_FEEL } from '../feel';
 import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
-import { moveKitImpact } from '../../gore/surface';
+import { moveKitImpact, skinImpactWorld } from '../../gore/surface';
 import { packKickWire, unpackKickWire, unpackSplatGore } from '../../weapons/melee/kickGore';
-import { packFacts, packHit, packKill, packNormal, unpackFacts, unpackHit, unpackKill, unpackNack, unpackNormal, type WireFacts, type WireHit } from './hitWire';
+import { packFacts, packHit, packKill, packNormal, sameSkinHit, unpackFacts, unpackHit, unpackKill, unpackNack, unpackNormal, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
 import { ENEMY_IDS, REGIONS, validVec, type Vec } from './wire';
 
@@ -87,6 +87,18 @@ const EYE = 1.6;
 /** Sources that are the world's own and never a player's claim (claims.ts answers these with nothing). */
 const WORLD_SOURCES: readonly string[] = ['bleed', 'hazard', 'trample', 'coop'];
 
+/** Unlike a compact hitfx, a cut or kill retains the host's world point. On a moving
+ * copy that point can be in empty air. Use the same skin anchor for the visual
+ * response, preserving the original round for credit and non-visual listeners. */
+function onCopy(enemy: Enemy, damage: DamageInfo): DamageInfo {
+  const { bone, surface } = damage;
+  if (surface?.part !== -1 || bone === undefined) return damage;
+  const { mesh, bones } = enemy.char;
+  if (!mesh?.skeleton?.boneInverses[bone] || mesh.skeleton.bones[bone] !== bones[bone]) return damage;
+  const point = new THREE.Vector3();
+  return skinImpactWorld(mesh, bones[bone], bone, surface.point, point) ? { ...damage, point } : damage;
+}
+
 /** One of a guest's own hits, as it was drawn, waiting for the host's answer. */
 interface Pending {
   live: boolean;
@@ -121,6 +133,8 @@ const newPending = (): Pending => ({
 });
 
 export class Hits implements WorldModule {
+  /** One observer's direct skin cut awaiting its round in the current packet only. */
+  private cut?: { value: Extract<HitEvent, { t: 'sever' }>; enemy: Enemy; damage: DamageInfo };
   /** Guest: its own hits the host has not answered, by hit number. */
   private readonly pending: Pending[] = Array.from({ length: PENDING }, newPending);
   private claim = 0;
@@ -191,6 +205,7 @@ export class Hits implements WorldModule {
         w.send({ t: 'shieldPin', uid: event.enemy.uid, at: event.point.toArray() as Vec, dir: event.dir.toArray() as Vec });
       });
     }
+    if (!w.hosting) w.endBatch = () => this.finishCut();
     w.router.guest('kill', value => this.killIn(value));
     w.router.guest('hitfx', value => this.hitfxIn(value));
     w.router.guest('ack', (value, _from, now) => this.ackIn(value, now));
@@ -391,20 +406,21 @@ export class Hits implements WorldModule {
     if (stopped && !slot.blocked) {
       // Drawn as flesh, and armour had it: the sparks and the ring of it, late. The blood stays where it was thrown.
       this.seen.corrected++;
-      ctx.combat.remoteHit?.(enemy, slot.damage, BLOCKED);
+      ctx.combat.remoteHit?.(enemy, onCopy(enemy, slot.damage), BLOCKED);
     } else if (!stopped && slot.blocked) {
       // Drawn as stopped, and it went in: the whole hit, now.
       this.seen.corrected++;
-      const result = manager.showDamage(enemy, slot.damage, facts, null);
-      ctx.combat.remoteHit?.(enemy, slot.damage, result);
+      const shown = onCopy(enemy, slot.damage);
+      const result = manager.showDamage(enemy, shown, facts, null);
+      ctx.combat.remoteHit?.(enemy, shown, result);
     } else if (!stopped) {
       const down = floors(facts.level), drawn = floors(slot.level);
       // What the host's body did and this one did not: it goes down now; or it went down here alone, and gets up.
       if (down !== drawn) this.seen.corrected++;
-      if (down && !drawn) manager.showReaction(enemy, slot.damage, facts);
+      if (down && !drawn) manager.showReaction(enemy, onCopy(enemy, slot.damage), facts);
       else if (!down && drawn) manager.rouseReplica(enemy);
       // A blast's ring is the host's roll: a body it laid open is opened now.
-      else if (facts.blast === 'flesh') manager.showReaction(enemy, slot.damage, facts, false);
+      else if (facts.blast === 'flesh') manager.showReaction(enemy, onCopy(enemy, slot.damage), facts, false);
     }
   }
 
@@ -482,7 +498,9 @@ export class Hits implements WorldModule {
     if (Number.isFinite(value.h)) enemy.health = value.h / 10;
     if (Number.isFinite(value.a)) enemy.armor = value.a / 10;
     moveKitImpact(enemy.char, damage.bone, damage.surface, damage.point);
-    const result = manager.showDamage(enemy, damage, facts, this.eyeOf(value.by));
+    const shownCut = this.pairedCut(enemy, value, facts.stop === 'none');
+    const result = manager.showDamage(enemy, damage, shownCut ? { ...facts, shownCut } : facts, this.eyeOf(value.by));
+    if (shownCut) this.finishCut();
     // The world's own (bleeding, fire, a fall) has no round to land.
     if (!WORLD_SOURCES.includes(damage.source) && damage.source !== 'burn') ctx.combat.remoteHit?.(enemy, damage, result);
     this.seen.shown++;
@@ -520,22 +538,59 @@ export class Hits implements WorldModule {
     this.w.manager.model.armourCutShown(enemy, value.m, value.b, damage);
   }
 
-  private severIn(value: Extract<HitEvent, { t: 'sever' }>): void {
-    const { manager, session, ctx } = this.w;
+  private severIn(value: Extract<HitEvent, { t: 'sever' }>, inBatch = true): void {
+    const { manager, session } = this.w;
+    this.finishCut();
     const enemy = this.replicas.enemy(value.uid);
-    if (!enemy) { this.replicas.whenSeen(value.uid, () => this.severIn(value)); return; }
+    if (!enemy) { this.replicas.whenSeen(value.uid, () => this.severIn(value, false)); return; }
     if (!REGIONS.includes(value.region) || enemy.char.severed.has(value.region)) return;
-    const damage = unpackHit(value.d, enemy.char.rig.bones.length);
-    if (!damage) return;
+    const round = unpackHit(value.d, enemy.char.rig.bones.length);
+    if (!round) return;
+    const damage = onCopy(enemy, round);
     const mine = value.by !== undefined && value.by === session.lobby.me?.slot;
+    // The host wounds first, but announces the cut before the hit. The observer
+    // needs the fresh wound on the piece before it leaves. A shooter drew it already.
+    const bones = enemy.char.rig.bones;
+    const end = round.bone === undefined ? undefined : bones[round.bone]?.distalJoint;
+    if (inBatch && !mine && round.surface?.part === -1 && (round.type === 'bullet' || round.type === 'pellet')
+      && (value.region === round.region || (end !== undefined && value.region === bones[end]?.region))) {
+      this.cut = { value, enemy, damage };
+      return;
+    }
     manager.showSever(enemy, value.region, damage, this.eyeOf(value.by), mine);
+    this.cutSound(enemy, value.region, damage, mine);
+  }
+
+  /** Exact same round including its skin address. Only hitfx omits the three world coordinates. */
+  private pairedCut(enemy: Enemy, hit: Extract<HitEvent, { t: 'hitfx' | 'kill' }>, wounds: boolean): GoreRegion | undefined {
+    const cut = this.cut;
+    if (!cut) return;
+    const { d, by, region } = cut.value;
+    if (wounds && enemy === cut.enemy && enemy.uid === cut.value.uid && hit.by === by
+      && sameSkinHit(d, hit.d)) return region;
+    this.finishCut();
+    return;
+  }
+
+  /** A cut stands on its own if the cosmetic hit was dropped, split off or refused. */
+  private finishCut(): void {
+    if (!this.cut) return;
+    const { value, enemy, damage } = this.cut;
+    this.cut = undefined;
+    if (enemy.uid !== value.uid) return;
+    if (!enemy.char.severed.has(value.region)) this.w.manager.showSever(enemy, value.region, damage, this.eyeOf(value.by), false);
+    this.cutSound(enemy, value.region, damage, false);
+  }
+
+  private cutSound(enemy: Enemy, region: GoreRegion, damage: DamageInfo, mine: boolean): void {
+    const { ctx } = this.w;
     // The shooter's own: the sound and the stop its gun gives a limb in single player. A teammate's is heard where it was
     // cut (the rip audio lays under every `enemy:severed`, which here is the shooter's news alone).
     if (mine) ctx.combat.severConfirm?.(damage.point);
     else if (enemy.def?.machine !== true && enemy.id !== 'titan') {
       // Chosen as the cutter's own screen chooses it (audio/reactions.ts): the katana's chop or behead, nothing for the
       // energy blade's cauterized cut, a rip for anything else.
-      const id = severSound(value.region, damage);
+      const id = severSound(region, damage);
       if (id) ctx.audio.play(id, { position: damage.point });
     }
     this.seen.severs++;
@@ -546,7 +601,7 @@ export class Hits implements WorldModule {
     if (!enemy) { this.replicas.whenSeen(value.u, () => this.torsoOpenIn(value)); return; }
     if (!enemy.alive || this.replicas.dead.has(value.u)) return;
     const damage = unpackHit(value.d, enemy.char.rig.bones.length);
-    if (damage?.torso === 'blowout') this.w.ctx.gore.blowOut?.(enemy.char, damage);
+    if (damage?.torso === 'blowout') this.w.ctx.gore.blowOut?.(enemy.char, onCopy(enemy, damage));
   }
 
   /** Guest: applies the host's authoritative wall-splat splatter and extra damage on a kick-killed corpse. */
@@ -630,6 +685,24 @@ export class Hits implements WorldModule {
     }
   }
 
+  /** A kill arrives just before its ack. The local hit may have drawn a wound but
+   * predicted survival, for instance when two players fired together. Only match
+   * one unambiguous pending hit at the wire's full skin precision. */
+  private drewContact(enemy: Enemy, damage: DamageInfo, wire: WireHit): boolean {
+    if (damage.surface?.part !== -1 || (damage.type !== 'bullet' && damage.type !== 'pellet')) return false;
+    let found = false;
+    for (const slot of this.pending) {
+      if (!slot.live || slot.blocked || slot.owed <= 0 || slot.enemy !== enemy || slot.uid !== enemy.uid) continue;
+      const d = slot.damage;
+      if (d.surface?.part !== -1 || d.type !== damage.type || d.source !== damage.source || d.load !== damage.load
+        || d.bone !== damage.bone || d.region !== damage.region) continue;
+      if (!sameSkinHit(wire, packHit(d, true), true)) continue;
+      if (found) return false;
+      found = true;
+    }
+    return found;
+  }
+
   /** Guest: the host's death of this copy, drawn, and told to whoever's it was. */
   private die(enemy: Enemy, damage: DamageInfo, value: Extract<HitEvent, { t: 'kill' }>): void {
     const { manager, session, ctx } = this.w;
@@ -640,22 +713,28 @@ export class Hits implements WorldModule {
       const kickWire = parsed ? packKickWire(parsed.kill, parsed.splat) : 0;
       if (kickWire) told.kickGore = kickWire;
       // The shooter drew the killing round itself, when it fired.
-      if (mine && this.toldKill.has(value.uid)) told.wound = 0;
+      const precise = damage.surface?.part === -1 && (damage.type === 'bullet' || damage.type === 'pellet');
+      if (mine && told.wound && (precise ? this.drewContact(enemy, damage, value.d) : this.toldKill.has(value.uid))) told.wound = 0;
       // Dropped for dead ahead of this word: it is the corpse where it lies, and the round does not kick it a second time.
       if (enemy.predead !== 0) {
         this.seen.fallsRight++;
         enemy.predead = 0;
-        told.wound = 0;
+        if (mine && !precise) told.wound = 0;
         if (value.gib !== true) damage.force = CONFIRM_FORCE;
       }
-      manager.replayDeath(enemy, damage, value.gib, told, this.eyeOf(value.by));
+      // An unseen enemy was just spawned for this death. It has no drawn pose yet.
+      const shown = this.replicas.enemy(value.uid) === enemy ? onCopy(enemy, damage) : damage;
+      const shownCut = this.pairedCut(enemy, value, !!told.wound);
+      if (shownCut) told.shownCut = shownCut;
+      manager.replayDeath(enemy, shown, value.gib, told, this.eyeOf(value.by));
+      if (shownCut) this.finishCut();
       this.seen.kills++;
       if (mine) {
         // A kill this player's gun did not announce when it fired (the host knew better, or it is a man's wounds that
         // decided): the marker, the headshot's sound and the mist, now.
         if (!this.toldKill.has(value.uid)) {
           this.seen.lateKills++;
-          ctx.combat.killConfirm?.(damage.point, value.head === true);
+          ctx.combat.killConfirm?.(shown.point, value.head === true);
         }
         const then = this.onKill.get(value.uid);
         if (then) for (const run of then) run(enemy);
@@ -664,7 +743,7 @@ export class Hits implements WorldModule {
       } else {
         // Somebody else's killing round, where it landed: blood and the thud of it, or for a head its red mist. And what
         // the death sounds like there, which this player's own kills get from their `enemy:killed`.
-        if ((told.wound ?? 0) > 0 && !WORLD_SOURCES.includes(damage.source)) ctx.combat.remoteHit?.(enemy, damage, value.head === true ? HEAD_KILL : BODY_KILL);
+        if ((told.wound ?? 0) > 0 && !WORLD_SOURCES.includes(damage.source)) ctx.combat.remoteHit?.(enemy, shown, value.head === true ? HEAD_KILL : BODY_KILL);
         if (enemy.def?.machine !== true && (value.gib === true || value.head === true)) {
           killSounds(ctx.audio, enemy.center, value.gib === true, seizureVoice(ctx.gore, enemy));
         }

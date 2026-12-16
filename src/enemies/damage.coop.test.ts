@@ -430,6 +430,27 @@ describe('a guest is shown a hit the host decided', () => {
     expect(gore.sever).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['survival', 'death'])('makes an observer’s paired cut after the wound and before %s is shown', outcome => {
+    const { manager, gore, events, sounds, spawn } = world();
+    const e = spawn('trooper');
+    const hp = e.health;
+    const shot = limbRound(e, B.handR, 0.6, 'ultramag');
+    if (outcome === 'survival') {
+      manager.showDamage(e, shot, told({ amount: 40, level: 'thrown', strength: 0.85, shownCut: 'handR' }), null);
+      expect(e.health).toBe(hp);
+      expect(gore.sever).toHaveBeenCalledBefore(gore.knockdown);
+    } else {
+      manager.replayDeath(e, shot, false, { blast: null, shatter: false, heavyHead: false, wound: 40, shownCut: 'handR' });
+      expect(gore.sever).toHaveBeenCalledBefore(gore.ragdoll);
+    }
+    expect(gore.wound).toHaveBeenCalledOnce();
+    expect(gore.wound).toHaveBeenCalledBefore(gore.sever);
+    expect(gore.sever).toHaveBeenCalledOnce();
+    expect(e.char.severed.has('handR')).toBe(true);
+    expect(sounds.filter(id => id === 'limb_sever')).toHaveLength(1);
+    expect(events).toEqual({ hits: [], kills: 0, severs: [] });
+  });
+
   it('captures the guest’s local voice and skips generic dying audio only when the body actually seizes', () => {
     for (const active of [false, true]) {
       const { ctx, manager, spawn, events, sounds } = world();

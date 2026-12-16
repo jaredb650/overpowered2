@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../enemies/Enemy';
 import type { WorldContext } from './context';
 import { RecentSet, Replicas, farEveryFor } from './replicas';
-import { BURNING, CEILING_BYTES, CHUNK_BYTES, FALL_BACK_TICKS, FAR_EVERY, FAR_EVERY_TIGHT, NEAR_HOLD_TICKS, FROZEN, FULL_BYTES, HEADER_BYTES, MOTION_BYTES, decodeChunk, encodeChunk, encodeRoster,
+import { BURNING, CEILING_BYTES, CHUNK_BYTES, DOWNED, FALL_BACK_TICKS, FAR_EVERY, FAR_EVERY_TIGHT, NEAR_HOLD_TICKS, FROZEN, FULL_BYTES, HEADER_BYTES, MOTION_BYTES, decodeChunk, encodeChunk, encodeRoster,
   type EnemyFrame } from './snapshot';
 import type { Targeting } from './targeting';
 
@@ -285,6 +285,58 @@ describe('a guest\'s replicas', () => {
     (enemy.char.severed as Set<string>).add('chest');
     more(2916, 4200, 8 | 2);
     expect(guest.w.ctx.gore.sever).toHaveBeenCalledOnce();
+  });
+
+  it('a late joiner catches up on old cuts between full snapshots, giving each new cut its own wait', () => {
+    const guest = side(false);
+    // The health and appearance are stable. In play only one record in twenty is full.
+    for (let now = 1000; now <= 3200; now += 10) {
+      at(now);
+      if (now % 50 === 0) {
+        const full = now % 1000 === 0 || now === 1750;
+        const severed = now < 1750 ? 8 : 8 | 32;
+        guest.take(chunk(now, [frame(7, 0, { full, severed })]));
+      }
+      guest.replicas.animate(now);
+      if (now === 1750) expect(guest.w.ctx.gore.sever).not.toHaveBeenCalled();
+      if (now === 1950) expect([...guest.replicas.enemy(7)!.char.severed]).toEqual(['armL']);
+      if (now === 2400) expect(guest.w.ctx.gore.sever).toHaveBeenCalledOnce();
+    }
+    expect([...guest.replicas.enemy(7)!.char.severed]).toEqual(['armL', 'armR']);
+    expect(guest.w.ctx.gore.sever).toHaveBeenCalledTimes(2);
+    expect(guest.manager.model.updateMaim).toHaveBeenCalledTimes(2);
+  });
+
+  it('a later full snapshot or the reliable event clears a waiting cut, even across reordered motion', () => {
+    const guest = side(false);
+    for (let now = 1000; now <= 3000; now += 50) {
+      at(now);
+      guest.take(chunk(now, [frame(7, 0, { full: now === 1000 || now === 1250, severed: now === 1000 ? 8 | 32 : 32 })]));
+      if (now === 1400) guest.take(chunk(1225, [frame(7, 0, { severed: 8 | 32 })]));
+      if (now === 1550) (guest.replicas.enemy(7)!.char.severed as Set<string>).add('armR');
+      guest.replicas.animate(now);
+    }
+    expect(guest.w.ctx.gore.sever).not.toHaveBeenCalled();
+    expect(guest.manager.model.updateMaim).not.toHaveBeenCalled();
+  });
+
+  it('only uses a generic drop when no full fall is due in this frame', () => {
+    const guest = side(false);
+    const body = { center: new THREE.Vector3(0, 1, 0), led: true };
+    const dropStanding = vi.fn(() => { body.led = false; return true; });
+    Object.assign(guest.w.ctx.gore, { downed: () => body, dropStanding });
+    guest.replicas.downDue = (uid, time) => uid === 7 && time >= 1050;
+    for (let now = 1000; now <= 1250; now += 50) {
+      at(now);
+      guest.take(chunk(now, [frame(7, 0, { flags: now >= 1050 ? DOWNED : 0 })]));
+      Object.assign(guest.replicas.enemy(7)!, { def: { chest: 0.9 } });
+      guest.replicas.animate(now);
+    }
+    expect(dropStanding).not.toHaveBeenCalled();
+    guest.replicas.downDue = undefined;
+    guest.replicas.animate(1260);
+    guest.replicas.animate(1270);
+    expect(dropStanding).toHaveBeenCalledOnce();
   });
 
   it('a copy handed back by its own ragdoll is drawn where it lay on that very frame, then walks to the host\'s place: no pop', () => {

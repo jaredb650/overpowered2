@@ -81,6 +81,8 @@ export class WorldContext {
   fedAt = 0;
   /** The snapshot lane's receiver (replicas.ts sets it). */
   onSnapshot: (data: ArrayBuffer) => void = () => {};
+  /** Guest: finish any paired visuals before returning from the reliable packet. */
+  endBatch?: () => void;
   /** Host: called after each snapshot goes out, with the uids alive in it, for per-enemy state to be forgotten. */
   readonly snapshotSent: ((alive: Set<number>) => void)[] = [];
   /** Sends a snapshot chunk on the `world` lane, to every guest or the one named; returns how many players it went to. */
@@ -93,7 +95,7 @@ export class WorldContext {
     this.later = new Later(() => ctx.time.dt);
     // Latest-wins bytes: unreliable and unordered, so a lost chunk never holds up the next, and none for a guest that is behind.
     this.sendSnapshot = session.lobby.gameplay<ArrayBuffer>('world', data => this.worldIn(data), { unreliable: true, latest: true });
-    this.action = session.lobby.events<WorldEvent>('action', (data, from, bytes) => this.receive(data, from, bytes), worldPacker);
+    this.action = session.lobby.events<WorldEvent>('action', (data, from, bytes) => this.receive(data, from, bytes), worldPacker, () => this.endBatch?.());
   }
 
   get hosting(): boolean { return this.session.hosting; }
