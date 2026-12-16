@@ -4,6 +4,7 @@ import { smoothstep } from '../core/math';
 import { wetFields } from '../gore/wetBindings';
 import type { CarriedDrop, CaughtTip, ClearPath } from '../gore/airContact';
 import type { FxCore } from './core';
+import { RimFilm, type SpillLip } from './rimFilm';
 import type { Stain } from './stains';
 
 export type Collider = NonNullable<RayHit['collider']>;
@@ -53,6 +54,7 @@ class Flight {
   fresh = false;
   tread = false;
   outlet?: object;
+  lip?: RimFilm;
   get broad(): boolean { return this.tread || !!this.outlet; }
   delay = 0;
 
@@ -140,8 +142,11 @@ export class LiquidFlights {
 
   /** A heavy fold from one wet rim. Use the broad liquid profile, with
    * a terminal sweep and no wheel contact or repeat splash. */
-  spill(now: number, origin: Vector3, speed: Vector3, ink: number, seed: number, outlet: object): boolean {
-    return this.release(now, origin, speed, ink, seed, 1.42, HOPS, now + 1.1, false, origin, outlet);
+  spill(now: number, origin: Vector3, speed: Vector3, ink: number, seed: number, outlet: object, lip?: SpillLip): boolean {
+    if (this.stats.live >= this.slots.length || !(ink > 0)) return false;
+    const f = this.open(now, origin, speed, ink, seed, 1.42, HOPS, now + 1.1, false, origin, outlet);
+    if (lip) (f.lip ??= new RimFilm()).hold(lip);
+    return true;
   }
 
   pressure(now: number, point: Vector3, direction: Vector3 | null, radius: number, strength: number): void {
@@ -163,6 +168,7 @@ export class LiquidFlights {
       f.start = f.checked = now;
       f.delay = 0;
       f.struck = true;
+      f.lip?.clear();
       this.stats.turned++;
     }
   }
@@ -172,6 +178,7 @@ export class LiquidFlights {
     f.rider?.release();
     f.rider = null;
     f.outlet = undefined;
+    f.lip?.clear();
     f.ink = 0;
     this.stats.live--;
   }
@@ -356,6 +363,7 @@ export class LiquidFlights {
     const stretch = smoothstep(0.017, 0.11, length);
     const radius = size * (f.broad ? 0.16 - 0.025 * stretch : 0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
     const tCap = Math.max(0.001, radius / length);
+    const lip = f.outlet && f.lip?.fit(f.outlet, p, age, size) ? f.lip : undefined;
     for (let i = 0; i < count; ++i) {
       const u = i / (count - 1);
       const trail = speed > 0.2 ? Math.min(u * length / speed, now - f.start) : 0;
@@ -365,10 +373,12 @@ export class LiquidFlights {
         ? Math.exp(-62 * (u - 0.11) ** 2) + 0.62 * Math.exp(-145 * (u - 0.62) ** 2) +
           0.31 * Math.exp(-214 * (u - 0.91) ** 2) + 0.41 * (1 - tear) * (1 - u)
         : Math.exp(-58 * (u - 0.16) ** 2) + 0.55 * Math.exp(-85 * (u - 0.83) ** 2);
-      const width = radius * (f.broad ? 1 + stretch * (bulb - 1) : 1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
+      let width = radius * (f.broad ? 1 + stretch * (bulb - 1) : 1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
+      if (lip) width = lip.section(center, u, width, radius, tCap);
       a.copy(center).addScaledVector(across, -width);
       b.copy(center).addScaledVector(across, width);
-      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, f.broad ? 0 : -1, width, u / tCap, (1 - u) / tCap);
+      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, f.broad ? 0 : -1, width,
+        lip ? lip.startCap : u / tCap, lip ? lip.endCap : (1 - u) / tCap);
     }
   }
 
@@ -426,6 +436,7 @@ export class LiquidFlights {
       f.rider?.release();
       f.rider = null;
       f.outlet = undefined;
+      f.lip?.clear();
       f.ink = 0;
     }
     this.stats.caught = this.stats.resumed = 0;

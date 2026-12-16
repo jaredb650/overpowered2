@@ -417,7 +417,7 @@ export class LiquidPools {
         impulse.copy(direction).multiplyScalar(0.15);
         impulse.y -= 0.14;
         if (r.death) {
-          if (!this.flights.spill(now, across, impulse, ink, r.seed, r.dose)) return false;
+          if (!this.flights.spill(now, across, impulse, ink, r.seed, r.dose, Gore6.rim ? r : undefined)) return false;
         } else if (!this.flights.release(now, across, impulse, ink, r.seed, 1.42, HOPS, now + 1.1)) return false;
       }
       this.stats.drains++;
