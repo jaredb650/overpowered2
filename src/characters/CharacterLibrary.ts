@@ -1,6 +1,6 @@
 /** Loads baked models and pools skinned instances per archetype, all sharing geometry. */
 import * as THREE from 'three';
-import type { CharacterInstance, CharacterLibrary, Ctx } from '../core/contracts';
+import type { CapsuleHit, CharacterInstance, CharacterLibrary, Ctx } from '../core/contracts';
 import { CAST, archetypeById, rigFor, type ArchetypeDef } from './archetypes';
 import { Character, FAR_LOD, propLodsMap, SeveredPart, type ArchetypeData } from './Character';
 import { buildInterior, measureBody } from './anatomy/build';
@@ -19,7 +19,9 @@ import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { enqueueIdle } from '../core/idleBudget';
-import { prepareSkinRay } from '../gore/surface';
+import { Gore6 } from '../core/gore6';
+import { HumanoidBone } from './rig';
+import { forgetPose, prepareSkinRay, raySkin } from '../gore/surface';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
 import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
 
@@ -192,7 +194,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     // Open wound (OP2_WOUNDS + OP2_WOUND_DISCARD + interior + backing).
     const body = this.spawn(entry.id) as Character;
     const hit = { kind: WoundKind.crater, bone: 0, point: new THREE.Vector3(0, 1, 0.1), dir: new THREE.Vector3(0, 0, -1), radius: 0.05, depth: 0.05, ragged: 1 };
-    body.wound(hit);
+    const skin = Gore6.opening && DevFlags.warmContacts && DevFlags.preciseHits && this.ctx.game?.state === 'boot'
+      ? this.warmSurface(body, hit.dir) : null;
+    body.wound(skin ? { ...hit, bone: skin.bone, point: skin.point, surface: skin.surface } : hit);
+    // Retire the sample before it can compete for a live body's motion slot.
+    if (skin) body.stepTissue(false);
     body.root.position.y = WARM_DEPTH;
     body.root.traverse(o => { o.frustumCulled = false; });
     const group = new THREE.Group();
@@ -237,6 +243,18 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         }
       });
     };
+  }
+
+  /** Fit the existing shader sample to the skin so the first visible mark can reuse
+   * the triangle search and tissue code. Retain no posed vertices on this spare. */
+  private warmSurface(body: Character, dir: THREE.Vector3): CapsuleHit | null {
+    body.root.updateMatrixWorld(true);
+    const origin = new THREE.Vector3().setFromMatrixPosition(body.bones[HumanoidBone.chest]!.matrixWorld);
+    origin.z += body.rig.height;
+    const skin: CapsuleHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest', distance: 0 };
+    const found = raySkin(body.mesh, body.rig, null, origin, dir, body.rig.height * 2, skin);
+    forgetPose(body.mesh);
+    return found ? skin : null;
   }
 
   private scheduleIdleWarm(id: string): void {

@@ -50,6 +50,7 @@ export const Gore6 = {
   warm: on('warm6'),
   gearWarm: on('gearWarm6'),
   skinperf: on('skinperf6'),
+  opening: on('opening6'),
   support: Gore5.support && on('support6'),
   pile: Gore5.support && on('support6') && on('pile6'),
   bilateral: Gore4.propagation && on('bilateral6'),

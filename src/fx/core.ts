@@ -200,6 +200,27 @@ export class FxCore {
     this.muzzleView = hasView ? new FlashLayer(viewScene, playerClock, 64, 'fx.muzzleView') : null;
     this.muzzleRingsView = hasView ? new RingLayer(viewScene, playerClock, 48, 32, 'fx.muzzleRingsView') : null;
     this.lens = hasView ? new LensLayer(viewScene, atlas) : null;
+
+    // The light bake compiles the scene before primeWarm inspects its programs. If depth
+    // is ready, compile the variants that will actually draw on the first contact.
+    const depth = ctx.render.depthTexture;
+    if (Gore6.opening && DevFlags.warmContacts && depth) {
+      this.bindDepth(depth);
+      // Upload the shared puff atlas and its mipmaps once, before the first smoke draw.
+      if (ctx.render.qualityLevel !== 0 && !ctx.render.dynamicResolution?.starved) ctx.render.renderer?.initTexture?.(atlas);
+    }
+  }
+
+  private bindDepth(depth: THREE.DepthTexture): void {
+    const u = this.uniforms;
+    u.uDepth.value = depth;
+    const image = depth.image as { width: number; height: number };
+    u.uDepthRes.value.set(image.width, image.height);
+    this.smoke.enableSoftDepth();
+    this.shimmer.enableSoftDepth();
+    this.realShimmer.enableSoftDepth();
+    this.walls.enableSoftDepth();
+    this.realWalls.enableSoftDepth();
   }
 
   /** World-clock birth time for something spawned now, pre-rolled by one frame. */
@@ -272,15 +293,7 @@ export class FxCore {
     if (this.warmed) return;
     const depth = this.ctx.render.depthTexture;
     if (!depth) return;
-    const u = this.uniforms;
-    u.uDepth.value = depth;
-    const image = depth.image as { width: number; height: number };
-    u.uDepthRes.value.set(image.width, image.height);
-    this.smoke.enableSoftDepth();
-    this.shimmer.enableSoftDepth();
-    this.realShimmer.enableSoftDepth();
-    this.walls.enableSoftDepth();
-    this.realWalls.enableSoftDepth();
+    this.bindDepth(depth);
     this.warm();
   }
 
@@ -345,16 +358,7 @@ export class FxCore {
     u.uNearFar.value.set(cam.near, cam.far);
 
     const depth = r.depthTexture;
-    if (depth) {
-      u.uDepth.value = depth;
-      const image = depth.image as { width: number; height: number };
-      u.uDepthRes.value.set(image.width, image.height);
-      this.smoke.enableSoftDepth();
-      this.shimmer.enableSoftDepth();
-      this.realShimmer.enableSoftDepth();
-      this.walls.enableSoftDepth();
-      this.realWalls.enableSoftDepth();
-    }
+    if (depth) this.bindDepth(depth);
 
     this.chips.sync(now);
     this.liquid?.sync(this.bloodNow);
