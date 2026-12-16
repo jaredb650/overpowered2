@@ -56,7 +56,7 @@ async function stage(enabled = true) {
     return { a, b, r: pool[0]! };
   };
   const point = (r: Rope, i: number) => v().fromArray(r.x, i * 3);
-  return { field, camera, scene, step, place, physics, floor, blood, verts, pool, hang, point };
+  return { field, camera, scene, ctx, step, place, physics, floor, blood, verts, pool, hang, point };
 }
 
 describe('loaded folds and near-camera contact', () => {
@@ -67,6 +67,8 @@ describe('loaded folds and near-camera contact', () => {
     const left = new Object3D(), right = new Object3D();
     scene.add(left, right);
     const first = point(r, 0), last = point(r, 10);
+    expect(point(r, 9).y - last.y).toBeGreaterThan(0.016);
+    right.rotation.z = 0.7;
     field.reanchor(a, left, left);
     field.reanchor(b, right, right);
     a.removeFromParent();
@@ -74,6 +76,7 @@ describe('loaded folds and near-camera contact', () => {
     step();
     expect(point(r, 0)).toEqual(first);
     expect(point(r, 10)).toEqual(last);
+    expect(r.otherExit.clone().applyQuaternion(right.quaternion).distanceTo(v(0, 1))).toBeLessThan(1e-6);
     for (let i = 0; i < 20; i++) { right.position.x += 0.034; step(); }
     expect(r.pull).toBeGreaterThan(0);
     expect(r.other).toBe(right);
@@ -115,7 +118,7 @@ describe('loaded folds and near-camera contact', () => {
     expect(r.releasedAt).toBe(-1);
     expect(r.contact?.seats.some(s => s.source || s.supported)).toBe(false);
     expect(r.owner || r.otherOwner || r.other || r.target).toBeNull();
-    expect(r.exit.lengthSq()).toBe(0);
+    expect(r.exit.lengthSq() + r.otherExit.lengthSq()).toBe(0);
   });
 
   it('matches release and moving pins at 30/60/120 Hz without new game random draws', async () => {
@@ -151,6 +154,37 @@ describe('loaded folds and near-camera contact', () => {
     step(3);
     expect(gap()).toBeGreaterThan(T.radius * 1.85);
     expect(point(r, 5).y).toBeGreaterThan(2.5);
+  });
+
+  it('separates the closest strand even when neither strand has landed', async () => {
+    const { step, place, point } = await stage();
+    const a = place(i => v((i - 5) * T.segment, 1.62));
+    const b = place(i => v(0, 1.62, (i - 5) * T.segment));
+    step(5);
+    expect(point(a, 5).distanceTo(point(b, 5))).toBeGreaterThan(1.65 * T.radius);
+    expect(point(a, 5).y).toBeGreaterThan(1.42);
+  });
+
+  it('yields to a moving body while its two attached ends remain in their seats', async () => {
+    const { scene, field, step, pool, physics, point } = await stage();
+    const a = new Object3D();
+    scene.add(a);
+    a.position.set(0, 1.6, 0);
+    field.hang(a, v(), a, 0.84, v(0, 0, 0.22));
+    const r = pool[0]!;
+    step(56);
+    const { R, world } = physics;
+    const b = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(-0.38, 1.15, 0.1));
+    world.createCollider(R.ColliderDesc.capsule(0.42, 0.12).setCollisionGroups(groups(CG.Ragdoll, CG.World))
+      .setRotation(new Quaternion().setFromAxisAngle(v(1), Math.PI / 2)), b);
+    for (let i = 1; i <= 22; i++) {
+      b.setNextKinematicTranslation(v(-0.38 + 0.02 * i, 1.15, 0.1));
+      step();
+    }
+    expect(r.alive).toBe(true);
+    expect(point(r, 0).distanceTo(a.position)).toBeLessThan(1e-6);
+    expect(point(r, 10).distanceTo(a.position.clone().add(v(0, 0, 0.22)))).toBeLessThan(1e-6);
+    expect(point(r, 5).x).toBeGreaterThan(0.16);
   });
 
   it('keeps the actual triangles on a tilted seat, follows its motion, and falls after removal', async () => {
@@ -194,6 +228,62 @@ describe('loaded folds and near-camera contact', () => {
     world.removeRigidBody(b);
     step(110);
     expect(r.restAt).toBeGreaterThan(0);
+  });
+
+  it('does not tunnel through a thin side moving across a settled fold within one step', async () => {
+    const { step, place, physics, point } = await stage();
+    const r = place(i => v(0, 0.06, (i - 5) * T.segment));
+    const panel = physics.addStaticBox(v(-0.092, 0.12, 0), v(0.006, 0.17, 0.8), null, 'metal');
+    step(120);
+    expect(r.restAt).toBeGreaterThan(0);
+    panel.setTranslation(v(0.063, 0.12, 0));
+    step(1, 120);
+    expect(r.restAt).toBe(-1);
+    expect(point(r, 5).x).toBeGreaterThan(0.063 + T.radius);
+    expect(r.alive).toBe(true);
+  });
+
+  it('moves a sleeping fold away from the loaded side of a boot and settles again', async () => {
+    const { step, place, field, point } = await stage();
+    const r = place(i => v(0, 0.06, (i - 5) * T.segment));
+    step(100);
+    expect(field.press(0.025, 0.25, 0)).toBe(0);
+    expect(r.restAt).toBeGreaterThan(0);
+    expect(field.press(0.025, 0, 0)).toBe(1);
+    expect(r.restAt).toBe(-1);
+    step(3);
+    expect(point(r, 5).x).toBeLessThan(-0.018);
+    step(115);
+    expect(r.restAt).toBeGreaterThan(0);
+  });
+
+  it('spends a finite dose across repeated hard landings, even after a camera round trip', async () => {
+    const { ctx, step, place, camera, blood, field } = await stage();
+    const wet = { motion: {}, id: () => 7, impression: vi.fn(), anchor: vi.fn() };
+    const rub = vi.fn();
+    Object.assign(blood, { contacts: wet });
+    Object.assign(ctx.render, { decals: { rub } });
+    const r = place(i => v(0, 0.58, (i - 5) * T.segment));
+    for (let j = 0; j < 5; j++) {
+      if (j === 3) {
+        camera.position.set(31, 0, 0);
+        step();
+        expect(r.contact?.active).toBe(false);
+        camera.position.setScalar(0);
+      }
+      r.restAt = -1;
+      r.still = 0;
+      for (let i = 0; i < T.points; i++) r.x[3 * i + 1] = 0.58;
+      r.px.set(r.x);
+      step(32);
+    }
+    expect(wet.impression).toHaveBeenCalledTimes(3);
+    expect(rub).toHaveBeenCalledTimes(3);
+    expect(wet.impression.mock.calls.every(call => call[6] === 0.15)).toBe(true);
+    field.clear();
+    place(i => v(0, 0.58, (i - 5) * T.segment));
+    step(32);
+    expect(wet.impression).toHaveBeenCalledTimes(4);
   });
 
   it('uses the saved response with the individual switch off', async () => {

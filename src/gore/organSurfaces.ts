@@ -57,7 +57,8 @@ export class SoftSurface {
       this.half.set(0, ball ? 0 : c.halfHeight(), 0);
     }
     this.narrow = box && Math.min(this.half.x, this.half.z) < 0.09;
-    if (this.fresh || this.goal.distanceToSquared(this.p) > 0.65 ** 2) {
+    if (this.goal.distanceToSquared(this.p) > 0.65 ** 2) this.fresh = true;
+    if (this.fresh) {
       this.p.copy(this.goal);
       this.q.copy(this.turn);
     }

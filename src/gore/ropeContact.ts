@@ -90,6 +90,8 @@ export class RopeContact {
   readonly seats: Seat[];
   private readonly solids: SoftSurfaces;
   private count = 0;
+  private readonly resting: Float32Array;
+  private quiet = 0;
   private near: Rope | null = null;
   private readonly pieces: OrganPiece[] = [];
   private radius = 0;
@@ -101,6 +103,7 @@ export class RopeContact {
 
   constructor(private readonly ctx: Ctx, points: number) {
     this.solids = new SoftSurfaces(ctx, 7, true);
+    this.resting = new Float32Array(points * 3);
     this.seats = Array.from({ length: points }, () => new Seat());
   }
 
@@ -110,6 +113,7 @@ export class RopeContact {
       this.ink = 0.45;
       this.stamped = -Infinity;
     }
+    this.quiet = 0;
     this.active = false;
     this.fallback = false;
     this.near = null;
@@ -169,6 +173,7 @@ export class RopeContact {
       }
     }
     for (let j = 0; j < this.count; j++) this.solids.slots[j]!.fresh = false;
+    if (wake) this.quiet = 0;
     if (r.restAt >= 0 && (wake || this.pieces.some(c => c.restedAt < 0))) {
       r.restAt = -1;
       r.still = 0;
@@ -194,6 +199,7 @@ export class RopeContact {
     p.fromArray(r.x, o);
     speed.fromArray(r.px, o).sub(p).addScaledVector(n, -strength * r.prevDt * 1.2)
       .clampLength(0, 2.1 * r.prevDt).add(p).toArray(r.px, o);
+    this.quiet = 0;
     r.restAt = -1;
     r.still = 0;
   }
@@ -319,6 +325,26 @@ export class RopeContact {
       speed.addScaledVector(n, Math.min(0, into) * 0.45);
       speed.sub(move).add(p).toArray(r.px, o);
     }
+  }
+
+  /** In a tight pile the constraints can keep cancelling one another.
+   * Also sleep if the whole supported curve stays inside a small envelope
+   * for longer than ordinary sleep. Any drifting end restarts this timer. */
+  settled(r: Rope, h: number): boolean {
+    let supported = false;
+    for (const s of this.seats) {
+      if (!s.source) continue;
+      if (s.source.moved) { this.quiet = 0; return false; }
+      if (s.normal.y > 0.56) supported = true;
+    }
+    if (!supported) { this.quiet = 0; return false; }
+    if (!this.quiet) this.resting.set(r.x);
+    const limit = 0.2 * this.radius;
+    for (let i = 0; i < r.x.length; i++) {
+      if (Math.abs(r.x[i]! - this.resting[i]!) > limit) { this.quiet = 0; return false; }
+    }
+    this.quiet += h;
+    return this.quiet > 0.78;
   }
 
   settle(r: Rope, h: number): void {

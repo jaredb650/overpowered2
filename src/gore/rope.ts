@@ -110,6 +110,7 @@ export class Rope {
   other: THREE.Object3D | null = null;
   otherOwner: THREE.Object3D | null = null;
   readonly exit = new THREE.Vector3();
+  readonly otherExit = new THREE.Vector3();
   contact?: RopeContact;
   pull = 0;
   releasedAt = -1;
@@ -145,6 +146,7 @@ const _a = new THREE.Vector3();
 const _force = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _goal = new THREE.Vector3();
+const _otherGoal = new THREE.Vector3();
 const _bump = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _n = new THREE.Vector3();
@@ -167,7 +169,6 @@ function transport(t: THREE.Vector3, n: THREE.Vector3): void {
   }
   n.normalize();
 }
-
 
 /**
  * What a loose strand of gut lies on: the world, and the dead at rest (their fixed capsules, mess.ts; `under` leaves
@@ -275,6 +276,7 @@ export class RopeField {
     r.contact?.reset();
     r.other = r.otherOwner = null;
     r.exit.setScalar(0);
+    r.otherExit.setScalar(0);
     r.pull = 0;
     r.releasedAt = -1;
     r.interrupted = false;
@@ -394,6 +396,7 @@ export class RopeField {
         mesh.updateWorldMatrix(true, false);
         r.other = r.otherOwner = mesh;
         r.looped = true;
+        r.otherExit.copy(side.capNormal).normalize();
         r.endOffset.copy(side.capCenter).addScaledVector(side.capNormal, -0.02 * scale);
         r.thick *= 1.2;
         r.segment = r.targetSegment *= 0.94;
@@ -484,6 +487,7 @@ export class RopeField {
       if (r.otherOwner === oldOwner && r.other) {
         r.other.updateWorldMatrix(true, false);
         r.endOffset.applyMatrix4(r.other.matrixWorld).applyMatrix4(_invMat);
+        r.otherExit.transformDirection(r.other.matrixWorld).transformDirection(_invMat);
         r.other = newTarget;
         r.otherOwner = newOwner;
         // This slot still belongs to the first half.
@@ -549,6 +553,7 @@ export class RopeField {
       if (r.owner !== owner) continue;
       r.other = r.otherOwner = null;
       r.exit.setScalar(0);
+      r.otherExit.setScalar(0);
       r.pull = 0;
       r.releasedAt = -1;
       r.owner = null;
@@ -663,6 +668,7 @@ export class RopeField {
     const end = RopeTuning.points - 1;
     r.other = r.otherOwner = null;
     r.looped = false;
+    r.otherExit.setScalar(0);
     r.releasedAt = now;
     const load = r.pull;
     r.pull = 0;
@@ -745,7 +751,10 @@ export class RopeField {
         first = false;
       }
       if (first) return;
-    } else anyAlive = this.advance(dt, now, 1, true);
+    } else {
+      this.remainder = 0;
+      anyAlive = this.advance(dt, now, 1, true);
+    }
     if (this.dirty) {
       this.draw(now);
     } else if (!anyAlive && this.warmFrames > 0) {
@@ -882,7 +891,7 @@ export class RopeField {
           r.groundAt = (i + 1) % P;
           _p.fromArray(x, i * 3);
           _p.y = top + 0.4;
-          r.floors[i] = this.under(_p, top + 4 - x[i * 3 + 1]!, loose) && _hit.distance > 0
+          r.floors[i] = this.under(_p, top + 4 - x[i * 3 + 1]!, loose && !contact) && _hit.distance > 0
             && _hit.normal.y > 0.2 && _hit.point.y <= x[i * 3 + 1]! + 0.08 ? _hit.point.y : -1e4;
         }
         if (r.target) r.floorsSeeded += probes;
@@ -949,6 +958,13 @@ export class RopeField {
       if (r.target && this.detail && r.exit.lengthSq()) {
         _goal.copy(r.exit).transformDirection(r.target.matrixWorld);
       } else _goal.setScalar(0);
+      if (r.other) {
+        // The opposite seat also emerges along its own moving face,
+        // turning towards the root on the first free fold above the lip.
+        _otherGoal.copy(r.otherExit).transformDirection(r.other.matrixWorld);
+        _t.set(pinX - endX, pinY - endY, pinZ - endZ).normalize();
+        _otherGoal.addScaledVector(_t, 0.8).normalize();
+      }
       _onFloor.fill(0);
       for (let it = 0; it < t.iterations; it++) {
         for (let i = 0; i < P - 1; i++) {
@@ -984,6 +1000,12 @@ export class RopeField {
             x[j * 3] += (pinX + _goal.x * lead * j - x[j * 3]!) * follow;
             x[j * 3 + 1] += (pinY + _goal.y * lead * j - x[j * 3 + 1]!) * follow;
             x[j * 3 + 2] += (pinZ + _goal.z * lead * j - x[j * 3 + 2]!) * follow;
+            if (r.other) {
+              const k = e0 - 3 * j;
+              x[k] += (endX + _otherGoal.x * lead * j - x[k]!) * follow;
+              x[k + 1] += (endY + _otherGoal.y * lead * j - x[k + 1]!) * follow;
+              x[k + 2] += (endZ + _otherGoal.z * lead * j - x[k + 2]!) * follow;
+            }
           }
         }
         if (contact) {
@@ -1054,7 +1076,7 @@ export class RopeField {
       // A loose strand that has stopped is left where it lies.
       if (loose) {
         r.still = motion < 0.12 * h * P ? r.still + h : 0;
-        if (r.still > 0.6) r.restAt = now;
+        if (r.still > 0.6 || contact?.settled(r, h)) r.restAt = now;
       }
     }
     return anyAlive;
