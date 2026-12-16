@@ -32,6 +32,7 @@ import { EXTRA_BLOOD_MAP, EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS
 import { Gore4 } from '../../core/gore4';
 import { Part, Organ } from './build';
 import { organVolumes } from './organVolume';
+import type { OrganSpan } from './sliceOrgans';
 import type { OrganInjury } from './organId';
 import { cutOrgan, LINED_ORGAN, reachesOrgans } from './organCut';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
@@ -452,6 +453,7 @@ class TearBuilder {
   private kerfs = 0;
   private lined = 0;
   private injuries?: OrganInjury[];
+  private organSpans?: OrganSpan[];
   private count = 0;
   private used = 0;
 
@@ -706,6 +708,7 @@ class TearBuilder {
       const { vertices: p, triangles, lining, x, y, z, loss } = cut;
       const start = this.count;
       this.lined |= 1 << id;
+      (this.organSpans ??= []).push({ id, start, count: lining.length, first: this.used, length: triangles.length });
       (this.injuries ??= []).push({ id, x, y, z, loss });
       const collapse = Math.min(0.26, loss * 1.9) * (id <= Organ.lungR ? 1 : id === Organ.heart ? 0.29 : 0.61);
       const { x: rx, y: ry, z: rz } = shape.bounds;
@@ -860,6 +863,7 @@ class TearBuilder {
     if (this.lined) {
       geometry.userData.linedOrgans = this.lined;
       geometry.userData.injuries = this.injuries;
+      geometry.userData.organSpans = this.organSpans;
     }
     const faces = indices.subarray(0, this.used);
     const wide = this.count > 65535 && faces.some(i => i >= 65535);
