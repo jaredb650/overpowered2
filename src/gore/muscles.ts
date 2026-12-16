@@ -1347,7 +1347,10 @@ export class MuscleState {
         this.holdHips(drive, dt);
         if (drive.stand) this.pinBody(drive, drive.stand, dt);
       }
-    } else if (this.reflex && this.reflex.lift.force > 0) this.lift(this.reflex.lift, dt);
+    } else if (this.reflex) {
+      if (this.reflex.lift.force > 0) this.lift(this.reflex.lift, dt);
+      this.reflex.guideHands(dt);
+    }
   }
 
   /**

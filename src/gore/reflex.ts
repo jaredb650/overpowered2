@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { isLegRegion } from '../characters/rig';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
+import { Recovery } from '../core/recovery';
 import { DevFlags } from '../core/devflags';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { GetUpKind } from '../characters/animation/getUp';
@@ -265,6 +266,9 @@ interface Arm {
   phase: number;
   /** The fingertips from the elbow, in the forearm's frame. Zero with no hand to put down. */
   readonly tip: THREE.Vector3;
+  readonly wrist: THREE.Vector3;
+  readonly goal: THREE.Vector3;
+  reachWeight: number;
   /** Age at which its hand reached the floor in this fall, or -1. */
   yieldAt: number;
   readonly wall: THREE.Vector3;
@@ -460,20 +464,25 @@ export class Reflex {
         let fore = 0.26;
         const rest = new THREE.Vector3(side * 0.3, -1, 0);
         const tip = new THREE.Vector3();
+        const wrist = new THREE.Vector3();
         if (below) {
           const e = below.bone * 3;
           rest.set(bind[e]! - bind[o]!, bind[e + 1]! - bind[o + 1]!, bind[e + 2]! - bind[o + 2]!);
           upper = rest.length();
           const hand = rag.info.children[below.bone]![0];
-          if (hand !== undefined) {
+          if (hand !== undefined && (!Recovery.contact || rag.mask[hand])) {
             const h = hand * 3;
-            fore = Math.hypot(bind[h]! - bind[e]!, bind[h + 1]! - bind[e + 1]!, bind[h + 2]! - bind[e + 2]!);
+            wrist.set(bind[h]! - bind[e]!, bind[h + 1]! - bind[e + 1]!, bind[h + 2]! - bind[e + 2]!);
+            fore = wrist.length();
             // Bind frames line up with the world, as `rest` assumes, so the far end of the hand's capsule is plain offsets.
             const to = rag.source.rig.bones[hand]!.hit?.to ?? [0, 0, 0];
-            tip.set(bind[h]! - bind[e]! + to[0], bind[h + 1]! - bind[e + 1]! + to[1], bind[h + 2]! - bind[e + 2]! + to[2]);
+            tip.fromArray(to).add(wrist);
           }
         }
-        this.arms.push({ shoulder: part, elbow: below, side, rest: rest.normalize(), upper, fore, phase: this.muscle.random() * Math.PI * 2, tip, yieldAt: -1, wall: new THREE.Vector3(), wallAt: -1, clutch: false });
+        this.arms.push({
+          shoulder: part, elbow: below, side, rest: rest.normalize(), upper, fore, phase: this.muscle.random() * Math.PI * 2,
+          tip, wrist, goal: new THREE.Vector3(), reachWeight: 0, yieldAt: -1, wall: new THREE.Vector3(), wallAt: -1, clutch: false,
+        });
       }
     }
     if (this.woundPart && !parts.includes(this.woundPart)) this.woundPart = null;
@@ -604,7 +613,16 @@ export class Reflex {
    * and the push with it: what is left is muscle fading, and the body drops under its own weight.
    */
   die(): void {
-    if (this.dying < 0) this.dying = ReflexTuning.dieSeconds;
+    if (this.dying < 0) {
+      this.dying = ReflexTuning.dieSeconds;
+      if (Recovery.contact && (this.phase === 'struggle' || this.pushed)) {
+        // An extended elbow can still hold the chest up after the lift stops. Let
+        // the arms yield immediately instead of driving into the next get-up key.
+        this.slump = 0;
+        this.knocked = true;
+        this.pushed = false;
+      }
+    }
     this.seize?.cancel(0.25);
     this.lift.force = 0;
     this.ready = false;
@@ -736,6 +754,7 @@ export class Reflex {
     if (this.dying >= 0) this.dying = Math.max(0, this.dying - dt);
     const hips = rag.parts[0]!;
     const chest = this.spine ?? hips;
+    for (const arm of this.arms) arm.reachWeight = 0;
     this.look(chest, dt);
     this.stun = Math.max(0, this.stun - ReflexTuning.stunFade * dt);
     // Under less gravity a body lands slower from the same height, by the same share as it is thrown.
@@ -971,6 +990,10 @@ export class Reflex {
         const elbowMuscle = arm.elbow?.muscle ?? null;
         if (elbowMuscle) _qKeepB.copy(elbowMuscle.pose);
         _b.copy(_front).multiplyScalar(0.14).addScaledVector(_left, arm.side * 0.07).add(this.head.p);
+        if (Recovery.contact && Recovery.reach) {
+          _b.addScaledVector(_front, 0.02).addScaledVector(_left, 0.035 * arm.side);
+          this.guide(arm, _b, guard);
+        }
         this.reach(arm, _b);
         if (guard < 0.999) {
           arm.shoulder.muscle!.pose.slerp(_qKeepA, 1 - guard);
@@ -1079,6 +1102,9 @@ export class Reflex {
         _b.copy(this.woundAt).applyQuaternion(wound!.q).add(wound!.p);
         // Side by side on it, not in the same place.
         if (both) _b.addScaledVector(_left, arm.side * 0.05);
+        if (Recovery.contact && Recovery.reach && (region === 'abdomen' || region === 'chest')) {
+          this.guide(arm, _b, smoothstep(0, 0.25, this.time));
+        }
         this.reach(arm, _b);
       } else if (felt) {
         // Nothing to hold, so it curls in on the belly, the way a body guards what it has left.
@@ -1108,6 +1134,45 @@ export class Reflex {
     leg.hip.muscle!.pose.setFromAxisAngle(X_AXIS, -hip);
     const k = leg.knee?.muscle;
     if (k) k.pose.setFromAxisAngle(k.hingeAxis, clamp(knee, k.lo, k.hi));
+  }
+
+  private guide(arm: Arm, target: THREE.Vector3, weight: number): void {
+    const base = arm.shoulder.parent!;
+    arm.goal.subVectors(target, base.p).applyQuaternion(_inv.copy(base.q).conjugate());
+    arm.reachWeight = weight;
+  }
+
+  /** Move the wrist toward a target carried by the moving chest. Equal
+   * opposite impulses at the same point cannot steer the whole body.
+   * Rapier owns the final contact and can block an unreachable target. */
+  guideHands(dt: number): void {
+    if (this.dying >= 0 || this.seize || this.knockout) return;
+    for (const arm of this.arms) {
+      const fore = arm.elbow;
+      if (!fore || !arm.reachWeight || !arm.wrist.lengthSq() || fore.muscle!.broken || arm.shoulder.muscle!.broken) continue;
+      const strength = arm.reachWeight * Math.min(fore.muscle!.drive, arm.shoulder.muscle!.drive);
+      if (strength < 0.02) continue;
+      const chest = arm.shoulder.parent!;
+      const rate = 33;
+      const damping = 1.6 * rate;
+      fore.body.translation(_origin);
+      _origin.add(_a.copy(arm.wrist).applyQuaternion(fore.q));
+      chest.body.translation(_a);
+      _dir.copy(arm.goal).applyQuaternion(chest.q).add(_a).sub(_origin);
+      fore.body.velocityAtPoint(_origin, _a);
+      chest.body.velocityAtPoint(_origin, _b);
+      _dir.multiplyScalar(rate * rate).addScaledVector(_a.sub(_b), -damping);
+      // Implicit damping avoids overshoot at 30 Hz. Cap acceleration when the
+      // target is behind armor so the hand can rest against the contact.
+      const step = dt * fore.mass * 0.6 * strength / (1 + damping * dt + rate * rate * dt * dt);
+      _dir.clampLength(0, 265).multiplyScalar(step);
+      fore.push.add(_dir);
+      chest.push.sub(_dir);
+      fore.body.worldCom(_a);
+      chest.body.worldCom(_b);
+      fore.tau.add(_a.subVectors(_origin, _a).cross(_dir));
+      chest.tau.sub(_b.subVectors(_origin, _b).cross(_dir));
+    }
   }
 
   /** Points an upper arm along a world direction, with this much bend at the elbow. */

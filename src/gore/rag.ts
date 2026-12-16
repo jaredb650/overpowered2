@@ -12,11 +12,13 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type PhysicsSystem } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Recovery } from '../core/recovery';
 import { Gore6 } from '../core/gore6';
 import { clamp } from '../core/math';
 import { RestSupport } from './restSupport';
 import { groups } from '../physics/Physics';
-import type { BoneDef, RigDef } from '../characters/rig';
+import { HumanoidBone as H, type BoneDef, type RigDef } from '../characters/rig';
+import { CHIN_GROUPS, humanChain, protectedPair, RIB_GROUPS, shoulder, socketGroups } from './selfContact';
 import { invInertia, JointMuscle, MASS_PASS, MuscleState, MuscleTuning, splitSwing, swingReach, swingTwist, WEIGHT_PASS } from './muscles';
 import { MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 
@@ -584,7 +586,13 @@ export class Rag {
     return this.restShapes[i]!;
   }
 
+  /** Solver-only surface inside the main chest. Never baked into the sleeping body. */
+  private ribs?: RAPIER.Collider;
+  private chin?: RAPIER.Collider;
+
   contactBone(shape: RAPIER.Collider): number {
+    if (shape === this.ribs) return H.chest;
+    if (shape === this.chin) return H.head;
     return this.boneShapes.indexOf(shape);
   }
 
@@ -714,7 +722,7 @@ export class Rag {
       }
     }
 
-    const solverGroups = SOLVER_GROUPS;
+    const sockets = Recovery.sockets && build.chainRoot === H.hips && !!owner[H.chest] && humanChain(rig);
     const collisionGroups = groups(build.membership, build.collidesWith);
 
     let fastSeed = false;
@@ -768,15 +776,28 @@ export class Rag {
           .setFriction(build.friction)
           .setRestitution(build.restitution)
           .setCollisionGroups(collisionGroups)
-          .setSolverGroups(solverGroups);
+          .setSolverGroups(sockets ? socketGroups(b, this.uid) : SOLVER_GROUPS);
         const collider = world.createCollider(col, part.body);
         this.boneShapes[b] = collider;
+        if (sockets && b === H.chest && !stump && (owner[H.upperArmL] || owner[H.upperArmR])) {
+          // Leave space around the shoulder sockets. On a standard rig this spans 30 cm
+          // across the ribs, inside the 44 cm outer capsule. Scale to the narrower of the
+          // chest and the shoulder spacing, including for broad and short characters.
+          const inner = Math.min(radius * 0.91, 0.7 * defs[H.upperArmL]!.offset[0]);
+          const ribs = R.ColliderDesc.capsule(len * 0.14, inner)
+            .setRotation(_q)
+            .setTranslation((_a.x + _b.x) / 2, (_a.y + _b.y) / 2, (_a.z + _b.z) / 2)
+            .setMass(0).setFriction(0.32)
+            .setActiveCollisionTypes(R.ActiveCollisionTypes.DYNAMIC_DYNAMIC)
+            .setCollisionGroups(collisionGroups).setSolverGroups(RIB_GROUPS);
+          this.ribs = world.createCollider(ribs, part.body);
+        }
         if (b !== i && defs[b]!.severable) this.mergedCutColliders.set(b, collider);
         attached++;
       }
       if (attached === 0) {
         world.createCollider(
-          R.ColliderDesc.ball(0.06).setMass(0.5).setCollisionGroups(collisionGroups).setSolverGroups(solverGroups),
+          R.ColliderDesc.ball(0.06).setMass(0.5).setCollisionGroups(collisionGroups).setSolverGroups(SOLVER_GROUPS),
           part.body,
         );
       }
@@ -869,7 +890,7 @@ export class Rag {
         part.twist = joint?.twist ?? 0.6;
         part.shape = swingShape(def);
         const ball = world.createImpulseJoint(R.JointData.spherical(_a, _zero), parent.body, part.body, true);
-        ball.setContactsEnabled(false);
+        ball.setContactsEnabled(sockets && parent.bone === H.chest && (part.bone === H.head || shoulder(part.bone)));
         part.joint = ball;
       }
     }
@@ -915,6 +936,7 @@ export class Rag {
       const solverGroups = prev.solverGroups();
       while (part.body.numColliders() > 0) {
         const old = part.body.collider(0), b = this.contactBone(old);
+        if (old === this.chin) this.chin = undefined;
         if (b >= 0) this.boneShapes[b] = undefined;
         world.removeCollider(old, false);
       }
@@ -984,6 +1006,8 @@ export class Rag {
       part.shape = null;
     }
     if (part.muscle) part.muscle.broken = true;
+    if (Recovery.sockets && bone === H.head && part.parent.bone === H.chest && !this.chin &&
+        this.build.chainRoot === H.hips && humanChain(this.source.rig)) this.guardFace(part);
   }
 
   /** Works out how to pose the chain root from its body, and moves the source root onto it. */
@@ -1075,6 +1099,25 @@ export class Rag {
     }
     source.root.updateMatrixWorld(true);
     this.droveSleeping = sleeping;
+  }
+
+  /**
+   * The normal neck has a forward stop. When the neck opens past that limit, the jaw
+   * and visor can fold all the way back against the breastplate. Catch the front of
+   * the face as well as the skull, with no extra shape on an intact neck.
+   */
+  private guardFace(head: RagPart): void {
+    const skull = this.boneShapes[H.head];
+    if (!skull) return;
+    const { R, world } = this.physics;
+    const r = skull.radius();
+    const chin = R.ColliderDesc.capsule(r * 0.48, r * 0.84)
+      .setRotation(_q.set(0, 0, Math.SQRT1_2, Math.SQRT1_2))
+      .setTranslation(0, r * 0.49, r * 0.84)
+      .setMass(0).setFriction(0.28)
+      .setActiveCollisionTypes(R.ActiveCollisionTypes.DYNAMIC_DYNAMIC)
+      .setCollisionGroups(skull.collisionGroups()).setSolverGroups(CHIN_GROUPS);
+    this.chin = world.createCollider(chin, head.body);
   }
 
   /** Joint damping and soft limits. Runs before every physics sub-step. */
@@ -1242,11 +1285,9 @@ export class Rag {
   }
 
   /**
-   * A body's own parts meet each other except across a joint (each joint has its contacts off) and where `passes` says.
-   * Two parts not joined but already touching now (within `RagTuning.selfMargin`: an arm held across the chest, the thighs at the crotch)
-   * would be thrown apart on the next step, so each such pair gets a joint that holds nothing (no axis locked) with its
-   * contacts off, and they pass through each other for the life of the chain. Run when the chain is built and when a
-   * living body leaves the living groups (`living`), in which its parts never met and may have come to overlap.
+   * Keep the exemptions for shared pivots and closely overlapping seams, e.g. the inside
+   * of the thighs. Folded arms and heads need to bear weight even when touching on the
+   * last animated frame. Never give them a permanent pass through the body.
    */
   private ignoreTouching(): void {
     const parts = this.parts;
@@ -1255,6 +1296,7 @@ export class Rag {
     this.collectSegments(parts, 0, 0);
     const { R, world } = this.physics;
     const margin = RagTuning.selfMargin;
+    const contact = Recovery.contact && humanChain(this.source.rig);
     for (let i = 0; i < n; i++) {
       const a = parts[i]!;
       for (let j = i + 1; j < n; j++) {
@@ -1262,6 +1304,7 @@ export class Rag {
         if (a.parent === b || b.parent === a) continue;
         const key = pairKey(a.bone, b.bone);
         if (this.ignored.has(key)) continue;
+        if (contact && protectedPair(a.bone, b.bone)) continue;
         let touching = this.passes(a, b);
         for (let s = _segFrom[i]!; s < _segTo[i]! && !touching; s++) {
           for (let t = _segFrom[j]!; t < _segTo[j]! && !touching; t++) {
@@ -1357,10 +1400,8 @@ export class Rag {
   }
 
   /**
-   * Two parts that pass through each other whatever their pose. Across two joints (the hips and a shin: a dead body
-   * folding at the knees slumps over its heels, and does not sit up on them) and an arm against the trunk or head (a
-   * hand goes to a wound, to the face, over the head). What stays is what keeps a body's shape: the chest and head
-   * against the legs, a leg against the other, an arm against the legs and the other arm.
+   * Two joints apart (e.g. the hips and a folded shin). For rigs without fitted
+   * upper-body contacts, retain their original arm exemptions as well.
    */
   private passes(a: RagPart, b: RagPart): boolean {
     if (a.parent?.parent === b || b.parent?.parent === a) return true;
@@ -1768,6 +1809,8 @@ export class Rag {
     }
     for (let i = 0; i < info.count; i++) if (subtree[i] === 1) {
       this.mask[i] = 0;
+      if (i === H.chest) this.ribs = undefined;
+      if (i === H.head) this.chin = undefined;
       this.boneShapes[i] = undefined;
     }
     this.order = this.order.filter(b => subtree[b] !== 1);
@@ -1794,6 +1837,7 @@ export class Rag {
       if (Gore6.support && (this.build.chainRoot === 0 || Gore6.aging)) this.restSupport = RestSupport.capture(this);
       this.leaveShapes();
     } else this.boneShapes.length = 0;
+    this.ribs = this.chin = undefined;
     for (const part of this.parts) this.physics.world.removeRigidBody(part.body);
     this.parts.length = 0;
     this.active = false;
@@ -1816,6 +1860,7 @@ export class Rag {
       const body = part.body;
       for (let i = 0, n = body.numColliders(); i < n; i++) {
         const c = body.collider(i);
+        if (c === this.ribs || c === this.chin) continue;
         const t = c.translation();
         const radius = c.radius();
         // A ball has no half height.
