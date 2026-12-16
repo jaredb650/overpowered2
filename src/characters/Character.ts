@@ -294,7 +294,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
   const travel = hit.family ? u.copy(hit.along ?? hit.travel ?? hit.dir).transformDirection(m) : undefined;
-  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close);
+  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close, hit.traverse);
 }
 
 interface AttachedProp {

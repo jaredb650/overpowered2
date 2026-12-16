@@ -22,7 +22,7 @@ import { bladeSections } from './kerf';
 import { splitAt } from './tissueField';
 import { ROWS, type Hem } from './garment';
 import { heatEnabled, heatPull } from './heat';
-import { EXTRA_BEND, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
+import { EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
@@ -370,8 +370,8 @@ class TearBuilder {
     return id;
   }
 
-  private vertex(root: Root, p: THREE.Vector3, sub: number, profile: number, shade: number): number {
-    const id = this.point(p, profile, shade, root.kind);
+  private vertex(root: Root, p: THREE.Vector3, sub: number, profile: number, shade: number, owner = 0): number {
+    const id = this.point(p, profile, shade, root.kind + owner);
     const { bones, weights, tint } = vertices, i = id * 4;
     for (let k = 0; k < 4; k++) {
       bones[i + k] = root.indices[k];
@@ -625,6 +625,9 @@ class TearBuilder {
     const at = new V(), spans: FibreSpan[] = [];
     const first = this.count;
     let station = 0;
+    // The integer material kind leaves a fractional slot for this lining.
+    const tag = start + (EXTRA_IDENTITY - EXTRA_WOUNDS + c.slot) * 4 + 2;
+    const owner = Gore6.traverse && ((d[tag] * 2048) & 128) ? (1 + c.slot) / 128 : 0;
     cutLips(c, centre, normal, half,
       target => {
         if (cached) return fit.roots[station++]!;
@@ -632,7 +635,7 @@ class TearBuilder {
         if (fits) fit.roots.push(r);
         return r;
       },
-      (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade),
+      (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade, owner),
       (a, b, width) => this.strip(a, b, width), spans, settled);
     if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
       start: first, end: this.count, spans });

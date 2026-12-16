@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
 import { CAVITY_VERTEX, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { CUT_LINING, CUT_PROGRESS } from './identitySurface';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
 import { EYE_UNIT, GAPE, JAW_UNIT, ROW } from './teeth';
@@ -151,6 +152,7 @@ const VERT_MAIN = /* glsl */ `
   vSub = code >> 3;
   ${RESPONSE_VERTEX_BEGIN}
   int op2Count = int(op2Extra(OP2_INFO).x);
+  ${CUT_LINING}
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= op2Count) break;
     vec4 t0 = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS);
@@ -376,6 +378,7 @@ if (vWoundNear > 0.0) {
       dist = op2Channel(vBind, t0, t1, along, radius, past);
     } else {
       dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      ${CUT_PROGRESS}
       #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
       if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
       #endif

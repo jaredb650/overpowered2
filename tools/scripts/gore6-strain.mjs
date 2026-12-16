@@ -29,7 +29,7 @@ export default async function strain(page, { outDir }) {
       if (i === opt.stroke) {
         c.wound({ kind: 3, family: 5, bone: 2, point: place(new V(opt.x, opt.y, opt.z)),
           dir: travel(new V(0, 0, -1)), radius: opt.radius, depth: opt.depth, ragged: 0.13,
-          along: travel(new V(Math.cos(opt.a), Math.sin(opt.a), 0)), length: opt.length });
+          along: travel(new V(Math.cos(opt.a), Math.sin(opt.a), 0)), length: opt.length, traverse: opt.travel });
       }
       if (i === opt.touch) hit(...locate(opt.x + opt.dx, opt.y + opt.dy, 1), 0.016, 2);
       c.stepTissue(true);
@@ -52,14 +52,15 @@ export default async function strain(page, { outDir }) {
       if (opt.film || still) await window.strainFrame(String(i).padStart(3, '0') + (still ? '.png' : '.webp'),
         canvas.toDataURL(still ? 'image/png' : 'image/webp', 0.97).split(',')[1]);
     }
-    return { ...opt, enabled: Gore6.strain, samples };
+    return { ...opt, enabled: Gore6.strain, travel: opt.travel && Gore6.traverse, samples };
   }, { n: +(process.env.N || 72), stroke: +(process.env.STROKE || 5), touch: +(process.env.TOUCH || -1),
     x: +(process.env.X || 0), y: +(process.env.Y || 1.305), z: +(process.env.Z || 0.128),
     a: +(process.env.SWEEP || 0.78), length: +(process.env.HALF || 0.161), radius: +(process.env.RADIUS || 0.018),
     depth: +(process.env.DEPTH || 0.13), rate: +(process.env.HZ || 120),
     angle: +(process.env.ANGLE || 0.68), turn: +(process.env.TURN || 0), fov: +(process.env.FOV || 33),
     rise: +(process.env.RISE || 0.04), dx: +(process.env.DX || -0.021), dy: +(process.env.DY || 0.039),
-    film: process.env.FILM === '1', views: (process.env.VIEWS || '').split(',').filter(Boolean).map(Number) });
+    travel: process.env.TRAVEL === '1', film: process.env.FILM === '1',
+    views: (process.env.VIEWS || '').split(',').filter(Boolean).map(Number) });
   writeFileSync(join(outDir, 'strain.json'), JSON.stringify(trace));
   return { enabled: trace.enabled, peak: Math.max(...trace.samples.map(s => s.planes)), events: trace.samples.flatMap((s,i) =>
     i && s.wear !== trace.samples[i - 1].wear ? [[i,s.torn,s.waiting,s.planes,s.wear]] : []) };

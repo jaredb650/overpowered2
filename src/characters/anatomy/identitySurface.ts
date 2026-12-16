@@ -1,5 +1,55 @@
 import { Family } from '../../gore/damageFamily';
+import { Gore6 } from '../../core/gore6';
 import { EXTRA_IDENTITY } from './glsl';
+import { SWEEP_LIMIT, SWEEP_RATE } from './traverse';
+
+const OPENING = /* glsl */ `
+    float h2 = max(dot(t1.xyz, t1.xyz), 0.0001);
+    float t = clamp(0.5 + 0.5 * dot(vBind - t0.xyz, t1.xyz) / h2, 0.0, 1.0);
+    float elapsed = age - t * min(${SWEEP_LIMIT}, sqrt(h2) * ${SWEEP_RATE});
+    float aperture = 0.14 + 0.86 * smoothstep(-0.007, 0.028, elapsed);`;
+
+/** The first frame scores the entire measured contact. The fitted lining
+ * and the exterior follow the same moving front as the loaded grid.
+ * Older adjacent openings keep their original, independent coverage. */
+export const CUT_PROGRESS = !Gore6.traverse ? '' : /* glsl */ `
+#if defined(OP2_CUT_BANKS) && defined(OP2_RESPONSE)
+  if (kind == OP2_GASH && dist < t1.w + 0.04) {
+    vec4 pass = op2Extra(${EXTRA_IDENTITY} + i);
+    float age = uImprintTime - pass.w;
+    if (age >= 0.0 && age < 0.075 && int(pass.z) == ${Family.edge} && (int(pass.z * 2048.0) & 128) != 0) {
+      ${OPENING}
+      radius *= aperture;
+    }
+  }
+#endif
+`;
+
+/** The fitted cross section would otherwise sit at its final width
+ * outside the moving edges. Pinch its two banks together in bind space.
+ * Only lining vertices are tagged, never the exposed hard interior. */
+export const CUT_LINING = !Gore6.traverse ? '' : /* glsl */ `
+  if (vPart == OP2_LOOSE && fract(aFibre.z) > 0.0) {
+    vFibre.z = floor(aFibre.z);
+    #if defined(OP2_CUT_BANKS) && defined(OP2_RESPONSE)
+    int site = int(fract(aFibre.z) * 128.0) - 1;
+    if (site >= 0 && site < op2Count) {
+      vec4 pass = op2Extra(${EXTRA_IDENTITY} + site);
+      float age = uImprintTime - pass.w;
+      if (age >= 0.0 && age < 0.075 && int(pass.z) == ${Family.edge} && (int(pass.z * 2048.0) & 128) != 0) {
+        int base = OP2_WOUND_BASE + site * OP2_WOUND_TEXELS;
+        vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1);
+        vec3 axis = op2Extra(base + 2).xyz;
+        axis /= max(length(axis), 0.0001);
+        ${OPENING}
+        vec3 delta = position - t0.xyz;
+        vec3 lateral = delta - axis * dot(delta, axis) - t1.xyz * (dot(delta, t1.xyz) / h2);
+        transformed += (axis * 0.006 - lateral) * (1.0 - aperture);
+      }
+    }
+    #endif
+  }
+`;
 
 /** The existing wound loop selects the nearest surface patch. Read its one
  * extra texel after the loop so a pellet volley does not run a shader per

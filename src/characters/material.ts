@@ -15,7 +15,7 @@ import { Gore6 } from '../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FIND, RESPONSE_FRAGMENT, RESPONSE_SKIN, RESPONSE_VERTEX, ROAD_SKIN } from './anatomy/materialResponse';
 import { HEAT_BUCKLE, HEAT_RIM, HEAT_SCALES, heatEnabled } from './anatomy/heat';
 import { REOPEN_MASK, REOPEN_FINISH } from './anatomy/aging';
-import { IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
+import { CUT_PROGRESS, IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_FIRE, EXTRA_INFO, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WEAR_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './anatomy/glsl';
 
@@ -846,6 +846,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       bool cranial = (code & OP2_CRANIAL) != 0 && kind <= OP2_CRATER;
       if ((code & OP2_CHANNEL) != 0) t1.xyz = vec3(0.0);
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      ${CUT_PROGRESS}
       #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
       if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
       #endif

@@ -13,6 +13,7 @@ import { CutHistory } from './anatomy/cutHistory';
 import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
+import { SWEEP_MARK } from './anatomy/traverse';
 import { crossCut, incision, retracedCuts, sameCut } from './anatomy/incision';
 import { findIsland } from './anatomy/islandTopology';
 import type { Island } from './anatomy/islandShape';
@@ -157,7 +158,8 @@ export class SurfaceWoundBook extends WoundBook {
     return this.damage?.cells ?? EMPTY;
   }
 
-  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3, close = true): void {
+  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0,
+               travel?: Vector3, close = true, traverse = false): void {
     this.tissue?.beforeMaterialChange(now);
     const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
     const line = Gore4.tissue && !surface && wound.kind === WoundKind.gash && family === Family.edge;
@@ -225,7 +227,12 @@ export class SurfaceWoundBook extends WoundBook {
       // Use the shell for the head, never a trunk disk across that opening.
       const shellOnly = sweep || (skull && bone === B.head);
       if (!shellOnly) this.tissue.hit(cell, wound, family, now, admitted, travel, this.cells);
-      bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep);
+      // A return pass must never briefly close an existing cut. Only a
+      // fresh close sweep can move the lips apart over several ticks.
+      const draw = !!(traverse && Gore6.traverse && marks && bulk?.coupled && line && sweep && !prior &&
+        !(wound.regions & WoundRegion.cranial));
+      if (draw) marks![i * 4 + 2] += SWEEP_MARK;
+      bulk?.hit(now, cell, wound, family, this.cells, this.scope, travel, sweep, draw);
       if (shellOnly && bulk?.coupled) this.tissue.connect(bulk);
       if (Gore6.landing && this.lastTissueAt === now) this.primaryAt = now;
     }

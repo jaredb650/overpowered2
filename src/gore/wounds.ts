@@ -308,6 +308,8 @@ export class WoundPlanner {
     _hit.maxRadius = maxRadius;
     _hit.family = this.family || undefined;
     _hit.travel = this.family ? this.travel : undefined;
+    _hit.traverse = Gore6.traverse && this.family === Family.edge && !this.scripted &&
+      kind === WoundKind.gash && length >= 0.045;
     const returning = this.cast && kind === WoundKind.exit && surface?.part === -1;
     const before = Gore6.splinters && this.family && (!this.cast || returning) && !this.scripted && this.onLoss
       ? fittedStrips(on.woundCells) : undefined;
@@ -320,6 +322,7 @@ export class WoundPlanner {
       this.ctx.fx?.castFlecks?.(_hit, this.scripted ? undefined : on);
     } else if (before && returning) this.onLoss?.(on, _hit, before);
     _hit.family = undefined;
+    _hit.traverse = undefined;
     _hit.travel = undefined;
     _hit.maxRadius = undefined;
     _hit.surface = undefined;

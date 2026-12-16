@@ -744,6 +744,8 @@ export interface WoundHit {
   /** A gash: which way it runs, and half its length. */
   along?: THREE.Vector3;
   length?: number;
+  /** Let the release travel from one end of an ordinary close sweep to the other. */
+  traverse?: boolean;
   /** Metres past touching at which this merges with a wound already there. */
   reach?: number;
   /** Optional ceiling (metres) on how wide this wound may grow through merging. */

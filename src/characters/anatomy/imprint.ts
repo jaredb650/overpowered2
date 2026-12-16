@@ -13,7 +13,8 @@ const link = new Vector3();
  * z is family + local repeat stage in eighths, w is the world clock at impact.
  * The low byte of z * 2048 is spare. Bits 0..2 keep previous char, glass
  * and physical damage. Bits 3..7 give a connecting seam length in 4 mm
- * intervals. These fractions survive Float32 and slot moves exactly.
+ * intervals. On a physical blade, which has no energy seam, bit 7
+ * records the travelling release. Slot moves preserve all bits exactly.
  * A repeat needs a nearby mark facing the same way on the same sheet. Looking
  * at the drawn slots also works for non-cutting impacts and dispersed pellets.
  */
