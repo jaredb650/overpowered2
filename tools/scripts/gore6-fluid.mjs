@@ -5,7 +5,15 @@ import { appendFileSync } from 'node:fs';
 import * as steady from './lib/steady.mjs';
 
 export async function before(page) {
-  if (process.env.OP2_FLUID === 'play') await steady.install(page, { seed: 19 });
+  if (process.env.OP2_FLUID === 'play') {
+    await steady.install(page, { seed: 19 });
+    // The frozen page gets no real idle gaps. Give the sound bank time
+    // to load before measuring random calls, including sample choices.
+    await page.addInitScript(() => {
+      window.requestIdleCallback = cb => setTimeout(() => cb({ didTimeout: false, timeRemaining: () => 12 }), 2);
+      window.cancelIdleCallback = clearTimeout;
+    });
+  }
   await page.addInitScript(() => {
     let seed = 19;
     Math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -91,9 +99,10 @@ export default async function fluid(page, { sleep }) {
 
 async function play(page) {
   await steady.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'" });
+  await steady.ready(page, { until: 'window.__op2.ctx.audio.loaded', grace: 2, patience: 10000, timeout: 60000 });
   await steady.frames(page, 150);
   if (!await page.evaluate(() => window.__lab && window.__op2?.game.state === 'playing')) throw Error('Range not ready');
-  return page.evaluate(weapon => {
+  return page.evaluate(({ weapon, trace }) => {
     const { game, ctx } = window.__op2, { player: p, render: r, fx } = ctx, lab = window.__lab;
     const V = p.eye.constructor, frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
     game.frame = ctx.time.tick = () => {};
@@ -121,7 +130,17 @@ async function play(page) {
     let rolls = 0;
     seed = 33;
     const random = Math.random;
-    Math.random = () => { rolls++; return random(); };
+    const sites = new Map(), order = [];
+    Math.random = () => {
+      rolls++;
+      if (trace) {
+        const call = new Error().stack.split('\n').slice(2, 6).map(line => line.trim()
+          .replace(location.origin + '/', '').replace(/@fs\/.*?\/deps\//, 'deps/').replace(/\?.*?:/, ':')).join(' → ');
+        if (!sites.has(call)) sites.set(call, sites.size);
+        order.push(sites.get(call));
+      }
+      return random();
+    };
     let i, maxError = 0, maxAir = 0, maxPairs = 0;
     ctx.events.on('enemy:hit', ({ enemy, damage }) => {
       if (enemy === e) hits.push({ frame: i, region: damage?.region, health: e.health });
@@ -142,10 +161,11 @@ async function play(page) {
       if (i >= 0 && i % 15 === 0) frames.push({ frame: i, balance: b });
     }
     const gl = r.renderer.getContext();
-    return { query: location.search, weapon, rolls, counts, quality: r.qualityLevel, hits, frames, maxError, maxAir, maxPairs,
+    return { query: location.search, weapon, rolls, counts, trace: trace && { sites: [...sites.keys()], order },
+      audioLoaded: ctx.audio.loaded, quality: r.qualityLevel, hits, frames, maxError, maxAir, maxPairs,
       sheet: l.stats, wall: w.stats, flow: w.flow.stats, flights: w.flights.stats, pools: w.pools.stats, inlets: w.inlets,
       gl: gl.getError(), lost: gl.isContextLost() };
-  }, process.env.OP2_FLUID_WEAPON ?? 'smg');
+  }, { weapon: process.env.OP2_FLUID_WEAPON ?? 'smg', trace: process.env.OP2_FLUID_TRACE === '1' });
 }
 
 // Sustained local load with a GPU fence. These are controlled source
