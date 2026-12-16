@@ -9,6 +9,13 @@ const inv = new Quaternion(), turn = new Quaternion();
 const zero = new Vector3();
 const candidate = new Vector4();
 
+// Most vertices are already within the bound. Avoid normalising every
+// velocity twice per substep when only the fastest ones need a limit.
+function cap(v: Vector3, max: number): void {
+  const n = v.lengthSq();
+  if (n > max * max) v.multiplyScalar(max / Math.sqrt(n));
+}
+
 /** A small independent solve on the clipped cells. Surviving whole
  * cells anchor the lining to the moving piece. The broad bend, flattening
  * and final smooth contact limit are still shared with the ordinary mesh. */
@@ -145,12 +152,17 @@ export class OrganFlex {
     }
   }
 
-  private solve(h: number, dry: boolean): number {
+  private solve(h: number, dry: boolean, passes: number): number {
     const { velocity: v, previous: old, rest, p, cells: t, weights: w, lambda } = this;
-    const damp = 1 / (1 + (dry ? 25 : 12) * h);
+    // A longer substep lets the lining travel further between projections.
+    // Blend in a firmer spring and more damping up to 1/60 s so switching
+    // cost tiers does not suddenly leave the rim hanging loose.
+    const extra = Math.max(0, 120 * h - 1);
+    const stiffness = (dry ? 1780 : 960) * (1 + 1.5 * extra);
+    const damp = 1 / (1 + (dry ? 25 : 12) * h * (1 + 0.7 * extra));
     for (let j = 0; j < this.mobile.length; j++) {
       const id = this.mobile[j], i = 3 * id;
-      const spring = (dry ? 1780 : 960) * (1 - 0.62 * w[id]);
+      const spring = stiffness * (1 - 0.62 * w[id]);
       for (let k = i; k < i+3; k++) {
         old[k] = p[k];
         const g = k === i ? gravity.x : k === i+1 ? gravity.y : gravity.z;
@@ -159,7 +171,7 @@ export class OrganFlex {
       }
     }
     const alpha = 2.4e-10 / (h*h);
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < passes; pass++) {
       this.edges();
       for (let k = 0, i = 0; i < t.length; k++, i += 4) {
         if (Math.abs(this.volume[k]) < 1e-9) continue;
@@ -168,16 +180,19 @@ export class OrganFlex {
       this.limit(this.side);
       this.limit(this.seat);
     }
-    let vmax = 0;
+    let vmax = 0, peak = 0;
     for (let j = 0; j < this.mobile.length; j++) {
       const i = this.mobile[j] * 3;
-      p0.fromArray(p, i).sub(p1.fromArray(rest, i)).clampLength(0, 0.145);
-      this.peak = Math.max(this.peak, p0.length());
-      p0.add(p1).toArray(p, i);
-      p0.sub(p1.fromArray(old, i)).multiplyScalar(1/h).clampLength(0, 5.2);
+      p0.fromArray(p, i).sub(p1.fromArray(rest, i));
+      const sq = p0.lengthSq();
+      peak = Math.max(peak, sq);
+      if (sq > 0.145 ** 2) p0.multiplyScalar(0.145 / Math.sqrt(sq)).add(p1).toArray(p, i);
+      p0.fromArray(p, i).sub(p1.fromArray(old, i)).multiplyScalar(1/h);
+      cap(p0, 5.2);
       vmax = Math.max(vmax, p0.lengthSq());
       p0.toArray(v, i);
     }
+    this.peak = Math.max(this.peak, Math.min(0.145, Math.sqrt(peak)));
     this.steps++;
     return vmax;
   }
@@ -196,7 +211,7 @@ export class OrganFlex {
     return true;
   }
 
-  advance(dt: number, c: OrganPiece, mesh: InstancedMesh, dry: boolean, output: Float32Array): boolean {
+  advance(dt: number, c: OrganPiece, mesh: InstancedMesh, dry: boolean, output: Float32Array, reduced = false): boolean {
     if (!(dt > 0)) return false;
     const resting = c.restedAt >= 0;
     const velocity = resting ? zero : c.v;
@@ -207,9 +222,13 @@ export class OrganFlex {
     if (this.plane(mesh, 'aOrganSide', this.side) || change || !resting) this.quiet = 0;
     if (this.quiet > 0.12) return false;
     const size = Math.max(0.04, c.size);
-    const time = Math.min(1/30, dt), steps = Math.ceil(time * 120);
+    // Under load, reduce iterations on secondary pieces. Every wall
+    // still gets the full motion, both planes and all of its constraints
+    // on this frame. Give a fresh cut or sharp stop its second pass.
+    const time = Math.min(1/30, dt), steps = Math.ceil(time * (reduced ? 60 : 120));
     brake.subVectors(this.priorVelocity, velocity).add(this.kick).applyQuaternion(inv)
       .multiplyScalar((dry ? 0.039 : 0.089) / size).clampLength(0, 4.9);
+    const passes = reduced && this.ready && !this.kick.lengthSq() && brake.lengthSq() < 2.25 ? 1 : 2;
     gravity.set(0, dry ? -0.24 : -0.88, 0).applyQuaternion(inv).multiplyScalar(1 / size);
     this.priorRotation.copy(c.q);
     this.priorVelocity.copy(velocity);
@@ -218,12 +237,14 @@ export class OrganFlex {
     for (let j = 0; j < this.mobile.length; j++) {
       const n = this.mobile[j], i = 3*n;
       p0.fromArray(this.p, i);
-      p1.copy(p0).applyQuaternion(turn).sub(p0).multiplyScalar(0.19 / time).clampLength(0, 1.3);
-      p0.fromArray(this.velocity, i).addScaledVector(p1, this.weights[n]).addScaledVector(brake, this.weights[n])
-        .clampLength(0, 5.2).toArray(this.velocity, i);
+      p1.copy(p0).applyQuaternion(turn).sub(p0).multiplyScalar(0.19 / time);
+      cap(p1, 1.3);
+      p0.fromArray(this.velocity, i).addScaledVector(p1, this.weights[n]).addScaledVector(brake, this.weights[n]);
+      cap(p0, 5.2);
+      p0.toArray(this.velocity, i);
     }
     let max = 0;
-    for (let j = 0; j < steps; j++) max = Math.max(max, this.solve(time/steps, dry));
+    for (let j = 0; j < steps; j++) max = Math.max(max, this.solve(time/steps, dry, passes));
     if (resting && max < 0.0009) this.quiet += time;
     else this.quiet = 0;
     for (let j = 0; j < this.mobile.length; j++) {

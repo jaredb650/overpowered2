@@ -140,8 +140,10 @@ export class OrganDetail {
     }
   }
 
-  step(dt: number, piece: OrganPiece, dry: boolean): void {
-    if (this.flex?.advance(dt, piece, this.mesh, dry, this.position.array as Float32Array)) this.rebuild();
+  step(dt: number, piece: OrganPiece, dry: boolean, reduced = false): boolean {
+    if (!this.flex?.advance(dt, piece, this.mesh, dry, this.position.array as Float32Array, reduced)) return false;
+    this.rebuild();
+    return true;
   }
 
   clear(): void {

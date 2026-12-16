@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
+import { Gore12 } from '../core/gore12';
 import { OrganDetail } from './organDetail';
 import { intersectSection, reopenSection } from './organReopen';
 import type { DamageInfo } from '../core/contracts';
@@ -1059,6 +1060,9 @@ export class ChunkField {
       c.detail.clear();
       c.detail = undefined;
     }
+    // Nearest first. Pay full solver cost for at least the first moving
+    // wall. Sleeping pieces, frozen time and uncut chunks cost no cells.
+    let budget = Gore12.budget ? 2600 : Infinity;
     for (const c of chosen) {
       const common = this.meshes.get(c.kind)!;
       if (!c.detail) {
@@ -1074,7 +1078,8 @@ export class ChunkField {
         markRange(common.instanceMatrix, c.slot, 16);
       }
       c.detail.sync(common, c.slot);
-      c.detail.step(dt, c, c.dry);
+      const cells = c.detail.flex?.volume.length ?? 0;
+      if (c.detail.step(dt, c, c.dry, cells > budget)) budget -= cells;
     }
     chosen.length = 0;
   }

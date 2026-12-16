@@ -179,6 +179,63 @@ describe('a clipped piece has its own soft interior after separation', () => {
     expect(section.points).toEqual(start);
   });
 
+  it('shares a cell budget in proximity order and skips sleeping walls', async () => {
+    const { field, render, spawn, tick } = await scene();
+    const s = lung(0.115, 0.044);
+    const pieces = [4, 3, 2, 1].map(x => spawn('lung', x, s));
+    tick();
+    const solvers = pieces.map(p => p.detail!.flex!);
+    const steps = () => solvers.map(f => f.steps);
+    expect(solvers[0]!.volume.length * 4).toBeGreaterThan(2600);
+    expect(steps()[0]).toBe(1);
+    expect(steps()[3]).toBe(2);
+    render.camera.position.x = 4;
+    tick();
+    expect(steps()[0]).toBe(3);
+    expect(steps()[3]).toBe(3);
+    field['updateSections'](0);
+    expect(steps()[0]).toBe(3);
+    // The furthest active piece regains both substeps when the others rest.
+    tick(210);
+    const before = steps();
+    tick(3);
+    expect(steps()).toEqual(before);
+    solvers[3]!.disturb(v(0, 1), 2);
+    tick();
+    expect(steps()[3]).toBe(before[3]! + 2);
+    for (const p of pieces) expect(p.detail?.mesh.visible).toBe(true);
+  });
+
+  it.each([30, 60, 120])('keeps a reduced wall close to the full moving surface at %i Hz', async hz => {
+    const { spawn, field } = await scene();
+    const s = lung(0.111, 0.043);
+    const a = spawn('lung', 0, s), b = spawn('lung', 1, s);
+    field['updateSections'](0);
+    const full = a.detail!.flex!, cheap = b.detail!.flex!;
+    const axis = v(0, 1);
+    let peak = 0, squared = 0, n = 0;
+    for (let i = 0; i < hz; i++) {
+      a.v.set(0, i < hz / 2 ? -2 : 0, 0.6);
+      a.q.setFromAxisAngle(axis, i / hz);
+      a.detail!.step(1 / hz, a, false);
+      b.detail!.step(1 / hz, a, false, true);
+      for (let j = 0; j < s.lining.length; ++j) {
+        if (!s.lining[j]) continue;
+        let diff = 0;
+        for (let k = j*3; k < j*3+3; ++k) diff += (full.p[k] - cheap.p[k]) ** 2;
+        peak = Math.max(peak, Math.sqrt(diff) * a.size);
+        squared += diff * a.size * a.size;
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(0);
+    expect(cheap.p.every(Number.isFinite)).toBe(true);
+    expect(peak).toBeLessThan(0.008);
+    expect(Math.sqrt(squared / n)).toBeLessThan(0.002);
+    expect(cheap.steps).toBe(Math.max(hz, 60));
+    expect(cheap.peak).toBeLessThan(0.146);
+  });
+
   it('bounds a violent reversal across a long frame and skips a zero step', async () => {
     const { spawn, tick } = await scene();
     const c = spawn('lung', 0, lung());
