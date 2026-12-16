@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { EventBus } from '../core/events';
+import * as fit from './anatomy/organVolume';
+import { Gore8 } from '../core/gore8';
 import { Gore6 } from '../core/gore6';
 import { mulberry32 } from '../core/math';
 import type { Character } from './Character';
@@ -12,9 +14,10 @@ import { insideBodies } from './insideCap';
 import { parseModel } from './model';
 
 const raw = readFileSync('public/assets/characters/husk.bin');
-const original = { opening: Gore6.opening, warm: DevFlags.warmContacts, precise: DevFlags.preciseHits, count: insideBodies.length };
+const original = { organs: Gore8.organs, opening: Gore6.opening, warm: DevFlags.warmContacts, precise: DevFlags.preciseHits, count: insideBodies.length };
 afterEach(() => {
   vi.restoreAllMocks();
+  Gore8.organs = original.organs;
   Gore6.opening = original.opening;
   DevFlags.warmContacts = original.warm;
   DevFlags.preciseHits = original.precise;
@@ -69,6 +72,22 @@ describe('initial skin query', () => {
     const old = await boot(false);
     expect(old.measured).toBe(false);
     expect(await boot(true)).toEqual({ ...old, measured: true });
+  });
+
+  it('prepares both opening-wave fits once without adding actors or rolling random IDs', async () => {
+    const volumes = vi.spyOn(fit, 'organVolumes');
+    Gore8.organs = false;
+    const control = await boot(true);
+    expect(volumes).not.toHaveBeenCalled();
+    Gore8.organs = true;
+    expect(await boot(true)).toEqual(control);
+    expect(volumes).toHaveBeenCalledTimes(2);
+    const [near, coarse] = volumes.mock.results.map(r => r.value as fit.OrganVolume[]);
+    expect(near).toHaveLength(5);
+    expect(coarse).toHaveLength(5);
+    expect(near[0].points.length).toBeGreaterThan(coarse[0].points.length);
+    const bytes = (s: fit.OrganVolume) => s.points.byteLength + s.faces.byteLength + s.tets.byteLength + s.grain.byteLength;
+    expect([...near, ...coarse].reduce((n, s) => n + bytes(s), 0)).toBeLessThan(512 * 1024);
   });
 
   it('leaves the original shader sample alone when contact preparation or precise hits are off', async () => {

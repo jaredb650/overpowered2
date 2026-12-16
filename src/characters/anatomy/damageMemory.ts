@@ -200,7 +200,7 @@ export class DamageMemory {
         const c: DamageCell = {
           cx: source[i]!, cy: source[i + 1]!, cz: source[i + 2]!,
           nx: source[i + 3]!, ny: source[i + 4]!, nz: source[i + 5]!,
-          regions: source[i + 6]!, bone: source[i + 7]!, surface: !!source[i + 8],
+          regions: source[i + 6]!, bone: source[i + 7]!, surface: !!(source[i + 8]! & 1),
           kind: (source[i + 9]! & 7) as WoundKindId, radius: source[i + 10]!, depth: source[i + 11]!,
           hits: source[i + 12]!, loss: source[i + 13]!, slot: source[i + 14]!,
           visible: source[i + 14]! >= 0, tear: source[i + 15]! & 3, breaks: source[i + 15]! >>> 2,

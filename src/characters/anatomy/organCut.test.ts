@@ -49,6 +49,7 @@ describe('cuts through fitted soft anatomy', () => {
     expect(v).toBe(organVolumes(g));
     expect(v.map(s => s.id)).toEqual([Organ.lungL,Organ.lungR,Organ.heart,Organ.liver,Organ.stomach]);
     for (const s of v) {
+      expect(s.tets.length).toBe(s.faces.length / 3 * s.stride);
       const shallow = contact(s,0.021,0.053);
       const deep = contact(s,0.038,0.26);
       const a = cutOrgan(s,[shallow],data,0)!, b = cutOrgan(s,[deep],data,0)!;

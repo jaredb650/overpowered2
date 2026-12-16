@@ -13,6 +13,8 @@ export interface OrganVolume {
   points: Float32Array;
   faces: Uint16Array;
   tets: Uint16Array;
+  /** Consecutive tetrahedron indices under one exterior triangle. */
+  stride: number;
   width: number;
   grain: Float32Array;
 }
@@ -26,7 +28,7 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
   const centre = new V().fromBufferAttribute(position!, source)
     .addScaledVector(apex.fromBufferAttribute(aIn!, source), 1/0.3);
   const bounds = new V(), ids = new Uint16Array(end - source);
-  const verts: number[] = [], tris: number[] = [], cells: number[] = [];
+  const verts: number[] = [], tris: number[] = [];
   let top = -1, base = -1, radius = 0;
   for (let n = source; n < end; n++) {
     pos.fromBufferAttribute(position!, n).sub(centre);
@@ -74,6 +76,10 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
     const x = points[i*3], y = points[i*3+1], z = points[i*3+2];
     grain[i] = 1 + 0.15*Math.sin(x*158 + y*61 - z*42 + id) + 0.08*Math.sin(83*x - 216*y + 126*z);
   }
+  // Allocate once, including the last tetrahedron into the centre.
+  const stride = 4 * (3 * (levels.length-1) + 1);
+  const tets = new Uint16Array(tris.length/3 * stride);
+  let j = 0;
   // Radial diagonals always run from lower to higher surface ID. The
   // neighbour then agrees regardless of the triangle's winding.
   for (let i = 0; i < tris.length; i += 3) {
@@ -81,12 +87,14 @@ function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, of
     let a = Math.min(x,y,z), c = Math.max(x,y,z), b = x+y+z-a-c;
     for (let k = 1; k < levels.length; k++) {
       const u = a+width, v = b+width, w = c+width;
-      cells.push(a,b,c,w, a,b,v,w, a,u,v,w);
+      tets[j++] = a; tets[j++] = b; tets[j++] = c; tets[j++] = w;
+      tets[j++] = a; tets[j++] = b; tets[j++] = v; tets[j++] = w;
+      tets[j++] = a; tets[j++] = u; tets[j++] = v; tets[j++] = w;
       a = u; b = v; c = w;
     }
-    cells.push(a,b,c,last);
+    tets[j++] = a; tets[j++] = b; tets[j++] = c; tets[j++] = last;
   }
-  return { id, source, centre, bounds, radius, points, width, grain, faces: Uint16Array.from(tris), tets: Uint16Array.from(cells) };
+  return { id, source, centre, bounds, radius, points, width, grain, faces: Uint16Array.from(tris), tets, stride };
 }
 
 /** Called on demand. The immutable fit is shared by all instances of

@@ -131,6 +131,9 @@ describe('independent solid loss', () => {
     expect(new DamageMemory(saved).cells).toEqual(mem.cells);
     expect(new DamageMemory(old).cells[0].chips).toBeUndefined();
     expect(saved.length).toBe(old.length);
+    // The upper bits cannot turn a non-surface record into a skin hit.
+    saved[8] -= 1;
+    expect(new DamageMemory(saved).cells[0].surface).toBe(false);
     copy.cells[0].chips = 1;
     expect(mem.cells[0].chips).toBe(ALL_SECTORS);
   });

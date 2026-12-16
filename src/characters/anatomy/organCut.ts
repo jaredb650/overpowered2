@@ -23,6 +23,7 @@ export function reachesOrgans(c: DamageCell): boolean {
 }
 
 let distance = new Float32Array(0), remap = new Int32Array(0);
+let touched = new Uint8Array(0);
 const pos = new Uint16Array(4), neg = new Uint16Array(4);
 const face = new Uint16Array(4);
 const shared = new Map<number, number>();
@@ -82,8 +83,14 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
   let removed = false;
   for (const c of cells) if (reachesOrgans(c) && !hidden?.[c.bone] && carve(shape,c,data,first)) removed = true;
   if (!removed) return;
+  // Every radial column shares the centre. If it survives, only
+  // columns with a removed sample can have an exposed interior face.
+  const core = distance[count-1] < 0;
+  if (touched.length < width) touched = new Uint8Array(width);
+  else touched.fill(0, 0, width);
   let x = 0, y = 0, z = 0, total = 0;
   for (let i = 0; i < count; i++) if (distance[i] < 0) {
+    touched[i % width] = 1;
     const m = -distance[i];
     x += points[i*3]*m; y += points[i*3+1]*m; z += points[i*3+2]*m;
     total += m;
@@ -123,34 +130,41 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
     if (n >= 3) triangles.push(face[0],face[1],face[2]);
     if (n === 4) triangles.push(face[0],face[2],face[3]);
   }
-  for (let i = 0; i < tets.length; i += 4) {
-    let inn = 0, out = 0;
-    for (let k = i; k < i+4; k++) {
-      const index = tets[k];
-      if (distance[index] < 0) neg[inn++] = index;
-      else pos[out++] = index;
+  for (let i = 0, j = 0; i < tets.length; j += 3) {
+    const end = i + shape.stride;
+    if (!core && !(touched[faces[j]] | touched[faces[j+1]] | touched[faces[j+2]])) {
+      i = end;
+      continue;
     }
-    if (!inn || !out) continue;
-    if (inn === 2) {
-      face[0] = crossing(pos[0], neg[0]); face[1] = crossing(pos[1], neg[0]);
-      face[2] = crossing(pos[1], neg[1]); face[3] = crossing(pos[0], neg[1]);
-    } else {
-      const solo = inn === 1 ? neg : pos, other = inn === 1 ? pos : neg;
-      for (let k = 0; k < 3; k++) face[k] = crossing(solo[0], other[k]);
-    }
-    // The exposed surface must face the missing half-space, including
-    // on a back wall. The prism subdivision can have either orientation.
-    const a = face[0]*3, b = face[1]*3, c = face[2]*3, d = neg[0]*3;
-    const bx = vertices[b]-vertices[a], by = vertices[b+1]-vertices[a+1], bz = vertices[b+2]-vertices[a+2];
-    const cx = vertices[c]-vertices[a], cy = vertices[c+1]-vertices[a+1], cz = vertices[c+2]-vertices[a+2];
-    const dot = (by*cz-bz*cy)*(points[d]-vertices[a]) + (bz*cx-bx*cz)*(points[d+1]-vertices[a+1]) +
-      (bx*cy-by*cx)*(points[d+2]-vertices[a+2]);
-    if (dot > 0) {
-      triangles.push(face[0],face[1],face[2]);
-      if (inn === 2) triangles.push(face[0],face[2],face[3]);
-    } else {
-      triangles.push(face[0],face[2],face[1]);
-      if (inn === 2) triangles.push(face[0],face[3],face[2]);
+    for (; i < end; i += 4) {
+      let inn = 0, out = 0;
+      for (let k = i; k < i+4; k++) {
+        const index = tets[k];
+        if (distance[index] < 0) neg[inn++] = index;
+        else pos[out++] = index;
+      }
+      if (!inn || !out) continue;
+      if (inn === 2) {
+        face[0] = crossing(pos[0], neg[0]); face[1] = crossing(pos[1], neg[0]);
+        face[2] = crossing(pos[1], neg[1]); face[3] = crossing(pos[0], neg[1]);
+      } else {
+        const solo = inn === 1 ? neg : pos, other = inn === 1 ? pos : neg;
+        for (let k = 0; k < 3; k++) face[k] = crossing(solo[0], other[k]);
+      }
+      // The exposed surface must face the missing half-space, including
+      // on a back wall. The prism subdivision can have either orientation.
+      const a = face[0]*3, b = face[1]*3, c = face[2]*3, d = neg[0]*3;
+      const bx = vertices[b]-vertices[a], by = vertices[b+1]-vertices[a+1], bz = vertices[b+2]-vertices[a+2];
+      const cx = vertices[c]-vertices[a], cy = vertices[c+1]-vertices[a+1], cz = vertices[c+2]-vertices[a+2];
+      const dot = (by*cz-bz*cy)*(points[d]-vertices[a]) + (bz*cx-bx*cz)*(points[d+1]-vertices[a+1]) +
+        (bx*cy-by*cx)*(points[d+2]-vertices[a+2]);
+      if (dot > 0) {
+        triangles.push(face[0],face[1],face[2]);
+        if (inn === 2) triangles.push(face[0],face[2],face[3]);
+      } else {
+        triangles.push(face[0],face[2],face[1]);
+        if (inn === 2) triangles.push(face[0],face[3],face[2]);
+      }
     }
   }
   let kept = 0;

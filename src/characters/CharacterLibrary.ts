@@ -19,6 +19,8 @@ import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { enqueueIdle } from '../core/idleBudget';
+import { organVolumes } from './anatomy/organVolume';
+import { Gore8 } from '../core/gore8';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone } from './rig';
 import { forgetPose, prepareSkinRay, raySkin } from '../gore/surface';
@@ -326,6 +328,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       }
       return measureCache;
     };
+    // Fit the two opening-wave organ meshes during existing boot work.
+    // Other models, including sandbox-only assets, stay on demand.
+    const firstWave = DevFlags.warmContacts && this.ctx.game?.state === 'boot' && (id === 'husk' || id === 'trooper');
+    const fitOrgans = firstWave && under && Gore8.organs && DevFlags.preciseHits;
     let interiorBuilt = false;
     let interiorCache: THREE.BufferGeometry | null = null;
     const getInterior = () => {
@@ -334,6 +340,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         interiorCache = under
           ? buildInterior(model, rig, bindPositions, seed, 1, getMeasure()!)
           : fleshy ? buildInteriorLegacy(model, rig, bindPositions, seed) : null;
+        if (fitOrgans && interiorCache) organVolumes(interiorCache);
       }
       return interiorCache;
     };
@@ -343,6 +350,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       if (!interiorFarBuilt) {
         interiorFarBuilt = true;
         interiorFarCache = under ? buildInterior(model, rig, bindPositions, seed, 0.5, getMeasure()!) : null;
+        if (fitOrgans && interiorFarCache) organVolumes(interiorFarCache);
       }
       return interiorFarCache;
     };
@@ -431,7 +439,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     // Either first-wave body can be hit before the idle queue reaches
     // its skin. Prime only intact near geometry and the shared data an
     // opening can expose. Capped meshes and other LODs stay on the queue.
-    if (DevFlags.warmContacts && this.ctx.game?.state === 'boot' && (id === 'husk' || id === 'trooper')) {
+    if (firstWave) {
       if (DevFlags.preciseHits) prepareSkinRay(model.lods[0]!, model.lodsWithCaps[0]);
       getInterior();
       getInteriorFar();
