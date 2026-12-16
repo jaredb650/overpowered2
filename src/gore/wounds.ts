@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { WoundKind } from '../characters/anatomy/wounds';
+import { fittedStrips, type FittedStrips } from '../characters/anatomy/fractureStrip';
 import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
@@ -17,6 +18,7 @@ import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from '.
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
 import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
 import { damageFamily, Family, type DamageFamily } from './damageFamily';
 
 export const WoundTuning = {
@@ -275,7 +277,7 @@ export class WoundPlanner {
     private readonly isMachine: (char: CharacterInstance) => boolean,
     /** Told about each joint that goes, so a ragdoll already running can open it. */
     private readonly onBreak: (char: CharacterInstance, bone: number) => void,
-    private readonly onLoss?: (who: Flesh, hit: WoundHit) => void,
+    private readonly onLoss?: (who: Flesh, hit: WoundHit, before?: FittedStrips) => void,
   ) {}
 
   private cut(
@@ -306,14 +308,17 @@ export class WoundPlanner {
     _hit.maxRadius = maxRadius;
     _hit.family = this.family || undefined;
     _hit.travel = this.family ? this.travel : undefined;
+    const returning = this.cast && kind === WoundKind.exit && surface?.part === -1;
+    const before = Gore6.splinters && this.family && (!this.cast || returning) && !this.scripted && this.onLoss
+      ? fittedStrips(on.woundCells) : undefined;
     on.wound(_hit);
-    // One release per contact. Exits, blast fragments and bone marks have
-    // their own surface treatments but don't multiply the particle burst.
+    // A round can take a previously exposed bridge with it on the way
+    // out. It still gets only one burst and one chance to lift a patch.
     if (this.family && !this.cast) {
       this.cast = true;
-      if (!this.scripted) this.onLoss?.(on, _hit);
+      if (!this.scripted) this.onLoss?.(on, _hit, before);
       this.ctx.fx?.castFlecks?.(_hit, this.scripted ? undefined : on);
-    }
+    } else if (before && returning) this.onLoss?.(on, _hit, before);
     _hit.family = undefined;
     _hit.travel = undefined;
     _hit.maxRadius = undefined;

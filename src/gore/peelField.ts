@@ -1,4 +1,5 @@
 import { Matrix4, Vector3 as V } from 'three';
+import { brokenStrips, type FittedStrips } from '../characters/anatomy/fractureStrip';
 import { WoundKind } from '../characters/anatomy/wounds';
 import type { Island } from '../characters/anatomy/islandShape';
 import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WorldFireSystem, type WoundHit } from '../core/contracts';
@@ -12,6 +13,7 @@ import { flashMaterial, heatAtRoots, heatMaterial, peelHeatEnabled } from './pee
 import { PeelMesh } from './peelMesh';
 import { PeelMotion, type ContactPlane } from './peelMotion';
 import { extractSurface, type SurfaceFrame } from './peelSurface';
+import { Splinter } from './splinter';
 import { wetFields } from './wetBindings';
 import type { Support } from './wetContact';
 import type { Flesh } from './wounds';
@@ -50,6 +52,13 @@ interface Lift extends LiftSource {
   plane?: ContactPlane;
   motion: IslandMotion;
   surface: IslandMesh;
+  ink: number;
+}
+interface Chip {
+  support: [Receiver];
+  plane?: ContactPlane;
+  motion: Splinter;
+  frame: Pick<SurfaceFrame, 'width' | 'length'>;
   ink: number;
 }
 interface Receiver {
@@ -92,6 +101,7 @@ function pose(who: Flesh, bone: number): boolean {
 export class PeelField {
   private readonly pieces: Patch[] = [];
   private readonly lifted: Lift[] = [];
+  private readonly chips: Chip[] = [];
   private candidate?: LiftSource;
   private candidateAt = -1;
   private pending: Source | undefined;
@@ -105,15 +115,16 @@ export class PeelField {
 
   get count(): number { return this.pieces.length; }
   get liftedCount(): number { return this.lifted.length; }
+  get splinterCount(): number { return this.chips.length; }
 
   private detail(): number {
-    if ((!Gore6.fabric && !Gore6.islands) || !Gore6.tissue || !DevFlags.tornSurfaces || !DevFlags.underSkin ||
+    if ((!Gore6.fabric && !Gore6.islands && !Gore6.splinters) || !Gore6.tissue || !DevFlags.tornSurfaces || !DevFlags.underSkin ||
         !DevFlags.layeredWounds || DevFlags.insideCap < 1) return 0;
     const render = this.ctx.render;
     return render?.dynamicResolution?.starved ? 0 : render?.qualityLevel ?? 0;
   }
 
-  hit(who: PatchOwner, hit: WoundHit): void {
+  hit(who: PatchOwner, hit: WoundHit, before?: FittedStrips): void {
     const quality = this.detail();
     if (!quality || !hit.family || !who.mesh || !hit.point || !(hit.radius > 0 && hit.depth > 0) || hit.bone < 0 || hit.bone > 16 ||
         hit.bone === 3 || hit.bone === 4 || !this.ctx.render.camera) return;
@@ -123,6 +134,10 @@ export class PeelField {
     const heavy = hit.family === Family.heavy || hit.family === Family.blast;
     const edge = hit.kind === WoundKind.gash && hit.family === Family.edge && hit.along && (hit.length ?? 0) > 0.047;
     const load = Math.min(1.72, hit.radius * 15 + hit.depth * 3.6 + (heavy || edge ? 0.41 : 0.12));
+    if (hit.kind === WoundKind.exit && before) {
+      if (Gore6.splinters && quality >= 2 && distance < 4.8 ** 2) this.breakStrips(who, hit, before, load, quality);
+      return;
+    }
     const epoch = who.epoch ?? 0;
     // A flame or a surface arc heats the material it actually touches.
     // A projectile carrying energy can still deliver its normal impulse.
@@ -134,6 +149,14 @@ export class PeelField {
         if (p.who === who && p.epoch === epoch && p.frame.bone === hit.bone) flashMaterial(p.motion, hit);
       }
       if (hit.kind === WoundKind.burn || hit.kind === WoundKind.sear) return;
+    }
+    if (Gore6.splinters && quality >= 2 && hit.kind <= WoundKind.gash) {
+      for (const { motion } of this.chips) {
+        if (motion.centre.distanceToSquared(hit.point) <= (motion.radius + hit.radius) ** 2) {
+          motion.strike(hit.point, hit.travel ?? hit.dir, load);
+        }
+      }
+      if (before && distance < 4.8 ** 2) this.breakStrips(who, hit, before, load, quality);
     }
     let lifting = false;
     if (Gore6.islands && quality >= 2 && hit.kind <= WoundKind.gash) {
@@ -240,15 +263,17 @@ export class PeelField {
   }
 
   blast(center: V, radius: number, strength: number, band?: RadialBand): void {
-    if ((!this.pieces.length && !this.lifted.length) || !(radius > 0 && strength > 0)) return;
-    for (const p of this.lifted) {
-      if (band && p.support[0].wave === band.id) continue;
+    if ((!this.pieces.length && !this.lifted.length && !this.chips.length) || !(radius > 0 && strength > 0)) return;
+    const kickOne = (p: Lift | Chip) => {
+      if (band && p.support[0].wave === band.id) return;
       const d = dir.subVectors(p.motion.centre, center).length();
-      if (d >= radius || (band && (d < band.inner || d > band.outer))) continue;
+      if (d >= radius || (band && (d < band.inner || d > band.outer))) return;
       p.support[0].wave = band?.id;
       const kick = Math.min(2.8, Math.sqrt(strength) * 0.31) * Math.sqrt(1 - d / radius);
       if (kick > 0.12) p.motion.strike(center, dir, kick, true);
-    }
+    };
+    for (const p of this.lifted) kickOne(p);
+    for (const p of this.chips) kickOne(p);
     for (const p of this.pieces) {
       let d = radius, bands = 0;
       for (let b = 0; b < 2; b++) {
@@ -306,7 +331,21 @@ export class PeelField {
       ink: unit((1 - src.dry) * (1 - burn) * Math.min(0.14, patch.radius * 5)) });
   }
 
-  private ground(p: Patch | Lift, b: number, dt: number): ContactPlane | undefined {
+  private breakStrips(who: Flesh, hit: WoundHit, before: FittedStrips, load: number, quality: number): void {
+    if (!who.skinMaterial || !who.woundCells || !pose(who, hit.bone)) return;
+    const strips = brokenStrips(before, who.woundCells, hit.bone);
+    if (!strips) return;
+    const dry = hit.surface && Gore6.aging && DevFlags.dryFlesh ? unit(who.dryAt?.(hit.surface) ?? 0) : 0;
+    const burn = unit(who.burn ?? 0);
+    for (const strip of strips) {
+      const motion = new Splinter(before, strip, current, who.skinMaterial, load, hit.travel ?? hit.dir, dry, burn);
+      if (this.chips.length >= (quality > 2 ? 4 : 2)) this.removeChip(0);
+      this.ctx.render.scene.add(motion.mesh);
+      this.chips.push({ motion, frame: motion, support: [receiver()], ink: (1 - dry) * (1 - burn) * 0.065 });
+    }
+  }
+
+  private ground(p: Patch | Lift | Chip, b: number, dt: number): ContactPlane | undefined {
     const m = p.motion, f = p.support[b]!, plane = f.plane;
     const physics = this.ctx.physics;
     if (!physics?.raycastInto) return;
@@ -354,7 +393,7 @@ export class PeelField {
     }
     // Reuse the support plane. A fire cell lookup visits a neighbourhood
     // of the grid, so allow only one per frame across all loose material.
-    if (!held) {
+    if (!held && !(m instanceof Splinter)) {
       const fire = this.floorFire;
       if (!fire || !f.supported || Math.abs(dir.subVectors(leaf.centre, plane.point).dot(plane.normal)) > 0.041) {
         m.heat?.underfoot(b, 0);
@@ -368,7 +407,7 @@ export class PeelField {
     return f.supported ? plane : undefined;
   }
 
-  private stamp(p: Patch | Lift, b: number): void {
+  private stamp(p: Patch | Lift | Chip, b: number): void {
     const m = p.motion, f = p.support[b]!, plane = f.plane, leaf = m.leaves[b]!;
     if (!Gore6.transfer || !f.supported || f.printed || p.ink < 0.046 || leaf.contact < 0.86 || !this.ctx.render.decals?.rub) return;
     const wet = wetFields.get(this.ctx.physics);
@@ -377,7 +416,8 @@ export class PeelField {
     if (travel.lengthSq() < 1e-7) travel.copy(m.side).projectOnPlane(plane.normal);
     if (travel.lengthSq() < 1e-7) return;
     travel.normalize();
-    const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink) * (1 - (m.heat?.dry[b] ?? 0));
+    const dry = m instanceof Splinter ? 0 : m.heat?.dry[b] ?? 0;
+    const amount = Math.min(m.rigid ? 0.065 : 0.11, p.ink) * (1 - dry);
     if (amount < 0.046) return;
     f.printed = true;
     p.ink -= amount;
@@ -387,7 +427,7 @@ export class PeelField {
   }
 
   update(dt: number): void {
-    if ((!this.pending && !this.pieces.length && !this.candidate && !this.lifted.length) || !(dt > 0)) return;
+    if ((!this.pending && !this.pieces.length && !this.candidate && !this.lifted.length && !this.chips.length) || !(dt > 0)) return;
     const detail = this.detail();
     if (!detail) { this.clear(); return; }
     const cap = detail > 2 ? 4 : detail > 1 ? 2 : 1;
@@ -403,17 +443,19 @@ export class PeelField {
     }
     while (this.pieces.length > cap) this.remove(0);
     while (this.lifted.length > max) this.removeLift(0);
+    const chips = Gore6.splinters && detail >= 2 ? cap : 0;
+    while (this.chips.length > chips) this.removeChip(0);
     this.probes = detail >= 3 ? 4 : 2;
     const thermal = peelHeatEnabled();
     const fire = thermal && detail > 1 ? this.ctx.world?.objects?.fire : undefined;
     this.floorFire = fire?.activeCount ? fire : undefined;
     this.checkedFire = false;
     const eye = this.ctx.render.camera.position;
-    const size = this.pieces.length, total = size + this.lifted.length;
+    const size = this.pieces.length, joins = size + this.lifted.length, total = joins + this.chips.length;
     for (let i = 0; i < total; i++) {
       const index = (i + this.cursor) % total;
       if (index >= size) {
-        const l = this.lifted[index - size]!;
+        const l = index < joins ? this.lifted[index - size]! : this.chips[index - joins]!;
         l.plane = this.ground(l, 0, dt);
         continue;
       }
@@ -422,6 +464,15 @@ export class PeelField {
       p.planes[1] = p.motion.held === 3 ? p.planes[0] : this.ground(p, 1, dt);
     }
     this.cursor = total ? (this.cursor + Math.ceil(cap / 2)) % total : 0;
+    for (let i = this.chips.length - 1; i >= 0; i--) {
+      const p = this.chips[i]!, m = p.motion;
+      if (m.age > 7.5 || m.centre.distanceToSquared(eye) > 9.6 ** 2) {
+        this.removeChip(i);
+        continue;
+      }
+      m.update(dt, p.plane);
+      if (m.leaf.contact) this.stamp(p, 0);
+    }
     for (let i = this.lifted.length - 1; i >= 0; i--) {
       const p = this.lifted[i]!, m = p.motion;
       if (m.away > 8 || m.age > 10 || m.centre.distanceToSquared(eye) > 10 ** 2 ||
@@ -461,6 +512,10 @@ export class PeelField {
     this.lifted[i]!.surface.dispose();
     this.lifted.splice(i, 1);
   }
+  private removeChip(i: number): void {
+    this.chips[i]!.motion.dispose();
+    this.chips.splice(i, 1);
+  }
   clear(): void {
     this.floorFire = undefined;
     this.pending = undefined;
@@ -469,5 +524,6 @@ export class PeelField {
     this.cursor = 0;
     while (this.pieces.length) this.remove(this.pieces.length - 1);
     while (this.lifted.length) this.removeLift(this.lifted.length - 1);
+    while (this.chips.length) this.removeChip(this.chips.length - 1);
   }
 }

@@ -69,9 +69,9 @@ export default async function head(page, { outDir }) {
       };
     }
     const report = fabric.hit.bind(fabric);
-    fabric.hit = (who, h) => {
+    fabric.hit = (who, h, before) => {
       const prior = fabric.pending;
-      report(who, h);
+      report(who, h, before);
       fits.push({ bone: h.bone, kind: h.kind, radius: h.radius, family: h.family, gate: fabric.detail(),
         surface: h.surface?.point?.toArray(), dir: h.dir.toArray(), queued: prior !== fabric.pending });
     };

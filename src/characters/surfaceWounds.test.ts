@@ -64,6 +64,47 @@ describe('precise surface wear', () => {
     expect(book.radius(0)).toBeCloseTo(0.01846, 6);
   });
 
+  it('preserves a torn opening when the next hit crosses it on the way out, including after recycling', () => {
+    const { data, book, hit } = fixture();
+    for (let i = 0; i < 4; i++) book.add(hit, true, 11);
+    const c = book.cells[0]!;
+    const old = { radius: c.radius, depth: c.depth, tear: c.tear, slot: c.slot, kind: c.kind };
+    const exit = { ...hit, cx: hit.cx + 0.008, kind: WoundKind.exit, radius: 0.018, depth: 0.035 };
+    for (let i = 4; i < 7; i++) {
+      book.refit = false;
+      book.add(exit, true, 11);
+      expect(book.struck).toBe(old.slot);
+      expect(book.refit).toBe(true);
+      expect(book.cells).toHaveLength(1);
+      expect(c).toMatchObject({ ...old, hits: i + 1 });
+      expect(book.kind(i)).toBe(WoundKind.exit);
+      expect(data[i * 12]).toBeCloseTo(exit.cx);
+      expect(book.radius(i)).toBeCloseTo(exit.radius);
+    }
+    expect(c.fracture).toBeGreaterThan(0.6);
+    for (let i = 0; i < MAX_WOUNDS; i++) book.add({ ...hit, cx: i + 1 }, true, 11);
+    expect(c.visible).toBe(true);
+    const restored = fixture();
+    restored.data.set(data);
+    restored.book.load(book.save());
+    restored.book.add(exit, true, 11);
+    const next = restored.book.cells[0]!;
+    expect(next).toMatchObject({ hits: 8, radius: old.radius, depth: old.depth, tear: 3, visible: true });
+    expect(restored.book.kind(next.slot)).toBe(old.kind);
+    expect(restored.book.kind(MAX_WOUNDS - 1)).toBe(WoundKind.exit);
+  });
+
+  it('preserves separate exits on the opposite face and a different joint', () => {
+    const { book, hit } = fixture();
+    for (let i = 0; i < 4; i++) book.add(hit, true, 11);
+    book.add({ ...hit, kind: WoundKind.exit, nz: -hit.nz }, true, 11);
+    book.add({ ...hit, kind: WoundKind.exit }, true, 12);
+    expect(book.cells).toHaveLength(3);
+    expect(book.cells[0]!).toMatchObject({ tear: 3, hits: 4, slot: 3 });
+    expect(book.cells[1]!).toMatchObject({ tear: 0, hits: 1, slot: 4 });
+    expect(book.cells[2]!).toMatchObject({ tear: 0, hits: 1, slot: 5 });
+  });
+
   it('rejects neighbours across thin parts, region boundaries, head, blade slots and gaps', () => {
     for (const patch of [{ nz: -1 }, { regions: WoundRegion.armR }, { regions: 33 }, { hx: 0.01 }, { cy: 0.08 }]) {
       const { book, hit } = fixture();

@@ -15,6 +15,7 @@ import { mulberry32 } from '../../core/math';
 import { bindEdges, type LooseEdge } from './looseMaterial';
 import { layStrata, writeStrata } from './strata';
 import { boneSections, BoneSection } from './boneSections';
+import { bindStrips, type Strip } from './fractureStrip';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
 import { bladeSections } from './kerf';
@@ -355,6 +356,7 @@ function patchNormals(p: Float32Array, faces: Uint32Array): THREE.BufferAttribut
 class TearBuilder {
   constructor(private readonly interior?: THREE.BufferGeometry) {}
   readonly edges: LooseEdge[] = [];
+  strips?: Strip[];
   private kerfs = 0;
   private count = 0;
   private used = 0;
@@ -581,7 +583,10 @@ class TearBuilder {
       if (this.interior && cell && cell.fracture > 0) {
         // Rigid end faces share the mesh and draw, outside every spring span.
         boneSections(this.interior, m, cell, (p, cortex, shade) => this.section(cell, p, cortex, shade),
-          (a, b, c) => this.triangle(a, b, c));
+          (a, b, c) => this.triangle(a, b, c),
+          Gore6.splinters ? (left, waist, right, threshold) => {
+            (this.strips ??= []).push({ cell, hits: cell.hits, threshold, ids: left.concat(waist, right) });
+          } : undefined);
       }
     }
   }
@@ -771,7 +776,9 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     }
   }
   if (edges) edges.push(...mesh.edges);
-  return mesh.finish();
+  const geometry = mesh.finish();
+  if (cells && Gore6.splinters) bindStrips(cells, geometry ?? undefined, mesh.strips);
+  return geometry;
 }
 
 /** The signed fracture channel tells the shader which rigid owner
@@ -827,6 +834,7 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;
+    if (!g && cells && Gore6.splinters) bindStrips(cells);
     if (patch) patch.geometry.dispose();
     if (g && fractured) sectionSources.set(inside, inside.geometry);
     else sectionSources.delete(inside);

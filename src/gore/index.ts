@@ -798,7 +798,7 @@ export class Gore implements GoreSystem {
     this.chunks.ensure();
     this.fabric = new PeelField(ctx);
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone),
-      (who, hit) => this.fabric.hit(who, hit));
+      (who, hit, before) => this.fabric.hit(who, hit, before));
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);

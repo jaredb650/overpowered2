@@ -187,7 +187,15 @@ export class SurfaceWoundBook extends WoundBook {
       const road = this.roadMark();
       if (road) road.until = now + 3.5;
     }
-    const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    // After a body turns a round may leave through a developed opening.
+    // Its exit still has a measured location. Keep the larger torn record
+    // in charge of the lining, pressure links and the hard ends beneath it.
+    const returning = Gore6.splinters && surface && wound.kind === WoundKind.exit && prior &&
+      prior.slot >= 0 && prior.tear && prior.radius >= wound.radius && DevFlags.layeredWounds &&
+      DevFlags.underSkin && DevFlags.tornSurfaces && !(wound.regions & (WoundRegion.cranial | WoundRegion.channel)) &&
+      !wound.hx && !wound.hy && !wound.hz;
+    const owner = returning ? prior.slot : i;
+    const cell = memory?.strike(prior, wound, surface, bone, owner, this.kind(owner) as WoundKindId, this.radius(owner), this.depth(owner));
     const shapes = this.anatomy?.volumes;
     let sweep = false;
     if (Gore6.tissue && Gore6.cutting && shapes && cell && bone >= 0 &&
@@ -221,10 +229,11 @@ export class SurfaceWoundBook extends WoundBook {
       if (shellOnly && bulk?.coupled) this.tissue.connect(bulk);
       if (Gore6.landing && this.lastTissueAt === now) this.primaryAt = now;
     }
-    this.contact = this.struck = memory ? i : -1;
+    this.contact = this.struck = memory ? owner : -1;
     if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
     else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
     if (line || this.incisions) this.score(cell, line || count === this.count);
+    if (returning && !this.refit) this.refit = this.lineRefit = true;
     this.retainPunctures();
   }
 

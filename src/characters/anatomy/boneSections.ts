@@ -39,6 +39,7 @@ interface End {
 }
 type Vertex = (bind: THREE.Vector3, cortex: number, shade: number) => number;
 type Face = (a: number, b: number, c: number) => void;
+type Bridge = (left: number[], waist: number[], right: number[], threshold: number) => void;
 
 /** Same radius and pin correction as the interior shader. Only rigid shells
  * on this bone participate, so every root uses its exact skin transform. */
@@ -140,7 +141,7 @@ function contours(g: THREE.BufferGeometry, m: Mouth, c: DamageCell, x: THREE.Vec
 /** Each section has its original perimeter, a splintered outer rim, and a
  * darker recessed core. A surviving strip of the shell shares the two
  * cap openings. At failure both ends seal separately. */
-export function boneSections(g: THREE.BufferGeometry, m: Mouth, c: DamageCell, vertex: Vertex, face: Face): void {
+export function boneSections(g: THREE.BufferGeometry, m: Mouth, c: DamageCell, vertex: Vertex, face: Face, bridge?: Bridge): void {
   const z = m.outward;
   const x = new V().crossVectors(z, Math.abs(z.y) < 0.9 ? new V(0, 1, 0) : new V(1, 0, 0)).normalize();
   const y = new V().crossVectors(z, x);
@@ -216,7 +217,8 @@ export function boneSections(g: THREE.BufferGeometry, m: Mouth, c: DamageCell, v
     }
     const b = ends.splice(partner, 1)[0]!;
     const mid = new V().lerpVectors(a.centre, b.centre, 0.5);
-    const held = f < 0.51 + c.boneIntegrity * 0.25 + 0.12 * Math.sin(phase + mid.y * 115);
+    const threshold = 0.51 + 0.12 * Math.sin(phase + mid.y * 115);
+    const held = f < threshold + c.boneIntegrity * 0.25;
     const left = cap(a, mid, held), right = cap(b, mid, held);
     if (!held) continue;
     // Opposing caps wind in reverse. Size the surviving strip from the
@@ -229,6 +231,7 @@ export function boneSections(g: THREE.BufferGeometry, m: Mouth, c: DamageCell, v
     const width = Math.min(left.width, right.width) * (0.13 - 0.17 * f);
     const waist = [0, 1, -1].map(side => add(tip.copy(mid)
       .addScaledVector(cross, width * side).addScaledVector(back, side ? width * 1.3 : 0), BoneSection.bridge, 0.51));
+    bridge?.(left.ids, waist, right.ids, threshold);
     for (let i = 0; i < 3; i++) {
       const j = (i + 1) % 3;
       face(left.ids[i]!, left.ids[j]!, waist[i]!); face(left.ids[j]!, waist[j]!, waist[i]!);

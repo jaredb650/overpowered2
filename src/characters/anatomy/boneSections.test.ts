@@ -10,6 +10,14 @@ import { buildInterior, measureBody, Part } from './build';
 import { EXTRA_ALL, EXTRA_STRATA, EXTRA_VOLUME } from './glsl';
 import { Family } from '../../gore/damageFamily';
 import { BoneSection } from './boneSections';
+import { brokenStrips, fittedStrips } from './fractureStrip';
+import { Splinter } from '../../gore/splinter';
+import { PeelField } from '../../gore/peelField';
+import { WoundPlanner } from '../../gore/wounds';
+import { wetFields } from '../../gore/wetBindings';
+import type { WetContacts } from '../../gore/wetContact';
+import type { Ctx, RayHit } from '../../core/contracts';
+import { Gore6 } from '../../core/gore6';
 import { WoundKind, WoundRegion } from './wounds';
 
 const raw = readFileSync('public/assets/characters/trooper.bin');
@@ -254,5 +262,133 @@ describe('Trooper hard layer continuity', () => {
     expect(read(c.root)).toEqual(broken);
     leg.release();
     expect(read(leg.root).points).toHaveLength(0);
+  });
+
+  it('releases only the strip that joined the two real contours, with a closed surface in the current pose', () => {
+    const c = repeat(thigh);
+    const prior = fittedStrips(c.woundCells)!;
+    expect(prior.strips).toHaveLength(1);
+    expect(brokenStrips(prior, c.woundCells, B.thighL)).toBeUndefined();
+    c.wound(thigh);
+    const lost = brokenStrips(prior, c.woundCells, B.thighL)!;
+    expect(lost).toHaveLength(1);
+    expect(brokenStrips(prior, c.woundCells, B.shinL)).toBeUndefined();
+    expect(fittedStrips(c.woundCells)).toBeUndefined();
+    expect(read(c.root).bridge).toBe(0);
+    const pose = new THREE.Matrix4().makeRotationZ(-0.51).setPosition(2, 0.13, -0.7);
+    const random = vi.spyOn(Math, 'random');
+    const m = new Splinter(prior, lost[0]!, pose, material, 0.5, thigh.dir, 0, 0);
+    try { expect(random).not.toHaveBeenCalled(); } finally { random.mockRestore(); }
+    const g = m.mesh.geometry;
+    const positions = g.attributes.position!;
+    const key = (i: number) => new THREE.Vector3().fromBufferAttribute(positions, i)
+      .toArray().map(x => Math.round(1e7 * x)).join(',');
+    const seams = new Map<string, number>();
+    const indices = g.index!.array;
+    for (let i = 0; i < indices.length; i += 3) for (let j = 0; j < 3; j++) {
+      const a = key(indices[i + j]!), b = key(indices[i + (j + 1) % 3]!);
+      const pair = a < b ? a + '/' + b : b + '/' + a;
+      seams.set(pair, (seams.get(pair) ?? 0) + (a < b ? 1 : -1));
+    }
+    expect(seams.size).toBe(indices.length / 2);
+    expect([...seams.values()].every(v => v === 0)).toBe(true);
+    const vertices = Array.from({ length: positions.count }, (_, i) =>
+      new THREE.Vector3().fromBufferAttribute(positions, i).add(m.centre));
+    for (const id of lost[0]!.ids) {
+      const old = new THREE.Vector3().fromBufferAttribute(prior.geometry.attributes.position!, id).applyMatrix4(pose);
+      expect(vertices.some(p => p.distanceTo(old) < 1e-7)).toBe(true);
+    }
+    m.dispose();
+  });
+
+  it('keeps both joins on one detached shin independent of the intact copy and each other', () => {
+    const c = repeat(shin);
+    const leg = c.spawnSevered(B.shinL) as SeveredPart;
+    c.hideLimb(B.shinL);
+    const prior = fittedStrips(leg.woundCells)!;
+    expect(prior.strips).toHaveLength(2);
+    leg.wound(shin);
+    const lost = brokenStrips(prior, leg.woundCells, B.shinL)!;
+    expect(lost).toHaveLength(2);
+    expect(lost[0]!.ids.some(id => lost[1]!.ids.includes(id))).toBe(false);
+    c.restoreLimb(B.shinL);
+    expect(brokenStrips(prior, c.woundCells, B.shinL)).toBeUndefined();
+    expect(fittedStrips(c.woundCells)!.strips).toHaveLength(2);
+    leg.release();
+  });
+
+  it.each([30, 60, 120])('passes one planner contact to the floor at %i Hz and limits each outward wave to one response', rate => {
+    const scene = new THREE.Scene(), c = repeat(thigh);
+    scene.add(c.root);
+    const rub = vi.fn(), impression = vi.fn(() => true);
+    const eye = new THREE.Vector3(0, 1.1, 2);
+    const raycastInto = vi.fn((p: THREE.Vector3, _: THREE.Vector3, dist: number, _mask: number, out: RayHit) => {
+      out.distance = p.y;
+      out.normal.set(0, 1, 0);
+      out.point.set(p.x, 0, p.z);
+      return p.y > 0 && p.y < dist;
+    });
+    const ctx = { render: { scene, camera: { position: eye }, qualityLevel: 3, decals: { rub } },
+      physics: { raycastInto }, time: { frame: 0 }, player: { eye }, fx: { bloodHit() {} }, audio: { play() {} } } as unknown as Ctx;
+    wetFields.set(ctx.physics, { impression, deposits: 0, id: () => 1 } as unknown as WetContacts);
+    const field = new PeelField(ctx);
+    const planner = new WoundPlanner(ctx, () => false, () => {}, field.hit.bind(field));
+    planner.onBody(c, { type: 'bullet', source: 'smg', point: thigh.point, bone: thigh.bone, surface: thigh.surface,
+      dir: thigh.dir, amount: 5, force: 1 }, 0.2);
+    expect(field.splinterCount).toBe(1);
+    const chip = scene.getObjectByName('fracture-strip') as THREE.Mesh;
+    const dispose = vi.spyOn(chip.geometry, 'dispose');
+    const advance = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        const before = raycastInto.mock.calls.length;
+        ctx.time.frame++;
+        field.update(1 / rate);
+        expect(raycastInto.mock.calls.length - before).toBeLessThanOrEqual(4);
+      }
+    };
+    advance(rate);
+    expect(chip.position.y).toBeLessThan(0.022);
+    expect(chip.position.y).toBeGreaterThan(0);
+    expect(impression).toHaveBeenCalledTimes(1);
+    expect(rub).toHaveBeenCalledTimes(1);
+    const m = (field as unknown as { chips: { motion: Splinter }[] }).chips[0]!.motion;
+    const band = { id: 7, inner: 0.04, outer: 0.37 };
+    const from = chip.position.clone().add(new THREE.Vector3(0.04, -0.13, 0));
+    field.blast(from, 0.9, 39, band);
+    const rising = m.velocity.clone();
+    expect(rising.y).toBeGreaterThan(1);
+    field.blast(from, 0.9, 39, band);
+    expect(m.velocity).toEqual(rising);
+    advance(rate);
+    expect(impression).toHaveBeenCalledTimes(1);
+    expect(m.rest).toBeGreaterThan(0.15);
+    advance(6 * rate);
+    expect(field.splinterCount).toBe(0);
+    expect(chip.parent).toBeNull();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    field.clear();
+    dispose.mockRestore();
+  });
+
+  it('cannot emit a second piece on refit, restore or a fresh actor, or when disabled', () => {
+    const c = repeat(thigh);
+    const first = fittedStrips(c.woundCells)!;
+    const save = c.snapshot();
+    c.openPatch(B.chest, bindPositions[B.chest]!, 0.05);
+    expect(brokenStrips(first, c.woundCells, B.thighL)).toBeUndefined();
+    c.reset();
+    c.restore(save);
+    c.setLod(0, true);
+    c.wound(thigh);
+    expect(brokenStrips(first, c.woundCells, B.thighL)).toBeUndefined();
+    const prior = Gore6.splinters;
+    Gore6.splinters = false;
+    try {
+      const ref = repeat(thigh);
+      expect(fittedStrips(ref.woundCells)).toBeUndefined();
+      expect(read(ref.root).bridge).toBe(3);
+      ref.wound(thigh);
+      expect(read(ref.root).bridge).toBe(0);
+    } finally { Gore6.splinters = prior; }
   });
 });
