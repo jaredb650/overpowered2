@@ -30,8 +30,9 @@ import {
   PROVING_QUAD_YAW,
 } from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
-import { canHijackVehicles, HIJACK_MAP, type DriveVehicleId } from './types';
-import { underTracks } from './impact';
+import { canHijackVehicles, HIJACK_MAP, type DriveVehicleDef, type DriveVehicleId } from './types';
+import { TrackCrush, underTracks } from './impact';
+import { releasePanels } from './panels';
 import { DriveableVehicle, type DriveSpawnOptions } from './vehicle';
 import { mountOfVehicle } from '../../enemies/aiWorld';
 
@@ -120,7 +121,7 @@ export class DriveableManager {
   readonly vehicles: DriveableVehicle[] = [];
   /** Vehicles The Sandbox's terminals spawned (src/proving), oldest first: `spawnCapped` keeps their number down. */
   private readonly capped: DriveableVehicle[] = [];
-  private readonly crushed: { root: THREE.Group; age: number }[] = [];
+  private readonly crushed: { effect: TrackCrush; hull: DriveVehicleDef; age: number }[] = [];
   private hijackHoldId = -1;
   private hijackHoldElapsed = 0;
   private reboardCooldown = 0;
@@ -353,7 +354,12 @@ export class DriveableManager {
   }
 
   /** Both friendly and hostile tanks can roll over exposed, lighter chassis. */
-  crushUnderTracks(at: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }, hostile = false): void {
+  crushUnderTracks(at: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }, hostile = false): boolean {
+    let contact = false;
+    for (const scrap of this.crushed) {
+      const { root } = scrap.effect;
+      if (underTracks(at, yaw, tank, root.position, root.rotation.y, scrap.hull)) scrap.effect.press(at, yaw, tank);
+    }
     for (const v of this.vehicles) {
       if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica || v.def.mass >= 8
         || v.def.category === 'jet' || v.def.category === 'helicopter' || !v.phys.grounded) continue;
@@ -367,30 +373,35 @@ export class DriveableManager {
         this.ctx.player.push(new THREE.Vector3(Math.cos(yaw) * 5, 9, -Math.sin(yaw) * 5));
         this.ctx.hud.feed(`${v.def.name} CRUSHED — EJECTED!`, '#ff4a3a');
       }
-      v.dispose();
+      v.dispose(true);
       // No collision or boarding once the tracks bite. Keep only a short-lived visual shell.
       this.ctx.render.scene.add(root);
-      this.crushed.push({ root, age: 0 });
+      const effect = new TrackCrush(this.ctx, root, at, v.model.wheelsFront);
+      effect.press(at, yaw, tank);
+      this.crushed.push({ effect, hull: v.def, age: 0 });
+      contact = true;
       this.ctx.audio.play('metal_groan', { position: v.position, pitch: 0.7 });
-      this.ctx.fx.sparks(v.position, new THREE.Vector3(0, 1, 0), 32, 0xffbd60);
     }
+    return contact;
   }
 
   private stepCrushing(dt: number): void {
     for (const v of this.vehicles) {
       if (!v.alive || v.remoteHidden || v.isRemoteDriven || v.coopParkedReplica
         || v.def.category !== 'tracked' || !v.phys.grounded || v.speed < 2.2) continue;
-      this.crushUnderTracks(v.position, v.yaw, v.def);
-      this.ctx.enemies.vehicles?.crushUnderTracks?.(v.position, v.yaw, v.def);
+      const local = this.crushUnderTracks(v.position, v.yaw, v.def);
+      const enemy = this.ctx.enemies.vehicles?.crushUnderTracks?.(v.position, v.yaw, v.def);
+      if (local || enemy) v.rideOver();
     }
     for (let i = this.crushed.length - 1; i >= 0; --i) {
       const scrap = this.crushed[i]!;
       scrap.age += dt;
-      const t = THREE.MathUtils.smoothstep(scrap.age, 0, 0.22);
-      scrap.root.scale.set(1 + t * 0.12, 1 - t * 0.87, 1 + t * 0.06);
-      if (scrap.age > 11) scrap.root.position.y -= dt;
+      const { root } = scrap.effect;
+      scrap.effect.update(dt);
+      if (scrap.age > 11) root.position.y -= dt * 4;
       if (scrap.age >= 12) {
-        scrap.root.removeFromParent();
+        releasePanels(root);
+        root.removeFromParent();
         this.crushed.splice(i, 1);
       }
     }
@@ -728,7 +739,10 @@ export class DriveableManager {
     this.clearPrompt();
     for (const v of this.vehicles) v.dispose();
     this.vehicles.length = 0;
-    for (const scrap of this.crushed) scrap.root.removeFromParent();
+    for (const scrap of this.crushed) {
+      releasePanels(scrap.effect.root);
+      scrap.effect.root.removeFromParent();
+    }
     this.crushed.length = 0;
     this.capped.length = 0;
     this.hijackHoldId = -1;

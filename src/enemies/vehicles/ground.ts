@@ -26,6 +26,7 @@ import { Mount } from './mount';
 import { GROUND_ENGINES } from './sounds';
 import { Vehicle, type PartState } from './vehicle';
 import { Wreck, type Flung } from './wreck';
+import { dentHull, releasePanels } from '../../vehicles/drive/panels';
 import { cutAir, makeAirSpeaker, sayAir, type AirSpeaker } from '../outpost/chatter/airRadio';
 
 /** What the mission or the lab asks for. */
@@ -807,7 +808,10 @@ export class GroundVehicle extends Vehicle {
   }
 
   /** Called whenever health drops, to see if that was the moment it caught. */
-  override take(amount: number, part: PartState | null, source: string, point: THREE.Vector3): void {
+  override take(amount: number, part: PartState | null, source: string, point: THREE.Vector3, contact = point): void {
+    if (this.alive && amount >= 10 && contact !== this.position) {
+      dentHull(this.sys.ctx, this.model, this.def, this.def.roof, this.def.armoured, contact, amount / (this.def.health * 0.16));
+    }
     super.take(amount, part, source, point);
     if (!this.alive || this.def.armoured || this.fireLeft >= 0) return;
     if (this.health > this.def.health * SOFT_FIRE_AT) return;
@@ -967,7 +971,7 @@ export class GroundVehicle extends Vehicle {
   }
 
   /** A mission moved on, or a run ended. Nothing is scored. */
-  remove(): void {
+  remove(keepShell = false): void {
     const { sys, model } = this;
     if (this.retired) return;
     this.alive = false;
@@ -979,6 +983,7 @@ export class GroundVehicle extends Vehicle {
       this.rider = null;
     }
     for (const c of this.releaseColliders()) sys.ctx.physics.world.removeCollider(c, true);
+    if (!keepShell) releasePanels(model.root);
     model.root.removeFromParent();
   }
 }

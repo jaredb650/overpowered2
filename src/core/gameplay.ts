@@ -1210,7 +1210,7 @@ export interface VehicleTargets {
   /** Ejects enemy crew cleanly (updating wave queues safely), retires the enemy vehicle, and returns its transform for takeover. */
   hijack?(vehicleId: number, localDriver?: boolean): HijackClaim | null;
   /** Crush lighter vehicles and wrecks under a moving tank. */
-  crushUnderTracks?(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void;
+  crushUnderTracks?(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): boolean;
   pushWrecks?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number): number;
   /** Resolves a high-speed ram or kamikaze collision between a player vehicle and live enemy vehicles. */
   vehicleRam?(center: THREE.Vector3, radius: number, velocity: THREE.Vector3, mass: number, source: string): { hit: boolean; armored: boolean; killed: boolean; point: THREE.Vector3 } | null;

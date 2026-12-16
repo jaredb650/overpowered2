@@ -4,6 +4,8 @@ import { lookup } from '../../audio/catalog';
 import { OUTPOST } from '../../campaign/missions/outpost';
 import type { AiWorld } from '../../enemies/aiWorld';
 import { Fleet } from '../../enemies/vehicles/models';
+import { VEHICLES } from '../../enemies/vehicles/data';
+import { Wreck } from '../../enemies/vehicles/wreck';
 import { capturedKind, hullFlags, hullHealth, HIJACK_MAP } from './types';
 import { VehicleSystem } from '../../enemies/vehicles';
 import type { Action, Ctx, RayHit } from '../../core/contracts';
@@ -384,7 +386,15 @@ describe('vehicle handoff and hull damage', () => {
     tank.phys.speed = 7;
     for (let i = 0; i < 6; i++) mgr.update(0.05, true);
     expect(v.alive).toBe(false);
-    expect(v.model.root.scale.y).toBeLessThan(0.2);
+    // The pressure wave moves across the shell. The vehicle transform is never squashed.
+    expect(v.model.root.scale.toArray()).toEqual([1, 1, 1]);
+    mgr.crushUnderTracks(v.position, tank.yaw, tank.def);
+    const visible = new THREE.Box3();
+    v.model.root.updateMatrixWorld(true);
+    v.model.body.traverseVisible(obj => {
+      if (obj instanceof THREE.Mesh) visible.union(new THREE.Box3().setFromObject(obj, true));
+    });
+    expect(visible.max.y).toBeLessThan(0.75);
     expect(removeCollider).toHaveBeenCalledTimes(1);
     expect([tank.alive, adjacent.alive, above.alive]).toEqual([true, true, true]);
     mgr.clear();
@@ -416,6 +426,117 @@ describe('vehicle handoff and hull damage', () => {
     expect(meshes[i]!.geometry.getAttribute('position').array).not.toEqual(original[i]!.getAttribute('position').array);
     mgr.clear();
     expect(meshes[i]!.geometry).toBe(original[i]);
+  });
+
+  it.each([1, -1])('buckles the struck corner and sheds the near wheel from side %i', direction => {
+    const { mgr } = setup();
+    const victim = mgr.spawn('jackal', new THREE.Vector3(), 0);
+    const copy = mgr.spawn('jackal', new THREE.Vector3(16, 0, 0), 0);
+    const rig = victim.model;
+    const side = (sign: number) => rig.wheelsFront.find(w => sign * w.position.x > 0)!;
+    const near = side(direction), far = side(-direction);
+    const start = near.position.clone();
+    const panels = rig.meshes.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+    const originals = panels.map(m => m.geometry);
+    const tank = DRIVE_VEHICLES.aegis;
+    mgr.crushUnderTracks(new THREE.Vector3(4 * direction, 0, 0), -direction * Math.PI / 2, tank);
+    const heights = () => {
+      const h = [0, 0];
+      rig.root.updateMatrixWorld(true);
+      rig.body.traverseVisible(obj => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const pos = obj.geometry.attributes.position;
+        const p = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+          if (Math.abs(p.x) < 0.8) continue;
+          const j = p.x * direction > 0 ? 0 : 1;
+          h[j] = Math.max(h[j], p.y);
+        }
+      });
+      return h;
+    };
+    const [low, high] = heights();
+    expect(low).toBeLessThan(high - 0.4);
+    mgr.crushUnderTracks(new THREE.Vector3(8 * direction, 0, 0), -direction * Math.PI / 2, tank);
+    expect(heights()).toEqual([low, high]);
+    mgr.update(0.12, false);
+    expect(near.position.distanceTo(start)).toBeGreaterThan(0.3);
+    expect(far.position.z).toBeCloseTo(start.z);
+    mgr.crushUnderTracks(new THREE.Vector3(), -direction * Math.PI / 2, tank);
+    expect(heights()[1]).toBeLessThan(high * 0.65);
+    expect(copy.alive).toBe(true);
+    const i = panels.findIndex((m, j) => m.geometry !== originals[j]);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const disposed = vi.fn();
+    panels[i].geometry.addEventListener('dispose', disposed);
+    mgr.clear();
+    expect(disposed).toHaveBeenCalledOnce();
+    expect(panels[i].geometry).toBe(originals[i]);
+  });
+
+  it('folds the middle of a truck wreck and leaves the ends standing until a second pass', () => {
+    const { ctx, materials, fleet, mgr } = setup();
+    const models = new Fleet(materials, ctx.render.scene);
+    const { root, body } = models.ground('truck');
+    root.visible = true;
+    models.scorch(root);
+    const def = VEHICLES.truck;
+    const wreck = new Wreck(fleet, root, [], def.wreck, def.halfWidth, def.halfLength, null, true);
+    const mesh = body.children.find((obj): obj is THREE.Mesh => obj instanceof THREE.Mesh)!;
+    const original = mesh.geometry;
+    const height = (from: number, to: number) => {
+      let top = 0;
+      const p = new THREE.Vector3();
+      root.updateMatrixWorld(true);
+      body.traverseVisible(obj => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const pos = obj.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+          if (p.z > from && p.z < to) top = Math.max(top, p.y);
+        }
+      });
+      return top;
+    };
+    const cab = height(2.8, 4);
+    expect(cab).toBeGreaterThan(1);
+    wreck.press(new THREE.Vector3(), Math.PI / 2, DRIVE_VEHICLES.aegis);
+    expect(wreck.flattened).toBe(true);
+    expect(mesh.geometry).not.toBe(original);
+    expect(height(-1, 1)).toBeLessThan(1.2);
+    expect(height(2.8, 4)).toBeGreaterThan(cab * 0.8);
+    wreck.press(new THREE.Vector3(0, 0, 3), Math.PI / 2, DRIVE_VEHICLES.aegis);
+    expect(height(2.8, 4)).toBeLessThan(cab * 0.6);
+    expect(height(-1, 1)).toBeLessThan(1.2);
+    wreck.dispose();
+    expect(mesh.geometry).toBe(original);
+    mgr.clear();
+  });
+
+  it('keeps a fourth impact localized on a rotated chassis without denting its twin', () => {
+    const { mgr } = setup();
+    const v = mgr.spawn('jackal', new THREE.Vector3(), Math.PI / 2);
+    const twin = mgr.spawn('jackal', new THREE.Vector3(10, 0, 0), 0);
+    const meshes = (vehicle: DriveableVehicle) => vehicle.model.meshes.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+    const clean = meshes(twin).map(m => m.geometry);
+    for (let i = 0; i < 3; i++) v.absorbDamage(105, new THREE.Vector3(2.4, 1, -0.95), false, 'heavy');
+    const struckWheel = v.model.wheelsFront.find(w => w.position.x > 0)!;
+    expect(struckWheel.rotation.z).toBeGreaterThan(0);
+    expect(v.model.wheelsFront.find(w => w.position.x < 0)!.rotation.z).toBeCloseTo(0);
+    const shell = meshes(v).find((m, i) => m.geometry !== clean[i] && m.geometry.attributes.position.count > 500)!;
+    const before = shell.geometry.attributes.position.array.slice();
+    v.absorbDamage(105, new THREE.Vector3(-2.4, 0.95, 0.92), false, 'heavy');
+    const after = shell.geometry.attributes.position.array;
+    let moved = 0;
+    for (let i = 0; i < before.length; i += 3) {
+      if (before[i] === after[i] && before[i + 1] === after[i + 1] && before[i + 2] === after[i + 2]) continue;
+      moved++;
+      expect(before[i + 2]).toBeLessThan(0);
+    }
+    expect(moved).toBeGreaterThan(5);
+    expect(meshes(twin).every((m, i) => m.geometry === clean[i])).toBe(true);
+    mgr.clear();
   });
 
   it('sweeps a descending helicopter from the last belly height across a thin roof', () => {

@@ -259,6 +259,8 @@ export interface VehiclePhysicsState {
   /** Instantaneous wall/ground crash speed from this physics tick (0 when clean). */
   crashImpact: number;
   readonly crashNormal: THREE.Vector3;
+  readonly crashPoint: THREE.Vector3;
+  hasCrashPoint: boolean;
   /** Instantaneous speed of a destructible wall/building smashed through on this tick (0 when none). */
   ramBreachImpact: number;
   readonly ramBreachPoint: THREE.Vector3;

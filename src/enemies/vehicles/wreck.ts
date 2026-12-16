@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { EmitterHandle, LoopHandle, PlayerSystem } from '../../core/contracts';
 import { rand } from '../../core/math';
+import { TrackCrush } from '../../vehicles/drive/impact';
+import { releasePanels } from '../../vehicles/drive/panels';
 import type { WreckDef } from './data';
 import type { VehicleSystem } from './index';
 
@@ -148,6 +150,14 @@ export class Wreck {
   }
 
   flattened = false;
+  private crush?: TrackCrush;
+
+  press(center: THREE.Vector3, yaw: number, tank: { halfWidth: number; halfLength: number }): void {
+    if (this.keep || this.carried) return;
+    this.flatten();
+    this.crush ??= new TrackCrush(this.sys.ctx, this.root, center);
+    this.crush.press(center, yaw, tank);
+  }
 
   flatten(): void {
     if (this.flattened || this.keep || this.carried) return;
@@ -368,10 +378,7 @@ export class Wreck {
 
   update(dt: number): void {
     this.clock += dt;
-    if (this.flattened) {
-      const y = Math.max(0.14, this.root.scale.y - 4 * dt);
-      this.root.scale.set(1 + 0.15 * (1 - y), y, 1.04);
-    }
+    this.crush?.update(dt);
     if (!this.flattened || this.airborne || this.velXZ.lengthSq() > 0.04) this.fall(dt);
     if (this.flung.length > 0) this.flight(dt);
     this.cook();
@@ -397,6 +404,7 @@ export class Wreck {
       if (f.collider) physics.world.removeCollider(f.collider, true);
       f.mesh.removeFromParent();
     }
+    releasePanels(this.root);
     this.root.removeFromParent();
   }
 }

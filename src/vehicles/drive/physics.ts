@@ -72,6 +72,8 @@ export function createPhysicsState(position: THREE.Vector3, yaw: number, velocit
     climbCarryTimer: 0,
     crashImpact: 0,
     crashNormal: new THREE.Vector3(0, 1, 0),
+    crashPoint: new THREE.Vector3(),
+    hasCrashPoint: false,
     ramBreachImpact: 0,
     ramBreachPoint: new THREE.Vector3(),
     ramBlocked: false,
@@ -198,6 +200,8 @@ function resolveHorizontalWalls(
               if (impact > state.crashImpact) {
                 state.crashImpact = impact;
                 state.crashNormal.copy(_hit.normal);
+                state.crashPoint.copy(_hit.point);
+                state.hasCrashPoint = true;
               }
               // Slide cleanly along walls with minimal bounce so holding W never ping-pongs!
               state.velocity.x -= _hit.normal.x * vn * 1.04;
@@ -281,6 +285,7 @@ export function stepVehiclePhysics(
 
   // Clear per-tick crash & structural ram readouts and decay animations.
   state.crashImpact = 0;
+  state.hasCrashPoint = false;
   state.ramBreachImpact = 0;
   state.ramBlocked = false;
   state.recoilOffset = damp(state.recoilOffset, 0, 12, h);
