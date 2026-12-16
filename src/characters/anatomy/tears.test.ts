@@ -166,6 +166,59 @@ describe('intersecting surface contacts', () => {
     expect(tearGeometry(source, data, first, book.count, new Uint8Array([0, 1, 1]))).toBeNull();
   });
 
+  it('keeps corner order on ties among twelve influences and clears earlier roots', () => {
+    const { data, book } = fixture(), source = skin();
+    const owners = [[0, 4, 5, 6], [1, 7, 8, 9], [2, 10, 11, 12], [3, 13, 14, 15]];
+    source.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(owners.flat(), 4));
+    source.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(16).fill(0.25), 4));
+    book.add(hit, true, 1);
+    book.add(hit, true, 1);
+    const fit = () => tearGeometry(source, data, first, book.count, undefined, book.cells)!.attributes;
+    const { skinWeight, skinIndex } = fit();
+    const touched = new Set<number>();
+    for (let i = 0; i < skinIndex!.count; i++) {
+      const owner = skinIndex!.getX(i);
+      touched.add(owner);
+      for (let k = 0; k < 4; k++) {
+        expect(skinIndex!.getComponent(i, k)).toBe(owners[owner][k]);
+        expect(skinWeight!.getComponent(i, k)).toBe(0.25);
+      }
+    }
+    expect(touched.size).toBeGreaterThan(1);
+    source.attributes.skinIndex!.array.fill(1);
+    const next = fit();
+    for (let k = 0; k < 4; k++) {
+      expect(next.skinIndex!.getComponent(0, k)).toBe(k === 0 ? 1 : 0);
+      expect(next.skinWeight!.getComponent(0, k)).toBe(k === 0 ? 1 : 0);
+    }
+  });
+
+  it('keeps compact independent uploads and Three normals across alternating mesh sizes', () => {
+    const source = skin(), small = fixture(), large = fixture();
+    for (let i = 0; i < 2; i++) small.book.add(hit, true, 1);
+    for (const cx of [-0.06, 0, 0.06]) for (const cy of [-0.035, 0.035]) {
+      for (let i = 0; i < 3; i++) large.book.add({ ...hit, cx, cy }, true, 1);
+    }
+    const fit = ({ data, book }: ReturnType<typeof fixture>) =>
+      tearGeometry(source, data, first, book.count, undefined, book.cells)!;
+    const bytes = (g: THREE.BufferGeometry) => [g.index!, ...Object.values(g.attributes)].map(a => {
+      expect(a.array.byteLength).toBe(a.array.buffer.byteLength);
+      return new Uint8Array(a.array.buffer).slice();
+    });
+    const one = fit(small), original = bytes(one), six = fit(large);
+    expect(six.attributes.position!.count).toBeGreaterThan(1024);
+    expect(six.index!.array).toBeInstanceOf(Uint16Array);
+    const full = bytes(six), again = fit(small);
+    expect(bytes(one)).toEqual(original);
+    expect(bytes(again)).toEqual(original);
+    expect(bytes(six)).toEqual(full);
+    for (const g of [one, six]) {
+      const normals = new Uint8Array(g.attributes.normal!.array.buffer).slice();
+      g.computeVertexNormals();
+      expect(new Uint8Array(g.attributes.normal!.array.buffer)).toEqual(normals);
+    }
+  });
+
   it('packs heat offsets only for fitted edges without changing the original patch', () => {
     const { data, book } = fixture(), source = skin(), old = Gore5.heat;
     book.add(hit, true, 1);

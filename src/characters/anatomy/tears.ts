@@ -49,13 +49,19 @@ interface Mouth {
   region: number;
 }
 
-interface Root {
-  bind: THREE.Vector3;
-  indices: number[];
-  weights: number[];
-  tint: number[];
-  kind: number;
+class Root {
+  readonly bind = new V();
+  readonly indices = new Uint8Array(4);
+  readonly weights = new Float64Array(4);
+  readonly tint = new Float64Array(3);
+  kind = 0;
 }
+
+// A round opening consumes its roots before fitting the next one. Scars
+// and incision fits retain theirs across calls and always own a new root.
+const rimRoots: Root[] = [];
+let nextRoot = 0;
+const influences = new Uint16Array(3 * 4);
 
 /** A new stroke often changes which stations remain connected on an old
  * one. Keep its bind-space intersections, then rebuild only the surviving
@@ -138,8 +144,8 @@ function nearby(g: THREE.BufferGeometry, mouth: Mouth, hidden?: Uint8Array): voi
 
 /** Keep the closest same-facing surface to this tangent plane, interpolating all
  * three corners' influences. Do not reach through a sleeve to find a missing edge. */
-function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number): Root | null {
-  const { position, skinIndex, skinWeight, aColor, aMat } = g.attributes, index = g.index!.array;
+function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vector3, reach: number, rim = false): Root | null {
+  const { position } = g.attributes, index = g.index!.array;
   ray.origin.copy(at).addScaledVector(outward, reach);
   ray.direction.copy(outward).negate();
   let best = reach * reach, hit = -1;
@@ -159,9 +165,15 @@ function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vecto
     tri.getBarycoord(point, bary);
     pick.copy(point);
   }
-  if (hit < 0) return null;
-  const bones: number[] = [], tint = [0, 0, 0];
-  let dominant = 0, kind = 0;
+  return hit < 0 ? null : blendRoot(g, hit, rim);
+}
+
+function blendRoot(g: THREE.BufferGeometry, hit: number, rim: boolean): Root | null {
+  const { skinIndex, skinWeight, aColor, aMat } = g.attributes, index = g.index!.array;
+  const root = rim ? (rimRoots[nextRoot++] ??= new Root()) : new Root();
+  const { indices, weights, tint } = root;
+  tint[0] = tint[1] = tint[2] = 0;
+  let dominant = 0, kind = 0, count = 0;
   for (let i = 0; i < 3; i++) {
     const idx = index[hit + i]!, f = Math.max(0, bary.getComponent(i));
     if (f > dominant) { dominant = f; kind = Math.round(aMat!.getW(idx) * 255) & 3; }
@@ -169,18 +181,33 @@ function rootAt(g: THREE.BufferGeometry, at: THREE.Vector3, outward: THREE.Vecto
     for (let k = 0; k < 4; k++) {
       const bone = skinIndex!.getComponent(idx, k), w = skinWeight!.getComponent(idx, k) * f;
       if (w <= 0) continue;
-      if (blend[bone] === 0) bones.push(bone);
+      if (blend[bone] === 0) influences[count++] = bone;
       blend[bone] += w;
     }
   }
-  bones.sort((a, b) => blend[b]! - blend[a]!);
-  const indices = bones.slice(0, 4);
-  const weights = indices.map(i => blend[i]!);
-  for (const i of bones) blend[i] = 0;
-  const sum = weights.reduce((a, b) => a + b, 0);
+  // Stable descending order for up to twelve distinct bone influences.
+  // Keep the earlier corner first when equal weights meet at a joint.
+  for (let i = 1; i < count; i++) {
+    const bone = influences[i];
+    let k = i;
+    while (k && blend[influences[k - 1]] < blend[bone]) {
+      influences[k] = influences[k - 1];
+      --k;
+    }
+    influences[k] = bone;
+  }
+  let sum = 0;
+  for (let i = 0; i < 4; i++) {
+    indices[i] = i < count ? influences[i] : 0;
+    weights[i] = i < count ? blend[indices[i]] : 0;
+    sum += weights[i];
+  }
+  for (let i = 0; i < count; i++) blend[influences[i]] = 0;
   if (!sum) return null;
-  while (indices.length < 4) { indices.push(0); weights.push(0); }
-  return { bind: pick.clone(), indices, weights: weights.map(w => w / sum), tint, kind };
+  for (let i = 0; i < 4; i++) weights[i] /= sum;
+  root.bind.copy(pick);
+  root.kind = kind;
+  return root;
 }
 
 function joint(r: Root): number {
@@ -200,7 +227,7 @@ function bindRim(g: THREE.BufferGeometry, m: Mouth, root: Root, at: THREE.Vector
   let lo = 0, hi = 1;
   for (let k = 0; k < 4; k++) {
     const t = (lo + hi) / 2;
-    const next = rootAt(g, probe.lerpVectors(m.centre, at, t), m.outward, reach);
+    const next = rootAt(g, probe.lerpVectors(m.centre, at, t), m.outward, reach, true);
     if (!next) { hi = t; continue; }
     const slip = Math.max(0, Math.abs(joint(next) - pin) - 0.03) * 0.125;
     // Preserve the last supported root if the final probe falls across
@@ -273,30 +300,101 @@ function fitScar(g: THREE.BufferGeometry, cell: DamageCell, hidden: Uint8Array |
   return entry;
 }
 
+// Fits are synchronous, like nearby() above. Keep one high-water mark
+// across the whole crowd. Only the used prefixes of these working arrays
+// are copied into a mesh. Nothing here retains a body or its damage.
+class VertexBuffer {
+  readonly position: Float64Array;
+  readonly tint: Uint8Array;
+  readonly fibre: Float32Array;
+  readonly bones: Uint8Array;
+  readonly weights: Float32Array;
+
+  constructor(readonly size: number, old?: VertexBuffer) {
+    // Threads and heat offsets read the original unrounded positions.
+    this.position = new Float64Array(size * 3);
+    this.tint = new Uint8Array(size * 4);
+    this.fibre = new Float32Array(size * 3);
+    this.bones = new Uint8Array(size * 4);
+    this.weights = new Float32Array(size * 4);
+    if (old) {
+      this.position.set(old.position);
+      this.tint.set(old.tint);
+      this.fibre.set(old.fibre);
+      this.bones.set(old.bones);
+      this.weights.set(old.weights);
+    }
+  }
+}
+let vertices = new VertexBuffer(0);
+let indices = new Uint32Array(0);
+
+// These patches always have indexed, tightly packed Float32 positions.
+// Match THREE.computeVertexNormals' winding, accumulation order and
+// per-face Float32 rounding without going through generic attributes.
+function patchNormals(p: Float32Array, faces: Uint32Array): THREE.BufferAttribute {
+  const n = new Float32Array(p.length);
+  for (let i = 0; i < faces.length; i += 3) {
+    const a = 3 * faces[i], b = 3 * faces[i + 1], c = 3 * faces[i + 2];
+    const cx = p[c] - p[b], cy = p[c + 1] - p[b + 1], cz = p[c + 2] - p[b + 2];
+    const ax = p[a] - p[b], ay = p[a + 1] - p[b + 1], az = p[a + 2] - p[b + 2];
+    const x = cy * az - cz * ay, y = cz * ax - cx * az, z = cx * ay - cy * ax;
+    for (let k = i; k < i + 3; k++) {
+      const j = 3 * faces[k];
+      n[j] += x; n[j + 1] += y; n[j + 2] += z;
+    }
+  }
+  for (let i = 0; i < n.length; i += 3) {
+    const x = n[i], y = n[i + 1], z = n[i + 2];
+    const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    n[i] *= scale; n[i + 1] *= scale; n[i + 2] *= scale;
+  }
+  return new THREE.BufferAttribute(n, 3);
+}
+
 class TearBuilder {
   constructor(private readonly interior?: THREE.BufferGeometry) {}
   readonly edges: LooseEdge[] = [];
   private kerfs = 0;
-  private readonly position: number[] = [];
-  private readonly tint: number[] = [];
-  private readonly fibre: number[] = [];
-  private readonly index: number[] = [];
-  private readonly bones: number[] = [];
-  private readonly weights: number[] = [];
+  private count = 0;
+  private used = 0;
+
+  private point(p: THREE.Vector3, profile: number, shade: number, kind: number): number {
+    const id = this.count++;
+    if (id === vertices.size) vertices = new VertexBuffer(Math.max(256, id * 2), vertices);
+    const { position, fibre } = vertices, i = id * 3;
+    position[i] = p.x; position[i + 1] = p.y; position[i + 2] = p.z;
+    fibre[i] = profile; fibre[i + 1] = shade; fibre[i + 2] = kind;
+    return id;
+  }
 
   private vertex(root: Root, p: THREE.Vector3, sub: number, profile: number, shade: number): number {
-    const id = this.position.length / 3;
-    this.position.push(p.x, p.y, p.z);
-    this.bones.push(...root.indices);
-    this.weights.push(...root.weights);
-    this.tint.push(...root.tint, Part.tear | (sub << 3));
-    this.fibre.push(profile, shade, root.kind);
+    const id = this.point(p, profile, shade, root.kind);
+    const { bones, weights, tint } = vertices, i = id * 4;
+    for (let k = 0; k < 4; k++) {
+      bones[i + k] = root.indices[k];
+      weights[i + k] = root.weights[k];
+    }
+    tint[i] = root.tint[0]; tint[i + 1] = root.tint[1]; tint[i + 2] = root.tint[2];
+    tint[i + 3] = Part.tear | (sub << 3);
     return id;
+  }
+
+  private triangle(a: number, b: number, c: number): void {
+    if (this.used === indices.length) {
+      const next = new Uint32Array(Math.max(768, this.used * 2));
+      next.set(indices);
+      indices = next;
+    }
+    indices[this.used++] = a;
+    indices[this.used++] = b;
+    indices[this.used++] = c;
   }
 
   private strip(a: number, b: number, rows: number): void {
     for (let k = 0; k < rows - 1; k++) {
-      this.index.push(a + k, b + k, a + k + 1, b + k, b + k + 1, a + k + 1);
+      this.triangle(a + k, b + k, a + k + 1);
+      this.triangle(b + k, b + k + 1, a + k + 1);
     }
   }
 
@@ -323,7 +421,7 @@ class TearBuilder {
       if (hems.some(h => Math.cos(h.azimuth - azimuth) > 0.2)) continue;
       const freed = 0.019 + 0.021 * (c.hits - 2);
       const length = Math.min(0.081, freed, m.radius * (0.91 + 0.45 * split)) * (1 - deep * 0.59);
-      const start = this.position.length / 3;
+      const start = this.count;
       tangent.subVectors(d.bind, a.bind).normalize();
       for (let j = 0; j < 3; j++) {
         const root = j === 0 ? a : j === 1 ? b : d;
@@ -345,9 +443,10 @@ class TearBuilder {
 
   add(g: THREE.BufferGeometry, m: Mouth, all: Mouth[], hidden?: Uint8Array, partners?: readonly Mouth[]): void {
     const { centre, outward, stage, radius } = m;
-    const start = this.position.length / 3;
+    const start = this.count;
+    nextRoot = 0;
     nearby(g, m, hidden);
-    const middle = rootAt(g, centre, outward, 0.009);
+    const middle = rootAt(g, centre, outward, 0.009, true);
     if (!middle) return;
     if (Gore4.tissue && m.region > 1 && m.region < WoundRegion.all && m.cell) m.pin = joint(middle);
     const x = new V().crossVectors(outward, Math.abs(outward.y) < 0.9 ? n.set(0, 1, 0) : n.set(1, 0, 0)).normalize();
@@ -373,14 +472,14 @@ class TearBuilder {
       const deep = m.cell && Gore4.tissue ? splitAt(m.cell, dir, true) : 0;
       at.copy(centre).addScaledVector(dir, radius + 0.005 + noise(33 + i) * 0.006 + part * Math.min(0.009, radius * 0.31));
       const reach = Math.min(0.025, radius * 0.67);
-      let root = rootAt(g, at, outward, reach);
+      let root = rootAt(g, at, outward, reach, true);
       if (root) root = bindRim(g, m, root, at, reach);
       roots.push(root);
       if (!root) {
         // At a silhouette the tangent plane can miss the edge entirely. Stop at
         // the last supported surface and turn the lining inwards there.
         at.lerp(centre, 0.32);
-        root = rootAt(g, at, outward, 0.023);
+        root = rootAt(g, at, outward, 0.023, true);
         if (!root) continue;
         root = bindRim(g, m, root, at, 0.023);
         root.bind.addScaledVector(outward, -0.008);
@@ -444,7 +543,7 @@ class TearBuilder {
       if (a.kind !== 1) continue;
       dir.subVectors(b.bind, a.bind).normalize();
       const thread = (width: number) => {
-        at.fromArray(this.position, (left + 2) * 3).addScaledVector(dir, width);
+        at.fromArray(vertices.position, (left + 2) * 3).addScaledVector(dir, width);
         const id = this.vertex(a, at, 2, spans ? 0.84 : 0, r);
         this.vertex(a, at.addScaledVector(dir, 0.004).addScaledVector(outward, 0.004), 2, 0.5, r);
         this.vertex(a, at.addScaledVector(dir, 0.008 * r - width * 0.9).addScaledVector(outward, -0.003 * r), 2, 1, r);
@@ -460,7 +559,7 @@ class TearBuilder {
         if (!freedom) {
           // Anchor each fold to the closest sampled surface at its own edge
           // instead of floating in the tangent plane on sloping clothes.
-          anchor = rootAt(g, at, outward, 0.026) ?? middle;
+          anchor = rootAt(g, at, outward, 0.026, true) ?? middle;
           if (anchor !== middle) anchor = bindRim(g, m, anchor, at, 0.026);
           shift.subVectors(anchor.bind, at).addScaledVector(outward, -0.007);
           if (anchor === middle) shift.multiplyScalar(0.53);
@@ -469,7 +568,7 @@ class TearBuilder {
       }, (a, b, rows) => this.strip(a, b, rows), spans);
       if (partners && spans) for (const partner of partners) {
         spanBridge(m, partner, at => {
-          const root = rootAt(g, at, outward, 0.015);
+          const root = rootAt(g, at, outward, 0.015, true);
           if (!root || edge(root.bind, m, all) < -0.001) return null;
           if (m.pin && Math.abs(joint(root) - m.pin) > 0.14) return null;
           return root;
@@ -478,22 +577,22 @@ class TearBuilder {
       }
       const hems = this.garment(m, all, roots);
       this.edges.push({ centre, normal: outward, bone: m.cell.bone, hits: m.cell.hits, slot: m.cell.slot,
-        start, end: this.position.length / 3, hems, spans, cell });
+        start, end: this.count, hems, spans, cell });
       if (this.interior && cell && cell.fracture > 0) {
         // Rigid end faces share the mesh and draw, outside every spring span.
         boneSections(this.interior, m, cell, (p, cortex, shade) => this.section(cell, p, cortex, shade),
-          (a, b, c) => this.index.push(a, b, c));
+          (a, b, c) => this.triangle(a, b, c));
       }
     }
   }
 
   private section(cell: DamageCell, p: THREE.Vector3, cortex: number, shade: number): number {
-    const id = this.position.length / 3;
-    this.position.push(p.x, p.y, p.z);
-    this.bones.push(cell.bone, 0, 0, 0);
-    this.weights.push(1, 0, 0, 0);
-    this.tint.push(168, 150, 115, Part.bone | (BoneSection.code << 3));
-    this.fibre.push(cortex, shade, cell.slot);
+    const id = this.point(p, cortex, shade, cell.slot);
+    const { bones, weights, tint } = vertices, i = id * 4;
+    bones[i] = cell.bone; bones[i + 1] = bones[i + 2] = bones[i + 3] = 0;
+    weights[i] = 1; weights[i + 1] = weights[i + 2] = weights[i + 3] = 0;
+    tint[i] = 168; tint[i + 1] = 150; tint[i + 2] = 115;
+    tint[i + 3] = Part.bone | (BoneSection.code << 3);
     return id;
   }
 
@@ -519,7 +618,7 @@ class TearBuilder {
       fits?.set(c, fit);
     }
     const at = new V(), spans: FibreSpan[] = [];
-    const first = this.position.length / 3;
+    const first = this.count;
     let station = 0;
     cutLips(c, centre, normal, half,
       target => {
@@ -531,11 +630,15 @@ class TearBuilder {
       (root, p, mat, t, shade) => this.vertex(root, p, mat, t, shade),
       (a, b, width) => this.strip(a, b, width), spans, settled);
     if (spans.length) this.edges.push({ centre, normal, bone: c.bone, cell: c, hits: c.hits, slot: c.slot,
-      start: first, end: this.position.length / 3, spans });
+      start: first, end: this.count, spans });
     if (Gore6.cutting && this.interior) {
       if (fit.cap) {
         const v = fit.cap;
-        for (let i = 0; i < v.length; i += 5) this.index.push(this.section(c, at.fromArray(v, i), v[i + 3], v[i + 4]));
+        for (let i = 0; i < v.length; i += 15) {
+          const start = this.count;
+          for (let j = i; j < i + 15; j += 5) this.section(c, at.fromArray(v, j), v[j + 3], v[j + 4]);
+          this.triangle(start, start + 1, start + 2);
+        }
         if (v.length) this.kerfs |= 1 << c.slot;
         return;
       }
@@ -545,7 +648,7 @@ class TearBuilder {
         (p, cortex, shade) => {
           if (fits) vertices.push(p.x, p.y, p.z, cortex, shade);
           return this.section(c, p, cortex, shade);
-        }, (a, b, k) => this.index.push(a, b, k));
+        }, (a, b, k) => this.triangle(a, b, k));
       if (fits) fit.cap = Float32Array.from(vertices);
       if (count) this.kerfs |= 1 << c.slot;
     }
@@ -554,7 +657,7 @@ class TearBuilder {
   scar(scar: Scar): void {
     const points = scar.points;
     if (!points.length) return;
-    const first = this.position.length / 3;
+    const first = this.count;
     const add = (p: ScarPoint | null) => p ? this.vertex(p.root, p.root.bind, 12, p.x, p.y) : -1;
     add(points[0]!);
     let prev = -1, outer = -1, start = -1, rim = -1;
@@ -563,27 +666,31 @@ class TearBuilder {
       const c = i === SAMPLES ? rim : b < 0 ? -1 : add(points[2 + 2 * i]!);
       if (!i) { start = b; rim = c; }
       if (prev >= 0 && b >= 0) {
-        this.index.push(first, prev, b);
-        if (outer >= 0) this.index.push(prev, outer, b);
-        if (c >= 0) this.index.push(outer >= 0 ? outer : prev, c, b);
+        this.triangle(first, prev, b);
+        if (outer >= 0) this.triangle(prev, outer, b);
+        if (c >= 0) this.triangle(outer >= 0 ? outer : prev, c, b);
       }
       prev = b; outer = c;
     }
   }
 
   finish(): THREE.BufferGeometry | null {
-    if (!this.index.length) return null;
+    if (!this.used) return null;
     const geometry = new THREE.BufferGeometry();
     if (this.kerfs) geometry.userData.kerfs = this.kerfs;
-    geometry.setIndex(this.index);
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    geometry.setAttribute('aTint', new THREE.Uint8BufferAttribute(this.tint, 4));
-    geometry.setAttribute('aFibre', new THREE.Float32BufferAttribute(this.fibre, 3));
-    geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(this.bones, 4));
-    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weights, 4));
+    const faces = indices.subarray(0, this.used);
+    const wide = this.count > 65535 && faces.some(i => i >= 65535);
+    geometry.setIndex(wide ? new THREE.Uint32BufferAttribute(faces, 1) : new THREE.Uint16BufferAttribute(faces, 1));
+    const n = this.count, p = vertices.position.subarray(0, n * 3);
+    const position = new THREE.Float32BufferAttribute(p, 3);
+    geometry.setAttribute('position', position);
+    geometry.setAttribute('aTint', new THREE.Uint8BufferAttribute(vertices.tint.subarray(0, n * 4), 4));
+    geometry.setAttribute('aFibre', new THREE.Float32BufferAttribute(vertices.fibre.subarray(0, n * 3), 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(vertices.bones.subarray(0, n * 4), 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(vertices.weights.subarray(0, n * 4), 4));
     const pull = Gore4.tissue && heatEnabled() && this.edges.some(e => e.spans?.length || e.hems?.length);
-    geometry.setAttribute('aIn', pull ? new THREE.BufferAttribute(heatPull(this.position, this.edges), 3) : geometry.attributes.aFibre!);
-    geometry.computeVertexNormals();
+    geometry.setAttribute('aIn', pull ? new THREE.BufferAttribute(heatPull(p, this.edges), 3) : geometry.attributes.aFibre!);
+    geometry.setAttribute('normal', patchNormals(position.array as Float32Array, faces));
     return geometry;
   }
 }
