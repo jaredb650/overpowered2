@@ -13,4 +13,14 @@ export interface OrganInjury {
   readonly y: number;
   readonly z: number;
   readonly loss: number;
+  readonly surface?: OrganSection;
+}
+
+/** A closed section in the same material frame as the original organ.
+ * XYZ values are fractions of its intact radii. Faces use local indices.
+ * Each section owns its buffers, including across a delayed separation. */
+export interface OrganSection {
+  readonly points: Float32Array;
+  readonly faces: Uint16Array;
+  readonly lining: Uint8Array;
 }

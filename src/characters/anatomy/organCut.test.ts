@@ -4,6 +4,7 @@ import { Family } from '../../gore/damageFamily';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { EXTRA_BLOOD_MAP, EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
 import { fitTears } from './tears';
+import { detachedOrgans, type OrganSpan } from './sliceOrgans';
 import { describe, expect, it } from 'vitest';
 import { archetypeById, rigFor } from '../archetypes';
 import { parseModel } from '../model';
@@ -113,6 +114,40 @@ function actor() {
 }
 
 describe('interior ownership at a real opening', () => {
+  it.each([cheap, fine])('can keep every triangle when the body is cleared after separation', interior => {
+    const a = actor();
+    a.inside.geometry = interior;
+    for (let i = 0; i < 5; i++) a.hit(i);
+    const patch = a.geometry();
+    expect(patch.userData.detachedOrgans).toBeUndefined();
+    const copy = detachedOrgans(patch)!;
+    const lung = copy.find(w => w.id === Organ.lungR)!.surface!;
+    const span = (patch.userData.organSpans as OrganSpan[]).find(s => s.id === Organ.lungR)!;
+    expect(detachedOrgans(patch)).toBe(copy);
+    expect(lung.points.length).toBe(3 * span.count);
+    expect(lung.lining.some(x => x > 0)).toBe(true);
+    expect(lung.lining.some(x => x === 0)).toBe(true);
+    expect(lung.faces.length).toBe(span.length);
+    const expected = patch.index!.array.slice(span.first, span.first + span.length);
+    for (let i = 0; i < expected.length; i++) expected[i] -= span.start;
+    expect(lung.faces).toEqual(new Uint16Array(expected));
+    const p = new Vector3(), q = new Vector3();
+    let error = 0;
+    for (let i = 0; i < span.count; i++) {
+      p.fromArray(lung.points, i * 3).multiply(span.bounds!).add(span.centre!);
+      q.fromBufferAttribute(patch.attributes.position!, span.start + i);
+      error = Math.max(error, p.distanceTo(q));
+    }
+    expect(error).toBeLessThan(1e-7);
+    const saved = lung.points.slice();
+    a.book.clear();
+    patch.index!.array.fill(0);
+    patch.attributes.position!.array.fill(0);
+    patch.dispose();
+    expect(lung.points).toEqual(saved);
+    expect(lung.faces).toEqual(new Uint16Array(expected));
+  });
+
   it('keeps a developed site when it expands past 60 mm and refits with the detailed body', () => {
     const a = actor();
     a.hit(0);

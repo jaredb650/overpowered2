@@ -708,7 +708,7 @@ class TearBuilder {
       const { vertices: p, triangles, lining, x, y, z, loss } = cut;
       const start = this.count;
       this.lined |= 1 << id;
-      (this.organSpans ??= []).push({ id, start, count: lining.length, first: this.used, length: triangles.length });
+      (this.organSpans ??= []).push({ id, start, count: lining.length, first: this.used, length: triangles.length, centre, bounds: shape.bounds });
       (this.injuries ??= []).push({ id, x, y, z, loss });
       const collapse = Math.min(0.26, loss * 1.9) * (id <= Organ.lungR ? 1 : id === Organ.heart ? 0.29 : 0.61);
       const { x: rx, y: ry, z: rz } = shape.bounds;

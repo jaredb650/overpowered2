@@ -71,7 +71,8 @@ export default async function seams(page, { outDir }) {
           along, travel: along, traverse: true, length: 0.13, radius: 0.012, depth: 0.08, ragged: 0.22 });
       } else if (touch) hit(...(o.gap && tick / o.spacing % 2 ? b : a), o.radius, o.family);
       if (o.eject && tick === o.n * o.spacing) {
-        origin = c.organInjuries;
+        origin = c.organInjuries?.map(({ surface, ...rest }) => ({ ...rest,
+          section: surface && [surface.lining.length, surface.faces.length / 3] }));
         ctx.gore.blowOut(c, { source: 'harrow', amount: 200, type: 'bullet', bone: 2,
           point: target.clone().addScaledVector(axis, -0.23),
           dir: axis.clone().addScaledVector(side, -0.23).normalize(), force: 1 });
