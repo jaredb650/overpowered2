@@ -279,3 +279,113 @@ describe('one supply across connected wet surfaces', () => {
     expect(f.liquid.stats.probes).toBe(0);
   });
 });
+
+describe('hanging liquid under thin moving surfaces', () => {
+  function upward(f: Rig, x = 0, ink = 0.12) {
+    f.stock.issued += ink;
+    expect(f.flights.release(0, v(x, 0.69), v(0, 4.2), ink, 0.4, 1.2)).toBe(true);
+  }
+
+  it.each([10, 30, 120])('collects two real hits on one underside and drains twice at %i Hz', async hz => {
+    const f = await rig(), h = f.liquid.runoff.hanging;
+    f.box(0, 1, 0.65);
+    f.box(0, 0.15, 0.85);
+    f.physics.step(1 / 60);
+    const rng = vi.spyOn(Math, 'random');
+    upward(f);
+    upward(f, 0.02);
+    let longest = 0;
+    for (let i = 0; i < 2 * hz; ++i) {
+      f.tick(i / hz);
+      if (h.stats.live) {
+        const s = h['slots'][0]!;
+        longest = Math.max(longest, s.root.y - s.tip.y);
+      }
+    }
+    expect(longest).toBeGreaterThan(0.058);
+    expect(h.stats).toMatchObject({ caught: 1, joined: 1, released: 2, live: 0 });
+    expect(f.flights.stats.landed).toBe(4);
+    expect(f.liquid.balance()).toMatchObject({ issued: 0.24, lost: 0, air: 0, wall: 0 });
+    expect(f.liquid.balance().pooled).toBeCloseTo(0.24, 9);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('follows the lip and carries the speed of a sliding panel to the floor', async () => {
+    const f = await rig(), h = f.liquid.runoff.hanging;
+    const top = f.box(0, 1, 0.35);
+    f.box(0, 0.1, 1);
+    f.physics.step(1 / 60);
+    // Strike the vertical face, trickle to its actual edge and curl under.
+    f.stock.issued += 0.16;
+    expect(f.flights.release(0, v(-0.6, 0.996), v(6, 0.18), 0.16, 0.1, 1.2)).toBe(true);
+    let moved = 0, speed = 0;
+    for (let i = 0; i < 110; i++) {
+      if (h.stats.live) {
+        moved += 0.009;
+        top.setTranslation(v(moved, 0.96));
+        f.physics.step(1 / 60);
+      }
+      f.tick(i / 60);
+      if (h.stats.live) {
+        const s = h['slots'][0]!;
+        expect(s.face.y).toBeLessThan(-0.99);
+        expect(s.local.x).toBeCloseTo(-0.318, 3);
+        expect(s.root.x).toBeCloseTo(moved + s.local.x, 6);
+      }
+      if (h.stats.released && f.flights.stats.live) {
+        speed = f.flights['slots'].find(s => s.ink)!.speed.x;
+      }
+    }
+    expect(h.stats).toMatchObject({ caught: 1, released: 1, live: 0 });
+    expect(f.flights.stats.landed).toBe(2);
+    expect(speed).toBeCloseTo(0.54, 2);
+    expect(f.stock.lost).toBe(0);
+  });
+
+  it('rechecks the neck after a tray slides into the release path', async () => {
+    const f = await rig();
+    f.box(0, 1, 0.65);
+    f.physics.step(1 / 60);
+    upward(f);
+    for (let i = 0; i < 13; i++) f.tick(i / 60);
+    const tray = f.box(0, 0.88, 0.35);
+    f.physics.step(1 / 60);
+    for (let i = 13; i < 60; i++) f.tick(i / 60);
+    expect(f.liquid.runoff.hanging.stats.clipped).toBe(1);
+    expect(f.flights.stats.landed).toBe(2);
+    expect(f.pools['slots'].some(p => p.support.collider === tray)).toBe(true);
+  });
+
+  it.each(['starved', 'sensor', 'removed', 'low', 'far', 'reset'])('retires its supply once when %s', async mode => {
+    const f = await rig();
+    const top = f.box(0, 1, 0.65);
+    f.physics.step(1 / 60);
+    upward(f);
+    f.tick(0.12);
+    expect(f.liquid.runoff.hanging.stats.live).toBe(1);
+    if (mode === 'starved') f.render.dynamicResolution.starved = true;
+    if (mode === 'sensor') top.setSensor(true);
+    if (mode === 'removed') f.physics.world.removeCollider(top, true);
+    if (mode === 'low') f.render.qualityLevel = 0;
+    if (mode === 'far') top.setTranslation(v(12, 1));
+    if (mode === 'reset') f.liquid.clear();
+    f.tick(0.15);
+    f.tick(0.24);
+    expect(f.liquid.runoff.active).toBe(false);
+    expect(f.stock.lost).toBe(mode === 'reset' ? 0 : 0.12);
+  });
+
+  it('blocks disturbance from above but throws the bulb sideways from below', async () => {
+    const f = await rig(), h = f.liquid.runoff.hanging;
+    f.box(0, 1, 0.65);
+    f.physics.step(1 / 60);
+    upward(f);
+    f.tick(0.12);
+    h.pressure(0.13, v(0, 1.4), null, 1, 3);
+    expect(h.stats.forced).toBe(0);
+    h.pressure(0.13, v(-0.25, 0.8), v(1), 1, 3);
+    f.tick(0.14);
+    expect(h.stats).toMatchObject({ forced: 1, released: 1, live: 0 });
+    expect(f.flights['slots'].find(s => s.ink)!.speed.x).toBeGreaterThan(1.5);
+  });
+});

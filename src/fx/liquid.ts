@@ -228,6 +228,7 @@ export class LiquidSheets {
     if (Gore6.liquid && Gore5.liquid && this.runoff.active && this.pulses < 3) {
       const now = this.core.bloodNow;
       this.runoff.flights.pressure(now, point, dir, range, strength);
+      if (this.runoff.hanging.stats.live) this.runoff.hanging.pressure(now, point, dir, range, strength);
       this.runoff.flow.pressure(now, point, dir, range, strength);
       this.runoff.pools.pressure(now, point, dir, range, strength);
     }

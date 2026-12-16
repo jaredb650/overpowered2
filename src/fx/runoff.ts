@@ -4,6 +4,8 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
+import { Gore10 } from '../core/gore10';
+import { HangingDrops } from './pendant';
 import { HOPS, Inventory, LiquidFlights, inkOf, sizeOf, type Collider } from './liquidFlight';
 import { LiquidPools } from './liquidPools';
 import { clamp, smoothstep } from '../core/math';
@@ -67,12 +69,14 @@ export class SheetRunoff {
   readonly stock = new Inventory();
   readonly flights: LiquidFlights;
   readonly pools: LiquidPools;
+  readonly hanging: HangingDrops;
   private readonly surface = new FixedSurface();
   private readonly overflow: Stain = { at: 0, floor: 0, captured: false, live: false, position: new Vector3(),
     normal: new Vector3(), velocity: new Vector3(), size: 0, how: 'drop' };
 
   constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean) {
     this.flights = new LiquidFlights(core, this.stock, takeProbe, this.receive);
+    this.hanging = new HangingDrops(core, this.stock, this.flights, takeProbe);
     this.pools = new LiquidPools(core, this.stock, this.flights, takeProbe, this.overLip);
     this.flow = new SurfaceFlow(core, takeProbe, this.impression, this.stock, this.flights, this.pools);
   }
@@ -95,7 +99,7 @@ export class SheetRunoff {
   };
 
   get active(): boolean {
-    return !!(this.stats.live || this.flow.stats.live || this.flights.stats.live || this.pools.stats.live);
+    return !!(this.stats.live || this.flow.stats.live || this.hanging.stats.live || this.flights.stats.live || this.pools.stats.live);
   }
 
   private readonly impression = (now: number, p: Vector3, n: Vector3, size: number): void => {
@@ -185,6 +189,7 @@ export class SheetRunoff {
         size < (ink ? 0.068 : 0.10) || now - s.at > 0.24 || !render.decals.bead || render.qualityLevel === 0 ||
         render.dynamicResolution?.starved || center.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(p) > 49) return;
     const c = surface.collider;
+    if (c && ink && n.y < -0.6 && this.hanging.catch(s.at, c, p, n, ink, seed, hops, until)) return true;
     if (c && this.flow.feed(s.at, p, n, s.velocity, size, seed, c, false, ink, hops, until)) return true;
     if (n.y > 0.97) {
       if (!ink) this.impression(now, p, n, size);
@@ -323,6 +328,15 @@ export class SheetRunoff {
     }
     if (r.edge && !obstruction) {
       probe.y -= r.length;
+      // A thin wet edge can turn under. Require the same solid on
+      // the return probe so an open gap stays an ordinary free fall.
+      const c = r.wall.collider!;
+      if (Gore10.hang && ink > 0.045 && r.hops + 1 < HOPS && r.until - r.release > 0.32 &&
+          c.halfExtents(half) && half.y < 0.14 && this.takeProbe()) {
+        at.copy(probe).addScaledVector(r.face, -0.042).addScaledVector(DOWN, 0.034);
+        if (this.core.ctx.physics.raycastInto(at, into.copy(DOWN).negate(), 0.047, CG.World, h) && h.collider === c &&
+            this.hanging.catch(r.release, c, h.point, h.normal, ink, r.seed, r.hops + 1, r.until)) return true;
+      }
       velocity.copy(r.face).multiplyScalar(0.07).addScaledVector(DOWN, 0.18);
       if (this.flights.release(r.release, probe, velocity, ink, r.seed, 1.45, r.hops + 1, r.until)) {
         this.stats.drips++;
@@ -401,6 +415,7 @@ export class SheetRunoff {
       r.clear();
       this.stats.live--;
     }
+    if (this.hanging.stats.live) pairs = this.hanging.sync(now, eye, enabled, pairs);
     if (this.flow.stats.live) pairs = this.flow.sync(now, pairs);
     // New drops already have part of a frame in flight. Cover that
     // interval now, so a long tick cannot skip the next surface.
@@ -409,7 +424,7 @@ export class SheetRunoff {
   }
 
   get wallInk(): number {
-    let total = 0;
+    let total = this.hanging.ink;
     for (const r of this.runs) total += r.ink;
     return total;
   }
@@ -438,6 +453,7 @@ export class SheetRunoff {
 
   clear(): void {
     this.flow.clear();
+    this.hanging.clear();
     this.flights.clear();
     this.pools.clear();
     this.stock.clear();
