@@ -6,6 +6,7 @@ const on = (key: string) => query?.get('gore7') !== '0' && query?.get(key) !== '
 /** Compare the new response against the public December 16 build with ?gore7=0. */
 export const Gore7 = {
   ties: Gore6.traverse && on('seams7') && on('ties7'),
+  aperture: Gore6.tissue && on('aperture7'),
   grain: Gore6.tissue && on('grain7'),
   seams: Gore6.tissue && on('seams7'),
 };

@@ -375,6 +375,8 @@ export interface RenderSystem extends GameSystem {
   setQuality(level: number): void;
   setAdaptive?(enabled: boolean): void;
   readonly qualityLevel?: number;
+  /** Whether screen-space ambient occlusion is applied to the scene this frame. */
+  readonly ambientOcclusion?: boolean;
   readonly softwareRendering?: boolean;
   readonly graphicsProfile?: import('../render/quality').GraphicsProfile;
   readonly dynamicResolution?: { readonly scale: number; readonly enabled: boolean; readonly starved: boolean };

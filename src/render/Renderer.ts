@@ -875,6 +875,7 @@ export class Renderer implements RenderSystem {
   }
 
   get qualityLevel(): number { return QUALITY.indexOf(this.quality); }
+  get ambientOcclusion(): boolean { return this.quality.ao && this.passes.ao; }
 
   setAdaptive(enabled: boolean): void {
     if (this.dynamicResolution.enabled === enabled) return;
@@ -1508,7 +1509,7 @@ export class Renderer implements RenderSystem {
     const depth = this.depthCopy.depthTexture!;
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
     this.tanHalf.set(t * camera.aspect, t);
-    const aoOn = q.ao && this.passes.ao;
+    const aoOn = this.ambientOcclusion;
     const fogOn = q.fog && this.passes.fog;
     const ssrOn = q.ssrSteps > 0 && this.passes.ssr && this.frames > 0;
     if (aoOn || fogOn || ssrOn) this.gtao.renderDepth(renderer, depth, camera);
