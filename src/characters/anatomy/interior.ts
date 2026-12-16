@@ -19,6 +19,8 @@ import { EYE_UNIT, GAPE, JAW_UNIT, ROW } from './teeth';
 import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore7 } from '../../core/gore7';
+import { GRAIN_UV, GRAIN_MATERIAL } from './fibreGrain';
 import { Gore6 } from '../../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FRAGMENT, RESPONSE_INNER, RESPONSE_INNER_FIND, RESPONSE_INNER_VERTEX,
   RESPONSE_VERTEX, RESPONSE_VERTEX_BEGIN } from './materialResponse';
@@ -670,7 +672,9 @@ if (vPart == ${Part.tear}) {
     sAir = 0.86;
     sRough = 0.79 - 0.49 * wet;
   } else if (vSub >= 3) {
-    float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
+    vec2 op2Grain = vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9);
+    ${Gore7.grain ? GRAIN_UV : ''}
+    float fibre = texture2D(tDetail, op2Grain).a;
     float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
     float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);
     if (vSub == 3) {
@@ -743,6 +747,7 @@ if (vPart == ${Part.tear}) {
     sAlb *= 0.58 + 0.58 * vFibre.y;
     sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
     sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
+    ${Gore7.grain ? GRAIN_MATERIAL : ''}
     #ifdef OP2_WICKING
     if ((vSub == 13 || vSub == 10) && sLoad > 0.0) {
       float reach = t + (macro.r - 0.5) * 0.38 + (micro.b - 0.5) * 0.16 + 0.22 * sLoad;

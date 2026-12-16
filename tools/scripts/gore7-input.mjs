@@ -1,12 +1,15 @@
 // Observe the existing player replay without injecting contacts. The capture
 // hook makes a copy of each active pose, so this is not a timing benchmark.
-import visibility, { before } from './gore6-visibility.mjs';
-export { before };
+import * as steady from './lib/steady.mjs';
+import traverse, { before as sweep } from './gore6-traverse.mjs';
+import visibility, { before as range } from './gore6-visibility.mjs';
+export async function before(page) {
+  if (process.env.SWEEP) return sweep(page);
+  await steady.install(page, { seed: 221 });
+  await range(page);
+}
 export default async function test(page, helpers) {
-  for (let i = 0; i < 240; ++i) {
-    if (await page.evaluate(() => window.__lab && window.__op2?.game.state === 'playing')) break;
-    await helpers.sleep(96);
-  }
+  await steady.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'", grace: 18 });
   await page.evaluate(async () => {
     const { captureEdges } = await import('/src/characters/anatomy/looseMaterial.ts');
     const { game } = window.__op2, spawner = window.__lab.spawner;
@@ -29,6 +32,6 @@ export default async function test(page, helpers) {
       steps.push(samples);
     };
   });
-  const result = await visibility(page, helpers);
+  const result = await (process.env.SWEEP ? traverse : visibility)(page, helpers);
   return { ...result, output: await page.evaluate(() => window.__observed) };
 }

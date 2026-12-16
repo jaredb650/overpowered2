@@ -119,7 +119,8 @@ export function spanBridge<T extends { bind: V }>(m: Opening, n: Opening, rootAt
           if (k === 0) first = id;
         }
         if (i) join(prev, first, count);
-        else spans.push({ key: name, seam: parted ? 'bridge' : undefined, first, rows: steps + 1, width: count, side: parted ? side : 0,
+        else spans.push({ key: name, seam: parted ? 'bridge' : undefined,
+          grain: seed - Math.floor(seed), first, rows: steps + 1, width: count, side: parted ? side : 0,
           outer: !deep, neighbour: b });
         prev = first;
       }

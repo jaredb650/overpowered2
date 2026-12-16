@@ -32,7 +32,7 @@ export class FibreSeam {
     const grain = Math.sin(41 * c.cx + 132 * c.cy - 65 * c.cz + x.key.charCodeAt(x.key.length - 1) * 2.63);
     this.direction = grain < 0 ? -1 : 1;
     const support = x.outer ? c.skin : c.muscle;
-    const resistance = x.seam === 'fascia' ? 0.065 : x.outer ? 0.032 : 0.046;
+    const resistance = x.seam === 'blade' ? 0.022 : x.seam === 'fascia' ? 0.065 : x.outer ? 0.032 : 0.046;
     this.toughness = resistance * (0.8 + 0.53 * support + 0.27 * Math.abs(grain));
     // Both strips start with a shared outward velocity. A narrower sheet
     // turns outward less. The moving roots still determine the actual grip.
@@ -50,6 +50,9 @@ export class FibreSeam {
   step(h: number, dry: number): void {
     if (this.done || !(h > 0)) return;
     this.age += h;
+    const elapsed = this.age - (this.left.span.arrival ?? 0);
+    if (elapsed <= 0) return;
+    h = Math.min(h, elapsed);
     const p = this.left.probe, q = this.right.probe, width = this.left.span.width;
     const length = d.subVectors(q.p, p.p).length();
     d.multiplyScalar(1 / Math.max(1e-6, length));
@@ -62,7 +65,7 @@ export class FibreSeam {
       // Each rail has a different distance to the advancing tear front.
       // A broken rail stays broken even if the ends momentarily cross.
       const threshold = this.toughness * (0.72 + 0.55 * across);
-      if (this.work < threshold && this.age < 0.091) {
+      if (this.work < threshold && elapsed < 0.091) {
         held++;
         continue;
       }
@@ -187,7 +190,8 @@ export function fitSeams(cell: DamageCell, fibres: FibreMotion[], source: Float3
     }
     if (struck < 0 || (cell.slot !== struck && x.neighbour?.slot !== struck)) continue;
     const before = previous?.find(f => f.span.key === x.key && f.span.neighbour === x.neighbour);
-    if (before ? before.span.side !== 0 : x.neighbour ? x.neighbour.hits !== 1 : cell.hits !== 2) continue;
+    const firstFit = x.neighbour ? x.neighbour.hits === 1 : cell.hits === (x.seam === 'blade' ? 1 : 2);
+    if (before ? before.span.side !== 0 : !firstFit) continue;
     const length = l.probe.rest.distanceTo(r.probe.rest);
     if (length < 0.003 || length > 0.068) continue;
     // Reserve room for a previously active seam later in the same fit.

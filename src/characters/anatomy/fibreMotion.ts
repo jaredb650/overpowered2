@@ -16,7 +16,11 @@ export interface FibreSpan {
   /** Zero for a bridge, -1 and 1 for its two ends after separation. */
   side?: number;
   /** Matching rows of a newly parted sheet or deep bundle. */
-  seam?: 'band' | 'fascia' | 'bridge';
+  seam?: 'band' | 'fascia' | 'bridge' | 'blade';
+  /** Time from the first contact until the travelling opening reaches this row. */
+  arrival?: number;
+  /** Fixed grain origin for each fitted span, shared by both halves. */
+  grain?: number;
   thread?: number;
   /** A shared strip can receive a contact on either side. */
   neighbour?: DamageCell;

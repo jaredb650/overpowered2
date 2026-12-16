@@ -99,6 +99,23 @@ describe('surviving material at a newly split row', () => {
     expect(FibreSeam.restore(saved, [b.fibres[0]!], b.c, b.source)).toBeUndefined();
   });
 
+  it('waits for an advancing cut before consuming a tie, including between fixed steps', () => {
+    const a = sample(), b = sample();
+    for (const { c, fibres } of [a, b]) {
+      c.hits = 1;
+      for (const f of fibres) f.span.seam = 'blade';
+    }
+    a.fibres[0]!.span.arrival = 2.5 * step;
+    const late = a.seam(), early = b.seam();
+    late.step(step, 0);
+    late.step(step, 0);
+    expect(a.fibres[0]!.probe.v.length()).toBe(0);
+    late.step(step, 0);
+    early.step(step / 2, 0);
+    expect(a.fibres[0]!.probe.v.x).toBeCloseTo(b.fibres[0]!.probe.v.x, 9);
+    expect(a.draw(late)).toEqual(b.draw(early));
+  });
+
   it('rejects a replay, mismatched sides, unrelated contacts and unsupported spans', () => {
     const { c, fibres, source } = sample();
     expect(fitSeams(c, fibres, source, -1)).toBeUndefined();

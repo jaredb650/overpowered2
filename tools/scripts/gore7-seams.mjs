@@ -2,18 +2,20 @@
 // Uses the same held Range pose and actual front triangle lookup as the old-site check.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fitRange, before } from './gore6-punctures.mjs';
-export { before };
+import * as steady from './lib/steady.mjs';
+import { fitRange, before as range } from './gore6-punctures.mjs';
+export async function before(page) {
+  if (!process.env.SHEET) await steady.install(page, { seed: 221 });
+  await range(page);
+}
 export default async function seams(page, { outDir }) {
-  await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
+  if (!process.env.SHEET) await steady.ready(page, { until: "!!window.__lab && window.__op2?.game.state === 'playing'", grace: 18 });
   await page.evaluate(() => {
     let seed = 572;
     Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
-    const { ctx, game } = window.__op2;
+    const { ctx } = window.__op2;
     ctx.time.elapsed = ctx.time.playerElapsed = ctx.time.realElapsed = 1;
     ctx.time.frame = 60;
-    const frame = game.frame.bind(game);
-    game.frame = draw => { if (draw === true) frame(true); };
   });
   await fitRange(page);
   const opt = {
@@ -27,6 +29,15 @@ export default async function seams(page, { outDir }) {
   const { frames, ...report } = await page.evaluate(async o => {
     const { c, ctx, r, camera, locate, hit, axis, side, place, V } = window.__fit;
     const { captureEdges } = await import('/src/characters/anatomy/looseMaterial.ts');
+    // Freeze the same bind pose even when optional actors finish loading
+    // at different times and consume a different number of idle pose draws.
+    c.skeleton.pose();
+    c.root.position.set(0, 0, 5.15);
+    c.root.quaternion.identity();
+    c.root.updateMatrixWorld(true);
+    c.skeletonDirty = true;
+    axis.set(0, 0, 1).transformDirection(window.__fit.bone.matrixWorld);
+    side.set(1, 0, 0).transformDirection(window.__fit.bone.matrixWorld);
     const a = locate(o.x, o.y, 1), b = locate(o.x + o.gap, o.y + 0.002, 1);
     const target = place(new V(...a.slice(0, 3))).addScaledVector(side, o.gap / 2);
     camera.position.copy(target).addScaledVector(axis, o.setback).addScaledVector(side, o.yaw);
