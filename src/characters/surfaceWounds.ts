@@ -86,7 +86,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   /** Reload material already on the body. Do not allocate a wound, alter
    * wear, restart an old cavity, or advance a contact before it occurred. */
-  press(now: number, bone: number, point: Vector3, inward: Vector3, drag: Vector3, strength: number): boolean {
+  press(now: number, bone: number, point: Vector3, inward: Vector3, drag: Vector3, strength: number, seconds = 0): boolean {
     const bind = this.anatomy?.bindPositions?.[bone];
     if (!Gore6.landing || !this.count || !bind || !this.bones?.[bone] || this.hidden?.[bone] ||
         !(this.scope & (1 << bone)) || !DevFlags.underSkin || DevFlags.cavitation <= 0 || DevFlags.insideCap <= 0) return false;
@@ -94,7 +94,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (!bulk?.coupled) return false;
     this.tissue?.beforeMaterialChange(now);
     bulk.cuts = this.cuts;
-    if (!bulk.press(now, bone, bind, point, inward, drag, strength, this.cells, this.scope)) return false;
+    if (!bulk.press(now, bone, bind, point, inward, drag, strength, this.cells, this.scope, seconds)) return false;
     this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
     this.tissue.connect(bulk);
     return true;

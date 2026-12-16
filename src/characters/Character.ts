@@ -1133,9 +1133,9 @@ export class Character implements CharacterInstance {
 
   get secondaryMotion(): boolean { return this.book.secondaryMotion; }
 
-  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean {
+  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number, seconds = 0): boolean {
     if (this.lod !== 0 || !this.inside?.visible || !this.root.visible || !this.root.parent ||
-        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load)) return false;
+        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load, seconds)) return false;
     this.tissueStepAt = -Infinity;
     this.skeletonDirty = true;
     return true;
@@ -2802,9 +2802,9 @@ export class SeveredPart implements SeveredLimb {
     this.showWounds();
   }
 
-  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean {
+  pressTissue(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number, seconds = 0): boolean {
     if (!this.inside?.visible || !this.root.visible || !this.root.parent ||
-        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load)) return false;
+        !this.book.press(this.a.time.elapsed, bone, point, inward, drag, load, seconds)) return false;
     this.skeletonDirty = true;
     return true;
   }

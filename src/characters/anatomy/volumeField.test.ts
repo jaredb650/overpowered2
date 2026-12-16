@@ -472,6 +472,34 @@ describe('secondary tissue loads', () => {
     expect(book.save(303)).toEqual(saved);
   });
 
+  it('carries a steady load with velocity only, then releases into the same grid at 30, 60 and 120 Hz', () => {
+    const peaks = [30, 60, 120].map(hz => {
+      const { book, hit, point, n, drag } = stage();
+      hit();
+      book.stepTissue(1.6);
+      const saved = book.save(1.6);
+      const depth = (t: number) => {
+        const m = book.save(t).bulk!.find(x => x.region === 0)!;
+        return Math.max(0, ...m.u.filter((_x, i) => i % 4 === 2).map(x => -x));
+      };
+      let sum = 0;
+      for (let i = 0; i < hz; i++) {
+        const time = 2 + i / hz;
+        expect(book.press(time, B.chest, point, n, drag, 20 / hz, 1 / hz)).toBe(true);
+        book.stepTissue(time);
+        if (i === 0) expect(depth(time)).toBe(0);
+        if (i >= hz / 2) sum += depth(time);
+      }
+      expect(sum / hz).toBeGreaterThan(0.00025);
+      book.stepTissue(3.08);
+      expect(depth(3.08)).toBeLessThan(sum * 2 / hz);
+      book.stepTissue(3.5);
+      expect(book.save(3.5)).toEqual(saved);
+      return sum * 2 / hz;
+    });
+    expect(Math.min(...peaks) / Math.max(...peaks)).toBeGreaterThan(0.97);
+  });
+
   it('preserves velocity across a new hit and a handoff, and retires motion without wiping the old site', () => {
     const { book, hit, press } = stage();
     hit();

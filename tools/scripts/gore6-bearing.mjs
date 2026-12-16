@@ -1,5 +1,6 @@
 // A moving rag lands across a second trooper in the Range. The camera
-// can follow either side. Nothing in the recording applies a press.
+// can follow either side. Only physics supplies a press. An optional
+// lateral shove takes the upper figure off the loaded support.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before as setup } from './gore6-landing.mjs';
@@ -60,9 +61,9 @@ export default async function bearing(page, { outDir }) {
         b.dry = o.dry;
       }
       const press = c.pressTissue.bind(c);
-      c.pressTissue = (bone,point,normal,drag,weight) => {
-        const pass = press(bone,point,normal,drag,weight);
-        calls.push({ i, fall, pass, bone, at: point.toArray(), n: normal.toArray(), drag: drag.toArray(), weight, paired, resting: rag.resting });
+      c.pressTissue = (bone,point,normal,drag,weight,seconds = 0) => {
+        const pass = press(bone,point,normal,drag,weight,seconds);
+        calls.push({ i, fall, pass, bone, at: point.toArray(), n: normal.toArray(), drag: drag.toArray(), weight, paired, resting: rag.resting, sustained: seconds > 0, seconds });
         return pass;
       };
       function sample() {
@@ -84,6 +85,12 @@ export default async function bearing(page, { outDir }) {
     };
     if (o.diag) {
       const pairs = landing.pairs, probe = pairs.probe.bind(pairs);
+      const load = pairs.loaded.bind(pairs);
+      pairs.loaded = (area, other) => {
+        const result = load(area, other);
+        stops.push([i, 'held', area.bone, 1, lower.rag.contactBone(other), result ? pairs.world.load : 0]);
+        return result;
+      };
       pairs.probe = (area, ...args) => {
         probe(area, ...args);
         const hit = pairs.world;
@@ -99,6 +106,7 @@ export default async function bearing(page, { outDir }) {
     const start = time.elapsed;
     for (i = 0; i < o.n; i++) {
       tick(1 / o.hz);
+      if (i === o.shove) upper.rag.shove(new V(-4.8, 2.8, 0.44).multiplyScalar(upper.rag.mass));
       physics.step(time.dt);
       const was = lower.rag.resting;
       gore.update();
@@ -117,17 +125,18 @@ export default async function bearing(page, { outDir }) {
         pics.push([i, data.split(',')[1]]);
       }
     }
-    return { trace, calls, pics, stops, on: Gore6.bearing, options: o };
+    return { trace, calls, pics, stops, on: Gore6.bearing, weight: Gore6.weight, options: o };
   }, {
     actor: process.env.ACTOR ?? 'trooper', diag: !!process.env.DIAG, mark: !!process.env.MARK, png: !!process.env.PNG, active: !!process.env.ACTIVE,
-    ...Object.fromEntries(Object.entries({ n: 65, hz: 120, every: 5, first: 0, base: 0.154, x: -0.165, z: 0,
+    ...Object.fromEntries(Object.entries({ n: 65, hz: 120, every: 5, first: 0, shove: -1, base: 0.154, x: -0.165, z: 0,
       height: 0.97, pitch: 0, roll: -0.39, yaw: -1.57, dx: 0.054, dy: 1.36, radius: 0.039,
       dry: 0, vx: 0.7, vz: 0, speed: 3.8, ex: 1.16, ey: 0.58, ez: -0.66, ax: 0, ay: 0.11, az: 0,
       fov: 38 }).map(([k,d]) => [k, Number(process.env[k.toUpperCase()] ?? d)])),
   });
   for (const [i, pic] of pics) writeFileSync(join(outDir, String(i).padStart(3,'0') + (data.options.png ? '.png' : '.webp')), Buffer.from(pic,'base64'));
   writeFileSync(join(outDir,'bearing.json'), JSON.stringify(data));
-  return { contacts: data.calls.length, accepted: data.calls.filter(c=>c.pass).map(c=>[c.i,c.fall,c.bone,c.weight]), checks: [
+  return { contacts: data.calls.length, continued: data.calls.filter(c=>c.pass && c.sustained).length,
+    accepted: data.calls.filter(c=>c.pass && !c.sustained).map(c=>[c.i,c.fall,c.bone,c.weight]), checks: [
     { ok: data.trace.every(t => t.lower.count === data.trace[0].lower.count && t.lower.mm.every(Number.isFinite)), label: 'lower stable' },
     { ok: data.options.active || data.calls.some(c=>!c.fall && c.pass && c.paired) === data.on, label: 'opposite surface' },
   ] };

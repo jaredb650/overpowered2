@@ -5,7 +5,7 @@ import { cornerMask, type MaterialCuts, type SectionCuts } from './cutField';
 import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
-import { cap, compress, footprint } from './volumeContact';
+import { cap, compress, footprint, SupportLoad } from './volumeContact';
 import { composeShape, takeSet } from './plasticity';
 import { sampleEdges, unloadEdges } from './strain';
 import { charge, release } from './traverse';
@@ -292,6 +292,7 @@ class DrawPlanes {
 
 export class BodyVolumes {
   cuts?: MaterialCuts;
+  private loadPatch?: SupportLoad;
   // Cold limbs only test their root. A transmitted impulse wakes the
   // relevant grid without creating a wound or resetting its clock.
   private readonly grid: (VolumeState | undefined)[] = [];
@@ -331,6 +332,7 @@ export class BodyVolumes {
     const s = this.shapes[this.active[i].region], at = this.first + s.offset * 4;
     this.data.fill(0, at, at + s.words * 4);
     this.grid[s.region] = undefined;
+    if (this.loadPatch?.region === s.region) this.loadPatch.region = -1;
     this.active[i] = this.active[this.active.length - 1];
     this.active.pop();
   }
@@ -371,6 +373,7 @@ export class BodyVolumes {
     let parted = false;
     for (const m of this.active) {
       m.clock = time;
+      if (this.loadPatch?.region === m.region) this.loadPatch.apply(time, this.shapes[m.region], m.u, m.v);
       if (m.hot && solve(this.shapes[m.region], m, this.cuts?.sections[m.region], this.bones)) parted = true;
     }
     this.links.end();
@@ -380,6 +383,7 @@ export class BodyVolumes {
   /** A repaired chain rejoins at rest, with its previous wear. Retain
    * both samples on the still-connected side of a partial separation. */
   chainChanged(now: number, cells: readonly DamageCell[], restored: boolean): void {
+    if (this.loadPatch) this.loadPatch.region = -1;
     if (!this.links || !this.active.length) return;
     this.advance(now, this.scope);
     if (!restored || !this.active.length) return;
@@ -436,12 +440,13 @@ export class BodyVolumes {
   }
 
   press(now: number, bone: number, bind: Vector3, point: Vector3, inward: Vector3, drag: Vector3,
-      strength: number, cells: readonly DamageCell[], mask: number): boolean {
+      strength: number, cells: readonly DamageCell[], mask: number, seconds = 0): boolean {
     const s = this.shapes[regionOfBone(bone)], joint = this.bones?.[bone];
     if (!this.links || !s || !joint || !(strength > 0) || !(mask & (1 << bone)) || this.hidden?.[bone] ||
         !footprint(s, this.cuts, bone, joint, bind, point, inward, drag)) return false;
     const m = this.load(s, now, mask, cells, false);
-    compress(s, bone, m.u, m.v, strength);
+    if (seconds > 0) (this.loadPatch ??= new SupportLoad()).set(s, bone, now, seconds, strength, STEP);
+    else compress(s, bone, m.u, m.v, strength);
     return true;
   }
 

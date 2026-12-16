@@ -129,6 +129,19 @@ export class WetPairs {
     }
   }
 
+  /** The earlier press identified both shapes. Read only that manifold
+   * for as long as it carries weight. The caller owns the read budget. */
+  loaded(area: ContactArea, other: Collider): boolean {
+    if (!area.collider.isValid() || !other.isValid() || other.isSensor() || area.collider.isSensor()) return false;
+    this.current = area;
+    this.best = this.world;
+    this.world.reset();
+    this.read(other, null);
+    this.finish(this.world);
+    this.current = null;
+    return this.world.other === other;
+  }
+
   /** Take the strongest press in each class, independent of the order
    * broad phase gives us. A wall must not hide a simultaneous sleeve. */
   probe(area: ContactArea, seekActor: boolean, limit = 4): void {

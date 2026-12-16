@@ -70,6 +70,39 @@ export function compress(s: VolumeShape, bone: number, u: Float32Array, v: Float
   }
 }
 
+/** A supported body integrates one moving footprint on the same clock as
+ * its springs. The force expires after one measured sample interval and
+ * never follows a saved or separated body. */
+export class SupportLoad {
+  region = -1;
+  private through = -Infinity;
+  private readonly velocity = new Vector3();
+  private readonly mask = new Float32Array(weights.length);
+
+  set(s: VolumeShape, bone: number, now: number, seconds: number, speed: number, step: number): void {
+    this.region = s.region;
+    this.through = now + Math.min(0.05, seconds);
+    this.velocity.copy(normal).addScaledVector(slip, 0.56)
+      .multiplyScalar(0.62 * Math.min(38, speed / seconds) * step * step);
+    const width = s.x * s.z;
+    for (let j = 0; j < s.y; j++) {
+      const on = s.bones[j] === bone;
+      for (let i = j * width; i < (j + 1) * width; i++) this.mask[i] = on ? weights[i] : 0;
+    }
+  }
+
+  apply(time: number, s: VolumeShape, u: Float32Array, v: Float32Array): void {
+    if (time > this.through + 1e-8) { this.region = -1; return; }
+    for (let n = 0; n < u.length; n += 4) {
+      const w = this.mask[n >> 2], support = u[n + 3];
+      if (!w || !support) continue;
+      const a = w * (1 + (1 - support) * 0.52);
+      for (let i = 0; i < 3; i++) v[n + i] = v[n + i] * (1 - 0.11 * w) + a * this.velocity.getComponent(i);
+      cap(v, n, 0.009 * s.scale);
+    }
+  }
+}
+
 export function cap(a: Float32Array, n: number, maximum: number): void {
   const sq = a[n] ** 2 + a[n + 1] ** 2 + a[n + 2] ** 2;
   if (sq <= maximum * maximum) return;

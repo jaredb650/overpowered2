@@ -17,9 +17,9 @@ async function fixture() {
   const rig = humanoidRig('press');
   const root = new Group(), bones = rig.bones.map(() => new Bone());
   root.add(...bones);
-  const loads: { bone: number; n: V; p: V; strength: number }[] = [];
-  const pressTissue = vi.fn((bone: number, p: V, n: V, _drag: V, strength: number) => {
-    loads.push({ bone, n: n.clone(), p: p.clone(), strength });
+  const loads: { bone: number; n: V; p: V; strength: number; sustained: boolean }[] = [];
+  const pressTissue = vi.fn((bone: number, p: V, n: V, _drag: V, strength: number, seconds = 0) => {
+    loads.push({ bone, n: n.clone(), p: p.clone(), strength, sustained: seconds > 0 });
     return true;
   });
   const char = { root, bones, rig, pressTissue } as unknown as CharacterInstance;
@@ -202,6 +202,44 @@ describe('measured secondary contact', () => {
         expect(loads).toHaveLength(2);
         expect(loads[0].n.dot(loads[1].n)).toBeCloseTo(-1, 5);
       } finally { world.free(); }
+    }
+  });
+
+  it('follows a loaded pair past the initial rebound, dropping stale, starved and spent contacts', async () => {
+    for (const exit of ['lift', 'wake', 'starved', 'disabled', 'reset'] as const) {
+      const { world, rag, floor, loads, response, char, ctx, step, render } = await fixture();
+      const enabled = Gore6.weight;
+      try {
+        world.removeCollider(floor, false);
+        const lower = new Rag(rag.physics, rag.source, rag.build);
+        lower.parts[0].body.setTranslation(new V(0, 0.25, 0), true);
+        world.propagateModifiedBodyPositionsToColliders();
+        lower.freeze(true);
+        const height = 0.25 + 2 * lower.restCollider(0).radius() - 0.001;
+        function simulate(y: number, vy: number) {
+          step(y, vy);
+          response.weigh(ctx);
+          response.receive(char, lower, 0);
+          response.end();
+        }
+        simulate(1.1, -5);
+        simulate(height, -5);
+        expect(loads.map(x => x.sustained)).toEqual([false, false]);
+        for (let i = 0; i < 65; i++) simulate(height, -0.2);
+        const support = loads.slice(2);
+        expect(support).toHaveLength(65);
+        expect(support.every(x => x.sustained && x.n.y < -0.99 && x.strength > 0 && x.strength < 0.62)).toBe(true);
+        expect(lower.resting).toBe(true);
+        if (exit === 'wake') lower.wake();
+        if (exit === 'starved') render.dynamicResolution.starved = true;
+        if (exit === 'disabled') Gore6.weight = false;
+        if (exit === 'reset') response.clear();
+        for (let i = 0; i < 6; i++) simulate(exit === 'lift' ? 1.2 : height, -0.2);
+        render.dynamicResolution.starved = false;
+        Gore6.weight = enabled;
+        simulate(height, -0.2);
+        expect(loads.filter(x => x.sustained)).toHaveLength(65);
+      } finally { Gore6.weight = enabled; world.free(); }
     }
   });
 

@@ -571,8 +571,9 @@ export interface CharacterInstance {
   wound(hit: WoundHit): void;
   /** Optional, local-only surface wear while sliding after a vehicle contact. */
   readonly roadContact?: import('../characters/anatomy/roadContact').RoadContact;
-  /** Local pressure at a measured collision. This never issues a damage event. */
-  pressTissue?(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number): boolean;
+  /** Local pressure only. A first collision supplies a normalised load.
+   * Later support samples give a speed change in m/s over `seconds`. */
+  pressTissue?(bone: number, point: THREE.Vector3, inward: THREE.Vector3, drag: THREE.Vector3, load: number, seconds?: number): boolean;
   /**
    * A rifle round's temporary cavity (gore/cavitation.ts): the skin round `point` swells `height` metres over `radius`
    * along the round's path `dir` (world), the part struck balloons round that path out to `girth` (metres, the bump's

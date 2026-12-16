@@ -7033,6 +7033,7 @@ export class Gore implements GoreSystem {
 
     // Both sides have their final pose, including any freeze or release
     // this frame. Only live detail hosts can accept a compression.
+    if (dt > 0 && stepped && WoundTuning.level > 0) this.landings.weigh(this.ctx);
     if (this.landings.pending) {
       for (const b of this.bodies) {
         if (!b.rag || b.sinking >= 0 || b.vapor >= 0 || isMachine(b.char) ||
@@ -7556,7 +7557,7 @@ export class Gore implements GoreSystem {
       s.emitter?.stop();
       s.emitter = null;
     }
-    this.landings.end();
+    this.landings.clear();
     this.surfaceBlood.clear();
     this.pours.clear();
     this.blood.clear();
