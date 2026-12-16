@@ -4,6 +4,8 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
+import { Gore10 } from '../core/gore10';
+import { coupleFilm } from './filmTension';
 import type { CaughtTip } from '../gore/airContact';
 import { OrganFilm } from '../gore/organFilm';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
@@ -30,6 +32,7 @@ function noise(n: number): number {
 /** Integrate up to the *instant* of pinch even if it falls between frames.
  * Same drag solution used by BloodLayer for the remainder of the flight. */
 class Parcel {
+  readonly pull = new THREE.Vector3();
   readonly p = new THREE.Vector3();
   readonly v = new THREE.Vector3();
 
@@ -55,6 +58,7 @@ class Parcel {
 }
 
 class Finger {
+  readonly sweep = new THREE.Vector3();
   readonly film = Gore6.liquid ? new FilmStretch(SECTIONS, DRAG) : undefined;
   readonly tip = new Parcel();
   readonly root = new Parcel();
@@ -88,9 +92,11 @@ class Sheet {
   tone = 0;
   curtain = false;
 
-  limit(f: Finger): void {
-    const t = f.pinch - this.age;
-    f.pinch = this.age + Math.min(f.held ? t : f.tip.freeTime(this.floor, this.wall, t), f.root.freeTime(this.floor, this.wall, t));
+  nextPull = Infinity;
+
+  limit(f: Finger, at = this.age): void {
+    const t = f.pinch - at;
+    f.pinch = at + Math.min(f.held ? t : f.tip.freeTime(this.floor, this.wall, t), f.root.freeTime(this.floor, this.wall, t));
     f.tear = Math.min(f.tear, f.pinch);
   }
 }
@@ -101,7 +107,7 @@ export class LiquidSheets {
   readonly runoff: SheetRunoff;
   readonly organs?: OrganFilm;
   readonly maxPairs = SHEETS * (FINGERS * 2 - 1) * SECTIONS;
-  readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0, snags: 0 };
+  readonly stats = { coupled: 0, live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0, snags: 0 };
   private readonly sheets = Array.from({ length: SHEETS }, () => new Sheet());
   private readonly probe = new THREE.Vector3();
   private readonly hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -171,6 +177,7 @@ export class LiquidSheets {
     // fresh opening before another contact can cover it.
     const light = kind === 'bullet' ? 1 - smoothstep(0.26, 0.60, weight) : 0;
     const measured = Gore6.liquid && Gore5.liquid && close && r.decals.shapePool;
+    s.nextPull = measured && Gore10.tension && (r.qualityLevel ?? 0) >= 2 ? 0.012 : Infinity;
     s.curtain = !!measured && Gore6.curtain && !ctx.viewmodel?.execHands?.execActive;
     const tilt = (seed - 0.5) * (1.45 + light * 0.96);
     // A lifted rim has finite width. Start the film on that arc, keeping
@@ -377,9 +384,42 @@ export class LiquidSheets {
     return approach < 1e-6 || (this.takeProbe(2) && !physics.raycastInto(source, check.normalize(), approach, CG.World, this.hit));
   };
 
+  /** Integrate on fixed material times inside a render tick. Fast and
+   * slow clients exchange the same impulses. Only the final trajectory
+   * gets a contact query, using the whole interval since the last draw. */
+  private tension(s: Sheet, age: number): number {
+    let from = s.age;
+    while (s.nextPull <= age) {
+      const t = s.nextPull;
+      s.nextPull = t >= 0.12 ? Infinity : t + 0.018;
+      for (const f of s.fingers) {
+        if (f.free || f.held) continue;
+        const dt = Math.min(t, f.pinch) - from;
+        if (dt <= 0) continue;
+        f.root.advance(dt);
+        f.tip.advance(dt);
+      }
+      from = t;
+      const count = coupleFilm(s.fingers, t);
+      if (!count) {
+        s.nextPull = Infinity;
+        break;
+      }
+      this.stats.coupled += count;
+      for (let i = 0; i < s.count; ++i) {
+        const f = s.fingers[i]!;
+        if (f.free || f.held || t >= f.tear) continue;
+        s.limit(f, t);
+        const prev = s.fingers[i - 1];
+        if (prev && !prev.held && t < prev.tear && f.split < 1) f.film?.fit(prev, f, t);
+      }
+    }
+    return from;
+  }
+
   private advance(s: Sheet, f: Finger, i: number, now: number, age: number, dt: number, scan: boolean): void {
     const tip = f.tip;
-    f.root.advance(dt);
+    if (dt > 0) f.root.advance(dt);
     if (f.held) {
       before.copy(tip.p);
       if (!f.held.grip(f.generation, tip.p, f.normal) || before.distanceToSquared(tip.p) > 0.24 ** 2) {
@@ -387,12 +427,11 @@ export class LiquidSheets {
       } else if (dt > 0) tip.v.subVectors(tip.p, before).multiplyScalar(1 / dt);
       return;
     }
-    if (scan) before.copy(tip.p);
-    tip.advance(dt);
-    if (!scan || !f.ink || !dt || this.checks) return;
+    if (dt > 0) tip.advance(dt);
+    if (!scan || !f.ink || this.checks) return;
     // The satellite on every other root is a separate, paid parcel.
     const root = i % 2 ? 0 : inkOf(f.width * 8.8);
-    const held = this.runoff.flights.catchTip(now, s.source, before, tip.p, f.ink - root, f.seed, this.clearPath);
+    const held = this.runoff.flights.catchTip(now, s.source, f.sweep, tip.p, f.ink - root, f.seed, this.clearPath);
     if (!held) return;
     f.ink = root;
     f.held = held;
@@ -426,11 +465,14 @@ export class LiquidSheets {
       if (!s.count) continue;
       const age = now - s.birth;
       const search = !!scan && s.curtain && age > s.age && age - s.age <= 0.0625;
+      if (search) for (const f of s.fingers) f.sweep.copy(f.tip.p);
+      if (s.nextPull <= age && ((r.qualityLevel ?? 0) < 2 || r.dynamicResolution?.starved)) s.nextPull = Infinity;
+      const advanced = s.nextPull <= age ? this.tension(s, age) : s.age;
       let live = false;
       for (let i = 0; i < s.count; ++i) {
         const f = s.fingers[i]!;
         if (f.free) continue;
-        const dt = Math.max(0, Math.min(age, f.pinch) - s.age);
+        const dt = Math.max(0, Math.min(age, f.pinch) - (f.held ? s.age : advanced));
         this.advance(s, f, i, now, age, dt, search);
         if (age >= f.pinch) {
           f.free = true;
@@ -607,7 +649,7 @@ export class LiquidSheets {
       for (const f of s.fingers) f.held = null;
       s.count = 0;
     }
-    this.stats.snags = 0;
+    this.stats.coupled = this.stats.snags = 0;
     this.launches = this.pulses = this.checks = 0;
     this.stats.live = this.stats.films = this.stats.strands = 0;
     this.stats.launched = this.stats.redirected = this.stats.drops = this.stats.booked = this.stats.probes = 0;
