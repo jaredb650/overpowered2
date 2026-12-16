@@ -706,6 +706,7 @@ export class AudioEngine implements AudioSystem {
 
     const jitter = (options as PlayOptions).pitchJitter ?? def.pitchJitter;
     let pitch = (options.pitch ?? 1) * (layer.pitch ?? 1);
+    if (edit) pitch *= edit.pitch;
     if (jitter > 0) pitch *= 1 + rand(-jitter, jitter);
     const gain = def.volume * sound.trim * (options.volume ?? 1) * (layer.volume ?? 1) * (edit?.gain ?? 1);
     // The param setters and start() throw on these, which would leave a voice claimed and never started.
@@ -741,7 +742,7 @@ export class AudioEngine implements AudioSystem {
     const fadeIn = def.loop ? (options as LoopOptions).fadeIn ?? def.fadeIn : edit?.offset ? 0.003 : 0;
 
     voice.begin(def, buffer, gain, pitch, this.slowmo, exempt, ++this.order, when, offset, duration, fadeIn);
-    voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send;
+    voice.sendLevel = (options as PlayOptions).dry ? 0 : def.send * (edit?.send ?? 1);
     voice.loudness = gain * attenuated;
     this.counts.played++;
 

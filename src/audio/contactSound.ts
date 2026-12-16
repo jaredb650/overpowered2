@@ -2,6 +2,8 @@ import { Vector3 } from 'three';
 import type { AudioPlayHandle, AudioSystem, Ctx, DamageInfo, GameEvents, PlayOptions } from '../core/contracts';
 import type { DamageResult, EnemyInstance } from '../core/gameplay';
 import { DevFlags } from '../core/devflags';
+import { Gore5 } from '../core/gore5';
+import { findDamageCell } from '../characters/anatomy/damageMemory';
 import { damageFamily, Family } from '../gore/damageFamily';
 
 /** Measured from the bank's silence trim. The seven takes peak 17–179 ms in. Leave
@@ -15,6 +17,8 @@ const DROP_RADIUS = 4;
 
 interface Cut {
   gain: number;
+  pitch: number;
+  send: number;
   offset: number;
   duration: number;
   delay: number;
@@ -28,9 +32,13 @@ interface Cut {
  */
 export class ContactSound {
   private readonly point = new Vector3();
-  private readonly cut: Cut = { gain: 1, offset: 0, duration: 0, delay: 0 };
+  private readonly cut: Cut = { gain: 1, pitch: 1, send: 1, offset: 0, duration: 0, delay: 0 };
+  private readonly probe = { cx: 0, cy: 0, cz: 0, nx: 0, ny: 0, nz: 0, regions: 0, radius: 0 };
   private frame = -1;
   private gear = false;
+  private broken = false;
+  private opening = 0;
+  private hard = 0;
   private heavy = false;
   private spread = false;
   private run = 0;
@@ -42,7 +50,7 @@ export class ContactSound {
 
   private readonly at = new Vector3();
   private readonly anchor = new Vector3();
-  private readonly opts: PlayOptions = { position: this.at, pitchJitter: 0, dry: true };
+  private readonly opts: PlayOptions = { position: this.at, pitchJitter: 0 };
   private owner: EnemyInstance | null = null;
   private uid = -1;
   private due = 0;
@@ -57,6 +65,26 @@ export class ContactSound {
   }
 
   get enabled(): boolean { return !this.executing && !this.ctx.time.paused; }
+
+  /** The book already holds this strike. Probe with a point, so only the
+   * aperture that's actually there counts. Its normal faces into the body.
+   * Keep two numbers, never the pooled hit, character data or cell. */
+  private readLayers(enemy: EnemyInstance, d: DamageInfo): void {
+    const s = d.surface;
+    if (!DevFlags.preciseHits || s?.part !== -1 || d.bone == null) return;
+    const cells = enemy.char?.woundCells;
+    if (!cells?.length) return;
+    const q = this.probe;
+    q.cx = s.point.x; q.cy = s.point.y; q.cz = s.point.z;
+    q.nx = -s.normal.x; q.ny = -s.normal.y; q.nz = -s.normal.z;
+    q.regions = s.mask;
+    const c = findDamageCell(cells, q, true, d.bone);
+    if (!c || c.hits < 2) return;
+    this.opening = 1 - c.skin;
+    // Let the last fifth of soft cover give way to a short, stiff knock.
+    // As the hard layer splits it loses that attack again.
+    this.hard = Math.max(0, 1 - 5 * c.muscle) * (1 - c.fracture);
+  }
 
   /** Called once for a packet, before Combat plays its first material sample. */
   contact(enemy: EnemyInstance, d: DamageInfo, result: DamageResult, weight: number, burst: number): void {
@@ -74,6 +102,9 @@ export class ContactSound {
     if (this.point.distanceToSquared(d.point) > 2 ** 2) this.nextDrop = this.nextSplash = -Infinity;
     this.point.copy(d.point);
     this.gear = (d.surface != null && d.surface.part !== -1) || result.armour === 'through' || result.armour === 'broken';
+    this.broken = Gore5.sound && result.armour === 'broken';
+    this.opening = this.hard = 0;
+    if (Gore5.sound && !this.gear) this.readLayers(enemy, d);
     this.heavy = family === Family.heavy || weight >= 0.54;
     this.spread = family === Family.spread;
     this.run = Math.min(1, burst / 3);
@@ -86,7 +117,7 @@ export class ContactSound {
     this.uid = enemy.uid;
     this.anchor.copy(enemy.center);
     this.at.copy(this.point);
-    this.due = this.ctx.time.realElapsed + (this.gear ? 0.34 : 0.265) + weight * 0.045;
+    this.due = this.ctx.time.realElapsed + (this.broken ? 0.425 : this.gear ? 0.34 : 0.265) + weight * 0.045;
   }
 
   /** Edits are local to Combat's already playing 3D takes, never a corpse, a
@@ -95,27 +126,37 @@ export class ContactSound {
     if (this.frame !== frame || !this.point.equals(point)) return null;
     const c = this.cut;
     c.offset = c.delay = 0;
+    c.pitch = 1;
+    // Keep the centre cue's normal room. At close range the combined
+    // material returns would otherwise mask the quieter, moving release.
+    c.send = Gore5.sound ? (this.owner ? 0.24 : 1) * (1 - 0.75 * this.run) : 1;
     switch (id) {
       case 'bullet_body':
-        c.gain = this.gear ? 0.24 : 1 - 0.48 * this.run;
-        c.duration = 0.17 - 0.055 * this.run;
+        c.gain = this.broken ? 0.54 : this.gear ? 0.24 : (1 - 0.48 * this.run) * (1 - 0.38 * this.opening);
+        c.pitch = 1 - 0.15 * this.opening + 0.34 * this.hard;
+        c.duration = (0.17 - 0.055 * this.run) * Math.min(1, c.pitch);
         break;
       case 'flesh_bullet_impact':
         c.offset = count === LEAD.length ? LEAD[take]! : 0;
-        c.delay = this.gear ? 0.032 : this.spread ? 0.021 : 0.008;
-        c.gain = this.gear ? 0.32 : 1 - 0.2 * this.run;
-        c.duration = count === LEAD.length ? 0.18 - 0.084 * this.run : 0.32;
+        c.delay = this.broken ? 0.046 : this.gear ? 0.032 : this.spread ? 0.021 : 0.008;
+        if (!this.gear && !this.run) c.delay += 0.011 * this.opening;
+        c.gain = this.broken ? 0.68 : this.gear ? 0.32 : 1 - 0.2 * this.run;
+        c.pitch = 1 - 0.2 * this.opening + 0.22 * this.hard;
+        // Voice measures duration in sample time. Compensate for pitch
+        // and let the softer take ring longer only on isolated contacts.
+        c.duration = count === LEAD.length
+          ? (0.18 - 0.084 * this.run + (this.run ? -0.017 : 0.038) * this.opening) * c.pitch : 0.32;
         break;
       case 'flesh_bullet_hard':
         c.offset = 0.092;
         c.delay = this.spread ? 0.024 : 0.008;
-        c.gain = this.gear ? 0.43 : 0.96;
-        c.duration = 0.235;
+        c.gain = this.broken ? 0.61 : this.gear ? 0.43 : 0.96 - 0.46 * this.opening + 0.46 * this.hard;
+        c.duration = Gore5.sound ? 0.235 - 0.093 * this.run - 0.043 * this.hard : 0.235;
         break;
       case 'blood_spritz':
-        c.gain = this.gear ? 0.15 : 0.78;
+        c.gain = this.broken ? 0.38 : this.gear ? 0.15 : 0.78;
         c.delay = 0.033;
-        c.duration = 0.205;
+        c.duration = Gore5.sound ? 0.205 - 0.085 * this.run : 0.205;
         break;
       default: return null;
     }
@@ -125,11 +166,16 @@ export class ContactSound {
   /** The marker stays immediate. Hard fittings speak early, the mass of a
    * broad hit comes later. Keep a short centred cue in the gap on fast runs. */
   get current(): boolean { return this.frame === this.ctx.time.frame; }
+  get dryPunch(): boolean { return Gore5.sound && this.owner !== null; }
   get thudDelay(): number { return this.gear ? 0.005 : this.spread ? 0.021 : 0.008 + 0.009 * this.weight; }
-  get thudPitch(): number { return this.gear ? 1.12 : this.heavy ? 0.83 : 0.94; }
-  get thudLength(): number { return 0.144 - 0.046 * this.run; }
+  get thudGain(): number { return 1 - 0.36 * this.opening + 0.31 * this.hard; }
+  get thudPitch(): number {
+    if (this.gear) return this.broken ? 0.93 : 1.12;
+    return (this.heavy ? 0.83 : 0.94) * (1 - 0.13 * this.opening + 0.52 * this.hard);
+  }
+  get thudLength(): number { return 0.144 - (0.046 + 0.016 * this.opening) * this.run - 0.041 * this.hard; }
   get confirmDelay(): number { return this.gear ? 0.017 : this.spread ? 0.042 : 0.027 - this.run * 0.009; }
-  get confirmGain(): number { return this.gear ? 0.32 : 1 - this.run * 0.43; }
+  get confirmGain(): number { return this.gear ? 0.32 : (1 - this.run * 0.43) * (1 - 0.45 * this.opening); }
   get confirmLength(): number { return 0.126 - 0.064 * this.run; }
 
   /** A fan of marks on the floor was restarting up to eight quiet voices
@@ -179,7 +225,24 @@ export class ContactSound {
     o.volume = this.gear ? 0.76 : this.spread ? 0.72 : 0.53 + 0.32 * this.weight;
     o.pitch = 1.06 - 0.24 * this.weight + (hash & 255) / 2550;
     o.duration = this.gear ? 0.29 : 0.2;
-    this.voice = this.audio.playTracked(this.gear ? 'ragdoll_gear_rattle' : 'blood_drip', o);
+    let id = this.gear ? 'ragdoll_gear_rattle' : 'blood_drip';
+    // Only an isolated release gets the take's normal send to the current
+    // room. A run leaves a single short, dry detail in the same voice.
+    o.dry = !Gore5.sound || this.run > 0;
+    if (Gore5.sound) {
+      if (this.gear) {
+        o.pitch *= this.broken ? 0.82 : 1.16;
+        o.duration = this.broken ? 0.32 : 0.16;
+      } else if (this.opening > 0.5 && !this.run) {
+        id = 'wet_squelch';
+        o.volume *= 0.52;
+        o.duration = 0.25;
+        o.pitch *= 0.85 + 0.19 * this.hard;
+      }
+      o.volume *= 1 - 0.28 * this.run;
+      o.duration *= 1 - 0.32 * this.run;
+    }
+    this.voice = this.audio.playTracked(id, o);
     if (this.voice) this.last = now;
     else this.stop();
   }

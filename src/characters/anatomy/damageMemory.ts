@@ -61,29 +61,36 @@ export function removesMaterial(w: WoundSpec): boolean {
     && w.nx * w.nx + w.ny * w.ny + w.nz * w.nz > 0.5;
 }
 
+/** Nearest existing opening on the same sheet. Never use a loose capsule
+ * estimate to erode a different, measured surface. At bends the chord lies
+ * across the average normal. This also rejects stacked parallel surfaces. */
+export function findDamageCell<T extends Readonly<DamageCell>>(
+  cells: readonly T[], w: Pick<WoundSpec, 'cx' | 'cy' | 'cz' | 'nx' | 'ny' | 'nz' | 'regions' | 'radius'>,
+  surface: boolean, bone: number, eligible?: (c: T) => boolean,
+): T | undefined {
+  let best: T | undefined;
+  let distance = Infinity;
+  for (const c of cells) {
+    if (c.surface !== surface || c.regions !== (w.regions & mask) || c.bone !== bone) continue;
+    const x = w.cx - c.cx, y = w.cy - c.cy, z = w.cz - c.cz;
+    const d = x * x + y * y + z * z;
+    const r = Math.min(0.042, Math.max(0.006, c.radius * 0.9, w.radius * 0.75));
+    if (d >= distance || d > r * r || w.nx * c.nx + w.ny * c.ny + w.nz * c.nz < 0.6) continue;
+    const gap = x * (c.nx + w.nx) + y * (c.ny + w.ny) + z * (c.nz + w.nz);
+    if (Math.abs(gap) > 0.005 + 0.36 * Math.sqrt(d)) continue;
+    if (eligible && !eligible(c)) continue;
+    best = c;
+    distance = d;
+  }
+  return best;
+}
+
 export class DamageMemory {
   readonly cells: DamageCell[] = [];
   private readonly slots: (DamageCell | undefined)[] = [];
 
-  /** Nearest existing opening on the same sheet. Never use a loose capsule
-   * estimate to erode a different, measured surface. At bends the chord lies
-   * across the average normal. This also rejects stacked parallel surfaces. */
   find(w: WoundSpec, surface: boolean, bone: number, eligible?: (c: DamageCell) => boolean): DamageCell | undefined {
-    let best: DamageCell | undefined;
-    let distance = Infinity;
-    for (const c of this.cells) {
-      if (c.surface !== surface || c.regions !== (w.regions & mask) || c.bone !== bone) continue;
-      const x = w.cx - c.cx, y = w.cy - c.cy, z = w.cz - c.cz;
-      const d = x * x + y * y + z * z;
-      const r = Math.min(0.042, Math.max(0.006, c.radius * 0.9, w.radius * 0.75));
-      if (d >= distance || d > r * r || w.nx * c.nx + w.ny * c.ny + w.nz * c.nz < 0.6) continue;
-      const gap = x * (c.nx + w.nx) + y * (c.ny + w.ny) + z * (c.nz + w.nz);
-      if (Math.abs(gap) > 0.005 + 0.36 * Math.sqrt(d)) continue;
-      if (eligible && !eligible(c)) continue;
-      best = c;
-      distance = d;
-    }
-    return best;
+    return findDamageCell(this.cells, w, surface, bone, eligible);
   }
 
   /** Spend the original contact's work, never the already enlarged visual

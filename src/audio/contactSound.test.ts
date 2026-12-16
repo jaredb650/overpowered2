@@ -2,12 +2,16 @@ import { Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AudioSystem, Ctx, DamageInfo, PlayOptions } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import type { DamageResult, EnemyInstance } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
+import { DamageMemory } from '../characters/anatomy/damageMemory';
+import { newWoundSpec } from '../characters/anatomy/wounds';
 import { Reactions } from './reactions';
 
 const initial = Gore4.sound;
-afterEach(() => { Gore4.sound = initial; vi.restoreAllMocks(); });
+const detail = Gore5.sound;
+afterEach(() => { Gore4.sound = initial; Gore5.sound = detail; vi.restoreAllMocks(); });
 
 function rig(enabled = true) {
   Gore4.sound = enabled;
@@ -47,6 +51,28 @@ function rig(enabled = true) {
   return { actor, ctx, gate, calls, tails, stop, moves, reactions, hit, step, body, scene };
 }
 
+/** Place an actual measured hit in the book before delivering its audio event. */
+function site() {
+  const r = rig();
+  const book = new DamageMemory();
+  const wound = { ...newWoundSpec(), radius: 0.0125, regions: 1, cz: 0.1 };
+  const surface = { part: -1, normal: new Vector3(0, 0, -1), point: new Vector3(0, 0, 0.1), mask: 1 };
+  Object.assign(r.actor, { char: { woundCells: book.cells } });
+  function strike() {
+    return book.strike(book.find(wound, true, 2), wound, true, 2, 0, wound.kind, wound.radius, wound.depth);
+  }
+  function listen(over: Partial<DamageInfo> = {}, options: Partial<DamageResult> = {}) {
+    const d = r.hit({ surface, bone: 2, ...over }, options);
+    const mix = r.reactions.contacts!;
+    const cut = (id: string) => ({ ...mix.material(id, r.ctx.time.frame, d.point, 1, 7)! });
+    return {
+      wet: cut('flesh_bullet_impact'), hard: cut('flesh_bullet_hard'), body: cut('bullet_body'),
+      punch: mix.thudPitch, gain: mix.thudGain, length: mix.thudLength, confirm: mix.confirmGain,
+    };
+  }
+  return { ...r, book, surface, strike, listen };
+}
+
 describe('contact audio', () => {
   it('edits only selected local material samples in place and leaves a short gap before a single moving release', () => {
     const r = rig();
@@ -61,12 +87,14 @@ describe('contact audio', () => {
     expect(r.calls[0]).toMatchObject({ id: 'hit_marker', delay: 0 });
     r.step(16);
     expect(r.tails).toEqual([]);
+    expect(r.calls.find(c => c.id === 'hit_punch')?.dry).toBe(true);
+    expect(r.calls.find(c => c.id === 'hit_confirm')?.dry).toBeFalsy();
     expect(cut('flesh_bullet_impact')).toBeNull();
     hit.point.setScalar(60); // Game scratch is reused.
     r.actor.center.x += 1;
     r.step(5);
     expect(r.tails).toHaveLength(1);
-    expect(r.tails[0]).toMatchObject({ id: 'blood_drip', position: new Vector3(3, 1, -3), pitchJitter: 0, dry: true });
+    expect(r.tails[0]).toMatchObject({ id: 'blood_drip', position: new Vector3(3, 1, -3), pitchJitter: 0, dry: false });
     expect(r.tails[0]!.variant).toBeGreaterThanOrEqual(0);
     r.actor.center.x += 0.3;
     r.step();
@@ -74,6 +102,117 @@ describe('contact audio', () => {
     r.step(50);
     expect(r.tails).toHaveLength(1);
     expect(rand).not.toHaveBeenCalled();
+  });
+
+  it('exposes and then loses the hard knock at a single worn site, even across long pauses', () => {
+    const r = site();
+    const rand = vi.spyOn(Math, 'random');
+    const sample = () => { r.strike(); const layers = r.listen(); r.step(65); return layers; };
+    const fresh = sample();
+    const open = sample();
+    sample();
+    const hard = sample();
+    expect(r.book.cells[0]!.muscle).toBe(0);
+    expect(open.body.gain).toBeLessThan(fresh.body.gain);
+    expect(open.wet.pitch).toBeLessThan(fresh.wet.pitch);
+    expect(open.confirm).toBeLessThan(fresh.confirm);
+    expect(hard.punch).toBeGreaterThan(fresh.punch);
+    expect(hard.length).toBeLessThan(open.length);
+    expect(hard.hard.gain).toBeGreaterThan(open.hard.gain);
+    for (let i = 0; i < 3; i++) r.strike();
+    const spent = sample();
+    expect(r.book.cells[0]!.fracture).toBe(1);
+    expect(spent.gain).toBeLessThan(hard.gain);
+    expect(spent.punch).toBeLessThan(fresh.punch);
+    expect(r.tails.map(t => t.id)).toEqual(['blood_drip', ...Array(4).fill('wet_squelch')]);
+    expect(r.tails.every(t => !t.dry && t.pitchJitter === 0 && t.variant != null)).toBe(true);
+    const punches = r.calls.filter(t => t.id === 'hit_punch');
+    expect(punches.at(-1)!.volume).toBeLessThan(punches[0]!.volume!);
+    expect(rand).not.toHaveBeenCalled();
+  });
+
+  it('uses a measured surface, rejects other sheets and never holds live book or scratch references', () => {
+    const r = site();
+    for (let i = 0; i < 4; i++) r.strike();
+    const old = r.book.save();
+    const unmarked = site().listen();
+    for (const over of [
+      { bone: 3 }, { surface: undefined }, { surface: { ...r.surface, mask: 2 } },
+      { surface: { ...r.surface, point: new Vector3(0, 0, 0.106) } },
+      { surface: { ...r.surface, normal: new Vector3(0, 0, 1) } },
+      { surface: { ...r.surface, point: new Vector3(0.05, 0, 0.1) } },
+    ]) {
+      expect(r.listen(over)).toEqual(unmarked);
+      r.step(60);
+    }
+    expect(r.book.save()).toEqual(old);
+    r.surface.point.x = 0.005;
+    const worn = r.listen();
+    expect(worn.punch).toBeGreaterThan(unmarked.punch);
+    r.surface.point.setScalar(8);
+    r.book.cells.length = 0;
+    r.step(60);
+    expect(r.tails.at(-1)).toMatchObject({ id: 'wet_squelch', dry: false });
+    expect(r.listen()).toEqual(unmarked);
+  });
+
+  it('distinguishes an attached fitting from a broken one without a second release', () => {
+    const r = site();
+    const through = r.listen({}, { armour: 'through' });
+    r.step(25);
+    expect(r.tails).toHaveLength(1);
+    r.step(40);
+    const broken = r.listen({}, { armour: 'broken' });
+    r.step(25);
+    expect(r.tails).toHaveLength(1);
+    r.step(40);
+    expect(r.tails.map(t => t.id)).toEqual(['ragdoll_gear_rattle', 'ragdoll_gear_rattle']);
+    expect(broken.punch).toBeLessThan(through.punch);
+    expect(broken.wet.gain).toBeGreaterThan(through.wet.gain);
+    expect(broken.wet.delay).toBeGreaterThan(through.wet.delay);
+    expect(r.tails[1]!.pitch).toBeLessThan(r.tails[0]!.pitch!);
+    expect(r.tails[1]!.duration).toBeGreaterThan(r.tails[0]!.duration!);
+  });
+
+  it('leaves one short dry tick at the end of a rapid run, then restores the room and material', () => {
+    const r = site();
+    const rapid = () => { r.strike(); return r.listen({ source: 'smg', amount: 25, force: 10 }); };
+    const first = rapid();
+    for (let i = 0; i < 6; i++) {
+      r.step(5);
+      const repeat = rapid().wet;
+      expect(repeat.duration / repeat.pitch + repeat.delay).toBeLessThan(first.wet.duration);
+    }
+    r.step(5);
+    const last = rapid();
+    expect(last.wet.send).toBeLessThan(first.wet.send);
+    expect(last.hard.duration).toBeLessThan(first.hard.duration);
+    expect(r.tails).toHaveLength(0);
+    r.step(60);
+    expect(r.tails).toHaveLength(1);
+    expect(r.tails[0]).toMatchObject({ id: 'blood_drip', dry: true });
+    expect(r.tails[0]!.duration).toBeLessThan(0.2);
+    expect(r.listen().wet.send).toBeGreaterThan(last.wet.send);
+    r.step(60);
+    expect(r.tails.at(-1)).toMatchObject({ id: 'wet_squelch', dry: false });
+  });
+
+  it('sound5=0 retains the old dry release, sample edits, armour timing and sends', () => {
+    Gore5.sound = false;
+    const r = site();
+    const fresh = r.listen();
+    r.step(60);
+    for (let i = 0; i < 4; i++) r.strike();
+    expect(r.listen()).toEqual(fresh);
+    r.step(60);
+    expect(r.tails[1]).toMatchObject({ id: 'blood_drip', dry: true, duration: 0.2 });
+    expect(r.calls.find(t => t.id === 'hit_punch')?.dry).toBeFalsy();
+    const gear = r.listen({}, { armour: 'broken' });
+    expect(gear.wet).toMatchObject({ delay: 0.032, gain: 0.32, pitch: 1, send: 1 });
+    r.step(25);
+    expect(r.tails[2]).toMatchObject({ id: 'ragdoll_gear_rattle', dry: true, duration: 0.29 });
+    r.listen(); r.step(4);
+    expect(r.listen().hard).toMatchObject({ pitch: 1, send: 1, duration: 0.235 });
   });
 
   it('tightens a run, spends one tail after the last contact and opens up on a new body', () => {
