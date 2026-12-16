@@ -4,7 +4,8 @@ import { Family } from '../../gore/damageFamily';
 import { HumanoidBone as B } from '../rig';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { cornerMask, MaterialCuts, sideOf, splitBasis } from './cutField';
-import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './glsl';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS, HISTORY_FIRST, HISTORY_HEAD } from './glsl';
+import { HISTORY_LIMIT } from './cutHistory';
 import { BODY_Y, VolumeShape } from './volumeShape';
 import { WoundKind, WoundRegion, newWoundSpec, type WoundSpec } from './wounds';
 
@@ -214,8 +215,38 @@ describe('crossings inside a single material cell', () => {
     expect(Array.from(a.data.subarray(at, at + 8))).toEqual([firstPlane, rest[0], rest[1], -rest[2], ...rest.slice(3), 0]);
   });
 
+  it('keeps the limited planes and the retired openings separate on the shipped rig', () => {
+    const a = setup(45), start = 45 * 16;
+    a.cut();
+    a.cut(perpendicular);
+    a.cut(throughSide);
+    // Force a second division in every divided cell, even in cells where
+    // these exact sweeps would have generated just one.
+    const section = a.book.materialCuts!.sections[0]!;
+    section.plane!.forEach((code, i) => { if (code) section.junction![i] = [0xa80201]; });
+    a.book.stepTissue(0.02);
+    const state = a.book.save(0.02);
+    const n = 4 * 3;
+    state.history = new Float32Array(n * HISTORY_LIMIT);
+    for (let i = 0; i < HISTORY_LIMIT; i++) {
+      state.history.set([i / 10, 0.29, 0.17, 0.28, 0.08, 0, 0, 0.018, 0, 0, -0.09, (B.chest << 5) | 1], i * n);
+    }
+    a.book.load(state, 0.02);
+    a.book.stepTissue(0.04);
+    expect(a.book.retainedCuts).toBe(HISTORY_LIMIT);
+    const begin = start + EXTRA_DRAW * 4;
+    expect(HISTORY_FIRST - begin / 4).toBe(4);
+    expect(Array.from(a.data.subarray(begin, HISTORY_FIRST * 4)).filter(v => v === 0xa80201)).toHaveLength(4);
+    expect(a.data.subarray(HISTORY_FIRST * 4, HISTORY_HEAD * 4)).toEqual(state.history);
+    a.book.stepTissue(1);
+    expect(a.data.subarray(begin, HISTORY_FIRST * 4).some(Boolean)).toBe(false);
+    expect(a.book.save().history).toEqual(state.history);
+    a.book.clear();
+    expect(a.data.subarray(begin).some(Boolean)).toBe(false);
+  });
+
   it('writes sparse junctions only inside a complete skeleton texture with spare room', () => {
-    for (const bones of [0, 17, 53, 54]) {
+    for (const bones of [0, 17, 45, 53, 54]) {
       const a = setup(bones);
       a.cut();
       a.cut(perpendicular);

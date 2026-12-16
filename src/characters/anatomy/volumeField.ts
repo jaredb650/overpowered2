@@ -251,7 +251,8 @@ function writeHead(data: Float32Array, at: number, s: VolumeShape, u: Float32Arr
  * solver always applies the entire intersection. */
 class DrawPlanes {
   private cursor: number;
-  constructor(private readonly data: Float32Array, private readonly base: number, private readonly tail: number) {
+  constructor(private readonly data: Float32Array, private readonly base: number, private readonly tail: number,
+              private end: number) {
     this.cursor = tail;
   }
 
@@ -260,10 +261,15 @@ class DrawPlanes {
     this.cursor = this.tail;
   }
 
+  limit(end: number): boolean {
+    this.end = end;
+    return this.cursor > end;
+  }
+
   write(first: number, others?: readonly number[]): number {
     if (!others?.length) return -first;
     const at = this.cursor, size = others.length > 3 ? 8 : 4;
-    if (at + size > this.data.length) return -first;
+    if (at + size > this.end) return -first;
     this.cursor += size;
     this.data[at] = first;
     this.data[at + 1] = others[0];
@@ -294,8 +300,9 @@ export class BodyVolumes {
   private readonly storage: VolumeState[] = [];
   private readonly active: VolumeState[] = [];
   constructor(private readonly shapes: readonly VolumeShape[], private readonly data: Float32Array,
-      private readonly first: number, private readonly hidden?: Uint8Array, private readonly bones?: readonly Object3D[], tail = data.length) {
-    this.planes = new DrawPlanes(data, first, tail);
+      private readonly first: number, private readonly hidden?: Uint8Array, private readonly bones?: readonly Object3D[],
+      tail = data.length, end = data.length) {
+    this.planes = new DrawPlanes(data, first, tail, end);
     if (Gore6.tissue) this.links = new MaterialLinks(shapes, bones);
   }
 
@@ -423,9 +430,22 @@ export class BodyVolumes {
       force * (edge ? 0.94 : 0.43), travel, this.cuts?.sections[s.region]);
   }
 
+  // The line history grows back towards the sparse planes. Only a live
+  // overflow needs repacking. Do it before the old space is reassigned,
+  // using the exact upload time and never stepping the solver twice.
+  private uploaded = 0;
+  limitPlanes(end: number): void {
+    if (this.planes.limit(end)) this.pack(this.uploaded);
+  }
+
   update(now: number, close: boolean, mask: number): void {
     if (!close) return this.clear();
     this.advance(now, mask);
+    this.pack(now);
+  }
+
+  private pack(now: number): void {
+    this.uploaded = now;
     this.planes.reset();
     for (const m of this.active) {
       const s = this.shapes[m.region], at = this.first + s.offset * 4;

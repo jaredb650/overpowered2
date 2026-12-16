@@ -489,6 +489,12 @@ if (vOpenNear > 0.0) {
   sFireO = op2FireOpen(vBind, op2Patches(vBind));
 }
 float sOpen = max(sOpn.x, sFireO);
+${Gore6.history ? `#if defined(OP2_TORN_SURFACES) && defined(OP2_CUT_BANKS)
+if (sOpn.w < 0.0 && sOpn.x > sFireO) {
+  sSlit = max(sSlit, smoothstep(-0.009, 0.0, sOpn.z));
+  sOpn.w = 0.0;
+}
+#endif` : ''}
 // In a broad facial peel, keep the strands and the darkest blood at the
 // perimeter. Leave the original sculpt and socket shading visible in the middle.
 float peeled = 0.0;

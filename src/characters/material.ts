@@ -358,6 +358,12 @@ const OPEN_DRIVER = /* glsl */ `
         // and the surviving hood separate. Flowing blood still uses its own UV map.
         float facial = smoothstep(0.04, 0.10, vBind.y - op2Extra(OP2_OPEN).w);
         soak *= torn * mix(1.0, smoothstep(-0.028, -0.003, opn.z), facial);
+${Gore6.history ? `        if (opn.w < 0.0) {
+          // Keep the line thin after its live rim and fibres retire.
+          soak *= 0.7 * smoothstep(-0.012, -0.001, opn.z);
+          sShred = 0.0;
+          shredGone = -1.0;
+        }` : ''}
         // Darker than the shredded pass first drew it (the owner, 2 Dec 2026: the old wounds' blood was darker and spread wider).
         sAlb = mix(sAlb, mix(vec3(0.13, 0.005, 0.006), vec3(0.055, 0.002, 0.003), soak * soak) * sDried, soak * 0.94);
         sRough = mix(sRough, mix(0.22, 0.62, sDry), soak);

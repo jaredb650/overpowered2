@@ -7,6 +7,7 @@ import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { ISLAND_COMMON } from './islandShape';
+import { HISTORY_HEADER, HISTORY_TEXELS, historyGLSL } from './cutHistory';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
@@ -150,6 +151,8 @@ export function fireOpenAt(d: Float32Array, extras: number, x: number, y: number
  * texels are used when both volume displacement and road contact are on.
  */
 export const BONE_TEXTURE_SIZE = 32;
+export const HISTORY_FIRST = BONE_TEXTURE_SIZE ** 2 - HISTORY_TEXELS;
+export const HISTORY_HEAD = BONE_TEXTURE_SIZE ** 2 - HISTORY_HEADER;
 
 /** Metres, in the bind pose, over which a fire walks out from where it caught: a hand to the far foot. */
 export const FIRE_REACH = 1.9;
@@ -489,6 +492,7 @@ vec4 op2Wear() {
  */
 export const OPEN_COMMON = /* glsl */ `
 ${Gore6.islands ? ISLAND_COMMON : ''}
+${Gore6.history ? historyGLSL(HISTORY_HEAD, EXTRA_DRAW) : ''}
 ${CRANIAL_PROFILE}
 #define OP2_OPEN ${EXTRA_OPEN}
 #define OP2_MAX_OPENS ${MAX_OPENS}
@@ -622,6 +626,7 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
       if (shape == ${OpenShape.bore} || along > -hl - t1.w) under = max(under, t1.w * 0.92 - length(d - ax * along));
     }
   }
+${Gore6.history ? '  op2PastCuts(p, region, best, under);' : ''}
   return best;
 }
 // How near any opening's reach a vertex is, in metres (positive: within it), so most of a body skips the list per
@@ -635,6 +640,7 @@ float op2OpenNear(vec3 p, float margin) {
     vec4 t0 = op2Extra(OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS});
     near = max(near, t0.w + margin - length(p - t0.xyz));
   }
+${Gore6.history ? '  near = max(near, op2PastNear(p, margin));' : ''}
   return near;
 }
 // Whether plate (metal in the skin: a Trooper's goggles and respirator) at p holds out against fire's opening, 1, or

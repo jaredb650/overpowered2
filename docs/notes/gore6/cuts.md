@@ -22,7 +22,7 @@ The block tests cut across all 20 edges and 12 pressure constraints between two 
 
 Each new plane stays if it separates a pair of corners that could still move together. A cell can divide at most seven times, leaving eight independent corners. Returning on an existing line costs no additional storage. Loading, interpolation, cross-joint attachments and surface bridges all honor the saved divisions. A pocket that no longer contains any corner carries no load.
 
-A single division still uses the existing component. Further divisions point to one or two spare texels at the end of the character's own texture. This leaves the texture size and the other material channels unchanged. A regular 17-bone rig has space for 148 four-plane records. When the spare area fills, the renderer uses the first division for the remaining cells. The physical simulation retains all divisions.
+A single division still uses the existing component. Further divisions point to one or two spare texels at the end of the character's own texture. This leaves the texture size and the other material channels unchanged. The full humanoid skeleton includes 28 cap bones in addition to its 17 driven bones. With the [older cut history](history.md), 34 four-plane records fit on the ordinary rig before any cuts retire, down to four at maximum storage. When the spare area fills, the renderer uses the first division for the remaining cells. The physical simulation retains all divisions.
 
 The three-way block test visits all eight sections in three cut orders. Once the first movement settles, loading one corner leaves the other seven still. The tests also check the full seven-plane packing, fewer spare texels, copying, reload and release. 355 character and tissue tests passed.
 
@@ -40,4 +40,4 @@ Parallel attachment rays first reject triangles outside a projected box. Later r
 
 ## Bounds
 
-The material grid outlives the visible openings. Once all 32 marks are distinct, replacing one can still remove its visible detail. Thin features below cell spacing may weaken a few links without separating a whole cell. This pass does not detach an arbitrary chunk of a character's skinned mesh or change the rules for a gameplay severance.
+The material grid outlives the visible openings. After the 32 live marks fill, the [cut history](history.md) keeps up to ten older slits. Fine fitted detail can still retire. Thin features below cell spacing may weaken a few links without separating a whole cell. A [closed perimeter](islands.md) can release a fitted patch. Arbitrary chunk removal and gameplay severance remain separate problems.

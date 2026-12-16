@@ -7,7 +7,7 @@ import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, HISTORY_FIRST, HISTORY_HEAD, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
 import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
@@ -23,7 +23,8 @@ import { SurfaceWoundBook } from './surfaceWounds';
 import { islandDistance, islandSpec, type Island } from './anatomy/islandShape';
 import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
-import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
+import { oldCutDepth } from './anatomy/cutHistory';
+import { MAX_WOUNDS, newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
 import { insideBodies } from './insideCap';
@@ -577,6 +578,9 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
   // Where the skin is open (anatomy/open.ts): painted, and a stripped band drawn in to the bone, as the far level has it.
   const open0 = s.extras + EXTRA_OPEN * 4;
   const opens = s.a.interior && DevFlags.underSkin ? Math.min(Math.round(d[open0]!), MAX_OPENS) : 0;
+  const retained = Gore6.history && DevFlags.underSkin && wounds === MAX_WOUNDS &&
+    d.length === BONE_TEXTURE_SIZE ** 2 * 4 && s.extras + EXTRA_DRAW * 4 <= HISTORY_FIRST * 4 &&
+    d[HISTORY_HEAD * 4 + 3]! > 0;
   // Fire's opening, from where it caught and every burn point (anatomy/glsl.ts, `fireOpenAt`).
   const fireOpens = !!s.a.interior && DevFlags.underSkin && (d[open0 + 1]! > 0.004 || d[s.extras + EXTRA_BURN * 4 + 1]! > 0);
   const n = far.verts.length;
@@ -636,11 +640,15 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     // Openings: how open this vertex is, how charred what shows there is, and a stripped band's pinch.
     let openAt = 0;
     let openChar = 0;
-    if (opens > 0) {
+    if (opens > 0 || retained) {
       let top = 0;
       for (let j = 1; j < 4; j++) if (sw[i * 4 + j]! > sw[i * 4 + top]!) top = j;
       const tb = si[i * 4 + top]!;
       const bit = tb <= H.head ? 1 : tb <= H.handL ? 2 : tb <= H.handR ? 4 : tb <= H.footL ? 8 : tb <= H.footR ? 16 : 31;
+      if (retained) {
+        const edge = oldCutDepth(d, HISTORY_HEAD * 4, bit, x, y, z);
+        if (edge > 0) openAt = OpenDepth.skin + Math.min(1, edge / 0.009) * 0.25;
+      }
       for (let q = 0; q < opens; q++) {
         const o = open0 + (OPEN_HEAD_TEXELS + q * OPEN_TEXELS) * 4;
         const code = Math.floor(d[o + 11]!);

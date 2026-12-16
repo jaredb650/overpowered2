@@ -8,7 +8,8 @@ import type { Object3D, Vector3 } from 'three';
 import { Family, type DamageFamily } from '../gore/damageFamily';
 import { BodyVolumes, type VolumeState } from './anatomy/volumeField';
 import { VOLUME_TEXELS, type VolumeShape } from './anatomy/volumeShape';
-import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_IDENTITY, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, EXTRA_ALL, EXTRA_DRAW, EXTRA_IDENTITY, EXTRA_ROAD, EXTRA_VOLUME, EXTRA_WOUNDS, HISTORY_FIRST, HISTORY_HEAD } from './anatomy/glsl';
+import { CutHistory } from './anatomy/cutHistory';
 import { RoadContact } from './anatomy/roadContact';
 import { canLoad, cutSpokes, TISSUE_SETTLE, TissueField, type TissueFrame } from './anatomy/tissueField';
 import { imprint } from './anatomy/imprint';
@@ -21,7 +22,7 @@ import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKi
 const EMPTY: readonly DamageCell[] = [];
 type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
   damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
-  road?: Float32Array;
+  road?: Float32Array; history?: Float32Array;
 };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
@@ -36,6 +37,19 @@ export class SurfaceWoundBook extends WoundBook {
   private tissue?: TissueField;
   private bulk?: BodyVolumes;
   private cuts?: MaterialCuts;
+  private history?: CutHistory;
+  get retainedCuts(): number { return this.history?.count ?? 0; }
+
+  private historyHead(): number {
+    if (!Gore6.history || this.texels.length !== BONE_TEXTURE_SIZE ** 2 * 4 ||
+        this.first + (EXTRA_DRAW - EXTRA_WOUNDS) * 4 > HISTORY_FIRST * 4) return this.texels.length;
+    return HISTORY_HEAD * 4;
+  }
+
+  private oldCuts(): CutHistory | undefined {
+    const start = this.historyHead();
+    if (start < this.texels.length) return this.history ??= new CutHistory(this.texels, start, end => this.bulk?.limitPlanes(end));
+  }
   get materialCuts(): MaterialCuts | undefined { return this.cuts; }
   private scope = -1;
 
@@ -50,7 +64,7 @@ export class SurfaceWoundBook extends WoundBook {
     // snapshot or a subarray can have different data immediately after it.
     const tail = this.texels.length === BONE_TEXTURE_SIZE ** 2 * 4
       ? this.first + (EXTRA_DRAW - EXTRA_WOUNDS) * 4 : this.texels.length;
-    return this.bulk = new BodyVolumes(shapes, this.texels, at, this.hidden, this.bones, tail);
+    return this.bulk = new BodyVolumes(shapes, this.texels, at, this.hidden, this.bones, tail, this.history?.start ?? this.historyHead());
   }
 
   get lastTissueAt(): number {
@@ -212,6 +226,7 @@ export class SurfaceWoundBook extends WoundBook {
 
   override clear(): void {
     super.clear();
+    this.history?.clear();
     this.restoreRoad();
     this.tissue?.clear();
     this.bulk?.clear();
@@ -257,6 +272,9 @@ export class SurfaceWoundBook extends WoundBook {
     this.identity?.fill(0);
     if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
     this.restoreRoad(from instanceof SurfaceWoundBook ? from.road?.data : undefined, chain);
+    const past = from instanceof SurfaceWoundBook ? from.history?.save() : undefined;
+    if (past) this.oldCuts()?.load(past, chain);
+    else this.history?.clear();
     this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
     this.cuts = undefined;
     if (this.bulk) this.bulk.cuts = undefined;
@@ -282,6 +300,7 @@ export class SurfaceWoundBook extends WoundBook {
     if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
     if (this.road && this.road.bone >= 0) saved.road = this.road.data.slice();
     if (this.damage) saved.damage = this.damage.save();
+    if (this.history?.count) saved.history = this.history.save();
     if (this.cuts) {
       const cuts = this.cuts.save();
       if (cuts) saved.cuts = cuts;
@@ -303,6 +322,8 @@ export class SurfaceWoundBook extends WoundBook {
     this.identity?.fill(0);
     if (saved.identity) this.marks()?.set(saved.identity);
     this.restoreRoad(saved.road);
+    if (saved.history) this.oldCuts()?.load(saved.history);
+    else this.history?.clear();
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
     this.cuts = Gore6.tissue && Gore6.cutting && saved.cuts && this.anatomy?.volumes
       ? new MaterialCuts(this.anatomy.volumes, saved.cuts) : undefined;
@@ -318,6 +339,12 @@ export class SurfaceWoundBook extends WoundBook {
   }
 
   protected override remove(i: number, ordered = false): void {
+    if (Gore6.history && Gore6.cutting && this.count === MAX_WOUNDS && this.incisions && !(this.retraced & (1 << i))) {
+      const c = this.incisions.find(line => line.slot === i);
+      if (c && (this.scope & (1 << c.bone)) && !this.hidden?.[c.bone]) {
+        this.oldCuts()?.retire(this.first + i * WOUND_TEXELS * 4, c);
+      }
+    }
     super.remove(i, ordered);
     if (this.identity) {
       const last = this.count;
