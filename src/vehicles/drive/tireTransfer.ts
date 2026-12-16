@@ -1,6 +1,9 @@
 import { Vector3 } from 'three';
 import { CG, type Ctx, type RayHit } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
+import { Gore6 } from '../../core/gore6';
+import { wetFields } from '../../gore/wetBindings';
+import { WetTread } from './wetTread';
 import type { VehicleModelRig } from './models';
 import type { DriveVehicleDef, VehiclePhysicsState } from './types';
 
@@ -18,15 +21,17 @@ class Contact {
   constructor(readonly lateral: number, readonly rear: number) {}
 }
 
-/** A short, cosmetic carry on the rearmost axle. Test the cheap wet map
- * before asking for a surface. A skid cannot become another wet source. */
+/** Use individual rolling contacts when a wet field is bound. The
+ * fallback keeps the original cosmetic carry on the rearmost axle. */
 export class TireTransfer {
   private readonly wheels: Contact[] = [];
   private readonly width: number;
   private active = false;
+  private readonly tread?: WetTread;
 
   constructor(def: DriveVehicleDef, rig: Pick<VehicleModelRig, 'wheelsRear'>) {
     this.width = def.category === 'tracked' ? 0.53 : def.category === 'moto' ? 0.12 : Math.min(0.265, def.halfWidth * 0.18);
+    if (Gore6.transfer) this.tread = new WetTread(def, rig, this.width);
     if (def.category === 'tracked') {
       for (const sign of [-1, 1]) this.wheels.push(new Contact(sign * def.halfWidth * 0.8, -0.71 * def.halfLength));
     } else if (def.category === 'wheeled' || def.category === 'moto') {
@@ -44,6 +49,12 @@ export class TireTransfer {
     if (!DevFlags.tireTransfer || !state.grounded || !ctx.gore?.wetAt || !ctx.render?.decals?.tireMark ||
         !eye || at.distanceToSquared(eye) > 36 * 36) {
       this.active = false;
+      this.tread?.reset();
+      return;
+    }
+    const wet = this.tread && wetFields.get(ctx.physics);
+    if (wet?.motion && ctx.render.decals.rub) {
+      this.tread!.update(ctx, state, wet);
       return;
     }
     const now = ctx.time.elapsed, y = state.groundY;

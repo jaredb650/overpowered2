@@ -3,6 +3,9 @@ import { CG, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
+import { Gore6 } from '../core/gore6';
+import { HOPS, Inventory, LiquidFlights, inkOf, sizeOf, type Collider } from './liquidFlight';
+import { LiquidPools } from './liquidPools';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { BLOOD_TONE } from './palette';
@@ -10,6 +13,7 @@ import { FixedSurface, type Stain } from './stains';
 import { SurfaceFlow } from './surfaceFlow';
 
 const DOWN = new Vector3(0, -1, 0);
+const eye = new Vector3(), velocity = new Vector3(), at = new Vector3(), turn = new Quaternion();
 const probe = new Vector3(), into = new Vector3(), half = new Vector3(), inverse = new Quaternion();
 const center = new Vector3(), side = new Vector3(), left = new Vector3(), right = new Vector3();
 const SECTIONS = 10;
@@ -28,29 +32,51 @@ class Run {
   length = 0;
   seed = 0;
   radius = 0;
+  ink = 0;
+  edge = false;
+  hops = 0;
+  until = 0;
+  carried = false;
   falling = false;
+  slip = 0;
+
+  /** Tangential impact sends the head sideways first. Viscous drag
+   * damps the skid while gravity pulls it down the face. */
+  offset(distance: number): number {
+    return this.slip * (1 - Math.exp(-distance * 13));
+  }
+
   clear(): void {
+    this.ink = 0;
     this.wall.collider = this.floor.collider = null;
     this.falling = false;
   }
 }
 
-/** Only traced sheet tips enter here. A run can end on the wall, reach
- * the ground or detach at a real lip. The last bead never enters StainQueue. */
+/** Supported sheet and stream landings. A run can end on a wall, reach
+ * a second face or detach at a lip. No returning drop can issue ink. */
 export class SheetRunoff {
   readonly stats = { live: 0, runs: 0, drips: 0, landed: 0, transfers: 0 };
   private readonly runs = Array.from({ length: 4 }, () => new Run());
   private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
   private nextPickup = 0;
+  private batch = 0;
+  readonly inlets = { live: 0, queued: 0, landed: 0, pending: 0 };
 
   readonly flow: SurfaceFlow;
+  readonly stock = new Inventory();
+  readonly flights: LiquidFlights;
+  readonly pools: LiquidPools;
+  private readonly surface = new FixedSurface();
 
   constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean) {
-    this.flow = new SurfaceFlow(core, takeProbe, this.impression);
+    this.flights = new LiquidFlights(core, this.stock, takeProbe, this.receive);
+    this.pools = new LiquidPools(core, this.stock, this.flights, takeProbe);
+    this.flow = new SurfaceFlow(core, takeProbe, this.impression, this.stock, this.flights, this.pools);
   }
 
   get active(): boolean {
-    return !!(this.stats.live || this.flow.stats.live);
+    return !!(this.stats.live || this.flow.stats.live || this.flights.stats.live || this.pools.stats.live);
   }
 
   private readonly impression = (now: number, p: Vector3, n: Vector3, size: number): void => {
@@ -68,16 +94,80 @@ export class SheetRunoff {
     this.stats.transfers++;
   }
 
-  readonly land = (now: number, s: Readonly<Stain>, surface: FixedSurface): boolean | void => {
+  /** A big ballistic strand already owns its impact mark and sound.
+   * Trace the mobile fraction on that exact booking. A saturated sheet
+   * may use the same path for one of its original quiet marks. */
+  reserve(s: Stain | undefined, halfWidth: number, issued = false): boolean {
+    const { render } = this.core.ctx;
+    if (!s?.live || s.inlet || s.captured || !Gore6.liquid || !Gore5.liquid || !Gore4.liquid || !DevFlags.liquidSheets ||
+        this.inlets.live >= 16 || halfWidth < 0.009 || !render.decals.shapePool ||
+        render.qualityLevel === 0 || render.dynamicResolution?.starved ||
+        eye.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(s.position) > 49) return false;
+    s.ink = inkOf(issued ? halfWidth * 10 : Math.min(0.20, halfWidth * 9.2));
+    s.batch = this.batch;
+    s.inlet = this.arrive;
+    if (!issued) this.stock.issued += s.ink;
+    this.inlets.pending += s.ink;
+    this.inlets.queued++;
+    this.inlets.live++;
+    return true;
+  }
+
+  private readonly arrive = (now: number | null, s: Stain): void => {
+    if (s.batch !== this.batch) return;
+    const { render, physics } = this.core.ctx;
+    const ink = s.ink!;
+    this.inlets.live--;
+    this.inlets.pending = this.inlets.live ? this.inlets.pending - ink : 0;
+    const quiet = s.beadSeed !== undefined;
+    const n = s.normal;
+    probe.copy(s.position).addScaledVector(n, 0.045);
+    const h = this.hit;
+    if (now === null || now - s.at > 0.18 || !Gore6.liquid || !Gore5.liquid || !Gore4.liquid ||
+        !DevFlags.liquidSheets || this.core.stains.capturing || render.qualityLevel === 0 || render.dynamicResolution?.starved ||
+        eye.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(s.position) > 64 ||
+        !this.takeProbe(2) || !physics.raycastInto(probe, into.copy(n).negate(), 0.085, CG.World, h) ||
+        !h.collider || h.normal.dot(n) < 0.75) {
+      if (quiet || now === null) this.stock.lost += ink;
+      else this.stock.residue += ink;
+      return;
+    }
+    this.inlets.landed++;
+    const mobile = quiet ? ink : ink * 0.56;
+    this.stock.residue += ink - mobile;
+    // The queue has already delivered the ordinary impact. Reuse its
+    // vectors after that callback, and don't create another splash.
+    s.position.copy(h.point);
+    s.normal.copy(h.normal);
+    s.size = sizeOf(mobile);
+    s.beadSeed ??= Math.abs(h.point.x * 3.1 + h.point.z * 17 + s.at * 2.8) % 1;
+    this.receive(now, s, h.collider, mobile, 0, s.at + 3.2, quiet);
+  };
+
+  /** A tracked landing has one owner. If no run or pool can take it,
+   * it ends as a quiet trace, with no second source in the stain queue. */
+  private readonly receive = (now: number, s: Stain, c: Collider, ink: number, hops: number, until: number, respond = true): void => {
+    const { position: p, normal: n, velocity: v, beadSeed: seed, size } = s;
+    this.surface.hold(c);
+    const carried = hops < HOPS && s.at + 0.12 < until && this.land(now, s, this.surface, ink, hops, until);
+    if (!carried && !this.pools.collect(now, p, n, v, ink, seed!, c)) {
+      this.core.ctx.render.decals.bead?.(p, n, size, seed!);
+      this.stock.residue += ink;
+    }
+    if (respond && !hops && DevFlags.splashback) this.core.splashback?.land(now, s);
+    this.surface.collider = null;
+  };
+
+  readonly land = (now: number, s: Readonly<Stain>, surface: FixedSurface, ink = 0, hops = 0, until = 0): boolean | void => {
     const { position: p, normal: n, size, beadSeed: seed } = s;
     const { render, physics } = this.core.ctx;
     if (!Gore4.liquid || !DevFlags.liquidSheets || this.core.stains.capturing || seed === undefined ||
-        size < 0.10 || now - s.at > 0.24 || !render.decals.bead || render.qualityLevel === 0 ||
+        size < (ink ? 0.068 : 0.10) || now - s.at > 0.24 || !render.decals.bead || render.qualityLevel === 0 ||
         render.dynamicResolution?.starved || center.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(p) > 49) return;
     const c = surface.collider;
-    if (c && this.flow.feed(s.at, p, n, s.velocity, size, seed, c)) return true;
+    if (c && this.flow.feed(s.at, p, n, s.velocity, size, seed, c, false, ink, hops, until)) return true;
     if (n.y > 0.97) {
-      this.impression(now, p, n, size);
+      if (!ink) this.impression(now, p, n, size);
       return;
     }
     if (this.stats.live >= this.runs.length || !c || Math.abs(n.y) > 0.001 ||
@@ -92,22 +182,28 @@ export class SheetRunoff {
     const bottom = surface.center.y - half.y;
     const reach = 0.16 + 3.8 * size + 0.09 * seed;
     const length = Math.min(p.y - bottom, reach);
-    if (length < 0.05 || !this.takeProbe(2)) return;
+    if (length < 0.05 || !this.takeProbe(ink ? undefined : 2)) return;
     const run = this.runs.find(r => !r.wall.collider)!;
     run.root.copy(p);
     run.face.copy(n);
     run.radius = clamp(size * 0.075, 0.008, 0.014);
     run.length = length;
+    run.edge = p.y - bottom <= reach;
+    run.carried = false;
+    side.crossVectors(n, DOWN).normalize();
+    const room = Math.abs(into.x) > 0.99 ? half.z - Math.abs(probe.z) : half.x - Math.abs(probe.x);
+    const slide = Math.min(0.085, Math.max(0, room - run.radius * 1.4));
+    run.slip = ink ? clamp(s.velocity.dot(side) * 0.028, -slide, slide) : 0;
     // Search directly under the hanging tip. A sloped sill can receive
     // the sliding head, while a free drop requires a level landing.
-    probe.copy(p).addScaledVector(n, run.radius);
+    probe.copy(p).addScaledVector(n, run.radius).addScaledVector(side, run.offset(length));
     const h = this.hit;
     if (physics.raycastInto(probe, DOWN, length + 2.8, CG.World, h)) {
       if (h.distance < 0.05) return;
       run.length = Math.min(length, h.distance);
       const floor = h.collider;
       const rigid = floor?.parent();
-      if (floor && (!rigid || rigid.isFixed()) && (h.normal.y > 0.995 || (Gore5.liquid && h.normal.y >= 0.6 && h.distance <= length))) {
+      if (!ink && floor && (!rigid || rigid.isFixed()) && (h.normal.y > 0.995 || (Gore5.liquid && h.normal.y >= 0.6 && h.distance <= length))) {
         run.target.copy(h.point);
         run.up.copy(h.normal);
         let arrives = h.distance <= length;
@@ -119,6 +215,9 @@ export class SheetRunoff {
         if (arrives) run.floor.hold(floor);
       }
     }
+    run.ink = ink;
+    run.hops = hops;
+    run.until = until;
     run.wall.hold(c);
     run.seed = seed;
     run.start = s.at;
@@ -126,7 +225,75 @@ export class SheetRunoff {
     run.release = s.at + run.travel + 0.12 + seed * 0.09;
     this.stats.runs++;
     this.stats.live++;
+    if (ink) return true;
   };
+
+  /** A wet face follows translation and yaw while the head runs down it.
+   * The contact below is measured again at release, including a panel
+   * inserted while the bead was moving. */
+  private follow(r: Run): boolean {
+    const s = r.wall, c = s.collider!;
+    if (!c.isValid() || !c.isEnabled()) return false;
+    c.translation(at);
+    c.rotation(turn);
+    if (!s.center.equals(at) || !s.rotation.equals(turn)) {
+      inverse.copy(s.rotation).invert().premultiply(turn);
+      if (Math.abs(inverse.x) + Math.abs(inverse.z) > 0.001) return false;
+      r.root.sub(s.center).applyQuaternion(inverse).add(at);
+      r.face.applyQuaternion(inverse);
+      s.center.copy(at);
+      s.rotation.copy(turn);
+      r.carried = true;
+    }
+    return true;
+  }
+
+  private drain(r: Run, now: number): boolean {
+    if (now - r.release > 0.24 || now >= r.until) return true;
+    if (!this.takeProbe()) return false;
+    const h = this.hit;
+    side.crossVectors(r.face, DOWN).normalize();
+    probe.copy(r.root).addScaledVector(r.face, r.radius).addScaledVector(side, r.offset(r.length));
+    const obstruction = this.core.ctx.physics.raycastInto(probe, DOWN, r.length + 0.034, CG.World, h);
+    if (obstruction) r.length = Math.min(h.distance, r.length);
+    if (!r.carried && r.length > 0.012) {
+      // Save the bend and straight portion in the existing stain ring.
+      // Both endpoints stay on the actual face.
+      const bend = Math.abs(r.slip) > 0.016 && r.length > 0.13 ? 0.092 : r.length;
+      at.copy(r.root);
+      for (let d = bend; ; d = r.length) {
+        center.copy(r.root).addScaledVector(DOWN, d).addScaledVector(side, r.offset(d));
+        velocity.subVectors(center, at);
+        const len = velocity.length();
+        this.core.ctx.render.decals.runoff?.(at, r.face, len, r.radius * (d === bend ? 1.68 : 1.86), r.seed, velocity.normalize());
+        if (d === r.length) break;
+        at.copy(center);
+      }
+    }
+    const ink = r.ink * 0.92 * Math.exp(-0.72 * r.length);
+    this.stock.residue += r.ink - ink;
+    r.ink = 0;
+    if (obstruction && h.normal.y >= 0.6 && h.collider) {
+      const c = h.collider;
+      if (!this.flow.feed(r.release, h.point, h.normal, DOWN, sizeOf(ink), r.seed, c, true, ink, r.hops + 1, r.until) &&
+          !this.pools.collect(now, h.point, h.normal, DOWN, ink, r.seed, c)) {
+        this.core.ctx.render.decals.bead?.(h.point, h.normal, sizeOf(ink), r.seed);
+        this.stock.residue += ink;
+      }
+      this.stats.landed++;
+      return true;
+    }
+    if (r.edge && !obstruction) {
+      probe.y -= r.length;
+      velocity.copy(r.face).multiplyScalar(0.07).addScaledVector(DOWN, 0.18);
+      if (this.flights.release(r.release, probe, velocity, ink, r.seed, 1.45, r.hops + 1, r.until)) {
+        this.stats.drips++;
+        return true;
+      }
+    }
+    this.stock.residue += ink;
+    return true;
+  }
 
   /** A door might have slid under the lip during the run. Recheck the
    * flight before spending one instance, then let the particle own it. */
@@ -155,10 +322,17 @@ export class SheetRunoff {
 
   /** Called after sheets draw so active impacts always own their pairs. */
   sync(now: number, pairs: number): void {
+    const render = this.core.ctx.render;
+    const enabled = Gore4.liquid && Gore5.liquid && Gore6.liquid && DevFlags.liquidSheets && !this.core.stains.capturing &&
+      render.qualityLevel !== 0 && !render.dynamicResolution?.starved;
+    eye.setFromMatrixPosition(render.camera.matrixWorld);
+    if (this.flights.stats.live) pairs = this.flights.sync(now, eye, enabled, pairs);
+    const spills = this.flights.stats.spills;
     for (const r of this.runs) {
       if (!r.wall.collider) continue;
       if (Gore4.liquid && DevFlags.liquidSheets && !this.core.stains.capturing &&
-          (r.falling || r.wall.valid()) && (!r.floor.collider || r.floor.valid())) {
+          (r.ink ? enabled && this.follow(r) && eye.distanceToSquared(r.root) < 64 :
+            (r.falling || r.wall.valid()) && (!r.floor.collider || r.floor.valid()))) {
         if (now < r.release) {
           if (pairs >= SECTIONS) {
             this.draw(r, now);
@@ -166,7 +340,9 @@ export class SheetRunoff {
           }
           continue;
         }
-        if (!r.falling) this.release(r, now);
+        if (r.ink) {
+          if (!this.drain(r, now)) continue;
+        } else if (!r.falling) this.release(r, now);
         if (now < r.arrive) continue;
         if (r.floor.collider && now - r.arrive < 0.24) {
           const size = r.radius * 11;
@@ -180,10 +356,21 @@ export class SheetRunoff {
           this.stats.landed++;
         }
       }
+      this.stock.lost += r.ink;
       r.clear();
       this.stats.live--;
     }
-    if (this.flow.stats.live) this.flow.sync(now, pairs);
+    if (this.flow.stats.live) pairs = this.flow.sync(now, pairs);
+    // New drops already have part of a frame in flight. Cover that
+    // interval now, so a long tick cannot skip the next surface.
+    if (spills !== this.flights.stats.spills) this.flights.sync(now, eye, enabled, pairs, true);
+    if (this.pools.stats.live) this.pools.sync(now);
+  }
+
+  get wallInk(): number {
+    let total = 0;
+    for (const r of this.runs) total += r.ink;
+    return total;
   }
 
   private draw(r: Run, now: number): void {
@@ -200,7 +387,7 @@ export class SheetRunoff {
       const d = end >= 3 ? (length - tip) * j / (SECTIONS - 4) : length - tip * end / 3;
       const wave = Math.sin(d * 29 + r.seed * 18);
       const width = r.radius * (end < 2 ? 1 + gather * 0.22 : end === 2 ? 0.52 - gather * 0.35 : 0.45 + 0.1 * wave);
-      center.copy(r.root).addScaledVector(DOWN, d).addScaledVector(side, Math.sin(d * 14) * wave * r.radius * 0.31);
+      center.copy(r.root).addScaledVector(DOWN, d).addScaledVector(side, r.offset(d) + Math.sin(d * 14) * wave * r.radius * 0.31);
       center.addScaledVector(r.face, end < 2 ? 0.004 + gather * (r.radius - 0.004) : 0.003);
       left.copy(center).addScaledVector(side, -width);
       right.copy(center).addScaledVector(side, width);
@@ -210,6 +397,11 @@ export class SheetRunoff {
 
   clear(): void {
     this.flow.clear();
+    this.flights.clear();
+    this.pools.clear();
+    this.stock.clear();
+    this.batch++;
+    this.inlets.live = this.inlets.queued = this.inlets.landed = this.inlets.pending = 0;
     for (const r of this.runs) r.clear();
     this.stats.live = this.stats.runs = this.stats.drips = this.stats.landed = this.stats.transfers = 0;
     this.nextPickup = 0;

@@ -23,6 +23,7 @@ const _stampAxis = new THREE.Vector3();
 const _stampSide = new THREE.Vector3();
 
 interface ContactSupport {
+  readonly display?: THREE.Matrix4;
   readonly matrixWorld: THREE.Matrix4;
   readonly inverse: THREE.Matrix4;
   readonly live: boolean;
@@ -204,7 +205,12 @@ declare module '../core/contracts' {
       rotation?: number,
       aspect?: number,
       style?: 'pour' | 'death',
+      quietSeed?: number,
     ): number;
+    /** Same handle throughout a moving local pool's lifetime. No position
+     * checks ownership, a zero length hides the slot on support removal. */
+    shapePool?(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
+      length?: number, width?: number, strike?: boolean, pull?: number): boolean;
     /**
      * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
      * Set `ripple = true` only when a drop or stream lands inside an existing pour pool; death pools never ripple.
@@ -213,6 +219,9 @@ declare module '../core/contracts' {
     updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
     /** One wet foot plant or sliding contact, in world space. */
     disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
+    /** Contact extent in metres. Use local coordinates for a visible rotating wheel. */
+    rub?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, length: number, width: number, ink: number,
+      support: ContactSupport | THREE.Object3D | null, broken: boolean): void;
     tireMark?(point: THREE.Vector3, normal: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void;
     /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
     contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
@@ -738,7 +747,8 @@ export class Decals implements DecalSystem {
         if (this.matrices[offset + 15] === 0) continue;
         this.matrices.fill(0, offset, offset + 16);
       } else {
-        _attachedMatrix.multiplyMatrices(mark.object.matrixWorld, mark.local);
+        const matrix = 'live' in mark.object ? mark.object.display ?? mark.object.matrixWorld : mark.object.matrixWorld;
+        _attachedMatrix.multiplyMatrices(matrix, mark.local);
         const te = _attachedMatrix.elements;
         let same = true;
         for (let k = 0; k < 16; k++) {
@@ -1001,7 +1011,7 @@ export class Decals implements DecalSystem {
         lipOf(cell, Math.min(len, wide)), 0.26 + 0.48 * (1 - ink) + loss, side < 0 ? 2 : 0, seed);
       if (support) {
         const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16).premultiply(support.inverse);
-        this.attached.set(slot, { object: support, version: support.revision, local });
+        this.attached.set(slot, { object: support, version: support.display ? -1 : support.revision, local });
       }
     };
     if (!side || travel > 0) {
@@ -1049,6 +1059,31 @@ export class Decals implements DecalSystem {
     this.write(this.ringOf.slash, cell, Flag.Mark, _stamp, n.x, n.y, n.z,
       along.x * length, along.y * length, along.z * length,
       _across.x, _across.y, _across.z, lipOf(cell, length * 0.48), 0.38, 0, seed);
+  }
+
+  /** A finite wet press or scrape. A moving contact belongs in the existing
+   * attachment ring so lifting it cannot leave a second copy on the floor. */
+  rub(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, length: number, width: number, ink: number,
+    support: ContactSupport | THREE.Object3D | null, broken: boolean): void {
+    const ring = support ? this.ringOf.bulletMetal : this.bloodRing;
+    const slot = ring.base + ring.cursor;
+    const seed = Math.abs(p.x * 6.71 + p.y * 2.71 + p.z * 4.91) % 1;
+    const cell = broken ? CELL.wipe + (seed > 0.68 ? 2 : 0) : CELL.drop + (seed > 0.5 ? 3 : 1);
+    _across.crossVectors(n, along).multiplyScalar(width * (broken ? 2.8 : 1.82));
+    const len = length * (broken ? 1.54 : 1.94);
+    this.write(ring, cell, Flag.Blood, p, n.x, n.y, n.z, along.x * len, along.y * len, along.z * len,
+      _across.x, _across.y, _across.z, lipOf(cell, width), 0.2 + 0.53 * (1 - ink), seed > 0.5 ? 2 : 0, seed);
+    if (!support) return;
+    const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16);
+    if ('live' in support) {
+      local.premultiply(support.inverse);
+      this.attached.set(slot, { object: support, version: support.display ? -1 : support.revision, local });
+    } else {
+      const version = anchorVersion.get(support) ?? 0;
+      anchorVersion.set(support, version);
+      this.attached.set(slot, { object: support, version, local });
+      _attachedMatrix.multiplyMatrices(support.matrixWorld, local).toArray(this.matrices, slot * 16);
+    }
   }
 
   /** A wheel picks up narrow, broken parallel streaks. Project the actual
@@ -1125,6 +1160,7 @@ export class Decals implements DecalSystem {
     rotation = 0,
     aspect = 1,
     style: 'pour' | 'death' = 'pour',
+    quietSeed?: number,
   ): number {
     const r = this.bloodRing;
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
@@ -1148,7 +1184,7 @@ export class Decals implements DecalSystem {
     const scaleDiv = isDeath ? 0.62 : 0.70;
     const longSize = Math.max(diameter, 0.01) / scaleDiv;
     const wideSize = longSize / Math.max(1, aspect);
-    const cell = CELL.pool + Math.floor(Math.random() * 3);
+    const cell = CELL.pool + Math.floor((quietSeed ?? Math.random()) * 3);
     const at = r.cursor;
     const i = r.base + at;
     if (r.live === r.limit) {
@@ -1179,12 +1215,12 @@ export class Decals implements DecalSystem {
     m[o + 13] = position.y + ny * 0.002;
     m[o + 14] = position.z + nz * 0.002;
     m[o + 15] = 1;
-    const flips = flipsOf(cell) & Math.floor(Math.random() * 4);
+    const flips = flipsOf(cell) & Math.floor((quietSeed === undefined ? Math.random() : quietSeed * 13 % 1) * 4);
     const d = i * 4;
     // Fractional `vOpDecal.x` encodes pool mode: 0.15 pour (no initial ripple), 0.50 pour (active ripple), 0.85 death (no ripple).
     this.data[d] = cell + (isDeath ? 0.85 : 0.15);
     this.data[d + 1] = this.now;
-    this.data[d + 2] = Flag.Blood + flips * 8 + Math.random() * 0.99;
+    this.data[d + 2] = Flag.Blood + flips * 8 + (quietSeed ?? Math.random()) * 0.99;
     this.data[d + 3] = lipOf(cell, wideSize);
     if (r.dirtyStart < 0) r.dirtyStart = r.cursor;
     r.dirtyCount = Math.min(r.dirtyCount + 1, r.limit);
@@ -1192,13 +1228,49 @@ export class Decals implements DecalSystem {
     const gen = this.poolGenSeq = (this.poolGenSeq % 0x1ffff) + 1;
     this.poolGen[at] = gen;
     const handle = (gen << 14) | at;
-    if (this.poolFlow) {
+    if (this.poolFlow && quietSeed === undefined) {
       this.recentPools[this.poolCursor] = handle;
       this.poolCursor = (this.poolCursor + 1) % this.recentPools.length;
       this.connectPool(i, diameter, this.now);
     }
-    this.onSpawn?.('bloodPool', position);
+    if (quietSeed === undefined) this.onSpawn?.('bloodPool', position);
     return handle;
+  }
+
+  /** A collected sheet can change its centre, aspect and support. Keep its
+   * original outline seed and clock, and never link it to an unrelated
+   * world-space neighbour through the neck cache of ordinary pour pools. */
+  shapePool(handle: number, p?: THREE.Vector3, n?: THREE.Vector3, axis?: THREE.Vector3,
+    length = 0, width = 0, strike = false, pull = 0): boolean {
+    const at = handle & 0x3fff, gen = handle >>> 14, r = this.bloodRing;
+    if (!gen || at >= r.live || this.poolGen[at] !== gen) return false;
+    if (!p) return true;
+    const i = r.base + at, m = this.matrices, o = i * 16;
+    if (!n || !axis || length <= 0 || width <= 0) {
+      this.poolGen[at] = 0;
+      m.fill(0, o, o + 16);
+      this.markLooseMat(i, r);
+      return true;
+    }
+    _stampAxis.copy(axis).multiplyScalar(length / 0.70).toArray(m, o);
+    _stampSide.crossVectors(n, axis).multiplyScalar(width / 0.70).toArray(m, o + 4);
+    n.toArray(m, o + 8);
+    _stamp.copy(p).addScaledVector(n, 0.002).toArray(m, o + 12);
+    const d = i * 4, cell = Math.floor(this.data[d]!);
+    if (this.poolFlow && pull > 0) {
+      // Pack a liquid tongue along the major axis. Match the existing
+      // pool shader's 7 direction bits and 5 reach bits in mirrored UVs.
+      const mirror = Math.floor(this.data[d + 2]! / 8) & 1;
+      m[o + 11] = Math.round(Math.min(1, pull) * 31) * 128 + mirror * 64;
+    } else m[o + 11] = 0;
+    if (strike) {
+      this.data[d] = cell + 0.50;
+      this.data[d + 1] = this.now;
+    }
+    this.data[d + 3] = lipOf(cell, width / 0.70);
+    if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
+    else r.flush = Math.max(r.flush, r.live);
+    return true;
   }
 
   /**

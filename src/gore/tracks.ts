@@ -39,6 +39,7 @@ interface Walker {
   /** Which foot is next: prints alternate. */
   leftFoot: boolean;
   borrowed?: boolean;
+  film?: number;
   until?: number;
 }
 
@@ -91,7 +92,17 @@ export class Tracks {
   private wet(w: Walker, steps: number): void {
     w.left = steps;
     w.borrowed = steps !== TrackTuning.steps;
+    if (w.borrowed && this.blood.contacts?.motion) w.film = 0;
     if (this.blood.contacts) w.until = this.ctx.time.elapsed + (w.borrowed ? 4 : 18);
+  }
+
+  private soak(w: Walker, who: object, x: number, y: number, z: number): void {
+    const wet = this.blood.contacts;
+    if (wet?.motion) {
+      const held = w.left > 0 && this.ctx.time.elapsed < (w.until ?? 0) ? w.film ?? 0 : 0;
+      w.film = wet.sole(who, x, y, z, held);
+    }
+    this.wet(w, TrackTuning.steps);
   }
 
   // Emit from the same plant that rippled the surface or left a print.
@@ -110,7 +121,7 @@ export class Tracks {
   step(walker: Walker, x: number, y: number, z: number, fx: number, fz: number, who: object = walker): boolean {
     walker.leftFoot = !walker.leftFoot;
     if (this.inSpill(x, y, z)) {
-      this.wet(walker, TrackTuning.steps);
+      this.soak(walker, who, x, y, z);
       this.ctx.render.decals.disturbPool?.(x, y, z, fx, fz, false);
       if (walker === this.me) this.footSound(walker.left, true);
       return false;
@@ -130,7 +141,9 @@ export class Tracks {
     _at.set(x, y + 0.2, z);
     _dir.set(fx, 0, fz);
     const owner = this.blood.contacts?.id(who) ?? 0;
-    this.blood.printAt(_at, _dir, TrackTuning.print, walker.leftFoot, fade, walker.borrowed ? -owner : owner);
+    const ink = Math.min(walker.film ?? Infinity, 0.34 * (1 - fade));
+    if (walker.film !== undefined) walker.film -= ink;
+    this.blood.printAt(_at, _dir, TrackTuning.print, walker.leftFoot, fade, walker.borrowed ? -owner : owner, ink);
     this.laid++;
     return true;
   }
@@ -185,7 +198,7 @@ export class Tracks {
       // A slide through blood picks it up along the whole body, and lays it back down as a smear.
       const wet = this.inSpill(p.position.x, p.position.y, p.position.z);
       if (wet) {
-        this.wet(me, t.steps);
+        this.soak(me, me, p.position.x, p.position.y, p.position.z);
         if (!this.inWetSlide) this.footSound(me.left, true, true);
         // Leave a moving front across the pool. Don't pulse again when stopped.
         if (!this.inWetSlide || this.wakeFrom.distanceToSquared(p.position) >= 0.25 ** 2) {
@@ -224,6 +237,7 @@ export class Tracks {
     this.me.leftFoot = false;
     this.me.until = undefined;
     this.me.borrowed = false;
+    this.me.film = undefined;
     this.lastStride = 0;
     this.wasSliding = false;
     this.inWetSlide = false;

@@ -4,6 +4,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { CG, type CharacterInstance, type SeveredLimb } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
 import type { Rag } from './rag';
 
 export type ContactHost = CharacterInstance | SeveredLimb;
@@ -91,8 +92,12 @@ export class WetPairs {
     if (other) {
       if (this.seekActor && this.actors.length < 4 && other.chain.owner !== this.current!.chain.owner &&
         other.chain.seen === this.current!.chain.seen && other.chain.rag.active && !c.isSensor()) this.actors.push(other);
-    } else if (this.surfaces.length < 4 && (c.collisionGroups() >>> 16 & CG.World) && !c.isSensor()) {
-      this.surfaces.push(c);
+    } else if (this.surfaces.length < 4 && !c.isSensor()) {
+      const mask = c.collisionGroups() >>> 16;
+      // Driving hulls use a kinematic ragdoll-only bumper. Never attach a
+      // world decal to an unregistered humanoid or a frozen capsule.
+      if ((mask & CG.World) || (Gore6.transfer && ((mask & CG.Debris) ||
+        ((mask & CG.Ragdoll) && c.parent()?.isKinematic())))) this.surfaces.push(c);
     }
   };
 

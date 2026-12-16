@@ -4,6 +4,7 @@ import type { Ctx, MaterialLibrary } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
+import { Gore6 } from '../core/gore6';
 import { WetContacts } from '../gore/wetContact';
 import { Physics } from '../physics/Physics';
 import { Decals } from '../render/Decals';
@@ -14,6 +15,7 @@ import { BloodLayer } from './layers/blood';
 import { BLOOD_HOSE, HoseLayer } from './layers/hose';
 import { makeUniforms } from './layers/shared';
 import { LiquidSheets } from './liquid';
+import { bloodHit, bloodJet } from './recipes/blood';
 import { StainQueue } from './stains';
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
@@ -41,8 +43,8 @@ async function fixture(bottom = 0.6) {
   const stains = new StainQueue();
   const wet = new WetContacts({ time } as Ctx);
   const gore = {
-    sheetDeposit(p: Vector3, n: Vector3, radius: number, ink: number) {
-      wet.impression(wet.id(this), p, n, v(1), 0, radius, ink);
+    sheetDeposit(p: Vector3, n: Vector3, radius: number, ink: number, collider?: typeof floor | null, dose?: { remaining: number }) {
+      wet.sheet(wet.id(this), p, n, radius, ink, collider, dose);
     },
   };
   const render = { camera, decals, qualityLevel: 2, dynamicResolution: { starved: false } };
@@ -60,7 +62,7 @@ async function fixture(bottom = 0.6) {
     blood.sync(t);
   };
   const impact = () => stains.book(0.1, panelHit, 0.16, 'drop', 0.5, panel);
-  return { blood, panel, floor, physics, stains, wet, render, decals, liquid, hose, tick, impact, stats: liquid.runoff.stats };
+  return { core, blood, panel, floor, physics, stains, wet, render, decals, liquid, hose, tick, impact, stats: liquid.runoff.stats };
 }
 
 describe('a sheet drop meeting the world', () => {
@@ -537,6 +539,10 @@ describe('connected surface liquid', () => {
       if (i < 90) f.liquid.launch(v(0, 0.75, 1.2), v(0, 0, 1), 0.8, 0.46, 'bullet');
       f.tick(i / 60);
       expect(flow.live).toBeLessThanOrEqual(6);
+      expect(f.liquid.runoff.flights.stats.live).toBeLessThanOrEqual(16);
+      expect(f.liquid.runoff.pools.stats.live).toBeLessThanOrEqual(20);
+      expect(f.liquid.runoff.inlets.live).toBeLessThanOrEqual(16);
+      expect(f.liquid.balance().error).toBeCloseTo(0, 8);
       expect(calls.mock.calls.length).toBeLessThanOrEqual(6);
       expect(f.hose.mesh.geometry.drawRange.count).toBeLessThanOrEqual(6 * 180 * 3);
       calls.mockClear();
@@ -544,5 +550,282 @@ describe('connected surface liquid', () => {
     expect(flow.started).toBeGreaterThan(0);
     expect(flow.live).toBe(0);
     expect(f.hose.mesh.visible).toBe(false);
+  });
+});
+
+function release(f: Fixture, p: Vector3, speed: Vector3, ink = 0.38, at = 0) {
+  const { flights, stock } = f.liquid.runoff;
+  expect(flights.release(at, p, speed, ink, 0.51, 1.38)).toBe(true);
+  stock.issued += ink;
+}
+
+function checked(f: Fixture, until: number, start = 0, hz = 60) {
+  for (let i = Math.round(start * hz); i <= Math.round(until * hz); ++i) {
+    f.tick(i / hz);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 9);
+  }
+}
+
+describe('one finite load through the air, moving supports and pickup', () => {
+  it('keeps the launched volume through pinch, free-flight shear, landing and drying without another random draw', async () => {
+    const f = await fixture();
+    const rng = vi.spyOn(Math, 'random');
+    const p = v(0, 1.25, 1.4);
+    f.liquid.launch(p, v(0, 0, 1), 0.9, 0.48, 'bullet');
+    const start = f.liquid.balance();
+    expect(start.sheet).toBeGreaterThan(0.8);
+    expect(start.issued).toBe(start.sheet);
+    checked(f, 0.28);
+    expect(f.liquid.balance().air).toBeGreaterThan(0.65);
+    f.liquid.pressure(p, v(1), 1.85, 3.8);
+    expect(f.liquid.runoff.flights.stats.turned).toBeGreaterThan(0);
+    checked(f, 2.8, 0.30);
+    const b = f.liquid.balance();
+    expect(b.issued).toBe(start.issued);
+    expect(b.pooled).toBeGreaterThan(0.25);
+    expect(b.air + b.sheet + b.surface + b.wall).toBe(0);
+    expect(f.liquid.runoff.pools.stats.formed).toBeGreaterThan(0);
+    f.tick(15);
+    expect(f.liquid.balance().pooled).toBe(0);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 10);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('lands on an intervening receiver, carries the pool at rest and spends the same ink through a boot', async () => {
+    const f = await fixture();
+    release(f, v(0, 2.05, 1), v(0, -1));
+    checked(f, 0.13);
+    const catcher = f.physics.addStaticBox(v(0, 1.03, 1), v(0.6, 0.05, 0.6), null, 'concrete');
+    f.physics.step(1 / 60);
+    checked(f, 1.5, 0.15);
+    expect(f.liquid.runoff.flights.stats.landed).toBe(1);
+    expect(f.liquid.balance().pooled).toBeCloseTo(0.38, 6);
+    const a = f.decals.mesh.instanceMatrix.array, o = f.decals.base('blood') * 16;
+    expect(a[o + 13]).toBeCloseTo(1.082);
+    const spread = Math.hypot(a[o]!, a[o + 2]!);
+    catcher.setTranslation(v(0.8, 0.77, 1));
+    f.physics.step(1 / 60);
+    f.tick(1.55);
+    expect(a[o + 12]).toBeCloseTo(0.8);
+    expect(f.liquid.runoff.pools.stats.carried).toBe(1);
+    expect(f.wet.boot({}, 0, 1.08, 1)).toBe(0);
+    expect(f.wet.boot({}, 0.8, 0.82, 1)).toBeGreaterThan(0);
+    expect(f.wet.boot({}, 0.8, 0.82, 1)).toBe(0);
+    expect(f.liquid.balance().picked).toBeCloseTo(0.38);
+    expect(f.liquid.balance().pooled).toBe(0);
+    checked(f, 2, 1.56);
+    expect(Math.hypot(a[o]!, a[o + 2]!)).toBeLessThan(spread * 0.8);
+    f.physics.world.removeCollider(catcher, false);
+    f.tick(2.1);
+    expect(a[o + 15]).toBe(0);
+    expect(f.liquid.runoff.pools.stats.live).toBe(0);
+  });
+
+  it('crosses a flush seam, drops onto another slope, spills again and leaves the wake behind', async () => {
+    const run = async (hz: number) => {
+      const f = await fixture();
+      const r = ramp(f, 0.47, v(0, 1.4, 1), 0.10);
+      const second = ramp(f, 0.47, r.lip.clone().addScaledVector(r.along, 0.10), 0.10);
+      ramp(f, 0.45, second.lip.clone().add(v(0, -0.38, 0.095)), 0.17);
+      release(f, r.top.clone().add(v(0, 0.22)), v(0, -3), 0.46);
+      checked(f, 4.2, 0, hz);
+      const { flow, flights, pools } = f.liquid.runoff;
+      expect(flow.stats.crossed).toBe(1);
+      expect(flow.stats.drips).toBe(2);
+      expect(flights.stats.landed).toBe(3);
+      expect(flow.stats.longest).toBeGreaterThanOrEqual(3);
+      expect(pools.stats.formed).toBe(1);
+      expect(f.liquid.balance().residue).toBeGreaterThan(0.1);
+      return f.liquid.balance().pooled;
+    };
+    expect(await run(7)).toBeCloseTo(await run(120), 3);
+  });
+
+  it('turns along a raised curb on a glancing hit without tunnelling through it', async () => {
+    const f = await fixture();
+    f.physics.addStaticBox(v(0.075, 0.1, 1), v(0.012, 0.1, 0.5), null, 'concrete');
+    f.physics.step(1 / 60);
+    const velocity = v(3.1, -4, 1.9);
+    const { stock, flow } = f.liquid.runoff;
+    stock.issued += 0.34;
+    expect(flow.feed(0, v(0, 0, 1), v(0, 1), velocity, 0.168, 0.52, f.floor, false, 0.34, 0, 2)).toBe(true);
+    checked(f, 2.1);
+    expect(flow.stats.turned).toBe(1);
+    expect(flow.stats.settled).toBe(1);
+    const m = f.decals.mesh.instanceMatrix.array, slot = f.decals.base('blood') + f.decals.live('blood') - 1;
+    expect(m[slot * 16 + 12]).toBeLessThan(0.063);
+    expect(m[slot * 16 + 14]).toBeGreaterThan(1.05);
+  });
+
+  it('joins two arrivals, then sends only the debited share back into the air on a later impulse', async () => {
+    const f = await fixture();
+    const { pools } = f.liquid.runoff;
+    release(f, v(0, 0.35, 1), v(0, -1));
+    checked(f, 1.2);
+    const m = f.decals.mesh.instanceMatrix.array, o = f.decals.base('blood') * 16;
+    const initial = Math.hypot(m[o]!, m[o + 2]!);
+    release(f, v(0.035, 0.35, 1), v(0, -1), 0.28, 1.21);
+    checked(f, 2.7, 1.22);
+    expect(pools.stats).toMatchObject({ formed: 1, merged: 1, live: 1 });
+    expect(f.decals.live('blood')).toBe(1);
+    expect(Math.hypot(m[o]!, m[o + 2]!)).toBeGreaterThan(initial * 1.2);
+    const before = f.liquid.balance();
+    f.liquid.pressure(v(-0.15, 0.2, 1), v(1), 0.8, 4);
+    const after = f.liquid.balance();
+    expect(after.air).toBeGreaterThan(0.1);
+    expect(after.pooled + after.air).toBeCloseTo(before.pooled, 9);
+    checked(f, 4.7, 2.72);
+    expect(pools.stats).toMatchObject({ formed: 2, splashes: 1 });
+    expect(f.liquid.balance().issued).toBeCloseTo(0.66);
+  });
+
+  it('lifts at the drawn center when the edge of a ledge has forced the pool inward', async () => {
+    const f = await fixture();
+    const ledge = f.physics.addStaticBox(v(0, 0.4, 1), v(0.4, 0.1, 0.4), null, 'concrete');
+    f.physics.step(1 / 60);
+    const { stock, pools } = f.liquid.runoff;
+    stock.issued = 0.86;
+    expect(pools.collect(0, v(0.395, 0.5, 1), v(0, 1), v(1), 0.86, 0.5, ledge)).toBe(true);
+    checked(f, 0.55);
+    const m = f.decals.mesh.instanceMatrix.array, o = f.decals.base('blood') * 16;
+    const center = m[o + 12]!;
+    expect(center).toBeLessThan(0.27);
+    pools.pressure(0.56, v(center, 0.53, 1), v(-1), 0.09, 4);
+    expect(pools.stats.splashes).toBe(1);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 9);
+  });
+
+  it('cannot refill a reused mark, draw through an occluder, or carry a pool through reset', async () => {
+    const f = await fixture();
+    release(f, v(0, 0.35, 1), v(0, -1));
+    checked(f, 1.5);
+    f.physics.addStaticBox(v(0.16, 0.11, 1), v(0.012, 0.1, 0.6), null, 'concrete');
+    f.physics.step(1 / 60);
+    f.liquid.pressure(v(0.38, 0.12, 1), v(-1), 0.8, 5);
+    expect(f.liquid.balance().air).toBe(0);
+    f.decals.clear();
+    f.decals.bead(v(0.23, 0, 1), v(0, 1), 0.11, 0.2);
+    f.tick(1.6);
+    expect(f.wet.boot({}, 0, 0, 1)).toBe(0);
+    expect(f.liquid.balance().pooled).toBe(0);
+    expect(f.liquid.balance().error).toBeCloseTo(0, 9);
+    f.liquid.clear();
+    expect(f.liquid.balance().issued).toBe(0);
+    expect(f.decals.live('blood')).toBe(1);
+  });
+
+  it('keeps the earlier path under liquid6=0, with the same camera and launch', async () => {
+    const f = await fixture(), previous = Gore6.liquid;
+    try {
+      Gore6.liquid = false;
+      expect(f.liquid.launch(v(0, 1.25, 1.4), v(0, 0, 1), 0.9, 0.48, 'bullet')).toBe(true);
+      checked(f, 2.2);
+      expect(f.liquid.balance().issued).toBe(0);
+      expect(f.liquid.stats.booked).toBe(3);
+    } finally { Gore6.liquid = previous; }
+  });
+});
+
+describe('secondary liquid contacts and overload', () => {
+  it('reclaims a tip caught in a shallow box at pinch, without reaching through a deep solid', async () => {
+    for (const depth of [0.008, 0.13]) {
+      const f = await fixture();
+      release(f, v(0.3, 1.04, -depth), v(0, -0.21, -1.3));
+      checked(f, 0.1);
+      expect(f.stats.runs).toBe(depth < 0.06 ? 1 : 0);
+      expect(f.liquid.balance().lost).toBe(depth < 0.06 ? 0 : 0.38);
+    }
+  });
+
+  it('blends two heads that meet during travel and cancels opposing momentum', async () => {
+    const f = await fixture(), { stock, flow, pools } = f.liquid.runoff;
+    for (const sign of [-1, 1]) {
+      stock.issued += 0.27;
+      expect(flow.feed(0, v(0.13 * sign, 0, 1), v(0, 1), v(-3.2 * sign, -3), 0.155, 0.55,
+        f.floor, false, 0.27, 0, 2)).toBe(true);
+    }
+    expect(flow.stats.live).toBe(2);
+    checked(f, 0.3);
+    expect(flow.stats).toMatchObject({ merged: 1, live: 1 });
+    checked(f, 1.8, 0.32);
+    expect(pools.stats.formed).toBe(1);
+    const m = f.decals.mesh.instanceMatrix.array, slot = f.decals.base('blood') + f.decals.live('blood') - 1;
+    expect(m[slot * 16 + 12]).toBeCloseTo(0, 3);
+    expect(f.liquid.balance().pooled).toBeGreaterThan(0.4);
+    expect(f.liquid.balance().residue).toBeGreaterThan(0.04);
+  });
+
+  it('redirects a moving film only once, keeping its pre-contact tail and finite dose', async () => {
+    const f = await fixture(), { stock, flow } = f.liquid.runoff;
+    stock.issued += 0.43;
+    flow.feed(0, v(0, 0, 1), v(0, 1), v(2, -4), 0.18, 0.73, f.floor, false, 0.43, 0, 2);
+    checked(f, 0.18);
+    f.liquid.pressure(v(0.06, 0.064, 1), v(0, 0, 1), 0.65, 4);
+    f.liquid.pressure(v(0.06, 0.064, 1), v(1), 0.65, 4);
+    expect(flow.stats.pushed).toBe(1);
+    expect(f.liquid.balance().residue).toBeGreaterThan(0);
+    checked(f, 1.6, 0.2);
+    const m = f.decals.mesh.instanceMatrix.array, slot = f.decals.base('blood') + f.decals.live('blood') - 1;
+    expect(m[slot * 16 + 14]).toBeGreaterThan(1.14);
+    expect(f.decals.live('blood')).toBe(3);
+  });
+
+  it('keeps the original impact, audio and random sequence for real streams and fat drops', async () => {
+    const run = async (enabled: boolean) => {
+      const f = await fixture(), previous = Gore6.liquid, sounds: string[] = [];
+      const rng = vi.spyOn(Math, 'random').mockReturnValue(0.53);
+      f.decals.onSpawn = kind => sounds.push(kind);
+      try {
+        Gore6.liquid = enabled;
+        bloodJet(f.core, v(-0.6, 1.15, 1), v(0, -1), 0.8);
+        bloodHit(f.core, v(0.75, 1.2, 1), v(0, -1), 0.7);
+        const launched = f.liquid.balance().air;
+        checked(f, 2.6);
+        return { sounds, launched, count: rng.mock.calls.length, landed: f.liquid.runoff.inlets.landed, pooled: f.liquid.balance().pooled };
+      } finally {
+        rng.mockRestore();
+        Gore6.liquid = previous;
+      }
+    };
+    const before = await run(false), after = await run(true);
+    expect(after.sounds.length).toBeGreaterThan(3);
+    expect(after.sounds).toEqual(before.sounds);
+    expect(after.count).toBe(before.count);
+    expect(after.launched).toBeGreaterThan(0.3);
+    expect(after.pooled).toBeGreaterThan(0.15);
+    expect(after.landed).toBeGreaterThan(2);
+    expect(before.launched).toBe(0);
+  });
+
+  it('retires a displaced booking or a cleared queue without paying it twice', async () => {
+    const f = await fixture(), { inlets } = f.liquid.runoff;
+    const book = () => f.stains.book(0.3, floorHit, 0.42);
+    f.liquid.runoff.reserve(book(), 0.02);
+    expect(inlets.live).toBe(1);
+    for (let i = 0; i < 256; ++i) book();
+    expect(inlets.live).toBe(0);
+    expect(f.liquid.balance().lost).toBeCloseTo(f.liquid.balance().issued, 9);
+    f.liquid.runoff.reserve(book(), 0.02);
+    f.stains.clear();
+    f.tick(0.4);
+    expect(f.liquid.balance().lost).toBeCloseTo(f.liquid.balance().issued, 9);
+    expect(f.decals.live('blood')).toBe(0);
+    f.stains.capturing = true;
+    expect(f.liquid.runoff.reserve(book(), 0.02)).toBe(false);
+  });
+
+  it('suppresses new contact on a captured frame and retires active flight when starved', async () => {
+    const f = await fixture();
+    release(f, v(0, 1.1, 1), v(0, -1));
+    f.tick(0.10);
+    f.render.dynamicResolution.starved = true;
+    f.tick(0.13);
+    f.render.dynamicResolution.starved = false;
+    f.stains.capturing = true;
+    expect(f.liquid.launch(v(0, 1.2, 1), v(0, 0, 1), 0.8, 0.46, 'bullet')).toBe(false);
+    f.stains.capturing = false;
+    checked(f, 1.2, 0.15);
+    expect(f.liquid.balance()).toMatchObject({ issued: 0.38, lost: 0.38, air: 0, pooled: 0 });
+    expect(f.decals.live('blood')).toBe(0);
   });
 });

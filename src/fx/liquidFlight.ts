@@ -1,0 +1,254 @@
+import { Quaternion, Vector3 } from 'three';
+import { CG, type RayHit } from '../core/contracts';
+import { smoothstep } from '../core/math';
+import type { FxCore } from './core';
+import type { Stain } from './stains';
+
+export type Collider = NonNullable<RayHit['collider']>;
+export type Probe = (limit?: number) => boolean;
+export const HOPS = 5;
+
+/** Ink is measured in glove loads. Convert a quad back to the volume of
+ * the incident bead once. A wider trail, merged decal or splash never
+ * becomes a new source. The endpoints here are disjoint sinks. */
+export const inkOf = (size: number) => 72 * size ** 3;
+export const sizeOf = (ink: number) => Math.cbrt(ink / 72);
+
+export class Inventory {
+  issued = 0;
+  spray = 0; // fine untracked drops and overload
+  residue = 0; // immobile wake and dried film
+  picked = 0;
+  lost = 0; // offscreen, unsupported, removed or stale
+  clear(): void {
+    this.issued = this.spray = this.residue = this.picked = this.lost = 0;
+  }
+}
+
+const GRAVITY = -14;
+const PAIRS = 7;
+const p = new Vector3(), v = new Vector3(), axis = new Vector3(), across = new Vector3();
+const previous = new Vector3(), forward = new Vector3(), toEye = new Vector3();
+const center = new Vector3(), a = new Vector3(), b = new Vector3();
+const half = new Vector3(), inv = new Quaternion(), face = new Vector3();
+
+class Flight {
+  readonly origin = new Vector3();
+  readonly speed = new Vector3();
+  ink = 0;
+  seed = 0;
+  drag = 0;
+  start = 0;
+  checked = 0;
+  end = 0;
+  until = 0;
+  hops = 0;
+  struck = false;
+  fresh = false;
+
+  sample(at: number, out: Vector3, velocity?: Vector3): void {
+    const age = at - this.start, e = Math.exp(-this.drag * age), f = (1 - e) / this.drag;
+    out.copy(this.origin).addScaledVector(this.speed, f);
+    out.y += GRAVITY * (age - f) / this.drag;
+    if (velocity) {
+      velocity.copy(this.speed).multiplyScalar(e);
+      velocity.y += GRAVITY * f;
+    }
+  }
+}
+
+/** Swept drops own their visible geometry up to the actual collision.
+ * The head and tail sample the same dragged arc. No pre-booked decal,
+ * stale GPU endpoint or hidden second flight after an interception. */
+export class LiquidFlights {
+  private readonly slots = Array.from({ length: 16 }, () => new Flight());
+  private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
+  private readonly contact: Stain = { at: 0, floor: 0, captured: false, live: false, position: new Vector3(),
+    normal: new Vector3(), velocity: new Vector3(), size: 0, how: 'drop' };
+  private cursor = 0;
+  readonly stats = { live: 0, landed: 0, turned: 0, spills: 0, longest: 0 };
+
+  constructor(private readonly core: FxCore, private readonly stock: Inventory, private readonly takeProbe: Probe,
+    private readonly land: (now: number, stain: Stain, c: Collider, ink: number, hops: number, until: number) => void) {}
+
+  release(start: number, origin: Vector3, speed: Vector3, ink: number, seed: number, drag: number,
+    hops = 0, until = start + 3.6): boolean {
+    // Reserve four places for liquid already travelling along a support.
+    if (this.stats.live >= (hops ? this.slots.length : 12) || !(ink > 0) || until <= start || hops > HOPS) return false;
+    const f = this.slots.find(slot => !slot.ink)!;
+    f.origin.copy(origin);
+    f.speed.copy(speed);
+    f.start = f.checked = start;
+    f.end = Math.min(start + 0.97, until);
+    f.seed = seed;
+    f.drag = drag;
+    f.ink = ink;
+    f.hops = hops;
+    f.until = until;
+    f.struck = false;
+    f.fresh = true;
+    this.stats.live++;
+    if (hops) this.stats.spills++;
+    this.stats.longest = Math.max(this.stats.longest, hops);
+    return true;
+  }
+
+  pressure(now: number, point: Vector3, direction: Vector3 | null, radius: number, strength: number): void {
+    for (const f of this.slots) {
+      if (!f.ink || f.struck || now <= f.start || now > f.end || now - f.checked > 0.24) continue;
+      // Never push a parcel past a piece of scenery we haven't tested.
+      if (now > f.checked && !this.sweep(f, now)) continue;
+      if (!f.ink) continue;
+      f.sample(now, p, v);
+      axis.subVectors(p, point);
+      const d2 = axis.lengthSq();
+      if (d2 >= radius * radius) continue;
+      axis.normalize();
+      if (d2 > 0.0064 && (!this.takeProbe(5) ||
+          this.core.ctx.physics.raycastInto(point, axis, Math.sqrt(d2) - 0.008, CG.World, this.hit))) continue;
+      if (direction) axis.multiplyScalar(0.35).addScaledVector(forward.copy(direction).normalize(), 0.82);
+      f.origin.copy(p);
+      f.speed.copy(v).addScaledVector(axis, Math.min(4.5, strength) * (1 - d2 / (radius * radius)));
+      f.start = f.checked = now;
+      f.struck = true;
+      this.stats.turned++;
+    }
+  }
+
+  private retire(f: Flight, lost: boolean): void {
+    if (lost) this.stock.lost += f.ink;
+    f.ink = 0;
+    this.stats.live--;
+  }
+
+  private sweep(f: Flight, now: number): boolean {
+    if (!this.takeProbe(5)) return false;
+    const end = Math.min(f.end, now), start = f.checked;
+    f.sample(start, previous);
+    f.sample(end, p);
+    axis.subVectors(p, previous);
+    const distance = axis.length();
+    f.checked = end;
+    const h = this.hit;
+    if (distance < 1e-7 || !this.core.ctx.physics.raycastInto(previous, axis.multiplyScalar(1 / distance), distance, CG.World, h)) {
+      if (now >= f.end) this.retire(f, true);
+      return true;
+    }
+    // A close edge can catch the bead between the last connected
+    // sample and the pinch. Recover only shallow box penetrations.
+    if (h.collider && h.distance < 1e-6 && h.normal.lengthSq() < 0.9) this.entryFace(h.collider);
+    if (!h.collider || h.normal.lengthSq() < 0.9 || h.normal.dot(axis) > -0.001) {
+      this.retire(f, true);
+      return true;
+    }
+    // Refine the time against the measured plane, keeping the point on
+    // the actual face even at grazing incidence or across a long tick.
+    let lo = start, hi = end;
+    for (let j = 0; j < 14; ++j) {
+      const mid = (lo + hi) * 0.5;
+      f.sample(mid, p);
+      if (p.sub(h.point).dot(h.normal) > 0) lo = mid;
+      else hi = mid;
+    }
+    const s = this.contact;
+    f.sample(hi, p, s.velocity);
+    s.at = hi;
+    s.normal.copy(h.normal);
+    s.position.copy(h.point);
+    if (p.distanceToSquared(h.point) < 0.003 ** 2) {
+      s.position.copy(p).addScaledVector(h.normal, h.normal.dot(h.point) - h.normal.dot(p));
+    }
+    s.floor = s.normal.y >= 0.99 ? s.position.y : -1e6;
+    s.size = sizeOf(f.ink);
+    s.beadSeed = f.seed;
+    this.land(now, s, h.collider, f.ink, f.hops, f.until);
+    this.stats.landed++;
+    this.retire(f, false);
+    return true;
+  }
+
+  private entryFace(c: Collider): void {
+    if (c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return;
+    c.translation(center);
+    c.rotation(inv);
+    inv.invert();
+    a.subVectors(previous, center).applyQuaternion(inv);
+    b.copy(axis).applyQuaternion(inv).negate();
+    let depth = 0.06;
+    face.setScalar(0);
+    for (let i = 0; i < 3; ++i) {
+      const d = b.getComponent(i);
+      if (Math.abs(d) < 1e-5) continue;
+      const t = (Math.sign(d) * half.getComponent(i) - a.getComponent(i)) / d;
+      if (t >= 0 && t < depth) {
+        depth = t;
+        face.setScalar(0).setComponent(i, Math.sign(d));
+      }
+    }
+    if (!face.lengthSq()) return;
+    this.hit.normal.copy(face).applyQuaternion(inv.invert());
+    this.hit.point.copy(previous).addScaledVector(axis, -depth);
+  }
+
+  private draw(f: Flight, now: number, eye: Vector3): void {
+    f.sample(now, p, v);
+    const speed = v.length();
+    forward.copy(v).normalize();
+    if (speed < 1e-4) forward.set(0, -1, 0);
+    toEye.subVectors(eye, p);
+    across.crossVectors(forward, toEye);
+    if (across.lengthSq() < 1e-8) across.set(1, 0, 0);
+    across.normalize();
+    const size = sizeOf(f.ink);
+    const length = Math.max(0.16 * size, Math.min(0.136, speed * Math.min(now - f.start, 0.027)));
+    // Stretch with speed, keeping a heavy, round leading end and breaking
+    // the thinning thread into a satellite behind it.
+    const stretch = smoothstep(0.017, 0.11, length);
+    const radius = size * (0.084 - 0.026 * stretch) * smoothstep(0.10, 0.35, toEye.length());
+    const tCap = Math.max(0.001, radius / length);
+    for (let i = 0; i < PAIRS; ++i) {
+      const u = i / (PAIRS - 1);
+      const trail = speed > 0.2 ? Math.min(u * length / speed, now - f.start) : 0;
+      f.sample(now - trail, center);
+      center.addScaledVector(forward, radius * 0.65 - Math.max(0, u * length - trail * speed));
+      const bulb = Math.exp(-58 * (u - 0.16) ** 2) + 0.55 * Math.exp(-85 * (u - 0.83) ** 2);
+      const width = radius * (1 + stretch * (0.82 * bulb - 0.82) - u * 0.21);
+      a.copy(center).addScaledVector(across, -width);
+      b.copy(center).addScaledVector(across, width);
+      this.core.bloodHose.filmPair(a, b, across, !i, u + f.seed, -1, width, u / tCap, (1 - u) / tCap);
+    }
+  }
+
+  sync(now: number, eye: Vector3, enabled: boolean, pairs: number, freshOnly = false): number {
+    // Rotate who gets the first ray. If the budget runs out, the next
+    // sweep includes the unsampled interval, up to the hitch limit.
+    const count = this.slots.length;
+    let next = -1;
+    for (let j = 0; j < count; ++j) {
+      const i = (this.cursor + j) % count, f = this.slots[i]!;
+      if (!f.ink || now < f.start || (freshOnly && !f.fresh)) continue;
+      f.fresh = false;
+      if (!enabled || now - f.checked > 0.24 || eye.distanceToSquared(f.origin) > 64) {
+        this.retire(f, true);
+        continue;
+      }
+      if (now > f.checked && !this.sweep(f, now) && next === -1) next = i;
+      if (!f.ink || pairs < PAIRS || now > f.end) continue;
+      this.draw(f, now, eye);
+      pairs -= PAIRS;
+    }
+    if (next >= 0) this.cursor = next;
+    return pairs;
+  }
+
+  get ink(): number {
+    let total = 0;
+    for (const f of this.slots) total += f.ink;
+    return total;
+  }
+
+  clear(): void {
+    for (const f of this.slots) f.ink = 0;
+    this.cursor = this.stats.live = this.stats.landed = this.stats.turned = this.stats.spills = this.stats.longest = 0;
+  }
+}

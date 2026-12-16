@@ -6,6 +6,7 @@
  * which is what stops the first game's ragdoll-and-dismember double solver from coming back.
  */
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { roundTrauma } from './headTrauma';
 import { supported } from './support';
@@ -936,9 +937,10 @@ export class Gore implements GoreSystem {
     return this.blood.wetAt(x, y, z, clearance);
   }
 
-  sheetDeposit(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number): void {
+  sheetDeposit(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number,
+    collider?: RAPIER.Collider | null, dose?: { remaining: number }): void {
     const contacts = this.blood.contacts;
-    if (contacts) contacts.impression(contacts.id(this), point, normal, _v.set(1, 0, 0), 0, radius, ink);
+    if (contacts) contacts.sheet(contacts.id(this), point, normal, radius, ink, collider, dose);
   }
 
   init(): void {

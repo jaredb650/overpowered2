@@ -168,6 +168,7 @@ interface BigRay {
   left: boolean;
   /** Maker of a drag or boot print. Negative for a spent second-hand print. */
   owner: number;
+  ink: number;
 }
 
 const BIG_KINDS: ReadonlySet<string> = new Set<BigKind>(['burst', 'fan', 'soak', 'sheet', 'drag', 'ring']);
@@ -201,7 +202,7 @@ export class BloodField {
   private queueHead = 0;
   private queueLen = 0;
   private readonly bigs: BigRay[] = Array.from({ length: BloodTuning.maxBig }, () => ({
-    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false, owner: 0,
+    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false, owner: 0, ink: 0,
   }));
   private bigLen = 0;
   /** Big stains laid since the last `clear`. For checks. */
@@ -384,7 +385,7 @@ export class BloodField {
    * A boot print on the floor under `at`, toe along `dir`, `fade` 0 (straight out of the pool) to 1 (the last of the
    * blood). One ray from the budget; dropped when the queue is full.
    */
-  printAt(at: THREE.Vector3, dir: THREE.Vector3, size: number, left: boolean, fade: number, walker = 0): void {
+  printAt(at: THREE.Vector3, dir: THREE.Vector3, size: number, left: boolean, fade: number, walker = 0, ink = 0.34 * (1 - fade)): void {
     const n = this.bigLen;
     this.bigRay('print', at, DOWN, 0.6, size, dir);
     if (this.bigLen === n) return;
@@ -392,6 +393,7 @@ export class BloodField {
     q.fade = fade;
     q.left = left;
     q.owner = walker;
+    q.ink = ink;
   }
 
   /** True where a foot would come down in wet blood: inside a pool, a soaked patch or a fresh burst. */
@@ -909,7 +911,7 @@ export class BloodField {
         decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade, Math.abs(q.ox * 2.37 + q.oz * 4.19) % 1);
       } else {
         decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade);
-        if (q.owner) this.contacts?.impression(q.owner, hit.point, hit.normal, along, q.size * 0.275, q.size * 0.115, 0.34 * (1 - q.fade));
+        if (q.owner) this.contacts?.impression(q.owner, hit.point, hit.normal, along, q.size * 0.275, q.size * 0.115, q.ink);
       }
       this.printed++;
       return;

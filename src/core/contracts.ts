@@ -1027,7 +1027,8 @@ export interface GoreSystem extends GameSystem {
   /** True where the floor is currently wet with blood (pools, fresh bursts). */
   wetAt?(x: number, y: number, z: number, clearance?: number): boolean;
   /** A finite wet impression left by a supported liquid landing. */
-  sheetDeposit?(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number): void;
+  sheetDeposit?(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number,
+    collider?: RAPIER.Collider | null, dose?: { remaining: number }): void;
   /** Drops any ragdoll, knockdown or surface-blood ownership for a character about to return to its pool. */
   releaseChar?(char: CharacterInstance): void;
   /** Registers a floor blood pool at (x, y, z) so footsteps, splashes and body soaking see it as wet blood. */

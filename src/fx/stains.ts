@@ -38,6 +38,11 @@ export interface Stain {
   captured: boolean;
   beadSeed?: number;
   sheet?: FixedSurface;
+  /** A measured share of an existing drop. A cancelled booking returns
+   * it to its source as lost ink, without invoking an impact. */
+  inlet?: (now: number | null, stain: Stain) => void;
+  ink?: number;
+  batch?: number;
   live: boolean;
   position: THREE.Vector3;
   normal: THREE.Vector3;
@@ -65,9 +70,11 @@ export class StainQueue {
   }
 
   /** Oldest-out. A strand that ran out of life in the air leaves nothing. `how`: what made the stain (`decals.splat`). */
-  book(at: number, l: Landing, size: number, how: SplatHow = 'drop', beadSeed?: number, sheet?: RayHit['collider']): void {
+  book(at: number, l: Landing, size: number, how: SplatHow = 'drop', beadSeed?: number, sheet?: RayHit['collider']): Stain | undefined {
     if (!Number.isFinite(at) || (l.nx === 0 && l.ny === 0 && l.nz === 0)) return;
     const s = this.stains[this.head]!;
+    if (s.live) s.inlet?.(null, s);
+    s.inlet = undefined;
     this.head = (this.head + 1) % CAP;
     this.nextAt = Math.min(this.nextAt, at);
     s.at = at;
@@ -84,6 +91,7 @@ export class StainQueue {
     s.velocity.set(l.vx, l.vy, l.vz);
     s.size = size;
     s.how = how;
+    return s;
   }
 
   run(now: number, decals: Pick<DecalSystem, 'splat' | 'bead'>, respond?: (now: number, stain: Readonly<Stain>) => void,
@@ -98,12 +106,23 @@ export class StainQueue {
         continue;
       }
       s.live = false;
+      const inlet = s.inlet;
+      s.inlet = undefined;
+      if (inlet && s.beadSeed !== undefined) {
+        // A seeded backup on a saturated frame has no independent
+        // impact. Only the current supported contact can leave a trace.
+        inlet(now, s);
+        continue;
+      }
       let carried = false;
       if (s.sheet?.collider) {
         const present = s.sheet.valid();
         if (present && !s.captured) carried = settle?.(now, s, s.sheet) === true;
         s.sheet.collider = null;
-        if (!present) continue;
+        if (!present) {
+          inlet?.(null, s);
+          continue;
+        }
       }
       // A live surface film owns its mark. Splashback still sees the real impact.
       if (!carried) {
@@ -111,12 +130,15 @@ export class StainQueue {
         else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
       }
       if (!s.captured && s.how === 'drop') respond?.(now, s);
+      inlet?.(now, s);
     }
   }
 
   clear(): void {
     this.capturing = false;
     for (const s of this.stains) {
+      if (s.live) s.inlet?.(null, s);
+      s.inlet = undefined;
       s.live = false;
       if (s.sheet) s.sheet.collider = null;
     }

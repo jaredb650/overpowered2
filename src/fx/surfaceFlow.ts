@@ -5,6 +5,8 @@ import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
+import { HOPS, sizeOf, type Inventory, type LiquidFlights } from './liquidFlight';
+import type { LiquidPools } from './liquidPools';
 import { BLOOD_TONE } from './palette';
 import { FixedSurface } from './stains';
 
@@ -14,6 +16,7 @@ const inverse = new Quaternion(), rotation = new Quaternion(), up = new Vector3(
 const pos = new Vector3(), dir = new Vector3(), normal = new Vector3(), side = new Vector3();
 const probe = new Vector3(), hitPos = new Vector3(), impulse = new Vector3(), half = new Vector3();
 const center = new Vector3(), left = new Vector3(), right = new Vector3(), eye = new Vector3();
+const peer = new Vector3(), approach = new Vector3();
 type Collider = NonNullable<RayHit['collider']>;
 
 function reach(x: number, z: number, dx: number, dz: number, h: Vector3): number {
@@ -29,6 +32,10 @@ class Flow {
   // While falling these hold the world-space target and its normal.
   readonly origin = new Vector3();
   readonly along = new Vector3();
+  readonly barrier = new Vector3();
+  ink = 0;
+  hops = 0;
+  pushed = false;
   start = 0;
   until = 0;
   stop = 0;
@@ -64,13 +71,14 @@ class Flow {
   /** Part of the incoming volume is left in the trail. The remainder
    * determines the size of a merged head, an escaping drop or a pickup. */
   mobile(d: number): number {
+    if (this.ink) return this.ink / 72 * Math.exp(-1.12 * d);
     return this.size ** 3 * Math.max(0.25, 0.88 - 1.15 * d);
   }
 
   radius(now: number, d: number): number {
     const spread = smoothstep(0, 0.135, now - this.start);
     const gather = smoothstep(this.stop, this.end, now);
-    const peak = Math.cbrt(this.mobile(d)) * (this.edge ? 0.243 - 0.087 * gather : 0.276);
+    const peak = Math.min(0.32, Math.cbrt(this.mobile(d))) * (this.edge ? 0.243 - 0.087 * gather : 0.276);
     return this.initialRadius + (peak - this.initialRadius) * spread;
   }
 
@@ -83,15 +91,17 @@ class Flow {
   }
 }
 
-/** Small close-range sheet landings. Each can cross one seam or spill
- * once, never enter the stain queue again or replenish a primary pool. */
+/** Shared surface slots. A measured head carries its remaining ink and
+ * deadline through each turn, seam and fall. The comparison path keeps
+ * the original one-seam limit for ordinary unmeasured marks. */
 export class SurfaceFlow {
-  readonly stats = { live: 0, started: 0, merged: 0, carried: 0, crossed: 0, drips: 0, settled: 0 };
+  readonly stats = { live: 0, started: 0, merged: 0, carried: 0, crossed: 0, drips: 0, settled: 0, turned: 0, pushed: 0, longest: 0 };
   private readonly slots = Array.from({ length: 6 }, () => new Flow());
   private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
 
   constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean,
-    private readonly deposit: (now: number, p: Vector3, n: Vector3, size: number) => void) {}
+    private readonly deposit: (now: number, p: Vector3, n: Vector3, size: number) => void,
+    private readonly stock: Inventory, private readonly flights: LiquidFlights, private readonly pools: LiquidPools) {}
 
   private top(c: Collider, n: Vector3): boolean {
     if (c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return false;
@@ -99,7 +109,8 @@ export class SurfaceFlow {
     return up.copy(UP).applyQuaternion(rotation).dot(n) > 0.999;
   }
 
-  feed(at: number, p: Vector3, n: Vector3, v: Vector3, size: number, seed: number, c: Collider, fromWall = false): boolean {
+  feed(at: number, p: Vector3, n: Vector3, v: Vector3, size: number, seed: number, c: Collider, fromWall = false,
+    ink = 0, hops = 0, until = 0): boolean {
     if (!Gore5.liquid || n.y < 0.6 || !this.top(c, n)) return false;
     impulse.copy(v).projectOnPlane(n).multiplyScalar(0.32).clampLength(0, 1.15);
     // A gentle landing on a level floor stays a single quiet spot.
@@ -110,42 +121,132 @@ export class SurfaceFlow {
         free ??= r;
         continue;
       }
-      if (r.falling || r.support.collider !== c || at < r.start || at >= r.end || !r.support.valid()) continue;
+      if (!!ink !== !!r.ink || r.falling || r.support.collider !== c || at < r.start || at >= r.end || !r.support.valid()) continue;
       r.pose();
       const age = Math.min(at, r.stop) - r.start;
       const d = Math.min(r.length, r.travel(age));
       hitPos.copy(pos).addScaledVector(dir, d);
       if (hitPos.distanceToSquared(p) > ((size + r.size) * 0.18) ** 2) continue;
-      if (!this.takeProbe(fromWall ? undefined : 2)) return false;
-      const old = r.mobile(d), incoming = size ** 3, share = incoming / (incoming + old);
+      if (!this.takeProbe(ink || fromWall ? undefined : 2)) return false;
+      const old = r.mobile(d), incoming = ink ? ink / 72 : size ** 3, share = incoming / (incoming + old);
       impulse.multiplyScalar(share).addScaledVector(dir, r.velocity(age) * (1 - share));
       hitPos.lerp(p, share);
       if (d > r.size * 0.25) this.wake(r, d);
-      this.plan(r, at, hitPos, n, Math.cbrt(incoming + old), c, r.radius(at, d));
+      const radius = r.radius(at, d);
+      if (ink) {
+        this.stock.residue += r.ink - old * 72;
+        r.ink = ink + old * 72;
+        r.until = Math.min(r.until, until);
+        r.hops = Math.max(r.hops, hops);
+      }
+      this.plan(r, at, hitPos, n, Math.cbrt(incoming + old), c, radius);
       this.stats.merged++;
       return true;
     }
-    if (!free || !this.takeProbe(fromWall ? undefined : 2)) return false;
+    if (!free || !this.takeProbe(ink || fromWall ? undefined : 2)) return false;
     free.carried = free.crossed = free.falling = false;
     free.seed = seed;
     free.inlet = fromWall ? size / 11 : 0;
-    free.until = at + 1.8;
+    free.ink = ink;
+    free.hops = hops;
+    free.pushed = false;
+    free.until = ink ? until : at + 1.8;
     this.plan(free, at, p, n, size, c);
     this.stats.live++;
     this.stats.started++;
     return true;
   }
 
-  private plan(r: Flow, at: number, p: Vector3, n: Vector3, size: number, c: Collider, radius = size * 0.085): void {
+  /** A pair can also meet after both drops have landed. Work in one
+   * support frame. Blend momentum by remaining load, then leave both
+   * wakes in place. Never join through a low barrier. */
+  private join(now: number): void {
+    for (let i = 0; i < this.slots.length; ++i) {
+      const a = this.slots[i]!;
+      if (!a.ink || now <= a.start || now >= a.stop) continue;
+      const ta = now - a.start, da = Math.min(a.length, a.travel(ta));
+      for (let j = i + 1; j < this.slots.length; ++j) {
+        const b = this.slots[j]!;
+        if (!b.ink || now <= b.start || now >= b.stop || a.support.collider !== b.support.collider) continue;
+        const tb = now - b.start, db = Math.min(b.length, b.travel(tb));
+        const dx = a.origin.x + da * a.along.x - b.origin.x - db * b.along.x;
+        const dz = a.origin.z + da * a.along.z - b.origin.z - db * b.along.z;
+        if (dx * dx + dz * dz > (a.radius(now, da) + b.radius(now, db)) ** 2 * 0.73 ||
+            !a.support.valid() || !b.support.valid() || !this.takeProbe(5)) continue;
+        a.pose();
+        hitPos.copy(pos).addScaledVector(dir, da);
+        probe.copy(hitPos).addScaledVector(normal, 0.008);
+        peer.copy(b.origin).addScaledVector(b.along, db).applyQuaternion(b.support.rotation).add(b.support.center);
+        approach.subVectors(peer, hitPos);
+        const gap = approach.length();
+        if (gap > 0.002 && this.core.ctx.physics.raycastInto(probe, approach.normalize(), gap, CG.World, this.hit)) continue;
+        if (!this.takeProbe()) return;
+        const av = a.mobile(da) * 72, bv = b.mobile(db) * 72, share = bv / (av + bv);
+        const initial = Math.hypot(a.radius(now, da), b.radius(now, db));
+        impulse.copy(dir).multiplyScalar(a.velocity(ta) * (1 - share));
+        this.wake(a, da);
+        b.pose();
+        impulse.addScaledVector(dir, b.velocity(tb) * share);
+        this.wake(b, db);
+        this.stock.residue += a.ink + b.ink - av - bv;
+        a.ink = av + bv;
+        a.until = Math.min(a.until, b.until);
+        a.hops = Math.max(a.hops, b.hops);
+        a.pushed ||= b.pushed;
+        a.carried ||= b.carried;
+        a.inlet = 0;
+        b.ink = 0;
+        b.support.collider = null;
+        half.copy(a.half);
+        this.plan(a, now, hitPos.lerp(peer, share), normal, sizeOf(a.ink), a.support.collider!, initial);
+        this.stats.merged++;
+        this.stats.live--;
+        break;
+      }
+    }
+  }
+
+  /** Push a moving head once. The already-laid part stays behind and
+   * still counts against the original deadline and quantity. */
+  pressure(now: number, point: Vector3, direction: Vector3 | null, radius: number, strength: number): void {
+    for (const r of this.slots) {
+      if (!r.ink || r.pushed || now < r.start || now >= r.stop || !r.support.valid()) continue;
+      r.pose();
+      const age = now - r.start, d = Math.min(r.length, r.travel(age));
+      hitPos.copy(pos).addScaledVector(dir, d);
+      approach.subVectors(hitPos, point);
+      const distance = approach.length();
+      if (distance >= radius || approach.dot(normal) > 0.012) continue;
+      if (distance > 0.05 && (!this.takeProbe(5) ||
+          this.core.ctx.physics.raycastInto(point, approach.normalize(), distance - 0.008, CG.World, this.hit))) continue;
+      if (!this.takeProbe()) return;
+      const power = Math.min(1.4, strength * 0.36) * (1 - distance ** 2 / radius ** 2);
+      impulse.copy(direction ?? approach).projectOnPlane(normal).normalize().multiplyScalar(power);
+      impulse.addScaledVector(dir, r.velocity(age));
+      const next = r.mobile(d) * 72, initial = r.radius(now, d);
+      this.wake(r, d);
+      this.stock.residue += r.ink - next;
+      r.ink = next;
+      r.pushed = true;
+      r.inlet = 0;
+      this.stats.pushed++;
+      half.copy(r.half);
+      this.plan(r, now, hitPos, normal, sizeOf(next), r.support.collider!, initial);
+    }
+  }
+
+  private plan(r: Flow, at: number, p: Vector3, n: Vector3, size: number, c: Collider, radius = size * 0.085, turn?: Vector3): void {
     r.support.hold(c);
     r.half.copy(half);
     r.start = at;
     r.initialRadius = radius;
     r.lipChecked = r.loose = false;
-    r.size = Math.min(0.245, size);
+    r.size = Math.min(r.ink ? 0.32 : 0.245, size);
+    r.barrier.set(0, 0, 0);
     // Shallow slopes retain the impact direction. On a steeper pitch
     // the projected weight of the liquid turns the run downhill.
-    dir.copy(DOWN).projectOnPlane(n).multiplyScalar(3.6).add(impulse);
+    if (turn) dir.copy(turn);
+    else dir.copy(DOWN).projectOnPlane(n).multiplyScalar(3.6).add(impulse);
     if (dir.lengthSq() < 1e-8) dir.set(1, 0, 0).projectOnPlane(n);
     dir.normalize();
     r.speed = Math.max(0, dir.dot(impulse));
@@ -169,6 +270,9 @@ export class SurfaceFlow {
     probe.copy(p).addScaledVector(n, 0.008);
     if (this.core.ctx.physics.raycastInto(probe, dir, Math.min(r.front, target) + 0.014, CG.World, this.hit)) {
       r.front = Math.min(r.front, Math.max(0, this.hit.distance - 0.006));
+      if (r.ink && r.front < target && this.hit.normal.y < 0.5) {
+        r.barrier.copy(this.hit.normal).applyQuaternion(inverse);
+      }
       r.edge = false;
     }
     r.length = Math.min(r.front, target);
@@ -280,8 +384,69 @@ export class SurfaceFlow {
     return true;
   }
 
-  /** Pairs submitted, or -1 when the slot can be released. A crossing
-   * consumes its one handoff before advancing the same clock again. */
+  /** Finite path on a box top. An oblique collision redirects momentum
+   * along a curb. A flush panel takes the head directly. At a free lip
+   * the visible end of the neck is the origin of a new swept flight. */
+  private route(r: Flow, now: number, pairs: number): number {
+    const ink = r.ink * Math.exp(-1.12 * r.length);
+    this.stock.residue += r.ink - ink;
+    r.ink = ink;
+    const size = sizeOf(ink), speed = r.velocity(r.stop - r.start);
+    const canRun = r.hops < HOPS && r.until - r.end > 0.14 && ink > 0.018;
+    const c = r.support.collider!;
+    if (canRun && r.barrier.lengthSq() > 0.5 && r.length > 0.012 && this.takeProbe()) {
+      // A shallow glance can still carry the head around a corner.
+      // A square hit has no tangential speed left.
+      probe.copy(r.barrier).applyQuaternion(r.support.rotation);
+      impulse.crossVectors(normal, probe).normalize();
+      impulse.multiplyScalar(impulse.dot(dir) * speed * 0.76);
+      if (impulse.lengthSq() > 0.025) {
+        half.copy(r.half);
+        const turn = probe.copy(impulse).normalize();
+        this.plan(r, r.end, hitPos, normal, size, c, size * 0.15, turn);
+        this.stats.turned++;
+        this.stats.longest = Math.max(this.stats.longest, ++r.hops);
+        return this.advance(r, now, pairs);
+      }
+    }
+    if (canRun && r.edge && this.takeProbe()) {
+      const h = this.hit;
+      probe.copy(hitPos).addScaledVector(dir, 0.012);
+      probe.y = hitPos.y + 0.018;
+      const found = this.core.ctx.physics.raycastInto(probe, DOWN, 0.053, CG.World, h);
+      if (found && h.collider && h.collider !== c && h.normal.y >= 0.6 &&
+          h.point.y <= hitPos.y + 0.002 && this.top(h.collider, h.normal) && this.takeProbe()) {
+        r.inlet = 0.012;
+        r.carried = false;
+        impulse.copy(dir).multiplyScalar(speed).projectOnPlane(h.normal);
+        this.plan(r, r.end, h.point, h.normal, size, h.collider, size * 0.13);
+        this.stats.crossed++;
+        this.stats.longest = Math.max(this.stats.longest, ++r.hops);
+        return this.advance(r, now, pairs);
+      }
+      if (!found) {
+        probe.y = hitPos.y - size * 0.135;
+        impulse.copy(dir).multiplyScalar(Math.min(0.56, speed * 0.34));
+        impulse.y -= 0.18;
+        if (this.flights.release(r.end, probe, impulse, ink, r.seed, 1.45, r.hops + 1, r.until)) {
+          this.stats.drips++;
+          this.stats.longest = Math.max(this.stats.longest, r.hops + 1);
+          r.ink = 0;
+          return -1;
+        }
+      }
+    }
+    impulse.copy(dir).multiplyScalar(speed);
+    if (!this.pools.collect(now, hitPos, normal, impulse, ink, r.seed, c, r.carried)) {
+      if (!r.carried) this.core.ctx.render.decals.bead?.(hitPos, normal, Math.min(0.2, size), r.seed);
+      this.stock.residue += ink;
+    }
+    r.ink = 0;
+    this.stats.settled++;
+    return -1;
+  }
+
+  /** Pairs submitted, or -1 when the slot can be released. */
   private advance(r: Flow, now: number, pairs: number): number {
     if (r.falling) {
       if (!r.support.valid() || eye.distanceToSquared(r.origin) > 64) return -1;
@@ -306,6 +471,7 @@ export class SurfaceFlow {
     if (now - r.end > 0.24) return -1;
     this.wake(r, r.length);
     hitPos.copy(pos).addScaledVector(dir, r.length);
+    if (r.ink) return this.route(r, now, pairs);
     const size = Math.cbrt(r.mobile(r.length));
     if (this.cross(r, size)) return this.advance(r, now, pairs);
     if (r.carried) return -1;
@@ -370,25 +536,38 @@ export class SurfaceFlow {
     return PAIRS + HANG;
   }
 
-  sync(now: number, pairs: number): void {
+  sync(now: number, pairs: number): number {
     const render = this.core.ctx.render;
     const enabled = Gore4.liquid && Gore5.liquid && DevFlags.liquidSheets && !this.core.stains.capturing &&
       render.qualityLevel !== 0 && !render.dynamicResolution?.starved;
     eye.setFromMatrixPosition(render.camera.matrixWorld);
+    if (enabled && this.stats.live > 1) this.join(now);
     for (const r of this.slots) {
       if (!r.support.collider) continue;
       const used = enabled ? this.advance(r, now, pairs) : -1;
       if (used >= 0) pairs -= used;
       else {
+        this.stock.lost += r.ink;
+        r.ink = 0;
         r.support.collider = null;
         this.stats.live--;
       }
     }
+    return pairs;
+  }
+
+  get ink(): number {
+    let total = 0;
+    for (const r of this.slots) total += r.ink;
+    return total;
   }
 
   clear(): void {
-    for (const r of this.slots) r.support.collider = null;
+    for (const r of this.slots) {
+      r.ink = 0;
+      r.support.collider = null;
+    }
     const s = this.stats;
-    s.live = s.started = s.merged = s.carried = s.crossed = s.drips = s.settled = 0;
+    s.live = s.started = s.merged = s.carried = s.crossed = s.drips = s.settled = s.turned = s.pushed = s.longest = 0;
   }
 }

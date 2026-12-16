@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RadialBand, type RadialListener, type SurfaceKind } from '../core/contracts';
+import { wetFields } from '../gore/wetBindings';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
 import { Geo, type Mat } from './kit/geo';
@@ -1020,16 +1021,20 @@ export class Breakables {
     _kick.copy(vel);
     if (!p.body) {
       if (this.moving.length >= BreakTuning.chairs) this.settle(this.moving[0]!);
+      const previous = p.collider;
       this.unstand(p, false);
       _v.set(0, p.def.cy, 0).applyQuaternion(p.q).add(p.p);
       const body = world.createRigidBody(
         R.RigidBodyDesc.dynamic().setTranslation(_v.x, _v.y, _v.z).setRotation(p.q).setLinearDamping(0.2).setAngularDamping(0.8),
       );
-      world.createCollider(
+      const collider = world.createCollider(
         R.ColliderDesc.cuboid(p.def.half[0], p.def.half[1], p.def.half[2]).setDensity(220).setFriction(0.7).setRestitution(0.25)
           .setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)),
         body,
       );
+      const wet = wetFields.get(this.ctx.physics);
+      wet?.bind(collider, p.p, p.q, p.def.cy);
+      if (previous) wet?.replace(previous, collider);
       p.body = body;
       p.still = 0;
       p.thrownAt = this.time;
@@ -1047,12 +1052,15 @@ export class Breakables {
     const t = p.body.translation(_bt), r = p.body.rotation(_br);
     p.q.set(r.x, r.y, r.z, r.w);
     p.p.set(t.x, t.y, t.z).sub(_w.set(0, p.def.cy, 0).applyQuaternion(p.q));
+    const wet = wetFields.get(this.ctx.physics);
+    const previous = wet && p.body.collider(0);
     this.ctx.physics.world.removeRigidBody(p.body);
     p.body = null;
     const at = this.moving.indexOf(p);
     if (at >= 0) this.moving.splice(at, 1);
     this.show(p);
     if (p.alive) this.stand(p);
+    if (previous && p.collider) wet.replace(previous, p.collider);
     if (p.alive && this.net && !this.net.guest) this.net.rested(this.props.indexOf(p), p.p, p.q);
   }
 

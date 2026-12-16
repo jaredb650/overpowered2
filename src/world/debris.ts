@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RadialBand, type RadialListener } from '../core/contracts';
+import { wetFields } from '../gore/wetBindings';
 import { groups } from '../physics/Physics';
 import { Geo, type Mat } from './kit/geo';
 
@@ -337,7 +338,7 @@ export class Debris {
         .setLinearDamping(0.05)
         .setAngularDamping(0.6),
     );
-    world.createCollider(
+    const collider = world.createCollider(
       (shape ?? R.ColliderDesc.cuboid(hx, hy, hz))
         .setDensity(DebrisTuning.density[mat])
         .setFriction(DebrisTuning.friction)
@@ -345,6 +346,9 @@ export class Debris {
         .setCollisionGroups(groups(CG.Debris, CG.World | CG.Debris)),
       body,
     );
+    const wet = wetFields.get(this.ctx.physics);
+    wet?.bind(collider, c.p, c.q);
+    if (again) wet?.release(c, collider);
     c.body = body;
     c.alive = true;
     c.born = this.time;
@@ -380,6 +384,7 @@ export class Debris {
     if (c.body) {
       c.body.translation(c.p);
       c.body.rotation(c.q);
+      wetFields.get(this.ctx.physics)?.park(c, c.body.collider(0));
       this.ctx.physics.world.removeRigidBody(c.body);
       c.body = null;
     }
@@ -402,6 +407,7 @@ export class Debris {
 
   private retire(c: Piece): void {
     if (!c.alive) return;
+    wetFields.get(this.ctx.physics)?.release(c);
     if (c.body) {
       this.ctx.physics.world.removeRigidBody(c.body);
       c.body = null;
@@ -507,6 +513,7 @@ export class Debris {
       }
       const age = this.time - c.restedAt - t.linger;
       if (age <= 0) continue;
+      if (age <= dt) wetFields.get(this.ctx.physics)?.release(c);
       if (age >= t.shrink) this.retire(c);
       else this.write(c, 1 - age / t.shrink);
     }

@@ -1,0 +1,282 @@
+import { Quaternion, Vector3 } from 'three';
+import { CG, type RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
+import { Gore6 } from '../core/gore6';
+import { clamp, smoothstep } from '../core/math';
+import type { FxCore } from './core';
+import type { Collider, Inventory, LiquidFlights, Probe } from './liquidFlight';
+import { FixedSurface } from './stains';
+
+const up = new Vector3(0, 1, 0);
+const pos = new Vector3(), normal = new Vector3(), axis = new Vector3(), impulse = new Vector3();
+const local = new Vector3(), localAxis = new Vector3(), half = new Vector3();
+const across = new Vector3(), direction = new Vector3();
+const inverse = new Quaternion(), rotation = new Quaternion();
+
+/** One dose object per pool lifetime. Old contacts can hold a reference
+ * after eviction without ever being able to spend a later pool's ink. */
+class Dose {
+  constructor(private readonly stock: Inventory, public ink: number) {}
+  get remaining(): number { return this.ink; }
+  set remaining(value: number) {
+    if (!(value >= 0 && value < this.ink)) return;
+    this.stock.picked += this.ink - value;
+    this.ink = value;
+  }
+}
+
+class Pool {
+  readonly support = new FixedSurface();
+  readonly half = new Vector3();
+  readonly local = new Vector3();
+  readonly axis = new Vector3();
+  readonly previous = new Vector3();
+  readonly center = new Vector3();
+  dose!: Dose;
+  handle = -1;
+  seed = 0;
+  from = 0;
+  until = 0;
+  pausedUntil = 0;
+  reported = 0;
+  was = 0;
+  peak = 0;
+  initial = 0;
+  radius = 0;
+  aspect = 1;
+  pull = 0;
+  carried = false;
+  growing = false;
+
+  pose(): void {
+    const s = this.support;
+    pos.copy(this.center).applyQuaternion(s.rotation).add(s.center);
+    axis.copy(this.axis).applyQuaternion(s.rotation);
+    normal.copy(up).applyQuaternion(s.rotation);
+  }
+
+  extent(): number {
+    // An absorbed outline remains when the mobile part is lifted.
+    return Math.min(0.165, 0.125 * Math.sqrt(0.31 * this.peak + 0.69 * this.dose.ink),
+      0.63 * Math.min(this.half.x, this.half.z));
+  }
+}
+
+/** Small, finite reservoirs. They never feed the persistent splash / slip
+ * map used by legacy death pools. The decal and the glove or boot share
+ * the same support, position, radius and quantity. */
+export class LiquidPools {
+  private readonly slots = Array.from({ length: 20 }, () => new Pool());
+  private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
+  readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0 };
+
+  constructor(private readonly core: FxCore, private readonly stock: Inventory,
+    private readonly flights: LiquidFlights, private readonly takeProbe: Probe) {}
+
+  /** Merge only on the same physical face. A seam between two moving
+   * panels remains a seam even while the two boxes touch. */
+  collect(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number, c: Collider, carried = false): boolean {
+    const { decals } = this.core.ctx.render;
+    if (!decals.shapePool || !decals.placePool || ink < 0.012 || n.y < 0.6 ||
+        c.shapeType() !== this.core.ctx.physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return false;
+    c.rotation(rotation);
+    if (normal.copy(up).applyQuaternion(rotation).dot(n) < 0.999) return false;
+    inverse.copy(rotation).invert();
+    c.translation(pos);
+    local.subVectors(p, pos).applyQuaternion(inverse);
+    local.y = half.y;
+    localAxis.copy(v).applyQuaternion(inverse);
+    localAxis.y = 0;
+    const speed = localAxis.length();
+    if (speed < 0.001) localAxis.set(Math.cos(seed * 6.28), 0, Math.sin(seed * 6.28));
+    else localAxis.multiplyScalar(1 / speed);
+    let free: Pool | undefined, oldest = this.slots[0]!;
+    for (const r of this.slots) {
+      if (!r.support.collider) {
+        free ??= r;
+        continue;
+      }
+      if (r.until < oldest.until) oldest = r;
+      if (r.support.collider !== c || now >= r.until || !r.half.equals(half) ||
+          r.local.distanceToSquared(local) > (r.extent() + Math.min(0.12, Math.sqrt(ink) * 0.11)) ** 2 ||
+          !decals.shapePool(r.handle)) continue;
+      direction.subVectors(local, r.local);
+      const gap = direction.length();
+      if (gap > 0.022) {
+        across.copy(p).addScaledVector(n, 0.008);
+        impulse.copy(direction).normalize().negate().applyQuaternion(rotation);
+        if (!this.takeProbe() || this.core.ctx.physics.raycastInto(across, impulse, gap, CG.World, this.hit)) continue;
+      }
+      if (!r.carried && (carried || !r.support.valid())) {
+        r.carried = true;
+        this.stats.carried++;
+      }
+      r.support.hold(c);
+      const share = ink / (ink + r.dose.ink + 0.15 * r.peak);
+      if (gap > 0.01) {
+        direction.normalize();
+        if (r.axis.dot(direction) < 0) direction.negate();
+        r.axis.lerp(direction, share * 0.64).normalize();
+      }
+      r.previous.copy(r.center);
+      r.local.lerp(local, share);
+      r.initial = r.radius;
+      r.from = now;
+      r.dose.ink += ink;
+      r.peak = Math.max(r.peak, r.dose.ink);
+      r.until = now + 8;
+      r.aspect = 1.16 + 0.21 * Math.min(1, speed);
+      r.pull = 0.88;
+      this.update(r, now, true);
+      this.stats.merged++;
+      return true;
+    }
+    const r = free ?? oldest;
+    if (!free) this.retire(r);
+    r.support.hold(c);
+    r.half.copy(half);
+    r.local.copy(local);
+    r.previous.copy(local);
+    r.axis.copy(localAxis);
+    r.from = now;
+    r.until = now + 8;
+    r.pausedUntil = now + 0.08;
+    r.reported = 0;
+    r.seed = seed;
+    r.carried = carried;
+    if (carried) this.stats.carried++;
+    r.dose = new Dose(this.stock, ink);
+    r.peak = ink;
+    r.aspect = 1.08 + 0.41 * Math.min(1, speed);
+    r.pull = 0.4 + Math.min(0.5, speed);
+    r.initial = r.extent() * 0.68;
+    r.handle = decals.placePool(p, n, 2 * r.initial, 0, 1, 'pour', seed);
+    this.stats.live++;
+    this.stats.formed++;
+    this.update(r, now, true);
+    return true;
+  }
+
+  private update(r: Pool, now: number, pulse = false): void {
+    const { gore, render } = this.core.ctx;
+    const t = smoothstep(0, 0.36, now - r.from);
+    const swell = 1 + 0.085 * Math.sin(2 * Math.PI * t) * (1 - t);
+    r.radius = (r.initial + (r.extent() - r.initial) * t) * swell;
+    const stretch = Math.sqrt(r.aspect + (1 - r.aspect) * 0.78 * t);
+    const length = 2 * r.radius * stretch, width = 2 * r.radius / stretch;
+    const h = r.half;
+    // Keep the entire decal on the support even at a corner. A narrow
+    // ledge stores more depth instead of spilling a quad across the gap.
+    local.copy(r.previous).lerp(r.local, t);
+    const clearance = Math.min(length * 0.65, h.x, h.z);
+    local.x = clamp(local.x, -h.x + clearance, h.x - clearance);
+    local.z = clamp(local.z, -h.z + clearance, h.z - clearance);
+    r.center.copy(local);
+    r.pose();
+    if (!render.decals.shapePool?.(r.handle, pos, normal, axis, length, width, pulse, r.pull * (1 - 0.68 * t))) {
+      this.retire(r, true);
+      return;
+    }
+    // A repeated report moves the same dose, never grants a new one.
+    // The earlier transfer path only knows single-use impressions.
+    const shared = Gore6.transfer;
+    if (Gore4.transfer && DevFlags.wetTransfer && gore?.sheetDeposit && r.dose.ink >= 0.08 &&
+        (!r.reported || (shared && (pulse || t === 1 || Math.abs(r.reported - r.radius) > 0.009)))) {
+      gore.sheetDeposit(pos, normal, r.radius, r.dose.ink, r.support.collider, r.dose);
+      if (!r.reported) this.stats.supplied++;
+      r.reported = r.radius;
+    }
+    r.growing = t < 1;
+    r.was = r.dose.ink;
+  }
+
+  private retire(r: Pool, invalid = false): void {
+    if (invalid || r.carried) this.core.ctx.render.decals.shapePool?.(r.handle, pos);
+    this.stock.residue += r.dose.ink;
+    r.dose.ink = 0;
+    r.support.collider = null;
+    this.stats.live--;
+  }
+
+  sync(now: number): void {
+    const { decals } = this.core.ctx.render;
+    for (const r of this.slots) {
+      const s = r.support, c = s.collider;
+      if (!c) continue;
+      if (!decals.shapePool?.(r.handle) || !c.isValid() || !c.isEnabled() ||
+          !c.halfExtents(half) || !r.half.equals(half)) {
+        this.retire(r, true);
+        continue;
+      }
+      c.translation(pos);
+      c.rotation(rotation);
+      const moved = !s.center.equals(pos) || !s.rotation.equals(rotation);
+      if (moved) {
+        if (!r.carried) this.stats.carried++;
+        r.carried = true;
+        s.center.copy(pos);
+        s.rotation.copy(rotation);
+      }
+      if (now >= r.until || normal.copy(up).applyQuaternion(rotation).y < 0.6) {
+        this.retire(r);
+        continue;
+      }
+      const lifted = r.dose.ink < r.was;
+      if (lifted) {
+        this.stats.lifted++;
+        r.from = now;
+        r.initial = r.radius;
+        r.previous.copy(r.center);
+      }
+      if (moved || lifted || r.growing) this.update(r, now, lifted);
+    }
+  }
+
+  /** Real nearby pressure can shear material back into the air. Charge
+   * only after a flight slot accepted it. It cannot splash itself again. */
+  pressure(now: number, point: Vector3, dir: Vector3 | null, radius: number, strength: number): void {
+    let released = 0;
+    for (const r of this.slots) {
+      if (!r.support.collider || r.dose.ink < 0.075 || now < r.pausedUntil || now >= r.until ||
+          !r.support.valid() || !this.core.ctx.render.decals.shapePool?.(r.handle)) continue;
+      r.pose();
+      direction.subVectors(pos, point);
+      const d = direction.length();
+      if (d >= radius || direction.dot(normal) > 0.035 || d > 0.08 && (!this.takeProbe(4) ||
+          this.core.ctx.physics.raycastInto(point, direction.normalize(), d - 0.015, CG.World, this.hit))) continue;
+      const energy = Math.min(1, strength * 0.25) * (1 - d * d / (radius * radius));
+      if (energy < 0.16) continue;
+      const ink = r.dose.ink * (0.13 + 0.31 * energy);
+      impulse.copy(direction).projectOnPlane(normal).normalize();
+      if (dir) impulse.addScaledVector(across.copy(dir).projectOnPlane(normal).normalize(), 1.4);
+      if (impulse.lengthSq() < 0.01) impulse.copy(axis);
+      impulse.setLength(0.54 + 1.32 * energy).addScaledVector(normal, 0.65 + 1.72 * energy);
+      pos.addScaledVector(normal, 0.006);
+      if (!this.flights.release(now, pos, impulse, ink, r.seed, 1.38, 1, now + 1.6)) return;
+      r.dose.ink -= ink;
+      r.axis.copy(impulse).projectOnPlane(normal).normalize().applyQuaternion(inverse.copy(r.support.rotation).invert());
+      r.aspect = 1.20 + energy;
+      r.pull = 1;
+      r.pausedUntil = now + 0.42;
+      r.previous.copy(r.center);
+      r.from = now;
+      r.initial = r.radius;
+      this.update(r, now, true);
+      this.stats.splashes++;
+      if (++released === 2) return;
+    }
+  }
+
+  get ink(): number {
+    let total = 0;
+    for (const r of this.slots) if (r.support.collider) total += r.dose.ink;
+    return total;
+  }
+
+  clear(): void {
+    for (const r of this.slots) if (r.support.collider) this.retire(r, true);
+    const s = this.stats;
+    s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;
+  }
+}

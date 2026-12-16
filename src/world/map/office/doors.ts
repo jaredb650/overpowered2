@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx } from '../../../core/contracts';
+import { recordPanel } from '../../../gore/panelMotion';
+import { wetFields } from '../../../gore/wetBindings';
 import { KICK_SOURCE_OF } from '../../../weapons/melee/kickData';
 import type { Debris } from '../../debris';
 import { BRIDGE, LV, INNER, LIFT_WALLS, OUTER } from './plan';
@@ -60,8 +62,10 @@ class Leaf {
     this.count = this.timber.fibres.length;
     this.live = new Uint8Array(this.count).fill(1);
     this.collider = ctx.physics.addStaticBox(this.pivot, half.set(width / 2, height / 2, THICKNESS / 2), null, 'grate');
+    wetFields.get(ctx.physics)?.bind(this.collider, this.pivot, this.rotation, 0, true);
   }
 
+  readonly solid = (x: number, y: number): boolean => this.whole || !!this.live[this.timber.at(x, y)];
   get whole(): boolean { return this.count === this.live.length; }
   get yaw(): number { return this.door.yaw + this.side * this.angle + (this.side > 0 ? Math.PI : 0); }
 
@@ -524,6 +528,7 @@ export class OfficeDoors {
         if (!d.moving && !moving) this.ctx.audio?.play?.('door_hinge', { position: l.pivot, volume: 0.8 });
         moving = true;
       }
+      const before = l.yaw;
       for (let t = dt; t > 0; t -= 1 / 120) {
         const step = Math.min(1 / 120, t);
         l.angle += step * l.speed;
@@ -540,6 +545,7 @@ export class OfficeDoors {
         }
       }
       this.place(l);
+      recordPanel(this.ctx, l.collider, l.pivot, before, l.yaw, d.width, d.height, THICKNESS, l.solid);
     }
     d.moving = moving;
     // Both screens integrate between impulses. Only contact with an actor needs a correction.
@@ -578,7 +584,12 @@ export class OfficeDoors {
       d.swing = Math.abs(d.target - next) < 0.01 ? d.target : next;
       d.moving = d.swing !== d.target;
       if (!d.swing) this.ctx.audio?.play?.('door_close', { position: d.center });
-      for (const l of d.leaves) { l.angle = d.swing * STOP; this.place(l); }
+      for (const l of d.leaves) {
+        const before = l.yaw;
+        l.angle = d.swing * STOP;
+        this.place(l);
+        if (l.count) recordPanel(this.ctx, l.collider, l.pivot, before, l.yaw, d.width, d.height, THICKNESS, l.solid);
+      }
     }
   }
 

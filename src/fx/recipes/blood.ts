@@ -51,7 +51,10 @@ function stream(
       x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter, jitter), dz * v + rand(-jitter, jitter),
       w, trail * rand(0.8, 1.2) * (drop ? 0.3 : 1.15), drag * rand(0.8, 1.3), wait,
     );
-    if (i < stains) core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+    if (i < stains) {
+      const mark = core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+      if (!i) core.liquid?.runoff.reserve(mark, w);
+    }
   }
 }
 
@@ -71,7 +74,8 @@ function drops(
       x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter, jitter), dz * v + rand(-jitter, jitter),
       w, rand(0.022, 0.036), rand(0.45, 0.72), wait,
     );
-    core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+    const mark = core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+    if (!i) core.liquid?.runoff.reserve(mark, w);
   }
 }
 
@@ -120,7 +124,8 @@ export function bloodHit(core: FxCore, position: THREE.Vector3, dir: THREE.Vecto
       dir.z * back * v + rand(-0.85, 0.85),
       w, rand(0.024, 0.042), rand(0.45, 0.72), wait,
     );
-    core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+    const mark = core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+    if (!i) core.liquid?.runoff.reserve(mark, w);
   }
 
   // 1-2 medium strands (one forward, second back-spatter toward shooter).
@@ -559,7 +564,8 @@ function sprayFan(
   const leadHalf = 0.01 + 0.012 * w;
   b.setTone(strandTone(baseTone, leadHalf));
   const l = b.add(x, y, z, dx * speed, dy * speed + 0.4, dz * speed, leadHalf, 0.06, 0.5, delay);
-  core.stains.book(core.bloodNow + delay + l.time, l, mark);
+  const lead = core.stains.book(core.bloodNow + delay + l.time, l, mark);
+  core.liquid?.runoff.reserve(lead, leadHalf);
   const jitter = 1 + 2.6 * w;
   for (let i = 0; i < count; i++) {
     const fine = i >= Math.ceil(count * 0.4);

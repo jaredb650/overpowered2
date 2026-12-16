@@ -5,6 +5,9 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { HumanoidBone as H } from '../characters/rig';
 import type { CharacterInstance, Ctx, SeveredLimb } from '../core/contracts';
+import { Gore6 } from '../core/gore6';
+import { wetFields } from './wetBindings';
+import { WetWorld } from './wetWorld';
 import type { Rag } from './rag';
 import type { SurfaceBloodField } from './surfaceBlood';
 import { WetPairs, type ContactArea, type ContactHost } from './wetPairs';
@@ -17,28 +20,54 @@ const pos = new Vector3(), rotation = new Quaternion(), unit = new Vector3(1, 1,
 const local = new Vector3(), face = new Vector3(), inverse = new Matrix4(), pose = new Matrix4();
 const atBone = new Vector3(), fromBone = new Vector3(), onBone = new Vector3();
 const trail = new Vector3();
-const pools = 40, impressions = 48;
+const pools = 40, impressions = 48, sheets = 32;
 const carrySeconds = 12;
 const floorSkin = 0.036;
 
 type Collider = RAPIER.Collider;
 
+/** A few world batches publish their instance transform before the
+ * physics step. Carry the drawing on that transform while sampling the
+ * actual solver pose. Hinges use a stable pivot even after a mesh cut. */
+interface DisplayPose {
+  p: Vector3;
+  q: Quaternion;
+  height: number;
+  hinge: boolean;
+}
+
 /** Doors in the office can translate and turn even though their colliders
  * have no parent rigid body. Keep both pickup coordinates and ink local. */
-class Support {
+export class Support {
   readonly matrixWorld = new Matrix4();
   readonly inverse = new Matrix4();
   live = true;
+  parked = false;
   revision = 0;
-  constructor(readonly collider: Collider) { this.update(); }
+  display?: Matrix4;
+  constructor(public collider: Collider, public view?: DisplayPose) { this.update(); }
   update(): void {
+    if (this.parked) return;
     if (!this.collider.isValid() || !this.collider.isEnabled()) {
       this.live = false;
       return;
     }
-    this.collider.translation(pos);
-    this.collider.rotation(rotation);
-    pose.compose(pos, rotation, unit);
+    const view = this.view;
+    if (view && !view.hinge) {
+      this.display ??= new Matrix4();
+      pos.set(0, view.height, 0).applyQuaternion(view.q).add(view.p);
+      pose.compose(pos, view.q, unit);
+      if (!pose.equals(this.display)) {
+        this.display.copy(pose);
+        this.revision++;
+      }
+    } else this.display = undefined;
+    if (view?.hinge) pose.compose(view.p, view.q, unit);
+    else {
+      this.collider.translation(pos);
+      this.collider.rotation(rotation);
+      pose.compose(pos, rotation, unit);
+    }
     if (pose.equals(this.matrixWorld)) return;
     this.revision++;
     this.matrixWorld.copy(pose);
@@ -46,7 +75,7 @@ class Support {
   }
 }
 
-class Film {
+export class Film {
   constructor(readonly secondary: boolean) {}
   readonly p = new Vector3();
   readonly n = new Vector3();
@@ -56,13 +85,41 @@ class Film {
   until = -1;
   // Units of liquid a clean glove could lift. A report of the same
   // growing pool contributes only the newly wetted area.
-  remaining = 0;
+  private ink = 0;
+  dose: { remaining: number } | null = null;
+  get remaining(): number { return this.dose ? this.dose.remaining : this.ink; }
+  set remaining(v: number) {
+    if (this.dose) this.dose.remaining = v;
+    else this.ink = v;
+  }
+  serial = 0;
+  generation = 0;
+  born = -1;
+  /** Source identity survives ring reuse. Never let a lifted patch
+   * immediately stamp back into the very patch it came from. */
+  origin = 0;
+  strokes?: WeakMap<Collider, { last: Vector3; touched: number }>;
+  world(out: Vector3): Vector3 {
+    out.copy(this.p);
+    if (this.support) out.applyMatrix4(this.support.matrixWorld);
+    return out;
+  }
+  reset(serial: number, now: number): void {
+    this.serial = serial;
+    this.generation = this.origin = 0;
+    this.dose = null;
+    this.born = now;
+    this.strokes = undefined;
+    this.support = null;
+  }
   owner = 0;
   support: Support | null = null;
 
   contains(p: Vector3, n: Vector3, collider: Collider | null): boolean {
     if (this.support) {
-      if (!this.support.live || this.support.collider !== collider) return false;
+      if (!this.support.live || this.support.parked) return false;
+      // Boots report a planted world point, without a collider.
+      if (this.support.collider !== collider && (collider || !Gore6.transfer)) return false;
       local.copy(p).applyMatrix4(this.support.inverse);
       face.copy(n).transformDirection(this.support.inverse);
       p = local; n = face;
@@ -109,13 +166,19 @@ class Carrier {
 }
 
 export class WetContacts {
-  private readonly films = Array.from({ length: pools + impressions }, (_, i) => new Film(i >= pools));
+  private readonly films = Array.from({ length: pools + impressions + (Gore6.transfer ? sheets : 0) }, (_, i) => new Film(i >= pools));
+  readonly motion: WetWorld | null;
+  private serial = 0;
+  private sheetAt = 0;
+  private readonly reported = new WeakSet<object>();
   private poolAt = 0;
   private markAt = 0;
   private carries = new WeakMap<object, Carrier>();
   private owners = new WeakMap<object, number>();
   private ownerAt = 0;
   private readonly supports = new Map<Collider, Support>();
+  private parked = new WeakMap<object, Support>();
+  private readonly poses = new WeakMap<Collider, DisplayPose>();
   private readonly pairs = new WetPairs();
   private surface: SurfaceBloodField | null = null;
   private activeUntil = -1;
@@ -128,7 +191,10 @@ export class WetContacts {
   relays = 0;
   exchanges = 0;
   slides = 0;
-  constructor(private readonly ctx: Ctx) {}
+  constructor(private readonly ctx: Ctx) {
+    this.motion = Gore6.transfer ? new WetWorld(ctx, this, this.films) : null;
+    if (this.motion && ctx.physics) wetFields.set(ctx.physics, this);
+  }
 
   id(who: object): number {
     let id = this.owners.get(who);
@@ -155,6 +221,7 @@ export class WetContacts {
     }
     const f = this.films[this.poolAt]!;
     this.poolAt = (this.poolAt + 1) % pools;
+    f.reset(++this.serial, now);
     f.owner = owner;
     f.p.set(x, y, z);
     f.n.copy(normal);
@@ -167,11 +234,62 @@ export class WetContacts {
 
   /** The stamp is a much smaller reservoir. Once another body lifts
    * it, that body's subsequent stamps are terminal. */
-  impression(owner: number, p: Vector3, n: Vector3, along: Vector3, half: number, radius: number, ink: number, support: Support | null = null): void {
-    if (ink < 0.08 || !owner) return;
+  impression(owner: number, p: Vector3, n: Vector3, along: Vector3, half: number, radius: number, ink: number,
+    support: Support | null = null, source?: Film): Film | null {
+    if (ink < (source ? 0.035 : 0.08) || !owner) return null;
+    const now = this.ctx.time.elapsed;
+    // Do not overwrite a carrier while debiting its last available dose.
+    if (source === this.films[pools + this.markAt]) this.markAt = (this.markAt + 1) % impressions;
     const f = this.films[pools + this.markAt]!;
     this.markAt = (this.markAt + 1) % impressions;
+    // A pressure mark cannot gain a lifetime, or ink, on each bounce.
+    const until = Math.min(now + 3 + ink * 14, source?.until ?? Infinity);
+    const origin = source?.serial ?? 0;
+    const generation = (source?.generation ?? 0) + 1;
+    f.reset(++this.serial, now);
     f.owner = owner;
+    f.generation = generation;
+    f.origin = origin;
+    this.place(f, p, n, along, half, radius, support, until);
+    f.remaining = ink;
+    return f;
+  }
+
+  /** Runoff reports the same finite dose while the stain grows, moves
+   * or drains. It remains the authority on volume after a pickup. */
+  sheet(owner: number, p: Vector3, n: Vector3, radius: number, ink: number, collider?: Collider | null,
+    dose?: { remaining: number }): void {
+    if (!this.motion || !dose) {
+      if (dose) {
+        if (this.reported.has(dose)) return;
+        this.reported.add(dose);
+      }
+      const f = this.impression(owner, p, n, axis.set(1, 0, 0), 0, radius, ink);
+      // A legacy pickup must still drain the source before pressure
+      // can release that same liquid into a new stream.
+      if (f && dose) f.dose = dose;
+      return;
+    }
+    if (!(radius > 0) || !(dose.remaining > 0)) return;
+    const now = this.ctx.time.elapsed;
+    let f: Film | undefined;
+    for (let i = pools + impressions; i < this.films.length; i++) {
+      if (this.films[i]!.dose === dose) { f = this.films[i]; break; }
+    }
+    if (!f) {
+      f = this.films[pools + impressions + this.sheetAt]!;
+      this.sheetAt = (this.sheetAt + 1) % sheets;
+      f.reset(++this.serial, now);
+      f.owner = owner;
+      f.dose = dose;
+    }
+    const support = collider ? this.anchor(collider) : null;
+    support?.update();
+    this.place(f, p, n, axis.set(1, 0, 0), 0, radius, support, now + 3 + Math.min(1, dose.remaining) * 14);
+  }
+
+  private place(f: Film, p: Vector3, n: Vector3, along: Vector3, half: number, radius: number, support: Support | null,
+    until: number): void {
     f.support = support;
     f.p.copy(p);
     f.n.copy(n);
@@ -183,28 +301,41 @@ export class WetContacts {
     }
     f.half = half;
     f.radius = radius;
-    f.remaining = ink;
-    f.until = this.ctx.time.elapsed + 3 + ink * 14;
-    this.activeUntil = Math.max(this.activeUntil, f.until);
-    this.pickupUntil = Math.max(this.pickupUntil, f.until);
+    f.until = until;
+    this.activeUntil = Math.max(this.activeUntil, until);
+    this.pickupUntil = Math.max(this.pickupUntil, until);
   }
 
-  private find(owner: number, p: Vector3, n: Vector3, collider: Collider | null, start: number): Film | null {
+  find(owner: number, p: Vector3, n: Vector3, collider: Collider | null, start = 0, minimum = 0.08): Film | null {
     const now = this.ctx.time.elapsed;
+    if (now >= this.pickupUntil) return null;
     let best: Film | null = null;
     for (let i = start; i < this.films.length; i++) {
       const f = this.films[i]!;
-      if (f.remaining < 0.08 || f.until <= now || (owner && owner === f.owner) || (best && best.remaining >= f.remaining)) continue;
+      if (f.remaining < minimum || f.until <= now || (owner && owner === f.owner) || (best && best.remaining >= f.remaining)) continue;
       if (f.contains(p, n, collider)) best = f;
     }
     return best;
+  }
+
+  /** The timed footprint and splash visuals keep their original clock.
+   * Only ink lifted from a real primary deposit can leave another
+   * transferable print. Another walker, a hand and a tire share it. */
+  sole(who: object, x: number, y: number, z: number, held: number): number {
+    if (held >= 0.95 || this.ctx.time.elapsed >= this.pickupUntil) return held;
+    const owner = this.owners.get(who) ?? 0;
+    const f = this.find(owner, pos.set(x, y, z), UP, null);
+    if (!f || f.secondary) return held;
+    const take = Math.min(f.remaining, (0.95 - held) / 0.8);
+    f.remaining -= take;
+    return held + take * 0.8;
   }
 
   /** Only for clean feet. Never expose secondary films to wetAt(), so
    * neither splashes nor slides nor the same walker can reset themselves. */
   boot(who: object, x: number, y: number, z: number): number {
     if (this.ctx.time.elapsed >= this.activeUntil) return 0;
-    const f = this.find(this.owners.get(who) ?? 0, pos.set(x, y, z), UP, null, pools);
+    const f = this.find(this.owners.get(who) ?? 0, pos.set(x, y, z), UP, null, pools, this.motion ? 0.035 : 0.08);
     if (!f) return 0;
     const fresh = Math.min(1, (f.until - this.ctx.time.elapsed) / 2);
     const steps = Math.max(1, Math.min(4, Math.floor(12 * f.remaining * fresh)));
@@ -474,25 +605,67 @@ export class WetContacts {
     if (!c.borrowed) this.impression(owner, middle, n, axis, span * 0.4, chest ? 0.093 : 0.056, Math.min(ink, spent) * 0.7, support);
   }
 
-  private anchor(collider: Collider): Support {
+  bind(c: Collider, p: Vector3, q: Quaternion, height = 0, hinge = false): void {
+    this.poses.set(c, { p, q, height, hinge });
+  }
+
+  /** Instanced debris drops its body while asleep. Keep its picture,
+   * but suspend pickup until the same piece gets a collider again. */
+  park(piece: object, c: Collider): void {
+    const a = this.supports.get(c);
+    if (!a) return;
+    a.update();
+    a.parked = true;
+    this.parked.set(piece, a);
+  }
+
+  release(piece: object, c?: Collider): void {
+    const a = this.parked.get(piece);
+    if (!a) return;
+    this.parked.delete(piece);
+    if (!a.live) return;
+    a.parked = false;
+    if (c) this.replace(a.collider, c);
+    else {
+      a.live = false;
+      this.supports.delete(a.collider);
+    }
+  }
+
+  /** Furniture swaps static and dynamic colliders in place when knocked
+   * loose or put to rest. Its local coordinates and its stains survive. */
+  replace(previous: Collider, next: Collider): void {
+    const support = this.supports.get(previous);
+    if (!support) return;
+    this.supports.delete(previous);
+    support.collider = next;
+    support.view = this.poses.get(next);
+    support.revision++;
+    support.update();
+    this.supports.set(next, support);
+    const id = this.owners.get(previous);
+    if (id) this.owners.set(next, id);
+  }
+
+  anchor(collider: Collider): Support {
     let a = this.supports.get(collider);
     if (!a) {
-      if (this.supports.size >= 16) {
+      if (this.supports.size >= (this.motion ? 32 : 16)) {
         const oldest = this.supports.values().next().value!;
         oldest.live = false;
         this.supports.delete(oldest.collider);
       }
-      this.supports.set(collider, a = new Support(collider));
+      this.supports.set(collider, a = new Support(collider, this.poses.get(collider)));
     }
     return a;
   }
 
   update(): void {
-    if (this.supports.size === 0) return;
     for (const a of this.supports.values()) {
       a.update();
       if (!a.live) this.supports.delete(a.collider);
     }
+    if (this.motion && this.ctx.time.elapsed < this.pickupUntil) this.motion.update();
   }
 
   forget(char: CharacterInstance, mask?: Uint8Array): void {
@@ -504,10 +677,13 @@ export class WetContacts {
     this.owners = new WeakMap();
     this.carries = new WeakMap();
     this.pairs.clear();
+    this.motion?.clear();
+    this.sheetAt = 0;
     this.surface = null;
-    for (const f of this.films) { f.until = -1; f.support = null; }
+    for (const f of this.films) { f.until = -1; f.reset(0, -1); }
     for (const a of this.supports.values()) a.live = false;
     this.supports.clear();
+    this.parked = new WeakMap();
     this.activeUntil = this.pickupUntil = this.frame = -1;
     this.pickups = this.deposits = this.relays = this.poolAt = this.markAt = this.placed = 0;
     this.exchanges = this.slides = this.paints = 0;

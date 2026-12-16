@@ -3,6 +3,8 @@ import { CG, type BloodPuffKind, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
+import { Gore6 } from '../core/gore6';
+import { inkOf } from './liquidFlight';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { crossing, type BloodWall, type Landing } from './layers/blood';
@@ -54,6 +56,7 @@ class Finger {
   readonly path = Array.from({ length: SECTIONS }, () => new THREE.Vector3());
   seed = 0;
   width = 0;
+  ink = 0;
   split = 0;
   tear = 0;
   pinch = 0;
@@ -147,6 +150,7 @@ export class LiquidSheets {
     // Small sheets shear off to one side. A short, thin ligament frees the
     // fresh opening before another contact can cover it.
     const light = kind === 'bullet' ? 1 - smoothstep(0.26, 0.60, weight) : 0;
+    const measured = Gore6.liquid && Gore5.liquid && close && r.decals.shapePool;
     const tilt = (seed - 0.5) * (1.45 + light * 0.96);
     // A lifted rim has finite width. Start the film on that arc, keeping
     // the centre legible as the front of the sheet opens. The same parcels
@@ -176,6 +180,10 @@ export class LiquidSheets {
       // heavy sheet still begins with all its material connected.
       f.split = light * (i === 1 + Math.floor(seed * (s.count - 1)) ? 1 : 0.13 + 0.61 * noise(q + 9));
       f.width = (0.0063 + 0.0045 * q) * Math.sqrt(scale) * (1 - 0.51 * light);
+      // A finger owns its neighbouring film until it pinches. Reserve the
+      // two ends at launch, before a pressure wave can change the path.
+      f.ink = measured ? inkOf(f.width * 17.2) + (i % 2 ? 0 : inkOf(f.width * 8.8)) : 0;
+      this.runoff.stock.issued += f.ink;
       f.tear = (0.105 + noise(q + 1) * 0.056) * (1 - 0.44 * light);
       f.pinch = f.tear + (0.061 + q * 0.042) * (1 - 0.39 * light);
       // Reserve the same lips at 30 and 120 Hz, even if several detach in one tick.
@@ -191,9 +199,16 @@ export class LiquidSheets {
   /** Local shear at the current span, never at the old emission point.
    * A strand can be redirected once, without spawning another sheet. */
   pressure(point: THREE.Vector3, dir: THREE.Vector3 | null, radius: number, strength: number): void {
-    if (!this.stats.live || !this.enabled || this.pulses >= 3 || !(radius > 0 && strength > 0)) return;
-    this.pulses++;
+    if (!this.enabled || !(radius > 0 && strength > 0)) return;
     const range = Math.min(2.4, radius);
+    if (Gore6.liquid && Gore5.liquid && this.runoff.active && this.pulses < 3) {
+      const now = this.core.bloodNow;
+      this.runoff.flights.pressure(now, point, dir, range, strength);
+      this.runoff.flow.pressure(now, point, dir, range, strength);
+      this.runoff.pools.pressure(now, point, dir, range, strength);
+    }
+    if ((!this.stats.live && !this.runoff.active) || this.pulses >= 3) return;
+    this.pulses++;
     if (dir) axis.copy(dir).normalize();
     for (const s of this.sheets) {
       if (!s.count || s.age < 0.012) continue;
@@ -257,7 +272,8 @@ export class LiquidSheets {
             this.drop(s, f, f.tip);
             // A pressure wave may change the flight, never the number of drops.
             if (s.count === FINGERS && i % 2 === 0) this.drop(s, f, f.root);
-          }
+          } else this.runoff.stock.lost += f.ink;
+          f.ink = 0;
           continue;
         }
         live = true;
@@ -297,6 +313,7 @@ export class LiquidSheets {
     const peel = smoothstep(f.tear * 0.32, f.pinch, age);
     tangent.subVectors(f.tip.p, f.root.p);
     const length = tangent.length();
+    const tension = f.ink ? clamp(Math.sqrt(0.26 / Math.max(0.06, length)), 0.71, 1.27) : 1;
     const bend = (0.16 * smoothstep(0, 0.029, age) + 0.84 * smoothstep(0.032, 0.15, age)) * (1 - peel * 0.54);
     side.subVectors(eye, f.root.p).cross(tangent).normalize();
     if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
@@ -307,7 +324,10 @@ export class LiquidSheets {
       const p = f.path[j]!.copy(f.root.p).addScaledVector(tangent, t).addScaledVector(f.bend, bend * curl);
       const belly = 0.19 + 0.81 * Math.sin(11.4 * t + f.seed * 8);
       const lip = smoothstep(0.68, 1, t) + 0.66 * (1 - smoothstep(0, 0.17, t));
-      const w = f.width * fade * (0.57 + 0.39 * belly + lip * 0.68) * (1 - peel * (1 - lip * 0.77));
+      // As the ligament stretches, the waist thins and the two ends
+      // gather the mobile material that will become the released drops.
+      const gather = f.ink ? tension * (1 - lip) + (1 + 0.42 * peel) * lip : 1;
+      const w = f.width * fade * gather * (0.57 + 0.39 * belly + lip * 0.68) * (1 - peel * (1 - lip * 0.77));
       left.copy(p).addScaledVector(side, -w);
       other.copy(p).addScaledVector(side, w);
       const cap = length / Math.max(1e-4, f.width);
@@ -319,12 +339,34 @@ export class LiquidSheets {
     const at = s.birth + f.pinch, tip = parcel === f.tip;
     const { p, v } = parcel;
     const half = f.width * (tip ? 1.72 : 0.88);
+    if (f.ink) {
+      const ink = inkOf(half * 10);
+      // Favour full tips over satellites when several sheets break at
+      // once. Overload stays in the original particle ring, with only
+      // the old traced tips eligible for a supported landing.
+      if ((tip || this.runoff.flights.stats.live < 4) &&
+          this.runoff.flights.release(at, p, v, ink, f.seed, tip ? 1.28 : 2.05)) {
+        this.stats.drops++;
+        this.stats.booked++;
+        return;
+      }
+    }
     const landing = this.core.blood.begin(at, s.floor, s.wall, s.tone).add(
       p.x, p.y, p.z, v.x, v.y, v.z, half, tip ? 0.049 : 0.028, tip ? 1.28 : 2.05,
       0, 0.95, (tip ? 0.51 : 0.26) + 0.23 * f.seed,
     );
     this.stats.drops++;
-    if (tip && f.trace && this.supported(landing)) {
+    if (f.ink) {
+      if (tip && f.trace && this.runoff.inlets.live < 16 && landing.ny + Math.abs(landing.nx) + Math.abs(landing.nz) > 0) {
+        const s = this.core.stains.book(at + landing.time, landing, half * 10, 'drop', f.seed);
+        if (this.runoff.reserve(s, half, true)) {
+          this.stats.booked++;
+          return;
+        }
+        if (s) s.live = false;
+      }
+      this.runoff.stock.spray += inkOf(half * 10);
+    } else if (tip && f.trace && this.supported(landing)) {
       this.core.stains.book(at + landing.time, landing, half * 10, 'drop', f.seed, this.hit.collider);
       this.stats.booked++;
     }
@@ -346,6 +388,18 @@ export class LiquidSheets {
     if (l.ny === 1) l.floor = point.y;
     l.nx = normal.x; l.ny = normal.y; l.nz = normal.z;
     return true;
+  }
+
+  /** Debug snapshot. The live terms come from the actual owners, not
+   * from a balancing correction to the recorded source or loss. */
+  balance() {
+    let sheet = 0;
+    for (const s of this.sheets) for (let i = 0; i < s.count; i++) sheet += s.fingers[i]!.ink;
+    const { stock, flights, flow, pools, wallInk } = this.runoff;
+    const { issued, residue, spray, lost, picked } = stock;
+    const air = flights.ink + this.runoff.inlets.pending, surface = flow.ink, pooled = pools.ink;
+    const error = issued - (sheet + air + wallInk + surface + pooled + residue + spray + lost + picked);
+    return { issued, sheet, air, wall: wallInk, surface, pooled, residue, spray, lost, picked, error };
   }
 
   clear(): void {
