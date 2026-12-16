@@ -913,35 +913,30 @@ describe('ragdoll audio', () => {
       out.surface = 'concrete';
       return true;
     });
-    const real = Math.random;
-    try {
-      Math.random = () => 0.1;
-      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.95, kind: 'body' });
-      expect(r.count('body_fall_concrete')).toBe(1);
-      expect(r.count('ragdoll_slam_heavy')).toBe(1);
-      expect(r.count('ragdoll_impact_hard')).toBe(0);
-      expect(r.count('ragdoll_bone_break')).toBe(1);
-      // Twelve more flung bodies at once: every one slams, but the breaks stop at the budget.
-      for (let i = 0; i < 12; i++) r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 1, kind: 'body' });
-      expect(r.count('ragdoll_bone_break')).toBe(2);
-      // A limb arriving flat out can break as well; a machine never does.
-      r.step(60);
-      r.plays.length = 0;
-      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.97, kind: 'limb' });
-      expect(r.count('ragdoll_bone_break')).toBe(1);
-      r.step(60);
-      r.plays.length = 0;
-      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 1, kind: 'body', material: 'machine' });
-      expect(r.count('ragdoll_bone_break') + r.count('ragdoll_slam_heavy')).toBe(0);
-      // Under the heavy band, the old hard layer and no break.
-      r.step(60);
-      r.plays.length = 0;
-      r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.8, kind: 'body' });
-      expect(r.count('ragdoll_impact_hard')).toBe(1);
-      expect(r.count('ragdoll_slam_heavy') + r.count('ragdoll_bone_break')).toBe(0);
-    } finally {
-      Math.random = real;
-    }
+    // Use the actual repeatable series of accent choices across the whole pile.
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.95, kind: 'body' });
+    expect(r.count('body_fall_concrete')).toBe(1);
+    expect(r.count('ragdoll_slam_heavy')).toBe(1);
+    expect(r.count('ragdoll_impact_hard')).toBe(0);
+    expect(r.count('ragdoll_bone_break')).toBe(1);
+    // Twelve more flung bodies at once: every one slams, but the breaks stop at the budget.
+    for (let i = 0; i < 12; i++) r.ctx.events.emit('gore:impact', { position: new Vector3(i, 0, 8), strength: 1, kind: 'body' });
+    expect(r.count('ragdoll_bone_break')).toBe(2);
+    // A limb arriving flat out can break as well; a machine never does.
+    r.step(60);
+    r.plays.length = 0;
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.97, kind: 'limb' });
+    expect(r.count('ragdoll_bone_break')).toBe(1);
+    r.step(60);
+    r.plays.length = 0;
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 1, kind: 'body', material: 'machine' });
+    expect(r.count('ragdoll_bone_break') + r.count('ragdoll_slam_heavy')).toBe(0);
+    // Under the heavy band, the old hard layer and no break.
+    r.step(60);
+    r.plays.length = 0;
+    r.ctx.events.emit('gore:impact', { position: new Vector3(0, 0, 8), strength: 0.8, kind: 'body' });
+    expect(r.count('ragdoll_impact_hard')).toBe(1);
+    expect(r.count('ragdoll_slam_heavy') + r.count('ragdoll_bone_break')).toBe(0);
   });
 
   it('hears a body slammed down 50 m away, and a knock or a chunk that far is not worth a voice', () => {
@@ -996,7 +991,6 @@ describe('ragdoll audio', () => {
 
   it('leaves the sustained drag to the moving voice and clears the cut for the next sound', () => {
     const r = rig();
-    const draw = vi.spyOn(Math, 'random').mockReturnValue(0.1);
     const before = DevFlags.landingSound;
     try {
       const hit = () => r.ctx.events.emit('gore:impact', {
@@ -1005,14 +999,14 @@ describe('ragdoll audio', () => {
       hit();
       const first = r.plays.slice();
       expect(first.at(-1)).toMatchObject({ id: 'body_drag', duration: 0.32, delay: 0.12 });
+      r.reactions.reset();
       DevFlags.landingSound = false;
       r.plays.length = 0;
       hit();
-      expect(draw).toHaveBeenCalledTimes(2);
       expect(r.plays.map(p => p.id)).toEqual(first.map(p => p.id));
       expect(r.plays.every(p => p.duration === 0)).toBe(true);
       expect(r.plays[0]).toEqual(first[0]);
-    } finally { draw.mockRestore(); DevFlags.landingSound = before; }
+    } finally { DevFlags.landingSound = before; }
   });
 
   it('bends an existing wet skid into its stop, follows its position and forgets it on slot reuse', () => {

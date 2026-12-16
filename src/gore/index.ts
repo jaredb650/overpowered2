@@ -648,6 +648,8 @@ const _bv2 = new THREE.Vector3();
 const _bq = new THREE.Quaternion();
 /** A frame's hits on one body weighing this much together knock flecks of bone out of it: `openings.ts`' own scale. */
 const FLECK_WEIGHT = 45;
+/** Low-spin gear choices must not affect the next simulation draw. */
+const RUSTLE_SEED = 0x666f6c65;
 const _gibHips = new THREE.Vector3();
 const _gibChest = new THREE.Vector3();
 const _gibBlastDir = new THREE.Vector3();
@@ -746,6 +748,7 @@ export class Gore implements GoreSystem {
   private gibFrame = -1;
   private gibsThisFrame = 0;
   private readonly impacts: ImpactEvents;
+  private rustle = mulberry32(RUSTLE_SEED);
   private readonly impactMeta: ImpactMeta = {};
   private readonly roadDrag = new RoadDrag();
   private readonly landings = new TissueLandings();
@@ -7228,9 +7231,9 @@ export class Gore implements GoreSystem {
           'joint', clamp((rag.jointSnapSpin - 7) / 14), rag.jointSnapPart.p, material, rag.nextJointCrackAt, 0.48,
         );
       } else if (rag.flopSpin > 3.2 && now >= rag.nextRustleAt) {
-        const rustleKind = material === 'armored' && (rag.flopSpin > 4.2 || Math.random() < 0.55) ? 'gear' : 'rustle';
+        const gear = material === 'armored' && (rag.flopSpin > 4.2 || (Gore6.foley ? this.rustle() : Math.random()) < 0.55);
         rag.nextRustleAt = this.impacts.rustle(
-          rustleKind, clamp((rag.flopSpin - 3) / 10), rag.center, material, rag.nextRustleAt, 0.34,
+          gear ? 'gear' : 'rustle', clamp((rag.flopSpin - 3) / 10), rag.center, material, rag.nextRustleAt, 0.34,
         );
       }
     }
@@ -7515,6 +7518,7 @@ export class Gore implements GoreSystem {
     this.stoodFrame = -1;
     this.stood = 0;
     this.slamRng = 0x51a7c0de;
+    this.rustle = mulberry32(RUSTLE_SEED);
     this.lastKnock = -1;
     this.lastCorpseSpritz = -10;
     this.lastHardCorpse = -10;

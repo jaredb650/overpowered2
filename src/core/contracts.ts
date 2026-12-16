@@ -1431,6 +1431,8 @@ export interface LoopOptions {
   position?: THREE.Vector3;
   volume?: number;
   pitch?: number;
+  /** Use the mixer's private stream for this loop's sample and pitch. */
+  localVariation?: boolean;
   /** Seconds to fade in. Defaults to the catalogue's value for the id. */
   fadeIn?: number;
   unaffectedByTime?: boolean;

@@ -22,6 +22,8 @@ export interface Sound {
   /** Sum of the variants' loudness so far, which `trim` is the running mean of. */
   loudSum: number;
   lastPick: number;
+  /** Only a pick made on the private stream restarts with its seed. */
+  lastPickLocal?: boolean;
   lastFrame: number;
   frameCount: number;
   /** Already moved to the front of the render queue. */

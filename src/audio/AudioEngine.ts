@@ -354,6 +354,8 @@ export class AudioEngine implements AudioSystem {
 
   reset(): void {
     this.variation.seed(VARIATION_SEED);
+    // An old take can otherwise displace the first seeded pick after restarting.
+    for (const sound of this.sounds.values()) if (sound.lastPickLocal) sound.lastPick = -1;
     this.priorityVoice = false;
     this.stopLoops(0.1);
     this.foley?.reset();
@@ -593,9 +595,11 @@ export class AudioEngine implements AudioSystem {
     // A caller that keeps its own order of takes (a burning man's screams, audio/burnVoices.ts).
     if (variant !== undefined && variant >= 0) {
       const i = Math.floor(variant) % buffers.length;
+      sound.lastPickLocal = false;
       sound.lastPick = i;
       return buffers[i]!;
     }
+    sound.lastPickLocal = random === this.variation.next;
     let i = Math.floor(random() * buffers.length);
     if (i === sound.lastPick) i = (i + 1) % buffers.length;
     sound.lastPick = i;
@@ -668,7 +672,7 @@ export class AudioEngine implements AudioSystem {
       this.counts.notRunning++;
       return null;
     }
-    const local = (options as PlayOptions).localVariation ? this.variation.next : undefined;
+    const local = options.localVariation ? this.variation.next : undefined;
     let buffer = this.pickBuffer(sound, options.variant, local);
     if (!buffer) {
       this.counts.missed++;

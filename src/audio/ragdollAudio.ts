@@ -12,8 +12,9 @@ import {
   CG, type AudioSystem, type Ctx, type GameEvents, type LoopHandle, type LoopOptions,
   type RagdollSlide, type RayHit, type SurfaceKind,
 } from '../core/contracts';
-import { clamp, lerp, rand } from '../core/math';
+import { clamp, lerp, mulberry32, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import { DEAD_HANDLE } from './voices';
 import { closeSound, hardFloor, type ImpactOptions, type Landing } from './contactAcoustics';
 
@@ -76,6 +77,7 @@ const SCRAPE_START_SPEED = 0.75;
 const SCRAPE_STOP_SPEED = 0.5;
 const SCRAPE_HOLD_SECONDS = 0.08;
 const SCRAPE_FULL_SPEED = 8.0;
+const FOLEY_SEED = 0x72616773;
 
 interface ScrapeSlot {
   uid: number;
@@ -87,6 +89,8 @@ interface ScrapeSlot {
 }
 
 export class RagdollAudio {
+  // Choose accents independently of both gameplay and which takes the mixer has loaded.
+  private variation = mulberry32(FOLEY_SEED);
   private readonly playOpts: ImpactOptions = {};
   private readonly landing: Landing = { kind: 'body', strength: 0, speed: 0, surface: 'concrete', wet: false, pool: false };
   private readonly velocity = new Vector3();
@@ -114,6 +118,10 @@ export class RagdollAudio {
 
   constructor(private readonly ctx: Ctx, private readonly audio: AudioSystem) {}
 
+  private vary(lo = 0, hi = 1): number {
+    return Gore6.foley ? lerp(lo, hi, this.variation()) : rand(lo, hi);
+  }
+
   private play(id: string, position: Vector3, volume = 1, pitch = 1, delay = 0, duration?: number, contact?: Landing): void {
     const o = this.playOpts;
     o.position = position;
@@ -122,6 +130,7 @@ export class RagdollAudio {
     o.delay = delay;
     o.duration = duration;
     o.contact = contact;
+    o.localVariation = Gore6.foley;
     this.audio.play(id, o);
   }
 
@@ -198,14 +207,14 @@ export class RagdollAudio {
       if (this.bumpTokens < 1) return;
       this.bumpTokens--;
       const bumpVol = 0.55 + 1.8 * strength;
-      const bumpPitch = (kind === 'body' ? rand(0.9, 1) : rand(1.05, 1.2)) * massPitch;
+      const bumpPitch = (kind === 'body' ? this.vary(0.9, 1) : this.vary(1.05, 1.2)) * massPitch;
       if (material === 'machine') {
         this.play('mech_ragdoll_bump', position, bumpVol, bumpPitch);
       } else {
         this.play('ragdoll_bump', position, bumpVol, bumpPitch);
         if (material === 'armored' && close && strength > 0.14 && this.foleyTokens >= 1) {
           this.foleyTokens--;
-          this.play('ragdoll_gear_rattle', position, 0.26 + strength * 0.85, rand(0.92, 1.08), 0.015);
+          this.play('ragdoll_gear_rattle', position, 0.26 + strength * 0.85, this.vary(0.92, 1.08), 0.015);
         }
       }
       return;
@@ -273,7 +282,7 @@ export class RagdollAudio {
 
         // High-speed wall/floor slam weight layer: the owner's heavy slam for a flung body, the generic one under it.
         if (strength >= HEAVY_SLAM_AT) {
-          this.play('ragdoll_slam_heavy', position, volume * 0.95, pitch * rand(0.94, 1.02), 0.004);
+          this.play('ragdoll_slam_heavy', position, volume * 0.95, pitch * this.vary(0.94, 1.02), 0.004);
           this.boneBreak(position, volume, pitch, BONE_BREAK_CHANCE);
         } else if (strength >= HARD_SLAM_AT) {
           this.play('ragdoll_impact_hard', position, volume * 0.82, pitch * 0.96, 0.006);
@@ -288,7 +297,7 @@ export class RagdollAudio {
             separate ? 0.205 : undefined);
           if (close && strength >= 0.52) {
             this.play('ragdoll_gear_rattle', position, volume * (separate ? 0.65 : 0.5),
-              rand(0.92, 1.08) * (separate ? massPitch : 1), 0.055 + lag, separate ? 0.39 : undefined);
+              this.vary(0.92, 1.08) * (separate ? massPitch : 1), 0.055 + lag, separate ? 0.39 : undefined);
           }
         }
         // The floor takes the first transient. The wet layer is softer on dirt, brighter on metal.
@@ -300,8 +309,8 @@ export class RagdollAudio {
           const rate = detail ? (isMetal ? 1.12 : soft ? 0.84 : 1) : 1;
           this.play('flesh_slosh', position, volume * level, pitch * rate, 0.03, undefined, sound);
         }
-        if (surface === 'lava') this.play('char_sizzle', position, volume * 0.8, rand(0.9, 1.1), 0.02);
-        if (e.wet !== false && strength > DRAG_AT && Math.random() < DRAG_CHANCE) {
+        if (surface === 'lava') this.play('char_sizzle', position, volume * 0.8, this.vary(0.9, 1.1), 0.02);
+        if (e.wet !== false && strength > DRAG_AT && this.vary() < DRAG_CHANCE) {
           // This accent can last 1.2 s. Leave the sustained sound to the moving scrape below.
           this.play('body_drag', position, volume * 0.65, 1, 0.12, detail ? 0.32 : undefined);
         }
@@ -337,9 +346,9 @@ export class RagdollAudio {
 
   /** A bone breaking under a flung body's landing, on its own small budget. Machines have no bones and never get here. */
   private boneBreak(position: Vector3, volume: number, pitch: number, chance: number): void {
-    if (this.boneTokens < 1 || Math.random() >= chance) return;
+    if (this.boneTokens < 1 || this.vary() >= chance) return;
     this.boneTokens--;
-    this.play('ragdoll_bone_break', position, volume, pitch * rand(0.95, 1.05), 0.012);
+    this.play('ragdoll_bone_break', position, volume, pitch * this.vary(0.95, 1.05), 0.012);
   }
 
   /** Handles loose cloth, gear, joints and spills (`gore:rustle`). */
@@ -356,13 +365,13 @@ export class RagdollAudio {
     const vol = 0.35 + 0.55 * e.strength;
     switch (e.kind) {
       case 'rustle':
-        this.play('ragdoll_rustle', e.position, vol, rand(0.9, 1.12));
+        this.play('ragdoll_rustle', e.position, vol, this.vary(0.9, 1.12));
         break;
       case 'gear':
-        this.play('ragdoll_gear_rattle', e.position, vol, rand(0.92, 1.1));
+        this.play('ragdoll_gear_rattle', e.position, vol, this.vary(0.92, 1.1));
         break;
       case 'joint':
-        this.play('ragdoll_joint_crack', e.position, 0.4 + 0.5 * e.strength, rand(0.88, 1.14));
+        this.play('ragdoll_joint_crack', e.position, 0.4 + 0.5 * e.strength, this.vary(0.88, 1.14));
         break;
     }
   }
@@ -469,6 +478,7 @@ export class RagdollAudio {
     o.volume = volume;
     o.pitch = pitch;
     o.fadeIn = DevFlags.landingSound && id === 'ragdoll_scrape_wet_loop' ? 0.03 : 0.08;
+    o.localVariation = Gore6.foley;
     return this.audio.startLoop(id, o);
   }
 
@@ -495,6 +505,7 @@ export class RagdollAudio {
   }
 
   reset(): void {
+    this.variation = mulberry32(FOLEY_SEED);
     for (const slot of this.scrapes) if (slot.uid >= 0) this.releaseScrape(slot);
     this.scrapeClock = 0;
     this.fragmentFrame = this.bodyFrame = -1;
