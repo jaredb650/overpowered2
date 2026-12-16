@@ -18,7 +18,7 @@ The game starts each mission and assembles its squads. The capture script choose
 
 The game advances at one 1/60 s input tick per output frame with its own time scaling and hit pauses. Only every fifteenth tick draws during early warmup. The final lead and all recorded frames render fully. The film uses the WebGL canvas before the separate DOM HUD. Audio uses the game's Web Audio effects mix rendered offline in stereo at 48 kHz, without streamed music and radio. Each frame has 800 stereo sample pairs. The mix clock can differ by up to 64 samples, or 1.34 ms, at a frame boundary. The engine reported one missed voice per run including startup. Real-time performance was not measured.
 
-In the original atrium take, frames 50–65 show a large surface blocking the camera. At 50, the victim's head rises 1.29 m in one tick while the camera lowers 0.056 m. Check the transition from the prone execution pose to death physics. The issue remains visible in the uncut source.
+In the original atrium take, frames 50–65 show a large surface blocking the camera. At 50, the victim's head rises 1.29 m in one tick while the camera lowers 0.056 m. The [aerial landing fix](atrium.md) keeps the impact pose through the handoff to death physics. The uncut original is preserved. The edited film uses the corrected take.
 
 ## Repeat a take
 

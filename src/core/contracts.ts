@@ -519,6 +519,8 @@ export interface CharacterAnimation {
   flinch(bone: number, worldDir: THREE.Vector3, magnitude: number, worldPoint?: THREE.Vector3): void;
   /** Advance by world dt. `lod` 0 is full rate; higher values skip work. `probing` skips plan refreshes for velocity measurement. */
   update(dt: number, lod: number, probing?: boolean): void;
+  /** Apply any ticks deferred at lower detail before replacing the animation with a scripted pose. */
+  catchUp?(): void;
 }
 
 export interface TorsoTrauma {

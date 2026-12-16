@@ -143,6 +143,9 @@ const scene: ExecScene = {
         return;
       }
       if (name !== 'land') return;
+      // Looking down past the standing chest can defer an animator tick at LOD 1.
+      // Spend it now so the ragdoll's velocity probe cannot stand him back up.
+      api.char.anim?.catchUp?.();
       fall.pose(IMPACT);
       markImpact(api, fall);
     },
