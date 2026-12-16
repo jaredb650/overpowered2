@@ -18,6 +18,7 @@ import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { BoneSection } from './boneSections';
+import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
 import { DevFlags } from '../../core/devflags';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -79,7 +80,7 @@ varying vec3 vSk1;
 varying vec3 vSk2;
 varying float vWoundNear;
 varying float vOpenNear;
-// Fire's opening at the vertex (no noise), and how charred the body is here.
+// Fire's opening at the vertex, and the local char (dose on heated folds).
 varying vec2 vFire;
 flat varying int vPart;
 flat varying int vSub;
@@ -128,17 +129,25 @@ const VERT_MAIN = /* glsl */ `
   // How charred the body is here: where fire has opened the skin, and where the char on the skin has reached.
   float fire = op2FireOpen(position, 0.5);
   vec4 ex = op2Extra(${EXTRA_PARAMS});
-  float burnt = 0.0;
+  float burnt = 0.0, behind = -1.0;
   if (ex.z > 0.001 && ex.z <= 1.0) {
     vec4 at = op2Extra(${EXTRA_FIRE});
-    burnt = smoothstep(-0.1, 0.08, ex.z * 1.45 - 0.2 - (at.w > 0.5 ? 0.21 + clamp(distance(position, at.xyz) / OP2_FIRE_REACH, 0.0, 1.0) * 0.72 : 0.5));
+    behind = ex.z * 1.45 - 0.2 - (at.w > 0.5 ? 0.21 + clamp(distance(position, at.xyz) / OP2_FIRE_REACH, 0.0, 1.0) * 0.72 : 0.5);
+    burnt = smoothstep(-0.1, 0.08, behind);
   }
   float charV = max(smoothstep(OP2_OPEN_SKIN - 0.15, OP2_OPEN_SKIN + 0.1, fire), burnt);
   vFire = vec2(fire, charV);
   #ifdef OP2_STRATA
-  if (vPart == ${Part.tear} && vSub == 8) {
-    // Turn back the remaining warp toward its underside as the ends char.
-    transformed += normal * (0.018 * charV * aFibre.x * aFibre.x);
+  if (vPart == ${Part.tear}) {
+    bool heated = false;
+    #ifdef OP2_TEAR_HEAT
+    heated = vSub != 12 && ex.z > 0.001 && ex.z <= 1.0;
+    #endif
+    ${HEAT_VERTEX}
+    if (vSub == 8 && !heated) {
+      // Turn back the remaining warp toward its underside as the ends char.
+      transformed += normal * (0.018 * charV * aFibre.x * aFibre.x);
+    }
   }
   #endif
   // Flesh is drawn in to the bone (aIn): to nothing at the end of a stripped band, and by about two fifths, in lumps,
@@ -230,6 +239,9 @@ flat varying int vSub;
 flat varying int vRegion;
 uniform mat3 normalMatrix;
 uniform sampler2D tDetail;
+#ifdef OP2_TEAR_HEAT
+uniform float uHeatTime;
+#endif
 uniform highp sampler2D boneTexture;
 uniform int uExtraBase;
 ${WOUND_COMMON}
@@ -448,10 +460,16 @@ if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Ex
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
+vec4 ex = op2Extra(${EXTRA_PARAMS});
 #ifdef OP2_TORN_SURFACES
+bool heated = false;
+#ifdef OP2_TEAR_HEAT
+heated = vSub != 12 && ex.z > 0.001 && ex.z <= 1.0;
+#endif
 if (vPart == ${Part.tear}) {
   // Stripping, fire and a separate deep opening take the hanging edge with the skin.
-  if (sOpen > OP2_OPEN_SKIN || vFire.y > (vSub == 8 ? 0.81 - vFibre.x * 0.58 : 0.15)) discard;
+  if (sOpen > OP2_OPEN_SKIN) discard;
+  if (!heated && vFire.y > (vSub == 8 ? 0.81 - vFibre.x * 0.58 : 0.15)) discard;
 } else
 #endif
 if (vPart != ${Part.shard}) {
@@ -482,7 +500,6 @@ sLight = max(sLight, sAir * (gl_FrontFacing ? 1.0 : 0.3) * mix(1.0, 0.55, smooth
 
 // How charred what shows is: an opening's own char, fire's opening, or the char on the skin round a wound.
 float sChar = max(sOpn.y * max(step(OP2_OPEN_SKIN - 0.1, sOpn.x), step(0.0, sUnder)), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN, sFireO));
-vec4 ex = op2Extra(${EXTRA_PARAMS});
 float sHeat = 0.0;
 if (ex.z > 0.001) {
   vec4 skinMacro = op2Tri(vBind * 0.9 + 0.37, tw);
@@ -539,7 +556,7 @@ if (vPart == ${Part.tear}) {
     float fray = smoothstep(0.72, 0.98, max(t, hem)) * (0.29 + 0.68 * fibre);
     vec3 fabric = mix(vTint * (gl_FrontFacing ? 0.93 : 0.64), vec3(0.41, 0.30, 0.245), fray);
     sAlb = mix(fabric, vec3(0.091, 0.0028, 0.007), 0.85 * wet) * (0.77 + 0.14 * weave + 0.34 * fibre);
-    sAlb = mix(sAlb, vec3(0.012, 0.006, 0.003), smoothstep(0.05, 0.34, vFire.y));
+    if (!heated) sAlb = mix(sAlb, vec3(0.012, 0.006, 0.003), smoothstep(0.05, 0.34, vFire.y));
     sHeight = weave * 0.00024 + fibre * 0.00051;
     sLight = 0.42 + t * 0.54;
     sAir = 0.86;
@@ -641,6 +658,7 @@ if (vPart == ${Part.tear}) {
     sLight = mix(0.41, 0.85, t);
     sAir = 0.84;
   }
+  ${HEAT_LAYER}
 } else
 #endif
 if (vPart == ${Part.muscle}) {
@@ -851,6 +869,7 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   if (Gore4.anatomy && DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_STRATA: 1 };
   if (Gore4.tissue && Gore5.fracture && material.defines?.OP2_STRATA) material.defines.OP2_SECTIONS = 1;
+  if (heatEnabled() && material.defines?.OP2_STRATA) material.defines.OP2_TEAR_HEAT = 1;
   if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
   if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
@@ -858,6 +877,7 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
     shader.uniforms.tDetail = { value: detail };
     shader.uniforms.uExtraBase = { value: extraBase };
     shader.uniforms.uFill = { value: 0.6 };
+    if (material.defines?.OP2_TEAR_HEAT) shader.uniforms.uHeatTime = { get value() { return ctx.time.elapsed; } };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
       .replace('#include <skinning_pars_vertex>', `#include <skinning_pars_vertex>\n${VERT_SKIN_PARS}`)

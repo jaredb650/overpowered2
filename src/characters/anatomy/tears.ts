@@ -18,6 +18,7 @@ import { boneSections, BoneSection } from './boneSections';
 import { Gore5 } from '../../core/gore5';
 import { splitAt } from './tissueField';
 import { ROWS, type Hem } from './garment';
+import { heatEnabled, heatPull } from './heat';
 import { EXTRA_BEND, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
 import { Part } from './build';
@@ -481,7 +482,8 @@ class TearBuilder {
     geometry.setAttribute('aFibre', new THREE.Float32BufferAttribute(this.fibre, 3));
     geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(this.bones, 4));
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weights, 4));
-    geometry.setAttribute('aIn', geometry.attributes.aFibre!); // Unused by Part.tear.
+    const pull = Gore4.tissue && heatEnabled() && this.edges.some(e => e.spans?.length || e.hems?.length);
+    geometry.setAttribute('aIn', pull ? new THREE.BufferAttribute(heatPull(this.position, this.edges), 3) : geometry.attributes.aFibre!);
     geometry.computeVertexNormals();
     return geometry;
   }

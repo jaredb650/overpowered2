@@ -11,6 +11,7 @@ import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { HEAT_RIM, heatEnabled } from './anatomy/heat';
 import { REOPEN_MASK, REOPEN_FINISH } from './anatomy/aging';
 import { IMPRINT_BEGIN, IMPRINT_FIND, IMPRINT_FINISH } from './anatomy/identitySurface';
 import { CONTACT_FOLD, IMPACT_EDGE, IMPACT_FILM, IMPACT_LIGHT, IMPACT_SURFACE } from './anatomy/impact';
@@ -614,6 +615,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   float grain = macro.r * 0.6 + macro.a * 0.4;
   // Plate, as it was before anything charred it: it soots, but it does not burn through.
   float sPlate = sMetal;
+  #ifdef OP2_TEAR_HEAT
+  float rimDose = 0.0, rimHeat = 0.0;
+  #endif
 
   if (burn > 0.001) {
     float n = grain * 0.7 + micro.b * 0.3;
@@ -635,6 +639,12 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     vec4 fireAt = op2Extra(${EXTRA_FIRE});
     if (fireAt.w > 0.5) n = n * 0.42 + clamp(distance(vBind, fireAt.xyz) / OP2_FIRE_REACH, 0.0, 1.0) * 0.72;
     ${BURN_SURFACE}
+    #ifdef OP2_TEAR_HEAT
+    if (vapor == 0.0) {
+      rimDose = smoothstep(-0.23, 0.46, behind);
+      rimHeat = heat;
+    }
+    #endif
   }
 
   #ifdef OP2_WEARS
@@ -812,8 +822,13 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         // Remove the unsupported material, retaining the lip on the far side of thin kit.
         // The underlying slot and its blood footprint are unchanged.
         float layer = float(code >> OP2_TEAR_SHIFT);
+        bool fitted = wCooked < 0.01;
+        #ifdef OP2_TEAR_HEAT
+        // Keep the larger opening as the scorched layers recede.
+        fitted = fitted || (layer > 0.0 && ex.z <= 1.0);
+        #endif
         if ((layer > 0.0 || (code & OP2_IMPACT) != 0) && vRegion != 31 && dot(sN, axis) < -0.10 &&
-            abs(along) < radius * 0.62 + 0.014 && wCooked < 0.01) {
+            abs(along) < radius * 0.62 + 0.014 && fitted) {
           if (layer > 0.0) m = dist - radius - layer * OP2_TEAR_STEP - wander * 0.005 + tearFine;
           #ifdef OP2_TISSUE
           float seams = op2Extra(OP2_STRATA_BASE + i).w;
@@ -899,7 +914,11 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float ring = 1.0 - smoothstep(0.0, rimWidth * 3.0, edge);
     float rim = 1.0 - smoothstep(0.0, rimWidth, edge);
     #ifdef OP2_LAYERED_WOUNDS
-    if (impactSize > 0.0 && ring > 0.0 && wCooked < 0.01) {
+    bool layeredLip = wCooked < 0.01;
+    #ifdef OP2_TEAR_HEAT
+    layeredLip = layeredLip || tornLayer > 0.0;
+    #endif
+    if (impactSize > 0.0 && ring > 0.0 && layeredLip) {
       ${IMPACT_SURFACE}
     } else {
     #endif
@@ -1052,6 +1071,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     }
     ${IMPRINT_FINISH}
     ${REOPEN_FINISH}
+    ${HEAT_RIM}
   }
   #endif
 
@@ -1367,6 +1387,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   }
   if (o.wounds && o.woundDiscard && !o.far && DevFlags.layeredWounds && DevFlags.tornSurfaces) {
     material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
+    if (heatEnabled()) material.defines.OP2_TEAR_HEAT = 1;
   }
   if (o.woundDiscard) material.defines = { ...material.defines, OP2_WOUND_DISCARD: 1 };
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).

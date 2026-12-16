@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DevFlags } from '../../core/devflags';
+import { Gore5 } from '../../core/gore5';
 import { SurfaceWoundBook } from '../surfaceWounds';
 import { Part } from './build';
 import { EXTRA_BEND, EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
@@ -163,6 +164,30 @@ describe('intersecting surface contacts', () => {
     const identical = tearGeometry(source, data, first, book.count)!;
     expect(identical.attributes.position!.array).toEqual(position!.array);
     expect(tearGeometry(source, data, first, book.count, new Uint8Array([0, 1, 1]))).toBeNull();
+  });
+
+  it('packs heat offsets only for fitted edges without changing the original patch', () => {
+    const { data, book } = fixture(), source = skin(), old = Gore5.heat;
+    book.add(hit, true, 1);
+    book.add(hit, true, 1);
+    const fit = () => tearGeometry(source, data, first, book.count, undefined, book.cells)!;
+    try {
+      Gore5.heat = false;
+      const off = fit();
+      expect(off.attributes.aIn).toBe(off.attributes.aFibre);
+      Gore5.heat = true;
+      const on = fit(), offsets = on.attributes.aIn!;
+      expect(offsets.array).toBeInstanceOf(Int8Array);
+      expect(offsets.normalized).toBe(false);
+      expect(offsets.array.byteLength).toBe(on.attributes.position!.count * 3);
+      expect(Array.from(offsets.array).some(v => v < 0)).toBe(true);
+      expect(on.index!.array).toEqual(off.index!.array);
+      for (const [name, attr] of Object.entries(off.attributes)) {
+        if (name !== 'aIn') expect(on.attributes[name]!.array).toEqual(attr.array);
+      }
+      const bare = tearGeometry(source, data, first, book.count)!;
+      expect(bare.attributes.aIn).toBe(bare.attributes.aFibre);
+    } finally { Gore5.heat = old; }
   });
 
   it('allocates one shared-material child only on the near torn body, then releases it on pool reset', () => {
