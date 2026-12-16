@@ -325,6 +325,7 @@ const _rot = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _o = new THREE.Vector3();
 const _burstPos = new THREE.Vector3();
+const _quiverDir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _downward = new THREE.Vector3(0, -1, 0);
 const _ang = { x: 0, y: 0, z: 0 };
@@ -1007,7 +1008,7 @@ export class ChunkField {
       if (c.restedAt >= 0 && now - c.restedAt > 0.5 && !this.hasSupport(c)) this.retire(c);
     }
     this.updateOrgans(dt, now);
-    if (this.aliveOrgans.length && (Gore11.shape || this.details.length)) this.updateSections();
+    if (this.aliveOrgans.length && (Gore11.shape || this.details.length)) this.updateSections(dt);
     if (Number.isFinite(t.linger) || this.dismissed > -Infinity) {
       const alive = this.aliveList;
       for (let i = alive.length - 1; i >= 0; i--) {
@@ -1025,7 +1026,7 @@ export class ChunkField {
   /** Keep the closest fitted surfaces. Hysteresis prevents two nearly
    * equal distances exchanging a mesh every frame. Loss of detail never
    * changes the owning body, pose, pressure, age or retained shape. */
-  private updateSections(): void {
+  private updateSections(dt: number): void {
     const { render } = this.ctx, { chosen, ranks } = this;
     const q = render.qualityLevel ?? 0;
     const limit = !Gore11.shape || render.dynamicResolution?.starved || q < 2 ? 0 : q === 3 ? 4 : 2;
@@ -1071,6 +1072,7 @@ export class ChunkField {
         markRange(common.instanceMatrix, c.slot, 16);
       }
       c.detail.sync(common, c.slot);
+      c.detail.step(dt, c, c.dry);
     }
     chosen.length = 0;
   }
@@ -1185,6 +1187,7 @@ export class ChunkField {
       const falloff = 1 - Math.sqrt(d2) / o.quiverReach;
       c.wobV += o.quiver * strength * falloff * (Math.random() < 0.5 ? 1 : -1);
       c.inertia?.quiver(c.p, at, strength * falloff);
+      c.detail?.flex?.disturb(_quiverDir.subVectors(c.p, at).normalize(), strength * falloff * 2.8);
       if (c.restedAt >= 0) c.sag = Math.min(c.sag, 0.999);
     }
   }

@@ -11,6 +11,8 @@ import { parseModel } from '../model';
 import { buildInterior, Organ } from './build';
 import { DamageMemory } from './damageMemory';
 import { cutOrgan, type OrganCut } from './organCut';
+import { liningCells, materialPoint } from './organMaterial';
+import { volume6 } from './tetra';
 import { organVolumes, type OrganVolume } from './organVolume';
 import { newWoundSpec, WoundKind, WoundRegion } from './wounds';
 
@@ -64,6 +66,32 @@ describe('cuts through fitted soft anatomy', () => {
       closed(b);
     }
   });
+  it.each([0, 1])('fills the retained solid exactly with untouched and clipped cells at detail %i', level => {
+    for (const shape of organVolumes(level ? fine : cheap)) {
+      for (const depth of [0.065, 0.26]) {
+        const cut = cutOrgan(shape, [contact(shape, 0.032, depth, 0.007)], data, 0, undefined, true)!;
+        const m = cut.material!, n = m.keys.length, p = new Float64Array(3 * (n + m.field.length));
+        const v = new Vector3();
+        for (let i = 0; i < n; ++i) materialPoint(m, i, v).toArray(p, 3*i);
+        p.set(shape.points, n * 3);
+        const clipped = liningCells({material:m, points:new Float32Array(cut.vertices),
+          faces:new Uint16Array(cut.triangles), lining:new Uint8Array(n)});
+        const volume = (t: Uint16Array, keep: boolean) => {
+          let sum = 0;
+          for (let i = 0; i < t.length; i += 4) {
+            const a = t[i], b = t[i+1], c = t[i+2], d = t[i+3];
+            const all = t === shape.tets;
+            if (keep && all && (m.field[a] < 0 || m.field[b] < 0 || m.field[c] < 0 || m.field[d] < 0)) continue;
+            sum += Math.abs(volume6(all ? shape.points : p, a*3, b*3, c*3, d*3));
+          }
+          return sum;
+        };
+        const ratio = (volume(clipped, false) + volume(shape.tets, true)) / volume(shape.tets, false);
+        expect(ratio).toBeCloseTo(1 - cut.loss, 7);
+      }
+    }
+  });
+
   it('unites crossed and overlapping channels and ignores repeated copies and their order', () => {
     const s = organVolumes(fine)[0];
     const a = contact(s,0.028,0.15,0.01), b = contact(s,0.034,0.11,-0.016);

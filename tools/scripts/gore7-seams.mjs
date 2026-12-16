@@ -93,6 +93,7 @@ export default async function seams(page, { outDir }) {
         const slot = piece.slot * 4;
         const detail = piece.detail;
         spill = { kind: piece.kind, gone: c.organsGone, origin, p: piece.p.toArray(), q: piece.q.toArray(),
+          elements: detail?.flex?.volume.length, displacement: detail?.flex?.peak, steps: detail?.flex?.steps,
           detailed: detail?.mesh.visible, indices: detail?.mesh.geometry.drawRange.count,
           hidden: ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16 + 1] === 0 &&
             ctx.gore.chunks.meshes.get(piece.kind).instanceMatrix.array[piece.slot * 16] === 0,

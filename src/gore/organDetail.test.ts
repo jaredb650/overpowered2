@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
+import { archetypeById, rigFor } from '../characters/archetypes';
+import { parseModel } from '../characters/model';
+import { buildInterior } from '../characters/anatomy/build';
+import { DamageMemory } from '../characters/anatomy/damageMemory';
+import { cutOrgan } from '../characters/anatomy/organCut';
+import { sectionFromCut } from '../characters/anatomy/organMaterial';
+import { organVolumes } from '../characters/anatomy/organVolume';
+import { newWoundSpec, WoundKind, WoundRegion } from '../characters/anatomy/wounds';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Organ, type OrganSection } from '../characters/anatomy/organId';
 import type { Ctx } from '../core/contracts';
@@ -18,6 +27,21 @@ function octahedron(): OrganSection {
     lining: new Uint8Array([0, 0, 0, 0, 56, 0]),
   };
 }
+function lung() {
+  const file = readFileSync('public/assets/characters/trooper.bin');
+  const model = parseModel(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength));
+  const g = buildInterior(model, rigFor(archetypeById('trooper')), model.meta.skeleton.map(s => v(...s.pos)), 41, 1);
+  const shape = organVolumes(g)[0]!;
+  const w = { ...newWoundSpec(), cx: shape.centre.x, cy: shape.centre.y, cz: shape.centre.z + shape.bounds.z + 0.02,
+    regions: WoundRegion.trunk, nz: -1, radius: 0.034, depth: 0.084, kind: WoundKind.crater };
+  const cell = new DamageMemory().strike(undefined, w, true, 2, 0, w.kind, w.radius, w.depth);
+  cell.muscle = 0;
+  cell.hits = 4;
+  cell.tear = 3;
+  const cut = cutOrgan(shape, [cell], new Float32Array(12), 0, undefined, true)!;
+  return sectionFromCut(cut)!;
+}
+
 async function scene() {
   const physics = await Physics.create();
   physics.addStaticBox(v(0, -0.5), v(50, 0.5, 50), null, 'concrete');
@@ -119,5 +143,57 @@ describe('retained pieces use the original body and a bounded draw pool', () => 
       } finally { rng.mockRestore(); }
     };
     expect(await run(true)).toEqual(await run(false));
+  });
+});
+
+describe('a clipped piece has its own soft interior after separation', () => {
+  it('moves cut walls, holds the outer anchors, sleeps and reacts again after a quiver', async () => {
+    const { field, spawn, tick } = await scene();
+    const section = lung(), start = section.points.slice();
+    const piece = spawn('lung', 0, section);
+    tick(4);
+    const solver = piece.detail!.flex!;
+    expect(solver.cells.length).toBeGreaterThan(0);
+    expect(solver.peak).toBeGreaterThan(0.001);
+    const unchanged = () => {
+      for (let i = 0; i < section.lining.length; i++) {
+        if (section.lining[i]) continue;
+        for (let k = i * 3; k < i * 3 + 3; ++k) if (solver.p[k] !== solver.rest[k]) return false;
+      }
+      return true;
+    };
+    expect(unchanged()).toBe(true);
+    tick(190);
+    const before = solver.steps;
+    tick(24);
+    expect(solver.steps).toBe(before);
+    expect(piece.restedAt).toBeGreaterThan(0);
+    const rest = solver.p.slice();
+    field.quiver(v(-0.4, 0.01), 1);
+    tick(3);
+    expect(solver.steps).toBeGreaterThan(before);
+    expect(solver.p.some((x, i) => Math.abs(x - rest[i]) > 0.0001)).toBe(true);
+    expect(solver.peak).toBeLessThan(0.146);
+    expect(solver.p.every(Number.isFinite)).toBe(true);
+    expect(unchanged()).toBe(true);
+    expect(section.points).toEqual(start);
+  });
+
+  it('bounds a violent reversal across a long frame and skips a zero step', async () => {
+    const { spawn, tick } = await scene();
+    const c = spawn('lung', 0, lung());
+    tick();
+    const view = c.detail!, flex = view.flex!, steps = flex.steps;
+    view.step(0, c, c.dry);
+    expect(flex.steps).toBe(steps);
+    for (let k = 0; k < 30; ++k) {
+      c.v.set(k % 2 ? 90 : -90, 38, -21);
+      c.q.setFromAxisAngle(v(0,1), k * 0.54);
+      view.step(0.35, c, c.dry);
+    }
+    expect(flex.steps - steps).toBe(120);
+    expect(flex.peak).toBeLessThan(0.146);
+    expect(flex.p.every(Number.isFinite)).toBe(true);
+    expect(view.mesh.geometry.attributes.normal!.array.every(Number.isFinite)).toBe(true);
   });
 });

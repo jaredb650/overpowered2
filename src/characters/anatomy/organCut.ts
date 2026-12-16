@@ -1,9 +1,11 @@
+import { SECTION_VERTICES, type CutMaterial } from './organId';
 import type { DamageCell } from './damageMemory';
 import type { OrganVolume } from './organVolume';
 import { WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 
 export const LINED_ORGAN = 16;
 export interface OrganCut {
+  material?: CutMaterial;
   /** Offsets relative to the original organ centre. */
   vertices: number[];
   triangles: number[];
@@ -72,9 +74,8 @@ function determinant(p: number[] | Float32Array, a: number, b: number, c: number
  * zero crossings. Every crossing has one shared vertex, including where
  * the exposed lining meets the existing skin. */
 export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data: Float32Array, first: number,
-    hidden?: Uint8Array): OrganCut | undefined {
-  const { points, faces, tets, width } = shape;
-  const count = points.length/3;
+    hidden?: Uint8Array, retain = false): OrganCut | undefined {
+  const count = shape.points.length / 3;
   if (distance.length < count) {
     distance = new Float32Array(count);
     remap = new Int32Array(count);
@@ -83,6 +84,15 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
   let removed = false;
   for (const c of cells) if (reachesOrgans(c) && !hidden?.[c.bone] && carve(shape,c,data,first)) removed = true;
   if (!removed) return;
+  return polygonizeOrgan(shape, distance.subarray(0, count), retain);
+}
+
+/** Reuse exactly the same membrane intersections on both sides of
+ * separation. The supplied field can only lose more material. */
+export function polygonizeOrgan(shape: OrganVolume, distance: Float32Array, retain: boolean, cuts = 0): OrganCut | undefined {
+  const { points, faces, tets, width } = shape;
+  const count = points.length / 3;
+  if (remap.length < count) remap = new Int32Array(count);
   // Every radial column shares the centre. If it survives, only
   // columns with a removed sample can have an exposed interior face.
   const core = distance[count-1] < 0;
@@ -171,6 +181,15 @@ export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data:
   for (let i = 0; i < triangles.length; i += 3) kept += determinant(vertices, triangles[i], triangles[i+1], triangles[i+2]);
   const loss = Math.max(0, Math.min(1, 1 - kept / full));
   if (!(loss > 0.0001)) return;
-  return { vertices, triangles, lining, loss,
-    x: x/(total*shape.bounds.x), y: y/(total*shape.bounds.y), z: z/(total*shape.bounds.z) };
+  x /= total * shape.bounds.x;
+  y /= total * shape.bounds.y;
+  z /= total * shape.bounds.z;
+  let material: CutMaterial | undefined;
+  if (retain && lining.length && lining.length <= SECTION_VERTICES) {
+    const keys = new Uint32Array(lining.length);
+    for (let i = 0; i < width; i++) if (remap[i] >= 0) keys[remap[i]] = i * count + i;
+    for (const [k, index] of shared) keys[index] = k;
+    material = { shape, field: distance.slice(), keys, cuts, loss, x, y, z };
+  }
+  return { vertices, triangles, lining, loss, material, x, y, z };
 }

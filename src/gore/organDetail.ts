@@ -1,8 +1,10 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
   InstancedMesh, Matrix4, Sphere, Vector3, type Material } from 'three';
-import { SECTION_INDICES, SECTION_VERTICES } from '../characters/anatomy/sliceOrgans';
-import type { OrganSection } from '../characters/anatomy/organId';
+import { SECTION_INDICES, SECTION_VERTICES, type OrganSection } from '../characters/anatomy/organId';
 import { mulberry32 } from '../core/math';
+import { Gore11 } from '../core/gore11';
+import { OrganFlex } from './organFlex';
+import type { OrganPiece } from './organPressure';
 
 const ids = mulberry32(0x2691673);
 const face = new Vector3(), edgeA = new Vector3(), edgeB = new Vector3(), v = new Vector3();
@@ -27,6 +29,7 @@ export class OrganDetail {
   private readonly color = new BufferAttribute(new Float32Array(SECTION_VERTICES * 3), 3).setUsage(DynamicDrawUsage);
   private readonly index = new BufferAttribute(new Uint16Array(SECTION_INDICES), 1).setUsage(DynamicDrawUsage);
   section?: OrganSection;
+  flex?: OrganFlex;
 
   constructor(material: Material | Material[]) {
     // Three consumes random numbers for resource IDs. A new view of an
@@ -69,6 +72,7 @@ export class OrganDetail {
       const j = (i * 37) % palette.count;
       this.color.setXYZ(i, palette.getX(j), palette.getY(j), palette.getZ(j));
     }
+    this.flex = Gore11.flex ? OrganFlex.fit(section, this.scale) : undefined;
     this.index.array.set(faces);
     changed(this.index, faces.length);
     changed(this.color, n);
@@ -130,7 +134,12 @@ export class OrganDetail {
     }
   }
 
+  step(dt: number, piece: OrganPiece, dry: boolean): void {
+    if (this.flex?.advance(dt, piece, this.mesh, dry, this.position.array as Float32Array)) this.rebuild();
+  }
+
   clear(): void {
+    this.flex = undefined;
     this.mesh.visible = false;
     this.section = undefined;
   }

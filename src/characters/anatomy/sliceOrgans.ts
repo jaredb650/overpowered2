@@ -1,7 +1,7 @@
 import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import { Part } from './build';
 import { Gore11 } from '../../core/gore11';
-import type { OrganInjury, OrganSection } from './organId';
+import { SECTION_INDICES, SECTION_VERTICES, type OrganInjury, type OrganSection } from './organId';
 
 /** Contiguous closed section in the live patch. Each fitted organ has a
  * single binding, including the mixed chest/spine binding in the abdomen. */
@@ -13,10 +13,8 @@ export interface OrganSpan {
   length: number;
   centre?: Vector3;
   bounds?: Vector3;
+  material?: OrganSection['material'];
 }
-
-export const SECTION_VERTICES = 3072;
-export const SECTION_INDICES = SECTION_VERTICES * 6 + 192;
 
 function detach(g: BufferGeometry, span: OrganSpan): OrganSection | undefined {
   const { start, count, first, length, centre, bounds } = span;
@@ -38,7 +36,7 @@ function detach(g: BufferGeometry, span: OrganSpan): OrganSection | undefined {
     if (!(a >= 0 && a < count)) return;
     faces[i] = a;
   }
-  return { points, faces, lining };
+  return { points, faces, lining, material: span.material };
 }
 
 /** Only copy on the first request for a separation. Refitting a living
