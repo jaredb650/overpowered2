@@ -31,6 +31,7 @@ export default async function recovery(page, { outDir }) {
     follow: +(env.FOLLOW ?? 0.28),
     detail: !!env.DETAIL,
     shelf: env.SHELF?.split(',').map(Number),
+    roof: env.ROOF?.split(',').map(Number),
     drop: +(env.DROP ?? -1),
     height: +(env.HEIGHT ?? 0),
     hurt: env.HURT === undefined ? undefined : Number(env.HURT),
@@ -91,18 +92,27 @@ export default async function recovery(page, { outDir }) {
     c.root.updateMatrixWorld(true);
     const pos = i => new V().setFromMatrixPosition(c.bones[i].matrixWorld);
     const normal = new V(Math.sin((o.heading * Math.PI) / 4), 0, Math.cos((o.heading * Math.PI) / 4));
-    let shelf;
-    if (o.shelf) {
+    let shelf, roof;
+    if (o.shelf || o.roof) {
       const code = await (await fetch('/src/fx/liquid.ts')).text();
       const T = await import(code.match(/from "([^"]*\/three\.js[^"]*)"/)[1]);
-      const [x, height, z, w, d] = o.shelf;
-      const m = new T.Mesh(new T.BoxGeometry(w, height, d), render.materials.world('concrete'));
-      m.position.set(x, height / 2, 4 + z);
-      m.castShadow = m.receiveShadow = true;
-      render.scene.add(m);
-      const collider = physics.addStaticBox(m.position, new V(w / 2, height / 2, d / 2), null, 'concrete');
-      shelf = { collider, m };
-      physics.flushQueries();
+      const block = (x, y, z, w, h, d) => {
+        const m = new T.Mesh(new T.BoxGeometry(w, h, d), render.materials.world('concrete'));
+        m.position.set(x, y, 4 + z);
+        m.castShadow = m.receiveShadow = true;
+        render.scene.add(m);
+        const collider = physics.addStaticBox(m.position, new V(w / 2, h / 2, d / 2), null, 'concrete');
+        physics.flushQueries();
+        return { collider, m };
+      };
+      if (o.shelf) {
+        const [x, height, z, w, d] = o.shelf;
+        shelf = block(x, height / 2, z, w, height, d);
+      }
+      if (o.roof) {
+        const [at, lift, height, z = 0] = o.roof;
+        roof = { at, lift, add: () => block(0, height + 0.1, z, 3.5, 0.2, 5.3) };
+      }
     }
     const initial = c.bones.map(b => b.matrixWorld.toArray());
     const alive = ['fall', 'clutch', 'guard', 'rise'].includes(o.take);
@@ -148,6 +158,12 @@ export default async function recovery(page, { outDir }) {
         const axis = new V(0, Math.sign(o.lean), 0).applyQuaternion(chest.q);
         for (const a of rag.parts) a.body.setAngvel(axis.clone().multiplyScalar(11), true);
       }
+      if (roof && f === roof.at) roof.panel = roof.add();
+      if (roof?.panel && f === roof.lift) {
+        physics.world.removeCollider(roof.panel.collider, true);
+        render.scene.remove(roof.panel.m);
+        roof = undefined;
+      }
       if (shelf && f === o.drop) {
         physics.world.removeCollider(shelf.collider, true);
         render.scene.remove(shelf.m);
@@ -187,6 +203,7 @@ export default async function recovery(page, { outDir }) {
         span: reflex?.lift.across,
         floor: reflex?.groundY,
         extra: reflex?.rolled,
+        blocked: !!reflex?.roomAt,
         occupied: c.anim.rightHandBusy,
         contacts: !!reflex?.stage?.base,
         pressure: reflex?.stage && [reflex.stage.L.arm, reflex.stage.R.arm],

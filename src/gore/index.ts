@@ -2223,6 +2223,7 @@ export class Gore implements GoreSystem {
     _v.set(_v2.x - (start.x * c + start.z * s), reflex.groundY, _v2.z - (-start.x * s + start.z * c));
     const height = char.rig.height * (reflex.kind === 'crawl' ? 0.36 : 1);
     if (!placeRecovery(this.ctx.physics, _v2, height, _v)) {
+      reflex.blocked();
       b.down!.retryAt = this.ctx.time.elapsed + 0.25;
       return;
     }

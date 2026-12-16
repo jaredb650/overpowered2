@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as H, isLegRegion } from '../characters/rig';
+import { placeRecovery } from '../characters/bodyCollision';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
 import { Recovery } from '../core/recovery';
 import { humanChain } from './selfContact';
@@ -308,6 +309,7 @@ const _d = new THREE.Vector3();
 const _path = new Int32Array(8);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
 
 const _ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
@@ -344,6 +346,8 @@ export class Reflex {
   private post = 0;
   private wrongWay = 0;
   private rolled = false;
+  private roomAt = 0;
+  private ceiling: RayHit['collider'] = null;
   /** Attempts at getting up so far, how many gave out by themselves, and how many were knocked back down. */
   tries = 0;
   fails = 0;
@@ -650,6 +654,8 @@ export class Reflex {
     if (phase !== 'gather') this.pushed = false;
     if (phase === 'fall') {
       this.stage = undefined;
+      this.roomAt = 0;
+      this.ceiling = null;
       this.groundIn = 0;
     }
     if (phase === 'fall' || phase === 'lying') this.lead = this.post = 0;
@@ -669,9 +675,41 @@ export class Reflex {
     }
   }
 
+  /** A blocked handoff used to leave a body straining in the air indefinitely.
+   * Settle under the obstruction and look again without holding the push. */
+  blocked(): void {
+    if (!Recovery.rise || this.dying >= 0 || this.kind === 'crawl' || !humanChain(this.rag.source.rig)) return;
+    this.abortStruggle();
+    this.lie = 0;
+    this.roomAt = this.age + 0.4;
+  }
+
+  private hasRoom(): boolean {
+    const { physics, parts, source } = this.rag;
+    const hips = parts[0]!.p;
+    const height = source.rig.height;
+    // A single ray clears the ordinary case. When there is a low ceiling
+    // check the same nearby alternatives as the final standing handoff.
+    this.ceiling = physics.raycastInto(hips, UP, height, CG.World, _ray) ? _ray.collider : null;
+    if (this.roomAt === 0 && !this.ceiling) return true;
+    _origin.copy(hips);
+    if (placeRecovery(physics, hips, height, _origin)) {
+      this.roomAt = 0;
+      this.ceiling = null;
+      return true;
+    }
+    this.roomAt = this.age + 0.4;
+    return false;
+  }
+
   /** Time to get up: it fights its way up if it can, or gathers for the clip to do it all. */
   private rise(): void {
+    // Destroyed cover is gone immediately. A stationary obstruction gets
+    // the slower retry cadence so a whole pile never searches every frame.
+    const lid = this.ceiling;
+    if (this.age < this.roomAt && (!lid || (lid.isValid() && lid.isEnabled() && !lid.isSensor()))) return;
     this.kind = this.pickGetUp();
+    if (Recovery.rise && this.kind !== 'crawl' && humanChain(this.rag.source.rig) && !this.hasRoom()) return;
     this.enter(STRUGGLE_PASS && this.kind !== 'crawl' && this.anim.poseGetUpAt && this.canPush() ? 'struggle' : 'gather');
   }
 

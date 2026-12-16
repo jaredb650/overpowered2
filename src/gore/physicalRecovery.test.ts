@@ -155,3 +155,35 @@ describe('pressing off real supports', () => {
     expect(gore.downed(c)).toBeNull();
   });
 });
+
+describe('room to rise', () => {
+  it.each(['lying', 'gather'] as const)(
+    'waits under a low ceiling which arrives during %s and retries after it clears',
+    async phase => {
+      const { c, gore, drop, frame, physics } = await stage();
+      const { rag, reflex } = drop(1, undefined, 0.1);
+      for (let i = 0; i < 360 && reflex.phase !== phase; i++) frame();
+      expect(reflex.phase).toBe(phase);
+      const before = reflex.tries;
+      const ceiling = physics.addStaticBox(v(0, 1.24, 0), v(7, 0.12, 7), null, 'concrete');
+      physics.flushQueries();
+      for (let i = 0; i < 98; i++) {
+        frame();
+        if (i > 24) {
+          expect(reflex.phase).toBe('lying');
+          expect(reflex.lift.force).toBe(0);
+          expect(reflex.ready).toBe(false);
+          expect(reflex.tries).toBe(before);
+        }
+      }
+      expect(rag.active).toBe(true);
+      physics.world.removeCollider(ceiling, true);
+      frame();
+      expect(reflex.phase).toBe('struggle');
+      for (let i = 0; i < 420 && gore.downed(c); i++) frame();
+      expect(gore.downed(c)).toBeNull();
+      expect(reflex.tries).toBeGreaterThan(before);
+      expect(c.root.position.y).toBeCloseTo(0, 2);
+    },
+  );
+});
