@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, isArmRegion, isLegRegion, type GoreRegion } from '../characters/rig';
 import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import { countsAsHeadshot, type ArmourOutcome, type DamageResult, type KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
@@ -407,14 +408,19 @@ const DEATH_CARRY = 0.6;
  */
 export const CLUTCH = { share: 0.06, delay: 0.2, seconds: 1.1, perShare: 2, most: 2.2, gap: 1.1, guard: 0.45, hurtFrom: 0.5, hurtFull: 0.25, limpFrom: 0.1, limpFull: 0.9 };
 
-/** How lame a leg looks, 0..1, by the more spent of its two pools: what wear draws on it, as a limp (`CLUTCH`). */
-export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, upper: GoreRegion, lower: GoreRegion): number {
+/** How lame a leg looks, 0..1, by the most spent pool. The moving catch also
+ * reads a separate foot wound on jointed rigs. The ordinary limp stays the same. */
+export function legLooks(e: Pick<Enemy, 'limbHp' | 'maxHealth' | 'def'> & Partial<Pick<Enemy, 'char'>>, upper: GoreRegion, lower: GoreRegion, foot?: GoreRegion): number {
   if (!DevFlags.wear) return 0;
   let spent = 0;
   const upperLeft = e.limbHp.get(upper);
   if (upperLeft !== undefined && Number.isFinite(upperLeft)) spent = Math.max(spent, 1 - upperLeft / wholePool(e, upper));
   const lowerLeft = e.limbHp.get(lower);
   if (lowerLeft !== undefined && Number.isFinite(lowerLeft)) spent = Math.max(spent, 1 - lowerLeft / wholePool(e, lower));
+  if (foot) {
+    const sole = e.limbHp.get(foot);
+    if (sole !== undefined && Number.isFinite(sole)) spent = Math.max(spent, 1 - sole / wholePool(e, foot));
+  }
   return smoothstep(CLUTCH.limpFrom, CLUTCH.limpFull, spent);
 }
 
@@ -3004,6 +3010,10 @@ export class DamageModel {
       if (this.facts && DevFlags.aimspoil && profile.pain > 0 && ROUNDS.has(d.type)) this.spoilAim(e, region, flinch, frac, armoured);
       this.carryHurt(e, profile);
       this.respond(e, d, profile, region, amount, pushForce, bone, res, throws, flinch);
+      // A stagger may have just handed the body to physics. Only now can the
+      // new injury enter the gait without contaminating the velocity probe.
+      if (Gore6.support && STAND_PASS && STRENGTH_PASS && DevFlags.catchBalance && DevFlags.clutch &&
+          !armoured && amount > 0 && ROUNDS.has(d.type) && !d.source?.startsWith('execute_')) this.loadLegs(e);
       return;
     }
     e.poise += amount;
@@ -3011,6 +3021,33 @@ export class DamageModel {
       e.poise = 0;
       this.stagger(e, d.type === 'explosive' ? 0.75 : 0.5);
     } else if (!armoured) this.cryOut(e);
+  }
+
+  private readonly adjusting: Enemy[] = [];
+
+  /** Keep both legs' damage even when the signed limp cancels, including
+   * campaign wounds. A limping soldier can have one usable leg but two feet. */
+  private loadLegs(e: Enemy): void {
+    const anim = e.char.anim;
+    if (!anim.loadLegs || e.downed || e.rising > 0 || e.frozen > 0 || e.airborne || e.entrance !== 'none' ||
+        e.scriptedNpc || e.eliteBody?.scripted || e.isBoss || e.def.footfall?.impulse || e.carried || e.pinned || !e.maim.legs) return;
+    const seen = this.m.localView(e);
+    if (!seen.inView || seen.lod !== 0 || seen.dist > SWAY.range) return;
+    const list = this.adjusting;
+    let kept = 0, held = false;
+    for (let i = 0; i < list.length; i++) {
+      const other = list[i]!;
+      if (!other.alive || !other.char.anim.adjustingFooting) continue;
+      list[kept++] = other;
+      if (other === e) held = true;
+    }
+    list.length = kept;
+    if (!held && list.length >= SWAY.max) return;
+    const s = this.strengthOf(e);
+    const left = Math.max(1 - s.legL, legLooks(e, 'legL', 'shinL', 'footL'));
+    const right = Math.max(1 - s.legR, legLooks(e, 'legR', 'shinR', 'footR'));
+    const hurt = 1 - Math.min(s.trunk, e.health / e.maxHealth);
+    if (anim.loadLegs(left, right, hurt) && !held) list.push(e);
   }
 
   /** Bodies with a part on physics, for the budget. */

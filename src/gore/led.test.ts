@@ -5,7 +5,7 @@
  * animator how it is moving (`setLocomotion`), tells gore where the animation stands (`steer`), and neither places the root
  * nor runs the animator. `LOG=1` prints what each test measured.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { archetypeById, rigFor } from '../characters/archetypes';
 import { HumanoidAnimator } from '../characters/animation/HumanoidAnimator';
@@ -487,6 +487,46 @@ describe('led: hit', () => {
     expect(lost).toBeGreaterThanOrEqual(0);
     expect(lost).toBeLessThanOrEqual(0.6 * 60 + 2);
     expect(at(o.c, B.hips).y).toBeLessThan(0.6);
+    gore.clear();
+  });
+
+  it('reads the weight moving between the physical ankles, then dies mid-step on the same rag', () => {
+    gore.clear();
+    const o = spawn(130, 0, 1.55);
+    expect(take(o, true)).toBe(true);
+    for (let f = 0; f < 12; f++) frame(o);
+    const rag = ragOf(o.c), anim = o.c.anim as HumanoidAnimator;
+    const share = vi.spyOn(anim, 'weightOnLeft');
+    for (let f = 0; f < 39; f++) {
+      if (f === 0 || f === 24) {
+        const bone = f ? B.upperArmR : B.thighL, point = at(o.c, bone);
+        expect(gore.knockdown(o.c, {
+          cost: 0.1, impulses: [{ bone, point, impulse: v(0, 0, -6) }],
+          react: { bone, point, dir: v(0, 0, -1), kind: 'bullet', flinch: 0.85, hold: 0, guard: 0 },
+        })).toBe(true);
+        expect(anim.loadLegs(0.55, 0, 0.45)).toBe(true);
+      }
+      frame(o);
+      expect(gore.downed(o.c)?.led).toBe(true);
+      expect(rag.jointGap()).toBeLessThan(0.03);
+    }
+    const shares = share.mock.calls.map(([s]) => s);
+    share.mockRestore();
+    expect(Math.min(...shares)).toBeLessThan(0.25);
+    expect(Math.max(...shares)).toBeGreaterThan(0.75);
+    const before = pose(o.c);
+    expect(anim.adjustingFooting).toBe(true);
+    gore.collapse(o.c, { duration: 1.1, velocity: v(0, 0, 1.55), hit: { bone: B.chest, point: at(o.c, B.chest), dir: v(0, 0, -1), force: 12 } });
+    expect(ragOf(o.c)).toBe(rag);
+    o.c.root.updateMatrixWorld(true);
+    pose(o.c).forEach((p, i) => expect(p.distanceTo(before[i]!)).toBeLessThan(0.001));
+    for (let f = 0; f < 120; f++) {
+      ctx.time.tick(1 / 60);
+      physics.step(ctx.time.dt);
+      gore.update();
+    }
+    o.c.root.updateMatrixWorld(true);
+    expect(at(o.c, B.hips).y).toBeLessThan(0.5);
     gore.clear();
   });
 

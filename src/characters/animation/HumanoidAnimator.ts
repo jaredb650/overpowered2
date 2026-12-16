@@ -10,12 +10,14 @@ import * as THREE from 'three';
 import type { AnimAction, BalancePlant, CharacterAnimation, LocomotionInput } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
+import { Gore6 } from '../../core/gore6';
 import { HumanoidBone as H, isArmRegion, isLegRegion, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
 import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
 import { ImpactChain } from './propagation';
+import { Footing, type Correction, type SwingOffset } from './footing';
 import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
@@ -39,6 +41,7 @@ const qD = new THREE.Quaternion();
 const vA = new THREE.Vector3();
 const vB = new THREE.Vector3();
 const vC = new THREE.Vector3();
+const _reach: Correction = { x: 0, z: 0, lift: 0 };
 const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const qEuler = (out: THREE.Quaternion, x: number, y: number, z: number) => out.setFromEuler(euler.set(x, y, z, 'YXZ'));
@@ -727,6 +730,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private readonly follow = new ImpactRecovery();
   private wave?: ContactWave;
   private chain?: ImpactChain;
+  private footing?: Footing;
   private chainPending = 0;
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
@@ -844,6 +848,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Plays a keyed full-body move over everything else (moveClip.ts), easing in from the pose he is in. */
   playMove(clip: MoveClip, opts?: MoveOpts): void {
+    this.footing?.clear();
     (this.mover ??= new MovePlayer()).start(clip, opts);
   }
 
@@ -895,6 +900,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.follow.clear();
     this.wave?.clear();
     this.chain?.clear();
+    this.footing?.clear();
     if (this.action) this.action.fall = undefined;
     this.cancelBalanceStep();
     const was = this.posture.prone;
@@ -905,6 +911,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Opt-in: disable late-stance heel/toe roll on planted feet during a scripted execution to prevent ankle lift snaps. */
   setToeRoll(enabled: boolean): void {
     this.toeRoll = enabled;
+    if (!enabled) this.footing?.clear();
     if (!enabled) for (const f of this.feet) f.roll = 0;
   }
 
@@ -1291,6 +1298,26 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.limp = clamp(limp, -1, 1);
   }
 
+  get adjustingFooting(): boolean { return !!this.footing?.active; }
+
+  weightOnLeft(share: number): void {
+    this.footing?.weight(share);
+  }
+
+  /** Only an already moving humanoid can redirect an ordinary stride.
+   * The stationary catch and the physical hand plant retain priority. */
+  loadLegs(left: number, right: number, hurt: number): boolean {
+    if (!Gore6.support || !Gore4.propagation || !DevFlags.flinch || DevFlags.balancer ||
+        !this.chain?.active || !this.canBraceCollision() || this.balancePlant || this.lastLod !== 0 ||
+        this.moveBlend < 0.4 || this.speed < 0.45 || this.posture.carryWeight < 0.98 || !this.toeRoll) return false;
+    if (!this.footing) {
+      this.footing = new Footing();
+      this.probePlan = null;
+    }
+    this.footing.hit(left, right, hurt);
+    return true;
+  }
+
   daze(seconds: number): void {
     this.dazeFor = Math.max(this.dazeFor, seconds);
   }
@@ -1324,6 +1351,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.follow.clear();
     this.wave?.clear();
     this.chain?.clear();
+    this.footing?.clear();
     this.catchDelay = this.catchHold = 0;
     this.hitStep = this.hitPriority = this.catchSide = 0;
     this.hitSideAt = -1;
@@ -1444,6 +1472,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private rehome(): void {
     this.needsHome = false;
+    this.footing?.clear();
     this.frame.copy(this.root.position);
     const yaw = this.yaw;
     for (const f of this.feet) {
@@ -1583,6 +1612,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.onTick?.(dt);
     if (this.chain?.active) this.chainPending += dt;
     if (lod >= 3) {
+      this.footing?.clear();
       this.hitPriority = Math.max(0, this.hitPriority - dt);
       this.lastLod = lod;
       if (dt > 0) {
@@ -1647,6 +1677,17 @@ export class HumanoidAnimator implements CharacterAnimation {
 
     this.planBlend = damp(this.planBlend, this.plan === 'crawl' || this.plan === 'writhe' || this.posture.prone ? 1 : 0, 6, step);
     this.hopBlend = damp(this.hopBlend, this.plan === 'hop' ? 1 : 0, 7, step);
+
+    if (this.footing) {
+      // Scripts and plan changes own their feet outright. During an attack,
+      // reload or standing death, let the last transfer settle into the move.
+      if (this.airborne || this.plan !== 'biped' || this.posture.scriptedPose || this.mover?.clip || this.clipKind) {
+        this.footing.clear();
+      } else if (this.footing.active) {
+        const walking = lod === 0 && this.canTransmit() && !this.balancePlant && this.posture.carryWeight >= 0.98;
+        this.footing.step(hitDt, this.chain, this.feet[0]!.planted, this.feet[1]!.planted, walking ? this.moveBlend : 0);
+      }
+    }
 
     if (this.plan === 'biped') this.stepGait(step, lod, hitDt);
     else if (this.plan === 'hop') this.stepHop(step);
@@ -1909,6 +1950,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private liftTo(f: Foot, to: THREE.Vector3, dur: number, lod: number, floor?: number): void {
     f.planted = false;
+    this.footing?.swing(f.side).begin();
     f.from.copy(f.pos);
     f.to.copy(to);
     f.fromYaw = f.yaw;
@@ -1917,6 +1959,22 @@ export class HumanoidAnimator implements CharacterAnimation {
     f.dur = Math.max(0.05, dur);
     f.ground = floor ?? (lod <= 1 ? this.groundHeight(to.x, this.frame.y, to.z) : this.frame.y);
     f.to.y = f.ground + this.ankleY;
+  }
+
+  /** Redirect an available foot without restarting its arc or advancing
+   * gait phase. Reject an unsupported landing before spending the swing. */
+  private redirect(f: Foot, offset: SwingOffset, aim: THREE.Vector3): void {
+    const yaw = this.yaw, c = Math.cos(yaw), s = Math.sin(yaw);
+    const vx = this.vel.x / this.speed, vz = this.vel.z / this.speed;
+    if (!this.footing!.reach(f.side, vx * c - vz * s, vx * s + vz * c, _reach)) return;
+    offset.tried = true;
+    const scale = smooth(clamp(((1 - f.t) * f.dur - 0.04) / 0.1));
+    if (scale === 0) return;
+    const x = (c * _reach.x + s * _reach.z) * this.L * scale;
+    const z = (c * _reach.z - s * _reach.x) * this.L * scale;
+    const floor = this.groundAt?.(aim.x + x, this.frame.y + 1, aim.z + z);
+    if (floor !== undefined && (!Number.isFinite(floor) || Math.abs(floor - f.ground) > 0.035)) return;
+    offset.redirect(f.t, x, z, _reach.lift * scale);
   }
 
   private stepFoot(f: Foot, dt: number, T: number, duty: number): void {
@@ -1931,10 +1989,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     f.t = Math.min(1, f.t + dt / f.dur);
     const s = f.t;
+    const offset = this.footing?.swing(f.side);
     // Re-aim mid-swing so a turn or a sudden stop still lands in the right place.
     if (this.moveBlend > 0.5) {
       this.homeFoot(f, vA);
       vA.addScaledVector(this.vel, (1 - s) * f.dur + duty * T * LAND_LEAD);
+      if (offset && !offset.tried && this.footing?.active && this.lastLod === 0 && s < 0.67 && this.speed >= 0.45) {
+        this.redirect(f, offset, vA);
+      }
       f.to.x = damp(f.to.x, vA.x, 14, dt);
       f.to.z = damp(f.to.z, vA.z, 14, dt);
     }
@@ -1943,7 +2005,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Runners kick the heel up early in the swing; walkers just clear the ground.
     const arc = Math.pow(Math.sin(Math.PI * Math.pow(s, lerp(1, 0.7, this.runBlend))), 1.3);
     f.pos.lerpVectors(f.from, f.to, e);
-    f.pos.y += arc * h;
+    offset?.sample(s);
+    f.pos.y += arc * h * (1 + (offset?.lift ?? 0));
     f.yaw = f.fromYaw + wrap(this.yaw - f.fromYaw) * e;
     // Carry the raised heel into the swing instead of dropping it to the
     // ground and snapping the ankle to the first swing key in one frame.
@@ -1956,7 +2019,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       f.pos.copy(f.to);
       const strength = clamp(this.speed / 9 + this.weight * 0.7, 0.15, 1);
       this.landing.kick(0, -(0.1 + this.weight * 0.9 + this.runBlend * 0.3), 0);
-      this.onFootstep?.(f.pos.x, f.pos.y - this.ankleY, f.pos.z, strength);
+      this.onFootstep?.(f.pos.x + (offset?.x ?? 0), f.pos.y - this.ankleY, f.pos.z + (offset?.z ?? 0), strength);
     }
   }
 
@@ -2148,6 +2211,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       y -= plant.load * L * 0.034;
     }
     const hh = this.hitHips;
+    const footing = this.footing;
+    if (footing?.active) {
+      x += footing.shift * L;
+      y -= footing.drop * L;
+    }
     this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend), z + this.pelvis.z * 0.08 * L + hh.z * L);
 
     const yawP = Math.sin(ph) * lerp(0.1, 0.2, run) * mv * bounce * 0.8;
@@ -2155,7 +2223,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     // On all fours the pelvis tips forward with the back (the hips flex over vertical thighs), not the spine alone.
     const pitchP = 0.035 * mv + run * 0.08 + this.leanFwd * 0.5 + this.posture.fours * FOURS_PELVIS;
     const ht = this.hitTrunk;
-    qEuler(this.pelvisQ, pitchP, yawP + actYaw + ht.y * HitShape.hipsTurn, rollP + this.leanSide * 0.5 - this.buckleSide * this.buckleW * REEL.buckleRoll + sway * dazed * 0.5 + ht.z * HitShape.hipsTurn
+    qEuler(this.pelvisQ, pitchP, yawP + actYaw + ht.y * HitShape.hipsTurn + (footing?.turn ?? 0), rollP + (footing?.roll ?? 0) + this.leanSide * 0.5 - this.buckleSide * this.buckleW * REEL.buckleRoll + sway * dazed * 0.5 + ht.z * HitShape.hipsTurn
       - Math.sign(this.limpW) * lurch * HurtShape.limpRoll);
     if (this.planBlend > 0.001) {
       // Prone: the spine lies along the direction of travel.
@@ -2198,6 +2266,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     bend += this.posture.bend + this.hurtW * HurtShape.bend + this.brace.x;
     roll += this.posture.roll + this.brace.z;
     twist += this.brace.y;
+    // Counter-steer the shoulder girdle before solving gaze and both grips.
+    if (this.footing?.active) {
+      roll -= this.footing.roll * 0.83;
+      twist -= this.footing.turn * 0.82;
+    }
     const support = this.balancePlant;
     if (support?.wall) {
       // Shoulder takes the load first. As the elbow opens, turn away over the planted feet.
@@ -3125,7 +3198,8 @@ export class HumanoidAnimator implements CharacterAnimation {
         continue;
       }
       vA.copy(f.hipOffset).applyQuaternion(this.pelvisQ).add(this.pelvisPos);
-      const dx = f.pos.x - this.frame.x, dz = f.pos.z - this.frame.z;
+      const correction = this.footing?.swing(f.side);
+      const dx = f.pos.x - this.frame.x + (correction?.x ?? 0), dz = f.pos.z - this.frame.z + (correction?.z ?? 0);
       vB.set(dx * c - dz * s, f.pos.y - this.frame.y, dx * s + dz * c);
       this.posture.foot(f.side, this.L, this.moveBlend, vB);
       if (lod === 0 && f.roll > 0.01) {
@@ -3141,6 +3215,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       const footYaw = wrap(f.yaw - yaw) * 0.7;
       // Knees point where the foot points, splayed outward a touch.
       vC.set(Math.sin(footYaw) + f.side * 0.14, 0.16, Math.cos(footYaw));
+      if (this.footing?.active) {
+        const compression = f.side > 0 ? this.footing.bendL : this.footing.bendR;
+        vC.x += f.side * 0.45 * compression;
+      }
       if (this.chain?.active) {
         const { knee, down } = this.chain;
         const local = Math.max(0, knee.pressure + f.side * knee.side) * 0.5;

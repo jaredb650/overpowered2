@@ -1950,6 +1950,15 @@ export class MuscleState {
     const tip = Math.sqrt(h / (WEIGHT * rag.gravity));
     const ox = (balance.speed.x - drive.drift.x * carried) * tip;
     const oz = (balance.speed.z - drive.drift.z * carried) * tip;
+    // The footing pass reads the same capture point before the scalar test
+    // loses its direction. _a still holds the last ankle, twice its offset
+    // from the midpoint spans the stance. No new impulses or solver queries.
+    if (feet.length === 2 && drive.anim.adjustingFooting) {
+      const side = feet[1]!.part.muscle!.limb === 'legL' ? 2 : -2;
+      const dx = (_a.x - fx) * side, dz = (_a.z - fz) * side;
+      const span = Math.max(dx * dx + dz * dz, 0.01 * scale * scale);
+      drive.anim.weightOnLeft?.(clamp(0.5 + ((x + ox - fx) * dx + (z + oz - fz) * dz) / span));
+    }
     balance.err = Math.hypot(x + ox - fx, z + oz - fz) / ((stand ? s.stepReach : t.stepReach) * scale);
     balance.height = h / this.standCom;
     // Off the chest its stumble asks for, not off upright: a hard stumble leans the animated chest 0.7 to 0.86 rad by itself in

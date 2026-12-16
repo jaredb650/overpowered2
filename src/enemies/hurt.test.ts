@@ -8,10 +8,11 @@ import { archetypeById, rigFor } from '../characters/archetypes';
 import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import type { EnemyId } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
-import { CLUTCH, legLooks, poolStrengths } from './damage';
+import { CLUTCH, legLooks, poolStrengths, SWAY } from './damage';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 
@@ -66,6 +67,99 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   DevFlags.clutch = true;
+});
+
+describe('injuries passed to a moving body', () => {
+  const watch = (e: Enemy) => {
+    const load = vi.fn((_l: number, _r: number, _hurt: number) => true);
+    e.char.anim.loadLegs = load;
+    Object.defineProperty(e.char.anim, 'adjustingFooting', { get: () => load.mock.calls.length > 0 });
+    return load;
+  };
+
+  it('keeps the loss on both legs when the ordinary limp cancels, then deepens on the third hit', () => {
+    const { manager, spawn, at } = world(), e = spawn('trooper');
+    const load = watch(e);
+    for (let i = 0; i < 3; i++) {
+      at(i * 2);
+      e.shock = 0;
+      manager.applyDamage(e, round('rivet', i === 1 ? 'legR' : 'legL', { amount: 23, force: 6 }));
+    }
+    expect(load).toHaveBeenCalledTimes(3);
+    const [one, two, three] = load.mock.calls;
+    expect(one![0]).toBeGreaterThan(0);
+    expect(one![1]).toBe(0);
+    expect(two![1]).toBe(two![0]);
+    expect(anim(e).setHurt.mock.calls[1]![1]).toBe(0);
+    expect(three![0]).toBeGreaterThan(one![0]);
+    expect(three![1]).toBe(two![1]);
+    expect(three![2]).toBeCloseTo(1 - e.health / e.maxHealth);
+  });
+
+  it('keeps a damaged foot in the next step without changing the ordinary limp', () => {
+    const { manager, spawn, at } = world(), e = spawn('trooper');
+    const load = watch(e);
+    manager.applyDamage(e, round('rivet', 'footR', { bone: B.footR, amount: 30, force: 6 }));
+    at(2);
+    e.shock = 0;
+    manager.applyDamage(e, round('rivet', 'chest', { amount: 9, force: 6 }));
+    expect(legLooks(e, 'legR', 'shinR')).toBe(0);
+    expect(anim(e).setHurt.mock.calls.at(-1)![1]).toBe(0);
+    expect(load.mock.calls.at(-1)![1]).toBeGreaterThan(0.3);
+  });
+
+  it('shows predicted wear to a guest while the host keeps health, cuts and life', () => {
+    const { manager, spawn } = world();
+    const hit = round('rivet', 'legL', { amount: 23, force: 6 });
+    const predicted = spawn('trooper'), prediction = watch(predicted);
+    manager.predictDamage(predicted, hit);
+    expect(prediction).toHaveBeenCalledWith(legLooks(predicted, 'legL', 'shinL'), 0, 0);
+    expect(predicted.health).toBe(predicted.maxHealth);
+    expect(predicted.char.severed.size).toBe(0);
+    expect(predicted.alive).toBe(true);
+  });
+
+  it('skips executions, plates, frozen bodies, distant views and the disabled pass', () => {
+    const { manager, spawn } = world();
+    const hit = round('rivet', 'legL', { amount: 12, force: 6 });
+    const frozen = spawn('trooper'), far = spawn('trooper'), hidden = spawn('trooper');
+    frozen.frozen = 2;
+    far.dist = SWAY.range + 1;
+    hidden.inView = false;
+    for (const e of [frozen, far, hidden]) {
+      const load = watch(e);
+      manager.applyDamage(e, hit);
+      expect(load).not.toHaveBeenCalled();
+    }
+    const scripted = spawn('trooper'), execute = watch(scripted);
+    manager.applyDamage(scripted, { ...hit, source: 'execute_stomp' });
+    expect(execute).not.toHaveBeenCalled();
+    const plated = spawn('brute'), plate = watch(plated);
+    manager.applyDamage(plated, round('smg'));
+    expect(plate).not.toHaveBeenCalled();
+    const saved = Gore6.support;
+    try {
+      Gore6.support = false;
+      const off = spawn('trooper'), disabled = watch(off);
+      manager.applyDamage(off, hit);
+      expect(disabled).not.toHaveBeenCalled();
+    } finally { Gore6.support = saved; }
+  });
+
+  it('counts each active body once and releases the slot on expiry', () => {
+    const { manager, spawn } = world();
+    const crowd = Array.from({ length: SWAY.max + 1 }, () => spawn('trooper'));
+    const loads = crowd.map(watch);
+    const strike = (e: Enemy) => manager.applyDamage(e, round('rivet', 'legR', { amount: 12, force: 6 }));
+    crowd.forEach(strike);
+    expect(loads.filter(f => f.mock.calls.length)).toHaveLength(SWAY.max);
+    expect(loads.at(-1)).not.toHaveBeenCalled();
+    strike(crowd[0]!);
+    expect(loads[0]).toHaveBeenCalledTimes(2);
+    loads[0]!.mockClear();
+    strike(crowd.at(-1)!);
+    expect(loads.at(-1)).toHaveBeenCalledOnce();
+  });
 });
 
 describe('a plain flinch sends a hand to the wound', () => {
