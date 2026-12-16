@@ -1,18 +1,21 @@
 /**
  * Armour plates: separate pieces with their own pools that sit over regions and shoot off when spent.
- * A plate takes the hit in full and shows it. Pieces fly off on a cheap ballistic arc with no physics body:
- * they are gone in under two seconds and nothing needs to collide with them.
+ * A plate takes the hit in full and shows it. Loose pieces use a cheap ballistic arc with no physics body.
+ * A few repeatedly struck slabs can hang up on the wearer and skim the floor before the pool retires them.
  *
  * They are bolted on over the baked armour, so they have to read as a heavier second layer of the same suit: curved
  * to the body, chamfered, ribbed and bolted, in the suit's own paint. The mesh is built once per spec and shared.
  */
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { stressFinish } from '../characters/plateStress';
 import { paintedPlate } from '../characters/plateFinish';
 import { armorShell, plateSurface } from './armorShell';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { rand, TAU } from '../core/math';
-import type { CharacterInstance, Ctx } from '../core/contracts';
+import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
+import type { Enemy } from './Enemy';
+import { PlateTether } from './plateTether';
 
 export interface PlatePaint {
   body: number;
@@ -535,6 +538,7 @@ export function plateMaterial(ctx: Ctx): THREE.Material {
 
 interface Flying {
   mesh: THREE.Mesh;
+  tether?: PlateTether;
   /** True for shard meshes owned & pooled by PlateDebris; false for intact enemy plate meshes. */
   pooled: boolean;
   baseScaleX: number;
@@ -554,6 +558,7 @@ export const MAX_FLYING = 48;
 const GRAVITY = -28;
 
 export class PlateDebris {
+  private tetherCount = 0;
   private readonly slots: Flying[] = [];
   private readonly active: Flying[] = [];
   private readonly freeSlots: Flying[] = [];
@@ -598,7 +603,7 @@ export class PlateDebris {
    * Takes the plate off its bone and either throws it intact or shatters it into jagged flying shards.
    * `shatterChance` defaults to `DEFAULT_SHATTER_CHANCE` (~0.45); heavy/overkill/explosive/piercing hits pass higher.
    */
-  launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE): void {
+  launch(plate: Plate, dir: THREE.Vector3, shatterChance = DEFAULT_SHATTER_CHANCE, wearer?: Enemy): void {
     const { mesh } = plate;
     mesh.getWorldPosition(this.pos);
     mesh.getWorldQuaternion(this.quat);
@@ -617,7 +622,7 @@ export class PlateDebris {
     mesh.scale.copy(this.scale);
     mesh.visible = true;
     this.ctx.render.scene.add(mesh);
-    this.spawnFlying(
+    const flight = this.spawnFlying(
       mesh,
       false,
       this.scale.x || 1,
@@ -631,6 +636,21 @@ export class PlateDebris {
       rand(-4, 4),
       rand(1.1, 1.7),
     );
+    // Preserve the exact throw draws even if this one catches. Only already
+    // broken pieces can spend a slot on the more expensive support checks.
+    if (wearer && this.tetherCount < 4) {
+      const tether = PlateTether.catch(plate, wearer, this.ctx);
+      if (tether) {
+        this.tetherCount++;
+        flight.tether = tether;
+        flight.life = 2.75;
+      }
+    }
+  }
+
+  disturb(wearer: Enemy, hit: DamageInfo): void {
+    if (!this.tetherCount) return;
+    for (const f of this.active) f.tether?.strike(wearer, hit);
   }
 
   /** Spawns 2–3 helmet dome shards or 2–4 jagged plate shards exploding outward from the broken plate. */
@@ -792,7 +812,7 @@ export class PlateDebris {
     sy: number,
     sz: number,
     life: number,
-  ): void {
+  ): Flying {
     let slot = this.freeSlots.pop();
     if (!slot) {
       // Evict the entry with the least remaining life without Array.shift().
@@ -823,6 +843,7 @@ export class PlateDebris {
     slot.sz = sz;
     slot.life = life;
     this.active.push(slot);
+    return slot;
   }
 
   /** A pooled body takes its piece back: stop flying if airborne and restore visibility & unit scale cleanly. */
@@ -830,11 +851,11 @@ export class PlateDebris {
     for (let i = 0; i < this.active.length; i++) {
       const f = this.active[i]!;
       if (!f.pooled && f.mesh === mesh) {
+        this.retire(f);
         const last = this.active.pop()!;
         if (i < this.active.length) this.active[i] = last;
         f.mesh = null as unknown as THREE.Mesh;
         this.freeSlots.push(f);
-        mesh.removeFromParent();
         break;
       }
     }
@@ -846,13 +867,16 @@ export class PlateDebris {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const f = this.active[i]!;
       f.life -= dt;
-      f.vy += GRAVITY * dt;
-      f.mesh.position.x += f.vx * dt;
-      f.mesh.position.y += f.vy * dt;
-      f.mesh.position.z += f.vz * dt;
-      f.mesh.rotation.x += f.sx * dt;
-      f.mesh.rotation.y += f.sy * dt;
-      f.mesh.rotation.z += f.sz * dt;
+      if (f.tether) f.tether.step(this.ctx, dt, GRAVITY);
+      else {
+        f.vy += GRAVITY * dt;
+        f.mesh.position.x += f.vx * dt;
+        f.mesh.position.y += f.vy * dt;
+        f.mesh.position.z += f.vz * dt;
+        f.mesh.rotation.x += f.sx * dt;
+        f.mesh.rotation.y += f.sy * dt;
+        f.mesh.rotation.z += f.sz * dt;
+      }
       if (f.life < 0.3) {
         const k = Math.max(f.life / 0.3, 0.01);
         f.mesh.scale.set(f.baseScaleX * k, f.baseScaleY * k, f.baseScaleZ * k);
@@ -878,6 +902,10 @@ export class PlateDebris {
   }
 
   private retire(f: Flying): void {
+    if (f.tether) {
+      f.tether = undefined;
+      this.tetherCount--;
+    }
     f.mesh.removeFromParent();
     f.mesh.scale.setScalar(1);
     f.mesh.visible = true;
@@ -1036,6 +1064,11 @@ function acquireDeformCache(mesh: THREE.Mesh): DeformCache | null {
         colAttr.array.set(cache.baseCol);
         colAttr.needsUpdate = true;
       }
+      if (cache.deformGeo.userData.shellFinish) {
+        const uv = cache.deformGeo.attributes.uv!;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, 0);
+        uv.needsUpdate = true;
+      }
       mesh.geometry = cache.deformGeo;
     }
     mesh.userData.deformed = true;
@@ -1159,6 +1192,7 @@ export function deformPlateLocal(
 
   const amount = Math.max(damage.amount, 1);
   const strength = Math.min(1, Math.max(0.28, amount / 75));
+  stressFinish(geo, localPoint, _defLocalN, plateSpan, strength);
   const isSlash = damage.type === 'slash';
   const isBlast = damage.type === 'explosive';
 

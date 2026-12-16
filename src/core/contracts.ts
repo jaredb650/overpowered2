@@ -487,7 +487,20 @@ export interface LocomotionInput {
 export type AnimAction =
   | 'attackMelee' | 'attackHeavy' | 'shoot' | 'throw' | 'leap' | 'land' | 'roar' | 'stagger' | 'block' | 'deathStumble';
 
+/** A recovering body's free hand. The target is a point on the supporting surface in world space. */
+export interface BalancePlant {
+  readonly grip: THREE.Quaternion;
+  readonly side: 1 | -1;
+  readonly point: THREE.Vector3;
+  readonly blend: number;
+  readonly load: number;
+  readonly lift: number;
+}
+
 export interface CharacterAnimation {
+  canPlantHand?(side: 1 | -1): boolean;
+  /** Only set during the physical stumble's animation sample. */
+  balancePlant?: BalancePlant | null;
   setLocomotion(input: LocomotionInput): void;
   /** Plays an action layer on top of locomotion. Returns its duration in seconds. */
   play(action: AnimAction, speed?: number): number;
@@ -552,7 +565,7 @@ export interface CharacterInstance {
    * width if not given), `hold` keeping the head still (a body shot) or the body below the neck (a head swell), and it falls back within half a second of world
    * time. Cosmetic only. False if no pulse was placed (a far body, a hidden bone, nothing to swell).
    */
-  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number): boolean;
+  cavitate?(bone: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth?: number, hold?: CavityHold, slow?: number, merged?: boolean): boolean;
   /**
    * A head swelling to burst tears open where the round went in (gore/cavitation.ts `headRingRadius`): a hole in the skin
    * at `point` (world) whose ragged, bloody rim grows until the burst. `headRadius` is the head's hit radius. Cosmetic.
@@ -617,6 +630,8 @@ export interface CharacterInstance {
   /** Bitmask of organs already thrown out of this body (`1 << Organ.<name>`). */
   readonly organsGone?: number;
   readonly faceFit?: FaceFit;
+  /** Read-only bind-space damage used to fit the remaining material in a facial opening. */
+  readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */
@@ -687,6 +702,9 @@ export interface SeveredLimb {
 /** One wound, in world space. `WoundKind` in `characters/anatomy/wounds.ts` lists the kinds. */
 export interface WoundHit {
   kind: number;
+  /** Surface response only. Travel can differ from the inward axis of a scrape. */
+  family?: import('../gore/damageFamily').DamageFamily;
+  travel?: THREE.Vector3;
   surface?: SurfaceImpact;
   bone: number;
   point: THREE.Vector3;
@@ -1000,7 +1018,9 @@ export interface GoreSystem extends GameSystem {
   /** Soaks the floor-facing side of a downed, crawling, or resting body lying in wet blood. */
   soakPool?(char: CharacterInstance, floorY: number, amount?: number): void;
   /** True where the floor is currently wet with blood (pools, fresh bursts). */
-  wetAt?(x: number, y: number, z: number): boolean;
+  wetAt?(x: number, y: number, z: number, clearance?: number): boolean;
+  /** A finite wet impression left by a supported liquid landing. */
+  sheetDeposit?(point: THREE.Vector3, normal: THREE.Vector3, radius: number, ink: number): void;
   /** Drops any ragdoll, knockdown or surface-blood ownership for a character about to return to its pool. */
   releaseChar?(char: CharacterInstance): void;
   /** Registers a floor blood pool at (x, y, z) so footsteps, splashes and body soaking see it as wet blood. */
@@ -1145,6 +1165,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** Local fibres, grit or embers, consumed during the call. */
+  castFlecks?(hit: WoundHit): void;
   /** Shards across the disappearing pane, in its own frame. */
   glassBreak?(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void;
   /**
@@ -1192,7 +1214,7 @@ export interface FxSystem extends GameSystem {
    */
   bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean): void;
   /** One drop falling from a wound or gib, leaving a small spot where it lands. `size` 1 is a plain drop. */
-  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void;
+  bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void;
   /**
    * A strand of blood left in the path of a flying piece of a body at `position` moving at `velocity`: gore calls it every
    * few hundredths of a second for each piece in flight, and together they draw its arc. `size` 1 is a trunk piece's.
@@ -2023,6 +2045,8 @@ export interface GameEvents {
   'player:landed': { impact: number; slam?: boolean };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };
+  /** A planted boot or the leading edge of a slide. Load follows the print, 0 (dry) to 1. */
+  'player:wetStep': { load: number; left: boolean; sliding: boolean; inPool: boolean };
   'player:wallrun': { active: boolean };
   /** `impact` is the height fallen in meters. `radius` is the shockwave reach in meters. `big`: a big slam (`MOVE.bigSlamHeight`). */
   'player:slam': { impact: number; position: THREE.Vector3; radius: number; big?: boolean };

@@ -19,8 +19,11 @@
  */
 import * as THREE from 'three';
 import { CG, type CharacterInstance, type Ctx, type RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { clamp, lerp } from '../core/math';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
+import { PartingFilm } from './partingFilm';
+import { WetStrings } from './wetStrings';
 
 export const PourTuning = {
   /** Global cap on active pour points across the world (nearest bodies first). */
@@ -345,6 +348,8 @@ export function poolDiameterForVolume(volume: number): number {
 
 export class PourField {
   readonly points = POUR_MAX_POINTS;
+  readonly strings = new WetStrings();
+  readonly parting: PartingFilm;
 
   private readonly lips: PourPoint[] = Array.from({ length: PourTuning.maxPoints }, makePoint);
   private readonly drops: FallingDrop[] = Array.from({ length: PourTuning.maxDrops }, makeDrop);
@@ -373,7 +378,7 @@ export class PourField {
   /** Optional callback to register cohesive pour pools as wet floor spots (footprints & body soaking). */
   onWetSpot: ((x: number, y: number, z: number, radius: number) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx) {}
+  constructor(private readonly ctx: Ctx) { this.parting = new PartingFilm(ctx); }
 
   private nextRand(): number {
     let x = this.rng | 0;
@@ -582,6 +587,8 @@ export class PourField {
 
   /** Drops any pour points belonging to a removed/reclaimed character (floor pools remain). */
   forget(char: CharacterInstance, mask?: Uint8Array): void {
+    this.strings.forget(char, mask);
+    if (!mask) this.parting.forget(char.root);
     for (let i = 0; i < this.lips.length; i++) {
       const p = this.lips[i]!;
       if (p.active && p.owner === char.root && (!mask || mask[p.boneIdx])) this.retirePoint(p);
@@ -1173,6 +1180,7 @@ export class PourField {
    */
   append(chain: Float32Array, count: number): number {
     const maxPts = Math.floor(chain.length / STRIDE);
+    const limit = Math.min(maxPts, count + this.points);
     const now = this.ctx.time.elapsed;
     const T = PourTuning;
 
@@ -1216,7 +1224,8 @@ export class PourField {
         if (reach < 0.012) continue;
         const baseDia = lerp(T.streamMinWidth, T.streamMaxWidth, p.streamStrength);
         const st = clamp((p.streamStrength - 0.15) / 0.55, 0, 1);
-        const breakupLen = lerp(T.breakupMinLength, T.breakupMaxLength, st * st * (3 - 2 * st));
+        const runs = DevFlags.rivulets;
+        const breakupLen = lerp(runs ? 0.078 : T.breakupMinLength, T.breakupMaxLength, st * st * (3 - 2 * st));
         const contLen = Math.min(reach, breakupLen);
         const segs = contLen > 0.55 ? STREAM_SEGMENTS : contLen > 0.25 ? 6 : 4;
         const serBase = p.serial * 17.3 - now * 4.5;
@@ -1226,10 +1235,15 @@ export class PourField {
           const dist = u * contLen;
           // Small meniscus bulge right at the edge exit, narrowing cleanly to baseDia and tapering gently under gravity.
           const bulge = Math.exp(-dist * 58) * (T.streamBulgeMul - 1);
-          const gravThin = 1 / (1 + 0.24 * u);
+          // The accelerating stream narrows. A travelling neck propagates
+          // with the falling liquid, leaving the point of attachment still.
+          const fallTime = (Math.sqrt(0.36 + 2 * T.gravity * dist) - 0.6) / T.gravity;
+          const gravThin = runs
+            ? (1 + 0.22 * Math.sin((fallTime - now) * 28 + p.seed) * u) / Math.sqrt(1 + dist * 15)
+            : 1 / (1 + 0.24 * u);
           const tipPinch = reach > breakupLen && k === segs ? 0.72 : 1;
           const dia = baseDia * (1 + bulge) * gravThin * tipPinch;
-          const amp = (0.0008 + 0.0022 * u) * (1 - Math.exp(-dist * 28));
+          const amp = (0.0008 + (runs ? 0.005 : 0.0022) * u) * (1 - Math.exp(-dist * 28));
           const wx = p.wx + Math.sin(dist * 13.5 - now * 15.0 + p.seed) * amp;
           const wz = p.wz + Math.cos(dist * 11.0 - now * 13.0 + p.seed * 1.7) * amp;
           put(wx, p.wy - dist, wz, -1, serBase + dist * 6.0, k === 0 ? 1 : 0, dia);
@@ -1240,11 +1254,16 @@ export class PourField {
           const rem = reach - breakupLen;
           const v0 = Math.sqrt(0.36 + 2 * T.gravity * breakupLen);
           const tTotal = (-v0 + Math.sqrt(v0 * v0 + 2 * T.gravity * rem)) / T.gravity;
+          // Each released drop advances in seconds. Do not multiply absolute
+          // game time by a changing frequency, which jumps when a lip moves.
           const dropFreq = 5.5 + 3.0 * p.streamStrength;
-          const nDrops = Math.min(BREAKUP_DROPS, Math.max(2, Math.round(rem * 9)));
+          const nDrops = runs ? BREAKUP_DROPS : Math.min(BREAKUP_DROPS, Math.max(2, Math.round(rem * 9)));
           for (let k = 0; k < nDrops; k++) {
-            const phase = ((now * dropFreq + p.seed * 0.13 + k / nDrops) % 1 + 1) % 1;
-            const tf = phase * tTotal;
+            const tf = runs
+              ? (now + p.seed * 0.13 + k * 0.071) % (0.071 * nDrops)
+              : (((now * dropFreq + p.seed * 0.13 + k / nDrops) % 1 + 1) % 1) * tTotal;
+            if (tf >= tTotal) continue;
+            const phase = tf / tTotal;
             const dy = v0 * tf + 0.5 * T.gravity * tf * tf;
             const yTop = p.wy - breakupLen - dy;
             if (yTop <= p.floorY + 0.005) continue;
@@ -1274,7 +1293,9 @@ export class PourField {
       put(d.x, yBot, d.z, -2, d.serial + 0.5, 0, d.diameter);
     }
 
-    return count;
+    // Lower priority than every pour and confined to unused pour slots.
+    count = this.strings.append(chain, count, limit, now);
+    return this.parting.append(chain, count, limit, now);
   }
 
   /** True when `PourField` holds at least one active pour lip for `owner` this frame. */
@@ -1353,6 +1374,8 @@ export class PourField {
   }
 
   clear(): void {
+    this.strings.clear();
+    this.parting.clear();
     for (let i = 0; i < this.lips.length; i++) this.retirePoint(this.lips[i]!);
     for (let i = 0; i < this.drops.length; i++) this.drops[i]!.active = false;
     for (let i = 0; i < this.drySeeds.length; i++) this.drySeeds[i]!.active = false;

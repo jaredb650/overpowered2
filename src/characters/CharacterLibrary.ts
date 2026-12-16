@@ -405,8 +405,20 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     // A fixed mission cast can skip background work for unused models entirely. Keep their
     // lazy getters intact for the dev panel. Other modes still trickle the full cast in.
     const plan = this.ctx.campaign?.warmup;
-    if (!plan) this.scheduleIdleWarm(id);
-    else if (plan.characters.has(id)) entry.warmAnatomy();
+    if (plan) {
+      if (plan.characters.has(id)) entry.warmAnatomy();
+      return;
+    }
+    // Either first-wave body can be hit before the idle queue reaches
+    // its skin. Prime only intact near geometry and the shared data an
+    // opening can expose. Capped meshes and other LODs stay on the queue.
+    if (DevFlags.warmContacts && this.ctx.game?.state === 'boot' && (id === 'husk' || id === 'trooper')) {
+      if (DevFlags.preciseHits) prepareSkinRay(model.lods[0]!);
+      getInterior();
+      getInteriorFar();
+      getWalkMesh();
+    }
+    this.scheduleIdleWarm(id);
   }
 
   private acquireLimb(e: Entry): SeveredPart {

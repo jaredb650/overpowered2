@@ -36,7 +36,11 @@ export const WoundKind = {
 export type WoundKindId = (typeof WoundKind)[keyof typeof WoundKind];
 
 /** Which parts of the body a wound may touch. In the A-pose an arm lies inside a chest wound's slot, and a thigh inside the other's. */
-export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31, cranial: 32, channel: 64 } as const;
+export const WoundRegion = { trunk: 1, armL: 2, armR: 4, legL: 8, legR: 16, all: 31, cranial: 32, channel: 64, impact: 128 } as const;
+
+/** Two bits above the region flags. Only a drawing hint, never part of a contact or damage calculation. */
+export const TEAR_SHIFT = 11;
+export const TEAR_STEP = 0.0045;
 
 /** One wound on its way in. All in bind space, and `axis` is a unit vector pointing into the body. */
 export interface WoundSpec {
@@ -88,6 +92,8 @@ export class WoundBook {
   open = 0;
   /** True when the most recent `add()` merged into or promoted a crater. */
   lastPromoted = false;
+  /** Slot receiving the latest add, whether appended or merged. */
+  protected lastSlot = -1;
   private readonly limits = new Float32Array(MAX_WOUNDS);
 
   /**
@@ -126,7 +132,13 @@ export class WoundBook {
   add(w: WoundSpec): void {
     this.lastPromoted = false;
     if (this.mergeInto(w)) return;
+    this.append(w);
+  }
+
+  /** A measured surface contact must stay centred on its own triangle. */
+  protected append(w: WoundSpec): void {
     if (this.count === MAX_WOUNDS) this.makeRoom();
+    this.lastSlot = this.count;
     this.write(this.count, w);
     this.limits[this.count] = w.limit;
     this.count++;
@@ -245,6 +257,7 @@ export class WoundBook {
     d[o + 7] = radius;
     d[o + 8] = ax * depth; d[o + 9] = ay * depth; d[o + 10] = az * depth;
     d[o + 11] = kind + regions * 8 + ragged;
+    this.lastSlot = i;
   }
 
   /** Full, with nothing near enough to merge. The faintest paint goes, or else the two closest wounds become one. */
@@ -310,12 +323,13 @@ export class WoundBook {
     this.remove(drop);
   }
 
-  /** Last into the gap: shaders loop to `count`, so the slots have to stay packed. */
-  private remove(i: number): void {
+  /** Keep slots packed. Measured contacts also need their original age order. */
+  protected remove(i: number, ordered = false): void {
     const last = this.count - 1;
     if (i !== last) {
-      this.data.copyWithin(this.at(i), this.at(last), this.at(last) + WOUND_TEXELS * 4);
-      this.limits[i] = this.limits[last]!;
+      const from = ordered ? i + 1 : last;
+      this.data.copyWithin(this.at(i), this.at(from), this.at(last + 1));
+      this.limits.copyWithin(i, from, last + 1);
     }
     this.count = last;
   }

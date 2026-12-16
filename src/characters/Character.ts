@@ -1,11 +1,13 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
-import { CavitationTuning, cavityEnvelope, headRingRadius, type CavityHold } from '../gore/cavitation';
+import { CavitationTuning, cavityEnvelope, CONTACT_END, contactHeight, contactRadius, headRingRadius, type CavityHold } from '../gore/cavitation';
+import { Gore4 } from '../core/gore4';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
-import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
+import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
+import { reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK } from './anatomy/teeth';
@@ -16,6 +18,8 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
+import { stepEdges } from './anatomy/looseMaterial';
+import { fitTears } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
 import { createAnimator, type PooledAnimation } from './animation/index';
@@ -129,7 +133,7 @@ function makeBones(a: ArchetypeData): THREE.Bone[] {
 function makeSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): { skeleton: THREE.Skeleton; extras: number } {
   const skeleton = new THREE.Skeleton(bones, inverses);
   const size = BONE_TEXTURE_SIZE;
-  if (bones.length * 4 + EXTRA_ALL > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
+  if (bones.length * 4 + EXTRA_DRAW > size * size) throw new Error(`${bones.length} bones leave no room for the wounds`);
   const data = new Float32Array(size * size * 4);
   data.set(skeleton.boneMatrices!);
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
@@ -242,12 +246,16 @@ function woundRegions(a: ArchetypeData, bone: number, radius: number): number {
 }
 
 /** Puts a wound given in world space into a body's bind space. `v` is left on its centre. */
-function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit): void {
+function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, boneIndex: number, hit: WoundHit, close = true): void {
   // World to bone local, then bone local to bind space: bind rotations are identity, so that is one add.
   const surface = DevFlags.preciseHits && hit.surface?.part === -1 ? hit.surface : undefined;
   if (surface) {
     v.copy(surface.point);
     n.copy(surface.normal).negate();
+    if (hit.family) {
+      bone.updateWorldMatrix(true, false);
+      m.copy(bone.matrixWorld).invert();
+    }
   } else {
     bone.updateWorldMatrix(true, false);
     m.copy(bone.matrixWorld).invert();
@@ -280,7 +288,8 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
     spec.hx = spec.hy = spec.hz = 0;
   }
   spec.cx = v.x; spec.cy = v.y; spec.cz = v.z;
-  book.add(spec, surface !== undefined);
+  const travel = hit.family ? u.copy(hit.along ?? hit.travel ?? hit.dir).transformDirection(m) : undefined;
+  book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close);
 }
 
 interface AttachedProp {
@@ -770,7 +779,9 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     out.color[c] = r8; out.color[c + 1] = g8; out.color[c + 2] = b8; out.color[c + 3] = col[i * 4 + 3]!;
     // Wet blood shines, char does not; bloodied metal is no longer bare metal; bared flesh is wet unless it is cooked.
     const rough = mat[i * 4]!;
-    const dull = rough + (70 - rough) * blood * (1 - charred) + (235 - rough) * charred;
+    if (Gore4.aging) out.normal[c + 3] = Math.round(127 * blood * (1 - hole) * (1 - charred) * (1 - gone));
+    const bloodRough = Gore4.aging ? 70 + 88 * dry * (1 - hole) : 70;
+    const dull = rough + (bloodRough - rough) * blood * (1 - charred) + (235 - rough) * charred;
     out.mat[c] = dull + ((cooked > 0.5 ? 150 : 80) - dull) * gone;
     out.mat[c + 1] = mat[i * 4 + 1]! * (1 - Math.max(blood, charred, gone));
     out.mat[c + 2] = mat[i * 4 + 2]! * (1 - Math.max(charred, gone));
@@ -854,6 +865,7 @@ export class Character implements CharacterInstance {
   readonly torsoTrauma: TorsoTrauma = { energy: 0, at: 0, opened: false, hb: -1, worse: 0, wf: -1, we: 0 };
   /** Whether this body may draw the full inner body, or is past the cap on how many do (`rankInsides`). */
   private fullInside = true;
+  private tissueStepAt = -Infinity;
   /** Temporary cavitation (gore/cavitation.ts): each pulse slot's start on the world clock and peak height (0: free). */
   private readonly cavAt = new Float64Array(CAV_PULSES);
   private readonly cavHeight = new Float32Array(CAV_PULSES);
@@ -951,12 +963,15 @@ export class Character implements CharacterInstance {
         // skeleton once a frame, before any pass draws it): no frame late, and still one upload a frame.
         if (this.cavLive > 0 || this.ringHead > 0) this.stepCavity();
         if (this.data[this.extras + EXTRA_PARAMS * 4]! < this.bloodTarget) this.stepBlood();
+        this.stepTissue();
         const sum = poseSum(bones);
-        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-        this.skeletonDirty = false;
-        this.boneTextureUploaded = true;
-        this.lastPoseSum = sum;
-        protoSkeletonUpdate.call(skel);
+        if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+          this.skeletonDirty = false;
+          this.boneTextureUploaded = true;
+          this.lastPoseSum = sum;
+          protoSkeletonUpdate.call(skel);
+        }
+        if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
     }
     this.skeleton.update = this.skeletonUpdateFn;
@@ -984,11 +999,13 @@ export class Character implements CharacterInstance {
     if (this.bonesFrozen) this.bones[boneIndex]!.updateMatrix();
     this.skeletonDirty = true;
     this.markChain(boneIndex, 1);
+    if (this.book.hasPatches) this.book.refit = true;
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
     }
     const cap = this.a.model.capByBone.get(boneIndex);
     if (showCap && cap && def.parent >= 0) this.showCap(cap.parentCap, this.bones[def.parent]!);
+    else if (this.book.hasPatches && this.inside) this.showInside(this.lod);
     for (const p of this.props) {
       // A prop already off the bone (a helmet shot off and flying) is not on the limb any more.
       if (this.hidden[p.bone] && p.object.parent === this.bones[p.bone]) p.object.visible = false;
@@ -1025,6 +1042,7 @@ export class Character implements CharacterInstance {
       for (const c of this.a.children[b]!) restoreChain(c);
     };
     restoreChain(boneIndex);
+    if (this.book.hasPatches) this.book.refit = true;
     this.severed.clear();
     for (let i = 0; i < this.bones.length; i++) {
       if (this.hidden[i]) this.severed.add(this.rig.bones[i]!.region);
@@ -1055,7 +1073,10 @@ export class Character implements CharacterInstance {
   wound(hit: WoundHit): void {
     const bone = this.bones[hit.bone];
     if (!bone || this.hidden[hit.bone]) return;
-    placeWound(this.a, this.book, bone, hit.bone, hit);
+    placeWound(this.a, this.book, bone, hit.bone, hit, this.lod === 0 && DevFlags.insideCap > 0);
+    // A second contact can arrive after this frame's first draw.
+    if (this.book.lastTissueAt === this.a.time.elapsed) this.tissueStepAt = -Infinity;
+    if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
   }
@@ -1064,7 +1085,7 @@ export class Character implements CharacterInstance {
     return this.book.lastPromoted;
   }
 
-  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1): boolean {
+  cavitate(boneIndex: number, point: THREE.Vector3, dir: THREE.Vector3, surface: SurfaceImpact | undefined, height: number, radius: number, reach: number, girth = radius, hold: CavityHold = 'none', slow = 1, merged = false): boolean {
     const bone = this.bones[boneIndex];
     if (!bone || this.hidden[boneIndex] || height <= 0 || radius <= 0 || this.lod >= FAR_LOD) return false;
     // World to bind space as `placeWound` does: bind rotations are identity, so the bone's inverse and one add.
@@ -1099,7 +1120,12 @@ export class Character implements CharacterInstance {
     const scale = this.rig.height / 1.85;
     d[o + 9] = humanoid ? this.a.bindPositions[H.neck]!.y : 0;
     d[o + 10] = !humanoid ? 0 : hold === 'head' ? CavitationTuning.headFade * 0.5 * scale : -CavitationTuning.neckFade * 0.5 * scale;
-    d[o + 11] = 0;
+    // Third texel w < 0 is minus the contact radius. A merged cluster has a
+    // measured centre but no single surface. Keep scripted and head pulses alone.
+    const eligible = DevFlags.compression && boneIndex !== H.head && boneIndex !== H.neck && hold !== 'body';
+    const precise = DevFlags.preciseHits && surface?.part === -1;
+    if (eligible && Gore4.contact && (precise || merged)) d[o + 11] = -contactRadius(radius, scale, 0);
+    else d[o + 11] = eligible && precise ? 1 : 0;
     // Only the wounded program draws a swell: a body with no wound yet goes on it while the pulse lives (`marked`).
     this.showWounds();
     return true;
@@ -1150,8 +1176,20 @@ export class Character implements CharacterInstance {
         this.cavHeight[i] = 0;
         this.cavLive--;
         d[o] = 0;
+        d[o + 8] = 0;
       } else {
-        d[o] = h * cavityEnvelope(t);
+        const contact = d[o + 8]!;
+        if (contact < 0) {
+          const r = contactRadius(d[o + 4]!, this.rig.height / 1.85, t);
+          d[o] = contactHeight(t, h, r);
+          // The ordinary negative wobble is a broad contraction, never a second indentation.
+          d[o + 8] = t >= CONTACT_END ? 0 : -r;
+        } else if (contact > 0 && t < CavitationTuning.rise) {
+          // Legacy 12 ms compression and 40 ms peak.
+          const u = Math.max(0, t / CavitationTuning.rise);
+          const press = Math.min(0.018, h * 0.65);
+          d[o] = u < 0.3 ? -press * (1 - (u / 0.3) ** 2) : h * (1 - ((1 - u) / 0.7) ** 2);
+        } else d[o] = h * cavityEnvelope(t);
       }
     }
     // Goes up with this frame's bones: one upload a frame, never two.
@@ -1314,6 +1352,23 @@ export class Character implements CharacterInstance {
     this.showInside(this.lod);
   }
 
+  /** A live patch can be smaller than the opening needed for the full interior. */
+  get tissueAge(): number | undefined {
+    const at = this.book.lastTissueAt;
+    if (at === -Infinity) return;
+    return this.lod === 0 && this.inside?.visible && this.root.visible && this.root.parent ? this.a.time.elapsed - at : Infinity;
+  }
+
+  /** Called on upload, including at rest. Ranking can retire a patch without stepping it or touching permanent damage. */
+  stepTissue(admitted = true): boolean {
+    const now = this.a.time.elapsed;
+    if (this.book.lastTissueAt === -Infinity || (admitted && this.tissueStepAt === now)) return false;
+    this.tissueStepAt = now;
+    if (!this.book.stepTissue(now, admitted && Gore4.tissue && this.lod === 0 && DevFlags.insideCap > 0)) return false;
+    this.skeletonDirty = true;
+    return true;
+  }
+
   /** On the scene, opened, drawing its inner body up close, with something to see the full one through (`rankInsides`). */
   wantsFullInside(): boolean {
     const inside = this.inside;
@@ -1338,6 +1393,7 @@ export class Character implements CharacterInstance {
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !open;
     this.backing!.castShadow = casts && open;
+    fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
   }
 
   /**
@@ -1666,6 +1722,8 @@ export class Character implements CharacterInstance {
     this.removeAnatomy(organ === 'lung' ? (left ? Organ.lungL : Organ.lungR) : Organ[organ]);
   }
 
+  get woundCells() { return this.book.cells; }
+
   get faceFit(): FaceFit | undefined {
     if (this.a.def.rig !== 'humanoid' || this.hidden[H.head] || this.standInBones.has(H.head)) return undefined;
     return this.a.interiorFar?.userData.face;
@@ -1883,6 +1941,7 @@ export class Character implements CharacterInstance {
   copySurfaceTo(dst: Float32Array, dstOffset: number, book: WoundBook, worn: WearBook, opens?: OpenBook): void {
     this.stepBlood();
     dst.set(this.data.subarray(this.extras, this.extras + EXTRA_TEXELS * 4), dstOffset);
+    if (Gore4.aging) dst.set(this.data.subarray(this.extras + EXTRA_REOPEN * 4, this.extras + EXTRA_ALL * 4), dstOffset + EXTRA_REOPEN * 4);
     // Pooled blood-map layers belong to the body and may be recycled after it resets.
     dst[dstOffset + EXTRA_BLOOD_MAP * 4] = 0;
     book.adopt(this.book);
@@ -1954,6 +2013,7 @@ export class Character implements CharacterInstance {
       torsoTrauma: { ...this.torsoTrauma },
       gear, standIns,
     };
+    if (Gore4.aging) snap.reopened = saveReopened(this.data, this.extras, this.a.time.elapsed);
     if (noCap.length > 0) snap.noCap = noCap;
     if (folded.length > 0) snap.folded = folded;
     return snap;
@@ -1972,6 +2032,7 @@ export class Character implements CharacterInstance {
     const noCap = snap.noCap ? new Set(snap.noCap) : null;
     for (const bone of snap.cut) this.hideLimb(bone, !noCap?.has(bone));
     this.data.set(snap.surface, this.extras);
+    if (Gore4.aging && snap.reopened) this.data.set(snap.reopened, this.extras + EXTRA_REOPEN * 4);
     if (this.organsGone & FACE_GEAR) this.setLod(this.lod, true);
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
@@ -2463,6 +2524,7 @@ export class Character implements CharacterInstance {
     this.torsoTrauma.worse = this.torsoTrauma.we = 0;
     this.torsoTrauma.wf = -1;
     this.fullInside = true;
+    this.tissueStepAt = -Infinity;
     this.setBonesFrozen(false);
     this.setShadowActive(true);
     for (const cap of this.activeCaps) {
@@ -2492,7 +2554,7 @@ export class Character implements CharacterInstance {
     this.mesh.castShadow = true;
     if (this.inside) this.showInside(FAR_LOD);
     this.a.bloodPool?.release(this);
-    this.data.fill(0, this.extras, this.extras + EXTRA_ALL * 4);
+    this.data.fill(0, this.extras, this.extras + EXTRA_DRAW * 4);
     this.cavHeight.fill(0);
     this.cavSlow.fill(1);
     this.cavLive = 0;
@@ -2618,12 +2680,15 @@ export class SeveredPart implements SeveredLimb {
       const skel = this.skeleton;
       const bones = this.allBones;
       this.skeletonUpdateFn = () => {
+        if (this.book.stepTissue(this.a.time.elapsed)) this.skeletonDirty = true;
         const sum = poseSum(bones);
-        if (!this.skeletonDirty && this.boneTextureUploaded && sum === this.lastPoseSum) return;
-        this.skeletonDirty = false;
-        this.boneTextureUploaded = true;
-        this.lastPoseSum = sum;
-        protoSkeletonUpdate.call(skel);
+        if (this.skeletonDirty || !this.boneTextureUploaded || sum !== this.lastPoseSum) {
+          this.skeletonDirty = false;
+          this.boneTextureUploaded = true;
+          this.lastPoseSum = sum;
+          protoSkeletonUpdate.call(skel);
+        }
+        if (this.inside?.children.length) stepEdges(this.inside, this.a.time.elapsed);
       };
     }
     this.skeleton.update = this.skeletonUpdateFn;
@@ -2633,6 +2698,7 @@ export class SeveredPart implements SeveredLimb {
     const bone = this.bones[hit.bone];
     if (!bone) return;
     placeWound(this.a, this.book, bone, hit.bone, hit);
+    if (Gore4.aging) reopen(this.data, this.extras, spec, this.a.time.elapsed);
     this.skeletonDirty = true;
     this.showWounds();
   }
@@ -2689,6 +2755,7 @@ export class SeveredPart implements SeveredLimb {
     this.backing!.geometry = this.mesh.geometry;
     this.mesh.castShadow = casts && !on;
     this.backing!.castShadow = casts && on;
+    fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, on);
   }
 
   /** As the body's: the limb goes on burning after it has left it. */
@@ -2733,6 +2800,15 @@ export class SeveredPart implements SeveredLimb {
     const idx = this.extras + EXTRA_FIRE * 4 + 7;
     if (Math.abs(this.data[idx]! - amount) <= SURFACE_EPS) return;
     this.data[idx] = amount;
+    this.skeletonDirty = true;
+  }
+
+  /** Loose pieces borrow their own layer only after a loaded contact.
+   * A recycled layer must stop being sampled even on a frozen skeleton. */
+  setBloodMapLayer(layer: number): void {
+    const i = this.extras + EXTRA_BLOOD_MAP * 4;
+    this.data.fill(0, i, i + 4);
+    this.data[i] = this.a.interior ? layer : 0;
     this.skeletonDirty = true;
   }
 
@@ -2889,6 +2965,7 @@ export class SeveredPart implements SeveredLimb {
   }
 
   release(): void {
+    this.a.bloodPool?.release(this);
     for (const c of this.clones) c.removeFromParent();
     this.clones.length = 0;
     this.kitCharred = false;

@@ -17,7 +17,7 @@ import type { Ctx } from '../core/contracts';
 /** Where a body's vertices go: the batch's own arrays, written in place. */
 export interface FarBuffers {
   position: Float32Array;
-  /** Signed bytes, four a vertex (the fourth unused), as the models store them. */
+  /** Signed bytes, four a vertex. XYZ is the normal. W records the fraction of stain for aging. */
   normal: Int8Array;
   /** Colour and occlusion, four bytes a vertex. */
   color: Uint8Array;
@@ -41,7 +41,9 @@ export interface CorpseSnapshot {
   folded?: number[];
   /** The texels after the bones: wounds, blood, burn, breaks. */
   surface: Float32Array;
-  wounds: { count: number; open: number; limits: Float32Array };
+  /** Bind-space film on recently reopened dry skin. Older snapshots have none. */
+  reopened?: Float32Array;
+  wounds: ReturnType<import('../characters/surfaceWounds').SurfaceWoundBook['save']>;
   /** The wear on its limbs, as the characters keep count of it (theirs to read). */
   worn: object;
   stress: Float32Array;
@@ -127,10 +129,12 @@ export class FarBatch {
   count = 0;
   triangles = 0;
   private readonly tris: Uint32Array;
+  private readonly verts: Uint16Array;
 
   constructor(private readonly ctx: Ctx, readonly slots = FarTuning.slots, private readonly shape: FarShape = FarTuning, private readonly name = 'gore.far') {
     this.used = new Uint8Array(slots);
     this.tris = new Uint32Array(slots);
+    this.verts = new Uint16Array(slots);
   }
 
   /** Built on the first bake (or at load, `warm`), with the first body's far material. */
@@ -266,6 +270,7 @@ export class FarBatch {
     buffers.index.fill(v0, i0 + wrote.indices, i0 + t.slotIndices);
     this.used[slot] = 1;
     this.tris[slot] = wrote.indices / 3;
+    this.verts[slot] = wrote.verts;
     this.triangles += this.tris[slot]!;
     this.count++;
     this.send(slot, wrote.verts);
@@ -291,6 +296,32 @@ export class FarBatch {
     while (this.high > 0 && this.used[this.high - 1] === 0) this.high--;
     this.mesh!.geometry.setDrawRange(0, this.high * t.slotIndices);
     this.mesh!.visible = this.high > 0;
+  }
+
+  /** Advance only the blood component baked by Character.bakeSkin. Quantize the
+   * endpoints separately so skipping intermediate steps gives the same bytes.
+   * Normal.w survives buffer growth. Gear, char and untouched fabric have zero. */
+  dry(slot: number, from: number, to: number): void {
+    const b = this.buffers;
+    if (!b || !this.used[slot] || to <= from) return;
+    const first = slot * this.shape.slotVerts * 4;
+    const end = first + this.verts[slot]! * 4;
+    let lo = end, hi = first;
+    for (let c = first; c < end; c += 4) {
+      const stain = b.normal[c + 3]! / 127;
+      if (stain <= 0) continue;
+      const a = from * stain, z = to * stain;
+      b.color[c] = Math.max(0, b.color[c]! + Math.round(36 * a) - Math.round(36 * z));
+      b.color[c + 1] = Math.min(255, b.color[c + 1]! - Math.round(3 * a) + Math.round(3 * z));
+      b.mat[c] = Math.min(255, b.mat[c]! - Math.round(88 * a) + Math.round(88 * z));
+      if (c < lo) lo = c;
+      hi = c + 4;
+    }
+    if (hi <= lo) return;
+    const a = this.attrs!;
+    a.color.addUpdateRange(lo, hi - lo);
+    a.mat.addUpdateRange(lo, hi - lo);
+    a.color.needsUpdate = a.mat.needsUpdate = true;
   }
 
   private send(slot: number, verts: number): void {

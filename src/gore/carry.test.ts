@@ -14,6 +14,7 @@ import type { Ctx } from '../core/contracts';
 import { createGoreSystem, GoreTuning, type Gore } from './index';
 import { StandTuning } from './stand';
 import { TestDummy } from './testDummy';
+import type { Rag } from './rag';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const at = (c: TestDummy, bone: number) => new THREE.Vector3().setFromMatrixPosition(c.bones[bone]!.matrixWorld);
@@ -102,6 +103,47 @@ function killStanding(x: number, after: number): { c: TestDummy; hips: number[];
 }
 
 describe('dying carries the shots', () => {
+  const ragOf = (c: TestDummy) => (gore as unknown as { owned: Map<TestDummy, { rag: Rag }> }).owned.get(c)!.rag;
+
+  it('carries an offset fall through a live stumble on the same joints without teleporting a bone', () => {
+    const c = spawnLiving(20);
+    const dir = v(0, 0, -1);
+    c.anim.stumble!(dir, 0.6, B.chest);
+    expect(gore.knockdown(c, {
+      velocity: v(0, 0, -2), stumble: { seconds: StandTuning.maxSeconds, budget: 0.8 },
+      hurt: 0.6, lie: 0.6, rise: 1.6, wound: { bone: B.chest, point: at(c, B.chest) },
+    })).toBe(true);
+    for (let i = 0; i < 9; i++) frame(c);
+    const rag = ragOf(c);
+    const before = c.bones.map((_, i) => at(c, i));
+    gore.collapse(c, {
+      duration: 1.1, hit: { bone: B.chest, point: at(c, B.chest), dir, force: 18, across: -0.62 },
+    });
+    expect(ragOf(c)).toBe(rag);
+    expect(rag.muscle!.collapse!.fall!.side).toBeLessThan(0);
+    for (let i = 0; i < before.length; i++) expect(at(c, i).distanceTo(before[i]!)).toBeLessThan(0.001);
+    for (let i = 0; i < 150; i++) frame(c);
+    expect(at(c, B.hips).y).toBeLessThan(0.45);
+  });
+
+  it('keeps a fresh falling target on this side of a thin wall while the feet still have weight', () => {
+    physics.addStaticBox(v(42.6, 1.25, 0), v(0.05, 1.25, 2), null, 'concrete');
+    physics.flushQueries();
+    const c = spawnLiving(42);
+    gore.collapse(c, {
+      duration: 1.1, velocity: v(4, 0, 0),
+      hit: { bone: B.chest, point: at(c, B.chest), dir: v(1, 0, 0), force: 24, across: 0.6 },
+    });
+    const drive = ragOf(c).muscle!.collapse!;
+    expect(drive.fall!.side).toBeGreaterThan(0.5);
+    for (let i = 0; i < 35; i++) {
+      frame(c);
+      expect(drive.ghost.x).toBeLessThan(42.55);
+      expect(at(c, B.hips).x).toBeLessThan(42.55);
+    }
+    expect(drive.ghost.x).toBeGreaterThan(42.1);
+  });
+
   it('a kill on a body catching its balance dies on its feet from where it was, with no jump', () => {
     const { c, hips, pop, standing } = killStanding(0, 12);
     expect(gore.owns(c)).toBe(true);

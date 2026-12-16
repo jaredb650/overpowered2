@@ -12,6 +12,9 @@ import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
 import { CG, isDart, type BloodPuffKind, type CharacterInstance, type Ctx, type DamageInfo, type DecalKind, type RayHit } from '../core/contracts';
+import { BIG_ROOT, DRAG_ASPECT } from '../render/decalSheet';
+import { Gore4 } from '../core/gore4';
+import { WetContacts } from './wetContact';
 import { DevFlags } from '../core/devflags';
 import { clamp, TAU, randomInCone } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
@@ -163,6 +166,8 @@ interface BigRay {
   /** A footprint: how faint, 0..1, and whether it is the left foot's. */
   fade: number;
   left: boolean;
+  /** Maker of a drag or boot print. Negative for a spent second-hand print. */
+  owner: number;
 }
 
 const BIG_KINDS: ReadonlySet<string> = new Set<BigKind>(['burst', 'fan', 'soak', 'sheet', 'drag', 'ring']);
@@ -196,7 +201,7 @@ export class BloodField {
   private queueHead = 0;
   private queueLen = 0;
   private readonly bigs: BigRay[] = Array.from({ length: BloodTuning.maxBig }, () => ({
-    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false,
+    ox: 0, oy: 0, oz: 0, dx: 0, dy: -1, dz: 0, maxDist: 0, size: 0, kind: 'burst' as BigKind | SplatHow | 'print', ax: 0, ay: 0, az: 0, at: 0, minor: false, fade: 0, left: false, owner: 0,
   }));
   private bigLen = 0;
   /** Big stains laid since the last `clear`. For checks. */
@@ -219,6 +224,11 @@ export class BloodField {
   isPouring: ((owner: THREE.Object3D) => boolean) | null = null;
   private readonly drippers: Dripper[] = Array.from({ length: BloodTuning.maxDrippers }, () => ({ x: 0, y: 0, z: 0, start: 0, until: -1, next: 0, every: 1 }));
   private dripperAt = 0;
+  // Independent from the pool budget so dragging bodies never evict pools.
+  private readonly transfers = Array.from({ length: 16 }, () => ({
+    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, half: 0, width: 0, until: -1,
+  }));
+  private transferAt = 0;
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
   private splashes = 0;
   /** Splashes thrown and footprints laid since the last `clear`. For checks. */
@@ -226,6 +236,7 @@ export class BloodField {
   printed = 0;
   private bleederAt = 0;
   private drips = 0;
+  private released = 0;
   private sprays = 0;
   private sheets = 0;
   /** Drops let fall since the last `clear`. For checks. */
@@ -235,6 +246,7 @@ export class BloodField {
 
   /** Stop the old wounds before their bones are hidden or returned to the character pool. */
   forget(char: CharacterInstance, mask?: Uint8Array): void {
+    this.contacts?.forget(char, mask);
     if (!mask) this.volleys.delete(char);
     for (const b of this.bleeders) {
       if (!b.target || b.owner !== char.root) continue;
@@ -252,7 +264,11 @@ export class BloodField {
   private readonly t = new THREE.Vector3();
   private readonly n = new THREE.Vector3();
 
-  constructor(private readonly ctx: Ctx) {}
+  readonly contacts: WetContacts | null;
+
+  constructor(private readonly ctx: Ctx) {
+    this.contacts = Gore4.transfer ? new WetContacts(ctx) : null;
+  }
 
   /** Resets the per-frame raycast budget before pre-update blood raycasts run. */
   resetBudget(): void {
@@ -361,34 +377,70 @@ export class BloodField {
     q.minor = minor;
     q.fade = 0;
     q.left = false;
+    q.owner = 0;
   }
 
   /**
    * A boot print on the floor under `at`, toe along `dir`, `fade` 0 (straight out of the pool) to 1 (the last of the
    * blood). One ray from the budget; dropped when the queue is full.
    */
-  printAt(at: THREE.Vector3, dir: THREE.Vector3, size: number, left: boolean, fade: number): void {
+  printAt(at: THREE.Vector3, dir: THREE.Vector3, size: number, left: boolean, fade: number, walker = 0): void {
     const n = this.bigLen;
     this.bigRay('print', at, DOWN, 0.6, size, dir);
     if (this.bigLen === n) return;
     const q = this.bigs[n]!;
     q.fade = fade;
     q.left = left;
+    q.owner = walker;
   }
 
   /** True where a foot would come down in wet blood: inside a pool, a soaked patch or a fresh burst. */
-  wetAt(x: number, y: number, z: number): boolean {
+  wetAt(x: number, y: number, z: number, clearance = 0.6): boolean {
     const now = this.ctx.time.elapsed;
     for (const w of this.wetSpots) {
       if (now >= w.until) continue;
       const dx = x - w.x, dz = z - w.z;
-      if (dx * dx + dz * dz < w.r * w.r && Math.abs(y - w.y) < 0.6) return true;
+      if (dx * dx + dz * dz < w.r * w.r && Math.abs(y - w.y) < clearance) return true;
+    }
+    if (DevFlags.wetTransfer) {
+      for (const w of this.transfers) {
+        if (now >= w.until) continue;
+        const dx = x - w.x, dz = z - w.z;
+        const t = clamp(dx * w.dx + dz * w.dz, -w.half, w.half);
+        if (Math.abs(y - w.y - t * w.dy) < Math.min(0.18, clearance) && (dx - t * w.dx) ** 2 + (dz - t * w.dz) ** 2 < w.width ** 2) return true;
+      }
     }
     return false;
   }
 
+  /** The wet centre of a drag follows its projected decal, including on slopes.
+   * Use the existing ray result. Prints and player slides never re-wet themselves. */
+  private transfer(point: THREE.Vector3, normal: THREE.Vector3, x: number, z: number, length: number, drag: boolean, owner = 0): void {
+    if (!DevFlags.wetTransfer || normal.y < 0.7 || length < 0.1) return;
+    const into = normal.x * x + normal.z * z;
+    const tx = x - normal.x * into, tz = z - normal.z * into;
+    const horizontal = Math.hypot(tx, tz);
+    if (horizontal < 1e-4) return;
+    const w = this.transfers[this.transferAt]!;
+    this.transferAt = (this.transferAt + 1) % this.transfers.length;
+    w.dx = tx / horizontal;
+    w.dz = tz / horizontal;
+    w.dy = -normal.y * into / horizontal;
+    const projected = length / Math.sqrt(1 + w.dy * w.dy);
+    const offset = drag ? BIG_ROOT.drag * projected : 0;
+    w.x = point.x + offset * w.dx;
+    w.y = point.y + offset * w.dy;
+    w.z = point.z + offset * w.dz;
+    w.half = projected * 0.32;
+    w.width = Math.min(0.29, length * (drag ? 0.32 / DRAG_ASPECT : 0.18));
+    const seconds = BloodTuning.wetFor * (drag ? 0.42 : 0.22);
+    w.until = this.ctx.time.elapsed + seconds;
+    this.contacts?.source(w.x, w.y, w.z, w.width, normal, seconds, _splat.set(x, 0, z), length * 0.32, owner);
+  }
+
   /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
   addWetSpot(x: number, y: number, z: number, r: number): void {
+    this.contacts?.source(x, y, z, r);
     this.wetSpot(x, y, z, r);
   }
 
@@ -509,10 +561,12 @@ export class BloodField {
   }
 
   /** The long smear of a body sliding `length` metres along (moveX, moveZ), from under `at`. */
-  drag(at: THREE.Vector3, moveX: number, moveZ: number, length: number): void {
+  drag(at: THREE.Vector3, moveX: number, moveZ: number, length: number, maker?: object): void {
     this.o.copy(at);
     this.o.y += 0.15;
+    const n = this.bigLen;
     this.bigRay('drag', this.o, DOWN, 0.9, length, this.t.set(moveX, 0, moveZ).normalize());
+    if (maker && this.contacts && this.bigLen > n) this.bigs[n]!.owner = this.contacts.id(maker);
   }
 
   /**
@@ -560,7 +614,7 @@ export class BloodField {
     this.t.set(x, y, z);
     this.n.set(0, 1, 0);
     this.ctx.render.decals.add('bloodPool', this.t, this.n, radius, Math.random() * TAU);
-    this.wetSpot(x, y, z, Math.max(0.2, radius * 0.45));
+    this.addWetSpot(x, y, z, Math.max(0.2, radius * 0.45));
   }
 
   /**
@@ -588,6 +642,7 @@ export class BloodField {
     if (velocity && velocity.lengthSq() > 1e-6) _splat.copy(velocity);
     else _splat.copy(normal).multiplyScalar(-1);
     this.ctx.render.decals.splat(point, normal, 0.12 + 0.3 * Math.sqrt(amount), _splat);
+    if (amount >= 0.4) this.contacts?.source(point.x, point.y, point.z, 0.095 * Math.sqrt(amount), normal, 14);
   }
 
   /**
@@ -616,6 +671,7 @@ export class BloodField {
     const long = Math.max(span / 0.74, Math.min(width * 0.85, span + 0.14));
     _splat.multiplyScalar(5 / span).addScaledVector(normal, -0.5);
     this.ctx.render.decals.splat(_at, normal, long, _splat, how, width);
+    if (width >= 0.11) this.contacts?.source(_at.x, _at.y, _at.z, width * 0.3, normal, 15, _splat, span * 0.35);
     if (normal.y > 0.6 && width >= 0.22) this.wetSpot(_at.x, _at.y, _at.z, Math.max(width * 0.42, 0.16));
   }
 
@@ -625,6 +681,20 @@ export class BloodField {
     this.drips++;
     this.dripped++;
     this.ctx.fx.bloodDrip(point, velocity, size);
+    return true;
+  }
+
+  /** The same ray budget as a drip. Leave capacity for the other bleeders. */
+  shed(point: THREE.Vector3, velocity: THREE.Vector3, size: number): boolean {
+    const r = this.ctx.render;
+    const cheap = r.qualityLevel === 0 || r.dynamicResolution?.starved;
+    if (!DevFlags.shedDrops || !this.ctx.fx?.bloodDrip || this.released >= (cheap ? 1 : 2) ||
+        this.drips >= BloodTuning.dripsPerFrame || !r.camera?.position ||
+        point.distanceToSquared(r.camera.position) > (cheap ? 25 : 81)) return false;
+    this.released++;
+    this.drips++;
+    this.dripped++;
+    this.ctx.fx.bloodDrip(point, velocity, cheap ? Math.min(1.3, size) : size, true);
     return true;
   }
 
@@ -740,16 +810,18 @@ export class BloodField {
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
-  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0): void {
+  smear(point: THREE.Vector3, moveX: number, moveZ: number, size: number, fade = 0, fromBody = false, maker?: object): void {
     if (!this.budgetLeft) return;
     if (!this.cast(point.x, point.y + 0.15, point.z, 0, -1, 0, 0.75)) return;
     const decals = this.ctx.render.decals;
+    if (fromBody) this.transfer(this.hit.point, this.hit.normal, moveX, moveZ, size, false, maker && this.contacts ? this.contacts.id(maker) : 0);
     // `fade`: how much of the blood was already gone from what dragged it (a slide on wet boots), 0..1.
     if (fade > 0 && decals.wipe) decals.wipe(this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ), 0.5 + 0.4 * fade);
     else decals.add('bloodSmear', this.hit.point, this.hit.normal, size, Math.atan2(moveX, moveZ));
   }
 
   update(dt: number): void {
+    this.contacts?.update();
     if (!this.budgetReset) this.rays = 0;
     this.budgetReset = false;
     const budget = BloodTuning.raysPerFrame;
@@ -796,7 +868,7 @@ export class BloodField {
 
     this.updateDroplets(dt);
 
-    this.drips = 0;
+    this.released = this.drips = 0;
     this.sprays = 0;
     this.sheets = 0;
     this.splashes = 0;
@@ -808,6 +880,7 @@ export class BloodField {
       const decals = this.ctx.render.decals;
       if (!decals.placePool || !decals.updatePool) {
         decals.add('bloodPool', this.t.set(p.x, p.y, p.z), this.n.set(p.nx, p.ny, p.nz), p.size, p.rotation);
+        this.contacts?.source(p.x, p.y, p.z, p.size * 0.36, this.n);
         p.nextAt = Infinity;
         continue;
       }
@@ -817,6 +890,7 @@ export class BloodField {
       if (p.handle < 0 || !decals.updatePool(p.handle, diameter, now)) {
         p.handle = decals.placePool(this.t.set(p.x, p.y, p.z), this.n.set(p.nx, p.ny, p.nz), diameter, p.rotation, 1.18, 'death');
       }
+      this.contacts?.source(p.x, p.y, p.z, diameter * 0.5, this.n.set(p.nx, p.ny, p.nz));
       p.nextAt = age >= 1 ? Infinity : now + POOL_STEP;
     }
     this.raysUsed = this.rays;
@@ -829,7 +903,14 @@ export class BloodField {
     const along = this.t.set(q.ax, q.ay, q.az);
     if (q.kind === 'print') {
       if (hit.normal.y < 0.5) return;
-      decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade);
+      if (q.owner && Math.abs(q.oy - hit.point.y - 0.2) > 0.095) return;
+      if (q.owner < 0) {
+        // A transferred print has its own seed and no extra impact sound.
+        decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade, Math.abs(q.ox * 2.37 + q.oz * 4.19) % 1);
+      } else {
+        decals.print?.(hit.point, hit.normal, q.size, along, q.left, q.fade);
+        if (q.owner) this.contacts?.impression(q.owner, hit.point, hit.normal, along, q.size * 0.275, q.size * 0.115, 0.34 * (1 - q.fade));
+      }
       this.printed++;
       return;
     }
@@ -853,6 +934,10 @@ export class BloodField {
     }
     decals.big?.(kind, hit.point, hit.normal, size, along, q.minor);
     this.bigLaid++;
+    if (!q.minor && kind !== 'drag' && hit.normal.y > -0.55) {
+      this.contacts?.source(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.2), hit.normal, floor ? 75 : 22);
+    }
+    if (kind === 'drag' && !q.minor) this.transfer(hit.point, hit.normal, along.x, along.z, size, true, q.owner);
     // A kill's stain on a floor is wet to step in; on a ceiling it can only drip.
     if (floor && !q.minor && kind !== 'drag') this.wetSpot(hit.point.x, hit.point.y, hit.point.z, size * (kind === 'soak' ? 0.34 : 0.22));
     else if (hit.normal.y < -0.6) this.dripFrom(_at.copy(hit.point).addScaledVector(hit.normal, 0.02), 10 + 12 * Math.random(), 0.45);
@@ -884,6 +969,7 @@ export class BloodField {
       _at.copy(this.hit.point);
       _at.y += s * 0.22;
       this.ctx.render.decals.big?.('sheet', _at, this.hit.normal, s, undefined, minor);
+      if (!minor) this.contacts?.source(_at.x, _at.y, _at.z, s * 0.2, this.hit.normal, 22);
       this.bigLaid++;
     }
   }
@@ -1021,6 +1107,7 @@ export class BloodField {
 
   /** Stops transient in-flight droplets, queues, bleeders, drippers, wet spots, and growing pools without resetting counters. */
   sweep(): void {
+    this.contacts?.clear();
     this.volleys = new WeakMap();
     this.life.fill(0);
     this.flying = false;
@@ -1033,6 +1120,8 @@ export class BloodField {
     }
     for (const d of this.drippers) d.until = -1;
     for (const w of this.wetSpots) w.until = -1;
+    for (const w of this.transfers) w.until = -1;
+    this.transferAt = 0;
     for (const p of this.pools) {
       p.nextAt = Infinity;
       p.pending = false;
@@ -1050,7 +1139,7 @@ export class BloodField {
     this.rays = 0;
     this.raysUsed = 0;
     this.budgetReset = false;
-    this.drips = 0;
+    this.released = this.drips = 0;
     this.sprays = 0;
     this.sheets = 0;
     this.splashes = 0;

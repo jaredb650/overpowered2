@@ -16,6 +16,8 @@ import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePelle
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
 import { SLOT8_OLD } from '../weapons/data';
+import { Gore4 } from '../core/gore4';
+import { damageFamily, Family, type DamageFamily } from './damageFamily';
 
 export const WoundTuning = {
   /** The Gore setting. 0 paints blood and leaves bodies whole, 1 is the game as tuned, 2 opens them sooner and wider. */
@@ -228,6 +230,18 @@ function jointFor(bone: number): number {
 }
 
 export class WoundPlanner {
+  private family: DamageFamily = Family.none;
+  private readonly travel = new THREE.Vector3();
+  private cast = false;
+
+  private beginContact(d: DamageInfo, machine: boolean): void {
+    this.family = Gore4.identity && WoundTuning.level > 0 && !machine && d.amount > 0
+      && !d.stab && !d.sliceOpts && !d.headBurst && !d.deathSeize && (!d.surface || d.surface.part === -1)
+      ? damageFamily(d) : Family.none;
+    if (this.family) this.travel.copy(d.dir);
+    this.cast = false;
+  }
+
   /** Whether the last hit on a body broke a limb. */
   broke = false;
   /** The katana's gash this hit drew along the blade's line (bladeGash.ts), for gore to bleed from its lips; `gashed` if it did. */
@@ -282,7 +296,17 @@ export class WoundPlanner {
     _hit.along = length > 0 && (kind === WoundKind.gash || kind === WoundKind.hole || kind === WoundKind.exit || kind === WoundKind.sear) ? _along : undefined;
     _hit.length = length;
     _hit.maxRadius = maxRadius;
+    _hit.family = this.family || undefined;
+    _hit.travel = this.family ? this.travel : undefined;
     on.wound(_hit);
+    // One release per contact. Exits, blast fragments and bone marks have
+    // their own surface treatments but don't multiply the particle burst.
+    if (this.family && !this.cast) {
+      this.cast = true;
+      this.ctx.fx?.castFlecks?.(_hit);
+    }
+    _hit.family = undefined;
+    _hit.travel = undefined;
     _hit.maxRadius = undefined;
     _hit.surface = undefined;
     if (
@@ -506,6 +530,31 @@ export class WoundPlanner {
     this.cut(char, WoundKind.burn, bone, point, this.inward(info, char.bones, bone, point, _n), rand(0.05, 0.09) * size, 0.04, 1);
   }
 
+  /** Roadkill, treads and shock often supply the actor's centre. Find the
+   * facing capsule without giving the damage event a bone or adding strain,
+   * entry/exit, blood sources or a new reaction. A miss leaves nothing. */
+  private surfaceOnly(char: CharacterInstance, info: RigInfo, d: DamageInfo, bone: number, point: THREE.Vector3,
+                      size: number, severity: number): void {
+    if (!this.family || d.dir.lengthSq() < 0.5) return;
+    if (bone < 0) {
+      _dir.copy(d.dir).normalize();
+      const o = _from.copy(point).addScaledVector(_dir, -3);
+      markSevered(info, char.severed, _skip);
+      if (this.family === Family.vehicle && isHumanoidRig(info.rig)) _skip.fill(1, B.upperArmL, B.handR + 1);
+      if (!rayBones(info, char.bones, _skip, o.x, o.y, o.z, _dir.x, _dir.y, _dir.z, 6)) return;
+      bone = boneRay.bone;
+      boneRayContact(o.x, o.y, o.z, _dir.x, _dir.y, _dir.z, _p, _n);
+      point = _p;
+    }
+    if (!char.bones[bone]) return;
+    char.bones[bone]!.updateWorldMatrix(true, false);
+    const arc = this.family === Family.energy;
+    const scale = 0.74 + 0.4 * clamp(severity, 0, 1);
+    const radius = arc ? 0.043 : this.family === Family.vehicle ? 0.134 : 0.085;
+    this.cut(char, arc ? WoundKind.burn : WoundKind.graze, bone, point, this.inward(info, char.bones, bone, point, _n),
+      radius * size * scale, 0.026, 0.52, 0, undefined, d.surface);
+  }
+
   /** Works a limb toward breaking, and breaks it. */
   private strain(char: CharacterInstance, info: RigInfo, bone: number, load: number, size: number): void {
     if (WoundTuning.level === 0 || !isHumanoidRig(char.rig) || !(isArmBone(bone) || isLegBone(bone))) return;
@@ -564,8 +613,11 @@ export class WoundPlanner {
     const info = rigInfo(char.rig);
     const size = (char.rig.height / 1.85) ** 0.7;
     const machine = this.isMachine(char);
+    this.beginContact(d, machine);
     switch (d.type) {
       case 'shock':
+        this.surfaceOnly(char, info, d, bone, point, size, severity);
+        return;
       case 'true':
         return;
       case 'explosive':
@@ -577,7 +629,10 @@ export class WoundPlanner {
       default:
         break;
     }
-    if (bone < 0) return;
+    if (bone < 0) {
+      if (d.type === 'melee' || d.type === 'crush') this.surfaceOnly(char, info, d, bone, point, size, severity);
+      return;
+    }
     char.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') {
       // A stab wound (gore/stabHole.ts): katana thrusts in the trunk or limbs (scaled to limb size), or explicit execution
@@ -676,8 +731,9 @@ export class WoundPlanner {
           const w = _world[j]!;
           if ((w.x - s.x) ** 2 + (w.y - s.y) ** 2 + (w.z - s.z) ** 2 <= reach2) thick = Math.max(thick, capRadius(blast.info!, w.bone));
         }
+        // The cluster centre spans several surfaces. Use it for a single contact without claiming a precise skin hit.
         on.cavitate!(s.bone, _p.set(s.x, s.y, s.z), _dir.set(s.dx, s.dy, s.dz), undefined, pulseHeight(on, s.bone, _cav.height), width,
-          CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold);
+          CavitationTuning.reach * blast.size, cavityGirth(width, thick), hold, 1, true);
       }
       blast.on = null;
       blast.info = null;
@@ -722,6 +778,7 @@ export class WoundPlanner {
   /** A hit on a loose limb: holes, but nothing left to break. */
   onLimb(limb: Flesh, info: RigInfo, d: DamageInfo, bone: number, point: THREE.Vector3, machine = false): void {
     if (d.type === 'fire' || d.type === 'shock' || d.type === 'true' || d.type === 'explosive') return;
+    this.beginContact(d, machine);
     const size = (info.rig.height / 1.85) ** 0.7;
     limb.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') this.gash(limb, info, d, bone, point, 0.4, size);

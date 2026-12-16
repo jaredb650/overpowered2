@@ -617,3 +617,39 @@ describe('a ragdoll meets itself (the owner: "torsos spin into their own bodies"
     gore.clear();
   });
 });
+
+it('steps on the contacted side without spending a second balance cost, then settles on two feet', () => {
+  gore.clear();
+  const o = spawn(-10, -20);
+  expect(take(o)).toBe(true);
+  const advance = () => {
+    ctx.time.tick(1 / 60);
+    step(o, ctx.time.dt, false);
+    gore.prePhysics(ctx.time.dt);
+    physics.step(ctx.time.dt);
+    gore.update();
+    o.c.root.updateMatrixWorld(true);
+  };
+  for (let i = 0; i < 30; i++) advance();
+  const rag = ragOf(o.c);
+  const stand = rag.muscle!.collapse!.stand!;
+  const dir = v(0, 0, -1), point = at(o.c, B.chest).add(v(0, 0.08, 0.12));
+  const keep = at(o.c, B.footR), stepper = at(o.c, B.footL);
+  gore.knockdown(o.c, {
+    impulses: [{ bone: B.chest, point, impulse: dir.clone().multiplyScalar(14) }], cost: 0.06,
+    react: { bone: B.chest, dir, point, flinch: 1.05, hold: 0, guard: 0, kind: 'bullet', lateral: 0.09 },
+  });
+  const budget = stand.budget;
+  let raised = 0, support = 0;
+  for (let i = 0; i < 110; i++) {
+    advance();
+    raised = Math.max(raised, at(o.c, B.footL).y - stepper.y);
+    support = Math.max(support, at(o.c, B.footR).y - keep.y);
+    expect(stand.budget).toBeGreaterThanOrEqual(budget - 1e-6);
+  }
+  expect(raised).toBeGreaterThan(0.04);
+  expect(support).toBeLessThan(0.025);
+  expect(at(o.c, B.footL).distanceTo(stepper)).toBeLessThan(0.035);
+  expect(gore.downed(o.c)?.led).toBe(true);
+  gore.clear();
+});

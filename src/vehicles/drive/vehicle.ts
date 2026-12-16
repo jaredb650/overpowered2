@@ -33,6 +33,7 @@ import { HYBRID_HMG_AGL, VULCAN_AA } from './guns';
 import { buildVehicleModel, syncTracks, type VehicleModelRig } from './models';
 import { mountOfVehicle, type OrdnanceEventKind } from '../../enemies/aiWorld';
 import { createPhysicsState, stepVehiclePhysics } from './physics';
+import { TireTransfer } from './tireTransfer';
 import { carry, type Carrier } from '../../weapons/hold';
 import { Crumple } from './impact';
 import { ContractorRider } from './contractor';
@@ -272,6 +273,7 @@ export class DriveableVehicle {
   private mouseIdleTimer = 0;
   private disposed = false;
   private readonly crumple = new Crumple();
+  private readonly tires: TireTransfer;
 
   constructor(
     private readonly ctx: Ctx,
@@ -301,6 +303,7 @@ export class DriveableVehicle {
       this.phys.rotorAngle = this.capturedFrame.rotorMain.rotation.y;
     }
     this.model = buildVehicleModel(id, materials, this.captured, opts?.groundRoot, this.capturedFrame);
+    this.tires = new TireTransfer(this.def, this.model);
     if (opts?.groundRoot) {
       this.turretYaw = this.model.turret?.rotation.y ?? 0;
       this.turretPitch = -(this.model.barrel?.rotation.x ?? 0);
@@ -2751,6 +2754,7 @@ export class DriveableVehicle {
   }
 
   private stepEffects(dt: number, occupied: boolean): void {
+    this.tires.update(this.ctx, this.phys);
     const showBoost = this.phys.boosting || this.phys.dumpBurnTimer > 0 || (this.def.category === 'jet' && occupied && !this.phys.vtolMode);
     for (const g of this.model.boostGlow) {
       g.visible = showBoost;

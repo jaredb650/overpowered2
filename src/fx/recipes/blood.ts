@@ -1,3 +1,4 @@
+import { DevFlags } from '../../core/devflags';
 import * as THREE from 'three';
 import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
@@ -225,7 +226,8 @@ export function bloodPuff(
   const mult = bloodPuffMult(kind);
   const spreadMult = clamp(0.45 + 0.55 * mult, 0.45, 1.85);
   const w = clamp(weight, 0, 1);
-  const half = (PUFF.half + PUFF.heavy * w) * scale * mult;
+  const pellet = DevFlags.liquidSheets && kind === 'shotgun' && scale < 0.9;
+  const half = (PUFF.half + PUFF.heavy * w) * scale * mult * (pellet ? 0.62 : 1);
   const life = PUFF.life + PUFF.lifeHeavy * w;
   const mistOpacity = clamp((0.44 + 0.14 * w) * clamp(scale, 0.85, 1.15), 0.36, 0.60);
   // Stand slightly off the skin toward the gun so the body mesh never clips half of the entry burst.
@@ -235,6 +237,7 @@ export function bloodPuff(
   const z = position.z - dir.z * off;
   const v = PUFF.drift * (0.75 + 0.65 * w);
   const arterial = kind === 'headshot' || kind === 'headburst' || kind === 'limb' || major;
+  const moving = scale >= 0.9 && core.liquid?.launch(position, dir, w, half, kind);
   const b = core.blood.begin(core.bloodNow, -1e6, null, arterial ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
 
   if (kind === 'gib') {
@@ -312,7 +315,11 @@ export function bloodPuff(
   if (kind === 'blowout') {
     // Torso blowout: huge directional arterial liquid rupture + billowing exit cloud erupting out the cavity.
     const bScale = clamp(scale, 1.0, 2.1) * mult;
-    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12, dir.x * 5.6 * spreadMult, dir.y * 5.6 * spreadMult + 0.65, dir.z * 5.6 * spreadMult, 0.82 * bScale, 0.44, 4.0, 0.96, 0);
+    // The actual sheet owns the dense middle when one was launched.
+    // Drive the lower-frequency mist to either side of it, with the
+    // same record count and random draws as the fallback.
+    const spread = moving ? 1 / Math.max(0.28, Math.hypot(dir.x, dir.z)) : 0;
+    b.splash(position.x + dir.x * 0.12, position.y + dir.y * 0.12, position.z + dir.z * 0.12, dir.x * 5.6 * spreadMult, dir.y * 5.6 * spreadMult + 0.65, dir.z * 5.6 * spreadMult, (moving ? 0.55 : 0.82) * bScale, moving ? 0.23 : 0.44, 4.0, moving ? 0.68 : 0.96, 0);
     for (let i = 0; i < 3; i++) {
       const spd = rand(4.0, 8.2) * spreadMult;
       b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
@@ -321,18 +328,22 @@ export function bloodPuff(
         position.y + (dir.y * rand(0.10, 0.38) + rand(-0.16, 0.22)) * spreadMult,
         position.z + (dir.z * rand(0.16, 0.54) + rand(-0.22, 0.22)) * spreadMult,
         dir.x * spd + rand(-2.4, 2.4) * spreadMult, dir.y * spd + rand(-0.4, 1.8) * spreadMult, dir.z * spd + rand(-2.4, 2.4) * spreadMult,
-        rand(0.56, 0.98) * bScale, rand(0.36, 0.58), rand(3.8, 5.2), rand(0.86, 0.96), i * 0.010,
+        rand(0.56, 0.98) * bScale * (moving ? 0.72 : 1), rand(0.36, 0.58) * (moving ? 0.67 : 1),
+        rand(3.8, 5.2), rand(0.86, 0.96) * (moving ? 0.72 : 1), i * 0.010,
       );
     }
     for (let i = 0; i < 8; i++) {
       const spd = rand(2.8, 7.2) * spreadMult;
+      const side = spread * (i % 2 === 0 ? 1 : -1) * (3.6 - i * 0.24);
       b.setTone(i < 2 ? BLOOD_TONE.venous : i < 5 ? BLOOD_TONE.wound : BLOOD_TONE.arterial);
       b.puff(
         position.x + (dir.x * rand(0.18, 0.82) + rand(-0.30, 0.30)) * spreadMult,
         position.y + (dir.y * rand(0.12, 0.60) + rand(-0.22, 0.36)) * spreadMult,
         position.z + (dir.z * rand(0.18, 0.82) + rand(-0.30, 0.30)) * spreadMult,
-        dir.x * spd + rand(-2.4, 2.4) * spreadMult, dir.y * spd + rand(0.15, 2.4) * spreadMult, dir.z * spd + rand(-2.4, 2.4) * spreadMult,
-        rand(0.70, 1.32) * bScale, rand(1.15, 1.85), rand(2.2, 3.4), rand(0.32, 0.48), i * 0.015,
+        dir.x * spd + rand(-2.4, 2.4) * spreadMult + dir.z * side, dir.y * spd + rand(0.15, 2.4) * spreadMult,
+        dir.z * spd + rand(-2.4, 2.4) * spreadMult - dir.x * side,
+        rand(0.70, 1.32) * bScale * (moving ? 0.52 : 1), rand(1.15, 1.85) * (moving ? 0.62 : 1),
+        rand(2.2, 3.4), rand(0.32, 0.48) * (moving ? 0.56 : 1), i * 0.015,
       );
     }
     b.setTone(BLOOD_TONE.arterial);
@@ -348,10 +359,15 @@ export function bloodPuff(
     return;
   }
 
+  // Small satellite puffs and scripted effects keep their old web. Open the
+  // primary sheet across the silhouette and clear the centre faster.
+  const sheet = DevFlags.liquidSheets && (kind === 'bullet' || kind === 'shotgun') && scale >= 0.9;
+  const fanScale = sheet && kind === 'shotgun' ? 1.12 : 1.05;
   // Primary entry burst: crisp liquid blood tendrils tearing outward (Record 0) + wispy dark-oxblood mist behind it.
-  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5), half * 1.05, life * 0.72, PUFF.drag * 0.9, 0.94);
+  b.splash(x, y, z, -dir.x * (v * 1.15) + rand(-0.5, 0.5), 0.35 - dir.y * v, -dir.z * (v * 1.15) + rand(-0.5, 0.5),
+    half * fanScale * (moving ? 0.76 : 1), life * (moving ? 0.42 : 0.72), PUFF.drag * 0.9, moving ? 0.55 : 0.94, 0, sheet);
   b.setTone(BLOOD_TONE.wound);
-  b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * 1.18, life * 1.25, PUFF.drag * 0.70, mistOpacity, 0.006);
+  b.puff(x, y, z, -dir.x * (v * 0.85) + rand(-0.35, 0.35), 0.38 - dir.y * (v * 0.85), -dir.z * (v * 0.85) + rand(-0.35, 0.35), half * (sheet ? 1.02 : 1.18), life * (sheet ? 0.82 : 1.25), PUFF.drag * 0.70, mistOpacity * (sheet ? 0.68 : 1), 0.006);
 
   if (kind === 'headshot' || kind === 'headburst' || kind === 'limb') {
     // Headshots, head bursts, and limb bursts erupt in a sharp arterial tendril crown + billowing oxblood mist + directional exit cone.
@@ -380,15 +396,18 @@ export function bloodPuff(
     if (scale >= 0.9) {
       for (let i = 0; i < 2; i++) {
         b.setTone(i === 0 ? BLOOD_TONE.wound : BLOOD_TONE.venous);
+        // Peel the two lobes apart in world space, leaving a sightline
+        // through the middle as the first sheet breaks.
+        const side = sheet ? (i === 0 ? -3.4 : 3.4) : 0;
         b.splash(
           x + rand(-0.16, 0.16), y + rand(-0.12, 0.16), z + rand(-0.16, 0.16),
-          -dir.x * (v * 0.95) + rand(-1.6, 1.6), 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6),
-          half * rand(0.98, 1.32), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1),
+          -dir.x * (v * 0.95) + rand(-1.6, 1.6) + dir.z * side, 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6) - dir.x * side,
+          half * rand(0.98, 1.32) * (sheet ? 0.78 : 1), life * rand(0.75, 1.0), 4.8, 0.92, 0.008 * (i + 1), sheet,
         );
         b.puff(
           x + rand(-0.18, 0.18), y + rand(-0.14, 0.18), z + rand(-0.18, 0.18),
           -dir.x * (v * 0.85) + rand(-1.5, 1.5), 0.48 + rand(-0.35, 0.85), -dir.z * (v * 0.85) + rand(-1.5, 1.5),
-          half * rand(1.05, 1.44), life * rand(1.35, 1.75), 3.6, mistOpacity * 0.86, 0.014 * (i + 1),
+          half * rand(1.05, 1.44) * (sheet ? 0.74 : 1), life * rand(1.35, 1.75) * (sheet ? 0.68 : 1), 3.6, mistOpacity * (sheet ? 0.43 : 0.86), 0.014 * (i + 1),
         );
       }
       b.setTone(BLOOD_TONE.wound);
@@ -408,7 +427,8 @@ export function bloodPuff(
     const ex = position.x + dir.x * 0.20;
     const ey = position.y + dir.y * 0.20;
     const ez = position.z + dir.z * 0.20;
-    b.splash(ex, ey, ez, dir.x * (v * 2.3), dir.y * (v * 2.3) + 0.45, dir.z * (v * 2.3), half * 1.24, life * 0.85, 4.4, 0.94, 0.008);
+    b.splash(ex, ey, ez, dir.x * (v * 2.3), dir.y * (v * 2.3) + 0.45, dir.z * (v * 2.3),
+      half * (moving ? 0.91 : 1.24), life * (moving ? 0.55 : 0.85), 4.4, moving ? 0.69 : 0.94, 0.008);
     b.setTone(BLOOD_TONE.venous);
     b.puff(ex, ey, ez, dir.x * (v * 1.7), dir.y * (v * 1.7) + 0.45, dir.z * (v * 1.7), half * 1.38, life * 1.48, 3.4, mistOpacity * 0.90, 0.014);
     b.setTone(BLOOD_TONE.wound);
@@ -551,8 +571,21 @@ function sprayFan(
  * One drop falling from a wound, a gib or a body: a short bead that lands and leaves a spot a few centimetres across.
  * `velocity` is what it leaves with, which off a still body is next to nothing. One floor ray.
  */
-export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1): void {
+export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1, released = false): void {
   const { x, y, z } = position;
+  if (released && velocity) {
+    // Keep cast-off droplets independent of the game's random sequence.
+    // One ray or nav sample beneath the estimated endpoint of the short arc.
+    const { x: vx, y: vy, z: vz } = velocity;
+    const floor = core.floorAt(x + 0.34 * vx, y, z + 0.34 * vz);
+    const seed = Math.abs(x * 5.1 - z * 9.7 + y * 7.3) % 1;
+    const half = DRIP_HALF * clamp(size, 0.8, 2.2);
+    const b = core.blood.begin(core.bloodNow, floor, null, BLOOD_TONE.venous, -9.81);
+    const l = b.add(x, y, z, vx, vy, vz, half, 0.046, 0.38, 0, 1.3, 0.50 + seed * 0.23);
+    core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * DRIP_STAIN, 'drop', seed);
+    if (size > 1.35) b.add(x, y, z, vx * 0.69, vy * 0.77, vz * 0.69, half * 0.56, 0.023, 1, 0.016, 1.3, seed);
+    return;
+  }
   const half = DRIP_HALF * clamp(size, 0.3, 3) * rand(0.75, 1.25);
   const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, strandTone(BLOOD_TONE.venous, half));
   const l = b.add(x, y, z, velocity?.x ?? 0, (velocity?.y ?? 0) - 0.2, velocity?.z ?? 0, half, 0.035, 0.3);

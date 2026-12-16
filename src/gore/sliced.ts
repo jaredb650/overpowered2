@@ -30,7 +30,7 @@ import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type P
 import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
 import { buildSliceWalkMesh, SliceSeamBleed, type SliceBloodGroup, type SliceWalkMesh } from './sliceSeamBleed';
 import { CleaveBuild, CleaveHold, cleavedPlates, CleaveTuning, disposeSplits, splitGeometry, type CleaveDeps, type CleaveFrame, type PlateSplits } from './cleave';
-import { isInstantChopSlice } from '../audio/severSound';
+import { isClaymoreSource, isInstantChopSlice, isKatanaSource } from '../audio/severSound';
 
 const HB = HumanoidBone;
 
@@ -407,6 +407,8 @@ const _hubV = new THREE.Vector3();
 
 /** A half or a trunk piece. It can burn (`BurningPiece`: gore/fire.ts), drawn charred by its instance colour. */
 export class Half implements BurningPiece {
+  /** Ordinary wet separation only. Held and execution cuts own their timing. */
+  pullsFilm = false;
   body: RAPIER.RigidBody | null = null;
   emitter: EmitterHandle | null = null;
   /** Real clipped internal anatomy child mesh (skeleton, organs, bowel, skull/jaw/teeth) when open-cavity slicing ran. */
@@ -3627,6 +3629,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const half = new Half(mesh, side);
     half.born = now;
     half.cutFace = !burn && !machine;
+    half.pullsFilm = half.cutFace && !still && !damage.flurrySlice && char < FireTuning.sootFrom &&
+      (isKatanaSource(damage.source) || isClaymoreSource(damage.source));
     half.splitAt = splitAt;
     half.body = body;
     half.ccd = true;

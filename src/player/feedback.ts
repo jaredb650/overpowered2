@@ -97,6 +97,9 @@ export class MovementFeedback {
   };
   private readonly stepOpts: PlayOptions = { volume: 1, pitch: 1, pitchJitter: 0.08 };
   private readonly squelchOpts: PlayOptions = { volume: 1, pitch: 1.12, pitchJitter: 0.12 };
+  private readonly filmStep: PlayOptions = { pitchJitter: 0 };
+  private wetStepAt = -Infinity;
+  private inExecution = false;
 
   constructor(private readonly ctx: Ctx, private readonly player: Player) {}
 
@@ -142,6 +145,26 @@ export class MovementFeedback {
         audio.play('dash');
         render.post.radialBlur(0.3, 0.16);
         fx.dashStreaks(p.eye, e.dir);
+      }),
+      events.on('execution:start', () => { this.inExecution = true; }),
+      events.on('execution:end', () => { this.inExecution = false; }),
+      events.on('player:wetStep', e => {
+        // The old nearby gib cue already owns that step. The residue
+        // follows the boot beyond its radius and past the initial splash.
+        const now = this.ctx.time.elapsed;
+        if (!p.grounded || !p.alive || p.wallRunning || p.speed < 0.2 || this.inExecution ||
+            this.ctx.time.paused || now < this.wetStepAt || (!e.sliding && this.onGore())) return;
+        const load = clamp(e.load);
+        if (!(load > 0.07)) return;
+        this.wetStepAt = now + 0.108;
+        const k = clamp(p.speed / MOVE.runSpeed, 0.3, 1.2);
+        const o = this.filmStep;
+        o.volume = k * (e.sliding ? 0.84 : p.crouched ? 0.34 : 0.68) * load * (e.inPool ? 1 : 0.68);
+        o.variant = (e.inPool ? 0 : 2) + (e.left ? 1 : 0);
+        o.pitch = (e.sliding ? 0.87 : 1.26 - 0.22 * load) + (e.left ? 0.04 : 0);
+        o.duration = e.sliding ? 0.32 : 0.055 + 0.12 * load;
+        o.delay = e.inPool ? 0 : 0.026;
+        audio.play('wet_squelch', o);
       }),
       events.on('player:slide', e => {
         if (e.active) {
@@ -652,6 +675,8 @@ export class MovementFeedback {
   }
 
   reset(): void {
+    this.wetStepAt = -Infinity;
+    this.inExecution = false;
     this.silenceSlide();
     this.stopLoops();
     this.lastStride = Math.floor(this.player.stridePhase);

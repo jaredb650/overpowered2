@@ -22,6 +22,8 @@
  * sheet alone. One shader with every shape in it took 2.7 s to compile; five small ones compile in the background, one
  * after another, and nothing waits on them (`TextureBaker.bakeParts`).
  */
+import { DevFlags } from '../../core/devflags';
+
 const COMMON = /* glsl */ `
 float angularNoise(float a, int cycles, uint seed) {
   // Gradient noise around a circle, so it closes on itself.
@@ -172,6 +174,7 @@ void bloodOut(Blood b, float gain, vec2 p, inout Surf s) {
 `;
 
 const DROPS = /* glsl */ `
+${DevFlags.wetLandings ? '#define OP2_WET_LANDINGS' : ''}
 void cellDrop(vec2 p, uint seed, int v, inout Blood b) {
   vec2 o = vec2(0.0);
   if (v == 0) {
@@ -211,9 +214,23 @@ void cellOval(vec2 p, uint seed, int v, inout Blood b) {
     // About 45 degrees: a fat oval whose far edge has broken into scallops and short spines.
     vec2 c = vec2(-0.14, 0.0);
     vec2 q = vec2((p.x - c.x) / 1.45, p.y - c.y);
+    #ifdef OP2_WET_LANDINGS
+    // The short oval is by far the most common shape on the floor. Its
+    // narrow spines vanished in the first mip. Feed the leading edge from
+    // a smaller, thicker heel, keeping the edge and thrown beads separate.
+    q.x += 0.41 * q.y * q.y;
+    q.y *= 1.0 + 0.48 * q.x;
+    float body = bRound(q, vec2(0.0), 0.296, 0.24, 14, 0.38, 0.4, seed);
+    float tongue = bTear(p, vec2(0.17, 0.055), vec2(0.976, 0.218), 0.100, 1.8, 0.33);
+    wet(b, bSmax(body, tongue, 0.08), 1.0, 0.38);
+    wet(b, spines(p, c, 23, 0.288, 0.82, 0.047, 1.65, 0.76, BX, 0.0, 1.24, seed + 4u), 0.76, 0.105);
+    spatter(b, p, c, vec2(0.21, 0.0), vec2(0.70, 0.57), 0.0, 12, 0.68, 0.062, 1.84, BX, 0.42, 0.0, seed + 5u);
+    b.haze = 0.37 * (1.0 - smoothstep(0.23, 0.84, length(p - vec2(0.18, 0.0))));
+    #else
     wet(b, bRound(q, vec2(0.0), 0.36, 0.05, 16, 0.12, 1.0, seed), 1.0, 0.14);
     wet(b, spines(p, c, 44, 0.34, 0.95, 0.022, 1.8, 0.7, BX, 0.0, 0.6, seed + 4u), 0.7, 0.05);
     spatter(b, p, c, vec2(0.3, 0.0), vec2(0.65, 0.5), 0.0, 16, 0.5, 0.03, 2.2, BX, 0.0, 0.8, seed + 5u);
+    #endif
   } else if (v == 1) {
     // About 20 degrees: a tadpole, and the drop its tail threw off.
     wet(b, bTear(p, vec2(-0.42, 0.0), BX, 0.2, 2.1, 0.62), 1.0, 0.11);

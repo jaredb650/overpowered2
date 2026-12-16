@@ -253,6 +253,8 @@ interface Pending {
 interface Skinned {
   root?: THREE.Object3D;
   skeleton?: THREE.Skeleton;
+  /** The short surface response can outlive the last moving bone. */
+  stepTissue?(): boolean;
   bones: readonly THREE.Bone[];
 }
 
@@ -291,6 +293,8 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
     return;
   }
   if (skeleton[STILL]) return;
+  // Character installs its own upload callback. Restore it when the skeleton wakes.
+  const previous = Object.hasOwn(skeleton, 'update') ? skeleton.update : undefined;
   const root = source.root ?? source.bones[0]?.parent ?? null;
   // Once more as it lies, so what is sent is the pose it stopped in.
   root?.updateMatrixWorld(true);
@@ -312,7 +316,8 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
     restoreRoot();
     if (skeleton[STILL]) {
       delete skeleton[STILL];
-      delete (skeleton as { update?: unknown }).update;
+      if (previous) skeleton.update = previous;
+      else delete (skeleton as { update?: unknown }).update;
     }
   };
 
@@ -347,9 +352,10 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
       skeleton.update();
       return;
     }
+    const moving = source.stepTissue?.();
     let sum = 0;
     for (let i = from; i < data.length; i++) sum += data[i]! * ((i & 7) + 1);
-    if (sum === wrote) return;
+    if (!moving && sum === wrote) return;
     wrote = sum;
     skeleton.boneTexture!.needsUpdate = true;
   };

@@ -2,12 +2,14 @@
  * Wound maths shared by the skin and by what lies under it. The skin decides where it stops. The inside decides how
  * dark it is, and which layer shows.
  */
-import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
+import { MAX_WOUNDS, STAIN_MARGIN, STAIN_RADII, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 import { WEAR_REGIONS, WEAR_TEXELS, WearKind } from './wear';
 import { CRANIAL_PROFILE } from './cranialProfile';
 import { BAND_SIDE, MAX_OPENS, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenDepth, OpenShape } from './open';
 import { HumanoidBone, humanoidRig } from '../rig';
 import { DevFlags } from '../../core/devflags';
+import { Gore4 } from '../../core/gore4';
+import { TISSUE_PATCHES, TISSUE_TEXELS } from './tissueField';
 import { BALLOON_PEAK, CavitationTuning } from '../../gore/cavitation';
 
 /** Extra texels after the bone matrices. */
@@ -68,7 +70,17 @@ export const EXTRA_CAV = EXTRA_TEXELS;
 export const CAV_PULSES = 3;
 export const CAV_TEXELS = 3;
 /** Every extra texel a body uses, the swells included. */
-export const EXTRA_ALL = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
+export const EXTRA_STRATA = EXTRA_CAV + CAV_PULSES * CAV_TEXELS;
+// Derived at a surface edit or restore, using existing space after the transient swells.
+/** Per-mark tangent, material family, repeat stage and world contact time. */
+export const EXTRA_IDENTITY = EXTRA_STRATA + MAX_WOUNDS;
+/** Reopened dry surface. Four contact times followed by a point/radius and inward normal/region per site. */
+export const EXTRA_REOPEN = EXTRA_IDENTITY + MAX_WOUNDS;
+export const REOPEN_SITES = 4;
+export const EXTRA_ALL = EXTRA_REOPEN + 1 + REOPEN_SITES * 2;
+/** Transient offsets follow all copied records. Never bake a moving frame. */
+export const EXTRA_BEND = EXTRA_ALL + TISSUE_PATCHES * TISSUE_TEXELS;
+export const EXTRA_DRAW = EXTRA_BEND + MAX_WOUNDS / 4;
 
 /**
  * What a burn point's w says. 0: an empty slot. 1 to 2: a plain point, `1 + start`, where `start` is how far fire had
@@ -141,6 +153,29 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_HOLE ${K.hole}
 #define OP2_CHANNEL ${WoundRegion.channel * 8}
 #define OP2_CRANIAL ${WoundRegion.cranial * 8}
+#define OP2_IMPACT ${WoundRegion.impact * 8}
+#define OP2_TEAR_SHIFT ${TEAR_SHIFT}
+#define OP2_TEAR_STEP ${TEAR_STEP.toFixed(4)}
+${Gore4.tissue ? '#define OP2_TISSUE' : ''}
+#ifdef OP2_TISSUE
+#define OP2_STRATA_BASE ${EXTRA_STRATA}
+#ifdef OP2_TORN_SURFACES
+varying float vLimbBlend;
+#endif
+// Same fixed winding as tissueField.frame. At the centre atan(0,0) is undefined.
+float op2Sector(vec3 off, vec3 axis) {
+  vec3 x = normalize(cross(abs(axis.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0), axis));
+  vec2 d = vec2(dot(off, x), dot(off, cross(x, axis)));
+  return dot(d, d) > 1e-12 ? mod(atan(d.y, d.x) * 1.273239545 + 8.0, 8.0) : 0.0;
+}
+float op2SplitAt(int bits, float f) {
+  int i = int(f);
+  return mix(float((bits >> i) & 1), float((bits >> ((i + 1) & 7)) & 1), smoothstep(0.0, 1.0, fract(f)));
+}
+float op2Split(int bits, vec3 off, vec3 axis) {
+  return op2SplitAt(bits, op2Sector(off, axis));
+}
+#endif
 #define OP2_EXIT ${K.exit}
 #define OP2_CRATER ${K.crater}
 #define OP2_GASH ${K.gash}
@@ -150,6 +185,14 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_SEAR ${K.sear}
 #define OP2_STAIN_RADII ${STAIN_RADII.toFixed(3)}
 #define OP2_STAIN_MARGIN ${STAIN_MARGIN.toFixed(3)}
+#ifdef OP2_PUNCTURE_LINING
+// Narrow punctures in a limb can look past the interior mesh and
+// straight onto another layer of cloth. Leave stump caps open.
+float op2LimbLining(int region, float radius) {
+  if (region == ${WoundRegion.trunk} || region == ${WoundRegion.all}) return 0.0;
+  return 1.0 - smoothstep(0.023, 0.035, radius);
+}
+#endif
 // Every model's bone texture is the same size, which spares each fetch an integer divide.
 vec4 op2Extra(int i) {
   int t = uExtraBase + i;
@@ -167,6 +210,16 @@ float op2RunWet(vec3 d, float wet) {
 // Distance from the wound's line, in metres and measured square to its axis, so that a gash follows a curved body
 // when its two ends are only a chord across it. Writes how far below the entry point p lies, and the offset from
 // the line. The radius narrows to nothing at the ends of a gash.
+#if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+// A small patch near a bent joint can span both independently rotating
+// segments. Measure distance along the binding as well as in the rest pose.
+float op2BoundRadius(int mark, float dist) {
+  float pin = op2Extra(${EXTRA_BEND} + (mark >> 2))[mark & 3];
+  if (pin <= 0.0) return dist;
+  float slip = max(0.0, abs(pin - vLimbBlend) - 0.03) * 0.125;
+  return sqrt(dist * dist + slip * slip);
+}
+#endif
 float op2Slot(vec3 p, vec4 t0, vec4 t1, vec3 axis, out float along, out vec3 off, out float radius) {
   vec3 d = p - t0.xyz;
   along = dot(d, axis);
@@ -253,6 +306,9 @@ vec3 op2BurnShrink(vec3 p, vec3 n, float plate) {
 export const WOUND_REGION = /* glsl */ `
 attribute float aEdge;
 int op2Region() {
+  #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+  vLimbBlend = dot(skinIndex, skinWeight);
+  #endif
   float bone = skinIndex.x, weight = skinWeight.x;
   if (skinWeight.y > weight) { bone = skinIndex.y; weight = skinWeight.y; }
   if (skinWeight.z > weight) { bone = skinIndex.z; weight = skinWeight.z; }
@@ -272,6 +328,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
   int op2Count = int(op2Extra(OP2_INFO).x);
   float op2Wet = op2Extra(${EXTRA_PARAMS}).x;
   int op2Bit = op2Region();
+  float tornSink = 0.0;
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= op2Count) break;
     int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
@@ -298,7 +355,15 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
       float s = k * k * (3.0 - 2.0 * k);
       // An exit wound bursts outward.
       float sink = (kind == OP2_EXIT ? -0.28 : 1.0) * min(depth, t1.w * 1.4);
-      if ((code & OP2_CRANIAL) != 0 && kind != OP2_DENT) {
+      if ((code >> OP2_TEAR_SHIFT) > 0) {
+        // The fitted lining owns the recess. Repeated craters on the same patch cannot
+        // add up to a displacement through the opposite side of a limb.
+        if (dot(normal, axis) >= -0.1 || abs(along) > 0.035) continue;
+        sink = min(sink, 0.009);
+        float next = max(tornSink, sink * s);
+        op2Push += axis * (next - tornSink);
+        tornSink = next;
+      } else if ((code & OP2_CRANIAL) != 0 && kind != OP2_DENT) {
         // A skewed lip fixed in bind space. Keep stacked hits from pulling the face through the skull.
         vec3 rim = off / max(dist, 0.001);
         float skew = dot(rim, vec3(0.66, -0.52, 0.54));
@@ -654,6 +719,55 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
  */
 export const CAVITY_VERTEX = /* glsl */ `
 #define OP2_CAV ${EXTRA_CAV}
+#ifdef OP2_TISSUE
+vec3 op2Disk(int base, float ring, float f, int broken) {
+  int i = int(f);
+  vec3 a = op2Extra(base + 1 + i).xyz;
+  vec3 b = op2Extra(base + 1 + ((i + 1) & 7)).xyz;
+  // A parted edge follows the rim. The unsupported centre no longer
+  // drags the remaining material back through the opening.
+  if ((broken & 255) != 0) ring = mix(ring, 1.0, op2SplitAt(broken, f) * smoothstep(0.0, 0.30, ring));
+  return mix(op2Extra(base).xyz, mix(a, b, fract(f)), ring);
+}
+vec3 op2Tissue(vec3 p, float plate, inout vec3 tilt) {
+  vec3 push = vec3(0.0), slope = vec3(0.0);
+  float total = 0.0;
+  for (int j = 0; j < ${TISSUE_PATCHES}; j++) {
+    int base = ${EXTRA_ALL} + j * ${TISSUE_TEXELS};
+    vec4 root = op2Extra(base);
+    if (root.w <= 0.0) continue;
+    vec3 d = (p - root.xyz) / root.w;
+    if (dot(d,d) >= 2.0) continue;
+    vec4 normalAndLinks = op2Extra(base + 1);
+    vec3 axis = normalAndLinks.xyz;
+    float depth = dot(d, axis);
+    vec3 off = d - axis * depth;
+    float r = length(off);
+    if (depth < -0.56 || depth >= 1.0 || r >= 1.0) continue;
+    float f = op2Sector(off, axis);
+    float ring = min(r / 0.54, 1.0);
+    int broken = int(normalAndLinks.w);
+    vec3 skin = op2Disk(base + 2, ring, f, broken);
+    vec3 under = op2Disk(base + 11, ring, f, broken >> 8);
+    float fall = (1.0 - smoothstep(0.54, 1.0, r)) * (1.0 - smoothstep(0.55, 1.0, depth))
+      * smoothstep(-0.56, -0.12, depth) * (1.0 - 0.7 * plate);
+    vec3 move = mix(skin, under, clamp(depth / 0.55, 0.0, 1.0)) * fall;
+    push += move;
+    slope -= off * (dot(move, axis) * 3.6 / root.w);
+    total += fall;
+  }
+  // Each side samples its own moving layer at the shared seam. Blend
+  // overlapping support so the common strip does not move twice as far.
+  float share = 1.0 / max(1.0, total);
+  tilt += slope * share;
+  push *= share;
+  return push * min(1.0, 0.027 / max(length(push), 1e-6));
+}
+#endif
+${Gore4.contact && DevFlags.compression ? '#define OP2_PRESS' : ''}
+#ifdef OP2_PRESS
+float op2Strain = 0.0;
+#endif
 // Two parts. The bump: the skin round where the round went in stands out along its normal (toward the shooter), and its
 // slope catches the light. The balloon: everything round the round's path is pushed straight away from the path, as the
 // cavity pushes the flesh away on every side, so the part struck widens and its outline grows on both sides, seen from
@@ -664,9 +778,17 @@ export const CAVITY_VERTEX = /* glsl */ `
 // Mirrored in TypeScript by cavityPush (gore/cavitation.ts), which the tests run.
 vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
   vec3 push = vec3(0.0);
+  #ifdef OP2_PRESS
+  vec3 fold = vec3(0.0), foldSlope = vec3(0.0);
+  float weight = 0.0;
+  #endif
   for (int i = 0; i < ${CAV_PULSES}; i++) {
     vec4 t0 = op2Extra(OP2_CAV + i * ${CAV_TEXELS});
+    #ifdef OP2_PRESS_INSIDE
+    if (t0.w >= 0.0) continue;
+    #else
     if (t0.w == 0.0) continue;
+    #endif
     vec4 t1 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 1);
     vec4 t2 = op2Extra(OP2_CAV + i * ${CAV_TEXELS} + 2);
     float girth = max(t2.x, t1.w);
@@ -676,16 +798,36 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     float along = dot(d, axis);
     vec3 off = d - axis * along;
     float rr = dot(off, off);
+    // Fade through the neck for either part of the movement.
+    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
+      : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
+    #ifdef OP2_PRESS
+    if (t2.w < 0.0 && t0.w < 0.0) {
+      // A shallow local cup, with material pulled inward and lifted at
+      // the shoulder. Shared bind coordinates keep the back face attached.
+      float radius = -t2.w;
+      float u = rr / (radius * radius);
+      float side = abs(along) / radius;
+      if (u >= 4.0 || side >= 1.1) continue;
+      float field = -t0.w * moves * exp(-1.25 * u) * (1.0 - smoothstep(3.0, 4.0, u)) * (1.0 - smoothstep(0.24, 1.1, side));
+      float load = field / radius;
+      // Overlapping cups share a displacement budget. Separate centres
+      // retain their own depth and clock, even in a burst.
+      float w = load * load;
+      fold += (axis * ((1.0 - 1.6 * u) * field) - off * (1.17 * load)) * w;
+      foldSlope -= off * (2.0 * load * (2.85 - 2.0 * u) / radius) * w;
+      op2Strain += load * 2.7 * w;
+      weight += w;
+      continue;
+    }
+    #endif
+    #ifndef OP2_PRESS_INSIDE
     float w2 = t1.w * t1.w;
     float g2 = girth * girth;
     float r2 = rr / w2;
     float s2 = rr / g2;
     if ((r2 > 9.0 && s2 > ${CavitationTuning.girthCut.toFixed(3)}) || along > reach) continue;
     float deep = (1.0 - smoothstep(reach * 0.75, reach, along)) * mix(1.0, ${CavitationTuning.exitShare.toFixed(3)}, clamp(along / reach, 0.0, 1.0));
-    // A fade round the base of the neck (y: its height in bind space, z: half the fade): over 0 the head keeps still above
-    // it (a body shot), under 0 the body keeps still below it (a head swelling to burst), 0 none.
-    float moves = t2.z > 0.0 ? 1.0 - smoothstep(t2.y - t2.z, t2.y + t2.z, p.y)
-      : t2.z < 0.0 ? smoothstep(t2.y + t2.z, t2.y - t2.z, p.y) : 1.0;
     // The bump, along the normal, kept low enough for its width that it never makes a spike.
     float h = moves * clamp(t0.w * ${CavitationTuning.bump.toFixed(3)}, -${CavitationTuning.bumpCap.toFixed(3)} * t1.w, ${CavitationTuning.bumpCap.toFixed(3)} * t1.w)
       * smoothstep(-t1.w, 0.0, along) * deep * exp(-r2);
@@ -696,7 +838,19 @@ vec3 op2Cavity(vec3 p, vec3 nrm, float plate, inout vec3 tilt) {
     float amp = clamp(t0.w * ${CavitationTuning.balloon.toFixed(3)}, -${CavitationTuning.foldCap.toFixed(3)} * girth, ${CavitationTuning.foldCap.toFixed(3)} * girth)
       * smoothstep(-girth, 0.0, along) * deep;
     push += off * (amp / (${BALLOON_PEAK.toFixed(5)} * girth) * exp(-s2) * (1.0 - smoothstep(${(CavitationTuning.girthCut * 0.5).toFixed(3)}, ${CavitationTuning.girthCut.toFixed(3)}, s2)) * moves);
+    #endif
   }
+  #ifdef OP2_PRESS
+  if (weight > 0.0) {
+    float inv = 1.0 / max(weight, 1e-8);
+    push += fold * inv;
+    tilt += foldSlope * inv;
+    op2Strain = min(1.0, op2Strain * inv);
+  }
+  #endif
+  #ifdef OP2_TISSUE
+  push += op2Tissue(p, plate, tilt);
+  #endif
   return push;
 }
 `;

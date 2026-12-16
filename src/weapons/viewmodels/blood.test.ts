@@ -75,6 +75,37 @@ describe('a coat of blood', () => {
     expect(c.born[0]).toBe(10);
   });
 
+  it('lands a return spray gradually, preserving the projection across recoil and layer reordering', () => {
+    const c = new BloodCoat(), a = rows(), b = rows();
+    c.add(0, 0, -1, 0.4, 10, 0.3, rng, 0, 0.1);
+    expect(c.most(10)).toBeCloseTo(0.4);
+    expect(c.write(10, a, b)).toBe(0);
+    const middle = c.write(10.05, a, b);
+    expect(middle).toBeGreaterThan(0);
+    expect(middle).toBeLessThan(0.4);
+    const seed = a[2]!.w;
+    expect(seed).toBeLessThan(0);
+    c.add(1, 0, 0, 0.5, 10.05, 0.3, rng, 0, 0.1);
+    expect(c.write(10.05, a, b)).toBeCloseTo(middle);
+    expect(c.write(10.16, a, b)).toBeCloseTo(0.7);
+    expect(a[2]!.z).toBe(-1);
+    c.add(1, 0, 0, 0.3, 12, 0.3, rng);
+    c.write(12, a, b);
+    expect(a[1]!.w).toBe(seed);
+    expect(a[1]!.z).toBe(-1);
+    expect(a[2]!.w).toBeGreaterThanOrEqual(0);
+  });
+
+  it('clears an incoming spray immediately and reuses its slot without a delayed ghost', () => {
+    const c = new BloodCoat(), a = rows(), b = rows();
+    c.add(0, 0, -1, 0.6, 10, 0.3, rng, 0, 0.1);
+    c.clear();
+    expect(c.write(10.06, a, b)).toBe(0);
+    c.add(1, 0, 0, 0.4, 10.06, 0.3, rng);
+    expect(c.write(10.06, a, b)).toBeCloseTo(0.4);
+    expect(a[2]!.w).toBeGreaterThanOrEqual(0);
+  });
+
   it('keeps later blood as its own layer, so fresh lies over dry', () => {
     const c = new BloodCoat();
     c.add(1, 0, 0, 0.5, 10, 0.3, rng);

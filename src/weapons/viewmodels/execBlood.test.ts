@@ -43,3 +43,31 @@ describe('the player\'s sword through a katana execution', () => {
     expect(pistol.coats.get('pistol')!.most(10)).toBeGreaterThan(0.5);
   });
 });
+
+it('keeps close spatter off the scene, protected hits and distant targets and limits a volley', () => {
+  let coats = 0;
+  const r = Object.assign(Object.create(Rig.prototype), rigLike('smg', true), {
+    ctx: { player: { eye: new THREE.Vector3() } },
+    nextSpray: 0,
+    spatter: () => coats++,
+  });
+  const hit = { source: 'smg', type: 'bullet', point: new THREE.Vector3(0, 0, 1), surface: { part: -1 } };
+  const result = { dealt: 20 };
+  r.onStrike({}, hit, result);
+  r.execHands.owns = false;
+  for (const key of ['blocked', 'killed', 'killSoon', 'doomed']) r.onStrike({}, hit, { ...result, [key]: true });
+  r.onStrike({}, { ...hit, surface: { part: 1 } }, result);
+  r.onStrike({}, { ...hit, point: new THREE.Vector3(0, 0, 4) }, result);
+  r.onStrike({ machine: true }, hit, result);
+  for (const load of ['rubber', 'flash']) {
+    r.onStrike({}, { ...hit, load }, result);
+    r.onKill({ enemy: {}, damage: { ...hit, load } });
+  }
+  r.onStrike({}, { ...hit, source: 'other' }, result);
+  expect(coats).toBe(0);
+  for (let i = 0; i < 8; i++) r.onStrike({}, hit, result);
+  expect(coats).toBe(1);
+  r.bloodClock += 0.13;
+  r.onStrike({}, hit, result);
+  expect(coats).toBe(2);
+});

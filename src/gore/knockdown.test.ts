@@ -1059,3 +1059,26 @@ describe('losing balance', () => {
     expect(over / 3).toBeLessThanOrEqual(0.8);
   });
 });
+
+it('looks for a wall with only the approaching shoulder and releases it as the fall continues', () => {
+  gore.clear();
+  const wall = physics.addStaticBox(v(8.24, 1, 0.58), v(0.16, 1, 0.05), null, 'concrete');
+  physics.flushQueries();
+  try {
+    const c = spawnLiving(8, 0);
+    expect(knock(c, 0, 2.1)).toBe(true);
+    const reflex = ragOf(c).muscle!.reflex!;
+    const arms = (reflex as unknown as { arms: { side: number; wallAt: number; wall: THREE.Vector3 }[] }).arms;
+    run(c, 5);
+    const found = arms.filter(a => a.wallAt >= 0);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.side).toBe(1);
+    expect(found[0]!.wall.z).toBeCloseTo(0.46, 2);
+    run(c, 60);
+    expect(reflex.age - found[0]!.wallAt).toBeGreaterThan(0.16);
+    expect(at(c, B.chest).y).toBeLessThan(1);
+  } finally {
+    gore.clear();
+    physics.world.removeCollider(wall, false);
+  }
+});

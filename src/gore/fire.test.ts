@@ -6,6 +6,7 @@ import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import type { Ctx, DamageInfo, SeveredLimb } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
 import { TestDummy } from './testDummy';
@@ -443,6 +444,7 @@ describe('fire burns through the skin (F2)', () => {
 });
 
 describe('flesh dries where it lies (the fit pass)', () => {
+  const aging = Gore4.aging;
   type Dried = TestDummy & { dried: number[] };
   const drying = (x = 0): Dried => {
     const c = spawn(x, 0) as Dried;
@@ -452,9 +454,11 @@ describe('flesh dries where it lies (the fit pass)', () => {
   };
   afterEach(() => {
     DevFlags.dryFlesh = true;
+    Gore4.aging = aging;
   });
 
-  it('a body at rest dries in a few steps from a quarter of a minute on, and a round into it wets it again', () => {
+  it.each([false, true])('dries in six steps, with whole-body refresh only in legacy mode (aging %s)', enabled => {
+    Gore4.aging = enabled;
     const c = drying();
     gore.ragdoll(c);
     run(12);
@@ -467,7 +471,7 @@ describe('flesh dries where it lies (the fit pass)', () => {
     for (let i = 1; i < c.dried.length; i++) expect(c.dried[i]!).toBeGreaterThan(c.dried[i - 1]!);
     const hit = gore.raycastCorpses(new THREE.Vector3().setFromMatrixPosition(c.bones[0]!.matrixWorld).add(new THREE.Vector3(0, 1.5, 0)), new THREE.Vector3(0, -1, 0), 4);
     gore.damageCorpse(hit!, { amount: 10, type: 'bullet', point: hit!.point.clone(), dir: new THREE.Vector3(0, -1, 0), force: 4, source: 'smg' });
-    expect(c.dried.at(-1)).toBe(0);
+    expect(c.dried.at(-1)).toBe(enabled ? 1 : 0);
   });
 
   it('a trunk piece that leaves the world frees the buffers its one instance owns', () => {

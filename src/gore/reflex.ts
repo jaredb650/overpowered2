@@ -267,6 +267,8 @@ interface Arm {
   readonly tip: THREE.Vector3;
   /** Age at which its hand reached the floor in this fall, or -1. */
   yieldAt: number;
+  readonly wall: THREE.Vector3;
+  wallAt: number;
   /** Its hand is on the wound, lying. */
   clutch: boolean;
 }
@@ -471,7 +473,7 @@ export class Reflex {
             tip.set(bind[h]! - bind[e]! + to[0], bind[h + 1]! - bind[e + 1]! + to[1], bind[h + 2]! - bind[e + 2]! + to[2]);
           }
         }
-        this.arms.push({ shoulder: part, elbow: below, side, rest: rest.normalize(), upper, fore, phase: this.muscle.random() * Math.PI * 2, tip, yieldAt: -1, clutch: false });
+        this.arms.push({ shoulder: part, elbow: below, side, rest: rest.normalize(), upper, fore, phase: this.muscle.random() * Math.PI * 2, tip, yieldAt: -1, wall: new THREE.Vector3(), wallAt: -1, clutch: false });
       }
     }
     if (this.woundPart && !parts.includes(this.woundPart)) this.woundPart = null;
@@ -808,6 +810,26 @@ export class Reflex {
     this.groundIn -= dt;
     if (this.groundIn > 0) return;
     this.groundIn = ReflexTuning.groundEvery;
+    // Only probe early in a living fall, on the same cadence as the floor.
+    // A shoulder-height wall on one side must not pull the other hand to it.
+    if (DevFlags.wallBrace && this.phase === 'fall' && this.age < 0.65 && this.dying < 0
+      && !this.knockout && !this.seize && chest.p.y > this.groundY + 0.65) {
+      _d.set(chest.v.x, 0, chest.v.z);
+      if (_d.lengthSq() > 0.64) {
+        _d.normalize();
+        _front.set(0, 0, 1).applyQuaternion(chest.q);
+        _left.set(1, 0, 0).applyQuaternion(chest.q);
+        for (const arm of this.arms) {
+          if (!arm.elbow || !arm.tip.lengthSq() || _front.dot(_d) < -0.2 || arm.side * _left.dot(_d) < -0.28) continue;
+          const reach = arm.upper + arm.tip.length();
+          if (this.rag.physics.raycastInto(arm.shoulder.p, _d, reach, CG.World, _ray)
+            && _ray.distance > 0.08 && Math.abs(_ray.normal.y) < 0.4 && _ray.normal.dot(_d) < -0.45) {
+            arm.wall.copy(_ray.point).addScaledVector(_ray.normal, 0.07);
+            arm.wallAt = this.age;
+          }
+        }
+      }
+    }
     _origin.copy(chest.p);
     _origin.y += 0.2;
     if (this.rag.physics.raycastInto(_origin, DOWN, 40, CG.World, _ray) && _ray.distance > 0 && _ray.normal.y > 0.45) {
@@ -929,6 +951,21 @@ export class Reflex {
       _dir.lerp(_a, brace).normalize();
       const give = this.give(arm, brace, falling);
       this.aim(arm, _dir, lerp(t.flailElbow + a * 0.3, lerp(t.braceElbow, t.yieldElbow, give), brace));
+      // Ease out as the elbow folds, the body turns away, or the floor takes
+      // precedence. Use the existing muscle targets, never pin a rigid body.
+      const since = this.age - arm.wallAt;
+      if (arm.wallAt >= 0 && since >= 0 && since < 0.16 && guard <= 1e-3 && this.dying < 0 && !this.seize) {
+        _a.copy(arm.wall).sub(arm.shoulder.p);
+        const weight = (1 - smoothstep(0.085, 0.16, since)) * smoothstep(0.06, 0.22, _a.length())
+          * smoothstep(0.48, 0.96, height) * smoothstep(-0.1, 0.1, _a.dot(_front));
+        if (weight > 0) {
+          _qKeepA.copy(arm.shoulder.muscle!.pose);
+          _qKeepB.copy(arm.elbow!.muscle!.pose);
+          this.reach(arm, arm.wall);
+          arm.shoulder.muscle!.pose.slerp(_qKeepA, 1 - weight);
+          arm.elbow!.muscle!.pose.slerp(_qKeepB, 1 - weight);
+        }
+      }
       if (guard > 1e-3 && this.head) {
         _qKeepA.copy(arm.shoulder.muscle!.pose);
         const elbowMuscle = arm.elbow?.muscle ?? null;

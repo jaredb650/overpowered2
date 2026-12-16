@@ -36,7 +36,9 @@ const CASES = {
   rifle: { gun: 'harrow', kind: 'trooper', range: 7, hold: 60, settle: 900, health: 4000, pools: 1e6, bullets: true },
   shotgunPointBlank: { gun: 'shotgun', kind: 'trooper', range: 2.2, hold: 60, settle: 1500, bullets: true, dies: true },
   explosive: { gun: 'rocket', kind: 'husk', range: 11, hold: 60, settle: 2200, dies: true },
-  sword: { gun: 'sword', kind: 'husk', range: 1.9, hold: 120, settle: 1800, dies: true },
+  // A fresh Crucible husk survives one swing. Cover that hit as well as a guaranteed kill.
+  swordFull: { gun: 'sword', kind: 'husk', range: 1.9, hold: 120, settle: 1800 },
+  sword: { gun: 'sword', kind: 'husk', range: 1.9, hold: 120, settle: 1800, health: 30, dies: true },
   limb: { gun: 'ultramag', kind: 'trooper', range: 5, aim: 'footL', hold: 60, settle: 1600, health: 6000, pools: 1, bullets: true, severs: true },
   headshotKill: { gun: 'harrow', kind: 'husk', range: 8, aim: 'head', hold: 60, settle: 1500, health: 30, bullets: true, dies: true, head: true },
 };

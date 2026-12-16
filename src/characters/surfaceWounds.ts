@@ -1,4 +1,16 @@
-import { MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, type WoundSpec } from './anatomy/wounds';
+import { DevFlags } from '../core/devflags';
+import { Gore4 } from '../core/gore4';
+import type { Vector3 } from 'three';
+import { Family, type DamageFamily } from '../gore/damageFamily';
+import { EXTRA_ALL, EXTRA_IDENTITY, EXTRA_WOUNDS } from './anatomy/glsl';
+import { canLoad, TissueField } from './anatomy/tissueField';
+import { imprint } from './anatomy/imprint';
+import { crossCut, incision, sameCut } from './anatomy/incision';
+import { DamageMemory, removesMaterial, type DamageCell } from './anatomy/damageMemory';
+import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKind, TEAR_SHIFT, type WoundKindId, type WoundSpec } from './anatomy/wounds';
+
+const EMPTY: readonly DamageCell[] = [];
+type SurfaceSnapshot = ReturnType<WoundBook['save']> & { damage?: Float32Array; identity?: Float32Array };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
 export class SurfaceWoundBook extends WoundBook {
@@ -6,19 +18,268 @@ export class SurfaceWoundBook extends WoundBook {
     super(texels, first, onCount);
   }
 
-  override add(wound: WoundSpec, surface = false): void {
+  private damage?: DamageMemory;
+  private tissue?: TissueField;
+  get lastTissueAt(): number {
+    return this.tissue?.lastTissueAt ?? -Infinity;
+  }
+  stepTissue(now: number, close = true): boolean {
+    return this.tissue?.update(now, close) ?? false;
+  }
+  private identity?: Float32Array;
+
+  /** A view into the skeleton's existing upload. The snapshot prefix stops
+   * before the transient cavity, so save and adopt the used records explicitly. */
+  private marks(): Float32Array | undefined {
+    if (this.identity) return this.identity;
+    const at = this.first + (EXTRA_IDENTITY - EXTRA_WOUNDS) * 4;
+    if (!Gore4.identity || at + MAX_WOUNDS * 4 > this.texels.length) return;
+    return this.identity = this.texels.subarray(at, at + MAX_WOUNDS * 4);
+  }
+  damageRevision = 0;
+
+  get cells(): readonly DamageCell[] {
+    return this.damage?.cells ?? EMPTY;
+  }
+
+  override add(wound: WoundSpec, surface = false, bone = -1, family: DamageFamily = Family.none, now = 0, travel?: Vector3, close = true): void {
+    const memory = Gore4.anatomy && removesMaterial(wound) ? (this.damage ??= new DamageMemory()) : undefined;
+    const line = Gore4.tissue && !surface && wound.kind === WoundKind.gash && family === Family.edge;
+    const prior = memory?.find(wound, surface, bone, line
+      ? c => sameCut(c, wound.hx, wound.hy, wound.hz, this.texels, this.first)
+      : this.incisions && !surface ? c => !this.incisions!.includes(c) : undefined);
+    const count = this.count;
+    if (this.damage) this.damageRevision++;
     if (!surface) {
+      // Keep gameplay merging and promotion on the original fallback path.
       super.add(wound);
-      return;
+    } else {
+      const mark = this.weather(wound, memory ? prior?.loss ?? 0 : undefined, prior);
+      if (this.count === MAX_WOUNDS) this.recycle();
+      this.lastPromoted = false;
+      this.append(mark);
     }
-    if (this.count === MAX_WOUNDS) this.recycle();
-    const regions = wound.regions;
-    // An empty region mask prevents the ordinary overlap search. Restore the region bits in the written slot.
-    wound.regions = 0;
-    super.add(wound);
-    wound.regions = regions;
-    const code = this.first + this.count * WOUND_TEXELS * 4 - 1;
-    this.texels[code] = this.texels[code]! + regions * 8;
+    const i = this.lastSlot;
+    const marks = family ? this.marks() : this.identity;
+    if (marks) imprint(marks, this.texels, this.first, this.count, i, family, now, travel);
+    const cell = memory?.strike(prior, wound, surface, bone, i, this.kind(i) as WoundKindId, this.radius(i), this.depth(i));
+    if (Gore4.tissue && cell && canLoad(cell, wound)) {
+      this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
+      this.tissue.hit(cell, wound, family, now, close && DevFlags.cavitation > 0, travel, this.cells);
+    }
+    this.struck = memory ? i : -1;
+    if (surface && this.count > 1) this.markTears(count < MAX_WOUNDS);
+    else if (count === this.count && (this.hasPatches || (this.damage && count === MAX_WOUNDS))) this.markTears();
+    if (line || this.incisions) this.score(cell, line || count === this.count);
+  }
+
+  incisions?: DamageCell[];
+  lineRefit = false;
+  private score(contact?: DamageCell, refresh = true): void {
+    const refitting = this.refit;
+    if (refresh) {
+      const lines = Gore4.tissue && DevFlags.underSkin && DevFlags.tornSurfaces && DevFlags.layeredWounds && this.identity
+        ? this.cells.filter(c => incision(c, this.identity, this.texels, this.first)) : undefined;
+      this.incisions = lines?.length ? lines.sort((a, b) => b.slot - a.slot) : undefined;
+      if (this.incisions) this.refit = true;
+    }
+    if (this.incisions && contact) for (const c of this.incisions) {
+      if (c === contact) {
+        for (const other of this.cells) crossCut(c, other, this.texels, this.first);
+      } else if (crossCut(c, contact, this.texels, this.first)) this.refit = true;
+    }
+    if (this.refit && !refitting) this.lineRefit = true;
+  }
+
+  /** Which of the current precise openings have lost the strip of material between them.
+   * The texels carry the answer to a detached part or restored body. Only a changed book
+   * needs to refit the close-up folds. */
+  torn = false;
+  refit = false;
+  archived = false;
+  /** An impulse belongs to a contact, never to adopting or restoring a book. */
+  struck = -1;
+  get hasPatches(): boolean { return this.torn || this.archived || !!this.incisions; }
+
+  override clear(): void {
+    super.clear();
+    this.tissue?.clear();
+    this.identity?.fill(0);
+    this.damage = undefined;
+    this.incisions = undefined;
+    this.lineRefit = false;
+    this.damageRevision++;
+    this.struck = -1;
+    this.archived = this.torn = this.refit = false;
+  }
+
+  override adopt(from: WoundBook): void {
+    super.adopt(from);
+    this.tissue?.clear();
+    this.identity?.fill(0);
+    if (from instanceof SurfaceWoundBook && from.identity) this.marks()?.set(from.identity);
+    this.damage = Gore4.anatomy && from instanceof SurfaceWoundBook && from.damage ? new DamageMemory(from.damage) : undefined;
+    this.damageRevision++;
+    this.struck = -1;
+    this.markTears();
+    this.score();
+  }
+
+  override save(): SurfaceSnapshot {
+    const saved: SurfaceSnapshot = super.save();
+    if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
+    if (this.damage) saved.damage = this.damage.save();
+    return saved;
+  }
+
+  override load(saved: SurfaceSnapshot): void {
+    super.load(saved);
+    this.tissue?.clear();
+    this.identity?.fill(0);
+    if (saved.identity) this.marks()?.set(saved.identity);
+    this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
+    this.damageRevision++;
+    this.struck = -1;
+    this.markTears();
+    this.score();
+  }
+
+  protected override remove(i: number, ordered = false): void {
+    super.remove(i, ordered);
+    if (this.identity) {
+      const last = this.count;
+      this.identity.copyWithin(i * 4, (ordered ? i + 1 : last) * 4, (last + 1) * 4);
+      this.identity.fill(0, last * 4, (last + 1) * 4);
+    }
+    this.damage?.remove(i, this.count, ordered);
+  }
+
+  private markTears(appended = false): void {
+    this.lineRefit = false;
+    const enabled = DevFlags.underSkin && DevFlags.layeredWounds && DevFlags.tornSurfaces;
+    if (!enabled && !this.hasPatches && appended) return;
+    const d = this.texels;
+    const step = WOUND_TEXELS * 4;
+    const end = this.first + this.count * step;
+    // On append only compare the new mark. Merging, restoring and recycling have to
+    // revisit the surviving pairs. An unrelated contact leaves the fitted mesh intact.
+    const extend = appended && enabled;
+    if (!extend) {
+      this.torn = false;
+      // Reconsider retired sites only on slot replacement or restore.
+      this.archived = enabled && this.cells.some(c => c.surface && !c.visible);
+      this.refit = this.archived;
+    }
+    for (let a = extend ? end - step : this.first; a < end; a += step) {
+      const code = Math.floor(d[a + 11]!);
+      d[a + 11] -= (code >> TEAR_SHIFT) << TEAR_SHIFT;
+      if (!enabled || !canTear(d, a, code)) continue;
+      for (let b = this.first; b < a; b += step) {
+        const other = Math.floor(d[b + 11]!);
+        if (!canTear(d, b, other) || !((code & other) >> 3 & WoundRegion.all)) continue;
+        const dx = d[a]! - d[b]!, dy = d[a + 1]! - d[b + 1]!, dz = d[a + 2]! - d[b + 2]!;
+        const r = Math.min(0.074, d[a + 7]! + d[b + 7]! + 0.004);
+        const dsq = dx * dx + dy * dy + dz * dz;
+        if (dsq >= r * r) continue;
+        const ax = d[a + 8]!, ay = d[a + 9]!, az = d[a + 10]!;
+        const bx = d[b + 8]!, by = d[b + 9]!, bz = d[b + 10]!;
+        const l = Math.hypot(ax, ay, az), m = Math.hypot(bx, by, bz);
+        if (ax * bx + ay * by + az * bz <= 0.57 * l * m) continue;
+        // Opposite sides, and stacked parallel layers of a thin sleeve, must stay separate.
+        // A curve can turn between contacts, but its chord runs across their average normal.
+        const gap = (dx * ax + dy * ay + dz * az) / l + (dx * bx + dy * by + dz * bz) / m;
+        if (Math.abs(gap) > 0.006 + 0.43 * Math.sqrt(dsq)) continue;
+        if (d[a + 11]! < (3 << TEAR_SHIFT)) d[a + 11] += 1 << TEAR_SHIFT;
+        if (d[b + 11]! < (3 << TEAR_SHIFT)) d[b + 11] += 1 << TEAR_SHIFT;
+        this.torn = this.refit = true;
+      }
+    }
+    // A once-detached edge stays detached when duplicate marks are recycled.
+    // A neighbour alone does not count as another strike at this opening.
+    for (const cell of this.cells) {
+      if (cell.slot < 0) continue;
+      const a = this.first + cell.slot * step;
+      const code = Math.floor(d[a + 11]!);
+      cell.tear = code >> TEAR_SHIFT;
+      // A lone split uses the existing surface shader. Moving the creation
+      // of THREE meshes earlier changes UUID draws during a multi-hit event.
+      if (!enabled || cell.hits < 2 || !canTear(d, a, code, 0.06)) continue;
+      const stage = Math.min(3, cell.hits - 1);
+      if (stage <= cell.tear) continue;
+      d[a + 11] += (stage - cell.tear) << TEAR_SHIFT;
+      cell.tear = stage;
+      this.torn = this.refit = true;
+    }
+  }
+
+  private readonly worn = newWoundSpec();
+
+  /** Use prior openings on the same face of the same body part. Working in
+   * bind space makes this survive pose changes, severing and corpse baking.
+   * Only the new visual cut grows. Nothing reports a gameplay promotion. */
+  private weather(w: WoundSpec, loss?: number, prior?: DamageCell): WoundSpec {
+    if (w.depth <= 0 || w.hx || w.hy || w.hz || w.regions & WoundRegion.channel) return w;
+    if (w.regions & WoundRegion.cranial) {
+      // Recede around a measured entry without turning it into a torso tear.
+      // The fitted face owns the outline, depth, exit and any missing pieces.
+      if (!prior || !DevFlags.woundGrowth || (w.kind !== WoundKind.hole && w.kind !== WoundKind.crater)
+        || (prior.kind !== WoundKind.hole && prior.kind !== WoundKind.crater)) return w;
+      const out = Object.assign(this.worn, w);
+      const margin = 0.004 * (1 - prior.skin) + 0.006 * (1 - prior.muscle) + 0.004 * (1 - prior.boneIntegrity);
+      out.radius = Math.max(w.radius, Math.min(w.limit, Math.max(prior.radius, w.radius + margin)));
+      out.ragged += (1 - out.ragged) * Math.min(1, prior.loss / 4);
+      return out;
+    }
+    const layers = DevFlags.layeredWounds;
+    if (w.kind === WoundKind.crater && layers) {
+      const out = Object.assign(this.worn, w);
+      out.regions |= WoundRegion.impact;
+      if (prior && DevFlags.woundGrowth) this.grow(out, prior.loss, prior);
+      return out;
+    }
+    if (w.kind !== WoundKind.hole || (!layers && !DevFlags.woundGrowth)) return w;
+    // The outer material breaks back a few millimetres beyond a small contact.
+    // Keep the input immutable: gameplay, the exit and the blood walker each use it.
+    const out = Object.assign(this.worn, w);
+    if (layers) {
+      out.regions |= WoundRegion.impact;
+      const breakBack = Math.min(w.radius * 0.42, 0.0055, Math.max(0, (0.031 - w.radius) * 0.5));
+      out.radius = Math.max(w.radius, Math.min(w.limit, w.radius + breakBack));
+      out.ragged = Math.max(0.56, w.ragged);
+    }
+    if (!DevFlags.woundGrowth) return out;
+    if (loss !== undefined) {
+      if (loss > 0) this.grow(out, loss, prior);
+      return out;
+    }
+    // Original 32-mark comparison when structural memory is switched off.
+    let wear = 0;
+    const d = this.texels;
+    for (let i = 0; i < this.count && wear < 4; i++) {
+      const o = this.first + i * WOUND_TEXELS * 4;
+      const code = Math.floor(d[o + 11]!);
+      if ((code & 7) !== WoundKind.hole && (code & 7) !== WoundKind.crater) continue;
+      const regions = code >> 3;
+      if (!(regions & w.regions & WoundRegion.all) || regions & WoundRegion.cranial) continue;
+      if (d[o + 4] || d[o + 5] || d[o + 6]) continue;
+      const dx = w.cx - d[o]!, dy = w.cy - d[o + 1]!, dz = w.cz - d[o + 2]!;
+      const dist2 = dx * dx + dy * dy + dz * dz;
+      const reach = Math.min(0.065, out.radius + d[o + 7]! + 0.012);
+      if (dist2 >= reach * reach) continue;
+      const ax = d[o + 8]!, ay = d[o + 9]!, az = d[o + 10]!;
+      if (ax * w.nx + ay * w.ny + az * w.nz <= 0.55 * Math.hypot(ax, ay, az)) continue;
+      wear += 1 - dist2 / (reach * reach);
+    }
+    if (wear > 0) this.grow(out, wear);
+    return out;
+  }
+
+  private grow(out: WoundSpec, wear: number, prior?: DamageCell): void {
+    const load = Math.min(1, wear / 4);
+    out.radius = Math.max(out.radius, Math.min(out.limit, Math.max(prior?.radius ?? 0, out.radius * (1 + 1.35 * load))));
+    out.ragged += (1 - out.ragged) * load;
+    out.depth = Math.max(prior?.depth ?? 0, out.depth + Math.min(0.035, Math.max(0, 0.2 - out.depth)) * load);
+    if (wear >= 2.5 && out.radius >= 0.024) out.kind = WoundKind.crater;
   }
 
   private recycle(): void {
@@ -28,16 +289,18 @@ export class SurfaceWoundBook extends WoundBook {
       const kind = this.kind(i);
       // Keep torn-open wounds and cuts before small paint and punctures. Equal sizes keep their age order.
       const priority = kind === WoundKind.graze ? 0 : kind === WoundKind.hole || kind === WoundKind.dent ? 1 : 2;
-      const score = priority + this.radius(i);
+      const score = priority + this.radius(i) + (this.damage?.priority(i) ?? 0);
       if (score >= best) continue;
       oldest = i;
       best = score;
     }
-    const saved = this.save();
-    const stride = WOUND_TEXELS * 4;
-    this.texels.copyWithin(this.first + oldest * stride, this.first + (oldest + 1) * stride, this.first + saved.count * stride);
-    saved.limits.copyWithin(oldest, oldest + 1, saved.count);
-    saved.count--;
-    this.load(saved);
+    this.remove(oldest, true);
   }
+}
+
+function canTear(d: Float32Array, i: number, code: number, limit = 0.042): boolean {
+  const kind = code & 7, region = code >> 3;
+  return (kind === WoundKind.hole || kind === WoundKind.crater) && !!(region & WoundRegion.impact)
+    && !(region & (WoundRegion.cranial | WoundRegion.channel)) && (region & WoundRegion.all) !== WoundRegion.all
+    && d[i + 7]! >= 0.008 && d[i + 7]! <= limit && !d[i + 4] && !d[i + 5] && !d[i + 6];
 }

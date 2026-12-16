@@ -1,0 +1,11 @@
+# What stays after the detailed slots fill
+
+![Clockwise from upper left, original marks, patch hidden, restored marks, retained impressions](archive.webp)
+
+The top left shows a deliberately regular grid of 27 measured contacts. I added 35 more from the other side. At top right the extra mesh is hidden for a diagnostic draw, leaving only the 32 active shader slots. The lower left uses the same 62 sites with the patch enabled. The lower right restores a snapshot after clearing the character. A further contact promotes a retired site back into the detailed set using its earlier loss and hit count.
+
+The near model projects a small impression onto the skinned triangles around each retired precise point. The actual surface supplies the weights and each ring can stop early at a silhouette. An active cut wins where the two overlap. These scars share the tear mesh, material, skeleton and draw. Only an edit, restoration or change of visible limbs can require new geometry. The fitted roots are cached per site, and groups of 24 index-adjacent triangles share a cached bounding box for both tears and retired sites. A restored edge settles under gravity without replaying the last strike.
+
+The upper bound is 96 remembered sites per character. Each retired point uses up to 21 vertices and 30 triangles on the near model. The size, brightness and edge of a retired mark can change. It has no open cavity, and parts without supporting triangles may be missing. Coarser models skip the extra geometry. Only precise contact sites get this fallback. Long cuts cannot recover their full profile from a single point. Further pressure can evict a shallow retired site. This is a visual approximation, with no changes to combat.
+
+Run the study on the Vite range using `tools/shot.mjs` with `--script tools/scripts/gore4-archive.mjs`, a private port, `--w 1120 --h 800` and an output path in fresh scratch. It records GL status, triangle counts, snapshot equality of the fitted vertex count, reopening and CPU setup time for the isolated calls. It advances many contacts inside one frozen render tick. Its FPS counter is unsuitable for comparisons. The unit tests in `src/characters/anatomy/strata.test.ts` cover mesh ownership, hiding, slot reuse, cache invalidation and fresh versus restored edge impulses.

@@ -15,13 +15,23 @@
 import { MapTuning } from './BloodMap';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_FADE, CRATER_GLOW } from './craters';
-import { CELL, SHEET, SMALL_CELLS } from './decalSheet';
+import { ArmourMark, CELL, SHEET, SMALL_CELLS } from './decalSheet';
+import { POOL_DIRECTIONS, POOL_JOIN } from './poolFlow.glsl';
+import { POOL_WET_SECONDS, WAKE_COUNT, WAKE_SECONDS } from './poolFlow';
 
 const rows = SHEET.smallRows + SHEET.bigRows * 2;
 const f = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 export const DECAL_VERT_PARS = /* glsl */ `
 attribute vec4 aDecal;
+#ifdef OP2_POOL_FLOW
+uniform float opWorldTime;
+uniform float opWakeUntil;
+uniform vec4 opPoolWake[${WAKE_COUNT}];
+uniform vec2 opPoolDir[${WAKE_COUNT}];
+flat varying vec4 vOpWake;
+${POOL_DIRECTIONS}
+#endif
 uniform vec4 opCraterRect[${CRATER_ATLAS.rects.length}];
 varying vec2 vOpUv;
 flat varying vec4 vOpDecal;
@@ -64,6 +74,30 @@ if (opKindV > 5.5) {
 vOpSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
 vOpT = mat3(viewMatrix) * instanceMatrix[0].xyz * opFlip.x;
 vOpB = mat3(viewMatrix) * instanceMatrix[1].xyz * opFlip.y;
+#ifdef OP2_POOL_FLOW
+if (opKindV == 1.0 && opCell >= ${f(CELL.pool)} && opCell < ${f(CELL.pool + 3)}) {
+  // The procedural pools have no atlas rectangle. Reuse it for two necks.
+  // Plane vertices have z=0, so the normal column's w cannot move a vertex.
+  vOpRect = opNecks(instanceMatrix[2].w);
+  vOpWake = vec4(0.0);
+  if (opWorldTime < opWakeUntil && opWorldTime - aDecal.y < ${f(POOL_WET_SECONDS)}) {
+    float newest = ${f(WAKE_SECONDS)};
+    for (int i = 0; i < ${WAKE_COUNT}; i++) {
+      vec4 contact = opPoolWake[i];
+      float age = opWorldTime + 1.0 - abs(contact.w);
+      if (age < 0.0 || age >= newest) continue;
+      vec3 dp = contact.xyz - instanceMatrix[3].xyz;
+      if (abs(dot(dp, instanceMatrix[2].xyz)) > 0.08) continue;
+      vec2 offset = vec2(dot(dp, instanceMatrix[0].xyz), dot(dp, instanceMatrix[1].xyz)) / vOpSize;
+      if (length(offset / vOpSize) >= 0.49) continue;
+      newest = age;
+      vec2 fwd = opFlip * vec2(dot(opPoolDir[i], instanceMatrix[0].xz), dot(opPoolDir[i], instanceMatrix[1].xz)) / vOpSize;
+      // Length carries the contact's age and kind, zero means still.
+      vOpWake = vec4(opFlip * offset, normalize(fwd) * (age + (contact.w < 0.0 ? 2.0 : 1.0)));
+    }
+  }
+}
+#endif
 `;
 
 const detail = [(CELL.detail % SHEET.smallCols) / SHEET.smallCols, Math.floor(CELL.detail / SHEET.smallCols) / rows, 1 / SHEET.smallCols, 1 / rows];
@@ -77,6 +111,20 @@ uniform sampler2D opCraterA;
 uniform highp sampler2D opDepth;
 uniform vec2 opProj;
 uniform float opWorldTime;
+#ifdef OP2_POOL_FLOW
+flat varying vec4 vOpWake;
+${POOL_JOIN}
+
+// Where the neighbour covers the tip, the meniscus flattens into the
+// interior. Retain both exposed sides of the neck.
+float opInterior(vec2 p, vec2 neck) {
+  float reach = length(neck);
+  vec2 axis = neck / max(reach, 0.001);
+  float along = dot(p, axis);
+  float side = abs(dot(p, vec2(-axis.y, axis.x)));
+  return smoothstep(0.32, 0.75, reach) * smoothstep(0.2, 0.51, along) * (1.0 - smoothstep(0.20, 0.36, side));
+}
+#endif
 varying vec2 vOpUv;
 flat varying vec4 vOpDecal;
 flat varying vec4 vOpRect;
@@ -146,6 +194,14 @@ float opSizeTol = opKind > 5.5
   : (opKind > 0.5 && opKind < 3.5 ? min(max(vOpSize.x, vOpSize.y), 3.0) * 0.012 : 0.0);
 float opFrontTol = 0.03 + vViewPosition.z * 0.0005 + (opKind > 5.5 ? vOpSize.x * 0.006 : 0.0);
 float opBackTol = 0.04 + vViewPosition.z * 0.0008 + opSizeTol;
+#ifdef OP2_PLATE_WEAR
+// A mark on the lip of a sleeve must not print onto the layer behind it.
+// Leave clearance for local plate deformation and for distant depth error.
+if (opKind < 0.5 && floor(vOpDecal.x) == ${f(CELL.armour + ArmourMark.lead)}) {
+  opFrontTol = 0.008 + vViewPosition.z * 0.0005;
+  opBackTol = 0.014 + vViewPosition.z * 0.0008;
+}
+#endif
 if (opPlaneD > opFrontTol || -opPlaneD > opBackTol || opDz > 0.15 + vViewPosition.z * 0.04) discard;
 vec2 opP = vOpUv;
 float opAge = max(opWorldTime - vOpDecal.y, 0.0);
@@ -160,6 +216,13 @@ float opThick = 0.0;
 float opLip = 0.0;
 float opRim = 0.0;
 float opCrack = 0.0;
+#ifdef OP2_POOL_FLOW
+float opCrest = 0.0;
+float opPoolDepth = 0.0;
+#endif
+#ifdef OP2_WET_LANDINGS
+float opDrop = 0.0, opBody = 0.0;
+#endif
 vec3 opGlow = vec3(0.0);
 if (opKind > 5.5) {
   // Keep the original gradients across occlusion edges. Fade out the trace for small, distant marks.
@@ -303,7 +366,12 @@ if (opKind > 5.5) {
       ) * 0.070;
     }
     float opR = length(opWarpC);
+    #ifdef OP2_POOL_FLOW
+    bool joined = dot(vOpRect.xy, vOpRect.xy) > 0.0;
+    if (!joined && opR > (opDeathPool ? 0.94 : 0.84)) discard;
+    #else
     if (opR > (opDeathPool ? 0.94 : 0.84)) discard;
+    #endif
     float ang = atan(opWarpC.y, opWarpC.x);
     float wobble;
     float edgeR;
@@ -323,14 +391,50 @@ if (opKind > 5.5) {
       edgeR = 0.70 + wobble + (det.y - 0.5) * 0.016 * near;
     }
     float field = edgeR - opR;
+    #ifdef OP2_POOL_FLOW
+    if (joined) field = opJoined(field, opFromC, vOpRect);
+    // A foot presses the surface out, then the shallow wave runs ahead of
+    // a weaker return. Project in metres so a broad ellipse doesn't distort it.
+    float wake = length(vOpWake.zw);
+    if (wake > 0.0 && near > 0.0) {
+      float slide = step(1.9, wake);
+      float wakeAge = max(0.0, wake - slide - 1.0);
+      vec2 fwd = vOpWake.zw / wake;
+      vec2 delta = opFromC * vOpSize * 0.5 - vOpWake.xy;
+      float along = dot(delta, fwd);
+      // Pressure rolls from heel to toe. The leading front carries forward.
+      delta -= fwd * (clamp(along, -0.063, 0.097 + 0.07 * slide) + wakeAge * (0.19 + 0.17 * slide));
+      float dist = length(delta);
+      vec2 outDir = delta / max(dist, 0.001);
+      float front = 0.034 + slide * 0.046 + wakeAge * (1.10 - wakeAge * 0.58);
+      float phase = (dist - front + (det.y - 0.5) * 0.028) / (0.036 + slide * 0.018);
+      float strength = near * smoothstep(0.0, 0.026, wakeAge) * (1.0 - smoothstep(0.035, ${f(WAKE_SECONDS)}, wakeAge));
+      strength *= 0.80 + 0.32 * dot(outDir, fwd);
+      float pressure = (1.0 - smoothstep(0.15, 2.6, abs(phase))) * strength;
+      opCrest = sin(phase * 2.2) * pressure;
+      opTilt += outDir * opCrest * 0.46;
+      // Push at most 3 cm out past the margin before it settles back.
+      field += pressure * min(0.064, 0.06 / min(vOpSize.x, vOpSize.y));
+    }
+    vec2 df = vec2(dFdx(field), dFdy(field));
+    #endif
     float aa = max(fwidth(field) * 0.85, 0.003);
     float cover = clamp(field / aa + 0.5, 0.0, 1.0);
     if (cover < 0.004) discard;
     // Match lipOf(CELL.pool, size) field units (gain = 1.5, span = 2.16 -> 1.62 per unit quad radius) so lipW is ~3.5 mm.
     float inside = field * 1.62;
+    #ifdef OP2_POOL_FLOW
+    if (joined) {
+      float inner = max(opInterior(opFromC, vOpRect.xy), opInterior(opFromC, vOpRect.zw));
+      inside = max(inside, 0.68 * inner);
+    }
+    #endif
     float lipW = vOpDecal.w;
     float edgeDist = max(inside, 0.0);
     float depthNorm = clamp(edgeDist / max(edgeR * 1.62, 0.1), 0.0, 1.0);
+    #ifdef OP2_POOL_FLOW
+    opPoolDepth = smoothstep(0.035, 0.52, depthNorm) * (1.0 + (det.y - 0.5) * near * 0.32);
+    #endif
     if (opDeathPool) {
       // Thick, rich, solid dark blood right up to the physical ~4-8 mm wet meniscus rim (no broad translucent pink border),
       // with subtle organic depth variation across the interior so wide pools read as real liquid rather than a flat fill.
@@ -345,6 +449,12 @@ if (opKind > 5.5) {
     vec2 radDir = opR > 1e-4 ? opWarpC / opR : vec2(1.0, 0.0);
     float poolMinDim = min(vOpSize.x, vOpSize.y);
     if (opLip > 0.0) {
+      #ifdef OP2_POOL_FLOW
+      // Derive the wet lip normal from the new boundary. dmx and dmy
+      // already measure the UV tangents in physical units.
+      vec2 grad = dmx * df.y - dmy * df.x;
+      vec2 outN = vec2(grad.y, -grad.x) * sign(dmx.x * dmy.y - dmx.y * dmy.x) * inversesqrt(max(dot(grad, grad), 1e-18));
+      #else
       float dWobble = opDeathPool
         ? (0.270 * cos(ang * 2.0 + s0)
          - 0.345 * sin(ang * 3.0 - s0 * 1.37)
@@ -358,8 +468,9 @@ if (opKind > 5.5) {
          - 0.045 * sin(ang * 5.0 - s0 * 0.71));
       vec2 tanDir = vec2(-radDir.y, radDir.x);
       vec2 outN = normalize(radDir - tanDir * (dWobble / max(opR, 0.18)));
+      #endif
       float lipScale = clamp(poolMinDim * 4.5, 0.45, 1.0);
-      opTilt = outN * pow(opLip, 1.45) * 0.46 * lipScale;
+      opTilt += outN * pow(opLip, 1.45) * 0.46 * lipScale;
     }
     // Subtle convex surface-tension dome (flatter on wide death pools so concrete floor pools don't catch bright glare washes)
     // plus gentle organic wave across the liquid surface.
@@ -371,8 +482,7 @@ if (opKind > 5.5) {
       cos(opFromC.x * 2.4 - opFromC.y * 3.3 + s0 * 1.3) * 0.016
     ) * (1.0 - opLip);
     opTilt += (radDir * dome + gentleWave) * cover;
-    // Ripples appear ONLY inside an existing sufficiently large pour pool (>= ~10 cm) when a drop/stream lands;
-    // never on lone drops, tiny decals, or death pools.
+    // Stream ripples only occur on existing pour pools of at least 10 cm.
     bool opAllowRipple = !opDeathPool && opPoolFrac > 0.35 && opPoolFrac < 0.68 && poolMinDim >= 0.14;
     if (opAllowRipple && opAge < 0.62) {
       float ringR = 0.04 + opAge * 1.15;
@@ -398,11 +508,30 @@ if (opKind > 5.5) {
     // Growing pools (Flag.Grow) use a low-gain smooth field (gain = 1.5) that spreads from the centre; keep their exact threshold.
     float opFar = opKind > 2.5 ? 0.0 : smoothstep(0.025, 0.14, opCellStep);
     vec2 q = opP * 2.0 - 1.0;
+    float wobble = 0.012;
+    #ifdef OP2_WET_LANDINGS
+    if (opKind < 1.5 && opCell >= ${f(CELL.drop)} && opCell < ${f(CELL.mist)}) {
+      // A quick flattening at contact. The tail and loose satellites
+      // settle after the body. Fade the live variation before BloodMap
+      // takes over at 100 s. The stamp itself is in the shared sheet.
+      opDrop = (1.0 - opFar) * (1.0 - smoothstep(20.0, 65.0, opAge));
+      float moving = 1.0 - smoothstep(0.0, 0.095, opAge);
+      q *= 1.0 + opDrop * moving * (0.29 + 0.68 * dot(q, q));
+      wobble += opDrop * (opCell > ${f(CELL.oval)} ? 0.006 : 0.022 + 0.020 * opSeed);
+      if (opCell == ${f(CELL.oval)}) {
+        // Distort only the forward splash. Keep the heel on the contact
+        // and let the seeds spread the trailing liquid to either side.
+        float head = smoothstep(-0.2, 0.62, q.x) * opDrop;
+        q.y += (opSeed - 0.5) * head * 0.42;
+        q.x += head * (0.62 * fract(opSeed * 7.31) - 0.1);
+      }
+    }
+    #endif
     // No two stains quite match: each is pulled a little out of shape its own way (tamed at distance to avoid shimmer).
     q += vec2(
       sin(q.y * 7.0 + seed) + 0.5 * sin(q.y * 17.0 - seed * 1.7),
       sin(q.x * 8.0 - seed * 0.7) + 0.5 * sin(q.x * 19.0 + seed * 1.3)
-    ) * (0.012 * (1.0 - opFar * 0.85));
+    ) * (wobble * (1.0 - opFar * 0.85));
     opP = q * 0.5 + 0.5;
     vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
     // Cap max mip footprint within the cell so tiny distant drops never bleed from neighbouring atlas cells.
@@ -422,6 +551,9 @@ if (opKind > 5.5) {
     vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
     // The floor's grain breaks the outline.
     th += (det.g - 0.5) * 0.09 * near;
+    #ifdef OP2_WET_LANDINGS
+    th += opDrop * ((det.g - 0.5) * 0.36 + smoothstep(0.0, 0.65, q.x) * (0.50 * fract(opSeed * 4.17) - 0.16));
+    #endif
     float hardCover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
     float softCover = smoothstep(softLo, softHi, field);
     float cover = mix(hardCover, softCover, opFar);
@@ -447,6 +579,16 @@ if (opKind > 5.5) {
       // A small drop's lip is slight; a pool's stands up.
       opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, 1.3) * 0.46 * clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0) : vec2(0.0);
     }
+    #ifdef OP2_WET_LANDINGS
+    if (opDrop > 0.0) {
+      // Use the existing grain and thickness. Thin liquid shows more
+      // of the pores while the centre forms a shallow reflective dome.
+      float grain = det.g - 0.5;
+      opDrop *= cover * near;
+      opBody = smoothstep(0.16, 1.15, a.r + grain * 0.83 - opRim * 0.38);
+      opTilt += opDrop * (q * (0.14 + 0.16 * opRim) + vec2(grain, det.r - 0.5) * 0.092);
+    }
+    #endif
     opA = vec4(1.0, 1.0, 1.0, alpha);
   }
 } else {
@@ -457,6 +599,10 @@ if (opKind > 5.5) {
   // Analytic relief in the centre of a small impact. Anchor the rim and move the
   // bottom away from the eye. Disappear smoothly before the cavity is subpixel.
   float cell = floor(vOpDecal.x);
+  #ifdef OP2_PLATE_WEAR
+  bool squash = cell == ${f(CELL.armour + ArmourMark.lead)};
+  if (squash) opP = 0.5 + (opP - 0.5) * 0.80;
+  #endif
   bool soil = cell == ${f(CELL.bulletDirt)};
   bool pit = cell < 4.0 || soil;
   if (pit) {
@@ -474,6 +620,26 @@ if (opKind > 5.5) {
   opS = textureGrad(opDecalS, uvA, uvADx, uvADy);
   opTilt = opS.xy * 2.0 - 1.0;
   opRough = opS.z;
+  #ifdef OP2_PLATE_WEAR
+  if (squash) {
+    // Off-centre crushed metal with a raised crescent of displaced paint.
+    // Follow the atlas flakes to avoid a repeating circle like a fastener.
+    vec2 q = opP * 2.0 - 1.0;
+    float split = opA.a * 0.113 + dot(opTilt, vec2(0.049, 0.084));
+    float r = length(q * vec2(0.95, 1.16)) - split;
+    float bowl = 1.0 - smoothstep(0.095, 0.19, r);
+    float crush = length((q - vec2(0.030, -0.059)) * vec2(1.25, 0.84)) - split * 0.46;
+    float bead = (1.0 - smoothstep(0.045, 0.094, crush)) * bowl;
+    float lip = 1.0 - smoothstep(0.009, 0.055, abs(r - 0.173));
+    float shine = clamp(0.35 - 2.7 * q.y + 2.1 * q.x, 0.0, 1.0);
+    vec3 metal = opA.rgb;
+    opA.rgb = mix(metal, vec3(0.010, 0.012, 0.016) + metal * 0.12, bowl);
+    opA.rgb = mix(opA.rgb, vec3(0.48, 0.42, 0.33), lip * shine);
+    opA.rgb = mix(opA.rgb, (vec3(0.066, 0.067, 0.071) + metal * 0.78) * shine, bead);
+    opA.a = max(bowl, min(1.0, opA.a * 1.72)) * (1.0 - smoothstep(0.70, 0.80, length(q)));
+    opRough = mix(opRough, 0.69 - lip * 0.31, bowl);
+  }
+  #endif
   // Freshly exposed faces catch scattered skylight, including the fine white glass edges.
   if (cell < 6.0 || soil) {
     opGlow = opA.rgb * vec3(0.012, 0.018, 0.027) * (0.65 + 0.35 * abs(opTilt.y));
@@ -496,6 +662,16 @@ if (opBlood) {
   vec3 dryC = mix(OP_DRY_MID, OP_DRY_RIM, max(max(opLip, opRim * 0.85), 1.0 - smoothstep(0.12, 0.5, opThick)));
   dryC *= 1.0 - 0.6 * opCrack * smoothstep(0.45, 0.8, opThick);
   opTint = mix(wetC, dryC, opDry);
+  #ifdef OP2_POOL_FLOW
+  if (opIsPourPool) {
+    float wet = 1.0 - opDry;
+    opTint *= 1.0 + wet * (0.68 * opCrest + opRim * 0.30 - opPoolDepth * 0.32);
+    opTint += vec3(0.072, 0.020, 0.018) * (max(opCrest, 0.0) * wet);
+  }
+  #endif
+  #ifdef OP2_WET_LANDINGS
+  opTint *= 1.0 - opDrop * (1.0 - opDry) * (0.10 + opBody * 0.60);
+  #endif
   opTilt *= 1.0 - 0.85 * opDry;
   opRough = opIsPourPool
     ? mix(mix(0.14, 0.085, smoothstep(0.08, 0.50, opThick)), 0.82, opDry)
@@ -511,6 +687,15 @@ diffuseColor = vec4(opBlood ? vec3(1.0) : opA.rgb, opA.a);
 export const DECAL_LIGHT = /* glsl */ `
 #include <lights_fragment_end>
 totalEmissiveRadiance += opGlow;
+#ifdef OP2_PLATE_WEAR
+if (opKind < 0.5 && vOpDecal.x >= ${f(CELL.armour)} && vOpDecal.x < ${f(CELL.grease)}) {
+  float intensity = dot(reflectedLight.directDiffuse, OP_CRATER_LUMA) / max(dot(material.diffuseColor, OP_CRATER_LUMA), 0.002);
+  float retain = 1.0 / (1.0 + 0.78 * intensity);
+  reflectedLight.directDiffuse *= retain;
+  reflectedLight.directSpecular *= retain * 0.62;
+  reflectedLight.indirectSpecular *= 0.48;
+}
+#endif
 if (opKind > 5.5 && fract(vOpDecal.z) > 0.0) {
   // Under a close weapon light the dust would blow out to white. Roll off the beam, keeping the rock contrast.
   float beam = dot(reflectedLight.directDiffuse, OP_CRATER_LUMA) / max(dot(diffuseColor.rgb, OP_CRATER_LUMA), 0.01);
@@ -543,6 +728,11 @@ if (opBlood) {
     reflectedLight.indirectSpecular *= 0.4;
     // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
     reflectedLight.directSpecular /= 1.0 + opLight * 0.7;
+    #ifdef OP2_WET_LANDINGS
+    float wet = opDrop * (1.0 - opDry);
+    reflectedLight.indirectSpecular *= 1.0 + wet * (0.7 + opRim * 1.1);
+    reflectedLight.directSpecular *= 1.0 + wet * (0.78 + opRim * 0.83);
+    #endif
   }
 }
 `;

@@ -9,9 +9,10 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
-  SliceFxKind, SurfaceKind, TracerKind,
+  SliceFxKind, SurfaceKind, TracerKind, WoundHit,
 } from '../core/contracts';
 import { FxCore } from './core';
+import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
@@ -59,6 +60,7 @@ const CASING_KINDS = Object.keys(CASINGS) as CasingKind[];
 
 class Fx implements FxSystem {
   private core!: FxCore;
+  private readonly flecks = new ContactFlecks();
   private emitters!: EmitterPool;
   private kneeTrails!: KneeTrailPool;
   private readonly casingEvent: GameEvents['fx:casing'] = { position: new THREE.Vector3(), kind: 'pistol', strength: 0 };
@@ -119,12 +121,18 @@ class Fx implements FxSystem {
     impact(this.core, position, normal, surface, scale);
   }
 
+  castFlecks(hit: WoundHit): void {
+    this.flecks.cast(this.core, hit);
+  }
+
   glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3): void {
     glassBreak(this.core, center, rotation, half);
   }
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
-    return kickBurst(this.core, position, dir, speed);
+    const drawn = kickBurst(this.core, position, dir, speed);
+    if (drawn) this.core.liquid?.pressure(position, dir, 0.88, speed * 0.22);
+    return drawn;
   }
 
   kneeBoom(position: THREE.Vector3): void {
@@ -175,6 +183,7 @@ class Fx implements FxSystem {
   }
 
   explosion(position: THREE.Vector3, options: ExplosionOptions): void {
+    this.core.liquid?.pressure(position, null, options.radius, options.radius * 1.6);
     explosion(this.core, position, options);
   }
 
@@ -280,8 +289,8 @@ class Fx implements FxSystem {
     bloodSpray(this.core, position, dir, weight, radial);
   }
 
-  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void {
-    bloodDrip(this.core, position, velocity, size);
+  bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void {
+    bloodDrip(this.core, position, velocity, size, released);
   }
 
   bloodPourSplash(position: THREE.Vector3, isStream = false): void {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import {
   BLOOD_MAP_LAYERS,
+  BLOOD_MAP_SIZE,
   BloodSurfacePool,
   buildWalkMesh,
   findNearestTri,
@@ -206,6 +207,25 @@ describe('WalkMesh & BloodSurfacePool', () => {
     expect(below).toBeGreaterThan(0.2);
   });
 
+  it('leaves a narrow continuous run without saturating the edge on repeated steps', () => {
+    const pool = new BloodSurfacePool();
+    const layer = pool.acquire({}, 2, 0);
+    const uv = (x: number) => (x + 0.5) / BLOOD_MAP_SIZE;
+    const paint = () => pool.paintRun(layer, uv(37), uv(31), uv(37), uv(45), 0.85, 0.87, 1);
+    expect(paint()).toBe(true);
+    for (let y = 31; y <= 45; y++) expect(pool.sampleUv(layer, uv(37), uv(y))[0]).toBeGreaterThan(0.64);
+    const skirt = pool.sampleUv(layer, uv(38), uv(37))[0];
+    expect(skirt).toBeGreaterThan(0);
+    expect(skirt).toBeLessThan(0.25);
+    expect(paint()).toBe(false);
+    expect(pool.sampleUv(layer, uv(38), uv(37))[0]).toBe(skirt);
+    expect(pool.sampleUv(layer, uv(39), uv(37))[0]).toBe(0);
+    expect(pool.paintRun(layer, 0, 0, 0, 0, 0.5, 1, 1)).toBe(true);
+    expect(pool.sampleUv(layer, 0, 0)[0]).toBeGreaterThan(0.1);
+    expect(pool.sampleUv(layer, 1, 1)[0]).toBe(0);
+    expect(pool.paintRun(-1, 0, 0, 0, 0, 1, 1, 1)).toBe(false);
+  });
+
   it('allocates up to BLOOD_MAP_LAYERS, evicts lowest-priority oldest layer, and decays freshness without erasing coverage', () => {
     const pool = new BloodSurfacePool();
     const evicted: object[] = [];
@@ -315,6 +335,38 @@ describe('SurfaceBloodField', () => {
       }
     }
     expect(straightDown).toBeLessThan(0.15);
+  });
+
+  it('leaves a local print only after a reaching glove comes into contact', () => {
+    const mesh = buildWalkMesh(makeSeamedModel())!;
+    const pool = new BloodSurfacePool();
+    const { field, advance } = makeHarness(pool);
+    const soldier = makeMockChar(mesh, pool);
+    const pose = { woundHand: 1 };
+    Object.assign(soldier, { anim: pose });
+    const hand = soldier.bones[1]!;
+    field.bleedWound(soldier, { bone: 0, point: new THREE.Vector3(0, 1.65, 0.15), tier: 1 });
+    const layer = soldier.lastLayer - 1;
+    const palm = () => pool.sampleUv(layer, 0.7, 0.2)[0];
+    advance(0.2);
+    expect(palm()).toBe(0);
+    hand.position.set(0, 1.65, 0);
+    soldier.root.updateMatrixWorld(true);
+    pose.woundHand = -1;
+    advance(0.2);
+    expect(palm()).toBe(0);
+    pose.woundHand = 1;
+    advance(0.28);
+    expect(palm()).toBeGreaterThan(0.4);
+    expect(pool.sampleUv(layer, 0.58, 0.08)[0]).toBe(0);
+    const held = palm();
+    advance(0.8);
+    expect(palm()).toBe(held);
+    pose.woundHand = -1;
+    hand.position.set(0.5, 1, 0);
+    soldier.root.updateMatrixWorld(true);
+    advance(0.2);
+    expect(palm()).toBe(held);
   });
 
   it('damps arterial spurt and stains clutching hand, stops on dressing, and clamps spurt on death', () => {

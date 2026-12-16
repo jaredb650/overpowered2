@@ -11,10 +11,11 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { CAVITY_VERTEX, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
 import { TISSUE_NOISE } from './tissue';
+import { Gore4 } from '../../core/gore4';
 import { DevFlags } from '../../core/devflags';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -87,6 +88,7 @@ const VERT_SKIN_PARS = /* glsl */ `
 uniform int uExtraBase;
 ${WOUND_COMMON}
 ${WOUND_REGION}
+${(Gore4.tissue || (Gore4.contact && DevFlags.compression)) && DevFlags.cavitation > 0 ? '#define OP2_PRESS_INSIDE\n' + CAVITY_VERTEX : ''}
 ${OPEN_COMMON}
 ${CLING}
 `;
@@ -106,6 +108,14 @@ const VERT_MAIN = /* glsl */ `
     vec4 t0 = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS);
     vWoundNear = max(vWoundNear, t0.w + 0.32 - op2Run(position - t0.xyz));
   }
+  #ifdef OP2_PRESS_INSIDE
+  // The near wall and its folded scraps must follow the cup while under load.
+  // Leave the underlying structure in place during the outward swell.
+  if (vWoundNear > 0.0) {
+    vec3 ignored = vec3(0.0);
+    transformed += op2Cavity(position, normal, 0.0, ignored);
+  }
+  #endif
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
   vSub = code >> 3;
@@ -123,6 +133,12 @@ const VERT_MAIN = /* glsl */ `
   }
   float charV = max(smoothstep(OP2_OPEN_SKIN - 0.15, OP2_OPEN_SKIN + 0.1, fire), burnt);
   vFire = vec2(fire, charV);
+  #ifdef OP2_STRATA
+  if (vPart == ${Part.tear} && vSub == 8) {
+    // Turn back the remaining warp toward its underside as the ends char.
+    transformed += normal * (0.018 * charV * aFibre.x * aFibre.x);
+  }
+  #endif
   // Flesh is drawn in to the bone (aIn): to nothing at the end of a stripped band, and by about two fifths, in lumps,
   // where it is charred. Where the fire is about to take a lump off the bone, the flesh round it has sunk to the bone.
   float pull = 0.0;
@@ -232,7 +248,7 @@ vec3 op2Bump(vec3 pos, vec3 n, float h, float face) {
 `;
 
 const FRAG_SURFACE = /* glsl */ `
-if (vWoundNear <= 0.0 && vOpenNear <= 0.0 && vPart != ${Part.shard}) discard;
+if (vWoundNear <= 0.0 && vOpenNear <= 0.0 && vPart != ${Part.shard} && vPart != ${Part.tear}) discard;
 bool liningBone = vPart == ${Part.bone} && vSub == ${FacePart.lining};
 bool isBone = vPart == ${Part.bone} || vPart == ${Part.tooth} || vPart == ${Part.shard};
 vec3 sN = normalize(vBindN);
@@ -249,6 +265,14 @@ float sCore = 1.0;
 float sGore = 0.0, sChannel = 0.0;
 // Whether this is under a hole at all. Nothing here is fitted so closely that it never comes through the skin.
 float sHole = 1.0;
+#ifdef OP2_TORN_SURFACES
+float sRecess = 0.0;
+#ifdef OP2_STRATA
+float sExposed = 0.0;
+float sBroken = 0.0;
+float sAperture = 0.0;
+#endif
+#endif
 if (vWoundNear > 0.0) {
   int count = int(op2Extra(OP2_INFO).x);
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
@@ -280,12 +304,66 @@ if (vWoundNear > 0.0) {
       dist = op2Channel(vBind, t0, t1, along, radius, past);
     } else {
       dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
+      #if defined(OP2_TISSUE) && defined(OP2_TORN_SURFACES)
+      if ((code >> OP2_TEAR_SHIFT) > 0 && vRegion > 1 && vRegion < 31) dist = op2BoundRadius(i, dist);
+      #endif
       // Stop the entry cut short. The channel owns the far side.
       float back = (code & OP2_CRANIAL) != 0 ? min(depth, 0.055) : depth + t1.w + 0.1;
       past = op2SlotEnds(along, OP2_SKIN_ABOVE, back);
     }
+    #ifdef OP2_TORN_SURFACES
+    if ((code >> OP2_TEAR_SHIFT) > 0 && ((code >> 3) & vRegion) != 0 && along > -0.027 && along < depth + 0.025) {
+      radius += float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+      // Do not let a broad, low-detail muscle poke through the fitted wall.
+      float opening = 1.0 - smoothstep(0.71, 1.15, dist / radius);
+      if (vPart != ${Part.tear} && opening > 0.02 && along < 0.012 + opening * 0.006) discard;
+      sRecess = max(sRecess, opening);
+      #ifdef OP2_STRATA
+      // Use the actual muscle, bone and organ surfaces inside the skinned body.
+      // A torn opening can look down to the next layer before it cuts that layer.
+      vec4 loss = op2Extra(${EXTRA_STRATA} + i);
+      if (loss.w > 0.5 && along >= 0.0) {
+        #ifdef OP2_TISSUE
+        if (loss.w > 256.0) radius += op2Split(int(loss.w - 1.0) >> 8, off, axis) * min(0.012, radius * 0.38);
+        #endif
+        float radial = dist / max(0.001, radius);
+        sAperture = max(sAperture, opening * loss.x * smoothstep(0.014, 0.041, radius));
+        float cut = radial + (micro.a - 0.5) * 0.16 + (macro.r - 0.5) * 0.22;
+        if (vPart == ${Part.muscle} && cut < 0.28 + 0.61 * loss.x) discard;
+        if (isBone && loss.x > 0.24 && cut < 1.10) {
+          sExposed = max(sExposed, loss.x * smoothstep(1.10, 0.68, cut));
+          float splinter = abs(dot(vBind, vec3(14.3, 115.0, 27.0)) + 0.56 * micro.r - 0.27 * macro.r);
+          float crack = smoothstep(0.19, 0.02, abs(fract(splinter) - 0.5));
+          float gap = sqrt(loss.y) * (0.68 + 0.18 * crack + 0.09 * (1.0 - loss.z));
+          if (loss.y > 0.0 && cut < gap) discard;
+          sBroken = max(sBroken, (1.0 - loss.z) * (crack + 0.42 * smoothstep(0.13, 0.0, abs(cut - gap))));
+        }
+        if ((vPart == ${Part.organ} || vPart == ${Part.gut}) && loss.y > 0.74 && cut < 0.46 * loss.y &&
+            along < depth * 0.97) discard;
+      }
+      #endif
+    }
+    #endif
     float under = max(along, 0.0);
     float open = smoothstep(radius * 1.15, radius * 0.45, dist + ((code & OP2_CRANIAL) != 0 ? past : 0.0));
+    #ifdef OP2_RECESS_LIGHT
+    // A pinhole in a sleeve cannot pass as much light as an open surface.
+    // Limit the key and the wet fill together. A wider tear or a missing
+    // section can light the same spot through its own opening below.
+    bool puncture = (code & OP2_IMPACT) != 0 && kind == OP2_HOLE;
+    #ifdef OP2_PUNCTURE_LINING
+    float lining = puncture ? op2LimbLining(vRegion, radius) : 0.0;
+    #endif
+    if (puncture) {
+      float aperture = smoothstep(0.013, 0.041, radius);
+      float shade = (0.145 + aperture * 0.5) / (1.0 + 0.38 * under / max(radius, 0.001));
+      open *= mix(shade * (0.57 + 0.76 * micro.a), 1.0, aperture * aperture);
+      #ifdef OP2_PUNCTURE_LINING
+      // The folded wall occludes the bright light on the circular inner lip.
+      open *= mix(1.0, 0.38 + 0.53 * micro.a, lining);
+      #endif
+    }
+    #endif
     // Never all the way down to nothing, or a small hole shows as a black dot with no flesh in it.
     sLight = max(sLight, open * (0.8 + 0.5 * exp(-under / (radius * 1.5 + 0.015))));
     // Layers go by how far the wound reached. A gash only opens what it passes through.
@@ -301,14 +379,35 @@ if (vWoundNear > 0.0) {
       reachShare = (0.26 + spread * 0.57) * (1.0 + fold * 0.37);
     }
     float enough = brainCut ? 1.0 : vPart == ${Part.muscle} && kind != OP2_GASH ? step(0.03, depth) : isBone && vPart != ${Part.shard} && breaksBone ? step(0.075, depth) : 0.0;
+    #ifdef OP2_STRATA
+    // A group of small contacts graduates to a crater before the hard layer
+    // breaks. Let the cell's fracture mask open that layer instead.
+    if (isBone && (code >> OP2_TEAR_SHIFT) > 0) enough = 0.0;
+    #endif
     if (((code >> 3) & vRegion) != 0 && enough > 0.5) {
       float m = dist + past * 3.0 - radius * reachShare * (1.0 + tear * mix(0.15, 0.45, ragged));
+      #ifdef OP2_RECESS_LIGHT
+      if (puncture) m += (micro.r - 0.5) * min(0.008, radius * 0.48);
+      #endif
       sCore = min(sCore, m);
     }
     sGore = max(sGore, smoothstep(radius * 2.2, radius * 0.6, dist + past));
     if (((code >> 3) & vRegion) != 0) {
       float margin = (code & OP2_CRANIAL) != 0 ? 1.08 : 1.5;
-      sHole = min(sHole, dist + past * 2.0 - radius * margin);
+      float hole = dist + past * 2.0 - radius * margin;
+      #ifdef OP2_RECESS_LIGHT
+      // Precise hits have an actual surface point and inward normal. Do
+      // not let the low detail body's larger muscle cross the sleeve.
+      if (puncture) {
+        float lip = (0.66 + tear * 0.27 + (micro.a - 0.5) * 0.28) * radius;
+        #ifdef OP2_PUNCTURE_LINING
+        // Let a few fibres break through. Keep the rest under the lip.
+        lip -= lining * radius * (0.063 + 0.21 * (micro.g - 0.5));
+        #endif
+        hole = max(hole, dist - lip - under * 0.75);
+      }
+      #endif
+      sHole = min(sHole, hole);
     }
   }
 }
@@ -330,6 +429,12 @@ if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Ex
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
+#ifdef OP2_TORN_SURFACES
+if (vPart == ${Part.tear}) {
+  // Stripping, fire and a separate deep opening take the hanging edge with the skin.
+  if (sOpen > OP2_OPEN_SKIN || vFire.y > (vSub == 8 ? 0.81 - vFibre.x * 0.58 : 0.15)) discard;
+} else
+#endif
 if (vPart != ${Part.shard}) {
   // Under no hole and no open skin: this is the inside poking through, or about to.
   if (sHole > 0.0 && sAir <= 0.0) discard;
@@ -379,6 +484,146 @@ float sMost = OP2_COAL_MEAT;
 vec3 sFlat = vec3(0.0, 0.0, 1.0);
 // Splits in a crust, as the skin's char has them (material.ts, op2Crack).
 float crack = 1.0 - smoothstep(0.006, 0.022, abs(macro.a - 0.5 + (micro.a - 0.5) * 0.05));
+#ifdef OP2_TORN_SURFACES
+if (vPart == ${Part.tear}) {
+  float t = vFibre.x;
+  sChannel = 0.86;
+  sGore = 0.0;
+  #ifdef OP2_STRATA
+  if (vSub == 12) {
+    // Archived marks sit on intact skin only. A later active opening wins.
+    float radius = length(vFibre.xy);
+    float grain = (micro.a - 0.5) * 0.36 + (macro.a - 0.5) * 0.39;
+    float r = radius + grain;
+    if (sHole <= 0.0 || r > 1.42 + (micro.r - 0.32) * 0.77 + grain * 0.56) discard;
+    float fibreEdge = 1.0 - smoothstep(0.02, 0.17, abs(r - 0.89));
+    float torn = smoothstep(0.17, 0.74, micro.r * 0.56 + macro.a * 0.44);
+    float wall = smoothstep(0.47, 0.84, r) * (1.0 - smoothstep(0.85, 1.41, r));
+    sAlb = vec3(0.005, 0.0001, 0.0004) + vec3(0.087, 0.002, 0.006) * wall;
+    sAlb += (vTint * 0.58 + vec3(0.049, 0.032, 0.028)) * fibreEdge * torn;
+    sAlb += vec3(0.028, 0.001, 0.004) * smoothstep(1.06, 1.47, r);
+    sAlb *= 0.4 + 0.92 * macro.r;
+    sHeight = -0.002 * (1.0 - smoothstep(0.21, 0.82, radius)) + 0.00078 * fibreEdge;
+    sRough = 0.68 - 0.44 * fibreEdge + sDry * 0.16;
+    sAir = 0.03;
+    sLight = 0.25 + 0.29 * smoothstep(0.51, 0.79, r) + 0.42 * fibreEdge;
+  } else if (vSub == 8) {
+    float u = vFibre.y;
+    // Fixed fabric coordinates keep the weave attached while the strip twists.
+    vec2 st = vec2(u * 9.0, t * 19.0);
+    float thread = sin(st.x * 6.283) * sin(st.y * 6.283);
+    float weave = thread * (1.0 - smoothstep(0.18, 0.89, length(fwidth(st))));
+    float fibre = texture2D(tDetail, vec2(u * 0.81, t * 0.082)).g;
+    float hem = abs(u - 0.5) * 2.0;
+    if (t > 0.81 + fibre * 0.25 || hem > 0.92 + 0.18 * fibre) discard;
+    float wet = 1.0 - smoothstep(0.08, 0.95, t + (fibre - 0.5) * 0.66);
+    float fray = smoothstep(0.72, 0.98, max(t, hem)) * (0.29 + 0.68 * fibre);
+    vec3 fabric = mix(vTint * (gl_FrontFacing ? 0.93 : 0.64), vec3(0.41, 0.30, 0.245), fray);
+    sAlb = mix(fabric, vec3(0.091, 0.0028, 0.007), 0.85 * wet) * (0.77 + 0.14 * weave + 0.34 * fibre);
+    sAlb = mix(sAlb, vec3(0.012, 0.006, 0.003), smoothstep(0.05, 0.34, vFire.y));
+    sHeight = weave * 0.00024 + fibre * 0.00051;
+    sLight = 0.42 + t * 0.54;
+    sAir = 0.86;
+    sRough = 0.79 - 0.49 * wet;
+  } else if (vSub >= 3) {
+    float fibre = texture2D(tDetail, vec2(vBind.x * 41.0 + vBind.z * 25.0, vBind.y * 4.0 + vBind.x * 1.9)).a;
+    float ridges = smoothstep(0.23, 0.81, fibre * 0.6 + micro.r * 0.4);
+    float highlight = smoothstep(0.51, 0.83, micro.a * 0.65 + macro.a * 0.35);
+    if (vSub == 3) {
+      // A curved flap shows a narrow fatty edge and a darker underside.
+      float raw = smoothstep(0.04, 0.28, t + (fibre - 0.5) * 0.3);
+      sAlb = mix(vec3(0.092, 0.004, 0.009), vec3(0.41, 0.064, 0.038), raw * (gl_FrontFacing ? 0.81 : 0.35));
+      sAlb += vec3(0.29, 0.126, 0.061) * smoothstep(0.72, 1.03, t + (micro.g - 0.5) * 0.25);
+      if (t > 0.69 + 0.31 * micro.b + 0.28 * fibre) discard;
+      sAlb *= (0.13 + 0.36 * ridges + 0.07 * highlight) * (0.6 + 0.58 * macro.a);
+      sLight = 0.46;
+    } else if (vSub == 10) {
+      // The sliced exterior rolls into a darker, pleated recess. Narrow
+      // edges take the colour of the remaining cloth or exposed plating.
+      float metal = step(1.5, vFibre.z);
+      float raw = smoothstep(0.14, 0.38 + 0.11 * metal, t + 0.08 * fibre);
+      float line = 1.0 - smoothstep(0.0, 0.09, abs(t - 0.37 - 0.06 * fibre));
+      vec3 rim = mix(vTint * 0.51, vec3(0.21, 0.17, 0.14), 0.36 + metal * 0.48);
+      sAlb = mix(rim, vec3(0.26, 0.008, 0.017) * (0.4 + 0.99 * ridges), raw);
+      sAlb += vec3(0.33, 0.15, 0.09) * line * (0.31 + 0.69 * highlight);
+      sAlb *= 1.0 - 0.78 * smoothstep(0.59, 0.99, t);
+      sLight = 0.68 - t * 0.36;
+    } else if (vSub == 9) {
+      // Wet raised edges around a stretched strip. Keep the centre darker
+      // than the folded edge and let the narrow cord underneath show through.
+      vec2 grain = vec2(vFibre.y * 0.49 + sin(t * 11.0) * 0.05, t * 0.14);
+      float thread = texture2D(tDetail, grain).g;
+      float lip = smoothstep(0.25, 0.47, abs(vFibre.y - 0.5) + (thread - 0.5) * 0.16);
+      float tension = 4.0 * t * (1.0 - t);
+      sAlb = mix(vec3(0.083, 0.001, 0.003), vec3(0.39, 0.022, 0.015), tension * 0.62);
+      sAlb += vec3(0.33, 0.107, 0.065) * (lip * 0.85 + 0.43 * smoothstep(0.55, 0.88, thread));
+      sAlb *= 0.40 + 0.69 * thread + 0.39 * ridges;
+      sLight = 0.49 + 0.20 * tension;
+    } else if (vSub == 6) {
+      // A slim convex ridge on a translucent strand. A red meniscus at
+      // the edge lets the centre catch a glint even inside a dark recess.
+      float centre = smoothstep(0.21, 0.87, vFibre.y + (fibre - 0.5) * 0.46);
+      sAlb = mix(vec3(0.10, 0.002, 0.005), vec3(0.52, 0.104, 0.067), centre);
+      sAlb += vec3(0.18, 0.105, 0.072) * highlight * centre;
+      sAlb *= 0.61 + 0.47 * ridges;
+      sLight = 0.37 + 0.27 * centre;
+    } else if (vSub == 7) {
+      // Ridges break up the transition from the lip into the deeper shadow.
+      float crest = 1.0 - smoothstep(0.03, 0.43, abs(t - 0.38 + (fibre - 0.5) * 0.25));
+      sAlb = mix(vec3(0.086, 0.001, 0.004), vec3(0.39, 0.018, 0.014), ridges);
+      sAlb += vec3(0.22, 0.059, 0.036) * crest * highlight;
+      sLight = 0.20 + 0.31 * crest + 0.10 * ridges - 0.17 * t;
+    } else {
+      sAlb = mix(vec3(0.043, 0.001, 0.004), vec3(0.46, 0.026, 0.021), 0.20 + 0.61 * ridges);
+      sAlb += vec3(0.18, 0.056, 0.032) * highlight;
+      if (vSub == 5) sAlb = mix(sAlb, vec3(0.51, 0.24, 0.17), 0.26 + 0.47 * ridges);
+      sLight = 0.29 + 0.25 * t;
+      sAlb *= 0.40 + 0.2 * macro.a;
+    }
+    sAlb *= 0.58 + 0.58 * vFibre.y;
+    sHeight = (fibre - 0.5) * 0.0017 + (macro.a - 0.5) * 0.0006;
+    sRough = vSub == 6 ? 0.23 : mix(0.28, 0.43, 1.0 - highlight);
+    sAir = 0.16;
+  } else
+  #endif
+  if (vSub == 0) {
+    // The inner wall is fitted to the skin. Keep the wet grooves aligned across
+    // overlapping mouths and let the body's actual anatomy show in the core.
+    float vein = texture2D(tDetail, vec2(vBind.x * 32.0 + vBind.z * 26.0, vBind.y * 4.0 + vBind.x * 2.0)).a;
+    float strand = smoothstep(0.32, 0.72, vein * 0.34 + micro.r * 0.32 + macro.r * 0.34);
+    float deep = smoothstep(0.06, 0.89, t + (micro.a - 0.5) * 0.24 + (macro.r - 0.5) * 0.28);
+    sAlb = mix(vec3(0.025, 0.0009, 0.002), vec3(0.23, 0.010, 0.012), strand) * (0.54 + vFibre.y * 0.72);
+    float strandTip = smoothstep(0.60, 0.78, vein * 0.51 + micro.g * 0.49);
+    sAlb += vec3(0.21, 0.049, 0.03) * strandTip * (0.23 + strand);
+    // A tattered, lighter seam is only exposed on the shallowest ridges.
+    float seam = 1.0 - smoothstep(0.015, 0.095, abs(t - 0.17 + (macro.r - 0.5) * 0.16));
+    sAlb += vec3(0.14, 0.043, 0.021) * strand * seam;
+    sAlb *= 1.0 - deep * 0.81;
+    sHeight = (vein - 0.5) * 0.00058 + (micro.b - 0.5) * 0.00063 + (macro.a - 0.5) * 0.003 + 0.00056 * seam;
+    sLight = mix(0.51, 0.057, deep);
+    sRough = 0.28 + 0.22 * deep;
+  } else {
+    // The front keeps some of the original colour. Red wicks into the underside.
+    float fibre = smoothstep(0.14, 0.90, micro.g * 0.7 + micro.r * 0.3);
+    vec3 raw = vec3(0.049, 0.0019, 0.003) * (0.6 + fibre);
+    vec3 face = vFibre.z < 0.5 ? vec3(0.19, 0.013, 0.008) : vTint * (0.3 + fibre * 0.45);
+    bool paint = vFibre.z > 1.5 && vFibre.z < 2.5;
+    if (paint) face = mix(face, vec3(0.39, 0.40, 0.43), 0.37 + 0.32 * fibre);
+    else if (vFibre.z > 0.5) face = mix(face, vec3(0.46, 0.35, 0.28), 0.18 + 0.42 * fibre);
+    if (vSub == 1 && t > 0.85 + 0.20 * fibre) discard;
+    float worn = vSub == 2 ? 0.79 : clamp(0.14 + 0.83 * t + 0.38 * (fibre - 0.5), 0.0, 1.0);
+    sAlb = mix(raw, face, worn * (gl_FrontFacing ? 0.82 : 0.54));
+    sAlb += vec3(0.12, 0.095, 0.069) * smoothstep(0.73, 1.0, t) * fibre;
+    sRough = paint ? 0.28 : 0.34 + 0.34 * worn;
+    sAlb *= 0.55 + 0.69 * vFibre.y;
+    if (!paint) sAlb = mix(sAlb, raw, 0.74 * (1.0 - smoothstep(0.54, 1.0, t + (micro.r - 0.5) * 0.56)));
+    if (vSub == 2) sAlb += vec3(0.13, 0.08, 0.055) * (0.41 + fibre);
+    sHeight = (fibre - 0.5) * 0.0008;
+    sLight = mix(0.41, 0.85, t);
+    sAir = 0.84;
+  }
+} else
+#endif
 if (vPart == ${Part.muscle}) {
   // Long along the muscle, the way its fibres run: round a limb's sleeve fast and along it slow; anything else by the
   // body's own up and down.
@@ -481,6 +726,24 @@ if (vPart == ${Part.muscle}) {
 // Everything near a wound has blood on it, unless it is burnt.
 sAlb = mix(sAlb, vec3(0.11, 0.005, 0.006), sGore * 0.4 * (isBone ? 0.5 : 1.0) * (1.0 - sChar));
 // Dried (Character.setDry): darker, browner and dull, as on the skin. Not for bone, which only loses the wet on it.
+#ifdef OP2_STRATA
+// With the inner lining gone, light reaches the exposed folds. Leave
+// punctures, sealed tissue, bare outside surfaces and bone to their own paths.
+if (sAperture > 0.0 && !isBone && vPart != ${Part.tear}) {
+  float through = sAperture * (1.0 - sAir) * (1.0 - sChar);
+  sRecess *= 1.0 - 0.64 * through;
+  sLight = max(sLight, 0.47 * through);
+}
+if (sExposed > 0.0) {
+  float breakLine = clamp(sBroken, 0.0, 1.0);
+  sAlb = mix(sAlb, vec3(0.34, 0.21, 0.11) * (0.45 + 0.85 * micro.a), 0.47 * sExposed * (1.0 - sChar));
+  sAlb *= 1.0 - 0.89 * breakLine;
+  sHeight -= 0.0022 * breakLine;
+  sLight = max(sLight, 0.86 * sExposed);
+  sRecess *= 1.0 - 0.59 * sExposed;
+  sChannel = max(sChannel, 0.85 * sExposed);
+}
+#endif
 sAlb *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.58, 0.44, 0.44), sDry), (isBone ? 0.4 : 1.0) * (1.0 - sChar));
 sRough = mix(sRough, max(sRough, 0.62), sDry * (1.0 - sChar));
 diffuseColor.rgb = sAlb;
@@ -504,6 +767,15 @@ totalEmissiveRadiance += sGlow + vec3(0.32, 0.48, 0.72) * (pow(1.0 - saturate(do
 
 const FRAG_AO = /* glsl */ `
 {
+  #ifdef OP2_TORN_SURFACES
+  if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
+  if (vPart == ${Part.tear} || sRecess > 0.0) {
+    float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
+    float wet = vPart == ${Part.tear} ? (vSub >= 3 ? 0.43 : vSub == 0 ? 0.32 : 0.085) : sRecess * 0.41;
+    reflectedLight.directDiffuse /= 1.0 + direct * wet;
+    reflectedLight.directSpecular /= 1.0 + direct * wet * 1.2;
+  }
+  #endif
   reflectedLight.indirectDiffuse *= sLight;
   reflectedLight.indirectSpecular *= sLight;
   reflectedLight.directDiffuse *= sLight;
@@ -545,6 +817,10 @@ const FRAG_AO = /* glsl */ `
 export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: number): THREE.MeshStandardMaterial {
   // Both sides: a sleeve of muscle is hollow, and through a hole in it the far side of it is what is seen.
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  if (Gore4.anatomy && DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_STRATA: 1 };
+  if (DevFlags.layeredWounds && DevFlags.tornSurfaces) material.defines = { ...material.defines, OP2_TORN_SURFACES: 1 };
+  if (DevFlags.layeredWounds && DevFlags.recessLight) material.defines = { ...material.defines, OP2_RECESS_LIGHT: 1 };
+  if (DevFlags.layeredWounds && DevFlags.recessLight && DevFlags.punctureLining) material.defines = { ...material.defines, OP2_PUNCTURE_LINING: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: detail };
     shader.uniforms.uExtraBase = { value: extraBase };

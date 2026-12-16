@@ -10,6 +10,9 @@ import { Character, SeveredPart, type ArchetypeData } from './Character';
 import { CAV_TEXELS, EXTRA_CAV, EXTRA_PARAMS } from './anatomy/glsl';
 import { HumanoidBone as B, type RigDef } from './rig';
 import { CavitationTuning } from '../gore/cavitation';
+import { Gore4 } from '../core/gore4';
+import { makeCtx } from '../sandbox/harness';
+import { WoundPlanner } from '../gore/wounds';
 
 /** The least an archetype needs to stand a real Character up in Node, with its plain and wounded programs told apart. */
 function archetype(): ArchetypeData {
@@ -222,5 +225,91 @@ describe('a head swelling to burst (owner, 2026-12-03)', () => {
     // One opening grown in place, not a new one a frame; done growing, it is not stepped again.
     expect(c.openings).toBe(1);
     expect((c as unknown as { ringHead: number }).ringHead).toBe(0);
+  });
+});
+
+it('keeps the earlier 12 ms compression and 40 ms peak with contact4 disabled', () => {
+  const a = archetype(), c = new Character(a);
+  const point = new THREE.Vector3(0, 1.3, 0.15), normal = new THREE.Vector3(0, 0, 1);
+  const offset = a.boneCount * 16 + EXTRA_CAV * 4 + 3;
+  const sample = (t: number) => {
+    a.time.elapsed = t;
+    c.skeleton.update();
+    return c.skeleton.boneMatrices![offset]!;
+  };
+  const enabled = Gore4.contact;
+  try {
+    Gore4.contact = false;
+    c.cavitate(B.chest, point, normal.clone().negate(), { point, normal, part: -1, mask: 1 }, 0.2, 0.1, 0.3, 0.35, 'head');
+  } finally {
+    Gore4.contact = enabled;
+  }
+  expect(sample(0)).toBeCloseTo(-0.018, 6);
+  expect(sample(0.012)).toBeCloseTo(0, 6);
+  expect(sample(1 / 60)).toBeGreaterThan(0);
+  expect(sample(CavitationTuning.rise)).toBeCloseTo(0.2, 6);
+  expect(sample(CavitationTuning.life)).toBe(0);
+});
+
+describe('local surface contact', () => {
+  const point = new THREE.Vector3(0, 1.3, 0.15), normal = new THREE.Vector3(0, 0, 1);
+  const skin = { point, normal, part: -1, mask: 1 };
+  const dir = normal.clone().negate();
+
+  function probe() {
+    const a = archetype(), c = new Character(a);
+    const offset = a.boneCount * 16 + EXTRA_CAV * 4;
+    const at = (ms: number, slot = 0) => {
+      a.time.elapsed = ms * 0.001;
+      c.skeleton.update();
+      const d = c.skeleton.boneMatrices!, o = offset + slot * CAV_TEXELS * 4;
+      return { height: d[o + 3]!, press: Math.max(0, -d[o + 11]!) };
+    };
+    return { a, c, at };
+  }
+
+  it.each(['smg', 'harrow', 'awl', 'shotgun'])('loads the real %s path for two frames before release', source => {
+    const { c, at } = probe();
+    const planner = new WoundPlanner(makeCtx(), () => false, () => {});
+    c.root.updateMatrixWorld(true);
+    const group = source === 'shotgun';
+    for (let i = 0; i < (group ? 6 : 1); i++) {
+      planner.onBody(c, { amount: 1, type: group ? 'pellet' : 'bullet', source, dir, force: 1,
+        point, bone: B.chest, region: 'chest', surface: skin, from: new THREE.Vector3(0, 1.3, 2) }, 0.2);
+    }
+    planner.flushPellets();
+    c.setBonesFrozen(true);
+    const [start, loaded, easing, peak, fall] = [0, 17, 33, 67, 100].map(ms => at(ms));
+    expect(start!.height).toBeLessThan(-0.015);
+    expect(loaded!.height).toBeLessThan(start!.height);
+    expect(easing!.height).toBeGreaterThan(loaded!.height);
+    expect(easing!.height).toBeLessThan(-0.007);
+    expect(peak!.height).toBeGreaterThan(0.01);
+    expect(fall!.height).toBeLessThan(peak!.height);
+    expect(fall!.height).toBeGreaterThan(0);
+    expect(at(250).press).toBe(0);
+    expect(at(500).height).toBe(0);
+  });
+
+  it('keeps the first timing on a paused clock, accepts a rapid followup, then clears on reuse', () => {
+    const { c, at } = probe();
+    c.cavitate(B.chest, point, dir, skin, 0.12, 0.06, 0.3);
+    const before = at(56);
+    c.cavitate(B.chest, point, dir, skin, 0.013, 0.015, 0.3);
+    expect(at(56)).toEqual(before);
+    expect(at(56, 1).height).toBeLessThan(0);
+    expect(at(73).height).toBeGreaterThan(0.11);
+    expect(at(73, 1).height).toBeLessThan(-0.02);
+    c.reset();
+    for (const slot of [0, 1]) expect(at(75, slot).height).toBe(0);
+  });
+
+  it('leaves heads, scripted pulses and equipment outside the new phase', () => {
+    const { c, at } = probe();
+    c.cavitate(B.head, point, dir, skin, 0.1, 0.1, 0.3);
+    c.cavitate(B.upperArmL, point, dir, undefined, 0.04, 0.08, 0.14, 0.1, 'none', 1.6);
+    c.cavitate(B.chest, point, dir, { ...skin, part: 1 }, 0.1, 0.1, 0.3);
+    for (const slot of [0, 1, 2]) expect(at(0, slot).height).toBe(0);
+    for (const slot of [0, 1, 2]) expect(at(17, slot).height).toBeGreaterThan(0);
   });
 });

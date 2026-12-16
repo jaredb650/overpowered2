@@ -218,4 +218,22 @@ describe('old blood kept in floor tiles', () => {
     expect(seenPools.some(([mode, s0]) => mode === 2 && s0 > 0)).toBe(true);
     expect(seenPools.some(([mode, , slope]) => mode === 0 && slope === 4)).toBe(true);
   });
+
+  it('keeps both linked outlines when retiring the decals before they dry', () => {
+    const { d } = at(0);
+    d.setLimit('blood', 2);
+    d.placePool(new THREE.Vector3(2, 0, 2), up, 0.5);
+    d.placePool(new THREE.Vector3(2.5, 0, 2), up, 0.5);
+    const packed = [0, 1].map(i => d.mesh.instanceMatrix.array[(d.base('blood') + i) * 16 + 11]);
+    expect(packed.every(p => p > 0)).toBe(true);
+    for (let i = 0; i < 2; i++) d.add('blood', new THREE.Vector3(4, 0, 2), up, 0.12);
+    const baked: number[] = [];
+    const r = renderer();
+    r.render = ((scene: THREE.Scene) => {
+      const mat = (scene.children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+      baked.push(mat.uniforms.uPool!.value.w);
+    }) as typeof r.render;
+    d.floor.flush(r);
+    expect(baked).toEqual(packed);
+  });
 });

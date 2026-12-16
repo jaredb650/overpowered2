@@ -29,6 +29,7 @@ class Dummy extends TestDummy {
 }
 
 let physics: Physics;
+let ctx: Ctx;
 let gore: Gore;
 let scene: THREE.Scene;
 const flecks: number[] = [];
@@ -52,13 +53,16 @@ const looseRoots = () => (gore as unknown as { limbs: { piece: { bones: THREE.Bo
 beforeAll(async () => {
   physics = await Physics.create();
   scene = new THREE.Scene();
-  const render = { scene, camera: new THREE.PerspectiveCamera(), decal: () => {}, flash: () => {}, materials: { patch: <T extends THREE.MeshStandardMaterial>(m: T): T => m } };
+  const render = {
+    scene, camera: new THREE.PerspectiveCamera(), decal: () => {}, decals: { add() {}, splat() {}, clear() {} }, flash: () => {},
+    materials: { patch: <T extends THREE.MeshStandardMaterial>(m: T): T => m },
+  };
   // The harness's stand-in for everything else of fx, and a real ear for the flecks.
   const stub = makeCtx().fx as unknown as Record<string | symbol, unknown>;
   const fx = new Proxy({ boneFlecks: (_p: THREE.Vector3, _d: THREE.Vector3, n: number) => { flecks.push(n); } } as Record<string | symbol, unknown>, {
     get: (own, key) => own[key] ?? stub[key],
   });
-  const ctx = makeCtx({ physics, render: render as unknown as Ctx['render'], fx: fx as unknown as Ctx['fx'] });
+  ctx = makeCtx({ physics, render: render as unknown as Ctx['render'], fx: fx as unknown as Ctx['fx'] });
   gore = createGoreSystem(ctx);
   gore.init();
   physics.addStaticBox(v(0, -0.5, 0), v(40, 0.5, 40), null, 'concrete');
@@ -74,6 +78,51 @@ afterEach(() => {
 });
 
 describe('a limb shot off through Gore.sever', () => {
+  it('carries moving tissue between the fitted ends through Rapier, then leaves material after the liquid stops', () => {
+    const c = spawn('trooper');
+    const d = shot(at(c, B.foreArmL));
+    expect(gore.sever(c, 'forearmL', d)).not.toBeNull();
+    expect(scene.getObjectByName('stump:separation')).toBeUndefined();
+    const visible: number[] = [], breaks: number[] = [];
+    for (let i = 1; i <= 32; i++) {
+      ctx.time.tick(1 / 60);
+      physics.step(ctx.time.dt);
+      gore.update();
+      const mesh = scene.getObjectByName('stump:separation') as THREE.Mesh | undefined;
+      if (!mesh?.visible) continue;
+      visible.push(i);
+      const position = mesh.geometry.getAttribute('position');
+      const root = new THREE.Vector3().fromBufferAttribute(position, 0);
+      expect(root.distanceTo(d.point)).toBeLessThan(0.09);
+      const loose = new THREE.Vector3().fromBufferAttribute(position, 72);
+      expect(loose.distanceTo(looseRoots().at(-1)!.getWorldPosition(new THREE.Vector3()))).toBeLessThan(0.09);
+      const gaps = [0, 80, 160].map(base => new THREE.Vector3().fromBufferAttribute(position, base + 32)
+        .distanceTo(new THREE.Vector3().fromBufferAttribute(position, base + 40)));
+      breaks.push(gaps.filter(d => d > 0.004).length);
+      if (process.env.LOG && i <= 10) console.log(i, root.distanceTo(loose), gaps);
+    }
+    expect(visible[0]).toBeLessThanOrEqual(2);
+    expect(visible.at(-1)).toBe(32);
+    expect(breaks[0]).toBeLessThan(3);
+    expect(breaks.at(-1)).toBe(3);
+    gore.clear();
+    expect(scene.getObjectByName('stump:separation')).toBeUndefined();
+  });
+
+  it.each([
+    { source: 'execute_disarm' }, { vaporize: true }, { flurrySlice: { maxCuts: 10, carryVelocity: v(0, 0, 0) } },
+  ])('leaves scripted, flurry and seared cuts to their original owners (%j)', override => {
+    const c = spawn('trooper');
+    expect(gore.sever(c, 'forearmL', shot(at(c, B.foreArmL), override))).not.toBeNull();
+    for (let i = 0; i < 3; i++) {
+      ctx.time.tick(1 / 60);
+      physics.step(ctx.time.dt);
+      gore.update();
+      expect(scene.getObjectByName('stump:separation')).toBeUndefined();
+    }
+    expect(stumps(c.bones[B.upperArmL]!)).toHaveLength(1);
+  });
+
   it('leaves the torn stump the hit picks on the bone above, fitted, and no baked cap', () => {
     const c = spawn('trooper');
     const d = shot(at(c, B.foreArmL));

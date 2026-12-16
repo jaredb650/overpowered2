@@ -181,6 +181,18 @@ const geometries = new Map<string, THREE.BufferGeometry>();
 const geometryMeta = new WeakMap<THREE.BufferGeometry, GeometryMeta>();
 const farGeometries = new Map<string, THREE.BufferGeometry>();
 
+/** Find the paired cut even on a parent carrying two different torn limbs. */
+export function mountedStump(parent: THREE.Object3D, side: LimbSide, bone?: number): THREE.Mesh | undefined {
+  for (let i = parent.children.length - 1; i >= 0; i--) {
+    const mesh = parent.children[i]!;
+    const at = mesh.userData[LIMB_STUMP_TAG];
+    if (at === undefined || (bone !== undefined && at !== bone)) continue;
+    if (mesh instanceof THREE.Mesh && geometryMeta.get(mesh.geometry)?.side === side) return mesh;
+  }
+}
+
+export const stumpTear = (mesh: THREE.Mesh): LimbTear | undefined => geometryMeta.get(mesh.geometry)?.tear;
+
 /** How a stump is drawn by distance: up close, a few metres off, and far. `Character.setLod` picks. */
 export const LIMB_LODS = 3;
 

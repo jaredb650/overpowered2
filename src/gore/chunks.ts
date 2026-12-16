@@ -4,8 +4,13 @@
  * it moves, then gives it back and stays as a still instance until its slot is needed.
  */
 import * as THREE from 'three';
+import { Gore4 } from '../core/gore4';
+import { membrane } from './membrane';
+import { OrganInertia } from './organInertia';
+import { bendShard, fragmentSurface, tearFragment } from './fragmentSurface';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
+import type { FlyingPiece } from './partingFilm';
 import { supported } from './support';
 import { groups } from '../physics/Physics';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -89,6 +94,7 @@ const GIB_DRIP_FOR = 2.5;
 const GIB_DRIPS = 3;
 
 interface Chunk {
+  generation: number;
   kind: ChunkKind;
   slot: number;
   body: RAPIER.RigidBody | null;
@@ -107,6 +113,7 @@ interface Chunk {
   splats: number;
   /** World time this piece may next be heard landing. */
   nextThud: number;
+  inertia?: OrganInertia;
   /** An organ's squash along the world's up, as a share of its height (negative: stretched), how fast that is changing, and how far it has sagged at rest, 0..1. */
   wob: number;
   wobV: number;
@@ -379,7 +386,7 @@ export class ChunkField {
     if (this.ready) return;
     this.ready = true;
     const { render } = this.ctx;
-    const wet = (roughness: number, clearcoat: number, glow = 0) => {
+    const wet = (roughness: number, clearcoat: number, glow = 0, surface?: 'organ' | 'fragment' | 'bone') => {
       const m = new THREE.MeshPhysicalMaterial({
         vertexColors: true, flatShading: true, roughness, metalness: 0, clearcoat, clearcoatRoughness: 0.2,
         // A breath of its own colour: in a dark, blue-lit map, dark red and bone on dark floor read as nothing.
@@ -387,16 +394,21 @@ export class ChunkField {
       });
       // A burnt body's pieces are cooked: dry and dark, with none of that glow (cooked.ts).
       cookable(m);
+      if (Gore4.viscera && surface) {
+        if (surface === 'organ') membrane(m, false);
+        else fragmentSurface(m, surface === 'bone');
+      }
       return render.materials?.patch ? render.materials.patch(m) ?? m : m;
     };
     const make = (kind: Exclude<ChunkKind, CutKind>, geometry: THREE.BufferGeometry, material: THREE.Material) => this.make(kind, geometry, material, ChunkTuning.capacity[kind], true);
     // Soft torn flesh, smooth-shaded and wet (organs.ts): faceted lumps read as red gems.
     const flesh = buildFlesh();
-    const meat = wet(0.24, 0.9, 0x180304);
+    if (Gore4.viscera) tearFragment(flesh.get('meat')!);
+    const meat = wet(0.24, 0.9, 0x180304, 'fragment');
     (meat as THREE.MeshPhysicalMaterial).flatShading = false;
     make('meat', flesh.get('meat')!, meat);
     make('viscera', flesh.get('viscera')!, meat);
-    const splinter = wet(0.45, 0.3);
+    const splinter = wet(0.45, 0.3, 0, 'bone');
     (splinter as THREE.MeshPhysicalMaterial).flatShading = false;
     make('bone', flesh.get('bone')!, splinter);
     const kit = buildKit();
@@ -409,7 +421,7 @@ export class ChunkField {
     make('eye', kit.geometry.get('eye')!, wet(0.15, 1));
     make('scrap', shard(41), wet(0.4, 0));
     // Organs shade smooth: swollen and wet, not faceted like torn meat.
-    const organ = wet(0.1, 1, 0x3c0c0f);
+    const organ = wet(0.1, 1, 0x3c0c0f, 'organ');
     (organ as THREE.MeshPhysicalMaterial).flatShading = false;
     for (const [kind, g] of buildOrgans()) make(kind, g, organ);
     const ribs = wet(0.42, 0.35, 0x1e1a14);
@@ -420,15 +432,21 @@ export class ChunkField {
       make(kind, c.g, ribs);
     }
     // The long-bone shard kit (bonekit.ts): a limb's bones in pieces, as the kit above is a head's.
-    const shards = wet(0.44, 0.3, 0x1c1812);
+    const shards = wet(0.44, 0.3, 0x1c1812, 'bone');
     (shards as THREE.MeshPhysicalMaterial).flatShading = false;
-    for (const [kind, g] of buildBoneKit()) make(kind, g, shards);
+    for (const [kind, g] of buildBoneKit()) {
+      if (Gore4.viscera && (kind === 'boneShaft' || kind === 'boneSliver')) bendShard(g);
+      make(kind, g, shards);
+    }
     // Organs, flesh and ribs rest on boxes of their own bounds (most of them: a round thing sits a little into a box).
     for (const kind of [...ORGANS, ...RIB_KINDS, ...BONE_KINDS, 'meat', 'viscera', 'bone'] as ChunkKind[]) {
       const g = this.meshes.get(kind)?.geometry;
       if (!g) continue;
       g.computeBoundingBox();
       this.extent.set(kind, g.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(RIB_KINDS.includes(kind as RibKind) ? 0.45 : 0.4));
+    }
+    if (Gore4.viscera) {
+      for (const kind of ORGANS) OrganInertia.bind(kind, this.meshes.get(kind)!.geometry, this.slots.get(kind)!);
     }
   }
 
@@ -463,7 +481,7 @@ export class ChunkField {
     this.ring.set(kind, 0);
     this.kindAlive.set(kind, 0);
     const slots: Chunk[] = Array.from({ length: cap }, (_, slot) => ({
-      kind, slot, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
+      kind, slot, generation: 0, body: null, size: 0, bulk: 0, sx: 1, sy: 1, sz: 1, born: 0, simAt: 0, still: 0, restedAt: -1, speed: 0, splats: 0, nextThud: 0, wob: 0, wobV: 0, sag: 0, kickAt: 0, floorY: 0, trailAt: 0, ribbon: null, dry: false, hx: 0, hy: 0, hz: 0, perched: false, roused: false, ccd: false, alive: false, aliveIdx: -1, organIdx: -1,
       p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(),
     }));
     this.slots.set(kind, slots);
@@ -559,7 +577,7 @@ export class ChunkField {
   spawn(
     kind: ChunkKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number,
     rotation?: THREE.Quaternion, spin = 30, instanceData = 0,
-  ): void {
+  ): FlyingPiece | void {
     if (!Number.isFinite(x + y + z + vx + vy + vz + size + spin + (rotation?.lengthSq() ?? 0))) return;
     this.ensure();
     const ring = this.ring.get(kind)!;
@@ -625,6 +643,7 @@ export class ChunkField {
     c.speed = Math.hypot(vx, vy, vz);
     c.splats = 0;
     c.nextThud = 0;
+    c.inertia?.reset(c.q);
     c.wob = 0;
     c.wobV = 0;
     c.sag = 0;
@@ -641,7 +660,9 @@ export class ChunkField {
       this.aliveOrgans.push(c);
     }
     if (c.organIdx >= 0 || kind === 'viscera') this.slosh(c, 1);
+    c.generation++;
     this.live.push(c);
+    return c;
   }
 
   /** One slosh for a spill spread over several frames. Distant spills must not silence a nearby one. */
@@ -1006,6 +1027,7 @@ export class ChunkField {
     for (let i = organs.length - 1; i >= 0; i--) {
       const c = organs[i]!;
       const resting = c.restedAt >= 0;
+      c.inertia?.advance(dt, c.q, c.v, resting);
       if (resting) {
         const moving = Math.abs(c.wob) > 0.002 || Math.abs(c.wobV) > 0.02 || c.sag < 1;
         if (moving) {
@@ -1075,7 +1097,9 @@ export class ChunkField {
       if (c === but) continue;
       const d2 = c.p.distanceToSquared(at);
       if (d2 > reach2) continue;
-      c.wobV += o.quiver * strength * (1 - Math.sqrt(d2) / o.quiverReach) * (Math.random() < 0.5 ? 1 : -1);
+      const falloff = 1 - Math.sqrt(d2) / o.quiverReach;
+      c.wobV += o.quiver * strength * falloff * (Math.random() < 0.5 ? 1 : -1);
+      c.inertia?.quiver(c.p, at, strength * falloff);
       if (c.restedAt >= 0) c.sag = Math.min(c.sag, 0.999);
     }
   }

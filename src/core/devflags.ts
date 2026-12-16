@@ -21,7 +21,47 @@ export const DEV_TOOLS = DEV_ASKED || (typeof location !== 'undefined' && import
 /** A switch that a URL parameter turns off (`?name=0`), for comparing the game with and without one change. */
 const on = (name: string): boolean => query?.get(name) !== '0';
 
+// Each presentation change can be compared in isolation. The master always wins.
+const gore3 = (name: string) => on('gore3') && on(name);
+const next = (name: string) => gore3(name) && on('gore3Next');
+const presentation = {
+  liquidSheets: gore3('liquidSheets'),
+  fluidDrops: gore3('fluidDrops'),
+  wetLandings: gore3('wetLandings'),
+  splashback: next('splashback'),
+  poolFlow: next('poolFlow'),
+  tireTransfer: next('tireTransfer'),
+  woundGrowth: gore3('woundGrowth'),
+  layeredWounds: gore3('layeredWounds'),
+  distanceMarks: gore3('distanceMarks'),
+  recessLight: gore3('recessLight'),
+  punctureLining: gore3('punctureLining'),
+  tornSurfaces: next('tornSurfaces'),
+  rivulets: gore3('rivulets'),
+  plateWear: gore3('plateWear'),
+  plateMotion: next('plateMotion'),
+  wallBrace: gore3('wallBrace'),
+  wetTransfer: gore3('wetTransfer'),
+  handTransfer: gore3('handTransfer'),
+  wetStrings: gore3('wetStrings'),
+  shedDrops: next('shedDrops'),
+  closeSpatter: gore3('closeSpatter'),
+  returnSpray: gore3('returnSpray'),
+  warmContacts: gore3('warmContacts'),
+  impactMix: gore3('impactMix'),
+  impactLayers: gore3('impactLayers'),
+  landingSound: next('landingSound'),
+  compression: gore3('compression'),
+  impactTiming: gore3('impactTiming'),
+  followThrough: gore3('followThrough'),
+  contactWave: next('contactWave'),
+  catchBalance: next('catchBalance'),
+  directionalFalls: next('directionalFalls'),
+};
+/** Keep scene regression checks in sync when new presentation options are added. */
+export const GORE3_KEYS = Object.keys(presentation) as (keyof typeof presentation)[];
 export const DevFlags = {
+  ...presentation,
   /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
   executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */

@@ -142,6 +142,35 @@ function makeHarness() {
 }
 
 describe('parkour sounds', () => {
+  it('lets wet soles lift in pitch and fade after a pool, without overlapping the authored action', () => {
+    const { ctx, player, plays } = makeHarness();
+    const emit = (load: number, inPool = false, sliding = false) => {
+      ctx.events.emit('player:wetStep', { load, inPool, left: false, sliding });
+    };
+    ctx.time.elapsed = 0;
+    emit(1, true);
+    player.speed = MOVE.runSpeed;
+    player.wallRunning = true;
+    emit(1, true);
+    player.wallRunning = false;
+    const action = { enemy: {} as never, kind: 'test' };
+    ctx.events.emit('execution:start', action);
+    emit(1, true);
+    ctx.events.emit('execution:end', { ...action, aborted: true });
+    expect(plays).toHaveLength(0);
+    emit(1, true);
+    emit(1);
+    ctx.time.elapsed = 0.28;
+    emit(0.5);
+    ctx.time.elapsed = 0.58;
+    emit(1, true, true);
+    expect(plays.map(p => p.id)).toEqual(['wet_squelch', 'wet_squelch', 'wet_squelch']);
+    const [pool, tread, slide] = plays.map(p => p.options!);
+    expect(pool!.volume).toBeGreaterThan(tread!.volume!);
+    expect(pool!.pitch).toBeLessThan(tread!.pitch!);
+    expect(slide!.duration).toBeGreaterThan(pool!.duration!);
+    expect(tread).toMatchObject({ pitchJitter: 0, variant: 2 });
+  });
   it('registers all 16 parkour cues, rotating groups, and files on disk', () => {
     const ids = [
       'parkour_wall_climb', 'parkour_wall_cling_loop',

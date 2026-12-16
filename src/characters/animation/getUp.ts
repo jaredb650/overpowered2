@@ -10,6 +10,7 @@
  * standing up through the ground.
  */
 import * as THREE from 'three';
+import type { ContactProfile } from './impact';
 
 /** `crawl` has no clip: a body with no legs just takes up its crawl from where it lies. */
 export type GetUpKind = 'prone' | 'supine' | 'crawl';
@@ -173,12 +174,16 @@ declare module '../../core/contracts' {
      */
     buckleLeg?(side: number, amount: number): void;
     /** Change the stance after physics has already taken the impulse on the struck limb. */
-    braceImpact?(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3): void;
+    braceImpact?(bone: number, dir: THREE.Vector3, magnitude: number, point: THREE.Vector3, profile?: ContactProfile): void;
     /**
      * A hand goes to a wound and stays until `seconds` run out. This is the hold that section 14.6 of the design asks for.
      * With `delay`, it starts that many seconds on (a flinch first, then the hand), unless a hand is already on a wound.
      */
     holdWound?(bone: number, worldPoint: THREE.Vector3, seconds: number, delay?: number): void;
+    /** Candidate hand reaching a wound. Surface contact is checked on the posed body. */
+    readonly woundHand?: number;
+    /** An ordinary reach returning from the contact, never a scripted pose. */
+    readonly leavingWound?: number;
     /**
      * How the body carries itself from now on: `hurt` 0..1 bends it over and lowers it, and it keeps going back to its last
      * wound with a hand; `limp` is a weak leg, -1..1 with + the left, which the hips dip on at each step. Both ease in.

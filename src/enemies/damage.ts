@@ -688,10 +688,12 @@ function seedUnit(seed: number, salt: number): number {
 }
 
 /** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
-function reactOf(bone: number, dir: THREE.Vector3, point: THREE.Vector3, flinch: number, hold: number, guard: number, delay = 0): React {
+function reactOf(bone: number, d: DamageInfo, blocked: boolean, flinch: number, hold: number, guard: number, delay = 0): React {
   _react.bone = bone;
-  _react.dir.copy(dir);
-  _react.point.copy(point);
+  _react.dir.copy(d.dir);
+  _react.point.copy(d.point);
+  _react.kind = blocked ? 'plate' : d.type;
+  _react.lateral = d.surface?.part === -1 ? d.surface.point.x : undefined;
   _react.flinch = flinch;
   _react.hold = hold;
   _react.delay = delay;
@@ -1044,6 +1046,7 @@ export class DamageModel {
     const shieldRes = this.handleShield(e, d, res, told, bypassArmour);
     if (shieldRes === 'stopped') return res;
     const gaffShieldKill = shieldRes === 'gaffKill';
+    this.m.debris.disturb(e, d);
 
     let region: GoreRegion = d.region ?? 'chest';
     if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
@@ -1142,7 +1145,14 @@ export class DamageModel {
       plate.hp -= wear;
       const broken = told ? told.broke : plate.hp <= 0;
       if (broken) this.shootOff(e, plate, d);
-      else bucklePlate(plate, plate.spec.hp * e.maxHealth, localPt);
+      else {
+        const full = plate.spec.hp * e.maxHealth;
+        bucklePlate(plate, full, localPt);
+        if (DevFlags.plateMotion && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
+            this.w.ctx.render?.camera?.position.distanceToSquared(d.point) <= 16 ** 2) {
+          this.w.ctx.render.rockPlate?.(plate.mesh, localPt, localN, 1 - plate.hp / Math.max(1, full), !!plate.worn);
+        }
+      }
       if (body && facts) wounds!.onPlate(e, plate, d, region);
       res.armour = broken ? 'broken' : through <= 0 ? 'stopped' : 'through';
       // Chatter tells a helmet from a chest plate (squad chatter 2, part A): the same hit rings his bell.
@@ -2035,7 +2045,8 @@ export class DamageModel {
     plate.mesh.getWorldPosition(_v);
     if (dir) _n.copy(dir);
     else _n.copy(d.dir).negate();
-    this.m.debris.launch(plate, _n, shatterChance);
+    const ordinary = d.type === 'bullet' && !d.pierces && !d.armorPiercing && !d.source?.startsWith('execute_');
+    this.m.debris.launch(plate, _n, shatterChance, ordinary ? e : undefined);
     ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
     ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
     ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
@@ -2810,6 +2821,14 @@ export class DamageModel {
       hit.point.copy(d.point);
       hit.dir.copy(d.dir);
       hit.force = force;
+      // The death drive is also used by special scenes. Only pass a bias for
+      // ordinary gameplay, and always erase the previous value in this slot.
+      hit.across = undefined;
+      if (DevFlags.directionalFalls && d.type === 'bullet' && !d.source?.startsWith('execute_') && !d.headBurst) {
+        const x = d.surface?.part === -1 ? d.surface.point.x :
+          (d.point.x - e.position.x) * Math.cos(e.yaw) - (d.point.z - e.position.z) * Math.sin(e.yaw);
+        hit.across = x / Math.max(0.05, e.char.rig.height * 0.11);
+      }
       o.hit = hit;
     }
     this.w.ctx.gore.collapse(e.char, o);
@@ -3112,7 +3131,7 @@ export class DamageModel {
       }
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = clamp(amount / e.maxHealth) * (slash ? SLASH_STAND_COST : 1);
-      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d.dir, d.point, flinch, hold, guard, CLUTCH.delay));
+      this.hitLed(e, d, bone, ledForce, ledCost, reactOf(bone, d, armoured, flinch, hold, guard, CLUTCH.delay));
       if (!armoured) this.cryOut(e);
       return;
     }
@@ -3208,7 +3227,7 @@ export class DamageModel {
         this.stagger(e, seconds, _v.normalize(), r.strength, bone, 0);
       } else this.stagger(e, seconds, d.dir, r.strength, bone, profile.reel);
       e.shock *= SHOCK_AFTER_STAGGER;
-      const react = reactOf(bone, d.dir, d.point, flinch, hold, guard);
+      const react = reactOf(bone, d, armoured, flinch, hold, guard);
       const share = clamp(amount / e.maxHealth);
       const ledForce = slash ? force * SLASH_STAND_FORCE : force;
       const ledCost = share * (slash ? SLASH_STAND_COST : 1);
@@ -3281,7 +3300,7 @@ export class DamageModel {
     }
     // A trip goes the way it was running, which the stagger above left in `reel`.
     const stumbleDir = r.tripped ? e.reel : this.towardWeakLeg(e, d.dir);
-    const react = follow ? reactOf(bone, d.dir, d.point, flinch, hold, guard) : undefined;
+    const react = follow ? reactOf(bone, d, armoured, flinch, hold, guard) : undefined;
     let took = false;
     if (r.level === 'fall') took = this.fallFrom(e, stumbleDir, r.strength, bone, profile, undefined, d.point, entryForce, react);
     else if (r.strength >= STAND_FROM) took = this.standFrom(e, stumbleDir, r.strength, bone, profile, d.point, standForce, react);

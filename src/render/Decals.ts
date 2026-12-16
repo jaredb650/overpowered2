@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { DevFlags } from '../core/devflags';
 import type { DecalSound } from './decalSound';
 import type { CraterSet, CraterTier, DecalKind, DecalSystem } from '../core/contracts';
 import type { MaterialPatcher, ShaderHook } from './materials/patch';
 import type { BakedSet } from './materials/TextureBaker';
 import { BloodMap, TILES } from './BloodMap';
+import { joinPools, POOL_WET_SECONDS, WAKE_COUNT, WAKE_SECONDS } from './poolFlow';
 import { SCORCH_TILES, ScorchMap } from './ScorchMap';
 import { CRATER_ATLAS } from './craterAtlas';
 import { CRATER_CAPACITY, CRATER_CELLS, CRATER_DEPTH, CRATER_TIERS, CraterPool } from './craters';
@@ -15,6 +17,17 @@ import {
 } from './decalShader.glsl';
 
 const _contact = new THREE.Vector3();
+const _across = new THREE.Vector3();
+const _stamp = new THREE.Vector3();
+const _stampAxis = new THREE.Vector3();
+const _stampSide = new THREE.Vector3();
+
+interface ContactSupport {
+  readonly matrixWorld: THREE.Matrix4;
+  readonly inverse: THREE.Matrix4;
+  readonly live: boolean;
+  readonly revision: number;
+}
 
 /**
  * The decal buffer is one instanced mesh and one draw call, cut into rings by kind. Each ring is a stretch of the buffer
@@ -175,7 +188,7 @@ declare module '../core/contracts' {
      * A boot print `size` metres long, toe along `dir`, the left foot's or the right's. `fade` 0..1 is how much of the
      * blood had gone from the sole: the lugs thin out and drop away.
      */
-    print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number): void;
+    print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number, seed?: number): void;
     /** A smear (`bloodSmear`) with less blood in it: `thin` 0.5 is as drawn, 1 the faintest. */
     wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void;
     /**
@@ -198,6 +211,15 @@ declare module '../core/contracts' {
      * Returns false if the slot was cleared or retired by ring wrap.
      */
     updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
+    /** One wet foot plant or sliding contact, in world space. */
+    disturbPool?(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void;
+    tireMark?(point: THREE.Vector3, normal: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void;
+    /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
+    contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
+    bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
+    /** The film left on a vertical face after a sheet bead has run its measured course. */
+    runoff?(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void;
+    plateScrape?(point: THREE.Vector3, normal: THREE.Vector3, along: THREE.Vector3, length: number): void;
   }
 }
 
@@ -225,6 +247,13 @@ export class Decals implements DecalSystem {
   /** Per slot of the blood ring: non-zero generation tag for active in-place growing pour pools (`placePool` / `updatePool`). */
   private readonly poolGen = new Uint32Array(RING_CAPACITY.blood);
   private poolGenSeq = 0;
+  private readonly poolFlow = DevFlags.poolFlow;
+  private readonly recentPools = new Int32Array(40).fill(-1);
+  private poolCursor = 0;
+  private readonly wakes = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector4(0, 0, 0, 0));
+  private readonly wakeDirs = Array.from({ length: WAKE_COUNT }, () => new THREE.Vector2());
+  private readonly wakeUntil = { value: 0 };
+  private wakeCursor = 0;
   private readonly bloodRing: RingState;
   /** Slots rewritten out of turn since the last upload (a soaked spot's or growing pour pool's), each sent as a range of its own. */
   private readonly loose = new Int32Array(48);
@@ -232,7 +261,7 @@ export class Decals implements DecalSystem {
   /** Slots whose instanceMatrix moved without changing `extra` (armour/attached marks). */
   private readonly looseMat = new Int32Array(64);
   private looseMatCount = 0;
-  private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
+  private readonly attached = new Map<number, { object: THREE.Object3D | ContactSupport; version: number; local: THREE.Matrix4 }>();
   private readonly armourRing: RingState;
   private readonly anchors = new Map<THREE.Object3D, ArmourAnchor>();
   /** Per slot of the armour ring: its anchor, its matrix in the piece's space, and when it was laid (for the oldest). */
@@ -291,6 +320,9 @@ export class Decals implements DecalSystem {
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
+    if (DevFlags.plateWear && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_PLATE_WEAR: 1 };
+    if (DevFlags.wetLandings) material.defines = { ...material.defines, OP2_WET_LANDINGS: 1 };
+    if (this.poolFlow) material.defines = { ...material.defines, OP2_POOL_FLOW: 1 };
     const bloodMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     const scorchMap: THREE.IUniform<THREE.Texture | null> = { value: null };
     this.sheetA.value = atlas.albedo;
@@ -302,6 +334,7 @@ export class Decals implements DecalSystem {
     const own = {
       opDecalA: this.sheetA, opDecalS: this.sheetS, opBloodMap: bloodMap, opScorchMap: scorchMap, opDepth: this.depth, opProj: this.proj,
       opWorldTime: this.time, opFade: this.fade, opCraterA: this.craterMap, opCraterRect: { value: craterRects },
+      opPoolWake: { value: this.wakes }, opPoolDir: { value: this.wakeDirs }, opWakeUntil: this.wakeUntil,
     };
     const hook: ShaderHook = shader => {
       Object.assign(shader.uniforms, own);
@@ -687,11 +720,20 @@ export class Decals implements DecalSystem {
     if (this.attached.size === 0) return;
     const r = this.ringOf.bulletMetal;
     for (const [slot, mark] of this.attached) {
-      const stale = mark.version !== anchorVersion.get(mark.object);
-      let root: THREE.Object3D | null = mark.object;
-      while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+      let stale: boolean, shown: boolean;
+      if ('live' in mark.object) {
+        stale = !mark.object.live;
+        if (!stale && mark.version === mark.object.revision) continue;
+        mark.version = mark.object.revision;
+        shown = !stale;
+      } else {
+        stale = mark.version !== anchorVersion.get(mark.object);
+        let root: THREE.Object3D | null = mark.object;
+        while (root && root.visible && !(root as THREE.Scene).isScene) root = root.parent;
+        shown = !!root?.visible;
+      }
       const offset = slot * 16;
-      if (stale || !root || !root.visible) {
+      if (stale || !shown) {
         if (stale) this.attached.delete(slot);
         if (this.matrices[offset + 15] === 0) continue;
         this.matrices.fill(0, offset, offset + 16);
@@ -728,7 +770,7 @@ export class Decals implements DecalSystem {
   /** A quad of `wide` by `long` lying on the surface, its +X turned `rotation` from the surface's own tangent. */
   private lay(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, normal: THREE.Vector3, long: number, wide: number, rotation: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1,
+    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
   ): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -751,7 +793,7 @@ export class Decals implements DecalSystem {
       r, cell, flag, position, nx, ny, nz,
       (tx * c + bx * s) * long, (ty * c + by * s) * long, (tz * c + bz * s) * long,
       (-tx * s + bx * c) * wide, (-ty * s + by * c) * wide, (-tz * s + bz * c) * wide,
-      lipOf(cell, Math.min(long, wide)), thin, flips,
+      lipOf(cell, Math.min(long, wide)), thin, flips, seed,
     );
   }
 
@@ -912,7 +954,7 @@ export class Decals implements DecalSystem {
     );
   }
 
-  print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number): void {
+  print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number, seed?: number): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const into = dir.x * nx + dir.y * ny + dir.z * nz;
@@ -923,13 +965,13 @@ export class Decals implements DecalSystem {
     ty /= tl;
     tz /= tl;
     // Now and then the foot slid as it came down. The sole is a third as wide as it is long; the cell is square.
-    const cell = CELL.print + (Math.random() < 0.2 ? 1 : 0);
-    this.onSpawn?.('print', position);
+    const cell = CELL.print + ((seed ?? Math.random()) < 0.2 ? 1 : 0);
+    if (seed === undefined) this.onSpawn?.('print', position);
     this.write(
       this.ringOf.blood, cell, Flag.Blood, position, nx, ny, nz,
       tx * size, ty * size, tz * size,
       (ny * tz - nz * ty) * size, (nz * tx - nx * tz) * size, (nx * ty - ny * tx) * size,
-      lipOf(cell, size), printThin(fade), left ? 2 : 0,
+      lipOf(cell, size), printThin(fade), left ? 2 : 0, seed,
     );
   }
 
@@ -937,6 +979,86 @@ export class Decals implements DecalSystem {
     const [first, variants] = KIND_CELLS.bloodSmear;
     this.onSpawn?.('bloodSmear', position);
     this.lay(this.ringOf.blood, first + Math.floor(Math.random() * variants), Flag.Blood, position, normal, size, size, rotation, thin);
+  }
+
+  /** A palm pad and separate fingers at rest. After it slips, leave
+   * narrow broken lanes between those two actual points of pressure.
+   * Keep moving marks out of the persistent floor tiles. */
+  contact(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void {
+    const ring = support ? this.ringOf.bulletMetal : this.bloodRing;
+    const seed = Math.abs(p.x * 3.17 + p.y * 7.37 + p.z * 5.79) % 1;
+    const width = 0.62 + 0.38 * ink;
+    _across.crossVectors(n, along);
+    const stamp = (cell: number, x: number, y: number, len: number, wide: number, tilt = 0, loss = 0) => {
+      _stamp.copy(p).addScaledVector(along, x).addScaledVector(_across, y * side);
+      _stampAxis.copy(along).addScaledVector(_across, tilt * side).normalize();
+      _stampSide.crossVectors(n, _stampAxis);
+      wide *= width;
+      const slot = ring.base + ring.cursor;
+      this.write(ring, cell, Flag.Blood, _stamp, n.x, n.y, n.z,
+        _stampAxis.x * len, _stampAxis.y * len, _stampAxis.z * len,
+        _stampSide.x * wide, _stampSide.y * wide, _stampSide.z * wide,
+        lipOf(cell, Math.min(len, wide)), 0.26 + 0.48 * (1 - ink) + loss, side < 0 ? 2 : 0, seed);
+      if (support) {
+        const local = new THREE.Matrix4().fromArray(this.matrices, slot * 16).premultiply(support.inverse);
+        this.attached.set(slot, { object: support, version: support.revision, local });
+      }
+    };
+    if (!side || travel > 0) {
+      stamp(CELL.wipe + (side ? 2 : 0), 0, 0, 0.14 + 1.48 * travel, side ? 0.365 : 0.55);
+      return;
+    }
+    stamp(CELL.drop + 3, -0.017, 0, 0.19, 0.2);
+    stamp(CELL.drop, 0.022, 0.061, 0.115, 0.041, 0.72, 0.04);
+    stamp(CELL.drop, 0.067, 0.039, 0.125, 0.036, 0.17, 0.04);
+    stamp(CELL.drop, 0.076, 0.011, 0.137, 0.037, 0.04, 0.06);
+    if (ink > 0.17) stamp(CELL.drop, 0.068, -0.016, 0.118, 0.034, -0.1, 0.09);
+    if (ink > 0.3) stamp(CELL.drop, 0.052, -0.044, 0.089, 0.029, -0.23, 0.12);
+  }
+
+  /** A quiet spot from a moving wound or glove. No impact voice or new wet source. */
+  bead(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void {
+    this.lay(this.ringOf.blood, CELL.drop + (seed > 0.66 ? 1 : 0), Flag.Blood,
+      point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
+  }
+
+  /** No randomized reach, second growth animation or impact sound. The
+   * narrow wipe stays entirely inside the already traversed segment. */
+  runoff(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void {
+    _stamp.copy(point);
+    _stamp.y -= length * 0.5;
+    this.write(this.bloodRing, CELL.wipe, Flag.Blood, _stamp, normal.x, 0, normal.z,
+      0, -length, 0, normal.z * width, 0, -normal.x * width,
+      lipOf(CELL.wipe, width), 0.23, 0, seed);
+  }
+
+  /** A loose plate skims the ground. Keep the edge aligned with its slide. */
+  plateScrape(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, length: number): void {
+    const seed = Math.abs(p.x * 5.59 + p.z * 1.73) % 1;
+    const cell = CELL.slash + (seed > 0.5 ? 1 : 0);
+    _stamp.copy(p).addScaledVector(along, length * 0.36);
+    _across.crossVectors(n, along).multiplyScalar(length * 0.48);
+    this.write(this.ringOf.slash, cell, Flag.Mark, _stamp, n.x, n.y, n.z,
+      along.x * length, along.y * length, along.z * length,
+      _across.x, _across.y, _across.z, lipOf(cell, length * 0.48), 0.38, 0, seed);
+  }
+
+  /** A wheel picks up narrow, broken parallel streaks. Project the actual
+   * travel onto the support plane so reversing and skids follow the ground. */
+  tireMark(point: THREE.Vector3, n: THREE.Vector3, dx: number, dz: number, width: number, fade: number): void {
+    const dot = dx * n.x + dz * n.z;
+    const x = dx - n.x * dot, y = -n.y * dot, z = dz - n.z * dot;
+    const len = Math.hypot(x, y, z);
+    if (len < 0.05) return;
+    const scale = width * 2.6 / len;
+    const cell = CELL.wipe + 2;
+    const seed = Math.abs(point.x * 5.59 + point.z * 1.73) % 1;
+    // The same rolling sound spans the trail. Don't fire another wet
+    // impact voice for every segment of a single tire.
+    this.write(this.ringOf.blood, cell, Flag.Blood, point, n.x, n.y, n.z,
+      x * 1.54, y * 1.54, z * 1.54,
+      (n.y * z - n.z * y) * scale, (n.z * x - n.x * z) * scale, (n.x * y - n.y * x) * scale,
+      lipOf(cell, width), 0.2 + 0.76 * fade, seed > 0.5 ? 2 : 0, seed);
   }
 
   /** A big enough stain on a wall runs. Bigger stains feed more runs. */
@@ -1061,8 +1183,14 @@ export class Decals implements DecalSystem {
     r.cursor = (r.cursor + 1) % r.limit;
     const gen = this.poolGenSeq = (this.poolGenSeq % 0x1ffff) + 1;
     this.poolGen[at] = gen;
+    const handle = (gen << 14) | at;
+    if (this.poolFlow) {
+      this.recentPools[this.poolCursor] = handle;
+      this.poolCursor = (this.poolCursor + 1) % this.recentPools.length;
+      this.connectPool(i, diameter, this.now);
+    }
     this.onSpawn?.('bloodPool', position);
-    return (gen << 14) | at;
+    return handle;
   }
 
   /**
@@ -1098,9 +1226,33 @@ export class Decals implements DecalSystem {
     this.data[d] = cell + (isDeath ? 0.85 : ripple ? 0.50 : 0.15);
     this.data[d + 1] = wetTime;
     this.data[d + 3] = lipOf(cell, curB * scale);
+    if (this.poolFlow) this.connectPool(i, diameter, wetTime);
     if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
     else r.flush = Math.max(r.flush, r.live);
     return true;
+  }
+
+  private connectPool(slot: number, diameter: number, now: number): void {
+    if (diameter < 0.1) return;
+    const r = this.bloodRing;
+    for (const handle of this.recentPools) {
+      const at = handle & 0x3fff;
+      const other = r.base + at;
+      if (at >= r.live || slot === other || this.poolGen[at] !== (handle >>> 14)) continue;
+      if (now - this.data[other * 4 + 1]! >= POOL_WET_SECONDS) continue;
+      if (!joinPools(this.matrices, this.data, slot, other)) continue;
+      if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = other;
+      else r.flush = Math.max(r.flush, r.live);
+    }
+  }
+
+  disturbPool(x: number, y: number, z: number, fx: number, fz: number, sliding: boolean): void {
+    if (!this.poolFlow) return;
+    // Positive time for a foot, negative for a heavier sliding contact, zero for unused.
+    this.wakeUntil.value = this.now + WAKE_SECONDS;
+    this.wakes[this.wakeCursor]!.set(x, y, z, (this.now + 1) * (sliding ? -1 : 1));
+    this.wakeDirs[this.wakeCursor]!.set(fx, fx === 0 && fz === 0 ? 1 : fz);
+    this.wakeCursor = (this.wakeCursor + 1) % this.wakes.length;
   }
 
   /**
@@ -1111,7 +1263,7 @@ export class Decals implements DecalSystem {
   private write(
     r: RingState, cell: number, flag: Flag, position: THREE.Vector3, nx: number, ny: number, nz: number,
     ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number,
-    thin = 0.42 + Math.random() * 0.16, flips = -1,
+    thin = 0.42 + Math.random() * 0.16, flips = -1, seed?: number,
   ): void {
     let at = r.cursor;
     let spot: SoakCell | undefined;
@@ -1187,7 +1339,7 @@ export class Decals implements DecalSystem {
     this.data[d] = cell + Math.min(Math.max(thin, 0), 1) * 0.9;
     this.data[d + 1] = this.now;
     // Whole part: what it is and how it is mirrored. Fraction: this decal's own seed for the shader.
-    this.data[d + 2] = flag + flips * 8 + Math.random() * 0.99;
+    this.data[d + 2] = flag + flips * 8 + (seed ?? Math.random()) * 0.99;
     this.data[d + 3] = w;
     // Fresh blood landing on dried stains in the same cell re-wets them so they catch light again.
     if (spot && (flag === Flag.Blood || flag === Flag.Grow)) {
@@ -1265,6 +1417,9 @@ export class Decals implements DecalSystem {
     this.armourOf.fill(null);
     this.slotCell.fill(0);
     this.poolGen.fill(0);
+    this.recentPools.fill(-1);
+    this.wakeUntil.value = 0;
+    for (const wake of this.wakes) wake.w = 0;
     this.soaked = 0;
     this.looseCount = 0;
     this.looseMatCount = 0;

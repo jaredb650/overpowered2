@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Impact Lab / Films</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 4L2 28M19 4L11 28M28 4L20 28' stroke='%23ff7143' stroke-width='5'/%3E%3C/svg%3E">
+<style>
+  @font-face { font-family: Anton; src: url(/assets/anton-latin-400-normal-Byf51wtH.woff2); font-display:swap }
+  @font-face { font-family: Jet; src: url(/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2); font-display:swap }
+  :root { color-scheme:dark; --orange:#ff7143; --line:#303743; --muted:#9cabba; --pad:clamp(18px,3.5vw,70px) }
+  * { box-sizing:border-box }
+  body { margin:0; background:#0a0d12; color:#f7f6ef; font:14px/1.5 Jet,monospace }
+  header,main,.row,.logo,nav a,.notes { display:flex; align-items:center; justify-content:space-between }
+  header { border-bottom:1px solid var(--line); background:#0d1118; height:74px; padding:0 var(--pad) }
+  a,button { color:inherit; text-decoration:none; cursor:pointer; font:inherit }
+  a:hover,button:hover { background:#1c232d }
+  a:focus-visible,button:focus-visible { outline:2px solid white; outline-offset:-2px }
+  .logo,h1 { font:normal 25px/1.25 Anton,Impact,sans-serif; text-transform:uppercase; letter-spacing:.025em }
+  .logo b { width:16px; height:23px; margin:0 13px 0 5px; transform:skew(-19deg); background:repeating-linear-gradient(to right,var(--orange) 0 4px,transparent 4px 6px) }
+  .logo span { color:#8895a7; padding-left:13px }
+  .menu,.row,.tag,.notes a,small { font-weight:600; text-transform:uppercase; font-size:12px; letter-spacing:.04em }
+  .menu a { padding:10px 14px }
+  .menu a:last-child { border:1px solid #738094; margin-left:14px }
+  main { margin:auto; padding:clamp(18px,4vh,56px) var(--pad); align-items:flex-start; gap:clamp(22px,2.7vw,55px); max-width:1900px }
+  article { flex:1; min-width:0 }
+  .row { min-height:36px; color:var(--muted); margin-bottom:13px }
+  .tag { color:#ff926d }
+  .row b { color:white; font-weight:600 }
+  button { height:34px; width:40px; border:1px solid var(--line); background:transparent; font-size:19px }
+  video { width:100%; aspect-ratio:16/9; display:block; background:#000; max-height:62vh; object-fit:contain }
+  .screen { position:relative; background:#000 }
+  .screen.portrait { max-width:min(100%,40.5vh); margin-inline:auto }
+  .portrait video { aspect-ratio:9/16; max-height:72vh }
+  #poster { position:absolute; inset:0; width:100%; height:100%; border:none; padding:0; background: #000 center / contain no-repeat }
+  #poster span {
+    position:absolute; left:50%; top:74%; transform:translate(-50%,-50%);
+    width:clamp(44px,5vw,76px); aspect-ratio:1; border-radius:50%; border:2px solid #fff;
+    display:grid; place-items:center; background:#060910c9; box-shadow:0 3px 20px #0006;
+  }
+  #poster span::before { content:''; margin-left:7%; border-left:16px solid white; border-block:10px solid transparent }
+  #poster:hover span,#poster:focus-visible span { background:#fa6735; border-color:#fa6735 }
+  h1 { margin:0 0 9px; font-size:clamp(28px,2.5vw,44px) }
+  p { margin:0; font:16px/1.5 system-ui,sans-serif; color:#b8c3ce; max-width:61ch }
+  .notes { gap:24px; margin:23px 0 0; align-items:flex-start }
+  .notes a { padding:12px 17px; white-space:nowrap; background:var(--orange); color:#120d0b }
+  .notes a:hover { background:#ff996f }
+  aside { width:clamp(286px,24vw,390px) }
+  nav { overflow:auto; max-height:calc(100vh - 215px); border-top:1px solid var(--line); scrollbar-color:#455266 #10161f; scrollbar-width:thin }
+  nav a { gap:14px; justify-content:flex-start; padding:12px; border-bottom:1px solid var(--line) }
+  nav img { width:34%; aspect-ratio:16/9; object-fit:cover; background:#080a0d }
+  nav a[data-portrait] img { object-position:50% 26% }
+  nav span { font:600 15px/1.3 system-ui,sans-serif }
+  small { display:block; color:var(--muted); margin-bottom:4px; font:550 11px Jet,monospace }
+  [aria-current] { background:#251d1c; box-shadow:inset 3px 0 var(--orange) }
+  [aria-current] small { color:#ff976e }
+  @media (max-width:920px) {
+    main { display:block } aside { width:100%; margin-top:28px } nav { max-height:none; display:grid; grid-template-columns:1fr 1fr }
+    nav a { padding:10px; gap:10px } .menu a:first-child { display:none }
+  }
+  @media (max-width:590px) {
+    nav { display:block } .logo { font-size:18px } .logo span { padding-left:8px }
+    .row,.menu a,.tag,.notes a { font-size:10px } .menu a:last-child { margin-left:0; padding:8px }
+    .notes { display:block; margin-top:16px } .notes a { display:inline-block; margin-top:14px }
+    p { font-size:15px } header { height:60px }
+  }
+  .group { padding:17px 10px 11px; color:var(--muted); text-transform:uppercase; font-size:11px; letter-spacing:.12em; grid-column:1/-1; background:#121923 }
+  .group:first-child { color:#ff976e }
+  #chapters:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:20px }
+  #chapters button { text-align:left; color:#c4ccd9; font:600 13px/1.3 system-ui,sans-serif; width:100%; min-width:0; height:auto; min-height:37px; padding:8px }
+  #chapters button span { color:var(--muted); font:11px Jet,monospace; margin-right:9px }
+  #chapters [aria-current] span { color:#ff976e }
+  #chapters [aria-current] { color:white; border-color:#744131 }
+  #issue { margin:14px 0; color:#ff976e; font-size:14px }
+  .study #poster span { top:45.4% }
+  @media (min-width:1050px) {
+    article.study { display:grid; grid-template-columns:min(48%,40.5vh) minmax(0,1fr); column-gap:clamp(24px,3.5vw,60px) }
+    .study .row,.study #issue { grid-column:1/-1 }
+    .study .screen { width:100% }
+    .study .notes { display:block; margin-top:0 }
+    .study h1 { max-width:15ch; margin-bottom:14px }
+    .study #try { display:inline-block; margin-top:20px }
+    .study #chapters:not([hidden]) { grid-template-columns:1fr; gap:0; margin-top:28px }
+    .study #chapters button { border:0; border-bottom:1px solid var(--line); padding:10px 14px; font-size:15px }
+    .study #chapters button span { margin-right:16px; font-size:12px }
+    .study #chapters.reel:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; margin-top:20px }
+    .study #chapters.reel button { padding:11px 3px; font-size:13px }
+    .study #chapters.reel button span { margin-right:8px }
+  }
+  @media (max-width:400px) {
+    #chapters button { font-size:12px }
+    #chapters button span { display:block; margin-bottom:3px }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><b></b> Impact Lab <span>/ Films</span></div>
+  <div class="menu"><a href="/?map=range&gore3=1">Free play</a><a href="/lab">Open lab ↗</a></div>
+</header>
+<main>
+  <article>
+    <div class="row">
+      <div id="format" class="tag"></div>
+      <div>
+        <button id="prev" aria-label="Previous film">←</button>
+        <button id="next" aria-label="Next film">→</button>
+      </div>
+    </div>
+    <div class="screen">
+      <video controls playsinline preload="none" aria-labelledby="title"></video>
+      <button id="poster" aria-label="Play film"><span></span></button>
+    </div>
+    <div>
+    <div class="notes">
+      <div aria-live="polite"><h1 id="title"></h1><p id="caption"></p></div>
+      <a id="try">Try in lab ↗</a>
+    </div>
+    <div id="chapters" role="group" aria-label="Jump to a comparison" hidden></div>
+    </div>
+    <p id="issue" role="status" hidden>Playback stopped. Press play to retry or <a id="direct">open the clip</a>.</p>
+  </article>
+  <aside>
+    <div class="row"><b>Film index</b><span id="position"></span></div>
+    <nav aria-label="Film index"></nav>
+  </aside>
+</main>
+<script>
+  const shots = 'Two cameras', compare = 'Before / after', live = 'With game audio';
+  // Both pairs share edit points in 30 fps output frames.
+  const studyCuts = [
+    [0, 'Three hits'], [43, 'First contact'], [163, 'Under the fabric'], [294, 'Force and recovery'],
+    [385, 'Paint and metal'], [491, 'Sheet breakup'], [597, 'First person'], [669, 'Into the fall'],
+  ];
+  const sceneCuts = [
+    [0, 'Pistol', 'sidearm'], [72, 'Rifle', 'rifle'], [148, 'Heavy', 'heavy'],
+    [220, 'Reverse', 'exit'], [282, 'Cannon', 'cannon'], [367, 'Helmet', 'top'],
+    [424, 'Crown', 'top2'], [478, 'Sword', 'sweep'], [582, 'Slash', 'part'],
+    [648, 'Organ spill', 'organs'], [730, 'Split', 'split'], [820, 'Landing', 'broad'],
+  ];
+  const tissueCuts = Array.from({ length: 6 }, (_, i) => [84 * i, i === 0 ? 'Live hit' : 'Repeat ' + i]);
+  const reel = id => id === 'compare' || id === 'variety';
+  const study = id => reel(id) || id === 'continuity' || id === 'classic' || id === 'tissue';
+  const films = [
+    ['compare', 'Twelve hits, two builds', '31 s / phone', 'The previous release is above and the new build is below. Both use the same inputs and 70 HP targets. Pick a chapter to compare the motion, then try that scene in the lab.', 'sidearm', 'Half speed  /  silent'],
+    ['variety', 'Player and close camera', '31 s / phone', 'Both views show the very same contact in the new build. The upper view follows the player. The lower one follows the target. The lab link tracks the chapter you are watching.', 'sidearm', 'Half speed  /  silent'],
+    ['tissue', 'One patch, six contacts', '17 s / phone', 'The dots follow the two layers of the simulated patch. Orange ends mark parted links. The first hit is live. Five repeats load the same spot on a raised-health target. The percentages show remaining material at this spot.', 'fabric', 'Eighth speed  /  silent'],
+    ['continuity', 'Previous vs new', '27 s / phone', 'The previous release is on top. The new build is below. Follow the first mark through the burst or jump straight to a layer. The fabric study repeats one measured point after the first live hit.', 'layers'],
+    ['onebody', 'One body, five minutes', 'Two cameras', 'Both views follow one 70 HP Trooper. Watch the chest during the fall. The test advances body physics by five minutes before the fourth hit. The close camera follows the same spot as the body moves.', 'carry', 'Half speed  /  silent'],
+    ['classic', 'Original look vs new', '27 s / phone', 'The upper view uses the saved game with Gore 3 switched off. The lower view has the new effects. Both follow the same input and camera sequence. Labels identify the raised-health and fixed-point studies.', 'carry'],
+    ['arena4', 'A wave in the Crucible', live, 'The new build in real time with the game mix. A test controller supplies player movement and camera input. Regular health, damage and physics apply.', 'carry'],
+    ['tether4', 'The last fastening', 'Armour study', 'Four chest hits break the plate. Watch the next hit reach the exposed chest, then follow the same scarred panel through a spill placed on the range floor. In the lab the panel can also shatter immediately.', 'plate', '1× then 0.25×  /  silent'],
+    ['age4', 'Five minutes later', 'Time study', 'The same opening takes another hit after five simulated minutes. On the left the entire body looks wet again. On the right only the new cut brightens. Watch the older marks as the body moves.', 'carry', 'Time advanced  /  silent'],
+    ['mix4', 'Six hits, two mixes', 'Sound study', 'The same six contacts play twice at the same gain. The new mix starts at five seconds. Listen for the gap between contacts and the sound after the last one. Music is off.', 'burst', 'Game sound  /  10 seconds'],
+    ['film4', 'Pulling a sheet apart', 'Liquid study', 'Three controlled launches. Compare the old effect, the new sheet, and a second impulse arriving after 80 milliseconds on the right. Follow the landing drops.', 'spread', 'Slow replay  /  silent'],
+    ['tumble4', 'Balance on a ledge', 'Support study', 'One actor loses the ledge. Another catches the top and recovers. Watch the lower views for support removal and an interrupting impact.', 'carry', 'Slow replay  /  silent'],
+    ['panel4', 'A handprint that moves', 'Transfer study', 'A wet hand slides against a panel. Follow the new marks on the right as the support itself moves away. The fixture controls the ledge and panel.', 'carry', 'Slow replay  /  silent'],
+    ['reach4', 'Impact through the arms', 'Player view', 'The wrists keep their original grip. Watch how the elbow gives and returns on the right. Regular inputs in this range test drive the contact.', 'close', '60 fps  /  silent'],
+    ['gear4', 'Beads on the move', 'Player view', 'Three contacts and a jump. Look for the small threads left as wet beads are shaken loose from the equipment on the right.', 'close', '60 fps  /  silent'],
+    ['pulse4', 'The first 100 ms', 'Timing study', 'Watch the contact zone in the right frame gather and release later than in the left. Four real-time repeats make the difference easier to catch.', 'single', '60 fps  /  silent'],
+    ['link4', 'One hit and a burst', 'Range input', 'Watch the hand and shoulder on the right. The first pair uses standard health. The second uses raised health to show the follow-through.', 'burst', '60 fps  /  silent'],
+    ['chain4', 'A second hit in motion', 'Pose study', 'Two controlled contacts land 160 milliseconds apart. The lower row carries the first movement through the second one.', 'burst', '60 fps  /  silent'],
+    ['identity4', 'Three impact signatures', 'Range input', 'The top row pairs the previous rapid response with the new one. The lower row shows a heavy single contact and a spread. Each view uses range input.', 'spread', '60 fps  /  silent'],
+    ['response', 'Contact and aftermath', 'Phone cut', 'Watch the lower frame for the new response. The upper label identifies the original game, the previous pass or the effect turned off. Includes controlled detail tests.', 'burst'],
+    ['response-full', 'All 12 comparisons', 'Full cut', 'New pass below. Watch the foot catch, the glove release and the marks left by the rear tires. Some tests use raised health, repeated cloth contacts or placed drops. The last side burst lands differently as the pose changes.', 'sleeve'],
+    ['response-live', 'Crucible in real time', live, 'The new build with game audio and standard health and damage. A test controller supplied the movement, aim and inputs. Music is muted.', 'close'],
+    ['burst', 'Three-hit burst', shots, 'Follow the openings across the chest as the body turns. The target has extra health so the third contact stays visible.', 'burst'],
+    ['inspect', 'Hold the burst', live, 'Watch three hits land on the right sleeve, then move around the held pose. Try it with Space, drag to orbit and use the arrows to select each hit. Raised health.', 'sleeve'],
+    ['lining', 'Inside the sleeve', compare, 'Both sides draw the same three contacts on b34bf8664. The right side keeps the inside of each opening dark as the camera moves. Raised health.', 'sleeve'],
+    ['arena', 'The Crucible', live, 'A real wave on build a419fa6a0. A test controller moved the camera and supplied inputs with the SMG equipped. Standard health and damage. Play starts with the usual loadout.', 'arena'],
+    ['single', 'One hit, one mark', shots, 'One hit at 3.85 m on a standard target. Watch the hand reach the mark, cover it and pull away.', 'single'],
+    ['sleeve', 'Across the sleeve', shots, 'The first two contacts hit the right sleeve. The third hits the chest. The target has extra health.', 'sleeve'],
+    ['first', 'Burst comparison', compare, 'The same input on the first pass and build 63fbce3df, just before the floor update. Contacts vary as the target moves. Both targets have extra health.', 'burst'],
+    ['normal', 'Close kill', shots, 'The third contact drops a standard target. Both cameras follow the same encounter.', 'close'],
+    ['armour', 'Five stopped hits', shots, 'The left arm stops the first hit. The next four hit the chest plate. The Brute has extra health.', 'plate'],
+    ['back', 'Runoff', shots, 'A single mark on the back panel. Watch the wet edge below it. The target has extra health.', 'back'],
+    ['back-compare', 'Runoff over time', compare, 'One contact from behind, repeated on both builds with extra health. Compare the trail on the light fabric.', 'back'],
+    ['landings', 'Drops hitting the floor', compare, 'A controlled grid of 18 contacts on both builds. The right side shows the new shape and how it settles. In the lab, try a close kill and follow the fall.', 'close'],
+    ['spread', 'Heavy impact', shots, 'Six contacts from a single spread. A target with extra health makes the debris and the fall easier to see.', 'spread'],
+    ['spread-compare', 'Clearing the view', compare, 'Compare how quickly the heavy spray clears. Two independent takes with extra health and different spreads.', 'spread'],
+    ['tour', 'Camera and replay', live, 'A real-time tour of the range on the checkpoint before the sleeve fix. Watch a single contact and a burst at two speeds.', 'burst'],
+    ['plate-live', 'Armour and runoff', live, 'The lab cycles between a Brute and a back panel, with the original game sound and the player light on.', 'plate'],
+    ['close-live', 'Close range replay', live, 'A normal target in the contact camera and player view. These are separate live replays.', 'close'],
+    ['play', 'First-person run', live, 'Two standard targets at close range. Full player view with game audio, no slow motion or director controls.', 'single']
+  ];
+  const $ = selector => document.querySelector(selector);
+  const video = $('video');
+  const nav = $('nav');
+  const number = n => String(n + 1).padStart(2, '0');
+  let selected = 0;
+  const links = films.map(([id, title, type], i) => {
+    const a = document.createElement('a');
+    a.href = '#' + id;
+    if (isPortrait(id)) a.dataset.portrait = '';
+    a.innerHTML = '<img alt="" src="/films/' + id + '.webp"><span><small>' + number(i) + ' / ' + type + '</small>' + title + '</span>';
+    a.onclick = e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      select(i, true);
+    };
+    if (i === 0 || id === 'response') {
+      const heading = document.createElement('div');
+      heading.className = 'group';
+      heading.textContent = i === 0 ? 'Continuity  /  new studies' : 'Archive  /  earlier builds';
+      nav.append(heading);
+    }
+    nav.append(a);
+    return a;
+  });
+  function isPortrait(id) {
+    return study(id) || id === 'onebody' || id === 'response' || id === 'response-full';
+  }
+  const bar = $('#chapters');
+  let chapters, buttons;
+  function setChapters(cuts) {
+    if (cuts === chapters) return;
+    chapters = cuts;
+    bar.classList.toggle('reel', cuts === sceneCuts);
+    buttons = chapters.map(([frame, label]) => {
+      const b = document.createElement('button');
+      const seconds = String(Math.floor(frame / 30)).padStart(2, '0');
+      b.innerHTML = '<span>0:' + seconds + '</span>' + label;
+      b.onclick = () => select(selected, true, frame / 30);
+      return b;
+    });
+    bar.replaceChildren(...buttons);
+  }
+  function showChapter(t) {
+    if (bar.hidden) return;
+    const active = chapters.findLastIndex(([frame]) => frame <= t * 30 + 0.1);
+    if (chapters === sceneCuts && active >= 0) {
+      const [, label, take] = chapters[active];
+      $('#try').href = '/?map=range&gore3=1&take=' + take + '&cam=detail&inspect=1';
+      $('#try').textContent = 'Try ' + label + ' ↗';
+    }
+    buttons.forEach((b, j) => {
+      if (j === active) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    });
+  }
+  video.addEventListener('timeupdate', () => showChapter(video.currentTime));
+  video.addEventListener('error', () => { $('#issue').hidden = false; });
+  function select(i, play, from = 0) {
+    selected = (i + films.length) % films.length;
+    const [id, title, type, caption, take, format] = films[selected];
+    $('article').classList.toggle('study', study(id) || id === 'onebody');
+    bar.hidden = !study(id);
+    $('#issue').hidden = true;
+    $('#direct').href = '/films/' + id + '.mp4';
+    setChapters(reel(id) ? sceneCuts : id === 'tissue' ? tissueCuts : studyCuts);
+    for (const a of links) a.removeAttribute('aria-current');
+    const active = links[selected];
+    active.setAttribute('aria-current', 'true');
+    if (nav.scrollHeight > nav.clientHeight) {
+      const top = active.getBoundingClientRect().top - nav.getBoundingClientRect().top;
+      if (top < 0) nav.scrollTop += top;
+      else if (top + active.offsetHeight > nav.clientHeight) nav.scrollTop += top + active.offsetHeight - nav.clientHeight;
+    } else if (play) $('article').scrollIntoView({block:'start'});
+    $('#position').textContent = number(selected) + ' / ' + films.length;
+    $('.screen').classList.toggle('portrait', isPortrait(id));
+    $('#format').textContent = format || (isPortrait(id) ? 'New pass below  /  30 fps  /  silent' :
+      type === live ? 'Game audio  /  60 fps' :
+      id === 'landings' ? '1/6× then 1×  /  silent' :
+      id === 'lining' ? '0.25× then hold  /  silent' : '1× then 0.25×  /  silent');
+    $('#title').textContent = title;
+    $('#caption').textContent = caption;
+    const inspect = isPortrait(id) || ['burst', 'first', 'sleeve', 'single', 'inspect', 'lining', 'tether4'].includes(id);
+    const camera = id === 'inspect' ? '' : '&cam=detail';
+    $('#try').href = '/?map=range&gore3=1&take=' + take + camera + '&slow=1' + (inspect ? '&inspect=1' : '');
+    $('#try').textContent = id === 'play' || id.endsWith('4') ? 'Open lab ↗' : 'Try in lab ↗';
+    if (inspect) $('#try').textContent = 'Inspect hits ↗';
+    showChapter(from);
+    if (id === 'arena4' || id === 'arena' || id === 'response-live') {
+      $('#try').href = '/?contract=crucible&autostart=1&gore3=1';
+      $('#try').textContent = 'Play Crucible ↗';
+    }
+    document.title = title + ' / Impact Lab';
+    history.replaceState(null, '', '#' + id);
+    $('#poster').style.backgroundImage = 'url(/films/' + id + '.webp)';
+    $('#poster').hidden = play;
+    video.inert = !play;
+    if (play) {
+      const src = '/films/' + id + '.mp4';
+      if (video.getAttribute('src') !== src || video.error) video.src = src;
+      video.currentTime = from;
+      video.play().catch(e => {
+        if (e.name !== 'AbortError' && video.getAttribute('src') === src) $('#issue').hidden = false;
+      });
+    } else video.pause();
+  }
+  $('#poster').onclick = () => { select(selected, true); video.focus({preventScroll:true}); };
+  $('#prev').onclick = () => select(selected - 1, true);
+  $('#next').onclick = () => select(selected + 1, true);
+  const restore = () => select(Math.max(0, films.findIndex(([id]) => '#' + id === location.hash)), false);
+  window.addEventListener('hashchange', restore);
+  restore();
+</script>
+</body>
+</html>
