@@ -18,6 +18,7 @@ import { GetUpPose, recoveryPose, sampleGetUp, type GetUpKind } from './getUp';
 import { clearTorso, Limb, SupportGrip } from './ik';
 import { ContactWave, ImpactRecovery, rootYaw, type ContactProfile } from './impact';
 import { ImpactChain } from './propagation';
+import { Counterstep } from './counterstep';
 import { Footing, type Correction, type SwingOffset } from './footing';
 import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
@@ -734,6 +735,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private wave?: ContactWave;
   private chain?: ImpactChain;
   private footing?: Footing;
+  private counterstep?: Counterstep;
   private chainPending = 0;
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
@@ -914,7 +916,10 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Opt-in: disable late-stance heel/toe roll on planted feet during a scripted execution to prevent ankle lift snaps. */
   setToeRoll(enabled: boolean): void {
     this.toeRoll = enabled;
-    if (!enabled) this.footing?.clear();
+    if (!enabled) {
+      this.footing?.clear();
+      this.counterstep?.clear();
+    }
     if (!enabled) for (const f of this.feet) f.roll = 0;
   }
 
@@ -1190,11 +1195,22 @@ export class HumanoidAnimator implements CharacterAnimation {
       // physics. Move just one foot, only when locomotion is not taking over.
       // A low hit folds the torso forward over both knees. Sending a foot
       // backwards at the same time pulls the support out from under it.
+      if (Gore9.step && this.counterstep?.lead && DevFlags.catchBalance && kind !== 'plate' &&
+          this.canBraceCollision() && this.lastLod === 0 && !this.carry && !this.action) {
+        this.counterstep.hit(dx,dz,size * (arm ? 0.7 : 1));
+      }
       if (DevFlags.catchBalance && region === 'chest' && kind !== 'plate' && size >= 0.84 &&
           this.hitStep <= 0 && !this.airborne && this.moveBlend < 0.2 && this.stepAside === 0 && !this.action &&
           !this.carry && this.reel <= 0 && this.feet[0]!.planted && this.feet[1]!.planted && dx * dx + dz * dz > 0.22) {
         this.catchSide = Math.abs(dx) > 0.22 ? Math.sign(dx) : Math.sign(leadSide);
         this.catchStep.set(dx + 0.22 * this.catchSide, dz).normalize().multiplyScalar(clamp(size * 0.099, 0.084, 0.123));
+        if (Gore9.step && this.lastLod === 0 && this.canBraceCollision() && this.toeRoll && !DevFlags.balancer) {
+          if (!this.counterstep) {
+            this.counterstep = new Counterstep();
+            this.probePlan = null;
+          }
+          this.counterstep.begin(this.catchSide);
+        }
         this.catchDelay = 0.056;
         this.hitStep = 0.85;
         this.hitPriority = Math.max(this.hitPriority, 0.24);
@@ -1235,6 +1251,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (arms === 'free') this.flail = Math.max(this.flail, s);
     this.stepAside = this.catchSide = 0;
     this.catchDelay = this.catchHold = 0;
+    this.counterstep?.clear();
     const region = this.rig.bones[bone]?.region ?? 'chest';
     if (isLegRegion(region)) {
       this.buckleLeg(region.endsWith('L') ? 1 : -1, 0.35 + s * 0.65);
@@ -1356,6 +1373,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.chain?.clear();
     this.footing?.clear();
     this.catchDelay = this.catchHold = 0;
+    this.counterstep?.clear();
     this.hitStep = this.hitPriority = this.catchSide = 0;
     this.hitSideAt = -1;
     this.hitSide = 1;
@@ -1476,6 +1494,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private rehome(): void {
     this.needsHome = false;
     this.footing?.clear();
+    this.counterstep?.clear();
     this.frame.copy(this.root.position);
     const yaw = this.yaw;
     for (const f of this.feet) {
@@ -1616,6 +1635,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (this.chain?.active) this.chainPending += dt;
     if (lod >= 3) {
       this.footing?.clear();
+      this.counterstep?.clear();
       this.hitPriority = Math.max(0, this.hitPriority - dt);
       this.lastLod = lod;
       if (dt > 0) {
@@ -1837,6 +1857,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private cancelBalanceStep(): void {
     if (this.catchDelay > 0) this.catchSide = this.hitStep = 0;
     this.catchDelay = this.catchHold = 0;
+    this.counterstep?.clear();
   }
 
   private stepGait(dt: number, lod: number, hitDt: number): void {
@@ -1882,7 +1903,25 @@ export class HumanoidAnimator implements CharacterAnimation {
           if (balanced) this.catchHold = lead.dur + 0.16;
         }
       }
+      if (balanced && !this.catchHold) this.counterstep?.clear();
       this.stepAside = this.catchSide = 0;
+    }
+    const recovery = this.counterstep;
+    if (recovery?.lead) {
+      if (lod || !this.toeRoll || this.reel > 0 || this.balancePlant || !this.canBraceCollision()) recovery.clear();
+      else if (hitDt > 0) {
+        recovery.step(hitDt, this.feet[0]!.planted && this.feet[1]!.planted);
+        if (recovery.ready) {
+          const rear = this.feet[recovery.lead > 0 ? 1 : 0]!;
+          this.homeFoot(rear, vA);
+          const y = recovery.choose(vA, this.L, this.yaw, this.frame.y, this.stepSupport);
+          if (Number.isFinite(y)) {
+            this.liftTo(rear, vA, 0.182*Math.sqrt(this.L/1.85), lod, y);
+            this.catchHold = rear.dur + 0.12;
+            catching = rear;
+          }
+        }
+      }
     }
     for (const f of this.feet) {
       const psi = (this.phase + f.phaseOffset) % 1;
@@ -2223,6 +2262,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       x += plant.side * plant.load * L * 0.013;
       y -= plant.load * L * 0.034;
     }
+    const recovery = this.counterstep;
+    if (recovery?.lead) {
+      x += recovery.shift * L;
+      y -= recovery.sink * L;
+    }
     const hh = this.hitHips;
     const footing = this.footing;
     if (footing?.active) {
@@ -2279,7 +2323,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     bend += this.posture.bend + this.hurtW * HurtShape.bend + this.brace.x;
     roll += this.posture.roll + this.brace.z;
-    twist += this.brace.y;
+    twist += this.brace.y + (this.counterstep?.twist ?? 0);
     // Counter-steer the shoulder girdle before solving gaze and both grips.
     if (this.footing?.active) {
       roll -= this.footing.roll * 0.83 - this.footing.lean;
