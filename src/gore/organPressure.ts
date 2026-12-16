@@ -63,6 +63,9 @@ class Plane {
 /** A steady seat and a changing second pressure point. A strand can press
  * a piece already against a floor, without replacing that floor plane. */
 export class OrganPressure {
+  /** Mobile surface film, charged at spawn only. Resetting the fitted
+   * planes outside the camera radius must never refill a spent piece. */
+  ink = 0;
   private readonly support: Plane;
   private readonly side: Plane;
   private readonly last = new Vector3();

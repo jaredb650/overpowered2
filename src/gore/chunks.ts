@@ -10,6 +10,7 @@ import { coating, laminate } from './visorChips';
 import { membrane } from './membrane';
 import { OrganInertia } from './organInertia';
 import { OrganContacts, type OrganPiece } from './organPressure';
+import { OrganSqueeze } from './organSqueeze';
 import { softDetail } from './organSurfaces';
 import { bendShard, fragmentSurface, tearFragment } from './fragmentSurface';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -357,6 +358,7 @@ export class ChunkField {
   private readonly aliveOrgans: Chunk[] = [];
   readonly organPieces: readonly OrganPiece[] = this.aliveOrgans;
   private organContacts?: OrganContacts;
+  private readonly squeeze = Gore6.squeeze ? new OrganSqueeze() : undefined;
   /** Count of currently alive pieces per kind (for toggling `mesh.visible` when empty). */
   private readonly kindAlive = new Map<ChunkKind, number>();
   /** Every slot of every kind, kept for full lookup when needed. */
@@ -657,6 +659,7 @@ export class ChunkField {
     c.splats = 0;
     c.nextThud = 0;
     c.inertia?.reset(c.q);
+    if (c.inertia?.pressure) c.inertia.pressure.ink = !c.dry && this.squeeze ? Math.min(0.84, 38 * size * size) : 0;
     c.wob = 0;
     c.wobV = 0;
     c.sag = 0;
@@ -914,6 +917,7 @@ export class ChunkField {
       // What it loses in speed on landing goes into its squash, and it springs back.
       if (organ && lost > 0.8) c.wobV += lost * OrganTuning.perSpeed * 60;
       if (organ) this.spring(c, dt);
+      if (c.inertia?.pressure?.ink && dt > 0) this.squeeze?.sample(this.ctx, c, c.inertia.pressure, body, pvx, pvy, pvz);
       if (lost > t.impactSpeed && c.splats < 3 && c.kind !== 'scrap') {
         c.splats++;
         if (!c.dry) {

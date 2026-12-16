@@ -11,6 +11,7 @@ import type {
   BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
   SliceFxKind, SurfaceKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
+import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { FxCore } from './core';
 import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
@@ -48,6 +49,8 @@ declare module '../core/contracts' {
   interface FxSystem {
     /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
     gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+    /** One squeeze against a verified supporting face. */
+    organPress?(piece: PressedPiece, contact: OrganPress): boolean;
     /** Take ownership of a measured part of a rotating tread's load. */
     treadDrop?(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean;
   }
@@ -309,6 +312,10 @@ class Fx implements FxSystem {
 
   gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
     return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
+  }
+
+  organPress(piece: PressedPiece, contact: OrganPress): boolean {
+    return this.core.liquid?.organPress(piece, contact) ?? false;
   }
 
   treadDrop(p: THREE.Vector3, v: THREE.Vector3, ink: number, seed: number, age: number, dose: object | null): boolean {

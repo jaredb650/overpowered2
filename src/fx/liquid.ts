@@ -4,6 +4,8 @@ import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
 import { Gore6 } from '../core/gore6';
+import { OrganFilm } from '../gore/organFilm';
+import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { inkOf } from './liquidFlight';
 import { FilmStretch } from './filmStretch';
 import { clamp, smoothstep } from '../core/math';
@@ -89,6 +91,7 @@ class Sheet {
  * perforating film. The two ends of a loose finger become its actual drops. */
 export class LiquidSheets {
   readonly runoff: SheetRunoff;
+  readonly organs?: OrganFilm;
   readonly maxPairs = SHEETS * (FINGERS * 2 - 1) * SECTIONS;
   readonly stats = { live: 0, films: 0, strands: 0, launched: 0, redirected: 0, drops: 0, booked: 0, probes: 0 };
   private readonly sheets = Array.from({ length: SHEETS }, () => new Sheet());
@@ -113,6 +116,7 @@ export class LiquidSheets {
 
   constructor(private readonly core: FxCore) {
     this.runoff = new SheetRunoff(core, this.takeProbe);
+    if (Gore6.squeeze) this.organs = new OrganFilm(core, this.runoff);
   }
 
   private get enabled(): boolean {
@@ -261,6 +265,15 @@ export class LiquidSheets {
     }
   }
 
+  organPress(piece: PressedPiece, hit: OrganPress): boolean {
+    const { render } = this.core.ctx;
+    // Keep four of six probes for drops that are already airborne.
+    if (!this.enabled || !Gore6.squeeze || !Gore6.organs || !Gore6.liquid || !Gore5.liquid ||
+        this.checks >= 2 || (render.qualityLevel ?? 0) < 2 || render.dynamicResolution?.starved ||
+        !render.decals.shapePool || !piece.alive || piece.dry || !(hit.ink > 0)) return false;
+    return this.organs?.press(piece, hit) ?? false;
+  }
+
   /** The wheel has already paid for its film. A measured pool counted
    * pickup as a sink, so undo just the part that returns. Ordinary road
    * stains enter the liquid inventory here for the first time. */
@@ -343,7 +356,7 @@ export class LiquidSheets {
   sync(now: number): void {
     this.launches = this.pulses = 0;
     if (this.waiting) this.releaseGear(now);
-    if (!this.stats.live && !this.runoff.active) {
+    if (!this.stats.live && !this.runoff.active && !this.organs?.stats.live) {
       this.checks = 0;
       return;
     }
@@ -399,8 +412,13 @@ export class LiquidSheets {
         this.stats.live--;
       }
     }
-    if (this.runoff.active) {
-      const spare = this.maxPairs - (this.stats.films + this.stats.strands) * SECTIONS;
+    if (this.runoff.active || this.organs?.stats.live) {
+      let spare = this.maxPairs - (this.stats.films + this.stats.strands) * SECTIONS;
+      if (this.organs?.stats.live) {
+        const r = this.core.ctx.render;
+        spare = this.organs.sync(now, eye, spare, this.enabled && Gore6.squeeze && DevFlags.wetStrings &&
+          (r.qualityLevel ?? 0) >= 2 && !r.dynamicResolution?.starved);
+      }
       // Longer surface strips also fit the original triangle ceiling.
       this.runoff.sync(now, Gore5.liquid ? spare * (SECTIONS - 1) / SECTIONS : spare);
     }
@@ -497,13 +515,14 @@ export class LiquidSheets {
     const { stock, flights, flow, pools, wallInk } = this.runoff;
     const { issued, residue, spray, lost, picked } = stock;
     const worn = flights.worn;
-    const air = flights.ink - worn + this.runoff.inlets.pending, surface = flow.ink + worn, pooled = pools.ink;
+    const air = flights.ink - worn + this.runoff.inlets.pending, surface = flow.ink + worn + (this.organs?.ink ?? 0), pooled = pools.ink;
     const error = issued - (sheet + air + wallInk + surface + pooled + residue + spray + lost + picked);
     return { issued, sheet, air, wall: wallInk, surface, pooled, residue, spray, lost, picked, error };
   }
 
   clear(): void {
     this.runoff.clear();
+    this.organs?.clear();
     this.waiting = 0;
     for (const s of this.sheets) s.count = 0;
     this.launches = this.pulses = this.checks = 0;
