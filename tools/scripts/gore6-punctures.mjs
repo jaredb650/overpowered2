@@ -11,10 +11,10 @@ export async function before(page) {
   });
 }
 
-export default async function punctures(page, { outDir }) {
+/** Controlled, stationary surface rig for matched material views. */
+export async function fitRange(page) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { samples, images } = await page.evaluate(async opt => {
-    const { HISTORY_HEAD, EXTRA_DRAW } = await import('/src/characters/anatomy/glsl.ts');
+  await page.evaluate(() => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render;
     const camera = r.camera, V = ctx.player.eye.constructor;
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
@@ -53,24 +53,8 @@ export default async function punctures(page, { outDir }) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     r.viewScene.visible = false;
-    const samples = [], images = [];
     const place = p => bone.localToWorld(p.sub(c.a.bindPositions[2]));
     const travel = p => p.transformDirection(bone.matrixWorld);
-    const mark = HISTORY_HEAD * 4 + 3;
-    function save(name) {
-      r.render();
-      r.render();
-      images.push([name, r.renderer.domElement.toDataURL().split(',')[1]]);
-      const liner = c.inside?.getObjectByName('torn-surface')?.geometry;
-      const t = liner?.attributes.aTint;
-      let walls = 0;
-      if (t) for (let i = 0; i < t.count; i++) if ((t.array[4 * i + 3] >> 3) === 15) walls++;
-      samples.push({ name, slots: c.book.count, archived: c.book.retainedCuts, walls,
-        front: c.book.cells.filter(cell => cell.cz > 0).map(({cx, cy, cz, nx, ny, nz, visible, hits, radius, depth}) =>
-          ({cx, cy, cz, nx, ny, nz, visible, hits, radius, depth})),
-        rounds: c.book.retainedPunctures, cells: c.book.cells.length, lines: c.book.incisions?.length, cap: c.data.length / 4, planeTexels: HISTORY_HEAD - c.book.retainedCuts * 3 - Math.ceil(c.book.retainedPunctures / 2) - c.extras / 4 - EXTRA_DRAW,
-        draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles });
-    }
     // Sample the outermost front/back triangle on the actual bind mesh.
     const skin = c.mesh.geometry, index = skin.index.array;
     const { position, skinIndex, skinWeight } = skin.attributes;
@@ -96,12 +80,37 @@ export default async function punctures(page, { outDir }) {
       if (!normal) throw Error('No surface at ' + [x, y, face]);
       return [x, y, at * face, normal];
     }
-    const holes = [[0.016, 1.424], [-0.087, 1.384], [0.096, 1.339], [-0.018, 1.312]].map(([x, y]) => locate(x, y, 1));
-    function hit(x, y, z, normal, radius) {
+    function hit(x, y, z, normal, radius, family = 1) {
       const p = new V(x, y, z);
-      c.wound({ kind: 0, family: 1, bone: 2, point: place(p.clone()), dir: travel(normal.clone().negate()),
+      c.wound({ kind: 0, family, bone: 2, point: place(p.clone()), dir: travel(normal.clone().negate()),
         radius, depth: 0.054, ragged: 0.57, surface: { point: p, normal, mask: 1, part: -1 } });
     }
+    window.__fit = { c, ctx, r, camera, bone, V, target, axis, side, locate, hit, place };
+  });
+}
+
+export default async function punctures(page, { outDir }) {
+  await fitRange(page);
+  const { samples, images } = await page.evaluate(async opt => {
+    const { HISTORY_HEAD, EXTRA_DRAW } = await import('/src/characters/anatomy/glsl.ts');
+    const { c, ctx, r, camera, target, axis, side, locate, hit } = window.__fit;
+    const samples = [], images = [];
+    const mark = HISTORY_HEAD * 4 + 3;
+    function save(name) {
+      r.render();
+      r.render();
+      images.push([name, r.renderer.domElement.toDataURL().split(',')[1]]);
+      const liner = c.inside?.getObjectByName('torn-surface')?.geometry;
+      const t = liner?.attributes.aTint;
+      let walls = 0;
+      if (t) for (let i = 0; i < t.count; i++) if ((t.array[4 * i + 3] >> 3) === 15) walls++;
+      samples.push({ name, slots: c.book.count, archived: c.book.retainedCuts, walls,
+        front: c.book.cells.filter(cell => cell.cz > 0).map(({cx, cy, cz, nx, ny, nz, visible, hits, radius, depth}) =>
+          ({cx, cy, cz, nx, ny, nz, visible, hits, radius, depth})),
+        rounds: c.book.retainedPunctures, cells: c.book.cells.length, lines: c.book.incisions?.length, cap: c.data.length / 4, planeTexels: HISTORY_HEAD - c.book.retainedCuts * 3 - Math.ceil(c.book.retainedPunctures / 2) - c.extras / 4 - EXTRA_DRAW,
+        draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles });
+    }
+    const holes = [[0.016, 1.424], [-0.087, 1.384], [0.096, 1.339], [-0.018, 1.312]].map(([x, y]) => locate(x, y, 1));
     save('clean');
     for (const hole of holes) {
       hit(...hole, opt.radius);

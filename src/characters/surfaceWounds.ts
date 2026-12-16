@@ -22,7 +22,7 @@ import { WoundRegion, newWoundSpec, MAX_WOUNDS, WOUND_TEXELS, WoundBook, WoundKi
 const EMPTY: readonly DamageCell[] = [];
 type SurfaceSnapshot = ReturnType<WoundBook['save']> & {
   damage?: Float32Array; identity?: Float32Array; motion?: TissueFrame; bulk?: VolumeState[]; cuts?: SectionCuts[];
-  road?: Float32Array; history?: Float32Array; primaryAt?: number;
+  road?: Float32Array; history?: Float32Array; primaryAt?: number; scope?: number;
 };
 
 /** Keep a fresh impact on its own surface. Merging into a distant slot can drag the only mark off the shot. */
@@ -101,7 +101,21 @@ export class SurfaceWoundBook extends WoundBook {
   stepTissue(now: number, close = true): boolean {
     if (!this.tissue?.update(now, close)) return false;
     this.bulk?.update(now, close && this.lastTissueAt !== -Infinity, this.scope);
+    if (Gore6.plastic && this.bulk) this.tissue.showRest(this.bulk.hasSet);
     return true;
+  }
+
+  /** A saved or transferred piece may already be asleep. Reconstruct its
+   * resting outline from its own rows even if there is no motion frame. */
+  private restoreShape(now: number): void {
+    if (!Gore6.plastic || !this.cuts?.sections.some(s => !!s?.rest)) return;
+    const bulk = this.volume();
+    if (!bulk?.coupled) return;
+    bulk.cuts = this.cuts;
+    bulk.update(now, true, this.scope);
+    this.tissue ??= new TissueField(this.texels, this.first + (EXTRA_ALL - EXTRA_WOUNDS) * 4);
+    this.tissue.connect(bulk);
+    this.tissue.showRest(bulk.hasSet);
   }
   beforeSplit(now: number): void {
     this.tissue?.beforeMaterialChange(now);
@@ -110,6 +124,7 @@ export class SurfaceWoundBook extends WoundBook {
   chainChanged(now: number, restored: boolean): void {
     if (this.hidden) this.tissue?.removeHidden(this.hidden);
     this.bulk?.chainChanged(now, this.cells, restored);
+    this.restoreShape(now);
     this.retainPunctures();
   }
   private identity?: Float32Array;
@@ -327,10 +342,12 @@ export class SurfaceWoundBook extends WoundBook {
     this.markTears();
     this.score();
     this.retainPunctures();
+    this.restoreShape(now ?? 0);
   }
 
   override save(now?: number): SurfaceSnapshot {
     const saved: SurfaceSnapshot = super.save();
+    if (this.scope !== -1) saved.scope = this.scope;
     if (this.identity && this.count) saved.identity = this.identity.slice(0, this.count * 4);
     if (this.road && this.road.bone >= 0) saved.road = this.road.data.slice();
     if (this.damage) saved.damage = this.damage.save();
@@ -354,7 +371,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.primaryAt = saved.primaryAt ?? -Infinity;
     this.tissue?.clear();
     this.bulk?.clear();
-    this.scope = -1;
+    this.scope = saved.scope ?? -1;
     this.identity?.fill(0);
     if (saved.identity) this.marks()?.set(saved.identity);
     this.restoreRoad(saved.road);
@@ -362,7 +379,7 @@ export class SurfaceWoundBook extends WoundBook {
     else this.history?.clear();
     this.damage = Gore4.anatomy && saved.damage ? new DamageMemory(saved.damage) : undefined;
     this.cuts = Gore6.tissue && Gore6.cutting && saved.cuts && this.anatomy?.volumes
-      ? new MaterialCuts(this.anatomy.volumes, saved.cuts) : undefined;
+      ? new MaterialCuts(this.anatomy.volumes, saved.cuts, this.scope) : undefined;
     if (this.bulk) this.bulk.cuts = this.cuts;
     if (now !== undefined) {
       this.resume(saved.motion, now);
@@ -373,6 +390,7 @@ export class SurfaceWoundBook extends WoundBook {
     this.markTears();
     this.score();
     this.retainPunctures();
+    this.restoreShape(now ?? 0);
   }
 
   protected override remove(i: number, ordered = false): void {

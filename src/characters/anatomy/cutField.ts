@@ -13,6 +13,8 @@ export interface SectionCuts {
   /** Cumulative fraction removed, 0..255. */
   edge: Uint8Array;
   pressure: Uint8Array;
+  /** Local changes in the unloaded shape, in signed 1/65536 model units. */
+  rest?: Int16Array;
   /** First complete divide per cell, addressed by its low corner. */
   plane?: Uint32Array;
   /** Further divides only when they split a previously connected pair.
@@ -269,7 +271,9 @@ export class MaterialCuts {
 
   save(): SectionCuts[] | undefined {
     let saved: SectionCuts[] | undefined;
-    for (const c of this.sections) if (c?.edge.some(Boolean)) (saved ??= []).push(copy(c));
+    for (const c of this.sections) {
+      if (c && (c.edge.some(Boolean) || c.rest?.some(Boolean))) (saved ??= []).push(copy(c));
+    }
     return saved;
   }
 }
@@ -285,6 +289,6 @@ function intersects(code: number, x: number, y: number, z: number): boolean {
 }
 
 function copy(c: SectionCuts): SectionCuts {
-  return { region: c.region, edge: c.edge.slice(), pressure: c.pressure.slice(), plane: c.plane?.slice(),
+  return { region: c.region, edge: c.edge.slice(), pressure: c.pressure.slice(), plane: c.plane?.slice(), rest: c.rest?.slice(),
     junction: c.junction?.map(v => v?.slice()) };
 }

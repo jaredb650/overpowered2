@@ -6,6 +6,7 @@ import { Family, type DamageFamily } from '../../gore/damageFamily';
 import type { DamageCell } from './damageMemory';
 import { HEAD_PAIRS, HEAD_REGION, regionOfBone, type VolumeShape } from './volumeShape';
 import { cap, compress, footprint } from './volumeContact';
+import { composeShape, takeSet } from './plasticity';
 import { WoundKind, type WoundSpec } from './wounds';
 
 const STEP = 1 / 120;
@@ -194,6 +195,7 @@ function solve(s: VolumeShape, m: VolumeState, cuts?: SectionCuts, bones?: reado
       u[d] += v[d];
     }
     cap(u, n, 0.018 * s.scale);
+    if (cuts && Gore6.plastic && u[n + 3] > 0 && u[n + 3] < 0.91) takeSet(cuts, s.scale, u, n);
   }
 }
 
@@ -284,6 +286,8 @@ export class BodyVolumes {
   private readonly grid: (VolumeState | undefined)[] = [];
   private readonly links?: MaterialLinks;
   private readonly planes: DrawPlanes;
+  private settled = 0;
+  get hasSet(): boolean { return this.settled !== 0; }
   private scope = -1;
   get coupled(): boolean { return !!this.links; }
   get born(): number { return this.active[0]?.born ?? -Infinity; }
@@ -322,6 +326,16 @@ export class BodyVolumes {
   clear(): void {
     this.planes.reset();
     while (this.active.length) this.drop(this.active.length - 1);
+    this.clearRest();
+  }
+
+  private clearRest(): void {
+    if (!this.settled) return;
+    for (const s of this.shapes) if (this.settled & (1 << s.region)) {
+      const at = this.first + s.offset * 4;
+      this.data.fill(0, at, at + s.words * 4);
+    }
+    this.settled = 0;
   }
 
   private advance(now: number, mask: number): void {
@@ -446,30 +460,40 @@ export class BodyVolumes {
   }
 
   update(now: number, close: boolean, mask: number): void {
-    if (!close) return this.clear();
-    this.advance(now, mask);
+    if (!close) {
+      this.clear();
+      if (!Gore6.plastic || !this.cuts) return;
+    } else this.advance(now, mask);
+    this.scope = mask;
     this.pack(now);
   }
 
   private pack(now: number): void {
     this.uploaded = now;
     this.planes.reset();
-    for (const m of this.active) {
-      const s = this.shapes[m.region], at = this.first + s.offset * 4;
-      if (!m.hot) continue;
+    this.clearRest();
+    for (const s of this.shapes) {
+      const m = this.grid[s.region], section = this.cuts?.sections[s.region];
+      const rest = Gore6.plastic && section?.rest;
+      if (!m?.hot && !rest) continue;
+      const at = this.first + s.offset * 4;
+      const fade = m?.hot ? clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1) : 0;
+      const u = rest ? composeShape(s, rest, this.scope, this.hidden, m?.hot ? m.u : undefined, fade) : m!.u;
+      if (!u) continue;
+      if (rest) this.settled |= 1 << s.region;
       this.data[at] = s.base;
       this.data[at + 1] = s.invHeight;
-      this.data[at + 3] = clamp((VOLUME_LIFE - (now - m.born)) / 0.065, 1);
+      this.data[at + 3] = rest ? 1 : fade;
       this.data.set(s.rows, at + 4);
-      const section = this.cuts?.sections[m.region], plane = section?.plane;
-      if (m.region === HEAD_REGION) {
-        writeHead(this.data, at, s, m.u, this.planes, section);
+      const plane = section?.plane;
+      if (s.region === HEAD_REGION) {
+        writeHead(this.data, at, s, u, this.planes, section);
         continue;
       }
       const base = at + 4 + s.rows.length;
-      this.data.set(m.u, base);
+      this.data.set(u, base);
       if (plane) for (let i = 0; i < plane.length; i++) {
-        if (plane[i] && m.u[4 * i + 3]) this.data[base + 4 * i + 3] = this.planes.write(plane[i], section.junction?.[i]);
+        if (plane[i] && u[4 * i + 3]) this.data[base + 4 * i + 3] = this.planes.write(plane[i], section.junction?.[i]);
       }
     }
   }

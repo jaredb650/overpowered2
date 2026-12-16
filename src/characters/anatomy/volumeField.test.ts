@@ -521,3 +521,130 @@ describe('secondary tissue loads', () => {
     expect(press(3)).toBe(false);
   });
 });
+
+describe('plastic deformation of a weakened grid', () => {
+  const hard = { ...stamp, radius: 0.026 };
+  const header = EXTRA_ALL * 4 + 3;
+  const block = (f: ReturnType<typeof fixture>) => f.data.slice(at, at + body.words * 4);
+  const set = (f: ReturnType<typeof fixture>) => f.book.materialCuts?.sections[0]?.rest;
+  function run(rate = 60, end = 0.5) {
+    const f = fixture();
+    f.book.add(hard, true, B.chest, Family.heavy, 0);
+    for (let i = 0; i <= Math.round(end * rate); i++) f.tick(i / rate);
+    return f;
+  }
+
+  it('allows a light tap to unload, then transfers part of the next large displacement into the resting shape', () => {
+    const f = fixture();
+    f.hit(0);
+    for (let i = 1; i <= 30; i++) f.tick(i / 60);
+    expect(f.data[header]).toBe(0);
+    expect(set(f)).toBeUndefined();
+    f.hit(0.5);
+    for (let i = 31; i <= 60; i++) f.tick(i / 60);
+    expect(set(f)?.some(Boolean)).toBe(true);
+    expect(f.data[header]).toBe(-1);
+    expect(f.data[at + 3]).toBe(1);
+    expect(f.max(body.z - 1)).toBeGreaterThan(0.002);
+    expect(f.book.lastTissueAt).toBe(-Infinity);
+    expect(f.book.save(1).bulk).toBeUndefined();
+    const shape = block(f);
+    expect(f.tick(300)).toBe(false);
+    expect(block(f)).toEqual(shape);
+  });
+
+  it('finishes in exactly the same resting shape when presented at 30, 60 or 120 Hz', () => {
+    const reference = run(120);
+    expect(set(reference)?.byteLength).toBe(6 * body.anchoring.length);
+    for (const rate of [30, 60]) {
+      const f = run(rate);
+      expect(set(f)).toEqual(set(reference));
+      expect(block(f)).toEqual(block(reference));
+    }
+  });
+
+  it('keeps residual and elastic displacement separate across an in-flight save and a late wake', () => {
+    const a = run(120, 0.05), b = fixture(), c = fixture();
+    const state = a.book.save(0.05);
+    expect(state.cuts?.[0].rest?.some(Boolean)).toBe(true);
+    b.data.set(a.data.subarray(0, EXTRA_ALL * 4));
+    b.book.load(state, 0.05);
+    b.tick(0.05);
+    expect(block(b)).toEqual(block(a));
+    c.book.load(state, 300);
+    expect(c.book.lastTissueAt).toBe(-Infinity);
+    expect(c.data[header]).toBe(-1);
+    expect(set(c)).toEqual(set(a));
+    state.cuts![0].rest!.fill(0);
+    expect(set(a)!.some(Boolean)).toBe(true);
+    expect(set(c)).toEqual(set(a));
+    for (let i = 7; i <= 60; i++) {
+      a.tick(i / 120);
+      b.tick(i / 120);
+    }
+    expect(block(b)).toEqual(block(a));
+    const held = a.book.save();
+    a.book.clear();
+    expect(a.data[header]).toBe(0);
+    expect(block(a).some(Boolean)).toBe(false);
+    a.book.load(held);
+    expect(block(a)).toEqual(block(b));
+    expect(a.data[header]).toBe(-1);
+  });
+
+  it('filters unloaded rows after a split, when restoring a detached book and when a chain rejoins', () => {
+    const a = run(), other = fixture(), own = fixture(), wake = fixture();
+    const before = block(a), chain = new Uint8Array(17);
+    chain[B.handL] = 1;
+    other.book.adopt(a.book, chain, 1);
+    expect(block(other).some(Boolean)).toBe(false);
+    chain[B.handL] = 0;
+    chain[B.chest] = 1;
+    own.book.adopt(a.book, chain, 1);
+    expect(own.max(body.z - 1)).toBeGreaterThan(0.003);
+    const saved = own.book.save();
+    wake.book.load(saved, 300);
+    expect(block(wake)).toEqual(block(own));
+    a.hidden[B.chest] = 1;
+    a.book.chainChanged(1, false);
+    expect(a.data[header]).toBe(0);
+    expect(block(a).some(Boolean)).toBe(false);
+    a.hidden[B.chest] = 0;
+    a.book.chainChanged(2, true);
+    expect(block(a)).toEqual(before);
+    expect(a.data[header]).toBe(-1);
+  });
+
+  it('keeps the live displacement bounded even on an already crushed site', () => {
+    const f = run();
+    const rng = vi.spyOn(Math, 'random');
+    try {
+      for (let i = 0; i < 90; i++) {
+        const time = 1 + i / 120;
+        if (i < 50 && !(i % 3)) f.book.add(hard, true, B.chest, Family.heavy, time);
+        f.tick(time);
+        for (let k = 0; k < body.z; k++) expect(f.max(k)).toBeLessThanOrEqual(body.scale * 0.018 + 1e-8);
+        const q = set(f)!;
+        for (let n = 0; n < q.length; n += 3) {
+          if (q[n] || q[n+1] || q[n+2]) expect(Math.hypot(q[n], q[n+1], q[n+2])).toBeLessThanOrEqual(0.011 * body.scale * 65536 + 1);
+        }
+      }
+      expect(rng.mock.calls).toHaveLength(0);
+    } finally { rng.mockRestore(); }
+  });
+
+  it('leaves a switched-off, culled or unallocated field with no residual shape', () => {
+    const previous = Gore6.plastic;
+    try {
+      Gore6.plastic = false;
+      const f = run();
+      expect(set(f)).toBeUndefined();
+      expect(f.data[header]).toBe(0);
+      expect(block(f).some(Boolean)).toBe(false);
+    } finally { Gore6.plastic = previous; }
+    const f = fixture();
+    f.book.add(hard, true, B.chest, Family.heavy, 0, undefined, false);
+    expect(f.tick(1)).toBe(false);
+    expect(set(f)).toBeUndefined();
+  });
+});

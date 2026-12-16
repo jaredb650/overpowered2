@@ -6,10 +6,12 @@ export { before } from './gore5-sheet.mjs';
 
 export default async function head(page, { outDir }) {
   await page.waitForFunction(() => window.__lab && window.__op2?.game.state === 'playing', null, { timeout: 90000 });
-  const { images, ...run } = await page.evaluate(async ({ type, source, macro, target, drawStep, frames, x, audit }) => {
+  const { images, ...run } = await page.evaluate(async ({ type, source, macro, target, drawStep, frames, x, audit, hold }) => {
     const { ctx, game } = window.__op2, lab = window.__lab, r = ctx.render, camera = r.camera;
     const { EXTRA_VOLUME, EXTRA_DRAW } = await import('/src/characters/anatomy/glsl.ts');
     const { HEAD_OFFSET, HEAD_REGION, HEAD_PAIRS, HEAD_Y } = await import('/src/characters/anatomy/volumeShape.ts');
+    const { composeShape } = await import('/src/characters/anatomy/plasticity.ts');
+    const { VOLUME_LIFE } = await import('/src/characters/anatomy/volumeField.ts');
     const { Gore6 } = await import('/src/core/gore6.ts');
     const player = ctx.player, V = player.eye.constructor, gl = r.renderer.getContext();
     if (!ctx.characters.has(type)) await ctx.characters.load([type]);
@@ -87,7 +89,15 @@ export default async function head(page, { outDir }) {
       const data = c.skeleton.boneMatrices;
       const bulk = c.book.save(now).bulk ?? [];
       const head = bulk.find(v => v.region === HEAD_REGION);
-      const pos = head?.u, active = Gore6.tissue && data[off + 3] > 0;
+      const shape = c.a.volumes?.[HEAD_REGION], rest = c.book.materialCuts?.sections[HEAD_REGION]?.rest;
+      const fade = head ? Math.min(1, Math.max(0, (VOLUME_LIFE - (now - head.born)) / 0.065)) : 0;
+      const pos = Gore6.plastic && rest && shape ? composeShape(shape, rest, -1, c.hidden, head?.u, fade) : head?.u;
+      const active = Gore6.tissue && data[off + 3] > 0;
+      let retained = 0;
+      for (const s of c.book.materialCuts?.sections ?? []) if (s?.rest) {
+        const q = s.rest;
+        for (let j = 0; j < q.length; j += 3) retained = Math.max(retained, Math.hypot(q[j], q[j+1], q[j+2]) * 1000 / 65536);
+      }
       let peak = 0, error = 0;
       if (pos && active) {
         const first = off + (1 + HEAD_Y) * 4, unit = data[off + 2];
@@ -100,7 +110,7 @@ export default async function head(page, { outDir }) {
       }
       const b = ctx.fx.core, sheet = b.liquid?.sheets.find(s => s.count > 0);
       const first = sheet?.fingers[0]?.tip.p;
-      samples.push({ i, age, random, fabric: fabric.pieces.map(p => ({ held: p.motion.held, bone: p.frame.bone,
+      samples.push({ i, age, random, retained, fabric: fabric.pieces.map(p => ({ held: p.motion.held, bone: p.frame.bone,
         centre: p.motion.centre.toArray(), tris: p.surface.mesh.geometry.index.count / 3, owner: p.who === c })),
         bloodMs: Math.round(b.bloodNow * 1e3), tip: first?.toArray(),
         sheets: b.liquid?.stats.films, active, peak, error, motion: bulk.map(b => b.region), wounds: c.book.count, hp: actor.health });
@@ -123,7 +133,7 @@ export default async function head(page, { outDir }) {
     }
     for (let i = -6; i < frames; i++) {
       if (i <= 0) aim();
-      if (i === 0 || i === 1) ctx.input.simulate('fire', i === 0);
+      if (i === 0 || i === hold) ctx.input.simulate('fire', i === 0);
       const draw = i < 0 || (i + 1) % drawStep === 0;
       step(draw);
       if (draw) record(i);
@@ -133,7 +143,7 @@ export default async function head(page, { outDir }) {
       peak: Math.max(...samples.map(s => s.peak)), maxError: Math.max(...samples.map(s => s.error)), samples };
   }, { type: process.env.ACTOR || 'trooper', source: process.env.ITEM || 'rivet', macro: process.env.MACRO === '1',
     target: Number(process.env.BONE ?? 4), drawStep: Number(process.env.GAP ?? 1), frames: Number(process.env.N ?? 54),
-    x: Number(process.env.DX ?? 0.012), audit: Boolean(process.env.AUDIT) });
+    x: Number(process.env.DX ?? 0.012), audit: Boolean(process.env.AUDIT), hold: Number(process.env.HOLD ?? 1) });
   for (const [i, data] of images) writeFileSync(join(outDir, String(i + 6).padStart(3, '0') + '.webp'), Buffer.from(data, 'base64'));
   writeFileSync(join(outDir, 'head.json'), JSON.stringify(run));
   if (!run.hits.length || run.errors.length || run.remaining < 0 || run.maxError > 0.025) throw Error(JSON.stringify(run).slice(0,420));

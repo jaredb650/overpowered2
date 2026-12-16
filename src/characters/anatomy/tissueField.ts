@@ -292,6 +292,14 @@ export class TissueField {
   reconnect(): void {
     this.network?.bind(this.ordered, undefined, this.coupled?.cuts);
   }
+
+  /** Share the existing negative-radius signal with sleeping material.
+   * A settled contour never asks the scheduler to rank or step it. */
+  showRest(visible: boolean): void {
+    if (!this.uploaded && (visible || this.lastTissueAt === -Infinity)) {
+      this.data[this.first + 3] = visible ? -1 : 0;
+    }
+  }
   private uploaded = 0;
   constructor(private readonly data: Float32Array, private readonly first: number) {}
 
