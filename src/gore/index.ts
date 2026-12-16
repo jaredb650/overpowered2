@@ -33,7 +33,8 @@ import { Tracks } from './tracks';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
-import { dryStep, LooseFilm, filmHasSet } from './aging';
+import { Gore6 } from '../core/gore6';
+import { dryContact, dryStep, LooseFilm, filmHasSet } from './aging';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
@@ -71,6 +72,7 @@ import { mulberry32 } from '../core/math';
 import { WoundKind } from '../characters/anatomy/wounds';
 import type { OrganKind, RibKind } from './organs';
 import { leavesCapsules, MESS, messBudget, MessField } from './mess';
+import { releaseShardContact } from './restProps';
 import { resetLoad, stepLoad } from './load';
 import { FarBatch, FarTuning, type CorpseSnapshot, type FarBakeable, type FarSource } from './far';
 import {
@@ -522,6 +524,7 @@ function reclaimed(b: DeadBody): boolean {
 
 /** A piece cut from a character. Lives on after the character is gone. */
 class LooseLimb {
+  looseFilm?: LooseFilm;
   sinking = -1;
   sinkFrom = 0;
   /** Distance since the last trail drop. */
@@ -827,6 +830,9 @@ export class Gore implements GoreSystem {
       get limbs() { return gore.limbs; },
       get far() { return gore.farBodies; },
       wake: target => {
+        // A pre-step contact may arrive after the library reuses the old
+        // character but before update retires that character's chain.
+        if (Gore6.aging && target instanceof DeadBody && reclaimed(target)) return;
         // A baked body is stood up first, on a fresh character, and that is what wakes.
         const real = target instanceof FarBody ? this.standUp(target) : target as PinTarget;
         if (real) this.wake(real);
@@ -1871,6 +1877,7 @@ export class Gore implements GoreSystem {
       if (!rag.active) return null;
       if (whole && !filmHasSet(body.dry)) body.pooled = false;
     }
+    if (Gore6.aging) releaseShardContact(rag);
     const now = this.ctx.time.elapsed;
     if (whole) {
       body.freshAt = now;
@@ -2761,6 +2768,7 @@ export class Gore implements GoreSystem {
     if (slot < 0) return false;
     l.slot = slot;
     l.parent = l.piece.root.parent;
+    (l.piece as { restSurface?(near: boolean): void }).restSurface?.(false);
     l.piece.root.removeFromParent();
     return true;
   }
@@ -2771,6 +2779,7 @@ export class Gore implements GoreSystem {
     this.farLimbs.remove(l.slot);
     l.slot = -1;
     (l.parent ?? this.ctx.render.scene).add(l.piece.root);
+    (l.piece as { restSurface?(near: boolean): void }).restSurface?.(true);
     l.parent = null;
     return true;
   }
@@ -3426,11 +3435,15 @@ export class Gore implements GoreSystem {
     });
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
     const donor = Gore4.aging && this.owned.get(char);
-    if (donor && donor.dry > 0) {
+    if (donor && (donor.dry > 0 || (Gore6.aging && donor.dryFrom >= 0))) {
       // copySurfaceTo already copied the skin's dry texel. Its first drying
       // step as a loose piece must not brighten it again.
       limb.dry = donor.dry;
       limb.dryFrom = donor.dryFrom;
+      if (Gore6.aging && donor.looseFilm?.follows(mask)) {
+        if (!dry) limb.looseFilm = donor.looseFilm;
+        donor.looseFilm = undefined;
+      }
     }
     const plates = this.charPlates.get(char);
     if (plates && plates.length > 0) {
@@ -6162,8 +6175,13 @@ export class Gore implements GoreSystem {
     } else if (damage.vaporize) {
       fx.sparks(hit.point, damage.dir, 6, 0xffb060);
     } else if (!isBlunt(damage.load)) {
-      fx.bloodHit(hit.point, damage.dir, 0.8);
-      this.blood.spray(hit.point, damage.dir, 3, 7, 0.4, 0.09);
+      // Read the old film before the new contact refreshes it. Keep the
+      // same drop counts and random draws. Set material sheds short flecks.
+      const set = Gore6.aging && DevFlags.dryFlesh && WoundTuning.level > 0 &&
+        (target instanceof DeadBody || target instanceof LooseLimb) && target.dry > 0 && !damage.source.startsWith('execute_')
+        ? dryContact(target instanceof DeadBody ? target.char : target.piece, hit, target.dry) : 0;
+      fx.bloodHit(hit.point, damage.dir, 0.8 - 0.55 * set);
+      this.blood.spray(hit.point, damage.dir, 3, 7 - 4.6 * set, 0.4, 0.09 - 0.056 * set);
     }
     if (target instanceof DeadBody) {
       const { char } = target;
@@ -6336,6 +6354,9 @@ export class Gore implements GoreSystem {
       const bore = DevFlags.openWounds && WoundTuning.level > 0 && !target.machine && !damage.vaporize ? boreOf(damage) : 0;
       if (bore > 0) target.piece.boreThrough?.(hit.bone, hit.point, damage.dir, bore * target.info.rig.height / 1.85, clamp((target.piece as { burn?: number }).burn ?? 0));
       if (open) {
+        if (Gore6.aging && target.dry > 0 && damage.amount > 0 && WoundTuning.level > 0 && !damage.source.startsWith('execute_')) {
+          (target.looseFilm ??= new LooseFilm()).open(target.piece, hit, this.ctx.time.elapsed);
+        }
         const puff = puffOf(damage);
         if (puff >= 0) fx.bloodPuff?.(hit.point, damage.dir, puff, 0.85, damage.type === 'pellet' ? 'shotgun' : 'bullet');
       }
@@ -6774,7 +6795,7 @@ export class Gore implements GoreSystem {
     }
     let farLimbs = 4;
     for (const l of this.limbs) {
-      if (l.sinking >= 0 || l.rag.active || l.machine || l.dry >= 1 || (l.slot >= 0 && !Gore4.aging)) continue;
+      if (l.sinking >= 0 || (l.rag.active && (!Gore6.aging || l.dryFrom < 0)) || l.machine || l.dry >= 1 || (l.slot >= 0 && !Gore4.aging)) continue;
       const dry = dryStep(now, Gore4.aging && l.dryFrom >= 0 ? l.dryFrom : l.restedAt);
       if (dry <= l.dry) continue;
       if (l.slot >= 0) {
@@ -7082,6 +7103,7 @@ export class Gore implements GoreSystem {
     const canCarry = !l.machine && !l.sealed && !this.fire.sooted(l.piece);
     const wetFlesh = canCarry && !filmHasSet(l.dry);
     if (canCarry) this.blood.contacts?.body(l.piece, rag, this.surfaceBlood);
+    if (canCarry && l.looseFilm && !l.looseFilm.move(l.piece, l.skip, this.blood, now, dt)) l.looseFilm = undefined;
 
     // A hard stop against anything means it just hit something: leave a splat there.
     if (l.prevSpeed - speed > 2.2) {

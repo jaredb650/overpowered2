@@ -1771,7 +1771,7 @@ export class Rag {
     this.muscle?.stop();
     this.clearSuppressed();
     if (rest) {
-      if (Gore6.support && this.build.chainRoot === 0) this.restSupport = RestSupport.capture(this);
+      if (Gore6.support && (this.build.chainRoot === 0 || Gore6.aging)) this.restSupport = RestSupport.capture(this);
       this.leaveShapes();
     }
     for (const part of this.parts) this.physics.world.removeRigidBody(part.body);

@@ -1,4 +1,5 @@
 import { Vector3 as V, type BufferAttribute, type InterleavedBufferAttribute, type Quaternion } from 'three';
+import { layBend, takeBend } from './settledFolds';
 
 /** A narrow 3 × 5 piece of the existing skinned tear mesh. The first row
  * shares the pose of the intact shirt. All other rows are free to curl. */
@@ -30,6 +31,7 @@ export class ClothStrip {
   private readonly velocity = this.rest.map(() => new V());
   private readonly length = new Float32Array(topology.length);
   private readonly lift = new Float32Array(count);
+  private crease?: Float32Array;
   private start = 0;
   azimuth = 0;
 
@@ -54,12 +56,33 @@ export class ClothStrip {
     }
   }
 
+  park(): void {
+    this.crease = undefined;
+    for (const v of this.velocity) v.setScalar(0);
+  }
+
+  bend(data: Int16Array, at: number, load: boolean, moving: boolean): number {
+    for (let i = 1; i < count; i++) {
+      if (fixed(i)) continue;
+      const q = this.point[i]!, r = this.rest[i]!, v = moving ? this.velocity[i] : undefined;
+      at = load ? layBend(data, at, q, r, v) : takeBend(data, at, q, r, v);
+    }
+    return at;
+  }
+
   step(out: BufferAttribute | InterleavedBufferAttribute, n: V, invRotation: Quaternion, change: V,
-       reset: boolean, impulse: boolean, dt: number): boolean {
-    down.set(0, -9.4, 0).applyQuaternion(invRotation);
+       reset: boolean, impulse: boolean, dt: number, dry = 0): boolean {
+    down.set(0, -9.4 * (1 - dry), 0).applyQuaternion(invRotation);
     pull.copy(change).applyQuaternion(invRotation).clampLength(0, 1.9);
     if (impulse) pull.addScaledVector(n, 1.33);
     const q = this.point;
+    if (dry > 0) {
+      if (!this.crease) {
+        this.crease = new Float32Array(count * 3);
+        for (let i = 1; i < count; i++) delta.subVectors(q[i]!, this.rest[i]!).toArray(this.crease, i * 3);
+      }
+      pull.multiplyScalar(1 - 0.8 * dry);
+    } else this.crease = undefined;
     // A restored or reappearing strip has no elapsed motion to integrate.
     const steps = reset && !impulse ? 0 : Math.min(8, Math.ceil(dt * 120));
     const h = dt / Math.max(1, steps);
@@ -79,8 +102,9 @@ export class ClothStrip {
         if (fixed(i)) continue;
         const v = this.velocity[i]!;
         delta.subVectors(this.rest[i]!, q[i]!);
+        if (this.crease) delta.addScaledVector(p.fromArray(this.crease, i * 3), dry);
         p.copy(q[i]!);
-        v.addScaledVector(down, h).addScaledVector(delta, 42 * h).multiplyScalar(1 - 6.5 * h);
+        v.addScaledVector(down, h).addScaledVector(delta, (42 + 650 * dry) * h).multiplyScalar(1 - (6.5 + 23 * dry) * h);
         q[i]!.addScaledVector(v, h);
         v.copy(p);
       }

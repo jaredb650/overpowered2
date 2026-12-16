@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import type { LoadedModel } from '../model';
+import { packPaint, unpackPaint, type SettledPaint } from './settledPaint';
 
 export const BLOOD_MAP_SIZE = 256;
 export const BLOOD_MAP_LAYERS = 32;
@@ -437,8 +438,14 @@ function hashTexel(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
+interface PaintOwner {
+  readonly bloodMapLayer?: number;
+  setBloodMapLayer(layer: number): void;
+}
+
 interface LayerSlot {
   owner: object | null;
+  reveal?: PaintOwner;
   dirty: boolean;
   lastActive: number;
   priority: number;
@@ -514,6 +521,12 @@ export class BloodSurfacePool {
     minFreshByte: LAYER_BYTES, maxFreshByte: -1, lastDecayAt: 0, floor: null, floorTick: -1,
   }));
   private readonly ownerLayer = new Map<object, number>();
+  /** Only sleepers opt in. Keep a private copy between eviction and
+   * reacquisition, never a numeric index into somebody else's layer. */
+  private sleeping = new WeakMap<object, boolean>();
+  private waiting = new WeakMap<object, SettledPaint>();
+  private readonly requested = new Set<PaintOwner>();
+  private offered = 0;
   private gpuReady = false;
   private fullUploadPending = true;
   private decayCursor = 0;
@@ -557,6 +570,65 @@ export class BloodSurfacePool {
     return this.ownerLayer.size;
   }
 
+  remember(owner: PaintOwner): void {
+    if (!this.sleeping.has(owner)) this.sleeping.set(owner, true);
+  }
+  remembered(owner: object): boolean { return this.sleeping.has(owner); }
+
+  paintOf(owner: object, now: number): SettledPaint | undefined {
+    const layer = this.layerOf(owner);
+    return layer < 0 ? this.waiting.get(owner) : packPaint(this.data, layer * LAYER_BYTES, BLOOD_MAP_SIZE, now);
+  }
+
+  /** Reserve no atlas slot while baked. If all slots are busy, only a
+   * sleeper outside close detail may give way. Otherwise the print waits
+   * for a later detail change, pickup or hit. */
+  showPaint(owner: PaintOwner, now: number, near: boolean, saved?: SettledPaint): void {
+    if (saved) {
+      this.waiting.set(owner, saved);
+      this.remember(owner);
+    }
+    const close = this.sleeping.get(owner);
+    if (close === undefined) return;
+    this.sleeping.set(owner, near);
+    if (!near) {
+      this.requested.delete(owner);
+      if (close && this.requested.size && this.ownerLayer.has(owner)) {
+        this.offered = Math.min(this.requested.size, this.offered + 1);
+      }
+      return;
+    }
+    if (!this.waiting.has(owner) || this.ownerLayer.has(owner)) return;
+    if (this.activeCount >= BLOOD_MAP_LAYERS) {
+      const i = this.slots.findIndex(s => s.owner && s.priority <= 1 && this.sleeping.get(s.owner) === false);
+      if (i < 0) {
+        this.requested.add(owner);
+        return;
+      }
+      this.evict(i, now);
+    }
+    const layer = this.acquire(owner, 0, now);
+    // It may be several frames before this layer's turn. Sampling it
+    // sooner would flash its last occupant's marks across the new owner.
+    this.slots[layer]!.reveal = owner;
+  }
+
+  private evict(layer: number, now: number): void {
+    const slot = this.slots[layer]!, prev = slot.owner;
+    if (!prev) return;
+    if (this.sleeping.has(prev)) {
+      const paint = this.paintOf(prev, now);
+      if (paint) {
+        this.waiting.set(prev, paint);
+        if (this.sleeping.get(prev)) this.requested.add(prev as PaintOwner);
+      }
+    }
+    this.ownerLayer.delete(prev);
+    slot.reveal = undefined;
+    this.onEvict?.(prev, layer);
+    slot.owner = null;
+  }
+
   /** Acquires or reuses a layer for `owner`, evicting the lowest-priority oldest slot if the pool is full. */
   acquire(owner: object, priority: number, now: number): number {
     const existing = this.ownerLayer.get(owner);
@@ -584,11 +656,7 @@ export class BloodSurfacePool {
           pick = i;
         }
       }
-      const prev = this.slots[pick]!.owner;
-      if (prev) {
-        this.ownerLayer.delete(prev);
-        this.onEvict?.(prev, pick);
-      }
+      this.evict(pick, now);
     }
     const slot = this.slots[pick]!;
     if (slot.floorTick >= 0) slot.floor!.fill(0);
@@ -602,21 +670,36 @@ export class BloodSurfacePool {
     slot.lastDecayAt = this.decayClock;
     slot.dirty = true;
     this.data.fill(0, pick * LAYER_BYTES, (pick + 1) * LAYER_BYTES);
+    const saved = this.waiting.get(owner);
+    if (saved) {
+      unpackPaint(saved, this.data, pick * LAYER_BYTES, BLOOD_MAP_SIZE, now, slot);
+      this.waiting.delete(owner);
+      this.requested.delete(owner as PaintOwner);
+      // Submit the restored layer through the ordinary upload allowance.
+      this.flushCursor = pick;
+    }
     this.ownerLayer.set(owner, pick);
     return pick;
   }
 
   /** Transfers `from`'s layer to `to` without clearing its painted stains, or acquires a fresh layer if `from` had none. */
   transfer(from: object, to: object, priority: number, now: number): number {
+    this.requested.delete(from as PaintOwner);
     const existing = this.ownerLayer.get(from);
     if (existing !== undefined) {
       this.ownerLayer.delete(from);
       const slot = this.slots[existing]!;
       slot.owner = to;
+      slot.reveal = undefined;
       slot.priority = priority;
       slot.lastActive = now;
       this.ownerLayer.set(to, existing);
       return existing;
+    }
+    const saved = this.waiting.get(from);
+    if (saved) {
+      this.waiting.delete(from);
+      this.waiting.set(to, saved);
     }
     return this.acquire(to, priority, now);
   }
@@ -629,11 +712,15 @@ export class BloodSurfacePool {
 
   /** Releases `owner`'s layer and zeroes its buffer. */
   release(owner: object): void {
+    this.requested.delete(owner as PaintOwner);
+    this.waiting.delete(owner);
+    this.sleeping.delete(owner);
     const layer = this.ownerLayer.get(owner);
     if (layer === undefined) return;
     this.ownerLayer.delete(owner);
     const slot = this.slots[layer]!;
     slot.owner = null;
+    slot.reveal = undefined;
     slot.priority = 0;
     slot.hasFresh = false;
     slot.minFreshByte = LAYER_BYTES;
@@ -645,10 +732,15 @@ export class BloodSurfacePool {
 
   /** Clears all layers. */
   clear(): void {
+    this.requested.clear();
+    this.offered = 0;
+    this.sleeping = new WeakMap();
+    this.waiting = new WeakMap();
     for (let i = 0; i < BLOOD_MAP_LAYERS; i++) {
       const s = this.slots[i]!;
       if (s.owner) this.onEvict?.(s.owner, i);
       s.owner = null;
+      s.reveal = undefined;
       s.dirty = false;
       s.lastActive = -1;
       s.priority = 0;
@@ -1313,7 +1405,15 @@ export class BloodSurfacePool {
    * Queues GPU uploads for dirty layers only (after initial full allocation): at most `maxLayers` a call, taken in turn, so
    * ten bleeding bodies upload a few 128 KB layers a frame and each still updates many times a second.
    */
-  flush(maxLayers = BLOOD_MAP_LAYERS): void {
+  flush(maxLayers = BLOOD_MAP_LAYERS, now?: number): void {
+    if (this.requested.size && now !== undefined && (this.offered || this.activeCount < BLOOD_MAP_LAYERS)) {
+      // A free slot or a more distant sleeper can bring a nearby print
+      // back. Only one retry per frame. Never displace an active bleed.
+      if (this.offered) this.offered--;
+      const first = this.requested.values().next().value!;
+      this.requested.delete(first);
+      this.showPaint(first, now, true);
+    }
     let n = 0;
     for (let k = 0; k < BLOOD_MAP_LAYERS && n < maxLayers; k++) {
       const i = (this.flushCursor + k) & (BLOOD_MAP_LAYERS - 1);
@@ -1324,6 +1424,10 @@ export class BloodSurfacePool {
       n++;
       if (this.gpuReady && !this.fullUploadPending) {
         this.texture.addLayerUpdate(i);
+      }
+      if (s.reveal) {
+        if (s.reveal.bloodMapLayer !== i + 1) s.reveal.setBloodMapLayer(i + 1);
+        s.reveal = undefined;
       }
       if (n === maxLayers) this.flushCursor = (i + 1) & (BLOOD_MAP_LAYERS - 1);
     }

@@ -37,6 +37,32 @@ export function saveReopened(data: Float32Array, extras: number, now: number): F
   }
 }
 
+/** Physical response at one fitted root. Read the same four clocks as
+ * the material. The result is independent of the camera and the frame rate.
+ * Both the contact point and inward normal are in bind space. */
+export function drynessAt(data: Float32Array, extras: number, now: number, regions: number,
+    x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
+  const dry = data[extras + EXTRA_FIRE * 4 + 7] ?? 0;
+  if (!(dry > 0) || data[extras + EXTRA_PARAMS * 4 + 2]! >= 0.5) return dry;
+  const start = extras + EXTRA_REOPEN * 4;
+  let fresh = 0;
+  for (let i = 0; i < REOPEN_SITES; i++) {
+    const left = data[start + i]! - now;
+    if (!(left > 0)) continue;
+    const a = start + 4 + 8 * i;
+    if (!(data[a + 7]! & regions) || data[a + 4]! * nx + data[a + 5]! * ny + data[a + 6]! * nz < 0.45) continue;
+    const dx = x - data[a]!, dy = y - data[a + 1]!, dz = z - data[a + 2]!;
+    const depth = Math.abs(dx * nx + dy * ny + dz * nz);
+    if (depth >= 0.039) continue;
+    const k = Math.min(1, left / 26), wet = k * k * (3 - 2 * k);
+    const radius = data[a + 3]! * (0.6 + 0.4 * wet);
+    const r = Math.sqrt(dx * dx + dy * dy + dz * dz) / radius;
+    if (r >= 1) continue;
+    fresh = Math.max(fresh, wet * Math.min(1, (1 - r) / 0.65) * Math.min(1, (0.039 - depth) / 0.027));
+  }
+  return dry * (1 - fresh);
+}
+
 /** One header fetch on dry skin. Reject opposite faces, nearby limbs and
  * parallel layers. The edge spreads through the weave, then dries inward. */
 export const REOPEN_MASK = /* glsl */ `

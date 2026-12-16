@@ -1,5 +1,5 @@
 import { Matrix4, Vector3 } from 'three';
-import type { CharacterInstance, CorpseHit } from '../core/contracts';
+import type { CharacterInstance, CorpseHit, SeveredLimb, SurfaceImpact } from '../core/contracts';
 import { Gore4 } from '../core/gore4';
 import { clamp } from '../core/math';
 import type { BloodField } from './blood';
@@ -17,6 +17,12 @@ export function filmHasSet(dry: number): boolean {
 
 const inverse = new Matrix4(), point = new Vector3(), velocity = new Vector3();
 
+/** Only a real bind-space skin hit can reuse a local clock. */
+export function dryContact(host: CharacterInstance | SeveredLimb, hit: CorpseHit, dry: number): number {
+  const skin = host as { dryAt?(s: SurfaceImpact): number };
+  return hit.surface?.part === -1 ? skin.dryAt?.(hit.surface) ?? dry : dry;
+}
+
 /** Only the most recent reopened site carries mobile drops. No pooled
  * character or bone references survive a bake. Motion of the contact
  * itself includes rotation about the joint. */
@@ -28,7 +34,9 @@ export class LooseFilm {
   private next = 0;
   private remaining = 0;
 
-  open(char: CharacterInstance, hit: CorpseHit, now: number): void {
+  follows(mask: Uint8Array): boolean { return mask[this.bone] === 1; }
+
+  open(char: CharacterInstance | SeveredLimb, hit: CorpseHit, now: number): void {
     const bone = char.bones[hit.bone];
     if (!bone) return;
     this.bone = hit.bone;
@@ -41,7 +49,7 @@ export class LooseFilm {
 
   /** Return false when spent. The existing shared drop budget decides if
    * the camera is close enough, and pays for the floor sample and mark. */
-  move(char: CharacterInstance, skip: Uint8Array, blood: Pick<BloodField, 'shed'>, now: number, dt: number): boolean {
+  move(char: CharacterInstance | SeveredLimb, skip: Uint8Array, blood: Pick<BloodField, 'shed'>, now: number, dt: number): boolean {
     const bone = char.bones[this.bone];
     if (!bone || skip[this.bone] || now >= this.at + 8 || !this.remaining) return false;
     point.copy(this.local).applyMatrix4(bone.matrixWorld);

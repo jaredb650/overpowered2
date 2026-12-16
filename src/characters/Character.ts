@@ -4,11 +4,12 @@ import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTraum
 import { CavitationTuning, cavityEnvelope, CONTACT_END, RELEASE_PEAK, contactHeight, contactRadius, contactSampleTime, headRingRadius, type CavityHold } from '../gore/cavitation';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
+import { Gore6 } from '../core/gore6';
 import { HumanoidBone as H, type GoreRegion, type RigDef } from './rig';
 import type { LoadedModel } from './model';
 import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BURN_POINTS, BURN_SPECKS, BURN_SHRINK, BurnPointCode, burnShrinkAmount, burnShrinkLump, CAV_PULSES, CAV_TEXELS, EXTRA_ALL, EXTRA_DRAW, EXTRA_BLOOD_MAP, EXTRA_BURN, EXTRA_CAV, EXTRA_FIRE, EXTRA_INFO, EXTRA_OPEN, EXTRA_PARAMS, EXTRA_REOPEN, EXTRA_TEETH, EXTRA_TEXELS, EXTRA_WEAR, EXTRA_WOUNDS, fireOpenAt, REGION_OF } from './anatomy/glsl';
 import { DevFlags } from '../core/devflags';
-import { reopen, saveReopened } from './anatomy/aging';
+import { drynessAt, reopen, saveReopened } from './anatomy/aging';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
 import { ROW, ROW_MASK } from './anatomy/teeth';
@@ -19,7 +20,7 @@ import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, 
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
 import { SurfaceWoundBook } from './surfaceWounds';
-import { stepEdges } from './anatomy/looseMaterial';
+import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
 import { newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
@@ -846,6 +847,7 @@ export class Character implements CharacterInstance {
   private readonly standInBones = new Set<number>();
   private bloodTarget = 0;
   private bloodAt = 0;
+  private restedSurface = false;
   private readonly book: SurfaceWoundBook;
   /** How far through its skin each region is (anatomy/wear.ts). Only a humanoid with flesh under its skin wears. */
   private readonly worn: WearBook;
@@ -1464,6 +1466,22 @@ export class Character implements CharacterInstance {
     this.skeletonDirty = true;
   }
 
+  restSurface(): void {
+    if (!Gore6.aging) return;
+    this.restedSurface = true;
+    if (!DevFlags.bloodMap || !this.a.bloodPool) return;
+    this.a.bloodPool.remember(this);
+    this.a.bloodPool.showPaint(this, this.a.time.elapsed, this.lod === 0);
+  }
+
+  settleEdges(): boolean { return settleEdges(this.inside, this.a.time.elapsed); }
+
+  cutEdges(chain: Uint8Array) { return this.restedSurface ? captureEdges(this.inside, chain) : undefined; }
+
+  dryAt({ point: p, normal: n, mask }: SurfaceImpact): number {
+    return drynessAt(this.data, this.extras, this.a.time.elapsed, mask, p.x, p.y, p.z, -n.x, -n.y, -n.z);
+  }
+
   /** Total blood deposited, including what is still soaking in. */
   get bloodiness(): number {
     return this.bloodTarget;
@@ -1933,6 +1951,7 @@ export class Character implements CharacterInstance {
   setLod(level: number, force = false): void {
     if (level === this.lod && !force) return;
     this.lod = level;
+    if (this.restedSurface && Gore6.aging && DevFlags.bloodMap) this.a.bloodPool?.showPaint(this, this.a.time.elapsed, level === 0);
     this.setBonesFrozen(level >= 3);
     const set = this.activeCaps.size ? this.a.model.lodsWithCaps : this.a.model.lods;
     const i = Math.min(level, set.length - 1);
@@ -2038,6 +2057,8 @@ export class Character implements CharacterInstance {
       gear, standIns,
     };
     if (Gore4.aging) snap.reopened = saveReopened(this.data, this.extras, this.a.time.elapsed);
+    if (Gore6.aging && DevFlags.bloodMap) snap.paint = this.a.bloodPool?.paintOf(this, this.a.time.elapsed);
+    if (Gore6.aging) snap.folds = captureEdges(this.inside);
     if (noCap.length > 0) snap.noCap = noCap;
     if (folded.length > 0) snap.folded = folded;
     return snap;
@@ -2045,6 +2066,7 @@ export class Character implements CharacterInstance {
 
   /** Lays a fresh instance out as `snap` had it. The instance must be as the library gives it: reset. */
   restore(snap: CorpseSnapshot): void {
+    this.restedSurface = Gore6.aging;
     this.setBonesFrozen(false);
     this.root.position.set(snap.root[0]!, snap.root[1]!, snap.root[2]!);
     this.root.quaternion.set(snap.root[3]!, snap.root[4]!, snap.root[5]!, snap.root[6]!);
@@ -2061,6 +2083,7 @@ export class Character implements CharacterInstance {
     // Nothing fades a flash on a body nobody is hitting, and the old pooled blood layer may now belong to someone else.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.data[this.extras + EXTRA_BLOOD_MAP * 4] = 0;
+    if (Gore6.aging && DevFlags.bloodMap && snap.paint) this.a.bloodPool?.showPaint(this, this.a.time.elapsed, this.lod === 0, snap.paint);
     this.bloodTarget = this.data[this.extras + EXTRA_PARAMS * 4]!;
     this.bloodAt = this.a.time.elapsed;
     this.book.load(snap.wounds, this.a.time.elapsed);
@@ -2082,6 +2105,7 @@ export class Character implements CharacterInstance {
     }
     this.skeletonDirty = true;
     this.showWounds();
+    if (snap.folds) restoreEdges(this.inside, snap.folds);
     this.root.updateMatrixWorld(true);
   }
 
@@ -2543,6 +2567,7 @@ export class Character implements CharacterInstance {
   /** Called by the library. Restores the pristine pose and surface. */
   reset(): void {
     this.strippedLimbs.clear();
+    this.restedSurface = false;
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;
     this.torsoTrauma.opened = false;
     this.torsoTrauma.hb = -1;
@@ -2828,7 +2853,19 @@ export class SeveredPart implements SeveredLimb {
     this.skeletonDirty = true;
   }
 
-  /** Loose pieces borrow their own layer only after a loaded contact.
+  restSurface(near = true): void {
+    if (!Gore6.aging || !DevFlags.bloodMap || !this.a.bloodPool) return;
+    this.a.bloodPool.remember(this);
+    this.a.bloodPool.showPaint(this, this.a.time.elapsed, near);
+  }
+
+  settleEdges(): boolean { return settleEdges(this.inside, this.a.time.elapsed); }
+
+  dryAt({ point: p, normal: n, mask }: SurfaceImpact): number {
+    return drynessAt(this.data, this.extras, this.a.time.elapsed, mask, p.x, p.y, p.z, -n.x, -n.y, -n.z);
+  }
+
+  /** Loose pieces can borrow a layer for a loaded contact or a retained stain.
    * A recycled layer must stop being sampled even on a frozen skeleton. */
   setBloodMapLayer(layer: number): void {
     const i = this.extras + EXTRA_BLOOD_MAP * 4;
@@ -2971,11 +3008,18 @@ export class SeveredPart implements SeveredLimb {
     this.mesh.geometry = fit ? brokenFaceGeometry(a.model, base, fit, gear) : base;
 
     src.copySurfaceTo(this.data, this.extras, this.book, this.worn, this.opens, chain);
+    // The indexed chain samples only its own UV islands. Never retain
+    // the donor's numeric layer or a mutable view into its pixels.
+    if (Gore6.aging && DevFlags.bloodMap && a.bloodPool?.remembered(src)) {
+      const print = a.bloodPool.paintOf(src, a.time.elapsed);
+      if (print) a.bloodPool.showPaint(this, a.time.elapsed, true, print);
+    }
     // A limb has nothing fading its flash, so a value copied mid-hit would stay lit for good.
     this.data[this.extras + EXTRA_PARAMS * 4 + 1] = 0;
     this.kitCharred = this.burn >= KIT_CHARS_AT;
     this.skeletonDirty = true;
     this.showWounds();
+    if (Gore6.aging && this.inside) restoreEdges(this.inside, src.cutEdges(chain), true);
     for (const p of src.props) {
       // A prop that has already left the bone (a helmet shot off) stays where it went; one out of sight stays so.
       if (!chain[p.bone] || p.object.parent !== src.bones[p.bone] || !p.object.visible) continue;

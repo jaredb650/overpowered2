@@ -13,7 +13,9 @@
 import * as THREE from 'three';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { Gore6 } from '../core/gore6';
+import { mulberry32 } from '../core/math';
 import { movingPanels } from './panelMotion';
+import { propContacts, RestProps } from './restProps';
 import { DoorSweep } from './restSupport';
 import type { Rag } from './rag';
 import type { RigInfo } from './rigInfo';
@@ -255,6 +257,8 @@ interface Pending {
 /** What a still skeleton needs, read off a character or a severed part without asking the library for anything. */
 interface Skinned {
   root?: THREE.Object3D;
+  restSurface?(): void;
+  settleEdges?(): boolean;
   skeleton?: THREE.Skeleton;
   /** The short surface response can outlive the last moving bone. */
   stepTissue?(): boolean;
@@ -296,12 +300,14 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
     return;
   }
   if (skeleton[STILL]) return;
+  source.restSurface?.();
   // Character installs its own upload callback. Restore it when the skeleton wakes.
   const previous = Object.hasOwn(skeleton, 'update') ? skeleton.update : undefined;
   const root = source.root ?? source.bones[0]?.parent ?? null;
   // Once more as it lies, so what is sent is the pose it stopped in.
   root?.updateMatrixWorld(true);
   skeleton.update();
+  let settling = !!source.settleEdges?.();
   const data = skeleton.boneMatrices;
   const bones = skeleton.bones;
   const from = bones.length * 16;
@@ -356,6 +362,7 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
       return;
     }
     const moving = source.stepTissue?.();
+    if (settling) settling = !!source.settleEdges?.();
     let sum = 0;
     for (let i = from; i < data.length; i++) sum += data[i]! * ((i & 7) + 1);
     if (!moving && sum === wrote) return;
@@ -365,6 +372,7 @@ export function stillSkeleton(source: Skinned, still: boolean): void {
 }
 
 export class MessField {
+  private readonly props?: RestProps;
   private readonly pending: Pending[] = [];
   private readonly door = new DoorSweep();
   private doorsAt = -1;
@@ -382,7 +390,12 @@ export class MessField {
   /** Counters since the last clear, for checks and the debug overlay. */
   readonly count = { pushWakes: 0, landWakes: 0, slipWakes: 0, ghosted: 0, removed: 0, sunk: 0, baked: 0, stoodUp: 0, bakedLimbs: 0, unbakedLimbs: 0 };
 
-  constructor(private readonly ctx: Ctx, private readonly host: MessHost) {}
+  constructor(private readonly ctx: Ctx, private readonly host: MessHost) {
+    if (Gore6.aging && ctx.physics) {
+      this.props = new RestProps(ctx.physics);
+      propContacts.set(ctx.physics, this.props);
+    }
+  }
 
   /** A chain has just frozen: its capsules are in the world. */
   rested(target: MessChain, source: Skinned): void {
@@ -391,6 +404,7 @@ export class MessField {
     if (!rag?.resting) return;
     rag.onUnrest = this.onUnrest;
     this.rests.push(rag);
+    this.props?.rest(rag);
     this.shapes += rag.restCount;
     // Over the budget for capsules, the oldest at rest is a ghost again. What lay on it is woken by `unrested`.
     while (this.shapes > MessTuning.maxShapes && this.rests.length > 1) {
@@ -536,8 +550,25 @@ export class MessField {
   private restingOwner(rag: Rag): MessChain | undefined {
     for (const b of this.host.bodies) if (b.rag === rag && !b.down && b.vapor < 0 && b.sinking < 0 && !b.stakes.length) return b;
     for (const b of this.host.far) if (b.rag === rag && b.sinking < 0 && !b.stakes.length) return b;
+    if (Gore6.aging) for (const l of this.host.limbs) if (l.rag === rag && l.sinking < 0 && !l.stakes.length) return l;
     return undefined;
   }
+
+  // Rebuilding a pooled character and geometry can spend random numbers
+  // (including Three's UUIDs). Keep the new cosmetic handoffs private.
+  private readonly ids = mulberry32(0x54a3d19);
+  private propWake = (rag: Rag): boolean => {
+    if (!this.room(-MessTuning.othersUnder)) return false;
+    const owner = this.restingOwner(rag);
+    if (!owner) return true;
+    const saved = Math.random;
+    try {
+      Math.random = this.ids;
+      this.wake(owner);
+    } finally { Math.random = saved; }
+    if (rag.active) this.count.pushWakes++;
+    return true;
+  };
 
   /** The Office poses its leaves before the physics step. Wake a body
    * against the new face before the next pose can overrun the same limb.
@@ -545,10 +576,14 @@ export class MessField {
   doorsBeforeStep(): void {
     const { elapsed, dt } = this.ctx.time;
     const t = MessTuning;
-    if (!Gore6.support || elapsed === this.doorsAt || !t.push || dt <= 0 || dt > 0.06) return;
+    if ((!Gore6.support && !Gore6.aging) || elapsed === this.doorsAt || !t.push || dt <= 0 || dt > 0.06) return;
     this.doorsAt = elapsed;
     this.wakes = 0;
     this.simCount = -1;
+    if (Gore6.aging && this.props?.pending && this.rests.length && leavesCapsules()) {
+      this.props.step(dt, this.ctx.player?.position, this.propWake);
+    }
+    if (!Gore6.support) return;
     const panels = movingPanels(this.ctx.physics);
     if (panels.length) {
       const door = this.door;
@@ -560,10 +595,13 @@ export class MessField {
         for (const b of this.host.bodies) {
           if (b.rag?.active && !b.down && b.sinking < 0 && b.vapor < 0 && !b.stakes.length) door.follow(b.rag, dt);
         }
+        if (Gore6.aging) for (const l of this.host.limbs) {
+          if (l.rag?.active && l.sinking < 0 && !l.stakes.length) door.follow(l.rag, dt);
+        }
         if (!this.rests.length || !this.room(-t.othersUnder)) continue;
         for (let i = this.rests.length - 1; i >= 0 && door.remaining; i--) {
           const rag = this.rests[i];
-          if (!rag || rag.build.chainRoot !== 0) continue;
+          if (!rag || (!Gore6.aging && rag.build.chainRoot !== 0)) continue;
           const speed = door.contact(rag, dt);
           if (speed < 0.1) continue;
           const owner = this.restingOwner(rag);
@@ -611,7 +649,10 @@ export class MessField {
         if (moved) {
           // Falling is not optional: it may run over the budget as far as the player's own push may.
           if (!this.room(t.playerOver)) continue;
-          this.wake(p.on);
+          // A support may start moving before its dependant changes
+          // representation. Waking the former owner would revive a reused rig.
+          const target = Gore6.aging && on ? this.restingOwner(on) : p.on;
+          if (target) this.wake(target);
           if (!on || on.active || (!on.resting && !ghosted)) {
             this.count.slipWakes++;
             drop = true;
@@ -1083,24 +1124,41 @@ export class MessField {
     }
     let near: MessChain | null = null;
     let nearD = Infinity;
+    const spare = corpses < budget.drawn - 1;
     for (let i = 0; i < far.length; i++) {
       const f = far[i]!;
       if (f.sinking >= 0) continue;
       const d = f.rag!.center.distanceToSquared(eye);
       if (d < nearD) {
+        // A protected foreground body must not block the rest of the
+        // heap as we approach. Only consider a visible switch outside it.
+        if (Gore6.aging && seen) {
+          if (d <= t.swapFar ** 2) {
+            if (this.sees(f.rag!.center, f.rag!.info.reach[0]! + 0.2)) continue;
+          } else if (!spare && (d > (t.swapFar + t.swapGain) ** 2 || !this.sees(f.rag!.center, f.rag!.info.reach[0]! + 0.2))) continue;
+        }
         nearD = d;
         near = f;
       }
     }
     if (!near) return;
     const nearHidden = hidden(near.rag!.center, near.rag!.info.reach[0]! + 0.2);
-    if (corpses < budget.drawn - 1) {
+    if (spare) {
       if (nearHidden && this.host.standUp(near)) this.count.stoodUp++;
       return;
     }
     // Full: the nearest baked body takes the place of the furthest drawn one, if it is much the nearer.
-    if (out && nearD <= t.swapFar * t.swapFar && nearHidden && Math.sqrt(outD) > Math.sqrt(nearD) + t.swapGain && hidden(out.rag!.center, out.info.reach[0]! + 0.2)) {
-      if (this.host.bake(out) && this.host.standUp(near)) this.count.stoodUp++;
+    // At capacity the old swap required both <= swapFar and hidden,
+    // which could never promote a body we walked straight towards. Admit
+    // one in the outer band, before it reaches the protected near view.
+    const approach = Gore6.aging && seen && nearD > t.swapFar ** 2;
+    if (out && (nearD <= t.swapFar ** 2 || approach) && nearHidden &&
+        Math.sqrt(outD) > Math.sqrt(nearD) + t.swapGain && hidden(out.rag!.center, out.info.reach[0]! + 0.2)) {
+      const saved = Math.random;
+      try {
+        if (approach) Math.random = this.ids;
+        if (this.host.bake(out) && this.host.standUp(near)) this.count.stoodUp++;
+      } finally { Math.random = saved; }
     }
   }
 
@@ -1194,6 +1252,8 @@ export class MessField {
     for (let i = 0; i < limbs.length && left > 0 && eye; i++) {
       const l = limbs[i]!;
       if (!this.limbBakeable(l, now) || this.limbRefused.has(l) || l.rag!.center.distanceToSquared(eye) < far2) continue;
+      if (Gore6.aging && drawn <= budget && l.rag!.center.distanceToSquared(eye) < (t.swapFar + t.swapGain) ** 2 &&
+          this.sees(l.rag!.center, 0.6)) continue;
       if (!host.bakeLimb(l)) {
         this.limbRefused.add(l);
         continue;
@@ -1233,7 +1293,9 @@ export class MessField {
     for (let i = limbs.length - 1; i >= 0; i--) {
       const l = limbs[i]!;
       if ((l.slot ?? -1) < 0 || l.sinking >= 0 || !l.rag) continue;
-      if (l.rag.center.distanceToSquared(eye) > near || this.sees(l.rag.center, 0.6)) continue;
+      const d2 = l.rag.center.distanceToSquared(eye);
+      const approach = Gore6.aging && d2 > far2 && d2 <= (t.swapFar + t.swapGain * 0.6) ** 2 && this.sees(l.rag.center, 0.6);
+      if (!approach && (d2 > near || this.sees(l.rag.center, 0.6))) continue;
       if (host.unbakeLimb(l)) this.count.unbakedLimbs++;
       break;
     }
@@ -1311,6 +1373,7 @@ export class MessField {
 
   clear(): void {
     this.pending.length = 0;
+    this.props?.clear();
     this.bearingCursor = 0;
     this.doorsAt = -1;
     this.rests.length = 0;

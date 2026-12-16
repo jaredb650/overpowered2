@@ -1,7 +1,12 @@
 import * as THREE from 'three';
-import { ClothStrip, type Hem } from './garment';
+import { ClothStrip, ROWS, type Hem } from './garment';
 import type { DamageCell } from './damageMemory';
 import { FibreMotion, fitContacts, stepFibres, type FibreContact, type FibreSpan } from './fibreMotion';
+import { Gore6 } from '../../core/gore6';
+import { Gore4 } from '../../core/gore4';
+import { DevFlags } from '../../core/devflags';
+import { drynessAt } from './aging';
+import type { FoldPose } from './settledFolds';
 
 /** Roots keep their fitted skin weights. At close range each loose fold and
  * bundle has a centreline. The earlier shared spring remains for tissue4=0. */
@@ -30,6 +35,7 @@ interface Spring extends LooseEdge {
   turn: THREE.Matrix3;
   impulse: number;
   valid: boolean;
+  carried?: boolean;
 }
 
 const moving = new WeakMap<THREE.SkinnedMesh, {
@@ -39,6 +45,8 @@ const moving = new WeakMap<THREE.SkinnedMesh, {
   gain?: Float32Array;
   springs: Spring[];
   at: number;
+  parked: boolean;
+  until?: number;
 }>();
 
 const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), spin = new THREE.Matrix3();
@@ -101,19 +109,108 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
   if (!springs.length) return;
   (position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
   if (restNormals) (normal as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
-  moving.set(inside, { mesh, gain, source, restNormals, springs, at: prev?.at ?? -1 });
+  moving.set(inside, { mesh, gain, source, restNormals, springs, at: prev?.at ?? -1, parked: prev?.parked ?? false });
 }
 
-export function stepEdges(inside: THREE.SkinnedMesh, now: number): void {
+function enabled(): boolean {
+  return Gore6.aging && Gore4.tissue && DevFlags.insideCap > 0 && DevFlags.underSkin && DevFlags.tornSurfaces && DevFlags.layeredWounds;
+}
+
+function layout(s: Spring): string {
+  const fibres = s.fibres!.map(f => f.span.key + ':' + (f.span.side ?? '-') + ':' + f.span.rows);
+  return fibres.join('|') + '/' + (s.strips?.map(h => h.azimuth).join('|') ?? '');
+}
+
+/** The eight fitted openings share 12 KiB of packed points at rest.
+ * Never hold a mesh, a bone, a cell or a pooled character in a snapshot. */
+export function captureEdges(inside: THREE.SkinnedMesh | null, chain?: Uint8Array): FoldPose[] | undefined {
+  if (!inside || !enabled()) return;
+  const state = moving.get(inside);
+  if (!state) return;
+  const poses: FoldPose[] = [];
+  let room = 2048, chars = 8192;
+  for (const s of state.springs) {
+    const cell = s.cell;
+    if (!cell || !s.fibres || (!s.valid && !s.carried) || (chain && !chain[s.bone])) continue;
+    let count = (s.strips?.length ?? 0) * 3 * (ROWS - 1);
+    for (const f of s.fibres) count += f.span.rows - (f.span.side === 0 ? 2 : 1);
+    if (!count || count > room) continue;
+    const fit = layout(s);
+    if (fit.length > chars) continue;
+    chars -= fit.length;
+    room -= count;
+    const points = new Int16Array(count * (chain ? 6 : 3));
+    let at = 0;
+    for (const f of s.fibres) at = f.bend(points, at, false, !!chain);
+    if (s.strips) for (const h of s.strips) at = h.bend(points, at, false, !!chain);
+    poses.push({ bone: s.bone, slot: cell.slot, x: cell.cx, y: cell.cy, z: cell.cz, layout: fit, points });
+  }
+  return poses.length ? poses : undefined;
+}
+
+export function restoreEdges(inside: THREE.SkinnedMesh | null, poses?: readonly FoldPose[], live = false): void {
+  if (!inside || !poses || !enabled()) return;
+  const state = moving.get(inside);
+  if (!state) return;
+  const p = state.mesh.geometry.attributes.position!, normals = state.mesh.geometry.attributes.normal!;
+  for (const s of state.springs) {
+    const c = s.cell;
+    if (!c || !s.fibres) continue;
+    const saved = poses.find(a => a.bone === s.bone && a.slot === c.slot && a.x === c.cx && a.y === c.cy && a.z === c.cz);
+    if (!saved || saved.layout !== layout(s)) continue;
+    let at = 0;
+    for (const f of s.fibres) {
+      at = f.bend(saved.points, at, true, live);
+      f.write(p, normals, state.source, state.restNormals!);
+    }
+    if (s.strips) for (const strip of s.strips) {
+      at = strip.bend(saved.points, at, true, live);
+      strip.write(p);
+    }
+    s.carried = true;
+    s.impulse = 0;
+    p.needsUpdate = normals.needsUpdate = true;
+    state.parked = !live;
+  }
+}
+
+/** Let the last bend run out briefly on a visible, still skeleton. After
+ * this returns false the skeleton stops calling it. No off-screen catch-up. */
+export function settleEdges(inside: THREE.SkinnedMesh | null, now: number): boolean {
+  if (!inside || !enabled()) return false;
+  const state = moving.get(inside);
+  if (!state || state.parked) return false;
+  state.until ??= now + 0.55;
+  if (now < state.until && now - state.at < 0.12 && state.mesh.visible && inside.visible) {
+    stepEdges(inside, now, true);
+    return true;
+  }
+  state.until = undefined;
+  state.parked = true;
+  for (const s of state.springs) {
+    s.movement.setScalar(0);
+    s.turn.elements.fill(0);
+    if (s.fibres) for (const f of s.fibres) f.park();
+    if (s.strips) for (const strip of s.strips) strip.park();
+  }
+  return false;
+}
+
+export function stepEdges(inside: THREE.SkinnedMesh, now: number, settling = false): void {
   const state = moving.get(inside);
   if (!state || state.at === now || !state.mesh.visible || !inside.visible) return;
-  const gap = now - state.at;
+  if (!settling) state.until = undefined;
+  // The freeze did not move the anchors. A first step after minutes of
+  // sleep still measures the displacement since the last visible pose.
+  const gap = state.parked && now - state.at > 0.12 ? 1 / 60 : now - state.at;
   state.at = now;
   const dt = gap > 0 && gap < 0.12 ? gap : 1 / 60;
   const steps = Math.ceil(dt * 120), h = dt / steps;
   const { source, gain, restNormals } = state;
   const p = state.mesh.geometry.attributes.position!, normals = state.mesh.geometry.attributes.normal!;
   const matrices = inside.skeleton.boneMatrices!;
+  const extras = inside.skeleton.bones.length * 16;
+  const age = enabled() && DevFlags.dryFlesh;
   let changed = false, bent = false;
   for (const edge of state.springs) {
     if (edge.bone < 0 || edge.bone >= inside.skeleton.bones.length) continue;
@@ -153,12 +250,19 @@ export function stepEdges(inside: THREE.SkinnedMesh, now: number): void {
       rotation.invert();
       down.set(0, -1, 0).applyQuaternion(rotation);
       velocityChange.multiplyScalar(0.38);
-      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset, impulse, dt);
+      // On the first upload establish a fresh basis without playing the
+      // old contact or advancing the new owner by a fictitious timestep.
+      const carried = edge.carried;
+      edge.carried = false;
+      if (carried && !impulse) continue;
+      state.parked = false;
+      const dry = age && c ? drynessAt(matrices, extras, now, c.regions, c.cx, c.cy, c.cz, c.nx, c.ny, c.nz) : 0;
+      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset && !carried, impulse, dt, dry);
       for (const fibre of edge.fibres) {
         if (fibre.changed && fibre.write(p, normals, source, restNormals!)) bent = true;
       }
       if (edge.strips) for (const strip of edge.strips) {
-        if (strip.step(p, edge.normal, rotation, velocityChange, reset, impulse, dt)) changed = true;
+        if (strip.step(p, edge.normal, rotation, velocityChange, reset && !carried, impulse, dt, dry)) changed = true;
       }
       continue;
     }

@@ -43,6 +43,8 @@ export interface CorpseSnapshot {
   surface: Float32Array;
   /** Bind-space film on recently reopened dry skin. Older snapshots have none. */
   reopened?: Float32Array;
+  paint?: import('../characters/anatomy/settledPaint').SettledPaint;
+  folds?: import('../characters/anatomy/settledFolds').FoldPose[];
   wounds: ReturnType<import('../characters/surfaceWounds').SurfaceWoundBook['save']>;
   /** The wear on its limbs, as the characters keep count of it (theirs to read). */
   worn: object;

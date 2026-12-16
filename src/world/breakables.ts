@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RadialBand, type RadialListener, type SurfaceKind } from '../core/contracts';
 import { wetFields } from '../gore/wetBindings';
+import { propContacts } from '../gore/restProps';
 import { groups } from '../physics/Physics';
 import { Debris, type DebrisMat } from './debris';
 import { Geo, type Mat } from './kit/geo';
@@ -1033,6 +1034,7 @@ export class Breakables {
         body,
       );
       const wet = wetFields.get(this.ctx.physics);
+      propContacts.get(this.ctx.physics)?.watch(collider, Math.hypot(...p.def.half));
       wet?.bind(collider, p.p, p.q, p.def.cy);
       if (previous) wet?.replace(previous, collider);
       p.body = body;

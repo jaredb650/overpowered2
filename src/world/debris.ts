@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type Ctx, type RadialBand, type RadialListener } from '../core/contracts';
 import { wetFields } from '../gore/wetBindings';
+import { propContacts } from '../gore/restProps';
 import { groups } from '../physics/Physics';
 import { Geo, type Mat } from './kit/geo';
 
@@ -347,6 +348,8 @@ export class Debris {
       body,
     );
     const wet = wetFields.get(this.ctx.physics);
+    const inert = burnSeconds <= 0 && (!again || again.burnTimer <= 0);
+    propContacts.get(this.ctx.physics)?.watch(collider, Math.hypot(hx, hy, hz), inert);
     wet?.bind(collider, c.p, c.q);
     if (again) wet?.release(c, collider);
     c.body = body;

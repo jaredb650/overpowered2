@@ -2,6 +2,7 @@ import { Matrix3, Quaternion, Vector3 as V, type BufferAttribute, type Interleav
 import { Gore5 } from '../../core/gore5';
 import type { DamageCell } from './damageMemory';
 import { splitAt } from './tissueField';
+import { layBend, takeBend } from './settledFolds';
 
 /** A strip of the fitted patch. Folds are laid down rail by rail. Deeper
  * bundles run across the section first, from either attachment towards the gap.
@@ -58,6 +59,8 @@ export class FibreMotion {
   private parted: boolean;
   neighbourHit = false;
   private delayed = -1;
+  private crease?: Float32Array;
+  private set = 0;
 
   constructor(readonly span: FibreSpan, cell: DamageCell, normal: V, source: Float32Array, old?: FibreMotion) {
     const last = span.rows - 1, bridge = span.side === 0, deep = span.side !== undefined && !span.outer;
@@ -67,6 +70,7 @@ export class FibreMotion {
     // A split needs the original chord intact until both halves have sampled it.
     const reuse = old && old.span.side === span.side && old.line.length === span.rows;
     this.line = reuse ? old.line : Array.from({ length: span.rows }, () => new Section());
+    if (reuse) this.crease = old.crease;
     let length = 0;
     for (let row = 0; row <= last; row++) {
       const s = this.line[row]!;
@@ -110,7 +114,22 @@ export class FibreMotion {
     this.travel = Math.min(length * 0.68, (bridge ? 0.006 : deep ? 0.009 : 0.011) * (1 + loose));
   }
 
-  begin(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): boolean {
+  park(): void {
+    this.delayed = -1;
+    this.crease = undefined;
+    for (const s of this.line) s.v.setScalar(0);
+  }
+
+  bend(data: Int16Array, at: number, load: boolean, moving: boolean): number {
+    for (const s of this.line) {
+      if (!s.flex) continue;
+      const v = moving ? s.v : undefined;
+      at = load ? layBend(data, at, s.p, s.rest, v) : takeBend(data, at, s.p, s.rest, v);
+    }
+    return at;
+  }
+
+  begin(n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number, dry = 0): boolean {
     this.active = false;
     impulse ||= this.neighbourHit;
     this.neighbourHit = false;
@@ -138,6 +157,16 @@ export class FibreMotion {
     }
     if (this.parted && !reset) load.addScaledVector(this.radial, 0.57);
     this.parted = false;
+    this.set = dry;
+    if (dry > 0) {
+      // A set fold takes a permanent bend from the pose it dried in.
+      // A newly wetted root releases without affecting adjacent folds.
+      if (!this.crease) {
+        this.crease = new Float32Array(line.length * 3);
+        for (let i = 1; i <= end; i++) delta.subVectors(line[i]!.p, line[i]!.rest).toArray(this.crease, i * 3);
+      }
+      load.multiplyScalar(1 - 0.78 * dry);
+    } else this.crease = undefined;
     for (let i = 1; i <= end; i++) {
       const s = line[i]!;
       if (reset) {
@@ -152,12 +181,14 @@ export class FibreMotion {
 
   predict(down: V, h: number): void {
     const line = this.line, last = line.length - 1, end = this.span.side === 0 ? last - 1 : last;
-    const weight = 3.4 + 4.6 * this.exposure;
+    const weight = (3.4 + 4.6 * this.exposure) * (1 - this.set);
     for (let i = 1; i <= end; i++) {
       const s = line[i]!;
       delta.subVectors(s.rest, s.p);
+      if (this.crease) delta.addScaledVector(point.fromArray(this.crease, i * 3), this.set);
       point.copy(s.p);
-      s.v.addScaledVector(down, weight * h).addScaledVector(delta, this.stiffness * h).multiplyScalar(1 - 11 * h);
+      s.v.addScaledVector(down, weight * h).addScaledVector(delta, (this.stiffness + 620 * this.set) * h)
+        .multiplyScalar(1 - (11 + 20 * this.set) * h);
       s.p.addScaledVector(s.v, h);
       s.v.copy(point); // Save the old point until projection.
     }
@@ -284,10 +315,10 @@ export function separateFibres(c: FibreContact): boolean {
 }
 
 export function stepFibres(fibres: readonly FibreMotion[], contacts: readonly FibreContact[] | undefined,
-    n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number): void {
+    n: V, inv: Quaternion, change: V, spin: Matrix3, down: V, reset: boolean, impulse: boolean, dt: number, dry = 0): void {
   let active = false;
   for (const f of fibres) {
-    f.changed = f.begin(n, inv, change, spin, down, reset, impulse, dt);
+    f.changed = f.begin(n, inv, change, spin, down, reset, impulse, dt, dry);
     active ||= f.active;
   }
   if (!active) return;

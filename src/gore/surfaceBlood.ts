@@ -28,6 +28,7 @@ import {
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { Gore6 } from '../core/gore6';
 import type { BloodField } from './blood';
 import type { ContactHost } from './wetPairs';
 import { HumanoidBone as H } from '../characters/rig';
@@ -632,7 +633,7 @@ export class SurfaceBloodField {
     }
 
     // A pressure mark must never evict an active bleed.
-    if (contact && pool.activeCount >= BLOOD_MAP_LAYERS) return null;
+    if (contact && pool.activeCount >= BLOOD_MAP_LAYERS && (!Gore6.aging || !DevFlags.bloodMap || pool.layerOf(char) < 0)) return null;
     const layer = pool.acquire(char, priority, now);
     idx = -1;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -1182,8 +1183,8 @@ export class SurfaceBloodField {
     const track = this.sliceTracks[trackIdx]!;
     const bodyIdx = this.byChar.get(char);
     let layer: number;
-    if (bodyIdx !== undefined && pool.layerOf(char) >= 0) {
-      this.dropTrack(bodyIdx, false);
+    if ((bodyIdx !== undefined && pool.layerOf(char) >= 0) || (Gore6.aging && pool.remembered(char))) {
+      if (bodyIdx !== undefined) this.dropTrack(bodyIdx, false);
       layer = pool.transfer(char, track.token, 2, now);
     } else {
       if (bodyIdx !== undefined) this.dropTrack(bodyIdx, true);
@@ -1642,7 +1643,7 @@ export class SurfaceBloodField {
     }
 
     // 4. Upload only dirty layers to GPU.
-    pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS);
+    pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS, now);
     this.gear.flush();
   }
 

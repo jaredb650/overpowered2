@@ -24,6 +24,7 @@ import {
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp } from '../core/math';
 import { groups } from '../physics/Physics';
+import { propContacts } from '../gore/restProps';
 import type { Mat } from './kit/geo';
 import type { NavGraph } from './nav';
 import type { Debris } from './debris';
@@ -2824,7 +2825,7 @@ export class DestructionManager implements DestructionManagerLike {
     const colDesc = node.piece
       ? R.ColliderDesc.convexHull(node.piece.hull.map(x => x * 0.97)) ?? R.ColliderDesc.cuboid(hx, hy, hz)
       : R.ColliderDesc.cuboid(hx, hy, hz);
-    world.createCollider(
+    const falling = world.createCollider(
       colDesc
         .setDensity(densityFor(node.structuralMaterial))
         .setFriction(fromTilt ? 0.65 : 0.45)
@@ -2834,6 +2835,7 @@ export class DestructionManager implements DestructionManagerLike {
       body,
     );
 
+    propContacts.get(this.ctx.physics)?.watch(falling, node.half.length());
     node.dynamicBody = body;
     // Splitting a single roof must not multiply its available impact energy.
     const fraction = node.piece?.fraction ?? 1;
