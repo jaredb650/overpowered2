@@ -9,6 +9,8 @@ import { BED_COUNT, BED_STEP } from '../render/poolField';
 import type { FxCore } from './core';
 import { HOPS, type Collider, type Inventory, type LiquidFlights, type Probe } from './liquidFlight';
 import { PoolBed } from './poolBed';
+import { Gore10 } from '../core/gore10';
+import { PoolCrown } from './poolCrown';
 import { FixedSurface } from './stains';
 
 const up = new Vector3(0, 1, 0), down = new Vector3(0, -1, 0), eye = new Vector3();
@@ -44,6 +46,7 @@ class Dose {
 }
 
 class Pool {
+  crown?: PoolCrown;
   readonly support = new FixedSurface();
   readonly half = new Vector3();
   readonly local = new Vector3();
@@ -113,10 +116,11 @@ export class LiquidPools {
   private readonly beds: PoolBed[] = [];
   private batch = {};
   private cursor = 0;
+  private latestImpact = -Infinity;
   private deathsAt = -1;
   private starts = 0;
   readonly stats = { live: 0, formed: 0, merged: 0, carried: 0, lifted: 0, splashes: 0, supplied: 0,
-    deaths: 0, refused: 0, falls: 0,
+    crowns: 0, rebounds: 0, deaths: 0, refused: 0, falls: 0,
     fields: 0, scans: 0, confined: 0, displaced: 0, plants: 0, seams: 0, drains: 0, drained: 0 };
 
   constructor(private readonly core: FxCore, private readonly stock: Inventory,
@@ -183,6 +187,53 @@ export class LiquidPools {
     this.stock.issued += ink;
     this.stats.deaths++;
     return 'placed';
+  }
+
+  /** Wet-on-wet impact. Dry cells, seams, other solids, stale fields and
+   * secondary mist must still use their ordinary surface path. */
+  impact(now: number, p: Vector3, n: Vector3, v: Vector3, ink: number, seed: number,
+    c: Collider, hops: number, until: number): boolean {
+    if (!Gore10.crown || !this.stats.live || ink < 0.06 || n.y < 0.82 || hops > 1 ||
+        v.dot(n) > -3.25 || !this.enabled()) return false;
+    for (const r of this.slots) {
+      const s = r.support;
+      if (s.collider !== c || !r.dose.bed || now < r.pausedUntil || now >= r.until || !s.valid() ||
+          r.dose.ink < 0.09 || normal.copy(up).applyQuaternion(s.rotation).dot(n) < 0.999) continue;
+      local.subVectors(p, s.center).applyQuaternion(inverse.copy(s.rotation).invert());
+      const bed = r.dose.bed;
+      if (!bed.covers(local) || !this.core.ctx.render.decals.shapePool?.(r.handle)) continue;
+      const energy = clamp((-v.dot(n) - 1.8) / 4.5) * clamp(0.6 + 1.5 * ink);
+      const crown = r.crown ??= new PoolCrown();
+      if (!crown.admit(bed, local, energy, seed)) continue;
+      const count = this.flights.stats.live;
+      const sent = crown.lift(this.flights, s, now, ink, energy, hops, until);
+      this.stats.rebounds += this.flights.stats.live - count;
+      // A satellite is always below the re-entry threshold, even
+      // when many drops from a single sheet arrive on the same tick.
+      bed.impact(now, local, ink - sent, crown.rays, energy);
+      r.dose.ink += ink - sent;
+      r.peak = Math.max(r.peak, r.dose.ink);
+      r.inherit(now, hops);
+      r.until = now + 8;
+      r.pausedUntil = now + 0.20;
+      r.from = this.latestImpact = now;
+      r.previous.copy(r.center);
+      r.initial = r.radius;
+      r.pull = 1;
+      this.update(r, now, true);
+      this.stats.crowns++;
+      return true;
+    }
+    return false;
+  }
+
+  drawCrowns(now: number, pairs: number): void {
+    if (now - this.latestImpact >= 0.186 || !this.enabled()) return;
+    for (const r of this.slots) {
+      if (r.support.collider && r.crown && now - r.crown.start < 0.186) {
+        pairs = r.crown.draw(this.core, r.support, now, pairs);
+      }
+    }
   }
 
   /** Merge only on the same physical face. A seam between two moving
@@ -352,6 +403,7 @@ export class LiquidPools {
   }
 
   private retire(r: Pool, invalid = false): void {
+    if (r.crown) r.crown.start = -Infinity;
     invalid ||= r.death;
     if (r.dose.bed) {
       this.releaseBed(r);
@@ -571,6 +623,8 @@ export class LiquidPools {
     for (const r of this.slots) if (r.support.collider) this.retire(r, true);
     const s = this.stats;
     this.deathsAt = -1;
+    this.latestImpact = -Infinity;
+    s.crowns = s.rebounds = 0;
     this.starts = s.deaths = s.refused = s.falls = 0;
     s.live = s.formed = s.merged = s.carried = s.lifted = s.splashes = s.supplied = 0;
     s.fields = s.scans = s.confined = s.displaced = s.plants = s.seams = s.drains = s.drained = this.cursor = 0;

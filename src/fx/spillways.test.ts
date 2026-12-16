@@ -389,3 +389,54 @@ describe('hanging liquid under thin moving surfaces', () => {
     expect(f.flights['slots'].find(s => s.ink)!.speed.x).toBeGreaterThan(1.5);
   });
 });
+
+describe('a fast parcel hitting a wet pool', () => {
+  async function collision(offset = 0, wall = false) {
+    const f = await rig();
+    const shelf = f.box(0, 0.18, 1, 0, 1);
+    if (wall) f.physics.addStaticBox(v(0.035, 0.32), v(0.012, 0.14, 0.35), null, 'concrete');
+    f.physics.step(1 / 60);
+    f.deposit(shelf, v(0, 0.18), 1.11);
+    for (let i = 0; i <= 20; ++i) f.tick(i / 60);
+    f.stock.issued += 0.4;
+    expect(f.flights.release(0.35, v(offset, 0.79), v(0, -4.9), 0.4, 0, 1.35)).toBe(true);
+    return f;
+  }
+
+  it.each([15, 60, 120])('spends only two outgoing parcels and a single rising front at %i Hz', async hz => {
+    const f = await collision();
+    const rng = vi.spyOn(Math, 'random');
+    let high = 0;
+    for (let i = 1; i < 2.4 * hz; i++) {
+      f.tick(0.35 + i / hz);
+      if (f.pools.stats.crowns) high = Math.max(high, f.liquid.balance().air);
+    }
+    expect(high).toBeCloseTo(0.11, 10);
+    expect(f.pools.stats).toMatchObject({ crowns: 1, rebounds: 2 });
+    expect(f.flights.stats.landed).toBe(3);
+    expect(f.stock.lost).toBe(0);
+    // The two landings leave a small, immobile wake as they skid.
+    expect(f.liquid.balance().pooled).toBeGreaterThan(1.50);
+    expect(f.liquid.balance().pooled + f.stock.residue).toBeCloseTo(1.51, 8);
+    expect(rng).not.toHaveBeenCalled();
+  });
+
+  it('blocks the side of the front next to a real curb', async () => {
+    const f = await collision(0, true);
+    for (let i = 21; i < 32; i++) f.tick(i / 60);
+    const crown = f.pools['slots'][0]!.crown!;
+    expect(f.pools.stats.crowns).toBe(1);
+    expect(crown.rays[0]).toBeLessThanOrEqual(1);
+    expect(crown.rays[8]).toBeLessThanOrEqual(-3);
+    for (let i = 32; i < 160; i++) f.tick(i / 60);
+    expect(f.liquid.balance().air).toBe(0);
+  });
+
+  it('skips dry cells on the same receiving face and never spends the neighbouring load', async () => {
+    const f = await collision(0.42);
+    for (let i = 21; i < 145; i++) f.tick(i / 60);
+    expect(f.pools.stats).toMatchObject({ crowns: 0, rebounds: 0, formed: 2 });
+    expect(f.flights.stats.landed).toBe(1);
+    expect(f.liquid.balance().pooled).toBeCloseTo(1.51, 8);
+  });
+});

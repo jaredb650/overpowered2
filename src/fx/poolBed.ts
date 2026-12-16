@@ -170,6 +170,39 @@ export class PoolBed implements PoolField {
     return i >= 0 && !this.blocked[i] && this.h[i]! > cell * 0.10;
   }
 
+  /** Measure outward travel on the same grid that feeds the decal and
+   * transfers. A diagonal must clear both face neighbours. */
+  impactPath(p: Vector3, dx: number, dz: number, steps: number): number {
+    const i = this.index(p);
+    if (!this.surveyed || i < 0 || this.blocked[i]) return 0;
+    let j = i;
+    for (let k = 1; k <= steps; k++) {
+      const next = i + Math.round(dx * k) + N * Math.round(dz * k);
+      if (this.blocked[next] !== 0) return j - i;
+      const d = next - j;
+      if (Math.abs(d) > 1 && Math.abs(d) !== N) {
+        const row = Math.sign(d) * N;
+        if (this.blocked[j + row] || this.blocked[next - row]) return j - i;
+      }
+      j = next;
+    }
+    return j - i;
+  }
+
+  /** Transfer the depressed centre into the radial wave. A blocked
+   * sector leaves its share in the impact cell. No material crosses a
+   * seam until the ordinary drain solver has accepted it. */
+  impact(now: number, p: Vector3, ink: number, rays: Int16Array, strength: number): void {
+    this.add(now, p, ink);
+    const i = this.index(p);
+    const part = this.h[i]! * (0.48 + 0.42 * strength) / rays.length;
+    for (const offset of rays) {
+      if (!offset) continue;
+      this.h[i] = this.h[i]! - part;
+      this.h[i + offset] = this.h[i + offset]! + part;
+    }
+  }
+
   /** A bounding rectangle can be dry in its middle after a wipe. Only
    * lift from the nearest mobile cell, even for a split pool. */
   nearest(p: Vector3, out: Vector3): boolean {

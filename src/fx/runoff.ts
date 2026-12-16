@@ -190,6 +190,7 @@ export class SheetRunoff {
         render.dynamicResolution?.starved || center.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(p) > 49) return;
     const c = surface.collider;
     if (c && ink && n.y < -0.6 && this.hanging.catch(s.at, c, p, n, ink, seed, hops, until)) return true;
+    if (c && ink && n.y > 0.8 && this.pools.impact(now, p, n, s.velocity, ink, seed, c, hops, until)) return true;
     if (c && this.flow.feed(s.at, p, n, s.velocity, size, seed, c, false, ink, hops, until)) return true;
     if (n.y > 0.97) {
       if (!ink) this.impression(now, p, n, size);
@@ -419,8 +420,11 @@ export class SheetRunoff {
     if (this.flow.stats.live) pairs = this.flow.sync(now, pairs);
     // New drops already have part of a frame in flight. Cover that
     // interval now, so a long tick cannot skip the next surface.
-    if (spills !== this.flights.stats.spills) this.flights.sync(now, eye, enabled, pairs, true);
-    if (this.pools.stats.live) this.pools.sync(now);
+    if (spills !== this.flights.stats.spills) pairs = this.flights.sync(now, eye, enabled, pairs, true);
+    if (this.pools.stats.live) {
+      this.pools.sync(now);
+      this.pools.drawCrowns(now, pairs);
+    }
   }
 
   get wallInk(): number {
