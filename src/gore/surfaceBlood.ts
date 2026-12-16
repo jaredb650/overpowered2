@@ -729,7 +729,7 @@ export class SurfaceBloodField {
     return { host, mesh: a.walkMesh, bind: a.bindPositions, pool };
   }
 
-  private ensureTrack(char: CharacterInstance, priority: number, source: 'wound' | 'contact' | 'pool' = 'wound'): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
+  private ensureTrack(char: CharacterInstance, priority: number, trackKind: 'wound' | 'contact' | 'pool' = 'wound'): { idx: number; track: BodyTrack; pool: BloodSurfacePool } | null {
     const resolved = this.resolveHost(char);
     if (!resolved) return null;
     const { host, mesh, bind, pool } = resolved;
@@ -745,7 +745,7 @@ export class SurfaceBloodField {
     }
 
     // A pressure mark must never evict an active bleed.
-    if (source === 'contact' && pool.activeCount >= BLOOD_MAP_LAYERS && (!Gore6.aging || !DevFlags.bloodMap || pool.layerOf(char) < 0)) return null;
+    if (trackKind === 'contact' && pool.activeCount >= BLOOD_MAP_LAYERS && (!Gore6.aging || !DevFlags.bloodMap || pool.layerOf(char) < 0)) return null;
     const layer = pool.acquire(char, priority, now);
     idx = -1;
     for (let i = 0; i < this.bodies.length; i++) {
@@ -764,8 +764,8 @@ export class SurfaceBloodField {
     t.layer = layer;
     t.soakLevel = 0;
     t.lastSoakAt = -10;
-    const next = source === 'pool' && Gore6.continuity ? this.soak.next : Math.random;
-    t.nextDribbleAt = now + (source === 'contact' ? 0.7 : 0.35 + next() * (1.1 - 0.35));
+    const next = trackKind === 'pool' && Gore6.continuity ? this.soak.next : Math.random;
+    t.nextDribbleAt = now + (trackKind === 'contact' ? 0.7 : 0.35 + next() * (1.1 - 0.35));
     t.touchHand = -1;
     t.motion.reset();
     t.touches = t.nextTouchAt = 0;
