@@ -96,6 +96,10 @@ export class LiquidSheets {
   private launches = 0;
   private pulses = 0;
   private checks = 0;
+  private readonly gear = Array.from({ length: 2 }, () => ({
+    p: new THREE.Vector3(), v: new THREE.Vector3(), radius: 0, seed: 0,
+  }));
+  private waiting = 0;
 
   // runStains precedes sync. Reserve at least four of the six support
   // probes for airborne tips before verifying any departing drip.
@@ -255,8 +259,67 @@ export class LiquidSheets {
     }
   }
 
+  /** The rig runs before the camera. Reserve one of the existing probes and
+   * copy only the two endpoints of the release until the eye has caught up. */
+  gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
+    const r = this.core.ctx.render;
+    if (!this.enabled || !Gore6.firstPerson || !Gore5.firstPerson || !Gore6.liquid || !Gore5.liquid ||
+        !DevFlags.vmBlood || !DevFlags.closeSpatter || !DevFlags.returnSpray || !DevFlags.shedDrops ||
+        !r.viewCamera || !r.decals.shapePool || r.qualityLevel === 0 || r.dynamicResolution?.starved ||
+        !(radius > 0.0025) || p.z > -0.1 || this.waiting >= this.gear.length ||
+        // A spill from the rig can use two of the four slots reserved
+        // for spills. Keep the other two available for moving scenery.
+        this.runoff.flights.stats.live + this.waiting >= 14 || !this.takeProbe()) return false;
+    const q = this.gear[this.waiting++]!;
+    q.p.copy(p);
+    q.v.copy(v);
+    q.radius = radius;
+    q.seed = seed;
+    return true;
+  }
+
+  private releaseGear(now: number): void {
+    const { render, physics, player } = this.core.ctx;
+    const { camera, viewCamera } = render;
+    const kx = viewCamera.projectionMatrix.elements[0]! / camera.projectionMatrix.elements[0]!;
+    const ky = viewCamera.projectionMatrix.elements[5]! / camera.projectionMatrix.elements[5]!;
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    for (let i = 0; i < this.waiting; ++i) {
+      const { p, v, radius, seed } = this.gear[i]!;
+      // Map both ends by the same projection. The first position matches
+      // the departing pixel, then the world owns depth, gravity and time.
+      v.add(p).applyMatrix4(viewCamera.matrixWorldInverse);
+      p.applyMatrix4(viewCamera.matrixWorldInverse);
+      p.x *= kx; p.y *= ky;
+      v.x *= kx; v.y *= ky;
+      p.applyMatrix4(camera.matrixWorld);
+      v.applyMatrix4(camera.matrixWorld).sub(p);
+      if (player?.velocity) v.addScaledVector(player.velocity, 0.58);
+      v.clampLength(0, 6);
+      // Lens changes can shift the apparent width but cannot add liquid.
+      const ink = inkOf(Math.min(0.13, radius * 20));
+      this.runoff.stock.issued += ink;
+      // The viewmodel is drawn over the world. If a wall cuts the space
+      // between eye and gear, the drop must start on the player's side.
+      axis.subVectors(p, eye);
+      const distance = axis.length();
+      if (physics.raycastInto(eye, axis.normalize(), distance + 0.005, CG.World, this.hit)) {
+        const h = this.hit;
+        if (h.distance < 0.075 || h.normal.lengthSq() < 0.9) {
+          this.runoff.stock.lost += ink;
+          continue;
+        }
+        p.copy(h.point).addScaledVector(h.normal, 0.004);
+        v.addScaledVector(h.normal, -Math.max(0, v.dot(h.normal) + 0.6));
+      }
+      if (!this.runoff.flights.release(now, p, v, ink, seed, 1.8, 1)) this.runoff.stock.spray += ink;
+    }
+    this.waiting = 0;
+  }
+
   sync(now: number): void {
     this.launches = this.pulses = 0;
+    if (this.waiting) this.releaseGear(now);
     if (!this.stats.live && !this.runoff.active) {
       this.checks = 0;
       return;
@@ -417,6 +480,7 @@ export class LiquidSheets {
 
   clear(): void {
     this.runoff.clear();
+    this.waiting = 0;
     for (const s of this.sheets) s.count = 0;
     this.launches = this.pulses = this.checks = 0;
     this.stats.live = this.stats.films = this.stats.strands = 0;

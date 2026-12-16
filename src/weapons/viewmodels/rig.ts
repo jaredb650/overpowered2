@@ -11,9 +11,11 @@ import { clamp, damp, lerp, mulberry32, smoothstep, wrapAngle } from '../../core
 import { DevFlags } from '../../core/devflags';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
+import { Gore6 } from '../../core/gore6';
 import { GearResponse } from './gearResponse';
 import { GearResidue } from './gearResidue';
 import { bakeSkids } from './gearSkid';
+import { bakeCover } from './gearSurface';
 import { enqueueIdle } from '../../core/idleBudget';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
 import type { CallInId, DamageResult, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
@@ -183,7 +185,9 @@ function bakeReach(def: ViewDef, hard: THREE.Material): void {
       reach[r + 1] = clearByte(Math.sqrt(near2));
     }
     mesh.geometry.setAttribute('aBlood', new THREE.BufferAttribute(reach, 2, true));
-    if (Gore5.firstPerson && mesh.parent === model.root) bakeSkids(mesh.geometry, false);
+    if (Gore5.firstPerson && (mesh.parent === model.root || (Gore6.firstPerson && mesh.parent?.name === 'steel'))) {
+      bakeSkids(mesh.geometry, false);
+    } else if (Gore6.firstPerson) bakeCover(mesh.geometry, false);
   }
 }
 const _mInv = new THREE.Matrix4();
@@ -546,6 +550,7 @@ export class Rig implements ViewmodelRig {
 
   reset(): void {
     this.response?.reset();
+    if (Gore6.firstPerson) this.gear?.clear();
     this.nextSpray = 0;
     this.recoilP.reset();
     this.recoilR.reset();
@@ -1061,9 +1066,13 @@ export class Rig implements ViewmodelRig {
       this.response.spray(this.bloodClock, _bd, amount, spread);
     }
     // A fatal return has an instant coat. Only the coarse pieces need flight time in that case.
-    const returning = Gore5.firstPerson && check && DevFlags.closeSpatter && DevFlags.returnSpray
+    const smear = Gore6.firstPerson && blade && render.qualityLevel !== 0 && !render.dynamicResolution?.starved;
+    const returning = Gore5.firstPerson && (check || smear) && DevFlags.closeSpatter && DevFlags.returnSpray
       && from.distanceToSquared(this.ctx.player.eye) < 3.1 ** 2;
     this.spatterView(_bd, amount, blade, random, spread, returning);
+    if (returning && check && amount >= 0.12 && this.gear && !this.execHands?.owns && !this.ctx.coop?.world?.notMine()) {
+      this.response?.landed(this.bloodClock, this.gear.arrival);
+    }
   }
 
   /** The same, from a direction in the view's own space (-Z ahead, +X right). */
@@ -1079,10 +1088,12 @@ export class Rig implements ViewmodelRig {
     let gear: GearResidue | undefined;
     if (this.response && amount >= 0.12 && !this.execHands?.owns && !this.ctx.coop?.world?.notMine()) {
       if (!this.gear) {
-        this.gear = new GearResidue(this.ctx.render.materials);
+        this.gear = new GearResidue(this.ctx.render.materials, this.ctx);
         this.root.add(this.gear.mesh);
+        if (this.gear.film) this.root.add(this.gear.film.mesh);
       }
       gear = this.gear;
+      if (returning && def) gear.prepare(def.model.root, this.armR, this.armL);
     }
     // In a katana execution the blade in the hands is the scene's own (ExecHands' prop, with its own blood, shaken clean at
     // the end); the player's sword is put away under it and comes back as it went. During Iaido draw/dash slash, blood STILL

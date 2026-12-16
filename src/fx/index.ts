@@ -44,6 +44,13 @@ import { ashFlakes } from './recipes/ash';
 import { boneFlecks } from './recipes/bone';
 import { phosSmoke, phosSpeck, phosSpit } from './recipes/phosphorus';
 
+declare module '../core/contracts' {
+  interface FxSystem {
+    /** Transfer a single raised drop in first-person coordinates to the world on this frame. */
+    gearDrop?(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean;
+  }
+}
+
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
 const _vdir = new THREE.Vector3();
@@ -291,6 +298,10 @@ class Fx implements FxSystem {
 
   bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean): void {
     bloodDrip(this.core, position, velocity, size, released);
+  }
+
+  gearDrop(p: THREE.Vector3, v: THREE.Vector3, radius: number, seed: number): boolean {
+    return this.core.liquid?.gearDrop(p, v, radius, seed) ?? false;
   }
 
   bloodPourSplash(position: THREE.Vector3, isStream = false): void {
