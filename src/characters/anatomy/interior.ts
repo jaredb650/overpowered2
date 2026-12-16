@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/contracts';
-import { CAVITY_VERTEX, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
+import { CAVITY_VERTEX, EXTRA_BLOOD_MAP, EXTRA_STRATA, EXTRA_FIRE, EXTRA_PARAMS, EXTRA_TEETH, OPEN_COMMON, OPEN_PATCHES, WOUND_COMMON, WOUND_REGION } from './glsl';
 import { CUT_LINING, CUT_PROGRESS } from './identitySurface';
 import { OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenShape } from './open';
 import { FacePart, Organ, Part } from './build';
@@ -20,6 +20,7 @@ import { TISSUE_NOISE } from './tissue';
 import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore8 } from '../../core/gore8';
+import { LINED_ORGAN } from './organCut';
 import { SOLID_PART } from './solidShell';
 import { Gore7 } from '../../core/gore7';
 import { ORGAN_COORDS, ORGAN_SURFACE } from './organSurface';
@@ -156,7 +157,13 @@ const VERT_MAIN = /* glsl */ `
   int code = int(aTint.a + 0.5);
   vPart = code & 7;
   vSub = code >> 3;
+  ${Gore8.organs ? `bool op2Lined = vPart == ${Part.organ} && vSub > ${LINED_ORGAN};
+  if (op2Lined) vSub -= ${LINED_ORGAN};` : ''}
   ${Gore7.vessels ? ORGAN_COORDS : ''}
+  ${Gore8.organs ? `if (op2Lined) {
+    vFibre = aFibre;
+    if (aTint.b >= 128.0) vTint.b = (128.0 - aTint.b) / 127.0;
+  }` : ''}
   ${RESPONSE_VERTEX_BEGIN}
   int op2Count = int(op2Extra(OP2_INFO).x);
   ${CUT_LINING}
@@ -180,6 +187,7 @@ const VERT_MAIN = /* glsl */ `
     if (vPart == ${Part.gut}) op2Follow = 0.90;
     if (vPart == ${Part.organ} && vSub >= ${Organ.lungL} && vSub <= ${Organ.stomach}) {
       op2Follow = vSub <= ${Organ.lungR} ? 0.93 : vSub == ${Organ.heart} ? 0.56 : 0.79;
+      ${Gore8.organs ? 'if (op2Lined) op2Follow += 0.30 * max(0.0, -vTint.b);' : ''}
     }
     #endif
     transformed += op2Cavity(position, normal, 0.0, insideTilt);
@@ -264,7 +272,7 @@ const VERT_MAIN = /* glsl */ `
     transformed += aIn * pull + swell * (1.0 - pull);
   } else if (vPart == ${Part.organ} || vPart == ${Part.gut}) {
     // Organs shrivel.
-    transformed += aIn * charV;
+    transformed += ${Gore8.organs ? '(op2Lined ? -0.3 * aFibre : aIn)' : 'aIn'} * charV;
   }
   int anatomy = int(op2Extra(${EXTRA_FIRE + 1}).z + 0.5);
   // A torn thread can also have subcode nine. It belongs to its own opening.
@@ -286,6 +294,9 @@ const VERT_MAIN = /* glsl */ `
     if ((anatomy & ${1 << FacePart.gape}) != 0) transformed.yz += aFibre.xy;
   }
   ${Gore6.cranium ? FACE_MOTION : ''}
+  ${Gore8.organs ? `if (vPart == ${Part.organ} && !op2Lined && vSub >= ${Organ.lungL} && vSub <= ${Organ.stomach}) {
+    if (((int(op2Extra(${EXTRA_BLOOD_MAP}).w) >> vSub) & 1) != 0) transformed = vec3(0.0);
+  }` : ''}
   if ((vPart == ${Part.organ} || jaw) && vSub > 0 && ((anatomy >> vSub) & 1) == 1) transformed = vec3(0.0);
 }
 `;
@@ -963,6 +974,22 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
   sRough = mix(0.15 + micro.a * 0.14, 0.08, eye);
   sHeight = ((macro.a - 0.5) * 0.008 + (micro.a - 0.5) * 0.0012) * (1.0 - eye);
   ${Gore7.vessels ? ORGAN_SURFACE : ''}
+  ${Gore8.organs ? `if (vTint.b < 0.0 && vPart == ${Part.organ}) {
+    // Vessels end at the cut. Its wet rim gives way to a darker, rough
+    // cross-section with depth. Keep the shared charring and drying path.
+    float depth = -vTint.b;
+    float crest = 1.0 - smoothstep(0.035, 0.28, abs(depth - 0.22 + 0.13 * (micro.a - 0.5)));
+    float groove = smoothstep(0.29, 0.77, 0.63 * fibre.a + 0.37 * micro.r);
+    float shine = smoothstep(0.58, 0.8, micro.a * 0.48 + macro.a * 0.52);
+    float wall = smoothstep(0.0, 0.18, depth);
+    vec3 cut = mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth));
+    cut *= 0.40 + 0.68 * groove;
+    cut += vec3(0.19,0.045,0.022) * crest * (0.18 + 0.64 * shine);
+    sAlb = mix(max(sAlb, vec3(0.0)), cut, wall);
+    sHeight = mix(sHeight, (fibre.a - 0.5) * 0.00135 + (micro.a - 0.5) * 0.0011 + 0.0006 * crest, wall);
+    sRough = mix(sRough, 0.31 + 0.11*depth - 0.12*crest, wall);
+    sLight = mix(sLight, 0.85 - 0.41*depth, wall);
+  }` : ''}
   if (vSub == ${Organ.brain}) {
     float warp = stumpNoise(vBind * 22.0 + 3.0);
     float crease = brainGroove(vBind, warp);

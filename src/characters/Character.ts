@@ -1533,7 +1533,7 @@ export class Character implements CharacterInstance {
   setBloodMapLayer(layer: number, active = 0, soak = 0): void {
     const o = this.extras + EXTRA_BLOOD_MAP * 4;
     if (!this.a.interior || layer <= 0) {
-      if (this.data[o] === 0 && this.data[o + 1] === 0 && this.data[o + 2] === 0 && this.data[o + 3] === 0) return;
+      if (this.data[o] === 0 && this.data[o + 1] === 0 && this.data[o + 2] === 0) return;
       // When the pool reclaims a nearby body's map, ease in the previously hidden fallback patches.
       if (this.data[o] > 0 && DevFlags.bloodFlow && this.lod < FAR_LOD) {
         this.data[this.extras + EXTRA_PARAMS * 4] = 0;
@@ -1542,7 +1542,6 @@ export class Character implements CharacterInstance {
       this.data[o] = 0;
       this.data[o + 1] = 0;
       this.data[o + 2] = 0;
-      this.data[o + 3] = 0;
       this.skeletonDirty = true;
       return;
     }
@@ -2941,7 +2940,7 @@ export class SeveredPart implements SeveredLimb {
    * A recycled layer must stop being sampled even on a frozen skeleton. */
   setBloodMapLayer(layer: number): void {
     const i = this.extras + EXTRA_BLOOD_MAP * 4;
-    this.data.fill(0, i, i + 4);
+    this.data.fill(0, i, i + 3);
     this.data[i] = this.a.interior ? layer : 0;
     this.skeletonDirty = true;
   }

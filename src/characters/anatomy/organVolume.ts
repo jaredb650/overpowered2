@@ -1,0 +1,112 @@
+import { Vector3 as V, type BufferGeometry } from 'three';
+import { Organ, Part } from './build';
+
+/** The closed outer triangles of one actual fitted organ. Split each
+ * triangle once and its inward prism into tetrahedra. Polar duplicates
+ * of the source blob become a single point at each pole. */
+export interface OrganVolume {
+  id: number;
+  source: number;
+  centre: V;
+  bounds: V;
+  radius: number;
+  points: Float32Array;
+  faces: Uint16Array;
+  tets: Uint16Array;
+  width: number;
+  grain: Float32Array;
+}
+
+const cache = new WeakMap<BufferGeometry, OrganVolume[]>();
+const apex = new V(), pos = new V();
+const levels = [1, 0.78, 0.53, 0.27];
+
+function fitOrgan(g: BufferGeometry, id: number, source: number, end: number, offset: number): OrganVolume {
+  const { position, aIn } = g.attributes;
+  const centre = new V().fromBufferAttribute(position!, source)
+    .addScaledVector(apex.fromBufferAttribute(aIn!, source), 1/0.3);
+  const bounds = new V(), ids = new Uint16Array(end - source);
+  const verts: number[] = [], tris: number[] = [], cells: number[] = [];
+  let top = -1, base = -1, radius = 0;
+  for (let n = source; n < end; n++) {
+    pos.fromBufferAttribute(position!, n).sub(centre);
+    const pole = pos.x*pos.x + pos.z*pos.z < 1e-10;
+    const previous = pos.y > 0 ? top : base;
+    if (pole && previous >= 0) { ids[n - source] = previous; continue; }
+    const index = verts.length / 3;
+    ids[n - source] = index;
+    if (pole) {
+      if (pos.y > 0) top = index;
+      else base = index;
+    }
+    bounds.set(Math.max(Math.abs(pos.x), bounds.x), Math.max(Math.abs(pos.y), bounds.y), Math.max(Math.abs(pos.z), bounds.z));
+    radius = Math.max(radius, pos.length());
+    verts.push(pos.x, pos.y, pos.z);
+  }
+
+  const midpoints = new Map<number, number>();
+  const half = (a: number, b: number) => {
+    const key = Math.min(a,b) * ids.length + Math.max(a,b);
+    let mid = midpoints.get(key);
+    if (mid === undefined) {
+      mid = verts.length / 3;
+      midpoints.set(key, mid);
+      for (let j = 0; j < 3; j++) verts.push((verts[3*a+j] + verts[3*b+j]) * 0.5);
+    }
+    return mid;
+  };
+  const index = g.index!.array;
+  for (let i = offset; i < index.length && index[i] < end && index[i] >= source; i += 3) {
+    const a = ids[index[i]-source], b = ids[index[i+1]-source], c = ids[index[i+2]-source];
+    if (a === b || a === c || b === c) continue;
+    const u = half(a,b), v = half(b,c), w = half(c,a);
+    tris.push(a,u,w, u,b,v, w,v,c, u,v,w);
+  }
+  const width = verts.length/3, last = width * levels.length;
+  const points = new Float32Array((last+1)*3);
+  for (let layer = 0; layer < levels.length; layer++) {
+    for (let i = 0; i < verts.length; i++) points[layer * verts.length + i] = verts[i] * levels[layer];
+  }
+  // Fitted, continuous variations in strength. Contacts on a second
+  // frame or a different LOD sample the same creases in material space.
+  const grain = new Float32Array(last + 1);
+  for (let i = 0; i <= last; i++) {
+    const x = points[i*3], y = points[i*3+1], z = points[i*3+2];
+    grain[i] = 1 + 0.15*Math.sin(x*158 + y*61 - z*42 + id) + 0.08*Math.sin(83*x - 216*y + 126*z);
+  }
+  // Radial diagonals always run from lower to higher surface ID. The
+  // neighbour then agrees regardless of the triangle's winding.
+  for (let i = 0; i < tris.length; i += 3) {
+    const x = tris[i], y = tris[i+1], z = tris[i+2];
+    let a = Math.min(x,y,z), c = Math.max(x,y,z), b = x+y+z-a-c;
+    for (let k = 1; k < levels.length; k++) {
+      const u = a+width, v = b+width, w = c+width;
+      cells.push(a,b,c,w, a,b,v,w, a,u,v,w);
+      a = u; b = v; c = w;
+    }
+    cells.push(a,b,c,last);
+  }
+  return { id, source, centre, bounds, radius, points, width, grain, faces: Uint16Array.from(tris), tets: Uint16Array.from(cells) };
+}
+
+/** Called on demand. The immutable fit is shared by all instances of
+ * this interior at this detail level. There are no timers or GPU buffers. */
+export function organVolumes(g: BufferGeometry): readonly OrganVolume[] {
+  let result = cache.get(g);
+  if (result) return result;
+  const { aTint, position, aIn, skinIndex, skinWeight } = g.attributes;
+  if (!g.index || !aTint || !position || !aIn || !skinIndex || !skinWeight) return [];
+  result = [];
+  let offset = 0;
+  for (let i = 0; i < aTint.count;) {
+    const code = aTint.getW(i), id = code >> 3;
+    if ((code & 7) !== Part.organ || id < Organ.lungL || id > Organ.stomach) { i++; continue; }
+    let j = i+1;
+    while (j < aTint.count && aTint.getW(j) === code) j++;
+    while (offset < g.index.count && g.index.array[offset] < i) offset += 3;
+    if (j-i >= 12 && offset < g.index.count && g.index.array[offset] < j) result.push(fitOrgan(g,id,i,j,offset));
+    i = j;
+  }
+  cache.set(g, result);
+  return result;
+}

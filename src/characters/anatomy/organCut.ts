@@ -1,0 +1,162 @@
+import type { DamageCell } from './damageMemory';
+import type { OrganVolume } from './organVolume';
+import { WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
+
+export const LINED_ORGAN = 16;
+export interface OrganCut {
+  /** Offsets relative to the original organ centre. */
+  vertices: number[];
+  triangles: number[];
+  /** Zero on the intact membrane, one on the deepest exposed tissue. */
+  lining: number[];
+  /** Local coordinate of the largest loss, and the fraction removed. */
+  x: number;
+  y: number;
+  z: number;
+  loss: number;
+}
+
+export function reachesOrgans(c: DamageCell): boolean {
+  if (!(c.regions & WoundRegion.trunk) || c.regions & WoundRegion.cranial || c.bone < 0 || c.bone > 2) return false;
+  return c.surface ? c.muscle < 0.9 && (c.hits > 1 || c.kind === WoundKind.crater)
+    : c.visible && (c.kind === WoundKind.gash || c.kind === WoundKind.sear);
+}
+
+let distance = new Float32Array(0), remap = new Int32Array(0);
+const pos = new Uint16Array(4), neg = new Uint16Array(4);
+const face = new Uint16Array(4);
+const shared = new Map<number, number>();
+
+/** Sample each finite cavity in the organ's fitted coordinates. A point
+ * loses material once, even where several channels intersect. */
+function carve(s: OrganVolume, c: DamageCell, data: Float32Array, first: number): boolean {
+  const x = c.cx - s.centre.x, y = c.cy - s.centre.y, z = c.cz - s.centre.z;
+  const n = 1 / (Math.sqrt(c.nx*c.nx + c.ny*c.ny + c.nz*c.nz) || 1);
+  const nx = c.nx*n, ny = c.ny*n, nz = c.nz*n;
+  const line = !c.surface, at = first + WOUND_TEXELS * 4 * c.slot;
+  const dx = line ? data[at+4] : 0, dy = line ? data[at+5] : 0, dz = line ? data[at+6] : 0;
+  const length2 = dx*dx + dy*dy + dz*dz;
+  const inv = length2 > 1e-8 ? 1 / length2 : 0;
+  const radius = Math.min(0.056, c.radius * (line ? 0.83 : 0.54 + 0.18 * (1-c.muscle)));
+  const depth = c.depth + (line ? 0 : 0.53 * c.radius * (1-c.muscle));
+  if (radius < 0.004 || depth < 0.028) return false;
+  const reach = s.radius + radius * 1.23 + Math.sqrt(length2);
+  const projection = Math.min(depth, Math.max(0, -nx*x - ny*y - nz*z));
+  if ((x+nx*projection)**2 + (y+ny*projection)**2 + (z+nz*projection)**2 > reach*reach) return false;
+  const p = s.points;
+  let removed = false;
+  for (let i = 0, j = 0; i < p.length; i += 3, j++) {
+    const a = p[i]-x, b = p[i+1]-y, e = p[i+2]-z;
+    const u = inv ? Math.min(1, Math.max(-1, (dx*a + dy*b + dz*e)*inv)) : 0;
+    const q = a-dx*u, r = b-dy*u, t = e-dz*u;
+    const v = Math.min(depth, Math.max(0, nx*q + ny*r + nz*t));
+    const d2 = (q-nx*v)**2 + (r-ny*v)**2 + (t-nz*v)**2;
+    const width = radius * (1 - 0.19 * v / depth) * s.grain[j];
+    if (d2 >= (width + distance[j]) ** 2 && distance[j] > 0) continue;
+    const d = Math.sqrt(d2) - width;
+    if (d >= distance[j]) continue;
+    distance[j] = d < 0 ? Math.min(-1e-6,d) : Math.max(1e-6,d);
+    if (d < 0) removed = true;
+  }
+  return removed;
+}
+
+function determinant(p: number[] | Float32Array, a: number, b: number, c: number): number {
+  a *= 3; b *= 3; c *= 3;
+  return p[a]*(p[b+1]*p[c+2] - p[b+2]*p[c+1]) +
+    p[a+1]*(p[b+2]*p[c] - p[b]*p[c+2]) + p[a+2]*(p[b]*p[c+1] - p[b+1]*p[c]);
+}
+
+/** Clip the original membrane and polygonize the interior at the same
+ * zero crossings. Every crossing has one shared vertex, including where
+ * the exposed lining meets the existing skin. */
+export function cutOrgan(shape: OrganVolume, cells: readonly DamageCell[], data: Float32Array, first: number,
+    hidden?: Uint8Array): OrganCut | undefined {
+  const { points, faces, tets, width } = shape;
+  const count = points.length/3;
+  if (distance.length < count) {
+    distance = new Float32Array(count);
+    remap = new Int32Array(count);
+  }
+  distance.fill(Infinity, 0, count);
+  let removed = false;
+  for (const c of cells) if (reachesOrgans(c) && !hidden?.[c.bone] && carve(shape,c,data,first)) removed = true;
+  if (!removed) return;
+  let x = 0, y = 0, z = 0, total = 0;
+  for (let i = 0; i < count; i++) if (distance[i] < 0) {
+    const m = -distance[i];
+    x += points[i*3]*m; y += points[i*3+1]*m; z += points[i*3+2]*m;
+    total += m;
+  }
+  remap.fill(-1, 0, width);
+  shared.clear();
+  const vertices: number[] = [], triangles: number[] = [], lining: number[] = [];
+  const shell = (i: number) => {
+    let id = remap[i];
+    if (id >= 0) return id;
+    remap[i] = id = vertices.length/3;
+    vertices.push(points[i*3], points[i*3+1], points[i*3+2]);
+    lining.push(0);
+    return id;
+  };
+  const crossing = (a: number, b: number) => {
+    const key = Math.min(a,b) * count + Math.max(a,b);
+    const saved = shared.get(key);
+    if (saved !== undefined) return saved;
+    const id = vertices.length/3;
+    shared.set(key,id);
+    const u = distance[a] / (distance[a] - distance[b]);
+    for (let k = 0; k < 3; k++) vertices.push(points[a*3+k]*(1-u) + points[b*3+k]*u);
+    const layer = Math.floor(a/width)*(1-u) + Math.floor(b/width)*u;
+    lining.push(0.24 + Math.min(0.76, layer * 0.32));
+    return id;
+  };
+  let full = 0;
+  for (let i = 0; i < faces.length; i += 3) {
+    full += determinant(points, faces[i], faces[i+1], faces[i+2]);
+    let n = 0;
+    for (let j = 0; j < 3; j++) {
+      const a = faces[i+j], b = faces[i+(j+1)%3];
+      if (distance[a] > 0) face[n++] = shell(a);
+      if ((distance[a] < 0) !== (distance[b] < 0)) face[n++] = crossing(a,b);
+    }
+    if (n >= 3) triangles.push(face[0],face[1],face[2]);
+    if (n === 4) triangles.push(face[0],face[2],face[3]);
+  }
+  for (let i = 0; i < tets.length; i += 4) {
+    let inn = 0, out = 0;
+    for (let k = i; k < i+4; k++) {
+      const index = tets[k];
+      if (distance[index] < 0) neg[inn++] = index;
+      else pos[out++] = index;
+    }
+    if (!inn || !out) continue;
+    if (inn === 2) {
+      face[0] = crossing(pos[0], neg[0]); face[1] = crossing(pos[1], neg[0]);
+      face[2] = crossing(pos[1], neg[1]); face[3] = crossing(pos[0], neg[1]);
+    } else {
+      const solo = inn === 1 ? neg : pos, other = inn === 1 ? pos : neg;
+      for (let k = 0; k < 3; k++) face[k] = crossing(solo[0], other[k]);
+    }
+    // The exposed surface must face the missing half-space, including
+    // on a back wall. The prism subdivision can have either orientation.
+    const a = face[0]*3, b = face[1]*3, c = face[2]*3, d = neg[0]*3;
+    const bx = vertices[b]-vertices[a], by = vertices[b+1]-vertices[a+1], bz = vertices[b+2]-vertices[a+2];
+    const cx = vertices[c]-vertices[a], cy = vertices[c+1]-vertices[a+1], cz = vertices[c+2]-vertices[a+2];
+    const dot = (by*cz-bz*cy)*(points[d]-vertices[a]) + (bz*cx-bx*cz)*(points[d+1]-vertices[a+1]) +
+      (bx*cy-by*cx)*(points[d+2]-vertices[a+2]);
+    if (dot > 0) {
+      triangles.push(face[0],face[1],face[2]);
+      if (inn === 2) triangles.push(face[0],face[2],face[3]);
+    } else {
+      triangles.push(face[0],face[2],face[1]);
+      if (inn === 2) triangles.push(face[0],face[3],face[2]);
+    }
+  }
+  let kept = 0;
+  for (let i = 0; i < triangles.length; i += 3) kept += determinant(vertices, triangles[i], triangles[i+1], triangles[i+2]);
+  const loss = Math.max(0, Math.min(1, 1 - kept / full));
+  if (!(loss > 0.0001)) return;
+  return { vertices, triangles, lining, loss,
+    x: x/(total*shape.bounds.x), y: y/(total*shape.bounds.y), z: z/(total*shape.bounds.z) };
+}

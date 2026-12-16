@@ -35,7 +35,7 @@ export const EXTRA_FIRE = 2;
 export const EXTRA_WOUNDS = 4;
 /** Wear, three texels after the wounds: how far through its skin each region is (wear.ts). */
 export const EXTRA_WEAR = EXTRA_WOUNDS + MAX_WOUNDS * WOUND_TEXELS;
-/** Dynamic UV blood stain layer: x = 1-based DataArrayTexture layer (0 = clean), y = active bleed tier, z = floor soak, w = spare. */
+/** Dynamic UV blood stain layer: x = 1-based DataArrayTexture layer (0 = clean), y = active bleed tier, z = floor soak, w = visible fitted organ replacements (near only). */
 export const EXTRA_BLOOD_MAP = EXTRA_WEAR + WEAR_TEXELS;
 /** Low 14 bits per float: xy missing upper/lower teeth, zw chipped upper/lower.
  * The upper 10 bits of xzw carry the seated jaw and eye rotations (teeth.ts). */

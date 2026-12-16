@@ -97,7 +97,8 @@ export default async function seams(page, { outDir }) {
           return [{ outer, inner, free: points.length / 9, peak, maxSpeed, set }];
         });
       }
-      samples.push({ tick, travel, solid, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
+      const organs = o.solid ? geo?.userData.injuries ?? [] : undefined;
+      samples.push({ tick, travel, solid, organs, calls, draws: r.renderer.info.render.calls, tris: r.renderer.info.render.triangles,
         points: geo?.attributes.position.count, error: gl.getError(),
         sites: c.book.cells.map(p => [p.hits, p.radius, p.loss, p.breaks]),
         seams: folds.flatMap(f => f.seams ? [Array.from(f.seams)] : []) });

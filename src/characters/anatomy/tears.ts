@@ -28,9 +28,11 @@ import { bladeSections } from './kerf';
 import { splitAt } from './tissueField';
 import { ROWS, type Hem } from './garment';
 import { heatEnabled, heatPull } from './heat';
-import { EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
+import { EXTRA_BLOOD_MAP, EXTRA_BEND, EXTRA_IDENTITY, EXTRA_STRATA, EXTRA_WOUNDS } from './glsl';
 import { Gore4 } from '../../core/gore4';
-import { Part } from './build';
+import { Part, Organ } from './build';
+import { organVolumes } from './organVolume';
+import { cutOrgan, LINED_ORGAN, reachesOrgans } from './organCut';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
 const MAX_PATCHES = 6;
@@ -447,6 +449,8 @@ class TearBuilder {
   readonly edges: LooseEdge[] = [];
   strips?: Strip[];
   private kerfs = 0;
+  private lined = 0;
+  private injuries?: { id: number; x: number; y: number; z: number; loss: number }[];
   private count = 0;
   private used = 0;
 
@@ -686,6 +690,49 @@ class TearBuilder {
     }
   }
 
+  /** Only replace a membrane when the corresponding near mesh exists.
+   * Unchanged organs continue using the shared interior. A collapsed lobe
+   * moves with its original weights, cut-aware grid and local vessels. */
+  organs(g: THREE.BufferGeometry, cells: readonly DamageCell[], data: Float32Array, first: number,
+      hidden?: Uint8Array): void {
+    if (!this.used || !cells.some(reachesOrgans)) return;
+    const { skinIndex, skinWeight, aTint } = g.attributes;
+    const at = new V();
+    for (const shape of organVolumes(g)) {
+      const cut = cutOrgan(shape, cells, data, first, hidden);
+      if (!cut) continue;
+      const { id, centre, source } = shape;
+      const { vertices: p, triangles, lining, x, y, z, loss } = cut;
+      const start = this.count;
+      this.lined |= 1 << id;
+      (this.injuries ??= []).push({ id, x, y, z, loss });
+      const collapse = Math.min(0.26, loss * 1.9) * (id <= Organ.lungR ? 1 : id === Organ.heart ? 0.29 : 0.61);
+      const { x: rx, y: ry, z: rz } = shape.bounds;
+      for (let i = 0; i < lining.length; i++) {
+        const j = 3*i, wall = lining[i];
+        const near = Math.max(0, Math.min(1, 0.46 + 0.64 * (x*p[j]/rx + y*p[j+1]/ry + z*p[j+2]/rz)));
+        const shrink = collapse * (0.32 + 0.68*near);
+        at.set(centre.x + p[j]*(1-shrink), centre.y + p[j+1]*(1-shrink*0.57) - shrink*ry*0.37,
+          centre.z + p[j+2]*(1-shrink));
+        const k = this.point(at, p[j], p[j+1], p[j+2]) * 4;
+        for (let f = 0; f < 4; f++) {
+          vertices.bones[k+f] = skinIndex!.getComponent(source,f);
+          vertices.weights[k+f] = skinWeight!.getComponent(source,f);
+        }
+        const tint = vertices.tint;
+        tint[k] = wall ? Math.round(81 - 54*wall) : aTint!.getX(source);
+        tint[k+1] = wall ? Math.round(10 - 9*wall) : aTint!.getY(source);
+        // The membrane uses its original blue channel. Use the upper
+        // half of the range for the depth of the exposed wall.
+        tint[k+2] = wall ? 128 + Math.round(127*wall) : aTint!.getZ(source);
+        tint[k+3] = Part.organ | ((LINED_ORGAN + id) << 3);
+      }
+      for (let k = 0; k < triangles.length; k += 3) {
+        this.triangle(start + triangles[k], start + triangles[k+1], start + triangles[k+2]);
+      }
+    }
+  }
+
   private section(cell: DamageCell, p: THREE.Vector3, cortex: number, shade: number): number {
     const id = this.point(p, cortex, shade, cell.slot);
     const { bones, weights, tint } = vertices, i = id * 4;
@@ -809,6 +856,10 @@ class TearBuilder {
     if (!this.used) return null;
     const geometry = new THREE.BufferGeometry();
     if (this.kerfs) geometry.userData.kerfs = this.kerfs;
+    if (this.lined) {
+      geometry.userData.linedOrgans = this.lined;
+      geometry.userData.injuries = this.injuries;
+    }
     const faces = indices.subarray(0, this.used);
     const wide = this.count > 65535 && faces.some(i => i >= 65535);
     geometry.setIndex(wide ? new THREE.Uint32BufferAttribute(faces, 1) : new THREE.Uint16BufferAttribute(faces, 1));
@@ -836,7 +887,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
                              cells?: readonly DamageCell[], edges?: LooseEdge[],
                              lines?: readonly DamageCell[], interior?: THREE.BufferGeometry,
                              cuts?: SurfaceWoundBook['materialCuts'], fits?: LineFits,
-                             retained?: ReadonlySet<DamageCell>): THREE.BufferGeometry | null {
+                             retained?: ReadonlySet<DamageCell>, organs?: THREE.BufferGeometry): THREE.BufferGeometry | null {
   if (!g.index || !g.attributes.skinIndex || !g.attributes.skinWeight || !g.attributes.aColor || !g.attributes.aMat) return null;
   const mouths: Mouth[] = [];
   const pins: Mouth[] = [];
@@ -880,6 +931,7 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     }
   }
   if (edges) edges.push(...mesh.edges);
+  if (Gore8.organs && organs && cells) mesh.organs(organs, cells, d, first, hidden);
   const geometry = mesh.finish();
   if (cells && Gore6.splinters) bindStrips(cells, geometry ?? undefined, mesh.strips);
   return geometry;
@@ -916,6 +968,10 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     const base = first + (EXTRA_BEND - EXTRA_WOUNDS) * 4;
     data.fill(0, base, base + MAX_WOUNDS);
   }
+  // This is a transient visibility mask, never part of organ ownership.
+  // Clear a saved or copied mask even if the new actor has no patch.
+  const lined = first + (EXTRA_BLOOD_MAP - EXTRA_WOUNDS) * 4 + 3;
+  if (Gore8.organs) data[lined] = 0;
   const struck = close ? book.struck : -1;
   book.struck = -1;
   if (!book.hasPatches && inside.children.length === 0) return;
@@ -934,16 +990,18 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
       if (isolate) Math.random = geometryIds;
       const fits = keepFits(book);
       g = book.hasPatches ? tearGeometry(skin, data, first, book.count, hidden, cells, edges, book.incisions,
-        fractured ? inside.geometry : undefined, book.materialCuts, fits, book.retainedSites) : null;
+        fractured ? inside.geometry : undefined, book.materialCuts, fits, book.retainedSites, inside.geometry) : null;
     } finally { Math.random = previous; }
     book.lineRefit = false;
     book.refit = false;
     if (!g && cells && Gore6.splinters) bindStrips(cells);
     if (patch) patch.geometry.dispose();
-    if (g && fractured) sectionSources.set(inside, inside.geometry);
+    // Even a miss at coarse detail may intersect a finer membrane.
+    if (g && (fractured || (Gore8.organs && cells?.some(reachesOrgans)))) sectionSources.set(inside, inside.geometry);
     else sectionSources.delete(inside);
     if (!g) { bindEdges(inside); patch?.removeFromParent(); return; }
     if (close) pinSections(g, book, data, first);
+    if (close && g.userData.linedOrgans) data[lined] = g.userData.linedOrgans;
     if (patch && !onlyLines && lineMeshes.has(patch)) {
       // The first ordinary torn surface would have constructed a mesh now.
       patch.removeFromParent();
@@ -962,5 +1020,8 @@ export function fitTears(inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, 
     Object.defineProperty(patch, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
     inside.add(patch);
     bindEdges(inside, patch, edges, struck);
-  } else if (close && patch) pinSections(patch.geometry, book, data, first);
+  } else if (close && patch) {
+    pinSections(patch.geometry, book, data, first);
+    if (Gore8.organs) data[lined] = patch.geometry.userData.linedOrgans ?? 0;
+  }
 }

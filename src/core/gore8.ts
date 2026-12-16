@@ -8,4 +8,5 @@ const on = (feature: string) => query?.get('gore7') !== '0' && query?.get('gore8
 export const Gore8 = {
   pressure: Gore7.mounted && on('pressure8'),
   solid: Gore6.tissue && Gore6.cutting && on('solid8'),
+  organs: Gore7.mounted && Gore6.organs && on('organs8'),
 };
