@@ -272,7 +272,10 @@ if (opKind > 5.5) {
   // A run down a wall. +X is down: the top sits in the stain that feeds it. The front creeps down over a second or
   // two and slows, with a bead of blood at its head, and the run thins and wanders on the way.
   float seed = opSeed * 57.0;
-  float aspect = vOpDecal.w;
+  // Negative aspect is a measured trail. The live mesh already
+  // reached its end, so leave only the film between both contacts.
+  bool settled = vOpDecal.w < 0.0;
+  float aspect = abs(vOpDecal.w);
   float reach = 0.55 + 0.45 * fract(seed * 0.37);
   float front = reach * (1.0 - exp(-opAge * (1.3 + fract(seed * 0.71) * 1.2)));
   float x = opP.x;
@@ -280,13 +283,13 @@ if (opKind > 5.5) {
   float halfW = mix(0.78, 0.32, x) * (0.85 + 0.15 * sin(x * 31.0 + seed * 3.0));
   float bead = 0.9 - length(vec2((x - front) * aspect * 2.0, across * 0.85));
   float body = x < front ? halfW - abs(across) : -1.0;
-  float f = max(body, bead * 0.75);
+  float f = settled ? halfW - abs(across) : max(body, bead * 0.75);
   float aa = max(fwidth(f), 0.002);
-  float cover = clamp(f / aa + 0.5, 0.0, 1.0) * smoothstep(0.0, 0.04, x);
+  float cover = clamp(f / aa + 0.5, 0.0, 1.0) * (settled ? 1.0 : smoothstep(0.0, 0.04, x));
   if (cover < 0.004) discard;
   float round_ = clamp(1.0 - abs(across) / max(halfW, 0.05), 0.0, 1.0);
   // The bead is the thick part; the track it leaves behind is a film.
-  opThick = mix(0.3 + 0.3 * round_, 0.95, clamp(bead * 1.4, 0.0, 1.0));
+  opThick = mix(0.3 + 0.3 * round_, 0.95, settled ? 0.0 : clamp(bead * 1.4, 0.0, 1.0));
   opLip = 1.0 - round_;
   opA = vec4(1.0, 1.0, 1.0, cover * mix(0.8, 0.98, opThick));
   // A rounded bead of liquid: the normal rolls across it.

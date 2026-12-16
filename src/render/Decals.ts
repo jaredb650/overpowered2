@@ -217,8 +217,8 @@ declare module '../core/contracts' {
     /** A loaded glove (+1 left, -1 right) or cloth (0). Movement runs along the surface tangent. */
     contact?(p: THREE.Vector3, n: THREE.Vector3, along: THREE.Vector3, travel: number, ink: number, side: number, support: ContactSupport | null): void;
     bead?(point: THREE.Vector3, normal: THREE.Vector3, size: number, seed: number): void;
-    /** The film left on a vertical face after a sheet bead has run its measured course. */
-    runoff?(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void;
+    /** Film along a measured tangent. A wall run defaults to straight down. */
+    runoff?(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number, along?: THREE.Vector3): void;
     plateScrape?(point: THREE.Vector3, normal: THREE.Vector3, along: THREE.Vector3, length: number): void;
   }
 }
@@ -1022,9 +1022,17 @@ export class Decals implements DecalSystem {
       point, normal, size, size, seed * Math.PI * 2, 0.43, 0, seed);
   }
 
-  /** No randomized reach, second growth animation or impact sound. The
-   * narrow wipe stays entirely inside the already traversed segment. */
-  runoff(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number): void {
+  /** No randomized reach, second growth animation or impact sound.
+   * A negative run aspect draws the entire traversed segment. */
+  runoff(point: THREE.Vector3, normal: THREE.Vector3, length: number, width: number, seed: number, along?: THREE.Vector3): void {
+    if (along) {
+      _stamp.copy(point).addScaledVector(along, length * 0.5);
+      _across.crossVectors(normal, along).multiplyScalar(width);
+      this.write(this.bloodRing, 0, Flag.Run, _stamp, normal.x, normal.y, normal.z,
+        along.x * length, along.y * length, along.z * length, _across.x, _across.y, _across.z,
+        -length / width, 0.5, 0, seed);
+      return;
+    }
     _stamp.copy(point);
     _stamp.y -= length * 0.5;
     this.write(this.bloodRing, CELL.wipe, Flag.Blood, _stamp, normal.x, 0, normal.z,

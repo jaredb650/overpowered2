@@ -87,7 +87,7 @@ export class StainQueue {
   }
 
   run(now: number, decals: Pick<DecalSystem, 'splat' | 'bead'>, respond?: (now: number, stain: Readonly<Stain>) => void,
-    settle?: (now: number, stain: Readonly<Stain>, surface: FixedSurface) => void): void {
+    settle?: (now: number, stain: Readonly<Stain>, surface: FixedSurface) => boolean | void): void {
     if (now < this.nextAt) return;
     this.nextAt = Infinity;
     for (let i = 0; i < CAP; i++) {
@@ -98,14 +98,18 @@ export class StainQueue {
         continue;
       }
       s.live = false;
+      let carried = false;
       if (s.sheet?.collider) {
         const present = s.sheet.valid();
-        if (present && !s.captured) settle?.(now, s, s.sheet);
+        if (present && !s.captured) carried = settle?.(now, s, s.sheet) === true;
         s.sheet.collider = null;
         if (!present) continue;
       }
-      if (s.beadSeed !== undefined && decals.bead) decals.bead(s.position, s.normal, s.size, s.beadSeed);
-      else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
+      // A live surface film owns its mark. Splashback still sees the real impact.
+      if (!carried) {
+        if (s.beadSeed !== undefined && decals.bead) decals.bead(s.position, s.normal, s.size, s.beadSeed);
+        else decals.splat(s.position, s.normal, s.size, s.velocity, s.how);
+      }
       if (!s.captured && s.how === 'drop') respond?.(now, s);
     }
   }

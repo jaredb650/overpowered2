@@ -234,7 +234,7 @@ export class LiquidSheets {
 
   sync(now: number): void {
     this.launches = this.pulses = 0;
-    if (!this.stats.live && !this.runoff.stats.live) {
+    if (!this.stats.live && !this.runoff.active) {
       this.checks = 0;
       return;
     }
@@ -284,8 +284,10 @@ export class LiquidSheets {
         this.stats.live--;
       }
     }
-    if (this.runoff.stats.live) {
-      this.runoff.sync(now, this.maxPairs - (this.stats.films + this.stats.strands) * SECTIONS);
+    if (this.runoff.active) {
+      const spare = this.maxPairs - (this.stats.films + this.stats.strands) * SECTIONS;
+      // Longer surface strips also fit the original triangle ceiling.
+      this.runoff.sync(now, Gore5.liquid ? spare * (SECTIONS - 1) / SECTIONS : spare);
     }
     this.checks = 0;
     hose.finishFilm();
@@ -334,8 +336,9 @@ export class LiquidSheets {
     if ((!l.nx && !l.ny && !l.nz) || !this.core.ctx.render.decals.bead || !this.takeProbe()) return false;
     axis.set(-l.nx, -l.ny, -l.nz);
     this.probe.set(l.x, l.y, l.z).addScaledVector(axis, -0.055);
+    const alignment = Gore5.liquid && l.ny === 1 ? 0.6 : 0.92;
     if (!this.core.ctx.physics.raycastInto(this.probe, axis, 0.086, CG.World, this.hit)
-      || this.hit.normal.dot(axis) >= -0.92) return false;
+      || this.hit.normal.dot(axis) >= -alignment) return false;
     const { point, normal, collider } = this.hit;
     const body = collider?.parent();
     if (body && !body.isFixed()) return false;

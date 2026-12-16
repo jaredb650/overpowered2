@@ -2,10 +2,12 @@ import { Quaternion, Vector3 } from 'three';
 import { CG, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
+import { Gore5 } from '../core/gore5';
 import { clamp, smoothstep } from '../core/math';
 import type { FxCore } from './core';
 import { BLOOD_TONE } from './palette';
 import { FixedSurface, type Stain } from './stains';
+import { SurfaceFlow } from './surfaceFlow';
 
 const DOWN = new Vector3(0, -1, 0);
 const probe = new Vector3(), into = new Vector3(), half = new Vector3(), inverse = new Quaternion();
@@ -41,7 +43,22 @@ export class SheetRunoff {
   private readonly hit: RayHit = { point: new Vector3(), normal: new Vector3(), distance: 0, surface: 'concrete', collider: null };
   private nextPickup = 0;
 
-  constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean) {}
+  readonly flow: SurfaceFlow;
+
+  constructor(private readonly core: FxCore, private readonly takeProbe: (limit?: number) => boolean) {
+    this.flow = new SurfaceFlow(core, takeProbe, this.impression);
+  }
+
+  get active(): boolean {
+    return !!(this.stats.live || this.flow.stats.live);
+  }
+
+  private readonly impression = (now: number, p: Vector3, n: Vector3, size: number): void => {
+    // Leave room for ordinary tracks in the impression ring during volleys.
+    if (now < this.nextPickup) return;
+    this.nextPickup = now + 0.12;
+    this.deposit(p, n, size);
+  };
 
   private deposit(p: Vector3, n: Vector3, size: number): void {
     const { gore } = this.core.ctx;
@@ -51,21 +68,18 @@ export class SheetRunoff {
     this.stats.transfers++;
   }
 
-  readonly land = (now: number, s: Readonly<Stain>, surface: FixedSurface): void => {
+  readonly land = (now: number, s: Readonly<Stain>, surface: FixedSurface): boolean | void => {
     const { position: p, normal: n, size, beadSeed: seed } = s;
     const { render, physics } = this.core.ctx;
     if (!Gore4.liquid || !DevFlags.liquidSheets || this.core.stains.capturing || seed === undefined ||
         size < 0.10 || now - s.at > 0.24 || !render.decals.bead || render.qualityLevel === 0 ||
         render.dynamicResolution?.starved || center.setFromMatrixPosition(render.camera.matrixWorld).distanceToSquared(p) > 49) return;
+    const c = surface.collider;
+    if (c && this.flow.feed(s.at, p, n, s.velocity, size, seed, c)) return true;
     if (n.y > 0.97) {
-      // Leave room for ordinary tracks in the impression ring during volleys.
-      if (now >= this.nextPickup) {
-        this.nextPickup = now + 0.12;
-        this.deposit(p, n, size);
-      }
+      this.impression(now, p, n, size);
       return;
     }
-    const c = surface.collider;
     if (this.stats.live >= this.runs.length || !c || Math.abs(n.y) > 0.001 ||
         c.shapeType() !== physics.R.ShapeType.Cuboid || !c.halfExtents(half)) return;
     // A continuous upright box face gives us its exact bottom without
@@ -84,8 +98,8 @@ export class SheetRunoff {
     run.face.copy(n);
     run.radius = clamp(size * 0.075, 0.008, 0.014);
     run.length = length;
-    // A projecting sill interrupts the run. Only a flat, stationary support
-    // can receive the last drop. Search directly under the hanging tip.
+    // Search directly under the hanging tip. A sloped sill can receive
+    // the sliding head, while a free drop requires a level landing.
     probe.copy(p).addScaledVector(n, run.radius);
     const h = this.hit;
     if (physics.raycastInto(probe, DOWN, length + 2.8, CG.World, h)) {
@@ -93,7 +107,7 @@ export class SheetRunoff {
       run.length = Math.min(length, h.distance);
       const floor = h.collider;
       const rigid = floor?.parent();
-      if (floor && (!rigid || rigid.isFixed()) && h.normal.y > 0.995) {
+      if (floor && (!rigid || rigid.isFixed()) && (h.normal.y > 0.995 || (Gore5.liquid && h.normal.y >= 0.6 && h.distance <= length))) {
         run.target.copy(h.point);
         run.up.copy(h.normal);
         let arrives = h.distance <= length;
@@ -118,7 +132,8 @@ export class SheetRunoff {
    * flight before spending one instance, then let the particle own it. */
   private release(r: Run, now: number): void {
     const { render, physics } = this.core.ctx;
-    render.decals.runoff?.(r.root, r.face, r.length, r.radius * 2.8, r.seed);
+    if (Gore5.liquid) render.decals.runoff?.(r.root, r.face, r.length, r.radius * 1.8, r.seed, DOWN);
+    else render.decals.runoff?.(r.root, r.face, r.length, r.radius * 2.8, r.seed);
     r.arrive = r.release;
     const lip = r.root.y - r.length;
     const fall = lip - r.target.y;
@@ -155,14 +170,20 @@ export class SheetRunoff {
         if (now < r.arrive) continue;
         if (r.floor.collider && now - r.arrive < 0.24) {
           const size = r.radius * 11;
-          this.core.ctx.render.decals.bead?.(r.target, r.up, size, r.seed);
-          this.deposit(r.target, r.up, size);
+          // A ramp interrupting the wall receives the actual head, including
+          // its downward impulse. Free drops on the old path stay terminal.
+          if (r.falling || r.up.y > 0.995 ||
+              !this.flow.feed(r.arrive, r.target, r.up, DOWN, size, r.seed, r.floor.collider, true)) {
+            this.core.ctx.render.decals.bead?.(r.target, r.up, size, r.seed);
+            if (r.up.y > 0.97) this.deposit(r.target, r.up, size);
+          }
           this.stats.landed++;
         }
       }
       r.clear();
       this.stats.live--;
     }
+    if (this.flow.stats.live) this.flow.sync(now, pairs);
   }
 
   private draw(r: Run, now: number): void {
@@ -188,6 +209,7 @@ export class SheetRunoff {
   }
 
   clear(): void {
+    this.flow.clear();
     for (const r of this.runs) r.clear();
     this.stats.live = this.stats.runs = this.stats.drips = this.stats.landed = this.stats.transfers = 0;
     this.nextPickup = 0;
