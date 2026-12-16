@@ -18,6 +18,7 @@ import { boneSections, BoneSection } from './boneSections';
 import { bindStrips, type Strip } from './fractureStrip';
 import { Gore5 } from '../../core/gore5';
 import { rimAngle, rimPhase, sampleRim, SECTORS } from './solidDamage';
+import { patchNormals } from './patchNormals';
 import { fitSolid, SOLID_PART } from './solidShell';
 import { Gore8 } from '../../core/gore8';
 import { Gore7 } from '../../core/gore7';
@@ -441,29 +442,6 @@ class VertexBuffer {
 let vertices = new VertexBuffer(0);
 let indices = new Uint32Array(0);
 
-// These patches always have indexed, tightly packed Float32 positions.
-// Match THREE.computeVertexNormals' winding, accumulation order and
-// per-face Float32 rounding without going through generic attributes.
-function patchNormals(p: Float32Array, faces: Uint32Array): THREE.BufferAttribute {
-  const n = new Float32Array(p.length);
-  for (let i = 0; i < faces.length; i += 3) {
-    const a = 3 * faces[i], b = 3 * faces[i + 1], c = 3 * faces[i + 2];
-    const cx = p[c] - p[b], cy = p[c + 1] - p[b + 1], cz = p[c + 2] - p[b + 2];
-    const ax = p[a] - p[b], ay = p[a + 1] - p[b + 1], az = p[a + 2] - p[b + 2];
-    const x = cy * az - cz * ay, y = cz * ax - cx * az, z = cx * ay - cy * ax;
-    for (let k = i; k < i + 3; k++) {
-      const j = 3 * faces[k];
-      n[j] += x; n[j + 1] += y; n[j + 2] += z;
-    }
-  }
-  for (let i = 0; i < n.length; i += 3) {
-    const x = n[i], y = n[i + 1], z = n[i + 2];
-    const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
-    n[i] *= scale; n[i + 1] *= scale; n[i + 2] *= scale;
-  }
-  return new THREE.BufferAttribute(n, 3);
-}
-
 class TearBuilder {
   constructor(private readonly interior?: THREE.BufferGeometry) {}
   readonly edges: LooseEdge[] = [];
@@ -846,7 +824,9 @@ class TearBuilder {
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(vertices.weights.subarray(0, n * 4), 4));
     const pull = Gore4.tissue && heatEnabled() && this.edges.some(e => e.spans?.length || e.hems?.length);
     geometry.setAttribute('aIn', pull ? new THREE.BufferAttribute(heatPull(p, this.edges), 3) : geometry.attributes.aFibre!);
-    geometry.setAttribute('normal', patchNormals(position.array as Float32Array, faces));
+    const normals = new Float32Array(p.length);
+    patchNormals(position.array as Float32Array, faces, normals);
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     return geometry;
   }
 }

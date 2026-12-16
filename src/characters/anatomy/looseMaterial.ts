@@ -8,6 +8,7 @@ import { Gore6 } from '../../core/gore6';
 import { Gore4 } from '../../core/gore4';
 import { DevFlags } from '../../core/devflags';
 import { drynessAt } from './aging';
+import { SolidMotion } from './solidMotion';
 import type { SolidFit } from './solidShell';
 import type { FoldPose } from './settledFolds';
 
@@ -32,6 +33,7 @@ interface Spring extends LooseEdge {
   fibres?: FibreMotion[];
   contacts?: FibreContact[];
   seams?: FibreSeam[];
+  volume?: SolidMotion;
   last: THREE.Vector3;
   movement: THREE.Vector3;
   deflection: THREE.Vector3;
@@ -73,7 +75,7 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
       s.bone === edge.bone && s.normal.dot(edge.normal) > 0.6 && s.centre.distanceToSquared(edge.centre) < 0.00045));
     let fibres: FibreMotion[] | undefined;
     if (edge.spans) {
-      if (!edge.spans.length && !edge.hems?.length) continue;
+      if (!edge.spans.length && !edge.hems?.length && !edge.solid) continue;
       restNormals ??= new Float32Array(normal!.array);
       fibres = edge.spans.map(span => {
         const before = old?.fibres?.find(f => f.span.key === span.key && (f.span.side === span.side || f.span.side === 0));
@@ -94,6 +96,8 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
       }
       if (!free && !edge.hems?.length) continue;
     }
+    const volume = edge.solid && edge.cell && fibres ? new SolidMotion(edge.solid, edge.cell, fibres, old?.volume) : undefined;
+    if (volume && old?.volume) volume.write(position!, normal!);
     const contacts = fibres && fitContacts(fibres);
     const seams = Gore7.seams && fibres && edge.cell
       ? fitSeams(edge.cell, fibres, source, struck, old?.fibres, old?.seams) : undefined;
@@ -109,9 +113,9 @@ export function bindEdges(inside: THREE.SkinnedMesh, mesh?: THREE.SkinnedMesh, e
     });
     if (old) {
       if (edge.slot === struck && edge.hits > old.hits) old.impulse = 1;
-      springs.push(Object.assign(old, edge, { strips, fibres, contacts, seams }));
+      springs.push(Object.assign(old, edge, { strips, fibres, contacts, seams, volume }));
     } else {
-      springs.push({ ...edge, strips, fibres, contacts, seams, last: new THREE.Vector3(), movement: new THREE.Vector3(),
+      springs.push({ ...edge, strips, fibres, contacts, seams, volume, last: new THREE.Vector3(), movement: new THREE.Vector3(),
         basis: new THREE.Matrix3(), turn: new THREE.Matrix3(),
         deflection: new THREE.Vector3(), velocity: new THREE.Vector3(), impulse: +(edge.slot === struck), valid: false });
     }
@@ -131,8 +135,9 @@ function layout(s: Spring): string {
   return fibres.join('|') + '/' + (s.strips?.map(h => h.azimuth).join('|') ?? '');
 }
 
-/** The eight fitted openings share 12 KiB of packed points at rest.
- * Never hold a mesh, a bone, a cell or a pooled character in a snapshot. */
+/** Fold points share 12 KiB at rest. The six possible solid patches
+ * add at most 80 free points each, or 5760 bytes. Never hold a mesh,
+ * a bone, a cell or a pooled character in a snapshot. */
 export function captureEdges(inside: THREE.SkinnedMesh | null, chain?: Uint8Array): FoldPose[] | undefined {
   if (!inside || !enabled()) return;
   const state = moving.get(inside);
@@ -144,7 +149,7 @@ export function captureEdges(inside: THREE.SkinnedMesh | null, chain?: Uint8Arra
     if (!cell || !s.fibres || (!s.valid && !s.carried) || (chain && !chain[s.bone])) continue;
     let count = (s.strips?.length ?? 0) * 3 * (ROWS - 1);
     for (const f of s.fibres) count += f.span.rows - (f.span.side === 0 ? 2 : 1);
-    if (!count || count > room) continue;
+    if ((!count && !s.volume) || count > room) continue;
     const fit = layout(s);
     if (fit.length > chars) continue;
     chars -= fit.length;
@@ -154,7 +159,7 @@ export function captureEdges(inside: THREE.SkinnedMesh | null, chain?: Uint8Arra
     for (const f of s.fibres) at = f.bend(points, at, false, !!chain);
     if (s.strips) for (const h of s.strips) at = h.bend(points, at, false, !!chain);
     const seams = chain && s.seams ? FibreSeam.capture(s.seams, s.fibres) : undefined;
-    poses.push({ bone: s.bone, slot: cell.slot, x: cell.cx, y: cell.cy, z: cell.cz, layout: fit, points, seams });
+    poses.push({ bone: s.bone, slot: cell.slot, x: cell.cx, y: cell.cy, z: cell.cz, layout: fit, points, seams, solid: s.volume?.capture(!!chain) });
   }
   return poses.length ? poses : undefined;
 }
@@ -168,7 +173,17 @@ export function restoreEdges(inside: THREE.SkinnedMesh | null, poses?: readonly 
     const c = s.cell;
     if (!c || !s.fibres) continue;
     const saved = poses.find(a => a.bone === s.bone && a.slot === c.slot && a.x === c.cx && a.y === c.cy && a.z === c.cz);
-    if (!saved || saved.layout !== layout(s)) continue;
+    if (!saved) continue;
+    // The two layers have independent topologies. A cloth refit need
+    // not destroy a matching solid transferred on the same chain.
+    if (saved.solid && s.volume?.restore(saved.solid, live)) {
+      s.volume.write(p, normals);
+      s.carried = true;
+      s.impulse = 0;
+      p.needsUpdate = normals.needsUpdate = true;
+      state.parked = !live;
+    }
+    if (saved.layout !== layout(s)) continue;
     let at = 0;
     for (const f of s.fibres) {
       at = f.bend(saved.points, at, true, live);
@@ -203,6 +218,7 @@ export function settleEdges(inside: THREE.SkinnedMesh | null, now: number): bool
   for (const s of state.springs) {
     s.movement.setScalar(0);
     s.turn.elements.fill(0);
+    s.volume?.park();
     if (s.fibres) for (const f of s.fibres) f.park();
     if (s.strips) for (const strip of s.strips) strip.park();
   }
@@ -272,7 +288,11 @@ export function stepEdges(inside: THREE.SkinnedMesh, now: number, settling = fal
       const dry = age && c ? drynessAt(matrices, extras, now, c.regions, c.cx, c.cy, c.cz, c.nx, c.ny, c.nz) : 0;
       // A long pause can finish a transient tear. Never replay one on an old, refitted body.
       if (edge.seams && reset && !impulse && !carried && gap >= 0.12 && !edge.fibres.some(f => f.neighbourHit)) edge.seams = undefined;
-      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset && !carried, impulse, dt, dry, edge.seams);
+      stepFibres(edge.fibres, edge.contacts, edge.normal, rotation, velocityChange, spin, down, reset && !carried, impulse, dt, dry, edge.seams, edge.volume);
+      if (edge.volume?.changed) {
+        edge.volume.write(p, normals);
+        bent = true;
+      }
       for (const fibre of edge.fibres) {
         if (fibre.changed && fibre.write(p, normals, source, restNormals!)) bent = true;
       }

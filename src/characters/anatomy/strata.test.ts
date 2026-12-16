@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Gore4 } from '../../core/gore4';
+import { Gore8 } from '../../core/gore8';
+import { SOLID_PART } from './solidShell';
 import { Gore7 } from '../../core/gore7';
 import { Gore5 } from '../../core/gore5';
 import { BoneSection } from './boneSections';
@@ -264,6 +266,52 @@ function folds() {
   s.hit(); s.hit();
   return s;
 }
+
+describe('fitted solid handoff', () => {
+  it('hands off the moving surface once, restores the resting bend and drops both on reuse', () => {
+    const a = folds(), chain = Uint8Array.of(1);
+    const ids = rows(a, SOLID_PART);
+    expect(ids.length).toBeGreaterThan(24);
+    const rest = a.geometry().attributes.position!.array.slice();
+    advance(a, 1);
+    const state = a.geometry().attributes.position!.array.slice();
+    expect(Math.max(...ids.map(i => movement(a, rest, i).length()))).toBeGreaterThan(0.001);
+    const live = captureEdges(a.inside, chain), frozen = captureEdges(a.inside);
+    expect(live?.[0]?.solid?.points.length).toBeGreaterThan(0);
+    expect(captureEdges(a.inside, Uint8Array.of(0))).toBeUndefined();
+    for (const moving of [false, true]) {
+      const b = sample();
+      b.skin.attributes.aMat!.array.fill(0);
+      b.data.set(a.data);
+      if (moving) b.book.adopt(a.book);
+      else b.book.load(a.book.save());
+      b.show();
+      restoreEdges(b.inside, moving ? live : frozen, moving);
+      advance(b, moving ? 1 : 300);
+      expect(Math.max(...ids.map(i => movement(b, state, i).length()))).toBeLessThan(0.000011);
+      if (moving) {
+        advance(b, 1 + 1/120);
+        expect(Math.max(...ids.map(i => movement(b, state, i).length()))).toBeGreaterThan(0.0001);
+      }
+      b.book.clear();
+      b.show();
+      expect(captureEdges(b.inside, chain)).toBeUndefined();
+    }
+    expect(a.geometry().attributes.position!.array).toEqual(state);
+  });
+
+  it('keeps the earlier surface and its record with the new layer disabled', () => {
+    const previous = Gore8.solid;
+    try {
+      Gore8.solid = false;
+      const s = folds();
+      expect(s.sub(SOLID_PART)).toBe(0);
+      expect(s.sub(3)).toBeGreaterThan(0);
+      expect(s.book.cells[0].chips).toBeUndefined();
+      expect(s.book.cells[0].undercut).toBeUndefined();
+    } finally { Gore8.solid = previous; }
+  });
+});
 
 describe('local tissue motion', () => {
   it('opens opposing folds, then lets them sag, using the existing mesh and random draws', () => {
